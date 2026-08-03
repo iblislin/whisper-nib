@@ -26,9 +26,23 @@ DEFAULT_PASTE_KEY = 'ctrl+v'
 # for the PRIMARY selection and Ctrl+Meta+V for CLIPBOARD. Sending Ctrl+V there does
 # nothing at all and reports no error, which is exactly how this was discovered.
 #
+# Meta_L is named explicitly rather than using xdotool's `alt` alias, and that detail
+# is load-bearing. `alt` resolves to Alt_L, and keyd remaps this keyboard's left Alt
+# to Super (`leftalt = layer(meta)` in /etc/keyd/default.conf), which leaves Alt_L
+# bound to no keycode in the X modifier map:
+#
+#     mod1    Alt_R (0x6c),  Meta_L (0xcd)
+#     mod4    Super_L (0x85),  Super_R (0x86),  Super_L (0xce)
+#
+# xdotool then binds Alt_L to a spare keycode that belongs to no modifier, so the
+# synthetic keystroke never sets the Mod1 bit that urxvt tests for, and the paste is
+# silently dropped. Meta_L is in mod1, so it produces a real Mod1. Verified by
+# sending each candidate to a urxvtc client and checking what arrived: ctrl+alt+v
+# delivered nothing, ctrl+Meta_L+v delivered the text cleanly.
+#
 # Add an entry here for any other application that turns out to swallow the paste.
 PASTE_KEY_BY_WINDOW_CLASS = {
-    'urxvt': 'ctrl+alt+v',
+    'urxvt': 'ctrl+Meta_L+v',
 }
 
 

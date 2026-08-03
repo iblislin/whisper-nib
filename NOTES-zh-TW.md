@@ -107,6 +107,50 @@ Pasting into Firefox worked while pasting into urxvt did nothing. `PASTE_KEY_BY_
 maps the window class to the right keystroke; add an entry for any other application
 that turns out to swallow the paste.
 
+**Naming the modifier keysym matters, because keyd moved Alt.** The obvious spelling,
+`ctrl+alt+v`, still failed. xdotool's `alt` alias means `Alt_L`, and keyd remaps this
+keyboard's left Alt to Super, which leaves `Alt_L` bound to no keycode at all:
+
+```
+mod1    Alt_R (0x6c),  Meta_L (0xcd)
+mod4    Super_L (0x85),  Super_R (0x86),  Super_L (0xce)
+```
+
+xdotool copes by binding `Alt_L` to a spare keycode, but that keycode belongs to no
+modifier, so the synthetic keystroke never raises the Mod1 bit urxvt tests for and the
+paste is dropped without a word. The map therefore names `Meta_L`, which is in mod1.
+Measured by sending each candidate into a `urxvtc` client and reading what arrived:
+`ctrl+alt+v` delivered nothing, `ctrl+Alt_R+v` delivered the text behind a stray ESC,
+`ctrl+Meta_L+v` delivered it cleanly.
+
+If keyd's config changes again, re-check `xmodmap -pm` before trusting this entry.
+
+#### urxvt is still unresolved
+
+Do not read the above as a fix. `ctrl+Meta_L+v` is verified to work when sent to a
+`urxvtc` client spawned for the test, and the application log confirms it now targets
+the right window and picks that keystroke:
+
+```
+Pasting into window 12582922 (class urxvt) with ctrl+Meta_L+v.
+```
+
+Pasting into the real urxvt windows still produces nothing. Firefox has worked
+throughout. So something differs between a freshly spawned `urxvtc` client and the
+long-lived ones, and it is not the window class, the target window, or the modifier
+map — those are all confirmed identical.
+
+The next step is measurement rather than another guess: attach to one of the live
+urxvt windows and record the X events it actually receives when the keystroke is
+sent, which distinguishes "the key never arrived" from "the key arrived and urxvt
+declined to act on it".
+
+Deferred by choice. The user is considering moving to a different terminal, which
+would make the question moot. Note that `foot` specifically will not help here — it
+is Wayland-only and cannot run under this Xorg session; it only becomes an option
+after the separate Wayland migration. `alacritty`, `kitty` and `wezterm` all run on
+X11 and use the conventional `ctrl+shift+v`.
+
 **The focused window at paste time is not the window you dictated into.** The status
 window is `Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool` shown without
 `WA_ShowWithoutActivating`, so it takes focus while recording. Whether it still holds
@@ -204,4 +248,22 @@ Two alternatives were evaluated and rejected as the default:
 ## Running it
 
 `ConfigManager` resolves the config as the relative path `src/config.yaml`, so the app
-must be started from the repository root. `~/bin/whisperwriter` handles that.
+must be started from the repository root. `~/bin/whisperwriter` handles that, and also
+exports `LD_LIBRARY_PATH` for the CUDA libraries.
+
+The launcher execs `src/main.py` rather than `run.py`. `run.py` adds only a
+`load_dotenv()` call and then starts the real application through `subprocess.run()`,
+so a signal sent to it kills the wrapper and leaves `main.py` orphaned under init,
+still holding the GPU and the hotkey.
+
+Day to day it runs as a systemd user unit, `~/.config/systemd/user/whisperwriter.service`:
+
+```
+systemctl --user start|stop|restart|status whisperwriter
+journalctl --user -u whisperwriter -f
+```
+
+The unit is deliberately not `enable`d. This session comes up through startx rather
+than a display manager, so `graphical-session.target` is never reached and a
+`WantedBy` install would either never fire or fire before X exists. `~/.xinitrc`
+starts the unit explicitly instead, once X is running.
