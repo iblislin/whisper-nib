@@ -788,22 +788,34 @@ class PynputBackend(InputBackend):
             self.mouse_listener.stop()
             self.mouse_listener = None
 
-    def _translate_key_event(self, native_event) -> tuple[KeyCode, InputEvent]:
-        """Translate a pynput event to our internal event representation."""
+    def _translate_key_event(self, native_event) -> tuple[KeyCode | None, InputEvent]:
+        """
+        Translate a pynput event to our internal event representation.
+
+        Returns None for a key that is not in the map. It used to fall back to
+        KeyCode.SPACE, which made every unmapped key indistinguishable from the space
+        bar: with an activation key of ctrl+shift+space, any Ctrl+Shift+<letter> —
+        Firefox's Ctrl+Shift+R among them — completed the combination and started a
+        recording. The evdev backend already returns None here; this matches it.
+        """
         pynput_key, is_press = native_event
-        key_code = self.key_map.get(pynput_key, KeyCode.SPACE)
+        key_code = self.key_map.get(pynput_key)
         event_type = InputEvent.KEY_PRESS if is_press else InputEvent.KEY_RELEASE
         return key_code, event_type
 
+    def _handle_key_event(self, key, is_press):
+        """Translate a pynput key event and forward it, dropping unmapped keys."""
+        key_code, event_type = self._translate_key_event((key, is_press))
+        if key_code is not None:
+            self.on_input_event((key_code, event_type))
+
     def _on_keyboard_press(self, key):
         """Handle keyboard press events."""
-        translated_event = self._translate_key_event((key, True))
-        self.on_input_event(translated_event)
+        self._handle_key_event(key, True)
 
     def _on_keyboard_release(self, key):
         """Handle keyboard release events."""
-        translated_event = self._translate_key_event((key, False))
-        self.on_input_event(translated_event)
+        self._handle_key_event(key, False)
 
     def _on_mouse_click(self, x, y, button, pressed):
         """Handle mouse click events."""

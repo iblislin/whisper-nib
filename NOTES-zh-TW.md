@@ -191,7 +191,33 @@ keyd itself does not conflict with the hotkey. Its config remaps only `capslock`
 - `opencc_config` added, defaulting to `off` so the schema stays neutral. The active
   value lives in `src/config.yaml`.
 
-### 5. `src/transcription.py` — restore the temperature fallback ladder
+### 5. `src/key_listener.py` — an unmapped key must not become SPACE
+
+`PynputBackend._translate_key_event()` ended with `self.key_map.get(pynput_key,
+KeyCode.SPACE)`, so every key the map did not know became the space bar. With an
+activation key of `ctrl+shift+space` that meant **any `Ctrl+Shift+<letter>` started a
+recording** — Firefox's `Ctrl+Shift+R` was how this surfaced.
+
+The map does contain all 26 letters, but only in lower case. Holding Shift makes X
+deliver `'R'`, and `KeyCode.from_char('R') != KeyCode.from_char('r')`; adding Ctrl can
+deliver the control character `'\x12'` instead. Both miss the lookup and both used to
+land on SPACE:
+
+```
+'r' in map -> True      'R' in map -> False      '\x12' in map -> False
+```
+
+It now returns None and `_handle_key_event()` drops the event, which is what the evdev
+backend already did. Verified by sending `ctrl+shift+r`, `ctrl+shift+t` and
+`ctrl+shift+p` — zero recordings — then `ctrl+shift+space`, which recorded for exactly
+the 1.50 s it was held.
+
+Worth knowing that `verbumeng/whisper-writer` lists this same fix in its changelog
+("Unknown keys no longer default to SPACE, preventing phantom activations"). That fork
+was rejected as a base for good reasons, but its bug list is a useful map of the traps
+still present upstream.
+
+### 6. `src/transcription.py` — restore the temperature fallback ladder
 
 faster-whisper defends against two decoding pathologies: `compression_ratio_threshold`
 catches repetition loops, and `log_prob_threshold` catches low-confidence output. Both
