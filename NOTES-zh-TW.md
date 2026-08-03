@@ -107,6 +107,18 @@ Pasting into Firefox worked while pasting into urxvt did nothing. `PASTE_KEY_BY_
 maps the window class to the right keystroke; add an entry for any other application
 that turns out to swallow the paste.
 
+**An empty transcription must not reach the clipboard at all.** `on_transcription_complete()`
+calls `typewrite()` unconditionally, so a recording the VAD filter emptied out arrived
+here as `''`. Inserting nothing is not a no-op for this method: it cleared the
+clipboard, sent the paste keystroke, and restored the previous contents 0.4 s later.
+Because X11 selection fetches are asynchronous, a target reading the selection after
+that restore pasted whatever had been on the clipboard beforehand — an unrelated
+fragment appearing from nowhere, with no visible cause. `typewrite()` now returns
+early when the text is blank.
+
+The same race can in principle bite a real paste against a slow enough application;
+that is what `CLIPBOARD_RESTORE_DELAY` is for.
+
 **Naming the modifier keysym matters, because keyd moved Alt.** The obvious spelling,
 `ctrl+alt+v`, still failed. xdotool's `alt` alias means `Alt_L`, and keyd remaps this
 keyboard's left Alt to Super, which leaves `Alt_L` bound to no keycode at all:

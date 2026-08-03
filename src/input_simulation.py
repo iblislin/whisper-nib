@@ -144,6 +144,17 @@ class InputSimulator:
         Args:
             text (str): The text to type.
         """
+        # A recording that was too short, or one the VAD filter emptied out, still
+        # reaches here with nothing in it. Inserting nothing is not harmless for the
+        # clipboard method: it clears the clipboard, sends the paste keystroke, then
+        # restores the previous contents 0.4 s later. X11 selection fetches are
+        # asynchronous, so a target that reads the selection after the restore pastes
+        # whatever was on the clipboard beforehand -- an unrelated fragment appearing
+        # out of nowhere. Nothing to insert means nothing to do.
+        if not text.strip():
+            ConfigManager.console_print('Nothing to insert; skipping.')
+            return
+
         interval = ConfigManager.get_config_value('post_processing', 'writing_key_press_delay')
         if self.input_method == 'pynput':
             self._typewrite_pynput(text, interval)
