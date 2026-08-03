@@ -54,6 +54,8 @@ model_options:
         - large-v1
         - large-v2
         - large-v3
+        - large-v3-turbo
+        - turbo
     device:
       value: auto
       type: str
@@ -150,6 +152,17 @@ post_processing:
       - pynput
       - ydotool
       - dotool
+      - clipboard
+  opencc_config:
+    value: "off"
+    type: str
+    description: "Convert the transcription between Chinese variants using OpenCC. Use 's2twp' for Traditional Chinese with Taiwanese vocabulary, 's2tw' to convert characters only, or 'off' to disable."
+    options:
+      - "off"
+      - s2twp
+      - s2tw
+      - tw2sp
+      - tw2s
 
 # Miscellaneous settings
 misc:

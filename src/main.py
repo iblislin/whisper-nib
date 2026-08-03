@@ -1,8 +1,15 @@
 import os
 import sys
 import time
-from audioplayer import AudioPlayer
 from pynput.keyboard import Controller
+
+# audioplayer is only needed for the optional completion beep, but on Linux it pulls
+# in GStreamer via PyGObject. Import it lazily so a machine without those libraries
+# can still run WhisperWriter with noise_on_completion disabled.
+try:
+    from audioplayer import AudioPlayer
+except Exception:
+    AudioPlayer = None
 from PyQt5.QtCore import QObject, QProcess
 from PyQt5.QtGui import QIcon
 from PyQt5.QtWidgets import QApplication, QSystemTrayIcon, QMenu, QAction, QMessageBox
@@ -131,6 +138,10 @@ class WhisperWriterApp(QObject):
                 self.stop_result_thread()
             return
 
+        # Capture the paste target before the status window appears and steals focus.
+        if self.input_simulator:
+            self.input_simulator.remember_target_window()
+
         self.start_result_thread()
 
     def on_deactivation(self):
@@ -169,7 +180,12 @@ class WhisperWriterApp(QObject):
         self.input_simulator.typewrite(result)
 
         if ConfigManager.get_config_value('misc', 'noise_on_completion'):
-            AudioPlayer(os.path.join('assets', 'beep.wav')).play(block=True)
+            if AudioPlayer is None:
+                ConfigManager.console_print(
+                    'noise_on_completion is enabled but audioplayer is unavailable; skipping beep.'
+                )
+            else:
+                AudioPlayer(os.path.join('assets', 'beep.wav')).play(block=True)
 
         if ConfigManager.get_config_value('recording_options', 'recording_mode') == 'continuous':
             self.start_result_thread()

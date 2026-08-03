@@ -1,0 +1,90 @@
+# Reference copy of the working configuration. Install it with:
+#
+#     cp config.zh-TW.yaml src/config.yaml
+#
+# The live file at src/config.yaml is in upstream's .gitignore, so this tracked copy
+# is the only version that survives a fresh clone. Keep the two in sync by hand.
+#
+# It also exists because the settings GUI rewrites src/config.yaml with yaml.dump on
+# save, which silently discards every comment below. If that happens, the reasoning
+# is still here.
+#
+# ---------------------------------------------------------------------------
+#
+# WhisperWriter configuration tuned for Traditional Chinese (Taiwan) dictation on
+# this workstation: Arch Linux, X11 + awesome, fcitx5/rime, RTX 5060 Ti (Blackwell),
+# Bluetooth headset microphone. See NOTES-zh-TW.md for the reasoning behind these
+# values and for the local patches they depend on.
+
+model_options:
+  use_api: false
+
+  common:
+    language: zh
+    temperature: 0.0
+    # Whisper treats initial_prompt as preceding context, not as an instruction, so
+    # this demonstrates the target style rather than describing it: Traditional
+    # characters, Taiwanese vocabulary, full-width punctuation, and Chinese prose
+    # carrying English technical terms.
+    initial_prompt: "以下是繁體中文的口述紀錄,內容中英夾雜。範例:我剛把 Kafka 的 consumer group 重設,然後在 GitLab 開了一個 MR,請幫我看 pipeline 有沒有過。"
+
+  api:
+    model: whisper-1
+    base_url: https://api.openai.com/v1
+    api_key: null
+
+  local:
+    # large-v3-turbo is large-v3's encoder with a 4-layer decoder instead of 32:
+    # roughly 8x faster for a small accuracy cost, and it keeps the multilingual
+    # code-switching that Chinese-only fine-tunes give up.
+    model: large-v3-turbo
+    device: cuda
+    # int8 must not be used here. CTranslate2's int8 tensor-core path needs padding
+    # that Blackwell (sm_120) does not provide, so it fails at runtime.
+    compute_type: float16
+    # Each dictation is an independent utterance. Conditioning on previous text
+    # invites repetition loops without helping short recordings.
+    condition_on_previous_text: false
+    # The large-v3 family hallucinates text over silence, so filter it out first.
+    vad_filter: true
+    model_path: null
+
+recording_options:
+  activation_key: ctrl+shift+space
+  # Pinned rather than left on 'auto'. Auto-selection tries EvdevBackend first and
+  # accepts it whenever `import evdev` succeeds -- which it always does now, since
+  # pynput 1.8 declares evdev as a hard dependency on Linux. That backend is wrong
+  # here twice over: this user is not in the `input` group so /dev/input/event* is
+  # unreadable, and keyd holds an exclusive EVIOCGRAB on the keyboard anyway.
+  # pynput reads X11 events, which is what every other application sees and which
+  # already has keyd's remapping applied.
+  input_backend: pynput
+  # Hold the key while speaking, release to transcribe. Unlike VAD this cannot be
+  # cut short by a pause or by background noise, and Bluetooth latency is harmless.
+  recording_mode: hold_to_record
+  # Deliberately null so recording follows the system default source. A numeric
+  # PortAudio index would be wrong the next time the headset reconnects.
+  sound_device: null
+  # Matches the native rate of the Bluetooth HFP/mSBC microphone.
+  sample_rate: 16000
+  silence_duration: 900
+  min_duration: 100
+
+post_processing:
+  writing_key_press_delay: 0.005
+  remove_trailing_period: false
+  # Chinese text should not gain a trailing ASCII space.
+  add_trailing_space: false
+  remove_capitalization: false
+  # Local patch: paste via clipboard + xdotool instead of simulating keystrokes,
+  # which is unreliable for CJK and can be swallowed by fcitx5.
+  input_method: clipboard
+  # Local patch: s2twp converts Simplified output to Traditional Chinese *and*
+  # substitutes Taiwanese vocabulary (软件 -> 軟體, 网络 -> 網路, 内存 -> 記憶體).
+  opencc_config: s2twp
+
+misc:
+  print_to_terminal: true
+  hide_status_window: false
+  # Left off because audioplayer needs GStreamer + PyGObject, which is not installed.
+  noise_on_completion: false

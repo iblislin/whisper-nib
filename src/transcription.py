@@ -1,11 +1,84 @@
 import io
 import os
+import shutil
+import subprocess
 import numpy as np
 import soundfile as sf
 from faster_whisper import WhisperModel
 from openai import OpenAI
 
 from utils import ConfigManager
+
+
+TEMPERATURE_FALLBACK_STEP = 0.2
+TEMPERATURE_FALLBACK_MAX = 1.0
+
+
+def temperature_ladder(base_temperature):
+    """
+    Build the ascending temperature sequence faster-whisper retries through.
+
+    faster-whisper guards against repetition loops with compression_ratio_threshold
+    and against silence-hallucination with log_prob_threshold, but both guards work
+    by RETRYING the segment at a higher temperature. They therefore only do anything
+    when `temperature` is a sequence. Upstream passes the scalar straight from the
+    config, which silently disables the retry: the bad output is detected and then
+    returned anyway. That is how a single utterance came back as the word 為了
+    repeated several hundred times.
+
+    Args:
+        base_temperature (float): The configured starting temperature.
+
+    Returns:
+        tuple[float]: base_temperature and each fallback step up to the maximum.
+    """
+    ladder = []
+    temperature = base_temperature
+    while temperature <= TEMPERATURE_FALLBACK_MAX + 1e-9:
+        ladder.append(round(temperature, 2))
+        temperature += TEMPERATURE_FALLBACK_STEP
+    return tuple(ladder) or (base_temperature,)
+
+
+def convert_with_opencc(text, opencc_config):
+    """
+    Convert Chinese text between variants using the system OpenCC command line tool.
+
+    Whisper emits Simplified Chinese for language='zh' regardless of the initial
+    prompt, so a deterministic conversion pass is what actually guarantees
+    Traditional output. The system binary is used instead of a Python binding
+    because it carries the full, better-maintained OpenCC dictionaries; the
+    subprocess costs a few milliseconds on dictation-length text.
+
+    Args:
+        text (str): The text to convert.
+        opencc_config (str): An OpenCC config name such as 's2twp' or 's2tw'.
+
+    Returns:
+        str: The converted text, or the original text if conversion is unavailable
+             or fails. Conversion is cosmetic, so it must never lose a transcription.
+    """
+    if not shutil.which('opencc'):
+        ConfigManager.console_print(
+            f"opencc_config is '{opencc_config}' but the opencc binary was not found; "
+            'leaving the transcription unconverted.'
+        )
+        return text
+
+    try:
+        result = subprocess.run(
+            ['opencc', '-c', opencc_config],
+            input=text,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        )
+    except (subprocess.SubprocessError, OSError) as e:
+        ConfigManager.console_print(f'OpenCC conversion failed ({e}); using the raw transcription.')
+        return text
+
+    return result.stdout.strip()
 
 def create_local_model():
     """
@@ -59,7 +132,7 @@ def transcribe_local(audio_data, local_model=None):
                                       language=model_options['common']['language'],
                                       initial_prompt=model_options['common']['initial_prompt'],
                                       condition_on_previous_text=model_options['local']['condition_on_previous_text'],
-                                      temperature=model_options['common']['temperature'],
+                                      temperature=temperature_ladder(model_options['common']['temperature']),
                                       vad_filter=model_options['local']['vad_filter'],)
     return ''.join([segment.text for segment in list(response[0])])
 
@@ -94,6 +167,12 @@ def post_process_transcription(transcription):
     """
     transcription = transcription.strip()
     post_processing = ConfigManager.get_config_section('post_processing')
+
+    # Run the variant conversion first so the checks below see the final text.
+    opencc_config = post_processing.get('opencc_config', 'off')
+    if opencc_config and opencc_config != 'off':
+        transcription = convert_with_opencc(transcription, opencc_config)
+
     if post_processing['remove_trailing_period'] and transcription.endswith('.'):
         transcription = transcription[:-1]
     if post_processing['add_trailing_space']:

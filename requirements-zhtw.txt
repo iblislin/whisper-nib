@@ -1,0 +1,41 @@
+# Dependency set for the local zh-TW setup, replacing upstream requirements.txt.
+#
+# Upstream pins ctranslate2==4.2.1 / faster-whisper==1.0.2 (frozen 2024-08). Those
+# cannot run on this machine: an RTX 5060 Ti is Blackwell (sm_120), which needs
+# ctranslate2 >= 4.5 built against CUDA 12.8. Versions are left unpinned here so the
+# CUDA-capable releases are picked up; see NOTES-zh-TW.md for the rationale.
+#
+# Deliberately omitted from upstream's list:
+#   evdev       - imported lazily by key_listener.py for the Wayland backend only,
+#                 which this X11 host never takes. Not listed here, but it still
+#                 gets installed: pynput 1.8 declares it as a hard dependency on
+#                 Linux, so it arrives transitively and builds from source.
+#   audioplayer - imported unconditionally by main.py but only used for
+#                 noise_on_completion. It needs GStreamer + PyGObject on Linux, so
+#                 main.py is patched to make the import optional instead.
+#   numba, llvmlite, Pillow, pyautogui and friends - artefacts of upstream's flat
+#                 pip freeze; nothing in src/ imports them.
+
+# Transcription backend
+faster-whisper
+
+# CUDA 12 runtime libraries for CTranslate2. Not the full CUDA toolkit: CTranslate2
+# ships precompiled kernels and only needs cuBLAS + cuDNN 9 at runtime.
+nvidia-cublas-cu12
+nvidia-cudnn-cu12==9.*
+
+# GUI, hotkey listening, audio capture
+PyQt5
+pynput
+sounddevice
+soundfile
+numpy
+webrtcvad-wheels
+
+# Clipboard-based text insertion (backed by the system xclip)
+pyperclip
+
+# Config and API client
+PyYAML
+python-dotenv
+openai

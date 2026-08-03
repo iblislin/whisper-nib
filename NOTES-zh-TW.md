@@ -1,0 +1,207 @@
+# Local zh-TW deviations from upstream
+
+This clone of [savbell/whisper-writer](https://github.com/savbell/whisper-writer) is
+patched for Traditional Chinese (Taiwan) dictation on this workstation. Upstream has
+been dormant since its last commit on 2024-08-24 (`370333b`), so these changes are
+maintained here rather than sent as pull requests.
+
+There is no maintained fork worth rebasing onto. `verbumeng/whisper-writer` is
+described online as actively maintained, but it has 0 stars, was created 2026-04-10,
+last received a commit 2026-04-13, and is a re-upload rather than a GitHub fork, so it
+shares no history to cherry-pick from.
+
+## Environment this targets
+
+| | |
+|---|---|
+| OS / desktop | Arch Linux, X11 + awesome 4.3 |
+| Input method | fcitx5 + rime |
+| GPU | RTX 5060 Ti, Blackwell (sm_120), 8 GB, driver 610.43.03 |
+| Audio | PipeWire 1.6.8 + WirePlumber, Bluetooth headset microphone (HFP) |
+| Python | 3.12, venv at `~/venv/whisper-writer` |
+
+## Why upstream's dependency pins had to be replaced
+
+`requirements.txt` pins `ctranslate2==4.2.1` and `faster-whisper==1.0.2`. CTranslate2
+only gained working Blackwell support in 4.5, so those pins cannot run on this GPU at
+all. `requirements-zhtw.txt` replaces them and documents what was dropped and why.
+
+What actually got installed: `ctranslate2` 4.8.1, `faster-whisper` 1.2.1,
+`nvidia-cudnn-cu12` 9.24.0.43, `nvidia-cublas-cu12` 12.9.2.10, `numpy` 2.5.1,
+`PyQt5` 5.15.11, `pynput` 1.8.2.
+
+**`LD_LIBRARY_PATH` is mandatory**, and its absence fails in a misleading way.
+CTranslate2 `dlopen()`s `libcublas.so.12` and `libcudnn.so.9` only when it runs the
+encoder, and the pip nvidia wheels put them under `site-packages/nvidia/*/lib` where
+the dynamic loader does not look. Everything before that point succeeds:
+`ctranslate2.get_cuda_device_count()` returns 1 and the model loads, because those
+paths go through the CUDA driver API and never touch cuBLAS. The failure surfaces at
+the first transcription as `RuntimeError: Library libcublas.so.12 is not found or
+cannot be loaded`. `~/bin/whisperwriter` exports the path; anything launching the app
+another way has to do the same.
+
+`evdev` is listed as omitted but still ends up in the venv: pynput 1.8 declares it as
+a hard dependency on Linux, so it arrives transitively and builds from source.
+
+Two consequences worth remembering:
+
+- **`compute_type` must be `float16`, never `int8`.** CTranslate2's int8 tensor-core
+  path needs padding that sm_120 does not provide.
+- **CUDA comes from pip, not from pacman.** CTranslate2 ships precompiled kernels and
+  needs only the cuBLAS and cuDNN 9 runtime libraries, so `nvidia-cublas-cu12` and
+  `nvidia-cudnn-cu12` live inside the venv. There is no system `cuda` package and none
+  is wanted; the full toolkit would be about 5 GB of compiler that never gets used.
+
+## Patches
+
+### 1. `src/main.py` — make `audioplayer` optional
+
+Upstream imports `AudioPlayer` at module scope even though it is only used for the
+`noise_on_completion` beep. On Linux that import pulls in GStreamer through PyGObject.
+The import is now guarded and the call site degrades to a console message, which keeps
+the venv free of the GStreamer stack.
+
+To get the beep back: `pip install PyGObject audioplayer`, install the GStreamer
+packages, then set `noise_on_completion: true`.
+
+### 2. `src/transcription.py` — OpenCC variant conversion
+
+Whisper emits Simplified Chinese for `language: zh` no matter what the initial prompt
+says, so `convert_with_opencc()` runs the output through the system `opencc` binary,
+driven by the new `post_processing.opencc_config` setting.
+
+`s2twp` is the configured value because it converts characters *and* substitutes
+Taiwanese vocabulary. The difference is not cosmetic:
+
+```
+input   他用软件通过网络发送信息，程序打印出内存地址
+s2tw    他用軟件通過網絡發送信息，程序打印出內存地址
+s2twp   他用軟體通過網路傳送資訊，程式打印出記憶體地址
+```
+
+The system binary is used rather than a Python binding because it carries the full,
+better-maintained OpenCC dictionaries. Conversion failures are logged and return the
+raw transcription: the conversion is cosmetic and must never lose a dictation.
+
+### 3. `src/input_simulation.py` — `clipboard` input method
+
+Upstream's `pynput` method presses and releases each character individually, which
+goes through XTest keysym remapping. That is unreliable for CJK and can be intercepted
+by fcitx5. The new `clipboard` method copies the text, sends `Ctrl+V` via `xdotool`,
+and restores the previous clipboard contents.
+
+The two delay constants at the top of the file exist because the X11 clipboard is
+asynchronous — `pyperclip` hands off to `xclip`, which forks a process that owns the
+selection, and the target application only fetches the text after it sees the paste
+keystroke. Raise `CLIPBOARD_RESTORE_DELAY` if a slow application ever pastes the
+restored clipboard instead of the transcription.
+
+This method needs `xclip` and `xdotool`, both installed from the system packages.
+
+Two things about it were only discovered by using it, and both produced a paste that
+failed silently with no error anywhere:
+
+**The paste shortcut is not `Ctrl+V` everywhere.** urxvt has no `Ctrl+V` binding at
+all — its manual gives `Shift+Insert` for PRIMARY and `Ctrl+Meta+V` for CLIPBOARD.
+Pasting into Firefox worked while pasting into urxvt did nothing. `PASTE_KEY_BY_WINDOW_CLASS`
+maps the window class to the right keystroke; add an entry for any other application
+that turns out to swallow the paste.
+
+**The focused window at paste time is not the window you dictated into.** The status
+window is `Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool` shown without
+`WA_ShowWithoutActivating`, so it takes focus while recording. Whether it still holds
+focus when the text is ready depends on pointer position and timing under a
+focus-follows-mouse window manager, which made this look intermittent — the same
+dictation would land in Firefox and vanish in urxvt. `main.py` now calls
+`InputSimulator.remember_target_window()` from `on_activation()`, before the status
+window exists, and the paste re-activates that window rather than trusting focus.
+
+### `input_backend` must be pinned to `pynput`
+
+Not a patch, but a config choice that upstream's `auto` gets wrong on this machine.
+`initialize_backends()` builds the candidate list as `[EvdevBackend, PynputBackend]`
+and `auto` takes the first one whose `is_available()` returns true. `EvdevBackend`
+only checks that `import evdev` succeeds, which it always does: pynput 1.8 declares
+evdev as a hard dependency on Linux, so it is present whether or not it is wanted.
+
+Selecting it here fails twice:
+
+- `/dev/input/event*` is `root:input` and this user is only in `wheel`, so opening
+  the devices raises `PermissionError`.
+- `keyd` (installed 2026-08-03, `/etc/keyd/default.conf`) holds an exclusive
+  `EVIOCGRAB` on the matched keyboard, so even with permission the events would go
+  to keyd rather than to WhisperWriter.
+
+`pynput` reads X11 events instead, which is both permitted and correct: keyd sits
+below X, so its remapping is already applied by the time the events arrive.
+
+keyd itself does not conflict with the hotkey. Its config remaps only `capslock`,
+`leftalt` and `compose`, and matches only the Machenike Raid68 (`2e3c:c365`), so
+`ctrl+shift+space` on the real Ctrl and Shift keys passes through untouched.
+
+### 4. `src/config_schema.yaml` — new options
+
+- `large-v3-turbo` and `turbo` added to the local model list. Upstream froze before
+  turbo was released, so the settings GUI had no way to select it.
+- `clipboard` added to `input_method`.
+- `opencc_config` added, defaulting to `off` so the schema stays neutral. The active
+  value lives in `src/config.yaml`.
+
+### 5. `src/transcription.py` — restore the temperature fallback ladder
+
+faster-whisper defends against two decoding pathologies: `compression_ratio_threshold`
+catches repetition loops, and `log_prob_threshold` catches low-confidence output. Both
+work by *retrying the segment at a higher temperature*, so both are inert unless
+`temperature` is a sequence — the library's own default is
+`[0.0, 0.2, 0.4, 0.6, 0.8, 1.0]`.
+
+Upstream passes the scalar straight from the config, which disables the retry: the bad
+output is detected and then returned anyway. One 3-second utterance came back as 為了
+repeated several hundred times. `temperature_ladder()` rebuilds the ascending sequence
+from the configured starting value, so `temperature: 0.0` restores the library default
+rather than defeating it.
+
+This is worth separating from the microphone. Measured on a real recording from the
+Bluetooth headset, the noise floor is −81 dBFS against speech at −29 dBFS, an SNR of
+about 52 dB — the room is quiet and ambient noise is not the trigger. Bluetooth HFP
+does make repetition loops more likely, because mSBC is a lossy 16 kHz narrowband codec
+and the ambiguity it adds is what tips the decoder in; a wired microphone genuinely
+sees this less. But the loop escaping to the screen was a configuration fault, not an
+audio fault.
+
+## Configuration files
+
+`src/config.yaml` is the live configuration and is in upstream's `.gitignore`, so it is
+not tracked. `config.zh-TW.yaml` at the repository root is a tracked, commented copy of
+the same content; install it with `cp config.zh-TW.yaml src/config.yaml`.
+
+Keeping the reference copy matters for a second reason: the settings GUI saves through
+`yaml.dump`, which rewrites `src/config.yaml` and discards every comment in it. After
+changing anything through the GUI, re-read the reasoning here or in the tracked copy.
+
+## Model choice
+
+`large-v3-turbo` is large-v3's encoder with a 4-layer decoder instead of 32: roughly
+8x faster for a small accuracy cost, about 1.6 GB of weights and 2.7 GB of VRAM in
+float16.
+
+Two alternatives were evaluated and rejected as the default:
+
+- **zh-TW fine-tunes** such as `shooding/faster-whisper-large-v3-zh-TW` and
+  `asadfgglie/faster-whisper-large-v3-zh-TW` are CTranslate2-ready and would drop
+  straight into `model_path`. They were rejected because they have almost no adoption
+  or peer-reviewed error rates, and their own model cards say they are constrained to
+  `language=zh` and untested on noisy audio — which is exactly this setup, since
+  Bluetooth HFP is narrowband and the dictation is Chinese carrying English technical
+  terms.
+- **SenseVoice / FunASR** reports substantially better Chinese CER than Whisper, though
+  the published comparison comes from FunASR's own materials. It is not a CTranslate2
+  model, so it cannot use the local backend. It would instead run behind
+  `funasr-server`, which exposes `/v1/audio/transcriptions`, and be reached through the
+  existing `use_api` and `base_url` settings. That seam means switching later costs a
+  config change and a service, not a rewrite.
+
+## Running it
+
+`ConfigManager` resolves the config as the relative path `src/config.yaml`, so the app
+must be started from the repository root. `~/bin/whisperwriter` handles that.
