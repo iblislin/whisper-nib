@@ -24,6 +24,12 @@ class StatusWindow(BaseWindow):
         Initialize the status user interface.
         """
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        # A status indicator must never take focus. Without this the window activated itself
+        # on show(), which had two consequences: the activation hotkey's SPACE reached this
+        # window's close button (see base_window.py) and cancelled the in-flight transcription,
+        # and the window stole focus from the paste target -- the reason
+        # InputSimulator.remember_target_window() had to exist as a workaround at all.
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
         
         status_layout = QHBoxLayout()
         status_layout.setContentsMargins(0, 0, 0, 0)

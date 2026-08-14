@@ -44,6 +44,16 @@ class BaseWindow(QMainWindow):
 
         close_button = QPushButton('×')
         close_button.setFixedSize(25, 25)
+        # NoFocus, because a focused QPushButton is activated by SPACE, and the activation
+        # hotkey is ctrl+shift+space. In the status window this button is the ONLY focusable
+        # widget (everything else is a QLabel, which is NoFocus by default), so it received
+        # focus whenever that window appeared -- and the second press of the hotkey, the one
+        # meant to STOP recording, clicked it instead. That closed the window, which is wired
+        # to ResultThread.stop(), so is_running went False while transcription was still
+        # running and result_thread.py silently discarded the finished text. Diagnosed
+        # 2026-08-14 from the stack: handleCloseButton -> closeEvent -> closeSignal ->
+        # stop_result_thread -> stop.
+        close_button.setFocusPolicy(Qt.NoFocus)
         close_button.setStyleSheet("""
             QPushButton {
                 background-color: transparent;
