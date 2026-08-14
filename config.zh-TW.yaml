@@ -63,9 +63,16 @@ recording_options:
   # cut short by a pause or by background noise, and Bluetooth latency is harmless.
   recording_mode: hold_to_record
   # Deliberately null so recording follows the system default source. A numeric
-  # PortAudio index would be wrong the next time the headset reconnects.
+  # PortAudio index would be wrong the next time any device is plugged in --
+  # they renumber. The default source is pinned to the HyperX SoloCast USB mic
+  # with `wpctl set-default <node-id>`; change the microphone there, not here.
   sound_device: null
-  # Matches the native rate of the Bluetooth HFP/mSBC microphone.
+  # 16 kHz is required by the Whisper model, and by webrtcvad which accepts only
+  # 8/16/32/48 kHz. It is NOT a property of any particular microphone -- the
+  # previous comment credited the Bluetooth headset, which was misleading and
+  # would have invited "fixing" this to 48000 when the mic changed.
+  # PortAudio/PipeWire resamples from whatever the device runs at natively
+  # (the SoloCast is 48 kHz; it cannot do 16 kHz at all).
   sample_rate: 16000
   silence_duration: 900
   min_duration: 100
