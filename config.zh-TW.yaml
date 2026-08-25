@@ -92,6 +92,12 @@ post_processing:
 
 misc:
   print_to_terminal: true
-  hide_status_window: false
+  # Hidden, and the tray icon reports status instead (see WhisperWriterApp.update_tray_status).
+  # Two reasons. First, the window's close button was the only focusable widget in it, so the
+  # activation hotkey's SPACE clicked it and cancelled the transcription -- fixed in 279f2cc,
+  # but not having the window at all removes the whole class. Second, Wayland does not let a
+  # client position its own top-level window, so status_window.py's self.move() becomes a
+  # no-op there and the window would land wherever the compositor decides.
+  hide_status_window: true
   # Left off because audioplayer needs GStreamer + PyGObject, which is not installed.
   noise_on_completion: false

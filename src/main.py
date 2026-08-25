@@ -76,7 +76,16 @@ class WhisperWriterApp(QObject):
         """
         Create the system tray icon and its context menu.
         """
-        self.tray_icon = QSystemTrayIcon(QIcon(os.path.join('assets', 'ww-logo.png')), self.app)
+        # The tray icon doubles as the status indicator, so it still reports what the app is
+        # doing when hide_status_window is enabled. These three assets already existed and map
+        # exactly onto the three states ResultThread.statusSignal emits.
+        self.tray_icons = {
+            'idle': QIcon(os.path.join('assets', 'ww-logo.png')),
+            'recording': QIcon(os.path.join('assets', 'microphone.png')),
+            'transcribing': QIcon(os.path.join('assets', 'pencil.png')),
+        }
+        self.tray_icon = QSystemTrayIcon(self.tray_icons['idle'], self.app)
+        self.tray_icon.setToolTip('WhisperWriter — idle')
 
         tray_menu = QMenu()
 
@@ -94,6 +103,24 @@ class WhisperWriterApp(QObject):
 
         self.tray_icon.setContextMenu(tray_menu)
         self.tray_icon.show()
+
+    def update_tray_status(self, status):
+        """
+        Reflect the recording/transcription state in the tray icon and its tooltip.
+
+        The icon is the glanceable part -- microphone while recording, pencil while
+        transcribing, logo otherwise -- and the tooltip carries the wording for a hover.
+
+        Note the completion beep is NOT a substitute for this: it needs an audio sink, and it
+        only fires once the text has been inserted, so it says nothing about whether recording
+        actually started.
+
+        Runs on the main thread: statusSignal is emitted from ResultThread, so Qt delivers this
+        through a queued connection, which is what makes the GUI calls below safe.
+        """
+        self.tray_icon.setIcon(self.tray_icons.get(status, self.tray_icons['idle']))
+        label = status if status in ('recording', 'transcribing', 'error') else 'idle'
+        self.tray_icon.setToolTip(f'WhisperWriter — {label}')
 
     def cleanup(self):
         if self.key_listener:
@@ -160,6 +187,9 @@ class WhisperWriterApp(QObject):
             return
 
         self.result_thread = ResultThread(self.local_model)
+        # Connected unconditionally: with hide_status_window enabled the tray icon is the ONLY
+        # status feedback, and when the window is shown this is merely harmless duplication.
+        self.result_thread.statusSignal.connect(self.update_tray_status)
         if not ConfigManager.get_config_value('misc', 'hide_status_window'):
             self.result_thread.statusSignal.connect(self.status_window.updateStatus)
             self.status_window.closeSignal.connect(self.stop_result_thread)
