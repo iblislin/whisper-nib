@@ -128,9 +128,14 @@ def transcribe_local(audio_data, local_model=None):
     # Convert int16 to float32
     audio_data_float = audio_data.astype(np.float32) / 32768.0
 
+    # hotwords rides in the same <|startofprev|> region as initial_prompt, but it is
+    # passed per 30s window rather than accumulated: it survives both a prompt reset
+    # from the temperature ladder and the [-223:] eviction that drops initial_prompt
+    # once a long dictation has produced more than half a context of its own text.
     response = local_model.transcribe(audio=audio_data_float,
                                       language=model_options['common']['language'],
                                       initial_prompt=model_options['common']['initial_prompt'],
+                                      hotwords=model_options['common'].get('hotwords'),
                                       condition_on_previous_text=model_options['local']['condition_on_previous_text'],
                                       temperature=temperature_ladder(model_options['common']['temperature']),
                                       vad_filter=model_options['local']['vad_filter'],)
