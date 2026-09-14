@@ -64,7 +64,7 @@ model_options:
     # Budget: 223 tokens, truncated from the END ([:223]) — the opposite of
     # initial_prompt — so the most important terms go FIRST here.
     # Measured 2026-09-14: 76 tokens.
-    hotwords: "Claude, CLAUDE.md, Claude Code, session, tmux session, session id, Ubuntu, Debian, Arch Linux, Fedora, Alpine, Rocky Linux, openSUSE, glab, GitLab, merge request, pipeline, Kafka, consumer group, Docker, systemd, pacman, Harbor, MongoDB, Jira, worktree, rebase, commit"
+    hotwords: "JSON, YAML file, YAML, Claude, CLAUDE.md, Claude Code, session, tmux session, session id, Ubuntu, Debian, Arch Linux, Fedora, Alpine, Rocky Linux, openSUSE, glab, GitLab, merge request, pipeline, Kafka, consumer group, Docker, systemd, pacman, Harbor, MongoDB, Jira, worktree, rebase, commit"
 
   api:
     model: whisper-1
