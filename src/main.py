@@ -51,6 +51,12 @@ class WhisperWriterApp(QObject):
         """
         self.input_simulator = InputSimulator()
 
+        # Set before the key listener is wired up: create_local_model() below takes
+        # ~10s, and a hotkey pressed during that window reaches on_activation, which
+        # dereferences this attribute. Assigning it later left the listener raising
+        # AttributeError and dying on the first press after a restart.
+        self.result_thread = None
+
         self.key_listener = KeyListener()
         self.key_listener.add_callback("on_activate", self.on_activation)
         self.key_listener.add_callback("on_deactivate", self.on_deactivation)
@@ -58,8 +64,6 @@ class WhisperWriterApp(QObject):
         model_options = ConfigManager.get_config_section('model_options')
         model_path = model_options.get('local', {}).get('model_path')
         self.local_model = create_local_model() if not model_options.get('use_api') else None
-
-        self.result_thread = None
 
         self.main_window = MainWindow()
         self.main_window.openSettings.connect(self.settings_window.show)

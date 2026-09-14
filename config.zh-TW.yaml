@@ -26,7 +26,25 @@ model_options:
     # this demonstrates the target style rather than describing it: Traditional
     # characters, Taiwanese vocabulary, full-width punctuation, and Chinese prose
     # carrying English technical terms.
-    initial_prompt: "以下是繁體中文的口述紀錄,內容中英夾雜。範例:我剛把 Kafka 的 consumer group 重設,然後在 GitLab 開了一個 MR,請幫我看 pipeline 有沒有過。"
+    #
+    # It doubles as the vocabulary list. A term that appears here is biased towards
+    # on decode, which is the fix for words Whisper reliably mis-hears — "Claude"
+    # came out as "cloud" in nearly every dictation until it was named here, and
+    # CLAUDE.md / Claude Code went the same way.
+    #
+    # Budget: 223 tokens. faster-whisper caps the prompt at `max_length // 2 - 1`
+    # with max_length = 448 (transcribe.py, get_prompt), and it keeps the TAIL —
+    # `previous_tokens[-(223):]` — so anything over the cap is dropped from the
+    # FRONT. Put newly added vocabulary at the END, where it survives. Count the
+    # real number with the model's own tokenizer, not by eye:
+    #
+    #   venv/bin/python -c 'from tokenizers import Tokenizer; import glob; \
+    #     t=Tokenizer.from_file(glob.glob("~/.cache/huggingface/hub/models--*turbo*/snapshots/*/tokenizer.json")[0]); \
+    #     print(len(t.encode(" "+PROMPT).ids))'
+    #
+    # Measured 2026-09-14: this string is 93 tokens, so there is room for roughly
+    # twice as much vocabulary again before anything is silently lost.
+    initial_prompt: "以下是繁體中文的口述紀錄,內容中英夾雜。範例:我剛把 Kafka 的 consumer group 重設,然後用 glab 在 GitLab 開了一個 MR,請幫我看 pipeline 有沒有過。我請 Claude Code 讀 CLAUDE.md 裡的規則,Claude 回完我就 commit。"
 
   api:
     model: whisper-1
