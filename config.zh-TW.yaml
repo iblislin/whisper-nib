@@ -126,7 +126,15 @@ post_processing:
   # because it is short enough to appear inside legitimate Chinese, and every other
   # candidate that day (莫迪 for MongoDB, 兜桿 for token) needs context to judge.
   # Each substitution is logged, so a false positive is visible rather than silent.
-  replacements: "Darker=>Docker"
+  # 許可權 is not a mis-hearing — it is OpenCC's own damage. The s2twp phrase table
+  # rewrites 權限 to 許可權 unconditionally, including text that arrived already
+  # correct in Traditional characters. Dropping to s2tw would avoid it but also
+  # lose 軟件→軟體 and 內存→記憶體, which is the reason s2twp is configured at all.
+  # Measured 2026-09-14 over 50 common zh-TW technical terms: 權限 was the only
+  # casualty, and re-running the 140-line dictation corpus through s2twp changed
+  # nothing further — so a targeted repair here is proportionate. This pass runs
+  # after the conversion, which is what lets it undo one of its rules.
+  replacements: "Darker=>Docker, 許可權=>權限"
   remove_capitalization: false
   # Local patch: paste via clipboard + xdotool instead of simulating keystrokes,
   # which is unreliable for CJK and can be swallowed by fcitx5.
