@@ -42,9 +42,17 @@ model_options:
     #     t=Tokenizer.from_file(glob.glob("~/.cache/huggingface/hub/models--*turbo*/snapshots/*/tokenizer.json")[0]); \
     #     print(len(t.encode(" "+PROMPT).ids))'
     #
-    # Measured 2026-09-14: this string is 93 tokens, so there is room for roughly
-    # twice as much vocabulary again before anything is silently lost.
-    initial_prompt: "以下是繁體中文的口述紀錄,內容中英夾雜。範例:我剛把 Kafka 的 consumer group 重設,然後用 glab 在 GitLab 開了一個 MR,請幫我看 pipeline 有沒有過。我請 Claude Code 讀 CLAUDE.md 裡的規則,Claude 回完我就 commit。"
+    # Measured 2026-09-14: this string is 126 tokens, leaving 97 for more vocabulary.
+    #
+    # Every mis-heard word is worth one grep before guessing at it: the app logs
+    # every transcription, so the wrong form it actually produces is on record —
+    #
+    #   journalctl --user -u whisperwriter.service --output=cat \
+    #     | rg -o 'Post-processed line: (.*)' -r '$1'
+    #
+    # Do not invent the wrong form. A replacement built from a guessed mis-hearing
+    # fires on text that was never wrong.
+    initial_prompt: "以下是繁體中文的口述紀錄,內容中英夾雜。範例:我剛把 Kafka 的 consumer group 重設,然後用 glab 在 GitLab 開了一個 MR,請幫我看 pipeline 有沒有過。我請 Claude Code 讀 CLAUDE.md 裡的規則,Claude 回完我就 commit。我的工作站是 Arch Linux,機器上跑 Ubuntu 跟 Debian,另外還有 Fedora、Alpine 跟 Rocky Linux 的容器。"
 
   api:
     model: whisper-1
