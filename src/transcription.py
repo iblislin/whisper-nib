@@ -1,5 +1,6 @@
 import io
 import os
+import re
 import shutil
 import subprocess
 import numpy as np
@@ -166,6 +167,48 @@ def transcribe_api(audio_data):
     )
     return response.text
 
+def apply_replacements(text, spec):
+    """Rewrite words the model reliably mis-hears, per a 'wrong=>right, ...' spec.
+
+    hotwords biases the decoder towards a term but cannot guarantee it: "Docker"
+    sat in the hotword list and still came out as "Darker" and as 達克. Where the
+    wrong form is stable and has been seen in the log, a deterministic pass is what
+    actually fixes it — the same reasoning as the OpenCC conversion above.
+
+    ASCII patterns are matched as whole words, and matching is case-sensitive on
+    purpose: the risk here is a rule firing on text that was never wrong, and the
+    mis-heard form arrives capitalised as a proper noun ("Darker") while the genuine
+    English word arrives lowercase ("a darker shade"). The cost is that a lowercase
+    mis-hearing goes unrepaired, which is the safer direction to fail in. CJK
+    patterns have no word boundaries to anchor to and are matched literally.
+
+    Every substitution is printed so that a false positive shows up in the log
+    instead of silently editing the user's words.
+
+    Args:
+        text (str): The transcription.
+        spec (str): Comma-separated 'wrong=>right' pairs, or None.
+
+    Returns:
+        str: The rewritten text, unchanged if the spec is empty or malformed.
+    """
+    if not spec:
+        return text
+
+    for pair in spec.split(','):
+        if '=>' not in pair:
+            ConfigManager.console_print(f"ignoring malformed replacement {pair.strip()!r}")
+            continue
+        wrong, right = (part.strip() for part in pair.split('=>', 1))
+        if not wrong:
+            continue
+        pattern = rf'\b{re.escape(wrong)}\b' if wrong.isascii() else re.escape(wrong)
+        text, count = re.subn(pattern, right, text)
+        if count:
+            ConfigManager.console_print(f"replaced {wrong!r} -> {right!r} x{count}")
+    return text
+
+
 def post_process_transcription(transcription):
     """
     Apply post-processing to the transcription.
@@ -177,6 +220,8 @@ def post_process_transcription(transcription):
     opencc_config = post_processing.get('opencc_config', 'off')
     if opencc_config and opencc_config != 'off':
         transcription = convert_with_opencc(transcription, opencc_config)
+
+    transcription = apply_replacements(transcription, post_processing.get('replacements'))
 
     if post_processing['remove_trailing_period'] and transcription.endswith('.'):
         transcription = transcription[:-1]

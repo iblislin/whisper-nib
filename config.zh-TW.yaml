@@ -64,7 +64,7 @@ model_options:
     # Budget: 223 tokens, truncated from the END ([:223]) — the opposite of
     # initial_prompt — so the most important terms go FIRST here.
     # Measured 2026-09-14: 76 tokens.
-    hotwords: "JSON, YAML file, YAML, Claude, CLAUDE.md, Claude Code, session, tmux session, session id, Ubuntu, Debian, Arch Linux, Fedora, Alpine, Rocky Linux, openSUSE, glab, GitLab, merge request, pipeline, Kafka, consumer group, Docker, systemd, pacman, Harbor, MongoDB, Jira, worktree, rebase, commit"
+    hotwords: "token, Docker image, Docker Compose, JSON, YAML file, YAML, Claude, CLAUDE.md, Claude Code, session, tmux session, session id, Ubuntu, Debian, Arch Linux, Fedora, Alpine, Rocky Linux, openSUSE, glab, GitLab, merge request, pipeline, Kafka, consumer group, Docker, systemd, pacman, Harbor, MongoDB, Jira, worktree, rebase, commit"
 
   api:
     model: whisper-1
@@ -120,6 +120,13 @@ post_processing:
   remove_trailing_period: false
   # Chinese text should not gain a trailing ASCII space.
   add_trailing_space: false
+  # Deterministic repair for a word hotwords cannot hold: "Docker" was already in
+  # the hotword list on 2026-09-14 and still came out as "Darker" (and as 達克).
+  # Only forms actually seen in the log belong here — 達克 is deliberately absent
+  # because it is short enough to appear inside legitimate Chinese, and every other
+  # candidate that day (莫迪 for MongoDB, 兜桿 for token) needs context to judge.
+  # Each substitution is logged, so a false positive is visible rather than silent.
+  replacements: "Darker=>Docker"
   remove_capitalization: false
   # Local patch: paste via clipboard + xdotool instead of simulating keystrokes,
   # which is unreliable for CJK and can be swallowed by fcitx5.

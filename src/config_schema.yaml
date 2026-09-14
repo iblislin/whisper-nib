@@ -144,6 +144,10 @@ post_processing:
     value: true
     type: bool
     description: "Set to true to add a space to the end of the transcribed text."
+  replacements:
+    value: null
+    type: str
+    description: "Deterministic fixes for words the model reliably mis-hears, as 'wrong=>right' pairs separated by commas. Use only for forms observed in the log: a rule built from a guessed mis-hearing rewrites text that was never wrong. ASCII patterns match whole words only."
   remove_capitalization:
     value: false
     type: bool
