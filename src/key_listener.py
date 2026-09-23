@@ -832,6 +832,8 @@ class PynputBackend(InputBackend):
             self.keyboard.Key.shift_r: KeyCode.SHIFT_RIGHT,
             self.keyboard.Key.alt_l: KeyCode.ALT_LEFT,
             self.keyboard.Key.alt_r: KeyCode.ALT_RIGHT,
+            # Windows reports the right Alt key as alt_gr (vk 165), never alt_r.
+            self.keyboard.Key.alt_gr: KeyCode.ALT_RIGHT,
             self.keyboard.Key.cmd_l: KeyCode.META_LEFT,
             self.keyboard.Key.cmd_r: KeyCode.META_RIGHT,
 
