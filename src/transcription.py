@@ -3,6 +3,8 @@ import os
 import re
 import shutil
 import subprocess
+import time
+from datetime import datetime
 import numpy as np
 import soundfile as sf
 from faster_whisper import WhisperModel
@@ -60,11 +62,17 @@ def convert_with_opencc(text, opencc_config):
              or fails. Conversion is cosmetic, so it must never lose a transcription.
     """
     if not shutil.which('opencc'):
-        ConfigManager.console_print(
-            f"opencc_config is '{opencc_config}' but the opencc binary was not found; "
-            'leaving the transcription unconverted.'
-        )
-        return text
+        # Windows has no system OpenCC; the PyPI `opencc` wheel bundles the same
+        # dictionaries (verified: s2twp gives 软件数据网络默认接口 -> 軟體資料網路預設介面).
+        try:
+            import opencc
+            return opencc.OpenCC(opencc_config).convert(text)
+        except Exception as e:
+            ConfigManager.console_print(
+                f"opencc_config is '{opencc_config}' but neither the opencc binary nor "
+                f'the opencc Python package is usable ({e}); leaving the transcription unconverted.'
+            )
+            return text
 
     try:
         result = subprocess.run(
@@ -158,12 +166,30 @@ def transcribe_api(audio_data):
     sf.write(byte_io, audio_data, sample_rate, format='wav')
     byte_io.seek(0)
 
+    # OpenAI's audio API has no hotwords, VAD or temperature-ladder fields, so these
+    # travel as extra form fields. The self-hosted whisper-server reads them to decode
+    # exactly as local mode does (transcribe_local above); the real OpenAI endpoint
+    # would ignore or reject them, so they are only sent to a non-OpenAI base_url.
+    extra_body = None
+    base_url = model_options['api']['base_url'] or ''
+    if base_url and 'api.openai.com' not in base_url:
+        ladder = temperature_ladder(model_options['common']['temperature'])
+        extra_body = {
+            'vad_filter': 'true' if model_options['local']['vad_filter'] else 'false',
+            'condition_on_previous_text':
+                'true' if model_options['local']['condition_on_previous_text'] else 'false',
+            'temperature_fallback': ','.join(str(t) for t in ladder),
+        }
+        if model_options['common'].get('hotwords'):
+            extra_body['hotwords'] = model_options['common']['hotwords']
+
     response = client.audio.transcriptions.create(
         model=model_options['api']['model'],
         file=('audio.wav', byte_io, 'audio/wav'),
         language=model_options['common']['language'],
         prompt=model_options['common']['initial_prompt'],
         temperature=model_options['common']['temperature'],
+        extra_body=extra_body,
     )
     return response.text
 
@@ -232,6 +258,27 @@ def post_process_transcription(transcription):
 
     return transcription
 
+RECORDINGS_DIR = 'recordings'
+
+
+def save_recording(audio_data, keep):
+    """Write the recording as a timestamped WAV and prune all but the newest `keep`."""
+    os.makedirs(RECORDINGS_DIR, exist_ok=True)
+    sample_rate = ConfigManager.get_config_section('recording_options').get('sample_rate') or 16000
+    name = datetime.now().strftime('%Y%m%d-%H%M%S-%f')[:-3] + '.wav'
+    sf.write(os.path.join(RECORDINGS_DIR, name), audio_data, sample_rate)
+    wavs = sorted(f for f in os.listdir(RECORDINGS_DIR) if f.endswith('.wav'))
+    for old in wavs[:-keep]:
+        os.remove(os.path.join(RECORDINGS_DIR, old))
+    return name
+
+
+def log_recording(name, seconds, text):
+    """Append one line per transcription so a recording can be matched to how long it took."""
+    with open(os.path.join(RECORDINGS_DIR, 'index.tsv'), 'a', encoding='utf-8') as f:
+        f.write(f"{name}\t{seconds:.2f}\t{text.replace(chr(9), ' ').replace(chr(10), ' ')}\n")
+
+
 def transcribe(audio_data, local_model=None):
     """
     Transcribe audio date using the OpenAI API or a local model, depending on config.
@@ -239,10 +286,26 @@ def transcribe(audio_data, local_model=None):
     if audio_data is None:
         return ''
 
+    keep = ConfigManager.get_config_value('misc', 'save_recordings') or 0
+    name = None
+    if keep > 0:
+        # Diagnostic only: a failed save must never cost the user the transcription.
+        try:
+            name = save_recording(audio_data, keep)
+        except OSError as e:
+            ConfigManager.console_print(f'could not save the recording ({e}); transcribing anyway.')
+    started = time.monotonic()
+
     if ConfigManager.get_config_value('model_options', 'use_api'):
         transcription = transcribe_api(audio_data)
     else:
         transcription = transcribe_local(audio_data, local_model)
 
-    return post_process_transcription(transcription)
+    result = post_process_transcription(transcription)
+    if name:
+        try:
+            log_recording(name, time.monotonic() - started, result)
+        except OSError as e:
+            ConfigManager.console_print(f'could not update recordings/index.tsv ({e}).')
+    return result
 

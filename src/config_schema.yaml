@@ -186,3 +186,7 @@ misc:
     value: false
     type: bool
     description: "Set to true to play a noise after the transcription has been typed out."
+  save_recordings:
+    value: 0
+    type: int
+    description: "Keep the last N recordings as timestamped WAV files under recordings/, with the transcription time and text in recordings/index.tsv, so a slow or wrong transcription can be replayed. 0 disables it."
