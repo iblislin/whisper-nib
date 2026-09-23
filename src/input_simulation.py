@@ -1,9 +1,11 @@
 import subprocess
 import os
 import signal
+import sys
 import time
 import pyperclip
 from pynput.keyboard import Controller as PynputController
+from pynput.keyboard import Key
 
 from utils import ConfigManager
 
@@ -104,7 +106,7 @@ class InputSimulator:
         self.dotool_process = None
         self.target_window_id = None
 
-        if self.input_method == 'pynput':
+        if self.input_method == 'pynput' or (self.input_method == 'clipboard' and sys.platform == 'win32'):
             self.keyboard = PynputController()
         elif self.input_method == 'dotool':
             self._initialize_dotool()
@@ -196,9 +198,18 @@ class InputSimulator:
         pyperclip.copy(text)
         time.sleep(CLIPBOARD_SETTLE_DELAY)
 
-        # --clearmodifiers drops any modifier still physically held from the
-        # activation hotkey, which would otherwise combine with the paste shortcut.
-        subprocess.run(['xdotool', 'key', '--clearmodifiers', paste_key], check=False)
+        if sys.platform == 'win32':
+            # No xdotool on Windows. The paste is a Ctrl chord, which a Chinese IME
+            # passes through, whereas pynput's per-character typing sends ASCII as real
+            # key presses that the IME composes into pinyin. Same approach as d701bc9 on
+            # the GitHub fork's zh-tw-fixes branch.
+            with self.keyboard.pressed(Key.ctrl):
+                self.keyboard.press('v')
+                self.keyboard.release('v')
+        else:
+            # --clearmodifiers drops any modifier still physically held from the
+            # activation hotkey, which would otherwise combine with the paste shortcut.
+            subprocess.run(['xdotool', 'key', '--clearmodifiers', paste_key], check=False)
 
         if previous_clipboard is not None:
             time.sleep(CLIPBOARD_RESTORE_DELAY)
