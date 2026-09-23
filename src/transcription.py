@@ -155,9 +155,15 @@ def transcribe_api(audio_data):
     Transcribe an audio file using the OpenAI API.
     """
     model_options = ConfigManager.get_config_section('model_options')
+    # The SDK defaults to a 600 s timeout, so a request caught in a stalled ssh tunnel
+    # just hangs (15-40 s measured on the Windows install). A short timeout hands it to
+    # the SDK's own retry, which resends over the tunnel the watchdog has restarted by
+    # then. Resending is safe: a transcription has no side effects on the server.
     client = OpenAI(
         api_key=os.getenv('OPENAI_API_KEY') or None,
-        base_url=model_options['api']['base_url'] or 'https://api.openai.com/v1'
+        base_url=model_options['api']['base_url'] or 'https://api.openai.com/v1',
+        timeout=15.0,
+        max_retries=3,
     )
 
     # Convert numpy array to WAV file

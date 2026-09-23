@@ -18,25 +18,30 @@ if ($LASTEXITCODE -ne 0) { throw 'whisper-server failed to start on gpu-host' }
 $remotePort = (ssh gpu-host 'cat ~/whisper-server/.port').Trim()
 if ($remotePort -notmatch '^\d+$') { throw "could not read the server port (got '$remotePort')" }
 
-$tunnel = Get-CimInstance Win32_Process -Filter "Name='ssh.exe'" |
-    Where-Object { $_.CommandLine -match "127\.0\.0\.1:${localPort}:127\.0\.0\.1:" }
-if ($tunnel -and ($tunnel.CommandLine -notmatch "127\.0\.0\.1:${localPort}:127\.0\.0\.1:${remotePort}\b")) {
-    Write-Host 'Existing tunnel points at an old server port; restarting it.'
-    $tunnel | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
-    $tunnel = $null
+# The tunnel is owned by tunnel-watchdog.ps1, which restarts it with throttling when it
+# exits; see that file for why. Keep one watchdog, pointed at the current server port.
+$watchdog = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
+    Where-Object { $_.CommandLine -match 'tunnel-watchdog\.ps1' }
+if ($watchdog -and ($watchdog.CommandLine -notmatch "-RemotePort $remotePort\b")) {
+    Write-Host 'Tunnel watchdog points at an old server port; restarting it.'
+    $watchdog | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+    $watchdog = $null
 }
-if (-not $tunnel) {
+if (-not $watchdog) {
+    # A tunnel left over from the pre-watchdog launcher would hold the port and make
+    # every watchdog attempt fail ExitOnForwardFailure.
+    Get-CimInstance Win32_Process -Filter "Name='ssh.exe'" |
+        Where-Object { $_.CommandLine -match "127\.0\.0\.1:${localPort}:127\.0\.0\.1:" } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+    Start-Sleep -Milliseconds 300
     if (Test-LocalPort $localPort) { throw "local port $localPort is already used by something else" }
-    # -n (stdin from NUL): hypothesis under test. 2026-09-23 this desktop-launched tunnel
-    # stalled new connections for 29s/15s/5s while a same-route tunnel started without
-    # a console answered in 0.04s; the difference suspected is the hidden console's stdin.
-    Start-Process ssh -WindowStyle Hidden -ArgumentList @(
-        '-n', '-N', '-L', "127.0.0.1:${localPort}:127.0.0.1:${remotePort}",
-        '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=30', 'gpu-host')
-    foreach ($i in 1..30) { if (Test-LocalPort $localPort) { break }; Start-Sleep -Milliseconds 500 }
-    if (-not (Test-LocalPort $localPort)) { throw 'ssh tunnel did not come up' }
+    Start-Process powershell -WindowStyle Hidden -ArgumentList @(
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$repo\tunnel-watchdog.ps1",
+        '-LocalPort', $localPort, '-RemotePort', $remotePort)
 }
-Write-Host "Tunnel ready: 127.0.0.1:$localPort -> gpu-host:$remotePort"
+foreach ($i in 1..60) { if (Test-LocalPort $localPort) { break }; Start-Sleep -Milliseconds 500 }
+if (-not (Test-LocalPort $localPort)) { throw "ssh tunnel did not come up; see $repo\tunnel.log" }
+Write-Host "Tunnel ready on 127.0.0.1:$localPort (restarts are logged in tunnel.log)"
 
 Set-Location $repo
 $env:PYTHONUNBUFFERED = '1'
