@@ -130,3 +130,8 @@ dmypy.json
 
 # Configuration files
 config.yaml
+config.yaml.bak*
+
+# Saved dictation audio (misc.save_recordings) and ad-hoc captures: the user's voice
+recordings/
+last_recording.wav

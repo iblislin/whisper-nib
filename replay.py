@@ -1,0 +1,33 @@
+"""Replay a saved recording through the same API path WhisperWriter uses, and time it.
+
+    python replay.py              # newest file in recordings/
+    python replay.py NAME.wav     # a specific one
+    python replay.py NAME.wav 5   # send it 5 times
+"""
+import os
+import sys
+import time
+
+repo = os.path.dirname(os.path.abspath(__file__))
+os.chdir(repo)
+sys.path.insert(0, os.path.join(repo, 'src'))
+
+from dotenv import load_dotenv
+load_dotenv(os.path.join(repo, '.env'))
+
+import soundfile as sf
+from utils import ConfigManager
+from transcription import RECORDINGS_DIR, transcribe_api, post_process_transcription
+
+ConfigManager.initialize()
+names = sorted(f for f in os.listdir(RECORDINGS_DIR) if f.endswith('.wav'))
+name = sys.argv[1] if len(sys.argv) > 1 else names[-1]
+repeat = int(sys.argv[2]) if len(sys.argv) > 2 else 1
+audio, rate = sf.read(os.path.join(RECORDINGS_DIR, name), dtype='int16')
+
+for i in range(repeat):
+    t = time.monotonic()
+    text = post_process_transcription(transcribe_api(audio))
+    line = f'{name}  run {i}: {time.monotonic() - t:6.2f}s  {text}\n'
+    sys.stdout.buffer.write(line.encode('utf-8'))
+    sys.stdout.flush()

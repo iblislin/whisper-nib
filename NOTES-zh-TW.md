@@ -305,3 +305,44 @@ The unit is deliberately not `enable`d. This session comes up through startx rat
 than a display manager, so `graphical-session.target` is never reached and a
 `WantedBy` install would either never fire or fire before X exists. `~/.xinitrc`
 starts the unit explicitly instead, once X is running.
+
+## Windows (remote transcription)
+
+A second install runs on a Windows box whose only GPU is an RX570. CTranslate2 has
+no ROCm or DirectML backend and Polaris predates AMD's Windows HIP support, so that
+card cannot accelerate faster-whisper at all. Instead `use_api` points at a
+self-hosted faster-whisper server on gpu-host (V100, GPU1), reached through an ssh
+tunnel via `jump.example.net`.
+
+- Config: `config.zh-TW.windows.yaml` → `src\config.yaml`; its header lists the
+  exact deltas from `config.zh-TW.yaml`.
+- `start-whisperwriter.ps1` starts the server, reads its port, opens
+  `ssh -n -N -L 127.0.0.1:8080:…` and runs `run.py`, teeing output to
+  `whisperwriter.log`. `stop-whisperwriter.ps1` closes the tunnel and stops the
+  server so it releases GPU1.
+- Dependencies: the zh-TW set without the `nvidia-*` wheels, plus `opencc` from PyPI.
+
+What had to change, each found by measurement on that box:
+
+- **API parity.** OpenAI's audio API has no hotwords, VAD or temperature ladder, so
+  `transcribe_api` sends them as extra form fields when `base_url` is not OpenAI's,
+  and the server forwards them. Without VAD, 3 s of noise came back as a repeated
+  hallucination; with it, as an empty string.
+- **cp950.** zh-TW Windows' default encoding cannot read the Chinese prompt;
+  `utils.py` now opens config and schema as UTF-8.
+- **OpenCC.** There is no `opencc` binary; `convert_with_opencc` falls back to the
+  PyPI package (s2twp verified: 软件数据网络默认接口 → 軟體資料網路預設介面).
+- **Pinyin IME.** pynput types ASCII as real key presses, which the IME composes;
+  only characters absent from the layout go through as Unicode. `clipboard` now
+  pastes with a pynput Ctrl+V on Windows, which the IME passes through.
+- **Right Alt** arrives as `Key.alt_gr` (vk 165), never `alt_r`, so it was
+  unmapped. Insert and Scroll Lock never reached the low-level hook at all on that
+  keyboard. `keyprobe.py` prints what pynput sees and what the map makes of it.
+- **Diagnosis.** `misc.save_recordings: N` keeps the last N recordings plus
+  `recordings/index.tsv` (name, seconds, text); `replay.py` resends one through the
+  same API path. The server logs timing and options per request, never the text.
+
+Unresolved: for about an hour on 2026-09-23 every new connection through the
+desktop-launched tunnel stalled ~60 s while the server answered locally in 1 ms and
+a freshly started tunnel on the same route answered in 0.04 s; it then recovered on
+its own. `-n` on the tunnel is the current hypothesis, not a confirmed fix.
