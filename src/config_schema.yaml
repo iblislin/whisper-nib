@@ -164,7 +164,7 @@ post_processing:
   opencc_keep:
     value: null
     type: str
-    description: "Comma-separated words OpenCC must leave alone, e.g. '文件' (s2twp turns it into 檔案). Only words spelled the same in Simplified and Traditional can be protected, because matching happens before conversion."
+    description: "Comma-separated words OpenCC must leave alone, written in Traditional, e.g. '文件, 參數' (s2twp turns them into 檔案 and 引數). Both the word and its Simplified form are shielded, so it works whichever script Whisper emits."
   opencc_config:
     value: "off"
     type: str

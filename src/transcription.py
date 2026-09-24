@@ -1,3 +1,4 @@
+import functools
 import io
 import os
 import re
@@ -241,22 +242,33 @@ def apply_replacements(text, spec):
     return text
 
 
+@functools.lru_cache(maxsize=256)
+def _simplified_form(word):
+    """The Simplified spelling of a kept word, i.e. what Whisper usually emits for it."""
+    return convert_with_opencc(word, 't2s')
+
+
 def convert_keeping(text, opencc_config, keep_spec):
     """Run OpenCC, but leave the comma-separated words in `keep_spec` untouched.
 
-    s2twp's phrase table maps 文件 to 檔案, which is right for Mainland usage and
-    wrong for Taiwan, where 文件 (document) and 檔案 (file) are different words.
-    Repairing it afterwards is impossible: once both have become 檔案 they cannot
-    be told apart. So each kept word is swapped for a private-use placeholder
-    before the conversion and restored after it; placeholders pass through OpenCC
-    unchanged (verified for the CLI and the PyPI package).
+    s2twp's phrase table maps 文件 to 檔案 and 參數 to 引數, which is right for
+    Mainland or CS-textbook usage and wrong for this user. Repairing it afterwards
+    is impossible: once 文件 and 檔案 have both become 檔案 they cannot be told
+    apart. So each kept word is swapped for a private-use placeholder before the
+    conversion and restored after it; placeholders pass through OpenCC unchanged
+    (verified for the CLI and the PyPI package).
 
-    Matching happens on Whisper's output, before conversion, so this can only
-    protect words written the same in Simplified and Traditional, such as 文件.
+    Words are listed in Traditional. Whisper may emit either script (参数 or 參數,
+    and s2twp rewrites both), so the word and its Simplified form are both
+    shielded, and either one is restored as the Traditional word as written.
     """
-    words = sorted({w.strip() for w in (keep_spec or '').split(',') if w.strip()}, key=len, reverse=True)
+    words = [w.strip() for w in (keep_spec or '').split(',') if w.strip()]
+    variants = {}
     for i, word in enumerate(words):
-        text = text.replace(word, chr(0xE000 + i))
+        for form in {word, _simplified_form(word)}:
+            variants.setdefault(form, i)
+    for form in sorted(variants, key=len, reverse=True):
+        text = text.replace(form, chr(0xE000 + variants[form]))
     text = convert_with_opencc(text, opencc_config)
     for i, word in enumerate(words):
         text = text.replace(chr(0xE000 + i), word)
