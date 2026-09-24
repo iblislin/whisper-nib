@@ -241,6 +241,28 @@ def apply_replacements(text, spec):
     return text
 
 
+def convert_keeping(text, opencc_config, keep_spec):
+    """Run OpenCC, but leave the comma-separated words in `keep_spec` untouched.
+
+    s2twp's phrase table maps 文件 to 檔案, which is right for Mainland usage and
+    wrong for Taiwan, where 文件 (document) and 檔案 (file) are different words.
+    Repairing it afterwards is impossible: once both have become 檔案 they cannot
+    be told apart. So each kept word is swapped for a private-use placeholder
+    before the conversion and restored after it; placeholders pass through OpenCC
+    unchanged (verified for the CLI and the PyPI package).
+
+    Matching happens on Whisper's output, before conversion, so this can only
+    protect words written the same in Simplified and Traditional, such as 文件.
+    """
+    words = sorted({w.strip() for w in (keep_spec or '').split(',') if w.strip()}, key=len, reverse=True)
+    for i, word in enumerate(words):
+        text = text.replace(word, chr(0xE000 + i))
+    text = convert_with_opencc(text, opencc_config)
+    for i, word in enumerate(words):
+        text = text.replace(chr(0xE000 + i), word)
+    return text
+
+
 def post_process_transcription(transcription):
     """
     Apply post-processing to the transcription.
@@ -251,7 +273,7 @@ def post_process_transcription(transcription):
     # Run the variant conversion first so the checks below see the final text.
     opencc_config = post_processing.get('opencc_config', 'off')
     if opencc_config and opencc_config != 'off':
-        transcription = convert_with_opencc(transcription, opencc_config)
+        transcription = convert_keeping(transcription, opencc_config, post_processing.get('opencc_keep'))
 
     transcription = apply_replacements(transcription, post_processing.get('replacements'))
 

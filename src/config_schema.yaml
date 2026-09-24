@@ -161,6 +161,10 @@ post_processing:
       - ydotool
       - dotool
       - clipboard
+  opencc_keep:
+    value: null
+    type: str
+    description: "Comma-separated words OpenCC must leave alone, e.g. '文件' (s2twp turns it into 檔案). Only words spelled the same in Simplified and Traditional can be protected, because matching happens before conversion."
   opencc_config:
     value: "off"
     type: str
