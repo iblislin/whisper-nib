@@ -147,12 +147,15 @@ post_processing:
   # Local patch: s2twp converts Simplified output to Traditional Chinese *and*
   # substitutes Taiwanese vocabulary (软件 -> 軟體, 网络 -> 網路, 内存 -> 記憶體).
   opencc_config: s2twp
-  # Words s2twp must not touch, written in Traditional. It maps 文件 -> 檔案 and
-  # 參數 -> 引數; in Taiwan 文件 and 檔案 are different words (document vs file), and after conversion they are
-  # indistinguishable, so a post-conversion replacement cannot repair it -- the
-  # word is shielded before conversion instead. Found 2026-09-24; the 50-term
-  # measurement noted above did not include 文件.
-  opencc_keep: "文件, 參數"
+  # Words that get character conversion only, never s2twp's phrase substitution.
+  # Written in Traditional; the Simplified form Whisper usually emits is matched
+  # too (参数 and 參數 both come out 參數). s2twp maps 文件 -> 檔案, 參數 -> 引數
+  # and 函數 -> 函式, but here each pair is two words the user actually says, and
+  # once both sides have converted to the same word they cannot be told apart --
+  # so a post-conversion replacement cannot repair it; the word is shielded before
+  # conversion instead. 函式 itself is left alone by s2twp, so it survives as said.
+  # Found 2026-09-24; the 50-term measurement above included none of these.
+  opencc_keep: "文件, 參數, 函數"
 misc:
   print_to_terminal: true
   # Hidden, and the tray icon reports status instead (see WhisperWriterApp.update_tray_status).
