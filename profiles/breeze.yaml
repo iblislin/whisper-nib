@@ -1,0 +1,20 @@
+# Profile: MediaTek-Research/Breeze-ASR-25 (CT2 fp16) instead of large-v3-turbo.
+#
+# Only the keys that differ from src/config.yaml live here; utils.ConfigManager
+# deep-merges this file over it when WHISPERWRITER_PROFILE=breeze. Switch with
+# `whisper-profile breeze` / `whisper-profile none`.
+#
+# The model is kept outside the Hugging Face cache on purpose: a cache cleanup would
+# delete it, and the snapshot hash in the cache path changes whenever upstream does.
+# Source: SoybeanMilk/faster-whisper-Breeze-ASR-25, model.bin sha256 32110e9b...
+# (shared by five independent CT2 uploads), tokenizer.json identical to the official
+# repo's (git blob 1df22e83...).
+#
+# hotwords is off because the list was tuned on turbo's mistakes and does not
+# transfer: on 2026-09-29 it pushed Breeze from a correct "GitLab" to "GitHub",
+# while Breeze recognised "Docker" unaided.
+model_options:
+  local:
+    model_path: ~/.local/share/whisper-models/breeze-asr-25-ct2
+  common:
+    hotwords: null

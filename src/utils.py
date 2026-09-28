@@ -1,5 +1,15 @@
+import copy
 import yaml
 import os
+
+# A profile is a small YAML file under profiles/ holding only the keys that differ
+# from src/config.yaml, deep-merged on top of it at load. Selected by name through
+# this environment variable, which ~/bin/whisperwriter sets from
+# ~/.config/whisperwriter/profile. Git branches cannot do this job: src/config.yaml
+# is gitignored, so switching branch never changes the configuration in use.
+PROFILE_ENV = 'WHISPERWRITER_PROFILE'
+PROFILES_DIR = 'profiles'
+_MISSING = object()
 
 class ConfigManager:
     _instance = None
@@ -8,6 +18,10 @@ class ConfigManager:
         """Initialize the ConfigManager instance."""
         self.config = None
         self.schema = None
+        # Values the active profile overwrote, keyed by key path, so save_config can
+        # put them back: without this the settings GUI would bake the profile into
+        # src/config.yaml on its first save, and switching back would do nothing.
+        self.profile_shadow = {}
 
     @classmethod
     def initialize(cls, schema_path=None):
@@ -113,13 +127,50 @@ class ConfigManager:
             except yaml.YAMLError:
                 print("Error in configuration file. Using default configuration.")
 
+        self.apply_profile(os.environ.get(PROFILE_ENV, '').strip())
+
+    def apply_profile(self, name):
+        """Deep-merge profiles/<name>.yaml over the loaded config, remembering what it hid."""
+        self.profile_shadow = {}
+        if not name:
+            return
+        path = os.path.join(PROFILES_DIR, f'{name}.yaml')
+        if not os.path.isfile(path):
+            # Loud rather than silent: a typo here would otherwise run the base config
+            # while the user believes the profile is active.
+            print(f"Profile '{name}' requested but {path} does not exist; using the base config.")
+            return
+        with open(path, 'r', encoding='utf-8') as file:
+            overlay = yaml.safe_load(file) or {}
+
+        def merge(target, patch, trail):
+            for key, value in patch.items():
+                here = trail + (key,)
+                if isinstance(value, dict) and isinstance(target.get(key), dict):
+                    merge(target[key], value, here)
+                else:
+                    self.profile_shadow[here] = copy.deepcopy(target.get(key, _MISSING))
+                    target[key] = value
+
+        merge(self.config, overlay, ())
+        print(f"Profile '{name}' applied: " + ', '.join('.'.join(p) for p in self.profile_shadow))
+
     @classmethod
     def save_config(cls, config_path=os.path.join('src', 'config.yaml')):
-        """Save the current configuration to a YAML file."""
+        """Save the current configuration to a YAML file, without the active profile."""
         if cls._instance is None:
             raise RuntimeError("ConfigManager not initialized")
+        base = copy.deepcopy(cls._instance.config)
+        for trail, original in cls._instance.profile_shadow.items():
+            node = base
+            for key in trail[:-1]:
+                node = node[key]
+            if original is _MISSING:
+                node.pop(trail[-1], None)
+            else:
+                node[trail[-1]] = original
         with open(config_path, 'w', encoding='utf-8') as file:
-            yaml.dump(cls._instance.config, file, default_flow_style=False)
+            yaml.dump(base, file, default_flow_style=False)
 
     @classmethod
     def reload_config(cls):
