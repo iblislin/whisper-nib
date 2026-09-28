@@ -5,10 +5,11 @@
 #     copy config.zh-TW.windows.yaml src\config.yaml
 #
 # Differences from config.zh-TW.yaml, and nothing else: use_api true, base_url the
-# tunnel, device cpu, activation_key ctrl_right, recording_mode press_to_toggle, and
-# save_recordings 20. input_method stays clipboard, which on Windows pastes with a
-# pynput Ctrl+V instead of xdotool (per-character typing gets composed by a pinyin
-# IME). Regenerate it from config.zh-TW.yaml when that one changes.
+# tunnel, device cpu, activation_key ctrl_right, and recording_mode press_to_toggle.
+# input_method stays clipboard, which on Windows pastes with a pynput Ctrl+V instead
+# of xdotool (per-character typing gets composed by a pinyin IME). Regenerate it from
+# config.zh-TW.yaml whenever that one changes -- it drifted once already (2026-09-29:
+# 權限 moved into opencc_keep and save_recordings went to 200 there but not here).
 #
 # --- original header of config.zh-TW.yaml follows ---
 #
@@ -145,15 +146,12 @@ post_processing:
   # because it is short enough to appear inside legitimate Chinese, and every other
   # candidate that day (莫迪 for MongoDB, 兜桿 for token) needs context to judge.
   # Each substitution is logged, so a false positive is visible rather than silent.
-  # 許可權 is not a mis-hearing — it is OpenCC's own damage. The s2twp phrase table
-  # rewrites 權限 to 許可權 unconditionally, including text that arrived already
-  # correct in Traditional characters. Dropping to s2tw would avoid it but also
-  # lose 軟件→軟體 and 內存→記憶體, which is the reason s2twp is configured at all.
-  # Measured 2026-09-14 over 50 common zh-TW technical terms: 權限 was the only
-  # casualty, and re-running the 140-line dictation corpus through s2twp changed
-  # nothing further — so a targeted repair here is proportionate. This pass runs
-  # after the conversion, which is what lets it undo one of its rules.
-  replacements: "Darker=>Docker, 許可權=>權限"
+  #
+  # This field is for the RECOGNISER's mistakes only. Damage done by the OpenCC
+  # conversion belongs in opencc_keep below, which shields a word before s2twp
+  # rather than repairing it after — 權限 used to be repaired here as 許可權=>權限
+  # and was moved on 2026-09-29 so that one class of problem has one home.
+  replacements: "Darker=>Docker"
   remove_capitalization: false
   # Local patch: paste via clipboard + xdotool instead of simulating keystrokes,
   # which is unreliable for CJK and can be swallowed by fcitx5.
@@ -168,8 +166,19 @@ post_processing:
   # once both sides have converted to the same word they cannot be told apart --
   # so a post-conversion replacement cannot repair it; the word is shielded before
   # conversion instead. 函式 itself is left alone by s2twp, so it survives as said.
-  # Found 2026-09-24; the 50-term measurement above included none of these.
-  opencc_keep: "文件, 參數, 函數"
+  # Found 2026-09-24.
+  #
+  # 權限 joined on 2026-09-29, moved here from `replacements`: s2twp rewrites it to
+  # 許可權 unconditionally, even when it arrived already correct in Traditional.
+  # Unlike the other three it happened to be repairable after conversion (許可權 is
+  # not a word the user says), but one mechanism per class of damage keeps the next
+  # addition from having to choose. Dropping to s2tw would avoid all of these but
+  # also lose 軟件→軟體 and 內存→記憶體, which is the reason s2twp is configured at
+  # all. A 2026-09-14 sweep of 50 common zh-TW technical terms found 權限 as the
+  # only casualty — and missed 文件 / 參數 / 函數 entirely, because a term list
+  # only tests the words someone thought to list. The dictation log is the better
+  # corpus for finding the next one.
+  opencc_keep: "文件, 參數, 函數, 權限"
 misc:
   print_to_terminal: true
   # Hidden, and the tray icon reports status instead (see WhisperWriterApp.update_tray_status).
@@ -181,4 +190,13 @@ misc:
   hide_status_window: true
   # Left off because audioplayer needs GStreamer + PyGObject, which is not installed.
   noise_on_completion: false
-  save_recordings: 20
+  # Keep the last N recordings as 16 kHz PCM_16 wav under recordings/ (relative to
+  # the cwd; start-whisperwriter.ps1 runs from the repo root, so
+  # %USERPROFILE%\whisper-writer\recordings\), with an append-only index.tsv of
+  # name / seconds / post-processed text. replay.py resends one over the API path.
+  # It exists so a model or setting change can be A/B'd on real dictation audio.
+  # On since 2026-09-23 (20), raised to 200 on 2026-09-29 to match Linux. Both the audio and index.tsv are private
+  # — the user's voice and everything dictated — and gitignored; quote single lines
+  # from the index, never the file. Retention prunes the wav files only; the index
+  # keeps growing. Each file is named for when TRANSCRIPTION started, not recording.
+  save_recordings: 200
