@@ -1,0 +1,43 @@
+#!/bin/sh
+# Switch the WhisperWriter profile and restart the service.
+#
+#   whisper-profile            show the active profile and the available ones
+#   whisper-profile breeze     overlay profiles/breeze.yaml on src/config.yaml
+#   whisper-profile none       back to the base config
+#
+# A profile holds only the keys that differ from src/config.yaml. Git branches cannot
+# do this job, because src/config.yaml is gitignored and never changes on checkout.
+set -eu
+
+REPO="$HOME/git/whisper-writer"
+PROFILE_FILE="$HOME/.config/whisperwriter/profile"
+
+current=$( [ -r "$PROFILE_FILE" ] && tr -d '[:space:]' < "$PROFILE_FILE" || true )
+
+if [ $# -eq 0 ]; then
+    echo "active: ${current:-none}"
+    printf 'available: none'
+    for f in "$REPO"/profiles/*.yaml; do
+        [ -e "$f" ] && printf ' %s' "$(basename "$f" .yaml)"
+    done
+    echo
+    exit 0
+fi
+
+name=$1
+if [ "$name" != none ] && [ ! -f "$REPO/profiles/$name.yaml" ]; then
+    echo "no such profile: $REPO/profiles/$name.yaml" >&2
+    exit 1
+fi
+
+mkdir -p "$(dirname "$PROFILE_FILE")"
+if [ "$name" = none ]; then
+    : > "$PROFILE_FILE"
+else
+    printf '%s\n' "$name" > "$PROFILE_FILE"
+fi
+
+systemctl --user restart whisperwriter.service
+echo "profile: ${current:-none} -> $name; restarted whisperwriter.service."
+echo "The model takes ~15s to load; do not press the hotkey before it reports ready:"
+echo "    journalctl --user -u whisperwriter.service -f"

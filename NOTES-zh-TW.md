@@ -301,6 +301,19 @@ Two alternatives were evaluated and rejected as the default:
 must be started from the repository root. `~/bin/whisperwriter` handles that, and also
 exports `LD_LIBRARY_PATH` for the CUDA libraries.
 
+Both Linux helper scripts live in this repo under `bin/` and are **symlinked** into
+`~/bin/`, so the systemd unit's `ExecStart=%h/bin/whisperwriter` keeps working and the
+scripts are versioned with the code they launch. On a fresh clone:
+
+    ln -s ~/git/whisper-writer/bin/whisperwriter   ~/bin/whisperwriter
+    ln -s ~/git/whisper-writer/bin/whisper-profile ~/bin/whisper-profile
+
+- `bin/whisperwriter` — the launcher. It also reads the active profile name from
+  `~/.config/whisperwriter/profile` and exports it as `WHISPERWRITER_PROFILE`.
+- `bin/whisper-profile [name|none]` — switch the config profile (`profiles/<name>.yaml`,
+  overlaid on `src/config.yaml`) and restart the unit. Branches cannot do this, because
+  `src/config.yaml` is gitignored and never changes on checkout.
+
 The launcher execs `src/main.py` rather than `run.py`. `run.py` adds only a
 `load_dotenv()` call and then starts the real application through `subprocess.run()`,
 so a signal sent to it kills the wrapper and leaves `main.py` orphaned under init,

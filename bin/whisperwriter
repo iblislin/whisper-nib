@@ -1,0 +1,35 @@
+#!/bin/sh
+# Launch WhisperWriter with its zh-TW configuration.
+set -eu
+
+REPO="$HOME/git/whisper-writer"
+VENV="$HOME/venv/whisper-writer"
+SITE="$VENV/lib/python3.12/site-packages"
+
+# CTranslate2 dlopen()s libcublas.so.12 and libcudnn.so.9 at inference time, and the
+# pip nvidia wheels drop them inside site-packages where the dynamic loader will not
+# look. Without this the app starts, loads the model, reports a CUDA device, and only
+# then fails on the first transcription with "Library libcublas.so.12 is not found".
+LD_LIBRARY_PATH="$SITE/nvidia/cublas/lib:$SITE/nvidia/cudnn/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export LD_LIBRARY_PATH
+
+# ConfigManager resolves the config as the relative path src/config.yaml, so the
+# working directory has to be the repository root or the app silently falls back to
+# schema defaults and opens the settings window instead.
+cd "$REPO"
+
+# The active profile (profiles/<name>.yaml, overlaid on src/config.yaml) is a single
+# word in this file, written by `whisper-profile`. No file, or an empty one, means the
+# base config. An explicit WHISPERWRITER_PROFILE in the environment wins over it.
+PROFILE_FILE="$HOME/.config/whisperwriter/profile"
+if [ -z "${WHISPERWRITER_PROFILE:-}" ] && [ -r "$PROFILE_FILE" ]; then
+    WHISPERWRITER_PROFILE=$(tr -d '[:space:]' < "$PROFILE_FILE")
+fi
+export WHISPERWRITER_PROFILE="${WHISPERWRITER_PROFILE:-}"
+
+# src/main.py is exec'd directly rather than through run.py. run.py adds nothing but
+# a load_dotenv() call, which only matters when use_api is true, and it launches the
+# real application via subprocess.run(). That extra layer means a signal sent to the
+# launcher kills the wrapper and leaves main.py orphaned under init, still holding
+# the GPU and the hotkey. exec'ing main.py keeps it to one signal-addressable process.
+exec "$VENV/bin/python" src/main.py "$@"
