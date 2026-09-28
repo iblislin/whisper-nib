@@ -97,7 +97,16 @@ reuse the `docker run` lines recorded in the P2 report.
 |---|---|---|
 | P0 | done | this file |
 | P1 | running (dispatched 03:28, implementer, background) | report → scratchpad `pilot/p1-tts-report.md` |
-| P2 | running (dispatched 03:28, implementer, background) | report → scratchpad `pilot/p2-train-report.md` |
+| P2 | **done 04:22, audited** | baselines below; parent recomputed turbo/NTUML2021 with an independent implementation (local opencc + own edit distance): **12.50%**, identical. Image `breeze-train:cu124` uses transformers 4.57.6 / peft 0.21.0 (ctranslate2 4.8.2 needs `dtype=`); DataLoader `num_workers=0` (default docker shm too small → Bus error). This host's `nvidia-smi` is a shim that ignores `--query-*`; use the agent's `train/pick_gpu.sh`. Finished containers can stay `Up` — judge completion by the job log's terminal marker, then `docker stop` your own. Batch 16 peaks at 6.06 GB. |
+
+Baselines (fp16, beam 5, no VAD, no prompt/hotwords; CER after s2twp + punctuation/space strip):
+
+| model | formosaspeech (clean) | NTUML2021 test |
+|---|---|---|
+| large-v3-turbo | 24.60% | 12.50% |
+| Breeze-ASR-25 | 22.07% | 10.10% (contaminated: trained on it) |
+
+**The number the pilot has to beat is formosaspeech: turbo 24.60%, Breeze 22.07%.**
 | P3 | pending | |
 | P4 | pending | |
 | P5 | pending | |
