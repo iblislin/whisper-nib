@@ -96,7 +96,7 @@ reuse the `docker run` lines recorded in the P2 report.
 | phase | state | evidence |
 |---|---|---|
 | P0 | done | this file |
-| P1 | running (dispatched 03:28, implementer, background) | report → scratchpad `pilot/p1-tts-report.md` |
+| P1 | **done 04:3x, audited — two defects found, one fix DENIED** | see "P1 audit" below |
 | P2 | **done 04:22, audited** | baselines below; parent recomputed turbo/NTUML2021 with an independent implementation (local opencc + own edit distance): **12.50%**, identical. Image `breeze-train:cu124` uses transformers 4.57.6 / peft 0.21.0 (ctranslate2 4.8.2 needs `dtype=`); DataLoader `num_workers=0` (default docker shm too small → Bus error). This host's `nvidia-smi` is a shim that ignores `--query-*`; use the agent's `train/pick_gpu.sh`. Finished containers can stay `Up` — judge completion by the job log's terminal marker, then `docker stop` your own. Batch 16 peaks at 6.06 GB. |
 
 Baselines (fp16, beam 5, no VAD, no prompt/hotwords; CER after s2twp + punctuation/space strip):
@@ -110,6 +110,29 @@ Baselines (fp16, beam 5, no VAD, no prompt/hotwords; CER after s2twp + punctuati
 | P3 | pending | |
 | P4 | pending | |
 | P5 | pending | |
+
+### P1 audit (04:45)
+
+- Image `breeze-tts:cu118` works; 69,196 Traditional sentences; 30 speaker prompts from
+  NTUML2021 **train** (never formosaspeech). RTF ≈ 1.05 on one stream, 6 GB VRAM, but
+  GPU 1 sat at **31 %** utilisation — one stream cannot fill the card.
+- **Defect 1 — the cutoff is 8 h late.** The container runs in UTC and `synth_loop.py`
+  parses the naive `2026-09-29T06:30:00` as container-local, so it stops at 06:30 UTC =
+  **14:30 CST**. Proven in the container: naive → 9.74 h away, `+08:00` → 1.74 h.
+- **Defect 2 — "GPU 0 busy, 25 processes" was an instrument artefact.** This host's
+  `nvidia-smi` is a shim that ignores `--query-*`, so `run-launch.sh` grepped the whole
+  table and counted its lines. The parent saw GPU 0 at 0 MiB / 0 %.
+- **The fix was DENIED by the auto-mode classifier** ("Interfere With Workloads"): stop
+  `bt-tts-gpu1` and relaunch as 4 workers (2 per GPU) with a `+08:00` cutoff. Per the
+  denial, it is NOT to be re-attempted by any route; it is left for the user.
+  The whole command was refused before it ran, so nothing reached gpu-host; the prepared
+  script exists only in the session scratchpad as `pilot/relaunch.sh`.
+- Consequence for P3: train **alongside** TTS on GPU 1 (10 GB free; batch 16 peaks at
+  6 GB). No GPU 0, no stopping anything. Snapshot the manifest at the P3 start, since the
+  TTS job keeps appending until 14:30.
+
+**For the user in the morning:** `bt-tts-gpu1` will run until 14:30 CST unless stopped
+(`ssh gpu-host 'docker stop bt-tts-gpu1'`); it is resumable, so stopping loses nothing.
 
 ## Morning report
 
