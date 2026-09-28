@@ -326,6 +326,17 @@ systemctl --user start|stop|restart|status whisperwriter
 journalctl --user -u whisperwriter -f
 ```
 
+The unit file itself is tracked as `systemd/whisperwriter.service` and registered with
+`systemctl --user link`, which leaves a symlink in `~/.config/systemd/user/` and reports
+`UnitFileState=linked`. Use `link` rather than a hand-made `ln -s` so systemd records it
+as a linked unit. On a fresh clone:
+
+    systemctl --user link ~/git/whisper-writer/systemd/whisperwriter.service
+    systemctl --user daemon-reload
+
+After editing the tracked file, run `systemctl --user daemon-reload` before restarting;
+systemd caches the unit and will keep running the old definition otherwise.
+
 The unit is deliberately not `enable`d. This session comes up through startx rather
 than a display manager, so `graphical-session.target` is never reached and a
 `WantedBy` install would either never fire or fire before X exists. `~/.xinitrc`

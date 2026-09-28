@@ -1,0 +1,26 @@
+[Unit]
+Description=WhisperWriter zh-TW dictation
+Documentation=file:///home/user/git/whisper-writer/NOTES-zh-TW.md
+# This session is started by startx, not a display manager, so nothing ever reaches
+# graphical-session.target. The ordering below is therefore documentation rather than
+# a working trigger, and ~/.xinitrc starts this unit explicitly once X is up. Stopping
+# graphical-session.target still takes this down with it.
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+# ~/.xinitrc exports DISPLAY into the systemd user environment via
+# dbus-update-activation-environment, but not XAUTHORITY, so name both here and stay
+# independent of that ordering.
+Environment=DISPLAY=:0
+Environment=XAUTHORITY=%h/.Xauthority
+Environment=PYTHONUNBUFFERED=1
+# The launcher sets LD_LIBRARY_PATH for the pip CUDA libraries and cds to the repo,
+# which ConfigManager needs in order to find src/config.yaml.
+ExecStart=%h/bin/whisperwriter
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target
