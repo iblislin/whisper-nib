@@ -143,6 +143,15 @@ simply cannot see the behaviour the user gets, because WhisperWriter always send
 on both sets with the WhisperWriter `initial_prompt` (from `config.zh-TW.yaml`), no
 hotwords, and report CER + punctuation beside the no-prompt numbers.
 
+### Training started 06:30 (checked 06:34)
+
+Snapshot 866 synthetic clips / 1.78 h; mix 25,373 samples (synthetic ×9 ≈ 31 %, rest
+NTUML2021 train; 200 dev held out). ~2.1 s/step at batch 16 → ~3,000 steps (~1.9 epochs)
+by 08:15. GPU 1 11.3/16 GB at 100 % shared with TTS; GPU 0 untouched. **Watch-out for the
+report**: each synthetic clip is seen ~17 times over the run, so the model may memorise
+866 sentences / 30 voices rather than learn Taiwan Mandarin — the real-speech
+formosaspeech number is what can reveal that. (Training log timestamps print UTC.)
+
 **For the user in the morning:** `bt-tts-gpu1` will run until 14:30 CST unless stopped
 (`ssh gpu-host 'docker stop bt-tts-gpu1'`); it is resumable, so stopping loses nothing.
 
