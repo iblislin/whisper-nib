@@ -80,13 +80,24 @@ Read the artefacts, not the agent's summary: check file counts/sizes on gpu-host
 logs, re-run one CER number by hand. A reported number without a log line behind it
 does not go into the report.
 
+## Resuming after compaction
+
+Reports live in the session scratchpad:
+`/tmp/claude-1000/-home-iblis/8313396a-ba36-4baf-9833-7246addafb87/scratchpad/pilot/`.
+Remote state is authoritative over any report — check it directly:
+
+    ssh gpu-host 'docker ps --filter name=bt- --format "{{.Names}} {{.Status}}"; cat ~/gpu-train/logs/tts/progress.txt; nvidia-smi'
+
+P3/P4 are dispatched as a NEW implementer once both P1 and P2 are audited; they
+reuse the `docker run` lines recorded in the P2 report.
+
 ## Status (updated by the parent)
 
 | phase | state | evidence |
 |---|---|---|
 | P0 | done | this file |
-| P1 | pending | |
-| P2 | pending | |
+| P1 | running (dispatched 03:28, implementer, background) | report → scratchpad `pilot/p1-tts-report.md` |
+| P2 | running (dispatched 03:28, implementer, background) | report → scratchpad `pilot/p2-train-report.md` |
 | P3 | pending | |
 | P4 | pending | |
 | P5 | pending | |
