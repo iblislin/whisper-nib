@@ -13,6 +13,16 @@
 
 輸入的 Mel 頻帶數不同，第一層的權重形狀也就不同，所以 **v2 的微調權重不能直接搬到 v3，必須從頭重新訓練。**
 
+## 目標應該是 turbo，不是完整的 large-v3
+
+2026-09-29 查證：**不存在任何 Breeze 的 turbo 版或蒸餾版**。HF 上搜尋 `breeze turbo`、`Breeze-ASR-25 turbo`、`breeze distil` 都沒有結果。**OpenAI 也從來沒有出過 v2 的 turbo**，官方的 large 系列只有 `large`、`large-v2`、`large-v3`、`large-v3-turbo`。
+
+Breeze 慢的原因不在 v2 和 v3 的差異，而在 decoder 深度：Breeze 是 32 層，turbo 只有 4 層。兩者都用 faster-whisper CT2 fp16 跑同一段 15 秒錄音，Breeze 0.52 秒，turbo 0.28 秒。
+
+所以最有價值的產出是 **「Breeze-turbo」**：以 `large-v3-turbo` 為基底，套用 Breeze 的 TTS 合成資料配方。這樣同時拿到 v3 的資料底子、Breeze 的台灣華語特化，以及 turbo 的速度與大小。這也讓硬體需求變輕：turbo 只有 8.1 億參數，LoRA 單張 V100 就夠。
+
+社群已經有直接在 turbo 上做的 zh-TW 微調（例如 `JacobLinCool/whisper-large-v3-turbo-common_voice_16_1-zh-TW-*`），但下載量只有個位數到十幾，只用 CommonVoice 訓練，跟 NOTES 裡已否決的 `shooding` / `asadfgglie` 屬於同一類，不能當作現成的替代品。
+
 ## 原本的設想
 
 仿照 OpenAI 從 v2 做出 v3 的方式：拿 Breeze 當老師，替沒有標註的台灣口語音訊產生偽標註，再用這批資料訓練 v3 或 turbo。
