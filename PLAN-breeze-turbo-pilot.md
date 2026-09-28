@@ -107,8 +107,7 @@ Baselines (fp16, beam 5, no VAD, no prompt/hotwords; CER after s2twp + punctuati
 | Breeze-ASR-25 | 22.07% | 10.10% (contaminated: trained on it) |
 
 **The number the pilot has to beat is formosaspeech: turbo 24.60%, Breeze 22.07%.**
-| P3 | pending | |
-| P4 | pending | |
+| P3+P4 | dispatched ~04:55 as ONE detached pipeline container `bt-train-pipeline` (GPU 1 only, alongside TTS): waits to 06:30+08:00, snapshots synth manifest, mixes with NTUML2021 train (synth oversampled to ~30 %), LoRA until 08:15+08:00, merge→CT2, eval both sets + punctuation rate. Markers: `logs/train/PIPELINE_DONE` / `PIPELINE_FAILED`; log `logs/train/pipeline.log` | report → scratchpad `pilot/p3-pipeline-report.md`; results `eval/results/pilot-report.md` |
 | P5 | pending | |
 
 ### P1 audit (04:45)
