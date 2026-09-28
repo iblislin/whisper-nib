@@ -97,8 +97,15 @@ model_options:
     # code-switching that Chinese-only fine-tunes give up.
     model: large-v3-turbo
     device: cpu
-    # int8 must not be used here. CTranslate2's int8 tensor-core path needs padding
-    # that Blackwell (sm_120) does not provide, so it fails at runtime.
+    # float16 is the measured-safe choice, but int8 is no longer ruled out. This
+    # comment used to say int8 "fails at runtime" on Blackwell (sm_120); that was
+    # true when written on 2026-08-03 and is not with ctranslate2 4.8.1 — on
+    # 2026-09-29 float16, int8_float16 and int8 all loaded and decoded here.
+    # Measured on large-v3-turbo, beam 5, 25s of audio: float16 +2257 MiB peak,
+    # int8_float16 +1265 MiB. What has NOT been measured is whether int8 costs
+    # recognition accuracy on this user's speech: that probe fed noise, so it proves
+    # the path runs, nothing more. A/B it on recordings/ before switching.
+    # (On Windows this local section is unused: use_api sends audio to gpu-host.)
     compute_type: float16
     # Each dictation is an independent utterance. Conditioning on previous text
     # invites repetition loops without helping short recordings.
