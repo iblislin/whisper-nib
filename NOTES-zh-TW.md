@@ -282,6 +282,18 @@ Two alternatives were evaluated and rejected as the default:
   `funasr-server`, which exposes `/v1/audio/transcriptions`, and be reached through the
   existing `use_api` and `base_url` settings. That seam means switching later costs a
   config change and a service, not a rewrite.
+- **`MediaTek-Research/Breeze-ASR-25`** (Taiwan Mandarin + code-switching, a
+  `whisper-large-v2` fine-tune) was tried on 2026-09-29 as the CT2 fp16 conversion
+  `SoybeanMilk/faster-whisper-Breeze-ASR-25`, chosen because five independent uploads
+  share one `model.bin` sha256 (`32110e9b…`) and its `tokenizer.json` is byte-identical
+  to the official one — `twmht/breeze-asr-ct2` ships a *different* tokenizer, avoid it.
+  On one real 15 s recording: 0.52 s vs turbo's 0.28 s, +3786 vs +2258 MiB VRAM, and it
+  **drops most punctuation**. With the hotword list it wrote GitHub for the spoken
+  GitLab; without it, it was right — the list was tuned on turbo's mistakes and does not
+  transfer. One sample decides nothing: re-run on `recordings/` once it has filled.
+  Breeze-ASR-**26** is not a smaller version but a Taigi model that outputs Mandarin
+  characters. Retraining the same recipe on a v3 base is written up, unstarted, in
+  [`IDEA-breeze-on-large-v3.md`](IDEA-breeze-on-large-v3.md).
 
 ## Running it
 
