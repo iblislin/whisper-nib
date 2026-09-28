@@ -130,6 +130,19 @@ Baselines (fp16, beam 5, no VAD, no prompt/hotwords; CER after s2twp + punctuati
   6 GB). No GPU 0, no stopping anything. Snapshot the manifest at the P3 start, since the
   TTS job keeps appending until 14:30.
 
+### P3 audit (05:17)
+
+Real run `bt-train-pipeline` is waiting for 06:30 with correctly parsed deadlines (epoch
+1790634600 / 1790640900); no stale marker at the real path (the dry run's lives in
+`logs/train/dry/`). Dry-run report showed **punctuation 0.00 for every model** — not a
+bug: without a prompt turbo put punctuation in 3 of 300 NTUML2021 hypotheses (5 marks),
+and the metric reads 20.51 on formosaspeech references, so it works. The no-prompt eval
+simply cannot see the behaviour the user gets, because WhisperWriter always sends
+`initial_prompt`. **Added P4b** (after PIPELINE_DONE, do NOT edit the running
+`pipeline.sh` — bash reads scripts incrementally): re-evaluate turbo / Breeze-25 / pilot
+on both sets with the WhisperWriter `initial_prompt` (from `config.zh-TW.yaml`), no
+hotwords, and report CER + punctuation beside the no-prompt numbers.
+
 **For the user in the morning:** `bt-tts-gpu1` will run until 14:30 CST unless stopped
 (`ssh gpu-host 'docker stop bt-tts-gpu1'`); it is resumable, so stopping loses nothing.
 
