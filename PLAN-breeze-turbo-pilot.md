@@ -266,6 +266,31 @@ went from 0.42 % of the corpus to **0.00 %** — the technical vocabulary this u
 Better next time: apply single-character entries only inside explicit multi-character
 matches, keep multi-character entries as document-level drops.
 
+### User decisions 13:1x, and what was done
+
+- **Delete the quarantine** — done: `data/quarantine/` (2,947 wavs + dropped-paths list)
+  removed, and the two files carrying the same explicit text (old `data/text/sentences.txt`,
+  `data/synth/manifest.jsonl.pre-filter`) removed too; the 775 kept clips were verified
+  present before and after.
+- **Fix the over-filtering now** — dispatched: stop `bt-tts-c*`, rebuild as
+  `sentences.clean2.txt` using LDNOOBW entries of ≥ 2 characters only (single characters
+  no longer used alone) + the explicit list, three controls (explicit 0; explicit+minor 0;
+  性能/屬性-compounds **> 0**), resume into `data/synth3/` as `bt-tts-d*`, cutoff 17:00.
+- **Run round 2 after 17:00, with the fixes.**
+
+### Round 2 design (dispatch after synthesis stops at 17:00)
+
+- Data: `synth/` + `synth2/` + `synth3/` manifests as they stand after the cutoff, plus
+  NTUML2021 train. **Strip spaces between CJK characters in every label** (keep spaces
+  around Latin words) before building the mix. No oversampling unless synthetic < 30 %.
+- Train LoRA on turbo as before; use both GPUs only if the existing script can do DDP
+  cleanly, otherwise GPU 1. Stop at 19:40+08:00.
+- Evaluate **with the dictation prompt and without**, reporting CER, punctuation per
+  100 chars, and a **spacing metric** (share of hypotheses containing CJK-space-CJK), on
+  formosaspeech and NTUML2021 test, beside the three existing models.
+- Deliver as `profiles/breeze-turbo-r2.yaml`, not activated; the parent also runs it on
+  the user's test recording locally before calling it usable.
+
 ### State left behind
 
 - Workstation: pilot model at `~/.local/share/whisper-models/breeze-turbo-pilot/`
