@@ -249,6 +249,23 @@ seeing counts), and resume 4 workers on the clean corpus into `data/synth2/`, cu
 17:00+08:00. **Rule for any future run: web-crawl text is filtered per document before it
 is used, never per sentence and never after synthesis.**
 
+### Clean corpus and resumed synthesis (13:04, audited)
+
+C4-style document filter: LDNOOBW `zh` (319 lines) + the explicit list, both scripts →
+160,813 FineWeb2 documents seen, **103,335 dropped (64.3 %)**, 69,854 sentences kept in
+`sentences.clean.txt`. Parent's independent probe: old corpus 800 explicit hits (252 with
+a minor-related term) → clean corpus **0 / 0**. Old synthetic set purged to 775 clips /
+1.40 h; 2,947 wavs moved to `data/quarantine/wav/` (**deletion awaits the user**).
+Workers `bt-tts-c1a/c1b` (GPU 1) and `c0a/c0b` (GPU 0) write to `data/synth2/`, cutoff
+17:00+08:00; all four confirmed producing 8 min in, both GPUs 100 % at ~13 GB. Measured
+rate ~2.8 h of audio per hour → **~12 h** expected by 17:00 plus the 1.4 h kept.
+
+**Over-filtering, measured:** LDNOOBW's single-character entries (性, 奶, 乳, 幹 …) drop
+any document containing them, so every sentence with 性能 / 屬性 / 特性 / 重要性 / 相容性
+went from 0.42 % of the corpus to **0.00 %** — the technical vocabulary this user dictates.
+Better next time: apply single-character entries only inside explicit multi-character
+matches, keep multi-character entries as document-level drops.
+
 ### State left behind
 
 - Workstation: pilot model at `~/.local/share/whisper-models/breeze-turbo-pilot/`
