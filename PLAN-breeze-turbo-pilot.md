@@ -313,6 +313,17 @@ without the prompt + spacing metric, one table vs turbo / Breeze / r1 in
 `R2_FAILED`; log `logs/train/r2-pipeline.log`. Report → scratchpad
 `pilot/r2-train-report.md`.
 
+### Round 2 audit (17:34)
+
+Training since 17:29 on **both GPUs (DDP)**, 8.1 GB each, only our two processes; the
+real marker path is `logs/train/r2/R2_DONE` (the dry run's is `logs/train/r2/dry/`).
+Mix: 7,410 synthetic clips / **14.26 h** after dedupe (913 seed rows excluded, 888 more
+duplicates removed) ×2 oversampled + 17,579 real = 32,399 rows, 45.7 % synthetic.
+**Label cleaning verified by the parent with a two-sided control**: the round-1 mix file
+reads 17,377 / 25,373 spaced labels with the same checker, the round-2 mix reads
+**0 / 32,399** and its dev set 0 / 200. (A first attempt at this check scanned the wrong
+paths and printed nothing; that empty result was treated as void, not as "clean".)
+
 ### State left behind
 
 - Workstation: pilot model at `~/.local/share/whisper-models/breeze-turbo-pilot/`
