@@ -152,6 +152,21 @@ report**: each synthetic clip is seen ~17 times over the run, so the model may m
 866 sentences / 30 voices rather than learn Taiwan Mandarin — the real-speech
 formosaspeech number is what can reveal that. (Training log timestamps print UTC.)
 
+### Post-run audit (08:40) — a defect the CER table cannot see
+
+A local CPU run of the pilot on the user's own test recording, with no prompt, came out
+**one character at a time, space-separated** ("為 為 這 是 測 試 …") with a repetition loop.
+Cause, measured: **NTUML2021's labels are character-spaced — 17,404 / 17,779 training
+rows** — and the mix used them verbatim. Spaced hypotheses: NTUML2021 turbo 3/300,
+Breeze 1/300, **pilot 187/300**; formosaspeech 40 / 5 / 22 of 300 (19/866 synthetic
+labels and 25/300 formosaspeech references also contain such spaces). **CER strips
+whitespace, so the table is blind to it by construction.** Fix for any next run: remove
+spaces between CJK characters in every label (keep spaces between Latin words) before
+building the mix, and add a spacing metric beside CER and punctuation. With the prompt
+the same recording read "這是測試，請幫我看一下 GitHub 上面的 MR（然後檢查一下 Darker 的設定。"
+— punctuated, but GitLab→GitHub and Docker→Darker, both of which turbo got right with
+its hotwords.
+
 **For the user in the morning:** `bt-tts-gpu1` will run until 14:30 CST unless stopped
 (`ssh gpu-host 'docker stop bt-tts-gpu1'`); it is resumable, so stopping loses nothing.
 
