@@ -278,6 +278,17 @@ matches, keep multi-character entries as document-level drops.
   性能/屬性-compounds **> 0**), resume into `data/synth3/` as `bt-tts-d*`, cutoff 17:00.
 - **Run round 2 after 17:00, with the fixes.**
 
+### Refilter done (13:31, audited)
+
+`sentences.clean2.txt`: 69,309 sentences; LDNOOBW entries of ≥ 2 characters (293) + the
+explicit list; documents dropped 13.3 % (was 64.3 %). Parent's independent controls:
+explicit **0**, explicit+minor **0**, 性能/屬性-compounds **0.55 %** (was 0.00 %). Workers
+`bt-tts-d1a/d1b/d0a/d0b` producing into `data/synth3/`, cutoff 17:00+08:00.
+**Trap for round 2:** `synth3/manifest.jsonl` begins with **913 seed rows** — ordinary-
+looking clip rows plus a `source` key, audio resolvable under `synth3/` — that DUPLICATE
+clips in `synth/` and `synth2/`. Merging the three manifests naively counts them twice:
+drop `synth3` rows that have `source`, then dedupe the whole mix by text.
+
 ### Round 2 design (dispatch after synthesis stops at 17:00)
 
 - Data: `synth/` + `synth2/` + `synth3/` manifests as they stand after the cutoff, plus
