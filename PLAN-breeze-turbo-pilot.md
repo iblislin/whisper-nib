@@ -231,6 +231,24 @@ cutoff **`2026-09-29T17:00:00+08:00`**, launched by `gpu-host:~/gpu-train/tts/re
 Target ≥ 20 h of synthetic audio. Stop any time: `docker stop bt-tts-g1a bt-tts-g1b
 bt-tts-g0a bt-tts-g0b` (resumable).
 
+### Content problem found in the corpus (12:42) — synthesis stopped
+
+A worker's log showed the corpus contains **explicit sexual text, some involving minors**
+— FineWeb2 is raw web crawl and P1 never content-filtered it. Measured (counts only): a
+crude explicit-term probe hits 903 of 69,006 sentences (1.31 %), 310 of them together
+with a minor-related term; 248 of the 3,722 synthesised clips; **3 of the 866 clips in
+last night's training snapshot** (so the pilot model saw them ×9 — experimental, never
+activated). Script was fine: 99.8 % Traditional — the Simplified in the log is
+BreezyVoice's internal form.
+
+All four workers were stopped at 12:43. Fix dispatched: rebuild the corpus with
+**C4-style document-level filtering** (drop the whole page if it contains any LDNOOBW
+`zh` term, plus a parent-supplied explicit list), prove it with a positive control on the
+old corpus, move dropped clips to `data/quarantine/` (deletion is the parent's call after
+seeing counts), and resume 4 workers on the clean corpus into `data/synth2/`, cutoff
+17:00+08:00. **Rule for any future run: web-crawl text is filtered per document before it
+is used, never per sentence and never after synthesis.**
+
 ### State left behind
 
 - Workstation: pilot model at `~/.local/share/whisper-models/breeze-turbo-pilot/`
