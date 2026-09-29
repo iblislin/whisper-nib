@@ -1,0 +1,18 @@
+# Profile: Breeze-turbo ROUND 2 (2026-09-29 evening). Experimental.
+#
+# LoRA on large-v3-turbo, 2 GPUs, 1,669 steps: 14.26 h of BreezyVoice-synthesised text
+# (FineWeb2, document-level content-filtered) + NTUML2021 train, with every label's
+# CJK inter-character spaces removed. Numbers and caveats: PLAN-breeze-turbo-pilot.md,
+# "Round 2 results".
+#
+# Measured: fixes round 1's formatting defects (no "字 字 字", full punctuation), and on
+# the user's own test recording with prompt + hotwords it was exactly right. But on the
+# held-out real benchmark (formosaspeech, prompted) it is 26.36 % CER against turbo's
+# 25.12 % and Breeze-ASR-25's 21.83 %. Try it in real dictation before trusting it.
+#
+# Keeps the base config's initial_prompt and hotwords — it is a turbo base, and without
+# the hotwords it heard GitLab as GitHub on that recording.
+# model.bin sha256 cde1fec8… (checked after the copy from gpu-host).
+model_options:
+  local:
+    model_path: ~/.local/share/whisper-models/breeze-turbo-r2

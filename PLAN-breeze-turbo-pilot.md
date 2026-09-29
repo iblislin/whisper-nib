@@ -324,6 +324,34 @@ reads 17,377 / 25,373 spaced labels with the same checker, the round-2 mix reads
 **0 / 32,399** and its dev set 0 / 200. (A first attempt at this check scanned the wrong
 paths and printed nothing; that empty result was treated as void, not as "clean".)
 
+### Round 2 results (19:51, audited)
+
+1,669 DDP steps (2 GPUs × batch 16), final dev loss 0.1322. Parent re-derived the
+headline cell independently: r2 prompted formosaspeech CER **26.28 %** (report 26.36 %).
+
+| formosaspeech (held-out real) | CER no prompt | **CER prompted** | punct prompted | **spaced prompted** |
+|---|---|---|---|---|
+| turbo | 24.60 % | 25.12 % | 12.47 | 2.67 % |
+| Breeze-ASR-25 | 22.07 % | **21.83 %** | 0.29 | 5.00 % |
+| r1 pilot | 24.75 % | 27.53 % | 11.34 | 9.33 % |
+| **r2** | 27.05 % | 26.36 % | 10.49 | **1.33 %** (parent's stricter regex: 0 %) |
+
+NTUML2021 test: r2 **8.33 %** prompted vs turbo 12.72 % — but in-domain (same course,
+same lecturer as its train split), so it is not evidence of general gain.
+
+**Reading.** Round 2 fixed every formatting defect round 1 had (spacing, repetition,
+punctuation) and on the user's own recording with prompt + hotwords it produced the
+sentence exactly right — Docker recognised unaided, GitLab via the hotwords. But on
+general held-out speech it is still 1.2 pp worse than turbo and 4.5 pp worse than
+Breeze-ASR-25. The large in-domain gain with a held-out loss is the shape of a model
+that has learned one lecturer and one TTS voice set rather than Taiwan Mandarin. The
+honest next measurement is the user's own voice: `recordings/` has been saving since
+this morning, but it has no reference transcripts — a fair comparison needs the user to
+correct, say, 30 of them by hand.
+
+Delivered: `~/.local/share/whisper-models/breeze-turbo-r2/` (sha256 `cde1fec8…`),
+`profiles/breeze-turbo-r2.yaml` — **installed, not active**; service unchanged.
+
 ### State left behind
 
 - Workstation: pilot model at `~/.local/share/whisper-models/breeze-turbo-pilot/`
