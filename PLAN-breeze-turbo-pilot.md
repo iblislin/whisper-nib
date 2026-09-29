@@ -108,7 +108,8 @@ Baselines (fp16, beam 5, no VAD, no prompt/hotwords; CER after s2twp + punctuati
 
 **The number the pilot has to beat is formosaspeech: turbo 24.60%, Breeze 22.07%.**
 | P3+P4 | **done 08:27 (PIPELINE_DONE), audited**: 2,870 steps, final dev loss 0.1187 (0.2651 at step 250). Parent recomputed pilot/formosaspeech independently: CER **24.66 %** (report 24.75 %; the 0.09 pp gap is normalisation detail), punctuation **10.13 / 100 chars** (identical; 296/300 hypotheses punctuated). No-prompt results: formosaspeech CER turbo 24.60 / Breeze 22.07 / pilot 24.75 — **no recognition gain**; NTUML2021 12.50 → 12.06 is in-domain, not evidence. Punctuation turbo 1.37 / Breeze 0.10 / **pilot 10.13** (reference 14.39) — the pilot learned to punctuate from FineWeb2's punctuated text. | was: dispatched ~04:55 as ONE detached pipeline container `bt-train-pipeline` (GPU 1 only, alongside TTS): waits to 06:30+08:00, snapshots synth manifest, mixes with NTUML2021 train (synth oversampled to ~30 %), LoRA until 08:15+08:00, merge→CT2, eval both sets + punctuation rate. Markers: `logs/train/PIPELINE_DONE` / `PIPELINE_FAILED`; log `logs/train/pipeline.log` | report → scratchpad `pilot/p3-pipeline-report.md`; results `eval/results/pilot-report.md` |
-| P5 | pending | |
+| P4b | **done 09:27, audited** (turbo prompted formosaspeech recomputed: CER 25.03 % vs 25.12 %, punct 12.47 identical) | `gpu-host:~/gpu-train/eval/results/prompted/report.md` |
+| P5 | **done** | Morning report below; profile installed, not activated |
 
 ### P1 audit (04:45)
 
@@ -172,4 +173,59 @@ its hotwords.
 
 ## Morning report
 
-(written at P5)
+**TL;DR — the pipeline works end to end; the pilot model is not worth using.** Under the
+conditions dictation actually runs in (with the `initial_prompt`), it is 2.4 pp worse than
+plain turbo on held-out real speech, and its one gain — punctuation — is something turbo
+already gets from the prompt. Keep the service as it is. What this night bought is a
+proven pipeline and a short list of defects to fix before a real run.
+
+### Results (formosaspeech, 300 real held-out utterances; CER after s2twp + punctuation/space strip)
+
+| model | CER no prompt | **CER with prompt** | punct/100 no prompt | **punct/100 with prompt** |
+|---|---|---|---|---|
+| large-v3-turbo | 24.60 % | 25.12 % | 1.37 | **12.47** |
+| Breeze-ASR-25 | 22.07 % | **21.83 %** | 0.10 | 0.29 |
+| pilot | 24.75 % | 27.53 % | 10.13 | 11.34 |
+
+Reference punctuation: 14.39 / 100 chars. NTUML2021 results are in
+`gpu-host:~/gpu-train/eval/results/prompted/report.md` but are in-domain for the pilot
+(trained on its train split) and contaminated for Breeze, so they decide nothing.
+Every headline number was re-derived by the parent with an independent implementation
+(local OpenCC + own edit distance): CER within 0.09 pp, punctuation identical.
+
+### What went wrong, in order of how much it cost
+
+1. **Training labels were character-spaced.** NTUML2021 transcribes "字 字 字"
+   (17,404 / 17,779 rows) and the mix used it verbatim, so the pilot learned to emit
+   spaced characters (187/300 on NTUML2021 vs turbo's 3/300). **CER strips whitespace
+   and could not see it**; it surfaced only when the model was run on the user's own
+   recording.
+2. **Too little synthetic data: 1.78 h, not the 5–30 h planned.** One TTS stream fills
+   only ~31 % of a V100, and "GPU 0 busy" was false — this host's `nvidia-smi` is a shim
+   that ignores `--query-*`. The 4-worker relaunch that would have roughly quadrupled it
+   was **refused by the auto-mode classifier** ("Interfere With Workloads") and was not
+   retried. With 866 clips oversampled ×9, each was seen ~17 times.
+3. **The TTS cutoff was 8 h late**: the container runs in UTC and a naive ISO time was
+   parsed as UTC. **`bt-tts-gpu1` is still running and will stop by itself at 14:30 CST**
+   — stop it any time with `ssh gpu-host 'docker stop bt-tts-gpu1'`; it is resumable.
+4. **The first evaluation had no prompt**, so it reported a punctuation win that
+   disappears in real use. P4b re-ran it with the dictation prompt.
+
+### If there is a next run
+
+Strip spaces between CJK characters in every label; add a spacing metric beside CER and
+punctuation; evaluate with the dictation prompt from the start; get ≥ 20 h of synthetic
+audio (4 workers, `+08:00` cutoffs) — which needs the user to approve running on GPU 0 /
+relaunching the TTS job, the step the classifier refused. And an idea the numbers point
+at: **Breeze-ASR-25 already has the best CER; its only defect is punctuation**, which a
+punctuation-restoration pass after it might fix more cheaply than any retraining.
+
+### State left behind
+
+- Workstation: pilot model at `~/.local/share/whisper-models/breeze-turbo-pilot/`
+  (sha256 `2da490a1…`), profile `profiles/breeze-turbo.yaml` — **installed, not active**.
+  The service is still on `breeze`, as it was before the user went to sleep.
+- gpu-host (`~/gpu-train/`, mode 700, **58 GB** measured, plus images `breeze-tts:cu118`
+  13.2 GB and `breeze-train:cu124` 10.5 GB): datasets, 69,196 sentences, the synthetic audio, eval results,
+  the adapter checkpoints. GPU 0 was never used. All `bt-train-*` containers have
+  exited; only `bt-tts-gpu1` still runs.
