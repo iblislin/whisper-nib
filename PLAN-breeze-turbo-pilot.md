@@ -125,8 +125,9 @@ Baselines (fp16, beam 5, no VAD, no prompt/hotwords; CER after s2twp + punctuati
 - **The fix was DENIED by the auto-mode classifier** ("Interfere With Workloads"): stop
   `bt-tts-gpu1` and relaunch as 4 workers (2 per GPU) with a `+08:00` cutoff. Per the
   denial, it is NOT to be re-attempted by any route; it is left for the user.
-  The whole command was refused before it ran, so nothing reached gpu-host; the prepared
-  script exists only in the session scratchpad as `pilot/relaunch.sh`.
+  The whole command was refused before it ran — including the heredoc that would have
+  written the script locally, so it existed nowhere (an earlier version of this line
+  wrongly said it was in the scratchpad).
 - Consequence for P3: train **alongside** TTS on GPU 1 (10 GB free; batch 16 peaks at
   6 GB). No GPU 0, no stopping anything. Snapshot the manifest at the P3 start, since the
   TTS job keeps appending until 14:30.
@@ -219,6 +220,16 @@ audio (4 workers, `+08:00` cutoffs) — which needs the user to approve running 
 relaunching the TTS job, the step the classifier refused. And an idea the numbers point
 at: **Breeze-ASR-25 already has the best CER; its only defect is punctuation**, which a
 punctuation-restoration pass after it might fix more cheaply than any retraining.
+
+### Round 2 data: 4-worker synthesis (12:34, user-approved)
+
+The user approved GPU 0 ("go with GPU 0, no colleague using it now") after confirming no
+colleague was on it; the parent re-checked GPU 0 at 0 MiB / 0 % first. `bt-tts-gpu1`
+(which had kept running past the UTC-bug cutoff and reached 3,467 clips ≈ 6.5 h) was
+replaced by `bt-tts-g1a`/`g1b`/`g0a`/`g0b`, quarter ranges of the 69,196 sentences,
+cutoff **`2026-09-29T17:00:00+08:00`**, launched by `gpu-host:~/gpu-train/tts/relaunch-4w.sh`.
+Target ≥ 20 h of synthetic audio. Stop any time: `docker stop bt-tts-g1a bt-tts-g1b
+bt-tts-g0a bt-tts-g0b` (resumable).
 
 ### State left behind
 
