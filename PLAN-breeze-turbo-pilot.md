@@ -302,6 +302,17 @@ drop `synth3` rows that have `source`, then dedupe the whole mix by text.
 - Deliver as `profiles/breeze-turbo-r2.yaml`, not activated; the parent also runs it on
   the user's test recording locally before calling it usable.
 
+### Round 2 dispatched (17:05)
+
+Synthesis stopped at 17:00 (0 workers running; synth 775 / synth2 1,167 / synth3 7,269
+rows incl. 913 seed duplicates). Round-2 agent: mix without seed rows + dedupe by text,
+**CJK-space stripping on every label** (unit-tested, post-clean spaced share must be 0),
+LoRA to `19:40+08:00` (DDP only if contained), CT2 → `models/r2-final-ct2/`, eval with and
+without the prompt + spacing metric, one table vs turbo / Breeze / r1 in
+`eval/results/r2/report.md`. Container `bt-train-r2*`; markers `logs/train/R2_DONE` /
+`R2_FAILED`; log `logs/train/r2-pipeline.log`. Report → scratchpad
+`pilot/r2-train-report.md`.
+
 ### State left behind
 
 - Workstation: pilot model at `~/.local/share/whisper-models/breeze-turbo-pilot/`
