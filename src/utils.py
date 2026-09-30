@@ -90,8 +90,10 @@ class ConfigManager:
             schema_path = os.path.join(base_dir, 'config_schema.yaml')
 
         # Explicit UTF-8: on zh-TW Windows the default is cp950, which cannot decode
-        # the Chinese text these files carry.
-        with open(schema_path, 'r', encoding='utf-8') as file:
+        # the Chinese text these files carry. 'utf-8-sig' also drops a leading BOM,
+        # which Windows Notepad adds on save (upstream PR #155). PyYAML happens to
+        # strip one too, but that is its implementation detail; this is the intent.
+        with open(schema_path, 'r', encoding='utf-8-sig') as file:
             schema = yaml.safe_load(file)
         return schema
 
@@ -121,7 +123,8 @@ class ConfigManager:
 
         if config_path and os.path.isfile(config_path):
             try:
-                with open(config_path, 'r', encoding='utf-8') as file:
+                # 'utf-8-sig': tolerate a BOM from a Windows editor — see load_config_schema.
+                with open(config_path, 'r', encoding='utf-8-sig') as file:
                     user_config = yaml.safe_load(file)
                     deep_update(self.config, user_config)
             except yaml.YAMLError:
@@ -140,7 +143,7 @@ class ConfigManager:
             # while the user believes the profile is active.
             print(f"Profile '{name}' requested but {path} does not exist; using the base config.")
             return
-        with open(path, 'r', encoding='utf-8') as file:
+        with open(path, 'r', encoding='utf-8-sig') as file:  # BOM-tolerant, as above
             overlay = yaml.safe_load(file) or {}
 
         def merge(target, patch, trail):
