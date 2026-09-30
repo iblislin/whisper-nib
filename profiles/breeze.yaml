@@ -10,11 +10,21 @@
 # (shared by five independent CT2 uploads), tokenizer.json identical to the official
 # repo's (git blob 1df22e83...).
 #
-# hotwords is off because the list was tuned on turbo's mistakes and does not
-# transfer: on 2026-09-29 it pushed Breeze from a correct "GitLab" to "GitHub",
-# while Breeze recognised "Docker" unaided.
+# hotwords: a SHORT list of its own, not the base list. Only rare proper nouns Breeze
+# does not know belong here; common terms it already hears (Docker, GitLab) stay out.
+#
+# History, because the first reading was wrong: on 2026-09-29 hotwords were turned
+# off after the full list flipped a correct "GitLab" to "GitHub" on one recording.
+# On 2026-09-30 that same recording flipped on ANY change, including a prompt edit
+# unrelated to GitLab — it is a borderline clip, not evidence against hotwords.
+# Measured instead on the user's 200 saved recordings (no hotwords vs "Avro,
+# Schema Registry"): Avro 0 -> 5, its wrong forms 1 -> 0, GitLab 1 -> 1,
+# GitHub 0 -> 0, no output truncated or lengthened past 0.80-1.16x; 35 of 200 outputs
+# changed, 11 in punctuation only, 19 in small wording (median 4 % of characters)
+# whose direction cannot be judged without reference transcripts. Claude was added
+# on the user's decision because "cloud" appeared 3 times in those outputs.
 model_options:
   local:
     model_path: ~/.local/share/whisper-models/breeze-asr-25-ct2
   common:
-    hotwords: null
+    hotwords: "Avro, Schema Registry, Claude"
