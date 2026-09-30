@@ -763,6 +763,14 @@ class PynputBackend(InputBackend):
 
     def start(self):
         """Start listening for keyboard and mouse events."""
+        # Stop any listeners from a previous start() first. on_transcription_complete()
+        # calls start() after every dictation without a stop(), and each pynput Xorg
+        # listener holds two X11 connections, so every dictation used to orphan two
+        # running listeners and leak four connections — until Xorg refused new clients
+        # with "Maximum number of clients reached" (measured 2026-09-30: 473 sockets
+        # after 117 dictations). Same fix as upstream savbell/whisper-writer PR #148,
+        # still unmerged. stop() is null-safe, so the first start() is unaffected.
+        self.stop()
         if self.keyboard is None or self.mouse is None:
             from pynput import keyboard, mouse
             self.keyboard = keyboard
