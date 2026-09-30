@@ -375,6 +375,22 @@ speakers. That matches the result shape exactly: a large gain on his voice (NTUM
 zh-TW), multi-speaker real data mixed in to dilute NTUML2021, and never formosaspeech
 (it is the held-out eval set). Details: `gpu-host:~/gpu-train/analysis/speakers/`.
 
+### Round 3 (started 2026-09-30 14:0x, user-approved)
+
+**Data source check first:** the official `mozilla-foundation/common_voice_17_0` no longer
+carries zh-TW (404; `16_1` answers 401). The mirror **`fsicoli/common_voice_17_0`** still
+has zh-TW audio and train/dev/test/other transcripts. Third-party, but Common Voice is CC0,
+so redistribution is lawful; integrity is checked on the data itself (row counts, decodable
+audio, speaker counts, train∩test speaker overlap = 0) since there is no official copy to
+hash against.
+
+Phase A (dispatched): CV zh-TW → 16 kHz manifests with `speaker = client_id`; ≤ 300 prompts,
+**one per speaker**, from CV train only; **ECAPA diversity gate** vs the old 30 prompts
+before any synthesis; 4 workers `bt-tts-e*` into `data/synth4/`, cutoff 18:30+08:00.
+Phase B (after): mix = synth4 + CV zh-TW train + NTUML2021 capped as a minority; the
+single-speaker synth/synth2/synth3 are left out; eval adds **CV zh-TW test** (speaker-
+disjoint from train) with all baselines. Both GPUs, each checked idle before launch.
+
 ### State left behind
 
 - Workstation: pilot model at `~/.local/share/whisper-models/breeze-turbo-pilot/`
