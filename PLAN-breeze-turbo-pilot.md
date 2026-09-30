@@ -403,6 +403,15 @@ Workers `bt-tts-e*` producing, cutoff 18:30+08:00, ~3.2 h audio/h expected.
 starts with **7,176 seed rows** (with `source`) that are the old single-speaker clips —
 phase B must drop every row that has `source`.
 
+### Round 3 phase B dispatched (18:3x)
+
+Synthesis ended cleanly at 18:30 (4 workers exit 0, no OOM): **6,005 new clips, 14.12 h,
+156 speakers**. Mix: synth4 rows without `source` + CV zh-TW train (7,113 / 175 speakers)
++ NTUML2021 capped at 3,000; dev = 300 CV dev clips; label-clean gate; LoRA fresh from
+turbo, DDP, deadline 21:15+08:00. Eval adds **CV zh-TW test (300, speaker-disjoint)** with
+all five models, prompt and no prompt. Markers `logs/train/r3/R3_DONE|R3_FAILED`; report
+`eval/results/r3/report.md`.
+
 ### State left behind
 
 - Workstation: pilot model at `~/.local/share/whisper-models/breeze-turbo-pilot/`
