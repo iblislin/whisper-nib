@@ -412,6 +412,39 @@ turbo, DDP, deadline 21:15+08:00. Eval adds **CV zh-TW test (300, speaker-disjoi
 all five models, prompt and no prompt. Markers `logs/train/r3/R3_DONE|R3_FAILED`; report
 `eval/results/r3/report.md`.
 
+### Round 3 results (21:35, audited)
+
+1,793 DDP steps; final dev loss 0.1783 (CV dev). Mix audited by audio path: synth4 5,818
++ CV train 7,113 + NTUML2021 3,000, **0 rows** from the single-speaker synth/synth2/synth3,
+0 seed rows, 0 spaced labels.
+
+| CER, prompted | formosaspeech | NTUML2021 test | **CV zh-TW test** |
+|---|---|---|---|
+| turbo | 25.12 % | 12.72 % | 9.29 % |
+| Breeze-ASR-25 | **21.83 %** | 9.91 % (contaminated) | 7.87 % |
+| r1 | 27.53 % | 14.19 % (in-domain) | 11.33 % |
+| r2 | 26.36 % | 8.33 % (in-domain) | 9.91 % |
+| **r3** | 27.54 % | 9.99 % (in-domain) | **6.50 %** |
+
+Parent's checks: r3 prompted CV CER recomputed independently — **6.50 %**, identical;
+sentence leakage CV test→train **1 / 300**. **Refuted hypothesis:** r3 is not worse only on
+long formosaspeech clips — it trails turbo in every length bucket (< 30 s 11.63 vs 9.55 %;
+30–60 s 21.32 vs 18.82 %; ≥ 60 s 39.19 vs 36.69 %). The reading that fits: CV test shares
+CV train's recording style and sentence type, so r3's win there is partly in-domain;
+formosaspeech is a different source, and there it does not win.
+
+**New defect the tables cannot see — doubled punctuation and loops.** Hypotheses with a
+doubled mark (`，，`, `：：` …) on formosaspeech: r2 20 → 15 /300 (no prompt → prompt),
+**r3 53 → 97 /300**; training labels only 63 / 5,818 synthetic (mostly ellipses), so it is a
+decoding degeneration, amplified by the prompt. On the user's Avro recording: prompt +
+hotwords → a loop with Avro lost; no prompt + hotwords → correct. Untested hypothesis:
+the prompt's ASCII punctuation clashes with the full-width style learned from CV.
+
+Delivered: `~/.local/share/whisper-models/breeze-turbo-r3/` (sha256 `f9dc564c…`),
+`profiles/breeze-turbo-r3.yaml` — installed, **not active**, marked not for daily use.
+**None of the three rounds is yet a better dictation model than what runs today**; the
+missing measurement is the user's own voice with reference transcripts.
+
 ### State left behind
 
 - Workstation: pilot model at `~/.local/share/whisper-models/breeze-turbo-pilot/`
