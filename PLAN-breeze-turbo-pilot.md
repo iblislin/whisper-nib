@@ -391,6 +391,18 @@ Phase B (after): mix = synth4 + CV zh-TW train + NTUML2021 capped as a minority;
 single-speaker synth/synth2/synth3 are left out; eval adds **CV zh-TW test** (speaker-
 disjoint from train) with all baselines. Both GPUs, each checked idle before launch.
 
+### Round 3 phase A audit (14:23)
+
+CV zh-TW (mirror): train 7,113 clips / 175 speakers / 6.48 h, dev 4,982 / 273 / 4.68 h,
+test 4,982 / **1,210** / 5.17 h; 0 missing; **train∩test speakers = 0**. Prompts: 156, one
+per speaker (3.0–7.5 s). ECAPA gate: new prompts mean cos 0.147, 40 clusters, largest
+21.8 % vs old prompts 0.496 / 1 / 100 % — passed. Parent's own check on the *output*:
+the first 261 new synth4 clips use **121 distinct speakers**, the most frequent at 1.9 %.
+Workers `bt-tts-e*` producing, cutoff 18:30+08:00, ~3.2 h audio/h expected.
+**Watch-outs:** GPU 1 at 15.9 / 16.4 GB (a worker may OOM; resumable); `synth4/manifest.jsonl`
+starts with **7,176 seed rows** (with `source`) that are the old single-speaker clips —
+phase B must drop every row that has `source`.
+
 ### State left behind
 
 - Workstation: pilot model at `~/.local/share/whisper-models/breeze-turbo-pilot/`
