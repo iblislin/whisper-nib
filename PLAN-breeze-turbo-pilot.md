@@ -352,6 +352,29 @@ correct, say, 30 of them by hand.
 Delivered: `~/.local/share/whisper-models/breeze-turbo-r2/` (sha256 `cde1fec8…`),
 `profiles/breeze-turbo-r2.yaml` — **installed, not active**; service unchanged.
 
+### Why more data did not help: it is one speaker (2026-09-30, measured)
+
+Question from the user: does the data need to be larger? Round 2 had 8× the synthetic
+audio of round 1 and did no better on held-out speech, so size was not the evident
+bottleneck. Speaker-embedding check (SpeechBrain ECAPA `spkrec-ecapa-voxceleb`, cosine,
+average-linkage clusters cut at 0.25), with a multi-speaker control:
+
+| set | mean cos | median | clusters | largest cluster |
+|---|---|---|---|---|
+| control: formosaspeech (100) | 0.24 | 0.20 | 7 | 50 % |
+| TTS speaker prompts (30) | 0.50 | 0.49 | **1** | **100 %** |
+| NTUML2021 train (200) | 0.40 | 0.40 | 4 | **98 %** |
+| prompts vs NTUML2021 | 0.44 | 0.45 | — | — |
+
+**Both rounds were trained on essentially one voice** — the NTU 2021 ML lecturer: the
+real data is his course, and `prepare_prompts.py` took "the first 30 clips" of a shuffled
+NTUML2021 stream, so the files named `spk000`–`spk029` are 30 *clips* of him, not 30
+speakers. That matches the result shape exactly: a large gain on his voice (NTUML2021
+12.72 → 8.33 %), a loss on everyone else's. **Next round: more speakers, not more hours**
+— prompts chosen one per speaker from a multi-speaker set with speaker ids (Common Voice
+zh-TW), multi-speaker real data mixed in to dilute NTUML2021, and never formosaspeech
+(it is the held-out eval set). Details: `gpu-host:~/gpu-train/analysis/speakers/`.
+
 ### State left behind
 
 - Workstation: pilot model at `~/.local/share/whisper-models/breeze-turbo-pilot/`
