@@ -13,6 +13,14 @@
 # word; no prompt + hotwords was correct. Hypothesis, untested: the base prompt's ASCII
 # punctuation clashes with the full-width style it learned from Common Voice.
 # model.bin sha256 f9dc564c… (checked after the copy from gpu-host).
+#
+# initial_prompt is OFF, measured: without it r3 is better on both benchmarks
+# (formosaspeech 25.67 % vs 27.54 % CER, doubled punctuation 53 vs 97 /300; CV zh-TW
+# 6.50 % either way), and on the user's two reference recordings it came out clean, with
+# Avro right. hotwords stay on (it is a turbo base). Activated 2026-10-01 at the
+# user's request, who weighed this against Breeze-ASR-25's missing punctuation.
 model_options:
   local:
     model_path: ~/.local/share/whisper-models/breeze-turbo-r3
+  common:
+    initial_prompt: null
