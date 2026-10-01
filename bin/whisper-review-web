@@ -1,0 +1,615 @@
+#!/home/user/venv/whisper-writer/bin/python
+"""Localhost-only web page for reviewing this user's own dictation drafts.
+
+Extends bin/whisper-review with a browser UI: for each clip (recordings/drafts.jsonl,
+lowest avg_logprob first) it plays the wav, shows raw / draft / "sent" (what was
+actually submitted to Claude Code, when one can be matched from the journal +
+~/.claude/history.jsonl), and lets the user pick the right text with one click or
+keyboard shortcut. Decisions are appended to recordings/corrections.jsonl exactly
+like the CLI tool does, with one extra field ("source") recording which button
+was used. See NOTES-zh-TW.md's "Draft review" section and bin/whisper-review for
+the file formats this keeps.
+
+    whisper-review-web            serve on 127.0.0.1:8899
+    whisper-review-web --port N   serve on a different port
+
+Binds to 127.0.0.1 ONLY. Never serves or fetches anything outside this repo's
+recordings/ directory and never makes an outbound network request -- all CSS/JS
+is inlined in the one page this process serves.
+"""
+import argparse
+import difflib
+import html
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import unquote, urlparse, parse_qs
+
+REPO = os.path.join(os.path.expanduser('~'), 'git', 'whisper-writer')
+# Same overrides as bin/whisper-review, so a self-test can point every path at a
+# throwaway copy without touching the real files.
+DRAFTS = os.environ.get('WHISPER_REVIEW_DRAFTS') or os.path.join(REPO, 'recordings', 'drafts.jsonl')
+CORRECTIONS = os.environ.get('WHISPER_REVIEW_CORRECTIONS') or os.path.join(REPO, 'recordings', 'corrections.jsonl')
+WAVS_DIR = os.environ.get('WHISPER_REVIEW_WAVS') or os.path.join(REPO, 'recordings')
+HISTORY = os.environ.get('WHISPER_REVIEW_HISTORY') or os.path.join(
+    os.path.expanduser('~'), '.claude', 'history.jsonl')
+# Overridable for tests: a canned journalctl-style text blob instead of actually
+# shelling out, and/or disabling the journal/history correlation step entirely.
+JOURNAL_FIXTURE = os.environ.get('WHISPER_REVIEW_JOURNAL_FIXTURE')
+SKIP_SENT_MATCH = os.environ.get('WHISPER_REVIEW_SKIP_SENT_MATCH') == '1'
+
+TAIPEI = timezone(timedelta(hours=8))
+WAV_TS_RE = re.compile(r'^(\d{8})-(\d{6})-(\d{3})\.wav$')
+JOURNAL_LINE_RE = re.compile(
+    r'^(?P<ts>\S+)\s+\S+\s+whisperwriter\[\d+\]:.*Post-processed line: (?P<text>.*)$')
+
+SENT_COVERAGE_MIN = 0.6
+SENT_UNCHANGED_MIN = 0.98
+SENT_SEARCH_WINDOW_MIN = 15  # minutes after the journal line to search history.jsonl
+JOURNAL_MATCH_SLACK_SEC = 30  # decode + log-flush slack after wav_start + duration
+
+ACTION_SOURCE = {
+    'draft': ('accept', 'draft'),
+    'sent': ('accept', 'sent'),
+    'edit': ('edit', 'edit'),
+    'exclude': ('exclude', 'exclude'),
+}
+
+
+def load_jsonl(path):
+    rows = []
+    if not os.path.exists(path):
+        return rows
+    with open(path, encoding='utf-8') as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rows.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+    return rows
+
+
+def wav_start_epoch(wav_name):
+    """Parse a drafts.jsonl wav filename (%Y%m%d-%H%M%S-mmm.wav, local/Taipei
+    time) into a UTC epoch-seconds float. Returns None if it doesn't match."""
+    m = WAV_TS_RE.match(wav_name)
+    if not m:
+        return None
+    date_part, time_part, ms_part = m.groups()
+    try:
+        dt = datetime.strptime(date_part + time_part, '%Y%m%d%H%M%S').replace(
+            tzinfo=TAIPEI, microsecond=int(ms_part) * 1000)
+    except ValueError:
+        return None
+    return dt.timestamp()
+
+
+def load_journal_entries():
+    """Return a time-sorted list of (epoch_seconds, text) for every
+    'Post-processed line' the whisperwriter service has logged."""
+    if JOURNAL_FIXTURE:
+        text = open(JOURNAL_FIXTURE, encoding='utf-8').read()
+    else:
+        try:
+            proc = subprocess.run(
+                ['journalctl', '--user', '-u', 'whisperwriter.service',
+                 '-o', 'short-iso', '--no-pager'],
+                capture_output=True, text=True, timeout=30, check=False)
+            text = proc.stdout
+        except (OSError, subprocess.SubprocessError):
+            text = ''
+    entries = []
+    for line in text.splitlines():
+        m = JOURNAL_LINE_RE.match(line)
+        if not m:
+            continue
+        try:
+            dt = datetime.fromisoformat(m.group('ts'))
+        except ValueError:
+            continue
+        entries.append((dt.timestamp(), m.group('text')))
+    entries.sort(key=lambda e: e[0])
+    return entries
+
+
+def load_history_entries():
+    """Return a time-sorted list of (timestamp_ms, display) from
+    ~/.claude/history.jsonl, skipping rows with no usable display text."""
+    entries = []
+    if not os.path.exists(HISTORY):
+        return entries
+    with open(HISTORY, encoding='utf-8') as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            display = row.get('display')
+            ts = row.get('timestamp')
+            if isinstance(display, str) and display and isinstance(ts, (int, float)):
+                entries.append((ts, display))
+    entries.sort(key=lambda e: e[0])
+    return entries
+
+
+def nearest_journal_entry(journal_entries, window_start, window_end):
+    """Closest journal (epoch, text) to window_end, restricted to [window_start,
+    window_end]. journal_entries must be sorted by epoch."""
+    best = None
+    best_diff = None
+    # Linear scan is fine at this corpus size (a few hundred to a few thousand
+    # lines); a bisect would only matter at a much larger journal.
+    for epoch, text in journal_entries:
+        if epoch < window_start:
+            continue
+        if epoch > window_end:
+            break
+        diff = abs(epoch - window_end)
+        if best_diff is None or diff < best_diff:
+            best, best_diff = (epoch, text), diff
+    return best
+
+
+def coverage(journal_text, display_text):
+    if not display_text:
+        return 0.0
+    sm = difflib.SequenceMatcher(None, journal_text, display_text, autojunk=False)
+    matched = sum(block.size for block in sm.get_matching_blocks())
+    return matched / len(display_text)
+
+
+def find_best_history_match(history_entries, journal_epoch, journal_text):
+    """Highest-coverage (timestamp_ms, display, coverage) within 0-15 min after
+    journal_epoch (seconds). history_entries must be sorted by timestamp."""
+    lo = journal_epoch * 1000
+    hi = lo + SENT_SEARCH_WINDOW_MIN * 60 * 1000
+    best = None
+    for ts, display in history_entries:
+        if ts < lo:
+            continue
+        if ts > hi:
+            break
+        cov = coverage(journal_text, display)
+        if best is None or cov > best[2]:
+            best = (ts, display, cov)
+    return best
+
+
+def diff_html(a, b):
+    """Return (a_html, b_html): a and b with differing spans wrapped in <mark>."""
+    sm = difflib.SequenceMatcher(None, a, b, autojunk=False)
+    a_parts, b_parts = [], []
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        a_seg, b_seg = html.escape(a[i1:i2]), html.escape(b[j1:j2])
+        if tag == 'equal':
+            a_parts.append(a_seg)
+            b_parts.append(b_seg)
+        else:
+            if a_seg:
+                a_parts.append(f'<mark>{a_seg}</mark>')
+            if b_seg:
+                b_parts.append(f'<mark>{b_seg}</mark>')
+    return ''.join(a_parts), ''.join(b_parts)
+
+
+class ReviewState:
+    """Everything the handler needs, built once at startup and then mutated
+    (corrections only) under a lock as the user acts."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.drafts = load_jsonl(DRAFTS)
+        self.wav_set = {d['wav'] for d in self.drafts if 'wav' in d}
+        self.corrections = {}
+        for row in load_jsonl(CORRECTIONS):
+            if 'wav' in row:
+                self.corrections[row['wav']] = row  # later rows supersede earlier
+
+        sent_by_wav = {}
+        exact_count = 0
+        partial_count = 0
+        if not SKIP_SENT_MATCH:
+            journal_entries = load_journal_entries()
+            history_entries = load_history_entries()
+            for d in self.drafts:
+                wav = d.get('wav')
+                start = wav_start_epoch(wav) if wav else None
+                if start is None:
+                    continue
+                duration = d.get('duration') or 0.0
+                window_end = start + duration + JOURNAL_MATCH_SLACK_SEC
+                je = nearest_journal_entry(journal_entries, start, window_end)
+                if je is None:
+                    continue
+                j_epoch, j_text = je
+                match = find_best_history_match(history_entries, j_epoch, j_text)
+                if match is None:
+                    continue
+                _, display, cov = match
+                if cov < SENT_COVERAGE_MIN:
+                    continue
+                unchanged = cov >= SENT_UNCHANGED_MIN
+                sent_by_wav[wav] = {
+                    'text': display,
+                    'coverage': round(cov, 4),
+                    'unchanged': unchanged,
+                }
+                if unchanged:
+                    exact_count += 1
+                else:
+                    partial_count += 1
+        self.sent_by_wav = sent_by_wav
+        self.sent_exact_count = exact_count
+        self.sent_partial_count = partial_count
+
+        # Sort lowest avg_logprob first, same ordering as the CLI.
+        self.ordered = sorted(
+            (d for d in self.drafts if 'wav' in d),
+            key=lambda d: d.get('avg_logprob', 0.0),
+        )
+
+    def clip_json(self, d):
+        wav = d['wav']
+        raw = d.get('raw', '')
+        draft = d.get('draft', '')
+        sent = self.sent_by_wav.get(wav)
+        draft_diff_html, sent_diff_html = (None, None)
+        if sent:
+            draft_diff_html, sent_diff_html = diff_html(draft, sent['text'])
+        correction = self.corrections.get(wav)
+        return {
+            'wav': wav,
+            'raw': raw,
+            'draft': draft,
+            'avg_logprob': d.get('avg_logprob'),
+            'duration': d.get('duration'),
+            'sent': sent,
+            'draft_diff_html': draft_diff_html,
+            'sent_diff_html': sent_diff_html,
+            'correction': correction,
+        }
+
+    def all_clips_json(self):
+        return [self.clip_json(d) for d in self.ordered]
+
+    def stats_json(self):
+        by_action = {}
+        for row in self.corrections.values():
+            by_action[row.get('action')] = by_action.get(row.get('action'), 0) + 1
+        total = len(self.ordered)
+        reviewed = len(self.corrections)
+        return {
+            'total': total,
+            'reviewed': reviewed,
+            'remaining': total - reviewed,
+            'by_action': by_action,
+            'sent_exact': self.sent_exact_count,
+            'sent_partial': self.sent_partial_count,
+            'sent_total': self.sent_exact_count + self.sent_partial_count,
+        }
+
+    def append_correction(self, wav, draft, corrected, button):
+        if button not in ACTION_SOURCE:
+            raise ValueError(f'unknown action: {button}')
+        action, source = ACTION_SOURCE[button]
+        rec = {
+            'wav': wav,
+            'draft': draft,
+            'corrected': corrected,
+            'action': action,
+            'source': source,
+            'ts': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+        }
+        with self.lock:
+            os.makedirs(os.path.dirname(CORRECTIONS), exist_ok=True)
+            with open(CORRECTIONS, 'a', encoding='utf-8') as f:
+                f.write(json.dumps(rec, ensure_ascii=False) + '\n')
+            self.corrections[wav] = rec
+        return rec
+
+
+PAGE_HTML = r"""<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>Whisper Review</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 12px; background: #f4f4f4; color: #111; }
+  @media (prefers-color-scheme: dark) { body { background: #1b1b1b; color: #eee; } }
+  header { position: sticky; top: 0; background: inherit; padding: 8px 0; z-index: 5; border-bottom: 1px solid #8888; }
+  h1 { font-size: 1.1rem; margin: 0 0 6px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 0.85rem; }
+  .bar label { white-space: nowrap; cursor: pointer; }
+  #progress { font-weight: bold; }
+  .card { background: #fff; border: 1px solid #ccc; border-radius: 8px; padding: 10px; margin: 10px 0; }
+  @media (prefers-color-scheme: dark) { .card { background: #262626; border-color: #444; } }
+  .card.reviewed { opacity: 0.55; }
+  .meta { font-size: 0.78rem; color: #666; margin-bottom: 6px; }
+  .cols { display: flex; flex-wrap: wrap; gap: 10px; }
+  .col { flex: 1 1 220px; min-width: 0; }
+  .col h3 { font-size: 0.75rem; margin: 0 0 3px; color: #888; text-transform: uppercase; }
+  .text { white-space: pre-wrap; word-break: break-word; font-size: 0.95rem; }
+  mark { background: #ffe08a; color: #000; border-radius: 2px; padding: 0 1px; }
+  textarea { width: 100%; min-height: 3.2em; font-size: 0.95rem; font-family: inherit;
+             box-sizing: border-box; margin-top: 6px; }
+  .btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  button { font-size: 0.85rem; padding: 5px 10px; border-radius: 5px; border: 1px solid #999; cursor: pointer; background: #eee; }
+  button.primary { background: #3a7; color: #fff; border-color: #296; }
+  button.danger { background: #c55; color: #fff; border-color: #944; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .saved-tag { font-size: 0.78rem; padding: 2px 6px; border-radius: 4px; background: #ddf; }
+  audio { width: 100%; height: 32px; }
+  .empty { padding: 30px; text-align: center; color: #888; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Whisper Review</h1>
+  <div class="bar">
+    <span id="progress">loading…</span>
+    <label><input type="checkbox" id="f-unreviewed" checked> 只看未審查</label>
+    <label><input type="checkbox" id="f-hassent"> 只看有送出版本</label>
+    <label><input type="checkbox" id="f-partial"> 只看部分相符</label>
+  </div>
+</header>
+<div id="list"></div>
+<script>
+(function () {
+  "use strict";
+  var clips = [];
+  var current = -1; // index into visible list, for keyboard shortcuts
+
+  function esc(s) {
+    var d = document.createElement('div');
+    d.textContent = s == null ? '' : s;
+    return d.innerHTML;
+  }
+
+  function visibleClips() {
+    var unreviewedOnly = document.getElementById('f-unreviewed').checked;
+    var hasSentOnly = document.getElementById('f-hassent').checked;
+    var partialOnly = document.getElementById('f-partial').checked;
+    return clips.filter(function (c) {
+      if (unreviewedOnly && c.correction) return false;
+      if (hasSentOnly && !c.sent) return false;
+      if (partialOnly && (!c.sent || c.sent.unchanged)) return false;
+      return true;
+    });
+  }
+
+  function render() {
+    var list = document.getElementById('list');
+    var vis = visibleClips();
+    var reviewedCount = clips.filter(function (c) { return c.correction; }).length;
+    document.getElementById('progress').textContent =
+      reviewedCount + ' / ' + clips.length + ' 已審查 (顯示 ' + vis.length + ' 筆)';
+    if (vis.length === 0) {
+      list.innerHTML = '<div class="empty">沒有符合篩選條件的項目。</div>';
+      return;
+    }
+    var html = '';
+    for (var i = 0; i < vis.length; i++) {
+      html += cardHtml(vis[i], i);
+    }
+    list.innerHTML = html;
+    for (var j = 0; j < vis.length; j++) {
+      wireCard(vis[j], j);
+    }
+  }
+
+  function cardHtml(c, idx) {
+    var reviewedCls = c.correction ? ' reviewed' : '';
+    var savedTag = '';
+    if (c.correction) {
+      savedTag = '<span class="saved-tag">已儲存: ' + esc(c.correction.action) +
+        '/' + esc(c.correction.source || '') + '</span>';
+    }
+    var sentCol = '';
+    if (c.sent) {
+      var covPct = Math.round(c.sent.coverage * 100);
+      var tag = c.sent.unchanged ? '完全相同' : ('部分相符 ' + covPct + '%');
+      sentCol = '<div class="col"><h3>送出版本 (' + tag + ')</h3>' +
+        '<div class="text">' + (c.sent_diff_html || esc(c.sent.text)) + '</div></div>';
+    } else {
+      sentCol = '<div class="col"><h3>送出版本</h3><div class="text" style="color:#999">(無相符紀錄)</div></div>';
+    }
+    var draftCol = '<div class="col"><h3>Draft</h3><div class="text">' +
+      (c.draft_diff_html || esc(c.draft)) + '</div></div>';
+    var rawCol = '<div class="col"><h3>Raw</h3><div class="text">' + esc(c.raw) + '</div></div>';
+
+    var prefill = (c.sent && c.sent.unchanged) ? c.sent.text : c.draft;
+    if (c.correction && c.correction.corrected != null) prefill = c.correction.corrected;
+
+    var sentBtn = c.sent ?
+      '<button data-act="sent" title="2">送出版本是對的 (2)</button>' : '';
+
+    return '<div class="card' + reviewedCls + '" data-wav="' + esc(c.wav) + '" data-idx="' + idx + '">' +
+      '<div class="meta">' + esc(c.wav) + '  logprob=' + (c.avg_logprob != null ? c.avg_logprob.toFixed(3) : '?') +
+      '  dur=' + (c.duration != null ? c.duration.toFixed(1) : '?') + 's  ' + savedTag + '</div>' +
+      '<audio controls preload="none" src="/audio/' + encodeURIComponent(c.wav) + '"></audio>' +
+      '<div class="cols">' + rawCol + draftCol + sentCol + '</div>' +
+      '<textarea class="edit">' + esc(prefill) + '</textarea>' +
+      '<div class="btns">' +
+        '<button class="primary" data-act="draft" title="1">Draft 是對的 (1)</button>' +
+        sentBtn +
+        '<button class="primary" data-act="edit" title="Ctrl+Enter">儲存我的修正 (Ctrl+Enter)</button>' +
+        '<button class="danger" data-act="exclude" title="3">排除 (3)</button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function wireCard(c, idx) {
+    var card = document.querySelector('.card[data-idx="' + idx + '"]');
+    if (!card) return;
+    var textarea = card.querySelector('textarea.edit');
+    card.querySelectorAll('button').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        doAction(c, btn.dataset.act, textarea.value);
+      });
+    });
+    textarea.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) {
+        ev.preventDefault();
+        doAction(c, 'edit', textarea.value);
+      }
+    });
+    card.addEventListener('focusin', function () { current = idx; });
+  }
+
+  function doAction(c, act, editedText) {
+    var corrected = act === 'draft' ? c.draft
+      : act === 'sent' ? (c.sent ? c.sent.text : c.draft)
+      : act === 'edit' ? editedText
+      : null; // exclude
+    fetch('/api/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ wav: c.wav, draft: c.draft, corrected: corrected, action: act })
+    }).then(function (r) { return r.json(); }).then(function (saved) {
+      c.correction = saved;
+      render();
+    }).catch(function (e) { alert('儲存失敗: ' + e); });
+  }
+
+  document.getElementById('f-unreviewed').addEventListener('change', render);
+  document.getElementById('f-hassent').addEventListener('change', render);
+  document.getElementById('f-partial').addEventListener('change', render);
+
+  document.addEventListener('keydown', function (ev) {
+    var tag = (document.activeElement && document.activeElement.tagName) || '';
+    if (tag === 'TEXTAREA' || tag === 'INPUT') return; // let the field own its keys
+    var vis = visibleClips();
+    if (current < 0 || current >= vis.length) current = 0;
+    var c = vis[current];
+    if (!c) return;
+    if (ev.key === '1') doAction(c, 'draft', null);
+    else if (ev.key === '2' && c.sent) doAction(c, 'sent', null);
+    else if (ev.key === '3') doAction(c, 'exclude', null);
+  });
+
+  fetch('/api/clips').then(function (r) { return r.json(); }).then(function (data) {
+    clips = data;
+    render();
+  });
+})();
+</script>
+</body>
+</html>
+"""
+
+
+class Handler(BaseHTTPRequestHandler):
+    state = None  # set by main() before serve_forever
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+
+    def _send_json(self, obj, code=200):
+        body = json.dumps(obj, ensure_ascii=False).encode('utf-8')
+        self.send_response(code)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_text(self, text, content_type, code=200):
+        body = text.encode('utf-8')
+        self.send_response(code)
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+        if path == '/':
+            self._send_text(PAGE_HTML, 'text/html; charset=utf-8')
+        elif path == '/api/clips':
+            self._send_json(self.state.all_clips_json())
+        elif path == '/api/stats':
+            self._send_json(self.state.stats_json())
+        elif path.startswith('/audio/'):
+            self._serve_audio(unquote(path[len('/audio/'):]))
+        else:
+            self._send_json({'error': 'not found'}, 404)
+
+    def _serve_audio(self, name):
+        # Reject anything not an exact, known wav name -- no path traversal,
+        # no serving arbitrary files from this repo or elsewhere.
+        if '/' in name or '\\' in name or name != os.path.basename(name) or name not in self.state.wav_set:
+            self._send_json({'error': 'not found'}, 404)
+            return
+        wav_path = os.path.join(WAVS_DIR, name)
+        if not os.path.isfile(wav_path):
+            self._send_json({'error': 'not found'}, 404)
+            return
+        with open(wav_path, 'rb') as f:
+            data = f.read()
+        self.send_response(200)
+        self.send_header('Content-Type', 'audio/wav')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        parsed = urlparse(self.path)
+        if parsed.path != '/api/action':
+            self._send_json({'error': 'not found'}, 404)
+            return
+        length = int(self.headers.get('Content-Length', 0) or 0)
+        raw = self.rfile.read(length) if length else b''
+        try:
+            payload = json.loads(raw.decode('utf-8')) if raw else {}
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            self._send_json({'error': 'bad json'}, 400)
+            return
+        wav = payload.get('wav')
+        action = payload.get('action')
+        if not wav or wav not in self.state.wav_set:
+            self._send_json({'error': 'unknown wav'}, 400)
+            return
+        if action not in ACTION_SOURCE:
+            self._send_json({'error': 'unknown action'}, 400)
+            return
+        try:
+            rec = self.state.append_correction(
+                wav, payload.get('draft'), payload.get('corrected'), action)
+        except ValueError as e:
+            self._send_json({'error': str(e)}, 400)
+            return
+        self._send_json(rec)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__,
+                                  formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--port', type=int, default=int(os.environ.get('WHISPER_REVIEW_PORT', '8899')))
+    args = ap.parse_args()
+
+    state = ReviewState()
+    Handler.state = state
+    server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
+    print(f"whisper-review-web: {len(state.ordered)} clips, "
+          f"{state.sent_exact_count} exact + {state.sent_partial_count} partial sent-version matches")
+    print(f"serving on http://127.0.0.1:{args.port}/  (Ctrl-C to stop)")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nbye.")
+
+
+if __name__ == '__main__':
+    main()
