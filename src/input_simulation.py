@@ -179,9 +179,14 @@ class InputSimulator:
         Args:
             text (str): The text to insert.
         """
+        # The clipboard may hold something that is not text — a screenshot is a PNG, and
+        # pyperclip decodes whatever xclip returns as UTF-8, raising UnicodeDecodeError on
+        # its first byte (0x89). Uncaught, that aborted the whole app with a core dump on
+        # every dictation until the image was replaced (2026-10-01, three restarts in a
+        # row). A non-text clipboard is simply not restored afterwards.
         try:
             previous_clipboard = pyperclip.paste()
-        except pyperclip.PyperclipException:
+        except (pyperclip.PyperclipException, UnicodeDecodeError):
             previous_clipboard = None
 
         # Use the window that was focused when recording started, not whatever holds
