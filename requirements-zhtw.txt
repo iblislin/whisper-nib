@@ -39,3 +39,11 @@ pyperclip
 PyYAML
 python-dotenv
 openai
+
+# tools/refresh_drafts.py reuses tools/make_drafts.py's post-processing
+# unchanged, which imports the PyPI `opencc` package directly (make_drafts.py
+# was written to run inside a GPU-box container with no system `opencc`
+# binary). This workstation DOES have the system CLI that
+# src/transcription.py prefers at runtime, but refresh_drafts.py still needs
+# this importable in the venv to reuse that code as-is.
+opencc

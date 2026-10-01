@@ -1,0 +1,11 @@
+[Unit]
+Description=Run whisper-drafts.service daily
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+Persistent=true
+# Catches up on the next boot/login if the machine was off at 03:00 (laptop
+# suspended overnight, etc.) instead of silently skipping that day.
+
+[Install]
+WantedBy=timers.target

@@ -10,6 +10,13 @@ like the CLI tool does, with one extra field ("source") recording which button
 was used. See NOTES-zh-TW.md's "Draft review" section and bin/whisper-review for
 the file formats this keeps.
 
+tools/refresh_drafts.py (run daily by whisper-drafts.timer) rewrites drafts.jsonl
+in place with new clips. Rather than restart this process to pick that up, every
+request re-checks drafts.jsonl's mtime and rebuilds the in-memory ReviewState
+(including the journal/history "sent" correlation) only when it changed, so a
+refresh shows up on the next page load with no server restart. The "重新整理草稿"
+button in the page forces that rebuild on demand.
+
     whisper-review-web            serve on 127.0.0.1:8899
     whisper-review-web --port N   serve on a different port
 
@@ -319,6 +326,47 @@ class ReviewState:
         return rec
 
 
+class StateManager:
+    """Holds the current ReviewState and rebuilds it when DRAFTS' mtime
+    changes, so tools/refresh_drafts.py rewriting that file in place (atomic
+    write temp + rename, daily via whisper-drafts.timer) is picked up on the
+    next request with no server restart -- the whole reason this class exists
+    instead of building one ReviewState at startup and keeping it forever."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self._state = None
+        self._mtime = None
+        self._load()
+
+    @staticmethod
+    def _drafts_mtime():
+        try:
+            return os.path.getmtime(DRAFTS)
+        except OSError:
+            return None
+
+    def _load(self):
+        self._state = ReviewState()
+        self._mtime = self._drafts_mtime()
+
+    def get(self):
+        """Current ReviewState, rebuilt first if DRAFTS changed since the last
+        build. Cheap when nothing changed: one stat() call."""
+        with self.lock:
+            current = self._drafts_mtime()
+            if current != self._mtime:
+                self._load()
+            return self._state
+
+    def force_reload(self):
+        """Rebuild unconditionally -- what the page's Reload button triggers,
+        so a change within the same mtime-resolution window still refreshes."""
+        with self.lock:
+            self._load()
+            return self._state
+
+
 PAGE_HTML = r"""<!doctype html>
 <html lang="zh-Hant">
 <head>
@@ -362,6 +410,7 @@ PAGE_HTML = r"""<!doctype html>
     <label><input type="checkbox" id="f-unreviewed" checked> 只看未審查</label>
     <label><input type="checkbox" id="f-hassent"> 只看有送出版本</label>
     <label><input type="checkbox" id="f-partial"> 只看部分相符</label>
+    <button id="btn-reload" type="button" title="重新讀取 drafts.jsonl">重新整理草稿</button>
   </div>
 </header>
 <div id="list"></div>
@@ -483,9 +532,27 @@ PAGE_HTML = r"""<!doctype html>
     }).catch(function (e) { alert('儲存失敗: ' + e); });
   }
 
+  function loadClips() {
+    fetch('/api/clips').then(function (r) { return r.json(); }).then(function (data) {
+      clips = data;
+      render();
+    });
+  }
+
   document.getElementById('f-unreviewed').addEventListener('change', render);
   document.getElementById('f-hassent').addEventListener('change', render);
   document.getElementById('f-partial').addEventListener('change', render);
+  document.getElementById('btn-reload').addEventListener('click', function () {
+    var btn = document.getElementById('btn-reload');
+    btn.disabled = true;
+    fetch('/api/reload', { method: 'POST' }).then(function () {
+      loadClips();
+    }).catch(function (e) {
+      alert('重新整理失敗: ' + e);
+    }).then(function () {
+      btn.disabled = false;
+    });
+  });
 
   document.addEventListener('keydown', function (ev) {
     var tag = (document.activeElement && document.activeElement.tagName) || '';
@@ -499,10 +566,7 @@ PAGE_HTML = r"""<!doctype html>
     else if (ev.key === '3') doAction(c, 'exclude', null);
   });
 
-  fetch('/api/clips').then(function (r) { return r.json(); }).then(function (data) {
-    clips = data;
-    render();
-  });
+  loadClips();
 })();
 </script>
 </body>
@@ -511,7 +575,7 @@ PAGE_HTML = r"""<!doctype html>
 
 
 class Handler(BaseHTTPRequestHandler):
-    state = None  # set by main() before serve_forever
+    manager = None  # StateManager, set by main() before serve_forever
 
     def log_message(self, fmt, *args):
         sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
@@ -538,18 +602,19 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/':
             self._send_text(PAGE_HTML, 'text/html; charset=utf-8')
         elif path == '/api/clips':
-            self._send_json(self.state.all_clips_json())
+            self._send_json(self.manager.get().all_clips_json())
         elif path == '/api/stats':
-            self._send_json(self.state.stats_json())
+            self._send_json(self.manager.get().stats_json())
         elif path.startswith('/audio/'):
             self._serve_audio(unquote(path[len('/audio/'):]))
         else:
             self._send_json({'error': 'not found'}, 404)
 
     def _serve_audio(self, name):
+        state = self.manager.get()
         # Reject anything not an exact, known wav name -- no path traversal,
         # no serving arbitrary files from this repo or elsewhere.
-        if '/' in name or '\\' in name or name != os.path.basename(name) or name not in self.state.wav_set:
+        if '/' in name or '\\' in name or name != os.path.basename(name) or name not in state.wav_set:
             self._send_json({'error': 'not found'}, 404)
             return
         wav_path = os.path.join(WAVS_DIR, name)
@@ -566,9 +631,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urlparse(self.path)
+        if parsed.path == '/api/reload':
+            self._send_json(self.manager.force_reload().stats_json())
+            return
         if parsed.path != '/api/action':
             self._send_json({'error': 'not found'}, 404)
             return
+        state = self.manager.get()
         length = int(self.headers.get('Content-Length', 0) or 0)
         raw = self.rfile.read(length) if length else b''
         try:
@@ -578,14 +647,14 @@ class Handler(BaseHTTPRequestHandler):
             return
         wav = payload.get('wav')
         action = payload.get('action')
-        if not wav or wav not in self.state.wav_set:
+        if not wav or wav not in state.wav_set:
             self._send_json({'error': 'unknown wav'}, 400)
             return
         if action not in ACTION_SOURCE:
             self._send_json({'error': 'unknown action'}, 400)
             return
         try:
-            rec = self.state.append_correction(
+            rec = state.append_correction(
                 wav, payload.get('draft'), payload.get('corrected'), action)
         except ValueError as e:
             self._send_json({'error': str(e)}, 400)
@@ -599,8 +668,9 @@ def main():
     ap.add_argument('--port', type=int, default=int(os.environ.get('WHISPER_REVIEW_PORT', '8899')))
     args = ap.parse_args()
 
-    state = ReviewState()
-    Handler.state = state
+    manager = StateManager()
+    Handler.manager = manager
+    state = manager.get()
     server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
     print(f"whisper-review-web: {len(state.ordered)} clips, "
           f"{state.sent_exact_count} exact + {state.sent_partial_count} partial sent-version matches")

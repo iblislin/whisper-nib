@@ -1,0 +1,13 @@
+[Unit]
+Description=Decode new whisper-writer dictation wavs into recordings/drafts.jsonl
+Documentation=file:///home/user/git/whisper-writer/NOTES-zh-TW.md
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/git/whisper-writer
+ExecStart=%h/git/whisper-writer/tools/refresh_drafts.py
+# Incremental and resumable (skips wavs already in drafts.jsonl), and takes its
+# own file lock -- a run that overruns past the next timer tick just makes that
+# tick's run exit immediately rather than racing it. No Restart= on purpose:
+# a timer-triggered run failing once should surface (via `systemctl --user
+# status`), not retry into the next battery-powered 03:00 tick unattended.

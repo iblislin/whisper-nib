@@ -426,3 +426,47 @@ shredded there (through a container, since files a container writes are
 root-owned) as soon as the resulting `drafts.jsonl` is safely back on this
 workstation; the directory itself is then removed. Nothing about this workflow
 trains anything — it only produces drafts for the user to correct.
+
+### Keeping the review board fed automatically
+
+`make_drafts.py` is a manual batch run against a GPU-box copy. Between those
+runs, `tools/refresh_drafts.py` keeps `drafts.jsonl` fresh **locally, in
+place** — no copying anything off this workstation:
+
+- Scans `recordings/` for wavs with no row yet in `drafts.jsonl`, decodes only
+  those, and reuses `make_drafts.py`'s `post_process()` unchanged (same four
+  steps, same `config.zh-TW.yaml`), so the two tools can never silently drift
+  apart on what counts as post-processing.
+- Picks `cuda`/`float16` when this GPU has ≥ 3 GB free, else `cpu`/`int8` — a
+  small headroom check so it never contends with `whisperwriter.service`,
+  which stays resident on the same card and must never be restarted or
+  stopped to make room.
+- Also drops rows whose wav file has since fallen off the back of the
+  `misc.save_recordings` pool, and rewrites `drafts.jsonl` atomically (temp
+  file + rename) so `whisper-review-web` never reads a half-written file.
+- Takes an exclusive file lock (`recordings/.refresh_drafts.lock`) so an
+  overrunning run and the next timer tick can't race on the same file.
+
+Run it by hand:
+
+```
+~/git/whisper-writer/tools/refresh_drafts.py
+```
+
+Install the daily timer (03:00, catches up on the next boot if the machine
+was off — `Persistent=true`). It is deliberately **not** `enable`d here, same
+reasoning as `whisperwriter.service` above — that step is left to the user:
+
+```
+systemctl --user link ~/git/whisper-writer/systemd/whisper-drafts.service \
+                       ~/git/whisper-writer/systemd/whisper-drafts.timer
+systemctl --user enable --now whisper-drafts.timer
+```
+
+**`bin/whisper-review-web` picks up a `refresh_drafts.py` rewrite with no
+restart.** Every request checks `drafts.jsonl`'s mtime and rebuilds its
+in-memory state (including the journal/history "sent" correlation) only when
+it changed, so a new timer run shows up on the page's next load. The
+"重新整理草稿" button forces that rebuild on demand (`POST /api/reload`) for
+the case where the mtime didn't move enough to notice, or the page has been
+open since before the refresh ran.
