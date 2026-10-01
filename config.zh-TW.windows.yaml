@@ -209,8 +209,11 @@ misc:
   # %USERPROFILE%\whisper-writer\recordings\), with an append-only index.tsv of
   # name / seconds / post-processed text. replay.py resends one over the API path.
   # It exists so a model or setting change can be A/B'd on real dictation audio.
-  # On since 2026-09-23 (20), raised to 200 on 2026-09-29 to match Linux. Both the audio and index.tsv are private
+  # On since 2026-09-23 (20), raised to 200 on 2026-09-29, then to 2000 on
+  # 2026-10-01 to match Linux -- a large enough pool for the correction review
+  # tool (bin/whisper-review, see NOTES-zh-TW.md) instead of a rolling 200-clip
+  # window. Both the audio and index.tsv are private
   # — the user's voice and everything dictated — and gitignored; quote single lines
   # from the index, never the file. Retention prunes the wav files only; the index
   # keeps growing. Each file is named for when TRANSCRIPTION started, not recording.
-  save_recordings: 200
+  save_recordings: 2000

@@ -1,0 +1,199 @@
+#!/home/user/venv/whisper-writer/bin/python
+"""Review machine drafts of this user's own dictation and build a corrections set.
+
+Walks recordings/drafts.jsonl (produced by tools/make_drafts.py on the GPU box),
+lowest-confidence clip first, skipping anything already recorded in
+recordings/corrections.jsonl. For each clip: play the wav, show the draft, then
+
+    Enter  accept the draft as correct
+    e      edit the draft in $EDITOR (default vim) and save the result
+    r      replay the wav
+    s      skip for now (comes back on the next run)
+    x      exclude (bad audio / not worth keeping)
+    q      quit
+
+Every decision is appended to recordings/corrections.jsonl immediately, so
+quitting mid-review loses nothing. Both files live under the gitignored
+recordings/ directory -- see NOTES-zh-TW.md for what this tool reads/writes and
+the privacy rule around the audio.
+
+    whisper-review          review drafts, lowest confidence first
+    whisper-review --stats  print counts only, no interaction
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from datetime import datetime, timezone
+
+REPO = os.path.join(os.path.expanduser('~'), 'git', 'whisper-writer')
+# Overridable for a self-test run against a temp copy of drafts.jsonl, so the
+# real corrections file is never touched by anything but an actual review.
+DRAFTS = os.environ.get('WHISPER_REVIEW_DRAFTS') or os.path.join(REPO, 'recordings', 'drafts.jsonl')
+CORRECTIONS = os.environ.get('WHISPER_REVIEW_CORRECTIONS') or os.path.join(REPO, 'recordings', 'corrections.jsonl')
+WAVS_DIR = os.environ.get('WHISPER_REVIEW_WAVS') or os.path.join(REPO, 'recordings')
+
+
+def load_jsonl(path):
+    rows = []
+    if not os.path.exists(path):
+        return rows
+    with open(path, encoding='utf-8') as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rows.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+    return rows
+
+
+def already_reviewed(corrections_path):
+    """Wavs that already have a decision recorded, so re-running skips them."""
+    return {row['wav'] for row in load_jsonl(corrections_path) if 'wav' in row}
+
+
+def play_wav(wav_path):
+    """Non-blocking playback: pw-play first, aplay as a fallback."""
+    for cmd in (['pw-play', wav_path], ['aplay', '-q', wav_path]):
+        try:
+            subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return
+        except FileNotFoundError:
+            continue
+    print("  (no pw-play or aplay found; cannot play audio)")
+
+
+def edit_text(initial_text):
+    """Open initial_text in $EDITOR on a temp file and return the saved result."""
+    editor = os.environ.get('EDITOR', 'vim')
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.txt', delete=False,
+                                      encoding='utf-8') as tf:
+        tf.write(initial_text)
+        path = tf.name
+    try:
+        subprocess.run([editor, path], check=False)
+        with open(path, encoding='utf-8') as f:
+            return f.read().strip()
+    finally:
+        os.unlink(path)
+
+
+def append_correction(wav, draft, corrected, action):
+    os.makedirs(os.path.dirname(CORRECTIONS), exist_ok=True)
+    rec = {
+        'wav': wav,
+        'draft': draft,
+        'corrected': corrected,
+        'action': action,
+        'ts': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+    }
+    with open(CORRECTIONS, 'a', encoding='utf-8') as f:
+        f.write(json.dumps(rec, ensure_ascii=False) + '\n')
+
+
+def print_stats():
+    drafts = load_jsonl(DRAFTS)
+    corrections = load_jsonl(CORRECTIONS)
+    by_action = {}
+    for row in corrections:
+        by_action[row.get('action')] = by_action.get(row.get('action'), 0) + 1
+    reviewed = len(already_reviewed(CORRECTIONS))
+    print(f"drafts total:       {len(drafts)}")
+    print(f"reviewed (any):     {reviewed}")
+    print(f"remaining:          {len(drafts) - reviewed}")
+    for action in ('accept', 'edit', 'exclude', 'skip'):
+        print(f"  {action:8s}: {by_action.get(action, 0)}")
+
+
+def run_review():
+    drafts = load_jsonl(DRAFTS)
+    if not drafts:
+        print(f"no drafts found at {DRAFTS}")
+        return
+    done = already_reviewed(CORRECTIONS)
+    # Lowest confidence (most likely wrong) first.
+    pending = sorted(
+        (d for d in drafts if d.get('wav') not in done),
+        key=lambda d: d.get('avg_logprob', 0.0),
+    )
+    total = len(drafts)
+    corrected_count = sum(1 for r in load_jsonl(CORRECTIONS) if r.get('action') == 'edit')
+    accepted_count = sum(1 for r in load_jsonl(CORRECTIONS) if r.get('action') == 'accept')
+
+    if not pending:
+        print("nothing left to review.")
+        return
+
+    i = 0
+    while i < len(pending):
+        d = pending[i]
+        wav = d['wav']
+        draft = d.get('draft', '')
+        n_done = total - len(pending) + i
+        print(f"\n[{n_done + 1}/{total}]  corrected={corrected_count}  accepted={accepted_count}")
+        print(f"  wav: {wav}  avg_logprob={d.get('avg_logprob', 0):.3f} "
+              f"dur={d.get('duration', 0):.1f}s")
+        print(f"  draft: {draft}")
+
+        wav_path = os.path.join(WAVS_DIR, wav)
+        if os.path.exists(wav_path):
+            play_wav(wav_path)
+        else:
+            print(f"  (wav not found: {wav_path})")
+
+        choice = input("  [Enter=accept, e=edit, r=replay, s=skip, x=exclude, q=quit] > ").strip().lower()
+
+        if choice == 'q':
+            print("bye.")
+            return
+        elif choice == 'r':
+            if os.path.exists(wav_path):
+                play_wav(wav_path)
+            continue  # redo this same clip, don't advance
+        elif choice == 's':
+            append_correction(wav, draft, None, 'skip')
+            i += 1
+            continue
+        elif choice == 'x':
+            append_correction(wav, draft, None, 'exclude')
+            i += 1
+            continue
+        elif choice == 'e':
+            corrected = edit_text(draft)
+            append_correction(wav, draft, corrected, 'edit')
+            corrected_count += 1
+            i += 1
+            continue
+        else:
+            # Enter (or anything else unrecognised) accepts the draft as-is.
+            append_correction(wav, draft, draft, 'accept')
+            accepted_count += 1
+            i += 1
+            continue
+
+    print("\nall caught up.")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__,
+                                  formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--stats', action='store_true', help='print counts only, no interaction')
+    args = ap.parse_args()
+
+    if args.stats:
+        print_stats()
+        return
+
+    try:
+        run_review()
+    except (EOFError, KeyboardInterrupt):
+        print("\ninterrupted; nothing lost, corrections are saved as you go.")
+
+
+if __name__ == '__main__':
+    main()

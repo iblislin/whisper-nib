@@ -382,3 +382,47 @@ Unresolved: for about an hour on 2026-09-23 every new connection through the
 desktop-launched tunnel stalled ~60 s while the server answered locally in 1 ms and
 a freshly started tunnel on the same route answered in 0.04 s; it then recovered on
 its own. `-n` on the tunnel is the current hypothesis, not a confirmed fix.
+
+## Draft review: building a personal eval/training set
+
+`misc.save_recordings` keeps a pool of the user's own dictation wavs under
+`recordings/` (2000 as of 2026-10-01, up from 200, so the pool is large enough to
+draw a real eval/training set from rather than a rolling short-term window). Two
+pieces turn that pool into something the user can correct:
+
+- **`tools/make_drafts.py`** decodes every wav in a directory with the round-3
+  model and this repo's own `post_process_transcription` (OpenCC, replacements,
+  collapse_punctuation, exclamation_to_period — the same four steps that are
+  actually live in `config.zh-TW.yaml`; `add_trailing_space` is never applied here,
+  which is also what that config already does). It is meant to run on the GPU box
+  (gpu-host) inside the `breeze-train:cu124` container, against the r3
+  model at `~/gpu-train/models/r3/r3-final-ct2/` there — not locally, since
+  this workstation has no GPU strong enough for a timely batch decode. Output is
+  `recordings/drafts.jsonl`: one record per wav with the raw and post-processed
+  text, plus `avg_logprob` / `compression_ratio` / `no_speech_prob` / `duration`,
+  which is what the review tool sorts on. Resumable by wav name, so re-running
+  after an interruption costs nothing.
+
+- **`bin/whisper-review`** (symlinked into `~/bin/` like `bin/whisper-profile`)
+  walks `recordings/drafts.jsonl` lowest-confidence-first (`avg_logprob`
+  ascending — the clips most likely to need a correction come first), plays each
+  wav (`pw-play`, falling back to `aplay`), shows the draft, and takes one
+  keystroke: Enter accepts the draft as correct, `e` opens it in `$EDITOR` for a
+  correction, `r` replays, `s` skips for now, `x` excludes (bad audio), `q` quits.
+  Every decision is appended to `recordings/corrections.jsonl` immediately (wav,
+  draft, corrected text, action, timestamp), so quitting mid-review loses
+  nothing, and a clip already decided is skipped on the next run. `--stats`
+  prints counts only.
+
+**Both `drafts.jsonl` and `corrections.jsonl` live under the gitignored
+`recordings/` directory, next to the wavs and `index.tsv` — same reason: this is
+the user's own voice and what they dictated, never committed.**
+
+**Privacy rule for the GPU-side decode step**: the wavs are this user's voice. A
+batch copied to gpu-host for `make_drafts.py` goes under a dedicated
+`~/gpu-train/private-voice/` directory created with `umask 077` (mode 700),
+*.wav only — never `index.tsv` — and every copied wav plus every output file is
+shredded there (through a container, since files a container writes are
+root-owned) as soon as the resulting `drafts.jsonl` is safely back on this
+workstation; the directory itself is then removed. Nothing about this workflow
+trains anything — it only produces drafts for the user to correct.

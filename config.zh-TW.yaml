@@ -193,8 +193,11 @@ misc:
   # append-only index.tsv of name / seconds / post-processed text. It exists so a
   # model or setting change can be A/B'd on real dictation audio instead of on
   # someone else's benchmark: the transcription log alone keeps only the text.
-  # Turned on for this machine 2026-09-29. Both the audio and index.tsv are private
-  # — the user's voice and everything dictated — and gitignored; quote single lines
-  # from the index, never the file. Retention prunes the wav files only; the index
-  # keeps growing. Each file is named for when TRANSCRIPTION started, not recording.
-  save_recordings: 200
+  # Turned on for this machine 2026-09-29, raised 200 -> 2000 on 2026-10-01 so the
+  # correction review tool (bin/whisper-review, see NOTES-zh-TW.md) has a large
+  # enough personal evaluation/training pool instead of a rolling 200-clip window.
+  # Both the audio and index.tsv are private — the user's voice and everything
+  # dictated — and gitignored; quote single lines from the index, never the file.
+  # Retention prunes the wav files only; the index keeps growing. Each file is
+  # named for when TRANSCRIPTION started, not recording.
+  save_recordings: 2000
