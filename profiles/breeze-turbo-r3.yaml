@@ -19,6 +19,13 @@
 # 6.50 % either way), and on the user's two reference recordings it came out clean, with
 # Avro right. hotwords stay on (it is a turbo base). Activated 2026-10-01 at the
 # user's request, who weighed this against Breeze-ASR-25's missing punctuation.
+#
+# Two alternative prompts were measured the same day and lost to "none" (formosaspeech
+# CER / doubled-punctuation outputs of 300): full-width version of the base prompt
+# 27.60 % / 97 — identical to the ASCII one, which refutes the full-width/ASCII-clash
+# idea — and the short "以下是繁體中文的口述紀錄" 26.94 % / 64, against none at
+# 25.67 % / 53. For this model the prompt itself provokes the doubling, more the longer
+# it is. Traditional script does not need the prompt: OpenCC does it after decoding.
 model_options:
   local:
     model_path: ~/.local/share/whisper-models/breeze-turbo-r3

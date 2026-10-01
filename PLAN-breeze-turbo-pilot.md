@@ -445,6 +445,22 @@ Delivered: `~/.local/share/whisper-models/breeze-turbo-r3/` (sha256 `f9dc564c…
 **None of the three rounds is yet a better dictation model than what runs today**; the
 missing measurement is the user's own voice with reference transcripts.
 
+### Round 3 in use, and the prompt question (2026-10-01)
+
+The user switched to `breeze-turbo-r3`, weighing its defect against Breeze-ASR-25's
+missing punctuation; the profile turns `initial_prompt` off because "none" measured best.
+Prompt variants on r3 (no hotwords), CER / doubled-punctuation outputs per 300:
+
+| prompt | formosaspeech | CV zh-TW test |
+|---|---|---|
+| **none** | **25.67 % / 53** | **6.50 % / 0** |
+| base, ASCII punctuation | 27.54 % / 97 | 6.50 % / 7 |
+| base, full-width punctuation | 27.60 % / 97 | 8.08 % / 10 |
+| 「以下是繁體中文的口述紀錄」 | 26.94 % / 64 | 6.50 % / 0 |
+
+The full-width/ASCII-clash hypothesis is **refuted** (identical 97). The prompt itself
+provokes the doubling, more as it gets longer. Results: `gpu-host:~/gpu-train/eval/results/r3-prompts/`.
+
 ### State left behind
 
 - Workstation: pilot model at `~/.local/share/whisper-models/breeze-turbo-pilot/`
