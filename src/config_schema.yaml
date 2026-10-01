@@ -148,6 +148,14 @@ post_processing:
     value: null
     type: str
     description: "Deterministic fixes for words the model reliably mis-hears, as 'wrong=>right' pairs separated by commas. Use only for forms observed in the log: a rule built from a guessed mis-hearing rewrites text that was never wrong. ASCII patterns match whole words only."
+  collapse_punctuation:
+    value: false
+    type: bool
+    description: "Reduce any run of adjacent punctuation marks (，，  ：：  ：！) to one; a mixed run keeps its last mark. Ellipses (…… / ...) are untouched. For models that repeat punctuation."
+  exclamation_to_period:
+    value: false
+    type: bool
+    description: "Replace ！ with 。 (and ! with .). For models that add exclamation marks the speaker's tone did not call for; it also removes real ones."
   remove_capitalization:
     value: false
     type: bool

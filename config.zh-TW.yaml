@@ -143,6 +143,13 @@ post_processing:
   # rather than repairing it after — 權限 used to be repaired here as 許可權=>權限
   # and was moved on 2026-09-29 so that one class of problem has one home.
   replacements: "Darker=>Docker"
+  # breeze-turbo-r3 repeats punctuation ("，，", "：：一直聽錯：：") and writes "！" at
+  # 1.6-3.6x the reference rate (measured 2026-10-01). Both are fixed after decoding,
+  # deterministically: a run of marks collapses to one (ellipses untouched), and "！"
+  # becomes "。" because this user seldom uses exclamations (their call, 2026-10-01).
+  # Question marks are left alone. Harmless for models that do neither.
+  collapse_punctuation: true
+  exclamation_to_period: true
   remove_capitalization: false
   # Local patch: paste via clipboard + xdotool instead of simulating keystrokes,
   # which is unreliable for CJK and can be swallowed by fcitx5.

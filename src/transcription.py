@@ -275,6 +275,42 @@ def convert_keeping(text, opencc_config, keep_spec):
     return text
 
 
+# Marks that a fine-tuned model was measured repeating ("，，", "：：", "！！"). Ellipses are
+# deliberately absent: "……" and "..." are correct as written and must survive.
+_COLLAPSIBLE_PUNCT = '，。：；！？、,:;!?'
+_PUNCT_RUN = re.compile(f'[{re.escape(_COLLAPSIBLE_PUNCT)}]{{2,}}')
+
+
+def collapse_punctuation(text):
+    """
+    Reduce every run of two or more adjacent punctuation marks to a single mark.
+
+    breeze-turbo-r3 degenerates into doubled marks (53 of 300 formosaspeech outputs even
+    without a prompt, 2026-10-01), which neither CER nor a punctuation rate can see. The
+    marks always arrive glued together, so a deterministic pass removes them completely.
+    A run of identical marks keeps one of them; a mixed run such as "：！" keeps the LAST,
+    because that is the one ending the clause. Applied after every other text pass.
+
+    Args:
+        text (str): The transcription.
+
+    Returns:
+        str: The text with each punctuation run collapsed to one mark.
+    """
+    return _PUNCT_RUN.sub(lambda m: m.group(0)[-1], text)
+
+
+def exclamation_to_period(text):
+    """
+    Replace exclamation marks with full stops.
+
+    The same model writes "！" at 1.6-3.6x the rate of the reference transcripts, often
+    where the speaker's tone did not call for it. Off by default: real exclamations exist,
+    so this trades them away for a calmer default, and only the user can make that call.
+    """
+    return text.replace('！', '。').replace('!', '.')
+
+
 def post_process_transcription(transcription):
     """
     Apply post-processing to the transcription.
@@ -288,6 +324,12 @@ def post_process_transcription(transcription):
         transcription = convert_keeping(transcription, opencc_config, post_processing.get('opencc_keep'))
 
     transcription = apply_replacements(transcription, post_processing.get('replacements'))
+
+    # Exclamation first, collapse last: "！。" must become "。", not "。。".
+    if post_processing.get('exclamation_to_period'):
+        transcription = exclamation_to_period(transcription)
+    if post_processing.get('collapse_punctuation'):
+        transcription = collapse_punctuation(transcription)
 
     if post_processing['remove_trailing_period'] and transcription.endswith('.'):
         transcription = transcription[:-1]
