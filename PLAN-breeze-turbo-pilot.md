@@ -461,6 +461,20 @@ Prompt variants on r3 (no hotwords), CER / doubled-punctuation outputs per 300:
 The full-width/ASCII-clash hypothesis is **refuted** (identical 97). The prompt itself
 provokes the doubling, more as it gets longer. Results: `gpu-host:~/gpu-train/eval/results/r3-prompts/`.
 
+### Why r3 punctuates so heavily (2026-10-01, measured on the r3 training mix)
+
+Per 100 characters — synthetic (FineWeb2 web prose, 60 % of training characters):
+！0.30 ，5.07 。3.07; CV zh-TW (23 %): 0.12 / 0.42 / 0.01; NTUML2021 (16 %): 0.00 / 0.06 /
+0.00. So r3 learned its punctuation almost entirely from written web text, read aloud by
+TTS that pauses at commas — plausibly "pause → comma" in natural speech, an excess of ！,
+and, because every synthetic clip is ONE sentence ending in one mark, "one 。 per clip,
+commas inside", hence commas where periods belong in long dictation. (Inference from the
+table, not separately tested.) In use it is fixed after decoding by `collapse_punctuation`
+and `exclamation_to_period` (commit `831996c`); the user judged r3 + those filters clearly
+better than Breeze-ASR-25, whose CER is slightly lower but which emits almost no
+punctuation. **For a round 4:** build synthetic clips of several sentences each, and map
+！→。 in the synthetic labels at the source.
+
 ### State left behind
 
 - Workstation: pilot model at `~/.local/share/whisper-models/breeze-turbo-pilot/`
