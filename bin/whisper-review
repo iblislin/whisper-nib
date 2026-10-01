@@ -83,7 +83,25 @@ def edit_text(initial_text):
         os.unlink(path)
 
 
+def protect_labeled_wav(wav):
+    """Hard-link a labelled wav into WAVS_DIR/labeled/, out of retention's reach.
+
+    The save_recordings cap prunes only top-level wavs, and it once deleted 17
+    labelled clips before anyone noticed (2026-10-01). A hard link costs no space
+    and survives the original being pruned. Training and eval read from there.
+    """
+    src = os.path.join(WAVS_DIR, wav)
+    dst_dir = os.path.join(WAVS_DIR, 'labeled')
+    dst = os.path.join(dst_dir, wav)
+    if os.path.exists(dst) or not os.path.exists(src):
+        return
+    os.makedirs(dst_dir, mode=0o700, exist_ok=True)
+    os.link(src, dst)
+
+
 def append_correction(wav, draft, corrected, action):
+    if action in ('accept', 'edit'):
+        protect_labeled_wav(wav)
     os.makedirs(os.path.dirname(CORRECTIONS), exist_ok=True)
     rec = {
         'wav': wav,
