@@ -170,9 +170,11 @@ post_processing:
   # Local patch: paste via clipboard + xdotool instead of simulating keystrokes,
   # which is unreliable for CJK and can be swallowed by fcitx5.
   input_method: clipboard
-  # Local patch: s2twp converts Simplified output to Traditional Chinese *and*
-  # substitutes Taiwanese vocabulary (软件 -> 軟體, 网络 -> 網路, 内存 -> 記憶體).
-  opencc_config: s2twp
+  # Local patch: s2tw converts Simplified glyphs to Traditional only. s2twp also
+  # swaps vocabulary, but the user already speaks Taiwanese usage, so on 207
+  # drafts every swap it made was unwanted (文件->檔案, 設備->裝置, 循環->迴圈);
+  # measured 2026-10-05.
+  opencc_config: s2tw
   # Words that get character conversion only, never s2twp's phrase substitution.
   # Written in Traditional; the Simplified form Whisper usually emits is matched
   # too (参数 and 參數 both come out 參數). s2twp maps 文件 -> 檔案, 參數 -> 引數
