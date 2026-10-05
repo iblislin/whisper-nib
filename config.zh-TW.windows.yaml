@@ -192,7 +192,7 @@ post_processing:
   # only casualty — and missed 文件 / 參數 / 函數 entirely, because a term list
   # only tests the words someone thought to list. The dictation log is the better
   # corpus for finding the next one.
-  opencc_keep: "文件, 參數, 函數, 權限"
+  opencc_keep: "文件, 參數, 函數, 權限, 類型"
 misc:
   print_to_terminal: true
   # Hidden, and the tray icon reports status instead (see WhisperWriterApp.update_tray_status).
