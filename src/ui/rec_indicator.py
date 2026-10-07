@@ -42,7 +42,7 @@ class RecIndicator(QLabel):
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setFocusPolicy(Qt.NoFocus)
         font = QFont()
-        font.setPointSize(13)
+        font.setPointSize(26)  # doubled from 13 at the user's request, 2026-10-08
         font.setBold(True)
         self.setFont(font)
         self._hide_timer = QTimer(self)
@@ -57,7 +57,7 @@ class RecIndicator(QLabel):
         text, color = STYLES[status]
         self.setText(text)
         self.setStyleSheet(
-            f'QLabel {{ color: white; background: {color}; padding: 4px 10px; border-radius: 6px; }}')
+            f'QLabel {{ color: white; background: {color}; padding: 8px 20px; border-radius: 12px; }}')
         self.adjustSize()
         # The screen under the pointer is the one being looked at; primary may not be.
         screen = (QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()).availableGeometry()
