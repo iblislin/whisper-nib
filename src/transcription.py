@@ -297,7 +297,29 @@ def collapse_punctuation(text):
     Returns:
         str: The text with each punctuation run collapsed to one mark.
     """
-    return _PUNCT_RUN.sub(lambda m: m.group(0)[-1], text)
+    return drop_unmatched_close_paren(_PUNCT_RUN.sub(lambda m: m.group(0)[-1], text))
+
+
+def drop_unmatched_close_paren(text):
+    """
+    Remove each full-width "）" that has no "（" open before it.
+
+    The same doubling hits brackets ("））" with only one "（", seen twice in one
+    afternoon, 2026-10-07). Collapsing "））" outright would break real nesting such as
+    "（a（b））", so only a closer with nothing left to close is dropped. An opener that
+    is never closed is kept: where it should end cannot be known.
+    """
+    depth = 0
+    out = []
+    for ch in text:
+        if ch == '（':
+            depth += 1
+        elif ch == '）':
+            if depth == 0:
+                continue
+            depth -= 1
+        out.append(ch)
+    return ''.join(out)
 
 
 def exclamation_to_period(text):
