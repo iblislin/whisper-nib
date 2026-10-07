@@ -158,7 +158,9 @@ post_processing:
   # conversion belongs in opencc_keep below, which shields a word before s2twp
   # rather than repairing it after — 權限 used to be repaired here as 許可權=>權限
   # and was moved on 2026-09-29 so that one class of problem has one home.
-  replacements: "Darker=>Docker"
+  # 收按=>提案 (2026-10-07): 4 of 7 logged dictations of 提案 came out as 收按. A short
+  # CJK pattern, accepted knowingly: 收按 is not a word, though 接收按鈕 would be hit.
+  replacements: "Darker=>Docker, 收按=>提案"
   # breeze-turbo-r3 repeats punctuation ("，，", "：：一直聽錯：：") and writes "！" at
   # 1.6-3.6x the reference rate (measured 2026-10-01). Both are fixed after decoding,
   # deterministically: a run of marks collapses to one (ellipses untouched), and "！"
