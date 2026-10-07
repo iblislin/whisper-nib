@@ -312,8 +312,8 @@ def exclamation_to_period(text):
 
 
 _HAN = '㐀-䶿一-鿿豈-﫿'
-_HAN_THEN_LATIN = re.compile(f'([{_HAN}])([A-Za-z])')
-_LATIN_THEN_HAN = re.compile(f'([A-Za-z])([{_HAN}])')
+_HAN_THEN_LATIN = re.compile(f'([{_HAN}])([A-Za-z0-9])')
+_LATIN_THEN_HAN = re.compile(f'([A-Za-z0-9])([{_HAN}])')
 _FULLWIDTH_PUNCT = '，。、；：？！（）「」『』【】〈〉《》…'
 _SPACE_BEFORE_FULLWIDTH = re.compile(f' +([{_FULLWIDTH_PUNCT}])')
 _SPACE_AFTER_FULLWIDTH = re.compile(f'([{_FULLWIDTH_PUNCT}]) +')
@@ -321,12 +321,12 @@ _SPACE_AFTER_FULLWIDTH = re.compile(f'([{_FULLWIDTH_PUNCT}]) +')
 
 def cjk_latin_spacing(text):
     """
-    Put one space between a Han character and an adjacent Latin letter.
+    Put one space between a Han character and an adjacent Latin letter or digit.
 
     The model is inconsistent here: on this user's log about half of all Han/letter
     boundaries came out unspaced (2026-10-07), while their own writing always spaces
-    them. Digits are excluded on purpose (第3輪 is commonly written unspaced), and
-    full-width punctuation is not Han, so "，IP" stays as it is.
+    them, digits included (第 3 輪). Full-width punctuation is not Han, so "，IP"
+    stays as it is.
 
     The user's writing rule (2026-10-07): full-width punctuation is never spaced on
     either side, so any space the model left there ("IP ，") is removed as well.

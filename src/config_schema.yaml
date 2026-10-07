@@ -159,7 +159,7 @@ post_processing:
   cjk_latin_spacing:
     value: false
     type: bool
-    description: "Insert one space where a Han character meets a Latin letter (固定式IP -> 固定式 IP). Digits and punctuation are left alone."
+    description: "Insert one space where a Han character meets a Latin letter or digit (固定式IP -> 固定式 IP, 第3輪 -> 第 3 輪), and remove any space beside full-width punctuation (IP ， -> IP，)."
   remove_capitalization:
     value: false
     type: bool
