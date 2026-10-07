@@ -1,0 +1,11 @@
+[Unit]
+Description=Run whisper-dictation-stats.service daily
+
+[Timer]
+OnCalendar=*-*-* 23:55:00
+Persistent=true
+# Persistent catches up after a powered-off evening; the journal keeps weeks, so
+# a missed day is merged on the next run rather than lost.
+
+[Install]
+WantedBy=timers.target
