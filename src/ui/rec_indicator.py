@@ -1,0 +1,68 @@
+"""
+A small "● REC" badge that can never take focus, not even on hover.
+
+Why this exists instead of the status window: this user runs a focus-follows-mouse
+window manager, so any ordinary window the pointer crosses takes focus, and the status
+window is switched off for exactly that reason (2026-10-08). The microphone's own LED
+is no substitute either -- it tracks the input level whether or not WhisperWriter is
+recording, so a missed hotkey looks exactly like a working one.
+
+Three window properties together make the badge inert:
+- X11BypassWindowManagerHint: override-redirect, so the window manager never manages
+  it and never hands it focus;
+- WindowTransparentForInput: Qt sets an empty X11 input shape, so pointer events pass
+  through to the window underneath and hovering it cannot move focus;
+- WA_ShowWithoutActivating: showing it never requests activation.
+"""
+from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtGui import QCursor, QFont
+from PyQt5.QtWidgets import QApplication, QLabel
+
+STYLES = {
+    'recording': ('● REC', '#d32f2f'),
+    'transcribing': ('… 轉寫中', '#616161'),
+    'error': ('✕ 錯誤', '#6a1b9a'),
+}
+MARGIN = 12  # px from the screen's top-right corner
+ERROR_HIDE_MS = 3000  # an error is not always followed by 'idle', so hide it ourselves
+
+
+class RecIndicator(QLabel):
+    def __init__(self):
+        super().__init__(None)
+        self.setWindowFlags(
+            Qt.FramelessWindowHint
+            | Qt.WindowStaysOnTopHint
+            | Qt.X11BypassWindowManagerHint
+            | Qt.WindowTransparentForInput
+            | Qt.WindowDoesNotAcceptFocus
+            | Qt.Tool
+        )
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setFocusPolicy(Qt.NoFocus)
+        font = QFont()
+        font.setPointSize(13)
+        font.setBold(True)
+        self.setFont(font)
+        self._hide_timer = QTimer(self)
+        self._hide_timer.setSingleShot(True)
+        self._hide_timer.timeout.connect(self.hide)
+
+    def updateStatus(self, status):
+        self._hide_timer.stop()
+        if status not in STYLES:
+            self.hide()
+            return
+        text, color = STYLES[status]
+        self.setText(text)
+        self.setStyleSheet(
+            f'QLabel {{ color: white; background: {color}; padding: 4px 10px; border-radius: 6px; }}')
+        self.adjustSize()
+        # The screen under the pointer is the one being looked at; primary may not be.
+        screen = (QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()).availableGeometry()
+        self.move(screen.right() - self.width() - MARGIN, screen.top() + MARGIN)
+        self.show()
+        self.raise_()
+        if status == 'error':
+            self._hide_timer.start(ERROR_HIDE_MS)

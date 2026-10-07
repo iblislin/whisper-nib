@@ -198,6 +198,10 @@ misc:
     value: false
     type: bool
     description: "Set to true to hide the status window during operation."
+  recording_indicator:
+    value: false
+    type: bool
+    description: "Show a small REC badge in the top-right corner while recording. It ignores all input, so it never takes focus, even under focus-follows-mouse."
   noise_on_completion:
     value: false
     type: bool

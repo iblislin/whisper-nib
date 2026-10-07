@@ -19,6 +19,7 @@ from result_thread import ResultThread
 from ui.main_window import MainWindow
 from ui.settings_window import SettingsWindow
 from ui.status_window import StatusWindow
+from ui.rec_indicator import RecIndicator
 from transcription import create_local_model
 from input_simulation import InputSimulator
 from utils import ConfigManager
@@ -72,6 +73,7 @@ class WhisperWriterApp(QObject):
 
         if not ConfigManager.get_config_value('misc', 'hide_status_window'):
             self.status_window = StatusWindow()
+        self.rec_indicator = RecIndicator() if ConfigManager.get_config_value('misc', 'recording_indicator') else None
 
         self.create_tray_icon()
         self.main_window.show()
@@ -194,6 +196,8 @@ class WhisperWriterApp(QObject):
         # Connected unconditionally: with hide_status_window enabled the tray icon is the ONLY
         # status feedback, and when the window is shown this is merely harmless duplication.
         self.result_thread.statusSignal.connect(self.update_tray_status)
+        if self.rec_indicator:
+            self.result_thread.statusSignal.connect(self.rec_indicator.updateStatus)
         if not ConfigManager.get_config_value('misc', 'hide_status_window'):
             self.result_thread.statusSignal.connect(self.status_window.updateStatus)
             self.status_window.closeSignal.connect(self.stop_result_thread)
