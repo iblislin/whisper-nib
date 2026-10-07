@@ -146,7 +146,9 @@ post_processing:
   # CJK pattern, accepted knowingly: 收按 is not a word, though 接收按鈕 would be hit.
   # 錶單=>表單 (2026-10-07): the model itself emits 錶單 (seen in raw drafts), not OpenCC;
   # 錶單 is not a word, so the pattern is safe.
-  replacements: "Darker=>Docker, 收按=>提案, 錶單=>表單"
+  # 公藥/私藥=>公鑰/私鑰 (2026-10-08): the model wrote 藥 every time (0 correct in the
+  # log); OpenCC maps 钥 to 鑰 correctly, so this is the recogniser, not conversion.
+  replacements: "Darker=>Docker, 收按=>提案, 錶單=>表單, 公藥=>公鑰, 私藥=>私鑰"
   # breeze-turbo-r3 repeats punctuation ("，，", "：：一直聽錯：：") and writes "！" at
   # 1.6-3.6x the reference rate (measured 2026-10-01). Both are fixed after decoding,
   # deterministically: a run of marks collapses to one (ellipses untouched), and "！"
