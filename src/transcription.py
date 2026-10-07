@@ -311,6 +311,32 @@ def exclamation_to_period(text):
     return text.replace('！', '。').replace('!', '.')
 
 
+_HAN = '㐀-䶿一-鿿豈-﫿'
+_HAN_THEN_LATIN = re.compile(f'([{_HAN}])([A-Za-z])')
+_LATIN_THEN_HAN = re.compile(f'([A-Za-z])([{_HAN}])')
+_FULLWIDTH_PUNCT = '，。、；：？！（）「」『』【】〈〉《》…'
+_SPACE_BEFORE_FULLWIDTH = re.compile(f' +([{_FULLWIDTH_PUNCT}])')
+_SPACE_AFTER_FULLWIDTH = re.compile(f'([{_FULLWIDTH_PUNCT}]) +')
+
+
+def cjk_latin_spacing(text):
+    """
+    Put one space between a Han character and an adjacent Latin letter.
+
+    The model is inconsistent here: on this user's log about half of all Han/letter
+    boundaries came out unspaced (2026-10-07), while their own writing always spaces
+    them. Digits are excluded on purpose (第3輪 is commonly written unspaced), and
+    full-width punctuation is not Han, so "，IP" stays as it is.
+
+    The user's writing rule (2026-10-07): full-width punctuation is never spaced on
+    either side, so any space the model left there ("IP ，") is removed as well.
+    """
+    text = _HAN_THEN_LATIN.sub(r'\1 \2', text)
+    text = _LATIN_THEN_HAN.sub(r'\1 \2', text)
+    text = _SPACE_BEFORE_FULLWIDTH.sub(r'\1', text)
+    return _SPACE_AFTER_FULLWIDTH.sub(r'\1', text)
+
+
 def post_process_transcription(transcription):
     """
     Apply post-processing to the transcription.
@@ -330,6 +356,8 @@ def post_process_transcription(transcription):
         transcription = exclamation_to_period(transcription)
     if post_processing.get('collapse_punctuation'):
         transcription = collapse_punctuation(transcription)
+    if post_processing.get('cjk_latin_spacing'):
+        transcription = cjk_latin_spacing(transcription)
 
     if post_processing['remove_trailing_period'] and transcription.endswith('.'):
         transcription = transcription[:-1]

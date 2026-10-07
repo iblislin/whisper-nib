@@ -154,6 +154,9 @@ post_processing:
   # Question marks are left alone. Harmless for models that do neither.
   collapse_punctuation: true
   exclamation_to_period: true
+  # Space between Han and Latin letters (固定式 IP), never beside full-width
+  # punctuation (IP，). The user's writing rule, 2026-10-07; changed 541/1512 logged lines.
+  cjk_latin_spacing: true
   remove_capitalization: false
   # Local patch: paste via clipboard + xdotool instead of simulating keystrokes,
   # which is unreliable for CJK and can be swallowed by fcitx5.

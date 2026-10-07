@@ -156,6 +156,10 @@ post_processing:
     value: false
     type: bool
     description: "Replace ！ with 。 (and ! with .). For models that add exclamation marks the speaker's tone did not call for; it also removes real ones."
+  cjk_latin_spacing:
+    value: false
+    type: bool
+    description: "Insert one space where a Han character meets a Latin letter (固定式IP -> 固定式 IP). Digits and punctuation are left alone."
   remove_capitalization:
     value: false
     type: bool
