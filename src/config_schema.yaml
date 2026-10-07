@@ -201,7 +201,7 @@ misc:
   recording_indicator:
     value: false
     type: bool
-    description: "Show a small REC badge in the top-right corner while recording. It ignores all input, so it never takes focus, even under focus-follows-mouse."
+    description: "Show a small REC badge at the top centre of the screen while recording. It ignores all input, so it never takes focus, even under focus-follows-mouse."
   noise_on_completion:
     value: false
     type: bool

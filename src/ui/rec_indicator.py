@@ -23,7 +23,7 @@ STYLES = {
     'transcribing': ('… 轉寫中', '#616161'),
     'error': ('✕ 錯誤', '#6a1b9a'),
 }
-MARGIN = 12  # px from the screen's top-right corner
+MARGIN = 12  # px below the screen's top edge
 ERROR_HIDE_MS = 3000  # an error is not always followed by 'idle', so hide it ourselves
 
 
@@ -61,7 +61,8 @@ class RecIndicator(QLabel):
         self.adjustSize()
         # The screen under the pointer is the one being looked at; primary may not be.
         screen = (QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()).availableGeometry()
-        self.move(screen.right() - self.width() - MARGIN, screen.top() + MARGIN)
+        # Horizontally centred, MARGIN below the top edge (the user's choice, 2026-10-08).
+        self.move(screen.center().x() - self.width() // 2, screen.top() + MARGIN)
         self.show()
         self.raise_()
         if status == 'error':
