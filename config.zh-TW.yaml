@@ -99,7 +99,9 @@ model_options:
     model_path: null
 
 recording_options:
-  activation_key: ctrl+shift+space
+  # The HX foot pedal's middle key (413d:553a, programmed via iblislin/footpedal-hx).
+  # X11 delivers it as XF86Tools; key_listener maps that vk to F13 (2026-10-08).
+  activation_key: f13
   # Pinned rather than left on 'auto'. Auto-selection tries EvdevBackend first and
   # accepts it whenever `import evdev` succeeds -- which it always does now, since
   # pynput 1.8 declares evdev as a hard dependency on Linux. That backend is wrong

@@ -866,6 +866,10 @@ class PynputBackend(InputBackend):
             self.keyboard.Key.f18: KeyCode.F18,
             self.keyboard.Key.f19: KeyCode.F19,
             self.keyboard.Key.f20: KeyCode.F20,
+            # The default X11 keymap binds the kernel's F13 (keycode 191) to XF86Tools,
+            # so a real F13 key -- the HX foot pedal, 413d:553a -- arrives as this vk and
+            # never as Key.f13. Measured 2026-10-08 with pynput: vk 269025153.
+            self.keyboard.KeyCode.from_vk(0x1008FF81): KeyCode.F13,
 
             # Number keys
             self.keyboard.KeyCode.from_char('1'): KeyCode.ONE,
