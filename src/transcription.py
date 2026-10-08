@@ -235,7 +235,11 @@ def apply_replacements(text, spec):
         wrong, right = (part.strip() for part in pair.split('=>', 1))
         if not wrong:
             continue
-        pattern = rf'\b{re.escape(wrong)}\b' if wrong.isascii() else re.escape(wrong)
+        # Not \b: in Python a Han character is a word character, so \b found no
+        # boundary in "tiki要先" and the rule silently missed (2026-10-08). The word
+        # edge that matters is against another Latin letter or digit only.
+        pattern = (rf'(?<![A-Za-z0-9_]){re.escape(wrong)}(?![A-Za-z0-9_])'
+                   if wrong.isascii() else re.escape(wrong))
         text, count = re.subn(pattern, right, text)
         if count:
             ConfigManager.console_print(f"replaced {wrong!r} -> {right!r} x{count}")
