@@ -271,6 +271,28 @@ class KeyChord:
                 return False
         return True
 
+class AnyKeyChord:
+    """
+    Several alternative chords, active while ANY of them is held.
+
+    Lets one activation_key name both a foot pedal and a keyboard combination
+    ("f13, ctrl+shift+space"), so either can start a recording (2026-10-08).
+    Each chord tracks every key event itself, so holding keys for one never
+    corrupts another's pressed-key state.
+    """
+
+    def __init__(self, chords):
+        self.chords = chords
+
+    def update(self, key: KeyCode, event_type: InputEvent) -> bool:
+        for chord in self.chords:
+            chord.update(key, event_type)
+        return self.is_active()
+
+    def is_active(self) -> bool:
+        return any(chord.is_active() for chord in self.chords)
+
+
 class KeyListener:
     """
     Manages input backends and listens for specific key combinations.
@@ -354,8 +376,10 @@ class KeyListener:
     def load_activation_keys(self):
         """Load activation keys from configuration."""
         key_combination = ConfigManager.get_config_value('recording_options', 'activation_key')
-        keys = self.parse_key_combination(key_combination)
-        self.set_activation_keys(keys)
+        # Commas separate alternatives: "f13, ctrl+shift+space" means either one.
+        chords = [KeyChord(self.parse_key_combination(part))
+                  for part in key_combination.split(',') if part.strip()]
+        self.key_chord = chords[0] if len(chords) == 1 else AnyKeyChord(chords)
 
     def parse_key_combination(self, combination_string: str) -> Set[KeyCode | frozenset[KeyCode]]:
         """Parse a string representation of key combination into a set of KeyCodes."""

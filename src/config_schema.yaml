@@ -95,7 +95,7 @@ recording_options:
   activation_key:
     value: ctrl+shift+space
     type: str
-    description: "The keyboard shortcut to activate the recording and transcribing process. Separate keys with a '+'."
+    description: "The keyboard shortcut to activate the recording and transcribing process. Separate keys with a '+', and alternative shortcuts with a ',' (e.g. 'f13, ctrl+shift+space')."
   input_backend:
     value: auto
     type: str
