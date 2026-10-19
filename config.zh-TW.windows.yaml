@@ -234,4 +234,6 @@ misc:
   # — the user's voice and everything dictated — and gitignored; quote single lines
   # from the index, never the file. Retention prunes the wav files only; the index
   # keeps growing. Each file is named for when TRANSCRIPTION started, not recording.
-  save_recordings: 2000
+  # 2**31-1, i.e. keep everything (2026-10-19): the 2000 cap filled in ~2.5 weeks and
+  # the clips are training data. ~360 KB each, so roughly 18 GB a year.
+  save_recordings: 2147483647
