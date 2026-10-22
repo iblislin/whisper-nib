@@ -475,6 +475,40 @@ better than Breeze-ASR-25, whose CER is slightly lower but which emits almost no
 punctuation. **For a round 4:** build synthetic clips of several sentences each, and map
 ！→。 in the synthetic labels at the source.
 
+### Round 3.1 — U+FFFD and doubled punctuation (planned 2026-10-22, run overnight)
+
+**Problem.** In the user's journal, U+FFFD appears in 81 of 3,521 lines decoded by r3
+(2.3 %) and in 0 of 506 lines before r3 went live; it sits almost always beside
+punctuation (`）�，`, `，�，`, `？�？`), i.e. inside r3's doubled-punctuation runs. Base
+turbo and Breeze use the same byte-level tokenizer without this, so it is ours.
+
+**Suspected causes found in `train/train_lora.py`:**
+1. **Train/inference mode mismatch.** Labels are tokenised in `<|notimestamps|>` mode
+   only, but faster-whisper decodes with `without_timestamps=False` by default, and
+   WhisperWriter never sets it. faster-whisper splits output at timestamp tokens and
+   decodes each segment separately, so a timestamp placed between the bytes of one
+   character yields U+FFFD on both sides. The LoRA never saw a timestamp.
+2. Labels keep the leading `<|startoftranscript|>`; HF's reference fine-tune strips it
+   (the model then learns SOT→SOT). Probably minor.
+
+**Inference-only A/B** (r3, newest 1,000 recordings, local GPU, counts only): see
+"Round 3.1 results" below.
+
+**r3.1 changes** (everything else identical to r3: same mix, LoRA r=32, fresh from
+`openai/whisper-large-v3-turbo`, 2-GPU DDP):
+1. ~50 % of samples get timestamp-format labels: `<|0.00|>text<|T|>`, T = clip duration
+   rounded to 0.02 s; the rest keep `<|notimestamps|>`.
+2. Strip the leading `<|startoftranscript|>` from labels.
+3. Label normalisation + hard gate before training: no U+FFFD, no run of ≥2 marks from
+   `，。：；！？、`, ！→。 (the user's rule; synthetic text was 0.30 ！ per 100 chars).
+4. ~30 % multi-sentence samples: concatenate 2–3 synthetic clips (≤28 s total, 0.3 s
+   silence between) with labels joined, so the model stops learning "one 。 per clip".
+5. Eval: formosaspeech + CV zh-TW test, r3 and r3.1, **both decode modes**, adding
+   U+FFFD rate and doubled-punctuation rate to CER (CER strips punctuation, so it is
+   blind to both defects).
+
+The user's live model is NOT switched; they decide after reading the results.
+
 ### State left behind
 
 - Workstation: pilot model at `~/.local/share/whisper-models/breeze-turbo-pilot/`
