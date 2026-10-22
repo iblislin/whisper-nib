@@ -604,6 +604,31 @@ themselves do not appear in the output. Short clips (CV test, and the user's dic
 r3.1 has 1 U+FFFD line in 1,000) are barely affected. **Open question for the user:** a
 much shorter hotwords list (only terms actually mis-heard) for long dictations.
 
+### Night of 2026-10-22 — conclusion
+
+**On the user's 1,000 newest recordings with the live hotwords** (gpu-host CPU int8, counts
+only; kept in `gpu-host:~/gpu-train/eval/results/user-recordings-counts/`; the recordings
+themselves were shredded from gpu-host on 2026-10-23 ~03:00):
+
+| model, timestamps | U+FFFD lines | doubled-punct lines | ！ |
+|---|---|---|---|
+| r3 (live) | 21 | 183 | 760 |
+| r3.1 | 1 | 1 | 0 |
+| **r3.2** | **0** | **0** | **0** |
+
+**Recommendation: r3.2** (`whisper-profile breeze-turbo-r32`). It removes both defects at
+the model level even under the hotwords prompt, and on public sets has the best
+no-hotwords CER of the three fine-tunes after r3 (26.71 % vs r3 25.84 % on formosaspeech;
+CV test 6.75 % vs 6.50 %) — a small CER cost against r3, not yet measured fairly on the
+user's own voice (the labelled set is biased toward r3). The post-processing filters
+(`collapse_punctuation`, U+FFFD removal, `exclamation_to_period`) can stay on as a safety
+net; they are no-ops when nothing fires. Not switched — the user decides.
+
+Root causes, in order of effect: (1) r3's labels lacked `<|zh|><|transcribe|>` (fast
+tokenizer ignored the prefix) — fixed in r3.1, the biggest win; (2) never trained with a
+prompt — fixed in r3.2; (3) timestamp-mode mismatch — fixed in r3.1, smaller. Separately,
+a long hotwords list degrades ANY turbo on long (>30 s) audio — see the base-turbo table.
+
 ### Round 3.2 — prompt-conditioned training (queued behind r3.1, same night)
 
 r3.1's label changes, plus: ~50 % of training samples carry a `<|startofprev|>` prompt in
