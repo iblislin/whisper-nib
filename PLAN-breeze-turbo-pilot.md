@@ -534,6 +534,22 @@ measured for `initial_prompt` on 2026-10-01. r3 (and r3.1) never trained with an
 the `<|startofprev|>` region, so any prompt destabilises it. Dropping timestamps halves
 the defects but does not remove them. Hence round 3.2.
 
+### Round 3.1 results (finished 2026-10-22 23:28; public sets, no prompt, 300 each)
+
+1,793 steps, final train loss 0.1738. Full table: `gpu-host:~/gpu-train/eval/results/r31/REPORT.md`.
+
+| model, decode | formosaspeech CER | U+FFFD lines/chars | doubled-punct lines | ！ | CV test CER |
+|---|---|---|---|---|---|
+| r3, timestamps | 25.84 % | 17 / 43 | 72 | 190 | 6.50 % |
+| r3, no timestamps | 25.29 % | 21 / 55 | 34 | 94 | 6.33 % |
+| r3.1, timestamps | 27.41 % | **2 / 2** | **14** | **0** | 6.79 % |
+| r3.1, no timestamps | 26.73 % | 2 / 18 | 15 | 0 | 6.75 % |
+
+The defects drop sharply (U+FFFD lines 17→2, doubled 72→14, ！ gone) at a CER cost of
+about +1.5 pt on formosaspeech and +0.3 pt on CV. Note: these numbers are without the
+hotwords prompt, which is what triggers the defects in daily use — the user-recording pass
+with hotwords is the deciding measurement.
+
 ### Round 3.2 — prompt-conditioned training (queued behind r3.1, same night)
 
 r3.1's label changes, plus: ~50 % of training samples carry a `<|startofprev|>` prompt in
