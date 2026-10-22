@@ -571,6 +571,24 @@ equals r3's output verbatim and r3's acceptable variants survive in edited ones 
 structurally favours r3. An unbiased personal eval needs references typed or corrected
 from a model-neutral starting point. The public-set CER (+1.5 pt) is the fair number.
 
+### Round 3.2 results (finished 2026-10-23 ~02:00; public sets, 300 each, beam 5, VAD off)
+
+Full table incl. the both-mode rows: `gpu-host:~/gpu-train/eval/results/r32/REPORT.md`.
+
+| model (timestamps) | hotwords | formosaspeech CER | U+FFFD lines | doubled lines | ！ | CV test CER |
+|---|---|---|---|---|---|---|
+| r3 | no | 25.84 % | 17 | 72 | 190 | 6.50 % |
+| r3.1 | no | 27.41 % | 2 | 14 | 0 | 6.79 % |
+| **r3.2** | no | **26.71 %** | **0** | **4** | 0 | 6.75 % |
+| r3 | yes | 47.22 % | 146 | 172 | 205 | 6.66 % |
+| r3.1 | yes | 41.43 % | 53 | 48 | 0 | 6.91 % |
+| r3.2 | yes | 42.96 % | 37 | 22 | 0 | 6.62 % |
+
+Without hotwords r3.2 is the best of the three. **With hotwords, formosaspeech CER jumps
+13–21 pt for every model** while CV test barely moves (≤0.2 pt). formosaspeech clips are
+long (~50 s, so several 30 s windows each re-fed the hotwords); CV clips are short, like
+dictation. Whether base turbo shows the same jump is measured below.
+
 ### Round 3.2 — prompt-conditioned training (queued behind r3.1, same night)
 
 r3.1's label changes, plus: ~50 % of training samples carry a `<|startofprev|>` prompt in
