@@ -490,6 +490,15 @@ turbo and Breeze use the same byte-level tokenizer without this, so it is ours.
    character yields U+FFFD on both sides. The LoRA never saw a timestamp.
 2. Labels keep the leading `<|startoftranscript|>`; HF's reference fine-tune strips it
    (the model then learns SOT→SOT). Probably minor.
+3. **Found while implementing r3.1, and likely the bigger one: r3 never trained with
+   `<|zh|><|transcribe|>`.** In transformers 4.57.6 `WhisperProcessor.from_pretrained(...,
+   language="zh", task="transcribe")` returns a fast tokenizer whose post-processor
+   ignores the prefix, so every r3 label was `[SOT, notimestamps, text, EOT]` and the
+   decoder context `[SOT, SOT, notimestamps, …]` — while faster-whisper prompts
+   `[SOT, zh, transcribe]`, a context r3 never saw. Measured in the training container
+   (r3 ids `[50258, 50364, …]`); `set_prefix_tokens(language=, task=)` or explicit ids
+   fix it. r3.1 builds labels from explicit ids: `[zh, transcribe, notimestamps, text,
+   EOT]` and `[zh, transcribe, <|0.00|>, text, <|T|>, EOT]`.
 
 **Inference-only A/B** (r3, newest 1,000 recordings, local GPU, counts only): see
 "Round 3.1 results" below.
