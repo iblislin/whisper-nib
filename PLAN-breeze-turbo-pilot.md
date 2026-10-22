@@ -587,7 +587,22 @@ Full table incl. the both-mode rows: `gpu-host:~/gpu-train/eval/results/r32/REPO
 Without hotwords r3.2 is the best of the three. **With hotwords, formosaspeech CER jumps
 13–21 pt for every model** while CV test barely moves (≤0.2 pt). formosaspeech clips are
 long (~50 s, so several 30 s windows each re-fed the hotwords); CV clips are short, like
-dictation. Whether base turbo shows the same jump is measured below.
+dictation.
+
+**Base turbo shows the same jump — this part is the hotwords mechanism, not our
+training** (`mobiuslabsgmbh/faster-whisper-large-v3-turbo`, formosaspeech, timestamps):
+
+| base turbo | CER | U+FFFD lines | clips with a ≥3× repeat loop | Latin words in output |
+|---|---|---|---|---|
+| no hotwords | 24.56 % | 1 | 7 | 54 |
+| live hotwords | **41.14 %** | **24** | **60** | **390** |
+
+Not plain truncation (total output chars 0.93→1.00 of reference; only 6 clips under 60 %):
+a long English term list in `<|startofprev|>` pushes the decoder into repetition loops and
+into writing English on long audio, and U+FFFD appears as a by-product. The terms
+themselves do not appear in the output. Short clips (CV test, and the user's dictation:
+r3.1 has 1 U+FFFD line in 1,000) are barely affected. **Open question for the user:** a
+much shorter hotwords list (only terms actually mis-heard) for long dictations.
 
 ### Round 3.2 — prompt-conditioned training (queued behind r3.1, same night)
 
