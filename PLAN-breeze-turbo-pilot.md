@@ -550,6 +550,27 @@ about +1.5 pt on formosaspeech and +0.3 pt on CV. Note: these numbers are withou
 hotwords prompt, which is what triggers the defects in daily use — the user-recording pass
 with hotwords is the deciding measurement.
 
+**On the user's 1,000 newest recordings with the live hotwords** (gpu-host CPU int8, counts only):
+
+| model, decode | U+FFFD lines | doubled-punct lines | ！ |
+|---|---|---|---|
+| r3, timestamps (live) | 21 | 183 | 760 |
+| r3, no timestamps | 10 | 96 | 333 |
+| **r3.1, timestamps** | **1** | **1** | **0** |
+| r3.1, no timestamps | 1 | 2 | 0 |
+
+So r3.1 fixes both defects even WITH the hotwords prompt, without prompt-conditioned
+training: the decisive fix was the label prefix (`<|zh|><|transcribe|>`), not r3.2's prompt
+conditioning. `local.without_timestamps` is not needed for r3.1.
+
+**CER on the 22 labelled user clips (local fp16, hotwords, timestamps) — BIASED, do not use
+to rank:** r3 20.88 % (one 5-char clip hallucinated +46 chars under hotwords; without it
+~7.5 %), r3.1 16.47 % (no hallucination, but more errors elsewhere: Han 33 vs ~11, Latin
+33 vs 16). The references were made by correcting r3's own drafts, so every accepted clip
+equals r3's output verbatim and r3's acceptable variants survive in edited ones — the set
+structurally favours r3. An unbiased personal eval needs references typed or corrected
+from a model-neutral starting point. The public-set CER (+1.5 pt) is the fair number.
+
 ### Round 3.2 — prompt-conditioned training (queued behind r3.1, same night)
 
 r3.1's label changes, plus: ~50 % of training samples carry a `<|startofprev|>` prompt in
