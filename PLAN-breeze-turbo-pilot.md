@@ -518,6 +518,30 @@ turbo and Breeze use the same byte-level tokenizer without this, so it is ours.
 
 The user's live model is NOT switched; they decide after reading the results.
 
+### Round 3.1 — measured on the user's own recordings (2026-10-22, before r3.1 finished)
+
+r3 on the newest 1,000 of the user's recordings (gpu-host CPU int8, standing approval for
+recordings on gpu-host; counts only):
+
+| r3 decode | hotwords | U+FFFD lines / chars | doubled-punct lines | ！ |
+|---|---|---|---|---|
+| timestamps (live) | yes | 20 / 63 | **180** | 496 |
+| no timestamps | yes | 11 / 24 | 77 | 306 |
+| timestamps (local fp16) | no | 4 / 4 | 2 | — |
+
+**The hotwords are the main trigger**, not the decode mode: the same prompt-region effect
+measured for `initial_prompt` on 2026-10-01. r3 (and r3.1) never trained with anything in
+the `<|startofprev|>` region, so any prompt destabilises it. Dropping timestamps halves
+the defects but does not remove them. Hence round 3.2.
+
+### Round 3.2 — prompt-conditioned training (queued behind r3.1, same night)
+
+r3.1's label changes, plus: ~50 % of training samples carry a `<|startofprev|>` prompt in
+the decoder input, loss-masked (-100) — half of those a hotword-style term list (random
+subset/order of a technical vocabulary that includes the live hotwords), half the text of
+another training sample (OpenAI's previous-context conditioning). Prompt ≤ 223 tokens.
+Evaluated like r3.1, plus on the user's 1,000 recordings with the live hotwords.
+
 ### State left behind
 
 - Workstation: pilot model at `~/.local/share/whisper-models/breeze-turbo-pilot/`
