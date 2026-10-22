@@ -69,7 +69,7 @@ model_options:
     # keeps this file and src/config.yaml in sync, and refuses an edit that would
     # push the list past the cap. `whisper-vocab.py status` prints the live number,
     # which is why no token count is written here to go stale.
-    hotwords: "ticket, hover, computer science, 私鑰, 公鑰, hotwords, repo, Schema Registry, Avro, parsing, stack trace, error message, error log, error, token, Docker image, Docker Compose, JSON, YAML file, YAML, Claude, CLAUDE.md, Claude Code, session, tmux session, session id, Ubuntu, Debian, Arch Linux, Fedora, Alpine, Rocky Linux, openSUSE, glab, GitLab, merge request, pipeline, Kafka, consumer group, Docker, systemd, pacman, Harbor, MongoDB, Jira, worktree, rebase, commit"
+    hotwords: "MCP, ticket, hover, computer science, 私鑰, 公鑰, hotwords, repo, Schema Registry, Avro, parsing, stack trace, error message, error log, error, token, Docker image, Docker Compose, JSON, YAML file, YAML, Claude, CLAUDE.md, Claude Code, session, tmux session, session id, Ubuntu, Debian, Arch Linux, Fedora, Alpine, Rocky Linux, openSUSE, glab, GitLab, merge request, pipeline, Kafka, consumer group, Docker, systemd, pacman, Harbor, MongoDB, Jira, worktree, rebase, commit"
 
   api:
     model: whisper-1
@@ -155,7 +155,9 @@ post_processing:
   # word. "hardware" (also seen for hotwords) is real, so it is left to hotwords.
   # Tiki/tiki/TIKI=>ticket (2026-10-08): 7 of 23 logged tickets. Lowercase too,
   # knowingly: this user never means the tiki bar.
-  replacements: "Darker=>Docker, 收按=>提案, 錶單=>表單, 公藥=>公鑰, 私藥=>私鑰, Hardword=>hotwords, confiancize=>computer science, Tiki=>ticket, tiki=>ticket, TIKI=>ticket"
+  # Gira=>Jira, ncp/NCP/mcb/MCB=>MCP (2026-10-22): seen in the log; none is a word this
+  # user means (NCP, MCB are acronyms they never use).
+  replacements: "Darker=>Docker, 收按=>提案, 錶單=>表單, 公藥=>公鑰, 私藥=>私鑰, Hardword=>hotwords, confiancize=>computer science, Tiki=>ticket, tiki=>ticket, TIKI=>ticket, Gira=>Jira, ncp=>MCP, NCP=>MCP, mcb=>MCP, MCB=>MCP"
   # breeze-turbo-r3 repeats punctuation ("，，", "：：一直聽錯：：") and writes "！" at
   # 1.6-3.6x the reference rate (measured 2026-10-01). Both are fixed after decoding,
   # deterministically: a run of marks collapses to one (ellipses untouched), and "！"
