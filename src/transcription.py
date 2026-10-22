@@ -367,7 +367,11 @@ def post_process_transcription(transcription):
     """
     Apply post-processing to the transcription.
     """
-    transcription = transcription.strip()
+    # Whisper's tokenizer is byte-level: when the model emits only some bytes of a
+    # multi-byte character, decoding yields U+FFFD. The character is unrecoverable,
+    # so drop it. 81 of 4,027 logged lines carried one (2026-10-22), nearly all
+    # inside degenerate punctuation runs that collapse_punctuation then tidies.
+    transcription = transcription.replace('�', '').strip()
     post_processing = ConfigManager.get_config_section('post_processing')
 
     # Run the variant conversion first so the checks below see the final text.
