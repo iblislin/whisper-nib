@@ -8,9 +8,10 @@ from pynput.keyboard import Controller
 # `systemctl --user kill -s USR1 --kill-whom=main whisperwriter.service` dumps every
 # thread's Python stack to stderr (the journal) without stopping the app. --kill-whom=main
 # matters: without it the signal also reaches child processes such as a running xclip,
-# whose default action on USR1 is to exit -- which changes the very hang being inspected. Added 2026-10-23 after a hang whose
-# ResultThread sat in a futex wait: ptrace_scope=1 forbids attaching py-spy/gdb without
-# sudo, so the in-process dump is the only way to see where a live hang is stuck.
+# whose default action on USR1 is to exit -- which changes the very hang being inspected.
+# Added 2026-10-23 after a hang whose ResultThread sat in a futex wait: ptrace_scope=1
+# forbids attaching py-spy/gdb without sudo, so the in-process dump is the only way to see
+# where a live hang is stuck.
 # Windows has neither SIGUSR1 nor faulthandler.register, so the dump is POSIX-only.
 if hasattr(signal, 'SIGUSR1'):
     faulthandler.register(signal.SIGUSR1, all_threads=True)
