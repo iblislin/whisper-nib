@@ -35,6 +35,9 @@ from input_simulation import active_window_id
 RECORDINGS_DIR_ENV = 'WHISPER_RECORDINGS_DIR'
 DEFAULT_RECORDINGS_DIR = 'recordings'  # same relative default as transcription.RECORDINGS_DIR
 MAX_ENTRIES = 10
+# Matched verbatim by an awesome rule (env-config awesome4/rc.lua) that floats the
+# window under the mouse; change both together.
+WINDOW_TITLE = 'WhisperWriter correction'
 # index.tsv grows without bound (hundreds of KB), so only its tail is read. 128 KB is
 # several hundred lines at the observed ~200 bytes per line, far more than MAX_ENTRIES.
 TAIL_BYTES = 128 * 1024
@@ -176,7 +179,14 @@ class CorrectionPopup(QWidget):
         super().__init__(None)
         # Qt.Window rather than Qt.Tool/Popup: a Tool window is the kind a window
         # manager is most willing to leave unfocused, and we need the keyboard.
-        self.setWindowFlags(Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
+        # No WindowStaysOnTopHint: under awesome a normal window is tiled, and tiled plus
+        # always-on-top filled the screen (2026-10-23). The window manager is told to float
+        # it instead, by an awesome rule matching this exact title (env-config rc.lua).
+        self.setWindowFlags(Qt.Window | Qt.FramelessWindowHint)
+        self.setWindowTitle(WINDOW_TITLE)
+        # WhisperWriter normally has no visible window, so this one closing would be
+        # "the last window closed" and Qt would quit the whole app (it did, 2026-10-23).
+        self.setAttribute(Qt.WA_QuitOnClose, False)
         self.setObjectName('correctionPopup')
         self.setStyleSheet(
             '#correctionPopup { background: #fafafa; border: 2px solid #1976d2; }'

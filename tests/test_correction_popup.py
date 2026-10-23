@@ -197,6 +197,23 @@ class PopupCase(unittest.TestCase):
         self.assertEqual((self.corrections(), self.weak(), self.pasted), ([], [], []))
         self.assertFalse(os.path.exists(os.path.join(self.tmp, 'labeled')))
 
+    def test_closing_popup_does_not_quit_the_app(self):
+        # WhisperWriter has no other visible window, so without this Qt treated the
+        # popup as the last window and quit the whole app on close (2026-10-23).
+        quits = []
+        QApplication.instance().lastWindowClosed.connect(lambda: quits.append(1))
+        self.popup.open_popup()
+        QTest.keyClick(self.popup.edit, Qt.Key_Escape)
+        QApplication.processEvents()
+        self.assertFalse(self.popup.testAttribute(Qt.WA_QuitOnClose))
+        self.assertEqual(quits, [])
+
+    def test_title_matches_the_awesome_float_rule_and_not_always_on_top(self):
+        from ui.correction_popup import WINDOW_TITLE
+        self.assertEqual(self.popup.windowTitle(), WINDOW_TITLE)
+        self.assertEqual(WINDOW_TITLE, 'WhisperWriter correction')  # rc.lua matches this
+        self.assertFalse(self.popup.windowFlags() & Qt.WindowStaysOnTopHint)
+
     def test_emptied_box_enter_is_a_cancel(self):
         # corrected="" would be a label claiming the audio holds no speech.
         self.popup.open_popup()
