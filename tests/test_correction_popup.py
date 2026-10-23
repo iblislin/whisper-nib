@@ -91,7 +91,7 @@ class PopupCase(unittest.TestCase):
 
     def test_open_lists_ten_newest_first_and_focuses_text(self):
         self.popup.open_popup()
-        self.assertEqual(self.popup.list.count(), 10)
+        self.assertEqual(self.popup.list.count(), 12)  # all 12 fixture lines (cap is 100)
         self.assertEqual(self.popup.list.currentRow(), 0)
         newest = '測試句子編號11 hello 11'  # single trailing space stripped
         self.assertEqual(self.popup.edit.toPlainText(), newest)
@@ -121,7 +121,7 @@ class PopupCase(unittest.TestCase):
             f.write('garbage line without tabs\n')
             f.write(f'{WAV_NAMES[0]}\t1.0\t   \n')  # blank dictation
         entries = cp.read_recent()
-        self.assertEqual(len(entries), 10)
+        self.assertEqual(len(entries), 12)  # the 12 good lines; both junk lines skipped
         self.assertEqual(entries[0][0], WAV_NAMES[11])
 
     # -- (a) edit ----------------------------------------------------------
@@ -231,7 +231,20 @@ class PopupCase(unittest.TestCase):
         self.assertEqual(self.popup.list.currentRow(), 2)  # same entry, one row down
         self.assertEqual(self.popup._entries[2][0], WAV_NAMES[10])
         self.assertEqual(self.popup.edit.toPlainText(), '編輯到一半')
+        self.assertEqual(self.popup.list.count(), 13)  # 12 fixture lines + the new one
+
+    def test_list_keeps_only_the_newest_max_entries(self):
+        with open(os.path.join(self.tmp, 'index.tsv'), 'w', encoding='utf-8') as f:
+            for i in range(150):
+                f.write(f'20261023-{i // 60:02d}{i % 60:02d}00-000.wav\t1.0\t句子{i} \n')
+        self.popup.open_popup()
         self.assertEqual(self.popup.list.count(), cp.MAX_ENTRIES)
+        self.assertEqual(cp.MAX_ENTRIES, 100)
+        self.assertTrue(self.popup.list.item(0).text().endswith('句子149'))
+        self.assertTrue(self.popup.list.item(99).text().endswith('句子50'))
+        # The window does not grow with the list: it scrolls.
+        self.assertEqual(self.popup.height(), max(cp.POPUP_HEIGHT, self.popup.height()))
+        self.assertLess(self.popup.list.height(), self.popup.height())
 
     def test_refresh_when_hidden_does_nothing(self):
         self.popup.refresh()

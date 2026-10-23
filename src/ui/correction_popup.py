@@ -38,7 +38,10 @@ from input_simulation import active_window_id
 
 RECORDINGS_DIR_ENV = 'WHISPER_RECORDINGS_DIR'
 DEFAULT_RECORDINGS_DIR = 'recordings'  # same relative default as transcription.RECORDINGS_DIR
-MAX_ENTRIES = 10
+# How many recent dictations the list holds (user, 2026-10-23: 10 → 100); the list shows
+# VISIBLE_ROWS at a time and scrolls, so the window does not grow with it.
+MAX_ENTRIES = 100
+VISIBLE_ROWS = 10
 # Matched verbatim by an awesome rule (env-config awesome4/rc.lua) that floats the
 # window under the mouse; change both together.
 WINDOW_TITLE = 'WhisperWriter correction'
@@ -46,9 +49,10 @@ WINDOW_TITLE = 'WhisperWriter correction'
 POPUP_WIDTH = 640
 POPUP_HEIGHT = 520
 FONT_POINT_SIZE = 13
-# index.tsv grows without bound (hundreds of KB), so only its tail is read. 128 KB is
-# several hundred lines at the observed ~200 bytes per line, far more than MAX_ENTRIES.
-TAIL_BYTES = 128 * 1024
+# index.tsv grows without bound (hundreds of KB), so only its tail is read. Measured
+# 2026-10-23: the newest 100 lines were ~7,200 characters (~21 KB as UTF-8 CJK), the
+# longest 270 characters; 512 KB leaves room for runs of long dictations.
+TAIL_BYTES = 512 * 1024
 LABEL_CHARS = 30
 # Delay between hiding the popup and pasting, so the window manager has handed focus
 # away from the popup before xdotool activates the target window.
@@ -331,7 +335,7 @@ class CorrectionPopup(QWidget):
         self._icon_px = line
         self.list.setIconSize(QSize(line, line))
         row = line + 6
-        self.list.setFixedHeight(MAX_ENTRIES * row + 6)
+        self.list.setFixedHeight(VISIBLE_ROWS * row + 6)
         layout.addWidget(self.list)
 
         self.edit = _TextEdit()
