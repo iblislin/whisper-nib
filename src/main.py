@@ -5,11 +5,17 @@ import sys
 import time
 from pynput.keyboard import Controller
 
-# `systemctl --user kill -s USR1 whisperwriter.service` dumps every thread's Python stack
-# to stderr (the journal) without stopping the app. Added 2026-10-23 after a hang whose
+# `systemctl --user kill -s USR1 --kill-whom=main whisperwriter.service` dumps every
+# thread's Python stack to stderr (the journal) without stopping the app. --kill-whom=main
+# matters: without it the signal also reaches child processes such as a running xclip,
+# whose default action on USR1 is to exit -- which changes the very hang being inspected. Added 2026-10-23 after a hang whose
 # ResultThread sat in a futex wait: ptrace_scope=1 forbids attaching py-spy/gdb without
 # sudo, so the in-process dump is the only way to see where a live hang is stuck.
 faulthandler.register(signal.SIGUSR1, all_threads=True)
+
+# Seconds after an accepted activation during which further activations are ignored
+# (pedal switch bounce). The user's choice, 2026-10-23.
+ACTIVATION_GRACE_S = 0.5
 
 # audioplayer is only needed for the optional completion beep, but on Linux it pulls
 # in GStreamer via PyGObject. Import it lazily so a machine without those libraries
@@ -69,6 +75,7 @@ class WhisperWriterApp(QObject):
         # dereferences this attribute. Assigning it later left the listener raising
         # AttributeError and dying on the first press after a restart.
         self.result_thread = None
+        self._last_activation = float('-inf')
 
         self.key_listener = KeyListener()
         self.key_listener.add_callback("on_activate", self.on_activation)
@@ -271,6 +278,15 @@ class WhisperWriterApp(QObject):
         """
         Called when the activation key combination is pressed.
         """
+        # Grace window: the foot pedal's switch bounces and sometimes fires twice, which in
+        # press_to_toggle started a recording and stopped it again at once (user, 2026-10-23).
+        # Any activation within ACTIVATION_GRACE_S of the last accepted one is ignored.
+        now = time.monotonic()
+        if now - self._last_activation < ACTIVATION_GRACE_S:
+            ConfigManager.console_print('Ignored a repeated activation inside the grace window.')
+            return
+        self._last_activation = now
+
         if self.result_thread and self.result_thread.isRunning():
             recording_mode = ConfigManager.get_config_value('recording_options', 'recording_mode')
             if recording_mode == 'press_to_toggle':

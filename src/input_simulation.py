@@ -11,6 +11,47 @@ from pynput.keyboard import Key
 from last_paste import LastPaste
 from utils import ConfigManager
 
+# Upper bound on reading the clipboard before a paste. Reading CLIPBOARD on X11 asks the
+# selection's OWNER to answer; with no bound, a silent owner blocks the GUI thread forever.
+CLIPBOARD_READ_TIMEOUT_S = 1.0
+
+
+def read_clipboard_for_restore():
+    """The current clipboard text, to restore after pasting; None if unreadable.
+
+    Deadlock found 2026-10-23 (stack dumped via SIGUSR1): the GUI thread sat in
+    pyperclip.paste() -> `xclip -o` with no timeout, and the clipboard owner was this very
+    process (the correction popup is a Qt text box, so a Ctrl+C there makes Qt the owner).
+    xclip waited for Qt to answer the selection request; Qt could not, because its thread
+    was the one waiting. So: ask Qt directly when it owns the clipboard, and otherwise
+    bound the xclip read so a hung owner costs a second, not the whole app.
+    """
+    try:
+        from PyQt5.QtWidgets import QApplication
+        app = QApplication.instance()
+        if app is not None and app.clipboard().ownsClipboard():
+            return app.clipboard().text()
+    except Exception:
+        pass
+    if sys.platform != 'win32':
+        try:
+            out = subprocess.run(['xclip', '-selection', 'clipboard', '-o'],
+                                 capture_output=True, timeout=CLIPBOARD_READ_TIMEOUT_S)
+        except (subprocess.TimeoutExpired, OSError):
+            return None
+        if out.returncode != 0:
+            return None  # empty clipboard, or no text target
+        try:
+            # A screenshot on the clipboard is a PNG; decoding it raised UnicodeDecodeError
+            # and aborted the app on every dictation (2026-10-01). Not text: not restored.
+            return out.stdout.decode('utf-8')
+        except UnicodeDecodeError:
+            return None
+    try:
+        return pyperclip.paste()
+    except (pyperclip.PyperclipException, UnicodeDecodeError):
+        return None
+
 # Milliseconds between the BackSpaces of a replace. 8 ms is xdotool's own neighbourhood
 # (its default is 12) and fast enough that a sentence goes in well under a second.
 BACKSPACE_DELAY_MS = 8
@@ -216,10 +257,7 @@ class InputSimulator:
         # its first byte (0x89). Uncaught, that aborted the whole app with a core dump on
         # every dictation until the image was replaced (2026-10-01, three restarts in a
         # row). A non-text clipboard is simply not restored afterwards.
-        try:
-            previous_clipboard = pyperclip.paste()
-        except (pyperclip.PyperclipException, UnicodeDecodeError):
-            previous_clipboard = None
+        previous_clipboard = read_clipboard_for_restore()
 
         # Use the window that was focused when recording started, not whatever holds
         # focus now -- see remember_target_window() for why those differ.
