@@ -1,7 +1,15 @@
+import faulthandler
 import os
+import signal
 import sys
 import time
 from pynput.keyboard import Controller
+
+# `systemctl --user kill -s USR1 whisperwriter.service` dumps every thread's Python stack
+# to stderr (the journal) without stopping the app. Added 2026-10-23 after a hang whose
+# ResultThread sat in a futex wait: ptrace_scope=1 forbids attaching py-spy/gdb without
+# sudo, so the in-process dump is the only way to see where a live hang is stuck.
+faulthandler.register(signal.SIGUSR1, all_threads=True)
 
 # audioplayer is only needed for the optional completion beep, but on Linux it pulls
 # in GStreamer via PyGObject. Import it lazily so a machine without those libraries
