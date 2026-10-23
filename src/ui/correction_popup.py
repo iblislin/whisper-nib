@@ -95,13 +95,52 @@ def display_text(indexed_text):
     return indexed_text[:-1] if indexed_text.endswith(' ') else indexed_text
 
 
-def row_label(wav, text):
-    """'HH:MM  first 40 chars' for the list; the time comes from the wav name."""
+# Label state shown in the list's first column. Keys are the `action` values written by
+# this popup and by bin/whisper-review(-web); every value is padded to the same width.
+STATUS_TEXT = {
+    'edit': '已修正',
+    'accept': '已確認',
+    'exclude': '已排除',
+    'weak': '弱　　',  # U+3000 pads to the width of the three-character labels
+}
+NO_STATUS = '　　　'
+
+
+def _last_action_by_wav(path, wavs):
+    """The `action` of the LAST row per wav in a jsonl file, for the wavs asked about."""
+    found = {}
+    try:
+        with open(path, encoding='utf-8') as f:
+            for line in f:
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if row.get('wav') in wavs and row.get('action'):
+                    found[row['wav']] = row['action']
+    except OSError:
+        pass
+    return found
+
+
+def label_statuses(wavs):
+    """wav -> action for the list. corrections.jsonl wins; the weak file only fills gaps.
+
+    Read fresh on every open, so a label made a moment ago shows next time.
+    """
+    wavs = set(wavs)
+    status = _last_action_by_wav(os.path.join(recordings_dir(), 'corrections-weak.jsonl'), wavs)
+    status.update(_last_action_by_wav(os.path.join(recordings_dir(), 'corrections.jsonl'), wavs))
+    return status
+
+
+def row_label(wav, text, action=None):
+    """'STATUS  HH:MM  first chars' for the list; the time comes from the wav name."""
     # 20261023-101512-123.wav -> HHMM at [9:13]
     stamp = wav[9:13]
     clock = f'{stamp[:2]}:{stamp[2:]}' if stamp.isdigit() and len(stamp) == 4 else '--:--'
     shown = text[:LABEL_CHARS] + ('…' if len(text) > LABEL_CHARS else '')
-    return f'{clock}  {shown}'
+    return f'{STATUS_TEXT.get(action, NO_STATUS)}  {clock}  {shown}'
 
 
 def utc_ts():
@@ -293,13 +332,14 @@ class CorrectionPopup(QWidget):
         self._entries = read_recent()
         self._empty = not self._entries
         self.empty_label.setVisible(self._empty)
-        for widget in (self.list, self.edit, self.play_button, self.hint):
+        for widget in (self.list, self.edit, self.play_button, self.verify_button, self.hint):
             widget.setVisible(not self._empty)
 
         self.list.blockSignals(True)
         self.list.clear()
+        statuses = label_statuses(wav for wav, _ in self._entries)
         for wav, text in self._entries:
-            self.list.addItem(row_label(wav, display_text(text)))
+            self.list.addItem(row_label(wav, display_text(text), statuses.get(wav)))
         self.list.blockSignals(False)
         if not self._empty:
             self.list.setCurrentRow(0)  # newest; fires _on_row_changed to fill the box

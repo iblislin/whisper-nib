@@ -95,7 +95,8 @@ class PopupCase(unittest.TestCase):
         self.assertEqual(self.popup.list.currentRow(), 0)
         newest = '測試句子編號11 hello 11'  # single trailing space stripped
         self.assertEqual(self.popup.edit.toPlainText(), newest)
-        self.assertTrue(self.popup.list.item(0).text().startswith('10:15  測試句子編號11'))
+        # Unlabelled rows lead with the blank status column (three U+3000).
+        self.assertTrue(self.popup.list.item(0).text().startswith('　　　  10:15  測試句子編號11'))
         self.assertIs(self.popup.focusWidget(), self.popup.edit)
         self.assertEqual(self.popup.edit.textCursor().position(), len(newest))
         self.assertEqual(self.popup._prev, '0xACTIVE')  # recorded before show
@@ -164,6 +165,32 @@ class PopupCase(unittest.TestCase):
         self.assertEqual((self.corrections(), self.weak(), self.pasted), ([], [], []))
 
     # -- (b) unchanged -----------------------------------------------------
+
+    def test_list_shows_label_status_column(self):
+        def put(name, rows):
+            with open(os.path.join(self.tmp, name), 'a', encoding='utf-8') as f:
+                for r in rows:
+                    f.write(json.dumps(r, ensure_ascii=False) + '\n')
+        put('corrections.jsonl', [
+            {'wav': WAV_NAMES[11], 'action': 'weak'},     # superseded below
+            {'wav': WAV_NAMES[11], 'action': 'edit'},
+            {'wav': WAV_NAMES[10], 'action': 'accept'},
+            {'wav': WAV_NAMES[9], 'action': 'exclude'},
+        ])
+        put('corrections-weak.jsonl', [
+            {'wav': WAV_NAMES[8], 'action': 'weak'},
+            {'wav': WAV_NAMES[10], 'action': 'weak'},     # strong file wins
+        ])
+        self.popup.open_popup()
+        heads = [self.popup.list.item(i).text()[:3] for i in range(5)]
+        self.assertEqual(heads, ['已修正', '已確認', '已排除', '弱　　', '　　　'])
+
+    def test_new_label_shows_on_next_open(self):
+        self.popup.open_popup()
+        QTest.keyClick(self.popup.edit, Qt.Key_Return, Qt.ShiftModifier)
+        self.wait_paste()
+        self.popup.open_popup()
+        self.assertTrue(self.popup.list.item(0).text().startswith('已確認'))
 
     def _assert_verified_label(self):
         rows = self.corrections()
