@@ -34,8 +34,15 @@ export WHISPERWRITER_PROFILE="${WHISPERWRITER_PROFILE:-}"
 # one. fcitx5's ibus frontend (org.freedesktop.IBus, ~/.config/ibus/bus/) speaks the ibus
 # protocol, so route this app through the bundled ibus plugin. Only this app; the rest of
 # the session keeps QT_IM_MODULE=fcitx.
+#
+# That alone is not enough: Qt 5's ibus plugin also refuses to start unless an
+# `ibus-daemon` executable is on PATH (measured: without it Qt silently falls back to the
+# compose plugin; with a placeholder on PATH it keeps ibus). libexec/fake-ibus holds a
+# no-op placeholder, added to PATH for this process only.
 if [ "${QT_IM_MODULE:-}" = fcitx ]; then
     export QT_IM_MODULE=ibus
+    PATH="$REPO/libexec/fake-ibus:$PATH"
+    export PATH
 fi
 
 # src/main.py is exec'd directly rather than through run.py. run.py adds nothing but

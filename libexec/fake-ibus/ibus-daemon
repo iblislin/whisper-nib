@@ -1,0 +1,7 @@
+#!/bin/sh
+# Placeholder, never meant to run. Qt 5's ibus input-context plugin declares itself
+# invalid -- silently, before ever trying to connect -- unless an `ibus-daemon`
+# executable is on PATH, even though the bus it then talks to is fcitx5's ibus frontend.
+# bin/whisperwriter puts this directory on PATH for WhisperWriter only (2026-10-23:
+# without it the correction popup took no Chinese input at all). See bin/whisperwriter.
+exit 0
