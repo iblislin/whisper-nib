@@ -13,4 +13,6 @@ IPC_NAME_ENV = 'WHISPERWRITER_IPC_NAME'
 
 def ipc_name():
     """Per-user local-socket name; the uid keeps two logins on one box apart."""
-    return os.environ.get(IPC_NAME_ENV) or f'whisperwriter-{os.getuid()}'
+    # Windows has no os.getuid; the user name serves the same purpose there.
+    user = os.getuid() if hasattr(os, 'getuid') else os.environ.get('USERNAME', 'user')
+    return os.environ.get(IPC_NAME_ENV) or f'whisperwriter-{user}'

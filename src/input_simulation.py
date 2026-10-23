@@ -154,8 +154,15 @@ def _xdotool(*args, timeout=3):
     return result.stdout.strip()
 
 
+if sys.platform == 'win32':
+    import ctypes
+    _user32 = ctypes.windll.user32
+
+
 def active_window_id():
     """Return the id of the currently focused window, or None."""
+    if sys.platform == 'win32':
+        return str(_user32.GetForegroundWindow() or '') or None
     return _xdotool('getactivewindow') or None
 
 
@@ -163,7 +170,28 @@ def window_class(window_id):
     """Return the lower-cased class name of a window, or an empty string."""
     if not window_id:
         return ''
+    if sys.platform == 'win32':
+        buf = ctypes.create_unicode_buffer(256)
+        _user32.GetClassNameW(int(window_id), buf, 256)
+        return buf.value.lower()
     return (_xdotool('getwindowclassname', window_id) or '').lower()
+
+
+def activate_window(window_id):
+    """Give `window_id` keyboard focus, as `xdotool windowactivate --sync` does on X11."""
+    if sys.platform == 'win32':
+        # Windows only lets the foreground process hand focus on; the correction popup is
+        # in the foreground when its paste runs, so this is allowed.
+        hwnd = int(window_id)
+        if _user32.IsIconic(hwnd):
+            _user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        _user32.SetForegroundWindow(hwnd)
+        for _ in range(20):  # --sync: wait until it really has focus
+            if _user32.GetForegroundWindow() == hwnd:
+                break
+            time.sleep(0.01)
+        return
+    _xdotool('windowactivate', '--sync', window_id)
 
 
 def paste_key_for_window(window_id):
@@ -306,7 +334,7 @@ class InputSimulator:
         # focus now -- see remember_target_window() for why those differ.
         target = self.target_window_id or active_window_id()
         if target:
-            _xdotool('windowactivate', '--sync', target)
+            activate_window(target)
             time.sleep(0.05)
 
         # A replace sends BackSpaces, and BackSpaces go to whatever has focus. Pasting into

@@ -11,7 +11,9 @@ from pynput.keyboard import Controller
 # whose default action on USR1 is to exit -- which changes the very hang being inspected. Added 2026-10-23 after a hang whose
 # ResultThread sat in a futex wait: ptrace_scope=1 forbids attaching py-spy/gdb without
 # sudo, so the in-process dump is the only way to see where a live hang is stuck.
-faulthandler.register(signal.SIGUSR1, all_threads=True)
+# Windows has neither SIGUSR1 nor faulthandler.register, so the dump is POSIX-only.
+if hasattr(signal, 'SIGUSR1'):
+    faulthandler.register(signal.SIGUSR1, all_threads=True)
 
 # Seconds after an accepted activation during which further activations are ignored
 # (pedal switch bounce). The user's choice, 2026-10-23.
@@ -24,6 +26,11 @@ try:
     from audioplayer import AudioPlayer
 except Exception:
     AudioPlayer = None
+# On Windows, PyQt5 ships msvcp140.dll 14.26; once Qt loads it, CTranslate2 4.x binds to that
+# old copy and crashes with an access violation while loading the model. Importing
+# ctranslate2 first loads the system's newer runtime, which Qt then shares. Found 2026-10-23.
+if os.name == 'nt':
+    import ctranslate2  # noqa: F401
 from PyQt5.QtCore import QObject, QProcess, QTimer
 from PyQt5.QtGui import QIcon
 from PyQt5.QtNetwork import QLocalServer
@@ -105,6 +112,12 @@ class WhisperWriterApp(QObject):
         self.correction_popup.paste_requested.connect(self.paste_correction)
         last_paste.popup_active = self.correction_popup.in_use
         self.start_ipc_server()
+        if sys.platform == 'win32':
+            from win_hotkey import WinHotkey
+            self.win_hotkey = WinHotkey(self.correction_popup.toggle)
+            if not self.win_hotkey.register(self.app):
+                print('Could not register Win+Q for the correction popup; '
+                      'is DisabledHotkeys=Q set and Explorer restarted?')
 
         self.create_tray_icon()
         self.main_window.show()
@@ -244,6 +257,9 @@ class WhisperWriterApp(QObject):
     def cleanup(self):
         if getattr(self, 'ipc_server', None):
             self.ipc_server.close()
+        # Released before restart_app starts the next process, which registers it again.
+        if getattr(self, 'win_hotkey', None):
+            self.win_hotkey.unregister()
         if self.key_listener:
             self.key_listener.stop()
         if self.input_simulator:

@@ -25,6 +25,11 @@ TIMEOUT_MS = 1000
 
 
 def main():
+    if sys.platform == 'win32':
+        # A hotkey shortcut makes this process the one allowed to set the foreground
+        # window; pass that right on, or the popup only flashes in the taskbar.
+        import ctypes
+        ctypes.windll.user32.AllowSetForegroundWindow(-1)  # ASFW_ANY
     # QLocalSocket's blocking waitFor*() calls are used instead of an event loop, but
     # Qt's socket classes still expect a core application object to exist.
     app = QCoreApplication(sys.argv)  # noqa: F841 -- must stay alive
