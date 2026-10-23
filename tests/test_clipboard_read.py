@@ -46,5 +46,55 @@ class ReadClipboardTests(unittest.TestCase):
             self.assertIsNone(input_simulation.read_clipboard_for_restore())
 
 
+class ModifierReleaseTests(unittest.TestCase):
+    """Wait for Shift etc. to be released before xdotool --clearmodifiers (2026-10-23)."""
+
+    def run_with(self, held_sequence, timeout=1.5):
+        seq = iter(held_sequence)
+        clock = {'t': 0.0}
+
+        def held():
+            return next(seq, set())
+
+        def sleep(s):
+            clock['t'] += s
+        with mock.patch.object(input_simulation, 'held_modifier_keycodes', held), \
+                mock.patch.object(input_simulation.time, 'sleep', sleep), \
+                mock.patch.object(input_simulation.time, 'monotonic', lambda: clock['t']), \
+                mock.patch.object(input_simulation.sys, 'platform', 'linux'):
+            return input_simulation.wait_for_modifiers_released(timeout), clock['t']
+
+    def test_returns_once_shift_is_released(self):
+        ok, waited = self.run_with([{50}, {50}, {50}, set()])
+        self.assertTrue(ok)
+        self.assertAlmostEqual(waited, 3 * input_simulation.MODIFIER_POLL_S)
+
+    def test_no_wait_when_nothing_is_held(self):
+        self.assertEqual(self.run_with([set()]), (True, 0.0))
+
+    def test_gives_up_after_the_timeout(self):
+        ok, waited = self.run_with([{50}] * 1000, timeout=0.1)
+        self.assertFalse(ok)
+        self.assertLess(waited, 0.15)
+
+    def test_paste_waits_for_release_before_any_key_is_sent(self):
+        order = []
+        sim = input_simulation.InputSimulator.__new__(input_simulation.InputSimulator)
+        with mock.patch.object(input_simulation, 'wait_for_modifiers_released',
+                               lambda: order.append('wait') or True), \
+                mock.patch.object(input_simulation, 'read_clipboard_for_restore',
+                                  lambda: order.append('read') or None), \
+                mock.patch.object(input_simulation, '_xdotool', lambda *a: order.append('xdotool')), \
+                mock.patch.object(input_simulation.pyperclip, 'copy', lambda t: None), \
+                mock.patch.object(input_simulation.subprocess, 'run',
+                                  lambda *a, **k: order.append('run') or subprocess.CompletedProcess(a, 0)), \
+                mock.patch.object(input_simulation.time, 'sleep', lambda s: None):
+            try:
+                sim._typewrite_clipboard('x ')
+            except Exception:
+                pass  # only the ordering of the first steps matters here
+        self.assertEqual(order[0], 'wait')
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

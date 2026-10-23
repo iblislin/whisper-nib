@@ -16,6 +16,46 @@ from utils import ConfigManager
 CLIPBOARD_READ_TIMEOUT_S = 1.0
 
 
+# How long to wait for the user to let go of Shift/Ctrl/Alt/Super before sending keys.
+MODIFIER_RELEASE_TIMEOUT_S = 1.5
+MODIFIER_POLL_S = 0.02
+
+
+def held_modifier_keycodes():
+    """Keycodes of modifier keys the X server currently reports as down (empty off X11)."""
+    try:
+        from Xlib import display
+        d = display.Display()
+        try:
+            keymap = d.query_keymap()
+            mods = {kc for group in d.get_modifier_mapping() for kc in group if kc}
+        finally:
+            d.close()
+    except Exception:
+        return set()
+    return {kc for kc in mods if keymap[kc // 8] & (1 << (kc % 8))}
+
+
+def wait_for_modifiers_released(timeout=MODIFIER_RELEASE_TIMEOUT_S):
+    """Block until no modifier key is held, or `timeout` passes. Returns True if released.
+
+    Why (2026-10-23): Shift+Enter in the correction popup starts the paste ~150 ms later,
+    usually with Shift still down. `xdotool key --clearmodifiers` lifts held modifiers
+    before its keys and PRESSES THEM AGAIN afterwards; if the user let go of Shift in the
+    meantime, xdotool re-pressed a Shift nobody was holding, it stayed logically down,
+    and the user's next Enter arrived as Shift+Enter. With nothing held when xdotool
+    starts, it has nothing to restore.
+    """
+    if sys.platform == 'win32':
+        return True
+    deadline = time.monotonic() + timeout
+    while held_modifier_keycodes():
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(MODIFIER_POLL_S)
+    return True
+
+
 def read_clipboard_for_restore():
     """The current clipboard text, to restore after pasting; None if unreadable.
 
@@ -257,6 +297,9 @@ class InputSimulator:
         # its first byte (0x89). Uncaught, that aborted the whole app with a core dump on
         # every dictation until the image was replaced (2026-10-01, three restarts in a
         # row). A non-text clipboard is simply not restored afterwards.
+        if not wait_for_modifiers_released():
+            ConfigManager.console_print('A modifier key is still held after '
+                                        f'{MODIFIER_RELEASE_TIMEOUT_S} s; pasting anyway.')
         previous_clipboard = read_clipboard_for_restore()
 
         # Use the window that was focused when recording started, not whatever holds

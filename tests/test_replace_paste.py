@@ -96,6 +96,7 @@ class Rig:
             mock.patch.object(input_simulation, 'active_window_id', lambda: self.active),
             mock.patch.object(input_simulation.pyperclip, 'paste', lambda: 'OLD'),
             mock.patch.object(input_simulation, 'read_clipboard_for_restore', lambda: 'OLD'),
+            mock.patch.object(input_simulation, 'wait_for_modifiers_released', lambda: True),
             mock.patch.object(input_simulation.pyperclip, 'copy',
                               lambda t: self.events.append(('copy', t))),
             mock.patch.object(input_simulation.time, 'sleep', lambda s: None),
