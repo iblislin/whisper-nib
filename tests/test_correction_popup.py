@@ -107,7 +107,10 @@ class PopupCase(unittest.TestCase):
         # Mid-screen: top-left sits POINTER_INSET up-left of the pointer.
         QCursor.setPos(100, 100)
         self.popup.open_popup()
-        self.assertEqual((self.popup.x(), self.popup.y()), (100 - cp.POINTER_INSET, 100 - cp.POINTER_INSET))
+        # The offscreen test screen is small (800x600), so a tall popup may be clamped up
+        # to stay on it; expect exactly what the clamp should produce.
+        want_y = max(screen.top(), min(100 - cp.POINTER_INSET, screen.bottom() - self.popup.height() + 1))
+        self.assertEqual((self.popup.x(), self.popup.y()), (100 - cp.POINTER_INSET, want_y))
         self.assertTrue(self.popup.geometry().contains(QCursor.pos()))
         self.popup.close()
         # Bottom-right corner: clamped onto the screen, pointer still inside.
@@ -148,6 +151,32 @@ class PopupCase(unittest.TestCase):
         # Stays open after submitting (user, 2026-10-23), with the new label shown.
         self.assertTrue(self.popup.isVisible())
         self.assertEqual(self.popup.list.item(0).data(Qt.UserRole), 'edit')
+
+    def test_committed_box_shows_what_was_last_submitted(self):
+        with open(os.path.join(self.tmp, 'corrections.jsonl'), 'w', encoding='utf-8') as f:
+            f.write(json.dumps({'wav': WAV_NAMES[10], 'action': 'edit',
+                                'corrected': '先前送出的修正'}, ensure_ascii=False) + '\n')
+            f.write(json.dumps({'wav': WAV_NAMES[9], 'action': 'exclude',
+                                'corrected': None}) + '\n')
+        self.popup.open_popup()
+        self.assertTrue(self.popup.committed.isReadOnly())
+        self.assertEqual(self.popup.committed.toPlainText(), '')          # row 0: nothing yet
+        self.assertEqual(self.popup.committed.placeholderText(), cp.NOT_COMMITTED)
+        self.popup.list.setCurrentRow(1)
+        self.assertEqual(self.popup.committed.toPlainText(), '先前送出的修正')
+        self.popup.list.setCurrentRow(2)                                   # excluded: none
+        self.assertEqual(self.popup.committed.toPlainText(), '')
+        # Submitting row 0 shows the submitted text at once, and the popup stays open.
+        self.popup.list.setCurrentRow(0)
+        self.popup.edit.setPlainText('剛剛送出的版本')
+        QTest.keyClick(self.popup.edit, Qt.Key_Return)
+        self.wait_paste()
+        self.assertEqual(self.popup.committed.toPlainText(), '剛剛送出的版本')
+
+    def test_label_button_also_updates_the_committed_box(self):
+        self.popup.open_popup()
+        QTest.mouseClick(self.popup.verify_button, Qt.LeftButton)
+        self.assertEqual(self.popup.committed.toPlainText(), '測試句子編號11 hello 11')
 
     def test_enter_on_the_list_pastes_once_although_it_fires_twice(self):
         self.popup.open_popup()

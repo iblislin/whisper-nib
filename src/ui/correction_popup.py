@@ -42,12 +42,13 @@ DEFAULT_RECORDINGS_DIR = 'recordings'  # same relative default as transcription.
 # VISIBLE_ROWS at a time and scrolls, so the window does not grow with it.
 MAX_ENTRIES = 100
 VISIBLE_ROWS = 10
+NOT_COMMITTED = '（尚未送出）'
 # Matched verbatim by an awesome rule (env-config awesome4/rc.lua) that floats the
 # window under the mouse; change both together.
 WINDOW_TITLE = 'WhisperWriter correction'
 # Fixed, so the window manager floats it at this size instead of tiling it.
 POPUP_WIDTH = 640
-POPUP_HEIGHT = 520
+POPUP_HEIGHT = 600  # 520 before the read-only "last submitted" box (2026-10-23)
 FONT_POINT_SIZE = 13
 # index.tsv grows without bound (hundreds of KB), so only its tail is read. Measured
 # 2026-10-23: the newest 100 lines were ~7,200 characters (~21 KB as UTF-8 CJK), the
@@ -149,8 +150,8 @@ def status_icon(action, size):
     return QIcon(pixmap)
 
 
-def _last_action_by_wav(path, wavs):
-    """The `action` of the LAST row per wav in a jsonl file, for the wavs asked about."""
+def _last_row_by_wav(path, wavs):
+    """The LAST row (with an action) per wav in a jsonl file, for the wavs asked about."""
     found = {}
     try:
         with open(path, encoding='utf-8') as f:
@@ -160,21 +161,30 @@ def _last_action_by_wav(path, wavs):
                 except json.JSONDecodeError:
                     continue
                 if row.get('wav') in wavs and row.get('action'):
-                    found[row['wav']] = row['action']
+                    found[row['wav']] = row
     except OSError:
         pass
     return found
 
 
-def label_statuses(wavs):
-    """wav -> action for the list. corrections.jsonl wins; the weak file only fills gaps.
-
-    Read fresh on every open, so a label made a moment ago shows next time.
-    """
+def _last_rows(wavs):
+    """wav -> last label row. corrections.jsonl wins; the weak file only fills gaps."""
     wavs = set(wavs)
-    status = _last_action_by_wav(os.path.join(recordings_dir(), 'corrections-weak.jsonl'), wavs)
-    status.update(_last_action_by_wav(os.path.join(recordings_dir(), 'corrections.jsonl'), wavs))
-    return status
+    rows = _last_row_by_wav(os.path.join(recordings_dir(), 'corrections-weak.jsonl'), wavs)
+    rows.update(_last_row_by_wav(os.path.join(recordings_dir(), 'corrections.jsonl'), wavs))
+    return rows
+
+
+def label_statuses(wavs):
+    """wav -> action for the list. Read fresh on every open, so a new label shows."""
+    return {wav: row['action'] for wav, row in _last_rows(wavs).items()}
+
+
+def committed_texts(wavs):
+    """wav -> the text last submitted for it (an exclude has none). Shown read-only so the
+    user can look back at what was actually sent (user, 2026-10-23)."""
+    return {wav: row.get('corrected') for wav, row in _last_rows(wavs).items()
+            if row['action'] != 'exclude' and row.get('corrected')}
 
 
 def row_label(wav, text):
@@ -338,6 +348,19 @@ class CorrectionPopup(QWidget):
         self.list.setFixedHeight(VISIBLE_ROWS * row + 6)
         layout.addWidget(self.list)
 
+        # What was last SUBMITTED for the selected entry, read-only, so a correction can be
+        # checked after the fact (user, 2026-10-23). Not focusable: Tab still goes
+        # list <-> edit box, and it can never be typed into by mistake.
+        self.committed = QPlainTextEdit()
+        self.committed.setReadOnly(True)
+        self.committed.setFocusPolicy(Qt.NoFocus)
+        self.committed.setFont(font)
+        self.committed.setFixedHeight(line * 2 + 14)
+        self.committed.setPlaceholderText(NOT_COMMITTED)
+        self.committed.setStyleSheet('QPlainTextEdit { background: #eef3f8; color: #37474f; }')
+        layout.addWidget(self.committed)
+        self._committed = {}
+
         self.edit = _TextEdit()
         self.edit.setFont(font)
         self.edit.setFixedHeight(96)
@@ -423,12 +446,13 @@ class CorrectionPopup(QWidget):
         self._entries = read_recent()
         self._empty = not self._entries
         self.empty_label.setVisible(self._empty)
-        for widget in (self.list, self.edit, self.play_button, self.verify_button, self.hint):
+        for widget in (self.list, self.committed, self.edit, self.play_button, self.verify_button, self.hint):
             widget.setVisible(not self._empty)
 
         self.list.blockSignals(True)
         self.list.clear()
         statuses = label_statuses(wav for wav, _ in self._entries)
+        self._committed = committed_texts(wav for wav, _ in self._entries)
         for wav, text in self._entries:
             self._add_row(wav, display_text(text), statuses.get(wav))
         self.list.blockSignals(False)
@@ -492,6 +516,7 @@ class CorrectionPopup(QWidget):
         selected = self._entries[row][0] if 0 <= row < len(self._entries) else None
         self._entries = read_recent()
         statuses = label_statuses(wav for wav, _ in self._entries)
+        self._committed = committed_texts(wav for wav, _ in self._entries)
         self.list.blockSignals(True)  # do not let a row change reset the text box
         self.list.clear()
         for wav, text in self._entries:
@@ -507,7 +532,7 @@ class CorrectionPopup(QWidget):
         if self._empty and self._entries:
             self._empty = False
             self.empty_label.setVisible(False)
-            for widget in (self.list, self.edit, self.play_button, self.verify_button, self.hint):
+            for widget in (self.list, self.committed, self.edit, self.play_button, self.verify_button, self.hint):
                 widget.setVisible(True)
 
     def _on_row_changed(self, row):
@@ -517,6 +542,19 @@ class CorrectionPopup(QWidget):
             self.edit.moveCursor(QTextCursor.End)
             self.play_button.setEnabled(
                 os.path.exists(os.path.join(recordings_dir(), self._entries[row][0])))
+            self._show_committed(row)
+
+    def _show_committed(self, row):
+        """Fill the read-only box with what was last submitted for row (empty shows the
+        NOT_COMMITTED placeholder)."""
+        if 0 <= row < len(self._entries):
+            self.committed.setPlainText(self._committed.get(self._entries[row][0]) or '')
+
+    def _note_committed(self, row, text):
+        """Record `text` as just submitted for row and show it at once."""
+        self._committed[self._entries[row][0]] = text
+        if self.list.currentRow() == row:
+            self._show_committed(row)
 
     def play_current(self):
         row = self.list.currentRow()
@@ -548,6 +586,7 @@ class CorrectionPopup(QWidget):
             print(f'correction popup: could not record the label: {e}')
             return
         self._set_status(self.list.item(row), action)
+        self._note_committed(row, new if action == 'edit' else original)
         self.edit.setFocus()
 
     def _add_row(self, wav, text, action):
@@ -598,6 +637,8 @@ class CorrectionPopup(QWidget):
             item = self.list.item(row)
             if action != 'weak' or item.data(Qt.UserRole) in (None, 'weak'):
                 self._set_status(item, action)
+            # What was pasted is what was submitted, whichever label it carries.
+            self._note_committed(row, new)
         except OSError as e:
             # A label that could not be saved must not also lose the paste.
             print(f'correction popup: could not record the label: {e}')
