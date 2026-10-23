@@ -25,9 +25,11 @@ import subprocess
 from datetime import datetime, timezone
 
 from PyQt5.QtCore import Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QCursor, QFont, QFontMetrics, QTextCursor
+from PyQt5.QtCore import QSize
+from PyQt5.QtGui import QCursor, QFont, QFontMetrics, QIcon, QPainter, QPixmap, QTextCursor
 from PyQt5.QtWidgets import (
-    QApplication, QHBoxLayout, QLabel, QListWidget, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
+    QApplication, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton,
+    QVBoxLayout, QWidget,
 )
 
 from input_simulation import active_window_id
@@ -96,16 +98,37 @@ def display_text(indexed_text):
 
 
 # Label state shown in the list's first column. Keys are the `action` values written by
-# this popup and by bin/whisper-review(-web); every value is padded to the same width.
-# Emoji, at the user's request (2026-10-23); Noto Color Emoji is installed. ✏️ carries
-# U+FE0F so it renders as emoji, not as the text-style pencil.
+# this popup and by bin/whisper-review(-web). Emoji, at the user's request (2026-10-23);
+# Noto Color Emoji is installed. ✏️ carries U+FE0F so it renders as emoji, not as the
+# text-style pencil.
+#
+# Drawn as the item's ICON, not prefixed to its text: emoji and a padding space have no
+# common width, so a text prefix misaligned the time column (user, 2026-10-23). The icon
+# slot has one fixed size, so every row's text starts at the same x.
+EMOJI_FONT = 'Noto Color Emoji'
 STATUS_TEXT = {
     'edit': '✏️',
     'accept': '✅',
     'exclude': '❌',
     'weak': '❔',
 }
-NO_STATUS = '　'  # U+3000: about one emoji wide, keeps the time column aligned
+
+
+def status_icon(action, size):
+    """A size×size icon showing the status emoji; transparent when unlabelled."""
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.transparent)
+    emoji = STATUS_TEXT.get(action)
+    if emoji:
+        painter = QPainter(pixmap)
+        # Name the emoji font: with the default font Qt fell back to monochrome glyphs
+        # and drew ❔ as tofu (seen in a rendered screenshot, 2026-10-23).
+        font = QFont(EMOJI_FONT)
+        font.setPixelSize(int(size * 0.8))
+        painter.setFont(font)
+        painter.drawText(pixmap.rect(), Qt.AlignCenter, emoji)
+        painter.end()
+    return QIcon(pixmap)
 
 
 def _last_action_by_wav(path, wavs):
@@ -136,13 +159,14 @@ def label_statuses(wavs):
     return status
 
 
-def row_label(wav, text, action=None):
-    """'STATUS  HH:MM  first chars' for the list; the time comes from the wav name."""
+def row_label(wav, text):
+    """'HH:MM  first chars' for the list; the time comes from the wav name. The label
+    status is the item's icon (see STATUS_TEXT), not part of this text."""
     # 20261023-101512-123.wav -> HHMM at [9:13]
     stamp = wav[9:13]
     clock = f'{stamp[:2]}:{stamp[2:]}' if stamp.isdigit() and len(stamp) == 4 else '--:--'
     shown = text[:LABEL_CHARS] + ('…' if len(text) > LABEL_CHARS else '')
-    return f'{STATUS_TEXT.get(action, NO_STATUS)}  {clock}  {shown}'
+    return f'{clock}  {shown}'
 
 
 def utc_ts():
@@ -280,7 +304,10 @@ class CorrectionPopup(QWidget):
 
         self.list = QListWidget()
         self.list.setFont(font)
-        row = QFontMetrics(font).lineSpacing() + 6
+        line = QFontMetrics(font).lineSpacing()
+        self._icon_px = line
+        self.list.setIconSize(QSize(line, line))
+        row = line + 6
         self.list.setFixedHeight(MAX_ENTRIES * row + 6)
         layout.addWidget(self.list)
 
@@ -342,7 +369,7 @@ class CorrectionPopup(QWidget):
         self.list.clear()
         statuses = label_statuses(wav for wav, _ in self._entries)
         for wav, text in self._entries:
-            self.list.addItem(row_label(wav, display_text(text), statuses.get(wav)))
+            self._add_row(wav, display_text(text), statuses.get(wav))
         self.list.blockSignals(False)
         if not self._empty:
             self.list.setCurrentRow(0)  # newest; fires _on_row_changed to fill the box
@@ -392,7 +419,7 @@ class CorrectionPopup(QWidget):
         self.list.blockSignals(True)  # do not let a row change reset the text box
         self.list.clear()
         for wav, text in self._entries:
-            self.list.addItem(row_label(wav, display_text(text), statuses.get(wav)))
+            self._add_row(wav, display_text(text), statuses.get(wav))
         wavs = [wav for wav, _ in self._entries]
         if selected in wavs:
             self.list.setCurrentRow(wavs.index(selected))
@@ -444,8 +471,18 @@ class CorrectionPopup(QWidget):
         except OSError as e:
             print(f'correction popup: could not record the label: {e}')
             return
-        self.list.item(row).setText(row_label(wav, original, action))
+        self._set_status(self.list.item(row), action)
         self.edit.setFocus()
+
+    def _add_row(self, wav, text, action):
+        item = QListWidgetItem(row_label(wav, text))
+        self._set_status(item, action)
+        self.list.addItem(item)
+
+    def _set_status(self, item, action):
+        # The action is also kept as item data, so it can be read back without pixels.
+        item.setIcon(status_icon(action, self._icon_px))
+        item.setData(Qt.UserRole, action)
 
     def submit(self, verified=False):
         # Enter on the list reaches here twice: QListWidget emits itemActivated and then

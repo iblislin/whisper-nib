@@ -96,7 +96,7 @@ class PopupCase(unittest.TestCase):
         newest = '測試句子編號11 hello 11'  # single trailing space stripped
         self.assertEqual(self.popup.edit.toPlainText(), newest)
         # Unlabelled rows lead with the blank status column (three U+3000).
-        self.assertTrue(self.popup.list.item(0).text().startswith(cp.NO_STATUS + '  10:15  測試句子編號11'))
+        self.assertTrue(self.popup.list.item(0).text().startswith('10:15  測試句子編號11'))
         self.assertIs(self.popup.focusWidget(), self.popup.edit)
         self.assertEqual(self.popup.edit.textCursor().position(), len(newest))
         self.assertEqual(self.popup._prev, '0xACTIVE')  # recorded before show
@@ -182,8 +182,11 @@ class PopupCase(unittest.TestCase):
             {'wav': WAV_NAMES[10], 'action': 'weak'},     # strong file wins
         ])
         self.popup.open_popup()
-        heads = [self.popup.list.item(i).text().split('  ')[0] for i in range(5)]
-        self.assertEqual(heads, ['✏️', '✅', '❌', '❔', cp.NO_STATUS])
+        heads = [self.popup.list.item(i).data(Qt.UserRole) for i in range(5)]
+        self.assertEqual(heads, ['edit', 'accept', 'exclude', 'weak', None])
+        # Status lives in the icon, so every row's text starts with the time: aligned.
+        self.assertTrue(all(self.popup.list.item(i).text()[2] == ':' for i in range(5)))
+        self.assertTrue(all(not self.popup.list.item(i).icon().isNull() for i in range(5)))
 
     def test_refresh_shows_a_new_dictation_and_keeps_selection_and_edit(self):
         self.popup.open_popup()
@@ -207,7 +210,7 @@ class PopupCase(unittest.TestCase):
         QTest.keyClick(self.popup.edit, Qt.Key_Return, Qt.ShiftModifier)
         self.wait_paste()
         self.popup.open_popup()
-        self.assertTrue(self.popup.list.item(0).text().startswith(cp.STATUS_TEXT['accept']))
+        self.assertEqual(self.popup.list.item(0).data(Qt.UserRole), 'accept')
 
     def _assert_verified_label(self):
         rows = self.corrections()
@@ -237,7 +240,7 @@ class PopupCase(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(self.tmp, 'labeled', WAV_NAMES[11])))
         self.assertEqual(self.pasted, [])
         self.assertTrue(self.popup.isVisible())
-        self.assertTrue(self.popup.list.item(0).text().startswith(cp.STATUS_TEXT['accept']))
+        self.assertEqual(self.popup.list.item(0).data(Qt.UserRole), 'accept')
 
     def test_label_button_on_edited_text_records_edit_and_stays_open(self):
         self.popup.open_popup()
@@ -248,7 +251,7 @@ class PopupCase(unittest.TestCase):
                          [('edit', '按鈕改過的句子')])
         self.assertEqual(self.pasted, [])
         self.assertTrue(self.popup.isVisible())
-        self.assertTrue(self.popup.list.item(0).text().startswith(cp.STATUS_TEXT['edit']))
+        self.assertEqual(self.popup.list.item(0).data(Qt.UserRole), 'edit')
 
     def test_verify_on_edited_text_records_an_edit(self):
         self.popup.open_popup()
