@@ -335,6 +335,25 @@ class ReplaceSequenceTests(unittest.TestCase):
         last = self.rig.sim.last_paste
         self.assertEqual((last.text, last.target, last.armed), ('fixed text ', '111', True))
 
+    def test_correcting_the_same_entry_twice_replaces_the_previous_correction(self):
+        # The second Shift+Enter must delete the FIRST correction (now on screen), not
+        # fall back to a plain paste that leaves two copies side by side.
+        self.rig.dictate()
+        self.rig.correct('first fix')
+        self.rig.events.clear()
+        self.rig.messages.clear()
+        self.rig.correct('second fix')
+        burst = [e for e in self.rig.sends() if e[0] == 'run'][0][1]
+        self.assertIn('BackSpace', burst)
+        self.assertEqual(burst[burst.index('--repeat') + 1], str(len('first fix ')))
+        self.assertEqual(self.rig.messages, [f'[replaced] replaced {len("first fix ")} chars'])
+
+    def test_a_new_dictation_clears_the_correction_link(self):
+        self.rig.dictate()
+        self.rig.correct('first fix')
+        self.rig.dictate('another dictation ')
+        self.assertIsNone(self.rig.sim.last_paste.correction_of)
+
     def test_the_window_is_activated_before_any_backspace(self):
         self.rig.dictate()
         self.rig.correct()

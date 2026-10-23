@@ -88,6 +88,7 @@ class LastPaste:
         self._lock = threading.RLock()
         self.text = None
         self.target = None
+        self.correction_of = None
         self.armed = False
         self.disarm_reason = 'nothing pasted yet'
         self._depth = 0
@@ -99,6 +100,26 @@ class LastPaste:
     def arm(self, text, target):
         with self._lock:
             self.text, self.target, self.armed, self.disarm_reason = text, target, True, None
+            # A fresh paste is a correction of nothing until mark_correction_of() says so.
+            self.correction_of = None
+
+    def mark_correction_of(self, original):
+        """Record that the text just pasted was a correction of the dictation `original`.
+
+        Without it, correcting the same entry a second time compared the ORIGINAL dictation
+        against the previous correction now on screen, failed text-mismatch, and pasted a
+        second copy next to the first (2026-10-23).
+        """
+        with self._lock:
+            self.correction_of = original
+
+    def expected_for(self, original, plain_expected):
+        """The text Shift+Enter would delete for the newest entry `original`: the previous
+        correction if the last paste corrected this same entry, else the dictation."""
+        with self._lock:
+            if self.correction_of is not None and self.correction_of == original:
+                return self.text
+            return plain_expected
 
     def disarm(self, reason):
         with self._lock:

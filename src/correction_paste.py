@@ -23,24 +23,33 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
         text += ' '
     simulator.target_window_id = target
 
+    last = simulator.last_paste
+
+    def remember_correction(result):
+        # Whatever the popup pasted is now on screen as the correction of this entry, so a
+        # second Shift+Enter on the same entry must delete THAT, not the original dictation.
+        if submission is not None and result is not None and getattr(result, 'pasted', False):
+            last.mark_correction_of(submission.original)
+
     if submission is None or not submission.verified:
-        simulator.typewrite(text)
+        remember_correction(simulator.typewrite(text))
         return
 
-    last = simulator.last_paste
-    expected = submission.original + (' ' if add_trailing_space else '')
+    expected = last.expected_for(submission.original,
+                                 submission.original + (' ' if add_trailing_space else ''))
 
     def guard():
         return last.replace_blocker(expected, target, submission.row)
 
     blocker = guard()
     if blocker is not None:
-        simulator.typewrite(text)
+        remember_correction(simulator.typewrite(text))
         announce('plain', f'plain paste (reason: {blocker})')
         return
 
     # The guard has just proved last.text == expected, so this is the pasted length.
     result = simulator.typewrite(text, replace=ReplaceRequest(len(expected), guard))
+    remember_correction(result)
     if result.replaced and result.pasted:
         announce('replaced', f'replaced {result.replaced} chars')
     elif result.replaced:
