@@ -165,6 +165,39 @@ class PopupCase(unittest.TestCase):
 
     # -- (b) unchanged -----------------------------------------------------
 
+    def _assert_verified_label(self):
+        rows = self.corrections()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['wav'], WAV_NAMES[11])
+        self.assertEqual(rows[0]['draft'], rows[0]['corrected'])
+        self.assertEqual((rows[0]['action'], rows[0]['source']), ('accept', 'inline-verified'))
+        src = os.path.join(self.tmp, WAV_NAMES[11])
+        dst = os.path.join(self.tmp, 'labeled', WAV_NAMES[11])
+        self.assertEqual(os.stat(src).st_ino, os.stat(dst).st_ino)
+        self.assertEqual(self.weak(), [])
+        self.assertEqual(self.pasted, [('測試句子編號11 hello 11', '0xACTIVE')])
+
+    def test_shift_enter_on_unchanged_text_is_a_verified_label(self):
+        self.popup.open_popup()
+        QTest.keyClick(self.popup.edit, Qt.Key_Return, Qt.ShiftModifier)
+        self.wait_paste()
+        self._assert_verified_label()
+
+    def test_verify_button_on_unchanged_text_is_a_verified_label(self):
+        self.popup.open_popup()
+        QTest.mouseClick(self.popup.verify_button, Qt.LeftButton)
+        self.wait_paste()
+        self._assert_verified_label()
+
+    def test_verify_on_edited_text_records_an_edit(self):
+        self.popup.open_popup()
+        self.popup.edit.setPlainText('改過的句子')
+        QTest.keyClick(self.popup.edit, Qt.Key_Return, Qt.ShiftModifier)
+        self.wait_paste()
+        rows = self.corrections()
+        self.assertEqual([(r['action'], r['source'], r['corrected']) for r in rows],
+                         [('edit', 'inline', '改過的句子')])
+
     def test_unchanged_enter_goes_to_weak_file_only(self):
         self.popup.open_popup()
         QTest.keyClick(self.popup.edit, Qt.Key_Return)

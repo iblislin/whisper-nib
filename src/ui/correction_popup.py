@@ -141,6 +141,20 @@ def record_edit(wav, draft, corrected):
     })
 
 
+def record_verified(wav, draft):
+    """The user explicitly confirmed an unchanged text: a real label, unlike Enter.
+
+    Plain Enter on unchanged text may only mean "paste it again", so it stays weak; the
+    verify action exists because a transcript that was already right deserves a label
+    too (user, 2026-10-23).
+    """
+    protect_labeled_wav(wav)
+    append_jsonl('corrections.jsonl', {
+        'wav': wav, 'draft': draft, 'corrected': draft,
+        'action': 'accept', 'source': 'inline-verified', 'ts': utc_ts(),
+    })
+
+
 def record_weak(wav, draft):
     """Enter on unchanged text: weak evidence only, kept out of corrections.jsonl."""
     append_jsonl('corrections-weak.jsonl', {
@@ -161,13 +175,19 @@ def play_wav(wav_path):
 
 
 class _TextEdit(QPlainTextEdit):
-    """Plain Enter submits; Ctrl+Enter is the newline. Esc is left for the popup."""
+    """Enter submits, Shift+Enter submits as verified, Ctrl+Enter is the newline.
+
+    Esc is left for the popup.
+    """
     submitted = pyqtSignal()
+    verified = pyqtSignal()
 
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key_Return, Qt.Key_Enter):
             if event.modifiers() & Qt.ControlModifier:
                 self.insertPlainText('\n')
+            elif event.modifiers() & Qt.ShiftModifier:
+                self.verified.emit()
             else:
                 self.submitted.emit()
             return
@@ -236,13 +256,18 @@ class CorrectionPopup(QWidget):
         # NoFocus so Enter never "presses" it by accident while it holds the focus.
         self.play_button.setFocusPolicy(Qt.NoFocus)
         bottom.addWidget(self.play_button)
-        self.hint = QLabel('Enter 貼上　Ctrl+Enter 換行　Esc 取消　Tab 切換清單')
+        self.verify_button = QPushButton('✓ 確認無誤')
+        self.verify_button.setFocusPolicy(Qt.NoFocus)  # same reason as the play button
+        bottom.addWidget(self.verify_button)
+        self.hint = QLabel('Enter 貼上　Shift+Enter 確認無誤　Esc 取消')
         bottom.addWidget(self.hint, 1)
         layout.addLayout(bottom)
 
         self.list.currentRowChanged.connect(self._on_row_changed)
         self.list.itemActivated.connect(lambda _item: self.submit())
         self.edit.submitted.connect(self.submit)
+        self.edit.verified.connect(lambda: self.submit(verified=True))
+        self.verify_button.clicked.connect(lambda: self.submit(verified=True))
         self.play_button.clicked.connect(self.play_current)
 
         # The list's height follows the real font's metrics, which differ between the
@@ -322,7 +347,7 @@ class CorrectionPopup(QWidget):
 
     # -- finishing -------------------------------------------------------------
 
-    def submit(self):
+    def submit(self, verified=False):
         # Enter on the list reaches here twice: QListWidget emits itemActivated and then
         # lets the key propagate to keyPressEvent. Once closed, the second call is a no-op.
         if not self.isVisible():
@@ -341,7 +366,9 @@ class CorrectionPopup(QWidget):
             return
         try:
             if new != original.strip():
-                record_edit(wav, original, new)
+                record_edit(wav, original, new)  # an edit outranks "verified"
+            elif verified:
+                record_verified(wav, original)
             else:
                 record_weak(wav, original)
         except OSError as e:
