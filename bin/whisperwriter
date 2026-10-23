@@ -27,6 +27,17 @@ if [ -z "${WHISPERWRITER_PROFILE:-}" ] && [ -r "$PROFILE_FILE" ]; then
 fi
 export WHISPERWRITER_PROFILE="${WHISPERWRITER_PROFILE:-}"
 
+# The pip PyQt5 wheel bundles its own Qt (5.15.14) whose only input-method plugins are
+# compose and ibus -- there is no fcitx one, so the session's QT_IM_MODULE=fcitx silently
+# gives no IME and the correction popup could not take Chinese input (2026-10-23). The
+# system fcitx5 plugin is built for the system Qt (5.15.19) and cannot be loaded into this
+# one. fcitx5's ibus frontend (org.freedesktop.IBus, ~/.config/ibus/bus/) speaks the ibus
+# protocol, so route this app through the bundled ibus plugin. Only this app; the rest of
+# the session keeps QT_IM_MODULE=fcitx.
+if [ "${QT_IM_MODULE:-}" = fcitx ]; then
+    export QT_IM_MODULE=ibus
+fi
+
 # src/main.py is exec'd directly rather than through run.py. run.py adds nothing but
 # a load_dotenv() call, which only matters when use_api is true, and it launches the
 # real application via subprocess.run(). That extra layer means a signal sent to the
