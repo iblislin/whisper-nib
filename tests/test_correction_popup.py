@@ -145,6 +145,38 @@ class PopupCase(unittest.TestCase):
         self.assertEqual(os.stat(src).st_ino, os.stat(dst).st_ino)
         self.assertEqual(self.weak(), [])
         self.assertEqual(self.pasted, [('已經修正的句子 fixed', '0xACTIVE')])
+        # Stays open after submitting (user, 2026-10-23), with the new label shown.
+        self.assertTrue(self.popup.isVisible())
+        self.assertEqual(self.popup.list.item(0).data(Qt.UserRole), 'edit')
+
+    def test_enter_on_the_list_pastes_once_although_it_fires_twice(self):
+        self.popup.open_popup()
+        self.popup.list.setFocus()
+        QTest.keyClick(self.popup.list, Qt.Key_Return)
+        self.wait_paste()
+        self.assertEqual(len(self.pasted), 1)
+
+    def test_a_weak_enter_does_not_downgrade_a_strong_label_on_screen(self):
+        self.popup.open_popup()
+        QTest.keyClick(self.popup.edit, Qt.Key_Return, Qt.ShiftModifier)   # accept
+        self.wait_paste()
+        self.popup._last_submit = 0.0                                      # skip debounce
+        QTest.keyClick(self.popup.edit, Qt.Key_Return)                     # weak
+        self.wait_paste()
+        self.assertEqual(self.popup.list.item(0).data(Qt.UserRole), 'accept')
+
+    def test_toggle_opens_refocuses_and_closes(self):
+        self.popup.toggle()
+        self.assertTrue(self.popup.isVisible())
+        # Open but not the active window (focus went to the target after a paste):
+        # toggle pulls focus back and retargets, instead of closing.
+        self.popup.isActiveWindow = lambda: False
+        cp.active_window_id = lambda: '0xNEWTARGET'
+        self.popup.toggle()
+        self.assertTrue(self.popup.isVisible())
+        self.assertEqual(self.popup._prev, '0xNEWTARGET')
+        self.popup.isActiveWindow = lambda: True
+        self.popup.toggle()
         self.assertFalse(self.popup.isVisible())
 
     def test_edit_without_wav_still_records(self):
@@ -409,6 +441,14 @@ class IpcCase(unittest.TestCase):
             def close(self):
                 closed.append(1)
                 self.visible = False
+
+            def toggle(self):
+                # Stand-in for CorrectionPopup.toggle with the popup focused when visible;
+                # the real focus-aware branches are tested on the real popup.
+                if self.visible:
+                    self.close()
+                else:
+                    opened.append(None)
 
         class Host(QObject):
             start_ipc_server = W.start_ipc_server

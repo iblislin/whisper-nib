@@ -139,10 +139,7 @@ class WhisperWriterApp(QObject):
         if line == 'open':
             self.open_correction_popup()
         elif line == 'toggle':
-            if self.correction_popup.isVisible():
-                self.correction_popup.close()  # same as Esc: records and pastes nothing
-            else:
-                self.open_correction_popup()
+            self.correction_popup.toggle()
         sock.disconnectFromServer()
 
     def open_correction_popup(self, prev=None):

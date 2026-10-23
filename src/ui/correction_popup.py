@@ -53,6 +53,9 @@ LABEL_CHARS = 30
 # Delay between hiding the popup and pasting, so the window manager has handed focus
 # away from the popup before xdotool activates the target window.
 PASTE_DELAY_MS = 150
+# Enter on the list fires submit twice (itemActivated + the propagated key); a second
+# submit inside this window is that echo, not a new request.
+SUBMIT_DEBOUNCE_S = 0.4
 # Offset of the popup's top-left from the pointer: far enough in that the pointer is
 # unambiguously inside the window, near enough that it starts at the pointer.
 POINTER_INSET = 24
@@ -299,6 +302,7 @@ class CorrectionPopup(QWidget):
         self._entries = []
         self._prev = None
         self._empty = False
+        self._last_submit = 0.0
         # Set for the duration of a paste_requested emission (None otherwise); a slot reads
         # it to learn whether this was Shift+Enter and which row. The signal itself keeps
         # its two arguments so existing connections are unaffected.
@@ -432,6 +436,21 @@ class CorrectionPopup(QWidget):
         self.show()
         self._take_focus()
 
+    def toggle(self):
+        """Mod4+q: open if closed; pull the focus back if open but unfocused; close if it
+        already has the focus. Since the popup stays open after a paste (2026-10-23), a
+        plain open/close toggle would close it exactly when the user wants to return."""
+        if not self.isVisible():
+            self.open_popup()
+        elif self.isActiveWindow():
+            self.close()  # same as Esc: records and pastes nothing
+        else:
+            # The window the user is in right now is where the next paste should go.
+            prev = active_window_id()
+            if prev:
+                self._prev = prev
+            self._take_focus()
+
     def _take_focus(self):
         self.raise_()
         self.activateWindow()
@@ -539,9 +558,15 @@ class CorrectionPopup(QWidget):
 
     def submit(self, verified=False):
         # Enter on the list reaches here twice: QListWidget emits itemActivated and then
-        # lets the key propagate to keyPressEvent. Once closed, the second call is a no-op.
+        # lets the key propagate to keyPressEvent. The popup used to close on submit, which
+        # made the second call a no-op; it now stays open (user, 2026-10-23), so a short
+        # debounce is what stops the same text being pasted twice.
         if not self.isVisible():
             return
+        now = time.monotonic()
+        if now - self._last_submit < SUBMIT_DEBOUNCE_S:
+            return
+        self._last_submit = now
         row = self.list.currentRow()
         if self._empty or not (0 <= row < len(self._entries)):
             self.close()
@@ -557,14 +582,24 @@ class CorrectionPopup(QWidget):
         try:
             if new != original.strip():
                 record_edit(wav, original, new)  # an edit outranks "verified"
+                action = 'edit'
             elif verified:
                 record_verified(wav, original)
+                action = 'accept'
             else:
                 record_weak(wav, original)
+                action = 'weak'
+            # Stays open (user, 2026-10-23): show the new label at once. A weak Enter never
+            # downgrades a strong label already shown for this row.
+            item = self.list.item(row)
+            if action != 'weak' or item.data(Qt.UserRole) in (None, 'weak'):
+                self._set_status(item, action)
         except OSError as e:
             # A label that could not be saved must not also lose the paste.
             print(f'correction popup: could not record the label: {e}')
-        self.close()
+        # The popup is NOT closed: the paste moves keyboard focus to the target window and
+        # the popup stays on screen for further corrections. Esc (or Mod4+q while it has
+        # focus) closes it.
         target = self._prev
         submission = Submission(verified, row, original)
         QTimer.singleShot(PASTE_DELAY_MS, lambda: self._emit_paste(new, target, submission))
