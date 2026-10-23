@@ -1,0 +1,333 @@
+"""
+On-demand popup to fix the latest dictation, re-paste it, and keep the fix as a label.
+
+Why this exists: every correction the user makes by hand after a dictation is a free
+(audio, right transcript) pair, and today it is thrown away. This popup turns the act
+of fixing the text into that pair, at no extra cost to the user.
+
+Focus is the hard part. The user runs a focus-follows-mouse window manager, so a window
+that appears away from the pointer is immediately demoted again when focus follows the
+pointer back to whatever lies under it. Unlike RecIndicator, which is made inert on
+purpose, this popup is summoned deliberately and MUST take the keyboard, so it is
+placed with the pointer inside it.
+
+Two files are written, and the split matters:
+- corrections.jsonl  -- the user changed the text: a real label (action "edit"). The
+  review tools (bin/whisper-review, bin/whisper-review-web) treat ANY row carrying a
+  `wav` as already reviewed, so only rows we are sure about may go there.
+- corrections-weak.jsonl -- the user pressed Enter without changing anything. That is
+  weak evidence the draft was right (they may simply not have read it), so it must not
+  stand in for a reviewed label.
+"""
+import json
+import os
+import subprocess
+from datetime import datetime, timezone
+
+from PyQt5.QtCore import Qt, QTimer, pyqtSignal
+from PyQt5.QtGui import QCursor, QFont, QTextCursor
+from PyQt5.QtWidgets import (
+    QApplication, QHBoxLayout, QLabel, QListWidget, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
+)
+
+from input_simulation import active_window_id
+
+RECORDINGS_DIR_ENV = 'WHISPER_RECORDINGS_DIR'
+DEFAULT_RECORDINGS_DIR = 'recordings'  # same relative default as transcription.RECORDINGS_DIR
+MAX_ENTRIES = 10
+# index.tsv grows without bound (hundreds of KB), so only its tail is read. 128 KB is
+# several hundred lines at the observed ~200 bytes per line, far more than MAX_ENTRIES.
+TAIL_BYTES = 128 * 1024
+LABEL_CHARS = 40
+# Delay between hiding the popup and pasting, so the window manager has handed focus
+# away from the popup before xdotool activates the target window.
+PASTE_DELAY_MS = 150
+# Offset of the popup's top-left from the pointer: far enough in that the pointer is
+# unambiguously inside the window, near enough that it starts at the pointer.
+POINTER_INSET = 24
+
+
+def recordings_dir():
+    """Resolved on every call, not at import, so a test can point it at a temp dir."""
+    return os.environ.get(RECORDINGS_DIR_ENV) or DEFAULT_RECORDINGS_DIR
+
+
+def read_recent(limit=MAX_ENTRIES):
+    """
+    Return up to `limit` (wav, text) pairs from index.tsv, newest first.
+
+    Lines that do not parse (a truncated tail, a blank dictation) are skipped rather
+    than shown: an empty row would be a useless thing to offer for correction.
+    """
+    path = os.path.join(recordings_dir(), 'index.tsv')
+    try:
+        with open(path, 'rb') as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            start = max(0, size - TAIL_BYTES)
+            f.seek(start)
+            raw = f.read()
+    except OSError:
+        return []
+    lines = raw.decode('utf-8', errors='replace').split('\n')
+    if start > 0:
+        lines = lines[1:]  # the first line of a mid-file read is almost surely cut off
+    entries = []
+    for line in reversed(lines):
+        parts = line.split('\t', 2)
+        if len(parts) < 3 or not parts[0].endswith('.wav') or not parts[2].strip():
+            continue
+        entries.append((parts[0], parts[2]))
+        if len(entries) >= limit:
+            break
+    return entries
+
+
+def display_text(indexed_text):
+    """index.tsv text minus the single trailing space add_trailing_space appended."""
+    return indexed_text[:-1] if indexed_text.endswith(' ') else indexed_text
+
+
+def row_label(wav, text):
+    """'HH:MM  first 40 chars' for the list; the time comes from the wav name."""
+    # 20261023-101512-123.wav -> HHMM at [9:13]
+    stamp = wav[9:13]
+    clock = f'{stamp[:2]}:{stamp[2:]}' if stamp.isdigit() and len(stamp) == 4 else '--:--'
+    shown = text[:LABEL_CHARS] + ('…' if len(text) > LABEL_CHARS else '')
+    return f'{clock}  {shown}'
+
+
+def utc_ts():
+    return datetime.now(timezone.utc).isoformat(timespec='seconds')
+
+
+def append_jsonl(filename, row):
+    """Open-append-close per row, so a crash never leaves a half-written buffer behind."""
+    directory = recordings_dir()
+    os.makedirs(directory, exist_ok=True)
+    with open(os.path.join(directory, filename), 'a', encoding='utf-8') as f:
+        f.write(json.dumps(row, ensure_ascii=False) + '\n')
+
+
+def protect_labeled_wav(wav):
+    """Hard-link a labelled wav into <recordings>/labeled/, out of retention's reach.
+
+    Same logic as bin/whisper-review: the save_recordings cap prunes only top-level
+    wavs, and it once deleted 17 labelled clips (2026-10-01). A hard link costs no
+    space and survives the original being pruned.
+    """
+    src = os.path.join(recordings_dir(), wav)
+    dst_dir = os.path.join(recordings_dir(), 'labeled')
+    dst = os.path.join(dst_dir, wav)
+    if os.path.exists(dst) or not os.path.exists(src):
+        return
+    os.makedirs(dst_dir, mode=0o700, exist_ok=True)
+    os.link(src, dst)
+
+
+def record_edit(wav, draft, corrected):
+    """A changed text is a real label: protect the audio first, then record it."""
+    protect_labeled_wav(wav)
+    append_jsonl('corrections.jsonl', {
+        'wav': wav, 'draft': draft, 'corrected': corrected,
+        'action': 'edit', 'source': 'inline', 'ts': utc_ts(),
+    })
+
+
+def record_weak(wav, draft):
+    """Enter on unchanged text: weak evidence only, kept out of corrections.jsonl."""
+    append_jsonl('corrections-weak.jsonl', {
+        'wav': wav, 'draft': draft, 'corrected': draft,
+        'action': 'weak', 'source': 'inline-unchanged', 'ts': utc_ts(),
+    })
+
+
+def play_wav(wav_path):
+    """Non-blocking playback: pw-play first, aplay as a fallback (as bin/whisper-review)."""
+    for cmd in (['pw-play', wav_path], ['aplay', '-q', wav_path]):
+        try:
+            subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return
+        except FileNotFoundError:
+            continue
+    print('(no pw-play or aplay found; cannot play audio)')
+
+
+class _TextEdit(QPlainTextEdit):
+    """Plain Enter submits; Ctrl+Enter is the newline. Esc is left for the popup."""
+    submitted = pyqtSignal()
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            if event.modifiers() & Qt.ControlModifier:
+                self.insertPlainText('\n')
+            else:
+                self.submitted.emit()
+            return
+        super().keyPressEvent(event)
+
+
+class CorrectionPopup(QWidget):
+    # (text to paste, window id to paste into). Emitted rather than pasted here so the
+    # popup stays free of input simulation and the owner decides how text is inserted.
+    paste_requested = pyqtSignal(str, object)
+
+    def __init__(self):
+        super().__init__(None)
+        # Qt.Window rather than Qt.Tool/Popup: a Tool window is the kind a window
+        # manager is most willing to leave unfocused, and we need the keyboard.
+        self.setWindowFlags(Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
+        self.setObjectName('correctionPopup')
+        self.setStyleSheet(
+            '#correctionPopup { background: #fafafa; border: 2px solid #1976d2; }'
+            'QLabel, QListWidget, QPlainTextEdit { color: #212121; background: #ffffff; }'
+            'QLabel { background: transparent; }')
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setFixedWidth(560)
+
+        self._entries = []
+        self._prev = None
+        self._empty = False
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(10, 10, 10, 8)
+        layout.setSpacing(6)
+
+        self.empty_label = QLabel('no recent dictation')
+        self.empty_label.setAlignment(Qt.AlignCenter)
+        layout.addWidget(self.empty_label)
+
+        self.list = QListWidget()
+        self.list.setFixedHeight(10 * 22 + 6)
+        layout.addWidget(self.list)
+
+        self.edit = _TextEdit()
+        font = QFont()
+        font.setPointSize(13)
+        self.edit.setFont(font)
+        self.edit.setFixedHeight(96)
+        # Tab must move focus to the list; the default would insert a tab character.
+        self.edit.setTabChangesFocus(True)
+        layout.addWidget(self.edit)
+
+        bottom = QHBoxLayout()
+        self.play_button = QPushButton('▶')
+        self.play_button.setFixedWidth(40)
+        # NoFocus so Enter never "presses" it by accident while it holds the focus.
+        self.play_button.setFocusPolicy(Qt.NoFocus)
+        bottom.addWidget(self.play_button)
+        self.hint = QLabel('Enter 貼上　Ctrl+Enter 換行　Esc 取消　Tab 切換清單')
+        bottom.addWidget(self.hint, 1)
+        layout.addLayout(bottom)
+
+        self.list.currentRowChanged.connect(self._on_row_changed)
+        self.list.itemActivated.connect(lambda _item: self.submit())
+        self.edit.submitted.connect(self.submit)
+        self.play_button.clicked.connect(self.play_current)
+
+    # -- opening ---------------------------------------------------------------
+
+    def open_popup(self, prev=None):
+        """
+        Show the popup, to paste into `prev` (default: the window focused right now).
+
+        The default is read BEFORE showing: once the popup is up, it is the focused
+        window and there is nothing left to paste into.
+        """
+        if self.isVisible():
+            # A second request while open must not re-read prev: it would now be us.
+            self._take_focus()
+            return
+        self._prev = prev if prev else active_window_id()
+
+        self._entries = read_recent()
+        self._empty = not self._entries
+        self.empty_label.setVisible(self._empty)
+        for widget in (self.list, self.edit, self.play_button, self.hint):
+            widget.setVisible(not self._empty)
+
+        self.list.blockSignals(True)
+        self.list.clear()
+        for wav, text in self._entries:
+            self.list.addItem(row_label(wav, display_text(text)))
+        self.list.blockSignals(False)
+        if not self._empty:
+            self.list.setCurrentRow(0)  # newest; fires _on_row_changed to fill the box
+
+        self.adjustSize()
+        self._place_at_pointer()
+        self.show()
+        self._take_focus()
+
+    def _take_focus(self):
+        self.raise_()
+        self.activateWindow()
+        if self._empty:
+            self.setFocus()
+        else:
+            self.edit.setFocus()
+            self.edit.moveCursor(QTextCursor.End)
+
+    def _place_at_pointer(self):
+        """Top-left near the pointer, clamped to the screen under it, pointer inside."""
+        pos = QCursor.pos()
+        screen = (QApplication.screenAt(pos) or QApplication.primaryScreen()).availableGeometry()
+        x = min(max(pos.x() - POINTER_INSET, screen.left()), screen.right() - self.width() + 1)
+        y = min(max(pos.y() - POINTER_INSET, screen.top()), screen.bottom() - self.height() + 1)
+        self.move(x, y)
+        # Clamping can in principle leave the pointer outside (a window larger than
+        # the screen); focus-follows-mouse would then defeat the whole popup.
+        if not self.geometry().contains(pos):
+            QCursor.setPos(self.geometry().center())
+
+    # -- selection / playback --------------------------------------------------
+
+    def _on_row_changed(self, row):
+        if 0 <= row < len(self._entries):
+            # Replaces any edit in progress; switching entries starts that entry afresh.
+            self.edit.setPlainText(display_text(self._entries[row][1]))
+            self.edit.moveCursor(QTextCursor.End)
+            self.play_button.setEnabled(
+                os.path.exists(os.path.join(recordings_dir(), self._entries[row][0])))
+
+    def play_current(self):
+        row = self.list.currentRow()
+        if 0 <= row < len(self._entries):
+            play_wav(os.path.join(recordings_dir(), self._entries[row][0]))
+
+    # -- finishing -------------------------------------------------------------
+
+    def submit(self):
+        # Enter on the list reaches here twice: QListWidget emits itemActivated and then
+        # lets the key propagate to keyPressEvent. Once closed, the second call is a no-op.
+        if not self.isVisible():
+            return
+        row = self.list.currentRow()
+        if self._empty or not (0 <= row < len(self._entries)):
+            self.close()
+            return
+        wav, indexed = self._entries[row]
+        original = display_text(indexed)
+        new = self.edit.toPlainText().strip()
+        try:
+            if new != original.strip():
+                record_edit(wav, original, new)
+            else:
+                record_weak(wav, original)
+        except OSError as e:
+            # A label that could not be saved must not also lose the paste.
+            print(f'correction popup: could not record the label: {e}')
+        self.close()
+        target = self._prev
+        QTimer.singleShot(PASTE_DELAY_MS, lambda: self.paste_requested.emit(new, target))
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        if self._empty:
+            self.close()  # "close on any key"
+        elif key == Qt.Key_Escape:
+            self.close()
+        elif key in (Qt.Key_Return, Qt.Key_Enter):
+            self.submit()
+        else:
+            super().keyPressEvent(event)

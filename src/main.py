@@ -10,16 +10,19 @@ try:
     from audioplayer import AudioPlayer
 except Exception:
     AudioPlayer = None
-from PyQt5.QtCore import QObject, QProcess
+from PyQt5.QtCore import QObject, QProcess, QTimer
 from PyQt5.QtGui import QIcon
+from PyQt5.QtNetwork import QLocalServer
 from PyQt5.QtWidgets import QApplication, QSystemTrayIcon, QMenu, QAction, QMessageBox
 
+from correction_ipc import ipc_name
 from key_listener import KeyListener
 from result_thread import ResultThread
 from ui.main_window import MainWindow
 from ui.settings_window import SettingsWindow
 from ui.status_window import StatusWindow
 from ui.rec_indicator import RecIndicator
+from ui.correction_popup import CorrectionPopup
 from transcription import create_local_model
 from input_simulation import InputSimulator
 from utils import ConfigManager
@@ -75,8 +78,74 @@ class WhisperWriterApp(QObject):
             self.status_window = StatusWindow()
         self.rec_indicator = RecIndicator() if ConfigManager.get_config_value('misc', 'recording_indicator') else None
 
+        self.correction_popup = CorrectionPopup()
+        self.correction_popup.paste_requested.connect(self.paste_correction)
+        self.start_ipc_server()
+
         self.create_tray_icon()
         self.main_window.show()
+
+    def start_ipc_server(self):
+        """
+        Listen for `bin/whisper-correct`, which a window-manager key binding runs.
+
+        The popup has to be summoned from outside because this process has no global
+        hotkey for it: the key listener is dedicated to the dictation chord.
+        """
+        name = ipc_name()
+        # A crashed previous run leaves its socket file behind, and listen() then fails
+        # with "address in use"; remove the stale name first.
+        QLocalServer.removeServer(name)
+        self.ipc_server = QLocalServer(self)
+        # The socket lives in /tmp; restrict it to this user, since any process that can
+        # connect can open a window on this user's screen.
+        self.ipc_server.setSocketOptions(QLocalServer.UserAccessOption)
+        self.ipc_server.newConnection.connect(self.on_ipc_connection)
+        if not self.ipc_server.listen(name):
+            print(f'Could not listen on local socket {name}: {self.ipc_server.errorString()}')
+
+    def on_ipc_connection(self):
+        while self.ipc_server.hasPendingConnections():
+            sock = self.ipc_server.nextPendingConnection()
+            sock.readyRead.connect(lambda s=sock: self.on_ipc_ready(s))
+            sock.disconnected.connect(sock.deleteLater)
+            # A client that connects and says nothing must not hold the socket forever.
+            # Parented to the socket, so the timer dies with it.
+            timeout = QTimer(sock)
+            timeout.setSingleShot(True)
+            timeout.timeout.connect(sock.abort)
+            timeout.start(2000)
+            if sock.canReadLine():
+                self.on_ipc_ready(sock)
+
+    def on_ipc_ready(self, sock):
+        """One request is one line; anything but `open` is ignored."""
+        if not sock.canReadLine():
+            if sock.bytesAvailable() > 64:  # no newline in sight: not our client
+                sock.abort()
+            return
+        line = bytes(sock.readLine()).decode('utf-8', errors='replace').strip()
+        if line == 'open':
+            self.open_correction_popup()
+        sock.disconnectFromServer()
+
+    def open_correction_popup(self, prev=None):
+        """Open the popup; `prev` is the window the result will be pasted into."""
+        self.correction_popup.open_popup(prev)
+
+    def open_correction_popup_from_tray(self):
+        # The active window cannot be read reliably here: the click on the tray menu has
+        # just moved the pointer (and under focus-follows-mouse, focus) to the panel. The
+        # window the last dictation was pasted into is the better guess, since that is
+        # where the text being corrected lives. None falls back to the active window.
+        self.open_correction_popup(self.input_simulator.target_window_id)
+
+    def paste_correction(self, text, target):
+        """Insert corrected text where the dictation went, as a normal dictation would."""
+        self.input_simulator.target_window_id = target
+        if ConfigManager.get_config_value('post_processing', 'add_trailing_space'):
+            text += ' '
+        self.input_simulator.typewrite(text)
 
     def create_tray_icon(self):
         """
@@ -98,6 +167,10 @@ class WhisperWriterApp(QObject):
         show_action = QAction('WhisperWriter Main Menu', self.app)
         show_action.triggered.connect(self.main_window.show)
         tray_menu.addAction(show_action)
+
+        correct_action = QAction('Correct recent dictation…', self.app)
+        correct_action.triggered.connect(self.open_correction_popup_from_tray)
+        tray_menu.addAction(correct_action)
 
         settings_action = QAction('Open Settings', self.app)
         settings_action.triggered.connect(self.settings_window.show)
@@ -129,6 +202,8 @@ class WhisperWriterApp(QObject):
         self.tray_icon.setToolTip(f'WhisperWriter — {label}')
 
     def cleanup(self):
+        if getattr(self, 'ipc_server', None):
+            self.ipc_server.close()
         if self.key_listener:
             self.key_listener.stop()
         if self.input_simulator:

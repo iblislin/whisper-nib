@@ -1,0 +1,325 @@
+"""
+Headless tests for the correction popup and its IPC path.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python tests/test_correction_popup.py
+
+Every test points WHISPER_RECORDINGS_DIR at a temp dir holding synthetic text, so the
+real recordings/ (the user's voice and dictation) is never read or written. DISPLAY must
+still be set: input_simulation imports pynput, which connects to X at import time.
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import wave
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from PyQt5.QtCore import QObject, Qt
+from PyQt5.QtNetwork import QLocalServer
+from PyQt5.QtTest import QTest
+from PyQt5.QtWidgets import QApplication
+
+import ui.correction_popup as cp
+
+APP = QApplication.instance() or QApplication(sys.argv)
+
+WAV_NAMES = [f'20261023-1015{i:02d}-123.wav' for i in range(12)]
+
+
+def write_wav(path):
+    with wave.open(path, 'wb') as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(b'\x00\x00' * 160)
+
+
+def make_recordings(tmp, n_lines=12, wavs_for=(10, 11)):
+    """Synthetic index.tsv in the real 3-field format, trailing space included."""
+    with open(os.path.join(tmp, 'index.tsv'), 'w', encoding='utf-8') as f:
+        for i in range(n_lines):
+            f.write(f'{WAV_NAMES[i]}\t1.50\t測試句子編號{i} hello {i} \n')
+    for i in wavs_for:
+        write_wav(os.path.join(tmp, WAV_NAMES[i]))
+
+
+def read_jsonl(path):
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding='utf-8') as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+class PopupCase(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = self._tmp.name
+        os.environ[cp.RECORDINGS_DIR_ENV] = self.tmp
+        make_recordings(self.tmp)
+        self._orig_active = cp.active_window_id
+        cp.active_window_id = lambda: '0xACTIVE'
+        self.played = []
+        self._orig_play = cp.play_wav
+        cp.play_wav = self.played.append
+        self.popup = cp.CorrectionPopup()
+        self.pasted = []
+        self.popup.paste_requested.connect(lambda text, target: self.pasted.append((text, target)))
+
+    def tearDown(self):
+        self.popup.close()
+        cp.active_window_id = self._orig_active
+        cp.play_wav = self._orig_play
+        os.environ.pop(cp.RECORDINGS_DIR_ENV, None)
+        self._tmp.cleanup()
+
+    def corrections(self):
+        return read_jsonl(os.path.join(self.tmp, 'corrections.jsonl'))
+
+    def weak(self):
+        return read_jsonl(os.path.join(self.tmp, 'corrections-weak.jsonl'))
+
+    def wait_paste(self):
+        QTest.qWait(cp.PASTE_DELAY_MS + 150)
+
+    # -- opening -----------------------------------------------------------
+
+    def test_open_lists_ten_newest_first_and_focuses_text(self):
+        self.popup.open_popup()
+        self.assertEqual(self.popup.list.count(), 10)
+        self.assertEqual(self.popup.list.currentRow(), 0)
+        newest = '測試句子編號11 hello 11'  # single trailing space stripped
+        self.assertEqual(self.popup.edit.toPlainText(), newest)
+        self.assertTrue(self.popup.list.item(0).text().startswith('10:15  測試句子編號11'))
+        self.assertIs(self.popup.focusWidget(), self.popup.edit)
+        self.assertEqual(self.popup.edit.textCursor().position(), len(newest))
+        self.assertEqual(self.popup._prev, '0xACTIVE')  # recorded before show
+
+    def test_pointer_is_inside_popup(self):
+        from PyQt5.QtGui import QCursor
+        screen = QApplication.primaryScreen().availableGeometry()
+        # Mid-screen: top-left sits POINTER_INSET up-left of the pointer.
+        QCursor.setPos(100, 100)
+        self.popup.open_popup()
+        self.assertEqual((self.popup.x(), self.popup.y()), (100 - cp.POINTER_INSET, 100 - cp.POINTER_INSET))
+        self.assertTrue(self.popup.geometry().contains(QCursor.pos()))
+        self.popup.close()
+        # Bottom-right corner: clamped onto the screen, pointer still inside.
+        QCursor.setPos(screen.right() - 2, screen.bottom() - 2)
+        self.popup.open_popup()
+        self.assertTrue(screen.contains(self.popup.geometry()))
+        self.assertTrue(self.popup.geometry().contains(QCursor.pos()))
+
+    def test_read_recent_skips_junk(self):
+        with open(os.path.join(self.tmp, 'index.tsv'), 'a', encoding='utf-8') as f:
+            f.write('garbage line without tabs\n')
+            f.write(f'{WAV_NAMES[0]}\t1.0\t   \n')  # blank dictation
+        entries = cp.read_recent()
+        self.assertEqual(len(entries), 10)
+        self.assertEqual(entries[0][0], WAV_NAMES[11])
+
+    # -- (a) edit ----------------------------------------------------------
+
+    def test_edit_then_enter_records_label_links_wav_and_pastes(self):
+        self.popup.open_popup()
+        self.popup.edit.setPlainText('已經修正的句子 fixed')
+        QTest.keyClick(self.popup.edit, Qt.Key_Return)
+        self.wait_paste()
+        rows = self.corrections()
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual(row['wav'], WAV_NAMES[11])
+        self.assertEqual(row['draft'], '測試句子編號11 hello 11')
+        self.assertEqual(row['corrected'], '已經修正的句子 fixed')
+        self.assertEqual((row['action'], row['source']), ('edit', 'inline'))
+        self.assertRegex(row['ts'], r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00$')
+        src = os.path.join(self.tmp, WAV_NAMES[11])
+        dst = os.path.join(self.tmp, 'labeled', WAV_NAMES[11])
+        self.assertTrue(os.path.exists(dst))
+        self.assertEqual(os.stat(src).st_ino, os.stat(dst).st_ino)
+        self.assertEqual(self.weak(), [])
+        self.assertEqual(self.pasted, [('已經修正的句子 fixed', '0xACTIVE')])
+        self.assertFalse(self.popup.isVisible())
+
+    def test_edit_without_wav_still_records(self):
+        self.popup.open_popup()
+        self.popup.list.setCurrentRow(3)  # wav for this row does not exist
+        self.popup.edit.setPlainText('changed')
+        QTest.keyClick(self.popup.edit, Qt.Key_Return)
+        self.wait_paste()
+        self.assertEqual(len(self.corrections()), 1)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, 'labeled', WAV_NAMES[8])))
+
+    def test_ctrl_enter_inserts_newline_and_does_not_submit(self):
+        self.popup.open_popup()
+        QTest.keyClick(self.popup.edit, Qt.Key_Return, Qt.ControlModifier)
+        self.wait_paste()
+        self.assertTrue(self.popup.isVisible())
+        self.assertIn('\n', self.popup.edit.toPlainText())
+        self.assertEqual((self.corrections(), self.weak(), self.pasted), ([], [], []))
+
+    # -- (b) unchanged -----------------------------------------------------
+
+    def test_unchanged_enter_goes_to_weak_file_only(self):
+        self.popup.open_popup()
+        QTest.keyClick(self.popup.edit, Qt.Key_Return)
+        self.wait_paste()
+        self.assertEqual(self.corrections(), [])
+        rows = self.weak()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['wav'], WAV_NAMES[11])
+        self.assertEqual(rows[0]['draft'], rows[0]['corrected'])
+        self.assertEqual((rows[0]['action'], rows[0]['source']), ('weak', 'inline-unchanged'))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, 'labeled')))
+        self.assertEqual(self.pasted, [('測試句子編號11 hello 11', '0xACTIVE')])
+
+    def test_whitespace_only_change_counts_as_unchanged(self):
+        self.popup.open_popup()
+        self.popup.edit.setPlainText('  測試句子編號11 hello 11 \n')
+        QTest.keyClick(self.popup.edit, Qt.Key_Return)
+        self.wait_paste()
+        self.assertEqual(self.corrections(), [])
+        self.assertEqual(len(self.weak()), 1)
+
+    # -- (c) escape --------------------------------------------------------
+
+    def test_escape_writes_and_pastes_nothing(self):
+        self.popup.open_popup()
+        self.popup.edit.setPlainText('would have been an edit')
+        QTest.keyClick(self.popup.edit, Qt.Key_Escape)
+        self.wait_paste()
+        self.assertFalse(self.popup.isVisible())
+        self.assertEqual((self.corrections(), self.weak(), self.pasted), ([], [], []))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, 'labeled')))
+
+    # -- list behaviour ----------------------------------------------------
+
+    def test_down_in_list_changes_selection_but_in_text_box_it_edits(self):
+        self.popup.open_popup()
+        QTest.keyClick(self.popup.edit, Qt.Key_Down)
+        self.assertEqual(self.popup.list.currentRow(), 0)
+        self.popup.list.setFocus()
+        QTest.keyClick(self.popup.list, Qt.Key_Down)
+        self.assertEqual(self.popup.list.currentRow(), 1)
+        self.assertEqual(self.popup.edit.toPlainText(), '測試句子編號10 hello 10')
+
+    def test_enter_in_list_submits_exactly_once(self):
+        self.popup.open_popup()
+        self.popup.list.setFocus()
+        QTest.keyClick(self.popup.list, Qt.Key_Return)
+        self.wait_paste()
+        self.assertEqual(len(self.weak()), 1)
+        self.assertEqual(len(self.pasted), 1)
+
+    def test_play_button_plays_selected_wav(self):
+        self.popup.open_popup()
+        self.assertTrue(self.popup.play_button.isEnabled())
+        self.popup.play_button.click()
+        self.assertEqual(self.played, [os.path.join(self.tmp, WAV_NAMES[11])])
+        self.popup.list.setCurrentRow(5)  # no wav on disk for this one
+        self.assertFalse(self.popup.play_button.isEnabled())
+
+    def test_explicit_prev_overrides_active_window(self):
+        self.popup.open_popup('0xTRAY')
+        QTest.keyClick(self.popup.edit, Qt.Key_Return)
+        self.wait_paste()
+        self.assertEqual(self.pasted[0][1], '0xTRAY')
+
+    def test_reopen_while_visible_keeps_prev(self):
+        self.popup.open_popup()
+        cp.active_window_id = lambda: '0xPOPUPITSELF'
+        self.popup.open_popup()
+        self.assertEqual(self.popup._prev, '0xACTIVE')
+
+    # -- empty -------------------------------------------------------------
+
+    def test_missing_index_shows_message_and_closes_on_any_key(self):
+        os.remove(os.path.join(self.tmp, 'index.tsv'))
+        self.popup.open_popup()
+        self.assertTrue(self.popup.isVisible())
+        self.assertEqual(self.popup.empty_label.text(), 'no recent dictation')
+        self.assertFalse(self.popup.edit.isVisible())
+        QTest.keyClick(self.popup, Qt.Key_A)
+        self.assertFalse(self.popup.isVisible())
+        self.assertEqual((self.corrections(), self.weak(), self.pasted), ([], [], []))
+
+    def test_empty_index_file(self):
+        open(os.path.join(self.tmp, 'index.tsv'), 'w').close()
+        self.popup.open_popup()
+        self.assertTrue(self.popup.empty_label.isVisible())
+
+
+class IpcCase(unittest.TestCase):
+    """The real server handlers from main.py against the real bin/whisper-correct."""
+
+    def setUp(self):
+        import main
+        self.name = f'wwtest-{os.getpid()}'
+        os.environ['WHISPERWRITER_IPC_NAME'] = self.name
+        W = main.WhisperWriterApp
+        opened = self.opened = []
+
+        class Host(QObject):
+            start_ipc_server = W.start_ipc_server
+            on_ipc_connection = W.on_ipc_connection
+            on_ipc_ready = W.on_ipc_ready
+
+            def open_correction_popup(self, prev=None):
+                opened.append(prev)
+
+        self.host = Host()
+        self.host.start_ipc_server()
+
+    def tearDown(self):
+        self.host.ipc_server.close()
+        os.environ.pop('WHISPERWRITER_IPC_NAME', None)
+
+    def run_client(self, name=None):
+        env = dict(os.environ, QT_QPA_PLATFORM='offscreen')
+        if name:
+            env['WHISPERWRITER_IPC_NAME'] = name
+        proc = subprocess.Popen([os.path.join(REPO, 'bin', 'whisper-correct')], env=env,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        deadline = time.time() + 10
+        while proc.poll() is None and time.time() < deadline:
+            QTest.qWait(20)  # keep the server's event loop turning while the client runs
+        QTest.qWait(100)
+        out, err = proc.communicate()
+        return proc.returncode, err.decode()
+
+    def test_client_makes_server_open_popup(self):
+        code, err = self.run_client()
+        self.assertEqual((code, err), (0, ''))
+        self.assertEqual(self.opened, [None])
+
+    def test_client_without_server_exits_1(self):
+        code, err = self.run_client(name=f'wwtest-nobody-{os.getpid()}')
+        self.assertEqual(code, 1)
+        self.assertIn('not running', err)
+        self.assertEqual(self.opened, [])
+
+    def test_other_text_is_ignored(self):
+        from PyQt5.QtNetwork import QLocalSocket
+        for payload in (b'close\n', b'OPEN\n', b'\n'):
+            s = QLocalSocket()
+            s.connectToServer(self.name)
+            self.assertTrue(s.waitForConnected(1000))
+            s.write(payload)
+            s.waitForBytesWritten(1000)
+            QTest.qWait(100)
+            s.abort()
+        self.assertEqual(self.opened, [])
+
+    def test_socket_is_user_only(self):
+        # QLocalServer.UserAccessOption: the socket file must not be reachable by others.
+        mode = os.stat(self.host.ipc_server.fullServerName()).st_mode & 0o777
+        self.assertEqual(mode & 0o077, 0, oct(mode))
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)
