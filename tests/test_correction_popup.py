@@ -96,7 +96,7 @@ class PopupCase(unittest.TestCase):
         newest = '測試句子編號11 hello 11'  # single trailing space stripped
         self.assertEqual(self.popup.edit.toPlainText(), newest)
         # Unlabelled rows lead with the blank status column (three U+3000).
-        self.assertTrue(self.popup.list.item(0).text().startswith('　　　  10:15  測試句子編號11'))
+        self.assertTrue(self.popup.list.item(0).text().startswith(cp.NO_STATUS + '  10:15  測試句子編號11'))
         self.assertIs(self.popup.focusWidget(), self.popup.edit)
         self.assertEqual(self.popup.edit.textCursor().position(), len(newest))
         self.assertEqual(self.popup._prev, '0xACTIVE')  # recorded before show
@@ -182,15 +182,15 @@ class PopupCase(unittest.TestCase):
             {'wav': WAV_NAMES[10], 'action': 'weak'},     # strong file wins
         ])
         self.popup.open_popup()
-        heads = [self.popup.list.item(i).text()[:3] for i in range(5)]
-        self.assertEqual(heads, ['已修正', '已確認', '已排除', '弱　　', '　　　'])
+        heads = [self.popup.list.item(i).text().split('  ')[0] for i in range(5)]
+        self.assertEqual(heads, ['✏️', '✅', '❌', '❔', cp.NO_STATUS])
 
     def test_new_label_shows_on_next_open(self):
         self.popup.open_popup()
         QTest.keyClick(self.popup.edit, Qt.Key_Return, Qt.ShiftModifier)
         self.wait_paste()
         self.popup.open_popup()
-        self.assertTrue(self.popup.list.item(0).text().startswith('已確認'))
+        self.assertTrue(self.popup.list.item(0).text().startswith(cp.STATUS_TEXT['accept']))
 
     def _assert_verified_label(self):
         rows = self.corrections()
@@ -210,11 +210,28 @@ class PopupCase(unittest.TestCase):
         self.wait_paste()
         self._assert_verified_label()
 
-    def test_verify_button_on_unchanged_text_is_a_verified_label(self):
+    def test_label_button_labels_but_neither_pastes_nor_closes(self):
         self.popup.open_popup()
         QTest.mouseClick(self.popup.verify_button, Qt.LeftButton)
         self.wait_paste()
-        self._assert_verified_label()
+        rows = self.corrections()
+        self.assertEqual([(r['wav'], r['action'], r['source']) for r in rows],
+                         [(WAV_NAMES[11], 'accept', 'inline-verified')])
+        self.assertTrue(os.path.exists(os.path.join(self.tmp, 'labeled', WAV_NAMES[11])))
+        self.assertEqual(self.pasted, [])
+        self.assertTrue(self.popup.isVisible())
+        self.assertTrue(self.popup.list.item(0).text().startswith(cp.STATUS_TEXT['accept']))
+
+    def test_label_button_on_edited_text_records_edit_and_stays_open(self):
+        self.popup.open_popup()
+        self.popup.edit.setPlainText('按鈕改過的句子')
+        QTest.mouseClick(self.popup.verify_button, Qt.LeftButton)
+        self.wait_paste()
+        self.assertEqual([(r['action'], r['corrected']) for r in self.corrections()],
+                         [('edit', '按鈕改過的句子')])
+        self.assertEqual(self.pasted, [])
+        self.assertTrue(self.popup.isVisible())
+        self.assertTrue(self.popup.list.item(0).text().startswith(cp.STATUS_TEXT['edit']))
 
     def test_verify_on_edited_text_records_an_edit(self):
         self.popup.open_popup()

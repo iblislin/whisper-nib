@@ -97,13 +97,15 @@ def display_text(indexed_text):
 
 # Label state shown in the list's first column. Keys are the `action` values written by
 # this popup and by bin/whisper-review(-web); every value is padded to the same width.
+# Emoji, at the user's request (2026-10-23); Noto Color Emoji is installed. ✏️ carries
+# U+FE0F so it renders as emoji, not as the text-style pencil.
 STATUS_TEXT = {
-    'edit': '已修正',
-    'accept': '已確認',
-    'exclude': '已排除',
-    'weak': '弱　　',  # U+3000 pads to the width of the three-character labels
+    'edit': '✏️',
+    'accept': '✅',
+    'exclude': '❌',
+    'weak': '❔',
 }
-NO_STATUS = '　　　'
+NO_STATUS = '　'  # U+3000: about one emoji wide, keeps the time column aligned
 
 
 def _last_action_by_wav(path, wavs):
@@ -295,10 +297,11 @@ class CorrectionPopup(QWidget):
         # NoFocus so Enter never "presses" it by accident while it holds the focus.
         self.play_button.setFocusPolicy(Qt.NoFocus)
         bottom.addWidget(self.play_button)
-        self.verify_button = QPushButton('✓ 確認無誤')
+        self.verify_button = QPushButton('✓ 標註')
+        self.verify_button.setToolTip('只標註，不貼上、不關閉')
         self.verify_button.setFocusPolicy(Qt.NoFocus)  # same reason as the play button
         bottom.addWidget(self.verify_button)
-        self.hint = QLabel('Enter 貼上　Shift+Enter 確認無誤　Esc 取消')
+        self.hint = QLabel('Enter 貼上　Shift+Enter 確認並貼上　Esc 關閉')
         bottom.addWidget(self.hint, 1)
         layout.addLayout(bottom)
 
@@ -306,7 +309,7 @@ class CorrectionPopup(QWidget):
         self.list.itemActivated.connect(lambda _item: self.submit())
         self.edit.submitted.connect(self.submit)
         self.edit.verified.connect(lambda: self.submit(verified=True))
-        self.verify_button.clicked.connect(lambda: self.submit(verified=True))
+        self.verify_button.clicked.connect(self.label_only)
         self.play_button.clicked.connect(self.play_current)
 
         # The list's height follows the real font's metrics, which differ between the
@@ -386,6 +389,31 @@ class CorrectionPopup(QWidget):
             play_wav(os.path.join(recordings_dir(), self._entries[row][0]))
 
     # -- finishing -------------------------------------------------------------
+
+    def label_only(self):
+        """The ✓ button: record a strong label for the selected row, but neither paste nor
+        close — the user may be going through several rows (user, 2026-10-23). Changed
+        text is an edit; unchanged text is verified. An emptied box records nothing."""
+        row = self.list.currentRow()
+        if self._empty or not (0 <= row < len(self._entries)):
+            return
+        wav, indexed = self._entries[row]
+        original = display_text(indexed)
+        new = self.edit.toPlainText().strip()
+        if not new:
+            return
+        try:
+            if new != original.strip():
+                record_edit(wav, original, new)
+                action = 'edit'
+            else:
+                record_verified(wav, original)
+                action = 'accept'
+        except OSError as e:
+            print(f'correction popup: could not record the label: {e}')
+            return
+        self.list.item(row).setText(row_label(wav, original, action))
+        self.edit.setFocus()
 
     def submit(self, verified=False):
         # Enter on the list reaches here twice: QListWidget emits itemActivated and then
