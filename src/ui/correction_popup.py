@@ -25,7 +25,7 @@ import subprocess
 from datetime import datetime, timezone
 
 from PyQt5.QtCore import Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QCursor, QFont, QTextCursor
+from PyQt5.QtGui import QCursor, QFont, QFontMetrics, QTextCursor
 from PyQt5.QtWidgets import (
     QApplication, QHBoxLayout, QLabel, QListWidget, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
@@ -38,10 +38,14 @@ MAX_ENTRIES = 10
 # Matched verbatim by an awesome rule (env-config awesome4/rc.lua) that floats the
 # window under the mouse; change both together.
 WINDOW_TITLE = 'WhisperWriter correction'
+# Fixed, so the window manager floats it at this size instead of tiling it.
+POPUP_WIDTH = 640
+POPUP_HEIGHT = 520
+FONT_POINT_SIZE = 13
 # index.tsv grows without bound (hundreds of KB), so only its tail is read. 128 KB is
 # several hundred lines at the observed ~200 bytes per line, far more than MAX_ENTRIES.
 TAIL_BYTES = 128 * 1024
-LABEL_CHARS = 40
+LABEL_CHARS = 30
 # Delay between hiding the popup and pasting, so the window manager has handed focus
 # away from the popup before xdotool activates the target window.
 PASTE_DELAY_MS = 150
@@ -177,12 +181,13 @@ class CorrectionPopup(QWidget):
 
     def __init__(self):
         super().__init__(None)
-        # Qt.Window rather than Qt.Tool/Popup: a Tool window is the kind a window
-        # manager is most willing to leave unfocused, and we need the keyboard.
-        # No WindowStaysOnTopHint: under awesome a normal window is tiled, and tiled plus
-        # always-on-top filled the screen (2026-10-23). The window manager is told to float
-        # it instead, by an awesome rule matching this exact title (env-config rc.lua).
-        self.setWindowFlags(Qt.Window | Qt.FramelessWindowHint)
+        # Qt.Dialog rather than Qt.Tool/Popup: a Tool window is the kind a window manager
+        # is most willing to leave unfocused, and we need the keyboard. Dialog type plus a
+        # FIXED size (min == max in WM_NORMAL_HINTS, see setFixedSize below) is what makes
+        # a tiling window manager float a window at its own size, as gnome-screenshot's
+        # dialog does; a plain Qt.Window with only a fixed width was tiled full-size under
+        # awesome (2026-10-23). The awesome title rule in env-config rc.lua is a backup.
+        self.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint)
         self.setWindowTitle(WINDOW_TITLE)
         # WhisperWriter normally has no visible window, so this one closing would be
         # "the last window closed" and Qt would quit the whole app (it did, 2026-10-23).
@@ -193,7 +198,7 @@ class CorrectionPopup(QWidget):
             'QLabel, QListWidget, QPlainTextEdit { color: #212121; background: #ffffff; }'
             'QLabel { background: transparent; }')
         self.setFocusPolicy(Qt.StrongFocus)
-        self.setFixedWidth(560)
+        self.setFixedSize(POPUP_WIDTH, POPUP_HEIGHT)
 
         self._entries = []
         self._prev = None
@@ -207,13 +212,18 @@ class CorrectionPopup(QWidget):
         self.empty_label.setAlignment(Qt.AlignCenter)
         layout.addWidget(self.empty_label)
 
+        # One font for the list and the text box: the list used the small default and was
+        # much harder to read than the box below it (user, 2026-10-23).
+        font = QFont()
+        font.setPointSize(FONT_POINT_SIZE)
+
         self.list = QListWidget()
-        self.list.setFixedHeight(10 * 22 + 6)
+        self.list.setFont(font)
+        row = QFontMetrics(font).lineSpacing() + 6
+        self.list.setFixedHeight(MAX_ENTRIES * row + 6)
         layout.addWidget(self.list)
 
         self.edit = _TextEdit()
-        font = QFont()
-        font.setPointSize(13)
         self.edit.setFont(font)
         self.edit.setFixedHeight(96)
         # Tab must move focus to the list; the default would insert a tab character.
@@ -234,6 +244,11 @@ class CorrectionPopup(QWidget):
         self.list.itemActivated.connect(lambda _item: self.submit())
         self.edit.submitted.connect(self.submit)
         self.play_button.clicked.connect(self.play_current)
+
+        # The list's height follows the real font's metrics, which differ between the
+        # offscreen test platform and the user's X fonts; never fix the window smaller
+        # than its content needs, or the bottom row is clipped.
+        self.setFixedSize(POPUP_WIDTH, max(POPUP_HEIGHT, layout.minimumSize().height()))
 
     # -- opening ---------------------------------------------------------------
 

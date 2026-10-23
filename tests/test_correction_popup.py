@@ -214,6 +214,18 @@ class PopupCase(unittest.TestCase):
         self.assertEqual(WINDOW_TITLE, 'WhisperWriter correction')  # rc.lua matches this
         self.assertFalse(self.popup.windowFlags() & Qt.WindowStaysOnTopHint)
 
+    def test_fixed_size_dialog_so_a_tiling_wm_floats_it(self):
+        # min == max in WM_NORMAL_HINTS plus dialog type is what keeps awesome from tiling it.
+        self.assertTrue(self.popup.windowFlags() & Qt.Dialog == Qt.Dialog)
+        self.assertEqual(self.popup.minimumSize(), self.popup.maximumSize())
+        self.assertEqual((self.popup.width(), self.popup.height()), (cp.POPUP_WIDTH, cp.POPUP_HEIGHT))
+        # ...and the content must actually fit in that fixed size.
+        self.assertLessEqual(self.popup.layout().minimumSize().height(), cp.POPUP_HEIGHT)
+
+    def test_list_uses_the_same_font_size_as_the_text_box(self):
+        self.assertEqual(self.popup.list.font().pointSize(), self.popup.edit.font().pointSize())
+        self.assertEqual(self.popup.list.font().pointSize(), cp.FONT_POINT_SIZE)
+
     def test_emptied_box_enter_is_a_cancel(self):
         # corrected="" would be a label claiming the audio holds no speech.
         self.popup.open_popup()
