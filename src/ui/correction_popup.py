@@ -309,6 +309,11 @@ class CorrectionPopup(QWidget):
         wav, indexed = self._entries[row]
         original = display_text(indexed)
         new = self.edit.toPlainText().strip()
+        if not new:
+            # An emptied box is a cancel, not a label: corrected="" would teach a trainer
+            # that this audio contains no speech.
+            self.close()
+            return
         try:
             if new != original.strip():
                 record_edit(wav, original, new)

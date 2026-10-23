@@ -197,6 +197,15 @@ class PopupCase(unittest.TestCase):
         self.assertEqual((self.corrections(), self.weak(), self.pasted), ([], [], []))
         self.assertFalse(os.path.exists(os.path.join(self.tmp, 'labeled')))
 
+    def test_emptied_box_enter_is_a_cancel(self):
+        # corrected="" would be a label claiming the audio holds no speech.
+        self.popup.open_popup()
+        self.popup.edit.setPlainText('   ')
+        QTest.keyClick(self.popup.edit, Qt.Key_Return)
+        self.wait_paste()
+        self.assertFalse(self.popup.isVisible())
+        self.assertEqual((self.corrections(), self.weak(), self.pasted), ([], [], []))
+
     # -- list behaviour ----------------------------------------------------
 
     def test_down_in_list_changes_selection_but_in_text_box_it_edits(self):
