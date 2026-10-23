@@ -158,7 +158,9 @@ post_processing:
   # Gira=>Jira, ncp/NCP/mcb/MCB=>MCP (2026-10-22): seen in the log; none is a word this
   # user means (NCP, MCB are acronyms they never use).
   # KBIS/KBiS/KBS=>K8s (2026-10-23): 8 of 25 logged K8s under r3 came out as these.
-  replacements: "Darker=>Docker, 收按=>提案, 錶單=>表單, 公藥=>公鑰, 私藥=>私鑰, Hardword=>hotwords, confiancize=>computer science, Tiki=>ticket, tiki=>ticket, TIKI=>ticket, Gira=>Jira, ncp=>MCP, NCP=>MCP, mcb=>MCP, MCB=>MCP, KBIS=>K8s, KBiS=>K8s, KBS=>K8s"
+  # repple/Ripple/ripple=>repo (2026-10-23). "report" is ALSO a frequent mis-hearing of
+  # repo (32 in the r3 log) but the user says report too, so it is left alone.
+  replacements: "Darker=>Docker, 收按=>提案, 錶單=>表單, 公藥=>公鑰, 私藥=>私鑰, Hardword=>hotwords, confiancize=>computer science, Tiki=>ticket, tiki=>ticket, TIKI=>ticket, Gira=>Jira, ncp=>MCP, NCP=>MCP, mcb=>MCP, MCB=>MCP, KBIS=>K8s, KBiS=>K8s, KBS=>K8s, repple=>repo, Repple=>repo, Ripple=>repo, ripple=>repo"
   # breeze-turbo-r3 repeats punctuation ("，，", "：：一直聽錯：：") and writes "！" at
   # 1.6-3.6x the reference rate (measured 2026-10-01). Both are fixed after decoding,
   # deterministically: a run of marks collapses to one (ellipses untouched), and "！"
