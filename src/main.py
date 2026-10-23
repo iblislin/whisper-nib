@@ -119,7 +119,9 @@ class WhisperWriterApp(QObject):
                 self.on_ipc_ready(sock)
 
     def on_ipc_ready(self, sock):
-        """One request is one line; anything but `open` is ignored."""
+        """One request is one line: `open`, or `toggle` (open, or close if already open,
+        so one window-manager key both summons and dismisses it). Anything else is
+        ignored."""
         if not sock.canReadLine():
             if sock.bytesAvailable() > 64:  # no newline in sight: not our client
                 sock.abort()
@@ -127,6 +129,11 @@ class WhisperWriterApp(QObject):
         line = bytes(sock.readLine()).decode('utf-8', errors='replace').strip()
         if line == 'open':
             self.open_correction_popup()
+        elif line == 'toggle':
+            if self.correction_popup.isVisible():
+                self.correction_popup.close()  # same as Esc: records and pastes nothing
+            else:
+                self.open_correction_popup()
         sock.disconnectFromServer()
 
     def open_correction_popup(self, prev=None):

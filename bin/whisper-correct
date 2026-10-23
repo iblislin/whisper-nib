@@ -1,5 +1,7 @@
 #!/home/user/venv/whisper-writer/bin/python
-"""Ask the running WhisperWriter to open its correction popup.
+"""Ask the running WhisperWriter to toggle (default) or open its correction popup.
+
+usage: whisper-correct [toggle|open]
 
 Meant to be bound to a key in the window manager. The popup records which window had
 focus when it opens, so run this from the key binding itself, not from a terminal the
@@ -31,7 +33,10 @@ def main():
     if not sock.waitForConnected(TIMEOUT_MS):
         print('whisper-correct: WhisperWriter is not running (no socket %s)' % ipc_name(), file=sys.stderr)
         return 1
-    sock.write(b'open\n')
+    # Default `toggle`, so the one window-manager key both opens and dismisses the popup;
+    # `whisper-correct open` only ever opens it.
+    command = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] in ('open', 'toggle') else 'toggle'
+    sock.write(command.encode() + b'\n')
     if not sock.waitForBytesWritten(TIMEOUT_MS):
         print('whisper-correct: could not send the request', file=sys.stderr)
         return 1

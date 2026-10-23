@@ -398,6 +398,17 @@ class IpcCase(unittest.TestCase):
         os.environ['WHISPERWRITER_IPC_NAME'] = self.name
         W = main.WhisperWriterApp
         opened = self.opened = []
+        closed = self.closed = []
+
+        class Popup:
+            visible = False
+
+            def isVisible(self):
+                return self.visible
+
+            def close(self):
+                closed.append(1)
+                self.visible = False
 
         class Host(QObject):
             start_ipc_server = W.start_ipc_server
@@ -408,17 +419,18 @@ class IpcCase(unittest.TestCase):
                 opened.append(prev)
 
         self.host = Host()
+        self.host.correction_popup = Popup()
         self.host.start_ipc_server()
 
     def tearDown(self):
         self.host.ipc_server.close()
         os.environ.pop('WHISPERWRITER_IPC_NAME', None)
 
-    def run_client(self, name=None):
+    def run_client(self, name=None, args=()):
         env = dict(os.environ, QT_QPA_PLATFORM='offscreen')
         if name:
             env['WHISPERWRITER_IPC_NAME'] = name
-        proc = subprocess.Popen([os.path.join(REPO, 'bin', 'whisper-correct')], env=env,
+        proc = subprocess.Popen([os.path.join(REPO, 'bin', 'whisper-correct'), *args], env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         deadline = time.time() + 10
         while proc.poll() is None and time.time() < deadline:
@@ -431,6 +443,18 @@ class IpcCase(unittest.TestCase):
         code, err = self.run_client()
         self.assertEqual((code, err), (0, ''))
         self.assertEqual(self.opened, [None])
+
+    def test_default_toggle_closes_an_open_popup(self):
+        self.host.correction_popup.visible = True
+        code, err = self.run_client()
+        self.assertEqual((code, err), (0, ''))
+        self.assertEqual((self.opened, self.closed), ([], [1]))
+
+    def test_explicit_open_never_closes(self):
+        self.host.correction_popup.visible = True
+        code, _ = self.run_client(args=('open',))
+        self.assertEqual(code, 0)
+        self.assertEqual((self.opened, self.closed), ([None], []))
 
     def test_client_without_server_exits_1(self):
         code, err = self.run_client(name=f'wwtest-nobody-{os.getpid()}')
