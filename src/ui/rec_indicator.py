@@ -25,6 +25,7 @@ STYLES = {
 }
 MARGIN = 12  # px below the screen's top edge
 ERROR_HIDE_MS = 3000  # an error is not always followed by 'idle', so hide it ourselves
+NOTICE_HIDE_MS = 3500  # long enough to read why a correction was only pasted
 
 
 class RecIndicator(QLabel):
@@ -55,6 +56,17 @@ class RecIndicator(QLabel):
             self.hide()
             return
         text, color = STYLES[status]
+        self._present(text, color)
+        if status == 'error':
+            self._hide_timer.start(ERROR_HIDE_MS)
+
+    def show_notice(self, text, color, hide_ms=NOTICE_HIDE_MS):
+        """Flash a one-off message in the badge (what a correction paste just did)."""
+        self._hide_timer.stop()
+        self._present(text, color)
+        self._hide_timer.start(hide_ms)
+
+    def _present(self, text, color):
         self.setText(text)
         self.setStyleSheet(
             f'QLabel {{ color: white; background: {color}; padding: 8px 20px; border-radius: 12px; }}')
@@ -65,5 +77,3 @@ class RecIndicator(QLabel):
         self.move(screen.center().x() - self.width() // 2, screen.top() + MARGIN)
         self.show()
         self.raise_()
-        if status == 'error':
-            self._hide_timer.start(ERROR_HIDE_MS)

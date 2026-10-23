@@ -3,11 +3,25 @@ import os
 import signal
 import sys
 import time
+from collections import namedtuple
 import pyperclip
 from pynput.keyboard import Controller as PynputController
 from pynput.keyboard import Key
 
+from last_paste import LastPaste
 from utils import ConfigManager
+
+# Milliseconds between the BackSpaces of a replace. 8 ms is xdotool's own neighbourhood
+# (its default is 12) and fast enough that a sentence goes in well under a second.
+BACKSPACE_DELAY_MS = 8
+
+# What typewrite() did. `replaced` is how many characters were BackSpaced away (0 for a
+# plain paste); `note` says why a requested replace was downgraded to a plain paste.
+PasteResult = namedtuple('PasteResult', 'pasted replaced note')
+
+# ReplaceRequest.guard is evaluated atomically right before the first BackSpace and returns
+# None to go ahead or the name of the guard that now forbids it.
+ReplaceRequest = namedtuple('ReplaceRequest', 'chars guard')
 
 # Seconds to wait after putting text on the clipboard before sending the paste
 # keystroke. pyperclip hands off to xclip, which forks a process that owns the X
@@ -105,6 +119,9 @@ class InputSimulator:
         self.input_method = ConfigManager.get_config_value('post_processing', 'input_method')
         self.dotool_process = None
         self.target_window_id = None
+        # What was pasted last, and whether it can still be replaced in place. Kept here
+        # because only this class knows when a paste actually went out.
+        self.last_paste = LastPaste()
 
         if self.input_method == 'pynput' or (self.input_method == 'clipboard' and sys.platform == 'win32'):
             self.keyboard = PynputController()
@@ -139,12 +156,19 @@ class InputSimulator:
             os.kill(self.dotool_process.pid, signal.SIGINT)
             self.dotool_process = None
 
-    def typewrite(self, text):
+    def typewrite(self, text, replace=None):
         """
         Simulate typing the given text with the specified interval between keystrokes.
 
         Args:
             text (str): The text to type.
+            replace (ReplaceRequest, optional): BackSpace over the previous paste first.
+                Honoured only by the clipboard method, and only if its guard still
+                passes at the last moment; otherwise this is a plain paste and the
+                returned PasteResult.note says why.
+
+        Returns:
+            PasteResult: whether anything was inserted, and whether it replaced text.
         """
         # A recording that was too short, or one the VAD filter emptied out, still
         # reaches here with nothing in it. Inserting nothing is not harmless for the
@@ -155,19 +179,23 @@ class InputSimulator:
         # out of nowhere. Nothing to insert means nothing to do.
         if not text.strip():
             ConfigManager.console_print('Nothing to insert; skipping.')
-            return
+            return PasteResult(False, 0, None)
 
         interval = ConfigManager.get_config_value('post_processing', 'writing_key_press_delay')
+        if self.input_method == 'clipboard':
+            return self._typewrite_clipboard(text, replace)
         if self.input_method == 'pynput':
             self._typewrite_pynput(text, interval)
         elif self.input_method == 'ydotool':
             self._typewrite_ydotool(text, interval)
         elif self.input_method == 'dotool':
             self._typewrite_dotool(text, interval)
-        elif self.input_method == 'clipboard':
-            self._typewrite_clipboard(text)
+        # Typed, not pasted: nothing is tracked for these, so nothing may stay armed.
+        self.last_paste.disarm(f'input_method {self.input_method} cannot be replaced')
+        note = f'input_method is {self.input_method}, not clipboard' if replace else None
+        return PasteResult(True, 0, note)
 
-    def _typewrite_clipboard(self, text):
+    def _typewrite_clipboard(self, text, replace=None):
         """
         Insert text by putting it on the clipboard and sending Ctrl+V via xdotool.
 
@@ -178,6 +206,10 @@ class InputSimulator:
 
         Args:
             text (str): The text to insert.
+            replace (ReplaceRequest, optional): see typewrite().
+
+        Returns:
+            PasteResult
         """
         # The clipboard may hold something that is not text — a screenshot is a PNG, and
         # pyperclip decodes whatever xclip returns as UTF-8, raising UnicodeDecodeError on
@@ -195,6 +227,22 @@ class InputSimulator:
         if target:
             _xdotool('windowactivate', '--sync', target)
             time.sleep(0.05)
+
+        # A replace sends BackSpaces, and BackSpaces go to whatever has focus. Pasting into
+        # the wrong window is a nuisance; deleting in it is a loss. So the focus is read
+        # back after the activation and the replace is given up unless it is the target.
+        replace_chars = 0
+        note = None
+        if replace:
+            if sys.platform == 'win32':
+                note = 'replace needs xdotool, which Windows lacks'
+            elif not target:
+                note = 'no target window is known'
+            elif active_window_id() != target:
+                note = 'the target window did not take focus'
+            else:
+                replace_chars = replace.chars
+
         paste_key = paste_key_for_window(target)
         ConfigManager.console_print(
             f'Pasting into window {target} (class {window_class(target) or "unknown"}) with {paste_key}.'
@@ -203,6 +251,8 @@ class InputSimulator:
         pyperclip.copy(text)
         time.sleep(CLIPBOARD_SETTLE_DELAY)
 
+        replaced = 0
+        sent = False
         if sys.platform == 'win32':
             # No xdotool on Windows. The paste is a Ctrl chord, which a Chinese IME
             # passes through, whereas pynput's per-character typing sends ASCII as real
@@ -211,14 +261,44 @@ class InputSimulator:
             with self.keyboard.pressed(Key.ctrl):
                 self.keyboard.press('v')
                 self.keyboard.release('v')
+            sent = True
+            self.last_paste.disarm('replace is not supported on Windows')
         else:
+            burst_failed = False
+            if replace_chars:
+                # The guard is re-checked inside synthetic(), atomically with starting the
+                # burst: a key typed since the caller's own check must still win.
+                with self.last_paste.synthetic(replace.guard) as refused:
+                    if refused is not None:
+                        note = f'the guard changed before the first BackSpace: {refused}'
+                    else:
+                        done = subprocess.run(
+                            ['xdotool', 'key', '--clearmodifiers', '--repeat', str(replace_chars),
+                             '--delay', str(BACKSPACE_DELAY_MS), 'BackSpace'],
+                            check=False,
+                        )
+                        if done.returncode == 0:
+                            replaced = replace_chars
+                        else:
+                            burst_failed = True
+                            note = 'the BackSpace burst failed part-way'
+
             # --clearmodifiers drops any modifier still physically held from the
             # activation hotkey, which would otherwise combine with the paste shortcut.
-            subprocess.run(['xdotool', 'key', '--clearmodifiers', paste_key], check=False)
+            # The paste is armed INSIDE the bracket: a key typed after it must disarm it,
+            # and once the bracket has closed only a real key can.
+            with self.last_paste.synthetic():
+                done = subprocess.run(['xdotool', 'key', '--clearmodifiers', paste_key], check=False)
+                sent = done.returncode == 0
+                if sent and not burst_failed:
+                    self.last_paste.arm(text, target)
+                else:
+                    self.last_paste.disarm('the paste did not go out cleanly')
 
         if previous_clipboard is not None:
             time.sleep(CLIPBOARD_RESTORE_DELAY)
             pyperclip.copy(previous_clipboard)
+        return PasteResult(sent, replaced, note)
 
     def _typewrite_pynput(self, text, interval):
         """

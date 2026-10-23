@@ -22,9 +22,11 @@ Two files are written, and the split matters:
 import json
 import os
 import subprocess
+import time
+from collections import namedtuple
 from datetime import datetime, timezone
 
-from PyQt5.QtCore import Qt, QTimer, pyqtSignal
+from PyQt5.QtCore import QEvent, Qt, QTimer, pyqtSignal
 from PyQt5.QtCore import QSize
 from PyQt5.QtGui import QCursor, QFont, QFontMetrics, QIcon, QPainter, QPixmap, QTextCursor
 from PyQt5.QtWidgets import (
@@ -54,6 +56,15 @@ PASTE_DELAY_MS = 150
 # Offset of the popup's top-left from the pointer: far enough in that the pointer is
 # unambiguously inside the window, near enough that it starts at the pointer.
 POINTER_INSET = 24
+# Keys and clicks that reach the key listener this soon after the popup lost the keyboard
+# (or hid) still count as the popup's: the listener sees the Enter that closed it a moment
+# after Qt has already hidden the window, and that Enter must not look like typing in the
+# target (see last_paste.py).
+IN_USE_GRACE_S = 0.25
+
+# What the owner needs to know about a submission beyond the text: `verified` is
+# Shift+Enter, `row` the selected row, `original` the selected entry's text as listed.
+Submission = namedtuple('Submission', 'verified row original')
 
 
 def recordings_dir():
@@ -288,6 +299,14 @@ class CorrectionPopup(QWidget):
         self._entries = []
         self._prev = None
         self._empty = False
+        # Set for the duration of a paste_requested emission (None otherwise); a slot reads
+        # it to learn whether this was Shift+Enter and which row. The signal itself keeps
+        # its two arguments so existing connections are unaffected.
+        self.submission = None
+        # Plain-Python mirror of "the popup has the keyboard", readable from the key
+        # listener's threads without touching Qt widgets there. See in_use().
+        self._has_keyboard = False
+        self._lost_keyboard_at = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 10, 10, 8)
@@ -328,7 +347,7 @@ class CorrectionPopup(QWidget):
         self.verify_button.setToolTip('只標註，不貼上、不關閉')
         self.verify_button.setFocusPolicy(Qt.NoFocus)  # same reason as the play button
         bottom.addWidget(self.verify_button)
-        self.hint = QLabel('Enter 貼上　Shift+Enter 確認並貼上　Esc 關閉')
+        self.hint = QLabel('Enter 貼上　Shift+Enter 確認並取代上次貼上　Esc 關閉')
         bottom.addWidget(self.hint, 1)
         layout.addLayout(bottom)
 
@@ -343,6 +362,40 @@ class CorrectionPopup(QWidget):
         # offscreen test platform and the user's X fonts; never fix the window smaller
         # than its content needs, or the bottom row is clipped.
         self.setFixedSize(POPUP_WIDTH, max(POPUP_HEIGHT, layout.minimumSize().height()))
+
+    # -- keyboard ownership ----------------------------------------------------
+
+    def _note_keyboard_state(self):
+        has = self.isVisible() and self.isActiveWindow()
+        if self._has_keyboard and not has:
+            self._lost_keyboard_at = time.monotonic()
+        self._has_keyboard = has
+
+    def changeEvent(self, event):
+        if event.type() == QEvent.ActivationChange:
+            self._note_keyboard_state()
+        super().changeEvent(event)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._note_keyboard_state()
+
+    def hideEvent(self, event):
+        # isVisible() is already False here, so the state computes as "not in use".
+        super().hideEvent(event)
+        self._note_keyboard_state()
+
+    def in_use(self):
+        """True while the popup holds the keyboard, and for IN_USE_GRACE_S after.
+
+        Thread-safe by construction: it reads two plain attributes. Visible-but-inactive
+        does NOT count: under a focus-follows-mouse window manager the popup can stay open
+        while the pointer, and so the keyboard, has gone to the window being dictated into.
+        """
+        if self._has_keyboard:
+            return True
+        lost = self._lost_keyboard_at
+        return lost is not None and time.monotonic() - lost < IN_USE_GRACE_S
 
     # -- opening ---------------------------------------------------------------
 
@@ -513,7 +566,15 @@ class CorrectionPopup(QWidget):
             print(f'correction popup: could not record the label: {e}')
         self.close()
         target = self._prev
-        QTimer.singleShot(PASTE_DELAY_MS, lambda: self.paste_requested.emit(new, target))
+        submission = Submission(verified, row, original)
+        QTimer.singleShot(PASTE_DELAY_MS, lambda: self._emit_paste(new, target, submission))
+
+    def _emit_paste(self, text, target, submission):
+        self.submission = submission
+        try:
+            self.paste_requested.emit(text, target)
+        finally:
+            self.submission = None
 
     def keyPressEvent(self, event):
         key = event.key()

@@ -1,3 +1,4 @@
+import threading
 from abc import ABC, abstractmethod
 from enum import Enum, auto
 from typing import Callable, Set
@@ -205,6 +206,13 @@ class InputBackend(ABC):
     This class defines the interface that all input backends must implement.
     """
 
+    # Whether this backend reports EVERY key press and mouse-button event (mapped or not)
+    # through `on_activity`. last_paste.py refuses to replace text unless it does.
+    reports_activity = False
+    # Set by KeyListener: on_activity(kind, key_code, is_press), kind 'key' or 'mouse',
+    # key_code a KeyCode or None for an unmapped key.
+    on_activity = None
+
     @classmethod
     @abstractmethod
     def is_available(cls) -> bool:
@@ -305,7 +313,9 @@ class KeyListener:
         self.key_chord = None
         self.callbacks = {
             "on_activate": [],
-            "on_deactivate": []
+            "on_deactivate": [],
+            # (kind, key_code, is_press, activation_active) for every key / mouse event.
+            "on_activity": [],
         }
         self.load_activation_keys()
         self.initialize_backends()
@@ -344,6 +354,7 @@ class KeyListener:
             raise RuntimeError("No supported input backend found")
         self.active_backend = self.backends[0]
         self.active_backend.on_input_event = self.on_input_event
+        self.active_backend.on_activity = self.on_activity
 
     def set_active_backend(self, backend_class):
         """Set a specific backend as active."""
@@ -353,6 +364,7 @@ class KeyListener:
                 self.stop()
             self.active_backend = new_backend
             self.active_backend.on_input_event = self.on_input_event
+            self.active_backend.on_activity = self.on_activity
             self.start()
         else:
             raise ValueError(f"Backend {backend_class.__name__} is not available")
@@ -421,6 +433,18 @@ class KeyListener:
             self._trigger_callbacks("on_activate")
         elif was_active and not is_active:
             self._trigger_callbacks("on_deactivate")
+
+    def on_activity(self, kind, key_code, is_press):
+        """
+        Forward a raw key / mouse event, mapped or not, to the "on_activity" callbacks.
+
+        Called by a backend AFTER it has fed the event to on_input_event, so the activation
+        chord is already updated: `activation_active` tells the callback that this event
+        belongs to a dictation hotkey (F13, ctrl+shift+space) rather than to the user typing.
+        """
+        activation_active = bool(self.key_chord and self.key_chord.is_active())
+        for callback in self.callbacks["on_activity"]:
+            callback(kind, key_code, is_press, activation_active)
 
     def add_callback(self, event: str, callback: Callable):
         """Add a callback function for a specific event."""
@@ -768,6 +792,8 @@ class PynputBackend(InputBackend):
     Input backend implementation using the pynput library.
     """
 
+    reports_activity = True
+
     @classmethod
     def is_available(cls) -> bool:
         """Check if pynput library is available."""
@@ -787,14 +813,22 @@ class PynputBackend(InputBackend):
 
     def start(self):
         """Start listening for keyboard and mouse events."""
-        # Stop any listeners from a previous start() first. on_transcription_complete()
+        # Stop the listeners from a previous start(). on_transcription_complete()
         # calls start() after every dictation without a stop(), and each pynput Xorg
         # listener holds two X11 connections, so every dictation used to orphan two
         # running listeners and leak four connections — until Xorg refused new clients
         # with "Maximum number of clients reached" (measured 2026-09-30: 473 sockets
         # after 117 dictations). Same fix as upstream savbell/whisper-writer PR #148,
-        # still unmerged. stop() is null-safe, so the first start() is unaffected.
-        self.stop()
+        # still unmerged.
+        #
+        # The old listeners are stopped only AFTER the new ones are listening. Stopping
+        # first left a gap of tens of milliseconds, straight after each paste, in which a
+        # keystroke went unseen -- and last_paste.py treats "no keystroke seen" as "the
+        # caret is still where the paste left it". For the moment both generations run,
+        # so an event reaches on_input_event twice; the chord and activity handling are
+        # idempotent for that (a press already in pressed_keys, on_activate only on a
+        # transition).
+        old_listeners = (self.keyboard_listener, self.mouse_listener)
         if self.keyboard is None or self.mouse is None:
             from pynput import keyboard, mouse
             self.keyboard = keyboard
@@ -810,6 +844,19 @@ class PynputBackend(InputBackend):
         )
         self.keyboard_listener.start()
         self.mouse_listener.start()
+        for listener in (self.keyboard_listener, self.mouse_listener):
+            self._wait_until_listening(listener)
+        for listener in old_listeners:
+            if listener:
+                listener.stop()
+
+    @staticmethod
+    def _wait_until_listening(listener, timeout=2.0):
+        """Block until pynput says the listener is connected, but never forever: wait()
+        has no timeout of its own and would hang the GUI thread if X refuses us."""
+        waiter = threading.Thread(target=listener.wait, daemon=True)
+        waiter.start()
+        waiter.join(timeout)
 
     def stop(self):
         """Stop listening for keyboard and mouse events."""
@@ -841,18 +888,33 @@ class PynputBackend(InputBackend):
         if key_code is not None:
             self.on_input_event((key_code, event_type))
 
+    def _report_activity(self, kind, key, is_press):
+        """Tell the activity callback about an event, whether or not we map the key."""
+        if self.on_activity is None:
+            return
+        # An exception escaping a pynput callback stops that listener for good, which here
+        # would silence the dictation hotkey. A failure of the replace feature's monitoring
+        # must never cost that, so it is reported and swallowed.
+        try:
+            self.on_activity(kind, self.key_map.get(key), is_press)
+        except Exception as e:
+            print(f'activity callback failed: {e!r}')
+
     def _on_keyboard_press(self, key):
         """Handle keyboard press events."""
         self._handle_key_event(key, True)
+        self._report_activity('key', key, True)
 
     def _on_keyboard_release(self, key):
         """Handle keyboard release events."""
         self._handle_key_event(key, False)
+        self._report_activity('key', key, False)
 
     def _on_mouse_click(self, x, y, button, pressed):
         """Handle mouse click events."""
         translated_event = self._translate_key_event((button, pressed))
         self.on_input_event(translated_event)
+        self._report_activity('mouse', button, pressed)
 
     def _create_key_map(self):
         """Create a mapping from pynput keys to our internal KeyCode enum."""

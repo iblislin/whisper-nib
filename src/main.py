@@ -16,6 +16,7 @@ from PyQt5.QtNetwork import QLocalServer
 from PyQt5.QtWidgets import QApplication, QSystemTrayIcon, QMenu, QAction, QMessageBox
 
 from correction_ipc import ipc_name
+from correction_paste import paste_correction
 from key_listener import KeyListener
 from result_thread import ResultThread
 from ui.main_window import MainWindow
@@ -64,6 +65,13 @@ class WhisperWriterApp(QObject):
         self.key_listener = KeyListener()
         self.key_listener.add_callback("on_activate", self.on_activation)
         self.key_listener.add_callback("on_deactivate", self.on_deactivation)
+        # Shift+Enter in the correction popup may replace the last paste in place, which is
+        # safe only while nothing has moved the caret; every key and click reaches the
+        # tracker through this callback (see last_paste.py).
+        last_paste = self.input_simulator.last_paste
+        last_paste.monitor_ok = lambda: bool(
+            getattr(self.key_listener.active_backend, 'reports_activity', False))
+        self.key_listener.add_callback("on_activity", last_paste.on_activity)
 
         model_options = ConfigManager.get_config_section('model_options')
         model_path = model_options.get('local', {}).get('model_path')
@@ -80,6 +88,7 @@ class WhisperWriterApp(QObject):
 
         self.correction_popup = CorrectionPopup()
         self.correction_popup.paste_requested.connect(self.paste_correction)
+        last_paste.popup_active = self.correction_popup.in_use
         self.start_ipc_server()
 
         self.create_tray_icon()
@@ -148,11 +157,23 @@ class WhisperWriterApp(QObject):
         self.open_correction_popup(self.input_simulator.target_window_id)
 
     def paste_correction(self, text, target):
-        """Insert corrected text where the dictation went, as a normal dictation would."""
-        self.input_simulator.target_window_id = target
-        if ConfigManager.get_config_value('post_processing', 'add_trailing_space'):
-            text += ' '
-        self.input_simulator.typewrite(text)
+        """Insert corrected text where the dictation went: Shift+Enter replaces the last
+        paste in place when that is provably safe, anything else pastes as a dictation."""
+        paste_correction(
+            self.input_simulator, text, target, self.correction_popup.submission,
+            ConfigManager.get_config_value('post_processing', 'add_trailing_space'),
+            self.announce_paste)
+
+    def announce_paste(self, kind, message):
+        """Say what a correction paste did. The popup has already closed, so the console,
+        the tray tooltip and the REC badge are the only places to say it."""
+        ConfigManager.console_print(message)
+        self.tray_icon.setToolTip(f'WhisperWriter — {message}')
+        if self.rec_indicator:
+            if kind == 'replaced':
+                self.rec_indicator.show_notice(f'↻ {message}', '#2e7d32')
+            else:
+                self.rec_indicator.show_notice(f'⎘ {message}', '#e65100')
 
     def create_tray_icon(self):
         """
