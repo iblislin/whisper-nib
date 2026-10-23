@@ -291,6 +291,9 @@ class WhisperWriterApp(QObject):
         When the transcription is complete, type the result and start listening for the activation key again.
         """
         self.input_simulator.typewrite(result)
+        # index.tsv already has the new line (logged before the result was emitted), so an
+        # open correction popup can show it now rather than on its next open.
+        self.correction_popup.refresh()
 
         if ConfigManager.get_config_value('misc', 'noise_on_completion'):
             if AudioPlayer is None:

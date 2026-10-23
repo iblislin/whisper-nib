@@ -185,6 +185,23 @@ class PopupCase(unittest.TestCase):
         heads = [self.popup.list.item(i).text().split('  ')[0] for i in range(5)]
         self.assertEqual(heads, ['✏️', '✅', '❌', '❔', cp.NO_STATUS])
 
+    def test_refresh_shows_a_new_dictation_and_keeps_selection_and_edit(self):
+        self.popup.open_popup()
+        self.popup.list.setCurrentRow(1)                 # WAV_NAMES[10]
+        self.popup.edit.setPlainText('編輯到一半')
+        with open(os.path.join(self.tmp, 'index.tsv'), 'a', encoding='utf-8') as f:
+            f.write('20261023-235959-999.wav\t1.00\t剛剛的新口述 \n')
+        self.popup.refresh()
+        self.assertTrue(self.popup.list.item(0).text().endswith('剛剛的新口述'))
+        self.assertEqual(self.popup.list.currentRow(), 2)  # same entry, one row down
+        self.assertEqual(self.popup._entries[2][0], WAV_NAMES[10])
+        self.assertEqual(self.popup.edit.toPlainText(), '編輯到一半')
+        self.assertEqual(self.popup.list.count(), cp.MAX_ENTRIES)
+
+    def test_refresh_when_hidden_does_nothing(self):
+        self.popup.refresh()
+        self.assertEqual(self.popup.list.count(), 0)
+
     def test_new_label_shows_on_next_open(self):
         self.popup.open_popup()
         QTest.keyClick(self.popup.edit, Qt.Key_Return, Qt.ShiftModifier)

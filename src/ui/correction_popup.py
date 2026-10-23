@@ -375,6 +375,38 @@ class CorrectionPopup(QWidget):
 
     # -- selection / playback --------------------------------------------------
 
+    def refresh(self):
+        """Re-read the recent dictations while the popup stays open (live update).
+
+        Called when a new transcription lands. The selected entry stays selected (it
+        shifts down a row) and its text box is left exactly as it is, so an edit in
+        progress is never overwritten; only if nothing was selected does the newest
+        entry get selected.
+        """
+        if not self.isVisible():
+            return
+        row = self.list.currentRow()
+        selected = self._entries[row][0] if 0 <= row < len(self._entries) else None
+        self._entries = read_recent()
+        statuses = label_statuses(wav for wav, _ in self._entries)
+        self.list.blockSignals(True)  # do not let a row change reset the text box
+        self.list.clear()
+        for wav, text in self._entries:
+            self.list.addItem(row_label(wav, display_text(text), statuses.get(wav)))
+        wavs = [wav for wav, _ in self._entries]
+        if selected in wavs:
+            self.list.setCurrentRow(wavs.index(selected))
+            self.list.blockSignals(False)
+        else:
+            self.list.blockSignals(False)
+            if self._entries:
+                self.list.setCurrentRow(0)
+        if self._empty and self._entries:
+            self._empty = False
+            self.empty_label.setVisible(False)
+            for widget in (self.list, self.edit, self.play_button, self.verify_button, self.hint):
+                widget.setVisible(True)
+
     def _on_row_changed(self, row):
         if 0 <= row < len(self._entries):
             # Replaces any edit in progress; switching entries starts that entry afresh.
