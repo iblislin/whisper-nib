@@ -418,7 +418,8 @@ def save_recording(audio_data, keep):
 
 def log_recording(name, seconds, text):
     """Append one line per transcription so a recording can be matched to how long it took."""
-    with open(os.path.join(RECORDINGS_DIR, 'index.tsv'), 'a', encoding='utf-8') as f:
+    # newline='\n': text mode on Windows would write \r\n, and the \r ended up in labels.
+    with open(os.path.join(RECORDINGS_DIR, 'index.tsv'), 'a', encoding='utf-8', newline='\n') as f:
         f.write(f"{name}\t{seconds:.2f}\t{text.replace(chr(9), ' ').replace(chr(10), ' ')}\n")
 
 

@@ -22,6 +22,7 @@ Two files are written, and the split matters:
 import json
 import os
 import subprocess
+import sys
 import time
 from collections import namedtuple
 from datetime import datetime, timezone
@@ -102,7 +103,8 @@ def read_recent(limit=MAX_ENTRIES):
         lines = lines[1:]  # the first line of a mid-file read is almost surely cut off
     entries = []
     for line in reversed(lines):
-        parts = line.split('\t', 2)
+        # Rows written on Windows before the writer forced '\n' end in '\r\n'.
+        parts = line.rstrip('\r').split('\t', 2)
         if len(parts) < 3 or not parts[0].endswith('.wav') or not parts[2].strip():
             continue
         entries.append((parts[0], parts[2]))
@@ -124,7 +126,8 @@ def display_text(indexed_text):
 # Drawn as the item's ICON, not prefixed to its text: emoji and a padding space have no
 # common width, so a text prefix misaligned the time column (user, 2026-10-23). The icon
 # slot has one fixed size, so every row's text starts at the same x.
-EMOJI_FONT = 'Noto Color Emoji'
+# Windows has no Noto Color Emoji; Segoe UI Emoji is its colour emoji font.
+EMOJI_FONT = 'Segoe UI Emoji' if sys.platform == 'win32' else 'Noto Color Emoji'
 STATUS_TEXT = {
     'edit': '✏️',
     'accept': '✅',
@@ -205,7 +208,7 @@ def append_jsonl(filename, row):
     """Open-append-close per row, so a crash never leaves a half-written buffer behind."""
     directory = recordings_dir()
     os.makedirs(directory, exist_ok=True)
-    with open(os.path.join(directory, filename), 'a', encoding='utf-8') as f:
+    with open(os.path.join(directory, filename), 'a', encoding='utf-8', newline='\n') as f:
         f.write(json.dumps(row, ensure_ascii=False) + '\n')
 
 
