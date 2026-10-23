@@ -381,6 +381,10 @@ class CorrectionPopup(QWidget):
         self.hint = QLabel('Enter 貼上　Shift+Enter 確認並取代上次貼上　Esc 關閉')
         bottom.addWidget(self.hint, 1)
         layout.addLayout(bottom)
+        # The bottom row uses the same font as the list and text boxes (user, 2026-10-23);
+        # the default was visibly smaller.
+        for widget in (self.play_button, self.verify_button, self.hint, self.empty_label):
+            widget.setFont(font)
 
         self.list.currentRowChanged.connect(self._on_row_changed)
         self.list.itemActivated.connect(lambda _item: self.submit())
