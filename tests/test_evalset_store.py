@@ -46,7 +46,8 @@ def make_rec_dir(root):
     lines = []
     for wav, dur in ROWS:
         write_wav(os.path.join(rec, wav), dur)
-        lines.append(f'{wav}\t{dur}\tsynthetic text for {wav}')
+        # Column 2 of the real index.tsv is transcription latency, never audio length.
+        lines.append(f'{wav}\t0.4\tsynthetic text for {wav}')
     lines.append(f'{MISSING}\t7.0\tgone')
     lines.append('garbage line without tabs')
     lines.append('')
@@ -104,7 +105,7 @@ class StoreTest(unittest.TestCase):
         for i in range(20):
             wav = f'20261102-000000-{i:03d}.wav'
             write_wav(os.path.join(self.rec, wav), 4.0)
-            lines.append(f'{wav}\t4.0\tx')
+            lines.append(f'{wav}\t0.4\tx')
         with open(os.path.join(self.rec, 'index.tsv'), 'a', encoding='utf-8') as f:
             f.write('\n'.join(lines) + '\n')
         q = store.listen_queue(self.rec)
@@ -117,7 +118,7 @@ class StoreTest(unittest.TestCase):
         for i in range(20):
             wav = f'20261102-000000-{i:03d}.wav'
             write_wav(os.path.join(self.rec, wav), 4.0)
-            lines.append(f'{wav}\t4.0\tx')
+            lines.append(f'{wav}\t0.4\tx')
         with open(os.path.join(self.rec, 'index.tsv'), 'a', encoding='utf-8') as f:
             f.write('\n'.join(lines) + '\n')
         store.save_clip(self.rec, kind='free', ref='x', source_wav=ROWS[2][0])
@@ -174,10 +175,137 @@ class StoreTest(unittest.TestCase):
         r = store.save_clip(self.rec, kind='read', ref='d', source_wav=None, audio=audio)
         self.assertEqual(store.eval_wavs(self.rec), {f['wav'], ROWS[2][0], r['wav']})
 
-    def test_eval_wavs_includes_skipped(self):
-        # A skipped clip is still excluded from the r4 data builder.
+    def test_eval_wavs_excludes_skipped(self):
+        # eval_wavs is saved clips only; a skipped source is excluded from the queue instead.
         store.skip_clip(self.rec, ROWS[3][0])
-        self.assertIn(ROWS[3][0], store.eval_wavs(self.rec))
+        self.assertNotIn(ROWS[3][0], store.eval_wavs(self.rec))
+        self.assertNotIn(ROWS[3][0], self.names())
+
+    def test_bucketing_follows_audio_not_index_column_2(self):
+        # Fixture column 2 is 0.4 for every row, yet the 45 s clip is long and the 15 s
+        # clip is mid: buckets come from the wav header.
+        q = dict(store.listen_queue(self.rec))
+        self.assertAlmostEqual(q[ROWS[4][0]], 45.0, places=2)
+        self.assertAlmostEqual(q[ROWS[3][0]], 15.0, places=2)
+        # Column 2 claims 99 s for a 4 s clip: it is still a short clip.
+        wav = '20261102-000000-900.wav'
+        write_wav(os.path.join(self.rec, wav), 4.0)
+        with open(os.path.join(self.rec, 'index.tsv'), 'a', encoding='utf-8') as f:
+            f.write(f'{wav}\t99.0\tx\n')
+        q = dict(store.listen_queue(self.rec))
+        self.assertAlmostEqual(q[wav], 4.0, places=2)
+
+    def test_unreadable_wav_header_is_skipped(self):
+        bad = '20261102-000000-901.wav'
+        with open(os.path.join(self.rec, bad), 'wb') as f:
+            f.write(b'not a wav at all')
+        with open(os.path.join(self.rec, 'index.tsv'), 'a', encoding='utf-8') as f:
+            f.write(f'{bad}\t20.0\tx\n')
+        names = self.names()
+        self.assertNotIn(bad, names)
+        self.assertEqual(len(names), 3)
+
+    def test_corrupt_source_leaves_nothing_behind(self):
+        bad = '20261102-000000-902.wav'
+        with open(os.path.join(self.rec, bad), 'wb') as f:
+            f.write(b'not a wav at all')
+        with self.assertRaises(Exception):
+            store.save_clip(self.rec, kind='free', ref='x', source_wav=bad)
+        d = os.path.join(self.rec, 'evalset')
+        left = [n for n in os.listdir(d) if n.endswith('.wav')] if os.path.isdir(d) else []
+        self.assertEqual(left, [])
+        self.assertEqual(store.eval_wavs(self.rec), set())
+
+    def test_existing_dst_is_never_clobbered(self):
+        d = store.ensure_dir(self.rec)
+        squatter = os.path.join(d, 'free-001.wav')
+        with open(squatter, 'wb') as f:
+            f.write(b'precious')
+        src = os.path.join(self.rec, ROWS[2][0])
+        with open(src, 'rb') as f:
+            before = f.read()
+        rec = store.save_clip(self.rec, kind='free', ref='x', source_wav=ROWS[2][0])
+        self.assertEqual(rec['id'], 'free-002')
+        with open(squatter, 'rb') as f:
+            self.assertEqual(f.read(), b'precious')
+        with open(src, 'rb') as f:
+            self.assertEqual(f.read(), before)
+
+    def test_existing_dst_is_never_clobbered_for_read(self):
+        d = store.ensure_dir(self.rec)
+        squatter = os.path.join(d, 'read-001.wav')
+        with open(squatter, 'wb') as f:
+            f.write(b'precious')
+        rec = store.save_clip(self.rec, kind='read', ref='x', source_wav=None,
+                              audio=np.zeros(1600, dtype=np.int16))
+        self.assertEqual(rec['id'], 'read-002')
+        with open(squatter, 'rb') as f:
+            self.assertEqual(f.read(), b'precious')
+
+    def test_failed_record_append_unlinks_the_link(self):
+        src = os.path.join(self.rec, ROWS[2][0])
+        orig = store._append
+
+        def boom(*a, **k):
+            raise OSError('disk full')
+        store._append = boom
+        try:
+            with self.assertRaises(OSError):
+                store.save_clip(self.rec, kind='free', ref='x', source_wav=ROWS[2][0])
+        finally:
+            store._append = orig
+        d = os.path.join(self.rec, 'evalset')
+        self.assertEqual([n for n in os.listdir(d) if n.endswith('.wav')], [])
+        self.assertTrue(os.path.isfile(src))
+
+    def test_queue_order_survives_candidate_set_changes(self):
+        names = []
+        for i in range(30):
+            wav = f'20261103-000000-{i:03d}.wav'
+            write_wav(os.path.join(self.rec, wav), 4.0)
+            names.append(wav)
+        with open(os.path.join(self.rec, 'index.tsv'), 'a', encoding='utf-8') as f:
+            f.write(''.join(f'{w}\t0.4\tx\n' for w in names))
+
+        def short(q):
+            return [w for w, d in q if 3 <= d < 10]
+
+        before = short(store.listen_queue(self.rec))
+        self.assertEqual(len(before), 15)
+        removed, saved = before[2], before[5]
+        os.unlink(os.path.join(self.rec, removed))
+        store.save_clip(self.rec, kind='free', ref='x', source_wav=saved)
+        fresh = '20261103-000000-999.wav'
+        write_wav(os.path.join(self.rec, fresh), 4.0)
+        with open(os.path.join(self.rec, 'index.tsv'), 'a', encoding='utf-8') as f:
+            f.write(f'{fresh}\t0.4\tx\n')
+        after = short(store.listen_queue(self.rec))
+        gone = {removed, saved}
+        survivors = [w for w in after if w in before and w not in gone]
+        self.assertGreaterEqual(len(survivors), 8)
+        self.assertEqual(survivors, [w for w in before if w in set(survivors)])
+
+    def test_truncated_multibyte_tail_does_not_break_readers(self):
+        store.save_clip(self.rec, kind='free', ref='x', source_wav=ROWS[2][0])
+        tail = b'{"wav": "\xe4\xb8'   # a multi-byte character cut in half
+        with open(os.path.join(self.rec, 'corrections.jsonl'), 'ab') as f:
+            f.write(tail)
+        with open(os.path.join(self.rec, 'evalset', 'evalset.jsonl'), 'ab') as f:
+            f.write(tail)
+        self.assertEqual(store.labelled_wavs(self.rec), {LABELLED})
+        self.assertIn(ROWS[2][0], store.eval_wavs(self.rec))
+        self.assertEqual(store.progress(self.rec)['free'], 1)
+        self.assertEqual(store.saved_script_lines(self.rec), set())
+        self.assertEqual(sorted(self.names()), sorted([ROWS[3][0], ROWS[4][0]]))
+
+    def test_append_after_unterminated_tail_keeps_the_new_record(self):
+        store.skip_clip(self.rec, ROWS[3][0])
+        with open(os.path.join(self.rec, 'evalset', 'evalset.jsonl'), 'ab') as f:
+            f.write(b'{"wav": "\xe4\xb8')
+        store.skip_clip(self.rec, ROWS[4][0])
+        names = self.names()
+        self.assertNotIn(ROWS[3][0], names)
+        self.assertNotIn(ROWS[4][0], names)
 
     def test_progress(self):
         audio = np.zeros(1600, dtype=np.int16)

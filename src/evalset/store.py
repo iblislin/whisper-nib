@@ -11,10 +11,9 @@ duration), never the recognised text, so the person labelling a clip cannot be a
 what the model heard. Candidates exclude clips already labelled in ``corrections.jsonl`` so
 the eval set stays disjoint from the training data.
 """
+import hashlib
 import json
 import os
-import random
-import shutil
 import time
 
 import numpy as np
@@ -48,7 +47,9 @@ def _jsonl_path(rec_dir):
 def _read_jsonl(path):
     """Yield dicts from a JSONL file; a missing file or malformed line is skipped."""
     try:
-        f = open(path, encoding='utf-8')
+        # errors='replace': a record cut off mid multi-byte character (a crash while the
+        # service was appending) must not make every reader raise UnicodeDecodeError.
+        f = open(path, encoding='utf-8', errors='replace')
     except OSError:
         return
     with f:
@@ -79,18 +80,32 @@ def labelled_wavs(rec_dir):
 
 
 def eval_wavs(rec_dir):
-    """Every ``wav`` and ``source_wav`` in the eval set, plus skipped sources."""
+    """Every ``wav`` and ``source_wav`` of the saved clips (skip markers excluded)."""
     out = set()
     for obj in _eval_rows(rec_dir):
-        for key in ('wav', 'source_wav', 'skipped'):
+        for key in ('wav', 'source_wav'):
             val = obj.get(key)
             if isinstance(val, str) and val:
                 out.add(val)
     return out
 
 
-def _index_rows(rec_dir):
-    """Yield (wav, duration) from index.tsv without ever holding the text column."""
+def _skipped_wavs(rec_dir):
+    out = set()
+    for obj in _eval_rows(rec_dir):
+        val = obj.get('skipped')
+        if isinstance(val, str) and val:
+            out.add(val)
+    return out
+
+
+def _index_wavs(rec_dir):
+    """Yield wav names from index.tsv.
+
+    Column 2 of index.tsv is transcription latency, not audio length, so it is ignored
+    here; durations come from the wav header. Column 3 (the text) is cut off by the split
+    and never held.
+    """
     try:
         f = open(os.path.join(rec_dir, 'index.tsv'), encoding='utf-8', errors='replace')
     except OSError:
@@ -98,15 +113,16 @@ def _index_rows(rec_dir):
     with f:
         for line in f:
             parts = line.rstrip('\n').split('\t', 2)[:2]
-            if len(parts) != 2:
-                continue
-            wav, dur = parts
-            try:
-                duration = float(dur)
-            except ValueError:
-                continue
-            if wav:
-                yield wav, duration
+            if len(parts) == 2 and parts[0]:
+                yield parts[0]
+
+
+def _wav_duration(path):
+    """Duration in seconds from the wav header, or None if it cannot be read."""
+    try:
+        return sf.info(path).duration
+    except (RuntimeError, OSError):
+        return None
 
 
 def saved_script_lines(rec_dir):
@@ -137,31 +153,36 @@ def progress(rec_dir):
 def listen_queue(rec_dir, seed=20261126):
     """(wav, duration) pairs in presentation order.
 
-    Per bucket: candidates are index rows whose wav exists, is not labelled and is not
-    already in the eval set (saved or skipped). Sorted before shuffling so the order does
-    not depend on index.tsv ordering quirks, shuffled with ``random.Random(seed)``, cut to
-    the bucket's remaining quota, then buckets are interleaved round-robin.
+    Per bucket: candidates are index rows whose wav exists with a readable header, is not
+    labelled and is not already in the eval set (saved or skipped). Each clip gets a
+    stable key ``sha256(f'{seed}:{wav}')`` that depends on that clip alone, so the order
+    survives the candidate set changing between calls (the live service adds and prunes
+    recordings constantly). Candidates are sorted by key, cut to the bucket's remaining
+    quota, then buckets are interleaved round-robin.
     """
-    excluded = labelled_wavs(rec_dir) | eval_wavs(rec_dir)
+    excluded = labelled_wavs(rec_dir) | eval_wavs(rec_dir) | _skipped_wavs(rec_dir)
     cands = {b: [] for b in _BUCKETS}
     seen = set()
-    for wav, duration in _index_rows(rec_dir):
+    for wav in _index_wavs(rec_dir):
         if wav in excluded or wav in seen:
+            continue
+        seen.add(wav)
+        path = os.path.join(rec_dir, wav)
+        if not os.path.isfile(path):
+            continue
+        duration = _wav_duration(path)
+        if duration is None:
             continue
         bucket = _bucket(duration)
         if bucket is None:
             continue
-        if not os.path.isfile(os.path.join(rec_dir, wav)):
-            continue
-        seen.add(wav)
         cands[bucket].append((wav, duration))
 
     done = progress(rec_dir)
-    rng = random.Random(seed)
     picked = []
     for b in _BUCKETS:
-        items = sorted(cands[b])
-        rng.shuffle(items)
+        items = sorted(cands[b], key=lambda it: hashlib.sha256(
+            f'{seed}:{it[0]}'.encode()).digest())
         picked.append(items[:max(0, QUOTA[b] - done[b])])
 
     out = []
@@ -182,14 +203,26 @@ def ensure_dir(rec_dir):
 
 def _append(rec_dir, obj):
     path = _jsonl_path(rec_dir)
+    prefix = ''
+    try:
+        with open(path, 'rb') as f:
+            f.seek(0, os.SEEK_END)
+            if f.tell():
+                f.seek(-1, os.SEEK_END)
+                if f.read(1) != b'\n':
+                    # A torn tail from an interrupted write: end that line first so this
+                    # record does not get glued onto it and lost with it.
+                    prefix = '\n'
+    except OSError:
+        pass
     with open(path, 'a', encoding='utf-8') as f:
-        f.write(json.dumps(obj, ensure_ascii=False) + '\n')
+        f.write(prefix + json.dumps(obj, ensure_ascii=False) + '\n')
         f.flush()
         os.fsync(f.fileno())
     os.chmod(path, 0o600)
 
 
-def _next_id(rec_dir, kind):
+def _next_number(rec_dir, kind):
     prefix = kind + '-'
     top = 0
     for obj in _eval_rows(rec_dir):
@@ -199,58 +232,83 @@ def _next_id(rec_dir, kind):
                 top = max(top, int(rid[len(prefix):]))
             except ValueError:
                 pass
-    return f'{kind}-{top + 1:03d}'
+    return top + 1
 
 
 def save_clip(rec_dir, *, kind, ref, source_wav, audio=None, sample_rate=16000,
               script_line=None):
     """Save one labelled clip into the eval set and append its record.
 
-    kind ``free``: hard-link ``source_wav`` (a name in ``rec_dir``) into evalset/.
+    kind ``free``: hard-link ``source_wav`` (a name in ``rec_dir``) into evalset/. The
+    original recording is never copied and never opened for writing: a hard link shares
+    the inode, so a failing link raises instead of falling back to a copy.
     kind ``read``: write ``audio`` (int16 ndarray) as a new wav.
     ``script_line`` (read-aloud mode) is stored as-is; null for free clips.
+
+    The id is allocated by exclusive create, so an existing file in evalset/ is never
+    overwritten; if anything fails after the file appears, it is removed again.
     """
     if kind not in ('free', 'read'):
         raise ValueError(f'unknown kind: {kind!r}')
     if not isinstance(ref, str) or not ref.strip():
         raise ValueError('ref must be non-empty text')
 
-    d = ensure_dir(rec_dir)
-    clip_id = _next_id(rec_dir, kind)
-    dst_name = f'{clip_id}.wav'
-    dst = os.path.join(d, dst_name)
-
     if kind == 'free':
         if not source_wav or os.path.basename(source_wav) != source_wav:
             raise ValueError('source_wav must be a bare file name')
         src = os.path.join(rec_dir, source_wav)
-        try:
-            os.link(src, dst)
-        except OSError:
-            shutil.copy2(src, dst)
-        duration = sf.info(dst).duration
+        # Read the duration from the original BEFORE linking, so a corrupt or missing
+        # source raises with nothing created.
+        duration = sf.info(src).duration
     else:
         if audio is None:
             raise ValueError('audio is required for kind "read"')
         audio = np.asarray(audio)
         if audio.dtype != np.int16:
             raise ValueError('audio must be an int16 array')
-        sf.write(dst, audio, sample_rate, subtype='PCM_16')
         duration = len(audio) / float(sample_rate)
         source_wav = None
-    os.chmod(dst, 0o600)
 
-    record = {
-        'id': clip_id,
-        'kind': kind,
-        'wav': dst_name,
-        'source_wav': source_wav,
-        'duration': round(float(duration), 3),
-        'ref': ref,
-        'script_line': script_line,
-        'created': time.strftime('%Y-%m-%dT%H:%M:%S%z'),
-    }
-    _append(rec_dir, record)
+    d = ensure_dir(rec_dir)
+    n = _next_number(rec_dir, kind)
+    for _ in range(10000):
+        clip_id = f'{kind}-{n:03d}'
+        dst_name = f'{clip_id}.wav'
+        dst = os.path.join(d, dst_name)
+        try:
+            if kind == 'free':
+                os.link(src, dst)
+            else:
+                fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                try:
+                    with os.fdopen(fd, 'wb') as f:
+                        sf.write(f, audio, sample_rate, format='WAV', subtype='PCM_16')
+                except BaseException:
+                    os.unlink(dst)
+                    raise
+        except FileExistsError:
+            n += 1
+            continue
+        break
+    else:
+        raise OSError('could not allocate a free id in evalset/')
+
+    try:
+        os.chmod(dst, 0o600)
+        record = {
+            'id': clip_id,
+            'kind': kind,
+            'wav': dst_name,
+            'source_wav': source_wav,
+            'duration': round(float(duration), 3),
+            'ref': ref,
+            'script_line': script_line,
+            'created': time.strftime('%Y-%m-%dT%H:%M:%S%z'),
+        }
+        _append(rec_dir, record)
+    except BaseException:
+        os.unlink(dst)
+        raise
     return record
 
 
