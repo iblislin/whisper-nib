@@ -1,0 +1,22 @@
+#!/home/user/venv/whisper-writer/bin/python
+"""Score WhisperWriter profiles on the eval set and print a table of numbers.
+
+    whisper-evalset-score breeze-turbo-r32 breeze-turbo-r4    one row group per profile
+    whisper-evalset-score none                                the base config
+
+Each profile runs in its own subprocess so its model is freed afterwards. Needs ~2.5 GB of
+free VRAM: with the live service holding its model, stop it first
+(systemctl --user stop whisperwriter.service); this tool never does. Output is numbers
+only, never a transcript or a reference. Hypotheses go to <recordings>/evalset/runs/.
+"""
+import os
+import sys
+
+# realpath: the launcher may be reached through a symlink in ~/bin.
+REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+
+from evalset.score import main
+
+if __name__ == '__main__':
+    sys.exit(main())

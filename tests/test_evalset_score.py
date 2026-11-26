@@ -1,0 +1,268 @@
+"""
+Tests for the eval-set scorer.
+
+Run:  ~/venv/whisper-writer/bin/python tests/test_evalset_score.py -v
+
+Every test builds a synthetic recordings dir under a TemporaryDirectory, so the real
+recordings/ (the user's voice and dictation) is never read or written, and no real model
+is ever loaded: the worker loop runs against a fake model.
+"""
+import contextlib
+import io
+import json
+import os
+import stat
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+import numpy as np
+import soundfile as sf
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+
+from evalset import score, store
+
+SR = 16000
+MARKER = 'ZQXJ-PRIVATE-MARKER'
+
+FREE = {'id': 'free-001', 'kind': 'free', 'wav': 'free-001.wav',
+        'source_wav': 'a.wav', 'duration': 4.0, 'ref': '你好世界',
+        'script_line': None, 'created': 't'}
+READ = {'id': 'read-001', 'kind': 'read', 'wav': 'read-001.wav',
+        'source_wav': None, 'duration': 5.0, 'ref': 'glab和snippet很好',
+        'script_line': 3, 'created': 't'}
+HYPS = {'free-001': '你好世', 'read-001': 'glab和很好'}
+
+
+def write_records(rec, records):
+    d = store.ensure_dir(rec)
+    with open(os.path.join(d, 'evalset.jsonl'), 'w', encoding='utf-8') as f:
+        for r in records:
+            f.write(json.dumps(r, ensure_ascii=False) + '\n')
+    return d
+
+
+def write_wav(path, seconds=1.0):
+    sf.write(path, np.zeros(int(SR * seconds), dtype=np.int16), SR, subtype='PCM_16')
+
+
+def make_repo(root, hotwords=None):
+    """A fake config repo: src/config.yaml with hotwords, one profile, and a terms file."""
+    repo = os.path.join(root, 'repo')
+    os.makedirs(os.path.join(repo, 'src'))
+    os.makedirs(os.path.join(repo, 'profiles'))
+    cfg = 'model_options:\n  common:\n    hotwords: ' + json.dumps(hotwords) + '\n'
+    with open(os.path.join(repo, 'src', 'config.yaml'), 'w', encoding='utf-8') as f:
+        f.write(cfg)
+    with open(os.path.join(repo, 'profiles', 'p1.yaml'), 'w', encoding='utf-8') as f:
+        f.write('model_options:\n  local:\n    model_path: /nonexistent\n')
+    terms = os.path.join(root, 'terms.txt')
+    with open(terms, 'w', encoding='utf-8') as f:
+        f.write('glab\nsnippet\n')
+    return repo, terms
+
+
+class ScoreRecordsTest(unittest.TestCase):
+    def test_score_records_aggregates(self):
+        res = score.score_records([FREE, READ], HYPS, ['glab', 'snippet'])
+        self.assertEqual(set(res), {'free', 'read', 'all'})
+        # free: 1 edit over 4 chars; no term occurs in the reference
+        self.assertEqual(res['free']['clips'], 1)
+        self.assertAlmostEqual(res['free']['cer'], 1 / 4)
+        self.assertIsNone(res['free']['term_recall'])
+        # read: "snippet" (7 chars) deleted from a 14-char reference; glab hit, snippet missed
+        self.assertEqual(res['read']['clips'], 1)
+        self.assertAlmostEqual(res['read']['cer'], 7 / 14)
+        self.assertAlmostEqual(res['read']['term_recall'], 1 / 2)
+        # all: sums, not a mean of means
+        self.assertEqual(res['all']['clips'], 2)
+        self.assertAlmostEqual(res['all']['cer'], 8 / 18)
+        self.assertAlmostEqual(res['all']['term_recall'], 1 / 2)
+        for kind in res.values():
+            self.assertEqual(kind['fffd'], 0)
+            self.assertEqual(kind['loops'], 0)
+
+    def test_defects_are_counted_per_kind(self):
+        hyps = {'free-001': '你好世界�', 'read-001': 'abcd' * 5}
+        res = score.score_records([FREE, READ], hyps, [])
+        self.assertEqual((res['free']['fffd'], res['free']['loops']), (1, 0))
+        self.assertEqual((res['read']['fffd'], res['read']['loops']), (0, 1))
+        self.assertEqual((res['all']['fffd'], res['all']['loops']), (1, 1))
+
+    def test_record_without_hypothesis_is_not_counted(self):
+        res = score.score_records([FREE, READ], {'free-001': '你好世界'}, [])
+        self.assertEqual(res['all']['clips'], 1)
+        self.assertEqual(res['read']['clips'], 0)
+        self.assertIsNone(res['read']['cer'])
+        self.assertAlmostEqual(res['free']['cer'], 0.0)
+
+    def test_empty_input(self):
+        res = score.score_records([], {}, ['glab'])
+        self.assertEqual(res['all']['clips'], 0)
+        self.assertIsNone(res['all']['cer'])
+        self.assertIsNone(res['all']['term_recall'])
+
+
+class OutputTest(unittest.TestCase):
+    def test_output_has_no_text(self):
+        recs = [dict(FREE, ref=MARKER + ' 你好'), dict(READ, ref='glab ' + MARKER)]
+        hyps = {'free-001': MARKER + ' 你好', 'read-001': 'glab ' + MARKER}
+        res = score.score_records(recs, hyps, [MARKER])
+        buf = io.StringIO()
+        score.print_table({'p1': res}, file=buf)
+        out = buf.getvalue()
+        self.assertNotIn(MARKER, out)
+        self.assertIn('p1', out)
+
+    def test_table_prints_na_for_missing_numbers(self):
+        res = score.score_records([FREE], {'free-001': '你好世'}, [])
+        buf = io.StringIO()
+        score.print_table({'p1': res}, file=buf)
+        self.assertIn('n/a', buf.getvalue())
+
+    def test_main_prints_numbers_only(self):
+        with tempfile.TemporaryDirectory() as root:
+            repo, terms = make_repo(root)
+            rec = os.path.join(root, 'rec')
+            write_records(rec, [dict(FREE, ref=MARKER), dict(READ, ref=MARKER)])
+
+            def fake_worker(profile, rec_dir, repo_dir, out_path):
+                with open(out_path, 'w', encoding='utf-8') as f:
+                    for cid in ('free-001', 'read-001'):
+                        f.write(json.dumps({'id': cid, 'hyp': MARKER}) + '\n')
+
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch.object(score, 'free_vram_mib', return_value=8000), \
+                    mock.patch.object(score, 'run_worker', side_effect=fake_worker), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = score.main(['--recordings-dir', rec, '--repo', repo,
+                                   '--terms', terms, 'p1'])
+            self.assertEqual(code, 0)
+            self.assertNotIn(MARKER, out.getvalue() + err.getvalue())
+            self.assertIn('2', out.getvalue())
+            runs = os.path.join(rec, 'evalset', 'runs')
+            files = os.listdir(runs)
+            self.assertEqual(len(files), 1)
+            self.assertTrue(files[0].startswith('p1-') and files[0].endswith('.jsonl'))
+
+
+class TermsTest(unittest.TestCase):
+    def test_terms_merge_file_and_hotwords_without_duplicates(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, 'terms.txt')
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write('glab\n\nGitLab\n  snippet  \n')
+            merged = score.build_terms(path, 'GLAB, K8s, gitlab ,, MCP,snippet')
+            self.assertEqual(merged, ['glab', 'GitLab', 'snippet', 'K8s', 'MCP'])
+
+    def test_terms_without_file_or_hotwords(self):
+        self.assertEqual(score.build_terms('/nonexistent/terms.txt', None), [])
+        self.assertEqual(score.build_terms('/nonexistent/terms.txt', 'a, b'), ['a', 'b'])
+
+    def test_profile_hotwords_overlay_wins_over_base(self):
+        with tempfile.TemporaryDirectory() as root:
+            repo, _ = make_repo(root, hotwords='base one, base two')
+            self.assertEqual(score.profile_hotwords(repo, 'none'), 'base one, base two')
+            self.assertEqual(score.profile_hotwords(repo, 'p1'), 'base one, base two')
+            with open(os.path.join(repo, 'profiles', 'p2.yaml'), 'w') as f:
+                f.write('model_options:\n  common:\n    hotwords: from profile\n')
+            self.assertEqual(score.profile_hotwords(repo, 'p2'), 'from profile')
+
+
+class EmptyEvalsetTest(unittest.TestCase):
+    def test_empty_evalset_prints_zero_clips_and_loads_no_model(self):
+        import transcription
+        with tempfile.TemporaryDirectory() as root:
+            repo, terms = make_repo(root)
+            rec = os.path.join(root, 'rec')
+            os.makedirs(rec)
+            out = io.StringIO()
+            with mock.patch.object(transcription, 'create_local_model',
+                                   side_effect=AssertionError('model loaded')), \
+                    mock.patch.object(score, 'run_worker',
+                                      side_effect=AssertionError('worker launched')), \
+                    mock.patch.object(score, 'free_vram_mib',
+                                      side_effect=AssertionError('vram queried')), \
+                    contextlib.redirect_stdout(out):
+                code = score.main(['--recordings-dir', rec, '--repo', repo,
+                                   '--terms', terms, 'p1'])
+            self.assertEqual(code, 0)
+            self.assertIn('0 clips', out.getvalue())
+            # nothing is created in a recordings dir that had no eval set
+            self.assertEqual(os.listdir(rec), [])
+
+    def test_unknown_profile_is_an_error(self):
+        with tempfile.TemporaryDirectory() as root:
+            repo, terms = make_repo(root)
+            rec = os.path.join(root, 'rec')
+            os.makedirs(rec)
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                code = score.main(['--recordings-dir', rec, '--repo', repo,
+                                   '--terms', terms, 'no-such-profile'])
+            self.assertEqual(code, 1)
+            self.assertIn('no-such-profile', err.getvalue())
+
+    def test_low_vram_exits_2_without_loading(self):
+        with tempfile.TemporaryDirectory() as root:
+            repo, terms = make_repo(root)
+            rec = os.path.join(root, 'rec')
+            write_records(rec, [FREE])
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch.object(score, 'free_vram_mib', return_value=1000), \
+                    mock.patch.object(score, 'run_worker',
+                                      side_effect=AssertionError('worker launched')), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = score.main(['--recordings-dir', rec, '--repo', repo,
+                                   '--terms', terms, 'p1'])
+            self.assertEqual(code, 2)
+            self.assertIn('systemctl --user stop whisperwriter.service',
+                          out.getvalue() + err.getvalue())
+
+
+class WorkerTest(unittest.TestCase):
+    def test_worker_never_calls_transcribe_and_writes_private_run_file(self):
+        import transcription
+        with tempfile.TemporaryDirectory() as root:
+            rec = os.path.join(root, 'rec')
+            d = write_records(rec, [FREE])
+            write_wav(os.path.join(d, FREE['wav']))
+            out_path = os.path.join(root, 'run.jsonl')
+            seen = []
+
+            def fake_local(audio, model):
+                seen.append((audio.dtype, model))
+                return 'raw hypothesis '
+
+            with mock.patch.object(transcription, 'transcribe',
+                                   side_effect=AssertionError('transcribe() saves a recording')), \
+                    mock.patch.object(transcription, 'transcribe_local', side_effect=fake_local), \
+                    mock.patch.object(transcription, 'post_process_transcription',
+                                      side_effect=lambda t: t.strip().upper()):
+                n = score.transcribe_clips(rec, [FREE], 'FAKE-MODEL', out_path)
+            self.assertEqual(n, 1)
+            self.assertEqual(seen, [(np.dtype('int16'), 'FAKE-MODEL')])
+            with open(out_path, encoding='utf-8') as f:
+                rows = [json.loads(line) for line in f]
+            self.assertEqual(rows, [{'id': 'free-001', 'hyp': 'RAW HYPOTHESIS'}])
+            self.assertEqual(stat.S_IMODE(os.stat(out_path).st_mode), 0o600)
+            # the recordings dir gained no new wav and no index.tsv
+            self.assertEqual(sorted(os.listdir(rec)), ['evalset'])
+            self.assertEqual(os.listdir(d).count('index.tsv'), 0)
+
+    def test_run_files_live_in_a_private_runs_dir(self):
+        with tempfile.TemporaryDirectory() as root:
+            rec = os.path.join(root, 'rec')
+            write_records(rec, [FREE])
+            path = score.new_run_path(rec, 'p1')
+            runs = os.path.dirname(path)
+            self.assertEqual(runs, os.path.join(rec, 'evalset', 'runs'))
+            self.assertEqual(stat.S_IMODE(os.stat(runs).st_mode), 0o700)
+            self.assertRegex(os.path.basename(path), r'^p1-\d{8}-\d{6}\.jsonl$')
+
+
+if __name__ == '__main__':
+    unittest.main()
