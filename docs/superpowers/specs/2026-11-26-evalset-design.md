@@ -21,7 +21,7 @@ a model's output**.
 - **A. Standalone Qt recorder** — record fresh clips, type the reference. Clean, but
   free dictation "for the sake of recording" is less natural.
 - **B. Blind listening to existing recordings** — every dictation is already saved
-  (`recordings/index.tsv`: `wav`, `duration`, `text`); play an unlabelled one and
+  (`recordings/index.tsv`: `wav`, transcription latency in seconds, `text`); play an unlabelled one and
   type what was said, transcript hidden. Most realistic.
 - **C. Eval mode inside WhisperWriter** — rejected: modifies the live service and
   blocks real dictation while on.
@@ -38,7 +38,8 @@ Two modes, chosen at start:
 1. **Listen** (free dictation, target 35)
    - Sampler picks from `index.tsv` rows whose wav exists and is **not** in
      `corrections.jsonl` (i.e. never labelled). The `text` column is never read into
-     the UI — only `wav` and `duration`.
+     the UI — only `wav`. Clip length comes from the wav header; column 2 is
+     transcription latency, not audio length (corrected 2026-11-26, Task 1 review).
    - Length stratification (my call — long audio is a known weak spot): about
      15 clips of 3–10 s, 12 of 10–30 s, 8 over 30 s. Fixed random seed so a resumed
      session continues the same queue.
