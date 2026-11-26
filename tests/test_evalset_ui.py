@@ -1,0 +1,330 @@
+"""
+Headless tests for the eval-set Qt tool.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python tests/test_evalset_ui.py -v
+
+Every test builds a synthetic recordings dir under a TemporaryDirectory, so the real
+recordings/ (the user's voice and dictation) is never read or written. `play` and
+`Recorder` are replaced with fakes: no audio device is touched.
+"""
+import json
+import os
+import stat
+import sys
+import tempfile
+import time
+import unittest
+
+import numpy as np
+import soundfile as sf
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+import sounddevice as sd
+from PyQt5.QtTest import QTest
+from PyQt5.QtWidgets import QApplication, QPlainTextEdit, QWidget
+
+from evalset import store
+from evalset import ui
+
+APP = QApplication.instance() or QApplication(sys.argv)
+
+SR = 16000
+# A string that must never reach a widget: it sits in the text column of index.tsv.
+MARKER = 'ZQXMARKERzqx'
+
+# (wav, seconds): one short, one mid, one long, so the queue has three clips.
+ROWS = [
+    ('20261101-000001-001.wav', 5.0),
+    ('20261101-000002-002.wav', 15.0),
+    ('20261101-000003-003.wav', 45.0),
+]
+
+
+def write_wav(path, seconds):
+    sf.write(path, np.zeros(int(SR * seconds), dtype=np.int16), SR, subtype='PCM_16')
+
+
+def make_recordings(tmp):
+    with open(os.path.join(tmp, 'index.tsv'), 'w', encoding='utf-8') as f:
+        for wav, _ in ROWS:
+            f.write(f'{wav}\t1.50\t{MARKER} 測試 {wav} \n')
+    for wav, seconds in ROWS:
+        write_wav(os.path.join(tmp, wav), seconds)
+
+
+def wait_until(cond, timeout=5.0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if cond():
+            return True
+        QTest.qWait(10)
+    return cond()
+
+
+def records(rec_dir):
+    path = os.path.join(rec_dir, 'evalset', 'evalset.jsonl')
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding='utf-8') as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+def all_visible_strings(win):
+    """Every string any widget in the tree could show."""
+    out = [win.windowTitle()]
+    for w in [win] + win.findChildren(QWidget):
+        for attr in ('text', 'toPlainText', 'placeholderText', 'toolTip', 'windowTitle'):
+            fn = getattr(w, attr, None)
+            if callable(fn):
+                try:
+                    out.append(str(fn()))
+                except TypeError:
+                    pass
+    return out
+
+
+class FakeRecorder:
+    """Stands in for ui.Recorder; the class attributes let a test steer it."""
+    audio = np.zeros(16000, dtype=np.int16)   # 1 s
+    start_error = None
+    instances = []
+
+    def __init__(self):
+        FakeRecorder.instances.append(self)
+        self.started = False
+
+    def start(self):
+        if FakeRecorder.start_error is not None:
+            raise FakeRecorder.start_error
+        self.started = True
+
+    def stop(self):
+        self.started = False
+        return FakeRecorder.audio
+
+
+class UiTestCase(unittest.TestCase):
+    def setUp(self):
+        self._td = tempfile.TemporaryDirectory()
+        self.addCleanup(self._td.cleanup)
+        self.rec = self._td.name
+        make_recordings(self.rec)
+
+        self.played = []
+        self._orig = (ui.play, ui.Recorder)
+        ui.play = lambda path: self.played.append(path)
+        ui.Recorder = FakeRecorder
+        FakeRecorder.audio = np.zeros(16000, dtype=np.int16)
+        FakeRecorder.start_error = None
+        FakeRecorder.instances = []
+        self.addCleanup(self._restore)
+
+    def _restore(self):
+        ui.play, ui.Recorder = self._orig
+
+    def listen_window(self):
+        win = ui.ListenWindow(self.rec)
+        self.addCleanup(win.close)
+        win.show()
+        self.assertTrue(wait_until(lambda: win.is_ready), 'queue never finished loading')
+        return win
+
+    def read_window(self, lines=('第一句。', '第二句。', '第三句。')):
+        script = os.path.join(self.rec, 'script.txt')
+        with open(script, 'w', encoding='utf-8') as f:
+            f.write('\n'.join(lines) + '\n')
+        win = ui.ReadWindow(self.rec, script)
+        self.addCleanup(win.close)
+        win.show()
+        return win
+
+
+class ListenTests(UiTestCase):
+    def test_listen_never_shows_index_text(self):
+        win = self.listen_window()
+        strings = all_visible_strings(win)
+        # Positive control: the walk really sees the progress label.
+        self.assertTrue(any('35' in s for s in strings), strings)
+        self.assertFalse([s for s in strings if MARKER in s])
+        win.close()
+
+    def test_save_disabled_when_empty(self):
+        win = self.listen_window()
+        self.assertFalse(win.save_button.isEnabled())
+        win.ref_edit.setPlainText('   ')
+        self.assertFalse(win.save_button.isEnabled())
+        win.ref_edit.setPlainText('你好')
+        self.assertTrue(win.save_button.isEnabled())
+
+    def test_listen_save_advances_and_persists(self):
+        queue = store.listen_queue(self.rec)
+        self.assertGreaterEqual(len(queue), 2)
+        win = self.listen_window()
+        self.assertEqual(win.current_wav, queue[0][0])
+        self.assertEqual(self.played[-1], os.path.join(self.rec, queue[0][0]))
+
+        win.ref_edit.setPlainText('這是我聽到的內容')
+        win.save_button.click()
+
+        recs = records(self.rec)
+        self.assertEqual(len(recs), 1)
+        self.assertEqual(recs[0]['kind'], 'free')
+        self.assertEqual(recs[0]['ref'], '這是我聽到的內容')
+        self.assertEqual(recs[0]['source_wav'], queue[0][0])
+        self.assertEqual(win.current_wav, queue[1][0])
+        self.assertEqual(win.ref_edit.toPlainText(), '')
+        self.assertFalse(win.save_button.isEnabled())
+        self.assertEqual(self.played[-1], os.path.join(self.rec, queue[1][0]))
+
+    def test_skip_persists_and_advances(self):
+        queue = store.listen_queue(self.rec)
+        win = self.listen_window()
+        win.skip_button.click()
+        self.assertEqual(records(self.rec), [{'skipped': queue[0][0]}])
+        self.assertEqual(win.current_wav, queue[1][0])
+        self.assertNotIn(queue[0][0], [w for w, _ in store.listen_queue(self.rec)])
+
+    def test_done_screen_when_queue_exhausted(self):
+        win = self.listen_window()
+        for _ in range(len(ROWS)):
+            win.skip_button.click()
+        self.assertIsNone(win.current_wav)
+        self.assertFalse(win.done_label.isHidden())
+        self.assertTrue(win.ref_edit.isHidden())
+        self.assertFalse(win.save_button.isEnabled())
+
+    def test_seek_slices_into_private_temp_and_cleans_up(self):
+        queue = store.listen_queue(self.rec)
+        duration = queue[0][1]
+        win = self.listen_window()
+        win.seek(+3)
+        tmp = self.played[-1]
+        evalset_dir = os.path.join(self.rec, 'evalset')
+        self.assertEqual(os.path.dirname(tmp), evalset_dir)
+        self.assertEqual(stat.S_IMODE(os.stat(tmp).st_mode), 0o600)
+        self.assertAlmostEqual(sf.info(tmp).duration, duration - 3, delta=0.5)
+        # The original recording is untouched and was never the thing played here.
+        self.assertNotEqual(tmp, os.path.join(self.rec, queue[0][0]))
+        win.close()
+        self.assertFalse(os.path.exists(tmp))
+        self.assertEqual([n for n in os.listdir(evalset_dir) if n.endswith('.wav')], [])
+
+    def test_seek_back_past_start_replays_original(self):
+        queue = store.listen_queue(self.rec)
+        win = self.listen_window()
+        win.seek(-3)
+        self.assertEqual(self.played[-1], os.path.join(self.rec, queue[0][0]))
+
+    def test_playback_error_shows_label_and_keeps_window(self):
+        def broken(path):
+            raise ui.PlaybackError('no player')
+        ui.play = broken
+        win = self.listen_window()
+        self.assertNotEqual(win.status_label.text(), '')
+        self.assertTrue(win.isVisible())
+
+    def test_empty_queue_shows_done(self):
+        for name in os.listdir(self.rec):
+            if name.endswith('.wav'):
+                os.unlink(os.path.join(self.rec, name))
+        win = self.listen_window()
+        self.assertIsNone(win.current_wav)
+        self.assertFalse(win.done_label.isHidden())
+
+
+class ReadTests(UiTestCase):
+    def test_read_save_uses_recorded_audio(self):
+        win = self.read_window()
+        self.assertEqual(win.ref_edit.toPlainText(), '第一句。')
+        self.assertFalse(win.save_button.isEnabled())   # nothing recorded yet
+        win.toggle_record()
+        self.assertTrue(FakeRecorder.instances[-1].started)
+        win.toggle_record()
+        self.assertTrue(win.save_button.isEnabled())
+
+        win.save_button.click()
+        recs = records(self.rec)
+        self.assertEqual(len(recs), 1)
+        self.assertEqual(recs[0]['kind'], 'read')
+        self.assertEqual(recs[0]['duration'], 1.0)
+        self.assertEqual(recs[0]['ref'], '第一句。')
+        self.assertEqual(recs[0]['script_line'], 0)
+        self.assertEqual(win.ref_edit.toPlainText(), '第二句。')
+
+    def test_edited_ref_is_saved_and_line_still_counts_as_done(self):
+        win = self.read_window()
+        win.toggle_record()
+        win.toggle_record()
+        win.ref_edit.setPlainText('我實際念的是這樣')
+        win.save_button.click()
+        self.assertEqual(records(self.rec)[0]['ref'], '我實際念的是這樣')
+        self.assertEqual(store.saved_script_lines(self.rec), {0})
+        win.close()
+        # A new session resumes at the next line, whatever ref text was saved.
+        again = self.read_window()
+        self.assertEqual(again.ref_edit.toPlainText(), '第二句。')
+
+    def test_record_error_shows_label(self):
+        FakeRecorder.start_error = sd.PortAudioError('no input device')
+        win = self.read_window()
+        win.toggle_record()
+        self.assertNotEqual(win.status_label.text(), '')
+        self.assertTrue(win.isVisible())
+        self.assertFalse(win.save_button.isEnabled())
+
+    def test_empty_recording_is_not_savable(self):
+        FakeRecorder.audio = np.zeros(0, dtype=np.int16)
+        win = self.read_window()
+        win.toggle_record()
+        win.toggle_record()
+        self.assertFalse(win.save_button.isEnabled())
+        self.assertNotEqual(win.status_label.text(), '')
+
+    def test_rerecord_discards_and_records_again(self):
+        win = self.read_window()
+        win.toggle_record()
+        win.toggle_record()
+        self.assertTrue(win.save_button.isEnabled())
+        win.rerecord_button.click()
+        self.assertFalse(win.save_button.isEnabled())
+        self.assertTrue(FakeRecorder.instances[-1].started)
+
+    def test_replay_plays_recorded_take_from_private_temp(self):
+        win = self.read_window()
+        win.toggle_record()
+        win.toggle_record()
+        win.replay_button.click()
+        tmp = self.played[-1]
+        self.assertEqual(os.path.dirname(tmp), os.path.join(self.rec, 'evalset'))
+        self.assertEqual(stat.S_IMODE(os.stat(tmp).st_mode), 0o600)
+        win.close()
+        self.assertFalse(os.path.exists(tmp))
+
+    def test_done_screen_when_script_exhausted(self):
+        win = self.read_window(lines=('只有一句。',))
+        win.toggle_record()
+        win.toggle_record()
+        win.save_button.click()
+        self.assertFalse(win.done_label.isHidden())
+        self.assertTrue(win.ref_edit.isHidden())
+
+    def test_missing_script_shows_error(self):
+        win = ui.ReadWindow(self.rec, os.path.join(self.rec, 'nope.txt'))
+        self.addCleanup(win.close)
+        win.show()
+        self.assertNotEqual(win.status_label.text(), '')
+        self.assertTrue(win.isVisible())
+
+
+class RecorderTests(unittest.TestCase):
+    def test_recorder_stop_without_start_is_empty_int16(self):
+        out = ui.Recorder().stop()
+        self.assertEqual(out.dtype, np.int16)
+        self.assertEqual(len(out), 0)
+
+
+if __name__ == '__main__':
+    unittest.main()

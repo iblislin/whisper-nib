@@ -1,0 +1,52 @@
+#!/home/user/venv/whisper-writer/bin/python
+"""Build the eval set: blind-listen to past recordings, or record read-aloud sentences.
+
+    whisper-evalset --mode listen     hear a recording, type what was said (no transcript shown)
+    whisper-evalset --mode read       read script sentences aloud and record them
+
+Clips and their references are written to <recordings>/evalset/ (mode 700). This tool runs
+no model and never reads the recognised text in index.tsv.
+"""
+import argparse
+import os
+import sys
+
+# realpath: the launcher may be reached through a symlink in ~/bin.
+REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--mode', choices=('listen', 'read'), required=True)
+    ap.add_argument('--recordings-dir', default=os.path.join(REPO, 'recordings'))
+    ap.add_argument('--script', default=os.path.join(REPO, 'eval', 'read_script.txt'),
+                    help='read mode: one sentence per line')
+    args = ap.parse_args()
+
+    # Resolve before the chdir below, so a relative path means what the user typed.
+    rec_dir = os.path.abspath(args.recordings_dir)
+    script = os.path.abspath(args.script)
+    os.chdir(REPO)
+
+    # Same input-method setup as bin/whisperwriter: the pip PyQt5 wheel's Qt has no fcitx
+    # plugin, so route through its bundled ibus plugin (fcitx5 speaks the ibus protocol).
+    # That plugin also refuses to start unless an `ibus-daemon` is on PATH; libexec/fake-ibus
+    # holds a placeholder. Only this process is affected. Must happen before QApplication.
+    if os.environ.get('QT_IM_MODULE') == 'fcitx':
+        os.environ['QT_IM_MODULE'] = 'ibus'
+        os.environ['PATH'] = os.path.join(REPO, 'libexec', 'fake-ibus') + os.pathsep \
+            + os.environ.get('PATH', '')
+
+    from PyQt5.QtWidgets import QApplication
+    from evalset.ui import ListenWindow, ReadWindow
+
+    app = QApplication(sys.argv)
+    window = ListenWindow(rec_dir) if args.mode == 'listen' else ReadWindow(rec_dir, script)
+    window.show()
+    sys.exit(app.exec_())
+
+
+if __name__ == '__main__':
+    main()
