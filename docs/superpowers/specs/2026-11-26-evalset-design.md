@@ -1,0 +1,78 @@
+# Unbiased evaluation set — design
+
+## Intent
+
+Compare the live model (r3.2) against round 4 (r4) fairly. The 230 labelled clips
+cannot do it: each reference was produced by correcting a model draft, so they favour
+whichever model drafted them. This set's references are written **without ever seeing
+a model's output**.
+
+## Goals / non-goals / anti-goals
+
+- Goal: ~50 clips with trusted references — ~35 free dictation, ~15 read-aloud.
+- Goal: one command scores any profile on the set (CER + key-term hit rate).
+- Non-goal: training data. Nothing here is ever fed to a fine-tune.
+- Anti-goal: any model transcript of an eval clip shown to the user before the
+  reference is saved. That would silently recreate the bias this set exists to remove.
+- Anti-goal: touching the running WhisperWriter service.
+
+## Approaches considered
+
+- **A. Standalone Qt recorder** — record fresh clips, type the reference. Clean, but
+  free dictation "for the sake of recording" is less natural.
+- **B. Blind listening to existing recordings** — every dictation is already saved
+  (`recordings/index.tsv`: `wav`, `duration`, `text`); play an unlabelled one and
+  type what was said, transcript hidden. Most realistic.
+- **C. Eval mode inside WhisperWriter** — rejected: modifies the live service and
+  blocks real dictation while on.
+
+**Chosen (user, 2026-11-26): A + B in one Qt tool** — B for the free-dictation part,
+A's read-aloud mode for the scripted part.
+
+## Design
+
+### Tool: `bin/whisper-evalset` (Qt, local only)
+
+Two modes, chosen at start:
+
+1. **Listen** (free dictation, target 35)
+   - Sampler picks from `index.tsv` rows whose wav exists and is **not** in
+     `corrections.jsonl` (i.e. never labelled). The `text` column is never read into
+     the UI — only `wav` and `duration`.
+   - Length stratification (my call — long audio is a known weak spot): about
+     15 clips of 3–10 s, 12 of 10–30 s, 8 over 30 s. Fixed random seed so a resumed
+     session continues the same queue.
+   - UI: play / replay / ±3 s seek, a text box, Save, **Skip** (silence, noise,
+     someone else talking, can't make it out), Quit. Progress `n / 35`.
+2. **Read-aloud** (target 15)
+   - Sentences from tracked `eval/read_script.txt` (I write them; no private
+     content; dense in glab, snippet, K8s, MCP, ticket, repo, spec, Avro, etc.).
+   - UI: shows the sentence; Space starts/stops recording (16 kHz mono, same device
+     as WhisperWriter); replay; Re-record; Save. Reference = the sentence, editable
+     in case the user deliberately said it differently.
+
+### Storage
+
+- `recordings/evalset/` mode 700, wav files mode 600; listen-mode wavs are
+  **hard links** to the originals, read-aloud wavs are new files.
+- `recordings/evalset/evalset.jsonl`, one line per clip:
+  `{id, kind: "free"|"read", wav, source_wav, duration, ref, created}`.
+- Gitignored like the rest of `recordings/`. Never uploaded anywhere.
+- The r4 data builder must exclude every `source_wav` / `wav` listed here (add an
+  assertion there, not just a filter).
+
+### Scorer: `bin/whisper-evalset-score <profile>...`
+
+- Loads each profile's model locally (same overlay logic as `whisper-profile`),
+  transcribes every eval clip with that profile's full config (hotwords, OpenCC,
+  replacements), writes results to `recordings/evalset/runs/<profile>-<ts>.jsonl`.
+- Reports per profile and per kind: CER (Han + Latin chars, punctuation and spacing
+  normalised), key-term recall (terms from the read script + hotwords), and count of
+  U+FFFD / repetition-loop outputs. Prints numbers only, never transcripts.
+- Runs with the service stopped or on the second GPU budget — decide at plan time
+  after checking VRAM.
+
+## Left to the builder
+
+- Audio playback library (reuse whatever the correction popup / WhisperWriter use).
+- Exact CER normalisation, as long as it is identical for every profile.
