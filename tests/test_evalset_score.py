@@ -117,6 +117,12 @@ class OutputTest(unittest.TestCase):
         self.assertNotIn(MARKER, out)
         self.assertIn('p1', out)
 
+    def test_table_prints_term_hits_beside_recall(self):
+        res = score.score_records([READ], {'read-001': 'glab和很好'}, ['glab', 'snippet'])
+        buf = io.StringIO()
+        score.print_table({'p1': res}, file=buf)
+        self.assertIn('50.00% (1/2)', buf.getvalue())
+
     def test_table_prints_na_for_missing_numbers(self):
         res = score.score_records([FREE], {'free-001': '你好世'}, [])
         buf = io.StringIO()
@@ -157,6 +163,41 @@ class TermsTest(unittest.TestCase):
                 f.write('glab\n\nGitLab\n  snippet  \n')
             merged = score.build_terms(path, 'GLAB, K8s, gitlab ,, MCP,snippet')
             self.assertEqual(merged, ['glab', 'GitLab', 'snippet', 'K8s', 'MCP'])
+
+    def test_terms_union_of_several_hotword_strings(self):
+        self.assertEqual(score.build_terms('/nonexistent/terms.txt', 'a, B', None, 'b, c'),
+                         ['a', 'B', 'c'])
+
+    def test_main_uses_one_term_list_with_every_profiles_hotwords(self):
+        with tempfile.TemporaryDirectory() as root:
+            repo, terms = make_repo(root, hotwords='base')
+            with open(os.path.join(repo, 'profiles', 'p2.yaml'), 'w') as f:
+                f.write('model_options:\n  common:\n    hotwords: only-p2, GLAB\n')
+            rec = os.path.join(root, 'rec')
+            write_records(rec, [FREE])
+
+            def fake_worker(profile, rec_dir, repo_dir, out_path):
+                with open(out_path, 'w', encoding='utf-8') as f:
+                    f.write(json.dumps({'id': 'free-001', 'hyp': 'x'}) + '\n')
+
+            seen = []
+            real = score.score_records
+
+            def spy(records, hyps, terms_, raws=None):
+                seen.append(list(terms_))
+                return real(records, hyps, terms_, raws)
+
+            with mock.patch.object(score, 'free_vram_mib', return_value=8000), \
+                    mock.patch.object(score, 'run_worker', side_effect=fake_worker), \
+                    mock.patch.object(score, 'score_records', side_effect=spy), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                code = score.main(['--recordings-dir', rec, '--repo', repo,
+                                   '--terms', terms, 'p1', 'p2'])
+            self.assertEqual(code, 0)
+            self.assertEqual(len(seen), 2)
+            self.assertEqual(seen[0], seen[1])
+            # terms.txt first, then p1's (= base) hotwords, then p2's; GLAB dedupes against glab
+            self.assertEqual(seen[0], ['glab', 'snippet', 'base', 'only-p2'])
 
     def test_terms_without_file_or_hotwords(self):
         self.assertEqual(score.build_terms('/nonexistent/terms.txt', None), [])
@@ -247,11 +288,89 @@ class WorkerTest(unittest.TestCase):
             self.assertEqual(seen, [(np.dtype('int16'), 'FAKE-MODEL')])
             with open(out_path, encoding='utf-8') as f:
                 rows = [json.loads(line) for line in f]
-            self.assertEqual(rows, [{'id': 'free-001', 'hyp': 'RAW HYPOTHESIS'}])
+            self.assertEqual(rows, [{'id': 'free-001', 'hyp': 'RAW HYPOTHESIS',
+                                 'raw': 'raw hypothesis '}])
             self.assertEqual(stat.S_IMODE(os.stat(out_path).st_mode), 0o600)
             # the recordings dir gained no new wav and no index.tsv
             self.assertEqual(sorted(os.listdir(rec)), ['evalset'])
             self.assertEqual(os.listdir(d).count('index.tsv'), 0)
+
+    def test_defects_are_scored_on_raw_output_not_post_processed(self):
+        import transcription
+        with tempfile.TemporaryDirectory() as root:
+            rec = os.path.join(root, 'rec')
+            d = write_records(rec, [FREE, READ])
+            write_wav(os.path.join(d, FREE['wav']))
+            write_wav(os.path.join(d, READ['wav']))
+            out_path = os.path.join(root, 'run.jsonl')
+            raw_by_call = iter(['a�b', '你好' + '，' * 16 + '世界'])
+
+            def post(text):  # what real post-processing does to these two defects
+                return transcription.collapse_punctuation(text.replace('�', ''))
+
+            with mock.patch.object(transcription, 'transcribe_local',
+                                   side_effect=lambda audio, model: next(raw_by_call)), \
+                    mock.patch.object(transcription, 'post_process_transcription',
+                                      side_effect=post):
+                score.transcribe_clips(rec, [FREE, READ], 'FAKE-MODEL', out_path)
+            hyps, raws = score.read_run(out_path)
+            self.assertEqual(raws['free-001'], 'a�b')
+            self.assertEqual(hyps['free-001'], 'ab')
+            self.assertEqual(hyps['read-001'], '你好，世界')
+            res = score.score_records([FREE, READ], hyps, [], raws)
+            self.assertEqual((res['free']['fffd'], res['free']['loops']), (1, 0))
+            self.assertEqual((res['read']['fffd'], res['read']['loops']), (0, 1))
+            self.assertEqual((res['all']['fffd'], res['all']['loops']), (1, 1))
+            # without raws the defects are invisible: that is the bug this guards against
+            blind = score.score_records([FREE, READ], hyps, [])
+            self.assertEqual((blind['all']['fffd'], blind['all']['loops']), (0, 0))
+
+    def test_run_worker_drops_worker_stdout(self):
+        done = mock.Mock(returncode=0)
+        with mock.patch.object(score.subprocess, 'run', return_value=done) as run:
+            score.run_worker('p1', '/rec', '/repo', '/out.jsonl')
+        kwargs = run.call_args.kwargs
+        self.assertIs(kwargs['stdout'], score.subprocess.DEVNULL)
+        self.assertNotIn('stderr', kwargs)  # stderr stays inherited for tracebacks
+
+    def test_worker_main_prints_nothing_derived_from_a_hypothesis(self):
+        import transcription
+        from utils import ConfigManager
+        with tempfile.TemporaryDirectory() as root:
+            repo, _ = make_repo(root)
+            with open(os.path.join(repo, 'src', 'config.yaml'), 'w', encoding='utf-8') as f:
+                f.write('misc:\n  print_to_terminal: true\n'
+                        'post_processing:\n  replacements: "Darker=>Docker"\n')
+            rec = os.path.join(root, 'rec')
+            d = write_records(rec, [FREE])
+            write_wav(os.path.join(d, FREE['wav']))
+            out_path = os.path.join(root, 'run.jsonl')
+
+            # worker_main chdirs, sets the profile env var and fills the ConfigManager
+            # singleton: put all three back, tempdir cleanup runs last.
+            old_cwd, old_env = os.getcwd(), os.environ.get(score.PROFILE_ENV)
+            self.addCleanup(setattr, ConfigManager, '_instance', None)
+
+            def restore():
+                os.chdir(old_cwd)
+                if old_env is None:
+                    os.environ.pop(score.PROFILE_ENV, None)
+                else:
+                    os.environ[score.PROFILE_ENV] = old_env
+            self.addCleanup(restore)
+            ConfigManager._instance = None
+
+            out = io.StringIO()
+            with mock.patch.object(transcription, 'create_local_model', return_value='FAKE'), \
+                    mock.patch.object(transcription, 'transcribe_local',
+                                      return_value='用 Darker 跑'), \
+                    contextlib.redirect_stdout(out):
+                code = score.worker_main('none', rec, repo, out_path)
+            self.assertEqual(code, 0)
+            hyps, _ = score.read_run(out_path)
+            self.assertIn('Docker', hyps['free-001'])  # the replacement did run...
+            for word in ('Darker', 'Docker', 'replaced'):  # ...but said nothing about it
+                self.assertNotIn(word, out.getvalue())
 
     def test_run_files_live_in_a_private_runs_dir(self):
         with tempfile.TemporaryDirectory() as root:

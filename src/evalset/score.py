@@ -3,7 +3,7 @@ Scorer for the unbiased eval set: run profiles over the saved clips and print nu
 
 Each profile is transcribed in a fresh subprocess (``--_worker``) so its model is freed
 when it exits. A worker writes ``<recordings>/evalset/runs/<profile>-<stamp>.jsonl`` with one
-``{id, hyp}`` line per clip (mode 600, inside the mode-700 eval dir). The parent reads the
+``{id, hyp, raw}`` line per clip (``raw`` is the model output before post-processing; mode 600, inside the mode-700 eval dir). The parent reads the
 run files back and prints a table of numbers only: never a transcript, never a reference.
 
 The worker calls ``transcription.transcribe_local`` and ``post_process_transcription``
@@ -73,15 +73,16 @@ def _split_terms(text):
     return [t.strip() for t in (text or '').replace('，', ',').split(',') if t.strip()]
 
 
-def build_terms(terms_file, hotwords):
-    """Lines of ``terms_file`` plus comma-separated ``hotwords``, de-duplicated case-insensitively."""
+def build_terms(terms_file, *hotwords):
+    """Lines of ``terms_file`` plus each comma-separated ``hotwords`` string, de-duplicated case-insensitively."""
     terms = []
     try:
         with open(terms_file, encoding='utf-8') as f:
             terms = [line.strip() for line in f if line.strip()]
     except OSError:
         pass
-    terms += _split_terms(hotwords)
+    for spec in hotwords:
+        terms += _split_terms(spec)
     seen, out = set(), []
     for term in terms:
         key = term.casefold()
@@ -120,12 +121,18 @@ def profile_hotwords(repo, profile):
 
 # --- scoring and printing ------------------------------------------------------------
 
-def score_records(records, hyps, terms):
+def score_records(records, hyps, terms, raws=None):
     """Aggregate metrics per kind (``free``, ``read``, ``all``).
 
     ``cer = sum(dist) / sum(reflen)`` and ``term_recall = sum(hit) / sum(total)``; either is
-    None when its denominator is 0. A record with no hypothesis in ``hyps`` is not counted.
+    None when its denominator is 0 (``term_hit`` / ``term_total`` carry the counts). A record
+    with no hypothesis in ``hyps`` is not counted.
+
+    CER and term recall use ``hyps`` (post-processed text). Defects use ``raws`` (the model's
+    output before post-processing, which strips U+FFFD and collapses punctuation runs), and
+    fall back to the hypothesis for a clip with no raw text.
     """
+    raws = raws or {}
     acc = {k: {'clips': 0, 'dist': 0, 'reflen': 0, 'hit': 0, 'total': 0, 'fffd': 0, 'loops': 0}
            for k in KINDS}
     for rec in records:
@@ -135,7 +142,7 @@ def score_records(records, hyps, terms):
         ref = rec.get('ref') or ''
         dist, reflen = metrics.cer(ref, hyp)
         hit, total = metrics.term_hits(ref, hyp, terms)
-        d = metrics.defects(hyp)
+        d = metrics.defects(raws.get(rec.get('id'), hyp))
         for kind in (rec.get('kind'), 'all'):
             if kind not in acc:
                 continue
@@ -152,6 +159,8 @@ def score_records(records, hyps, terms):
             'clips': a['clips'],
             'cer': a['dist'] / a['reflen'] if a['reflen'] else None,
             'term_recall': a['hit'] / a['total'] if a['total'] else None,
+            'term_hit': a['hit'],
+            'term_total': a['total'],
             'fffd': a['fffd'],
             'loops': a['loops'],
         }
@@ -163,18 +172,24 @@ def _pct(value):
     return 'n/a' if value is None else f'{value * 100:.2f}%'
 
 
+def _recall(r):
+    if r['term_recall'] is None:
+        return 'n/a'
+    return f"{_pct(r['term_recall'])} ({r['term_hit']}/{r['term_total']})"
+
+
 def print_table(results, file=None):
     """Print ``{profile: score_records(...)}`` as a table. Numbers and profile names only."""
     file = file or sys.stdout
     names = list(results)
     width = max([len('profile')] + [len(n) for n in names])
-    print(f"{'profile':<{width}}  {'kind':<5} {'clips':>5} {'CER':>8} {'term-recall':>11} "
+    print(f"{'profile':<{width}}  {'kind':<5} {'clips':>5} {'CER':>8} {'term-recall':>20} "
           f"{'U+FFFD':>6} {'loops':>5}", file=file)
     for name in names:
         for kind in KINDS:
             r = results[name][kind]
             print(f"{name:<{width}}  {kind:<5} {r['clips']:>5} {_pct(r['cer']):>8} "
-                  f"{_pct(r['term_recall']):>11} {r['fffd']:>6} {r['loops']:>5}", file=file)
+                  f"{_recall(r):>20} {r['fffd']:>6} {r['loops']:>5}", file=file)
 
 
 # --- worker side ---------------------------------------------------------------------
@@ -183,7 +198,9 @@ def transcribe_clips(rec_dir, records, model, out_path):
     """Transcribe each record's wav with ``model`` and append ``{id, hyp}`` lines to ``out_path``.
 
     Uses ``transcribe_local`` + ``post_process_transcription`` only. ``transcribe`` would
-    save a new recording and append to ``index.tsv``. The file is created exclusively with
+    save a new recording and append to ``index.tsv``. ``raw`` is the model output before
+    post-processing: the defect counts must see it, because post-processing removes U+FFFD
+    and collapses punctuation runs. The file is created exclusively with
     mode 600, because it holds hypotheses.
     """
     import soundfile as sf
@@ -198,9 +215,10 @@ def transcribe_clips(rec_dir, records, model, out_path):
             if audio.ndim != 1 or rate != 16000:
                 raise ValueError(f"{rec['id']}: expected 16 kHz mono, got "
                                  f'{rate} Hz, shape {audio.shape}')
-            text = transcription.transcribe_local(audio, model)
-            hyp = transcription.post_process_transcription(text)
-            out.write(json.dumps({'id': rec['id'], 'hyp': hyp}, ensure_ascii=False) + '\n')
+            raw = transcription.transcribe_local(audio, model)
+            hyp = transcription.post_process_transcription(raw)
+            out.write(json.dumps({'id': rec['id'], 'hyp': hyp, 'raw': raw},
+                                 ensure_ascii=False) + '\n')
             out.flush()
             n += 1
     return n
@@ -216,6 +234,8 @@ def worker_main(profile, rec_dir, repo, out_path):
     from utils import ConfigManager
 
     ConfigManager.initialize()
+    # post-processing prints "replaced 'X' -> 'Y'" lines derived from the hypotheses.
+    ConfigManager.set_config_value(False, 'misc', 'print_to_terminal')
     model = transcription.create_local_model()
     n = transcribe_clips(rec_dir, load_records(rec_dir), model, out_path)
     print(f'{profile}: transcribed {n} clips')
@@ -247,18 +267,22 @@ def run_worker(profile, rec_dir, repo, out_path):
     """Run one profile in a fresh subprocess; raise RuntimeError if it fails."""
     cmd = [sys.executable, _WORKER_SCRIPT, '--_worker', profile,
            '--recordings-dir', rec_dir, '--repo', repo, '--_out', out_path]
-    res = subprocess.run(cmd, stdin=subprocess.DEVNULL, check=False)
+    # stdout is dropped (the worker must not leak anything derived from a hypothesis);
+    # stderr stays inherited so a traceback is still visible.
+    res = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=False)
     if res.returncode != 0:
         raise RuntimeError(f'worker for profile {profile!r} exited with {res.returncode}')
 
 
 def read_run(path):
-    """``{id: hyp}`` from a run file."""
-    out = {}
+    """``(hyps, raws)``, each ``{id: text}``, from a run file."""
+    hyps, raws = {}, {}
     for obj in _read_jsonl(path):
         if isinstance(obj.get('id'), str) and isinstance(obj.get('hyp'), str):
-            out[obj['id']] = obj['hyp']
-    return out
+            hyps[obj['id']] = obj['hyp']
+            if isinstance(obj.get('raw'), str):
+                raws[obj['id']] = obj['raw']
+    return hyps, raws
 
 
 def _build_parser():
@@ -306,7 +330,10 @@ def main(argv=None):
         print('0 clips in the eval set; nothing to score.')
         return 0
 
-    terms_path = os.path.abspath(args.terms)
+    # One term list for the whole invocation, hotwords of every named profile included, so
+    # recall is like-for-like between profiles.
+    terms = build_terms(os.path.abspath(args.terms),
+                        *(profile_hotwords(repo, p) for p in args.profiles))
     results = {}
     for profile in args.profiles:
         free = free_vram_mib()
@@ -330,8 +357,8 @@ def main(argv=None):
             except OSError:
                 pass
             return 1
-        terms = build_terms(terms_path, profile_hotwords(repo, profile))
-        results[profile] = score_records(records, read_run(out_path), terms)
+        hyps, raws = read_run(out_path)
+        results[profile] = score_records(records, hyps, terms, raws)
 
     print_table(results)
     return 0
