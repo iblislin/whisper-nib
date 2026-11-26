@@ -1,0 +1,15 @@
+我剛用 glab 開了一個 merge request，麻煩你幫我看一下 pipeline 有沒有過，如果沒過的話把 error log 貼給我。
+這段設定我先用 glab snippet 存起來，等一下你直接把 snippet 的連結貼到 ticket 裡面就好。
+K8s 那邊的 pod 一直重啟，我懷疑是 Docker image 的 tag 寫錯了，你先去 Harbor 確認一下。
+這個 MCP server 的 spec 還沒定案，我們先在 Jira 開一張 ticket，把目前的討論記下來。
+請你先 rebase 到最新的 main，然後開一個新的 worktree，不要直接在原本的 repo 裡面改。
+Schema Registry 的 schema 已經更新了，所以 Kafka 的 consumer group 要重設 offset 才會讀到新的格式。
+我把 Docker Compose 的 YAML file 改好了，但是 push 上去之前，想請你再確認一次 mirror 的位址對不對。
+CLAUDE.md 裡面那條規則好像沒有被遵守，你看一下是不是 Claude Code 沒有讀到，還是 agent 自己忽略了。
+這批 hotwords 加進去之後，snippet 跟 glab 的辨識應該會好很多，我們下週再用評估集量一次。
+這個版本是 3.2，跟上一版 3.1 比起來，錯字率大概從百分之八降到百分之六點五。
+請在十一月二十八號下午兩點半之前，把 1.15.4 的升級計畫寄給我，順便附上 3 個測試結果。
+我等一下要開會，你先把剛剛那幾份文件整理好，重點標出來，會後我們再一起討論下一步。
+今天的進度大概完成了一半，剩下的部分明天早上再繼續，如果有問題就直接留言給我。
+session 斷掉之後我在 tmux 裡面重開了一次，可是 session id 變了，所以之前的 token 也跟著失效。
+這個 commit 先不要 push，我想再看一下 stack trace，確定 parsing 的錯誤不是從 JSON 那邊來的。

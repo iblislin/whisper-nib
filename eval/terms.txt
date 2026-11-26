@@ -1,0 +1,36 @@
+glab
+glab snippet
+snippet
+GitLab
+merge request
+pipeline
+error log
+ticket
+K8s
+Docker image
+Harbor
+MCP
+spec
+Jira
+rebase
+worktree
+repo
+Schema Registry
+Kafka
+consumer group
+Docker Compose
+YAML file
+push
+mirror
+CLAUDE.md
+Claude Code
+agent
+hotwords
+session
+tmux
+session id
+token
+commit
+stack trace
+parsing
+JSON
