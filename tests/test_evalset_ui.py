@@ -196,6 +196,71 @@ class ListenTests(UiTestCase):
         self.assertTrue(win.ref_edit.isHidden())
         self.assertFalse(win.save_button.isEnabled())
 
+    def add_wavs(self, prefix, count, seconds):
+        names = [f'{prefix}-{i:03d}.wav' for i in range(count)]
+        for name in names:
+            write_wav(os.path.join(self.rec, name), seconds)
+        with open(os.path.join(self.rec, 'index.tsv'), 'a', encoding='utf-8') as f:
+            f.write(''.join(f'{n}\t0.4\tx\n' for n in names))
+        return names
+
+    def test_skips_do_not_eat_the_quota(self):
+        # 20 extra short clips + the fixture's one: 21 candidates, quota 15, 3 skipped.
+        self.add_wavs('20261102-000000', 20, 4.0)
+        win = self.listen_window()
+        skipped = 0
+        saved = 0
+        while win.current_wav is not None and saved < 15:
+            if skipped < 3 and store.bucket_of(win._duration) == 'short':
+                win.skip_button.click()
+                skipped += 1
+                continue
+            if store.bucket_of(win._duration) != 'short':
+                win.skip_button.click()   # not under test; keep the focus on the short bucket
+                continue
+            win.ref_edit.setPlainText('聽到的')
+            win.save_button.click()
+            saved += 1
+        self.assertEqual(saved, 15)
+        self.assertEqual(store.progress(self.rec)['short'], 15)
+        # Short quota met: the 3 leftover short candidates are never offered again.
+        while win.current_wav is not None:
+            self.assertNotEqual(store.bucket_of(win._duration), 'short')
+            win.skip_button.click()
+
+    def test_done_text_quota_met(self):
+        self.add_wavs('20261102-000000', 20, 4.0)
+        self.add_wavs('20261103-000000', 20, 15.0)
+        self.add_wavs('20261104-000000', 20, 45.0)
+        win = self.listen_window()
+        while win.current_wav is not None:
+            win.ref_edit.setPlainText('聽到的')
+            win.save_button.click()
+        self.assertEqual(store.progress(self.rec)['free'], 35)
+        self.assertEqual(win.done_label.text(), '35 段都完成了，謝謝！')
+
+    def test_done_text_candidates_exhausted_before_quota(self):
+        win = self.listen_window()      # 1 short + 1 mid + 1 long, far below quota
+        while win.current_wav is not None:
+            win.ref_edit.setPlainText('聽到的')
+            win.save_button.click()
+        text = win.done_label.text()
+        self.assertIn('已儲存 3 段', text)
+        self.assertIn('沒有更多還沒標過的錄音', text)
+        self.assertIn('短（3–10 秒）', text)
+        self.assertNotIn('--recordings-dir', text)
+        self.assertNotIn('都完成了', text)
+
+    def test_done_text_no_candidates_names_recordings_dir(self):
+        for name in os.listdir(self.rec):
+            if name.endswith('.wav'):
+                os.unlink(os.path.join(self.rec, name))
+        win = self.listen_window()
+        text = win.done_label.text()
+        self.assertIn('--recordings-dir', text)
+        self.assertIn(self.rec, text)
+        self.assertNotIn('都完成了', text)
+
     def test_seek_slices_into_private_temp_and_cleans_up(self):
         queue = store.listen_queue(self.rec)
         duration = queue[0][1]
@@ -233,6 +298,22 @@ class ListenTests(UiTestCase):
         win = self.listen_window()
         self.assertIsNone(win.current_wav)
         self.assertFalse(win.done_label.isHidden())
+
+    def test_save_commits_ime_preedit_first(self):
+        calls = []
+
+        class FakeIM:
+            def commit(self):
+                calls.append('commit')
+
+        orig = ui.QGuiApplication
+        ui.QGuiApplication = type('FakeGui', (), {'inputMethod': staticmethod(lambda: FakeIM())})
+        self.addCleanup(setattr, ui, 'QGuiApplication', orig)
+        win = self.listen_window()
+        win.ref_edit.setPlainText('你好')
+        win.save_button.click()
+        self.assertEqual(calls, ['commit'])
+        self.assertEqual(len(records(self.rec)), 1)
 
 
 class ReadTests(UiTestCase):
@@ -310,6 +391,35 @@ class ReadTests(UiTestCase):
         win.save_button.click()
         self.assertFalse(win.done_label.isHidden())
         self.assertTrue(win.ref_edit.isHidden())
+
+    def test_read_save_commits_ime_preedit_first(self):
+        calls = []
+
+        class FakeIM:
+            def commit(self):
+                calls.append('commit')
+
+        orig = ui.QGuiApplication
+        ui.QGuiApplication = type('FakeGui', (), {'inputMethod': staticmethod(lambda: FakeIM())})
+        self.addCleanup(setattr, ui, 'QGuiApplication', orig)
+        win = self.read_window()
+        win.toggle_record()
+        win.toggle_record()
+        win.save_button.click()
+        self.assertEqual(calls, ['commit'])
+        self.assertEqual(len(records(self.rec)), 1)
+
+    def test_script_line_is_raw_index_with_blank_lines(self):
+        win = self.read_window(lines=('第一句。', '', '第三句。'))
+        win.toggle_record()
+        win.toggle_record()
+        win.save_button.click()
+        self.assertEqual(win.ref_edit.toPlainText(), '第三句。')
+        win.toggle_record()
+        win.toggle_record()
+        win.save_button.click()
+        self.assertEqual([r['script_line'] for r in records(self.rec)], [0, 2])
+        self.assertEqual(store.saved_script_lines(self.rec), {0, 2})
 
     def test_missing_script_shows_error(self):
         win = ui.ReadWindow(self.rec, os.path.join(self.rec, 'nope.txt'))

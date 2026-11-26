@@ -6,10 +6,12 @@ The eval set lives in ``<recordings>/evalset/`` (mode 700): audio files (mode 60
 ``{id, kind, wav, source_wav, duration, ref, script_line, created}`` or a skip marker
 ``{"skipped": <source wav>}``.
 
-The sampler is *blind*: it reads only the first two columns of ``index.tsv`` (wav name and
-duration), never the recognised text, so the person labelling a clip cannot be anchored by
-what the model heard. Candidates exclude clips already labelled in ``corrections.jsonl`` so
-the eval set stays disjoint from the training data.
+The sampler is *blind*: it uses only column 1 of ``index.tsv`` (the wav name); durations come
+from the wav headers. Column 2 of index.tsv is transcription latency and column 3 is the
+recognised text, which is split off and discarded unread, so the person labelling a clip
+cannot be anchored by what the model heard. Candidates exclude clips already labelled in
+``corrections.jsonl`` or shown with a draft in ``corrections-weak.jsonl``, so the eval set
+stays disjoint from the training data.
 """
 import hashlib
 import json
@@ -70,23 +72,39 @@ def _eval_rows(rec_dir):
 
 
 def labelled_wavs(rec_dir):
-    """Wav names that appear in corrections.jsonl (any action)."""
+    """Wav names that appear in corrections.jsonl (any action) or corrections-weak.jsonl.
+
+    The weak file holds clips whose draft the user was shown, so they are biased as eval
+    material just like labelled ones. A missing file contributes nothing.
+    """
     out = set()
-    for obj in _read_jsonl(os.path.join(rec_dir, 'corrections.jsonl')):
-        wav = obj.get('wav')
-        if isinstance(wav, str) and wav:
-            out.add(wav)
+    for name in ('corrections.jsonl', 'corrections-weak.jsonl'):
+        for obj in _read_jsonl(os.path.join(rec_dir, name)):
+            wav = obj.get('wav')
+            if isinstance(wav, str) and wav:
+                out.add(wav)
     return out
 
 
-def eval_wavs(rec_dir):
-    """Every ``wav`` and ``source_wav`` of the saved clips (skip markers excluded)."""
+def eval_wavs(rec_dir, strict=False):
+    """Every ``wav`` and ``source_wav`` of the saved clips (skip markers excluded).
+
+    With ``strict=False`` a missing or empty evalset.jsonl gives an empty set, which suits
+    the sampler. Any caller that uses the result to *prove disjointness* (the r4 training-set
+    builder) must pass ``strict=True``: an empty set would make its assertion pass
+    vacuously, so it raises ``FileNotFoundError`` when evalset.jsonl is missing and
+    ``ValueError`` when it holds no saved clips.
+    """
+    if strict and not os.path.isfile(_jsonl_path(rec_dir)):
+        raise FileNotFoundError(_jsonl_path(rec_dir))
     out = set()
     for obj in _eval_rows(rec_dir):
         for key in ('wav', 'source_wav'):
             val = obj.get(key)
             if isinstance(val, str) and val:
                 out.add(val)
+    if strict and not out:
+        raise ValueError(f'{_jsonl_path(rec_dir)} holds no saved clips')
     return out
 
 
@@ -103,8 +121,8 @@ def _index_wavs(rec_dir):
     """Yield wav names from index.tsv.
 
     Column 2 of index.tsv is transcription latency, not audio length, so it is ignored
-    here; durations come from the wav header. Column 3 (the text) is cut off by the split
-    and never held.
+    here; durations come from the wav header. Column 3 (the text) is split off and
+    discarded without being returned or inspected.
     """
     try:
         f = open(os.path.join(rec_dir, 'index.tsv'), encoding='utf-8', errors='replace')
@@ -150,6 +168,11 @@ def progress(rec_dir):
     return out
 
 
+def bucket_of(duration):
+    """Public name of the duration bucket ('short', 'mid', 'long') or None under 3 s."""
+    return _bucket(duration)
+
+
 def listen_queue(rec_dir, seed=20261126):
     """(wav, duration) pairs in presentation order.
 
@@ -157,8 +180,10 @@ def listen_queue(rec_dir, seed=20261126):
     labelled and is not already in the eval set (saved or skipped). Each clip gets a
     stable key ``sha256(f'{seed}:{wav}')`` that depends on that clip alone, so the order
     survives the candidate set changing between calls (the live service adds and prunes
-    recordings constantly). Candidates are sorted by key, cut to the bucket's remaining
-    quota, then buckets are interleaved round-robin.
+    recordings constantly). Candidates are sorted by key and the buckets are interleaved
+    round-robin. The lists are NOT cut to the quota: a skipped clip does not count towards
+    it, so the caller keeps going past skips and stops a bucket itself once
+    ``progress()[bucket] >= QUOTA[bucket]``.
     """
     excluded = labelled_wavs(rec_dir) | eval_wavs(rec_dir) | _skipped_wavs(rec_dir)
     cands = {b: [] for b in _BUCKETS}
@@ -178,12 +203,10 @@ def listen_queue(rec_dir, seed=20261126):
             continue
         cands[bucket].append((wav, duration))
 
-    done = progress(rec_dir)
     picked = []
     for b in _BUCKETS:
-        items = sorted(cands[b], key=lambda it: hashlib.sha256(
-            f'{seed}:{it[0]}'.encode()).digest())
-        picked.append(items[:max(0, QUOTA[b] - done[b])])
+        picked.append(sorted(cands[b], key=lambda it: hashlib.sha256(
+            f'{seed}:{it[0]}'.encode()).digest()))
 
     out = []
     for i in range(max((len(p) for p in picked), default=0)):

@@ -75,6 +75,32 @@ class StoreTest(unittest.TestCase):
     def test_labelled_wavs(self):
         self.assertEqual(store.labelled_wavs(self.rec), {LABELLED})
 
+    def test_labelled_wavs_includes_weak_corrections(self):
+        weak = ROWS[3][0]
+        with open(os.path.join(self.rec, 'corrections-weak.jsonl'), 'w', encoding='utf-8') as f:
+            f.write(json.dumps({'wav': weak, 'action': 'accept'}) + '\n')
+            f.write('{not json\n')
+        self.assertEqual(store.labelled_wavs(self.rec), {LABELLED, weak})
+        self.assertNotIn(weak, self.names())
+        os.unlink(os.path.join(self.rec, 'corrections-weak.jsonl'))
+        self.assertEqual(store.labelled_wavs(self.rec), {LABELLED})
+        self.assertIn(weak, self.names())
+
+    def test_eval_wavs_strict_missing_file_raises(self):
+        self.assertEqual(store.eval_wavs(self.rec), set())   # non-strict stays lenient
+        with self.assertRaises(FileNotFoundError):
+            store.eval_wavs(self.rec, strict=True)
+
+    def test_eval_wavs_strict_without_saved_clips_raises(self):
+        store.skip_clip(self.rec, ROWS[3][0])    # file exists, but only a skip marker
+        self.assertEqual(store.eval_wavs(self.rec), set())
+        with self.assertRaises(ValueError):
+            store.eval_wavs(self.rec, strict=True)
+
+    def test_eval_wavs_strict_happy_path(self):
+        rec = store.save_clip(self.rec, kind='free', ref='x', source_wav=ROWS[2][0])
+        self.assertEqual(store.eval_wavs(self.rec, strict=True), {rec['wav'], ROWS[2][0]})
+
     def test_queue_excludes_labelled_missing_and_short(self):
         names = self.names()
         self.assertNotIn(LABELLED, names)
@@ -99,8 +125,9 @@ class StoreTest(unittest.TestCase):
         self.assertNotIn(skip, names)
         self.assertEqual(names, [ROWS[4][0]])
 
-    def test_quota_caps_each_bucket(self):
-        # Add 20 more short clips; the short bucket must stay capped at 15.
+    def test_queue_is_not_truncated_to_quota(self):
+        # Skips do not count towards the quota, so the queue must keep every candidate and
+        # leave the quota to the caller. 20 added + the fixture's one short candidate.
         lines = []
         for i in range(20):
             wav = f'20261102-000000-{i:03d}.wav'
@@ -110,10 +137,10 @@ class StoreTest(unittest.TestCase):
             f.write('\n'.join(lines) + '\n')
         q = store.listen_queue(self.rec)
         short = [w for w, d in q if 3 <= d < 10]
-        self.assertEqual(len(short), 15)
+        self.assertEqual(len(short), 21)
+        self.assertEqual(len(set(short)), 21)
 
-    def test_quota_counts_already_saved(self):
-        # Saving one short clip leaves 14 of the short quota.
+    def test_saved_clip_leaves_the_queue_and_counts_in_progress(self):
         lines = []
         for i in range(20):
             wav = f'20261102-000000-{i:03d}.wav'
@@ -124,7 +151,9 @@ class StoreTest(unittest.TestCase):
         store.save_clip(self.rec, kind='free', ref='x', source_wav=ROWS[2][0])
         q = store.listen_queue(self.rec)
         short = [w for w, d in q if 3 <= d < 10]
-        self.assertEqual(len(short), 14)
+        self.assertEqual(len(short), 20)
+        self.assertNotIn(ROWS[2][0], short)
+        self.assertEqual(store.progress(self.rec)['short'], 1)
 
     def test_free_save_is_hardlink_and_modes(self):
         src = os.path.join(self.rec, ROWS[2][0])
@@ -271,7 +300,7 @@ class StoreTest(unittest.TestCase):
             return [w for w, d in q if 3 <= d < 10]
 
         before = short(store.listen_queue(self.rec))
-        self.assertEqual(len(before), 15)
+        self.assertEqual(len(before), 31)
         removed, saved = before[2], before[5]
         os.unlink(os.path.join(self.rec, removed))
         store.save_clip(self.rec, kind='free', ref='x', source_wav=saved)
@@ -282,8 +311,8 @@ class StoreTest(unittest.TestCase):
         after = short(store.listen_queue(self.rec))
         gone = {removed, saved}
         survivors = [w for w in after if w in before and w not in gone]
-        self.assertGreaterEqual(len(survivors), 8)
-        self.assertEqual(survivors, [w for w in before if w in set(survivors)])
+        self.assertEqual(survivors, [w for w in before if w not in gone])
+        self.assertIn(fresh, after)
 
     def test_truncated_multibyte_tail_does_not_break_readers(self):
         store.save_clip(self.rec, kind='free', ref='x', source_wav=ROWS[2][0])

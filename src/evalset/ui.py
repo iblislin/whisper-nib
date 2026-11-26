@@ -26,7 +26,7 @@ import numpy as np
 import sounddevice as sd
 import soundfile as sf
 from PyQt5.QtCore import QObject, Qt, pyqtSignal
-from PyQt5.QtGui import QCursor, QFont
+from PyQt5.QtGui import QCursor, QFont, QGuiApplication
 from PyQt5.QtWidgets import (
     QApplication, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QShortcut, QVBoxLayout,
     QWidget,
@@ -43,6 +43,7 @@ TMP_PREFIX = '.tmp-'
 POINTER_INSET = 24
 
 BUCKET_LABELS = (('short', '短'), ('mid', '中'), ('long', '長'))
+BUCKET_RANGES = {'short': '短（3–10 秒）', 'mid': '中（10–30 秒）', 'long': '長（超過 30 秒）'}
 ERROR_STYLE = 'color: #c62828;'
 INFO_STYLE = 'color: #37474f;'
 
@@ -194,6 +195,12 @@ class _EvalWindow(QWidget):
         for button in self._action_buttons():
             button.setEnabled(False)
 
+    def _reference_text(self):
+        """The typed reference, stripped. Commits any IME preedit first: Ctrl+Enter or a
+        click while characters are still being composed would otherwise lose them."""
+        QGuiApplication.inputMethod().commit()
+        return self.ref_edit.toPlainText().strip()
+
     def _action_buttons(self):
         return [b for b in self.findChildren(QPushButton) if b is not self.quit_button]
 
@@ -286,6 +293,7 @@ class ListenWindow(_EvalWindow):
         self.current_wav = None
         self._duration = 0.0
         self._queue = []
+        self._initial_candidates = 0
         self.is_ready = False
         self._play_offset = 0.0
         self._play_started = None
@@ -342,6 +350,7 @@ class ListenWindow(_EvalWindow):
 
     def _on_loaded(self, queue):
         self._queue = list(queue)
+        self._initial_candidates = len(self._queue)
         self.is_ready = True
         self.ref_edit.setEnabled(True)
         self._load_next()
@@ -371,14 +380,42 @@ class ListenWindow(_EvalWindow):
         self.save_button.setEnabled(
             self.current_wav is not None and bool(self.ref_edit.toPlainText().strip()))
 
+    def _next_clip(self, done):
+        """Pop the next queued clip whose bucket still has quota left, or None.
+
+        The queue holds every candidate, not just a quota's worth: a skip does not count
+        towards the quota, so the quota is checked here against what is saved on disk
+        (``done``, which includes this session's saves).
+        """
+        while self._queue:
+            wav, duration = self._queue.pop(0)
+            bucket = store.bucket_of(duration)
+            if bucket is not None and done[bucket] < store.QUOTA[bucket]:
+                return wav, duration
+        return None
+
+    def _done_message(self, done):
+        """Done-screen wording for the three ways the queue can run out."""
+        short_of = [key for key, _ in BUCKET_LABELS if done[key] < store.QUOTA[key]]
+        if not short_of:
+            return f'{sum(store.QUOTA.values())} 段都完成了，謝謝！'
+        if self._initial_candidates == 0:
+            return ('找不到可用的錄音，請確認 --recordings-dir 指到對的資料夾：\n'
+                    f'{self._rec_dir}')
+        ranges = '、'.join(BUCKET_RANGES[key] for key in short_of)
+        return (f'已儲存 {done["free"]} 段，但 {ranges} 的長度範圍內'
+                '已經沒有更多還沒標過的錄音了。')
+
     def _load_next(self):
         self._refresh_progress()
         self._release()
-        if not self._queue:
+        done = store.progress(self._rec_dir)
+        clip = self._next_clip(done)
+        if clip is None:
             self.current_wav = None
-            self._show_done('全部完成，沒有更多要聽的錄音了。')
+            self._show_done(self._done_message(done))
             return
-        self.current_wav, self._duration = self._queue.pop(0)
+        self.current_wav, self._duration = clip
         self.ref_edit.clear()
         self._set_controls_enabled(True)
         self._set_status('')
@@ -436,7 +473,7 @@ class ListenWindow(_EvalWindow):
     # -- decisions ---------------------------------------------------------------
 
     def save(self):
-        ref = self.ref_edit.toPlainText().strip()
+        ref = self._reference_text()
         if self.current_wav is None or not ref:
             return
         try:
@@ -460,8 +497,9 @@ class ListenWindow(_EvalWindow):
 def load_script(path):
     """(line index, sentence) for every non-blank line of the script.
 
-    The index is the 0-based line number in the file, blank lines included, so it stays
-    the same when the script is later extended or has blank lines added between entries.
+    The index is the 0-based line number in the file, blank lines included. It stays
+    stable only while the script is extended at the end: inserting or deleting a line (blank
+    or not) anywhere earlier shifts every later index and would misattribute saved clips.
     """
     with open(path, encoding='utf-8') as f:
         lines = f.read().splitlines()
@@ -623,7 +661,7 @@ class ReadWindow(_EvalWindow):
     # -- decision ----------------------------------------------------------------
 
     def save(self):
-        ref = self.ref_edit.toPlainText().strip()
+        ref = self._reference_text()
         if self._line is None or self._audio is None or self.recording or not ref:
             return
         try:
