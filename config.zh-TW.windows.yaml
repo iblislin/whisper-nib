@@ -173,7 +173,23 @@ post_processing:
   # KBIS/KBiS/KBS=>K8s (2026-10-23): 8 of 25 logged K8s under r3 came out as these.
   # repple/Ripple/ripple=>repo (2026-10-23). "report" is ALSO a frequent mis-hearing of
   # repo (32 in the r3 log) but the user says report too, so it is left alone.
-  replacements: "Darker=>Docker, 收按=>提案, 錶單=>表單, 公藥=>公鑰, 私藥=>私鑰, Hardword=>hotwords, confiancize=>computer science, Tiki=>ticket, tiki=>ticket, TIKI=>ticket, Gira=>Jira, ncp=>MCP, NCP=>MCP, mcb=>MCP, MCB=>MCP, KBIS=>K8s, KBiS=>K8s, KBS=>K8s, repple=>repo, Repple=>repo, Ripple=>repo, ripple=>repo, SPAC=>spec, Spac=>spec, spac=>spec, Miro=>Mirror, miro=>mirror, MIRO=>Mirror, Adrian=>agent, adrian=>agent, Adrain=>agent, adrain=>agent, glabsnippet=>glab snippet, SNIPP=>snippet, snippee=>snippet, Snippin=>snippet, snippin=>snippet, Snipeed=>snippet, snipy=>snippet, Snipi=>snippet, snipeee=>snippet, SNIP4E=>snippet, GLAB=>glab, Glab=>glab, GLab=>glab, gLab=>glab, GLAP=>glab, Cloud Code=>Claude Code, cloud code=>Claude Code, Cloud code=>Claude Code, CLOUD CODE=>Claude Code, CLODE=>Claude, Clode=>Claude"
+  # Cloud Code/CLODE=>Claude Code/Claude (2026-12-02): user reports it is frequent; desktop log
+  # since 10-23 shows Cloud Code 1, CLODE 2. Lone "cloud"/"Cloudflare" stay untouched.
+  #
+  # DSL v2 (2026-12-02; spec docs/replacements-dsl.md, shared cases
+  # tests/replacements_dsl_cases.json). A plain rule is exact and case-sensitive. A `~`
+  # prefix makes it loose: ASCII-case-insensitive, and a space inside the pattern matches
+  # zero or more whitespace ("~cloud code" also catches "cloudcode" and "CLOUD   CODE"),
+  # still whole-word. `to` is now literal (v1 read a backslash as a regex template).
+  # 53 rules -> 37: loosened only where the user never says the mis-heard form and the
+  # old list already spelled the case variants out (checked old-vs-new on 1488 synthetic
+  # inputs: the only differences are other casings/spacings of those same words):
+  # ~tiki ~ncp ~mcb ~kbis ~repple ~ripple ~spac ~adrian ~adrain ~snippin ~cloud code ~clode.
+  # Kept plain on purpose: Darker (lowercase "darker" is a real word), Gira, Hardword,
+  # confiancize, Miro/miro/MIRO (the target's case follows the source's), KBS (loose would
+  # also rewrite the unit "KBs"), GLAB/Glab/GLab/gLab (loose "glab" would log a no-op
+  # glab->glab on every correct use), the single-variant snippet forms, and all CJK rules.
+  replacements: "Darker=>Docker, 收按=>提案, 錶單=>表單, 公藥=>公鑰, 私藥=>私鑰, Hardword=>hotwords, confiancize=>computer science, ~tiki=>ticket, Gira=>Jira, ~ncp=>MCP, ~mcb=>MCP, ~kbis=>K8s, KBS=>K8s, ~repple=>repo, ~ripple=>repo, ~spac=>spec,Miro=>Mirror, miro=>mirror, MIRO=>Mirror, ~adrian=>agent, ~adrain=>agent,glabsnippet=>glab snippet, SNIPP=>snippet, snippee=>snippet, ~snippin=>snippet,Snipeed=>snippet, snipy=>snippet, Snipi=>snippet, snipeee=>snippet, SNIP4E=>snippet, GLAB=>glab, Glab=>glab, GLab=>glab, gLab=>glab, GLAP=>glab, ~cloud code=>Claude Code, ~clode=>Claude"
   # breeze-turbo-r3 repeats punctuation ("，，", "：：一直聽錯：：") and writes "！" at
   # 1.6-3.6x the reference rate (measured 2026-10-01). Both are fixed after decoding,
   # deterministically: a run of marks collapses to one (ellipses untouched), and "！"
