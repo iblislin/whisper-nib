@@ -69,7 +69,7 @@ model_options:
     # keeps this file and src/config.yaml in sync, and refuses an edit that would
     # push the list past the cap. `whisper-vocab.py status` prints the live number,
     # which is why no token count is written here to go stale.
-    hotwords: "glab snippet, snippet, agent, mirror, spec, push, K8s, MCP, ticket, hover, computer science, 私鑰, 公鑰, hotwords, repo, Schema Registry, Avro, parsing, stack trace, error message, error log, error, token, Docker image, Docker Compose, JSON, YAML file, YAML, Claude, CLAUDE.md, Claude Code, session, tmux session, session id, Ubuntu, Debian, Arch Linux, Fedora, Alpine, Rocky Linux, openSUSE, glab, GitLab, merge request, pipeline, Kafka, consumer group, Docker, systemd, pacman, Harbor, MongoDB, Jira, worktree, rebase, commit"
+    hotwords: "Claude Code, glab snippet, snippet, agent, mirror, spec, push, K8s, MCP, ticket, hover, computer science, 私鑰, 公鑰, hotwords, repo, Schema Registry, Avro, parsing, stack trace, error message, error log, error, token, Docker image, Docker Compose, JSON, YAML file, YAML, Claude, CLAUDE.md, session, tmux session, session id, Ubuntu, Debian, Arch Linux, Fedora, Alpine, Rocky Linux, openSUSE, glab, GitLab, merge request, pipeline, Kafka, consumer group, Docker, systemd, pacman, Harbor, MongoDB, Jira, worktree, rebase, commit"
 
   api:
     model: whisper-1
@@ -160,7 +160,9 @@ post_processing:
   # KBIS/KBiS/KBS=>K8s (2026-10-23): 8 of 25 logged K8s under r3 came out as these.
   # repple/Ripple/ripple=>repo (2026-10-23). "report" is ALSO a frequent mis-hearing of
   # repo (32 in the r3 log) but the user says report too, so it is left alone.
-  replacements: "Darker=>Docker, 收按=>提案, 錶單=>表單, 公藥=>公鑰, 私藥=>私鑰, Hardword=>hotwords, confiancize=>computer science, Tiki=>ticket, tiki=>ticket, TIKI=>ticket, Gira=>Jira, ncp=>MCP, NCP=>MCP, mcb=>MCP, MCB=>MCP, KBIS=>K8s, KBiS=>K8s, KBS=>K8s, repple=>repo, Repple=>repo, Ripple=>repo, ripple=>repo, SPAC=>spec, Spac=>spec, spac=>spec, Miro=>Mirror, miro=>mirror, MIRO=>Mirror, Adrian=>agent, adrian=>agent, Adrain=>agent, adrain=>agent, glabsnippet=>glab snippet, SNIPP=>snippet, snippee=>snippet, Snippin=>snippet, snippin=>snippet, Snipeed=>snippet, snipy=>snippet, Snipi=>snippet, snipeee=>snippet, SNIP4E=>snippet, GLAB=>glab, Glab=>glab, GLab=>glab, gLab=>glab, GLAP=>glab"
+  # Cloud Code/CLODE=>Claude Code/Claude (2026-12-02): user reports it is frequent; desktop log
+  # since 10-23 shows Cloud Code 1, CLODE 2. Lone "cloud"/"Cloudflare" stay untouched.
+  replacements: "Darker=>Docker, 收按=>提案, 錶單=>表單, 公藥=>公鑰, 私藥=>私鑰, Hardword=>hotwords, confiancize=>computer science, Tiki=>ticket, tiki=>ticket, TIKI=>ticket, Gira=>Jira, ncp=>MCP, NCP=>MCP, mcb=>MCP, MCB=>MCP, KBIS=>K8s, KBiS=>K8s, KBS=>K8s, repple=>repo, Repple=>repo, Ripple=>repo, ripple=>repo, SPAC=>spec, Spac=>spec, spac=>spec, Miro=>Mirror, miro=>mirror, MIRO=>Mirror, Adrian=>agent, adrian=>agent, Adrain=>agent, adrain=>agent, glabsnippet=>glab snippet, SNIPP=>snippet, snippee=>snippet, Snippin=>snippet, snippin=>snippet, Snipeed=>snippet, snipy=>snippet, Snipi=>snippet, snipeee=>snippet, SNIP4E=>snippet, GLAB=>glab, Glab=>glab, GLab=>glab, gLab=>glab, GLAP=>glab, Cloud Code=>Claude Code, cloud code=>Claude Code, Cloud code=>Claude Code, CLOUD CODE=>Claude Code, CLODE=>Claude, Clode=>Claude"
   # breeze-turbo-r3 repeats punctuation ("，，", "：：一直聽錯：：") and writes "！" at
   # 1.6-3.6x the reference rate (measured 2026-10-01). Both are fixed after decoding,
   # deterministically: a run of marks collapses to one (ellipses untouched), and "！"
