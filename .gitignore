@@ -131,6 +131,8 @@ dmypy.json
 # Configuration files
 config.yaml
 config.yaml.bak*
+# Local copy written by tools/export_ios_settings.py (published in the iOS repo instead)
+/ios-settings.json
 
 # Saved dictation audio (misc.save_recordings) and ad-hoc captures: the user's voice
 recordings/
