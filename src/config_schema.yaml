@@ -151,7 +151,7 @@ post_processing:
   replacements:
     value: null
     type: str
-    description: "Deterministic fixes for words the model reliably mis-hears, as 'wrong=>right' pairs separated by commas. Use only for forms observed in the log: a rule built from a guessed mis-hearing rewrites text that was never wrong. ASCII patterns match whole words only."
+    description: "Deterministic fixes for words the model reliably mis-hears, as 'wrong=>right' pairs separated by commas. Use only for forms observed in the log: a rule built from a guessed mis-hearing rewrites text that was never wrong. ASCII patterns match whole words only and are case-sensitive; a '~' prefix (~cloud code=>Claude Code) makes an ASCII pattern case-insensitive and lets each space match zero or more whitespace. The right-hand side is literal. Full spec: docs/replacements-dsl.md."
   collapse_punctuation:
     value: false
     type: bool

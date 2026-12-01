@@ -1,0 +1,308 @@
+[
+  {
+    "name": "plain_ascii_capitalised_form_is_rewritten",
+    "spec": "Darker=>Docker",
+    "input": "Darker image 要先 build",
+    "expected": "Docker image 要先 build"
+  },
+  {
+    "name": "plain_ascii_is_case_sensitive_lowercase_real_word_untouched",
+    "spec": "Darker=>Docker",
+    "input": "choose a darker shade, DARKER too",
+    "expected": "choose a darker shade, DARKER too"
+  },
+  {
+    "name": "plain_ascii_latin_edge_blocks_letter_neighbours",
+    "spec": "Darker=>Docker",
+    "input": "SuperDarker and Darkerness stay",
+    "expected": "SuperDarker and Darkerness stay"
+  },
+  {
+    "name": "plain_ascii_latin_edge_blocks_digit_and_underscore",
+    "spec": "tiki=>ticket",
+    "input": "tiki2 tiki_x _tiki 9tiki tiki",
+    "expected": "tiki2 tiki_x _tiki 9tiki ticket"
+  },
+  {
+    "name": "plain_ascii_edge_is_satisfied_by_punctuation_and_text_ends",
+    "spec": "tiki=>ticket",
+    "input": "tiki, (tiki) \"tiki\" tiki.",
+    "expected": "ticket, (ticket) \"ticket\" ticket."
+  },
+  {
+    "name": "plain_ascii_next_to_han_after",
+    "spec": "tiki=>ticket",
+    "input": "tiki要先處理",
+    "expected": "ticket要先處理"
+  },
+  {
+    "name": "plain_ascii_next_to_han_before_and_after",
+    "spec": "tiki=>ticket",
+    "input": "先看tiki吧",
+    "expected": "先看ticket吧"
+  },
+  {
+    "name": "plain_ascii_with_inner_space_is_exact_whitespace",
+    "spec": "Cloud Code=>Claude Code",
+    "input": "Cloud Code and Cloud  Code and CloudCode and cloud code",
+    "expected": "Claude Code and Cloud  Code and CloudCode and cloud code"
+  },
+  {
+    "name": "plain_ascii_with_punctuation_in_pattern",
+    "spec": "C++=>CPP",
+    "input": "C++ is fine, xC++ and C++y are not",
+    "expected": "CPP is fine, xC++ and C++y are not"
+  },
+  {
+    "name": "plain_ascii_tilde_not_leading_is_part_of_the_pattern",
+    "spec": "a~b=>x",
+    "input": "a~b A~B",
+    "expected": "x A~B"
+  },
+  {
+    "name": "plain_ascii_miro_family_keeps_case_mapping",
+    "spec": "Miro=>Mirror, miro=>mirror, MIRO=>Mirror",
+    "input": "Miro miro MIRO mIro",
+    "expected": "Mirror mirror Mirror mIro"
+  },
+  {
+    "name": "plain_cjk_matches_anywhere",
+    "spec": "收按=>提案",
+    "input": "接收按鈕和收按",
+    "expected": "接提案鈕和提案"
+  },
+  {
+    "name": "plain_cjk_has_no_edge_check_against_latin",
+    "spec": "收按=>提案",
+    "input": "abc收按def",
+    "expected": "abc提案def"
+  },
+  {
+    "name": "plain_non_ascii_pattern_with_latin_part_has_no_edge_check",
+    "spec": "A股=>X",
+    "input": "aA股 A股",
+    "expected": "aX X"
+  },
+  {
+    "name": "loose_case_variants",
+    "spec": "~tiki=>ticket",
+    "input": "tiki Tiki TIKI tIkI",
+    "expected": "ticket ticket ticket ticket"
+  },
+  {
+    "name": "loose_zero_whitespace",
+    "spec": "~cloud code=>Claude Code",
+    "input": "用 cloudcode 寫",
+    "expected": "用 Claude Code 寫"
+  },
+  {
+    "name": "loose_one_space",
+    "spec": "~cloud code=>Claude Code",
+    "input": "Cloud Code 很好用",
+    "expected": "Claude Code 很好用"
+  },
+  {
+    "name": "loose_many_spaces",
+    "spec": "~cloud code=>Claude Code",
+    "input": "CLOUD      CODE",
+    "expected": "Claude Code"
+  },
+  {
+    "name": "loose_tab_and_newline_count_as_whitespace",
+    "spec": "~cloud code=>Claude Code",
+    "input": "cloud\t\ncode",
+    "expected": "Claude Code"
+  },
+  {
+    "name": "loose_ideographic_space_counts_as_whitespace",
+    "spec": "~cloud code=>Claude Code",
+    "input": "cloud　code 與 Cloud　　Code",
+    "expected": "Claude Code 與 Claude Code"
+  },
+  {
+    "name": "loose_edge_blocks_cloudflare_and_glued_letters",
+    "spec": "~cloud code=>Claude Code",
+    "input": "Cloudflare, xcloud code, cloud codex, cloud code2",
+    "expected": "Cloudflare, xcloud code, cloud codex, cloud code2"
+  },
+  {
+    "name": "loose_does_not_match_across_other_text",
+    "spec": "~cloud code=>Claude Code",
+    "input": "把 cloud 上的 code 跑起來",
+    "expected": "把 cloud 上的 code 跑起來"
+  },
+  {
+    "name": "loose_next_to_han",
+    "spec": "~clode=>Claude",
+    "input": "CLODE的MD和clode要",
+    "expected": "Claude的MD和Claude要"
+  },
+  {
+    "name": "loose_single_word_respects_latin_edge",
+    "spec": "~spac=>spec",
+    "input": "spacious space spac SPAC Spac.",
+    "expected": "spacious space spec spec spec."
+  },
+  {
+    "name": "loose_whitespace_after_tilde_is_trimmed",
+    "spec": "~ clode=>Claude",
+    "input": "Clode",
+    "expected": "Claude"
+  },
+  {
+    "name": "loose_run_of_spaces_in_pattern_is_zero_or_more",
+    "spec": "~cloud   code=>Claude Code",
+    "input": "cloudcode cloud code Cloud    CODE",
+    "expected": "Claude Code Claude Code Claude Code"
+  },
+  {
+    "name": "loose_whitespace_between_letters_and_digits",
+    "spec": "~k 8 s=>K8s",
+    "input": "k8s K 8 S k 8s",
+    "expected": "K8s K8s K8s"
+  },
+  {
+    "name": "loose_case_folding_is_ascii_only_kelvin_sign",
+    "spec": "~k8s=>X",
+    "input": "K8s k8s",
+    "expected": "K8s X"
+  },
+  {
+    "name": "loose_case_folding_is_ascii_only_long_s",
+    "spec": "~spac=>spec",
+    "input": "ſpac SPAC",
+    "expected": "ſpac spec"
+  },
+  {
+    "name": "loose_plus_non_ascii_is_ignored_other_rules_still_run",
+    "spec": "~收按=>提案, Darker=>Docker",
+    "input": "收按 Darker",
+    "expected": "收按 Docker"
+  },
+  {
+    "name": "loose_plus_mixed_non_ascii_is_ignored",
+    "spec": "~Gira了=>Jira, Darker=>Docker",
+    "input": "Gira了 gira了 Darker",
+    "expected": "Gira了 gira了 Docker"
+  },
+  {
+    "name": "malformed_item_without_arrow_is_ignored",
+    "spec": "foo, Darker=>Docker, bar",
+    "input": "foo Darker bar",
+    "expected": "foo Docker bar"
+  },
+  {
+    "name": "malformed_empty_from_is_ignored",
+    "spec": "=>x, ~=>y, ~  =>z, Darker=>Docker",
+    "input": "Darker x y z",
+    "expected": "Docker x y z"
+  },
+  {
+    "name": "malformed_stray_commas_are_ignored",
+    "spec": ",, ,Darker=>Docker,",
+    "input": "Darker",
+    "expected": "Docker"
+  },
+  {
+    "name": "empty_spec_changes_nothing",
+    "spec": "",
+    "input": "Darker 收按 tiki",
+    "expected": "Darker 收按 tiki"
+  },
+  {
+    "name": "blank_spec_changes_nothing",
+    "spec": "   ",
+    "input": "Darker 收按 tiki",
+    "expected": "Darker 收按 tiki"
+  },
+  {
+    "name": "empty_input_stays_empty",
+    "spec": "Darker=>Docker, ~clode=>Claude",
+    "input": "",
+    "expected": ""
+  },
+  {
+    "name": "items_and_sides_are_whitespace_trimmed",
+    "spec": "  Darker=>Docker , 收按 => 提案 ",
+    "input": "Darker 收按",
+    "expected": "Docker 提案"
+  },
+  {
+    "name": "to_is_split_on_first_arrow_only",
+    "spec": "Darker=>Docker=>X",
+    "input": "Darker",
+    "expected": "Docker=>X"
+  },
+  {
+    "name": "rules_apply_in_order_and_chain",
+    "spec": "Tiki=>ticket, ticket=>issue",
+    "input": "Tiki ticket",
+    "expected": "issue issue"
+  },
+  {
+    "name": "rules_apply_in_order_reversed_does_not_chain",
+    "spec": "ticket=>issue, Tiki=>ticket",
+    "input": "Tiki ticket",
+    "expected": "ticket issue"
+  },
+  {
+    "name": "loose_rule_output_feeds_the_next_rule",
+    "spec": "~clode=>Claude, Claude=>克勞德",
+    "input": "CLODE 與 Claude",
+    "expected": "克勞德 與 克勞德"
+  },
+  {
+    "name": "to_is_literal_backslash_dollar_and_backreference_syntax",
+    "spec": "foo=>a\\b$c\\1 $1 \\g<0> \\n ${x} &",
+    "input": "x foo y",
+    "expected": "x a\\b$c\\1 $1 \\g<0> \\n ${x} & y"
+  },
+  {
+    "name": "to_is_literal_for_loose_rules_too",
+    "spec": "~foo bar=>$0\\1",
+    "input": "FooBar",
+    "expected": "$0\\1"
+  },
+  {
+    "name": "scan_is_non_overlapping_left_to_right",
+    "spec": "啊啊=>哦",
+    "input": "啊啊啊 啊啊啊啊",
+    "expected": "哦啊 哦哦"
+  },
+  {
+    "name": "inserted_text_is_not_rematched_by_the_same_rule",
+    "spec": "啊啊=>啊",
+    "input": "啊啊啊啊",
+    "expected": "啊啊"
+  },
+  {
+    "name": "replacement_containing_its_own_pattern_does_not_loop",
+    "spec": "~ticket=>ticket ticket",
+    "input": "Ticket",
+    "expected": "ticket ticket"
+  },
+  {
+    "name": "empty_to_deletes_plain_ascii",
+    "spec": "Darker=>",
+    "input": "a Darker b",
+    "expected": "a  b"
+  },
+  {
+    "name": "empty_to_deletes_cjk",
+    "spec": "收按=>",
+    "input": "接收按鈕",
+    "expected": "接鈕"
+  },
+  {
+    "name": "empty_to_deletes_loose",
+    "spec": "~um=>",
+    "input": "um, Um 是 UM. umbrella",
+    "expected": ",  是 . umbrella"
+  },
+  {
+    "name": "realistic_mixed_dictation",
+    "spec": "Darker=>Docker, 收按=>提案, ~tiki=>ticket, ~cloud code=>Claude Code, ~clode=>Claude, ~kbis=>K8s",
+    "input": "Darker 的 image 要先 build，tiki要先處理，Cloud Code 的 CLODE.md 在 KBIS 上，cloud 上的 code 不變，收按完成。",
+    "expected": "Docker 的 image 要先 build，ticket要先處理，Claude Code 的 Claude.md 在 K8s 上，cloud 上的 code 不變，提案完成。"
+  }
+]

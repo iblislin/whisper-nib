@@ -203,47 +203,91 @@ def transcribe_api(audio_data):
     )
     return response.text
 
+
+# A "Latin edge": a rule only matches where the neighbouring character is not one of these.
+# Not \b: in Python a Han character is a word character, so \b found no boundary in
+# "tiki要先" and the rule silently missed (2026-10-08). Han characters, punctuation,
+# whitespace and the ends of the text all count as an edge.
+_LATIN_WORD_CHARS = 'A-Za-z0-9_'
+
+
+def _loose_pattern(wrong):
+    """Regex for a loose (`~`) rule: ASCII-case-insensitive, whitespace-elastic, Latin-edged.
+
+    Case folding is spelled out as [xX] classes instead of re.IGNORECASE, which would also
+    fold U+212A (Kelvin sign) onto "k" and U+017F onto "s"; the DSL promises ASCII letters
+    only so that Python and ICU behave identically. re.ASCII is no alternative, because it
+    would also narrow \\s and drop U+3000. Each whitespace run inside the rule becomes \\s*
+    ("zero or more"), so "cloud code" also matches "cloudcode" and "Cloud" + U+3000 + "Code".
+    """
+    def fold(word):
+        return ''.join(f'[{c.lower()}{c.upper()}]' if c.isalpha() else re.escape(c)
+                       for c in word)
+
+    body = r'\s*'.join(fold(word) for word in wrong.split())
+    return rf'(?<![{_LATIN_WORD_CHARS}]){body}(?![{_LATIN_WORD_CHARS}])'
+
+
 def apply_replacements(text, spec):
     """Rewrite words the model reliably mis-hears, per a 'wrong=>right, ...' spec.
 
-    hotwords biases the decoder towards a term but cannot guarantee it: "Docker"
-    sat in the hotword list and still came out as "Darker" and as 達克. Where the
-    wrong form is stable and has been seen in the log, a deterministic pass is what
-    actually fixes it — the same reasoning as the OpenCC conversion above.
+    The grammar and matching rules are defined in docs/replacements-dsl.md (v2), which is
+    the single source of truth shared with the iOS implementations; the shared cases in
+    tests/replacements_dsl_cases.json pin it. In short, rules apply in order, each to the
+    output of the previous one, and `right` is inserted literally (no back-references):
 
-    ASCII patterns are matched as whole words, and matching is case-sensitive on
-    purpose: the risk here is a rule firing on text that was never wrong, and the
-    mis-heard form arrives capitalised as a proper noun ("Darker") while the genuine
-    English word arrives lowercase ("a darker shade"). The cost is that a lowercase
-    mis-hearing goes unrepaired, which is the safer direction to fail in. CJK
-    patterns have no word boundaries to anchor to and are matched literally.
+    - plain ASCII rule (`Darker=>Docker`): case-sensitive and a whole word, i.e. not
+      glued to a Latin letter, digit or underscore. Case-sensitivity is deliberate: the
+      mis-hearing arrives capitalised as a proper noun ("Darker") while the genuine word
+      arrives lowercase ("a darker shade"). The cost is that a lowercase mis-hearing goes
+      unrepaired, which is the safer direction to fail in.
+    - plain non-ASCII rule (`收按=>提案`): a literal substring anywhere; CJK has no word
+      boundaries to anchor to.
+    - loose rule (`~cloud code=>Claude Code`): an opt-in `~` prefix makes an ASCII pattern
+      ASCII-case-insensitive and lets each whitespace run match zero or more whitespace
+      characters, with the same Latin edge. Use it only for a word the user never says in
+      its mis-heard form. A loose rule with a non-ASCII pattern is invalid and ignored.
 
-    Every substitution is printed so that a false positive shows up in the log
-    instead of silently editing the user's words.
+    Every substitution is printed so that a false positive shows up in the log instead of
+    silently editing the user's words. Malformed or invalid items are logged and skipped;
+    a bad spec never raises.
 
     Args:
         text (str): The transcription.
-        spec (str): Comma-separated 'wrong=>right' pairs, or None.
+        spec (str): Comma-separated 'wrong=>right' rules, or None.
 
     Returns:
-        str: The rewritten text, unchanged if the spec is empty or malformed.
+        str: The rewritten text, unchanged if the spec is empty or has no usable rule.
     """
     if not spec:
         return text
 
-    for pair in spec.split(','):
-        if '=>' not in pair:
-            ConfigManager.console_print(f"ignoring malformed replacement {pair.strip()!r}")
+    for item in spec.split(','):
+        if '=>' not in item:
+            ConfigManager.console_print(f"ignoring malformed replacement {item.strip()!r}")
             continue
-        wrong, right = (part.strip() for part in pair.split('=>', 1))
+        wrong, right = (part.strip() for part in item.split('=>', 1))
+        loose = wrong.startswith('~')
+        if loose:
+            wrong = wrong[1:].strip()
         if not wrong:
+            ConfigManager.console_print(f"ignoring malformed replacement {item.strip()!r}")
             continue
-        # Not \b: in Python a Han character is a word character, so \b found no
-        # boundary in "tiki要先" and the rule silently missed (2026-10-08). The word
-        # edge that matters is against another Latin letter or digit only.
-        pattern = (rf'(?<![A-Za-z0-9_]){re.escape(wrong)}(?![A-Za-z0-9_])'
-                   if wrong.isascii() else re.escape(wrong))
-        text, count = re.subn(pattern, right, text)
+        if loose and not wrong.isascii():
+            ConfigManager.console_print(
+                f"ignoring invalid loose replacement {item.strip()!r}: "
+                "'~' needs an ASCII pattern")
+            continue
+        if loose:
+            pattern = _loose_pattern(wrong)
+        elif wrong.isascii():
+            pattern = (rf'(?<![{_LATIN_WORD_CHARS}]){re.escape(wrong)}'
+                       rf'(?![{_LATIN_WORD_CHARS}])')
+        else:
+            pattern = re.escape(wrong)
+        # A function, not the string: re would otherwise read a backslash in `right` as an
+        # escape or a back-reference, and the DSL promises `right` is literal.
+        text, count = re.subn(pattern, lambda _match, right=right: right, text)
         if count:
             ConfigManager.console_print(f"replaced {wrong!r} -> {right!r} x{count}")
     return text

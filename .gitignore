@@ -135,3 +135,6 @@ config.yaml.bak*
 # Saved dictation audio (misc.save_recordings) and ad-hoc captures: the user's voice
 recordings/
 last_recording.wav
+
+# Scratch report left by an implementer run
+.dsl-report.md
