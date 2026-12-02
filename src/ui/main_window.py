@@ -10,7 +10,9 @@ from ui.base_window import BaseWindow
 class MainWindow(BaseWindow):
     openSettings = pyqtSignal()
     startListening = pyqtSignal()
-    closeApp = pyqtSignal()
+    # Emitted when the user closes the window. The window only hides; the application keeps
+    # running in the tray and is ended from the tray menu's Exit.
+    closedToTray = pyqtSignal()
 
     def __init__(self):
         """
@@ -45,9 +47,15 @@ class MainWindow(BaseWindow):
 
     def closeEvent(self, event):
         """
-        Close the application when the main window is closed.
+        Hide to the tray instead of ending the application.
+
+        The event is accepted on purpose: Qt hides an accepted window, and ignoring it would
+        make QApplication's session-end handling (Windows logoff / shutdown) believe this
+        window refuses to close and cancel the shutdown. Whether closing the last window
+        ends the process is decided by quitOnLastWindowClosed, which main.py turns off.
         """
-        self.closeApp.emit()
+        event.accept()
+        self.closedToTray.emit()
 
     def startPressed(self):
         """

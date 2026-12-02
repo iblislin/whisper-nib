@@ -56,13 +56,34 @@ from input_simulation import InputSimulator
 from utils import ConfigManager
 
 
+TRAY_HINT_TITLE = 'WhisperWriter'
+TRAY_HINT_MESSAGE = 'WhisperWriter 仍在系統匣執行，從系統匣選單選 Exit 結束'
+
+
+def keep_running_without_windows(app):
+    """
+    Closing a window must never end the application; only the tray menu's Exit does.
+
+    Qt's default quits when the last visible window closes. After Start the main window is
+    hidden, so closing the settings window (the only one left) used to take the whole app
+    down -- and, with that window frameless and without a title bar, a colleague on Windows
+    found no way to dismiss it that did not. (correction_popup.py sets WA_QuitOnClose False
+    for the same reason; this is the application-wide form.)
+    """
+    app.setQuitOnLastWindowClosed(False)
+
+
 class WhisperWriterApp(QObject):
+    # The "still running in the tray" balloon is shown once per session, not on every close.
+    _tray_hint_shown = False
+
     def __init__(self):
         """
         Initialize the application, opening settings window if no configuration file is found.
         """
         super().__init__()
         self.app = QApplication(sys.argv)
+        keep_running_without_windows(self.app)
         self.app.setWindowIcon(QIcon(os.path.join('assets', 'ww-logo.png')))
 
         ConfigManager.initialize()
@@ -106,9 +127,9 @@ class WhisperWriterApp(QObject):
         self.local_model = create_local_model() if not model_options.get('use_api') else None
 
         self.main_window = MainWindow()
-        self.main_window.openSettings.connect(self.settings_window.show)
+        self.main_window.openSettings.connect(self.settings_window.bring_to_front)
         self.main_window.startListening.connect(self.key_listener.start)
-        self.main_window.closeApp.connect(self.exit_app)
+        self.main_window.closedToTray.connect(self.on_main_window_closed)
 
         if not ConfigManager.get_config_value('misc', 'hide_status_window'):
             self.status_window = StatusWindow()
@@ -124,6 +145,21 @@ class WhisperWriterApp(QObject):
         if sys.platform == 'win32':
             self.setup_correction_hotkey()
         self.main_window.show()
+
+    def on_main_window_closed(self):
+        """The main window's close button hides it; say once per session where the app went."""
+        if not self._tray_hint_shown:
+            self._tray_hint_shown = True
+            self.notify(TRAY_HINT_TITLE, TRAY_HINT_MESSAGE)
+
+    def show_main_window(self):
+        self.main_window.show()
+        self.main_window.raise_()
+        self.main_window.activateWindow()
+
+    def on_tray_activated(self, reason):
+        if reason == QSystemTrayIcon.DoubleClick:
+            self.show_main_window()
 
     def notify(self, title, message):
         """A tray balloon / Windows toast; also logged, since a toast can be missed."""
@@ -311,7 +347,7 @@ class WhisperWriterApp(QObject):
         tray_menu = QMenu()
 
         show_action = QAction('WhisperWriter Main Menu', self.app)
-        show_action.triggered.connect(self.main_window.show)
+        show_action.triggered.connect(self.show_main_window)
         tray_menu.addAction(show_action)
 
         correct_action = QAction('Correct recent dictation…', self.app)
@@ -319,7 +355,7 @@ class WhisperWriterApp(QObject):
         tray_menu.addAction(correct_action)
 
         settings_action = QAction('Open Settings', self.app)
-        settings_action.triggered.connect(self.settings_window.show)
+        settings_action.triggered.connect(self.settings_window.bring_to_front)
         tray_menu.addAction(settings_action)
 
         if sys.platform == 'win32':
@@ -333,6 +369,7 @@ class WhisperWriterApp(QObject):
         tray_menu.addAction(exit_action)
 
         self.tray_icon.setContextMenu(tray_menu)
+        self.tray_icon.activated.connect(self.on_tray_activated)
         self.tray_icon.show()
 
     def update_tray_status(self, status):

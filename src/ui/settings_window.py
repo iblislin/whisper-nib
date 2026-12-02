@@ -3,9 +3,11 @@ import sys
 from dotenv import set_key, load_dotenv
 from PyQt5.QtWidgets import (
     QApplication, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QComboBox, QCheckBox,
-    QMessageBox, QTabWidget, QWidget, QSizePolicy, QSpacerItem, QToolButton, QStyle, QFileDialog
+    QMessageBox, QTabWidget, QWidget, QSizePolicy, QSpacerItem, QToolButton, QStyle, QFileDialog,
+    QScrollArea, QFrame
 )
 from PyQt5.QtCore import Qt, QCoreApplication, QProcess, pyqtSignal
+from PyQt5.QtGui import QGuiApplication
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from ui.base_window import BaseWindow
@@ -38,15 +40,51 @@ def model_option_visible(sub_category, key, use_api, backend):
     return True
 
 
+PREFERRED_SIZE = (700, 700)
+MINIMUM_SIZE = (560, 420)
+# Room the native frame (title bar, borders) and the taskbar-side margin take out of
+# QScreen.availableGeometry(), which does not include the window decoration.
+FRAME_ALLOWANCE = (40, 90)
+
+DISCARD_TITLE = '尚未儲存的變更'
+DISCARD_QUESTION = '設定有變更尚未儲存，要放棄變更並關閉嗎？'
+
+
 class SettingsWindow(BaseWindow):
+    # A real window with the platform's title bar (minimise / maximise / close), resizable
+    # and scrollable. The frameless fixed 700x700 window of the other windows cannot be
+    # minimised or closed by anything but its own button, and did not fit a 1080p screen at
+    # 125-150 % scaling, which put its bottom buttons out of reach.
+    FRAMELESS = False
+
     settings_closed = pyqtSignal()
     settings_saved = pyqtSignal()
 
     def __init__(self):
         """Initialize the settings window."""
-        super().__init__('Settings', 700, 700)
+        super().__init__('Settings', *PREFERRED_SIZE)
         self.schema = ConfigManager.get_schema()
         self.init_settings_ui()
+        self.fit_to_screen()
+        self.mark_clean()
+
+    def fit_to_screen(self):
+        """Start at the preferred size, but never taller or wider than the screen allows."""
+        available = QGuiApplication.primaryScreen().availableGeometry()
+        width = max(1, min(PREFERRED_SIZE[0], available.width() - FRAME_ALLOWANCE[0]))
+        height = max(1, min(PREFERRED_SIZE[1], available.height() - FRAME_ALLOWANCE[1]))
+        self.setMinimumSize(min(MINIMUM_SIZE[0], width), min(MINIMUM_SIZE[1], height))
+        self.resize(width, height)
+        self.setWindowPosition()
+
+    def bring_to_front(self):
+        """Show the window; a minimised one has to be restored, show() alone leaves it down."""
+        if self.isMinimized():
+            self.showNormal()
+        else:
+            self.show()
+        self.raise_()
+        self.activateWindow()
 
     def init_settings_ui(self):
         """Initialize the settings user interface."""
@@ -72,7 +110,13 @@ class SettingsWindow(BaseWindow):
             tab = QWidget()
             tab_layout = QVBoxLayout()
             tab.setLayout(tab_layout)
-            self.tabs.addTab(tab, category.replace('_', ' ').capitalize())
+            # Each tab scrolls on its own, so a long tab (or a small screen) never pushes
+            # the buttons below the tabs out of the window.
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.NoFrame)
+            scroll.setWidget(tab)
+            self.tabs.addTab(scroll, category.replace('_', ' ').capitalize())
 
             self.create_settings_widgets(tab_layout, category, settings)
             tab_layout.addSpacerItem(QSpacerItem(20, 40, QSizePolicy.Minimum, QSizePolicy.Expanding))
@@ -87,14 +131,24 @@ class SettingsWindow(BaseWindow):
                     self.add_setting_widget(layout, key, meta, category, sub_category)
 
     def create_buttons(self):
-        """Create reset and save buttons."""
+        """Create reset, save and close buttons."""
         reset_button = QPushButton('Reset to saved settings')
+        reset_button.setObjectName('settings_reset_button')
         reset_button.clicked.connect(self.reset_settings)
-        self.main_layout.addWidget(reset_button)
 
         save_button = QPushButton('Save')
+        save_button.setObjectName('settings_save_button')
         save_button.clicked.connect(self.save_settings)
-        self.main_layout.addWidget(save_button)
+
+        close_button = QPushButton('關閉')
+        close_button.setObjectName('settings_close_button')
+        close_button.clicked.connect(self.close)
+
+        row = QHBoxLayout()
+        row.addWidget(reset_button, 2)
+        row.addWidget(save_button, 2)
+        row.addWidget(close_button, 1)
+        self.main_layout.addLayout(row)
 
     def add_setting_widget(self, layout, key, meta, category, sub_category=None):
         """Add a setting widget to the layout."""
@@ -219,6 +273,8 @@ class SettingsWindow(BaseWindow):
         ConfigManager.set_config_value(None, 'model_options', 'api', 'api_key')
 
         ConfigManager.save_config()
+        # What is on screen is now what is on disk, so closing below must not ask again.
+        self.mark_clean()
         QMessageBox.information(self, 'Settings Saved', 'Settings have been saved. The application will now restart.')
         self.settings_saved.emit()
         self.close()
@@ -234,6 +290,7 @@ class SettingsWindow(BaseWindow):
         """Reset the settings to the saved values."""
         ConfigManager.reload_config()
         self.update_widgets_from_config()
+        self.mark_clean()
 
     def update_widgets_from_config(self):
         """Update all widgets with values from the current configuration."""
@@ -323,20 +380,64 @@ class SettingsWindow(BaseWindow):
                         if widget:
                             func(widget, category, sub_category, key, meta)
 
-    def closeEvent(self, event):
-        """Confirm before closing the settings window without saving."""
-        reply = QMessageBox.question(
-            self,
-            'Close without saving?',
-            'Are you sure you want to close without saving?',
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No
-        )
+    def raw_widget_value(self, widget):
+        """The value a widget shows, untyped: unlike get_widget_value_typed it never raises
+        on half-typed text such as 'abc' in an int field."""
+        if isinstance(widget, QCheckBox):
+            return widget.isChecked()
+        if isinstance(widget, QComboBox):
+            return widget.currentText()
+        if isinstance(widget, QLineEdit):
+            return widget.text()
+        if isinstance(widget, QWidget) and widget.layout():
+            line_edit = widget.layout().itemAt(0).widget()  # the model_path container
+            if isinstance(line_edit, QLineEdit):
+                return line_edit.text()
+        return None
 
-        if reply == QMessageBox.Yes:
+    def widget_values(self):
+        """Every setting widget's current value, keyed by (category, sub_category, key)."""
+        values = {}
+        self.iterate_settings(
+            lambda w, category, sub_category, key, meta:
+                values.__setitem__((category, sub_category, key), self.raw_widget_value(w)))
+        return values
+
+    def mark_clean(self):
+        """Remember what the widgets show now as the saved state.
+
+        This is a snapshot of the widgets, not a comparison against ConfigManager's values:
+        the API key field is filled from the OPENAI_API_KEY environment variable while the
+        config holds none, so a value-by-value comparison would call a window nobody touched
+        'changed'."""
+        self._clean_values = self.widget_values()
+
+    def has_unsaved_changes(self):
+        return self.widget_values() != self._clean_values
+
+    def keyPressEvent(self, event):
+        """Esc closes the window, like the native close button."""
+        if event.key() == Qt.Key_Escape:
+            self.close()
+        else:
+            super().keyPressEvent(event)
+
+    def closeEvent(self, event):
+        """Close silently when nothing changed; otherwise ask before discarding changes."""
+        if self.has_unsaved_changes():
+            reply = QMessageBox.question(
+                self,
+                DISCARD_TITLE,
+                DISCARD_QUESTION,
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No
+            )
+            if reply != QMessageBox.Yes:
+                event.ignore()
+                return
             ConfigManager.reload_config()  # Revert to last saved configuration
             self.update_widgets_from_config()
-            self.settings_closed.emit()
-            super().closeEvent(event)
-        else:
-            event.ignore()
+            self.mark_clean()
+
+        self.settings_closed.emit()
+        super().closeEvent(event)

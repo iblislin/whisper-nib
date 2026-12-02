@@ -4,6 +4,13 @@ from PyQt5.QtWidgets import QApplication, QWidget, QLabel, QPushButton, QVBoxLay
 
 
 class BaseWindow(QMainWindow):
+    # True: the custom rounded, draggable window with its own "x" button, fixed size. That
+    # look suits the small status / main windows, but it has no minimise, no resize and
+    # nothing a window manager can address. A subclass that needs a normal window (the
+    # settings window: long, scrolling, minimisable) sets this to False and gets the
+    # platform's native frame instead; it then sizes itself (see SettingsWindow).
+    FRAMELESS = True
+
     def __init__(self, title, width, height):
         """
         Initialize the base window.
@@ -18,13 +25,18 @@ class BaseWindow(QMainWindow):
         Initialize the user interface.
         """
         self.setWindowTitle(title)
-        self.setWindowFlags(Qt.FramelessWindowHint)
-        self.setAttribute(Qt.WA_TranslucentBackground, True)
-        self.setFixedSize(width, height)
+        if self.FRAMELESS:
+            self.setWindowFlags(Qt.FramelessWindowHint)
+            self.setAttribute(Qt.WA_TranslucentBackground, True)
+            self.setFixedSize(width, height)
 
         self.main_widget = QWidget(self)
         self.main_layout = QVBoxLayout(self.main_widget)
         self.main_layout.setContentsMargins(10, 10, 10, 10)
+
+        if not self.FRAMELESS:
+            self.setCentralWidget(self.main_widget)
+            return
 
         # Create a widget for the title bar
         title_bar = QWidget()
@@ -95,6 +107,8 @@ class BaseWindow(QMainWindow):
         """
         Allow the window to be moved by clicking and dragging anywhere on the window.
         """
+        if not self.FRAMELESS:
+            return super().mousePressEvent(event)
         if event.button() == Qt.LeftButton:
             self.is_dragging = True
             self.start_position = event.globalPos() - self.frameGeometry().topLeft()
@@ -104,6 +118,8 @@ class BaseWindow(QMainWindow):
         """
         Move the window when dragging.
         """
+        if not self.FRAMELESS:
+            return super().mouseMoveEvent(event)
         if Qt.LeftButton and self.is_dragging:
             self.move(event.globalPos() - self.start_position)
             event.accept()
@@ -118,6 +134,8 @@ class BaseWindow(QMainWindow):
         """
         Create a rounded rectangle with a semi-transparent white background.
         """
+        if not self.FRAMELESS:
+            return super().paintEvent(event)
         path = QPainterPath()
         path.addRoundedRect(QRectF(self.rect()), 20, 20)
         painter = QPainter(self)

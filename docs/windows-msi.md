@@ -44,6 +44,23 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 
 `src/win_job.py` 建一個 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` 的 Job Object，`WhisperCppServer.start()` 啟動 server 後立刻把它放進去。job 的 handle 只有 app 持有、不可繼承、永不關閉，所以 app 不論怎麼結束（含當機、工作管理員「結束工作」），核心關掉 handle 時就會殺掉 server。CI 的 `smoke-kill` 以 `TerminateProcess` 結束 app，確認 server 的 PID 隨之消失。綁定失敗只會記錄警告，server 照常使用。
 
+## 視窗與關閉行為（0.1.1）
+
+0.1.0 的回報：沒有辦法關閉或最小化設定視窗而不讓程式一起結束。原因有四個，各自的修法：
+
+| 原因 | 修法 |
+|---|---|
+| `BaseWindow` 一律無邊框、固定大小（沒有標題列、沒有最小化／縮放，只有自己畫的 ×） | `BaseWindow.FRAMELESS` 旗標；只有 `SettingsWindow` 設成 `False`，用平台原生標題列，可縮放。主視窗、狀態視窗維持無邊框（狀態視窗的 × 有 NoFocus 的理由，不動） |
+| 主視窗的 × 發出 `closeApp` → `exit_app`，整個程式結束 | 改成 `closedToTray`：只隱藏，第一次（每次執行）用 `notify()` 跳系統匣通知；結束只剩系統匣選單的 Exit。系統匣圖示雙擊 → 顯示主視窗 |
+| `quitOnLastWindowClosed` 預設為 True：按 Start 後主視窗隱藏，關掉設定視窗就是最後一個可見視窗，Qt 直接結束程式 | `main.keep_running_without_windows()` 在建立 `QApplication` 後立刻設成 False |
+| 設定視窗固定 700×700，在 125～150％縮放的 1080p 螢幕上下方按鈕在畫面外；每次關閉都問 | 初始大小取 `min(700, availableGeometry − 邊框預留)`，可縮放（最小 560×420，同樣受螢幕限制）；每個分頁包在 `QScrollArea`；按鈕列 Reset／Save／**關閉**；沒變更就直接關，有變更才問 |
+
+變更偵測（`SettingsWindow.has_unsaved_changes()`）比對的是視窗建立後（以及 Reset、存檔、放棄變更後）各個輸入元件的**快照**，不是和 `ConfigManager` 的值逐項比：API key 欄位顯示的是環境變數 `OPENAI_API_KEY`，設定檔裡沒有，逐項比對的話沒碰過的視窗也會被當成「有變更」。
+
+首次執行（沒有 `config.yaml`，只有設定視窗）：關閉設定視窗（沒改或選擇放棄變更）照舊走 `on_settings_closed()`，跳出「使用預設值」的訊息後 `initialize_components()` 建立系統匣圖示與主視窗，所以不會留下沒有視窗也沒有系統匣圖示的程序。MSI 版第一次啟動就會從 `default-config.yaml` 複製出 `config.yaml`，實際上不會走到這條路，它只出現在從原始碼執行的全新 checkout。
+
+沒有驗證的部分：CI 沒有互動式桌面，原生標題列、縮放、125～150％縮放下的實際外觀、系統匣通知與雙擊，都只有 offscreen 的 Qt 測試（`tests/test_window_lifecycle.py`），沒有在真的 Windows 桌面上看過。
+
 ## 設定視窗
 
 `whispercpp` 區段只在 `local.backend` 選 `whispercpp` 時顯示；選它時 `local` 底下只剩 `backend` 與 `vad_filter`（其餘是 faster-whisper／CUDA 專用）。勾 `use_api` 時兩者都隱藏。規則是 `ui/settings_window.py` 的 `model_option_visible()`。
