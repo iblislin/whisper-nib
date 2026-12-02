@@ -295,30 +295,34 @@ def cmd_smoke_kill(args):
 
 # --- MSI install / uninstall ----------------------------------------------------------------
 
+UPGRADE_CODE = '{AC4A2375-0075-4F29-9FC8-4FE2BB8CBF66}'   # packaging/windows/WhisperWriter.wxs
+
+
 def installed_products():
-    """DisplayName/DisplayVersion of per-user installed WhisperWriter zh-TW products."""
-    import winreg
+    """
+    (ProductCode, ProductName) of every installed product with our UpgradeCode, asked of
+    Windows Installer itself (MsiEnumRelatedProducts).
+
+    Not the HKCU Uninstall key: a per-user MSI keeps its ARP data under Installer\\UserData,
+    so that key lists nothing (CI run 46908840412 read it and found 0 products after a
+    successful install).
+    """
+    import ctypes
+    msi = ctypes.WinDLL('msi')
     found = []
-    root = r'Software\Microsoft\Windows\CurrentVersion\Uninstall'
-    try:
-        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, root)
-    except FileNotFoundError:
-        return found
-    with key:
-        i = 0
-        while True:
-            try:
-                sub = winreg.EnumKey(key, i)
-            except OSError:
-                break
-            i += 1
-            with winreg.OpenKey(key, sub) as k:
-                try:
-                    name = winreg.QueryValueEx(k, 'DisplayName')[0]
-                except FileNotFoundError:
-                    continue
-                if name.startswith(APP_DISPLAY_PREFIX):
-                    found.append((sub, name))
+    i = 0
+    while True:
+        buf = ctypes.create_unicode_buffer(39)
+        rc = msi.MsiEnumRelatedProductsW(UPGRADE_CODE, 0, i, buf)
+        if rc != 0:          # 259 ERROR_NO_MORE_ITEMS; anything else is reported below
+            if rc != 259:
+                print(f'MsiEnumRelatedProductsW returned {rc}')
+            break
+        name = ctypes.create_unicode_buffer(512)
+        size = ctypes.c_uint32(512)
+        msi.MsiGetProductInfoW(buf.value, 'ProductName', name, ctypes.byref(size))
+        found.append((buf.value, name.value))
+        i += 1
     return found
 
 

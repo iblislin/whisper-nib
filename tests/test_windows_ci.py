@@ -98,6 +98,14 @@ class Staging(unittest.TestCase):
             self.assertEqual(f.read().strip(), 'q8_0')
 
 
+class UpgradeCode(unittest.TestCase):
+    def test_ci_queries_the_upgrade_code_the_msi_declares(self):
+        import re
+        with open(os.path.join(REPO, 'packaging', 'windows', 'WhisperWriter.wxs'), encoding='utf-8') as f:
+            declared = re.search(r'UpgradeCode="([0-9a-fA-F-]+)"', f.read()).group(1)
+        self.assertEqual(ci.UPGRADE_CODE, '{' + declared.upper() + '}')
+
+
 class Notes(unittest.TestCase):
     def test_placeholders(self):
         text = ci.render_notes('v@VERSION@ @COMMIT@ @SIZE_q8_0@', '0.1.0', 'abc123', {'q8_0': '0.82 GiB'})
