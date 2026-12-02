@@ -221,6 +221,20 @@ def check_selftest_report(rep, expect_probe=None, variant=None):
         fail(f"OpenCC probe {rep.get('opencc_probe')!r} != {expect_probe!r}")
     if variant is not None and rep.get('variant') != variant:
         fail(f"variant {rep.get('variant')!r} != {variant!r}")
+    # 0.1.2: whisper-server's output goes to %APPDATA%\WhisperWriter\logs\whisper-server.log
+    log = rep.get('server_log')
+    if not log or not os.path.isfile(log):
+        fail(f'no whisper-server log at {log!r}')
+    with open(log, encoding='utf-8', errors='replace') as f:
+        lines = f.read().splitlines()
+    if not any('server | ' in line for line in lines) or not any('app    | ' in line for line in lines):
+        fail(f'{log} lacks server output or backend events')
+    print(f'--- {log}: device / flash attention lines ---')
+    for line in lines:
+        if any(k in line for k in ('ggml_vulkan', 'flash attn', 'whisper_backend_init_gpu', 'app    | ')):
+            print(line)
+    if rep.get('vendor') not in ('intel', 'amd', 'nvidia', 'other', 'cpu'):
+        fail(f"selftest vendor {rep.get('vendor')!r}")
     ok(f"selftest: {rep['post_chars']} chars, load {rep['load_s']} s, transcribe {rep['transcribe_s']} s")
 
 

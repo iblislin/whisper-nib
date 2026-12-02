@@ -97,6 +97,27 @@ class ParseOptions(unittest.TestCase):
         self.assertFalse(o['use_gpu'])
         self.assertFalse(o['suppress_nst'])
 
+    def test_flash_attn_setting(self):
+        self.assertEqual(wcpp.parse_options(model_options())['flash_attn'], 'auto')
+        for given, want in (('auto', 'auto'), ('on', 'on'), ('off', 'off'), (' OFF ', 'off'),
+                            (None, 'auto'), (True, 'on'), (False, 'off')):
+            self.assertEqual(wcpp.parse_options(model_options(flash_attn=given))['flash_attn'], want, given)
+        for bad in ('maybe', 1, 0.5):
+            with self.assertRaises(wcpp.WhisperCppError, msg=repr(bad)):
+                wcpp.parse_options(model_options(flash_attn=bad))
+
+    def test_flash_attn_off_survives_yaml(self):
+        # A user writing `flash_attn: off` by hand gets YAML 1.1's False, which means off.
+        section = yaml.safe_load('flash_attn: off\n')
+        self.assertIs(section['flash_attn'], False)
+        self.assertEqual(wcpp.parse_options(model_options(**section))['flash_attn'], 'off')
+
+    def test_print_realtime_is_refused(self):
+        # It would make whisper-server print the dictated text into its log.
+        for flag in ('-pr', '--print-realtime'):
+            with self.assertRaisesRegex(wcpp.WhisperCppError, 'print-realtime'):
+                wcpp.parse_options(model_options(extra_args=f'-t 2 {flag}'))
+
 
 class Schema(unittest.TestCase):
     """The default must stay ctranslate2: the live service must not change backend."""
@@ -113,7 +134,7 @@ class Schema(unittest.TestCase):
     def test_whispercpp_section_defaults_parse(self):
         section = self.schema['model_options']['whispercpp']
         self.assertEqual(set(section), {'server_path', 'model_path', 'vad_model_path', 'use_gpu',
-                                        'threads', 'suppress_nst', 'extra_args'})
+                                        'flash_attn', 'threads', 'suppress_nst', 'extra_args'})
         for meta in section.values():   # the settings window needs a flat value/type/description
             self.assertIn('value', meta)
             self.assertIn(meta['type'], ('str', 'int', 'bool'))
@@ -146,6 +167,17 @@ class RequestBuilding(unittest.TestCase):
         cmd = wcpp.build_server_command(o, 1)
         self.assertIn('-ng', cmd)
         self.assertNotIn('-vm', cmd)
+
+    def test_flash_attn_flags(self):
+        # server.cpp v1.9.6: -fa/--flash-attn, -nfa/--no-flash-attn; auto leaves its default
+        for setting, present, absent in (('auto', (), ('-fa', '-nfa')),
+                                         ('on', ('-fa',), ('-nfa',)),
+                                         ('off', ('-nfa',), ('-fa',))):
+            cmd = wcpp.build_server_command(wcpp.parse_options(model_options(flash_attn=setting)), 1)
+            for flag in present:
+                self.assertIn(flag, cmd, setting)
+            for flag in absent:
+                self.assertNotIn(flag, cmd, setting)
 
     def test_max_context_is_prompt_tokens_plus_one(self):
         self.assertEqual(wcpp.max_context_for('Kafka', 177), 178)
@@ -226,25 +258,36 @@ class FakeServerCase(unittest.TestCase):
             f.write(f'#!{sys.executable}\nimport runpy\nrunpy.run_path({FAKE!r}, run_name="__main__")\n')
         os.chmod(self.binary, os.stat(self.binary).st_mode | stat.S_IXUSR)
         self.record = os.path.join(self.tmp.name, 'record.jsonl')
+        # whisper-server.log goes here, never to the developer's real log directory
+        self.log_dir = os.path.join(self.tmp.name, 'logs')
         self.backends = []
 
     def tearDown(self):
         for b in self.backends:
             b.close()
 
-    def opts(self, **control):
+    def opts(self, whispercpp=None, **control):
         control.setdefault('record', self.record)
         control.setdefault('state', os.path.join(self.tmp.name, 'state'))
         path = os.path.join(self.tmp.name, 'control.json')
         with open(path, 'w', encoding='utf-8') as f:
             json.dump(control, f)
-        return wcpp.parse_options(model_options(server_path=self.binary, vad_model_path='/m/silero.bin',
-                                                extra_args=f'--fake-control {path}'))
+        section = dict(server_path=self.binary, vad_model_path='/m/silero.bin',
+                       extra_args=f'--fake-control {path}')
+        section.update(whispercpp or {})
+        return wcpp.parse_options(model_options(**section))
 
-    def backend(self, **control):
-        b = wcpp.WhisperCppBackend(self.opts(**control), log=quiet)
+    def backend(self, whispercpp=None, log=quiet, **control):
+        b = wcpp.WhisperCppBackend(self.opts(whispercpp, **control), log=log, log_dir=self.log_dir)
         self.backends.append(b)
         return b
+
+    def argvs(self):
+        return [e['argv'] for e in self.events() if 'argv' in e]
+
+    def server_log_text(self):
+        with open(os.path.join(self.log_dir, wcpp.SERVER_LOG_FILE), encoding='utf-8') as f:
+            return f.read()
 
     def events(self):
         with open(self.record, encoding='utf-8') as f:
@@ -285,7 +328,7 @@ class Lifecycle(FakeServerCase):
     def test_missing_binary_is_a_clear_error(self):
         opts = wcpp.parse_options(model_options(server_path=os.path.join(self.tmp.name, 'nope')))
         with self.assertRaisesRegex(wcpp.WhisperCppError, 'cannot start whisper-server'):
-            wcpp.WhisperCppBackend(opts, log=quiet)
+            wcpp.WhisperCppBackend(opts, log=quiet, log_dir=self.log_dir)
 
     def test_start_timeout(self):
         server = wcpp.WhisperCppServer(self.opts(loading_s=30), start_timeout=0.5)

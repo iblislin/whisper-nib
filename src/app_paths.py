@@ -12,7 +12,8 @@ launchers arrange. In the frozen Windows build (docs/windows-msi.md):
     <install dir>\\models\\                 ggml model, Silero VAD model, variant.txt
     %APPDATA%\\WhisperWriter\\              per-user and writable: config.yaml (seeded
                                             from default-config.yaml on first run),
-                                            whisperwriter.log, recordings\\
+                                            whisperwriter.log, recordings\\,
+                                            logs\\whisper-server.log
 
 Relative paths in model_options.whispercpp are resolved against the install dir, so the
 shipped default config does not depend on where the MSI put the app.
@@ -29,6 +30,7 @@ APP_DIR_NAME = 'WhisperWriter'
 CONFIG_FILE = 'config.yaml'
 DEFAULT_CONFIG_FILE = 'default-config.yaml'
 LOG_FILE = 'whisperwriter.log'
+LOG_DIR_NAME = 'logs'
 RECORDINGS_ENV = 'WHISPER_RECORDINGS_DIR'   # read by transcription and ui.correction_popup
 DEV_CONFIG_PATH = os.path.join('src', 'config.yaml')
 
@@ -59,6 +61,15 @@ def user_data_dir(environ=None):
     environ = os.environ if environ is None else environ
     base = environ.get('APPDATA') or os.path.join(os.path.expanduser('~'), '.config')
     return os.path.join(base, APP_DIR_NAME)
+
+
+def log_dir(environ=None):
+    """
+    %APPDATA%\\WhisperWriter\\logs (whisper-server.log and its rotated copies);
+    ~/.config/WhisperWriter/logs where APPDATA is unset, i.e. on Linux, where the app has
+    no other log directory (its console output goes to the systemd journal).
+    """
+    return os.path.join(user_data_dir(environ), LOG_DIR_NAME)
 
 
 def user_config_path(frozen=None, environ=None):

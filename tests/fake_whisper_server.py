@@ -15,6 +15,17 @@ Accepts the real server's start flags (-m, --host, --port, -t, -ng, -vm, ...) pl
     state         path: counter file for die_times
     http_500      bool: answer non-probe /inference requests with 500
     reply         str: body for response_format=text (default two segment lines)
+    device_lines  list[str]: start-up lines printed to stderr first, before anything else,
+                  as ggml prints its device list (e.g. a real "ggml_vulkan: 0 = ..." line)
+    using         str: backend named in "whisper_backend_init_gpu: using <X> backend"
+                  (e.g. "Vulkan0") when started without -ng; with -ng the fake always
+                  prints "no GPU found", as whisper.cpp does
+    ftype         int: printed as "whisper_model_load: ftype = N"
+    slow_load_with_fa_s  float: sleep this long "loading the model" unless -nfa was given
+    print_segments  bool: echo each reply to stdout in the --print-realtime segment format
+
+The fake always prints "whisper_init_with_params_no_state: use gpu / flash attn" lines
+from its argv (-ng, -nfa) in the real v1.9.6 format.
 
 Synthetic only: it never sees or produces real dictation.
 """
@@ -48,6 +59,25 @@ def main():
                 f.write(json.dumps(obj, ensure_ascii=False) + '\n')
 
     record({'argv': argv})
+
+    def err(line):
+        sys.stderr.write(line + '\n')
+        sys.stderr.flush()
+
+    use_gpu = '-ng' not in argv
+    flash = 0 if '-nfa' in argv else 1
+    for line in control.get('device_lines', []):
+        err(line)
+    err(f'whisper_init_with_params_no_state: use gpu    = {int(use_gpu)}')
+    err(f'whisper_init_with_params_no_state: flash attn = {flash}')
+    if flash and control.get('slow_load_with_fa_s'):
+        time.sleep(control['slow_load_with_fa_s'])
+    if 'ftype' in control:
+        err(f"whisper_model_load: ftype         = {control['ftype']}")
+    if not use_gpu:
+        err('whisper_backend_init_gpu: no GPU found')
+    elif control.get('using'):
+        err(f"whisper_backend_init_gpu: using {control['using']} backend")
     if 'exit_on_start' in control:
         sys.stderr.write('whisper_init_from_file_with_params_no_state: failed to open model\n')
         sys.stderr.flush()
@@ -112,7 +142,11 @@ def main():
             if control.get('http_500'):
                 self._send(500, '{"error":"failed to process audio"}', 'application/json')
                 return
-            self._send(200, control.get('reply', ' 第一段\n 第二段\n'))
+            reply = control.get('reply', ' 第一段\n 第二段\n')
+            if control.get('print_segments'):
+                sys.stdout.write(f'[00:00:00.000 --> 00:00:01.000]  {reply.strip()}\n')
+                sys.stdout.flush()
+            self._send(200, reply)
 
     host = arg(argv, '--host', default='127.0.0.1')
     port = int(arg(argv, '--port', default='8080'))

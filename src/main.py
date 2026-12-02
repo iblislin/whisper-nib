@@ -37,8 +37,8 @@ if os.name == 'nt':
         import ctranslate2  # noqa: F401
     except ImportError:
         pass
-from PyQt5.QtCore import QObject, QProcess, QTimer
-from PyQt5.QtGui import QIcon
+from PyQt5.QtCore import QObject, QProcess, QTimer, QUrl, pyqtSignal
+from PyQt5.QtGui import QDesktopServices, QIcon
 from PyQt5.QtNetwork import QLocalServer
 from PyQt5.QtWidgets import QApplication, QSystemTrayIcon, QMenu, QAction, QMessageBox
 
@@ -54,9 +54,11 @@ from ui.correction_popup import CorrectionPopup
 from transcription import create_local_model
 from input_simulation import InputSimulator
 from utils import ConfigManager
+import app_paths
 
 
 TRAY_HINT_TITLE = 'WhisperWriter'
+OPEN_LOGS_LABEL = '開啟記錄資料夾'
 TRAY_HINT_MESSAGE = 'WhisperWriter 仍在系統匣執行，從系統匣選單選 Exit 結束'
 
 
@@ -76,6 +78,9 @@ def keep_running_without_windows(app):
 class WhisperWriterApp(QObject):
     # The "still running in the tray" balloon is shown once per session, not on every close.
     _tray_hint_shown = False
+    # (title, message) from the whisper.cpp backend, which may run on the transcription
+    # thread; a queued signal brings the tray notification back to the GUI thread.
+    backendNotice = pyqtSignal(str, str)
 
     def __init__(self):
         """
@@ -141,10 +146,32 @@ class WhisperWriterApp(QObject):
         self.start_ipc_server()
 
         self.create_tray_icon()
+        # After the tray icon: notifications the backend raised while loading (e.g. the
+        # Intel + q8_0 advice) are held until there is a tray to show them.
+        self.attach_backend_notices()
         # After the tray icon: a hotkey fallback is announced as a tray notification.
         if sys.platform == 'win32':
             self.setup_correction_hotkey()
         self.main_window.show()
+
+    def attach_backend_notices(self):
+        """Route the whisper.cpp backend's notifications to the tray, pending ones first."""
+        set_notifier = getattr(getattr(self, 'local_model', None), 'set_notifier', None)
+        if not callable(set_notifier):
+            return   # API mode or faster-whisper: no backend notifications
+        self.backendNotice.connect(self.notify)
+        set_notifier(self.backendNotice.emit)
+
+    def open_log_folder(self):
+        """Tray 「開啟記錄資料夾」: the folder with whisper-server.log, created if missing."""
+        path = app_paths.log_dir()
+        try:
+            os.makedirs(path, exist_ok=True)
+        except OSError as e:
+            self.notify(OPEN_LOGS_LABEL, f'無法建立 {path}：{e}')
+            return
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(path)):
+            self.notify(OPEN_LOGS_LABEL, f'無法開啟 {path}')
 
     def on_main_window_closed(self):
         """The main window's close button hides it; say once per session where the app went."""
@@ -363,6 +390,11 @@ class WhisperWriterApp(QObject):
             self.enable_win_q_action.setToolTip('讓 Win+Q 開啟修正視窗（Windows 搜尋改用 Win+S）')
             self.enable_win_q_action.triggered.connect(self.enable_win_q)
             tray_menu.addAction(self.enable_win_q_action)
+
+        open_logs_action = QAction(OPEN_LOGS_LABEL, self.app)
+        open_logs_action.setToolTip(app_paths.log_dir())
+        open_logs_action.triggered.connect(self.open_log_folder)
+        tray_menu.addAction(open_logs_action)
 
         exit_action = QAction('Exit', self.app)
         exit_action.triggered.connect(self.exit_app)

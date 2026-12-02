@@ -1,6 +1,15 @@
 **WhisperWriter zh-TW @VERSION@（Windows 測試版）**：按一下快捷鍵說話，轉寫好的繁體中文（中英夾雜）會直接貼進目前的視窗。模型與語音辨識都在本機執行（whisper.cpp + Vulkan），不需要網路。
 
-> 這是**未簽章的測試版**，也**還沒有在實際的 AMD 顯示卡上測試過**（CI 只驗證了 CPU 路徑）。遇到問題請把 `%APPDATA%\WhisperWriter\whisperwriter.log` 傳回來。
+> 這是**未簽章的測試版**，也**還沒有在實際的 AMD 或 Intel 顯示晶片上測試過**（CI 只驗證了 CPU 路徑）。遇到問題請從系統匣選單選「**開啟記錄資料夾**」，把裡面的檔案（`%APPDATA%\WhisperWriter\logs`）傳回來。
+
+## 0.1.2 更新內容：Intel 內建顯示晶片（Iris Xe 等）
+
+- **用 Intel 內建顯示晶片（例如筆電的 Iris Xe）的人，請裝 f16 版本**（`WhisperWriter-zhTW-@VERSION@-f16.msi`）。已知 q8_0 模型在部分 Intel 內建顯示晶片上會轉寫出亂碼，同一台電腦用 f16 正常（whisper.cpp #3047）。裝了 q8_0 的話，程式偵測到 Intel 顯示晶片時會跳一次通知提醒。
+- **Intel 顯示晶片上自動關閉 flash attention**：它是 Intel 顯示晶片上程式當掉（`vk::DeviceLostError`）的主要嫌疑，而且在這類晶片上反而比較慢（whisper.cpp #3537）。這個行為由設定 `model_options.whispercpp.flash_attn` 控制：`auto`（預設，Intel 關、其他開）、`on`、`off`；設定視窗的 whispercpp 區段也可以改。
+- **顯示晶片出錯時自動改用 CPU**：如果語音辨識程式在顯示晶片上當掉，程式會改用 CPU 重新轉寫剛才那段聽寫，並跳出通知「GPU 發生錯誤，已改用 CPU（較慢）。請把 %APPDATA%\WhisperWriter\logs 傳給開發者」。之後到程式重新開啟前都會用 CPU（比較慢）。CPU 也失敗的話會跳「轉寫失敗」通知。
+- **新的記錄檔**：`%APPDATA%\WhisperWriter\logs\whisper-server.log`（約 2 MB 換一個檔，最多保留三個），記錄用了哪一張顯示晶片、各種設定、每次轉寫的**字數**與時間，**不含轉寫出來的文字**。系統匣選單新增「**開啟記錄資料夾**」。
+- **遇到問題時請傳回**：整個 `logs` 資料夾，再加上一句描述（什麼時候、做了什麼、看到什麼通知）。如果轉寫結果是亂碼，也請說明是 q8_0 還是 f16 版本。`whisperwriter.log` 含有轉寫文字，**不用**傳。
+- 從 0.1.1 升級：直接安裝新的 MSI 即可，設定會保留（舊設定檔沒有 `flash_attn` 時就是 `auto`）。要從 q8_0 換成 f16，直接安裝 f16 的 MSI，會自動取代 q8_0。
 
 ## 0.1.1 更新內容
 
@@ -13,8 +22,8 @@
 
 | 檔案 | 模型 | 大小 | 說明 |
 |---|---|---|---|
-| `WhisperWriter-zhTW-@VERSION@-q8_0.msi` | breeze-turbo r3.2 q8_0 | @SIZE_q8_0@ | 檔案小、較快；**建議先裝這個** |
-| `WhisperWriter-zhTW-@VERSION@-f16.msi` | breeze-turbo r3.2 f16 | @SIZE_f16@ | 準確度略好（在作者自己的 295 段聽寫上 CER 4.49% 對 5.01%），需要多約 0.7 GB 顯示記憶體 |
+| `WhisperWriter-zhTW-@VERSION@-q8_0.msi` | breeze-turbo r3.2 q8_0 | @SIZE_q8_0@ | 檔案小、較快；AMD／NVIDIA 獨立顯示卡**建議先裝這個** |
+| `WhisperWriter-zhTW-@VERSION@-f16.msi` | breeze-turbo r3.2 f16 | @SIZE_f16@ | 準確度略好（在作者自己的 295 段聽寫上 CER 4.49% 對 5.01%），需要多約 0.7 GB 顯示記憶體；**Intel 內建顯示晶片請裝這個** |
 
 **兩個只能擇一安裝**：它們是同一個產品的兩種模型版本，安裝其中一個會自動取代另一個（設定會保留）。
 
@@ -23,7 +32,7 @@
 ## 系統需求
 
 - Windows 10 或 11，64 位元。
-- 支援 Vulkan 的顯示卡與驅動程式：AMD、NVIDIA、Intel 皆可（例如 AMD Radeon RX 9070 XT）。驅動程式請用顯示卡廠商的最新版。
+- 支援 Vulkan 的顯示卡與驅動程式：AMD、NVIDIA、Intel 皆可（例如 AMD Radeon RX 9070 XT、Intel Iris Xe）。驅動程式請用顯示卡廠商的最新版。Intel 內建顯示晶片請裝 f16 版本（見上方 0.1.2 更新內容）。
 - 沒有可用的 Vulkan 顯示卡時會自動改用 CPU，可以用但**很慢**（一句話可能要數秒到數十秒）。
 - 麥克風。
 
@@ -37,7 +46,7 @@
 
 - 從開始功能表開啟「WhisperWriter zh-TW」。第一次啟動會建立設定檔 `%APPDATA%\WhisperWriter\config.yaml`，然後載入模型（幾秒到幾十秒）。
 - 出現主視窗後按 **Start** 開始監聽快捷鍵，主視窗會自動隱藏，程式留在系統匣（工作列右下角的圖示，可能要先點「顯示隱藏的圖示」那個 ^ 箭頭）。按主視窗或設定視窗的關閉鈕都**不會結束程式**，要結束請從系統匣選單選「Exit」。系統匣圖示會顯示目前狀態：麥克風＝錄音中、鉛筆＝轉寫中；連按兩下圖示可以開啟主視窗。
-- 系統匣圖示的選單有：主視窗、修正最近的聽寫、設定（Open Settings）、「啟用 Win+Q」、結束（Exit）。
+- 系統匣圖示的選單有：主視窗、修正最近的聽寫、設定（Open Settings）、「啟用 Win+Q」、「開啟記錄資料夾」、結束（Exit）。
 
 ## 快捷鍵
 
@@ -59,6 +68,7 @@
 
 - 為了讓修正視窗能列出最近的聽寫，程式會把最近 500 段錄音（每段約 0.4 MB）存在 `%APPDATA%\WhisperWriter\recordings`，只存在這台電腦上。不需要的話把 `misc.save_recordings` 改成 `0`（修正視窗就不會有內容）。
 - `%APPDATA%\WhisperWriter\whisperwriter.log` 是程式的紀錄檔，**包含轉寫出來的文字**。
+- `%APPDATA%\WhisperWriter\logs\` 是語音辨識程式（whisper-server）的紀錄檔，**不含轉寫文字**，回報問題時傳這個資料夾。
 
 ## 解除安裝
 
@@ -69,6 +79,7 @@
 ## 已知限制
 
 - 沒有數位簽章（SmartScreen 會警告，見上方安裝步驟）。
-- 尚未在實際的 AMD 顯示卡上測試；Vulkan 路徑的速度與記憶體用量都還沒量過。CI 只在沒有顯示卡的雲端 Windows 上驗證了：安裝、CPU 轉寫、繁體轉換、程式結束時一併關閉 whisper-server。
+- 尚未在實際的 AMD 顯示卡或 Intel 內建顯示晶片上測試；Vulkan 路徑的速度與記憶體用量都還沒量過。Intel 上關閉 flash attention 是否真的避免當機、q8_0 是否真的出現亂碼，都要等實際使用回報。
+- 如果在載入模型的階段（程式剛開啟時）顯示晶片就出錯，程式不會自動改用 CPU，會無法啟動；這時請把 `model_options.whispercpp.use_gpu` 改成 `false`，並傳回 `logs` 資料夾。CI 只在沒有顯示卡的雲端 Windows 上驗證了：安裝、CPU 轉寫、繁體轉換、程式結束時一併關閉 whisper-server。
 - CPU 模式很慢。
 - 介面多數是英文（沿用上游 WhisperWriter）。

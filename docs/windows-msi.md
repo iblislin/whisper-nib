@@ -19,6 +19,7 @@
 | `…\models\ggml-silero-v6.2.0.bin`、`variant.txt` | VAD 模型；`variant.txt` 寫 `q8_0` 或 `f16` |
 | `%APPDATA%\WhisperWriter\config.yaml` | 使用者設定；第一次啟動時從 `default-config.yaml` 複製，之後不再覆蓋 |
 | `%APPDATA%\WhisperWriter\whisperwriter.log` | stdout／stderr（視窗程式沒有主控台），含轉寫文字 |
+| `%APPDATA%\WhisperWriter\logs\whisper-server.log`（＋`.1`、`.2`） | 0.1.2 起：whisper-server 的輸出與 backend 事件（裝置、flash attention、重啟、每次聽寫的字數），**不含轉寫文字**；約 2 MB 換檔。系統匣「開啟記錄資料夾」開這裡。見 `docs/whispercpp-backend.md`「記錄檔」 |
 | `%APPDATA%\WhisperWriter\recordings\` | 最近 500 段錄音與 `index.tsv`（修正視窗要用） |
 
 路徑解析集中在 `src/app_paths.py`：開發環境（Linux 與從原始碼跑的 Windows）**完全照舊**，設定仍是相對路徑 `src/config.yaml`；只有 `sys.frozen` 時才改用 `%APPDATA%`。`model_options.whispercpp` 的三個路徑若是相對路徑，一律相對於安裝目錄（開發時是 repo 根目錄）。
@@ -60,6 +61,16 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 首次執行（沒有 `config.yaml`，只有設定視窗）：關閉設定視窗（沒改或選擇放棄變更）照舊走 `on_settings_closed()`，跳出「使用預設值」的訊息後 `initialize_components()` 建立系統匣圖示與主視窗，所以不會留下沒有視窗也沒有系統匣圖示的程序。MSI 版第一次啟動就會從 `default-config.yaml` 複製出 `config.yaml`，實際上不會走到這條路，它只出現在從原始碼執行的全新 checkout。
 
 沒有驗證的部分：CI 沒有互動式桌面，原生標題列、縮放、125～150％縮放下的實際外觀、系統匣通知與雙擊，都只有 offscreen 的 Qt 測試（`tests/test_window_lifecycle.py`），沒有在真的 Windows 桌面上看過。
+
+## Intel 內建顯示晶片（0.1.2）
+
+細節在 `docs/whispercpp-backend.md`「Intel 內建顯示晶片」。對 MSI 版的影響：
+
+- 設定 `model_options.whispercpp.flash_attn: auto | on | off`（預設 `auto`，Intel 上傳 `-nfa`）；設定視窗 whispercpp 區段可以選。新的 `default-config.yaml` 明寫 `flash_attn: auto`；從 0.1.1 升級時保留的舊 `config.yaml` 沒有這個鍵，用 schema 預設值（同樣是 `auto`）。
+- Intel ＋ q8_0 時跳一次通知建議改裝 f16 MSI。
+- whisper-server 在 GPU 上掛掉時改用 CPU 重送並通知；之後這次執行都在 CPU。
+- 記錄檔 `%APPDATA%\WhisperWriter\logs\whisper-server.log`，系統匣「開啟記錄資料夾」。CI 的 selftest 檢查這個檔案存在、同時有 server 輸出與 backend 事件，並印出裝置與 flash attention 相關的行；`--selftest` 的 JSON 報告多了 `device_name`、`vendor`、`flash_attn`、`server_log`。
+- **沒有在 Iris Xe 上驗證過**：CI 沒有 GPU，這台開發機是 NVIDIA。
 
 ## 設定視窗
 

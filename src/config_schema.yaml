@@ -119,6 +119,14 @@ model_options:
       value: true
       type: bool
       description: "Run on the GPU backend the server was built with (CUDA, Vulkan, Metal). Off passes -ng and runs on the CPU."
+    flash_attn:
+      value: 'auto'
+      type: str
+      description: "Flash attention in whisper-server. 'auto' turns it off on Intel GPUs (on Iris Xe it is linked to vk::DeviceLostError crashes and is slower) and leaves the server default (on) elsewhere; 'on' passes -fa, 'off' passes -nfa. Needs a restart of whisper-server, which saving the settings does."
+      options:
+        - 'auto'
+        - 'on'
+        - 'off'
     threads:
       value: 4
       type: int

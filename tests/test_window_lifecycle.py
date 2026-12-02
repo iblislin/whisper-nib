@@ -331,5 +331,76 @@ class FirstRun(unittest.TestCase):
         host.initialize_components.assert_called_once_with()
 
 
+class BackendNoticesAndLogs(unittest.TestCase):
+    """0.1.2: the whisper.cpp backend's tray notifications, and 「開啟記錄資料夾」."""
+
+    def host(self):
+        host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
+        main.QObject.__init__(host)
+        host.app = APP
+        host.settings_window = mock.MagicMock()
+        return host
+
+    def test_pending_and_later_notices_reach_notify(self):
+        import whispercpp_backend as wcpp
+        backend = wcpp.WhisperCppBackend.__new__(wcpp.WhisperCppBackend)
+        backend.notify, backend.pending_notices = None, [('t1', 'm1')]
+        backend._notice_lock = __import__('threading').Lock()
+        backend.server_log = wcpp.ServerLog(None)
+        host = self.host()
+        host.local_model = backend
+        with mock.patch.object(main.WhisperWriterApp, 'notify') as notify:
+            host.attach_backend_notices()
+            notify.assert_called_once_with('t1', 'm1')
+            # from another thread later: the queued signal delivers it on the GUI thread
+            import threading
+            t = threading.Thread(target=backend._notice, args=('t2', 'm2'))
+            t.start()
+            t.join()
+            APP.processEvents()
+            notify.assert_called_with('t2', 'm2')
+
+    def test_no_backend_no_wiring(self):
+        host = self.host()
+        host.local_model = None          # API mode
+        host.attach_backend_notices()    # nothing to attach, no error
+
+    def test_open_log_folder(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            target = os.path.join(d, 'WhisperWriter', 'logs')
+            with mock.patch.object(main.app_paths, 'log_dir', return_value=target), \
+                    mock.patch.object(main.QDesktopServices, 'openUrl', return_value=True) as open_url:
+                self.host().open_log_folder()
+            self.assertTrue(os.path.isdir(target), 'created if missing')
+            self.assertEqual(open_url.call_args.args[0].toLocalFile(), target)
+
+    def test_tray_menu_has_the_item(self):
+        host = self.host()
+        with mock.patch.object(main.QSystemTrayIcon, 'show'):
+            host.create_tray_icon()
+        self.addCleanup(host.tray_icon.hide)
+        labels = [a.text() for a in host.tray_icon.contextMenu().actions()]
+        self.assertIn('開啟記錄資料夾', labels)
+        self.assertLess(labels.index('開啟記錄資料夾'), labels.index('Exit'))
+
+
+class FlashAttnSetting(unittest.TestCase):
+    def setUp(self):
+        self.cm = patched_config(self)
+
+    def test_combobox_shows_the_setting(self):
+        mo = self.cm.config['model_options']
+        mo['local']['backend'] = 'whispercpp'
+        for stored, shown in (('auto', 'auto'), ('on', 'on'), (False, 'off'), (True, 'on')):
+            mo['whispercpp']['flash_attn'] = stored    # False/True: a hand-written bare off/on
+            window = sw.SettingsWindow()
+            self.addCleanup(window.deleteLater)
+            combo = window.findChild(sw.QComboBox, 'model_options_whispercpp_flash_attn_input')
+            self.assertIsNotNone(combo)
+            self.assertEqual([combo.itemText(i) for i in range(combo.count())], ['auto', 'on', 'off'])
+            self.assertEqual(combo.currentText(), shown, stored)
+
+
 if __name__ == '__main__':
     unittest.main()

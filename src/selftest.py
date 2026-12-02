@@ -77,6 +77,10 @@ def run(args):
         report['server_in_job_checked'] = win_job.in_app_job(server.proc)
         report['server_path'] = model.opts['server_path']
         report['use_gpu'] = model.opts['use_gpu']
+        report['device_name'] = model.device_name
+        report['vendor'] = model.vendor
+        report['flash_attn'] = model.flash_attn
+        report['server_log'] = model.server_log.path
     t0 = time.monotonic()
     raw = transcription.transcribe_local(audio, model)
     report['transcribe_s'] = round(time.monotonic() - t0, 2)

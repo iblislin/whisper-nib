@@ -211,7 +211,10 @@ class SettingsWindow(BaseWindow):
     def create_combobox(self, value, options):
         widget = QComboBox()
         widget.addItems(options)
-        widget.setCurrentText(value)
+        # YAML 1.1 reads a bare on/off as a boolean (whispercpp.flash_attn: off -> False).
+        if isinstance(value, bool) and {'on', 'off'} <= set(options):
+            value = 'on' if value else 'off'
+        widget.setCurrentText('' if value is None else str(value))
         return widget
 
     def create_line_edit(self, value, key=None):

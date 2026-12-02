@@ -28,6 +28,7 @@ model_options:
     model_path: /home/USER/.local/share/whisper-dictate-ios/models/ggml-breeze-turbo-r32-q8_0.bin
     vad_model_path: /home/USER/.local/share/whisper-dictate-ios/models/ggml-silero-v6.2.0.bin
     use_gpu: true               # false = 傳 -ng，用 CPU
+    flash_attn: auto            # auto | on | off；auto = Intel 顯示晶片關掉，其他照 server 預設（開）。見「Intel 內建顯示晶片」
     threads: 4
     suppress_nst: true          # whisper-cli 的 -sns
     extra_args: null            # 額外的 server 啟動旗標，例如 "-nfa" 或 "-dev 1"
@@ -39,8 +40,8 @@ model_options:
 
 - App 啟動時（`create_local_model()`）在 `127.0.0.1` 的隨機空閒 port 上啟動一個常駐的 `whisper-server` 子行程，模型只載入一次；用 `/health` 等到 200 才算就緒。App 結束（`cleanup()`，含設定存檔後的重啟）以及 Python `atexit` 時會停掉它。
 - 每次聽寫把 16 kHz 錄音包成 WAV，POST 到 `/inference`，回應用 `response_format=text`，每行一個 segment，原樣串接（與 faster-whisper 路徑和 iOS app 相同），再交給既有的 `post_process_transcription()`。
-- server 的 stdout 丟掉，stderr 只留在記憶體裡最後 200 行；`print_realtime` 關著時兩者都不含聽寫文字，只有啟動失敗時才把最後幾行印出來。
-- server 掛掉（行程不在，或連線層錯誤）時會**重啟一次**並重送；第二次還失敗就丟出 `WhisperCppError`，訊息寫明原因。server 回 HTTP 錯誤（它還活著，只是這個請求失敗）不重啟，直接報錯。
+- server 的 stdout 與 stderr 合成一條 pipe：每一行進記憶體裡最後 200 行的 ring（prompt 探測與啟動失敗訊息用），也寫進 `whisper-server.log`（見「記錄檔」）。`print_realtime` 關著時兩者都不含聽寫文字；`extra_args` 帶 `-pr`／`--print-realtime` 會直接拒絕，segment 格式（`[00:00:00.000 --> …]`）的行也一律丟掉。
+- server 掛掉（行程不在，或連線層錯誤）時會**重啟一次**並重送；若掛掉時是在 GPU 上，重啟改用 CPU（`-ng`），而且這次執行期間都留在 CPU（見「Intel 內建顯示晶片」）。第二次還失敗就丟出 `WhisperCppError`，訊息寫明原因，並跳系統匣通知。server 回 HTTP 錯誤（它還活著，只是這個請求失敗）不重啟，直接報錯。
 
 ### 解碼旗標（對應 STEP1-EVAL「建議的 iOS 解碼設定」）
 
@@ -126,6 +127,60 @@ cd ~/git/whisper-dictate-ios && ~/venv/whisper-dictate-ios/bin/python scripts/ev
 - Vulkan 與 CUDA 的 raw 文字不是逐字相同（q8_0 有 25 個 clip、f16 有 10 個 clip 不同）：兩個後端的 kernel 與浮點運算順序不同，beam search 在分數接近時可能選不同路徑（這是推測，沒有逐 clip 驗證）。q8_0 的 CER 比 CUDA 低 0.61 pp（95% CI [-1.30, -0.03]，好 14／差 9 個 clip），f16 幾乎沒差（-0.02 pp，CI 跨 0）。這是一次量測，q8_0 的差距不應該解讀成「Vulkan 比較準」；比較穩妥的說法是 Vulkan 路徑算得對、沒有退步。
 - **載入時間 7～9 秒，比 CUDA 的 0.6～0.9 秒長很多。** 這次只量一次，沒有拆開是 shader 編譯還是模型上傳，也沒有重跑一次看有沒有快取（沒有量，不下結論）。每個 clip 的中位數只比 CUDA 慢約 0.02～0.03 秒（0.240 對 0.209、0.249 對 0.230）。
 - Vulkan 版在 NVIDIA 卡上的數字只能證明「Vulkan 路徑算得對」，不能代表 AMD 卡上的速度。
+
+## Intel 內建顯示晶片（Iris Xe／Xe-LP，0.1.2）
+
+2026-12-03。有位同事的筆電是 Iris Xe。下面四點是事前調查的結論（沒有在 Intel 機器上重現過），這一版的改動都是針對它們：
+
+| 已知問題 | 來源 | 這一版的對策 |
+|---|---|---|
+| whisper.cpp v1.9.6 **預設開啟 flash attention**；在 Intel Xe-LP 上它是 `vk::DeviceLostError` 讓 server abort 的嫌疑，而且比較慢 | whisper.cpp #3537：`--no-flash-attn` 讓 4 台 Intel 機器穩定下來；Pager-dot/vid_translate PR #2：i7-1255U 上 FA 開 1197 ms、關 658 ms（約 1.8 倍） | `whispercpp.flash_attn: auto`（預設）在 Intel 上傳 `-nfa` |
+| turbo **q8_0** 在 Intel 內建顯示晶片上轉寫出亂碼，同一台機器 f16 正常 | whisper.cpp #3047（未解決，因久未更新而關閉） | Intel ＋ q8_0 時跳一次系統匣通知，建議改裝 f16 版 MSI |
+| ggml-vulkan 在裝置初始化之後**沒有 CPU fallback**：執行中 device lost 就整個行程 abort | 事前調查（2026-12-03） | server 在 GPU 上掛掉時，重啟一次改用 CPU 並重送這次聽寫 |
+| Xe-LP 沒有 cooperative matrix；Intel 已把 11～14 代移到 legacy 驅動分支（只修重大問題，2025-09-19 起） | 事前調查（2026-12-03） | 沒辦法修，只能靠上面三項降低風險 |
+
+### 判斷是哪一張 GPU
+
+從 whisper-server 自己的啟動 log 讀（`DeviceLog`），格式取自 `~/src/whisper.cpp`（v1.9.6，`96ec4d9`）的原始碼，NVIDIA 那行並在這台機器上實際抓過：
+
+- `ggml_vulkan: 0 = NVIDIA GeForce RTX 5060 Ti (NVIDIA) | uma: 0 | …`（`ggml_vk_print_gpu_info`）：編號就是 backend 名稱 `Vulkan<N>`；括號裡是驅動名稱。Mesa 的裝置名稱本身也有括號（`Intel(R) Iris(R) Xe Graphics (TGL GT2) (Intel open-source Mesa driver)`），所以取 `| uma:` 前**最後一組**括號當驅動。
+- `whisper_backend_init_gpu: using Vulkan0 backend` → 實際用的裝置；`whisper_backend_init_gpu: no GPU found` → CPU。`-ng` 時也一律算 CPU。
+- 另外讀 `flash attn = N`（server 實際的 flash attention 狀態）與 `whisper_model_load: ftype = N`（7 = q8_0、1 = f16）。
+- 結果放在 `backend.device_name`、`backend.vendor`（`intel`／`amd`／`nvidia`／`other`／`cpu`）；log 兩種行都沒有時是 `(None, 'other')`，在 crash fallback 裡當成 GPU 處理（保守的那一邊）。
+
+### flash attention：在模型載入前就重啟
+
+`ggml_vulkan: N = …` 這幾行在 backend registry 初始化時就印出來，**早於** `whisper_model_load` 讀權重（實測 log：裝置行在 `loading model from …` 之前）。所以 `auto` 且還不知道廠牌時，先照 server 預設啟動，一邊看 log：要用的那張（第 `gpu_device` 張 Vulkan 裝置，`-dev`／`WHISPER_ARG_DEVICE`，預設 0；若 log 先列了 CUDA 裝置就不預測）是 Intel 的話，立刻停掉這個 server，改帶 `-nfa` 重新啟動。模型只完整載入一次。
+
+考慮過的另一個做法是先跑一次「裝置探測」：`whisper-server -m <不存在的檔案>` 會列出裝置後以 exit code 3 結束，這台實測約 0.05 秒。沒有選它，因為它在**每一張** GPU（包括同事的 AMD）上都要多做一次 Vulkan 初始化；現在的做法只有 Intel 要付這個代價。萬一裝置要到載入後才看得出來（例如 CUDA 裝置排在前面），載入完成後若 `using` 指的是 Intel 而 `flash attn = 1`，就再重啟一次（這時會載入兩次）。
+
+實測（2026-12-03，這台 RTX 5060 Ti，`~/src/whisper.cpp-vulkan`，q8_0，jfk.wav）：
+
+| 情境 | server 旗標 | server 回報 `flash attn` | 結果 |
+|---|---|---|---|
+| `flash_attn: auto`，NVIDIA | 無 | 1 | 108 字，含 "country"；只啟動一次 |
+| `flash_attn: off` | `-nfa` | 0 | 108 字，含 "country" |
+| `auto`，把 NVIDIA 假裝成 Intel（測試用 patch `vendor_of`） | 第一次無，第二次 `-nfa` | 0 | 第一個 server 在裝置行出現後約 70 ms 被停掉，停在讀 hparams、還沒上傳權重（沒有 `Vulkan0 total size` 那行）；整個啟動 0.93 秒 |
+| `off` 中途 `kill` server | 重啟成 `-nfa -ng` | 0 | 同一段 jfk.wav 在 CPU 上重送成功（14.9 秒），發出一次通知 |
+
+這只證明旗標與重啟的管線正確；**Intel 上 `-nfa` 是否真的穩定、q8_0 是否真的亂碼，只有在 Iris Xe 上才能確認。**
+
+### 在 GPU 上掛掉時改用 CPU
+
+ggml-vulkan 沒有 CPU fallback，device lost 會讓 whisper-server 整個結束。所以：server 在 GPU 上啟動完成之後，如果在某次聽寫時發現它已經不在、或請求中途連線斷掉，就**重啟一次並帶 `-ng`**，重送同一段錄音，跳通知「GPU 發生錯誤，已改用 CPU（較慢）。請把 %APPDATA%\WhisperWriter\logs 傳給開發者」，之後這次執行都留在 CPU（設定改了要重啟 server 也一樣），重新開 app 才會再試 GPU。原本就在 CPU 上的 server 掛掉時，照舊用同樣旗標重啟一次，不通知。CPU 也失敗時丟出 `WhisperCppError`（`failed again after a restart on the CPU` 或 `could not be restarted`），並跳「轉寫失敗」通知；錄音在轉寫前就已依 `misc.save_recordings` 存檔，不會因此不見。
+
+沒有做的：**模型載入期間**在 GPU 上就 crash（server 根本沒啟動成功）不會改用 CPU，app 會像以前一樣啟動失敗；這時要手動把 `use_gpu` 改成 `false`。
+
+### Intel ＋ q8_0 的建議
+
+載入完成後，裝置是 Intel 且模型是 q8_0（依序看 server 的 `ftype = 7`、模型旁邊的 `variant.txt`、檔名）時，跳一次通知「建議改用 f16 版本」。每次執行最多一次（重啟 server 不會再跳）。通知在系統匣圖示建立之前就產生，所以先暫存，等系統匣建立好再送出（`set_notifier`）。
+
+### 記錄檔
+
+- `app_paths.log_dir()`：Windows 是 `%APPDATA%\WhisperWriter\logs`；Linux 是 `~/.config/WhisperWriter/logs`（Linux 版原本沒有記錄檔目錄，console 輸出進 systemd journal）。檔名 `whisper-server.log`，約 2 MB 換一個檔，保留兩個舊檔（`.1`、`.2`）。
+- 內容：server 的每一行輸出（`server | …`），以及 backend 的事件（`app    | …`：啟動旗標、裝置與廠牌、flash attention、ftype、載入時間、每次請求的音訊秒數、**字數**、耗時、重啟與 fallback 的原因）。**不寫聽寫文字**：測試用含特殊字串的回覆＋ segment 格式的 stdout 驗證過檔案與 console 都沒有它；實際的 v1.9.6 server 轉寫 jfk.wav 後，記錄檔裡也找不到 "country"（同一個檔裡有 `Running whisper.cpp inference` 這種 stdout 行，代表 stdout 確實有被記錄）。
+- 系統匣選單「**開啟記錄資料夾**」開啟這個資料夾（不存在就先建立）。
+- 注意 `%APPDATA%\WhisperWriter\whisperwriter.log`（app 的 stdout）照舊**含轉寫文字**；要請同事回傳的是 `logs` 資料夾。
 
 ## Phase 2 需要的東西（未做）
 

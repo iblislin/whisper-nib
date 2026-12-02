@@ -87,6 +87,8 @@ class DefaultConfig(unittest.TestCase):
         self.assertEqual(wc['server_path'], 'whisper.cpp/whisper-server.exe')
         self.assertTrue(wc['use_gpu'])
         self.assertTrue(wc['suppress_nst'])
+        # a string after the YAML round trip, not YAML 1.1's bare-on/off boolean
+        self.assertEqual(wc['flash_attn'], 'auto')
         self.assertNotIn('127.0.0.1', mo['api']['base_url'])
 
     def test_windows_keys_from_the_template_survive(self):
