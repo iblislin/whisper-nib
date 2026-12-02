@@ -42,6 +42,17 @@ class Rule(unittest.TestCase):
         self.assertTrue(v('common', 'hotwords', False, 'whispercpp'))
 
 
+class FalsyValues(unittest.TestCase):
+    def test_false_zero_empty_are_kept_none_falls_back(self):
+        # Regression: `value or default` showed use_gpu=False as checked and saved it back True.
+        stored = {'a': False, 'b': 0, 'c': '', 'd': None, 'e': True}
+        with mock.patch.object(sw.ConfigManager, 'get_config_value',
+                               side_effect=lambda *keys: stored[keys[-1]]):
+            got = [sw.SettingsWindow.get_config_value(None, 'cat', None, k, {'value': 'DEF'})
+                   for k in 'abcde']
+        self.assertEqual(got, [False, 0, '', 'DEF', True])
+
+
 class Window(unittest.TestCase):
     def setUp(self):
         cm = ConfigManager()
