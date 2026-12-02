@@ -30,8 +30,13 @@ except Exception:
 # On Windows, PyQt5 ships msvcp140.dll 14.26; once Qt loads it, CTranslate2 4.x binds to that
 # old copy and crashes with an access violation while loading the model. Importing
 # ctranslate2 first loads the system's newer runtime, which Qt then shares. Found 2026-10-23.
+# The MSI build ships without faster-whisper/CTranslate2 (whisper.cpp backend only), so the
+# import is optional there; without ctranslate2 there is nothing for the old DLL to break.
 if os.name == 'nt':
-    import ctranslate2  # noqa: F401
+    try:
+        import ctranslate2  # noqa: F401
+    except ImportError:
+        pass
 from PyQt5.QtCore import QObject, QProcess, QTimer
 from PyQt5.QtGui import QIcon
 from PyQt5.QtNetwork import QLocalServer
@@ -113,15 +118,102 @@ class WhisperWriterApp(QObject):
         self.correction_popup.paste_requested.connect(self.paste_correction)
         last_paste.popup_active = self.correction_popup.in_use
         self.start_ipc_server()
-        if sys.platform == 'win32':
-            from win_hotkey import WinHotkey
-            self.win_hotkey = WinHotkey(self.correction_popup.toggle)
-            if not self.win_hotkey.register(self.app):
-                print('Could not register Win+Q for the correction popup; '
-                      'is DisabledHotkeys=Q set and Explorer restarted?')
 
         self.create_tray_icon()
+        # After the tray icon: a hotkey fallback is announced as a tray notification.
+        if sys.platform == 'win32':
+            self.setup_correction_hotkey()
         self.main_window.show()
+
+    def notify(self, title, message):
+        """A tray balloon / Windows toast; also logged, since a toast can be missed."""
+        print(f'{title}: {message}')
+        if getattr(self, 'tray_icon', None) is not None and QSystemTrayIcon.supportsMessages():
+            self.tray_icon.showMessage(title, message, QSystemTrayIcon.Information, 10000)
+
+    def setup_correction_hotkey(self):
+        """
+        Register correction_popup.hotkey (default Win+Q), falling back to Ctrl+Alt+Q.
+
+        Explorer owns Win+Q until DisabledHotkeys contains Q, so on a stock Windows the
+        fallback is the normal first-run outcome; the tray notification names the hotkey
+        that is actually active, and the tray action 「啟用 Win+Q」 frees Win+Q.
+        """
+        from win_hotkey import WinHotkey, choose_hotkey, display_hotkey, DEFAULT_HOTKEY, same_hotkey
+        self.win_hotkey = WinHotkey(self.correction_popup.toggle)
+        configured = ConfigManager.get_config_value('correction_popup', 'hotkey') or DEFAULT_HOTKEY
+        active, failures = choose_hotkey(configured, lambda spec: self.win_hotkey.register(self.app, spec))
+        for spec, reason in failures:
+            print(f'Correction popup hotkey {spec!r} not registered: {reason}')
+        self.update_win_q_action()
+        if active is None:
+            self.notify('修正視窗沒有快捷鍵',
+                        '無法註冊任何快捷鍵，請從系統匣圖示的選單開啟修正視窗。')
+        elif failures:
+            hint = ('；在系統匣圖示的選單選「啟用 Win+Q」可以改回 Win+Q'
+                    if same_hotkey(configured, DEFAULT_HOTKEY) else '')
+            try:
+                wanted = display_hotkey(configured)
+            except ValueError:
+                wanted = configured
+            self.notify('修正視窗快捷鍵：' + display_hotkey(active),
+                        f'{wanted} 無法使用，修正視窗改用 {display_hotkey(active)}{hint}。')
+
+    def update_win_q_action(self):
+        action = getattr(self, 'enable_win_q_action', None)
+        if action is not None:
+            from win_hotkey import same_hotkey, DEFAULT_HOTKEY
+            active = getattr(getattr(self, 'win_hotkey', None), 'registered', None)
+            action.setEnabled(not (active and same_hotkey(active, DEFAULT_HOTKEY)))
+
+    def enable_win_q(self):
+        """Tray action 「啟用 Win+Q」: free Win+Q from Explorer (HKCU only), restart Explorer
+        if the user agrees, then register Win+Q for the correction popup."""
+        from win_hotkey import enable_win_letter, restart_explorer
+        reply = QMessageBox.question(
+            None, '啟用 Win+Q',
+            'Windows 預設用 Win+Q 開啟「搜尋」。啟用後，Win+Q 會改為開啟 WhisperWriter 的修正視窗；'
+            'Windows 搜尋仍然可以用 Win+S 開啟。\n\n'
+            '做法是在登錄檔 HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\'
+            'Explorer\\Advanced 的 DisabledHotkeys 值加入 Q（原有的字母會保留，不需要系統管理員權限）。\n\n'
+            '要繼續嗎？',
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        if reply != QMessageBox.Yes:
+            return
+        try:
+            changed, value = enable_win_letter('Q')
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(None, '啟用 Win+Q', f'無法寫入登錄檔：{e}')
+            return
+        print(f'DisabledHotkeys is now {value!r} ({"changed" if changed else "already contained Q"}).')
+        reply = QMessageBox.question(
+            None, '啟用 Win+Q', '需要重新啟動檔案總管才會生效，要現在重新啟動嗎？',
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+        if reply != QMessageBox.Yes:
+            QMessageBox.information(
+                None, '啟用 Win+Q',
+                '設定已寫入。下次重新啟動檔案總管（或登出再登入）之後，重新啟動 WhisperWriter 就會使用 Win+Q。')
+            return
+        try:
+            restart_explorer()
+        except OSError as e:
+            QMessageBox.warning(None, '啟用 Win+Q', f'無法重新啟動檔案總管：{e}')
+            return
+        # Give the new Explorer a moment to start and read DisabledHotkeys.
+        QTimer.singleShot(3000, self.register_win_q)
+
+    def register_win_q(self):
+        from win_hotkey import DEFAULT_HOTKEY, display_hotkey
+        previous = self.win_hotkey.registered
+        if self.win_hotkey.register(self.app, DEFAULT_HOTKEY):
+            self.notify('修正視窗快捷鍵：Win+Q', '已啟用 Win+Q。Windows 搜尋請改用 Win+S。')
+        else:
+            if previous:
+                self.win_hotkey.register(self.app, previous)
+            self.notify('Win+Q 仍無法使用',
+                        'Win+Q 仍被其他程式佔用'
+                        + (f'，修正視窗繼續使用 {display_hotkey(previous)}。' if previous else '。'))
+        self.update_win_q_action()
 
     def start_ipc_server(self):
         """
@@ -230,6 +322,12 @@ class WhisperWriterApp(QObject):
         settings_action.triggered.connect(self.settings_window.show)
         tray_menu.addAction(settings_action)
 
+        if sys.platform == 'win32':
+            self.enable_win_q_action = QAction('啟用 Win+Q', self.app)
+            self.enable_win_q_action.setToolTip('讓 Win+Q 開啟修正視窗（Windows 搜尋改用 Win+S）')
+            self.enable_win_q_action.triggered.connect(self.enable_win_q)
+            tray_menu.addAction(self.enable_win_q_action)
+
         exit_action = QAction('Exit', self.app)
         exit_action.triggered.connect(self.exit_app)
         tray_menu.addAction(exit_action)
@@ -282,13 +380,15 @@ class WhisperWriterApp(QObject):
         """Restart the application to apply the new settings."""
         self.cleanup()
         QApplication.quit()
-        QProcess.startDetached(sys.executable, sys.argv)
+        # A frozen executable is its own interpreter: argv[0] is the exe, not a script.
+        args = sys.argv[1:] if getattr(sys, 'frozen', False) else sys.argv
+        QProcess.startDetached(sys.executable, args)
 
     def on_settings_closed(self):
         """
         If settings is closed without saving on first run, initialize the components with default values.
         """
-        if not os.path.exists(os.path.join('src', 'config.yaml')):
+        if not ConfigManager.config_file_exists():
             QMessageBox.information(
                 self.settings_window,
                 'Using Default Values',
@@ -387,5 +487,13 @@ class WhisperWriterApp(QObject):
 
 
 if __name__ == '__main__':
+    import app_paths
+    # Frozen Windows build: per-user config under %APPDATA%, log file, cwd = bundle dir.
+    # A no-op when run from the source tree.
+    app_paths.prepare_frozen_environment()
+    if '--selftest' in sys.argv:
+        # Headless check of config + backend + post-processing, used by CI (no GUI).
+        import selftest
+        sys.exit(selftest.main(sys.argv[1:]))
     app = WhisperWriterApp()
     app.run()

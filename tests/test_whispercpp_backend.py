@@ -397,7 +397,7 @@ class TranscriptionWiring(unittest.TestCase):
     def test_create_local_model_starts_the_backend(self):
         with self.config('whispercpp'), \
                 mock.patch.object(wcpp, 'WhisperCppBackend') as backend, \
-                mock.patch.object(transcription, 'WhisperModel') as faster:
+                mock.patch('faster_whisper.WhisperModel') as faster:
             transcription.create_local_model()
         backend.assert_called_once()
         faster.assert_not_called()
@@ -405,7 +405,7 @@ class TranscriptionWiring(unittest.TestCase):
     def test_default_backend_still_uses_faster_whisper(self):
         with self.config('ctranslate2'), \
                 mock.patch.object(wcpp, 'WhisperCppBackend') as backend, \
-                mock.patch.object(transcription, 'WhisperModel') as faster:
+                mock.patch('faster_whisper.WhisperModel') as faster:
             transcription.create_local_model()
         faster.assert_called_once()
         backend.assert_not_called()

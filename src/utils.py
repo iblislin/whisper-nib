@@ -2,6 +2,8 @@ import copy
 import yaml
 import os
 
+import app_paths
+
 # A profile is a small YAML file under profiles/ holding only the keys that differ
 # from src/config.yaml, deep-merged on top of it at load. Selected by name through
 # this environment variable, which ~/bin/whisperwriter sets from
@@ -88,6 +90,9 @@ class ConfigManager:
         if schema_path is None:
             base_dir = os.path.dirname(os.path.abspath(__file__))
             schema_path = os.path.join(base_dir, 'config_schema.yaml')
+            if not os.path.isfile(schema_path):
+                # Frozen build: the schema is a data file at the bundle root.
+                schema_path = os.path.join(app_paths.bundle_dir(), 'config_schema.yaml')
 
         # Explicit UTF-8: on zh-TW Windows the default is cp950, which cannot decode
         # the Chinese text these files carry. 'utf-8-sig' also drops a leading BOM,
@@ -112,8 +117,10 @@ class ConfigManager:
             config[category] = extract_value(settings)
         return config
 
-    def load_user_config(self, config_path=os.path.join('src', 'config.yaml')):
+    def load_user_config(self, config_path=None):
         """Load user configuration and merge with default config."""
+        if config_path is None:
+            config_path = app_paths.user_config_path()
         def deep_update(source, overrides):
             for key, value in overrides.items():
                 if isinstance(value, dict) and key in source:
@@ -159,10 +166,12 @@ class ConfigManager:
         print(f"Profile '{name}' applied: " + ', '.join('.'.join(p) for p in self.profile_shadow))
 
     @classmethod
-    def save_config(cls, config_path=os.path.join('src', 'config.yaml')):
+    def save_config(cls, config_path=None):
         """Save the current configuration to a YAML file, without the active profile."""
         if cls._instance is None:
             raise RuntimeError("ConfigManager not initialized")
+        if config_path is None:
+            config_path = app_paths.user_config_path()
         base = copy.deepcopy(cls._instance.config)
         for trail, original in cls._instance.profile_shadow.items():
             node = base
@@ -188,8 +197,7 @@ class ConfigManager:
     @classmethod
     def config_file_exists(cls):
         """Check if a valid config file exists."""
-        config_path = os.path.join('src', 'config.yaml')
-        return os.path.isfile(config_path)
+        return os.path.isfile(app_paths.user_config_path())
 
     @classmethod
     def console_print(cls, message):

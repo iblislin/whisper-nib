@@ -8,8 +8,10 @@ import time
 from datetime import datetime
 import numpy as np
 import soundfile as sf
-from faster_whisper import WhisperModel
 from openai import OpenAI
+# faster_whisper is imported inside create_local_model(), for the ctranslate2 backend only:
+# the Windows MSI build runs the whisper.cpp backend and ships without faster-whisper,
+# CTranslate2 and CUDA (docs/windows-msi.md).
 
 from utils import ConfigManager
 
@@ -104,6 +106,8 @@ def create_local_model():
         ConfigManager.console_print('Starting whisper.cpp server...')
         opts = whispercpp_backend.parse_options(ConfigManager.get_config_section('model_options'))
         return whispercpp_backend.WhisperCppBackend(opts, log=ConfigManager.console_print)
+
+    from faster_whisper import WhisperModel
 
     ConfigManager.console_print('Creating local model...')
     local_model_options = ConfigManager.get_config_section('model_options')['local']
@@ -465,24 +469,31 @@ def post_process_transcription(transcription):
     return transcription
 
 RECORDINGS_DIR = 'recordings'
+RECORDINGS_DIR_ENV = 'WHISPER_RECORDINGS_DIR'  # same variable ui.correction_popup reads
+
+
+def recordings_dir():
+    """$WHISPER_RECORDINGS_DIR (the frozen Windows build sets it under %APPDATA%), else recordings/."""
+    return os.environ.get(RECORDINGS_DIR_ENV) or RECORDINGS_DIR
 
 
 def save_recording(audio_data, keep):
     """Write the recording as a timestamped WAV and prune all but the newest `keep`."""
-    os.makedirs(RECORDINGS_DIR, exist_ok=True)
+    directory = recordings_dir()
+    os.makedirs(directory, exist_ok=True)
     sample_rate = ConfigManager.get_config_section('recording_options').get('sample_rate') or 16000
     name = datetime.now().strftime('%Y%m%d-%H%M%S-%f')[:-3] + '.wav'
-    sf.write(os.path.join(RECORDINGS_DIR, name), audio_data, sample_rate)
-    wavs = sorted(f for f in os.listdir(RECORDINGS_DIR) if f.endswith('.wav'))
+    sf.write(os.path.join(directory, name), audio_data, sample_rate)
+    wavs = sorted(f for f in os.listdir(directory) if f.endswith('.wav'))
     for old in wavs[:-keep]:
-        os.remove(os.path.join(RECORDINGS_DIR, old))
+        os.remove(os.path.join(directory, old))
     return name
 
 
 def log_recording(name, seconds, text):
     """Append one line per transcription so a recording can be matched to how long it took."""
     # newline='\n': text mode on Windows would write \r\n, and the \r ended up in labels.
-    with open(os.path.join(RECORDINGS_DIR, 'index.tsv'), 'a', encoding='utf-8', newline='\n') as f:
+    with open(os.path.join(recordings_dir(), 'index.tsv'), 'a', encoding='utf-8', newline='\n') as f:
         f.write(f"{name}\t{seconds:.2f}\t{text.replace(chr(9), ' ').replace(chr(10), ' ')}\n")
 
 

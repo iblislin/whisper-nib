@@ -46,6 +46,9 @@ import wave
 
 import numpy as np
 
+import app_paths
+import win_job
+
 # STEP1-EVAL "VAD-C": faster-whisper's VadOptions defaults, threshold as in both engines.
 VAD_FIELDS = (
     ('vad_threshold', '0.5'),
@@ -84,7 +87,11 @@ def parse_options(model_options):
     Returns:
         dict: server_path, model_path, vad_model_path (or None), use_gpu, threads,
               suppress_nst, extra_args (list of str), vad (bool), language, temperature,
-              hotwords (stripped str, '' when unset).
+              hotwords (stripped str, '' when unset). The three paths have ~ and
+              environment variables expanded, and a relative path is resolved against the
+              install dir (app_paths.install_dir: the repo root, or the directory of the
+              frozen executable), which is what lets the MSI's default config say
+              'whisper.cpp/whisper-server.exe'.
 
     Raises:
         WhisperCppError: when a required path is missing or a value has the wrong type.
@@ -118,9 +125,9 @@ def parse_options(model_options):
     vad_model_path = section.get('vad_model_path') or None
     temperature = common.get('temperature')
     return {
-        'server_path': server_path,
-        'model_path': model_path,
-        'vad_model_path': vad_model_path,
+        'server_path': app_paths.resolve_install_path(server_path),
+        'model_path': app_paths.resolve_install_path(model_path),
+        'vad_model_path': app_paths.resolve_install_path(vad_model_path),
         'use_gpu': section.get('use_gpu', True) is not False,
         'threads': threads,
         'suppress_nst': section.get('suppress_nst', True) is not False,
@@ -305,10 +312,12 @@ class WhisperCppServer:
 
     def __init__(self, opts, popen=subprocess.Popen, urlopen=urllib.request.urlopen,
                  start_timeout=START_TIMEOUT_S, request_timeout=REQUEST_TIMEOUT_S,
-                 log=print):
+                 log=print, bind=win_job.bind_to_app):
         self.opts = opts
         self._popen = popen
         self._urlopen = urlopen
+        self._bind = bind
+        self.in_job = False
         self.start_timeout = start_timeout
         self.request_timeout = request_timeout
         self._log = log
@@ -338,6 +347,15 @@ class WhisperCppServer:
                     creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             except OSError as e:
                 raise WhisperCppError(f"cannot start whisper-server '{self.opts['server_path']}': {e}") from e
+            # Windows: kill the server with the app even on a crash or a forced kill
+            # (win_job.py). A failure leaves only the crash case uncovered, so it is
+            # reported and the server is used anyway.
+            try:
+                self.in_job = bool(self._bind(self.proc))
+            except OSError as e:
+                self.in_job = False
+                self._log(f'whisper.cpp: could not tie whisper-server to the app ({e}); '
+                          'it may outlive a crash of the app.')
             threading.Thread(target=self._drain, args=(self.proc,), daemon=True).start()
             try:
                 self._wait_ready(t0)

@@ -1,0 +1,87 @@
+"""
+The settings window shows the whispercpp section only for backend 'whispercpp', and hides
+faster-whisper's CUDA-centric local options while it is selected.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_settings_visibility
+"""
+import os
+import sys
+import unittest
+from unittest import mock
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from PyQt5.QtWidgets import QApplication, QCheckBox, QComboBox, QLabel, QWidget  # noqa: E402
+
+APP = QApplication.instance() or QApplication(sys.argv)
+
+from utils import ConfigManager  # noqa: E402
+from ui import settings_window as sw  # noqa: E402
+
+
+class Rule(unittest.TestCase):
+    def test_table(self):
+        v = sw.model_option_visible
+        # use_api: only the api section
+        self.assertTrue(v('api', 'base_url', True, 'whispercpp'))
+        self.assertFalse(v('local', 'vad_filter', True, 'whispercpp'))
+        self.assertFalse(v('whispercpp', 'server_path', True, 'whispercpp'))
+        # faster-whisper: local all, whispercpp none
+        self.assertTrue(v('local', 'compute_type', False, 'ctranslate2'))
+        self.assertFalse(v('whispercpp', 'server_path', False, 'ctranslate2'))
+        self.assertFalse(v('api', 'base_url', False, 'ctranslate2'))
+        # whisper.cpp: its section, plus local.backend and local.vad_filter only
+        self.assertTrue(v('whispercpp', 'model_path', False, 'whispercpp'))
+        self.assertTrue(v('local', 'backend', False, 'whispercpp'))
+        self.assertTrue(v('local', 'vad_filter', False, 'whispercpp'))
+        for key in ('model', 'device', 'compute_type', 'condition_on_previous_text',
+                    'without_timestamps', 'model_path'):
+            self.assertFalse(v('local', key, False, 'whispercpp'), key)
+        self.assertTrue(v('common', 'hotwords', False, 'whispercpp'))
+
+
+class Window(unittest.TestCase):
+    def setUp(self):
+        cm = ConfigManager()
+        cm.schema = cm.load_config_schema()
+        cm.config = cm.load_default_config()
+        cm.config['model_options']['local']['backend'] = 'whispercpp'
+        p = mock.patch.object(ConfigManager, '_instance', cm)
+        p.start()
+        self.addCleanup(p.stop)
+        self.w = sw.SettingsWindow()
+        self.addCleanup(self.w.deleteLater)
+
+    def hidden(self, name):
+        widget = self.w.findChild(QWidget, f'model_options_{name}_input')
+        label = self.w.findChild(QLabel, f'model_options_{name}_label')
+        self.assertIsNotNone(widget, name)
+        self.assertEqual(widget.isHidden(), label.isHidden(), f'{name}: label follows its widget')
+        return widget.isHidden()
+
+    def test_whispercpp_selected(self):
+        self.assertFalse(self.hidden('whispercpp_server_path'))
+        self.assertFalse(self.hidden('whispercpp_use_gpu'))
+        self.assertFalse(self.hidden('local_backend'))
+        self.assertFalse(self.hidden('local_vad_filter'))
+        self.assertTrue(self.hidden('local_compute_type'))
+        self.assertTrue(self.hidden('local_device'))
+        self.assertTrue(self.hidden('api_base_url'))
+
+    def test_switching_backend_and_api_updates_the_view(self):
+        combo = self.w.findChild(QComboBox, 'model_options_local_backend_input')
+        combo.setCurrentText('ctranslate2')
+        self.assertTrue(self.hidden('whispercpp_server_path'))
+        self.assertFalse(self.hidden('local_compute_type'))
+        combo.setCurrentText('whispercpp')
+        self.assertFalse(self.hidden('whispercpp_server_path'))
+        self.w.findChild(QCheckBox, 'model_options_use_api_input').setChecked(True)
+        self.assertTrue(self.hidden('whispercpp_server_path'))
+        self.assertTrue(self.hidden('local_backend'))
+        self.assertFalse(self.hidden('api_base_url'))
+
+
+if __name__ == '__main__':
+    unittest.main()

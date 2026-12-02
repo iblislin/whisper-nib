@@ -13,6 +13,31 @@ from utils import ConfigManager
 
 load_dotenv()
 
+# Of model_options.local, the whisper.cpp backend honours only these; the rest (model,
+# device, compute_type, condition_on_previous_text, without_timestamps, model_path) are
+# faster-whisper/CTranslate2 settings, CUDA-centric, and are hidden while it is selected.
+WHISPERCPP_LOCAL_KEYS = ('backend', 'vad_filter')
+
+
+def model_option_visible(sub_category, key, use_api, backend):
+    """
+    Whether a model_options.<sub_category>.<key> setting applies, and so is shown.
+
+    api: only with use_api. local and whispercpp: only without it; then the whispercpp
+    section only for backend 'whispercpp', and of local only WHISPERCPP_LOCAL_KEYS for it.
+    """
+    if sub_category == 'api':
+        return bool(use_api)
+    if use_api:
+        return sub_category not in ('local', 'whispercpp')
+    whispercpp = backend == 'whispercpp'
+    if sub_category == 'whispercpp':
+        return whispercpp
+    if sub_category == 'local':
+        return key in WHISPERCPP_LOCAL_KEYS if whispercpp else True
+    return True
+
+
 class SettingsWindow(BaseWindow):
     settings_closed = pyqtSignal()
     settings_saved = pyqtSignal()
@@ -31,11 +56,15 @@ class SettingsWindow(BaseWindow):
         self.create_tabs()
         self.create_buttons()
 
-        # Connect the use_api checkbox state change
+        # Show only the model options that apply: the use_api checkbox picks api vs local,
+        # and the local backend combobox picks faster-whisper's keys vs the whispercpp section.
         self.use_api_checkbox = self.findChild(QCheckBox, 'model_options_use_api_input')
+        self.backend_combobox = self.findChild(QComboBox, 'model_options_local_backend_input')
         if self.use_api_checkbox:
-            self.use_api_checkbox.stateChanged.connect(lambda: self.toggle_api_local_options(self.use_api_checkbox.isChecked()))
-            self.toggle_api_local_options(self.use_api_checkbox.isChecked())
+            self.use_api_checkbox.stateChanged.connect(self.refresh_model_option_visibility)
+        if self.backend_combobox:
+            self.backend_combobox.currentTextChanged.connect(self.refresh_model_option_visibility)
+        self.refresh_model_option_visibility()
 
     def create_tabs(self):
         """Create tabs for each category in the schema."""
@@ -249,22 +278,30 @@ class SettingsWindow(BaseWindow):
                 return line_edit.text() or None
         return None
 
-    def toggle_api_local_options(self, use_api):
-        """Toggle visibility of API and local options."""
-        self.iterate_settings(lambda w, c, s, k, m: self.toggle_widget_visibility(w, c, s, k, use_api))
+    def refresh_model_option_visibility(self, *_):
+        """Re-apply model_option_visible() to every model_options widget."""
+        use_api = bool(self.use_api_checkbox and self.use_api_checkbox.isChecked())
+        backend = self.backend_combobox.currentText() if self.backend_combobox else 'ctranslate2'
+        self.iterate_settings(
+            lambda w, c, s, k, m: self.toggle_widget_visibility(w, c, s, k, use_api, backend))
 
-    def toggle_widget_visibility(self, widget, category, sub_category, key, use_api):
-        if sub_category in ['api', 'local']:
-            widget.setVisible(use_api if sub_category == 'api' else not use_api)
-            
-            # Also toggle visibility of the corresponding label and help button
-            label = self.findChild(QLabel, f"{category}_{sub_category}_{key}_label")
-            help_button = self.findChild(QToolButton, f"{category}_{sub_category}_{key}_help")
-            
-            if label:
-                label.setVisible(use_api if sub_category == 'api' else not use_api)
-            if help_button:
-                help_button.setVisible(use_api if sub_category == 'api' else not use_api)
+    def toggle_api_local_options(self, use_api):
+        """Toggle visibility of API and local options (kept for callers of the old name)."""
+        self.refresh_model_option_visibility()
+
+    def toggle_widget_visibility(self, widget, category, sub_category, key, use_api, backend='ctranslate2'):
+        if category != 'model_options' or sub_category not in ('api', 'local', 'whispercpp'):
+            return
+        visible = model_option_visible(sub_category, key, use_api, backend)
+        widget.setVisible(visible)
+
+        # Also toggle visibility of the corresponding label and help button
+        label = self.findChild(QLabel, f"{category}_{sub_category}_{key}_label")
+        help_button = self.findChild(QToolButton, f"{category}_{sub_category}_{key}_help")
+        if label:
+            label.setVisible(visible)
+        if help_button:
+            help_button.setVisible(visible)
 
 
     def iterate_settings(self, func):

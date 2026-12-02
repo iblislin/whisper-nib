@@ -252,3 +252,10 @@ misc:
     value: 0
     type: int
     description: "Keep the last N recordings as timestamped WAV files under recordings/, with the transcription time and text in recordings/index.tsv, so a slow or wrong transcription can be replayed. 0 disables it."
+
+# The correction popup (review and correct recent dictations)
+correction_popup:
+  hotkey:
+    value: win+q
+    type: str
+    description: "Windows only: global hotkey that opens or closes the correction popup, e.g. 'win+q' or 'ctrl+alt+q' (modifiers ctrl/alt/shift/win plus one letter, digit or F1-F24). If it cannot be registered (Explorer owns Win+Q until DisabledHotkeys contains Q), Ctrl+Alt+Q is used instead and a tray notification says so; the tray action 「啟用 Win+Q」 frees Win+Q. On Linux the window manager binds bin/whisper-correct instead."
