@@ -93,6 +93,44 @@ model_options:
       value: null
       type: str
       description: "The path to the local Whisper model. If not specified, the default model will be downloaded."
+    backend:
+      value: ctranslate2
+      type: str
+      description: "Local inference engine. 'ctranslate2' runs faster-whisper in-process (NVIDIA CUDA or CPU) with the options above. 'whispercpp' starts a resident whisper.cpp whisper-server (any GPU its build supports, e.g. Vulkan for AMD) with the options in the whispercpp section; of this section it then only honours vad_filter."
+      options:
+        - ctranslate2
+        - whispercpp
+
+  # Configuration options for the whisper.cpp backend (model_options.local.backend: whispercpp)
+  whispercpp:
+    server_path:
+      value: null
+      type: str
+      description: "Path to the whisper.cpp whisper-server executable (whisper-server.exe on Windows). Started by the app on 127.0.0.1 with a random free port, kept running with the model loaded, and stopped when the app exits."
+    model_path:
+      value: null
+      type: str
+      description: "Path to the ggml model file, e.g. ggml-breeze-turbo-r32-q8_0.bin."
+    vad_model_path:
+      value: null
+      type: str
+      description: "Path to the ggml Silero VAD model (ggml-silero-v6.2.0.bin). VAD runs only when this is set AND local.vad_filter is true, with faster-whisper's VAD parameters (min speech 0 ms, min silence 2000 ms, padding 400 ms)."
+    use_gpu:
+      value: true
+      type: bool
+      description: "Run on the GPU backend the server was built with (CUDA, Vulkan, Metal). Off passes -ng and runs on the CPU."
+    threads:
+      value: 4
+      type: int
+      description: "CPU threads for whisper-server (-t)."
+    suppress_nst:
+      value: true
+      type: bool
+      description: "Suppress non-speech tokens (whisper-cli -sns). Measured on q8_0 with VAD: -0.32 pp CER; no effect on f16 or q5_0."
+    extra_args:
+      value: null
+      type: str
+      description: "Extra whisper-server command-line flags, split like a shell command line (e.g. '-nfa' to disable flash attention, or '-dev 1' to pick a GPU). Server-start flags only; per-request decoding options are set by the app."
 
 # Configuration options for activation and recording
 recording_options:

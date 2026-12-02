@@ -1,0 +1,415 @@
+"""
+Tests for the whisper.cpp backend (src/whispercpp_backend.py) and its wiring in transcription.
+
+Run:  QT_QPA_PLATFORM=offscreen \
+          ~/venv/whisper-writer/bin/python -m unittest tests.test_whispercpp_backend
+
+The lifecycle tests start tests/fake_whisper_server.py as the "whisper-server" binary, so
+nothing here needs whisper.cpp, a model or a GPU, and no audio but synthetic silence is
+sent. transcription.transcribe() is never called (it saves recordings).
+"""
+import io
+import json
+import os
+import stat
+import sys
+import tempfile
+import unittest
+import wave
+from email.parser import BytesParser
+from email.policy import HTTP
+from unittest import mock
+
+import numpy as np
+import yaml
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+import transcription  # noqa: E402
+import whispercpp_backend as wcpp  # noqa: E402
+from utils import ConfigManager  # noqa: E402
+
+FAKE = os.path.join(REPO, 'tests', 'fake_whisper_server.py')
+SILENCE = np.zeros(16000, dtype=np.int16)
+
+
+def model_options(**whispercpp):
+    section = {'server_path': '/opt/whisper-server', 'model_path': '/m/ggml-q8_0.bin'}
+    section.update(whispercpp)
+    return {'whispercpp': section,
+            'local': {'vad_filter': True, 'backend': 'whispercpp'},
+            'common': {'language': 'zh', 'temperature': 0.0, 'hotwords': ' Kafka, Docker '}}
+
+
+def quiet(_msg):
+    pass
+
+
+class ParseOptions(unittest.TestCase):
+    def test_defaults(self):
+        o = wcpp.parse_options(model_options())
+        self.assertEqual(o['threads'], 4)
+        self.assertTrue(o['use_gpu'])
+        self.assertTrue(o['suppress_nst'])
+        self.assertEqual(o['extra_args'], [])
+        self.assertIsNone(o['vad_model_path'])
+        self.assertFalse(o['vad'], 'no VAD model -> no VAD even with vad_filter on')
+        self.assertEqual(o['language'], 'zh')
+        self.assertEqual(o['hotwords'], 'Kafka, Docker', 'hotwords are stripped, as the iOS export does')
+
+    def test_vad_needs_model_and_vad_filter(self):
+        mo = model_options(vad_model_path='/m/silero.bin')
+        self.assertTrue(wcpp.parse_options(mo)['vad'])
+        mo['local']['vad_filter'] = False
+        self.assertFalse(wcpp.parse_options(mo)['vad'])
+
+    def test_unset_language_is_auto_not_the_servers_english_default(self):
+        mo = model_options()
+        mo['common']['language'] = None
+        self.assertEqual(wcpp.parse_options(mo)['language'], 'auto')
+
+    def test_missing_hotwords_is_empty_prompt(self):
+        mo = model_options()
+        mo['common']['hotwords'] = None
+        self.assertEqual(wcpp.parse_options(mo)['hotwords'], '')
+
+    def test_required_paths(self):
+        for key in ('server_path', 'model_path'):
+            mo = model_options(**{key: None})
+            with self.assertRaisesRegex(wcpp.WhisperCppError, key):
+                wcpp.parse_options(mo)
+
+    def test_bad_threads(self):
+        for bad in (0, -1, 'four', True, 2.5):
+            with self.assertRaises(wcpp.WhisperCppError, msg=repr(bad)):
+                wcpp.parse_options(model_options(threads=bad))
+
+    def test_extra_args_are_shell_split(self):
+        o = wcpp.parse_options(model_options(extra_args='-nfa -dev 1 --public "C:/a b"'))
+        self.assertEqual(o['extra_args'], ['-nfa', '-dev', '1', '--public', 'C:/a b'])
+        with self.assertRaises(wcpp.WhisperCppError):
+            wcpp.parse_options(model_options(extra_args='"unterminated'))
+
+    def test_gpu_and_sns_off(self):
+        o = wcpp.parse_options(model_options(use_gpu=False, suppress_nst=False))
+        self.assertFalse(o['use_gpu'])
+        self.assertFalse(o['suppress_nst'])
+
+
+class Schema(unittest.TestCase):
+    """The default must stay ctranslate2: the live service must not change backend."""
+
+    def setUp(self):
+        with open(os.path.join(REPO, 'src', 'config_schema.yaml'), encoding='utf-8') as f:
+            self.schema = yaml.safe_load(f)
+
+    def test_backend_default_and_options(self):
+        backend = self.schema['model_options']['local']['backend']
+        self.assertEqual(backend['value'], 'ctranslate2')
+        self.assertEqual(backend['options'], ['ctranslate2', 'whispercpp'])
+
+    def test_whispercpp_section_defaults_parse(self):
+        section = self.schema['model_options']['whispercpp']
+        self.assertEqual(set(section), {'server_path', 'model_path', 'vad_model_path', 'use_gpu',
+                                        'threads', 'suppress_nst', 'extra_args'})
+        for meta in section.values():   # the settings window needs a flat value/type/description
+            self.assertIn('value', meta)
+            self.assertIn(meta['type'], ('str', 'int', 'bool'))
+            self.assertTrue(meta['description'])
+
+    def test_schema_defaults_select_ctranslate2(self):
+        cm = ConfigManager()
+        cm.schema = self.schema
+        config = cm.load_default_config()
+        self.assertEqual(config['model_options']['local']['backend'], 'ctranslate2')
+        with mock.patch.object(ConfigManager, '_instance', cm):
+            cm.config = config
+            self.assertEqual(transcription.local_backend(), 'ctranslate2')
+            del config['model_options']['local']['backend']     # an old config without the key
+            self.assertEqual(transcription.local_backend(), 'ctranslate2')
+
+
+class RequestBuilding(unittest.TestCase):
+    def test_server_command(self):
+        o = wcpp.parse_options(model_options(vad_model_path='/m/silero.bin', threads=6, extra_args='-nfa'))
+        cmd = wcpp.build_server_command(o, 41234)
+        self.assertEqual(cmd[:2], ['/opt/whisper-server', '-m'])
+        self.assertEqual(cmd[cmd.index('--host') + 1], '127.0.0.1')
+        self.assertEqual(cmd[cmd.index('--port') + 1], '41234')
+        self.assertEqual(cmd[cmd.index('-t') + 1], '6')
+        self.assertEqual(cmd[cmd.index('-vm') + 1], '/m/silero.bin')
+        self.assertNotIn('-ng', cmd)
+        self.assertEqual(cmd[-1], '-nfa')
+        o = wcpp.parse_options(model_options(use_gpu=False))
+        cmd = wcpp.build_server_command(o, 1)
+        self.assertIn('-ng', cmd)
+        self.assertNotIn('-vm', cmd)
+
+    def test_max_context_is_prompt_tokens_plus_one(self):
+        self.assertEqual(wcpp.max_context_for('Kafka', 177), 178)
+        self.assertEqual(wcpp.max_context_for('Kafka', 1), 2)
+        # never 0 with a prompt (drops it) and never 1 (v1.9.6 throws)
+        self.assertGreaterEqual(wcpp.max_context_for('x', 1), 2)
+
+    def test_max_context_without_prompt_is_zero(self):
+        self.assertEqual(wcpp.max_context_for('', None), 0)
+        self.assertEqual(wcpp.max_context_for('', 0), 0)
+
+    def test_max_context_caps_at_whispers_prompt_limit(self):
+        self.assertEqual(wcpp.max_context_for('long', 300), 224)
+
+    def test_max_context_refuses_unknown_count(self):
+        with self.assertRaises(wcpp.WhisperCppError):
+            wcpp.max_context_for('Kafka', None)
+
+    def test_request_fields_match_step1_recommended_flags(self):
+        o = wcpp.parse_options(model_options(vad_model_path='/m/silero.bin'))
+        f = dict(wcpp.build_request_fields(o, 9))
+        self.assertEqual(f['language'], 'zh')
+        self.assertEqual(f['beam_size'], '5')
+        self.assertEqual(f['best_of'], '5')
+        self.assertEqual(f['temperature'], '0.00')
+        self.assertEqual(f['temperature_inc'], '0.20')
+        self.assertEqual(f['prompt'], 'Kafka, Docker')
+        self.assertEqual(f['carry_initial_prompt'], 'true')
+        self.assertEqual(f['max_context'], '10')
+        self.assertEqual(f['suppress_nst'], 'true')
+        self.assertEqual(f['no_timestamps'], 'false')
+        self.assertEqual(f['response_format'], 'text')
+        self.assertEqual(f['vad'], 'true')
+        self.assertEqual((f['vad_threshold'], f['vad_min_speech_duration_ms'],
+                          f['vad_min_silence_duration_ms'], f['vad_speech_pad_ms']),
+                         ('0.5', '0', '2000', '400'))
+
+    def test_request_fields_without_prompt_or_vad(self):
+        mo = model_options()
+        mo['common']['hotwords'] = ''
+        f = dict(wcpp.build_request_fields(wcpp.parse_options(mo), 0))
+        self.assertNotIn('prompt', f)
+        self.assertEqual(f['carry_initial_prompt'], 'false')
+        self.assertEqual(f['max_context'], '0')
+        self.assertEqual(f['vad'], 'false')
+        self.assertNotIn('vad_min_silence_duration_ms', f)
+
+    def test_multipart_round_trip(self):
+        wav = wcpp.wav_bytes(SILENCE, 16000)
+        body, ctype = wcpp.encode_multipart([('prompt', 'Kafka，繁體'), ('language', 'zh')], wav)
+        msg = BytesParser(policy=HTTP).parsebytes(b'Content-Type: ' + ctype.encode() + b'\r\n\r\n' + body)
+        parts = {p.get_param('name', header='content-disposition'): p.get_payload(decode=True)
+                 for p in msg.iter_parts()}
+        self.assertEqual(parts['prompt'].decode('utf-8'), 'Kafka，繁體')
+        self.assertEqual(parts['language'], b'zh')
+        self.assertEqual(parts['file'], wav)
+
+    def test_wav_bytes_is_16bit_mono(self):
+        for audio in (SILENCE, np.zeros(16000, dtype=np.float32)):
+            with wave.open(io.BytesIO(wcpp.wav_bytes(audio, 16000))) as w:
+                self.assertEqual((w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()),
+                                 (1, 2, 16000, 16000))
+
+    def test_text_from_response_joins_segments_unchanged(self):
+        self.assertEqual(wcpp.text_from_response(' 第一段\n 第二段\n'), ' 第一段 第二段')
+        self.assertEqual(wcpp.text_from_response('a\r\nb\r\n'), 'ab')
+        self.assertEqual(wcpp.text_from_response(''), '')
+
+
+class FakeServerCase(unittest.TestCase):
+    """Runs tests/fake_whisper_server.py as the server binary."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.binary = os.path.join(self.tmp.name, 'whisper-server')
+        with open(self.binary, 'w', encoding='utf-8') as f:
+            f.write(f'#!{sys.executable}\nimport runpy\nrunpy.run_path({FAKE!r}, run_name="__main__")\n')
+        os.chmod(self.binary, os.stat(self.binary).st_mode | stat.S_IXUSR)
+        self.record = os.path.join(self.tmp.name, 'record.jsonl')
+        self.backends = []
+
+    def tearDown(self):
+        for b in self.backends:
+            b.close()
+
+    def opts(self, **control):
+        control.setdefault('record', self.record)
+        control.setdefault('state', os.path.join(self.tmp.name, 'state'))
+        path = os.path.join(self.tmp.name, 'control.json')
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump(control, f)
+        return wcpp.parse_options(model_options(server_path=self.binary, vad_model_path='/m/silero.bin',
+                                                extra_args=f'--fake-control {path}'))
+
+    def backend(self, **control):
+        b = wcpp.WhisperCppBackend(self.opts(**control), log=quiet)
+        self.backends.append(b)
+        return b
+
+    def events(self):
+        with open(self.record, encoding='utf-8') as f:
+            return [json.loads(line) for line in f]
+
+    def requests(self):
+        return [e for e in self.events() if 'fields' in e and not e['probe']]
+
+
+class Lifecycle(FakeServerCase):
+    def test_start_transcribe_close(self):
+        b = self.backend(prompt_tokens=7, loading_s=0.3)
+        self.assertTrue(b.server.alive())
+        self.assertEqual(b.prompt_tokens, 7)
+        self.assertEqual(b.transcribe(SILENCE), ' 第一段 第二段')
+        argv = self.events()[0]['argv']
+        self.assertEqual(argv[argv.index('--host') + 1], '127.0.0.1')
+        self.assertEqual(int(argv[argv.index('--port') + 1]), b.server.port)
+        sent = self.requests()[-1]
+        self.assertEqual(sent['fields']['max_context'], '8')
+        self.assertEqual(sent['fields']['prompt'], 'Kafka, Docker')
+        self.assertGreater(sent['wav_bytes'], 32000)
+        proc = b.server.proc
+        b.close()
+        self.assertIsNotNone(proc.poll(), 'close() must stop the server process')
+
+    def test_model_loaded_once_for_many_requests(self):
+        b = self.backend(prompt_tokens=7)
+        for _ in range(3):
+            b.transcribe(SILENCE)
+        self.assertEqual(sum(1 for e in self.events() if 'argv' in e), 1)
+        self.assertEqual(len(self.requests()), 3)
+
+    def test_exit_during_load_is_a_clear_error(self):
+        with self.assertRaisesRegex(wcpp.WhisperCppError, r'exited with code 7.*failed to open model'):
+            self.backend(exit_on_start=7)
+
+    def test_missing_binary_is_a_clear_error(self):
+        opts = wcpp.parse_options(model_options(server_path=os.path.join(self.tmp.name, 'nope')))
+        with self.assertRaisesRegex(wcpp.WhisperCppError, 'cannot start whisper-server'):
+            wcpp.WhisperCppBackend(opts, log=quiet)
+
+    def test_start_timeout(self):
+        server = wcpp.WhisperCppServer(self.opts(loading_s=30), start_timeout=0.5)
+        with self.assertRaisesRegex(wcpp.WhisperCppError, 'did not become ready'):
+            server.start()
+        self.assertIsNone(server.proc, 'a server that never became ready is stopped')
+
+
+class PromptProbe(FakeServerCase):
+    def test_count_read_from_server_log_and_cached(self):
+        b = self.backend(prompt_tokens=177)
+        self.assertEqual(b.prompt_tokens, 177)
+        probes = [e for e in self.events() if e.get('probe')]
+        self.assertEqual(len(probes), 1)
+        f = probes[0]['fields']
+        self.assertEqual((f['max_context'], f['carry_initial_prompt'], f['vad']), ('2', 'true', 'false'))
+        self.assertEqual(b.probe.count('Kafka, Docker', 'zh'), 177)
+        self.assertEqual(len([e for e in self.events() if e.get('probe')]), 1, 'second count is cached')
+
+    def test_single_token_prompt_has_no_warning(self):
+        with mock.patch.object(wcpp, 'PROBE_LOG_WAIT_S', 0.3):
+            b = self.backend(prompt_tokens=1)
+        self.assertEqual(b.prompt_tokens, 1)
+        b.transcribe(SILENCE)
+        self.assertEqual(self.requests()[-1]['fields']['max_context'], '2')
+
+    def test_hotwords_change_reprobes_without_restart(self):
+        b = self.backend(prompt_tokens=12)
+        port = b.server.port
+        opts = dict(b.opts, hotwords='Kubernetes')
+        b.update_options(opts)
+        self.assertEqual(b.server.port, port, 'per-request options must not restart the server')
+        self.assertEqual(len([e for e in self.events() if e.get('probe')]), 2)
+        b.transcribe(SILENCE)
+        self.assertEqual(self.requests()[-1]['fields']['prompt'], 'Kubernetes')
+
+    def test_server_flag_change_restarts(self):
+        b = self.backend(prompt_tokens=12)
+        old = b.server.proc
+        b.update_options(dict(b.opts, threads=2))
+        self.assertIsNotNone(old.poll())
+        self.assertTrue(b.server.alive())
+
+
+class ServerDeath(FakeServerCase):
+    def test_killed_server_is_restarted_once(self):
+        b = self.backend(prompt_tokens=7)
+        b.server.proc.kill()
+        b.server.proc.wait()
+        self.assertEqual(b.transcribe(SILENCE), ' 第一段 第二段')
+        self.assertEqual(b.restarts, 1)
+
+    def test_death_mid_request_is_retried_after_restart(self):
+        b = self.backend(prompt_tokens=7, die_times=1)
+        self.assertEqual(b.transcribe(SILENCE), ' 第一段 第二段')
+        self.assertEqual(b.restarts, 1)
+        self.assertEqual(sum(1 for e in self.events() if 'argv' in e), 2)
+
+    def test_second_death_is_a_clear_error(self):
+        b = self.backend(prompt_tokens=7, die_times=2)
+        with self.assertRaisesRegex(wcpp.WhisperCppError, 'failed again after a restart'):
+            b.transcribe(SILENCE)
+        self.assertEqual(b.restarts, 1, 'only one restart per transcription')
+
+    def test_restart_that_cannot_start_is_a_clear_error(self):
+        b = self.backend(prompt_tokens=7)
+        b.server.proc.kill()
+        b.server.proc.wait()
+        b.opts = self.opts(exit_on_start=2)
+        with self.assertRaisesRegex(wcpp.WhisperCppError, 'could not be restarted'):
+            b.transcribe(SILENCE)
+
+    def test_http_error_is_not_a_restart(self):
+        b = self.backend(prompt_tokens=7, http_500=True)
+        with self.assertRaisesRegex(wcpp.WhisperCppError, 'HTTP 500'):
+            b.transcribe(SILENCE)
+        self.assertEqual(b.restarts, 0)
+        self.assertTrue(b.server.alive())
+
+
+class TranscriptionWiring(unittest.TestCase):
+    """transcribe_local / create_local_model dispatch on model_options.local.backend."""
+
+    def config(self, backend):
+        cm = ConfigManager()
+        with open(os.path.join(REPO, 'src', 'config_schema.yaml'), encoding='utf-8') as f:
+            cm.schema = yaml.safe_load(f)
+        cm.config = cm.load_default_config()
+        cm.config['misc']['print_to_terminal'] = False
+        mo = cm.config['model_options']
+        mo['local']['backend'] = backend
+        mo['whispercpp'].update(server_path='/opt/whisper-server', model_path='/m/q8.bin')
+        mo['common'].update(language='zh', hotwords='Kafka')
+        return mock.patch.object(ConfigManager, '_instance', cm)
+
+    def test_whispercpp_backend_is_used(self):
+        with self.config('whispercpp'):
+            fake = mock.Mock()
+            fake.opts = wcpp.parse_options(ConfigManager.get_config_section('model_options'))
+            fake.transcribe.return_value = ' 文字'
+            self.assertEqual(transcription.transcribe_local(SILENCE, fake), ' 文字')
+            fake.transcribe.assert_called_once()
+            fake.update_options.assert_not_called()
+            ConfigManager.set_config_value('Kubernetes', 'model_options', 'common', 'hotwords')
+            transcription.transcribe_local(SILENCE, fake)
+            fake.update_options.assert_called_once()
+            self.assertEqual(fake.update_options.call_args.args[0]['hotwords'], 'Kubernetes')
+
+    def test_create_local_model_starts_the_backend(self):
+        with self.config('whispercpp'), \
+                mock.patch.object(wcpp, 'WhisperCppBackend') as backend, \
+                mock.patch.object(transcription, 'WhisperModel') as faster:
+            transcription.create_local_model()
+        backend.assert_called_once()
+        faster.assert_not_called()
+
+    def test_default_backend_still_uses_faster_whisper(self):
+        with self.config('ctranslate2'), \
+                mock.patch.object(wcpp, 'WhisperCppBackend') as backend, \
+                mock.patch.object(transcription, 'WhisperModel') as faster:
+            transcription.create_local_model()
+        faster.assert_called_once()
+        backend.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()

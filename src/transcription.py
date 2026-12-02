@@ -90,10 +90,21 @@ def convert_with_opencc(text, opencc_config):
 
     return result.stdout.strip()
 
+def local_backend():
+    """The configured local engine: 'ctranslate2' (faster-whisper, the default) or 'whispercpp'."""
+    return ConfigManager.get_config_value('model_options', 'local', 'backend') or 'ctranslate2'
+
+
 def create_local_model():
     """
-    Create a local model using the faster-whisper library.
+    Create the local model: faster-whisper in-process, or a resident whisper.cpp server.
     """
+    if local_backend() == 'whispercpp':
+        import whispercpp_backend
+        ConfigManager.console_print('Starting whisper.cpp server...')
+        opts = whispercpp_backend.parse_options(ConfigManager.get_config_section('model_options'))
+        return whispercpp_backend.WhisperCppBackend(opts, log=ConfigManager.console_print)
+
     ConfigManager.console_print('Creating local model...')
     local_model_options = ConfigManager.get_config_section('model_options')['local']
     compute_type = local_model_options['compute_type']
@@ -134,6 +145,14 @@ def transcribe_local(audio_data, local_model=None):
     if not local_model:
         local_model = create_local_model()
     model_options = ConfigManager.get_config_section('model_options')
+
+    if local_backend() == 'whispercpp':
+        import whispercpp_backend
+        opts = whispercpp_backend.parse_options(model_options)
+        if opts != local_model.opts:
+            local_model.update_options(opts)
+        sample_rate = ConfigManager.get_config_section('recording_options').get('sample_rate') or 16000
+        return local_model.transcribe(audio_data, sample_rate)
 
     # Convert int16 to float32
     audio_data_float = audio_data.astype(np.float32) / 32768.0

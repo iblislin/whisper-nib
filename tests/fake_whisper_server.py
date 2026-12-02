@@ -1,0 +1,126 @@
+"""
+A stand-in for whisper.cpp's whisper-server, for tests/test_whispercpp_backend.py.
+
+Accepts the real server's start flags (-m, --host, --port, -t, -ng, -vm, ...) plus
+`--fake-control <json>`, which picks the behaviour:
+
+    record        path: append one JSON line per event ({"argv": [...]} at start, then the
+                  text fields of every /inference request)
+    exit_on_start int: print a load error to stderr and exit with this code
+    loading_s     float: answer /health with 503 for this long before 200
+    prompt_tokens int: the token count the probe should see; logged the way
+                  whisper_full_with_state does when max_context is too small
+    die_times     int: the first N non-probe /inference requests (counted across restarts
+                  via `state`) kill the process without answering
+    state         path: counter file for die_times
+    http_500      bool: answer non-probe /inference requests with 500
+    reply         str: body for response_format=text (default two segment lines)
+
+Synthetic only: it never sees or produces real dictation.
+"""
+import json
+import os
+import sys
+import time
+from email.parser import BytesParser
+from email.policy import HTTP
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+def arg(argv, *names, default=None):
+    for i, a in enumerate(argv):
+        if a in names and i + 1 < len(argv):
+            return argv[i + 1]
+    return default
+
+
+def main():
+    argv = sys.argv[1:]
+    control = {}
+    path = arg(argv, '--fake-control')
+    if path:
+        with open(path, encoding='utf-8') as f:
+            control = json.load(f)
+
+    def record(obj):
+        if control.get('record'):
+            with open(control['record'], 'a', encoding='utf-8') as f:
+                f.write(json.dumps(obj, ensure_ascii=False) + '\n')
+
+    record({'argv': argv})
+    if 'exit_on_start' in control:
+        sys.stderr.write('whisper_init_from_file_with_params_no_state: failed to open model\n')
+        sys.stderr.flush()
+        sys.exit(control['exit_on_start'])
+
+    started = time.monotonic()
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def _send(self, code, body, ctype='text/html; charset=utf-8'):
+            data = body.encode('utf-8')
+            self.send_response(code)
+            self.send_header('Content-Type', ctype)
+            self.send_header('Content-Length', str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            if self.path == '/health':
+                if time.monotonic() - started < control.get('loading_s', 0):
+                    self._send(503, '{"status":"loading model"}', 'application/json')
+                else:
+                    self._send(200, '{"status":"ok"}', 'application/json')
+            else:
+                self._send(404, 'not found')
+
+        def do_POST(self):
+            length = int(self.headers['Content-Length'])
+            body = self.rfile.read(length)
+            msg = BytesParser(policy=HTTP).parsebytes(
+                b'Content-Type: ' + self.headers['Content-Type'].encode() + b'\r\n\r\n' + body)
+            fields, wav_len = {}, None
+            for part in msg.iter_parts():
+                name = part.get_param('name', header='content-disposition')
+                payload = part.get_payload(decode=True)
+                if name == 'file':
+                    wav_len = len(payload)
+                else:
+                    fields[name] = payload.decode('utf-8')
+            # the token-count probe; a real request for a 1-token prompt also has max_context 2
+            probe = fields.get('max_context') == '2' and fields.get('beam_size') == '1'
+            record({'fields': fields, 'wav_bytes': wav_len, 'probe': probe})
+            if probe:
+                n = control.get('prompt_tokens', 1)
+                if fields.get('prompt') and fields.get('carry_initial_prompt') == 'true' and n > 1:
+                    sys.stderr.write(f'whisper_full_with_state: initial prompt is too long ({n} tokens), '
+                                     'will use only the last 1 tokens\n')
+                    sys.stderr.flush()
+                self._send(200, ' probe\n')
+                return
+            if control.get('die_times'):
+                died = 0
+                if os.path.exists(control['state']):
+                    with open(control['state']) as f:
+                        died = int(f.read() or 0)
+                if died < control['die_times']:
+                    with open(control['state'], 'w') as f:
+                        f.write(str(died + 1))
+                    os._exit(3)
+            if control.get('http_500'):
+                self._send(500, '{"error":"failed to process audio"}', 'application/json')
+                return
+            self._send(200, control.get('reply', ' 第一段\n 第二段\n'))
+
+    host = arg(argv, '--host', default='127.0.0.1')
+    port = int(arg(argv, '--port', default='8080'))
+    server = ThreadingHTTPServer((host, port), Handler)
+    sys.stderr.write(f'whisper server listening at http://{host}:{port}\n')
+    sys.stderr.flush()
+    server.serve_forever()
+
+
+if __name__ == '__main__':
+    main()

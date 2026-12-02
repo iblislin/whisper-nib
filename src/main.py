@@ -265,6 +265,11 @@ class WhisperWriterApp(QObject):
             self.key_listener.stop()
         if self.input_simulator:
             self.input_simulator.cleanup()
+        # The whisper.cpp backend owns a whisper-server child process holding the model;
+        # stop it before a restart starts the next one (faster-whisper models have no close).
+        close = getattr(getattr(self, 'local_model', None), 'close', None)
+        if callable(close):
+            close()
 
     def exit_app(self):
         """
