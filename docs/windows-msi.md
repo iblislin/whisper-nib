@@ -58,7 +58,7 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 | PyInstaller | 6.22.3，`packaging/windows/whisperwriter.spec`，one-folder、無主控台 |
 | 模型 | `gh release download models-r32`，對 `SHA256SUMS.txt` 核對 |
 | 組裝 | `packaging/windows/ci.py stage`：app ＋ `whisper.cpp\` ＋ `models\` ＋ `licenses\` |
-| 煙霧測試 | `ci.py smoke-server`（`-ng`，jfk.wav 須含 "country"）、`smoke-selftest`（`WhisperWriter.exe --selftest`）、`smoke-kill`；選用：`vulkan_swrast` 在 Mesa lavapipe 上跑一次 Vulkan |
+| 煙霧測試 | `ci.py smoke-server`（`-ng`，jfk.wav 須含 "country"）、`smoke-selftest`（`WhisperWriter.exe --selftest`）、`smoke-kill`；選用：`vulkan_swrast` 裝 Mesa lavapipe 後不加 `-ng` 再跑一次（實測只驗證到「有 Vulkan loader、沒有可用裝置時退回 CPU」，見「已知限制」） |
 | MSI | WiX 5.0.2（dotnet tool，MS-RL 授權，不需要 v6+ 的 EULA），`packaging/windows/WhisperWriter.wxs`；`check-size` 確認 < 2 GiB |
 | 安裝測試 | `ci.py install-test`：`msiexec /qn` 安裝、只有一個產品、`variant.txt` 正確、開始功能表捷徑存在、從安裝目錄跑 selftest；f16 是裝在 q8_0 之上，驗證「取代」；最後 `uninstall-test` |
 | 發佈 | 只在 tag：建 prerelease、上傳 q8_0 → f16 → 原始碼 zip（`git archive`）→ `SHA256SUMS.txt`，release notes 來自 `packaging/windows/release-notes.md` |
@@ -87,8 +87,8 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 ## 已知限制
 
 - **沒有數位簽章**：SmartScreen 會擋，要按「其他資訊」→「仍要執行」。之後若要簽章，需要 code signing 憑證，並在 `wix build` 後對 MSI（以及 exe、dll）簽章。
-- **沒有在真的 AMD 顯示卡（RX 9070 XT、RDNA4）上測過**。CI 只驗證 CPU 路徑；選用的 lavapipe 步驟只能證明 Vulkan 程式路徑在軟體實作上算得出來，不能代表 AMD 驅動的行為或速度。需要在同事電腦上確認：whisper-server 的 log 有列出 Vulkan 裝置、轉寫正確、速度、顯示記憶體用量。
-- **CPU fallback 很慢**：沒有 Vulkan 驅動（沒有 `vulkan-1.dll`）時 `ggml-vulkan.dll` 載不起來，whisper-server 自動用 CPU；beam 5 的 turbo 模型在 CPU 上一句話可能要數秒到數十秒。
+- **沒有在真的 AMD 顯示卡（RX 9070 XT、RDNA4）上測過**。CI 只驗證 CPU 路徑。選用的 lavapipe 步驟**沒有**跑到 Vulkan 運算：run `46908840412` 的 log 是 `load_backend: loaded Vulkan backend` 之後 `ggml_vulkan: No devices found.`、`whisper_backend_init_gpu: no GPU found`（ggml-vulkan 不把 lavapipe 這種 CPU 型的 Vulkan 裝置當 GPU 用），所以它只證明了一件事：`vulkan-1.dll` 在、但沒有可用裝置時，whisper-server 會正常退回 CPU。需要在同事電腦上確認：whisper-server 的 log 有列出 Vulkan 裝置（`ggml_vulkan: 0 = AMD Radeon …`）、轉寫正確、速度、顯示記憶體用量。
+- **CPU fallback 很慢**：沒有 Vulkan 驅動（沒有 `vulkan-1.dll`）時 `ggml-vulkan.dll` 載不起來，whisper-server 自動用 CPU；beam 5 的 turbo 模型在 CPU 上一句話可能要數秒到數十秒。實測（GitHub runner，2 個 vCPU，q8_0，run `46908840412`）：frozen app 的 `--selftest` 啟動加 prompt 探測 47 秒，11 秒的 jfk.wav 轉寫 52 秒。
 - 修正視窗的 Win+Q 流程（登錄檔合併、重新啟動檔案總管、重新註冊）只有單元測試（假的 winreg／user32），沒有在真的 Windows 桌面上點過；CI 的 runner 沒有互動式桌面。
 - 設定視窗沿用上游的作法：值為 `false` 或 `0` 的欄位顯示時會換成 schema 預設值（`get_config_value(...) or meta['value']`），例如 `use_gpu: false` 在設定視窗裡會顯示為勾選，存檔就變回 `true`。改 CPU 模式請直接編輯 `config.yaml`。
 - 設定視窗存檔會用 `yaml.dump` 重寫 `config.yaml`，註解會消失（Linux 版同樣如此）。
