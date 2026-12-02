@@ -1,0 +1,194 @@
+"""
+The MSI's default config (tools/make_windows_default_config.py) and the OpenCC it relies on.
+
+Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_windows_default_config
+
+The frozen Windows app has no OpenCC command-line tool and converts with the PyPI `opencc`
+package instead (transcription.convert_with_opencc). The parity tests run the same text
+through both on this machine; they are skipped where either is missing, and the selftest
+in the Windows workflow checks the Windows side against OPENCC_PROBE_EXPECTED.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import unittest
+from unittest import mock
+
+import yaml
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tools'))
+sys.dont_write_bytecode = True
+
+import make_windows_default_config as mk  # noqa: E402
+import selftest  # noqa: E402
+import transcription  # noqa: E402
+from utils import ConfigManager  # noqa: E402
+
+# What selftest.OPENCC_PROBE must become under the shipped post-processing settings
+# (s2tw, opencc_keep shielding 文件/參數). One home, shared with the Windows workflow,
+# which compares the frozen app's output with it.
+with open(os.path.join(REPO, 'packaging', 'windows', 'smoke-expect.json'), encoding='utf-8') as _f:
+    OPENCC_PROBE_EXPECTED = json.load(_f)['opencc_probe']
+
+PARITY_CORPUS = [
+    '他用软件通过网络发送信息，程序打印出内存地址',
+    '这个文件的参数和函数的类型都在设备上，权限也要检查',
+    '我刚把 Kafka 的 consumer group 重设，然后在 GitLab 开了一个 MR',
+    '云端服务器的数据库连接池满了，请帮我看一下日志',
+    '鼠标、键盘与显示器；硬盘里的视频文件夹',
+    '“引号”与「括号」——还有省略号……',
+]
+
+
+def schema_keys(schema, trail=()):
+    """Every leaf key path the schema defines."""
+    for key, value in schema.items():
+        if isinstance(value, dict) and 'value' in value:
+            yield trail + (key,)
+        elif isinstance(value, dict):
+            yield from schema_keys(value, trail + (key,))
+
+
+def leaf_paths(tree, trail=()):
+    for key, value in tree.items():
+        if isinstance(value, dict):
+            yield from leaf_paths(value, trail + (key,))
+        else:
+            yield trail + (key,)
+
+
+class DefaultConfig(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.config = mk.build_config()
+        with open(mk.TEMPLATE, encoding='utf-8') as f:
+            cls.template = yaml.safe_load(f)
+        with open(os.path.join(REPO, 'src', 'config_schema.yaml'), encoding='utf-8') as f:
+            cls.schema = yaml.safe_load(f)
+
+    def test_vocabulary_and_post_processing_are_the_users_own(self):
+        self.assertEqual(self.config['model_options']['common'], self.template['model_options']['common'])
+        self.assertTrue(self.config['model_options']['common']['hotwords'])
+        self.assertEqual(self.config['post_processing'], self.template['post_processing'])
+        self.assertIn('~cloud code=>Claude Code', self.config['post_processing']['replacements'])
+
+    def test_switches_to_the_bundled_whisper_cpp(self):
+        mo = self.config['model_options']
+        self.assertFalse(mo['use_api'])
+        self.assertEqual(mo['local']['backend'], 'whispercpp')
+        self.assertTrue(mo['local']['vad_filter'])
+        wc = mo['whispercpp']
+        for key in ('server_path', 'model_path', 'vad_model_path'):
+            self.assertFalse(os.path.isabs(wc[key]), f'{key} must be relative to the install dir')
+        self.assertEqual(wc['server_path'], 'whisper.cpp/whisper-server.exe')
+        self.assertTrue(wc['use_gpu'])
+        self.assertTrue(wc['suppress_nst'])
+        self.assertNotIn('127.0.0.1', mo['api']['base_url'])
+
+    def test_windows_keys_from_the_template_survive(self):
+        ro = self.config['recording_options']
+        self.assertEqual(ro['activation_key'], self.template['recording_options']['activation_key'])
+        self.assertEqual(ro['recording_mode'], 'press_to_toggle')
+        self.assertEqual(self.config['correction_popup']['hotkey'], 'win+q')
+
+    def test_recordings_are_bounded(self):
+        self.assertGreater(self.config['misc']['save_recordings'], 0)
+        self.assertLess(self.config['misc']['save_recordings'], 10000)
+
+    def test_every_key_is_a_schema_key(self):
+        known = set(schema_keys(self.schema))
+        unknown = [p for p in leaf_paths(self.config) if p not in known]
+        self.assertEqual(unknown, [])
+
+    def test_render_round_trips_and_explains_itself(self):
+        text = mk.render(self.config, commit='abc1234', date='2026-12-02')
+        self.assertTrue(text.startswith('# WhisperWriter zh-TW'))
+        self.assertIn('docs/replacements-dsl.md', text)
+        self.assertEqual(yaml.safe_load(text), self.config)
+
+
+def load_shipped_config():
+    """A ConfigManager whose config is schema defaults + the MSI default config."""
+    cm = ConfigManager()
+    cm.schema = cm.load_config_schema()
+    cm.config = cm.load_default_config()
+
+    def deep_update(source, overrides):
+        for key, value in overrides.items():
+            if isinstance(value, dict) and key in source:
+                deep_update(source[key], value)
+            else:
+                source[key] = value
+    deep_update(cm.config, mk.build_config())
+    cm.config['misc']['print_to_terminal'] = False
+    return cm
+
+
+class OpenCCParity(unittest.TestCase):
+    def setUp(self):
+        transcription._simplified_form.cache_clear()
+        self.addCleanup(transcription._simplified_form.cache_clear)
+        p = mock.patch.object(ConfigManager, '_instance', load_shipped_config())
+        p.start()
+        self.addCleanup(p.stop)
+
+    def require_both(self):
+        if not shutil.which('opencc'):
+            self.skipTest('no opencc CLI here')
+        try:
+            import opencc  # noqa: F401
+        except ImportError:
+            self.skipTest('no PyPI opencc here')
+
+    def pypi(self, fn, *args):
+        transcription._simplified_form.cache_clear()
+        with mock.patch.object(transcription.shutil, 'which', return_value=None):
+            return fn(*args)
+
+    def cli(self, fn, *args):
+        transcription._simplified_form.cache_clear()
+        return fn(*args)
+
+    def test_control_the_two_paths_really_differ(self):
+        self.require_both()
+        with mock.patch.object(transcription.subprocess, 'run', side_effect=AssertionError('CLI used')):
+            self.pypi(transcription.convert_with_opencc, '软件', 's2tw')   # must not touch the CLI
+        with mock.patch.object(transcription.subprocess, 'run',
+                               wraps=subprocess.run) as run:
+            self.cli(transcription.convert_with_opencc, '软件', 's2tw')
+        run.assert_called_once()
+
+    def test_conversion_is_identical(self):
+        self.require_both()
+        for config in ('s2tw', 's2twp', 't2s'):
+            for text in PARITY_CORPUS:
+                with self.subTest(config=config, text=text):
+                    self.assertEqual(self.cli(transcription.convert_with_opencc, text, config),
+                                     self.pypi(transcription.convert_with_opencc, text, config))
+
+    def test_full_post_processing_is_identical(self):
+        self.require_both()
+        for text in PARITY_CORPUS + [selftest.OPENCC_PROBE]:
+            with self.subTest(text=text):
+                self.assertEqual(self.cli(transcription.post_process_transcription, text),
+                                 self.pypi(transcription.post_process_transcription, text))
+
+    def test_probe_expectation(self):
+        try:
+            import opencc  # noqa: F401
+        except ImportError:
+            self.skipTest('no PyPI opencc here')
+        self.assertEqual(self.pypi(transcription.post_process_transcription, selftest.OPENCC_PROBE),
+                         OPENCC_PROBE_EXPECTED)
+
+    def test_probe_is_not_already_traditional(self):
+        # The probe must change under conversion, or a dead OpenCC would pass the CI check.
+        self.assertNotEqual(selftest.OPENCC_PROBE, OPENCC_PROBE_EXPECTED)
+
+
+if __name__ == '__main__':
+    unittest.main()

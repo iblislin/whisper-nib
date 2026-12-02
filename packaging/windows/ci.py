@@ -1,0 +1,478 @@
+#!/usr/bin/env python3
+"""
+Steps of the Windows MSI workflow (.github/workflows/windows-msi.yml), in Python rather
+than PowerShell so the logic can be run and tested off Windows where possible.
+
+Subcommands:
+    verify-sha256 SUMS FILE...       check files against a sha256sum-style list
+    stage                            assemble app + whisper.cpp + models into one folder
+    smoke-server                     bundled whisper-server.exe on the CPU answers jfk.wav
+    smoke-selftest                   the frozen app's --selftest (config, backend, OpenCC)
+    smoke-kill                       killing the app also kills its whisper-server child
+    install-test                     install the MSI per-user, run it, check the variant
+    uninstall-test                   remove it again and check the folder is gone
+    sums OUT FILE...                 write SHA256SUMS.txt
+    notes                            render the zh-TW release notes
+
+Every check prints what it measured and exits non-zero on failure.
+"""
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+
+MODEL_NAME = {
+    'q8_0': 'ggml-breeze-turbo-r32-q8_0.bin',
+    'f16': 'ggml-breeze-turbo-r32-f16.bin',
+}
+VAD_NAME = 'ggml-silero-v6.2.0.bin'
+INSTALLED_MODEL_NAME = 'ggml-breeze-turbo-r32.bin'   # see tools/make_windows_default_config.py
+APP_DISPLAY_PREFIX = 'WhisperWriter zh-TW'
+INSTALL_DIR_NAME = 'WhisperWriter-zhTW'
+GIB = 1024 ** 3
+
+
+def fail(msg):
+    print(f'FAIL: {msg}', flush=True)
+    sys.exit(1)
+
+
+def ok(msg):
+    print(f'ok: {msg}', flush=True)
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for block in iter(lambda: f.read(1 << 22), b''):
+            h.update(block)
+    return h.hexdigest()
+
+
+# --- checksums ----------------------------------------------------------------------------
+
+def parse_sums(text):
+    """{filename: sha256} from `sha256  name` / `sha256 *name` lines."""
+    sums = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith('#'):
+            continue
+        digest, name = line.split(None, 1)
+        sums[name.lstrip('*').strip()] = digest.lower()
+    return sums
+
+
+def cmd_verify_sha256(args):
+    with open(args.sums, encoding='utf-8') as f:
+        sums = parse_sums(f.read())
+    if not sums:
+        fail(f'{args.sums} lists no files')
+    for path in args.files:
+        name = os.path.basename(path)
+        if name not in sums:
+            fail(f'{name} is not listed in {args.sums}')
+        got = sha256(path)
+        if got != sums[name]:
+            fail(f'{name}: sha256 {got} != {sums[name]}')
+        ok(f'{name} sha256 {got} ({os.path.getsize(path)} bytes)')
+
+
+def cmd_sums(args):
+    lines = [f'{sha256(p)}  {os.path.basename(p)}' for p in args.files]
+    with open(args.out, 'w', encoding='utf-8', newline='\n') as f:
+        f.write('\n'.join(lines) + '\n')
+    print('\n'.join(lines))
+
+
+# --- staging ------------------------------------------------------------------------------
+
+def stage(app, whispercpp, models, variant, out):
+    """
+    The folder the MSI installs:
+
+        WhisperWriter.exe, _internal\\          PyInstaller one-folder bundle
+        whisper.cpp\\                           whisper-server.exe, ggml/whisper DLLs, CRT
+        models\\ggml-breeze-turbo-r32.bin       the variant's model under a neutral name
+        models\\ggml-silero-v6.2.0.bin
+        models\\variant.txt                     'q8_0' or 'f16'
+        licenses\\                              GPL text of this app, whisper.cpp's MIT
+    """
+    if os.path.exists(out):
+        shutil.rmtree(out)
+    shutil.copytree(app, out)
+    shutil.copytree(whispercpp, os.path.join(out, 'whisper.cpp'),
+                    ignore=shutil.ignore_patterns('samples', 'LICENSE*'))
+    mdir = os.path.join(out, 'models')
+    os.makedirs(mdir)
+    shutil.copyfile(os.path.join(models, MODEL_NAME[variant]), os.path.join(mdir, INSTALLED_MODEL_NAME))
+    shutil.copyfile(os.path.join(models, VAD_NAME), os.path.join(mdir, VAD_NAME))
+    with open(os.path.join(mdir, 'variant.txt'), 'w', encoding='utf-8', newline='\n') as f:
+        f.write(variant + '\n')
+    ldir = os.path.join(out, 'licenses')
+    os.makedirs(ldir)
+    shutil.copyfile(os.path.join(REPO, 'LICENSE'), os.path.join(ldir, 'WhisperWriter-LICENSE.txt'))
+    wlic = os.path.join(whispercpp, 'LICENSE')
+    if os.path.exists(wlic):
+        shutil.copyfile(wlic, os.path.join(ldir, 'whisper.cpp-LICENSE.txt'))
+    for required in ('WhisperWriter.exe', os.path.join('whisper.cpp', 'whisper-server.exe')):
+        if not os.path.isfile(os.path.join(out, required)):
+            fail(f'staged folder lacks {required}')
+    total = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(out) for f in fs)
+    ok(f'staged {variant} into {out}: {total / GIB:.2f} GiB')
+    return total
+
+
+def cmd_stage(args):
+    stage(args.app, args.whispercpp, args.models, args.variant, args.out)
+
+
+# --- smoke tests --------------------------------------------------------------------------
+
+def cmd_smoke_server(args):
+    """Start the bundled whisper-server on the CPU and transcribe jfk.wav in English."""
+    import whispercpp_backend as wcpp
+    with open(args.wav, 'rb') as f:
+        wav = f.read()
+    port = wcpp.free_port()
+    server = os.path.abspath(args.server)
+    cmd = [server, '-m', os.path.abspath(args.model), '--host', '127.0.0.1', '--port', str(port), '-t', '4']
+    if not args.gpu:
+        cmd.append('-ng')
+    log_path = os.path.abspath(args.log)
+    os.makedirs(os.path.dirname(log_path), exist_ok=True)
+    with open(log_path, 'wb') as log:
+        proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, cwd=os.path.dirname(server))
+    try:
+        deadline = time.monotonic() + 300
+        while True:
+            if proc.poll() is not None:
+                fail(f'whisper-server exited with {proc.returncode}; see {log_path}')
+            try:
+                with urllib.request.urlopen(f'http://127.0.0.1:{port}/health', timeout=2) as r:
+                    if r.status == 200:
+                        break
+            except OSError:
+                pass
+            if time.monotonic() > deadline:
+                fail('whisper-server not ready within 300 s')
+            time.sleep(0.5)
+        t0 = time.monotonic()
+        body, ctype = wcpp.encode_multipart([('response_format', 'text'), ('language', 'en'),
+                                             ('temperature', '0.0')], wav)
+        req = urllib.request.Request(f'http://127.0.0.1:{port}/inference', data=body,
+                                     headers={'Content-Type': ctype}, method='POST')
+        with urllib.request.urlopen(req, timeout=900) as r:
+            text = r.read().decode('utf-8', 'replace').strip()
+        print(f'transcript ({time.monotonic() - t0:.1f} s): {text}')
+        if 'country' not in text.lower():
+            fail('jfk.wav transcript lacks "country"')
+        ok(f"bundled whisper-server transcribes ({'GPU allowed' if args.gpu else 'CPU, -ng'})")
+    finally:
+        proc.kill()
+        proc.wait(timeout=30)
+        with open(log_path, encoding='utf-8', errors='replace') as f:
+            lines = f.read().splitlines()
+        print('--- server log (backend lines) ---')
+        for line in lines:
+            if any(k in line.lower() for k in ('backend', 'vulkan', 'cpu', 'system_info', 'error', 'ggml')):
+                print(line)
+
+
+def app_log_tail(n=60):
+    path = os.path.join(os.environ.get('APPDATA', ''), 'WhisperWriter', 'whisperwriter.log')
+    if os.path.exists(path):
+        with open(path, encoding='utf-8', errors='replace') as f:
+            lines = f.read().splitlines()[-n:]
+        print(f'--- tail of {path} ---')
+        print('\n'.join(lines))
+
+
+def read_report(path):
+    with open(path, encoding='utf-8') as f:
+        return json.load(f)
+
+
+def check_selftest_report(rep, expect_probe=None, variant=None):
+    print(json.dumps({k: v for k, v in rep.items() if k not in ('raw_text', 'post_text')},
+                     ensure_ascii=False, indent=1))
+    print(f"raw_text: {rep.get('raw_text')!r}")
+    if rep.get('status') != 0:
+        fail(f"selftest status {rep.get('status')}: {rep.get('error')}")
+    if rep.get('backend') != 'whispercpp' or rep.get('use_api'):
+        fail('selftest did not run the whisper.cpp backend')
+    if not rep.get('post_chars'):
+        fail('empty transcription')
+    if not rep.get('frozen'):
+        fail('selftest did not run frozen')
+    if rep.get('server_in_job') is not True or rep.get('server_in_job_checked') is not True:
+        fail(f"whisper-server not in the app's job object: {rep.get('server_in_job')}, "
+             f"{rep.get('server_in_job_checked')}")
+    if expect_probe is not None and rep.get('opencc_probe') != expect_probe:
+        fail(f"OpenCC probe {rep.get('opencc_probe')!r} != {expect_probe!r}")
+    if variant is not None and rep.get('variant') != variant:
+        fail(f"variant {rep.get('variant')!r} != {variant!r}")
+    ok(f"selftest: {rep['post_chars']} chars, load {rep['load_s']} s, transcribe {rep['transcribe_s']} s")
+
+
+def run_selftest(exe, wav, report, extra=(), timeout=900):
+    report = os.path.abspath(report)
+    os.makedirs(os.path.dirname(report), exist_ok=True)
+    if os.path.exists(report):
+        os.remove(report)
+    cmd = [os.path.abspath(exe), '--selftest', os.path.abspath(wav), '--report', report, '--no-gpu', *extra]
+    print('$', ' '.join(cmd), flush=True)
+    r = subprocess.run(cmd, timeout=timeout)
+    print(f'exit code {r.returncode}')
+    if not os.path.exists(report):
+        app_log_tail()
+        fail('no selftest report written')
+    return read_report(report)
+
+
+def expected_probe():
+    with open(os.path.join(HERE, 'smoke-expect.json'), encoding='utf-8') as f:
+        return json.load(f)['opencc_probe']
+
+
+def cmd_smoke_selftest(args):
+    rep = run_selftest(args.exe, args.wav, args.report)
+    app_log_tail(25)
+    check_selftest_report(rep, expect_probe=expected_probe(), variant=args.variant)
+
+
+def pid_alive(pid):
+    out = subprocess.run(['tasklist', '/FI', f'PID eq {pid}', '/NH', '/FO', 'CSV'],
+                         capture_output=True, text=True).stdout
+    return f'"{pid}"' in out
+
+
+def cmd_smoke_kill(args):
+    """--selftest --hold keeps the app up; TerminateProcess it, the server must go too."""
+    report = os.path.abspath(args.report)
+    os.makedirs(os.path.dirname(report), exist_ok=True)
+    if os.path.exists(report):
+        os.remove(report)
+    cmd = [os.path.abspath(args.exe), '--selftest', os.path.abspath(args.wav), '--report', report,
+           '--no-gpu', '--hold', '600']
+    print('$', ' '.join(cmd), flush=True)
+    app = subprocess.Popen(cmd)
+    deadline = time.monotonic() + 600
+    while not os.path.exists(report):
+        if app.poll() is not None:
+            app_log_tail()
+            fail(f'app exited with {app.returncode} before writing its report')
+        if time.monotonic() > deadline:
+            app.kill()
+            fail('no report within 600 s')
+        time.sleep(1)
+    time.sleep(1)   # let the writer finish
+    rep = read_report(report)
+    pid = rep.get('server_pid')
+    if not pid or not pid_alive(pid):
+        app.kill()
+        fail(f'whisper-server pid {pid} not running while the app holds it')
+    ok(f'app pid {app.pid} holds whisper-server pid {pid}')
+    app.kill()            # TerminateProcess: no atexit, no cleanup -- the crash case
+    app.wait(timeout=30)
+    for _ in range(20):
+        if not pid_alive(pid):
+            ok(f'whisper-server pid {pid} died with the app')
+            return
+        time.sleep(0.5)
+    subprocess.run(['taskkill', '/f', '/pid', str(pid)])
+    fail(f'whisper-server pid {pid} survived the app being killed')
+
+
+# --- MSI install / uninstall ----------------------------------------------------------------
+
+def installed_products():
+    """DisplayName/DisplayVersion of per-user installed WhisperWriter zh-TW products."""
+    import winreg
+    found = []
+    root = r'Software\Microsoft\Windows\CurrentVersion\Uninstall'
+    try:
+        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, root)
+    except FileNotFoundError:
+        return found
+    with key:
+        i = 0
+        while True:
+            try:
+                sub = winreg.EnumKey(key, i)
+            except OSError:
+                break
+            i += 1
+            with winreg.OpenKey(key, sub) as k:
+                try:
+                    name = winreg.QueryValueEx(k, 'DisplayName')[0]
+                except FileNotFoundError:
+                    continue
+                if name.startswith(APP_DISPLAY_PREFIX):
+                    found.append((sub, name))
+    return found
+
+
+def install_dir():
+    return os.path.join(os.environ['LOCALAPPDATA'], 'Programs', INSTALL_DIR_NAME)
+
+
+def msiexec(*args, log):
+    cmd = ['msiexec', *args, '/qn', '/norestart', '/l*v', os.path.abspath(log)]
+    print('$', ' '.join(cmd), flush=True)
+    t0 = time.monotonic()
+    r = subprocess.run(cmd)
+    print(f'msiexec exit {r.returncode} after {time.monotonic() - t0:.0f} s')
+    if r.returncode not in (0, 3010):
+        with open(log, 'rb') as f:
+            raw = f.read()
+        # Verbose MSI logs are UTF-16LE with a BOM on current Windows; ANSI otherwise.
+        text = raw.decode('utf-16', 'replace') if raw[:2] == b'\xff\xfe' else raw.decode('cp1252', 'replace')
+        print('\n'.join(text.splitlines()[-60:]))
+        fail(f'msiexec failed with {r.returncode}')
+
+
+def cmd_install_test(args):
+    msiexec('/i', os.path.abspath(args.msi), log=args.log)
+    products = installed_products()
+    print(f'installed products: {products}')
+    if len(products) != 1:
+        fail(f'expected exactly one installed WhisperWriter zh-TW product, found {len(products)}')
+    if f'({args.variant})' not in products[0][1]:
+        fail(f'installed product is {products[0][1]!r}, not the {args.variant} one')
+    exe = os.path.join(install_dir(), 'WhisperWriter.exe')
+    if not os.path.isfile(exe):
+        fail(f'{exe} missing after install')
+    with open(os.path.join(install_dir(), 'models', 'variant.txt'), encoding='utf-8') as f:
+        if f.read().strip() != args.variant:
+            fail('models/variant.txt does not match')
+    shortcut = os.path.join(os.environ['APPDATA'], 'Microsoft', 'Windows', 'Start Menu', 'Programs',
+                            'WhisperWriter zh-TW.lnk')
+    if not os.path.isfile(shortcut):
+        fail(f'no Start-menu shortcut at {shortcut}')
+    ok(f'installed {products[0][1]} to {install_dir()} with a Start-menu shortcut')
+    if args.wav:
+        rep = run_selftest(exe, args.wav, args.report)
+        check_selftest_report(rep, expect_probe=expected_probe(), variant=args.variant)
+
+
+def cmd_uninstall_test(args):
+    msiexec('/x', os.path.abspath(args.msi), log=args.log)
+    if installed_products():
+        fail(f'still registered after uninstall: {installed_products()}')
+    exe = os.path.join(install_dir(), 'WhisperWriter.exe')
+    if os.path.exists(exe):
+        fail(f'{exe} still present after uninstall')
+    leftovers = []
+    if os.path.isdir(install_dir()):
+        leftovers = [os.path.join(d, f) for d, _, fs in os.walk(install_dir()) for f in fs]
+    print(f'leftover files in the install dir: {leftovers}')
+    ok('uninstalled')
+
+
+def cmd_check_size(args):
+    for path in args.files:
+        size = os.path.getsize(path)
+        print(f'{os.path.basename(path)}: {size} bytes ({size / GIB:.3f} GiB)')
+        if size >= 2 * GIB:
+            fail(f'{path} is not below 2 GiB (GitHub release asset limit)')
+    ok('all below 2 GiB')
+
+
+# --- release notes --------------------------------------------------------------------------
+
+def render_notes(template_text, version, commit, sizes):
+    text = template_text.replace('@VERSION@', version).replace('@COMMIT@', commit)
+    for key, value in sizes.items():
+        text = text.replace(f'@SIZE_{key}@', value)
+    return text
+
+
+def cmd_notes(args):
+    with open(args.template, encoding='utf-8') as f:
+        template = f.read()
+    sizes = {}
+    for item in args.size or []:
+        key, path = item.split('=', 1)
+        sizes[key] = f'{os.path.getsize(path) / GIB:.2f} GiB' if os.path.exists(path) else '—'
+    text = render_notes(template, args.version, args.commit, sizes)
+    with open(args.out, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(text)
+    print(text)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest='cmd', required=True)
+
+    p = sub.add_parser('verify-sha256')
+    p.add_argument('sums')
+    p.add_argument('files', nargs='+')
+    p.set_defaults(func=cmd_verify_sha256)
+
+    p = sub.add_parser('sums')
+    p.add_argument('out')
+    p.add_argument('files', nargs='+')
+    p.set_defaults(func=cmd_sums)
+
+    p = sub.add_parser('stage')
+    for name in ('--app', '--whispercpp', '--models', '--out'):
+        p.add_argument(name, required=True)
+    p.add_argument('--variant', required=True, choices=sorted(MODEL_NAME))
+    p.set_defaults(func=cmd_stage)
+
+    p = sub.add_parser('smoke-server')
+    for name in ('--server', '--model', '--wav'):
+        p.add_argument(name, required=True)
+    p.add_argument('--log', default='logs/smoke-server.log')
+    p.add_argument('--gpu', action='store_true', help='leave the GPU on (no -ng); for a software Vulkan run')
+    p.set_defaults(func=cmd_smoke_server)
+
+    p = sub.add_parser('smoke-selftest')
+    for name in ('--exe', '--wav', '--report'):
+        p.add_argument(name, required=True)
+    p.add_argument('--variant')
+    p.set_defaults(func=cmd_smoke_selftest)
+
+    p = sub.add_parser('smoke-kill')
+    for name in ('--exe', '--wav', '--report'):
+        p.add_argument(name, required=True)
+    p.set_defaults(func=cmd_smoke_kill)
+
+    p = sub.add_parser('install-test')
+    for name in ('--msi', '--variant', '--log'):
+        p.add_argument(name, required=True)
+    p.add_argument('--wav')
+    p.add_argument('--report', default='install-selftest.json')
+    p.set_defaults(func=cmd_install_test)
+
+    p = sub.add_parser('uninstall-test')
+    p.add_argument('--msi', required=True)
+    p.add_argument('--log', required=True)
+    p.set_defaults(func=cmd_uninstall_test)
+
+    p = sub.add_parser('check-size')
+    p.add_argument('files', nargs='+')
+    p.set_defaults(func=cmd_check_size)
+
+    p = sub.add_parser('notes')
+    for name in ('--template', '--version', '--commit', '--out'):
+        p.add_argument(name, required=True)
+    p.add_argument('--size', action='append', help='KEY=path, fills @SIZE_KEY@')
+    p.set_defaults(func=cmd_notes)
+
+    args = ap.parse_args(argv)
+    args.func(args)
+
+
+if __name__ == '__main__':
+    main()

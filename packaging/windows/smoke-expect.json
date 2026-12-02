@@ -1,0 +1,4 @@
+{
+ "_comment": "Expected results of the frozen app's --selftest in the Windows MSI workflow. opencc_probe is what src/selftest.py OPENCC_PROBE becomes under the shipped post-processing settings; tests/test_windows_default_config.py checks the same value on Linux with both the OpenCC CLI and the PyPI package.",
+ "opencc_probe": "我們用軟件通過網絡發送這個文件的參數"
+}

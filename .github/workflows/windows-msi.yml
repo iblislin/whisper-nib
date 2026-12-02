@@ -1,0 +1,296 @@
+# Windows MSI of WhisperWriter zh-TW: whisper.cpp (Vulkan) + PyInstaller + WiX, with the
+# model inside the MSI. See docs/windows-msi.md.
+#
+# - workflow_dispatch: a test build. Builds and smoke-tests the q8_0 MSI; the f16 MSI only
+#   with build_f16. Nothing is published.
+# - tag win-vX.Y.Z: builds both MSIs, tests them, and publishes them to a prerelease
+#   (q8_0 first, then f16), with a source zip of the tagged commit and SHA256SUMS.txt.
+#
+# Windows minutes count twice on this private repo: whisper.cpp is cached by tag, Vulkan
+# SDK version and build script, and nothing is uploaded as a workflow artifact except
+# small logs.
+name: windows-msi
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_f16:
+        description: Also build and test the f16 MSI
+        type: boolean
+        default: false
+      vulkan_swrast:
+        description: Also run whisper-server on Mesa lavapipe (software Vulkan; slow, best effort)
+        type: boolean
+        default: false
+      version:
+        description: MSI version (x.y.z); empty = 0.0.<run number>
+        type: string
+        default: ''
+  push:
+    tags:
+      - 'win-v*'
+
+concurrency:
+  group: windows-msi-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  WHISPER_CPP_TAG: v1.9.6
+  WHISPER_CPP_SHA: 96ec4d9823e9d0211944172da35f9f29134af990
+  VULKAN_SDK_VERSION: 1.4.341.1
+  SPIRV_HEADERS_TAG: vulkan-sdk-1.4.341.0
+  PYTHON_VERSION: 3.12.10
+  WIX_VERSION: 5.0.2
+  MODELS_TAG: models-r32
+  PYTHONUTF8: '1'
+  PYTHONIOENCODING: utf-8
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  msi:
+    runs-on: windows-2022
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Version and mode
+        id: v
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          IN_VERSION: ${{ inputs.version }}
+          IN_F16: ${{ inputs.build_f16 }}
+          IN_SWRAST: ${{ inputs.vulkan_swrast }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:REF_TYPE -eq 'tag') {
+            $version = $env:REF_NAME -replace '^win-v', ''
+            $release = 'true'; $f16 = 'true'; $swrast = 'false'
+          } else {
+            $version = $env:IN_VERSION
+            if (-not $version) { $version = "0.0.$env:RUN_NUMBER" }
+            $release = 'false'; $f16 = "$env:IN_F16"; $swrast = "$env:IN_SWRAST"
+          }
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "version '$version' is not x.y.z" }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "release=$release" >> $env:GITHUB_OUTPUT
+          "f16=$f16" >> $env:GITHUB_OUTPUT
+          "swrast=$swrast" >> $env:GITHUB_OUTPUT
+          "commit=$(git rev-parse HEAD)" >> $env:GITHUB_OUTPUT
+          Write-Host "version $version, release $release, f16 $f16, swrast $swrast"
+          New-Item -ItemType Directory -Force logs, build, out | Out-Null
+
+      # ---- whisper.cpp (cached) -------------------------------------------------------------
+      - name: Restore whisper.cpp build
+        id: wcpp
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: wcpp-out
+          key: wcpp-${{ env.WHISPER_CPP_TAG }}-vk${{ env.VULKAN_SDK_VERSION }}-${{ hashFiles('packaging/windows/build-whispercpp.ps1') }}
+
+      - name: Install Vulkan SDK
+        if: steps.wcpp.outputs.cache-hit != 'true'
+        uses: jakoch/install-vulkan-sdk-action@7fe84289ddbf750f7eff9f8e4588e600e1dd06c8 # v1.8.1
+        with:
+          vulkan_version: ${{ env.VULKAN_SDK_VERSION }}
+          install_runtime: false
+          cache: true
+          stripdown: false
+          github_token: ${{ github.token }}
+
+      - name: Build whisper.cpp (Vulkan, all CPU variants)
+        if: steps.wcpp.outputs.cache-hit != 'true'
+        run: ./packaging/windows/build-whispercpp.ps1 -Out wcpp-out
+
+      - name: Save whisper.cpp build
+        if: steps.wcpp.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: wcpp-out
+          key: ${{ steps.wcpp.outputs.cache-primary-key }}
+
+      # ---- Python app ------------------------------------------------------------------------
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install Python dependencies (hash-locked)
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install --require-hashes --no-deps -r packaging/windows/requirements.txt
+          python -m pip check
+
+      - name: Freeze the app (PyInstaller)
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          New-Item -ItemType Directory -Force build/cfg | Out-Null
+          python tools/make_windows_default_config.py build/cfg/default-config.yaml
+          $env:WW_DEFAULT_CONFIG = (Resolve-Path build/cfg/default-config.yaml).Path
+          python -m PyInstaller --noconfirm --clean packaging/windows/whisperwriter.spec --distpath build/dist --workpath build/pyi
+          Get-ChildItem build/dist/WhisperWriter | Select-Object Name, Length
+
+      - name: Download and verify models
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          gh release download $env:MODELS_TAG -R $env:GITHUB_REPOSITORY -D models `
+            -p ggml-breeze-turbo-r32-q8_0.bin -p ggml-silero-v6.2.0.bin -p SHA256SUMS.txt
+          python packaging/windows/ci.py verify-sha256 models/SHA256SUMS.txt `
+            models/ggml-breeze-turbo-r32-q8_0.bin models/ggml-silero-v6.2.0.bin
+
+      # ---- q8_0: stage, smoke, MSI, install --------------------------------------------------
+      - name: Stage q8_0
+        run: python packaging/windows/ci.py stage --app build/dist/WhisperWriter --whispercpp wcpp-out --models models --variant q8_0 --out build/stage
+
+      - name: Smoke - bundled whisper-server on the CPU
+        run: python packaging/windows/ci.py smoke-server --server build/stage/whisper.cpp/whisper-server.exe --model build/stage/models/ggml-breeze-turbo-r32.bin --wav wcpp-out/samples/jfk.wav
+
+      - name: Smoke - frozen app selftest (config, backend, OpenCC, job object)
+        run: python packaging/windows/ci.py smoke-selftest --exe build/stage/WhisperWriter.exe --wav wcpp-out/samples/jfk.wav --report logs/selftest-stage.json --variant q8_0
+
+      - name: Smoke - killing the app kills whisper-server
+        run: python packaging/windows/ci.py smoke-kill --exe build/stage/WhisperWriter.exe --wav wcpp-out/samples/jfk.wav --report logs/selftest-kill.json
+
+      - name: Software Vulkan runtime (lavapipe)
+        if: steps.v.outputs.swrast == 'true'
+        id: lvp
+        continue-on-error: true
+        uses: jakoch/install-vulkan-sdk-action@7fe84289ddbf750f7eff9f8e4588e600e1dd06c8 # v1.8.1
+        with:
+          vulkan_version: ${{ env.VULKAN_SDK_VERSION }}
+          install_runtime_only: true
+          install_lavapipe: true
+          cache: true
+          github_token: ${{ github.token }}
+
+      - name: Smoke - whisper-server on lavapipe (best effort)
+        if: steps.v.outputs.swrast == 'true' && steps.lvp.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 20
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $dir = Join-Path $env:RUNNER_TEMP 'wcpp-vk'
+          Copy-Item -Recurse build/stage/whisper.cpp $dir
+          $loader = Get-ChildItem C:\VulkanSDK -Recurse -Filter vulkan-1.dll | Where-Object { $_.FullName -match '\\x64\\' } | Select-Object -First 1
+          Write-Host "Vulkan loader: $($loader.FullName)"
+          Copy-Item $loader.FullName $dir
+          python packaging/windows/ci.py smoke-server --gpu --server "$dir/whisper-server.exe" --model build/stage/models/ggml-breeze-turbo-r32.bin --wav wcpp-out/samples/jfk.wav --log logs/smoke-lavapipe.log
+
+      - name: Install WiX ${{ env.WIX_VERSION }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet tool install --global wix --version $env:WIX_VERSION
+          wix --version
+
+      - name: Build the q8_0 MSI
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $msi = "out/WhisperWriter-zhTW-$env:VERSION-q8_0.msi"
+          wix build packaging/windows/WhisperWriter.wxs -arch x64 -d Version=$env:VERSION -d Variant=q8_0 `
+            -d IconPath=assets/ww-logo.ico -bindpath App=build/stage -intermediatefolder build/wixobj-q8_0 -o $msi
+          python packaging/windows/ci.py check-size $msi
+
+      - name: Install the q8_0 MSI and run it
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: python packaging/windows/ci.py install-test --msi out/WhisperWriter-zhTW-$env:VERSION-q8_0.msi --variant q8_0 --log logs/install-q8_0.log --wav wcpp-out/samples/jfk.wav --report logs/selftest-installed-q8_0.json
+
+      - name: Publish the q8_0 MSI
+        if: steps.v.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.v.outputs.version }}
+          TAG: ${{ github.ref_name }}
+          COMMIT: ${{ steps.v.outputs.commit }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python packaging/windows/ci.py notes --template packaging/windows/release-notes.md --version $env:VERSION --commit $env:COMMIT --size q8_0=out/WhisperWriter-zhTW-$env:VERSION-q8_0.msi --size f16=none --out build/notes.md
+          # A re-run finds the release already there; only then is a failing `view` expected.
+          $existing = gh release list -R $env:GITHUB_REPOSITORY --json tagName --jq '.[].tagName'
+          if ($existing -notcontains $env:TAG) {
+            gh release create $env:TAG -R $env:GITHUB_REPOSITORY --prerelease --verify-tag --title "WhisperWriter zh-TW $env:VERSION (Windows)" --notes-file build/notes.md
+          }
+          gh release upload $env:TAG -R $env:GITHUB_REPOSITORY --clobber out/WhisperWriter-zhTW-$env:VERSION-q8_0.msi
+
+      # ---- f16 ---------------------------------------------------------------------------------
+      - name: Download and verify the f16 model
+        if: steps.v.outputs.f16 == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          Remove-Item -Recurse -Force build/stage, build/wixobj-q8_0
+          gh release download $env:MODELS_TAG -R $env:GITHUB_REPOSITORY -D models -p ggml-breeze-turbo-r32-f16.bin
+          python packaging/windows/ci.py verify-sha256 models/SHA256SUMS.txt models/ggml-breeze-turbo-r32-f16.bin
+
+      - name: Stage and build the f16 MSI
+        if: steps.v.outputs.f16 == 'true'
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python packaging/windows/ci.py stage --app build/dist/WhisperWriter --whispercpp wcpp-out --models models --variant f16 --out build/stage
+          Remove-Item models/ggml-breeze-turbo-r32-f16.bin
+          $msi = "out/WhisperWriter-zhTW-$env:VERSION-f16.msi"
+          wix build packaging/windows/WhisperWriter.wxs -arch x64 -d Version=$env:VERSION -d Variant=f16 `
+            -d IconPath=assets/ww-logo.ico -bindpath App=build/stage -intermediatefolder build/wixobj-f16 -o $msi
+          python packaging/windows/ci.py check-size $msi
+          Remove-Item -Recurse -Force build/stage, build/wixobj-f16
+
+      - name: Install the f16 MSI over q8_0 (must replace it) and run it
+        if: steps.v.outputs.f16 == 'true'
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: python packaging/windows/ci.py install-test --msi out/WhisperWriter-zhTW-$env:VERSION-f16.msi --variant f16 --log logs/install-f16.log --wav wcpp-out/samples/jfk.wav --report logs/selftest-installed-f16.json
+
+      - name: Uninstall
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          F16: ${{ steps.v.outputs.f16 }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $variant = if ($env:F16 -eq 'true') { 'f16' } else { 'q8_0' }
+          python packaging/windows/ci.py uninstall-test --msi out/WhisperWriter-zhTW-$env:VERSION-$variant.msi --log logs/uninstall.log
+
+      - name: Publish f16, source zip, checksums and notes
+        if: steps.v.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.v.outputs.version }}
+          TAG: ${{ github.ref_name }}
+          COMMIT: ${{ steps.v.outputs.commit }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $q8 = "out/WhisperWriter-zhTW-$env:VERSION-q8_0.msi"
+          $f16 = "out/WhisperWriter-zhTW-$env:VERSION-f16.msi"
+          $src = "out/whisper-nib-$env:VERSION-src.zip"
+          gh release upload $env:TAG -R $env:GITHUB_REPOSITORY --clobber $f16
+          git archive --format=zip --prefix="whisper-nib-$env:VERSION/" -o $src $env:COMMIT
+          python packaging/windows/ci.py sums out/SHA256SUMS.txt $q8 $f16 $src
+          gh release upload $env:TAG -R $env:GITHUB_REPOSITORY --clobber $src out/SHA256SUMS.txt
+          python packaging/windows/ci.py notes --template packaging/windows/release-notes.md --version $env:VERSION --commit $env:COMMIT --size q8_0=$q8 --size f16=$f16 --out build/notes.md
+          gh release edit $env:TAG -R $env:GITHUB_REPOSITORY --notes-file build/notes.md
+          gh release view $env:TAG -R $env:GITHUB_REPOSITORY --json assets --jq '.assets[] | [.name, .size] | @tsv'
+
+      - name: Upload logs and reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-msi-logs-${{ github.run_number }}
+          path: |
+            logs/
+            build/cfg/default-config.yaml
+          retention-days: 7
+          if-no-files-found: ignore

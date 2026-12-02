@@ -1,0 +1,94 @@
+# Windows MSI（whisper.cpp Vulkan 版）
+
+日期：2026-12-02。Phase 2／3：把桌面版打包成給同事用的 Windows 安裝檔。後端用 phase 1 的 whisper.cpp（見 `docs/whispercpp-backend.md`），GPU 走 Vulkan，模型直接包在 MSI 裡。
+
+## 結論（TL;DR）
+
+- `.github/workflows/windows-msi.yml` 在 GitHub Actions（`windows-2022`）上建置：whisper.cpp v1.9.6（Vulkan）→ PyInstaller one-folder → WiX v5 MSI，**每個模型一個 MSI**（`q8_0`、`f16`），同一個 UpgradeCode，所以裝其中一個會取代另一個。
+- 推 tag `win-vX.Y.Z` 就會建兩個 MSI、測試、發佈到同名的 prerelease（先 q8_0、再 f16），附上該 commit 的原始碼 zip 與 `SHA256SUMS.txt`。手動觸發（`workflow_dispatch`）只建置與測試，不發佈。
+- CI 的 runner 沒有 GPU，所以 CI 只能證明：bundle 完整、whisper-server 在 CPU 上轉寫得出 jfk.wav、凍結後的 app 讀得到設定並完成後處理（含 OpenCC）、app 被強制結束時 whisper-server 會一起結束、MSI 能以一般使用者身分安裝／升級／移除。**Vulkan 在真的 AMD 顯示卡上的正確性與速度沒有驗證過。**
+
+## 安裝後的配置
+
+| 位置 | 內容 |
+|---|---|
+| `%LOCALAPPDATA%\Programs\WhisperWriter-zhTW\WhisperWriter.exe` | PyInstaller 的執行檔（視窗程式，沒有主控台） |
+| `…\_internal\` | Python、PyQt5、assets、`config_schema.yaml`、`default-config.yaml`、OpenCC 字典 |
+| `…\whisper.cpp\` | `whisper-server.exe`、`whisper.dll`、`ggml*.dll`（每種 CPU 指令集一個 `ggml-cpu-*.dll`、`ggml-vulkan.dll`）、MSVC runtime DLL |
+| `…\models\ggml-breeze-turbo-r32.bin` | 模型；檔名不帶 q8_0／f16，換版本時設定檔不用改 |
+| `…\models\ggml-silero-v6.2.0.bin`、`variant.txt` | VAD 模型；`variant.txt` 寫 `q8_0` 或 `f16` |
+| `%APPDATA%\WhisperWriter\config.yaml` | 使用者設定；第一次啟動時從 `default-config.yaml` 複製，之後不再覆蓋 |
+| `%APPDATA%\WhisperWriter\whisperwriter.log` | stdout／stderr（視窗程式沒有主控台），含轉寫文字 |
+| `%APPDATA%\WhisperWriter\recordings\` | 最近 500 段錄音與 `index.tsv`（修正視窗要用） |
+
+路徑解析集中在 `src/app_paths.py`：開發環境（Linux 與從原始碼跑的 Windows）**完全照舊**，設定仍是相對路徑 `src/config.yaml`；只有 `sys.frozen` 時才改用 `%APPDATA%`。`model_options.whispercpp` 的三個路徑若是相對路徑，一律相對於安裝目錄（開發時是 repo 根目錄）。
+
+### 預設設定怎麼來的
+
+`tools/make_windows_default_config.py` 從追蹤中的 `config.zh-TW.windows.yaml`（不是 gitignore 的 `src/config.yaml`）讀出使用者自己的 hotwords、replacements、OpenCC 設定、右 Ctrl 聽寫鍵與 `press_to_toggle`，再覆寫：`use_api: false`、`local.backend: whispercpp`、whispercpp 的相對路徑、`use_gpu: true`、`suppress_nst: true`（VAD-C ＋ `-sns`，同 phase 1）、`misc.save_recordings: 500`、`correction_popup.hotkey: win+q`。template 的註解不會帶過去，檔頭改成給同事看的說明。
+
+### 為什麼 Windows bundle 裡沒有 faster-whisper
+
+`transcription.py` 改成只在 `backend: ctranslate2` 時才 `import faster_whisper`，`main.py` 在 Windows 上 import `ctranslate2` 的那段（為了 msvcp140 的載入順序）也改成沒有就跳過。PyInstaller spec 把 faster_whisper、ctranslate2、torch、onnxruntime 等列為 `excludes`，而且建置用的 venv 根本沒裝它們（`packaging/windows/requirements.txt` 是含 hash 的完整鎖定）。`tests/test_lazy_import.py` 在 `faster_whisper`／`ctranslate2` 被擋掉的新直譯器裡驗證這件事。
+
+### OpenCC
+
+Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會退回 PyPI 的 `opencc` 套件（PR #1 那時加的）。bundle 用 `collect_data_files('opencc')` 帶上字典。`tests/test_windows_default_config.py` 在這台 Linux 上把同一批文字分別送進 CLI 與 PyPI 套件，s2tw／s2twp／t2s 與完整後處理結果都相同；CI 的 selftest 再在 Windows 上比對 `packaging/windows/smoke-expect.json` 的固定字串。
+
+## 修正視窗的快捷鍵（Windows）
+
+- 設定鍵 `correction_popup.hotkey`，預設 `win+q`。註冊失敗（Windows 搜尋佔著 Win+Q 是常態）就自動改用 **Ctrl+Alt+Q**，並用系統匣通知說出目前的快捷鍵。邏輯是 `src/win_hotkey.py` 的 `choose_hotkey()`。
+- 系統匣選單「**啟用 Win+Q**」：說明 Windows 搜尋會改用 Win+S → 把 `Q` **合併**進 `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` 的 `DisabledHotkeys`（REG_SZ；原有字母保留；值不是字串時拒絕改動）→ 問「需要重新啟動檔案總管才會生效，要現在重新啟動嗎？」→ 同意就 `taskkill explorer.exe` 再啟動，3 秒後重新註冊 Win+Q。不需要系統管理員權限；MSI 本身不碰登錄檔。
+
+## whisper-server 跟著 app 一起結束
+
+`src/win_job.py` 建一個 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` 的 Job Object，`WhisperCppServer.start()` 啟動 server 後立刻把它放進去。job 的 handle 只有 app 持有、不可繼承、永不關閉，所以 app 不論怎麼結束（含當機、工作管理員「結束工作」），核心關掉 handle 時就會殺掉 server。CI 的 `smoke-kill` 以 `TerminateProcess` 結束 app，確認 server 的 PID 隨之消失。綁定失敗只會記錄警告，server 照常使用。
+
+## 設定視窗
+
+`whispercpp` 區段只在 `local.backend` 選 `whispercpp` 時顯示；選它時 `local` 底下只剩 `backend` 與 `vad_filter`（其餘是 faster-whisper／CUDA 專用）。勾 `use_api` 時兩者都隱藏。規則是 `ui/settings_window.py` 的 `model_option_visible()`。
+
+## 建置流程（`windows-msi.yml`）
+
+| 步驟 | 內容 |
+|---|---|
+| whisper.cpp | `packaging/windows/build-whispercpp.ps1`：clone v1.9.6 並核對 commit `96ec4d9`；SPIRV-Headers 取與 SDK 相同的 Khronos tag；`-DGGML_VULKAN=ON -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_NATIVE=OFF -DBUILD_SHARED_LIBS=ON`（同 whisper.cpp 官方 Windows x64 release 的作法）；附上 app-local 的 MSVC runtime 與 OpenMP DLL；用 `dumpbin /dependents` 確認每個 import 都有著落。結果以「tag ＋ Vulkan SDK 版本 ＋ 腳本 hash」快取 |
+| Vulkan SDK | `jakoch/install-vulkan-sdk-action` v1.8.1（釘 commit），SDK 1.4.341.1 |
+| Python | 3.12.10；`pip install --require-hashes -r packaging/windows/requirements.txt`（由 `requirements.in` 用 `uv pip compile --python-platform x86_64-pc-windows-msvc` 產生） |
+| PyInstaller | 6.22.3，`packaging/windows/whisperwriter.spec`，one-folder、無主控台 |
+| 模型 | `gh release download models-r32`，對 `SHA256SUMS.txt` 核對 |
+| 組裝 | `packaging/windows/ci.py stage`：app ＋ `whisper.cpp\` ＋ `models\` ＋ `licenses\` |
+| 煙霧測試 | `ci.py smoke-server`（`-ng`，jfk.wav 須含 "country"）、`smoke-selftest`（`WhisperWriter.exe --selftest`）、`smoke-kill`；選用：`vulkan_swrast` 在 Mesa lavapipe 上跑一次 Vulkan |
+| MSI | WiX 5.0.2（dotnet tool，MS-RL 授權，不需要 v6+ 的 EULA），`packaging/windows/WhisperWriter.wxs`；`check-size` 確認 < 2 GiB |
+| 安裝測試 | `ci.py install-test`：`msiexec /qn` 安裝、只有一個產品、`variant.txt` 正確、開始功能表捷徑存在、從安裝目錄跑 selftest；f16 是裝在 q8_0 之上，驗證「取代」；最後 `uninstall-test` |
+| 發佈 | 只在 tag：建 prerelease、上傳 q8_0 → f16 → 原始碼 zip（`git archive`）→ `SHA256SUMS.txt`，release notes 來自 `packaging/windows/release-notes.md` |
+
+### `--selftest`
+
+`WhisperWriter.exe --selftest <wav> [--report <json>] [--no-gpu] [--hold <秒>]`：不開任何視窗，載入真正的使用者設定 → 啟動後端 → 轉寫 → 後處理，印出字數，並把細節寫進 JSON（視窗程式不一定有 stdout）。也可以拿來在同事的電腦上診斷，例如 `--report %TEMP%\ww.json` 不加 `--no-gpu`，看 `load_s`、`transcribe_s` 與 `whisperwriter.log` 裡 whisper-server 的 backend 訊息。
+
+### MSI 的設計
+
+- `Scope="perUser"`，裝到 `%LOCALAPPDATA%\Programs\WhisperWriter-zhTW`，不跳 UAC。
+- UpgradeCode `ac4a2375-0075-4f29-9fc8-4fe2bb8cbf66` **永遠不要改**：所有版本與兩種模型共用，`AllowSameVersionUpgrades="yes"` 讓同版本的 q8_0／f16 互相取代。
+- 產品名稱與檔名帶模型名：`WhisperWriter zh-TW (q8_0)`、`WhisperWriter-zhTW-0.1.0-f16.msi`。
+- Cabinet 內嵌、`mszip`；`MaximumUncompressedMediaSize=512`（MB），模型會自己一個 cabinet。f16 模型 1,624,555,275 bytes，在 CAB 單檔與單一 cabinet 的 2 GB 上限之內，整個 MSI 也在 GitHub release asset 的 2 GiB 之內（CI 會檢查）。
+- 解除安裝不動 `%APPDATA%\WhisperWriter`，也不動 `DisabledHotkeys`。
+
+## 發佈新版本
+
+1. 確認 `main` 上的單元測試全過：`QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p 'test_*.py'`。
+2. 有改 Python 依賴時：改 `packaging/windows/requirements.in`，重跑檔頭的 `uv pip compile` 指令。
+3. 想先試建：Actions → windows-msi → Run workflow（可勾 `build_f16`）。
+4. 發佈：`git tag -a win-v0.2.0 -m 'WhisperWriter zh-TW 0.2.0 (Windows)' && git push github win-v0.2.0`。版本號取自 tag，必須是 `x.y.z`。
+5. 檢查 release 的資產與 notes。需要改 notes 時改 `packaging/windows/release-notes.md`（`@VERSION@`、`@COMMIT@`、`@SIZE_q8_0@`、`@SIZE_f16@` 會被填入）。
+6. 換 whisper.cpp 版本：改 workflow 的 `WHISPER_CPP_TAG`／`WHISPER_CPP_SHA`，並在 `build-whispercpp.ps1` 任意改一行註解（快取 key 含腳本 hash 與 tag，tag 變了其實就會重建）。換模型：建新的 `models-*` release，改 `MODELS_TAG` 與 `ci.py` 的檔名。
+
+## 已知限制
+
+- **沒有數位簽章**：SmartScreen 會擋，要按「其他資訊」→「仍要執行」。之後若要簽章，需要 code signing 憑證，並在 `wix build` 後對 MSI（以及 exe、dll）簽章。
+- **沒有在真的 AMD 顯示卡（RX 9070 XT、RDNA4）上測過**。CI 只驗證 CPU 路徑；選用的 lavapipe 步驟只能證明 Vulkan 程式路徑在軟體實作上算得出來，不能代表 AMD 驅動的行為或速度。需要在同事電腦上確認：whisper-server 的 log 有列出 Vulkan 裝置、轉寫正確、速度、顯示記憶體用量。
+- **CPU fallback 很慢**：沒有 Vulkan 驅動（沒有 `vulkan-1.dll`）時 `ggml-vulkan.dll` 載不起來，whisper-server 自動用 CPU；beam 5 的 turbo 模型在 CPU 上一句話可能要數秒到數十秒。
+- 修正視窗的 Win+Q 流程（登錄檔合併、重新啟動檔案總管、重新註冊）只有單元測試（假的 winreg／user32），沒有在真的 Windows 桌面上點過；CI 的 runner 沒有互動式桌面。
+- 設定視窗沿用上游的作法：值為 `false` 或 `0` 的欄位顯示時會換成 schema 預設值（`get_config_value(...) or meta['value']`），例如 `use_gpu: false` 在設定視窗裡會顯示為勾選，存檔就變回 `true`。改 CPU 模式請直接編輯 `config.yaml`。
+- 設定視窗存檔會用 `yaml.dump` 重寫 `config.yaml`，註解會消失（Linux 版同樣如此）。

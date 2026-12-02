@@ -1,0 +1,67 @@
+**WhisperWriter zh-TW @VERSION@（Windows 測試版）**：按一下快捷鍵說話，轉寫好的繁體中文（中英夾雜）會直接貼進目前的視窗。模型與語音辨識都在本機執行（whisper.cpp + Vulkan），不需要網路。
+
+> 這是**未簽章的測試版**，也**還沒有在實際的 AMD 顯示卡上測試過**（CI 只驗證了 CPU 路徑）。遇到問題請把 `%APPDATA%\WhisperWriter\whisperwriter.log` 傳回來。
+
+## 下載哪一個
+
+| 檔案 | 模型 | 大小 | 說明 |
+|---|---|---|---|
+| `WhisperWriter-zhTW-@VERSION@-q8_0.msi` | breeze-turbo r3.2 q8_0 | @SIZE_q8_0@ | 檔案小、較快；**建議先裝這個** |
+| `WhisperWriter-zhTW-@VERSION@-f16.msi` | breeze-turbo r3.2 f16 | @SIZE_f16@ | 準確度略好（在作者自己的 295 段聽寫上 CER 4.49% 對 5.01%），需要多約 0.7 GB 顯示記憶體 |
+
+**兩個只能擇一安裝**：它們是同一個產品的兩種模型版本，安裝其中一個會自動取代另一個（設定會保留）。
+
+`SHA256SUMS.txt` 是各檔案的 SHA-256，可在 PowerShell 用 `Get-FileHash .\檔名.msi` 核對。`whisper-nib-@VERSION@-src.zip` 是這個版本（commit `@COMMIT@`）的完整原始碼（GPL-3.0）。
+
+## 系統需求
+
+- Windows 10 或 11，64 位元。
+- 支援 Vulkan 的顯示卡與驅動程式：AMD、NVIDIA、Intel 皆可（例如 AMD Radeon RX 9070 XT）。驅動程式請用顯示卡廠商的最新版。
+- 沒有可用的 Vulkan 顯示卡時會自動改用 CPU，可以用但**很慢**（一句話可能要數秒到數十秒）。
+- 麥克風。
+
+## 安裝
+
+1. 按兩下 MSI。如果出現「Windows 已保護您的電腦」（SmartScreen，因為安裝檔沒有數位簽章），請按「**其他資訊**」，再按「**仍要執行**」。
+2. 不需要系統管理員權限：程式裝在 `%LOCALAPPDATA%\Programs\WhisperWriter-zhTW`，開始功能表會出現「**WhisperWriter zh-TW**」。
+3. 安裝程式不會修改登錄檔或其他程式的設定。
+
+## 第一次執行
+
+- 從開始功能表開啟「WhisperWriter zh-TW」。第一次啟動會建立設定檔 `%APPDATA%\WhisperWriter\config.yaml`，然後載入模型（幾秒到幾十秒）。
+- 出現主視窗後按 **Start** 開始監聽快捷鍵，主視窗會自動隱藏，程式留在系統匣（工作列右下角的圖示）。注意：直接按主視窗的關閉鈕會**結束程式**。系統匣圖示會顯示目前狀態：麥克風＝錄音中、鉛筆＝轉寫中。
+- 系統匣圖示的選單有：主視窗、修正最近的聽寫、設定（Open Settings）、「啟用 Win+Q」、結束（Exit）。
+
+## 快捷鍵
+
+- **聽寫：右邊的 Ctrl 鍵**。按一下開始錄音，說完再按一下，轉寫結果會貼進目前的視窗（透過剪貼簿貼上）。
+- **修正視窗：Win+Q**。Windows 預設把 Win+Q 給「搜尋」用，所以多數電腦第一次啟動時會自動改用 **Ctrl+Alt+Q**，並跳出通知告訴你目前用的是哪一組。
+- **想改回 Win+Q**：系統匣選單 →「**啟用 Win+Q**」。它會在登錄檔 `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` 的 `DisabledHotkeys` 加入 `Q`（保留原本已有的字母，不需要系統管理員權限），詢問「需要重新啟動檔案總管才會生效，要現在重新啟動嗎？」，同意後重新啟動檔案總管並改用 Win+Q。之後 **Windows 搜尋請改用 Win+S**。
+- 快捷鍵可以在設定檔改：聽寫鍵是 `recording_options.activation_key`，修正視窗是 `correction_popup.hotkey`。
+
+## 設定、熱詞與自動替換
+
+- 設定檔：`%APPDATA%\WhisperWriter\config.yaml`（用記事本開啟即可，存檔用 UTF-8）。改完後從系統匣選「Exit」再重新開啟程式。也可以用系統匣的「Open Settings」視窗修改（存檔後程式會自動重新啟動，但設定檔裡的註解會被清掉）。
+- **熱詞**：`model_options.common.hotwords`，以逗號分隔，最重要的放最前面。辨識器會偏向這些詞；whisper.cpp 最多只用 223 個 token，太長時後面的詞會被忽略。
+- **自動替換**：`post_processing.replacements`，格式是 `錯的=>對的, ...`，用來修正辨識器固定聽錯的詞。完整規則見原始碼 zip 裡的 `docs/replacements-dsl.md`（例如 `~cloud code=>Claude Code` 前面的 `~` 表示不分大小寫、空白可有可無）。
+- 預設內容是作者自己使用的熱詞與替換規則，請依自己的用語增刪。
+- 想回到出廠設定：刪掉 `config.yaml`，下次啟動會重新建立。
+- 想強制用 CPU（例如顯示卡驅動有問題時）：把 `model_options.whispercpp.use_gpu` 改成 `false`。
+
+## 錄音與紀錄檔
+
+- 為了讓修正視窗能列出最近的聽寫，程式會把最近 500 段錄音（每段約 0.4 MB）存在 `%APPDATA%\WhisperWriter\recordings`，只存在這台電腦上。不需要的話把 `misc.save_recordings` 改成 `0`（修正視窗就不會有內容）。
+- `%APPDATA%\WhisperWriter\whisperwriter.log` 是程式的紀錄檔，**包含轉寫出來的文字**。
+
+## 解除安裝
+
+- 「設定」→「應用程式」→「已安裝的應用程式」→「WhisperWriter zh-TW (q8_0)」或「(f16)」→「解除安裝」。
+- 設定、錄音與紀錄檔留在 `%APPDATA%\WhisperWriter`，要完全清除請手動刪除這個資料夾。
+- 如果用過「啟用 Win+Q」而想把 Win+Q 還給 Windows 搜尋：在上面那個登錄檔位置把 `DisabledHotkeys` 裡的 `Q` 刪掉（其他字母保留；只有 `Q` 的話可以刪掉整個值），再重新啟動檔案總管。
+
+## 已知限制
+
+- 沒有數位簽章（SmartScreen 會警告，見上方安裝步驟）。
+- 尚未在實際的 AMD 顯示卡上測試；Vulkan 路徑的速度與記憶體用量都還沒量過。CI 只在沒有顯示卡的雲端 Windows 上驗證了：安裝、CPU 轉寫、繁體轉換、程式結束時一併關閉 whisper-server。
+- CPU 模式很慢。
+- 介面多數是英文（沿用上游 WhisperWriter）。

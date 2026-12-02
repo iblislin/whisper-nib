@@ -32,6 +32,8 @@ MANIFEST
 #  before PyInstaller builds the exe, so as to inject date/other infos into it.
 *.manifest
 *.spec
+# ...except the hand-written spec of the Windows MSI build
+!packaging/windows/whisperwriter.spec
 
 # Installer logs
 pip-log.txt
@@ -141,3 +143,4 @@ last_recording.wav
 # Scratch report left by an implementer run
 .dsl-report.md
 .whispercpp-report.md
+.windows-msi-report.md

@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  WhisperWriter zh-TW MSI (WiX Toolset v5; see docs/windows-msi.md).
+
+    wix build packaging/windows/WhisperWriter.wxs -arch x64
+        -d Version=0.1.0 -d Variant=q8_0 -d IconPath=assets/ww-logo.ico
+        -bindpath App=<staged app folder> -o WhisperWriter-zhTW-0.1.0-q8_0.msi
+
+  - Per-user (no UAC): installs to %LOCALAPPDATA%\Programs\WhisperWriter-zhTW and adds a
+    Start-menu shortcut; nothing is written outside the user's profile and HKCU.
+  - ONE UpgradeCode for every version AND both model variants: a newer version upgrades in
+    place, and installing the f16 MSI over the q8_0 one (or back) replaces it, including at
+    the same version (AllowSameVersionUpgrades). Never change the UpgradeCode.
+  - The user's config (%APPDATA%\WhisperWriter) is not part of the package, so upgrades
+    and uninstall leave it alone.
+  - MSI-visible strings are ASCII on purpose: Language 1033 avoids codepage trouble.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="WhisperWriter zh-TW ($(var.Variant))"
+           Manufacturer="iblislin"
+           Version="$(var.Version)"
+           UpgradeCode="ac4a2375-0075-4f29-9fc8-4fe2bb8cbf66"
+           Scope="perUser"
+           Compressed="yes"
+           Language="1033">
+    <SummaryInformation Description="WhisperWriter zh-TW dictation with whisper.cpp (Vulkan) and the breeze-turbo r3.2 $(var.Variant) model" />
+
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of WhisperWriter zh-TW is already installed." />
+
+    <!-- Cabinets are embedded; a file larger than the media size (the model) gets a cabinet
+         of its own, and no single cabinet or file here comes near the 2 GB CAB limit.
+         mszip: model weights barely compress, and LZX would only cost build time. -->
+    <MediaTemplate EmbedCab="yes" MaximumUncompressedMediaSize="512" CompressionLevel="mszip" />
+
+    <Icon Id="AppIcon" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="UserProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="WhisperWriter-zhTW" />
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="WhisperWriter zh-TW" Level="1">
+      <Files Include="!(bindpath.App)\**" Directory="INSTALLFOLDER" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut" Guid="d6fd36dc-ca4a-4abc-b8b1-52401c3e74a9">
+        <Shortcut Id="AppShortcut"
+                  Name="WhisperWriter zh-TW"
+                  Description="Dictation to the active window (whisper.cpp)"
+                  Target="[INSTALLFOLDER]WhisperWriter.exe"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="AppIcon" />
+        <RegistryValue Root="HKCU" Key="Software\WhisperWriter-zhTW" Name="StartMenuShortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+  </Package>
+</Wix>
