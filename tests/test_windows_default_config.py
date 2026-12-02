@@ -162,6 +162,17 @@ class OpenCCParity(unittest.TestCase):
             self.cli(transcription.convert_with_opencc, '软件', 's2tw')
         run.assert_called_once()
 
+    def test_frozen_build_never_calls_an_opencc_on_path(self):
+        # CI run 46905573668: the runner has an unrelated opencc on PATH, spoken to in cp1252.
+        try:
+            import opencc  # noqa: F401
+        except ImportError:
+            self.skipTest('no PyPI opencc here')
+        with mock.patch.object(transcription.sys, 'frozen', True, create=True), \
+                mock.patch.object(transcription.shutil, 'which', return_value='/x/opencc'), \
+                mock.patch.object(transcription.subprocess, 'run', side_effect=AssertionError('CLI used')):
+            self.assertEqual(transcription.convert_with_opencc('软件', 's2tw'), '軟件')
+
     def test_conversion_is_identical(self):
         self.require_both()
         for config in ('s2tw', 's2twp', 't2s'):

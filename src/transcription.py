@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 from datetime import datetime
 import numpy as np
@@ -64,7 +65,10 @@ def convert_with_opencc(text, opencc_config):
         str: The converted text, or the original text if conversion is unavailable
              or fails. Conversion is cosmetic, so it must never lose a transcription.
     """
-    if not shutil.which('opencc'):
+    # The frozen Windows build always uses its bundled package: an unrelated `opencc` that
+    # happens to be on PATH (the GitHub runner has one) is not what was tested, and it
+    # talks to us in the console codepage (2026-12-02, CI run 46905573668).
+    if getattr(sys, 'frozen', False) or not shutil.which('opencc'):
         # Windows has no system OpenCC; the PyPI `opencc` wheel bundles the same
         # dictionaries (verified: s2twp gives 软件数据网络默认接口 -> 軟體資料網路預設介面).
         try:
@@ -83,10 +87,13 @@ def convert_with_opencc(text, opencc_config):
             input=text,
             capture_output=True,
             text=True,
+            # OpenCC reads and writes UTF-8; text=True alone would use the locale's
+            # encoding, which on Windows is a codepage that cannot hold Chinese.
+            encoding='utf-8',
             timeout=10,
             check=True,
         )
-    except (subprocess.SubprocessError, OSError) as e:
+    except (subprocess.SubprocessError, OSError, UnicodeError) as e:
         ConfigManager.console_print(f'OpenCC conversion failed ({e}); using the raw transcription.')
         return text
 

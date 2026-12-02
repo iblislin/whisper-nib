@@ -189,8 +189,10 @@ jobs:
       - name: Install WiX ${{ env.WIX_VERSION }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          dotnet tool install --global wix --version $env:WIX_VERSION
-          wix --version
+          $tools = Join-Path $env:USERPROFILE '.dotnet\tools'
+          dotnet tool install --tool-path $tools wix --version $env:WIX_VERSION
+          $tools >> $env:GITHUB_PATH
+          & (Join-Path $tools 'wix.exe') --version
 
       - name: Build the q8_0 MSI
         env:
@@ -198,8 +200,10 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $msi = "out/WhisperWriter-zhTW-$env:VERSION-q8_0.msi"
+          $icon = (Resolve-Path assets/ww-logo.ico).Path
+          $app = (Resolve-Path build/stage).Path
           wix build packaging/windows/WhisperWriter.wxs -arch x64 -d Version=$env:VERSION -d Variant=q8_0 `
-            -d IconPath=assets/ww-logo.ico -bindpath App=build/stage -intermediatefolder build/wixobj-q8_0 -o $msi
+            -d "IconPath=$icon" -bindpath "App=$app" -intermediatefolder build/wixobj-q8_0 -o $msi
           python packaging/windows/ci.py check-size $msi
 
       - name: Install the q8_0 MSI and run it
@@ -244,8 +248,10 @@ jobs:
           python packaging/windows/ci.py stage --app build/dist/WhisperWriter --whispercpp wcpp-out --models models --variant f16 --out build/stage
           Remove-Item models/ggml-breeze-turbo-r32-f16.bin
           $msi = "out/WhisperWriter-zhTW-$env:VERSION-f16.msi"
+          $icon = (Resolve-Path assets/ww-logo.ico).Path
+          $app = (Resolve-Path build/stage).Path
           wix build packaging/windows/WhisperWriter.wxs -arch x64 -d Version=$env:VERSION -d Variant=f16 `
-            -d IconPath=assets/ww-logo.ico -bindpath App=build/stage -intermediatefolder build/wixobj-f16 -o $msi
+            -d "IconPath=$icon" -bindpath "App=$app" -intermediatefolder build/wixobj-f16 -o $msi
           python packaging/windows/ci.py check-size $msi
           Remove-Item -Recurse -Force build/stage, build/wixobj-f16
 
