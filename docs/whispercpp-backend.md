@@ -8,7 +8,7 @@
 - **準確度與 whisper-cli 完全相同**：在 295 個標註 clip 上，經桌面版程式路徑（`create_local_model()` → `transcribe_local()` → `post_process_transcription()`）跑出的 raw 文字與同設定的 `whisper-cli` 對照組 **295/295 相同**（q8_0 與 f16 皆是）。CUDA 建置：q8_0 後處理後 CER 5.01%、f16 4.49%。
 - 與 STEP1-EVAL 的數字（q8_0 4.68%、f16 4.44%）差在 hotwords 已經改過（177 → 178 個 token），不是 backend：在 STEP1 的同一批 249 個 clip 上，CLI 對照組與新 backend 的數字一模一樣（q8_0 5.12%、f16 4.46%）。
 - 速度（RTX 5060 Ti、CUDA）：server 就緒加 prompt 探測 0.6～0.9 秒；每個 clip 中位數 0.21 秒（q8_0）／0.23 秒（f16）。
-- **Vulkan 建置沒有完成**：這台缺 `spirv-headers` 套件（要 `sudo pacman -S spirv-headers`），見「Vulkan 建置」一節。
+- **Vulkan 建置完成並量測**（裝了 `spirv-headers` 之後）：在這台 RTX 5060 Ti 上走 Vulkan，q8_0 後處理後 CER 4.40%、f16 4.47%，與 CUDA 的 raw 文字不是逐字相同（q8_0 270/295、f16 285/295）；q8_0 的 CER 比 CUDA 低 0.61 pp（95% CI [-1.30, -0.03]），f16 幾乎沒差，沒有退步。這是 NVIDIA 卡跑 Vulkan，只能當 AMD RX 9070 XT 的代理，不是它的實測。見「Vulkan 建置」一節。
 
 ## 為什麼要這個 backend
 
@@ -100,21 +100,7 @@ model_options:
 
 ## Vulkan 建置
 
-**沒有完成，缺一個套件。** `~/src/whisper.cpp-vulkan` 是 v1.9.6（`96ec4d9`）的獨立 clone，`cmake -DGGML_VULKAN=1` 在設定階段失敗：
-
-```
-CMake Error at ggml/src/ggml-vulkan/CMakeLists.txt:14 (find_package):
-  Could not find a package configuration file provided by "SPIRV-Headers"
-```
-
-這台已經有 `vulkan-headers`、`vulkan-icd-loader`、`shaderc`（`glslc`）、`glslang`、`spirv-tools`，以及 NVIDIA 的 Vulkan ICD。要補的套件：
-
-```
-sudo pacman -S spirv-headers        # 必要：建置
-sudo pacman -S vulkan-tools         # 選用：vulkaninfo --summary
-```
-
-裝好之後：
+2026-12-02 量測。`~/src/whisper.cpp-vulkan` 是 v1.9.6（`96ec4d9`）的獨立 clone。第一次 `cmake -DGGML_VULKAN=1` 因為缺 `SPIRV-Headers` 失敗（CMake 找不到 package config）；裝了 `spirv-headers`（目前 `1:1.4.363.0-1`）之後，設定與建置都一次過。這台原本就有 `vulkan-headers`、`vulkan-icd-loader`、`shaderc`（`glslc`）、`glslang`、`spirv-tools` 與 NVIDIA 的 Vulkan ICD。
 
 ```
 cmake -S ~/src/whisper.cpp-vulkan -B ~/src/whisper.cpp-vulkan/build -DGGML_VULKAN=1 -DCMAKE_BUILD_TYPE=Release
@@ -124,7 +110,22 @@ cd ~/git/whisper-dictate-ios && ~/venv/whisper-dictate-ios/bin/python scripts/ev
 ~/venv/whisper-dictate-ios/bin/python scripts/eval.py wcpp-compare --stamp wcpp1
 ```
 
-（`wcpp-*-vulkan` arm 在 server 執行檔不存在時會自動略過。）Vulkan 版在 NVIDIA 卡上的數字只能證明「Vulkan 路徑算得對」，不能代表 AMD 卡上的速度。
+（`wcpp-*-vulkan` arm 在 server 執行檔不存在時會自動略過。這個建置只有 `libggml-vulkan.so`，沒有 CUDA 後端。）
+
+- **裝置確認**：載入時的 log 是 `ggml_vulkan: 0 = NVIDIA GeForce RTX 5060 Ti (NVIDIA) | uma: 0 | rebar: 1 | fp16: 1 | bf16: 1 | … | matrix cores: NV_coopmat2`，`whisper_backend_init_gpu: using Vulkan0 backend`。**這是 NVIDIA 的 Vulkan 驅動**，所以下面的數字是 AMD RX 9070 XT 的代理，不是它的實測；AMD 卡（RADV 或 AMD 官方驅動）上的速度與逐字結果都可能不同。
+- 兩個 arm 都在同一個 stamp（`wcpp1`）、同樣的旗標與 hotwords（178 token）、295 個 clip 上跑，每個 arm 開跑前空閒 VRAM 4467 MiB（門檻 2500 MiB），一次一個模型。
+
+| arm | clips | CER raw % | CER post % | 術語召回 | raw 文字與 CLI（CUDA）對照組相同 | Δ post 對 CLI (pp) [95% CI] | 好／同／差 | 載入 s | 每 clip 平均 s | 每 clip 中位數 s | 重啟次數 |
+|---|---:|---:|---:|---|---:|---|---|---:|---:|---:|---:|
+| wcpp-q8_0-cuda | 295 | 5.11 | 5.01 | 45/59 | 295/295 | +0.00 [+0.00, +0.00] | 0/295/0 | 0.59 | 0.347 | 0.209 | 0 |
+| **wcpp-q8_0-vulkan** | 295 | 4.49 | 4.40 | 46/59 | 270/295 | -0.61 [-1.30, -0.03] | 14/272/9 | 8.68 | 0.386 | 0.240 | 0 |
+| wcpp-f16-cuda | 295 | 4.58 | 4.49 | 46/59 | 295/295 | +0.00 [+0.00, +0.00] | 0/295/0 | 0.87 | 0.369 | 0.230 | 0 |
+| **wcpp-f16-vulkan** | 295 | 4.56 | 4.47 | 46/59 | 285/295 | -0.02 [-0.17, +0.17] | 5/287/3 | 7.09 | 0.400 | 0.249 | 0 |
+
+- 「對照組」是同一個 stamp 的 CUDA `whisper-cli` arm，與 `wcpp-*-cuda` 在 295/295 個 clip 上逐字相同，所以「對 CLI」就等於「對 CUDA」。
+- Vulkan 與 CUDA 的 raw 文字不是逐字相同（q8_0 有 25 個 clip、f16 有 10 個 clip 不同）：兩個後端的 kernel 與浮點運算順序不同，beam search 在分數接近時可能選不同路徑（這是推測，沒有逐 clip 驗證）。q8_0 的 CER 比 CUDA 低 0.61 pp（95% CI [-1.30, -0.03]，好 14／差 9 個 clip），f16 幾乎沒差（-0.02 pp，CI 跨 0）。這是一次量測，q8_0 的差距不應該解讀成「Vulkan 比較準」；比較穩妥的說法是 Vulkan 路徑算得對、沒有退步。
+- **載入時間 7～9 秒，比 CUDA 的 0.6～0.9 秒長很多。** 這次只量一次，沒有拆開是 shader 編譯還是模型上傳，也沒有重跑一次看有沒有快取（沒有量，不下結論）。每個 clip 的中位數只比 CUDA 慢約 0.02～0.03 秒（0.240 對 0.209、0.249 對 0.230）。
+- Vulkan 版在 NVIDIA 卡上的數字只能證明「Vulkan 路徑算得對」，不能代表 AMD 卡上的速度。
 
 ## Phase 2 需要的東西（未做）
 
