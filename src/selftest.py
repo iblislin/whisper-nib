@@ -57,8 +57,13 @@ def run(args):
     import app_paths
     import transcription
 
+    import updater
     report = {'frozen': app_paths.is_frozen(), 'config_path': app_paths.user_config_path(),
-              'variant': _variant()}
+              'variant': _variant(),
+              # build-info.json and the update token, both written into the bundle by CI;
+              # the token is reported as present/absent only, never its value.
+              'version': updater.load_build_info(app_paths.bundle_dir()).get('version'),
+              'update_token': updater.token_state()}
     ConfigManager.initialize()
     if args.no_gpu:
         ConfigManager.set_config_value(False, 'model_options', 'whispercpp', 'use_gpu')

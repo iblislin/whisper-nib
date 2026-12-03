@@ -1,0 +1,605 @@
+"""
+In-app updater of the frozen Windows build (docs/windows-msi.md, "應用程式內更新").
+
+Releases are prereleases of the private repository iblislin/whisper-nib, tagged
+win-vX.Y.Z, each with one MSI per model variant and SHA256SUMS.txt. The build carries a
+read-only fine-grained token (Contents: read, this repository only) that CI writes into the
+bundle from the repository secret WW_UPDATE_TOKEN; a build without it (a fork, a local
+build) has the updater switched off and says "update token absent" in its log.
+
+Flow, all user-confirmed: check -> tray notification and 「更新到 X.Y.Z…」 -> confirmation
+dialog -> download the MSI of the INSTALLED variant -> verify it against SHA256SUMS.txt ->
+start a detached PowerShell helper -> the app quits (stopping whisper-server) -> the helper
+waits for the app's PID, runs `msiexec /i <msi> /passive`, records the exit code and
+starts the app again, which reports the outcome. The helper is PowerShell rather than a
+second copy of WhisperWriter.exe because msiexec replaces every file of the install dir,
+including a running WhisperWriter.exe and its _internal DLLs.
+
+The token never leaves this module except in the Authorization header of requests to
+api.github.com: it is not printed, not put into an exception message, and not sent on a
+redirect to another host (urllib would forward it -- measured 2026-12-03, a cross-host 302
+received `Authorization: Bearer ...` -- so redirects are followed by hand, see
+redirect_headers()).
+
+Everything but the HTTP calls and the process launch is a pure function, testable on
+Linux (tests/test_updater.py).
+"""
+import base64
+import hashlib
+import json
+import os
+import re
+import shutil
+import sys
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+
+REPO = 'iblislin/whisper-nib'
+API_BASE = 'https://api.github.com'
+API_HOST = 'api.github.com'
+USER_AGENT = 'WhisperWriter-zhTW-updater'
+API_VERSION = '2022-11-28'
+
+TAG_RE = re.compile(r'^win-v(\d+)\.(\d+)\.(\d+)$')
+VERSION_RE = re.compile(r'^(\d+)\.(\d+)\.(\d+)$')
+SUMS_NAME = 'SHA256SUMS.txt'
+BUILD_INFO_FILE = 'build-info.json'     # {"version": "0.1.3", "commit": "..."}; CI writes it
+TOKEN_FILE = 'update-token'             # only in a CI build with the secret set
+VARIANTS = ('q8_0', 'f16')
+
+CHECK_INTERVAL_S = 24 * 3600
+FIRST_CHECK_DELAY_S = 15
+MAX_REDIRECTS = 5
+CHUNK = 1 << 20
+# Downloaded MSI + what msiexec unpacks into the install dir + slack.
+DISK_SLACK = 256 * 1024 * 1024
+
+RESULT_FILE = 'last-update.json'        # written by the helper, read by the next start
+HELPER_LOG_FILE = 'updater.log'
+MSIEXEC_LOG_FILE = 'msiexec-update.log'
+
+
+class UpdateError(Exception):
+    """A failure to show the user (zh-TW). Never carries the token."""
+
+
+class Cancelled(UpdateError):
+    pass
+
+
+# --- versions and releases ------------------------------------------------------------------
+
+def parse_version(text):
+    """(x, y, z) from 'x.y.z', or None."""
+    m = VERSION_RE.match(text or '')
+    return tuple(int(g) for g in m.groups()) if m else None
+
+
+def tag_version(tag):
+    """(x, y, z) from 'win-vx.y.z', or None for any other tag (models-r32, v1.0, ...)."""
+    m = TAG_RE.match(tag or '')
+    return tuple(int(g) for g in m.groups()) if m else None
+
+
+def version_str(v):
+    return '.'.join(str(n) for n in v)
+
+
+def msi_asset_name(version, variant):
+    """The asset name the workflow uploads: WhisperWriter-zhTW-0.1.3-q8_0.msi."""
+    return f'WhisperWriter-zhTW-{version}-{variant}.msi'
+
+
+class Update:
+    """A release newer than the installed version that has everything the updater needs."""
+
+    def __init__(self, version, tag, html_url, msi, sums):
+        self.version = version      # 'x.y.z'
+        self.tag = tag
+        self.html_url = html_url
+        self.msi = msi              # the GitHub asset dict (id, name, size, url)
+        self.sums = sums            # the SHA256SUMS.txt asset dict
+
+    @property
+    def size(self):
+        return int(self.msi.get('size') or 0)
+
+    def __repr__(self):
+        return f'Update({self.version!r}, {self.msi.get("name")!r})'
+
+
+def _uploaded(asset):
+    return asset.get('state', 'uploaded') == 'uploaded'
+
+
+def pick_update(releases, installed, variant):
+    """
+    The highest win-vX.Y.Z release above `installed` that has both the MSI of `variant`
+    and SHA256SUMS.txt, or None.
+
+    Drafts and other tags (models-r32, ...) are ignored. A release missing either asset is
+    skipped rather than chosen: the workflow uploads SHA256SUMS.txt last, so a release that
+    is still being published is not offered half-done.
+    """
+    current = parse_version(installed) if isinstance(installed, str) else tuple(installed)
+    if current is None or variant not in VARIANTS:
+        return None
+    best = None
+    for rel in releases or []:
+        if rel.get('draft'):
+            continue
+        v = tag_version(rel.get('tag_name'))
+        if v is None or v <= current:
+            continue
+        assets = {a.get('name'): a for a in rel.get('assets') or [] if _uploaded(a)}
+        msi = assets.get(msi_asset_name(version_str(v), variant))
+        sums = assets.get(SUMS_NAME)
+        if msi is None or sums is None:
+            continue
+        if best is None or v > parse_version(best.version):
+            best = Update(version_str(v), rel['tag_name'], rel.get('html_url', ''), msi, sums)
+    return best
+
+
+# --- checksums ------------------------------------------------------------------------------
+
+def parse_sums(text):
+    """{filename: sha256} from `sha256  name` / `sha256 *name` lines (packaging/windows/ci.py)."""
+    sums = {}
+    for line in (text or '').splitlines():
+        line = line.strip()
+        if not line or line.startswith('#'):
+            continue
+        parts = line.split(None, 1)
+        if len(parts) == 2:
+            sums[parts[1].lstrip('*').strip()] = parts[0].lower()
+    return sums
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for block in iter(lambda: f.read(CHUNK), b''):
+            h.update(block)
+    return h.hexdigest()
+
+
+def verify_sha256(path, sums_text, name):
+    """Raise UpdateError unless `path` hashes to the SHA256SUMS.txt entry for `name`."""
+    expected = parse_sums(sums_text).get(name)
+    if not expected:
+        raise UpdateError(f'SHA256SUMS.txt 裡沒有 {name}')
+    got = sha256_file(path)
+    if got != expected:
+        raise UpdateError(f'{name} 的 SHA-256 不符（下載的檔案可能損壞）')
+    return got
+
+
+# --- HTTP -----------------------------------------------------------------------------------
+
+def redirect_headers(from_url, to_url, headers):
+    """
+    The headers to send to a redirect target: Authorization only when the target is still
+    https://api.github.com. GitHub answers an asset download with a 302 to a signed URL on
+    another host (objects.githubusercontent.com / release-assets.githubusercontent.com),
+    which must not receive the token -- it needs none, and the signed URL can even reject a
+    request that carries a second credential.
+    """
+    target = urllib.parse.urlsplit(to_url)
+    keep_auth = target.scheme == 'https' and (target.hostname or '').lower() == API_HOST
+    return {k: v for k, v in headers.items() if keep_auth or k.lower() != 'authorization'}
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Hand every 3xx back to the caller, which decides about the headers itself."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def default_opener():
+    return urllib.request.build_opener(_NoRedirect())
+
+
+def _safe_reason(e):
+    """A loggable description of a urllib error; the token is never part of it."""
+    if isinstance(e, urllib.error.HTTPError):
+        return f'HTTP {e.code} {e.reason}'
+    if isinstance(e, urllib.error.URLError):
+        return f'{type(e.reason).__name__}: {e.reason}'
+    return f'{type(e).__name__}: {e}'
+
+
+def open_url(url, headers, opener=None, timeout=30):
+    """
+    GET `url`, following up to MAX_REDIRECTS redirects by hand (see redirect_headers).
+    Returns the open response. Raises UpdateError with a token-free message.
+    """
+    opener = opener or default_opener()
+    for _ in range(MAX_REDIRECTS + 1):
+        req = urllib.request.Request(url, headers=headers, method='GET')
+        try:
+            return opener.open(req, timeout=timeout)
+        except urllib.error.HTTPError as e:
+            location = e.headers.get('Location') if e.headers else None
+            if e.code in (301, 302, 303, 307, 308) and location:
+                e.close()
+                new_url = urllib.parse.urljoin(url, location)
+                headers = redirect_headers(url, new_url, headers)
+                url = new_url
+                continue
+            raise UpdateError(f'GitHub 回應 {_safe_reason(e)}') from None
+        except (urllib.error.URLError, OSError) as e:
+            raise UpdateError(f'無法連線到 GitHub（{_safe_reason(e)}）') from None
+    raise UpdateError('GitHub 轉址次數過多')
+
+
+# --- the build's own facts ------------------------------------------------------------------
+
+def load_build_info(bundle_dir):
+    try:
+        with open(os.path.join(bundle_dir, BUILD_INFO_FILE), encoding='utf-8-sig') as f:
+            info = json.load(f)
+        return info if isinstance(info, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def load_token(bundle_dir):
+    try:
+        with open(os.path.join(bundle_dir, TOKEN_FILE), encoding='utf-8-sig') as f:
+            token = f.read().strip()
+    except OSError:
+        return None
+    return token or None
+
+
+def installed_variant(install_dir):
+    """'q8_0' / 'f16' from models/variant.txt, which ci.py stage writes; None if unknown."""
+    try:
+        with open(os.path.join(install_dir, 'models', 'variant.txt'), encoding='utf-8-sig') as f:
+            v = f.read().strip()
+    except OSError:
+        return None
+    return v if v in VARIANTS else None
+
+
+def updates_dir(environ=None):
+    """%LOCALAPPDATA%\\WhisperWriter\\updates (~/.cache/WhisperWriter/updates elsewhere)."""
+    environ = os.environ if environ is None else environ
+    base = environ.get('LOCALAPPDATA') or os.path.join(os.path.expanduser('~'), '.cache')
+    return os.path.join(base, 'WhisperWriter', 'updates')
+
+
+def availability(frozen, token, build_info, variant):
+    """(enabled, reason). The reason is what the log says when the updater is off."""
+    if not frozen:
+        return False, 'not a frozen build'
+    if not token:
+        return False, 'update token absent'
+    if parse_version(build_info.get('version')) is None:
+        return False, 'build version unknown'
+    if variant not in VARIANTS:
+        return False, 'installed variant unknown'
+    return True, 'enabled'
+
+
+# --- the updater ----------------------------------------------------------------------------
+
+class Updater:
+    def __init__(self, token, installed, variant, opener=None, log=print,
+                 api_base=API_BASE, repo=REPO):
+        self._token = token
+        self.installed = installed
+        self.variant = variant
+        self.opener = opener or default_opener()
+        self.log = log
+        self.api_base = api_base.rstrip('/')
+        self.repo = repo
+
+    def __repr__(self):   # never show the token, even in a debugger or traceback
+        return f'Updater(installed={self.installed!r}, variant={self.variant!r})'
+
+    def _headers(self, accept):
+        return {'Authorization': f'Bearer {self._token}', 'Accept': accept,
+                'X-GitHub-Api-Version': API_VERSION, 'User-Agent': USER_AGENT}
+
+    def _get_json(self, path):
+        with open_url(f'{self.api_base}{path}', self._headers('application/vnd.github+json'),
+                      self.opener) as r:
+            return json.loads(r.read().decode('utf-8'))
+
+    def list_releases(self):
+        releases = self._get_json(f'/repos/{self.repo}/releases?per_page=20')
+        if not isinstance(releases, list):
+            raise UpdateError('GitHub 回傳的 release 清單格式不對')
+        return releases
+
+    def check(self):
+        """(Update or None, [win-v tags seen]). Raises UpdateError."""
+        self.log(f'updater: checking {self.repo} releases (installed {self.installed}, {self.variant})')
+        releases = self.list_releases()
+        tags = [r.get('tag_name') for r in releases if tag_version(r.get('tag_name'))]
+        update = pick_update(releases, self.installed, self.variant)
+        self.log(f'updater: {len(releases)} releases, win-v tags {tags}; '
+                 + (f'newer: {update.version} ({update.msi.get("name")}, {update.size} bytes)'
+                    if update else 'up to date'))
+        return update, tags
+
+    def _asset_url(self, asset):
+        return f'{self.api_base}/repos/{self.repo}/releases/assets/{asset["id"]}'
+
+    def _open_asset(self, asset):
+        return open_url(self._asset_url(asset), self._headers('application/octet-stream'),
+                        self.opener, timeout=60)
+
+    def fetch_sums(self, update):
+        with self._open_asset(update.sums) as r:
+            return r.read(1 << 20).decode('utf-8', 'replace')
+
+    def download(self, update, dest_dir, progress=None, cancel=None, disk_usage=shutil.disk_usage):
+        """
+        Download the MSI to dest_dir, verify it and return its path. Older MSIs and partial
+        files in dest_dir are removed (only the newest is kept). Raises Cancelled or
+        UpdateError; a failed or cancelled download leaves no partial file behind.
+        """
+        os.makedirs(dest_dir, exist_ok=True)
+        name = update.msi['name']
+        final = os.path.join(dest_dir, name)
+        part = final + '.part'
+        prune(dest_dir, keep=None)
+        free = disk_usage(dest_dir).free
+        need = 2 * update.size + DISK_SLACK
+        if free < need:
+            raise UpdateError(f'磁碟空間不足：需要約 {need / 1e9:.1f} GB，'
+                              f'{dest_dir} 所在的磁碟只剩 {free / 1e9:.1f} GB')
+        sums_text = self.fetch_sums(update)
+        if name not in parse_sums(sums_text):
+            raise UpdateError(f'SHA256SUMS.txt 裡沒有 {name}')
+        self.log(f'updater: downloading {name} ({update.size} bytes) to {dest_dir}')
+        done = 0
+        try:
+            with self._open_asset(update.msi) as r, open(part, 'wb') as out:
+                total = int(r.headers.get('Content-Length') or update.size or 0)
+                while True:
+                    if cancel is not None and cancel.is_set():
+                        raise Cancelled('已取消下載')
+                    block = r.read(CHUNK)
+                    if not block:
+                        break
+                    out.write(block)
+                    done += len(block)
+                    if progress:
+                        progress(done, total)
+            if update.size and done != update.size:
+                raise UpdateError(f'下載不完整：{done} / {update.size} bytes')
+            verify_sha256(part, sums_text, name)
+            os.replace(part, final)
+        except Cancelled:
+            _remove(part)
+            self.log(f'updater: download cancelled after {done} bytes')
+            raise
+        except UpdateError:
+            _remove(part)
+            raise
+        except Exception as e:     # socket timeout, disk full, connection reset, ...
+            _remove(part)
+            raise UpdateError(f'下載失敗（{_safe_reason(e)}）') from None
+        except BaseException:
+            _remove(part)
+            raise
+        prune(dest_dir, keep=name)
+        self.log(f'updater: {name} downloaded and verified against {SUMS_NAME}')
+        return final
+
+
+def _remove(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def prune(dest_dir, keep):
+    """Delete MSIs and partial downloads in dest_dir except `keep` (a file name, or None)."""
+    try:
+        names = os.listdir(dest_dir)
+    except OSError:
+        return
+    for n in names:
+        if n != keep and (n.endswith('.msi') or n.endswith('.part')):
+            _remove(os.path.join(dest_dir, n))
+
+
+def from_environment(log=print, frozen=None):
+    """(Updater or None, reason) for this process, from the bundle's own files."""
+    import app_paths
+    frozen = app_paths.is_frozen(frozen)
+    bundle = app_paths.bundle_dir(frozen)
+    info = load_build_info(bundle)
+    token = load_token(bundle) if frozen else None
+    variant = installed_variant(app_paths.install_dir(frozen))
+    enabled, reason = availability(frozen, token, info, variant)
+    if not enabled:
+        log(f'updater: disabled ({reason})')
+        return None, reason
+    log(f'updater: enabled (installed {info["version"]}, variant {variant})')
+    return Updater(token, info['version'], variant, log=log), reason
+
+
+def token_state(frozen=None):
+    """'present' / 'absent' for --selftest; never the value."""
+    import app_paths
+    return 'present' if load_token(app_paths.bundle_dir(frozen)) else 'absent'
+
+
+# --- the helper that installs after the app has quit ----------------------------------------
+
+def ps_quote(text):
+    """A PowerShell single-quoted string literal."""
+    return "'" + str(text).replace("'", "''") + "'"
+
+
+def helper_script(msi, pid, exe, version, log_path, msi_log_path, result_path):
+    """
+    The PowerShell the detached helper runs: wait for the app (pid) to exit, install the MSI
+    with msiexec /passive (per-user, no UAC), write the exit code to result_path, and start
+    the app again -- unless the app never exited, in which case nothing is installed.
+    """
+    q = ps_quote
+    # msiexec gets its arguments as one string; PowerShell 5.1 does not quote array items.
+    msi_args = f'/i "{msi}" /passive /norestart /l*v "{msi_log_path}"'
+    return '\n'.join([
+        "$ErrorActionPreference = 'Continue'",
+        f'$log = {q(log_path)}',
+        'function Log($m) { Add-Content -LiteralPath $log -Encoding UTF8 -Value '
+        '("{0:yyyy-MM-dd HH:mm:ss} updater | {1}" -f (Get-Date), $m) }',
+        f'Log {q(f"waiting for WhisperWriter pid {pid} to exit")}',
+        f'try {{ Wait-Process -Id {int(pid)} -Timeout 120 -ErrorAction Stop }} '
+        'catch { Log ("wait: " + $_.Exception.Message) }',
+        f'if (Get-Process -Id {int(pid)} -ErrorAction SilentlyContinue) {{',
+        "  Log 'the app did not exit; not installing'",
+        '  $code = -1',
+        '} else {',
+        f'  Log {q("running msiexec " + msi_args)}',
+        '  try {',
+        f'    $p = Start-Process -FilePath msiexec.exe -ArgumentList {q(msi_args)} -Wait -PassThru',
+        '    $code = $p.ExitCode',
+        '  } catch { Log ("msiexec: " + $_.Exception.Message); $code = -2 }',
+        '  Log ("msiexec exit " + $code)',
+        '}',
+        f'$result = @{{ version = {q(version)}; msi = {q(msi)}; exit_code = $code }}',
+        f'Set-Content -LiteralPath {q(result_path)} -Encoding UTF8 -Value ($result | ConvertTo-Json)',
+        'if ($code -ne -1) {',
+        f'  Start-Process -FilePath {q(exe)} -WorkingDirectory {q(os.path.dirname(exe) or ".")}',
+        f'  Log {q("started " + exe)}',
+        '}',
+    ])
+
+
+def helper_command(script, powershell='powershell.exe'):
+    """argv for the helper; -EncodedCommand (UTF-16LE base64) avoids every quoting layer."""
+    encoded = base64.b64encode(script.encode('utf-16-le')).decode('ascii')
+    return [powershell, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+            '-WindowStyle', 'Hidden', '-EncodedCommand', encoded]
+
+
+def launch_helper(msi, version, pid=None, exe=None, log_dir=None, popen=None):
+    """Start the detached helper; the caller quits right after. Returns the Popen."""
+    import subprocess
+    import app_paths
+    pid = os.getpid() if pid is None else pid
+    exe = exe or os.path.abspath(sys.executable)
+    log_dir = log_dir or app_paths.log_dir()
+    os.makedirs(log_dir, exist_ok=True)
+    script = helper_script(
+        msi, pid, exe, version,
+        log_path=os.path.join(log_dir, HELPER_LOG_FILE),
+        msi_log_path=os.path.join(log_dir, MSIEXEC_LOG_FILE),
+        result_path=os.path.join(os.path.dirname(msi), RESULT_FILE))
+    cmd = helper_command(script)
+    base = (getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+            | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0))
+    breakaway = 0x01000000   # CREATE_BREAKAWAY_FROM_JOB: survive a job the app may sit in
+    popen = popen or subprocess.Popen
+    kwargs = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                  stderr=subprocess.DEVNULL, close_fds=True)
+    try:
+        return popen(cmd, creationflags=base | breakaway, **kwargs)
+    except OSError:
+        # The job (if any) forbids breakaway; the app is not in a kill-on-close job of
+        # its own (win_job assigns only whisper-server), so plain detaching is enough.
+        return popen(cmd, creationflags=base, **kwargs)
+
+
+def take_last_result(dest_dir):
+    """The helper's result from the previous run, removed once read; None if there is none."""
+    path = os.path.join(dest_dir, RESULT_FILE)
+    try:
+        with open(path, encoding='utf-8-sig') as f:
+            result = json.load(f)
+    except (OSError, ValueError):
+        return None
+    finally:
+        if os.path.exists(path):
+            _remove(path)
+    return result if isinstance(result, dict) else None
+
+
+def describe_result(result):
+    """(succeeded, zh-TW message) for a helper result."""
+    code = result.get('exit_code')
+    version = result.get('version') or '?'
+    if code in (0, 3010):
+        return True, f'已更新到 {version}。'
+    if code == 1602:
+        return False, f'更新到 {version} 已取消，仍使用目前的版本。'
+    if code == -1:
+        return False, f'更新到 {version} 沒有進行：程式沒有在時限內結束。'
+    return False, f'更新到 {version} 失敗（msiexec 結束碼 {code}），仍使用目前的版本。記錄在「開啟記錄資料夾」的 {MSIEXEC_LOG_FILE}。'
+
+
+# --- CI dry run: WhisperWriter.exe --update-check --report <json> ---------------------------
+
+def cli_main(argv):
+    """
+    Check for an update with the build's own token and version; never download.
+    Writes a JSON report (the windowed exe has no usable stdout). Exit 0 when the check
+    ran or the updater is disabled, 2 when the check failed.
+    """
+    import argparse
+    ap = argparse.ArgumentParser(prog='WhisperWriter --update-check')
+    ap.add_argument('--update-check', action='store_true')
+    ap.add_argument('--report')
+    args = ap.parse_args(argv)
+    lines = []
+
+    def log(msg):
+        lines.append(msg)
+        print(msg, flush=True)
+
+    upd, reason = from_environment(log=log)
+    report = {'enabled': upd is not None, 'reason': reason, 'token': token_state()}
+    status = 0
+    if upd is not None:
+        report.update(installed=upd.installed, variant=upd.variant)
+        try:
+            update, tags = upd.check()
+            report['win_tags'] = tags
+            report['result'] = 'update available' if update else 'up to date'
+            if update:
+                report.update(chosen=update.version, asset=update.msi.get('name'),
+                              size=update.size, sums_asset=update.sums.get('name'))
+        except UpdateError as e:
+            report['result'] = 'error'
+            report['error'] = str(e)
+            status = 2
+    else:
+        report['result'] = 'disabled'
+    report['log'] = lines
+    if args.report:
+        with open(args.report, 'w', encoding='utf-8') as f:
+            json.dump(report, f, ensure_ascii=False, indent=1)
+    return status
+
+
+class Worker(threading.Thread):
+    """Run fn in a daemon thread; done(result, error) is called from that thread."""
+
+    def __init__(self, fn, done):
+        super().__init__(daemon=True)
+        self.fn, self.done = fn, done
+
+    def run(self):
+        try:
+            result = self.fn()
+        except UpdateError as e:
+            self.done(None, e)
+        except Exception as e:   # anything unexpected still ends in a notification
+            import traceback
+            traceback.print_exc()   # code lines and the exception, no local values
+            self.done(None, UpdateError(f'更新發生錯誤（{type(e).__name__}）'))
+        else:
+            self.done(result, None)

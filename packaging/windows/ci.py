@@ -9,6 +9,8 @@ Subcommands:
     smoke-server                     bundled whisper-server.exe on the CPU answers jfk.wav
     smoke-selftest                   the frozen app's --selftest (config, backend, OpenCC)
     smoke-kill                       killing the app also kills its whisper-server child
+    build-info                       write build-info.json (the version the updater uses)
+    update-check                     the frozen app's updater check against the real API
     install-test                     install the MSI per-user, run it, check the variant
     uninstall-test                   remove it again and check the folder is gone
     sums OUT FILE...                 write SHA256SUMS.txt
@@ -20,6 +22,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -202,7 +205,7 @@ def read_report(path):
         return json.load(f)
 
 
-def check_selftest_report(rep, expect_probe=None, variant=None):
+def check_selftest_report(rep, expect_probe=None, variant=None, version=None, update_token=None):
     print(json.dumps({k: v for k, v in rep.items() if k not in ('raw_text', 'post_text')},
                      ensure_ascii=False, indent=1))
     print(f"raw_text: {rep.get('raw_text')!r}")
@@ -235,6 +238,14 @@ def check_selftest_report(rep, expect_probe=None, variant=None):
             print(line)
     if rep.get('vendor') not in ('intel', 'amd', 'nvidia', 'other', 'cpu'):
         fail(f"selftest vendor {rep.get('vendor')!r}")
+    # 0.1.3: the updater's inputs baked in at build time
+    if rep.get('update_token') not in ('present', 'absent'):
+        fail(f"selftest update_token {rep.get('update_token')!r}")
+    if version is not None and rep.get('version') != version:
+        fail(f"selftest version {rep.get('version')!r} != {version!r}")
+    if update_token is not None and rep.get('update_token') != update_token:
+        fail(f"selftest update_token {rep.get('update_token')!r} != {update_token!r}")
+    print(f"version {rep.get('version')}, update_token {rep.get('update_token')}")
     ok(f"selftest: {rep['post_chars']} chars, load {rep['load_s']} s, transcribe {rep['transcribe_s']} s")
 
 
@@ -261,7 +272,8 @@ def expected_probe():
 def cmd_smoke_selftest(args):
     rep = run_selftest(args.exe, args.wav, args.report)
     app_log_tail(25)
-    check_selftest_report(rep, expect_probe=expected_probe(), variant=args.variant)
+    check_selftest_report(rep, expect_probe=expected_probe(), variant=args.variant,
+                          version=args.version, update_token=args.update_token)
 
 
 def pid_alive(pid):
@@ -305,6 +317,86 @@ def cmd_smoke_kill(args):
         time.sleep(0.5)
     subprocess.run(['taskkill', '/f', '/pid', str(pid)])
     fail(f'whisper-server pid {pid} survived the app being killed')
+
+
+# --- updater --------------------------------------------------------------------------------
+
+def cmd_build_info(args):
+    """build-info.json for the bundle: the version the in-app updater compares against."""
+    if not re.match(r'^\d+\.\d+\.\d+$', args.version):
+        fail(f'version {args.version!r} is not x.y.z')
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    with open(args.out, 'w', encoding='utf-8', newline='\n') as f:
+        json.dump({'version': args.version, 'commit': args.commit}, f)
+        f.write('\n')
+    ok(f'{args.out}: version {args.version}, commit {args.commit}')
+
+
+def files_containing(secret, paths):
+    """The files under `paths` whose bytes contain `secret` (a leak check; prints no value)."""
+    needle = secret.encode('utf-8')
+    hits = []
+    for top in paths:
+        walk = [(os.path.dirname(top), [], [os.path.basename(top)])] if os.path.isfile(top) else os.walk(top)
+        for d, _, fs in walk:
+            for name in fs:
+                p = os.path.join(d, name)
+                try:
+                    with open(p, 'rb') as f:
+                        data = f.read()
+                except OSError:
+                    continue
+                if needle in data or secret.encode('utf-16-le') in data:
+                    hits.append(p)
+    return hits
+
+
+def check_update_report(rep, expect_token):
+    """Validate a `--update-check` report; returns a one-line summary."""
+    shown = {k: v for k, v in rep.items() if k != 'log'}
+    print(json.dumps(shown, ensure_ascii=False, indent=1))
+    for line in rep.get('log') or []:
+        print(f'  log: {line}')
+    if rep.get('token') != expect_token:
+        fail(f"update token {rep.get('token')!r}, expected {expect_token!r}")
+    if expect_token == 'absent':
+        if rep.get('enabled') or rep.get('reason') != 'update token absent':
+            fail(f"updater should be disabled with 'update token absent': {rep.get('reason')!r}")
+        if not any('update token absent' in line for line in rep.get('log') or []):
+            fail("the log does not say 'update token absent'")
+        return 'updater disabled: update token absent'
+    if not rep.get('enabled'):
+        fail(f"updater disabled although the token is present: {rep.get('reason')!r}")
+    if rep.get('result') not in ('update available', 'up to date'):
+        fail(f"update check failed: {rep.get('error')!r}")
+    if rep.get('result') == 'update available':
+        return (f"installed {rep.get('installed')} ({rep.get('variant')}): newer {rep.get('chosen')} "
+                f"-> {rep.get('asset')} ({rep.get('size')} bytes) + {rep.get('sums_asset')}")
+    return f"installed {rep.get('installed')} ({rep.get('variant')}): up to date"
+
+
+def cmd_update_check(args):
+    """The frozen app's --update-check: the baked token and version against the real API."""
+    report = os.path.abspath(args.report)
+    os.makedirs(os.path.dirname(report), exist_ok=True)
+    if os.path.exists(report):
+        os.remove(report)
+    cmd = [os.path.abspath(args.exe), '--update-check', '--report', report]
+    print('$', ' '.join(cmd), flush=True)
+    r = subprocess.run(cmd, timeout=300)
+    print(f'exit code {r.returncode}')
+    if not os.path.exists(report):
+        app_log_tail()
+        fail('no update-check report written')
+    summary = check_update_report(read_report(report), args.expect_token)
+    secret = os.environ.get('WW_UPDATE_TOKEN')
+    if secret:
+        scanned = [report, os.path.join(os.environ.get('APPDATA', ''), 'WhisperWriter'), 'logs']
+        hits = files_containing(secret, [p for p in scanned if os.path.exists(p)])
+        if hits:
+            fail(f'the update token appears in {hits}')
+        ok('the update token appears in no report or log file')
+    ok(summary)
 
 
 # --- MSI install / uninstall ----------------------------------------------------------------
@@ -459,7 +551,20 @@ def main(argv=None):
     for name in ('--exe', '--wav', '--report'):
         p.add_argument(name, required=True)
     p.add_argument('--variant')
+    p.add_argument('--version', help='the version build-info.json must carry')
+    p.add_argument('--update-token', choices=('present', 'absent'))
     p.set_defaults(func=cmd_smoke_selftest)
+
+    p = sub.add_parser('build-info')
+    for name in ('--version', '--commit', '--out'):
+        p.add_argument(name, required=True)
+    p.set_defaults(func=cmd_build_info)
+
+    p = sub.add_parser('update-check')
+    for name in ('--exe', '--report'):
+        p.add_argument(name, required=True)
+    p.add_argument('--expect-token', required=True, choices=('present', 'absent'))
+    p.set_defaults(func=cmd_update_check)
 
     p = sub.add_parser('smoke-kill')
     for name in ('--exe', '--wav', '--report'):

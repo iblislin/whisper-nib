@@ -145,14 +145,35 @@ class WhisperWriterApp(QObject):
         last_paste.popup_active = self.correction_popup.in_use
         self.start_ipc_server()
 
+        # Before the tray icon, which gets its 「檢查更新」 item from it.
+        self.setup_updater()
         self.create_tray_icon()
         # After the tray icon: notifications the backend raised while loading (e.g. the
         # Intel + q8_0 advice) are held until there is a tray to show them.
         self.attach_backend_notices()
+        # After the tray icon and the backend: the first check runs once both are up.
+        if self.update_controller is not None:
+            self.update_controller.start()
         # After the tray icon: a hotkey fallback is announced as a tray notification.
         if sys.platform == 'win32':
             self.setup_correction_hotkey()
         self.main_window.show()
+
+    def setup_updater(self):
+        """
+        The in-app updater of the frozen Windows build (updater.py, update_ui.py); None when
+        running from source. A build without the update token gets a disabled 「檢查更新」.
+        """
+        self.update_controller = None
+        if not app_paths.is_frozen():
+            return
+        import updater
+        from update_ui import UpdateController
+        upd, reason = updater.from_environment()
+        self.update_controller = UpdateController(
+            self.notify, self.exit_app,
+            auto_check=ConfigManager.get_config_value('updates', 'auto_check') is not False,
+            upd=upd, reason=reason, parent=self)
 
     def attach_backend_notices(self):
         """Route the whisper.cpp backend's notifications to the tray, pending ones first."""
@@ -396,6 +417,9 @@ class WhisperWriterApp(QObject):
         open_logs_action.triggered.connect(self.open_log_folder)
         tray_menu.addAction(open_logs_action)
 
+        if getattr(self, 'update_controller', None) is not None:
+            self.update_controller.add_actions(tray_menu, self.app)
+
         exit_action = QAction('Exit', self.app)
         exit_action.triggered.connect(self.exit_app)
         tray_menu.addAction(exit_action)
@@ -564,5 +588,9 @@ if __name__ == '__main__':
         # Headless check of config + backend + post-processing, used by CI (no GUI).
         import selftest
         sys.exit(selftest.main(sys.argv[1:]))
+    if '--update-check' in sys.argv:
+        # CI dry run of the updater with the build's own token: lists releases, never downloads.
+        import updater
+        sys.exit(updater.cli_main(sys.argv[1:]))
     app = WhisperWriterApp()
     app.run()

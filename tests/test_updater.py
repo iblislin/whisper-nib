@@ -1,0 +1,695 @@
+"""
+The in-app updater (src/updater.py, src/update_ui.py) and its CI steps (packaging/windows/ci.py).
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_updater
+
+No test leaves this machine: the HTTP tests talk to http.server instances on 127.0.0.1.
+The token in every test is SENTINEL, and the logging tests assert it never shows up.
+"""
+import base64
+import contextlib
+import hashlib
+import http.server
+import io
+import json
+import os
+import sys
+import tempfile
+import threading
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
+sys.dont_write_bytecode = True
+
+import updater  # noqa: E402
+
+SENTINEL = 'github_pat_SENTINEL_0123456789abcdef'
+
+
+def asset(aid, name, size=10, state='uploaded'):
+    return {'id': aid, 'name': name, 'size': size, 'state': state,
+            'url': f'https://api.github.com/repos/x/y/releases/assets/{aid}'}
+
+
+def release(tag, *assets, draft=False):
+    return {'tag_name': tag, 'draft': draft, 'prerelease': True,
+            'html_url': f'https://github.com/x/y/releases/tag/{tag}', 'assets': list(assets)}
+
+
+def full_release(version, aid=100, variants=('q8_0', 'f16')):
+    items = [asset(aid + i, updater.msi_asset_name(version, v)) for i, v in enumerate(variants)]
+    items.append(asset(aid + 9, 'SHA256SUMS.txt'))
+    return release(f'win-v{version}', *items)
+
+
+class Versions(unittest.TestCase):
+    def test_tags(self):
+        self.assertEqual(updater.tag_version('win-v0.1.3'), (0, 1, 3))
+        for tag in ('models-r32', 'v0.1.3', 'win-v0.1', 'win-v0.1.3-rc1', 'win-v0.1.3 ', None, ''):
+            self.assertIsNone(updater.tag_version(tag), tag)
+
+    def test_asset_name_is_what_the_workflow_uploads(self):
+        with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
+            workflow = f.read()
+        self.assertIn('out/WhisperWriter-zhTW-$env:VERSION-q8_0.msi', workflow)
+        self.assertEqual(updater.msi_asset_name('0.1.3', 'q8_0'), 'WhisperWriter-zhTW-0.1.3-q8_0.msi')
+
+
+class PickUpdate(unittest.TestCase):
+    def test_highest_newer_numeric_not_lexical(self):
+        rels = [full_release('0.1.9', 10), full_release('0.1.10', 20), full_release('0.1.2', 30)]
+        up = updater.pick_update(rels, '0.1.2', 'q8_0')
+        self.assertEqual(up.version, '0.1.10')
+        self.assertEqual(up.msi['name'], 'WhisperWriter-zhTW-0.1.10-q8_0.msi')
+        self.assertEqual(up.sums['name'], 'SHA256SUMS.txt')
+
+    def test_ignores_models_release_drafts_and_other_tags(self):
+        rels = [release('models-r32', asset(1, 'ggml-breeze-turbo-r32-f16.bin'), asset(2, 'SHA256SUMS.txt')),
+                dict(full_release('0.9.0', 40), draft=True),
+                dict(full_release('0.8.0', 50), tag_name='v0.8.0'),
+                full_release('0.1.3', 60)]
+        self.assertEqual(updater.pick_update(rels, '0.1.2', 'q8_0').version, '0.1.3')
+
+    def test_up_to_date_and_older(self):
+        rels = [full_release('0.1.2'), full_release('0.1.1', 200)]
+        self.assertIsNone(updater.pick_update(rels, '0.1.2', 'q8_0'))
+        self.assertIsNone(updater.pick_update(rels, '0.2.0', 'q8_0'))
+        self.assertIsNone(updater.pick_update([], '0.1.2', 'q8_0'))
+
+    def test_variant_must_match_the_installed_one(self):
+        rels = [full_release('0.1.4', 10, variants=('q8_0',)), full_release('0.1.3', 20)]
+        self.assertEqual(updater.pick_update(rels, '0.1.2', 'f16').version, '0.1.3',
+                         '0.1.4 has no f16 MSI, so an f16 install is offered 0.1.3')
+        self.assertEqual(updater.pick_update(rels, '0.1.2', 'f16').msi['name'],
+                         'WhisperWriter-zhTW-0.1.3-f16.msi')
+        self.assertEqual(updater.pick_update(rels, '0.1.2', 'q8_0').version, '0.1.4')
+        self.assertIsNone(updater.pick_update(rels, '0.1.2', 'unknown'))
+
+    def test_release_without_sums_or_still_uploading_is_skipped(self):
+        no_sums = release('win-v0.1.5', asset(1, updater.msi_asset_name('0.1.5', 'q8_0')))
+        uploading = release('win-v0.1.6', asset(2, updater.msi_asset_name('0.1.6', 'q8_0'), state='starter'),
+                            asset(3, 'SHA256SUMS.txt'))
+        rels = [no_sums, uploading, full_release('0.1.3')]
+        self.assertEqual(updater.pick_update(rels, '0.1.2', 'q8_0').version, '0.1.3')
+
+    def test_unparseable_installed_version(self):
+        self.assertIsNone(updater.pick_update([full_release('0.1.3')], 'dev', 'q8_0'))
+
+
+class Checksums(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = os.path.join(self.tmp.name, 'a.msi')
+        with open(self.path, 'wb') as f:
+            f.write(b'msi bytes')
+        self.digest = hashlib.sha256(b'msi bytes').hexdigest()
+
+    def test_match(self):
+        sums = f'{self.digest.upper()}  a.msi\n00  other.msi\n'
+        self.assertEqual(updater.verify_sha256(self.path, sums, 'a.msi'), self.digest)
+
+    def test_star_form(self):
+        self.assertEqual(updater.verify_sha256(self.path, f'{self.digest} *a.msi', 'a.msi'), self.digest)
+
+    def test_mismatch_and_missing(self):
+        with self.assertRaises(updater.UpdateError):
+            updater.verify_sha256(self.path, f'{"0" * 64}  a.msi', 'a.msi')
+        with self.assertRaises(updater.UpdateError):
+            updater.verify_sha256(self.path, f'{self.digest}  b.msi', 'a.msi')
+
+    def test_same_parser_as_ci(self):
+        import ci
+        text = 'AB  a.bin\ncd *b.bin\n\n# comment\n'
+        self.assertEqual(updater.parse_sums(text), ci.parse_sums(text))
+
+
+class RedirectHeaders(unittest.TestCase):
+    H = {'Authorization': 'Bearer x', 'Accept': 'application/octet-stream', 'User-Agent': 'u'}
+
+    def test_leaving_api_github_drops_authorization(self):
+        for target in ('https://objects.githubusercontent.com/github-production-release-asset/1?sig=x',
+                       'https://release-assets.githubusercontent.com/x',
+                       'https://api.github.com.evil.example/x',
+                       'http://api.github.com/x',        # downgrade to http
+                       'https://localhost/x'):
+            got = updater.redirect_headers('https://api.github.com/repos/x/y/releases/assets/1', target, self.H)
+            self.assertNotIn('Authorization', got, target)
+            self.assertEqual(got['Accept'], 'application/octet-stream', 'other headers kept')
+
+    def test_staying_on_api_github_keeps_it(self):
+        got = updater.redirect_headers('https://api.github.com/a', 'https://API.github.com/b', self.H)
+        self.assertEqual(got['Authorization'], 'Bearer x')
+
+
+# --- a local stand-in for api.github.com -----------------------------------------------------
+
+class FakeGitHub:
+    """
+    127.0.0.1: /repos/<repo>/releases and /releases/assets/<id> (302 to `localhost`, a
+    different host name, like GitHub's redirect to its object storage). Records the
+    Authorization header every request arrived with.
+    """
+
+    def __init__(self, msi_bytes=b'M' * 3000, list_status=200):
+        self.msi = msi_bytes
+        self.list_status = list_status
+        self.seen = []            # (host:port, path, Authorization or None)
+        outer = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                outer.seen.append((self.headers.get('Host'), self.path, self.headers.get('Authorization')))
+                outer.route(self)
+
+        self.api = http.server.HTTPServer(('127.0.0.1', 0), H)
+        self.storage = http.server.HTTPServer(('127.0.0.1', 0), H)
+        for s in (self.api, self.storage):
+            threading.Thread(target=s.serve_forever, daemon=True).start()
+        self.base = f'http://127.0.0.1:{self.api.server_address[1]}'
+        self.sums = f'{hashlib.sha256(self.msi).hexdigest()}  WhisperWriter-zhTW-0.1.3-q8_0.msi\n'.encode()
+        self.releases = [
+            release('models-r32', asset(1, 'ggml-breeze-turbo-r32-q8_0.bin')),
+            release('win-v0.1.3', asset(11, 'WhisperWriter-zhTW-0.1.3-q8_0.msi', len(self.msi)),
+                    asset(12, 'WhisperWriter-zhTW-0.1.3-f16.msi', 99), asset(13, 'SHA256SUMS.txt', len(self.sums))),
+            full_release('0.1.2', 20),
+        ]
+
+    def close(self):
+        for s in (self.api, self.storage):
+            s.shutdown()
+            s.server_close()
+
+    def route(self, h):
+        path = h.path
+        if path.startswith('/repos/iblislin/whisper-nib/releases?'):
+            if self.list_status != 200:
+                h.send_response(self.list_status)
+                h.end_headers()
+                h.wfile.write(b'{"message": "Bad credentials"}')
+                return
+            self._send(h, json.dumps(self.releases).encode(), 'application/json')
+        elif path.startswith('/repos/iblislin/whisper-nib/releases/assets/'):
+            aid = path.rsplit('/', 1)[1]
+            h.send_response(302)
+            h.send_header('Location', f'http://localhost:{self.storage.server_address[1]}/blob/{aid}?sig=abc')
+            h.end_headers()
+        elif path.startswith('/blob/11'):
+            self._send(h, self.msi, 'application/octet-stream')
+        elif path.startswith('/blob/13'):
+            self._send(h, self.sums, 'application/octet-stream')
+        else:
+            h.send_response(404)
+            h.end_headers()
+
+    @staticmethod
+    def _send(h, body, ctype):
+        h.send_response(200)
+        h.send_header('Content-Type', ctype)
+        h.send_header('Content-Length', str(len(body)))
+        h.end_headers()
+        h.wfile.write(body)
+
+
+class AgainstFakeGitHub(unittest.TestCase):
+    def setUp(self):
+        self.gh = FakeGitHub()
+        self.addCleanup(self.gh.close)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dest = os.path.join(self.tmp.name, 'updates')
+        self.logged = []
+        self.upd = updater.Updater(SENTINEL, '0.1.2', 'q8_0', log=self.logged.append, api_base=self.gh.base)
+
+    def plenty_of_disk(self, _):
+        return SimpleNamespace(free=10 ** 12)
+
+    def test_check_picks_0_1_3(self):
+        update, tags = self.upd.check()
+        self.assertEqual(update.version, '0.1.3')
+        self.assertEqual(tags, ['win-v0.1.3', 'win-v0.1.2'])
+        self.assertEqual(self.gh.seen[0][2], f'Bearer {SENTINEL}', 'control: the API request carries the token')
+
+    def test_download_redirect_strips_token_and_verifies(self):
+        update, _ = self.upd.check()
+        os.makedirs(self.dest)
+        for old in ('WhisperWriter-zhTW-0.1.1-q8_0.msi', 'x.msi.part', 'keep.txt'):
+            with open(os.path.join(self.dest, old), 'wb') as f:
+                f.write(b'old')
+        progress = []
+        path = self.upd.download(update, self.dest, progress=lambda d, t: progress.append((d, t)),
+                                 disk_usage=self.plenty_of_disk)
+        with open(path, 'rb') as f:
+            self.assertEqual(f.read(), self.gh.msi)
+        self.assertEqual(sorted(os.listdir(self.dest)), ['WhisperWriter-zhTW-0.1.3-q8_0.msi', 'keep.txt'],
+                         'only the newest MSI is kept')
+        self.assertEqual(progress[-1], (len(self.gh.msi), len(self.gh.msi)))
+        api_port = str(self.gh.api.server_address[1])
+        asset_reqs = [s for s in self.gh.seen if '/releases/assets/' in s[1]]
+        blob_reqs = [s for s in self.gh.seen if s[1].startswith('/blob/')]
+        self.assertEqual(len(asset_reqs), 2)
+        self.assertEqual(len(blob_reqs), 2)
+        for host, _, auth in asset_reqs:
+            self.assertTrue(host.endswith(api_port))
+            self.assertEqual(auth, f'Bearer {SENTINEL}')
+        for host, _, auth in blob_reqs:
+            self.assertTrue(host.startswith('localhost:'))
+            self.assertIsNone(auth, 'the redirect target never sees the token')
+
+    def test_plain_urllib_would_have_leaked_it(self):
+        """The reason open_url follows redirects itself (measured, not assumed)."""
+        import urllib.request
+        req = urllib.request.Request(f'{self.gh.base}/repos/iblislin/whisper-nib/releases/assets/13',
+                                     headers={'Authorization': f'Bearer {SENTINEL}'})
+        urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=10).read()
+        self.assertEqual(self.gh.seen[-1][2], f'Bearer {SENTINEL}')
+
+    def test_checksum_mismatch_leaves_nothing(self):
+        self.gh.sums = f'{"0" * 64}  WhisperWriter-zhTW-0.1.3-q8_0.msi\n'.encode()
+        update, _ = self.upd.check()
+        with self.assertRaises(updater.UpdateError):
+            self.upd.download(update, self.dest, disk_usage=self.plenty_of_disk)
+        self.assertEqual(os.listdir(self.dest), [])
+
+    def test_cancel_leaves_nothing(self):
+        update, _ = self.upd.check()
+        cancel = threading.Event()
+        cancel.set()
+        with self.assertRaises(updater.Cancelled):
+            self.upd.download(update, self.dest, cancel=cancel, disk_usage=self.plenty_of_disk)
+        self.assertEqual(os.listdir(self.dest), [])
+
+    def test_cancel_mid_download(self):
+        self.gh.msi = b'M' * (3 * updater.CHUNK)
+        self.gh.releases[1]['assets'][0]['size'] = len(self.gh.msi)
+        self.gh.sums = f'{hashlib.sha256(self.gh.msi).hexdigest()}  WhisperWriter-zhTW-0.1.3-q8_0.msi\n'.encode()
+        update, _ = self.upd.check()
+        cancel = threading.Event()
+        with self.assertRaises(updater.Cancelled):
+            self.upd.download(update, self.dest, cancel=cancel, disk_usage=self.plenty_of_disk,
+                              progress=lambda d, t: cancel.set())
+        self.assertEqual(os.listdir(self.dest), [])
+
+    def test_not_enough_disk_downloads_nothing(self):
+        update, _ = self.upd.check()
+        n = len(self.gh.seen)
+        with self.assertRaises(updater.UpdateError) as cm:
+            self.upd.download(update, self.dest, disk_usage=lambda _: SimpleNamespace(free=1000))
+        self.assertIn('磁碟空間不足', str(cm.exception))
+        self.assertEqual(len(self.gh.seen), n, 'no request after the disk check failed')
+
+    def test_http_error_is_reported_without_the_token(self):
+        self.gh.list_status = 401
+        with self.assertRaises(updater.UpdateError) as cm:
+            self.upd.check()
+        self.assertIn('401', str(cm.exception))
+        self.assertNotIn(SENTINEL, str(cm.exception))
+
+    def test_token_never_logged(self):
+        """Every path, success and failure, with stdout/stderr captured as well."""
+        out = io.StringIO()
+        errors = []
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            upd = updater.Updater(SENTINEL, '0.1.2', 'q8_0', api_base=self.gh.base)   # log=print
+            update, _ = upd.check()
+            upd.download(update, self.dest, disk_usage=self.plenty_of_disk)
+            print(repr(upd), repr(update))
+            self.gh.list_status = 401
+            try:
+                upd.check()
+            except updater.UpdateError as e:
+                errors.append(str(e))
+            dead = updater.Updater(SENTINEL, '0.1.2', 'q8_0', api_base='http://127.0.0.1:9')
+            try:
+                dead.check()
+            except updater.UpdateError as e:
+                errors.append(str(e))
+            done = threading.Event()
+            updater.Worker(lambda: 1 / 0, lambda r, e: (errors.append(str(e)), done.set())).start()
+            done.wait(5)
+        text = out.getvalue() + '\n'.join(errors)
+        self.assertIn('updater: checking', text, 'control: the log was captured')
+        self.assertEqual(len(errors), 3)
+        self.assertNotIn(SENTINEL, text)
+
+
+# --- availability, build facts ---------------------------------------------------------------
+
+class Availability(unittest.TestCase):
+    def test_reasons(self):
+        info = {'version': '0.1.3'}
+        self.assertEqual(updater.availability(False, 't', info, 'q8_0'), (False, 'not a frozen build'))
+        self.assertEqual(updater.availability(True, None, info, 'q8_0'), (False, 'update token absent'))
+        self.assertEqual(updater.availability(True, '', info, 'q8_0'), (False, 'update token absent'))
+        self.assertEqual(updater.availability(True, 't', {}, 'q8_0'), (False, 'build version unknown'))
+        self.assertEqual(updater.availability(True, 't', info, None), (False, 'installed variant unknown'))
+        self.assertEqual(updater.availability(True, 't', info, 'f16'), (True, 'enabled'))
+
+    def make_bundle(self, token):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        internal = os.path.join(tmp.name, '_internal')
+        os.makedirs(os.path.join(tmp.name, 'models'))
+        os.makedirs(internal)
+        with open(os.path.join(internal, 'build-info.json'), 'w', encoding='utf-8') as f:
+            json.dump({'version': '0.1.3', 'commit': 'abc'}, f)
+        with open(os.path.join(tmp.name, 'models', 'variant.txt'), 'w', encoding='utf-8') as f:
+            f.write('f16\n')
+        if token is not None:
+            with open(os.path.join(internal, 'update-token'), 'w', encoding='utf-8') as f:
+                f.write(token + '\n')
+        return tmp.name, internal
+
+    def from_env(self, token):
+        install, internal = self.make_bundle(token)
+        logged = []
+        with mock.patch('app_paths.bundle_dir', return_value=internal), \
+                mock.patch('app_paths.install_dir', return_value=install):
+            upd, reason = updater.from_environment(log=logged.append, frozen=True)
+            state = updater.token_state(frozen=True)
+        return upd, reason, logged, state
+
+    def test_absent_token_disables_with_the_log_line(self):
+        upd, reason, logged, state = self.from_env(None)
+        self.assertIsNone(upd)
+        self.assertEqual(reason, 'update token absent')
+        self.assertEqual(logged, ['updater: disabled (update token absent)'])
+        self.assertEqual(state, 'absent')
+
+    def test_present_token(self):
+        upd, reason, logged, state = self.from_env(SENTINEL)
+        self.assertIsNotNone(upd)
+        self.assertEqual((upd.installed, upd.variant), ('0.1.3', 'f16'))
+        self.assertEqual(state, 'present')
+        self.assertNotIn(SENTINEL, '\n'.join(logged) + repr(upd))
+
+    def test_not_frozen(self):
+        upd, reason = updater.from_environment(log=lambda m: None, frozen=False)
+        self.assertEqual((upd, reason), (None, 'not a frozen build'))
+
+    def test_updates_dir(self):
+        self.assertEqual(updater.updates_dir({'LOCALAPPDATA': r'C:\Users\u\AppData\Local'}),
+                         os.path.join(r'C:\Users\u\AppData\Local', 'WhisperWriter', 'updates'))
+
+
+# --- the install helper ----------------------------------------------------------------------
+
+class Helper(unittest.TestCase):
+    MSI = r"C:\Users\O'Brien Lin\AppData\Local\WhisperWriter\updates\WhisperWriter-zhTW-0.1.3-q8_0.msi"
+    EXE = r"C:\Users\O'Brien Lin\AppData\Local\Programs\WhisperWriter-zhTW\WhisperWriter.exe"
+
+    def script(self):
+        return updater.helper_script(self.MSI, 4242, self.EXE, '0.1.3', log_path=r'C:\L\updater.log',
+                                     msi_log_path=r'C:\L\msiexec-update.log', result_path=r'C:\U\last-update.json')
+
+    def test_script(self):
+        s = self.script()
+        self.assertIn('Wait-Process -Id 4242 -Timeout 120', s)
+        # msiexec arguments: one string, paths in double quotes, per-user passive install
+        self.assertIn(r"""-ArgumentList '/i "C:\Users\O''Brien Lin\AppData\Local\WhisperWriter\updates\WhisperWriter-zhTW-0.1.3-q8_0.msi" /passive /norestart /l*v "C:\L\msiexec-update.log"'""", s)
+        self.assertIn('-FilePath msiexec.exe', s)
+        self.assertIn('-Wait -PassThru', s)
+        self.assertIn(r"Set-Content -LiteralPath 'C:\U\last-update.json'", s)
+        self.assertIn(r"Start-Process -FilePath 'C:\Users\O''Brien Lin\AppData\Local\Programs\WhisperWriter-zhTW\WhisperWriter.exe'", s)
+        # the relaunch is skipped when the app never exited
+        self.assertLess(s.index('if ($code -ne -1)'), s.index('Start-Process -FilePath \'C:'))
+        self.assertNotIn('/qn', s)
+
+    def test_command_round_trips(self):
+        cmd = updater.helper_command(self.script())
+        self.assertEqual(cmd[:-1], ['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy',
+                                    'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand'])
+        self.assertEqual(base64.b64decode(cmd[-1]).decode('utf-16-le'), self.script())
+
+    def test_ps_quote(self):
+        self.assertEqual(updater.ps_quote("a'b"), "'a''b'")
+
+    def test_launch_falls_back_without_breakaway(self):
+        calls = []
+
+        def popen(cmd, creationflags, **kw):
+            calls.append(creationflags)
+            if creationflags & 0x01000000:
+                raise PermissionError('access denied')
+            return SimpleNamespace(pid=7, cmd=cmd)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            proc = updater.launch_helper(os.path.join(tmp, 'a.msi'), '0.1.3', pid=1, exe=self.EXE,
+                                         log_dir=tmp, popen=popen)
+        self.assertEqual(proc.pid, 7)
+        self.assertEqual(len(calls), 2)
+        self.assertFalse(calls[1] & 0x01000000)
+        script = base64.b64decode(proc.cmd[-1]).decode('utf-16-le')
+        self.assertIn('Wait-Process -Id 1 ', script)
+        self.assertNotIn(SENTINEL, script)
+
+    def test_results(self):
+        self.assertEqual(updater.describe_result({'exit_code': 0, 'version': '0.1.3'}), (True, '已更新到 0.1.3。'))
+        self.assertTrue(updater.describe_result({'exit_code': 3010, 'version': '0.1.3'})[0])
+        ok, msg = updater.describe_result({'exit_code': 1603, 'version': '0.1.3'})
+        self.assertFalse(ok)
+        self.assertIn('1603', msg)
+        self.assertFalse(updater.describe_result({'exit_code': 1602, 'version': '0.1.3'})[0])
+        self.assertFalse(updater.describe_result({'exit_code': -1, 'version': '0.1.3'})[0])
+
+    def test_take_last_result_reads_bom_and_removes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, updater.RESULT_FILE)
+            with open(path, 'w', encoding='utf-8-sig') as f:   # PowerShell 5.1 writes a BOM
+                f.write('{"version": "0.1.3", "exit_code": 0}')
+            self.assertEqual(updater.take_last_result(tmp), {'version': '0.1.3', 'exit_code': 0})
+            self.assertFalse(os.path.exists(path))
+            self.assertIsNone(updater.take_last_result(tmp))
+
+
+# --- CI steps --------------------------------------------------------------------------------
+
+class CiSteps(unittest.TestCase):
+    def setUp(self):
+        import ci
+        self.ci = ci
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def run_ci(self, *argv):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.ci.main(list(argv))
+
+    def test_build_info(self):
+        out = os.path.join(self.tmp.name, 'cfg', 'build-info.json')
+        self.run_ci('build-info', '--version', '0.1.3', '--commit', 'abc', '--out', out)
+        self.assertEqual(updater.load_build_info(os.path.dirname(out)), {'version': '0.1.3', 'commit': 'abc'})
+        with self.assertRaises(SystemExit):
+            self.run_ci('build-info', '--version', 'v0.1.3', '--commit', 'abc', '--out', out)
+
+    def check(self, rep, expect):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return self.ci.check_update_report(rep, expect)
+
+    def test_update_report_absent(self):
+        rep = {'enabled': False, 'reason': 'update token absent', 'token': 'absent', 'result': 'disabled',
+               'log': ['updater: disabled (update token absent)']}
+        self.assertEqual(self.check(rep, 'absent'), 'updater disabled: update token absent')
+        with self.assertRaises(SystemExit):
+            self.check(rep, 'present')
+        with self.assertRaises(SystemExit):
+            self.check(dict(rep, log=[]), 'absent')
+
+    def test_update_report_present(self):
+        rep = {'enabled': True, 'reason': 'enabled', 'token': 'present', 'installed': '0.0.9', 'variant': 'q8_0',
+               'result': 'update available', 'chosen': '0.1.2', 'asset': 'WhisperWriter-zhTW-0.1.2-q8_0.msi',
+               'size': 902215057, 'sums_asset': 'SHA256SUMS.txt', 'log': []}
+        self.assertIn('newer 0.1.2', self.check(rep, 'present'))
+        self.assertIn('up to date', self.check(dict(rep, result='up to date'), 'present'))
+        with self.assertRaises(SystemExit):
+            self.check(dict(rep, result='error', error='GitHub 回應 HTTP 401 Unauthorized'), 'present')
+
+    def test_files_containing(self):
+        d = os.path.join(self.tmp.name, 'logs')
+        os.makedirs(d)
+        for name, data in (('clean.log', b'nothing here'), ('dirty.log', f'Bearer {SENTINEL}'.encode()),
+                           ('wide.log', SENTINEL.encode('utf-16-le'))):
+            with open(os.path.join(d, name), 'wb') as f:
+                f.write(data)
+        hits = sorted(os.path.basename(p) for p in self.ci.files_containing(SENTINEL, [d]))
+        self.assertEqual(hits, ['dirty.log', 'wide.log'])
+
+    def test_selftest_report_fields(self):
+        base = {'status': 0, 'backend': 'whispercpp', 'use_api': False, 'post_chars': 5, 'frozen': True,
+                'server_in_job': True, 'server_in_job_checked': True, 'vendor': 'cpu', 'load_s': 1,
+                'transcribe_s': 1, 'server_log': os.path.join(self.tmp.name, 'w.log'),
+                'version': '0.0.9', 'update_token': 'absent'}
+        with open(base['server_log'], 'w', encoding='utf-8') as f:
+            f.write('server | x\napp    | y\n')
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.ci.check_selftest_report(dict(base), version='0.0.9', update_token='absent')
+            with self.assertRaises(SystemExit):
+                self.ci.check_selftest_report(dict(base), update_token='present')
+            with self.assertRaises(SystemExit):
+                self.ci.check_selftest_report(dict(base), version='0.1.3')
+            with self.assertRaises(SystemExit):
+                self.ci.check_selftest_report(dict(base, update_token=SENTINEL))
+
+    def test_workflow_maps_the_secret_only_where_needed(self):
+        with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
+            text = f.read()
+        self.assertEqual(text.count('${{ secrets.WW_UPDATE_TOKEN }}'), 2, 'freeze step + dry-run leak scan')
+        self.assertNotIn('Write-Host $env:WW_UPDATE_TOKEN', text)
+        self.assertIn("--expect-token $env:TOKEN_STATE", text)
+
+
+# --- tray controller -------------------------------------------------------------------------
+
+class Controller(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PyQt5.QtWidgets import QApplication
+        cls.qapp = QApplication.instance() or QApplication([])
+
+    def make(self, upd=True, auto_check=True):
+        from PyQt5.QtWidgets import QMenu
+        import update_ui
+        self.notes = []
+        self.quits = []
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        u = SimpleNamespace(installed='0.1.2', check=lambda: (None, [])) if upd else None
+        ctl = update_ui.UpdateController(lambda t, m: self.notes.append(m), lambda: self.quits.append(1),
+                                         auto_check=auto_check, upd=u,
+                                         reason='' if upd else 'update token absent',
+                                         updates_dir=self.tmp.name)
+        self.menu = QMenu()
+        ctl.add_actions(self.menu, self.menu)
+        return ctl
+
+    def update(self):
+        return updater.pick_update([full_release('0.1.3')], '0.1.2', 'q8_0')
+
+    def test_new_version_notifies_once_and_shows_the_item(self):
+        ctl = self.make()
+        self.assertFalse(ctl.update_action.isVisible())
+        ctl.on_check_finished(self.update(), None, False)
+        self.assertTrue(ctl.update_action.isVisible())
+        self.assertEqual(ctl.update_action.text(), '更新到 0.1.3…')
+        self.assertEqual(len(self.notes), 1)
+        self.assertIn('有新版本 0.1.3 可以更新', self.notes[0])
+        ctl.on_check_finished(self.update(), None, False)
+        self.assertEqual(len(self.notes), 1, 'the 24-hour check does not repeat it')
+        self.assertEqual(self.quits, [], 'nothing downloads or quits by itself')
+
+    def test_up_to_date_silent_unless_manual(self):
+        ctl = self.make()
+        ctl.on_check_finished(None, None, False)
+        self.assertEqual(self.notes, [])
+        ctl.on_check_finished(None, None, True)
+        self.assertEqual(self.notes, ['目前的 0.1.2 已是最新版本。'])
+
+    def test_errors_notify_only_when_manual(self):
+        ctl = self.make()
+        with contextlib.redirect_stdout(io.StringIO()):
+            ctl.on_check_finished(None, updater.UpdateError('無法連線到 GitHub'), False)
+            self.assertEqual(self.notes, [])
+            ctl.on_check_finished(None, updater.UpdateError('無法連線到 GitHub'), True)
+        self.assertIn('檢查更新失敗', self.notes[0])
+
+    def test_disabled_build(self):
+        ctl = self.make(upd=False)
+        self.assertFalse(ctl.check_action.isEnabled())
+        self.assertIn('update token absent', ctl.check_action.toolTip())
+        ctl.check(manual=True)
+        self.assertIn('無法自動更新', self.notes[0])
+
+    def test_menu_items(self):
+        self.make()
+        self.assertEqual([a.text() for a in self.menu.actions()], ['檢查更新', ''])
+
+    def test_auto_check_off_schedules_nothing(self):
+        ctl = self.make(auto_check=False)
+        with contextlib.redirect_stdout(io.StringIO()):
+            ctl.start()
+        self.assertIsNone(ctl.timer)
+        ctl = self.make(auto_check=True)
+        ctl.start()
+        self.assertEqual(ctl.timer.interval(), 24 * 3600 * 1000)
+        ctl.timer.stop()
+
+    def test_declining_downloads_nothing(self):
+        from PyQt5.QtWidgets import QMessageBox
+        ctl = self.make()
+        ctl.on_check_finished(self.update(), None, False)
+        with mock.patch.object(QMessageBox, 'exec_', return_value=QMessageBox.No), \
+                mock.patch('updater.Worker') as worker, contextlib.redirect_stdout(io.StringIO()):
+            ctl.start_update()
+        worker.assert_not_called()
+        self.assertIsNone(ctl.cancel_event)
+
+    def test_download_failure_keeps_the_app(self):
+        ctl = self.make()
+        ctl.on_check_finished(self.update(), None, False)
+        with contextlib.redirect_stdout(io.StringIO()):
+            ctl.on_download_finished(None, updater.UpdateError('SHA-256 不符'))
+        self.assertIn('更新失敗', self.notes[-1])
+        self.assertEqual(self.quits, [])
+
+    def test_verified_download_launches_helper_then_quits(self):
+        ctl = self.make()
+        ctl.on_check_finished(self.update(), None, False)
+        with mock.patch('updater.launch_helper', return_value=SimpleNamespace(pid=9)) as launch, \
+                contextlib.redirect_stdout(io.StringIO()):
+            ctl.on_download_finished('/x/WhisperWriter-zhTW-0.1.3-q8_0.msi', None)
+        launch.assert_called_once_with('/x/WhisperWriter-zhTW-0.1.3-q8_0.msi', '0.1.3')
+        self.assertEqual(self.quits, [1])
+
+    def test_helper_launch_failure_does_not_quit(self):
+        ctl = self.make()
+        ctl.on_check_finished(self.update(), None, False)
+        with mock.patch('updater.launch_helper', side_effect=OSError('no powershell')), \
+                contextlib.redirect_stdout(io.StringIO()):
+            ctl.on_download_finished('/x/a.msi', None)
+        self.assertEqual(self.quits, [])
+        self.assertIn('無法啟動安裝程式', self.notes[-1])
+
+    def test_previous_result_reported_and_msi_removed(self):
+        ctl = self.make()
+        with open(os.path.join(self.tmp.name, updater.RESULT_FILE), 'w', encoding='utf-8') as f:
+            json.dump({'version': '0.1.3', 'exit_code': 0}, f)
+        with open(os.path.join(self.tmp.name, 'WhisperWriter-zhTW-0.1.3-q8_0.msi'), 'wb') as f:
+            f.write(b'x')
+        with contextlib.redirect_stdout(io.StringIO()):
+            ctl.report_last_result()
+        self.assertEqual(self.notes, ['已更新到 0.1.3。'])
+        self.assertEqual(os.listdir(self.tmp.name), [])
+
+
+class Wiring(unittest.TestCase):
+    def test_schema_default_on(self):
+        import yaml
+        with open(os.path.join(REPO, 'src', 'config_schema.yaml'), encoding='utf-8') as f:
+            schema = yaml.safe_load(f)
+        self.assertIs(schema['updates']['auto_check']['value'], True)
+
+    def test_spec_bundles_build_info_and_optional_token(self):
+        with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'), encoding='utf-8') as f:
+            spec = f.read()
+        self.assertIn("os.environ['WW_BUILD_INFO']", spec)
+        self.assertIn("os.environ.get('WW_UPDATE_TOKEN_FILE')", spec)
+        self.assertIn("'updater'", spec)
+        self.assertIn("'update_ui'", spec)
+
+    def test_source_run_has_no_updater(self):
+        import main
+        host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
+        with mock.patch('app_paths.is_frozen', return_value=False):
+            host.setup_updater()
+        self.assertIsNone(host.update_controller)
+
+
+if __name__ == '__main__':
+    unittest.main()
