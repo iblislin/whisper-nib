@@ -3,8 +3,8 @@ Intel integrated-GPU hardening of the whisper.cpp backend (0.1.2).
 
 Covers: which GPU whisper-server picked, read from its own start-up log; the
 whispercpp.flash_attn auto/on/off resolution and the -fa/-nfa flags it produces; the
-restart on the CPU after the server dies on a GPU; the Intel + q8_0 advice; and
-whisper-server.log (rotation, and no dictation text in it).
+restart on the CPU after the server dies on a GPU; that Intel + q8_0 raises no
+notification; and whisper-server.log (rotation, and no dictation text in it).
 
 Run:  QT_QPA_PLATFORM=offscreen \
           ~/venv/whisper-writer/bin/python -m unittest tests.test_whispercpp_intel
@@ -265,30 +265,19 @@ class CpuFallback(FakeServerCase):
             self.assertIn('/home/x/.config/WhisperWriter/logs', wcpp.cpu_fallback_message('/home/x/.config/WhisperWriter/logs'))
 
 
-class IntelQ8Notice(FakeServerCase):
-    def test_once_per_session_and_held_until_a_tray_exists(self):
+class NoQuantRecommendation(FakeServerCase):
+    """0.1.4: q8_0 works on Iris Xe (whisper.cpp #3047 is fixed in v1.9.6), so no f16 advice."""
+
+    def test_intel_with_q8_0_raises_no_notification(self):
         b = self.backend(prompt_tokens=7, ftype=7, **using(INTEL_VK_WINDOWS))
-        self.assertEqual(b.pending_notices, [(wcpp.INTEL_Q8_TITLE, wcpp.INTEL_Q8_MESSAGE)],
-                         'raised while loading, before the app has a tray icon')
+        self.assertEqual((b.vendor, b.server.device_log.ftype), ('intel', 7), 'the Intel + q8_0 case')
+        self.assertEqual(b.pending_notices, [])
         seen = []
         b.set_notifier(lambda *n: seen.append(n))
-        self.assertEqual(seen, [(wcpp.INTEL_Q8_TITLE, wcpp.INTEL_Q8_MESSAGE)])
-        self.assertEqual(b.pending_notices, [])
-        b.update_options(dict(b.opts, threads=2))     # restart: same session, no repeat
+        b.update_options(dict(b.opts, threads=2))     # a restart must not raise one either
         b.transcribe(SILENCE)
-        self.assertEqual(len(seen), 1)
-
-    def test_not_for_f16_or_other_vendors(self):
-        for kw in (dict(ftype=1, **using(INTEL_VK_WINDOWS)), dict(ftype=7, **using(AMD_VK_WINDOWS)),
-                   dict(ftype=7, **using(NVIDIA_VK))):
-            with self.subTest(kw=kw):
-                b = self.backend(prompt_tokens=7, **kw)
-                self.assertEqual(b.pending_notices, [])
-                b.close()
-
-    def test_message_is_zh_tw_and_names_f16(self):
-        self.assertIn('f16', wcpp.INTEL_Q8_MESSAGE)
-        self.assertIn('Intel', wcpp.INTEL_Q8_MESSAGE)
+        self.assertEqual(seen, [])
+        self.assertFalse(hasattr(wcpp, 'INTEL_Q8_MESSAGE'))
 
 
 class ServerLogFile(FakeServerCase):

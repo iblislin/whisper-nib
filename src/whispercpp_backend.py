@@ -121,10 +121,6 @@ _TEXT_PRINTING_FLAGS = ('-pr', '--print-realtime')
 NOTICE_TITLE = 'WhisperWriter'
 FAILED_TITLE = '轉寫失敗'
 WINDOWS_LOG_DIR_SHOWN = '%APPDATA%\\WhisperWriter\\logs'
-INTEL_Q8_TITLE = '建議改用 f16 版本'
-INTEL_Q8_MESSAGE = ('偵測到 Intel 內建顯示晶片，而目前安裝的是 q8_0 版本；'
-                    '已知 q8_0 模型在部分 Intel 內建顯示晶片上會轉寫出亂碼（同一台電腦用 f16 正常），'
-                    '建議改裝 f16 版本的安裝檔（WhisperWriter-zhTW-…-f16.msi）。')
 
 
 class WhisperCppError(RuntimeError):
@@ -822,7 +818,6 @@ class WhisperCppBackend:
         self.device_name = None
         self.vendor = None
         self.flash_attn = None
-        self._intel_q8_noticed = False
         try:
             self._start()
         except BaseException as e:
@@ -920,10 +915,6 @@ class WhisperCppBackend:
                       'whisper.cpp keeps only the LAST tokens.')
         self._event(f'server ready on port {server.port}; prompt {self.prompt_tokens} tokens, max_context '
                     f"{max_context_for(self.opts['hotwords'], self.prompt_tokens)}, vad {self.opts['vad']}")
-        if (vendor == 'intel' and not self._intel_q8_noticed
-                and model_is_q8_0(self.opts['model_path'], server.device_log.ftype)):
-            self._intel_q8_noticed = True
-            self._notice(INTEL_Q8_TITLE, INTEL_Q8_MESSAGE)
 
     def update_options(self, opts):
         """Adopt new per-request options (language, hotwords, ...); server flags need a restart."""

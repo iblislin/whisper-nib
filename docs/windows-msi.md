@@ -71,7 +71,7 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 細節在 `docs/whispercpp-backend.md`「Intel 內建顯示晶片」。對 MSI 版的影響：
 
 - 設定 `model_options.whispercpp.flash_attn: auto | on | off`（預設 `auto`，Intel 上傳 `-nfa`）；設定視窗 whispercpp 區段可以選。新的 `default-config.yaml` 明寫 `flash_attn: auto`；從 0.1.1 升級時保留的舊 `config.yaml` 沒有這個鍵，用 schema 預設值（同樣是 `auto`）。
-- Intel ＋ q8_0 時跳一次通知建議改裝 f16 MSI。
+- 0.1.2 曾在 Intel ＋ q8_0 時跳通知建議改裝 f16；**0.1.4 已移除**：q8_0 與 f16 在 Intel Iris Xe 上都可以用（q8_0 已於 2026-12-03 在真機確認；whisper.cpp #3047 在 v1.9.6 之前就已修正）。萬一量化模型在某張顯示卡上轉寫出亂碼，文件上記載的緩解辦法是環境變數 `GGML_VK_DISABLE_INTEGER_DOT_PRODUCT=1`。
 - whisper-server 在 GPU 上掛掉時改用 CPU 重送並通知；之後這次執行都在 CPU。
 - 記錄檔 `%APPDATA%\WhisperWriter\logs\whisper-server.log`，系統匣「開啟記錄資料夾」。CI 的 selftest 檢查這個檔案存在、同時有 server 輸出與 backend 事件，並印出裝置與 flash attention 相關的行；`--selftest` 的 JSON 報告多了 `device_name`、`vendor`、`flash_attn`、`server_log`。
 - **沒有在 Iris Xe 上驗證過**：CI 沒有 GPU，這台開發機是 NVIDIA。

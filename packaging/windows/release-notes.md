@@ -2,6 +2,12 @@
 
 > 這是**未簽章的測試版**，也**還沒有在實際的 AMD 或 Intel 顯示晶片上測試過**（CI 只驗證了 CPU 路徑）。遇到問題請從系統匣選單選「**開啟記錄資料夾**」，把裡面的檔案（`%APPDATA%\WhisperWriter\logs`）傳回來。
 
+## 0.1.4 更新內容
+
+- 移除 Intel 顯示卡使用 q8_0 時建議改用 f16 的提醒；兩種模型在 Iris Xe 上都已確認可用。（0.1.2 的提醒依據的是 whisper.cpp 的舊問題 #3047，該問題在我們使用的版本之前就已修正；q8_0 已於 2026-12-03 在真的 Iris Xe 筆電上確認轉寫正確。）
+- 萬一某個量化模型在某張顯示卡上轉寫出亂碼：可以設定環境變數 `GGML_VK_DISABLE_INTEGER_DOT_PRODUCT=1` 當緩解辦法，並把 `logs` 資料夾傳回來。
+- 其餘行為與 0.1.3 相同（Intel 上自動關閉 flash attention、顯示晶片出錯時改用 CPU、記錄檔都沒變）。
+
 ## 0.1.3 更新內容：程式內更新
 
 - **從 0.1.2 或更早的版本：這一次請手動安裝 0.1.3**（直接執行新的 MSI，設定會保留）。舊版本沒有更新功能，所以不會收到通知。
@@ -12,7 +18,7 @@
 
 ## 0.1.2 更新內容：Intel 內建顯示晶片（Iris Xe 等）
 
-- **用 Intel 內建顯示晶片（例如筆電的 Iris Xe）的人，請裝 f16 版本**（`WhisperWriter-zhTW-@VERSION@-f16.msi`）。已知 q8_0 模型在部分 Intel 內建顯示晶片上會轉寫出亂碼，同一台電腦用 f16 正常（whisper.cpp #3047）。裝了 q8_0 的話，程式偵測到 Intel 顯示晶片時會跳一次通知提醒。
+- ~~用 Intel 內建顯示晶片的人請裝 f16 版本、並在 Intel ＋ q8_0 時跳通知~~：**0.1.4 已更正並移除**，q8_0 與 f16 在 Iris Xe 上都可以用（見上方 0.1.4）。
 - **Intel 顯示晶片上自動關閉 flash attention**：它是 Intel 顯示晶片上程式當掉（`vk::DeviceLostError`）的主要嫌疑，而且在這類晶片上反而比較慢（whisper.cpp #3537）。這個行為由設定 `model_options.whispercpp.flash_attn` 控制：`auto`（預設，Intel 關、其他開）、`on`、`off`；設定視窗的 whispercpp 區段也可以改。
 - **顯示晶片出錯時自動改用 CPU**：如果語音辨識程式在顯示晶片上當掉，程式會改用 CPU 重新轉寫剛才那段聽寫，並跳出通知「GPU 發生錯誤，已改用 CPU（較慢）。請把 %APPDATA%\WhisperWriter\logs 傳給開發者」。之後到程式重新開啟前都會用 CPU（比較慢）。CPU 也失敗的話會跳「轉寫失敗」通知。
 - **新的記錄檔**：`%APPDATA%\WhisperWriter\logs\whisper-server.log`（約 2 MB 換一個檔，最多保留三個），記錄用了哪一張顯示晶片、各種設定、每次轉寫的**字數**與時間，**不含轉寫出來的文字**。系統匣選單新增「**開啟記錄資料夾**」。
@@ -31,7 +37,7 @@
 | 檔案 | 模型 | 大小 | 說明 |
 |---|---|---|---|
 | `WhisperWriter-zhTW-@VERSION@-q8_0.msi` | breeze-turbo r3.2 q8_0 | @SIZE_q8_0@ | 檔案小、較快；AMD／NVIDIA 獨立顯示卡**建議先裝這個** |
-| `WhisperWriter-zhTW-@VERSION@-f16.msi` | breeze-turbo r3.2 f16 | @SIZE_f16@ | 準確度略好（在作者自己的 295 段聽寫上 CER 4.49% 對 5.01%），需要多約 0.7 GB 顯示記憶體；**Intel 內建顯示晶片請裝這個** |
+| `WhisperWriter-zhTW-@VERSION@-f16.msi` | breeze-turbo r3.2 f16 | @SIZE_f16@ | 準確度略好（在作者自己的 295 段聽寫上 CER 4.49% 對 5.01%），需要多約 0.7 GB 顯示記憶體 |
 
 **兩個只能擇一安裝**：它們是同一個產品的兩種模型版本，安裝其中一個會自動取代另一個（設定會保留）。
 
@@ -40,7 +46,7 @@
 ## 系統需求
 
 - Windows 10 或 11，64 位元。
-- 支援 Vulkan 的顯示卡與驅動程式：AMD、NVIDIA、Intel 皆可（例如 AMD Radeon RX 9070 XT、Intel Iris Xe）。驅動程式請用顯示卡廠商的最新版。Intel 內建顯示晶片請裝 f16 版本（見上方 0.1.2 更新內容）。
+- 支援 Vulkan 的顯示卡與驅動程式：AMD、NVIDIA、Intel 皆可（例如 AMD Radeon RX 9070 XT、Intel Iris Xe）。驅動程式請用顯示卡廠商的最新版。q8_0 與 f16 在 Intel Iris Xe 上都已確認可用。
 - 沒有可用的 Vulkan 顯示卡時會自動改用 CPU，可以用但**很慢**（一句話可能要數秒到數十秒）。
 - 麥克風。
 
@@ -87,7 +93,7 @@
 ## 已知限制
 
 - 沒有數位簽章（SmartScreen 會警告，見上方安裝步驟）。
-- 尚未在實際的 AMD 顯示卡或 Intel 內建顯示晶片上測試；Vulkan 路徑的速度與記憶體用量都還沒量過。Intel 上關閉 flash attention 是否真的避免當機、q8_0 是否真的出現亂碼，都要等實際使用回報。
+- 尚未在實際的 AMD 顯示卡上測試（Intel Iris Xe 只有同事的一台真機確認 q8_0 可用）；Vulkan 路徑的速度與記憶體用量都還沒量過。Intel 上關閉 flash attention 是否真的避免當機，要等實際使用回報（q8_0 已在真的 Iris Xe 筆電上確認轉寫正確）。
 - 如果在載入模型的階段（程式剛開啟時）顯示晶片就出錯，程式不會自動改用 CPU，會無法啟動；這時請把 `model_options.whispercpp.use_gpu` 改成 `false`，並傳回 `logs` 資料夾。CI 只在沒有顯示卡的雲端 Windows 上驗證了：安裝、CPU 轉寫、繁體轉換、程式結束時一併關閉 whisper-server。
 - CPU 模式很慢。
 - 介面多數是英文（沿用上游 WhisperWriter）。

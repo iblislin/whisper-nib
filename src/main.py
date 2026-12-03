@@ -148,8 +148,8 @@ class WhisperWriterApp(QObject):
         # Before the tray icon, which gets its 「檢查更新」 item from it.
         self.setup_updater()
         self.create_tray_icon()
-        # After the tray icon: notifications the backend raised while loading (e.g. the
-        # Intel + q8_0 advice) are held until there is a tray to show them.
+        # After the tray icon: notifications the backend raised while loading are held
+        # until there is a tray to show them.
         self.attach_backend_notices()
         # After the tray icon and the backend: the first check runs once both are up.
         if self.update_controller is not None:

@@ -135,7 +135,7 @@ cd ~/git/whisper-dictate-ios && ~/venv/whisper-dictate-ios/bin/python scripts/ev
 | 已知問題 | 來源 | 這一版的對策 |
 |---|---|---|
 | whisper.cpp v1.9.6 **預設開啟 flash attention**；在 Intel Xe-LP 上它是 `vk::DeviceLostError` 讓 server abort 的嫌疑，而且比較慢 | whisper.cpp #3537：`--no-flash-attn` 讓 4 台 Intel 機器穩定下來；Pager-dot/vid_translate PR #2：i7-1255U 上 FA 開 1197 ms、關 658 ms（約 1.8 倍） | `whispercpp.flash_attn: auto`（預設）在 Intel 上傳 `-nfa` |
-| turbo **q8_0** 在 Intel 內建顯示晶片上轉寫出亂碼，同一台機器 f16 正常 | whisper.cpp #3047（未解決，因久未更新而關閉） | Intel ＋ q8_0 時跳一次系統匣通知，建議改裝 f16 版 MSI |
+| turbo **q8_0** 在 Intel 內建顯示晶片上轉寫出亂碼，同一台機器 f16 正常（0.1.2 當時的疑慮） | whisper.cpp #3047；**0.1.4 更正**：那是 ggml 第一版 DP4A MMQ shader 的 bug（`cache_a_dm[TM]` 太小），已由 llama.cpp #12722／whisper.cpp `f82622180`（v1.7.6）修掉；我們固定的 v1.9.6 含此修正（`mul_mmq.comp:102` 是 `block_a_cache cache_a[WMITER * TM]`） | 0.1.2 加過「Intel ＋ q8_0 建議改用 f16」的通知，**0.1.4 已移除**（見下方「Intel ＋ q8_0」） |
 | ggml-vulkan 在裝置初始化之後**沒有 CPU fallback**：執行中 device lost 就整個行程 abort | 事前調查（2026-12-03） | server 在 GPU 上掛掉時，重啟一次改用 CPU 並重送這次聽寫 |
 | Xe-LP 沒有 cooperative matrix；Intel 已把 11～14 代移到 legacy 驅動分支（只修重大問題，2025-09-19 起） | 事前調查（2026-12-03） | 沒辦法修，只能靠上面三項降低風險 |
 
@@ -163,7 +163,7 @@ cd ~/git/whisper-dictate-ios && ~/venv/whisper-dictate-ios/bin/python scripts/ev
 | `auto`，把 NVIDIA 假裝成 Intel（測試用 patch `vendor_of`） | 第一次無，第二次 `-nfa` | 0 | 第一個 server 在裝置行出現後約 70 ms 被停掉，停在讀 hparams、還沒上傳權重（沒有 `Vulkan0 total size` 那行）；整個啟動 0.93 秒 |
 | `off` 中途 `kill` server | 重啟成 `-nfa -ng` | 0 | 同一段 jfk.wav 在 CPU 上重送成功（14.9 秒），發出一次通知 |
 
-這只證明旗標與重啟的管線正確；**Intel 上 `-nfa` 是否真的穩定、q8_0 是否真的亂碼，只有在 Iris Xe 上才能確認。**
+這只證明旗標與重啟的管線正確；**Intel 上 `-nfa` 是否真的穩定，只有在 Iris Xe 上才能確認。**（q8_0 是否亂碼這一點，已在 0.1.4 由真機確認沒有問題，見下方「Intel ＋ q8_0」。）
 
 ### 在 GPU 上掛掉時改用 CPU
 
@@ -171,9 +171,16 @@ ggml-vulkan 沒有 CPU fallback，device lost 會讓 whisper-server 整個結束
 
 沒有做的：**模型載入期間**在 GPU 上就 crash（server 根本沒啟動成功）不會改用 CPU，app 會像以前一樣啟動失敗；這時要手動把 `use_gpu` 改成 `false`。
 
-### Intel ＋ q8_0 的建議
+### Intel ＋ q8_0（0.1.4 更正）
 
-載入完成後，裝置是 Intel 且模型是 q8_0（依序看 server 的 `ftype = 7`、模型旁邊的 `variant.txt`、檔名）時，跳一次通知「建議改用 f16 版本」。每次執行最多一次（重啟 server 不會再跳）。通知在系統匣圖示建立之前就產生，所以先暫存，等系統匣建立好再送出（`set_notifier`）。
+**q8_0 與 f16 在 Intel Iris Xe 上都可以用。** 0.1.2 加過一個通知，在 Intel ＋ q8_0 時建議改裝 f16，依據是 whisper.cpp #3047（q8_0 在 Intel 內建顯示晶片上轉寫出亂碼）。後來查證：
+
+- #3047 是 ggml 第一版 DP4A MMQ shader 的 bug（`cache_a_dm[TM]` 陣列太小），由 llama.cpp #12722／whisper.cpp `f82622180`（v1.7.6）修掉；我們固定的 v1.9.6 含此修正（`ggml/src/ggml-vulkan/vulkan-shaders/mul_mmq.comp:102`：`block_a_cache cache_a[WMITER * TM];`）。
+- 2026-12-03，一位同事在真的 Iris Xe 筆電上確認 q8_0 轉寫正確。
+
+所以 0.1.4 移除了這個通知（連同「一次執行只提醒一次」的旗標與暫存通知路徑上的這一項）；測試改成斷言 Intel ＋ q8_0 **不會**產生任何通知。`flash_attn: auto`（Intel 上關閉）不變，它的理由是 #3537 的穩定性與速度，與這件事無關。
+
+萬一哪天某個量化模型在某張顯示卡上真的轉寫出亂碼，文件上記載的緩解辦法是環境變數 `GGML_VK_DISABLE_INTEGER_DOT_PRODUCT=1`（關掉 DP4A 整數點積路徑）。
 
 ### 記錄檔
 
