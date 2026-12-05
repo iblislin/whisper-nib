@@ -93,19 +93,50 @@ class IconRendering(unittest.TestCase):
         self.assertEqual(image, render_file('warning-circle-thin.svg', 24))
 
 
-class Logo(unittest.TestCase):
-    def test_logo_pixmap_renders_logo_small_at_the_device_pixel_ratio(self):
-        from PySide6.QtCore import Qt
-        from PySide6.QtGui import QImage, QPainter
-        from PySide6.QtSvg import QSvgRenderer
-        pm = icons.logo_pixmap(20, dpr=1.5)
-        self.assertEqual((pm.width(), pm.devicePixelRatio()), (30, 1.5))
-        expected = QImage(30, 30, QImage.Format_ARGB32_Premultiplied)
-        expected.fill(Qt.transparent)
-        painter = QPainter(expected)
-        QSvgRenderer(os.path.join(icons.app_paths.bundle_dir(), 'assets', 'logo', 'logo-small.svg')).render(painter)
-        painter.end()
-        self.assertEqual(pm.toImage().convertToFormat(QImage.Format_ARGB32_Premultiplied), expected)
+FG, HIGHLIGHT = '#A9A9A9', '#FFFFFF'
+
+
+def opaque_pixels(image):
+    return [(x, y, image.pixelColor(x, y)) for x in range(image.width()) for y in range(image.height())
+            if image.pixelColor(x, y).alpha() == 255]
+
+
+class EngravedLogo(unittest.TestCase):
+    """The logo glyph 'letterpressed' into a label: no blue square (user, 2026-12-06)."""
+
+    def image(self, px=64, dpr=1.0):
+        from PySide6.QtGui import QImage
+        pm = icons.engraved_logo_pixmap(px, dpr, FG, HIGHLIGHT)
+        return pm, pm.toImage().convertToFormat(QImage.Format_ARGB32)
+
+    def test_only_the_glyph_is_drawn_on_a_transparent_background(self):
+        _, image = self.image()
+        w, h = image.width(), image.height()
+        for x, y in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1), (w // 2, h // 8 * 0)):
+            self.assertEqual(image.pixelColor(x, y).alpha(), 0, (x, y))
+        inked = opaque_pixels(image)
+        self.assertGreater(len(inked), 50, 'control: the glyph was drawn')
+        # never blue: every pixel is a grey between the two colours (edges blend them)
+        self.assertTrue(all(c.red() == c.green() == c.blue() for _, _, c in inked))
+        self.assertIn('#a9a9a9', {c.name() for _, _, c in inked})
+
+    def test_a_highlight_edge_shows_below_the_glyph(self):
+        # the centre column runs down the stem and the nib's slit to the tip: its lowest inked
+        # pixel is the highlight, offset one device px below the grey glyph
+        _, image = self.image(64, 1.0)
+        x = image.width() // 2
+        inked = [y for y in range(image.height()) if image.pixelColor(x, y).alpha() > 128]
+        self.assertTrue(inked, 'control: the centre column has ink')
+        bottom = image.pixelColor(x, inked[-1])
+        # highlight: well above the glyph's 0xA9 (an antialiased tip blends it a little)
+        self.assertGreater(bottom.red(), 0xA9 + 40, bottom.name())
+        self.assertTrue(any(image.pixelColor(x, y).red() < 190 for y in inked), 'grey glyph above')
+
+    def test_size_and_offset_follow_the_device_pixel_ratio(self):
+        pm1, _ = self.image(35, 1.0)
+        pm15, _ = self.image(35, 1.5)
+        self.assertEqual((pm1.width(), pm1.devicePixelRatio()), (35, 1.0))
+        self.assertEqual((pm15.width(), pm15.devicePixelRatio()), (52, 1.5))   # round(52.5)
 
 
 class WithoutQtSvg(unittest.TestCase):

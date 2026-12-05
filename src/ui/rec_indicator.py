@@ -34,7 +34,14 @@ WHITE = BUTTON_TEXT_INVERTED    # label.css: a coloured label's text is #FFFFFF
 # label.css 2.5.0, the default `.ui.label`: background-color #E8E8E8, color rgba(0,0,0,.6)
 LABEL_BACKGROUND = '#E8E8E8'
 LABEL_TEXT = 'rgba(0, 0, 0, 0.6)'
-LOGO = 'logo'   # the app logo's small artwork, assets/logo/logo-small.svg
+# Transcribing shows the logo's glyph (assets/logo/logo.svg, Thin, no blue square) engraved
+# into the label: a white highlight one device px below, the glyph on top in ENGRAVE_INK laid
+# over the label colour (user, 2026-12-06, the "letterpress" option). The user's starting shade
+# #A9A9A9 (Semantic's disabled text rgba(0,0,0,.27) over #E8E8E8) was too faint for the ~1 px
+# Thin strokes at scale 1.0; ENGRAVE_INK is Semantic's site @lightTextColor rgba(0,0,0,.4),
+# #8B8B8B over the label, which reads clearly and still looks pressed in (compared 2026-12-06).
+LOGO = 'logo'
+ENGRAVE_INK = 'rgba(0, 0, 0, 0.4)'
 
 # Recording shows a plain filled dot painted with QPainter (user, 2026-12-05: not a glyph and
 # not Phosphor's Thin `record` ring), DOT_EM of the badge font across -- a WhisperWriter value,
@@ -76,6 +83,14 @@ def _rgba(css):
         r, g, b, a = (p.strip() for p in css[5:-1].split(','))
         return QColor(int(r), int(g), int(b), round(float(a) * 255))
     return QColor(css)
+
+
+def _over(fg_css, bg_css):
+    """The opaque colour of a (translucent) fg token laid over an opaque bg token."""
+    fg, bg = _rgba(fg_css), _rgba(bg_css)
+    a = fg.alphaF()
+    return QColor(*(round(f * a + b * (1 - a)) for f, b in
+                    ((fg.red(), bg.red()), (fg.green(), bg.green()), (fg.blue(), bg.blue()))))
 
 
 class RecIndicator(QWidget):
@@ -196,7 +211,8 @@ class RecIndicator(QWidget):
                 painter.setBrush(_rgba(self._icon_color))
                 painter.drawEllipse(QRectF(-radius, -radius, 2 * radius, 2 * radius))
             elif self._icon_name == LOGO:
-                pm = icons.logo_pixmap(size, self.devicePixelRatioF())
+                pm = icons.engraved_logo_pixmap(size, self.devicePixelRatioF(),
+                                                _over(ENGRAVE_INK, self._background), WHITE)
                 painter.drawPixmap(QRectF(-size / 2, -size / 2, size, size), pm, QRectF(pm.rect()))
             else:
                 pm = icons.pixmap(self._icon_name, size, _rgba(self._icon_color), self.devicePixelRatioF())

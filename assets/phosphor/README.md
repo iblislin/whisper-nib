@@ -16,7 +16,8 @@ from logical size x devicePixelRatio and renders the SVG at that ratio; new code
 | `warning-circle` | recording indicator: Error |
 
 (The indicator's Recording dot is painted with QPainter and its Transcribing icon is the app
-logo, `assets/logo/logo-small.svg`; neither is a Phosphor icon.)
+logo's glyph from `assets/logo/logo.svg`, engraved into the label by
+`icons.engraved_logo_pixmap`; neither is a Phosphor icon.)
 
 ## Rendered PNGs
 

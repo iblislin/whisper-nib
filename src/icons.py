@@ -60,12 +60,60 @@ def pixmap(name, logical_px, color=None, dpr=None):
     return _render(svg_path(name, weight_for(logical_px, dpr)), logical_px, color, dpr)
 
 
-def logo_pixmap(logical_px, dpr=None):
-    """The app logo's small artwork (assets/logo/logo-small.svg) for logical_px logical px."""
-    if dpr is None:
-        dpr = _application_dpr()
-    path = os.path.join(app_paths.bundle_dir(), 'assets', 'logo', 'logo-small.svg')
-    return _render(path, logical_px, None, dpr)
+def _logo_glyph_svg():
+    """assets/logo/logo.svg without its blue `background` path: the white Thin glyph alone."""
+    import re
+    path = os.path.join(app_paths.bundle_dir(), 'assets', 'logo', 'logo.svg')
+    with open(path, encoding='utf-8') as f:
+        source = f.read()
+    glyph, count = re.subn(r'<path\s+id="background".*?/>', '', source, flags=re.S)
+    if count != 1:
+        raise ValueError(f'{path}: expected one background path, found {count}')
+    return glyph.encode('utf-8')
+
+
+def engraved_logo_pixmap(logical_px, dpr, fg, highlight):
+    """The logo glyph 'letterpressed' into a surface, for logical_px logical px at dpr.
+
+    The glyph is drawn twice from the large artwork (logo.svg, Thin strokes, the user's choice
+    2026-12-06): once in `highlight`, max(1, round(dpr)) device px lower, then in `fg` on top,
+    so a light edge shows under every stroke as if pressed into the label. The background is
+    transparent (no blue square). QtSvg has no filters, hence the two passes. A colour is a
+    QColor or anything QColor() parses; pass opaque colours, or the highlight shows through.
+    """
+    from PySide6.QtCore import QByteArray, QPoint, Qt
+    from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
+    try:
+        from PySide6.QtSvg import QSvgRenderer
+    except ImportError:
+        _warn_no_qtsvg()
+        return QPixmap()
+    physical = max(1, round(logical_px * dpr))
+    renderer = QSvgRenderer(QByteArray(_logo_glyph_svg()))
+
+    def tinted(color):
+        image = QImage(physical, physical, QImage.Format_ARGB32_Premultiplied)
+        image.fill(Qt.transparent)
+        painter = QPainter(image)
+        try:
+            renderer.render(painter)
+            painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+            painter.fillRect(image.rect(), QColor(color))
+        finally:
+            painter.end()
+        return image
+
+    out = QImage(physical, physical, QImage.Format_ARGB32_Premultiplied)
+    out.fill(Qt.transparent)
+    painter = QPainter(out)
+    try:
+        painter.drawImage(QPoint(0, max(1, round(dpr))), tinted(highlight))
+        painter.drawImage(QPoint(0, 0), tinted(fg))
+    finally:
+        painter.end()
+    pm = QPixmap.fromImage(out)
+    pm.setDevicePixelRatio(dpr)
+    return pm
 
 
 def _render(path, logical_px, color, dpr):

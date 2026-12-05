@@ -106,6 +106,7 @@ class Tokens(unittest.TestCase):
     FOMANTIC = {
         '#DB2828', '#767676', '#2185D0', '#21BA45', '#F2711C',   # red grey blue green orange
         '#E8E8E8', 'rgba(0, 0, 0, 0.6)',                         # the default label
+        'rgba(0, 0, 0, 0.4)',                                    # site @lightTextColor
     }
 
     def test_every_colour_literal_is_from_the_fomantic_palette(self):
@@ -202,12 +203,17 @@ class LogoHiDpi(unittest.TestCase):
         badge = RecIndicator()
         self.addCleanup(badge.deleteLater)
         self.addCleanup(badge.hide)
-        real = rec_indicator.icons.logo_pixmap
-        with mock.patch.object(rec_indicator.icons, 'logo_pixmap', side_effect=real) as spy, \
+        from PySide6.QtGui import QColor
+        real = rec_indicator.icons.engraved_logo_pixmap
+        with mock.patch.object(rec_indicator.icons, 'engraved_logo_pixmap', side_effect=real) as spy, \
                 mock.patch.object(RecIndicator, 'devicePixelRatioF', return_value=1.5):
             badge.updateStatus('transcribing')
             badge.grab()
-        self.assertEqual(spy.call_args.args, (QFontInfo(badge.font()).pixelSize(), 1.5))
+        px, dpr, fg, highlight = spy.call_args.args
+        self.assertEqual((px, dpr), (QFontInfo(badge.font()).pixelSize(), 1.5))
+        # ink: Semantic @lightTextColor rgba(0,0,0,.4) over #E8E8E8 = #8B8B8B -- tuned from the
+        # user's #A9A9A9 starting point, which was too faint at scale 1.0; highlight white
+        self.assertEqual((QColor(fg).name(), QColor(highlight).name()), ('#8b8b8b', '#ffffff'))
 
 
 class Look(unittest.TestCase):
@@ -247,8 +253,10 @@ class Look(unittest.TestCase):
         self.assertEqual(self.badge.icon_name(), 'logo')
         found = colours(self.badge)
         self.assertEqual(found.most_common(1)[0][0], '#e8e8e8')   # the label
-        self.assertGreater(found['#2185d0'], 100)                 # the logo's PRIMARY square
         self.assertGreater(found['#5d5d5d'], 30)    # text: 60 % black over #E8E8E8 = 0.4 x 232
+        # user 2026-12-06: the glyph engraved into the label, no blue square
+        self.assertEqual(sum(n for c, n in found.items() if c[5:7] > c[1:3]), 0, 'no blue')
+        self.assertGreater(found['#8b8b8b'], 10)                  # the engraved glyph
 
     def test_error_is_a_solid_red_label_with_a_white_warning_circle(self):
         # user 2026-12-05: solid `ui red label` (not basic) on the floating badge
