@@ -23,6 +23,11 @@ file when a new rule is agreed rather than deciding case by case.
   record any new token and its source in `docs/ui-theme.md`.
 - Buttons: Semantic button (borderless, darker bottom edge). The main action of a dialog is
   **primary**; neutral actions use the default grey.
+- **Icons: Phosphor (MIT) only** — no emoji, no Unicode glyphs (●, ✕, ▶) standing in for icons.
+  Weight by rendered size (decided 2026-12-05): **Thin at ≥ 24 px, Regular at ≤ 20 px** (Thin
+  strokes fall to ≈0.5 px at 16 px and render as faint grey). No Fill weight. Keep the source SVGs
+  in `assets/phosphor/` with its licence; the app logo's `.ico` carries per-size artwork (simpler,
+  heavier strokes at 16/32 px).
 
 ## Choosing the input widget (by the setting's type and options)
 
