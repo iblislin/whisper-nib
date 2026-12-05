@@ -37,7 +37,10 @@ def ui(**meta):
                      ordered | set | replacements (pair list) | hotkeys (recorded chords)
       hotkey         'windows': one hotkey recorded with the key capture (RegisterHotKey format)
       step, decimals, suffix   number input; the range itself is the field's ge / le
-      path           'file': line edit + Browse
+      path           'file' | 'directory': a path field (read-only display + native picker)
+      env            the environment variable that overrides this setting when set
+      default_from   app_paths default the null value resolves to (recordings_dir | log_dir)
+      unset_text     what a null path means when there is no default folder / file
       secret         password echo
       format         'url': validated as an http(s) URL
       display_after  show this setting right after another of the same tab ("sub.key")
@@ -622,7 +625,8 @@ class Local(Section):
             'and print U+FFFD (�).'))
     model_path: Optional[str] = Field(
         None, title='Model path', json_schema_extra=ui(
-            path='file', applies_when=[CTRANSLATE2_BACKEND]),
+            path='file', unset_text='未指定：下載 Model 選的大小',
+            applies_when=[CTRANSLATE2_BACKEND]),
         description=(
             'A faster-whisper (CTranslate2) model on this computer. Empty: the size chosen in '
             'Model is downloaded and used.'))
@@ -640,17 +644,19 @@ class Local(Section):
 class WhisperCpp(Section):
     applies_when = [LOCAL_MODE, WHISPERCPP_BACKEND]
     server_path: Optional[str] = Field(
-        None, title='Server path', json_schema_extra=ui(path='file'),
+        None, title='Server path', json_schema_extra=ui(
+            path='file', unset_text='未指定（whispercpp 需要這個檔案）'),
         description=(
             'The whisper-server program of whisper.cpp (whisper-server.exe on Windows). The '
             'program starts it on 127.0.0.1 at a free port, keeps it running with the model '
             'loaded, and stops it on exit.'))
     model_path: Optional[str] = Field(
-        None, title='Model path', json_schema_extra=ui(path='file'),
+        None, title='Model path', json_schema_extra=ui(
+            path='file', unset_text='未指定（whispercpp 需要這個檔案）'),
         description='The ggml model file whisper-server loads (such as ggml-breeze-turbo-r32-q8_0.bin).')
     vad_model_path: Optional[str] = Field(
         None, title='VAD model path', json_schema_extra=ui(
-            path='file', applies_when=[VAD_FILTER_ON]),
+            path='file', unset_text='未指定：不使用 VAD', applies_when=[VAD_FILTER_ON]),
         description=(
             'The ggml Silero voice activity model (ggml-silero-v6.2.0.bin). Used only while '
             'VAD filter is on, with the same thresholds faster-whisper uses: speech kept from '
@@ -848,6 +854,20 @@ class Misc(Section):
             'Keep this many of the latest recordings as WAV files in the recordings folder, '
             'listed with their text and timing in index.tsv, so a wrong or slow result can be '
             'played and transcribed again. 0 keeps none.'))
+    recordings_dir: Optional[str] = Field(
+        None, title='Recordings folder', json_schema_extra=ui(
+            path='directory', env='WHISPER_RECORDINGS_DIR', default_from='recordings_dir'),
+        description=(
+            'Where saved recordings, index.tsv and the correction files go. Empty: the '
+            'default folder shown. Recordings already saved stay in the old folder; move them '
+            'yourself if you want them in the new one. The environment variable '
+            'WHISPER_RECORDINGS_DIR, when set, takes precedence over this setting.'))
+    log_dir: Optional[str] = Field(
+        None, title='Log folder', json_schema_extra=ui(path='directory', default_from='log_dir'),
+        description=(
+            "Where whisper-server's log and the updater's logs are written; 「開啟記錄資料夾」 "
+            'in the tray opens it. Empty: the default folder shown. Takes effect after the '
+            'program restarts (saving the settings restarts it).'))
 
 
 class CorrectionPopup(Section):

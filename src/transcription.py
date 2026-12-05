@@ -503,13 +503,13 @@ def post_process_transcription(transcription):
 
     return transcription
 
-RECORDINGS_DIR = 'recordings'
 RECORDINGS_DIR_ENV = 'WHISPER_RECORDINGS_DIR'  # same variable ui.correction_popup reads
 
 
 def recordings_dir():
-    """$WHISPER_RECORDINGS_DIR (the frozen Windows build sets it under %APPDATA%), else recordings/."""
-    return os.environ.get(RECORDINGS_DIR_ENV) or RECORDINGS_DIR
+    """$WHISPER_RECORDINGS_DIR, else misc.recordings_dir, else the default (app_paths)."""
+    import app_paths
+    return app_paths.recordings_dir()
 
 
 def save_recording(audio_data, keep):

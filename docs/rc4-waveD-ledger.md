@@ -116,3 +116,35 @@ Baseline on main `1d28a66`: `Ran 830 tests in 197.016s / OK (skipped=1)`.
 - existing tests changed: D2 / D3 / H4 judge the popup-hotkey conflict in a fake win32 environment (the hotkey is Windows-only now); `test_settings_models.window()` takes an environment.
 - related modules: `Ran 126 tests in 8.419s / OK (skipped=1)`
 - REFACTOR: `has_rules()` replaced the window's `conditions_of()` test so platform-only fields are refreshed too; `field_meta()` shared by applicability and has_rules.
+- full suite: `Ran 862 tests in 187.328s / OK (skipped=1)`; committed `b5b9cf3` with T, R, S.
+
+## F1–F8 — recordings and log folders (item 4)
+- tests: `test_config_rc4d.py::F1FolderSettings` (2), `F2Precedence` (4), `F6ReadersUseTheResolver`, `F7FrozenDoesNotPresetTheVariable`, `F8HandEditedFolderIsChecked` (2, appended: Track A's "a hand-edited path is still validated at load"); `test_settings_rc4d.py::F3F4F5Folders` (4: every path setting is a PathField nobody can type in — 4 files + 2 folders, control; null shows 「預設（目前：…）」; a chosen folder is stored and 「清除」 returns to null; the env-var note)
+- red: `KeyError: 'misc.recordings_dir'` / `'recordings_dir'`; `module 'app_paths' has no attribute 'configure'` / `'recordings_dir'`; `log_dir() got an unexpected keyword argument 'configured'`; `True is not false` (PathInput still existed); F7 `'WHISPER_RECORDINGS_DIR' unexpectedly found in environ(…)`; F8 `0 != 1` (all predicted).
+- **incident**: F7's first red used `assertNotIn(name, os.environ)`, whose failure message printed the whole process environment into the session transcript, including `CLAUDE_CODE_MESSAGING_TOKEN`. The assertion is now `assertFalse(name in os.environ, <fixed message>)` with a comment saying why. Reported to the parent as a rotation trigger.
+- implementation: `misc.recordings_dir` / `misc.log_dir` (null default; `path='directory'`, `env`, `default_from`); `app_paths.configure()` (called once in main.py after the config loads, so both apply from the next start), `recordings_dir()` / `recordings_dir_source()` (env > config > default), `default_recordings_dir()`, `default_log_dir()`, `log_dir(configured=)`, `folder_problem()` / `file_problem()`; `prepare_frozen_environment` no longer pre-sets WHISPER_RECORDINGS_DIR (it would have hidden the config value); transcription and the correction popup read through `app_paths.recordings_dir()`. Window: `SettingPathField` (a `semantic_qt.PathField` + an `info` Message while the env var overrides) replaces the typeable `PathInput` for all six path settings; required files show `unset_text` (「未指定（whispercpp 需要這個檔案）」). The loader prints a warning for a folder that cannot be used and keeps the value.
+- existing tests changed: the rc.3 parity tests (K1, K2, F1, G1, G3, C8, H1) expect the rc.3 keys plus `ADDED_SINCE_RC3` (the two folders); widget-class maps say `SettingPathField`.
+- REFACTOR: the now unused `transcription.RECORDINGS_DIR` and `correction_popup.DEFAULT_RECORDINGS_DIR` removed.
+
+## Message component and the disabled primary button (items 7 / 10, CP2)
+- tests: `tests/test_semantic_message.py` — `MessageComponent` (4: header / text / variant property, header hidden when None, actions row, Fomantic colours in the sheet), `DisabledPrimaryButton` (the `:disabled` primary rule uses `PRIMARY_DISABLED` #9BC8EA, not PRIMARY)
+- red: `cannot import name 'Message' from 'semantic_qt'`; `module 'semantic_qt.tokens' has no attribute 'PRIMARY_DISABLED'` / `'MESSAGE_VARIANTS'` (predicted)
+- implementation: `semantic_qt.Message` (`ui message`: header, text, actions; variants info / warning / positive), tokens from Fomantic 2.9.4 `dist/components/message.css` (fetched from the fomantic-ui-css 2.9.4 package); `PRIMARY_DISABLED` = PRIMARY at `.ui.button:disabled { opacity: .45 }` over white, computed: (0.45·33 + 0.55·255, 0.45·133 + 0.55·255, 0.45·208 + 0.55·255) = (155, 200, 234) = #9BC8EA. The stylesheet builder was split into `_base_sheet` + `_message_sheet` (the variants are generated in a loop).
+- green (message + theme modules): `Ran 50 tests in 4.419s / OK`
+- full suite (items 1–4 + Message): `Ran 881 tests in 182.704s / OK (skipped=1)` (the C cycle below was being edited during this run, so it is re-run after C).
+
+## C1–C5 — chip editors, keycaps per key, unit labels (item 5)
+- tests: `test_settings_rc4d.py::C1C2C5ChipEditors` (2), `C3KeycapsPerKey` (2: friendly names table; one keycap per key, role `key`, no raw `ctrl + shift`), `C4UnitFields` (exactly silence_duration / min_duration / writing_key_press_delay are labeled inputs with units ms / ms / s; value and range validation pass through)
+- red: `'ListEditor' object has no attribute 'chips'`; `cannot import name 'chord_labels' from 'key_capture'`; `ListEditor … is not an instance of ChipEditor` (twice); `{} != {'recording_options.silence_duration': 'ms', …}` (all predicted)
+- implementation: `make_list_editor('ordered' | 'set')` → `ChipEditor(columns=3, unique=set)`; `HotkeyListEditor.editor` → `ChipEditor(keycap=True, adder=False, add_widget=<「錄製」>, parts=chord_labels)`; `key_capture.key_label` / `chord_labels` (Ctrl, 右 Ctrl, F13, Scroll Lock, 7, Win on Windows / Super elsewhere); `ChipEditor(parts=…)` / `Chip.keys()`: a chord chip is a grey `.ui.label` holding one `small basic label` keycap per key joined by a light "+" (new QSS roles `key` / `key-plus`, tokens `KEYCAP_FONT_EM`, `KEYCAP_PADDING_EM`, `KEYCAP_GAP_EM`, `LIGHT_TEXT`); number fields with a `suffix` → `number_with_unit` (filled label; the old in-box suffix is gone). Replacements stay the ListEditor pair table.
+- existing tests changed: the widget-class maps (WidgetByRule, H1) expect ChipEditor for single-value lists and LabeledInput for unit fields.
+- related modules: `Ran 85 tests in 12.932s / OK`
+- REFACTOR: the window's error target for list kinds is one rule (`view` of a pair table, else the chip area).
+
+## H1 / H2 — a hotkey conflict at load warns and keeps the values (item 6)
+- tests: `test_config_rc4d.py::H1HotkeyConflictAtLoadWarns` (2, judged in a fake win32 environment: the clash is a warning on both settings, the values stay, no "using the default"; control: a value invalid on its own is still replaced)
+- red: `AssertionError: 'ctrl+shift+space' != 'f13, meta+q'` (predicted: the loader reset both hotkeys)
+- implementation: `load_user_config` leaves the findings that come from `config_models.conflicts()` in place, prints them as `Configuration warning … (kept as it is)` and lists them in `get_warnings()`; the window still shows the clash under both fields and blocks Save until one changes. `save_config` still refuses to write a clash.
+- H2 (hidden-section errors do not block Save) is already pinned by `test_settings_models.G4SaveWithInvalidNotApplicableValue`; unchanged and passing.
+- related modules: `Ran 95 tests in 5.941s / OK (skipped=1)`
+- REFACTOR: none.

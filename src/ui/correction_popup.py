@@ -55,8 +55,7 @@ from semantic_qt.form import qcolor
 from semantic_qt.waveform import AudioTimeline
 from ui import theme
 
-RECORDINGS_DIR_ENV = 'WHISPER_RECORDINGS_DIR'
-DEFAULT_RECORDINGS_DIR = 'recordings'  # same relative default as transcription.RECORDINGS_DIR
+RECORDINGS_DIR_ENV = 'WHISPER_RECORDINGS_DIR'   # app_paths.RECORDINGS_ENV; tests set it
 # How many recent dictations the list holds (user, 2026-10-23: 10 → 100); the list shows
 # VISIBLE_ROWS at a time and scrolls, so the window does not grow with it.
 MAX_ENTRIES = 100
@@ -167,8 +166,10 @@ Submission = namedtuple('Submission', 'verified row original')
 
 
 def recordings_dir():
-    """Resolved on every call, not at import, so a test can point it at a temp dir."""
-    return os.environ.get(RECORDINGS_DIR_ENV) or DEFAULT_RECORDINGS_DIR
+    """Resolved on every call, not at import, so a test can point it at a temp dir:
+    $WHISPER_RECORDINGS_DIR > misc.recordings_dir > the default (app_paths)."""
+    import app_paths
+    return app_paths.recordings_dir()
 
 
 def read_recent(limit=MAX_ENTRIES):

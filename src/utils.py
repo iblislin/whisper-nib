@@ -150,22 +150,40 @@ class ConfigManager:
         self.apply_profile(os.environ.get(PROFILE_ENV, '').strip())
         # A value the models reject is reported with its key path, and the app runs with the
         # default for that key rather than refusing to start.
-        self.problems = config_models.problems(self.config)
+        # A conflict between settings that are each valid (two hotkeys alike) is not reset:
+        # replacing the user's hotkeys with the defaults is worse than the clash, which the
+        # settings window shows (and blocks Save on) until one of them is changed (rc.4).
+        clashes = {(path, message) for conflict in config_models.conflicts(self.config)
+                   for path, message in conflict.items()}
+        found = config_models.problems(self.config)
+        self.problems = [item for item in found if item not in clashes]
         defaults = config_models.Config().model_dump()
         for path, message in self.problems:
             keys = path.split('.')
             default = config_models.lookup(defaults, keys)
             print(f"Configuration problem at {path}: {message}; using the default {default!r}.")
             config_models.lookup(self.config, keys[:-1])[keys[-1]] = default
+        kept_clashes = [item for item in found if item in clashes]
+        for path, message in kept_clashes:
+            print(f"Configuration warning at {path} (kept as it is): {message}")
         # In a setting that has no effect now, the value is kept (it may apply again later).
-        self.warnings = config_models.warnings(self.config)
-        for path, message in self.warnings:
+        self.warnings = kept_clashes + config_models.warnings(self.config)
+        for path, message in self.warnings[len(kept_clashes):]:
             print(f"Configuration warning at {path} (not in use now): {message}")
         # rc.4: the rate is fixed; an old file's other value is kept but not used.
         stored_rate = config_models.lookup(self.config, ('recording_options', 'sample_rate'))
         if stored_rate not in (None, config_models.SAMPLE_RATE):
             print(f"Configuration note: recording_options.sample_rate is {stored_rate!r} in the "
                   f"file; recordings are always made at {config_models.SAMPLE_RATE} Hz.")
+        # A hand-edited folder is checked like the settings window checks it: a problem is a
+        # warning and the value is kept (the window shows it under the field).
+        for keys in config_models.setting_paths():
+            if config_models.field_meta(keys).get('path') != 'directory':
+                continue
+            folder = config_models.lookup(self.config, keys)
+            problem = app_paths.folder_problem(folder)
+            if problem:
+                print(f"Configuration warning at {'.'.join(keys)}: {folder!r}: {problem}")
 
     @classmethod
     def get_problems(cls):

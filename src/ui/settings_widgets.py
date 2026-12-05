@@ -7,16 +7,21 @@ WhisperWriter-specific settings widgets, composed from the generic `semantic_qt`
 - HotkeyListEditor: activation_key, a list of recorded chords;
 - WinHotkeyInput: correction_popup.hotkey, one recorded Windows hotkey;
 - SoundDeviceInput: the present input devices plus 系統預設（目前：<name>）, with a refresh;
-- PathInput: line edit + Browse;
+- SettingPathField: a path chosen with the native picker, never typed (semantic_qt.PathField),
+  with a note while an environment variable overrides it;
 - the parse / serialise / validate functions that make semantic_qt.ListEditor edit hotwords,
   opencc_keep and the replacements DSL without changing their stored format.
 """
 from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QWidget
 
 import sound_devices
-from key_capture import ChordRecorder, chord_name, unknown_key_names, win_hotkey_name
-from semantic_qt import Column, Dropdown, FocusFade, ListEditor, TOGGLE
+from key_capture import (
+    ChordRecorder, chord_labels, chord_name, unknown_key_names, win_hotkey_name,
+)
+from semantic_qt import (
+    ChipEditor, Column, Dropdown, FocusFade, ListEditor, Message, PathField, TOGGLE,
+)
 
 # -- plain comma lists (hotwords, opencc_keep) ---------------------------------------------------
 
@@ -124,16 +129,11 @@ def make_list_editor(kind):
             parse=parse_replacements, serialise=serialise_replacements,
             validate_row=validate_replacement, count_text=lambda n: f'共 {n} 條規則',
             visible_rows=8)
-    if kind == 'set':
-        return ListEditor(columns=[Column(placeholder='新增一個詞，按 Enter 加入')],
-                          parse=parse_comma_list, serialise=serialise_comma_list,
-                          validate_row=validate_comma_item, unique=True,
-                          count_text=lambda n: f'共 {n} 個詞')
-    # 'ordered' (hotwords): duplicates are allowed, the order is what matters
-    return ListEditor(columns=[Column(placeholder='新增一個詞，按 Enter 加入')],
-                      parse=parse_comma_list, serialise=serialise_comma_list,
-                      validate_row=validate_comma_item, count_text=lambda n: f'共 {n} 個詞',
-                      visible_rows=8)
+    # 'set' (opencc_keep) and 'ordered' (hotwords: duplicates allowed, the order is what
+    # matters): single values, so the chip grid in 3 equal columns (rc.4).
+    return ChipEditor(parse=parse_comma_list, serialise=serialise_comma_list,
+                      validate_row=validate_comma_item, unique=kind == 'set', columns=3,
+                      count_text=lambda n: f'共 {n} 個詞')
 
 
 # -- key capture -----------------------------------------------------------------------------------
@@ -261,22 +261,23 @@ def qt_key_to_keycode(event):
 
 
 class HotkeyListEditor(QWidget):
-    """activation_key: the shared list editor, one recorded chord per row, plus 「錄製」."""
+    """activation_key: keycap chips, one recorded chord each (every key its own keycap with a
+    readable name), added with 「錄製」."""
 
     def __init__(self, source_provider=lambda: None, parent=None):
         super().__init__(parent)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.editor = ListEditor(columns=[Column(editable=False)], adder=False,
+        self.capture = KeyCaptureButton(source_provider)
+        self.editor = ChipEditor(keycap=True, adder=False, add_widget=self.capture,
                                  parse=parse_comma_list, serialise=serialise_comma_list,
                                  validate_row=self.validate_chord, unique=True,
-                                 duplicate_message='這組按鍵已經在清單裡',
-                                 count_text=lambda n: f'共 {n} 組快捷鍵', visible_rows=4)
+                                 duplicate_message='這組按鍵已經在清單裡', parts=chord_labels,
+                                 count_text=lambda n: f'共 {n} 組快捷鍵')
         layout.addWidget(self.editor)
-        self.capture = KeyCaptureButton(source_provider)
         self.live_label = QLabel('')
-        self.editor.tools.addWidget(self.capture, 0)
-        self.editor.tools.addWidget(self.live_label, 1)
+        self.editor.tools.insertWidget(self.editor.tools.indexOf(self.capture) + 1,
+                                       self.live_label, 1)
         self.capture.live.connect(self.live_label.setText)
         self.capture.captured.connect(self.add_chord)
         self.capture.cancelled.connect(lambda: self.live_label.setText(''))
@@ -390,27 +391,39 @@ class SoundDeviceInput(QWidget):
         return self.dropdown.value()
 
 
-class PathInput(QWidget):
-    """A file path: line edit + Browse."""
+ENV_OVERRIDE_NOTE = '目前由環境變數 {name} 決定（{value}），這裡的設定要等該變數取消後才會生效。'
 
-    def __init__(self, text='', parent=None):
-        super().__init__(parent)
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        self.edit = QLineEdit(text or '')
-        FocusFade.install(self.edit)
-        self.browse = QPushButton('Browse')
-        self.browse.clicked.connect(self.choose)
-        layout.addWidget(self.edit, 1)
-        layout.addWidget(self.browse, 0)
 
-    def choose(self):
-        path, _ = QFileDialog.getOpenFileName(self, '選擇檔案', self.edit.text(), 'All Files (*)')
-        if path:
-            self.edit.setText(path)
+class SettingPathField(PathField):
+    """A path setting (ui-design.md: never typed): semantic_qt.PathField, whose null value
+    says what it resolves to, plus a note under it while an environment variable overrides
+    the setting (precedence env var > config > default).
+
+    `default_text` (callable) is the resolved default, shown as 「預設（目前：…）」; a setting
+    with no default passes `unset_text` instead, shown as it is.
+    """
+
+    def __init__(self, mode, default_text=None, unset_text=None, env=None, environ=None,
+                 parent=None):
+        import app_paths
+        check = app_paths.folder_problem if mode == 'directory' else app_paths.file_problem
+        super().__init__(mode=mode, default_text=default_text or (lambda: unset_text),
+                         validate=check, parent=parent)
+        if unset_text and default_text is None:
+            self.DEFAULT_TEXT = '{path}'
+            self._refresh()
+        self.env = env
+        self._environ = environ
+        self.note = Message(None, '', variant='info')     # Fomantic `ui info message`
+        self.layout().addWidget(self.note)
+        self.refresh_note()
+
+    def refresh_note(self):
+        import os
+        environ = os.environ if self._environ is None else self._environ
+        value = environ.get(self.env) if self.env else None
+        self.note.setText(ENV_OVERRIDE_NOTE.format(name=self.env, value=value) if value else '')
+        self.note.setVisible(bool(value))
 
     def text(self):
-        return self.edit.text()
-
-    def setText(self, text):
-        self.edit.setText(text or '')
+        return self.value() or ''

@@ -105,12 +105,19 @@ class WidgetByRule(unittest.TestCase):
             'toggle': Toggle, 'number': NumberInput, 'decimal': DecimalInput,
             'button_group': ButtonGroup, 'dropdown': Dropdown, 'editable_dropdown': Dropdown,
             'textarea': TextArea, 'list': ListEditor, 'hotkey_list': widgets.HotkeyListEditor,
-            'hotkey': widgets.WinHotkeyInput, 'path': widgets.PathInput,
+            'hotkey': widgets.WinHotkeyInput, 'path': widgets.SettingPathField,
             'sound_device': widgets.SoundDeviceInput, 'line_edit': QLineEdit,
         }
         self.assertGreater(len(w.settings), 40, 'control: the schema settings were built')
+        from semantic_qt import ChipEditor, LabeledInput
         for path, s in w.settings.items():
-            self.assertIsInstance(s.widget, expected[s.kind], path)
+            want = expected[s.kind]
+            # rc.4 wave D: single-value lists are chip grids; a unit field is a labeled input
+            if s.kind == 'list' and s.meta['list'] != 'replacements':
+                want = ChipEditor
+            if s.kind in ('number', 'decimal') and s.meta.get('suffix'):
+                want = LabeledInput
+            self.assertIsInstance(s.widget, want, path)
             if s.kind == 'dropdown':
                 self.assertFalse(s.widget.isEditable(), path)
             if s.kind == 'editable_dropdown':

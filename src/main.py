@@ -96,6 +96,10 @@ class WhisperWriterApp(QObject):
         self.app.setWindowIcon(QIcon(os.path.join('assets', 'ww-logo.png')))
 
         ConfigManager.initialize()
+        # The configured folders, for this run (a change applies after the restart Save does).
+        app_paths.configure(
+            recordings_dir=ConfigManager.get_config_value('misc', 'recordings_dir'),
+            log_dir=ConfigManager.get_config_value('misc', 'log_dir'))
 
         self.settings_window = SettingsWindow()
         self.settings_window.settings_closed.connect(self.on_settings_closed)

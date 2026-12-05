@@ -14,11 +14,12 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 import config_models
 from semantic_qt import (
     ButtonGroup, DecimalInput, Dropdown, Field, FocusFade, NumberInput, TextArea, Toggle,
+    number_with_unit,
 )
 from ui import theme
 from ui.base_window import BaseWindow
 from ui.settings_widgets import (
-    HotkeyListEditor, PathInput, SoundDeviceInput, WinHotkeyInput, make_list_editor,
+    HotkeyListEditor, SettingPathField, SoundDeviceInput, WinHotkeyInput, make_list_editor,
 )
 from utils import ConfigManager
 
@@ -84,6 +85,13 @@ def options_from(name):
     raise ValueError(f'unknown options_from {name!r}')
 
 
+def path_default(meta):
+    """A callable for what a null path setting resolves to (its `default_from`), or None."""
+    import app_paths
+    return {'recordings_dir': lambda: app_paths.default_recordings_dir(),
+            'log_dir': lambda: app_paths.default_log_dir()}.get(meta.get('default_from'))
+
+
 def setting_label(key):
     return key.replace('_', ' ').capitalize()
 
@@ -133,15 +141,16 @@ class Setting:
         self.field.setObjectName(f'{prefix}_field')
         if self.field.label is not None:
             self.field.label.setObjectName(f'{prefix}_label')
-        if self.kind == 'line_edit' or self.kind == 'path':
-            target = self.widget.edit if self.kind == 'path' else self.widget
-            self.field.error_targets = [target]
+        if self.kind == 'line_edit':
+            self.field.error_targets = [self.widget]
+        elif self.kind == 'path':
+            self.field.error_targets = [self.widget.display]
         elif self.kind == 'hotkey':
             self.field.error_targets = [self.widget.display]
-        elif self.kind == 'hotkey_list':
-            self.field.error_targets = [self.widget.editor.view]
-        elif self.kind == 'list':
-            self.field.error_targets = [self.widget.view]
+        elif self.kind in ('hotkey_list', 'list'):
+            editor = self.widget.editor if self.kind == 'hotkey_list' else self.widget
+            # a pair table (ListEditor) has a view; a chip grid marks its own chips
+            self.field.error_targets = [getattr(editor, 'view', None) or editor.area]
 
     @property
     def path(self):
@@ -153,12 +162,17 @@ class Setting:
         value = self.window.get_config_value(self.category, self.sub_category, self.key, meta)
         if kind == 'toggle':
             return Toggle(self.label, bool(value))
+        unit = (meta.get('suffix') or '').strip()
         if kind == 'number':
-            return NumberInput(meta.get('min', 0), meta.get('max', 2 ** 31 - 1), meta.get('step', 1),
-                               value, meta.get('suffix', ''))
+            lo, hi, step = meta.get('min', 0), meta.get('max', 2 ** 31 - 1), meta.get('step', 1)
+            if unit:    # Fomantic `right labeled input`, the unit in a filled label (rc.4)
+                return number_with_unit(lo, hi, step, value, unit)
+            return NumberInput(lo, hi, step, value)
         if kind == 'decimal':
-            return DecimalInput(meta.get('min', 0.0), meta.get('max', 1.0), meta.get('step', 0.1),
-                                meta.get('decimals', 2), value, meta.get('suffix', ''))
+            lo, hi, step = meta.get('min', 0.0), meta.get('max', 1.0), meta.get('step', 0.1)
+            if unit:
+                return number_with_unit(lo, hi, step, value, unit, decimals=meta.get('decimals', 2))
+            return DecimalInput(lo, hi, step, meta.get('decimals', 2), value)
         if kind == 'button_group':
             options = list(meta['options'])
             value = self._options_value(value, options)
@@ -209,7 +223,10 @@ class Setting:
             widget.set_value(value)
             return widget
         if kind == 'path':
-            return PathInput('' if value is None else str(value))
+            widget = SettingPathField(meta['path'], default_text=path_default(meta),
+                                      unset_text=meta.get('unset_text'), env=meta.get('env'))
+            widget.set_value(value)
+            return widget
         edit = QLineEdit('' if value is None else str(value))
         if meta.get('secret'):
             edit.setEchoMode(QLineEdit.Password)
@@ -260,7 +277,7 @@ class Setting:
         if kind in ('hotkey', 'sound_device'):
             return [w.changed]
         if kind == 'path':
-            return [w.edit.textChanged]
+            return [w.changed]
         return [w.textChanged]
 
     def raw(self):
@@ -328,7 +345,7 @@ class Setting:
         elif kind == 'sound_device':
             w.set_value(value)
         elif kind == 'path':
-            w.setText('' if value is None else str(value))
+            w.set_value(value)
         elif self.meta.get('secret'):
             w.setText(os.getenv('OPENAI_API_KEY') or ('' if value is None else str(value)))
         else:

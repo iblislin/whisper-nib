@@ -24,6 +24,12 @@ from .tokens import (
     SELECTION_BACKGROUND, SEMANTIC_REM_PX, TAB_PADDING_EM, TEXT, TEXT_STRONG,
     TEXTAREA_PADDING_EM, TOOLTIP_PADDING_EM, px,
 )
+from .tokens import (
+    KEYCAP_FONT_EM, KEYCAP_PADDING_EM, LIGHT_TEXT,
+    MESSAGE_BACKGROUND, MESSAGE_BORDER, MESSAGE_HEADER_FONT_EM, MESSAGE_HEADER_TEXT,
+    MESSAGE_PADDING_EM, MESSAGE_RADIUS_PX, MESSAGE_TEXT, MESSAGE_VARIANTS, PRIMARY_DISABLED,
+    PRIMARY_DISABLED_TEXT,
+)
 
 # Buttons opt into a colour variant with this property, e.g.
 # button.setProperty(VARIANT, PRIMARY_VARIANT); unset is Semantic's default grey button.
@@ -67,6 +73,42 @@ def build_stylesheet(base_px, checkmark_url=None, caret_url=None, menu_font_px=N
     caret_up = f'image: url("{caret_up_url}");' if caret_up_url else ''
     tooltip_pad = pad(TOOLTIP_PADDING_EM)
     thumb_min = px(SCROLLBAR_THUMB_MIN_EM, base_px)
+    return _base_sheet(**locals()) + _message_sheet(base_px, pad)
+
+
+def _message_sheet(base_px, pad):
+    """message.css: .ui.message and its info / warning / positive variants (Message)."""
+    out = f"""
+/* --- message.css: .ui.message (Message) ----------------------------------------------- */
+QFrame[{ROLE}="message"] {{
+    background: {MESSAGE_BACKGROUND};
+    color: {MESSAGE_TEXT};
+    border: 1px solid {MESSAGE_BORDER};
+    border-radius: {MESSAGE_RADIUS_PX}px;
+    padding: {pad(MESSAGE_PADDING_EM)};
+}}
+QFrame[{ROLE}="message"] QLabel {{ background: transparent; color: {MESSAGE_TEXT}; }}
+QFrame[{ROLE}="message"] QLabel[{ROLE}="message-header"] {{
+    font-weight: bold;
+    font-size: {px(MESSAGE_HEADER_FONT_EM, base_px)}px;
+}}
+"""
+    for variant, (background, text, border) in MESSAGE_VARIANTS.items():
+        out += f"""QFrame[{ROLE}="message"][semanticMessage="{variant}"] {{
+    background: {background};
+    border-color: {border};
+}}
+QFrame[{ROLE}="message"][semanticMessage="{variant}"] QLabel {{ color: {text}; }}
+QFrame[{ROLE}="message"][semanticMessage="{variant}"] QLabel[{ROLE}="message-header"] {{
+    color: {MESSAGE_HEADER_TEXT[variant]};
+}}
+"""
+    return out
+
+
+def _base_sheet(base_px, checkmark_url, caret_url, menu_font_px, label_font_px, caret_up_url,
+                pad, box, gap, arrow, dropdown_arrow_box, edge, check, caret, caret_up,
+                tooltip_pad, thumb_min, **_unused):
     return f"""
 /* --- button.css: .ui.button ------------------------------------------------------- */
 QPushButton {{
@@ -103,8 +145,8 @@ QPushButton[{VARIANT}="{PRIMARY_VARIANT}"]:hover {{ background-color: {PRIMARY_H
 QPushButton[{VARIANT}="{PRIMARY_VARIANT}"]:focus {{ background-color: {PRIMARY_FOCUS}; }}
 QPushButton[{VARIANT}="{PRIMARY_VARIANT}"]:pressed {{ background-color: {PRIMARY_ACTIVE}; }}
 QPushButton[{VARIANT}="{PRIMARY_VARIANT}"]:disabled {{
-    background-color: {PRIMARY};
-    color: rgba(255, 255, 255, 0.45);
+    background-color: {PRIMARY_DISABLED};
+    color: {PRIMARY_DISABLED_TEXT};
 }}
 QPushButton[{VARIANT}="{SECONDARY_VARIANT}"] {{
     background-color: {SECONDARY};
@@ -301,6 +343,19 @@ QLabel[{ROLE}="chip-text"] {{
     font-weight: bold;
 }}
 QFrame[{ROLE}="keycap"] QLabel[{ROLE}="chip-text"] {{ color: {BASIC_LABEL_TEXT}; }}
+QLabel[{ROLE}="key"] {{
+    background: {BASIC_LABEL_BACKGROUND};
+    color: {BASIC_LABEL_TEXT};
+    border: 1px solid {BASIC_LABEL_BORDER};
+    border-bottom: {edge}px solid {BASIC_LABEL_BORDER};
+    border-radius: {RADIUS_PX}px;
+    font-weight: bold;
+    font-size: {px(KEYCAP_FONT_EM, base_px)}px;
+    padding: {px(KEYCAP_PADDING_EM[0], px(KEYCAP_FONT_EM, base_px))}px {px(KEYCAP_PADDING_EM[1], px(KEYCAP_FONT_EM, base_px))}px;
+}}
+QLabel[{ROLE}="key-plus"] {{ background: transparent; color: {LIGHT_TEXT}; }}
+QFrame[{ERROR}="true"] QLabel[{ROLE}="key"] {{ color: {LABEL_ERROR_TEXT}; border-color: {LABEL_ERROR_BORDER}; }}
+QLabel[{ROLE}="key"]:disabled {{ color: {DISABLED_TEXT}; }}
 QFrame[{ERROR}="true"] QLabel[{ROLE}="chip-text"] {{ color: {LABEL_ERROR_TEXT}; }}
 QLabel[{ROLE}="chip-text"]:disabled {{ color: {DISABLED_TEXT}; }}
 QPushButton[{ROLE}="chip-delete"] {{

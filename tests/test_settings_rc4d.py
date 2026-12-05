@@ -99,5 +99,121 @@ class P4Linux(unittest.TestCase):
         self.assertTrue(group.buttons[group.options().index('whispercpp')].isEnabled())
 
 
+class F3F4F5Folders(unittest.TestCase):
+    def test_every_path_setting_is_a_path_field_that_cannot_be_typed_in(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from semantic_qt import PathField
+        from ui import settings_widgets
+        self.assertFalse(hasattr(settings_widgets, 'PathInput'))
+        w = env_window(self, WIN)
+        paths = [p for p, s in w.settings.items() if s.kind == 'path']
+        self.assertEqual(len(paths), 6, paths)   # control: 4 files + 2 folders
+        for path in paths:
+            widget = w.settings[path].widget
+            self.assertIsInstance(widget, PathField, path)
+            before = widget.display.text()
+            QTest.keyClicks(widget.display, 'C:/typed')
+            self.assertEqual(widget.display.text(), before, path)
+            self.assertIsNone(widget.value(), path)
+        self.assertEqual(w.settings['misc.recordings_dir'].widget.mode, 'directory')
+        self.assertEqual(w.settings['model_options.whispercpp.server_path'].widget.mode, 'file')
+
+    def test_null_shows_the_resolved_default(self):
+        import app_paths
+        from unittest import mock
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('WHISPER_RECORDINGS_DIR', None)
+            w = env_window(self, LIN)
+            shown = w.settings['misc.recordings_dir'].widget.display.text()
+            self.assertEqual(shown, f'預設（目前：{app_paths.recordings_dir(None)}）')
+            logs = w.settings['misc.log_dir'].widget.display.text()
+            self.assertEqual(logs, f'預設（目前：{app_paths.default_log_dir()}）')
+
+    def test_a_chosen_folder_is_stored(self):
+        w = env_window(self, LIN)
+        s = w.settings['misc.recordings_dir']
+        s.widget.set_value('/data/rec', user=True)
+        self.assertEqual(s.value(), '/data/rec')
+        s.widget.clear_button.click()
+        self.assertIsNone(s.value())
+
+    def test_the_env_variable_override_is_noted_under_the_field(self):
+        from unittest import mock
+        with mock.patch.dict(os.environ, {'WHISPER_RECORDINGS_DIR': '/env/rec'}):
+            w = env_window(self, LIN, **{'misc.recordings_dir': '/cfg/rec'})
+            note = w.settings['misc.recordings_dir'].widget.note
+            self.assertFalse(note.isHidden())
+            self.assertIn('WHISPER_RECORDINGS_DIR', note.text())
+            self.assertIn('/env/rec', note.text())
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('WHISPER_RECORDINGS_DIR', None)
+            w = env_window(self, LIN)
+            self.assertTrue(w.settings['misc.recordings_dir'].widget.note.isHidden())
+
+
+class C1C2C5ChipEditors(unittest.TestCase):
+    def test_hotwords_and_opencc_keep_are_three_column_chip_editors(self):
+        from semantic_qt import ChipEditor, ListEditor
+        w = env_window(self, LIN, **{'model_options.common.hotwords': 'Kafka, GitLab'})
+        for path in ('model_options.common.hotwords', 'post_processing.opencc_keep'):
+            editor = w.settings[path].widget
+            self.assertIsInstance(editor, ChipEditor, path)
+            self.assertEqual(editor.columns, 3, path)
+            self.assertFalse(editor.keycap, path)
+        self.assertEqual(w.settings['model_options.common.hotwords'].value(), 'Kafka, GitLab')
+        self.assertIsInstance(w.settings['post_processing.replacements'].widget, ListEditor)
+
+    def test_activation_keys_are_keycap_chips_added_by_recording(self):
+        from semantic_qt import ChipEditor
+        w = env_window(self, LIN, **{'recording_options.activation_key': 'f13, ctrl+shift+space'})
+        hotkeys = w.settings['recording_options.activation_key'].widget
+        self.assertIsInstance(hotkeys.editor, ChipEditor)
+        self.assertTrue(hotkeys.editor.keycap)
+        self.assertIsNone(hotkeys.editor.add_button)          # the 「錄製」 button adds
+        self.assertIs(hotkeys.capture.parentWidget(), hotkeys.editor)
+        self.assertEqual(w.settings['recording_options.activation_key'].value(),
+                         'f13, ctrl+shift+space')
+
+
+class C3KeycapsPerKey(unittest.TestCase):
+    def test_friendly_names(self):
+        from key_capture import chord_labels, key_label
+        self.assertEqual(chord_labels('ctrl+shift+space', 'linux'), ['Ctrl', 'Shift', 'Space'])
+        self.assertEqual(key_label('ctrl_right', 'linux'), '右 Ctrl')
+        self.assertEqual(key_label('shift_left', 'linux'), '左 Shift')
+        self.assertEqual(key_label('f13', 'linux'), 'F13')
+        self.assertEqual(key_label('scroll_lock', 'linux'), 'Scroll Lock')
+        self.assertEqual(key_label('seven', 'linux'), '7')
+        self.assertEqual(key_label('q', 'linux'), 'Q')
+        self.assertEqual(key_label('meta', 'win32'), 'Win')
+        self.assertEqual(key_label('meta', 'linux'), 'Super')
+
+    def test_each_key_of_a_chord_is_its_own_keycap(self):
+        w = env_window(self, LIN, **{'recording_options.activation_key': 'ctrl+shift+space, ctrl_right'})
+        editor = w.settings['recording_options.activation_key'].widget.editor
+        self.assertEqual([chip.keys() for chip in editor.chips],
+                         [['Ctrl', 'Shift', 'Space'], ['右 Ctrl']])
+        caps = editor.chips[0].findChildren(type(editor.chips[0].key_labels[0]))
+        self.assertGreaterEqual(len(caps), 3)
+        self.assertEqual(editor.chips[0].key_labels[0].property('semanticRole'), 'key')
+        self.assertNotIn('ctrl + shift', ' '.join(l.text() for l in caps))
+
+
+class C4UnitFields(unittest.TestCase):
+    def test_unit_fields_are_right_labeled_inputs(self):
+        from semantic_qt import LabeledInput
+        w = env_window(self, LIN)
+        units = {p: s.widget.unit() for p, s in w.settings.items() if isinstance(s.widget, LabeledInput)}
+        self.assertEqual(units, {'recording_options.silence_duration': 'ms',
+                                 'recording_options.min_duration': 'ms',
+                                 'post_processing.writing_key_press_delay': 's'})
+        s = w.settings['recording_options.min_duration']
+        s.widget.setValue(250)
+        self.assertEqual(s.value(), 250)
+        s.widget.lineEdit().setText('99999')
+        self.assertIn('之間', s.validate())
+
+
 if __name__ == '__main__':
     unittest.main()

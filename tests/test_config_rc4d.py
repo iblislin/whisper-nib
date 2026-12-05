@@ -242,6 +242,157 @@ class P8FindingsUseTheEnvironment(unittest.TestCase):
                          ['correction_popup.hotkey'])
 
 
+class F1FolderSettings(FacadeCase):
+    def test_the_two_folders_default_to_null(self):
+        misc = config_models.Config().model_dump()['misc']
+        self.assertIsNone(misc['recordings_dir'])
+        self.assertIsNone(misc['log_dir'])
+        entry = config_models.ui_schema()['misc']['recordings_dir']
+        self.assertEqual(entry['path'], 'directory')
+
+    def test_an_old_config_without_them_loads_and_a_new_value_round_trips(self):
+        cm = self.load({'misc': {'save_recordings': 2}})
+        self.assertEqual(cm.get_problems(), [])
+        self.assertIsNone(cm.get_config_value('misc', 'recordings_dir'))
+        cm = self.load({'misc': {'recordings_dir': '/data/rec', 'log_dir': None}})
+        out = os.path.join(self.tmp, 'out.yaml')
+        self.ConfigManager.save_config(out)
+        import yaml
+        with open(out, encoding='utf-8') as f:
+            self.assertEqual(yaml.safe_load(f)['misc']['recordings_dir'], '/data/rec')
+
+
+class F8HandEditedFolderIsChecked(FacadeCase):
+    def test_a_folder_that_cannot_be_used_is_a_warning_and_kept(self):
+        import contextlib
+        import io
+        not_a_folder = self.write('x', name='plain-file')
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cm = self.load({'misc': {'recordings_dir': not_a_folder}})
+        lines = [l for l in out.getvalue().split('\n') if 'misc.recordings_dir' in l]
+        self.assertEqual(len(lines), 1, out.getvalue())
+        self.assertIn('不是資料夾', lines[0])
+        self.assertEqual(cm.get_config_value('misc', 'recordings_dir'), not_a_folder)
+
+    def test_a_usable_folder_says_nothing(self):
+        import contextlib
+        import io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.load({'misc': {'recordings_dir': self.tmp, 'log_dir': os.path.join(self.tmp, 'new')}})
+        self.assertNotIn('misc.', out.getvalue())
+
+
+class F2Precedence(unittest.TestCase):
+    def test_recordings_env_beats_config_beats_default(self):
+        import app_paths
+        env = {'WHISPER_RECORDINGS_DIR': '/env/rec', 'APPDATA': '/appdata'}
+        self.assertEqual(app_paths.recordings_dir('/cfg/rec', env, frozen=True), '/env/rec')
+        self.assertEqual(app_paths.recordings_dir_source('/cfg/rec', env), 'env')
+        env.pop('WHISPER_RECORDINGS_DIR')
+        self.assertEqual(app_paths.recordings_dir('/cfg/rec', env, frozen=True), '/cfg/rec')
+        self.assertEqual(app_paths.recordings_dir_source('/cfg/rec', env), 'config')
+        self.assertEqual(app_paths.recordings_dir(None, env, frozen=True),
+                         os.path.join('/appdata', 'WhisperWriter', 'recordings'))
+        self.assertEqual(app_paths.recordings_dir_source(None, env), 'default')
+
+    def test_development_default_is_the_repo_recordings_folder(self):
+        import app_paths
+        self.assertEqual(app_paths.recordings_dir(None, {}, frozen=False),
+                         os.path.join(REPO, 'recordings'))
+
+    def test_log_folder_config_beats_default(self):
+        import app_paths
+        env = {'APPDATA': '/appdata'}
+        self.assertEqual(app_paths.log_dir(env, configured='/cfg/logs'), '/cfg/logs')
+        self.assertEqual(app_paths.log_dir(env), os.path.join('/appdata', 'WhisperWriter', 'logs'))
+
+    def test_configure_sets_what_the_argumentless_calls_return(self):
+        import app_paths
+        self.addCleanup(app_paths.configure)
+        from unittest import mock
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('WHISPER_RECORDINGS_DIR', None)
+            app_paths.configure(recordings_dir='/cfg/rec', log_dir='/cfg/logs')
+            self.assertEqual(app_paths.recordings_dir(), '/cfg/rec')
+            self.assertEqual(app_paths.log_dir(), '/cfg/logs')
+            app_paths.configure()
+            self.assertEqual(app_paths.log_dir(), app_paths.default_log_dir())
+
+
+class F6ReadersUseTheResolver(unittest.TestCase):
+    def test_transcription_and_the_popup_follow_the_configured_folder(self):
+        import app_paths
+        import transcription
+        from ui import correction_popup as cp
+        from unittest import mock
+        self.addCleanup(app_paths.configure)
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('WHISPER_RECORDINGS_DIR', None)
+            app_paths.configure(recordings_dir='/cfg/rec')
+            self.assertEqual(transcription.recordings_dir(), '/cfg/rec')
+            self.assertEqual(cp.recordings_dir(), '/cfg/rec')
+            os.environ['WHISPER_RECORDINGS_DIR'] = '/env/rec'
+            self.assertEqual(transcription.recordings_dir(), '/env/rec')
+            self.assertEqual(cp.recordings_dir(), '/env/rec')
+
+
+class F7FrozenDoesNotPresetTheVariable(unittest.TestCase):
+    def test_prepare_frozen_environment_leaves_the_variable_unset(self):
+        import tempfile
+        import app_paths
+        from unittest import mock
+        tmp = tempfile.mkdtemp()
+        with open(os.path.join(tmp, app_paths.DEFAULT_CONFIG_FILE), 'w') as f:
+            f.write('misc: {}\n')
+        cwd = os.getcwd()
+        self.addCleanup(os.chdir, cwd)
+        with mock.patch.object(app_paths, 'is_frozen', return_value=True), \
+                mock.patch.object(app_paths, 'bundle_dir', return_value=tmp), \
+                mock.patch.dict(os.environ, {'APPDATA': tmp}, clear=False):
+            os.environ.pop('WHISPER_RECORDINGS_DIR', None)
+            paths = app_paths.prepare_frozen_environment()
+            self.assertIsNotNone(paths)                  # control: it ran as frozen
+            # Never assertNotIn(…, os.environ): its failure message prints the whole
+            # environment, secrets included (it did once while this test was red).
+            self.assertFalse('WHISPER_RECORDINGS_DIR' in os.environ,
+                             'WHISPER_RECORDINGS_DIR was set by prepare_frozen_environment')
+
+
+class H1HotkeyConflictAtLoadWarns(FacadeCase):
+    def setUp(self):
+        super().setUp()
+        from unittest import mock
+        # judged on Windows, where the popup hotkey applies
+        p = mock.patch.object(config_models, 'current_environment', return_value=WINDOWS_MSI)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_the_users_values_are_kept_and_a_warning_printed(self):
+        import contextlib
+        import io
+        out = io.StringIO()
+        clash = {'recording_options': {'activation_key': 'f13, meta+q'},
+                 'correction_popup': {'hotkey': 'win+q'}}
+        with contextlib.redirect_stdout(out):
+            cm = self.load(clash)
+        self.assertEqual(cm.get_config_value('recording_options', 'activation_key'), 'f13, meta+q')
+        self.assertEqual(cm.get_config_value('correction_popup', 'hotkey'), 'win+q')
+        self.assertEqual(cm.get_problems(), [])
+        self.assertEqual(sorted(p for p, _m in cm.get_warnings()),
+                         ['correction_popup.hotkey', 'recording_options.activation_key'])
+        self.assertNotIn('using the default', out.getvalue())
+        self.assertIn('Configuration warning', out.getvalue())
+
+    def test_an_invalid_value_is_still_replaced(self):
+        # control: a value invalid on its own is still an error with the default used
+        cm = self.load({'recording_options': {'activation_key': 'ctrl+banana'}})
+        self.assertEqual([p for p, _m in cm.get_problems()], ['recording_options.activation_key'])
+        self.assertEqual(cm.get_config_value('recording_options', 'activation_key'),
+                         'ctrl+shift+space')
+
+
 class R1DescriptionsInOurOwnWords(unittest.TestCase):
     """Item 13: the descriptions were upstream's config_schema.yaml text (GPL-3.0) verbatim;
     they are rewritten so config_models.py can carry the Apache-2.0 header

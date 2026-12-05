@@ -101,6 +101,39 @@ def win_hotkey_name(keys):
     return '+'.join(mods + rest)
 
 
+_DIGIT_NAMES = {k.name.lower(): v for k, v in _DIGITS.items()}
+_MODIFIER_LABELS = {'ctrl': 'Ctrl', 'shift': 'Shift', 'alt': 'Alt'}
+_SIDE_LABELS = {'left': '左', 'right': '右'}
+
+
+def key_label(name, platform=None):
+    """A key name of the activation-key format as people read it on a keycap:
+    'ctrl' -> 'Ctrl', 'ctrl_right' -> '右 Ctrl', 'f13' -> 'F13', 'scroll_lock' -> 'Scroll Lock',
+    'seven' -> '7', 'meta' -> 'Win' (Windows) / 'Super' (elsewhere)."""
+    import sys
+    platform = platform or sys.platform
+    name = (name or '').strip().lower()
+    meta = 'Win' if platform == 'win32' else 'Super'
+    base, _, side = name.rpartition('_')
+    if side in _SIDE_LABELS and base in ('ctrl', 'shift', 'alt', 'meta'):
+        word = meta if base == 'meta' else _MODIFIER_LABELS[base]
+        return f'{_SIDE_LABELS[side]} {word}'
+    if name == 'meta':
+        return meta
+    if name in _MODIFIER_LABELS:
+        return _MODIFIER_LABELS[name]
+    if name in _DIGIT_NAMES:
+        return _DIGIT_NAMES[name]
+    if len(name) == 1 or (name[:1] == 'f' and name[1:].isdigit()):
+        return name.upper()
+    return ' '.join(word.capitalize() for word in name.split('_'))
+
+
+def chord_labels(chord, platform=None):
+    """One activation-key chord as the keycap labels of its keys, in stored order."""
+    return [key_label(part, platform) for part in (chord or '').split('+') if part.strip()]
+
+
 def unknown_key_names(chord):
     """Names in one activation-key chord that match no key ([] when all are known)."""
     if not chord.strip():

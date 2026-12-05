@@ -80,7 +80,7 @@ KIND_CLASS = {
     'toggle': 'Toggle', 'number': 'NumberInput', 'decimal': 'DecimalInput',
     'button_group': 'ButtonGroup', 'dropdown': 'Dropdown', 'editable_dropdown': 'Dropdown',
     'textarea': 'TextArea', 'list': 'ListEditor', 'hotkey_list': 'HotkeyListEditor',
-    'hotkey': 'WinHotkeyInput', 'sound_device': 'SoundDeviceInput', 'path': 'PathInput',
+    'hotkey': 'WinHotkeyInput', 'sound_device': 'SoundDeviceInput', 'path': 'SettingPathField',
     'line_edit': 'QLineEdit',
 }
 
@@ -89,15 +89,23 @@ class H1WidgetsByRule(unittest.TestCase):
     def test_every_setting_gets_the_widget_the_rc3_rules_pick_for_its_yaml_entry(self):
         w = window(self)
         reference = rc3_entries()
-        # every setting has a widget, except sample_rate (fixed at 16 kHz since rc.4 wave D)
-        self.assertEqual(set(w.settings), set(reference) - {'recording_options.sample_rate'})
+        # every setting has a widget, except sample_rate (fixed at 16 kHz since rc.4 wave D);
+        # the two folders were added in rc.4 wave D
+        self.assertEqual(set(w.settings), set(reference) - {'recording_options.sample_rate'}
+                         | {'misc.recordings_dir', 'misc.log_dir'})
         for path, entry in reference.items():
             if path not in w.settings:
                 continue
             expected = sw.widget_kind(entry)                 # the rc.3 rule on the rc.3 YAML
             setting = w.settings[path]
             self.assertEqual(setting.kind, expected, path)
-            self.assertEqual(type(setting.widget).__name__, KIND_CLASS[expected], path)
+            cls = KIND_CLASS[expected]
+            # rc.4 wave D: single-value lists are chip grids, a unit field a labeled input
+            if expected == 'list' and entry['list'] != 'replacements':
+                cls = 'ChipEditor'
+            if expected in ('number', 'decimal') and entry.get('suffix'):
+                cls = 'LabeledInput'
+            self.assertEqual(type(setting.widget).__name__, cls, path)
         # spelled out for a few, by hand from the rules table
         self.assertEqual(w.settings['model_options.local.device'].kind, 'button_group')
         self.assertEqual(w.settings['model_options.local.model'].kind, 'dropdown')
