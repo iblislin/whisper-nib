@@ -66,6 +66,9 @@ models) consumed by the loader, the settings window and the tests.
 - B5 list fields keep their stored delimited-string format on save
 - B6 hotkey fields accept every name the key listener produces (left/right modifiers, f13, …)
 - B7 sound_device accepts a legacy integer index and a device name
+- B8 (appended during G2) every value the rc.3 window can store for a setting it shows no
+  error for is accepted by the model — in particular an emptied editable dropdown
+  (`api.model`) is stored as `null`
 
 ### C — applicability
 - C1 `flash_attn` not applicable while `use_gpu` is off
@@ -97,6 +100,9 @@ models) consumed by the loader, the settings window and the tests.
 - G1 `get_config_value` returns the same values as today for every key path
 - G2 `set_config_value` validates and rejects an invalid value
 - G3 `get_config_section` returns plain dicts as today
+- G4 (appended during G2) the settings window's Save stores an invalid value of a
+  not-applicable (hidden or greyed-out) setting without raising: rc.3 lets such a window save
+  (decision 2), but `set_config_value` now rejects invalid values one key at a time
 
 ### H — UI generated from the models
 - H1 each field's widget is chosen from its type/metadata exactly as the rc.3 rules table does

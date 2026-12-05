@@ -35,3 +35,10 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - implementation: `ConfigManager.load_config_schema()` now returns `config_models.ui_schema()` and `load_default_config()` returns `Config().model_dump()`; the YAML is no longer read. That broke `test_settings_widgets.ConditionalDisable` (the window read `enabled_when`, which the generated schema does not carry), so the window now reads the greying conditions of `applies_when`.
 - green: `Ran 583 tests in 49.476s / OK`
 - REFACTOR: the BOM/cp950 comment that pointed at the removed YAML loader moved into `load_user_config`; related tests re-run `Ran 41 tests … OK`.
+
+## G2 — set_config_value validates and rejects an invalid value
+- test: `G2SetConfigValueValidates.test_an_invalid_value_is_rejected_and_the_old_value_kept` (temperature 1.5 against the YAML's 0.0–1.0)
+- red: `AssertionError: ValueError not raised` (predicted)
+- implementation: `config_models.field_error(keys, value)` validates one value through its section model; `set_config_value` raises `ValueError("<dotted path>: <message>")` and changes nothing.
+- green: `Ran 584 tests in 53.421s / OK`
+- REFACTOR: skipped, nothing duplicated. Boundaries found and APPENDED to the list: G4 (window Save with an invalid not-applicable value would now raise) and B8 (the window stores an emptied `api.model` as null, which a `str` field rejects).

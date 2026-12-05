@@ -16,7 +16,7 @@ import typing
 from typing import Literal, Optional, Union
 
 import annotated_types
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 
 def ui(**meta):
@@ -119,6 +119,35 @@ def _section_schema(model):
 def ui_schema():
     """The whole schema in the shape of the rc.3 config_schema.yaml: {category: {...}}."""
     return _section_schema(Config)
+
+
+def section_of(keys):
+    """(section model, field name) for a setting's key path, or (None, None) if unknown."""
+    model = Config
+    for key in keys[:-1]:
+        info = model.model_fields.get(key)
+        if info is None or not (isinstance(info.annotation, type)
+                                and issubclass(info.annotation, Section)):
+            return None, None
+        model = info.annotation
+    if keys[-1] not in model.model_fields:
+        return None, None
+    return model, keys[-1]
+
+
+def field_error(keys, value):
+    """Why `value` is not valid for the setting at `keys` (an English message), or None.
+
+    Unknown keys are not the models' business (they are kept as they are): always None.
+    """
+    model, name = section_of(tuple(keys))
+    if model is None:
+        return None
+    try:
+        model.model_validate({name: value})
+    except ValidationError as e:
+        return '; '.join(err['msg'] for err in e.errors())
+    return None
 
 
 class Common(Section):

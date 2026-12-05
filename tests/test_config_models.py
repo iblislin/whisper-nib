@@ -193,5 +193,17 @@ class G1GetConfigValue(FacadeCase):
         self.assertIsNone(self.ConfigManager.get_config_value('misc', 'no_such_key'))
 
 
+class G2SetConfigValueValidates(FacadeCase):
+    def test_an_invalid_value_is_rejected_and_the_old_value_kept(self):
+        self.load(SAMPLE_USER_CONFIG)
+        cm = self.ConfigManager
+        # temperature is 0.0-1.0 (rc.3 YAML min/max); 0.2 is the sample's value
+        with self.assertRaises(ValueError):
+            cm.set_config_value(1.5, 'model_options', 'common', 'temperature')
+        self.assertEqual(cm.get_config_value('model_options', 'common', 'temperature'), 0.2)
+        cm.set_config_value(0.7, 'model_options', 'common', 'temperature')
+        self.assertEqual(cm.get_config_value('model_options', 'common', 'temperature'), 0.7)
+
+
 if __name__ == '__main__':
     unittest.main()

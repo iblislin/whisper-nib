@@ -72,9 +72,15 @@ class ConfigManager:
 
     @classmethod
     def set_config_value(cls, value, *keys):
-        """Set a specific configuration value using nested keys."""
+        """Set a specific configuration value using nested keys.
+
+        Raises ValueError, leaving the configuration unchanged, when the models reject it.
+        """
         if cls._instance is None:
             raise RuntimeError("ConfigManager not initialized")
+        error = config_models.field_error(keys, value)
+        if error:
+            raise ValueError(f"{'.'.join(keys)}: {error}")
 
         config = cls._instance.config
         for key in keys[:-1]:
