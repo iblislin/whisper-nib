@@ -43,7 +43,15 @@ file when a new rule is agreed rather than deciding case by case.
 |---|---|
 | `bool` | **toggle switch** (Semantic `ui toggle checkbox`: track turns `PRIMARY` when on, knob slides right), label text to its right. Do not use plain checkboxes or toggle buttons for settings. Keyboard: Space toggles, focus ring visible. |
 | `str` with **fewer than 4** fixed options | **button group** (Semantic `ui buttons`, segmented; the selected option is `PRIMARY`; no `or` divider — that is for choosing between actions, not states). Must be keyboard-operable: Tab focuses the group, Left/Right move the selection. Do not use radio buttons. |
-| `str` with 4 or more fixed options | dropdown (`QComboBox`, not editable) |
+| `str` with **exactly 4** fixed options | **button group only if the labels fit ONE row** at the settings window's minimum width, in EVERY interface language (zh-TW and English; measured with the real buttons against the width a control gets at that minimum, never guessed); otherwise a dropdown. The kind must not depend on the current language, so both languages are measured. Where the stored values are too long, the setting gives short `option_labels` (the stored value is unchanged) and, if the choice needs explaining, an `option_help` line. |
+| `str` with **5 or more** fixed options | dropdown (`QComboBox`, not editable) |
+
+**The option count is the EFFECTIVE count**: the options this platform offers. An option of another
+platform (`option_platforms`) is not offered and does not count; an option whose requirement is
+missing (`option_requires`) is greyed with the reason and still counts (prefer disabling over
+hiding). So `input_method` is a two-button group on Windows (pynput, clipboard) although the schema
+lists four. `tests/test_settings_conformance.py` walks every setting under fake win32 and linux
+environments and asserts the widget class from this table.
 | `str` with suggested values but free input allowed | **editable** dropdown |
 | `str` that may hold long or multi-line text (prompts, notes) | **textarea** (`QPlainTextEdit`, Semantic form textarea) |
 | an **ordered list** stored as a delimited string (e.g. hotwords) | **list editor**: one item per row, add (Enter), delete (×), **drag to reorder**; show the item count; the stored format must not change |
@@ -77,7 +85,16 @@ shifts when USB devices come and go; keep accepting old stored values.
 
 Apply these as **rules in code** (driven by the schema type and option count), not by naming
 individual fields, so new settings pick them up automatically. Option labels show the raw stored
-value — translating them is i18n, deferred by the user.
+value — translating them is i18n, deferred by the user — except where a setting declares
+`option_labels` (short labels for the same stored values, translated like titles; rc.5 item 8's
+recording mode, whose stored values are too long for one row).
+
+**Settings that belong together are grouped under a Fomantic `ui dividing header`** (bold title,
+thin rule under it): a model field gives `ui(section='<English title>')`, the settings of one
+section are shown together under one header, and a header none of whose settings is shown is hidden.
+Order is declaration order in the model (plus `display_after`); the window never names a setting.
+A setting whose options need explaining gives `option_help`: one line under the control saying
+what the selected option does, updated as the choice changes.
 
 ## Form layout (decided 2026-12-05)
 

@@ -46,6 +46,15 @@ def ui(**meta):
       secret         password echo
       format         'url': validated as an http(s) URL
       display_after  show this setting right after another of the same tab ("sub.key")
+      section        the settings window's `ui dividing header` this setting sits under: the
+                     settings of one section are shown together (in the order they are
+                     declared), the header once before the first of them. English source
+                     text marked with QT_TRANSLATE_NOOP('config_models', ...)
+      option_labels  {option: label}: what an option of a fixed-option setting reads as, where
+                     its stored value is not a label (short enough to fit one button row);
+                     English source marked with QT_TRANSLATE_NOOP('config:<dotted path>', ...)
+      option_help    {option: sentence}: one line under the setting saying what the selected
+                     option does, updated as the choice changes (same marking as option_labels)
       in_window      False: kept only so older files load; the settings window omits it
       applies_when   [when(...), ...]: the conditions under which the setting has an effect
                      (rc.3's enabled_when); see when() and applicability()
@@ -126,6 +135,11 @@ USES_GPU = when(
     'model_options.whispercpp.use_gpu', [True],
     QT_TRANSLATE_NOOP('config_models',
                       'Flash attention only has an effect on the GPU: turn Use GPU on first.'))
+
+
+# Titles of the settings window's `ui dividing header` sections (`section` metadata).
+TEXT_ADJUSTMENTS = QT_TRANSLATE_NOOP('config_models', 'Text adjustments')
+OPENCC_SECTION = QT_TRANSLATE_NOOP('config_models', 'OpenCC conversion')
 
 
 def url_error(text):
@@ -805,7 +819,29 @@ class RecordingOptions(Section):
             'through the X server. auto takes evdev when it can and pynput otherwise.'))
     recording_mode: Literal['continuous', 'voice_activity_detection', 'press_to_toggle',
                             'hold_to_record'] = Field(
-        'continuous', title='Recording mode',
+        'continuous', title='Recording mode', json_schema_extra=ui(
+            option_labels={
+                'continuous': QT_TRANSLATE_NOOP(
+                    'config:recording_options.recording_mode', 'Continuous'),
+                'voice_activity_detection': QT_TRANSLATE_NOOP(
+                    'config:recording_options.recording_mode', 'Auto stop'),
+                'press_to_toggle': QT_TRANSLATE_NOOP(
+                    'config:recording_options.recording_mode', 'Toggle'),
+                'hold_to_record': QT_TRANSLATE_NOOP(
+                    'config:recording_options.recording_mode', 'Hold')},
+            option_help={
+                'continuous': QT_TRANSLATE_NOOP(
+                    'config:recording_options.recording_mode',
+                    'Records phrase after phrase until the key is pressed again.'),
+                'voice_activity_detection': QT_TRANSLATE_NOOP(
+                    'config:recording_options.recording_mode',
+                    'The key starts a recording; a pause in speech ends it.'),
+                'press_to_toggle': QT_TRANSLATE_NOOP(
+                    'config:recording_options.recording_mode',
+                    'The key starts a recording; pressing it again ends it.'),
+                'hold_to_record': QT_TRANSLATE_NOOP(
+                    'config:recording_options.recording_mode',
+                    'Records while the key is held down; letting go ends it.')}),
         description=(
             'When a recording ends. continuous: at a pause in speech, after which a new '
             'recording starts by itself until the key is pressed again. '
@@ -838,47 +874,9 @@ class RecordingOptions(Section):
 
 
 class PostProcessing(Section):
-    writing_key_press_delay: float = Field(
-        0.005, ge=0.0, le=1.0, title='Writing key press delay', json_schema_extra=ui(
-            step=0.001, decimals=3, suffix=' s', applies_when=[TYPING_INPUT_METHODS]),
-        description=(
-            'Pause between two simulated key presses while the text is typed. Raise it if '
-            'an application drops or reorders characters.'))
-    remove_trailing_period: bool = Field(
-        False, title='Remove trailing period',
-        description='Drop the full stop at the very end of the text, if there is one.')
-    add_trailing_space: bool = Field(
-        True, title='Add trailing space',
-        description='End the text with a space, so the next dictation does not stick to it.')
-    replacements: Optional[str] = Field(
-        None, title='Replacements', json_schema_extra=ui(list='replacements'),
-        description=(
-            'Fixed corrections for words the model gets wrong the same way every time: each '
-            "rule replaces the wrong form (left) with the right one. Add only forms you have "
-            'actually seen in the log; a guessed rule also changes text that was right. Latin '
-            "patterns match whole words, case and spacing exactly; with Loose ~ (written "
-            "'~cloud code=>Claude Code') case is ignored and a space may be missing or "
-            'doubled. The right side is inserted as written. All rules: '
-            'docs/replacements-dsl.md.'))
-    collapse_punctuation: bool = Field(
-        False, title='Collapse punctuation',
-        description=(
-            'Where several punctuation marks follow each other (，，  ：：  ：！), keep only the '
-            'last one. Ellipses (…… and ...) stay. For models that repeat marks.'))
-    exclamation_to_period: bool = Field(
-        False, title='Exclamation to period',
-        description=(
-            'Turn every ！ into 。 and every ! into . — for models that add exclamation marks '
-            'nobody said. Exclamation marks that were meant are changed too.'))
-    cjk_latin_spacing: bool = Field(
-        False, title='CJK–Latin spacing', json_schema_extra=ui(applies_when=[HAN_LANGUAGES]),
-        description=(
-            'Put one space between Chinese or Japanese characters and Latin letters or digits '
-            '(固定式IP becomes 固定式 IP, 第3輪 becomes 第 3 輪), and remove spaces next to '
-            'full-width punctuation (IP ， becomes IP，).'))
-    remove_capitalization: bool = Field(
-        False, title='Remove capitalization',
-        description='Write the whole text in lower case.')
+    # Declared in the order the settings window shows them (rc.5 item 7): how the text gets
+    # in, then the "Text adjustments" section (every on/off adjustment, then the replacements),
+    # then the "OpenCC conversion" section.
     input_method: Literal['pynput', 'ydotool', 'dotool', 'clipboard'] = Field(
         'pynput', title='Input method', json_schema_extra=ui(
             option_platforms={'ydotool': ['linux'], 'dotool': ['linux']},
@@ -887,15 +885,59 @@ class PostProcessing(Section):
             'How the text gets into the other application. pynput types it key by key; '
             'ydotool and dotool (Linux) type it through the kernel and also work under '
             'Wayland; clipboard pastes it in one go.'))
+    writing_key_press_delay: float = Field(
+        0.005, ge=0.0, le=1.0, title='Writing key press delay', json_schema_extra=ui(
+            step=0.001, decimals=3, suffix=' s', applies_when=[TYPING_INPUT_METHODS]),
+        description=(
+            'Pause between two simulated key presses while the text is typed. Raise it if '
+            'an application drops or reorders characters.'))
+    remove_trailing_period: bool = Field(
+        False, title='Remove trailing period', json_schema_extra=ui(section=TEXT_ADJUSTMENTS),
+        description='Drop the full stop at the very end of the text, if there is one.')
+    add_trailing_space: bool = Field(
+        True, title='Add trailing space', json_schema_extra=ui(section=TEXT_ADJUSTMENTS),
+        description='End the text with a space, so the next dictation does not stick to it.')
+    collapse_punctuation: bool = Field(
+        False, title='Collapse punctuation', json_schema_extra=ui(section=TEXT_ADJUSTMENTS),
+        description=(
+            'Where several punctuation marks follow each other (，，  ：：  ：！), keep only the '
+            'last one. Ellipses (…… and ...) stay. For models that repeat marks.'))
+    exclamation_to_period: bool = Field(
+        False, title='Exclamation to period', json_schema_extra=ui(section=TEXT_ADJUSTMENTS),
+        description=(
+            'Turn every ！ into 。 and every ! into . — for models that add exclamation marks '
+            'nobody said. Exclamation marks that were meant are changed too.'))
+    cjk_latin_spacing: bool = Field(
+        False, title='CJK–Latin spacing', json_schema_extra=ui(
+            section=TEXT_ADJUSTMENTS, applies_when=[HAN_LANGUAGES]),
+        description=(
+            'Put one space between Chinese or Japanese characters and Latin letters or digits '
+            '(固定式IP becomes 固定式 IP, 第3輪 becomes 第 3 輪), and remove spaces next to '
+            'full-width punctuation (IP ， becomes IP，).'))
+    remove_capitalization: bool = Field(
+        False, title='Remove capitalization', json_schema_extra=ui(section=TEXT_ADJUSTMENTS),
+        description='Write the whole text in lower case.')
+    replacements: Optional[str] = Field(
+        None, title='Replacements', json_schema_extra=ui(
+            list='replacements', section=TEXT_ADJUSTMENTS),
+        description=(
+            'Fixed corrections for words the model gets wrong the same way every time: each '
+            "rule replaces the wrong form (left) with the right one. Add only forms you have "
+            'actually seen in the log; a guessed rule also changes text that was right. Latin '
+            "patterns match whole words, case and spacing exactly; with Loose ~ (written "
+            "'~cloud code=>Claude Code') case is ignored and a space may be missing or "
+            'doubled. The right side is inserted as written. All rules: '
+            'docs/replacements-dsl.md.'))
     opencc_keep: Optional[str] = Field(
         None, title='OpenCC keep', json_schema_extra=ui(
-            list='set', applies_when=[OPENCC_LANGUAGES]),
+            list='set', section=OPENCC_SECTION, applies_when=[OPENCC_LANGUAGES]),
         description=(
             "Words OpenCC must not change, written in Traditional characters, for example 文件 "
             'and 參數, which s2twp would turn into 檔案 and 引數. Both the word and its '
             'Simplified spelling are protected, whichever script the model writes.'))
     opencc_config: Literal['off', 's2twp', 's2tw', 'tw2sp', 'tw2s'] = Field(
-        'off', title='OpenCC config', json_schema_extra=ui(applies_when=[OPENCC_LANGUAGES]),
+        'off', title='OpenCC config', json_schema_extra=ui(
+            section=OPENCC_SECTION, applies_when=[OPENCC_LANGUAGES]),
         description=(
             'Convert the text between Simplified and Traditional Chinese with OpenCC. s2twp: '
             'to Traditional with Taiwan wording (程序 becomes 程式); s2tw: characters only; '

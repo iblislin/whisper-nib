@@ -12,10 +12,11 @@ from PySide6.QtGui import QGuiApplication
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 import config_models
+import i18n
 from i18n import QT_TRANSLATE_NOOP, translate
 from semantic_qt import (
-    ButtonGroup, DecimalInput, Dropdown, Field, FocusFade, Modal, NumberInput, TextArea, Toggle,
-    number_with_unit,
+    ButtonGroup, DecimalInput, DividingHeader, Dropdown, Field, FocusFade, Modal, NumberInput,
+    TextArea, Toggle, number_with_unit,
 )
 from semantic_qt.modal import ACCEPT, REJECT
 from ui import theme
@@ -28,8 +29,15 @@ from utils import ConfigManager
 
 load_dotenv()
 
-# A `str` setting with fewer fixed options than this is a button group, else a dropdown.
+# A `str` setting with up to this many fixed options (the ones the platform offers) is a button
+# group, with more a dropdown; the one exception is exactly one more option than this, which is
+# still a button group when its labels fit one row at the window's minimum width in every
+# language (ui-design.md).
 BUTTON_GROUP_MAX_OPTIONS = 3
+# What the form around a control takes from the window's width, in em of the base font: the
+# window's margins, the tab pane's frame, the scroll bar and a field's padding (measured at the
+# minimum window width: 64 px at a 17 px base font; tests/test_settings_layout.py guards it).
+CONTROL_WIDTH_OVERHEAD_EM = 4.0
 
 
 def model_option_visible(sub_category, key, use_api, backend):
@@ -42,11 +50,16 @@ def model_option_visible(sub_category, key, use_api, backend):
     return not config_models.applicability(keys, modes).hidden
 
 
-def widget_kind(meta):
+def widget_kind(meta, offered=None, fits_one_row=None):
     """The input widget a schema entry gets, by rule (docs: .claude/rules/ui-design.md).
 
     Driven by the type and the optional metadata keys documented in config_models.ui(),
     never by the setting's name.
+
+    `offered`: the fixed options this platform offers (default: all of them); their count
+    decides button group or dropdown. `fits_one_row`: a callable saying whether the labels of
+    those options fit one row (asked only when the count is exactly one over the button-group
+    limit).
     """
     if meta.get('in_window') is False:
         return None    # kept only so older files load (config_models.ui)
@@ -70,7 +83,12 @@ def widget_kind(meta):
     if meta.get('options_from'):
         return 'dropdown'
     if 'options' in meta:
-        return 'button_group' if len(meta['options']) <= BUTTON_GROUP_MAX_OPTIONS else 'dropdown'
+        count = len(meta['options'] if offered is None else offered)
+        if count <= BUTTON_GROUP_MAX_OPTIONS:
+            return 'button_group'
+        if count == BUTTON_GROUP_MAX_OPTIONS + 1 and fits_one_row is not None and fits_one_row():
+            return 'button_group'
+        return 'dropdown'
     if meta.get('suggestions'):
         return 'editable_dropdown'
     if meta.get('rows'):
@@ -115,19 +133,53 @@ def reason_text(reason):
     return translate('config_models', reason) if reason else reason
 
 
+def section_title(title):
+    """A `section` title of config_models (English source) in the interface language."""
+    return translate('config_models', title) if title else title
+
+
+def option_label(path, meta, option, language=None):
+    """What an option of a fixed-option setting reads as: its `option_labels` entry (English
+    source, translated in the setting's own context) or the stored value itself. `language`
+    ('zh_TW' / 'en') reads it in that language whichever one is installed (the fit check)."""
+    labels = meta.get('option_labels') or {}
+    if option not in labels:
+        return str(option)
+    context = f'config:{path}'
+    if language is None:
+        return translate(context, labels[option])
+    return i18n.translate_in(language, context, labels[option])
+
+
+def option_help(path, meta, option):
+    """The one-line description of an option (`option_help`) in the interface language, or ''."""
+    text = (meta.get('option_help') or {}).get(option)
+    return translate(f'config:{path}', text) if text else ''
+
+
 def ordered_settings(settings):
     """[(sub_category, key, meta)] of one schema category, in display order.
 
-    Schema order, except that an entry with `display_after: "<sub>.<key>"` (or "<key>") moves
-    to just after that entry (user, 2026-12-05: Use api after Hotwords, before Model).
+    Schema order, except that the settings of one `section` (the `ui dividing header` they sit
+    under) are gathered at the place of the section's first setting, keeping their order, and
+    that an entry with `display_after: "<sub>.<key>"` (or "<key>") moves to just after that
+    entry (user, 2026-12-05: Use api after Hotwords, before Model).
     """
-    entries = []
+    declared = []
     for sub_category, sub_settings in settings.items():
         if isinstance(sub_settings, dict) and 'value' in sub_settings:
-            entries.append((None, sub_category, sub_settings))
+            declared.append((None, sub_category, sub_settings))
         else:
             for key, meta in sub_settings.items():
-                entries.append((sub_category, key, meta))
+                declared.append((sub_category, key, meta))
+    entries = []
+    for entry in declared:
+        section = entry[2].get('section')
+        members = [i for i, e in enumerate(entries) if section and e[2].get('section') == section]
+        if members:
+            entries.insert(members[-1] + 1, entry)
+        else:
+            entries.append(entry)
     for entry in [e for e in entries if e[2].get('display_after')]:
         target = entry[2]['display_after']
         names = [f'{s}.{k}' if s else k for s, k, _ in entries]
@@ -145,8 +197,14 @@ class Setting:
     def __init__(self, window, category, sub_category, key, meta):
         self.window = window
         self.category, self.sub_category, self.key, self.meta = category, sub_category, key, meta
-        self.kind = widget_kind(meta)
         path = '.'.join(p for p in (category, sub_category, key) if p)
+        # The widget follows the options this platform offers, not the schema's whole list.
+        offered = None
+        if 'options' in meta and not meta.get('options_from'):
+            value = window.get_config_value(category, sub_category, key, meta)
+            options = list(meta['options'])
+            offered = self._offered(options, self._options_value(value, options))
+        self.kind = widget_kind(meta, offered, lambda: self._labels_fit_one_row(offered))
         # The models' English title and description, translated in the field's own context
         # (src/i18n_config_strings.py marks them for lupdate).
         self.label = setting_text(path, meta.get('title') or setting_label(key))
@@ -174,6 +232,10 @@ class Setting:
             editor = self.widget.editor if self.kind == 'hotkey_list' else self.widget
             # a pair table (ListEditor) has a view; a chip grid marks its own chips
             self.field.error_targets = [getattr(editor, 'view', None) or editor.area]
+        if meta.get('option_help'):
+            for signal in self.changed_signals():
+                signal.connect(self.show_option_help)
+            self.show_option_help()
 
     @property
     def path(self):
@@ -203,13 +265,14 @@ class Setting:
             if value is not None and value not in options:
                 options.append(value)
                 self.extra_option = value
-            group = ButtonGroup(options, value)
+            group = ButtonGroup([(o, self._label(o)) for o in options], value)
             for option, verdict in self._availability().items():
                 if option in options and not verdict.applies:
                     group.set_option_enabled(option, False, reason_text(verdict.reason))
             return group
         if kind == 'dropdown':
-            items = options_from(meta['options_from']) if meta.get('options_from') else list(meta['options'])
+            items = options_from(meta['options_from']) if meta.get('options_from') \
+                else [(o, self._label(o)) for o in meta['options']]
             values = [i[0] if isinstance(i, tuple) else i for i in items]
             value = self._options_value(value, values)
             offered = self._offered(values, value)
@@ -260,6 +323,19 @@ class Setting:
 
     def _keys(self):
         return tuple(p for p in (self.category, self.sub_category, self.key) if p)
+
+    def _label(self, option):
+        return option_label(self.path, self.meta, option)
+
+    def _labels_fit_one_row(self, options):
+        """True when these options' labels fit one row at the window's minimum width, in
+        every language (the label of one language can be wider than the other's)."""
+        return all(self.window.row_fits([option_label(self.path, self.meta, o, language)
+                                         for o in options]) for language in i18n.LANGUAGES)
+
+    def show_option_help(self, *_):
+        """The `option_help` line under the control: what the selected option does."""
+        self.field.set_hint(option_help(self.path, self.meta, self.value()))
 
     def _availability(self):
         """{option: Applicability} under the window's environment (config_models)."""
@@ -433,6 +509,22 @@ class SettingsWindow(Window):
     def capture_source_for_widgets(self):
         return self.capture_source
 
+    def control_width_at_minimum(self):
+        """The width a control gets in a field with the window at its minimum width."""
+        base = max(1, self.fontInfo().pixelSize())
+        return MINIMUM_SIZE[0] - theme.px(CONTROL_WIDTH_OVERHEAD_EM, base)
+
+    def row_fits(self, labels):
+        """True when a button group of these labels fits one row at the minimum window width."""
+        group = ButtonGroup(labels)
+        try:
+            group.ensurePolished()
+            for button in group.buttons:
+                button.ensurePolished()
+            return group.sizeHint().width() <= self.control_width_at_minimum()
+        finally:
+            group.deleteLater()
+
     def set_capture_source(self, source):
         self.capture_source = source
 
@@ -471,10 +563,12 @@ class SettingsWindow(Window):
     def create_tabs(self):
         """Create tabs for each category in the schema."""
         self.tab_categories = []
+        self.sections = []     # [(DividingHeader, [Setting])], hidden with their last setting
+        base = max(1, self.fontInfo().pixelSize())
         for category, settings in self.schema.items():
             tab = QWidget()
             tab_layout = QVBoxLayout()
-            tab_layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM * 0.4, self.fontInfo().pixelSize()))
+            tab_layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM * 0.4, base))
             tab.setLayout(tab_layout)
             # Each tab scrolls on its own, so a long tab (or a small screen) never pushes
             # the buttons below the tabs out of the window.
@@ -487,12 +581,26 @@ class SettingsWindow(Window):
             self.tab_categories.append(category)
 
             self.create_settings_widgets(tab_layout, category, settings)
-            tab_layout.addSpacerItem(QSpacerItem(20, 40, QSizePolicy.Minimum, QSizePolicy.Expanding))
+            tab_layout.addSpacerItem(QSpacerItem(
+                0, theme.px(theme.FIELD_MARGIN_EM * 2, base),
+                QSizePolicy.Minimum, QSizePolicy.Expanding))
 
     def create_settings_widgets(self, layout, category, settings):
-        """Create a field for each setting in a category, in display order."""
+        """Create a field for each setting in a category, in display order; a setting that
+        starts a new `section` gets that section's `ui dividing header` before it."""
+        section = None
         for sub_category, key, meta in ordered_settings(settings):
+            title = meta.get('section')
+            if title and title != section and widget_kind(meta) is not None:
+                header = DividingHeader(section_title(title))
+                header.setObjectName(f'{category}_{title}_header')
+                layout.addWidget(header)
+                self.sections.append((header, []))
+            if title:
+                section = title
             self.add_setting_widget(layout, key, meta, category, sub_category)
+            if title and widget_kind(meta) is not None:
+                self.sections[-1][1].append(self.settings[self._path(category, sub_category, key)])
 
     def add_setting_widget(self, layout, key, meta, category, sub_category=None):
         if widget_kind(meta) is None:
@@ -580,7 +688,10 @@ class SettingsWindow(Window):
         self.refresh_validation()
 
     def refresh_tabs(self):
-        """A tab none of whose settings is shown (another platform's) is hidden too."""
+        """A tab none of whose settings is shown (another platform's) is hidden too, and so
+        is a section header none of whose settings is shown."""
+        for header, settings in getattr(self, 'sections', []):
+            header.setVisible(any(not s.field.isHidden() for s in settings))
         panel = getattr(self, 'win_hotkey_panel', None)
         if panel is not None:
             # Windows-only exactly as the hotkey setting is (its `platforms` rule), and only

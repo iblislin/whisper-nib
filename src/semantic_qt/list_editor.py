@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import tokens
+from .fonts import pin_base_font
 from .form import FocusFade, PromptLabel, qcolor, set_error_state
 from .stylesheet import ROLE
 from .toggle import Toggle, paint_toggle, toggle_track_size
@@ -162,6 +163,8 @@ class ListEditor(QWidget):
         self.view.setHeaderLabels(titles)
         self.view.setHeaderHidden(len(self.columns) == 1)
         header = self.view.header()
+        # A table reads at the base font whatever the platform says about item views (rc.5).
+        pin_base_font(self.view, header)
         header.setStretchLastSection(False)
         header.setSectionsMovable(False)
         track_w, _ = toggle_track_size(base)

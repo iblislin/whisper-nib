@@ -25,6 +25,10 @@ from .tokens import (
     TEXTAREA_PADDING_EM, TOOLTIP_PADDING_EM, px,
 )
 from .tokens import (
+    DIVIDING_HEADER_BORDER, DIVIDING_HEADER_FONT_REM, DIVIDING_HEADER_PADDING_BOTTOM_REM,
+    HINT_TEXT, TABLE_HEADER_BACKGROUND,
+)
+from .tokens import (
     KEYCAP_FONT_EM, KEYCAP_PADDING_EM, LIGHT_TEXT,
     MESSAGE_BACKGROUND, MESSAGE_BORDER, MESSAGE_HEADER_FONT_EM, MESSAGE_HEADER_TEXT,
     MESSAGE_PADDING_EM, MESSAGE_RADIUS_PX, MESSAGE_TEXT, MESSAGE_VARIANTS, PRIMARY_DISABLED,
@@ -44,8 +48,9 @@ GROUP_POSITION = 'semanticGroup'
 GROUP_FOCUS = 'semanticGroupFocus'
 # Widgets in Semantic's form error state.
 ERROR = 'semanticError'
-# Structural roles: 'field' (a hoverable form field), 'field-label', 'textarea',
-# 'list-editor', 'count' (a list editor's item count).
+# Structural roles: 'field' (a hoverable form field), 'field-label', 'field-hint' (the help line
+# under a field's control), 'dividing-header', 'textarea', 'list-editor', 'count' (a list
+# editor's item count).
 ROLE = 'semanticRole'
 
 
@@ -247,10 +252,12 @@ QPlainTextEdit[{ROLE}="textarea"]:disabled {{ color: {DISABLED_TEXT}; }}
 
 /* --- table.css: .ui.selectable.table rows (list editor) ------------------------------ */
 QTreeWidget[{ROLE}="list-editor"] {{
+    font-size: {base_px}px;     /* the base font, whatever the platform says about tree views */
     background: {PAGE_BACKGROUND};
     color: {TEXT};
     outline: 0;
 }}
+QTreeWidget[{ROLE}="list-editor"] QHeaderView {{ font-size: {base_px}px; }}
 QTreeWidget[{ROLE}="list-editor"]::item {{
     border-bottom: 1px solid {DROPDOWN_ITEM_DIVIDER};
     padding: 0px {px(0.5, base_px)}px;
@@ -264,12 +271,13 @@ QTreeWidget[{ROLE}="list-editor"]::item:selected {{
     color: {TEXT_STRONG};
 }}
 QTreeWidget[{ROLE}="list-editor"] QHeaderView::section {{
-    background: #F9FAFB;
+    background: {TABLE_HEADER_BACKGROUND};
     color: {TEXT};
     border: none;
     border-bottom: 1px solid {BORDER};
     padding: {px(0.3, base_px)}px {px(0.5, base_px)}px;
     font-weight: bold;
+    font-size: {base_px}px;
 }}
 QTreeWidget[{ROLE}="list-editor"]:disabled {{ color: {DISABLED_TEXT}; }}
 QLabel[{ROLE}="count"] {{ color: {BUTTON_TEXT}; }}
@@ -394,6 +402,22 @@ QLabel[{ROLE}="field-label"] {{
     background: transparent;
 }}
 QLabel[{ROLE}="field-label"]:disabled {{ color: {DISABLED_TEXT}; }}
+QLabel[{ROLE}="field-hint"] {{
+    color: {HINT_TEXT};
+    background: transparent;
+}}
+QLabel[{ROLE}="field-hint"]:disabled {{ color: {DISABLED_TEXT}; }}
+
+/* --- header.css: .ui.dividing.header (DividingHeader) -------------------------------- */
+QLabel[{ROLE}="dividing-header"] {{
+    color: {TEXT};
+    background: transparent;
+    font-weight: bold;
+    font-size: {px(DIVIDING_HEADER_FONT_REM, base_px)}px;
+    border: none;
+    border-bottom: 1px solid {DIVIDING_HEADER_BORDER};
+    padding-bottom: {px(DIVIDING_HEADER_PADDING_BOTTOM_REM, base_px)}px;
+}}
 
 /* --- popup.css: .ui.popup / [data-tooltip]::after, for QToolTip ----------------------
    qproperty-margin: QTipLabel sets margin = 1 + PM_ToolTipLabelFrameWidth, and under a
@@ -440,6 +464,7 @@ QComboBox::down-arrow {{
     height: {arrow}px;
 }}
 QComboBox QAbstractItemView {{
+    font-size: {base_px}px;     /* a platform may give list views a font of their own */
     background: {PAGE_BACKGROUND};
     color: {TEXT};
     border: 1px solid {FOCUS_DROPDOWN};

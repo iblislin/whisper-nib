@@ -1,0 +1,342 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+rc.5 item 1: the settings form conforms to the rules table of .claude/rules/ui-design.md.
+
+The settings window is built under fake win32 AND linux environments and every setting is
+walked: the widget class must be the one the rules table gives for the setting's type and its
+EFFECTIVE option count (the options this platform offers: another platform's options are not
+there; one whose requirement is missing is greyed, not removed, and counts), the fonts are the
+base font, and no length or colour in the settings code is a literal.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_settings_conformance.py
+"""
+import ast
+import os
+import re
+import sys
+import unittest
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SRC = os.path.join(REPO, 'src')
+sys.path.insert(0, SRC)
+sys.path.insert(0, os.path.join(REPO, 'tests'))
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from PySide6.QtGui import QFont, QFontInfo  # noqa: E402
+from PySide6.QtWidgets import (  # noqa: E402
+    QAbstractItemView, QApplication, QComboBox, QHeaderView, QLineEdit, QPlainTextEdit,
+    QPushButton, QSpinBox, QDoubleSpinBox, QWidget,
+)
+
+APP = QApplication.instance() or QApplication(sys.argv)
+
+import config_models  # noqa: E402
+import i18n  # noqa: E402
+from i18n_support import back_to_source, use_language  # noqa: E402
+from semantic_qt import (  # noqa: E402
+    ButtonGroup, ChipEditor, DecimalInput, Dropdown, LabeledInput, ListEditor, NumberInput,
+    PathField, TextArea, Toggle,
+)
+from test_settings_widgets import patched_config  # noqa: E402
+from ui import settings_widgets  # noqa: E402
+from ui import settings_window as sw  # noqa: E402
+from ui import theme  # noqa: E402
+
+ENVIRONMENTS = {
+    'win32': config_models.Environment('win32', frozenset({'updater', 'ctranslate2'})),
+    'linux (nothing installed)': config_models.Environment('linux', frozenset({'ctranslate2'})),
+    'linux (all tools)': config_models.Environment(
+        'linux', frozenset({'ctranslate2', 'ydotool', 'dotool'})),
+}
+
+
+def themed(testcase):
+    """Apply the theme to the shared QApplication and undo it after the test, so the other
+    test modules in the same run keep Qt's defaults."""
+    font, palette, sheet = APP.font(), APP.palette(), APP.styleSheet()
+
+    def restore():
+        theme.remove_theme_helpers(APP)
+        APP.setStyleSheet(sheet)
+        APP.setPalette(palette)
+        APP.setFont(font)
+
+    testcase.addCleanup(restore)
+    return theme.apply_theme(APP)
+
+
+def env_window(testcase, environment, **overrides):
+    patched_config(testcase, **overrides)
+    w = sw.SettingsWindow(environment=environment)
+    testcase.addCleanup(w.deleteLater)
+    return w
+
+
+def offered_options(keys, meta, environment):
+    """The options the platform offers for a setting (the rules table counts these)."""
+    availability = config_models.option_availability(keys, environment)
+    return [o for o in meta['options'] if not availability[o].hidden]
+
+
+def option_labels(setting, options):
+    """{language: [label]} of a setting's options in English and zh-TW."""
+    return {language: [sw.option_label(setting.path, setting.meta, o, language) for o in options]
+            for language in i18n.LANGUAGES}
+
+
+def width_of(labels):
+    """The width a ButtonGroup of these labels asks for."""
+    group = ButtonGroup(labels)
+    group.ensurePolished()
+    for button in group.buttons:
+        button.ensurePolished()
+    width = group.sizeHint().width()
+    group.deleteLater()
+    return width
+
+
+def minimum_control_width(testcase, window):
+    """The width a stretched control really gets with the window at its minimum width."""
+    window.resize(window.minimumSize())
+    window.show()
+    testcase.addCleanup(window.hide)
+    APP.processEvents()
+    widths = [s.field.body.width() for s in window.settings.values()
+              if s.kind in ('dropdown', 'line_edit', 'textarea') and s.field.body.width() > 0]
+    return min(widths)
+
+
+class WidgetKindRules(unittest.TestCase):
+    """Every setting gets the widget the rules table names, on every platform."""
+
+    def expected(self, setting, environment):
+        meta = setting.meta
+        keys = tuple(setting.path.split('.'))
+        kind = meta['type']
+        if kind == 'bool':
+            return (Toggle,)
+        unit = (meta.get('suffix') or '').strip()
+        if kind == 'int':
+            return (LabeledInput,) if unit else (NumberInput,)
+        if kind == 'float':
+            return (LabeledInput,) if unit else (DecimalInput,)
+        if meta.get('list') == 'hotkeys':
+            return (settings_widgets.HotkeyListEditor,)
+        if meta.get('list'):
+            return (ChipEditor, ListEditor)
+        if meta.get('hotkey'):
+            return (settings_widgets.WinHotkeyInput,)
+        if meta.get('options_from') == 'sound_devices':
+            return (settings_widgets.SoundDeviceInput,)
+        if meta.get('options_from'):
+            return (Dropdown,)
+        if 'options' in meta:
+            options = offered_options(keys, meta, environment)
+            if len(options) < 4:
+                return (ButtonGroup,)
+            if len(options) == 4 and self.fits_one_row(setting, options):
+                return (ButtonGroup,)
+            return (Dropdown,)
+        if meta.get('suggestions'):
+            return (Dropdown,)
+        if meta.get('rows'):
+            return (TextArea,)
+        if meta.get('path'):
+            return (PathField,)
+        return (QLineEdit,)
+
+    def fits_one_row(self, setting, options):
+        """The 4-option exception: the labels fit one row at the minimum window width in every
+        language (the budget is measured on a real window at that width)."""
+        return all(width_of(labels) <= self.budget for labels in option_labels(setting, options).values())
+
+    def check_window(self, name, environment):
+        themed(self)
+        w = env_window(self, environment)
+        self.budget = minimum_control_width(self, w)
+        self.assertGreater(len(w.settings), 40, name)     # control: the walk is not empty
+        for path, setting in w.settings.items():
+            expected = self.expected(setting, environment)
+            self.assertIsInstance(setting.widget, expected, f'{name}: {path}')
+            if isinstance(setting.widget, Dropdown):
+                self.assertEqual(setting.widget.isEditable(), 'suggestions' in setting.meta
+                                 and 'options' not in setting.meta, f'{name}: {path}')
+
+    def test_win32(self):
+        self.check_window('win32', ENVIRONMENTS['win32'])
+
+    def test_linux_nothing_installed(self):
+        self.check_window('linux', ENVIRONMENTS['linux (nothing installed)'])
+
+    def test_linux_all_tools(self):
+        self.check_window('linux', ENVIRONMENTS['linux (all tools)'])
+
+    def test_input_method_counts_the_options_the_platform_offers(self):
+        # Windows offers pynput and clipboard only: two options, so a button group, though the
+        # schema lists four (rc.4 showed a dropdown).
+        w = env_window(self, ENVIRONMENTS['win32'])
+        self.assertIsInstance(w.settings['post_processing.input_method'].widget, ButtonGroup)
+        self.assertEqual(w.settings['post_processing.input_method'].widget.options(),
+                         ['pynput', 'clipboard'])
+
+    def test_a_group_never_overflows_its_row(self):
+        """Every button group fits the width the control gets at the minimum window width, in
+        both languages (a group wider than its row would be clipped or widen the whole tab)."""
+        for language in ('en', 'zh_TW'):
+            for name, environment in ENVIRONMENTS.items():
+                with self.subTest(language=language, environment=name):
+                    if language == 'zh_TW':
+                        use_language('zh_TW')
+                        self.addCleanup(back_to_source)
+                    w = env_window(self, environment)
+                    budget = minimum_control_width(self, w)
+                    for path, setting in w.settings.items():
+                        if isinstance(setting.widget, ButtonGroup) and not setting.field.isHidden():
+                            self.assertLessEqual(setting.widget.sizeHint().width(), budget,
+                                                 f'{language}/{name}: {path}')
+
+
+class FontRules(unittest.TestCase):
+    """One base font everywhere in the form, whatever the platform theme says about the font of
+    item views (Windows has its own for list and tree views, which would shrink a table)."""
+
+    def pollute_class_fonts(self):
+        small = QFont(APP.font())
+        small.setPointSize(theme.BASE_FONT_PT - 4)
+        for class_name in ('QTreeView', 'QListView', 'QAbstractItemView', 'QHeaderView'):
+            APP.setFont(small, class_name)
+
+    @staticmethod
+    def drawn_px(widget):
+        """The pixel size the widget's text is drawn at (the stylesheet states sizes in px,
+        applied when the widget is polished)."""
+        widget.ensurePolished()
+        return QFontInfo(widget.font()).pixelSize()
+
+    def base_px(self):
+        self.assertEqual(APP.font().pointSize(), theme.BASE_FONT_PT)     # control: the theme is on
+        return QFontInfo(APP.font()).pixelSize()
+
+    def test_every_text_widget_is_at_the_base_font(self):
+        themed(self)
+        self.pollute_class_fonts()
+        base = self.base_px()
+        checked = 0
+        for name, environment in ENVIRONMENTS.items():
+            w = env_window(self, environment)
+            for path, setting in w.settings.items():
+                widgets = [setting.widget] + setting.widget.findChildren(QWidget)
+                for widget in widgets:
+                    if not isinstance(widget, (QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox,
+                                               QPlainTextEdit, QAbstractItemView, QHeaderView,
+                                               QPushButton)):
+                        continue
+                    checked += 1
+                    self.assertEqual(self.drawn_px(widget), base,
+                                     f'{name}: {path}: {type(widget).__name__}')
+                    if isinstance(widget, QComboBox):
+                        self.assertEqual(self.drawn_px(widget.view()), base,
+                                         f'{name}: {path}: the dropdown list')
+        self.assertGreater(checked, 100)     # control: the walk looked at something
+
+    def test_the_replacements_table_is_at_the_base_font(self):
+        # rc.5 item 9: the pair table (view, header and the add row) uses the base font.
+        themed(self)
+        self.pollute_class_fonts()
+        base = self.base_px()
+        w = env_window(self, ENVIRONMENTS['win32'],
+                       **{'post_processing.replacements': 'Darker=>Docker, ~cloud code=>Claude Code'})
+        table = w.settings['post_processing.replacements'].widget
+        self.assertIsInstance(table, ListEditor)
+        self.assertEqual(table.view.topLevelItemCount(), 2)     # control: rows are there
+        self.assertFalse(table.view.isHeaderHidden())           # control: the header is a header
+        self.assertEqual(self.drawn_px(table.view), base)
+        self.assertEqual(self.drawn_px(table.view.header()), base)
+        for _column, edit in table.add_inputs:
+            self.assertEqual(self.drawn_px(edit), base)
+
+    def test_labels_are_one_point_larger_by_the_theme_token(self):
+        # The one deliberate deviation: field labels are LABEL_FONT_PT (base + 1), via a token.
+        self.assertEqual(theme.LABEL_FONT_PT, theme.BASE_FONT_PT + 1)
+
+
+class NoHardCodedLiterals(unittest.TestCase):
+    """ui-design.md: no hard-coded colours, radii, paddings or font sizes in widgets; every
+    length is an em token converted from the base font."""
+
+    SIZE_CALLS = {
+        'setFixedSize', 'setFixedWidth', 'setFixedHeight', 'setMinimumSize', 'setMinimumWidth',
+        'setMinimumHeight', 'setMaximumSize', 'setMaximumWidth', 'setMaximumHeight', 'resize',
+        'setContentsMargins', 'setSpacing', 'setPointSize', 'setPixelSize', 'setPointSizeF',
+        'setIconSize', 'QSize', 'QSpacerItem', 'addSpacing', 'setIndentation', 'setColumnWidth',
+        'resizeSection', 'setHorizontalSpacing', 'setVerticalSpacing',
+    }
+    COLOUR = re.compile(r'#[0-9A-Fa-f]{3,8}\b|\brgba?\(\s*\d')
+    FILES = ['ui/settings_window.py', 'ui/settings_widgets.py'] + [
+        f'semantic_qt/{name}' for name in sorted(os.listdir(os.path.join(SRC, 'semantic_qt')))
+        if name.endswith('.py') and name != 'tokens.py']
+
+    @staticmethod
+    def call_name(node):
+        func = node.func
+        return func.attr if isinstance(func, ast.Attribute) else getattr(func, 'id', '')
+
+    @staticmethod
+    def docstrings(tree):
+        out = set()
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                body = node.body
+                if body and isinstance(body[0], ast.Expr) and isinstance(
+                        body[0].value, ast.Constant) and isinstance(body[0].value.value, str):
+                    out.add(id(body[0].value))
+        return out
+
+    def hits(self, relative):
+        with open(os.path.join(SRC, relative), encoding='utf-8') as f:
+            tree = ast.parse(f.read())
+        docs = self.docstrings(tree)
+        out = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and self.call_name(node) in self.SIZE_CALLS:
+                # A literal that IS an argument; one inside px(0.4, base) / max(1, n) / an index
+                # is an em value being converted, or arithmetic, and is how tokens are used.
+                literals = [a for a in node.args if isinstance(a, ast.Constant)
+                            and isinstance(a.value, (int, float)) and not isinstance(a.value, bool)
+                            and a.value != 0]
+                if literals:
+                    out.append(f'{relative}:{node.lineno}: {self.call_name(node)}() with the '
+                               f'literal {literals[0].value}')
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) \
+                    and id(node) not in docs and self.COLOUR.search(node.value):
+                out.append(f'{relative}:{node.lineno}: a colour literal in {node.value[:40]!r}')
+        return out
+
+    def test_no_literal_sizes_or_colours(self):
+        out = []
+        scanned = 0
+        for relative in self.FILES:
+            out += self.hits(relative)
+            scanned += 1
+        self.assertGreater(scanned, 10)      # control: the scan covered the widgets
+        self.assertEqual(out, [])
+
+    def test_the_scan_sees_a_literal(self):
+        # control: the same scan flags a planted literal (a zero hit must be able to be a miss)
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'planted.py')
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write("def f(w):\n    w.setFixedHeight(96)\n    return 'color: #FF0000;'\n")
+            saved = globals()['SRC']
+            try:
+                globals()['SRC'] = tmp
+                out = self.hits('planted.py')
+            finally:
+                globals()['SRC'] = saved
+        self.assertEqual(len(out), 2, out)
+
+
+if __name__ == '__main__':
+    unittest.main()

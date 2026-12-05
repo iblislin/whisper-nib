@@ -705,6 +705,38 @@ The third-party components shipped with the program and the full texts of their 
         <source>When a recording ends. continuous: at a pause in speech, after which a new recording starts by itself until the key is pressed again. voice_activity_detection: at a pause in speech. press_to_toggle: when the key is pressed a second time. hold_to_record: when the key is let go.</source>
         <translation>錄音什麼時候結束。continuous：說話停頓時，之後自動開始新的錄音，直到再按一次快捷鍵。voice_activity_detection：說話停頓時。press_to_toggle：再按一次快捷鍵時。hold_to_record：放開快捷鍵時。</translation>
     </message>
+    <message>
+        <source>Continuous</source>
+        <translation>連續</translation>
+    </message>
+    <message>
+        <source>Auto stop</source>
+        <translation>語音偵測</translation>
+    </message>
+    <message>
+        <source>Toggle</source>
+        <translation>按一下切換</translation>
+    </message>
+    <message>
+        <source>Hold</source>
+        <translation>按住錄音</translation>
+    </message>
+    <message>
+        <source>Records phrase after phrase until the key is pressed again.</source>
+        <translation>一句接著一句錄，直到再按一次快捷鍵。</translation>
+    </message>
+    <message>
+        <source>The key starts a recording; a pause in speech ends it.</source>
+        <translation>按一下快捷鍵開始錄音，說話停頓時結束。</translation>
+    </message>
+    <message>
+        <source>The key starts a recording; pressing it again ends it.</source>
+        <translation>按一下快捷鍵開始錄音，再按一次結束。</translation>
+    </message>
+    <message>
+        <source>Records while the key is held down; letting go ends it.</source>
+        <translation>按住快捷鍵時錄音，放開就結束。</translation>
+    </message>
 </context>
 <context>
     <name>config:recording_options.silence_duration</name>
@@ -818,6 +850,14 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Flash attention only has an effect on the GPU: turn Use GPU on first.</source>
         <translation>Flash attention 只在 GPU 上執行時有作用：請先打開「使用 GPU」。</translation>
+    </message>
+    <message>
+        <source>Text adjustments</source>
+        <translation>文字調整</translation>
+    </message>
+    <message>
+        <source>OpenCC conversion</source>
+        <translation>OpenCC 繁簡轉換</translation>
     </message>
     <message>
         <source>Enter an address, e.g. https://api.openai.com/v1</source>

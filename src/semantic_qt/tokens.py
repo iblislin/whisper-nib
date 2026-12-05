@@ -107,9 +107,23 @@ PROMPT_PADDING_EM = (0.5833, 0.833)
 PROMPT_FONT_REM = 0.85714286
 PROMPT_ARROW_EM = 0.6666
 
+# -- header.css: .ui.dividing.header (rc.5: a settings section) ---------------------------------
+# `.ui.header` { font-size: 1.28571429rem; font-weight: 700; margin: calc(2rem - .14285714em) 0
+# 1rem }, `.ui.dividing.header` { border-bottom: 1px solid rgba(34, 36, 38, .15); padding-bottom:
+# .21428571rem }. The top margin is 2rem - .14285714em of the header's own font size.
+DIVIDING_HEADER_FONT_REM = 1.28571429
+DIVIDING_HEADER_BORDER = 'rgba(34, 36, 38, 0.15)'
+DIVIDING_HEADER_PADDING_BOTTOM_REM = 0.21428571
+DIVIDING_HEADER_MARGIN_REM = (2 - 0.14285714 * DIVIDING_HEADER_FONT_REM, 1.0)   # (top, bottom)
+
+# -- site.variables: @mutedTextColor (the help line under a field) -------------------------------
+HINT_TEXT = 'rgba(0, 0, 0, 0.6)'
+
 # -- table.css: .ui.selectable.table tbody tr:hover ---------------------------------------------
 ROW_HOVER = 'rgba(0, 0, 0, 0.05)'
 ROW_HOVER_TEXT = TEXT_STRONG
+# .ui.table thead th { background: #F9FAFB }
+TABLE_HEADER_BACKGROUND = '#F9FAFB'
 
 # -- popup.css: .ui.popup (tooltips) ------------------------------------------------------------
 POPUP_BACKGROUND = '#FFFFFF'

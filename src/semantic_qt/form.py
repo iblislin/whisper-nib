@@ -313,10 +313,27 @@ class Field(QWidget):
         body_layout.addSpacerItem(QSpacerItem(0, min_control_height, QSizePolicy.Fixed, QSizePolicy.Fixed))
         layout.addWidget(self.body)
 
+        # A line under the control that says what the current choice means (set_hint).
+        self.hint_label = QLabel()
+        self.hint_label.setProperty(ROLE, 'field-hint')
+        self.hint_label.setWordWrap(True)
+        self.hint_label.hide()
+        layout.addWidget(self.hint_label)
+
         self.prompt = PromptLabel()
         self.prompt.hide()
         layout.addWidget(self.prompt)
         self._apply_tooltips()
+
+    # hint ----------------------------------------------------------------------------------
+    def set_hint(self, text):
+        """The one-line description of what the control's current value means, under it
+        (hidden when empty). Not the tooltip: this one is always in view."""
+        self.hint_label.setText(text or '')
+        self.hint_label.setVisible(bool(text))
+
+    def hint(self):
+        return self.hint_label.text()
 
     # help ----------------------------------------------------------------------------------
     def description(self):
@@ -343,6 +360,7 @@ class Field(QWidget):
         """Disable (grey out) the field and say why in its tooltip; the value is kept."""
         self._disabled_reason = '' if enabled else reason
         self.control.setEnabled(enabled)
+        self.hint_label.setEnabled(enabled)
         if self.label is not None:
             self.label.setEnabled(enabled)
         self._apply_tooltips()
