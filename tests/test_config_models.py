@@ -434,6 +434,21 @@ class F1RoundTrip(FacadeCase):
                          {p: (v, type(v)) for p, v in before.items()})
 
 
+class F2SaveOnlyValid(FacadeCase):
+    def test_an_invalid_value_is_never_written(self):
+        cm = self.load(SAMPLE_USER_CONFIG)
+        out = os.path.join(self.tmp, 'saved.yaml')
+        cm.save_config(out)
+        with open(out, encoding='utf-8') as f:
+            good = f.read()
+        # An edit that went around set_config_value (which already refuses it).
+        cm.config['model_options']['common']['temperature'] = 5.0
+        with self.assertRaises(ValueError):
+            cm.save_config(out)
+        with open(out, encoding='utf-8') as f:
+            self.assertEqual(f.read(), good)
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))

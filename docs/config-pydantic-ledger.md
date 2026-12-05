@@ -165,3 +165,10 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - red: characterization; PASSED. Mutation check: a save that rewrites temperature as int 0 gives `AssertionError: {… (0, <class 'int'>) …} != {… (0.2, <class 'float'>) …}`.
 - green: `Ran 605 tests in 55.232s / OK`
 - REFACTOR: skipped, no code changed.
+
+## F2 — save writes only valid values; an invalid edit is never written
+- test: `F2SaveOnlyValid.test_an_invalid_value_is_never_written` (an edit that bypassed `set_config_value`; the file on disk must stay byte-identical)
+- red: `AssertionError: ValueError not raised` (predicted)
+- implementation: `save_config` runs `config_models.problems()` first and raises `ValueError` listing them, before the file is opened. (G4 will narrow this to applicable settings.)
+- green: `Ran 606 tests in 56.050s / OK`
+- REFACTOR: skipped, three lines.

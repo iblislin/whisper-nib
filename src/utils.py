@@ -179,6 +179,10 @@ class ConfigManager:
             raise RuntimeError("ConfigManager not initialized")
         if config_path is None:
             config_path = app_paths.user_config_path()
+        # Only valid values are ever written: refuse before the file is opened.
+        problems = config_models.problems(cls._instance.config)
+        if problems:
+            raise ValueError('; '.join(f'{path}: {message}' for path, message in problems))
         base = copy.deepcopy(cls._instance.config)
         for trail, original in cls._instance.profile_shadow.items():
             node = base
