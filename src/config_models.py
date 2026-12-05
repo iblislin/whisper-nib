@@ -150,6 +150,40 @@ def field_error(keys, value):
     return None
 
 
+def setting_paths(model=None, trail=()):
+    """The key path of every setting the models define, in schema order."""
+    model = model or Config
+    for name, info in model.model_fields.items():
+        if isinstance(info.annotation, type) and issubclass(info.annotation, Section):
+            yield from setting_paths(info.annotation, trail + (name,))
+        else:
+            yield trail + (name,)
+
+
+def lookup(config, keys, default=None):
+    """config[k1][k2]... for a plain nested dict, or `default` where a key is missing."""
+    node = config
+    for key in keys:
+        if not isinstance(node, dict) or key not in node:
+            return default
+        node = node[key]
+    return node
+
+
+def problems(config):
+    """[(dotted path, message)] for every setting of a plain config dict the models reject."""
+    out = []
+    for keys in setting_paths():
+        missing = object()
+        value = lookup(config, keys, missing)
+        if value is missing:
+            continue
+        error = field_error(keys, value)
+        if error:
+            out.append(('.'.join(keys), error))
+    return out
+
+
 class Common(Section):
     language: Optional[str] = Field(None, json_schema_extra=ui(options_from='whisper_languages'),
         description=(

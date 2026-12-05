@@ -178,6 +178,41 @@ class FacadeCase(unittest.TestCase):
         cm.load_user_config(self.write(data) if not isinstance(data, type(None)) else None)
         return cm
 
+    def load_copy(self, path):
+        """Load a COPY of a config file (the original is never touched); return (cm, raw)."""
+        import shutil
+        copy = os.path.join(self.tmp, 'copy-' + os.path.basename(path))
+        shutil.copyfile(path, copy)
+        with open(copy, encoding='utf-8-sig') as f:
+            raw = yaml.safe_load(f)
+        cm = self.ConfigManager()
+        cm.schema = cm.load_config_schema()
+        cm.config = cm.load_default_config()
+        self.ConfigManager._instance = cm
+        cm.load_user_config(copy)
+        return cm, raw
+
+
+LIVE_CONFIG = os.path.join(REPO, 'src', 'config.yaml')   # gitignored: absent on CI
+
+
+class A1LiveLinuxConfig(FacadeCase):
+    @unittest.skipUnless(os.path.isfile(LIVE_CONFIG), 'no live src/config.yaml here')
+    def test_loads_with_no_problems_and_no_changed_values(self):
+        import hashlib
+        cm, raw = self.load_copy(LIVE_CONFIG)
+        self.assertEqual(cm.get_problems(), [])
+        leaves = flatten(raw)
+        self.assertGreater(len(leaves), 30)   # control: the file really was read
+        secret = 'model_options.api.api_key'  # compared by hash, never shown in a failure
+        for path, value in leaves.items():
+            got = cm.get_config_value(*path.split('.'))
+            if path == secret:
+                digest = lambda v: hashlib.sha256(repr(v).encode()).hexdigest()   # noqa: E731
+                self.assertEqual(digest(got), digest(value), path)
+            else:
+                self.assertEqual((got, type(got)), (value, type(value)), path)
+
 
 class G1GetConfigValue(FacadeCase):
     def test_every_key_path_returns_the_rc3_value(self):

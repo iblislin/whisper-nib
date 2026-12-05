@@ -25,6 +25,7 @@ class ConfigManager:
         # put them back: without this the settings GUI would bake the profile into
         # src/config.yaml on its first save, and switching back would do nothing.
         self.profile_shadow = {}
+        self.problems = []
 
     @classmethod
     def initialize(cls, schema_path=None):
@@ -128,6 +129,16 @@ class ConfigManager:
                 print("Error in configuration file. Using default configuration.")
 
         self.apply_profile(os.environ.get(PROFILE_ENV, '').strip())
+        self.problems = config_models.problems(self.config)
+        for path, message in self.problems:
+            print(f"Configuration problem at {path}: {message}")
+
+    @classmethod
+    def get_problems(cls):
+        """[(dotted key path, message)] the models found in the loaded configuration."""
+        if cls._instance is None:
+            raise RuntimeError("ConfigManager not initialized")
+        return list(cls._instance.problems)
 
     def apply_profile(self, name):
         """Deep-merge profiles/<name>.yaml over the loaded config, remembering what it hid."""

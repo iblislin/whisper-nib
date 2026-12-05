@@ -49,3 +49,13 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - implementation: none needed; the facade stores the merged plain dict and the models only validate.
 - green: `Ran 585 tests in 52.487s / OK`
 - REFACTOR: skipped, no code changed.
+
+## G4 — (appended) window Save with an invalid not-applicable value does not raise
+- Started after G3: red was `ValueError: model_options.api.base_url: Input should be a valid string` (predicted). The fix needs the shared applicability data (the api section's mode condition, entry C4), so the test was parked and the cycle is resumed after group C rather than implementing C4 here without its own red. See the G4 row after C.
+
+## A1 — the real Linux config.yaml loads with no errors and no changed values
+- test: `A1LiveLinuxConfig.test_loads_with_no_problems_and_no_changed_values` — loads a COPY of `src/config.yaml` from a temp dir; skipped where the file is absent (CI). The api_key leaf is compared by sha256 so a failure can never print it. Control: more than 30 leaves read.
+- red: `AttributeError: 'ConfigManager' object has no attribute 'get_problems'` (predicted)
+- implementation: `config_models.problems(config)` validates every known leaf; `load_user_config` stores and prints them; `ConfigManager.get_problems()`.
+- green: `Ran 586 tests in 54.033s / OK`; no "Configuration problem" line anywhere in the suite log.
+- REFACTOR: skipped; `config_models.lookup` and `get_config_value` walk a dict the same way, but the facade's must keep its exact rc.3 semantics, so they stay separate for now.
