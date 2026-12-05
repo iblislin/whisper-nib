@@ -23,6 +23,11 @@ conversation; each item below states the decided behaviour.
 - Progress component (Fomantic `ui progress`: rounded track, PRIMARY bar, percentage +
   「已下載 X / Y MB」, active sheen, success green, error red with reason).
 - Themed modal dialog component (header, content, actions; primary action = primary button).
+- Path field component (acceptance criterion, user 2026-12-05): **no typed paths** — read-only
+  display of the chosen path (or 「預設（目前：…）」 when null), 「瀏覽…」 opens the NATIVE file/folder
+  picker, 「清除」 resets to default; mirrors Fomantic's `ui action file input` (browsers never let a
+  user type a file path either). A hand-edited config path is still validated at load (missing /
+  not writable → warning, field shows the problem). Test: the control is not editable.
 - Theme coverage test also walks the live widget tree of every window.
 - HiDPI: replace every literal pixel size in widgets (`main_window.py`, `base_window.py`,
   `status_window.py`, `correction_popup.py`, `evalset/ui.py`, …) with rem tokens; icons rendered
@@ -92,6 +97,16 @@ CI notices step)
   (release src.zip) + "modified from Sav Bell's WhisperWriter" + third-party list generated in CI
   (THIRD_PARTY_NOTICES; verify the Breeze model licence, never assume) with full texts bundled.
 - Updater: progress component, themed modals; replace raw `QMessageBox` call sites.
+- **Diagnostics section** (user 2026-12-05), next to 「關於」: the effective value and its SOURCE
+  for every setting that has env/config/default precedence (env var > config > default — e.g.
+  recordings folder via `WHISPER_RECORDINGS_DIR`); an ALLOW-LIST of environment variables the app
+  reads (`WHISPER_RECORDINGS_DIR`, `OPENAI_API_KEY`, `APPDATA`, `LOCALAPPDATA`, `LANG`/`LANGUAGE`/
+  `LC_*`, `QT_*` scale/platform, CUDA/Vulkan selection, …) — secret-like ones shown only as
+  「已設定（長度 N）」/「未設定」, never the value, and never a dump of the whole environment;
+  resolved paths (config file, logs, recordings, bundle); the injected `Environment` (platform,
+  GPU/backend detection, audio devices, key-listener backend, registered hotkeys); 「複製診斷資訊」
+  (same redaction) and 「開啟 log 資料夾」. Test: a sentinel secret in the environment never
+  appears in the rendered page or the copied text.
 
 ### Wave 4 — i18n (last: touches every string)
 

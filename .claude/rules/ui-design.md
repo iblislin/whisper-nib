@@ -48,7 +48,7 @@ file when a new rule is agreed rather than deciding case by case.
 | `str` that may hold long or multi-line text (prompts, notes) | **textarea** (`QPlainTextEdit`, Semantic form textarea) |
 | an **ordered list** stored as a delimited string (e.g. hotwords) | **list editor**: one item per row, add (Enter), delete (×), **drag to reorder**; show the item count; the stored format must not change |
 | `int` / `float` | **number input** (`QSpinBox` / `QDoubleSpinBox`) with an explicit range and step that fit the real use — never a plain line edit |
-| file / directory path | line edit + Browse button |
+| file / directory path | **read-only** path display + 「瀏覽…」 (native picker) + 「清除」 (back to default) — Fomantic `ui action file input`; the user can NOT type a path (decided 2026-12-05) |
 | a **hotkey** (activation key, correction-popup hotkey) | **key capture**: a 「錄製」 button that records the next key/chord — never ask the user to type key names |
 
 **Key capture** uses the app's own key-listener backend (so names match the config format exactly:
