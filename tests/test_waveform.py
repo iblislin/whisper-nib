@@ -1,0 +1,151 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+semantic_qt.waveform: a waveform that is its own scrubber, and the audio timeline around it.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_waveform
+"""
+import ast
+import os
+import sys
+import unittest
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtGui import QColor, QIcon, QPixmap  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+APP = QApplication.instance() or QApplication(sys.argv)
+
+from semantic_qt import tokens  # noqa: E402
+from semantic_qt.waveform import AudioTimeline, Waveform, format_time, peaks_for_bars  # noqa: E402
+
+
+def icon(colour):
+    pixmap = QPixmap(16, 16)
+    pixmap.fill(QColor(colour))
+    return QIcon(pixmap)
+
+
+class WaveformCase(unittest.TestCase):
+    def setUp(self):
+        self.wave = Waveform()
+        self.wave.resize(400, 40)
+        self.wave.setDuration(10000)
+        self.wave.setPeaks([0.5] * 100)
+        self.seeks = []
+        self.wave.seekRequested.connect(self.seeks.append)
+
+    def test_self_contained_no_whisperwriter_imports(self):
+        path = os.path.join(REPO, 'src', 'semantic_qt', 'waveform.py')
+        with open(path, encoding='utf-8') as f:
+            tree = ast.parse(f.read())
+        roots = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                roots |= {a.name.split('.')[0] for a in node.names}
+            elif isinstance(node, ast.ImportFrom) and node.level == 0:
+                roots.add(node.module.split('.')[0])
+        self.assertTrue(roots, 'control: imports were found')
+        self.assertEqual(roots, {'PySide6'})
+
+    def test_click_seeks_to_the_time_under_the_pointer(self):
+        QTest.mouseClick(self.wave, Qt.LeftButton, Qt.NoModifier, QPoint(100, 20))
+        self.assertEqual(self.seeks, [2500])
+        self.assertEqual(self.wave.position(), 2500)   # the playhead follows at once
+
+    def test_drag_keeps_seeking_and_clamps_to_the_ends(self):
+        QTest.mousePress(self.wave, Qt.LeftButton, Qt.NoModifier, QPoint(40, 20))
+        QTest.mouseMove(self.wave, QPoint(200, 20))
+        QTest.mouseMove(self.wave, QPoint(900, 20))
+        QTest.mouseRelease(self.wave, Qt.LeftButton, Qt.NoModifier, QPoint(900, 20))
+        self.assertEqual(self.seeks[0], 1000)
+        self.assertIn(5000, self.seeks)
+        self.assertEqual(self.seeks[-1], 10000)
+
+    def test_arrow_keys_seek_one_second_when_focused(self):
+        self.assertEqual(self.wave.focusPolicy() & Qt.TabFocus, Qt.TabFocus)
+        self.wave.setPosition(3000)
+        QTest.keyClick(self.wave, Qt.Key_Right)
+        QTest.keyClick(self.wave, Qt.Key_Left)
+        QTest.keyClick(self.wave, Qt.Key_Left)
+        self.assertEqual(self.seeks, [4000, 3000, 2000])
+        self.wave.setPosition(500)
+        QTest.keyClick(self.wave, Qt.Key_Left)
+        self.assertEqual(self.seeks[-1], 0)
+
+    def test_nothing_to_seek_without_a_duration(self):
+        self.wave.setDuration(0)
+        QTest.mouseClick(self.wave, Qt.LeftButton, Qt.NoModifier, QPoint(100, 20))
+        QTest.keyClick(self.wave, Qt.Key_Right)
+        self.assertEqual(self.seeks, [])
+
+    def test_played_part_is_primary_and_the_rest_unplayed_grey(self):
+        self.wave.setPosition(5000)
+        image = self.wave.grab().toImage()
+        mid = image.height() // 2
+        played = [image.pixelColor(x, mid) for x in range(10, 150)]
+        unplayed = [image.pixelColor(x, mid) for x in range(250, 390)]
+        primary = QColor(tokens.PRIMARY)
+        self.assertIn(primary.name(), {c.name() for c in played})
+        self.assertNotIn(primary.name(), {c.name() for c in unplayed})
+        self.assertTrue(any(c.name() != QColor('white').name() for c in unplayed))
+
+    def test_peaks_for_bars_keeps_the_loudest_peak_of_each_bar(self):
+        self.assertEqual(peaks_for_bars([0.1, 0.9, 0.2, 0.3], 2), [0.9, 0.3])
+        self.assertEqual(peaks_for_bars([0.5], 3), [0.5, 0.5, 0.5])
+        self.assertEqual(peaks_for_bars([], 3), [0.0, 0.0, 0.0])
+
+
+class TimelineCase(unittest.TestCase):
+    def setUp(self):
+        self.timeline = AudioTimeline(icon('#ff0000'), icon('#00ff00'))
+        self.timeline.resize(500, 50)
+        self.timeline.setDuration(12500)
+
+    def test_time_label_reads_position_slash_duration(self):
+        self.timeline.setPosition(3400)
+        self.assertEqual(self.timeline.time_label.text(), '0:03 / 0:12')
+        self.assertEqual(format_time(61000), '1:01')
+
+    def test_play_button_is_circular_primary_and_takes_no_focus(self):
+        button = self.timeline.play_button
+        self.assertEqual(button.width(), button.height())
+        self.assertEqual(button.property('semantic'), 'primary')
+        self.assertEqual(button.focusPolicy(), Qt.NoFocus)
+        clicks = []
+        self.timeline.playPauseRequested.connect(lambda: clicks.append(1))
+        button.click()
+        self.assertEqual(clicks, [1])
+
+    def test_icon_follows_the_playing_state(self):
+        play = self.timeline.play_button.icon().pixmap(16, 16).toImage().pixelColor(8, 8)
+        self.timeline.setPlaying(True)
+        pause = self.timeline.play_button.icon().pixmap(16, 16).toImage().pixelColor(8, 8)
+        self.assertEqual((play.name(), pause.name()), ('#ff0000', '#00ff00'))
+
+    def test_seek_from_the_waveform_is_forwarded(self):
+        seeks = []
+        self.timeline.seekRequested.connect(seeks.append)
+        self.timeline.waveform.seekRequested.emit(4000)
+        self.assertEqual(seeks, [4000])
+
+    def test_message_replaces_the_waveform_and_disables_play(self):
+        self.timeline.show()
+        self.timeline.setMessage('找不到音檔')
+        self.assertTrue(self.timeline.message_label.isVisible())
+        self.assertFalse(self.timeline.waveform.isVisible())
+        self.assertFalse(self.timeline.play_button.isEnabled())
+        self.assertEqual(self.timeline.message_label.text(), '找不到音檔')
+        self.timeline.setMessage('')
+        self.assertTrue(self.timeline.waveform.isVisible())
+        self.assertTrue(self.timeline.play_button.isEnabled())
+        self.timeline.hide()
+
+
+if __name__ == '__main__':
+    unittest.main()
