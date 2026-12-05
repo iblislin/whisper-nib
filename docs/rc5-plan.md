@@ -167,5 +167,14 @@ Status: list closed by the user 2026-12-06 (feedback while testing rc.4). Bindin
     the overlay is up. Same overlay for the first model load after a model download (item 22).
     Generic `Dimmer` + `Loader` components go in `src/semantic_qt/`.
 
+24. **Live waveform in the REC label** (decided 2026-12-06): while recording, the floating
+    label shows a scrolling waveform of the last ~3 s on the SAME line, after the REC text; the
+    label's total height does not change, but the waveform may use the label's full inner
+    height (more than the text, which has generous margin); the label grows wider only. Peaks
+    per 30 ms frame come from the recording thread (ResultThread and ContinuousRecorder) by a
+    signal, throttled to ~30 updates/s; drawn with the shared `semantic_qt/waveform.py`
+    rendering in the REC red. Shown only while recording; hidden while transcribing / idle.
+    Must not cost the audio path (no work in the PortAudio callback beyond computing a peak).
+
 ## Release
 Full suite + screenshots per item; tag `win-v0.2.0-rc.5` (pre-release, beta channel).
