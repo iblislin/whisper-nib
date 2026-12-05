@@ -296,3 +296,9 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - red: characterization; PASSED (C4 + the facade). My first draft probed `local.model_path`, which the sample's whispercpp backend hides either way — a probe that could not flip; changed to `local.vad_filter` before recording this. Mutation check: a switch that also clears api.model gives `AssertionError: Items in the first set but not the second:`.
 - green: `Ran 628 tests in 59.702s / OK`
 - REFACTOR: skipped; the switching helper is shared with E2 (`ModeSwitchCase`).
+
+## E2 — switching backend flips the backend sections the same way
+- test: `E2SwitchBackend.test_backend_flips_the_backend_sections_and_touches_no_value` (whispercpp section off, local.model on, its value kept)
+- red: characterization; PASSED (C5 + the facade). Mutation check: dropping `WHISPERCPP_BACKEND` from the section gives `AssertionError: Tuples differ: ({'whispercpp': True}, {'whispercpp': True}) != ({'whispercpp': True}, {'whispercpp': False})`.
+- green: `Ran 629 tests in 55.766s / OK`
+- REFACTOR: skipped, no code changed.

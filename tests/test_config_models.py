@@ -803,6 +803,22 @@ class E1SwitchUseApi(ModeSwitchCase):
         self.assertEqual(changed, {'model_options.use_api'})
 
 
+class E2SwitchBackend(ModeSwitchCase):
+    def test_backend_flips_the_backend_sections_and_touches_no_value(self):
+        keys = ('model_options', 'local', 'backend')
+        before, after, changed = self.switch(keys, 'ctranslate2', ('whispercpp',))
+        self.assertEqual((before, after), ({'whispercpp': True}, {'whispercpp': False}))
+        self.assertEqual(changed, {'model_options.local.backend'})
+        # the faster-whisper keys of local go the other way
+        from config_models import applicability
+        cm = self.load(SAMPLE_USER_CONFIG)
+        model = ('model_options', 'local', 'model')
+        self.assertFalse(applicability(model, cm.config).applies)
+        cm.set_config_value('ctranslate2', *keys)
+        self.assertTrue(applicability(model, cm.config).applies)
+        self.assertEqual(cm.get_config_value(*model), 'large-v3-turbo')
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))
