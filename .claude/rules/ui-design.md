@@ -201,6 +201,33 @@ what the selected option does, updated as the choice changes.
   `semantic_qt` component nor in the explicit exceptions list. Audit 2026-12-05 found unstyled:
   `QProgressDialog` (updater download), `QMessageBox` (22 call sites), `QFileDialog` (→ exception).
 
+## Applying settings: the 「需要重新啟動」 badge and the bottom action bar (rc.5 items 3, 4)
+
+- Every setting declares what applying it needs (`apply: live | reload_backend | restart`, in the
+  model; a test fails for a field without it). A `restart` setting carries a small orange
+  Fomantic basic label 「需要重新啟動」 (role `field-badge`) next to its title — after the switch
+  for a toggle — and no other setting carries one. Applying a changed `restart` setting shows a
+  Message with 「立即重新啟動」; the program never restarts by itself.
+- The window's bottom action bar is fixed: a `ui basic button` 「還原成已儲存的設定」 on the left;
+  on the right one `ui buttons` group, 「套用」 (grey, stays open) then 「確定」 (PRIMARY, Enter, closes).
+  **No Cancel**: the title-bar X closes, and when something edited since the last Apply is unapplied
+  it asks 「有尚未套用的修改」 (套用並關閉 primary / 放棄修改 / 繼續編輯). Edits already applied stay.
+
+## The main window's column and its pages (rc.5 items 16, 20, 21)
+
+- The tabs are a Fomantic `ui vertical tabular menu` (`semantic_qt.VerticalTabs`): a left column,
+  each item a Phosphor icon + text, compact (about 40 px), scrolling with the Qt default scroll
+  bar when the items do not fit. Groups are separated by a `ui dividing header`: the status group
+  (狀態, 修正) first, then 「設定」 over the settings tabs, then 關於 / 診斷. A new page takes an
+  icon from `assets/phosphor/` (both weights, unmodified) and a place in a group; the window's
+  minimum width is the form's plus the column's.
+- A page that shows facts rather than settings (狀態, 診斷) is a `semantic_qt.Table`, never plain
+  key/value lines; its figures that take time to measure (memory, GPU) are measured on a worker
+  thread and refreshed only while the page is visible — never on the GUI thread, never in the
+  background.
+- There is no pause: once started the program always listens for the activation key; to stop it,
+  exit from the tray.
+
 ## Verify
 
 Offscreen screenshots (`QT_QPA_PLATFORM=offscreen`, `QWidget.grab()`, synthetic data — never the real

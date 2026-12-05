@@ -68,6 +68,10 @@ listed below.
 | tab item | `TAB_PADDING_EM` | `.92857143em 1.42857143em`, transparent, `1px solid transparent` | `.ui.tabular.menu .item` |
 | active tab | | white, `1px solid #D4D4D5`, no bottom border, bold, radius `4px 4px 0 0` | `.ui.tabular.menu .active.item` |
 | tab pane | `BORDER_SEGMENT` | white, `1px solid #D4D4D5`, radius `0 0 4px 4px` | `.ui.attached.segment`, `.ui.bottom.attached.segment` |
+| table cell / header padding (rc.5 items 6, 21) | `CELL_PADDING_EM`, `TABLE_HEADER_PADDING_EM` | cells `.5em .7em`; header `.92857143em .7em` | `.ui.compact.table td`, `.ui.table thead th` + `.ui.compact.table th` |
+| table stripe | `TABLE_STRIPE` | `rgba(0, 0, 50, .02)` on every second row | `.ui.striped.table > tr:nth-child(2n)` |
+| table row divider, cell border | `TABLE_ROW_BORDER` | `1px solid rgba(34,36,38,.1)` top and left (celled) | `.ui.table tr td`, `.ui.celled.table tr td` |
+| table row hover | `ROW_HOVER` / `ROW_HOVER_TEXT` | whole row `rgba(0,0,0,.05)` / `rgba(0,0,0,.95)` | `.ui.selectable.table > tbody > tr:hover` |
 | vertical tab item (rc.5 item 16) | `VTAB_PADDING_EM`, `VTAB_ICON_EM`, `VTAB_ICON_GAP_EM` | horizontal `1.14285714em`; vertical `.4em` (decided 2026-12-06, about 40 px per item with a 1.15em icon; Fomantic's is `.92857143em`) | `.ui.vertical.menu .item` |
 | vertical tab, selected | `VTAB_RADIUS_PX` | white, `1px solid #D4D4D5` without the right border (it joins the pane), bold, radius `4px 0 0 4px`; unselected items carry the divider as their right border | `.ui.vertical.tabular.menu .active.item` |
 | vertical tab header | `VTAB_HEADER_MARGIN_EM` | a `ui dividing header` with `.6em` / `.15em` margins for the narrow column | `.ui.dividing.header` |
