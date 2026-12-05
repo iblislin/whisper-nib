@@ -37,6 +37,14 @@ file when a new rule is agreed rather than deciding case by case.
 | `int` / `float` | **number input** (`QSpinBox` / `QDoubleSpinBox`) with an explicit range and step that fit the real use — never a plain line edit |
 | file / directory path | line edit + Browse button |
 
+**List editors are ONE shared, reusable component** (one module under `src/ui/`), configured per
+setting rather than copied: a plain ordered list (hotwords), a plain set-like list (opencc_keep),
+and a **pair list** for `replacements` (columns: wrong → right, plus a toggle for the DSL's loose
+`~` prefix). The component takes a parse/serialise pair so the stored string stays byte-compatible:
+for `replacements` it must use the existing DSL parser (`docs/replacements-dsl.md`) and reject what
+the DSL rejects (e.g. a comma inside an item), never re-implement the grammar in the UI. Order is
+preserved everywhere (hotwords: head survives truncation; replacements: rules apply in order).
+
 Apply these as **rules in code** (driven by the schema type and option count), not by naming
 individual fields, so new settings pick them up automatically. Option labels show the raw stored
 value — translating them is i18n, deferred by the user.
