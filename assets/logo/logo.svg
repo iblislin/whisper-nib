@@ -8,7 +8,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
   <path id="background" fill="#2185D0"
         d="M56,0H200A56,56 0 0 1 256,56V200A56,56 0 0 1 200,256H56A56,56 0 0 1 0,200V56A56,56 0 0 1 56,0Z"/>
-  <g fill="none" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+  <g id="glyph" fill="none" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
     <!-- capsule -->
     <path d="M100,64A28,28 0 0 1 156,64V108A28,28 0 0 1 100,108Z"/>
     <!-- yoke -->

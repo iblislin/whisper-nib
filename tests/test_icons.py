@@ -112,7 +112,7 @@ class EngravedLogo(unittest.TestCase):
     def test_only_the_glyph_is_drawn_on_a_transparent_background(self):
         _, image = self.image()
         w, h = image.width(), image.height()
-        for x, y in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1), (w // 2, h // 8 * 0)):
+        for x, y in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)):
             self.assertEqual(image.pixelColor(x, y).alpha(), 0, (x, y))
         inked = opaque_pixels(image)
         self.assertGreater(len(inked), 50, 'control: the glyph was drawn')
@@ -132,11 +132,35 @@ class EngravedLogo(unittest.TestCase):
         self.assertGreater(bottom.red(), 0xA9 + 40, bottom.name())
         self.assertTrue(any(image.pixelColor(x, y).red() < 190 for y in inked), 'grey glyph above')
 
-    def test_size_and_offset_follow_the_device_pixel_ratio(self):
-        pm1, _ = self.image(35, 1.0)
-        pm15, _ = self.image(35, 1.5)
-        self.assertEqual((pm1.width(), pm1.devicePixelRatio()), (35, 1.0))
-        self.assertEqual((pm15.width(), pm15.devicePixelRatio()), (52, 1.5))   # round(52.5)
+    def glyph_box(self, image):
+        """(left, top, right, bottom) of the grey glyph pixels (the highlight is lighter)."""
+        pts = [(x, y) for x in range(image.width()) for y in range(image.height())
+               if image.pixelColor(x, y).alpha() > 128 and image.pixelColor(x, y).red() < 0xA9 + 20]
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        return min(xs), min(ys), max(xs), max(ys)
+
+    def test_the_glyph_fills_its_box(self):
+        # user 2026-12-06: crop to the glyph's own bounds, so no logo.svg margin is left
+        _, image = self.image(64, 1.0)
+        left, top, right, bottom = self.glyph_box(image)
+        self.assertLessEqual(left, 1)
+        self.assertLessEqual(top, 1)
+        self.assertGreaterEqual(right, image.width() - 2)
+        self.assertGreaterEqual(bottom, 64 - 3)            # the glyph's own height is 64 px
+
+    def test_height_is_the_requested_height_at_the_device_pixel_ratio(self):
+        for dpr in (1.0, 1.5):
+            pm, image = self.image(30, dpr)
+            _, top, _, bottom = self.glyph_box(image)
+            self.assertAlmostEqual((bottom - top + 1) / (30 * dpr), 1, delta=0.1)
+            self.assertEqual(pm.devicePixelRatio(), dpr)
+            self.assertLess(pm.width(), pm.height(), 'the glyph is taller than wide, not a square')
+
+    def test_the_highlight_offset_is_one_device_pixel_per_unit_of_ratio(self):
+        # max(1, round(dpr)) device px: 1 at 100 %, 2 at 200 %; the pixmap makes room for it
+        for dpr, offset in ((1.0, 1), (2.0, 2)):
+            pm, _ = self.image(30, dpr)
+            self.assertEqual(pm.height(), round(30 * dpr) + offset, dpr)
 
 
 class WithoutQtSvg(unittest.TestCase):

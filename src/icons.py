@@ -72,42 +72,51 @@ def _logo_glyph_svg():
     return glyph.encode('utf-8')
 
 
-def engraved_logo_pixmap(logical_px, dpr, fg, highlight):
-    """The logo glyph 'letterpressed' into a surface, for logical_px logical px at dpr.
+def engraved_logo_pixmap(height_px, dpr, fg, highlight):
+    """The logo glyph 'letterpressed' into a surface, height_px logical px tall at dpr.
 
     The glyph is drawn twice from the large artwork (logo.svg, Thin strokes, the user's choice
     2026-12-06): once in `highlight`, max(1, round(dpr)) device px lower, then in `fg` on top,
     so a light edge shows under every stroke as if pressed into the label. The background is
     transparent (no blue square). QtSvg has no filters, hence the two passes. A colour is a
     QColor or anything QColor() parses; pass opaque colours, or the highlight shows through.
+
+    The view is cropped to the glyph's own bounds (QSvgRenderer.boundsOnElement('glyph'),
+    which includes the stroke half-width), so the glyph fills height_px and the width follows
+    its aspect; strokes scale with it in SVG units (never thickened). The pixmap is the
+    highlight offset taller than height_px so the highlight under the nib's tip is kept.
     """
-    from PySide6.QtCore import QByteArray, QPoint, Qt
+    from PySide6.QtCore import QByteArray, QPoint, QRectF, Qt
     from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
     try:
         from PySide6.QtSvg import QSvgRenderer
     except ImportError:
         _warn_no_qtsvg()
         return QPixmap()
-    physical = max(1, round(logical_px * dpr))
     renderer = QSvgRenderer(QByteArray(_logo_glyph_svg()))
+    bounds = renderer.boundsOnElement('glyph')
+    renderer.setViewBox(bounds)
+    offset = max(1, round(dpr))
+    glyph_h = max(1, round(height_px * dpr))
+    glyph_w = max(1, round(glyph_h * bounds.width() / bounds.height()))
 
     def tinted(color):
-        image = QImage(physical, physical, QImage.Format_ARGB32_Premultiplied)
+        image = QImage(glyph_w, glyph_h, QImage.Format_ARGB32_Premultiplied)
         image.fill(Qt.transparent)
         painter = QPainter(image)
         try:
-            renderer.render(painter)
+            renderer.render(painter, QRectF(0, 0, glyph_w, glyph_h))
             painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
             painter.fillRect(image.rect(), QColor(color))
         finally:
             painter.end()
         return image
 
-    out = QImage(physical, physical, QImage.Format_ARGB32_Premultiplied)
+    out = QImage(glyph_w, glyph_h + offset, QImage.Format_ARGB32_Premultiplied)
     out.fill(Qt.transparent)
     painter = QPainter(out)
     try:
-        painter.drawImage(QPoint(0, max(1, round(dpr))), tinted(highlight))
+        painter.drawImage(QPoint(0, offset), tinted(highlight))
         painter.drawImage(QPoint(0, 0), tinted(fg))
     finally:
         painter.end()

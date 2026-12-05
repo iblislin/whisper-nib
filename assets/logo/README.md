@@ -16,7 +16,8 @@ Both SVGs are paths only (no text, no fonts), so they render the same everywhere
 
 `logo.svg` is also read **at run time**: the recording indicator's Transcribing badge shows its
 glyph without the blue square, engraved into the grey label (`src/icons.py`
-`engraved_logo_pixmap`, which drops the path with `id="background"`, so keep that id).
+`engraved_logo_pixmap`, which drops the path with `id="background"` and crops the view to the
+bounds of the group with `id="glyph"`, so keep both ids).
 
 After editing either one, regenerate:
 

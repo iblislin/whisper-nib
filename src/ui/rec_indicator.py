@@ -211,9 +211,13 @@ class RecIndicator(QWidget):
                 painter.setBrush(_rgba(self._icon_color))
                 painter.drawEllipse(QRectF(-radius, -radius, 2 * radius, 2 * radius))
             elif self._icon_name == LOGO:
-                pm = icons.engraved_logo_pixmap(size, self.devicePixelRatioF(),
-                                                _over(ENGRAVE_INK, self._background), WHITE)
-                painter.drawPixmap(QRectF(-size / 2, -size / 2, size, size), pm, QRectF(pm.rect()))
+                # as tall as the text's ideographs (user 2026-12-06), at its own proportions,
+                # centred in the 1em icon slot
+                text_h = QFontMetrics(self.font()).tightBoundingRect(self._text).height()
+                dpr = self.devicePixelRatioF()
+                pm = icons.engraved_logo_pixmap(text_h, dpr, _over(ENGRAVE_INK, self._background), WHITE)
+                w, h = pm.width() / dpr, pm.height() / dpr
+                painter.drawPixmap(QRectF(-w / 2, -text_h / 2, w, h), pm, QRectF(pm.rect()))
             else:
                 pm = icons.pixmap(self._icon_name, size, _rgba(self._icon_color), self.devicePixelRatioF())
                 painter.drawPixmap(QRectF(-size / 2, -size / 2, size, size), pm, QRectF(pm.rect()))

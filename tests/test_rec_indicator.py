@@ -209,11 +209,48 @@ class LogoHiDpi(unittest.TestCase):
                 mock.patch.object(RecIndicator, 'devicePixelRatioF', return_value=1.5):
             badge.updateStatus('transcribing')
             badge.grab()
+        from PySide6.QtGui import QFontMetrics
         px, dpr, fg, highlight = spy.call_args.args
-        self.assertEqual((px, dpr), (QFontInfo(badge.font()).pixelSize(), 1.5))
+        # height = the text's ideograph height (user 2026-12-06), at the widget's pixel ratio
+        self.assertEqual((px, dpr), (QFontMetrics(badge.font()).tightBoundingRect('轉寫中').height(), 1.5))
+        self.assertNotEqual(px, 0, f'control: em is {QFontInfo(badge.font()).pixelSize()}')
         # ink: Semantic @lightTextColor rgba(0,0,0,.4) over #E8E8E8 = #8B8B8B -- tuned from the
         # user's #A9A9A9 starting point, which was too faint at scale 1.0; highlight white
         self.assertEqual((QColor(fg).name(), QColor(highlight).name()), ('#8b8b8b', '#ffffff'))
+
+
+class LogoSize(unittest.TestCase):
+    """User 2026-12-06: the engraved logo is as tall as the text's ideographs."""
+
+    def glyph_height(self, dpr):
+        from PySide6.QtGui import QFontInfo
+        badge = RecIndicator()
+        self.addCleanup(badge.deleteLater)
+        self.addCleanup(badge.hide)
+        with mock.patch.object(RecIndicator, 'devicePixelRatioF', return_value=dpr):
+            badge.updateStatus('transcribing')
+            image = badge.grab().toImage()
+        em = QFontInfo(badge.font()).pixelSize()
+        slot_end = round(rec_indicator.LABEL_PADDING_EM[1] * em + em)   # left of the text
+        pts = [(x, y) for x in range(slot_end) for y in range(image.height())
+               if image.pixelColor(x, y).alpha() == 255
+               and image.pixelColor(x, y).red() < 0xC0]                # glyph ink, not #E8E8E8
+        self.assertTrue(pts, 'control: the glyph was found')
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        self.last_width = max(xs) - min(xs) + 1
+        return max(ys) - min(ys) + 1, badge
+
+    def test_glyph_height_matches_the_text_height_at_dpr_1_and_1_5(self):
+        from PySide6.QtGui import QFontMetrics
+        for dpr in (1.0, 1.5):
+            height, badge = self.glyph_height(dpr)
+            text = QFontMetrics(badge.font()).tightBoundingRect('轉寫中').height()
+            self.assertAlmostEqual(height / text, 1, delta=0.1, msg=(dpr, height, text))
+
+    def test_the_glyph_keeps_its_proportions(self):
+        # logo.svg's glyph bounds incl. strokes are 120 x 206 SVG units: never stretched
+        height, _ = self.glyph_height(1.0)
+        self.assertAlmostEqual(self.last_width / height, 120 / 206, delta=0.08)
 
 
 class Look(unittest.TestCase):
