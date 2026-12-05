@@ -84,7 +84,6 @@ class Modal(QDialog):
         if primary:
             button.setProperty(VARIANT, PRIMARY_VARIANT)
             button.setDefault(True)
-            button.setFocus()
         button.clicked.connect(lambda _checked=False, r=role: self._finish(r))
         self.actions_layout.addWidget(button)
         self._buttons.append(button)
@@ -113,6 +112,13 @@ class Modal(QDialog):
     def exec(self):
         self._role = None
         return super().exec()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        # The primary action takes the keyboard (QDialog would give it to the first button).
+        primary = self.primary_button()
+        if primary is not None:
+            primary.setFocus(Qt.OtherFocusReason)
 
     # helpers -------------------------------------------------------------------------------
     @classmethod

@@ -81,6 +81,16 @@ class Behaviour(Base):
         self.assertEqual(m.clicked_role(), 'restore')
         self.assertEqual(m.result(), QDialog.Rejected)
 
+    def test_primary_action_has_the_focus_when_shown(self):
+        m = self.modal('t', 'x')
+        m.add_action('稍後', 'reject')
+        yes = m.add_action('下載', 'accept', primary=True)
+        m.show()
+        APP.processEvents()
+        if QApplication.focusWidget() is None:
+            self.skipTest('offscreen platform gave no focus')
+        self.assertIs(QApplication.focusWidget(), yes)
+
     def test_escape_closes(self):
         m = self.modal('t', 'x')
         m.add_action('確定', 'accept', primary=True)
