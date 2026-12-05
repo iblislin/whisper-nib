@@ -1,6 +1,7 @@
-# Copyright 2026 Iblis Lin <iblis@apache.org>
-# SPDX-License-Identifier: Apache-2.0
 """
+GPL-3.0 only (no Apache-2.0 header on purpose): the field descriptions are carried over verbatim
+from upstream's src/config_schema.yaml (savbell/whisper-writer, GPL-3.0). See LICENSING.md.
+
 The configuration schema as pydantic v2 models: the single typed source of truth for the
 loader (utils.ConfigManager), the settings window and the tests.
 

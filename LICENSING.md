@@ -2,7 +2,7 @@
 
 ## 繁體中文
 
-- **整個程式以 GPL-3.0 發佈**（見 [`LICENSE`](LICENSE)）。這個專案是 [savbell/whisper-writer](https://github.com/savbell/whisper-writer)（GPL-3.0）的分支，修改過的上游檔案（例如 `src/main.py`、`src/ui/settings_window.py`、`src/transcription.py`、`src/utils.py`、`src/config_schema.yaml`）維持 GPL-3.0。
+- **整個程式以 GPL-3.0 發佈**（見 [`LICENSE`](LICENSE)）。這個專案是 [savbell/whisper-writer](https://github.com/savbell/whisper-writer)（GPL-3.0）的分支，修改過的上游檔案（例如 `src/main.py`、`src/ui/settings_window.py`、`src/transcription.py`、`src/utils.py`，以及逐字承接上游 `config_schema.yaml` 說明文字的 `src/config_models.py`）維持 GPL-3.0。
 - **本分支從零寫成的檔案，另外也可以依 Apache-2.0 取得**（見 [`LICENSE-APACHE`](LICENSE-APACHE)）。判斷方式很簡單：檔案開頭有下面兩行的，著作權人就是 Iblis Lin，除了 GPL-3.0 之外，你也可以選擇依 Apache-2.0 使用該檔案：
 
   ```
@@ -23,12 +23,15 @@
 | OpenCC | Apache-2.0 | 簡繁轉換 |
 | whisper-large-v3-turbo（模型的基底） | MIT | 微調模型的基底 |
 | Semantic UI 2.5.0（semantic-ui-css，© Semantic Org） | MIT | 介面主題的顏色、圓角、間距等數值（`src/ui/theme.py`，見 `docs/ui-theme.md`） |
+| Phosphor Icons 2.1.1（© Phosphor Icons） | MIT | 介面圖示（`assets/phosphor/`） |
+| pydantic | MIT | 設定 schema 的型別與檢查 |
 
 其他 Python 相依套件各依其授權；完整清單見 `requirements*.txt` 與 `packaging/windows/requirements.in`。微調後的模型權重與訓練資料不在本檔涵蓋範圍內。
 
 ## English
 
-- **The program as a whole is GPL-3.0** (see [`LICENSE`](LICENSE)). This repository is a fork of [savbell/whisper-writer](https://github.com/savbell/whisper-writer) (GPL-3.0); the upstream files this fork modified (for example `src/main.py`, `src/ui/settings_window.py`, `src/transcription.py`, `src/utils.py`, `src/config_schema.yaml`) remain GPL-3.0.
+- **The program as a whole is GPL-3.0** (see [`LICENSE`](LICENSE)). This repository is a fork of [savbell/whisper-writer](https://github.com/savbell/whisper-writer) (GPL-3.0); the upstream files this fork modified (for example `src/main.py`, `src/ui/settings_window.py`, `src/transcription.py`, `src/utils.py`, and `src/config_models.py`, which carries upstream's `config_schema.yaml`
+descriptions verbatim) remain GPL-3.0.
 - **Files written from scratch in this fork are also available under Apache-2.0** (see [`LICENSE-APACHE`](LICENSE-APACHE)). Such a file carries these two lines at its top; its copyright holder is Iblis Lin, who offers it under Apache-2.0 in addition to GPL-3.0:
 
   ```
@@ -49,5 +52,7 @@
 | OpenCC | Apache-2.0 | Simplified-to-Traditional conversion |
 | whisper-large-v3-turbo (base of the fine-tuned model) | MIT | base of the fine-tuned model |
 | Semantic UI 2.5.0 (semantic-ui-css, © Semantic Org) | MIT | colours, radii, paddings and other values of the UI theme (`src/ui/theme.py`, see `docs/ui-theme.md`) |
+| Phosphor Icons 2.1.1 (© Phosphor Icons) | MIT | UI icons (`assets/phosphor/`) |
+| pydantic | MIT | typed config schema and validation |
 
 Other Python dependencies carry their own licenses; see `requirements*.txt` and `packaging/windows/requirements.in` for the full list. The fine-tuned model weights and their training data are not covered by this file.
