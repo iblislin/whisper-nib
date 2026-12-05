@@ -1,0 +1,226 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+rc.5 item 3, the app's side: main.WhisperWriterApp acts on what the settings window applied
+(settings_applied: the strongest `apply` level and the changed paths).
+
+  live            nothing more (a few settings need a nudge: the activation chord, the label)
+  reload_backend  the local engine is rebuilt in place -- or dropped when the API is chosen --
+                  at once, or after the recording that is running
+  restart         nothing here: the window's Message offers 「立即重新啟動」
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_apply_dispatch
+"""
+import os
+import sys
+import unittest
+from unittest import mock
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
+from i18n_support import zh_tw_module  # noqa: E402
+zh_tw_module(globals())
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+APP = QApplication.instance() or QApplication(sys.argv)
+
+import main  # noqa: E402
+from test_settings_widgets import patched_config  # noqa: E402
+
+
+class Host:
+    """Just the state the apply dispatch touches (main.WhisperWriterApp's own methods)."""
+    on_settings_applied = main.WhisperWriterApp.on_settings_applied
+    reload_backend = main.WhisperWriterApp.reload_backend
+    reload_backend_if_pending = main.WhisperWriterApp.reload_backend_if_pending
+    rebuild_backend = main.WhisperWriterApp.rebuild_backend
+    start_result_thread = main.WhisperWriterApp.start_result_thread
+
+    def __init__(self):
+        self.key_listener = mock.Mock()
+        self.settings_window = mock.Mock()
+        self.apply_status_indicator = mock.Mock()
+        self.attach_backend_notices = mock.Mock()
+        self.notify = mock.Mock()
+        self.local_model = mock.Mock(name='old model')
+        self.old_model = self.local_model
+        self.result_thread = None
+        self.rec_indicator = None
+        self.update_tray_status = mock.Mock()
+        self.on_transcription_complete = mock.Mock()
+        self._backend_reload_pending = False
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.cm = patched_config(self)
+        self.host = Host()
+        patch = mock.patch.object(main, 'create_local_model')
+        self.create = patch.start()
+        self.addCleanup(patch.stop)
+        self.new_model = self.create.return_value
+
+    def set_use_api(self, value):
+        self.cm.config['model_options']['use_api'] = value
+
+
+class Wiring(unittest.TestCase):
+    def test_the_window_signals_are_connected(self):
+        host = Host()
+        host.settings_window = window = mock.MagicMock()
+        host.on_window_closed = host.set_paused = host.restart_app = mock.Mock()
+        main.WhisperWriterApp.connect_window(host)
+        connected = [c.args[0] for c in window.settings_applied.connect.call_args_list]
+        self.assertEqual(connected, [host.on_settings_applied])
+        restart = [c.args[0] for c in window.restart_requested.connect.call_args_list]
+        self.assertEqual(restart, [host.restart_app])
+        # saving no longer restarts the program by itself
+        self.assertEqual(window.settings_saved.connect.call_args_list, [])
+
+
+class Dispatch(Base):
+    def test_live_changes_need_nothing_more(self):
+        with mock.patch.object(Host, 'reload_backend') as reload_backend:
+            self.host.on_settings_applied('live', ['misc.print_to_terminal'])
+        reload_backend.assert_not_called()
+        self.host.key_listener.update_activation_keys.assert_not_called()
+        self.host.apply_status_indicator.assert_not_called()
+        self.create.assert_not_called()
+
+    def test_the_activation_chord_is_reloaded_in_the_listener(self):
+        self.host.on_settings_applied('live', ['recording_options.activation_key'])
+        self.host.key_listener.update_activation_keys.assert_called_once_with()
+
+    def test_the_header_shows_the_new_keys(self):
+        self.host.on_settings_applied('live', ['recording_options.activation_key'])
+        self.host.settings_window.show_activation_keys.assert_called_once_with()
+
+    def test_the_status_indicator_is_created_or_removed(self):
+        self.host.on_settings_applied('live', ['misc.status_indicator'])
+        self.host.apply_status_indicator.assert_called_once_with()
+
+    def test_reload_backend_rebuilds_once(self):
+        self.host.on_settings_applied('reload_backend', ['model_options.local.model',
+                                                         'model_options.whispercpp.threads'])
+        self.create.assert_called_once_with()
+        self.assertIs(self.host.local_model, self.new_model)
+
+    def test_restart_level_does_not_reload_and_does_not_restart(self):
+        with mock.patch.object(Host, 'reload_backend') as reload_backend, \
+                mock.patch.object(main.WhisperWriterApp, 'restart_app', create=True) as restart:
+            self.host.on_settings_applied('restart', ['misc.ui_language',
+                                                      'model_options.local.model'])
+        reload_backend.assert_not_called()
+        restart.assert_not_called()
+
+    def test_a_restart_level_still_applies_its_live_changes(self):
+        self.host.on_settings_applied('restart', ['misc.ui_language', 'misc.status_indicator'])
+        self.host.apply_status_indicator.assert_called_once_with()
+
+
+class Reloading(Base):
+    def test_the_old_engine_is_closed_before_the_new_one_is_built(self):
+        order = []
+        self.host.local_model.close.side_effect = lambda: order.append('close')
+        self.create.side_effect = lambda: order.append('create') or self.new_model
+        self.host.reload_backend()
+        self.assertEqual(order, ['close', 'create'])
+        self.assertIs(self.host.local_model, self.new_model)
+        self.host.attach_backend_notices.assert_called_once_with()
+
+    def test_an_engine_without_close_is_just_replaced(self):
+        self.host.local_model = object()
+        self.host.reload_backend()
+        self.assertIs(self.host.local_model, self.new_model)
+
+    def test_choosing_the_api_drops_the_local_engine(self):
+        self.set_use_api(True)
+        self.host.reload_backend()
+        self.host.old_model.close.assert_called_once_with()
+        self.create.assert_not_called()
+        self.assertIsNone(self.host.local_model)
+
+    def test_leaving_the_api_builds_the_local_engine(self):
+        self.host.local_model = None
+        self.set_use_api(False)
+        self.host.reload_backend()
+        self.create.assert_called_once_with()
+        self.assertIs(self.host.local_model, self.new_model)
+
+    def test_a_failed_build_says_so_and_leaves_no_engine(self):
+        self.create.side_effect = RuntimeError('model file missing')
+        self.host.reload_backend()
+        self.assertIsNone(self.host.local_model)
+        self.host.notify.assert_called_once()
+        self.assertIn('model file missing', self.host.notify.call_args.args[1])
+
+    def test_a_good_build_is_announced(self):
+        self.host.reload_backend()
+        self.host.notify.assert_called_once()
+        self.assertIn('引擎', self.host.notify.call_args.args[1])
+
+    def test_a_running_recording_keeps_its_engine_until_it_ends(self):
+        running = mock.Mock()
+        running.isRunning.return_value = True
+        self.host.result_thread = running
+        self.host.reload_backend()
+        self.create.assert_not_called()
+        self.host.old_model.close.assert_not_called()
+        self.assertIs(self.host.local_model, self.host.old_model)
+        running.isRunning.return_value = False
+        self.host.reload_backend_if_pending()                    # the thread finished
+        self.create.assert_called_once_with()
+        self.assertIs(self.host.local_model, self.new_model)
+
+    def test_nothing_is_rebuilt_when_nothing_is_pending(self):
+        self.host.reload_backend_if_pending()
+        self.create.assert_not_called()
+
+    def test_a_pending_reload_runs_once(self):
+        running = mock.Mock()
+        running.isRunning.return_value = True
+        self.host.result_thread = running
+        self.host.reload_backend()
+        self.host.reload_backend()
+        running.isRunning.return_value = False
+        self.host.reload_backend_if_pending()
+        self.host.reload_backend_if_pending()
+        self.create.assert_called_once_with()
+
+    def test_the_next_recording_uses_the_new_engine(self):
+        class FakeThread:
+            instances = []
+
+            def __init__(self, model):
+                self.model = model
+                self.statusSignal = self.resultSignal = self.finished = mock.MagicMock()
+                FakeThread.instances.append(self)
+
+            def isRunning(self):
+                return False
+
+            def start(self):
+                pass
+
+        with mock.patch.object(main, 'ContinuousRecorder', FakeThread), \
+                mock.patch.object(main, 'ResultThread', FakeThread):
+            self.host.start_result_thread()
+            self.host.reload_backend()
+            self.host.result_thread = None
+            self.host.start_result_thread()
+        first, second = FakeThread.instances
+        self.assertEqual((first.model, second.model), (self.host.old_model, self.new_model))
+
+    def test_a_started_recording_asks_to_be_told_when_it_finishes(self):
+        thread = mock.MagicMock()
+        thread.isRunning.return_value = False
+        with mock.patch.object(main, 'ContinuousRecorder', return_value=thread):
+            self.host.start_result_thread()
+        thread.finished.connect.assert_called_once_with(self.host.reload_backend_if_pending)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -31,14 +31,16 @@ dropdown / number-input carets are passed in as PNG paths.
 
 | Component | Semantic UI counterpart | Notes |
 |---|---|---|
-| `build_stylesheet` | `button`, `buttons`, `input`, `form`, `dropdown`, `menu`, `checkbox`, `tabular menu` + `segment`, `popup`, selectable `table` row | One QSS for the app; variants and states via dynamic properties (`stylesheet.VARIANT`, `ERROR`, `ROLE`, `GROUP_POSITION`) |
+| `build_stylesheet` | `button` (default, `primary`, `secondary`, `basic` via `stylesheet.BASIC_VARIANT`), `buttons`, `input`, `form`, `dropdown`, `menu`, `checkbox`, `tabular menu` + `segment`, `popup`, selectable `table` row | One QSS for the app; variants and states via dynamic properties (`stylesheet.VARIANT`, `ERROR`, `ROLE`, `GROUP_POSITION`) |
 | `Toggle` | `ui toggle checkbox` | A `QCheckBox` drawn as a sliding switch: PRIMARY track when on, knob slides over 0.3 s, label text to its right; Space toggles; visible focus ring |
+| `Buttons` | `ui buttons` of actions | Buttons that touch, inner corners square (first / middle / last), each its own tab stop: a form's 「套用」 (grey) + 「確定」 (primary). Not `ButtonGroup`, which chooses a state |
 | `ButtonGroup` | `ui buttons` (segmented) | Selected option is `primary`; one Tab stop, Left/Right/Home/End move the selection; no `or` divider |
 | `Dropdown` | `ui selection dropdown`; with `editable=True`, `ui search selection dropdown` | (value, label) items; `value()` returns the value; wheel only when focused |
 | `NumberInput` / `DecimalInput` | `ui input` with `<input type="number">` | Explicit range, step, decimals; wheel only when focused |
 | `TextArea` | `ui form textarea` | Semantic padding and line height, `rows` lines tall; Tab moves focus on |
 | `ListEditor` | selectable `ui table` rows + `ui action input` | A list stored as one string: add (Enter), delete (×, Delete key), drag or Alt+Up/Down to reorder, item count; `parse`/`serialise`/`validate_row` supplied by the caller; returns the original string byte for byte while unchanged. Columns can be text or toggle (pair lists) |
 | `Field` | `ui form .field` (stacked) | Bold label above, full-width control, error prompt below; the whole field is one hover target (`table.css` selectable row background); minimum control height strut; disable with a reason in the tooltip |
+| `Field.set_badge` | `ui small basic orange label` | A small mark beside the field's title (after the switch for a toggle): 「需要重新啟動」 on a setting that applies only after a restart |
 | `Field.set_hint` | `site.variables` @mutedTextColor | One muted, wrapped line under the control, e.g. what the selected option does; hidden when empty |
 | `DividingHeader` | `ui dividing header` | A section title: bold, `1.2857rem`, a 1 px rule under it, Semantic's header margins |
 | `pin_base_font` / `base_font` | | Gives a widget the application font explicitly, for item views whose class a platform theme gives a font of its own |

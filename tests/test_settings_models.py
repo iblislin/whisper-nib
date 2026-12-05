@@ -54,11 +54,11 @@ def windows_environment():
 
 
 def save(w):
-    """Press Save without touching .env, the real config file or a modal box."""
+    """Press Apply without touching .env, the real config file or a modal box."""
     with mock.patch.object(sw, 'set_key'), \
             mock.patch.object(ConfigManager, 'save_config') as save_config, \
             mock.patch.object(sw.Modal, 'message'):     # rc.4 wave E: themed, was QMessageBox
-        w.save_settings()
+        w.apply_settings()
     return save_config
 
 
@@ -66,7 +66,7 @@ class G4SaveWithInvalidNotApplicableValue(unittest.TestCase):
     def test_a_hidden_invalid_value_is_saved_without_raising(self):
         w = window(self)      # use_api off: the api section is hidden
         w.settings['model_options.api.base_url'].widget.setText('')   # stored as null
-        self.assertTrue(w.findChild(QPushButton, 'settings_save_button').isEnabled())
+        self.assertTrue(w.findChild(QPushButton, 'settings_ok_button').isEnabled())
         save_config = save(w)
         save_config.assert_called_once()
         self.assertIsNone(ConfigManager.get_config_value('model_options', 'api', 'base_url'))
@@ -96,7 +96,7 @@ class H1WidgetsByRule(unittest.TestCase):
         # the two folders were added in rc.4 wave D, the interface language in wave F
         self.assertEqual(set(w.settings), set(reference) - {'recording_options.sample_rate'}
                          | {'misc.recordings_dir', 'misc.log_dir', 'misc.ui_language',
-                            'recording_options.use_previous_context'})
+                            'recording_options.use_previous_context', 'misc.status_indicator'})
         for path, entry in reference.items():
             if path not in w.settings:
                 continue
@@ -176,7 +176,7 @@ class H4ModelErrorsInTheWindow(unittest.TestCase):
         # popup hotkey is Windows-only (rc.4 wave D), so the window is a Windows one.
         w = window(self, windows_environment(), **{'recording_options.activation_key': 'meta+q',
                             'correction_popup.hotkey': 'win+q'})
-        save_button = w.findChild(QPushButton, 'settings_save_button')
+        save_button = w.findChild(QPushButton, 'settings_ok_button')
         activation = w.settings['recording_options.activation_key']
         popup = w.settings['correction_popup.hotkey']
         self.assertIn('修正視窗', activation.field.error())
@@ -287,7 +287,7 @@ class I2UiAcceptsWhatTheModelAccepts(unittest.TestCase):
 
 
 class I3UiErrorsAreLoaderErrors(unittest.TestCase):
-    """What blocks Save in the window is exactly what the loader calls an error, for the
+    """What blocks Apply in the window is exactly what the loader calls an error, for the
     configuration the widgets show — across modes, conflicts and settings not in use.
     (Half-typed input, e.g. '5' in a 0–1 box, never reaches a value, so it is the widget's
     own business and not compared here.)"""

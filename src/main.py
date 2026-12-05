@@ -38,7 +38,7 @@ if os.name == 'nt':
         import ctranslate2  # noqa: F401
     except ImportError:
         pass
-from PySide6.QtCore import QObject, QProcess, QTimer, QUrl, Signal
+from PySide6.QtCore import QObject, QProcess, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QIcon
 from PySide6.QtNetwork import QLocalServer
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon, QMenu
@@ -72,6 +72,9 @@ LAUNCH_HINT_MESSAGE = QT_TRANSLATE_NOOP(
             'quit.')
 SETTINGS_LABEL = QT_TRANSLATE_NOOP('main', 'Settings')
 EXIT_LABEL = QT_TRANSLATE_NOOP('main', 'Exit')
+ENGINE_RELOADED = QT_TRANSLATE_NOOP(
+    'main', 'The transcription engine now follows the new settings.')
+ENGINE_FAILED = QT_TRANSLATE_NOOP('main', 'The transcription engine could not be loaded: {error}')
 CORRECT_LABEL = QT_TRANSLATE_NOOP('main', 'Correct recent dictation…')
 NO_UPDATER_REASON = 'not a frozen build'
 # The tray tooltip's state words (the status names ResultThread emits, plus paused).
@@ -148,7 +151,10 @@ class WhisperWriterApp(QObject):
     def connect_window(self):
         window = self.settings_window
         window.settings_closed.connect(self.on_window_closed)
-        window.settings_saved.connect(self.restart_app)
+        # Apply no longer restarts the program: what each changed setting needs follows its
+        # `apply` metadata (on_settings_applied); a restart only on the Message's button.
+        window.settings_applied.connect(self.on_settings_applied)
+        window.restart_requested.connect(self.restart_app)
         window.pauseToggled.connect(self.set_paused)
 
     def initialize_components(self):
@@ -156,6 +162,7 @@ class WhisperWriterApp(QObject):
         Initialize the components of the application.
         """
         self.paused = False
+        self._backend_reload_pending = False
         self.input_simulator = InputSimulator()
 
         # Set before the key listener is wired up: create_local_model() below takes
@@ -205,6 +212,63 @@ class WhisperWriterApp(QObject):
         if sys.platform == 'win32':
             self.setup_correction_hotkey()
         self.attach_window()
+
+    def on_settings_applied(self, level, paths):
+        """What the settings window applied (config_models.strongest_apply): the strongest
+        `apply` level among the changed settings, and their dotted paths.
+
+        live: a few settings only need a nudge (the activation chord, the status label); the
+        rest are read at every use. reload_backend: the local engine is rebuilt in place.
+        restart: nothing here, the window's Message offers 「立即重新啟動」 -- though the live
+        settings among the changed ones are applied all the same.
+        """
+        paths = set(paths)
+        if 'recording_options.activation_key' in paths:
+            self.key_listener.update_activation_keys()
+            self.settings_window.show_activation_keys()
+        if 'misc.status_indicator' in paths:
+            self.apply_status_indicator()
+        if level == 'reload_backend':
+            self.reload_backend()
+
+    def reload_backend(self):
+        """Rebuild the local engine for the settings now in force (model, device, whisper.cpp
+        server flags, or switching between the API and a local model).
+
+        A recording that is running holds the old engine, so the rebuild waits until it ends
+        (reload_backend_if_pending, connected to the thread's `finished`)."""
+        if self.result_thread and self.result_thread.isRunning():
+            self._backend_reload_pending = True
+            ConfigManager.console_print('Engine settings changed: reloading after this recording.')
+            return
+        self.rebuild_backend()
+
+    def reload_backend_if_pending(self):
+        if getattr(self, '_backend_reload_pending', False):
+            self.reload_backend()
+
+    def rebuild_backend(self):
+        """Close the old engine (whisper-server holds the model and its GPU memory, so the
+        new one is built after it is gone), then build the one the settings ask for: none
+        in API mode."""
+        self._backend_reload_pending = False
+        old, self.local_model = self.local_model, None
+        close = getattr(old, 'close', None)
+        if callable(close):
+            close()
+        del old
+        # Loading a model takes seconds and runs on this thread, as it does at start-up.
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            if not ConfigManager.get_config_value('model_options', 'use_api'):
+                self.local_model = create_local_model()
+        except Exception as error:
+            self.notify(TRAY_HINT_TITLE, translate('main', ENGINE_FAILED).format(error=error))
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.attach_backend_notices()
+        self.notify(TRAY_HINT_TITLE, tr(ENGINE_RELOADED))
 
     def apply_status_indicator(self):
         """Show or remove the floating RecIndicator to match misc.status_indicator. Run at
@@ -610,6 +674,8 @@ class WhisperWriterApp(QObject):
         if self.rec_indicator:
             self.result_thread.statusSignal.connect(self.rec_indicator.updateStatus)
         self.result_thread.resultSignal.connect(self.on_transcription_complete)
+        # An engine rebuild asked for while this recording runs happens when it is over.
+        self.result_thread.finished.connect(self.reload_backend_if_pending)
         self.result_thread.start()
 
     def stop_result_thread(self):

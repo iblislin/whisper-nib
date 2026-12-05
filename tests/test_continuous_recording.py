@@ -651,6 +651,7 @@ class FakeThread:
         self.running = False
         self.statusSignal = mock.MagicMock()
         self.resultSignal = mock.MagicMock()
+        self.finished = mock.MagicMock()
         FakeThread.instances.append(self)
 
     def start(self):
@@ -683,6 +684,7 @@ class Host:
         self.key_listener = mock.Mock()
         self.update_tray_status = mock.Mock()
         self.paused = False
+        self.reload_backend_if_pending = mock.Mock()
 
 
 class J_The_app_wiring(unittest.TestCase):

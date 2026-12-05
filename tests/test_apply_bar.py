@@ -1,0 +1,416 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+rc.5 items 3 + 4: the settings window's bottom action bar and what Apply does.
+
+  [還原成已儲存的設定]                         [套用 | 確定]
+
+Apply (grey) saves and stays open; OK (primary, Enter) applies and closes; there is no Cancel.
+What a change needs afterwards follows its `apply` metadata (config_models.strongest_apply):
+live -> nothing, reload_backend -> the backend is rebuilt in place (main.py), restart -> a
+Message with 「立即重新啟動」. Only edits made after the last Apply are unapplied: closing with
+them asks 套用並關閉 / 放棄修改 / 繼續編輯.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_apply_bar
+"""
+import os
+import sys
+import unittest
+from unittest import mock
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
+from i18n_support import zh_tw_module  # noqa: E402
+zh_tw_module(globals())   # these tests pin the zh-TW wording, now the translation
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton  # noqa: E402
+
+APP = QApplication.instance() or QApplication(sys.argv)
+
+import config_models  # noqa: E402
+from semantic_qt import Message  # noqa: E402
+from semantic_qt.stylesheet import BASIC_VARIANT, GROUP_POSITION, PRIMARY_VARIANT, VARIANT  # noqa: E402
+from test_settings_widgets import patched_config  # noqa: E402
+from ui import settings_window as sw  # noqa: E402
+from utils import ConfigManager  # noqa: E402
+
+LIVE_KEY = 'misc.print_to_terminal'            # apply: live
+RELOAD_KEY = 'model_options.use_api'           # apply: reload_backend
+RESTART_KEY = 'misc.ui_language'               # apply: restart
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        patched_config(self)
+        for patch in (mock.patch.object(sw, 'set_key'),
+                      mock.patch.object(ConfigManager, 'save_config'),
+                      mock.patch.dict(os.environ)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.w = sw.SettingsWindow()
+        self.addCleanup(self.w.deleteLater)
+        self.applied = []
+        self.w.settings_applied.connect(lambda level, paths: self.applied.append((level, paths)))
+        self.restarts = []
+        self.w.restart_requested.connect(lambda: self.restarts.append(1))
+        self.w.show()
+
+    def button(self, name):
+        found = self.w.findChild(QPushButton, f'settings_{name}_button')
+        self.assertIsNotNone(found, name)
+        return found
+
+    def toggle(self, path):
+        setting = self.w.settings[path]
+        setting.widget.setChecked(not setting.widget.isChecked())
+
+    def choose_language(self, value='en'):
+        self.w.settings[RESTART_KEY].widget.set_value(value)
+
+    def ask(self, answer):
+        """The unapplied-changes question answered with `answer` ('apply'/'discard'/'keep')."""
+        patch = mock.patch.object(sw, 'ask_unapplied', return_value=answer)
+        question = patch.start()
+        self.addCleanup(patch.stop)
+        return question
+
+
+class TheBar(Base):
+    def test_buttons_and_no_cancel(self):
+        names = [b.objectName() for b in self.w.findChildren(QPushButton)
+                 if b.objectName().startswith('settings_')
+                 and b.objectName() != 'settings_restart_now_button']
+        self.assertEqual(names, ['settings_reset_button', 'settings_apply_button',
+                                 'settings_ok_button'])
+        self.assertEqual(self.button('reset').text(), '還原成已儲存的設定')
+        self.assertEqual(self.button('apply').text(), '套用')
+        self.assertEqual(self.button('ok').text(), '確定')
+
+    def test_apply_is_grey_ok_is_primary_reset_is_basic(self):
+        self.assertIsNone(self.button('apply').property(VARIANT))
+        self.assertEqual(self.button('ok').property(VARIANT), PRIMARY_VARIANT)
+        self.assertEqual(self.button('reset').property(VARIANT), BASIC_VARIANT)
+
+    def test_apply_and_ok_are_one_ui_buttons_group(self):
+        self.assertEqual(self.button('apply').property(GROUP_POSITION), 'first')
+        self.assertEqual(self.button('ok').property(GROUP_POSITION), 'last')
+        self.assertIs(self.button('apply').parentWidget(), self.button('ok').parentWidget())
+
+    def test_reset_is_on_the_left_the_group_on_the_right(self):
+        self.w.resize(700, 600)
+        APP.processEvents()
+        reset, apply_button, ok = (self.button(n) for n in ('reset', 'apply', 'ok'))
+        left = reset.mapTo(self.w, reset.rect().topLeft()).x()
+        apply_x = apply_button.mapTo(self.w, apply_button.rect().topLeft()).x()
+        ok_right = ok.mapTo(self.w, ok.rect().topRight()).x()
+        self.assertLess(left, self.w.width() // 4)
+        self.assertGreater(apply_x, self.w.width() // 2)
+        self.assertGreater(ok_right, self.w.width() - self.w.width() // 8)    # flush right
+
+    def test_ok_is_the_default_button(self):
+        self.assertTrue(self.button('ok').isDefault())
+        self.assertFalse(self.button('apply').isDefault())
+
+
+class Applying(Base):
+    def test_apply_saves_and_stays_open(self):
+        self.toggle(LIVE_KEY)
+        self.button('apply').click()
+        ConfigManager.save_config.assert_called_once()
+        self.assertTrue(self.w.isVisible())
+        self.assertFalse(self.w.has_unsaved_changes())
+        self.assertIs(ConfigManager.get_config_value('misc', 'print_to_terminal'), False)
+
+    def test_apply_says_what_changed_and_how_strongly(self):
+        self.toggle(LIVE_KEY)
+        self.button('apply').click()
+        self.toggle(RELOAD_KEY)
+        self.toggle(LIVE_KEY)
+        self.button('apply').click()
+        self.assertEqual(self.applied, [('live', [LIVE_KEY]),
+                                        ('reload_backend', [RELOAD_KEY, LIVE_KEY])])
+
+    def test_the_strongest_changed_setting_decides(self):
+        self.toggle(LIVE_KEY)
+        self.toggle(RELOAD_KEY)
+        self.choose_language()
+        self.button('apply').click()
+        level, paths = self.applied[0]
+        self.assertEqual(level, config_models.strongest_apply(paths))
+        self.assertEqual((level, set(paths)), ('restart', {LIVE_KEY, RELOAD_KEY, RESTART_KEY}))
+
+    def test_no_saved_modal_any_more(self):
+        self.toggle(LIVE_KEY)
+        with mock.patch.object(sw.Modal, 'message') as message:
+            self.button('apply').click()
+        message.assert_not_called()
+
+    def test_apply_is_off_until_something_changed(self):
+        self.assertFalse(self.button('apply').isEnabled())
+        self.toggle(LIVE_KEY)
+        self.assertTrue(self.button('apply').isEnabled())
+        self.button('apply').click()
+        self.assertFalse(self.button('apply').isEnabled())     # applied: nothing unapplied
+
+    def test_an_invalid_field_blocks_apply_and_ok_and_names_the_field(self):
+        self.toggle(RELOAD_KEY)                                  # API mode: base url shown
+        edit = self.w.settings['model_options.api.base_url'].widget
+        edit.setText('ftp://nope')
+        for name in ('apply', 'ok'):
+            self.assertFalse(self.button(name).isEnabled(), name)
+            self.assertIn(self.w.settings['model_options.api.base_url'].label,
+                          self.button(name).toolTip())
+        edit.setText('https://example.org/v1')
+        for name in ('apply', 'ok'):
+            self.assertTrue(self.button(name).isEnabled(), name)
+            self.assertEqual(self.button(name).toolTip(), '')
+
+    def test_the_api_key_still_goes_to_the_env_file_not_the_config(self):
+        self.toggle(RELOAD_KEY)
+        self.w.settings['model_options.api.api_key'].widget.setText('sk-test-fake')
+        self.button('apply').click()
+        sw.set_key.assert_called_once_with('.env', 'OPENAI_API_KEY', 'sk-test-fake')
+        self.assertIsNone(ConfigManager.get_config_value('model_options', 'api', 'api_key'))
+
+
+class TheOkButton(Base):
+    def test_ok_applies_and_closes(self):
+        self.toggle(LIVE_KEY)
+        self.button('ok').click()
+        ConfigManager.save_config.assert_called_once()
+        self.assertFalse(self.w.isVisible())
+        self.assertEqual(self.applied, [('live', [LIVE_KEY])])
+
+    def test_ok_with_nothing_changed_just_closes(self):
+        self.button('ok').click()
+        ConfigManager.save_config.assert_not_called()
+        self.assertEqual(self.applied, [])
+        self.assertFalse(self.w.isVisible())
+
+    def test_ok_after_a_restart_change_stays_open_to_show_the_message(self):
+        self.choose_language()
+        self.button('ok').click()
+        self.assertTrue(self.w.isVisible())
+        self.assertFalse(self.w.restart_message.isHidden())
+
+    def test_enter_presses_ok_from_a_switch(self):
+        self.toggle(LIVE_KEY)
+        self.w.settings[LIVE_KEY].widget.setFocus()
+        QTest.keyClick(self.w.settings[LIVE_KEY].widget, Qt.Key_Return)
+        self.assertFalse(self.w.isVisible())
+        self.assertEqual(self.applied, [('live', [LIVE_KEY])])
+
+    def test_enter_in_a_text_field_does_not(self):
+        self.toggle(RELOAD_KEY)
+        edit = self.w.settings['model_options.api.base_url'].widget
+        edit.setFocus()
+        QTest.keyClick(edit, Qt.Key_Return)
+        self.assertTrue(self.w.isVisible())
+        self.assertEqual(self.applied, [])
+
+    def test_enter_on_a_focused_button_presses_that_button(self):
+        self.toggle(LIVE_KEY)
+        reset = self.button('reset')
+        reset.setFocus()
+        QTest.keyClick(reset, Qt.Key_Return)
+        self.assertTrue(self.w.isVisible())                      # not OK
+        self.assertFalse(self.w.has_unsaved_changes())           # the reset ran
+        self.assertEqual(self.applied, [])
+
+
+class TheRestartMessage(Base):
+    def test_hidden_until_a_restart_setting_is_applied(self):
+        self.assertIsInstance(self.w.restart_message, Message)
+        self.assertTrue(self.w.restart_message.isHidden())
+        self.toggle(LIVE_KEY)
+        self.button('apply').click()
+        self.assertTrue(self.w.restart_message.isHidden())
+        self.toggle(RELOAD_KEY)
+        self.button('apply').click()
+        self.assertTrue(self.w.restart_message.isHidden())
+
+    def test_shown_after_applying_a_restart_setting_with_a_restart_now_button(self):
+        self.choose_language()
+        self.button('apply').click()
+        message = self.w.restart_message
+        self.assertFalse(message.isHidden())
+        self.assertEqual(message.header_text(), '需要重新啟動')
+        self.assertIn(self.w.settings[RESTART_KEY].label, message.text())
+        now = self.w.findChild(QPushButton, 'settings_restart_now_button')
+        self.assertEqual(now.text(), '立即重新啟動')
+        self.assertEqual(now.property(VARIANT), PRIMARY_VARIANT)
+
+    def test_restart_now_asks_the_app_to_restart(self):
+        self.choose_language()
+        self.button('apply').click()
+        self.w.findChild(QPushButton, 'settings_restart_now_button').click()
+        self.assertEqual(self.restarts, [1])
+
+    def test_it_stays_until_the_program_restarts(self):
+        self.choose_language()
+        self.button('apply').click()
+        self.toggle(LIVE_KEY)
+        self.button('apply').click()
+        self.assertFalse(self.w.restart_message.isHidden())
+
+    def test_every_restart_setting_is_marked_in_the_form(self):
+        marked, unmarked = [], []
+        for path, setting in self.w.settings.items():
+            if config_models.apply_level(path.split('.')) == 'restart':
+                marked.append((path, setting.field.badge_text()))
+            else:
+                unmarked.append((path, setting.field.badge_text()))
+        self.assertGreater(len(marked), 3, 'control: restart settings were found')
+        self.assertEqual([m for m in marked if m[1] != '需要重新啟動'], [])
+        self.assertEqual([u for u in unmarked if u[1] is not None], [])
+
+    def test_the_badge_is_translated(self):
+        # (the English source text is what the .ts translates)
+        self.assertEqual(sw.translate('settings_window', sw.RESTART_BADGE), '需要重新啟動')
+
+
+class WhatIsUnapplied(Base):
+    def test_closing_after_apply_is_silent(self):
+        question = self.ask('keep')
+        self.toggle(LIVE_KEY)
+        self.button('apply').click()
+        self.w.close()
+        question.assert_not_called()
+        self.assertFalse(self.w.isVisible())
+
+    def test_only_edits_after_the_last_apply_count(self):
+        question = self.ask('keep')
+        self.toggle(LIVE_KEY)
+        self.button('apply').click()
+        self.toggle(RELOAD_KEY)                                  # a new edit
+        self.w.close()
+        question.assert_called_once_with(self.w)
+        self.assertTrue(self.w.isVisible())                      # 繼續編輯
+
+    def test_the_title_bar_x_with_unapplied_edits_asks(self):
+        question = self.ask('keep')
+        self.toggle(LIVE_KEY)
+        self.w.close()
+        question.assert_called_once_with(self.w)
+
+    def test_apply_and_close_applies_then_closes(self):
+        self.ask('apply')
+        self.toggle(LIVE_KEY)
+        self.w.close()
+        ConfigManager.save_config.assert_called_once()
+        self.assertFalse(self.w.isVisible())
+        self.assertEqual(self.applied, [('live', [LIVE_KEY])])
+
+    def test_apply_and_close_with_a_restart_setting_stays_to_show_the_message(self):
+        self.ask('apply')
+        self.choose_language()
+        self.w.close()
+        self.assertTrue(self.w.isVisible())
+        self.assertFalse(self.w.restart_message.isHidden())
+
+    def test_apply_and_close_with_an_invalid_field_stays(self):
+        self.ask('apply')
+        self.toggle(RELOAD_KEY)
+        self.w.settings['model_options.api.base_url'].widget.setText('ftp://nope')
+        self.w.close()
+        ConfigManager.save_config.assert_not_called()
+        self.assertTrue(self.w.isVisible())
+
+    def test_discard_reverts_the_edits_and_closes(self):
+        self.ask('discard')
+        before = self.w.settings[LIVE_KEY].widget.isChecked()
+        self.toggle(LIVE_KEY)
+        self.w.close()
+        ConfigManager.save_config.assert_not_called()
+        self.assertFalse(self.w.isVisible())
+        self.assertEqual(self.w.settings[LIVE_KEY].widget.isChecked(), before)
+
+    def test_discard_after_an_apply_goes_back_to_the_applied_values_not_the_old_ones(self):
+        # the file holds what was applied; ConfigManager.reload_config reads it
+        saved = {}
+        ConfigManager.save_config.side_effect = lambda: saved.update(
+            value=ConfigManager.get_config_value('misc', 'print_to_terminal'))
+        self.toggle(LIVE_KEY)                                    # True -> False
+        self.button('apply').click()
+
+        def reload_applied():
+            self._instance_config()['misc']['print_to_terminal'] = saved['value']
+        with mock.patch.object(ConfigManager, 'reload_config', reload_applied):
+            self.ask('discard')
+            self.toggle(LIVE_KEY)                                # edit after the apply
+            self.w.close()
+        self.assertIs(self.w.settings[LIVE_KEY].widget.isChecked(), False)
+
+    def _instance_config(self):
+        return ConfigManager._instance.config
+
+    def test_the_question_is_a_themed_modal_with_three_actions(self):
+        shown = []
+
+        def fake_exec(modal):
+            shown.append(modal)
+            return 0
+
+        with mock.patch.object(sw.Modal, 'exec', fake_exec):
+            answer = sw.ask_unapplied(self.w)
+        self.assertEqual(answer, 'keep')                         # Esc is the safe answer
+        modal = shown[0]
+        self.assertEqual(modal.header.text(), '有尚未套用的修改')
+        self.assertEqual([b.text() for b in modal.buttons()], ['放棄修改', '繼續編輯', '套用並關閉'])
+        self.assertEqual(modal.primary_button().text(), '套用並關閉')
+
+    def test_each_modal_button_gives_its_answer(self):
+        for index, expected in ((0, 'discard'), (1, 'keep'), (2, 'apply')):
+            def click(modal, index=index):
+                modal.buttons()[index].click()
+            with mock.patch.object(sw.Modal, 'exec', click):
+                self.assertEqual(sw.ask_unapplied(self.w), expected)
+
+
+class Reset(Base):
+    def test_reset_goes_back_to_the_saved_values_and_is_clean(self):
+        before = self.w.settings[LIVE_KEY].widget.isChecked()
+        self.toggle(LIVE_KEY)
+        self.button('reset').click()
+        self.assertEqual(self.w.settings[LIVE_KEY].widget.isChecked(), before)
+        self.assertFalse(self.w.has_unsaved_changes())
+        self.assertFalse(self.button('apply').isEnabled())
+
+
+class TheAppWindow(Base):
+    def test_the_header_shows_the_new_activation_keys_after_an_apply(self):
+        from ui.app_window import AppWindow
+        window = AppWindow()
+        self.addCleanup(window.deleteLater)
+        caps = lambda: [label.text() for label in window.header.keys.findChildren(QLabel)]  # noqa: E731
+        before = caps()
+        window.settings['recording_options.activation_key'].widget.set_text('f13')
+        ConfigManager.set_config_value('f13', 'recording_options', 'activation_key')
+        window.show_activation_keys()
+        self.assertNotEqual(caps(), before)
+        self.assertEqual(caps(), ['F13'])
+
+    def test_it_has_the_same_action_bar(self):
+        from ui.app_window import AppWindow
+        window = AppWindow()
+        self.addCleanup(window.deleteLater)
+        self.assertEqual(window.findChild(QPushButton, 'settings_ok_button').text(), '確定')
+
+
+class TheBarDoesNotCrowdTheWindow(Base):
+    def test_the_bar_is_inside_the_minimum_window(self):
+        self.w.resize(*sw.MINIMUM_SIZE)
+        APP.processEvents()
+        for name in ('reset', 'apply', 'ok'):
+            button = self.button(name)
+            corner = button.mapTo(self.w, button.rect().bottomRight())
+            self.assertLessEqual(corner.x(), self.w.width(), name)
+            self.assertLessEqual(corner.y(), self.w.height(), name)
+
+
+if __name__ == '__main__':
+    unittest.main()

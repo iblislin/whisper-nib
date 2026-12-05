@@ -33,8 +33,6 @@ import main  # noqa: E402
 from utils import ConfigManager  # noqa: E402
 from ui import settings_window as sw  # noqa: E402
 
-REAL_CONFIRM_DISCARD = sw.confirm_discard
-
 
 def patched_config(testcase):
     """A ConfigManager holding the schema defaults, with reload_config() put back to them
@@ -236,7 +234,7 @@ class WindowClose(unittest.TestCase):
 class SettingsClose(unittest.TestCase):
     def setUp(self):
         self.cm = patched_config(self)
-        patch = mock.patch.object(sw, 'confirm_discard', return_value=True)
+        patch = mock.patch.object(sw, 'ask_unapplied', return_value='discard')
         self.question = patch.start()
         self.addCleanup(patch.stop)
         self.w = sw.SettingsWindow()
@@ -289,8 +287,10 @@ class SettingsClose(unittest.TestCase):
     def test_buttons_row(self):
         names = [b.objectName() for b in self.w.findChildren(QPushButton)
                  if b.objectName().startswith('settings_')]
-        self.assertEqual(names, ['settings_reset_button', 'settings_save_button', 'settings_close_button'])
-        self.assertEqual(self.w.findChild(QPushButton, 'settings_close_button').text(), '關閉')
+        self.assertEqual(names, ['settings_restart_now_button', 'settings_reset_button',
+                                 'settings_apply_button', 'settings_ok_button'])
+        # rc.5 item 4: no Cancel / Close button; the title bar's X closes
+        self.assertEqual(self.w.findChild(QPushButton, 'settings_ok_button').text(), '確定')
 
     # --- closing ---------------------------------------------------------------------
 
@@ -301,11 +301,11 @@ class SettingsClose(unittest.TestCase):
         self.assertFalse(self.w.isVisible())
         self.assertEqual(self.closed, [1])
 
-    def test_clean_close_by_button_and_escape(self):
-        for how in ('button', 'escape'):
+    def test_clean_close_by_ok_and_escape(self):
+        for how in ('ok', 'escape'):
             self.w.show()
-            if how == 'button':
-                self.w.findChild(QPushButton, 'settings_close_button').click()
+            if how == 'ok':
+                self.w.findChild(QPushButton, 'settings_ok_button').click()
             else:
                 QTest.keyClick(self.w, Qt.Key_Escape)
             self.assertFalse(self.w.isVisible(), how)
@@ -322,29 +322,14 @@ class SettingsClose(unittest.TestCase):
         self.assertFalse(w.isVisible())
 
     def test_dirty_close_asks_in_zh_tw(self):
-        self.question.return_value = False
+        self.question.return_value = 'keep'
         self.w.show()
         self.edit_something()
         self.w.close()
         self.question.assert_called_once_with(self.w)
 
-    def test_discard_question_is_a_themed_modal_with_a_safe_default(self):
-        shown = []
-
-        def fake_exec(modal):
-            shown.append(modal)
-            return 0       # rejected: Esc / 繼續編輯
-
-        with mock.patch.object(sw.Modal, 'exec', fake_exec):
-            answer = REAL_CONFIRM_DISCARD(self.w)    # setUp patched the module attribute
-        self.assertFalse(answer)
-        modal = shown[0]
-        self.assertEqual(modal.text_label.text(), '設定有變更尚未儲存，要放棄變更並關閉嗎？')
-        self.assertEqual(modal.primary_button().text(), '繼續編輯')   # Enter keeps the edits
-        self.assertEqual([b.text() for b in modal.buttons()], ['放棄變更', '繼續編輯'])
-
-    def test_answering_no_keeps_window_and_edits(self):
-        self.question.return_value = False
+    def test_answering_keep_editing_keeps_window_and_edits(self):
+        self.question.return_value = 'keep'
         self.w.show()
         box = self.edit_something()
         changed = box.isChecked()
@@ -353,7 +338,7 @@ class SettingsClose(unittest.TestCase):
         self.assertEqual(box.isChecked(), changed)
         self.assertEqual(self.closed, [])
 
-    def test_answering_yes_reverts_and_closes(self):
+    def test_answering_discard_reverts_and_closes(self):
         self.w.show()
         box = self.checkbox()
         original = box.isChecked()
@@ -372,7 +357,7 @@ class SettingsClose(unittest.TestCase):
         self.w.show()
         edit = next(e for e in self.w.findChildren(QLineEdit) if e.objectName().endswith('_input'))
         edit.setText(edit.text() + 'x')
-        self.question.return_value = False
+        self.question.return_value = 'keep'
         self.w.close()
         self.question.assert_called_once()
 
@@ -383,15 +368,15 @@ class SettingsClose(unittest.TestCase):
         self.w.close()
         self.question.assert_not_called()
 
-    def test_save_then_close_does_not_ask(self):
+    def test_apply_then_close_does_not_ask(self):
         self.w.show()
         self.edit_something()
         with mock.patch.object(sw, 'set_key'), \
                 mock.patch.object(ConfigManager, 'save_config'), \
-                mock.patch.object(sw.Modal, 'message') as message:
-            self.w.save_settings()
-        message.assert_called_once()
-        self.assertEqual(message.call_args.args[1], '設定已儲存')
+                mock.patch.dict(os.environ):
+            self.w.apply_settings()
+        self.assertTrue(self.w.isVisible())        # Apply keeps the window open (rc.5 item 4)
+        self.w.close()
         self.question.assert_not_called()
         self.assertFalse(self.w.isVisible())
 

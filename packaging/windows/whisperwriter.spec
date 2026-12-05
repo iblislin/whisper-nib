@@ -89,7 +89,7 @@ hiddenimports = [
     'ui.settings_window', 'ui.settings_widgets', 'ui.theme',
     # the Semantic UI component package the settings window is built from
     'semantic_qt', 'semantic_qt.tokens', 'semantic_qt.stylesheet', 'semantic_qt.form',
-    'semantic_qt.inputs', 'semantic_qt.toggle', 'semantic_qt.button_group',
+    'semantic_qt.inputs', 'semantic_qt.toggle', 'semantic_qt.button_group', 'semantic_qt.buttons',
     'semantic_qt.list_editor', 'semantic_qt.app', 'semantic_qt.chip_editor',
     'semantic_qt.icons', 'semantic_qt.labeled_input', 'semantic_qt.message', 'semantic_qt.modal',
     'semantic_qt.path_field', 'semantic_qt.progress', 'semantic_qt.scrollbar',
