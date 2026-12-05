@@ -16,7 +16,8 @@ from .tokens import (
     FOCUS_DROPDOWN, FOCUS_INPUT, ICON_BUTTON_PADDING_EM, INPUT_PADDING_EM, ITEM_HOVER,
     LABEL_BACKGROUND, LABEL_ERROR_BACKGROUND, LABEL_ERROR_BORDER, LABEL_ERROR_TEXT, LABEL_TEXT,
     LABELED_INPUT_LABEL_PADDING_EM,
-    MENU_DIVIDER, PAGE_BACKGROUND, POPUP_BACKGROUND, POPUP_BORDER, POPUP_TEXT, PRIMARY, PRIMARY_ACTIVE, PRIMARY_FOCUS, PRIMARY_HOVER, RADIUS_PX, ROW_HOVER,
+    MENU_DIVIDER, MODAL_ACTIONS_BACKGROUND, MODAL_BACKGROUND, MODAL_DIVIDER, MODAL_HEADER_FONT_EM,
+    MODAL_HEADER_PADDING_REM, MODAL_HEADER_TEXT, PAGE_BACKGROUND, POPUP_BACKGROUND, POPUP_BORDER, POPUP_TEXT, PRIMARY, PRIMARY_ACTIVE, PRIMARY_FOCUS, PRIMARY_HOVER, RADIUS_PX, ROW_HOVER,
     ROW_HOVER_TEXT, SCROLLBAR_THUMB, SCROLLBAR_THUMB_HOVER, SCROLLBAR_THUMB_MIN_EM,
     SCROLLBAR_THUMB_RADIUS_PX, SCROLLBAR_TRACK, SCROLLBAR_TRACK_RADIUS_PX, SCROLLBAR_WIDTH_PX,
     SECONDARY, SECONDARY_ACTIVE, SECONDARY_FOCUS, SECONDARY_HOVER,
@@ -288,6 +289,25 @@ QPushButton[{ROLE}="chip-delete"] {{
     background: transparent;
     border: none;
     padding: 0px;
+}}
+
+/* --- modal.css: .ui.tiny.modal (Modal) ---------------------------------------------- */
+QDialog[{ROLE}="modal"] {{ background: {MODAL_BACKGROUND}; }}
+QLabel[{ROLE}="modal-header"] {{
+    background: {MODAL_BACKGROUND};
+    color: {MODAL_HEADER_TEXT};
+    font-size: {px(MODAL_HEADER_FONT_EM, base_px)}px;
+    font-weight: bold;
+    padding: {pad(MODAL_HEADER_PADDING_REM)};
+    border: none;
+    border-bottom: 1px solid {MODAL_DIVIDER};
+}}
+QWidget[{ROLE}="modal-content"] {{ background: {MODAL_BACKGROUND}; }}
+QLabel[{ROLE}="modal-text"] {{ background: transparent; color: {TEXT}; }}
+QWidget[{ROLE}="modal-actions"] {{
+    background: {MODAL_ACTIONS_BACKGROUND};
+    border: none;
+    border-top: 1px solid {MODAL_DIVIDER};
 }}
 
 /* --- form.css: .ui.form .field > label; table.css selectable row hover --------------- */
