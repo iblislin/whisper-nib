@@ -21,7 +21,8 @@ from .tokens import (
     ROW_HOVER_TEXT, SCROLLBAR_THUMB, SCROLLBAR_THUMB_HOVER, SCROLLBAR_THUMB_MIN_EM,
     SCROLLBAR_THUMB_RADIUS_PX, SCROLLBAR_TRACK, SCROLLBAR_TRACK_RADIUS_PX, SCROLLBAR_WIDTH_PX,
     SECONDARY, SECONDARY_ACTIVE, SECONDARY_FOCUS, SECONDARY_HOVER,
-    SELECTION_BACKGROUND, SEMANTIC_REM_PX, TAB_PADDING_EM, TEXT, TEXT_STRONG,
+    SELECTION_BACKGROUND, SEMANTIC_REM_PX, TAB_PADDING_EM, TEXT, TEXT_STRONG, VTAB_PADDING_EM,
+    VTAB_RADIUS_PX,
     TEXTAREA_PADDING_EM, TOOLTIP_PADDING_EM, px,
 )
 from .tokens import (
@@ -595,6 +596,73 @@ QTabBar::tab:selected {{
     margin-bottom: 0px;
     font-weight: bold;
 }}
+/* --- menu.css: ui vertical tabular menu (VerticalTabs) -------------------------------- */
+QPushButton[{ROLE}="vtab"] {{
+    background-color: transparent;
+    color: {TEXT};
+    font-weight: normal;
+    text-align: left;
+    border: 1px solid transparent;
+    border-right: 1px solid {BORDER_SEGMENT};
+    border-radius: 0px;
+    padding: {pad(VTAB_PADDING_EM)};
+}}
+QPushButton[{ROLE}="vtab"]:hover {{
+    background-color: transparent;
+    color: {BUTTON_TEXT_HOVER};
+}}
+QPushButton[{ROLE}="vtab"]:focus {{
+    background-color: transparent;
+    color: {TEXT_STRONG};
+    border-top-color: {FOCUS_INPUT};
+    border-bottom-color: {FOCUS_INPUT};
+    border-left-color: {FOCUS_INPUT};
+}}
+QPushButton[{ROLE}="vtab"]:pressed {{
+    background-color: transparent;
+    color: {TEXT_STRONG};
+    border-bottom-color: transparent;
+}}
+QPushButton[{ROLE}="vtab"]:checked {{
+    background-color: {PAGE_BACKGROUND};
+    color: {TEXT_STRONG};
+    font-weight: bold;
+    border: 1px solid {BORDER_SEGMENT};
+    border-right: 1px solid {PAGE_BACKGROUND};
+    border-top-left-radius: {VTAB_RADIUS_PX}px;
+    border-bottom-left-radius: {VTAB_RADIUS_PX}px;
+}}
+QPushButton[{ROLE}="vtab"]:checked:focus {{
+    border-top-color: {FOCUS_INPUT};
+    border-bottom-color: {FOCUS_INPUT};
+    border-left-color: {FOCUS_INPUT};
+}}
+QPushButton[{ROLE}="vtab"]:disabled {{
+    background-color: transparent;
+    color: {DISABLED_TEXT};
+}}
+QWidget[{ROLE}="vtabs-column"] {{ background: transparent; }}
+QScrollArea[{ROLE}="vtabs-scroll"], QScrollArea[{ROLE}="vtabs-scroll"] > #qt_scrollarea_viewport {{
+    background: transparent;
+    border: none;
+}}
+/* the content pane: a bottom-attached segment without its left border (the column's
+   active item continues into it) */
+QFrame[{ROLE}="vtabs-pane"] {{
+    background: {PAGE_BACKGROUND};
+    border: 1px solid {BORDER_SEGMENT};
+    border-left: none;
+    border-top-left-radius: 0px;
+    border-bottom-left-radius: 0px;
+    border-top-right-radius: {RADIUS_PX}px;
+    border-bottom-right-radius: {RADIUS_PX}px;
+}}
+QFrame[{ROLE}="vtabs-pane"] QScrollArea,
+QFrame[{ROLE}="vtabs-pane"] QScrollArea > #qt_scrollarea_viewport,
+QFrame[{ROLE}="vtabs-pane"] QScrollArea > #qt_scrollarea_viewport > QWidget {{
+    background: {PAGE_BACKGROUND};
+}}
+
 /* --- site.variables (Fomantic): custom scrollbars ---------------------------------- */
 QScrollBar:vertical {{
     background: {SCROLLBAR_TRACK};

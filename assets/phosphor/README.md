@@ -31,7 +31,15 @@ from logical size x devicePixelRatio and renders the SVG at that ratio; new code
 | `download-simple` | tray menu: 下載並更新 (shown once an update is found) |
 | `power` | tray menu: 結束 |
 | `pencil-simple` / `arrows-clockwise` (again) | tray menu: 修正最近的口述… / 檢查更新 |
-| `play` / `pause` (again) | app window status header: 「繼續」 / 「暫停」 |
+| `cpu` | main window tab column: 模型 |
+| `microphone` (again) | main window tab column: 錄音 |
+| `magic-wand` | main window tab column: 後處理 |
+| `pencil-simple` (again) | main window tab column: 修正視窗 (and, from rc.5 item 5, the 修正 page) |
+| `dots-three-circle` | main window tab column: 其他 |
+| `arrows-clockwise` (again) | main window tab column: 更新 |
+| `info` | main window tab column: 關於 |
+| `stethoscope` | main window tab column: 診斷 |
+| `gauge` | main window tab column: 狀態 (rc.5 item 21) |
 
 (The indicator's Transcribing icon is the app logo's glyph from `assets/logo/logo.svg`,
 engraved into the label by `icons.engraved_logo_pixmap`, not a Phosphor icon.)

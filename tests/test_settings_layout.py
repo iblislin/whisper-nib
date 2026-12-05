@@ -251,7 +251,7 @@ class ControlWidthEstimate(unittest.TestCase):
 
     def test_the_estimate_is_just_under_the_real_width(self):
         themed(self)
-        w = env_window(self, WIN)
+        w = env_window(self, WIN)     # on a screen big enough not to cap it
         estimate = w.control_width_at_minimum()
         w.resize(w.minimumSize())
         w.show()

@@ -16,6 +16,7 @@ import os
 import re
 import sys
 import unittest
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(REPO, 'src')
@@ -23,6 +24,7 @@ sys.path.insert(0, SRC)
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+from PySide6.QtCore import QRect  # noqa: E402
 from PySide6.QtGui import QFont, QFontInfo  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QAbstractItemView, QApplication, QComboBox, QHeaderView, QLineEdit, QPlainTextEdit,
@@ -67,8 +69,14 @@ def themed(testcase):
 
 
 def env_window(testcase, environment, **overrides):
+    """A settings window on a screen big enough not to cap it: the minimum width the rules
+    talk about is the nominal one (the form's MINIMUM_SIZE plus the column of tabs), which a
+    small test screen would undercut."""
     patched_config(testcase, **overrides)
-    w = sw.SettingsWindow(environment=environment)
+    screen = mock.MagicMock()
+    screen.availableGeometry.return_value = QRect(0, 0, 1920, 1080)
+    with mock.patch.object(sw.QGuiApplication, 'primaryScreen', return_value=screen):
+        w = sw.SettingsWindow(environment=environment)
     testcase.addCleanup(w.deleteLater)
     return w
 

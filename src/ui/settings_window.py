@@ -5,7 +5,7 @@ import sys
 from dotenv import set_key, load_dotenv
 from PySide6.QtWidgets import (
     QVBoxLayout, QHBoxLayout, QLineEdit, QPushButton, QAbstractItemView, QAbstractSpinBox,
-    QComboBox, QPlainTextEdit, QTabWidget, QTextEdit, QWidget, QSizePolicy, QSpacerItem,
+    QComboBox, QPlainTextEdit, QTextEdit, QWidget, QSizePolicy, QSpacerItem,
     QScrollArea, QFrame
 )
 from PySide6.QtCore import Qt, Signal
@@ -14,10 +14,11 @@ from PySide6.QtGui import QGuiApplication
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 import config_models
 import i18n
+import icons
 from i18n import QT_TRANSLATE_NOOP, translate
 from semantic_qt import (
     ButtonGroup, Buttons, DecimalInput, DividingHeader, Dropdown, Field, FocusFade, Message,
-    Modal, NumberInput, TextArea, Toggle, number_with_unit,
+    Modal, NumberInput, TextArea, Toggle, VerticalTabs, number_with_unit,
 )
 from semantic_qt.modal import REJECT
 from semantic_qt.stylesheet import BASIC_VARIANT
@@ -128,6 +129,26 @@ def setting_text(path, text):
 def tab_title(category):
     """A settings tab's title (a config category) in the interface language."""
     return translate('config:tabs', setting_label(category))
+
+
+# The icon of each settings tab (rc.5 item 16; Phosphor core 2.1.1).
+TAB_ICONS = {
+    'model_options': 'cpu',
+    'recording_options': 'microphone',
+    'post_processing': 'magic-wand',
+    'correction_popup': 'pencil-simple',
+    'misc': 'dots-three-circle',
+    'updates': 'arrows-clockwise',
+}
+
+
+def tab_icon(name, base_px):
+    """The column icon for a settings tab (a config category) or a window page (a Phosphor
+    name), drawn in the item text colour at the item icon size."""
+    from semantic_qt import tokens
+    from semantic_qt.form import qcolor
+    return icons.icon(TAB_ICONS.get(name, name), tokens.px(tokens.VTAB_ICON_EM, base_px),
+                      qcolor(tokens.TEXT))
 
 
 def reason_text(reason):
@@ -540,10 +561,12 @@ class SettingsWindow(Window):
     def fit_to_screen(self):
         """Start at the preferred size, but never taller or wider than the screen allows."""
         available = QGuiApplication.primaryScreen().availableGeometry()
-        wanted = max(PREFERRED_SIZE[0], self.tabs.tabBar().sizeHint().width() + TAB_BAR_ALLOWANCE)
-        width = max(1, min(wanted, available.width() - FRAME_ALLOWANCE[0]))
+        # PREFERRED_SIZE / MINIMUM_SIZE are the form's (the pane's); the column of tabs at its
+        # left comes on top of them
+        column = self.tabs.column_reserve()
+        width = max(1, min(PREFERRED_SIZE[0] + column, available.width() - FRAME_ALLOWANCE[0]))
         height = max(1, min(PREFERRED_SIZE[1], available.height() - FRAME_ALLOWANCE[1]))
-        self.setMinimumSize(min(MINIMUM_SIZE[0], width), min(MINIMUM_SIZE[1], height))
+        self.setMinimumSize(min(MINIMUM_SIZE[0] + column, width), min(MINIMUM_SIZE[1], height))
         self.resize(width, height)
         self.center_on_screen()
 
@@ -558,7 +581,7 @@ class SettingsWindow(Window):
 
     def init_settings_ui(self):
         """Initialize the settings user interface."""
-        self.tabs = QTabWidget()
+        self.tabs = VerticalTabs()
         self.main_layout.addWidget(self.tabs)
 
         self.create_tabs()
@@ -586,7 +609,7 @@ class SettingsWindow(Window):
             scroll.setFrameShape(QFrame.NoFrame)
             scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
             scroll.setWidget(tab)
-            self.tabs.addTab(scroll, tab_title(category))
+            self.tabs.addTab(scroll, tab_title(category), tab_icon(category, base))
             self.tab_categories.append(category)
 
             self.create_settings_widgets(tab_layout, category, settings)
@@ -991,9 +1014,7 @@ class SettingsWindow(Window):
 # longest tab (Model options) then shows without scrolling where the screen allows it.
 PREFERRED_SIZE = (700, 820)
 MINIMUM_SIZE = (560, 420)
-# The window also widens, up to the screen, until every tab title fits without the tab
-# bar's scroll arrows: at 13 pt the six titles alone need more than 700 px.
-TAB_BAR_ALLOWANCE = 30  # the layout's side margins plus the pane's border
+# The column of tabs (semantic_qt.VerticalTabs) is added to these widths.
 # Room the native frame (title bar, borders) and the taskbar-side margin take out of
 # QScreen.availableGeometry(), which does not include the window decoration.
 FRAME_ALLOWANCE = (40, 90)

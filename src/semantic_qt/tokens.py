@@ -78,6 +78,16 @@ DROPDOWN_PADDING_EM = (0.78571429, 2.1, 0.78571429, 1.0)
 DROPDOWN_MIN_WIDTH_EM = 14
 DROPDOWN_ITEM_PADDING_REM = (0.78571429, 1.14285714)
 TAB_PADDING_EM = (0.92857143, 1.42857143)
+# `ui vertical tabular menu` item (rc.5 item 16). Horizontal padding is menu.css's
+# `.ui.vertical.menu .item { padding: .92857143em 1.14285714em }`; the vertical padding is
+# narrower than Fomantic's, decided 2026-12-06: compact items of about 40 px so that eight fit
+# at the 420 px minimum window height (the column scrolls when they still do not).
+VTAB_PADDING_EM = (0.4, 1.14285714)
+VTAB_ICON_EM = 1.15                      # the item's icon: Phosphor Regular at about 20 px
+VTAB_ICON_GAP_EM = 0.75                  # between the icon and the text
+VTAB_RADIUS_PX = 4                       # `.ui.vertical.tabular.menu .active.item` left corners
+# A group header in the column: `.ui.dividing.header` with margins sized for a narrow column.
+VTAB_HEADER_MARGIN_EM = (0.6, 0.15)      # (top, bottom) in em of the base font
 CHECKBOX_LABEL_GAP_EM = 1.85714 - 17 / 14   # padding-left minus the box itself
 # `.ui.input > input { line-height: 1.21428571em }`: the text line of a single-line input.
 INPUT_LINE_HEIGHT_EM = 1.21428571

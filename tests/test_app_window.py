@@ -27,6 +27,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_settings_widgets import patched_config  # noqa: E402
 from ui import app_window as aw  # noqa: E402
+from ui import settings_window as sw  # noqa: E402
 
 SENTINEL = 'sk-SENTINEL-4d1e-app-window'
 
@@ -60,6 +61,40 @@ class Header(unittest.TestCase):
     def test_no_start_button_anywhere(self):
         labels = [b.text().lower() for b in self.w.findChildren(QPushButton)]
         self.assertFalse(any('start' in t or '開始' in t for t in labels), labels)
+
+
+class VerticalColumn(unittest.TestCase):
+    """rc.5 item 16: the tabs are a vertical tabular menu with an icon on every item."""
+
+    def setUp(self):
+        self.w = build(self)
+
+    def test_the_tabs_are_a_vertical_tabs_column(self):
+        from semantic_qt import VerticalTabs
+        self.assertIsInstance(self.w.tabs, VerticalTabs)
+
+    def test_every_item_has_a_phosphor_icon_that_exists_in_both_weights(self):
+        from PySide6.QtWidgets import QPushButton as Button
+        import app_paths
+        names = []
+        for i in range(self.w.tabs.count()):
+            button = self.w.tabs.tab_button(i)
+            self.assertIsInstance(button, Button)
+            self.assertFalse(button.icon().isNull(), self.w.tabs.tabText(i))
+        for category in self.w.tab_categories:
+            names.append(sw.TAB_ICONS[category])
+        names += ['info', 'stethoscope']
+        for name in names:
+            for file_name in (f'{name}.svg', f'{name}-thin.svg'):
+                path = os.path.join(app_paths.bundle_dir(), 'assets', 'phosphor', file_name)
+                self.assertTrue(os.path.isfile(path), path)
+
+    def test_the_planned_icons(self):
+        self.assertEqual(
+            sw.TAB_ICONS,
+            {'model_options': 'cpu', 'recording_options': 'microphone',
+             'post_processing': 'magic-wand', 'correction_popup': 'pencil-simple',
+             'misc': 'dots-three-circle', 'updates': 'arrows-clockwise'})
 
 
 class Sections(unittest.TestCase):

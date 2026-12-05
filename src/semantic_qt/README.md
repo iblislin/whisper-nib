@@ -32,6 +32,7 @@ dropdown / number-input carets are passed in as PNG paths.
 | Component | Semantic UI counterpart | Notes |
 |---|---|---|
 | `build_stylesheet` | `button` (default, `primary`, `secondary`, `basic` via `stylesheet.BASIC_VARIANT`), `buttons`, `input`, `form`, `dropdown`, `menu`, `checkbox`, `tabular menu` + `segment`, `popup`, selectable `table` row | One QSS for the app; variants and states via dynamic properties (`stylesheet.VARIANT`, `ERROR`, `ROLE`, `GROUP_POSITION`) |
+| `VerticalTabs` | `ui vertical tabular menu` + `ui attached segment` | A column of icon + text items at the left (compact, about 40 px; scrolls with the Qt scroll bar when they do not fit; Up / Down move the selection) and the selected page in a pane at its right. QTabWidget-like API (`addTab`, `insertTab`, `tabText`, `currentIndex`, `currentChanged`, `setTabVisible` ...) plus `add_header(text)` for a dividing header between groups |
 | `Toggle` | `ui toggle checkbox` | A `QCheckBox` drawn as a sliding switch: PRIMARY track when on, knob slides over 0.3 s, label text to its right; Space toggles; visible focus ring |
 | `Buttons` | `ui buttons` of actions | Buttons that touch, inner corners square (first / middle / last), each its own tab stop: a form's 「套用」 (grey) + 「確定」 (primary). Not `ButtonGroup`, which chooses a state |
 | `ButtonGroup` | `ui buttons` (segmented) | Selected option is `primary`; one Tab stop, Left/Right/Home/End move the selection; no `or` divider |

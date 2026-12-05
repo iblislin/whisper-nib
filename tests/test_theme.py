@@ -161,8 +161,8 @@ class Applied(unittest.TestCase):
             button = w.findChild(QPushButton, name)
             bottom_right = button.mapTo(w, QPoint(button.width() - 1, button.height() - 1))
             self.assertTrue(w.rect().contains(bottom_right), (name, bottom_right, w.rect()))
-        # 1280 is wide enough for every tab title without the tab bar's scroll arrows.
-        self.assertLessEqual(w.tabs.tabBar().sizeHint().width(), w.tabs.width())
+        # 1280 is wide enough for the column of tab titles plus the form.
+        self.assertLessEqual(w.tabs.column_width(), w.tabs.width())
 
     def test_small_screen_still_caps_the_size(self):
         # 1366x768 at 125 % is 1093x614 logical pixels, minus a taskbar.

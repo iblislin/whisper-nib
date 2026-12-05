@@ -26,7 +26,7 @@ from key_capture import chord_labels
 from semantic_qt import Message
 from semantic_qt.stylesheet import ROLE
 from ui import theme
-from ui.settings_window import SettingsWindow
+from ui.settings_window import SettingsWindow, tab_icon
 from utils import ConfigManager
 
 # English source texts (context 'app_window'); shown through tr().
@@ -324,10 +324,13 @@ class AppWindow(SettingsWindow):
         self.main_layout.insertWidget(0, self.header)
 
         self.about_page = AboutPage(app_info.current_facts(ConfigManager.get_config_section()))
-        self.about_index = self.tabs.addTab(_scrolling(self.about_page), tr(ABOUT_TAB))
+        base = _base(self)
+        self.about_index = self.tabs.addTab(_scrolling(self.about_page), tr(ABOUT_TAB),
+                                            tab_icon('info', base))
         self.diagnostics_page = DiagnosticsPage()
-        self.diagnostics_index = self.tabs.addTab(_scrolling(self.diagnostics_page, sideways=True),
-                                                 tr(DIAGNOSTICS_TAB))
+        self.diagnostics_index = self.tabs.addTab(
+            _scrolling(self.diagnostics_page, sideways=True), tr(DIAGNOSTICS_TAB),
+            tab_icon('stethoscope', base))
         self.tabs.currentChanged.connect(self._tab_changed)
         # again, now that the header and the two extra tab titles need room too
         self.fit_to_screen()

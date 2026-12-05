@@ -1,0 +1,340 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+`ui vertical tabular menu`: a column of icon + text items at the left, the selected item's page
+in a segment at its right (menu.css `.ui.vertical.tabular.menu`, rc.5 item 16).
+
+It answers like a QTabWidget where the application needs that (`addTab`, `insertTab`,
+`tabText`, `widget`, `count`, `currentIndex`, `setCurrentIndex`, `currentChanged`,
+`setTabVisible`, `isTabVisible`), plus what a tab bar cannot do:
+
+- `add_header(text)` / `insert_header(tab_index, text)`: a `ui dividing header` between groups
+  of items (a header is not a tab; it hides with the last visible item of its group);
+- the column keeps its natural width and scrolls with the Qt default scroll bar when the items
+  do not fit the height (items are compact, about 40 px, so most windows need no scrolling).
+
+The selected item is bold; its width is measured bold so the column never changes width when
+the selection moves. Items take the keyboard focus with Tab only (a click selects without
+leaving a focus ring); Up / Down move the selection among the visible items.
+"""
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import (
+    QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy, QStackedWidget,
+    QVBoxLayout, QWidget,
+)
+
+from . import tokens
+from .stylesheet import ROLE
+
+
+def _base(widget):
+    return max(1, widget.fontInfo().pixelSize())
+
+
+def _with_gap(icon, side, gap, dpr):
+    """`icon` (square, `side` logical px) on a strip `gap` px wider, glyph at the left."""
+    source = icon.pixmap(QSize(side, side), dpr)
+    if source.isNull():
+        return icon
+    strip = QPixmap(round((side + gap) * dpr), round(side * dpr))
+    strip.fill(Qt.transparent)
+    painter = QPainter(strip)
+    painter.drawPixmap(0, 0, source)
+    painter.end()
+    strip.setDevicePixelRatio(dpr)
+    return QIcon(strip)
+
+
+class _TabButton(QPushButton):
+    """One item. Checkable, but never un-checked by a click on itself."""
+
+    def __init__(self, text, icon, owner):
+        super().__init__(text)
+        self._owner = owner
+        self.setProperty(ROLE, 'vtab')
+        self.setCheckable(True)
+        self.setFocusPolicy(Qt.TabFocus)
+        base = _base(self)
+        side = tokens.px(tokens.VTAB_ICON_EM, base)
+        gap = tokens.px(tokens.VTAB_ICON_GAP_EM, base)
+        # Qt puts a fixed 4 px between a button's icon and its text; the item's gap is wider,
+        # so the icon is drawn on a transparent strip that adds the difference
+        self.setIcon(_with_gap(icon, side, gap, self.devicePixelRatioF()))
+        self.setIconSize(QSize(side + gap, side))
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+
+    def nextCheckState(self):
+        # clicking the selected item keeps it selected (a tab is not a toggle)
+        self.setChecked(True)
+
+    def bold_width(self):
+        """The item's width with its text in bold (the selected look), so that the column does
+        not change width when the selection moves."""
+        font = self.font()
+        font.setBold(True)
+        wanted = QFontMetrics(font).horizontalAdvance(self.text())
+        plain = QFontMetrics(self.font()).horizontalAdvance(self.text())
+        return self.sizeHint().width() + max(0, wanted - plain)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Up, Qt.Key_Down):
+            self._owner._move_selection(-1 if event.key() == Qt.Key_Up else 1)
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
+class _Column(QWidget):
+    """The column's inside: draws the divider line down its right edge (the border an item has
+    when it is not selected), under the items and the empty space below them."""
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setPen(QPen(QColor(tokens.BORDER_SEGMENT), 1))
+        x = self.width() - 1
+        painter.drawLine(x, 0, x, self.height())
+        painter.end()
+
+
+class _Header(QWidget):
+    """A `ui dividing header` of the column."""
+
+    def __init__(self, text, parent=None):
+        super().__init__(parent)
+        layout = QVBoxLayout(self)
+        base = _base(self)
+        top, bottom = (tokens.px(em, base) for em in tokens.VTAB_HEADER_MARGIN_EM)
+        side = tokens.px(tokens.VTAB_PADDING_EM[1], base)
+        layout.setContentsMargins(side, top, side, bottom)
+        self.label = QLabel(text)
+        self.label.setProperty(ROLE, 'dividing-header')
+        self.label.setWordWrap(False)
+        layout.addWidget(self.label)
+
+    def text(self):
+        return self.label.text()
+
+
+class VerticalTabs(QWidget):
+    currentChanged = Signal(int)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._entries = []      # ('tab', page, button) or ('header', widget), display order
+        self._current = -1
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+
+        self._scroll = QScrollArea()
+        self._scroll.setProperty(ROLE, 'vtabs-scroll')
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setFrameShape(QFrame.NoFrame)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self._column = _Column()
+        self._column.setProperty(ROLE, 'vtabs-column')
+        self._column_layout = QVBoxLayout(self._column)
+        self._column_layout.setContentsMargins(0, 0, 0, 0)
+        self._column_layout.setSpacing(0)
+        self._column_layout.addStretch(1)
+        self._scroll.setWidget(self._column)
+        row.addWidget(self._scroll)
+
+        self._pane = QFrame()
+        self._pane.setProperty(ROLE, 'vtabs-pane')
+        pane_layout = QVBoxLayout(self._pane)
+        pane_layout.setContentsMargins(0, 0, 0, 0)
+        self._stack = QStackedWidget()
+        pane_layout.addWidget(self._stack)
+        row.addWidget(self._pane, 1)
+
+    # -- QTabWidget-like API -----------------------------------------------------------------
+    def addTab(self, widget, text, icon=None):
+        return self.insertTab(self.count(), widget, text, icon)
+
+    def insertTab(self, index, widget, text, icon=None):
+        button = _TabButton(text, icon if icon is not None else QIcon(), self)
+        button.clicked.connect(lambda _checked=False, b=button: self._clicked(b))
+        position = self._entry_position(index)
+        self._entries.insert(position, ('tab', widget, button))
+        self._stack.insertWidget(index, widget)
+        if self._current >= index:
+            self._current += 1
+        self._relayout()
+        if self._current < 0:
+            self._select(index)
+        else:
+            self._sync_checks()
+        return index
+
+    def count(self):
+        return len(self._tabs())
+
+    def widget(self, index):
+        return self._tabs()[index][1]
+
+    def tabText(self, index):
+        return self._tabs()[index][2].text()
+
+    def setTabText(self, index, text):
+        self._tabs()[index][2].setText(text)
+        self._fit_column()
+
+    def currentIndex(self):
+        return self._current
+
+    def currentWidget(self):
+        return self.widget(self._current) if self._current >= 0 else None
+
+    def setCurrentIndex(self, index):
+        if 0 <= index < self.count():
+            self._select(index)
+
+    def setTabVisible(self, index, visible):
+        button = self._tabs()[index][2]
+        button.setVisible(bool(visible))
+        if not visible and index == self._current:
+            for step in (1, -1):
+                other = self._visible_neighbour(index, step)
+                if other is not None:
+                    self._select(other)
+                    break
+        self._update_headers()
+        self._fit_column()
+
+    def isTabVisible(self, index):
+        return not self._tabs()[index][2].isHidden()
+
+    # -- what a tab bar does not have --------------------------------------------------------
+    def add_header(self, text):
+        """A dividing header after the items added so far."""
+        return self.insert_header(self.count(), text)
+
+    def insert_header(self, tab_index, text):
+        """A dividing header in front of the item `tab_index`."""
+        header = _Header(text)
+        self._entries.insert(self._entry_position(tab_index), ('header', header))
+        self._relayout()
+        return header
+
+    def headers(self):
+        return [e[1] for e in self._entries if e[0] == 'header']
+
+    def tab_button(self, index):
+        return self._tabs()[index][2]
+
+    def column_scroll(self):
+        return self._scroll
+
+    def column_width(self):
+        """The column's natural width (widest item or header, bold), without a scroll bar."""
+        width = 0
+        for entry in self._entries:
+            widget = entry[2] if entry[0] == 'tab' else entry[1]
+            if widget.isHidden():
+                continue
+            width = max(width, entry[2].bold_width() if entry[0] == 'tab'
+                        else widget.sizeHint().width())
+        return width
+
+    def column_reserve(self):
+        """The width to give the column when sizing a window: its natural width plus the room
+        of the scroll bar it shows once the items do not fit the height."""
+        return self.column_width() + self._scroll.verticalScrollBar().sizeHint().width()
+
+    # -- internals ---------------------------------------------------------------------------
+    def _tabs(self):
+        return [e for e in self._entries if e[0] == 'tab']
+
+    def _entry_position(self, tab_index):
+        """Where in the display order a new entry goes so that it sits in front of tab
+        `tab_index` (after the entries of the tab before it when `tab_index` is the end)."""
+        seen = 0
+        for position, entry in enumerate(self._entries):
+            if entry[0] == 'tab':
+                if seen == tab_index:
+                    return position
+                seen += 1
+        return len(self._entries)
+
+    def _relayout(self):
+        layout = self._column_layout
+        while layout.count():
+            layout.takeAt(0)
+        for entry in self._entries:
+            layout.addWidget(entry[2] if entry[0] == 'tab' else entry[1])
+        layout.addStretch(1)
+        self._update_headers()
+        self._fit_column()
+
+    def _update_headers(self):
+        """A header is shown while some item of its group (up to the next header) is."""
+        group_visible = False
+        for entry in reversed(self._entries):
+            if entry[0] == 'tab':
+                group_visible = group_visible or not entry[2].isHidden()
+            else:
+                entry[1].setVisible(group_visible)
+                group_visible = False
+
+    def _fit_column(self):
+        """The column is as wide as its widest entry, plus a scroll bar's width when the items
+        are taller than the column."""
+        width = self.column_width()
+        for entry in self._entries:
+            if entry[0] == 'tab':
+                entry[2].setMinimumWidth(width)
+        needed = self._column.sizeHint().height()
+        bar = self._scroll.verticalScrollBar().sizeHint().width() \
+            if needed > self._scroll.viewport().height() and self.isVisible() else 0
+        self._scroll.setFixedWidth(width + bar)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_column()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._fit_column()
+        self._scroll_to_current()
+
+    def _clicked(self, button):
+        for index, entry in enumerate(self._tabs()):
+            if entry[2] is button:
+                self._select(index)
+                return
+
+    def _select(self, index):
+        changed = index != self._current
+        self._current = index
+        self._stack.setCurrentIndex(index)
+        self._sync_checks()
+        self._scroll_to_current()
+        if changed:
+            self.currentChanged.emit(index)
+
+    def _sync_checks(self):
+        for position, entry in enumerate(self._tabs()):
+            entry[2].setChecked(position == self._current)
+        self._fit_column()
+
+    def _scroll_to_current(self):
+        if self._current >= 0 and self.isVisible():
+            self._scroll.ensureWidgetVisible(self._tabs()[self._current][2], 0, 0)
+
+    def _visible_neighbour(self, index, step):
+        tabs = self._tabs()
+        i = index + step
+        while 0 <= i < len(tabs):
+            if not tabs[i][2].isHidden():
+                return i
+            i += step
+        return None
+
+    def _move_selection(self, step):
+        other = self._visible_neighbour(self._current, step)
+        if other is not None:
+            self._select(other)
+            self._tabs()[other][2].setFocus()

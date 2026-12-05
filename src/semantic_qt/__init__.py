@@ -23,11 +23,12 @@ from .progress import Progress
 from .scrollbar import ScrollbarFade
 from .stylesheet import build_stylesheet
 from .toggle import Toggle, paint_toggle
+from .vertical_tabs import VerticalTabs
 
 __all__ = [
     'ButtonGroup', 'Buttons', 'Chip', 'ChipEditor', 'Column', 'DecimalInput', 'DividingHeader', 'Dropdown', 'Field', 'FocusFade',
     'LabeledInput', 'ListEditor', 'Message', 'Modal', 'base_font', 'number_with_unit', 'pin_base_font',
     'NumberInput', 'PathField', 'Progress', 'PromptLabel', 'ScrollbarFade', 'TEXT', 'TOGGLE', 'TextArea', 'ThemeHelpers',
-    'Toggle', 'build_stylesheet', 'has_error_state', 'install_theme_helpers', 'paint_toggle',
+    'Toggle', 'VerticalTabs', 'build_stylesheet', 'has_error_state', 'install_theme_helpers', 'paint_toggle',
     'popup_text', 'remove_theme_helpers', 'set_error_state', 'theme_helpers',
 ]

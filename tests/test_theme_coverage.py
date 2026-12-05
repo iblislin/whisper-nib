@@ -204,7 +204,7 @@ class Static(unittest.TestCase):
     def test_the_scan_sees_the_code(self):
         # control: classes known to be used are found, a comment-only name is not
         self.assertIn('QPushButton', self.used)
-        self.assertIn('QTabWidget', self.used)
+        self.assertIn('QStackedWidget', self.used)
         self.assertIn('QPushButton', self.subjects, 'control: the stylesheet parses')
         self.assertGreater(len(self.used), 10)
 
