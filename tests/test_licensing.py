@@ -19,9 +19,10 @@ HEADER = ('Copyright 2026 Iblis Lin <iblis@apache.org>', 'SPDX-License-Identifie
 # Files that exist in upstream (merge-base 370333b) and were modified here: GPL-3.0 only.
 UPSTREAM_DERIVED = (
     'run.py', 'tests/fixtures/config_schema_rc3.yaml',
-    'src/main.py', 'src/result_thread.py', 'src/transcription.py', 'src/utils.py',
+    'src/main.py', 'src/result_thread.py', 'src/utils.py',
     # (src/ui/base_window.py and src/ui/main_window.py were removed in rc.4 wave E, unread;
-    # src/ui/window_base.py and src/ui/app_window.py are new, written from a description)
+    # src/ui/window_base.py and src/ui/app_window.py are new, written from a description;
+    # src/transcription.py was rewritten clean-room, #2)
     'src/ui/settings_window.py', 'src/ui/status_window.py',
 )
 # Ours, but deliberately untagged: they re-implement upstream ConfigManager's merge helpers
