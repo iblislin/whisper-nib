@@ -580,6 +580,30 @@ class C5BackendSections(unittest.TestCase):
                 self.assertTrue(self.check(k, backend).applies, (key, backend))
 
 
+class C6NotApplicableKeepsValue(FacadeCase):
+    def test_values_of_not_applicable_settings_survive_a_save(self):
+        from config_models import applicability
+        data = {'model_options': {'use_api': False, 'common': {'language': 'en'},
+                                  'api': {'model': 'gpt-4o-transcribe',
+                                          'base_url': 'http://127.0.0.1:9000/v1'},
+                                  'local': {'backend': 'ctranslate2'},
+                                  'whispercpp': {'threads': 12}},
+                'post_processing': {'opencc_config': 's2tw', 'cjk_latin_spacing': True}}
+        cm = self.load(data)
+        kept = {'model_options.api.model': 'gpt-4o-transcribe',
+                'model_options.api.base_url': 'http://127.0.0.1:9000/v1',
+                'model_options.whispercpp.threads': 12,
+                'post_processing.opencc_config': 's2tw',
+                'post_processing.cjk_latin_spacing': True}
+        for path in kept:   # control: each really is not applicable here
+            self.assertFalse(applicability(path.split('.'), cm.config).applies, path)
+        out = os.path.join(self.tmp, 'saved.yaml')
+        cm.save_config(out)
+        with open(out, encoding='utf-8') as f:
+            saved = flatten(yaml.safe_load(f))
+        self.assertEqual({p: saved[p] for p in kept}, kept)
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))

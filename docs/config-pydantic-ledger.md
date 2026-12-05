@@ -212,3 +212,9 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - implementation: `WHISPERCPP_BACKEND` on the WhisperCpp section, `CTRANSLATE2_BACKEND` on the six faster-whisper keys of Local (both `hide=True`).
 - green: `Ran 615 tests in 55.575s / OK`
 - REFACTOR: skipped here; the window's own copy of this table (`model_option_visible`, `WHISPERCPP_LOCAL_KEYS`) is replaced by `applicability()` in I1.
+
+## C6 — a not-applicable field keeps its value through save
+- test: `C6NotApplicableKeepsValue.test_values_of_not_applicable_settings_survive_a_save` (control: each of the five really is not applicable in that config)
+- red: characterization; PASSED (applicability never touches values). Mutation check: a save that resets not-applicable settings to defaults gives `AssertionError: {… 'whisper-1' …} != {… 'gpt-4o-transcribe' …}`.
+- green: `Ran 616 tests in 61.200s / OK`
+- REFACTOR: skipped, no code changed.
