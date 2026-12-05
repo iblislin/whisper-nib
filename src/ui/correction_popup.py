@@ -29,7 +29,7 @@ import time
 from collections import namedtuple
 from datetime import datetime, timezone
 
-from PySide6.QtCore import QEvent, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPoint, Qt, QTimer, Signal
 from PySide6.QtCore import QSize
 from PySide6.QtGui import QCursor, QFont, QFontMetrics, QIcon, QPainter, QPixmap, QTextCursor
 from PySide6.QtWidgets import (
@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+import app_paths
 from input_simulation import active_window_id
 from ui import theme
 
@@ -52,7 +53,19 @@ NOT_COMMITTED = '（尚未送出）'
 WINDOW_TITLE = 'WhisperWriter correction'
 # Fixed, so the window manager floats it at this size instead of tiling it.
 POPUP_WIDTH = 640
-POPUP_HEIGHT = 600  # 520 before the read-only "last submitted" box (2026-10-23)
+POPUP_HEIGHT = 640  # 520 before the read-only "last submitted" box (2026-10-23), 600 before the title strip
+TITLE_TEXT = '修正最近的口述'
+TITLE_TOOLTIP = '按住拖曳可以移動視窗'
+BORDER_PX = 2  # the popup's own border (see its stylesheet); the title strip sits inside it
+# Where the popup's last position is kept, in the per-user data dir the app already writes to
+# (%APPDATA%\WhisperWriter, or ~/.config/WhisperWriter without APPDATA).
+POSITION_FILE = 'correction-popup.json'
+# After a drag the new position is written this long after the window stops moving, so a
+# popup that is never closed cleanly (killed, crashed) still remembers where it was put.
+SAVE_POSITION_DELAY_MS = 400
+# Windows has no focus-follows-mouse, so a popup away from the pointer keeps the keyboard
+# there; elsewhere the pointer is pulled into a window it would otherwise miss.
+FOCUS_FOLLOWS_POINTER = sys.platform != 'win32'
 # The application-wide base size (ui/theme.py, which took it from this popup); named here
 # as well because the list's row height and the box heights are computed from it.
 FONT_POINT_SIZE = theme.BASE_FONT_PT
@@ -275,6 +288,88 @@ def play_wav(wav_path):
     print('(no pw-play or aplay found; cannot play audio)')
 
 
+def position_path():
+    """Resolved on every call (APPDATA is read then), so a test can point it at a temp dir."""
+    return os.path.join(app_paths.user_data_dir(), POSITION_FILE)
+
+
+def load_position():
+    """The saved top-left as a QPoint, or None (no file, unreadable, or not two integers)."""
+    try:
+        with open(position_path(), encoding='utf-8') as f:
+            data = json.load(f)
+        x, y = data['x'], data['y']
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if any(isinstance(v, bool) or not isinstance(v, int) for v in (x, y)):
+        return None
+    return QPoint(x, y)
+
+
+def save_position(point):
+    """Remember the popup's top-left. Best effort: failing to write must never break it."""
+    path = position_path()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8', newline='\n') as f:
+            json.dump({'x': point.x(), 'y': point.y()}, f)
+    except OSError as e:
+        print(f'correction popup: could not save its position: {e}')
+
+
+def fit_saved_position(point, size, title_height, screens):
+    """
+    Where to put a popup of `size` whose saved top-left is `point`, or None.
+
+    `screens` are the available geometries (QRect). The saved spot is usable while the middle
+    of the title strip, the part the user grabs, is still on some screen; the window is then
+    clamped into that screen. A monitor that has gone away leaves the strip on none, so the
+    caller falls back to placing the popup at the pointer.
+    """
+    grab = QPoint(point.x() + size.width() // 2, point.y() + title_height // 2)
+    for screen in screens:
+        if screen.contains(grab):
+            x = min(max(point.x(), screen.left()), screen.right() - size.width() + 1)
+            y = min(max(point.y(), screen.top()), screen.bottom() - size.height() + 1)
+            return QPoint(x, y)
+    return None
+
+
+class _TitleStrip(QLabel):
+    """
+    The popup's only grab handle: it is frameless, so there is no native title bar.
+
+    A press only reports; the popup decides how to move itself (native move first).
+    """
+    pressed = Signal(object)    # global position of a left-button press
+    dragged = Signal(object)    # global position while the button stays down
+    released = Signal()
+
+    def __init__(self, text):
+        super().__init__(text)
+        self.setObjectName('correctionTitle')
+        self.setCursor(Qt.SizeAllCursor)
+        self.setToolTip(TITLE_TOOLTIP)
+        self.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.pressed.emit(event.globalPosition().toPoint())
+            event.accept()
+        else:
+            super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if event.buttons() & Qt.LeftButton:
+            self.dragged.emit(event.globalPosition().toPoint())
+            event.accept()
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.released.emit()
+            event.accept()
+
+
 class _TextEdit(QPlainTextEdit):
     """Enter submits, Shift+Enter submits as verified, Ctrl+Enter is the newline.
 
@@ -314,14 +409,29 @@ class CorrectionPopup(QWidget):
         # "the last window closed" and Qt would quit the whole app (it did, 2026-10-23).
         self.setAttribute(Qt.WA_QuitOnClose, False)
         self.setObjectName('correctionPopup')
+        # A plain QWidget paints no stylesheet border or background unless asked to; without
+        # this the 2 px border below was never drawn and the title strip sat in a blank gutter.
+        self.setAttribute(Qt.WA_StyledBackground, True)
         self.setStyleSheet(
-            '#correctionPopup { background: #fafafa; border: 2px solid #1976d2; }'
+            f'#correctionPopup {{ background: #fafafa; border: {BORDER_PX}px solid {theme.PRIMARY}; }}'
             'QLabel, QListWidget, QPlainTextEdit { color: #212121; background: #ffffff; }'
-            'QLabel { background: transparent; }')
+            'QLabel { background: transparent; }'
+            # The title strip: a Semantic UI primary block with the primary button's text.
+            f'#correctionTitle {{ background: {theme.PRIMARY}; color: {theme.BUTTON_TEXT_INVERTED};'
+            ' font-weight: bold; padding: 0px 10px; }')
         self.setFocusPolicy(Qt.StrongFocus)
         self.setFixedSize(POPUP_WIDTH, POPUP_HEIGHT)
 
         self._entries = []
+        # Position bookkeeping. _user_moved is set by a press on the title strip and cleared
+        # on every open: only a move the user made THERE is remembered, never the placement
+        # at the pointer or a window manager's own move (Meta+drag under awesome).
+        self._user_moved = False
+        self._manual_origin = None      # global-press-minus-top-left, for the manual fallback
+        self._save_timer = QTimer(self)
+        self._save_timer.setSingleShot(True)
+        self._save_timer.setInterval(SAVE_POSITION_DELAY_MS)
+        self._save_timer.timeout.connect(self._save_position)
         self._prev = None
         self._empty = False
         self._last_submit = 0.0
@@ -334,7 +444,25 @@ class CorrectionPopup(QWidget):
         self._has_keyboard = False
         self._lost_keyboard_at = None
 
-        layout = QVBoxLayout(self)
+        # The window's own layout holds the title strip and, below it, the body; it keeps
+        # clear of the border the stylesheet draws, which the strip would paint over.
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(BORDER_PX, BORDER_PX, BORDER_PX, BORDER_PX)
+        outer.setSpacing(0)
+        title_font = QFont()
+        title_font.setPointSize(FONT_POINT_SIZE)
+        title_font.setBold(True)
+        self.title_strip = _TitleStrip(TITLE_TEXT)
+        self.title_strip.setFont(title_font)
+        self.title_strip.setFixedHeight(QFontMetrics(title_font).lineSpacing() + 14)
+        self.title_strip.pressed.connect(self._begin_move)
+        self.title_strip.dragged.connect(self._manual_move)
+        self.title_strip.released.connect(self._end_manual_move)
+        outer.addWidget(self.title_strip)
+        body = QWidget()
+        outer.addWidget(body, 1)
+
+        layout = QVBoxLayout(body)
         layout.setContentsMargins(10, 10, 10, 8)
         layout.setSpacing(6)
 
@@ -405,7 +533,7 @@ class CorrectionPopup(QWidget):
         # The list's height follows the real font's metrics, which differ between the
         # offscreen test platform and the user's X fonts; never fix the window smaller
         # than its content needs, or the bottom row is clipped.
-        self.setFixedSize(POPUP_WIDTH, max(POPUP_HEIGHT, layout.minimumSize().height()))
+        self.setFixedSize(POPUP_WIDTH, max(POPUP_HEIGHT, outer.minimumSize().height()))
 
     # -- keyboard ownership ----------------------------------------------------
 
@@ -428,6 +556,37 @@ class CorrectionPopup(QWidget):
         # isVisible() is already False here, so the state computes as "not in use".
         super().hideEvent(event)
         self._note_keyboard_state()
+        self._save_timer.stop()
+        if self._user_moved:
+            self._save_position()
+
+    def moveEvent(self, event):
+        super().moveEvent(event)
+        if self._user_moved and self.isVisible():
+            self._save_timer.start()  # restarts: written once the drag has settled
+
+    # -- moving ----------------------------------------------------------------
+
+    def _begin_move(self, global_pos):
+        """A press on the title strip: let the window system move the window (Qt 6
+        startSystemMove: Windows snap, _NET_WM_MOVERESIZE on X11); only if it declines,
+        follow the pointer by hand."""
+        self._user_moved = True
+        handle = self.windowHandle()
+        if handle is not None and handle.startSystemMove():
+            self._manual_origin = None
+            return
+        self._manual_origin = global_pos - self.pos()
+
+    def _manual_move(self, global_pos):
+        if self._manual_origin is not None:
+            self.move(global_pos - self._manual_origin)
+
+    def _end_manual_move(self):
+        self._manual_origin = None
+
+    def _save_position(self):
+        save_position(self.pos())
 
     def in_use(self):
         """True while the popup holds the keyboard, and for IN_USE_GRACE_S after.
@@ -473,7 +632,9 @@ class CorrectionPopup(QWidget):
             self.list.setCurrentRow(0)  # newest; fires _on_row_changed to fill the box
 
         self.adjustSize()
-        self._place_at_pointer()
+        self._user_moved = False  # before placing: the placement is not the user's move
+        if not self._place_at_saved_position():
+            self._place_at_pointer()
         self.show()
         self._take_focus()
 
@@ -500,6 +661,26 @@ class CorrectionPopup(QWidget):
         else:
             self.edit.setFocus()
             self.edit.moveCursor(QTextCursor.End)
+
+    def _place_at_saved_position(self):
+        """Move to where the user last dragged the popup, if that is still on a screen.
+
+        Returns False (the caller then places it at the pointer) when nothing was saved or
+        the saved spot is on no connected screen any more.
+        """
+        saved = load_position()
+        if saved is None:
+            return False
+        screens = [s.availableGeometry() for s in QApplication.screens()]
+        spot = fit_saved_position(saved, self.size(), self.title_strip.height(), screens)
+        if spot is None:
+            return False
+        self.move(spot)
+        # Where the window manager ties focus to the pointer, a popup that does not hold the
+        # pointer is demoted at once; where it does not (Windows), the pointer is left alone.
+        if FOCUS_FOLLOWS_POINTER and not self.geometry().contains(QCursor.pos()):
+            QCursor.setPos(self.geometry().center())
+        return True
 
     def _place_at_pointer(self):
         """Top-left near the pointer, clamped to the screen under it, pointer inside."""

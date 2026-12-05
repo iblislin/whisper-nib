@@ -22,7 +22,9 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QObject, Qt
+from unittest import mock
+
+from PySide6.QtCore import QObject, QPoint, QRect, QSize, Qt
 from PySide6.QtNetwork import QLocalServer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -63,6 +65,11 @@ class PopupCase(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = self._tmp.name
         os.environ[cp.RECORDINGS_DIR_ENV] = self.tmp
+        # The popup remembers its position under %APPDATA%\WhisperWriter: keep that out of
+        # the real ~/.config/WhisperWriter.
+        self._orig_appdata = os.environ.get('APPDATA')
+        self.appdata = os.path.join(self.tmp, 'appdata')
+        os.environ['APPDATA'] = self.appdata
         make_recordings(self.tmp)
         self._orig_active = cp.active_window_id
         cp.active_window_id = lambda: '0xACTIVE'
@@ -78,6 +85,10 @@ class PopupCase(unittest.TestCase):
         cp.active_window_id = self._orig_active
         cp.play_wav = self._orig_play
         os.environ.pop(cp.RECORDINGS_DIR_ENV, None)
+        if self._orig_appdata is None:
+            os.environ.pop('APPDATA', None)
+        else:
+            os.environ['APPDATA'] = self._orig_appdata
         self._tmp.cleanup()
 
     def corrections(self):
@@ -394,6 +405,147 @@ class PopupCase(unittest.TestCase):
         self.assertEqual((self.popup.width(), self.popup.height()), (cp.POPUP_WIDTH, cp.POPUP_HEIGHT))
         # ...and the content must actually fit in that fixed size.
         self.assertLessEqual(self.popup.layout().minimumSize().height(), cp.POPUP_HEIGHT)
+
+    # -- the title strip: the only way to move the frameless popup on Windows ----------
+
+    def press_strip(self, button=Qt.LeftButton):
+        QTest.mousePress(self.popup.title_strip, button, Qt.NoModifier, QPoint(20, 5))
+
+    def test_title_strip_is_the_top_row_and_says_what_the_window_is(self):
+        self.popup.open_popup()
+        strip = self.popup.title_strip
+        self.assertEqual(strip.text(), '修正最近的口述')
+        self.assertTrue(strip.isVisible())
+        self.assertEqual(strip.cursor().shape(), Qt.SizeAllCursor)
+        top = strip.mapTo(self.popup, QPoint(0, 0))
+        self.assertEqual(top.y(), cp.BORDER_PX)  # the first thing inside the border
+        self.assertLess(strip.geometry().bottom(), self.popup.list.mapTo(self.popup, QPoint(0, 0)).y())
+        # still the fixed-size dialog that keeps a tiling WM floating it, content included
+        self.assertEqual(self.popup.minimumSize(), self.popup.maximumSize())
+        self.assertLessEqual(self.popup.layout().minimumSize().height(), self.popup.height())
+        self.assertIs(self.popup.focusWidget(), self.popup.edit)  # the strip takes no focus
+
+    def test_press_on_the_strip_asks_the_window_system_to_move(self):
+        self.popup.open_popup()
+        handle = mock.Mock()
+        handle.startSystemMove.return_value = True
+        with mock.patch.object(self.popup, 'windowHandle', return_value=handle):
+            self.press_strip()
+        handle.startSystemMove.assert_called_once_with()
+        self.assertIsNone(self.popup._manual_origin)  # no manual drag on top of the native one
+
+    def test_other_buttons_and_other_widgets_do_not_start_a_move(self):
+        self.popup.open_popup()
+        handle = mock.Mock()
+        with mock.patch.object(self.popup, 'windowHandle', return_value=handle):
+            self.press_strip(Qt.RightButton)
+            QTest.mousePress(self.popup.edit, Qt.LeftButton, Qt.NoModifier, QPoint(5, 5))
+        handle.startSystemMove.assert_not_called()
+
+    def test_manual_move_only_when_the_system_move_is_declined(self):
+        self.popup.open_popup()
+        self.popup.move(100, 100)
+        handle = mock.Mock()
+        handle.startSystemMove.return_value = False
+        with mock.patch.object(self.popup, 'windowHandle', return_value=handle):
+            self.popup._begin_move(QPoint(150, 110))
+        self.popup._manual_move(QPoint(180, 150))
+        self.assertEqual((self.popup.x(), self.popup.y()), (130, 140))
+        self.popup._end_manual_move()
+        self.popup._manual_move(QPoint(500, 500))
+        self.assertEqual((self.popup.x(), self.popup.y()), (130, 140))  # released: ignored
+
+    def test_manual_move_without_a_window_handle(self):
+        self.popup.open_popup()
+        self.popup.move(50, 60)
+        with mock.patch.object(self.popup, 'windowHandle', return_value=None):
+            self.popup._begin_move(QPoint(60, 70))
+        self.popup._manual_move(QPoint(70, 90))
+        self.assertEqual((self.popup.x(), self.popup.y()), (60, 80))
+
+    # -- remembering where the user put it ----------------------------------------
+
+    def test_a_strip_drag_is_saved_when_the_popup_closes_and_restored_on_open(self):
+        self.popup.open_popup()
+        handle = mock.Mock()
+        handle.startSystemMove.return_value = True
+        with mock.patch.object(self.popup, 'windowHandle', return_value=handle):
+            self.press_strip()
+        self.popup.move(37, 41)  # what the window system's move would have done
+        self.popup.close()
+        self.assertEqual(cp.load_position(), QPoint(37, 41))
+        self.assertTrue(os.path.isfile(os.path.join(self.appdata, 'WhisperWriter', cp.POSITION_FILE)))
+        from PySide6.QtGui import QCursor
+        QCursor.setPos(400, 400)  # the pointer is elsewhere: the saved spot wins
+        self.popup.open_popup()
+        self.assertEqual((self.popup.x(), self.popup.y()), (37, 41))
+
+    def test_the_position_is_written_shortly_after_the_drag_settles(self):
+        self.popup.open_popup()
+        with mock.patch.object(self.popup, 'windowHandle', return_value=None):
+            self.press_strip()
+        self.popup.move(21, 22)
+        self.assertIsNone(cp.load_position())  # debounced, not yet
+        QTest.qWait(cp.SAVE_POSITION_DELAY_MS + 200)
+        self.assertEqual(cp.load_position(), QPoint(21, 22))
+
+    def test_placement_at_the_pointer_is_never_saved(self):
+        from PySide6.QtGui import QCursor
+        QCursor.setPos(300, 200)
+        self.popup.open_popup()
+        self.popup.move(5, 5)  # a window manager's own move (Meta+drag) is not the strip
+        self.popup.close()
+        self.assertIsNone(cp.load_position())
+        self.assertFalse(os.path.exists(os.path.join(self.appdata, 'WhisperWriter', cp.POSITION_FILE)))
+
+    def test_saved_position_off_every_screen_falls_back_to_the_pointer(self):
+        from PySide6.QtGui import QCursor
+        cp.save_position(QPoint(-9000, 12000))  # a monitor that is no longer connected
+        QCursor.setPos(300, 200)
+        self.popup.open_popup()
+        screen = QApplication.primaryScreen().availableGeometry()
+        want_x = max(screen.left(), min(300 - cp.POINTER_INSET, screen.right() - self.popup.width() + 1))
+        want_y = max(screen.top(), min(200 - cp.POINTER_INSET, screen.bottom() - self.popup.height() + 1))
+        self.assertEqual((self.popup.x(), self.popup.y()), (want_x, want_y))
+        self.assertTrue(self.popup.geometry().contains(QCursor.pos()))
+
+    def test_saved_position_partly_off_screen_is_clamped_onto_it(self):
+        screen = QApplication.primaryScreen().availableGeometry()
+        # the strip's middle is on screen, the window hangs off the right and the bottom
+        cp.save_position(QPoint(screen.right() - 200, screen.bottom() - 100))
+        self.popup.open_popup()
+        self.assertTrue(screen.contains(self.popup.geometry()))
+
+    def test_unusable_position_files_are_ignored(self):
+        os.makedirs(os.path.dirname(cp.position_path()))
+        for text in ('', '{', '[]', '{"x": 1}', '{"x": "1", "y": 2}', '{"x": true, "y": 2}',
+                     '{"x": 1.5, "y": 2}', 'null'):
+            with open(cp.position_path(), 'w', encoding='utf-8') as f:
+                f.write(text)
+            self.assertIsNone(cp.load_position(), text)
+
+    def test_fit_saved_position_picks_the_screen_that_still_holds_the_strip(self):
+        left, right = QRect(0, 0, 1000, 800), QRect(1000, 0, 1000, 800)
+        size = QSize(640, 600)
+        # dragged onto the right-hand monitor, hanging off its right edge
+        spot = cp.fit_saved_position(QPoint(1600, 50), size, 40, [left, right])
+        self.assertEqual(spot, QPoint(1360, 50))
+        # that monitor unplugged: nothing holds the strip any more
+        self.assertIsNone(cp.fit_saved_position(QPoint(1600, 50), size, 40, [left]))
+        # the strip's middle is just off the screen's right edge
+        self.assertIsNone(cp.fit_saved_position(QPoint(1700, 50), size, 40, [left, right]))
+        # inside is left alone
+        self.assertEqual(cp.fit_saved_position(QPoint(100, 100), size, 40, [left, right]), QPoint(100, 100))
+
+    def test_keyboard_behaviour_is_unchanged_by_the_strip(self):
+        self.popup.open_popup()
+        self.popup.edit.insertPlainText('好')  # QTest keys are ASCII only
+        QTest.keyClick(self.popup.edit, Qt.Key_Return, Qt.ShiftModifier)
+        self.assertTrue(self.popup.isVisible())  # still open after a paste
+        self.wait_paste()
+        self.assertTrue(self.pasted and self.popup.submission is None)
+        QTest.keyClick(self.popup, Qt.Key_Escape)
+        self.assertFalse(self.popup.isVisible())
 
     def test_list_uses_the_same_font_size_as_the_text_box(self):
         self.assertEqual(self.popup.list.font().pointSize(), self.popup.edit.font().pointSize())
