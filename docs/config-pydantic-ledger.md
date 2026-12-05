@@ -71,3 +71,9 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - red: characterization; PASSED (`Ran 1 test … OK`) since defaults come from the models (G1). Mutation check: defaults reduced to one key gives `AssertionError: {} != {'auto_check': True, 'channel': 'stable'}`.
 - green: `Ran 588 tests in 50.911s / OK`
 - REFACTOR: skipped, no code changed.
+
+## A4 — unknown keys survive a load → save round-trip
+- test: `A4UnknownKeysSurvive.test_unknown_keys_survive_load_then_save` (an unknown top-level section, an unknown key inside a known section, and the sample's `misc.unknown_future_key`; saved to a temp file)
+- red: characterization; PASSED (`Ran 1 test … OK`): the facade keeps the merged plain dict and the models only validate. Mutation check: rebuilding the config through `Config.model_dump()` and dropping keys the models do not declare gives `KeyError: 'future_section'`.
+- green: `Ran 589 tests in 54.526s / OK`
+- REFACTOR: skipped, no code changed.

@@ -228,6 +228,22 @@ class A3MissingSections(FacadeCase):
         self.assertIs(cm.get_config_value('misc', 'print_to_terminal'), True)
 
 
+class A4UnknownKeysSurvive(FacadeCase):
+    def test_unknown_keys_survive_load_then_save(self):
+        data = deep_merged(SAMPLE_USER_CONFIG, {
+            'future_section': {'a': 1, 'nested': {'b': [1, 2]}},
+            'model_options': {'whispercpp': {'future_flag': True}}})
+        cm = self.load(data)
+        self.assertEqual(cm.get_problems(), [])
+        out = os.path.join(self.tmp, 'saved.yaml')
+        cm.save_config(out)
+        with open(out, encoding='utf-8') as f:
+            saved = yaml.safe_load(f)
+        self.assertEqual(saved['future_section'], {'a': 1, 'nested': {'b': [1, 2]}})
+        self.assertIs(saved['model_options']['whispercpp']['future_flag'], True)
+        self.assertEqual(saved['misc']['unknown_future_key'], 'kept')
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))
