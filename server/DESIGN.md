@@ -39,6 +39,21 @@ WhisperWriter ──HTTP (openapi.yaml)──▶ FastAPI front ──▶ Backend
 - **Old hosts:** the nvidia-container-cli 1.2.0 driver-injection workaround (`nvlibs/`, see
   README) stays a documented local build step, never part of a published image.
 
+## Known issues in the snapshot (fix first in 0.3.0)
+
+Flagged by an automated security review of the snapshot commit (2026-12-05); the snapshot is kept
+unchanged on purpose. Relevant because 127.0.0.1 on a shared host is reachable by every local user.
+
+1. **Fail-open auth** (`server.py`): a missing or empty key file disables auth. Refuse to start
+   without a key unless an explicit `ALLOW_NO_AUTH=1` is set.
+2. **Non-constant-time key comparison** (`server.py`): use `hmac.compare_digest`.
+3. **Key file permission race** (`serve.sh`): created world-readable, then `chmod 600`. Create
+   under `umask 077` into a temp file and `mv`; `mkdir -p -m 700 "$W"` first.
+4. **Key provisioning can fail silently** (`serve.sh`): no `set -e`, directory not ensured before
+   `ensure_key`; abort the start if the key file is still empty.
+
+The live deployment has a non-empty 600 key file, so issue 1 is not open there today.
+
 ## Verification
 
 - The same contract test suite runs against the client (requests it sends) and the server
