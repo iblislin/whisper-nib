@@ -1,0 +1,5 @@
+hf-cache/
+logs/
+.api_key
+.port
+.git

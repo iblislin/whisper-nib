@@ -1,0 +1,54 @@
+# WhisperWriter API server — design (draft for 0.3.0)
+
+Status: draft, 2026-12-05. Agreed in discussion; nothing beyond the snapshot is implemented.
+
+## What the OpenAPI spec covers, and what this document covers
+
+The **contract** — endpoints, fields, types, status codes, which fields are WhisperWriter
+extensions — lives only in `docs/api/openapi.yaml` (0.2.1). This document does not restate it.
+It covers what a contract cannot express: how the server is built, deployed and operated.
+
+## Architecture
+
+```
+WhisperWriter ──HTTP (openapi.yaml)──▶ FastAPI front ──▶ Backend interface ──▶ faster-whisper (CUDA image)
+                                       auth, validation,                    └▶ whisper.cpp   (Vulkan image)
+                                       queue, logging
+```
+
+- **One front, pluggable backends.** The front owns everything in the spec; a backend only
+  implements `load(model)`, `transcribe(wav_bytes, options) -> text` and `models() -> [ids]`.
+  The extension fields are mapped to backend options in one place per backend (the whisper.cpp
+  mapping already exists in `src/whispercpp_backend.py`, Apache-2.0, reused).
+- **Images:** `cuda` = faster-whisper / CTranslate2 models (e.g. breeze-turbo-r32 float16);
+  `vulkan` = whisper.cpp / ggml models (q8_0, f16), AMD/Intel via `/dev/dri` + Mesa RADV/ANV.
+  NVIDIA hosts use the CUDA image. Windows users use the MSI's local mode, not Docker.
+- **Models:** configured per deployment (env / mounted config); `GET /v1/models` (required by our
+  spec) lists them. Weights are downloaded or mounted at run time, never baked into the image.
+
+## Behaviour the spec cannot state
+
+- **Concurrency:** one decode at a time per GPU (the snapshot's lock); requests queue, with a
+  bounded queue and a 503 + `Retry-After` when full; `/health` stays responsive during a decode.
+- **Limits:** maximum upload size and audio duration; request timeout.
+- **Auth:** bearer key read from a mounted file (never argv or image layers); `/health` public.
+- **Privacy:** logs carry timing and sizes only, never transcript text or audio; uploads are
+  deleted after decoding.
+- **Shared GPU hosts:** bind 127.0.0.1 by default, choose the GPU explicitly (the gpu-host rule:
+  GPU 1 only, never disturb others).
+- **Old hosts:** the nvidia-container-cli 1.2.0 driver-injection workaround (`nvlibs/`, see
+  README) stays a documented local build step, never part of a published image.
+
+## Verification
+
+- The same contract test suite runs against the client (requests it sends) and the server
+  (responses it returns) in CI.
+- Backend parity: the eval set compares the CUDA and Vulkan backends on the same clips.
+
+## Licensing notes for published images
+
+Server code Apache-2.0; Python deps MIT/BSD/Apache. Images contain NVIDIA cuBLAS/cuDNN runtime
+wheels (NVIDIA licence terms, redistributable as runtime components — carry their notices).
+Re-check whether the Debian `ffmpeg` package is still needed (faster-whisper uses PyAV); if it
+stays, the image carries GPL ffmpeg and must offer its source. Model weight licences are verified
+per model before any image or doc names a default.

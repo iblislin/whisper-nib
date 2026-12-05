@@ -1,0 +1,8 @@
+# Runtime state and secrets on the host — never commit.
+.api_key
+.port
+hf-cache/
+logs/
+# Host NVIDIA driver libraries copied in for the old nvidia-container-cli workaround
+# (proprietary, host- and driver-version-specific; see README).
+nvlibs/
