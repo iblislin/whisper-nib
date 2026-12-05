@@ -137,13 +137,19 @@ def activation_keys_error(spec):
     imports utils.
     """
     from key_capture import unknown_key_names
+    from key_listener import parse_key_names
     chords = comma_items(spec)
     if not chords:
         return '至少需要一組快捷鍵，請按「錄製」'
+    seen = set()
     for chord in chords:
         unknown = unknown_key_names(chord)
         if unknown:
             return '無法辨識的按鍵：' + '、'.join(u.lower() for u in unknown)
+        keys = frozenset(parse_key_names(chord)[0])   # the same chord in any key order
+        if keys in seen:
+            return f'這組按鍵重複了：{chord}'
+        seen.add(keys)
     return None
 
 

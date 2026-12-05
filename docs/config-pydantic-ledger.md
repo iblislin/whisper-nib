@@ -269,3 +269,11 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - implementation: `ConfigManager.set_config_values(items)` sets all values, then refuses (and rolls back) only errors of applicable settings among those it touched; `set_config_value` is that for one item. The window's Save hands every setting over in one call, so the result does not depend on whether use_api comes before the api keys. The window's `save_setting` helper went with it (no other caller).
 - green: `Ran 623 tests in 59.190s / OK`
 - REFACTOR: skipped; the old per-key loop was removed as part of the change.
+
+## D1 — two activation hotkeys identical → conflict
+- interpretation: activation_key is one setting holding several chords, so "both fields" collapses to that one field; two chords that name the same key set (in any order, case-insensitive) are the conflict. The window's list editor already refused an exact duplicate row; the model now refuses the same chord written differently too.
+- test: `D1DuplicateActivationKeys.test_the_same_chord_twice_is_rejected_whatever_the_order_of_its_keys` (`ctrl_right, ctrl` stays valid: a sided key is not the generic one)
+- red: `AssertionError: unexpectedly None : f13, f13` (predicted)
+- implementation: `activation_keys_error` compares `frozenset(parse_key_names(chord)[0])`, the key listener's own parse.
+- green: `Ran 624 tests in 59.020s / OK`
+- REFACTOR: skipped, four lines.

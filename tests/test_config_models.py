@@ -727,6 +727,18 @@ class A9NotApplicableBadValueIsAWarning(FacadeCase):
                          'https://api.openai.com/v1')
 
 
+class D1DuplicateActivationKeys(unittest.TestCase):
+    KEYS = ['recording_options', 'activation_key']
+
+    def test_the_same_chord_twice_is_rejected_whatever_the_order_of_its_keys(self):
+        from config_models import field_error
+        self.assertIsNone(field_error(self.KEYS, 'f13, ctrl+shift+space'))
+        for dup in ('f13, f13', 'ctrl+shift+space, shift+ctrl+space', 'F13, f13'):
+            self.assertIsNotNone(field_error(self.KEYS, dup), dup)
+        # a sided modifier is a different key from the generic one
+        self.assertIsNone(field_error(self.KEYS, 'ctrl_right, ctrl'))
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))
