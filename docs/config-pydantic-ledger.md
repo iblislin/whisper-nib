@@ -185,3 +185,9 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - implementation: `applicability(keys, values) -> Applicability(applies, hidden, reason)`, the one shared evaluator of `applies_when` (values: a config dict or a dotted-path callable); `USES_GPU` condition on `whispercpp.flash_attn`. The settings window already reads greying `applies_when` conditions, so this greys Flash attn out live while Use gpu is off — a UI change the approved list asks for.
 - green: `Ran 608 tests in 55.371s / OK`
 - REFACTOR: skipped here; the window still evaluates conditions itself, and switching it to `applicability()` is entry I1's subject.
+
+## C2 — OpenCC fields not applicable unless language ∈ {zh, yue, auto}
+- test: `C2OpenccNeedsChinese.test_opencc_settings_apply_only_for_zh_yue_or_auto`
+- red: characterization; PASSED: the condition is K3's data and C1's evaluator reads it. Mutation check: dropping `applies_when` from opencc_keep gives `AssertionError: Tuples differ: (True, False) != (False, False)`.
+- green: `Ran 609 tests in 57.174s / OK`
+- REFACTOR: skipped, no code changed.
