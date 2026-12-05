@@ -64,6 +64,15 @@ Apply these as **rules in code** (driven by the schema type and option count), n
 individual fields, so new settings pick them up automatically. Option labels show the raw stored
 value — translating them is i18n, deferred by the user.
 
+## Form layout (decided 2026-12-05)
+
+- **Stacked, as Semantic UI forms do by default**: the field label (bold) sits ABOVE its input;
+  inputs, dropdowns, number inputs, textareas and list editors take the full width.
+- Checkboxes carry their label text right after the box (「☐ Use api」), left-aligned; radio groups
+  sit under their label, left-aligned, options in one row.
+- Exceptions where a group reads better on one row (Semantic `fields` / `inline fields`) are decided
+  case by case with the user — do not invent them.
+
 ## Rows of label + value (forms, tables, lists)
 
 - When several rows sit together and the label is far from its value (e.g. the settings tabs:
