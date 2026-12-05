@@ -79,4 +79,5 @@ Baseline on main `6d4f8c2`: `Ran 1069 tests in 216.282s / OK (skipped=1)`.
 | T1 | `tests/test_rc4e_tokens.py` (3) | 2 failures (literals in `evalset/ui.py`) | OK |
 | T2 | `test_correction_popup.test_keycaps_use_the_theme_key_role` | failure (inline QSS) | OK; first try with the role's own height made the popup 2 px too tall for a 150 % 1080p screen (`680 > 678`), so the keycap keeps its old total height |
 | spec | `test_windows_ci.Licences.test_spec_imports_the_one_window_modules` | written after the spec edit (order deviation) | OK |
+| final | full suite on 3843bc2 | — | `Ran 1147 tests in 224.149s / OK (skipped=1)` |
 | full suite 1 | — | 2 errors: `test_rc4d_misc` expected `correction_popup.LIGHT_TEXT` (re-export kept), `test_settings_models` patched `sw.QMessageBox` (now `sw.Modal.message`) | fixed |
