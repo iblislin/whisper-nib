@@ -1,0 +1,69 @@
+# Multi-user operation: accounts, API keys, limits (draft for 0.4.0)
+
+Status: draft, 2026-12-05. Discussion notes written down before any implementation; the 0.3.0
+server (`DESIGN.md`) comes first.
+
+## Goal
+
+Let a defined group of people use a shared GPU transcription server safely: they sign in with an
+existing identity, issue their own API keys, and stay within fair limits — while the operator can
+see who uses how much, without ever seeing what anyone said.
+
+## Production knobs (configuration, not code)
+
+| Knob | Scope | Purpose |
+|---|---|---|
+| `max_concurrent_decodes` | per GPU | one decode per GPU today; configurable for larger cards |
+| `queue_max`, `queue_timeout_s` | server | bounded queue; 503 + `Retry-After` when full or timed out |
+| `rate_limit` (requests/min) | per key | burst protection |
+| `quota_audio_seconds_per_day` | per key | fair share of GPU time |
+| `max_upload_bytes`, `max_audio_seconds` | server | reject oversized input early |
+| `request_timeout_s` | server | bound a stuck decode |
+| `allowed_models` | per key | e.g. restrict large models |
+| `/metrics` | server | Prometheus: queue depth, decode time, GPU utilisation, 4xx/5xx |
+| graceful drain | server | on shutdown finish running decodes, refuse new ones |
+
+## AAA
+
+**Authentication.** Standard **OIDC** login in a web page; the identity provider is configuration.
+- GitHub is not an OIDC provider for user sign-in (its OIDC tokens are for Actions); GitHub
+  login is OAuth2. Use **Dex** in front to present GitHub as OIDC — Dex can also restrict sign-in
+  to members of a GitHub organization.
+- Other providers by configuration only: Microsoft Entra ID, Google, Keycloak.
+- After sign-in a user issues **API keys** for WhisperWriter: random, shown once, stored only as
+  a hash (with a short visible prefix for identification), revocable, optional expiry, named.
+
+**Authorization.**
+- Who may register: an allow-list of organizations / groups / email domains from the OIDC claims.
+- Per key: allowed models, rate limit, daily quota (defaults per group; admin may override).
+- Roles: `user` (own keys and usage), `admin` (all users, limits, revocation, audit view).
+
+**Accounting.** Worth doing because the GPU is shared; light, no billing.
+- Usage per key: requests, audio seconds, GPU seconds, errors — the basis for quotas and fair
+  share.
+- Audit log: sign-ins, key issued / revoked / expired, limit changes, admin actions.
+- **Never** stored or logged: transcript text, audio, prompts, hotwords, the key itself.
+
+## Architecture
+
+```
+user ──browser──▶ account service (OIDC login, key issuance, limits, usage UI) ──▶ SQLite
+                         ▲ key check (cached)                                       ▲
+WhisperWriter ──API key──▶ transcription server (0.3.0) ──usage record─────────────┘
+```
+
+- The transcription server stays minimal: validate the key (cached lookup), enforce limits, record
+  usage. No web login, no user tables of its own.
+- The account service is a small separate app (FastAPI + SQLite), so the GPU process carries as
+  little security surface as possible.
+- TLS terminates at a reverse proxy; both services bind to localhost or a private network.
+
+## Open questions
+
+1. **Who are the users?** Hospital colleagues (Entra ID is the natural provider), a GitHub
+   organization (via Dex), or both. Decides the default provider and the registration gate.
+2. Quotas: fixed per group, or requested and approved by an admin?
+3. Retention of usage and audit records (proposal: usage 13 months aggregated daily, audit 2
+   years).
+4. Is a WhisperWriter-side "sign in to get a key" flow wanted, or is copying a key from the web
+   page enough?
