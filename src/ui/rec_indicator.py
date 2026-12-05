@@ -19,7 +19,7 @@ Three window properties together make the badge inert:
 - WA_ShowWithoutActivating: showing it never requests activation.
 
 The badge paints itself (rounded label, icon, text) rather than using a stylesheet, because
-the recording dot is animated (a gentle pulse) and a stylesheet cannot animate.
+the recording icon is animated (a gentle pulse) and a stylesheet cannot animate.
 """
 from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QRectF, QSize, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QColor, QCursor, QFont, QFontInfo, QFontMetrics, QPainter
@@ -43,20 +43,18 @@ LABEL_TEXT = 'rgba(0, 0, 0, 0.6)'
 LOGO = 'logo'
 ENGRAVE_INK = 'rgba(0, 0, 0, 0.4)'
 
-# Recording shows a plain filled dot painted with QPainter (user, 2026-12-05: not a glyph and
-# not Phosphor's Thin `record` ring), DOT_EM of the badge font across -- a WhisperWriter value,
-# about the size the old '●' glyph had.
-DOT = 'dot'
-DOT_EM = 0.6
-
 STYLES = {
     # status: (text, icon, icon colour, text colour, background)
     # user 2026-12-05: recording and error are a solid `ui red label` (as noticeable as the
     # old solid red badge); transcribing is the default `ui label` with the app logo
-    'recording': ('REC', DOT, WHITE, WHITE, RED),
+    'recording': ('REC', 'record', WHITE, WHITE, RED),
     'transcribing': ('轉寫中', LOGO, None, LABEL_TEXT, LABEL_BACKGROUND),
     'error': ('錯誤', 'warning-circle', WHITE, WHITE, RED),
 }
+# The label's fill is drawn at this opacity so the desktop shows faintly through (user,
+# 2026-12-06); text and icons stay fully opaque, so this is NOT window opacity. Our own value,
+# not a Fomantic one.
+BADGE_BACKGROUND_OPACITY = 0.8
 # Twice the base font: the badge was doubled from 13 pt at the user's request, 2026-10-08.
 FONT_SCALE = 2
 # label.css: `.ui.label { padding: .5833em .833em }`, `> .icon { margin: 0 .75em 0 0 }`,
@@ -67,7 +65,8 @@ ICON_GAP_EM = 0.75
 # the BASE font like every rem length, not with the badge's doubled font.
 ABSOLUTE_RADIUS_PX = 4
 MARGIN_EM = 12 / 14    # below the screen's top edge: 12 px at Semantic's 14 px rem
-# Recording: the dot fades to PULSE_MIN_OPACITY and back, once per PULSE_MS. Gentle
+# Recording: the white Phosphor `record` icon (user, 2026-12-06: consistent with the Thin
+# warning-circle and the engraved logo) fades to PULSE_MIN_OPACITY and back, once per PULSE_MS. Gentle
 # on purpose -- it says "live" without pulling the eye from the text being dictated.
 # (Fomantic has no label pulse; these are WhisperWriter values.)
 PULSE_MS = 1600
@@ -195,7 +194,9 @@ class RecIndicator(QWidget):
         # rounded corners the translucent window stays fully transparent.
         radius = self.corner_radius()
         painter.setPen(Qt.NoPen)
-        painter.setBrush(_rgba(self._background))
+        fill = _rgba(self._background)
+        fill.setAlphaF(fill.alphaF() * BADGE_BACKGROUND_OPACITY)   # the fill only, not the text
+        painter.setBrush(fill)
         painter.drawRoundedRect(QRectF(self.rect()), radius, radius)
         pad_v, pad_h = (round(e * em) for e in LABEL_PADDING_EM)
         x = pad_h
@@ -205,12 +206,7 @@ class RecIndicator(QWidget):
             if self.pulse.state() == QAbstractAnimation.Running:
                 painter.setOpacity(self.pulse.currentValue())
             painter.translate(x + size / 2, self.height() / 2)    # the icon's centre
-            if self._icon_name == DOT:
-                radius = DOT_EM * em / 2
-                painter.setPen(Qt.NoPen)
-                painter.setBrush(_rgba(self._icon_color))
-                painter.drawEllipse(QRectF(-radius, -radius, 2 * radius, 2 * radius))
-            elif self._icon_name == LOGO:
+            if self._icon_name == LOGO:
                 # as tall as the text's ideographs (user 2026-12-06), at its own proportions,
                 # centred in the 1em icon slot
                 text_h = QFontMetrics(self.font()).tightBoundingRect(self._text).height()

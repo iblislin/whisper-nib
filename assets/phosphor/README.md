@@ -13,11 +13,11 @@ from logical size x devicePixelRatio and renders the SVG at that ratio; new code
 |---|---|
 | `microphone` | tray icon while recording, status window |
 | `pencil-simple` | tray icon while transcribing, status window |
+| `record` | recording indicator: Recording (white, pulsing) |
 | `warning-circle` | recording indicator: Error |
 
-(The indicator's Recording dot is painted with QPainter and its Transcribing icon is the app
-logo's glyph from `assets/logo/logo.svg`, engraved into the label by
-`icons.engraved_logo_pixmap`; neither is a Phosphor icon.)
+(The indicator's Transcribing icon is the app logo's glyph from `assets/logo/logo.svg`,
+engraved into the label by `icons.engraved_logo_pixmap`, not a Phosphor icon.)
 
 ## Rendered PNGs
 

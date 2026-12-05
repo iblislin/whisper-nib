@@ -14,6 +14,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 
 from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
@@ -30,7 +31,7 @@ class States(unittest.TestCase):
 
     def test_each_status_shows_its_text_and_phosphor_icon(self):
         expected = {
-            'recording': ('REC', 'dot'),
+            'recording': ('REC', 'record'),
             'transcribing': ('轉寫中', 'logo'),
             'error': ('錯誤', 'warning-circle'),
         }
@@ -41,11 +42,15 @@ class States(unittest.TestCase):
 
 
 def colours(widget):
-    """{'#rrggbb': count} of the fully opaque pixels of a widget's rendering."""
+    """{'#rrggbb': count} of the painted pixels of a widget's rendering.
+
+    The label fill is 80 % opaque (BADGE_BACKGROUND_OPACITY) and text/icons are opaque, so
+    'painted' is alpha >= 200; pixelColor() gives the colour without the alpha premultiplied.
+    """
     from collections import Counter
     image = widget.grab().toImage()
     return Counter(image.pixelColor(x, y).name() for x in range(image.width())
-                   for y in range(image.height()) if image.pixelColor(x, y).alpha() == 255)
+                   for y in range(image.height()) if image.pixelColor(x, y).alpha() >= 200)
 
 
 def reddish(widget, x_from=0.0, x_to=1.0):
@@ -182,7 +187,28 @@ class NoWindowBackground(unittest.TestCase):
             w, h = image.width(), image.height()
             corners = [image.pixelColor(x, y).alpha() for x, y in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1))]
             self.assertEqual(corners, [0, 0, 0, 0], status)
-            self.assertEqual(image.pixelColor(w // 2, h // 2).alpha(), 255, f'control: {status} label is opaque')
+            self.assertGreater(image.pixelColor(w // 2, 3).alpha(), 200, f'control: {status} label is painted')
+
+
+class TranslucentLabel(unittest.TestCase):
+    """User 2026-12-06: the label fill is 80 % opaque; text and icons stay fully opaque."""
+
+    def test_background_is_80_percent_opaque_and_text_and_icon_are_opaque(self):
+        badge = RecIndicator()
+        self.addCleanup(badge.deleteLater)
+        self.addCleanup(badge.hide)
+        for status in ('recording', 'transcribing', 'error'):
+            badge.updateStatus(status)
+            badge.pulse.stop()
+            image = badge.grab().toImage()
+            fill = image.pixelColor(image.width() // 2, 3)                # inside, above the text
+            self.assertAlmostEqual(fill.alpha(), 204, delta=2, msg=status)  # 0.8 x 255
+            self.assertGreater(sum(1 for x in range(image.width()) for y in range(image.height())
+                                   if image.pixelColor(x, y).alpha() == 255), 30,
+                               f'{status}: text and icon pixels are fully opaque')
+        badge.show_notice('已取代 5 個字', '#21BA45', hide_ms=5000)
+        image = badge.grab().toImage()
+        self.assertAlmostEqual(image.pixelColor(image.width() // 2, 3).alpha(), 204, delta=2)
 
 
 class Notice(unittest.TestCase):
@@ -271,17 +297,23 @@ class Look(unittest.TestCase):
         self.badge.updateStatus('transcribing')
         self.assertEqual(reddish(self.badge), 0, 'control: only recording is red')
 
-    def test_recording_shows_a_painted_filled_white_dot(self):
+    def test_recording_shows_the_phosphor_record_icon_in_white(self):
+        # user 2026-12-06: Phosphor `record` (Thin at this size by the weight rule), like the
+        # Thin warning-circle and the engraved logo; not a painted filled dot
         from PySide6.QtGui import QFontInfo
-        with mock.patch.object(rec_indicator.icons, 'pixmap') as svg:
+        real = rec_indicator.icons.pixmap
+        with mock.patch.object(rec_indicator.icons, 'pixmap', side_effect=real) as svg:
             self.badge.updateStatus('recording')
             self.badge.pulse.stop()                       # full opacity
             image = self.badge.grab().toImage()
-        svg.assert_not_called()                           # drawn, not an SVG icon
-        self.assertEqual(self.badge.icon_name(), 'dot')
+        self.assertEqual(self.badge.icon_name(), 'record')
+        name, logical_px, color, dpr = svg.call_args.args
         em = QFontInfo(self.badge.font()).pixelSize()
+        self.assertEqual((name, logical_px, color.name()), ('record', em, '#ffffff'))
+        # the Thin record icon is rings: its centre shows the red label through it, where the
+        # old filled dot was white
         centre_x = round(rec_indicator.LABEL_PADDING_EM[1] * em + em / 2)
-        self.assertEqual(image.pixelColor(centre_x, image.height() // 2).name(), '#ffffff')
+        self.assertEqual(image.pixelColor(centre_x, image.height() // 2).name(), '#db2828')
 
     def test_transcribing_is_a_default_label_with_the_logo(self):
         # user 2026-12-05: our new logo instead of the spinner, on Fomantic's default label:
@@ -289,8 +321,11 @@ class Look(unittest.TestCase):
         self.badge.updateStatus('transcribing')
         self.assertEqual(self.badge.icon_name(), 'logo')
         found = colours(self.badge)
-        self.assertEqual(found.most_common(1)[0][0], '#e8e8e8')   # the label
-        self.assertGreater(found['#5d5d5d'], 30)    # text: 60 % black over #E8E8E8 = 0.4 x 232
+        # the label (80 % opaque fill: premultiplied rounding may move a channel by 1)
+        fill = QColor(found.most_common(1)[0][0])
+        self.assertLessEqual(max(abs(fill.red() - 0xE8), abs(fill.green() - 0xE8), abs(fill.blue() - 0xE8)), 1)
+        # text: 60 % black over #E8E8E8 = 0.4 x 232 (edges blend with the 80 % fill)
+        self.assertGreater(found['#5d5d5d'], 15)
         # user 2026-12-06: the glyph engraved into the label, no blue square
         self.assertEqual(sum(n for c, n in found.items() if c[5:7] > c[1:3]), 0, 'no blue')
         self.assertGreater(found['#8b8b8b'], 10)                  # the engraved glyph
