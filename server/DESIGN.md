@@ -64,6 +64,32 @@ OpenAPI spec + contract tests (they validate whichever server runs). Next-week s
 with the CT2 Breeze model and LocalAI-Vulkan with ggml q8_0, both through the contract tests and
 the eval set.
 
+## Observability: OpenTelemetry (planned for 0.3.0, user 2026-12-05)
+
+Both chosen upstreams already speak OTLP, so this is mostly configuration plus a privacy audit:
+
+- **speaches** (`src/speaches/tracing.py`): traces, metrics **and** logs over OTLP gRPC.
+- **LocalAI** (`core/telemetry/telemetry.go`): traces over OTLP, opt-in through the standard
+  `OTEL_*` environment (`OTEL_TRACES_EXPORTER=otlp`, `OTEL_EXPORTER_OTLP_*`); refuses plaintext
+  OTLP to a non-loopback collector unless explicitly allowed. Metrics also via `/metrics`.
+
+What we add:
+
+1. **End-to-end response-time trace.** The WhisperWriter app starts a trace per dictation and
+   sends `traceparent` (W3C Trace Context) with the request, so one trace shows: record end →
+   upload → auth → queue wait → decode → response → post-processing → paste. Spans carry durations,
+   byte sizes, audio seconds, model id, status — the "where did the time go" view.
+2. **Metrics:** request duration histogram, queue depth and wait, decode time, real-time factor
+   (decode s / audio s), audio seconds per key (feeds accounting), errors by status.
+3. **Logs:** structured, correlated with trace ids, through the OTel logs pipeline.
+4. **Deployment:** an OpenTelemetry Collector in the Compose project / chart (sidecar or
+   daemonset), exporting to whatever backend the site runs; all endpoints via standard `OTEL_*`
+   variables, no custom knobs.
+5. **Privacy audit before enabling export:** verify that no span attribute, metric label or log
+   record in speaches / LocalAI / our code contains transcript text, prompts, hotwords, audio or
+   API keys; scrub with a Collector processor if an upstream does. A test asserts it on a sample
+   trace.
+
 ## Known issues in the snapshot (fix first in 0.3.0)
 
 Flagged by an automated security review of the snapshot commit (2026-12-05); the snapshot is kept
