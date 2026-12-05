@@ -16,7 +16,7 @@ import typing
 from typing import Literal, Optional, Union
 
 import annotated_types
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 
 def ui(**meta):
@@ -301,6 +301,15 @@ class WhisperCpp(Section):
             "Extra whisper-server command-line flags, split like a shell command line (e.g. '-nfa'"
             " to disable flash attention, or '-dev 1' to pick a GPU). Server-start flags only; "
             'per-request decoding options are set by the app.'))
+
+    @field_validator('flash_attn', mode='before')
+    @classmethod
+    def _yaml11_on_off(cls, value):
+        # YAML 1.1 reads a bare on / off as a boolean; the file keeps it, the meaning is the
+        # option of that name (rc.3's settings window read it the same way).
+        if isinstance(value, bool):
+            return 'on' if value else 'off'
+        return value
 
 
 class ModelOptions(Section):

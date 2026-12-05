@@ -96,3 +96,10 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - red: characterization; PASSED (`Ran 1 test … OK`): both fields are `Optional`. Mutation check: `language` re-annotated as plain `str` gives `AssertionError: Lists differ: [('model_options.common.language', 'Input …')] != []`.
 - green: `Ran 592 tests in 56.513s / OK`
 - REFACTOR: skipped, no code changed.
+
+## A8 — (appended) unquoted `flash_attn: off` / `on` loads and keeps its value
+- test: `A8UnquotedOnOff.test_flash_attn_off_as_a_yaml_boolean_loads_and_keeps_its_value`
+- red: `AssertionError: Lists differ: [('model_options.whispercpp.flash_attn', "…f'")] != []` (predicted: the strict Literal rejected False)
+- implementation: a `mode='before'` field validator maps a bool to 'on' / 'off' for validation; the stored value stays the boolean.
+- green: `Ran 593 tests in 57.860s / OK`
+- REFACTOR: skipped, one validator.

@@ -286,6 +286,16 @@ class A7NullMeansDefault(FacadeCase):
         self.assertIsNone(cm.get_config_value('recording_options', 'sound_device'))
 
 
+class A8UnquotedOnOff(FacadeCase):
+    def test_flash_attn_off_as_a_yaml_boolean_loads_and_keeps_its_value(self):
+        cm = self.load('model_options:\n  whispercpp:\n    flash_attn: off\n')
+        self.assertEqual(cm.get_problems(), [])
+        self.assertIs(cm.get_config_value('model_options', 'whispercpp', 'flash_attn'), False)
+        cm = self.load('model_options:\n  whispercpp:\n    flash_attn: on\n')
+        self.assertEqual(cm.get_problems(), [])
+        self.assertIs(cm.get_config_value('model_options', 'whispercpp', 'flash_attn'), True)
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))
