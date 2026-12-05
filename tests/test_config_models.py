@@ -521,6 +521,35 @@ class C3CjkSpacingNeedsHan(unittest.TestCase):
             self.assertIn('漢字', got.reason)
 
 
+class C4ApiVersusLocal(unittest.TestCase):
+    def section_keys(self, section):
+        return [tuple(p.split('.')) for p in rc3_entries() if p.startswith(f'model_options.{section}.')]
+
+    def test_api_section_applies_only_with_use_api(self):
+        from config_models import applicability
+        api = self.section_keys('api')
+        self.assertEqual(len(api), 3)   # control
+        for keys in api:
+            self.assertTrue(applicability(keys, config_with(**{'model_options.use_api': True})).applies, keys)
+            got = applicability(keys, config_with(**{'model_options.use_api': False}))
+            self.assertEqual((got.applies, got.hidden), (False, True), keys)
+
+    def test_local_sections_do_not_apply_with_use_api(self):
+        from config_models import applicability
+        local = self.section_keys('local') + self.section_keys('whispercpp')
+        self.assertEqual(len(local), 16)   # control
+        for keys in local:
+            got = applicability(keys, config_with(**{'model_options.use_api': True}))
+            self.assertEqual((got.applies, got.hidden), (False, True), keys)
+
+    def test_common_settings_apply_in_both_modes(self):
+        from config_models import applicability
+        for use_api in (True, False):
+            got = applicability(('model_options', 'common', 'temperature'),
+                                config_with(**{'model_options.use_api': use_api}))
+            self.assertTrue(got.applies, use_api)
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))

@@ -198,3 +198,10 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - red: characterization; PASSED (K3 data + C1 evaluator). Mutation check: an empty `json_schema_extra` on the field gives `AssertionError: Tuples differ: (True, False) != (False, False)`.
 - green: `Ran 610 tests in 57.711s / OK`
 - REFACTOR: skipped, no code changed.
+
+## C4 — API section not applicable while use_api is off; local sections not while on
+- tests: `C4ApiVersusLocal.test_api_section_applies_only_with_use_api`, `…test_local_sections_do_not_apply_with_use_api` (local + whispercpp, control 16), `…test_common_settings_apply_in_both_modes`
+- red: `AssertionError: Tuples differ: (True, False) != (False, True)` ×2 (predicted)
+- implementation: `Section.applies_when` class-level conditions (`API_MODE` on Api, `LOCAL_MODE` on Local and WhisperCpp, both `hide=True`); `conditions_of` adds the enclosing sections' conditions before the field's own.
+- green: `Ran 613 tests in 57.120s / OK`
+- REFACTOR: skipped; `conditions_of` and `section_of` both walk the path, but each is five lines.

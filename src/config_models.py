@@ -67,6 +67,10 @@ OPENCC_LANGUAGES = when(
 HAN_LANGUAGES = when(
     'model_options.common.language', ['zh', 'yue', 'ja', None],
     '只對漢字有作用：Language 為中文（zh）、粵語（yue）、日本語（ja）或自動偵測時才會套用。')
+# Modes (decision 2): every section stays stored, the mode only decides which ones apply.
+API_MODE = when('model_options.use_api', [True], '只在使用 API 時有作用（Use api 開啟）。', hide=True)
+LOCAL_MODE = when('model_options.use_api', [False], '只在使用本機模型時有作用（Use api 關閉）。',
+                  hide=True)
 USES_GPU = when(
     'model_options.whispercpp.use_gpu', [True],
     'Flash attention 只在 GPU 上執行時有作用：請先打開 Use gpu。')
@@ -160,6 +164,10 @@ def value_check(meta):
 
 class Section(BaseModel):
     model_config = ConfigDict(extra='allow', strict=True, validate_default=True)
+
+    # Conditions that hold for every setting of the section (see when()); a field's own
+    # `applies_when` adds to them.
+    applies_when: typing.ClassVar[list] = []
 
     @model_validator(mode='after')
     def _value_checks(self):
@@ -286,7 +294,13 @@ def conditions_of(keys):
     model, name = section_of(tuple(keys))
     if model is None:
         return []
-    return list((model.model_fields[name].json_schema_extra or {}).get('applies_when', []))
+    conditions = []
+    section = Config
+    for key in keys[:-1]:               # the enclosing sections' conditions first
+        section = section.model_fields[key].annotation
+        conditions += section.applies_when
+    return conditions + list(
+        (model.model_fields[name].json_schema_extra or {}).get('applies_when', []))
 
 
 def applicability(keys, values):
@@ -343,6 +357,7 @@ class Common(Section):
 
 
 class Api(Section):
+    applies_when = [API_MODE]
     # Optional: the settings window stores an emptied editable dropdown as null.
     model: Optional[str] = Field('whisper-1', json_schema_extra=ui(
         suggestions=['whisper-1', 'gpt-4o-transcribe', 'gpt-4o-mini-transcribe']),
@@ -358,6 +373,7 @@ class Api(Section):
 
 
 class Local(Section):
+    applies_when = [LOCAL_MODE]
     model: Literal['base', 'base.en', 'tiny', 'tiny.en', 'small', 'small.en', 'medium',
                    'medium.en', 'large', 'large-v1', 'large-v2', 'large-v3', 'large-v3-turbo',
                    'turbo'] = Field(
@@ -398,6 +414,7 @@ class Local(Section):
 
 
 class WhisperCpp(Section):
+    applies_when = [LOCAL_MODE]
     server_path: Optional[str] = Field(None, json_schema_extra=ui(path='file'),
         description=(
             'Path to the whisper.cpp whisper-server executable (whisper-server.exe on Windows). '
