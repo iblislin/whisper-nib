@@ -20,25 +20,36 @@ Two files are written, and the split matters:
 - corrections-weak.jsonl -- the user pressed Enter without changing anything. That is
   weak evidence the draft was right (they may simply not have read it), so it must not
   stand in for a reviewed label.
+
+Listening back (rc.4): the selected row's wav plays in-process (audio_player.AudioPlayer,
+sounddevice), drawn as a waveform that is also the scrubber (semantic_qt.waveform). Ctrl+Space
+plays / pauses from anywhere in the popup; bare Space keeps typing. Playback stops when the
+selected row changes or the popup hides. A table under the timeline lists the keys.
 """
 import json
 import os
-import subprocess
 import sys
 import time
 from collections import namedtuple
 from datetime import datetime, timezone
 
-from PySide6.QtCore import QEvent, QPoint, Qt, QTimer, Signal
+import numpy as np
+from PySide6.QtCore import QEvent, QPoint, QRectF, Qt, QTimer, Signal
 from PySide6.QtCore import QSize
-from PySide6.QtGui import QCursor, QFont, QFontMetrics, QIcon, QPainter, QPixmap, QTextCursor
+from PySide6.QtGui import (
+    QCursor, QFont, QFontInfo, QFontMetrics, QIcon, QPainter, QPixmap, QTextCursor,
+)
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
-    QApplication, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton,
-    QVBoxLayout, QWidget,
+    QApplication, QGridLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPlainTextEdit,
+    QPushButton, QVBoxLayout, QWidget,
 )
 
 import app_paths
+from audio_player import AudioPlayer
 from input_simulation import active_window_id
+from semantic_qt.form import qcolor
+from semantic_qt.waveform import AudioTimeline
 from ui import theme
 
 RECORDINGS_DIR_ENV = 'WHISPER_RECORDINGS_DIR'
@@ -51,12 +62,66 @@ NOT_COMMITTED = '（尚未送出）'
 # Matched verbatim by an awesome rule (env-config awesome4/rc.lua) that floats the
 # window under the mouse; change both together.
 WINDOW_TITLE = 'WhisperWriter correction'
-# Fixed, so the window manager floats it at this size instead of tiling it.
-POPUP_WIDTH = 640
-POPUP_HEIGHT = 640  # 520 before the read-only "last submitted" box (2026-10-23), 600 before the title strip
+# Fixed, so the window manager floats it at this size instead of tiling it. Lengths are in em
+# of the popup's base font (ui-design.md: sizes are relative, like CSS rem) and converted with
+# theme.px(); the window is never fixed smaller than its content needs (see __init__).
+# History: 640 x 640 px at a 17 px base (2026-10-23 .. rc.3); rc.4 adds the waveform timeline
+# and the shortcut table, so the history list, the boxes and the table were re-measured.
+POPUP_WIDTH_EM = 45
+POPUP_HEIGHT_EM = 38
 TITLE_TEXT = '修正最近的口述'
 TITLE_TOOLTIP = '按住拖曳可以移動視窗'
-BORDER_PX = 2  # the popup's own border (see its stylesheet); the title strip sits inside it
+# The popup's own border (see its stylesheet); the title strip sits inside it. A border width,
+# which CSS gives in px too (Semantic's borders are 1px/2px), so it stays a pixel count.
+BORDER_PX = 2
+# The title strip's padding, the body's margins and spacing, the extra height of a list row and
+# of the boxes, in em (were 7/10, 10/10/10/8, 6, 6 and 14 px at a 17 px base; the row and box
+# extras were trimmed by a pixel each so the popup fits a 1280 x 688 logical screen, i.e.
+# 1920 x 1080 at 150 % with a taskbar).
+TITLE_PADDING_EM = (0.4, 0.6)
+BODY_MARGINS_EM = (0.6, 0.5, 0.6, 0.5)
+BODY_SPACING_EM = 0.35
+ROW_EXTRA_EM = 0.3
+BOX_EXTRA_EM = 0.7
+# The tallest the popup may be, in logical px: the available height of 1920 x 1080 at 150 %
+# scaling minus a 48 px taskbar (1032 / 1.5). Pinned by a test at the offscreen metrics.
+FIT_HEIGHT_PX = 688
+COMMITTED_LINES = 2
+EDIT_LINES = 3
+
+# Colours. TEXT / PAGE_BACKGROUND / SELECTION_BACKGROUND come from the theme. These three are
+# local until the theme carries them (each names its Semantic UI / Fomantic-UI source):
+# - the body behind the white boxes: `.ui.table thead th` background (table.css), the light
+#   grey Semantic uses behind white content;
+BODY_BACKGROUND = '#F9FAFB'
+# - the read-only "last submitted" box: `.ui.secondary.segment` (segment.css);
+READONLY_BACKGROUND = '#F3F4F5'
+READONLY_TEXT = 'rgba(0, 0, 0, 0.6)'
+# - the shortcut table's row divider: `.ui.table tr td { border-top: 1px solid rgba(34,36,38,.1) }`
+#   (table.css), and the light "+" between keycaps: Semantic's @lightTextColor (site.variables).
+TABLE_ROW_BORDER = 'rgba(34, 36, 38, 0.1)'
+LIGHT_TEXT = 'rgba(0, 0, 0, 0.4)'
+# The keycaps: `.ui.small.basic.label` (label.css): white, 1px border, padding .5833em .833em,
+# radius .28571429rem, bold, line-height 1; `small` is font-size .78571429rem (the default
+# label's .85714286rem made the table too tall for a 720 px high screen). The table cells:
+# `.ui.compact.table td` padding .5em .7em; `very basic` drops the outer left/right padding.
+KEYCAP_FONT_EM = 0.78571429
+KEYCAP_PADDING_EM = (0.5833, 0.833)
+CELL_PADDING_EM = (0.5, 0.7)
+
+# Phosphor icons (assets/phosphor/<name>-<weight>.svg). Weight by PHYSICAL size
+# (ui-design.md): Thin from 24 device pixels up, Regular below.
+PHOSPHOR_DIR = ('assets', 'phosphor')
+THIN_MIN_PHYSICAL_PX = 24
+
+MISSING_AUDIO = '找不到這筆錄音的音檔'
+UNREADABLE_AUDIO = '無法讀取這筆錄音的音檔'
+NO_AUDIO_OUTPUT = '無法播放：沒有可用的音訊輸出裝置'
+VERIFY_TEXT = '標註'
+# The waveform is drawn from this many peak levels, resampled to its bar count.
+PEAK_COUNT = 400
+# Ctrl+Space: bare Space must keep typing into the text box.
+PLAY_SHORTCUT = 'Ctrl+Space'
 # Where the popup's last position is kept, in the per-user data dir the app already writes to
 # (%APPDATA%\WhisperWriter, or ~/.config/WhisperWriter without APPDATA).
 POSITION_FILE = 'correction-popup.json'
@@ -277,15 +342,71 @@ def record_weak(wav, draft):
     })
 
 
-def play_wav(wav_path):
-    """Non-blocking playback: pw-play first, aplay as a fallback (as bin/whisper-review)."""
-    for cmd in (['pw-play', wav_path], ['aplay', '-q', wav_path]):
-        try:
-            subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return
-        except FileNotFoundError:
-            continue
-    print('(no pw-play or aplay found; cannot play audio)')
+def phosphor_weight(logical_px, device_pixel_ratio):
+    """'thin' or 'regular' for an icon drawn logical_px wide on a screen of that ratio."""
+    return 'thin' if logical_px * device_pixel_ratio >= THIN_MIN_PHYSICAL_PX else 'regular'
+
+
+def phosphor_icon(name, colour, logical_px, device_pixel_ratio=1.0):
+    """A Phosphor icon in `colour` (a theme token), rendered from its SVG at the physical size.
+
+    The SVGs paint in currentColor, which Qt's renderer treats as black, so the glyph is drawn
+    black and then tinted (SourceIn); that also handles rgba() tokens.
+    """
+    weight = phosphor_weight(logical_px, device_pixel_ratio)
+    path = os.path.join(app_paths.bundle_dir(), *PHOSPHOR_DIR, f'{name}-{weight}.svg')
+    side = max(1, round(logical_px * device_pixel_ratio))
+    pixmap = QPixmap(side, side)
+    pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap)
+    QSvgRenderer(path).render(painter, QRectF(0, 0, side, side))
+    painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+    painter.fillRect(pixmap.rect(), qcolor(colour))
+    painter.end()
+    pixmap.setDevicePixelRatio(device_pixel_ratio)
+    return QIcon(pixmap)
+
+
+def waveform_peaks(samples, count=PEAK_COUNT):
+    """`count` peak levels (0..1) of int16 samples, scaled so the loudest is 1."""
+    if len(samples) == 0:
+        return []
+    levels = np.abs(samples.astype(np.int32))
+    edges = np.linspace(0, len(levels), min(count, len(levels)) + 1).astype(int)
+    peaks = np.maximum.reduceat(levels, edges[:-1])
+    top = int(peaks.max())
+    return (peaks / top).tolist() if top else [0.0] * len(peaks)
+
+
+def popup_hotkey_keys():
+    """The configured open/close hotkey as key names, e.g. ['Win', 'Q'] (the default when the
+    configuration is not loaded or the value does not parse)."""
+    from win_hotkey import DEFAULT_HOTKEY, display_hotkey
+    try:
+        from utils import ConfigManager
+        spec = ConfigManager.get_config_value('correction_popup', 'hotkey')
+    except Exception:       # no ConfigManager (tests, tools): show the default
+        spec = None
+    try:
+        return display_hotkey(spec or DEFAULT_HOTKEY).split('+')
+    except ValueError:
+        return display_hotkey(DEFAULT_HOTKEY).split('+')
+
+
+# The shortcut table, in reading order. A key is its name, or ('icon', <phosphor name>) for the
+# arrow keys (no Unicode arrows standing in for icons). HOTKEY is replaced by the configured
+# open/close hotkey on every open. Keys of a chord are joined by "+"; the keys of the ALTERNATIVES
+# entries are separate choices and stand side by side without one.
+HOTKEY = object()
+SHORTCUTS = (
+    (('Enter',), '貼上修正後的文字'),
+    (('Shift', 'Enter'), '確認，並取代上次貼上的內容'),
+    ((('icon', 'arrow-up'), ('icon', 'arrow-down')), '在清單中選擇上一筆／下一筆'),
+    (('Ctrl', 'Space'), '播放／暫停這筆錄音'),
+    (('Esc',), '關閉視窗'),
+    (HOTKEY, '開啟／關閉這個視窗'),
+)
+ALTERNATIVES = frozenset({2})
 
 
 def position_path():
@@ -370,6 +491,124 @@ class _TitleStrip(QLabel):
             event.accept()
 
 
+class _ShortcutTable(QWidget):
+    """Fomantic `ui very basic compact table` of keyboard shortcuts, two (keys, action) pairs
+    per row, keys drawn as `ui basic label` keycaps joined by a light "+"."""
+
+    def __init__(self, font, columns=2):
+        super().__init__()
+        self.setObjectName('shortcutTable')
+        self._font = font
+        self._columns = columns
+        self._base_px = QFontInfo(font).pixelSize()
+        self._grid = QGridLayout(self)
+        self._grid.setContentsMargins(0, 0, 0, 0)
+        self._grid.setHorizontalSpacing(0)
+        self._grid.setVerticalSpacing(0)
+        self._key_cells = {}      # shortcut index -> its keys cell
+        self._icon_labels = []    # (label, phosphor name, logical px) to re-render per screen
+        self._hotkey = ['Win', 'Q']
+        for index, (keys, text) in enumerate(SHORTCUTS):
+            row, pair = divmod(index, columns)
+            cell = QWidget()
+            self._key_cells[index] = cell
+            QHBoxLayout(cell)
+            self._fill_keys(index)
+            label = QLabel(text)
+            label.setFont(font)
+            label.setObjectName('shortcutAction')
+            self._place(cell, row, pair * 2, first=pair == 0, last=False)
+            self._place(label, row, pair * 2 + 1, first=False, last=pair == columns - 1)
+        for pair in range(columns):
+            self._grid.setColumnStretch(pair * 2 + 1, 1)
+
+    def _place(self, widget, row, column, first, last):
+        v, h = (theme.px(e, self._base_px) for e in CELL_PADDING_EM)
+        # `very basic`: no padding outside the first and last column.
+        widget.setContentsMargins(0 if first else h, v, 0 if last else h, v)
+        self._grid.addWidget(widget, row, column, Qt.AlignVCenter)
+
+    def _keycap(self):
+        cap = QLabel()
+        cap.setObjectName('keycap')
+        size = theme.px(KEYCAP_FONT_EM, self._base_px)
+        v, h = (theme.px(e, size) for e in KEYCAP_PADDING_EM)
+        cap.setStyleSheet(
+            f'QLabel {{ background: {theme.PAGE_BACKGROUND}; color: {theme.TEXT};'
+            f' border: 1px solid {theme.BORDER}; border-radius: {theme.RADIUS_PX}px;'
+            f' font-weight: bold; font-size: {size}px; padding: 0px {h}px; }}')
+        cap.setAlignment(Qt.AlignCenter)
+        # `line-height: 1`: the box is the font size plus the padding, not the font's (taller)
+        # line spacing, which a QLabel would otherwise use.
+        cap.setFixedHeight(size + 2 * v + 2)
+        return cap, size
+
+    def _keys_for(self, index):
+        keys = SHORTCUTS[index][0]
+        return self._hotkey if keys is HOTKEY else keys
+
+    def _fill_keys(self, index):
+        layout = self._key_cells[index].layout()
+        while layout.count():
+            widget = layout.takeAt(0).widget()
+            if widget is not None:
+                widget.setParent(None)   # gone from the cell now, not at deleteLater
+                widget.deleteLater()
+        self._icon_labels = [entry for entry in self._icon_labels
+                             if entry[0].parent() is not self._key_cells[index]]
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(theme.px(0.25, self._base_px))
+        for n, key in enumerate(self._keys_for(index)):
+            if n and index not in ALTERNATIVES:
+                plus = QLabel('+')
+                plus.setFont(self._font)
+                plus.setStyleSheet(f'QLabel {{ color: {LIGHT_TEXT}; }}')
+                layout.addWidget(plus)
+            cap, size = self._keycap()
+            if isinstance(key, tuple):
+                cap.setProperty('key', key[1])
+                self._icon_labels.append((cap, key[1], size))
+                self._render_icon(cap, key[1], size)
+            else:
+                cap.setText(key)
+                cap.setProperty('key', key)
+            layout.addWidget(cap)
+        layout.addStretch(1)
+
+    def _render_icon(self, cap, name, size):
+        ratio = self.devicePixelRatioF() if self.isVisible() else 1.0
+        cap.setPixmap(phosphor_icon(name, theme.TEXT, size, ratio).pixmap(QSize(size, size)))
+
+    def refresh_icons(self):
+        for cap, name, size in self._icon_labels:
+            self._render_icon(cap, name, size)
+
+    def set_hotkey(self, keys):
+        keys = list(keys)
+        if keys != self._hotkey:
+            self._hotkey = keys
+            for index, (spec, _text) in enumerate(SHORTCUTS):
+                if spec is HOTKEY:
+                    self._fill_keys(index)
+
+    def rows(self):
+        """[(key names, action text)] as shown, for tests and tools."""
+        out = []
+        for index, (_keys, text) in enumerate(SHORTCUTS):
+            caps = self._key_cells[index].findChildren(QLabel, 'keycap')
+            out.append(([cap.property('key') for cap in caps], text))
+        return out
+
+    def paintEvent(self, event):
+        # Row dividers: every row but the first has a 1px top border (table.css).
+        painter = QPainter(self)
+        painter.setPen(qcolor(TABLE_ROW_BORDER))
+        for row in range(1, self._grid.rowCount()):
+            y = self._grid.cellRect(row, 0).top()
+            painter.drawLine(0, y, self.width(), y)
+        painter.end()
+
+
 class _TextEdit(QPlainTextEdit):
     """Enter submits, Shift+Enter submits as verified, Ctrl+Enter is the newline.
 
@@ -395,7 +634,8 @@ class CorrectionPopup(QWidget):
     # popup stays free of input simulation and the owner decides how text is inserted.
     paste_requested = Signal(str, object)
 
-    def __init__(self):
+    def __init__(self, player=None):
+        """`player`: an AudioPlayer (tests pass one with a fake output stream)."""
         super().__init__(None)
         # Qt.Dialog rather than Qt.Tool/Popup: a Tool window is the kind a window manager
         # is most willing to leave unfocused, and we need the keyboard. Dialog type plus a
@@ -412,15 +652,25 @@ class CorrectionPopup(QWidget):
         # A plain QWidget paints no stylesheet border or background unless asked to; without
         # this the 2 px border below was never drawn and the title strip sat in a blank gutter.
         self.setAttribute(Qt.WA_StyledBackground, True)
+        # One font for every part of the popup: the list used the small default and was much
+        # harder to read than the box below it (user, 2026-10-23). Every length below is in
+        # em of this font.
+        font = QFont()
+        font.setPointSize(FONT_POINT_SIZE)
+        self._font = font
+        self._base_px = base = QFontInfo(font).pixelSize()
+        title_v, title_h = (theme.px(e, base) for e in TITLE_PADDING_EM)
         self.setStyleSheet(
-            f'#correctionPopup {{ background: #fafafa; border: {BORDER_PX}px solid {theme.PRIMARY}; }}'
-            'QLabel, QListWidget, QPlainTextEdit { color: #212121; background: #ffffff; }'
+            f'#correctionPopup {{ background: {BODY_BACKGROUND};'
+            f' border: {BORDER_PX}px solid {theme.PRIMARY}; }}'
+            f'QLabel, QListWidget, QPlainTextEdit {{ color: {theme.TEXT};'
+            f' background: {theme.PAGE_BACKGROUND}; }}'
             'QLabel { background: transparent; }'
             # The title strip: a Semantic UI primary block with the primary button's text.
             f'#correctionTitle {{ background: {theme.PRIMARY}; color: {theme.BUTTON_TEXT_INVERTED};'
-            ' font-weight: bold; padding: 0px 10px; }')
+            f' font-weight: bold; padding: 0px {title_h}px; }}')
         self.setFocusPolicy(Qt.StrongFocus)
-        self.setFixedSize(POPUP_WIDTH, POPUP_HEIGHT)
+        self.setFixedSize(self.popup_size())
 
         self._entries = []
         # Position bookkeeping. _user_moved is set by a press on the title strip and cleared
@@ -449,12 +699,11 @@ class CorrectionPopup(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(BORDER_PX, BORDER_PX, BORDER_PX, BORDER_PX)
         outer.setSpacing(0)
-        title_font = QFont()
-        title_font.setPointSize(FONT_POINT_SIZE)
+        title_font = QFont(font)
         title_font.setBold(True)
         self.title_strip = _TitleStrip(TITLE_TEXT)
         self.title_strip.setFont(title_font)
-        self.title_strip.setFixedHeight(QFontMetrics(title_font).lineSpacing() + 14)
+        self.title_strip.setFixedHeight(QFontMetrics(title_font).lineSpacing() + 2 * title_v)
         self.title_strip.pressed.connect(self._begin_move)
         self.title_strip.dragged.connect(self._manual_move)
         self.title_strip.released.connect(self._end_manual_move)
@@ -463,17 +712,15 @@ class CorrectionPopup(QWidget):
         outer.addWidget(body, 1)
 
         layout = QVBoxLayout(body)
-        layout.setContentsMargins(10, 10, 10, 8)
-        layout.setSpacing(6)
+        layout.setContentsMargins(*(theme.px(e, base) for e in BODY_MARGINS_EM))
+        layout.setSpacing(theme.px(BODY_SPACING_EM, base))
 
         self.empty_label = QLabel('no recent dictation')
         self.empty_label.setAlignment(Qt.AlignCenter)
+        # Hidden until open_popup finds nothing to list, so the size computed below is that
+        # of the list view, which is the one that has to fit.
+        self.empty_label.setVisible(False)
         layout.addWidget(self.empty_label)
-
-        # One font for the list and the text box: the list used the small default and was
-        # much harder to read than the box below it (user, 2026-10-23).
-        font = QFont()
-        font.setPointSize(FONT_POINT_SIZE)
 
         self.list = QListWidget()
         self.list.setFont(font)
@@ -484,7 +731,7 @@ class CorrectionPopup(QWidget):
         # of them plus its frame. The height used to be estimated as VISIBLE_ROWS * (line + 6)
         # + 6 while the delegate drew rows of its own height, so with more than ten entries a
         # sliver of the 11th row showed under the 10th (rc.2 screenshots, 2026-12-05).
-        self._row_px = line + 6
+        self._row_px = line + theme.px(ROW_EXTRA_EM, base)
         self.list.setUniformItemSizes(True)
         self.list.setSpacing(0)
         # Semantic's selectable row: the row under the pointer is highlighted (ui-design.md).
@@ -492,7 +739,7 @@ class CorrectionPopup(QWidget):
         self.list.setStyleSheet(
             f'QListWidget::item {{ height: {self._row_px}px; padding: 0px; border: none; }}'
             f'QListWidget::item:hover {{ background: {theme.ROW_HOVER}; color: {theme.ROW_HOVER_TEXT}; }}'
-            f'QListWidget::item:selected {{ background: {theme.SELECTION_BACKGROUND}; color: #212121; }}')
+            f'QListWidget::item:selected {{ background: {theme.SELECTION_BACKGROUND}; color: {theme.TEXT}; }}')
         self.list.ensurePolished()   # the frame width comes from the stylesheet
         self.list.setFixedHeight(VISIBLE_ROWS * self._row_px + 2 * self.list.frameWidth())
         layout.addWidget(self.list)
@@ -504,49 +751,112 @@ class CorrectionPopup(QWidget):
         self.committed.setReadOnly(True)
         self.committed.setFocusPolicy(Qt.NoFocus)
         self.committed.setFont(font)
-        self.committed.setFixedHeight(line * 2 + 14)
+        box_extra = theme.px(BOX_EXTRA_EM, base)
+        self.committed.setFixedHeight(line * COMMITTED_LINES + box_extra)
         self.committed.setPlaceholderText(NOT_COMMITTED)
-        self.committed.setStyleSheet('QPlainTextEdit { background: #eef3f8; color: #37474f; }')
+        self.committed.setStyleSheet(
+            f'QPlainTextEdit {{ background: {READONLY_BACKGROUND}; color: {READONLY_TEXT}; }}')
         layout.addWidget(self.committed)
         self._committed = {}
 
         self.edit = _TextEdit()
         self.edit.setFont(font)
-        self.edit.setFixedHeight(96)
+        self.edit.setFixedHeight(line * EDIT_LINES + box_extra)
         # Tab must move focus to the list; the default would insert a tab character.
         self.edit.setTabChangesFocus(True)
         layout.addWidget(self.edit)
 
-        bottom = QHBoxLayout()
-        self.play_button = QPushButton('▶')
-        theme.mark(self.play_button, theme.ICON_VARIANT)  # Semantic's narrower icon padding
-        self.play_button.setFixedWidth(40)
-        # NoFocus so Enter never "presses" it by accident while it holds the focus.
-        self.play_button.setFocusPolicy(Qt.NoFocus)
-        bottom.addWidget(self.play_button)
-        self.verify_button = QPushButton('✓ 標註')
+        # The recording: [play/pause] [waveform = scrubber] [0:03 / 0:12] [標註]. The play
+        # button (inside the timeline) and the label button are NoFocus so Enter never
+        # "presses" them by accident; Ctrl+Space is play/pause from anywhere in the popup.
+        self.player = player if player is not None else AudioPlayer(self)
+        if self.player.parent() is None:
+            self.player.setParent(self)
+        self.timeline = AudioTimeline(QIcon(), QIcon())
+        self.timeline.setFont(font)
+        self.play_button = self.timeline.play_button
+        self.play_button.setToolTip(f'播放／暫停（{PLAY_SHORTCUT}）')
+        self.verify_button = QPushButton(VERIFY_TEXT)
         self.verify_button.setToolTip('只標註，不貼上、不關閉')
-        self.verify_button.setFocusPolicy(Qt.NoFocus)  # same reason as the play button
-        bottom.addWidget(self.verify_button)
-        self.hint = QLabel('Enter 貼上　Shift+Enter 確認並取代上次貼上　Esc 關閉')
-        bottom.addWidget(self.hint, 1)
-        layout.addLayout(bottom)
-        # The bottom row uses the same font as the list and text boxes (user, 2026-10-23);
-        # the default was visibly smaller.
-        for widget in (self.play_button, self.verify_button, self.hint, self.empty_label):
-            widget.setFont(font)
+        self.verify_button.setFocusPolicy(Qt.NoFocus)
+        self.verify_button.setFont(font)
+        # A Semantic button is 1em (its line-height) + 2 x .78571429em tall, the same as the
+        # circular play button; Qt would size it from the font's taller line spacing.
+        self.verify_button.setFixedHeight(self.timeline.diameter())
+        recording = QHBoxLayout()
+        recording.setSpacing(theme.px(0.5, base))
+        recording.addWidget(self.timeline, 1)
+        recording.addWidget(self.verify_button)
+        layout.addLayout(recording)
+
+        # What the keys do: a table instead of the one-line hint (rc.4).
+        self.shortcuts = _ShortcutTable(font)
+        layout.addWidget(self.shortcuts)
+        self.empty_label.setFont(font)
+        self._render_icons()
 
         self.list.currentRowChanged.connect(self._on_row_changed)
         self.list.itemActivated.connect(lambda _item: self.submit())
         self.edit.submitted.connect(self.submit)
         self.edit.verified.connect(lambda: self.submit(verified=True))
         self.verify_button.clicked.connect(self.label_only)
-        self.play_button.clicked.connect(self.play_current)
+        self.timeline.playPauseRequested.connect(self.toggle_playback)
+        self.timeline.seekRequested.connect(self.player.setPosition)
+        self.player.positionChanged.connect(self.timeline.setPosition)
+        self.player.durationChanged.connect(self.timeline.setDuration)
+        self.player.stateChanged.connect(
+            lambda state: self.timeline.setPlaying(state == AudioPlayer.PlayingState))
+        self.player.errorOccurred.connect(self._on_player_error)
+        # Ctrl+Space is caught as a key event wherever the focus is, before the focused widget
+        # sees it: the text box would type a space and the list would toggle its selection.
+        # Not a QShortcut, which only fires while Qt counts the window as active.
+        for widget in (self, self.edit, self.list, self.timeline.waveform):
+            widget.installEventFilter(self)
+        # Tab: text box -> list -> waveform (whose Left/Right seek) -> text box.
+        QWidget.setTabOrder(self.edit, self.list)
+        QWidget.setTabOrder(self.list, self.timeline.waveform)
 
-        # The list's height follows the real font's metrics, which differ between the
-        # offscreen test platform and the user's X fonts; never fix the window smaller
-        # than its content needs, or the bottom row is clipped.
-        self.setFixedSize(POPUP_WIDTH, max(POPUP_HEIGHT, outer.minimumSize().height()))
+        # The content's height follows the real font's metrics, which differ between the
+        # offscreen test platform and the user's X / Windows fonts; never fix the window
+        # smaller than its content needs, or the bottom rows are clipped.
+        self._outer = outer
+        self.setFixedSize(self.popup_size())
+
+    # -- size and icons ----------------------------------------------------------
+
+    def popup_size(self):
+        """The fixed size: POPUP_WIDTH_EM x POPUP_HEIGHT_EM, but never less than the content."""
+        base = self._base_px
+        width, height = theme.px(POPUP_WIDTH_EM, base), theme.px(POPUP_HEIGHT_EM, base)
+        outer = getattr(self, '_outer', None)
+        if outer is not None:
+            minimum = outer.minimumSize()
+            width, height = max(width, minimum.width()), max(height, minimum.height())
+        return QSize(width, height)
+
+    def _render_icons(self):
+        """(Re)render the Phosphor icons for the screen the popup is on (weight by physical
+        size; ui-design.md)."""
+        ratio = self.devicePixelRatioF()
+        size = self.timeline.icon_px()
+        self.timeline.setIcons(
+            phosphor_icon('play', theme.BUTTON_TEXT_INVERTED, size, ratio),
+            phosphor_icon('pause', theme.BUTTON_TEXT_INVERTED, size, ratio))
+        self.verify_button.setIcon(phosphor_icon('check', theme.BUTTON_TEXT, size, ratio))
+        self.verify_button.setIconSize(QSize(size, size))
+        self.shortcuts.refresh_icons()
+
+    def event(self, event):
+        if event.type() == QEvent.DevicePixelRatioChange:
+            self._render_icons()
+        return super().event(event)
+
+    def eventFilter(self, watched, event):
+        if (event.type() == QEvent.KeyPress and event.key() == Qt.Key_Space
+                and event.modifiers() == Qt.ControlModifier):
+            self.toggle_playback()
+            return True
+        return super().eventFilter(watched, event)
 
     # -- keyboard ownership ----------------------------------------------------
 
@@ -564,11 +874,13 @@ class CorrectionPopup(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         self._note_keyboard_state()
+        self._render_icons()    # the screen (and so its pixel ratio) is known only now
 
     def hideEvent(self, event):
         # isVisible() is already False here, so the state computes as "not in use".
         super().hideEvent(event)
         self._note_keyboard_state()
+        self.player.stop()      # a hidden popup never keeps talking
         self._save_timer.stop()
         if self._user_moved:
             self._save_position()
@@ -631,8 +943,9 @@ class CorrectionPopup(QWidget):
         self._entries = read_recent()
         self._empty = not self._entries
         self.empty_label.setVisible(self._empty)
-        for widget in (self.list, self.committed, self.edit, self.play_button, self.verify_button, self.hint):
+        for widget in self._content_widgets():
             widget.setVisible(not self._empty)
+        self.shortcuts.set_hotkey(popup_hotkey_keys())  # it may have changed in Settings
 
         self.list.blockSignals(True)
         self.list.clear()
@@ -739,17 +1052,40 @@ class CorrectionPopup(QWidget):
         if self._empty and self._entries:
             self._empty = False
             self.empty_label.setVisible(False)
-            for widget in (self.list, self.committed, self.edit, self.play_button, self.verify_button, self.hint):
+            for widget in self._content_widgets():
                 widget.setVisible(True)
+
+    def _content_widgets(self):
+        """Everything but the empty-state message."""
+        return (self.list, self.committed, self.edit, self.timeline, self.verify_button,
+                self.shortcuts)
 
     def _on_row_changed(self, row):
         if 0 <= row < len(self._entries):
             # Replaces any edit in progress; switching entries starts that entry afresh.
             self.edit.setPlainText(display_text(self._entries[row][1]))
             self.edit.moveCursor(QTextCursor.End)
-            self.play_button.setEnabled(
-                os.path.exists(os.path.join(recordings_dir(), self._entries[row][0])))
+            self._load_audio(row)
             self._show_committed(row)
+
+    def _load_audio(self, row):
+        """Point the player at row's wav (stopping whatever played) and draw its waveform; a
+        missing or unreadable file shows a message in the timeline instead."""
+        path = os.path.join(recordings_dir(), self._entries[row][0])
+        if not os.path.exists(path):
+            self.player.clearSource()
+            message = MISSING_AUDIO
+        elif not self.player.setSource(path):
+            message = UNREADABLE_AUDIO
+        else:
+            message = ''
+        self.timeline.setPeaks(waveform_peaks(self.player.samples()))
+        self.timeline.setMessage(message)
+
+    def _on_player_error(self, error):
+        print(f'correction popup: {error}')
+        if self.player.source() is not None:    # loaded fine, so the output failed
+            self.timeline.setMessage(NO_AUDIO_OUTPUT)
 
     def _show_committed(self, row):
         """Fill the read-only box with what was last submitted for row (empty shows the
@@ -763,15 +1099,19 @@ class CorrectionPopup(QWidget):
         if self.list.currentRow() == row:
             self._show_committed(row)
 
-    def play_current(self):
-        row = self.list.currentRow()
-        if 0 <= row < len(self._entries):
-            play_wav(os.path.join(recordings_dir(), self._entries[row][0]))
+    def toggle_playback(self):
+        """Play / pause the selected recording (the timeline button and Ctrl+Space)."""
+        if self._empty or not self.play_button.isEnabled():
+            return
+        if self.player.playbackState() == AudioPlayer.PlayingState:
+            self.player.pause()
+        else:
+            self.player.play()
 
     # -- finishing -------------------------------------------------------------
 
     def label_only(self):
-        """The ✓ button: record a strong label for the selected row, but neither paste nor
+        """The 標註 (check) button: record a strong label for the selected row, but neither paste nor
         close — the user may be going through several rows (user, 2026-10-23). Changed
         text is an edit; unchanged text is verified. An emptied box records nothing."""
         row = self.list.currentRow()

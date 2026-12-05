@@ -30,18 +30,35 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 import ui.correction_popup as cp
+from audio_player import AudioPlayer
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
 WAV_NAMES = [f'20261023-1015{i:02d}-123.wav' for i in range(12)]
 
 
-def write_wav(path):
+def write_wav(path, frames=160):
     with wave.open(path, 'wb') as w:
         w.setnchannels(1)
         w.setsampwidth(2)
         w.setframerate(16000)
-        w.writeframes(b'\x00\x00' * 160)
+        w.writeframes(b'\x00\x00' * frames)
+
+
+class FakeStream:
+    """Stands in for sounddevice.RawOutputStream: nothing reaches a sound card."""
+    def __init__(self, samplerate, channels, callback):
+        self.samplerate, self.channels, self.callback = samplerate, channels, callback
+        self.started = self.closed = False
+
+    def start(self):
+        self.started = True
+
+    def stop(self):
+        pass
+
+    def close(self):
+        self.closed = True
 
 
 def make_recordings(tmp, n_lines=12, wavs_for=(10, 11)):
@@ -73,23 +90,27 @@ class PopupCase(unittest.TestCase):
         make_recordings(self.tmp)
         self._orig_active = cp.active_window_id
         cp.active_window_id = lambda: '0xACTIVE'
-        self.played = []
-        self._orig_play = cp.play_wav
-        cp.play_wav = self.played.append
-        self.popup = cp.CorrectionPopup()
+        # Playback never opens a real audio device: the player gets fake output streams.
+        self.streams = []
+        self.player = AudioPlayer(stream_factory=self._fake_stream)
+        self.popup = cp.CorrectionPopup(player=self.player)
         self.pasted = []
         self.popup.paste_requested.connect(lambda text, target: self.pasted.append((text, target)))
 
     def tearDown(self):
         self.popup.close()
         cp.active_window_id = self._orig_active
-        cp.play_wav = self._orig_play
         os.environ.pop(cp.RECORDINGS_DIR_ENV, None)
         if self._orig_appdata is None:
             os.environ.pop('APPDATA', None)
         else:
             os.environ['APPDATA'] = self._orig_appdata
         self._tmp.cleanup()
+
+    def _fake_stream(self, samplerate, channels, callback):
+        stream = FakeStream(samplerate, channels, callback)
+        self.streams.append(stream)
+        return stream
 
     def corrections(self):
         return read_jsonl(os.path.join(self.tmp, 'corrections.jsonl'))
@@ -120,10 +141,11 @@ class PopupCase(unittest.TestCase):
         # Mid-screen: top-left sits POINTER_INSET up-left of the pointer.
         QCursor.setPos(100, 100)
         self.popup.open_popup()
-        # The offscreen test screen is small (800x600), so a tall popup may be clamped up
-        # to stay on it; expect exactly what the clamp should produce.
+        # The offscreen test screen is small (800x600), so the popup may be clamped up and
+        # left to stay on it; expect exactly what the clamp should produce.
+        want_x = max(screen.left(), min(100 - cp.POINTER_INSET, screen.right() - self.popup.width() + 1))
         want_y = max(screen.top(), min(100 - cp.POINTER_INSET, screen.bottom() - self.popup.height() + 1))
-        self.assertEqual((self.popup.x(), self.popup.y()), (100 - cp.POINTER_INSET, want_y))
+        self.assertEqual((self.popup.x(), self.popup.y()), (want_x, want_y))
         self.assertTrue(self.popup.geometry().contains(QCursor.pos()))
         self.popup.close()
         # Bottom-right corner: clamped onto the screen, pointer still inside.
@@ -285,7 +307,7 @@ class PopupCase(unittest.TestCase):
         self.assertTrue(self.popup.list.item(0).text().endswith('句子149'))
         self.assertTrue(self.popup.list.item(99).text().endswith('句子50'))
         # The window does not grow with the list: it scrolls.
-        self.assertEqual(self.popup.height(), max(cp.POPUP_HEIGHT, self.popup.height()))
+        self.assertEqual(self.popup.height(), self.popup.popup_size().height())
         self.assertLess(self.popup.list.height(), self.popup.height())
 
     def test_refresh_when_hidden_does_nothing(self):
@@ -402,9 +424,9 @@ class PopupCase(unittest.TestCase):
         # min == max in WM_NORMAL_HINTS plus dialog type is what keeps awesome from tiling it.
         self.assertTrue(self.popup.windowFlags() & Qt.Dialog == Qt.Dialog)
         self.assertEqual(self.popup.minimumSize(), self.popup.maximumSize())
-        self.assertEqual((self.popup.width(), self.popup.height()), (cp.POPUP_WIDTH, cp.POPUP_HEIGHT))
+        self.assertEqual(self.popup.size(), self.popup.popup_size())
         # ...and the content must actually fit in that fixed size.
-        self.assertLessEqual(self.popup.layout().minimumSize().height(), cp.POPUP_HEIGHT)
+        self.assertLessEqual(self.popup.layout().minimumSize().height(), self.popup.height())
 
     # -- the title strip: the only way to move the frameless popup on Windows ----------
 
@@ -471,14 +493,16 @@ class PopupCase(unittest.TestCase):
         handle.startSystemMove.return_value = True
         with mock.patch.object(self.popup, 'windowHandle', return_value=handle):
             self.press_strip()
-        self.popup.move(37, 41)  # what the window system's move would have done
+        # x + the popup's width stays on the 800 px wide offscreen screen (was 37 when the
+        # popup was 640 px wide; rc.4 made it wider).
+        self.popup.move(17, 41)  # what the window system's move would have done
         self.popup.close()
-        self.assertEqual(cp.load_position(), QPoint(37, 41))
+        self.assertEqual(cp.load_position(), QPoint(17, 41))
         self.assertTrue(os.path.isfile(os.path.join(self.appdata, 'WhisperWriter', cp.POSITION_FILE)))
         from PySide6.QtGui import QCursor
         QCursor.setPos(400, 400)  # the pointer is elsewhere: the saved spot wins
         self.popup.open_popup()
-        self.assertEqual((self.popup.x(), self.popup.y()), (37, 41))
+        self.assertEqual((self.popup.x(), self.popup.y()), (17, 41))
 
     def test_the_position_is_written_shortly_after_the_drag_settles(self):
         self.popup.open_popup()
@@ -583,9 +607,209 @@ class PopupCase(unittest.TestCase):
         self.popup.open_popup()
         self.assertTrue(self.popup.play_button.isEnabled())
         self.popup.play_button.click()
-        self.assertEqual(self.played, [os.path.join(self.tmp, WAV_NAMES[11])])
+        self.assertEqual(self.player.source(), os.path.join(self.tmp, WAV_NAMES[11]))
+        self.assertEqual(self.player.playbackState(), AudioPlayer.PlayingState)
+        self.assertEqual(len(self.streams), 1)
         self.popup.list.setCurrentRow(5)  # no wav on disk for this one
         self.assertFalse(self.popup.play_button.isEnabled())
+
+    # -- playback and the timeline (rc.4) ---------------------------------------
+
+    def playing(self):
+        return self.player.playbackState() == AudioPlayer.PlayingState
+
+    def test_the_button_toggles_play_and_pause_and_shows_which(self):
+        self.popup.open_popup()
+        self.popup.play_button.click()
+        self.assertTrue(self.playing())
+        self.assertTrue(self.popup.timeline.isPlaying())
+        self.popup.play_button.click()
+        self.assertEqual(self.player.playbackState(), AudioPlayer.PausedState)
+        self.assertFalse(self.popup.timeline.isPlaying())
+
+    def test_ctrl_space_toggles_playback_from_the_text_box(self):
+        self.popup.open_popup()
+        self.assertIs(self.popup.focusWidget(), self.popup.edit)
+        QTest.keyClick(self.popup.edit, Qt.Key_Space, Qt.ControlModifier)
+        self.assertTrue(self.playing())
+        QTest.keyClick(self.popup.edit, Qt.Key_Space, Qt.ControlModifier)
+        self.assertFalse(self.playing())
+        self.assertEqual(self.popup.edit.toPlainText(), '測試句子編號11 hello 11')  # nothing typed
+
+    def test_bare_space_types_into_the_text_box_and_does_not_play(self):
+        self.popup.open_popup()
+        QTest.keyClick(self.popup.edit, Qt.Key_Space)
+        self.assertEqual(self.popup.edit.toPlainText(), '測試句子編號11 hello 11 ')
+        self.assertFalse(self.playing())
+        self.assertEqual(self.streams, [])
+
+    def test_changing_the_row_stops_playback_and_loads_that_row(self):
+        self.popup.open_popup()
+        self.popup.play_button.click()
+        self.popup.list.setCurrentRow(1)    # WAV_NAMES[10], also on disk
+        self.assertFalse(self.playing())
+        self.assertTrue(self.streams[0].closed)
+        self.assertEqual(self.player.source(), os.path.join(self.tmp, WAV_NAMES[10]))
+        self.assertTrue(self.popup.play_button.isEnabled())
+
+    def test_hiding_the_popup_stops_playback(self):
+        self.popup.open_popup()
+        self.popup.play_button.click()
+        QTest.keyClick(self.popup.edit, Qt.Key_Escape)
+        self.assertFalse(self.popup.isVisible())
+        self.assertFalse(self.playing())
+        self.assertTrue(self.streams[0].closed)
+
+    def test_a_missing_wav_says_so_in_the_popup(self):
+        self.popup.open_popup()
+        self.popup.list.setCurrentRow(5)
+        self.assertEqual(self.popup.timeline.message(), cp.MISSING_AUDIO)
+        self.assertTrue(self.popup.timeline.message_label.isVisible())
+        QTest.keyClick(self.popup.edit, Qt.Key_Space, Qt.ControlModifier)
+        self.assertEqual(self.streams, [])
+        self.popup.list.setCurrentRow(0)
+        self.assertEqual(self.popup.timeline.message(), '')
+
+    def test_an_unreadable_wav_says_so_in_the_popup(self):
+        with open(os.path.join(self.tmp, WAV_NAMES[11]), 'wb') as f:
+            f.write(b'garbage, not RIFF')
+        self.popup.open_popup()
+        self.assertEqual(self.popup.timeline.message(), cp.UNREADABLE_AUDIO)
+        self.assertFalse(self.popup.play_button.isEnabled())
+
+    def test_an_audio_output_that_fails_says_so(self):
+        def broken(samplerate, channels, callback):
+            raise OSError('PortAudio library not found')
+        self.player.stream_factory = broken
+        self.popup.open_popup()
+        self.popup.play_button.click()
+        self.assertEqual(self.popup.timeline.message(), cp.NO_AUDIO_OUTPUT)
+
+    def test_timeline_shows_the_length_and_seeking_moves_the_player(self):
+        write_wav(os.path.join(self.tmp, WAV_NAMES[11]), frames=16000 * 12 + 8000)  # 12.5 s
+        self.popup.open_popup()
+        self.assertEqual(self.popup.timeline.time_label.text(), '0:00 / 0:12')
+        self.popup.timeline.waveform.seekRequested.emit(3400)
+        self.assertEqual(self.player.position(), 3400)
+        self.assertEqual(self.popup.timeline.time_label.text(), '0:03 / 0:12')
+
+    def test_arrow_keys_seek_only_when_the_waveform_has_focus(self):
+        write_wav(os.path.join(self.tmp, WAV_NAMES[11]), frames=16000 * 5)
+        self.popup.open_popup()
+        QTest.keyClick(self.popup.edit, Qt.Key_Right)       # the text box: moves the caret
+        self.assertEqual(self.player.position(), 0)
+        wave_widget = self.popup.timeline.waveform
+        QTest.keyClick(wave_widget, Qt.Key_Right)
+        QTest.keyClick(wave_widget, Qt.Key_Right)
+        QTest.keyClick(wave_widget, Qt.Key_Left)
+        self.assertEqual(self.player.position(), 1000)
+
+    def test_tab_reaches_the_waveform(self):
+        self.popup.open_popup()
+        chain, widget = [], self.popup.edit
+        for _ in range(50):
+            widget = widget.nextInFocusChain()
+            if widget is self.popup.edit:
+                break
+            # the popup itself takes focus too (the empty state's "any key closes")
+            if widget.focusPolicy() & Qt.TabFocus and widget.isVisible() and widget is not self.popup:
+                chain.append(widget)
+        self.assertEqual(chain, [self.popup.list, self.popup.timeline.waveform])
+
+    def test_waveform_is_drawn_from_the_wav(self):
+        import struct
+        loud = [0] * 8000 + [20000] * 8000      # silence, then loud
+        with wave.open(os.path.join(self.tmp, WAV_NAMES[11]), 'wb') as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(16000)
+            w.writeframes(struct.pack(f'<{len(loud)}h', *loud))
+        self.popup.open_popup()
+        peaks = self.popup.timeline.waveform._peaks
+        self.assertEqual(len(peaks), cp.PEAK_COUNT)
+        self.assertEqual((peaks[0], peaks[-1]), (0.0, 1.0))
+
+    # -- icons, shortcut table, size (rc.4) ---------------------------------------
+
+    def test_buttons_use_phosphor_icons_not_glyphs(self):
+        self.popup.open_popup()
+        self.assertEqual(self.popup.play_button.text(), '')
+        self.assertFalse(self.popup.play_button.icon().isNull())
+        self.assertEqual(self.popup.verify_button.text(), cp.VERIFY_TEXT)
+        self.assertFalse(self.popup.verify_button.icon().isNull())
+        with open(cp.__file__, encoding='utf-8') as f:
+            source = f.read()
+        for glyph in ('▶', '✓', '↑', '↓'):
+            self.assertNotIn(glyph, source)
+
+    def test_icon_weight_follows_the_physical_size(self):
+        self.assertEqual(cp.phosphor_weight(17, 1.0), 'regular')
+        self.assertEqual(cp.phosphor_weight(17, 1.5), 'thin')     # 25.5 device px
+        self.assertEqual(cp.phosphor_weight(20, 1.0), 'regular')
+        self.assertEqual(cp.phosphor_weight(24, 1.0), 'thin')
+        for name in ('play', 'pause', 'check', 'arrow-up', 'arrow-down'):
+            for weight in ('regular', 'thin'):
+                path = os.path.join(REPO, 'assets', 'phosphor', f'{name}-{weight}.svg')
+                self.assertTrue(os.path.isfile(path), path)
+
+    def test_play_icon_is_white_on_the_primary_button(self):
+        icon = cp.phosphor_icon('play', cp.theme.BUTTON_TEXT_INVERTED, 64)
+        image = icon.pixmap(64, 64).toImage()
+        opaque = [image.pixelColor(x, y) for x in range(64) for y in range(64)
+                  if image.pixelColor(x, y).alpha() == 255]
+        self.assertTrue(opaque, 'control: the SVG rendered something')
+        self.assertEqual({c.name() for c in opaque}, {'#ffffff'})
+
+    def test_shortcut_table_lists_the_keys(self):
+        self.popup.open_popup()
+        rows = self.popup.shortcuts.rows()
+        self.assertEqual(rows, [
+            (['Enter'], '貼上修正後的文字'),
+            (['Shift', 'Enter'], '確認，並取代上次貼上的內容'),
+            (['arrow-up', 'arrow-down'], '在清單中選擇上一筆／下一筆'),
+            (['Ctrl', 'Space'], '播放／暫停這筆錄音'),
+            (['Esc'], '關閉視窗'),
+            (['Win', 'Q'], '開啟／關閉這個視窗'),
+        ])
+        self.assertTrue(self.popup.shortcuts.isVisible())
+        # a chord is joined by "+"; the arrow keys are alternatives and are not
+        cells = self.popup.shortcuts._key_cells
+        joiners = {i: [w.text() for w in cells[i].findChildren(cp.QLabel) if w.text() == '+']
+                   for i in cells}
+        self.assertEqual((joiners[1], joiners[2], joiners[5]), (['+'], [], ['+']))
+
+    def test_shortcut_table_shows_the_configured_hotkey(self):
+        from utils import ConfigManager
+        with mock.patch.object(ConfigManager, 'get_config_value', return_value='ctrl+alt+f9'):
+            self.popup.open_popup()
+        self.assertEqual(self.popup.shortcuts.rows()[-1][0], ['Ctrl', 'Alt', 'F9'])
+        self.popup.close()
+        with mock.patch.object(ConfigManager, 'get_config_value', return_value='not a hotkey'):
+            self.popup.open_popup()
+        self.assertEqual(self.popup.shortcuts.rows()[-1][0], ['Win', 'Q'])
+
+    def test_everything_fits_a_150_percent_1080p_screen(self):
+        self.popup.open_popup()
+        self.assertLessEqual(self.popup.height(), cp.FIT_HEIGHT_PX)
+        self.assertLessEqual(self.popup.width(), 1280)
+        self.assertLessEqual(self.popup.layout().minimumSize().height(), self.popup.height())
+        bottom = self.popup.shortcuts.mapTo(self.popup, QPoint(0, self.popup.shortcuts.height()))
+        self.assertLessEqual(bottom.y(), self.popup.height() - cp.BORDER_PX)
+        self.assertEqual(self.popup.list.viewport().height(), cp.VISIBLE_ROWS * self.popup._row_px)
+
+    def test_no_literal_pixel_sizes(self):
+        import re
+        with open(cp.__file__, encoding='utf-8') as f:
+            source = f.read()
+        self.assertIn('setFixedHeight(', source)    # control: the pattern's call is used
+        # A literal non-zero length; 0 is unit-less (as in CSS) and stays allowed.
+        self.assertEqual(
+            re.findall(r'(?:setFixed\w*|resize|setContentsMargins|setSpacing)\(\s*[1-9]', source), [])
+        # Colours: a hex literal only in a module-level token (NAME = '#RRGGBB'), never inline.
+        hex_lines = [line for line in source.split('\n') if re.search(r"'#[0-9a-fA-F]{6}'", line)]
+        self.assertTrue(hex_lines, 'control: the local tokens are found')
+        for line in hex_lines:
+            self.assertRegex(line, r"^[A-Z_]+ = '#[0-9a-fA-F]{6}'$")
 
     def test_explicit_prev_overrides_active_window(self):
         self.popup.open_popup('0xTRAY')
