@@ -36,6 +36,15 @@ file when a new rule is agreed rather than deciding case by case.
 | an **ordered list** stored as a delimited string (e.g. hotwords) | **list editor**: one item per row, add (Enter), delete (×), **drag to reorder**; show the item count; the stored format must not change |
 | `int` / `float` | **number input** (`QSpinBox` / `QDoubleSpinBox`) with an explicit range and step that fit the real use — never a plain line edit |
 | file / directory path | line edit + Browse button |
+| a **hotkey** (activation key, correction-popup hotkey) | **key capture**: a 「錄製」 button that records the next key/chord — never ask the user to type key names |
+
+**Key capture** uses the app's own key-listener backend (so names match the config format exactly:
+`ctrl_right`, `alt_gr`, `f13`, `scroll_lock`, `ctrl+shift+space`), not Qt's key-sequence widget
+(which cannot tell left from right modifiers or name F13). Show the live chord while keys are held;
+**finish when all keys are released and keep the largest set held at once** (so a lone right Ctrl,
+a pedal's F13 and Ctrl+Shift+Space are all capturable). Suspend the live hotkeys while capturing.
+Settings that accept several alternatives (comma-separated) use the shared list editor, one
+captured chord per row.
 
 **List editors are ONE shared, reusable component** (one module under `src/ui/`), configured per
 setting rather than copied: a plain ordered list (hotwords), a plain set-like list (opencc_keep),
