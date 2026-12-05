@@ -8,7 +8,7 @@ Widgets opt into variants and states with dynamic properties (the names below), 
 helpers in this package set for you.
 """
 from .tokens import (
-    BORDER, BORDER_HOVER, BORDER_SEGMENT, BUTTON_ACTIVE, BUTTON_BACKGROUND, BUTTON_EDGE,
+    BASIC_LABEL_BACKGROUND, BASIC_LABEL_BORDER, BASIC_LABEL_TEXT, LABEL_PADDING_EM, BORDER, BORDER_HOVER, BORDER_SEGMENT, BUTTON_ACTIVE, BUTTON_BACKGROUND, BUTTON_EDGE,
     BUTTON_EDGE_PX, BUTTON_HOVER, BUTTON_PADDING_EM, BUTTON_TEXT, BUTTON_TEXT_ACTIVE,
     BUTTON_TEXT_HOVER, BUTTON_TEXT_INVERTED, CHECKBOX_BOX_PX, CHECKBOX_LABEL_GAP_EM,
     CHECKBOX_RADIUS_PX, DISABLED_TEXT, DROPDOWN_ITEM_DIVIDER, DROPDOWN_ITEM_PADDING_REM,
@@ -256,6 +256,39 @@ QLabel[{ROLE}="input-label"][{ERROR}="true"] {{
     border-color: {LABEL_ERROR_BORDER};
 }}
 QLabel[{ROLE}="input-label"]:disabled {{ color: {DISABLED_TEXT}; }}
+
+/* --- label.css: .ui.label chips and .ui.basic.label keycaps (ChipEditor) ------------- */
+QFrame[{ROLE}="chip"] {{
+    background: {LABEL_BACKGROUND};
+    border: 1px solid transparent;
+    border-radius: {RADIUS_PX}px;
+    padding: {pad(LABEL_PADDING_EM)};
+}}
+QFrame[{ROLE}="keycap"] {{
+    background: {BASIC_LABEL_BACKGROUND};
+    border: 1px solid {BASIC_LABEL_BORDER};
+    border-bottom: {edge}px solid {BASIC_LABEL_BORDER};
+    border-radius: {RADIUS_PX}px;
+    padding: {pad(LABEL_PADDING_EM)};
+}}
+QFrame[{ROLE}="chip"]:focus, QFrame[{ROLE}="keycap"]:focus {{ border-color: {FOCUS_DROPDOWN}; }}
+QFrame[{ROLE}="chip"][{ERROR}="true"], QFrame[{ROLE}="keycap"][{ERROR}="true"] {{
+    background: {LABEL_ERROR_BACKGROUND};
+    border-color: {LABEL_ERROR_BORDER};
+}}
+QLabel[{ROLE}="chip-text"] {{
+    background: transparent;
+    color: {LABEL_TEXT};
+    font-weight: bold;
+}}
+QFrame[{ROLE}="keycap"] QLabel[{ROLE}="chip-text"] {{ color: {BASIC_LABEL_TEXT}; }}
+QFrame[{ERROR}="true"] QLabel[{ROLE}="chip-text"] {{ color: {LABEL_ERROR_TEXT}; }}
+QLabel[{ROLE}="chip-text"]:disabled {{ color: {DISABLED_TEXT}; }}
+QPushButton[{ROLE}="chip-delete"] {{
+    background: transparent;
+    border: none;
+    padding: 0px;
+}}
 
 /* --- form.css: .ui.form .field > label; table.css selectable row hover --------------- */
 QWidget[{ROLE}="field"]:hover {{

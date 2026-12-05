@@ -8,6 +8,7 @@ component list and their Semantic UI counterparts.
 """
 from .app import ThemeHelpers, install_theme_helpers, remove_theme_helpers, theme_helpers
 from .button_group import ButtonGroup
+from .chip_editor import Chip, ChipEditor
 from .form import Field, FocusFade, PromptLabel, has_error_state, popup_text, set_error_state
 from .inputs import DecimalInput, Dropdown, NumberInput, TextArea
 from .labeled_input import LabeledInput, number_with_unit
@@ -17,7 +18,7 @@ from .stylesheet import build_stylesheet
 from .toggle import Toggle, paint_toggle
 
 __all__ = [
-    'ButtonGroup', 'Column', 'DecimalInput', 'Dropdown', 'Field', 'FocusFade', 'LabeledInput',
+    'ButtonGroup', 'Chip', 'ChipEditor', 'Column', 'DecimalInput', 'Dropdown', 'Field', 'FocusFade', 'LabeledInput',
     'ListEditor', 'number_with_unit',
     'NumberInput', 'PromptLabel', 'ScrollbarFade', 'TEXT', 'TOGGLE', 'TextArea', 'ThemeHelpers',
     'Toggle', 'build_stylesheet', 'has_error_state', 'install_theme_helpers', 'paint_toggle',

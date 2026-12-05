@@ -155,6 +155,10 @@ BASIC_LABEL_BACKGROUND = '#FFFFFF'
 BASIC_LABEL_BORDER = 'rgba(34, 36, 38, 0.15)'
 BASIC_LABEL_TEXT = TEXT
 LABEL_GAP_EM = 0.14285714                # .ui.label { margin: 0 .14285714em }
+LABELS_GAP_EM = 0.5                      # .ui.labels > .label { margin: 0 .5em .5em 0 }
+LABEL_DELETE_FONT_EM = 0.92857143        # .ui.label > .delete.icon { font-size }
+LABEL_DELETE_OPACITY = 0.5               # ... opacity .5; :hover opacity 1
+LABEL_DELETE_GAP_EM = 0.5                # .ui.label:not(.icon) > .delete.icon { margin-left }
 
 # -- progress.css: .ui.progress (default size) ---------------------------------------------------
 PROGRESS_TRACK = 'rgba(0, 0, 0, 0.1)'
