@@ -1,0 +1,69 @@
+---
+paths:
+  - "src/ui/**"
+  - "src/main.py"
+  - "src/update_ui.py"
+  - "src/evalset/ui.py"
+  - "tests/test_theme.py"
+  - "tests/test_settings*.py"
+  - "tests/test_window_lifecycle.py"
+---
+
+# UI design rules (WhisperWriter, PySide6 / Qt 6)
+
+Every window follows **Semantic UI 2.5.0** through one theme: `src/ui/theme.py` (tokens + QSS,
+values and their sources in `docs/ui-theme.md`). Agreed with the user on 2026-12-05; extend this
+file when a new rule is agreed rather than deciding case by case.
+
+## Look
+
+- **No hard-coded colours, radii, paddings or font sizes in widgets.** Use the tokens in
+  `src/ui/theme.py` (e.g. `PRIMARY`, `BUTTON_BACKGROUND`, `SELECTION_BACKGROUND`) and the single
+  base font `BASE_FONT_PT` (13 pt). A value Semantic UI defines is taken from its CSS, not invented;
+  record any new token and its source in `docs/ui-theme.md`.
+- Buttons: Semantic button (borderless, darker bottom edge). The main action of a dialog is
+  **primary**; neutral actions use the default grey.
+
+## Choosing the input widget (by the setting's type and options)
+
+| Setting | Widget |
+|---|---|
+| `bool` | Semantic checkbox |
+| `str` with **fewer than 4** fixed options | **radio buttons** (Semantic radio), laid out in one row |
+| `str` with 4 or more fixed options | dropdown (`QComboBox`, not editable) |
+| `str` with suggested values but free input allowed | **editable** dropdown |
+| `str` that may hold long or multi-line text (prompts, notes) | **textarea** (`QPlainTextEdit`, Semantic form textarea) |
+| an **ordered list** stored as a delimited string (e.g. hotwords) | **list editor**: one item per row, add (Enter), delete (×), **drag to reorder**; show the item count; the stored format must not change |
+| `int` / `float` | **number input** (`QSpinBox` / `QDoubleSpinBox`) with an explicit range and step that fit the real use — never a plain line edit |
+| file / directory path | line edit + Browse button |
+
+Apply these as **rules in code** (driven by the schema type and option count), not by naming
+individual fields, so new settings pick them up automatically. Option labels show the raw stored
+value — translating them is i18n, deferred by the user.
+
+## Help text
+
+- **No "?" / info buttons and no modal help dialogs.** Show the schema `description` as a tooltip
+  (styled like Semantic popup: white, thin border, radius, max width, word-wrapped) on **both the
+  label and the input**; labels that have help get the WhatsThis cursor.
+- Help must be true for every mode the field is visible in (e.g. a CPU-thread setting explains
+  what it still affects when the GPU is on).
+
+## Windows and layout
+
+- Closing a window never quits the app; only the tray **Exit** does
+  (`app.setQuitOnLastWindowClosed(False)`).
+- Regular windows (settings, dialogs) use the **native frame**: movable, resizable, minimisable.
+  A frameless window (status, correction popup) must offer a **drag strip** that calls
+  `windowHandle().startSystemMove()`, and should remember its position, clamped to the current
+  screen.
+- Size windows against `QScreen.availableGeometry()` so they fit at 125–150 % Windows scaling; put
+  long content in a `QScrollArea` so the bottom buttons stay visible.
+- Keyboard: Esc closes dialogs; a dialog with unsaved changes asks before discarding, a clean one
+  closes silently.
+
+## Verify
+
+Offscreen screenshots (`QT_QPA_PLATFORM=offscreen`, `QWidget.grab()`, synthetic data — never the real
+`recordings/`) before and after any visual change, plus a test that pins the rule being added (e.g.
+widget type chosen for a schema type, base font used, window fits 1280×720).
