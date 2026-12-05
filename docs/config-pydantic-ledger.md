@@ -103,3 +103,12 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - implementation: a `mode='before'` field validator maps a bool to 'on' / 'off' for validation; the stored value stays the boolean.
 - green: `Ran 593 tests in 57.860s / OK`
 - REFACTOR: skipped, one validator.
+
+## A9 — (appended) a bad value in a not-applicable setting is a warning and is kept
+- Needs the applicability function (group C); worked after C, see the A9 row there.
+
+## B1 — int/float ranges reject out-of-range values
+- test: `B1Ranges.test_every_number_rejects_values_outside_its_yaml_range` — for each numeric YAML entry: min and max accepted, min−δ and max+δ rejected.
+- red: first run failed on the test's own control, `AssertionError: 7 != 8` (my hand count was wrong: 2 float + 5 int = 7); corrected. The range itself was already implemented in K2 (ge/le), so after that it is a characterization: mutation check with the `threads` constraints removed gives `AssertionError: unexpectedly None : model_options.whispercpp.threads`.
+- green: `Ran 594 tests in 55.662s / OK`
+- REFACTOR: skipped, no code changed.

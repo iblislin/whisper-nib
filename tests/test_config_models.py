@@ -296,6 +296,23 @@ class A8UnquotedOnOff(FacadeCase):
         self.assertIs(cm.get_config_value('model_options', 'whispercpp', 'flash_attn'), True)
 
 
+class B1Ranges(unittest.TestCase):
+    def test_every_number_rejects_values_outside_its_yaml_range(self):
+        from config_models import field_error
+        numbers = {p: e for p, e in rc3_entries().items() if e['type'] in ('int', 'float')}
+        self.assertEqual(len(numbers), 7)   # control (hand count): 2 float + 5 int
+        for path, e in numbers.items():
+            keys = path.split('.')
+            delta = 1 if e['type'] == 'int' else 0.001
+            self.assertIsNone(field_error(keys, e['min']), path)
+            self.assertIsNone(field_error(keys, e['max']), path)
+            self.assertIsNotNone(field_error(keys, e['min'] - delta), path)
+            self.assertIsNotNone(field_error(keys, e['max'] + delta), path)
+        # spelled out for two of them
+        self.assertIsNotNone(field_error(['model_options', 'common', 'temperature'], 1.5))
+        self.assertIsNotNone(field_error(['model_options', 'whispercpp', 'threads'], 65))
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))
