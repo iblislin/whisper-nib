@@ -1,0 +1,55 @@
+# Deployment artefacts (draft for 0.3.0)
+
+Status: draft, 2026-12-05. Design only; implementation is planned to start with next week's quota.
+
+## What we ship
+
+| Artefact | For | Notes |
+|---|---|---|
+| **Container images** `whisper-server:<ver>-cuda`, `whisper-server:<ver>-vulkan` | everyone | one front, two backends (see `DESIGN.md`); multi-stage build, non-root user, no weights or keys inside |
+| **Docker Compose** file (`deploy/compose/`) | a single host | the replacement for `serve.sh` |
+| **Helm chart** (`deploy/helm/whisper-server/`) | Kubernetes | the de-facto packaging for third-party apps on Kubernetes |
+| Plain manifests rendered from the chart (`helm template`) | Kustomize / GitOps users | generated in CI, never hand-edited, so they cannot drift |
+
+Kubernetes options considered: **Helm** (templated, versioned, values per environment — the most
+common way to distribute an app), **Kustomize** (built into `kubectl`, overlays without templating
+— good for in-house config, weaker for distributing a parameterised app), plain YAML (no
+parameters). An Operator is out of scope (no lifecycle logic that needs one). Helm is the primary
+artefact; Kustomize users get the rendered manifests.
+
+## GPU access per target
+
+| Target | CUDA image | Vulkan image |
+|---|---|---|
+| Compose | `deploy.resources.reservations.devices` (driver `nvidia`, count/ids) | `devices: ["/dev/dri:/dev/dri"]` + render group |
+| Kubernetes | NVIDIA device plugin / GPU Operator → `resources.limits: nvidia.com/gpu: 1` | AMD device plugin `amd.com/gpu`, Intel `gpu.intel.com/i915` |
+| Old hosts (nvidia-container-cli 1.2.0, e.g. gpu-host) | local build with the `nvlibs/` workaround only — never in a published image | — |
+
+## Chart / Compose parameters
+
+Same names in both, mirroring the server's configuration:
+
+- `image.variant`: `cuda` | `vulkan`; `image.repository`, `image.tag`
+- `model`: id / path; `modelCache`: persistent volume (Compose: named volume; Helm: PVC) so weights
+  download once
+- `apiKey.existingSecret` (Helm) / key file mount (Compose) — never a plain value in values.yaml
+- limits from `DESIGN-accounts.md` (`maxConcurrentDecodes`, `queueMax`, `maxUploadBytes`, …)
+- `replicas`: one per GPU (one decode per GPU); scheduling by GPU resource, not CPU
+- probes: liveness and readiness on `/health` (readiness false while the model loads)
+- `service` (ClusterIP default), optional `ingress` with TLS, optional `ServiceMonitor` for
+  `/metrics`
+- 0.4.0: the account service as a second Deployment (sub-chart / second Compose service)
+
+## Registry and supply chain
+
+- Base images and packages pulled through the internal mirrors (Harbor proxy, pip mirror) per
+  the maintainer's own mirror policy; published images go to the internal Harbor (and
+  optionally GHCR, private).
+- Pin base images by digest; images built in CI only; SBOM + licence notices (NVIDIA runtime
+  wheels, ffmpeg if still present) inside the image under `/licenses`.
+
+## Verification
+
+- CI: `docker compose config` + a CPU-only smoke start with a tiny model; `helm lint` + `helm
+  template` + kubeconform schema validation; the contract test suite against the started server.
+- GPU smoke tests run on a real GPU host by hand (shared hosts: GPU 1 only, never disturb others).
