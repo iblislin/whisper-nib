@@ -37,7 +37,7 @@ a standard API call) count as noise.
 
 | Upstream lines / total | File | Mainly by | Plan |
 |---:|---|---|---|
-| 950 / 1101 (86 %) | `src/key_listener.py` | Dariox | rewrite (input backends: evdev, pynput, Windows) |
+| ~~950 / 1101~~ → 147 / 651 boilerplate | `src/key_listener.py` | — | **DONE 2026-12-06** clean-room rewrite (77e2414), Apache-2.0; hits are blank lines, docstring quotes, imports, interface-fixed def/class names, syntax-only lines and single library/interface calls; longest identical run 4 lines (set add/discard, device close loop) — reviewed |
 | 188 / 188 (100 %) | `README.md` | Sav Bell | rewrite (fork README) |
 | 181 / 187 (97 %) | `src/result_thread.py` | Dariox, Sav Bell | rewrite (recording loop, VAD) |
 | 178 / 633 (28 %) | `src/main.py` | Sav Bell, Dariox | rc.4 wave 3 (merged window) removes most; finish after |
