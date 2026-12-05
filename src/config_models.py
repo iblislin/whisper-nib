@@ -311,7 +311,8 @@ class Common(Section):
 
 
 class Api(Section):
-    model: str = Field('whisper-1', json_schema_extra=ui(
+    # Optional: the settings window stores an emptied editable dropdown as null.
+    model: Optional[str] = Field('whisper-1', json_schema_extra=ui(
         suggestions=['whisper-1', 'gpt-4o-transcribe', 'gpt-4o-mini-transcribe']),
         description=(
             'The model to use for transcription: one of the suggestions for the OpenAI API, or any'

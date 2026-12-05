@@ -152,3 +152,10 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - implementation: `Optional[Union[str, int]]`; strict mode keeps a bool out. K2 still sees `type: str`.
 - green: `Ran 603 tests in 55.769s / OK`
 - REFACTOR: skipped, one annotation.
+
+## B8 — (appended) what the rc.3 window stores without an error is accepted: emptied api.model → null
+- test: `B8WhatTheRc3WindowStores.test_an_emptied_api_model_is_stored_as_null_and_accepted`
+- red: `AssertionError: 'Input should be a valid string' is not None` (predicted)
+- implementation: `api.model` is `Optional[str]` (default unchanged). The other settings the window can store as null are already `Optional` or show an error when empty (base_url, both hotkeys); the window-wide sweep is I2/I3.
+- green: `Ran 604 tests in 57.188s / OK`
+- REFACTOR: skipped, one annotation.

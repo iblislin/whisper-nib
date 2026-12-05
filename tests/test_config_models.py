@@ -411,6 +411,15 @@ class B7SoundDevice(unittest.TestCase):
             self.assertIsNotNone(field_error(keys, value), repr(value))
 
 
+class B8WhatTheRc3WindowStores(unittest.TestCase):
+    def test_an_emptied_api_model_is_stored_as_null_and_accepted(self):
+        # rc.3: Setting.value() of an editable dropdown is `w.value() or None`, and the window
+        # shows no error for an empty api.model.
+        from config_models import field_error
+        self.assertIsNone(field_error(['model_options', 'api', 'model'], None))
+        self.assertIsNone(field_error(['model_options', 'api', 'model'], 'my-endpoint-model'))
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))
