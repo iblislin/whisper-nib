@@ -37,7 +37,19 @@ class Host:
     reload_backend = main.WhisperWriterApp.reload_backend
     reload_backend_if_pending = main.WhisperWriterApp.reload_backend_if_pending
     rebuild_backend = main.WhisperWriterApp.rebuild_backend
+    _build_engine = main.WhisperWriterApp._build_engine
+    _engine_rebuilt = main.WhisperWriterApp._engine_rebuilt
+    _show_reloading = main.WhisperWriterApp._show_reloading
     start_result_thread = main.WhisperWriterApp.start_result_thread
+
+    def _run_off_gui(self, work, done):
+        """The worker thread and the queued signal are tests/test_status_wiring.py's subject;
+        here the job runs where it was asked, so the dispatch can be asserted line by line."""
+        try:
+            result, error = work(), None
+        except Exception as exc:
+            result, error = None, exc
+        done(result, error)
 
     def __init__(self):
         self.key_listener = mock.Mock()
@@ -50,8 +62,10 @@ class Host:
         self.result_thread = None
         self.rec_indicator = None
         self.update_tray_status = mock.Mock()
+        self.note_status = mock.Mock()
         self.on_transcription_complete = mock.Mock()
         self._backend_reload_pending = False
+        self._backend_reloading = False
 
 
 class Base(unittest.TestCase):
@@ -94,7 +108,7 @@ class Dispatch(Base):
         self.host.on_settings_applied('live', ['recording_options.activation_key'])
         self.host.key_listener.update_activation_keys.assert_called_once_with()
 
-    def test_the_header_shows_the_new_keys(self):
+    def test_the_status_page_shows_the_new_keys(self):
         self.host.on_settings_applied('live', ['recording_options.activation_key'])
         self.host.settings_window.show_activation_keys.assert_called_once_with()
 

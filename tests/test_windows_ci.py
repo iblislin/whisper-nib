@@ -176,6 +176,25 @@ class Licences(unittest.TestCase):
         for gone in ("'ui.main_window'", "'ui.base_window'"):
             self.assertFalse(gone in spec, f'{gone} is still in the spec')
 
+    def test_spec_imports_the_rc5_status_modules(self):
+        # rc.5 items 16 and 21: the vertical tabs, the table, the status page, the resource
+        # measurements and psutil (imported inside functions, so import discovery may miss it)
+        with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'), encoding='utf-8') as f:
+            spec = f.read()
+        for name in ("'ui.status_page'", "'resources'", "'psutil'", "'semantic_qt.vertical_tabs'",
+                     "'semantic_qt.table'"):
+            self.assertTrue(name in spec, f'{name} missing from the spec')
+
+    def test_psutil_is_locked_with_hashes_for_the_msi(self):
+        with open(os.path.join(REPO, 'packaging', 'windows', 'requirements.txt'), encoding='utf-8') as f:
+            lock = f.read()
+        import re
+        block = re.search(r'^psutil==[\d.]+ \\\n((?:    --hash=sha256:[0-9a-f]{64} \\\n)+    --hash=sha256:[0-9a-f]{64}\n)',
+                          lock, re.M)
+        self.assertIsNotNone(block, 'psutil is not locked with hashes')
+        with open(os.path.join(REPO, 'packaging', 'windows', 'requirements.in'), encoding='utf-8') as f:
+            self.assertIn('psutil==', f.read())
+
     def test_spec_bundles_the_translations(self):
         # rc.4 wave F: our .qm files and Qt's own qtbase_zh_TW.qm (standard texts of Qt's
         # widgets) go to <bundle>/translations, where src/i18n.py looks

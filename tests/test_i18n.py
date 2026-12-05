@@ -165,21 +165,21 @@ class D_RenderedLanguage(unittest.TestCase):
         from PySide6.QtWidgets import QPushButton
         tabs = [w.tabs.tabText(i) for i in range(w.tabs.count())]
         buttons = {b.objectName(): b.text() for b in w.findChildren(QPushButton) if b.objectName()}
-        return tabs, buttons, w.header.state_text()
+        return tabs, buttons, w.tabs.headers()[0].text()
 
     def test_zh_tw(self):
         tabs, buttons, state = self.texts(self.build('zh_TW'))
-        self.assertEqual(tabs[0], '模型')
+        self.assertEqual(tabs[:2], ['狀態', '模型'])
         self.assertEqual(tabs[-2:], ['關於', '診斷'])
         self.assertEqual(buttons['settings_ok_button'], '確定')
-        self.assertEqual(state, '正在監聽')
+        self.assertEqual(state, '設定')       # the dividing header over the settings tabs
 
     def test_en(self):
         tabs, buttons, state = self.texts(self.build('en'))
-        self.assertEqual(tabs[0], 'Model options')
+        self.assertEqual(tabs[:2], ['Status', 'Model options'])
         self.assertEqual(tabs[-2:], ['About', 'Diagnostics'])
         self.assertEqual(buttons['settings_ok_button'], 'OK')
-        self.assertEqual(state, 'Listening')
+        self.assertEqual(state, 'Settings')
 
     def test_config_field_titles_follow_the_language(self):
         w = self.build('zh_TW')

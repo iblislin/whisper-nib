@@ -62,6 +62,44 @@ def dependency_versions():
     return {'pydantic': pydantic.VERSION, 'pydantic_core': pydantic_core.__version__}
 
 
+def check_resources(snapshot, server_pid, platform=None):
+    """(summary, problems) of a resources.Snapshot taken while the backend is up.
+
+    The checks of rc.5 item 21: the memory of the app pid plus its children is > 0, the
+    whisper-server child is among them, and -- on Windows -- the PDH query opened and
+    collected without error. A machine with no WDDM GPU may report no GPU instance at all
+    (`unused`) or no GPU counter object (`pdh_no_counters`); both are fine, the window
+    renders them in words. Off Windows the GPU reading is reported, not judged."""
+    platform = platform or sys.platform
+    problems = []
+    ram, gpu = snapshot.ram, snapshot.gpu
+    summary = {'gpu_state': gpu.state, 'gpu_reason': gpu.reason, 'gpu_instances': gpu.instances,
+               'gpu_instances_total': gpu.instances_total, 'gpu_source': gpu.source}
+    if ram is None or ram.total <= 0:
+        why = snapshot.ram_reason or '0 bytes'
+        problems.append(f'memory of the app and its children not measured ({why})')
+        summary.update(ram_bytes=0, ram_pids=[], server_counted=None)
+    else:
+        summary.update(ram_bytes=ram.total, ram_pids=list(ram.pids), server_counted=None)
+        if server_pid is not None:
+            summary['server_counted'] = server_pid in ram.pids
+            if not summary['server_counted']:
+                problems.append(f'whisper-server (pid {server_pid}) not counted in {list(ram.pids)}')
+    if platform == 'win32' and gpu.state == 'unavailable' and gpu.reason != 'pdh_no_counters':
+        problems.append(f'PDH GPU query failed: {gpu.reason} {gpu.detail}'.strip())
+    return summary, problems
+
+
+def resources_line(summary):
+    """One printed line for the CI log: sizes and counts, never text."""
+    mb = round(summary['ram_bytes'] / 2 ** 20)
+    server = {True: ', server counted', False: ', server NOT counted', None: ''}[summary['server_counted']]
+    gpu = {'ok': f"GPU {summary['gpu_instances']} instance(s)", 'unused': 'GPU unused',
+           'unavailable': f"GPU unavailable ({summary['gpu_reason']})"}[summary['gpu_state']]
+    return (f"selftest: resources: {mb} MB over {len(summary['ram_pids'])} processes{server}; "
+            f"{gpu}, {summary['gpu_instances_total']} instance(s) on the machine")
+
+
 def run(args):
     from utils import ConfigManager
     import app_paths
@@ -110,6 +148,20 @@ def run(args):
     print(f'selftest: backend {report["backend"]}, load {report["load_s"]} s, '
           f'transcribe {report["transcribe_s"]} s, raw {report["raw_chars"]} chars, '
           f'post-processed {report["post_chars"]} chars', flush=True)
+
+    # rc.5 item 21: the 「狀態」 page's measurements, with the server up and just used
+    import resources
+    meter = resources.ResourceMeter()
+    try:
+        summary, problems = check_resources(
+            meter.sample(), server.proc.pid if server is not None else None)
+    finally:
+        meter.close()
+    report['resources'] = summary
+    report['resource_problems'] = problems
+    print(resources_line(summary), flush=True)
+    for problem in problems:
+        print(f'selftest: resources: PROBLEM: {problem}', flush=True)
     return model, report
 
 
@@ -126,6 +178,9 @@ def main(argv):
     try:
         model, report = run(args)
         status = 0 if report['post_chars'] > 0 else 1
+        if report.get('resource_problems'):
+            report['error'] = 'resource check: ' + '; '.join(report['resource_problems'])
+            status = 2
     except Exception as e:  # report every failure, then exit non-zero
         traceback.print_exc()
         report = {'error': f'{type(e).__name__}: {e}'}

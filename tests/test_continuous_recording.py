@@ -683,7 +683,7 @@ class Host:
         self.correction_popup = mock.Mock()
         self.key_listener = mock.Mock()
         self.update_tray_status = mock.Mock()
-        self.paused = False
+        self.note_status = mock.Mock()
         self.reload_backend_if_pending = mock.Mock()
 
 

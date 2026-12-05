@@ -1,0 +1,145 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+semantic_qt.Table (rc.5 items 6 and 21): Fomantic's `ui compact celled striped selectable
+table` -- a header row, zebra stripes, a hover highlight on the WHOLE row, values that wrap
+inside their cell and never push the page sideways.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_semantic_table
+"""
+import os
+import sys
+import unittest
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from PySide6.QtCore import QEvent, Qt  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
+
+APP = QApplication.instance() or QApplication(sys.argv)
+
+from semantic_qt import Table, tokens  # noqa: E402
+from semantic_qt.stylesheet import ROLE  # noqa: E402
+from test_theme import themed  # noqa: E402
+
+ROWS = [('Version', '0.2.0-rc.5', 'build-info'),
+        ('Config', 'C:\\Users\\someone\\AppData\\Roaming\\WhisperWriter\\config.yaml', 'default'),
+        ('Mode', 'Local (whispercpp)', 'config.yaml'),
+        ('Key', 'ctrl_right', 'config.yaml')]
+
+
+def enter(widget):
+    QApplication.sendEvent(widget, QEvent(QEvent.Enter))
+
+
+def leave(widget):
+    QApplication.sendEvent(widget, QEvent(QEvent.Leave))
+
+
+class TableTests(unittest.TestCase):
+    def setUp(self):
+        themed(self)
+        self.table = Table(['Name', 'Value', 'Source'], stretch=(2, 5, 2))
+        self.addCleanup(self.table.deleteLater)
+        self.table.set_rows(ROWS)
+
+    def show(self, width=420):
+        # as the page that holds it gives it room: the height its content asks for at this width
+        self.table.resize(width, 300)
+        self.table.show()
+        APP.processEvents()
+        self.assertTrue(self.table.hasHeightForWidth(), 'the table must negotiate its height')
+        self.table.resize(width, self.table.heightForWidth(width))
+        APP.processEvents()
+        self.addCleanup(self.table.hide)
+
+    def test_a_header_row_and_the_rows(self):
+        self.assertEqual(self.table.row_count(), 4)
+        self.assertEqual([self.table.header_cell(c).text() for c in range(3)],
+                         ['Name', 'Value', 'Source'])
+        self.assertEqual(self.table.cell(0, 0).text(), 'Version')
+        self.assertEqual(self.table.cell(3, 1).text(), 'ctrl_right')
+
+    def test_cells_carry_the_table_roles(self):
+        self.assertEqual(self.table.header_cell(0).property(ROLE), 'table-header')
+        self.assertEqual(self.table.cell(0, 0).property(ROLE), 'table-cell')
+        self.assertEqual(self.table.property(ROLE), 'table')
+
+    def test_every_second_row_is_striped(self):
+        stripes = [self.table.cell(r, 0).property('semanticStripe') for r in range(4)]
+        self.assertEqual(stripes, [False, True, False, True])
+        for c in range(3):
+            self.assertEqual(self.table.cell(1, c).property('semanticStripe'), True)
+
+    def test_hovering_a_cell_highlights_the_whole_row_and_only_that_row(self):
+        enter(self.table.cell(2, 1))
+        self.assertEqual([self.table.cell(2, c).property('semanticHover') for c in range(3)],
+                         [True, True, True])
+        self.assertFalse(any(self.table.cell(r, c).property('semanticHover')
+                             for r in (0, 1, 3) for c in range(3)))
+        leave(self.table.cell(2, 1))
+        self.assertFalse(any(self.table.cell(2, c).property('semanticHover') for c in range(3)))
+
+    def test_moving_to_the_next_row_moves_the_highlight(self):
+        enter(self.table.cell(0, 0))
+        leave(self.table.cell(0, 0))
+        enter(self.table.cell(1, 2))
+        self.assertTrue(self.table.cell(1, 0).property('semanticHover'))
+        self.assertFalse(self.table.cell(0, 0).property('semanticHover'))
+
+    def test_the_header_is_not_selectable(self):
+        enter(self.table.header_cell(0))
+        self.assertFalse(self.table.header_cell(0).property('semanticHover'))
+
+    def test_values_wrap_and_a_long_path_can_break(self):
+        value = self.table.cell(1, 1)
+        self.assertTrue(value.wordWrap())
+        self.assertIn('\u200b', value.text(), 'break opportunities after the path separators')
+        self.assertEqual(value.toolTip(), ROWS[1][1], 'the raw value is the tooltip')
+
+    def test_long_values_do_not_make_the_table_wider_than_its_room(self):
+        self.show(width=300)
+        self.assertLessEqual(self.table.minimumSizeHint().width(), 300)
+        self.assertLessEqual(self.table.sizeHint().width(), 700)
+        for r in range(4):
+            for c in range(3):
+                cell = self.table.cell(r, c)
+                self.assertLessEqual(cell.geometry().right(), self.table.width(), (r, c))
+
+    def test_a_wrapped_row_grows_and_nothing_overlaps(self):
+        self.show(width=300)
+        for r in range(4):
+            cell = self.table.cell(r, 1)
+            self.assertGreaterEqual(cell.height(), cell.heightForWidth(cell.width()) - 1, r)
+        for r in range(3):
+            self.assertLessEqual(self.table.cell(r, 1).geometry().bottom(),
+                                 self.table.cell(r + 1, 1).geometry().top(), r)
+
+    def test_a_widget_can_be_a_cell(self):
+        keys = QLabel('Ctrl + F13')
+        self.table.set_rows([('Listening', keys, '')])
+        self.assertIs(self.table.cell_widget(0, 1), keys)
+        self.assertEqual(self.table.row_count(), 1)
+
+    def test_set_rows_replaces_the_old_ones(self):
+        self.table.set_rows([('a', 'b', 'c')])
+        self.assertEqual(self.table.row_count(), 1)
+        self.table.set_rows([])
+        self.assertEqual(self.table.row_count(), 0)
+
+    def test_a_two_column_table(self):
+        table = Table(['Name', 'Value'])
+        self.addCleanup(table.deleteLater)
+        table.set_rows([('a', 'b')])
+        self.assertEqual(table.cell(0, 1).text(), 'b')
+
+    def test_the_tokens_have_their_sources(self):
+        self.assertEqual(tokens.TABLE_STRIPE, 'rgba(0, 0, 50, 0.02)')
+        self.assertEqual(len(tokens.TABLE_HEADER_PADDING_EM), 2)
+
+
+if __name__ == '__main__':
+    unittest.main()

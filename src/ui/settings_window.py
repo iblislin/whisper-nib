@@ -595,6 +595,7 @@ class SettingsWindow(Window):
     def create_tabs(self):
         """Create tabs for each category in the schema."""
         self.tab_categories = []
+        self.tab_pages = {}    # category -> its scroll area (a subclass may add tabs before it)
         self.sections = []     # [(DividingHeader, [Setting])], hidden with their last setting
         base = max(1, self.fontInfo().pixelSize())
         for category, settings in self.schema.items():
@@ -611,6 +612,7 @@ class SettingsWindow(Window):
             scroll.setWidget(tab)
             self.tabs.addTab(scroll, tab_title(category), tab_icon(category, base))
             self.tab_categories.append(category)
+            self.tab_pages[category] = scroll
 
             self.create_settings_widgets(tab_layout, category, settings)
             tab_layout.addSpacerItem(QSpacerItem(
@@ -754,11 +756,11 @@ class SettingsWindow(Window):
             # with a controller to show.
             panel.setVisible(not self.win_hotkey_setting.field.isHidden()
                              and getattr(self, 'hotkey_controller', None) is not None)
-        for index, category in enumerate(getattr(self, 'tab_categories', [])):
+        for category in getattr(self, 'tab_categories', []):
             settings = [s for s in self.settings.values() if s.category == category]
             shown = any(not s.field.isHidden() for s in settings) or not settings
             shown = shown or self.tab_has_extra(category)
-            self.tabs.setTabVisible(index, shown)
+            self.tabs.setTabVisible(self.tabs.indexOf(self.tab_pages[category]), shown)
 
     def tab_has_extra(self, category):
         """True when a tab holds more than its settings' fields (hook for added blocks)."""

@@ -253,6 +253,11 @@ READONLY_TEXT = 'rgba(0, 0, 0, 0.6)'
 TABLE_ROW_BORDER = 'rgba(34, 36, 38, 0.1)'
 # table.css `.ui.compact.table td` padding .5em .7em
 CELL_PADDING_EM = (0.5, 0.7)
+# table.css `.ui.table thead th` padding .92857143em .78571429em, its sides narrowed by
+# `.ui.compact.table th { padding-left/right: .7em }`
+TABLE_HEADER_PADDING_EM = (0.92857143, 0.7)
+# table.css `.ui.striped.table > tr:nth-child(2n)` background
+TABLE_STRIPE = 'rgba(0, 0, 50, 0.02)'
 # The waveform's unplayed bars: Fomantic's custom scrollbar thumb (@thumbBackground,
 # site.variables), the neutral "filled but inactive" grey; = SCROLLBAR_THUMB.
 WAVE_UNPLAYED = SCROLLBAR_THUMB

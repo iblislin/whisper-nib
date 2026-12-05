@@ -20,6 +20,9 @@ numpy==2.5.1
 webrtcvad-wheels==2.0.14
 pyperclip==1.11.0
 PyYAML==6.0.3
+# Live memory of the app and its whisper-server child on the 「狀態」 page (src/resources.py,
+# rc.5 item 21). BSD-3-Clause. nvidia-ml-py is NOT shipped: Windows reads GPU memory from PDH.
+psutil==7.2.2
 # The configuration schema (src/config_models.py); openai also needs it, but the app's own
 # use must not depend on that. pydantic-core is its compiled half: whisperwriter.spec
 # collects it explicitly.

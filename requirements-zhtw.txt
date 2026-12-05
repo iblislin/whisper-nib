@@ -37,6 +37,13 @@ webrtcvad-wheels
 # Clipboard-based text insertion (backed by the system xclip)
 pyperclip
 
+# The 「狀態」 page's live memory of this program (src/resources.py). psutil is required for
+# the RAM figure; nvidia-ml-py (the `pynvml` module) is optional -- without it the GPU rows
+# read 「無法取得」 with the reason. Windows reads GPU memory from PDH and needs neither
+# nvidia-ml-py nor anything else here; its psutil is locked in packaging/windows/.
+psutil
+nvidia-ml-py
+
 # Config and API client. pydantic: the configuration schema (src/config_models.py); openai
 # also pulls it in, but the app's own use is declared here, not inherited.
 PyYAML

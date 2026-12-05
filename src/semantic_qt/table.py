@@ -1,0 +1,162 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+`ui compact celled striped selectable table` (table.css): a header row, 1 px cell borders,
+every second row tinted, and a hover highlight on the WHOLE row so the eye can follow it
+across the columns (rc.5 items 6 and 21; ui-design.md: tabular data is a table).
+
+Each cell is a word-wrapping QLabel (or a widget you hand in), laid out on one grid so the
+columns line up. A value never pushes the page sideways: it wraps inside its cell, and a long
+path with no spaces gets invisible break opportunities (a zero-width space after `\\`, `/`,
+`_`, `.`, `-`, `:`, `=` and `,`) for display only; the raw value is the cell's tooltip.
+Colours, borders and padding are the stylesheet's (`QLabel[semanticRole="table-cell"]` ...);
+the stripe and hover states are the dynamic properties `semanticStripe` / `semanticHover`.
+"""
+import re
+
+from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtWidgets import QFrame, QGridLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
+
+from .stylesheet import ROLE
+
+ZERO_WIDTH_SPACE = '\u200b'
+_LONG_WORD = 24
+_BREAK_AFTER = re.compile(r'([\\/_.\-:=,])')
+
+
+def breakable(text):
+    """`text` with a zero-width space after the separators of any word longer than a line
+    would hold, so a path wraps (display only)."""
+    def one(word):
+        return _BREAK_AFTER.sub(r'\1' + ZERO_WIDTH_SPACE, word) if len(word) > _LONG_WORD else word
+    return ''.join(one(part) for part in re.split(r'(\s+)', str(text)))
+
+
+def _repolish(widget):
+    widget.style().unpolish(widget)
+    widget.style().polish(widget)
+    widget.update()
+
+
+class _HoverFilter(QObject):
+    def __init__(self, table):
+        super().__init__(table)
+        self.table = table
+
+    def eventFilter(self, obj, event):
+        kind = event.type()
+        if kind == QEvent.Enter:
+            self.table._hover(obj, True)
+        elif kind == QEvent.Leave:
+            self.table._hover(obj, False)
+        return False
+
+
+class Table(QFrame):
+    def __init__(self, headers, stretch=None, parent=None):
+        super().__init__(parent)
+        self.setProperty(ROLE, 'table')
+        self._columns = len(headers)
+        self._rows = []             # [[cell widget, ...]]
+        self._values = []           # [[the widget the caller gave, or None]]
+        self._row_of = {}
+        self._filter = _HoverFilter(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        self._grid_host = QWidget()
+        self._grid = QGridLayout(self._grid_host)
+        self._grid.setContentsMargins(0, 0, 0, 0)
+        self._grid.setSpacing(0)
+        outer.addWidget(self._grid_host)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
+        for column, weight in enumerate(stretch or [1] * self._columns):
+            self._grid.setColumnStretch(column, weight)
+        self._headers = []
+        for column, text in enumerate(headers):
+            cell = self._label(text, 'table-header', column)
+            cell.setToolTip('')
+            self._grid.addWidget(cell, 0, column)
+            self._headers.append(cell)
+
+    # -- building ----------------------------------------------------------------------------
+    def _label(self, text, role, column):
+        label = QLabel(breakable(text) if role == 'table-cell' else str(text))
+        label.setTextFormat(Qt.PlainText)
+        label.setWordWrap(True)
+        label.setProperty(ROLE, role)
+        label.setProperty('semanticFirst', column == 0)
+        # a cell can be narrower than its longest word: the word breaks at a space
+        label.setMinimumWidth(0)
+        label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        return label
+
+    def set_rows(self, rows):
+        """Replace the body. A row is a sequence of one value per column: a string, or a QWidget
+        shown as it is in a cell of the same look."""
+        for cells in self._rows:
+            for cell in cells:
+                self._grid.removeWidget(cell)
+                cell.setParent(None)
+                cell.deleteLater()
+        self._rows, self._values, self._row_of = [], [], {}
+        for r, row in enumerate(rows):
+            cells, given = [], []
+            for column in range(self._columns):
+                value = row[column] if column < len(row) else ''
+                if isinstance(value, QWidget):
+                    cell = QFrame()
+                    cell.setProperty(ROLE, 'table-cell')
+                    cell.setProperty('semanticFirst', column == 0)
+                    layout = QVBoxLayout(cell)
+                    layout.setContentsMargins(0, 0, 0, 0)
+                    layout.addWidget(value, 0, Qt.AlignLeft | Qt.AlignVCenter)
+                    given.append(value)
+                else:
+                    cell = self._label(value, 'table-cell', column)
+                    cell.setToolTip(str(value))
+                    given.append(None)
+                cell.setProperty('semanticStripe', r % 2 == 1)
+                cell.setProperty('semanticHover', False)
+                cell.installEventFilter(self._filter)
+                self._row_of[cell] = r
+                self._grid.addWidget(cell, r + 1, column)
+                cells.append(cell)
+            self._rows.append(cells)
+            self._values.append(given)
+
+    def set_text(self, row, column, text):
+        """Change a text cell in place (a refresh keeps the hover state of the row)."""
+        cell = self._rows[row][column]
+        text = str(text)
+        if cell.toolTip() != text:
+            cell.setText(breakable(text))
+            cell.setToolTip(text)
+
+    # -- reading -----------------------------------------------------------------------------
+    def row_count(self):
+        return len(self._rows)
+
+    def column_count(self):
+        return self._columns
+
+    def header_cell(self, column):
+        return self._headers[column]
+
+    def cell(self, row, column):
+        """The cell widget (a QLabel, or the QFrame wrapping a widget you gave)."""
+        return self._rows[row][column]
+
+    def cell_widget(self, row, column):
+        """The widget handed to set_rows for this cell (None for a text cell)."""
+        return self._values[row][column]
+
+    # -- hover -------------------------------------------------------------------------------
+    def _hover(self, cell, on):
+        row = self._row_of.get(cell)
+        if row is None:
+            return          # the header is not selectable
+        for member in self._rows[row]:
+            if bool(member.property('semanticHover')) != on:
+                member.setProperty('semanticHover', on)
+                _repolish(member)

@@ -21,7 +21,7 @@ zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now 
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -47,20 +47,65 @@ def texts(widget):
     return '\n'.join(label.text() for label in widget.findChildren(QLabel))
 
 
-class Header(unittest.TestCase):
+class StatusGroup(unittest.TestCase):
+    """rc.5 items 20 and 21: no header, no pause; the status group comes first in the column,
+    then a dividing header 「設定」 over the settings tabs."""
+
     def setUp(self):
         self.w = build(self, **{'recording_options.activation_key': 'f13, ctrl+shift+space'})
 
-    def test_listening_with_the_configured_keys_as_keycaps(self):
-        header = self.w.header
-        self.assertEqual(header.state_text(), '正在監聽')
-        caps = [c.text() for c in header.findChildren(QLabel) if c.property('semanticRole') == 'key']
-        self.assertEqual(caps, ['F13', 'Ctrl', 'Shift', 'Space'])
-        self.assertTrue(header.dot.active)
+    def test_the_status_page_is_the_first_tab_and_the_one_shown(self):
+        self.assertEqual(tab_titles(self.w)[0], '狀態')
+        self.assertEqual(self.w.tabs.currentIndex(), 0)
+        self.assertIs(self.w.tabs.widget(0).widget(), self.w.status_page)
 
-    def test_no_start_button_anywhere(self):
+    def test_the_listening_key_is_on_the_status_page_as_keycaps(self):
+        caps = [c.text() for c in self.w.status_page.keys.findChildren(QLabel)
+                if c.property('semanticRole') == 'key']
+        self.assertEqual(caps, ['F13', 'Ctrl', 'Shift', 'Space'])
+
+    def test_the_window_has_no_header_any_more(self):
+        self.assertFalse(hasattr(self.w, 'header'))
+        self.assertIsNone(self.w.findChild(QWidget, 'status_header'))
+
+    def test_a_settings_header_sits_between_the_status_group_and_the_settings_tabs(self):
+        headers = self.w.tabs.headers()
+        self.assertEqual([h.text() for h in headers], ['設定'])
+        self.w.show()
+        APP.processEvents()
+        self.addCleanup(self.w.hide)
+        header = headers[0]
+        status = self.w.tabs.tab_button(0)
+        model = self.w.tabs.tab_button(self.w.tabs.indexOf(self.w.tab_pages['model_options']))
+        self.assertLess(status.geometry().bottom(), header.geometry().top())
+        self.assertLess(header.geometry().bottom(), model.geometry().top())
+
+    def test_about_and_diagnostics_follow_the_settings_tabs(self):
+        self.assertEqual(self.w.tabs.indexOf(self.w.tab_pages['model_options']), 1)
+        self.assertEqual(tab_titles(self.w)[-2:], ['關於', '診斷'])
+
+    def test_show_activation_keys_follows_the_key_into_the_status_page(self):
+        from utils import ConfigManager
+        ConfigManager.set_config_value('f14', 'recording_options', 'activation_key')
+        self.w.show_activation_keys()
+        caps = [c.text() for c in self.w.status_page.keys.findChildren(QLabel)
+                if c.property('semanticRole') == 'key']
+        self.assertEqual(caps, ['F14'])
+
+    def test_no_start_and_no_pause_button_anywhere(self):
         labels = [b.text().lower() for b in self.w.findChildren(QPushButton)]
-        self.assertFalse(any('start' in t or '開始' in t for t in labels), labels)
+        self.assertFalse(any('start' in t or '開始' in t or 'pause' in t or '暫停' in t
+                             for t in labels), labels)
+
+    def test_the_status_page_gets_what_main_hands_in(self):
+        provider = mock.Mock(return_value={'activation_key': 'f13', 'mode': 'API', 'model': 'whisper-1',
+                                           'device': 'API', 'last_transcription_s': 2.0,
+                                           'reloading': True})
+        self.w.set_status_provider(provider)
+        self.w.status_page.refresh_facts()
+        self.assertTrue(self.w.status_page.reloading_message.isVisibleTo(self.w.status_page))
+        self.w.set_reloading(False)
+        self.assertFalse(self.w.status_page.reloading_message.isVisibleTo(self.w.status_page))
 
 
 class VerticalColumn(unittest.TestCase):

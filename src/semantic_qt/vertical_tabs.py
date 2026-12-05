@@ -175,6 +175,13 @@ class VerticalTabs(QWidget):
     def widget(self, index):
         return self._tabs()[index][1]
 
+    def indexOf(self, widget):
+        """The index of the tab showing `widget`, or -1."""
+        for index, entry in enumerate(self._tabs()):
+            if entry[1] is widget:
+                return index
+        return -1
+
     def tabText(self, index):
         return self._tabs()[index][2].text()
 

@@ -94,24 +94,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>診斷</translation>
     </message>
     <message>
-        <source>Listening</source>
-        <translation>正在監聽</translation>
-    </message>
-    <message>
         <source>This version has no updater (running from source, or not the Windows installer)</source>
         <translation>這個版本沒有更新程式（從原始碼執行，或不是 Windows 安裝版）</translation>
     </message>
     <message>
-        <source>or</source>
-        <translation>或</translation>
-    </message>
-    <message>
-        <source>{state}:</source>
-        <translation>{state}：</translation>
-    </message>
-    <message>
-        <source>Press the recording hotkey to start dictating.</source>
-        <translation>按下錄音快捷鍵就會開始口述。</translation>
+        <source>Settings</source>
+        <translation>設定</translation>
     </message>
     <message>
         <source>Copy version info</source>
@@ -1213,6 +1201,14 @@ The third-party components shipped with the program and the full texts of their 
         <translation>錯誤</translation>
     </message>
     <message>
+        <source>The transcription engine is reloading; try again in a moment.</source>
+        <translation>轉寫引擎正在重新載入，請稍後再試。</translation>
+    </message>
+    <message>
+        <source>API (a remote server)</source>
+        <translation>API（遠端伺服器）</translation>
+    </message>
+    <message>
         <source>Cannot create {path}: {error}</source>
         <translation>無法建立 {path}：{error}</translation>
     </message>
@@ -1548,6 +1544,121 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Keep editing</source>
         <translation>繼續編輯</translation>
+    </message>
+</context>
+<context>
+    <name>status_page</name>
+    <message>
+        <source>Status</source>
+        <translation>狀態</translation>
+    </message>
+    <message>
+        <source>Listening</source>
+        <translation>正在監聽</translation>
+    </message>
+    <message>
+        <source>Recognition</source>
+        <translation>辨識方式</translation>
+    </message>
+    <message>
+        <source>Model</source>
+        <translation>模型</translation>
+    </message>
+    <message>
+        <source>Compute device</source>
+        <translation>運算裝置</translation>
+    </message>
+    <message>
+        <source>Memory</source>
+        <translation>記憶體</translation>
+    </message>
+    <message>
+        <source>GPU memory (dedicated)</source>
+        <translation>GPU 記憶體（專用）</translation>
+    </message>
+    <message>
+        <source>GPU memory (shared)</source>
+        <translation>GPU 記憶體（共用）</translation>
+    </message>
+    <message>
+        <source>Last transcription</source>
+        <translation>最近一次轉寫</translation>
+    </message>
+    <message>
+        <source>Item</source>
+        <translation>項目</translation>
+    </message>
+    <message>
+        <source>Content</source>
+        <translation>內容</translation>
+    </message>
+    <message>
+        <source>GPU not used</source>
+        <translation>未使用 GPU</translation>
+    </message>
+    <message>
+        <source>Reloading the engine…</source>
+        <translation>正在重新載入引擎…</translation>
+    </message>
+    <message>
+        <source>the psutil package is not installed</source>
+        <translation>未安裝 psutil 套件</translation>
+    </message>
+    <message>
+        <source>the program&apos;s processes could not be read</source>
+        <translation>無法讀取本程式的處理程序</translation>
+    </message>
+    <message>
+        <source>the measurement failed</source>
+        <translation>量測失敗</translation>
+    </message>
+    <message>
+        <source>the nvidia-ml-py package is not installed</source>
+        <translation>未安裝 nvidia-ml-py 套件</translation>
+    </message>
+    <message>
+        <source>the NVIDIA driver could not be loaded ({detail})</source>
+        <translation>無法載入 NVIDIA 驅動程式（{detail}）</translation>
+    </message>
+    <message>
+        <source>no NVIDIA GPU was found</source>
+        <translation>找不到 NVIDIA GPU</translation>
+    </message>
+    <message>
+        <source>the driver does not report memory per process</source>
+        <translation>驅動程式不提供各處理程序的用量</translation>
+    </message>
+    <message>
+        <source>the GPU query failed ({detail})</source>
+        <translation>GPU 查詢失敗（{detail}）</translation>
+    </message>
+    <message>
+        <source>this Windows has no GPU performance counters (no WDDM GPU, or Windows older than 10 version 1709)</source>
+        <translation>這個 Windows 沒有 GPU 效能計數器（沒有 WDDM GPU，或 Windows 版本早於 10 1709）</translation>
+    </message>
+    <message>
+        <source>this platform cannot report GPU memory</source>
+        <translation>這個平台無法回報 GPU 記憶體</translation>
+    </message>
+    <message>
+        <source>Unavailable: {reason}</source>
+        <translation>無法取得：{reason}</translation>
+    </message>
+    <message>
+        <source>or</source>
+        <translation>或</translation>
+    </message>
+    <message>
+        <source>Press the recording hotkey to start dictating.</source>
+        <translation>按下錄音快捷鍵就會開始口述。</translation>
+    </message>
+    <message>
+        <source>{seconds:.1f} s</source>
+        <translation>{seconds:.1f} 秒</translation>
+    </message>
+    <message>
+        <source>{total} ({parts})</source>
+        <translation>{total}（{parts}）</translation>
     </message>
 </context>
 <context>

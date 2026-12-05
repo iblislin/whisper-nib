@@ -33,6 +33,7 @@ from .tokens import (
     BASIC_BUTTON_ACTIVE_BACKGROUND, BASIC_BUTTON_ACTIVE_BORDER, BASIC_BUTTON_BORDER,
     BASIC_BUTTON_BORDER_HOVER, BASIC_BUTTON_HOVER_BACKGROUND, ORANGE,
 )
+from .tokens import CELL_PADDING_EM, TABLE_HEADER_PADDING_EM, TABLE_ROW_BORDER, TABLE_STRIPE
 from .tokens import (
     KEYCAP_FONT_EM, KEYCAP_PADDING_EM, LIGHT_TEXT,
     MESSAGE_BACKGROUND, MESSAGE_BORDER, MESSAGE_HEADER_FONT_EM, MESSAGE_HEADER_TEXT,
@@ -661,6 +662,43 @@ QFrame[{ROLE}="vtabs-pane"] QScrollArea,
 QFrame[{ROLE}="vtabs-pane"] QScrollArea > #qt_scrollarea_viewport,
 QFrame[{ROLE}="vtabs-pane"] QScrollArea > #qt_scrollarea_viewport > QWidget {{
     background: {PAGE_BACKGROUND};
+}}
+
+/* --- table.css: ui compact celled striped selectable table (Table) ------------------- */
+QFrame[{ROLE}="table"] {{
+    background: {PAGE_BACKGROUND};
+    border: 1px solid {BORDER};
+    border-radius: {RADIUS_PX}px;
+}}
+QLabel[{ROLE}="table-cell"], QLabel[{ROLE}="table-header"] {{
+    background: transparent;
+    color: {TEXT};
+    border: none;
+    border-top: 1px solid {TABLE_ROW_BORDER};
+    border-left: 1px solid {TABLE_ROW_BORDER};
+    padding: {pad(CELL_PADDING_EM)};
+}}
+QLabel[{ROLE}="table-header"] {{
+    background: {TABLE_HEADER_BACKGROUND};
+    font-weight: bold;
+    border-top: none;
+    padding: {pad(TABLE_HEADER_PADDING_EM)};
+}}
+QFrame[{ROLE}="table-cell"] {{
+    background: transparent;
+    border: none;
+    border-top: 1px solid {TABLE_ROW_BORDER};
+    border-left: 1px solid {TABLE_ROW_BORDER};
+    padding: {pad(CELL_PADDING_EM)};
+}}
+QFrame[{ROLE}="table-cell"] QLabel {{ background: transparent; }}
+*[{ROLE}="table-cell"][semanticFirst="true"], *[{ROLE}="table-header"][semanticFirst="true"] {{
+    border-left: none;
+}}
+*[{ROLE}="table-cell"][semanticStripe="true"] {{ background: {TABLE_STRIPE}; }}
+*[{ROLE}="table-cell"][semanticHover="true"] {{
+    background: {ROW_HOVER};
+    color: {ROW_HOVER_TEXT};
 }}
 
 /* --- site.variables (Fomantic): custom scrollbars ---------------------------------- */

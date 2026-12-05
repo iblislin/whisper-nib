@@ -1,7 +1,9 @@
 import faulthandler
 import os
 import signal
+import re
 import sys
+import threading
 import time
 from pynput.keyboard import Controller
 
@@ -38,7 +40,7 @@ if os.name == 'nt':
         import ctranslate2  # noqa: F401
     except ImportError:
         pass
-from PySide6.QtCore import QObject, QProcess, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QObject, QProcess, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtNetwork import QLocalServer
 from PySide6.QtWidgets import QApplication
@@ -50,6 +52,7 @@ from result_thread import ContinuousRecorder, ResultThread
 from ui.app_window import AppWindow
 from ui.rec_indicator import RecIndicator
 from ui.correction_popup import CorrectionPopup
+from ui.status_page import ResourceSampler
 from ui import theme
 from ui.theme import apply_theme
 from transcription import create_local_model
@@ -75,6 +78,9 @@ LAUNCH_HINT_MESSAGE = QT_TRANSLATE_NOOP(
 ENGINE_RELOADED = QT_TRANSLATE_NOOP(
     'main', 'The transcription engine now follows the new settings.')
 ENGINE_FAILED = QT_TRANSLATE_NOOP('main', 'The transcription engine could not be loaded: {error}')
+ENGINE_RELOADING = QT_TRANSLATE_NOOP(
+    'main', 'The transcription engine is reloading; try again in a moment.')
+API_DEVICE = QT_TRANSLATE_NOOP('main', 'API (a remote server)')
 NO_UPDATER_REASON = 'not a frozen build'
 
 
@@ -99,6 +105,8 @@ class WhisperWriterApp(QObject):
     # (title, message) from the whisper.cpp backend, which may run on the transcription
     # thread; a queued signal brings the tray notification back to the GUI thread.
     backendNotice = Signal(str, str)
+    # A callable a worker thread hands back to run on the GUI thread (_run_off_gui).
+    guiJob = Signal(object)
 
     def __init__(self, config_seeded=False):
         """
@@ -147,6 +155,11 @@ class WhisperWriterApp(QObject):
         Initialize the components of the application.
         """
         self._backend_reload_pending = False
+        self._backend_reloading = False
+        self.last_transcription_s = None
+        self._transcribing_since = None
+        self._gui_job_connected = False
+        self.resource_sampler = ResourceSampler(parent=self)
         self.input_simulator = InputSimulator()
 
         # Set before the key listener is wired up: create_local_model() below takes
@@ -220,8 +233,9 @@ class WhisperWriterApp(QObject):
         server flags, or switching between the API and a local model).
 
         A recording that is running holds the old engine, so the rebuild waits until it ends
-        (reload_backend_if_pending, connected to the thread's `finished`)."""
-        if self.result_thread and self.result_thread.isRunning():
+        (reload_backend_if_pending, connected to the thread's `finished`); so does a request
+        that comes while an earlier rebuild is still loading."""
+        if self._backend_reloading or (self.result_thread and self.result_thread.isRunning()):
             self._backend_reload_pending = True
             ConfigManager.console_print('Engine settings changed: reloading after this recording.')
             return
@@ -234,25 +248,64 @@ class WhisperWriterApp(QObject):
     def rebuild_backend(self):
         """Close the old engine (whisper-server holds the model and its GPU memory, so the
         new one is built after it is gone), then build the one the settings ask for: none
-        in API mode."""
+        in API mode.
+
+        Loading a model takes seconds, so this happens on a worker thread (the window froze
+        while it ran on the GUI thread). Until it is done there is no engine: the 「狀態」 page
+        says 「正在重新載入引擎…」 and an activation is refused with a notice."""
         self._backend_reload_pending = False
+        self._backend_reloading = True
         old, self.local_model = self.local_model, None
+        self._show_reloading(True)
+        self._run_off_gui(lambda: self._build_engine(old), self._engine_rebuilt)
+
+    def _build_engine(self, old):
+        """The worker's part: the old engine is closed, the new one built (None in API mode)."""
         close = getattr(old, 'close', None)
         if callable(close):
             close()
         del old
-        # Loading a model takes seconds and runs on this thread, as it does at start-up.
-        QApplication.setOverrideCursor(Qt.WaitCursor)
-        try:
-            if not ConfigManager.get_config_value('model_options', 'use_api'):
-                self.local_model = create_local_model()
-        except Exception as error:
+        if ConfigManager.get_config_value('model_options', 'use_api'):
+            return None
+        return create_local_model()
+
+    def _engine_rebuilt(self, model, error):
+        """The GUI thread's part, once the worker is done."""
+        self._backend_reloading = False
+        self._show_reloading(False)
+        if error is not None:
             self.notify(TRAY_HINT_TITLE, translate('main', ENGINE_FAILED).format(error=error))
-            return
-        finally:
-            QApplication.restoreOverrideCursor()
-        self.attach_backend_notices()
-        self.notify(TRAY_HINT_TITLE, tr(ENGINE_RELOADED))
+        else:
+            self.local_model = model
+            self.attach_backend_notices()
+            self.notify(TRAY_HINT_TITLE, tr(ENGINE_RELOADED))
+        self.reload_backend_if_pending()
+
+    def _show_reloading(self, reloading):
+        window = getattr(self, 'settings_window', None)
+        if window is not None:
+            window.set_reloading(reloading)
+
+    def _run_off_gui(self, work, done):
+        """Run work() on a worker thread; then done(result, error) on the GUI thread (a
+        queued signal brings it back, as the whisper.cpp notices do)."""
+        if not getattr(self, '_gui_job_connected', False):
+            self.guiJob.connect(self._run_gui_job)
+            self._gui_job_connected = True
+
+        def run():
+            result, error = None, None
+            try:
+                result = work()
+            except Exception as exc:        # reported on the GUI thread
+                error = exc
+            self.guiJob.emit(lambda: done(result, error))
+
+        threading.Thread(target=run, name='engine-reload', daemon=True).start()
+
+    @Slot(object)
+    def _run_gui_job(self, job):
+        job()
 
     def apply_status_indicator(self):
         """Show or remove the floating RecIndicator to match misc.status_indicator. Run at
@@ -270,6 +323,8 @@ class WhisperWriterApp(QObject):
         window = self.settings_window
         window.set_runtime_provider(self.runtime_facts)
         window.set_log_folder_opener(self.open_log_folder)
+        window.set_status_provider(self.status_facts)
+        window.set_resource_sampler(self.resource_sampler)
         controller = getattr(self, 'update_controller', None)
         if controller is not None:
             window.set_update_check(lambda: controller.check(manual=True), '')
@@ -297,6 +352,41 @@ class WhisperWriterApp(QObject):
             'gpu': gpu,
             'mode': app_info.mode_text(options and {'model_options': options}),
         }
+
+    def status_facts(self):
+        """What the 「狀態」 page shows that is cheap to read (GUI thread): the listening key,
+        the recognition mode, the model, the device it computes on, the last transcription's
+        duration and whether the engine is being rebuilt."""
+        import app_info
+        options = ConfigManager.get_config_section('model_options') or {}
+        local = options.get('local') or {}
+        model = getattr(self, 'local_model', None)
+        if options.get('use_api'):
+            name = (options.get('api') or {}).get('model')
+            device = tr(API_DEVICE)
+        else:
+            if local.get('backend') == 'whispercpp':
+                path = (getattr(model, 'opts', None) or {}).get('model_path') \
+                    or (options.get('whispercpp') or {}).get('model_path')
+            else:
+                path = local.get('model_path')
+            name = re.split(r'[\\/]', path)[-1] if path else local.get('model')
+            device = getattr(model, 'device_name', None) or (
+                local.get('device') if local.get('backend') != 'whispercpp' else None)
+        return {
+            'activation_key': ConfigManager.get_config_value('recording_options', 'activation_key'),
+            'mode': app_info.mode_text({'model_options': options}),
+            'model': name,
+            'device': device,
+            'last_transcription_s': getattr(self, 'last_transcription_s', None),
+            'reloading': bool(getattr(self, '_backend_reloading', False)),
+        }
+
+    def note_status(self, status):
+        """The recording thread's status names, to time a transcription: it starts when the
+        thread says 'transcribing' and ends when the text arrives (on_transcription_complete)."""
+        if status == 'transcribing':
+            self._transcribing_since = time.monotonic()
 
     def attach_key_capture(self):
         """
@@ -520,6 +610,9 @@ class WhisperWriterApp(QObject):
             self.win_hotkey.unregister()
         if self.key_listener:
             self.key_listener.stop()
+        sampler = getattr(self, 'resource_sampler', None)
+        if sampler is not None:
+            sampler.close()
         if self.input_simulator:
             self.input_simulator.cleanup()
         # The whisper.cpp backend owns a whisper-server child process holding the model;
@@ -555,6 +648,11 @@ class WhisperWriterApp(QObject):
             ConfigManager.console_print('Ignored a repeated activation inside the grace window.')
             return
         self._last_activation = now
+
+        if getattr(self, '_backend_reloading', False):
+            # no engine until the rebuild is done; say so instead of recording into nothing
+            self.notify(TRAY_HINT_TITLE, tr(ENGINE_RELOADING))
+            return
 
         if self.result_thread and self.result_thread.isRunning():
             recording_mode = ConfigManager.get_config_value('recording_options', 'recording_mode')
@@ -593,6 +691,7 @@ class WhisperWriterApp(QObject):
         # Connected unconditionally: with the status indicator off the tray icon is the ONLY
         # status feedback, and when the indicator is shown this is merely harmless duplication.
         self.result_thread.statusSignal.connect(self.update_tray_status)
+        self.result_thread.statusSignal.connect(self.note_status)
         if self.rec_indicator:
             self.result_thread.statusSignal.connect(self.rec_indicator.updateStatus)
         self.result_thread.resultSignal.connect(self.on_transcription_complete)
@@ -611,6 +710,9 @@ class WhisperWriterApp(QObject):
         """
         When the transcription is complete, type the result and start listening for the activation key again.
         """
+        since, self._transcribing_since = getattr(self, '_transcribing_since', None), None
+        if since is not None:
+            self.last_transcription_s = time.monotonic() - since
         self.input_simulator.typewrite(result)
         # index.tsv already has the new line (logged before the result was emitted), so an
         # open correction popup can show it now rather than on its next open.

@@ -3,37 +3,38 @@
 """
 The one WhisperWriter window (rc.4 wave E): the settings window with
 
-- a status header on top: a dot and 「正在監聽：<keys>」 with the activation keys as keycaps (the
-  key listener runs from launch; there is no Start and, since rc.5, no pause);
+- a column of tabs at the left (rc.5 items 16 and 21): a status group first (「狀態」: the
+  listening key, backend and model, GPU or CPU, live memory, the last transcription), then a
+  「設定」 header over the settings tabs;
 - two more sections after the settings: 「關於」 (version facts, update check, licence) and
   「診斷」 (where settings got their values, the allow-listed environment, paths, runtime).
+  The key listener runs from launch: there is no Start and no pause.
 
 main.py owns the behaviour behind it (the updater, the log folder,
 runtime facts) and hands it in with the set_* methods; the window only shows it.
 """
 from PySide6.QtCore import Qt, QUrl
-from PySide6.QtGui import QColor, QDesktopServices, QPainter
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
-    QSizePolicy, QVBoxLayout, QWidget,
+    QVBoxLayout, QWidget,
 )
 
 import app_info
 import diagnostics
-import icons
 from i18n import QT_TRANSLATE_NOOP, translate
-from key_capture import chord_labels
 from semantic_qt import Message
 from semantic_qt.stylesheet import ROLE
 from ui import theme
 from ui.settings_window import SettingsWindow, tab_icon
+from ui.status_page import StatusPage, TITLE as STATUS_TITLE
 from utils import ConfigManager
 
 # English source texts (context 'app_window'); shown through tr().
 WINDOW_TITLE = 'WhisperWriter'
 ABOUT_TAB = QT_TRANSLATE_NOOP('app_window', 'About')
 DIAGNOSTICS_TAB = QT_TRANSLATE_NOOP('app_window', 'Diagnostics')
-LISTENING = QT_TRANSLATE_NOOP('app_window', 'Listening')
+SETTINGS_HEADER = QT_TRANSLATE_NOOP('app_window', 'Settings')
 NO_UPDATER = QT_TRANSLATE_NOOP(
     'app_window', 'This version has no updater (running from source, or not the Windows installer)')
 
@@ -69,78 +70,6 @@ def _scrolling(page, sideways=False):
 
 def _open_file(path):
     return QDesktopServices.openUrl(QUrl.fromLocalFile(path))
-
-
-# -- the status header -----------------------------------------------------------------------
-
-class StatusDot(QWidget):
-    """Fomantic's `ui empty circular label` (label.css, @emptyCircleSize .5em): green while
-    listening. Painted, not a ● glyph (ui-design.md: no glyph icons)."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.active = True
-        size = theme.px(theme.EMPTY_CIRCLE_EM, _base(self))
-        self.setFixedSize(size, size)
-
-    def set_active(self, active):
-        self.active = bool(active)
-        self.update()
-
-    def paintEvent(self, _event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(theme.GREEN if self.active else theme.GREY))
-        painter.drawEllipse(self.rect())
-        painter.end()
-
-
-class StatusHeader(QWidget):
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setObjectName('status_header')
-        base = _base(self)
-        row = QHBoxLayout(self)
-        row.setContentsMargins(0, 0, 0, theme.px(theme.FIELD_MARGIN_EM * 0.5, base))
-        row.setSpacing(theme.px(theme.LABEL_ICON_GAP_EM, base))
-        self.dot = StatusDot()
-        row.addWidget(self.dot, 0, Qt.AlignVCenter)
-        self.state = _label(translate('app_window', '{state}:').format(state=tr(LISTENING)),
-                            'field-label')
-        self.state.setWordWrap(False)
-        self.state.setObjectName('status_header_text')
-        row.addWidget(self.state, 0, Qt.AlignVCenter)
-        self.keys = QWidget()
-        self.keys_layout = QHBoxLayout(self.keys)
-        self.keys_layout.setContentsMargins(0, 0, 0, 0)
-        self.keys_layout.setSpacing(theme.px(theme.KEYCAP_GAP_EM, base))
-        row.addWidget(self.keys, 0, Qt.AlignVCenter)
-        row.addStretch(1)
-        self.state.setToolTip(translate('app_window', 'Press the recording hotkey to start dictating.'))
-
-    def set_hotkeys(self, activation_key):
-        """The activation keys (comma-separated alternatives) as keycaps joined by +."""
-        while self.keys_layout.count():
-            widget = self.keys_layout.takeAt(0).widget()
-            if widget is not None:
-                widget.setParent(None)
-                widget.deleteLater()
-        chords = [c.strip() for c in (activation_key or '').split(',') if c.strip()]
-        for n, chord in enumerate(chords):
-            if n:
-                self.keys_layout.addWidget(_label(translate('app_window', 'or'), 'key-plus'))
-            for m, key in enumerate(chord_labels(chord)):
-                if m:
-                    self.keys_layout.addWidget(_label('+', 'key-plus'))
-                cap = _label(key, 'key')
-                cap.setWordWrap(False)
-                # a keycap never shrinks below its text (they were clipped in a 150 % grab)
-                cap.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-                self.keys_layout.addWidget(cap)
-
-    def state_text(self):
-        return self.state.text().rstrip('：:')
 
 
 # -- 「關於」 -----------------------------------------------------------------------------------
@@ -319,12 +248,19 @@ class AppWindow(SettingsWindow):
     def __init__(self, environment=None):
         super().__init__(environment)
         self.setWindowTitle(WINDOW_TITLE)
-        self.header = StatusHeader()
-        self.header.set_hotkeys(ConfigManager.get_config_value('recording_options', 'activation_key'))
-        self.main_layout.insertWidget(0, self.header)
+        base = _base(self)
+
+        # The status group goes in front of the settings tabs (item 21), a dividing header
+        # 「設定」 between the two groups.
+        self.status_page = StatusPage()
+        self.status_page.set_listening_keys(
+            ConfigManager.get_config_value('recording_options', 'activation_key'))
+        self.status_index = self.tabs.insertTab(
+            0, _scrolling(self.status_page), translate('status_page', STATUS_TITLE),
+            tab_icon('gauge', base))
+        self.tabs.insert_header(self.tabs.count() - len(self.tab_categories), tr(SETTINGS_HEADER))
 
         self.about_page = AboutPage(app_info.current_facts(ConfigManager.get_config_section()))
-        base = _base(self)
         self.about_index = self.tabs.addTab(_scrolling(self.about_page), tr(ABOUT_TAB),
                                             tab_icon('info', base))
         self.diagnostics_page = DiagnosticsPage()
@@ -332,13 +268,27 @@ class AppWindow(SettingsWindow):
             _scrolling(self.diagnostics_page, sideways=True), tr(DIAGNOSTICS_TAB),
             tab_icon('stethoscope', base))
         self.tabs.currentChanged.connect(self._tab_changed)
-        # again, now that the header and the two extra tab titles need room too
+        self.tabs.setCurrentIndex(self.status_index)
+        # again, now that the column and the extra tab titles need room too
         self.fit_to_screen()
 
     def show_activation_keys(self):
-        """The header shows the activation keys now in force (an Apply changed them live)."""
-        self.header.set_hotkeys(
+        """The 「狀態」 page shows the activation keys now in force (an Apply changed them live)."""
+        self.status_page.set_listening_keys(
             ConfigManager.get_config_value('recording_options', 'activation_key'))
+
+    def set_status_provider(self, provider):
+        """`provider()` -> {'activation_key', 'mode', 'model', 'device', 'last_transcription_s',
+        'reloading'}: the cheap facts of the 「狀態」 page, read on the GUI thread."""
+        self.status_page.set_facts_provider(provider)
+
+    def set_resource_sampler(self, sampler):
+        """The ResourceSampler (ui.status_page) that measures memory off the GUI thread."""
+        self.status_page.set_sampler(sampler)
+
+    def set_reloading(self, reloading):
+        """「正在重新載入引擎…」 on the 「狀態」 page while the engine is rebuilt."""
+        self.status_page.set_reloading(reloading)
 
     def set_update_check(self, check, reason):
         self.about_page.set_update_check(check, reason)

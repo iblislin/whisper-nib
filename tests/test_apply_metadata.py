@@ -528,6 +528,7 @@ class Misc(Configured):
     def test_the_beep_follows_the_setting(self):
         import main
         host = mock.Mock()
+        host._transcribing_since = None      # no transcription was timed
         with mock.patch.object(main, 'AudioPlayer') as player, \
                 mock.patch.object(ConfigManager, 'console_print'):
             main.WhisperWriterApp.on_transcription_complete(host, 'text')

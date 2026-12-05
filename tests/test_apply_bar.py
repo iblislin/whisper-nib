@@ -391,11 +391,11 @@ class Reset(Base):
 
 
 class TheAppWindow(Base):
-    def test_the_header_shows_the_new_activation_keys_after_an_apply(self):
+    def test_the_status_page_shows_the_new_activation_keys_after_an_apply(self):
         from ui.app_window import AppWindow
         window = AppWindow()
         self.addCleanup(self.dispose, window)
-        caps = lambda: [label.text() for label in window.header.keys.findChildren(QLabel)]  # noqa: E731
+        caps = lambda: [label.text() for label in window.status_page.keys.findChildren(QLabel)]  # noqa: E731
         before = caps()
         window.settings['recording_options.activation_key'].widget.set_text('f13')
         ConfigManager.set_config_value('f13', 'recording_options', 'activation_key')

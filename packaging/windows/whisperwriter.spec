@@ -93,7 +93,9 @@ hiddenimports = [
     'semantic_qt.list_editor', 'semantic_qt.app', 'semantic_qt.chip_editor',
     'semantic_qt.icons', 'semantic_qt.labeled_input', 'semantic_qt.message', 'semantic_qt.modal',
     'semantic_qt.path_field', 'semantic_qt.progress', 'semantic_qt.scrollbar',
-    'semantic_qt.waveform',
+    'semantic_qt.waveform', 'semantic_qt.vertical_tabs', 'semantic_qt.table',
+    # rc.5 item 21: the 「狀態」 page and its measurements; psutil is imported inside functions
+    'ui.status_page', 'resources', 'psutil',
     # icons (QtSvg) and the sounddevice wav player for the correction popup
     'icons', 'audio_player', 'PySide6.QtSvg',
     # pynput picks its backend by platform at run time
