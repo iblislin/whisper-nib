@@ -59,3 +59,9 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - implementation: `config_models.problems(config)` validates every known leaf; `load_user_config` stores and prints them; `ConfigManager.get_problems()`.
 - green: `Ran 586 tests in 54.033s / OK`; no "Configuration problem" line anywhere in the suite log.
 - REFACTOR: skipped; `config_models.lookup` and `get_config_value` walk a dict the same way, but the facade's must keep its exact rc.3 semantics, so they stay separate for now.
+
+## A2 — the Windows template config.zh-TW.windows.yaml loads
+- test: `A2WindowsTemplate.test_the_windows_template_loads_with_no_problems_and_no_changed_values` (control: >30 leaves)
+- red: characterization; PASSED on first run (`Ran 1 test … OK`) because A1's implementation already covers it. Mutation check: a `field_error` that rejects hotwords gives `AssertionError: Lists differ: [('model_options.common.hotwords', 'mutant')] != []`.
+- green: `Ran 587 tests in 49.003s / OK`
+- REFACTOR: skipped, no code changed. APPENDED: A8 (unquoted `flash_attn: off` is a YAML boolean; the strict Literal would reject it) and A9 (a bad value in a not-applicable setting: warning, value kept).

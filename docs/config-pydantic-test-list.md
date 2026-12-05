@@ -57,6 +57,11 @@ models) consumed by the loader, the settings window and the tests.
 - A6 a wrongly typed value in the file is reported with its dotted path, and the app still starts
   with the default for that key
 - A7 `null` keeps meaning "use the default/auto" where it does today (language, sound_device)
+- A8 (appended during A2) `whispercpp.flash_attn: off` / `on` written unquoted (YAML 1.1 reads
+  them as booleans) loads with no problem and keeps its stored value, as rc.3's window
+  already read it
+- A9 (appended during A2) a wrongly typed value in a not-applicable setting is a warning, and
+  its value is kept rather than replaced by the default (decision 2: disabling never clears)
 
 ### B — field validation
 - B1 int/float ranges reject out-of-range values (temperature 0.0–1.0, threads 1–64, …)

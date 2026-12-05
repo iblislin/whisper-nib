@@ -214,6 +214,17 @@ class A1LiveLinuxConfig(FacadeCase):
                 self.assertEqual((got, type(got)), (value, type(value)), path)
 
 
+class A2WindowsTemplate(FacadeCase):
+    def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
+        cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))
+        self.assertEqual(cm.get_problems(), [])
+        leaves = flatten(raw)
+        self.assertGreater(len(leaves), 30)   # control: the file really was read
+        for path, value in leaves.items():
+            got = cm.get_config_value(*path.split('.'))
+            self.assertEqual((got, type(got)), (value, type(value)), path)
+
+
 class G1GetConfigValue(FacadeCase):
     def test_every_key_path_returns_the_rc3_value(self):
         expected = deep_merged(rc3_defaults(), SAMPLE_USER_CONFIG)
