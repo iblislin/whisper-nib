@@ -1,45 +1,46 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+One dictation per object: record from the microphone, drop a too-short take, transcribe it.
+
+`ResultThread.run()` executes on a QThread. It opens a 16 kHz mono int16 input stream, gathers
+30 ms frames until the take ends (voice-activity detection in the VAD modes, or the user via
+`stop_recording()`), discards takes shorter than `recording_options.min_duration`, and hands the
+audio to `transcription.transcribe()`. Progress goes out through `statusSignal`
+('recording' / 'transcribing' / 'idle' / 'error'), the text through `resultSignal`.
+
+Behaviour is specified in docs/rewrite-specs/result_thread.md and pinned by
+tests/rewrite_specs/test_result_thread_spec.py. The module-level names `Event`, `sd`,
+`webrtcvad`, `transcribe`, `resolve_input_device` and `time` are the tests' seam and are looked
+up at call time, so they stay patchable.
+"""
 import time
 import traceback
+from threading import Event, Lock
+
 import numpy as np
 import sounddevice as sd
-import tempfile
-import wave
 import webrtcvad
-from PySide6.QtCore import QThread, QMutex, Signal
-from collections import deque
-from threading import Event
+from PySide6.QtCore import QMutex, QThread, Signal
 
-from sound_devices import resolve_input_device
 from config_models import SAMPLE_RATE
+from sound_devices import resolve_input_device
 from transcription import transcribe
 from utils import ConfigManager
 
+FRAME_MS = 30                 # one frame / one audio block
+IGNORED_START_MS = 150        # start of the take hidden from the detector
+VAD_AGGRESSIVENESS = 2
+VAD_MODES = ('continuous', 'voice_activity_detection')
+
 
 class ResultThread(QThread):
-    """
-    A thread class for handling audio recording, transcription, and result processing.
-
-    This class manages the entire process of:
-    1. Recording audio from the microphone
-    2. Detecting speech and silence
-    3. Saving the recorded audio as numpy array
-    4. Transcribing the audio
-    5. Emitting the transcription result
-
-    Signals:
-        statusSignal: Emits the current status of the thread (e.g., 'recording', 'transcribing', 'idle')
-        resultSignal: Emits the transcription result
-    """
+    """Records one take and emits its transcription; see the module docstring."""
 
     statusSignal = Signal(str)
     resultSignal = Signal(str)
 
     def __init__(self, local_model=None):
-        """
-        Initialize the ResultThread.
-
-        :param local_model: Local transcription model (if applicable)
-        """
         super().__init__()
         self.local_model = local_model
         self.is_recording = False
@@ -47,143 +48,166 @@ class ResultThread(QThread):
         self.sample_rate = None
         self.mutex = QMutex()
 
-    def stop_recording(self):
-        """Stop the current recording session."""
+    def _set_flag(self, name, value):
+        """Write one of the two control flags while holding the mutex."""
         self.mutex.lock()
-        self.is_recording = False
-        self.mutex.unlock()
+        try:
+            setattr(self, name, value)
+        finally:
+            self.mutex.unlock()
+
+    def stop_recording(self):
+        """End a manual take; the recording loop notices on its next wake-up. Emits nothing."""
+        self._set_flag('is_recording', False)
 
     def stop(self):
-        """Stop the entire thread execution."""
-        self.mutex.lock()
-        self.is_running = False
-        self.mutex.unlock()
+        """Cancel the dictation: announce 'idle', then block until the thread body returns."""
+        self._set_flag('is_running', False)
         self.statusSignal.emit('idle')
         self.wait()
 
     def run(self):
-        """Main execution method for the thread."""
+        """Thread body: one take from microphone to `resultSignal`.
+
+        Exit paths and what they emit (after the initial 'recording'):
+        - cancelled by `stop()` while recording or transcribing: nothing more ('idle' came from
+          `stop()` itself), and a transcription that finished meanwhile is dropped;
+        - take too short: 'idle', no result;
+        - success: 'idle', then the text exactly as `transcribe()` returned it;
+        - any exception: traceback to stderr, 'error', then an empty result.
+        A thread whose `is_running` is already False returns without emitting anything.
+        """
         try:
             if not self.is_running:
                 return
-
-            self.mutex.lock()
-            self.is_recording = True
-            self.mutex.unlock()
-
+            self._set_flag('is_recording', True)
             self.statusSignal.emit('recording')
             ConfigManager.console_print('Recording...')
-            audio_data = self._record_audio()
 
+            audio = self._record_take()
             if not self.is_running:
                 return
-
-            if audio_data is None:
+            if audio is None:
                 self.statusSignal.emit('idle')
                 return
 
             self.statusSignal.emit('transcribing')
             ConfigManager.console_print('Transcribing...')
+            started = time.time()
+            text = transcribe(audio, self.local_model)
+            elapsed = time.time() - started
+            ConfigManager.console_print(
+                f'Transcription completed in {elapsed:.2f} seconds. Post-processed line: {text}')
 
-            # Time the transcription process
-            start_time = time.time()
-            result = transcribe(audio_data, self.local_model)
-            end_time = time.time()
-
-            transcription_time = end_time - start_time
-            ConfigManager.console_print(f'Transcription completed in {transcription_time:.2f} seconds. Post-processed line: {result}')
-
+            # (spec quirk, kept) a stop() that landed during transcription discards the text.
             if not self.is_running:
                 return
-
             self.statusSignal.emit('idle')
-            self.resultSignal.emit(result)
-
-        except Exception as e:
+            self.resultSignal.emit(text)
+        except Exception:
             traceback.print_exc()
             self.statusSignal.emit('error')
             self.resultSignal.emit('')
         finally:
-            self.stop_recording()
+            self._set_flag('is_recording', False)
 
-    def _record_audio(self):
-        """
-        Record audio from the microphone and save it to a temporary file.
+    def _record_take(self):
+        """Record until the take ends; return it as a 1-D int16 array, or None if too short."""
+        options = ConfigManager.get_config_section('recording_options')
+        # (spec quirk, kept) `or` fallbacks: a configured 0 means the default, so
+        # min_duration 0 still discards anything under 100 ms.
+        mode = options.get('recording_mode') or 'continuous'
+        silence_ms = options.get('silence_duration') or 900
+        min_ms = options.get('min_duration') or 100
+        device = resolve_input_device(options.get('sound_device'))
 
-        :return: numpy array of audio data, or None if the recording is too short
-        """
-        recording_options = ConfigManager.get_config_section('recording_options')
-        # Always 16 kHz, the rate Whisper works at (rc.4: no longer a setting).
+        # The configured sample rate is deliberately ignored: recording is always 16 kHz.
         self.sample_rate = SAMPLE_RATE
-        frame_duration_ms = 30  # 30ms frame duration for WebRTC VAD
-        frame_size = int(self.sample_rate * (frame_duration_ms / 1000.0))
-        silence_duration_ms = recording_options.get('silence_duration') or 900
-        silence_frames = int(silence_duration_ms / frame_duration_ms)
+        frame_len = int(self.sample_rate * FRAME_MS / 1000)
 
-        # 150ms delay before starting VAD to avoid mistaking the sound of key pressing for voice
-        initial_frames_to_skip = int(0.15 * self.sample_rate / frame_size)
+        # Voice-activity detection runs only in the VAD modes; the manual modes end on
+        # stop_recording() alone.
+        detector = webrtcvad.Vad(VAD_AGGRESSIVENESS) if mode in VAD_MODES else None
+        silence_frames = int(silence_ms / FRAME_MS)
+        # The first 150 ms are recorded but hidden from the detector, so the key press that
+        # started the take is not mistaken for speech.
+        hidden_frames = IGNORED_START_MS * self.sample_rate // 1000 // frame_len
+        heard_speech = False
+        silent_run = 0
 
-        # Create VAD only for recording modes that use it
-        recording_mode = recording_options.get('recording_mode') or 'continuous'
-        vad = None
-        if recording_mode in ('voice_activity_detection', 'continuous'):
-            vad = webrtcvad.Vad(2)  # VAD aggressiveness: 0 to 3, 3 being the most aggressive
-            speech_detected = False
-            silent_frame_count = 0
+        pending = _FrameBuffer(frame_len)
+        wake = Event()
 
-        audio_buffer = deque(maxlen=frame_size)
-        recording = []
-
-        data_ready = Event()
-
-        def audio_callback(indata, frames, time, status):
+        def on_audio(indata, frame_count, time_info, status):
+            # Runs on PortAudio's thread.
             if status:
-                ConfigManager.console_print(f"Audio callback status: {status}")
-            audio_buffer.extend(indata[:, 0])
-            data_ready.set()
+                ConfigManager.console_print(f'Audio callback status: {status}')
+            pending.push(indata[:, 0])
+            wake.set()
 
+        frames = []
         with sd.InputStream(samplerate=self.sample_rate, channels=1, dtype='int16',
-                            blocksize=frame_size,
-                            device=resolve_input_device(recording_options.get('sound_device')),
-                            callback=audio_callback):
+                            blocksize=frame_len, device=device, callback=on_audio):
+            # (spec quirk, kept) no timeout: if the device stops delivering audio, neither
+            # stop_recording() nor stop() can end this loop.
             while self.is_running and self.is_recording:
-                data_ready.wait()
-                data_ready.clear()
-
-                if len(audio_buffer) < frame_size:
+                wake.wait()
+                wake.clear()
+                frame = pending.take_frame()
+                if frame is None:
                     continue
-
-                # Save frame
-                frame = np.array(list(audio_buffer), dtype=np.int16)
-                audio_buffer.clear()
-                recording.extend(frame)
-
-                # Avoid trying to detect voice in initial frames
-                if initial_frames_to_skip > 0:
-                    initial_frames_to_skip -= 1
+                frames.append(frame)
+                if hidden_frames > 0:
+                    hidden_frames -= 1
                     continue
+                if detector is None:
+                    continue
+                if detector.is_speech(frame.tobytes(), self.sample_rate):
+                    silent_run = 0
+                    if not heard_speech:
+                        heard_speech = True
+                        ConfigManager.console_print('Speech detected.')
+                else:
+                    # Counted before any speech too; it just cannot end the take until speech
+                    # has been heard.
+                    silent_run += 1
+                if heard_speech and silent_run > silence_frames:
+                    break
+        # Whatever partial frame is still pending is dropped with `pending`.
 
-                if vad:
-                    if vad.is_speech(frame.tobytes(), self.sample_rate):
-                        silent_frame_count = 0
-                        if not speech_detected:
-                            ConfigManager.console_print("Speech detected.")
-                            speech_detected = True
-                    else:
-                        silent_frame_count += 1
-
-                    if speech_detected and silent_frame_count > silence_frames:
-                        break
-
-        audio_data = np.array(recording, dtype=np.int16)
-        duration = len(audio_data) / self.sample_rate
-
-        ConfigManager.console_print(f'Recording finished. Size: {audio_data.size} samples, Duration: {duration:.2f} seconds')
-
-        min_duration_ms = recording_options.get('min_duration') or 100
-
-        if (duration * 1000) < min_duration_ms:
-            ConfigManager.console_print(f'Discarded due to being too short.')
+        audio = np.concatenate(frames) if frames else np.zeros(0, dtype=np.int16)
+        n = audio.size
+        ConfigManager.console_print(
+            f'Recording finished. Size: {n} samples, '
+            f'Duration: {n / self.sample_rate:.2f} seconds')
+        if n * 1000 / self.sample_rate < min_ms:
+            ConfigManager.console_print('Discarded due to being too short.')
             return None
+        return audio
 
-        return audio_data
+
+class _FrameBuffer:
+    """Samples waiting to become a frame, filled by the audio callback.
+
+    (spec quirk, kept) It holds at most one frame: when more samples arrive than fit, the oldest
+    are dropped and only the newest `frame_len` survive.
+    """
+
+    def __init__(self, frame_len):
+        self.frame_len = frame_len
+        self.samples = np.zeros(0, dtype=np.int16)
+        self.lock = Lock()
+
+    def push(self, block):
+        with self.lock:
+            joined = np.concatenate((self.samples, np.asarray(block, dtype=np.int16)))
+            self.samples = joined[-self.frame_len:]
+
+    def take_frame(self):
+        """Return a full frame and empty the buffer, or None while it is still partial."""
+        with self.lock:
+            if self.samples.size < self.frame_len:
+                return None
+            frame = self.samples.copy()
+            self.samples = np.zeros(0, dtype=np.int16)
+            return frame
