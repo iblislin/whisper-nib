@@ -4,8 +4,9 @@ import sys
 
 from dotenv import set_key, load_dotenv
 from PySide6.QtWidgets import (
-    QVBoxLayout, QHBoxLayout, QLineEdit, QPushButton,
-    QTabWidget, QWidget, QSizePolicy, QSpacerItem, QScrollArea, QFrame
+    QVBoxLayout, QHBoxLayout, QLineEdit, QPushButton, QAbstractItemView, QAbstractSpinBox,
+    QComboBox, QPlainTextEdit, QTabWidget, QTextEdit, QWidget, QSizePolicy, QSpacerItem,
+    QScrollArea, QFrame
 )
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QGuiApplication
@@ -15,10 +16,11 @@ import config_models
 import i18n
 from i18n import QT_TRANSLATE_NOOP, translate
 from semantic_qt import (
-    ButtonGroup, DecimalInput, DividingHeader, Dropdown, Field, FocusFade, Modal, NumberInput,
-    TextArea, Toggle, number_with_unit,
+    ButtonGroup, Buttons, DecimalInput, DividingHeader, Dropdown, Field, FocusFade, Message,
+    Modal, NumberInput, TextArea, Toggle, number_with_unit,
 )
-from semantic_qt.modal import ACCEPT, REJECT
+from semantic_qt.modal import REJECT
+from semantic_qt.stylesheet import BASIC_VARIANT
 from ui import theme
 from ui.window_base import Window
 from ui.settings_widgets import (
@@ -222,6 +224,9 @@ class Setting:
         self.field.setObjectName(f'{prefix}_field')
         if self.field.label is not None:
             self.field.label.setObjectName(f'{prefix}_label')
+        if meta.get('apply') == 'restart':
+            # rc.5 item 3: a setting only read at start-up says so next to its title
+            self.field.set_badge(translate('settings_window', RESTART_BADGE))
         if self.kind == 'line_edit':
             self.field.error_targets = [self.widget]
         elif self.kind == 'path':
@@ -488,7 +493,11 @@ class SettingsWindow(Window):
     FRAMELESS = False
 
     settings_closed = Signal()
-    settings_saved = Signal()
+    # (strongest `apply` level among the settings Apply just changed, their dotted paths):
+    # what main.py acts on (config_models.strongest_apply, ui(apply=...)).
+    settings_applied = Signal(str, list)
+    # the Message's 「立即重新啟動」
+    restart_requested = Signal()
 
     def __init__(self, environment=None):
         """Initialize the settings window.
@@ -634,25 +643,49 @@ class SettingsWindow(Window):
             controller.apply(widget.text())
 
     def create_buttons(self):
-        """Create reset, save and close buttons."""
+        """The bottom action bar: 「還原成已儲存的設定」 (basic) on the left, 「套用」 (grey, stays
+        open) + 「確定」 (primary, Enter, applies and closes) as one `ui buttons` group on the
+        right. No Cancel: the title bar's X closes (and asks about unapplied edits)."""
+        # shown after an Apply that changed a setting only read at start-up
+        self.restart_message = Message()
+        self.restart_message.set_variant('warning')
+        self.restart_message.hide()
+        self.restart_now_button = QPushButton(translate('settings_window', 'Restart now'))
+        self.restart_now_button.setObjectName('settings_restart_now_button')
+        theme.mark(self.restart_now_button, theme.PRIMARY_VARIANT)
+        self.restart_now_button.clicked.connect(self.restart_requested)
+        self.restart_message.add_action(self.restart_now_button)
+        self.main_layout.addWidget(self.restart_message)
+        self.pending_restart = []       # dotted paths applied but only read at start-up
+
         reset_button = QPushButton(translate('settings_window', 'Reset to saved settings'))
         reset_button.setObjectName('settings_reset_button')
+        theme.mark(reset_button, BASIC_VARIANT)
         reset_button.clicked.connect(self.reset_settings)
+        self.reset_button = reset_button
 
-        save_button = QPushButton(translate('settings_window', 'Save'))
-        save_button.setObjectName('settings_save_button')
-        theme.mark(save_button, theme.PRIMARY_VARIANT)
-        save_button.clicked.connect(self.save_settings)
-        self.save_button = save_button
+        apply_button = QPushButton(translate('settings_window', 'Apply'))
+        apply_button.setObjectName('settings_apply_button')
+        apply_button.clicked.connect(self.apply_settings)
+        self.apply_button = apply_button
 
-        close_button = QPushButton(translate('settings_window', 'Close'))
-        close_button.setObjectName('settings_close_button')
-        close_button.clicked.connect(self.close)
+        ok_button = QPushButton(translate('settings_window', 'OK'))
+        ok_button.setObjectName('settings_ok_button')
+        theme.mark(ok_button, theme.PRIMARY_VARIANT)
+        ok_button.clicked.connect(self.ok_clicked)
+        self.ok_button = ok_button
+
+        group = Buttons()
+        group.add_button(apply_button)
+        group.add_button(ok_button)
+        for button in (reset_button, apply_button, ok_button):
+            button.setAutoDefault(True)       # Enter on a focused button presses it
+        ok_button.setDefault(True)
 
         row = QHBoxLayout()
-        row.addWidget(reset_button, 2)
-        row.addWidget(save_button, 2)
-        row.addWidget(close_button, 1)
+        row.addWidget(reset_button)
+        row.addStretch(1)
+        row.addWidget(group)
         self.main_layout.addLayout(row)
 
     # applicability -------------------------------------------------------------------------
@@ -756,17 +789,22 @@ class SettingsWindow(Window):
         return out
 
     def refresh_validation(self, *_):
-        if not hasattr(self, 'save_button'):
+        """Apply and OK wait for a valid form (the tooltip names the first invalid field);
+        Apply also waits for something unapplied."""
+        if not hasattr(self, 'ok_button'):
             return
         invalid = self.invalid_settings()
-        self.save_button.setEnabled(not invalid)
+        dirty = hasattr(self, '_clean_values') and self.has_unsaved_changes()
+        self.ok_button.setEnabled(not invalid)
+        self.apply_button.setEnabled(not invalid and dirty)
         if invalid:
             setting, message = invalid[0]
-            self.save_button.setToolTip(translate(
-                'settings_window', 'Cannot save: "{setting}" {message}').format(
-                    setting=setting.label, message=message))
+            tip = translate('settings_window', 'Cannot apply: "{setting}" {message}').format(
+                setting=setting.label, message=message)
         else:
-            self.save_button.setToolTip('')
+            tip = ''
+        self.ok_button.setToolTip(tip)
+        self.apply_button.setToolTip(tip)
 
     # config values -------------------------------------------------------------------------
     def get_config_value(self, category, sub_category, key, meta):
@@ -779,10 +817,29 @@ class SettingsWindow(Window):
             value = ConfigManager.get_config_value(category, key)
         return meta['value'] if value is None else value
 
-    def save_settings(self):
-        """Save the settings to the config file and .env file."""
+    def changed_paths(self):
+        """Dotted paths of the settings whose widgets differ from the last applied state."""
+        for setting in self.settings.values():
+            if setting.kind == 'list':
+                setting.widget.flush()
+            elif setting.kind == 'hotkey_list':
+                setting.widget.editor.flush()
+        now = self.widget_values()
+        return [s.path for s in self.settings.values()
+                if now[(s.category, s.sub_category, s.key)]
+                != self._clean_values.get((s.category, s.sub_category, s.key))]
+
+    def apply_settings(self):
+        """Save what the widgets show to the config file and .env, and say what changed.
+
+        Returns the strongest `apply` level of the changed settings ('live', 'reload_backend'
+        or 'restart'), '' when nothing was changed, None when the form is invalid (nothing
+        is written then, whatever enabled the call). The window stays open."""
         if self.invalid_settings():
-            return    # Save is disabled while a field is in error; never write it anyway
+            return None   # Apply is disabled while a field is in error; never write it anyway
+        changed = self.changed_paths()
+        if not changed:
+            return ''
         # All at once: the facade validates the result as a whole, so a hidden setting's
         # invalid value is stored as a warning whatever order the settings come in.
         ConfigManager.set_config_values([
@@ -798,11 +855,33 @@ class SettingsWindow(Window):
         ConfigManager.set_config_value(None, 'model_options', 'api', 'api_key')
 
         ConfigManager.save_config()
-        # What is on screen is now what is on disk, so closing below must not ask again.
+        # What is on screen is now what is applied: only later edits are unapplied.
         self.mark_clean()
-        Modal.message(self, translate('settings_window', SAVED_TITLE),
-                      translate('settings_window', SAVED_TEXT))
-        self.settings_saved.emit()
+        level = config_models.strongest_apply(changed)
+        if level == 'restart':
+            self.show_restart_needed(changed)
+        self.settings_applied.emit(level, changed)
+        return level
+
+    def show_restart_needed(self, changed):
+        """The Message with 「立即重新啟動」, naming every applied setting that waits for it."""
+        for path in changed:
+            if config_models.apply_level(path.split('.')) == 'restart' \
+                    and path not in self.pending_restart:
+                self.pending_restart.append(path)
+        titles = config_models.list_separator().join(self.settings[p].label for p in self.pending_restart
+                                       if p in self.settings)
+        self.restart_message.set_header(translate('settings_window', RESTART_TITLE))
+        self.restart_message.setText(translate('settings_window', RESTART_TEXT).format(
+            settings=titles))
+        self.restart_message.show()
+
+    def ok_clicked(self):
+        """「確定」: apply, then close -- unless the apply needs a restart, whose message the
+        user has to see."""
+        level = self.apply_settings()
+        if level is None or level == 'restart':
+            return
         self.close()
 
     def reset_settings(self):
@@ -858,30 +937,51 @@ class SettingsWindow(Window):
             elif setting.kind == 'hotkey_list':
                 setting.widget.editor.flush()
         self._clean_values = self.widget_values()
+        self.refresh_validation()
 
     def has_unsaved_changes(self):
+        """True when the widgets differ from what was last applied (or loaded): edits made
+        after the last Apply, not edits as such."""
         return self.widget_values() != self._clean_values
 
+    # Enter belongs to these while one of them has the focus (a list editor adds its item on
+    # Enter, a combo box picks one); anywhere else it presses the default 「確定」.
+    ENTER_IS_THEIRS = (QLineEdit, QAbstractSpinBox, QTextEdit, QPlainTextEdit, QAbstractItemView,
+                       QComboBox, QPushButton)
+
     def keyPressEvent(self, event):
-        """Esc closes the window, like the native close button."""
+        """Esc closes the window, like the native close button; Enter presses 「確定」."""
         if event.key() == Qt.Key_Escape:
             self.close()
+        elif event.key() in (Qt.Key_Return, Qt.Key_Enter) \
+                and not isinstance(self.focusWidget(), self.ENTER_IS_THEIRS) \
+                and self.ok_button.isEnabled():
+            self.ok_button.click()
         else:
             super().keyPressEvent(event)
 
     def closeEvent(self, event):
-        """Close silently when nothing changed; otherwise ask before discarding changes."""
+        """Close silently when nothing is unapplied; otherwise ask what to do with the edits
+        made since the last Apply (applied ones stay applied)."""
         for setting in self.settings.values():
             capture = getattr(setting.widget, 'capture', None)
             if capture is not None and capture.is_recording():
                 capture.stop(cancel=True)
         if self.has_unsaved_changes():
-            if not confirm_discard(self):
+            answer = ask_unapplied(self)
+            if answer == 'apply':
+                level = self.apply_settings()
+                if level is None or level == 'restart':
+                    # invalid: nothing was written; restart needed: its message has to be seen
+                    event.ignore()
+                    return
+            elif answer == 'discard':
+                ConfigManager.reload_config()  # back to the last applied configuration
+                self.update_widgets_from_config()
+                self.mark_clean()
+            else:
                 event.ignore()
                 return
-            ConfigManager.reload_config()  # Revert to last saved configuration
-            self.update_widgets_from_config()
-            self.mark_clean()
 
         self.settings_closed.emit()
         super().closeEvent(event)
@@ -898,22 +998,27 @@ TAB_BAR_ALLOWANCE = 30  # the layout's side margins plus the pane's border
 # QScreen.availableGeometry(), which does not include the window decoration.
 FRAME_ALLOWANCE = (40, 90)
 
-DISCARD_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Unsaved changes')
-DISCARD_QUESTION = QT_TRANSLATE_NOOP(
-    'settings_window', 'The settings have unsaved changes. Discard them and close?')
-SAVED_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Settings saved')
-SAVED_TEXT = QT_TRANSLATE_NOOP(
-    'settings_window', 'The settings are saved; WhisperWriter restarts to apply them.')
+RESTART_BADGE = QT_TRANSLATE_NOOP('settings_window', 'Restart required')
+RESTART_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Restart required')
+RESTART_TEXT = QT_TRANSLATE_NOOP(
+    'settings_window',
+    'These settings take effect after WhisperWriter restarts: {settings}.')
+UNAPPLIED_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Unapplied changes')
+UNAPPLIED_QUESTION = QT_TRANSLATE_NOOP(
+    'settings_window', 'Some changes have not been applied yet. What should happen to them?')
 
 
-def confirm_discard(parent):
-    """The themed 「放棄變更？」 question; True to discard. The primary (Enter) action keeps
-    editing, as the platform dialog's default No did."""
-    modal = Modal(translate('settings_window', DISCARD_TITLE),
-                  translate('settings_window', DISCARD_QUESTION), parent)
-    modal.add_action(translate('settings_window', 'Discard changes'), ACCEPT)
-    modal.add_action(translate('settings_window', 'Keep editing'), REJECT, primary=True)
+def ask_unapplied(parent):
+    """The themed 「有尚未套用的修改」 question: 'apply' (apply and close, the primary / Enter
+    action), 'discard' or 'keep' (keep editing; also Esc)."""
+    modal = Modal(translate('settings_window', UNAPPLIED_TITLE),
+                  translate('settings_window', UNAPPLIED_QUESTION), parent)
+    modal.add_action(translate('settings_window', 'Discard changes'), 'discard')
+    modal.add_action(translate('settings_window', 'Keep editing'), REJECT)
+    modal.add_action(translate('settings_window', 'Apply and close'), 'apply', primary=True)
     try:
-        return modal.exec() == Modal.Accepted
+        modal.exec()
+        role = modal.clicked_role()
+        return role if role in ('apply', 'discard') else 'keep'
     finally:
         modal.deleteLater()

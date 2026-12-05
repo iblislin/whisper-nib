@@ -86,10 +86,10 @@ hiddenimports = [
     # src/ui has no __init__.py (namespace package); rc.4 wave E: ui.app_window and
     # ui.window_base replace the removed ui.main_window and ui.base_window
     'ui.app_window', 'ui.window_base', 'ui.correction_popup', 'ui.rec_indicator',
-    'ui.settings_window', 'ui.settings_widgets', 'ui.status_window', 'ui.theme',
+    'ui.settings_window', 'ui.settings_widgets', 'ui.theme',
     # the Semantic UI component package the settings window is built from
     'semantic_qt', 'semantic_qt.tokens', 'semantic_qt.stylesheet', 'semantic_qt.form',
-    'semantic_qt.inputs', 'semantic_qt.toggle', 'semantic_qt.button_group',
+    'semantic_qt.inputs', 'semantic_qt.toggle', 'semantic_qt.button_group', 'semantic_qt.buttons',
     'semantic_qt.list_editor', 'semantic_qt.app', 'semantic_qt.chip_editor',
     'semantic_qt.icons', 'semantic_qt.labeled_input', 'semantic_qt.message', 'semantic_qt.modal',
     'semantic_qt.path_field', 'semantic_qt.progress', 'semantic_qt.scrollbar',

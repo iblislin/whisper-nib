@@ -36,6 +36,13 @@ SECONDARY_HOVER = '#27292a'
 SECONDARY_FOCUS = '#2e3032'
 SECONDARY_ACTIVE = '#343637'
 BUTTON_TEXT_INVERTED = '#FFFFFF'
+# .ui.basic.button (button.css): transparent, a 1px inset ring (a QSS border here) and the grey
+# text; :hover / :focus a white fill and a darker ring, :active #F8F8F8 and a ring of rgba(0,0,0,.15).
+BASIC_BUTTON_BORDER = 'rgba(34, 36, 38, 0.15)'
+BASIC_BUTTON_BORDER_HOVER = 'rgba(34, 36, 38, 0.35)'
+BASIC_BUTTON_HOVER_BACKGROUND = '#FFFFFF'
+BASIC_BUTTON_ACTIVE_BACKGROUND = '#F8F8F8'
+BASIC_BUTTON_ACTIVE_BORDER = 'rgba(0, 0, 0, 0.15)'
 # The colour of Semantic's bottom inset shadow, `0 <offset> 0 0 rgba(34, 36, 38, 0.15)
 # inset`. Its offset is 0em in the default theme; this library draws it BUTTON_EDGE_PX tall
 # as a border-bottom because a Qt stylesheet has no box-shadow.

@@ -292,11 +292,21 @@ class Field(QWidget):
         layout.setSpacing(tokens.px(tokens.FIELD_LABEL_GAP_REM, base_px))
 
         self.label = None
+        self.badge = None
+        self._title_row = None
         if label is not None:
             self.label = QLabel(label)
             self.label.setProperty(ROLE, 'field-label')
             self.label.setBuddy(control)
-            layout.addWidget(self.label)
+            # the title sits in a row of its own so a badge (set_badge) can stand beside it
+            self._title_row = QWidget()
+            self._title_row.setAttribute(Qt.WA_TranslucentBackground, True)
+            title_layout = QHBoxLayout(self._title_row)
+            title_layout.setContentsMargins(0, 0, 0, 0)
+            title_layout.setSpacing(tokens.px(tokens.LABELS_GAP_EM, base_px))
+            title_layout.addWidget(self.label)
+            title_layout.addStretch(1)
+            layout.addWidget(self._title_row)
 
         self.body = QWidget()
         self.body.setAttribute(Qt.WA_TranslucentBackground, True)
@@ -324,6 +334,37 @@ class Field(QWidget):
         self.prompt.hide()
         layout.addWidget(self.prompt)
         self._apply_tooltips()
+
+    # badge ---------------------------------------------------------------------------------
+    def set_badge(self, text):
+        """A small basic label beside the title (after the switch, for a field with no title
+        of its own), e.g. 「需要重新啟動」 on a setting that only applies after a restart;
+        '' or None removes it."""
+        if not text:
+            if self.badge is not None:
+                self.badge.hide()
+                holder = (self._title_row or self.body).layout()
+                holder.removeWidget(self.badge)
+                if self._title_row is None:
+                    holder.takeAt(1)           # the gap set_badge put before it
+                self.badge.setParent(None)
+                self.badge.deleteLater()
+                self.badge = None
+            return
+        if self.badge is None:
+            self.badge = QLabel()
+            self.badge.setProperty(ROLE, 'field-badge')
+            if self._title_row is not None:
+                self._title_row.layout().insertWidget(1, self.badge)
+            else:
+                layout = self.body.layout()
+                base_px = max(1, self.fontInfo().pixelSize())
+                layout.insertSpacing(1, tokens.px(tokens.LABELS_GAP_EM * 2, base_px))
+                layout.insertWidget(2, self.badge)
+        self.badge.setText(text)
+
+    def badge_text(self):
+        return self.badge.text() if self.badge is not None else None
 
     # hint ----------------------------------------------------------------------------------
     def set_hint(self, text):

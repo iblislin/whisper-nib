@@ -190,25 +190,14 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
-    <name>config:misc.hide_status_window</name>
-    <message>
-        <source>Hide status window</source>
-        <translation>隱藏狀態視窗</translation>
-    </message>
-    <message>
-        <source>Do not show the small window that says Recording / Transcribing. The tray icon still changes with the state.</source>
-        <translation>不顯示寫著「錄音中」／「轉寫中」的小視窗。系統匣圖示仍會跟著狀態改變。</translation>
-    </message>
-</context>
-<context>
     <name>config:misc.log_dir</name>
     <message>
         <source>Log folder</source>
         <translation>記錄資料夾</translation>
     </message>
     <message>
-        <source>Where whisper-server&apos;s log and the updater&apos;s logs are written; &apos;Open log folder&apos; in the tray opens it. Empty: the default folder shown. Takes effect after the program restarts (saving the settings restarts it).</source>
-        <translation>whisper-server 和更新程式的記錄寫在這裡；系統匣的「開啟記錄資料夾」會開啟它。空白：顯示的預設資料夾。程式重新啟動後生效（儲存設定會重新啟動程式）。</translation>
+        <source>Where whisper-server&apos;s log and the updater&apos;s logs are written; &apos;Open log folder&apos; in the tray opens it. Empty: the default folder shown. Takes effect after the program restarts.</source>
+        <translation>whisper-server 和更新程式的記錄寫在這裡；系統匣的「開啟記錄資料夾」會開啟它。空白：顯示的預設資料夾。程式重新啟動後生效。</translation>
     </message>
 </context>
 <context>
@@ -234,17 +223,6 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
-    <name>config:misc.recording_indicator</name>
-    <message>
-        <source>Recording indicator</source>
-        <translation>錄音指示標籤</translation>
-    </message>
-    <message>
-        <source>While recording, show a small REC label at the top centre of the screen. Mouse and keyboard pass through it, so it never takes the focus, not even with focus-follows-mouse.</source>
-        <translation>錄音時在螢幕上方中央顯示一個小小的 REC 標籤。滑鼠和鍵盤會穿過它，所以它永遠不會搶走焦點，即使是焦點跟隨滑鼠的視窗管理員也一樣。</translation>
-    </message>
-</context>
-<context>
     <name>config:misc.recordings_dir</name>
     <message>
         <source>Recordings folder</source>
@@ -267,14 +245,25 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
+    <name>config:misc.status_indicator</name>
+    <message>
+        <source>Show status window</source>
+        <translation>顯示狀態視窗</translation>
+    </message>
+    <message>
+        <source>Show a small floating label at the top centre of the screen: Recording while you speak, Transcribing while the text is being made, Error when it failed. Mouse and keyboard pass through it, so it never takes the focus. The tray icon shows the same states either way.</source>
+        <translation>在螢幕上方中央顯示一個小小的浮動標籤：說話時顯示「錄音中」（REC）、轉寫時顯示「轉寫中」、出錯時顯示「錯誤」。滑鼠和鍵盤會穿過它，所以它不會搶走焦點。不論開或關，系統匣圖示都會顯示同樣的狀態。</translation>
+    </message>
+</context>
+<context>
     <name>config:misc.ui_language</name>
     <message>
         <source>Interface language</source>
         <translation>介面語言</translation>
     </message>
     <message>
-        <source>The language of the program&apos;s windows, menus and notifications. auto follows the system&apos;s display language: Traditional Chinese (Taiwan, Hong Kong) gives zh_TW, anything else English. Takes effect when the settings are saved (the program restarts).</source>
-        <translation>程式的視窗、選單和通知使用的語言。auto 跟著系統的顯示語言：繁體中文（台灣、香港）用 zh_TW，其他語言用英文。儲存設定後生效（程式會重新啟動）。</translation>
+        <source>The language of the program&apos;s windows, menus and notifications. auto follows the system&apos;s display language: Traditional Chinese (Taiwan, Hong Kong) gives zh_TW, anything else English. Takes effect after the program restarts.</source>
+        <translation>程式的視窗、選單和通知使用的語言。auto 跟著系統的顯示語言：繁體中文（台灣、香港）用 zh_TW，其他語言用英文。程式重新啟動後生效。</translation>
     </message>
 </context>
 <context>
@@ -471,8 +460,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>Flash attention</translation>
     </message>
     <message>
-        <source>whisper-server&apos;s flash attention. auto switches it off on Intel graphics, where it was slower and went with vk::DeviceLostError crashes on Iris Xe, and keeps the server&apos;s default (on) on other cards. on passes -fa, off passes -nfa. Saving the settings restarts the server, which applies it.</source>
-        <translation>whisper-server 的 flash attention。auto 在 Intel 顯示晶片上關閉它（在 Iris Xe 上較慢，還伴隨 vk::DeviceLostError 當機），其他顯示卡維持伺服器的預設（開啟）。on 傳 -fa，off 傳 -nfa。儲存設定會重新啟動伺服器，以套用這個設定。</translation>
+        <source>whisper-server&apos;s flash attention. auto switches it off on Intel graphics, where it was slower and went with vk::DeviceLostError crashes on Iris Xe, and keeps the server&apos;s default (on) on other cards. on passes -fa, off passes -nfa. Applying the settings restarts the server, which applies it.</source>
+        <translation>whisper-server 的 flash attention。auto 在 Intel 顯示晶片上關閉它（在 Iris Xe 上較慢，還伴隨 vk::DeviceLostError 當機），其他顯示卡維持伺服器的預設（開啟）。on 傳 -fa，off 傳 -nfa。套用設定會重新啟動伺服器，以套用這個設定。</translation>
     </message>
 </context>
 <context>
@@ -816,8 +805,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>更新管道</translation>
     </message>
     <message>
-        <source>stable offers released versions only; beta also offers release candidates (-rc.N, e.g. 0.2.0-rc.1), and still the release that follows them. Takes effect when the settings are saved (the program restarts).</source>
-        <translation>stable 只提供正式版本；beta 也提供候選版本（-rc.N，例如 0.2.0-rc.1），以及它們之後的正式版本。儲存設定後生效（程式會重新啟動）。</translation>
+        <source>stable offers released versions only; beta also offers release candidates (-rc.N, e.g. 0.2.0-rc.1), and still the release that follows them. Takes effect after the program restarts.</source>
+        <translation>stable 只提供正式版本；beta 也提供候選版本（-rc.N，例如 0.2.0-rc.1），以及它們之後的正式版本。程式重新啟動後生效。</translation>
     </message>
 </context>
 <context>
@@ -1212,6 +1201,14 @@ The third-party components shipped with the program and the full texts of their 
         <translation>結束</translation>
     </message>
     <message>
+        <source>The transcription engine now follows the new settings.</source>
+        <translation>轉寫引擎已改用新的設定。</translation>
+    </message>
+    <message>
+        <source>The transcription engine could not be loaded: {error}</source>
+        <translation>無法載入轉寫引擎：{error}</translation>
+    </message>
+    <message>
         <source>Correct recent dictation…</source>
         <translation>修正最近的口述…</translation>
     </message>
@@ -1525,55 +1522,52 @@ The third-party components shipped with the program and the full texts of their 
         <translation>設定</translation>
     </message>
     <message>
+        <source>Restart now</source>
+        <translation>立即重新啟動</translation>
+    </message>
+    <message>
         <source>Reset to saved settings</source>
         <translation>還原成已儲存的設定</translation>
     </message>
     <message>
-        <source>Save</source>
-        <translation>儲存</translation>
+        <source>Apply</source>
+        <translation>套用</translation>
     </message>
     <message>
-        <source>Close</source>
-        <translation>關閉</translation>
+        <source>OK</source>
+        <translation>確定</translation>
     </message>
     <message>
-        <source>Cannot save: &quot;{setting}&quot; {message}</source>
-        <translation>無法儲存：「{setting}」{message}</translation>
+        <source>Cannot apply: &quot;{setting}&quot; {message}</source>
+        <translation>無法套用：「{setting}」{message}</translation>
     </message>
     <message>
-        <source>Unsaved changes</source>
-        <translation>尚未儲存的變更</translation>
+        <source>Restart required</source>
+        <translation>需要重新啟動</translation>
     </message>
     <message>
-        <source>The settings have unsaved changes. Discard them and close?</source>
-        <translation>設定有變更尚未儲存，要放棄變更並關閉嗎？</translation>
+        <source>These settings take effect after WhisperWriter restarts: {settings}.</source>
+        <translation>這些設定要等 WhisperWriter 重新啟動後才會生效：{settings}。</translation>
     </message>
     <message>
-        <source>Settings saved</source>
-        <translation>設定已儲存</translation>
+        <source>Unapplied changes</source>
+        <translation>有尚未套用的修改</translation>
     </message>
     <message>
-        <source>The settings are saved; WhisperWriter restarts to apply them.</source>
-        <translation>設定已儲存，WhisperWriter 會重新啟動以套用。</translation>
+        <source>Some changes have not been applied yet. What should happen to them?</source>
+        <translation>有些修改還沒有套用，要怎麼處理？</translation>
+    </message>
+    <message>
+        <source>Apply and close</source>
+        <translation>套用並關閉</translation>
     </message>
     <message>
         <source>Discard changes</source>
-        <translation>放棄變更</translation>
+        <translation>放棄修改</translation>
     </message>
     <message>
         <source>Keep editing</source>
         <translation>繼續編輯</translation>
-    </message>
-</context>
-<context>
-    <name>status_window</name>
-    <message>
-        <source>Recording...</source>
-        <translation>錄音中…</translation>
-    </message>
-    <message>
-        <source>Transcribing...</source>
-        <translation>轉寫中…</translation>
     </message>
 </context>
 <context>

@@ -45,6 +45,8 @@ listed below.
 | button | `BUTTON_BACKGROUND` / `BUTTON_TEXT` | `#E0E1E2` / `rgba(0,0,0,.6)` | `.ui.button` |
 | button hover, focus | `BUTTON_HOVER` / `BUTTON_TEXT_HOVER` | `#CACBCD` / `rgba(0,0,0,.8)` | `.ui.button:hover`, `:focus` |
 | button pressed | `BUTTON_ACTIVE` / `BUTTON_TEXT_ACTIVE` | `#BABBBC` / `rgba(0,0,0,.9)` | `.ui.button:active` |
+| basic button | `BASIC_BUTTON_BORDER` / `_BORDER_HOVER` / `_HOVER_BACKGROUND` / `_ACTIVE_BACKGROUND` / `_ACTIVE_BORDER` | `rgba(34,36,38,.15)` / `rgba(34,36,38,.35)` / `#FFFFFF` / `#F8F8F8` / `rgba(0,0,0,.15)` | `button.css .ui.basic.button` and its `:hover`, `:focus`, `:active`; the inset ring is a 1 px QSS border, the horizontal padding gives up that pixel (same size as a grey button); variant `BASIC_VARIANT`; used for 「還原成已儲存的設定」 |
+| field badge | `ROLE=field-badge` | white, `1px` and text `ORANGE` `#F2711C`, `KEYCAP_FONT_EM`, `LABEL_PADDING_EM`, bold | `label.css .ui.small.basic.orange.label`; 「需要重新啟動」 beside a setting's title (`Field.set_badge`) |
 | primary | `PRIMARY` / hover / focus / active | `#2185D0` / `#1678c2` / `#0d71bb` / `#1a69a4`, text `#FFFFFF` | `.ui.primary.button` |
 | secondary | `SECONDARY` / hover / focus / active | `#1B1C1D` / `#27292a` / `#2e3032` / `#343637`, text `#FFFFFF` | `.ui.secondary.button` |
 | button bottom edge | `BUTTON_EDGE`, `BUTTON_EDGE_PX` | `rgba(34,36,38,.15)`, 2 px | colour of `.ui.button`'s second inset `box-shadow` (see below) |
@@ -217,8 +219,9 @@ stylesheet each (same total height, so the popup still fits a 150 % 1080p screen
 
 - A button opts into a variant with `theme.mark(button, theme.PRIMARY_VARIANT)` (or
   `SECONDARY_VARIANT`, `ICON_VARIANT`); an unmarked button is Semantic's grey default.
-  Currently primary: settings **Save**, the updater's **更新**, the primary action of every
-  `Modal` (「繼續編輯」 in the discard question, so Enter keeps the edits). The main window
+  Currently primary: the settings window's **確定** (Enter; **套用** next to it is grey, as one
+  `Buttons` group), the updater's **更新**, the primary action of every `Modal` (「套用並關閉」 in
+  the unapplied-changes question). The main window
   and its **Start** are gone since rc.4 wave E (one window; the listener runs from launch).
 - Widgets that set their own stylesheet (the REC badge, the correction popup's frame) still
   win where their rules conflict with the theme.

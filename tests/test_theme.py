@@ -127,10 +127,10 @@ class Applied(unittest.TestCase):
         pad = ' '.join(f'{theme._px(v, self.base_px)}px' for v in theme.DROPDOWN_ITEM_PADDING_REM)
         self.assertIn(f'QMenu::item {{\n    background: transparent;\n    padding: {pad};', sheet)
 
-    def test_save_is_primary_and_combos_use_a_styled_delegate(self):
+    def test_ok_is_primary_and_combos_use_a_styled_delegate(self):
         w = sw.SettingsWindow()
         self.addCleanup(w.deleteLater)
-        save = w.findChild(QPushButton, 'settings_save_button')
+        save = w.findChild(QPushButton, 'settings_ok_button')
         self.assertEqual(save.property(theme.VARIANT), theme.PRIMARY_VARIANT)
         combos = w.findChildren(QComboBox)
         self.assertTrue(combos)
@@ -156,7 +156,7 @@ class Applied(unittest.TestCase):
         w.show()
         APP.processEvents()
         self.addCleanup(w.hide)
-        for name in ('settings_reset_button', 'settings_save_button', 'settings_close_button'):
+        for name in ('settings_reset_button', 'settings_apply_button', 'settings_ok_button'):
             button = w.findChild(QPushButton, name)
             bottom_right = button.mapTo(w, QPoint(button.width() - 1, button.height() - 1))
             self.assertTrue(w.rect().contains(bottom_right), (name, bottom_right, w.rect()))

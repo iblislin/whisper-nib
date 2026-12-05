@@ -149,7 +149,7 @@ WhisperWriter uses a configuration file to customize its behaviour. To set up th
 
 #### Miscellaneous Options
 - `print_to_terminal`: Set to `true` to print the script status and transcribed text to the terminal. (Default: `true`)
-- `hide_status_window`: Set to `true` to hide the status window during operation. (Default: `false`)
+- `status_indicator`: Set to `false` to hide the small floating status label (REC / Transcribing / Error). The tray icon shows the state either way. (Default: `true`)
 - `noise_on_completion`: Set to `true` to play a noise after the transcription has been typed out. (Default: `false`)
 
 If any of the configuration options are invalid or not provided, the program will use the default values.

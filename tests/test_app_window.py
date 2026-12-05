@@ -93,7 +93,7 @@ class Sections(unittest.TestCase):
 
     def test_settings_still_work(self):
         self.assertGreater(len(self.w.settings), 20)
-        self.assertIsNotNone(self.w.findChild(QPushButton, 'settings_save_button'))
+        self.assertIsNotNone(self.w.findChild(QPushButton, 'settings_ok_button'))
 
     def test_about_shows_the_facts_and_copies_them(self):
         about = self.w.about_page

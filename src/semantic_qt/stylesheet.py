@@ -29,6 +29,10 @@ from .tokens import (
     HINT_TEXT, TABLE_HEADER_BACKGROUND,
 )
 from .tokens import (
+    BASIC_BUTTON_ACTIVE_BACKGROUND, BASIC_BUTTON_ACTIVE_BORDER, BASIC_BUTTON_BORDER,
+    BASIC_BUTTON_BORDER_HOVER, BASIC_BUTTON_HOVER_BACKGROUND, ORANGE,
+)
+from .tokens import (
     KEYCAP_FONT_EM, KEYCAP_PADDING_EM, LIGHT_TEXT,
     MESSAGE_BACKGROUND, MESSAGE_BORDER, MESSAGE_HEADER_FONT_EM, MESSAGE_HEADER_TEXT,
     MESSAGE_PADDING_EM, MESSAGE_RADIUS_PX, MESSAGE_TEXT, MESSAGE_VARIANTS, PRIMARY_DISABLED,
@@ -40,6 +44,8 @@ from .tokens import (
 VARIANT = 'semantic'
 PRIMARY_VARIANT = 'primary'
 SECONDARY_VARIANT = 'secondary'
+# `ui basic button`: transparent with a thin ring (a secondary action next to the main ones).
+BASIC_VARIANT = 'basic'
 # A narrow button holding one symbol gets `.ui.icon.button` padding instead.
 ICON_VARIANT = 'icon'
 # A button inside a `ui buttons` group: 'first', 'middle', 'last' or 'only'.
@@ -160,6 +166,30 @@ QPushButton[{VARIANT}="{SECONDARY_VARIANT}"] {{
 QPushButton[{VARIANT}="{SECONDARY_VARIANT}"]:hover {{ background-color: {SECONDARY_HOVER}; }}
 QPushButton[{VARIANT}="{SECONDARY_VARIANT}"]:focus {{ background-color: {SECONDARY_FOCUS}; }}
 QPushButton[{VARIANT}="{SECONDARY_VARIANT}"]:pressed {{ background-color: {SECONDARY_ACTIVE}; }}
+/* .ui.basic.button: the ring is a 1px border all round (1 + 1 = the grey button's 2px bottom
+   edge, so the height matches); the sides give up the pixel of padding the ring takes */
+QPushButton[{VARIANT}="{BASIC_VARIANT}"] {{
+    background-color: transparent;
+    color: {BUTTON_TEXT};
+    font-weight: normal;
+    border: 1px solid {BASIC_BUTTON_BORDER};
+    padding: {px(BUTTON_PADDING_EM[0], base_px)}px {px(BUTTON_PADDING_EM[1], base_px) - 1}px;
+}}
+QPushButton[{VARIANT}="{BASIC_VARIANT}"]:hover, QPushButton[{VARIANT}="{BASIC_VARIANT}"]:focus {{
+    background-color: {BASIC_BUTTON_HOVER_BACKGROUND};
+    color: {BUTTON_TEXT_HOVER};
+    border-color: {BASIC_BUTTON_BORDER_HOVER};
+}}
+QPushButton[{VARIANT}="{BASIC_VARIANT}"]:pressed {{
+    background-color: {BASIC_BUTTON_ACTIVE_BACKGROUND};
+    color: {BUTTON_TEXT_ACTIVE};
+    border: 1px solid {BASIC_BUTTON_ACTIVE_BORDER};
+}}
+QPushButton[{VARIANT}="{BASIC_VARIANT}"]:disabled {{
+    background-color: transparent;
+    color: {DISABLED_TEXT};
+    border: 1px solid {BASIC_BUTTON_BORDER};
+}}
 
 /* .ui.icon.button for QToolButton (e.g. a tab bar's scroll arrows) */
 QToolButton {{
@@ -362,6 +392,17 @@ QLabel[{ROLE}="key"] {{
     padding: {px(KEYCAP_PADDING_EM[0], px(KEYCAP_FONT_EM, base_px))}px {px(KEYCAP_PADDING_EM[1], px(KEYCAP_FONT_EM, base_px))}px;
 }}
 QLabel[{ROLE}="key-plus"] {{ background: transparent; color: {LIGHT_TEXT}; }}
+/* .ui.small.basic.orange.label: the 'restart required' mark next to a field's title (Field.set_badge) */
+QLabel[{ROLE}="field-badge"] {{
+    background: {BASIC_LABEL_BACKGROUND};
+    color: {ORANGE};
+    border: 1px solid {ORANGE};
+    border-radius: {RADIUS_PX}px;
+    font-weight: bold;
+    font-size: {px(KEYCAP_FONT_EM, base_px)}px;
+    padding: {px(KEYCAP_PADDING_EM[0], px(KEYCAP_FONT_EM, base_px))}px {px(KEYCAP_PADDING_EM[1], px(KEYCAP_FONT_EM, base_px))}px;
+}}
+QLabel[{ROLE}="field-badge"]:disabled {{ color: {DISABLED_TEXT}; border-color: {BASIC_LABEL_BORDER}; }}
 QFrame[{ERROR}="true"] QLabel[{ROLE}="key"] {{ color: {LABEL_ERROR_TEXT}; border-color: {LABEL_ERROR_BORDER}; }}
 QLabel[{ROLE}="key"]:disabled {{ color: {DISABLED_TEXT}; }}
 QFrame[{ERROR}="true"] QLabel[{ROLE}="chip-text"] {{ color: {LABEL_ERROR_TEXT}; }}

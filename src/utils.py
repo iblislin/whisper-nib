@@ -148,6 +148,8 @@ class ConfigManager:
                 # strip one too, but that is its implementation detail; this is the intent.
                 with open(config_path, 'r', encoding='utf-8-sig') as file:
                     user_config = yaml.safe_load(file)
+                    # Settings an older release stored under their old names (rc.5).
+                    config_models.migrate_stored(user_config)
                     deep_update(self.config, user_config)
             except yaml.YAMLError:
                 print("Error in configuration file. Using default configuration.")
@@ -217,6 +219,7 @@ class ConfigManager:
             return
         with open(path, 'r', encoding='utf-8-sig') as file:  # BOM-tolerant, as above
             overlay = yaml.safe_load(file) or {}
+        config_models.migrate_stored(overlay)
 
         def merge(target, patch, trail):
             for key, value in patch.items():

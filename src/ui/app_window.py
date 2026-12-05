@@ -374,6 +374,11 @@ class AppWindow(SettingsWindow):
         """Show the pause state main.py has (no signal: the change came from there)."""
         self.header.set_paused(paused)
 
+    def show_activation_keys(self):
+        """The header shows the activation keys now in force (an Apply changed them live)."""
+        self.header.set_hotkeys(
+            ConfigManager.get_config_value('recording_options', 'activation_key'))
+
     def set_update_check(self, check, reason):
         self.about_page.set_update_check(check, reason)
 

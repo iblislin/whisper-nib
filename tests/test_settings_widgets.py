@@ -430,9 +430,9 @@ class ConditionalDisable(unittest.TestCase):
 # -- validation -------------------------------------------------------------------------------
 
 class Validation(unittest.TestCase):
-    def test_invalid_field_disables_save_and_names_it(self):
+    def test_invalid_field_disables_ok_and_names_it(self):
         w = window(self)
-        save = w.findChild(QPushButton, 'settings_save_button')
+        save = w.findChild(QPushButton, 'settings_ok_button')
         self.assertTrue(save.isEnabled())
         editor = w.settings['post_processing.replacements'].widget
         editor.set_rows([('收按', '提案', True)])
@@ -449,7 +449,7 @@ class Validation(unittest.TestCase):
 
     def test_url_and_number_errors(self):
         w = window(self, **{'model_options.use_api': True})
-        save = w.findChild(QPushButton, 'settings_save_button')
+        save = w.findChild(QPushButton, 'settings_ok_button')
         url = w.settings['model_options.api.base_url']
         url.widget.setText('api.openai.com/v1')
         self.assertFalse(save.isEnabled())
@@ -464,13 +464,13 @@ class Validation(unittest.TestCase):
     def test_hidden_section_errors_do_not_block(self):
         w = window(self)          # use_api off: the api section is hidden
         w.settings['model_options.api.base_url'].widget.setText('nonsense')
-        self.assertTrue(w.findChild(QPushButton, 'settings_save_button').isEnabled())
+        self.assertTrue(w.findChild(QPushButton, 'settings_ok_button').isEnabled())
 
-    def test_save_refuses_while_invalid(self):
+    def test_apply_refuses_while_invalid(self):
         w = window(self, **{'model_options.use_api': True})
         w.settings['model_options.api.base_url'].widget.setText('x')
         with mock.patch.object(ConfigManager, 'save_config') as save_config:
-            w.save_settings()
+            w.apply_settings()
         save_config.assert_not_called()
 
 
