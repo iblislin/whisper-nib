@@ -625,6 +625,19 @@ class C7AppliesWhenSelfCheck(unittest.TestCase):
         self.assertGreater(checked, 20)   # control: the conditions really were walked
 
 
+class C9SilenceDurationNeedsVad(unittest.TestCase):
+    def test_silence_duration_applies_only_in_the_vad_recording_modes(self):
+        from config_models import applicability
+        keys = ('recording_options', 'silence_duration')
+        for mode in ('continuous', 'voice_activity_detection'):
+            got = applicability(keys, config_with(**{'recording_options.recording_mode': mode}))
+            self.assertTrue(got.applies, mode)
+        for mode in ('press_to_toggle', 'hold_to_record'):
+            got = applicability(keys, config_with(**{'recording_options.recording_mode': mode}))
+            self.assertEqual((got.applies, got.hidden), (False, False), mode)
+            self.assertTrue(got.reason)
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))

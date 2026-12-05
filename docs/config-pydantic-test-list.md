@@ -86,6 +86,18 @@ models) consumed by the loader, the settings window and the tests.
   (schema self-check)
 - C8 sweep: every remaining field reviewed for a missing applicability rule (append findings
   here as new C-entries)
+- C9 (found by C8) `recording_options.silence_duration` applies only for recording_mode
+  continuous / voice_activity_detection (result_thread.py creates the VAD only for those)
+- C10 (found by C8) `post_processing.writing_key_press_delay` does not apply for
+  input_method clipboard (input_simulation.py passes the interval only to the typing methods)
+- C11 (found by C8) `whispercpp.vad_model_path` applies only while `local.vad_filter` is on
+  (whispercpp_backend.py: `vad = bool(vad_model_path) and bool(vad_filter)`)
+- ~~C12 (found by C8) `correction_popup.hotkey` and `updates.*` are Windows / MSI only~~ —
+  struck: that is the platform, not another setting; applies_when conditions name settings
+- ~~C13 (found by C8) `common.hotwords` "ignored when use_api is true"~~ — struck: with use_api
+  on, transcription.py still sends hotwords to a non-OpenAI base_url, so the condition is
+  unknowable from the settings (ui-design.md: then keep it enabled). Its description is
+  therefore partly inaccurate; left verbatim (K4 pins descriptions), reported instead
 
 ### D — conflicts
 - D1 two activation hotkeys identical → conflict reported on both fields

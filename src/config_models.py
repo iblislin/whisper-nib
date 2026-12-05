@@ -76,6 +76,10 @@ WHISPERCPP_BACKEND = when('model_options.local.backend', ['whispercpp'],
 # faster-whisper / CTranslate2 settings: the whisper.cpp backend ignores them.
 CTRANSLATE2_BACKEND = when('model_options.local.backend', ['ctranslate2'],
                            '只在 Backend 為 ctranslate2 時有作用。', hide=True)
+# result_thread.py runs the voice activity detector only in these recording modes.
+VAD_RECORDING_MODES = when(
+    'recording_options.recording_mode', ['continuous', 'voice_activity_detection'],
+    '只在偵測停頓的錄音模式有作用：Recording mode 為 continuous 或 voice_activity_detection 時才會套用。')
 USES_GPU = when(
     'model_options.whispercpp.use_gpu', [True],
     'Flash attention 只在 GPU 上執行時有作用：請先打開 Use gpu。')
@@ -513,7 +517,8 @@ class RecordingOptions(Section):
     sample_rate: int = Field(16000, ge=8000, le=48000, json_schema_extra=ui(step=1000, suffix=' Hz'),
         description=(
             'The sample rate in Hz to use for recording.'))
-    silence_duration: int = Field(900, ge=100, le=10000, json_schema_extra=ui(step=100, suffix=' ms'),
+    silence_duration: int = Field(900, ge=100, le=10000, json_schema_extra=ui(
+        step=100, suffix=' ms', applies_when=[VAD_RECORDING_MODES]),
         description=(
             'The duration in milliseconds to wait for silence before stopping the recording.'))
     min_duration: int = Field(100, ge=0, le=10000, json_schema_extra=ui(step=50, suffix=' ms'),

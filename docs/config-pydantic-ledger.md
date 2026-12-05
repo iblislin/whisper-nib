@@ -224,3 +224,13 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - red: characterization; PASSED (the data is consistent). Mutation checks: a misspelled setting gives `AssertionError: unexpectedly None : (('misc', 'print_to_terminal'), 'model_options.common.langauge')`; an impossible value gives `AssertionError: 'zh-TW' not found in [None, 'zh', 'en', …`.
 - green: `Ran 617 tests in 61.200s / OK`
 - REFACTOR: skipped, no code changed.
+
+## C8 — sweep for missing applicability rules
+- Review of all 50 settings against where the code reads them (`rg` over src/: result_thread.py, input_simulation.py, whispercpp_backend.py, transcription.py). Findings APPENDED as C9–C13 (C12, C13 struck with reasons in the list). The sweep is pinned by a test written after C11 (see the C8 row below).
+
+## C9 — (found by C8) silence_duration applies only in the VAD recording modes
+- test: `C9SilenceDurationNeedsVad.test_silence_duration_applies_only_in_the_vad_recording_modes`
+- red: `AssertionError: Tuples differ: (True, False) != (False, False)` (predicted)
+- implementation: `VAD_RECORDING_MODES` condition (greying, not hiding).
+- green: `Ran 618 tests in 57.575s / OK`
+- REFACTOR: skipped, one condition.
