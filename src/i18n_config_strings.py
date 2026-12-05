@@ -80,6 +80,8 @@ FIELDS = (
     QT_TRANSLATE_NOOP('config:recording_options.silence_duration', 'How long a pause in speech has to last before the recording ends.'),
     QT_TRANSLATE_NOOP('config:recording_options.min_duration', 'Min duration'),
     QT_TRANSLATE_NOOP('config:recording_options.min_duration', 'Recordings shorter than this are thrown away instead of being transcribed, so an accidental tap of the key types nothing.'),
+    QT_TRANSLATE_NOOP('config:recording_options.use_previous_context', 'Use previous segment as context'),
+    QT_TRANSLATE_NOOP('config:recording_options.use_previous_context', 'Give the model the text of the segment before as a hint while it transcribes the next one. It may make the wording more consistent from one segment to the next, but it can also repeat an error the model made before.'),
     QT_TRANSLATE_NOOP('config:post_processing.input_method', 'Input method'),
     QT_TRANSLATE_NOOP('config:post_processing.input_method', 'How the text gets into the other application. pynput types it key by key; ydotool and dotool (Linux) type it through the kernel and also work under Wayland; clipboard pastes it in one go.'),
     QT_TRANSLATE_NOOP('config:post_processing.writing_key_press_delay', 'Writing key press delay'),

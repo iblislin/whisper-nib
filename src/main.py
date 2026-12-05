@@ -46,7 +46,7 @@ from PySide6.QtWidgets import QApplication, QSystemTrayIcon, QMenu
 from correction_ipc import ipc_name
 from correction_paste import paste_correction
 from key_listener import KeyListener
-from result_thread import ResultThread
+from result_thread import ContinuousRecorder, ResultThread
 from ui.app_window import AppWindow
 from ui.status_window import StatusWindow
 from ui.rec_indicator import RecIndicator
@@ -566,7 +566,8 @@ class WhisperWriterApp(QObject):
             if recording_mode == 'press_to_toggle':
                 self.result_thread.stop_recording()
             elif recording_mode == 'continuous':
-                self.stop_result_thread()
+                # Finish the segment being said and transcribe everything queued.
+                self.result_thread.stop_recording()
             return
 
         # Capture the paste target before the status window appears and steals focus.
@@ -590,7 +591,10 @@ class WhisperWriterApp(QObject):
         if self.result_thread and self.result_thread.isRunning():
             return
 
-        self.result_thread = ResultThread(self.local_model)
+        if ConfigManager.get_config_value('recording_options', 'recording_mode') == 'continuous':
+            self.result_thread = ContinuousRecorder(self.local_model)
+        else:
+            self.result_thread = ResultThread(self.local_model)
         # Connected unconditionally: with hide_status_window enabled the tray icon is the ONLY
         # status feedback, and when the window is shown this is merely harmless duplication.
         self.result_thread.statusSignal.connect(self.update_tray_status)
@@ -626,9 +630,8 @@ class WhisperWriterApp(QObject):
             else:
                 AudioPlayer(os.path.join('assets', 'beep.wav')).play(block=True)
 
-        if ConfigManager.get_config_value('recording_options', 'recording_mode') == 'continuous':
-            self.start_result_thread()
-        else:
+        # A continuous session delivers many results and ends by itself: nothing to restart.
+        if ConfigManager.get_config_value('recording_options', 'recording_mode') != 'continuous':
             self.key_listener.start()
 
     def run(self):

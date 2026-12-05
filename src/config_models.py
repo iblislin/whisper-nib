@@ -120,6 +120,13 @@ VAD_RECORDING_MODES = when(
         'config_models',
         'Only has an effect in the recording modes that detect pauses: it applies when '
         'Recording mode is continuous or voice_activity_detection.'))
+# Only the continuous recorder hands one segment's text to the next transcription.
+CONTINUOUS_MODE = when(
+    'recording_options.recording_mode', ['continuous'],
+    QT_TRANSLATE_NOOP(
+        'config_models',
+        'Only has an effect in the continuous recording mode, where one segment follows the '
+        'other.'))
 # input_simulation.py passes the key-press interval only to the methods that type.
 TYPING_INPUT_METHODS = when(
     'post_processing.input_method', ['pynput', 'ydotool', 'dotool'],
@@ -871,6 +878,13 @@ class RecordingOptions(Section):
         description=(
             'Recordings shorter than this are thrown away instead of being transcribed, so '
             'an accidental tap of the key types nothing.'))
+    use_previous_context: bool = Field(
+        False, title='Use previous segment as context',
+        json_schema_extra=ui(applies_when=[CONTINUOUS_MODE]),
+        description=(
+            'Give the model the text of the segment before as a hint while it transcribes the '
+            'next one. It may make the wording more consistent from one segment to the next, '
+            'but it can also repeat an error the model made before.'))
 
 
 class PostProcessing(Section):

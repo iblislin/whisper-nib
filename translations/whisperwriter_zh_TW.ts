@@ -761,6 +761,17 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
+    <name>config:recording_options.use_previous_context</name>
+    <message>
+        <source>Use previous segment as context</source>
+        <translation>以前一段文字作為上下文</translation>
+    </message>
+    <message>
+        <source>Give the model the text of the segment before as a hint while it transcribes the next one. It may make the wording more consistent from one segment to the next, but it can also repeat an error the model made before.</source>
+        <translation>轉寫下一段時，把前一段的文字交給模型當提示。可能讓前後段的用字更一致，但前一段的錯誤也可能被沿用、重複出現。</translation>
+    </message>
+</context>
+<context>
     <name>config:tabs</name>
     <message>
         <source>Model options</source>
@@ -838,6 +849,10 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Only has an effect in the recording modes that detect pauses: it applies when Recording mode is continuous or voice_activity_detection.</source>
         <translation>只在偵測停頓的錄音模式有作用：「錄音模式」為 continuous 或 voice_activity_detection 時才會套用。</translation>
+    </message>
+    <message>
+        <source>Only has an effect in the continuous recording mode, where one segment follows the other.</source>
+        <translation>只在 continuous 錄音模式有作用：該模式下一段接著一段錄音。</translation>
     </message>
     <message>
         <source>Only has an effect when the text is typed key by key: with Input method clipboard the text is pasted in one go.</source>

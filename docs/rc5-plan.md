@@ -60,5 +60,16 @@ Status: list closed by the user 2026-12-06 (feedback while testing rc.4). Bindin
 14. Rewrite clean-room where rc.5 already rewrites the code (status_window.py removal; main.py
     and settings_window.py parts touched); update docs/provenance.md and tick issue #2.
 
+## Added 2026-12-06 (user, after the list closed)
+15. **Tray menu icons**: Phosphor Regular (menu size ≤ 20 px) on every tray menu item —
+    開啟視窗 → gear-six, 修正 → pencil-simple, 開啟記錄資料夾 → folder-open, 檢查更新 →
+    arrows-clockwise, 下載並更新 → download-simple, 結束 → power. Add the missing SVGs (Regular
+    and Thin) to `assets/phosphor/`, licence unchanged.
+16. **Vertical tabs with icons**: the main window's tabs become a Fomantic `ui vertical tabular
+    menu` on the left, each item an icon + text, so long English titles and more tabs fit.
+    Mock first (zh-TW and English, minimum window width); implement only after the user picks.
+17. Translation: hotwords label 熱詞 → 「自訂詞彙（hotwords）」. Scrolling keeps the Qt default
+    (no smooth-scroll animation; Fomantic defines none) — record in `.claude/rules/ui-design.md`.
+
 ## Release
 Full suite + screenshots per item; tag `win-v0.2.0-rc.5` (pre-release, beta channel).
