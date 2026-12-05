@@ -46,7 +46,9 @@ a pedal's F13 and Ctrl+Shift+Space are all capturable). Suspend the live hotkeys
 Settings that accept several alternatives (comma-separated) use the shared list editor, one
 captured chord per row.
 
-**List editors are ONE shared, reusable component** (one module under `src/ui/`), configured per
+**List editors are ONE shared, reusable component** (`src/semantic_qt/list_editor.py`; generic
+widgets live in the self-contained `src/semantic_qt/` package, which must not import WhisperWriter
+modules — app-specific composition such as key capture or the DSL lives in `src/ui/`), configured per
 setting rather than copied: a plain ordered list (hotwords), a plain set-like list (opencc_keep),
 and a **pair list** for `replacements` (columns: wrong → right, plus a toggle for the DSL's loose
 `~` prefix). The component takes a parse/serialise pair so the stored string stays byte-compatible:
