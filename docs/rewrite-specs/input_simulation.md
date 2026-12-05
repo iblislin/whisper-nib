@@ -1,0 +1,291 @@
+# Behavioural specification: `src/input_simulation.py`
+
+Status: written 2026-12-06 for the clean-room rewrite (GitHub issue #2). This document describes
+what the module must do, in our own words, so that a new implementation can be written without
+reading the current one. The executable form of this document is
+`tests/rewrite_specs/test_input_simulation_spec.py`; where the two disagree, the tests win and this
+text must be fixed.
+
+Items marked **[QUIRK]** describe current behaviour that looks unintended or fragile. The rewrite
+must reproduce them unless the user decides otherwise; each is pinned by a test so that changing it
+is a visible, deliberate decision.
+
+## 1. Purpose
+
+The module inserts a finished transcription into whichever application the user was working in. It
+offers four insertion methods (selected by configuration), remembers which window was focused when
+recording began, pastes through the clipboard while preserving what the user had on it, and can
+optionally *replace* the previous paste in place by sending BackSpaces first. It also exposes a few
+small window/clipboard helpers that other modules use directly.
+
+## 2. Dependencies and environment
+
+- Imports at module load: `pyperclip`, the pynput keyboard `Controller` and `Key`, `LastPaste`
+  from `last_paste`, and `ConfigManager` from `utils`. Importing pynput on Linux connects to the X
+  server, so importing this module needs a reachable `DISPLAY` (tests run with one).
+- On Windows only, the module loads `user32` through `ctypes` at import time. On other platforms no
+  Windows API is touched.
+- External programs used on Linux/X11: `xdotool`, `xclip` (read side; the write side is
+  pyperclip's), `ydotool`, `dotool`. None is required to import the module.
+- Optional: `Xlib` (python-xlib) for reading held modifiers; absent → treated as "nothing held".
+- Optional: PySide6 `QApplication` for reading a clipboard the app itself owns.
+
+## 3. Public constants
+
+| Name | Value | Meaning |
+|---|---|---|
+| `CLIPBOARD_READ_TIMEOUT_S` | `1.0` | Upper bound (seconds) on the external clipboard read before a paste. |
+| `MODIFIER_RELEASE_TIMEOUT_S` | `1.5` | Default wait for the user to let go of modifier keys. |
+| `MODIFIER_POLL_S` | `0.02` | Poll interval while waiting for modifiers. |
+| `BACKSPACE_DELAY_MS` | `8` | Delay between BackSpaces of a replace burst (milliseconds). |
+| `CLIPBOARD_SETTLE_DELAY` | `0.15` | Sleep after putting text on the clipboard, before the paste keystroke. |
+| `CLIPBOARD_RESTORE_DELAY` | `0.4` | Sleep after the paste keystroke, before restoring the old clipboard. |
+| `DEFAULT_PASTE_KEY` | `'ctrl+v'` | xdotool key name of the usual paste shortcut. |
+| `PASTE_KEY_BY_WINDOW_CLASS` | `{'urxvt': 'ctrl+Meta_L+v'}` | Per-window-class override of the paste shortcut, keyed by lower-case class name. The `Meta_L` (not `alt`) is deliberate: on the user's keyd setup `alt` maps to a keycode outside the Mod1 modifier, so urxvt never sees the chord. |
+
+Two record types (named tuples):
+
+- `PasteResult(pasted, replaced, note)` — what an insertion did. `pasted`: bool, whether the
+  insertion keystroke(s) went out. `replaced`: int, how many characters were BackSpaced away (0 for
+  a plain insert). `note`: `None` or a short English reason why a requested replace was downgraded.
+- `ReplaceRequest(chars, guard)` — a request to BackSpace `chars` characters before pasting.
+  `guard` is a zero-argument callable returning `None` (go ahead) or a reason string (refuse); it is
+  evaluated atomically when the BackSpace burst is about to start (see §7.4).
+
+## 4. Module-level helper functions
+
+### 4.1 `held_modifier_keycodes() -> set[int]`
+
+Returns the X keycodes of modifier keys currently pressed, according to the X server.
+
+- Opens an Xlib display, reads the 256-bit key map (32 bytes, bit *k mod 8* of byte *k div 8* set
+  means keycode *k* is down) and the modifier mapping (groups of keycodes; a keycode of 0 is a
+  padding slot and is ignored). The result is the set of modifier keycodes whose bit is set.
+- The display is closed whether or not reading succeeded.
+- Any exception (no Xlib, no X server, Wayland, read failure) yields an empty set. It never raises.
+- Non-modifier keys that happen to be held are not reported.
+
+### 4.2 `wait_for_modifiers_released(timeout=MODIFIER_RELEASE_TIMEOUT_S) -> bool`
+
+Blocks until `held_modifier_keycodes()` is empty, polling every `MODIFIER_POLL_S` seconds with a
+monotonic clock. Returns `True` when nothing is held (immediately if nothing was held at the first
+check, without sleeping), `False` once the deadline passes with something still held.
+
+- On Windows (`sys.platform == 'win32'`) it returns `True` immediately without polling.
+- Why it exists: xdotool's `--clearmodifiers` lifts held modifiers before its keystroke and presses
+  them again afterwards; if the user released a modifier in between, xdotool leaves it logically
+  stuck. Starting the paste with nothing held avoids that.
+
+### 4.3 `read_clipboard_for_restore() -> str | None`
+
+Returns the current clipboard text so it can be put back after a paste, or `None` when it cannot or
+should not be restored. Must never block indefinitely.
+
+1. If a Qt application instance exists **and Qt owns the clipboard**, return Qt's clipboard text and
+   do not run any external program (asking an external tool would deadlock: the external tool waits
+   for the owner, i.e. this very thread). Any error in this step is ignored and the next step runs.
+2. Otherwise, on non-Windows: run `xclip -selection clipboard -o` capturing output (bytes) with a
+   timeout of `CLIPBOARD_READ_TIMEOUT_S`.
+   - timeout or `OSError` (e.g. xclip missing) → `None`;
+   - non-zero exit status (empty clipboard, no text target) → `None`;
+   - output decoded as UTF-8 → that string; undecodable output (an image, e.g. PNG) → `None`.
+3. On Windows: return `pyperclip.paste()`; a pyperclip error or a decode error → `None`.
+
+### 4.4 `active_window_id() -> str | None`
+
+The identifier of the currently focused window.
+
+- X11: runs `xdotool getactivewindow` (stdout captured as text, timeout 3 s, non-zero exit treated
+  as failure) and returns its output stripped of surrounding whitespace; failure of any kind
+  (non-zero exit, timeout, missing binary) or empty output → `None`.
+- Windows: the foreground window handle (`GetForegroundWindow`) rendered as a decimal string; a
+  null handle → `None`.
+
+Callers: `InputSimulator.remember_target_window`, the clipboard paste path, and
+`ui/correction_popup.py` (imports this function directly to remember the window to return to).
+
+### 4.5 `window_class(window_id) -> str`
+
+The window's class name in lower case, or `''`.
+
+- A falsy `window_id` returns `''` without consulting the system.
+- X11: `xdotool getwindowclassname <id>` (same invocation rules as §4.4), lower-cased; failure →
+  `''`.
+- Windows: `GetClassNameW` into a 256-character buffer, lower-cased.
+
+### 4.6 `activate_window(window_id) -> None`
+
+Gives the window keyboard focus and waits until it has it.
+
+- X11: runs `xdotool windowactivate --sync <id>` (same invocation rules as §4.4). Failures are
+  silently ignored.
+- Windows: if the window is minimised (`IsIconic`), restore it (`ShowWindow` with `SW_RESTORE` = 9);
+  then `SetForegroundWindow`; then poll `GetForegroundWindow` up to 20 times, 10 ms apart, stopping
+  as soon as it equals the handle. Never raises for a window that does not take focus.
+
+### 4.7 `paste_key_for_window(window_id) -> str`
+
+`PASTE_KEY_BY_WINDOW_CLASS[window_class(window_id)]` if present, otherwise `DEFAULT_PASTE_KEY`.
+Because `window_class` lower-cases, a class reported as `URxvt` maps to the urxvt override. An
+unknown or missing window falls back to `ctrl+v`.
+
+### 4.8 `run_command_or_exit_on_failure(command) -> None`
+
+Runs `command` (an argv list) with `subprocess.run(command, check=True)`. On a non-zero exit it
+prints `Error running command: <error>` to stdout and terminates the process with exit status 1
+(raises `SystemExit(1)`).
+
+- **[QUIRK]** Only a non-zero exit is handled; a missing program raises `FileNotFoundError` to the
+  caller unhandled.
+- **[QUIRK]** The exit uses the interactive `exit` builtin that the `site` module installs, not
+  `sys.exit`. Under an interpreter started without `site` (some frozen builds) that name does not
+  exist and the failure would surface as a `NameError` instead. A rewrite may use `sys.exit(1)`;
+  the observable contract (process exits with status 1) is the same.
+
+## 5. `class InputSimulator`
+
+### 5.1 Construction — `InputSimulator()`
+
+Reads `post_processing.input_method` once via `ConfigManager.get_config_value('post_processing',
+'input_method')` and keeps it as `input_method`. The schema (`config_models.py`) allows `'pynput'`,
+`'ydotool'`, `'dotool'`, `'clipboard'`.
+
+After construction:
+
+| attribute | value |
+|---|---|
+| `input_method` | the configured string |
+| `target_window_id` | `None` |
+| `last_paste` | a fresh `last_paste.LastPaste()` (default arguments); `main.py` later sets its `monitor_ok` and `popup_active` and wires it to the key listener |
+| `dotool_process` | `None`, or the dotool child process when the method is `dotool` |
+| `keyboard` | a pynput keyboard `Controller`, created only when the method is `pynput`, or when it is `clipboard` **and** the platform is Windows. Otherwise the attribute does not exist. |
+
+When the method is `dotool`, a long-lived child is started with `Popen("dotool", stdin=PIPE,
+text=True)` (program name as a single string, not a list). No other method starts a process at
+construction.
+
+### 5.2 `remember_target_window() -> None`
+
+Sets `target_window_id` to `active_window_id()`. Called by `main.py` when the activation hotkey
+starts a recording, *before* the status window can take focus, so that the paste later goes to the
+window the user was in rather than to whatever holds focus when the text is ready. The value
+persists until the next call (it is not cleared after a paste).
+
+### 5.3 `typewrite(text, replace=None) -> PasteResult`
+
+The single entry point for inserting text. Callers: `main.py` (`on_transcription_complete`, return
+value ignored) and `correction_paste.py` (uses the result and passes `ReplaceRequest`).
+
+1. **Blank text.** If `text` is empty or whitespace only: print `Nothing to insert; skipping.` via
+   `ConfigManager.console_print`, do nothing else (no clipboard change, no keystroke, no change to
+   `last_paste`), and return `PasteResult(False, 0, None)`.
+2. Read `post_processing.writing_key_press_delay` (seconds, float) — this read happens for every
+   method, including `clipboard`, which ignores it.
+3. Dispatch on `input_method`:
+   - `clipboard` → §6; its `PasteResult` is returned as is.
+   - `pynput` → for each character: press it, release it, then sleep the delay (also after the last
+     character).
+   - `ydotool` → `run_command_or_exit_on_failure(['ydotool', 'type', '--key-delay', D, '--',
+     text])` where `D` is `str(delay * 1000)` — the millisecond value formatted from a float, so a
+     delay of `0.005` gives `'5.0'`.
+   - `dotool` → write two lines to the dotool child's stdin, `typedelay D` and `type <text>` (same
+     `D` formatting), then flush.
+   - any other value → nothing is typed (see the quirk below).
+4. For every non-clipboard method: call `last_paste.disarm('input_method <m> cannot be replaced')`,
+   then return `PasteResult(True, 0, note)` where `note` is `'input_method is <m>, not clipboard'`
+   if a replace was requested, else `None`. A requested replace is therefore never honoured by
+   these methods; no BackSpaces are sent.
+
+- **[QUIRK]** An unrecognised `input_method` types nothing but still reports `pasted=True`.
+- **[QUIRK]** The `dotool` method writes the text verbatim after `type `; a newline inside the text
+  ends the dotool command early and the remainder is interpreted as a new dotool command.
+
+### 5.4 `cleanup() -> None`
+
+When the method is `dotool` and a child is running: send it `SIGINT` (via `os.kill` on its pid) and
+forget it (`dotool_process = None`). For every other method it does nothing. Calling it twice is
+safe. **[QUIRK]** the child is not waited for. Caller: `main.py` `cleanup()` on exit and restart.
+
+## 6. The clipboard method (Linux/X11)
+
+Goal: insert text by placing it on the clipboard and sending the paste shortcut to the target
+window, because per-character synthetic typing is unreliable for CJK text and is intercepted by
+input methods. Afterwards the previous clipboard content is restored.
+
+The observable sequence, in order:
+
+1. `wait_for_modifiers_released()`. If it returns `False`, print `A modifier key is still held after
+   1.5 s; pasting anyway.` via `console_print` and continue.
+2. `previous = read_clipboard_for_restore()`.
+3. `target = target_window_id`, or, if that is falsy, `active_window_id()`.
+4. If `target` is truthy: `activate_window(target)` then sleep 0.05 s.
+5. Decide the replace (only if `replace` was given), first match wins:
+   - no target → note `'no target window is known'`;
+   - `active_window_id()` (read again, after activation) differs from `target` → note
+     `'the target window did not take focus'`;
+   - otherwise the replace goes ahead with `replace.chars` characters.
+6. `paste_key = paste_key_for_window(target)`; print `Pasting into window <target> (class
+   <class or "unknown">) with <paste_key>.` via `console_print`.
+7. `pyperclip.copy(text)`, then sleep `CLIPBOARD_SETTLE_DELAY`.
+8. If the replace goes ahead (and `chars` is non-zero): enter `last_paste.synthetic(replace.guard)`.
+   - If it yields a reason, send nothing; note becomes `'the guard changed before the first
+     BackSpace: <reason>'`.
+   - Otherwise run `xdotool key --clearmodifiers --repeat <chars> --delay 8 BackSpace` (not
+     checked). Exit 0 → `replaced = chars`. Non-zero → note `'the BackSpace burst failed part-way'`,
+     `replaced = 0`, and the burst is marked failed.
+9. Inside `last_paste.synthetic()` (no guard): run `xdotool key --clearmodifiers <paste_key>` (not
+   checked). `pasted` is whether it exited 0. If it was sent and no BackSpace burst failed,
+   `last_paste.arm(text, target)`; otherwise `last_paste.disarm('the paste did not go out
+   cleanly')`. Arming happens *inside* the bracket so that only a later real keystroke can disarm.
+10. If `previous` is not `None`: sleep `CLIPBOARD_RESTORE_DELAY`, then `pyperclip.copy(previous)`.
+    A `None` previous (unreadable or non-text clipboard) is not restored.
+11. Return `PasteResult(pasted, replaced, note)`.
+
+Notes:
+
+- The paste is still sent when a replace was refused or its burst failed — a refused replace
+  degrades to a plain paste. Only a failed burst prevents arming.
+- With no known target there is no activation and the default `ctrl+v` is used.
+- All subprocess calls for keystrokes pass the argv as a list; text never goes through a shell.
+
+## 7. The clipboard method on Windows
+
+Platform: `sys.platform == 'win32'`. Same steps 1–7 as §6 (modifier wait returns immediately,
+clipboard read uses pyperclip unless Qt owns it, activation uses the Windows API), with these
+differences:
+
+- A requested replace is never honoured: note `'replace needs xdotool, which Windows lacks'`
+  (checked before the "no target" and focus checks).
+- The paste is sent with the pynput controller: hold Ctrl (as a context), press and release `v`.
+  `pasted` is always `True`, `replaced` is 0.
+- `last_paste.disarm('replace is not supported on Windows')`; never armed. No `synthetic` bracket
+  and no xdotool.
+- **[QUIRK]** `PASTE_KEY_BY_WINDOW_CLASS` is consulted and logged but the keystroke sent is always
+  Ctrl+V.
+- Previous clipboard restored exactly as in §6 step 10.
+
+## 8. Timing summary
+
+- Modifier wait: up to 1.5 s, polling every 20 ms.
+- Clipboard read: at most ~1 s (xclip timeout).
+- After activation: 50 ms. After `copy`: 150 ms. After the paste key: 400 ms before restore.
+- xdotool helper calls (§4.4–4.6): 3 s timeout each.
+- BackSpace burst: 8 ms between keys.
+- `typewrite` is synchronous and runs on the caller's (GUI) thread.
+
+## 9. Dependents (call sites, 2026-12-06)
+
+- `src/main.py`: constructs `InputSimulator()` in `initialize_components`; uses `.last_paste`
+  (sets `monitor_ok`, `popup_active`, passes `on_activity` to the key listener); calls
+  `remember_target_window()` on activation, `typewrite(result)` on transcription complete,
+  `cleanup()` on exit.
+- `src/correction_paste.py`: imports `ReplaceRequest`; calls `simulator.typewrite(text)` and
+  `simulator.typewrite(text, replace=ReplaceRequest(len(expected), guard))`, reading
+  `PasteResult.pasted/replaced/note`.
+- `src/ui/correction_popup.py`: imports `active_window_id`.
+- Tests that reach into this module today: `tests/test_clipboard_read.py`,
+  `tests/test_replace_paste.py` (patch `_xdotool`, `active_window_id`, `read_clipboard_for_restore`,
+  `wait_for_modifiers_released`, `pyperclip`, `subprocess.run`, `time.sleep` on the module, and
+  construct `InputSimulator` via `__new__`), `tests/test_correction_popup.py`. A rewrite should keep
+  those module-level names patchable (they are looked up as module globals at call time) or those
+  tests must be updated together with it.
