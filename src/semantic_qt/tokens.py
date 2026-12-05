@@ -251,8 +251,15 @@ ABSOLUTE_RADIUS_PX = 4                   # site.variables @absoluteBorderRadius,
 BADGE_MARGIN_EM = 12 / 14                # below the screen's top edge; ours (the old 12 px)
 # Transcribing: the logo glyph engraved in Semantic's @lightTextColor (= LIGHT_TEXT)
 ENGRAVE_INK = LIGHT_TEXT
+# Duration scale: WhisperWriter's own, for animations Fomantic does not define (rc.5 item 18).
+# A duration that a Fomantic CSS rule defines (TOGGLE_SLIDE_MS, FOCUS_FADE_MS, ...) is copied
+# one-to-one from that rule and is not on this scale.
+DURATION_FAST_MS = 300
+DURATION_BASE_MS = 600
+DURATION_SLOW_MS = 1200
+DURATION_EXTRA_SLOW_MS = 2400
 # WhisperWriter values (Fomantic has no label pulse / see-through label):
-PULSE_MS = 1600
+PULSE_MS = DURATION_EXTRA_SLOW_MS        # one breath; was 1600, the user found it too fast
 PULSE_MIN_OPACITY = 0.35
 BADGE_BACKGROUND_OPACITY = 0.8
 

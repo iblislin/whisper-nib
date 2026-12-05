@@ -37,6 +37,12 @@ file when a new rule is agreed rather than deciding case by case.
   in `assets/phosphor/` with its licence; the app logo's `.ico` carries per-size artwork (simpler,
   heavier strokes at 16/32 px).
 
+- **Animation durations**: one that a Fomantic CSS rule defines is copied from that rule
+  (toggle 300 ms, popup 200 ms, modal 500 ms …). An animation Fomantic does not define takes a
+  step of WhisperWriter's own scale in `semantic_qt/tokens.py`: `DURATION_FAST_MS` 300,
+  `DURATION_BASE_MS` 600, `DURATION_SLOW_MS` 1200, `DURATION_EXTRA_SLOW_MS` 2400 (rc.5 item 18;
+  the recording pulse is one 2400 ms breath). Never a bare millisecond literal in a widget.
+
 ## Choosing the input widget (by the setting's type and options)
 
 | Setting | Widget |
@@ -106,6 +112,8 @@ what the selected option does, updated as the choice changes.
 - Mouse wheel: number inputs and dropdowns change value with the wheel **only when they have
   focus** (`Qt.StrongFocus` + ignore wheel events while unfocused); otherwise the wheel scrolls the
   page — so scrolling through a long form never edits a value by accident.
+- **Scrolling keeps Qt's default wheel behaviour**: no smooth-scroll animation (Fomantic 2.9.4
+  defines none; decided 2026-12-06).
 - Exceptions where a group reads better on one row (Semantic `fields` / `inline fields`) are decided
   case by case with the user — do not invent them.
 
