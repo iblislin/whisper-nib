@@ -118,3 +118,10 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - red: characterization (Literal types from K2); PASSED. Mutation check: `local.device` re-annotated as `str` gives `AssertionError: unexpectedly None : model_options.local.device`.
 - green: `Ran 595 tests in 58.098s / OK`
 - REFACTOR: skipped, no code changed.
+
+## B3 — URL-format fields reject non-http(s) values
+- test: `B3UrlFormat.test_url_fields_accept_only_http_and_https_urls` (control: the only `format: url` entry is api.base_url)
+- red: `AssertionError: unexpectedly None : ftp://example.com/v1` (predicted)
+- implementation: `config_models.url_error` (the zh-TW messages the rc.3 window used) behind `FORMAT_CHECKS`, applied by a `Section` model validator to every field with `format` metadata; `field_error` returns a ValueError's own message without pydantic's prefix.
+- green: `Ran 596 tests in 55.147s / OK`
+- REFACTOR: the settings window's URL check (a copy of the same rule) now calls `config_models.FORMAT_CHECKS`, so UI and loader share one function; full suite `Ran 596 tests in 53.360s / OK`.

@@ -16,7 +16,11 @@ import typing
 from typing import Literal, Optional, Union
 
 import annotated_types
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from urllib.parse import urlsplit
+
+from pydantic import (
+    BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator,
+)
 
 
 def ui(**meta):
@@ -65,8 +69,32 @@ HAN_LANGUAGES = when(
     '只對漢字有作用：Language 為中文（zh）、粵語（yue）、日本語（ja）或自動偵測時才會套用。')
 
 
+def url_error(text):
+    """The zh-TW reason `text` is not an http(s) URL, or None. Shared with the settings window."""
+    text = (text or '').strip()
+    if not text:
+        return '請輸入網址，例如 https://api.openai.com/v1'
+    parts = urlsplit(text)
+    if parts.scheme not in ('http', 'https') or not parts.netloc:
+        return '網址要以 http:// 或 https:// 開頭，例如 https://api.openai.com/v1'
+    return None
+
+
+# `format` metadata -> the check it stands for.
+FORMAT_CHECKS = {'url': url_error}
+
+
 class Section(BaseModel):
     model_config = ConfigDict(extra='allow', strict=True, validate_default=True)
+
+    @model_validator(mode='after')
+    def _formats(self):
+        for name, info in type(self).model_fields.items():
+            check = FORMAT_CHECKS.get((info.json_schema_extra or {}).get('format'))
+            message = check(getattr(self, name)) if check else None
+            if message:
+                raise ValueError(message)
+        return self
 
 
 def _ui_type(annotation):
@@ -146,7 +174,10 @@ def field_error(keys, value):
     try:
         model.model_validate({name: value})
     except ValidationError as e:
-        return '; '.join(err['msg'] for err in e.errors())
+        # A ValueError raised by our own checks: its message alone, without pydantic's
+        # "Value error, " prefix (it is shown to the user as it is).
+        return '; '.join(str(err['ctx']['error']) if err['type'] == 'value_error' else err['msg']
+                         for err in e.errors())
     return None
 
 

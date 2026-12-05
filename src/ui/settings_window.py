@@ -1,6 +1,5 @@
 import os
 import sys
-from urllib.parse import urlsplit
 
 from dotenv import set_key, load_dotenv
 from PySide6.QtWidgets import (
@@ -11,6 +10,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QGuiApplication
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+import config_models
 from semantic_qt import (
     ButtonGroup, DecimalInput, Dropdown, Field, FocusFade, NumberInput, TextArea, Toggle,
 )
@@ -331,13 +331,9 @@ class Setting:
             return w.editor.error() or None
         if kind == 'hotkey':
             return w.error()
-        if meta.get('format') == 'url':
-            text = w.text().strip()
-            if not text:
-                return '請輸入網址，例如 https://api.openai.com/v1'
-            parts = urlsplit(text)
-            if parts.scheme not in ('http', 'https') or not parts.netloc:
-                return '網址要以 http:// 或 https:// 開頭，例如 https://api.openai.com/v1'
+        check = config_models.FORMAT_CHECKS.get(meta.get('format'))
+        if check:
+            return check(w.text())    # the loader's own check (config_models)
         return None
 
 

@@ -327,6 +327,18 @@ class B2Options(unittest.TestCase):
         self.assertIsNotNone(field_error(['model_options', 'local', 'device'], 'rocm'))
 
 
+class B3UrlFormat(unittest.TestCase):
+    def test_url_fields_accept_only_http_and_https_urls(self):
+        from config_models import field_error
+        urls = [p for p, e in rc3_entries().items() if e.get('format') == 'url']
+        self.assertEqual(urls, ['model_options.api.base_url'])   # control
+        keys = urls[0].split('.')
+        for good in ('https://api.openai.com/v1', 'http://127.0.0.1:8000/v1'):
+            self.assertIsNone(field_error(keys, good), good)
+        for bad in ('ftp://example.com/v1', 'api.openai.com/v1', 'https://', ''):
+            self.assertIsNotNone(field_error(keys, bad), bad)
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))
