@@ -145,3 +145,10 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - implementation: `activation_keys_error` (the key listener's own parser via `key_capture.unknown_key_names`) and `win_hotkey_error` (`win_hotkey.parse_hotkey`), both lazy imports. First full run: 8 modules failed with `ImportError: cannot import name 'ConfigManager' from partially initialized module 'utils'` — the section defaults were instances built at import time, so a validator imported key_listener → utils mid-import. Fixed with `default_factory` for every nested section.
 - green: `Ran 602 tests in 61.245s / OK`
 - REFACTOR: the three per-field validators (replacements, activation_key, popup hotkey) and the URL rule became one metadata-driven table, `VALUE_CHECKS` / `value_check(meta)`, applied by one `Section` validator; `WinHotkeyInput.error` now calls `config_models.win_hotkey_error` instead of its copy. Full suite `Ran 602 tests in 55.337s / OK`.
+
+## B7 — sound_device accepts a legacy integer index and a device name
+- test: `B7SoundDevice.test_accepts_a_legacy_index_a_name_and_null` (also rejects True, 1.5, a list)
+- red: `AssertionError: 'Input should be a valid string' is not None : 3` (predicted)
+- implementation: `Optional[Union[str, int]]`; strict mode keeps a bool out. K2 still sees `type: str`.
+- green: `Ran 603 tests in 55.769s / OK`
+- REFACTOR: skipped, one annotation.

@@ -401,6 +401,16 @@ class B6HotkeyNames(unittest.TestCase):
             self.assertIsNotNone(field_error(self.POPUP, bad), repr(bad))
 
 
+class B7SoundDevice(unittest.TestCase):
+    def test_accepts_a_legacy_index_a_name_and_null(self):
+        from config_models import field_error
+        keys = ['recording_options', 'sound_device']
+        for value in (3, 0, 'USB Audio Device: Mic (hw:2,0)', None):
+            self.assertIsNone(field_error(keys, value), repr(value))
+        for value in (True, 1.5, ['a']):
+            self.assertIsNotNone(field_error(keys, value), repr(value))
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))

@@ -446,7 +446,9 @@ class RecordingOptions(Section):
             '(stop recording after pause in speech), press_to_toggle (stop recording when '
             'activation key is pressed again), hold_to_record (stop recording when activation key '
             'is released).'))
-    sound_device: Optional[str] = Field(None, json_schema_extra=ui(options_from='sound_devices'),
+    # A device name; an int is the numeric index older releases stored, still accepted.
+    sound_device: Optional[Union[str, int]] = Field(
+        None, json_schema_extra=ui(options_from='sound_devices'),
         description=(
             "The microphone to record from. 系統預設 follows the system's default input device. The "
             "device's name is stored, so it is found again after USB devices are plugged in or out"
