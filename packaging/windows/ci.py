@@ -248,6 +248,11 @@ def check_selftest_report(rep, expect_probe=None, variant=None, version=None, up
     if update_token is not None and rep.get('update_token') != update_token:
         fail(f"selftest update_token {rep.get('update_token')!r} != {update_token!r}")
     print(f"version {rep.get('version')}, update_token {rep.get('update_token')}")
+    # 0.2.0-rc.4: the config models need pydantic-core inside the bundle
+    if not rep.get('pydantic') or not rep.get('pydantic_core'):
+        fail(f"selftest lacks pydantic / pydantic-core: {rep.get('pydantic')!r}, "
+             f"{rep.get('pydantic_core')!r}")
+    print(f"pydantic {rep['pydantic']}, pydantic-core {rep['pydantic_core']}")
     ok(f"selftest: {rep['post_chars']} chars, load {rep['load_s']} s, transcribe {rep['transcribe_s']} s")
 
 

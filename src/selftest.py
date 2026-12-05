@@ -54,6 +54,14 @@ def _variant():
         return None
 
 
+def dependency_versions():
+    """Versions of the compiled packages the frozen app must carry (the config models need
+    pydantic-core); importing them here is the check that the bundle really has them."""
+    import pydantic
+    import pydantic_core
+    return {'pydantic': pydantic.VERSION, 'pydantic_core': pydantic_core.__version__}
+
+
 def run(args):
     from utils import ConfigManager
     import app_paths
@@ -66,6 +74,7 @@ def run(args):
               # the token is reported as present/absent only, never its value.
               'version': updater.load_build_info(app_paths.bundle_dir()).get('version'),
               'update_token': updater.token_state()}
+    report.update(dependency_versions())
     ConfigManager.initialize()
     if args.no_gpu:
         ConfigManager.set_config_value(False, 'model_options', 'whispercpp', 'use_gpu')

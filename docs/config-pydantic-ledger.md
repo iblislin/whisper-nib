@@ -354,3 +354,15 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - `tools/export_ios_settings.py`: defaults from `config_models.Config()`; `--schema` still accepts a YAML file. Check on the live config: `load_config()` with the models == with the rc.3 fixture → `same defaults+config: True`.
 - PyInstaller spec no longer bundles the YAML; docs/windows-msi.md layout row updated; two code comments re-pointed.
 - First full run: `ERROR: test_flash_attn_off_survives_yaml` — I had removed test_whispercpp_backend's `import yaml` as unused, misreading a truncated search; restored. Then `Ran 636 tests in 79.157s / OK`.
+
+## Dependencies
+- `requirements-zhtw.txt` (this fork's Linux set): `pydantic>=2`. Upstream's UTF-16 `requirements.txt` already pins `pydantic==2.7.1`, left alone. `~/venv/whisper-writer` already had pydantic 2.13.4, nothing installed.
+- `packaging/windows/requirements.in`: `pydantic>=2`; the hash lock regenerated with its own `uv pip compile` header command: `git diff --stat` = 3 insertions, 1 deletion — only pydantic's `# via` comment gained `-r requirements.in`; pydantic 2.14.4 / pydantic-core 2.50.5 were already locked (via openai), no version moved.
+
+## J1 — the PyInstaller build includes pydantic-core (import check in the frozen app)
+- tests: `tests/test_windows_ci.py::PydanticInTheFrozenApp` — `test_a_report_without_pydantic_core_fails` (control: the full report passes), `test_the_selftest_reports_the_versions_it_imported`, `test_the_spec_collects_pydantic_core_and_the_models`
+- red: `AttributeError: module 'selftest' has no attribute 'dependency_versions'`, `AssertionError: SystemExit not raised`, `AssertionError: "'config_models'" not found in '# -*- mode: python…` (all predicted; an earlier run also hit `KeyError: 'load_s'`, the test's own report fixture missing fields ci.py prints — fixed in the fixture)
+- implementation: `selftest.dependency_versions()` imports pydantic and pydantic_core and goes into the report; `ci.check_selftest_report` fails a report without them; the spec does `collect_all('pydantic_core')` and lists `config_models`, `pydantic` as hidden imports. PyInstaller is not installed on this Linux host, so the collection itself is only proven by J2 on CI.
+- first full run: `ERROR: test_updater.CiSteps.test_selftest_report_fields` — that test's "good" report fixture lacked the newly required fields; added there with a comment.
+- green: `Ran 639 tests in 81.541s / OK`
+- REFACTOR: skipped.

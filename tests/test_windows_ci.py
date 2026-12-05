@@ -120,5 +120,48 @@ class Notes(unittest.TestCase):
         self.assertIn('WhisperWriter-zhTW-0.1.0-q8_0.msi', text)
 
 
+class PydanticInTheFrozenApp(unittest.TestCase):
+    """J1 (docs/config-pydantic-test-list.md): the frozen app must carry pydantic-core, the
+    compiled half of the config models. The selftest reports what it imported; CI fails a
+    report that lacks it."""
+
+    def good_report(self, tmp):
+        log = os.path.join(tmp, 'whisper-server.log')
+        with open(log, 'w', encoding='utf-8') as f:
+            f.write('server | ready\napp    | started\n')
+        return {'status': 0, 'backend': 'whispercpp', 'use_api': False, 'post_chars': 5,
+                'frozen': True, 'server_in_job': True, 'server_in_job_checked': True,
+                'server_log': log, 'vendor': 'cpu', 'update_token': 'absent',
+                'load_s': 1.0, 'transcribe_s': 2.0,
+                'pydantic': '2.14.4', 'pydantic_core': '2.50.5'}
+
+    def check(self, rep):
+        with contextlib.redirect_stdout(io.StringIO()):
+            ci.check_selftest_report(rep)
+
+    def test_a_report_without_pydantic_core_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rep = self.good_report(tmp)
+            self.check(rep)                         # control: the full report passes
+            del rep['pydantic_core']
+            with self.assertRaises(SystemExit):
+                self.check(rep)
+
+    def test_the_selftest_reports_the_versions_it_imported(self):
+        sys.path.insert(0, os.path.join(REPO, 'src'))
+        import pydantic
+        import pydantic_core
+        import selftest
+        self.assertEqual(selftest.dependency_versions(),
+                         {'pydantic': pydantic.VERSION, 'pydantic_core': pydantic_core.__version__})
+
+    def test_the_spec_collects_pydantic_core_and_the_models(self):
+        with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'),
+                  encoding='utf-8') as f:
+            spec = f.read()
+        self.assertIn("'config_models'", spec)
+        self.assertIn("collect_all('pydantic_core')", spec)
+
+
 if __name__ == '__main__':
     unittest.main()

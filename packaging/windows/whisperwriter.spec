@@ -9,7 +9,7 @@
 # bundle; packaging/windows/stage.ps1 copies them next to the executable afterwards.
 import os
 
-from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
+from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_dynamic_libs
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, '..', '..'))
 SRC = os.path.join(ROOT, 'src')
@@ -43,11 +43,18 @@ if update_token:
 # OpenCC's dictionaries (.ocd2) and config JSON live inside the package.
 datas += collect_data_files('opencc')
 binaries = collect_dynamic_libs('opencc')
+# The config models (src/config_models.py) run on pydantic, whose validator core is the
+# compiled pydantic_core extension: collect it whole rather than trust import discovery.
+# The selftest imports it and CI fails the build if it is missing.
+_pc_datas, _pc_binaries, _pc_hidden = collect_all('pydantic_core')
+datas += _pc_datas
+binaries += _pc_binaries
 
 hiddenimports = [
     # imported inside functions or under `if __name__ == '__main__'`
     'app_paths', 'selftest', 'whispercpp_backend', 'win_hotkey', 'win_job', 'updater',
-    'update_ui', 'key_capture', 'sound_devices', 'whisper_languages',
+    'update_ui', 'key_capture', 'sound_devices', 'whisper_languages', 'config_models',
+    'pydantic', *_pc_hidden,
     # src/ui has no __init__.py (namespace package)
     'ui.base_window', 'ui.correction_popup', 'ui.main_window', 'ui.rec_indicator',
     'ui.settings_window', 'ui.settings_widgets', 'ui.status_window', 'ui.theme',

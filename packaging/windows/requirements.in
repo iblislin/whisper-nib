@@ -20,6 +20,10 @@ numpy==2.5.1
 webrtcvad-wheels==2.0.14
 pyperclip==1.11.0
 PyYAML==6.0.3
+# The configuration schema (src/config_models.py); openai also needs it, but the app's own
+# use must not depend on that. pydantic-core is its compiled half: whisperwriter.spec
+# collects it explicitly.
+pydantic>=2
 python-dotenv==1.2.2
 openai==2.52.0
 # OpenCC with its dictionaries: Windows has no opencc command-line tool, and

@@ -37,8 +37,10 @@ webrtcvad-wheels
 # Clipboard-based text insertion (backed by the system xclip)
 pyperclip
 
-# Config and API client
+# Config and API client. pydantic: the configuration schema (src/config_models.py); openai
+# also pulls it in, but the app's own use is declared here, not inherited.
 PyYAML
+pydantic>=2
 python-dotenv
 openai
 

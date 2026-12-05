@@ -680,7 +680,8 @@ class CiSteps(unittest.TestCase):
         base = {'status': 0, 'backend': 'whispercpp', 'use_api': False, 'post_chars': 5, 'frozen': True,
                 'server_in_job': True, 'server_in_job_checked': True, 'vendor': 'cpu', 'load_s': 1,
                 'transcribe_s': 1, 'server_log': os.path.join(self.tmp.name, 'w.log'),
-                'version': '0.0.9', 'update_token': 'absent'}
+                'version': '0.0.9', 'update_token': 'absent',
+                'pydantic': '2.14.4', 'pydantic_core': '2.50.5'}   # required since rc.4 (J1)
         with open(base['server_log'], 'w', encoding='utf-8') as f:
             f.write('server | x\napp    | y\n')
         with contextlib.redirect_stdout(io.StringIO()):
