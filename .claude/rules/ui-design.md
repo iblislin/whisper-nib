@@ -28,7 +28,7 @@ file when a new rule is agreed rather than deciding case by case.
 
 | Setting | Widget |
 |---|---|
-| `bool` | Semantic checkbox |
+| `bool` | **toggle switch** (Semantic `ui toggle checkbox`: track turns `PRIMARY` when on, knob slides right), label text to its right. Do not use plain checkboxes or toggle buttons for settings. Keyboard: Space toggles, focus ring visible. |
 | `str` with **fewer than 4** fixed options | **button group** (Semantic `ui buttons`, segmented; the selected option is `PRIMARY`; no `or` divider — that is for choosing between actions, not states). Must be keyboard-operable: Tab focuses the group, Left/Right move the selection. Do not use radio buttons. |
 | `str` with 4 or more fixed options | dropdown (`QComboBox`, not editable) |
 | `str` with suggested values but free input allowed | **editable** dropdown |
@@ -68,7 +68,7 @@ value — translating them is i18n, deferred by the user.
 
 - **Stacked, as Semantic UI forms do by default**: the field label (bold) sits ABOVE its input;
   inputs, dropdowns, number inputs, textareas and list editors take the full width.
-- Checkboxes carry their label text right after the box (「☐ Use api」), left-aligned; button groups
+- Toggle switches carry their label text right after the switch (「⬤━ Use api」), left-aligned; button groups
   sit under their label, left-aligned (not stretched to full width).
 - Field labels are a little larger than the base font: a `LABEL_FONT_PT` token (base + 1 pt), bold.
 - Mouse wheel: number inputs and dropdowns change value with the wheel **only when they have
@@ -87,7 +87,7 @@ value — translating them is i18n, deferred by the user.
 - Lists and tables of records (e.g. the correction popup's history) follow the same rule.
 - **Consistent minimum row height.** Every label + value row is at least as tall as a row holding
   a single-line input (Semantic input height: line height + its vertical padding + border), so a
-  checkbox or button-group row is not visibly thinner than its neighbours. Define it once as a theme token
+  toggle or button-group row is not visibly thinner than its neighbours. Define it once as a theme token
   derived from `BASE_FONT_PT` and the input padding, not as a magic pixel number. Rows whose widget
   is naturally taller (textarea, list editor) grow beyond the minimum; the minimum never caps them.
 
