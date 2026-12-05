@@ -60,6 +60,25 @@ def translations_dirs():
 
 
 _installed = []
+_catalogues = {}
+
+
+def translate_in(language, context, text, directories=None):
+    """`text` in `language` ('zh_TW' / 'en'), whichever language is installed now.
+
+    For a decision that must hold in every language (does a row of labels fit?): the
+    catalogue is read on its own, never installed. A text the catalogue lacks, and every text
+    of a language without one, is returned as it is (English source)."""
+    key = (language, tuple(directories or ()))
+    translator = _catalogues.get(key)
+    if translator is None:
+        translator = QTranslator()
+        locale = QLocale(language)
+        for directory in list(directories or translations_dirs()):
+            if translator.load(locale, CATALOG, '_', directory):
+                break
+        _catalogues[key] = translator
+    return translator.translate(context, text) or text
 
 
 def install(language, app=None, directories=None):

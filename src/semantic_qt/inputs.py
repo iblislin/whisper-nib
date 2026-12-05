@@ -13,6 +13,7 @@ from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QPlainTextEdit, QSpinBox, QStyledItemDelegate
 
 from . import tokens
+from .fonts import pin_base_font
 from .form import FocusFade
 from .stylesheet import ROLE
 
@@ -85,6 +86,7 @@ class Dropdown(_WheelOnlyWhenFocused, QComboBox):
         # Fusion draws a combo box's list with a private delegate that ignores the
         # stylesheet's item padding and colours; a QStyledItemDelegate honours them.
         self.setItemDelegate(QStyledItemDelegate(self))
+        pin_base_font(self.view())      # the list is a list view: a platform may give it a font
         self.setEditable(editable)
         self.set_items(items)
         if value is not None or not editable:

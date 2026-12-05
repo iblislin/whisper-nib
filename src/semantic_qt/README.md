@@ -39,6 +39,9 @@ dropdown / number-input carets are passed in as PNG paths.
 | `TextArea` | `ui form textarea` | Semantic padding and line height, `rows` lines tall; Tab moves focus on |
 | `ListEditor` | selectable `ui table` rows + `ui action input` | A list stored as one string: add (Enter), delete (×, Delete key), drag or Alt+Up/Down to reorder, item count; `parse`/`serialise`/`validate_row` supplied by the caller; returns the original string byte for byte while unchanged. Columns can be text or toggle (pair lists) |
 | `Field` | `ui form .field` (stacked) | Bold label above, full-width control, error prompt below; the whole field is one hover target (`table.css` selectable row background); minimum control height strut; disable with a reason in the tooltip |
+| `Field.set_hint` | `site.variables` @mutedTextColor | One muted, wrapped line under the control, e.g. what the selected option does; hidden when empty |
+| `DividingHeader` | `ui dividing header` | A section title: bold, `1.2857rem`, a 1 px rule under it, Semantic's header margins |
+| `pin_base_font` / `base_font` | | Gives a widget the application font explicitly, for item views whose class a platform theme gives a font of its own |
 | `PromptLabel` | `.field .prompt.label` (pointing red basic label) | Painted: white, `#E0B4B4` border, `#9F3A38` text, arrow pointing up at the field |
 | `set_error_state` / `has_error_state` | `ui form .field.error` | `#FFF6F6` background, `#E0B4B4` border, `#9F3A38` text |
 | `FocusFade` | `transition: color .1s ease, border-color .1s ease` | QSS has no transitions; one helper animates any input's border colour on focus in/out |

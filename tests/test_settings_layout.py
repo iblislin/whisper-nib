@@ -1,0 +1,267 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+rc.5 items 7 and 8: the Post processing tab's sections and order (`section` metadata rendered
+as `ui dividing header`s) and the recording mode as a button group with a live description.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_settings_layout.py
+"""
+import os
+import sys
+import unittest
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from PySide6.QtGui import QFontInfo  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+APP = QApplication.instance() or QApplication(sys.argv)
+
+import config_models  # noqa: E402
+import i18n  # noqa: E402
+from i18n_support import back_to_source, use_language  # noqa: E402
+from semantic_qt import ButtonGroup, DividingHeader, Toggle  # noqa: E402
+from test_settings_conformance import ENVIRONMENTS, env_window, themed, width_of  # noqa: E402
+from ui import settings_window as sw  # noqa: E402
+
+WIN = ENVIRONMENTS['win32']
+LINUX = ENVIRONMENTS['linux (all tools)']
+
+
+def tab_order(window, category):
+    """The tab's layout, top to bottom: ('header', title) and ('field', dotted path)."""
+    index = window.tab_categories.index(category)
+    layout = window.tabs.widget(index).widget().layout()
+    fields = {s.field: path for path, s in window.settings.items()}
+    out = []
+    for i in range(layout.count()):
+        widget = layout.itemAt(i).widget()
+        if isinstance(widget, DividingHeader):
+            out.append(('header', widget.text()))
+        elif widget in fields:
+            out.append(('field', fields[widget]))
+    return out
+
+
+class PostProcessingOrder(unittest.TestCase):
+    """rc.5 item 7: input method, then the 'Text adjustments' section (the toggles, then the
+    replacements), then the 'OpenCC conversion' section."""
+
+    def check(self, window, texts):
+        adjustments, opencc = texts
+        order = tab_order(window, 'post_processing')
+        pp = 'post_processing.'
+        kinds = [(kind, name.replace(pp, '')) for kind, name in order]
+        # input_method is the first setting of the tab, before any header
+        self.assertEqual(kinds[0], ('field', 'input_method'))
+        self.assertLess(kinds.index(('field', 'input_method')), kinds.index(('header', adjustments)))
+        # every on/off setting of the tab sits in the "Text adjustments" section, replacements
+        # after them, then the OpenCC header, then opencc_keep and opencc_config in that order
+        toggles = [p.replace(pp, '') for p, s in window.settings.items()
+                   if p.startswith(pp) and isinstance(s.widget, Toggle)]
+        self.assertEqual(len(toggles), 6)      # control: remove_trailing_period ... remove_capitalization
+        first, last = kinds.index(('header', adjustments)), kinds.index(('header', opencc))
+        between = [name for kind, name in kinds[first:last] if kind == 'field']
+        self.assertEqual(sorted(between[:-1]), sorted(toggles))
+        self.assertEqual(between[-1], 'replacements')
+        self.assertEqual([name for kind, name in kinds[last:] if kind == 'field'],
+                         ['opencc_keep', 'opencc_config'])
+        self.assertEqual(sum(1 for kind, _ in kinds if kind == 'header'), 2)
+
+    def test_english(self):
+        for environment in (WIN, LINUX):
+            w = env_window(self, environment)
+            self.check(w, ('Text adjustments', 'OpenCC conversion'))
+
+    def test_zh_tw(self):
+        use_language('zh_TW')
+        self.addCleanup(back_to_source)
+        for environment in (WIN, LINUX):
+            w = env_window(self, environment)
+            self.check(w, ('文字調整', 'OpenCC 繁簡轉換'))
+
+    def test_the_headers_are_dividing_headers_of_the_theme(self):
+        themed(self)
+        w = env_window(self, WIN)
+        headers = [h for h, _ in w.sections]
+        self.assertEqual(len(headers), 2)
+        for header in headers:
+            self.assertEqual(header.label.property('semanticRole'), 'dividing-header')
+        sheet = APP.styleSheet()
+        self.assertIn('QLabel[semanticRole="dividing-header"]', sheet)
+        block = sheet[sheet.index('QLabel[semanticRole="dividing-header"]'):]
+        block = block[:block.index('}')]
+        self.assertIn('border-bottom: 1px solid rgba(34, 36, 38, 0.15)', block)    # header.css
+        self.assertIn('font-weight: bold', block)
+
+    def test_a_header_with_no_visible_setting_is_hidden(self):
+        w = env_window(self, WIN)
+        header, settings = w.sections[1]
+        w.show()
+        self.addCleanup(w.hide)
+        w.tabs.setCurrentIndex(w.tab_categories.index('post_processing'))
+        self.assertTrue(header.isVisible())     # control: it is visible while a setting is
+        for setting in settings:
+            setting.field.setVisible(False)
+        w.refresh_tabs()
+        self.assertFalse(header.isVisible())
+
+    def test_post_processing_values_still_round_trip(self):
+        # the order is display only: every setting keeps its path, widget and value
+        w = env_window(self, WIN, **{'post_processing.opencc_config': 's2twp',
+                                     'post_processing.add_trailing_space': False})
+        self.assertEqual(w.settings['post_processing.opencc_config'].value(), 's2twp')
+        self.assertEqual(w.settings['post_processing.add_trailing_space'].value(), False)
+
+
+class SectionMechanism(unittest.TestCase):
+    """`section` is generic metadata: any setting can carry it, and the settings of one section
+    are shown together under one header, wherever they are declared."""
+
+    @staticmethod
+    def schema():
+        def entry(name, section=None):
+            meta = {'value': False, 'type': 'bool', 'title': name}
+            if section:
+                meta['section'] = section
+            return meta
+        return {'a': entry('a'), 'b': entry('b', 'S1'), 'c': entry('c'),
+                'd': entry('d', 'S1'), 'e': entry('e', 'S2')}
+
+    def test_settings_of_one_section_are_gathered_at_its_first_setting(self):
+        order = [key for _sub, key, _meta in sw.ordered_settings(self.schema())]
+        self.assertEqual(order, ['a', 'b', 'd', 'c', 'e'])
+
+    def test_no_section_leaves_the_declared_order(self):
+        schema = {k: {'value': False, 'type': 'bool'} for k in 'abc'}
+        self.assertEqual([k for _s, k, _m in sw.ordered_settings(schema)], ['a', 'b', 'c'])
+
+    def test_the_models_declare_sections_not_the_window(self):
+        # the window knows no setting's name: the two sections come from the models' metadata
+        titles = {meta['section'] for entries in config_models.ui_schema().values()
+                  for meta in entries.values() if 'section' in meta}
+        self.assertEqual(titles, {config_models.TEXT_ADJUSTMENTS, config_models.OPENCC_SECTION})
+        with open(os.path.join(REPO, 'src', 'ui', 'settings_window.py'), encoding='utf-8') as f:
+            source = f.read()
+        for name in ('opencc_keep', 'opencc_config', 'replacements', 'remove_trailing_period'):
+            self.assertNotIn(name, source)
+
+
+class RecordingMode(unittest.TestCase):
+    """rc.5 item 8: a button group (four options fit one row in both languages) with the
+    selected mode's description under it."""
+
+    PATH = 'recording_options.recording_mode'
+    MODES = ['continuous', 'voice_activity_detection', 'press_to_toggle', 'hold_to_record']
+
+    def test_it_is_a_button_group_of_the_four_modes_that_fits_in_both_languages(self):
+        themed(self)
+        for language in ('en', 'zh_TW'):
+            if language == 'zh_TW':
+                use_language('zh_TW')
+                self.addCleanup(back_to_source)
+            for environment in (WIN, LINUX):
+                w = env_window(self, environment)
+                group = w.settings[self.PATH].widget
+                self.assertIsInstance(group, ButtonGroup, language)
+                self.assertEqual(group.options(), self.MODES)
+                self.assertLessEqual(group.sizeHint().width(), w.control_width_at_minimum(), language)
+                # the stored values are unchanged; only the labels are short
+                self.assertEqual(w.settings[self.PATH].value(), 'continuous')
+
+    def test_labels_in_both_languages(self):
+        themed(self)
+        w = env_window(self, WIN)
+        group = w.settings[self.PATH].widget
+        self.assertEqual([b.text() for b in group.buttons],
+                         ['Continuous', 'Auto stop', 'Toggle', 'Hold'])
+        use_language('zh_TW')
+        self.addCleanup(back_to_source)
+        w = env_window(self, WIN)
+        self.assertEqual([b.text() for b in w.settings[self.PATH].widget.buttons],
+                         ['連續', '語音偵測', '按一下切換', '按住錄音'])
+
+    def test_the_description_follows_the_selected_mode(self):
+        w = env_window(self, WIN)
+        setting = w.settings[self.PATH]
+        seen = []
+        for mode in self.MODES:
+            setting.widget.set_value(mode)
+            hint = setting.field.hint()
+            self.assertEqual(hint, sw.option_help(self.PATH, setting.meta, mode))
+            self.assertTrue(hint, mode)
+            self.assertFalse(setting.field.hint_label.isHidden(), mode)
+            seen.append(hint)
+        self.assertEqual(len(set(seen)), 4)      # four different sentences
+
+    def test_the_description_is_in_the_interface_language(self):
+        use_language('zh_TW')
+        self.addCleanup(back_to_source)
+        w = env_window(self, WIN, **{self.PATH: 'hold_to_record'})
+        self.assertEqual(w.settings[self.PATH].field.hint(), '按住快捷鍵時錄音，放開就結束。')
+
+    def test_a_click_updates_the_description_live(self):
+        w = env_window(self, WIN)
+        setting = w.settings[self.PATH]
+        w.show()
+        self.addCleanup(w.hide)
+        w.tabs.setCurrentIndex(w.tab_categories.index('recording_options'))
+        before = setting.field.hint()
+        setting.widget.buttons[2].click()
+        self.assertEqual(setting.widget.value(), 'press_to_toggle')
+        self.assertNotEqual(setting.field.hint(), before)
+        self.assertEqual(setting.field.hint(), sw.option_help(self.PATH, setting.meta,
+                                                              'press_to_toggle'))
+        self.assertTrue(setting.field.hint_label.isVisible())
+
+    def test_reset_to_saved_restores_the_description(self):
+        w = env_window(self, WIN)
+        setting = w.settings[self.PATH]
+        setting.widget.set_value('hold_to_record')
+        w.reset_settings()
+        self.assertEqual(setting.widget.value(), 'continuous')
+        self.assertEqual(setting.field.hint(),
+                         sw.option_help(self.PATH, setting.meta, 'continuous'))
+
+    def test_only_settings_with_option_help_have_a_description(self):
+        w = env_window(self, WIN)
+        with_hint = [p for p, s in w.settings.items() if s.field.hint()]
+        self.assertEqual(with_hint, [self.PATH])
+
+    def test_a_too_long_row_falls_back_to_a_dropdown(self):
+        # The exception is conditional: labels that do not fit one row at the minimum width make
+        # four options a dropdown again (the raw stored values of this setting do not fit).
+        themed(self)
+        w = env_window(self, WIN)
+        self.assertFalse(w.row_fits(self.MODES))
+        meta = dict(w.settings[self.PATH].meta)
+        meta.pop('option_labels')
+        self.assertEqual(sw.widget_kind(meta, self.MODES, lambda: w.row_fits(self.MODES)), 'dropdown')
+        self.assertEqual(sw.widget_kind(meta, self.MODES, lambda: True), 'button_group')
+        self.assertEqual(sw.widget_kind(meta, self.MODES[:3]), 'button_group')
+        self.assertEqual(sw.widget_kind(meta, self.MODES + ['more']), 'dropdown')
+
+
+class ControlWidthEstimate(unittest.TestCase):
+    """The width the form leaves a control at the minimum window width is estimated from the
+    window's own metrics; it must stay a little under what a real window gives."""
+
+    def test_the_estimate_is_just_under_the_real_width(self):
+        themed(self)
+        w = env_window(self, WIN)
+        estimate = w.control_width_at_minimum()
+        w.resize(w.minimumSize())
+        w.show()
+        self.addCleanup(w.hide)
+        APP.processEvents()
+        real = w.settings['model_options.common.language'].field.body.width()
+        base = QFontInfo(APP.font()).pixelSize()
+        self.assertLessEqual(estimate, real)
+        self.assertLess(real - estimate, base)       # and not by more than an em
+
+
+if __name__ == '__main__':
+    unittest.main()

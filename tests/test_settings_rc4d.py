@@ -46,6 +46,7 @@ class S1NoSampleRate(unittest.TestCase):
 
 
 import config_models  # noqa: E402
+from semantic_qt import ButtonGroup  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
 from ui import settings_window as sw  # noqa: E402
 
@@ -81,8 +82,9 @@ class P3FakeWindowsOnLinux(unittest.TestCase):
     def test_linux_typing_tools_are_not_offered(self):
         w = env_window(self, WIN)
         options = w.settings['post_processing.input_method'].widget
-        values = [options.itemData(i) for i in range(options.count())]
-        self.assertEqual(values, ['pynput', 'clipboard'])
+        # rc.5 item 1: two offered options are a button group (the schema lists four)
+        self.assertIsInstance(options, ButtonGroup)
+        self.assertEqual(options.options(), ['pynput', 'clipboard'])
 
 
 class P4Linux(unittest.TestCase):
@@ -96,11 +98,13 @@ class P4Linux(unittest.TestCase):
 
     def test_a_missing_tool_greys_its_option_with_the_reason(self):
         w = env_window(self, LIN)
-        combo = w.settings['post_processing.input_method'].widget
-        index = [combo.itemData(i) for i in range(combo.count())].index('ydotool')
-        item = combo.model().item(index)
-        self.assertFalse(item.isEnabled())
-        self.assertIn('ydotool', item.toolTip())
+        # rc.5 item 1: four offered options whose labels fit one row are a button group
+        group = w.settings['post_processing.input_method'].widget
+        self.assertIsInstance(group, ButtonGroup)
+        button = group.buttons[group.options().index('ydotool')]
+        self.assertFalse(button.isEnabled())
+        self.assertIn('ydotool', button.toolTip())
+        self.assertTrue(group.buttons[group.options().index('pynput')].isEnabled())    # control
 
     def test_a_greyed_button_group_option(self):
         w = env_window(self, config_models.Environment('linux', frozenset()),

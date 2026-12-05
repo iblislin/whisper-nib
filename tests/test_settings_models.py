@@ -102,6 +102,12 @@ class H1WidgetsByRule(unittest.TestCase):
                 continue
             expected = sw.widget_kind(entry)                 # the rc.3 rule on the rc.3 YAML
             setting = w.settings[path]
+            if len(entry.get('options', ())) == sw.BUTTON_GROUP_MAX_OPTIONS + 1:
+                # rc.5 item 8: exactly four options are a button group when their labels fit
+                # one row (tests/test_settings_layout.py, test_settings_conformance.py measure it)
+                self.assertEqual(expected, 'dropdown', path)
+                self.assertIn(setting.kind, ('button_group', 'dropdown'), path)
+                expected = setting.kind
             self.assertEqual(setting.kind, expected, path)
             cls = KIND_CLASS[expected]
             # rc.4 wave D: single-value lists are chip grids, a unit field a labeled input
@@ -113,6 +119,8 @@ class H1WidgetsByRule(unittest.TestCase):
         # spelled out for a few, by hand from the rules table
         self.assertEqual(w.settings['model_options.local.device'].kind, 'button_group')
         self.assertEqual(w.settings['model_options.local.model'].kind, 'dropdown')
+        # four short options ('default', 'float32', 'float16', 'int8') fit one row (rc.5)
+        self.assertEqual(w.settings['model_options.local.compute_type'].kind, 'button_group')
         self.assertEqual(w.settings['model_options.api.model'].kind, 'editable_dropdown')
         self.assertEqual(w.settings['recording_options.activation_key'].kind, 'hotkey_list')
 
