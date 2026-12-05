@@ -314,7 +314,7 @@ The third-party components shipped with the program and the full texts of their 
     <name>config:model_options.common.hotwords</name>
     <message>
         <source>Hotwords</source>
-        <translation>熱詞</translation>
+        <translation>自訂詞彙（hotwords）</translation>
     </message>
     <message>
         <source>Words the model tends to mis-hear, given to it again for every 30-second window. Unlike the initial prompt, this list is never pushed out by text already transcribed. If the list is longer than the prompt can hold, the words at the start are kept, so put the important ones first. The local model always uses them; in API mode they are sent to any server except api.openai.com, whose API has no such field and does not receive them.</source>
