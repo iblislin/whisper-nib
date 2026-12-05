@@ -46,11 +46,26 @@ see who uses how much, without ever seeing what anyone said.
 
 ## Architecture
 
+People sign in to the account service once; WhisperWriter only ever presents an API key to the
+transcription server, which checks it and records usage.
+
+```mermaid
+%%{init: {"flowchart": {"defaultRenderer": "elk", "curve": "linear", "padding": 4, "diagramPadding": 4}, "themeVariables": {"fontSize": "14px"}}}%%
+flowchart LR
+    U["User<br/>browser"] -->|"sign in (OIDC)"| A["Account service<br/>login · key issuance · limits · usage UI"]
+    A -->|"redirect / ID token"| IDP["Identity provider<br/>Entra ID · self-hosted GitLab"]
+    A -->|"issue key (shown once)"| U
+    A -->|"read / write"| DB[("SQLite<br/>users · key hashes · limits · usage · audit")]
+    WW["WhisperWriter"] -->|"API key + audio"| T["Transcription server<br/>(0.3.0)"]
+    T -->|"key check (cached)"| DB
+    T -. "usage record (after decode)" .-> DB
+
+    classDef boundary stroke:#2185D0,stroke-width:2px
+    class IDP boundary
 ```
-user ──browser──▶ account service (OIDC login, key issuance, limits, usage UI) ──▶ SQLite
-                         ▲ key check (cached)                                       ▲
-WhisperWriter ──API key──▶ transcription server (0.3.0) ──usage record─────────────┘
-```
+
+Dotted edge: written asynchronously after the response, so accounting never delays a
+transcription. Blue outline: the external identity provider (not ours).
 
 - The transcription server stays minimal: validate the key (cached lookup), enforce limits, record
   usage. No web login, no user tables of its own.

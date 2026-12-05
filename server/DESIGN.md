@@ -10,10 +10,17 @@ It covers what a contract cannot express: how the server is built, deployed and 
 
 ## Architecture
 
-```
-WhisperWriter ──HTTP (openapi.yaml)──▶ FastAPI front ──▶ Backend interface ──▶ faster-whisper (CUDA image)
-                                       auth, validation,                    └▶ whisper.cpp   (Vulkan image)
-                                       queue, logging
+The client speaks only the spec; everything behind the front is replaceable per image.
+
+```mermaid
+%%{init: {"flowchart": {"defaultRenderer": "elk", "curve": "linear", "padding": 4, "diagramPadding": 4}, "themeVariables": {"fontSize": "14px"}}}%%
+flowchart LR
+    WW["WhisperWriter<br/>src/transcription.py"] -->|"HTTP, docs/api/openapi.yaml"| F["FastAPI front<br/>auth · validation · queue · logging"]
+    F -->|"load / transcribe / models"| B{"Backend interface"}
+    B -->|"cuda image"| C["faster-whisper<br/>CTranslate2 models"]
+    B -->|"vulkan image"| V["whisper.cpp<br/>ggml models<br/>(reuses src/whispercpp_backend.py)"]
+    C -->|"runs on"| G1["NVIDIA GPU"]
+    V -->|"runs on"| G2["AMD / Intel GPU<br/>/dev/dri + Mesa"]
 ```
 
 - **One front, pluggable backends.** The front owns everything in the spec; a backend only
