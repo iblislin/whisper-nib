@@ -132,5 +132,31 @@ Status: list closed by the user 2026-12-06 (feedback while testing rc.4). Bindin
     The 0.2.1 contribution heatmap + word cloud will be a second page 「統計」 in the same status
     group.
 
+22. **App-only MSI + in-app model download** (decided 2026-12-06). The models already live in
+    their own release `models-r32` (q8_0 833 MB, f16 1549 MB, silero VAD, SHA256SUMS.txt).
+    - Release assets per version: an **app-only MSI** (no ggml model; the silero VAD file is
+      small and stays bundled) and a **full q8_0 MSI** (as today). The f16 MSI is dropped; f16
+      is downloadable from inside the app. The in-app updater always fetches the app-only MSI.
+    - Models directory outside the install dir, per user (e.g. `%LOCALAPPDATA%\WhisperWriter\
+      models`; Linux under the app's data dir). Model resolution order: the configured path →
+      the models directory → the model bundled by the full MSI.
+    - **No model is a normal state, never a start-up failure**: the whisper.cpp backend is not
+      started; the 「狀態」 page shows 「尚未下載模型」 with a 「下載模型」 button; an activation
+      shows a notice (「請先下載模型，或在設定改用 API 模式」) instead of recording; API mode works
+      without any model. The frozen app's `selftest` gets a no-model case that must pass.
+    - 「下載模型」: lists the models of the models release through the GitHub API with the same
+      read-only update token as the updater (`src/updater.py`; never log or show it), with size
+      and a short description (q8_0 recommended; f16 more accurate, larger); downloads in the
+      existing Progress-in-Modal with cancel, to a temp file, verifies SHA-256 against the
+      release's SHA256SUMS.txt, then renames atomically; a failed or cancelled download leaves
+      no partial model. After success the backend starts without a restart (the item 3
+      reload path).
+    - Upgrade from a full install: before the updater runs the app-only MSI, if the model in use
+      is the bundled one, copy it into the models directory first (local copy), so the upgrade
+      never leaves the user without a model.
+    - CI: build and smoke both MSIs; install the app-only MSI on the runner and run its selftest
+      no-model case; the full MSI keeps today's smokes. SHA256SUMS.txt covers every asset.
+    - The models release name and asset list come from one constant shared by CI and the app.
+
 ## Release
 Full suite + screenshots per item; tag `win-v0.2.0-rc.5` (pre-release, beta channel).
