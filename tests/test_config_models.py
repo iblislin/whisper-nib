@@ -604,6 +604,27 @@ class C6NotApplicableKeepsValue(FacadeCase):
         self.assertEqual({p: saved[p] for p in kept}, kept)
 
 
+class C7AppliesWhenSelfCheck(unittest.TestCase):
+    def test_every_condition_names_an_existing_setting_and_values_it_can_take(self):
+        from config_models import conditions_of, field_error, section_of, setting_paths
+        from whisper_languages import language_options
+        runtime_options = {'whisper_languages': [v for v, _ in language_options()]}
+        checked = 0
+        for keys in setting_paths():
+            for condition in conditions_of(keys):
+                target = condition['setting'].split('.')
+                model, name = section_of(target)
+                self.assertIsNotNone(model, (keys, condition['setting']))
+                meta = model.model_fields[name].json_schema_extra or {}
+                for value in condition['in']:
+                    self.assertIsNone(field_error(target, value), (keys, value))
+                    if meta.get('options_from') in runtime_options:
+                        self.assertIn(value, runtime_options[meta['options_from']], (keys, value))
+                self.assertIsInstance(condition.get('reason'), str)
+                checked += 1
+        self.assertGreater(checked, 20)   # control: the conditions really were walked
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))

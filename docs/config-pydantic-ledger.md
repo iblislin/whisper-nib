@@ -218,3 +218,9 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - red: characterization; PASSED (applicability never touches values). Mutation check: a save that resets not-applicable settings to defaults gives `AssertionError: {… 'whisper-1' …} != {… 'gpt-4o-transcribe' …}`.
 - green: `Ran 616 tests in 61.200s / OK`
 - REFACTOR: skipped, no code changed.
+
+## C7 — every applies_when refers to an existing field and to values it can take
+- test: `C7AppliesWhenSelfCheck.test_every_condition_names_an_existing_setting_and_values_it_can_take` (values pass the target field's validation, and are among `language_options()` for `options_from: whisper_languages`; control: >20 conditions walked)
+- red: characterization; PASSED (the data is consistent). Mutation checks: a misspelled setting gives `AssertionError: unexpectedly None : (('misc', 'print_to_terminal'), 'model_options.common.langauge')`; an impossible value gives `AssertionError: 'zh-TW' not found in [None, 'zh', 'en', …`.
+- green: `Ran 617 tests in 61.200s / OK`
+- REFACTOR: skipped, no code changed.
