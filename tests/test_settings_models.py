@@ -14,6 +14,9 @@ from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
+from i18n_support import zh_tw_module  # noqa: E402
+zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 sys.path.insert(0, os.path.join(REPO, 'tests'))   # the shared rc.3 reference helpers
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
@@ -90,9 +93,9 @@ class H1WidgetsByRule(unittest.TestCase):
         w = window(self)
         reference = rc3_entries()
         # every setting has a widget, except sample_rate (fixed at 16 kHz since rc.4 wave D);
-        # the two folders were added in rc.4 wave D
+        # the two folders were added in rc.4 wave D, the interface language in wave F
         self.assertEqual(set(w.settings), set(reference) - {'recording_options.sample_rate'}
-                         | {'misc.recordings_dir', 'misc.log_dir'})
+                         | {'misc.recordings_dir', 'misc.log_dir', 'misc.ui_language'})
         for path, entry in reference.items():
             if path not in w.settings:
                 continue
@@ -127,7 +130,11 @@ class H2TooltipsFromDescriptions(unittest.TestCase):
             if field.isHidden():
                 continue    # another platform's setting (rc.4 wave D)
             self.assertTrue(field.control.isEnabled(), path)
-            expected = popup_text(w.settings[path].meta['description'], field.font())
+            # the description in the field's own translation context (rc.4 wave F)
+            expected = popup_text(sw.setting_text(path, w.settings[path].meta['description']),
+                                  field.font())
+            self.assertNotEqual(sw.setting_text(path, w.settings[path].meta['description']),
+                                w.settings[path].meta['description'], path)   # translated
             self.assertEqual(field.control.toolTip(), expected, path)
             if field.label is not None:
                 self.assertEqual(field.label.toolTip(), expected, path)

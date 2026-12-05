@@ -29,6 +29,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QApplication, QWidget
 
 import icons
+from i18n import QT_TRANSLATE_NOOP, translate
 from ui.theme import (
     ABSOLUTE_RADIUS_PX, BADGE_BACKGROUND_OPACITY, BADGE_MARGIN_EM, BASE_FONT_PT,
     BUTTON_TEXT_INVERTED, ENGRAVE_INK, LABEL_BACKGROUND, LABEL_ICON_GAP_EM, LABEL_PADDING_EM,
@@ -58,9 +59,11 @@ STYLES = {
     # status: (text, icon, icon colour, text colour, background)
     # user 2026-12-05: recording and error are a solid `ui red label` (as noticeable as the
     # old solid red badge); transcribing is the default `ui label` with the app logo
+    # (the text is an English source, translated when shown; REC stays REC in every language)
     'recording': ('REC', 'record', WHITE, WHITE, RED),
-    'transcribing': ('轉寫中', LOGO, None, LABEL_TEXT, LABEL_BACKGROUND),
-    'error': ('錯誤', 'warning-circle', WHITE, WHITE, RED),
+    'transcribing': (QT_TRANSLATE_NOOP('rec_indicator', 'Transcribing'), LOGO, None, LABEL_TEXT,
+                     LABEL_BACKGROUND),
+    'error': (QT_TRANSLATE_NOOP('rec_indicator', 'Error'), 'warning-circle', WHITE, WHITE, RED),
 }
 # Twice the base font: the badge was doubled from 13 pt at the user's request, 2026-10-08.
 FONT_SCALE = 2
@@ -179,7 +182,8 @@ class RecIndicator(QWidget):
         if status not in STYLES:
             self.hide()
             return
-        self._present(*STYLES[status])
+        text, *style = STYLES[status]
+        self._present(translate('rec_indicator', text), *style)
         if status == 'recording':
             self.pulse.start()
         if status == 'error':

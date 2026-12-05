@@ -63,6 +63,7 @@ import numpy as np
 
 import app_paths
 import win_job
+from i18n import QT_TRANSLATE_NOOP, translate
 
 # STEP1-EVAL "VAD-C": faster-whisper's VadOptions defaults, threshold as in both engines.
 VAD_FIELDS = (
@@ -119,9 +120,9 @@ _FTYPE_LINE = re.compile(r'whisper_model_load: ftype\s*=\s*(\d+)')
 _SEGMENT_LINE = re.compile(r'^\s*\[\d{2}:\d{2}:\d{2}\.\d{3} --> \d{2}:\d{2}:\d{2}\.\d{3}\]')
 _TEXT_PRINTING_FLAGS = ('-pr', '--print-realtime')
 
-# Tray notifications (zh-TW, for the colleague).
+# Tray notifications (English source, translated when raised; zh_TW for the colleague).
 NOTICE_TITLE = 'WhisperWriter'
-FAILED_TITLE = '轉寫失敗'
+FAILED_TITLE = QT_TRANSLATE_NOOP('whispercpp_backend', 'Transcription failed')
 WINDOWS_LOG_DIR_SHOWN = '%APPDATA%\\WhisperWriter\\logs'
 
 
@@ -281,13 +282,21 @@ def _shown_log_dir(log_dir=None):
 
 def cpu_fallback_message(log_dir=None):
     """The CPU-fallback notification; names %APPDATA%\\... on Windows, the real path elsewhere."""
-    return f'GPU 發生錯誤，已改用 CPU（較慢）。請把 {_shown_log_dir(log_dir)} 傳給開發者'
+    return translate('whispercpp_backend',
+                     'The GPU failed; switched to the CPU (slower). Please send {logs} to the '
+                     'developer').format(logs=_shown_log_dir(log_dir))
+
+
+def failed_title():
+    return translate('whispercpp_backend', FAILED_TITLE)
 
 
 def failed_message(log_dir=None):
     """The notification for a dictation that could not be transcribed even after the restart."""
-    return (f'whisper-server 重新啟動後仍然失敗，這次的聽寫沒有轉寫結果。'
-            f'請重新啟動 WhisperWriter，並把 {_shown_log_dir(log_dir)} 傳給開發者')
+    return translate('whispercpp_backend',
+                     'whisper-server still failed after a restart; this dictation has no '
+                     'transcription. Please restart WhisperWriter and send {logs} to the '
+                     'developer').format(logs=_shown_log_dir(log_dir))
 
 
 # --- whisper-server.log -----------------------------------------------------------------
@@ -965,7 +974,7 @@ class WhisperCppBackend:
                     on_gpu = self._use_gpu() and self.vendor != 'cpu'
                     if attempt == 2:
                         self._event(f'request {n}: failed again after the restart ({e})')
-                        self._notice(FAILED_TITLE, failed_message(self.log_dir))
+                        self._notice(failed_title(), failed_message(self.log_dir))
                         where = ' on the CPU' if self.cpu_fallback else ''
                         raise WhisperCppError(f'whisper-server failed again after a restart{where}: {e}') from e
                     self.server.stop()
@@ -980,7 +989,7 @@ class WhisperCppBackend:
                         self._start()
                     except WhisperCppError as e2:
                         self._event(f'request {n}: restart failed: {e2}')
-                        self._notice(FAILED_TITLE, failed_message(self.log_dir))
+                        self._notice(failed_title(), failed_message(self.log_dir))
                         raise WhisperCppError(f'whisper-server died and could not be restarted: {e2}') from e2
                     if on_gpu:
                         self._notice(NOTICE_TITLE, cpu_fallback_message(self.log_dir))

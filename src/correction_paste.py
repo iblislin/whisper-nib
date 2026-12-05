@@ -6,6 +6,7 @@ How the correction popup's text reaches the target window: replace in place, or 
 Kept out of main.py so it can be tested with a stub InputSimulator; main.py only supplies
 the real simulator and the `announce` callback that shows the user what happened.
 """
+from i18n import translate
 from input_simulation import ReplaceRequest
 
 
@@ -46,19 +47,29 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
     blocker = guard()
     if blocker is not None:
         remember_correction(simulator.typewrite(text))
-        announce('plain', f'plain paste (reason: {blocker})')
+        announce('plain', _plain(blocker))
         return
 
     # The guard has just proved last.text == expected, so this is the pasted length.
     result = simulator.typewrite(text, replace=ReplaceRequest(len(expected), guard))
     remember_correction(result)
+    # The fixed wording is translated; a guard's reason (last_paste.py) is a diagnostic and
+    # stays as it is.
     if result.replaced and result.pasted:
-        announce('replaced', f'replaced {result.replaced} chars')
+        announce('replaced', translate('correction_paste', 'replaced {count} chars').format(
+            count=result.replaced))
     elif result.replaced:
         # The BackSpaces went out and the paste did not: say so rather than claim success.
-        announce('plain', f'deleted {result.replaced} chars but the paste failed; the corrected '
-                          'text is on the clipboard, press Ctrl+V')
+        announce('plain', translate(
+            'correction_paste', 'deleted {count} chars but the paste failed; the corrected text '
+                                'is on the clipboard, press Ctrl+V').format(count=result.replaced))
     elif result.pasted:
-        announce('plain', f'plain paste (reason: {result.note or "replace was not attempted"})')
+        announce('plain', _plain(result.note or translate('correction_paste',
+                                                          'replace was not attempted')))
     else:
-        announce('plain', 'nothing was pasted (the paste keystroke failed)')
+        announce('plain', translate('correction_paste',
+                                    'nothing was pasted (the paste keystroke failed)'))
+
+
+def _plain(reason):
+    return translate('correction_paste', 'plain paste (reason: {reason})').format(reason=reason)

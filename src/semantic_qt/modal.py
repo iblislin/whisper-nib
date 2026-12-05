@@ -14,7 +14,7 @@ button and the dialog's default (Enter); Esc closes it (reject).
 `Modal.confirm(...)` and `Modal.message(...)` cover the common cases. The width is the tiny
 modal's 510 px (at a 14 px rem, scaled to the base font), never wider than the screen.
 """
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QCoreApplication, Qt
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from . import tokens
@@ -122,8 +122,10 @@ class Modal(QDialog):
 
     # helpers -------------------------------------------------------------------------------
     @classmethod
-    def confirm(cls, parent, title, text, yes='確定', no='取消'):
-        """Ask; True when the primary action (`yes`) was chosen."""
+    def confirm(cls, parent, title, text, yes=None, no=None):
+        """Ask; True when the primary action (`yes`, default OK) was chosen."""
+        yes = yes if yes is not None else QCoreApplication.translate('semantic_qt', 'OK')
+        no = no if no is not None else QCoreApplication.translate('semantic_qt', 'Cancel')
         m = cls(title, text, parent)
         m.add_action(no, REJECT)
         m.add_action(yes, ACCEPT, primary=True)
@@ -133,8 +135,9 @@ class Modal(QDialog):
             m.deleteLater()
 
     @classmethod
-    def message(cls, parent, title, text, ok='確定'):
-        """Tell; one primary action closes it."""
+    def message(cls, parent, title, text, ok=None):
+        """Tell; one primary action (default OK) closes it."""
+        ok = ok if ok is not None else QCoreApplication.translate('semantic_qt', 'OK')
         m = cls(title, text, parent)
         m.add_action(ok, ACCEPT, primary=True)
         try:

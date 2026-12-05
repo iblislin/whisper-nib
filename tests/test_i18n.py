@@ -1,0 +1,255 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+i18n (rc.4 wave F): English source strings, a zh_TW translation, the language choice.
+
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_i18n
+"""
+import os
+import re
+import sys
+import unittest
+import xml.etree.ElementTree as ET
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+APP = QApplication.instance() or QApplication(sys.argv)
+
+import i18n  # noqa: E402
+
+
+class LanguageChoice(unittest.TestCase):
+    """C: QLocale.system().uiLanguages() decides under `auto`; the setting overrides it."""
+
+    def test_traditional_chinese_tags_pick_zh_tw(self):
+        for tags in (['zh-Hant-TW', 'zh-TW', 'zh-Hant', 'zh'], ['zh-HK'], ['zh-Hant'],
+                     ['zh-TW'], ['zh-MO'], ['zh_TW']):
+            with self.subTest(tags=tags):
+                self.assertEqual(i18n.choose_language('auto', tags), 'zh_TW')
+
+    def test_simplified_chinese_and_others_pick_english(self):
+        for tags in (['zh-CN'], ['zh-Hans-CN', 'zh-CN'], ['zh-SG'], ['zh'], ['en-US'],
+                     ['ja-JP'], ['de-DE', 'zh-TW'], []):
+            with self.subTest(tags=tags):
+                self.assertEqual(i18n.choose_language('auto', tags), 'en')
+
+    def test_only_the_first_preference_counts(self):
+        self.assertEqual(i18n.choose_language('auto', ['en-US', 'zh-Hant-TW']), 'en')
+        self.assertEqual(i18n.choose_language('auto', ['zh-Hant-TW', 'en-US']), 'zh_TW')
+
+    def test_the_setting_overrides_the_system(self):
+        self.assertEqual(i18n.choose_language('zh_TW', ['en-US']), 'zh_TW')
+        self.assertEqual(i18n.choose_language('en', ['zh-Hant-TW']), 'en')
+
+    def test_missing_or_unknown_setting_means_auto(self):
+        self.assertEqual(i18n.choose_language(None, ['zh-TW']), 'zh_TW')
+        self.assertEqual(i18n.choose_language('fr', ['zh-TW']), 'zh_TW')
+
+    def test_default_reads_qlocale_ui_languages(self):
+        from unittest import mock
+        fake = mock.Mock()
+        fake.uiLanguages.return_value = ['zh-Hant-TW']
+        with mock.patch.object(i18n.QLocale, 'system', return_value=fake):
+            self.assertEqual(i18n.choose_language('auto'), 'zh_TW')
+        fake.uiLanguages.return_value = ['zh-CN']
+        with mock.patch.object(i18n.QLocale, 'system', return_value=fake):
+            self.assertEqual(i18n.choose_language('auto'), 'en')
+
+
+TRANSLATIONS = os.path.join(REPO, 'translations')
+ZH_TS = os.path.join(TRANSLATIONS, 'whisperwriter_zh_TW.ts')
+EN_TS = os.path.join(TRANSLATIONS, 'whisperwriter_en.ts')
+PLACEHOLDER = re.compile(r'\{[a-z_]+\}|%n|%\d')
+
+
+def ts_messages(path):
+    """[(context, source, [translations], attributes)] of a .ts file."""
+    root = ET.parse(path).getroot()
+    out = []
+    for context in root.iter('context'):
+        name = context.find('name').text
+        for message in context.iter('message'):
+            tr = message.find('translation')
+            forms = [f.text or '' for f in tr.findall('numerusform')] if message.get('numerus') \
+                else [tr.text or '']
+            out.append((name, message.find('source').text, forms, dict(tr.attrib)))
+    return out
+
+
+class A_Catalogue(unittest.TestCase):
+    """A: the zh_TW catalogue is complete and consistent, and the .qm is built from it."""
+
+    def test_control_the_catalogue_is_read(self):
+        self.assertGreater(len(ts_messages(ZH_TS)), 300)
+
+    def test_no_unfinished_or_empty_translation(self):
+        bad = [(c, s) for c, s, forms, attrs in ts_messages(ZH_TS)
+               if attrs.get('type') in ('unfinished', 'vanished', 'obsolete')
+               or not all(f.strip() for f in forms)]
+        self.assertEqual(bad, [])
+
+    def test_english_plural_forms_are_complete(self):
+        messages = ts_messages(EN_TS)
+        self.assertGreaterEqual(len(messages), 4)     # control
+        bad = [(c, s) for c, s, forms, attrs in messages
+               if attrs.get('type') == 'unfinished' or len(forms) != 2
+               or not all(f.strip() for f in forms)]
+        self.assertEqual(bad, [])
+
+    def test_every_translation_keeps_the_placeholders(self):
+        # {name} for str.format and %n for plurals: a lost or renamed one breaks the message
+        bad = []
+        for context, source, forms, _attrs in ts_messages(ZH_TS):
+            want = sorted(set(PLACEHOLDER.findall(source)))
+            for form in forms:
+                if sorted(set(PLACEHOLDER.findall(form))) != want:
+                    bad.append((context, source, form))
+        self.assertEqual(bad, [])
+
+    def test_the_committed_qm_is_current(self):
+        # The .qm is what the app loads; lrelease of the committed .ts must give the same bytes.
+        import subprocess
+        import tempfile
+        for ts in (ZH_TS, EN_TS):
+            with tempfile.TemporaryDirectory() as tmp:
+                out = os.path.join(tmp, 'out.qm')
+                code = ('import sys; from PySide6.scripts.pyside_tool import lrelease; '
+                        "sys.argv[0] = 'lrelease'; sys.exit(lrelease())")
+                subprocess.run([sys.executable, '-c', code, '-silent', ts, '-qm', out],
+                               check=True, capture_output=True)
+                with open(out, 'rb') as f:
+                    built = f.read()
+            with open(os.path.splitext(ts)[0] + '.qm', 'rb') as f:
+                self.assertEqual(f.read(), built, ts)
+
+    def test_the_generated_config_strings_are_current(self):
+        sys.path.insert(0, os.path.join(REPO, 'tools'))
+        import update_translations
+        with open(update_translations.CONFIG_STRINGS, encoding='utf-8') as f:
+            self.assertEqual(f.read(), update_translations.config_strings(),
+                             'run tools/update_translations.py')
+
+    def test_every_config_field_title_and_description_is_translated(self):
+        import config_models
+        contexts = {c for c, *_ in ts_messages(ZH_TS)}
+        shown = [k for k in config_models.setting_paths()
+                 if (config_models.field_meta(k).get('in_window') is not False)]
+        self.assertGreater(len(shown), 50)    # control
+        missing = ['config:' + '.'.join(k) for k in shown
+                   if 'config:' + '.'.join(k) not in contexts]
+        self.assertEqual(missing, [])
+
+
+class D_RenderedLanguage(unittest.TestCase):
+    """D: a rendered widget shows Chinese under zh_TW and English under en."""
+
+    def tearDown(self):
+        i18n.uninstall()
+
+    def build(self, language):
+        from i18n_support import use_language
+        from test_settings_widgets import patched_config
+        from ui import app_window as aw
+        use_language(language)
+        patched_config(self)
+        w = aw.AppWindow()
+        self.addCleanup(w.deleteLater)
+        return w
+
+    def texts(self, w):
+        from PySide6.QtWidgets import QPushButton
+        tabs = [w.tabs.tabText(i) for i in range(w.tabs.count())]
+        buttons = {b.objectName(): b.text() for b in w.findChildren(QPushButton) if b.objectName()}
+        return tabs, buttons, w.header.state_text()
+
+    def test_zh_tw(self):
+        tabs, buttons, state = self.texts(self.build('zh_TW'))
+        self.assertEqual(tabs[0], '模型')
+        self.assertEqual(tabs[-2:], ['關於', '診斷'])
+        self.assertEqual(buttons['settings_save_button'], '儲存')
+        self.assertEqual(buttons['status_pause_button'], '暫停')
+        self.assertEqual(state, '正在監聽')
+
+    def test_en(self):
+        tabs, buttons, state = self.texts(self.build('en'))
+        self.assertEqual(tabs[0], 'Model options')
+        self.assertEqual(tabs[-2:], ['About', 'Diagnostics'])
+        self.assertEqual(buttons['settings_save_button'], 'Save')
+        self.assertEqual(buttons['status_pause_button'], 'Pause')
+        self.assertEqual(state, 'Listening')
+
+    def test_config_field_titles_follow_the_language(self):
+        w = self.build('zh_TW')
+        self.assertEqual(w.settings['model_options.use_api'].label, '使用 API')
+        self.assertEqual(w.settings['misc.ui_language'].label, '介面語言')
+        i18n.uninstall()
+        w = self.build('en')
+        self.assertEqual(w.settings['model_options.use_api'].label, 'Use API')
+
+    def test_qt_standard_texts_come_from_qtbase(self):
+        from i18n_support import use_language
+        loaded = use_language('zh_TW')
+        self.assertIn('qtbase', loaded)
+        self.assertEqual(i18n.translate('QPlatformTheme', 'Cancel'), '取消')
+
+
+class E_Plurals(unittest.TestCase):
+    """E: counts use %n plurals: one form in Chinese, singular / plural in English."""
+
+    def tearDown(self):
+        i18n.uninstall()
+
+    def test_source_without_a_catalogue_still_counts(self):
+        self.assertEqual(i18n.translate('settings_widgets', '%n word(s)', '', 3), '3 word(s)')
+
+    def test_english(self):
+        from i18n_support import use_language
+        use_language('en')
+        self.assertEqual(i18n.translate('settings_widgets', '%n word(s)', '', 1), '1 word')
+        self.assertEqual(i18n.translate('settings_widgets', '%n word(s)', '', 2), '2 words')
+        self.assertEqual(i18n.translate('semantic_qt', '%n item(s)', '', 0), '0 items')
+
+    def test_zh_tw(self):
+        from i18n_support import use_language
+        use_language('zh_TW')
+        self.assertEqual(i18n.translate('settings_widgets', '%n word(s)', '', 1), '共 1 個詞')
+        self.assertEqual(i18n.translate('settings_widgets', '%n rule(s)', '', 12), '共 12 條規則')
+
+    def test_a_list_editor_shows_its_count(self):
+        from i18n_support import use_language
+        from ui.settings_widgets import make_list_editor
+        use_language('en')
+        editor = make_list_editor('ordered')
+        editor.set_text('alpha')
+        self.assertEqual(editor.count_label.text(), '1 word')
+        editor.set_text('alpha, beta')
+        self.assertEqual(editor.count_label.text(), '2 words')
+        use_language('zh_TW')
+        editor = make_list_editor('replacements')
+        editor.set_text('a=>b, c=>d, e=>f')
+        self.assertEqual(editor.count_label.text(), '共 3 條規則')
+
+
+class ApplyAtStart(unittest.TestCase):
+    def tearDown(self):
+        i18n.uninstall()
+
+    def test_apply_installs_the_chosen_language(self):
+        from unittest import mock
+        with mock.patch.object(i18n, 'translations_dirs', return_value=[TRANSLATIONS]):
+            self.assertEqual(i18n.apply('zh_TW'), 'zh_TW')
+            self.assertEqual(i18n.translate('main', 'Settings'), '設定')
+            self.assertEqual(i18n.apply('en'), 'en')
+            self.assertEqual(i18n.translate('main', 'Settings'), 'Settings')
+
+    def test_the_bundle_translations_folder_is_searched(self):
+        self.assertEqual(i18n.translations_dirs(), [TRANSLATIONS])
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -155,16 +155,17 @@ def resolve_install_path(path, frozen=None, executable=None):
 
 
 def folder_problem(path):
-    """Why a configured folder cannot be used (zh-TW), or None. A folder that does not exist
-    yet is fine when it can be created (it is created on first use)."""
+    """Why a configured folder cannot be used (interface language), or None. A folder that does
+    not exist yet is fine when it can be created (it is created on first use)."""
     if not path:
         return None
+    from i18n import translate    # lazily: this module runs before anything imports Qt
     path = os.path.expanduser(os.path.expandvars(path))
     if os.path.exists(path):
         if not os.path.isdir(path):
-            return '這不是資料夾'
+            return translate('app_paths', 'This is not a folder')
         if not os.access(path, os.W_OK):
-            return '沒有寫入這個資料夾的權限'
+            return translate('app_paths', 'No permission to write to this folder')
         return None
     parent = os.path.dirname(os.path.abspath(path))
     while parent and not os.path.exists(parent):
@@ -173,17 +174,19 @@ def folder_problem(path):
             break
         parent = up
     if not os.access(parent, os.W_OK):
-        return '資料夾不存在，也無法建立（沒有寫入權限）'
+        return translate('app_paths',
+                         'The folder does not exist and cannot be created (no write permission)')
     return None
 
 
 def file_problem(path):
-    """Why a configured file cannot be used (zh-TW), or None."""
+    """Why a configured file cannot be used (interface language), or None."""
     if not path:
         return None
+    from i18n import translate
     resolved = resolve_install_path(path)
     if not os.path.isfile(resolved):
-        return '找不到這個檔案'
+        return translate('app_paths', 'File not found')
     return None
 
 

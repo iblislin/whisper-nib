@@ -27,6 +27,8 @@ import numpy as np
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
+from i18n_support import zh_tw_module  # noqa: E402
+zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import whispercpp_backend as wcpp  # noqa: E402
@@ -242,7 +244,7 @@ class CpuFallback(FakeServerCase):
         with self.assertRaisesRegex(wcpp.WhisperCppError, 'failed again after a restart on the CPU'):
             b.transcribe(SILENCE)
         self.assertEqual(b.restarts, 1, 'one restart, no loop')
-        self.assertEqual([t for t, _ in seen], [wcpp.NOTICE_TITLE, wcpp.FAILED_TITLE])
+        self.assertEqual([t for t, _ in seen], [wcpp.NOTICE_TITLE, wcpp.failed_title()])
 
     def test_cpu_that_cannot_start_is_a_clear_error(self):
         b = self.backend(prompt_tokens=7, die_times=1, **using(AMD_VK_WINDOWS))
@@ -250,7 +252,7 @@ class CpuFallback(FakeServerCase):
         b.opts = self.opts(exit_on_start=2, **using(AMD_VK_WINDOWS))
         with self.assertRaisesRegex(wcpp.WhisperCppError, 'could not be restarted'):
             b.transcribe(SILENCE)
-        self.assertEqual([t for t, _ in seen], [wcpp.FAILED_TITLE])
+        self.assertEqual([t for t, _ in seen], [wcpp.failed_title()])
 
     def test_death_on_the_cpu_is_a_plain_restart(self):
         b = self.backend({'use_gpu': False}, prompt_tokens=7, die_times=1)

@@ -22,6 +22,7 @@ from PySide6.QtGui import QColor, QFontInfo, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QToolButton, QVBoxLayout, QWidget
 
 import icons
+from i18n import translate
 from ui import theme
 
 # The close button's icon, in em of the base font (Semantic's icon size is 1em).
@@ -64,7 +65,7 @@ class Window(QWidget):
         size = theme.px(CLOSE_ICON_EM, base)
         button.setIconSize(QSize(size, size))
         button.setIcon(icons.icon('x', size, theme.BUTTON_TEXT))
-        button.setToolTip('關閉')
+        button.setToolTip(translate('window_base', 'Close'))
         button.clicked.connect(self.close)
         row.addWidget(button)
         self.main_layout.addLayout(row)

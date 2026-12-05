@@ -39,6 +39,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from i18n import translate
+
 REPO = 'iblislin/whisper-nib'
 API_BASE = 'https://api.github.com'
 API_HOST = 'api.github.com'
@@ -201,14 +203,20 @@ def sha256_file(path):
     return h.hexdigest()
 
 
+def _not_in_sums(name):
+    return translate('updater', 'SHA256SUMS.txt does not list {name}').format(name=name)
+
+
 def verify_sha256(path, sums_text, name):
     """Raise UpdateError unless `path` hashes to the SHA256SUMS.txt entry for `name`."""
     expected = parse_sums(sums_text).get(name)
     if not expected:
-        raise UpdateError(f'SHA256SUMS.txt 裡沒有 {name}')
+        raise UpdateError(_not_in_sums(name))
     got = sha256_file(path)
     if got != expected:
-        raise UpdateError(f'{name} 的 SHA-256 不符（下載的檔案可能損壞）')
+        raise UpdateError(translate(
+            'updater', 'The SHA-256 of {name} does not match (the download may be damaged)')
+            .format(name=name))
     return got
 
 
@@ -265,10 +273,12 @@ def open_url(url, headers, opener=None, timeout=30):
                 headers = redirect_headers(url, new_url, headers)
                 url = new_url
                 continue
-            raise UpdateError(f'GitHub 回應 {_safe_reason(e)}') from None
+            raise UpdateError(translate('updater', 'GitHub answered {reason}').format(
+                reason=_safe_reason(e))) from None
         except (urllib.error.URLError, OSError) as e:
-            raise UpdateError(f'無法連線到 GitHub（{_safe_reason(e)}）') from None
-    raise UpdateError('GitHub 轉址次數過多')
+            raise UpdateError(translate('updater', 'Cannot connect to GitHub ({reason})').format(
+                reason=_safe_reason(e))) from None
+    raise UpdateError(translate('updater', 'Too many redirects from GitHub'))
 
 
 # --- the build's own facts ------------------------------------------------------------------
@@ -350,7 +360,8 @@ class Updater:
     def list_releases(self):
         releases = self._get_json(f'/repos/{self.repo}/releases?per_page=20')
         if not isinstance(releases, list):
-            raise UpdateError('GitHub 回傳的 release 清單格式不對')
+            raise UpdateError(translate('updater', 'GitHub returned a release list of the wrong '
+                                                  'shape'))
         return releases
 
     def check(self):
@@ -390,11 +401,13 @@ class Updater:
         free = disk_usage(dest_dir).free
         need = 2 * update.size + DISK_SLACK
         if free < need:
-            raise UpdateError(f'磁碟空間不足：需要約 {need / 1e9:.1f} GB，'
-                              f'{dest_dir} 所在的磁碟只剩 {free / 1e9:.1f} GB')
+            raise UpdateError(translate(
+                'updater', 'Not enough disk space: about {need} GB is needed, the disk of '
+                           '{folder} has only {free} GB left').format(
+                    need=f'{need / 1e9:.1f}', folder=dest_dir, free=f'{free / 1e9:.1f}'))
         sums_text = self.fetch_sums(update)
         if name not in parse_sums(sums_text):
-            raise UpdateError(f'SHA256SUMS.txt 裡沒有 {name}')
+            raise UpdateError(_not_in_sums(name))
         self.log(f'updater: downloading {name} ({update.size} bytes) to {dest_dir}')
         done = 0
         try:
@@ -402,7 +415,7 @@ class Updater:
                 total = int(r.headers.get('Content-Length') or update.size or 0)
                 while True:
                     if cancel is not None and cancel.is_set():
-                        raise Cancelled('已取消下載')
+                        raise Cancelled(translate('updater', 'Download cancelled'))
                     block = r.read(CHUNK)
                     if not block:
                         break
@@ -411,7 +424,8 @@ class Updater:
                     if progress:
                         progress(done, total)
             if update.size and done != update.size:
-                raise UpdateError(f'下載不完整：{done} / {update.size} bytes')
+                raise UpdateError(translate('updater', 'Incomplete download: {done} / {size} bytes')
+                                  .format(done=done, size=update.size))
             verify_sha256(part, sums_text, name)
             os.replace(part, final)
         except Cancelled:
@@ -423,7 +437,8 @@ class Updater:
             raise
         except Exception as e:     # socket timeout, disk full, connection reset, ...
             _remove(part)
-            raise UpdateError(f'下載失敗（{_safe_reason(e)}）') from None
+            raise UpdateError(translate('updater', 'Download failed ({reason})').format(
+                reason=_safe_reason(e))) from None
         except BaseException:
             _remove(part)
             raise
@@ -567,16 +582,23 @@ def take_last_result(dest_dir):
 
 
 def describe_result(result):
-    """(succeeded, zh-TW message) for a helper result."""
+    """(succeeded, message in the interface language) for a helper result."""
     code = result.get('exit_code')
     version = result.get('version') or '?'
     if code in (0, 3010):
-        return True, f'已更新到 {version}。'
+        return True, translate('updater', 'Updated to {version}.').format(version=version)
     if code == 1602:
-        return False, f'更新到 {version} 已取消，仍使用目前的版本。'
+        return False, translate(
+            'updater', 'The update to {version} was cancelled; the current version stays in '
+                       'use.').format(version=version)
     if code == -1:
-        return False, f'更新到 {version} 沒有進行：程式沒有在時限內結束。'
-    return False, f'更新到 {version} 失敗（msiexec 結束碼 {code}），仍使用目前的版本。記錄在「開啟記錄資料夾」的 {MSIEXEC_LOG_FILE}。'
+        return False, translate(
+            'updater', 'The update to {version} did not run: the program did not quit in '
+                       'time.').format(version=version)
+    return False, translate(
+        'updater', 'The update to {version} failed (msiexec exit code {code}); the current '
+                   'version stays in use. The log is {log} in the folder "Open log folder" '
+                   'opens.').format(version=version, code=code, log=MSIEXEC_LOG_FILE)
 
 
 # --- CI dry run: WhisperWriter.exe --update-check --report <json> ---------------------------
@@ -640,6 +662,7 @@ class Worker(threading.Thread):
         except Exception as e:   # anything unexpected still ends in a notification
             import traceback
             traceback.print_exc()   # code lines and the exception, no local values
-            self.done(None, UpdateError(f'更新發生錯誤（{type(e).__name__}）'))
+            self.done(None, UpdateError(translate('updater', 'Update error ({error})').format(
+                error=type(e).__name__)))
         else:
             self.done(result, None)

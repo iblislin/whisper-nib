@@ -17,6 +17,9 @@ from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
+from i18n_support import zh_tw_module  # noqa: E402
+zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 
 import diagnostics as dg  # noqa: E402
 from config_models import Environment  # noqa: E402
@@ -151,7 +154,7 @@ class OtherSections(unittest.TestCase):
     def test_text_has_every_section(self):
         text = dg.as_text(sections())
         for title in (dg.PRECEDENCE_SECTION, dg.ENV_SECTION, dg.PATHS_SECTION, dg.ENVIRONMENT_SECTION):
-            self.assertIn(f'[{title}]', text)
+            self.assertIn(f'[{dg.section_title(title)}]', text)   # the shown (translated) title
 
 
 class RealProcessSentinel(unittest.TestCase):

@@ -17,6 +17,9 @@ from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
+from i18n_support import zh_tw_module  # noqa: E402
+zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QRect, Qt  # noqa: E402
@@ -68,9 +71,17 @@ class QuitPolicy(unittest.TestCase):
                 mock.patch.object(main, 'AppWindow', return_value=window), \
                 mock.patch.object(main.WhisperWriterApp, 'initialize_components') as init, \
                 mock.patch.object(main.WhisperWriterApp, 'notify') as notify, \
-                mock.patch.object(main, 'apply_theme') as apply_theme:
+                mock.patch.object(main, 'apply_theme') as apply_theme, \
+                mock.patch.object(main.ConfigManager, 'get_config_value', return_value='zh_TW'), \
+                mock.patch.object(main.i18n, 'apply', return_value='zh_TW') as apply_language:
             main.WhisperWriterApp(config_seeded=seeded)
+        self.apply_language = apply_language
         return fake_app, window, init, notify, apply_theme
+
+    def test_the_interface_language_is_installed_before_the_window(self):
+        # rc.4 wave F: misc.ui_language (or the system's language) before any text exists
+        fake_app, window, *_ = self.launch(config_exists=True)
+        self.apply_language.assert_called_once_with('zh_TW', fake_app)
 
     def test_app_init_applies_it(self):
         fake_app, window, init, _notify, apply_theme = self.launch(config_exists=False)
@@ -83,7 +94,7 @@ class QuitPolicy(unittest.TestCase):
         _app, window, _init, notify, _theme = self.launch(config_exists=True)
         window.bring_to_front.assert_not_called()
         window.show.assert_not_called()
-        notify.assert_called_once_with(main.TRAY_HINT_TITLE, main.LAUNCH_HINT_MESSAGE)
+        notify.assert_called_once_with(main.TRAY_HINT_TITLE, main.tr(main.LAUNCH_HINT_MESSAGE))
 
     def test_msi_first_run_with_a_seeded_config_opens_the_window(self):
         # The frozen build writes config.yaml from default-config.yaml before the app starts
@@ -200,7 +211,8 @@ class WindowClose(unittest.TestCase):
             self.window.show()
             self.window.close()
         self.host.notify_mock.assert_called_once_with(
-            'WhisperWriter', 'WhisperWriter 仍在系統匣執行，從系統匣選單選 Exit 結束')
+            # rc.4 wave F: the tray item is 「結束」 in zh_TW, so the hint names it so
+            'WhisperWriter', 'WhisperWriter 仍在系統匣執行，從系統匣選單選「結束」結束')
 
     def test_no_balloon_after_the_launch_notice(self):
         self.host._tray_hint_shown = True     # the launch said it already
@@ -471,7 +483,7 @@ class BackendNoticesAndLogs(unittest.TestCase):
         self.addCleanup(host.tray_icon.hide)
         labels = [a.text() for a in host.tray_icon.contextMenu().actions()]
         self.assertIn('開啟記錄資料夾', labels)
-        self.assertLess(labels.index('開啟記錄資料夾'), labels.index('Exit'))
+        self.assertLess(labels.index('開啟記錄資料夾'), labels.index('結束'))   # Exit
 
     def test_tray_settings_item_opens_the_window(self):
         # rc.4 wave E: one 「設定」 item replaces 'WhisperWriter Main Menu' and 'Open Settings'

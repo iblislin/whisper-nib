@@ -12,6 +12,7 @@ The four languages this app is used for come first with their own names; the res
 code order under their English names, each with the stored code in brackets. None is
 auto-detect.
 """
+from i18n import QT_TRANSLATE_NOOP, translate
 
 PREFERRED = (
     ('zh', '中文'),
@@ -43,13 +44,16 @@ ENGLISH_NAMES = {
     'vi': 'Vietnamese', 'yi': 'Yiddish', 'yo': 'Yoruba', 'zh': 'Chinese', 'yue': 'Cantonese',
 }
 
-AUTO_DETECT_LABEL = '自動偵測'
+AUTO_DETECT_LABEL = QT_TRANSLATE_NOOP('whisper_languages', 'Auto-detect')
 
 
 def language_options():
-    """[(code or None, label)]: auto-detect, the preferred four, then the rest by code."""
+    """[(code or None, label)]: auto-detect, the preferred four, then the rest by code.
+
+    The four preferred languages keep their own names (endonyms) in every interface language;
+    only the auto-detect entry is translated."""
     first = [code for code, _ in PREFERRED]
-    options = [(None, AUTO_DETECT_LABEL)]
+    options = [(None, translate('whisper_languages', AUTO_DETECT_LABEL))]
     options += [(code, f'{name}（{code}）') for code, name in PREFERRED]
     options += [(code, f'{ENGLISH_NAMES[code]}（{code}）')
                 for code in sorted(ENGLISH_NAMES) if code not in first]

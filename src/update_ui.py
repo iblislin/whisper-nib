@@ -14,18 +14,24 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QAction
 
 import updater
+from i18n import QT_TRANSLATE_NOOP, translate
 from semantic_qt import Modal, Progress
 from semantic_qt.modal import ACCEPT, REJECT
 
-CHECK_LABEL = '檢查更新'
-DIALOG_TITLE = 'WhisperWriter 更新'
+# English source texts (context 'update_ui'), translated where they are shown.
+CHECK_LABEL = QT_TRANSLATE_NOOP('update_ui', 'Check for updates')
+DIALOG_TITLE = QT_TRANSLATE_NOOP('update_ui', 'WhisperWriter update')
+
+
+def tr(text):
+    return translate('update_ui', text)
 
 
 def confirm_update(update, installed, parent=None):
     """The themed 「要更新嗎？」 question; True when 「更新」 was chosen."""
-    modal = Modal(DIALOG_TITLE, confirm_text(update, installed), parent)
-    modal.add_action('取消', REJECT)
-    modal.add_action('更新', ACCEPT, primary=True)
+    modal = Modal(tr(DIALOG_TITLE), confirm_text(update, installed), parent)
+    modal.add_action(translate('update_ui', 'Cancel'), REJECT)
+    modal.add_action(translate('update_ui', 'Update'), ACCEPT, primary=True)
     try:
         return modal.exec() == Modal.Accepted
     finally:
@@ -37,19 +43,21 @@ class DownloadModal(Modal):
     red with the reason and the only action is 「關閉」."""
 
     def __init__(self, file_name, parent=None):
-        super().__init__(DIALOG_TITLE, f'下載 {file_name}…', parent)
+        super().__init__(tr(DIALOG_TITLE),
+                         translate('update_ui', 'Downloading {file}…').format(file=file_name),
+                         parent)
         self.setModal(False)          # the app keeps running while it downloads
         self.progress = Progress()
         self.content_layout.addWidget(self.progress)
-        self.cancel_button = self.add_action('取消', REJECT)
+        self.cancel_button = self.add_action(translate('update_ui', 'Cancel'), REJECT)
 
     def show_error(self, reason):
         self.progress.set_error(reason)
-        self.cancel_button.setText('關閉')
+        self.cancel_button.setText(translate('update_ui', 'Close'))
 
 
 def update_label(version):
-    return f'更新到 {version}…'
+    return translate('update_ui', 'Update to {version}…').format(version=version)
 
 
 def human_size(n):
@@ -57,10 +65,14 @@ def human_size(n):
 
 
 def confirm_text(update, installed):
-    return (f'要從 {installed} 更新到 <b>{update.version}</b> 嗎？<br><br>'
-            f'下載 {update.msi.get("name")}（{human_size(update.size)}），核對 SHA-256 後，'
-            'WhisperWriter 會先結束，安裝完成後自動重新開啟。設定會保留。<br><br>'
-            f'更新內容：<a href="{update.html_url}">{update.html_url}</a>')
+    return translate(
+        'update_ui',
+        'Update from {installed} to <b>{version}</b>?<br><br>'
+        'WhisperWriter downloads {file} ({size}), checks its SHA-256, then quits and opens '
+        'again once the installation has finished. Your settings are kept.<br><br>'
+        'What is new: <a href="{url}">{url}</a>').format(
+            installed=installed, version=update.version, file=update.msi.get('name'),
+            size=human_size(update.size), url=update.html_url)
 
 
 class UpdateController(QObject):
@@ -96,16 +108,20 @@ class UpdateController(QObject):
     # -- tray menu ---------------------------------------------------------------------------
 
     def add_actions(self, menu, parent):
-        self.check_action = QAction(CHECK_LABEL, parent)
+        self.check_action = QAction(tr(CHECK_LABEL), parent)
         self.check_action.triggered.connect(lambda: self.check(manual=True))
         if self.updater is None:
             self.check_action.setEnabled(False)
-            self.check_action.setToolTip(f'這個版本無法自動更新（{self.reason}）')
+            self.check_action.setToolTip(self._cannot_update())
         menu.addAction(self.check_action)
         self.update_action = QAction('', parent)
         self.update_action.setVisible(False)
         self.update_action.triggered.connect(self.start_update)
         menu.addAction(self.update_action)
+
+    def _cannot_update(self):
+        return translate('update_ui', 'This version cannot update itself ({reason})').format(
+            reason=self.reason)
 
     def start(self):
         """Report the previous update's outcome; schedule the automatic checks."""
@@ -128,14 +144,16 @@ class UpdateController(QObject):
         print(f'updater: previous update result {result.get("exit_code")!r} for {result.get("version")!r}')
         if ok:
             updater.prune(self.updates_dir, keep=None)   # the installed MSI is no longer needed
-        self.notify(DIALOG_TITLE, message)
+        self.notify(tr(DIALOG_TITLE), message)
 
     # -- check -------------------------------------------------------------------------------
 
     def check(self, manual):
         if self.updater is None:
             if manual:
-                self.notify(DIALOG_TITLE, f'這個版本無法自動更新（{self.reason}）。')
+                self.notify(tr(DIALOG_TITLE), translate(
+                    'update_ui', 'This version cannot update itself ({reason}).').format(
+                        reason=self.reason))
             return
         if self.checking or self.cancel_event is not None:
             return
@@ -152,11 +170,14 @@ class UpdateController(QObject):
         if error is not None:
             print(f'updater: check failed: {error}')
             if manual:
-                self.notify(DIALOG_TITLE, f'檢查更新失敗：{error}')
+                self.notify(tr(DIALOG_TITLE), translate(
+                    'update_ui', 'Checking for updates failed: {error}').format(error=error))
             return
         if update is None:
             if manual:
-                self.notify(DIALOG_TITLE, f'目前的 {self.updater.installed} 已是最新版本。')
+                self.notify(tr(DIALOG_TITLE), translate(
+                    'update_ui', '{version} is the latest version.').format(
+                        version=self.updater.installed))
             return
         self.pending = update
         if self.update_action is not None:
@@ -164,8 +185,10 @@ class UpdateController(QObject):
             self.update_action.setVisible(True)
         if manual or update.version not in self.announced:
             self.announced.add(update.version)
-            self.notify(DIALOG_TITLE, f'有新版本 {update.version} 可以更新，'
-                                      f'請從系統匣選單選「{update_label(update.version)}」。')
+            self.notify(tr(DIALOG_TITLE), translate(
+                'update_ui', 'Version {version} is available; choose "{item}" in the tray '
+                             'menu.').format(version=update.version,
+                                             item=update_label(update.version)))
 
     # -- download and install ----------------------------------------------------------------
 
@@ -220,12 +243,16 @@ class UpdateController(QObject):
                     modal.rejected.disconnect()
                 except (RuntimeError, TypeError):
                     pass
-                modal.show_error(f'更新失敗：{error}')
-            self.notify(DIALOG_TITLE, f'更新失敗：{error}。仍使用目前的版本。')
+                modal.show_error(translate('update_ui', 'Update failed: {error}').format(
+                    error=error))
+            self.notify(tr(DIALOG_TITLE), translate(
+                'update_ui', 'Update failed: {error}. The current version stays in use.').format(
+                    error=error))
             return
         self._close_progress()
         if error is not None:
-            self.notify(DIALOG_TITLE, '已取消更新，仍使用目前的版本。')
+            self.notify(tr(DIALOG_TITLE), translate(
+                'update_ui', 'Update cancelled; the current version stays in use.'))
             return
         self.install(path)
 
@@ -235,7 +262,9 @@ class UpdateController(QObject):
             proc = updater.launch_helper(path, version)
         except OSError as e:
             print(f'updater: could not start the install helper: {e}')
-            self.notify(DIALOG_TITLE, f'無法啟動安裝程式（{e}），仍使用目前的版本。')
+            self.notify(tr(DIALOG_TITLE), translate(
+                'update_ui', 'Could not start the installer ({error}); the current version '
+                             'stays in use.').format(error=e))
             return
         print(f'updater: install helper pid {getattr(proc, "pid", "?")} will install {path}; quitting')
         self.quit_app()

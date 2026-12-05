@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QHBoxLayout
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 import app_paths
+from i18n import translate
 from ui.window_base import Window, em
 
 # In em of the application font (ui-design.md: sizes are relative); at the 13 pt (17 px) base
@@ -60,7 +61,7 @@ class StatusWindow(Window):
         self._show_icon()
 
         # The application font (theme.BASE_FONT_PT), no size of its own.
-        self.status_label = QLabel('Recording...')
+        self.status_label = QLabel(translate('status_window', 'Recording...'))
 
         status_layout.addStretch(1)
         status_layout.addWidget(self.icon_label)
@@ -114,11 +115,11 @@ class StatusWindow(Window):
         """
         if status == 'recording':
             self.set_icon(self.microphone_icon)
-            self.status_label.setText('Recording...')
+            self.status_label.setText(translate('status_window', 'Recording...'))
             self.show()
         elif status == 'transcribing':
             self.set_icon(self.pencil_icon)
-            self.status_label.setText('Transcribing...')
+            self.status_label.setText(translate('status_window', 'Transcribing...'))
 
         if status in ('idle', 'error', 'cancel'):
             self.close()

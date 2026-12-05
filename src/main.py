@@ -57,16 +57,41 @@ from transcription import create_local_model
 from input_simulation import InputSimulator
 from utils import ConfigManager
 import app_paths
+import i18n
+from i18n import QT_TRANSLATE_NOOP, translate
 
 
+# English source texts (context 'main'), translated where they are shown.
 TRAY_HINT_TITLE = 'WhisperWriter'
-OPEN_LOGS_LABEL = '開啟記錄資料夾'
-TRAY_HINT_MESSAGE = 'WhisperWriter 仍在系統匣執行，從系統匣選單選 Exit 結束'
+OPEN_LOGS_LABEL = QT_TRANSLATE_NOOP('main', 'Open log folder')
+TRAY_HINT_MESSAGE = QT_TRANSLATE_NOOP(
+    'main', 'WhisperWriter is still running in the tray; choose Exit in the tray menu to quit')
 # A launch with a config file starts in the tray (rc.4 wave E); this says so, once.
-LAUNCH_HINT_MESSAGE = ('WhisperWriter 已在系統匣執行，按錄音快捷鍵就能口述。'
-                       '雙擊系統匣圖示或選「設定」開啟視窗，選 Exit 結束。')
-SETTINGS_LABEL = '設定'
+LAUNCH_HINT_MESSAGE = QT_TRANSLATE_NOOP(
+    'main', 'WhisperWriter is running in the tray: press the recording hotkey to dictate. '
+            'Double-click the tray icon or choose "Settings" to open the window; choose Exit to '
+            'quit.')
+SETTINGS_LABEL = QT_TRANSLATE_NOOP('main', 'Settings')
+EXIT_LABEL = QT_TRANSLATE_NOOP('main', 'Exit')
+CORRECT_LABEL = QT_TRANSLATE_NOOP('main', 'Correct recent dictation…')
 NO_UPDATER_REASON = 'not a frozen build'
+# The tray tooltip's state words (the status names ResultThread emits, plus paused).
+TRAY_STATES = {
+    'idle': QT_TRANSLATE_NOOP('main', 'idle'),
+    'paused': QT_TRANSLATE_NOOP('main', 'paused'),
+    'recording': QT_TRANSLATE_NOOP('main', 'recording'),
+    'transcribing': QT_TRANSLATE_NOOP('main', 'transcribing'),
+    'error': QT_TRANSLATE_NOOP('main', 'error'),
+}
+
+
+def tr(text):
+    return translate('main', text)
+
+
+def tray_tooltip(state):
+    """'WhisperWriter — <state>' with the state word in the interface language."""
+    return f'WhisperWriter — {tr(TRAY_STATES.get(state, state))}'
 
 
 def keep_running_without_windows(app):
@@ -102,6 +127,10 @@ class WhisperWriterApp(QObject):
         self.app.setWindowIcon(QIcon(os.path.join('assets', 'ww-logo.png')))
 
         ConfigManager.initialize()   # also hands the configured folders to app_paths
+        # Before any window or menu exists (texts are translated when they are created);
+        # misc.ui_language, or under `auto` the system's display language (i18n.py).
+        language = i18n.apply(ConfigManager.get_config_value('misc', 'ui_language'), self.app)
+        print(f'Interface language: {language}')
         first_run = config_seeded or not ConfigManager.config_file_exists()
 
         # The one window: settings, a status header, 「關於」 and 「診斷」 (ui/app_window.py).
@@ -115,7 +144,7 @@ class WhisperWriterApp(QObject):
             self.show_window()
         else:
             self._tray_hint_shown = True    # the one notice of this session
-            self.notify(TRAY_HINT_TITLE, LAUNCH_HINT_MESSAGE)
+            self.notify(TRAY_HINT_TITLE, tr(LAUNCH_HINT_MESSAGE))
 
     def connect_window(self):
         window = self.settings_window
@@ -192,6 +221,7 @@ class WhisperWriterApp(QObject):
 
     def runtime_facts(self):
         """What 「診斷」 shows about this run (diagnostics.environment_rows); never secrets."""
+        import app_info
         import sound_devices
         backend = getattr(getattr(self, 'key_listener', None), 'active_backend', None)
         devices, default = sound_devices.list_input_devices()
@@ -208,7 +238,7 @@ class WhisperWriterApp(QObject):
             'input_devices': devices,
             'default_input': default,
             'gpu': gpu,
-            'mode': 'API' if options.get('use_api') else f"本機（{options.get('local', {}).get('backend')}）",
+            'mode': app_info.mode_text(options and {'model_options': options}),
         }
 
     def set_paused(self, paused):
@@ -221,7 +251,7 @@ class WhisperWriterApp(QObject):
         if window is not None:
             window.set_paused(self.paused)
         if getattr(self, 'tray_icon', None) is not None:
-            self.tray_icon.setToolTip('WhisperWriter — paused' if self.paused else 'WhisperWriter — idle')
+            self.tray_icon.setToolTip(tray_tooltip('paused' if self.paused else 'idle'))
 
     def attach_key_capture(self):
         """
@@ -282,17 +312,19 @@ class WhisperWriterApp(QObject):
         try:
             os.makedirs(path, exist_ok=True)
         except OSError as e:
-            self.notify(OPEN_LOGS_LABEL, f'無法建立 {path}：{e}')
+            self.notify(tr(OPEN_LOGS_LABEL), translate('main', 'Cannot create {path}: {error}')
+                        .format(path=path, error=e))
             return
         if not QDesktopServices.openUrl(QUrl.fromLocalFile(path)):
-            self.notify(OPEN_LOGS_LABEL, f'無法開啟 {path}')
+            self.notify(tr(OPEN_LOGS_LABEL), translate('main', 'Cannot open {path}').format(
+                path=path))
 
     def on_window_closed(self):
         """Closing the window hides it to the tray; say once per session where the app went
         (a launch into the tray has already said it)."""
         if not self._tray_hint_shown:
             self._tray_hint_shown = True
-            self.notify(TRAY_HINT_TITLE, TRAY_HINT_MESSAGE)
+            self.notify(TRAY_HINT_TITLE, tr(TRAY_HINT_MESSAGE))
 
     def show_window(self):
         self.settings_window.bring_to_front()
@@ -329,12 +361,16 @@ class WhisperWriterApp(QObject):
             print(f'Correction popup hotkey {spec!r} not registered: {reason}')
         active = self.hotkey_controller.registered
         if active is None:
-            self.notify('修正視窗沒有快捷鍵',
-                        '無法註冊任何快捷鍵，請從系統匣圖示的選單開啟修正視窗。')
+            self.notify(translate('main', 'The correction popup has no hotkey'),
+                        translate('main', 'No hotkey could be registered; open the correction '
+                                          'popup from the tray icon menu.'))
         elif not self.hotkey_controller.in_use_as_configured():
             header, _variant = self.hotkey_controller.explain()
-            self.notify('修正視窗快捷鍵：' + display_hotkey(active),
-                        f'{header}。可在「設定 → Correction popup」查看原因或讓它可以使用。')
+            self.notify(translate('main', 'Correction popup hotkey: {hotkey}').format(
+                            hotkey=display_hotkey(active)),
+                        translate('main', '{explanation}. See why, or make it available, in '
+                                          'Settings → Correction popup.').format(
+                            explanation=header))
 
     def start_ipc_server(self):
         """
@@ -429,22 +465,22 @@ class WhisperWriterApp(QObject):
             'transcribing': QIcon(os.path.join('assets', 'pencil.png')),
         }
         self.tray_icon = QSystemTrayIcon(self.tray_icons['idle'], self.app)
-        self.tray_icon.setToolTip('WhisperWriter — idle')
+        self.tray_icon.setToolTip(tray_tooltip('idle'))
 
         tray_menu = QMenu()
 
         # rc.4: the one window (settings + status + 關於 + 診斷) replaces the main window
         # and its separate 'Open Settings' item.
-        settings_action = QAction(SETTINGS_LABEL, self.app)
+        settings_action = QAction(tr(SETTINGS_LABEL), self.app)
         settings_action.triggered.connect(self.show_window)
         tray_menu.addAction(settings_action)
 
-        correct_action = QAction('Correct recent dictation…', self.app)
+        correct_action = QAction(tr(CORRECT_LABEL), self.app)
         correct_action.triggered.connect(self.open_correction_popup_from_tray)
         tray_menu.addAction(correct_action)
 
         # (rc.4: freeing Win+Q moved to Settings → Correction popup.)
-        open_logs_action = QAction(OPEN_LOGS_LABEL, self.app)
+        open_logs_action = QAction(tr(OPEN_LOGS_LABEL), self.app)
         open_logs_action.setToolTip(app_paths.log_dir())
         open_logs_action.triggered.connect(self.open_log_folder)
         tray_menu.addAction(open_logs_action)
@@ -452,7 +488,7 @@ class WhisperWriterApp(QObject):
         if getattr(self, 'update_controller', None) is not None:
             self.update_controller.add_actions(tray_menu, self.app)
 
-        exit_action = QAction('Exit', self.app)
+        exit_action = QAction(tr(EXIT_LABEL), self.app)
         exit_action.triggered.connect(self.exit_app)
         tray_menu.addAction(exit_action)
 
@@ -476,7 +512,7 @@ class WhisperWriterApp(QObject):
         """
         self.tray_icon.setIcon(self.tray_icons.get(status, self.tray_icons['idle']))
         label = status if status in ('recording', 'transcribing', 'error') else 'idle'
-        self.tray_icon.setToolTip(f'WhisperWriter — {label}')
+        self.tray_icon.setToolTip(tray_tooltip(label))
 
     def cleanup(self):
         if getattr(self, 'ipc_server', None):

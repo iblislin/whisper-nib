@@ -12,23 +12,39 @@ import os
 import subprocess
 
 import app_paths
+from i18n import QT_TRANSLATE_NOOP, translate
 
-UNKNOWN = '未知'
-FROM_SOURCE = '—（從原始碼執行）'
+# English source texts (context 'app_info'), translated where they are shown.
+UNKNOWN = QT_TRANSLATE_NOOP('app_info', 'Unknown')
+FROM_SOURCE = QT_TRANSLATE_NOOP('app_info', '— (running from source)')
 TITLE = 'WhisperWriter zh-TW'
 
 # GPL-3.0 §5(d) and §15/16; LICENSING.md says the same at length.
-LICENCE_NOTICE = (
-    '整個程式依 GNU General Public License 第 3 版（GPL-3.0）發佈。'
-    '本分支從零寫成、檔頭標有 Apache-2.0 的檔案，另外也可以依 Apache License 2.0 取得。\n\n'
-    '本程式不提供任何擔保（NO WARRANTY）：在法律允許的範圍內，不保證可以販售或適合特定用途，'
-    '詳見 GPL-3.0 第 15、16 條。\n\n'
-    '原始碼：每個版本的 GitHub release 都附有該版本的原始碼壓縮檔 '
-    'whisper-nib-<版本>-src.zip，和安裝檔在同一個頁面。\n\n'
-    '本程式修改自 Sav Bell 的 WhisperWriter（savbell/whisper-writer，GPL-3.0）。\n\n'
-    '圖示（logo）是本分支自己的作品（© 2026 Iblis Lin），依 Apache-2.0 授權。\n\n'
-    '程式內附的第三方元件與它們的授權全文列在 THIRD_PARTY_NOTICES。'
-)
+LICENCE_NOTICE = QT_TRANSLATE_NOOP(
+    'app_info',
+    'The program as a whole is released under the GNU General Public License version 3 '
+    '(GPL-3.0). The files this fork wrote from scratch, marked Apache-2.0 in their header, are '
+    'also available under the Apache License 2.0.\n\n'
+    'This program comes with NO WARRANTY: to the extent permitted by law, there is no warranty '
+    'of merchantability or fitness for a particular purpose; see sections 15 and 16 of the '
+    'GPL-3.0.\n\n'
+    'Source code: the GitHub release of every version carries that version\'s source archive '
+    'whisper-nib-<version>-src.zip, on the same page as the installer.\n\n'
+    "This program is modified from Sav Bell's WhisperWriter (savbell/whisper-writer, "
+    'GPL-3.0).\n\n'
+    'The icon (logo) is this fork\'s own work (© 2026 Iblis Lin), licensed under Apache-2.0.'
+    '\n\n'
+    'The third-party components shipped with the program and the full texts of their licences '
+    'are listed in THIRD_PARTY_NOTICES.')
+
+
+def tr(text):
+    return translate('app_info', text)
+
+
+def licence_notice():
+    """LICENCE_NOTICE in the interface language."""
+    return tr(LICENCE_NOTICE)
 
 
 def _git(repo, args, run):
@@ -57,31 +73,35 @@ def mode_text(config):
     options = (config or {}).get('model_options') or {}
     if options.get('use_api'):
         return 'API'
-    backend = (options.get('local') or {}).get('backend') or UNKNOWN
-    return f'本機（{backend}）'
+    backend = (options.get('local') or {}).get('backend') or tr(UNKNOWN)
+    return translate('app_info', 'Local ({backend})').format(backend=backend)
 
 
 def version_facts(config, frozen, build, variant, qt_version, pyside_version):
-    """[(label, value)] for 「關於」, in display order."""
+    """[(label, value)] for 「關於」, in display order (labels in the interface language)."""
     build = build or {}
-    commit = build.get('commit') or UNKNOWN
-    if commit != UNKNOWN and len(commit) > 12:
+    unknown, from_source = tr(UNKNOWN), tr(FROM_SOURCE)
+    commit = build.get('commit')
+    if commit and len(commit) > 12:
         commit = commit[:7]
     channel = ((config or {}).get('updates') or {}).get('channel') or 'stable'
     return [
-        ('版本', build.get('version') or UNKNOWN),
-        ('更新管道', channel if frozen else FROM_SOURCE),
-        ('Commit', commit),
-        ('建置日期', build.get('build_date') or UNKNOWN),
-        ('模型', variant if frozen and variant else (FROM_SOURCE if not frozen else UNKNOWN)),
-        ('辨識方式', mode_text(config)),
+        (translate('app_info', 'Version'), build.get('version') or unknown),
+        (translate('app_info', 'Update channel'), channel if frozen else from_source),
+        ('Commit', commit or unknown),
+        (translate('app_info', 'Build date'), build.get('build_date') or unknown),
+        (translate('app_info', 'Model'),
+         variant if frozen and variant else (from_source if not frozen else unknown)),
+        (translate('app_info', 'Recognition'), mode_text(config)),
         ('Qt / PySide6', f'{qt_version} / {pyside_version}'),
     ]
 
 
 def facts_text(facts):
     """The facts as plain text for the clipboard (「複製版本資訊」)."""
-    return TITLE + '\n' + ''.join(f'{label}：{value}\n' for label, value in facts)
+    line = translate('app_info', '{label}: {value}')
+    return TITLE + '\n' + ''.join(line.format(label=label, value=value) + '\n'
+                                  for label, value in facts)
 
 
 def current_build(frozen=None):

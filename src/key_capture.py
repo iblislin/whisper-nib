@@ -16,6 +16,7 @@ names it produces are therefore exactly the config format (`ctrl_right`, `f13`,
 - ListenerCaptureSource: routes a live KeyListener's events to a recorder (on the backend's
   thread) and suspends the live hotkeys meanwhile.
 """
+from i18n import QT_TRANSLATE_NOOP, translate
 from key_listener import KeyCode, parse_key_names
 
 # Display / storage order of modifiers, matching the shipped default 'ctrl+shift+space'.
@@ -103,12 +104,13 @@ def win_hotkey_name(keys):
 
 _DIGIT_NAMES = {k.name.lower(): v for k, v in _DIGITS.items()}
 _MODIFIER_LABELS = {'ctrl': 'Ctrl', 'shift': 'Shift', 'alt': 'Alt'}
-_SIDE_LABELS = {'left': '左', 'right': '右'}
+_SIDE_LABELS = {'left': QT_TRANSLATE_NOOP('key_capture', 'Left {key}'),
+                'right': QT_TRANSLATE_NOOP('key_capture', 'Right {key}')}
 
 
 def key_label(name, platform=None):
     """A key name of the activation-key format as people read it on a keycap:
-    'ctrl' -> 'Ctrl', 'ctrl_right' -> '右 Ctrl', 'f13' -> 'F13', 'scroll_lock' -> 'Scroll Lock',
+    'ctrl' -> 'Ctrl', 'ctrl_right' -> 'Right Ctrl' (「右 Ctrl」 in zh_TW), 'f13' -> 'F13', 'scroll_lock' -> 'Scroll Lock',
     'seven' -> '7', 'meta' -> 'Win' (Windows) / 'Super' (elsewhere)."""
     import sys
     platform = platform or sys.platform
@@ -117,7 +119,7 @@ def key_label(name, platform=None):
     base, _, side = name.rpartition('_')
     if side in _SIDE_LABELS and base in ('ctrl', 'shift', 'alt', 'meta'):
         word = meta if base == 'meta' else _MODIFIER_LABELS[base]
-        return f'{_SIDE_LABELS[side]} {word}'
+        return translate('key_capture', _SIDE_LABELS[side]).format(key=word)
     if name == 'meta':
         return meta
     if name in _MODIFIER_LABELS:

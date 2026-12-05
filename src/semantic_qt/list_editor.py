@@ -16,7 +16,7 @@ The caller supplies `parse(text) -> [row tuple]` and `serialise(rows) -> text`, 
 rows are unchanged, `text()` returns the original string byte for byte, so merely opening
 and saving never rewrites the stored value.
 """
-from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QCoreApplication, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QFontMetrics
 from PySide6.QtWidgets import (
     QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QSizePolicy,
@@ -111,8 +111,8 @@ class ListEditor(QWidget):
     validityChanged = Signal(bool)
 
     def __init__(self, columns=None, parse=None, serialise=None, validate_row=None, unique=False,
-                 adder=True, add_label='加入', count_text=None, visible_rows=6,
-                 duplicate_message='重複的項目', parent=None):
+                 adder=True, add_label=None, count_text=None, visible_rows=6,
+                 duplicate_message=None, parent=None):
         super().__init__(parent)
         self.columns = list(columns or [Column()])
         self.text_columns = [i for i, c in enumerate(self.columns) if c.kind == TEXT]
@@ -121,8 +121,10 @@ class ListEditor(QWidget):
         self._serialise = serialise or (lambda rows: ', '.join(row[0] for row in rows))
         self._validate_row = validate_row or (lambda row: None)
         self.unique = unique
-        self.duplicate_message = duplicate_message
-        self._count_text = count_text or (lambda n: f'共 {n} 項')
+        self.duplicate_message = duplicate_message if duplicate_message is not None else \
+            QCoreApplication.translate('semantic_qt', 'Duplicate item')
+        self._count_text = count_text or (
+            lambda n: QCoreApplication.translate('semantic_qt', '%n item(s)', '', n))
         self._visible_rows = visible_rows
         self._original_text = ''
         self._original_rows = []
@@ -210,7 +212,8 @@ class ListEditor(QWidget):
                     toggle = Toggle(column.title)
                     self.tools.addWidget(toggle, 0)
                     self.add_toggles[i] = toggle
-            self.add_button = QPushButton(add_label)
+            self.add_button = QPushButton(add_label if add_label is not None
+                                          else QCoreApplication.translate('semantic_qt', 'Add'))
             self.add_button.clicked.connect(self.add_from_inputs)
             self.tools.addWidget(self.add_button, 0)
         self.add_prompt = PromptLabel()
@@ -265,7 +268,7 @@ class ListEditor(QWidget):
                 item.setText(c, '')
             else:
                 item.setText(c, str(value))
-        item.setToolTip(self.delete_column, '刪除')
+        item.setToolTip(self.delete_column, QCoreApplication.translate('semantic_qt', 'Delete'))
         item.setSizeHint(0, QSize(0, self.row_height()))
         return item
 
@@ -392,7 +395,8 @@ class ListEditor(QWidget):
                 item.setBackground(c, error_brush if message else QBrush())
                 item.setForeground(c, error_text if message else QBrush())
             if message and not first:
-                first = f'第 {r + 1} 項：{message}'
+                first = QCoreApplication.translate('semantic_qt', 'Item {number}: {message}').format(
+                    number=r + 1, message=message)
         self._filling = False
         return first
 

@@ -16,6 +16,7 @@ from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QWidget
 
 import sound_devices
+from i18n import QT_TRANSLATE_NOOP, translate
 from key_capture import (
     ChordRecorder, chord_labels, chord_name, unknown_key_names, win_hotkey_name,
 )
@@ -26,7 +27,12 @@ from semantic_qt.stylesheet import PRIMARY_VARIANT, VARIANT
 
 # -- plain comma lists (hotwords, opencc_keep) ---------------------------------------------------
 
-COMMA_MESSAGE = '不能包含逗號（,），逗號是項目之間的分隔'
+COMMA_MESSAGE = QT_TRANSLATE_NOOP(
+    'settings_widgets', 'Cannot contain a comma (,): commas separate the items')
+
+
+def _comma_message():
+    return translate('settings_widgets', COMMA_MESSAGE)
 
 
 def parse_comma_list(text):
@@ -41,9 +47,9 @@ def serialise_comma_list(rows):
 def validate_comma_item(row):
     value = row[0]
     if value is None or not value.strip():
-        return '不能是空白'
+        return translate('settings_widgets', 'Cannot be blank')
     if ',' in value:
-        return COMMA_MESSAGE
+        return _comma_message()
     return None
 
 
@@ -101,22 +107,27 @@ def validate_replacement(row):
     wrong, right, loose = row
     wrong = (wrong or '').strip()
     if right is None:
-        return '缺少「=>」：請在「正確」欄填入要換成的字'
+        return translate('settings_widgets',
+                         'Missing "=>": enter the replacement in the "Right" column')
     if not wrong:
-        return '「錯的」欄不能是空白'
+        return translate('settings_widgets', 'The "Wrong" column cannot be blank')
     if ',' in wrong or ',' in right:
-        return COMMA_MESSAGE
+        return _comma_message()
     rules, problems = t.parse_replacement_rules(replacement_item((wrong, right.strip(), loose)))
     for _item, reason in problems:
         if reason == t.REPLACEMENT_LOOSE_NON_ASCII:
-            return '寬鬆比對（~）只能用於英數字的詞；中文請關掉「寬鬆」'
-        return '格式不正確：每條規則是「錯的 => 正確」'
+            return translate('settings_widgets',
+                             'Loose matching (~) only works for Latin letters and digits; '
+                             'turn "Loose" off for Chinese')
+        return translate('settings_widgets', 'Wrong format: each rule is "wrong => right"')
     if len(rules) != 1 or rules[0] != (wrong, right.strip(), loose):
         if '=>' in wrong:
-            return '「錯的」欄不能包含 =>'
+            return translate('settings_widgets', 'The "Wrong" column cannot contain =>')
         if wrong.startswith('~'):
-            return '「錯的」欄不能以 ~ 開頭；要寬鬆比對請打開「寬鬆」'
-        return '格式不正確：每條規則是「錯的 => 正確」'
+            return translate('settings_widgets',
+                             'The "Wrong" column cannot start with ~; turn "Loose" on for '
+                             'loose matching')
+        return translate('settings_widgets', 'Wrong format: each rule is "wrong => right"')
     return None
 
 
@@ -124,17 +135,20 @@ def make_list_editor(kind):
     """The shared list editor configured for one `list:` kind of the schema."""
     if kind == 'replacements':
         return ListEditor(
-            columns=[Column('錯的', placeholder='錯的（例如 Darker）'),
-                     Column('正確', placeholder='正確（例如 Docker）'),
-                     Column('寬鬆 ~', kind=TOGGLE)],
+            columns=[Column(translate('settings_widgets', 'Wrong'),
+                            placeholder=translate('settings_widgets', 'Wrong (e.g. Darker)')),
+                     Column(translate('settings_widgets', 'Right'),
+                            placeholder=translate('settings_widgets', 'Right (e.g. Docker)')),
+                     Column(translate('settings_widgets', 'Loose ~'), kind=TOGGLE)],
             parse=parse_replacements, serialise=serialise_replacements,
-            validate_row=validate_replacement, count_text=lambda n: f'共 {n} 條規則',
+            validate_row=validate_replacement,
+            count_text=lambda n: translate('settings_widgets', '%n rule(s)', '', n),
             visible_rows=8)
     # 'set' (opencc_keep) and 'ordered' (hotwords: duplicates allowed, the order is what
     # matters): single values, so the chip grid in 3 equal columns (rc.4).
     return ChipEditor(parse=parse_comma_list, serialise=serialise_comma_list,
                       validate_row=validate_comma_item, unique=kind == 'set', columns=3,
-                      count_text=lambda n: f'共 {n} 個詞')
+                      count_text=lambda n: translate('settings_widgets', '%n word(s)', '', n))
 
 
 # -- key capture -----------------------------------------------------------------------------------
@@ -157,11 +171,11 @@ class KeyCaptureButton(QPushButton):
     captured = Signal(object)   # the recorded key set (frozenset of KeyCode)
     cancelled = Signal()
 
-    IDLE_TEXT = '錄製'
-    RECORDING_TEXT = '按下按鍵…（再按一下取消）'
+    IDLE_TEXT = QT_TRANSLATE_NOOP('settings_widgets', 'Record')
+    RECORDING_TEXT = QT_TRANSLATE_NOOP('settings_widgets', 'Press the keys… (click again to cancel)')
 
     def __init__(self, source_provider=lambda: None, namer=chord_name, parent=None):
-        super().__init__(self.IDLE_TEXT, parent)
+        super().__init__(translate('settings_widgets', self.IDLE_TEXT), parent)
         self.source_provider = source_provider
         self.namer = namer
         self.recorder = None
@@ -181,7 +195,7 @@ class KeyCaptureButton(QPushButton):
 
     def start(self):
         self.recorder = ChordRecorder()
-        self.setText(self.RECORDING_TEXT)
+        self.setText(translate('settings_widgets', self.RECORDING_TEXT))
         self.setDown(True)
         self._source = self.source_provider()
         if self._source is not None:
@@ -196,7 +210,7 @@ class KeyCaptureButton(QPushButton):
         else:
             self.releaseKeyboard()
         recorder, self.recorder = self.recorder, None
-        self.setText(self.IDLE_TEXT)
+        self.setText(translate('settings_widgets', self.IDLE_TEXT))
         self.setDown(False)
         if cancel or recorder is None or not recorder.largest:
             self.cancelled.emit()
@@ -275,8 +289,11 @@ class HotkeyListEditor(QWidget):
         self.editor = ChipEditor(keycap=True, adder=False, add_widget=self.capture, columns=2,
                                  parse=parse_comma_list, serialise=serialise_comma_list,
                                  validate_row=self.validate_chord, unique=True,
-                                 duplicate_message='這組按鍵已經在清單裡', parts=chord_labels,
-                                 count_text=lambda n: f'共 {n} 組快捷鍵')
+                                 duplicate_message=translate(
+                                     'settings_widgets', 'This key combination is already listed'),
+                                 parts=chord_labels,
+                                 count_text=lambda n: translate('settings_widgets',
+                                                                '%n hotkey(s)', '', n))
         layout.addWidget(self.editor)
         self.live_label = QLabel('')
         self.editor.tools.insertWidget(self.editor.tools.indexOf(self.capture) + 1,
@@ -289,9 +306,10 @@ class HotkeyListEditor(QWidget):
     def validate_chord(row):
         unknown = unknown_key_names(row[0] or '')
         if unknown == ['']:
-            return '不能是空白'
+            return translate('settings_widgets', 'Cannot be blank')
         if unknown:
-            return '無法辨識的按鍵：' + '、'.join(u.lower() for u in unknown)
+            return translate('settings_widgets', 'Unknown keys: {keys}').format(
+                keys=translate('settings_widgets', ', ', 'list separator').join(u.lower() for u in unknown))
         return None
 
     def add_chord(self, keys):
@@ -349,15 +367,28 @@ class WinHotkeyInput(QWidget):
 _REG_PATH = '\\​'.join(
     ('HKEY_CURRENT_USER', 'Software', 'Microsoft', 'Windows', 'CurrentVersion', 'Explorer',
      'Advanced'))
-WIN_LETTER_EXPLANATION = (
-    'Windows 的檔案總管預設佔用 Win+{letter}{purpose}。按下「讓 Win+{letter} 可以使用…」會在登錄檔 '
-    + _REG_PATH + ' 的 '
-    'DisabledHotkeys 加入 {letter}（原有的字母會保留，不需要系統管理員權限），再重新載入'
-    '「檔案總管」（Windows 的桌面和工作列）。這不是重新開機：工作列和桌面圖示會消失一兩秒再出現，'
-    '其他程式不受影響，只有已開啟的檔案總管資料夾視窗會被關閉。')
-WIN_LETTER_PURPOSE = {'Q': '（開啟搜尋；之後搜尋請改用 Win+S）'}
-RESTORE_TEXT = ('把 {letter} 從 DisabledHotkeys 移除並重新載入檔案總管，Win+{letter} 會還給 '
-                'Windows。修正視窗會改用 Ctrl+Alt+Q（或你設定的其他快捷鍵）。')
+WIN_LETTER_EXPLANATION = QT_TRANSLATE_NOOP(
+    'settings_widgets',
+    "Windows Explorer holds Win+{letter} by default{purpose}. "
+    '"Make Win+{letter} available…" adds {letter} to DisabledHotkeys in the registry key '
+    '{registry} (the letters already there are kept; no administrator rights needed), then '
+    'reloads Explorer (the Windows desktop and taskbar). This is not a restart: the taskbar '
+    'and desktop icons disappear for a second or two and come back, other programs are not '
+    'affected, and only open Explorer folder windows are closed.')
+WIN_LETTER_PURPOSE = {'Q': QT_TRANSLATE_NOOP(
+    'settings_widgets', ' (it opens Search; use Win+S for Search afterwards)')}
+RESTORE_TEXT = QT_TRANSLATE_NOOP(
+    'settings_widgets',
+    'Removes {letter} from DisabledHotkeys and reloads Explorer; Win+{letter} goes back to '
+    'Windows. The correction popup then uses Ctrl+Alt+Q (or the other hotkey you set).')
+
+
+def win_letter_explanation(letter):
+    """The explanation of freeing Win+<letter>, in the interface language."""
+    purpose = WIN_LETTER_PURPOSE.get(letter)
+    return translate('settings_widgets', WIN_LETTER_EXPLANATION).format(
+        letter=letter, registry=_REG_PATH,
+        purpose=translate('settings_widgets', purpose) if purpose else '')
 
 
 class WinHotkeyPanel(QWidget):
@@ -377,7 +408,7 @@ class WinHotkeyPanel(QWidget):
         self.free_button = QPushButton('')
         self.free_button.setProperty(VARIANT, PRIMARY_VARIANT)
         self.free_button.clicked.connect(self.free)
-        self.restore_button = QPushButton('還原')
+        self.restore_button = QPushButton(translate('settings_widgets', 'Restore'))
         self.restore_button.clicked.connect(self.restore)
         self.message.add_action(self.free_button)
         self.message.add_action(self.restore_button)
@@ -403,53 +434,58 @@ class WinHotkeyPanel(QWidget):
         offer = bool(letter) and not c.in_use_as_configured()
         self.message.set_header(header)
         self.message.set_variant(variant)
-        self.message.setText(WIN_LETTER_EXPLANATION.format(
-            letter=letter, purpose=WIN_LETTER_PURPOSE.get(letter, '')) if offer else '')
-        self.free_button.setText(f'讓 Win+{letter} 可以使用…' if letter else '')
+        self.message.setText(win_letter_explanation(letter) if offer else '')
+        self.free_button.setText(
+            translate('settings_widgets', 'Make Win+{letter} available…').format(letter=letter)
+            if letter else '')
         self.free_button.setVisible(offer)
         self.restore_button.setVisible(bool(letter) and c.letter_freed())
 
     def free(self):
         from semantic_qt import Modal
         letter = self.controller.win_letter()
-        title = f'讓 Win+{letter} 可以使用'
-        text = (WIN_LETTER_EXPLANATION.format(letter=letter,
-                                              purpose=WIN_LETTER_PURPOSE.get(letter, ''))
-                + '\n\n要繼續嗎？')
-        if not Modal.confirm(self, title, text, yes='繼續', no='取消'):
+        title = translate('settings_widgets', 'Make Win+{letter} available').format(letter=letter)
+        text = (win_letter_explanation(letter) + '\n\n'
+                + translate('settings_widgets', 'Continue?'))
+        if not Modal.confirm(self, title, text, yes=translate('settings_widgets', 'Continue'),
+                             no=translate('settings_widgets', 'Cancel')):
             return
         try:
             self.controller.free_letter()
         except (OSError, ValueError) as e:
-            Modal.message(self, title, f'無法完成：{e}')
+            Modal.message(self, title,
+                          translate('settings_widgets', 'Could not finish: {error}').format(error=e))
 
     def restore(self):
         from semantic_qt import Modal
         letter = self.controller.win_letter()
-        title = f'還原 Win+{letter}'
-        if not Modal.confirm(self, title, RESTORE_TEXT.format(letter=letter),
-                             yes='還原', no='取消'):
+        title = translate('settings_widgets', 'Restore Win+{letter}').format(letter=letter)
+        text = translate('settings_widgets', RESTORE_TEXT).format(letter=letter)
+        if not Modal.confirm(self, title, text, yes=translate('settings_widgets', 'Restore'),
+                             no=translate('settings_widgets', 'Cancel')):
             return
         try:
             self.controller.restore_letter()
         except (OSError, ValueError) as e:
-            Modal.message(self, title, f'無法完成：{e}')
+            Modal.message(self, title,
+                          translate('settings_widgets', 'Could not finish: {error}').format(error=e))
 
 
 class SoundDeviceInput(QWidget):
     """recording_options.sound_device: a dropdown of the present input devices."""
 
     changed = Signal()
-    DEFAULT_LABEL = '系統預設（目前：{name}）'
-    NO_DEFAULT_LABEL = '系統預設'
+    DEFAULT_LABEL = QT_TRANSLATE_NOOP('settings_widgets', 'System default (now: {name})')
+    NO_DEFAULT_LABEL = QT_TRANSLATE_NOOP('settings_widgets', 'System default')
 
     def __init__(self, parent=None):
         super().__init__(parent)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self.dropdown = Dropdown()
-        self.refresh_button = QPushButton('重新整理')
-        self.refresh_button.setToolTip('重新列出目前接上的錄音裝置')
+        self.refresh_button = QPushButton(translate('settings_widgets', 'Refresh'))
+        self.refresh_button.setToolTip(
+            translate('settings_widgets', 'List the recording devices connected now again'))
         layout.addWidget(self.dropdown, 1)
         layout.addWidget(self.refresh_button, 0)
         self._stored = None
@@ -461,10 +497,12 @@ class SoundDeviceInput(QWidget):
         """List the devices present now; keep the current choice (marking it if absent)."""
         current = self.value() if self.dropdown.count() else self._stored
         names, default = sound_devices.list_input_devices()
-        items = [(None, self.DEFAULT_LABEL.format(name=default) if default else self.NO_DEFAULT_LABEL)]
+        items = [(None, translate('settings_widgets', self.DEFAULT_LABEL).format(name=default)
+                  if default else translate('settings_widgets', self.NO_DEFAULT_LABEL))]
         items += [(name, name) for name in names]
         if current is not None and current not in names:
-            items.append((current, f'{current}（未連接）'))
+            items.append((current, translate('settings_widgets', '{name} (not connected)').format(
+                name=current)))
         self.dropdown.blockSignals(True)
         self.dropdown.set_items(items)
         self.dropdown.set_value(current)
@@ -486,7 +524,10 @@ class SoundDeviceInput(QWidget):
         return self.dropdown.value()
 
 
-ENV_OVERRIDE_NOTE = '目前由環境變數 {name} 決定（{value}），這裡的設定要等該變數取消後才會生效。'
+ENV_OVERRIDE_NOTE = QT_TRANSLATE_NOOP(
+    'settings_widgets',
+    'The environment variable {name} decides this now ({value}); the setting here takes '
+    'effect only once that variable is unset.')
 
 
 class SettingPathField(PathField):
@@ -502,7 +543,10 @@ class SettingPathField(PathField):
                  parent=None):
         import app_paths
         check = app_paths.folder_problem if mode == 'directory' else app_paths.file_problem
-        super().__init__(mode=mode, default_text=default_text or (lambda: unset_text),
+        # unset_text comes from the config models' metadata (English source, context
+        # 'config_models'), translated here where it is shown.
+        shown_unset = translate('config_models', unset_text) if unset_text else unset_text
+        super().__init__(mode=mode, default_text=default_text or (lambda: shown_unset),
                          validate=check, parent=parent)
         if unset_text and default_text is None:
             self.DEFAULT_TEXT = '{path}'
@@ -517,7 +561,8 @@ class SettingPathField(PathField):
         import os
         environ = os.environ if self._environ is None else self._environ
         value = environ.get(self.env) if self.env else None
-        self.note.setText(ENV_OVERRIDE_NOTE.format(name=self.env, value=value) if value else '')
+        self.note.setText(translate('settings_widgets', ENV_OVERRIDE_NOTE).format(
+            name=self.env, value=value) if value else '')
         self.note.setVisible(bool(value))
 
     def text(self):
