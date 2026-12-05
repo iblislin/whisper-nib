@@ -200,18 +200,14 @@ class Sections(unittest.TestCase):
         copied = QApplication.clipboard().text()
         self.assertTrue(copied.startswith('WhisperWriter zh-TW\n版本：'), copied[:40])
 
-    def test_check_updates_calls_the_controller_or_says_why_not(self):
+    def test_the_check_button_jumps_to_the_updates_tab(self):
+        # rc.5 item 11: the check itself happens on the Updates tab (tests/test_updates_tab.py)
         button = self.w.about_page.findChild(QPushButton, 'about_check_updates_button')
-        self.assertFalse(button.isEnabled())             # no updater: source run
-        self.assertTrue(button.toolTip())
-        check = mock.MagicMock()
-        self.w.set_update_check(check, '')
         self.assertTrue(button.isEnabled())
+        self.assertTrue(button.toolTip())
+        self.w.tabs.setCurrentIndex(0)
         button.click()
-        check.assert_called_once_with()
-        self.w.set_update_check(None, 'update token absent')
-        self.assertFalse(button.isEnabled())
-        self.assertIn('update token absent', button.toolTip())
+        self.assertEqual(self.w.tabs.tabText(self.w.tabs.currentIndex()), '更新')
 
     def test_licence_buttons_open_files_or_are_disabled(self):
         about = self.w.about_page

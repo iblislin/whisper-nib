@@ -84,6 +84,8 @@ class UpdateController(QObject):
     checkFinished = Signal(object, object, bool)    # update, error, manual
     downloadProgress = Signal(object, object)       # done bytes, total bytes
     downloadFinished = Signal(object, object)       # path, error
+    # something the Updates tab shows changed: a check began or ended, a download began or ended
+    stateChanged = Signal()
 
     def __init__(self, notify, quit_app, auto_check=True, upd=None, reason='', parent=None,
                  updates_dir=None):
@@ -97,6 +99,10 @@ class UpdateController(QObject):
         self.pending = None          # the Update on offer
         self.announced = set()       # versions already notified this run
         self.checking = False
+        # What the last check found, for the Updates tab: ('available', Update),
+        # ('latest', installed version) or ('error', message); None before the first check.
+        self.last_check = None
+        self.downloading = False
         self.cancel_event = None
         self.progress_modal = None
         self.timer = None
@@ -159,6 +165,7 @@ class UpdateController(QObject):
         if self.checking or self.cancel_event is not None:
             return
         self.checking = True
+        self.stateChanged.emit()
         if manual and self.check_action is not None:
             self.check_action.setEnabled(False)
         updater.Worker(lambda: self.updater.check()[0],
@@ -166,6 +173,13 @@ class UpdateController(QObject):
 
     def on_check_finished(self, update, error, manual):
         self.checking = False
+        if error is not None:
+            self.last_check = ('error', str(error))
+        elif update is None:
+            self.last_check = ('latest', self.updater.installed)
+        else:
+            self.last_check = ('available', update)
+        self.stateChanged.emit()
         if self.check_action is not None:
             self.check_action.setEnabled(True)
         if error is not None:
@@ -202,6 +216,8 @@ class UpdateController(QObject):
             return
         print(f'updater: update to {update.version} confirmed')
         self.cancel_event = threading.Event()
+        self.downloading = True
+        self.stateChanged.emit()
         self._close_progress()      # a failed attempt's modal may still be open
         self.progress_modal = DownloadModal(update.msi.get('name'))
         self.progress_modal.progress.set_bytes(0, update.size)
@@ -233,6 +249,8 @@ class UpdateController(QObject):
     def on_download_finished(self, path, error):
         cancelled = self.cancel_event is not None and self.cancel_event.is_set()
         self.cancel_event = None
+        self.downloading = False
+        self.stateChanged.emit()
         if self.update_action is not None:
             self.update_action.setEnabled(True)
         if error is not None and not (isinstance(error, updater.Cancelled) or cancelled):

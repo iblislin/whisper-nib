@@ -126,6 +126,10 @@ The third-party components shipped with the program and the full texts of their 
         <translation>檢查更新</translation>
     </message>
     <message>
+        <source>Open the Updates tab: check for a new version and install it.</source>
+        <translation>開啟「更新」分頁：檢查有沒有新版本，並安裝。</translation>
+    </message>
+    <message>
         <source>Licence</source>
         <translation>授權</translation>
     </message>
@@ -146,12 +150,28 @@ The third-party components shipped with the program and the full texts of their 
         <translation>只有 Windows 安裝版附有這個檔案；從原始碼執行時請看 LICENSING.md。</translation>
     </message>
     <message>
+        <source>Download and update</source>
+        <translation>下載並更新</translation>
+    </message>
+    <message>
         <source>{text} ({reason})</source>
         <translation>{text}（{reason}）</translation>
     </message>
     <message>
-        <source>Check for a new version now; the result is shown as a tray notification.</source>
-        <translation>立刻檢查有沒有新版本；結果會以系統匣通知顯示。</translation>
+        <source>Checking for updates…</source>
+        <translation>正在檢查更新…</translation>
+    </message>
+    <message>
+        <source>The installed version {version} is the latest.</source>
+        <translation>目前安裝的 {version} 已是最新版本。</translation>
+    </message>
+    <message>
+        <source>Checking for updates failed: {error}</source>
+        <translation>檢查更新失敗：{error}</translation>
+    </message>
+    <message>
+        <source>Version {version} is available (installed: {installed}).</source>
+        <translation>有新版本 {version} 可以更新（目前是 {installed}）。</translation>
     </message>
     <message>
         <source>Attach this information when reporting a problem. Secrets such as the API key only show whether they are set and their length, never their content; only the environment variables the program reads are listed.</source>

@@ -334,9 +334,10 @@ class WhisperWriterApp(QObject):
         window.set_resource_sampler(self.resource_sampler)
         controller = getattr(self, 'update_controller', None)
         if controller is not None:
-            window.set_update_check(lambda: controller.check(manual=True), '')
+            window.set_update_controller(controller, '')
         else:
-            window.set_update_check(None, getattr(self, 'update_reason', '') or NO_UPDATER_REASON)
+            window.set_update_controller(None,
+                                         getattr(self, 'update_reason', '') or NO_UPDATER_REASON)
 
     def runtime_facts(self):
         """What 「診斷」 shows about this run (diagnostics.environment_rows); never secrets."""

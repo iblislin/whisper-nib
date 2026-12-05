@@ -80,11 +80,13 @@ def _open_file(path):
 # -- 「關於」 -----------------------------------------------------------------------------------
 
 class AboutPage(QWidget):
+    # 「檢查更新」 here only jumps to the Updates tab (rc.5 item 11), where the check happens
+    updatesRequested = Signal()
+
     def __init__(self, facts, parent=None):
         super().__init__(parent)
         base = _base(self)
         self.facts = list(facts)
-        self._check = None
         layout = QVBoxLayout(self)
         layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
 
@@ -104,11 +106,12 @@ class AboutPage(QWidget):
         buttons.addWidget(copy)
         self.check_button = QPushButton(translate('app_window', 'Check for updates'))
         self.check_button.setObjectName('about_check_updates_button')
-        self.check_button.clicked.connect(self._check_clicked)
+        self.check_button.setToolTip(translate(
+            'app_window', 'Open the Updates tab: check for a new version and install it.'))
+        self.check_button.clicked.connect(self.updatesRequested)
         buttons.addWidget(self.check_button)
         buttons.addStretch(1)
         layout.addLayout(buttons)
-        self.set_update_check(None, '')
 
         licence = Message(translate('app_window', 'Licence'), app_info.licence_notice())
         licence.content.setTextFormat(Qt.PlainText)
@@ -136,22 +139,96 @@ class AboutPage(QWidget):
     def copy(self):
         QApplication.clipboard().setText(self.text())
 
-    def set_update_check(self, check, reason):
-        self._check = check
-        self.check_button.setEnabled(check is not None)
-        if check is None:
-            self.check_button.setToolTip(
-                translate('app_window', '{text} ({reason})').format(text=tr(NO_UPDATER),
-                                                                    reason=reason)
-                if reason else tr(NO_UPDATER))
-        else:
-            self.check_button.setToolTip(translate(
-                'app_window', 'Check for a new version now; the result is shown as a tray '
-                              'notification.'))
 
-    def _check_clicked(self):
-        if self._check is not None:
-            self._check()
+# -- 「更新」: what goes above the update settings --------------------------------------------------
+
+class UpdatesBlock(QWidget):
+    """The Updates tab's top (rc.5 item 11): the version and the channel in a table,
+    「檢查更新」 with a Message that says what the check found, and 「下載並更新」, which starts
+    the updater's existing confirm -> Progress-in-Modal -> install flow (update_ui.py). It reads
+    and drives an update_ui.UpdateController; without one (a source run, a build with no update
+    token) it says why and offers nothing. The tray's menu items stay as they were."""
+
+    def __init__(self, facts, parent=None):
+        super().__init__(parent)
+        base = _base(self)
+        self._controller = None
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
+        self.table = Table([tr(NAME_HEADER), tr(VALUE_HEADER)], stretch=(2, 7))
+        self.table.set_rows([(name, str(value)) for name, value in facts])
+        layout.addWidget(self.table)
+        buttons = QHBoxLayout()
+        self.check_button = QPushButton(translate('app_window', 'Check for updates'))
+        self.check_button.setObjectName('updates_check_button')
+        self.check_button.clicked.connect(self._check)
+        buttons.addWidget(self.check_button)
+        self.install_button = QPushButton(translate('app_window', 'Download and update'))
+        self.install_button.setObjectName('updates_install_button')
+        theme.mark(self.install_button, theme.PRIMARY_VARIANT)
+        self.install_button.clicked.connect(self._install)
+        buttons.addWidget(self.install_button)
+        buttons.addStretch(1)
+        layout.addLayout(buttons)
+        self.message = Message(None, '', variant='info')
+        layout.addWidget(self.message)
+        self.set_controller(None, '')
+
+    def set_controller(self, controller, reason):
+        if self._controller is not None:
+            try:
+                self._controller.stateChanged.disconnect(self.refresh)
+            except (RuntimeError, TypeError):
+                pass
+        self._controller, self._reason = controller, reason
+        if controller is not None:
+            controller.stateChanged.connect(self.refresh)
+        self.refresh()
+
+    def _check(self):
+        if self._controller is not None:
+            self._controller.check(manual=True)
+
+    def _install(self):
+        if self._controller is not None:
+            self._controller.start_update()
+
+    def _say(self, variant, text):
+        self.message.set_variant(variant)
+        self.message.setText(text)
+        self.message.setVisible(bool(text))
+
+    def refresh(self):
+        """Show the controller's state."""
+        controller = self._controller
+        if controller is None:
+            self.check_button.setEnabled(False)
+            self.install_button.setVisible(False)
+            text = tr(NO_UPDATER)
+            self._say('warning', translate('app_window', '{text} ({reason})').format(
+                text=text, reason=self._reason) if self._reason else text)
+            return
+        found = controller.last_check
+        update = found[1] if found and found[0] == 'available' else None
+        self.check_button.setEnabled(not controller.checking and not controller.downloading)
+        self.install_button.setVisible(update is not None)
+        self.install_button.setEnabled(update is not None and not controller.downloading)
+        if controller.checking:
+            self._say('info', translate('app_window', 'Checking for updates…'))
+        elif found is None:
+            self._say('info', '')
+        elif found[0] == 'latest':
+            self._say('positive', translate(
+                'app_window', 'The installed version {version} is the latest.').format(
+                    version=found[1]))
+        elif found[0] == 'error':
+            self._say('warning', translate(
+                'app_window', 'Checking for updates failed: {error}').format(error=found[1]))
+        else:
+            self._say('info', translate(
+                'app_window', 'Version {version} is available (installed: {installed}).').format(
+                    version=update.version, installed=controller.updater.installed))
 
 
 # -- 「診斷」 -----------------------------------------------------------------------------------
@@ -298,7 +375,13 @@ class AppWindow(SettingsWindow):
             1, _scrolling(self.correction_page), tr(CORRECTION_TAB), tab_icon('pencil-simple', base))
         self.tabs.insert_header(self.tabs.count() - len(self.tab_categories), tr(SETTINGS_HEADER))
 
-        self.about_page = AboutPage(app_info.current_facts(ConfigManager.get_config_section()))
+        facts = app_info.current_facts(ConfigManager.get_config_section())
+        self.about_page = AboutPage(facts)
+        self.about_page.updatesRequested.connect(self.show_updates)
+        # 「更新」: version, channel and the check on top of the update settings
+        self.updates_block = UpdatesBlock(facts[:2])
+        self.tab_pages['updates'].widget().layout().insertWidget(0, self.updates_block)
+        self.refresh_tabs()     # the tab now has something of its own to show
         self.about_index = self.tabs.addTab(_scrolling(self.about_page), tr(ABOUT_TAB),
                                             tab_icon('info', base))
         self.diagnostics_page = DiagnosticsPage()
@@ -328,8 +411,18 @@ class AppWindow(SettingsWindow):
         """「正在重新載入引擎…」 on the 「狀態」 page while the engine is rebuilt."""
         self.status_page.set_reloading(reloading)
 
-    def set_update_check(self, check, reason):
-        self.about_page.set_update_check(check, reason)
+    def set_update_controller(self, controller, reason=''):
+        """The update_ui.UpdateController the Updates tab reads and drives; None (with the
+        reason) for a build that cannot update itself."""
+        self.updates_block.set_controller(controller, reason)
+
+    def show_updates(self):
+        """Switch to the Updates tab (「關於」's button comes here)."""
+        self.tabs.setCurrentIndex(self.tabs.indexOf(self.tab_pages['updates']))
+
+    def tab_has_extra(self, category):
+        # the Updates tab always shows the version, even where the update settings are hidden
+        return category == 'updates'
 
     def set_runtime_provider(self, provider):
         self.diagnostics_page.set_runtime_provider(provider)

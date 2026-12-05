@@ -144,9 +144,9 @@ class OneWindow(unittest.TestCase):
         host = build_app(self, window)
         window.set_runtime_provider.assert_called_once_with(host.runtime_facts)
         window.set_log_folder_opener.assert_called_once_with(host.open_log_folder)
-        window.set_update_check.assert_called_once()
-        check, reason = window.set_update_check.call_args.args
-        self.assertIsNone(check)                      # source run: no updater
+        window.set_update_controller.assert_called_once()
+        controller, reason = window.set_update_controller.call_args.args
+        self.assertIsNone(controller)                 # source run: no updater
         self.assertTrue(reason)
 
     def test_runtime_facts(self):
