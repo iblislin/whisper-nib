@@ -24,6 +24,11 @@ conversation; each item below states the decided behaviour.
   「已下載 X / Y MB」, active sheen, success green, error red with reason).
 - Themed modal dialog component (header, content, actions; primary action = primary button).
 - Theme coverage test also walks the live widget tree of every window.
+- HiDPI: replace every literal pixel size in widgets (`main_window.py`, `base_window.py`,
+  `status_window.py`, `correction_popup.py`, `evalset/ui.py`, …) with rem tokens; icons rendered
+  resolution-independently (SVG or 1×/2×) with the weight picked by physical size; a test that
+  scans `src/` for `setFixed*(<number>` / `resize(<number>`; screenshot set at QT_SCALE_FACTOR 1.0,
+  1.25, 1.5, 2.0 (fractional scales: check 1 px borders stay crisp, set the rounding policy if not).
 
 **B. Correction popup** (`src/ui/correction_popup.py`, new `src/audio_player.py`, new
 `src/semantic_qt/waveform.py`)

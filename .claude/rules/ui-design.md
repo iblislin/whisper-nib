@@ -23,6 +23,14 @@ file when a new rule is agreed rather than deciding case by case.
   record any new token and its source in `docs/ui-theme.md`.
 - Buttons: Semantic button (borderless, darker bottom edge). The main action of a dialog is
   **primary**; neutral actions use the default grey.
+- **Sizes are relative, like CSS rem** (decided 2026-12-05): every length is an em/rem token
+  converted by `semantic_qt.tokens.px(em, base_px)` / `scaled()` from the one base font — never a
+  literal like `setFixedSize(120, 60)` or `setFixedHeight(96)`. Qt 6 already treats these as
+  logical (device-independent) pixels and multiplies by the screen's devicePixelRatio, per monitor,
+  so Windows 125 %/150 % scaling and Linux `QT_SCALE_FACTOR` need no media queries. Raster images
+  must be resolution-independent (SVG via QIcon, or 1×/2× PNGs); icon weight is chosen by
+  PHYSICAL size (logical × devicePixelRatio). Screenshots are verified at scale 1.0, 1.25, 1.5
+  and 2.0.
 - **Icons: Phosphor (MIT) only** — no emoji, no Unicode glyphs (●, ✕, ▶) standing in for icons.
   Weight by rendered size (decided 2026-12-05): **Thin at ≥ 24 px, Regular at ≤ 20 px** (Thin
   strokes fall to ≈0.5 px at 16 px and render as faint grey). No Fill weight. Keep the source SVGs
