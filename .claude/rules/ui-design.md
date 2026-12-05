@@ -54,6 +54,12 @@ for `replacements` it must use the existing DSL parser (`docs/replacements-dsl.m
 the DSL rejects (e.g. a comma inside an item), never re-implement the grammar in the UI. Order is
 preserved everywhere (hotwords: head survives truncation; replacements: rules apply in order).
 
+**Optional settings that fall back to a default** (value `null` / empty) must say what the default
+resolves to — e.g. the recording device dropdown's first entry reads 「系統預設（目前：<device name>）」.
+Never leave a blank box whose meaning is "something unspecified happens". For devices, list what is
+actually present (with a refresh button) and store the stable name rather than an index that
+shifts when USB devices come and go; keep accepting old stored values.
+
 Apply these as **rules in code** (driven by the schema type and option count), not by naming
 individual fields, so new settings pick them up automatically. Option labels show the raw stored
 value — translating them is i18n, deferred by the user.
