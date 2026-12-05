@@ -277,3 +277,10 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - implementation: `activation_keys_error` compares `frozenset(parse_key_names(chord)[0])`, the key listener's own parse.
 - green: `Ran 624 tests in 59.020s / OK`
 - REFACTOR: skipped, four lines.
+
+## D2 — activation hotkey equal to the correction-popup hotkey → conflict
+- tests: `D2ActivationVersusPopupHotkey.test_the_same_chord_in_both_is_a_conflict_on_both` (`meta+q` vs `win+q`, case and order differences, digit names), `…test_different_chords_do_not_conflict`
+- red: `AssertionError: Lists differ: [] != ['correction_popup.hotkey', 'recording_options.activation_key']` (predicted)
+- implementation: `conflicts(config)` returns `{path: message}` per clash, so each is reported on every setting involved; the popup's Windows format is mapped onto the activation format (`win`→`meta`, digits→`one`…) and both compared as key_listener key sets. `findings()` appends conflicts, so loader, `set_config_values` and `save_config` all see them.
+- green: `Ran 626 tests in 60.537s / OK`
+- REFACTOR: D1's duplicate check now uses the shared `chord_keys()`; full suite `Ran 626 tests in 59.231s / OK`.

@@ -739,6 +739,23 @@ class D1DuplicateActivationKeys(unittest.TestCase):
         self.assertIsNone(field_error(self.KEYS, 'ctrl_right, ctrl'))
 
 
+class D2ActivationVersusPopupHotkey(unittest.TestCase):
+    ACT, POP = 'recording_options.activation_key', 'correction_popup.hotkey'
+
+    def paths(self, activation, popup):
+        from config_models import problems
+        return sorted(p for p, _ in problems(config_with(**{self.ACT: activation, self.POP: popup})))
+
+    def test_the_same_chord_in_both_is_a_conflict_on_both(self):
+        self.assertEqual(self.paths('f13, meta+q', 'win+q'), sorted([self.ACT, self.POP]))
+        self.assertEqual(self.paths('ctrl+alt+q', 'Ctrl+Alt+Q'), sorted([self.ACT, self.POP]))
+        self.assertEqual(self.paths('ctrl+shift+seven', 'shift+ctrl+7'), sorted([self.ACT, self.POP]))
+
+    def test_different_chords_do_not_conflict(self):
+        self.assertEqual(self.paths('ctrl+shift+space', 'win+q'), [])
+        self.assertEqual(self.paths('meta+w', 'win+q'), [])
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))

@@ -137,7 +137,6 @@ def activation_keys_error(spec):
     imports utils.
     """
     from key_capture import unknown_key_names
-    from key_listener import parse_key_names
     chords = comma_items(spec)
     if not chords:
         return '至少需要一組快捷鍵，請按「錄製」'
@@ -146,7 +145,7 @@ def activation_keys_error(spec):
         unknown = unknown_key_names(chord)
         if unknown:
             return '無法辨識的按鍵：' + '、'.join(u.lower() for u in unknown)
-        keys = frozenset(parse_key_names(chord)[0])   # the same chord in any key order
+        keys = chord_keys(chord)   # the same chord in any key order
         if keys in seen:
             return f'這組按鍵重複了：{chord}'
         seen.add(keys)
@@ -340,6 +339,50 @@ def applicability(keys, values):
     return Applicability(False, hidden, reason)
 
 
+_WIN_TO_LISTENER = {'win': 'meta', 'super': 'meta', 'windows': 'meta', 'cmd': 'meta',
+                    'control': 'ctrl', '0': 'zero', '1': 'one', '2': 'two', '3': 'three',
+                    '4': 'four', '5': 'five', '6': 'six', '7': 'seven', '8': 'eight',
+                    '9': 'nine'}
+
+
+def chord_keys(chord):
+    """An activation-key chord as a comparable key set (key_listener's own parse)."""
+    from key_listener import parse_key_names
+    return frozenset(parse_key_names(chord)[0])
+
+
+def win_hotkey_keys(spec):
+    """A valid correction_popup.hotkey ('win+q') as the key set of the same activation-key
+    chord ('meta+q'), so the two formats can be compared; None when it is not valid."""
+    if win_hotkey_error(spec):
+        return None
+    names = [_WIN_TO_LISTENER.get(p.strip().lower(), p.strip().lower()) for p in spec.split('+')]
+    return chord_keys('+'.join(names))
+
+
+ACTIVATION_KEY = ('recording_options', 'activation_key')
+POPUP_HOTKEY = ('correction_popup', 'hotkey')
+
+
+def conflicts(config):
+    """[{dotted path: message}]: settings that are valid one by one but clash together.
+
+    Each conflict names every setting involved, so it is reported on each of them.
+    """
+    out = []
+    activation = lookup(config, ACTIVATION_KEY)
+    popup = lookup(config, POPUP_HOTKEY)
+    if field_error(ACTIVATION_KEY, activation) or field_error(POPUP_HOTKEY, popup):
+        return out
+    popup_keys = win_hotkey_keys(popup)
+    for chord in comma_items(activation):
+        if chord_keys(chord) == popup_keys:
+            out.append({'.'.join(ACTIVATION_KEY): f'和修正視窗的快捷鍵（{popup}）相同：{chord}',
+                        '.'.join(POPUP_HOTKEY): f'和開始錄音的快捷鍵相同：{chord}'})
+            break
+    return out
+
+
 def findings(config):
     """[(dotted path, message, applies)] for every setting of a config dict the models reject.
 
@@ -356,6 +399,9 @@ def findings(config):
         error = field_error(keys, value)
         if error:
             out.append(('.'.join(keys), error, applicability(keys, config).applies))
+    for conflict in conflicts(config):
+        applies = all(applicability(p.split('.'), config).applies for p in conflict)
+        out += [(path, message, applies) for path, message in conflict.items()]
     return out
 
 
