@@ -24,32 +24,18 @@ from utils import ConfigManager
 
 load_dotenv()
 
-# Of model_options.local, the whisper.cpp backend honours only these; the rest (model,
-# device, compute_type, condition_on_previous_text, without_timestamps, model_path) are
-# faster-whisper/CTranslate2 settings, CUDA-centric, and are hidden while it is selected.
-WHISPERCPP_LOCAL_KEYS = ('backend', 'vad_filter')
-
 # A `str` setting with fewer fixed options than this is a button group, else a dropdown.
 BUTTON_GROUP_MAX_OPTIONS = 3
 
 
 def model_option_visible(sub_category, key, use_api, backend):
     """
-    Whether a model_options.<sub_category>.<key> setting applies, and so is shown.
-
-    api: only with use_api. local and whispercpp: only without it; then the whispercpp
-    section only for backend 'whispercpp', and of local only WHISPERCPP_LOCAL_KEYS for it.
+    Whether a model_options.<sub_category>.<key> setting belongs to the current mode, and
+    so is shown: the mode part of config_models.applicability() (the models hold the rules).
     """
-    if sub_category == 'api':
-        return bool(use_api)
-    if use_api:
-        return sub_category not in ('local', 'whispercpp')
-    whispercpp = backend == 'whispercpp'
-    if sub_category == 'whispercpp':
-        return whispercpp
-    if sub_category == 'local':
-        return key in WHISPERCPP_LOCAL_KEYS if whispercpp else True
-    return True
+    modes = {'model_options': {'use_api': bool(use_api), 'local': {'backend': backend}}}
+    keys = ('model_options', sub_category, key) if sub_category else ('model_options', key)
+    return not config_models.applicability(keys, modes).hidden
 
 
 def widget_kind(meta):
@@ -400,20 +386,10 @@ class SettingsWindow(BaseWindow):
         self.create_tabs()
         self.create_buttons()
 
-        # Show only the model options that apply: the use_api toggle picks api vs local,
-        # and the local backend picks faster-whisper's keys vs the whispercpp section.
-        use_api = self.settings.get('model_options.use_api')
-        backend = self.settings.get('model_options.local.backend')
-        self.use_api_checkbox = use_api.widget if use_api else None
-        self.backend_combobox = backend.widget if backend else None
-        if use_api:
-            use_api.widget.toggled.connect(self.refresh_model_option_visibility)
-        if backend:
-            for signal in backend.changed_signals():
-                signal.connect(self.refresh_model_option_visibility)
+        # Settings of another mode are hidden, settings without effect greyed out; both by
+        # config_models.applicability(), the loader's own rule, re-run live.
         self.wire_conditions()
         self.wire_validation()
-        self.refresh_model_option_visibility()
 
     def create_tabs(self):
         """Create tabs for each category in the schema."""
@@ -468,33 +444,35 @@ class SettingsWindow(BaseWindow):
         row.addWidget(close_button, 1)
         self.main_layout.addLayout(row)
 
-    # conditional enabling ------------------------------------------------------------------
-    @staticmethod
-    def _greying_conditions(setting):
-        """The setting's `applies_when` conditions that grey it out (not the mode ones)."""
-        return [c for c in setting.meta.get('applies_when', []) if not c.get('hide')]
-
+    # applicability -------------------------------------------------------------------------
     def wire_conditions(self):
-        """`applies_when`: grey a setting out while a setting it depends on does not hold,
-        live, keeping its value (ui-design.md: disable, not hide)."""
-        for setting in self.settings.values():
-            for condition in self._greying_conditions(setting):
-                controller = self.settings.get(condition['setting'])
-                if controller is None:
-                    continue
-                for signal in controller.changed_signals():
+        """Re-evaluate applicability live whenever a setting some condition names changes."""
+        controllers = {c['setting'] for s in self.settings.values()
+                       for c in config_models.conditions_of(s.path.split('.'))}
+        for path in controllers:
+            if path in self.settings:
+                for signal in self.settings[path].changed_signals():
                     signal.connect(self.refresh_conditions)
         self.refresh_conditions()
 
+    def shown_value(self, path):
+        """A setting's value as the window shows it (falls back to ConfigManager's)."""
+        if path in self.settings:
+            return self.settings[path].peek()
+        return ConfigManager.get_config_value(*path.split('.'))
+
     def refresh_conditions(self, *_):
+        """config_models.applicability() for every setting: another mode's settings are
+        hidden, settings without effect greyed out with the reason in the tooltip (values
+        are kept either way; ui-design.md)."""
         for setting in self.settings.values():
-            conditions = self._greying_conditions(setting)
-            if not conditions:
-                continue
-            failing = [c for c in conditions if c['setting'] in self.settings
-                       and self.settings[c['setting']].value() not in c.get('in', [])]
-            setting.field.set_enabled_with_reason(
-                not failing, failing[0].get('reason', '') if failing else '')
+            keys = setting.path.split('.')
+            if not config_models.conditions_of(keys):
+                continue    # always applies: leave the field exactly as created (rc.3)
+            verdict = config_models.applicability(keys, self.shown_value)
+            setting.field.setVisible(not verdict.hidden)
+            setting.field.set_enabled_with_reason(verdict.applies or verdict.hidden,
+                                                  verdict.reason)
         self.refresh_validation()
 
     # validation ----------------------------------------------------------------------------
@@ -602,18 +580,12 @@ class SettingsWindow(BaseWindow):
         self.settings[self._path(category, sub_category, key)].set_value(config_value)
 
     def refresh_model_option_visibility(self, *_):
-        """Re-apply model_option_visible() to every model_options field."""
-        use_api = bool(self.use_api_checkbox and self.use_api_checkbox.isChecked())
-        backend = self.backend_combobox.value() if self.backend_combobox else 'ctranslate2'
-        for setting in self.settings.values():
-            if setting.category != 'model_options' or setting.sub_category not in ('api', 'local', 'whispercpp'):
-                continue
-            setting.field.setVisible(model_option_visible(setting.sub_category, setting.key, use_api, backend))
-        self.refresh_validation()
+        """Kept for callers of the old name: visibility is part of refresh_conditions()."""
+        self.refresh_conditions()
 
     def toggle_api_local_options(self, use_api):
         """Toggle visibility of API and local options (kept for callers of the old name)."""
-        self.refresh_model_option_visibility()
+        self.refresh_conditions()
 
     @staticmethod
     def _path(category, sub_category, key):

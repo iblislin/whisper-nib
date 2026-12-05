@@ -148,5 +148,38 @@ class H4ModelErrorsInTheWindow(unittest.TestCase):
         self.assertTrue(save_button.isEnabled())
 
 
+# The settings applicability depends on, and values to drive each through (C8's review).
+CONTROLLERS = {
+    'model_options.use_api': (False, True),
+    'model_options.local.backend': ('ctranslate2', 'whispercpp'),
+    'model_options.common.language': ('zh', 'en'),
+    'model_options.whispercpp.use_gpu': (True, False),
+    'model_options.local.vad_filter': (True, False),
+    'recording_options.recording_mode': ('continuous', 'press_to_toggle'),
+    'post_processing.input_method': ('pynput', 'clipboard'),
+}
+
+
+class I1EnabledStateIsApplicability(unittest.TestCase):
+    def test_every_field_is_shown_and_enabled_exactly_as_applicability_says(self):
+        import itertools
+        from config_models import applicability, conditions_of, setting_paths
+        targets = {c['setting'] for k in setting_paths() for c in conditions_of(k)}
+        self.assertEqual(targets, set(CONTROLLERS))   # control: every controller is driven
+        w = window(self)
+        combos = list(itertools.product(*CONTROLLERS.values()))
+        for combo in combos:
+            for path, value in zip(CONTROLLERS, combo):
+                w.settings[path].set_value(value)      # live, as the user would
+            shown = {p: s.peek() for p, s in w.settings.items()}
+            for path, setting in w.settings.items():
+                expected = applicability(path.split('.'), shown.get)
+                where = (path, dict(zip(CONTROLLERS, combo)))
+                self.assertEqual(setting.field.isHidden(), expected.hidden, where)
+                if not expected.hidden:
+                    self.assertEqual(setting.field.control.isEnabled(), expected.applies, where)
+        self.assertEqual(len(combos), 128)
+
+
 if __name__ == '__main__':
     unittest.main()
