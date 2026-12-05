@@ -26,6 +26,7 @@ class ConfigManager:
         # src/config.yaml on its first save, and switching back would do nothing.
         self.profile_shadow = {}
         self.problems = []
+        self.warnings = []
 
     @classmethod
     def initialize(cls, schema_path=None):
@@ -138,6 +139,10 @@ class ConfigManager:
             default = config_models.lookup(defaults, keys)
             print(f"Configuration problem at {path}: {message}; using the default {default!r}.")
             config_models.lookup(self.config, keys[:-1])[keys[-1]] = default
+        # In a setting that has no effect now, the value is kept (it may apply again later).
+        self.warnings = config_models.warnings(self.config)
+        for path, message in self.warnings:
+            print(f"Configuration warning at {path} (not in use now): {message}")
 
     @classmethod
     def get_problems(cls):
@@ -145,6 +150,13 @@ class ConfigManager:
         if cls._instance is None:
             raise RuntimeError("ConfigManager not initialized")
         return list(cls._instance.problems)
+
+    @classmethod
+    def get_warnings(cls):
+        """[(dotted key path, message)] for rejected values of settings that do not apply."""
+        if cls._instance is None:
+            raise RuntimeError("ConfigManager not initialized")
+        return list(cls._instance.warnings)
 
     def apply_profile(self, name):
         """Deep-merge profiles/<name>.yaml over the loaded config, remembering what it hid."""

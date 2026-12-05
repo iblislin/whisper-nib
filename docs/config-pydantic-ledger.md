@@ -105,7 +105,7 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - REFACTOR: skipped, one validator.
 
 ## A9 — (appended) a bad value in a not-applicable setting is a warning and is kept
-- Needs the applicability function (group C); worked after C, see the A9 row there.
+- Needs the applicability function (group C); worked after C, see the A9 row after C8.
 
 ## B1 — int/float ranges reject out-of-range values
 - test: `B1Ranges.test_every_number_rejects_values_outside_its_yaml_range` — for each numeric YAML entry: min and max accepted, min−δ and max+δ rejected.
@@ -255,3 +255,10 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - red: first run `NameError: name 'MO' is not defined` (class-body comprehension scope in the test; constants moved to module level). Then characterization, PASSED. Mutation check: removing silence_duration's condition gives `AssertionError: {…} != {…}`.
 - green: `Ran 621 tests in 58.289s / OK`
 - REFACTOR: skipped, no code changed.
+
+## A9 — (resumed) a bad value of a not-applicable setting is a warning and is kept
+- test: `A9NotApplicableBadValueIsAWarning.test_a_bad_value_of_a_not_applicable_setting_is_a_warning_and_kept` (base_url `ftp://…` with use_api off: warning, kept; with use_api on: error, replaced)
+- red: `AssertionError: Lists differ: [('model_options.api.base_url', '網址要以 http…')] != []` (predicted)
+- implementation: `config_models.findings()` tags each rejected value with its applicability; `problems()` = applicable ones (errors, replaced by default at load, refused by `save_config`), `warnings()` = the rest (kept, printed); `ConfigManager.get_warnings()`.
+- green: `Ran 622 tests in 60.922s / OK`
+- REFACTOR: skipped; problems/warnings are one-line filters over findings.

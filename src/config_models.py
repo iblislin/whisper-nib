@@ -334,18 +334,33 @@ def applicability(keys, values):
     return Applicability(False, hidden, reason)
 
 
-def problems(config):
-    """[(dotted path, message)] for every setting of a plain config dict the models reject."""
+def findings(config):
+    """[(dotted path, message, applies)] for every setting of a config dict the models reject.
+
+    `applies` is the setting's applicability in that config: a finding in a setting that has
+    no effect is a warning, not an error (decision 2: errors in an inactive section never
+    block, and disabling never clears a value).
+    """
     out = []
+    missing = object()
     for keys in setting_paths():
-        missing = object()
         value = lookup(config, keys, missing)
         if value is missing:
             continue
         error = field_error(keys, value)
         if error:
-            out.append(('.'.join(keys), error))
+            out.append(('.'.join(keys), error, applicability(keys, config).applies))
     return out
+
+
+def problems(config):
+    """[(dotted path, message)]: the errors, i.e. rejected values of applicable settings."""
+    return [(path, message) for path, message, applies in findings(config) if applies]
+
+
+def warnings(config):
+    """[(dotted path, message)]: rejected values of settings that do not apply."""
+    return [(path, message) for path, message, applies in findings(config) if not applies]
 
 
 class Common(Section):

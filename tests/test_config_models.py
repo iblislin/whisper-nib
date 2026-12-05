@@ -711,6 +711,22 @@ class C8ApplicabilitySweep(unittest.TestCase):
         self.assertEqual(got, self.REVIEWED)
 
 
+class A9NotApplicableBadValueIsAWarning(FacadeCase):
+    def test_a_bad_value_of_a_not_applicable_setting_is_a_warning_and_kept(self):
+        cm = self.load({'model_options': {'use_api': False,
+                                          'api': {'base_url': 'ftp://example.com'}}})
+        self.assertEqual(cm.get_problems(), [])
+        self.assertEqual([p for p, _ in cm.get_warnings()], ['model_options.api.base_url'])
+        self.assertEqual(cm.get_config_value('model_options', 'api', 'base_url'),
+                         'ftp://example.com')
+        # the same value while the api section applies is an error, replaced by the default
+        cm = self.load({'model_options': {'use_api': True,
+                                          'api': {'base_url': 'ftp://example.com'}}})
+        self.assertEqual([p for p, _ in cm.get_problems()], ['model_options.api.base_url'])
+        self.assertEqual(cm.get_config_value('model_options', 'api', 'base_url'),
+                         'https://api.openai.com/v1')
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))
