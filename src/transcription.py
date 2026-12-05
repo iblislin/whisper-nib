@@ -14,6 +14,7 @@ from openai import OpenAI
 # the Windows MSI build runs the whisper.cpp backend and ships without faster-whisper,
 # CTranslate2 and CUDA (docs/windows-msi.md).
 
+from config_models import SAMPLE_RATE
 from utils import ConfigManager
 
 
@@ -162,8 +163,7 @@ def transcribe_local(audio_data, local_model=None):
         opts = whispercpp_backend.parse_options(model_options)
         if opts != local_model.opts:
             local_model.update_options(opts)
-        sample_rate = ConfigManager.get_config_section('recording_options').get('sample_rate') or 16000
-        return local_model.transcribe(audio_data, sample_rate)
+        return local_model.transcribe(audio_data, SAMPLE_RATE)
 
     # Convert int16 to float32
     audio_data_float = audio_data.astype(np.float32) / 32768.0
@@ -202,8 +202,7 @@ def transcribe_api(audio_data):
 
     # Convert numpy array to WAV file
     byte_io = io.BytesIO()
-    sample_rate = ConfigManager.get_config_section('recording_options').get('sample_rate') or 16000
-    sf.write(byte_io, audio_data, sample_rate, format='wav')
+    sf.write(byte_io, audio_data, SAMPLE_RATE, format='wav')
     byte_io.seek(0)
 
     # OpenAI's audio API has no hotwords, VAD or temperature-ladder fields, so these
@@ -517,9 +516,8 @@ def save_recording(audio_data, keep):
     """Write the recording as a timestamped WAV and prune all but the newest `keep`."""
     directory = recordings_dir()
     os.makedirs(directory, exist_ok=True)
-    sample_rate = ConfigManager.get_config_section('recording_options').get('sample_rate') or 16000
     name = datetime.now().strftime('%Y%m%d-%H%M%S-%f')[:-3] + '.wav'
-    sf.write(os.path.join(directory, name), audio_data, sample_rate)
+    sf.write(os.path.join(directory, name), audio_data, SAMPLE_RATE)
     wavs = sorted(f for f in os.listdir(directory) if f.endswith('.wav'))
     for old in wavs[:-keep]:
         os.remove(os.path.join(directory, old))

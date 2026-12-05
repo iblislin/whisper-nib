@@ -161,6 +161,11 @@ class ConfigManager:
         self.warnings = config_models.warnings(self.config)
         for path, message in self.warnings:
             print(f"Configuration warning at {path} (not in use now): {message}")
+        # rc.4: the rate is fixed; an old file's other value is kept but not used.
+        stored_rate = config_models.lookup(self.config, ('recording_options', 'sample_rate'))
+        if stored_rate not in (None, config_models.SAMPLE_RATE):
+            print(f"Configuration note: recording_options.sample_rate is {stored_rate!r} in the "
+                  f"file; recordings are always made at {config_models.SAMPLE_RATE} Hz.")
 
     @classmethod
     def get_problems(cls):

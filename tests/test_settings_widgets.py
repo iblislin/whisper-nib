@@ -132,7 +132,7 @@ class WidgetByRule(unittest.TestCase):
                      'updates.channel', 'model_options.local.device'):
             self.assertEqual(kinds[path], 'button_group', path)
         numbers = [p for p, k in kinds.items() if k in ('number', 'decimal')]
-        self.assertEqual(len(numbers), 7, numbers)
+        self.assertEqual(len(numbers), 6, numbers)   # 7 until sample_rate left (rc.4 wave D)
 
     def test_number_ranges(self):
         w = window(self)
@@ -167,12 +167,12 @@ class WidgetByRule(unittest.TestCase):
         self.assertEqual([b.objectName() for b in w.findChildren(QToolButton)
                           if not b.objectName().startswith('Scroll')], [])
         s = w.settings['model_options.common.temperature']
-        self.assertIn('randomness', s.widget.toolTip())
-        self.assertIn('randomness', s.field.label.toolTip())
+        self.assertIn('decoder', s.widget.toolTip())
+        self.assertIn('decoder', s.field.label.toolTip())
         self.assertEqual(s.field.label.cursor().shape(), Qt.WhatsThisCursor)
         toggle = w.settings['model_options.use_api']
         self.assertIsNone(toggle.field.label)       # the toggle carries its own label text
-        self.assertEqual(toggle.widget.text(), 'Use api')
+        self.assertEqual(toggle.widget.text(), 'Use API')    # the field's title (rc.4 wave D)
         self.assertIn('OpenAI API', toggle.widget.toolTip())
 
     def test_labels_bold_and_larger_rows_never_thinner_than_an_input(self):

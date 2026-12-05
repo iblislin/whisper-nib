@@ -44,6 +44,8 @@ def widget_kind(meta):
     Driven by the type and the optional metadata keys documented in config_models.ui(),
     never by the setting's name.
     """
+    if meta.get('in_window') is False:
+        return None    # kept only so older files load (config_models.ui)
     meta_type = meta.get('type')
     if meta_type == 'bool':
         return 'toggle'
@@ -117,7 +119,7 @@ class Setting:
         self.window = window
         self.category, self.sub_category, self.key, self.meta = category, sub_category, key, meta
         self.kind = widget_kind(meta)
-        self.label = setting_label(key)
+        self.label = meta.get('title') or setting_label(key)
         # A stored value that is not one of the options: shown as an extra choice, in error.
         self.extra_option = None
         self.widget = self._create()
@@ -160,18 +162,32 @@ class Setting:
         if kind == 'button_group':
             options = list(meta['options'])
             value = self._options_value(value, options)
+            options = self._offered(options, value)
             if value is not None and value not in options:
                 options.append(value)
                 self.extra_option = value
-            return ButtonGroup(options, value)
+            group = ButtonGroup(options, value)
+            for option, verdict in self._availability().items():
+                if option in options and not verdict.applies:
+                    group.set_option_enabled(option, False, verdict.reason)
+            return group
         if kind == 'dropdown':
             items = options_from(meta['options_from']) if meta.get('options_from') else list(meta['options'])
             values = [i[0] if isinstance(i, tuple) else i for i in items]
             value = self._options_value(value, values)
+            offered = self._offered(values, value)
+            items = [i for i, v in zip(items, values) if v in offered]
+            values = offered
             if value is not None and value not in values:
                 items.append((value, f'{value}（不是可用的選項）'))
                 self.extra_option = value
-            return Dropdown(items, value)
+            dropdown = Dropdown(items, value)
+            for option, verdict in self._availability().items():
+                if option in values and not verdict.applies:
+                    item = dropdown.model().item(values.index(option))
+                    item.setEnabled(False)
+                    item.setToolTip(verdict.reason)
+            return dropdown
         if kind == 'editable_dropdown':
             return Dropdown(list(meta['suggestions']), value, editable=True)
         if kind == 'textarea':
@@ -200,6 +216,20 @@ class Setting:
             edit.setText(os.getenv('OPENAI_API_KEY') or ('' if value is None else str(value)))
         FocusFade.install(edit)
         return edit
+
+    def _keys(self):
+        return tuple(p for p in (self.category, self.sub_category, self.key) if p)
+
+    def _availability(self):
+        """{option: Applicability} under the window's environment (config_models)."""
+        return config_models.option_availability(self._keys(), self.window.environment)
+
+    def _offered(self, options, value):
+        """The options this platform offers; another platform's option stays only while it is
+        the stored value (so it is not lost; it shows as greyed)."""
+        availability = self._availability()
+        return [o for o in options
+                if not (o in availability and availability[o].hidden) or o == value]
 
     @staticmethod
     def _options_value(value, options):
@@ -341,9 +371,13 @@ class SettingsWindow(BaseWindow):
     settings_closed = Signal()
     settings_saved = Signal()
 
-    def __init__(self):
-        """Initialize the settings window."""
+    def __init__(self, environment=None):
+        """Initialize the settings window.
+
+        `environment` (config_models.Environment): the platform and capabilities the
+        applicability rules see; this process's by default, a fake one in tests."""
         super().__init__('Settings', *PREFERRED_SIZE)
+        self.environment = environment or config_models.current_environment()
         self.schema = ConfigManager.get_schema()
         # Set by main.py once the key listener exists (key_capture.ListenerCaptureSource);
         # until then the 「錄製」 buttons fall back to Qt key events.
@@ -393,6 +427,7 @@ class SettingsWindow(BaseWindow):
 
     def create_tabs(self):
         """Create tabs for each category in the schema."""
+        self.tab_categories = []
         for category, settings in self.schema.items():
             tab = QWidget()
             tab_layout = QVBoxLayout()
@@ -406,6 +441,7 @@ class SettingsWindow(BaseWindow):
             scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
             scroll.setWidget(tab)
             self.tabs.addTab(scroll, category.replace('_', ' ').capitalize())
+            self.tab_categories.append(category)
 
             self.create_settings_widgets(tab_layout, category, settings)
             tab_layout.addSpacerItem(QSpacerItem(20, 40, QSizePolicy.Minimum, QSizePolicy.Expanding))
@@ -467,13 +503,26 @@ class SettingsWindow(BaseWindow):
         are kept either way; ui-design.md)."""
         for setting in self.settings.values():
             keys = setting.path.split('.')
-            if not config_models.conditions_of(keys):
+            if not config_models.has_rules(keys):
                 continue    # always applies: leave the field exactly as created (rc.3)
-            verdict = config_models.applicability(keys, self.shown_value)
+            verdict = config_models.applicability(keys, self.shown_value, self.environment)
             setting.field.setVisible(not verdict.hidden)
             setting.field.set_enabled_with_reason(verdict.applies or verdict.hidden,
                                                   verdict.reason)
+        self.refresh_tabs()
         self.refresh_validation()
+
+    def refresh_tabs(self):
+        """A tab none of whose settings is shown (another platform's) is hidden too."""
+        for index, category in enumerate(getattr(self, 'tab_categories', [])):
+            settings = [s for s in self.settings.values() if s.category == category]
+            shown = any(not s.field.isHidden() for s in settings) or not settings
+            shown = shown or self.tab_has_extra(category)
+            self.tabs.setTabVisible(index, shown)
+
+    def tab_has_extra(self, category):
+        """True when a tab holds more than its settings' fields (hook for added blocks)."""
+        return False
 
     # validation ----------------------------------------------------------------------------
     def wire_validation(self):
@@ -496,8 +545,17 @@ class SettingsWindow(BaseWindow):
 
     def model_errors(self):
         """{dotted path: message} the models find in what the widgets show, conflicts included."""
-        return {path: message for path, message, _applies
-                in config_models.findings(self.widget_config())}
+        config = self.widget_config()
+        out = {}
+        for path, message, applies in config_models.findings(config, self.environment):
+            # A conflict with a setting that does not apply (e.g. the Windows-only popup
+            # hotkey on Linux) is a warning; it must not show as an error on the side that
+            # does apply, where it would block Save.
+            if not applies and config_models.applicability(
+                    path.split('.'), config, self.environment).applies:
+                continue
+            out[path] = message
+        return out
 
     def invalid_settings(self):
         """[(setting, message)] of the shown, enabled settings that are invalid, in tab order.

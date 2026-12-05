@@ -836,8 +836,9 @@ class Wiring(unittest.TestCase):
         self.assertEqual(channel['value'], 'stable')
         self.assertEqual(channel['type'], 'str')
         self.assertEqual(channel['options'], list(updater.CHANNELS))
-        self.assertIn('穩定版只會收到正式版本', channel['description'])
-        self.assertIn('測試版也會收到', channel['description'])
+        # English source string since rc.4 wave D (zh-TW comes with the i18n wave)
+        self.assertIn('stable offers released versions only', channel['description'])
+        self.assertIn('beta also offers release candidates', channel['description'])
         self.assertIn('-rc.N', channel['description'])
 
     def test_settings_window_offers_the_channel_as_a_button_group(self):

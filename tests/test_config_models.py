@@ -94,11 +94,13 @@ class K3EnabledWhenBecomesAppliesWhen(unittest.TestCase):
 
 
 class K4Descriptions(unittest.TestCase):
-    def test_every_description_is_carried_over_verbatim(self):
-        expected = {p: e['description'] for p, e in rc3_entries().items()}
-        self.assertTrue(all(expected.values()))   # control: every rc.3 entry has one
-        got = {p: e.get('description') for p, e in generated_entries().items()}
-        self.assertEqual(got, expected)
+    # rc.4 wave D (item 13) rewrote the descriptions in our own words, so they are no longer
+    # compared verbatim; test_config_rc4d.R1 checks that none reuses an upstream sentence.
+    def test_every_rc3_setting_still_has_a_description(self):
+        reference = rc3_entries()
+        self.assertTrue(all(e['description'] for e in reference.values()))   # control
+        got = generated_entries()
+        self.assertEqual([p for p in reference if not got[p].get('description')], [])
 
 
 # A user config with a value of every shape: non-default scalars, a falsy value, a null, a
@@ -744,8 +746,11 @@ class D2ActivationVersusPopupHotkey(unittest.TestCase):
     ACT, POP = 'recording_options.activation_key', 'correction_popup.hotkey'
 
     def paths(self, activation, popup):
-        from config_models import problems
-        return sorted(p for p, _ in problems(config_with(**{self.ACT: activation, self.POP: popup})))
+        from config_models import Environment, problems
+        # the popup hotkey is Windows-only (rc.4 wave D platforms): judge it on Windows
+        windows = Environment('win32', frozenset({'updater'}))
+        return sorted(p for p, _ in problems(config_with(**{self.ACT: activation, self.POP: popup}),
+                                             windows))
 
     def test_the_same_chord_in_both_is_a_conflict_on_both(self):
         self.assertEqual(self.paths('f13, meta+q', 'win+q'), sorted([self.ACT, self.POP]))
@@ -765,12 +770,13 @@ class D3ConflictNotApplicable(unittest.TestCase):
         import config_models as cm
         rule = [cm.when('updates.auto_check', [True], 'test-only rule')]
         clash = {'recording_options.activation_key': 'meta+q', 'correction_popup.hotkey': 'win+q'}
+        windows = cm.Environment('win32', frozenset({'updater'}))   # the popup's platform
         with mock.patch.object(cm.CorrectionPopup, 'applies_when', rule):
             off = config_with(**clash, **{'updates.auto_check': False})
-            self.assertEqual(cm.problems(off), [])
-            self.assertEqual(sorted(p for p, _ in cm.warnings(off)), sorted(clash))
+            self.assertEqual(cm.problems(off, windows), [])
+            self.assertEqual(sorted(p for p, _ in cm.warnings(off, windows)), sorted(clash))
             on = config_with(**clash, **{'updates.auto_check': True})
-            self.assertEqual(sorted(p for p, _ in cm.problems(on)), sorted(clash))
+            self.assertEqual(sorted(p for p, _ in cm.problems(on, windows)), sorted(clash))
 
 
 class ModeSwitchCase(FacadeCase):

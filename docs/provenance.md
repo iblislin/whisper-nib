@@ -53,7 +53,7 @@ a standard API call) count as noise.
 | 8 / 8 (100 %) | `run.py` | Sav Bell | rewrite |
 | 1 / 892 | `tests/test_updater.py` | — | noise (an import line) |
 | 1 / 363 | `src/semantic_qt/form.py` | — | noise (`setRenderHint(QPainter.Antialiasing)`) |
-| (not detected) | `src/config_models.py` | Sav Bell (descriptions) | rewrite the field descriptions in our own words, then add the Apache header |
+| (not detected) | `src/config_models.py` | Sav Bell (descriptions) | **done in rc.4 wave D**: descriptions rewritten (`tests/test_config_rc4d.py::R1` checks no upstream sentence remains), Apache header added |
 
 ## Rules for the rewrite
 

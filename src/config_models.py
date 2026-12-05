@@ -1,7 +1,6 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """
-GPL-3.0 only (no Apache-2.0 header on purpose): the field descriptions are carried over verbatim
-from upstream's src/config_schema.yaml (savbell/whisper-writer, GPL-3.0). See LICENSING.md.
-
 The configuration schema as pydantic v2 models: the single typed source of truth for the
 loader (utils.ConfigManager), the settings window and the tests.
 
@@ -12,6 +11,8 @@ Design (docs/config-pydantic-test-list.md):
   shared function;
 - unknown keys are kept (extra='allow'), so a config written by a newer release survives.
 """
+import functools
+import sys
 import types
 import typing
 from typing import Literal, Optional, Union
@@ -40,11 +41,17 @@ def ui(**meta):
       secret         password echo
       format         'url': validated as an http(s) URL
       display_after  show this setting right after another of the same tab ("sub.key")
+      in_window      False: kept only so older files load; the settings window omits it
       applies_when   [when(...), ...]: the conditions under which the setting has an effect
                      (rc.3's enabled_when); see when() and applicability()
     Fixed options are not metadata: they are the field's Literal type.
     """
     return meta
+
+
+# Recording and transcription always run at 16 kHz, the rate Whisper models take
+# (rc.4: recording_options.sample_rate is no longer a setting; the key still loads).
+SAMPLE_RATE = 16000
 
 
 def when(setting, values, reason='', hide=False):
@@ -233,6 +240,8 @@ def _options(annotation):
 def field_entry(info):
     """One setting as an rc.3-schema entry: value, type, range, options and UI metadata."""
     entry = {'value': info.default, 'type': _ui_type(info.annotation)}
+    if info.title:
+        entry['title'] = info.title
     if info.description:
         entry['description'] = info.description
     for constraint in info.metadata:
@@ -334,12 +343,105 @@ def conditions_of(keys):
         (model.model_fields[name].json_schema_extra or {}).get('applies_when', []))
 
 
-def applicability(keys, values):
-    """Whether the setting at `keys` has an effect, given the other settings' values.
+# -- the environment: platform and capabilities ---------------------------------------------------
+# A setting (or one option of it) may only exist on some platforms (`platforms`, compared with
+# sys.platform) or need something this installation may lack (`requires`, capability names).
+# Another platform's setting is HIDDEN; an unmet requirement GREYS it, with the reason.
+
+PLATFORMS = {'linux': 'Linux', 'win32': 'Windows', 'darwin': 'macOS'}
+CAPABILITIES = {
+    # name: the zh-TW reason shown while the capability is missing
+    'updater': '只有 Windows 安裝版（MSI）有更新程式，從原始碼執行時沒有作用。',
+    'ctranslate2': '這個版本沒有 faster-whisper（CTranslate2），請改用 whispercpp。',
+    'ydotool': '找不到 ydotool 程式（請先安裝，並確認它在 PATH 裡）。',
+    'dotool': '找不到 dotool 程式（請先安裝，並確認它在 PATH 裡）。',
+}
+
+
+class Environment(typing.NamedTuple):
+    platform: str                          # sys.platform: 'linux', 'win32', 'darwin'
+    capabilities: frozenset = frozenset()  # names from CAPABILITIES that are present
+
+
+def detect_capabilities():
+    """The CAPABILITIES present in this process (cheap checks only: no import, no subprocess)."""
+    import importlib.util
+    import shutil
+    import app_paths
+    found = set()
+    if app_paths.is_frozen() and sys.platform == 'win32':
+        found.add('updater')
+    if importlib.util.find_spec('ctranslate2') is not None:
+        found.add('ctranslate2')
+    for tool in ('ydotool', 'dotool'):
+        if shutil.which(tool):
+            found.add(tool)
+    return frozenset(found)
+
+
+@functools.lru_cache(maxsize=1)
+def current_environment():
+    """This process's Environment, detected once."""
+    return Environment(sys.platform, detect_capabilities())
+
+
+def platform_reason(platforms):
+    names = '、'.join(PLATFORMS.get(p, p) for p in platforms)
+    return f'只在 {names} 上有作用。'
+
+
+def _environment_verdict(meta_platforms, meta_requires, environment):
+    """Applicability from platform / capability rules alone, or None when they hold."""
+    if meta_platforms and environment.platform not in meta_platforms:
+        return Applicability(False, True, platform_reason(meta_platforms))
+    missing = [c for c in (meta_requires or []) if c not in environment.capabilities]
+    if missing:
+        return Applicability(False, False, CAPABILITIES.get(missing[0], missing[0]))
+    return None
+
+
+def field_meta(keys):
+    model, name = section_of(tuple(keys))
+    if model is None:
+        return {}
+    return model.model_fields[name].json_schema_extra or {}
+
+
+def has_rules(keys):
+    """True when applicability() can say anything but 'applies' for this setting."""
+    meta = field_meta(keys)
+    return bool(conditions_of(keys) or meta.get('platforms') or meta.get('requires'))
+
+
+def option_availability(keys, environment=None):
+    """{option: Applicability} for a setting's fixed options under `environment`: an option of
+    another platform is hidden, one whose requirement is missing is greyed with the reason."""
+    environment = environment or current_environment()
+    model, name = section_of(tuple(keys))
+    if model is None:
+        return {}
+    info = model.model_fields[name]
+    meta = info.json_schema_extra or {}
+    out = {}
+    for option in _options(info.annotation) or []:
+        verdict = _environment_verdict(meta.get('option_platforms', {}).get(option),
+                                       meta.get('option_requires', {}).get(option), environment)
+        out[option] = verdict or Applicability(True, False, '')
+    return out
+
+
+def applicability(keys, values, environment=None):
+    """Whether the setting at `keys` has an effect, given the other settings' values and the
+    environment (default: this process's).
 
     The one function both the loader and the settings window use. `values` is a plain nested
     config dict, or a callable dotted-path -> value (the window passes its widgets' values).
     """
+    meta = field_meta(keys)
+    verdict = _environment_verdict(meta.get('platforms'), meta.get('requires'),
+                                   environment or current_environment())
+    if verdict is not None:
+        return verdict
     get = values if callable(values) else (lambda path: lookup(values, path.split('.')))
     failing = [c for c in conditions_of(keys) if get(c['setting']) not in c['in']]
     if not failing:
@@ -393,12 +495,12 @@ def conflicts(config):
     return out
 
 
-def findings(config):
+def findings(config, environment=None):
     """[(dotted path, message, applies)] for every setting of a config dict the models reject.
 
-    `applies` is the setting's applicability in that config: a finding in a setting that has
-    no effect is a warning, not an error (decision 2: errors in an inactive section never
-    block, and disabling never clears a value).
+    `applies` is the setting's applicability in that config and environment: a finding in a
+    setting that has no effect is a warning, not an error (decision 2: errors in an inactive
+    section never block, and disabling never clears a value).
     """
     out = []
     missing = object()
@@ -408,61 +510,74 @@ def findings(config):
             continue
         error = field_error(keys, value)
         if error:
-            out.append(('.'.join(keys), error, applicability(keys, config).applies))
+            out.append(('.'.join(keys), error, applicability(keys, config, environment).applies))
     for conflict in conflicts(config):
-        applies = all(applicability(p.split('.'), config).applies for p in conflict)
+        applies = all(applicability(p.split('.'), config, environment).applies for p in conflict)
         out += [(path, message, applies) for path, message in conflict.items()]
     return out
 
 
-def problems(config):
+def problems(config, environment=None):
     """[(dotted path, message)]: the errors, i.e. rejected values of applicable settings."""
-    return [(path, message) for path, message, applies in findings(config) if applies]
+    return [(path, message) for path, message, applies in findings(config, environment) if applies]
 
 
-def warnings(config):
+def warnings(config, environment=None):
     """[(dotted path, message)]: rejected values of settings that do not apply."""
-    return [(path, message) for path, message, applies in findings(config) if not applies]
+    return [(path, message) for path, message, applies in findings(config, environment)
+            if not applies]
 
 
 class Common(Section):
-    language: Optional[str] = Field(None, json_schema_extra=ui(options_from='whisper_languages'),
+    language: Optional[str] = Field(
+        None, title='Language', json_schema_extra=ui(options_from='whisper_languages'),
         description=(
-            'The language Whisper transcribes (its ISO-639-1 code is what is stored); 自動偵測 lets '
-            'Whisper detect it. Whisper has no zh-TW: for Traditional Chinese pick 中文（zh）, which '
-            'the zh-TW fine-tune (r3.2) and OpenCC (s2tw / s2twp, Post processing tab) turn into '
-            'Traditional.'))
-    temperature: float = Field(0.0, ge=0.0, le=1.0, json_schema_extra=ui(step=0.1, decimals=1),
+            'What the speech is in, as Whisper names languages (the ISO-639-1 code is stored). '
+            '自動偵測 leaves the choice to Whisper for every recording. There is no separate '
+            'Traditional Chinese entry: choose 中文（zh）; the zh-TW model and the OpenCC '
+            'conversion on the Post processing tab then produce Traditional characters.'))
+    temperature: float = Field(
+        0.0, ge=0.0, le=1.0, title='Temperature', json_schema_extra=ui(step=0.1, decimals=1),
         description=(
-            'Controls the randomness of the transcription output. Lower values make the output '
-            'more focused and deterministic.'))
-    initial_prompt: Optional[str] = Field(None, json_schema_extra=ui(rows=4),
+            'Sampling temperature of the decoder. 0 always picks the most likely text; higher '
+            'values allow less likely wording. The local model starts here and only raises it '
+            'for a segment it could not decode cleanly.'))
+    initial_prompt: Optional[str] = Field(
+        None, title='Initial prompt', json_schema_extra=ui(rows=4),
         description=(
-            'A string used as an initial prompt to condition the transcription. More info: '
+            'Text placed in front of every recording as if it had just been said, to steer '
+            'spelling, punctuation and style. OpenAI explains how the model uses it: '
             'https://platform.openai.com/docs/guides/speech-to-text/prompting'))
-    hotwords: Optional[str] = Field(None, json_schema_extra=ui(list='ordered'),
+    hotwords: Optional[str] = Field(
+        None, title='Hotwords', json_schema_extra=ui(list='ordered'),
         description=(
-            'Local model only: vocabulary to bias the transcription towards, re-injected into '
-            'every 30s window. Unlike initial_prompt it survives a prompt reset and cannot be '
-            'evicted by accumulated text, so put terms the model mis-hears here. Order matters: '
-            "when the list is longer than the model's prompt allows, the terms at the top are the "
-            'ones kept. Ignored when use_api is true.'))
+            'Words the model tends to mis-hear, given to it again for every 30-second window. '
+            'Unlike the initial prompt, this list is never pushed out by text already '
+            'transcribed. If the list is longer than the prompt can hold, the words at the '
+            'start are kept, so put the important ones first. The local model always uses them; '
+            'in API mode they are sent to any server except api.openai.com, whose API has no '
+            'such field and does not receive them.'))
 
 
 class Api(Section):
     applies_when = [API_MODE]
     # Optional: the settings window stores an emptied editable dropdown as null.
-    model: Optional[str] = Field('whisper-1', json_schema_extra=ui(
-        suggestions=['whisper-1', 'gpt-4o-transcribe', 'gpt-4o-mini-transcribe']),
+    model: Optional[str] = Field(
+        'whisper-1', title='Model', json_schema_extra=ui(
+            suggestions=['whisper-1', 'gpt-4o-transcribe', 'gpt-4o-mini-transcribe']),
         description=(
-            'The model to use for transcription: one of the suggestions for the OpenAI API, or any'
-            ' name your API endpoint serves.'))
-    base_url: str = Field('https://api.openai.com/v1', json_schema_extra=ui(format='url'),
+            "The model name sent with each request. Pick one of OpenAI's names, or type the "
+            'name your own server expects.'))
+    base_url: str = Field(
+        'https://api.openai.com/v1', title='Base URL', json_schema_extra=ui(format='url'),
         description=(
-            'The base URL for the API. Can be changed to use a local API endpoint.'))
-    api_key: Optional[str] = Field(None, json_schema_extra=ui(secret=True),
+            "Address of an OpenAI-compatible transcription API. Keep OpenAI's address, or "
+            'point it at a server of your own (for example on your network).'))
+    api_key: Optional[str] = Field(
+        None, title='API key', json_schema_extra=ui(secret=True),
         description=(
-            'Your API key for the OpenAI API. Required for non-local API usage.'))
+            'The key the API asks for. Saving stores it in the .env file as OPENAI_API_KEY, '
+            'not in the configuration file. A server of your own may not need one.'))
 
 
 class Local(Section):
@@ -470,84 +585,108 @@ class Local(Section):
     model: Literal['base', 'base.en', 'tiny', 'tiny.en', 'small', 'small.en', 'medium',
                    'medium.en', 'large', 'large-v1', 'large-v2', 'large-v3', 'large-v3-turbo',
                    'turbo'] = Field(
-        'base', json_schema_extra=ui(applies_when=[CTRANSLATE2_BACKEND]), description=(
-            'The model to use for transcription. The larger models provide better accuracy but are'
-            ' slower.'))
-    device: Literal['auto', 'cuda', 'cpu'] = Field(
-        'auto', json_schema_extra=ui(applies_when=[CTRANSLATE2_BACKEND]), description=(
-            "The device to run the local Whisper model on. Use 'cuda' for NVIDIA GPUs, 'cpu' for "
-            "CPU-only processing, or 'auto' to let the system automatically choose the best "
-            'available device.'))
-    compute_type: Literal['default', 'float32', 'float16', 'int8'] = Field(
-        'default', json_schema_extra=ui(applies_when=[CTRANSLATE2_BACKEND]), description=(
-            'The compute type to use for the local Whisper model.'))
-    condition_on_previous_text: bool = Field(
-        True, json_schema_extra=ui(applies_when=[CTRANSLATE2_BACKEND]), description=(
-            'Set to true to use the previously transcribed text as a prompt for the next '
-            'transcription request.'))
-    vad_filter: bool = Field(
-        False, description=(
-            'Set to true to use a voice activity detection (VAD) filter to remove silence from the'
-            ' recording.'))
-    without_timestamps: bool = Field(
-        False, json_schema_extra=ui(applies_when=[CTRANSLATE2_BACKEND]), description=(
-            'Decode without timestamp tokens. Needed for a fine-tune trained only on '
-            "<|notimestamps|> labels, which can otherwise split a character's bytes across "
-            'segments and emit U+FFFD.'))
-    model_path: Optional[str] = Field(None, json_schema_extra=ui(
-        path='file', applies_when=[CTRANSLATE2_BACKEND]),
+        'base', title='Model', json_schema_extra=ui(applies_when=[CTRANSLATE2_BACKEND]),
         description=(
-            'The path to the local Whisper model. If not specified, the default model will be '
-            'downloaded.'))
+            'Which Whisper size faster-whisper downloads and runs when Model path is empty. '
+            'Bigger sizes recognise more accurately and take longer; the .en sizes know only '
+            'English.'))
+    device: Literal['auto', 'cuda', 'cpu'] = Field(
+        'auto', title='Device', json_schema_extra=ui(applies_when=[CTRANSLATE2_BACKEND]),
+        description=(
+            'Where faster-whisper runs: cuda on an NVIDIA graphics card, cpu on the '
+            'processor, auto to use the card when one is usable.'))
+    compute_type: Literal['default', 'float32', 'float16', 'int8'] = Field(
+        'default', title='Compute type', json_schema_extra=ui(applies_when=[CTRANSLATE2_BACKEND]),
+        description=(
+            'Number format faster-whisper computes in. Smaller formats (float16, int8) use '
+            'less memory and are faster, at a small cost in accuracy; default lets '
+            'CTranslate2 choose for the device.'))
+    condition_on_previous_text: bool = Field(
+        True, title='Condition on previous text',
+        json_schema_extra=ui(applies_when=[CTRANSLATE2_BACKEND]),
+        description=(
+            'Within one recording, give the text of each 30-second window to the next one as '
+            'context. Helps long dictations stay consistent; off stops a mistake from '
+            'repeating into the following windows.'))
+    vad_filter: bool = Field(
+        False, title='VAD filter',
+        description=(
+            'Cut out the parts of a recording in which nobody speaks, with a voice activity '
+            'detector, before transcribing. Long pauses then cannot make the model invent '
+            'text. With whispercpp it also needs VAD model path.'))
+    without_timestamps: bool = Field(
+        False, title='Without timestamps', json_schema_extra=ui(applies_when=[CTRANSLATE2_BACKEND]),
+        description=(
+            'Decode with no timestamp tokens. Turn on for a fine-tuned model that was trained '
+            "only without them; otherwise it may split one character's bytes between segments "
+            'and print U+FFFD (�).'))
+    model_path: Optional[str] = Field(
+        None, title='Model path', json_schema_extra=ui(
+            path='file', applies_when=[CTRANSLATE2_BACKEND]),
+        description=(
+            'A faster-whisper (CTranslate2) model on this computer. Empty: the size chosen in '
+            'Model is downloaded and used.'))
     backend: Literal['ctranslate2', 'whispercpp'] = Field(
-        'ctranslate2', description=(
-            "Local inference engine. 'ctranslate2' runs faster-whisper in-process (NVIDIA CUDA or "
-            "CPU) with the options above. 'whispercpp' starts a resident whisper.cpp "
-            'whisper-server (any GPU its build supports, e.g. Vulkan for AMD) with the options in '
-            'the whispercpp section; of this section it then only honours vad_filter.'))
+        'ctranslate2', title='Backend',
+        description=(
+            'The engine that runs the local model. ctranslate2 is faster-whisper inside this '
+            'program (NVIDIA CUDA or the processor) and uses the settings above. whispercpp '
+            'starts a whisper.cpp whisper-server that keeps the model loaded and can use any '
+            'graphics card its build supports, such as Vulkan on AMD; it is set up in the '
+            'whispercpp settings, and of the settings above only VAD filter applies to it.'),
+        json_schema_extra=ui(option_requires={'ctranslate2': ['ctranslate2']}))
 
 
 class WhisperCpp(Section):
     applies_when = [LOCAL_MODE, WHISPERCPP_BACKEND]
-    server_path: Optional[str] = Field(None, json_schema_extra=ui(path='file'),
+    server_path: Optional[str] = Field(
+        None, title='Server path', json_schema_extra=ui(path='file'),
         description=(
-            'Path to the whisper.cpp whisper-server executable (whisper-server.exe on Windows). '
-            'Started by the app on 127.0.0.1 with a random free port, kept running with the model '
-            'loaded, and stopped when the app exits.'))
-    model_path: Optional[str] = Field(None, json_schema_extra=ui(path='file'),
+            'The whisper-server program of whisper.cpp (whisper-server.exe on Windows). The '
+            'program starts it on 127.0.0.1 at a free port, keeps it running with the model '
+            'loaded, and stops it on exit.'))
+    model_path: Optional[str] = Field(
+        None, title='Model path', json_schema_extra=ui(path='file'),
+        description='The ggml model file whisper-server loads (such as ggml-breeze-turbo-r32-q8_0.bin).')
+    vad_model_path: Optional[str] = Field(
+        None, title='VAD model path', json_schema_extra=ui(
+            path='file', applies_when=[VAD_FILTER_ON]),
         description=(
-            'Path to the ggml model file, e.g. ggml-breeze-turbo-r32-q8_0.bin.'))
-    vad_model_path: Optional[str] = Field(None, json_schema_extra=ui(
-        path='file', applies_when=[VAD_FILTER_ON]),
-        description=(
-            'Path to the ggml Silero VAD model (ggml-silero-v6.2.0.bin). VAD runs only when this '
-            "is set AND local.vad_filter is true, with faster-whisper's VAD parameters (min speech"
-            ' 0 ms, min silence 2000 ms, padding 400 ms).'))
+            'The ggml Silero voice activity model (ggml-silero-v6.2.0.bin). Used only while '
+            'VAD filter is on, with the same thresholds faster-whisper uses: speech kept from '
+            '0 ms, a pause counts from 2000 ms, 400 ms of padding.'))
     use_gpu: bool = Field(
-        True, description=(
-            'Run on the GPU backend the server was built with (CUDA, Vulkan, Metal). Off passes '
-            '-ng and runs on the CPU.'))
-    flash_attn: Literal['auto', 'on', 'off'] = Field(
-        'auto', json_schema_extra=ui(applies_when=[USES_GPU]), description=(
-            "Flash attention in whisper-server. 'auto' turns it off on Intel GPUs (on Iris Xe it "
-            'is linked to vk::DeviceLostError crashes and is slower) and leaves the server default'
-            " (on) elsewhere; 'on' passes -fa, 'off' passes -nfa. Needs a restart of "
-            'whisper-server, which saving the settings does.'))
-    threads: int = Field(4, ge=1, le=64, json_schema_extra=ui(step=1),
+        True, title='Use GPU',
         description=(
-            'CPU threads for whisper-server (-t). With use_gpu on the model runs on the GPU, and '
-            'these threads mainly serve the parts that stay on the CPU: the VAD (whisper.cpp '
-            'v1.9.6 always runs it on the CPU) and the mel-spectrogram preprocessing. With use_gpu'
-            ' off they run the whole model.'))
+            'Run on the graphics API whisper-server was built for (CUDA, Vulkan, Metal). Off: '
+            'everything runs on the processor (-ng).'))
+    flash_attn: Literal['auto', 'on', 'off'] = Field(
+        'auto', title='Flash attention', json_schema_extra=ui(applies_when=[USES_GPU]),
+        description=(
+            "whisper-server's flash attention. auto switches it off on Intel graphics, where "
+            'it was slower and went with vk::DeviceLostError crashes on Iris Xe, and keeps '
+            "the server's default (on) on other cards. on passes -fa, off passes -nfa. Saving "
+            'the settings restarts the server, which applies it.'))
+    threads: int = Field(
+        4, ge=1, le=64, title='Threads', json_schema_extra=ui(step=1),
+        description=(
+            "How many processor threads whisper-server uses (-t). While Use GPU is on, the "
+            'model itself runs on the graphics card and these threads do the work that stays '
+            'on the processor: the voice activity detector (always on the processor in '
+            'whisper.cpp v1.9.6) and preparing the audio (mel spectrogram). With Use GPU off '
+            'they run the whole model.'))
     suppress_nst: bool = Field(
-        True, description=(
-            'Suppress non-speech tokens (whisper-cli -sns). Measured on q8_0 with VAD: -0.32 pp '
-            'CER; no effect on f16 or q5_0.'))
+        True, title='Suppress NST',
+        description=(
+            'Stop the model from writing non-speech tokens (NST) such as sound descriptions '
+            '(whisper-cli -sns). Measured on the q8_0 model with VAD: 0.32 percentage points '
+            'lower character error rate; no change on f16 or q5_0.'))
     extra_args: Optional[str] = Field(
-        None, description=(
-            "Extra whisper-server command-line flags, split like a shell command line (e.g. '-nfa'"
-            " to disable flash attention, or '-dev 1' to pick a GPU). Server-start flags only; "
-            'per-request decoding options are set by the app.'))
+        None, title='Extra args',
+        description=(
+            "More whisper-server options, written as on a command line ('-dev 1' picks the "
+            "second GPU). Only options read when the server starts belong here; the program "
+            'sets the decoding options of each request itself.'))
 
     @field_validator('flash_attn', mode='before')
     @classmethod
@@ -560,10 +699,11 @@ class WhisperCpp(Section):
 
 
 class ModelOptions(Section):
-    use_api: bool = Field(False, json_schema_extra=ui(display_after='common.hotwords'),
+    use_api: bool = Field(
+        False, title='Use API', json_schema_extra=ui(display_after='common.hotwords'),
         description=(
-            'Toggle to choose whether to use the OpenAI API or a local Whisper model for '
-            'transcription.'))
+            'On: recordings are sent to a transcription API (OpenAI API or a compatible '
+            'server). Off: a Whisper model runs on this computer.'))
     # default_factory, not an instance: validating a default at import time would import the
     # key listener, which imports utils, which is still importing this module.
     common: Common = Field(default_factory=Common)
@@ -573,139 +713,167 @@ class ModelOptions(Section):
 
 
 class RecordingOptions(Section):
-    activation_key: str = Field('ctrl+shift+space', json_schema_extra=ui(list='hotkeys'),
+    activation_key: str = Field(
+        'ctrl+shift+space', title='Activation key', json_schema_extra=ui(list='hotkeys'),
         description=(
-            'The keyboard shortcuts that start (and, depending on the recording mode, stop) a '
-            'recording. Press 錄製 and then the key or key combination; several alternatives may be '
-            "listed, e.g. a foot pedal's F13 and Ctrl+Shift+Space. Stored as keys joined by '+' "
-            "and alternatives separated by ','."))
+            'The key or key combination that starts a recording, and in some recording modes '
+            'also ends it. Press 錄製 and then the keys. Several are allowed, for example a '
+            "foot pedal's F13 next to Ctrl+Shift+Space; any of them works."))
     input_backend: Literal['auto', 'evdev', 'pynput'] = Field(
-        'auto', description=(
-            "The input backend to use for detecting key presses. 'auto' will try to use the best "
-            'available backend.'))
+        'auto', title='Input backend', json_schema_extra=ui(platforms=['linux']),
+        description=(
+            'How the program sees key presses. evdev reads the keyboard devices directly and '
+            'works under Wayland too (the user needs read access to /dev/input); pynput goes '
+            'through the X server. auto takes evdev when it can and pynput otherwise.'))
     recording_mode: Literal['continuous', 'voice_activity_detection', 'press_to_toggle',
                             'hold_to_record'] = Field(
-        'continuous', description=(
-            'The recording mode to use. Options include continuous (auto-restart recording after '
-            'pause in speech until activation key is pressed again), voice_activity_detection '
-            '(stop recording after pause in speech), press_to_toggle (stop recording when '
-            'activation key is pressed again), hold_to_record (stop recording when activation key '
-            'is released).'))
+        'continuous', title='Recording mode',
+        description=(
+            'When a recording ends. continuous: at a pause in speech, after which a new '
+            'recording starts by itself until the key is pressed again. '
+            'voice_activity_detection: at a pause in speech. press_to_toggle: when the key is '
+            'pressed a second time. hold_to_record: when the key is let go.'))
     # A device name; an int is the numeric index older releases stored, still accepted.
     sound_device: Optional[Union[str, int]] = Field(
-        None, json_schema_extra=ui(options_from='sound_devices'),
+        None, title='Sound device', json_schema_extra=ui(options_from='sound_devices'),
         description=(
-            "The microphone to record from. 系統預設 follows the system's default input device. The "
-            "device's name is stored, so it is found again after USB devices are plugged in or out"
-            ' (an old numeric device index is still accepted). A device that is not present when '
-            'recording starts falls back to the system default.'))
-    sample_rate: int = Field(16000, ge=8000, le=48000, json_schema_extra=ui(step=1000, suffix=' Hz'),
+            "The microphone to record from; 系統預設 uses whatever the system's default input "
+            'is at the moment. The name of the device is stored, so it is still found after '
+            'USB devices come and go; a number stored by an older release is accepted too. '
+            'If the device is missing when a recording starts, the system default is used.'))
+    # Not in the settings window since rc.4: recording always uses SAMPLE_RATE (16 kHz).
+    sample_rate: int = Field(
+        SAMPLE_RATE, ge=8000, le=48000, title='Sample rate',
+        json_schema_extra=ui(step=1000, suffix=' Hz', in_window=False),
         description=(
-            'The sample rate in Hz to use for recording.'))
-    silence_duration: int = Field(900, ge=100, le=10000, json_schema_extra=ui(
-        step=100, suffix=' ms', applies_when=[VAD_RECORDING_MODES]),
+            'Kept only so older configuration files still load: recordings are always made at '
+            '16000 Hz, the rate Whisper models work at.'))
+    silence_duration: int = Field(
+        900, ge=100, le=10000, title='Silence duration', json_schema_extra=ui(
+            step=100, suffix=' ms', applies_when=[VAD_RECORDING_MODES]),
+        description='How long a pause in speech has to last before the recording ends.')
+    min_duration: int = Field(
+        100, ge=0, le=10000, title='Min duration', json_schema_extra=ui(step=50, suffix=' ms'),
         description=(
-            'The duration in milliseconds to wait for silence before stopping the recording.'))
-    min_duration: int = Field(100, ge=0, le=10000, json_schema_extra=ui(step=50, suffix=' ms'),
-        description=(
-            'The minimum duration in milliseconds for a recording to be processed. Recordings '
-            'shorter than this will be discarded.'))
+            'Recordings shorter than this are thrown away instead of being transcribed, so '
+            'an accidental tap of the key types nothing.'))
 
 
 class PostProcessing(Section):
-    writing_key_press_delay: float = Field(0.005, ge=0.0, le=1.0, json_schema_extra=ui(
-        step=0.001, decimals=3, suffix=' s', applies_when=[TYPING_INPUT_METHODS]),
+    writing_key_press_delay: float = Field(
+        0.005, ge=0.0, le=1.0, title='Writing key press delay', json_schema_extra=ui(
+            step=0.001, decimals=3, suffix=' s', applies_when=[TYPING_INPUT_METHODS]),
         description=(
-            'The delay in seconds between each key press when writing the transcribed text.'))
+            'Pause between two simulated key presses while the text is typed. Raise it if '
+            'an application drops or reorders characters.'))
     remove_trailing_period: bool = Field(
-        False, description=(
-            'Set to true to remove the trailing period from the transcribed text.'))
+        False, title='Remove trailing period',
+        description='Drop the full stop at the very end of the text, if there is one.')
     add_trailing_space: bool = Field(
-        True, description=(
-            'Set to true to add a space to the end of the transcribed text.'))
-    replacements: Optional[str] = Field(None, json_schema_extra=ui(list='replacements'),
+        True, title='Add trailing space',
+        description='End the text with a space, so the next dictation does not stick to it.')
+    replacements: Optional[str] = Field(
+        None, title='Replacements', json_schema_extra=ui(list='replacements'),
         description=(
-            "Deterministic fixes for words the model reliably mis-hears, as 'wrong=>right' pairs "
-            'separated by commas. Use only for forms observed in the log: a rule built from a '
-            'guessed mis-hearing rewrites text that was never wrong. ASCII patterns match whole '
-            "words only and are case-sensitive; a '~' prefix (~cloud code=>Claude Code) makes an "
-            'ASCII pattern case-insensitive and lets each space match zero or more whitespace. The'
-            ' right-hand side is literal. Full spec: docs/replacements-dsl.md.'))
+            'Fixed corrections for words the model gets wrong the same way every time: each '
+            "rule replaces the wrong form (left) with the right one. Add only forms you have "
+            'actually seen in the log; a guessed rule also changes text that was right. Latin '
+            "patterns match whole words, case and spacing exactly; with 寬鬆 ~ (written "
+            "'~cloud code=>Claude Code') case is ignored and a space may be missing or "
+            'doubled. The right side is inserted as written. All rules: '
+            'docs/replacements-dsl.md.'))
     collapse_punctuation: bool = Field(
-        False, description=(
-            'Reduce any run of adjacent punctuation marks (，，  ：：  ：！) to one; a mixed run keeps '
-            'its last mark. Ellipses (…… / ...) are untouched. For models that repeat punctuation.'))
+        False, title='Collapse punctuation',
+        description=(
+            'Where several punctuation marks follow each other (，，  ：：  ：！), keep only the '
+            'last one. Ellipses (…… and ...) stay. For models that repeat marks.'))
     exclamation_to_period: bool = Field(
-        False, description=(
-            "Replace ！ with 。 (and ! with .). For models that add exclamation marks the speaker's "
-            'tone did not call for; it also removes real ones.'))
-    cjk_latin_spacing: bool = Field(False, json_schema_extra=ui(applies_when=[HAN_LANGUAGES]),
+        False, title='Exclamation to period',
         description=(
-            'Insert one space where a Han character meets a Latin letter or digit (固定式IP -> 固定式 '
-            'IP, 第3輪 -> 第 3 輪), and remove any space beside full-width punctuation (IP ， -> IP，).'))
+            'Turn every ！ into 。 and every ! into . — for models that add exclamation marks '
+            'nobody said. Exclamation marks that were meant are changed too.'))
+    cjk_latin_spacing: bool = Field(
+        False, title='CJK–Latin spacing', json_schema_extra=ui(applies_when=[HAN_LANGUAGES]),
+        description=(
+            'Put one space between Chinese or Japanese characters and Latin letters or digits '
+            '(固定式IP becomes 固定式 IP, 第3輪 becomes 第 3 輪), and remove spaces next to '
+            'full-width punctuation (IP ， becomes IP，).'))
     remove_capitalization: bool = Field(
-        False, description=(
-            'Set to true to convert the transcribed text to lowercase.'))
+        False, title='Remove capitalization',
+        description='Write the whole text in lower case.')
     input_method: Literal['pynput', 'ydotool', 'dotool', 'clipboard'] = Field(
-        'pynput', description=(
-            'The method to use for simulating keyboard input.'))
-    opencc_keep: Optional[str] = Field(None, json_schema_extra=ui(
-        list='set', applies_when=[OPENCC_LANGUAGES]),
+        'pynput', title='Input method', json_schema_extra=ui(
+            option_platforms={'ydotool': ['linux'], 'dotool': ['linux']},
+            option_requires={'ydotool': ['ydotool'], 'dotool': ['dotool']}),
         description=(
-            "Comma-separated words OpenCC must leave alone, written in Traditional, e.g. '文件, 參數' "
-            '(s2twp turns them into 檔案 and 引數). Both the word and its Simplified form are '
-            'shielded, so it works whichever script Whisper emits.'))
+            'How the text gets into the other application. pynput types it key by key; '
+            'ydotool and dotool (Linux) type it through the kernel and also work under '
+            'Wayland; clipboard pastes it in one go.'))
+    opencc_keep: Optional[str] = Field(
+        None, title='OpenCC keep', json_schema_extra=ui(
+            list='set', applies_when=[OPENCC_LANGUAGES]),
+        description=(
+            "Words OpenCC must not change, written in Traditional characters, for example 文件 "
+            'and 參數, which s2twp would turn into 檔案 and 引數. Both the word and its '
+            'Simplified spelling are protected, whichever script the model writes.'))
     opencc_config: Literal['off', 's2twp', 's2tw', 'tw2sp', 'tw2s'] = Field(
-        'off', json_schema_extra=ui(applies_when=[OPENCC_LANGUAGES]),
+        'off', title='OpenCC config', json_schema_extra=ui(applies_when=[OPENCC_LANGUAGES]),
         description=(
-            "Convert the transcription between Chinese variants using OpenCC. Use 's2twp' for "
-            "Traditional Chinese with Taiwanese vocabulary, 's2tw' to convert characters only, or "
-            "'off' to disable."))
+            'Convert the text between Simplified and Traditional Chinese with OpenCC. s2twp: '
+            'to Traditional with Taiwan wording (程序 becomes 程式); s2tw: characters only; '
+            'tw2sp / tw2s: the other way round; off: no conversion.'))
 
 
 class Misc(Section):
     print_to_terminal: bool = Field(
-        True, description=(
-            'Set to true to print the script status and transcribed text to the terminal.'))
+        True, title='Print to terminal',
+        description='Write what the program does and every transcription to its console output.')
     hide_status_window: bool = Field(
-        False, description=(
-            'Set to true to hide the status window during operation.'))
-    recording_indicator: bool = Field(
-        False, description=(
-            'Show a small REC badge at the top centre of the screen while recording. It ignores '
-            'all input, so it never takes focus, even under focus-follows-mouse.'))
-    noise_on_completion: bool = Field(
-        False, description=(
-            'Set to true to play a noise after the transcription has been typed out.'))
-    save_recordings: int = Field(0, ge=0, le=2147483647, json_schema_extra=ui(step=1),
+        False, title='Hide status window',
         description=(
-            'Keep the last N recordings as timestamped WAV files under recordings/, with the '
-            'transcription time and text in recordings/index.tsv, so a slow or wrong transcription'
-            ' can be replayed. 0 disables it.'))
+            'Do not show the small window that says 錄音中 / 轉寫中. The tray icon still '
+            'changes with the state.'))
+    recording_indicator: bool = Field(
+        False, title='Recording indicator',
+        description=(
+            'While recording, show a small REC label at the top centre of the screen. Mouse '
+            'and keyboard pass through it, so it never takes the focus, not even with '
+            'focus-follows-mouse.'))
+    noise_on_completion: bool = Field(
+        False, title='Noise on completion',
+        description='Play a short beep once the text has been typed.')
+    save_recordings: int = Field(
+        0, ge=0, le=2147483647, title='Save recordings', json_schema_extra=ui(step=1),
+        description=(
+            'Keep this many of the latest recordings as WAV files in the recordings folder, '
+            'listed with their text and timing in index.tsv, so a wrong or slow result can be '
+            'played and transcribed again. 0 keeps none.'))
 
 
 class CorrectionPopup(Section):
-    hotkey: str = Field('win+q', json_schema_extra=ui(hotkey='windows'),
+    hotkey: str = Field(
+        'win+q', title='Hotkey', json_schema_extra=ui(hotkey='windows', platforms=['win32']),
         description=(
-            'Windows only: global hotkey that opens or closes the correction popup. Press 錄製 and '
-            'then the combination, e.g. Win+Q or Ctrl+Alt+Q (modifiers Ctrl/Alt/Shift/Win plus one'
-            ' letter, digit or F1-F24). If it cannot be registered (Explorer owns Win+Q until '
-            'DisabledHotkeys contains Q), Ctrl+Alt+Q is used instead and a tray notification says '
-            'so; the tray action 「啟用 Win+Q」 frees Win+Q. On Linux the window manager binds '
-            'bin/whisper-correct instead.'))
+            'The key combination that opens and closes the correction popup from anywhere. '
+            'Press 錄製 and then the keys: Ctrl, Alt, Shift or Win with one letter, digit or '
+            'F1-F24, such as Win+Q or Ctrl+Alt+Q. If another program already holds it, '
+            'Ctrl+Alt+Q is used and the message below says why.'))
 
 
 class Updates(Section):
     auto_check: bool = Field(
-        True, description=(
-            'Windows MSI build only: check for a new version shortly after start and every 24 '
-            'hours. A new version is only announced (tray notification and the menu item 「更新到 '
-            'X.Y.Z…」); nothing is downloaded until you click it and confirm. The tray item 「檢查更新」 '
-            'checks on demand either way.'))
+        True, title='Auto check', json_schema_extra=ui(platforms=['win32'], requires=['updater']),
+        description=(
+            'Look for a new version soon after start and then once a day. A new version is '
+            'only announced (a notification and a tray menu item); nothing is downloaded '
+            'until you choose it and confirm. The tray item 「檢查更新」 checks at any time.'))
     channel: Literal['stable', 'beta'] = Field(
-        'stable', description=(
-            '穩定版只會收到正式版本；測試版也會收到 -rc.N 版本（例如 0.2.0-rc.1，之後仍會收到正式的 0.2.0）。stable = 穩定版，beta = 測試版；僅'
-            ' Windows MSI 版的更新程式使用，儲存設定後（程式會重新啟動）生效。'))
+        'stable', title='Channel',
+        json_schema_extra=ui(platforms=['win32'], requires=['updater']),
+        description=(
+            'stable offers released versions only; beta also offers release candidates '
+            '(-rc.N, e.g. 0.2.0-rc.1), and still the release that follows them. Takes effect '
+            'when the settings are saved (the program restarts).'))
 
 
 class Config(Section):
