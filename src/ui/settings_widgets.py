@@ -22,6 +22,7 @@ from key_capture import (
 from semantic_qt import (
     ChipEditor, Column, Dropdown, FocusFade, ListEditor, Message, PathField, TOGGLE,
 )
+from semantic_qt.stylesheet import PRIMARY_VARIANT, VARIANT
 
 # -- plain comma lists (hotwords, opencc_keep) ---------------------------------------------------
 
@@ -339,6 +340,92 @@ class WinHotkeyInput(QWidget):
     def error(self):
         import config_models
         return config_models.win_hotkey_error(self._value)    # the loader's own check
+
+
+WIN_LETTER_EXPLANATION = (
+    'Windows 的檔案總管預設佔用 Win+{letter}{purpose}。按下「讓 Win+{letter} 可以使用…」會在登錄檔 '
+    'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced 的 '
+    'DisabledHotkeys 加入 {letter}（原有的字母會保留，不需要系統管理員權限），再重新載入'
+    '「檔案總管」（Windows 的桌面和工作列）。這不是重新開機：工作列和桌面圖示會消失一兩秒再出現，'
+    '其他程式不受影響，只有已開啟的檔案總管資料夾視窗會被關閉。')
+WIN_LETTER_PURPOSE = {'Q': '（開啟搜尋；之後搜尋請改用 Win+S）'}
+RESTORE_TEXT = ('把 {letter} 從 DisabledHotkeys 移除並重新載入檔案總管，Win+{letter} 會還給 '
+                'Windows。修正視窗會改用 Ctrl+Alt+Q（或你設定的其他快捷鍵）。')
+
+
+class WinHotkeyPanel(QWidget):
+    """Settings → Correction popup (Windows): a Fomantic message naming the hotkey actually
+    registered and why it is not the configured one, 「讓 Win+<letter> 可以使用…」 while the
+    configured Win+letter is not registered, and 「還原」 while the letter is in
+    DisabledHotkeys. The work is win_hotkey.HotkeyController's; this only shows it."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.controller = None
+        self.message = Message(None, '', variant='info')
+        layout.addWidget(self.message)
+        self.free_button = QPushButton('')
+        self.free_button.setProperty(VARIANT, PRIMARY_VARIANT)
+        self.free_button.clicked.connect(self.free)
+        self.restore_button = QPushButton('還原')
+        self.restore_button.clicked.connect(self.restore)
+        self.message.add_action(self.free_button)
+        self.message.add_action(self.restore_button)
+        self.refresh()
+
+    def set_controller(self, controller):
+        if self.controller is not None:
+            self.controller.changed.disconnect(self.refresh)
+        self.controller = controller
+        if controller is not None:
+            controller.changed.connect(self.refresh)
+        self.refresh()
+
+    def refresh(self):
+        c = self.controller
+        if c is None:
+            self.message.set_header('')
+            self.free_button.hide()
+            self.restore_button.hide()
+            return
+        header, variant = c.explain()
+        letter = c.win_letter()
+        offer = bool(letter) and not c.in_use_as_configured()
+        self.message.set_header(header)
+        self.message.set_variant(variant)
+        self.message.setText(WIN_LETTER_EXPLANATION.format(
+            letter=letter, purpose=WIN_LETTER_PURPOSE.get(letter, '')) if offer else '')
+        self.free_button.setText(f'讓 Win+{letter} 可以使用…' if letter else '')
+        self.free_button.setVisible(offer)
+        self.restore_button.setVisible(bool(letter) and c.letter_freed())
+
+    def free(self):
+        from semantic_qt import Modal
+        letter = self.controller.win_letter()
+        title = f'讓 Win+{letter} 可以使用'
+        text = (WIN_LETTER_EXPLANATION.format(letter=letter,
+                                              purpose=WIN_LETTER_PURPOSE.get(letter, ''))
+                + '\n\n要繼續嗎？')
+        if not Modal.confirm(self, title, text, yes='繼續', no='取消'):
+            return
+        try:
+            self.controller.free_letter()
+        except (OSError, ValueError) as e:
+            Modal.message(self, title, f'無法完成：{e}')
+
+    def restore(self):
+        from semantic_qt import Modal
+        letter = self.controller.win_letter()
+        title = f'還原 Win+{letter}'
+        if not Modal.confirm(self, title, RESTORE_TEXT.format(letter=letter),
+                             yes='還原', no='取消'):
+            return
+        try:
+            self.controller.restore_letter()
+        except (OSError, ValueError) as e:
+            Modal.message(self, title, f'無法完成：{e}')
 
 
 class SoundDeviceInput(QWidget):

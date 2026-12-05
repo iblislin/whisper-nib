@@ -39,6 +39,11 @@ class ConfigManager:
             cls._instance.schema = cls._instance.load_config_schema(schema_path)
             cls._instance.config = cls._instance.load_default_config()
             cls._instance.load_user_config()
+            # The configured folders, for this run (a change applies after the restart that
+            # saving the settings does).
+            misc = cls._instance.config.get('misc', {})
+            app_paths.configure(recordings_dir=misc.get('recordings_dir'),
+                                log_dir=misc.get('log_dir'))
 
     @classmethod
     def get_schema(cls):

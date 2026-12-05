@@ -202,6 +202,44 @@ MODAL_ACTIONS_PADDING_REM = 1.0
 MODAL_ACTION_GAP_EM = 0.75               # .ui.modal .actions > .button { margin-left: .75em }
 
 
+# -- site.variables: the named colours (@red, @orange, @green, @grey, @blue), as used by
+# .ui.<colour>.label / .button in label.css and button.css ------------------------------------
+RED = '#DB2828'
+ORANGE = '#F2711C'
+GREEN = '#21BA45'
+GREY = '#767676'
+BLUE = '#2185D0'
+
+# -- rc.4 wave D: tokens tracks B and C defined in their modules, moved here ---------------------
+# table.css `.ui.table thead th` background: the light grey behind white content
+# (correction popup body; replaced the old #fafafa)
+BODY_BACKGROUND = '#F9FAFB'
+# segment.css `.ui.secondary.segment`: the read-only "last submitted" box
+READONLY_BACKGROUND = '#F3F4F5'
+READONLY_TEXT = 'rgba(0, 0, 0, 0.6)'
+# table.css `.ui.table tr td { border-top: 1px solid rgba(34,36,38,.1) }`: a table row divider
+TABLE_ROW_BORDER = 'rgba(34, 36, 38, 0.1)'
+# table.css `.ui.compact.table td` padding .5em .7em
+CELL_PADDING_EM = (0.5, 0.7)
+# The waveform's unplayed bars: Fomantic's custom scrollbar thumb (@thumbBackground,
+# site.variables), the neutral "filled but inactive" grey; = SCROLLBAR_THUMB.
+WAVE_UNPLAYED = SCROLLBAR_THUMB
+# Waveform bars, gaps and playhead in px at the 14 px rem (scaled): WhisperWriter's own choice,
+# not Semantic values.
+WAVE_BAR_PX = 2
+WAVE_GAP_PX = 1
+WAVE_PLAYHEAD_PX = 1
+# Recording indicator (a painted `ui label`):
+LABEL_ICON_GAP_EM = 0.75                 # label.css `.ui.label > .icon { margin: 0 .75em 0 0 }`
+ABSOLUTE_RADIUS_PX = 4                   # site.variables @absoluteBorderRadius, at the 14 px rem
+BADGE_MARGIN_EM = 12 / 14                # below the screen's top edge; ours (the old 12 px)
+# Transcribing: the logo glyph engraved in Semantic's @lightTextColor (= LIGHT_TEXT)
+ENGRAVE_INK = LIGHT_TEXT
+# WhisperWriter values (Fomantic has no label pulse / see-through label):
+PULSE_MS = 1600
+PULSE_MIN_OPACITY = 0.35
+BADGE_BACKGROUND_OPACITY = 0.8
+
 # -- button.css: .ui.button:disabled { opacity: .45 } on a primary button ------------------------
 # Qt has no widget opacity in a stylesheet, so the look is precomputed: PRIMARY (#2185D0) at
 # .45 over the white page = #9BC8EA; the white text stays white.

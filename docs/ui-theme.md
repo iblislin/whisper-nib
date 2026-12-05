@@ -108,6 +108,29 @@ Values read from the pinned Fomantic-UI 2.9.4 (MIT) sources,
 | modal content / actions | `MODAL_CONTENT_PADDING_REM`, `MODAL_ACTIONS_BACKGROUND`, `MODAL_ACTIONS_PADDING_REM`, `MODAL_ACTION_GAP_EM` | `1.5rem`, `#F9FAFB`, `1rem`, `.75em` | `.ui.modal > .content`, `> .actions`, `.actions > .button` |
 | tool button | (button tokens) | the `.ui.icon.button` look | for `QToolButton` (e.g. a tab bar's scroll arrows) |
 
+### rc.4 wave D additions
+
+Tokens tracks B and C first defined in their own modules, moved into `semantic_qt/tokens.py`
+(re-exported by `ui/theme.py`), plus the new ones of wave D. Fomantic values are from
+fomantic-ui-css 2.9.4 `dist/components/*.css` (message.css fetched for this wave).
+
+| Component | Token(s) | Value | Source |
+|---|---|---|---|
+| named colours | `RED`, `ORANGE`, `GREEN`, `GREY`, `BLUE` | `#DB2828`, `#F2711C`, `#21BA45`, `#767676`, `#2185D0` | `site.variables` `@red` … `@blue` (`.ui.<colour>.label`); indicator, paste notices, popup list icons |
+| popup body | `BODY_BACKGROUND` | `#F9FAFB` | `table.css .ui.table thead th` background (was `#fafafa`) |
+| read-only box | `READONLY_BACKGROUND`, `READONLY_TEXT` | `#F3F4F5`, `rgba(0,0,0,.6)` | `segment.css .ui.secondary.segment` |
+| table | `TABLE_ROW_BORDER`, `CELL_PADDING_EM` | `rgba(34,36,38,.1)`, `.5em .7em` | `table.css .ui.table tr td` border-top; `.ui.compact.table td` |
+| light text | `LIGHT_TEXT` | `rgba(0,0,0,.4)` | `site.variables` `@lightTextColor`; the "+" between keycaps |
+| keycap (one key) | `KEYCAP_FONT_EM`, `KEYCAP_PADDING_EM`, `KEYCAP_GAP_EM` | `.78571429em`, `.5833em .833em`, `.25em` | `.ui.small.basic.label` (`small` = `.78571429rem`); the gap is ours; QSS roles `key` / `key-plus` (settings activation keys, correction popup shortcut table) |
+| waveform | `WAVE_UNPLAYED`, `WAVE_BAR_PX`, `WAVE_GAP_PX`, `WAVE_PLAYHEAD_PX` | `= SCROLLBAR_THUMB` `rgba(0,0,0,.25)`; 2, 1, 1 px at 14 px (scaled) | `@thumbBackground`; the widths are WhisperWriter's |
+| indicator label | `LABEL_BACKGROUND`, `LABEL_TEXT`, `LABEL_PADDING_EM`, `LABEL_ICON_GAP_EM` | `#E8E8E8`, `rgba(0,0,0,.6)`, `.5833em .833em`, `.75em` | `label.css .ui.label`, `.ui.label > .icon { margin: 0 .75em 0 0 }` |
+| indicator shape | `ABSOLUTE_RADIUS_PX`, `BADGE_MARGIN_EM` | 4 px at 14 px (scaled with the base font), `12/14em` below the top edge | `site.variables @absoluteBorderRadius`; the margin is ours (the old 12 px) |
+| indicator logo | `ENGRAVE_INK` | `= LIGHT_TEXT` | the engraved logo glyph's ink (`#8B8B8B` over `#E8E8E8`) |
+| indicator motion / fill | `PULSE_MS`, `PULSE_MIN_OPACITY`, `BADGE_BACKGROUND_OPACITY` | 1600 ms, `.35`, `.8` | WhisperWriter's: Fomantic has no label pulse or see-through label. Without an X11 compositor the fill is opaque and the window is masked to the rounded label instead |
+| disabled primary | `PRIMARY_DISABLED`, `PRIMARY_DISABLED_TEXT`, `DISABLED_BUTTON_OPACITY` | `#9BC8EA`, `#FFFFFF`, `.45` | `button.css .ui.button:disabled { opacity: .45 }`: PRIMARY at .45 over white, precomputed (QSS has no opacity) |
+| message | `MESSAGE_BACKGROUND`, `MESSAGE_TEXT`, `MESSAGE_BORDER`, `MESSAGE_PADDING_EM`, `MESSAGE_RADIUS_PX`, `MESSAGE_HEADER_FONT_EM`, `MESSAGE_HEADER_GAP_EM` | `#F8F8F9`, `rgba(0,0,0,.87)`, `1px rgba(34,36,38,.22)`, `1em 1.5em`, 4 px, `1.14285714em` bold, `.25em` | `message.css .ui.message` (its inset box-shadow drawn as a border), `.header:not(.ui)`, `.header + p` |
+| message variants | `MESSAGE_VARIANTS`, `MESSAGE_HEADER_TEXT` | info `#F8FFFF`/`#276F86`/`#A9D5DE` (header `#0E566C`); warning `#FFFAF3`/`#573A08`/`#C9BA9B` (`#794B02`); positive `#FCFFF5`/`#2C662D`/`#A3C293` (`#1A531B`) | `.ui.info.message`, `.ui.warning.message`, `.ui.positive.message` and their `.header` |
+
 ## HiDPI (rc.4)
 
 - Every widget length is em/rem of the base font (`semantic_qt.tokens.px`, `ui.base_window.em`);

@@ -12,7 +12,7 @@ from logical size x devicePixelRatio and renders the SVG at that ratio; new code
 | icon | used by |
 |---|---|
 | `microphone` | tray icon while recording, status window |
-| `pencil-simple` | tray icon while transcribing, status window |
+| `pencil-simple` | tray icon while transcribing, status window; correction popup list: edited (blue) |
 | `record` | recording indicator: Recording (white, pulsing) |
 | `warning-circle` | recording indicator: Error |
 | `play` | correction popup: play button |
@@ -20,6 +20,11 @@ from logical size x devicePixelRatio and renders the SVG at that ratio; new code
 | `arrow-up` | correction popup: shortcut table keycap |
 | `arrow-down` | correction popup: shortcut table keycap |
 | `check` | correction popup: 標註 button |
+| `arrows-clockwise` | recording indicator notice: a correction replaced the last paste |
+| `copy` | recording indicator notice: a correction was pasted as a new dictation |
+| `check-circle` | correction popup list: accepted (green) |
+| `x-circle` | correction popup list: excluded (red) |
+| `question` | correction popup list: weak label (grey) |
 
 (The indicator's Transcribing icon is the app logo's glyph from `assets/logo/logo.svg`,
 engraved into the label by `icons.engraved_logo_pixmap`, not a Phosphor icon.)

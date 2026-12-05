@@ -145,6 +145,44 @@ Baseline on main `1d28a66`: `Ran 830 tests in 197.016s / OK (skipped=1)`.
 - tests: `test_config_rc4d.py::H1HotkeyConflictAtLoadWarns` (2, judged in a fake win32 environment: the clash is a warning on both settings, the values stay, no "using the default"; control: a value invalid on its own is still replaced)
 - red: `AssertionError: 'ctrl+shift+space' != 'f13, meta+q'` (predicted: the loader reset both hotkeys)
 - implementation: `load_user_config` leaves the findings that come from `config_models.conflicts()` in place, prints them as `Configuration warning … (kept as it is)` and lists them in `get_warnings()`; the window still shows the clash under both fields and blocks Save until one changes. `save_config` still refuses to write a clash.
+- full suite after C and H: `Ran 888 tests in 165.364s / OK (skipped=1)`; committed `e439977` with F, Message and CP2.
 - H2 (hidden-section errors do not block Save) is already pinned by `test_settings_models.G4SaveWithInvalidNotApplicableValue`; unchanged and passing.
 - related modules: `Ran 95 tests in 5.941s / OK (skipped=1)`
 - REFACTOR: none.
+
+## W1–W7 — Win+Q moves from the tray into Settings → Correction popup (item 7)
+- tests: `tests/test_winq_settings.py` — `Controller` (8: fallback and the reason 「目前使用 Ctrl+Alt+Q：Win+Q 被檔案總管佔用」, in use as configured, a freed letter still taken = another program, `win_letter` only for Win+A–Z alone, free = merge + Explorer restart + re-register after the timer, restore removes only that letter, `remove_disabled_hotkey`, the `changed` signal), `Panel` (8: message + button + inline explanation incl. 「不是重新開機」; no button when registered; any letter (Win+W); no button for a non-Win hotkey; Modal.confirm declined writes nothing, accepted frees and re-registers live and the block turns positive with 「還原」; restore; a hotkey edit re-registers live; Windows-only), `TrayAndPopup` (2: no tray action in main.py; the popup table shows the registered hotkey)
+- red: `module 'win_hotkey' has no attribute 'HotkeyController'` (16), `… 'remove_disabled_hotkey'`, `module 'ui.correction_popup' has no attribute 'set_active_hotkey'`, `'enable_win_q_action' unexpectedly found in …main.py` (predicted)
+- implementation: `win_hotkey.HotkeyController(QObject)` (apply / explain / win_letter / letter_freed / free_letter / restore_letter; WinHotkey, winreg, Explorer restart and the timer injected), `remove_disabled_hotkey` / `disable_win_letter`; `settings_widgets.WinHotkeyPanel` (a Fomantic message, primary 「讓 Win+<letter> 可以使用…」, 「還原」, both through `Modal.confirm`) placed after the popup hotkey field; `SettingsWindow.set_hotkey_controller()` shows it only where the hotkey field is shown (its `platforms: win32`) and re-registers on a valid edit; main.py builds the controller, hands it to the settings window, and passes the registered spec to `correction_popup.set_active_hotkey` on every change. The tray action, `update_win_q_action`, `enable_win_q`, `register_win_q` and their QMessageBox dialogs are gone; the fallback notification now says 「可在「設定 → Correction popup」查看原因或讓它可以使用」.
+- deviation: the old flow asked twice (write the registry, then reload Explorer now or at the next sign-in); the new one asks once (the Modal's text says the Explorer reload is part of it), as the item describes.
+- boundary fixed in the same cycle: `app_paths.configure()` moved from main.py into `ConfigManager.initialize()` (the app-start path), because `test_window_lifecycle…test_app_init_applies_it` mocks `initialize` and the main.py call then hit `ConfigManager not initialized`.
+- related modules: `Ran 206 tests in 15.971s / OK`
+- REFACTOR: none.
+
+## N1 / N2 — paste notices with Phosphor icons and Fomantic colours (item 8)
+- tests: `tests/test_rc4d_misc.py::N1PasteNotices` (3: replaced → `GREEN` + `arrows-clockwise`, pasted → `ORANGE` + `copy`, no glyph in the text; the token values); N2 is the existing `test_assets.PhosphorSources` (every SVG listed in the README table, both weights)
+- red: `module 'semantic_qt.tokens' has no attribute 'GREEN'`; `'↻ 已取代' != '已取代'`; `'⎘ 已取代' != '已取代'`; N2: after copying the four SVGs (before the README row), `'arrows-clockwise' not found in {…} : arrows-clockwise.svg` (predicted)
+- implementation: `tokens.RED / ORANGE / GREEN / GREY / BLUE` (Fomantic named colours); `announce_paste` passes `icon=` and the tokens; `arrows-clockwise`, `copy` (Regular + Thin) copied from `@phosphor-icons/core` 2.1.1 and checked byte-identical with `cmp`; README rows.
+- order note: the SVGs were copied before N2's red run (the README row is what that test pins).
+
+## I1 / I2 — the indicator without an X11 compositor (item 9)
+- tests: `I1I2IndicatorWithoutCompositor` (4: `needs_mask` table — only xcb without a compositor; no compositor → not translucent, masked, corners outside / centre inside / one radius in from the corner inside; with a compositor → translucent, no mask; the mask follows a resize)
+- red: `RecIndicator.__init__() got an unexpected keyword argument 'platform_name'`; `module 'ui.rec_indicator' has no attribute 'needs_mask'` (predicted)
+- implementation: `needs_mask(platform, compositor)`; `x11_compositor_running()` asks libX11 through ctypes whether `_NET_WM_CM_S<screen>` has an owner (EWMH), True when it cannot ask; `RecIndicator(platform_name=None, compositor_probe=…)` decides once; masked: no `WA_TranslucentBackground`, opaque fill, `setMask(label_region())` on every resize. Run once on this desktop: `compositor: True` (a compositor runs here, so the masked path was only exercised offscreen).
+
+## CP1 — correction popup status icons (item 10)
+- tests: `CP1StatusIconsArePhosphor` (3: the mapping edit / accept / exclude / weak → pencil-simple BLUE / check-circle GREEN / x-circle RED / question GREY and their files; the accept icon's fully opaque pixels are exactly GREEN, an unlabelled row is transparent; no emoji or EMOJI_FONT left)
+- red: `module 'ui.correction_popup' has no attribute 'STATUS_ICONS'`, the no-emoji check (predicted). A first version of that check used `assertNotIn(…, source)` and printed the whole module on failure; now `assertFalse(x in source)`.
+- implementation: `STATUS_ICONS` + `status_icon(action, size, dpr)` through the popup's `phosphor_icon` (weight by physical size); `check-circle`, `x-circle`, `question` copied unmodified (cmp), README rows. First green run failed on edge pixels (`#fe21b945`, premultiply rounding); the test now samples alpha-255 pixels only.
+- CP2 (disabled primary) is the Message cycle above: the waveform's play circle uses the global `:disabled` primary rule, so it now draws #9BC8EA (screenshot `popup-disabled-play-*`).
+
+## TK1 — local tokens moved into the theme (item 11)
+- tests: `TK1TokensLiveInTheTheme` (2: for 23 names in correction_popup / waveform / rec_indicator, the module's value is the tokens' value and the module no longer assigns it; each is documented in docs/ui-theme.md with backticks)
+- red: `tokens.BODY_BACKGROUND` missing; `BODY_BACKGROUND` not in the doc (predicted)
+- implementation: tokens `BODY_BACKGROUND`, `READONLY_*`, `TABLE_ROW_BORDER`, `CELL_PADDING_EM`, `WAVE_UNPLAYED` (= SCROLLBAR_THUMB), `WAVE_BAR_PX` / `WAVE_GAP_PX` / `WAVE_PLAYHEAD_PX` (renamed from BAR_PX…), `LABEL_ICON_GAP_EM` (was ICON_GAP_EM), `ABSOLUTE_RADIUS_PX`, `BADGE_MARGIN_EM` (was MARGIN_EM), `ENGRAVE_INK` (= LIGHT_TEXT), `PULSE_MS`, `PULSE_MIN_OPACITY`, `BADGE_BACKGROUND_OPACITY` (KEYCAP_* and LIGHT_TEXT came with C3); the modules import them; a "rc.4 wave D additions" table in docs/ui-theme.md with each source. `SPIN_MS` from the brief no longer exists (track C removed the spinner).
+- existing tests changed: `test_correction_popup…test_no_literal_pixel_sizes` and `test_rec_indicator.Tokens…` required local colour literals as their control; they now require none in the module (stronger) with the control moved to tokens.py.
+
+## E1 — the eval tool is themed (item 12)
+- test: `E1EvalToolIsThemed` (loads `bin/whisper-evalset` as a module; `build()` calls `apply_theme` before it creates the window)
+- red: `module 'whisper_evalset_launcher' has no attribute 'build'` (predicted)
+- implementation: `build(app, mode, rec_dir, script)` applies the theme, then creates ListenWindow / ReadWindow. evalset/ui.py's own hard-coded colours (Track A's note) are not touched: not in this item.

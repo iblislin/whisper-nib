@@ -68,7 +68,7 @@ hiddenimports = [
     'semantic_qt', 'semantic_qt.tokens', 'semantic_qt.stylesheet', 'semantic_qt.form',
     'semantic_qt.inputs', 'semantic_qt.toggle', 'semantic_qt.button_group',
     'semantic_qt.list_editor', 'semantic_qt.app', 'semantic_qt.chip_editor',
-    'semantic_qt.icons', 'semantic_qt.labeled_input', 'semantic_qt.modal',
+    'semantic_qt.icons', 'semantic_qt.labeled_input', 'semantic_qt.message', 'semantic_qt.modal',
     'semantic_qt.path_field', 'semantic_qt.progress', 'semantic_qt.scrollbar',
     'semantic_qt.waveform',
     # icons (QtSvg) and the sounddevice wav player for the correction popup

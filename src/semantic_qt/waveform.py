@@ -26,14 +26,10 @@ from . import tokens
 from .form import qcolor
 from .stylesheet import PRIMARY_VARIANT, VARIANT
 
-# The unplayed part of the waveform. Not a Semantic UI 2.5 token: the colour is Fomantic-UI's
-# custom scrollbar thumb (`@thumbBackground: rgba(0, 0, 0, 0.25)`, site.variables), the
-# neutral "filled but inactive" grey of the same family.
-WAVE_UNPLAYED = 'rgba(0, 0, 0, 0.25)'
-# Bars and gaps, in px at Semantic's 14 px rem (scaled with the font like every length).
-BAR_PX = 2
-GAP_PX = 1
-PLAYHEAD_PX = 1
+# The unplayed bars' colour and the bar / gap / playhead widths (px at the 14 px rem, scaled)
+# are theme tokens; their sources are in tokens.py and docs/ui-theme.md.
+from .tokens import WAVE_BAR_PX, WAVE_GAP_PX, WAVE_PLAYHEAD_PX, WAVE_UNPLAYED  # noqa: E402
+
 SEEK_STEP_MS = 1000
 
 
@@ -135,8 +131,8 @@ class Waveform(QWidget):
 
     def paintEvent(self, event):
         base = self._base_px()
-        bar = tokens.scaled(BAR_PX, base)
-        pitch = bar + tokens.scaled(GAP_PX, base)
+        bar = tokens.scaled(WAVE_BAR_PX, base)
+        pitch = bar + tokens.scaled(WAVE_GAP_PX, base)
         width, height = self.width(), self.height()
         count = max(1, width // pitch)
         playhead = self._position / self._duration * width if self._duration else 0
@@ -151,7 +147,7 @@ class Waveform(QWidget):
             painter.setBrush(played if self._duration and x + bar / 2 < playhead else unplayed)
             painter.drawRoundedRect(QRectF(x, (height - h) / 2, bar, h), radius, radius)
         if self._duration:
-            line = tokens.scaled(PLAYHEAD_PX, base)
+            line = tokens.scaled(WAVE_PLAYHEAD_PX, base)
             painter.setBrush(qcolor(tokens.TEXT))
             painter.drawRect(QRectF(min(playhead, width - line), 0, line, height))
         if self.hasFocus():

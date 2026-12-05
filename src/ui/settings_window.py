@@ -19,7 +19,8 @@ from semantic_qt import (
 from ui import theme
 from ui.base_window import BaseWindow
 from ui.settings_widgets import (
-    HotkeyListEditor, SettingPathField, SoundDeviceInput, WinHotkeyInput, make_list_editor,
+    HotkeyListEditor, SettingPathField, SoundDeviceInput, WinHotkeyInput, WinHotkeyPanel,
+    make_list_editor,
 )
 from utils import ConfigManager
 
@@ -474,6 +475,30 @@ class SettingsWindow(BaseWindow):
         setting = Setting(self, category, sub_category, key, meta)
         self.settings[setting.path] = setting
         layout.addWidget(setting.field)
+        if setting.kind == 'hotkey':
+            # The Windows popup hotkey: what is registered now, and freeing a Win+letter.
+            self.win_hotkey_panel = WinHotkeyPanel()
+            self.win_hotkey_setting = setting
+            layout.addWidget(self.win_hotkey_panel)
+
+    def set_hotkey_controller(self, controller):
+        """win_hotkey.HotkeyController from main.py (Windows): the Correction popup block shows
+        it, and a valid edit of the hotkey registers the new one at once."""
+        self.hotkey_controller = controller
+        panel = getattr(self, 'win_hotkey_panel', None)
+        if panel is None:
+            return
+        panel.set_controller(controller)
+        widget = self.win_hotkey_setting.widget
+        widget.changed.connect(self._hotkey_edited)
+        self.refresh_tabs()
+
+    def _hotkey_edited(self):
+        widget = self.win_hotkey_setting.widget
+        controller = getattr(self, 'hotkey_controller', None)
+        if controller is not None and widget.error() is None \
+                and not widget.capture.is_recording():
+            controller.apply(widget.text())
 
     def create_buttons(self):
         """Create reset, save and close buttons."""
@@ -531,6 +556,12 @@ class SettingsWindow(BaseWindow):
 
     def refresh_tabs(self):
         """A tab none of whose settings is shown (another platform's) is hidden too."""
+        panel = getattr(self, 'win_hotkey_panel', None)
+        if panel is not None:
+            # Windows-only exactly as the hotkey setting is (its `platforms` rule), and only
+            # with a controller to show.
+            panel.setVisible(not self.win_hotkey_setting.field.isHidden()
+                             and getattr(self, 'hotkey_controller', None) is not None)
         for index, category in enumerate(getattr(self, 'tab_categories', [])):
             settings = [s for s in self.settings.values() if s.category == category]
             shown = any(not s.field.isHidden() for s in settings) or not settings
