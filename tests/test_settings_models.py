@@ -244,5 +244,43 @@ class I2UiAcceptsWhatTheModelAccepts(unittest.TestCase):
         self.assertGreater(checked, 100)   # control: the samples really ran
 
 
+class I3UiErrorsAreLoaderErrors(unittest.TestCase):
+    """What blocks Save in the window is exactly what the loader calls an error, for the
+    configuration the widgets show — across modes, conflicts and settings not in use.
+    (Half-typed input, e.g. '5' in a 0–1 box, never reaches a value, so it is the widget's
+    own business and not compared here.)"""
+
+    EDITS = [
+        ('model_options.api.base_url', 'ftp://example.com'),       # hidden: warning only
+        ('model_options.use_api', True),                            # now an error
+        ('model_options.use_api', False),
+        ('post_processing.replacements', 'Darker'),                 # always applies
+        ('post_processing.replacements', 'Darker=>Docker'),
+        ('recording_options.activation_key', 'meta+q'),             # conflict on two fields
+        ('correction_popup.hotkey', 'win+q'),
+        ('correction_popup.hotkey', 'ctrl+alt+q'),
+        ('model_options.local.backend', 'whispercpp'),
+        ('model_options.whispercpp.use_gpu', False),
+        ('model_options.common.language', 'en'),
+        ('post_processing.input_method', 'clipboard'),
+        ('recording_options.recording_mode', 'press_to_toggle'),
+        ('model_options.use_api', True),
+    ]
+
+    def test_blocking_errors_equal_the_loaders_errors_after_every_edit(self):
+        from config_models import problems
+        w = window(self)
+        seen_nonempty = 0
+        for step, (path, value) in enumerate([(None, None)] + self.EDITS):
+            if path:
+                w.settings[path].set_value(value)
+            w.refresh_validation()
+            ui = sorted(s.path for s, _ in w.invalid_settings())
+            loader = sorted(p for p, _ in problems(w.widget_config()))
+            self.assertEqual(ui, loader, (step, path, value))
+            seen_nonempty += bool(ui)
+        self.assertGreaterEqual(seen_nonempty, 3)   # control: errors really occurred
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -340,3 +340,10 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - implementation: `language_error` (codes of `whisper_languages.language_options()`, None = auto) in `VALUE_CHECKS` under `options_from: whisper_languages`.
 - green: `Ran 635 tests in 84.025s / OK`
 - REFACTOR: skipped, one table entry.
+
+## I3 — the UI never reports an error the loader would not, and vice versa
+- test: `I3UiErrorsAreLoaderErrors.test_blocking_errors_equal_the_loaders_errors_after_every_edit` — 15 states reached by live edits (mode flips, a hidden bad URL, a DSL error, the D2 conflict, greying controllers); after each, the settings blocking Save == the paths of `problems(widget_config())`. Control: errors occur in ≥3 states. Half-typed number text is excluded on purpose (it never becomes a value; documented in the test).
+- red: characterization; PASSED after H4 (window shows model findings) and I1 (window hides/greys by `applicability`). Mutation check: a window that ignores the models' findings gives `AssertionError: Lists differ: [] != ['correction_popup.hotkey', 'recording_options.activation_key']`.
+- boundary noted, not appended: a stored number outside its range is clamped by the spin box at window creation, so on a raw config the window would show no error where the loader has one. It cannot happen in the app — the loader replaces such a value with the default before any window exists (A6), and a not-applicable one is a warning the window does not show either way.
+- green: `Ran 636 tests in 79.813s / OK`
+- REFACTOR: skipped, no code changed.
