@@ -34,8 +34,8 @@ file when a new rule is agreed rather than deciding case by case.
 - **Icons: Phosphor (MIT) only** — no emoji, no Unicode glyphs (●, ✕, ▶) standing in for icons.
   Weight by rendered size (decided 2026-12-05): **Thin at ≥ 24 px, Regular at ≤ 20 px** (Thin
   strokes fall to ≈0.5 px at 16 px and render as faint grey). No Fill weight. Keep the source SVGs
-  in `assets/phosphor/` with its licence; the app logo's `.ico` carries per-size artwork (simpler,
-  heavier strokes at 16/32 px).
+  in `assets/phosphor/` with its licence; the app logo's `.ico` carries per-size artwork (flat, simpler,
+  heavier strokes at 16/20 px; engraved C2-high from 24 px).
 
 - **Animation durations**: one that a Fomantic CSS rule defines is copied from that rule
   (toggle 300 ms, popup 200 ms, modal 500 ms …). An animation Fomantic does not define takes a

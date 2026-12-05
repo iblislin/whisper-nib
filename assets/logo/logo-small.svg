@@ -1,14 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Copyright 2026 Iblis Lin <iblis@apache.org> -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
-<!-- WhisperWriter logo, small artwork (16 to 32 px): the same microphone-and-nib as
+<!-- WhisperWriter logo, small artwork (16 and 20 px): the same microphone-and-nib as
      logo.svg, simplified for legibility: heavier strokes (24 on a 256 grid), a solid nib with
-     no breather hole or slit, the glyph enlarged and the corners tighter. Paths only.
-     assets/logo/make_logo.py renders the 16, 20, 24 and 32 px ICO entries from it. -->
+     no breather hole or slit, the glyph enlarged and the corners tighter. Flat: the glyph in
+     the groove-floor colour (#4A8CC8) on the pale blue (#DFF0FF) square, with no engraving
+     (too small to carry one). Paths only. assets/logo/make_logo.py renders the 16 and 20 px
+     ICO entries from it; 24 px and up are engraved from logo.svg. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
-  <path id="background" fill="#2185D0"
+  <path id="background" fill="#DFF0FF"
         d="M40,0H216A40,40 0 0 1 256,40V216A40,40 0 0 1 216,256H40A40,40 0 0 1 0,216V40A40,40 0 0 1 40,0Z"/>
-  <g fill="none" stroke="#FFFFFF" stroke-width="24" stroke-linecap="round" stroke-linejoin="round">
+  <g fill="none" stroke="#4A8CC8" stroke-width="24" stroke-linecap="round" stroke-linejoin="round">
     <!-- capsule -->
     <path d="M94,58A34,34 0 0 1 162,58V100A34,34 0 0 1 94,100Z"/>
     <!-- yoke -->
@@ -16,6 +18,6 @@
     <!-- stem -->
     <path d="M128,180V196"/>
     <!-- nib, solid -->
-    <path fill="#FFFFFF" stroke-width="16" d="M106,196H150L128,236Z"/>
+    <path fill="#4A8CC8" stroke-width="16" d="M106,196H150L128,236Z"/>
   </g>
 </svg>

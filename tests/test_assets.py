@@ -110,6 +110,67 @@ def ico_entries(path):
     return entries
 
 
+def load_make_logo():
+    """assets/logo/make_logo.py as a module (it is a script, not a package)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('make_logo', os.path.join(LOGO, 'make_logo.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+make_logo = load_make_logo()
+
+# rc.5 item 13, chosen 2026-12-06 (issue #3): C2-high
+SURFACE, FLOOR, SHADOW, HIGHLIGHT = (0xDF, 0xF0, 0xFF), (0x4A, 0x8C, 0xC8), (0x24, 0x59, 0x8C), (255, 255, 255)
+
+
+def mean_abs_diff(a, b):
+    """Mean absolute RGBA difference of two same-sized images."""
+    assert a.size() == b.size(), (a.size(), b.size())
+    total = 0
+    for y in range(a.height()):
+        for x in range(a.width()):
+            p, q = a.pixelColor(x, y), b.pixelColor(x, y)
+            total += (abs(p.red() - q.red()) + abs(p.green() - q.green())
+                      + abs(p.blue() - q.blue()) + abs(p.alpha() - q.alpha()))
+    return total / (a.width() * a.height() * 4)
+
+
+def near(color, rgb, tolerance=6):
+    return (abs(color.red() - rgb[0]) <= tolerance and abs(color.green() - rgb[1]) <= tolerance
+            and abs(color.blue() - rgb[2]) <= tolerance and color.alpha() == 255)
+
+
+def count_near(image, rgb):
+    return sum(near(image.pixelColor(x, y), rgb)
+               for x in range(image.width()) for y in range(image.height()))
+
+
+def column_runs(image, x):
+    """The colour classes met walking down column x: [(class, length)], antialiasing skipped."""
+    names = {'surface': SURFACE, 'floor': FLOOR, 'shadow': SHADOW, 'highlight': HIGHLIGHT}
+    runs = []
+    for y in range(image.height()):
+        color = image.pixelColor(x, y)
+        name = next((n for n, rgb in names.items() if near(color, rgb)), None)
+        if name is None:
+            continue
+        if runs and runs[-1][0] == name:
+            runs[-1][1] += 1
+        else:
+            runs.append([name, 1])
+    return runs
+
+
+class LogoColours(unittest.TestCase):
+    def test_the_chosen_variant_s_colours(self):
+        self.assertEqual(
+            [make_logo.SURFACE.upper(), make_logo.FLOOR.upper(), make_logo.SHADOW.upper(),
+             make_logo.HIGHLIGHT.upper()],
+            ['#DFF0FF', '#4A8CC8', '#24598C', '#FFFFFF'])
+
+
 class Logo(unittest.TestCase):
     def test_ww_logo_png_is_256_px(self):
         self.assertEqual(load(os.path.join(ASSETS, 'ww-logo.png')).size().toTuple(), (256, 256))
@@ -120,16 +181,120 @@ class Logo(unittest.TestCase):
         for px, image in entries.items():
             self.assertEqual(image.height(), px)
 
-    def test_small_entries_come_from_the_small_artwork_and_large_ones_from_the_large(self):
+    def test_the_png_is_the_engraved_artwork(self):
+        png = load(os.path.join(ASSETS, 'ww-logo.png'))
+        self.assertLess(mean_abs_diff(png, make_logo.entry_image(256)), 1.0)
+
+    def test_entries_of_24_px_and_up_are_engraved_and_16_and_20_are_flat(self):
         entries = ico_entries(os.path.join(ASSETS, 'ww-logo.ico'))
-        self.assertTrue(entries, 'control: the ico was read')
+        self.assertEqual(sorted(entries), list(ICO_SIZES), 'control: the ico was read')
         for px, image in entries.items():
-            to_small = alpha_distance_rgb(image, render(os.path.join(LOGO, 'logo-small.svg'), px))
-            to_large = alpha_distance_rgb(image, render(os.path.join(LOGO, 'logo.svg'), px))
-            if px <= 32:
-                self.assertLess(to_small, to_large, px)
+            expected = make_logo.entry_image(px)
+            self.assertLess(mean_abs_diff(image, expected), 1.5, px)
+            if px >= 24:
+                self.assertGreater(mean_abs_diff(image, make_logo.entry_image(px, flat=True)), 0.5, px)
             else:
-                self.assertLess(to_large, to_small, px)
+                self.assertEqual(count_near(image, HIGHLIGHT), 0, px)
+                self.assertEqual(count_near(image, SHADOW), 0, px)
+
+    def test_flat_entries_use_the_small_artwork_and_engraved_ones_the_large(self):
+        # 16 and 20 px: logo-small.svg (heavier strokes, solid nib); 24 px and up: logo.svg
+        for px in (16, 20):
+            to_small = alpha_distance_rgb(make_logo.entry_image(px), render(os.path.join(LOGO, 'logo-small.svg'), px))
+            to_large = alpha_distance_rgb(make_logo.entry_image(px), render(os.path.join(LOGO, 'logo.svg'), px))
+            self.assertLess(to_small, to_large, px)
+        for px in (24, 32, 48):
+            to_small = alpha_distance_rgb(make_logo.entry_image(px), render(os.path.join(LOGO, 'logo-small.svg'), px))
+            to_large = alpha_distance_rgb(make_logo.entry_image(px), render(os.path.join(LOGO, 'logo.svg'), px))
+            self.assertLess(to_large, to_small, px)
+
+
+class Engraving(unittest.TestCase):
+    """C2-high at 256 px: the glyph is carved in and lit from above."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.image = make_logo.entry_image(256)
+
+    def test_the_surface_is_pale_blue_and_the_corners_are_transparent(self):
+        self.assertTrue(near(self.image.pixelColor(12, 128), SURFACE))
+        self.assertTrue(near(self.image.pixelColor(244, 128), SURFACE))
+        self.assertEqual(self.image.pixelColor(0, 0).alpha(), 0)
+
+    def test_all_three_engraving_colours_are_present(self):
+        for name, rgb in (('floor', FLOOR), ('shadow', SHADOW), ('highlight', HIGHLIGHT)):
+            self.assertGreater(count_near(self.image, rgb), 400, name)
+
+    def test_a_horizontal_stroke_reads_shadow_then_floor_then_highlight_top_to_bottom(self):
+        # glyph mask M, S = M shifted down by d (half the stroke): the top half of a horizontal
+        # stroke is M and not S (shadow), the bottom half is M and S (floor), and S below M is
+        # the white rim. Column 128 crosses the capsule's bottom, the yoke and the nib.
+        runs = column_runs(self.image, 128)
+        triples = [(runs[i], runs[i + 1], runs[i + 2]) for i in range(len(runs) - 2)
+                   if [r[0] for r in runs[i:i + 3]] == ['shadow', 'floor', 'highlight']]
+        self.assertTrue(triples, runs)
+        shadow, floor, highlight = triples[0]
+        stroke = 8                     # Thin, on the 256 grid
+        for run in (shadow, floor, highlight):
+            self.assertAlmostEqual(run[1], stroke / 2, delta=1.5, msg=triples[0])
+
+    def test_the_highlight_is_below_the_glyph_not_above_it(self):
+        # lit from above: nothing white sits directly over a shadow pixel
+        w, h = self.image.width(), self.image.height()
+        above = 0
+        for x in range(w):
+            for y in range(1, h):
+                if near(self.image.pixelColor(x, y), SHADOW) and near(self.image.pixelColor(x, y - 1), HIGHLIGHT):
+                    above += 1
+        self.assertEqual(above, 0)
+
+    def test_the_shift_is_exact_in_the_control_the_script_runs(self):
+        for px in (24, 32, 48, 256):
+            measured, expected, _ = make_logo.check_shift(px)
+            self.assertAlmostEqual(measured, expected, delta=0.05, msg=px)
+
+    def test_16_and_20_px_are_flat_floor_colour_only(self):
+        for px in (16, 20):
+            image = make_logo.entry_image(px)
+            self.assertGreater(count_near(image, FLOOR, ) + count_near(image, SURFACE), px * px // 2, px)
+            self.assertEqual(count_near(image, SHADOW), 0, px)
+            self.assertEqual(count_near(image, HIGHLIGHT), 0, px)
+
+
+class LogoSources(unittest.TestCase):
+    def read(self, name):
+        with open(os.path.join(LOGO, name), encoding='utf-8') as f:
+            return f.read()
+
+    def test_artwork_is_paths_only_in_the_flat_view_colours(self):
+        import xml.etree.ElementTree as ET
+        for name in ('logo.svg', 'logo-small.svg'):
+            root = ET.fromstring(self.read(name))
+            tags = {el.tag.split('}')[-1] for el in root.iter()}
+            self.assertEqual(tags, {'svg', 'g', 'path'}, name)   # no text, no font, no image
+            background = next(el for el in root.iter() if el.get('id') == 'background')
+            self.assertEqual(background.get('fill').upper(), '#DFF0FF', name)
+            glyph = next(el for el in root.iter() if el.tag.endswith('}g'))
+            self.assertEqual(glyph.get('stroke').upper(), '#4A8CC8', name)
+
+    def test_both_ids_the_transcribing_badge_relies_on_survive(self):
+        import xml.etree.ElementTree as ET
+        root = ET.fromstring(self.read('logo.svg'))
+        ids = {el.get('id') for el in root.iter()}
+        self.assertTrue({'background', 'glyph'} <= ids)
+
+    def test_the_badge_still_gets_the_bare_glyph(self):
+        import icons
+        svg = icons._logo_glyph_svg()
+        self.assertNotIn(b'id="background"', svg)
+        pm = icons.engraved_logo_pixmap(48, 1.0, '#a9a9a9', '#ffffff')
+        self.assertFalse(pm.isNull())
+        self.assertAlmostEqual(pm.width() / (pm.height() - 1), 120 / 206, delta=0.03)
+
+    def test_licence_notice_names_the_author_and_apache_2_0(self):
+        notice = self.read('LICENSE')
+        self.assertIn('Copyright 2026 Iblis Lin', notice)
+        self.assertIn('Apache License, Version 2.0', notice)
 
 
 def alpha_distance_rgb(a, b):
@@ -138,27 +303,6 @@ def alpha_distance_rgb(a, b):
     w, h = a.width(), a.height()
     return sum(abs(a.pixelColor(x, y).red() - b.pixelColor(x, y).red())
                for x in range(w) for y in range(h)) / (w * h)
-
-
-class LogoSources(unittest.TestCase):
-    def read(self, name):
-        with open(os.path.join(LOGO, name), encoding='utf-8') as f:
-            return f.read()
-
-    def test_artwork_is_paths_only_on_the_primary_blue(self):
-        import xml.etree.ElementTree as ET
-        from semantic_qt.tokens import PRIMARY
-        for name in ('logo.svg', 'logo-small.svg'):
-            root = ET.fromstring(self.read(name))
-            tags = {el.tag.split('}')[-1] for el in root.iter()}
-            self.assertEqual(tags, {'svg', 'g', 'path'}, name)   # no text, no font, no image
-            background = next(el for el in root.iter() if el.get('id') == 'background')
-            self.assertEqual(background.get('fill').upper(), PRIMARY.upper(), name)
-
-    def test_licence_notice_names_the_author_and_apache_2_0(self):
-        notice = self.read('LICENSE')
-        self.assertIn('Copyright 2026 Iblis Lin', notice)
-        self.assertIn('Apache License, Version 2.0', notice)
 
 
 if __name__ == '__main__':
