@@ -65,3 +65,9 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - red: characterization; PASSED on first run (`Ran 1 test … OK`) because A1's implementation already covers it. Mutation check: a `field_error` that rejects hotwords gives `AssertionError: Lists differ: [('model_options.common.hotwords', 'mutant')] != []`.
 - green: `Ran 587 tests in 49.003s / OK`
 - REFACTOR: skipped, no code changed. APPENDED: A8 (unquoted `flash_attn: off` is a YAML boolean; the strict Literal would reject it) and A9 (a bad value in a not-applicable setting: warning, value kept).
+
+## A3 — a config missing whole sections gets defaults for them
+- test: `A3MissingSections.test_a_config_without_whole_sections_gets_their_defaults` (expected sections written by hand from the YAML)
+- red: characterization; PASSED (`Ran 1 test … OK`) since defaults come from the models (G1). Mutation check: defaults reduced to one key gives `AssertionError: {} != {'auto_check': True, 'channel': 'stable'}`.
+- green: `Ran 588 tests in 50.911s / OK`
+- REFACTOR: skipped, no code changed.

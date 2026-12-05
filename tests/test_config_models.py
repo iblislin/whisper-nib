@@ -214,6 +214,20 @@ class A1LiveLinuxConfig(FacadeCase):
                 self.assertEqual((got, type(got)), (value, type(value)), path)
 
 
+class A3MissingSections(FacadeCase):
+    def test_a_config_without_whole_sections_gets_their_defaults(self):
+        cm = self.load({'misc': {'save_recordings': 5}})
+        self.assertEqual(cm.get_problems(), [])
+        # Hand-written from the rc.3 YAML.
+        self.assertEqual(cm.get_config_section('updates'), {'auto_check': True, 'channel': 'stable'})
+        self.assertEqual(cm.get_config_section('correction_popup'), {'hotkey': 'win+q'})
+        self.assertEqual(cm.get_config_section('model_options', 'whispercpp'), {
+            'server_path': None, 'model_path': None, 'vad_model_path': None, 'use_gpu': True,
+            'flash_attn': 'auto', 'threads': 4, 'suppress_nst': True, 'extra_args': None})
+        self.assertEqual(cm.get_config_value('misc', 'save_recordings'), 5)
+        self.assertIs(cm.get_config_value('misc', 'print_to_terminal'), True)
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))
