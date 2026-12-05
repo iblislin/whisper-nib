@@ -840,6 +840,23 @@ class PopupCase(unittest.TestCase):
         self.assertEqual([joiners[i] for i in (1, 2, 3, 5)], [['+'], [], ['+'], ['+']])
         self.assertNotIn('Ctrl', str(rows))     # no play/pause shortcut any more
 
+    def test_keycaps_use_the_theme_key_role(self):
+        # rc.4 wave E: no inline stylesheet per keycap; the app theme's `key` role draws them
+        # (Fomantic `ui basic label`), and the "+" uses `key-plus`.
+        self.popup.open_popup()
+        caps = [c for cell in self.popup.shortcuts._key_cells.values()
+                for c in cell.findChildren(cp.QLabel, 'keycap')]
+        self.assertGreater(len(caps), 5)
+        for cap in caps:
+            self.assertEqual(cap.property('semanticRole'), 'key')
+            self.assertEqual(cap.styleSheet(), '')
+        pluses = [w for cell in self.popup.shortcuts._key_cells.values()
+                  for w in cell.findChildren(cp.QLabel) if w.text() == '+']
+        self.assertTrue(pluses)
+        for plus in pluses:
+            self.assertEqual(plus.property('semanticRole'), 'key-plus')
+            self.assertEqual(plus.styleSheet(), '')
+
     def test_shortcut_table_shows_the_configured_hotkey(self):
         from utils import ConfigManager
         with mock.patch.object(ConfigManager, 'get_config_value', return_value='ctrl+alt+f9'):

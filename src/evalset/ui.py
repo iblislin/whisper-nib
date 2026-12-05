@@ -34,7 +34,9 @@ from PySide6.QtWidgets import (
 )
 
 from evalset import store
-from semantic_qt.tokens import px
+from semantic_qt.tokens import (
+    BODY_BACKGROUND, ERROR_TEXT, LABEL_TEXT, PAGE_BACKGROUND, TEXT, px,
+)
 
 # Same size as the correction popup (src/ui/correction_popup.py).
 FONT_POINT_SIZE = 13
@@ -52,8 +54,10 @@ POINTER_INSET_EM = 1.4
 
 BUCKET_LABELS = (('short', '短'), ('mid', '中'), ('long', '長'))
 BUCKET_RANGES = {'short': '短（3–10 秒）', 'mid': '中（10–30 秒）', 'long': '長（超過 30 秒）'}
-ERROR_STYLE = 'color: #c62828;'
-INFO_STYLE = 'color: #37474f;'
+# Theme tokens (rc.4 wave E; were Material #c62828 / #37474f): Semantic's form error text and
+# the secondary-text grey of a label.
+ERROR_STYLE = f'color: {ERROR_TEXT};'
+INFO_STYLE = f'color: {LABEL_TEXT};'
 
 
 class PlaybackError(RuntimeError):
@@ -156,9 +160,11 @@ class _EvalWindow(QWidget):
         self.setWindowFlags(Qt.Dialog)
         self.setWindowTitle(title)
         self.setObjectName('evalWindow')
+        # BODY_BACKGROUND behind white boxes, as in the correction popup (were #fafafa,
+        # #212121, #ffffff)
         self.setStyleSheet(
-            '#evalWindow { background: #fafafa; }'
-            'QLabel, QPlainTextEdit { color: #212121; background: #ffffff; }'
+            f'#evalWindow {{ background: {BODY_BACKGROUND}; }}'
+            f'QLabel, QPlainTextEdit {{ color: {TEXT}; background: {PAGE_BACKGROUND}; }}'
             'QLabel { background: transparent; }')
         font = QFont()
         font.setPointSize(FONT_POINT_SIZE)

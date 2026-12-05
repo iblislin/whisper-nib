@@ -61,8 +61,11 @@ hiddenimports = [
     'app_paths', 'selftest', 'whispercpp_backend', 'win_hotkey', 'win_job', 'updater',
     'update_ui', 'key_capture', 'sound_devices', 'whisper_languages', 'config_models',
     'pydantic', *_pc_hidden,
-    # src/ui has no __init__.py (namespace package)
-    'ui.base_window', 'ui.correction_popup', 'ui.main_window', 'ui.rec_indicator',
+    # the 「關於」 / 「診斷」 sections of the app window (rc.4 wave E)
+    'app_info', 'diagnostics',
+    # src/ui has no __init__.py (namespace package); rc.4 wave E: ui.app_window and
+    # ui.window_base replace the removed ui.main_window and ui.base_window
+    'ui.app_window', 'ui.window_base', 'ui.correction_popup', 'ui.rec_indicator',
     'ui.settings_window', 'ui.settings_widgets', 'ui.status_window', 'ui.theme',
     # the Semantic UI component package the settings window is built from
     'semantic_qt', 'semantic_qt.tokens', 'semantic_qt.stylesheet', 'semantic_qt.form',

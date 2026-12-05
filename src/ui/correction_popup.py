@@ -102,7 +102,7 @@ EDIT_LINES = 3
 # because the default label made the table too tall for a 720 px high screen) and the light
 # "+" between them (LIGHT_TEXT).
 from ui.theme import (  # noqa: E402
-    BODY_BACKGROUND, CELL_PADDING_EM, KEYCAP_FONT_EM, KEYCAP_PADDING_EM, LIGHT_TEXT,
+    BODY_BACKGROUND, CELL_PADDING_EM, KEYCAP_FONT_EM, KEYCAP_PADDING_EM, LIGHT_TEXT, ROLE,  # noqa: F401
     READONLY_BACKGROUND, READONLY_TEXT, TABLE_ROW_BORDER,
 )
 
@@ -543,17 +543,19 @@ class _ShortcutTable(QWidget):
         self._grid.addWidget(widget, row, column, Qt.AlignVCenter)
 
     def _keycap(self):
+        # The app theme's `key` role (semantic_qt stylesheet: Fomantic `ui basic label`, the
+        # keycap font and padding, the button's darker bottom edge); rc.4 wave E replaced the
+        # inline stylesheet each keycap carried.
         cap = QLabel()
         cap.setObjectName('keycap')
+        cap.setProperty(ROLE, 'key')
         size = theme.px(KEYCAP_FONT_EM, self._base_px)
-        v, h = (theme.px(e, size) for e in KEYCAP_PADDING_EM)
-        cap.setStyleSheet(
-            f'QLabel {{ background: {theme.PAGE_BACKGROUND}; color: {theme.TEXT};'
-            f' border: 1px solid {theme.BORDER}; border-radius: {theme.RADIUS_PX}px;'
-            f' font-weight: bold; font-size: {size}px; padding: 0px {h}px; }}')
+        v = theme.px(KEYCAP_PADDING_EM[0], size)
         cap.setAlignment(Qt.AlignCenter)
         # `line-height: 1`: the box is the font size plus the padding, not the font's (taller)
-        # line spacing, which a QLabel would otherwise use.
+        # line spacing, which a QLabel would otherwise use. Same total height as before the
+        # role (so the popup still fits a 150 % 1080p screen); the role's thicker bottom edge
+        # takes one pixel of the text box, which the glyphs do not need (checked in a grab).
         cap.setFixedHeight(size + 2 * v + 2)
         return cap, size
 
@@ -577,7 +579,7 @@ class _ShortcutTable(QWidget):
             if n:
                 plus = QLabel('+')
                 plus.setFont(self._font)
-                plus.setStyleSheet(f'QLabel {{ color: {LIGHT_TEXT}; }}')
+                plus.setProperty(ROLE, 'key-plus')      # LIGHT_TEXT, from the app theme
                 layout.addWidget(plus)
             choices = key[1:] if isinstance(key, tuple) and key[0] == 'any' else (key,)
             for choice in choices:

@@ -100,6 +100,92 @@ class Staging(unittest.TestCase):
             self.assertEqual(f.read().strip(), 'q8_0')
 
 
+class Licences(unittest.TestCase):
+    """rc.4 wave E: build date, both licence texts and THIRD_PARTY_NOTICES in the install."""
+
+    def run_ci(self, *argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ci.main(list(argv))
+        return out.getvalue()
+
+    def test_build_info_carries_a_build_date(self):
+        import json
+        with tempfile.TemporaryDirectory() as t:
+            path = os.path.join(t, 'build-info.json')
+            self.run_ci('build-info', '--version', '0.2.0-rc.4', '--commit', 'abc', '--out', path,
+                        '--date', '2026-12-06')
+            with open(path, encoding='utf-8') as f:
+                self.assertEqual(json.load(f), {'version': '0.2.0-rc.4', 'commit': 'abc',
+                                                'build_date': '2026-12-06'})
+            self.run_ci('build-info', '--version', '0.2.0', '--commit', 'abc', '--out', path)
+            with open(path, encoding='utf-8') as f:
+                self.assertRegex(json.load(f)['build_date'], r'^\d{4}-\d{2}-\d{2}$')
+
+    def test_stage_installs_both_licences_and_the_notices(self):
+        with tempfile.TemporaryDirectory() as t:
+            write(os.path.join(t, 'app', 'WhisperWriter.exe'))
+            write(os.path.join(t, 'wcpp', 'whisper-server.exe'))
+            for name in ('ggml-breeze-turbo-r32-q8_0.bin', 'ggml-silero-v6.2.0.bin'):
+                write(os.path.join(t, 'models', name))
+            write(os.path.join(t, 'NOTICES.txt'), b'third party')
+            out = os.path.join(t, 'stage')
+            self.run_ci('stage', '--app', os.path.join(t, 'app'), '--whispercpp', os.path.join(t, 'wcpp'),
+                        '--models', os.path.join(t, 'models'), '--variant', 'q8_0', '--out', out,
+                        '--notices', os.path.join(t, 'NOTICES.txt'))
+            ldir = os.path.join(out, 'licenses')
+            self.assertEqual(sorted(os.listdir(ldir)), [
+                'THIRD_PARTY_NOTICES.txt', 'WhisperWriter-LICENSE-APACHE.txt',
+                'WhisperWriter-LICENSE.txt'])
+
+    def test_notices_fails_for_a_package_that_is_not_installed(self):
+        with tempfile.TemporaryDirectory() as t:
+            lock = os.path.join(t, 'requirements.txt')
+            write(lock, b'six==1.17.0 \\\n    --hash=sha256:a\nnot-a-real-package-x==1.0 \\\n')
+            wlic = os.path.join(t, 'LICENSE')
+            write(wlic, b'MIT License whisper.cpp')
+            with self.assertRaises(SystemExit):
+                self.run_ci('notices', '--requirements', lock, '--whispercpp-licence', wlic,
+                            '--whispercpp-version', 'v1.9.6', '--out', os.path.join(t, 'N.txt'))
+            self.assertFalse(os.path.exists(os.path.join(t, 'N.txt')))
+
+    def test_notices_written_for_installed_packages(self):
+        # control on the real venv: six and pydantic are installed here
+        import importlib.metadata as md
+        versions = {n: md.version(n) for n in ('six', 'pydantic')}
+        with tempfile.TemporaryDirectory() as t:
+            lock = os.path.join(t, 'requirements.txt')
+            write(lock, ''.join(f'{n}=={v} \\\n    --hash=sha256:a\n' for n, v in versions.items()).encode())
+            wlic = os.path.join(t, 'LICENSE')
+            write(wlic, b'MIT License whisper.cpp text')
+            out = os.path.join(t, 'N.txt')
+            self.run_ci('notices', '--requirements', lock, '--whispercpp-licence', wlic,
+                        '--whispercpp-version', 'v1.9.6', '--out', out)
+            with open(out, encoding='utf-8') as f:
+                text = f.read()
+        for n, v in versions.items():
+            self.assertIn(f'{n} {v}', text)
+        self.assertIn('MIT License whisper.cpp text', text)
+        self.assertIn('Phosphor Icons', text)
+
+    def test_spec_imports_the_one_window_modules(self):
+        with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'), encoding='utf-8') as f:
+            spec = f.read()
+        for name in ("'ui.app_window'", "'ui.window_base'", "'app_info'", "'diagnostics'"):
+            self.assertTrue(name in spec, f'{name} missing from the spec')
+        for gone in ("'ui.main_window'", "'ui.base_window'"):
+            self.assertFalse(gone in spec, f'{gone} is still in the spec')
+
+    def test_workflow_generates_and_stages_the_notices(self):
+        with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
+            wf = f.read()
+        self.assertTrue('ci.py notices' in wf, 'the workflow runs `ci.py notices`')
+        self.assertEqual(wf.count('--notices build/cfg/THIRD_PARTY_NOTICES.txt'), 2)  # q8_0 and f16
+        # generated after the hash-locked install and the whisper.cpp build, before staging
+        self.assertLess(wf.index('--require-hashes'), wf.index('ci.py notices'))
+        self.assertLess(wf.index('ci.py notices'), wf.index('ci.py stage'))
+
+
 class UpgradeCode(unittest.TestCase):
     def test_ci_queries_the_upgrade_code_the_msi_declares(self):
         import re

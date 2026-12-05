@@ -131,6 +131,17 @@ fomantic-ui-css 2.9.4 `dist/components/*.css` (message.css fetched for this wave
 | message | `MESSAGE_BACKGROUND`, `MESSAGE_TEXT`, `MESSAGE_BORDER`, `MESSAGE_PADDING_EM`, `MESSAGE_RADIUS_PX`, `MESSAGE_HEADER_FONT_EM`, `MESSAGE_HEADER_GAP_EM` | `#F8F8F9`, `rgba(0,0,0,.87)`, `1px rgba(34,36,38,.22)`, `1em 1.5em`, 4 px, `1.14285714em` bold, `.25em` | `message.css .ui.message` (its inset box-shadow drawn as a border), `.header:not(.ui)`, `.header + p` |
 | message variants | `MESSAGE_VARIANTS`, `MESSAGE_HEADER_TEXT` | info `#F8FFFF`/`#276F86`/`#A9D5DE` (header `#0E566C`); warning `#FFFAF3`/`#573A08`/`#C9BA9B` (`#794B02`); positive `#FCFFF5`/`#2C662D`/`#A3C293` (`#1A531B`) | `.ui.info.message`, `.ui.warning.message`, `.ui.positive.message` and their `.header` |
 
+### rc.4 wave E additions
+
+| Component | Token(s) | Value | Source |
+|---|---|---|---|
+| frameless window (status window) | `SEGMENT_PADDING_EM` (+ `PAGE_BACKGROUND`, `BORDER_SEGMENT`, `RADIUS_PX`) | `1em`; white, `1px #D4D4D5`, 4 px at 14 px (scaled) | `segment.css .ui.segment`; replaces the upstream base window's own radius / alpha / padding (`src/ui/window_base.py`, written anew) |
+| status header dot | `EMPTY_CIRCLE_EM` (+ `GREEN` / `GREY`) | `.5em` | `label.css .ui.empty.circular.label` (`@emptyCircleSize`); green while listening, grey while paused; painted, not a ● glyph |
+| eval tool | `BODY_BACKGROUND`, `TEXT`, `PAGE_BACKGROUND`, `ERROR_TEXT`, `LABEL_TEXT` | — | `src/evalset/ui.py` (were `#fafafa`, `#212121`, `#ffffff`, `#c62828`, `#37474f`) |
+
+The correction popup's keycaps now carry the `key` / `key-plus` QSS roles instead of an inline
+stylesheet each (same total height, so the popup still fits a 150 % 1080p screen).
+
 ## HiDPI (rc.4)
 
 - Every widget length is em/rem of the base font (`semantic_qt.tokens.px`, `ui.base_window.em`);
@@ -205,14 +216,14 @@ fomantic-ui-css 2.9.4 `dist/components/*.css` (message.css fetched for this wave
 
 - A button opts into a variant with `theme.mark(button, theme.PRIMARY_VARIANT)` (or
   `SECONDARY_VARIANT`, `ICON_VARIANT`); an unmarked button is Semantic's grey default.
-  Currently primary: settings **Save**, main window **Start**, the updater's **Yes**;
-  secondary: main window **Settings**.
-- Widgets that set their own stylesheet (the frameless windows' close button, the REC badge,
-  the correction popup's frame) still win where their rules conflict with the theme.
+  Currently primary: settings **Save**, the updater's **更新**, the primary action of every
+  `Modal` (「繼續編輯」 in the discard question, so Enter keeps the edits). The main window
+  and its **Start** are gone since rc.4 wave E (one window; the listener runs from launch).
+- Widgets that set their own stylesheet (the REC badge, the correction popup's frame) still
+  win where their rules conflict with the theme.
 - `tests/test_theme_coverage.py` checks every QWidget class named in `src/` and every widget
-  in each window's live tree against the stylesheet; `QFileDialog` is native on purpose,
-  `QMessageBox` and `QProgressDialog` are listed until wave E moves them to `Modal` /
-  `Progress`.
+  in each window's live tree against the stylesheet; `QFileDialog` is native on purpose.
+  Since wave E no QMessageBox / QProgressDialog is left (`Modal`, `Progress` in a `Modal`).
 - Settings window size: it starts at 700x820 or wider, up to the screen, until every tab
   title fits without scroll arrows (968 px wide on the offscreen test font), and is capped
   by `QScreen.availableGeometry()` as before. `tests/test_theme.py` checks that it fits a

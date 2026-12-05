@@ -1,0 +1,169 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+diagnostics: what the 「診斷」 section shows and copies (rc.4 wave E).
+
+SECRETS: these tests put sentinel values into fake environments and (once) into the real
+os.environ. Never assert on an environment mapping with assertIn / assertNotIn / assertEqual:
+their failure message formats the whole mapping, and the real process environment holds real
+secrets (it happened in wave D). Use assertFalse(x in y, '<fixed message>') on the TEXT only.
+
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_diagnostics
+"""
+import os
+import sys
+import unittest
+from unittest import mock
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+
+import diagnostics as dg  # noqa: E402
+from config_models import Environment  # noqa: E402
+
+SENTINEL = 'sk-SENTINEL-7f3a9c-do-not-print'
+OUTSIDER = 'OUTSIDER-VALUE-91b2'
+
+
+def config(**misc):
+    return {'misc': {'recordings_dir': None, 'log_dir': None, **misc},
+            'model_options': {'use_api': False, 'api': {'api_key': None},
+                              'local': {'backend': 'whispercpp'},
+                              'whispercpp': {'extra_args': []}},
+            'recording_options': {'activation_key': 'ctrl+shift+space', 'sound_device': None,
+                                  'input_backend': 'auto'},
+            'correction_popup': {'hotkey': 'win+q'}}
+
+
+def environ(**extra):
+    base = {'OPENAI_API_KEY': SENTINEL, 'LANG': 'zh_TW.UTF-8', 'LC_TIME': 'C',
+            'QT_SCALE_FACTOR': '1.5', 'WW_UNLISTED_TOKEN': OUTSIDER, 'HOME': '/home/someone'}
+    base.update(extra)
+    return base
+
+
+RUNTIME = {'key_listener_backend': 'PynputBackend', 'activation_keys': 'ctrl+shift+space',
+           'correction_hotkey': 'ctrl+alt+q', 'input_devices': ['Mic A', 'Mic B'],
+           'default_input': 'Mic A', 'gpu': 'NVIDIA GeForce (vendor nvidia)'}
+
+
+def sections(env=None, cfg=None, runtime=RUNTIME):
+    return dg.collect(cfg or config(), env if env is not None else environ(),
+                      Environment('linux', frozenset({'ydotool'})), runtime, frozen=False)
+
+
+def rows(secs, title):
+    return dict(next(r for t, r in secs if t == title))
+
+
+class Redaction(unittest.TestCase):
+    def test_secret_shown_as_length_only(self):
+        env_rows = rows(sections(), dg.ENV_SECTION)
+        self.assertEqual(env_rows['OPENAI_API_KEY'], f'已設定（長度 {len(SENTINEL)}）')
+        text = dg.as_text(sections())
+        self.assertFalse(SENTINEL in text, 'the secret value reached the diagnostics text')
+
+    def test_unset_secret_and_unset_plain(self):
+        env_rows = rows(sections(env={}), dg.ENV_SECTION)
+        self.assertEqual(env_rows['OPENAI_API_KEY'], '未設定')
+        self.assertEqual(env_rows['WHISPER_RECORDINGS_DIR'], '未設定')
+
+    def test_secret_like_names_are_redacted_by_rule(self):
+        self.assertTrue(dg.is_secret('OPENAI_API_KEY'))
+        self.assertTrue(dg.is_secret('SOME_TOKEN'))
+        self.assertTrue(dg.is_secret('DB_PASSWORD'))
+        self.assertFalse(dg.is_secret('LANG'))
+
+    def test_only_allow_listed_variables_appear(self):
+        text = dg.as_text(sections())
+        self.assertFalse(OUTSIDER in text, 'a variable outside the allow-list was shown')
+        self.assertFalse('WW_UNLISTED_TOKEN' in text, 'a variable outside the allow-list was named')
+        self.assertFalse('/home/someone' in text, 'HOME is not on the allow-list')
+        env_rows = rows(sections(), dg.ENV_SECTION)
+        self.assertEqual(env_rows['LANG'], 'zh_TW.UTF-8')
+        self.assertEqual(env_rows['LC_TIME'], 'C')          # LC_* by prefix
+        self.assertEqual(env_rows['QT_SCALE_FACTOR'], '1.5')
+
+    def test_config_api_key_is_redacted_too(self):
+        cfg = config()
+        cfg['model_options']['api']['api_key'] = SENTINEL
+        text = dg.as_text(sections(env={}, cfg=cfg))
+        self.assertFalse(SENTINEL in text, 'the config api key value reached the text')
+
+
+class Precedence(unittest.TestCase):
+    def test_recordings_dir_env_over_config_over_default(self):
+        secs = sections(env=environ(WHISPER_RECORDINGS_DIR='/env/rec'),
+                        cfg=config(recordings_dir='/cfg/rec'))
+        value, source = dg.precedence(secs, '錄音資料夾')
+        self.assertEqual((value, source), ('/env/rec', '環境變數 WHISPER_RECORDINGS_DIR'))
+        value, source = dg.precedence(sections(cfg=config(recordings_dir='/cfg/rec')), '錄音資料夾')
+        self.assertEqual((value, source), ('/cfg/rec', '設定檔 misc.recordings_dir'))
+        _value, source = dg.precedence(sections(), '錄音資料夾')
+        self.assertEqual(source, '預設')
+
+    def test_log_dir_config_or_default(self):
+        self.assertEqual(dg.precedence(sections(cfg=config(log_dir='/cfg/logs')), 'log 資料夾'),
+                         ('/cfg/logs', '設定檔 misc.log_dir'))
+        self.assertEqual(dg.precedence(sections(env={}), 'log 資料夾')[1], '預設')
+
+    def test_api_key_source_without_value(self):
+        value, source = dg.precedence(sections(), 'API key')
+        self.assertEqual((value, source), (f'已設定（長度 {len(SENTINEL)}）', '環境變數 OPENAI_API_KEY'))
+        cfg = config()
+        cfg['model_options']['api']['api_key'] = 'abc'
+        self.assertEqual(dg.precedence(sections(env={}, cfg=cfg), 'API key'),
+                         ('已設定（長度 3）', '設定檔 model_options.api.api_key'))
+        self.assertEqual(dg.precedence(sections(env={}), 'API key'), ('未設定', '—'))
+
+    def test_gpu_device_extra_args_over_env_over_default(self):
+        cfg = config()
+        cfg['model_options']['whispercpp']['extra_args'] = ['-dev', '2']
+        self.assertEqual(dg.precedence(sections(env=environ(WHISPER_ARG_DEVICE='1'), cfg=cfg),
+                                       'whisper.cpp GPU 編號'),
+                         ('2', '設定檔 model_options.whispercpp.extra_args'))
+        self.assertEqual(dg.precedence(sections(env=environ(WHISPER_ARG_DEVICE='1')),
+                                       'whisper.cpp GPU 編號'),
+                         ('1', '環境變數 WHISPER_ARG_DEVICE'))
+        self.assertEqual(dg.precedence(sections(env={}), 'whisper.cpp GPU 編號'), ('0', '預設'))
+
+
+class OtherSections(unittest.TestCase):
+    def test_paths(self):
+        paths = rows(sections(), dg.PATHS_SECTION)
+        for key in ('設定檔', 'log 資料夾', '錄音資料夾', '程式資源（bundle）'):
+            self.assertTrue(paths[key], key)
+
+    def test_environment_and_runtime(self):
+        env = rows(sections(), dg.ENVIRONMENT_SECTION)
+        self.assertEqual(env['平台'], 'linux')
+        self.assertIn('ydotool', env['偵測到的功能'])
+        self.assertEqual(env['鍵盤監聽後端'], 'PynputBackend')
+        self.assertEqual(env['錄音快捷鍵'], 'ctrl+shift+space')
+        self.assertEqual(env['修正視窗快捷鍵（已註冊）'], 'ctrl+alt+q')
+        self.assertIn('Mic B', env['錄音裝置'])
+        self.assertEqual(env['GPU'], 'NVIDIA GeForce (vendor nvidia)')
+
+    def test_runtime_missing_says_unknown(self):
+        env = rows(sections(runtime={}), dg.ENVIRONMENT_SECTION)
+        self.assertEqual(env['鍵盤監聽後端'], '未知')
+
+    def test_text_has_every_section(self):
+        text = dg.as_text(sections())
+        for title in (dg.PRECEDENCE_SECTION, dg.ENV_SECTION, dg.PATHS_SECTION, dg.ENVIRONMENT_SECTION):
+            self.assertIn(f'[{title}]', text)
+
+
+class RealProcessSentinel(unittest.TestCase):
+    """The live collector over the real os.environ with a sentinel secret set."""
+
+    def test_sentinel_in_the_real_environment_never_reaches_the_text(self):
+        with mock.patch.dict(os.environ, {'OPENAI_API_KEY': SENTINEL, 'WW_UNLISTED_TOKEN': OUTSIDER}):
+            text = dg.as_text(dg.collect_current(config(), RUNTIME))
+        self.assertFalse(SENTINEL in text, 'the sentinel secret reached the diagnostics text')
+        self.assertFalse(OUTSIDER in text, 'an unlisted variable reached the diagnostics text')
+        self.assertTrue(f'已設定（長度 {len(SENTINEL)}）' in text, 'control: the key row is there')
+
+
+if __name__ == '__main__':
+    unittest.main()

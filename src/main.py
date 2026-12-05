@@ -41,14 +41,13 @@ if os.name == 'nt':
 from PySide6.QtCore import QObject, QProcess, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QIcon
 from PySide6.QtNetwork import QLocalServer
-from PySide6.QtWidgets import QApplication, QSystemTrayIcon, QMenu, QMessageBox
+from PySide6.QtWidgets import QApplication, QSystemTrayIcon, QMenu
 
 from correction_ipc import ipc_name
 from correction_paste import paste_correction
 from key_listener import KeyListener
 from result_thread import ResultThread
-from ui.main_window import MainWindow
-from ui.settings_window import SettingsWindow
+from ui.app_window import AppWindow
 from ui.status_window import StatusWindow
 from ui.rec_indicator import RecIndicator
 from ui.correction_popup import CorrectionPopup
@@ -63,17 +62,20 @@ import app_paths
 TRAY_HINT_TITLE = 'WhisperWriter'
 OPEN_LOGS_LABEL = '開啟記錄資料夾'
 TRAY_HINT_MESSAGE = 'WhisperWriter 仍在系統匣執行，從系統匣選單選 Exit 結束'
+# A launch with a config file starts in the tray (rc.4 wave E); this says so, once.
+LAUNCH_HINT_MESSAGE = ('WhisperWriter 已在系統匣執行，按錄音快捷鍵就能口述。'
+                       '雙擊系統匣圖示或選「設定」開啟視窗，選 Exit 結束。')
+SETTINGS_LABEL = '設定'
+NO_UPDATER_REASON = 'not a frozen build'
 
 
 def keep_running_without_windows(app):
     """
     Closing a window must never end the application; only the tray menu's Exit does.
 
-    Qt's default quits when the last visible window closes. After Start the main window is
-    hidden, so closing the settings window (the only one left) used to take the whole app
-    down -- and, with that window frameless and without a title bar, a colleague on Windows
-    found no way to dismiss it that did not. (correction_popup.py sets WA_QuitOnClose False
-    for the same reason; this is the application-wide form.)
+    Qt's default quits when the last visible window closes, and the app window is often the
+    only one, so closing it would take the whole app down. (correction_popup.py sets
+    WA_QuitOnClose False for the same reason; this is the application-wide form.)
     """
     app.setQuitOnLastWindowClosed(False)
 
@@ -85,9 +87,12 @@ class WhisperWriterApp(QObject):
     # thread; a queued signal brings the tray notification back to the GUI thread.
     backendNotice = Signal(str, str)
 
-    def __init__(self):
+    def __init__(self, config_seeded=False):
         """
-        Initialize the application, opening settings window if no configuration file is found.
+        Start everything at launch (rc.4 wave E: one window, no Start). The first run (no
+        configuration file yet, or -- frozen build -- one just written from the bundled
+        defaults, `config_seeded`) opens the window; a later launch stays in the tray and
+        says so once.
         """
         super().__init__()
         self.app = QApplication(sys.argv)
@@ -97,21 +102,32 @@ class WhisperWriterApp(QObject):
         self.app.setWindowIcon(QIcon(os.path.join('assets', 'ww-logo.png')))
 
         ConfigManager.initialize()   # also hands the configured folders to app_paths
+        first_run = config_seeded or not ConfigManager.config_file_exists()
 
-        self.settings_window = SettingsWindow()
-        self.settings_window.settings_closed.connect(self.on_settings_closed)
-        self.settings_window.settings_saved.connect(self.restart_app)
+        # The one window: settings, a status header, 「關於」 and 「診斷」 (ui/app_window.py).
+        # The attribute keeps its old name: the hotkey and key-capture wiring use it.
+        self.settings_window = AppWindow()
+        self.connect_window()
+        self.initialize_components()
 
-        if ConfigManager.config_file_exists():
-            self.initialize_components()
+        if first_run:
+            print('No configuration file found: opening the window (defaults are in use).')
+            self.show_window()
         else:
-            print('No valid configuration file found. Opening settings window...')
-            self.settings_window.show()
+            self._tray_hint_shown = True    # the one notice of this session
+            self.notify(TRAY_HINT_TITLE, LAUNCH_HINT_MESSAGE)
+
+    def connect_window(self):
+        window = self.settings_window
+        window.settings_closed.connect(self.on_window_closed)
+        window.settings_saved.connect(self.restart_app)
+        window.pauseToggled.connect(self.set_paused)
 
     def initialize_components(self):
         """
         Initialize the components of the application.
         """
+        self.paused = False
         self.input_simulator = InputSimulator()
 
         # Set before the key listener is wired up: create_local_model() below takes
@@ -136,11 +152,9 @@ class WhisperWriterApp(QObject):
         model_options = ConfigManager.get_config_section('model_options')
         model_path = model_options.get('local', {}).get('model_path')
         self.local_model = create_local_model() if not model_options.get('use_api') else None
-
-        self.main_window = MainWindow()
-        self.main_window.openSettings.connect(self.settings_window.bring_to_front)
-        self.main_window.startListening.connect(self.key_listener.start)
-        self.main_window.closedToTray.connect(self.on_main_window_closed)
+        # The listener runs from launch (rc.4: there is no Start any more). After the model is
+        # loaded, because an activation needs it; key capture in the window works from here on.
+        self.key_listener.start()
 
         if not ConfigManager.get_config_value('misc', 'hide_status_window'):
             self.status_window = StatusWindow()
@@ -163,7 +177,51 @@ class WhisperWriterApp(QObject):
         # After the tray icon: a hotkey fallback is announced as a tray notification.
         if sys.platform == 'win32':
             self.setup_correction_hotkey()
-        self.main_window.show()
+        self.attach_window()
+
+    def attach_window(self):
+        """Hand the window what its 「關於」 and 「診斷」 sections show and do."""
+        window = self.settings_window
+        window.set_runtime_provider(self.runtime_facts)
+        window.set_log_folder_opener(self.open_log_folder)
+        controller = getattr(self, 'update_controller', None)
+        if controller is not None:
+            window.set_update_check(lambda: controller.check(manual=True), '')
+        else:
+            window.set_update_check(None, getattr(self, 'update_reason', '') or NO_UPDATER_REASON)
+
+    def runtime_facts(self):
+        """What 「診斷」 shows about this run (diagnostics.environment_rows); never secrets."""
+        import sound_devices
+        backend = getattr(getattr(self, 'key_listener', None), 'active_backend', None)
+        devices, default = sound_devices.list_input_devices()
+        controller = getattr(self, 'hotkey_controller', None)
+        model = getattr(self, 'local_model', None)
+        gpu = None
+        if getattr(model, 'device_name', None) or getattr(model, 'vendor', None):
+            gpu = f'{model.device_name or "?"} (vendor {model.vendor or "?"})'
+        options = ConfigManager.get_config_section('model_options')
+        return {
+            'key_listener_backend': type(backend).__name__ if backend is not None else None,
+            'activation_keys': ConfigManager.get_config_value('recording_options', 'activation_key'),
+            'correction_hotkey': getattr(controller, 'registered', None),
+            'input_devices': devices,
+            'default_input': default,
+            'gpu': gpu,
+            'mode': 'API' if options.get('use_api') else f"本機（{options.get('local', {}).get('backend')}）",
+        }
+
+    def set_paused(self, paused):
+        """Pause / resume dictation: while paused an activation is ignored. The listener
+        keeps running, so key capture in the window and the paste tracker still work."""
+        self.paused = bool(paused)
+        ConfigManager.console_print('Paused: activations are ignored.' if self.paused
+                                    else 'Resumed: listening for the activation key.')
+        window = getattr(self, 'settings_window', None)
+        if window is not None:
+            window.set_paused(self.paused)
+        if getattr(self, 'tray_icon', None) is not None:
+            self.tray_icon.setToolTip('WhisperWriter — paused' if self.paused else 'WhisperWriter — idle')
 
     def attach_key_capture(self):
         """
@@ -204,6 +262,7 @@ class WhisperWriterApp(QObject):
         # The channel is read once per run; saving the settings restarts the app.
         upd, reason = updater.from_environment(
             channel=ConfigManager.get_config_value('updates', 'channel'))
+        self.update_reason = reason
         self.update_controller = UpdateController(
             self.notify, self.exit_app,
             auto_check=ConfigManager.get_config_value('updates', 'auto_check') is not False,
@@ -228,20 +287,19 @@ class WhisperWriterApp(QObject):
         if not QDesktopServices.openUrl(QUrl.fromLocalFile(path)):
             self.notify(OPEN_LOGS_LABEL, f'無法開啟 {path}')
 
-    def on_main_window_closed(self):
-        """The main window's close button hides it; say once per session where the app went."""
+    def on_window_closed(self):
+        """Closing the window hides it to the tray; say once per session where the app went
+        (a launch into the tray has already said it)."""
         if not self._tray_hint_shown:
             self._tray_hint_shown = True
             self.notify(TRAY_HINT_TITLE, TRAY_HINT_MESSAGE)
 
-    def show_main_window(self):
-        self.main_window.show()
-        self.main_window.raise_()
-        self.main_window.activateWindow()
+    def show_window(self):
+        self.settings_window.bring_to_front()
 
     def on_tray_activated(self, reason):
         if reason == QSystemTrayIcon.DoubleClick:
-            self.show_main_window()
+            self.show_window()
 
     def notify(self, title, message):
         """A tray balloon / Windows toast; also logged, since a toast can be missed."""
@@ -375,17 +433,15 @@ class WhisperWriterApp(QObject):
 
         tray_menu = QMenu()
 
-        show_action = QAction('WhisperWriter Main Menu', self.app)
-        show_action.triggered.connect(self.show_main_window)
-        tray_menu.addAction(show_action)
+        # rc.4: the one window (settings + status + 關於 + 診斷) replaces the main window
+        # and its separate 'Open Settings' item.
+        settings_action = QAction(SETTINGS_LABEL, self.app)
+        settings_action.triggered.connect(self.show_window)
+        tray_menu.addAction(settings_action)
 
         correct_action = QAction('Correct recent dictation…', self.app)
         correct_action.triggered.connect(self.open_correction_popup_from_tray)
         tray_menu.addAction(correct_action)
-
-        settings_action = QAction('Open Settings', self.app)
-        settings_action.triggered.connect(self.settings_window.bring_to_front)
-        tray_menu.addAction(settings_action)
 
         # (rc.4: freeing Win+Q moved to Settings → Correction popup.)
         open_logs_action = QAction(OPEN_LOGS_LABEL, self.app)
@@ -453,22 +509,13 @@ class WhisperWriterApp(QObject):
         args = sys.argv[1:] if getattr(sys, 'frozen', False) else sys.argv
         QProcess.startDetached(sys.executable, args)
 
-    def on_settings_closed(self):
-        """
-        If settings is closed without saving on first run, initialize the components with default values.
-        """
-        if not ConfigManager.config_file_exists():
-            QMessageBox.information(
-                self.settings_window,
-                'Using Default Values',
-                'Settings closed without saving. Default values are being used.'
-            )
-            self.initialize_components()
-
     def on_activation(self):
         """
         Called when the activation key combination is pressed.
         """
+        if getattr(self, 'paused', False):
+            ConfigManager.console_print('Paused: ignored an activation.')
+            return
         # Grace window: the foot pedal's switch bounces and sometimes fires twice, which in
         # press_to_toggle started a recording and stopped it again at once (user, 2026-10-23).
         # Any activation within ACTIVATION_GRACE_S of the last accepted one is ignored.
@@ -559,7 +606,7 @@ if __name__ == '__main__':
     import app_paths
     # Frozen Windows build: per-user config under %APPDATA%, log file, cwd = bundle dir.
     # A no-op when run from the source tree.
-    app_paths.prepare_frozen_environment()
+    frozen_paths = app_paths.prepare_frozen_environment()
     if '--selftest' in sys.argv:
         # Headless check of config + backend + post-processing, used by CI (no GUI).
         import selftest
@@ -568,5 +615,6 @@ if __name__ == '__main__':
         # CI dry run of the updater with the build's own token: lists releases, never downloads.
         import updater
         sys.exit(updater.cli_main(sys.argv[1:]))
-    app = WhisperWriterApp()
+    # A config seeded from the bundled defaults just now = the MSI's first run: open the window.
+    app = WhisperWriterApp(config_seeded=bool(frozen_paths and frozen_paths.get('seeded')))
     app.run()

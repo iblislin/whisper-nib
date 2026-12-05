@@ -52,8 +52,8 @@ REPLACED = {'QDialog': {'semantic_qt/modal.py'}}
 # Still unstyled, each with the wave that removes it. The test fails when an entry is no
 # longer used, so the list cannot go stale.
 PENDING = {
-    'QMessageBox': 'rc.4 wave 3 (E): the call sites move to semantic_qt.Modal',
-    'QProgressDialog': 'rc.4 wave 3 (E): the updater download uses semantic_qt.Progress in a Modal',
+    # (empty since rc.4 wave E: QMessageBox call sites use semantic_qt.Modal, the updater
+    # download a semantic_qt.Progress inside a Modal)
 }
 
 
@@ -254,15 +254,23 @@ class Live(unittest.TestCase):
         import semantic_qt as sq
         import ui.correction_popup as cp
         from evalset import ui as eval_ui
-        from ui.main_window import MainWindow
+        import update_ui
+        from ui.app_window import AppWindow
         from ui.settings_window import SettingsWindow
         from ui.status_window import StatusWindow
         rec_dir = tempfile.mkdtemp(prefix='ww-coverage-')
         script = os.path.join(rec_dir, 'script.txt')
         with open(script, 'w', encoding='utf-8') as f:
             f.write('一句測試用的句子\n')
+        # rc.4 wave E: the one window (settings + header + 關於 + 診斷) and the updater's
+        # download dialog
+        app_window = AppWindow()
+        app_window.diagnostics_page.refresh()
+        download = update_ui.DownloadModal('WhisperWriter-zhTW-0.2.0-q8_0.msi')
+        download.progress.set_bytes(10, 100)
         windows = {
-            'settings': SettingsWindow(), 'main': MainWindow(), 'status': StatusWindow(),
+            'settings': SettingsWindow(), 'app window': app_window, 'status': StatusWindow(),
+            'update download': download,
             'correction popup': cp.CorrectionPopup(),
             'eval listen': eval_ui.ListenWindow(rec_dir),
             'eval read': eval_ui.ReadWindow(rec_dir, script),

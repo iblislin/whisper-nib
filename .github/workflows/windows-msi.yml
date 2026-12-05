@@ -143,6 +143,16 @@ jobs:
           python -m pip install --require-hashes --no-deps -r packaging/windows/requirements.txt
           python -m pip check
 
+      # GPL-3.0 §5(d) notices for the 「關於」 section: every locked package with its licence and
+      # full text from its own metadata, plus whisper.cpp, icons, theme values, models. Fails
+      # when a locked package has no licence text (packaging/windows/notices.py). Staged into
+      # <install>\licenses\ with both licences of the app itself.
+      - name: Third-party notices
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          New-Item -ItemType Directory -Force build/cfg | Out-Null
+          python packaging/windows/ci.py notices --requirements packaging/windows/requirements.txt --whispercpp-licence wcpp-out/LICENSE --whispercpp-version $env:WHISPER_CPP_TAG --out build/cfg/THIRD_PARTY_NOTICES.txt
+
       # The read-only update token (docs/windows-msi.md, 應用程式內更新) goes into the bundle
       # as _internal\update-token. It is written outside the workspace, never echoed, and
       # deleted right after PyInstaller copied it; GitHub also masks it in the log.
@@ -188,7 +198,7 @@ jobs:
 
       # ---- q8_0: stage, smoke, MSI, install --------------------------------------------------
       - name: Stage q8_0
-        run: python packaging/windows/ci.py stage --app build/dist/WhisperWriter --whispercpp wcpp-out --models models --variant q8_0 --out build/stage
+        run: python packaging/windows/ci.py stage --app build/dist/WhisperWriter --whispercpp wcpp-out --models models --variant q8_0 --out build/stage --notices build/cfg/THIRD_PARTY_NOTICES.txt
 
       - name: Smoke - bundled whisper-server on the CPU
         run: python packaging/windows/ci.py smoke-server --server build/stage/whisper.cpp/whisper-server.exe --model build/stage/models/ggml-breeze-turbo-r32.bin --wav wcpp-out/samples/jfk.wav
@@ -298,7 +308,7 @@ jobs:
           MSI_VERSION: ${{ steps.v.outputs.msi_version }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          python packaging/windows/ci.py stage --app build/dist/WhisperWriter --whispercpp wcpp-out --models models --variant f16 --out build/stage
+          python packaging/windows/ci.py stage --app build/dist/WhisperWriter --whispercpp wcpp-out --models models --variant f16 --out build/stage --notices build/cfg/THIRD_PARTY_NOTICES.txt
           Remove-Item models/ggml-breeze-turbo-r32-f16.bin
           $msi = "out/WhisperWriter-zhTW-$env:VERSION-f16.msi"
           $icon = (Resolve-Path assets/ww-logo.ico).Path

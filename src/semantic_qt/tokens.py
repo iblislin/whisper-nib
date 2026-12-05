@@ -50,6 +50,7 @@ DISABLED_OPACITY = 0.5
 BORDER = 'rgba(34, 36, 38, 0.15)'
 BORDER_HOVER = 'rgba(34, 36, 38, 0.35)'
 BORDER_SEGMENT = '#D4D4D5'
+SEGMENT_PADDING_EM = 1.0                 # .ui.segment { padding: 1em 1em }
 FOCUS_INPUT = '#85B7D9'
 FOCUS_DROPDOWN = '#96C8DA'
 PLACEHOLDER_RGBA = (191, 191, 191, round(0.87 * 255))   # rgba(191, 191, 191, 0.87)
@@ -230,7 +231,8 @@ WAVE_BAR_PX = 2
 WAVE_GAP_PX = 1
 WAVE_PLAYHEAD_PX = 1
 # Recording indicator (a painted `ui label`):
-LABEL_ICON_GAP_EM = 0.75                 # label.css `.ui.label > .icon { margin: 0 .75em 0 0 }`
+EMPTY_CIRCLE_EM = 0.5                    # label.css `.ui.empty.circular.label` (@emptyCircleSize)
+LABEL_ICON_GAP_EM = 0.75                # label.css `.ui.label > .icon { margin: 0 .75em 0 0 }`
 ABSOLUTE_RADIUS_PX = 4                   # site.variables @absoluteBorderRadius, at the 14 px rem
 BADGE_MARGIN_EM = 12 / 14                # below the screen's top edge; ours (the old 12 px)
 # Transcribing: the logo glyph engraved in Semantic's @lightTextColor (= LIGHT_TEXT)

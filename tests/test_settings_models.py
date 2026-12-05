@@ -54,7 +54,7 @@ def save(w):
     """Press Save without touching .env, the real config file or a modal box."""
     with mock.patch.object(sw, 'set_key'), \
             mock.patch.object(ConfigManager, 'save_config') as save_config, \
-            mock.patch.object(sw.QMessageBox, 'information'):
+            mock.patch.object(sw.Modal, 'message'):     # rc.4 wave E: themed, was QMessageBox
         w.save_settings()
     return save_config
 

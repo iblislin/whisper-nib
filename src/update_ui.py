@@ -4,18 +4,48 @@
 The tray side of the in-app updater (updater.py): menu items, notifications, the
 confirmation dialog and the download progress. Nothing downloads until the user clicks
 「更新到 X.Y.Z…」 and confirms.
+
+Both dialogs are themed semantic_qt components (rc.4 wave E): the confirmation is a Modal, the
+download a Modal holding a Progress (「已下載 X / Y MB」, red with the reason on failure).
 """
 import threading
 
-from PySide6.QtCore import QObject, QTimer, Qt, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QMessageBox, QProgressDialog
 
 import updater
-from ui import theme
+from semantic_qt import Modal, Progress
+from semantic_qt.modal import ACCEPT, REJECT
 
 CHECK_LABEL = '檢查更新'
 DIALOG_TITLE = 'WhisperWriter 更新'
+
+
+def confirm_update(update, installed, parent=None):
+    """The themed 「要更新嗎？」 question; True when 「更新」 was chosen."""
+    modal = Modal(DIALOG_TITLE, confirm_text(update, installed), parent)
+    modal.add_action('取消', REJECT)
+    modal.add_action('更新', ACCEPT, primary=True)
+    try:
+        return modal.exec() == Modal.Accepted
+    finally:
+        modal.deleteLater()
+
+
+class DownloadModal(Modal):
+    """The download in progress: a Progress and 「取消」 (Esc too); on failure the bar turns
+    red with the reason and the only action is 「關閉」."""
+
+    def __init__(self, file_name, parent=None):
+        super().__init__(DIALOG_TITLE, f'下載 {file_name}…', parent)
+        self.setModal(False)          # the app keeps running while it downloads
+        self.progress = Progress()
+        self.content_layout.addWidget(self.progress)
+        self.cancel_button = self.add_action('取消', REJECT)
+
+    def show_error(self, reason):
+        self.progress.set_error(reason)
+        self.cancel_button.setText('關閉')
 
 
 def update_label(version):
@@ -55,7 +85,7 @@ class UpdateController(QObject):
         self.announced = set()       # versions already notified this run
         self.checking = False
         self.cancel_event = None
-        self.progress_dialog = None
+        self.progress_modal = None
         self.timer = None
         self.check_action = None
         self.update_action = None
@@ -143,26 +173,16 @@ class UpdateController(QObject):
         update = self.pending
         if update is None or self.cancel_event is not None:
             return
-        box = QMessageBox(QMessageBox.Question, DIALOG_TITLE,
-                          confirm_text(update, self.updater.installed),
-                          QMessageBox.Yes | QMessageBox.No)
-        box.setTextFormat(Qt.RichText)
-        box.setTextInteractionFlags(Qt.TextBrowserInteraction)
-        box.setDefaultButton(QMessageBox.No)
-        theme.mark(box.button(QMessageBox.Yes), theme.PRIMARY_VARIANT)
-        if box.exec() != QMessageBox.Yes:
+        if not confirm_update(update, self.updater.installed):
             print(f'updater: update to {update.version} declined')
             return
         print(f'updater: update to {update.version} confirmed')
         self.cancel_event = threading.Event()
-        self.progress_dialog = QProgressDialog(f'下載 {update.msi.get("name")}…', '取消', 0, 1000)
-        self.progress_dialog.setWindowTitle(DIALOG_TITLE)
-        self.progress_dialog.setMinimumDuration(0)
-        self.progress_dialog.setAutoClose(False)
-        self.progress_dialog.setAutoReset(False)
-        self.progress_dialog.canceled.connect(self.cancel_event.set)
-        self.progress_dialog.setValue(0)
-        self.progress_dialog.show()
+        self._close_progress()      # a failed attempt's modal may still be open
+        self.progress_modal = DownloadModal(update.msi.get('name'))
+        self.progress_modal.progress.set_bytes(0, update.size)
+        self.progress_modal.rejected.connect(self.cancel_event.set)
+        self.progress_modal.show()
         if self.update_action is not None:
             self.update_action.setEnabled(False)
         event = self.cancel_event
@@ -172,32 +192,40 @@ class UpdateController(QObject):
             self.downloadFinished.emit).start()
 
     def on_download_progress(self, done, total):
-        dlg = self.progress_dialog
-        if dlg is None:
-            return
-        if total:
-            dlg.setValue(min(1000, int(done * 1000 / total)))
-            dlg.setLabelText(f'下載 {self.pending.msi.get("name")}：'
-                             f'{human_size(done)} / {human_size(total)}')
+        modal = self.progress_modal
+        if modal is not None:
+            modal.progress.set_bytes(done, total)
 
     def _close_progress(self):
-        if self.progress_dialog is not None:
-            self.progress_dialog.canceled.disconnect()
-            self.progress_dialog.close()
-            self.progress_dialog = None
+        modal, self.progress_modal = self.progress_modal, None
+        if modal is not None:
+            try:
+                modal.rejected.disconnect()
+            except (RuntimeError, TypeError):
+                pass     # nothing connected (the failure state already disconnected it)
+            modal.close()
+            modal.deleteLater()
 
     def on_download_finished(self, path, error):
         cancelled = self.cancel_event is not None and self.cancel_event.is_set()
         self.cancel_event = None
-        self._close_progress()
         if self.update_action is not None:
             self.update_action.setEnabled(True)
+        if error is not None and not (isinstance(error, updater.Cancelled) or cancelled):
+            print(f'updater: download failed: {error}')
+            # the reason stays in the dialog, red, until the user closes it
+            modal = self.progress_modal
+            if modal is not None:
+                try:
+                    modal.rejected.disconnect()
+                except (RuntimeError, TypeError):
+                    pass
+                modal.show_error(f'更新失敗：{error}')
+            self.notify(DIALOG_TITLE, f'更新失敗：{error}。仍使用目前的版本。')
+            return
+        self._close_progress()
         if error is not None:
-            if isinstance(error, updater.Cancelled) or cancelled:
-                self.notify(DIALOG_TITLE, '已取消更新，仍使用目前的版本。')
-            else:
-                print(f'updater: download failed: {error}')
-                self.notify(DIALOG_TITLE, f'更新失敗：{error}。仍使用目前的版本。')
+            self.notify(DIALOG_TITLE, '已取消更新，仍使用目前的版本。')
             return
         self.install(path)
 

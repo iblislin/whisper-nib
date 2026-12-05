@@ -4,7 +4,7 @@ import sys
 
 from dotenv import set_key, load_dotenv
 from PySide6.QtWidgets import (
-    QVBoxLayout, QHBoxLayout, QLineEdit, QPushButton, QMessageBox,
+    QVBoxLayout, QHBoxLayout, QLineEdit, QPushButton,
     QTabWidget, QWidget, QSizePolicy, QSpacerItem, QScrollArea, QFrame
 )
 from PySide6.QtCore import Qt, Signal
@@ -13,11 +13,12 @@ from PySide6.QtGui import QGuiApplication
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 import config_models
 from semantic_qt import (
-    ButtonGroup, DecimalInput, Dropdown, Field, FocusFade, NumberInput, TextArea, Toggle,
+    ButtonGroup, DecimalInput, Dropdown, Field, FocusFade, Modal, NumberInput, TextArea, Toggle,
     number_with_unit,
 )
+from semantic_qt.modal import ACCEPT, REJECT
 from ui import theme
-from ui.base_window import BaseWindow
+from ui.window_base import Window
 from ui.settings_widgets import (
     HotkeyListEditor, SettingPathField, SoundDeviceInput, WinHotkeyInput, WinHotkeyPanel,
     make_list_editor,
@@ -379,7 +380,7 @@ class Setting:
         return None
 
 
-class SettingsWindow(BaseWindow):
+class SettingsWindow(Window):
     # A real window with the platform's title bar (minimise / maximise / close), resizable
     # and scrollable. The frameless fixed 700x700 window of the other windows cannot be
     # minimised or closed by anything but its own button, and did not fit a 1080p screen at
@@ -419,7 +420,7 @@ class SettingsWindow(BaseWindow):
         height = max(1, min(PREFERRED_SIZE[1], available.height() - FRAME_ALLOWANCE[1]))
         self.setMinimumSize(min(MINIMUM_SIZE[0], width), min(MINIMUM_SIZE[1], height))
         self.resize(width, height)
-        self.setWindowPosition()
+        self.center_on_screen()
 
     def bring_to_front(self):
         """Show the window; a minimised one has to be restored, show() alone leaves it down."""
@@ -662,7 +663,7 @@ class SettingsWindow(BaseWindow):
         ConfigManager.save_config()
         # What is on screen is now what is on disk, so closing below must not ask again.
         self.mark_clean()
-        QMessageBox.information(self, 'Settings Saved', 'Settings have been saved. The application will now restart.')
+        Modal.message(self, SAVED_TITLE, SAVED_TEXT)
         self.settings_saved.emit()
         self.close()
 
@@ -737,14 +738,7 @@ class SettingsWindow(BaseWindow):
             if capture is not None and capture.is_recording():
                 capture.stop(cancel=True)
         if self.has_unsaved_changes():
-            reply = QMessageBox.question(
-                self,
-                DISCARD_TITLE,
-                DISCARD_QUESTION,
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No
-            )
-            if reply != QMessageBox.Yes:
+            if not confirm_discard(self):
                 event.ignore()
                 return
             ConfigManager.reload_config()  # Revert to last saved configuration
@@ -768,3 +762,17 @@ FRAME_ALLOWANCE = (40, 90)
 
 DISCARD_TITLE = '尚未儲存的變更'
 DISCARD_QUESTION = '設定有變更尚未儲存，要放棄變更並關閉嗎？'
+SAVED_TITLE = '設定已儲存'
+SAVED_TEXT = '設定已儲存，WhisperWriter 會重新啟動以套用。'
+
+
+def confirm_discard(parent):
+    """The themed 「放棄變更？」 question; True to discard. The primary (Enter) action keeps
+    editing, as the platform dialog's default No did."""
+    modal = Modal(DISCARD_TITLE, DISCARD_QUESTION, parent)
+    modal.add_action('放棄變更', ACCEPT)
+    modal.add_action('繼續編輯', REJECT, primary=True)
+    try:
+        return modal.exec() == Modal.Accepted
+    finally:
+        modal.deleteLater()
