@@ -61,6 +61,11 @@ conversation; each item below states the decided behaviour.
   window/tray load the SVG where possible (HiDPI rule); PNG/ICO are generated artifacts.
 - Recording indicator: Fomantic label look + Phosphor `record` (red, gentle pulse) "Recording",
   `circle-notch` spinning "Transcribing", `warning-circle` "Error"; theme tokens only.
+  **Amended by the user 2026-12-05 (follow-up to track C):** colours only from the Fomantic
+  palette (red `#db2828`, grey `#767676`, blue `#2185d0` — the current `#d32f2f` etc. are not
+  Fomantic colours); border radius = Fomantic `@absoluteBorderRadius` 4 px (scaled); Recording
+  keeps a plain red dot (drawn, not a glyph); **Transcribing shows our new logo** (logo-small at
+  label size) instead of the spinner.
 
 ### Wave 2 — settings and config (after A)
 
