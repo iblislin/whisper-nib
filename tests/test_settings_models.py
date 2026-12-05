@@ -95,7 +95,8 @@ class H1WidgetsByRule(unittest.TestCase):
         # every setting has a widget, except sample_rate (fixed at 16 kHz since rc.4 wave D);
         # the two folders were added in rc.4 wave D, the interface language in wave F
         self.assertEqual(set(w.settings), set(reference) - {'recording_options.sample_rate'}
-                         | {'misc.recordings_dir', 'misc.log_dir', 'misc.ui_language'})
+                         | {'misc.recordings_dir', 'misc.log_dir', 'misc.ui_language',
+                            'recording_options.use_previous_context'})
         for path, entry in reference.items():
             if path not in w.settings:
                 continue

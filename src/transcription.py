@@ -46,6 +46,9 @@ OPENAI_DEFAULT_BASE_URL = 'https://api.openai.com/v1'
 API_TIMEOUT_SECONDS = 15.0
 API_MAX_RETRIES = 3
 OPENCC_CLI_TIMEOUT_SECONDS = 10
+# How much of the previous segment's text goes into the next prompt: Whisper reads at most
+# about 224 prompt tokens and keeps the END of a longer one, so the tail is what matters.
+CONTEXT_MAX_CHARS = 200
 
 
 def _say(message):
@@ -386,8 +389,25 @@ def create_local_model():
     return _load_faster_whisper_model()
 
 
-def transcribe_local(audio_data, local_model=None):
-    """Raw text of int16 audio from the local engine (a new one when none is given)."""
+def prompt_with_context(prompt, context):
+    """The prompt to send: the configured one, then the end of `context` (the text before).
+
+    Without a context the configured prompt is returned untouched (None stays None).
+    """
+    if not context:
+        return prompt
+    context = context[-CONTEXT_MAX_CHARS:]
+    return f'{prompt} {context}' if prompt else context
+
+
+def transcribe_local(audio_data, local_model=None, context=None):
+    """Raw text of int16 audio from the local engine (a new one when none is given).
+
+    `context` is the text of the segment before (continuous mode, opt-in): it is appended to
+    the prompt of this one request. For whisper.cpp the prompt is the hotwords string, so the
+    backend adopts the changed hotwords (one prompt probe) and the next call without a context
+    adopts the configured ones again.
+    """
     if local_model is None:
         local_model = create_local_model()
     model_options = ConfigManager.get_config_section('model_options')
@@ -395,6 +415,8 @@ def transcribe_local(audio_data, local_model=None):
     if local_backend() == BACKEND_WHISPERCPP:
         import whispercpp_backend
         opts = whispercpp_backend.parse_options(model_options)
+        if context:
+            opts['hotwords'] = prompt_with_context(opts['hotwords'], context)
         if opts != local_model.opts:
             local_model.update_options(opts)
         return local_model.transcribe(audio_data, SAMPLE_RATE)
@@ -405,7 +427,7 @@ def transcribe_local(audio_data, local_model=None):
     segments, _info = local_model.transcribe(
         audio=samples,
         language=common.get('language'),
-        initial_prompt=common.get('initial_prompt'),
+        initial_prompt=prompt_with_context(common.get('initial_prompt'), context),
         hotwords=common.get('hotwords'),
         condition_on_previous_text=local.get('condition_on_previous_text'),
         temperature=temperature_ladder(common.get('temperature')),
@@ -452,8 +474,10 @@ def _extension_fields(base_url, model_options):
     return fields
 
 
-def transcribe_api(audio_data):
+def transcribe_api(audio_data, context=None):
     """Raw text of int16 audio from an OpenAI-compatible transcription endpoint.
+
+    `context` (the text of the segment before, opt-in) is appended to the request's prompt.
 
     A new client per call, with a short timeout and a few retries, so a request stuck in a
     stalled tunnel is resent rather than waiting out the SDK's long default. SDK errors
@@ -471,7 +495,7 @@ def transcribe_api(audio_data):
         model=api.get('model'),
         file=('audio.wav', _wav_bytes(audio_data), 'audio/wav'),
         language=common.get('language'),
-        prompt=common.get('initial_prompt'),
+        prompt=prompt_with_context(common.get('initial_prompt'), context),
         temperature=common.get('temperature'),
         extra_body=_extension_fields(base_url, model_options),
     )
@@ -525,8 +549,11 @@ def log_recording(name, seconds, text):
 # Entry point
 # ---------------------------------------------------------------------------------------------
 
-def transcribe(audio_data, local_model=None):
+def transcribe(audio_data, local_model=None, context=None):
     """Recording in, post-processed text out; called on the ResultThread.
+
+    `context`: the previous segment's text, given only by the continuous recorder when the
+    user turned recording_options.use_previous_context on; None for everything else.
 
     Saves the recording first when misc.save_recordings > 0 (an OSError there is logged and
     the dictation goes on), times engine plus post-processing, and logs the final text to
@@ -544,10 +571,11 @@ def transcribe(audio_data, local_model=None):
             _say(f'could not save the recording ({error}); transcribing anyway.')
 
     started = time.monotonic()
+    extra = {'context': context} if context else {}
     if ConfigManager.get_config_value('model_options', 'use_api'):
-        raw = transcribe_api(audio_data)
+        raw = transcribe_api(audio_data, **extra)
     else:
-        raw = transcribe_local(audio_data, local_model)
+        raw = transcribe_local(audio_data, local_model, **extra)
     result = post_process_transcription(raw)
 
     if saved_name is not None:

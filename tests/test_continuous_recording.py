@@ -1,0 +1,739 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+rc.5 item 12: continuous recording without gaps.
+
+`ContinuousRecorder` (src/result_thread.py) keeps ONE input stream open for the whole session,
+cuts it into segments at pauses in speech, and hands every segment to a transcription worker
+while the next one is already being recorded. Faked: sounddevice (a feeder thread pushing
+scripted blocks through the stream callback), webrtcvad, transcribe() and the device resolver.
+
+What is proved here:
+  (a) recording of segment N+1 goes on while segment N is still being transcribed;
+  (b) the samples are contiguous across segment boundaries (no frame dropped), also when the
+      audio arrives in blocks that do not line up with the 30 ms frames;
+  (c) results are emitted in recording order even when transcriptions finish out of order;
+  (d) stopping finishes the current segment and drains the queue; nothing is dropped;
+  (e) the previous segment's text reaches the next transcription only when
+      recording_options.use_previous_context is on (default off, continuous mode only).
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_continuous_recording
+"""
+import os
+import sys
+import threading
+import unittest
+from unittest import mock
+
+import numpy as np
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from PySide6.QtCore import QThread  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+APP = QApplication.instance() or QApplication(sys.argv)
+
+import result_thread as rt_mod  # noqa: E402
+from result_thread import ContinuousRecorder  # noqa: E402
+from utils import ConfigManager  # noqa: E402
+
+FRAME = 480            # 30 ms at 16 kHz
+SILENCE_FRAMES = 3     # silence_duration 100 ms: the 4th silent frame ends a segment
+WAIT = 5.0             # seconds; every blocking wait in this file has a bound
+
+
+class Stream:
+    """Builds a scripted signal whose every frame carries its own position.
+
+    Speech frames hold 1000 + position, silent frames hold 1 + position, so a frame is told
+    apart from every other one and the fake detector can classify it by value alone.
+    """
+
+    def __init__(self):
+        self.position = 0
+
+    def _frames(self, base, count):
+        out = []
+        for _ in range(count):
+            out.append(np.full((FRAME, 1), base + self.position, dtype=np.int16))
+            self.position += 1
+        return out
+
+    def speech(self, count):
+        return self._frames(1000, count)
+
+    def silence(self, count):
+        return self._frames(1, count)
+
+    def segment(self, speech=6, silence=SILENCE_FRAMES + 1):
+        """Speech then the pause that ends a segment (the 4th silent frame closes it)."""
+        return self.speech(speech) + self.silence(silence)
+
+
+def key(frames):
+    """The value of the first sample of a list of blocks; names a segment."""
+    return int(frames[0][0, 0])
+
+
+def flat(frames):
+    return np.concatenate([f[:, 0] for f in frames])
+
+
+class FakeVadModule:
+    def Vad(self, mode):
+        class Vad:
+            def is_speech(self, data, rate):
+                return int(np.frombuffer(data, dtype=np.int16)[0]) >= 1000
+        return Vad()
+
+
+class FakeAudio:
+    """Fake `sounddevice`: a feeder thread runs the script, one item per step.
+
+    An item is a numpy block (delivered through the stream callback) or a callable (run on the
+    feeder thread, may block). When the script is over the device simply goes quiet.
+    """
+
+    def __init__(self, script):
+        self.script = list(script)
+        self.callback = None
+        self.opened = 0
+        self.closed = 0
+        self.exhausted = threading.Event()
+        self.feeder = self                  # `feeder.is_alive()`: the script is still playing
+
+    def is_alive(self):
+        return not self.exhausted.is_set()
+
+    def InputStream(self, **kwargs):
+        self.callback = kwargs['callback']
+        return self
+
+    def __enter__(self):
+        self.opened += 1
+        threading.Thread(target=self._feed, daemon=True).start()
+        return self
+
+    def __exit__(self, *exc):
+        self.closed += 1
+        return False
+
+    def _feed(self):
+        for item in self.script:
+            if callable(item):
+                item()
+            else:
+                self.callback(item, len(item), None, None)
+        self.exhausted.set()
+
+
+class FakeTranscriber:
+    """Fake `transcribe`: names every segment by the first sample of its audio.
+
+    The text of a segment is 'T<first sample>'. `gate(first)` makes that segment's
+    transcription block until `release(first)`.
+    """
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.calls = []              # (audio, model, context) in arrival order
+        self.contexts = {}           # first sample -> context it received
+        self.started = {}            # first sample -> Event
+        self.finished = []           # first samples, in completion order
+        self.gates = {}
+
+    def event(self, first):
+        with self.lock:
+            return self.started.setdefault(first, threading.Event())
+
+    def gate(self, frames):
+        self.gates[key(frames)] = threading.Event()
+
+    def release(self, frames):
+        self.gates[key(frames)].set()
+
+    def has_finished(self, frames):
+        with self.lock:
+            return key(frames) in self.finished
+
+    def __call__(self, audio, model, context=None):
+        first = int(audio[0])
+        with self.lock:
+            self.calls.append((audio, model, context))
+            self.contexts[first] = context
+        self.event(first).set()
+        gate = self.gates.get(first)
+        if gate is not None:
+            assert gate.wait(WAIT), 'a gated transcription was never released'
+        with self.lock:
+            self.finished.append(first)
+        return f'T{first}'
+
+
+def wait_until(condition, what):
+    deadline = threading.Event()
+    for _ in range(int(WAIT / 0.005)):
+        if condition():
+            return
+        deadline.wait(0.005)
+    raise AssertionError(f'timed out waiting for {what}')
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        cm = ConfigManager()
+        cm.schema = cm.load_config_schema()
+        cm.config = cm.load_default_config()
+        cm.config['recording_options'].update({
+            'recording_mode': 'continuous', 'silence_duration': 100, 'min_duration': 100})
+        self.cm = cm
+        self.transcriber = FakeTranscriber()
+        self.recorders = []
+        patches = [
+            mock.patch.object(ConfigManager, '_instance', cm),
+            mock.patch.object(ConfigManager, 'console_print', lambda m: None),
+            mock.patch.object(rt_mod, 'transcribe', self.transcriber),
+            mock.patch.object(rt_mod, 'resolve_input_device', lambda value: None),
+            mock.patch.object(rt_mod, 'webrtcvad', FakeVadModule()),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(self._release_everything)
+
+    def _release_everything(self):
+        for gate in self.transcriber.gates.values():
+            gate.set()
+        for recorder in self.recorders:
+            recorder.stop()
+
+    def start(self, script, **kwargs):
+        """Start a recorder on the script; signals are collected in lists."""
+        self.audio = FakeAudio(script)
+        recorder = ContinuousRecorder('MODEL', **kwargs)
+        self.recorders.append(recorder)
+        self.statuses, self.results = [], []
+        recorder.statusSignal.connect(self.statuses.append)
+        recorder.resultSignal.connect(self.results.append)
+        patcher = mock.patch.object(rt_mod, 'sd', self.audio)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        recorder.start()
+        return recorder
+
+    def finish(self, recorder):
+        self.assertTrue(recorder.wait(int(WAIT * 1000)), 'the recorder thread did not finish')
+        APP.processEvents()
+
+
+class A_Recording_goes_on_while_the_previous_segment_is_transcribed(Base):
+    def test_the_next_segment_is_recorded_before_the_previous_one_is_transcribed(self):
+        s = Stream()
+        seg1, seg2 = s.segment(), s.segment()
+        self.transcriber.gate(seg1)
+        seen = {}
+
+        def seg2_recorded_while_seg1_is_still_transcribing():
+            wait_until(lambda: self.transcriber.event(key(seg1)).is_set(), 'segment 1 to start')
+            wait_until(lambda: self.recorders[-1].segments_cut == 2, 'segment 2 to be recorded')
+            seen['seg1_done'] = self.transcriber.has_finished(seg1)
+            self.transcriber.release(seg1)
+
+        recorder = self.start(seg1 + seg2 + [seg2_recorded_while_seg1_is_still_transcribing])
+        # seg2 is only fed after seg1 was handed over, so nothing waits on the gate here
+        wait_until(lambda: 'seg1_done' in seen, 'the feeder to reach the check')
+        recorder.stop_recording()
+        self.finish(recorder)
+        self.assertEqual(seen, {'seg1_done': False})
+        self.assertEqual(self.results, [f'T{key(seg1)}', f'T{key(seg2)}'])
+
+    def test_the_input_stream_is_opened_once_for_the_whole_session(self):
+        s = Stream()
+        recorder = self.start(s.segment() + s.segment() + s.segment())
+        wait_until(lambda: recorder.segments_cut == 3, 'three segments')
+        recorder.stop_recording()
+        self.finish(recorder)
+        self.assertEqual((self.audio.opened, self.audio.closed), (1, 1))
+
+
+class B_Samples_are_contiguous_across_segments(Base):
+    def received(self):
+        return [call[0] for call in self.transcriber.calls]
+
+    def test_every_frame_arrives_once_and_in_order(self):
+        s = Stream()
+        fed = s.segment() + s.segment() + s.segment() + s.speech(4)   # the last one is cut short
+        recorder = self.start(fed)
+        wait_until(lambda: recorder.segments_cut == 3, 'three segments')
+        wait_until(lambda: self.audio.feeder is not None and not self.audio.feeder.is_alive(),
+                   'the feeder to finish')
+        recorder.stop_recording()
+        self.finish(recorder)
+        self.assertEqual(len(self.received()), 4)
+        self.assertTrue((np.concatenate(self.received()) == flat(fed)).all())
+
+    def test_blocks_that_do_not_line_up_with_frames_lose_no_sample(self):
+        s = Stream()
+        fed = s.segment() + s.segment() + s.speech(4)
+        samples = np.concatenate([flat(fed), np.full(100, 1500, dtype=np.int16)])  # a partial frame
+        # 1000-sample blocks do not divide 480-sample frames; the last block is a partial one
+        blocks = [samples[i:i + 1000].reshape(-1, 1) for i in range(0, samples.size, 1000)]
+        self.assertNotEqual(blocks[-1].shape[0], 1000)
+        recorder = self.start(blocks)
+        wait_until(lambda: recorder.segments_cut == 2, 'two segments')
+        wait_until(lambda: not self.audio.feeder.is_alive(), 'the feeder to finish')
+        recorder.stop_recording()
+        self.finish(recorder)
+        self.assertEqual(len(self.received()), 3)
+        self.assertTrue((np.concatenate(self.received()) == samples).all())
+
+    def test_a_segment_ends_on_the_frame_that_completes_the_pause_like_a_single_take(self):
+        s = Stream()
+        seg1 = s.segment()
+        recorder = self.start(seg1 + s.speech(2))
+        wait_until(lambda: recorder.segments_cut == 1, 'one segment')
+        wait_until(lambda: not self.audio.feeder.is_alive(), 'the feeder to finish')
+        recorder.stop_recording()
+        self.finish(recorder)
+        self.assertEqual(self.received()[0].size, len(seg1) * FRAME)
+
+
+class C_Results_are_emitted_in_recording_order(Base):
+    def test_out_of_order_completion_is_emitted_in_order(self):
+        s = Stream()
+        seg1, seg2, seg3 = s.segment(), s.segment(), s.segment()
+        self.transcriber.gate(seg1)
+        seen = {}
+
+        def later_ones_finish_first():
+            wait_until(lambda: self.recorders[-1].segments_cut == 3, 'three segments')
+            wait_until(lambda: self.transcriber.has_finished(seg2)
+                       and self.transcriber.has_finished(seg3), 'segments 2 and 3 to finish')
+            APP.processEvents()
+            seen['emitted_before_release'] = list(self.results)
+            seen['completion_order'] = list(self.transcriber.finished)
+            self.transcriber.release(seg1)
+
+        recorder = self.start(seg1 + seg2 + seg3 + [later_ones_finish_first], workers=3)
+        wait_until(lambda: 'completion_order' in seen, 'the check')
+        recorder.stop_recording()
+        self.finish(recorder)
+        # the control: 2 and 3 really did complete before 1, and nothing was emitted yet
+        self.assertEqual(seen['completion_order'], [key(seg2), key(seg3)])
+        self.assertEqual(seen['emitted_before_release'], [])
+        self.assertEqual(self.results, [f'T{key(seg1)}', f'T{key(seg2)}', f'T{key(seg3)}'])
+
+    def test_one_worker_is_the_default_and_also_keeps_the_order(self):
+        s = Stream()
+        seg1, seg2 = s.segment(), s.segment()
+        self.transcriber.gate(seg1)
+        recorder = self.start(seg1 + seg2)
+        wait_until(lambda: recorder.segments_cut == 2, 'two segments')
+        self.transcriber.release(seg1)
+        recorder.stop_recording()
+        self.finish(recorder)
+        self.assertEqual(self.results, [f'T{key(seg1)}', f'T{key(seg2)}'])
+
+
+class D_Stopping_drains_the_queue(Base):
+    def test_stop_recording_finishes_the_current_segment_and_transcribes_everything(self):
+        s = Stream()
+        seg1, seg2, tail = s.segment(), s.segment(), s.speech(4)   # the tail was still being said
+        self.transcriber.gate(seg1)
+        recorder = self.start(seg1 + seg2 + tail)
+        wait_until(lambda: recorder.segments_cut == 2, 'two segments')
+        wait_until(lambda: not self.audio.feeder.is_alive(), 'the feeder to finish')
+        recorder.stop_recording()
+        # still working: segment 1 is blocked, so the thread must not have finished
+        self.assertFalse(recorder.wait(300))
+        APP.processEvents()
+        self.assertEqual(self.results, [])
+        self.transcriber.release(seg1)
+        self.finish(recorder)
+        self.assertEqual(self.results,
+                         [f'T{key(seg1)}', f'T{key(seg2)}', f'T{key(tail)}'])
+        self.assertEqual(self.statuses[0], 'recording')
+        self.assertEqual(self.statuses[-1], 'idle')
+        self.assertIn('transcribing', self.statuses)
+
+    def test_a_tail_without_speech_is_not_transcribed(self):
+        s = Stream()
+        seg1 = s.segment()
+        recorder = self.start(seg1 + s.silence(2))
+        wait_until(lambda: recorder.segments_cut == 1, 'one segment')
+        wait_until(lambda: not self.audio.feeder.is_alive(), 'the feeder to finish')
+        recorder.stop_recording()
+        self.finish(recorder)
+        self.assertEqual(self.results, [f'T{key(seg1)}'])
+
+    def test_stop_recording_before_any_speech_ends_quietly(self):
+        recorder = self.start([])
+        wait_until(lambda: recorder.isRunning(), 'the thread to start')
+        recorder.stop_recording()
+        self.finish(recorder)
+        self.assertEqual(self.results, [])
+        self.assertEqual(self.statuses[-1], 'idle')
+        self.assertEqual(self.transcriber.calls, [])
+
+    def test_a_tail_shorter_than_min_duration_is_dropped_like_a_short_take(self):
+        s = Stream()
+        recorder = self.start(s.speech(2))            # 60 ms
+        wait_until(lambda: not self.audio.feeder.is_alive(), 'the feeder to finish')
+        recorder.stop_recording()
+        self.finish(recorder)
+        self.assertEqual(self.transcriber.calls, [])
+
+    def test_stop_cancels_at_once_and_drops_what_is_queued(self):
+        s = Stream()
+        seg1, seg2 = s.segment(), s.segment()
+        self.transcriber.gate(seg1)
+        recorder = self.start(seg1 + seg2)
+        wait_until(lambda: recorder.segments_cut == 2, 'two segments')
+        wait_until(lambda: self.transcriber.event(key(seg1)).is_set(), 'segment 1 to start')
+        threading.Timer(0.2, lambda: self.transcriber.release(seg1)).start()
+        recorder.stop()
+        APP.processEvents()
+        self.assertFalse(recorder.isRunning())
+        self.assertEqual(self.results, [])
+        # (stop() emits from the GUI thread, the thread's own 'recording' arrives queued)
+        self.assertIn('idle', self.statuses)
+        self.assertNotIn(key(seg2), self.transcriber.finished)
+
+    def test_a_failing_transcription_is_reported_and_the_session_goes_on(self):
+        s = Stream()
+        seg1, seg2 = s.segment(), s.segment()
+        real = self.transcriber
+
+        def flaky(audio, model, context=None):
+            if int(audio[0]) == key(seg1):
+                raise RuntimeError('boom')
+            return real(audio, model, context)
+
+        with mock.patch.object(rt_mod, 'transcribe', flaky), \
+                mock.patch.object(rt_mod.traceback, 'print_exc'):
+            recorder = self.start(seg1 + seg2)
+            wait_until(lambda: recorder.segments_cut == 2, 'two segments')
+            recorder.stop_recording()
+            self.finish(recorder)
+        self.assertEqual(self.results, [f'T{key(seg2)}'])
+        self.assertIn('error', self.statuses)
+
+    def test_a_stream_that_cannot_be_opened_reports_an_error(self):
+        audio = FakeAudio([])
+
+        def refuse(**kwargs):
+            raise OSError('no microphone')
+
+        audio.InputStream = refuse
+        recorder = ContinuousRecorder('MODEL')
+        self.recorders.append(recorder)
+        statuses = []
+        recorder.statusSignal.connect(statuses.append)
+        with mock.patch.object(rt_mod, 'sd', audio), \
+                mock.patch.object(rt_mod.traceback, 'print_exc'):
+            recorder.start()
+            self.finish(recorder)
+        self.assertEqual(statuses, ['recording', 'error'])
+
+
+class E_Context_only_when_the_setting_is_on(Base):
+    def feed_three(self, **kwargs):
+        s = Stream()
+        self.segs = [s.segment(), s.segment(), s.segment()]
+        recorder = self.start(self.segs[0] + self.segs[1] + self.segs[2], **kwargs)
+        wait_until(lambda: recorder.segments_cut == 3, 'three segments')
+        recorder.stop_recording()
+        self.finish(recorder)
+
+    def contexts(self):
+        return [self.transcriber.contexts[key(seg)] for seg in self.segs]
+
+    def test_the_setting_defaults_to_off_and_no_context_is_passed(self):
+        self.assertFalse(
+            ConfigManager.get_config_value('recording_options', 'use_previous_context'))
+        self.feed_three()
+        self.assertEqual(self.contexts(), [None, None, None])
+
+    def test_with_the_setting_on_each_segment_gets_the_text_before_it(self):
+        self.cm.config['recording_options']['use_previous_context'] = True
+        self.feed_three()
+        a, b, _c = (f'T{key(seg)}' for seg in self.segs)
+        self.assertEqual(self.contexts(), [None, a, b])
+
+    def test_with_the_setting_on_the_segments_are_transcribed_one_at_a_time(self):
+        self.cm.config['recording_options']['use_previous_context'] = True
+        self.feed_three(workers=3)       # the context chain forces a single worker
+        a, b, _c = (f'T{key(seg)}' for seg in self.segs)
+        self.assertEqual(self.contexts(), [None, a, b])
+        self.assertEqual(self.results, [f'T{key(seg)}' for seg in self.segs])
+
+    def test_an_empty_result_does_not_wipe_the_context(self):
+        self.cm.config['recording_options']['use_previous_context'] = True
+        s = Stream()
+        seg1, seg2, seg3 = s.segment(), s.segment(), s.segment()
+        real = self.transcriber
+
+        def second_is_empty(audio, model, context=None):
+            text = real(audio, model, context)
+            return '' if int(audio[0]) == key(seg2) else text
+
+        with mock.patch.object(rt_mod, 'transcribe', second_is_empty):
+            recorder = self.start(seg1 + seg2 + seg3)
+            wait_until(lambda: recorder.segments_cut == 3, 'three segments')
+            recorder.stop_recording()
+            self.finish(recorder)
+        self.assertEqual(real.contexts[key(seg3)], f'T{key(seg1)}')
+
+
+class F_The_recorder_is_a_drop_in_for_ResultThread(Base):
+    def test_same_signals_and_control_methods(self):
+        recorder = ContinuousRecorder('M')
+        self.assertIsInstance(recorder, QThread)
+        for name in ('statusSignal', 'resultSignal', 'stop_recording', 'stop', 'isRunning'):
+            self.assertTrue(hasattr(recorder, name), name)
+        self.assertEqual(recorder.local_model, 'M')
+        self.assertTrue(recorder.is_running)
+
+
+# --------------------------------------------------------------------------------------------
+# The setting
+# --------------------------------------------------------------------------------------------
+
+class G_The_setting(unittest.TestCase):
+    PATH = ('recording_options', 'use_previous_context')
+
+    def test_it_is_a_bool_that_defaults_to_off(self):
+        import config_models
+        info = config_models.RecordingOptions.model_fields['use_previous_context']
+        self.assertIs(info.annotation, bool)
+        self.assertIs(info.default, False)
+        self.assertEqual(info.title, 'Use previous segment as context')
+        self.assertIn('repeat', info.description)
+
+    def test_it_applies_only_in_continuous_mode(self):
+        import config_models
+        defaults = {'recording_options': {'recording_mode': 'continuous'}}
+        self.assertTrue(config_models.applicability(self.PATH, defaults).applies)
+        for mode in ('voice_activity_detection', 'press_to_toggle', 'hold_to_record'):
+            verdict = config_models.applicability(
+                self.PATH, {'recording_options': {'recording_mode': mode}})
+            self.assertFalse(verdict.applies, mode)
+            self.assertFalse(verdict.hidden, mode)       # greyed, not hidden (ui-design.md)
+            self.assertIn('continuous', verdict.reason)
+
+    def test_zh_tw_translation_exists_for_title_and_tooltip(self):
+        import xml.etree.ElementTree as ET
+        tree = ET.parse(os.path.join(REPO, 'translations', 'whisperwriter_zh_TW.ts'))
+        context = next(c for c in tree.getroot().iter('context')
+                       if c.findtext('name') == 'config:recording_options.use_previous_context')
+        by_source = {m.findtext('source'): m.find('translation') for m in context.iter('message')}
+        title = by_source['Use previous segment as context']
+        self.assertEqual(title.text, '以前一段文字作為上下文')
+        for source, translation in by_source.items():
+            self.assertTrue(translation.text, source)
+            self.assertIsNone(translation.get('type'), source)       # not "unfinished"
+
+
+# --------------------------------------------------------------------------------------------
+# transcription.py: the context reaches the engines
+# --------------------------------------------------------------------------------------------
+
+import transcription as tr  # noqa: E402
+
+
+class H_Context_in_the_prompt(unittest.TestCase):
+    def test_no_context_leaves_the_prompt_exactly_as_it_was(self):
+        self.assertIsNone(tr.prompt_with_context(None, None))
+        self.assertEqual(tr.prompt_with_context('提示', None), '提示')
+        self.assertEqual(tr.prompt_with_context('提示', ''), '提示')
+
+    def test_the_context_follows_the_configured_prompt(self):
+        self.assertEqual(tr.prompt_with_context('提示', '上一句'), '提示 上一句')
+        self.assertEqual(tr.prompt_with_context(None, '上一句'), '上一句')
+        self.assertEqual(tr.prompt_with_context('', '上一句'), '上一句')
+
+    def test_only_the_end_of_a_long_context_is_kept(self):
+        context = 'x' * 50 + 'y' * tr.CONTEXT_MAX_CHARS
+        self.assertEqual(tr.prompt_with_context(None, context), 'y' * tr.CONTEXT_MAX_CHARS)
+
+
+class EngineCase(unittest.TestCase):
+    AUDIO = np.zeros(1600, dtype=np.int16)
+
+    def setUp(self):
+        cm = ConfigManager()
+        cm.schema = cm.load_config_schema()
+        cm.config = cm.load_default_config()
+        cm.config['misc']['print_to_terminal'] = False
+        cm.config['misc']['save_recordings'] = 0
+        cm.config['model_options']['common'].update(
+            language='zh', initial_prompt='提示', hotwords='Kafka')
+        self.cm = cm
+        patcher = mock.patch.object(ConfigManager, '_instance', cm)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+
+class I_Context_per_engine(EngineCase):
+    def test_faster_whisper_gets_it_in_initial_prompt(self):
+        self.cm.config['model_options']['local']['backend'] = 'ctranslate2'
+        model = mock.Mock()
+        model.transcribe.return_value = ([], None)
+        tr.transcribe_local(self.AUDIO, model, context='上一句')
+        self.assertEqual(model.transcribe.call_args.kwargs['initial_prompt'], '提示 上一句')
+        tr.transcribe_local(self.AUDIO, model)
+        self.assertEqual(model.transcribe.call_args.kwargs['initial_prompt'], '提示')
+
+    def test_the_api_gets_it_in_prompt(self):
+        record = {}
+
+        class FakeOpenAI:
+            def __init__(self, **kwargs):
+                self.audio = mock.Mock()
+                self.audio.transcriptions.create = self.create
+
+            def create(self, **kwargs):
+                record.update(kwargs)
+                return mock.Mock(text='x')
+
+        with mock.patch.object(tr, 'OpenAI', FakeOpenAI):
+            tr.transcribe_api(self.AUDIO, context='上一句')
+            self.assertEqual(record['prompt'], '提示 上一句')
+            tr.transcribe_api(self.AUDIO)
+            self.assertEqual(record['prompt'], '提示')
+
+    def test_whispercpp_gets_it_after_the_hotwords_and_the_options_return_afterwards(self):
+        import whispercpp_backend as wcpp
+        mo = self.cm.config['model_options']
+        mo['local']['backend'] = 'whispercpp'
+        mo['whispercpp'].update(server_path='/opt/whisper-server', model_path='/m/q8.bin')
+        base = wcpp.parse_options(ConfigManager.get_config_section('model_options'))
+        model = mock.Mock()
+        model.opts = base
+        model.transcribe.return_value = ' x'
+        tr.transcribe_local(self.AUDIO, model, context='上一句')
+        self.assertEqual(model.update_options.call_args.args[0]['hotwords'], 'Kafka 上一句')
+        model.update_options.reset_mock()
+        model.opts = base
+        tr.transcribe_local(self.AUDIO, model)                 # no context: nothing to adopt
+        model.update_options.assert_not_called()
+
+    def test_transcribe_passes_the_context_on_only_when_there_is_one(self):
+        with mock.patch.object(tr, 'transcribe_local', return_value='x') as local:
+            tr.transcribe(self.AUDIO, 'M')
+            self.assertEqual(local.call_args.args, (self.AUDIO, 'M'))
+            self.assertEqual(local.call_args.kwargs, {})
+            tr.transcribe(self.AUDIO, 'M', context='上一句')
+            self.assertEqual(local.call_args.kwargs, {'context': '上一句'})
+        self.cm.config['model_options']['use_api'] = True
+        with mock.patch.object(tr, 'transcribe_api', return_value='x') as api:
+            tr.transcribe(self.AUDIO, 'M', context='上一句')
+            self.assertEqual(api.call_args.kwargs, {'context': '上一句'})
+
+
+# --------------------------------------------------------------------------------------------
+# main.py: which thread class, and what the key does
+# --------------------------------------------------------------------------------------------
+
+import main  # noqa: E402
+
+
+class FakeThread:
+    """Stands in for either thread class; remembers how it was driven."""
+    instances = []
+
+    def __init__(self, model=None):
+        self.model = model
+        self.calls = []
+        self.running = False
+        self.statusSignal = mock.MagicMock()
+        self.resultSignal = mock.MagicMock()
+        FakeThread.instances.append(self)
+
+    def start(self):
+        self.running = True
+
+    def isRunning(self):
+        return self.running
+
+    def stop_recording(self):
+        self.calls.append('stop_recording')
+
+    def stop(self):
+        self.calls.append('stop')
+
+
+class Host:
+    """Just the state main.py's recording flow touches."""
+    on_activation = main.WhisperWriterApp.on_activation
+    start_result_thread = main.WhisperWriterApp.start_result_thread
+    on_transcription_complete = main.WhisperWriterApp.on_transcription_complete
+    stop_result_thread = main.WhisperWriterApp.stop_result_thread
+
+    def __init__(self):
+        self._last_activation = float('-inf')
+        self.result_thread = None
+        self.input_simulator = mock.Mock()
+        self.local_model = 'MODEL'
+        self.rec_indicator = None
+        self.status_window = mock.Mock()
+        self.correction_popup = mock.Mock()
+        self.key_listener = mock.Mock()
+        self.update_tray_status = mock.Mock()
+        self.paused = False
+
+
+class J_The_app_wiring(unittest.TestCase):
+    def setUp(self):
+        FakeThread.instances = []
+        self.mode = 'continuous'
+        self.now = 100.0
+        patches = [
+            mock.patch.object(main, 'ResultThread', type('FakeResultThread', (FakeThread,), {})),
+            mock.patch.object(main, 'ContinuousRecorder',
+                              type('FakeContinuousRecorder', (FakeThread,), {})),
+            mock.patch.object(main.time, 'monotonic', lambda: self.now),
+            mock.patch.object(ConfigManager, 'console_print', lambda m: None),
+            mock.patch.object(ConfigManager, 'get_config_value',
+                              lambda *keys: {'recording_mode': self.mode}.get(keys[-1])),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        self.host = Host()
+
+    def test_continuous_mode_records_with_the_continuous_recorder(self):
+        self.host.start_result_thread()
+        self.assertEqual(type(self.host.result_thread).__name__, 'FakeContinuousRecorder')
+
+    def test_every_other_mode_keeps_the_one_take_thread(self):
+        for mode in ('voice_activity_detection', 'press_to_toggle', 'hold_to_record'):
+            self.mode = mode
+            self.host.result_thread = None
+            self.host.start_result_thread()
+            self.assertEqual(type(self.host.result_thread).__name__, 'FakeResultThread', mode)
+
+    def test_the_key_again_finishes_the_session_instead_of_cancelling_it(self):
+        self.host.start_result_thread()
+        self.now += 5
+        self.host.on_activation()
+        self.assertEqual(self.host.result_thread.calls, ['stop_recording'])
+
+    def test_a_result_does_not_start_a_new_recording_in_continuous_mode(self):
+        self.host.result_thread = FakeThread()
+        self.host.on_transcription_complete('text')
+        self.host.input_simulator.typewrite.assert_called_once_with('text')
+        self.assertEqual(len(FakeThread.instances), 1)          # only the one made above
+        self.host.key_listener.start.assert_not_called()
+
+    def test_a_result_outside_continuous_mode_re_arms_the_key_listener(self):
+        self.mode = 'press_to_toggle'
+        self.host.on_transcription_complete('text')
+        self.host.key_listener.start.assert_called_once_with()
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

@@ -13,7 +13,13 @@ Behaviour is specified in docs/rewrite-specs/result_thread.md and pinned by
 tests/rewrite_specs/test_result_thread_spec.py. The module-level names `Event`, `sd`,
 `webrtcvad`, `transcribe`, `resolve_input_device` and `time` are the tests' seam and are looked
 up at call time, so they stay patchable.
+
+`ContinuousRecorder` (rc.5) is the recording_mode `continuous` counterpart: one session with one
+open stream, many segments, the next segment recorded while the previous one is transcribed on a
+worker thread (tests/test_continuous_recording.py).
 """
+import queue
+import threading
 import time
 import traceback
 from threading import Event, Lock
@@ -184,6 +190,245 @@ class ResultThread(QThread):
             ConfigManager.console_print('Discarded due to being too short.')
             return None
         return audio
+
+
+class _SegmentCutter:
+    """Cuts a stream of 30 ms frames into segments at pauses in speech (continuous mode).
+
+    The same voice-activity rules as one take of `ResultThread`: the first
+    `IGNORED_START_MS` of the session are recorded but hidden from the detector, a pause only
+    counts after speech was heard, and the frame that completes the pause belongs to the
+    segment it ends. The frame after it opens the next segment, so no frame falls between two.
+    """
+
+    def __init__(self, detector, sample_rate, silence_frames, hidden_frames):
+        self.detector = detector
+        self.sample_rate = sample_rate
+        self.silence_frames = silence_frames
+        self.hidden_frames = hidden_frames
+        self._start_over()
+
+    def _start_over(self):
+        self.frames = []
+        self.heard_speech = False
+        self.silent_run = 0
+
+    def feed(self, frame):
+        """Add one frame; return the finished segment (1-D int16) when this frame ends one."""
+        self.frames.append(frame)
+        if self.hidden_frames > 0:
+            self.hidden_frames -= 1
+            return None
+        if self.detector.is_speech(frame.tobytes(), self.sample_rate):
+            self.silent_run = 0
+            self.heard_speech = True
+        else:
+            self.silent_run += 1
+        if self.heard_speech and self.silent_run > self.silence_frames:
+            return self._take()
+        return None
+
+    def finish(self, leftover):
+        """The segment still open when the session ends, with the samples that did not make
+        a whole frame; None when no speech was heard in it (nothing worth transcribing)."""
+        if not self.heard_speech:
+            return None
+        if leftover.size:
+            self.frames.append(leftover)
+        return self._take()
+
+    def _take(self):
+        audio = np.concatenate(self.frames)
+        self._start_over()
+        return audio
+
+
+class ContinuousRecorder(QThread):
+    """Continuous mode: one session, many segments, no gap between them.
+
+    The microphone stream stays open from `start()` until the session ends. The thread body
+    only listens: it cuts the audio into segments at pauses in speech (`_SegmentCutter`) and
+    queues each finished segment at once, so the next one is being recorded while the previous
+    one is transcribed on a worker thread. Results are emitted in recording order, even when
+    several workers finish out of order.
+
+    Same two signals as `ResultThread` (`statusSignal`: 'recording', 'transcribing', 'idle',
+    'error'; `resultSignal`: the text of one segment), so `main.py` wires either the same way.
+    `resultSignal` fires once per segment.
+
+    - `stop_recording()`: the user ends the session. The segment being recorded is closed
+      where it is (kept when speech was heard in it and it is long enough), every queued
+      segment is transcribed and emitted, then the thread ends with 'idle'.
+    - `stop()`: cancel. Nothing queued is transcribed or emitted any more; blocks until the
+      thread has returned (a transcription already running finishes first).
+
+    `workers` is how many transcriptions may run at once (the recorder always keeps listening);
+    with `recording_options.use_previous_context` on, the segments are transcribed one at a
+    time, each with the text of the one before it as context.
+
+    A segment whose transcription raises is reported ('error') and skipped; the session goes
+    on. An error that ends the session (the microphone cannot be opened) is reported after the
+    queued segments were delivered.
+    """
+
+    statusSignal = Signal(str)
+    resultSignal = Signal(str)
+
+    LISTEN_TIMEOUT_S = 0.25      # how often a silent device is checked for a stop request
+
+    def __init__(self, local_model=None, workers=1):
+        super().__init__()
+        self.local_model = local_model
+        self.is_running = True
+        self.sample_rate = None
+        self.segments_cut = 0            # segments queued for transcription so far
+        self.workers = max(1, workers)
+        self._blocks = queue.SimpleQueue()   # audio from the callback; None = stop listening
+        self._jobs = queue.SimpleQueue()     # (sequence number, audio); None = a worker may end
+        self._order = threading.Lock()       # guards the four fields below
+        self._finished = {}                  # sequence number -> text (None: nothing to emit)
+        self._next_to_emit = 0
+        self._queued = 0
+        self._outstanding = 0                # queued and not yet emitted
+
+    # -- control (GUI thread) ---------------------------------------------------------------
+
+    def stop_recording(self):
+        """End the session after finishing the current segment and everything queued."""
+        self._blocks.put(None)
+
+    def stop(self):
+        """Cancel the session: announce 'idle', then block until the thread has returned."""
+        self.is_running = False
+        self._blocks.put(None)
+        self.statusSignal.emit('idle')
+        self.wait()
+
+    # -- the thread body --------------------------------------------------------------------
+
+    def run(self):
+        if not self.is_running:
+            return
+        failed = False
+        threads = []
+        try:
+            self.statusSignal.emit('recording')
+            ConfigManager.console_print('Recording...')
+            options = ConfigManager.get_config_section('recording_options')
+            use_context = bool(options.get('use_previous_context'))
+            count = 1 if use_context else self.workers
+            threads = [threading.Thread(target=self._transcribe_jobs, args=(use_context,),
+                                        daemon=True) for _ in range(count)]
+            for thread in threads:
+                thread.start()
+            self._listen(options)
+        except Exception:
+            traceback.print_exc()
+            failed = True
+        finally:
+            for _ in threads:
+                self._jobs.put(None)
+            with self._order:
+                waiting = self._outstanding
+            if waiting and self.is_running and not failed:
+                self.statusSignal.emit('transcribing')
+            for thread in threads:
+                thread.join()
+        if failed:
+            self.statusSignal.emit('error')
+        elif self.is_running:
+            self.statusSignal.emit('idle')
+
+    def _listen(self, options):
+        """Read the stream until `stop_recording()` / `stop()`, queueing every finished segment."""
+        silence_ms = options.get('silence_duration') or 900
+        device = resolve_input_device(options.get('sound_device'))
+        self.sample_rate = SAMPLE_RATE
+        frame_len = int(self.sample_rate * FRAME_MS / 1000)
+        cutter = _SegmentCutter(
+            webrtcvad.Vad(VAD_AGGRESSIVENESS), self.sample_rate,
+            silence_frames=int(silence_ms / FRAME_MS),
+            hidden_frames=IGNORED_START_MS * self.sample_rate // 1000 // frame_len)
+        min_ms = options.get('min_duration') or 100
+
+        def on_audio(indata, frame_count, time_info, status):
+            # Runs on PortAudio's thread; the buffer is reused, so keep a copy.
+            if status:
+                ConfigManager.console_print(f'Audio callback status: {status}')
+            self._blocks.put(np.array(indata[:, 0], dtype=np.int16))
+
+        leftover = np.zeros(0, dtype=np.int16)
+        with sd.InputStream(samplerate=self.sample_rate, channels=1, dtype='int16',
+                            blocksize=frame_len, device=device, callback=on_audio):
+            while self.is_running:
+                try:
+                    block = self._blocks.get(timeout=self.LISTEN_TIMEOUT_S)
+                except queue.Empty:
+                    continue
+                if block is None:
+                    break
+                leftover = np.concatenate((leftover, block))
+                while leftover.size >= frame_len:
+                    frame, leftover = leftover[:frame_len], leftover[frame_len:]
+                    segment = cutter.feed(frame)
+                    if segment is not None:
+                        self._queue_segment(segment, min_ms)
+        if self.is_running:
+            tail = cutter.finish(leftover)
+            if tail is not None:
+                self._queue_segment(tail, min_ms)
+
+    def _queue_segment(self, audio, min_ms):
+        """Hand a finished segment to the workers, unless it is too short to be speech."""
+        n = audio.size
+        ConfigManager.console_print(
+            f'Segment finished. Size: {n} samples, Duration: {n / self.sample_rate:.2f} seconds')
+        if n * 1000 / self.sample_rate < min_ms:
+            ConfigManager.console_print('Discarded due to being too short.')
+            return
+        with self._order:
+            sequence = self._queued
+            self._queued += 1
+            self._outstanding += 1
+        self.segments_cut = self._queued
+        self._jobs.put((sequence, audio))
+
+    # -- the workers ------------------------------------------------------------------------
+
+    def _transcribe_jobs(self, use_context):
+        previous = None
+        while True:
+            job = self._jobs.get()
+            if job is None:
+                return
+            sequence, audio = job
+            if not self.is_running:
+                continue                       # cancelled: nothing is emitted any more
+            text = None
+            try:
+                started = time.time()
+                text = transcribe(audio, self.local_model,
+                                  context=previous if use_context else None)
+                ConfigManager.console_print(
+                    f'Transcription completed in {time.time() - started:.2f} seconds. '
+                    f'Post-processed line: {text}')
+                if text:
+                    previous = text
+            except Exception:
+                traceback.print_exc()
+                self.statusSignal.emit('error')
+            self._deliver(sequence, text)
+
+    def _deliver(self, sequence, text):
+        """Emit `text` once every earlier segment has been emitted (or skipped)."""
+        with self._order:
+            self._finished[sequence] = text
+            while self._next_to_emit in self._finished:
+                ready = self._finished.pop(self._next_to_emit)
+                self._next_to_emit += 1
+                self._outstanding -= 1
+                if ready is not None and self.is_running:
+                    self.resultSignal.emit(ready)
 
 
 class _FrameBuffer:

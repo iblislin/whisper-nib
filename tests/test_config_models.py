@@ -58,7 +58,8 @@ def flatten(tree, trail=()):
 # Settings added after rc.3, with their defaults: every parity test below expects exactly
 # the rc.3 keys plus these (rc.4 wave D: the recordings and log folders, null = default).
 ADDED_SINCE_RC3 = {'misc.recordings_dir': None, 'misc.log_dir': None,
-                   'misc.ui_language': 'auto'}   # rc.4 wave F: the interface language
+                   'misc.ui_language': 'auto',   # rc.4 wave F: the interface language
+                   'recording_options.use_previous_context': False}   # rc.5 item 12
 
 
 class K1KeysAndDefaults(unittest.TestCase):
@@ -463,7 +464,7 @@ class F1RoundTrip(FacadeCase):
         with open(out, encoding='utf-8') as f:
             second = self.load(f.read())
         after = flatten(second.config)
-        self.assertEqual(len(before), 54)   # control: 50 + 3 (rc.4) settings + the unknown key
+        self.assertEqual(len(before), 55)   # control: 50 + 3 (rc.4) + 1 (rc.5) + the unknown key
         self.assertEqual({p: (v, type(v)) for p, v in after.items()},
                          {p: (v, type(v)) for p, v in before.items()})
 
@@ -725,6 +726,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
         'recording_options.recording_mode': set(), 'recording_options.sound_device': set(),
         'recording_options.sample_rate': set(), 'recording_options.min_duration': set(),
         'recording_options.silence_duration': {'recording_options.recording_mode'},
+        'recording_options.use_previous_context': {'recording_options.recording_mode'},
         'post_processing.writing_key_press_delay': {'post_processing.input_method'},
         'post_processing.cjk_latin_spacing': {LANGUAGE},
         'post_processing.opencc_keep': {LANGUAGE}, 'post_processing.opencc_config': {LANGUAGE},
@@ -743,7 +745,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
     def test_every_setting_has_its_reviewed_dependencies(self):
         from config_models import conditions_of, setting_paths
         got = {'.'.join(k): {c['setting'] for c in conditions_of(k)} for k in setting_paths()}
-        self.assertEqual(len(self.REVIEWED), 53)   # control: the review covers all 53
+        self.assertEqual(len(self.REVIEWED), 54)   # control: the review covers all 54
         self.assertEqual(got, self.REVIEWED)
 
 
@@ -875,7 +877,7 @@ class G1GetConfigValue(FacadeCase):
         expected = deep_merged(current_defaults(), SAMPLE_USER_CONFIG)
         self.load(SAMPLE_USER_CONFIG)
         leaves = flatten(expected)
-        self.assertEqual(len(leaves), 54)   # control: 50 + 3 (rc.4) settings + the unknown key
+        self.assertEqual(len(leaves), 55)   # control: 50 + 3 (rc.4) + 1 (rc.5) + the unknown key
         for path, value in leaves.items():
             got = self.ConfigManager.get_config_value(*path.split('.'))
             self.assertEqual((got, type(got)), (value, type(value)), path)
