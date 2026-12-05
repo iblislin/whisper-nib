@@ -202,6 +202,20 @@ class Scrolling(unittest.TestCase):
         self.assertLessEqual(top + button.height(), viewport.height() + 1)
 
 
+class IconStrip(unittest.TestCase):
+    def test_the_glyph_keeps_its_physical_size_on_a_scaled_screen(self):
+        from semantic_qt import vertical_tabs
+        pixmap = QPixmap(40, 40)           # 20 logical px at a device pixel ratio of 2
+        pixmap.setDevicePixelRatio(2.0)
+        pixmap.fill(Qt.red)
+        strip = vertical_tabs._with_gap(QIcon(pixmap), 20, 10, 2.0)
+        image = strip.pixmap(__import__('PySide6.QtCore', fromlist=['QSize']).QSize(30, 20), 2.0).toImage()
+        self.assertEqual((image.width(), image.height()), (60, 40))
+        self.assertEqual(image.pixelColor(35, 20).red(), 255, 'the glyph fills its 40 px')
+        self.assertEqual(image.pixelColor(35, 20).alpha(), 255)
+        self.assertEqual(image.pixelColor(50, 20).alpha(), 0, 'the gap beside it is clear')
+
+
 class Tokens(unittest.TestCase):
     def test_the_item_padding_token_exists_with_its_source(self):
         self.assertEqual(len(tokens.VTAB_PADDING_EM), 2)

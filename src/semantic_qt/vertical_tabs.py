@@ -38,11 +38,11 @@ def _with_gap(icon, side, gap, dpr):
     if source.isNull():
         return icon
     strip = QPixmap(round((side + gap) * dpr), round(side * dpr))
+    strip.setDevicePixelRatio(dpr)      # before painting: the glyph is placed in logical px
     strip.fill(Qt.transparent)
     painter = QPainter(strip)
     painter.drawPixmap(0, 0, source)
     painter.end()
-    strip.setDevicePixelRatio(dpr)
     return QIcon(strip)
 
 
