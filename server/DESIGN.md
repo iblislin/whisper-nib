@@ -55,7 +55,8 @@ flowchart LR
 | [vLLM](https://github.com/vllm-project/vllm) | Apache-2.0 | HF-format Whisper; CUDA, ROCm; batching | none | API key; production metrics | best throughput for many users; no Vulkan; no hotwords |
 | [LiteLLM proxy](https://github.com/BerriAI/litellm) | MIT core | gateway only | passes through | virtual keys, budgets, rate limits; SSO free only ≤ 5 users | an AAA layer in front of any of the above |
 
-Verdict (proposed, not decided): **hybrid instead of a from-scratch front** — CUDA: speaches
+Verdict (**decided by the user 2026-12-05**; nothing of the from-scratch plan had been built, so
+nothing is discarded): **hybrid instead of a from-scratch front** — CUDA: speaches
 (upstream a PR for per-request `vad_filter`, `condition_on_previous_text`,
 `temperature_fallback`); Vulkan: LocalAI's whisper.cpp image; accounts: evaluate LocalAI's
 built-in auth before writing `DESIGN-accounts.md`'s service. What stays ours regardless: the
