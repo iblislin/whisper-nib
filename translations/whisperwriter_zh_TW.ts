@@ -102,6 +102,18 @@ The third-party components shipped with the program and the full texts of their 
         <translation>設定</translation>
     </message>
     <message>
+        <source>Name</source>
+        <translation>名稱</translation>
+    </message>
+    <message>
+        <source>Value</source>
+        <translation>值</translation>
+    </message>
+    <message>
+        <source>Source</source>
+        <translation>來源</translation>
+    </message>
+    <message>
         <source>Correction</source>
         <translation>修正</translation>
     </message>

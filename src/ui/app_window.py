@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 import app_info
 import diagnostics
 from i18n import QT_TRANSLATE_NOOP, translate
-from semantic_qt import Message
+from semantic_qt import Message, Table
 from semantic_qt.stylesheet import ROLE
 from ui import theme
 from ui.settings_window import SettingsWindow, tab_icon
@@ -35,6 +35,9 @@ from utils import ConfigManager
 WINDOW_TITLE = 'WhisperWriter'
 ABOUT_TAB = QT_TRANSLATE_NOOP('app_window', 'About')
 DIAGNOSTICS_TAB = QT_TRANSLATE_NOOP('app_window', 'Diagnostics')
+NAME_HEADER = QT_TRANSLATE_NOOP('app_window', 'Name')
+VALUE_HEADER = QT_TRANSLATE_NOOP('app_window', 'Value')
+SOURCE_HEADER = QT_TRANSLATE_NOOP('app_window', 'Source')
 SETTINGS_HEADER = QT_TRANSLATE_NOOP('app_window', 'Settings')
 CORRECTION_TAB = QT_TRANSLATE_NOOP('app_window', 'Correction')
 NO_UPDATER = QT_TRANSLATE_NOOP(
@@ -200,28 +203,20 @@ class DiagnosticsPage(QWidget):
             if widget is not None:
                 widget.setParent(None)
                 widget.deleteLater()
-        base = _base(self)
         for title, rows in self.sections:
             block = QWidget()
             block_layout = QVBoxLayout(block)
             block_layout.setContentsMargins(0, 0, 0, 0)
             block_layout.addWidget(_label(diagnostics.section_title(title), 'field-label'))
-            grid = QGridLayout()
-            grid.setHorizontalSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
-            for r, row in enumerate(rows):
-                grid.addWidget(_label(row[0], 'count'), r, 0, Qt.AlignTop)
-                # One line per value: a word-wrapped QLabel's height-for-width is not honoured
-                # inside a QScrollArea (the rows overlapped in the offscreen grab), and long
-                # paths have no spaces anyway; the tab scrolls sideways instead.
-                value = _label(str(row[1]), selectable=True)
-                value.setWordWrap(False)
-                grid.addWidget(value, r, 1, Qt.AlignTop)
-                if len(row) == 3:
-                    source = _label(row[2], 'count')
-                    source.setWordWrap(False)
-                    grid.addWidget(source, r, 2, Qt.AlignTop)
-            grid.setColumnStretch(1, 1)
-            block_layout.addLayout(grid)
+            # rc.5 item 6: a Fomantic table (name | value | source); a section whose rows
+            # carry no source (the runtime facts) has two columns. Values wrap in their cell,
+            # the page never scrolls sideways.
+            with_source = any(len(row) == 3 for row in rows)
+            headers = [tr(NAME_HEADER), tr(VALUE_HEADER)] + ([tr(SOURCE_HEADER)] if with_source else [])
+            table = Table(headers, stretch=(2, 5, 2) if with_source else (2, 7))
+            table.set_rows([tuple(str(v) for v in row) + ('',) * (len(headers) - len(row))
+                            for row in rows])
+            block_layout.addWidget(table)
             self.body_layout.addWidget(block)
 
     def text(self):
@@ -308,7 +303,7 @@ class AppWindow(SettingsWindow):
                                             tab_icon('info', base))
         self.diagnostics_page = DiagnosticsPage()
         self.diagnostics_index = self.tabs.addTab(
-            _scrolling(self.diagnostics_page, sideways=True), tr(DIAGNOSTICS_TAB),
+            _scrolling(self.diagnostics_page), tr(DIAGNOSTICS_TAB),
             tab_icon('stethoscope', base))
         self.tabs.currentChanged.connect(self._tab_changed)
         self.tabs.setCurrentIndex(self.status_index)

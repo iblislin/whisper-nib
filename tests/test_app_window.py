@@ -247,6 +247,44 @@ class Diagnostics(unittest.TestCase):
             w.diagnostics_page.refresh()
             self.assertFalse(SENTINEL in texts(w.diagnostics_page), 'secret on the page')
 
+    def table_rows(self, w):
+        """[(title, [(name, value, source)])] of the tables on the page."""
+        from semantic_qt import Table
+        out = []
+        for table in w.diagnostics_page.findChildren(Table):
+            rows = []
+            for r in range(table.row_count()):
+                rows.append(tuple(table.cell(r, c).toolTip() for c in range(table.column_count())))
+            out.append((table, rows))
+        return out
+
+    def test_rc5_item_6_every_section_is_a_table_with_name_value_source(self):
+        w = build(self)
+        w.set_runtime_provider(lambda: {'key_listener_backend': 'PynputBackend'})
+        w.diagnostics_page.refresh()
+        tables = self.table_rows(w)
+        self.assertEqual(len(tables), len(w.diagnostics_page.sections))
+        headers = [[table.header_cell(c).text() for c in range(table.column_count())] for table, _ in tables]
+        self.assertIn(['名稱', '值', '來源'], headers)
+        flat = [row for _, rows in tables for row in rows]
+        self.assertTrue(any('PynputBackend' in row for row in flat), 'control: the runtime row is there')
+
+    def test_rc5_item_6_values_wrap_and_the_page_never_scrolls_sideways(self):
+        from PySide6.QtCore import Qt
+        w = build(self)
+        w.diagnostics_page.refresh()
+        scroll = w.tabs.widget(w.diagnostics_index)
+        self.assertEqual(scroll.horizontalScrollBarPolicy(), Qt.ScrollBarAlwaysOff)
+        for table, rows in self.table_rows(w):
+            for r in range(len(rows)):
+                self.assertTrue(table.cell(r, 1).wordWrap())
+
+    def test_rc5_item_6_the_copied_text_is_the_raw_values_not_the_wrapped_ones(self):
+        w = build(self)
+        w.diagnostics_page.refresh()
+        w.diagnostics_page.findChild(QPushButton, 'diagnostics_copy_button').click()
+        self.assertNotIn('\u200b', QApplication.clipboard().text())
+
     def test_open_log_folder(self):
         w = build(self)
         opener = mock.MagicMock()
