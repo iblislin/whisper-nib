@@ -91,6 +91,21 @@ value — translating them is i18n, deferred by the user.
   derived from `BASE_FONT_PT` and the input padding, not as a magic pixel number. Rows whose widget
   is naturally taller (textarea, list editor) grow beyond the minimum; the minimum never caps them.
 
+## Focus and validation (Semantic form states)
+
+- **Focus**: the focused input gets Semantic's focus look (border `#85B7D9`, text darker). Semantic
+  animates it with `transition: color .1s ease, border-color .1s ease`; QSS has no transitions, so
+  reproduce the ~0.1 s ease fade with a small shared helper (e.g. a `QVariantAnimation` on the border
+  colour) — one helper for every input type, not per widget.
+- **Validation errors**: an invalid value puts the field in Semantic's *error* state — background
+  `#FFF6F6`, border `#E0B4B4`, text `#9F3A38` (take exact values from `form.css`, as tokens) — and
+  shows a short zh-TW message directly under the field (Semantic `pointing red basic label` look)
+  saying what is wrong and what is allowed (e.g. 「請輸入 0.0～1.0 之間的數字」).
+- Validate as the user edits (on change / on focus-out), using the same parsers that load the config
+  (number ranges, the replacements DSL parser, URL shape) — never a second grammar in the UI.
+- While any field is in error, **Save is disabled** and its tooltip names the first invalid field;
+  fixing the value clears the error state immediately.
+
 ## Settings that only apply under a condition
 
 - When a setting has no effect in the current configuration (e.g. OpenCC needs Language `zh`/`yue`;
