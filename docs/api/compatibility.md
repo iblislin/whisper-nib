@@ -3,6 +3,11 @@
 Decided 2026-12-05. Applies to `docs/api/openapi.yaml` (the contract between the WhisperWriter app
 and its server) and, by the same logic, to the stored config schema.
 
+**Only backward compatibility is promised**: a newer server keeps serving older apps, and a newer
+app keeps reading older config files. Forward compatibility (an older server serving a newer app,
+an older app reading a newer config) is **not** promised — the app detects an older server from
+its reported version and tells the user to update the server.
+
 ## Compatible changes (allowed in a patch release)
 
 - Adding an **optional** request field (the server must behave exactly as before when it is
@@ -24,8 +29,9 @@ and its server) and, by the same logic, to the stored config schema.
 
 - The app ignores response fields it does not know; the server ignores request fields it does not
   know. Our extension fields already rely on this.
-- App and server share one version number (`server/DESIGN-deploy.md`). Same major.minor =
-  compatible by these rules; a different minor makes the app show a version-mismatch warning.
+- App and server share one version number (`server/DESIGN-deploy.md`). Server version ≥ app
+  version (same major while 0.x: same minor) = supported. Server older than the app = not
+  promised; the app warns 「伺服器版本較舊，請更新伺服器」 and keeps trying.
 
 ## Enforcement
 
