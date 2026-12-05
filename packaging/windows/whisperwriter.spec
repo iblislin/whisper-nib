@@ -60,9 +60,10 @@ excludes = [
     'tokenizers',
     # Linux-only or unused
     'evdev', 'Xlib', 'audioplayer', 'tkinter', 'matplotlib', 'IPython',
-    # The GUI is PySide6 (QtCore, QtGui, QtWidgets, QtNetwork). Never let a second Qt binding
-    # or an unused PySide6 module that something imports opportunistically into the bundle.
-    'PyQt5', 'PyQt6', 'PySide2',
+    # The GUI is PySide6 (QtCore, QtGui, QtWidgets, QtNetwork). Never let an unused PySide6
+    # module that something imports opportunistically into the bundle. (A second Qt binding
+    # cannot get in: the hash-locked requirements.txt installs none, and PyInstaller itself
+    # refuses to collect two.)
     'PySide6.QtQml', 'PySide6.QtQuick', 'PySide6.QtQuickWidgets', 'PySide6.QtOpenGL',
     'PySide6.QtOpenGLWidgets', 'PySide6.QtPdf', 'PySide6.QtPdfWidgets', 'PySide6.QtSql',
     'PySide6.QtSvg', 'PySide6.QtSvgWidgets', 'PySide6.QtDesigner', 'PySide6.QtUiTools',

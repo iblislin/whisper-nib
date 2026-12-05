@@ -30,7 +30,7 @@ export WHISPERWRITER_PROFILE="${WHISPERWRITER_PROFILE:-}"
 # The pip PySide6 wheel bundles its own Qt whose only input-method plugins are compose,
 # ibus and qtvirtualkeyboard -- there is no fcitx one, so the session's QT_IM_MODULE=fcitx
 # silently gives no IME and the correction popup cannot take Chinese input (first hit
-# 2026-10-23 under PyQt5, whose wheel had the same gap). The system fcitx5 plugin is built
+# 2026-10-23 under the Qt 5 binding, whose wheel had the same gap). The system fcitx5 plugin is built
 # for the system Qt and cannot be loaded into this one: measured 2026-12-05 with PySide6
 # 6.12.1 vs system qt6-base 6.12.0, dlopen fails on the version-tagged private symbol
 # QObjectPrivate(QtPrivate_6_12_0). fcitx5's ibus frontend (org.freedesktop.IBus,

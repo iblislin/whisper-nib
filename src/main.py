@@ -27,10 +27,10 @@ try:
     from audioplayer import AudioPlayer
 except Exception:
     AudioPlayer = None
-# On Windows, PyQt5 shipped msvcp140.dll 14.26; once Qt loaded it, CTranslate2 4.x bound to
-# that old copy and crashed with an access violation while loading the model. Importing
-# ctranslate2 first loads the system's newer runtime, which Qt then shares. Found 2026-10-23
-# under PyQt5; kept for PySide6, which also bundles an MSVC runtime (not re-measured).
+# On Windows, the old Qt 5 binding shipped msvcp140.dll 14.26; once Qt loaded it, CTranslate2
+# 4.x bound to that old copy and crashed with an access violation while loading the model.
+# Importing ctranslate2 first loads the system's newer runtime, which Qt then shares. Found
+# 2026-10-23 under Qt 5; kept for PySide6, which also bundles an MSVC runtime (not re-measured).
 # The MSI build ships without faster-whisper/CTranslate2 (whisper.cpp backend only), so the
 # import is optional there; without ctranslate2 there is nothing for the old DLL to break.
 if os.name == 'nt':
