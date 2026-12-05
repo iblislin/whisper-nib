@@ -1,56 +1,96 @@
-# Changelog
+<!-- Copyright 2026 Iblis Lin <iblis@apache.org> -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 
-All notable changes to this project will be documented in this file.
+# 更新記錄
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
+WhisperWriter zh-TW 這個分支自己的版本歷史，新的在上面，依 Windows 版的 `win-v*` release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
-## [Unreleased]
-### Added
-- New settings window to configure WhisperWriter.
-- New main window to either start the keyboard listener or open the settings window.
-- New continuous recording mode ([Issue #40](https://github.com/savbell/whisper-writer/issues/40)).
-- New option to play a sound when transcription finishes ([Issue #40](https://github.com/savbell/whisper-writer/issues/40)).
+## 0.2.0-rc.5（未發布）
 
-### Changed
-- Migrated status window from using `tkinter` to `PyQt5`.
-- Migrated from using JSON to using YAML to store configuration settings.
-- Upgraded to latest versions of `openai` and `faster-whisper`, including support for local API ([Issue #32](https://github.com/savbell/whisper-writer/issues/32)).
+內容依 `docs/rc5-plan.md` 與目前的開發進度整理，發佈前以實際內容為準。
 
-### Removed
-- No longer using `keyboard` package to listen for key presses.
+- **主視窗改成左側的垂直分頁**：每個項目有圖示和名稱，分成「狀態」「修正」、「設定」底下的各分頁、「關於」「診斷」三組，項目太多時左欄可以捲動。底部改成固定的按鈕列：左邊「還原成已儲存的設定」，右邊「套用」（套用後不關閉）和「確定」；沒有取消鈕，用標題列的 X 關閉，有尚未套用的修改時會問你要套用並關閉、放棄修改或繼續編輯。
+- **新增「狀態」頁**：顯示正在監聽的快捷鍵、辨識方式與模型、運算裝置、這個程式（含 whisper-server）目前用的記憶體、GPU 記憶體（專用與共用分開列），以及最近一次轉寫花的時間；頁面顯示時每 2 秒更新。同時**移除暫停／繼續**：程式啟動後一直監聽錄音快捷鍵，要停止就從系統匣「結束」。
+- **每個設定標明何時生效**：能立即生效的套用後就生效，需要重新載入辨識引擎的會在原地重建，只有必須重新啟動的設定才標示「需要重新啟動」，並在套用後提供「立即重新啟動」，程式不會自己重新啟動。
+- **「修正」成為主視窗的一頁**：和 Win+Q 的浮動修正視窗是同一份內容，標註與打到一半的文字即時同步；頁面上有按鈕可以開啟浮動視窗。「診斷」頁改成「名稱｜值｜來源」的表格。
+- **設定頁面整理**：「後處理」先放輸入方式，再分成「文字調整」與「OpenCC 繁簡轉換」兩段；「錄音模式」改成一排按鈕，下面一行說明目前選的模式；固定替換的表格用和內文一樣大的字；「熱詞」的名稱改成「自訂詞彙（hotwords）」。**連續模式不再漏字**：錄下一段的同時轉寫上一段；「以前一段文字作為上下文」另外是個設定，預設關閉。
+- **狀態視窗與更新頁**：新的設定「顯示狀態視窗」取代舊的「隱藏狀態視窗」與「錄音指示」（舊設定檔明確寫過的值會被沿用）；「更新」頁顯示版本與更新管道，「檢查更新」直接顯示結果，「下載並更新」走原本的下載流程，「關於」頁的按鈕會跳到這一頁。
+- **新標誌與系統匣圖示**：程式標誌換成淺藍底、刻進去的字形；系統匣選單的每個項目都有圖示；錄音時的呼吸動畫放慢到每次 2.4 秒。
+- **授權**：狀態視窗、系統匣選單、輸入與按鍵監聽、轉寫等檔案已從零改寫成 Apache-2.0（進度見 `docs/provenance.md`）；README 與這份更新記錄也已重寫，另附英文版 `README.en.md`。
 
-## [1.0.1] - 2024-01-28
-### Added
-- New message to identify whether Whisper was being called using the API or running locally.
-- Additional hold-to-talk ([PR #28](https://github.com/savbell/whisper-writer/pull/28)) and press-to-toggle recording methods ([Issue #21](https://github.com/savbell/whisper-writer/issues/21)).
-- New configuration options to:
-  - Choose recording method (defaulting to voice activity detection).
-  - Choose which sound device and sample rate to use.
-  - Hide the status window ([PR #28](https://github.com/savbell/whisper-writer/pull/28)).
+## 0.2.0-rc.4（2026-12-05）
 
-### Changed
-- Migrated from `whisper` to `faster-whisper` ([Issue #11](https://github.com/savbell/whisper-writer/issues/11)).
-- Migrated from `pyautogui` to `pynput` ([PR #10](https://github.com/savbell/whisper-writer/pull/10)).
-- Migrated from `webrtcvad` to `webrtcvad-wheels` ([PR #17](https://github.com/savbell/whisper-writer/pull/17)).
-- Changed default activation key combo from `ctrl+alt+space` to `ctrl+shift+space`.
-- Changed to using a local model rather than the API by default.
-- Revamped README.md, including new Roadmap, Contributing, and Credits sections.
+- **介面語言**：視窗、選單、通知、設定欄位名稱與說明都有繁體中文與英文兩種。預設 `auto` 跟著 Windows 的顯示語言（繁體中文的台灣、香港顯示中文，其他語言包括簡體中文顯示英文）；想固定用某一種，在「設定 → 其他 → 介面語言」選 `zh_TW` 或 `en`，儲存後程式會重新啟動。設定檔裡的 key 與選項值不變，仍是英文。
+- Qt 內建的標準文字（例如右鍵選單的「複製」）也會跟著翻譯。
+- **「啟用 Win+Q」搬家**：原本在系統匣的項目，移到「設定 → 修正視窗」，名稱改成「讓 Win+Q 可以使用…」，說明改寫得更清楚：需要的是重新載入「檔案總管」，不是重新開機。
+- Linux：systemd 使用者服務通常以 `LANG=en_US.UTF-8` 執行，`auto` 會因此顯示英文，要中文請把 `misc.ui_language` 設成 `zh_TW`。
+- **授權**：整個程式仍以 GPL-3.0 發佈；本分支從零寫成的檔案（開頭有 `SPDX-License-Identifier: Apache-2.0`）另外也可以依 Apache-2.0 使用，說明見 `LICENSING.md`。
+- 從 0.1.x 升級：直接安裝新的 MSI，設定會保留。
 
-### Fixed
-- Local model is now only loaded once at start-up, rather than every time the activation key combo was pressed.
-- Default configuration now auto-chooses compute type for the local model to avoid warnings.
-- Graceful degradation to CPU if CUDA isn't available ([PR #30](https://github.com/savbell/whisper-writer/pull/30)).
-- Removed long prefix of spaces in transcription ([PR #19](https://github.com/savbell/whisper-writer/pull/19)).
+## 0.2.0-rc.3（2026-12-05）
 
-## [1.0.0] - 2023-05-29
-### Added
-- Initial release of WhisperWriter.
-- Added CHANGELOG.md.
-- Added Versioning and Known Issues to README.md.
+- **設定視窗全面改版（版面）**：欄位名稱放在輸入框上方，輸入框佔滿整列；滑鼠移到某一列時整列淡淡反灰；每一列至少和一個輸入框一樣高。
+- **依設定的種類選元件**：是／否改成滑動開關；少於 4 個選項的改成一排按鈕（可用 Tab 與左右方向鍵）；數字欄位有上下限；Initial prompt 是多行文字框；API 的 Model 可以選也可以自己輸入。
+- **語言改成下拉選單**：第一項「自動偵測」，接著是中文（zh）、English、日本語、粵語，再來是 Whisper 支援的其他語言。Whisper 沒有 zh-TW，繁體中文請選「中文（zh）」。
+- **清單編輯**：自訂詞彙、OpenCC 保留詞、固定替換改成一行一個、可拖曳排序的清單，固定替換分「錯的」「正確」兩欄加「寬鬆 ~」開關，不合規則的項目用紅色標出並說明原因；設定檔的儲存格式不變。
+- **快捷鍵改用「錄製」**：不必再手打按鍵名稱，單獨的右 Ctrl、腳踏板的 F13、Ctrl+Shift+Space 都錄得到；錄音快捷鍵可以列好幾組。
+- **錄音裝置改成下拉選單**，列出目前接上的裝置，設定檔改存裝置名稱；舊的編號設定仍然有效，找不到裝置時改用系統預設。
+- **只在特定語言有作用的設定會變灰**並用提示說明原因（OpenCC、中英文之間加空格）；說明改成滑鼠停留提示；輸入不合規則的值時欄位變紅並說明，有錯誤時存檔鈕不能按。
+- 滑鼠滾輪只有在數字框或下拉選單已經點進去時才會改值，否則就是捲動頁面；修正視窗的清單不再露出半行，剛好顯示 10 行。
 
-### Changed
-- Updated Whisper Python package; the local model is now compatible with Python 3.11.
+## 0.2.0-rc.2（2026-12-05）
 
-[Unreleased]: https://github.com/savbell/whisper-writer/compare/v1.0.1...HEAD
-[1.0.1]: https://github.com/savbell/whisper-writer/releases/tag/v1.0.0...v1.0.1
-[1.0.0]: https://github.com/savbell/whisper-writer/releases/tag/v1.0.0
+- **修正視窗可以拖曳移動，並記住位置**：最上面有一條藍色標題列「修正最近的口述」，按住拖曳即可（支援 Windows 的貼齊視窗與多螢幕）；下次開啟回到原位置，如果那個位置已經不在任何螢幕上就改在滑鼠附近開啟。
+- **系統匣選單的字放大**到和其他視窗一樣的 13 點，項目間距與滑過的底色也套用 Semantic UI 的樣式。
+- 其餘（PySide6、介面外觀、更新管道、授權）與 rc.1 相同。
+
+## 0.2.0-rc.1（2026-12-05）
+
+- **圖形介面改用 PySide6（Qt 6）**：原本的 PyQt5 全部換掉，Qt 6 會自動配合 Windows 的顯示縮放（125％、150％ 等），功能與操作方式不變。
+- **新的介面外觀（Semantic UI 風格）與更大的字**：所有視窗統一樣式，按鈕是無外框的色塊、底部有一條較深的邊，輸入框與下拉選單有淺色細框、點進去時框線變藍；設定視窗的字放大到和 Win+Q 修正視窗一樣（13 點），會自動加寬到所有分頁標題都看得到。
+- **更新管道：穩定版／測試版**：新增設定 `updates.channel`。`stable`（預設）只提供正式版；`beta` 也提供 `-rc.N` 測試版，測試版只給 `beta` 管道，正式版兩個管道都會收到。0.1.x 沒有這個設定，所以要試用 0.2.0 的測試版請手動安裝 MSI。
+- 「啟用 Win+Q」的說明改寫：需要的是重新載入「檔案總管」，不是重新開機；工作列和桌面圖示會消失一兩秒，只有已開啟的檔案總管資料夾視窗會被關閉。
+- **授權**：整個程式仍以 GPL-3.0 發佈；本分支從零寫成、開頭有 `SPDX-License-Identifier: Apache-2.0` 的檔案另外也可以依 Apache-2.0 使用。
+- 從 0.1.x 升級：直接安裝新的 MSI，設定會保留。
+
+## 0.1.4（2026-12-03）
+
+- 移除 Intel 顯示卡使用 q8_0 時建議改用 f16 的提醒：兩種模型在 Iris Xe 上都已確認可用（q8_0 已在真的 Iris Xe 筆電上確認轉寫正確）；0.1.2 的提醒依據的 whisper.cpp 舊問題，在我們使用的版本之前就已修正。
+- 萬一某個量化模型在某張顯示卡上轉寫出亂碼，可以設定環境變數 `GGML_VK_DISABLE_INTEGER_DOT_PRODUCT=1` 當緩解辦法，並把 `logs` 資料夾傳回來。
+- 其餘行為與 0.1.3 相同（Intel 上自動關閉 flash attention、顯示晶片出錯時改用 CPU、記錄檔都沒變）。
+
+## 0.1.3（2026-12-03）
+
+- **程式內更新**：啟動後與每 24 小時檢查一次，有新版本時跳通知，系統匣選單多出「更新到 X.Y.Z…」。**你確認之前不會下載任何東西。**
+- 確認後下載與目前相同模型版本（q8_0 或 f16）的 MSI，先檢查磁碟空間、核對 SHA-256，程式自動結束、安裝新版本（不需要系統管理員權限），再自動重新開啟並告訴你成功與否；失敗時維持目前的版本。
+- 系統匣選單新增「檢查更新」；不想自動檢查就把 `updates.auto_check` 設成 `false`。
+- 只有檢查更新與下載時才連到 GitHub（`api.github.com`），語音辨識仍然完全在本機進行。
+- 從 0.1.2 或更早的版本請這一次手動安裝 0.1.3，因為舊版沒有更新功能。
+
+## 0.1.2（2026-12-02）
+
+- **Intel 內建顯示晶片（Iris Xe 等）**：當時已知 q8_0 模型在部分 Intel 內顯上會轉寫出亂碼，建議這類電腦裝 f16，裝了 q8_0 時偵測到 Intel 會跳一次通知提醒（0.1.4 已移除這個提醒）。
+- **Intel 上自動關閉 flash attention**：它是 Intel 顯示晶片上程式當掉（`vk::DeviceLostError`）的主要嫌疑，而且在這類晶片上反而比較慢；由設定 `model_options.whispercpp.flash_attn` 控制，`auto`（預設，Intel 關、其他開）、`on`、`off`。
+- **顯示晶片出錯時自動改用處理器**：語音辨識程式在顯示晶片上當掉時，程式會改用處理器重新轉寫剛才那段，並通知你；之後到程式重新開啟前都用處理器。
+- **新的記錄檔** `%APPDATA%\WhisperWriter\logs\whisper-server.log`：記錄用了哪張顯示晶片、各種設定、每次轉寫的字數與時間，不含轉寫出的文字；系統匣選單新增「開啟記錄資料夾」。
+- 從 0.1.1 升級：直接安裝新的 MSI，設定會保留。
+
+## 0.1.1（2026-12-02）
+
+- **關閉視窗不再結束程式**：按主視窗的 × 只會收到系統匣（第一次會跳通知）；要結束請用系統匣選單的「Exit」，在系統匣圖示上連按兩下可以重新開啟主視窗。
+- **設定視窗改成一般的 Windows 視窗**：有標題列、可以最小化、最大化、拖曳改變大小，高度會配合螢幕（125％～150％ 縮放也放得下），分頁內容太長時可以捲動，下方的按鈕一直看得到；新增「關閉」按鈕，Esc 或標題列的 × 也一樣。
+- **關閉設定視窗時只在有變更時才詢問**：沒改任何設定就直接關閉。
+- 從 0.1.0 升級：直接安裝新的 MSI，設定會保留。
+
+## 0.1.0（2026-12-02）
+
+- **第一個 Windows 測試版**：按一下快捷鍵說話，轉寫好的繁體中文（中英夾雜）直接貼進目前的視窗；模型與語音辨識都在本機執行（whisper.cpp + Vulkan），不需要網路，沒有可用的顯示卡時改用處理器。
+- 兩個 MSI 擇一安裝：`q8_0`（約 0.84 GiB，較小較快，建議先裝）與 `f16`（約 1.47 GiB，準確度略好）；裝其中一個會取代另一個，設定會保留。不需要系統管理員權限，安裝程式不改登錄檔。
+- 聽寫快捷鍵是右邊的 Ctrl；修正視窗的快捷鍵是 Win+Q，被 Windows 搜尋佔用時自動改用 Ctrl+Alt+Q，並用通知告知；系統匣選單有「啟用 Win+Q」可以改回 Win+Q。
+- 內建預設的自訂詞彙與固定替換規則（作者自己的），OpenCC 簡繁轉換，修正視窗與最近 500 段錄音（只存在本機）。
+- 程式結束時會一併關閉 whisper-server，當機或被工作管理員結束時也一樣。
+- 這是未簽章的測試版，也還沒有在實際的 AMD 顯示卡上測試過（CI 只驗證了處理器路徑）。
+
+---
+
+更早的歷史（上游 WhisperWriter 在這個分支出現之前）見上游的 [CHANGELOG.md](https://github.com/savbell/whisper-writer/blob/main/CHANGELOG.md)。

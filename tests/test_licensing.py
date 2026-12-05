@@ -92,7 +92,9 @@ class Headers(unittest.TestCase):
                     'src/ui/window_base.py', 'src/ui/app_window.py', 'src/app_info.py',
                     'src/diagnostics.py', 'packaging/windows/notices.py',
                     # rc.5 item 15: the tray menu, rewritten clean-room out of main.py
-                    'src/tray.py'):
+                    'src/tray.py',
+                    # rc.5 item 19: rewritten clean-room from the app and the release notes
+                    'README.md', 'README.en.md', 'CHANGELOG.md'):
             with open(os.path.join(REPO, rel), encoding='utf-8') as f:
                 self.assertEqual(header_lines(f.read()), HEADER, rel)
 
