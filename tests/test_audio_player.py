@@ -1,0 +1,254 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+AudioPlayer: wav playback through a sounddevice-style output stream, QMediaPlayer-like API.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_audio_player
+
+No real audio device is opened: every player gets a FakeStream factory, and the test drives
+the stream's callback by hand (pump), exactly as PortAudio's thread would. Audio is synthetic.
+"""
+import os
+import struct
+import sys
+import tempfile
+import unittest
+import wave
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+import audio_player
+from audio_player import AudioPlayer
+
+APP = QApplication.instance() or QApplication(sys.argv)
+
+RATE = 16000
+TICK_MS = 5
+
+
+def write_wav(path, samples, rate=RATE, channels=1, sampwidth=2):
+    with wave.open(path, 'wb') as w:
+        w.setnchannels(channels)
+        w.setsampwidth(sampwidth)
+        w.setframerate(rate)
+        if sampwidth == 2:
+            w.writeframes(struct.pack(f'<{len(samples)}h', *samples))
+        else:
+            w.writeframes(bytes(len(samples) * sampwidth))
+
+
+class FakeStream:
+    """Stands in for sounddevice.RawOutputStream(samplerate, channels, dtype='int16', callback)."""
+    def __init__(self, samplerate, channels, callback):
+        self.samplerate, self.channels, self.callback = samplerate, channels, callback
+        self.started = self.stopped = self.closed = False
+
+    def start(self):
+        self.started = True
+
+    def stop(self):
+        self.stopped = True
+
+    def close(self):
+        self.closed = True
+
+    def pump(self, frames):
+        """One PortAudio callback asking for `frames` frames; returns what was written."""
+        buf = bytearray(frames * 2 * self.channels)
+        self.callback(buf, frames, None, None)
+        return bytes(buf)
+
+
+class PlayerCase(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.streams = []
+
+        def factory(samplerate, channels, callback):
+            stream = FakeStream(samplerate, channels, callback)
+            self.streams.append(stream)
+            return stream
+
+        self.player = AudioPlayer(stream_factory=factory, tick_ms=TICK_MS)
+        self.events = []
+        self.player.positionChanged.connect(lambda ms: self.events.append(('position', ms)))
+        self.player.durationChanged.connect(lambda ms: self.events.append(('duration', ms)))
+        self.player.stateChanged.connect(lambda s: self.events.append(('state', s)))
+        self.player.errorOccurred.connect(lambda msg: self.events.append(('error', msg)))
+        # 0.5 s of a ramp: every sample distinct, so offsets are checkable from the bytes.
+        self.samples = [(i % 30000) - 15000 for i in range(RATE // 2)]
+        self.wav = os.path.join(self._tmp.name, 'clip.wav')
+        write_wav(self.wav, self.samples)
+
+    def tearDown(self):
+        self.player.stop()
+        self._tmp.cleanup()
+
+    def pcm(self, start, count):
+        return struct.pack(f'<{count}h', *self.samples[start:start + count])
+
+    def tick(self):
+        QTest.qWait(TICK_MS * 6)
+
+    # -- loading ---------------------------------------------------------------------
+
+    def test_set_source_reads_duration_and_starts_stopped_at_zero(self):
+        self.assertTrue(self.player.setSource(self.wav))
+        self.assertEqual(self.player.duration(), 500)
+        self.assertEqual(self.player.position(), 0)
+        self.assertEqual(self.player.playbackState(), AudioPlayer.StoppedState)
+        self.assertIn(('duration', 500), self.events)
+        self.assertEqual(self.player.errorString(), '')
+        self.assertEqual(self.streams, [])   # loading opens no device
+
+    def test_samples_are_the_first_channel_as_int16(self):
+        self.player.setSource(self.wav)
+        self.assertEqual(list(self.player.samples()[:5]), self.samples[:5])
+        self.assertEqual(len(self.player.samples()), len(self.samples))
+
+    def test_missing_file_is_an_error_and_play_does_nothing(self):
+        self.assertFalse(self.player.setSource(os.path.join(self._tmp.name, 'gone.wav')))
+        self.assertTrue(self.player.errorString())
+        self.assertEqual([e for e in self.events if e[0] == 'error'][0][1], self.player.errorString())
+        self.assertEqual(self.player.duration(), 0)
+        self.player.play()
+        self.assertEqual(self.streams, [])
+        self.assertEqual(self.player.playbackState(), AudioPlayer.StoppedState)
+
+    def test_unreadable_file_is_an_error(self):
+        bad = os.path.join(self._tmp.name, 'bad.wav')
+        with open(bad, 'wb') as f:
+            f.write(b'not a wav at all')
+        self.assertFalse(self.player.setSource(bad))
+        self.assertTrue(self.player.errorString())
+
+    def test_non_int16_wav_is_an_error(self):
+        odd = os.path.join(self._tmp.name, 'u8.wav')
+        write_wav(odd, [0] * 100, sampwidth=1)
+        self.assertFalse(self.player.setSource(odd))
+        self.assertTrue(self.player.errorString())
+
+    def test_a_good_source_after_a_bad_one_clears_the_error(self):
+        self.player.setSource(os.path.join(self._tmp.name, 'gone.wav'))
+        self.assertTrue(self.player.setSource(self.wav))
+        self.assertEqual(self.player.errorString(), '')
+
+    # -- playing ---------------------------------------------------------------------
+
+    def test_play_opens_an_int16_stream_at_the_file_rate_and_plays_its_frames(self):
+        self.player.setSource(self.wav)
+        self.player.play()
+        self.assertEqual(len(self.streams), 1)
+        stream = self.streams[0]
+        self.assertEqual((stream.samplerate, stream.channels, stream.started), (RATE, 1, True))
+        self.assertEqual(self.player.playbackState(), AudioPlayer.PlayingState)
+        self.assertIn(('state', AudioPlayer.PlayingState), self.events)
+        self.assertEqual(stream.pump(160), self.pcm(0, 160))
+        self.assertEqual(stream.pump(160), self.pcm(160, 160))
+
+    def test_position_follows_the_frames_played(self):
+        self.player.setSource(self.wav)
+        self.player.play()
+        self.streams[0].pump(RATE // 10)    # 100 ms
+        self.tick()
+        self.assertEqual(self.player.position(), 100)
+        self.assertIn(('position', 100), self.events)
+
+    def test_pause_keeps_the_position_and_play_resumes_there(self):
+        self.player.setSource(self.wav)
+        self.player.play()
+        self.streams[0].pump(800)
+        self.player.pause()
+        self.assertTrue(self.streams[0].closed)
+        self.assertEqual(self.player.playbackState(), AudioPlayer.PausedState)
+        self.assertEqual(self.player.position(), 50)
+        self.player.play()
+        self.assertEqual(len(self.streams), 2)
+        self.assertEqual(self.streams[1].pump(100), self.pcm(800, 100))
+
+    def test_end_of_file_pads_with_silence_then_stops_back_at_zero(self):
+        self.player.setSource(self.wav)
+        self.player.play()
+        stream = self.streams[0]
+        stream.pump(len(self.samples) - 10)
+        tail = stream.pump(100)
+        self.assertEqual(tail, self.pcm(len(self.samples) - 10, 10) + bytes(90 * 2))
+        self.tick()
+        self.assertEqual(self.player.playbackState(), AudioPlayer.StoppedState)
+        self.assertEqual(self.player.position(), 0)
+        self.assertTrue(stream.closed)
+        self.player.play()                  # plays again from the start
+        self.assertEqual(self.streams[1].pump(10), self.pcm(0, 10))
+
+    def test_stop_closes_the_stream_and_rewinds(self):
+        self.player.setSource(self.wav)
+        self.player.play()
+        self.streams[0].pump(1600)
+        self.player.stop()
+        self.assertTrue(self.streams[0].closed)
+        self.assertEqual(self.player.position(), 0)
+        self.assertEqual(self.player.playbackState(), AudioPlayer.StoppedState)
+        self.assertIn(('position', 0), self.events)
+
+    def test_set_position_seeks_and_clamps(self):
+        self.player.setSource(self.wav)
+        self.player.setPosition(250)
+        self.assertEqual(self.player.position(), 250)
+        self.assertIn(('position', 250), self.events)
+        self.player.play()
+        self.assertEqual(self.streams[0].pump(4), self.pcm(4000, 4))
+        self.player.setPosition(-5)
+        self.assertEqual(self.player.position(), 0)
+        self.player.setPosition(99999)
+        self.assertEqual(self.player.position(), 500)
+
+    def test_seek_while_playing_moves_the_running_stream(self):
+        self.player.setSource(self.wav)
+        self.player.play()
+        self.streams[0].pump(16)
+        self.player.setPosition(100)
+        self.assertEqual(self.streams[0].pump(4), self.pcm(1600, 4))
+        self.assertEqual(len(self.streams), 1)
+
+    def test_new_source_stops_the_old_playback(self):
+        self.player.setSource(self.wav)
+        self.player.play()
+        other = os.path.join(self._tmp.name, 'other.wav')
+        write_wav(other, [7] * 1600)
+        self.player.setSource(other)
+        self.assertTrue(self.streams[0].closed)
+        self.assertEqual(self.player.playbackState(), AudioPlayer.StoppedState)
+        self.assertEqual(self.player.duration(), 100)
+
+    def test_a_device_that_will_not_open_is_reported(self):
+        def broken(samplerate, channels, callback):
+            raise OSError('no output device')
+        player = AudioPlayer(stream_factory=broken, tick_ms=TICK_MS)
+        errors = []
+        player.errorOccurred.connect(errors.append)
+        player.setSource(self.wav)
+        player.play()
+        self.assertEqual(player.playbackState(), AudioPlayer.StoppedState)
+        self.assertEqual(len(errors), 1)
+        self.assertIn('no output device', player.errorString())
+
+    def test_clear_source_forgets_the_file(self):
+        self.player.setSource(self.wav)
+        self.player.clearSource()
+        self.assertEqual(self.player.duration(), 0)
+        self.assertEqual(len(self.player.samples()), 0)
+        self.player.play()
+        self.assertEqual(self.streams, [])
+
+    def test_default_factory_uses_sounddevice_raw_output_stream(self):
+        # Named, not opened: the module stays importable without PortAudio.
+        self.assertIs(AudioPlayer().stream_factory, audio_player.open_output_stream)
+
+
+if __name__ == '__main__':
+    unittest.main()
