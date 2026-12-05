@@ -80,6 +80,10 @@ CTRANSLATE2_BACKEND = when('model_options.local.backend', ['ctranslate2'],
 VAD_RECORDING_MODES = when(
     'recording_options.recording_mode', ['continuous', 'voice_activity_detection'],
     '只在偵測停頓的錄音模式有作用：Recording mode 為 continuous 或 voice_activity_detection 時才會套用。')
+# input_simulation.py passes the key-press interval only to the methods that type.
+TYPING_INPUT_METHODS = when(
+    'post_processing.input_method', ['pynput', 'ydotool', 'dotool'],
+    '只在逐鍵輸入時有作用：Input method 為 clipboard 時文字是一次貼上的。')
 USES_GPU = when(
     'model_options.whispercpp.use_gpu', [True],
     'Flash attention 只在 GPU 上執行時有作用：請先打開 Use gpu。')
@@ -529,7 +533,7 @@ class RecordingOptions(Section):
 
 class PostProcessing(Section):
     writing_key_press_delay: float = Field(0.005, ge=0.0, le=1.0, json_schema_extra=ui(
-        step=0.001, decimals=3, suffix=' s'),
+        step=0.001, decimals=3, suffix=' s', applies_when=[TYPING_INPUT_METHODS]),
         description=(
             'The delay in seconds between each key press when writing the transcribed text.'))
     remove_trailing_period: bool = Field(

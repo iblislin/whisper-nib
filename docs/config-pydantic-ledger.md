@@ -234,3 +234,10 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - implementation: `VAD_RECORDING_MODES` condition (greying, not hiding).
 - green: `Ran 618 tests in 57.575s / OK`
 - REFACTOR: skipped, one condition.
+
+## C10 — (found by C8) writing_key_press_delay does not apply to input_method clipboard
+- test: `C10KeyDelayNeedsTyping.test_writing_key_press_delay_does_not_apply_to_the_clipboard_method`
+- red: `AssertionError: Tuples differ: (True, False) != (False, False)` (predicted)
+- implementation: `TYPING_INPUT_METHODS` condition (greying).
+- green: `Ran 619 tests in 60.866s / OK`
+- REFACTOR: skipped, one condition.
