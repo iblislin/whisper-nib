@@ -1,1101 +1,651 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+Global hotkey detection for WhisperWriter.
+
+The module watches keyboard and mouse input outside the app's own windows, tracks whether the
+configured activation chord (or one of several alternative chords) is held, and reports the
+transitions through callbacks. Two interchangeable input backends feed it:
+
+- ``EvdevBackend`` reads Linux kernel input devices directly;
+- ``PynputBackend`` uses pynput (X11 on Linux, native hooks on Windows and macOS).
+
+Importing this module touches no input system: evdev and pynput are imported only when a
+backend checks availability or starts. Behaviour is specified in
+docs/rewrite-specs/key_listener.md and pinned by tests/rewrite_specs/test_key_listener_spec.py.
+"""
+import enum
+import errno
+import select
+import signal
 import threading
 from abc import ABC, abstractmethod
-from enum import Enum, auto
-from typing import Callable, Set
 
 from utils import ConfigManager
 
 
-class InputEvent(Enum):
-    KEY_PRESS = auto()
-    KEY_RELEASE = auto()
-    MOUSE_PRESS = auto()
-    MOUSE_RELEASE = auto()
+class InputEvent(enum.Enum):
+    """Kind of input transition delivered by a backend.
 
-class KeyCode(Enum):
-    # Modifier keys
-    CTRL_LEFT = auto()
-    CTRL_RIGHT = auto()
-    SHIFT_LEFT = auto()
-    SHIFT_RIGHT = auto()
-    ALT_LEFT = auto()
-    ALT_RIGHT = auto()
-    META_LEFT = auto()
-    META_RIGHT = auto()
-
-    # Function keys
-    F1 = auto()
-    F2 = auto()
-    F3 = auto()
-    F4 = auto()
-    F5 = auto()
-    F6 = auto()
-    F7 = auto()
-    F8 = auto()
-    F9 = auto()
-    F10 = auto()
-    F11 = auto()
-    F12 = auto()
-    F13 = auto()
-    F14 = auto()
-    F15 = auto()
-    F16 = auto()
-    F17 = auto()
-    F18 = auto()
-    F19 = auto()
-    F20 = auto()
-    F21 = auto()
-    F22 = auto()
-    F23 = auto()
-    F24 = auto()
-
-    # Number keys
-    ONE = auto()
-    TWO = auto()
-    THREE = auto()
-    FOUR = auto()
-    FIVE = auto()
-    SIX = auto()
-    SEVEN = auto()
-    EIGHT = auto()
-    NINE = auto()
-    ZERO = auto()
-
-    # Letter keys
-    A = auto()
-    B = auto()
-    C = auto()
-    D = auto()
-    E = auto()
-    F = auto()
-    G = auto()
-    H = auto()
-    I = auto()
-    J = auto()
-    K = auto()
-    L = auto()
-    M = auto()
-    N = auto()
-    O = auto()
-    P = auto()
-    Q = auto()
-    R = auto()
-    S = auto()
-    T = auto()
-    U = auto()
-    V = auto()
-    W = auto()
-    X = auto()
-    Y = auto()
-    Z = auto()
-
-    # Special keys
-    SPACE = auto()
-    ENTER = auto()
-    TAB = auto()
-    BACKSPACE = auto()
-    ESC = auto()
-    INSERT = auto()
-    DELETE = auto()
-    HOME = auto()
-    END = auto()
-    PAGE_UP = auto()
-    PAGE_DOWN = auto()
-    CAPS_LOCK = auto()
-    NUM_LOCK = auto()
-    SCROLL_LOCK = auto()
-    PAUSE = auto()
-    PRINT_SCREEN = auto()
-
-    # Arrow keys
-    UP = auto()
-    DOWN = auto()
-    LEFT = auto()
-    RIGHT = auto()
-
-    # Numpad keys
-    NUMPAD_0 = auto()
-    NUMPAD_1 = auto()
-    NUMPAD_2 = auto()
-    NUMPAD_3 = auto()
-    NUMPAD_4 = auto()
-    NUMPAD_5 = auto()
-    NUMPAD_6 = auto()
-    NUMPAD_7 = auto()
-    NUMPAD_8 = auto()
-    NUMPAD_9 = auto()
-    NUMPAD_ADD = auto()
-    NUMPAD_SUBTRACT = auto()
-    NUMPAD_MULTIPLY = auto()
-    NUMPAD_DIVIDE = auto()
-    NUMPAD_DECIMAL = auto()
-    NUMPAD_ENTER = auto()
-
-    # Additional special characters
-    MINUS = auto()
-    EQUALS = auto()
-    LEFT_BRACKET = auto()
-    RIGHT_BRACKET = auto()
-    SEMICOLON = auto()
-    QUOTE = auto()
-    BACKQUOTE = auto()
-    BACKSLASH = auto()
-    COMMA = auto()
-    PERIOD = auto()
-    SLASH = auto()
-
-    # Media keys
-    MUTE = auto()
-    VOLUME_DOWN = auto()
-    VOLUME_UP = auto()
-    PLAY_PAUSE = auto()
-    NEXT_TRACK = auto()
-    PREV_TRACK = auto()
-
-    # Additional Media and Special Function Keys
-    MEDIA_PLAY = auto()
-    MEDIA_PAUSE = auto()
-    MEDIA_PLAY_PAUSE = auto()
-    MEDIA_STOP = auto()
-    MEDIA_PREVIOUS = auto()
-    MEDIA_NEXT = auto()
-    MEDIA_REWIND = auto()
-    MEDIA_FAST_FORWARD = auto()
-    AUDIO_MUTE = auto()
-    AUDIO_VOLUME_UP = auto()
-    AUDIO_VOLUME_DOWN = auto()
-    MEDIA_SELECT = auto()
-    WWW = auto()
-    MAIL = auto()
-    CALCULATOR = auto()
-    COMPUTER = auto()
-    APP_SEARCH = auto()
-    APP_HOME = auto()
-    APP_BACK = auto()
-    APP_FORWARD = auto()
-    APP_STOP = auto()
-    APP_REFRESH = auto()
-    APP_BOOKMARKS = auto()
-    BRIGHTNESS_DOWN = auto()
-    BRIGHTNESS_UP = auto()
-    DISPLAY_SWITCH = auto()
-    KEYBOARD_ILLUMINATION_TOGGLE = auto()
-    KEYBOARD_ILLUMINATION_DOWN = auto()
-    KEYBOARD_ILLUMINATION_UP = auto()
-    EJECT = auto()
-    SLEEP = auto()
-    WAKE = auto()
-    EMOJI = auto()
-    MENU = auto()
-    CLEAR = auto()
-    LOCK = auto()
-
-    # Mouse Buttons
-    MOUSE_LEFT = auto()
-    MOUSE_RIGHT = auto()
-    MOUSE_MIDDLE = auto()
-    MOUSE_BACK = auto()
-    MOUSE_FORWARD = auto()
-    MOUSE_SIDE1 = auto()
-    MOUSE_SIDE2 = auto()
-    MOUSE_SIDE3 = auto()
-
-class InputBackend(ABC):
+    Only KEY_PRESS / KEY_RELEASE are ever produced; mouse buttons travel as key events carrying
+    a MOUSE_* KeyCode (spec quirk, kept). The MOUSE_* members exist for interface stability.
     """
-    Abstract base class for input backends.
-    This class defines the interface that all input backends must implement.
-    """
-
-    # Whether this backend reports EVERY key press and mouse-button event (mapped or not)
-    # through `on_activity`. last_paste.py refuses to replace text unless it does.
-    reports_activity = False
-    # Set by KeyListener: on_activity(kind, key_code, is_press), kind 'key' or 'mouse',
-    # key_code a KeyCode or None for an unmapped key.
-    on_activity = None
-
-    @classmethod
-    @abstractmethod
-    def is_available(cls) -> bool:
-        """
-        Check if this input backend is available on the current system.
-
-        Returns:
-            bool: True if the backend is available, False otherwise.
-        """
-        pass
-
-    @abstractmethod
-    def start(self):
-        """
-        Start the input backend.
-        This method should initialize any necessary resources and begin listening for input events.
-        """
-        pass
-
-    @abstractmethod
-    def stop(self):
-        """
-        Stop the input backend.
-        This method should clean up any resources and stop listening for input events.
-        """
-        pass
-
-    @abstractmethod
-    def on_input_event(self, event: tuple[KeyCode, InputEvent]):
-        """
-        Handle an input event.
-        This method is called when an input event is detected.
-
-        :param event (Tuple[KeyCode, InputEvent]): A tuple containing the key code and the type of event.
-        """
-        pass
-
-class KeyChord:
-    """
-    Represents a combination of keys that need to be pressed simultaneously.
-    """
-
-    def __init__(self, keys: Set[KeyCode | frozenset[KeyCode]]):
-        """Initialize the KeyChord."""
-        self.keys = keys
-        self.pressed_keys: Set[KeyCode] = set()
-
-    def update(self, key: KeyCode, event_type: InputEvent) -> bool:
-        """Update the state of pressed keys and check if the chord is active."""
-        if event_type == InputEvent.KEY_PRESS:
-            self.pressed_keys.add(key)
-        elif event_type == InputEvent.KEY_RELEASE:
-            self.pressed_keys.discard(key)
-
-        return self.is_active()
-
-    def is_active(self) -> bool:
-        """Check if all keys in the chord are currently pressed."""
-        for key in self.keys:
-            if isinstance(key, frozenset):
-                if not any(k in self.pressed_keys for k in key):
-                    return False
-            elif key not in self.pressed_keys:
-                return False
-        return True
-
-class AnyKeyChord:
-    """
-    Several alternative chords, active while ANY of them is held.
-
-    Lets one activation_key name both a foot pedal and a keyboard combination
-    ("f13, ctrl+shift+space"), so either can start a recording (2026-10-08).
-    Each chord tracks every key event itself, so holding keys for one never
-    corrupts another's pressed-key state.
-    """
-
-    def __init__(self, chords):
-        self.chords = chords
-
-    def update(self, key: KeyCode, event_type: InputEvent) -> bool:
-        for chord in self.chords:
-            chord.update(key, event_type)
-        return self.is_active()
-
-    def is_active(self) -> bool:
-        return any(chord.is_active() for chord in self.chords)
+    KEY_PRESS = enum.auto()
+    KEY_RELEASE = enum.auto()
+    MOUSE_PRESS = enum.auto()
+    MOUSE_RELEASE = enum.auto()
 
 
+# Member names are a persisted format (the activation-key config string) and the declaration
+# order is used by key_capture.py to order a recorded chord, so neither may change.
+_KEYCODE_NAMES = (
+    # modifiers
+    'CTRL_LEFT CTRL_RIGHT SHIFT_LEFT SHIFT_RIGHT ALT_LEFT ALT_RIGHT META_LEFT META_RIGHT',
+    # function keys
+    ' '.join(f'F{n}' for n in range(1, 25)),
+    # digit row
+    'ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT NINE ZERO',
+    # letters
+    ' '.join(chr(c) for c in range(ord('A'), ord('Z') + 1)),
+    # editing and lock keys
+    'SPACE ENTER TAB BACKSPACE ESC INSERT DELETE HOME END PAGE_UP PAGE_DOWN CAPS_LOCK NUM_LOCK '
+    'SCROLL_LOCK PAUSE PRINT_SCREEN',
+    # arrows
+    'UP DOWN LEFT RIGHT',
+    # keypad
+    ' '.join(f'NUMPAD_{n}' for n in range(10)),
+    'NUMPAD_ADD NUMPAD_SUBTRACT NUMPAD_MULTIPLY NUMPAD_DIVIDE NUMPAD_DECIMAL NUMPAD_ENTER',
+    # punctuation
+    'MINUS EQUALS LEFT_BRACKET RIGHT_BRACKET SEMICOLON QUOTE BACKQUOTE BACKSLASH COMMA PERIOD SLASH',
+    # media keys, first naming scheme
+    'MUTE VOLUME_DOWN VOLUME_UP PLAY_PAUSE NEXT_TRACK PREV_TRACK',
+    # media and application keys, second naming scheme
+    'MEDIA_PLAY MEDIA_PAUSE MEDIA_PLAY_PAUSE MEDIA_STOP MEDIA_PREVIOUS MEDIA_NEXT MEDIA_REWIND '
+    'MEDIA_FAST_FORWARD AUDIO_MUTE AUDIO_VOLUME_UP AUDIO_VOLUME_DOWN MEDIA_SELECT WWW MAIL '
+    'CALCULATOR COMPUTER APP_SEARCH APP_HOME APP_BACK APP_FORWARD APP_STOP APP_REFRESH '
+    'APP_BOOKMARKS BRIGHTNESS_DOWN BRIGHTNESS_UP DISPLAY_SWITCH KEYBOARD_ILLUMINATION_TOGGLE '
+    'KEYBOARD_ILLUMINATION_DOWN KEYBOARD_ILLUMINATION_UP EJECT SLEEP WAKE EMOJI MENU CLEAR LOCK',
+    # pointer buttons
+    'MOUSE_LEFT MOUSE_RIGHT MOUSE_MIDDLE MOUSE_BACK MOUSE_FORWARD MOUSE_SIDE1 MOUSE_SIDE2 '
+    'MOUSE_SIDE3',
+)
+
+#: The app's own, backend-independent key identity (values 1..165 in declaration order).
+KeyCode = enum.Enum('KeyCode', ' '.join(_KEYCODE_NAMES), module=__name__)
+KeyCode.__qualname__ = 'KeyCode'
+
+#: Side-less modifier names and the pair of sided keys each one stands for.
 GENERIC_MODIFIERS = {
-    'CTRL': frozenset({KeyCode.CTRL_LEFT, KeyCode.CTRL_RIGHT}),
-    'SHIFT': frozenset({KeyCode.SHIFT_LEFT, KeyCode.SHIFT_RIGHT}),
-    'ALT': frozenset({KeyCode.ALT_LEFT, KeyCode.ALT_RIGHT}),
-    'META': frozenset({KeyCode.META_LEFT, KeyCode.META_RIGHT}),
+    side_less: frozenset({KeyCode[f'{side_less}_LEFT'], KeyCode[f'{side_less}_RIGHT']})
+    for side_less in ('CTRL', 'SHIFT', 'ALT', 'META')
 }
 
 
 def parse_key_names(combination_string):
-    """
-    Parse one chord ('ctrl+shift+space', 'f13', 'ctrl_right') into key codes.
+    """Parse one chord such as ``'ctrl+shift+space'``.
 
-    The single parser of the activation-key format, shared by the listener and the settings
-    window's key capture. A generic modifier name (ctrl, shift, alt, meta) stands for either
-    side; every other name is a KeyCode member name, case-insensitive.
-
-    Returns:
-        (keys, unknown): keys is a set of KeyCode / frozenset[KeyCode]; unknown lists the
-        names that matched nothing, upper-cased and stripped.
+    Returns ``(keys, unknown)``: ``keys`` is a set of KeyCode members and, for side-less
+    modifiers, frozensets of the two sided codes; ``unknown`` lists the names that matched
+    nothing, upper-cased and stripped, in order (an empty name is reported as ``''``).
+    Matching ignores case. Commas are not separators here. Never raises.
     """
-    keys, unknown = set(), []
-    for key in combination_string.upper().split('+'):
-        key = key.strip()
-        if key in GENERIC_MODIFIERS:
-            keys.add(GENERIC_MODIFIERS[key])
+    keys = set()
+    unknown = []
+    for name in (part.strip() for part in combination_string.upper().split('+')):
+        if name in GENERIC_MODIFIERS:
+            keys.add(GENERIC_MODIFIERS[name])
+        elif name in KeyCode.__members__:
+            keys.add(KeyCode[name])
         else:
-            try:
-                keys.add(KeyCode[key])
-            except KeyError:
-                unknown.append(key)
+            unknown.append(name)
     return keys, unknown
 
 
-class KeyListener:
-    """
-    Manages input backends and listens for specific key combinations.
+class KeyChord:
+    """A set of keys that must all be held together.
+
+    ``keys`` holds KeyCode members (that exact key) and frozensets of KeyCode members (any one
+    of them). ``pressed_keys`` is every key currently believed held, chord member or not.
     """
 
-    # While set, every key event goes to this callable, (key_code, event_type), instead of
-    # the activation chord: the settings window records a hotkey with the live backend,
-    # and the live hotkey must not fire while it does. Called on the backend's thread.
+    def __init__(self, keys):
+        self.keys = keys
+        self.pressed_keys = set()
+
+    def update(self, key, event_type):
+        """Track one event and return whether the chord is now complete."""
+        if event_type == InputEvent.KEY_PRESS:
+            # A None key (an unmapped pynput mouse button) is stored too; it never matches
+            # (spec quirk, kept).
+            self.pressed_keys.add(key)
+        elif event_type == InputEvent.KEY_RELEASE:
+            self.pressed_keys.discard(key)
+        return self.is_active()
+
+    def is_active(self):
+        """True when every element of ``keys`` is satisfied. An empty chord is always active
+        (spec quirk, kept)."""
+        for element in self.keys:
+            if isinstance(element, frozenset):
+                if not (element & self.pressed_keys):
+                    return False
+            elif element not in self.pressed_keys:
+                return False
+        return True
+
+
+class AnyKeyChord:
+    """Alternative chords: active while at least one of ``chords`` is active."""
+
+    def __init__(self, chords):
+        self.chords = chords
+
+    def update(self, key, event_type):
+        """Give the event to every chord so each keeps its own pressed set."""
+        for chord in self.chords:
+            chord.update(key, event_type)
+        return self.is_active()
+
+    def is_active(self):
+        return any(chord.is_active() for chord in self.chords)
+
+
+class InputBackend(ABC):
+    """Contract shared by the input backends.
+
+    ``on_input_event`` receives ``(KeyCode, InputEvent)`` for every mapped key or button; the
+    listener replaces it per instance. ``on_activity``, when set, receives
+    ``(kind, key_code, is_press)`` for events. ``reports_activity`` says whether that happens
+    for every key and mouse-button event.
+    """
+    reports_activity = False
+    on_activity = None
+
+    @classmethod
+    @abstractmethod
+    def is_available(cls):
+        """Whether the backend's library can be imported; must not start anything."""
+
+    @abstractmethod
+    def start(self):
+        """Begin delivering events."""
+
+    @abstractmethod
+    def stop(self):
+        """Stop delivering events and release resources."""
+
+    @abstractmethod
+    def on_input_event(self, event):
+        """Receive one ``(KeyCode, InputEvent)`` pair."""
+
+
+class KeyListener:
+    """Turns backend events into activation / deactivation callbacks.
+
+    Callbacks run synchronously on the backend's own thread, never on the Qt GUI thread.
+    While ``capture_hook`` is set (the settings window recording a new hotkey), every mapped
+    event goes to it instead of the activation chord.
+    """
     capture_hook = None
 
     def __init__(self):
-        """Initialize the KeyListener with backends and activation keys."""
-        self.backends = []
-        self.active_backend = None
+        self.callbacks = {'on_activate': [], 'on_deactivate': [], 'on_activity': []}
         self.key_chord = None
-        self.callbacks = {
-            "on_activate": [],
-            "on_deactivate": [],
-            # (kind, key_code, is_press, activation_active) for every key / mouse event.
-            "on_activity": [],
-        }
+        self.active_backend = None
         self.load_activation_keys()
-        self.initialize_backends()
+        self.backends = []
+        # Module globals are looked up here, at call time, in preference order.
+        for backend_class in (EvdevBackend, PynputBackend):
+            if backend_class.is_available():
+                self.backends.append(backend_class())
         self.select_backend_from_config()
 
-    def initialize_backends(self):
-        """Initialize available input backends."""
-        backend_classes = [EvdevBackend, PynputBackend]
-        self.backends = [backend_class() for backend_class in backend_classes if backend_class.is_available()]
+    # -- backends ---------------------------------------------------------------------------
 
     def select_backend_from_config(self):
-        """Select the active backend based on configuration."""
-        preferred_backend = ConfigManager.get_config_value('recording_options', 'input_backend')
-
-        if preferred_backend == 'auto':
+        """Apply ``recording_options.input_backend``: 'auto', 'evdev' or 'pynput'."""
+        wanted = ConfigManager.get_config_value('recording_options', 'input_backend')
+        by_name = {'evdev': EvdevBackend, 'pynput': PynputBackend}
+        if wanted == 'auto':
             self.select_active_backend()
-        else:
-            backend_map = {
-                'evdev': EvdevBackend,
-                'pynput': PynputBackend
-            }
-
-            if preferred_backend in backend_map:
-                try:
-                    self.set_active_backend(backend_map[preferred_backend])
-                except ValueError:
-                    print(f"Preferred backend '{preferred_backend}' is not available. Falling back to auto selection.")
-                    self.select_active_backend()
+        elif wanted in by_name:
+            backend_class = by_name[wanted]
+            if self._instance_of(backend_class) is not None:
+                self.set_active_backend(backend_class)
             else:
-                print(f"Unknown backend '{preferred_backend}'. Falling back to auto selection.")
+                print(f"Preferred backend '{wanted}' is not available. "
+                      f"Falling back to auto selection.")
                 self.select_active_backend()
+        else:
+            print(f"Unknown backend '{wanted}'. Falling back to auto selection.")
+            self.select_active_backend()
 
     def select_active_backend(self):
-        """Select the first available backend as active."""
+        """Make the first available backend active without starting it.
+
+        The previously active backend, if any, is neither stopped nor is the new one started
+        (spec quirk, kept).
+        """
         if not self.backends:
-            raise RuntimeError("No supported input backend found")
-        self.active_backend = self.backends[0]
-        self.active_backend.on_input_event = self.on_input_event
-        self.active_backend.on_activity = self.on_activity
+            raise RuntimeError('No supported input backend found')
+        self._wire(self.backends[0])
 
     def set_active_backend(self, backend_class):
-        """Set a specific backend as active."""
-        new_backend = next((b for b in self.backends if isinstance(b, backend_class)), None)
-        if new_backend:
-            if self.active_backend:
-                self.stop()
-            self.active_backend = new_backend
-            self.active_backend.on_input_event = self.on_input_event
-            self.active_backend.on_activity = self.on_activity
-            self.start()
-        else:
-            raise ValueError(f"Backend {backend_class.__name__} is not available")
+        """Activate and start the instance of ``backend_class``, stopping a different one.
+
+        Called from the constructor for an explicit backend choice, so that backend is
+        already running when main.py starts it again (spec quirk, kept).
+        """
+        backend = self._instance_of(backend_class)
+        if backend is None:
+            raise ValueError(f'Backend {backend_class.__name__} is not available')
+        previous = self.active_backend
+        if previous is not None and previous is not backend:
+            previous.stop()
+        self._wire(backend)
+        backend.start()
 
     def update_backend(self):
-        """Update the active backend based on current configuration."""
+        """Re-read the backend choice from the config."""
         self.select_backend_from_config()
 
-    def start(self):
-        """Start the active backend."""
-        if self.active_backend:
-            self.active_backend.start()
-        else:
-            raise RuntimeError("No active backend selected")
+    def _instance_of(self, backend_class):
+        for backend in self.backends:
+            if isinstance(backend, backend_class):
+                return backend
+        return None
 
-    def stop(self):
-        """Stop the active backend."""
-        if self.active_backend:
-            self.active_backend.stop()
+    def _wire(self, backend):
+        backend.on_input_event = self.on_input_event
+        backend.on_activity = self.on_activity
+        self.active_backend = backend
+
+    # -- activation keys --------------------------------------------------------------------
 
     def load_activation_keys(self):
-        """Load activation keys from configuration."""
-        key_combination = ConfigManager.get_config_value('recording_options', 'activation_key')
-        # Commas separate alternatives: "f13, ctrl+shift+space" means either one.
+        """Build ``key_chord`` from ``recording_options.activation_key``.
+
+        The setting lists alternative chords separated by commas. One chord gives a KeyChord;
+        none or several give an AnyKeyChord (none: never activates).
+        """
+        setting = ConfigManager.get_config_value('recording_options', 'activation_key') or ''
         chords = [KeyChord(self.parse_key_combination(part))
-                  for part in key_combination.split(',') if part.strip()]
+                  for part in setting.split(',') if part.strip()]
         self.key_chord = chords[0] if len(chords) == 1 else AnyKeyChord(chords)
 
-    def parse_key_combination(self, combination_string: str) -> Set[KeyCode | frozenset[KeyCode]]:
-        """Parse a string representation of key combination into a set of KeyCodes."""
+    def parse_key_combination(self, combination_string):
+        """Return the key set of one chord, printing each name that matched nothing.
+
+        Unknown names are dropped rather than rejected (spec quirk, kept).
+        """
         keys, unknown = parse_key_names(combination_string)
-        for key in unknown:
-            print(f"Unknown key: {key}")
+        for name in unknown:
+            print(f'Unknown key: {name}')
         return keys
 
-    def set_activation_keys(self, keys: Set[KeyCode]):
-        """Set the activation keys for the KeyChord."""
+    def update_activation_keys(self):
+        """Reload the activation chords from the config; nothing counts as held afterwards."""
+        self.load_activation_keys()
+
+    def set_activation_keys(self, keys):
+        """Replace the activation chord with a single chord of ``keys``."""
         self.key_chord = KeyChord(keys)
 
+    # -- events -----------------------------------------------------------------------------
+
     def on_input_event(self, event):
-        """Handle input events and trigger callbacks if the key chord becomes active or inactive."""
+        """Handle one ``(KeyCode, InputEvent)`` pair from the active backend.
+
+        Callback exceptions are not caught (spec quirk, kept).
+        """
+        key, event_type = event
         hook = self.capture_hook
         if hook is not None:
-            hook(*event)
+            hook(key, event_type)
             return
-        if not self.key_chord or not self.active_backend:
+        if self.key_chord is None or self.active_backend is None:
             return
-
-        key, event_type = event
-
         was_active = self.key_chord.is_active()
-        is_active = self.key_chord.update(key, event_type)
-
-        if not was_active and is_active:
-            self._trigger_callbacks("on_activate")
-        elif was_active and not is_active:
-            self._trigger_callbacks("on_deactivate")
+        now_active = self.key_chord.update(key, event_type)
+        if now_active and not was_active:
+            self._fire('on_activate')
+        elif was_active and not now_active:
+            self._fire('on_deactivate')
 
     def on_activity(self, kind, key_code, is_press):
-        """
-        Forward a raw key / mouse event, mapped or not, to the "on_activity" callbacks.
-
-        Called by a backend AFTER it has fed the event to on_input_event, so the activation
-        chord is already updated: `activation_active` tells the callback that this event
-        belongs to a dictation hotkey (F13, ctrl+shift+space) rather than to the user typing.
-        """
-        activation_active = bool(self.key_chord and self.key_chord.is_active())
-        for callback in self.callbacks["on_activity"]:
+        """Forward raw activity, adding whether the activation chord is currently held."""
+        activation_active = self.key_chord.is_active() if self.key_chord is not None else False
+        for callback in self.callbacks['on_activity']:
             callback(kind, key_code, is_press, activation_active)
 
-    def add_callback(self, event: str, callback: Callable):
-        """Add a callback function for a specific event."""
+    def _fire(self, name):
+        for callback in self.callbacks[name]:
+            callback()
+
+    # -- callbacks and lifecycle ------------------------------------------------------------
+
+    def add_callback(self, event, callback):
+        """Register ``callback`` for one of the known event names; others are ignored."""
         if event in self.callbacks:
             self.callbacks[event].append(callback)
 
-    def _trigger_callbacks(self, event: str):
-        """Trigger all callbacks associated with a specific event."""
-        for callback in self.callbacks.get(event, []):
-            callback()
-
-    def update_activation_keys(self):
-        """Update activation keys from the current configuration."""
-        self.load_activation_keys()
-
-class EvdevBackend(InputBackend):
-    """
-    Backend for handling input events using the evdev library.
-    """
-
-    @classmethod
-    def is_available(cls) -> bool:
-        """Check if the evdev library is available."""
-        try:
-            import evdev
-            return True
-        except ImportError:
-            return False
-
-    def __init__(self):
-        """Initialize the EvdevBackend."""
-        self.devices: List[evdev.InputDevice] = []
-        self.key_map: Optional[dict] = None
-        self.evdev = None
-        self.thread: Optional[threading.Thread] = None
-        self.stop_event: Optional[threading.Event] = None
-
     def start(self):
-        """Start the evdev backend."""
-        import evdev
-        import threading
-        self.evdev = evdev
-        self.key_map = self._create_key_map()
-
-        # Initialize input devices
-        self.devices = [evdev.InputDevice(path) for path in evdev.list_devices()]
-        self.stop_event = threading.Event()
-        self._setup_signal_handler()
-        self._start_listening()
-
-    def _setup_signal_handler(self):
-        """Set up signal handlers for graceful shutdown."""
-        import signal
-
-        def signal_handler(signum, frame):
-            print("Received termination signal. Stopping evdev backend...")
-            self.stop()
-
-        signal.signal(signal.SIGTERM, signal_handler)
-        signal.signal(signal.SIGINT, signal_handler)
+        if self.active_backend is None:
+            raise RuntimeError('No active backend selected')
+        self.active_backend.start()
 
     def stop(self):
-        """Stop the evdev backend and clean up resources."""
-        if self.stop_event:
-            self.stop_event.set()
+        if self.active_backend is not None:
+            self.active_backend.stop()
 
-        if self.thread:
-            self.thread.join(timeout=1)  # Wait for up to 1 second
+
+def _evdev_name_table():
+    """evdev scan-code constant name -> KeyCode name.
+
+    The nine KeyCodes MUTE, VOLUME_DOWN, VOLUME_UP, PLAY_PAUSE, NEXT_TRACK, PREV_TRACK,
+    MEDIA_PLAY, MEDIA_PAUSE and MEDIA_STOP have no entry: their scan codes are taken by the
+    AUDIO_* / MEDIA_* / APP_STOP names below, so a config naming one of them never activates
+    under evdev (spec quirk, kept).
+    """
+    table = {
+        'KEY_LEFTCTRL': 'CTRL_LEFT', 'KEY_RIGHTCTRL': 'CTRL_RIGHT',
+        'KEY_LEFTSHIFT': 'SHIFT_LEFT', 'KEY_RIGHTSHIFT': 'SHIFT_RIGHT',
+        'KEY_LEFTALT': 'ALT_LEFT', 'KEY_RIGHTALT': 'ALT_RIGHT',
+        'KEY_LEFTMETA': 'META_LEFT', 'KEY_RIGHTMETA': 'META_RIGHT',
+        'KEY_SPACE': 'SPACE', 'KEY_ENTER': 'ENTER', 'KEY_TAB': 'TAB',
+        'KEY_BACKSPACE': 'BACKSPACE', 'KEY_ESC': 'ESC', 'KEY_INSERT': 'INSERT',
+        'KEY_DELETE': 'DELETE', 'KEY_HOME': 'HOME', 'KEY_END': 'END',
+        'KEY_PAGEUP': 'PAGE_UP', 'KEY_PAGEDOWN': 'PAGE_DOWN', 'KEY_CAPSLOCK': 'CAPS_LOCK',
+        'KEY_NUMLOCK': 'NUM_LOCK', 'KEY_SCROLLLOCK': 'SCROLL_LOCK', 'KEY_PAUSE': 'PAUSE',
+        'KEY_SYSRQ': 'PRINT_SCREEN',
+        'KEY_UP': 'UP', 'KEY_DOWN': 'DOWN', 'KEY_LEFT': 'LEFT', 'KEY_RIGHT': 'RIGHT',
+        'KEY_KPPLUS': 'NUMPAD_ADD', 'KEY_KPMINUS': 'NUMPAD_SUBTRACT',
+        'KEY_KPASTERISK': 'NUMPAD_MULTIPLY', 'KEY_KPSLASH': 'NUMPAD_DIVIDE',
+        'KEY_KPDOT': 'NUMPAD_DECIMAL', 'KEY_KPENTER': 'NUMPAD_ENTER',
+        'KEY_MINUS': 'MINUS', 'KEY_EQUAL': 'EQUALS', 'KEY_LEFTBRACE': 'LEFT_BRACKET',
+        'KEY_RIGHTBRACE': 'RIGHT_BRACKET', 'KEY_SEMICOLON': 'SEMICOLON',
+        'KEY_APOSTROPHE': 'QUOTE', 'KEY_GRAVE': 'BACKQUOTE', 'KEY_BACKSLASH': 'BACKSLASH',
+        'KEY_COMMA': 'COMMA', 'KEY_DOT': 'PERIOD', 'KEY_SLASH': 'SLASH',
+        'KEY_MUTE': 'AUDIO_MUTE', 'KEY_VOLUMEDOWN': 'AUDIO_VOLUME_DOWN',
+        'KEY_VOLUMEUP': 'AUDIO_VOLUME_UP', 'KEY_PLAYPAUSE': 'MEDIA_PLAY_PAUSE',
+        'KEY_NEXTSONG': 'MEDIA_NEXT', 'KEY_PREVIOUSSONG': 'MEDIA_PREVIOUS',
+        'KEY_STOP': 'APP_STOP', 'KEY_REWIND': 'MEDIA_REWIND',
+        'KEY_FASTFORWARD': 'MEDIA_FAST_FORWARD', 'KEY_MEDIA': 'MEDIA_SELECT',
+        'KEY_WWW': 'WWW', 'KEY_MAIL': 'MAIL', 'KEY_CALC': 'CALCULATOR',
+        'KEY_COMPUTER': 'COMPUTER', 'KEY_SEARCH': 'APP_SEARCH', 'KEY_HOMEPAGE': 'APP_HOME',
+        'KEY_BACK': 'APP_BACK', 'KEY_FORWARD': 'APP_FORWARD', 'KEY_REFRESH': 'APP_REFRESH',
+        'KEY_BOOKMARKS': 'APP_BOOKMARKS', 'KEY_BRIGHTNESSDOWN': 'BRIGHTNESS_DOWN',
+        'KEY_BRIGHTNESSUP': 'BRIGHTNESS_UP', 'KEY_DISPLAYTOGGLE': 'DISPLAY_SWITCH',
+        'KEY_KBDILLUMTOGGLE': 'KEYBOARD_ILLUMINATION_TOGGLE',
+        'KEY_KBDILLUMDOWN': 'KEYBOARD_ILLUMINATION_DOWN',
+        'KEY_KBDILLUMUP': 'KEYBOARD_ILLUMINATION_UP', 'KEY_EJECTCD': 'EJECT',
+        'KEY_SLEEP': 'SLEEP', 'KEY_WAKEUP': 'WAKE', 'KEY_COMPOSE': 'EMOJI',
+        'KEY_MENU': 'MENU', 'KEY_CLEAR': 'CLEAR', 'KEY_SCREENLOCK': 'LOCK',
+        'BTN_LEFT': 'MOUSE_LEFT', 'BTN_RIGHT': 'MOUSE_RIGHT', 'BTN_MIDDLE': 'MOUSE_MIDDLE',
+        'BTN_SIDE': 'MOUSE_BACK', 'BTN_EXTRA': 'MOUSE_FORWARD',
+        'BTN_FORWARD': 'MOUSE_SIDE1', 'BTN_BACK': 'MOUSE_SIDE2', 'BTN_TASK': 'MOUSE_SIDE3',
+    }
+    for n in range(1, 25):
+        table[f'KEY_F{n}'] = f'F{n}'
+    for digit, word in zip('1234567890', 'ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT NINE ZERO'.split()):
+        table[f'KEY_{digit}'] = word
+    for n in range(10):
+        table[f'KEY_KP{n}'] = f'NUMPAD_{n}'
+    for letter in (chr(c) for c in range(ord('A'), ord('Z') + 1)):
+        table[f'KEY_{letter}'] = letter
+    return table
+
+
+class EvdevBackend(InputBackend):
+    """Reads every Linux input device under /dev/input through python-evdev.
+
+    Never calls ``on_activity``. Devices plugged in after ``start()`` are not seen until the
+    next ``start()``.
+    """
+    reports_activity = False
+
+    def __init__(self):
+        self.devices = []
+        self.key_map = {}
+        self.thread = None
+        self._stopping = threading.Event()
+        self._evdev = None
+
+    @classmethod
+    def is_available(cls):
+        try:
+            import evdev  # noqa: F401
+        except ImportError:
+            return False
+        return True
+
+    def on_input_event(self, event):
+        """Replaced per instance by the listener."""
+
+    def start(self):
+        """Open every input device, install signal handlers and start the reader thread.
+
+        Calling it again while running opens the devices again and starts a second reader
+        without stopping the first (spec quirk, kept).
+        """
+        import evdev
+        self._evdev = evdev
+        self.key_map = {getattr(evdev.ecodes, code_name): KeyCode[key_name]
+                        for code_name, key_name in _evdev_name_table().items()}
+        self.devices = [evdev.InputDevice(device_path) for device_path in evdev.list_devices()]
+        # Process-wide side effect, only possible from the main thread (spec quirk, kept).
+        signal.signal(signal.SIGTERM, self._on_termination_signal)
+        signal.signal(signal.SIGINT, self._on_termination_signal)
+        self._stopping.clear()
+        self.thread = threading.Thread(target=self._listen_loop)
+        self.thread.start()
+
+    def _on_termination_signal(self, signum, frame):
+        print('Received termination signal. Stopping evdev backend...')
+        self.stop()
+
+    def _listen_loop(self):
+        while not self._stopping.is_set():
+            try:
+                readable, _, _ = select.select(self.devices, [], [], 0.1)
+            except Exception as error:
+                if self._stopping.is_set():
+                    break
+                print(f'Unexpected error in _listen_loop: {error}')
+                continue
+            for device in readable:
+                self._drain(device)
+
+    def _drain(self, device):
+        """Deliver all pending key events of one readable device."""
+        ecodes = self._evdev.ecodes
+        try:
+            for event in device.read():
+                if event.type != ecodes.EV_KEY:
+                    continue
+                key_code = self.key_map.get(event.code)
+                if key_code is None:
+                    continue
+                if event.value in (1, 2):      # down, autorepeat
+                    self.on_input_event((key_code, InputEvent.KEY_PRESS))
+                elif event.value == 0:         # up
+                    self.on_input_event((key_code, InputEvent.KEY_RELEASE))
+        except BlockingIOError as error:
+            if error.errno != errno.EAGAIN:
+                print(f'Unexpected error reading device: {error}')
+        except OSError as error:
+            if error.errno in (errno.EBADF, errno.ENODEV):
+                print(f'Device {device.path} is no longer available. Removing it.')
+                if device in self.devices:
+                    self.devices.remove(device)
+            else:
+                print(f'Unexpected error reading device: {error}')
+        except Exception as error:
+            print(f'Unexpected error reading device: {error}')
+
+    def stop(self):
+        """Stop the reader (waiting up to 1 s) and close every device. Safe to repeat."""
+        self._stopping.set()
+        if self.thread is not None:
+            self.thread.join(timeout=1)
             if self.thread.is_alive():
-                print("Thread did not terminate in time. Forcing exit.")
-
-        # Close all devices
+                print('Thread did not terminate in time. Forcing exit.')
         for device in self.devices:
             try:
                 device.close()
             except Exception:
-                pass  # Ignore errors when closing devices
+                pass
         self.devices = []
 
-    def _start_listening(self):
-        """Start the listening thread."""
-        import threading
-        self.thread = threading.Thread(target=self._listen_loop)
-        self.thread.start()
-
-    def _listen_loop(self):
-        """Main loop for listening to input events."""
-        import select
-        while not self.stop_event.is_set():
-            try:
-                # Wait for input events with a timeout of 0.1 seconds
-                r, _, _ = select.select(self.devices, [], [], 0.1)
-                for device in r:
-                    self._read_device_events(device)
-            except Exception as e:
-                if self.stop_event.is_set():
-                    break
-                print(f"Unexpected error in _listen_loop: {e}")
-
-    def _read_device_events(self, device):
-        """Read and process events from a single device."""
-        try:
-            for event in device.read():
-                if event.type == self.evdev.ecodes.EV_KEY:
-                    self._handle_input_event(event)
-        except Exception as e:
-            self._handle_device_error(device, e)
-
-    def _handle_device_error(self, device, error):
-        """Handle errors that occur when reading from a device."""
-        import errno
-        if isinstance(error, BlockingIOError) and error.errno == errno.EAGAIN:
-            return  # Non-blocking IO is expected, just continue
-        if isinstance(error, OSError) and (error.errno == errno.EBADF or error.errno == errno.ENODEV):
-            print(f"Device {device.path} is no longer available. Removing it.")
-            self.devices.remove(device)
-        else:
-            print(f"Unexpected error reading device: {error}")
-
-    def _handle_input_event(self, event):
-        """Process a single input event."""
-        key_code, event_type = self._translate_key_event(event)
-        if key_code is not None and event_type is not None:
-            self.on_input_event((key_code, event_type))
-
-    def _translate_key_event(self, event) -> tuple[KeyCode | None, InputEvent | None]:
-        """Translate an evdev event to our internal representation."""
-        key_event = self.evdev.categorize(event)
-        if not isinstance(key_event, self.evdev.events.KeyEvent):
-            return None, None
-
-        key_code = self.key_map.get(key_event.scancode)
-        if key_code is None:
-            return None, None
-
-        if key_event.keystate in [key_event.key_down, key_event.key_hold]:
-            event_type = InputEvent.KEY_PRESS
-        elif key_event.keystate == key_event.key_up:
-            event_type = InputEvent.KEY_RELEASE
-        else:
-            return None, None
-
-        return key_code, event_type
-
-    def _create_key_map(self):
-        """Create a mapping from evdev key codes to our internal KeyCode enum."""
-        return {
-            # Modifier keys
-            self.evdev.ecodes.KEY_LEFTCTRL: KeyCode.CTRL_LEFT,
-            self.evdev.ecodes.KEY_RIGHTCTRL: KeyCode.CTRL_RIGHT,
-            self.evdev.ecodes.KEY_LEFTSHIFT: KeyCode.SHIFT_LEFT,
-            self.evdev.ecodes.KEY_RIGHTSHIFT: KeyCode.SHIFT_RIGHT,
-            self.evdev.ecodes.KEY_LEFTALT: KeyCode.ALT_LEFT,
-            self.evdev.ecodes.KEY_RIGHTALT: KeyCode.ALT_RIGHT,
-            self.evdev.ecodes.KEY_LEFTMETA: KeyCode.META_LEFT,
-            self.evdev.ecodes.KEY_RIGHTMETA: KeyCode.META_RIGHT,
-
-            # Function keys
-            self.evdev.ecodes.KEY_F1: KeyCode.F1,
-            self.evdev.ecodes.KEY_F2: KeyCode.F2,
-            self.evdev.ecodes.KEY_F3: KeyCode.F3,
-            self.evdev.ecodes.KEY_F4: KeyCode.F4,
-            self.evdev.ecodes.KEY_F5: KeyCode.F5,
-            self.evdev.ecodes.KEY_F6: KeyCode.F6,
-            self.evdev.ecodes.KEY_F7: KeyCode.F7,
-            self.evdev.ecodes.KEY_F8: KeyCode.F8,
-            self.evdev.ecodes.KEY_F9: KeyCode.F9,
-            self.evdev.ecodes.KEY_F10: KeyCode.F10,
-            self.evdev.ecodes.KEY_F11: KeyCode.F11,
-            self.evdev.ecodes.KEY_F12: KeyCode.F12,
-
-            # Number keys
-            self.evdev.ecodes.KEY_1: KeyCode.ONE,
-            self.evdev.ecodes.KEY_2: KeyCode.TWO,
-            self.evdev.ecodes.KEY_3: KeyCode.THREE,
-            self.evdev.ecodes.KEY_4: KeyCode.FOUR,
-            self.evdev.ecodes.KEY_5: KeyCode.FIVE,
-            self.evdev.ecodes.KEY_6: KeyCode.SIX,
-            self.evdev.ecodes.KEY_7: KeyCode.SEVEN,
-            self.evdev.ecodes.KEY_8: KeyCode.EIGHT,
-            self.evdev.ecodes.KEY_9: KeyCode.NINE,
-            self.evdev.ecodes.KEY_0: KeyCode.ZERO,
-
-            # Letter keys
-            self.evdev.ecodes.KEY_A: KeyCode.A,
-            self.evdev.ecodes.KEY_B: KeyCode.B,
-            self.evdev.ecodes.KEY_C: KeyCode.C,
-            self.evdev.ecodes.KEY_D: KeyCode.D,
-            self.evdev.ecodes.KEY_E: KeyCode.E,
-            self.evdev.ecodes.KEY_F: KeyCode.F,
-            self.evdev.ecodes.KEY_G: KeyCode.G,
-            self.evdev.ecodes.KEY_H: KeyCode.H,
-            self.evdev.ecodes.KEY_I: KeyCode.I,
-            self.evdev.ecodes.KEY_J: KeyCode.J,
-            self.evdev.ecodes.KEY_K: KeyCode.K,
-            self.evdev.ecodes.KEY_L: KeyCode.L,
-            self.evdev.ecodes.KEY_M: KeyCode.M,
-            self.evdev.ecodes.KEY_N: KeyCode.N,
-            self.evdev.ecodes.KEY_O: KeyCode.O,
-            self.evdev.ecodes.KEY_P: KeyCode.P,
-            self.evdev.ecodes.KEY_Q: KeyCode.Q,
-            self.evdev.ecodes.KEY_R: KeyCode.R,
-            self.evdev.ecodes.KEY_S: KeyCode.S,
-            self.evdev.ecodes.KEY_T: KeyCode.T,
-            self.evdev.ecodes.KEY_U: KeyCode.U,
-            self.evdev.ecodes.KEY_V: KeyCode.V,
-            self.evdev.ecodes.KEY_W: KeyCode.W,
-            self.evdev.ecodes.KEY_X: KeyCode.X,
-            self.evdev.ecodes.KEY_Y: KeyCode.Y,
-            self.evdev.ecodes.KEY_Z: KeyCode.Z,
-
-            # Special keys
-            self.evdev.ecodes.KEY_SPACE: KeyCode.SPACE,
-            self.evdev.ecodes.KEY_ENTER: KeyCode.ENTER,
-            self.evdev.ecodes.KEY_TAB: KeyCode.TAB,
-            self.evdev.ecodes.KEY_BACKSPACE: KeyCode.BACKSPACE,
-            self.evdev.ecodes.KEY_ESC: KeyCode.ESC,
-            self.evdev.ecodes.KEY_INSERT: KeyCode.INSERT,
-            self.evdev.ecodes.KEY_DELETE: KeyCode.DELETE,
-            self.evdev.ecodes.KEY_HOME: KeyCode.HOME,
-            self.evdev.ecodes.KEY_END: KeyCode.END,
-            self.evdev.ecodes.KEY_PAGEUP: KeyCode.PAGE_UP,
-            self.evdev.ecodes.KEY_PAGEDOWN: KeyCode.PAGE_DOWN,
-            self.evdev.ecodes.KEY_CAPSLOCK: KeyCode.CAPS_LOCK,
-            self.evdev.ecodes.KEY_NUMLOCK: KeyCode.NUM_LOCK,
-            self.evdev.ecodes.KEY_SCROLLLOCK: KeyCode.SCROLL_LOCK,
-            self.evdev.ecodes.KEY_PAUSE: KeyCode.PAUSE,
-            self.evdev.ecodes.KEY_SYSRQ: KeyCode.PRINT_SCREEN,
-
-            # Arrow keys
-            self.evdev.ecodes.KEY_UP: KeyCode.UP,
-            self.evdev.ecodes.KEY_DOWN: KeyCode.DOWN,
-            self.evdev.ecodes.KEY_LEFT: KeyCode.LEFT,
-            self.evdev.ecodes.KEY_RIGHT: KeyCode.RIGHT,
-
-            # Numpad keys
-            self.evdev.ecodes.KEY_KP0: KeyCode.NUMPAD_0,
-            self.evdev.ecodes.KEY_KP1: KeyCode.NUMPAD_1,
-            self.evdev.ecodes.KEY_KP2: KeyCode.NUMPAD_2,
-            self.evdev.ecodes.KEY_KP3: KeyCode.NUMPAD_3,
-            self.evdev.ecodes.KEY_KP4: KeyCode.NUMPAD_4,
-            self.evdev.ecodes.KEY_KP5: KeyCode.NUMPAD_5,
-            self.evdev.ecodes.KEY_KP6: KeyCode.NUMPAD_6,
-            self.evdev.ecodes.KEY_KP7: KeyCode.NUMPAD_7,
-            self.evdev.ecodes.KEY_KP8: KeyCode.NUMPAD_8,
-            self.evdev.ecodes.KEY_KP9: KeyCode.NUMPAD_9,
-            self.evdev.ecodes.KEY_KPPLUS: KeyCode.NUMPAD_ADD,
-            self.evdev.ecodes.KEY_KPMINUS: KeyCode.NUMPAD_SUBTRACT,
-            self.evdev.ecodes.KEY_KPASTERISK: KeyCode.NUMPAD_MULTIPLY,
-            self.evdev.ecodes.KEY_KPSLASH: KeyCode.NUMPAD_DIVIDE,
-            self.evdev.ecodes.KEY_KPDOT: KeyCode.NUMPAD_DECIMAL,
-            self.evdev.ecodes.KEY_KPENTER: KeyCode.NUMPAD_ENTER,
-
-            # Additional special characters
-            self.evdev.ecodes.KEY_MINUS: KeyCode.MINUS,
-            self.evdev.ecodes.KEY_EQUAL: KeyCode.EQUALS,
-            self.evdev.ecodes.KEY_LEFTBRACE: KeyCode.LEFT_BRACKET,
-            self.evdev.ecodes.KEY_RIGHTBRACE: KeyCode.RIGHT_BRACKET,
-            self.evdev.ecodes.KEY_SEMICOLON: KeyCode.SEMICOLON,
-            self.evdev.ecodes.KEY_APOSTROPHE: KeyCode.QUOTE,
-            self.evdev.ecodes.KEY_GRAVE: KeyCode.BACKQUOTE,
-            self.evdev.ecodes.KEY_BACKSLASH: KeyCode.BACKSLASH,
-            self.evdev.ecodes.KEY_COMMA: KeyCode.COMMA,
-            self.evdev.ecodes.KEY_DOT: KeyCode.PERIOD,
-            self.evdev.ecodes.KEY_SLASH: KeyCode.SLASH,
-
-            # Media keys
-            self.evdev.ecodes.KEY_MUTE: KeyCode.MUTE,
-            self.evdev.ecodes.KEY_VOLUMEDOWN: KeyCode.VOLUME_DOWN,
-            self.evdev.ecodes.KEY_VOLUMEUP: KeyCode.VOLUME_UP,
-            self.evdev.ecodes.KEY_PLAYPAUSE: KeyCode.PLAY_PAUSE,
-            self.evdev.ecodes.KEY_NEXTSONG: KeyCode.NEXT_TRACK,
-            self.evdev.ecodes.KEY_PREVIOUSSONG: KeyCode.PREV_TRACK,
-
-            # Additional function keys (if needed)
-            self.evdev.ecodes.KEY_F13: KeyCode.F13,
-            self.evdev.ecodes.KEY_F14: KeyCode.F14,
-            self.evdev.ecodes.KEY_F15: KeyCode.F15,
-            self.evdev.ecodes.KEY_F16: KeyCode.F16,
-            self.evdev.ecodes.KEY_F17: KeyCode.F17,
-            self.evdev.ecodes.KEY_F18: KeyCode.F18,
-            self.evdev.ecodes.KEY_F19: KeyCode.F19,
-            self.evdev.ecodes.KEY_F20: KeyCode.F20,
-            self.evdev.ecodes.KEY_F21: KeyCode.F21,
-            self.evdev.ecodes.KEY_F22: KeyCode.F22,
-            self.evdev.ecodes.KEY_F23: KeyCode.F23,
-            self.evdev.ecodes.KEY_F24: KeyCode.F24,
-
-            # Additional Media and Special Function Keys
-            self.evdev.ecodes.KEY_PLAYPAUSE: KeyCode.MEDIA_PLAY_PAUSE,
-            self.evdev.ecodes.KEY_STOP: KeyCode.MEDIA_STOP,
-            self.evdev.ecodes.KEY_PREVIOUSSONG: KeyCode.MEDIA_PREVIOUS,
-            self.evdev.ecodes.KEY_NEXTSONG: KeyCode.MEDIA_NEXT,
-            self.evdev.ecodes.KEY_REWIND: KeyCode.MEDIA_REWIND,
-            self.evdev.ecodes.KEY_FASTFORWARD: KeyCode.MEDIA_FAST_FORWARD,
-            self.evdev.ecodes.KEY_MUTE: KeyCode.AUDIO_MUTE,
-            self.evdev.ecodes.KEY_VOLUMEUP: KeyCode.AUDIO_VOLUME_UP,
-            self.evdev.ecodes.KEY_VOLUMEDOWN: KeyCode.AUDIO_VOLUME_DOWN,
-            self.evdev.ecodes.KEY_MEDIA: KeyCode.MEDIA_SELECT,
-            self.evdev.ecodes.KEY_WWW: KeyCode.WWW,
-            self.evdev.ecodes.KEY_MAIL: KeyCode.MAIL,
-            self.evdev.ecodes.KEY_CALC: KeyCode.CALCULATOR,
-            self.evdev.ecodes.KEY_COMPUTER: KeyCode.COMPUTER,
-            self.evdev.ecodes.KEY_SEARCH: KeyCode.APP_SEARCH,
-            self.evdev.ecodes.KEY_HOMEPAGE: KeyCode.APP_HOME,
-            self.evdev.ecodes.KEY_BACK: KeyCode.APP_BACK,
-            self.evdev.ecodes.KEY_FORWARD: KeyCode.APP_FORWARD,
-            self.evdev.ecodes.KEY_STOP: KeyCode.APP_STOP,
-            self.evdev.ecodes.KEY_REFRESH: KeyCode.APP_REFRESH,
-            self.evdev.ecodes.KEY_BOOKMARKS: KeyCode.APP_BOOKMARKS,
-            self.evdev.ecodes.KEY_BRIGHTNESSDOWN: KeyCode.BRIGHTNESS_DOWN,
-            self.evdev.ecodes.KEY_BRIGHTNESSUP: KeyCode.BRIGHTNESS_UP,
-            self.evdev.ecodes.KEY_DISPLAYTOGGLE: KeyCode.DISPLAY_SWITCH,
-            self.evdev.ecodes.KEY_KBDILLUMTOGGLE: KeyCode.KEYBOARD_ILLUMINATION_TOGGLE,
-            self.evdev.ecodes.KEY_KBDILLUMDOWN: KeyCode.KEYBOARD_ILLUMINATION_DOWN,
-            self.evdev.ecodes.KEY_KBDILLUMUP: KeyCode.KEYBOARD_ILLUMINATION_UP,
-            self.evdev.ecodes.KEY_EJECTCD: KeyCode.EJECT,
-            self.evdev.ecodes.KEY_SLEEP: KeyCode.SLEEP,
-            self.evdev.ecodes.KEY_WAKEUP: KeyCode.WAKE,
-            self.evdev.ecodes.KEY_COMPOSE: KeyCode.EMOJI,
-            self.evdev.ecodes.KEY_MENU: KeyCode.MENU,
-            self.evdev.ecodes.KEY_CLEAR: KeyCode.CLEAR,
-            self.evdev.ecodes.KEY_SCREENLOCK: KeyCode.LOCK,
-
-            # Mouse Buttons
-            self.evdev.ecodes.BTN_LEFT: KeyCode.MOUSE_LEFT,
-            self.evdev.ecodes.BTN_RIGHT: KeyCode.MOUSE_RIGHT,
-            self.evdev.ecodes.BTN_MIDDLE: KeyCode.MOUSE_MIDDLE,
-            self.evdev.ecodes.BTN_SIDE: KeyCode.MOUSE_BACK,
-            self.evdev.ecodes.BTN_EXTRA: KeyCode.MOUSE_FORWARD,
-            self.evdev.ecodes.BTN_FORWARD: KeyCode.MOUSE_SIDE1,
-            self.evdev.ecodes.BTN_BACK: KeyCode.MOUSE_SIDE2,
-            self.evdev.ecodes.BTN_TASK: KeyCode.MOUSE_SIDE3,
-        }
-
-    def on_input_event(self, event):
-        """
-        Callback method to be overridden by the KeyListener.
-        This method is called for each processed input event.
-        """
-        pass
 
 class PynputBackend(InputBackend):
-    """
-    Input backend implementation using the pynput library.
-    """
+    """Keyboard and mouse hooks through pynput.
 
+    Reports activity for every key and mouse-button event, mapped or not. ``start()`` may be
+    called repeatedly without ``stop()``: each call replaces the previous listeners.
+    """
     reports_activity = True
 
-    @classmethod
-    def is_available(cls) -> bool:
-        """Check if pynput library is available."""
-        try:
-            import pynput
-            return True
-        except ImportError:
-            return False
+    #: Upper bound on waiting for one listener to become ready, in seconds.
+    READY_TIMEOUT = 2.0
 
     def __init__(self):
-        """Initialize PynputBackend."""
-        self.keyboard_listener = None
-        self.mouse_listener = None
         self.keyboard = None
         self.mouse = None
-        self.key_map = None
+        self.key_map = {}
+        self.keyboard_listener = None
+        self.mouse_listener = None
+
+    @classmethod
+    def is_available(cls):
+        try:
+            import pynput  # noqa: F401
+        except ImportError:
+            return False
+        return True
+
+    def on_input_event(self, event):
+        """Replaced per instance by the listener."""
 
     def start(self):
-        """Start listening for keyboard and mouse events."""
-        # Stop the listeners from a previous start(). on_transcription_complete()
-        # calls start() after every dictation without a stop(), and each pynput Xorg
-        # listener holds two X11 connections, so every dictation used to orphan two
-        # running listeners and leak four connections — until Xorg refused new clients
-        # with "Maximum number of clients reached" (measured 2026-09-30: 473 sockets
-        # after 117 dictations). Same fix as upstream savbell/whisper-writer PR #148,
-        # still unmerged.
-        #
-        # The old listeners are stopped only AFTER the new ones are listening. Stopping
-        # first left a gap of tens of milliseconds, straight after each paste, in which a
-        # keystroke went unseen -- and last_paste.py treats "no keystroke seen" as "the
-        # caret is still where the paste left it". For the moment both generations run,
-        # so an event reaches on_input_event twice; the chord and activity handling are
-        # idempotent for that (a press already in pressed_keys, on_activate only on a
-        # transition).
-        old_listeners = (self.keyboard_listener, self.mouse_listener)
-        if self.keyboard is None or self.mouse is None:
-            from pynput import keyboard, mouse
-            self.keyboard = keyboard
-            self.mouse = mouse
-            self.key_map = self._create_key_map()
+        """Start a fresh keyboard and mouse listener, then retire the previous ones.
 
-        self.keyboard_listener = self.keyboard.Listener(
-            on_press=self._on_keyboard_press,
-            on_release=self._on_keyboard_release
-        )
-        self.mouse_listener = self.mouse.Listener(
-            on_click=self._on_mouse_click
-        )
-        self.keyboard_listener.start()
-        self.mouse_listener.start()
-        for listener in (self.keyboard_listener, self.mouse_listener):
-            self._wait_until_listening(listener)
-        for listener in old_listeners:
-            if listener:
+        The old listeners are stopped only after the new ones are ready (or their bounded wait
+        ran out), so no keystroke falls into a gap; meanwhile an event may be delivered twice,
+        which chord tracking absorbs.
+        """
+        if self.keyboard is None:
+            from pynput import keyboard, mouse
+            self.keyboard, self.mouse = keyboard, mouse
+            self.key_map = self._build_key_map()
+        retired = (self.keyboard_listener, self.mouse_listener)
+        keyboard_listener = self.keyboard.Listener(on_press=self._on_keyboard_press,
+                                                   on_release=self._on_keyboard_release)
+        mouse_listener = self.mouse.Listener(on_click=self._on_mouse_click)
+        keyboard_listener.start()
+        mouse_listener.start()
+        self._wait_until_listening(keyboard_listener)
+        self._wait_until_listening(mouse_listener)
+        self.keyboard_listener, self.mouse_listener = keyboard_listener, mouse_listener
+        for listener in retired:
+            if listener is not None:
                 listener.stop()
 
     @staticmethod
-    def _wait_until_listening(listener, timeout=2.0):
-        """Block until pynput says the listener is connected, but never forever: wait()
-        has no timeout of its own and would hang the GUI thread if X refuses us."""
+    def _wait_until_listening(listener, timeout=READY_TIMEOUT):
+        """Wait for ``listener.wait()`` on a helper thread, giving up after ``timeout`` s so a
+        listener that never becomes ready cannot hang the caller (the GUI thread)."""
         waiter = threading.Thread(target=listener.wait, daemon=True)
         waiter.start()
         waiter.join(timeout)
 
     def stop(self):
-        """Stop listening for keyboard and mouse events."""
-        if self.keyboard_listener:
-            self.keyboard_listener.stop()
-            self.keyboard_listener = None
-        if self.mouse_listener:
-            self.mouse_listener.stop()
-            self.mouse_listener = None
+        """Stop both listeners and forget them; harmless when not started."""
+        for listener in (self.keyboard_listener, self.mouse_listener):
+            if listener is not None:
+                listener.stop()
+        self.keyboard_listener = None
+        self.mouse_listener = None
 
-    def _translate_key_event(self, native_event) -> tuple[KeyCode | None, InputEvent]:
-        """
-        Translate a pynput event to our internal event representation.
+    def _build_key_map(self):
+        """pynput key / button object -> KeyCode."""
+        key, key_code, button = self.keyboard.Key, self.keyboard.KeyCode, self.mouse.Button
+        named = {
+            'ctrl_l': 'CTRL_LEFT', 'ctrl_r': 'CTRL_RIGHT',
+            'shift_l': 'SHIFT_LEFT', 'shift_r': 'SHIFT_RIGHT',
+            'alt_l': 'ALT_LEFT', 'alt_r': 'ALT_RIGHT',
+            'alt_gr': 'ALT_RIGHT',             # Windows reports the right Alt as AltGr
+            'cmd_l': 'META_LEFT', 'cmd_r': 'META_RIGHT',
+            'space': 'SPACE', 'enter': 'ENTER', 'tab': 'TAB', 'backspace': 'BACKSPACE',
+            'esc': 'ESC', 'insert': 'INSERT', 'delete': 'DELETE', 'home': 'HOME', 'end': 'END',
+            'page_up': 'PAGE_UP', 'page_down': 'PAGE_DOWN', 'caps_lock': 'CAPS_LOCK',
+            'num_lock': 'NUM_LOCK', 'scroll_lock': 'SCROLL_LOCK', 'pause': 'PAUSE',
+            'print_screen': 'PRINT_SCREEN',
+            'up': 'UP', 'down': 'DOWN', 'left': 'LEFT', 'right': 'RIGHT',
+            'media_volume_mute': 'AUDIO_MUTE', 'media_volume_down': 'AUDIO_VOLUME_DOWN',
+            'media_volume_up': 'AUDIO_VOLUME_UP', 'media_play_pause': 'MEDIA_PLAY_PAUSE',
+            'media_next': 'MEDIA_NEXT', 'media_previous': 'MEDIA_PREVIOUS',
+        }
+        named.update({f'f{n}': f'F{n}' for n in range(1, 21)})
+        mapping = {}
+        for attribute, name in named.items():
+            # Not every platform defines every Key member; skip the ones it lacks.
+            if hasattr(key, attribute):
+                mapping[getattr(key, attribute)] = KeyCode[name]
 
-        Returns None for a key that is not in the map. It used to fall back to
-        KeyCode.SPACE, which made every unmapped key indistinguishable from the space
-        bar: with an activation key of ctrl+shift+space, any Ctrl+Shift+<letter> —
-        Firefox's Ctrl+Shift+R among them — completed the combination and started a
-        recording. The evdev backend already returns None here; this matches it.
-        """
-        pynput_key, is_press = native_event
-        key_code = self.key_map.get(pynput_key)
-        event_type = InputEvent.KEY_PRESS if is_press else InputEvent.KEY_RELEASE
-        return key_code, event_type
+        characters = dict(zip('1234567890',
+                              'ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT NINE ZERO'.split()))
+        characters.update({chr(c): chr(c).upper() for c in range(ord('a'), ord('z') + 1)})
+        characters.update(zip("-=[];'`\\,./",
+                              ['MINUS', 'EQUALS', 'LEFT_BRACKET', 'RIGHT_BRACKET', 'SEMICOLON',
+                               'QUOTE', 'BACKQUOTE', 'BACKSLASH', 'COMMA', 'PERIOD', 'SLASH']))
+        # Only lower-case characters: a Shift-typed 'A' stays unmapped (spec quirk, kept).
+        for char, name in characters.items():
+            mapping[key_code.from_char(char)] = KeyCode[name]
 
-    def _handle_key_event(self, key, is_press):
-        """Translate a pynput key event and forward it, dropping unmapped keys."""
-        key_code, event_type = self._translate_key_event((key, is_press))
-        if key_code is not None:
-            self.on_input_event((key_code, event_type))
+        # The default X keymap sends a real F13 key (e.g. a foot pedal) as XF86Tools.
+        mapping[key_code.from_vk(0x1008FF81)] = KeyCode.F13
+        # Windows virtual-key numbers; on X11 the keypad is unmapped (spec quirk, kept).
+        for n in range(10):
+            mapping[key_code.from_vk(96 + n)] = KeyCode[f'NUMPAD_{n}']
+        for vk, name in ((106, 'NUMPAD_MULTIPLY'), (107, 'NUMPAD_ADD'), (109, 'NUMPAD_SUBTRACT'),
+                         (110, 'NUMPAD_DECIMAL'), (111, 'NUMPAD_DIVIDE')):
+            mapping[key_code.from_vk(vk)] = KeyCode[name]
 
-    def _report_activity(self, kind, key, is_press):
-        """Tell the activity callback about an event, whether or not we map the key."""
-        if self.on_activity is None:
-            return
-        # An exception escaping a pynput callback stops that listener for good, which here
-        # would silence the dictation hotkey. A failure of the replace feature's monitoring
-        # must never cost that, so it is reported and swallowed.
-        try:
-            self.on_activity(kind, self.key_map.get(key), is_press)
-        except Exception as e:
-            print(f'activity callback failed: {e!r}')
+        mapping[button.left] = KeyCode.MOUSE_LEFT
+        mapping[button.right] = KeyCode.MOUSE_RIGHT
+        mapping[button.middle] = KeyCode.MOUSE_MIDDLE
+        return mapping
 
     def _on_keyboard_press(self, key):
-        """Handle keyboard press events."""
-        self._handle_key_event(key, True)
-        self._report_activity('key', key, True)
+        self._on_key(key, True)
 
     def _on_keyboard_release(self, key):
-        """Handle keyboard release events."""
-        self._handle_key_event(key, False)
-        self._report_activity('key', key, False)
+        self._on_key(key, False)
+
+    def _on_key(self, key, is_press):
+        """Deliver a mapped key; report every key as activity afterwards.
+
+        An exception from ``on_input_event`` propagates and ends the pynput listener (spec
+        quirk, kept); one from ``on_activity`` is printed and swallowed.
+        """
+        key_code = self.key_map.get(key)
+        if key_code is not None:
+            self.on_input_event((key_code, InputEvent.KEY_PRESS if is_press
+                                 else InputEvent.KEY_RELEASE))
+        self._report_activity('key', key_code, is_press)
 
     def _on_mouse_click(self, x, y, button, pressed):
-        """Handle mouse click events."""
-        translated_event = self._translate_key_event((button, pressed))
-        self.on_input_event(translated_event)
-        self._report_activity('mouse', button, pressed)
+        """Deliver a click, even for an unmapped button as ``None`` (spec quirk, kept)."""
+        key_code = self.key_map.get(button)
+        self.on_input_event((key_code, InputEvent.KEY_PRESS if pressed
+                             else InputEvent.KEY_RELEASE))
+        self._report_activity('mouse', key_code, pressed)
 
-    def _create_key_map(self):
-        """Create a mapping from pynput keys to our internal KeyCode enum."""
-        return {
-            # Modifier keys
-            self.keyboard.Key.ctrl_l: KeyCode.CTRL_LEFT,
-            self.keyboard.Key.ctrl_r: KeyCode.CTRL_RIGHT,
-            self.keyboard.Key.shift_l: KeyCode.SHIFT_LEFT,
-            self.keyboard.Key.shift_r: KeyCode.SHIFT_RIGHT,
-            self.keyboard.Key.alt_l: KeyCode.ALT_LEFT,
-            self.keyboard.Key.alt_r: KeyCode.ALT_RIGHT,
-            # Windows reports the right Alt key as alt_gr (vk 165), never alt_r.
-            self.keyboard.Key.alt_gr: KeyCode.ALT_RIGHT,
-            self.keyboard.Key.cmd_l: KeyCode.META_LEFT,
-            self.keyboard.Key.cmd_r: KeyCode.META_RIGHT,
-
-            # Function keys
-            self.keyboard.Key.f1: KeyCode.F1,
-            self.keyboard.Key.f2: KeyCode.F2,
-            self.keyboard.Key.f3: KeyCode.F3,
-            self.keyboard.Key.f4: KeyCode.F4,
-            self.keyboard.Key.f5: KeyCode.F5,
-            self.keyboard.Key.f6: KeyCode.F6,
-            self.keyboard.Key.f7: KeyCode.F7,
-            self.keyboard.Key.f8: KeyCode.F8,
-            self.keyboard.Key.f9: KeyCode.F9,
-            self.keyboard.Key.f10: KeyCode.F10,
-            self.keyboard.Key.f11: KeyCode.F11,
-            self.keyboard.Key.f12: KeyCode.F12,
-            self.keyboard.Key.f13: KeyCode.F13,
-            self.keyboard.Key.f14: KeyCode.F14,
-            self.keyboard.Key.f15: KeyCode.F15,
-            self.keyboard.Key.f16: KeyCode.F16,
-            self.keyboard.Key.f17: KeyCode.F17,
-            self.keyboard.Key.f18: KeyCode.F18,
-            self.keyboard.Key.f19: KeyCode.F19,
-            self.keyboard.Key.f20: KeyCode.F20,
-            # The default X11 keymap binds the kernel's F13 (keycode 191) to XF86Tools,
-            # so a real F13 key -- the HX foot pedal, 413d:553a -- arrives as this vk and
-            # never as Key.f13. Measured 2026-10-08 with pynput: vk 269025153.
-            self.keyboard.KeyCode.from_vk(0x1008FF81): KeyCode.F13,
-
-            # Number keys
-            self.keyboard.KeyCode.from_char('1'): KeyCode.ONE,
-            self.keyboard.KeyCode.from_char('2'): KeyCode.TWO,
-            self.keyboard.KeyCode.from_char('3'): KeyCode.THREE,
-            self.keyboard.KeyCode.from_char('4'): KeyCode.FOUR,
-            self.keyboard.KeyCode.from_char('5'): KeyCode.FIVE,
-            self.keyboard.KeyCode.from_char('6'): KeyCode.SIX,
-            self.keyboard.KeyCode.from_char('7'): KeyCode.SEVEN,
-            self.keyboard.KeyCode.from_char('8'): KeyCode.EIGHT,
-            self.keyboard.KeyCode.from_char('9'): KeyCode.NINE,
-            self.keyboard.KeyCode.from_char('0'): KeyCode.ZERO,
-
-            # Letter keys
-            self.keyboard.KeyCode.from_char('a'): KeyCode.A,
-            self.keyboard.KeyCode.from_char('b'): KeyCode.B,
-            self.keyboard.KeyCode.from_char('c'): KeyCode.C,
-            self.keyboard.KeyCode.from_char('d'): KeyCode.D,
-            self.keyboard.KeyCode.from_char('e'): KeyCode.E,
-            self.keyboard.KeyCode.from_char('f'): KeyCode.F,
-            self.keyboard.KeyCode.from_char('g'): KeyCode.G,
-            self.keyboard.KeyCode.from_char('h'): KeyCode.H,
-            self.keyboard.KeyCode.from_char('i'): KeyCode.I,
-            self.keyboard.KeyCode.from_char('j'): KeyCode.J,
-            self.keyboard.KeyCode.from_char('k'): KeyCode.K,
-            self.keyboard.KeyCode.from_char('l'): KeyCode.L,
-            self.keyboard.KeyCode.from_char('m'): KeyCode.M,
-            self.keyboard.KeyCode.from_char('n'): KeyCode.N,
-            self.keyboard.KeyCode.from_char('o'): KeyCode.O,
-            self.keyboard.KeyCode.from_char('p'): KeyCode.P,
-            self.keyboard.KeyCode.from_char('q'): KeyCode.Q,
-            self.keyboard.KeyCode.from_char('r'): KeyCode.R,
-            self.keyboard.KeyCode.from_char('s'): KeyCode.S,
-            self.keyboard.KeyCode.from_char('t'): KeyCode.T,
-            self.keyboard.KeyCode.from_char('u'): KeyCode.U,
-            self.keyboard.KeyCode.from_char('v'): KeyCode.V,
-            self.keyboard.KeyCode.from_char('w'): KeyCode.W,
-            self.keyboard.KeyCode.from_char('x'): KeyCode.X,
-            self.keyboard.KeyCode.from_char('y'): KeyCode.Y,
-            self.keyboard.KeyCode.from_char('z'): KeyCode.Z,
-
-            # Special keys
-            self.keyboard.Key.space: KeyCode.SPACE,
-            self.keyboard.Key.enter: KeyCode.ENTER,
-            self.keyboard.Key.tab: KeyCode.TAB,
-            self.keyboard.Key.backspace: KeyCode.BACKSPACE,
-            self.keyboard.Key.esc: KeyCode.ESC,
-            self.keyboard.Key.insert: KeyCode.INSERT,
-            self.keyboard.Key.delete: KeyCode.DELETE,
-            self.keyboard.Key.home: KeyCode.HOME,
-            self.keyboard.Key.end: KeyCode.END,
-            self.keyboard.Key.page_up: KeyCode.PAGE_UP,
-            self.keyboard.Key.page_down: KeyCode.PAGE_DOWN,
-            self.keyboard.Key.caps_lock: KeyCode.CAPS_LOCK,
-            self.keyboard.Key.num_lock: KeyCode.NUM_LOCK,
-            self.keyboard.Key.scroll_lock: KeyCode.SCROLL_LOCK,
-            self.keyboard.Key.pause: KeyCode.PAUSE,
-            self.keyboard.Key.print_screen: KeyCode.PRINT_SCREEN,
-
-            # Arrow keys
-            self.keyboard.Key.up: KeyCode.UP,
-            self.keyboard.Key.down: KeyCode.DOWN,
-            self.keyboard.Key.left: KeyCode.LEFT,
-            self.keyboard.Key.right: KeyCode.RIGHT,
-
-            # Numpad keys
-            self.keyboard.Key.num_lock: KeyCode.NUM_LOCK,
-            self.keyboard.KeyCode.from_vk(96): KeyCode.NUMPAD_0,
-            self.keyboard.KeyCode.from_vk(97): KeyCode.NUMPAD_1,
-            self.keyboard.KeyCode.from_vk(98): KeyCode.NUMPAD_2,
-            self.keyboard.KeyCode.from_vk(99): KeyCode.NUMPAD_3,
-            self.keyboard.KeyCode.from_vk(100): KeyCode.NUMPAD_4,
-            self.keyboard.KeyCode.from_vk(101): KeyCode.NUMPAD_5,
-            self.keyboard.KeyCode.from_vk(102): KeyCode.NUMPAD_6,
-            self.keyboard.KeyCode.from_vk(103): KeyCode.NUMPAD_7,
-            self.keyboard.KeyCode.from_vk(104): KeyCode.NUMPAD_8,
-            self.keyboard.KeyCode.from_vk(105): KeyCode.NUMPAD_9,
-            self.keyboard.KeyCode.from_vk(107): KeyCode.NUMPAD_ADD,
-            self.keyboard.KeyCode.from_vk(109): KeyCode.NUMPAD_SUBTRACT,
-            self.keyboard.KeyCode.from_vk(106): KeyCode.NUMPAD_MULTIPLY,
-            self.keyboard.KeyCode.from_vk(111): KeyCode.NUMPAD_DIVIDE,
-            self.keyboard.KeyCode.from_vk(110): KeyCode.NUMPAD_DECIMAL,
-
-            # Additional special characters
-            self.keyboard.KeyCode.from_char('-'): KeyCode.MINUS,
-            self.keyboard.KeyCode.from_char('='): KeyCode.EQUALS,
-            self.keyboard.KeyCode.from_char('['): KeyCode.LEFT_BRACKET,
-            self.keyboard.KeyCode.from_char(']'): KeyCode.RIGHT_BRACKET,
-            self.keyboard.KeyCode.from_char(';'): KeyCode.SEMICOLON,
-            self.keyboard.KeyCode.from_char("'"): KeyCode.QUOTE,
-            self.keyboard.KeyCode.from_char('`'): KeyCode.BACKQUOTE,
-            self.keyboard.KeyCode.from_char('\\'): KeyCode.BACKSLASH,
-            self.keyboard.KeyCode.from_char(','): KeyCode.COMMA,
-            self.keyboard.KeyCode.from_char('.'): KeyCode.PERIOD,
-            self.keyboard.KeyCode.from_char('/'): KeyCode.SLASH,
-
-            # Media keys
-            self.keyboard.Key.media_volume_mute: KeyCode.AUDIO_MUTE,
-            self.keyboard.Key.media_volume_down: KeyCode.AUDIO_VOLUME_DOWN,
-            self.keyboard.Key.media_volume_up: KeyCode.AUDIO_VOLUME_UP,
-            self.keyboard.Key.media_play_pause: KeyCode.MEDIA_PLAY_PAUSE,
-            self.keyboard.Key.media_next: KeyCode.MEDIA_NEXT,
-            self.keyboard.Key.media_previous: KeyCode.MEDIA_PREVIOUS,
-
-            # Mouse buttons
-            self.mouse.Button.left: KeyCode.MOUSE_LEFT,
-            self.mouse.Button.right: KeyCode.MOUSE_RIGHT,
-            self.mouse.Button.middle: KeyCode.MOUSE_MIDDLE,
-        }
-
-    def on_input_event(self, event):
-        """
-        Callback method to be set by the KeyListener.
-        This method is called for each processed input event.
-        """
-        pass
+    def _report_activity(self, kind, key_code, is_press):
+        if self.on_activity is None:
+            return
+        try:
+            self.on_activity(kind, key_code, is_press)
+        except Exception as error:
+            print(f'activity callback failed: {error!r}')
