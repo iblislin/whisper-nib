@@ -42,3 +42,10 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - implementation: `config_models.field_error(keys, value)` validates one value through its section model; `set_config_value` raises `ValueError("<dotted path>: <message>")` and changes nothing.
 - green: `Ran 584 tests in 53.421s / OK`
 - REFACTOR: skipped, nothing duplicated. Boundaries found and APPENDED to the list: G4 (window Save with an invalid not-applicable value would now raise) and B8 (the window stores an emptied `api.model` as null, which a `str` field rejects).
+
+## G3 — get_config_section returns plain dicts as today
+- test: `G3GetConfigSectionPlainDicts.test_sections_are_plain_dicts_all_the_way_down`
+- red: characterization (the facade keeps a plain dict internally, so it PASSED: `Ran 1 test … OK`). Mutation check: returning a `WhisperCpp` model for that section gives `AssertionError: <class 'config_models.WhisperCpp'> is not <class 'dict'> : model_options.whispercpp`.
+- implementation: none needed; the facade stores the merged plain dict and the models only validate.
+- green: `Ran 585 tests in 52.487s / OK`
+- REFACTOR: skipped, no code changed.

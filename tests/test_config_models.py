@@ -205,5 +205,27 @@ class G2SetConfigValueValidates(FacadeCase):
         self.assertEqual(cm.get_config_value('model_options', 'common', 'temperature'), 0.7)
 
 
+class G3GetConfigSectionPlainDicts(FacadeCase):
+    def test_sections_are_plain_dicts_all_the_way_down(self):
+        expected = deep_merged(rc3_defaults(), SAMPLE_USER_CONFIG)
+        self.load(SAMPLE_USER_CONFIG)
+        cm = self.ConfigManager
+
+        def assert_plain(node, path):
+            self.assertIs(type(node), dict, path)
+            for key, value in node.items():
+                if isinstance(value, dict) or hasattr(value, 'model_dump'):
+                    assert_plain(value, f'{path}.{key}')
+
+        for path in (('model_options',), ('model_options', 'whispercpp'), ('misc',)):
+            section = cm.get_config_section(*path)
+            assert_plain(section, '.'.join(path))
+            node = expected
+            for key in path:
+                node = node[key]
+            self.assertEqual(section, node)
+        self.assertEqual(cm.get_config_section('no_such_section'), {})
+
+
 if __name__ == '__main__':
     unittest.main()
