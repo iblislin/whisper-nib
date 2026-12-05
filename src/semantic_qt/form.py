@@ -40,7 +40,14 @@ def _mix(a, b, t):
 # -- error state -------------------------------------------------------------------------------
 
 def set_error_state(widget, error):
-    """Put widget into (or out of) Semantic's form error state (red-tinted field)."""
+    """Put widget into (or out of) Semantic's form error state (red-tinted field).
+
+    A composite widget lists its parts in `error_parts()` (e.g. a labeled input's control and
+    label); they change state with it."""
+    parts = getattr(widget, 'error_parts', None)
+    if callable(parts):
+        for part in parts():
+            set_error_state(part, error)
     if bool(widget.property(ERROR)) == bool(error):
         return
     widget.setProperty(ERROR, bool(error))
@@ -137,7 +144,13 @@ class FocusFade(QObject):
     def _apply(self, color):
         self._current = QColor(color)
         name = self.widget.metaObject().className()
-        self.widget.setStyleSheet(f'{name} {{ border-color: {css_color(self._current)}; }}')
+        extra = ''
+        if self.widget.property(ROLE) == 'labeled-input-control':
+            # `ui right labeled input`: the edge against the label is transparent, and the
+            # focus colour while focused (`border-right-color: #85b7d9 !important`).
+            edge = tokens.FOCUS_INPUT if self._focused() else 'transparent'
+            extra = f' border-right-color: {edge};'
+        self.widget.setStyleSheet(f'{name} {{ border-color: {css_color(self._current)};{extra} }}')
 
     def _finished(self):
         # At rest with no error, give the widget back to the application stylesheet.

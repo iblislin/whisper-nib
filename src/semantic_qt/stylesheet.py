@@ -14,6 +14,8 @@ from .tokens import (
     CHECKBOX_RADIUS_PX, DISABLED_TEXT, DROPDOWN_ITEM_DIVIDER, DROPDOWN_ITEM_PADDING_REM,
     DROPDOWN_MIN_WIDTH_EM, DROPDOWN_PADDING_EM, ERROR_BACKGROUND, ERROR_BORDER, ERROR_TEXT,
     FOCUS_DROPDOWN, FOCUS_INPUT, ICON_BUTTON_PADDING_EM, INPUT_PADDING_EM, ITEM_HOVER,
+    LABEL_BACKGROUND, LABEL_ERROR_BACKGROUND, LABEL_ERROR_BORDER, LABEL_ERROR_TEXT, LABEL_TEXT,
+    LABELED_INPUT_LABEL_PADDING_EM,
     MENU_DIVIDER, PAGE_BACKGROUND, POPUP_BACKGROUND, POPUP_BORDER, POPUP_TEXT, PRIMARY, PRIMARY_ACTIVE, PRIMARY_FOCUS, PRIMARY_HOVER, RADIUS_PX, ROW_HOVER,
     ROW_HOVER_TEXT, SCROLLBAR_THUMB, SCROLLBAR_THUMB_HOVER, SCROLLBAR_THUMB_MIN_EM,
     SCROLLBAR_THUMB_RADIUS_PX, SCROLLBAR_TRACK, SCROLLBAR_TRACK_RADIUS_PX, SCROLLBAR_WIDTH_PX,
@@ -224,6 +226,36 @@ QComboBox[{ERROR}="true"], QPlainTextEdit[{ERROR}="true"], QTreeWidget[{ERROR}="
     border-color: {ERROR_BORDER};
     color: {ERROR_TEXT};
 }}
+
+/* --- input.css: .ui.right.labeled.input; label.css .ui.label (Fomantic) ------------- */
+QLineEdit[{ROLE}="labeled-input-control"], QSpinBox[{ROLE}="labeled-input-control"],
+QDoubleSpinBox[{ROLE}="labeled-input-control"] {{
+    border-top-right-radius: 0px;
+    border-bottom-right-radius: 0px;
+    border-right-color: transparent;
+}}
+QLineEdit[{ROLE}="labeled-input-control"]:focus, QSpinBox[{ROLE}="labeled-input-control"]:focus,
+QDoubleSpinBox[{ROLE}="labeled-input-control"]:focus {{
+    border-right-color: {FOCUS_INPUT};
+}}
+QLabel[{ROLE}="input-label"] {{
+    background: {LABEL_BACKGROUND};
+    color: {LABEL_TEXT};
+    font-weight: bold;
+    border: 1px solid transparent;
+    border-left: none;
+    border-top-left-radius: 0px;
+    border-bottom-left-radius: 0px;
+    border-top-right-radius: {RADIUS_PX}px;
+    border-bottom-right-radius: {RADIUS_PX}px;
+    padding: {pad(LABELED_INPUT_LABEL_PADDING_EM)};
+}}
+QLabel[{ROLE}="input-label"][{ERROR}="true"] {{
+    background: {LABEL_ERROR_BACKGROUND};
+    color: {LABEL_ERROR_TEXT};
+    border-color: {LABEL_ERROR_BORDER};
+}}
+QLabel[{ROLE}="input-label"]:disabled {{ color: {DISABLED_TEXT}; }}
 
 /* --- form.css: .ui.form .field > label; table.css selectable row hover --------------- */
 QWidget[{ROLE}="field"]:hover {{
