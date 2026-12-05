@@ -118,10 +118,18 @@ class Tokens(unittest.TestCase):
         import re
         with open(rec_indicator.__file__, encoding='utf-8') as f:
             source = f.read()
-        literals = re.findall(r"""['"](#[0-9A-Fa-f]{3,8}|rgba?\(\s*\d[^)]*\))['"]""", source)
-        self.assertIn('#DB2828', literals, 'control: the sweep finds literals')
-        self.assertLessEqual({lit.upper() if lit.startswith('#') else lit for lit in literals},
-                             self.FOMANTIC)
+        pattern = r"""['"](#[0-9A-Fa-f]{3,8}|rgba?\(\s*\d[^)]*\))['"]"""
+        literals = re.findall(pattern, source)
+        # rc.4 wave D moved the colours into the theme tokens: none is left in the module, and
+        # the ones it imports are the Fomantic palette (control: the sweep finds tokens.py's).
+        self.assertEqual(literals, [])
+        from semantic_qt import tokens
+        with open(tokens.__file__, encoding='utf-8') as f:
+            self.assertIn('#DB2828', re.findall(pattern, f.read()), 'control')
+        used = {rec_indicator.RED, rec_indicator.LABEL_BACKGROUND, rec_indicator.LABEL_TEXT,
+                rec_indicator.ENGRAVE_INK, rec_indicator.WHITE.upper()}
+        self.assertLessEqual({c.upper() if c.startswith('#') else c for c in used},
+                             self.FOMANTIC | {'#FFFFFF'})
 
 
 class Sizes(unittest.TestCase):

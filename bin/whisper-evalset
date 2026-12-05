@@ -42,12 +42,22 @@ def main():
             + os.environ.get('PATH', '')
 
     from PySide6.QtWidgets import QApplication
-    from evalset.ui import ListenWindow, ReadWindow
 
     app = QApplication(sys.argv)
-    window = ListenWindow(rec_dir) if args.mode == 'listen' else ReadWindow(rec_dir, script)
+    window = build(app, args.mode, rec_dir, script)
     window.show()
     sys.exit(app.exec())
+
+
+def build(app, mode, rec_dir, script):
+    """Theme the application (every window is themed, ui-design.md), then make the window:
+    the theme must come first, so its widgets are created with the theme's font."""
+    from ui import theme
+    from evalset import ui as evalset_ui
+    theme.apply_theme(app)
+    if mode == 'listen':
+        return evalset_ui.ListenWindow(rec_dir)
+    return evalset_ui.ReadWindow(rec_dir, script)
 
 
 if __name__ == '__main__':

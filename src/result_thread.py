@@ -10,6 +10,7 @@ from collections import deque
 from threading import Event
 
 from sound_devices import resolve_input_device
+from config_models import SAMPLE_RATE
 from transcription import transcribe
 from utils import ConfigManager
 
@@ -112,7 +113,8 @@ class ResultThread(QThread):
         :return: numpy array of audio data, or None if the recording is too short
         """
         recording_options = ConfigManager.get_config_section('recording_options')
-        self.sample_rate = recording_options.get('sample_rate') or 16000
+        # Always 16 kHz, the rate Whisper works at (rc.4: no longer a setting).
+        self.sample_rate = SAMPLE_RATE
         frame_duration_ms = 30  # 30ms frame duration for WebRTC VAD
         frame_size = int(self.sample_rate * (frame_duration_ms / 1000.0))
         silence_duration_ms = recording_options.get('silence_duration') or 900

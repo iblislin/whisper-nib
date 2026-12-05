@@ -84,11 +84,13 @@ class _DeleteButton(QPushButton):
 class Chip(QFrame):
     """One value: a Fomantic label (or keycap) with a delete x; drag it to move it."""
 
-    def __init__(self, editor, value, keycap, delete_icon, parent=None):
+    def __init__(self, editor, value, keycap, delete_icon, parts=None, parent=None):
         super().__init__(parent)
         self.editor = editor
         self._value = value
-        self.setProperty(ROLE, 'keycap' if keycap else 'chip')
+        # With `parts` (value -> key labels) a chord is one chip holding a keycap per key.
+        self.key_labels = []
+        self.setProperty(ROLE, 'keycap' if keycap and parts is None else 'chip')
         self.setFocusPolicy(Qt.StrongFocus)
         self.setAttribute(Qt.WA_Hover, True)
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
@@ -96,9 +98,28 @@ class Chip(QFrame):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(tokens.px(tokens.LABEL_DELETE_GAP_EM, base))
-        shown = ' + '.join(part.strip() for part in value.split('+')) if keycap else value
-        self.label = _ElidedLabel(shown)
-        layout.addWidget(self.label, 1)
+        if parts is not None:
+            keys = QHBoxLayout()
+            keys.setContentsMargins(0, 0, 0, 0)
+            keys.setSpacing(tokens.px(tokens.KEYCAP_GAP_EM, base))
+            for n, part in enumerate(parts(value)):
+                if n:
+                    plus = QLabel('+')
+                    plus.setProperty(ROLE, 'key-plus')
+                    keys.addWidget(plus)
+                cap = QLabel(part)
+                cap.setProperty(ROLE, 'key')
+                cap.setAlignment(Qt.AlignCenter)
+                cap.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)   # a key never clips
+                keys.addWidget(cap)
+                self.key_labels.append(cap)
+            keys.addStretch(1)
+            layout.addLayout(keys, 1)
+            self.label = None
+        else:
+            shown = ' + '.join(part.strip() for part in value.split('+')) if keycap else value
+            self.label = _ElidedLabel(shown)
+            layout.addWidget(self.label, 1)
         self.delete_button = _DeleteButton(delete_icon, tokens.px(tokens.LABEL_DELETE_FONT_EM, base))
         self.delete_button.clicked.connect(lambda: self.editor.remove_chip(self))
         layout.addWidget(self.delete_button, 0, Qt.AlignVCenter)
@@ -109,6 +130,10 @@ class Chip(QFrame):
     def text(self):
         return self._value
 
+    def keys(self):
+        """The keycap labels shown for a chord ([] for a plain chip)."""
+        return [cap.text() for cap in self.key_labels]
+
     def draggable(self):
         return True
 
@@ -117,7 +142,9 @@ class Chip(QFrame):
         if bool(self.property(ERROR)) != bool(self._message):
             self.setProperty(ERROR, bool(self._message))
             _repolish(self)
-            _repolish(self.label)
+            for label in [self.label] + self.key_labels:
+                if label is not None:
+                    _repolish(label)
         self._update_tooltip()
 
     def _update_tooltip(self):
@@ -188,8 +215,11 @@ class ChipEditor(QWidget):
     def __init__(self, parse=None, serialise=None, validate_row=None, unique=False, adder=True,
                  add_widget=None, keycap=False, columns=3, count_text=None,
                  placeholder='新增一個詞，按 Enter 加入', add_icon=None, delete_icon=None,
-                 add_tooltip='加入', duplicate_message='重複的項目', parent=None):
+                 add_tooltip='加入', duplicate_message='重複的項目', parts=None, parent=None):
+        """parts: for keycap chords, value -> the label of each key ('ctrl+shift+space' ->
+        ['Ctrl', 'Shift', 'Space']); each key is then its own keycap inside the chip."""
         super().__init__(parent)
+        self._parts = parts
         self._parse = parse or (lambda text: [(part.strip(),) for part in (text or '').split(',') if part.strip()])
         self._serialise = serialise or (lambda rows: ', '.join(row[0] for row in rows))
         self._validate_row = validate_row or (lambda row: None)
@@ -393,7 +423,8 @@ class ChipEditor(QWidget):
             chip.deleteLater()
         self.chips = []
         for i, value in enumerate(self._values):
-            chip = Chip(self, value, self.keycap, self._delete_icon, self.area)
+            chip = Chip(self, value, self.keycap, self._delete_icon,
+                        self._parts if self.keycap else None, self.area)
             self.grid.addWidget(chip, i // self.columns, i % self.columns)
             chip.show()
             self.chips.append(chip)

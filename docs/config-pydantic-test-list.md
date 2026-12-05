@@ -138,3 +138,21 @@ models) consumed by the loader, the settings window and the tests.
 ### J — packaging
 - J1 the PyInstaller build includes pydantic-core (import check in the frozen app)
 - J2 MSI smoke test on CI starts the app and loads the default config through the models
+
+### rc.4 wave D additions (red/green records in `docs/rc4-waveD-ledger.md`)
+- K4′ (supersedes K4) descriptions are rewritten in our own words, not carried over: every
+  setting has one and none reuses an upstream sentence (`test_config_rc4d.R1`)
+- K5 every field has an explicit English `title`; acronyms canonical (`T1`, `T2`)
+- A10 `recording_options.sample_rate` still loads and round-trips, is not in the window, the
+  app always records at `SAMPLE_RATE` (16000), another stored value is logged once (`S1`–`S4`)
+- C12′ (replaces the struck C12) platform and capability rules: `platforms` / `requires` field
+  metadata and `option_platforms` / `option_requires` per option, evaluated by the SAME
+  `applicability()` with an injected `Environment(platform, capabilities)` — platform mismatch
+  → hidden, missing capability → greyed with the reason (`P1`, `P2`, `P5`, `P6`)
+- C13′ every platform / capability name used is known (`P7`)
+- D4 the loader's and window's findings use the environment: on Linux the Windows-only popup
+  hotkey does not apply, so its conflict with an activation key is a warning on both sides
+  (`P8`; I3 now runs on a fake win32 and a Linux environment)
+- A11 `misc.recordings_dir` / `misc.log_dir` (null = default) load and round-trip; the
+  effective folder is env var > config > default (`F1`, `F2`)
+- A12 a hotkey conflict found at load is a warning; the user's values are kept (`H1`)

@@ -52,6 +52,7 @@ from ui.settings_window import SettingsWindow
 from ui.status_window import StatusWindow
 from ui.rec_indicator import RecIndicator
 from ui.correction_popup import CorrectionPopup
+from ui import theme
 from ui.theme import apply_theme
 from transcription import create_local_model
 from input_simulation import InputSimulator
@@ -95,7 +96,7 @@ class WhisperWriterApp(QObject):
         keep_running_without_windows(self.app)
         self.app.setWindowIcon(QIcon(os.path.join('assets', 'ww-logo.png')))
 
-        ConfigManager.initialize()
+        ConfigManager.initialize()   # also hands the configured folders to app_paths
 
         self.settings_window = SettingsWindow()
         self.settings_window.settings_closed.connect(self.on_settings_closed)
@@ -253,88 +254,29 @@ class WhisperWriterApp(QObject):
         Register correction_popup.hotkey (default Win+Q), falling back to Ctrl+Alt+Q.
 
         Explorer owns Win+Q until DisabledHotkeys contains Q, so on a stock Windows the
-        fallback is the normal first-run outcome; the tray notification names the hotkey
-        that is actually active, and the tray action 「啟用 Win+Q」 frees Win+Q.
+        fallback is the normal first-run outcome. win_hotkey.HotkeyController keeps the
+        registration; Settings → Correction popup shows which hotkey is in use and why, and
+        offers 「讓 Win+<letter> 可以使用…」 (rc.4: no longer a tray action). The correction
+        popup's shortcut table shows the hotkey actually registered.
         """
-        from win_hotkey import WinHotkey, choose_hotkey, display_hotkey, DEFAULT_HOTKEY, same_hotkey
+        from win_hotkey import HotkeyController, WinHotkey, display_hotkey
+        from ui.correction_popup import set_active_hotkey
         self.win_hotkey = WinHotkey(self.correction_popup.toggle)
-        configured = ConfigManager.get_config_value('correction_popup', 'hotkey') or DEFAULT_HOTKEY
-        active, failures = choose_hotkey(configured, lambda spec: self.win_hotkey.register(self.app, spec))
-        for spec, reason in failures:
+        self.hotkey_controller = HotkeyController(self.win_hotkey, app=self.app, parent=self)
+        self.hotkey_controller.changed.connect(
+            lambda: set_active_hotkey(self.hotkey_controller.registered))
+        self.hotkey_controller.apply(ConfigManager.get_config_value('correction_popup', 'hotkey'))
+        self.settings_window.set_hotkey_controller(self.hotkey_controller)
+        for spec, reason in self.hotkey_controller.failures:
             print(f'Correction popup hotkey {spec!r} not registered: {reason}')
-        self.update_win_q_action()
+        active = self.hotkey_controller.registered
         if active is None:
             self.notify('修正視窗沒有快捷鍵',
                         '無法註冊任何快捷鍵，請從系統匣圖示的選單開啟修正視窗。')
-        elif failures:
-            hint = ('；在系統匣圖示的選單選「啟用 Win+Q」可以改回 Win+Q'
-                    if same_hotkey(configured, DEFAULT_HOTKEY) else '')
-            try:
-                wanted = display_hotkey(configured)
-            except ValueError:
-                wanted = configured
+        elif not self.hotkey_controller.in_use_as_configured():
+            header, _variant = self.hotkey_controller.explain()
             self.notify('修正視窗快捷鍵：' + display_hotkey(active),
-                        f'{wanted} 無法使用，修正視窗改用 {display_hotkey(active)}{hint}。')
-
-    def update_win_q_action(self):
-        action = getattr(self, 'enable_win_q_action', None)
-        if action is not None:
-            from win_hotkey import same_hotkey, DEFAULT_HOTKEY
-            active = getattr(getattr(self, 'win_hotkey', None), 'registered', None)
-            action.setEnabled(not (active and same_hotkey(active, DEFAULT_HOTKEY)))
-
-    def enable_win_q(self):
-        """Tray action 「啟用 Win+Q」: free Win+Q from Explorer (HKCU only), restart Explorer
-        if the user agrees, then register Win+Q for the correction popup."""
-        from win_hotkey import enable_win_letter, restart_explorer
-        reply = QMessageBox.question(
-            None, '啟用 Win+Q',
-            'Windows 預設用 Win+Q 開啟「搜尋」。啟用後，Win+Q 會改為開啟 WhisperWriter 的修正視窗；'
-            'Windows 搜尋仍然可以用 Win+S 開啟。\n\n'
-            '做法是在登錄檔 HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\'
-            'Explorer\\Advanced 的 DisabledHotkeys 值加入 Q（原有的字母會保留，不需要系統管理員權限）。\n\n'
-            '要繼續嗎？',
-            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-        if reply != QMessageBox.Yes:
-            return
-        try:
-            changed, value = enable_win_letter('Q')
-        except (OSError, ValueError) as e:
-            QMessageBox.warning(None, '啟用 Win+Q', f'無法寫入登錄檔：{e}')
-            return
-        print(f'DisabledHotkeys is now {value!r} ({"changed" if changed else "already contained Q"}).')
-        reply = QMessageBox.question(
-            None, '啟用 Win+Q',
-            '設定已寫入，還需要重新載入「檔案總管」（Windows 的桌面和工作列）才會生效。\n\n'
-            '這不是重新開機：工作列和桌面圖示會消失一兩秒再出現，螢幕可能閃一下。'
-            '其他程式不受影響，只有已開啟的「檔案總管」資料夾視窗會被關閉。\n\n'
-            '要現在重新載入嗎？',
-            QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
-        if reply != QMessageBox.Yes:
-            QMessageBox.information(
-                None, '啟用 Win+Q',
-                '設定已寫入。下次登出再登入（或重新開機）之後，Win+Q 就會開啟 WhisperWriter 的修正視窗。')
-            return
-        try:
-            restart_explorer()
-        except OSError as e:
-            QMessageBox.warning(None, '啟用 Win+Q', f'無法重新啟動檔案總管：{e}')
-            return
-        # Give the new Explorer a moment to start and read DisabledHotkeys.
-        QTimer.singleShot(3000, self.register_win_q)
-
-    def register_win_q(self):
-        from win_hotkey import DEFAULT_HOTKEY, display_hotkey
-        previous = self.win_hotkey.registered
-        if self.win_hotkey.register(self.app, DEFAULT_HOTKEY):
-            self.notify('修正視窗快捷鍵：Win+Q', '已啟用 Win+Q。Windows 搜尋請改用 Win+S。')
-        else:
-            if previous:
-                self.win_hotkey.register(self.app, previous)
-            self.notify('Win+Q 仍無法使用',
-                        'Win+Q 仍被其他程式佔用'
-                        + (f'，修正視窗繼續使用 {display_hotkey(previous)}。' if previous else '。'))
-        self.update_win_q_action()
+                        f'{header}。可在「設定 → Correction popup」查看原因或讓它可以使用。')
 
     def start_ipc_server(self):
         """
@@ -409,10 +351,12 @@ class WhisperWriterApp(QObject):
         ConfigManager.console_print(message)
         self.tray_icon.setToolTip(f'WhisperWriter — {message}')
         if self.rec_indicator:
+            # Phosphor icons and Fomantic label colours (rc.4; were ↻ / ⎘ glyphs on Material
+            # green / orange)
             if kind == 'replaced':
-                self.rec_indicator.show_notice(f'↻ {message}', '#2e7d32')
+                self.rec_indicator.show_notice(message, theme.GREEN, icon='arrows-clockwise')
             else:
-                self.rec_indicator.show_notice(f'⎘ {message}', '#e65100')
+                self.rec_indicator.show_notice(message, theme.ORANGE, icon='copy')
 
     def create_tray_icon(self):
         """
@@ -443,12 +387,7 @@ class WhisperWriterApp(QObject):
         settings_action.triggered.connect(self.settings_window.bring_to_front)
         tray_menu.addAction(settings_action)
 
-        if sys.platform == 'win32':
-            self.enable_win_q_action = QAction('啟用 Win+Q', self.app)
-            self.enable_win_q_action.setToolTip('讓 Win+Q 開啟修正視窗（Windows 搜尋改用 Win+S）')
-            self.enable_win_q_action.triggered.connect(self.enable_win_q)
-            tray_menu.addAction(self.enable_win_q_action)
-
+        # (rc.4: freeing Win+Q moved to Settings → Correction popup.)
         open_logs_action = QAction(OPEN_LOGS_LABEL, self.app)
         open_logs_action.setToolTip(app_paths.log_dir())
         open_logs_action.triggered.connect(self.open_log_folder)

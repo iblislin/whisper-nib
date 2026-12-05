@@ -159,6 +159,14 @@ LABELS_GAP_EM = 0.5                      # .ui.labels > .label { margin: 0 .5em 
 LABEL_DELETE_FONT_EM = 0.92857143        # .ui.label > .delete.icon { font-size }
 LABEL_DELETE_OPACITY = 0.5               # ... opacity .5; :hover opacity 1
 LABEL_DELETE_GAP_EM = 0.5                # .ui.label:not(.icon) > .delete.icon { margin-left }
+# A key of a chord: `.ui.small.basic.label` (white, 1px border, padding .5833em .833em,
+# bold, line-height 1; small = .78571429rem) with the button's darker bottom edge; the "+"
+# between keys is @lightTextColor (site.variables). Shared by the settings window's
+# activation keys and the correction popup's shortcut table.
+KEYCAP_FONT_EM = 0.78571429
+KEYCAP_PADDING_EM = (0.5833, 0.833)
+KEYCAP_GAP_EM = 0.25                     # between a key and the "+" (WhisperWriter's choice)
+LIGHT_TEXT = 'rgba(0, 0, 0, 0.4)'
 
 # -- progress.css: .ui.progress (default size) ---------------------------------------------------
 PROGRESS_TRACK = 'rgba(0, 0, 0, 0.1)'
@@ -192,6 +200,69 @@ MODAL_CONTENT_LINE_HEIGHT = 1.4
 MODAL_ACTIONS_BACKGROUND = '#F9FAFB'
 MODAL_ACTIONS_PADDING_REM = 1.0
 MODAL_ACTION_GAP_EM = 0.75               # .ui.modal .actions > .button { margin-left: .75em }
+
+
+# -- site.variables: the named colours (@red, @orange, @green, @grey, @blue), as used by
+# .ui.<colour>.label / .button in label.css and button.css ------------------------------------
+RED = '#DB2828'
+ORANGE = '#F2711C'
+GREEN = '#21BA45'
+GREY = '#767676'
+BLUE = '#2185D0'
+
+# -- rc.4 wave D: tokens tracks B and C defined in their modules, moved here ---------------------
+# table.css `.ui.table thead th` background: the light grey behind white content
+# (correction popup body; replaced the old #fafafa)
+BODY_BACKGROUND = '#F9FAFB'
+# segment.css `.ui.secondary.segment`: the read-only "last submitted" box
+READONLY_BACKGROUND = '#F3F4F5'
+READONLY_TEXT = 'rgba(0, 0, 0, 0.6)'
+# table.css `.ui.table tr td { border-top: 1px solid rgba(34,36,38,.1) }`: a table row divider
+TABLE_ROW_BORDER = 'rgba(34, 36, 38, 0.1)'
+# table.css `.ui.compact.table td` padding .5em .7em
+CELL_PADDING_EM = (0.5, 0.7)
+# The waveform's unplayed bars: Fomantic's custom scrollbar thumb (@thumbBackground,
+# site.variables), the neutral "filled but inactive" grey; = SCROLLBAR_THUMB.
+WAVE_UNPLAYED = SCROLLBAR_THUMB
+# Waveform bars, gaps and playhead in px at the 14 px rem (scaled): WhisperWriter's own choice,
+# not Semantic values.
+WAVE_BAR_PX = 2
+WAVE_GAP_PX = 1
+WAVE_PLAYHEAD_PX = 1
+# Recording indicator (a painted `ui label`):
+LABEL_ICON_GAP_EM = 0.75                 # label.css `.ui.label > .icon { margin: 0 .75em 0 0 }`
+ABSOLUTE_RADIUS_PX = 4                   # site.variables @absoluteBorderRadius, at the 14 px rem
+BADGE_MARGIN_EM = 12 / 14                # below the screen's top edge; ours (the old 12 px)
+# Transcribing: the logo glyph engraved in Semantic's @lightTextColor (= LIGHT_TEXT)
+ENGRAVE_INK = LIGHT_TEXT
+# WhisperWriter values (Fomantic has no label pulse / see-through label):
+PULSE_MS = 1600
+PULSE_MIN_OPACITY = 0.35
+BADGE_BACKGROUND_OPACITY = 0.8
+
+# -- button.css: .ui.button:disabled { opacity: .45 } on a primary button ------------------------
+# Qt has no widget opacity in a stylesheet, so the look is precomputed: PRIMARY (#2185D0) at
+# .45 over the white page = #9BC8EA; the white text stays white.
+PRIMARY_DISABLED = '#9BC8EA'
+PRIMARY_DISABLED_TEXT = '#FFFFFF'
+DISABLED_BUTTON_OPACITY = 0.45
+
+# -- message.css: .ui.message (Fomantic 2.9.4) ---------------------------------------------------
+MESSAGE_BACKGROUND = '#F8F8F9'
+MESSAGE_TEXT = TEXT
+MESSAGE_BORDER = 'rgba(34, 36, 38, 0.22)'   # box-shadow 0 0 0 1px … inset, drawn as a border
+MESSAGE_PADDING_EM = (1.0, 1.5)
+MESSAGE_RADIUS_PX = RADIUS_PX               # .28571429rem
+MESSAGE_HEADER_FONT_EM = 1.14285714         # .ui.message .header:not(.ui)
+MESSAGE_HEADER_GAP_EM = 0.25                # .ui.message .header + p { margin-top: .25em }
+MESSAGE_CONTENT_OPACITY = 0.85              # .ui.message p { opacity: .85 }
+# variant: (background, text, border) from .ui.<variant>.message; header colours below
+MESSAGE_VARIANTS = {
+    'info': ('#F8FFFF', '#276F86', '#A9D5DE'),
+    'warning': ('#FFFAF3', '#573A08', '#C9BA9B'),
+    'positive': ('#FCFFF5', '#2C662D', '#A3C293'),
+}
+MESSAGE_HEADER_TEXT = {'info': '#0E566C', 'warning': '#794B02', 'positive': '#1A531B'}
 
 
 def px(em, base_px):

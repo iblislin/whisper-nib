@@ -105,12 +105,19 @@ class WidgetByRule(unittest.TestCase):
             'toggle': Toggle, 'number': NumberInput, 'decimal': DecimalInput,
             'button_group': ButtonGroup, 'dropdown': Dropdown, 'editable_dropdown': Dropdown,
             'textarea': TextArea, 'list': ListEditor, 'hotkey_list': widgets.HotkeyListEditor,
-            'hotkey': widgets.WinHotkeyInput, 'path': widgets.PathInput,
+            'hotkey': widgets.WinHotkeyInput, 'path': widgets.SettingPathField,
             'sound_device': widgets.SoundDeviceInput, 'line_edit': QLineEdit,
         }
         self.assertGreater(len(w.settings), 40, 'control: the schema settings were built')
+        from semantic_qt import ChipEditor, LabeledInput
         for path, s in w.settings.items():
-            self.assertIsInstance(s.widget, expected[s.kind], path)
+            want = expected[s.kind]
+            # rc.4 wave D: single-value lists are chip grids; a unit field is a labeled input
+            if s.kind == 'list' and s.meta['list'] != 'replacements':
+                want = ChipEditor
+            if s.kind in ('number', 'decimal') and s.meta.get('suffix'):
+                want = LabeledInput
+            self.assertIsInstance(s.widget, want, path)
             if s.kind == 'dropdown':
                 self.assertFalse(s.widget.isEditable(), path)
             if s.kind == 'editable_dropdown':
@@ -132,7 +139,7 @@ class WidgetByRule(unittest.TestCase):
                      'updates.channel', 'model_options.local.device'):
             self.assertEqual(kinds[path], 'button_group', path)
         numbers = [p for p, k in kinds.items() if k in ('number', 'decimal')]
-        self.assertEqual(len(numbers), 7, numbers)
+        self.assertEqual(len(numbers), 6, numbers)   # 7 until sample_rate left (rc.4 wave D)
 
     def test_number_ranges(self):
         w = window(self)
@@ -167,12 +174,12 @@ class WidgetByRule(unittest.TestCase):
         self.assertEqual([b.objectName() for b in w.findChildren(QToolButton)
                           if not b.objectName().startswith('Scroll')], [])
         s = w.settings['model_options.common.temperature']
-        self.assertIn('randomness', s.widget.toolTip())
-        self.assertIn('randomness', s.field.label.toolTip())
+        self.assertIn('decoder', s.widget.toolTip())
+        self.assertIn('decoder', s.field.label.toolTip())
         self.assertEqual(s.field.label.cursor().shape(), Qt.WhatsThisCursor)
         toggle = w.settings['model_options.use_api']
         self.assertIsNone(toggle.field.label)       # the toggle carries its own label text
-        self.assertEqual(toggle.widget.text(), 'Use api')
+        self.assertEqual(toggle.widget.text(), 'Use API')    # the field's title (rc.4 wave D)
         self.assertIn('OpenAI API', toggle.widget.toolTip())
 
     def test_labels_bold_and_larger_rows_never_thinner_than_an_input(self):

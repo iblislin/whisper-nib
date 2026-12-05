@@ -48,10 +48,33 @@ class ButtonGroup(QWidget):
             self._values.append(option_value)
             self.buttons.append(button)
         self._index = -1
+        self._disabled = set()       # options that cannot be chosen (set_option_enabled)
         self.set_value(value if value in self._values else (self._values[0] if self._values else None))
 
     def options(self):
         return list(self._values)
+
+    def set_option_enabled(self, value, enabled, tooltip=''):
+        """Grey one option out (`.ui.disabled.button`) with the reason as its tooltip. The
+        selection is left alone: a stored value stays selected even while it is greyed."""
+        if value not in self._values:
+            return
+        if enabled:
+            self._disabled.discard(value)
+        else:
+            self._disabled.add(value)
+        button = self.buttons[self._values.index(value)]
+        button.setEnabled(enabled and self.isEnabled())
+        button.setToolTip(tooltip)
+
+    def _step(self, start, direction):
+        """The nearest choosable option from `start` in `direction` (or the current one)."""
+        i = start
+        while 0 <= i < len(self._values):
+            if self._values[i] not in self._disabled:
+                return self._values[i]
+            i += direction
+        return self.value()
 
     def value(self):
         return self._values[self._index] if self._index >= 0 else None
@@ -85,13 +108,13 @@ class ButtonGroup(QWidget):
         if not self._values:
             return super().keyPressEvent(event)
         if key in (Qt.Key_Left, Qt.Key_Up):
-            self._select(self._values[max(0, self._index - 1)], user=False)
+            self._select(self._step(self._index - 1, -1), user=False)
         elif key in (Qt.Key_Right, Qt.Key_Down):
-            self._select(self._values[min(len(self._values) - 1, self._index + 1)], user=False)
+            self._select(self._step(self._index + 1, 1), user=False)
         elif key == Qt.Key_Home:
-            self._select(self._values[0], user=False)
+            self._select(self._step(0, 1), user=False)
         elif key == Qt.Key_End:
-            self._select(self._values[-1], user=False)
+            self._select(self._step(len(self._values) - 1, -1), user=False)
         else:
             super().keyPressEvent(event)
 
@@ -111,5 +134,5 @@ class ButtonGroup(QWidget):
     def changeEvent(self, event):
         super().changeEvent(event)
         if event.type() == event.Type.EnabledChange:
-            for button in self.buttons:
-                button.setEnabled(self.isEnabled())
+            for value, button in zip(self._values, self.buttons):
+                button.setEnabled(self.isEnabled() and value not in self._disabled)

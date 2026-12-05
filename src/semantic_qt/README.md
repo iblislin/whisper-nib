@@ -44,7 +44,8 @@ dropdown / number-input carets are passed in as PNG paths.
 | `FocusFade` | `transition: color .1s ease, border-color .1s ease` | QSS has no transitions; one helper animates any input's border colour on focus in/out |
 | `popup_text` | `ui popup` | Tooltip text wrapped at the popup's max width (250 px at 14 px rem, scaled) |
 | `paint_toggle` | `ui toggle checkbox` | The toggle's track and knob, for item delegates (the list editor's toggle column) |
-| `ChipEditor` / `Chip` | `ui labels` (removable `.ui.label`), keycap variant `.ui.basic.label` | Single-value lists as chips in 3 equal columns: delete x, drag (or Alt+arrows) to reorder, Delete key, `plus` icon button / Enter to add, item count; `keycap=True` with a caller-supplied add action (a key-capture button). Same API as `ListEditor` |
+| `ChipEditor` / `Chip` | `ui labels` (removable `.ui.label`), keycap variant `.ui.basic.label` | Single-value lists as chips in 3 equal columns: delete x, drag (or Alt+arrows) to reorder, Delete key, `plus` icon button / Enter to add, item count; `keycap=True` with a caller-supplied add action (a key-capture button), and with `parts=` (value -> key labels) one `small basic label` keycap per key of a chord. Same API as `ListEditor` |
+| `Message` | `ui message` (info / warning / positive) | Header, text, an actions row of buttons; the variant is a dynamic property the stylesheet colours |
 | `LabeledInput` / `number_with_unit` | `ui right labeled input` | A number input with its unit in a filled label; the error state tints the label (`#ECD1D1`) |
 | `PathField` | `ui action file input` | Read-only path display (「預設（目前：…）」 when null), 「瀏覽…」 native picker, 「清除」; never takes a typed path; `validate` shows a problem without dropping the value |
 | `Progress` | `ui primary progress` (`active`, `success`, `error`) | Rounded track, PRIMARY bar, percentage in the bar, 「已下載 X / Y MB」, the 2 s sheen while running |

@@ -7,16 +7,22 @@ WhisperWriter-specific settings widgets, composed from the generic `semantic_qt`
 - HotkeyListEditor: activation_key, a list of recorded chords;
 - WinHotkeyInput: correction_popup.hotkey, one recorded Windows hotkey;
 - SoundDeviceInput: the present input devices plus 系統預設（目前：<name>）, with a refresh;
-- PathInput: line edit + Browse;
+- SettingPathField: a path chosen with the native picker, never typed (semantic_qt.PathField),
+  with a note while an environment variable overrides it;
 - the parse / serialise / validate functions that make semantic_qt.ListEditor edit hotwords,
   opencc_keep and the replacements DSL without changing their stored format.
 """
 from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QWidget
 
 import sound_devices
-from key_capture import ChordRecorder, chord_name, unknown_key_names, win_hotkey_name
-from semantic_qt import Column, Dropdown, FocusFade, ListEditor, TOGGLE
+from key_capture import (
+    ChordRecorder, chord_labels, chord_name, unknown_key_names, win_hotkey_name,
+)
+from semantic_qt import (
+    ChipEditor, Column, Dropdown, FocusFade, ListEditor, Message, PathField, TOGGLE,
+)
+from semantic_qt.stylesheet import PRIMARY_VARIANT, VARIANT
 
 # -- plain comma lists (hotwords, opencc_keep) ---------------------------------------------------
 
@@ -124,16 +130,11 @@ def make_list_editor(kind):
             parse=parse_replacements, serialise=serialise_replacements,
             validate_row=validate_replacement, count_text=lambda n: f'共 {n} 條規則',
             visible_rows=8)
-    if kind == 'set':
-        return ListEditor(columns=[Column(placeholder='新增一個詞，按 Enter 加入')],
-                          parse=parse_comma_list, serialise=serialise_comma_list,
-                          validate_row=validate_comma_item, unique=True,
-                          count_text=lambda n: f'共 {n} 個詞')
-    # 'ordered' (hotwords): duplicates are allowed, the order is what matters
-    return ListEditor(columns=[Column(placeholder='新增一個詞，按 Enter 加入')],
-                      parse=parse_comma_list, serialise=serialise_comma_list,
-                      validate_row=validate_comma_item, count_text=lambda n: f'共 {n} 個詞',
-                      visible_rows=8)
+    # 'set' (opencc_keep) and 'ordered' (hotwords: duplicates allowed, the order is what
+    # matters): single values, so the chip grid in 3 equal columns (rc.4).
+    return ChipEditor(parse=parse_comma_list, serialise=serialise_comma_list,
+                      validate_row=validate_comma_item, unique=kind == 'set', columns=3,
+                      count_text=lambda n: f'共 {n} 個詞')
 
 
 # -- key capture -----------------------------------------------------------------------------------
@@ -261,22 +262,25 @@ def qt_key_to_keycode(event):
 
 
 class HotkeyListEditor(QWidget):
-    """activation_key: the shared list editor, one recorded chord per row, plus 「錄製」."""
+    """activation_key: keycap chips, one recorded chord each (every key its own keycap with a
+    readable name), added with 「錄製」."""
 
     def __init__(self, source_provider=lambda: None, parent=None):
         super().__init__(parent)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.editor = ListEditor(columns=[Column(editable=False)], adder=False,
+        self.capture = KeyCaptureButton(source_provider)
+        # 2 columns, not 3: a chord of three keycaps (Ctrl + Shift + Space) does not fit a
+        # third of the form's width (seen clipped in the offscreen screenshot).
+        self.editor = ChipEditor(keycap=True, adder=False, add_widget=self.capture, columns=2,
                                  parse=parse_comma_list, serialise=serialise_comma_list,
                                  validate_row=self.validate_chord, unique=True,
-                                 duplicate_message='這組按鍵已經在清單裡',
-                                 count_text=lambda n: f'共 {n} 組快捷鍵', visible_rows=4)
+                                 duplicate_message='這組按鍵已經在清單裡', parts=chord_labels,
+                                 count_text=lambda n: f'共 {n} 組快捷鍵')
         layout.addWidget(self.editor)
-        self.capture = KeyCaptureButton(source_provider)
         self.live_label = QLabel('')
-        self.editor.tools.addWidget(self.capture, 0)
-        self.editor.tools.addWidget(self.live_label, 1)
+        self.editor.tools.insertWidget(self.editor.tools.indexOf(self.capture) + 1,
+                                       self.live_label, 1)
         self.capture.live.connect(self.live_label.setText)
         self.capture.captured.connect(self.add_chord)
         self.capture.cancelled.connect(lambda: self.live_label.setText(''))
@@ -340,6 +344,98 @@ class WinHotkeyInput(QWidget):
         return config_models.win_hotkey_error(self._value)    # the loader's own check
 
 
+# The registry path is one long "word": a zero-width space after each backslash lets the label
+# wrap it instead of widening the whole settings tab (seen in the offscreen screenshot).
+_REG_PATH = '\\​'.join(
+    ('HKEY_CURRENT_USER', 'Software', 'Microsoft', 'Windows', 'CurrentVersion', 'Explorer',
+     'Advanced'))
+WIN_LETTER_EXPLANATION = (
+    'Windows 的檔案總管預設佔用 Win+{letter}{purpose}。按下「讓 Win+{letter} 可以使用…」會在登錄檔 '
+    + _REG_PATH + ' 的 '
+    'DisabledHotkeys 加入 {letter}（原有的字母會保留，不需要系統管理員權限），再重新載入'
+    '「檔案總管」（Windows 的桌面和工作列）。這不是重新開機：工作列和桌面圖示會消失一兩秒再出現，'
+    '其他程式不受影響，只有已開啟的檔案總管資料夾視窗會被關閉。')
+WIN_LETTER_PURPOSE = {'Q': '（開啟搜尋；之後搜尋請改用 Win+S）'}
+RESTORE_TEXT = ('把 {letter} 從 DisabledHotkeys 移除並重新載入檔案總管，Win+{letter} 會還給 '
+                'Windows。修正視窗會改用 Ctrl+Alt+Q（或你設定的其他快捷鍵）。')
+
+
+class WinHotkeyPanel(QWidget):
+    """Settings → Correction popup (Windows): a Fomantic message naming the hotkey actually
+    registered and why it is not the configured one, 「讓 Win+<letter> 可以使用…」 while the
+    configured Win+letter is not registered, and 「還原」 while the letter is in
+    DisabledHotkeys. The work is win_hotkey.HotkeyController's; this only shows it."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.controller = None
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
+        self.message = Message(None, '', variant='info')
+        layout.addWidget(self.message)
+        self.free_button = QPushButton('')
+        self.free_button.setProperty(VARIANT, PRIMARY_VARIANT)
+        self.free_button.clicked.connect(self.free)
+        self.restore_button = QPushButton('還原')
+        self.restore_button.clicked.connect(self.restore)
+        self.message.add_action(self.free_button)
+        self.message.add_action(self.restore_button)
+        self.refresh()
+
+    def set_controller(self, controller):
+        if self.controller is not None:
+            self.controller.changed.disconnect(self.refresh)
+        self.controller = controller
+        if controller is not None:
+            controller.changed.connect(self.refresh)
+        self.refresh()
+
+    def refresh(self):
+        c = self.controller
+        if c is None:
+            self.message.set_header('')
+            self.free_button.hide()
+            self.restore_button.hide()
+            return
+        header, variant = c.explain()
+        letter = c.win_letter()
+        offer = bool(letter) and not c.in_use_as_configured()
+        self.message.set_header(header)
+        self.message.set_variant(variant)
+        self.message.setText(WIN_LETTER_EXPLANATION.format(
+            letter=letter, purpose=WIN_LETTER_PURPOSE.get(letter, '')) if offer else '')
+        self.free_button.setText(f'讓 Win+{letter} 可以使用…' if letter else '')
+        self.free_button.setVisible(offer)
+        self.restore_button.setVisible(bool(letter) and c.letter_freed())
+
+    def free(self):
+        from semantic_qt import Modal
+        letter = self.controller.win_letter()
+        title = f'讓 Win+{letter} 可以使用'
+        text = (WIN_LETTER_EXPLANATION.format(letter=letter,
+                                              purpose=WIN_LETTER_PURPOSE.get(letter, ''))
+                + '\n\n要繼續嗎？')
+        if not Modal.confirm(self, title, text, yes='繼續', no='取消'):
+            return
+        try:
+            self.controller.free_letter()
+        except (OSError, ValueError) as e:
+            Modal.message(self, title, f'無法完成：{e}')
+
+    def restore(self):
+        from semantic_qt import Modal
+        letter = self.controller.win_letter()
+        title = f'還原 Win+{letter}'
+        if not Modal.confirm(self, title, RESTORE_TEXT.format(letter=letter),
+                             yes='還原', no='取消'):
+            return
+        try:
+            self.controller.restore_letter()
+        except (OSError, ValueError) as e:
+            Modal.message(self, title, f'無法完成：{e}')
+
+
 class SoundDeviceInput(QWidget):
     """recording_options.sound_device: a dropdown of the present input devices."""
 
@@ -390,27 +486,39 @@ class SoundDeviceInput(QWidget):
         return self.dropdown.value()
 
 
-class PathInput(QWidget):
-    """A file path: line edit + Browse."""
+ENV_OVERRIDE_NOTE = '目前由環境變數 {name} 決定（{value}），這裡的設定要等該變數取消後才會生效。'
 
-    def __init__(self, text='', parent=None):
-        super().__init__(parent)
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        self.edit = QLineEdit(text or '')
-        FocusFade.install(self.edit)
-        self.browse = QPushButton('Browse')
-        self.browse.clicked.connect(self.choose)
-        layout.addWidget(self.edit, 1)
-        layout.addWidget(self.browse, 0)
 
-    def choose(self):
-        path, _ = QFileDialog.getOpenFileName(self, '選擇檔案', self.edit.text(), 'All Files (*)')
-        if path:
-            self.edit.setText(path)
+class SettingPathField(PathField):
+    """A path setting (ui-design.md: never typed): semantic_qt.PathField, whose null value
+    says what it resolves to, plus a note under it while an environment variable overrides
+    the setting (precedence env var > config > default).
+
+    `default_text` (callable) is the resolved default, shown as 「預設（目前：…）」; a setting
+    with no default passes `unset_text` instead, shown as it is.
+    """
+
+    def __init__(self, mode, default_text=None, unset_text=None, env=None, environ=None,
+                 parent=None):
+        import app_paths
+        check = app_paths.folder_problem if mode == 'directory' else app_paths.file_problem
+        super().__init__(mode=mode, default_text=default_text or (lambda: unset_text),
+                         validate=check, parent=parent)
+        if unset_text and default_text is None:
+            self.DEFAULT_TEXT = '{path}'
+            self._refresh()
+        self.env = env
+        self._environ = environ
+        self.note = Message(None, '', variant='info')     # Fomantic `ui info message`
+        self.layout().addWidget(self.note)
+        self.refresh_note()
+
+    def refresh_note(self):
+        import os
+        environ = os.environ if self._environ is None else self._environ
+        value = environ.get(self.env) if self.env else None
+        self.note.setText(ENV_OVERRIDE_NOTE.format(name=self.env, value=value) if value else '')
+        self.note.setVisible(bool(value))
 
     def text(self):
-        return self.edit.text()
-
-    def setText(self, text):
-        self.edit.setText(text or '')
+        return self.value() or ''

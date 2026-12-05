@@ -55,8 +55,7 @@ from semantic_qt.form import qcolor
 from semantic_qt.waveform import AudioTimeline
 from ui import theme
 
-RECORDINGS_DIR_ENV = 'WHISPER_RECORDINGS_DIR'
-DEFAULT_RECORDINGS_DIR = 'recordings'  # same relative default as transcription.RECORDINGS_DIR
+RECORDINGS_DIR_ENV = 'WHISPER_RECORDINGS_DIR'   # app_paths.RECORDINGS_ENV; tests set it
 # How many recent dictations the list holds (user, 2026-10-23: 10 → 100); the list shows
 # VISIBLE_ROWS at a time and scrolls, so the window does not grow with it.
 MAX_ENTRIES = 100
@@ -95,25 +94,17 @@ FIT_MARGIN_PX = 10
 COMMITTED_LINES = 2
 EDIT_LINES = 3
 
-# Colours. TEXT / PAGE_BACKGROUND / SELECTION_BACKGROUND come from the theme. These three are
-# local until the theme carries them (each names its Semantic UI / Fomantic-UI source):
-# - the body behind the white boxes: `.ui.table thead th` background (table.css), the light
-#   grey Semantic uses behind white content;
-BODY_BACKGROUND = '#F9FAFB'
-# - the read-only "last submitted" box: `.ui.secondary.segment` (segment.css);
-READONLY_BACKGROUND = '#F3F4F5'
-READONLY_TEXT = 'rgba(0, 0, 0, 0.6)'
-# - the shortcut table's row divider: `.ui.table tr td { border-top: 1px solid rgba(34,36,38,.1) }`
-#   (table.css), and the light "+" between keycaps: Semantic's @lightTextColor (site.variables).
-TABLE_ROW_BORDER = 'rgba(34, 36, 38, 0.1)'
-LIGHT_TEXT = 'rgba(0, 0, 0, 0.4)'
-# The keycaps: `.ui.small.basic.label` (label.css): white, 1px border, padding .5833em .833em,
-# radius .28571429rem, bold, line-height 1; `small` is font-size .78571429rem (the default
-# label's .85714286rem made the table too tall for a 720 px high screen). The table cells:
-# `.ui.compact.table td` padding .5em .7em; `very basic` drops the outer left/right padding.
-KEYCAP_FONT_EM = 0.78571429
-KEYCAP_PADDING_EM = (0.5833, 0.833)
-CELL_PADDING_EM = (0.5, 0.7)
+# Colours and lengths are theme tokens (sources in semantic_qt/tokens.py, docs/ui-theme.md):
+# the body behind the white boxes (BODY_BACKGROUND, `.ui.table thead th`), the read-only "last
+# submitted" box (READONLY_*, `.ui.secondary.segment`), the shortcut table's row divider
+# (TABLE_ROW_BORDER) and cell padding (CELL_PADDING_EM, `.ui.compact.table td`; `very basic`
+# drops the outer left/right padding), the keycaps (KEYCAP_*, `.ui.small.basic.label`; small,
+# because the default label made the table too tall for a 720 px high screen) and the light
+# "+" between them (LIGHT_TEXT).
+from ui.theme import (  # noqa: E402
+    BODY_BACKGROUND, CELL_PADDING_EM, KEYCAP_FONT_EM, KEYCAP_PADDING_EM, LIGHT_TEXT,
+    READONLY_BACKGROUND, READONLY_TEXT, TABLE_ROW_BORDER,
+)
 
 # Phosphor icons (assets/phosphor/<name>.svg Regular, <name>-thin.svg Thin). Weight by PHYSICAL size
 # (ui-design.md): Thin from 24 device pixels up, Regular below.
@@ -167,8 +158,10 @@ Submission = namedtuple('Submission', 'verified row original')
 
 
 def recordings_dir():
-    """Resolved on every call, not at import, so a test can point it at a temp dir."""
-    return os.environ.get(RECORDINGS_DIR_ENV) or DEFAULT_RECORDINGS_DIR
+    """Resolved on every call, not at import, so a test can point it at a temp dir:
+    $WHISPER_RECORDINGS_DIR > misc.recordings_dir > the default (app_paths)."""
+    import app_paths
+    return app_paths.recordings_dir()
 
 
 def read_recent(limit=MAX_ENTRIES):
@@ -209,38 +202,30 @@ def display_text(indexed_text):
 
 
 # Label state shown in the list's first column. Keys are the `action` values written by
-# this popup and by bin/whisper-review(-web). Emoji, at the user's request (2026-10-23);
-# Noto Color Emoji is installed. ✏️ carries U+FE0F so it renders as emoji, not as the
-# text-style pencil.
+# this popup and by bin/whisper-review(-web). Phosphor icons in Fomantic colours (rc.4; they
+# were colour emoji until then, which the no-emoji rule of ui-design.md replaced).
 #
-# Drawn as the item's ICON, not prefixed to its text: emoji and a padding space have no
-# common width, so a text prefix misaligned the time column (user, 2026-10-23). The icon
-# slot has one fixed size, so every row's text starts at the same x.
-# Windows has no Noto Color Emoji; Segoe UI Emoji is its colour emoji font.
-EMOJI_FONT = 'Segoe UI Emoji' if sys.platform == 'win32' else 'Noto Color Emoji'
-STATUS_TEXT = {
-    'edit': '✏️',
-    'accept': '✅',
-    'exclude': '❌',
-    'weak': '❔',
+# Drawn as the item's ICON, not prefixed to its text, so every row's text starts at the same
+# x whatever its status (user, 2026-10-23).
+STATUS_ICONS = {
+    'edit': ('pencil-simple', theme.BLUE),
+    'accept': ('check-circle', theme.GREEN),
+    'exclude': ('x-circle', theme.RED),
+    'weak': ('question', theme.GREY),
 }
 
 
-def status_icon(action, size):
-    """A size×size icon showing the status emoji; transparent when unlabelled."""
-    pixmap = QPixmap(size, size)
-    pixmap.fill(Qt.transparent)
-    emoji = STATUS_TEXT.get(action)
-    if emoji:
-        painter = QPainter(pixmap)
-        # Name the emoji font: with the default font Qt fell back to monochrome glyphs
-        # and drew ❔ as tofu (seen in a rendered screenshot, 2026-10-23).
-        font = QFont(EMOJI_FONT)
-        font.setPixelSize(int(size * 0.8))
-        painter.setFont(font)
-        painter.drawText(pixmap.rect(), Qt.AlignCenter, emoji)
-        painter.end()
-    return QIcon(pixmap)
+def status_icon(action, size, device_pixel_ratio=1.0):
+    """A size×size icon for a label status (weight by physical size); transparent when
+    unlabelled."""
+    entry = STATUS_ICONS.get(action)
+    if entry is None:
+        pixmap = QPixmap(max(1, round(size * device_pixel_ratio)), max(1, round(size * device_pixel_ratio)))
+        pixmap.fill(Qt.transparent)
+        pixmap.setDevicePixelRatio(device_pixel_ratio)
+        return QIcon(pixmap)
+    name, colour = entry
+    return phosphor_icon(name, colour, size, device_pixel_ratio)
 
 
 def _last_row_by_wav(path, wavs):
@@ -394,15 +379,27 @@ def available_geometry(point):
     return screen.availableGeometry()
 
 
+# The hotkey actually registered (Windows: main.py passes it from win_hotkey.HotkeyController,
+# e.g. Ctrl+Alt+Q when Explorer holds Win+Q); None = show the configured one.
+_active_hotkey = [None]
+
+
+def set_active_hotkey(spec):
+    _active_hotkey[0] = spec or None
+
+
 def popup_hotkey_keys():
-    """The configured open/close hotkey as key names, e.g. ['Win', 'Q'] (the default when the
-    configuration is not loaded or the value does not parse)."""
+    """The open/close hotkey as key names, e.g. ['Win', 'Q']: the one registered when main.py
+    has said so, else the configured one (the default when the configuration is not loaded or
+    the value does not parse)."""
     from win_hotkey import DEFAULT_HOTKEY, display_hotkey
-    try:
-        from utils import ConfigManager
-        spec = ConfigManager.get_config_value('correction_popup', 'hotkey')
-    except Exception:       # no ConfigManager (tests, tools): show the default
-        spec = None
+    spec = _active_hotkey[0]
+    if spec is None:
+        try:
+            from utils import ConfigManager
+            spec = ConfigManager.get_config_value('correction_popup', 'hotkey')
+        except Exception:       # no ConfigManager (tests, tools): show the default
+            spec = None
     try:
         return display_hotkey(spec or DEFAULT_HOTKEY).split('+')
     except ValueError:
@@ -1227,7 +1224,8 @@ class CorrectionPopup(QWidget):
 
     def _set_status(self, item, action):
         # The action is also kept as item data, so it can be read back without pixels.
-        item.setIcon(status_icon(action, self._icon_px))
+        ratio = self.devicePixelRatioF() if self.isVisible() else 1.0
+        item.setIcon(status_icon(action, self._icon_px, ratio))
         item.setData(Qt.UserRole, action)
 
     def submit(self, verified=False):

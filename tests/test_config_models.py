@@ -52,12 +52,18 @@ def flatten(tree, trail=()):
     return out
 
 
+# Settings added after rc.3, with their defaults: every parity test below expects exactly
+# the rc.3 keys plus these (rc.4 wave D: the recordings and log folders, null = default).
+ADDED_SINCE_RC3 = {'misc.recordings_dir': None, 'misc.log_dir': None}
+
+
 class K1KeysAndDefaults(unittest.TestCase):
     def test_every_yaml_key_exists_in_the_models_with_the_same_default(self):
         from config_models import Config
         expected = {path: (e['value'], type(e['value'])) for path, e in rc3_entries().items()}
         # Control: the reference really was read (hand count: 24 + 7 + 11 + 5 + 1 + 2).
         self.assertEqual(len(expected), 50)
+        expected.update({p: (v, type(v)) for p, v in ADDED_SINCE_RC3.items()})
         got = {path: (v, type(v)) for path, v in flatten(Config().model_dump()).items()}
         self.assertEqual(got, expected)
 
@@ -79,7 +85,8 @@ class K2TypesAndMetadata(unittest.TestCase):
         known = {k for e in reference.values() for k in e} - {'value', 'description', 'enabled_when'}
         self.assertEqual(known, set(K2_KEYS))   # control: no YAML metadata key goes unchecked
         expected = {p: {k: e[k] for k in K2_KEYS if k in e} for p, e in reference.items()}
-        got = {p: {k: e[k] for k in K2_KEYS if k in e} for p, e in generated_entries().items()}
+        got = {p: {k: e[k] for k in K2_KEYS if k in e} for p, e in generated_entries().items()
+               if p not in ADDED_SINCE_RC3}
         self.assertEqual(got, expected)
 
 
@@ -94,11 +101,13 @@ class K3EnabledWhenBecomesAppliesWhen(unittest.TestCase):
 
 
 class K4Descriptions(unittest.TestCase):
-    def test_every_description_is_carried_over_verbatim(self):
-        expected = {p: e['description'] for p, e in rc3_entries().items()}
-        self.assertTrue(all(expected.values()))   # control: every rc.3 entry has one
-        got = {p: e.get('description') for p, e in generated_entries().items()}
-        self.assertEqual(got, expected)
+    # rc.4 wave D (item 13) rewrote the descriptions in our own words, so they are no longer
+    # compared verbatim; test_config_rc4d.R1 checks that none reuses an upstream sentence.
+    def test_every_rc3_setting_still_has_a_description(self):
+        reference = rc3_entries()
+        self.assertTrue(all(e['description'] for e in reference.values()))   # control
+        got = generated_entries()
+        self.assertEqual([p for p in reference if not got[p].get('description')], [])
 
 
 # A user config with a value of every shape: non-default scalars, a falsy value, a null, a
@@ -129,6 +138,18 @@ def deep_merged(base, overrides):
         else:
             out[key] = value
     return out
+
+
+def current_defaults():
+    """rc3_defaults() plus the settings added since (ADDED_SINCE_RC3)."""
+    tree = rc3_defaults()
+    for path, value in ADDED_SINCE_RC3.items():
+        *parents, leaf = path.split('.')
+        node = tree
+        for key in parents:
+            node = node.setdefault(key, {})
+        node[leaf] = value
+    return tree
 
 
 def rc3_defaults():
@@ -430,7 +451,7 @@ class F1RoundTrip(FacadeCase):
         with open(out, encoding='utf-8') as f:
             second = self.load(f.read())
         after = flatten(second.config)
-        self.assertEqual(len(before), 51)   # control: 50 settings + the unknown key
+        self.assertEqual(len(before), 53)   # control: 50 + 2 (rc.4) settings + the unknown key
         self.assertEqual({p: (v, type(v)) for p, v in after.items()},
                          {p: (v, type(v)) for p, v in before.items()})
 
@@ -700,7 +721,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
             'input_method')},
         **{f'misc.{k}': set() for k in (
             'print_to_terminal', 'hide_status_window', 'recording_indicator',
-            'noise_on_completion', 'save_recordings')},
+            'noise_on_completion', 'save_recordings', 'recordings_dir', 'log_dir')},
         'correction_popup.hotkey': set(),        # C12: Windows only is the platform
         'updates.auto_check': set(), 'updates.channel': set(),
     }
@@ -708,7 +729,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
     def test_every_setting_has_its_reviewed_dependencies(self):
         from config_models import conditions_of, setting_paths
         got = {'.'.join(k): {c['setting'] for c in conditions_of(k)} for k in setting_paths()}
-        self.assertEqual(len(self.REVIEWED), 50)   # control: the review covers all 50
+        self.assertEqual(len(self.REVIEWED), 52)   # control: the review covers all 52
         self.assertEqual(got, self.REVIEWED)
 
 
@@ -744,8 +765,11 @@ class D2ActivationVersusPopupHotkey(unittest.TestCase):
     ACT, POP = 'recording_options.activation_key', 'correction_popup.hotkey'
 
     def paths(self, activation, popup):
-        from config_models import problems
-        return sorted(p for p, _ in problems(config_with(**{self.ACT: activation, self.POP: popup})))
+        from config_models import Environment, problems
+        # the popup hotkey is Windows-only (rc.4 wave D platforms): judge it on Windows
+        windows = Environment('win32', frozenset({'updater'}))
+        return sorted(p for p, _ in problems(config_with(**{self.ACT: activation, self.POP: popup}),
+                                             windows))
 
     def test_the_same_chord_in_both_is_a_conflict_on_both(self):
         self.assertEqual(self.paths('f13, meta+q', 'win+q'), sorted([self.ACT, self.POP]))
@@ -765,12 +789,13 @@ class D3ConflictNotApplicable(unittest.TestCase):
         import config_models as cm
         rule = [cm.when('updates.auto_check', [True], 'test-only rule')]
         clash = {'recording_options.activation_key': 'meta+q', 'correction_popup.hotkey': 'win+q'}
+        windows = cm.Environment('win32', frozenset({'updater'}))   # the popup's platform
         with mock.patch.object(cm.CorrectionPopup, 'applies_when', rule):
             off = config_with(**clash, **{'updates.auto_check': False})
-            self.assertEqual(cm.problems(off), [])
-            self.assertEqual(sorted(p for p, _ in cm.warnings(off)), sorted(clash))
+            self.assertEqual(cm.problems(off, windows), [])
+            self.assertEqual(sorted(p for p, _ in cm.warnings(off, windows)), sorted(clash))
             on = config_with(**clash, **{'updates.auto_check': True})
-            self.assertEqual(sorted(p for p, _ in cm.problems(on)), sorted(clash))
+            self.assertEqual(sorted(p for p, _ in cm.problems(on, windows)), sorted(clash))
 
 
 class ModeSwitchCase(FacadeCase):
@@ -833,10 +858,10 @@ class A2WindowsTemplate(FacadeCase):
 
 class G1GetConfigValue(FacadeCase):
     def test_every_key_path_returns_the_rc3_value(self):
-        expected = deep_merged(rc3_defaults(), SAMPLE_USER_CONFIG)
+        expected = deep_merged(current_defaults(), SAMPLE_USER_CONFIG)
         self.load(SAMPLE_USER_CONFIG)
         leaves = flatten(expected)
-        self.assertEqual(len(leaves), 51)   # control: 50 settings + the unknown key
+        self.assertEqual(len(leaves), 53)   # control: 50 + 2 (rc.4) settings + the unknown key
         for path, value in leaves.items():
             got = self.ConfigManager.get_config_value(*path.split('.'))
             self.assertEqual((got, type(got)), (value, type(value)), path)
@@ -859,7 +884,7 @@ class G2SetConfigValueValidates(FacadeCase):
 
 class G3GetConfigSectionPlainDicts(FacadeCase):
     def test_sections_are_plain_dicts_all_the_way_down(self):
-        expected = deep_merged(rc3_defaults(), SAMPLE_USER_CONFIG)
+        expected = deep_merged(current_defaults(), SAMPLE_USER_CONFIG)
         self.load(SAMPLE_USER_CONFIG)
         cm = self.ConfigManager
 

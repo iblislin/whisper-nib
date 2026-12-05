@@ -14,11 +14,13 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 import config_models
 from semantic_qt import (
     ButtonGroup, DecimalInput, Dropdown, Field, FocusFade, NumberInput, TextArea, Toggle,
+    number_with_unit,
 )
 from ui import theme
 from ui.base_window import BaseWindow
 from ui.settings_widgets import (
-    HotkeyListEditor, PathInput, SoundDeviceInput, WinHotkeyInput, make_list_editor,
+    HotkeyListEditor, SettingPathField, SoundDeviceInput, WinHotkeyInput, WinHotkeyPanel,
+    make_list_editor,
 )
 from utils import ConfigManager
 
@@ -44,6 +46,8 @@ def widget_kind(meta):
     Driven by the type and the optional metadata keys documented in config_models.ui(),
     never by the setting's name.
     """
+    if meta.get('in_window') is False:
+        return None    # kept only so older files load (config_models.ui)
     meta_type = meta.get('type')
     if meta_type == 'bool':
         return 'toggle'
@@ -82,6 +86,13 @@ def options_from(name):
     raise ValueError(f'unknown options_from {name!r}')
 
 
+def path_default(meta):
+    """A callable for what a null path setting resolves to (its `default_from`), or None."""
+    import app_paths
+    return {'recordings_dir': lambda: app_paths.default_recordings_dir(),
+            'log_dir': lambda: app_paths.default_log_dir()}.get(meta.get('default_from'))
+
+
 def setting_label(key):
     return key.replace('_', ' ').capitalize()
 
@@ -117,7 +128,7 @@ class Setting:
         self.window = window
         self.category, self.sub_category, self.key, self.meta = category, sub_category, key, meta
         self.kind = widget_kind(meta)
-        self.label = setting_label(key)
+        self.label = meta.get('title') or setting_label(key)
         # A stored value that is not one of the options: shown as an extra choice, in error.
         self.extra_option = None
         self.widget = self._create()
@@ -131,15 +142,16 @@ class Setting:
         self.field.setObjectName(f'{prefix}_field')
         if self.field.label is not None:
             self.field.label.setObjectName(f'{prefix}_label')
-        if self.kind == 'line_edit' or self.kind == 'path':
-            target = self.widget.edit if self.kind == 'path' else self.widget
-            self.field.error_targets = [target]
+        if self.kind == 'line_edit':
+            self.field.error_targets = [self.widget]
+        elif self.kind == 'path':
+            self.field.error_targets = [self.widget.display]
         elif self.kind == 'hotkey':
             self.field.error_targets = [self.widget.display]
-        elif self.kind == 'hotkey_list':
-            self.field.error_targets = [self.widget.editor.view]
-        elif self.kind == 'list':
-            self.field.error_targets = [self.widget.view]
+        elif self.kind in ('hotkey_list', 'list'):
+            editor = self.widget.editor if self.kind == 'hotkey_list' else self.widget
+            # a pair table (ListEditor) has a view; a chip grid marks its own chips
+            self.field.error_targets = [getattr(editor, 'view', None) or editor.area]
 
     @property
     def path(self):
@@ -151,27 +163,46 @@ class Setting:
         value = self.window.get_config_value(self.category, self.sub_category, self.key, meta)
         if kind == 'toggle':
             return Toggle(self.label, bool(value))
+        unit = (meta.get('suffix') or '').strip()
         if kind == 'number':
-            return NumberInput(meta.get('min', 0), meta.get('max', 2 ** 31 - 1), meta.get('step', 1),
-                               value, meta.get('suffix', ''))
+            lo, hi, step = meta.get('min', 0), meta.get('max', 2 ** 31 - 1), meta.get('step', 1)
+            if unit:    # Fomantic `right labeled input`, the unit in a filled label (rc.4)
+                return number_with_unit(lo, hi, step, value, unit)
+            return NumberInput(lo, hi, step, value)
         if kind == 'decimal':
-            return DecimalInput(meta.get('min', 0.0), meta.get('max', 1.0), meta.get('step', 0.1),
-                                meta.get('decimals', 2), value, meta.get('suffix', ''))
+            lo, hi, step = meta.get('min', 0.0), meta.get('max', 1.0), meta.get('step', 0.1)
+            if unit:
+                return number_with_unit(lo, hi, step, value, unit, decimals=meta.get('decimals', 2))
+            return DecimalInput(lo, hi, step, meta.get('decimals', 2), value)
         if kind == 'button_group':
             options = list(meta['options'])
             value = self._options_value(value, options)
+            options = self._offered(options, value)
             if value is not None and value not in options:
                 options.append(value)
                 self.extra_option = value
-            return ButtonGroup(options, value)
+            group = ButtonGroup(options, value)
+            for option, verdict in self._availability().items():
+                if option in options and not verdict.applies:
+                    group.set_option_enabled(option, False, verdict.reason)
+            return group
         if kind == 'dropdown':
             items = options_from(meta['options_from']) if meta.get('options_from') else list(meta['options'])
             values = [i[0] if isinstance(i, tuple) else i for i in items]
             value = self._options_value(value, values)
+            offered = self._offered(values, value)
+            items = [i for i, v in zip(items, values) if v in offered]
+            values = offered
             if value is not None and value not in values:
                 items.append((value, f'{value}（不是可用的選項）'))
                 self.extra_option = value
-            return Dropdown(items, value)
+            dropdown = Dropdown(items, value)
+            for option, verdict in self._availability().items():
+                if option in values and not verdict.applies:
+                    item = dropdown.model().item(values.index(option))
+                    item.setEnabled(False)
+                    item.setToolTip(verdict.reason)
+            return dropdown
         if kind == 'editable_dropdown':
             return Dropdown(list(meta['suggestions']), value, editable=True)
         if kind == 'textarea':
@@ -193,13 +224,30 @@ class Setting:
             widget.set_value(value)
             return widget
         if kind == 'path':
-            return PathInput('' if value is None else str(value))
+            widget = SettingPathField(meta['path'], default_text=path_default(meta),
+                                      unset_text=meta.get('unset_text'), env=meta.get('env'))
+            widget.set_value(value)
+            return widget
         edit = QLineEdit('' if value is None else str(value))
         if meta.get('secret'):
             edit.setEchoMode(QLineEdit.Password)
             edit.setText(os.getenv('OPENAI_API_KEY') or ('' if value is None else str(value)))
         FocusFade.install(edit)
         return edit
+
+    def _keys(self):
+        return tuple(p for p in (self.category, self.sub_category, self.key) if p)
+
+    def _availability(self):
+        """{option: Applicability} under the window's environment (config_models)."""
+        return config_models.option_availability(self._keys(), self.window.environment)
+
+    def _offered(self, options, value):
+        """The options this platform offers; another platform's option stays only while it is
+        the stored value (so it is not lost; it shows as greyed)."""
+        availability = self._availability()
+        return [o for o in options
+                if not (o in availability and availability[o].hidden) or o == value]
 
     @staticmethod
     def _options_value(value, options):
@@ -230,7 +278,7 @@ class Setting:
         if kind in ('hotkey', 'sound_device'):
             return [w.changed]
         if kind == 'path':
-            return [w.edit.textChanged]
+            return [w.changed]
         return [w.textChanged]
 
     def raw(self):
@@ -298,7 +346,7 @@ class Setting:
         elif kind == 'sound_device':
             w.set_value(value)
         elif kind == 'path':
-            w.setText('' if value is None else str(value))
+            w.set_value(value)
         elif self.meta.get('secret'):
             w.setText(os.getenv('OPENAI_API_KEY') or ('' if value is None else str(value)))
         else:
@@ -341,9 +389,13 @@ class SettingsWindow(BaseWindow):
     settings_closed = Signal()
     settings_saved = Signal()
 
-    def __init__(self):
-        """Initialize the settings window."""
+    def __init__(self, environment=None):
+        """Initialize the settings window.
+
+        `environment` (config_models.Environment): the platform and capabilities the
+        applicability rules see; this process's by default, a fake one in tests."""
         super().__init__('Settings', *PREFERRED_SIZE)
+        self.environment = environment or config_models.current_environment()
         self.schema = ConfigManager.get_schema()
         # Set by main.py once the key listener exists (key_capture.ListenerCaptureSource);
         # until then the 「錄製」 buttons fall back to Qt key events.
@@ -393,6 +445,7 @@ class SettingsWindow(BaseWindow):
 
     def create_tabs(self):
         """Create tabs for each category in the schema."""
+        self.tab_categories = []
         for category, settings in self.schema.items():
             tab = QWidget()
             tab_layout = QVBoxLayout()
@@ -406,6 +459,7 @@ class SettingsWindow(BaseWindow):
             scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
             scroll.setWidget(tab)
             self.tabs.addTab(scroll, category.replace('_', ' ').capitalize())
+            self.tab_categories.append(category)
 
             self.create_settings_widgets(tab_layout, category, settings)
             tab_layout.addSpacerItem(QSpacerItem(20, 40, QSizePolicy.Minimum, QSizePolicy.Expanding))
@@ -421,6 +475,30 @@ class SettingsWindow(BaseWindow):
         setting = Setting(self, category, sub_category, key, meta)
         self.settings[setting.path] = setting
         layout.addWidget(setting.field)
+        if setting.kind == 'hotkey':
+            # The Windows popup hotkey: what is registered now, and freeing a Win+letter.
+            self.win_hotkey_panel = WinHotkeyPanel()
+            self.win_hotkey_setting = setting
+            layout.addWidget(self.win_hotkey_panel)
+
+    def set_hotkey_controller(self, controller):
+        """win_hotkey.HotkeyController from main.py (Windows): the Correction popup block shows
+        it, and a valid edit of the hotkey registers the new one at once."""
+        self.hotkey_controller = controller
+        panel = getattr(self, 'win_hotkey_panel', None)
+        if panel is None:
+            return
+        panel.set_controller(controller)
+        widget = self.win_hotkey_setting.widget
+        widget.changed.connect(self._hotkey_edited)
+        self.refresh_tabs()
+
+    def _hotkey_edited(self):
+        widget = self.win_hotkey_setting.widget
+        controller = getattr(self, 'hotkey_controller', None)
+        if controller is not None and widget.error() is None \
+                and not widget.capture.is_recording():
+            controller.apply(widget.text())
 
     def create_buttons(self):
         """Create reset, save and close buttons."""
@@ -467,13 +545,32 @@ class SettingsWindow(BaseWindow):
         are kept either way; ui-design.md)."""
         for setting in self.settings.values():
             keys = setting.path.split('.')
-            if not config_models.conditions_of(keys):
+            if not config_models.has_rules(keys):
                 continue    # always applies: leave the field exactly as created (rc.3)
-            verdict = config_models.applicability(keys, self.shown_value)
+            verdict = config_models.applicability(keys, self.shown_value, self.environment)
             setting.field.setVisible(not verdict.hidden)
             setting.field.set_enabled_with_reason(verdict.applies or verdict.hidden,
                                                   verdict.reason)
+        self.refresh_tabs()
         self.refresh_validation()
+
+    def refresh_tabs(self):
+        """A tab none of whose settings is shown (another platform's) is hidden too."""
+        panel = getattr(self, 'win_hotkey_panel', None)
+        if panel is not None:
+            # Windows-only exactly as the hotkey setting is (its `platforms` rule), and only
+            # with a controller to show.
+            panel.setVisible(not self.win_hotkey_setting.field.isHidden()
+                             and getattr(self, 'hotkey_controller', None) is not None)
+        for index, category in enumerate(getattr(self, 'tab_categories', [])):
+            settings = [s for s in self.settings.values() if s.category == category]
+            shown = any(not s.field.isHidden() for s in settings) or not settings
+            shown = shown or self.tab_has_extra(category)
+            self.tabs.setTabVisible(index, shown)
+
+    def tab_has_extra(self, category):
+        """True when a tab holds more than its settings' fields (hook for added blocks)."""
+        return False
 
     # validation ----------------------------------------------------------------------------
     def wire_validation(self):
@@ -496,8 +593,17 @@ class SettingsWindow(BaseWindow):
 
     def model_errors(self):
         """{dotted path: message} the models find in what the widgets show, conflicts included."""
-        return {path: message for path, message, _applies
-                in config_models.findings(self.widget_config())}
+        config = self.widget_config()
+        out = {}
+        for path, message, applies in config_models.findings(config, self.environment):
+            # A conflict with a setting that does not apply (e.g. the Windows-only popup
+            # hotkey on Linux) is a warning; it must not show as an error on the side that
+            # does apply, where it would block Save.
+            if not applies and config_models.applicability(
+                    path.split('.'), config, self.environment).applies:
+                continue
+            out[path] = message
+        return out
 
     def invalid_settings(self):
         """[(setting, message)] of the shown, enabled settings that are invalid, in tab order.

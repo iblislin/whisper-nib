@@ -9,15 +9,18 @@ Explorer owns Win+Q (Search) and RegisterHotKey fails while it does. Then:
 
 - the app falls back to Ctrl+Alt+Q (FALLBACK_HOTKEY) and says so in a tray notification
   (choose_hotkey);
-- the tray action 「啟用 Win+Q」 frees Win+Q for good, without admin rights: it MERGES "Q"
-  into the per-user Explorer value
+- Settings → Correction popup (HotkeyController + settings_widgets.WinHotkeyPanel; rc.4,
+  before that a tray action) says which hotkey is in use and why, and its button
+  「讓 Win+<letter> 可以使用…」 frees a Win+letter for good, without admin rights: it MERGES
+  the letter into the per-user Explorer value
 
       HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced
           DisabledHotkeys (REG_SZ)
 
   (enable_win_letter; any letters already there are kept), restarts Explorer on the
-  user's say-so (restart_explorer), and registers Win+Q again. Windows Search stays on
-  Win+S. The MSI never touches the registry; only that explicit action does.
+  user's say-so (restart_explorer), and registers the hotkey again. 「還原」 takes the
+  letter out again (disable_win_letter). For Q, Windows Search stays on Win+S. The MSI
+  never touches the registry; only that explicit action does.
 
 Receiving WM_HOTKEY also grants this process the right to take the foreground, so the
 popup comes to the front.
@@ -29,7 +32,7 @@ import ctypes
 import subprocess
 from ctypes import wintypes
 
-from PySide6.QtCore import QAbstractNativeEventFilter
+from PySide6.QtCore import QAbstractNativeEventFilter, QObject, Signal
 
 MOD_ALT = 0x0001
 MOD_CONTROL = 0x0002
@@ -185,6 +188,30 @@ def enable_win_letter(letter='Q', winreg=None):
     return True, merged
 
 
+def remove_disabled_hotkey(existing, letter):
+    """The DisabledHotkeys value without `letter` (any case); every other letter is kept."""
+    return ''.join(c for c in (existing or '') if c.upper() != letter.upper())
+
+
+def disable_win_letter(letter='Q', winreg=None):
+    """Take `letter` out of DisabledHotkeys again (the reverse of enable_win_letter): after
+    Explorer restarts, Win+<letter> is Windows' own again.
+
+    Returns:
+        tuple[bool, str]: (whether the value was written, the value now in effect).
+    """
+    if winreg is None:
+        import winreg  # noqa: PLC0415 - Windows-only module
+    current = read_disabled_hotkeys(winreg)
+    reduced = remove_disabled_hotkey(current, letter)
+    if reduced == current:
+        return False, current
+    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, EXPLORER_ADVANCED_KEY, 0,
+                            winreg.KEY_READ | winreg.KEY_SET_VALUE) as key:
+        winreg.SetValueEx(key, DISABLED_HOTKEYS_VALUE, 0, winreg.REG_SZ, reduced)
+    return True, reduced
+
+
 def restart_explorer(run=subprocess.run, popen=subprocess.Popen):
     """Stop and restart explorer.exe (taskbar and desktop blink; open folder windows close)."""
     no_window = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
@@ -234,3 +261,115 @@ class WinHotkey(QAbstractNativeEventFilter):
                 self.callback()
                 return True, 0
         return False, 0
+
+
+# Explorer needs a moment after its restart before it has read DisabledHotkeys again.
+EXPLORER_SETTLE_MS = 3000
+
+
+class HotkeyController(QObject):
+    """The correction popup's hotkey as the app runs it: which spec is registered, why the
+    configured one is not, and freeing / restoring a Win+<letter> that Explorer holds.
+
+    Shared by main.py (registration at start, suspend while recording a hotkey) and the
+    settings window's Correction popup block, which shows `explain()` and offers
+    `free_letter()` / `restore_letter()`. Everything Windows-specific is injected (the
+    WinHotkey, winreg, the Explorer restart, the timer), so it is tested on Linux.
+    """
+
+    changed = Signal()
+
+    def __init__(self, hotkey, app=None, winreg=None, restart=None, later=None, parent=None):
+        super().__init__(parent)
+        self.hotkey = hotkey
+        self.app = app
+        self._winreg = winreg
+        self._restart = restart or restart_explorer
+        self._later = later or self._qt_later
+        self.configured = DEFAULT_HOTKEY
+        self.failures = []
+
+    @staticmethod
+    def _qt_later(ms, fn):
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(ms, fn)
+
+    def _registry(self):
+        if self._winreg is None:
+            import winreg  # noqa: PLC0415 - Windows-only module
+            return winreg
+        return self._winreg
+
+    @property
+    def registered(self):
+        return self.hotkey.registered
+
+    def apply(self, configured):
+        """Register `configured` (falling back to Ctrl+Alt+Q) and say so through `changed`."""
+        self.configured = (configured or '').strip() or DEFAULT_HOTKEY
+        _active, self.failures = choose_hotkey(
+            self.configured, lambda spec: self.hotkey.register(self.app, spec))
+        self.changed.emit()
+        return self.registered
+
+    def win_letter(self):
+        """The letter of a configured Win+<letter> (nothing else held), else None."""
+        try:
+            mods, vk = parse_hotkey(self.configured)
+        except ValueError:
+            return None
+        if mods == MOD_WIN and ord('A') <= vk <= ord('Z'):
+            return chr(vk)
+        return None
+
+    def letter_freed(self):
+        """True when the configured Win+letter is in DisabledHotkeys (Explorer gave it up)."""
+        letter = self.win_letter()
+        if letter is None:
+            return False
+        try:
+            return letter in read_disabled_hotkeys(self._registry()).upper()
+        except (OSError, ValueError, ImportError):
+            return False
+
+    def in_use_as_configured(self):
+        return bool(self.registered) and same_hotkey(self.registered, self.configured)
+
+    def explain(self):
+        """(zh-TW sentence: the hotkey in use and why it is not the configured one, Message
+        variant)."""
+        if self.in_use_as_configured():
+            return f'目前使用 {display_hotkey(self.registered)}', 'positive'
+        try:
+            wanted = display_hotkey(self.configured)
+        except ValueError:
+            wanted = self.configured
+        if self.win_letter() and not self.letter_freed():
+            why = f'{wanted} 被檔案總管佔用'
+        else:
+            why = f'{wanted} 被其他程式佔用'
+        if not self.registered:
+            return f'沒有可用的快捷鍵：{why}，也無法改用 Ctrl+Alt+Q', 'warning'
+        return f'目前使用 {display_hotkey(self.registered)}：{why}', 'warning'
+
+    def free_letter(self):
+        """Add the configured Win+letter to DisabledHotkeys, reload Explorer, and register
+        again once it has started. Raises OSError / ValueError from the registry or the
+        restart (the caller shows it)."""
+        letter = self.win_letter()
+        if letter is None:
+            return
+        enable_win_letter(letter, self._registry())
+        self._restart()
+        self._later(EXPLORER_SETTLE_MS, lambda: self.apply(self.configured))
+        self.changed.emit()
+
+    def restore_letter(self):
+        """Take the configured Win+letter out of DisabledHotkeys again and reload Explorer."""
+        letter = self.win_letter()
+        if letter is None:
+            return
+        disable_win_letter(letter, self._registry())
+        self._restart()
+        self._later(EXPLORER_SETTLE_MS, lambda: self.apply(self.configured))
+        self.changed.emit()

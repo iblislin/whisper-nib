@@ -25,8 +25,9 @@ from utils import ConfigManager  # noqa: E402
 from ui import settings_window as sw  # noqa: E402
 
 
-def window(case, **overrides):
-    """A settings window over a default config with `overrides` ({'a.b.c': value})."""
+def window(case, environment=None, **overrides):
+    """A settings window over a default config with `overrides` ({'a.b.c': value}), in the
+    given config_models.Environment (default: this process's)."""
     cm = ConfigManager()
     cm.schema = cm.load_config_schema()
     cm.config = cm.load_default_config()
@@ -39,9 +40,14 @@ def window(case, **overrides):
     patch = mock.patch.object(ConfigManager, '_instance', cm)
     patch.start()
     case.addCleanup(patch.stop)
-    w = sw.SettingsWindow()
+    w = sw.SettingsWindow(environment=environment)
     case.addCleanup(w.deleteLater)
     return w
+
+
+def windows_environment():
+    from config_models import Environment
+    return Environment('win32', frozenset({'updater'}))
 
 
 def save(w):
@@ -74,7 +80,7 @@ KIND_CLASS = {
     'toggle': 'Toggle', 'number': 'NumberInput', 'decimal': 'DecimalInput',
     'button_group': 'ButtonGroup', 'dropdown': 'Dropdown', 'editable_dropdown': 'Dropdown',
     'textarea': 'TextArea', 'list': 'ListEditor', 'hotkey_list': 'HotkeyListEditor',
-    'hotkey': 'WinHotkeyInput', 'sound_device': 'SoundDeviceInput', 'path': 'PathInput',
+    'hotkey': 'WinHotkeyInput', 'sound_device': 'SoundDeviceInput', 'path': 'SettingPathField',
     'line_edit': 'QLineEdit',
 }
 
@@ -83,12 +89,23 @@ class H1WidgetsByRule(unittest.TestCase):
     def test_every_setting_gets_the_widget_the_rc3_rules_pick_for_its_yaml_entry(self):
         w = window(self)
         reference = rc3_entries()
-        self.assertEqual(set(w.settings), set(reference))   # every setting has a widget
+        # every setting has a widget, except sample_rate (fixed at 16 kHz since rc.4 wave D);
+        # the two folders were added in rc.4 wave D
+        self.assertEqual(set(w.settings), set(reference) - {'recording_options.sample_rate'}
+                         | {'misc.recordings_dir', 'misc.log_dir'})
         for path, entry in reference.items():
+            if path not in w.settings:
+                continue
             expected = sw.widget_kind(entry)                 # the rc.3 rule on the rc.3 YAML
             setting = w.settings[path]
             self.assertEqual(setting.kind, expected, path)
-            self.assertEqual(type(setting.widget).__name__, KIND_CLASS[expected], path)
+            cls = KIND_CLASS[expected]
+            # rc.4 wave D: single-value lists are chip grids, a unit field a labeled input
+            if expected == 'list' and entry['list'] != 'replacements':
+                cls = 'ChipEditor'
+            if expected in ('number', 'decimal') and entry.get('suffix'):
+                cls = 'LabeledInput'
+            self.assertEqual(type(setting.widget).__name__, cls, path)
         # spelled out for a few, by hand from the rules table
         self.assertEqual(w.settings['model_options.local.device'].kind, 'button_group')
         self.assertEqual(w.settings['model_options.local.model'].kind, 'dropdown')
@@ -97,14 +114,20 @@ class H1WidgetsByRule(unittest.TestCase):
 
 
 class H2TooltipsFromDescriptions(unittest.TestCase):
-    def test_label_and_input_tooltips_are_the_rc3_descriptions(self):
+    def test_label_and_input_tooltips_are_the_model_descriptions(self):
         from semantic_qt.form import popup_text
         # every greying condition holds here, so no tooltip carries a disabled-reason
         w = window(self, **{'model_options.local.vad_filter': True})
-        for path, entry in rc3_entries().items():
+        generated = {p: e for p, e in rc3_entries().items()}
+        self.assertGreater(len(generated), 40)   # control
+        for path in generated:
+            if path not in w.settings:
+                continue    # no longer in the window (sample_rate, rc.4 wave D)
             field = w.settings[path].field
+            if field.isHidden():
+                continue    # another platform's setting (rc.4 wave D)
             self.assertTrue(field.control.isEnabled(), path)
-            expected = popup_text(entry['description'], field.font())
+            expected = popup_text(w.settings[path].meta['description'], field.font())
             self.assertEqual(field.control.toolTip(), expected, path)
             if field.label is not None:
                 self.assertEqual(field.label.toolTip(), expected, path)
@@ -133,8 +156,9 @@ class H3DisplayAfter(unittest.TestCase):
 
 class H4ModelErrorsInTheWindow(unittest.TestCase):
     def test_a_model_error_shows_under_each_field_involved_and_disables_save(self):
-        # D2's conflict: the models report it; no widget-level check knows about it.
-        w = window(self, **{'recording_options.activation_key': 'meta+q',
+        # D2's conflict: the models report it; no widget-level check knows about it. The
+        # popup hotkey is Windows-only (rc.4 wave D), so the window is a Windows one.
+        w = window(self, windows_environment(), **{'recording_options.activation_key': 'meta+q',
                             'correction_popup.hotkey': 'win+q'})
         save_button = w.findChild(QPushButton, 'settings_save_button')
         activation = w.settings['recording_options.activation_key']
@@ -223,6 +247,8 @@ class I2UiAcceptsWhatTheModelAccepts(unittest.TestCase):
         checked = 0
         for path, entry in rc3_entries().items():
             keys = path.split('.')
+            if path not in w.settings:
+                continue    # not in the window any more (sample_rate, rc.4 wave D)
             for value, how in self.samples(path, entry):
                 if how == 'load':
                     probe = window(self, **{'model_options.use_api': True, path: value})
@@ -268,18 +294,25 @@ class I3UiErrorsAreLoaderErrors(unittest.TestCase):
     ]
 
     def test_blocking_errors_equal_the_loaders_errors_after_every_edit(self):
-        from config_models import problems
-        w = window(self)
-        seen_nonempty = 0
-        for step, (path, value) in enumerate([(None, None)] + self.EDITS):
-            if path:
-                w.settings[path].set_value(value)
-            w.refresh_validation()
-            ui = sorted(s.path for s, _ in w.invalid_settings())
-            loader = sorted(p for p, _ in problems(w.widget_config()))
-            self.assertEqual(ui, loader, (step, path, value))
-            seen_nonempty += bool(ui)
-        self.assertGreaterEqual(seen_nonempty, 3)   # control: errors really occurred
+        # On both platforms (rc.4 wave D): on Linux the popup hotkey does not apply, so its
+        # conflict with an activation key is a warning on both sides.
+        from config_models import Environment, problems
+        from test_settings_widgets import patched_config
+        for environment in (Environment('win32', frozenset({'updater'})),
+                            Environment('linux', frozenset({'ctranslate2'}))):
+            patched_config(self)
+            w = sw.SettingsWindow(environment=environment)
+            self.addCleanup(w.deleteLater)
+            seen_nonempty = 0
+            for step, (path, value) in enumerate([(None, None)] + self.EDITS):
+                if path:
+                    w.settings[path].set_value(value)
+                w.refresh_validation()
+                ui = sorted(s.path for s, _ in w.invalid_settings())
+                loader = sorted(p for p, _ in problems(w.widget_config(), environment))
+                self.assertEqual(ui, loader, (environment.platform, step, path, value))
+                seen_nonempty += bool(ui)
+            self.assertGreaterEqual(seen_nonempty, 3)   # control: errors really occurred
 
 
 if __name__ == '__main__':

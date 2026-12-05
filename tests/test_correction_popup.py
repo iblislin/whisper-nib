@@ -898,11 +898,14 @@ class PopupCase(unittest.TestCase):
         # A literal non-zero length; 0 is unit-less (as in CSS) and stays allowed.
         self.assertEqual(
             re.findall(r'(?:setFixed\w*|resize|setContentsMargins|setSpacing)\(\s*[1-9]', source), [])
-        # Colours: a hex literal only in a module-level token (NAME = '#RRGGBB'), never inline.
-        hex_lines = [line for line in source.split('\n') if re.search(r"'#[0-9a-fA-F]{6}'", line)]
-        self.assertTrue(hex_lines, 'control: the local tokens are found')
-        for line in hex_lines:
-            self.assertRegex(line, r"^[A-Z_]+ = '#[0-9a-fA-F]{6}'$")
+        # Colours: no hex literal at all since rc.4 wave D moved the local tokens into the theme
+        # (semantic_qt/tokens.py); control: the same pattern finds the tokens there.
+        pattern = r"'#[0-9a-fA-F]{6}'"
+        hex_lines = [line for line in source.split('\n') if re.search(pattern, line)]
+        self.assertEqual(hex_lines, [])
+        from semantic_qt import tokens
+        with open(tokens.__file__, encoding='utf-8') as f:
+            self.assertRegex(f.read(), r"BODY_BACKGROUND = " + pattern)
 
     def test_explicit_prev_overrides_active_window(self):
         self.popup.open_popup('0xTRAY')
