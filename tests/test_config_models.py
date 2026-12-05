@@ -277,6 +277,15 @@ class A6WronglyTypedValue(FacadeCase):
         self.assertEqual(cm.get_config_value('recording_options', 'min_duration'), 200)
 
 
+class A7NullMeansDefault(FacadeCase):
+    def test_null_language_and_sound_device_load_as_null(self):
+        cm = self.load({'model_options': {'common': {'language': None}},
+                        'recording_options': {'sound_device': None}})
+        self.assertEqual(cm.get_problems(), [])
+        self.assertIsNone(cm.get_config_value('model_options', 'common', 'language'))
+        self.assertIsNone(cm.get_config_value('recording_options', 'sound_device'))
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))

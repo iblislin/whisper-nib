@@ -90,3 +90,9 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - implementation: `load_user_config` replaces each rejected value with the models' default and prints the path, the message and the default.
 - green: `Ran 591 tests in 57.469s / OK`
 - REFACTOR: skipped, the loop is four lines and has one caller.
+
+## A7 — null keeps meaning "default/auto" (language, sound_device)
+- test: `A7NullMeansDefault.test_null_language_and_sound_device_load_as_null`
+- red: characterization; PASSED (`Ran 1 test … OK`): both fields are `Optional`. Mutation check: `language` re-annotated as plain `str` gives `AssertionError: Lists differ: [('model_options.common.language', 'Input …')] != []`.
+- green: `Ran 592 tests in 56.513s / OK`
+- REFACTOR: skipped, no code changed.
