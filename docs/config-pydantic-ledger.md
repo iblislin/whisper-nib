@@ -314,3 +314,9 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - red: characterization; PASSED (descriptions reach the window through the generated schema). Mutation check: descriptions truncated in `field_entry` give `AssertionError: '<p style="white-space:pre">Toggle to choose whe</p>' != '<table width="214" …`.
 - green: `Ran 631 tests in 62.410s / OK`
 - REFACTOR: skipped, no code changed.
+
+## H3 — display_after ordering is honoured
+- test: `H3DisplayAfter.test_use_api_is_laid_out_right_after_hotwords` (layout positions in the Model options tab against a hand-written order)
+- red: characterization; PASSED. Mutation check: dropping use_api's `display_after` gives `AssertionError: Lists differ: ['model_options.use_api', 'model_options.common.language' …`.
+- green: `Ran 632 tests in 58.669s / OK`
+- REFACTOR: skipped, no code changed.

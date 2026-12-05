@@ -110,5 +110,26 @@ class H2TooltipsFromDescriptions(unittest.TestCase):
                 self.assertEqual(field.label.toolTip(), expected, path)
 
 
+class H3DisplayAfter(unittest.TestCase):
+    def test_use_api_is_laid_out_right_after_hotwords(self):
+        w = window(self)
+        # By hand: the rc.3 YAML order of model_options, with use_api (display_after:
+        # common.hotwords) moved from the top to just after hotwords.
+        common = [f'common.{k}' for k in ('language', 'temperature', 'initial_prompt', 'hotwords')]
+        api = [f'api.{k}' for k in ('model', 'base_url', 'api_key')]
+        local = [f'local.{k}' for k in ('model', 'device', 'compute_type',
+                                        'condition_on_previous_text', 'vad_filter',
+                                        'without_timestamps', 'model_path', 'backend')]
+        whispercpp = [f'whispercpp.{k}' for k in ('server_path', 'model_path', 'vad_model_path',
+                                                  'use_gpu', 'flash_attn', 'threads',
+                                                  'suppress_nst', 'extra_args')]
+        expected = ['model_options.' + p for p in common + ['use_api'] + api + local + whispercpp]
+        fields = {p: s.field for p, s in w.settings.items() if p.startswith('model_options.')}
+        layout = fields['model_options.use_api'].parentWidget().layout()
+        laid_out = sorted(fields, key=lambda p: layout.indexOf(fields[p]))
+        self.assertTrue(all(layout.indexOf(f) >= 0 for f in fields.values()))   # control
+        self.assertEqual(laid_out, expected)
+
+
 if __name__ == '__main__':
     unittest.main()
