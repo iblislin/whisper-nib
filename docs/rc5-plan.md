@@ -55,6 +55,11 @@ Status: list closed by the user 2026-12-06 (feedback while testing rc.4). Bindin
     all ICO sizes ≥ 24 px (16/20 heavier), and the engraved (letterpress) Thin glyph on
     (a) #e8e8e8 grey and (b) a pale Fomantic palette colour, at 16/24/32/48/256 on light and
     dark taskbars → `scratchpad/rc5-logo/`; apply only the variant the user chooses.
+    **Chosen 2026-12-06 (issue #3): C2-high** — surface #DFF0FF, floor #4A8CC8, inner shadow
+    #24598C, white highlight; carved-in lit from above (highlight = mask shifted down by
+    d = stroke/2, under the floor; inner shadow = mask AND NOT mask-shifted-down); Thin ≥ 24 px,
+    16/20 px flat floor colour on Regular. Apply to the app logo, the .ico (every size) and the
+    window/tray idle icon. Mock renderer: `scratchpad/rc5-logo-c2/`.
 
 ## Licence (issue #2)
 14. Rewrite clean-room where rc.5 already rewrites the code (status_window.py removal; main.py
