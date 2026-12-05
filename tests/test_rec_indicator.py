@@ -1,0 +1,390 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+The recording indicator: a Fomantic label (Phosphor icon + text) that can never take focus.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_rec_indicator
+"""
+import os
+import sys
+import unittest
+from unittest import mock
+
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
+
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtGui import QColor  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+app = QApplication.instance() or QApplication([])
+
+from ui import rec_indicator  # noqa: E402
+from ui.rec_indicator import RecIndicator  # noqa: E402
+
+
+class States(unittest.TestCase):
+    def setUp(self):
+        self.badge = RecIndicator()
+        self.addCleanup(self.badge.deleteLater)
+        self.addCleanup(self.badge.hide)
+
+    def test_each_status_shows_its_text_and_phosphor_icon(self):
+        expected = {
+            'recording': ('REC', 'record'),
+            'transcribing': ('轉寫中', 'logo'),
+            'error': ('錯誤', 'warning-circle'),
+        }
+        for status, (text, icon_name) in expected.items():
+            self.badge.updateStatus(status)
+            self.assertEqual((self.badge.text(), self.badge.icon_name()), (text, icon_name), status)
+            self.assertTrue(self.badge.isVisible(), status)
+
+
+def colours(widget):
+    """{'#rrggbb': count} of the painted pixels of a widget's rendering.
+
+    The label fill is 80 % opaque (BADGE_BACKGROUND_OPACITY) and text/icons are opaque, so
+    'painted' is alpha >= 200; pixelColor() gives the colour without the alpha premultiplied.
+    """
+    from collections import Counter
+    image = widget.grab().toImage()
+    return Counter(image.pixelColor(x, y).name() for x in range(image.width())
+                   for y in range(image.height()) if image.pixelColor(x, y).alpha() >= 200)
+
+
+def reddish(widget, x_from=0.0, x_to=1.0):
+    """Pixels clearly red (red high, green and blue low) between two fractions of the width."""
+    image = widget.grab().toImage()
+    n = 0
+    for x in range(round(x_from * image.width()), round(x_to * image.width())):
+        for y in range(image.height()):
+            c = image.pixelColor(x, y)
+            if c.alpha() == 255 and c.red() - c.green() > 60 and c.red() - c.blue() > 60:
+                n += 1
+    return n
+
+
+class KeptBehaviour(unittest.TestCase):
+    """What the badge did before the Fomantic look, and must keep doing."""
+
+    def setUp(self):
+        self.badge = RecIndicator()
+        self.addCleanup(self.badge.deleteLater)
+        self.addCleanup(self.badge.hide)
+
+    def test_an_error_hides_itself(self):
+        from PySide6.QtTest import QTest
+        with mock.patch.object(rec_indicator, 'ERROR_HIDE_MS', 50):
+            self.badge.updateStatus('error')
+        self.assertTrue(self.badge.isVisible())
+        QTest.qWait(200)
+        self.assertFalse(self.badge.isVisible())
+
+    def test_an_unknown_status_hides_it(self):
+        self.badge.updateStatus('recording')
+        self.badge.updateStatus('idle')
+        self.assertFalse(self.badge.isVisible())
+
+    def test_it_can_never_take_focus_or_input(self):
+        from PySide6.QtCore import Qt
+        flags = self.badge.windowFlags()
+        for flag in (Qt.X11BypassWindowManagerHint, Qt.WindowTransparentForInput,
+                     Qt.WindowDoesNotAcceptFocus, Qt.WindowStaysOnTopHint):
+            self.assertTrue(flags & flag, flag)
+        self.assertTrue(self.badge.testAttribute(Qt.WA_ShowWithoutActivating))
+        self.assertTrue(self.badge.testAttribute(Qt.WA_TransparentForMouseEvents))
+        self.assertEqual(self.badge.focusPolicy(), Qt.NoFocus)
+
+    def test_centred_at_the_top_of_the_screen_a_rem_based_margin_down(self):
+        from PySide6.QtGui import QFontInfo
+        self.badge.updateStatus('recording')
+        screen = QApplication.primaryScreen().availableGeometry()
+        geometry = self.badge.geometry()
+        self.assertLessEqual(abs(geometry.center().x() - screen.center().x()), 1)
+        margin = round(12 / 14 * QFontInfo(QApplication.font()).pixelSize())
+        self.assertEqual(geometry.top(), screen.top() + margin)
+
+
+class Tokens(unittest.TestCase):
+    # user 2026-12-05: colours only from the Fomantic palette (no Material #d32f2f & co.)
+    FOMANTIC = {
+        '#DB2828', '#767676', '#2185D0', '#21BA45', '#F2711C',   # red grey blue green orange
+        '#E8E8E8', 'rgba(0, 0, 0, 0.6)',                         # the default label
+        'rgba(0, 0, 0, 0.4)',                                    # site @lightTextColor
+    }
+
+    def test_every_colour_literal_is_from_the_fomantic_palette(self):
+        import re
+        with open(rec_indicator.__file__, encoding='utf-8') as f:
+            source = f.read()
+        literals = re.findall(r"""['"](#[0-9A-Fa-f]{3,8}|rgba?\(\s*\d[^)]*\))['"]""", source)
+        self.assertIn('#DB2828', literals, 'control: the sweep finds literals')
+        self.assertLessEqual({lit.upper() if lit.startswith('#') else lit for lit in literals},
+                             self.FOMANTIC)
+
+
+class Sizes(unittest.TestCase):
+    def setUp(self):
+        self.badge = RecIndicator()
+        self.addCleanup(self.badge.deleteLater)
+        self.addCleanup(self.badge.hide)
+
+    def test_every_length_follows_the_font(self):
+        # rem rule: no literal pixel sizes, so a font twice as large gives a badge ~twice as large
+        self.badge.updateStatus('recording')
+        small = self.badge.size()
+        font = self.badge.font()
+        font.setPointSize(font.pointSize() * 2)
+        self.badge.setFont(font)
+        self.badge.updateStatus('recording')
+        big = self.badge.size()
+        self.assertAlmostEqual(big.width() / small.width(), 2, delta=0.15)
+        self.assertAlmostEqual(big.height() / small.height(), 2, delta=0.15)
+
+    def test_corner_radius_is_fomantics_4px_absolute_radius_scaled_to_the_base_font(self):
+        # site.variables: @absoluteBorderRadius 4px (at the 14 px rem); user 2026-12-05
+        from PySide6.QtGui import QFont, QFontInfo
+        from ui.theme import BASE_FONT_PT
+        base = QFont()
+        base.setPointSize(BASE_FONT_PT)
+        expected = 4 * QFontInfo(base).pixelSize() / 14
+        self.assertAlmostEqual(self.badge.corner_radius(), expected)
+        self.assertLess(self.badge.corner_radius(), 0.2 * QFontInfo(self.badge.font()).pixelSize(),
+                        'rem of the base font, not em of the doubled badge font')
+
+    def test_the_icon_is_one_em_at_the_screens_pixel_ratio(self):
+        # label.css: an icon in a label is 1em; icons.pixmap picks the weight from that x dpr
+        from PySide6.QtGui import QFontInfo
+        real = rec_indicator.icons.pixmap
+        # offscreen is always 1.0, which a hard-coded 1.0 would match: pretend a 150 % screen
+        with mock.patch.object(rec_indicator.icons, 'pixmap', side_effect=real) as spy, \
+                mock.patch.object(RecIndicator, 'devicePixelRatioF', return_value=1.5):
+            self.badge.updateStatus('error')
+            self.badge.grab()
+        name, logical_px, _, dpr = spy.call_args.args
+        self.assertEqual(name, 'warning-circle')
+        self.assertEqual(logical_px, QFontInfo(self.badge.font()).pixelSize())
+        self.assertEqual(dpr, 1.5)
+
+
+class NoWindowBackground(unittest.TestCase):
+    """User 2026-12-05: no white rectangle around the floating badge -- only the label shape."""
+
+    def test_outside_the_rounded_label_every_pixel_is_transparent(self):
+        from ui.theme import apply_theme
+        old_sheet, old_font = app.styleSheet(), app.font()
+        apply_theme(app)                      # the real app runs with the theme's stylesheet
+        self.addCleanup(app.setFont, old_font)
+        self.addCleanup(app.setStyleSheet, old_sheet)
+        badge = RecIndicator()
+        self.addCleanup(badge.deleteLater)
+        self.addCleanup(badge.hide)
+        self.assertTrue(badge.testAttribute(Qt.WA_TranslucentBackground))
+        for status in ('recording', 'transcribing', 'error'):
+            badge.updateStatus(status)
+            image = badge.grab().toImage()
+            w, h = image.width(), image.height()
+            corners = [image.pixelColor(x, y).alpha() for x, y in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1))]
+            self.assertEqual(corners, [0, 0, 0, 0], status)
+            self.assertGreater(image.pixelColor(w // 2, 3).alpha(), 200, f'control: {status} label is painted')
+
+
+class TranslucentLabel(unittest.TestCase):
+    """User 2026-12-06: the label fill is 80 % opaque; text and icons stay fully opaque."""
+
+    def test_background_is_80_percent_opaque_and_text_and_icon_are_opaque(self):
+        badge = RecIndicator()
+        self.addCleanup(badge.deleteLater)
+        self.addCleanup(badge.hide)
+        for status in ('recording', 'transcribing', 'error'):
+            badge.updateStatus(status)
+            badge.pulse.stop()
+            image = badge.grab().toImage()
+            fill = image.pixelColor(image.width() // 2, 3)                # inside, above the text
+            self.assertAlmostEqual(fill.alpha(), 204, delta=2, msg=status)  # 0.8 x 255
+            self.assertGreater(sum(1 for x in range(image.width()) for y in range(image.height())
+                                   if image.pixelColor(x, y).alpha() == 255), 30,
+                               f'{status}: text and icon pixels are fully opaque')
+        badge.show_notice('已取代 5 個字', '#21BA45', hide_ms=5000)
+        image = badge.grab().toImage()
+        self.assertAlmostEqual(image.pixelColor(image.width() // 2, 3).alpha(), 204, delta=2)
+
+
+class Notice(unittest.TestCase):
+    def test_a_notice_is_a_solid_label_in_its_colour_with_white_text(self):
+        # no white basic label on the floating badge (user 2026-12-05); Fomantic green here
+        badge = RecIndicator()
+        self.addCleanup(badge.deleteLater)
+        self.addCleanup(badge.hide)
+        badge.show_notice('已取代 5 個字', '#21BA45', hide_ms=5000)
+        found = colours(badge)
+        self.assertEqual(found.most_common(1)[0][0], '#21ba45')
+        self.assertGreater(found['#ffffff'], 30)
+
+
+class LogoHiDpi(unittest.TestCase):
+    def test_the_logo_is_rendered_at_one_em_and_the_widgets_pixel_ratio(self):
+        from PySide6.QtGui import QFontInfo
+        badge = RecIndicator()
+        self.addCleanup(badge.deleteLater)
+        self.addCleanup(badge.hide)
+        from PySide6.QtGui import QColor
+        real = rec_indicator.icons.engraved_logo_pixmap
+        with mock.patch.object(rec_indicator.icons, 'engraved_logo_pixmap', side_effect=real) as spy, \
+                mock.patch.object(RecIndicator, 'devicePixelRatioF', return_value=1.5):
+            badge.updateStatus('transcribing')
+            badge.grab()
+        from PySide6.QtGui import QFontMetrics
+        px, dpr, fg, highlight = spy.call_args.args
+        # height = the text's ideograph height (user 2026-12-06), at the widget's pixel ratio
+        self.assertEqual((px, dpr), (QFontMetrics(badge.font()).tightBoundingRect('轉寫中').height(), 1.5))
+        self.assertNotEqual(px, 0, f'control: em is {QFontInfo(badge.font()).pixelSize()}')
+        # ink: Semantic @lightTextColor rgba(0,0,0,.4) over #E8E8E8 = #8B8B8B -- tuned from the
+        # user's #A9A9A9 starting point, which was too faint at scale 1.0; highlight white
+        self.assertEqual((QColor(fg).name(), QColor(highlight).name()), ('#8b8b8b', '#ffffff'))
+
+
+class LogoSize(unittest.TestCase):
+    """User 2026-12-06: the engraved logo is as tall as the text's ideographs."""
+
+    def glyph_height(self, dpr):
+        from PySide6.QtGui import QFontInfo
+        badge = RecIndicator()
+        self.addCleanup(badge.deleteLater)
+        self.addCleanup(badge.hide)
+        with mock.patch.object(RecIndicator, 'devicePixelRatioF', return_value=dpr):
+            badge.updateStatus('transcribing')
+            image = badge.grab().toImage()
+        em = QFontInfo(badge.font()).pixelSize()
+        slot_end = round(rec_indicator.LABEL_PADDING_EM[1] * em + em)   # left of the text
+        pts = [(x, y) for x in range(slot_end) for y in range(image.height())
+               if image.pixelColor(x, y).alpha() == 255
+               and image.pixelColor(x, y).red() < 0xC0]                # glyph ink, not #E8E8E8
+        self.assertTrue(pts, 'control: the glyph was found')
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        self.last_width = max(xs) - min(xs) + 1
+        return max(ys) - min(ys) + 1, badge
+
+    def test_glyph_height_matches_the_text_height_at_dpr_1_and_1_5(self):
+        from PySide6.QtGui import QFontMetrics
+        for dpr in (1.0, 1.5):
+            height, badge = self.glyph_height(dpr)
+            text = QFontMetrics(badge.font()).tightBoundingRect('轉寫中').height()
+            self.assertAlmostEqual(height / text, 1, delta=0.1, msg=(dpr, height, text))
+
+    def test_the_glyph_keeps_its_proportions(self):
+        # logo.svg's glyph bounds incl. strokes are 120 x 206 SVG units: never stretched
+        height, _ = self.glyph_height(1.0)
+        self.assertAlmostEqual(self.last_width / height, 120 / 206, delta=0.08)
+
+
+class Look(unittest.TestCase):
+    def setUp(self):
+        self.badge = RecIndicator()
+        self.addCleanup(self.badge.deleteLater)
+        self.addCleanup(self.badge.hide)
+
+    def test_recording_is_a_solid_fomantic_red_label_with_white_text(self):
+        # label.css 2.5.0: .ui.red.label { background-color: #DB2828; color: #FFF } -- at least
+        # as noticeable as the old solid red badge (user, 2026-12-05)
+        self.badge.updateStatus('recording')
+        found = colours(self.badge)
+        self.assertEqual(found.most_common(1)[0][0], '#db2828')
+        image = self.badge.grab().toImage()
+        self.assertEqual(image.pixelColor(image.width() // 2, 3).name(), '#db2828')  # background
+        self.assertGreater(found['#ffffff'], 30)                                  # white text
+        self.badge.updateStatus('transcribing')
+        self.assertEqual(reddish(self.badge), 0, 'control: only recording is red')
+
+    def test_recording_shows_the_phosphor_record_icon_in_white(self):
+        # user 2026-12-06: Phosphor `record` (Thin at this size by the weight rule), like the
+        # Thin warning-circle and the engraved logo; not a painted filled dot
+        from PySide6.QtGui import QFontInfo
+        real = rec_indicator.icons.pixmap
+        with mock.patch.object(rec_indicator.icons, 'pixmap', side_effect=real) as svg:
+            self.badge.updateStatus('recording')
+            self.badge.pulse.stop()                       # full opacity
+            image = self.badge.grab().toImage()
+        self.assertEqual(self.badge.icon_name(), 'record')
+        name, logical_px, color, dpr = svg.call_args.args
+        em = QFontInfo(self.badge.font()).pixelSize()
+        self.assertEqual((name, logical_px, color.name()), ('record', em, '#ffffff'))
+        # the Thin record icon is rings: its centre shows the red label through it, where the
+        # old filled dot was white
+        centre_x = round(rec_indicator.LABEL_PADDING_EM[1] * em + em / 2)
+        self.assertEqual(image.pixelColor(centre_x, image.height() // 2).name(), '#db2828')
+
+    def test_transcribing_is_a_default_label_with_the_logo(self):
+        # user 2026-12-05: our new logo instead of the spinner, on Fomantic's default label:
+        # label.css .ui.label { background-color: #E8E8E8; color: rgba(0, 0, 0, .6) }
+        self.badge.updateStatus('transcribing')
+        self.assertEqual(self.badge.icon_name(), 'logo')
+        found = colours(self.badge)
+        # the label (80 % opaque fill: premultiplied rounding may move a channel by 1)
+        fill = QColor(found.most_common(1)[0][0])
+        self.assertLessEqual(max(abs(fill.red() - 0xE8), abs(fill.green() - 0xE8), abs(fill.blue() - 0xE8)), 1)
+        # text: 60 % black over #E8E8E8 = 0.4 x 232 (edges blend with the 80 % fill)
+        self.assertGreater(found['#5d5d5d'], 15)
+        # user 2026-12-06: the glyph engraved into the label, no blue square
+        self.assertEqual(sum(n for c, n in found.items() if c[5:7] > c[1:3]), 0, 'no blue')
+        self.assertGreater(found['#8b8b8b'], 10)                  # the engraved glyph
+
+    def test_error_is_a_solid_red_label_with_a_white_warning_circle(self):
+        # user 2026-12-05: solid `ui red label` (not basic) on the floating badge
+        with mock.patch.object(rec_indicator.icons, 'pixmap', side_effect=rec_indicator.icons.pixmap) as svg:
+            self.badge.updateStatus('error')
+            found = colours(self.badge)
+        self.assertEqual(found.most_common(1)[0][0], '#db2828')
+        self.assertGreater(found['#ffffff'], 30)
+        name, _, color, _ = svg.call_args.args
+        self.assertEqual((name, color.name()), ('warning-circle', '#ffffff'))
+
+
+class Motion(unittest.TestCase):
+    def setUp(self):
+        self.badge = RecIndicator()
+        self.addCleanup(self.badge.deleteLater)
+        self.addCleanup(self.badge.hide)
+
+    def at(self, animation, fraction):
+        animation.setCurrentTime(round(animation.duration() * fraction))
+        return self.badge.grab().toImage()
+
+    def test_recording_pulses_the_icon_gently(self):
+        from PySide6.QtCore import QAbstractAnimation
+        self.badge.updateStatus('recording')
+        pulse = self.badge.pulse
+        self.assertEqual(pulse.state(), QAbstractAnimation.Running)
+        self.assertEqual(pulse.loopCount(), -1)
+        self.assertGreaterEqual(pulse.duration(), 1000)     # gentle: at least a second a beat
+        self.assertNotEqual(self.at(pulse, 0), self.at(pulse, 0.5))
+        self.assertEqual(self.at(pulse, 0), self.at(pulse, 1.0 - 1e-9))   # a smooth loop
+
+    def test_transcribing_holds_still(self):
+        # user 2026-12-05: the logo replaces the spinner; no spinning
+        from PySide6.QtCore import QAbstractAnimation, QObject, QVariantAnimation
+        self.badge.updateStatus('transcribing')
+        running = [a for a in self.badge.findChildren(QVariantAnimation)
+                   if a.state() == QAbstractAnimation.Running]
+        self.assertEqual(running, [])
+        self.assertIsInstance(self.badge.pulse, QObject, 'control: the badge has animations')
+
+    def test_only_recording_pulses_and_hiding_stops_it(self):
+        from PySide6.QtCore import QAbstractAnimation
+        running = lambda: self.badge.pulse.state() == QAbstractAnimation.Running  # noqa: E731
+        self.badge.updateStatus('recording')
+        self.assertTrue(running())
+        self.badge.updateStatus('error')
+        self.assertFalse(running())
+        self.badge.updateStatus('recording')
+        self.badge.updateStatus('idle')
+        self.assertFalse(self.badge.isVisible())
+        self.assertFalse(running())
+        self.badge.updateStatus('recording')
+        self.badge.hide()                     # e.g. the error/notice hide timer
+        self.assertFalse(running())
+
+
+if __name__ == '__main__':
+    unittest.main()
