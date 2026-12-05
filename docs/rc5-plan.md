@@ -104,5 +104,24 @@ Status: list closed by the user 2026-12-06 (feedback while testing rc.4). Bindin
     activation key; to stop listening the user exits the program (tray 結束). The header keeps
     「正在監聽：<key>」.
 
+21. **Status page + resource usage** (decided 2026-12-06): the vertical tab column (item 16)
+    gets two groups — a STATUS group first, then a `ui dividing header` 「設定」 over the
+    settings tabs, then 關於 / 診斷. The status group's first page 「狀態」 holds what is not a
+    setting: listening key (moved out of the window header), backend + model, GPU or CPU, live
+    memory of THIS program (the app process plus its whisper-server child, summed), and the last
+    transcription's duration. Refresh every 2 s while the page is visible only.
+    - RAM: `psutil` (BSD-3) — add to requirements and the Windows spec; resident/private bytes
+      of the app pid + children.
+    - GPU, Windows: PDH counters `\GPU Process Memory(pid_<pid>_*)\Dedicated Usage` and
+      `\Shared Usage`, summed over the app pid and its children, added with
+      `PdhAddEnglishCounterW` (the OS may be localized). Measured on Windows A (zh-TW, RX 570)
+      2026-12-06: the English path resolves there, 31 instances; a process using no GPU has no
+      instance (show 「未使用 GPU」).
+    - GPU, Linux NVIDIA: NVML per-process used memory (`nvidia-ml-py`, BSD-3), optional import;
+      absent → show 「無法取得」 with the reason.
+    - Show dedicated and shared separately (an iGPU uses shared memory).
+    The 0.2.1 contribution heatmap + word cloud will be a second page 「統計」 in the same status
+    group.
+
 ## Release
 Full suite + screenshots per item; tag `win-v0.2.0-rc.5` (pre-release, beta channel).
