@@ -110,6 +110,7 @@ class Chip(QFrame):
                 cap = QLabel(part)
                 cap.setProperty(ROLE, 'key')
                 cap.setAlignment(Qt.AlignCenter)
+                cap.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)   # a key never clips
                 keys.addWidget(cap)
                 self.key_labels.append(cap)
             keys.addStretch(1)

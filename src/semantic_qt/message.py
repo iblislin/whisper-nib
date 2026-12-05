@@ -7,7 +7,7 @@ text, and optionally a row of buttons, in the default grey or an `info` / `warni
 `semanticMessage` dynamic property.
 """
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from . import tokens
 from .stylesheet import ROLE
@@ -28,6 +28,8 @@ class Message(QFrame):
     def __init__(self, header=None, text='', variant=None, parent=None):
         super().__init__(parent)
         self.setProperty(ROLE, 'message')
+        # as tall as its content, never stretched by the form around it
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         base = max(1, self.fontInfo().pixelSize())
         layout = QVBoxLayout(self)
         # the padding is the stylesheet's; the gaps between parts are Fomantic's

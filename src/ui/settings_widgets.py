@@ -13,7 +13,7 @@ WhisperWriter-specific settings widgets, composed from the generic `semantic_qt`
   opencc_keep and the replacements DSL without changing their stored format.
 """
 from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QWidget
 
 import sound_devices
 from key_capture import (
@@ -270,7 +270,9 @@ class HotkeyListEditor(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self.capture = KeyCaptureButton(source_provider)
-        self.editor = ChipEditor(keycap=True, adder=False, add_widget=self.capture,
+        # 2 columns, not 3: a chord of three keycaps (Ctrl + Shift + Space) does not fit a
+        # third of the form's width (seen clipped in the offscreen screenshot).
+        self.editor = ChipEditor(keycap=True, adder=False, add_widget=self.capture, columns=2,
                                  parse=parse_comma_list, serialise=serialise_comma_list,
                                  validate_row=self.validate_chord, unique=True,
                                  duplicate_message='這組按鍵已經在清單裡', parts=chord_labels,
@@ -342,9 +344,14 @@ class WinHotkeyInput(QWidget):
         return config_models.win_hotkey_error(self._value)    # the loader's own check
 
 
+# The registry path is one long "word": a zero-width space after each backslash lets the label
+# wrap it instead of widening the whole settings tab (seen in the offscreen screenshot).
+_REG_PATH = '\\​'.join(
+    ('HKEY_CURRENT_USER', 'Software', 'Microsoft', 'Windows', 'CurrentVersion', 'Explorer',
+     'Advanced'))
 WIN_LETTER_EXPLANATION = (
     'Windows 的檔案總管預設佔用 Win+{letter}{purpose}。按下「讓 Win+{letter} 可以使用…」會在登錄檔 '
-    'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced 的 '
+    + _REG_PATH + ' 的 '
     'DisabledHotkeys 加入 {letter}（原有的字母會保留，不需要系統管理員權限），再重新載入'
     '「檔案總管」（Windows 的桌面和工作列）。這不是重新開機：工作列和桌面圖示會消失一兩秒再出現，'
     '其他程式不受影響，只有已開啟的檔案總管資料夾視窗會被關閉。')
@@ -364,6 +371,7 @@ class WinHotkeyPanel(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self.controller = None
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         self.message = Message(None, '', variant='info')
         layout.addWidget(self.message)
         self.free_button = QPushButton('')

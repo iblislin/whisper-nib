@@ -190,6 +190,8 @@ class C3KeycapsPerKey(unittest.TestCase):
         self.assertEqual(key_label('meta', 'linux'), 'Super')
 
     def test_each_key_of_a_chord_is_its_own_keycap(self):
+        from test_theme import themed
+        themed(self)
         w = env_window(self, LIN, **{'recording_options.activation_key': 'ctrl+shift+space, ctrl_right'})
         editor = w.settings['recording_options.activation_key'].widget.editor
         self.assertEqual([chip.keys() for chip in editor.chips],
@@ -198,6 +200,14 @@ class C3KeycapsPerKey(unittest.TestCase):
         self.assertGreaterEqual(len(caps), 3)
         self.assertEqual(editor.chips[0].key_labels[0].property('semanticRole'), 'key')
         self.assertNotIn('ctrl + shift', ' '.join(l.text() for l in caps))
+        # no key is squeezed below its own width (a 3-key chord was clipped in 3 columns)
+        w.tabs.setCurrentIndex(w.tab_categories.index('recording_options'))
+        w.show()
+        self.addCleanup(w.hide)
+        APP.processEvents()
+        self.assertEqual(editor.columns, 2)
+        for cap in editor.chips[0].key_labels:
+            self.assertGreaterEqual(cap.width(), cap.sizeHint().width(), cap.text())
 
 
 class C4UnitFields(unittest.TestCase):

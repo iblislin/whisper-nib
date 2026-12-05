@@ -186,3 +186,13 @@ Baseline on main `1d28a66`: `Ran 830 tests in 197.016s / OK (skipped=1)`.
 - test: `E1EvalToolIsThemed` (loads `bin/whisper-evalset` as a module; `build()` calls `apply_theme` before it creates the window)
 - red: `module 'whisper_evalset_launcher' has no attribute 'build'` (predicted)
 - implementation: `build(app, mode, rec_dir, script)` applies the theme, then creates ListenWindow / ReadWindow. evalset/ui.py's own hard-coded colours (Track A's note) are not touched: not in this item.
+- full suite (items 7–12): `Ran 919 tests in 217.459s / OK (skipped=1)`; committed `8209275`.
+
+## Found by the screenshots (ui-design.md § Verify)
+- **3-key chords clipped** (`Ctr`, `hif`, `pac` in a third of the width). Test first: `C3…test_each_key_of_a_chord_is_its_own_keycap` now shows the window themed and asserts each key is at least its own size hint and the editor has 2 columns; red `6 not greater than or equal to 48 : Ctrl` (the tab was not current: its widgets had no layout yet; fixed in the test), then the real red after making the tab current. Fix: the activation-key chip grid has 2 columns, a key label is `QSizePolicy.Fixed`. Mutation (key policy back to Ignored): `0 not greater than or equal to 48 : Ctrl`.
+- **The Win+Q explanation widened the tab** (the registry path is one unbreakable word, which pushed the 錄製 button out of view): a zero-width space after each backslash lets it wrap. Checked on the screenshot only.
+- **A message kept its old height** after its text was hidden: `Message` and the panel use a `Maximum` vertical size policy. Checked on the screenshot only.
+- full suite after these: `Ran 919 tests in 226.753s / OK (skipped=1)` (830 on main → 919).
+
+## Old configs (copies; only key paths, counts and booleans printed)
+- `src/config.yaml` of the main checkout (copied to a temp dir), `config.zh-TW.windows.yaml`, `config.zh-TW.yaml`: `problems: [] / warnings: [] / file keys: 37 changed on load: [] / round trip identical: True / every file key kept on save: True` for each. Saving adds the keys the file did not have (as before), now including `misc.recordings_dir` / `misc.log_dir` as null.
