@@ -55,6 +55,29 @@ Same names in both, mirroring the server's configuration:
 - AAA ships in 0.3.0 (no release without it): the auth component — LocalAI's built-in auth, or
   whatever fills its gaps — as part of the same Compose project / chart
 
+## Setup skill shipped with the app (0.3.0, user idea 2026-12-05)
+
+An agent skill (a `SKILL.md` folder in the Agent Skills format, usable by Claude Code and other
+agents that load skills) that lets a user hand "set up my WhisperWriter server" to their coding
+agent.
+
+- **Where it lives:** `server/skill/whisper-server-setup/` (`SKILL.md` + helper scripts +
+  references to the Compose file and chart). Versioned with everything else — the skill shipped
+  with app X.Y.Z sets up server X.Y.Z.
+- **How users get it:** Settings → API → 「下載伺服器架設 skill」 saves the zip bundled in the
+  MSI (offline, no repo access needed), with a one-line note on where to unpack it for their
+  agent.
+- **What it covers, in order:** detect the host (GPU vendor, driver, Docker / Kubernetes, NVIDIA
+  toolkit or `/dev/dri`) → choose image variant and Compose vs Helm → identity provider setup
+  (Entra ID app registration, GitLab application) → issue the first admin and API key → optional
+  OTel Collector → verify (`/health` version, contract smoke test, WhisperWriter 「測試連線」) →
+  the upgrade rule (server first) → troubleshooting (old nvidia-container-cli, port clashes).
+- **Safety rules inside the skill:** never print or echo secrets (keys, client secrets) — write
+  them to files with 600 permissions and confirm by length; bind to localhost unless the user asks
+  otherwise; ask before installing system packages or touching a shared GPU host.
+- **Verification:** a cold-agent dogfood run per release on a throwaway host (CPU image is enough
+  for the flow); the skill must reach a passing contract smoke test without help.
+
 ## Registry and supply chain
 
 - Base images and packages pulled through the internal mirrors (Harbor proxy, pip mirror) per
