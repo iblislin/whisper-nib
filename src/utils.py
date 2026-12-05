@@ -129,9 +129,15 @@ class ConfigManager:
                 print("Error in configuration file. Using default configuration.")
 
         self.apply_profile(os.environ.get(PROFILE_ENV, '').strip())
+        # A value the models reject is reported with its key path, and the app runs with the
+        # default for that key rather than refusing to start.
         self.problems = config_models.problems(self.config)
+        defaults = config_models.Config().model_dump()
         for path, message in self.problems:
-            print(f"Configuration problem at {path}: {message}")
+            keys = path.split('.')
+            default = config_models.lookup(defaults, keys)
+            print(f"Configuration problem at {path}: {message}; using the default {default!r}.")
+            config_models.lookup(self.config, keys[:-1])[keys[-1]] = default
 
     @classmethod
     def get_problems(cls):

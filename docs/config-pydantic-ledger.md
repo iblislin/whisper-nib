@@ -83,3 +83,10 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - red: characterization; PASSED (`Ran 1 test … OK`): `apply_profile` is unchanged and problems are computed after it. Mutation check: a no-op `apply_profile` gives `AssertionError: 'large-v3-turbo' != 'small'`.
 - green: `Ran 590 tests in 55.839s / OK`
 - REFACTOR: skipped, no code changed.
+
+## A6 — a wrongly typed value is reported with its dotted path; the app starts with the default
+- test: `A6WronglyTypedValue.test_reported_with_its_path_and_replaced_by_the_default` (`sample_rate: 'fast'`; default 16000 from the YAML)
+- red: `AssertionError: 'fast' != 16000` (predicted: reported but not replaced)
+- implementation: `load_user_config` replaces each rejected value with the models' default and prints the path, the message and the default.
+- green: `Ran 591 tests in 57.469s / OK`
+- REFACTOR: skipped, the loop is four lines and has one caller.

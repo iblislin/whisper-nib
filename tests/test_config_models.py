@@ -269,6 +269,14 @@ class A5ProfileOverlay(FacadeCase):
         self.assertEqual(saved['model_options']['whispercpp']['threads'], 8)
 
 
+class A6WronglyTypedValue(FacadeCase):
+    def test_reported_with_its_path_and_replaced_by_the_default(self):
+        cm = self.load({'recording_options': {'sample_rate': 'fast', 'min_duration': 200}})
+        self.assertEqual([p for p, _ in cm.get_problems()], ['recording_options.sample_rate'])
+        self.assertEqual(cm.get_config_value('recording_options', 'sample_rate'), 16000)
+        self.assertEqual(cm.get_config_value('recording_options', 'min_duration'), 200)
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))
