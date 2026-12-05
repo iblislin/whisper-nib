@@ -550,6 +550,36 @@ class C4ApiVersusLocal(unittest.TestCase):
             self.assertTrue(got.applies, use_api)
 
 
+class C5BackendSections(unittest.TestCase):
+    # By hand, from rc.3's settings_window.model_option_visible.
+    CTRANSLATE2_ONLY = ('model', 'device', 'compute_type', 'condition_on_previous_text',
+                        'without_timestamps', 'model_path')
+    BOTH = ('backend', 'vad_filter')
+
+    def check(self, keys, backend):
+        from config_models import applicability
+        return applicability(keys, config_with(**{'model_options.use_api': False,
+                                                  'model_options.local.backend': backend}))
+
+    def test_whispercpp_section_applies_only_to_whispercpp(self):
+        keys = [tuple(p.split('.')) for p in rc3_entries() if p.startswith('model_options.whispercpp.')]
+        self.assertEqual(len(keys), 8)   # control
+        for k in keys:
+            self.assertEqual(self.check(k, 'ctranslate2')[:2], (False, True), k)
+            if k[-1] != 'flash_attn':    # flash_attn also needs use_gpu (default on): C1
+                self.assertTrue(self.check(k, 'whispercpp').applies, k)
+
+    def test_faster_whisper_local_keys_apply_only_to_ctranslate2(self):
+        for key in self.CTRANSLATE2_ONLY:
+            k = ('model_options', 'local', key)
+            self.assertTrue(self.check(k, 'ctranslate2').applies, key)
+            self.assertEqual(self.check(k, 'whispercpp')[:2], (False, True), key)
+        for key in self.BOTH:
+            k = ('model_options', 'local', key)
+            for backend in ('ctranslate2', 'whispercpp'):
+                self.assertTrue(self.check(k, backend).applies, (key, backend))
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))

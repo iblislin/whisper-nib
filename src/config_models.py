@@ -71,6 +71,11 @@ HAN_LANGUAGES = when(
 API_MODE = when('model_options.use_api', [True], '只在使用 API 時有作用（Use api 開啟）。', hide=True)
 LOCAL_MODE = when('model_options.use_api', [False], '只在使用本機模型時有作用（Use api 關閉）。',
                   hide=True)
+WHISPERCPP_BACKEND = when('model_options.local.backend', ['whispercpp'],
+                          '只在 Backend 為 whispercpp 時有作用。', hide=True)
+# faster-whisper / CTranslate2 settings: the whisper.cpp backend ignores them.
+CTRANSLATE2_BACKEND = when('model_options.local.backend', ['ctranslate2'],
+                           '只在 Backend 為 ctranslate2 時有作用。', hide=True)
 USES_GPU = when(
     'model_options.whispercpp.use_gpu', [True],
     'Flash attention 只在 GPU 上執行時有作用：請先打開 Use gpu。')
@@ -377,19 +382,19 @@ class Local(Section):
     model: Literal['base', 'base.en', 'tiny', 'tiny.en', 'small', 'small.en', 'medium',
                    'medium.en', 'large', 'large-v1', 'large-v2', 'large-v3', 'large-v3-turbo',
                    'turbo'] = Field(
-        'base', description=(
+        'base', json_schema_extra=ui(applies_when=[CTRANSLATE2_BACKEND]), description=(
             'The model to use for transcription. The larger models provide better accuracy but are'
             ' slower.'))
     device: Literal['auto', 'cuda', 'cpu'] = Field(
-        'auto', description=(
+        'auto', json_schema_extra=ui(applies_when=[CTRANSLATE2_BACKEND]), description=(
             "The device to run the local Whisper model on. Use 'cuda' for NVIDIA GPUs, 'cpu' for "
             "CPU-only processing, or 'auto' to let the system automatically choose the best "
             'available device.'))
     compute_type: Literal['default', 'float32', 'float16', 'int8'] = Field(
-        'default', description=(
+        'default', json_schema_extra=ui(applies_when=[CTRANSLATE2_BACKEND]), description=(
             'The compute type to use for the local Whisper model.'))
     condition_on_previous_text: bool = Field(
-        True, description=(
+        True, json_schema_extra=ui(applies_when=[CTRANSLATE2_BACKEND]), description=(
             'Set to true to use the previously transcribed text as a prompt for the next '
             'transcription request.'))
     vad_filter: bool = Field(
@@ -397,11 +402,12 @@ class Local(Section):
             'Set to true to use a voice activity detection (VAD) filter to remove silence from the'
             ' recording.'))
     without_timestamps: bool = Field(
-        False, description=(
+        False, json_schema_extra=ui(applies_when=[CTRANSLATE2_BACKEND]), description=(
             'Decode without timestamp tokens. Needed for a fine-tune trained only on '
             "<|notimestamps|> labels, which can otherwise split a character's bytes across "
             'segments and emit U+FFFD.'))
-    model_path: Optional[str] = Field(None, json_schema_extra=ui(path='file'),
+    model_path: Optional[str] = Field(None, json_schema_extra=ui(
+        path='file', applies_when=[CTRANSLATE2_BACKEND]),
         description=(
             'The path to the local Whisper model. If not specified, the default model will be '
             'downloaded.'))
@@ -414,7 +420,7 @@ class Local(Section):
 
 
 class WhisperCpp(Section):
-    applies_when = [LOCAL_MODE]
+    applies_when = [LOCAL_MODE, WHISPERCPP_BACKEND]
     server_path: Optional[str] = Field(None, json_schema_extra=ui(path='file'),
         description=(
             'Path to the whisper.cpp whisper-server executable (whisper-server.exe on Windows). '

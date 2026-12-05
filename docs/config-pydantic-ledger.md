@@ -205,3 +205,10 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - implementation: `Section.applies_when` class-level conditions (`API_MODE` on Api, `LOCAL_MODE` on Local and WhisperCpp, both `hide=True`); `conditions_of` adds the enclosing sections' conditions before the field's own.
 - green: `Ran 613 tests in 57.120s / OK`
 - REFACTOR: skipped; `conditions_of` and `section_of` both walk the path, but each is five lines.
+
+## C5 — backend-specific sections apply only to the selected backend
+- tests: `C5BackendSections.test_whispercpp_section_applies_only_to_whispercpp`, `…test_faster_whisper_local_keys_apply_only_to_ctranslate2` (expected table by hand from rc.3's `model_option_visible`)
+- red: `AssertionError: Tuples differ: (True, False) != (False, True)` ×2 (predicted)
+- implementation: `WHISPERCPP_BACKEND` on the WhisperCpp section, `CTRANSLATE2_BACKEND` on the six faster-whisper keys of Local (both `hide=True`).
+- green: `Ran 615 tests in 55.575s / OK`
+- REFACTOR: skipped here; the window's own copy of this table (`model_option_visible`, `WHISPERCPP_LOCAL_KEYS`) is replaced by `applicability()` in I1.
