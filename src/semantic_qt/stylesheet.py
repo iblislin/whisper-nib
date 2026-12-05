@@ -14,11 +14,12 @@ from .tokens import (
     CHECKBOX_RADIUS_PX, DISABLED_TEXT, DROPDOWN_ITEM_DIVIDER, DROPDOWN_ITEM_PADDING_REM,
     DROPDOWN_MIN_WIDTH_EM, DROPDOWN_PADDING_EM, ERROR_BACKGROUND, ERROR_BORDER, ERROR_TEXT,
     FOCUS_DROPDOWN, FOCUS_INPUT, ICON_BUTTON_PADDING_EM, INPUT_PADDING_EM, ITEM_HOVER,
-    MENU_DIVIDER, PAGE_BACKGROUND, POPUP_BACKGROUND, POPUP_BORDER, POPUP_PADDING_EM,
-    POPUP_TEXT, PRIMARY, PRIMARY_ACTIVE, PRIMARY_FOCUS, PRIMARY_HOVER, RADIUS_PX, ROW_HOVER,
-    ROW_HOVER_TEXT, SECONDARY, SECONDARY_ACTIVE, SECONDARY_FOCUS, SECONDARY_HOVER,
+    MENU_DIVIDER, PAGE_BACKGROUND, POPUP_BACKGROUND, POPUP_BORDER, POPUP_TEXT, PRIMARY, PRIMARY_ACTIVE, PRIMARY_FOCUS, PRIMARY_HOVER, RADIUS_PX, ROW_HOVER,
+    ROW_HOVER_TEXT, SCROLLBAR_THUMB, SCROLLBAR_THUMB_HOVER, SCROLLBAR_THUMB_MIN_EM,
+    SCROLLBAR_THUMB_RADIUS_PX, SCROLLBAR_TRACK, SCROLLBAR_TRACK_RADIUS_PX, SCROLLBAR_WIDTH_PX,
+    SECONDARY, SECONDARY_ACTIVE, SECONDARY_FOCUS, SECONDARY_HOVER,
     SELECTION_BACKGROUND, SEMANTIC_REM_PX, TAB_PADDING_EM, TEXT, TEXT_STRONG,
-    TEXTAREA_PADDING_EM, px,
+    TEXTAREA_PADDING_EM, TOOLTIP_PADDING_EM, px,
 )
 
 # Buttons opt into a colour variant with this property, e.g.
@@ -61,7 +62,8 @@ def build_stylesheet(base_px, checkmark_url=None, caret_url=None, menu_font_px=N
     check = f'image: url("{checkmark_url}");' if checkmark_url else ''
     caret = f'image: url("{caret_url}");' if caret_url else ''
     caret_up = f'image: url("{caret_up_url}");' if caret_up_url else ''
-    tooltip_pad = pad(POPUP_PADDING_EM)
+    tooltip_pad = pad(TOOLTIP_PADDING_EM)
+    thumb_min = px(SCROLLBAR_THUMB_MIN_EM, base_px)
     return f"""
 /* --- button.css: .ui.button ------------------------------------------------------- */
 QPushButton {{
@@ -235,13 +237,17 @@ QLabel[{ROLE}="field-label"] {{
 }}
 QLabel[{ROLE}="field-label"]:disabled {{ color: {DISABLED_TEXT}; }}
 
-/* --- popup.css: .ui.popup, for QToolTip --------------------------------------------- */
+/* --- popup.css: .ui.popup / [data-tooltip]::after, for QToolTip ----------------------
+   qproperty-margin: QTipLabel sets margin = 1 + PM_ToolTipLabelFrameWidth, and under a
+   stylesheet that metric is the border + padding again, so the padding would count twice. */
 QToolTip {{
     background: {POPUP_BACKGROUND};
     color: {POPUP_TEXT};
     border: 1px solid {POPUP_BORDER};
     border-radius: {RADIUS_PX}px;
     padding: {tooltip_pad};
+    font-size: {base_px}px;
+    qproperty-margin: 0;
 }}
 
 /* --- dropdown.css: .ui.selection.dropdown ------------------------------------------- */
@@ -365,6 +371,38 @@ QTabBar::tab:selected {{
     margin-bottom: 0px;
     font-weight: bold;
 }}
+/* --- site.variables (Fomantic): custom scrollbars ---------------------------------- */
+QScrollBar:vertical {{
+    background: {SCROLLBAR_TRACK};
+    width: {SCROLLBAR_WIDTH_PX}px;
+    margin: 0px;
+    border: none;
+    border-radius: {SCROLLBAR_TRACK_RADIUS_PX}px;
+}}
+QScrollBar:horizontal {{
+    background: {SCROLLBAR_TRACK};
+    height: {SCROLLBAR_WIDTH_PX}px;
+    margin: 0px;
+    border: none;
+    border-radius: {SCROLLBAR_TRACK_RADIUS_PX}px;
+}}
+QScrollBar::handle:vertical, QScrollBar::handle:horizontal {{
+    background: {SCROLLBAR_THUMB};
+    border-radius: {SCROLLBAR_THUMB_RADIUS_PX}px;
+}}
+QScrollBar::handle:vertical {{ min-height: {thumb_min}px; }}
+QScrollBar::handle:horizontal {{ min-width: {thumb_min}px; }}
+QScrollBar::handle:vertical:hover, QScrollBar::handle:horizontal:hover {{
+    background: {SCROLLBAR_THUMB_HOVER};
+}}
+QScrollBar::add-line, QScrollBar::sub-line {{
+    width: 0px;
+    height: 0px;
+    border: none;
+    background: none;
+}}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}
+
 /* Tabs that are scroll areas: their viewport is the segment's white too. */
 QTabWidget QScrollArea,
 QTabWidget QScrollArea > #qt_scrollarea_viewport,

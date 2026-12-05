@@ -19,6 +19,9 @@ from PySide6.QtWidgets import QApplication, QStyledItemDelegate
 
 import app_paths
 from semantic_qt import stylesheet as _sheet
+from semantic_qt.app import (  # noqa: F401  (re-exported)
+    install_theme_helpers, remove_theme_helpers, theme_helpers,
+)
 from semantic_qt.stylesheet import (  # noqa: F401  (re-exported)
     ERROR, GROUP_FOCUS, GROUP_POSITION, ICON_VARIANT, PRIMARY_VARIANT, ROLE, SECONDARY_VARIANT,
     VARIANT,
@@ -118,4 +121,6 @@ def apply_theme(app):
     app.setFont(font)
     base_px = QFontInfo(font).pixelSize()
     app.setStyleSheet(build_stylesheet(base_px))
+    # Tooltip font, the scroll bars' fade, plain tooltips wrapped (semantic_qt.app).
+    install_theme_helpers(app)
     return base_px

@@ -6,15 +6,18 @@ semantic_qt: Semantic UI 2.5.0 components for PySide6 (Qt 6).
 Self-contained: imports nothing but PySide6 and the standard library. See README.md for the
 component list and their Semantic UI counterparts.
 """
+from .app import ThemeHelpers, install_theme_helpers, remove_theme_helpers, theme_helpers
 from .button_group import ButtonGroup
 from .form import Field, FocusFade, PromptLabel, has_error_state, popup_text, set_error_state
 from .inputs import DecimalInput, Dropdown, NumberInput, TextArea
 from .list_editor import Column, ListEditor, TEXT, TOGGLE
+from .scrollbar import ScrollbarFade
 from .stylesheet import build_stylesheet
 from .toggle import Toggle, paint_toggle
 
 __all__ = [
     'ButtonGroup', 'Column', 'DecimalInput', 'Dropdown', 'Field', 'FocusFade', 'ListEditor',
-    'NumberInput', 'PromptLabel', 'TEXT', 'TOGGLE', 'TextArea', 'Toggle', 'build_stylesheet',
-    'has_error_state', 'paint_toggle', 'popup_text', 'set_error_state',
+    'NumberInput', 'PromptLabel', 'ScrollbarFade', 'TEXT', 'TOGGLE', 'TextArea', 'ThemeHelpers',
+    'Toggle', 'build_stylesheet', 'has_error_state', 'install_theme_helpers', 'paint_toggle',
+    'popup_text', 'remove_theme_helpers', 'set_error_state', 'theme_helpers',
 ]
