@@ -55,6 +55,21 @@ def pixmap(name, logical_px, color=None, dpr=None):
     Phosphor's currentColor, which Qt draws black. The artwork is drawn first and then
     filled with the colour in SourceIn mode, so a translucent QColor keeps its alpha.
     """
+    if dpr is None:
+        dpr = _application_dpr()
+    return _render(svg_path(name, weight_for(logical_px, dpr)), logical_px, color, dpr)
+
+
+def logo_pixmap(logical_px, dpr=None):
+    """The app logo's small artwork (assets/logo/logo-small.svg) for logical_px logical px."""
+    if dpr is None:
+        dpr = _application_dpr()
+    path = os.path.join(app_paths.bundle_dir(), 'assets', 'logo', 'logo-small.svg')
+    return _render(path, logical_px, None, dpr)
+
+
+def _render(path, logical_px, color, dpr):
+    """An SVG drawn at round(logical_px * dpr) physical pixels, optionally recoloured."""
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QColor, QPainter, QPixmap
     try:
@@ -62,9 +77,7 @@ def pixmap(name, logical_px, color=None, dpr=None):
     except ImportError:
         _warn_no_qtsvg()
         return QPixmap()
-    if dpr is None:
-        dpr = _application_dpr()
-    renderer = QSvgRenderer(svg_path(name, weight_for(logical_px, dpr)))
+    renderer = QSvgRenderer(path)
     fill = None if color is None else QColor(color)
     physical = max(1, round(logical_px * dpr))
     pm = QPixmap(physical, physical)

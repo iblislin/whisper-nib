@@ -78,7 +78,7 @@ class PhosphorSources(unittest.TestCase):
 
     def test_every_listed_icon_has_both_weights(self):
         names = self.listed_icons()
-        self.assertGreaterEqual(len(names), 5, 'control: the README table was parsed')
+        self.assertGreaterEqual(len(names), 3, 'control: the README table was parsed')
         for name in names:
             for file_name in (f'{name}.svg', f'{name}-thin.svg'):
                 self.assertTrue(os.path.isfile(phosphor(file_name)), file_name)

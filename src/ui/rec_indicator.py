@@ -1,8 +1,9 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-A small recording badge -- a Fomantic `ui basic label` with a Phosphor icon -- that can never
-take focus, not even on hover.
+A small recording badge -- a Fomantic `ui label` with an icon -- that can never take focus,
+not even on hover. Only the label shape is painted: the window itself is transparent, so no
+rectangle shows around the rounded corners (user, 2026-12-05).
 
 Why this exists instead of the status window: this user runs a focus-follows-mouse
 window manager, so any ordinary window the pointer crosses takes focus, and the status
@@ -18,41 +19,52 @@ Three window properties together make the badge inert:
 - WA_ShowWithoutActivating: showing it never requests activation.
 
 The badge paints itself (rounded label, icon, text) rather than using a stylesheet, because
-the icon is animated: the record dot pulses while recording, the notch spins while
-transcribing.
+the recording dot is animated (a gentle pulse) and a stylesheet cannot animate.
 """
 from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QRectF, QSize, Qt, QTimer, QVariantAnimation
-from PySide6.QtGui import QColor, QCursor, QFont, QFontInfo, QFontMetrics, QPainter, QPen
+from PySide6.QtGui import QColor, QCursor, QFont, QFontInfo, QFontMetrics, QPainter
 from PySide6.QtWidgets import QApplication, QWidget
 
 import icons
-from ui.theme import BASE_FONT_PT, BORDER, PAGE_BACKGROUND, TEXT
+from ui.theme import BASE_FONT_PT, BUTTON_TEXT_INVERTED, SEMANTIC_REM_PX
 
 # Fomantic UI colours the theme does not define yet (label.css 2.5.0, `.ui.red.label`):
 RED = '#DB2828'
+WHITE = BUTTON_TEXT_INVERTED    # label.css: a coloured label's text is #FFFFFF
+# label.css 2.5.0, the default `.ui.label`: background-color #E8E8E8, color rgba(0,0,0,.6)
+LABEL_BACKGROUND = '#E8E8E8'
+LABEL_TEXT = 'rgba(0, 0, 0, 0.6)'
+LOGO = 'logo'   # the app logo's small artwork, assets/logo/logo-small.svg
+
+# Recording shows a plain filled dot painted with QPainter (user, 2026-12-05: not a glyph and
+# not Phosphor's Thin `record` ring), DOT_EM of the badge font across -- a WhisperWriter value,
+# about the size the old '●' glyph had.
+DOT = 'dot'
+DOT_EM = 0.6
 
 STYLES = {
-    # status: (text, icon, icon colour, text colour, border colour)
-    # recording / transcribing: `ui basic label`; error: `ui red basic label`
-    'recording': ('REC', 'record', RED, TEXT, BORDER),
-    'transcribing': ('轉寫中', 'circle-notch', TEXT, TEXT, BORDER),
-    'error': ('錯誤', 'warning-circle', RED, RED, RED),
+    # status: (text, icon, icon colour, text colour, background)
+    # user 2026-12-05: recording and error are a solid `ui red label` (as noticeable as the
+    # old solid red badge); transcribing is the default `ui label` with the app logo
+    'recording': ('REC', DOT, WHITE, WHITE, RED),
+    'transcribing': ('轉寫中', LOGO, None, LABEL_TEXT, LABEL_BACKGROUND),
+    'error': ('錯誤', 'warning-circle', WHITE, WHITE, RED),
 }
 # Twice the base font: the badge was doubled from 13 pt at the user's request, 2026-10-08.
 FONT_SCALE = 2
 # label.css: `.ui.label { padding: .5833em .833em }`, `> .icon { margin: 0 .75em 0 0 }`,
-# `border-radius: .28571429rem`; all in em of the label's own font.
+# in em of the label's own font.
 LABEL_PADDING_EM = (0.5833, 0.833)
 ICON_GAP_EM = 0.75
-LABEL_RADIUS_EM = 0.28571429
+# site.variables: @absoluteBorderRadius 4px at the 14 px rem (user, 2026-12-05). Scaled with
+# the BASE font like every rem length, not with the badge's doubled font.
+ABSOLUTE_RADIUS_PX = 4
 MARGIN_EM = 12 / 14    # below the screen's top edge: 12 px at Semantic's 14 px rem
-# Recording: the record icon fades to PULSE_MIN_OPACITY and back, once per PULSE_MS. Gentle
+# Recording: the dot fades to PULSE_MIN_OPACITY and back, once per PULSE_MS. Gentle
 # on purpose -- it says "live" without pulling the eye from the text being dictated.
 # (Fomantic has no label pulse; these are WhisperWriter values.)
 PULSE_MS = 1600
 PULSE_MIN_OPACITY = 0.35
-# Transcribing: the notch turns once per SPIN_MS (icon.css: `i.loading.icon` 2s linear infinite).
-SPIN_MS = 2000
 ERROR_HIDE_MS = 3000  # an error is not always followed by 'idle', so hide it ourselves
 NOTICE_HIDE_MS = 3500  # long enough to read why a correction was only pasted
 
@@ -90,13 +102,12 @@ class RecIndicator(QWidget):
         self._hide_timer.timeout.connect(self.hide)
         self._text = ''
         self._icon_name = None
-        self._icon_color = TEXT
-        self._text_color = TEXT
-        self._border_color = BORDER
+        self._icon_color = None
+        self._text_color = LABEL_TEXT
+        self._background = LABEL_BACKGROUND
         self.pulse = self._looping(1.0, 1.0, PULSE_MS)    # icon opacity
         self.pulse.setKeyValueAt(0.5, PULSE_MIN_OPACITY)
         self.pulse.setEasingCurve(QEasingCurve.InOutSine)
-        self.spin = self._looping(0.0, 360.0, SPIN_MS)    # icon rotation, degrees
 
     def _looping(self, start, end, ms):
         """An endless animation from start to end in ms that repaints the badge."""
@@ -123,24 +134,28 @@ class RecIndicator(QWidget):
         self._present(*STYLES[status])
         if status == 'recording':
             self.pulse.start()
-        if status == 'transcribing':
-            self.spin.start()
         if status == 'error':
             self._hide_timer.start(ERROR_HIDE_MS)
 
     def show_notice(self, text, color, hide_ms=NOTICE_HIDE_MS, icon=None):
         """Flash a one-off message in the badge (what a correction paste just did).
 
-        Drawn as a coloured basic label: text and border in `color`.
+        Drawn as a solid coloured label (`ui <color> label`): `color` background, white text.
         """
         self._hide_timer.stop()
-        self._present(text, icon, color, color, color)
+        self._present(text, icon, WHITE, WHITE, color)
         self._hide_timer.start(hide_ms)
 
     # -- geometry ------------------------------------------------------------------------
 
     def _em(self):
         return QFontInfo(self.font()).pixelSize()
+
+    def corner_radius(self):
+        """The label's corner radius in logical px: 4 px at the 14 px rem, at the base font."""
+        base = QFont()
+        base.setPointSize(BASE_FONT_PT)
+        return ABSOLUTE_RADIUS_PX * QFontInfo(base).pixelSize() / SEMANTIC_REM_PX
 
     def _icon_px(self):
         return self._em()    # label.css: an icon inside a label is 1em
@@ -161,26 +176,31 @@ class RecIndicator(QWidget):
         em = self._em()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        # label.css: 1px border (basic label); drawn on the half-pixel so it stays crisp
-        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        radius = LABEL_RADIUS_EM * em
-        painter.setPen(QPen(_rgba(self._border_color), 1))
-        painter.setBrush(_rgba(PAGE_BACKGROUND))
-        painter.drawRoundedRect(rect, radius, radius)
+        # The label shape is all that is painted (solid labels have no border); outside its
+        # rounded corners the translucent window stays fully transparent.
+        radius = self.corner_radius()
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(_rgba(self._background))
+        painter.drawRoundedRect(QRectF(self.rect()), radius, radius)
         pad_v, pad_h = (round(e * em) for e in LABEL_PADDING_EM)
         x = pad_h
         if self._icon_name:
             size = self._icon_px()
-            pm = icons.pixmap(self._icon_name, size, _rgba(self._icon_color), self.devicePixelRatioF())
             painter.save()
             if self.pulse.state() == QAbstractAnimation.Running:
                 painter.setOpacity(self.pulse.currentValue())
-            # rotate about the icon's centre (the identity unless spinning)
-            centre_x, centre_y = x + size / 2, self.height() / 2
-            painter.translate(centre_x, centre_y)
-            if self.spin.state() == QAbstractAnimation.Running:
-                painter.rotate(self.spin.currentValue())
-            painter.drawPixmap(QRectF(-size / 2, -size / 2, size, size), pm, QRectF(pm.rect()))
+            painter.translate(x + size / 2, self.height() / 2)    # the icon's centre
+            if self._icon_name == DOT:
+                radius = DOT_EM * em / 2
+                painter.setPen(Qt.NoPen)
+                painter.setBrush(_rgba(self._icon_color))
+                painter.drawEllipse(QRectF(-radius, -radius, 2 * radius, 2 * radius))
+            elif self._icon_name == LOGO:
+                pm = icons.logo_pixmap(size, self.devicePixelRatioF())
+                painter.drawPixmap(QRectF(-size / 2, -size / 2, size, size), pm, QRectF(pm.rect()))
+            else:
+                pm = icons.pixmap(self._icon_name, size, _rgba(self._icon_color), self.devicePixelRatioF())
+                painter.drawPixmap(QRectF(-size / 2, -size / 2, size, size), pm, QRectF(pm.rect()))
             painter.restore()
             x += size + round(ICON_GAP_EM * em)
         painter.setPen(_rgba(self._text_color))
@@ -192,19 +212,18 @@ class RecIndicator(QWidget):
 
     def _stop_motion(self):
         self.pulse.stop()
-        self.spin.stop()
 
     def hideEvent(self, event):
         self._stop_motion()     # nothing keeps repainting a badge nobody can see
         super().hideEvent(event)
 
-    def _present(self, text, icon_name, icon_color, text_color, border_color):
+    def _present(self, text, icon_name, icon_color, text_color, background):
         self._stop_motion()
+        self._background = background
         self._text = text
         self._icon_name = icon_name
         self._icon_color = icon_color
         self._text_color = text_color
-        self._border_color = border_color
         self.resize(self.sizeHint())
         self.update()
         # The screen under the pointer is the one being looked at; primary may not be.

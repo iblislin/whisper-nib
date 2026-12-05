@@ -13,6 +13,7 @@ from unittest import mock
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 
+from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
@@ -29,8 +30,8 @@ class States(unittest.TestCase):
 
     def test_each_status_shows_its_text_and_phosphor_icon(self):
         expected = {
-            'recording': ('REC', 'record'),
-            'transcribing': ('轉寫中', 'circle-notch'),
+            'recording': ('REC', 'dot'),
+            'transcribing': ('轉寫中', 'logo'),
             'error': ('錯誤', 'warning-circle'),
         }
         for status, (text, icon_name) in expected.items():
@@ -101,13 +102,20 @@ class KeptBehaviour(unittest.TestCase):
 
 
 class Tokens(unittest.TestCase):
-    def test_the_only_colour_literal_is_the_fomantic_red_the_theme_lacks(self):
+    # user 2026-12-05: colours only from the Fomantic palette (no Material #d32f2f & co.)
+    FOMANTIC = {
+        '#DB2828', '#767676', '#2185D0', '#21BA45', '#F2711C',   # red grey blue green orange
+        '#E8E8E8', 'rgba(0, 0, 0, 0.6)',                         # the default label
+    }
+
+    def test_every_colour_literal_is_from_the_fomantic_palette(self):
         import re
         with open(rec_indicator.__file__, encoding='utf-8') as f:
             source = f.read()
         literals = re.findall(r"""['"](#[0-9A-Fa-f]{3,8}|rgba?\(\s*\d[^)]*\))['"]""", source)
-        self.assertEqual(literals, ['#DB2828'])
-        self.assertIn("RED = '#DB2828'", source)
+        self.assertIn('#DB2828', literals, 'control: the sweep finds literals')
+        self.assertLessEqual({lit.upper() if lit.startswith('#') else lit for lit in literals},
+                             self.FOMANTIC)
 
 
 class Sizes(unittest.TestCase):
@@ -128,6 +136,17 @@ class Sizes(unittest.TestCase):
         self.assertAlmostEqual(big.width() / small.width(), 2, delta=0.15)
         self.assertAlmostEqual(big.height() / small.height(), 2, delta=0.15)
 
+    def test_corner_radius_is_fomantics_4px_absolute_radius_scaled_to_the_base_font(self):
+        # site.variables: @absoluteBorderRadius 4px (at the 14 px rem); user 2026-12-05
+        from PySide6.QtGui import QFont, QFontInfo
+        from ui.theme import BASE_FONT_PT
+        base = QFont()
+        base.setPointSize(BASE_FONT_PT)
+        expected = 4 * QFontInfo(base).pixelSize() / 14
+        self.assertAlmostEqual(self.badge.corner_radius(), expected)
+        self.assertLess(self.badge.corner_radius(), 0.2 * QFontInfo(self.badge.font()).pixelSize(),
+                        'rem of the base font, not em of the doubled badge font')
+
     def test_the_icon_is_one_em_at_the_screens_pixel_ratio(self):
         # label.css: an icon in a label is 1em; icons.pixmap picks the weight from that x dpr
         from PySide6.QtGui import QFontInfo
@@ -135,12 +154,60 @@ class Sizes(unittest.TestCase):
         # offscreen is always 1.0, which a hard-coded 1.0 would match: pretend a 150 % screen
         with mock.patch.object(rec_indicator.icons, 'pixmap', side_effect=real) as spy, \
                 mock.patch.object(RecIndicator, 'devicePixelRatioF', return_value=1.5):
-            self.badge.updateStatus('recording')
+            self.badge.updateStatus('error')
             self.badge.grab()
         name, logical_px, _, dpr = spy.call_args.args
-        self.assertEqual(name, 'record')
+        self.assertEqual(name, 'warning-circle')
         self.assertEqual(logical_px, QFontInfo(self.badge.font()).pixelSize())
         self.assertEqual(dpr, 1.5)
+
+
+class NoWindowBackground(unittest.TestCase):
+    """User 2026-12-05: no white rectangle around the floating badge -- only the label shape."""
+
+    def test_outside_the_rounded_label_every_pixel_is_transparent(self):
+        from ui.theme import apply_theme
+        old_sheet, old_font = app.styleSheet(), app.font()
+        apply_theme(app)                      # the real app runs with the theme's stylesheet
+        self.addCleanup(app.setFont, old_font)
+        self.addCleanup(app.setStyleSheet, old_sheet)
+        badge = RecIndicator()
+        self.addCleanup(badge.deleteLater)
+        self.addCleanup(badge.hide)
+        self.assertTrue(badge.testAttribute(Qt.WA_TranslucentBackground))
+        for status in ('recording', 'transcribing', 'error'):
+            badge.updateStatus(status)
+            image = badge.grab().toImage()
+            w, h = image.width(), image.height()
+            corners = [image.pixelColor(x, y).alpha() for x, y in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1))]
+            self.assertEqual(corners, [0, 0, 0, 0], status)
+            self.assertEqual(image.pixelColor(w // 2, h // 2).alpha(), 255, f'control: {status} label is opaque')
+
+
+class Notice(unittest.TestCase):
+    def test_a_notice_is_a_solid_label_in_its_colour_with_white_text(self):
+        # no white basic label on the floating badge (user 2026-12-05); Fomantic green here
+        badge = RecIndicator()
+        self.addCleanup(badge.deleteLater)
+        self.addCleanup(badge.hide)
+        badge.show_notice('已取代 5 個字', '#21BA45', hide_ms=5000)
+        found = colours(badge)
+        self.assertEqual(found.most_common(1)[0][0], '#21ba45')
+        self.assertGreater(found['#ffffff'], 30)
+
+
+class LogoHiDpi(unittest.TestCase):
+    def test_the_logo_is_rendered_at_one_em_and_the_widgets_pixel_ratio(self):
+        from PySide6.QtGui import QFontInfo
+        badge = RecIndicator()
+        self.addCleanup(badge.deleteLater)
+        self.addCleanup(badge.hide)
+        real = rec_indicator.icons.logo_pixmap
+        with mock.patch.object(rec_indicator.icons, 'logo_pixmap', side_effect=real) as spy, \
+                mock.patch.object(RecIndicator, 'devicePixelRatioF', return_value=1.5):
+            badge.updateStatus('transcribing')
+            badge.grab()
+        self.assertEqual(spy.call_args.args, (QFontInfo(badge.font()).pixelSize(), 1.5))
 
 
 class Look(unittest.TestCase):
@@ -149,24 +216,49 @@ class Look(unittest.TestCase):
         self.addCleanup(self.badge.deleteLater)
         self.addCleanup(self.badge.hide)
 
-    def test_recording_draws_the_record_icon_in_fomantic_red(self):
-        # label.css 2.5.0: .ui.red.label / red colour #DB2828. The Thin ring is ~1 px wide,
-        # so count antialiased pixels of red hue rather than exact #DB2828.
+    def test_recording_is_a_solid_fomantic_red_label_with_white_text(self):
+        # label.css 2.5.0: .ui.red.label { background-color: #DB2828; color: #FFF } -- at least
+        # as noticeable as the old solid red badge (user, 2026-12-05)
         self.badge.updateStatus('recording')
-        self.assertGreater(reddish(self.badge, 0, 0.4), 30)      # the icon, left of the text
-        self.assertEqual(reddish(self.badge, 0.5, 1), 0)         # the label itself is not red
+        found = colours(self.badge)
+        self.assertEqual(found.most_common(1)[0][0], '#db2828')
+        image = self.badge.grab().toImage()
+        self.assertEqual(image.pixelColor(image.width() // 2, 3).name(), '#db2828')  # background
+        self.assertGreater(found['#ffffff'], 30)                                  # white text
         self.badge.updateStatus('transcribing')
         self.assertEqual(reddish(self.badge), 0, 'control: only recording is red')
 
-    def test_error_is_a_red_basic_label_text_and_border_red(self):
-        # label.css: .ui.red.basic.label { background: #FFF; color: #DB2828; border-color: #DB2828 }
-        self.badge.updateStatus('error')
-        self.assertGreater(reddish(self.badge, 0.5, 1), 30)      # the text
-        image = self.badge.grab().toImage()
-        mid = image.pixelColor(image.width() // 2, 0)             # the top border
-        self.assertGreater(mid.red() - mid.green(), 60, mid.name())
-        self.badge.updateStatus('recording')
-        self.assertEqual(reddish(self.badge, 0.5, 1), 0, 'control: recording text is not red')
+    def test_recording_shows_a_painted_filled_white_dot(self):
+        from PySide6.QtGui import QFontInfo
+        with mock.patch.object(rec_indicator.icons, 'pixmap') as svg:
+            self.badge.updateStatus('recording')
+            self.badge.pulse.stop()                       # full opacity
+            image = self.badge.grab().toImage()
+        svg.assert_not_called()                           # drawn, not an SVG icon
+        self.assertEqual(self.badge.icon_name(), 'dot')
+        em = QFontInfo(self.badge.font()).pixelSize()
+        centre_x = round(rec_indicator.LABEL_PADDING_EM[1] * em + em / 2)
+        self.assertEqual(image.pixelColor(centre_x, image.height() // 2).name(), '#ffffff')
+
+    def test_transcribing_is_a_default_label_with_the_logo(self):
+        # user 2026-12-05: our new logo instead of the spinner, on Fomantic's default label:
+        # label.css .ui.label { background-color: #E8E8E8; color: rgba(0, 0, 0, .6) }
+        self.badge.updateStatus('transcribing')
+        self.assertEqual(self.badge.icon_name(), 'logo')
+        found = colours(self.badge)
+        self.assertEqual(found.most_common(1)[0][0], '#e8e8e8')   # the label
+        self.assertGreater(found['#2185d0'], 100)                 # the logo's PRIMARY square
+        self.assertGreater(found['#5d5d5d'], 30)    # text: 60 % black over #E8E8E8 = 0.4 x 232
+
+    def test_error_is_a_solid_red_label_with_a_white_warning_circle(self):
+        # user 2026-12-05: solid `ui red label` (not basic) on the floating badge
+        with mock.patch.object(rec_indicator.icons, 'pixmap', side_effect=rec_indicator.icons.pixmap) as svg:
+            self.badge.updateStatus('error')
+            found = colours(self.badge)
+        self.assertEqual(found.most_common(1)[0][0], '#db2828')
+        self.assertGreater(found['#ffffff'], 30)
+        name, _, color, _ = svg.call_args.args
+        self.assertEqual((name, color.name()), ('warning-circle', '#ffffff'))
 
 
 class Motion(unittest.TestCase):
@@ -189,31 +281,29 @@ class Motion(unittest.TestCase):
         self.assertNotEqual(self.at(pulse, 0), self.at(pulse, 0.5))
         self.assertEqual(self.at(pulse, 0), self.at(pulse, 1.0 - 1e-9))   # a smooth loop
 
-    def test_transcribing_spins_the_notch(self):
-        from PySide6.QtCore import QAbstractAnimation
+    def test_transcribing_holds_still(self):
+        # user 2026-12-05: the logo replaces the spinner; no spinning
+        from PySide6.QtCore import QAbstractAnimation, QObject, QVariantAnimation
         self.badge.updateStatus('transcribing')
-        spin = self.badge.spin
-        self.assertEqual(spin.state(), QAbstractAnimation.Running)
-        self.assertEqual(spin.loopCount(), -1)
-        self.assertEqual(spin.duration(), 2000)    # icon.css: i.loading.icon 2s linear infinite
-        self.assertNotEqual(self.at(spin, 0), self.at(spin, 0.25))
+        running = [a for a in self.badge.findChildren(QVariantAnimation)
+                   if a.state() == QAbstractAnimation.Running]
+        self.assertEqual(running, [])
+        self.assertIsInstance(self.badge.pulse, QObject, 'control: the badge has animations')
 
-    def test_only_the_current_status_animates_and_hiding_stops_both(self):
+    def test_only_recording_pulses_and_hiding_stops_it(self):
         from PySide6.QtCore import QAbstractAnimation
-        running = lambda: (self.badge.pulse.state() == QAbstractAnimation.Running,  # noqa: E731
-                           self.badge.spin.state() == QAbstractAnimation.Running)
+        running = lambda: self.badge.pulse.state() == QAbstractAnimation.Running  # noqa: E731
         self.badge.updateStatus('recording')
-        self.badge.updateStatus('transcribing')
-        self.assertEqual(running(), (False, True))
+        self.assertTrue(running())
         self.badge.updateStatus('error')
-        self.assertEqual(running(), (False, False))
+        self.assertFalse(running())
         self.badge.updateStatus('recording')
         self.badge.updateStatus('idle')
         self.assertFalse(self.badge.isVisible())
-        self.assertEqual(running(), (False, False))
-        self.badge.updateStatus('transcribing')
+        self.assertFalse(running())
+        self.badge.updateStatus('recording')
         self.badge.hide()                     # e.g. the error/notice hide timer
-        self.assertEqual(running(), (False, False))
+        self.assertFalse(running())
 
 
 if __name__ == '__main__':

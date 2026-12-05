@@ -35,9 +35,9 @@ class WeightByPhysicalSize(unittest.TestCase):
 class SvgPath(unittest.TestCase):
     def test_regular_and_thin_follow_phosphor_file_names(self):
         # @phosphor-icons/core names: regular/<name>.svg, thin/<name>-thin.svg
-        self.assertEqual(os.path.basename(icons.svg_path('record', 'regular')), 'record.svg')
-        self.assertEqual(os.path.basename(icons.svg_path('record', 'thin')), 'record-thin.svg')
-        self.assertTrue(os.path.isfile(icons.svg_path('record', 'thin')))
+        self.assertEqual(os.path.basename(icons.svg_path('warning-circle', 'regular')), 'warning-circle.svg')
+        self.assertEqual(os.path.basename(icons.svg_path('warning-circle', 'thin')), 'warning-circle-thin.svg')
+        self.assertTrue(os.path.isfile(icons.svg_path('warning-circle', 'thin')))
 
 
 def render_file(file_name, physical_px):
@@ -62,16 +62,16 @@ def icon_image(ic, logical_px, dpr):
 
 class IconRendering(unittest.TestCase):
     def test_dpr_1_draws_regular_and_dpr_1_5_draws_thin(self):
-        _, at_100 = icon_image(icons.icon('record', 16, dpr=1.0), 16, 1.0)
-        _, at_150 = icon_image(icons.icon('record', 16, dpr=1.5), 16, 1.5)
-        self.assertEqual(at_100, render_file('record.svg', 16))
-        self.assertEqual(at_150, render_file('record-thin.svg', 24))
-        self.assertNotEqual(at_150, render_file('record.svg', 24))
+        _, at_100 = icon_image(icons.icon('warning-circle', 16, dpr=1.0), 16, 1.0)
+        _, at_150 = icon_image(icons.icon('warning-circle', 16, dpr=1.5), 16, 1.5)
+        self.assertEqual(at_100, render_file('warning-circle.svg', 16))
+        self.assertEqual(at_150, render_file('warning-circle-thin.svg', 24))
+        self.assertNotEqual(at_150, render_file('warning-circle.svg', 24))
 
     def test_color_recolours_every_drawn_pixel(self):
         from PySide6.QtGui import QColor
         # 64 px: Thin strokes are 2 px there, so some pixels are fully covered
-        _, image = icon_image(icons.icon('record', 64, color='#DB2828', dpr=1.0), 64, 1.0)
+        _, image = icon_image(icons.icon('warning-circle', 64, color='#DB2828', dpr=1.0), 64, 1.0)
         inked = [image.pixelColor(x, y) for x in range(64) for y in range(64)
                  if image.pixelColor(x, y).alpha() == 255]
         self.assertGreater(len(inked), 20, 'control: the icon drew solid pixels')
@@ -80,7 +80,7 @@ class IconRendering(unittest.TestCase):
     def test_a_translucent_qcolor_keeps_its_alpha(self):
         # theme tokens such as TEXT are rgba(0, 0, 0, 0.87); callers pass them as QColor
         from PySide6.QtGui import QColor
-        _, image = icon_image(icons.icon('record', 64, color=QColor(0, 0, 0, 153), dpr=1.0), 64, 1.0)
+        _, image = icon_image(icons.icon('warning-circle', 64, color=QColor(0, 0, 0, 153), dpr=1.0), 64, 1.0)
         alphas = {image.pixelColor(x, y).alpha() for x in range(64) for y in range(64)}
         self.assertEqual(max(alphas), 153)
 
@@ -88,9 +88,24 @@ class IconRendering(unittest.TestCase):
         from unittest import mock
         from PySide6.QtGui import QGuiApplication
         with mock.patch.object(QGuiApplication, 'devicePixelRatio', return_value=1.5):
-            pm, image = icon_image(icons.icon('record', 16), 16, 1.5)
+            pm, image = icon_image(icons.icon('warning-circle', 16), 16, 1.5)
         self.assertEqual(pm.devicePixelRatio(), 1.5)
-        self.assertEqual(image, render_file('record-thin.svg', 24))
+        self.assertEqual(image, render_file('warning-circle-thin.svg', 24))
+
+
+class Logo(unittest.TestCase):
+    def test_logo_pixmap_renders_logo_small_at_the_device_pixel_ratio(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QImage, QPainter
+        from PySide6.QtSvg import QSvgRenderer
+        pm = icons.logo_pixmap(20, dpr=1.5)
+        self.assertEqual((pm.width(), pm.devicePixelRatio()), (30, 1.5))
+        expected = QImage(30, 30, QImage.Format_ARGB32_Premultiplied)
+        expected.fill(Qt.transparent)
+        painter = QPainter(expected)
+        QSvgRenderer(os.path.join(icons.app_paths.bundle_dir(), 'assets', 'logo', 'logo-small.svg')).render(painter)
+        painter.end()
+        self.assertEqual(pm.toImage().convertToFormat(QImage.Format_ARGB32_Premultiplied), expected)
 
 
 class WithoutQtSvg(unittest.TestCase):
@@ -101,8 +116,8 @@ class WithoutQtSvg(unittest.TestCase):
         with mock.patch.object(icons, '_warned_no_qtsvg', False), \
                 mock.patch.dict(sys.modules, {'PySide6.QtSvg': None}), \
                 self.assertLogs('icons', level='WARNING') as logs:
-            ic = icons.icon('record', 16, dpr=1.0)
-            pm = icons.pixmap('record', 16, dpr=1.0)
+            ic = icons.icon('warning-circle', 16, dpr=1.0)
+            pm = icons.pixmap('warning-circle', 16, dpr=1.0)
         self.assertTrue(ic.isNull())
         self.assertTrue(pm.isNull())
         self.assertIn('QtSvg', logs.output[0])
