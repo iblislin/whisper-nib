@@ -1,0 +1,64 @@
+# 0.2.0-rc.5 plan
+
+Status: list closed by the user 2026-12-06 (feedback while testing rc.4). Binding rules:
+`.claude/rules/ui-design.md`. Every item below is decided; implement, do not redesign.
+
+## Audits first (they find work for the rest)
+1. **Rule-conformance test**: walk every settings field under fake win32 AND linux
+   `Environment`s; assert widget kind per the rules table using the EFFECTIVE (platform /
+   requires-filtered) option count (bool → toggle, < 4 → button group, ≥ 4 → dropdown, unit →
+   labeled input, path → PathField, lists → chips), font = base size, tokens only. Fix every hit.
+2. **Semantic gap inventory** `docs/semantic-gap.md`: every UI element (live widget-tree walk
+   per window/state + source scan) → Fomantic component/variation → status (verified by the
+   fomantic-qt harness / approximately styled / plain Qt) incl. hover/active/focus/disabled/
+   loading states. Fix the plain-Qt and missing-state items found in the app.
+3. **Live-apply audit**: per-field metadata `apply: live | reload_backend | restart` in the
+   pydantic models (a test fails if a field lacks it; `live` fields get a no-restart test);
+   save handler dispatches by it; restart-only fields show 「需要重新啟動」.
+
+## Main window
+4. Bottom action bar: Fomantic `ui buttons`, right-aligned 「套用」 (grey, stays open) +
+   「確定」 (PRIMARY, Enter default, closes); 「還原成已儲存的設定」 basic button on the left; no
+   Cancel (title-bar X). After Apply/OK with a changed `restart` field: Message + 「立即重新啟動」.
+   X after Apply: applied changes stay; only edits after the last Apply are dirty → modal
+   「有尚未套用的修改」: 套用並關閉 (primary) / 放棄修改 / 繼續編輯.
+5. **Embedded correction view**: extract `CorrectionPanel` from `correction_popup.py`; embed it
+   as a section of the main window with a button opening the floating popup; Win+Q still opens
+   the popup; one shared history/label/draft state (live sync).
+6. Diagnostics as a Fomantic `ui compact celled striped selectable table` (名稱 | 值 | 來源),
+   wrapped values, no sideways scroll.
+
+## Settings
+7. Post processing order: input_method FIRST (button group where ≤ 3 effective options) →
+   dividing-header section 「文字調整」 (all boolean toggles) → replacements → dividing-header
+   section 「OpenCC 繁簡轉換」 (opencc_keep, then opencc_config). Generic `section` metadata on
+   model fields renders `ui dividing header`s.
+8. recording_mode as a button group (4 options allowed when labels fit one row at the minimum
+   width in both languages; else dropdown — update the rules table) + a one-line description of
+   the selected mode under it.
+9. Replacements pair table at the base font (test the font size).
+10. Status: delete the upstream StatusWindow (`src/ui/status_window.py`, its wiring) and
+    `hide_status_window` + `recording_indicator`; new bool `status_indicator` (default True,
+    label 「顯示狀態視窗」 / "Show status window", tooltip: the floating label shows 錄音中／轉寫中／
+    錯誤; the tray icon changes either way); load-time migration: explicit old
+    recording_indicator wins, else not hide_status_window, else default; old keys dropped.
+11. Updates tab: version + channel, 「檢查更新」 with result Message, 「下載並更新」 → the existing
+    Progress-in-Modal flow; 關於's button jumps here; tray item kept.
+
+## Recording
+12. Continuous mode without gaps: record the next segment while the previous one is
+    transcribed (producer/consumer; no speech lost). Cross-segment context (previous text as
+    prompt) only behind a setting defaulting OFF until measured on r3.2.
+
+## Logo
+13. Render mocks (no app change until the user picks): Thin glyph enlarged in the square for
+    all ICO sizes ≥ 24 px (16/20 heavier), and the engraved (letterpress) Thin glyph on
+    (a) #e8e8e8 grey and (b) a pale Fomantic palette colour, at 16/24/32/48/256 on light and
+    dark taskbars → `scratchpad/rc5-logo/`; apply only the variant the user chooses.
+
+## Licence (issue #2)
+14. Rewrite clean-room where rc.5 already rewrites the code (status_window.py removal; main.py
+    and settings_window.py parts touched); update docs/provenance.md and tick issue #2.
+
+## Release
+Full suite + screenshots per item; tag `win-v0.2.0-rc.5` (pre-release, beta channel).
