@@ -92,5 +92,74 @@ class PhosphorSources(unittest.TestCase):
             self.assertIn(file_name[:-4].removesuffix('-thin'), names, file_name)
 
 
+LOGO = os.path.join(ASSETS, 'logo')
+ICO_SIZES = (16, 20, 24, 32, 48, 64, 128, 256)
+
+
+def ico_entries(path):
+    """{size: QImage} for every entry of an .ico, read through Qt's ico plugin."""
+    from PySide6.QtGui import QImageReader
+    reader = QImageReader(path)
+    count = reader.imageCount()
+    entries = {}
+    for i in range(count):
+        reader.jumpToImage(i)
+        image = reader.read()
+        assert not image.isNull(), (path, i, reader.errorString())
+        entries[image.width()] = image.convertToFormat(QImage.Format_ARGB32)
+    return entries
+
+
+class Logo(unittest.TestCase):
+    def test_ww_logo_png_is_256_px(self):
+        self.assertEqual(load(os.path.join(ASSETS, 'ww-logo.png')).size().toTuple(), (256, 256))
+
+    def test_ico_holds_every_size_from_16_to_256(self):
+        entries = ico_entries(os.path.join(ASSETS, 'ww-logo.ico'))
+        self.assertEqual(sorted(entries), list(ICO_SIZES))
+        for px, image in entries.items():
+            self.assertEqual(image.height(), px)
+
+    def test_small_entries_come_from_the_small_artwork_and_large_ones_from_the_large(self):
+        entries = ico_entries(os.path.join(ASSETS, 'ww-logo.ico'))
+        self.assertTrue(entries, 'control: the ico was read')
+        for px, image in entries.items():
+            to_small = alpha_distance_rgb(image, render(os.path.join(LOGO, 'logo-small.svg'), px))
+            to_large = alpha_distance_rgb(image, render(os.path.join(LOGO, 'logo.svg'), px))
+            if px <= 32:
+                self.assertLess(to_small, to_large, px)
+            else:
+                self.assertLess(to_large, to_small, px)
+
+
+def alpha_distance_rgb(a, b):
+    """Mean absolute difference of the white glyph (red channel on the blue square)."""
+    assert a.size() == b.size(), (a.size(), b.size())
+    w, h = a.width(), a.height()
+    return sum(abs(a.pixelColor(x, y).red() - b.pixelColor(x, y).red())
+               for x in range(w) for y in range(h)) / (w * h)
+
+
+class LogoSources(unittest.TestCase):
+    def read(self, name):
+        with open(os.path.join(LOGO, name), encoding='utf-8') as f:
+            return f.read()
+
+    def test_artwork_is_paths_only_on_the_primary_blue(self):
+        import xml.etree.ElementTree as ET
+        from semantic_qt.tokens import PRIMARY
+        for name in ('logo.svg', 'logo-small.svg'):
+            root = ET.fromstring(self.read(name))
+            tags = {el.tag.split('}')[-1] for el in root.iter()}
+            self.assertEqual(tags, {'svg', 'g', 'path'}, name)   # no text, no font, no image
+            background = next(el for el in root.iter() if el.get('id') == 'background')
+            self.assertEqual(background.get('fill').upper(), PRIMARY.upper(), name)
+
+    def test_licence_notice_names_the_author_and_apache_2_0(self):
+        notice = self.read('LICENSE')
+        self.assertIn('Copyright 2026 Iblis Lin', notice)
+        self.assertIn('Apache License, Version 2.0', notice)
+
+
 if __name__ == '__main__':
     unittest.main()
