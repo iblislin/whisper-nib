@@ -94,6 +94,12 @@ value — translating them is i18n, deferred by the user.
 
 ## Rows of label + value (forms, tables, lists)
 
+- **Tabular data is a Fomantic `ui table`** (decided 2026-12-06): `compact celled striped
+  selectable` — a header row, zebra striping, and the `selectable` hover highlight
+  (rgba(0,0,0,.05), table.css) on the WHOLE row so the eye can follow it across columns. Never
+  key/value lines of plain text (the rc.4 diagnostics page did that). Long values wrap inside
+  their cell (or elide with the full value in a tooltip) — no sideways scrolling of the page.
+  Applies to diagnostics, the about/third-party list, the replacements table and any future list.
 - When several rows sit together and the label is far from its value (e.g. the settings tabs:
   label on the left, input on the right), **highlight the whole row on hover** so the eye can
   follow it across — Semantic UI's *selectable* table row: background `rgba(0,0,0,.05)` on hover
