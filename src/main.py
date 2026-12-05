@@ -39,9 +39,9 @@ if os.name == 'nt':
     except ImportError:
         pass
 from PySide6.QtCore import QObject, QProcess, QTimer, QUrl, Signal
-from PySide6.QtGui import QAction, QDesktopServices, QIcon
+from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtNetwork import QLocalServer
-from PySide6.QtWidgets import QApplication, QSystemTrayIcon, QMenu
+from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 
 from correction_ipc import ipc_name
 from correction_paste import paste_correction
@@ -54,6 +54,9 @@ from ui.correction_popup import CorrectionPopup
 from ui import theme
 from ui.theme import apply_theme
 from transcription import create_local_model
+# The tray's texts moved to src/tray.py; they stay importable from here.
+from tray import (  # noqa: F401
+    CORRECT_LABEL, EXIT_LABEL, OPEN_LOGS_LABEL, SETTINGS_LABEL, TRAY_STATES, Tray, tray_tooltip)
 from input_simulation import InputSimulator
 from utils import ConfigManager
 import app_paths
@@ -63,7 +66,6 @@ from i18n import QT_TRANSLATE_NOOP, translate
 
 # English source texts (context 'main'), translated where they are shown.
 TRAY_HINT_TITLE = 'WhisperWriter'
-OPEN_LOGS_LABEL = QT_TRANSLATE_NOOP('main', 'Open log folder')
 TRAY_HINT_MESSAGE = QT_TRANSLATE_NOOP(
     'main', 'WhisperWriter is still running in the tray; choose Exit in the tray menu to quit')
 # A launch with a config file starts in the tray (rc.4 wave E); this says so, once.
@@ -71,27 +73,11 @@ LAUNCH_HINT_MESSAGE = QT_TRANSLATE_NOOP(
     'main', 'WhisperWriter is running in the tray: press the recording hotkey to dictate. '
             'Double-click the tray icon or choose "Settings" to open the window; choose Exit to '
             'quit.')
-SETTINGS_LABEL = QT_TRANSLATE_NOOP('main', 'Settings')
-EXIT_LABEL = QT_TRANSLATE_NOOP('main', 'Exit')
-CORRECT_LABEL = QT_TRANSLATE_NOOP('main', 'Correct recent dictation…')
 NO_UPDATER_REASON = 'not a frozen build'
-# The tray tooltip's state words (the status names ResultThread emits, plus paused).
-TRAY_STATES = {
-    'idle': QT_TRANSLATE_NOOP('main', 'idle'),
-    'paused': QT_TRANSLATE_NOOP('main', 'paused'),
-    'recording': QT_TRANSLATE_NOOP('main', 'recording'),
-    'transcribing': QT_TRANSLATE_NOOP('main', 'transcribing'),
-    'error': QT_TRANSLATE_NOOP('main', 'error'),
-}
 
 
 def tr(text):
     return translate('main', text)
-
-
-def tray_tooltip(state):
-    """'WhisperWriter — <state>' with the state word in the interface language."""
-    return f'WhisperWriter — {tr(TRAY_STATES.get(state, state))}'
 
 
 def keep_running_without_windows(app):
@@ -453,66 +439,22 @@ class WhisperWriterApp(QObject):
                 self.rec_indicator.show_notice(message, theme.ORANGE, icon='copy')
 
     def create_tray_icon(self):
-        """
-        Create the system tray icon and its context menu.
-        """
-        # The tray icon doubles as the status indicator, so it still reports what the app is
-        # doing when hide_status_window is enabled. These three assets already existed and map
-        # exactly onto the three states ResultThread.statusSignal emits.
-        self.tray_icons = {
-            'idle': QIcon(os.path.join('assets', 'ww-logo.png')),
-            'recording': QIcon(os.path.join('assets', 'microphone.png')),
-            'transcribing': QIcon(os.path.join('assets', 'pencil.png')),
-        }
-        self.tray_icon = QSystemTrayIcon(self.tray_icons['idle'], self.app)
-        self.tray_icon.setToolTip(tray_tooltip('idle'))
-
-        tray_menu = QMenu()
-
-        # rc.4: the one window (settings + status + 關於 + 診斷) replaces the main window
-        # and its separate 'Open Settings' item.
-        settings_action = QAction(tr(SETTINGS_LABEL), self.app)
-        settings_action.triggered.connect(self.show_window)
-        tray_menu.addAction(settings_action)
-
-        correct_action = QAction(tr(CORRECT_LABEL), self.app)
-        correct_action.triggered.connect(self.open_correction_popup_from_tray)
-        tray_menu.addAction(correct_action)
-
-        # (rc.4: freeing Win+Q moved to Settings → Correction popup.)
-        open_logs_action = QAction(tr(OPEN_LOGS_LABEL), self.app)
-        open_logs_action.setToolTip(app_paths.log_dir())
-        open_logs_action.triggered.connect(self.open_log_folder)
-        tray_menu.addAction(open_logs_action)
-
-        if getattr(self, 'update_controller', None) is not None:
-            self.update_controller.add_actions(tray_menu, self.app)
-
-        exit_action = QAction(tr(EXIT_LABEL), self.app)
-        exit_action.triggered.connect(self.exit_app)
-        tray_menu.addAction(exit_action)
-
-        self.tray_icon.setContextMenu(tray_menu)
-        self.tray_icon.activated.connect(self.on_tray_activated)
-        self.tray_icon.show()
+        """Create the tray icon and its menu (src/tray.py); keep what other code reads."""
+        update_controller = getattr(self, 'update_controller', None)
+        self.tray = Tray(
+            self.app, on_open_window=self.show_window,
+            on_correct=self.open_correction_popup_from_tray,
+            on_open_logs=self.open_log_folder, on_exit=self.exit_app,
+            add_update_actions=(None if update_controller is None else
+                                lambda menu: update_controller.add_actions(menu, self.app)),
+            log_dir_text=app_paths.log_dir())
+        self.tray_icon = self.tray.icon
+        self.tray_icons = self.tray.icons
+        self.tray.show()
 
     def update_tray_status(self, status):
-        """
-        Reflect the recording/transcription state in the tray icon and its tooltip.
-
-        The icon is the glanceable part -- microphone while recording, pencil while
-        transcribing, logo otherwise -- and the tooltip carries the wording for a hover.
-
-        Note the completion beep is NOT a substitute for this: it needs an audio sink, and it
-        only fires once the text has been inserted, so it says nothing about whether recording
-        actually started.
-
-        Runs on the main thread: statusSignal is emitted from ResultThread, so Qt delivers this
-        through a queued connection, which is what makes the GUI calls below safe.
-        """
-        self.tray_icon.setIcon(self.tray_icons.get(status, self.tray_icons['idle']))
-        label = status if status in ('recording', 'transcribing', 'error') else 'idle'
-        self.tray_icon.setToolTip(tray_tooltip(label))
+        """Show the recording / transcription state in the tray icon and its tooltip."""
+        self.tray.set_status(status)
 
     def cleanup(self):
         if getattr(self, 'ipc_server', None):

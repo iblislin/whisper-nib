@@ -26,6 +26,11 @@ from logical size x devicePixelRatio and renders the SVG at that ratio; new code
 | `x-circle` | correction popup list: excluded (red) |
 | `question` | correction popup list: weak label (grey) |
 | `x` | close button of a frameless window (status window; `src/ui/window_base.py`) |
+| `gear-six` | tray menu: 設定 (opens the window) |
+| `folder-open` | tray menu: 開啟記錄資料夾 |
+| `download-simple` | tray menu: 下載並更新 (shown once an update is found) |
+| `power` | tray menu: 結束 |
+| `pencil-simple` / `arrows-clockwise` (again) | tray menu: 修正最近的口述… / 檢查更新 |
 | `play` / `pause` (again) | app window status header: 「繼續」 / 「暫停」 |
 
 (The indicator's Transcribing icon is the app logo's glyph from `assets/logo/logo.svg`,

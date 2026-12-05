@@ -60,6 +60,20 @@ def pixmap(name, logical_px, color=None, dpr=None):
     return _render(svg_path(name, weight_for(logical_px, dpr)), logical_px, color, dpr)
 
 
+def menu_icon(name, menu):
+    """The Phosphor icon `name` for an item of `menu`, in the menu text colour.
+
+    Sized like the style's own menu icons (PM_SmallIconSize, 16 logical px, so 20 at most in
+    practice), which is what a QMenu asks for; the weight then follows the physical size like
+    every other icon (Regular at 100 % scaling).
+    """
+    from PySide6.QtWidgets import QStyle
+    from semantic_qt import tokens
+    from semantic_qt.form import qcolor
+    side = max(1, menu.style().pixelMetric(QStyle.PM_SmallIconSize, None, menu))
+    return icon(name, side, qcolor(tokens.TEXT))
+
+
 def _logo_glyph_svg():
     """assets/logo/logo.svg without its blue `background` path: the white Thin glyph alone."""
     import re

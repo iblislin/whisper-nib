@@ -89,7 +89,9 @@ class Headers(unittest.TestCase):
                     'start-whisperwriter.ps1', 'tools/gpu-train/launch_r4.sh', 'bin/whisper-correct',
                     # rc.4 wave E: written from scratch in place of upstream's windows
                     'src/ui/window_base.py', 'src/ui/app_window.py', 'src/app_info.py',
-                    'src/diagnostics.py', 'packaging/windows/notices.py'):
+                    'src/diagnostics.py', 'packaging/windows/notices.py',
+                    # rc.5 item 15: the tray menu, rewritten clean-room out of main.py
+                    'src/tray.py'):
             with open(os.path.join(REPO, rel), encoding='utf-8') as f:
                 self.assertEqual(header_lines(f.read()), HEADER, rel)
 

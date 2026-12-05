@@ -13,6 +13,7 @@ import threading
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QAction
 
+import icons
 import updater
 from i18n import QT_TRANSLATE_NOOP, translate
 from semantic_qt import Modal, Progress
@@ -108,13 +109,13 @@ class UpdateController(QObject):
     # -- tray menu ---------------------------------------------------------------------------
 
     def add_actions(self, menu, parent):
-        self.check_action = QAction(tr(CHECK_LABEL), parent)
+        self.check_action = QAction(icons.menu_icon('arrows-clockwise', menu), tr(CHECK_LABEL), parent)
         self.check_action.triggered.connect(lambda: self.check(manual=True))
         if self.updater is None:
             self.check_action.setEnabled(False)
             self.check_action.setToolTip(self._cannot_update())
         menu.addAction(self.check_action)
-        self.update_action = QAction('', parent)
+        self.update_action = QAction(icons.menu_icon('download-simple', menu), '', parent)
         self.update_action.setVisible(False)
         self.update_action.triggered.connect(self.start_update)
         menu.addAction(self.update_action)

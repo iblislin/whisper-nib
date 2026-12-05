@@ -1,0 +1,115 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+The system tray icon and its context menu.
+
+Written clean-room in rc.5 from a description of the behaviour (the rc.5 item 15 spec), not
+from the code it replaces in main.py. `Tray` owns one QSystemTrayIcon whose picture follows the
+recording state, a double click that opens the window, and a menu of callbacks supplied by the
+application. Every menu item has a Phosphor icon (`icons.menu_icon`); the menu is a plain QMenu,
+so the application's theme styles it like every other menu.
+"""
+import os
+
+from PySide6.QtGui import QAction, QIcon
+from PySide6.QtWidgets import QMenu, QSystemTrayIcon
+from PySide6.QtCore import QObject
+
+import app_paths
+import icons
+from i18n import QT_TRANSLATE_NOOP, translate
+
+# English source texts (context 'main', where they were before the tray moved out of it).
+OPEN_LOGS_LABEL = QT_TRANSLATE_NOOP('main', 'Open log folder')
+SETTINGS_LABEL = QT_TRANSLATE_NOOP('main', 'Settings')
+EXIT_LABEL = QT_TRANSLATE_NOOP('main', 'Exit')
+CORRECT_LABEL = QT_TRANSLATE_NOOP('main', 'Correct recent dictation…')
+# The tooltip's state words (the status names ResultThread emits, plus paused).
+TRAY_STATES = {
+    'idle': QT_TRANSLATE_NOOP('main', 'idle'),
+    'paused': QT_TRANSLATE_NOOP('main', 'paused'),
+    'recording': QT_TRANSLATE_NOOP('main', 'recording'),
+    'transcribing': QT_TRANSLATE_NOOP('main', 'transcribing'),
+    'error': QT_TRANSLATE_NOOP('main', 'error'),
+}
+# Statuses that have a tooltip word of their own; any other status reads as idle.
+TOOLTIP_STATUSES = ('recording', 'transcribing', 'error')
+MESSAGE_MS = 10000
+
+
+def tr(text):
+    return translate('main', text)
+
+
+def tray_tooltip(state):
+    """'WhisperWriter — <state>' with the state word in the interface language."""
+    return f'WhisperWriter — {tr(TRAY_STATES.get(state, state))}'
+
+
+def _asset(name):
+    return os.path.join(app_paths.bundle_dir(), 'assets', name)
+
+
+def logo_icon():
+    """The app logo: the .ico, which carries artwork per size, else the 256 px PNG."""
+    ico = QIcon(_asset('ww-logo.ico'))
+    if ico.availableSizes():
+        return ico
+    return QIcon(_asset('ww-logo.png'))
+
+
+class Tray(QObject):
+    """The tray icon, its menu and its status pictures.
+
+    Callbacks take no arguments. `add_update_actions(menu)`, if given, appends the update
+    controller's items to the menu. `log_dir_text` is shown as the log item's tooltip.
+    """
+
+    def __init__(self, app, *, on_open_window, on_correct, on_open_logs, on_exit,
+                 add_update_actions=None, log_dir_text=''):
+        super().__init__(app)
+        self._on_open_window = on_open_window
+        self.icons = {
+            'idle': logo_icon(),
+            'recording': QIcon(_asset('microphone.png')),
+            'transcribing': QIcon(_asset('pencil.png')),
+        }
+        self.icon = QSystemTrayIcon(self.icons['idle'], app)
+        self.icon.setToolTip(tray_tooltip('idle'))
+        self.icon.activated.connect(self._activated)
+
+        self.menu = QMenu()
+        self._add_item(SETTINGS_LABEL, 'gear-six', on_open_window, app)
+        self._add_item(CORRECT_LABEL, 'pencil-simple', on_correct, app)
+        logs = self._add_item(OPEN_LOGS_LABEL, 'folder-open', on_open_logs, app)
+        if log_dir_text:
+            logs.setToolTip(log_dir_text)
+        if add_update_actions is not None:
+            add_update_actions(self.menu)
+        self._add_item(EXIT_LABEL, 'power', on_exit, app)
+        self.icon.setContextMenu(self.menu)
+
+    def _add_item(self, label, icon_name, callback, parent):
+        action = QAction(icons.menu_icon(icon_name, self.menu), tr(label), parent)
+        action.triggered.connect(lambda checked=False: callback())
+        self.menu.addAction(action)
+        return action
+
+    def _activated(self, reason):
+        if reason == QSystemTrayIcon.DoubleClick:
+            self._on_open_window()
+
+    def show(self):
+        self.icon.show()
+
+    def set_status(self, status):
+        """Picture and tooltip for a status; anything but recording / transcribing is idle."""
+        self.icon.setIcon(self.icons.get(status, self.icons['idle']))
+        self.icon.setToolTip(tray_tooltip(status if status in TOOLTIP_STATUSES else 'idle'))
+
+    def set_tooltip(self, text):
+        self.icon.setToolTip(text)
+
+    def show_message(self, title, message):
+        if QSystemTrayIcon.supportsMessages():
+            self.icon.showMessage(title, message, QSystemTrayIcon.Information, MESSAGE_MS)

@@ -1,0 +1,258 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+rc.5 item 15: the tray icon and its menu live in src/tray.py (written clean-room from the
+behaviour spec), every menu item carries a Phosphor icon, and main.py only delegates.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_tray
+"""
+import ast
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+
+from PySide6.QtGui import QIcon  # noqa: E402
+from PySide6.QtWidgets import QApplication, QStyle, QSystemTrayIcon  # noqa: E402
+
+APP = QApplication.instance() or QApplication(sys.argv)
+
+import i18n  # noqa: E402
+import tray  # noqa: E402
+
+ASSETS = os.path.join(REPO, 'assets')
+SETTINGS, CORRECT, LOGS, EXIT = '設定', '修正最近的口述…', '開啟記錄資料夾', '結束'
+CHECK, DOWNLOAD = '檢查更新', ''     # the download item has no text until an update is found
+
+
+def same_picture(a, b, side=32):
+    return a.pixmap(side, side).toImage() == b.pixmap(side, side).toImage()
+
+
+class TrayCase(unittest.TestCase):
+    def setUp(self):
+        i18n.install('zh_TW', APP)
+        self.addCleanup(i18n.uninstall, APP)
+        self.calls = []
+        self.updates = mock.Mock()
+
+        def add_update_actions(menu):
+            from update_ui import UpdateController
+            controller = UpdateController.__new__(UpdateController)
+            controller.updater, controller.reason = None, 'test'
+            UpdateController.add_actions(controller, menu, APP)
+            self.updates(controller)
+
+        self.shown = mock.patch.object(QSystemTrayIcon, 'show').start()
+        self.addCleanup(mock.patch.stopall)
+        self.tray = tray.Tray(
+            APP, on_open_window=lambda: self.calls.append('window'),
+            on_correct=lambda: self.calls.append('correct'),
+            on_open_logs=lambda: self.calls.append('logs'),
+            on_exit=lambda: self.calls.append('exit'),
+            add_update_actions=add_update_actions, log_dir_text='/tmp/ww-logs')
+
+    def actions(self):
+        return [a for a in self.tray.icon.contextMenu().actions() if not a.isSeparator()]
+
+
+class Icon(TrayCase):
+    def test_one_tray_icon_is_shown_by_show_with_the_idle_tooltip(self):
+        self.shown.assert_not_called()
+        self.tray.show()
+        self.shown.assert_called_once_with()
+        self.assertIsInstance(self.tray.icon, QSystemTrayIcon)
+        self.assertEqual(self.tray.icon.toolTip(), tray.tray_tooltip('idle'))
+        self.assertEqual(self.tray.icon.toolTip(), 'WhisperWriter — 待命')
+
+    def test_double_click_opens_the_window_and_nothing_else_does(self):
+        for reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.MiddleClick,
+                       QSystemTrayIcon.Context, QSystemTrayIcon.Unknown):
+            self.tray.icon.activated.emit(reason)
+        self.assertEqual(self.calls, [])
+        self.tray.icon.activated.emit(QSystemTrayIcon.DoubleClick)
+        self.assertEqual(self.calls, ['window'])
+
+    def test_set_status_maps_every_status_to_its_icon_and_tooltip(self):
+        idle = QIcon(os.path.join(ASSETS, 'ww-logo.ico'))
+        microphone = QIcon(os.path.join(ASSETS, 'microphone.png'))
+        pencil = QIcon(os.path.join(ASSETS, 'pencil.png'))
+        self.assertTrue(same_picture(self.tray.icon.icon(), idle), 'idle is the logo')
+        expected = (('recording', microphone, 'recording'), ('transcribing', pencil, 'transcribing'),
+                    ('error', idle, 'error'), ('idle', idle, 'idle'), ('something-else', idle, 'idle'))
+        for status, picture, word in expected:
+            self.tray.set_status(status)
+            self.assertTrue(same_picture(self.tray.icon.icon(), picture), status)
+            self.assertEqual(self.tray.icon.toolTip(), tray.tray_tooltip(word), status)
+        self.assertFalse(same_picture(microphone, pencil), 'control: the pictures differ')
+        self.assertFalse(same_picture(microphone, idle), 'control: the pictures differ')
+
+    def test_the_status_icons_are_exposed_by_state_name(self):
+        self.assertEqual(set(self.tray.icons), {'idle', 'recording', 'transcribing'})
+
+    def test_set_tooltip(self):
+        self.tray.set_tooltip('WhisperWriter — 已取代')
+        self.assertEqual(self.tray.icon.toolTip(), 'WhisperWriter — 已取代')
+
+    def test_show_message_is_information_for_ten_seconds_when_supported(self):
+        with mock.patch.object(QSystemTrayIcon, 'supportsMessages', return_value=True), \
+                mock.patch.object(QSystemTrayIcon, 'showMessage') as show:
+            self.tray.show_message('WhisperWriter', '你好')
+        show.assert_called_once_with('WhisperWriter', '你好', QSystemTrayIcon.Information, 10000)
+
+    def test_show_message_is_silent_when_the_platform_has_no_messages(self):
+        with mock.patch.object(QSystemTrayIcon, 'supportsMessages', return_value=False), \
+                mock.patch.object(QSystemTrayIcon, 'showMessage') as show:
+            self.tray.show_message('WhisperWriter', '你好')
+        show.assert_not_called()
+
+    def test_the_logo_falls_back_to_the_png_when_the_ico_cannot_be_read(self):
+        with tempfile.TemporaryDirectory() as bundle:
+            os.makedirs(os.path.join(bundle, 'assets'))
+            with open(os.path.join(ASSETS, 'ww-logo.png'), 'rb') as f:
+                data = f.read()
+            with open(os.path.join(bundle, 'assets', 'ww-logo.png'), 'wb') as f:
+                f.write(data)
+            with mock.patch.object(tray.app_paths, 'bundle_dir', return_value=bundle):
+                icon = tray.logo_icon()
+                self.assertTrue(same_picture(icon, QIcon(os.path.join(ASSETS, 'ww-logo.png'))))
+
+
+class Menu(TrayCase):
+    def test_items_in_order(self):
+        self.assertEqual([a.text() for a in self.actions()], [SETTINGS, CORRECT, LOGS, CHECK, DOWNLOAD, EXIT])
+
+    def test_every_item_has_an_icon_with_pixels(self):
+        for action in self.actions():
+            self.assertFalse(action.icon().isNull(), repr(action.text()))
+            image = action.icon().pixmap(16, 16).toImage()
+            inked = sum(image.pixelColor(x, y).alpha() > 0
+                        for x in range(image.width()) for y in range(image.height()))
+            self.assertGreater(inked, 10, repr(action.text()))
+
+    def test_the_icons_are_the_agreed_phosphor_ones(self):
+        import icons
+        names = dict(zip([SETTINGS, CORRECT, LOGS, CHECK, DOWNLOAD, EXIT],
+                         ['gear-six', 'pencil-simple', 'folder-open', 'arrows-clockwise',
+                          'download-simple', 'power']))
+        menu = self.tray.icon.contextMenu()
+        for action in self.actions():
+            expected = icons.menu_icon(names[action.text()], menu)
+            self.assertTrue(same_picture(action.icon(), expected, 16), action.text() or 'download')
+
+    def test_the_icons_differ_from_each_other(self):
+        pictures = [a.icon().pixmap(16, 16).toImage() for a in self.actions()]
+        for i, first in enumerate(pictures):
+            for second in pictures[i + 1:]:
+                self.assertNotEqual(first, second)
+
+    def test_each_item_triggers_its_callback(self):
+        by_text = {a.text(): a for a in self.actions() if a.text()}
+        by_text[SETTINGS].trigger()
+        by_text[CORRECT].trigger()
+        by_text[LOGS].trigger()
+        by_text[EXIT].trigger()
+        self.assertEqual(self.calls, ['window', 'correct', 'logs', 'exit'])
+
+    def test_the_log_item_shows_the_folder_as_its_tooltip(self):
+        action = next(a for a in self.actions() if a.text() == LOGS)
+        self.assertEqual(action.toolTip(), '/tmp/ww-logs')
+
+    def test_the_update_actions_come_between_the_logs_item_and_exit(self):
+        self.updates.assert_called_once()
+        texts = [a.text() for a in self.actions()]
+        self.assertLess(texts.index(LOGS), texts.index(CHECK))
+        self.assertLess(texts.index(CHECK), texts.index(EXIT))
+
+    def test_the_hidden_download_item_has_its_icon_before_it_is_shown(self):
+        controller = self.updates.call_args.args[0]
+        self.assertFalse(controller.update_action.isVisible())
+        self.assertFalse(controller.update_action.icon().isNull())
+        self.assertFalse(controller.check_action.icon().isNull())
+
+    def test_no_update_controller_no_update_items(self):
+        with mock.patch.object(QSystemTrayIcon, 'show'):
+            bare = tray.Tray(APP, on_open_window=lambda: None, on_correct=lambda: None,
+                             on_open_logs=lambda: None, on_exit=lambda: None)
+        texts = [a.text() for a in bare.icon.contextMenu().actions() if not a.isSeparator()]
+        self.assertEqual(texts, [SETTINGS, CORRECT, LOGS, EXIT])
+
+    def test_english_source_texts_are_unchanged(self):
+        i18n.uninstall(APP)
+        with mock.patch.object(QSystemTrayIcon, 'show'):
+            english = tray.Tray(APP, on_open_window=lambda: None, on_correct=lambda: None,
+                                on_open_logs=lambda: None, on_exit=lambda: None)
+        texts = [a.text() for a in english.icon.contextMenu().actions()]
+        self.assertEqual(texts, ['Settings', 'Correct recent dictation…', 'Open log folder', 'Exit'])
+
+
+class IconSize(unittest.TestCase):
+    def test_menu_icons_are_the_style_s_small_icon_size_and_at_most_20_px(self):
+        import icons
+        from PySide6.QtWidgets import QMenu
+        menu = QMenu()
+        icon = icons.menu_icon('power', menu)
+        side = menu.style().pixelMetric(QStyle.PM_SmallIconSize, None, menu)
+        self.assertLessEqual(side, 20)
+        self.assertEqual(icon.pixmap(side, side).width(), round(side * icon.pixmap(side, side).devicePixelRatio()))
+
+    def test_regular_weight_at_100_percent(self):
+        import icons
+        from PySide6.QtWidgets import QMenu
+        menu = QMenu()
+        self.assertEqual(icons.weight_for(menu.style().pixelMetric(QStyle.PM_SmallIconSize, None, menu), 1.0),
+                         'regular')
+
+
+class Delegation(unittest.TestCase):
+    """main.py keeps no tray code of its own: both methods hand over to src/tray.py."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(REPO, 'src', 'main.py'), encoding='utf-8') as f:
+            cls.source = f.read()
+        cls.tree = ast.parse(cls.source)
+
+    def method(self, name):
+        for node in ast.walk(self.tree):
+            if isinstance(node, ast.FunctionDef) and node.name == name:
+                return node
+        self.fail(f'{name} is missing from main.py')
+
+    def test_the_two_methods_are_short_delegations(self):
+        for name in ('create_tray_icon', 'update_tray_status'):
+            node = self.method(name)
+            body = [s for s in node.body if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))]
+            self.assertLessEqual(len(body), 6, name)
+            names = {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
+            self.assertFalse(names & {'QMenu', 'QAction', 'QSystemTrayIcon', 'QIcon'}, name)
+
+    def test_names_other_code_reads_still_resolve_from_main(self):
+        import main
+        for name in ('tray_tooltip', 'TRAY_STATES', 'SETTINGS_LABEL', 'EXIT_LABEL', 'CORRECT_LABEL',
+                     'OPEN_LOGS_LABEL'):
+            self.assertTrue(hasattr(main, name), name)
+        self.assertEqual(main.tray_tooltip('recording'), tray.tray_tooltip('recording'))
+
+    def test_a_host_built_without_init_gets_its_tray_attributes(self):
+        import main
+        host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
+        main.QObject.__init__(host)
+        host.app = APP
+        host.settings_window = mock.MagicMock()
+        with mock.patch.object(QSystemTrayIcon, 'show'):
+            host.create_tray_icon()
+        self.addCleanup(host.tray_icon.hide)
+        self.assertIs(host.tray_icon, host.tray.icon)
+        self.assertIs(host.tray_icons, host.tray.icons)
+        host.update_tray_status('recording')
+        self.assertEqual(host.tray_icon.toolTip(), tray.tray_tooltip('recording'))
+
+
+if __name__ == '__main__':
+    unittest.main()
