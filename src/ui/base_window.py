@@ -66,10 +66,14 @@ class BaseWindow(QMainWindow):
         # 2026-08-14 from the stack: handleCloseButton -> closeEvent -> closeSignal ->
         # stop_result_thread -> stop.
         close_button.setFocusPolicy(Qt.NoFocus)
+        # padding/font-weight reset: the app-wide theme (ui/theme.py) gives every QPushButton
+        # Semantic UI's padding, which does not fit this 25x25 glyph button.
         close_button.setStyleSheet("""
             QPushButton {
                 background-color: transparent;
                 border: none;
+                padding: 0px;
+                font-weight: normal;
                 color: #404040;
             }
             QPushButton:hover {

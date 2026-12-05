@@ -63,8 +63,10 @@ class QuitPolicy(unittest.TestCase):
         with mock.patch.object(main, 'QApplication', return_value=fake_app), \
                 mock.patch.object(main.ConfigManager, 'initialize'), \
                 mock.patch.object(main.ConfigManager, 'config_file_exists', return_value=False), \
-                mock.patch.object(main, 'SettingsWindow', return_value=window):
+                mock.patch.object(main, 'SettingsWindow', return_value=window), \
+                mock.patch.object(main, 'apply_theme') as apply_theme:
             main.WhisperWriterApp()
+        apply_theme.assert_called_once_with(fake_app)  # the theme, before any window
         fake_app.setQuitOnLastWindowClosed.assert_called_once_with(False)
         window.show.assert_called_once_with()  # first run: the settings window is what shows
 

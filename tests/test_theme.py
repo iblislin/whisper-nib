@@ -1,0 +1,143 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+The Semantic UI theme (src/ui/theme.py): it applies app-wide, the settings window and the
+correction popup share one base font size, and the bigger font still fits a small screen.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_theme
+"""
+import os
+import sys
+import unittest
+from unittest import mock
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from PySide6.QtCore import QPoint, QRect  # noqa: E402
+from PySide6.QtGui import QPixmap  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QStyledItemDelegate, QComboBox  # noqa: E402
+
+APP = QApplication.instance() or QApplication(sys.argv)
+
+from ui import theme  # noqa: E402
+from ui import settings_window as sw  # noqa: E402
+import ui.correction_popup as cp  # noqa: E402
+from test_window_lifecycle import patched_config  # noqa: E402
+
+
+def themed(testcase):
+    """Apply the theme to the shared QApplication and undo it after the test, so the other
+    test modules in the same run keep Qt's defaults."""
+    font, palette, sheet = APP.font(), APP.palette(), APP.styleSheet()
+
+    def restore():
+        APP.setStyleSheet(sheet)
+        APP.setPalette(palette)
+        APP.setFont(font)
+
+    testcase.addCleanup(restore)
+    return theme.apply_theme(APP)
+
+
+class Stylesheet(unittest.TestCase):
+    def test_built_from_semantic_tokens(self):
+        sheet = theme.build_stylesheet(17)
+        for token in ('#2185D0', '#1B1C1D', '#E0E1E2', '#85B7D9', '#96C8DA', '#D4D4D5',
+                      'rgba(34, 36, 38, 0.15)'):
+            self.assertIn(token, sheet)
+        for selector in ('QPushButton', 'QTabBar::tab:selected', 'QTabWidget::pane',
+                         'QLineEdit:focus', 'QComboBox::down-arrow', 'QCheckBox::indicator:checked'):
+            self.assertIn(selector, sheet)
+
+    def test_paddings_scale_with_the_base_font(self):
+        # Semantic's button padding is 0.78571429em 1.5em.
+        self.assertIn('padding: 11px 21px;', theme.build_stylesheet(14))
+        self.assertIn('padding: 13px 26px;', theme.build_stylesheet(17))
+
+    def test_images_exist_and_load(self):
+        # A missing image would leave every checked box blank, silently.
+        for name in (theme.CHECKMARK_IMAGE, theme.CARET_IMAGE):
+            path = theme.asset_url(name)
+            self.assertTrue(os.path.isfile(path), path)
+            self.assertFalse(QPixmap(path).isNull(), path)
+            self.assertIn(f'url("{path}")', theme.build_stylesheet(17))
+
+    def test_mark_sets_the_variant(self):
+        button = QPushButton('x')
+        self.addCleanup(button.deleteLater)
+        theme.mark(button, theme.PRIMARY_VARIANT)
+        self.assertEqual(button.property(theme.VARIANT), 'primary')
+
+
+class Applied(unittest.TestCase):
+    def setUp(self):
+        patched_config(self)
+        self.base_px = themed(self)
+
+    def test_stylesheet_and_base_font_set_on_the_app(self):
+        self.assertTrue(APP.styleSheet().strip())
+        self.assertIn('QPushButton', APP.styleSheet())
+        self.assertEqual(APP.font().pointSize(), theme.BASE_FONT_PT)
+        self.assertGreater(self.base_px, 0)
+
+    def test_settings_window_and_popup_share_the_base_size(self):
+        self.assertEqual(cp.FONT_POINT_SIZE, theme.BASE_FONT_PT)
+        w = sw.SettingsWindow()
+        self.addCleanup(w.deleteLater)
+        label = w.findChild(QLabel, 'model_options_common_language_label') or w.findChildren(QLabel)[0]
+        self.assertEqual(label.font().pointSize(), theme.BASE_FONT_PT)
+        popup = cp.CorrectionPopup()
+        self.addCleanup(popup.deleteLater)
+        self.assertEqual(popup.list.font().pointSize(), theme.BASE_FONT_PT)
+        self.assertEqual(popup.edit.font().pointSize(), theme.BASE_FONT_PT)
+
+    def test_save_is_primary_and_combos_use_a_styled_delegate(self):
+        w = sw.SettingsWindow()
+        self.addCleanup(w.deleteLater)
+        save = w.findChild(QPushButton, 'settings_save_button')
+        self.assertEqual(save.property(theme.VARIANT), theme.PRIMARY_VARIANT)
+        combos = w.findChildren(QComboBox)
+        self.assertTrue(combos)
+        for combo in combos:
+            self.assertIsInstance(combo.itemDelegate(), QStyledItemDelegate, combo.objectName())
+
+    def screen(self, width, height):
+        screen = mock.MagicMock()
+        screen.availableGeometry.return_value = QRect(0, 0, width, height)
+        return mock.patch.object(sw.QGuiApplication, 'primaryScreen', return_value=screen)
+
+    def test_fits_1280x720_with_the_bigger_font(self):
+        with self.screen(1280, 720):
+            w = sw.SettingsWindow()
+        self.addCleanup(w.deleteLater)
+        self.assertLessEqual(w.width(), 1280 - sw.FRAME_ALLOWANCE[0])
+        self.assertLessEqual(w.height(), 720 - sw.FRAME_ALLOWANCE[1])
+        self.assertLessEqual(w.minimumWidth(), w.width())
+        self.assertLessEqual(w.minimumHeight(), w.height())
+        # The layout itself must be able to shrink to the window: the tabs scroll, the
+        # buttons below them do not, and they must stay inside the window.
+        self.assertLessEqual(w.minimumSizeHint().height(), w.height())
+        w.show()
+        APP.processEvents()
+        self.addCleanup(w.hide)
+        for name in ('settings_reset_button', 'settings_save_button', 'settings_close_button'):
+            button = w.findChild(QPushButton, name)
+            bottom_right = button.mapTo(w, QPoint(button.width() - 1, button.height() - 1))
+            self.assertTrue(w.rect().contains(bottom_right), (name, bottom_right, w.rect()))
+        # 1280 is wide enough for every tab title without the tab bar's scroll arrows.
+        self.assertLessEqual(w.tabs.tabBar().sizeHint().width(), w.tabs.width())
+
+    def test_small_screen_still_caps_the_size(self):
+        # 1366x768 at 125 % is 1093x614 logical pixels, minus a taskbar.
+        with self.screen(1093, 574):
+            w = sw.SettingsWindow()
+        self.addCleanup(w.deleteLater)
+        self.assertLessEqual(w.width(), 1093)
+        self.assertLessEqual(w.height(), 574)
+        self.assertLessEqual(w.minimumSizeHint().height(), w.height())
+
+
+if __name__ == '__main__':
+    unittest.main()

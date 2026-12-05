@@ -22,6 +22,7 @@
 | whisper.cpp | MIT | Windows 版內建的語音辨識引擎 |
 | OpenCC | Apache-2.0 | 簡繁轉換 |
 | whisper-large-v3-turbo（模型的基底） | MIT | 微調模型的基底 |
+| Semantic UI 2.5.0（semantic-ui-css，© Semantic Org） | MIT | 介面主題的顏色、圓角、間距等數值（`src/ui/theme.py`，見 `docs/ui-theme.md`） |
 
 其他 Python 相依套件各依其授權；完整清單見 `requirements*.txt` 與 `packaging/windows/requirements.in`。微調後的模型權重與訓練資料不在本檔涵蓋範圍內。
 
@@ -47,5 +48,6 @@
 | whisper.cpp | MIT | speech recognition engine bundled in the Windows build |
 | OpenCC | Apache-2.0 | Simplified-to-Traditional conversion |
 | whisper-large-v3-turbo (base of the fine-tuned model) | MIT | base of the fine-tuned model |
+| Semantic UI 2.5.0 (semantic-ui-css, © Semantic Org) | MIT | colours, radii, paddings and other values of the UI theme (`src/ui/theme.py`, see `docs/ui-theme.md`) |
 
 Other Python dependencies carry their own licenses; see `requirements*.txt` and `packaging/windows/requirements.in` for the full list. The fine-tuned model weights and their training data are not covered by this file.

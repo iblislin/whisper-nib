@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
 )
 
 from input_simulation import active_window_id
+from ui import theme
 
 RECORDINGS_DIR_ENV = 'WHISPER_RECORDINGS_DIR'
 DEFAULT_RECORDINGS_DIR = 'recordings'  # same relative default as transcription.RECORDINGS_DIR
@@ -52,7 +53,9 @@ WINDOW_TITLE = 'WhisperWriter correction'
 # Fixed, so the window manager floats it at this size instead of tiling it.
 POPUP_WIDTH = 640
 POPUP_HEIGHT = 600  # 520 before the read-only "last submitted" box (2026-10-23)
-FONT_POINT_SIZE = 13
+# The application-wide base size (ui/theme.py, which took it from this popup); named here
+# as well because the list's row height and the box heights are computed from it.
+FONT_POINT_SIZE = theme.BASE_FONT_PT
 # index.tsv grows without bound (hundreds of KB), so only its tail is read. Measured
 # 2026-10-23: the newest 100 lines were ~7,200 characters (~21 KB as UTF-8 CJK), the
 # longest 270 characters; 512 KB leaves room for runs of long dictations.
@@ -375,6 +378,7 @@ class CorrectionPopup(QWidget):
 
         bottom = QHBoxLayout()
         self.play_button = QPushButton('▶')
+        theme.mark(self.play_button, theme.ICON_VARIANT)  # Semantic's narrower icon padding
         self.play_button.setFixedWidth(40)
         # NoFocus so Enter never "presses" it by accident while it holds the focus.
         self.play_button.setFocusPolicy(Qt.NoFocus)

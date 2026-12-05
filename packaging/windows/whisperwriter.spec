@@ -48,7 +48,7 @@ hiddenimports = [
     'update_ui',
     # src/ui has no __init__.py (namespace package)
     'ui.base_window', 'ui.correction_popup', 'ui.main_window', 'ui.rec_indicator',
-    'ui.settings_window', 'ui.status_window',
+    'ui.settings_window', 'ui.status_window', 'ui.theme',
     # pynput picks its backend by platform at run time
     'pynput.keyboard._win32', 'pynput.mouse._win32', 'pynput._util.win32',
     'opencc',

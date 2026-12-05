@@ -10,6 +10,7 @@ from PySide6.QtCore import Qt, QCoreApplication, QProcess, Signal
 from PySide6.QtGui import QGuiApplication
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+from ui import theme
 from ui.base_window import BaseWindow
 from utils import ConfigManager
 
@@ -40,8 +41,13 @@ def model_option_visible(sub_category, key, use_api, backend):
     return True
 
 
-PREFERRED_SIZE = (700, 700)
+# 820 tall since the Semantic UI theme (ui/theme.py, 13 pt base font, roomier inputs): the
+# longest tab (Model options) then shows without scrolling where the screen allows it.
+PREFERRED_SIZE = (700, 820)
 MINIMUM_SIZE = (560, 420)
+# The window also widens, up to the screen, until every tab title fits without the tab
+# bar's scroll arrows: at 13 pt the six titles alone need more than 700 px.
+TAB_BAR_ALLOWANCE = 30  # the layout's side margins plus the pane's border
 # Room the native frame (title bar, borders) and the taskbar-side margin take out of
 # QScreen.availableGeometry(), which does not include the window decoration.
 FRAME_ALLOWANCE = (40, 90)
@@ -71,7 +77,8 @@ class SettingsWindow(BaseWindow):
     def fit_to_screen(self):
         """Start at the preferred size, but never taller or wider than the screen allows."""
         available = QGuiApplication.primaryScreen().availableGeometry()
-        width = max(1, min(PREFERRED_SIZE[0], available.width() - FRAME_ALLOWANCE[0]))
+        wanted = max(PREFERRED_SIZE[0], self.tabs.tabBar().sizeHint().width() + TAB_BAR_ALLOWANCE)
+        width = max(1, min(wanted, available.width() - FRAME_ALLOWANCE[0]))
         height = max(1, min(PREFERRED_SIZE[1], available.height() - FRAME_ALLOWANCE[1]))
         self.setMinimumSize(min(MINIMUM_SIZE[0], width), min(MINIMUM_SIZE[1], height))
         self.resize(width, height)
@@ -138,6 +145,7 @@ class SettingsWindow(BaseWindow):
 
         save_button = QPushButton('Save')
         save_button.setObjectName('settings_save_button')
+        theme.mark(save_button, theme.PRIMARY_VARIANT)
         save_button.clicked.connect(self.save_settings)
 
         close_button = QPushButton('關閉')
@@ -209,7 +217,7 @@ class SettingsWindow(BaseWindow):
         return widget
 
     def create_combobox(self, value, options):
-        widget = QComboBox()
+        widget = theme.style_combo_items(QComboBox())
         widget.addItems(options)
         # YAML 1.1 reads a bare on/off as a boolean (whispercpp.flash_attn: off -> False).
         if isinstance(value, bool) and {'on', 'off'} <= set(options):

@@ -12,6 +12,7 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QMessageBox, QProgressDialog
 
 import updater
+from ui import theme
 
 CHECK_LABEL = '檢查更新'
 DIALOG_TITLE = 'WhisperWriter 更新'
@@ -148,6 +149,7 @@ class UpdateController(QObject):
         box.setTextFormat(Qt.RichText)
         box.setTextInteractionFlags(Qt.TextBrowserInteraction)
         box.setDefaultButton(QMessageBox.No)
+        theme.mark(box.button(QMessageBox.Yes), theme.PRIMARY_VARIANT)
         if box.exec() != QMessageBox.Yes:
             print(f'updater: update to {update.version} declined')
             return

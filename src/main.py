@@ -52,6 +52,7 @@ from ui.settings_window import SettingsWindow
 from ui.status_window import StatusWindow
 from ui.rec_indicator import RecIndicator
 from ui.correction_popup import CorrectionPopup
+from ui.theme import apply_theme
 from transcription import create_local_model
 from input_simulation import InputSimulator
 from utils import ConfigManager
@@ -89,6 +90,8 @@ class WhisperWriterApp(QObject):
         """
         super().__init__()
         self.app = QApplication(sys.argv)
+        # Before any window exists, so every widget is created with the theme's font.
+        apply_theme(self.app)
         keep_running_without_windows(self.app)
         self.app.setWindowIcon(QIcon(os.path.join('assets', 'ww-logo.png')))
 
