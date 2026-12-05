@@ -116,7 +116,11 @@ Status: list closed by the user 2026-12-06 (feedback while testing rc.4). Bindin
       `\Shared Usage`, summed over the app pid and its children, added with
       `PdhAddEnglishCounterW` (the OS may be localized). Measured on Windows A (zh-TW, RX 570)
       2026-12-06: the English path resolves there, 31 instances; a process using no GPU has no
-      instance (show 「未使用 GPU」).
+      instance (show 「未使用 GPU」). A ctypes PDH probe (`PdhAddEnglishCounterW` +
+      `PdhGetFormattedCounterArrayW`, wildcard instance, sum per `pid_<n>_` prefix) ran there
+      under Python 3.11.9: 26 pids, top 509 MB dedicated; open + one collect took 327 ms, so
+      keep the query open across refreshes and run it off the GUI thread. Reference probe:
+      `scratchpad/pdh_probe.py` of the 2026-12-06 session (copy it into the brief).
     - GPU, Linux NVIDIA: NVML per-process used memory (`nvidia-ml-py`, BSD-3), optional import;
       absent → show 「無法取得」 with the reason.
     - Show dedicated and shared separately (an iGPU uses shared memory).
