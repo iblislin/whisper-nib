@@ -60,8 +60,12 @@ WhisperWriter ──API key──▶ transcription server (0.3.0) ──usage re
 
 ## Open questions
 
-1. **Who are the users?** Hospital colleagues (Entra ID is the natural provider), a GitHub
-   organization (via Dex), or both. Decides the default provider and the registration gate.
+1. ~~Who are the users?~~ **Decided 2026-12-05:** first provider **Microsoft Entra ID** (the
+   hospital tenant): standard OIDC; gate on the tenant id (`tid`) and, for finer control, group
+   claims. Second provider for other users: the **self-hosted GitLab** (git-host), which is a
+   native OIDC provider — gate on its `groups_direct` claim. Both are native OIDC, so **Dex is
+   not needed**; it would only come back if GitHub sign-in is ever wanted. Multiple providers at
+   once, one account per (provider, subject).
 2. Quotas: fixed per group, or requested and approved by an admin?
 3. Retention of usage and audit records (proposal: usage 13 months aggregated daily, audit 2
    years).
