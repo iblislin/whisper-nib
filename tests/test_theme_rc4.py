@@ -27,16 +27,27 @@ from ui import theme  # noqa: E402
 
 
 class Helpers(unittest.TestCase):
-    def setUp(self):
-        tip_font = QToolTip.font()
-        self.addCleanup(lambda: QToolTip.setFont(tip_font))
-        self.base_px = themed(self)
-        self.addCleanup(theme.remove_theme_helpers, APP)
+    """One themed() for the whole class: applying the theme restyles every widget the suite
+    has created so far, which is what makes test_theme slow."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tip_font = QToolTip.font()
+        cls.base_px = themed(cls)
+
+    @classmethod
+    def addCleanup(cls, function, *args, **kwargs):     # what themed() calls
+        cls.addClassCleanup(function, *args, **kwargs)
+
+    @classmethod
+    def tearDownClass(cls):
+        QToolTip.setFont(cls.tip_font)
 
     def test_installed_once(self):
         first = theme.theme_helpers(APP)
         self.assertIsNotNone(first)
-        theme.apply_theme(APP)
+        # what apply_theme does a second time, without restyling every widget again
+        theme.install_theme_helpers(APP)
         self.assertIs(theme.theme_helpers(APP), first)
 
     def test_tooltip_font_is_the_base_font(self):
@@ -44,9 +55,9 @@ class Helpers(unittest.TestCase):
 
     def test_new_scroll_bars_get_the_fade(self):
         bar = QScrollBar(Qt.Vertical)
-        self.addCleanup(bar.deleteLater)
         bar.ensurePolished()
         self.assertIsNotNone(ScrollbarFade.of(bar))
+        bar.deleteLater()
 
 
 if __name__ == '__main__':

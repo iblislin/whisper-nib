@@ -13,7 +13,9 @@ the display into the form error state and shows the message under it, while the 
 is kept -- a hand-edited config value is shown with its problem, not silently replaced.
 """
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLineEdit, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QFileDialog, QHBoxLayout, QLineEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
+)
 
 from . import tokens
 from .form import FocusFade, PromptLabel, set_error_state
@@ -63,6 +65,8 @@ class PathField(QWidget):
         self.display.setAcceptDrops(False)
         self.display.setProperty(ROLE, 'action-input-control')
         self.display.setContextMenuPolicy(Qt.NoContextMenu)    # no Paste / Delete entries
+        # as tall as the attached buttons (their bottom edge makes them a little taller)
+        self.display.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         FocusFade.install(self.display)
         self.browse_button = QPushButton(browse_text)
         self.browse_button.setProperty(GROUP_POSITION, 'middle')
