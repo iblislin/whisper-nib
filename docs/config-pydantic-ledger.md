@@ -308,3 +308,9 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - red: first run `ModuleNotFoundError: No module named 'test_config_models'` (the test's import of the shared reference helper, fixed by putting tests/ on sys.path). Then characterization, PASSED (the window reads the models' generated schema since G1; K2 pins the metadata). Mutation check: dropping initial_prompt's `rows` gives `AssertionError: 'line_edit' != 'textarea'`.
 - green: `Ran 630 tests in 60.498s / OK`
 - REFACTOR: skipped, no code changed.
+
+## H2 — tooltips come from field descriptions
+- test: `H2TooltipsFromDescriptions.test_label_and_input_tooltips_are_the_rc3_descriptions` (all fields enabled — vad_filter on — so no disabled reason is mixed in; both label and input)
+- red: characterization; PASSED (descriptions reach the window through the generated schema). Mutation check: descriptions truncated in `field_entry` give `AssertionError: '<p style="white-space:pre">Toggle to choose whe</p>' != '<table width="214" …`.
+- green: `Ran 631 tests in 62.410s / OK`
+- REFACTOR: skipped, no code changed.

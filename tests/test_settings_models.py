@@ -96,5 +96,19 @@ class H1WidgetsByRule(unittest.TestCase):
         self.assertEqual(w.settings['recording_options.activation_key'].kind, 'hotkey_list')
 
 
+class H2TooltipsFromDescriptions(unittest.TestCase):
+    def test_label_and_input_tooltips_are_the_rc3_descriptions(self):
+        from semantic_qt.form import popup_text
+        # every greying condition holds here, so no tooltip carries a disabled-reason
+        w = window(self, **{'model_options.local.vad_filter': True})
+        for path, entry in rc3_entries().items():
+            field = w.settings[path].field
+            self.assertTrue(field.control.isEnabled(), path)
+            expected = popup_text(entry['description'], field.font())
+            self.assertEqual(field.control.toolTip(), expected, path)
+            if field.label is not None:
+                self.assertEqual(field.label.toolTip(), expected, path)
+
+
 if __name__ == '__main__':
     unittest.main()
