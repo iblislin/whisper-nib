@@ -41,7 +41,7 @@ if os.name == 'nt':
 from PySide6.QtCore import QObject, QProcess, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtNetwork import QLocalServer
-from PySide6.QtWidgets import QApplication, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication
 
 from correction_ipc import ipc_name
 from correction_paste import paste_correction
@@ -141,13 +141,11 @@ class WhisperWriterApp(QObject):
         # `apply` metadata (on_settings_applied); a restart only on the Message's button.
         window.settings_applied.connect(self.on_settings_applied)
         window.restart_requested.connect(self.restart_app)
-        window.pauseToggled.connect(self.set_paused)
 
     def initialize_components(self):
         """
         Initialize the components of the application.
         """
-        self.paused = False
         self._backend_reload_pending = False
         self.input_simulator = InputSimulator()
 
@@ -300,18 +298,6 @@ class WhisperWriterApp(QObject):
             'mode': app_info.mode_text(options and {'model_options': options}),
         }
 
-    def set_paused(self, paused):
-        """Pause / resume dictation: while paused an activation is ignored. The listener
-        keeps running, so key capture in the window and the paste tracker still work."""
-        self.paused = bool(paused)
-        ConfigManager.console_print('Paused: activations are ignored.' if self.paused
-                                    else 'Resumed: listening for the activation key.')
-        window = getattr(self, 'settings_window', None)
-        if window is not None:
-            window.set_paused(self.paused)
-        if getattr(self, 'tray_icon', None) is not None:
-            self.tray_icon.setToolTip(tray_tooltip('paused' if self.paused else 'idle'))
-
     def attach_key_capture(self):
         """
         Let the settings window's 「錄製」 buttons record hotkeys with this key listener, so the
@@ -388,15 +374,12 @@ class WhisperWriterApp(QObject):
     def show_window(self):
         self.settings_window.bring_to_front()
 
-    def on_tray_activated(self, reason):
-        if reason == QSystemTrayIcon.DoubleClick:
-            self.show_window()
-
     def notify(self, title, message):
         """A tray balloon / Windows toast; also logged, since a toast can be missed."""
         print(f'{title}: {message}')
-        if getattr(self, 'tray_icon', None) is not None and QSystemTrayIcon.supportsMessages():
-            self.tray_icon.showMessage(title, message, QSystemTrayIcon.Information, 10000)
+        tray = getattr(self, 'tray', None)
+        if tray is not None:
+            tray.show_message(title, message)
 
     def setup_correction_hotkey(self):
         """
@@ -564,9 +547,6 @@ class WhisperWriterApp(QObject):
         """
         Called when the activation key combination is pressed.
         """
-        if getattr(self, 'paused', False):
-            ConfigManager.console_print('Paused: ignored an activation.')
-            return
         # Grace window: the foot pedal's switch bounces and sometimes fires twice, which in
         # press_to_toggle started a recording and stopped it again at once (user, 2026-10-23).
         # Any activation within ACTIVATION_GRACE_S of the last accepted one is ignored.

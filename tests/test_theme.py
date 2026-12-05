@@ -17,7 +17,8 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QPoint, QRect  # noqa: E402
 from PySide6.QtGui import QPixmap  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QStyledItemDelegate, QComboBox  # noqa: E402
+from PySide6.QtWidgets import (  # noqa: E402
+    QApplication, QComboBox, QLabel, QPushButton, QStyledItemDelegate, QSystemTrayIcon)
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -108,7 +109,7 @@ class Applied(unittest.TestCase):
         main.QObject.__init__(host)
         host.app = APP
         host.settings_window = mock.MagicMock()
-        with mock.patch.object(main.QSystemTrayIcon, 'show'):
+        with mock.patch.object(QSystemTrayIcon, 'show'):
             host.create_tray_icon()
         self.addCleanup(host.tray_icon.hide)
         menu = host.tray_icon.contextMenu()

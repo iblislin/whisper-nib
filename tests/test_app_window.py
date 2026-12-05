@@ -57,27 +57,6 @@ class Header(unittest.TestCase):
         self.assertEqual(caps, ['F13', 'Ctrl', 'Shift', 'Space'])
         self.assertTrue(header.dot.active)
 
-    def test_pause_toggle(self):
-        seen = []
-        self.w.pauseToggled.connect(seen.append)
-        button = self.w.findChild(QPushButton, 'status_pause_button')
-        self.assertEqual(button.text(), '暫停')
-        button.click()
-        self.assertEqual(seen, [True])
-        self.assertEqual(self.w.header.state_text(), '已暫停')
-        self.assertFalse(self.w.header.dot.active)
-        self.assertEqual(button.text(), '繼續')
-        button.click()
-        self.assertEqual(seen, [True, False])
-        self.assertEqual(self.w.header.state_text(), '正在監聽')
-
-    def test_set_paused_from_outside_does_not_echo(self):
-        seen = []
-        self.w.pauseToggled.connect(seen.append)
-        self.w.set_paused(True)
-        self.assertEqual(seen, [])
-        self.assertEqual(self.w.header.state_text(), '已暫停')
-
     def test_no_start_button_anywhere(self):
         labels = [b.text().lower() for b in self.w.findChildren(QPushButton)]
         self.assertFalse(any('start' in t or '開始' in t for t in labels), labels)

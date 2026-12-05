@@ -24,10 +24,9 @@ OPEN_LOGS_LABEL = QT_TRANSLATE_NOOP('main', 'Open log folder')
 SETTINGS_LABEL = QT_TRANSLATE_NOOP('main', 'Settings')
 EXIT_LABEL = QT_TRANSLATE_NOOP('main', 'Exit')
 CORRECT_LABEL = QT_TRANSLATE_NOOP('main', 'Correct recent dictation…')
-# The tooltip's state words (the status names ResultThread emits, plus paused).
+# The tooltip's state words (the status names ResultThread emits).
 TRAY_STATES = {
     'idle': QT_TRANSLATE_NOOP('main', 'idle'),
-    'paused': QT_TRANSLATE_NOOP('main', 'paused'),
     'recording': QT_TRANSLATE_NOOP('main', 'recording'),
     'transcribing': QT_TRANSLATE_NOOP('main', 'transcribing'),
     'error': QT_TRANSLATE_NOOP('main', 'error'),

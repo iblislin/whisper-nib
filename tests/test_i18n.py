@@ -172,7 +172,6 @@ class D_RenderedLanguage(unittest.TestCase):
         self.assertEqual(tabs[0], '模型')
         self.assertEqual(tabs[-2:], ['關於', '診斷'])
         self.assertEqual(buttons['settings_ok_button'], '確定')
-        self.assertEqual(buttons['status_pause_button'], '暫停')
         self.assertEqual(state, '正在監聽')
 
     def test_en(self):
@@ -180,7 +179,6 @@ class D_RenderedLanguage(unittest.TestCase):
         self.assertEqual(tabs[0], 'Model options')
         self.assertEqual(tabs[-2:], ['About', 'Diagnostics'])
         self.assertEqual(buttons['settings_ok_button'], 'OK')
-        self.assertEqual(buttons['status_pause_button'], 'Pause')
         self.assertEqual(state, 'Listening')
 
     def test_config_field_titles_follow_the_language(self):

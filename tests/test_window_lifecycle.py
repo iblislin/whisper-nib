@@ -160,30 +160,44 @@ class OneWindow(unittest.TestCase):
                          ConfigManager.get_config_value('recording_options', 'activation_key'))
 
 
-class Pause(unittest.TestCase):
+class NoPause(unittest.TestCase):
+    """rc.5 item 20: there is no pause. Once started the app always listens for the activation
+    key; to stop listening the user exits the program (tray 「結束」)."""
+
     def setUp(self):
         patched_config(self)
         self.host = build_app(self)
         self.host.start_result_thread = mock.MagicMock()
 
-    def test_paused_activation_is_ignored_and_resume_restores_it(self):
-        self.host.set_paused(True)
-        self.host.on_activation()
-        self.host.start_result_thread.assert_not_called()
-        self.host.settings_window.set_paused.assert_called_with(True)
-        self.host.set_paused(False)
-        self.host._last_activation = float('-inf')
+    def test_an_activation_always_starts_a_recording(self):
         self.host.on_activation()
         self.host.start_result_thread.assert_called_once_with()
 
-    def test_the_window_toggle_reaches_the_app(self):
-        window = mock.MagicMock()
+    def test_the_pause_state_and_its_entry_points_are_gone(self):
+        self.assertFalse(hasattr(self.host, 'paused'))
+        self.assertFalse(hasattr(main.WhisperWriterApp, 'set_paused'))
+        self.assertFalse(hasattr(main.WhisperWriterApp, 'on_tray_activated'))
+
+    def test_the_window_has_no_pause_signal_or_button(self):
+        from ui.app_window import AppWindow
+        window = AppWindow()
+        self.addCleanup(window.deleteLater)
+        self.assertFalse(hasattr(window, 'pauseToggled'))
+        self.assertFalse(hasattr(window, 'set_paused'))
+        self.assertIsNone(window.findChild(QPushButton, 'status_pause_button'))
+
+    def test_the_tray_has_no_paused_tooltip_state(self):
+        import tray
+        self.assertNotIn('paused', tray.TRAY_STATES)
+
+
+class NotifyViaTray(unittest.TestCase):
+    def test_notify_goes_through_the_tray(self):
         host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
         main.QObject.__init__(host)
-        host.settings_window = window
-        host.connect_window()
-        connected = [c.args[0] for c in window.pauseToggled.connect.call_args_list]
-        self.assertIn(host.set_paused, connected)
+        host.tray = mock.MagicMock()
+        host.notify('WhisperWriter', 'hello')
+        host.tray.show_message.assert_called_once_with('WhisperWriter', 'hello')
 
 
 class WindowClose(unittest.TestCase):
@@ -216,13 +230,6 @@ class WindowClose(unittest.TestCase):
         self.window.show()
         self.window.close()
         self.host.notify_mock.assert_not_called()
-
-    def test_tray_double_click_shows_the_window(self):
-        self.window.hide()
-        self.host.on_tray_activated(QSystemTrayIcon.Trigger)
-        self.assertFalse(self.window.isVisible())
-        self.host.on_tray_activated(QSystemTrayIcon.DoubleClick)
-        self.assertTrue(self.window.isVisible())
 
     def test_main_window_no_longer_has_a_quit_signal(self):
         # Exit is still reachable from the tray menu (exit_app, which cleans up); the window
@@ -455,7 +462,7 @@ class BackendNoticesAndLogs(unittest.TestCase):
 
     def test_tray_menu_has_the_item(self):
         host = self.host()
-        with mock.patch.object(main.QSystemTrayIcon, 'show'):
+        with mock.patch.object(QSystemTrayIcon, 'show'):
             host.create_tray_icon()
         self.addCleanup(host.tray_icon.hide)
         labels = [a.text() for a in host.tray_icon.contextMenu().actions()]
@@ -465,7 +472,7 @@ class BackendNoticesAndLogs(unittest.TestCase):
     def test_tray_settings_item_opens_the_window(self):
         # rc.4 wave E: one 「設定」 item replaces 'WhisperWriter Main Menu' and 'Open Settings'
         host = self.host()
-        with mock.patch.object(main.QSystemTrayIcon, 'show'):
+        with mock.patch.object(QSystemTrayIcon, 'show'):
             host.create_tray_icon()
         self.addCleanup(host.tray_icon.hide)
         actions = {a.text(): a for a in host.tray_icon.contextMenu().actions()}

@@ -98,18 +98,6 @@ The third-party components shipped with the program and the full texts of their 
         <translation>正在監聽</translation>
     </message>
     <message>
-        <source>Paused</source>
-        <translation>已暫停</translation>
-    </message>
-    <message>
-        <source>Pause</source>
-        <translation>暫停</translation>
-    </message>
-    <message>
-        <source>Resume</source>
-        <translation>繼續</translation>
-    </message>
-    <message>
         <source>This version has no updater (running from source, or not the Windows installer)</source>
         <translation>這個版本沒有更新程式（從原始碼執行，或不是 Windows 安裝版）</translation>
     </message>
@@ -120,10 +108,6 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>{state}:</source>
         <translation>{state}：</translation>
-    </message>
-    <message>
-        <source>The hotkeys do not start a recording for now; press &quot;Resume&quot; to go on.</source>
-        <translation>快捷鍵暫時不會開始錄音；按「繼續」恢復。</translation>
     </message>
     <message>
         <source>Press the recording hotkey to start dictating.</source>
@@ -1215,10 +1199,6 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>idle</source>
         <translation>待命</translation>
-    </message>
-    <message>
-        <source>paused</source>
-        <translation>已暫停</translation>
     </message>
     <message>
         <source>recording</source>

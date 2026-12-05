@@ -3,15 +3,15 @@
 """
 The one WhisperWriter window (rc.4 wave E): the settings window with
 
-- a status header on top: a dot, 「正在監聽：<keys>」 with the activation keys as keycaps, and a
-  「暫停」/「繼續」 button (the key listener runs from launch; there is no Start any more);
+- a status header on top: a dot and 「正在監聽：<keys>」 with the activation keys as keycaps (the
+  key listener runs from launch; there is no Start and, since rc.5, no pause);
 - two more sections after the settings: 「關於」 (version facts, update check, licence) and
   「診斷」 (where settings got their values, the allow-listed environment, paths, runtime).
 
-main.py owns the behaviour behind it (pausing activations, the updater, the log folder,
+main.py owns the behaviour behind it (the updater, the log folder,
 runtime facts) and hands it in with the set_* methods; the window only shows it.
 """
-from PySide6.QtCore import QSize, Qt, QUrl, Signal
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QPainter
 from PySide6.QtWidgets import (
     QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
@@ -34,9 +34,6 @@ WINDOW_TITLE = 'WhisperWriter'
 ABOUT_TAB = QT_TRANSLATE_NOOP('app_window', 'About')
 DIAGNOSTICS_TAB = QT_TRANSLATE_NOOP('app_window', 'Diagnostics')
 LISTENING = QT_TRANSLATE_NOOP('app_window', 'Listening')
-PAUSED = QT_TRANSLATE_NOOP('app_window', 'Paused')
-PAUSE = QT_TRANSLATE_NOOP('app_window', 'Pause')
-RESUME = QT_TRANSLATE_NOOP('app_window', 'Resume')
 NO_UPDATER = QT_TRANSLATE_NOOP(
     'app_window', 'This version has no updater (running from source, or not the Windows installer)')
 
@@ -78,7 +75,7 @@ def _open_file(path):
 
 class StatusDot(QWidget):
     """Fomantic's `ui empty circular label` (label.css, @emptyCircleSize .5em): green while
-    listening, grey while paused. Painted, not a ● glyph (ui-design.md: no glyph icons)."""
+    listening. Painted, not a ● glyph (ui-design.md: no glyph icons)."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -100,19 +97,17 @@ class StatusDot(QWidget):
 
 
 class StatusHeader(QWidget):
-    pauseToggled = Signal(bool)
-
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName('status_header')
-        self._paused = False
         base = _base(self)
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, theme.px(theme.FIELD_MARGIN_EM * 0.5, base))
         row.setSpacing(theme.px(theme.LABEL_ICON_GAP_EM, base))
         self.dot = StatusDot()
         row.addWidget(self.dot, 0, Qt.AlignVCenter)
-        self.state = _label(tr(LISTENING), 'field-label')
+        self.state = _label(translate('app_window', '{state}:').format(state=tr(LISTENING)),
+                            'field-label')
         self.state.setWordWrap(False)
         self.state.setObjectName('status_header_text')
         row.addWidget(self.state, 0, Qt.AlignVCenter)
@@ -122,13 +117,7 @@ class StatusHeader(QWidget):
         self.keys_layout.setSpacing(theme.px(theme.KEYCAP_GAP_EM, base))
         row.addWidget(self.keys, 0, Qt.AlignVCenter)
         row.addStretch(1)
-        self.button = QPushButton(tr(PAUSE))
-        self.button.setObjectName('status_pause_button')
-        icon_px = theme.px(1.0, base)
-        self.button.setIconSize(QSize(icon_px, icon_px))
-        self.button.clicked.connect(self._clicked)
-        row.addWidget(self.button, 0, Qt.AlignVCenter)
-        self._show()
+        self.state.setToolTip(translate('app_window', 'Press the recording hotkey to start dictating.'))
 
     def set_hotkeys(self, activation_key):
         """The activation keys (comma-separated alternatives) as keycaps joined by +."""
@@ -152,30 +141,6 @@ class StatusHeader(QWidget):
 
     def state_text(self):
         return self.state.text().rstrip('：:')
-
-    def is_paused(self):
-        return self._paused
-
-    def set_paused(self, paused):
-        self._paused = bool(paused)
-        self._show()
-
-    def _clicked(self):
-        self.set_paused(not self._paused)
-        self.pauseToggled.emit(self._paused)
-
-    def _show(self):
-        self.dot.set_active(not self._paused)
-        # 「● 正在監聽：<keys>」 (the dot is the painted StatusDot)
-        self.state.setText(translate('app_window', '{state}:').format(
-            state=tr(PAUSED if self._paused else LISTENING)))
-        self.state.setToolTip(
-            translate('app_window', 'The hotkeys do not start a recording for now; press '
-                                    '"Resume" to go on.') if self._paused
-            else translate('app_window', 'Press the recording hotkey to start dictating.'))
-        self.button.setText(tr(RESUME if self._paused else PAUSE))
-        size = self.button.iconSize().width()
-        self.button.setIcon(icons.icon('play' if self._paused else 'pause', size, theme.BUTTON_TEXT))
 
 
 # -- 「關於」 -----------------------------------------------------------------------------------
@@ -351,14 +316,11 @@ class DiagnosticsPage(QWidget):
 # -- the window --------------------------------------------------------------------------------
 
 class AppWindow(SettingsWindow):
-    pauseToggled = Signal(bool)
-
     def __init__(self, environment=None):
         super().__init__(environment)
         self.setWindowTitle(WINDOW_TITLE)
         self.header = StatusHeader()
         self.header.set_hotkeys(ConfigManager.get_config_value('recording_options', 'activation_key'))
-        self.header.pauseToggled.connect(self.pauseToggled)
         self.main_layout.insertWidget(0, self.header)
 
         self.about_page = AboutPage(app_info.current_facts(ConfigManager.get_config_section()))
@@ -369,10 +331,6 @@ class AppWindow(SettingsWindow):
         self.tabs.currentChanged.connect(self._tab_changed)
         # again, now that the header and the two extra tab titles need room too
         self.fit_to_screen()
-
-    def set_paused(self, paused):
-        """Show the pause state main.py has (no signal: the change came from there)."""
-        self.header.set_paused(paused)
 
     def show_activation_keys(self):
         """The header shows the activation keys now in force (an Apply changed them live)."""
