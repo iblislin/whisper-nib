@@ -313,6 +313,20 @@ class B1Ranges(unittest.TestCase):
         self.assertIsNotNone(field_error(['model_options', 'whispercpp', 'threads'], 65))
 
 
+class B2Options(unittest.TestCase):
+    def test_every_option_field_accepts_its_options_and_nothing_else(self):
+        from config_models import field_error
+        fields = {p: e['options'] for p, e in rc3_entries().items() if 'options' in e}
+        # control (hand count): local 4, whispercpp 1, recording 2, post 2, updates 1
+        self.assertEqual(len(fields), 10)
+        for path, options in fields.items():
+            keys = path.split('.')
+            for option in options:
+                self.assertIsNone(field_error(keys, option), f'{path}={option}')
+            self.assertIsNotNone(field_error(keys, 'not-an-option'), path)
+        self.assertIsNotNone(field_error(['model_options', 'local', 'device'], 'rocm'))
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))

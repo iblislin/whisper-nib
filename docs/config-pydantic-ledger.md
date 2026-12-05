@@ -112,3 +112,9 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - red: first run failed on the test's own control, `AssertionError: 7 != 8` (my hand count was wrong: 2 float + 5 int = 7); corrected. The range itself was already implemented in K2 (ge/le), so after that it is a characterization: mutation check with the `threads` constraints removed gives `AssertionError: unexpectedly None : model_options.whispercpp.threads`.
 - green: `Ran 594 tests in 55.662s / OK`
 - REFACTOR: skipped, no code changed.
+
+## B2 — option fields reject values outside their options
+- test: `B2Options.test_every_option_field_accepts_its_options_and_nothing_else` (options from the YAML; control: 10 option fields)
+- red: characterization (Literal types from K2); PASSED. Mutation check: `local.device` re-annotated as `str` gives `AssertionError: unexpectedly None : model_options.local.device`.
+- green: `Ran 595 tests in 58.098s / OK`
+- REFACTOR: skipped, no code changed.
