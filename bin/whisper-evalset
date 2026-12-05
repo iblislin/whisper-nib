@@ -30,7 +30,7 @@ def main():
     script = os.path.abspath(args.script)
     os.chdir(REPO)
 
-    # Same input-method setup as bin/whisperwriter: the pip PyQt5 wheel's Qt has no fcitx
+    # Same input-method setup as bin/whisperwriter: the pip PySide6 wheel's Qt has no fcitx
     # plugin, so route through its bundled ibus plugin (fcitx5 speaks the ibus protocol).
     # That plugin also refuses to start unless an `ibus-daemon` is on PATH; libexec/fake-ibus
     # holds a placeholder. Only this process is affected. Must happen before QApplication.
@@ -39,13 +39,13 @@ def main():
         os.environ['PATH'] = os.path.join(REPO, 'libexec', 'fake-ibus') + os.pathsep \
             + os.environ.get('PATH', '')
 
-    from PyQt5.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication
     from evalset.ui import ListenWindow, ReadWindow
 
     app = QApplication(sys.argv)
     window = ListenWindow(rec_dir) if args.mode == 'listen' else ReadWindow(rec_dir, script)
     window.show()
-    sys.exit(app.exec_())
+    sys.exit(app.exec())
 
 
 if __name__ == '__main__':

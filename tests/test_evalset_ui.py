@@ -23,8 +23,8 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import sounddevice as sd
-from PyQt5.QtTest import QTest
-from PyQt5.QtWidgets import QApplication, QPlainTextEdit, QWidget
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QPlainTextEdit, QWidget
 
 from evalset import store
 from evalset import ui

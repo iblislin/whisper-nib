@@ -1,13 +1,13 @@
 import os
 import sys
 from dotenv import set_key, load_dotenv
-from PyQt5.QtWidgets import (
+from PySide6.QtWidgets import (
     QApplication, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QComboBox, QCheckBox,
     QMessageBox, QTabWidget, QWidget, QSizePolicy, QSpacerItem, QToolButton, QStyle, QFileDialog,
     QScrollArea, QFrame
 )
-from PyQt5.QtCore import Qt, QCoreApplication, QProcess, pyqtSignal
-from PyQt5.QtGui import QGuiApplication
+from PySide6.QtCore import Qt, QCoreApplication, QProcess, Signal
+from PySide6.QtGui import QGuiApplication
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from ui.base_window import BaseWindow
@@ -57,8 +57,8 @@ class SettingsWindow(BaseWindow):
     # 125-150 % scaling, which put its bottom buttons out of reach.
     FRAMELESS = False
 
-    settings_closed = pyqtSignal()
-    settings_saved = pyqtSignal()
+    settings_closed = Signal()
+    settings_saved = Signal()
 
     def __init__(self):
         """Initialize the settings window."""

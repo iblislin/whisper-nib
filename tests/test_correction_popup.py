@@ -20,10 +20,10 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PyQt5.QtCore import QObject, Qt
-from PyQt5.QtNetwork import QLocalServer
-from PyQt5.QtTest import QTest
-from PyQt5.QtWidgets import QApplication
+from PySide6.QtCore import QObject, Qt
+from PySide6.QtNetwork import QLocalServer
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
 
 import ui.correction_popup as cp
 
@@ -102,7 +102,7 @@ class PopupCase(unittest.TestCase):
         self.assertEqual(self.popup._prev, '0xACTIVE')  # recorded before show
 
     def test_pointer_is_inside_popup(self):
-        from PyQt5.QtGui import QCursor
+        from PySide6.QtGui import QCursor
         screen = QApplication.primaryScreen().availableGeometry()
         # Mid-screen: top-left sits POINTER_INSET up-left of the pointer.
         QCursor.setPos(100, 100)
@@ -545,7 +545,7 @@ class IpcCase(unittest.TestCase):
         self.assertEqual(self.opened, [])
 
     def test_other_text_is_ignored(self):
-        from PyQt5.QtNetwork import QLocalSocket
+        from PySide6.QtNetwork import QLocalSocket
         for payload in (b'close\n', b'OPEN\n', b'\n'):
             s = QLocalSocket()
             s.connectToServer(self.name)

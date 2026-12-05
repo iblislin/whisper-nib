@@ -28,7 +28,9 @@ all. `requirements-zhtw.txt` replaces them and documents what was dropped and wh
 
 What actually got installed: `ctranslate2` 4.8.1, `faster-whisper` 1.2.1,
 `nvidia-cudnn-cu12` 9.24.0.43, `nvidia-cublas-cu12` 12.9.2.10, `numpy` 2.5.1,
-`PyQt5` 5.15.11, `pynput` 1.8.2.
+`PyQt5` 5.15.11, `pynput` 1.8.2. (2026-12-05: the GUI moved to Qt 6 --
+`PySide6-Essentials` 6.12.1 replaced PyQt5; the fcitx5 route through Qt's bundled ibus
+plugin and `libexec/fake-ibus` is unchanged, see `bin/whisperwriter`.)
 
 **`LD_LIBRARY_PATH` is mandatory**, and its absence fails in a misleading way.
 CTranslate2 `dlopen()`s `libcublas.so.12` and `libcudnn.so.9` only when it runs the

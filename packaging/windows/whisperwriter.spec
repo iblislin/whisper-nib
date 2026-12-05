@@ -60,6 +60,14 @@ excludes = [
     'tokenizers',
     # Linux-only or unused
     'evdev', 'Xlib', 'audioplayer', 'tkinter', 'matplotlib', 'IPython',
+    # The GUI is PySide6 (QtCore, QtGui, QtWidgets, QtNetwork). Never let a second Qt binding
+    # or an unused PySide6 module that something imports opportunistically into the bundle.
+    'PyQt5', 'PyQt6', 'PySide2',
+    'PySide6.QtQml', 'PySide6.QtQuick', 'PySide6.QtQuickWidgets', 'PySide6.QtOpenGL',
+    'PySide6.QtOpenGLWidgets', 'PySide6.QtPdf', 'PySide6.QtPdfWidgets', 'PySide6.QtSql',
+    'PySide6.QtSvg', 'PySide6.QtSvgWidgets', 'PySide6.QtDesigner', 'PySide6.QtUiTools',
+    'PySide6.QtHelp', 'PySide6.QtPrintSupport', 'PySide6.QtXml', 'PySide6.QtConcurrent',
+    'PySide6.QtDBus', 'PySide6.QtTest',
 ]
 
 a = Analysis(
@@ -71,6 +79,37 @@ a = Analysis(
     excludes=excludes,
     noarchive=False,
 )
+
+# PyInstaller's PySide6 hooks also collect files the app never loads. A Widgets app paints
+# with the raster engine, so the ~20 MB software OpenGL fallback is dead weight, and the
+# Quick/Qml/Pdf/Svg/... DLLs can only arrive as dependencies of plugins we do not need.
+# Matched case-insensitively on the bundle path's file name.
+_DROP_BINARIES = (
+    'opengl32sw.dll', 'd3dcompiler_47.dll',
+    'qt6quick', 'qt6qml', 'qt6pdf', 'qt6opengl', 'qt6virtualkeyboard', 'qt6designer',
+    'qt6sql', 'qt6help', 'qt6uitools',
+)
+_DROP_PLUGIN_DIRS = ('qmltooling', 'sqldrivers', 'designer', 'virtualkeyboard',
+                     'platforminputcontexts', 'generic', 'networkinformation')
+
+
+def _keep(entry):
+    dest = entry[0].replace('\\', '/').lower()
+    name = dest.rsplit('/', 1)[-1]
+    if any(name.startswith(p) for p in _DROP_BINARIES):
+        return False
+    parts = dest.split('/')
+    if 'plugins' in parts and any(d in parts for d in _DROP_PLUGIN_DIRS):
+        return False
+    return True
+
+
+_before = {e[0] for e in a.binaries} | {e[0] for e in a.datas}
+a.binaries = [e for e in a.binaries if _keep(e)]
+a.datas = [e for e in a.datas if _keep(e)]
+_dropped = sorted(_before - {e[0] for e in a.binaries} - {e[0] for e in a.datas})
+print(f'whisperwriter.spec: dropped {len(_dropped)} unused Qt files:', *_dropped, sep='\n  ')
+
 pyz = PYZ(a.pure)
 
 exe = EXE(

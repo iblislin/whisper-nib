@@ -27,9 +27,10 @@ try:
     from audioplayer import AudioPlayer
 except Exception:
     AudioPlayer = None
-# On Windows, PyQt5 ships msvcp140.dll 14.26; once Qt loads it, CTranslate2 4.x binds to that
-# old copy and crashes with an access violation while loading the model. Importing
-# ctranslate2 first loads the system's newer runtime, which Qt then shares. Found 2026-10-23.
+# On Windows, PyQt5 shipped msvcp140.dll 14.26; once Qt loaded it, CTranslate2 4.x bound to
+# that old copy and crashed with an access violation while loading the model. Importing
+# ctranslate2 first loads the system's newer runtime, which Qt then shares. Found 2026-10-23
+# under PyQt5; kept for PySide6, which also bundles an MSVC runtime (not re-measured).
 # The MSI build ships without faster-whisper/CTranslate2 (whisper.cpp backend only), so the
 # import is optional there; without ctranslate2 there is nothing for the old DLL to break.
 if os.name == 'nt':
@@ -37,10 +38,10 @@ if os.name == 'nt':
         import ctranslate2  # noqa: F401
     except ImportError:
         pass
-from PyQt5.QtCore import QObject, QProcess, QTimer, QUrl, pyqtSignal
-from PyQt5.QtGui import QDesktopServices, QIcon
-from PyQt5.QtNetwork import QLocalServer
-from PyQt5.QtWidgets import QApplication, QSystemTrayIcon, QMenu, QAction, QMessageBox
+from PySide6.QtCore import QObject, QProcess, QTimer, QUrl, Signal
+from PySide6.QtGui import QAction, QDesktopServices, QIcon
+from PySide6.QtNetwork import QLocalServer
+from PySide6.QtWidgets import QApplication, QSystemTrayIcon, QMenu, QMessageBox
 
 from correction_ipc import ipc_name
 from correction_paste import paste_correction
@@ -80,7 +81,7 @@ class WhisperWriterApp(QObject):
     _tray_hint_shown = False
     # (title, message) from the whisper.cpp backend, which may run on the transcription
     # thread; a queued signal brings the tray notification back to the GUI thread.
-    backendNotice = pyqtSignal(str, str)
+    backendNotice = Signal(str, str)
 
     def __init__(self):
         """
@@ -580,7 +581,7 @@ class WhisperWriterApp(QObject):
         """
         Start the application.
         """
-        sys.exit(self.app.exec_())
+        sys.exit(self.app.exec())
 
 
 if __name__ == '__main__':

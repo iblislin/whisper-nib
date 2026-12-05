@@ -67,7 +67,7 @@ def read_clipboard_for_restore():
     bound the xclip read so a hung owner costs a second, not the whole app.
     """
     try:
-        from PyQt5.QtWidgets import QApplication
+        from PySide6.QtWidgets import QApplication
         app = QApplication.instance()
         if app is not None and app.clipboard().ownsClipboard():
             return app.clipboard().text()

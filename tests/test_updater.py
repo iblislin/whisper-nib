@@ -550,11 +550,11 @@ class CiSteps(unittest.TestCase):
 class Controller(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from PyQt5.QtWidgets import QApplication
+        from PySide6.QtWidgets import QApplication
         cls.qapp = QApplication.instance() or QApplication([])
 
     def make(self, upd=True, auto_check=True):
-        from PyQt5.QtWidgets import QMenu
+        from PySide6.QtWidgets import QMenu
         import update_ui
         self.notes = []
         self.quits = []
@@ -621,10 +621,10 @@ class Controller(unittest.TestCase):
         ctl.timer.stop()
 
     def test_declining_downloads_nothing(self):
-        from PyQt5.QtWidgets import QMessageBox
+        from PySide6.QtWidgets import QMessageBox
         ctl = self.make()
         ctl.on_check_finished(self.update(), None, False)
-        with mock.patch.object(QMessageBox, 'exec_', return_value=QMessageBox.No), \
+        with mock.patch.object(QMessageBox, 'exec', return_value=QMessageBox.No), \
                 mock.patch('updater.Worker') as worker, contextlib.redirect_stdout(io.StringIO()):
             ctl.start_update()
         worker.assert_not_called()

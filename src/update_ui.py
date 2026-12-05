@@ -5,8 +5,9 @@ confirmation dialog and the download progress. Nothing downloads until the user 
 """
 import threading
 
-from PyQt5.QtCore import QObject, QTimer, Qt, pyqtSignal
-from PyQt5.QtWidgets import QAction, QMessageBox, QProgressDialog
+from PySide6.QtCore import QObject, QTimer, Qt, Signal
+from PySide6.QtGui import QAction
+from PySide6.QtWidgets import QMessageBox, QProgressDialog
 
 import updater
 
@@ -34,9 +35,9 @@ class UpdateController(QObject):
     Owns the updater for one app run. `notify(title, message)` shows a tray notification;
     `quit_app()` ends the app cleanly (stopping whisper-server) once the helper is running.
     """
-    checkFinished = pyqtSignal(object, object, bool)    # update, error, manual
-    downloadProgress = pyqtSignal(object, object)       # done bytes, total bytes
-    downloadFinished = pyqtSignal(object, object)       # path, error
+    checkFinished = Signal(object, object, bool)    # update, error, manual
+    downloadProgress = Signal(object, object)       # done bytes, total bytes
+    downloadFinished = Signal(object, object)       # path, error
 
     def __init__(self, notify, quit_app, auto_check=True, upd=None, reason='', parent=None,
                  updates_dir=None):
@@ -145,7 +146,7 @@ class UpdateController(QObject):
         box.setTextFormat(Qt.RichText)
         box.setTextInteractionFlags(Qt.TextBrowserInteraction)
         box.setDefaultButton(QMessageBox.No)
-        if box.exec_() != QMessageBox.Yes:
+        if box.exec() != QMessageBox.Yes:
             print(f'updater: update to {update.version} declined')
             return
         print(f'updater: update to {update.version} confirmed')

@@ -27,18 +27,21 @@ if [ -z "${WHISPERWRITER_PROFILE:-}" ] && [ -r "$PROFILE_FILE" ]; then
 fi
 export WHISPERWRITER_PROFILE="${WHISPERWRITER_PROFILE:-}"
 
-# The pip PyQt5 wheel bundles its own Qt (5.15.14) whose only input-method plugins are
-# compose and ibus -- there is no fcitx one, so the session's QT_IM_MODULE=fcitx silently
-# gives no IME and the correction popup could not take Chinese input (2026-10-23). The
-# system fcitx5 plugin is built for the system Qt (5.15.19) and cannot be loaded into this
-# one. fcitx5's ibus frontend (org.freedesktop.IBus, ~/.config/ibus/bus/) speaks the ibus
-# protocol, so route this app through the bundled ibus plugin. Only this app; the rest of
-# the session keeps QT_IM_MODULE=fcitx.
+# The pip PySide6 wheel bundles its own Qt whose only input-method plugins are compose,
+# ibus and qtvirtualkeyboard -- there is no fcitx one, so the session's QT_IM_MODULE=fcitx
+# silently gives no IME and the correction popup cannot take Chinese input (first hit
+# 2026-10-23 under PyQt5, whose wheel had the same gap). The system fcitx5 plugin is built
+# for the system Qt and cannot be loaded into this one: measured 2026-12-05 with PySide6
+# 6.12.1 vs system qt6-base 6.12.0, dlopen fails on the version-tagged private symbol
+# QObjectPrivate(QtPrivate_6_12_0). fcitx5's ibus frontend (org.freedesktop.IBus,
+# ~/.config/ibus/bus/) speaks the ibus protocol, so route this app through the bundled
+# ibus plugin. Only this app; the rest of the session keeps QT_IM_MODULE=fcitx.
 #
-# That alone is not enough: Qt 5's ibus plugin also refuses to start unless an
-# `ibus-daemon` executable is on PATH (measured: without it Qt silently falls back to the
-# compose plugin; with a placeholder on PATH it keeps ibus). libexec/fake-ibus holds a
-# no-op placeholder, added to PATH for this process only.
+# That alone is not enough: Qt's ibus plugin (5 and 6 alike) also refuses to start unless
+# an `ibus-daemon` executable is on PATH (measured on both: without it Qt silently falls
+# back to the compose plugin; with a placeholder on PATH it keeps ibus, and under Qt 6.12
+# dbus-monitor shows it calling CreateInputContext/FocusIn on fcitx5's IBus frontend).
+# libexec/fake-ibus holds a no-op placeholder, added to PATH for this process only.
 if [ "${QT_IM_MODULE:-}" = fcitx ]; then
     export QT_IM_MODULE=ibus
     PATH="$REPO/libexec/fake-ibus:$PATH"

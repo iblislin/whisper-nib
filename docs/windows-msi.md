@@ -13,7 +13,8 @@
 | 位置 | 內容 |
 |---|---|
 | `%LOCALAPPDATA%\Programs\WhisperWriter-zhTW\WhisperWriter.exe` | PyInstaller 的執行檔（視窗程式，沒有主控台） |
-| `…\_internal\` | Python、PyQt5、assets、`config_schema.yaml`、`default-config.yaml`、OpenCC 字典 |
+| `…\_internal\` | Python、PySide6（Qt 6）、assets、`config_schema.yaml`、`default-config.yaml`、OpenCC 字典 |
+| `…\_internal\PySide6\plugins\` | 只留 `platforms`（`qwindows.dll`）、`styles`、`imageformats`、`iconengines`、`tls` 等 Widgets 用得到的；`whisperwriter.spec` 刪掉 `opengl32sw.dll`（約 20 MB）、Qt Quick／Qml／Pdf 與 `platforminputcontexts`。Windows 的中文輸入法（IME）由 `qwindows.dll` 本身處理，不需要任何 input-context plugin |
 | `…\whisper.cpp\` | `whisper-server.exe`、`whisper.dll`、`ggml*.dll`（每種 CPU 指令集一個 `ggml-cpu-*.dll`、`ggml-vulkan.dll`）、MSVC runtime DLL |
 | `…\models\ggml-breeze-turbo-r32.bin` | 模型；檔名不帶 q8_0／f16，換版本時設定檔不用改 |
 | `…\models\ggml-silero-v6.2.0.bin`、`variant.txt` | VAD 模型；`variant.txt` 寫 `q8_0` 或 `f16` |

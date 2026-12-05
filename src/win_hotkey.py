@@ -27,7 +27,7 @@ import ctypes
 import subprocess
 from ctypes import wintypes
 
-from PyQt5.QtCore import QAbstractNativeEventFilter
+from PySide6.QtCore import QAbstractNativeEventFilter
 
 MOD_ALT = 0x0001
 MOD_CONTROL = 0x0002
@@ -222,7 +222,11 @@ class WinHotkey(QAbstractNativeEventFilter):
             self.registered = None
 
     def nativeEventFilter(self, event_type, message):
-        if event_type == b'windows_generic_MSG':
+        # PySide6 passes eventType as a QByteArray and the MSG pointer as an int, and reads
+        # the return value as a 2-sequence (filtered: bool, result: qintptr) -- see
+        # PySide6/glue/qtcore.cpp "return-native-eventfilter-conversion". A bare bool is not
+        # a sequence and would silently count as "not filtered", so always return the pair.
+        if bytes(event_type) == b'windows_generic_MSG':
             msg = wintypes.MSG.from_address(int(message))
             if msg.message == WM_HOTKEY and msg.wParam == HOTKEY_ID:
                 self.callback()

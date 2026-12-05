@@ -14,9 +14,9 @@ Three window properties together make the badge inert:
   through to the window underneath and hovering it cannot move focus;
 - WA_ShowWithoutActivating: showing it never requests activation.
 """
-from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtGui import QCursor, QFont
-from PyQt5.QtWidgets import QApplication, QLabel
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QCursor, QFont
+from PySide6.QtWidgets import QApplication, QLabel
 
 STYLES = {
     'recording': ('● REC', '#d32f2f'),

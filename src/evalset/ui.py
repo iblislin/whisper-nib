@@ -25,11 +25,10 @@ import time
 import numpy as np
 import sounddevice as sd
 import soundfile as sf
-from PyQt5.QtCore import QObject, Qt, pyqtSignal
-from PyQt5.QtGui import QCursor, QFont, QGuiApplication
-from PyQt5.QtWidgets import (
-    QApplication, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QShortcut, QVBoxLayout,
-    QWidget,
+from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtGui import QCursor, QFont, QGuiApplication, QShortcut
+from PySide6.QtWidgets import (
+    QApplication, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
 from evalset import store
@@ -121,8 +120,8 @@ class Recorder:
 
 class _Bridge(QObject):
     """Carries a result from a worker thread to the GUI thread (queued connection)."""
-    loaded = pyqtSignal(list)
-    failed = pyqtSignal(str)
+    loaded = Signal(list)
+    failed = Signal(str)
 
 
 class _RefEdit(QPlainTextEdit):

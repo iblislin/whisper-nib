@@ -27,10 +27,10 @@ import time
 from collections import namedtuple
 from datetime import datetime, timezone
 
-from PyQt5.QtCore import QEvent, Qt, QTimer, pyqtSignal
-from PyQt5.QtCore import QSize
-from PyQt5.QtGui import QCursor, QFont, QFontMetrics, QIcon, QPainter, QPixmap, QTextCursor
-from PyQt5.QtWidgets import (
+from PySide6.QtCore import QEvent, Qt, QTimer, Signal
+from PySide6.QtCore import QSize
+from PySide6.QtGui import QCursor, QFont, QFontMetrics, QIcon, QPainter, QPixmap, QTextCursor
+from PySide6.QtWidgets import (
     QApplication, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton,
     QVBoxLayout, QWidget,
 )
@@ -275,8 +275,8 @@ class _TextEdit(QPlainTextEdit):
 
     Esc is left for the popup.
     """
-    submitted = pyqtSignal()
-    verified = pyqtSignal()
+    submitted = Signal()
+    verified = Signal()
 
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key_Return, Qt.Key_Enter):
@@ -293,7 +293,7 @@ class _TextEdit(QPlainTextEdit):
 class CorrectionPopup(QWidget):
     # (text to paste, window id to paste into). Emitted rather than pasted here so the
     # popup stays free of input simulation and the owner decides how text is inserted.
-    paste_requested = pyqtSignal(str, object)
+    paste_requested = Signal(str, object)
 
     def __init__(self):
         super().__init__(None)

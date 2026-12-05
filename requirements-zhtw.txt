@@ -24,8 +24,10 @@ faster-whisper
 nvidia-cublas-cu12
 nvidia-cudnn-cu12==9.*
 
-# GUI, hotkey listening, audio capture
-PyQt5
+# GUI, hotkey listening, audio capture.
+# PySide6-Essentials, not the PySide6 meta package: the app uses QtCore/QtGui/QtWidgets/
+# QtNetwork/QtTest only, and the meta package adds ~600 MB of Addons (WebEngine, 3D, ...).
+PySide6-Essentials
 pynput
 sounddevice
 soundfile
