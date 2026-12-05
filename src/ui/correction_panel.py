@@ -21,20 +21,19 @@ Two files are written, and the split matters:
 """
 import json
 import os
-import sys
 import time
 from collections import namedtuple
 from datetime import datetime, timezone
 
 import numpy as np
-from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QRectF, Qt, Signal
 from PySide6.QtCore import QSize
 from PySide6.QtGui import (
     QFont, QFontInfo, QFontMetrics, QIcon, QPainter, QPixmap, QTextCursor,
 )
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
-    QApplication, QGridLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPlainTextEdit,
+    QGridLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPlainTextEdit,
     QPushButton, QVBoxLayout, QWidget,
 )
 
