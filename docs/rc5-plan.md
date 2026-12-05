@@ -97,5 +97,12 @@ Status: list closed by the user 2026-12-06 (feedback while testing rc.4). Bindin
     for its earlier history. Both Apache-2.0; tick them off in `docs/provenance.md` / issue #2.
     Screenshots from the rc.5 UI, taken after the UI items land.
 
+20. **No pause** (decided 2026-12-06): remove the main window's 暫停／繼續 button and the whole
+    pause state — `pauseToggled` / `set_paused` / `self.paused` in `src/main.py`, the
+    activation guard that ignores keys while paused, the `paused` tray tooltip state, the
+    button's icons and strings, and their tests. Once started, the app always listens for the
+    activation key; to stop listening the user exits the program (tray 結束). The header keeps
+    「正在監聽：<key>」.
+
 ## Release
 Full suite + screenshots per item; tag `win-v0.2.0-rc.5` (pre-release, beta channel).
