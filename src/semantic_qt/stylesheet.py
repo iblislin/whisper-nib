@@ -114,6 +114,19 @@ QPushButton[{VARIANT}="{SECONDARY_VARIANT}"]:hover {{ background-color: {SECONDA
 QPushButton[{VARIANT}="{SECONDARY_VARIANT}"]:focus {{ background-color: {SECONDARY_FOCUS}; }}
 QPushButton[{VARIANT}="{SECONDARY_VARIANT}"]:pressed {{ background-color: {SECONDARY_ACTIVE}; }}
 
+/* .ui.icon.button for QToolButton (e.g. a tab bar's scroll arrows) */
+QToolButton {{
+    background-color: {BUTTON_BACKGROUND};
+    color: {BUTTON_TEXT};
+    border: none;
+    border-radius: {RADIUS_PX}px;
+    padding: {pad(ICON_BUTTON_PADDING_EM)};
+}}
+QToolButton:hover, QToolButton:focus {{ background-color: {BUTTON_HOVER}; color: {BUTTON_TEXT_HOVER}; }}
+QToolButton:pressed {{ background-color: {BUTTON_ACTIVE}; color: {BUTTON_TEXT_ACTIVE}; }}
+QToolButton:disabled {{ color: {DISABLED_TEXT}; }}
+QTabBar QToolButton {{ padding: 0px; }}
+
 /* --- button.css: .ui.buttons (segmented group; inner corners square) ----------------- */
 QPushButton[{GROUP_POSITION}="first"] {{
     border-top-right-radius: 0px;
