@@ -49,6 +49,11 @@ value — translating them is i18n, deferred by the user.
   (take the exact value from `table.css`, add it as a token). The whole row (label + input + help
   area) is one hover target; hovering never changes layout or focus.
 - Lists and tables of records (e.g. the correction popup's history) follow the same rule.
+- **Consistent minimum row height.** Every label + value row is at least as tall as a row holding
+  a single-line input (Semantic input height: line height + its vertical padding + border), so a
+  checkbox or radio row is not visibly thinner than its neighbours. Define it once as a theme token
+  derived from `BASE_FONT_PT` and the input padding, not as a magic pixel number. Rows whose widget
+  is naturally taller (textarea, list editor) grow beyond the minimum; the minimum never caps them.
 
 ## Help text
 
