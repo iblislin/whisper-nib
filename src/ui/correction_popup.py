@@ -115,7 +115,7 @@ KEYCAP_FONT_EM = 0.78571429
 KEYCAP_PADDING_EM = (0.5833, 0.833)
 CELL_PADDING_EM = (0.5, 0.7)
 
-# Phosphor icons (assets/phosphor/<name>-<weight>.svg). Weight by PHYSICAL size
+# Phosphor icons (assets/phosphor/<name>.svg Regular, <name>-thin.svg Thin). Weight by PHYSICAL size
 # (ui-design.md): Thin from 24 device pixels up, Regular below.
 PHOSPHOR_DIR = ('assets', 'phosphor')
 THIN_MIN_PHYSICAL_PX = 24
@@ -361,7 +361,9 @@ def phosphor_icon(name, colour, logical_px, device_pixel_ratio=1.0):
     black and then tinted (SourceIn); that also handles rgba() tokens.
     """
     weight = phosphor_weight(logical_px, device_pixel_ratio)
-    path = os.path.join(app_paths.bundle_dir(), *PHOSPHOR_DIR, f'{name}-{weight}.svg')
+    # Repo convention (assets/phosphor/README.md): <name>.svg is Regular, <name>-thin.svg Thin.
+    file_name = f'{name}-thin.svg' if weight == 'thin' else f'{name}.svg'
+    path = os.path.join(app_paths.bundle_dir(), *PHOSPHOR_DIR, file_name)
     side = max(1, round(logical_px * device_pixel_ratio))
     pixmap = QPixmap(side, side)
     pixmap.fill(Qt.transparent)

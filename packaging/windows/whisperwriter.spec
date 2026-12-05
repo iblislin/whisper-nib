@@ -35,8 +35,14 @@ datas = [
     (os.path.join(ASSETS, '*.png'), 'assets'),
     (os.path.join(ASSETS, 'beep.wav'), 'assets'),
     (os.path.join(ASSETS, 'ww-logo.ico'), 'assets'),
-    # microphone.png / pencil.png are rendered from Phosphor Icons (MIT): ship its notice.
+    # Phosphor Icons (MIT): the SVGs src/icons.py and the correction popup render at run time,
+    # plus the licence notice.
+    (os.path.join(ASSETS, 'phosphor', '*.svg'), os.path.join('assets', 'phosphor')),
     (os.path.join(ASSETS, 'phosphor', 'LICENSE'), os.path.join('assets', 'phosphor')),
+    # The app logo (Apache-2.0): logo.svg is read at run time for the indicator's engraved
+    # glyph; ship its notice with it.
+    (os.path.join(ASSETS, 'logo', 'logo.svg'), os.path.join('assets', 'logo')),
+    (os.path.join(ASSETS, 'logo', 'LICENSE'), os.path.join('assets', 'logo')),
 ]
 if update_token:
     datas.append((update_token, '.'))
@@ -61,7 +67,12 @@ hiddenimports = [
     # the Semantic UI component package the settings window is built from
     'semantic_qt', 'semantic_qt.tokens', 'semantic_qt.stylesheet', 'semantic_qt.form',
     'semantic_qt.inputs', 'semantic_qt.toggle', 'semantic_qt.button_group',
-    'semantic_qt.list_editor',
+    'semantic_qt.list_editor', 'semantic_qt.app', 'semantic_qt.chip_editor',
+    'semantic_qt.icons', 'semantic_qt.labeled_input', 'semantic_qt.modal',
+    'semantic_qt.path_field', 'semantic_qt.progress', 'semantic_qt.scrollbar',
+    'semantic_qt.waveform',
+    # icons (QtSvg) and the sounddevice wav player for the correction popup
+    'icons', 'audio_player', 'PySide6.QtSvg',
     # pynput picks its backend by platform at run time
     'pynput.keyboard._win32', 'pynput.mouse._win32', 'pynput._util.win32',
     'opencc',
@@ -79,7 +90,8 @@ excludes = [
     # refuses to collect two.)
     'PySide6.QtQml', 'PySide6.QtQuick', 'PySide6.QtQuickWidgets', 'PySide6.QtOpenGL',
     'PySide6.QtOpenGLWidgets', 'PySide6.QtPdf', 'PySide6.QtPdfWidgets', 'PySide6.QtSql',
-    'PySide6.QtSvg', 'PySide6.QtSvgWidgets', 'PySide6.QtDesigner', 'PySide6.QtUiTools',
+    # (QtSvg is NOT excluded: icons are rendered from SVG with QSvgRenderer.)
+    'PySide6.QtSvgWidgets', 'PySide6.QtDesigner', 'PySide6.QtUiTools',
     'PySide6.QtHelp', 'PySide6.QtPrintSupport', 'PySide6.QtXml', 'PySide6.QtConcurrent',
     'PySide6.QtDBus', 'PySide6.QtTest',
 ]

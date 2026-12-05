@@ -15,6 +15,11 @@ from logical size x devicePixelRatio and renders the SVG at that ratio; new code
 | `pencil-simple` | tray icon while transcribing, status window |
 | `record` | recording indicator: Recording (white, pulsing) |
 | `warning-circle` | recording indicator: Error |
+| `play` | correction popup: play button |
+| `pause` | correction popup: pause button |
+| `arrow-up` | correction popup: shortcut table keycap |
+| `arrow-down` | correction popup: shortcut table keycap |
+| `check` | correction popup: 標註 button |
 
 (The indicator's Transcribing icon is the app logo's glyph from `assets/logo/logo.svg`,
 engraved into the label by `icons.engraved_logo_pixmap`, not a Phosphor icon.)

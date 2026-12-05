@@ -809,8 +809,8 @@ class PopupCase(unittest.TestCase):
         self.assertEqual(cp.phosphor_weight(20, 1.0), 'regular')
         self.assertEqual(cp.phosphor_weight(24, 1.0), 'thin')
         for name in ('play', 'pause', 'check', 'arrow-up', 'arrow-down'):
-            for weight in ('regular', 'thin'):
-                path = os.path.join(REPO, 'assets', 'phosphor', f'{name}-{weight}.svg')
+            for file_name in (f'{name}.svg', f'{name}-thin.svg'):   # Regular, Thin
+                path = os.path.join(REPO, 'assets', 'phosphor', file_name)
                 self.assertTrue(os.path.isfile(path), path)
 
     def test_play_icon_is_white_on_the_primary_button(self):

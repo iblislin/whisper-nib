@@ -25,10 +25,7 @@ LITERAL_SIZE = re.compile(r'\b(setFixed(?:Size|Height|Width)|resize)\(\s*\d')
 
 # path relative to the repo -> why it is allowed for now (and which wave removes it)
 ALLOWED = {
-    # rc.4 wave 1 track B rewrites the correction popup (waveform timeline, 10-row list
-    # layout, Phosphor play button) and owns this file; it replaces setFixedHeight(96) and
-    # setFixedWidth(40) with rem tokens there.
-    'src/ui/correction_popup.py': 'rc.4 wave 1 track B',
+    # Empty since rc.4 wave 1 track B removed the popup's literal sizes.
 }
 
 
@@ -64,7 +61,7 @@ class LiteralSizes(unittest.TestCase):
         self.assertGreater(count, 30, 'control: src/ is scanned')
         # control: the allowed file really has hits today, so the scan does reach into it
         allowed_hits = [h for h in literal_sizes() if h[0] in ALLOWED]
-        if not allowed_hits:
+        if ALLOWED and not allowed_hits:
             self.fail('ALLOWED lists files without literal sizes; remove them from the list: '
                       + ', '.join(sorted(ALLOWED)))
 
