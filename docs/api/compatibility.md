@@ -25,6 +25,13 @@ its reported version and tells the user to update the server.
 - Tightening a constraint, or adding an enum value to a **response** field (strict clients may
   reject it; adding one to a request field is compatible).
 
+## Upgrade order: server first (always)
+
+Because only backward compatibility is promised, every rollout upgrades the **server before the
+apps**. Release procedure: publish the server images, upgrade the shared server(s), confirm
+`/health` reports the new version, and only then promote the app (MSI) from the beta to the
+stable channel, so users are never offered an app newer than the server they use.
+
 ## How both sides behave (tolerant reader)
 
 - The app ignores response fields it does not know; the server ignores request fields it does not
