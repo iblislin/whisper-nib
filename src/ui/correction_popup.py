@@ -22,9 +22,12 @@ Two files are written, and the split matters:
   stand in for a reviewed label.
 
 Listening back (rc.4): the selected row's wav plays in-process (audio_player.AudioPlayer,
-sounddevice), drawn as a waveform that is also the scrubber (semantic_qt.waveform). Ctrl+Space
-plays / pauses from anywhere in the popup; bare Space keeps typing. Playback stops when the
-selected row changes or the popup hides. A table under the timeline lists the keys.
+sounddevice), drawn as a waveform that is also the scrubber (semantic_qt.waveform). Only the
+button plays / pauses: no key does, because Ctrl+Space toggles the input method (user,
+2026-12-05). Playback stops when the selected row changes or the popup hides. Alt+Up /
+Alt+Down in the text box select the row above / below; an unsubmitted edit is kept as that
+row's draft. A table under the timeline lists the keys. The popup fits the screen it opens on:
+on a short one the history list shows fewer rows.
 """
 import json
 import os
@@ -78,14 +81,17 @@ BORDER_PX = 2
 # of the boxes, in em (were 7/10, 10/10/10/8, 6, 6 and 14 px at a 17 px base; the row and box
 # extras were trimmed by a pixel each so the popup fits a 1280 x 688 logical screen, i.e.
 # 1920 x 1080 at 150 % with a taskbar).
-TITLE_PADDING_EM = (0.4, 0.6)
-BODY_MARGINS_EM = (0.6, 0.5, 0.6, 0.5)
-BODY_SPACING_EM = 0.35
+TITLE_PADDING_EM = (0.3, 0.6)
+BODY_MARGINS_EM = (0.6, 0.4, 0.6, 0.4)
+BODY_SPACING_EM = 0.3
 ROW_EXTRA_EM = 0.3
 BOX_EXTRA_EM = 0.7
-# The tallest the popup may be, in logical px: the available height of 1920 x 1080 at 150 %
-# scaling minus a 48 px taskbar (1032 / 1.5). Pinned by a test at the offscreen metrics.
+# The screen the popup is designed for, in logical px: the available height of 1920 x 1080 at
+# 150 % scaling minus a 48 px taskbar (1032 / 1.5); at the offscreen test metrics the whole
+# popup, all ten rows, fits it with FIT_MARGIN_PX to spare (pinned by a test). A shorter screen,
+# or taller real fonts, are handled by fitting to availableGeometry() on every open.
 FIT_HEIGHT_PX = 688
+FIT_MARGIN_PX = 10
 COMMITTED_LINES = 2
 EDIT_LINES = 3
 
@@ -120,8 +126,9 @@ NO_AUDIO_OUTPUT = '無法播放：沒有可用的音訊輸出裝置'
 VERIFY_TEXT = '標註'
 # The waveform is drawn from this many peak levels, resampled to its bar count.
 PEAK_COUNT = 400
-# Ctrl+Space: bare Space must keep typing into the text box.
-PLAY_SHORTCUT = 'Ctrl+Space'
+# On a screen too short for the whole popup, the history list gives up rows (down to this
+# many) rather than the window clipping its bottom rows.
+MIN_VISIBLE_ROWS = 3
 # Where the popup's last position is kept, in the per-user data dir the app already writes to
 # (%APPDATA%\WhisperWriter, or ~/.config/WhisperWriter without APPDATA).
 POSITION_FILE = 'correction-popup.json'
@@ -378,6 +385,13 @@ def waveform_peaks(samples, count=PEAK_COUNT):
     return (peaks / top).tolist() if top else [0.0] * len(peaks)
 
 
+def available_geometry(point):
+    """The available geometry (QRect, logical px) of the screen holding `point`, or of the
+    primary screen. A function of its own so a test can pretend to have a small screen."""
+    screen = QApplication.screenAt(point) or QApplication.primaryScreen()
+    return screen.availableGeometry()
+
+
 def popup_hotkey_keys():
     """The configured open/close hotkey as key names, e.g. ['Win', 'Q'] (the default when the
     configuration is not loaded or the value does not parse)."""
@@ -393,20 +407,21 @@ def popup_hotkey_keys():
         return display_hotkey(DEFAULT_HOTKEY).split('+')
 
 
-# The shortcut table, in reading order. A key is its name, or ('icon', <phosphor name>) for the
-# arrow keys (no Unicode arrows standing in for icons). HOTKEY is replaced by the configured
-# open/close hotkey on every open. Keys of a chord are joined by "+"; the keys of the ALTERNATIVES
-# entries are separate choices and stand side by side without one.
+# The shortcut table, in reading order (two per row). Each entry is a chord, its keys joined by
+# a light "+". A key is its name, ('icon', <phosphor name>) for an arrow key (no Unicode arrows
+# standing in for icons), or ('any', key, key, ...) for alternatives drawn side by side without a
+# "+" (Alt + [Up] [Down] reads "Alt with Up or Down"). HOTKEY is replaced by the configured
+# open/close hotkey on every open. There is no play/pause key (see CorrectionPopup.__init__).
 HOTKEY = object()
+UP, DOWN = ('icon', 'arrow-up'), ('icon', 'arrow-down')
 SHORTCUTS = (
     (('Enter',), '貼上修正後的文字'),
     (('Shift', 'Enter'), '確認，並取代上次貼上的內容'),
-    ((('icon', 'arrow-up'), ('icon', 'arrow-down')), '在清單中選擇上一筆／下一筆'),
-    (('Ctrl', 'Space'), '播放／暫停這筆錄音'),
+    ((('any', UP, DOWN),), '清單中選擇上一筆／下一筆'),
+    (('Alt', ('any', UP, DOWN)), '文字框中選擇上一筆／下一筆'),
     (('Esc',), '關閉視窗'),
     (HOTKEY, '開啟／關閉這個視窗'),
 )
-ALTERNATIVES = frozenset({2})
 
 
 def position_path():
@@ -549,31 +564,37 @@ class _ShortcutTable(QWidget):
 
     def _fill_keys(self, index):
         layout = self._key_cells[index].layout()
+        old = set()
         while layout.count():
             widget = layout.takeAt(0).widget()
             if widget is not None:
+                old.add(widget)
                 widget.setParent(None)   # gone from the cell now, not at deleteLater
                 widget.deleteLater()
-        self._icon_labels = [entry for entry in self._icon_labels
-                             if entry[0].parent() is not self._key_cells[index]]
+        self._icon_labels = [entry for entry in self._icon_labels if entry[0] not in old]
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(theme.px(0.25, self._base_px))
         for n, key in enumerate(self._keys_for(index)):
-            if n and index not in ALTERNATIVES:
+            if n:
                 plus = QLabel('+')
                 plus.setFont(self._font)
                 plus.setStyleSheet(f'QLabel {{ color: {LIGHT_TEXT}; }}')
                 layout.addWidget(plus)
-            cap, size = self._keycap()
-            if isinstance(key, tuple):
-                cap.setProperty('key', key[1])
-                self._icon_labels.append((cap, key[1], size))
-                self._render_icon(cap, key[1], size)
-            else:
-                cap.setText(key)
-                cap.setProperty('key', key)
-            layout.addWidget(cap)
+            choices = key[1:] if isinstance(key, tuple) and key[0] == 'any' else (key,)
+            for choice in choices:
+                layout.addWidget(self._keycap_for(choice))
         layout.addStretch(1)
+
+    def _keycap_for(self, key):
+        cap, size = self._keycap()
+        if isinstance(key, tuple):      # ('icon', name)
+            cap.setProperty('key', key[1])
+            self._icon_labels.append((cap, key[1], size))
+            self._render_icon(cap, key[1], size)
+        else:
+            cap.setText(key)
+            cap.setProperty('key', key)
+        return cap
 
     def _render_icon(self, cap, name, size):
         ratio = self.devicePixelRatioF() if self.isVisible() else 1.0
@@ -610,14 +631,19 @@ class _ShortcutTable(QWidget):
 
 
 class _TextEdit(QPlainTextEdit):
-    """Enter submits, Shift+Enter submits as verified, Ctrl+Enter is the newline.
+    """Enter submits, Shift+Enter submits as verified, Ctrl+Enter is the newline; Alt+Up /
+    Alt+Down ask for the previous / next row (plain Up/Down still move the caret).
 
     Esc is left for the popup.
     """
     submitted = Signal()
     verified = Signal()
+    row_step = Signal(int)      # -1: the row above (newer), +1: the row below (older)
 
     def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Up, Qt.Key_Down) and event.modifiers() == Qt.AltModifier:
+            self.row_step.emit(-1 if event.key() == Qt.Key_Up else 1)
+            return
         if event.key() in (Qt.Key_Return, Qt.Key_Enter):
             if event.modifiers() & Qt.ControlModifier:
                 self.insertPlainText('\n')
@@ -693,6 +719,10 @@ class CorrectionPopup(QWidget):
         # listener's threads without touching Qt widgets there. See in_use().
         self._has_keyboard = False
         self._lost_keyboard_at = None
+        # wav -> unsubmitted text of that row, kept while other rows are looked at and across
+        # a close (an edit is never lost; it is still never recorded until submitted).
+        self._drafts = {}
+        self._shown_wav = None      # the row whose text the box holds
 
         # The window's own layout holds the title strip and, below it, the body; it keeps
         # clear of the border the stylesheet draws, which the strip would paint over.
@@ -712,6 +742,7 @@ class CorrectionPopup(QWidget):
         outer.addWidget(body, 1)
 
         layout = QVBoxLayout(body)
+        self._body_layout = layout
         layout.setContentsMargins(*(theme.px(e, base) for e in BODY_MARGINS_EM))
         layout.setSpacing(theme.px(BODY_SPACING_EM, base))
 
@@ -741,7 +772,7 @@ class CorrectionPopup(QWidget):
             f'QListWidget::item:hover {{ background: {theme.ROW_HOVER}; color: {theme.ROW_HOVER_TEXT}; }}'
             f'QListWidget::item:selected {{ background: {theme.SELECTION_BACKGROUND}; color: {theme.TEXT}; }}')
         self.list.ensurePolished()   # the frame width comes from the stylesheet
-        self.list.setFixedHeight(VISIBLE_ROWS * self._row_px + 2 * self.list.frameWidth())
+        self._set_visible_rows(VISIBLE_ROWS)
         layout.addWidget(self.list)
 
         # What was last SUBMITTED for the selected entry, read-only, so a correction can be
@@ -768,14 +799,14 @@ class CorrectionPopup(QWidget):
 
         # The recording: [play/pause] [waveform = scrubber] [0:03 / 0:12] [標註]. The play
         # button (inside the timeline) and the label button are NoFocus so Enter never
-        # "presses" them by accident; Ctrl+Space is play/pause from anywhere in the popup.
+        # "presses" them by accident.
         self.player = player if player is not None else AudioPlayer(self)
         if self.player.parent() is None:
             self.player.setParent(self)
         self.timeline = AudioTimeline(QIcon(), QIcon())
         self.timeline.setFont(font)
         self.play_button = self.timeline.play_button
-        self.play_button.setToolTip(f'播放／暫停（{PLAY_SHORTCUT}）')
+        self.play_button.setToolTip('播放／暫停這筆錄音')
         self.verify_button = QPushButton(VERIFY_TEXT)
         self.verify_button.setToolTip('只標註，不貼上、不關閉')
         self.verify_button.setFocusPolicy(Qt.NoFocus)
@@ -807,11 +838,9 @@ class CorrectionPopup(QWidget):
         self.player.stateChanged.connect(
             lambda state: self.timeline.setPlaying(state == AudioPlayer.PlayingState))
         self.player.errorOccurred.connect(self._on_player_error)
-        # Ctrl+Space is caught as a key event wherever the focus is, before the focused widget
-        # sees it: the text box would type a space and the list would toggle its selection.
-        # Not a QShortcut, which only fires while Qt counts the window as active.
-        for widget in (self, self.edit, self.list, self.timeline.waveform):
-            widget.installEventFilter(self)
+        # No keyboard shortcut plays: Ctrl+Space, the obvious one, toggles the input method
+        # under fcitx and the Windows Chinese IMEs (user, 2026-12-05). The button plays.
+        self.edit.row_step.connect(self._step_row)
         # Tab: text box -> list -> waveform (whose Left/Right seek) -> text box.
         QWidget.setTabOrder(self.edit, self.list)
         QWidget.setTabOrder(self.list, self.timeline.waveform)
@@ -824,15 +853,44 @@ class CorrectionPopup(QWidget):
 
     # -- size and icons ----------------------------------------------------------
 
-    def popup_size(self):
-        """The fixed size: POPUP_WIDTH_EM x POPUP_HEIGHT_EM, but never less than the content."""
+    def popup_size(self, max_height=None):
+        """The fixed size: POPUP_WIDTH_EM x POPUP_HEIGHT_EM, but never less than the content,
+        and (when max_height is given) no taller than that unless the content needs it."""
         base = self._base_px
         width, height = theme.px(POPUP_WIDTH_EM, base), theme.px(POPUP_HEIGHT_EM, base)
         outer = getattr(self, '_outer', None)
         if outer is not None:
+            # A child's new fixed height reaches the layouts only on their next activation, and
+            # the outer layout caches the body's minimum: invalidate both so it is current now.
+            self._body_layout.invalidate()
+            self._body_layout.parentWidget().updateGeometry()
+            outer.invalidate()
             minimum = outer.minimumSize()
             width, height = max(width, minimum.width()), max(height, minimum.height())
+            if max_height is not None:
+                height = max(minimum.height(), min(height, max_height))
         return QSize(width, height)
+
+    def _set_visible_rows(self, rows):
+        """Show exactly `rows` history rows (plus the list's frame); more entries scroll."""
+        self._visible_rows = rows
+        self.list.setFixedHeight(rows * self._row_px + 2 * self.list.frameWidth())
+
+    def visible_rows(self):
+        return self._visible_rows
+
+    def fit_to_screen(self, available):
+        """Size the popup for a screen whose available geometry is `available` (QRect).
+
+        All VISIBLE_ROWS rows when the whole popup fits; otherwise the history list gives up
+        rows, down to MIN_VISIBLE_ROWS, so the text box, the timeline and the table are never
+        clipped (ui-design.md: size windows against availableGeometry)."""
+        self._set_visible_rows(VISIBLE_ROWS)
+        excess = self.popup_size().height() - available.height()
+        if excess > 0:
+            rows = VISIBLE_ROWS - -(-excess // self._row_px)       # ceil
+            self._set_visible_rows(max(MIN_VISIBLE_ROWS, rows))
+        self.setFixedSize(self.popup_size(available.height()))
 
     def _render_icons(self):
         """(Re)render the Phosphor icons for the screen the popup is on (weight by physical
@@ -850,13 +908,6 @@ class CorrectionPopup(QWidget):
         if event.type() == QEvent.DevicePixelRatioChange:
             self._render_icons()
         return super().event(event)
-
-    def eventFilter(self, watched, event):
-        if (event.type() == QEvent.KeyPress and event.key() == Qt.Key_Space
-                and event.modifiers() == Qt.ControlModifier):
-            self.toggle_playback()
-            return True
-        return super().eventFilter(watched, event)
 
     # -- keyboard ownership ----------------------------------------------------
 
@@ -881,6 +932,8 @@ class CorrectionPopup(QWidget):
         super().hideEvent(event)
         self._note_keyboard_state()
         self.player.stop()      # a hidden popup never keeps talking
+        if not self._empty:
+            self._keep_draft()  # Esc / Win+Q close, but the edit comes back on the next open
         self._save_timer.stop()
         if self._user_moved:
             self._save_position()
@@ -957,7 +1010,9 @@ class CorrectionPopup(QWidget):
         if not self._empty:
             self.list.setCurrentRow(0)  # newest; fires _on_row_changed to fill the box
 
-        self.adjustSize()
+        # Fit the screen it is about to appear on: where it was last put, else the pointer's.
+        saved = load_position()
+        self.fit_to_screen(available_geometry(saved if saved is not None else QCursor.pos()))
         self._user_moved = False  # before placing: the placement is not the user's move
         if not self._place_at_saved_position():
             self._place_at_pointer()
@@ -1062,11 +1117,37 @@ class CorrectionPopup(QWidget):
 
     def _on_row_changed(self, row):
         if 0 <= row < len(self._entries):
-            # Replaces any edit in progress; switching entries starts that entry afresh.
-            self.edit.setPlainText(display_text(self._entries[row][1]))
+            # An edit in progress is never lost (user, 2026-12-05): it is kept as the old
+            # row's draft and comes back when that row is selected again.
+            self._keep_draft()
+            wav, indexed = self._entries[row]
+            self.edit.setPlainText(self._drafts.get(wav, display_text(indexed)))
+            self._shown_wav = wav
             self.edit.moveCursor(QTextCursor.End)
             self._load_audio(row)
             self._show_committed(row)
+
+    def _keep_draft(self):
+        """Remember the text box as the draft of the row it belongs to, unless it holds nothing
+        new: the transcript itself, what was last submitted for that row, or nothing at all."""
+        wav = self._shown_wav
+        if wav is None:
+            return
+        text = self.edit.toPlainText()
+        original = next((display_text(t) for w, t in self._entries if w == wav), None)
+        unchanged = {(original or '').strip(), (self._committed.get(wav) or '').strip(), ''}
+        if text.strip() in unchanged:
+            self._drafts.pop(wav, None)
+        else:
+            self._drafts[wav] = text
+
+    def _step_row(self, step):
+        """Alt+Up / Alt+Down in the text box: select the row above / below; the keyboard
+        stays in the text box."""
+        row = self.list.currentRow() + step
+        if not self._empty and 0 <= row < self.list.count():
+            self.list.setCurrentRow(row)
+            self.edit.setFocus()
 
     def _load_audio(self, row):
         """Point the player at row's wav (stopping whatever played) and draw its waveform; a
@@ -1100,7 +1181,7 @@ class CorrectionPopup(QWidget):
             self._show_committed(row)
 
     def toggle_playback(self):
-        """Play / pause the selected recording (the timeline button and Ctrl+Space)."""
+        """Play / pause the selected recording (the timeline's button)."""
         if self._empty or not self.play_button.isEnabled():
             return
         if self.player.playbackState() == AudioPlayer.PlayingState:

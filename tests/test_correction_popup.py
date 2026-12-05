@@ -595,6 +595,67 @@ class PopupCase(unittest.TestCase):
         self.assertEqual(self.popup.list.currentRow(), 1)
         self.assertEqual(self.popup.edit.toPlainText(), '測試句子編號10 hello 10')
 
+    def alt(self, key):
+        QTest.keyClick(self.popup.edit, key, Qt.AltModifier)
+
+    def test_alt_arrows_in_the_text_box_select_the_next_and_previous_row(self):
+        self.popup.open_popup()
+        self.alt(Qt.Key_Down)
+        self.assertEqual(self.popup.list.currentRow(), 1)
+        self.assertEqual(self.popup.edit.toPlainText(), '測試句子編號10 hello 10')
+        self.assertIs(self.popup.focusWidget(), self.popup.edit)    # the keyboard stays there
+        self.alt(Qt.Key_Up)
+        self.assertEqual(self.popup.list.currentRow(), 0)
+        self.alt(Qt.Key_Up)                                         # already the first row
+        self.assertEqual(self.popup.list.currentRow(), 0)
+        self.popup.list.setCurrentRow(self.popup.list.count() - 1)
+        self.alt(Qt.Key_Down)                                       # already the last row
+        self.assertEqual(self.popup.list.currentRow(), self.popup.list.count() - 1)
+
+    def test_an_unsubmitted_edit_survives_moving_away_and_back(self):
+        self.popup.open_popup()
+        self.popup.edit.setPlainText('第一筆改到一半')
+        self.alt(Qt.Key_Down)
+        self.assertEqual(self.popup.edit.toPlainText(), '測試句子編號10 hello 10')
+        self.popup.edit.setPlainText('第二筆也改了')
+        self.alt(Qt.Key_Up)                                         # back up: draft restored
+        self.assertEqual(self.popup.edit.toPlainText(), '第一筆改到一半')
+        self.alt(Qt.Key_Down)                                       # and down again
+        self.assertEqual(self.popup.edit.toPlainText(), '第二筆也改了')
+        self.assertEqual((self.corrections(), self.weak(), self.pasted), ([], [], []))
+
+    def test_a_draft_also_survives_a_click_in_the_list_and_a_refresh(self):
+        self.popup.open_popup()
+        self.popup.edit.setPlainText('還沒送出的修改')
+        self.popup.list.setCurrentRow(3)
+        self.popup.list.setCurrentRow(0)
+        self.assertEqual(self.popup.edit.toPlainText(), '還沒送出的修改')
+        self.popup.list.setCurrentRow(2)
+        self.popup.refresh()
+        self.popup.list.setCurrentRow(0)
+        self.assertEqual(self.popup.edit.toPlainText(), '還沒送出的修改')
+
+    def test_a_submitted_edit_is_no_longer_a_draft(self):
+        self.popup.open_popup()
+        self.popup.edit.setPlainText('送出的修改')
+        QTest.keyClick(self.popup.edit, Qt.Key_Return)
+        self.wait_paste()
+        self.alt(Qt.Key_Down)
+        self.alt(Qt.Key_Up)
+        # what was sent shows in the read-only box; the text box starts from the draft again
+        self.assertEqual(self.popup.committed.toPlainText(), '送出的修改')
+        self.assertEqual(self.popup.edit.toPlainText(), '測試句子編號11 hello 11')
+
+    def test_drafts_survive_closing_and_reopening(self):
+        # Win+Q closes the popup as readily as Esc; an edit is never lost by a close (it is
+        # still never RECORDED: closing writes nothing).
+        self.popup.open_popup()
+        self.popup.edit.setPlainText('關掉前改的')
+        QTest.keyClick(self.popup.edit, Qt.Key_Escape)
+        self.popup.open_popup()
+        self.assertEqual(self.popup.edit.toPlainText(), '關掉前改的')
+        self.assertEqual((self.corrections(), self.weak(), self.pasted), ([], [], []))
+
     def test_enter_in_list_submits_exactly_once(self):
         self.popup.open_popup()
         self.popup.list.setFocus()
@@ -627,14 +688,14 @@ class PopupCase(unittest.TestCase):
         self.assertEqual(self.player.playbackState(), AudioPlayer.PausedState)
         self.assertFalse(self.popup.timeline.isPlaying())
 
-    def test_ctrl_space_toggles_playback_from_the_text_box(self):
+    def test_no_keyboard_shortcut_plays(self):
+        # Ctrl+Space toggles the input method under fcitx and the Windows Chinese IMEs
+        # (user, 2026-12-05): play/pause is the button only.
         self.popup.open_popup()
-        self.assertIs(self.popup.focusWidget(), self.popup.edit)
-        QTest.keyClick(self.popup.edit, Qt.Key_Space, Qt.ControlModifier)
-        self.assertTrue(self.playing())
-        QTest.keyClick(self.popup.edit, Qt.Key_Space, Qt.ControlModifier)
+        for target in (self.popup.edit, self.popup.list, self.popup):
+            QTest.keyClick(target, Qt.Key_Space, Qt.ControlModifier)
         self.assertFalse(self.playing())
-        self.assertEqual(self.popup.edit.toPlainText(), '測試句子編號11 hello 11')  # nothing typed
+        self.assertEqual(self.streams, [])
 
     def test_bare_space_types_into_the_text_box_and_does_not_play(self):
         self.popup.open_popup()
@@ -665,7 +726,7 @@ class PopupCase(unittest.TestCase):
         self.popup.list.setCurrentRow(5)
         self.assertEqual(self.popup.timeline.message(), cp.MISSING_AUDIO)
         self.assertTrue(self.popup.timeline.message_label.isVisible())
-        QTest.keyClick(self.popup.edit, Qt.Key_Space, Qt.ControlModifier)
+        self.popup.play_button.click()      # disabled: nothing happens
         self.assertEqual(self.streams, [])
         self.popup.list.setCurrentRow(0)
         self.assertEqual(self.popup.timeline.message(), '')
@@ -766,8 +827,8 @@ class PopupCase(unittest.TestCase):
         self.assertEqual(rows, [
             (['Enter'], '貼上修正後的文字'),
             (['Shift', 'Enter'], '確認，並取代上次貼上的內容'),
-            (['arrow-up', 'arrow-down'], '在清單中選擇上一筆／下一筆'),
-            (['Ctrl', 'Space'], '播放／暫停這筆錄音'),
+            (['arrow-up', 'arrow-down'], '清單中選擇上一筆／下一筆'),
+            (['Alt', 'arrow-up', 'arrow-down'], '文字框中選擇上一筆／下一筆'),
             (['Esc'], '關閉視窗'),
             (['Win', 'Q'], '開啟／關閉這個視窗'),
         ])
@@ -776,7 +837,8 @@ class PopupCase(unittest.TestCase):
         cells = self.popup.shortcuts._key_cells
         joiners = {i: [w.text() for w in cells[i].findChildren(cp.QLabel) if w.text() == '+']
                    for i in cells}
-        self.assertEqual((joiners[1], joiners[2], joiners[5]), (['+'], [], ['+']))
+        self.assertEqual([joiners[i] for i in (1, 2, 3, 5)], [['+'], [], ['+'], ['+']])
+        self.assertNotIn('Ctrl', str(rows))     # no play/pause shortcut any more
 
     def test_shortcut_table_shows_the_configured_hotkey(self):
         from utils import ConfigManager
@@ -796,6 +858,37 @@ class PopupCase(unittest.TestCase):
         bottom = self.popup.shortcuts.mapTo(self.popup, QPoint(0, self.popup.shortcuts.height()))
         self.assertLessEqual(bottom.y(), self.popup.height() - cp.BORDER_PX)
         self.assertEqual(self.popup.list.viewport().height(), cp.VISIBLE_ROWS * self.popup._row_px)
+
+    def assert_content_fits(self):
+        self.assertLessEqual(self.popup.layout().minimumSize().height(), self.popup.height())
+        bottom = self.popup.shortcuts.mapTo(self.popup, QPoint(0, self.popup.shortcuts.height()))
+        self.assertLessEqual(bottom.y(), self.popup.height() - cp.BORDER_PX)
+        self.assertEqual(self.popup.list.viewport().height(),
+                         self.popup.visible_rows() * self.popup._row_px)
+
+    def test_150_percent_1080p_shows_all_ten_rows_with_room_to_spare(self):
+        screen = QRect(0, 0, 1280, cp.FIT_HEIGHT_PX)
+        with mock.patch.object(cp, 'available_geometry', return_value=screen):
+            self.popup.open_popup()
+        self.assertEqual(self.popup.visible_rows(), cp.VISIBLE_ROWS)
+        self.assertLessEqual(self.popup.height(), cp.FIT_HEIGHT_PX - cp.FIT_MARGIN_PX)
+        self.assert_content_fits()
+
+    def test_a_short_screen_shows_fewer_history_rows_instead_of_clipping(self):
+        short = QRect(0, 0, 1280, 520)
+        with mock.patch.object(cp, 'available_geometry', return_value=short):
+            self.popup.open_popup()
+        self.assertLessEqual(self.popup.height(), short.height())
+        self.assertLess(self.popup.visible_rows(), cp.VISIBLE_ROWS)
+        self.assertGreaterEqual(self.popup.visible_rows(), cp.MIN_VISIBLE_ROWS)
+        self.assert_content_fits()
+        self.assertTrue(short.contains(self.popup.geometry()))
+        self.popup.close()
+        tall = QRect(0, 0, 1920, 1032)      # moved to a bigger screen: all ten again
+        with mock.patch.object(cp, 'available_geometry', return_value=tall):
+            self.popup.open_popup()
+        self.assertEqual(self.popup.visible_rows(), cp.VISIBLE_ROWS)
+        self.assert_content_fits()
 
     def test_no_literal_pixel_sizes(self):
         import re
