@@ -449,6 +449,24 @@ class F2SaveOnlyValid(FacadeCase):
             self.assertEqual(f.read(), good)
 
 
+class F3ReadableByRc3(FacadeCase):
+    def test_the_saved_file_loads_in_rc3s_loader_to_the_same_values(self):
+        cm = self.load(SAMPLE_USER_CONFIG)
+        out = os.path.join(self.tmp, 'saved.yaml')
+        cm.save_config(out)
+        with open(out, encoding='utf-8') as f:
+            text = f.read()
+        self.assertNotIn('!!', text)   # plain YAML: no python-specific tags
+        # rc.3's loader: yaml.safe_load, deep-merged over the rc.3 YAML schema's defaults.
+        rc3_view = flatten(deep_merged(rc3_defaults(), yaml.safe_load(text)))
+        types = {'bool': bool, 'int': int, 'float': (int, float), 'str': str}
+        for path, entry in rc3_entries().items():
+            value = rc3_view[path]
+            self.assertEqual(value, cm.get_config_value(*path.split('.')), path)
+            if value is not None and path != 'recording_options.sound_device':
+                self.assertIsInstance(value, types[entry['type']], path)
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))

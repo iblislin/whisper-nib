@@ -172,3 +172,9 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - implementation: `save_config` runs `config_models.problems()` first and raises `ValueError` listing them, before the file is opened. (G4 will narrow this to applicable settings.)
 - green: `Ran 606 tests in 56.050s / OK`
 - REFACTOR: skipped, three lines.
+
+## F3 — the saved file stays readable by rc.3 (no format change)
+- test: `F3ReadableByRc3.test_the_saved_file_loads_in_rc3s_loader_to_the_same_values` — rc.3's loader re-enacted (yaml.safe_load, deep-merged over the rc.3 YAML defaults); every rc.3 path gives the same value, of the rc.3 schema's type; no `!!` tags.
+- red: characterization; PASSED (the writer is rc.3's `yaml.dump` of a plain dict). Mutation check: a tuple in the config before saving gives `AssertionError: '!!' unexpectedly found in "correction_popup:…`.
+- green: `Ran 607 tests in 63.035s / OK`
+- REFACTOR: skipped, no code changed.
