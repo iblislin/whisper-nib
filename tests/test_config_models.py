@@ -244,6 +244,31 @@ class A4UnknownKeysSurvive(FacadeCase):
         self.assertEqual(saved['misc']['unknown_future_key'], 'kept')
 
 
+class A5ProfileOverlay(FacadeCase):
+    def test_a_profile_applies_on_top_and_is_not_saved(self):
+        from unittest import mock
+        import utils
+        profiles = os.path.join(self.tmp, 'profiles')
+        os.makedirs(profiles)
+        self.write({'model_options': {'local': {'model': 'small'},
+                                      'whispercpp': {'threads': 2}}},
+                   os.path.join('profiles', 'fast.yaml'))
+        with mock.patch.object(utils, 'PROFILES_DIR', profiles), \
+                mock.patch.dict(os.environ, {'WHISPERWRITER_PROFILE': 'fast'}):
+            cm = self.load(SAMPLE_USER_CONFIG)
+        self.assertEqual(cm.get_problems(), [])
+        self.assertEqual(cm.get_config_value('model_options', 'local', 'model'), 'small')
+        self.assertEqual(cm.get_config_value('model_options', 'whispercpp', 'threads'), 2)
+        self.assertEqual(cm.get_config_value('model_options', 'local', 'device'), 'cuda')
+        out = os.path.join(self.tmp, 'saved.yaml')
+        cm.save_config(out)
+        with open(out, encoding='utf-8') as f:
+            saved = yaml.safe_load(f)
+        # The base values come back, not the profile's.
+        self.assertEqual(saved['model_options']['local']['model'], 'large-v3-turbo')
+        self.assertEqual(saved['model_options']['whispercpp']['threads'], 8)
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))

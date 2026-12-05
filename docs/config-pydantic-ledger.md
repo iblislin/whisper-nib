@@ -77,3 +77,9 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - red: characterization; PASSED (`Ran 1 test … OK`): the facade keeps the merged plain dict and the models only validate. Mutation check: rebuilding the config through `Config.model_dump()` and dropping keys the models do not declare gives `KeyError: 'future_section'`.
 - green: `Ran 589 tests in 54.526s / OK`
 - REFACTOR: skipped, no code changed.
+
+## A5 — a profile overlay applies on top, as apply_profile does today
+- test: `A5ProfileOverlay.test_a_profile_applies_on_top_and_is_not_saved` (profile in a temp `profiles/`, `PROFILES_DIR` patched; the saved file gets the base values back)
+- red: characterization; PASSED (`Ran 1 test … OK`): `apply_profile` is unchanged and problems are computed after it. Mutation check: a no-op `apply_profile` gives `AssertionError: 'large-v3-turbo' != 'small'`.
+- green: `Ran 590 tests in 55.839s / OK`
+- REFACTOR: skipped, no code changed.
