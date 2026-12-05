@@ -302,3 +302,9 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - red: characterization; PASSED (C5 + the facade). Mutation check: dropping `WHISPERCPP_BACKEND` from the section gives `AssertionError: Tuples differ: ({'whispercpp': True}, {'whispercpp': True}) != ({'whispercpp': True}, {'whispercpp': False})`.
 - green: `Ran 629 tests in 55.766s / OK`
 - REFACTOR: skipped, no code changed.
+
+## H1 — each field's widget is chosen from its type/metadata exactly as the rc.3 rules table does
+- test: `tests/test_settings_models.py::H1WidgetsByRule.test_every_setting_gets_the_widget_the_rc3_rules_pick_for_its_yaml_entry` — expected kind = rc.3's `widget_kind` applied to the rc.3 YAML entry; also the Qt class per kind (rules table) and four kinds spelled out by hand.
+- red: first run `ModuleNotFoundError: No module named 'test_config_models'` (the test's import of the shared reference helper, fixed by putting tests/ on sys.path). Then characterization, PASSED (the window reads the models' generated schema since G1; K2 pins the metadata). Mutation check: dropping initial_prompt's `rows` gives `AssertionError: 'line_edit' != 'textarea'`.
+- green: `Ran 630 tests in 60.498s / OK`
+- REFACTOR: skipped, no code changed.

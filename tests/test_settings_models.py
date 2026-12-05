@@ -14,6 +14,7 @@ from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))   # the shared rc.3 reference helpers
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
@@ -60,6 +61,39 @@ class G4SaveWithInvalidNotApplicableValue(unittest.TestCase):
         save_config = save(w)
         save_config.assert_called_once()
         self.assertIsNone(ConfigManager.get_config_value('model_options', 'api', 'base_url'))
+
+
+def rc3_entries():
+    """{dotted path: entry} of the rc.3 YAML schema (the reference; see test_config_models)."""
+    from test_config_models import rc3_entries as entries
+    return entries()
+
+
+# rc.3 rules table (.claude/rules/ui-design.md): widget kind -> the Qt class it must be.
+KIND_CLASS = {
+    'toggle': 'Toggle', 'number': 'NumberInput', 'decimal': 'DecimalInput',
+    'button_group': 'ButtonGroup', 'dropdown': 'Dropdown', 'editable_dropdown': 'Dropdown',
+    'textarea': 'TextArea', 'list': 'ListEditor', 'hotkey_list': 'HotkeyListEditor',
+    'hotkey': 'WinHotkeyInput', 'sound_device': 'SoundDeviceInput', 'path': 'PathInput',
+    'line_edit': 'QLineEdit',
+}
+
+
+class H1WidgetsByRule(unittest.TestCase):
+    def test_every_setting_gets_the_widget_the_rc3_rules_pick_for_its_yaml_entry(self):
+        w = window(self)
+        reference = rc3_entries()
+        self.assertEqual(set(w.settings), set(reference))   # every setting has a widget
+        for path, entry in reference.items():
+            expected = sw.widget_kind(entry)                 # the rc.3 rule on the rc.3 YAML
+            setting = w.settings[path]
+            self.assertEqual(setting.kind, expected, path)
+            self.assertEqual(type(setting.widget).__name__, KIND_CLASS[expected], path)
+        # spelled out for a few, by hand from the rules table
+        self.assertEqual(w.settings['model_options.local.device'].kind, 'button_group')
+        self.assertEqual(w.settings['model_options.local.model'].kind, 'dropdown')
+        self.assertEqual(w.settings['model_options.api.model'].kind, 'editable_dropdown')
+        self.assertEqual(w.settings['recording_options.activation_key'].kind, 'hotkey_list')
 
 
 if __name__ == '__main__':
