@@ -191,3 +191,10 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - red: characterization; PASSED: the condition is K3's data and C1's evaluator reads it. Mutation check: dropping `applies_when` from opencc_keep gives `AssertionError: Tuples differ: (True, False) != (False, False)`.
 - green: `Ran 609 tests in 57.174s / OK`
 - REFACTOR: skipped, no code changed.
+- note: commit `bfda335` carries only this ledger row by mistake; the C2 test itself landed in the C3 commit.
+
+## C3 — cjk_latin_spacing not applicable unless language ∈ {zh, yue, ja, auto}
+- test: `C3CjkSpacingNeedsHan.test_cjk_latin_spacing_applies_only_for_zh_yue_ja_or_auto`
+- red: characterization; PASSED (K3 data + C1 evaluator). Mutation check: an empty `json_schema_extra` on the field gives `AssertionError: Tuples differ: (True, False) != (False, False)`.
+- green: `Ran 610 tests in 57.711s / OK`
+- REFACTOR: skipped, no code changed.

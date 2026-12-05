@@ -494,6 +494,33 @@ class C1FlashAttnNeedsGpu(unittest.TestCase):
         self.assertTrue(on.applies)
 
 
+class C2OpenccNeedsChinese(unittest.TestCase):
+    def test_opencc_settings_apply_only_for_zh_yue_or_auto(self):
+        from config_models import applicability
+        for key in ('opencc_config', 'opencc_keep'):
+            keys = ('post_processing', key)
+            for language in ('zh', 'yue', None):
+                got = applicability(keys, config_with(**{'model_options.common.language': language}))
+                self.assertTrue(got.applies, (key, language))
+            for language in ('en', 'ja', 'ko'):
+                got = applicability(keys, config_with(**{'model_options.common.language': language}))
+                self.assertEqual((got.applies, got.hidden), (False, False), (key, language))
+                self.assertIn('OpenCC', got.reason)
+
+
+class C3CjkSpacingNeedsHan(unittest.TestCase):
+    def test_cjk_latin_spacing_applies_only_for_zh_yue_ja_or_auto(self):
+        from config_models import applicability
+        keys = ('post_processing', 'cjk_latin_spacing')
+        for language in ('zh', 'yue', 'ja', None):
+            got = applicability(keys, config_with(**{'model_options.common.language': language}))
+            self.assertTrue(got.applies, language)
+        for language in ('en', 'ko', 'de'):
+            got = applicability(keys, config_with(**{'model_options.common.language': language}))
+            self.assertEqual((got.applies, got.hidden), (False, False), language)
+            self.assertIn('漢字', got.reason)
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))
