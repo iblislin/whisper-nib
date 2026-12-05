@@ -158,5 +158,14 @@ Status: list closed by the user 2026-12-06 (feedback while testing rc.4). Bindin
       no-model case; the full MSI keeps today's smokes. SHA256SUMS.txt covers every asset.
     - The models release name and asset list come from one constant shared by CI and the app.
 
+23. **Engine-reload overlay** (decided 2026-12-06): the reload already runs off the GUI thread
+    (W3); while it runs, the main window's content area gets a Fomantic `ui active inverted
+    dimmer` with a `ui text loader` (spinner, Fomantic loader timing) reading 「正在重新載入
+    引擎…」 plus elapsed seconds and, when known, 「上次約 N 秒」 (the previous load's duration,
+    remembered per model path). No percentage: neither whisper-server nor faster-whisper reports
+    load progress. The left tab column stays usable; the bottom action bar is disabled while
+    the overlay is up. Same overlay for the first model load after a model download (item 22).
+    Generic `Dimmer` + `Loader` components go in `src/semantic_qt/`.
+
 ## Release
 Full suite + screenshots per item; tag `win-v0.2.0-rc.5` (pre-release, beta channel).
