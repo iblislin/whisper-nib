@@ -76,22 +76,37 @@ class ConfigManager:
     def set_config_value(cls, value, *keys):
         """Set a specific configuration value using nested keys.
 
-        Raises ValueError, leaving the configuration unchanged, when the models reject it.
+        Raises ValueError, leaving the configuration unchanged, when the models reject it
+        for a setting that applies (see set_config_values).
+        """
+        cls.set_config_values([(keys, value)])
+
+    @classmethod
+    def set_config_values(cls, items):
+        """Set several values [(keys, value), ...] at once, then validate the result.
+
+        A value the models reject raises ValueError and nothing is changed, unless its
+        setting does not apply in the resulting configuration: then it is stored (a warning),
+        as rc.3's settings window let it be saved (decision 2). Validating after all values
+        are in place makes the outcome independent of their order (use_api vs the api keys).
         """
         if cls._instance is None:
             raise RuntimeError("ConfigManager not initialized")
-        error = config_models.field_error(keys, value)
-        if error:
-            raise ValueError(f"{'.'.join(keys)}: {error}")
-
-        config = cls._instance.config
-        for key in keys[:-1]:
-            if key not in config:
-                config[key] = {}
-            elif not isinstance(config[key], dict):
-                config[key] = {}
-            config = config[key]
-        config[keys[-1]] = value
+        before = copy.deepcopy(cls._instance.config)
+        for keys, value in items:
+            config = cls._instance.config
+            for key in keys[:-1]:
+                if key not in config:
+                    config[key] = {}
+                elif not isinstance(config[key], dict):
+                    config[key] = {}
+                config = config[key]
+            config[keys[-1]] = value
+        touched = {'.'.join(keys) for keys, _ in items}
+        errors = [(p, m) for p, m in config_models.problems(cls._instance.config) if p in touched]
+        if errors:
+            cls._instance.config = before
+            raise ValueError('; '.join(f'{path}: {message}' for path, message in errors))
 
     @staticmethod
     def load_config_schema(schema_path=None):

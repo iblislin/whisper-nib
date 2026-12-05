@@ -532,7 +532,11 @@ class SettingsWindow(BaseWindow):
         """Save the settings to the config file and .env file."""
         if self.invalid_settings():
             return    # Save is disabled while a field is in error; never write it anyway
-        self.iterate_settings(self.save_setting)
+        # All at once: the facade validates the result as a whole, so a hidden setting's
+        # invalid value is stored as a warning whatever order the settings come in.
+        ConfigManager.set_config_values([
+            (tuple(p for p in (s.category, s.sub_category, s.key) if p), s.value())
+            for s in self.settings.values()])
 
         # Save the API key to the .env file
         api_key = ConfigManager.get_config_value('model_options', 'api', 'api_key') or ''
@@ -548,13 +552,6 @@ class SettingsWindow(BaseWindow):
         QMessageBox.information(self, 'Settings Saved', 'Settings have been saved. The application will now restart.')
         self.settings_saved.emit()
         self.close()
-
-    def save_setting(self, widget, category, sub_category, key, meta):
-        value = self.settings[self._path(category, sub_category, key)].value()
-        if sub_category:
-            ConfigManager.set_config_value(value, category, sub_category, key)
-        else:
-            ConfigManager.set_config_value(value, category, key)
 
     def reset_settings(self):
         """Reset the settings to the saved values."""

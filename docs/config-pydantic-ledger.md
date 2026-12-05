@@ -262,3 +262,10 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - implementation: `config_models.findings()` tags each rejected value with its applicability; `problems()` = applicable ones (errors, replaced by default at load, refused by `save_config`), `warnings()` = the rest (kept, printed); `ConfigManager.get_warnings()`.
 - green: `Ran 622 tests in 60.922s / OK`
 - REFACTOR: skipped; problems/warnings are one-line filters over findings.
+
+## G4 — (resumed) window Save with an invalid not-applicable value does not raise
+- test: `tests/test_settings_models.py::G4SaveWithInvalidNotApplicableValue.test_a_hidden_invalid_value_is_saved_without_raising` (use_api off, base_url emptied → null; Save stays enabled and must store it)
+- red (re-run after C): `ValueError: model_options.api.base_url: Input should be a valid string` (predicted, unchanged)
+- implementation: `ConfigManager.set_config_values(items)` sets all values, then refuses (and rolls back) only errors of applicable settings among those it touched; `set_config_value` is that for one item. The window's Save hands every setting over in one call, so the result does not depend on whether use_api comes before the api keys. The window's `save_setting` helper went with it (no other caller).
+- green: `Ran 623 tests in 59.190s / OK`
+- REFACTOR: skipped; the old per-key loop was removed as part of the change.
