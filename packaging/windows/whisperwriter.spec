@@ -16,12 +16,17 @@ SRC = os.path.join(ROOT, 'src')
 ASSETS = os.path.join(ROOT, 'assets')
 TRANSLATIONS = os.path.join(ROOT, 'translations')
 # Qt's own catalogue for the standard texts of its widgets (context menus, ...): inside the
-# PySide6 wheel, PySide6/Qt/translations. Found without importing PySide6 into the spec.
+# PySide6 wheel. The layout differs by platform: PySide6/Qt/translations on Linux, but
+# PySide6/translations on Windows (the Windows wheel has no Qt/ subdirectory; CI run
+# 47557764167 failed on the Linux-only path). Found without importing PySide6 into the spec.
 import importlib.util  # noqa: E402
-QT_TRANSLATIONS = os.path.join(os.path.dirname(importlib.util.find_spec('PySide6').origin),
-                               'Qt', 'translations')
-if not os.path.isfile(os.path.join(QT_TRANSLATIONS, 'qtbase_zh_TW.qm')):
-    raise SystemExit(f'qtbase_zh_TW.qm not found in {QT_TRANSLATIONS}')
+_PYSIDE6 = os.path.dirname(importlib.util.find_spec('PySide6').origin)
+_QT_TRANSLATION_DIRS = [os.path.join(_PYSIDE6, 'translations'),
+                        os.path.join(_PYSIDE6, 'Qt', 'translations')]
+QT_TRANSLATIONS = next((d for d in _QT_TRANSLATION_DIRS
+                        if os.path.isfile(os.path.join(d, 'qtbase_zh_TW.qm'))), None)
+if QT_TRANSLATIONS is None:
+    raise SystemExit('qtbase_zh_TW.qm not found in any of: ' + ', '.join(_QT_TRANSLATION_DIRS))
 
 default_config = os.environ['WW_DEFAULT_CONFIG']
 if os.path.basename(default_config) != 'default-config.yaml':
