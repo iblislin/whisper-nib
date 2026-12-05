@@ -120,6 +120,16 @@ CI notices step)
 via `QLocale.system().uiLanguages()`, any `zh-Hant-*` → zh_TW, Simplified → English; tests: no
 unfinished `.ts` entries, no untranslated literals; MSI bundles `.qm`.
 
+## Queued for rc.5 (decide after rc.4 is tested)
+
+- **Correction window discoverability** (colleagues' feedback via the user, 2026-12-05: Win+Q's
+  popup is easy to miss). Embed the correction view in the merged main window (its own section /
+  tab, e.g. 「修正最近的口述」) and add a button there that opens the floating popup; Win+Q keeps
+  opening the floating popup. Both are the SAME component (extract a `CorrectionPanel` from
+  `correction_popup.py`; the popup becomes a thin frameless host) over one shared history/label
+  state, so an edit or label in one shows in the other at once. Still 0.2.0 (not yet released) →
+  rc.5 rather than a patch release.
+
 ## Release
 
 Full suite + screenshots per wave; one Windows CI dispatch at the end, then tag
