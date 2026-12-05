@@ -480,8 +480,21 @@ class CorrectionPopup(QWidget):
         line = QFontMetrics(font).lineSpacing()
         self._icon_px = line
         self.list.setIconSize(QSize(line, line))
-        row = line + 6
-        self.list.setFixedHeight(VISIBLE_ROWS * row + 6)
+        # Every row is exactly _row_px tall (item size hint) and the list exactly VISIBLE_ROWS
+        # of them plus its frame. The height used to be estimated as VISIBLE_ROWS * (line + 6)
+        # + 6 while the delegate drew rows of its own height, so with more than ten entries a
+        # sliver of the 11th row showed under the 10th (rc.2 screenshots, 2026-12-05).
+        self._row_px = line + 6
+        self.list.setUniformItemSizes(True)
+        self.list.setSpacing(0)
+        # Semantic's selectable row: the row under the pointer is highlighted (ui-design.md).
+        self.list.setMouseTracking(True)
+        self.list.setStyleSheet(
+            f'QListWidget::item {{ height: {self._row_px}px; padding: 0px; border: none; }}'
+            f'QListWidget::item:hover {{ background: {theme.ROW_HOVER}; color: {theme.ROW_HOVER_TEXT}; }}'
+            f'QListWidget::item:selected {{ background: {theme.SELECTION_BACKGROUND}; color: #212121; }}')
+        self.list.ensurePolished()   # the frame width comes from the stylesheet
+        self.list.setFixedHeight(VISIBLE_ROWS * self._row_px + 2 * self.list.frameWidth())
         layout.addWidget(self.list)
 
         # What was last SUBMITTED for the selected entry, read-only, so a correction can be
@@ -785,6 +798,7 @@ class CorrectionPopup(QWidget):
 
     def _add_row(self, wav, text, action):
         item = QListWidgetItem(row_label(wav, text))
+        item.setSizeHint(QSize(0, self._row_px))
         self._set_status(item, action)
         self.list.addItem(item)
 
