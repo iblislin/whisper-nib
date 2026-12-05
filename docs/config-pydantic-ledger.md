@@ -159,3 +159,9 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - implementation: `api.model` is `Optional[str]` (default unchanged). The other settings the window can store as null are already `Optional` or show an error when empty (base_url, both hotkeys); the window-wide sweep is I2/I3.
 - green: `Ran 604 tests in 57.188s / OK`
 - REFACTOR: skipped, one annotation.
+
+## F1 — load → save → load is identity for every field
+- test: `F1RoundTrip.test_load_save_load_is_identity_for_every_field` (value and type of all 51 leaves)
+- red: characterization; PASSED. Mutation check: a save that rewrites temperature as int 0 gives `AssertionError: {… (0, <class 'int'>) …} != {… (0.2, <class 'float'>) …}`.
+- green: `Ran 605 tests in 55.232s / OK`
+- REFACTOR: skipped, no code changed.

@@ -420,6 +420,20 @@ class B8WhatTheRc3WindowStores(unittest.TestCase):
         self.assertIsNone(field_error(['model_options', 'api', 'model'], 'my-endpoint-model'))
 
 
+class F1RoundTrip(FacadeCase):
+    def test_load_save_load_is_identity_for_every_field(self):
+        first = self.load(SAMPLE_USER_CONFIG)
+        before = flatten(first.config)
+        out = os.path.join(self.tmp, 'saved.yaml')
+        first.save_config(out)
+        with open(out, encoding='utf-8') as f:
+            second = self.load(f.read())
+        after = flatten(second.config)
+        self.assertEqual(len(before), 51)   # control: 50 settings + the unknown key
+        self.assertEqual({p: (v, type(v)) for p, v in after.items()},
+                         {p: (v, type(v)) for p, v in before.items()})
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))
