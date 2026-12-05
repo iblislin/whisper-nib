@@ -70,6 +70,10 @@ value — translating them is i18n, deferred by the user.
   inputs, dropdowns, number inputs, textareas and list editors take the full width.
 - Checkboxes carry their label text right after the box (「☐ Use api」), left-aligned; radio groups
   sit under their label, left-aligned, options in one row.
+- Field labels are a little larger than the base font: a `LABEL_FONT_PT` token (base + 1 pt), bold.
+- Mouse wheel: number inputs and dropdowns change value with the wheel **only when they have
+  focus** (`Qt.StrongFocus` + ignore wheel events while unfocused); otherwise the wheel scrolls the
+  page — so scrolling through a long form never edits a value by accident.
 - Exceptions where a group reads better on one row (Semantic `fields` / `inline fields`) are decided
   case by case with the user — do not invent them.
 
