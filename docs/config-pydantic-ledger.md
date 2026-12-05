@@ -138,3 +138,10 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - red: characterization; PASSED (the facade saves the plain dict). Mutation check: turning hotwords into a Python list before saving gives `AssertionError: {… ['Kafka', 'GitLab'] …} != {… 'Kafka, GitLab' …}`.
 - green: `Ran 599 tests in 57.095s / OK`
 - REFACTOR: skipped, no code changed.
+
+## B6 — hotkey fields accept every name the key listener produces
+- tests: `B6HotkeyNames.test_activation_key_accepts_every_name_the_key_listener_produces` (every `KeyCode` through `key_capture.chord_name`; control: >80 names), `…rejects_unknown_names_and_an_empty_list`, `…test_popup_hotkey_accepts_modifier_plus_letter_digit_or_f_key_only`
+- red: `AssertionError: unexpectedly None : 'ctrl+banana'` and `… : 'q'` (predicted; the accept test passed, as a plain `str` accepts anything)
+- implementation: `activation_keys_error` (the key listener's own parser via `key_capture.unknown_key_names`) and `win_hotkey_error` (`win_hotkey.parse_hotkey`), both lazy imports. First full run: 8 modules failed with `ImportError: cannot import name 'ConfigManager' from partially initialized module 'utils'` — the section defaults were instances built at import time, so a validator imported key_listener → utils mid-import. Fixed with `default_factory` for every nested section.
+- green: `Ran 602 tests in 61.245s / OK`
+- REFACTOR: the three per-field validators (replacements, activation_key, popup hotkey) and the URL rule became one metadata-driven table, `VALUE_CHECKS` / `value_check(meta)`, applied by one `Section` validator; `WinHotkeyInput.error` now calls `config_models.win_hotkey_error` instead of its copy. Full suite `Ran 602 tests in 55.337s / OK`.

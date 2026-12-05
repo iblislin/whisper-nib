@@ -101,17 +101,67 @@ def replacements_error(spec):
     return None
 
 
-# `format` metadata -> the check it stands for.
-FORMAT_CHECKS = {'url': url_error}
+def comma_items(text):
+    """'a, b,,c' -> ['a', 'b', 'c']: the items of a comma-separated list setting."""
+    return [part.strip() for part in (text or '').split(',') if part.strip()]
+
+
+def activation_keys_error(spec):
+    """The zh-TW reason an activation_key value is invalid, or None.
+
+    Names are checked by the key listener's own parser (key_listener.parse_key_names, via
+    key_capture), so every name it produces is accepted. Imported lazily: key_listener
+    imports utils.
+    """
+    from key_capture import unknown_key_names
+    chords = comma_items(spec)
+    if not chords:
+        return '至少需要一組快捷鍵，請按「錄製」'
+    for chord in chords:
+        unknown = unknown_key_names(chord)
+        if unknown:
+            return '無法辨識的按鍵：' + '、'.join(u.lower() for u in unknown)
+    return None
+
+
+def win_hotkey_error(spec):
+    """The zh-TW reason a Windows RegisterHotKey spec ('win+q') is invalid, or None."""
+    from win_hotkey import parse_hotkey    # lazily: it imports PySide6
+    if not spec:
+        return '請按「錄製」設定快捷鍵'
+    try:
+        parse_hotkey(spec)
+    except ValueError:
+        return '需要 Ctrl / Alt / Shift / Win 其中至少一個，加上一個字母、數字或 F1～F24（例如 Win+Q）'
+    return None
+
+
+# UI metadata (key, value) -> the value check it stands for: a rule driven by the metadata,
+# never by a setting's name, so the loader and the settings window apply the same function.
+VALUE_CHECKS = {
+    ('format', 'url'): url_error,
+    ('list', 'replacements'): replacements_error,
+    ('list', 'hotkeys'): activation_keys_error,
+    ('hotkey', 'windows'): win_hotkey_error,
+}
+FORMAT_CHECKS = {'url': url_error}   # the `format` subset, for the settings window
+
+
+def value_check(meta):
+    """The value check a field's UI metadata calls for, or None."""
+    for (key, value), check in VALUE_CHECKS.items():
+        if meta.get(key) == value:
+            return check
+    return None
 
 
 class Section(BaseModel):
     model_config = ConfigDict(extra='allow', strict=True, validate_default=True)
 
     @model_validator(mode='after')
-    def _formats(self):
+    def _value_checks(self):
         for name, info in type(self).model_fields.items():
-            check = FORMAT_CHECKS.get((info.json_schema_extra or {}).get('format'))
+            check = value_check(info.json_schema_extra or {})
             message = check(getattr(self, name)) if check else None
             if message:
                 raise ValueError(message)
@@ -369,10 +419,12 @@ class ModelOptions(Section):
         description=(
             'Toggle to choose whether to use the OpenAI API or a local Whisper model for '
             'transcription.'))
-    common: Common = Common()
-    api: Api = Api()
-    local: Local = Local()
-    whispercpp: WhisperCpp = WhisperCpp()
+    # default_factory, not an instance: validating a default at import time would import the
+    # key listener, which imports utils, which is still importing this module.
+    common: Common = Field(default_factory=Common)
+    api: Api = Field(default_factory=Api)
+    local: Local = Field(default_factory=Local)
+    whispercpp: WhisperCpp = Field(default_factory=WhisperCpp)
 
 
 class RecordingOptions(Section):
@@ -462,14 +514,6 @@ class PostProcessing(Section):
             "Traditional Chinese with Taiwanese vocabulary, 's2tw' to convert characters only, or "
             "'off' to disable."))
 
-    @field_validator('replacements')
-    @classmethod
-    def _replacements_dsl(cls, spec):
-        message = replacements_error(spec)
-        if message:
-            raise ValueError(message)
-        return spec
-
 
 class Misc(Section):
     print_to_terminal: bool = Field(
@@ -517,9 +561,9 @@ class Updates(Section):
 
 
 class Config(Section):
-    model_options: ModelOptions = ModelOptions()
-    recording_options: RecordingOptions = RecordingOptions()
-    post_processing: PostProcessing = PostProcessing()
-    misc: Misc = Misc()
-    correction_popup: CorrectionPopup = CorrectionPopup()
-    updates: Updates = Updates()
+    model_options: ModelOptions = Field(default_factory=ModelOptions)
+    recording_options: RecordingOptions = Field(default_factory=RecordingOptions)
+    post_processing: PostProcessing = Field(default_factory=PostProcessing)
+    misc: Misc = Field(default_factory=Misc)
+    correction_popup: CorrectionPopup = Field(default_factory=CorrectionPopup)
+    updates: Updates = Field(default_factory=Updates)

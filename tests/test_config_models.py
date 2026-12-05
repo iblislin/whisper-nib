@@ -372,6 +372,35 @@ class B5ListFormatOnSave(FacadeCase):
         self.assertEqual({p: flatten(saved)[p] for p in lists}, expected)
 
 
+class B6HotkeyNames(unittest.TestCase):
+    ACTIVATION = ['recording_options', 'activation_key']
+    POPUP = ['correction_popup', 'hotkey']
+
+    def test_activation_key_accepts_every_name_the_key_listener_produces(self):
+        from config_models import field_error
+        from key_capture import chord_name
+        from key_listener import KeyCode
+        names = [chord_name({k}) for k in KeyCode]
+        names = [n for n in names if n]          # mouse buttons have no chord name
+        self.assertGreater(len(names), 80)       # control: the enum was really walked
+        for name in names:
+            self.assertIsNone(field_error(self.ACTIVATION, name), name)
+        for chord in ('ctrl+shift+space', 'ctrl_right', 'f13, ctrl+shift+space', 'scroll_lock'):
+            self.assertIsNone(field_error(self.ACTIVATION, chord), chord)
+
+    def test_activation_key_rejects_unknown_names_and_an_empty_list(self):
+        from config_models import field_error
+        for bad in ('ctrl+banana', 'f13, nokey', '', ' , '):
+            self.assertIsNotNone(field_error(self.ACTIVATION, bad), repr(bad))
+
+    def test_popup_hotkey_accepts_modifier_plus_letter_digit_or_f_key_only(self):
+        from config_models import field_error
+        for good in ('win+q', 'ctrl+alt+q', 'shift+win+7', 'ctrl+f13'):
+            self.assertIsNone(field_error(self.POPUP, good), good)
+        for bad in ('q', 'win', 'win+space', 'win+q+w', ''):
+            self.assertIsNotNone(field_error(self.POPUP, bad), repr(bad))
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))

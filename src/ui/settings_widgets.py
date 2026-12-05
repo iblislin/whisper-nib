@@ -336,14 +336,8 @@ class WinHotkeyInput(QWidget):
             self.changed.emit()
 
     def error(self):
-        from win_hotkey import parse_hotkey
-        if not self._value:
-            return '請按「錄製」設定快捷鍵'
-        try:
-            parse_hotkey(self._value)
-        except ValueError:
-            return '需要 Ctrl / Alt / Shift / Win 其中至少一個，加上一個字母、數字或 F1～F24（例如 Win+Q）'
-        return None
+        import config_models
+        return config_models.win_hotkey_error(self._value)    # the loader's own check
 
 
 class SoundDeviceInput(QWidget):
