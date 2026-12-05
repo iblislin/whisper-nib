@@ -44,6 +44,18 @@ dropdown / number-input carets are passed in as PNG paths.
 | `FocusFade` | `transition: color .1s ease, border-color .1s ease` | QSS has no transitions; one helper animates any input's border colour on focus in/out |
 | `popup_text` | `ui popup` | Tooltip text wrapped at the popup's max width (250 px at 14 px rem, scaled) |
 | `paint_toggle` | `ui toggle checkbox` | The toggle's track and knob, for item delegates (the list editor's toggle column) |
+| `ChipEditor` / `Chip` | `ui labels` (removable `.ui.label`), keycap variant `.ui.basic.label` | Single-value lists as chips in 3 equal columns: delete x, drag (or Alt+arrows) to reorder, Delete key, `plus` icon button / Enter to add, item count; `keycap=True` with a caller-supplied add action (a key-capture button). Same API as `ListEditor` |
+| `LabeledInput` / `number_with_unit` | `ui right labeled input` | A number input with its unit in a filled label; the error state tints the label (`#ECD1D1`) |
+| `PathField` | `ui action file input` | Read-only path display (「預設（目前：…）」 when null), 「瀏覽…」 native picker, 「清除」; never takes a typed path; `validate` shows a problem without dropping the value |
+| `Progress` | `ui primary progress` (`active`, `success`, `error`) | Rounded track, PRIMARY bar, percentage in the bar, 「已下載 X / Y MB」, the 2 s sheen while running |
+| `Modal` | `ui tiny modal` | Header, content, actions; primary action = primary button and default; Esc closes; `Modal.confirm` / `Modal.message` replace `QMessageBox` |
+| `ScrollbarFade` | `site.variables` custom scrollbars | The thumb's 0.2 s fade and window-inactive colour (the stylesheet draws the rest) |
+| `install_theme_helpers` | | Once per app: tooltip font = app font, a `ScrollbarFade` on every scroll bar, plain tooltips wrapped like rich ones |
+| `icons.line_icon` / `icons.phosphor_weight` | Phosphor icons | `x` / `plus` painted at the requested size and device pixel ratio (no QtSvg); Thin at >= 24 physical px, Regular below |
+
+Values for the rc.4 components (scrollbar, tooltip, label, progress, modal) come from
+**Fomantic-UI 2.9.4** (MIT), the maintained fork of Semantic UI; where both define a value, they
+agree. `tokens.py` marks where the Fomantic groups start.
 
 ## Where Qt cannot express the CSS
 
@@ -53,4 +65,8 @@ dropdown / number-input carets are passed in as PNG paths.
   (`Toggle`, toggle cells) paint at Semantic's 0.5 opacity.
 - No transitions in QSS: `FocusFade` and the toggle's knob animate with `QVariantAnimation`.
 - Tooltips: Qt only wraps rich-text tooltips, so `popup_text` emits a fixed-width table cell
-  when the text is longer than the popup's max width.
+  when the text is longer than the popup's max width. Qt's tooltip label adds a margin of
+  `1 + PM_ToolTipLabelFrameWidth`, which under a stylesheet repeats the padding; the stylesheet
+  sets `qproperty-margin: 0`.
+- Scroll bars: `QScrollBar::handle:!active` describes the handle, not the window, so the
+  window-inactive thumb is set by `ScrollbarFade`.

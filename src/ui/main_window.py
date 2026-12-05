@@ -5,7 +5,13 @@ from PySide6.QtCore import Signal
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from ui import theme
-from ui.base_window import BaseWindow
+from ui.base_window import BaseWindow, em
+
+# In em of the application font (ui-design.md: sizes are relative); at the 13 pt (17 px) base
+# font these are the earlier 320 x 180 window and 120 x 60 buttons.
+WINDOW_EM = (18.8, 10.6)
+BUTTON_EM = (7.0, 3.5)
+
 
 class MainWindow(BaseWindow):
     openSettings = Signal()
@@ -18,7 +24,7 @@ class MainWindow(BaseWindow):
         """
         Initialize the main window.
         """
-        super().__init__('WhisperWriter', 320, 180)
+        super().__init__('WhisperWriter', em(WINDOW_EM[0]), em(WINDOW_EM[1]))
         self.initMainUI()
 
     def initMainUI(self):
@@ -26,14 +32,15 @@ class MainWindow(BaseWindow):
         Initialize the main user interface.
         """
         # The application font and Semantic UI button styles come from ui/theme.py.
+        button_size = (em(BUTTON_EM[0]), em(BUTTON_EM[1]))
         start_btn = QPushButton('Start')
         theme.mark(start_btn, theme.PRIMARY_VARIANT)
-        start_btn.setFixedSize(120, 60)
+        start_btn.setFixedSize(*button_size)
         start_btn.clicked.connect(self.startPressed)
 
         settings_btn = QPushButton('Settings')
         theme.mark(settings_btn, theme.SECONDARY_VARIANT)
-        settings_btn.setFixedSize(120, 60)
+        settings_btn.setFixedSize(*button_size)
         settings_btn.clicked.connect(self.openSettings.emit)
 
         button_layout = QHBoxLayout()

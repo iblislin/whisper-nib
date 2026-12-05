@@ -11,7 +11,7 @@ from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPointF, QRectF, QSize
 from PySide6.QtGui import QColor, QFontInfo, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QSpacerItem,
-    QVBoxLayout, QWidget,
+    QToolTip, QVBoxLayout, QWidget,
 )
 
 from . import tokens
@@ -40,7 +40,14 @@ def _mix(a, b, t):
 # -- error state -------------------------------------------------------------------------------
 
 def set_error_state(widget, error):
-    """Put widget into (or out of) Semantic's form error state (red-tinted field)."""
+    """Put widget into (or out of) Semantic's form error state (red-tinted field).
+
+    A composite widget lists its parts in `error_parts()` (e.g. a labeled input's control and
+    label); they change state with it."""
+    parts = getattr(widget, 'error_parts', None)
+    if callable(parts):
+        for part in parts():
+            set_error_state(part, error)
     if bool(widget.property(ERROR)) == bool(error):
         return
     widget.setProperty(ERROR, bool(error))
@@ -137,7 +144,13 @@ class FocusFade(QObject):
     def _apply(self, color):
         self._current = QColor(color)
         name = self.widget.metaObject().className()
-        self.widget.setStyleSheet(f'{name} {{ border-color: {css_color(self._current)}; }}')
+        extra = ''
+        if self.widget.property(ROLE) == 'labeled-input-control':
+            # `ui right labeled input`: the edge against the label is transparent, and the
+            # focus colour while focused (`border-right-color: #85b7d9 !important`).
+            edge = tokens.FOCUS_INPUT if self._focused() else 'transparent'
+            extra = f' border-right-color: {edge};'
+        self.widget.setStyleSheet(f'{name} {{ border-color: {css_color(self._current)};{extra} }}')
 
     def _finished(self):
         # At rest with no error, give the widget back to the application stylesheet.
@@ -233,16 +246,18 @@ def popup_text(text, font=None, max_px=None):
     """Tooltip text that wraps at Semantic's popup max-width (250px at 14 px, scaled).
 
     Qt only word-wraps rich-text tooltips and picks its own width; a one-cell table of a
-    fixed width is the rich-text way to cap it. Short text stays one line.
+    fixed width is the rich-text way to cap it. Short text stays one line. `font` defaults to
+    the tooltip's own font (QToolTip.font()), so the wrap decision is measured in the font the
+    tooltip is drawn in. No `<p>`: a paragraph would bring its block margins into the popup.
     """
     if not text:
         return ''
-    font = font or QApplication.font()
+    font = font or QToolTip.font()
     fm = QFontMetrics(font)
     max_px = max_px or tokens.scaled(tokens.POPUP_MAX_WIDTH_PX, max(1, QFontInfo(font).pixelSize()))
     body = html.escape(text).replace('\n', '<br>')
     if fm.horizontalAdvance(text) <= max_px and '\n' not in text:
-        return f'<p style="white-space:pre">{body}</p>'
+        return f'<span style="white-space:pre">{body}</span>'
     return f'<table width="{max_px}" cellpadding="0" cellspacing="0"><tr><td>{body}</td></tr></table>'
 
 

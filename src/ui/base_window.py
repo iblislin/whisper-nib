@@ -1,6 +1,29 @@
-from PySide6.QtCore import Qt, QRectF
-from PySide6.QtGui import QPainter, QBrush, QColor, QFont, QPainterPath, QGuiApplication
+from PySide6.QtCore import Qt, QRectF, QSize
+from PySide6.QtGui import QPainter, QBrush, QFontInfo, QPainterPath, QGuiApplication
 from PySide6.QtWidgets import QApplication, QWidget, QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QMainWindow
+
+from semantic_qt import tokens
+from semantic_qt.form import qcolor
+from semantic_qt.icons import line_icon
+
+# Lengths of the frameless windows, in em of the application font (ui-design.md: sizes are
+# relative, like CSS rem). They reproduce the earlier pixel sizes at the 13 pt (17 px) base font.
+# The content margin of every window, the settings window included (was 10 px; kept at that
+# size so the settings window's layout does not move).
+WINDOW_PADDING_EM = 0.6
+# The close button: a Phosphor x in a square 1.5em button (was 25 x 25 px).
+CLOSE_BUTTON_EM = 1.5
+CLOSE_ICON_EM = 0.92857143        # label.css `.delete.icon { font-size: .92857143em }`
+# The rounded frame (was a 20 px radius). Not a Semantic value: Semantic has no window frame.
+FRAME_RADIUS_EM = 1.2
+# The frame's translucent white (was QColor(255, 255, 255, 220)).
+FRAME_ALPHA = 220
+
+
+def em(value, font=None):
+    """An em length in logical pixels of the application font (or `font`)."""
+    font = font or QApplication.font()
+    return tokens.px(value, max(1, QFontInfo(font).pixelSize()))
 
 
 class BaseWindow(QMainWindow):
@@ -32,7 +55,8 @@ class BaseWindow(QMainWindow):
 
         self.main_widget = QWidget(self)
         self.main_layout = QVBoxLayout(self.main_widget)
-        self.main_layout.setContentsMargins(10, 10, 10, 10)
+        pad = em(WINDOW_PADDING_EM)
+        self.main_layout.setContentsMargins(pad, pad, pad, pad)
 
         if not self.FRAMELESS:
             self.setCentralWidget(self.main_widget)
@@ -43,19 +67,26 @@ class BaseWindow(QMainWindow):
         title_bar_layout = QHBoxLayout(title_bar)
         title_bar_layout.setContentsMargins(0, 0, 0, 0)
 
-        # Add the title label
+        # Add the title label: the application font, bold, in the theme's text colour.
         title_label = QLabel('WhisperWriter')
-        title_label.setFont(QFont('Segoe UI', 12, QFont.Bold))
+        title_font = QApplication.font()
+        title_font.setBold(True)
+        title_label.setFont(title_font)
         title_label.setAlignment(Qt.AlignCenter)
-        title_label.setStyleSheet("color: #404040;")
+        title_label.setStyleSheet(f"color: {tokens.TEXT};")
 
         # Create a widget for the close button
         close_button_widget = QWidget()
         close_button_layout = QHBoxLayout(close_button_widget)
         close_button_layout.setContentsMargins(0, 0, 0, 0)
 
-        close_button = QPushButton('×')
-        close_button.setFixedSize(25, 25)
+        # A Phosphor x painted at the screen's resolution, not a '×' glyph (ui-design.md).
+        close_button = QPushButton()
+        close_button.setIcon(line_icon('x', tokens.TEXT))
+        close_button.setIconSize(QSize(em(CLOSE_ICON_EM), em(CLOSE_ICON_EM)))
+        close_button.setToolTip('關閉')
+        side = em(CLOSE_BUTTON_EM)
+        close_button.setFixedSize(side, side)
         # NoFocus, because a focused QPushButton is activated by SPACE, and the activation
         # hotkey is ctrl+shift+space. In the status window this button is the ONLY focusable
         # widget (everything else is a QLabel, which is NoFocus by default), so it received
@@ -66,19 +97,18 @@ class BaseWindow(QMainWindow):
         # 2026-08-14 from the stack: handleCloseButton -> closeEvent -> closeSignal ->
         # stop_result_thread -> stop.
         close_button.setFocusPolicy(Qt.NoFocus)
-        # padding/font-weight reset: the app-wide theme (ui/theme.py) gives every QPushButton
-        # Semantic UI's padding, which does not fit this 25x25 glyph button.
-        close_button.setStyleSheet("""
-            QPushButton {
+        # padding reset: the app-wide theme (ui/theme.py) gives every QPushButton Semantic
+        # UI's padding, which does not fit this small icon button.
+        close_button.setStyleSheet(f"""
+            QPushButton {{
                 background-color: transparent;
                 border: none;
                 padding: 0px;
-                font-weight: normal;
-                color: #404040;
-            }
-            QPushButton:hover {
-                color: #000000;
-            }
+            }}
+            QPushButton:hover {{
+                background-color: {tokens.ITEM_HOVER};
+                border-radius: {tokens.RADIUS_PX}px;
+            }}
         """)
         close_button.clicked.connect(self.handleCloseButton)
 
@@ -140,10 +170,13 @@ class BaseWindow(QMainWindow):
         """
         if not self.FRAMELESS:
             return super().paintEvent(event)
+        radius = em(FRAME_RADIUS_EM, self.font())
         path = QPainterPath()
-        path.addRoundedRect(QRectF(self.rect()), 20, 20)
+        path.addRoundedRect(QRectF(self.rect()), radius, radius)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        painter.setBrush(QBrush(QColor(255, 255, 255, 220)))
+        background = qcolor(tokens.PAGE_BACKGROUND)
+        background.setAlpha(FRAME_ALPHA)
+        painter.setBrush(QBrush(background))
         painter.setPen(Qt.NoPen)
         painter.drawPath(path)

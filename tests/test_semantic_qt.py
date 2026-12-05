@@ -74,7 +74,9 @@ class SelfContained(unittest.TestCase):
         with open(os.path.join(PACKAGE, 'README.md'), encoding='utf-8') as f:
             readme = f.read()
         for name in ('Toggle', 'ButtonGroup', 'ListEditor', 'TextArea', 'NumberInput',
-                     'DecimalInput', 'Dropdown', 'Field', 'PromptLabel', 'FocusFade', 'popup_text'):
+                     'DecimalInput', 'Dropdown', 'Field', 'PromptLabel', 'FocusFade', 'popup_text',
+                     'ChipEditor', 'LabeledInput', 'PathField', 'Progress', 'Modal',
+                     'ScrollbarFade', 'install_theme_helpers'):
             self.assertIn(f'`{name}`', readme, name)
             self.assertIn(name, semantic_qt.__all__ + ['PromptLabel'], name)
 

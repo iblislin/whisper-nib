@@ -8,17 +8,21 @@ Widgets opt into variants and states with dynamic properties (the names below), 
 helpers in this package set for you.
 """
 from .tokens import (
-    BORDER, BORDER_HOVER, BORDER_SEGMENT, BUTTON_ACTIVE, BUTTON_BACKGROUND, BUTTON_EDGE,
+    BASIC_LABEL_BACKGROUND, BASIC_LABEL_BORDER, BASIC_LABEL_TEXT, LABEL_PADDING_EM, BORDER, BORDER_HOVER, BORDER_SEGMENT, BUTTON_ACTIVE, BUTTON_BACKGROUND, BUTTON_EDGE,
     BUTTON_EDGE_PX, BUTTON_HOVER, BUTTON_PADDING_EM, BUTTON_TEXT, BUTTON_TEXT_ACTIVE,
     BUTTON_TEXT_HOVER, BUTTON_TEXT_INVERTED, CHECKBOX_BOX_PX, CHECKBOX_LABEL_GAP_EM,
     CHECKBOX_RADIUS_PX, DISABLED_TEXT, DROPDOWN_ITEM_DIVIDER, DROPDOWN_ITEM_PADDING_REM,
     DROPDOWN_MIN_WIDTH_EM, DROPDOWN_PADDING_EM, ERROR_BACKGROUND, ERROR_BORDER, ERROR_TEXT,
     FOCUS_DROPDOWN, FOCUS_INPUT, ICON_BUTTON_PADDING_EM, INPUT_PADDING_EM, ITEM_HOVER,
-    MENU_DIVIDER, PAGE_BACKGROUND, POPUP_BACKGROUND, POPUP_BORDER, POPUP_PADDING_EM,
-    POPUP_TEXT, PRIMARY, PRIMARY_ACTIVE, PRIMARY_FOCUS, PRIMARY_HOVER, RADIUS_PX, ROW_HOVER,
-    ROW_HOVER_TEXT, SECONDARY, SECONDARY_ACTIVE, SECONDARY_FOCUS, SECONDARY_HOVER,
+    LABEL_BACKGROUND, LABEL_ERROR_BACKGROUND, LABEL_ERROR_BORDER, LABEL_ERROR_TEXT, LABEL_TEXT,
+    LABELED_INPUT_LABEL_PADDING_EM,
+    MENU_DIVIDER, MODAL_ACTIONS_BACKGROUND, MODAL_BACKGROUND, MODAL_DIVIDER, MODAL_HEADER_FONT_EM,
+    MODAL_HEADER_PADDING_REM, MODAL_HEADER_TEXT, PAGE_BACKGROUND, POPUP_BACKGROUND, POPUP_BORDER, POPUP_TEXT, PRIMARY, PRIMARY_ACTIVE, PRIMARY_FOCUS, PRIMARY_HOVER, RADIUS_PX, ROW_HOVER,
+    ROW_HOVER_TEXT, SCROLLBAR_THUMB, SCROLLBAR_THUMB_HOVER, SCROLLBAR_THUMB_MIN_EM,
+    SCROLLBAR_THUMB_RADIUS_PX, SCROLLBAR_TRACK, SCROLLBAR_TRACK_RADIUS_PX, SCROLLBAR_WIDTH_PX,
+    SECONDARY, SECONDARY_ACTIVE, SECONDARY_FOCUS, SECONDARY_HOVER,
     SELECTION_BACKGROUND, SEMANTIC_REM_PX, TAB_PADDING_EM, TEXT, TEXT_STRONG,
-    TEXTAREA_PADDING_EM, px,
+    TEXTAREA_PADDING_EM, TOOLTIP_PADDING_EM, px,
 )
 
 # Buttons opt into a colour variant with this property, e.g.
@@ -61,7 +65,8 @@ def build_stylesheet(base_px, checkmark_url=None, caret_url=None, menu_font_px=N
     check = f'image: url("{checkmark_url}");' if checkmark_url else ''
     caret = f'image: url("{caret_url}");' if caret_url else ''
     caret_up = f'image: url("{caret_up_url}");' if caret_up_url else ''
-    tooltip_pad = pad(POPUP_PADDING_EM)
+    tooltip_pad = pad(TOOLTIP_PADDING_EM)
+    thumb_min = px(SCROLLBAR_THUMB_MIN_EM, base_px)
     return f"""
 /* --- button.css: .ui.button ------------------------------------------------------- */
 QPushButton {{
@@ -108,6 +113,19 @@ QPushButton[{VARIANT}="{SECONDARY_VARIANT}"] {{
 QPushButton[{VARIANT}="{SECONDARY_VARIANT}"]:hover {{ background-color: {SECONDARY_HOVER}; }}
 QPushButton[{VARIANT}="{SECONDARY_VARIANT}"]:focus {{ background-color: {SECONDARY_FOCUS}; }}
 QPushButton[{VARIANT}="{SECONDARY_VARIANT}"]:pressed {{ background-color: {SECONDARY_ACTIVE}; }}
+
+/* .ui.icon.button for QToolButton (e.g. a tab bar's scroll arrows) */
+QToolButton {{
+    background-color: {BUTTON_BACKGROUND};
+    color: {BUTTON_TEXT};
+    border: none;
+    border-radius: {RADIUS_PX}px;
+    padding: {pad(ICON_BUTTON_PADDING_EM)};
+}}
+QToolButton:hover, QToolButton:focus {{ background-color: {BUTTON_HOVER}; color: {BUTTON_TEXT_HOVER}; }}
+QToolButton:pressed {{ background-color: {BUTTON_ACTIVE}; color: {BUTTON_TEXT_ACTIVE}; }}
+QToolButton:disabled {{ color: {DISABLED_TEXT}; }}
+QTabBar QToolButton {{ padding: 0px; }}
 
 /* --- button.css: .ui.buttons (segmented group; inner corners square) ----------------- */
 QPushButton[{GROUP_POSITION}="first"] {{
@@ -223,6 +241,93 @@ QComboBox[{ERROR}="true"], QPlainTextEdit[{ERROR}="true"], QTreeWidget[{ERROR}="
     color: {ERROR_TEXT};
 }}
 
+/* --- input.css: .ui.right.labeled.input; label.css .ui.label (Fomantic) ------------- */
+QLineEdit[{ROLE}="labeled-input-control"], QSpinBox[{ROLE}="labeled-input-control"],
+QDoubleSpinBox[{ROLE}="labeled-input-control"] {{
+    border-top-right-radius: 0px;
+    border-bottom-right-radius: 0px;
+    border-right-color: transparent;
+}}
+QLineEdit[{ROLE}="labeled-input-control"]:focus, QSpinBox[{ROLE}="labeled-input-control"]:focus,
+QDoubleSpinBox[{ROLE}="labeled-input-control"]:focus {{
+    border-right-color: {FOCUS_INPUT};
+}}
+/* .ui.action.input > input: square right corners against the attached buttons */
+QLineEdit[{ROLE}="action-input-control"] {{
+    border-top-right-radius: 0px;
+    border-bottom-right-radius: 0px;
+}}
+QLabel[{ROLE}="input-label"] {{
+    background: {LABEL_BACKGROUND};
+    color: {LABEL_TEXT};
+    font-weight: bold;
+    border: 1px solid transparent;
+    border-left: none;
+    border-top-left-radius: 0px;
+    border-bottom-left-radius: 0px;
+    border-top-right-radius: {RADIUS_PX}px;
+    border-bottom-right-radius: {RADIUS_PX}px;
+    padding: {pad(LABELED_INPUT_LABEL_PADDING_EM)};
+}}
+QLabel[{ROLE}="input-label"][{ERROR}="true"] {{
+    background: {LABEL_ERROR_BACKGROUND};
+    color: {LABEL_ERROR_TEXT};
+    border-color: {LABEL_ERROR_BORDER};
+}}
+QLabel[{ROLE}="input-label"]:disabled {{ color: {DISABLED_TEXT}; }}
+
+/* --- label.css: .ui.label chips and .ui.basic.label keycaps (ChipEditor) ------------- */
+QFrame[{ROLE}="chip"] {{
+    background: {LABEL_BACKGROUND};
+    border: 1px solid transparent;
+    border-radius: {RADIUS_PX}px;
+    padding: {pad(LABEL_PADDING_EM)};
+}}
+QFrame[{ROLE}="keycap"] {{
+    background: {BASIC_LABEL_BACKGROUND};
+    border: 1px solid {BASIC_LABEL_BORDER};
+    border-bottom: {edge}px solid {BASIC_LABEL_BORDER};
+    border-radius: {RADIUS_PX}px;
+    padding: {pad(LABEL_PADDING_EM)};
+}}
+QFrame[{ROLE}="chip"]:focus, QFrame[{ROLE}="keycap"]:focus {{ border-color: {FOCUS_DROPDOWN}; }}
+QFrame[{ROLE}="chip"][{ERROR}="true"], QFrame[{ROLE}="keycap"][{ERROR}="true"] {{
+    background: {LABEL_ERROR_BACKGROUND};
+    border-color: {LABEL_ERROR_BORDER};
+}}
+QLabel[{ROLE}="chip-text"] {{
+    background: transparent;
+    color: {LABEL_TEXT};
+    font-weight: bold;
+}}
+QFrame[{ROLE}="keycap"] QLabel[{ROLE}="chip-text"] {{ color: {BASIC_LABEL_TEXT}; }}
+QFrame[{ERROR}="true"] QLabel[{ROLE}="chip-text"] {{ color: {LABEL_ERROR_TEXT}; }}
+QLabel[{ROLE}="chip-text"]:disabled {{ color: {DISABLED_TEXT}; }}
+QPushButton[{ROLE}="chip-delete"] {{
+    background: transparent;
+    border: none;
+    padding: 0px;
+}}
+
+/* --- modal.css: .ui.tiny.modal (Modal) ---------------------------------------------- */
+QDialog[{ROLE}="modal"] {{ background: {MODAL_BACKGROUND}; }}
+QLabel[{ROLE}="modal-header"] {{
+    background: {MODAL_BACKGROUND};
+    color: {MODAL_HEADER_TEXT};
+    font-size: {px(MODAL_HEADER_FONT_EM, base_px)}px;
+    font-weight: bold;
+    padding: {pad(MODAL_HEADER_PADDING_REM)};
+    border: none;
+    border-bottom: 1px solid {MODAL_DIVIDER};
+}}
+QWidget[{ROLE}="modal-content"] {{ background: {MODAL_BACKGROUND}; }}
+QLabel[{ROLE}="modal-text"] {{ background: transparent; color: {TEXT}; }}
+QWidget[{ROLE}="modal-actions"] {{
+    background: {MODAL_ACTIONS_BACKGROUND};
+    border: none;
+    border-top: 1px solid {MODAL_DIVIDER};
+}}
+
 /* --- form.css: .ui.form .field > label; table.css selectable row hover --------------- */
 QWidget[{ROLE}="field"]:hover {{
     background: {ROW_HOVER};
@@ -235,13 +340,17 @@ QLabel[{ROLE}="field-label"] {{
 }}
 QLabel[{ROLE}="field-label"]:disabled {{ color: {DISABLED_TEXT}; }}
 
-/* --- popup.css: .ui.popup, for QToolTip --------------------------------------------- */
+/* --- popup.css: .ui.popup / [data-tooltip]::after, for QToolTip ----------------------
+   qproperty-margin: QTipLabel sets margin = 1 + PM_ToolTipLabelFrameWidth, and under a
+   stylesheet that metric is the border + padding again, so the padding would count twice. */
 QToolTip {{
     background: {POPUP_BACKGROUND};
     color: {POPUP_TEXT};
     border: 1px solid {POPUP_BORDER};
     border-radius: {RADIUS_PX}px;
     padding: {tooltip_pad};
+    font-size: {base_px}px;
+    qproperty-margin: 0;
 }}
 
 /* --- dropdown.css: .ui.selection.dropdown ------------------------------------------- */
@@ -365,6 +474,38 @@ QTabBar::tab:selected {{
     margin-bottom: 0px;
     font-weight: bold;
 }}
+/* --- site.variables (Fomantic): custom scrollbars ---------------------------------- */
+QScrollBar:vertical {{
+    background: {SCROLLBAR_TRACK};
+    width: {SCROLLBAR_WIDTH_PX}px;
+    margin: 0px;
+    border: none;
+    border-radius: {SCROLLBAR_TRACK_RADIUS_PX}px;
+}}
+QScrollBar:horizontal {{
+    background: {SCROLLBAR_TRACK};
+    height: {SCROLLBAR_WIDTH_PX}px;
+    margin: 0px;
+    border: none;
+    border-radius: {SCROLLBAR_TRACK_RADIUS_PX}px;
+}}
+QScrollBar::handle:vertical, QScrollBar::handle:horizontal {{
+    background: {SCROLLBAR_THUMB};
+    border-radius: {SCROLLBAR_THUMB_RADIUS_PX}px;
+}}
+QScrollBar::handle:vertical {{ min-height: {thumb_min}px; }}
+QScrollBar::handle:horizontal {{ min-width: {thumb_min}px; }}
+QScrollBar::handle:vertical:hover, QScrollBar::handle:horizontal:hover {{
+    background: {SCROLLBAR_THUMB_HOVER};
+}}
+QScrollBar::add-line, QScrollBar::sub-line {{
+    width: 0px;
+    height: 0px;
+    border: none;
+    background: none;
+}}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}
+
 /* Tabs that are scroll areas: their viewport is the segment's white too. */
 QTabWidget QScrollArea,
 QTabWidget QScrollArea > #qt_scrollarea_viewport,

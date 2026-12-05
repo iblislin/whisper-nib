@@ -33,6 +33,9 @@ def themed(testcase):
     font, palette, sheet = APP.font(), APP.palette(), APP.styleSheet()
 
     def restore():
+        # The helpers' application event filter would otherwise stay on for every later
+        # test module (and slow each restyle of the widgets the suite has accumulated).
+        theme.remove_theme_helpers(APP)
         APP.setStyleSheet(sheet)
         APP.setPalette(palette)
         APP.setFont(font)

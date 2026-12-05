@@ -34,14 +34,21 @@ from PySide6.QtWidgets import (
 )
 
 from evalset import store
+from semantic_qt.tokens import px
 
 # Same size as the correction popup (src/ui/correction_popup.py).
 FONT_POINT_SIZE = 13
-WINDOW_WIDTH = 640
 SEEK_SECONDS = 3.0
 SAMPLE_RATE = 16000  # what src/result_thread.py records at
 TMP_PREFIX = '.tmp-'
-POINTER_INSET = 24
+# Lengths in em of the window's 13 pt font (ui-design.md: sizes are relative, like CSS rem);
+# at 13 pt / 96 DPI (17 px) they are the earlier 640 px width, 120 px reference box,
+# 10/10/10/8 px margins, 8 px spacing and 24 px pointer inset.
+WINDOW_WIDTH_EM = 37.6
+REF_EDIT_HEIGHT_EM = 7.0
+MARGINS_EM = (0.6, 0.6, 0.6, 0.47)
+SPACING_EM = 0.47
+POINTER_INSET_EM = 1.4
 
 BUCKET_LABELS = (('short', '短'), ('mid', '中'), ('long', '長'))
 BUCKET_RANGES = {'short': '短（3–10 秒）', 'mid': '中（10–30 秒）', 'long': '長（超過 30 秒）'}
@@ -156,11 +163,11 @@ class _EvalWindow(QWidget):
         font = QFont()
         font.setPointSize(FONT_POINT_SIZE)
         self.setFont(font)
-        self.setMinimumWidth(WINDOW_WIDTH)
+        self.setMinimumWidth(self.em(WINDOW_WIDTH_EM))
 
         self.layout_ = QVBoxLayout(self)
-        self.layout_.setContentsMargins(10, 10, 10, 8)
-        self.layout_.setSpacing(8)
+        self.layout_.setContentsMargins(*(self.em(m) for m in MARGINS_EM))
+        self.layout_.setSpacing(self.em(SPACING_EM))
 
         self.progress_label = QLabel('')
         self.layout_.addWidget(self.progress_label)
@@ -172,7 +179,7 @@ class _EvalWindow(QWidget):
         self.layout_.addWidget(self.done_label)
 
         self.ref_edit = _RefEdit()
-        self.ref_edit.setFixedHeight(120)
+        self.ref_edit.setFixedHeight(self.em(REF_EDIT_HEIGHT_EM))
         self.ref_edit.setTabChangesFocus(True)
         self.layout_.addWidget(self.ref_edit)
 
@@ -182,6 +189,10 @@ class _EvalWindow(QWidget):
         self.status_label.setStyleSheet(INFO_STYLE)
 
         self._drop_stale_tmp()
+
+    def em(self, value):
+        """An em length in logical pixels of this window's font."""
+        return px(value, max(1, self.fontInfo().pixelSize()))
 
     # -- status ----------------------------------------------------------------
 
@@ -221,9 +232,10 @@ class _EvalWindow(QWidget):
         focuses what is under the pointer, and this window needs the keyboard."""
         pos = QCursor.pos()
         screen = (QApplication.screenAt(pos) or QApplication.primaryScreen()).availableGeometry()
-        x = min(max(pos.x() - POINTER_INSET, screen.left()),
+        inset = self.em(POINTER_INSET_EM)
+        x = min(max(pos.x() - inset, screen.left()),
                 max(screen.left(), screen.right() - self.width() + 1))
-        y = min(max(pos.y() - POINTER_INSET, screen.top()),
+        y = min(max(pos.y() - inset, screen.top()),
                 max(screen.top(), screen.bottom() - self.height() + 1))
         self.move(x, y)
 

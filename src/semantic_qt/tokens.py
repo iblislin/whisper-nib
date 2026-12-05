@@ -117,6 +117,82 @@ POPUP_TEXT = TEXT
 POPUP_PADDING_EM = (0.833, 1.0)
 POPUP_MAX_WIDTH_PX = 250                 # at 1rem = 14 px; scaled like every other length
 
+# ===============================================================================================
+# The groups below come from Fomantic-UI 2.9.4 (MIT), the maintained fork of Semantic UI; their
+# values are read from fomantic-ui/src/themes/default/*.variables and dist/components/*.css.
+# Where a value also exists in Semantic UI 2.5.0 above, the two agree.
+# ===============================================================================================
+
+# -- globals/site.variables: "Scroll Bars" (@useCustomScrollbars) --------------------------------
+# CSS px, i.e. Qt logical px: like border widths and radii these are not em-relative.
+SCROLLBAR_WIDTH_PX = 10                  # @customScrollbarWidth / @customScrollbarHeight
+SCROLLBAR_TRACK = 'rgba(0, 0, 0, 0.1)'   # @trackBackground
+SCROLLBAR_TRACK_RADIUS_PX = 0            # @trackBorderRadius
+SCROLLBAR_THUMB = 'rgba(0, 0, 0, 0.25)'  # @thumbBackground
+SCROLLBAR_THUMB_RADIUS_PX = 5            # @thumbBorderRadius
+SCROLLBAR_THUMB_INACTIVE = 'rgba(0, 0, 0, 0.15)'      # @thumbInactiveBackground (window-inactive)
+SCROLLBAR_THUMB_HOVER = 'rgba(128, 135, 139, 0.8)'    # @thumbHoverBackground
+SCROLLBAR_FADE_MS = 200                  # @thumbTransition: color 0.2s ease
+# Not a Fomantic value: browsers keep a thumb grabbable at any page length, Qt needs a minimum.
+SCROLLBAR_THUMB_MIN_EM = 2.5
+
+# -- popup.css: [data-tooltip]::after (the tooltip) ---------------------------------------------
+# padding: @tooltipPadding = @verticalPadding @horizontalPadding = 0.833em 1em (same as
+# POPUP_PADDING_EM); font-size: 1rem, i.e. the base font.
+TOOLTIP_PADDING_EM = POPUP_PADDING_EM
+
+# -- label.css .ui.label; input.css .ui.labeled.input > .label; form.css .field.error .ui.label --
+LABEL_BACKGROUND = '#E8E8E8'
+LABEL_TEXT = 'rgba(0, 0, 0, 0.6)'
+LABEL_PADDING_EM = (0.5833, 0.833)
+# .ui.labeled.input > .label:not(.corner) { padding-top/bottom: .78571429em; font-size: 1em }
+LABELED_INPUT_LABEL_PADDING_EM = (0.78571429, 0.833)
+LABEL_ERROR_BACKGROUND = '#ECD1D1'       # .ui.form .field.error .ui.label
+LABEL_ERROR_TEXT = ERROR_TEXT            # .ui.ui.form .field.error .ui.label:not(.corner)
+LABEL_ERROR_BORDER = ERROR_BORDER        # .ui.right.labeled.input.error > input + .ui.label
+# .ui.basic.label (the keycap chip): white, 1px rgba(34,36,38,.15), text rgba(0,0,0,.87)
+BASIC_LABEL_BACKGROUND = '#FFFFFF'
+BASIC_LABEL_BORDER = 'rgba(34, 36, 38, 0.15)'
+BASIC_LABEL_TEXT = TEXT
+LABEL_GAP_EM = 0.14285714                # .ui.label { margin: 0 .14285714em }
+LABELS_GAP_EM = 0.5                      # .ui.labels > .label { margin: 0 .5em .5em 0 }
+LABEL_DELETE_FONT_EM = 0.92857143        # .ui.label > .delete.icon { font-size }
+LABEL_DELETE_OPACITY = 0.5               # ... opacity .5; :hover opacity 1
+LABEL_DELETE_GAP_EM = 0.5                # .ui.label:not(.icon) > .delete.icon { margin-left }
+
+# -- progress.css: .ui.progress (default size) ---------------------------------------------------
+PROGRESS_TRACK = 'rgba(0, 0, 0, 0.1)'
+PROGRESS_RADIUS_PX = 4                   # 0.28571429rem
+PROGRESS_BAR_HEIGHT_EM = 1.75            # .ui.progress .bar { height: 1.75em }
+PROGRESS_BAR_MIN_WIDTH_EM = 2.5          # .ui.progress .bar:not(:empty) { min-width: 2.5em }
+PROGRESS_BAR = PRIMARY                   # .ui.primary.progress .bar
+PROGRESS_PERCENT_TEXT = 'rgba(255, 255, 255, 0.7)'   # .bar > .progress
+PROGRESS_PERCENT_FONT_EM = 0.92857143
+PROGRESS_PERCENT_RIGHT_EM = 0.5
+PROGRESS_LABEL_TEXT = TEXT               # .ui.progress > .label (bold, centred)
+PROGRESS_LABEL_GAP_EM = 0.2              # .ui.progress > .label { margin-top: .2em }
+PROGRESS_SUCCESS = '#21BA45'             # .ui.progress.success .bar
+PROGRESS_SUCCESS_TEXT = '#1A531B'        # .ui.progress.success > .label
+PROGRESS_ERROR = '#DB2828'               # .ui.progress.error .bar
+PROGRESS_ERROR_TEXT = '#912D2B'          # .ui.progress.error > .label
+PROGRESS_FILL_MS = 100                   # transition: width .1s ease
+PROGRESS_ACTIVE_MS = 2000                # .ui.active.progress .bar::after: progress-active 2s
+PROGRESS_SHEEN = '#FFFFFF'
+PROGRESS_SHEEN_OPACITY = 0.3             # @keyframes progress-active 0% { opacity: .3 }
+
+# -- modal.css: .ui.tiny.modal -------------------------------------------------------------------
+MODAL_BACKGROUND = '#FFFFFF'
+MODAL_WIDTH_PX = 510                     # .ui.tiny.modal at >= 992px, at 1rem = 14 px (scaled)
+MODAL_HEADER_TEXT = 'rgba(0, 0, 0, 0.85)'
+MODAL_HEADER_PADDING_REM = (1.25, 1.5)
+MODAL_HEADER_FONT_EM = 1.3               # .ui.tiny.modal > .header:not(.ui)
+MODAL_DIVIDER = 'rgba(34, 36, 38, 0.15)'  # header border-bottom, actions border-top
+MODAL_CONTENT_PADDING_REM = 1.5
+MODAL_CONTENT_LINE_HEIGHT = 1.4
+MODAL_ACTIONS_BACKGROUND = '#F9FAFB'
+MODAL_ACTIONS_PADDING_REM = 1.0
+MODAL_ACTION_GAP_EM = 0.75               # .ui.modal .actions > .button { margin-left: .75em }
+
 
 def px(em, base_px):
     """An em/rem length in logical pixels for a base font of base_px (never below 1)."""

@@ -6,15 +6,24 @@ semantic_qt: Semantic UI 2.5.0 components for PySide6 (Qt 6).
 Self-contained: imports nothing but PySide6 and the standard library. See README.md for the
 component list and their Semantic UI counterparts.
 """
+from .app import ThemeHelpers, install_theme_helpers, remove_theme_helpers, theme_helpers
 from .button_group import ButtonGroup
+from .chip_editor import Chip, ChipEditor
 from .form import Field, FocusFade, PromptLabel, has_error_state, popup_text, set_error_state
 from .inputs import DecimalInput, Dropdown, NumberInput, TextArea
+from .labeled_input import LabeledInput, number_with_unit
 from .list_editor import Column, ListEditor, TEXT, TOGGLE
+from .modal import Modal
+from .path_field import PathField
+from .progress import Progress
+from .scrollbar import ScrollbarFade
 from .stylesheet import build_stylesheet
 from .toggle import Toggle, paint_toggle
 
 __all__ = [
-    'ButtonGroup', 'Column', 'DecimalInput', 'Dropdown', 'Field', 'FocusFade', 'ListEditor',
-    'NumberInput', 'PromptLabel', 'TEXT', 'TOGGLE', 'TextArea', 'Toggle', 'build_stylesheet',
-    'has_error_state', 'paint_toggle', 'popup_text', 'set_error_state',
+    'ButtonGroup', 'Chip', 'ChipEditor', 'Column', 'DecimalInput', 'Dropdown', 'Field', 'FocusFade', 'LabeledInput',
+    'ListEditor', 'Modal', 'number_with_unit',
+    'NumberInput', 'PathField', 'Progress', 'PromptLabel', 'ScrollbarFade', 'TEXT', 'TOGGLE', 'TextArea', 'ThemeHelpers',
+    'Toggle', 'build_stylesheet', 'has_error_state', 'install_theme_helpers', 'paint_toggle',
+    'popup_text', 'remove_theme_helpers', 'set_error_state', 'theme_helpers',
 ]

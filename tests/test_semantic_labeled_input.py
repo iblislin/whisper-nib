@@ -1,0 +1,119 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+A number input with a unit is Fomantic's `ui right labeled input` with a FILLED label
+(label.css .ui.label #E8E8E8; input.css .ui.labeled.input > .label), and the error state tints
+the label too (form.css .field.error .ui.label #ECD1D1, text #9F3A38).
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_semantic_labeled_input
+"""
+import os
+import sys
+import unittest
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from PySide6.QtCore import QPoint  # noqa: E402
+from PySide6.QtGui import QColor, QFontInfo  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLineEdit, QVBoxLayout, QWidget  # noqa: E402
+
+APP = QApplication.instance() or QApplication(sys.argv)
+
+from semantic_qt import (  # noqa: E402
+    DecimalInput, Field, LabeledInput, NumberInput, build_stylesheet, has_error_state,
+    number_with_unit, set_error_state, tokens,
+)
+from semantic_qt.stylesheet import ERROR, ROLE  # noqa: E402
+
+
+def close(a, b, tolerance=3):
+    return all(abs(x - y) <= tolerance for x, y in zip(a.getRgb()[:3], b.getRgb()[:3]))
+
+
+class Themed(unittest.TestCase):
+    def setUp(self):
+        sheet = APP.styleSheet()
+        self.addCleanup(lambda: APP.setStyleSheet(sheet))
+        APP.setStyleSheet(build_stylesheet(max(1, QFontInfo(APP.font()).pixelSize())))
+        self.host = QWidget()
+        self.addCleanup(self.host.deleteLater)
+        self.layout = QVBoxLayout(self.host)
+
+    def shown(self, widget):
+        self.layout.addWidget(widget)
+        self.host.resize(320, 120)
+        self.host.show()
+        APP.processEvents()
+        return widget
+
+
+class Structure(Themed):
+    def test_label_after_the_input_with_the_unit(self):
+        w = LabeledInput(NumberInput(0, 600, 1, 30), '秒')
+        self.assertEqual(w.label.text(), '秒')
+        self.assertEqual(w.label.property(ROLE), 'input-label')
+        self.assertEqual(w.control.property(ROLE), 'labeled-input-control')
+        layout = w.layout()
+        self.assertIs(layout.itemAt(0).widget(), w.control)
+        self.assertIs(layout.itemAt(1).widget(), w.label)
+        self.assertEqual(layout.spacing(), 0)
+
+    def test_value_passes_through(self):
+        w = number_with_unit(0, 600, 1, 30, '秒')
+        self.assertIsInstance(w.control, NumberInput)
+        self.assertEqual(w.value(), 30)
+        w.setValue(45)
+        self.assertEqual(w.control.value(), 45)
+        d = number_with_unit(0.0, 1.0, 0.1, 0.5, '%', decimals=1)
+        self.assertIsInstance(d.control, DecimalInput)
+        self.assertAlmostEqual(d.value(), 0.5)
+
+    def test_label_is_as_tall_as_the_input(self):
+        w = self.shown(LabeledInput(NumberInput(0, 600, 1, 30), 'ms'))
+        self.assertEqual(w.label.height(), w.control.height())
+
+
+class Look(Themed):
+    def test_filled_label(self):
+        w = self.shown(LabeledInput(NumberInput(0, 600, 1, 30), 'ms'))
+        pixel = w.label.grab().toImage().pixelColor(QPoint(3, w.label.height() // 2))
+        self.assertTrue(close(pixel, QColor(tokens.LABEL_BACKGROUND)), pixel.name())
+        sheet = build_stylesheet(17)
+        self.assertIn(f'QLabel[{ROLE}="input-label"]', sheet)
+        self.assertIn(tokens.LABEL_BACKGROUND, sheet)
+
+    def test_error_tints_the_label(self):
+        w = self.shown(LabeledInput(NumberInput(0, 600, 1, 30), 'ms'))
+        set_error_state(w, True)
+        APP.processEvents()
+        self.assertTrue(has_error_state(w.control))
+        self.assertTrue(w.label.property(ERROR))
+        pixel = w.label.grab().toImage().pixelColor(QPoint(3, w.label.height() // 2))
+        self.assertTrue(close(pixel, QColor(tokens.LABEL_ERROR_BACKGROUND)), pixel.name())
+        set_error_state(w, False)
+        self.assertFalse(w.label.property(ERROR))
+        self.assertFalse(has_error_state(w.control))
+
+    def test_field_error_reaches_the_label(self):
+        w = LabeledInput(NumberInput(0, 600, 1, 30), 'ms')
+        field = Field('Timeout', w)
+        self.addCleanup(field.deleteLater)
+        field.set_error('請輸入 0～600 之間的數字')
+        self.assertTrue(w.label.property(ERROR))
+
+    def test_error_keeps_the_seam_borderless(self):
+        # The focus fade sets a widget stylesheet in the error state; the input's right edge
+        # must stay transparent there, as Fomantic's `right labeled` input forces it.
+        other = QLineEdit()
+        self.layout.addWidget(other)
+        w = self.shown(LabeledInput(NumberInput(0, 600, 1, 30), 'ms'))
+        other.setFocus()
+        APP.processEvents()
+        set_error_state(w, True)
+        self.assertIn('border-right-color: transparent', w.control.styleSheet())
+
+
+if __name__ == '__main__':
+    unittest.main()

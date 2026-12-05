@@ -1,0 +1,124 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+`ui action file input` (Fomantic 2.9.4): a file or folder path is chosen, never typed.
+
+A read-only display shows the chosen path, or 「預設（目前：<resolved default>）」 when the
+value is null; 「瀏覽…」 opens the platform's NATIVE file / folder picker; 「清除」 goes back to
+the default. Browsers never let a user type a file path either, and a typed path is where
+typos, relative paths and quoting problems come from.
+
+An optional `validate(path) -> message or None` (e.g. "does not exist", "not writable") puts
+the display into the form error state and shows the message under it, while the value itself
+is kept -- a hand-edited config value is shown with its problem, not silently replaced.
+"""
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (
+    QFileDialog, QHBoxLayout, QLineEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
+)
+
+from . import tokens
+from .form import FocusFade, PromptLabel, set_error_state
+from .stylesheet import GROUP_POSITION, ROLE
+
+DIRECTORY = 'directory'
+FILE = 'file'
+
+
+def native_picker(parent, mode, caption, start, file_filter):
+    """The platform's own dialog (QFileDialog's static functions use it by default)."""
+    if mode == DIRECTORY:
+        return QFileDialog.getExistingDirectory(parent, caption, start or '')
+    path, _selected = QFileDialog.getOpenFileName(parent, caption, start or '', file_filter)
+    return path
+
+
+class PathField(QWidget):
+    changed = Signal()
+
+    DEFAULT_TEXT = '預設（目前：{path}）'
+    DEFAULT_TEXT_UNKNOWN = '預設'
+
+    def __init__(self, mode=DIRECTORY, default_text=None, caption=None, file_filter='All Files (*)',
+                 picker=None, validate=None, browse_text='瀏覽…', clear_text='清除', parent=None):
+        """mode: 'directory' or 'file'. default_text: a callable returning what the default
+        resolves to now (shown while the value is null). picker: replaces the native dialog
+        (tests). validate: path -> problem message or None."""
+        super().__init__(parent)
+        self.mode = mode
+        self._default_text = default_text
+        self._caption = caption or ('選擇資料夾' if mode == DIRECTORY else '選擇檔案')
+        self._filter = file_filter
+        self._picker = picker or native_picker
+        self._validate = validate
+        self._value = None
+        self._problem = ''
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(tokens.px(tokens.FIELD_LABEL_GAP_REM, max(1, self.fontInfo().pixelSize())))
+        self.row = QHBoxLayout()
+        self.row.setContentsMargins(0, 0, 0, 0)
+        self.row.setSpacing(0)
+        self.display = QLineEdit()
+        self.display.setReadOnly(True)
+        self.display.setAcceptDrops(False)
+        self.display.setProperty(ROLE, 'action-input-control')
+        self.display.setContextMenuPolicy(Qt.NoContextMenu)    # no Paste / Delete entries
+        # as tall as the attached buttons (their bottom edge makes them a little taller)
+        self.display.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        FocusFade.install(self.display)
+        self.browse_button = QPushButton(browse_text)
+        self.browse_button.setProperty(GROUP_POSITION, 'middle')
+        self.browse_button.clicked.connect(self.browse)
+        self.clear_button = QPushButton(clear_text)
+        self.clear_button.setProperty(GROUP_POSITION, 'last')
+        self.clear_button.clicked.connect(lambda: self.set_value(None, user=True))
+        self.row.addWidget(self.display, 1)
+        self.row.addWidget(self.browse_button, 0)
+        self.row.addWidget(self.clear_button, 0)
+        outer.addLayout(self.row)
+        self.prompt = PromptLabel()
+        self.prompt.hide()
+        outer.addWidget(self.prompt)
+        self._refresh()
+
+    def value(self):
+        """The chosen path, or None for the default."""
+        return self._value
+
+    def set_value(self, value, user=False):
+        value = None if value in (None, '') else str(value)
+        changed = value != self._value
+        self._value = value
+        self._refresh()
+        if changed or user:
+            self.changed.emit()
+
+    def browse(self):
+        start = self._value or (self._default_text() if self._default_text else '') or ''
+        path = self._picker(self, self.mode, self._caption, start, self._filter)
+        if path:
+            self.set_value(path, user=True)
+
+    def problem(self):
+        return self._problem
+
+    def refresh_default(self):
+        """Re-read what the default resolves to (e.g. after a related setting changed)."""
+        self._refresh()
+
+    def _refresh(self):
+        if self._value is None:
+            resolved = self._default_text() if self._default_text else None
+            text = self.DEFAULT_TEXT.format(path=resolved) if resolved else self.DEFAULT_TEXT_UNKNOWN
+        else:
+            text = self._value
+        self.display.setText(text)
+        self.display.setCursorPosition(0)
+        self.display.setToolTip(text)
+        self.clear_button.setEnabled(self._value is not None)
+        self._problem = (self._validate(self._value) or '') if (self._validate and self._value) else ''
+        set_error_state(self.display, bool(self._problem))
+        self.prompt.setText(self._problem)
+        self.prompt.setVisible(bool(self._problem))
