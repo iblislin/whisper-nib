@@ -1,0 +1,374 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+Semantic UI 2.5.0 components as one Qt stylesheet.
+
+`build_stylesheet(base_px, ...)` returns QSS for a base font of `base_px` logical pixels.
+Widgets opt into variants and states with dynamic properties (the names below), which the
+helpers in this package set for you.
+"""
+from .tokens import (
+    BORDER, BORDER_HOVER, BORDER_SEGMENT, BUTTON_ACTIVE, BUTTON_BACKGROUND, BUTTON_EDGE,
+    BUTTON_EDGE_PX, BUTTON_HOVER, BUTTON_PADDING_EM, BUTTON_TEXT, BUTTON_TEXT_ACTIVE,
+    BUTTON_TEXT_HOVER, BUTTON_TEXT_INVERTED, CHECKBOX_BOX_PX, CHECKBOX_LABEL_GAP_EM,
+    CHECKBOX_RADIUS_PX, DISABLED_TEXT, DROPDOWN_ITEM_DIVIDER, DROPDOWN_ITEM_PADDING_REM,
+    DROPDOWN_MIN_WIDTH_EM, DROPDOWN_PADDING_EM, ERROR_BACKGROUND, ERROR_BORDER, ERROR_TEXT,
+    FOCUS_DROPDOWN, FOCUS_INPUT, ICON_BUTTON_PADDING_EM, INPUT_PADDING_EM, ITEM_HOVER,
+    MENU_DIVIDER, PAGE_BACKGROUND, POPUP_BACKGROUND, POPUP_BORDER, POPUP_PADDING_EM,
+    POPUP_TEXT, PRIMARY, PRIMARY_ACTIVE, PRIMARY_FOCUS, PRIMARY_HOVER, RADIUS_PX, ROW_HOVER,
+    ROW_HOVER_TEXT, SECONDARY, SECONDARY_ACTIVE, SECONDARY_FOCUS, SECONDARY_HOVER,
+    SELECTION_BACKGROUND, SEMANTIC_REM_PX, TAB_PADDING_EM, TEXT, TEXT_STRONG,
+    TEXTAREA_PADDING_EM, px,
+)
+
+# Buttons opt into a colour variant with this property, e.g.
+# button.setProperty(VARIANT, PRIMARY_VARIANT); unset is Semantic's default grey button.
+VARIANT = 'semantic'
+PRIMARY_VARIANT = 'primary'
+SECONDARY_VARIANT = 'secondary'
+# A narrow button holding one symbol gets `.ui.icon.button` padding instead.
+ICON_VARIANT = 'icon'
+# A button inside a `ui buttons` group: 'first', 'middle', 'last' or 'only'.
+GROUP_POSITION = 'semanticGroup'
+# Set on the selected button of a group while the group has keyboard focus.
+GROUP_FOCUS = 'semanticGroupFocus'
+# Widgets in Semantic's form error state.
+ERROR = 'semanticError'
+# Structural roles: 'field' (a hoverable form field), 'field-label', 'textarea',
+# 'list-editor', 'count' (a list editor's item count).
+ROLE = 'semanticRole'
+
+
+def build_stylesheet(base_px, checkmark_url=None, caret_url=None, menu_font_px=None,
+                     label_font_px=None, caret_up_url=None):
+    """The stylesheet for a base font of base_px logical pixels.
+
+    checkmark_url / caret_url / caret_up_url: forward-slash paths of the checkbox tick, the
+    dropdown caret and the number input's step-up caret (a stylesheet url("data:...") loads
+    nothing in Qt 6.12). menu_font_px: the QMenu font size (default base_px).
+    label_font_px: form field labels (default base_px).
+    """
+    def pad(values):
+        return ' '.join(f'{px(v, base_px)}px' for v in values)
+
+    box = px(CHECKBOX_BOX_PX / SEMANTIC_REM_PX, base_px)
+    gap = px(CHECKBOX_LABEL_GAP_EM, base_px)
+    arrow = px(0.85, base_px)
+    dropdown_arrow_box = px(DROPDOWN_PADDING_EM[1], base_px)
+    edge = BUTTON_EDGE_PX
+    menu_font_px = menu_font_px or base_px
+    label_font_px = label_font_px or base_px
+    check = f'image: url("{checkmark_url}");' if checkmark_url else ''
+    caret = f'image: url("{caret_url}");' if caret_url else ''
+    caret_up = f'image: url("{caret_up_url}");' if caret_up_url else ''
+    tooltip_pad = pad(POPUP_PADDING_EM)
+    return f"""
+/* --- button.css: .ui.button ------------------------------------------------------- */
+QPushButton {{
+    background-color: {BUTTON_BACKGROUND};
+    color: {BUTTON_TEXT};
+    border: none;
+    border-bottom: {edge}px solid {BUTTON_EDGE};
+    border-radius: {RADIUS_PX}px;
+    padding: {pad(BUTTON_PADDING_EM)};
+    font-weight: bold;
+}}
+QPushButton:hover, QPushButton:focus {{
+    background-color: {BUTTON_HOVER};
+    color: {BUTTON_TEXT_HOVER};
+}}
+QPushButton:pressed {{
+    background-color: {BUTTON_ACTIVE};
+    color: {BUTTON_TEXT_ACTIVE};
+    border-bottom-color: transparent;
+}}
+QPushButton:disabled {{
+    background-color: {BUTTON_BACKGROUND};
+    color: {DISABLED_TEXT};
+    border-bottom-color: transparent;
+}}
+QPushButton[{VARIANT}="{ICON_VARIANT}"] {{
+    padding: {pad(ICON_BUTTON_PADDING_EM)};
+}}
+QPushButton[{VARIANT}="{PRIMARY_VARIANT}"] {{
+    background-color: {PRIMARY};
+    color: {BUTTON_TEXT_INVERTED};
+}}
+QPushButton[{VARIANT}="{PRIMARY_VARIANT}"]:hover {{ background-color: {PRIMARY_HOVER}; }}
+QPushButton[{VARIANT}="{PRIMARY_VARIANT}"]:focus {{ background-color: {PRIMARY_FOCUS}; }}
+QPushButton[{VARIANT}="{PRIMARY_VARIANT}"]:pressed {{ background-color: {PRIMARY_ACTIVE}; }}
+QPushButton[{VARIANT}="{PRIMARY_VARIANT}"]:disabled {{
+    background-color: {PRIMARY};
+    color: rgba(255, 255, 255, 0.45);
+}}
+QPushButton[{VARIANT}="{SECONDARY_VARIANT}"] {{
+    background-color: {SECONDARY};
+    color: {BUTTON_TEXT_INVERTED};
+}}
+QPushButton[{VARIANT}="{SECONDARY_VARIANT}"]:hover {{ background-color: {SECONDARY_HOVER}; }}
+QPushButton[{VARIANT}="{SECONDARY_VARIANT}"]:focus {{ background-color: {SECONDARY_FOCUS}; }}
+QPushButton[{VARIANT}="{SECONDARY_VARIANT}"]:pressed {{ background-color: {SECONDARY_ACTIVE}; }}
+
+/* --- button.css: .ui.buttons (segmented group; inner corners square) ----------------- */
+QPushButton[{GROUP_POSITION}="first"] {{
+    border-top-right-radius: 0px;
+    border-bottom-right-radius: 0px;
+}}
+QPushButton[{GROUP_POSITION}="middle"] {{
+    border-radius: 0px;
+}}
+QPushButton[{GROUP_POSITION}="last"] {{
+    border-top-left-radius: 0px;
+    border-bottom-left-radius: 0px;
+}}
+QPushButton[{GROUP_FOCUS}="true"][{VARIANT}="{PRIMARY_VARIANT}"] {{
+    background-color: {PRIMARY_FOCUS};
+}}
+
+/* --- input.css / form.css: .ui.input > input --------------------------------------- */
+QLineEdit, QSpinBox, QDoubleSpinBox {{
+    background: {PAGE_BACKGROUND};
+    color: {TEXT};
+    border: 1px solid {BORDER};
+    border-radius: {RADIUS_PX}px;
+    padding: {pad(INPUT_PADDING_EM)};
+    selection-background-color: {SELECTION_BACKGROUND};
+    selection-color: {TEXT};
+}}
+QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
+    border-color: {FOCUS_INPUT};
+    color: {TEXT_STRONG};
+}}
+QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {{
+    color: {DISABLED_TEXT};
+}}
+/* A number input's step buttons: borderless carets in the dropdown's arrow box, like the
+   native arrows of Semantic's <input type="number">. */
+QSpinBox, QDoubleSpinBox {{ padding-right: {dropdown_arrow_box}px; }}
+QSpinBox::up-button, QDoubleSpinBox::up-button,
+QSpinBox::down-button, QDoubleSpinBox::down-button {{
+    subcontrol-origin: border;
+    width: {dropdown_arrow_box}px;
+    border: none;
+    background: transparent;
+}}
+QSpinBox::up-button, QDoubleSpinBox::up-button {{ subcontrol-position: top right; }}
+QSpinBox::down-button, QDoubleSpinBox::down-button {{ subcontrol-position: bottom right; }}
+QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover,
+QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover {{ background: {ITEM_HOVER}; }}
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{
+    {caret_up}
+    width: {arrow}px;
+    height: {arrow}px;
+}}
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{
+    {caret}
+    width: {arrow}px;
+    height: {arrow}px;
+}}
+/* form.css: .ui.form textarea. Border, radius and focus only by default: an app may size
+   text boxes from the font's line height, and the textarea padding would clip them. A
+   widget with semanticRole="textarea" (TextArea) gets the full textarea look. */
+QPlainTextEdit, QTextEdit, QListWidget, QTreeWidget {{
+    border: 1px solid {BORDER};
+    border-radius: {RADIUS_PX}px;
+    selection-background-color: {SELECTION_BACKGROUND};
+    selection-color: {TEXT};
+}}
+QPlainTextEdit:focus, QTextEdit:focus, QListWidget:focus, QTreeWidget:focus {{
+    border-color: {FOCUS_INPUT};
+}}
+QPlainTextEdit[{ROLE}="textarea"] {{
+    background: {PAGE_BACKGROUND};
+    color: {TEXT};
+    padding: {pad(TEXTAREA_PADDING_EM)};
+}}
+QPlainTextEdit[{ROLE}="textarea"]:disabled {{ color: {DISABLED_TEXT}; }}
+
+/* --- table.css: .ui.selectable.table rows (list editor) ------------------------------ */
+QTreeWidget[{ROLE}="list-editor"] {{
+    background: {PAGE_BACKGROUND};
+    color: {TEXT};
+    outline: 0;
+}}
+QTreeWidget[{ROLE}="list-editor"]::item {{
+    border-bottom: 1px solid {DROPDOWN_ITEM_DIVIDER};
+    padding: 0px {px(0.5, base_px)}px;
+}}
+QTreeWidget[{ROLE}="list-editor"]::item:hover {{
+    background: {ROW_HOVER};
+    color: {ROW_HOVER_TEXT};
+}}
+QTreeWidget[{ROLE}="list-editor"]::item:selected {{
+    background: {SELECTION_BACKGROUND};
+    color: {TEXT_STRONG};
+}}
+QTreeWidget[{ROLE}="list-editor"] QHeaderView::section {{
+    background: #F9FAFB;
+    color: {TEXT};
+    border: none;
+    border-bottom: 1px solid {BORDER};
+    padding: {px(0.3, base_px)}px {px(0.5, base_px)}px;
+    font-weight: bold;
+}}
+QTreeWidget[{ROLE}="list-editor"]:disabled {{ color: {DISABLED_TEXT}; }}
+QLabel[{ROLE}="count"] {{ color: {BUTTON_TEXT}; }}
+QLabel:disabled {{ color: {DISABLED_TEXT}; }}
+
+/* --- form.css: .ui.form .field.error ------------------------------------------------- */
+QLineEdit[{ERROR}="true"], QSpinBox[{ERROR}="true"], QDoubleSpinBox[{ERROR}="true"],
+QComboBox[{ERROR}="true"], QPlainTextEdit[{ERROR}="true"], QTreeWidget[{ERROR}="true"] {{
+    background: {ERROR_BACKGROUND};
+    border-color: {ERROR_BORDER};
+    color: {ERROR_TEXT};
+}}
+
+/* --- form.css: .ui.form .field > label; table.css selectable row hover --------------- */
+QWidget[{ROLE}="field"]:hover {{
+    background: {ROW_HOVER};
+}}
+QLabel[{ROLE}="field-label"] {{
+    color: {TEXT};
+    font-weight: bold;
+    font-size: {label_font_px}px;
+    background: transparent;
+}}
+QLabel[{ROLE}="field-label"]:disabled {{ color: {DISABLED_TEXT}; }}
+
+/* --- popup.css: .ui.popup, for QToolTip --------------------------------------------- */
+QToolTip {{
+    background: {POPUP_BACKGROUND};
+    color: {POPUP_TEXT};
+    border: 1px solid {POPUP_BORDER};
+    border-radius: {RADIUS_PX}px;
+    padding: {tooltip_pad};
+}}
+
+/* --- dropdown.css: .ui.selection.dropdown ------------------------------------------- */
+QComboBox {{
+    background: {PAGE_BACKGROUND};
+    color: {TEXT};
+    border: 1px solid {BORDER};
+    border-radius: {RADIUS_PX}px;
+    padding: {pad(DROPDOWN_PADDING_EM)};
+    min-width: {px(DROPDOWN_MIN_WIDTH_EM, base_px) - px(DROPDOWN_PADDING_EM[1] + DROPDOWN_PADDING_EM[3], base_px)}px;
+    /* a list below the box that scrolls past maxVisibleItems, as Semantic's menu does
+       past its max-height, instead of Fusion's list laid over the box at full length */
+    combobox-popup: 0;
+}}
+QComboBox:hover {{ border-color: {BORDER_HOVER}; }}
+QComboBox:focus, QComboBox:on {{ border-color: {FOCUS_DROPDOWN}; }}
+QComboBox:disabled {{ color: {DISABLED_TEXT}; }}
+QComboBox QLineEdit {{
+    border: none;
+    padding: 0px;
+    background: transparent;
+}}
+QComboBox::drop-down {{
+    subcontrol-origin: border;
+    subcontrol-position: center right;
+    width: {dropdown_arrow_box}px;
+    border: none;
+}}
+QComboBox::down-arrow {{
+    {caret}
+    width: {arrow}px;
+    height: {arrow}px;
+}}
+QComboBox QAbstractItemView {{
+    background: {PAGE_BACKGROUND};
+    color: {TEXT};
+    border: 1px solid {FOCUS_DROPDOWN};
+    outline: 0;
+    selection-background-color: {ITEM_HOVER};
+    selection-color: {TEXT_STRONG};
+}}
+QComboBox QAbstractItemView::item {{
+    padding: {pad(DROPDOWN_ITEM_PADDING_REM)};
+    border-top: 1px solid {DROPDOWN_ITEM_DIVIDER};
+    color: {TEXT};
+}}
+QComboBox QAbstractItemView::item:hover, QComboBox QAbstractItemView::item:selected {{
+    background: {ITEM_HOVER};
+    color: {TEXT_STRONG};
+}}
+
+/* --- dropdown.css: .ui.dropdown .menu, for QMenu ------------------------------------- */
+QMenu {{
+    background: {PAGE_BACKGROUND};
+    color: {TEXT};
+    border: 1px solid {BORDER_HOVER};
+    font-size: {menu_font_px}px;
+    padding: 2px 0px;
+}}
+QMenu::item {{
+    background: transparent;
+    padding: {pad(DROPDOWN_ITEM_PADDING_REM)};
+}}
+QMenu::item:selected {{
+    background: {ITEM_HOVER};
+    color: {TEXT_STRONG};
+}}
+QMenu::item:disabled {{ color: {DISABLED_TEXT}; }}
+QMenu::separator {{
+    height: 1px;
+    background: {MENU_DIVIDER};
+    margin: 2px 0px;
+}}
+
+/* --- checkbox.css: .ui.checkbox ------------------------------------------------------ */
+QCheckBox {{
+    color: {TEXT};
+    spacing: {gap}px;
+}}
+QCheckBox::indicator {{
+    width: {box}px;
+    height: {box}px;
+    background: {PAGE_BACKGROUND};
+    border: 1px solid {BORDER_SEGMENT};
+    border-radius: {CHECKBOX_RADIUS_PX}px;
+}}
+QCheckBox::indicator:hover {{ border-color: {BORDER_HOVER}; }}
+QCheckBox::indicator:checked {{
+    border-color: {BORDER_HOVER};
+    {check}
+}}
+QCheckBox:focus {{ color: {TEXT_STRONG}; }}
+QCheckBox::indicator:focus {{ border-color: {FOCUS_DROPDOWN}; }}
+QCheckBox::indicator:disabled {{ background: {PAGE_BACKGROUND}; border-color: {BORDER}; }}
+
+/* --- menu.css + segment.css: ui top attached tabular menu + bottom attached segment --- */
+QTabWidget::pane {{
+    background: {PAGE_BACKGROUND};
+    border: 1px solid {BORDER_SEGMENT};
+    border-top-left-radius: 0px;
+    border-top-right-radius: 0px;
+    border-bottom-left-radius: {RADIUS_PX}px;
+    border-bottom-right-radius: {RADIUS_PX}px;
+    top: -1px;
+}}
+QTabBar::tab {{
+    background: transparent;
+    color: {TEXT};
+    border: 1px solid transparent;
+    border-bottom: none;
+    padding: {pad(TAB_PADDING_EM)};
+    margin-bottom: 1px;
+}}
+QTabBar::tab:hover {{ color: {BUTTON_TEXT_HOVER}; }}
+QTabBar::tab:selected {{
+    background: {PAGE_BACKGROUND};
+    color: {TEXT_STRONG};
+    border-color: {BORDER_SEGMENT};
+    border-top-left-radius: {RADIUS_PX}px;
+    border-top-right-radius: {RADIUS_PX}px;
+    margin-bottom: 0px;
+    font-weight: bold;
+}}
+/* Tabs that are scroll areas: their viewport is the segment's white too. */
+QTabWidget QScrollArea,
+QTabWidget QScrollArea > #qt_scrollarea_viewport,
+QTabWidget QScrollArea > #qt_scrollarea_viewport > QWidget {{
+    background: {PAGE_BACKGROUND};
+}}
+"""

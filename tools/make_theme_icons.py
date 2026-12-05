@@ -1,7 +1,8 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Draw the two images the Qt stylesheet in src/ui/theme.py needs, as PNG files in assets/.
+Draw the images the Qt stylesheet in src/ui/theme.py needs (tick, caret down, caret up), as
+PNG files in assets/.
 
     QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python tools/make_theme_icons.py
 
@@ -63,9 +64,22 @@ def caret_down():
     return image
 
 
+def caret_up():
+    """caret-down mirrored (Font Awesome caret-up, U+F0D8): a number input's step-up arrow."""
+    image, painter = _canvas()
+    painter.setPen(Qt.NoPen)
+    painter.setBrush(CARET_COLOR)
+    painter.drawPolygon(QPolygonF([QPointF(SIZE * 0.18, SIZE * 0.66),
+                                   QPointF(SIZE * 0.82, SIZE * 0.66),
+                                   QPointF(SIZE * 0.50, SIZE * 0.30)]))
+    painter.end()
+    return image
+
+
 IMAGES = {
     'theme-checkmark.png': checkmark,
     'theme-caret-down.png': caret_down,
+    'theme-caret-up.png': caret_up,
 }
 
 

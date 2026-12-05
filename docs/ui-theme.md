@@ -5,8 +5,15 @@ Since 0.2.0 every window uses one application-wide theme, `src/ui/theme.py`, app
 Semantic UI's button, tabular menu, input, dropdown and checkbox components into one Qt
 stylesheet, and sets one base font size for the whole application.
 
+Since 0.2.0-rc.3 the tokens, the stylesheet and the generic components (toggle, button group,
+list editor, textarea, number inputs, dropdowns, form field, error prompt, focus fade, tooltip
+text) live in the self-contained package **`src/semantic_qt/`** (Apache-2.0, PySide6 + stdlib
+only, see its `README.md`), meant to be extracted later as a Semantic UI component library for
+PySide6. `ui/theme.py` re-exports its tokens and adds WhisperWriter's own choices: the base font,
+the larger field label, the tray menu font, and the bundled images.
+
 All values come from **semantic-ui-css 2.5.0** (MIT, see `LICENSING.md`):
-`https://cdn.jsdelivr.net/npm/semantic-ui-css@2.5.0/components/{site,button,menu,tab,segment,input,form,dropdown,checkbox}.css`.
+`https://cdn.jsdelivr.net/npm/semantic-ui-css@2.5.0/components/{site,button,menu,tab,segment,input,form,dropdown,checkbox,table,popup,label}.css`.
 Nothing here is an invented palette; where Qt cannot express the CSS, the deviation is
 listed below.
 
@@ -60,6 +67,20 @@ listed below.
 | active tab | | white, `1px solid #D4D4D5`, no bottom border, bold, radius `4px 4px 0 0` | `.ui.tabular.menu .active.item` |
 | tab pane | `BORDER_SEGMENT` | white, `1px solid #D4D4D5`, radius `0 0 4px 4px` | `.ui.attached.segment`, `.ui.bottom.attached.segment` |
 | disabled text | `DISABLED_TEXT` | `rgba(0,0,0,.27)` | `.ui.button:disabled { opacity: .45 }` applied to `.6` text |
+| field label | `LABEL_FONT_PT` (theme) | base + 1 pt, bold | `.ui.form .field > label` is bold at `.92857143em`; the larger size is the user's choice (2026-12-05) |
+| field spacing | `FIELD_LABEL_GAP_REM`, `FIELD_MARGIN_EM` | `.28571429rem`, `1em` | `.ui.form .field > label { margin-bottom }`, `.ui.form .field { margin-bottom }` |
+| minimum row height | `row_min_height()` (theme) | line spacing + 2 × `.67857143em` + 2 px | the height of a single-line `.ui.input` at `BASE_FONT_PT`; every field's control area is at least this tall |
+| row hover | `ROW_HOVER` / `ROW_HOVER_TEXT` | `rgba(0,0,0,.05)` / `rgba(0,0,0,.95)` | `table.css .ui.selectable.table tbody tr:hover` (settings fields, list editor rows, popup history) |
+| toggle track | `TOGGLE_TRACK_REM`, `TOGGLE_TRACK_OFF` / `_HOVER` / `_ON` / `_ON_FOCUS` | `3.5rem × 1.5rem`, `rgba(0,0,0,.05)` / `rgba(0,0,0,.15)` / `#2185D0` / `#0d71bb` | `checkbox.css .ui.toggle.checkbox label:before`, `:hover`, `:focus`, `:checked`, `:focus:checked` |
+| toggle knob | `TOGGLE_KNOB_REM`, `TOGGLE_KNOB_ON_LEFT_REM`, `TOGGLE_SLIDE_MS` | `1.5rem`, white, left `-0.05rem` → `2.15rem`, `.3s ease` | `.ui.toggle.checkbox label:after` |
+| toggle label | `TOGGLE_LABEL_PADDING_REM` | `4.5rem` from the left edge | `.ui.toggle.checkbox label { padding-left: 4.5rem }` |
+| button group | `GROUP_POSITION` property | inner corners square, no gap | `button.css .ui.buttons .button:first-child / :last-child` |
+| textarea | `TEXTAREA_PADDING_EM`, `TEXTAREA_LINE_HEIGHT` | `.78571429em 1em`, `1.2857` | `form.css .ui.form textarea` (only widgets with `semanticRole="textarea"`) |
+| focus fade | `FOCUS_FADE_MS` | `100 ms` ease | `transition: color .1s ease, border-color .1s ease` (`FocusFade`) |
+| error field | `ERROR_BACKGROUND` / `ERROR_BORDER` / `ERROR_TEXT` | `#FFF6F6` / `#E0B4B4` / `#9F3A38` | `form.css .ui.form .field.error input / textarea / .ui.dropdown` |
+| error prompt | `PROMPT_*` | white, `1px #E0B4B4`, `#9F3A38`, padding `.5833em .833em`, `.85714286rem` bold, arrow `.6666em` | `form.css .ui.form .field .prompt.label` + `label.css .ui.pointing.label` |
+| tooltip | `POPUP_BACKGROUND` / `POPUP_BORDER` / `POPUP_PADDING_EM` / `POPUP_MAX_WIDTH_PX` | white, `1px #D4D4D5`, `.833em 1em`, `250px` at 14 px (scaled) | `popup.css .ui.popup` |
+| number step arrows | `CARET_UP_IMAGE` + `CARET_IMAGE` | caret up / down in the dropdown's arrow box | the native arrows of `<input type="number">` inside `.ui.input` |
 
 ## Where Qt differs from the CSS
 
@@ -87,6 +108,14 @@ listed below.
 - **Text boxes.** `QPlainTextEdit`, `QTextEdit` and `QListWidget` get the input border,
   radius and focus colour but not Semantic's textarea padding: the correction popup sizes
   its boxes from the font's line height and the padding would clip them.
+- **No transitions.** The focus fade (`FocusFade`) and the toggle knob's slide are
+  `QVariantAnimation`s; the fade sets a one-property widget stylesheet while animating and
+  clears it at rest, so the application stylesheet applies unchanged.
+- **Toggle and error prompt are painted.** QSS cannot draw a pill track with a sliding knob or
+  a label with a pointing arrow, so `Toggle` (a `QCheckBox`) and `PromptLabel` paint
+  themselves from the tokens; a disabled toggle paints at Semantic's `.5` opacity.
+- **Tooltips wrap only as rich text.** `popup_text()` puts long help in a fixed-width table cell
+  (the popup's max-width), since Qt picks its own width for a rich-text tooltip.
 - **Style and colour scheme.** `apply_theme` selects the Fusion style on every platform (the
   native Windows 11 style ignores parts of a stylesheet for tabs and combo boxes) and pins
   the light colour scheme, since Semantic UI is a light theme and a dark Windows setting

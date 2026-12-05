@@ -1,0 +1,56 @@
+<!-- Copyright 2026 Iblis Lin <iblis@apache.org> -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+# semantic_qt — Semantic UI 2.5.0 components for PySide6
+
+A small, self-contained component set that reproduces [Semantic UI](https://semantic-ui.com/)
+2.5.0's look and behaviour one to one in Qt 6 widgets. It imports nothing but PySide6 and the
+Python standard library, so it can be lifted out of WhisperWriter as its own library.
+
+Every colour, padding, radius and timing is copied from `semantic-ui-css` 2.5.0 (MIT) and kept in
+`tokens.py`, each group commented with the CSS file it comes from. Lengths Semantic gives in
+`em`/`rem` stay in those units and are converted against the application's base font
+(`tokens.px(em, base_px)`), so the proportions stay Semantic's at any font size.
+
+## Using it
+
+```python
+from semantic_qt import build_stylesheet, Toggle, Field
+from PySide6.QtGui import QFontInfo
+
+app.setStyle('Fusion')                       # native styles ignore parts of a stylesheet
+base_px = QFontInfo(app.font()).pixelSize()
+app.setStyleSheet(build_stylesheet(base_px, checkmark_url=..., caret_url=..., caret_up_url=...))
+
+field = Field(None, Toggle('Use api'), 'What the toggle does')    # tooltip on label + input
+```
+
+Images: a Qt stylesheet `url("data:...")` loads nothing (Qt 6.12), so the checkbox tick and the
+dropdown / number-input carets are passed in as PNG paths.
+
+## Components
+
+| Component | Semantic UI counterpart | Notes |
+|---|---|---|
+| `build_stylesheet` | `button`, `buttons`, `input`, `form`, `dropdown`, `menu`, `checkbox`, `tabular menu` + `segment`, `popup`, selectable `table` row | One QSS for the app; variants and states via dynamic properties (`stylesheet.VARIANT`, `ERROR`, `ROLE`, `GROUP_POSITION`) |
+| `Toggle` | `ui toggle checkbox` | A `QCheckBox` drawn as a sliding switch: PRIMARY track when on, knob slides over 0.3 s, label text to its right; Space toggles; visible focus ring |
+| `ButtonGroup` | `ui buttons` (segmented) | Selected option is `primary`; one Tab stop, Left/Right/Home/End move the selection; no `or` divider |
+| `Dropdown` | `ui selection dropdown`; with `editable=True`, `ui search selection dropdown` | (value, label) items; `value()` returns the value; wheel only when focused |
+| `NumberInput` / `DecimalInput` | `ui input` with `<input type="number">` | Explicit range, step, decimals; wheel only when focused |
+| `TextArea` | `ui form textarea` | Semantic padding and line height, `rows` lines tall; Tab moves focus on |
+| `ListEditor` | selectable `ui table` rows + `ui action input` | A list stored as one string: add (Enter), delete (×, Delete key), drag or Alt+Up/Down to reorder, item count; `parse`/`serialise`/`validate_row` supplied by the caller; returns the original string byte for byte while unchanged. Columns can be text or toggle (pair lists) |
+| `Field` | `ui form .field` (stacked) | Bold label above, full-width control, error prompt below; the whole field is one hover target (`table.css` selectable row background); minimum control height strut; disable with a reason in the tooltip |
+| `PromptLabel` | `.field .prompt.label` (pointing red basic label) | Painted: white, `#E0B4B4` border, `#9F3A38` text, arrow pointing up at the field |
+| `set_error_state` / `has_error_state` | `ui form .field.error` | `#FFF6F6` background, `#E0B4B4` border, `#9F3A38` text |
+| `FocusFade` | `transition: color .1s ease, border-color .1s ease` | QSS has no transitions; one helper animates any input's border colour on focus in/out |
+| `popup_text` | `ui popup` | Tooltip text wrapped at the popup's max width (250 px at 14 px rem, scaled) |
+| `paint_toggle` | `ui toggle checkbox` | The toggle's track and knob, for item delegates (the list editor's toggle column) |
+
+## Where Qt cannot express the CSS
+
+- No `box-shadow`: the button's inset bottom edge is a 2 px `border-bottom` in the same
+  translucent colour.
+- No `opacity` in QSS: disabled text uses the colour the opacity would leave; painted widgets
+  (`Toggle`, toggle cells) paint at Semantic's 0.5 opacity.
+- No transitions in QSS: `FocusFade` and the toggle's knob animate with `QVariantAnimation`.
+- Tooltips: Qt only wraps rich-text tooltips, so `popup_text` emits a fixed-width table cell
+  when the text is longer than the popup's max width.
