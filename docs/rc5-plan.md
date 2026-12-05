@@ -87,5 +87,15 @@ Status: list closed by the user 2026-12-06 (feedback while testing rc.4). Bindin
     Fomantic components (toggle 300, popup 200, modal 500 …) stay as they are (one-to-one).
     Record the scale in `.claude/rules/ui-design.md` and `docs/ui-theme.md`.
 
+19. **README + CHANGELOG rewrite** (decided 2026-12-06), clean-room (write from the current
+    app and docs, never from the old text; the writer does not read the old README /
+    CHANGELOG bodies): `README.md` in zh-TW for colleagues installing the MSI (what it is,
+    install, first run, recording modes, local vs API mode, updates/channels, correction popup,
+    privacy of recordings, troubleshooting, licence and upstream credit with a link), plus a
+    shorter `README.en.md` kept in step. `CHANGELOG.md` becomes this fork's own history from
+    0.1.x (from the release notes of each `win-v*` release), with one line linking upstream
+    for its earlier history. Both Apache-2.0; tick them off in `docs/provenance.md` / issue #2.
+    Screenshots from the rc.5 UI, taken after the UI items land.
+
 ## Release
 Full suite + screenshots per item; tag `win-v0.2.0-rc.5` (pre-release, beta channel).
