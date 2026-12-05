@@ -164,6 +164,14 @@ def win_hotkey_error(spec):
     return None
 
 
+def language_error(code):
+    """The zh-TW reason `code` is not a language Whisper knows (None = auto-detect), or None."""
+    from whisper_languages import language_options
+    if code in {value for value, _label in language_options()}:
+        return None
+    return f'不是可用的選項：{code}，請改選清單中的一項'
+
+
 # UI metadata (key, value) -> the value check it stands for: a rule driven by the metadata,
 # never by a setting's name, so the loader and the settings window apply the same function.
 VALUE_CHECKS = {
@@ -171,6 +179,7 @@ VALUE_CHECKS = {
     ('list', 'replacements'): replacements_error,
     ('list', 'hotkeys'): activation_keys_error,
     ('hotkey', 'windows'): win_hotkey_error,
+    ('options_from', 'whisper_languages'): language_error,
 }
 FORMAT_CHECKS = {'url': url_error}   # the `format` subset, for the settings window
 

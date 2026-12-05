@@ -333,3 +333,10 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - red: characterization; PASSED: rc.3's window code (its own `model_option_visible` table + its own greying loop) already agreed with the models' data. Mutation check: a window that never hides a mode section gives `AssertionError: False != True : ('model_options.api.model', {… 'use_api': False …})`.
 - green: `Ran 634 tests in 64.793s` … see refactor.
 - REFACTOR (the point of the migration): the window's own rules are gone. `refresh_conditions()` runs `config_models.applicability()` per setting (hide / grey with reason), wired to every setting a condition names; `model_option_visible()` (still pinned by test_settings_visibility.Rule) is now a wrapper over it; `WHISPERCPP_LOCAL_KEYS`, `use_api_checkbox`, `backend_combobox` removed; `refresh_model_option_visibility` / `toggle_api_local_options` kept as aliases. First full run failed `test_theme.Applied.test_settings_window_and_popup_share_the_base_size` (`-1 != 13`): calling `set_enabled_with_reason` on a field that has no condition re-polishes its label, which rc.3 never did; settings without conditions are now left untouched, as before. Full suite `Ran 634 tests in 63.133s / OK`.
+
+## I2 — the UI accepts exactly the values the model accepts (range edges, option sets)
+- test: `I2UiAcceptsWhatTheModelAccepts.test_ui_and_model_agree_on_every_sample` — per setting: YAML min/max and one step beyond (typed into the number box), every option, a non-option loaded from the config, plus hand-picked samples for URL, api.model, replacements, lists and both hotkeys; UI "no error shown" must equal "model accepts". Control: >100 samples.
+- red: `AssertionError: False != True : ('model_options.common.language', 'not-an-option', '不是可用的選項：not-an-option，請改選清單中的一項')` — a real disagreement: the window refused an unknown language code, the model took any string.
+- implementation: `language_error` (codes of `whisper_languages.language_options()`, None = auto) in `VALUE_CHECKS` under `options_from: whisper_languages`.
+- green: `Ran 635 tests in 84.025s / OK`
+- REFACTOR: skipped, one table entry.

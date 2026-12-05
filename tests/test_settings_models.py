@@ -181,5 +181,68 @@ class I1EnabledStateIsApplicability(unittest.TestCase):
         self.assertEqual(len(combos), 128)
 
 
+def ui_error(w, path):
+    """The message the window shows under a setting (None when it shows none)."""
+    w.refresh_validation()
+    return w.settings[path].field.error() or None
+
+
+# Values to try beyond the ones derived from the YAML (range edges, options).
+EXTRA_SAMPLES = {
+    'model_options.api.base_url': ['https://api.openai.com/v1', 'http://127.0.0.1:9000/v1',
+                                   'api.openai.com/v1', 'ftp://example.com', ''],
+    'model_options.api.model': ['whisper-1', 'my-endpoint-model', ''],
+    'post_processing.replacements': ['Darker=>Docker, 收按=>提案', '~cloud code=>Claude Code',
+                                     'Darker', '~收按=>提案', ''],
+    'post_processing.opencc_keep': ['文件, 參數', ''],
+    'model_options.common.hotwords': ['Kafka, GitLab', ''],
+    'recording_options.activation_key': ['f13, ctrl+shift+space', 'ctrl_right', 'ctrl+banana',
+                                         'ctrl+shift+space, shift+ctrl+space'],
+    'correction_popup.hotkey': ['win+q', 'ctrl+alt+f13', 'q', 'win+space'],
+}
+
+
+class I2UiAcceptsWhatTheModelAccepts(unittest.TestCase):
+    def samples(self, path, entry):
+        """[(value, how)]: how is 'live' (typed into the widget) or 'load' (in the config)."""
+        out = [(v, 'live') for v in EXTRA_SAMPLES.get(path, [])]
+        if 'min' in entry:
+            step = 1 if entry['type'] == 'int' else 10 ** -entry.get('decimals', 2)
+            for v in (entry['min'], entry['max'], entry['min'] - step, entry['max'] + step):
+                out.append((round(v, 6) if entry['type'] == 'float' else v, 'live'))
+        for option in entry.get('options', []):
+            out.append((option, 'live'))
+        if 'options' in entry or entry.get('options_from') == 'whisper_languages':
+            out.append(('not-an-option', 'load'))
+            out.append(('zh' if 'options_from' in entry else entry['options'][0], 'load'))
+        return out
+
+    def test_ui_and_model_agree_on_every_sample(self):
+        from config_models import field_error
+        w = window(self, **{'model_options.use_api': True})   # keep the api section shown
+        checked = 0
+        for path, entry in rc3_entries().items():
+            keys = path.split('.')
+            for value, how in self.samples(path, entry):
+                if how == 'load':
+                    probe = window(self, **{'model_options.use_api': True, path: value})
+                else:
+                    probe = w
+                    setting = w.settings[path]
+                    if setting.kind in ('number', 'decimal'):
+                        setting.widget.lineEdit().setText(str(value))
+                    else:
+                        setting.set_value(value)
+                model_ok = field_error(keys, None if value == '' else value) is None
+                ui_ok = ui_error(probe, path) is None
+                self.assertEqual(ui_ok, model_ok, (path, value, ui_error(probe, path)))
+                checked += 1
+            if path in w.settings and entry.get('type') in ('int', 'float'):
+                w.settings[path].set_value(entry['value'])   # back to valid for the next
+            elif path in EXTRA_SAMPLES:
+                w.settings[path].set_value(entry['value'])
+        self.assertGreater(checked, 100)   # control: the samples really ran
+
+
 if __name__ == '__main__':
     unittest.main()
