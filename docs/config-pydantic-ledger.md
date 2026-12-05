@@ -320,3 +320,10 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - red: characterization; PASSED. Mutation check: dropping use_api's `display_after` gives `AssertionError: Lists differ: ['model_options.use_api', 'model_options.common.language' …`.
 - green: `Ran 632 tests in 58.669s / OK`
 - REFACTOR: skipped, no code changed.
+
+## H4 — a field's validation error appears under that field and disables Save
+- test: `H4ModelErrorsInTheWindow.test_a_model_error_shows_under_each_field_involved_and_disables_save` — uses D2's conflict, which only the models know: both fields show it, Save is disabled; recording a different popup hotkey clears both and re-enables Save.
+- red: `AssertionError: '修正視窗' not found in ''` (predicted: rc.3's window had no such check)
+- implementation: `SettingsWindow.widget_config()` (ConfigManager's config with every widget's value in place) → `config_models.findings()`; a setting's error is its widget's own check (which knows half-typed input) or else the models' finding. `Setting.peek()` reads a list editor without committing its pending row (validation runs on every edit).
+- green: `Ran 633 tests in 60.553s / OK`
+- REFACTOR: dropped an unused local in `peek()`; window tests re-run `Ran 72 tests … OK`.

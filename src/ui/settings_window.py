@@ -1,3 +1,4 @@
+import copy
 import os
 import sys
 
@@ -261,6 +262,13 @@ class Setting:
             return w.text()
         return w.text()
 
+    def peek(self):
+        """The typed value the widget holds now, without committing a list editor's pending
+        input (value() does that; this runs on every edit, for validation)."""
+        if self.kind in ('list', 'hotkey_list'):
+            return self.raw() or None
+        return self.value()
+
     def value(self):
         """The typed value to store."""
         w, kind = self.widget, self.kind
@@ -496,11 +504,32 @@ class SettingsWindow(BaseWindow):
                 signal.connect(self.refresh_validation)
         self.refresh_validation()
 
-    def invalid_settings(self):
-        """[(setting, message)] of the shown, enabled settings that are invalid, in tab order."""
-        out = []
+    def widget_config(self):
+        """The configuration as the widgets show it: ConfigManager's (unknown keys and all)
+        with every setting's current widget value in place."""
+        config = copy.deepcopy(ConfigManager.get_config_section())
         for setting in self.settings.values():
-            message = setting.validate()
+            *parents, leaf = setting.path.split('.')
+            node = config
+            for key in parents:
+                node = node.setdefault(key, {})
+            node[leaf] = setting.peek()
+        return config
+
+    def model_errors(self):
+        """{dotted path: message} the models find in what the widgets show, conflicts included."""
+        return {path: message for path, message, _applies
+                in config_models.findings(self.widget_config())}
+
+    def invalid_settings(self):
+        """[(setting, message)] of the shown, enabled settings that are invalid, in tab order.
+
+        A widget's own check (it knows half-typed input) comes first; otherwise the models'
+        verdict, so the window reports what the loader would."""
+        out = []
+        model_errors = self.model_errors()
+        for setting in self.settings.values():
+            message = setting.validate() or model_errors.get(setting.path)
             setting.field.set_error(message)
             if message and not setting.field.isHidden() and setting.field.control.isEnabled():
                 out.append((setting, message))

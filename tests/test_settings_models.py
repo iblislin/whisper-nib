@@ -131,5 +131,22 @@ class H3DisplayAfter(unittest.TestCase):
         self.assertEqual(laid_out, expected)
 
 
+class H4ModelErrorsInTheWindow(unittest.TestCase):
+    def test_a_model_error_shows_under_each_field_involved_and_disables_save(self):
+        # D2's conflict: the models report it; no widget-level check knows about it.
+        w = window(self, **{'recording_options.activation_key': 'meta+q',
+                            'correction_popup.hotkey': 'win+q'})
+        save_button = w.findChild(QPushButton, 'settings_save_button')
+        activation = w.settings['recording_options.activation_key']
+        popup = w.settings['correction_popup.hotkey']
+        self.assertIn('修正視窗', activation.field.error())
+        self.assertIn('開始錄音', popup.field.error())
+        self.assertFalse(save_button.isEnabled())
+        popup.widget.set_text('ctrl+alt+q')           # what a new recording would store
+        self.assertFalse(activation.field.error())
+        self.assertFalse(popup.field.error())
+        self.assertTrue(save_button.isEnabled())
+
+
 if __name__ == '__main__':
     unittest.main()
