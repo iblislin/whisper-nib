@@ -67,7 +67,11 @@ Status: list closed by the user 2026-12-06 (feedback while testing rc.4). Bindin
     and Thin) to `assets/phosphor/`, licence unchanged.
 16. **Vertical tabs with icons**: the main window's tabs become a Fomantic `ui vertical tabular
     menu` on the left, each item an icon + text, so long English titles and more tabs fit.
-    Mock first (zh-TW and English, minimum window width); implement only after the user picks.
+    Mock: issue #4. Decided 2026-12-06: compact item padding (≈40 px per item, so 8 fit at the
+    420 px minimum height) AND the left column scrolls (Qt default scrollbar) once items no
+    longer fit. Icons: 模型 cpu, 錄音 microphone, 後處理 magic-wand, 修正視窗 pencil-simple,
+    其他 dots-three-circle, 更新 arrows-clockwise, 關於 info, 診斷 stethoscope (Phosphor core
+    2.1.1; weight by physical size).
 17. Translation: hotwords label 熱詞 → 「自訂詞彙（hotwords）」. Scrolling keeps the Qt default
     (no smooth-scroll animation; Fomantic defines none) — record in `.claude/rules/ui-design.md`.
 
