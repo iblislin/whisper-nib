@@ -12,6 +12,7 @@ from PySide6.QtGui import QGuiApplication
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 import config_models
+from i18n import QT_TRANSLATE_NOOP, translate
 from semantic_qt import (
     ButtonGroup, DecimalInput, Dropdown, Field, FocusFade, Modal, NumberInput, TextArea, Toggle,
     number_with_unit,
@@ -98,6 +99,22 @@ def setting_label(key):
     return key.replace('_', ' ').capitalize()
 
 
+def setting_text(path, text):
+    """A config field's title or description in the interface language: each field has its
+    own context, 'config:<dotted path>' (the same English title can then read differently)."""
+    return translate(f'config:{path}', text) if text else text
+
+
+def tab_title(category):
+    """A settings tab's title (a config category) in the interface language."""
+    return translate('config:tabs', setting_label(category))
+
+
+def reason_text(reason):
+    """An applicability reason from config_models (English source) in the interface language."""
+    return translate('config_models', reason) if reason else reason
+
+
 def ordered_settings(settings):
     """[(sub_category, key, meta)] of one schema category, in display order.
 
@@ -129,7 +146,11 @@ class Setting:
         self.window = window
         self.category, self.sub_category, self.key, self.meta = category, sub_category, key, meta
         self.kind = widget_kind(meta)
-        self.label = meta.get('title') or setting_label(key)
+        path = '.'.join(p for p in (category, sub_category, key) if p)
+        # The models' English title and description, translated in the field's own context
+        # (src/i18n_config_strings.py marks them for lupdate).
+        self.label = setting_text(path, meta.get('title') or setting_label(key))
+        description = setting_text(path, meta.get('description', ''))
         # A stored value that is not one of the options: shown as an extra choice, in error.
         self.extra_option = None
         self.widget = self._create()
@@ -138,7 +159,7 @@ class Setting:
         self.widget.setObjectName(f'{prefix}_input')
         stacked_label = None if self.kind == 'toggle' else self.label
         stretch = self.kind not in ('toggle', 'button_group')
-        self.field = Field(stacked_label, self.widget, meta.get('description', ''),
+        self.field = Field(stacked_label, self.widget, description,
                            min_control_height=theme.row_min_height(), stretch_control=stretch)
         self.field.setObjectName(f'{prefix}_field')
         if self.field.label is not None:
@@ -185,7 +206,7 @@ class Setting:
             group = ButtonGroup(options, value)
             for option, verdict in self._availability().items():
                 if option in options and not verdict.applies:
-                    group.set_option_enabled(option, False, verdict.reason)
+                    group.set_option_enabled(option, False, reason_text(verdict.reason))
             return group
         if kind == 'dropdown':
             items = options_from(meta['options_from']) if meta.get('options_from') else list(meta['options'])
@@ -195,14 +216,15 @@ class Setting:
             items = [i for i, v in zip(items, values) if v in offered]
             values = offered
             if value is not None and value not in values:
-                items.append((value, f'{value}（不是可用的選項）'))
+                items.append((value, translate('settings_window', '{value} (not an available option)')
+                              .format(value=value)))
                 self.extra_option = value
             dropdown = Dropdown(items, value)
             for option, verdict in self._availability().items():
                 if option in values and not verdict.applies:
                     item = dropdown.model().item(values.index(option))
                     item.setEnabled(False)
-                    item.setToolTip(verdict.reason)
+                    item.setToolTip(reason_text(verdict.reason))
             return dropdown
         if kind == 'editable_dropdown':
             return Dropdown(list(meta['suggestions']), value, editable=True)
@@ -358,19 +380,21 @@ class Setting:
         """A zh-TW message saying what is wrong and what is allowed, or None."""
         w, kind, meta = self.widget, self.kind, self.meta
         if self.extra_option is not None and self.value() == self.extra_option:
-            return f'不是可用的選項：{self.extra_option}，請改選清單中的一項'
+            return config_models.option_error(self.extra_option)
         if kind in ('number', 'decimal'):
             if not w.hasAcceptableInput():
                 lo, hi = w.minimum(), w.maximum()
                 if kind == 'decimal':
-                    return f'請輸入 {lo:.{w.decimals()}f}～{hi:.{w.decimals()}f} 之間的數字'
-                return f'請輸入 {lo}～{hi} 之間的整數'
+                    return translate('settings_window', 'Enter a number from {low} to {high}').format(
+                        low=f'{lo:.{w.decimals()}f}', high=f'{hi:.{w.decimals()}f}')
+                return translate('settings_window', 'Enter a whole number from {low} to {high}').format(
+                    low=lo, high=hi)
             return None
         if kind == 'list':
             return w.error() or None
         if kind == 'hotkey_list':
             if not w.editor.rows():
-                return '至少需要一組快捷鍵，請按「錄製」'
+                return config_models.no_hotkey_error()
             return w.editor.error() or None
         if kind == 'hotkey':
             return w.error()
@@ -395,7 +419,7 @@ class SettingsWindow(Window):
 
         `environment` (config_models.Environment): the platform and capabilities the
         applicability rules see; this process's by default, a fake one in tests."""
-        super().__init__('Settings', *PREFERRED_SIZE)
+        super().__init__(translate('settings_window', 'Settings'), *PREFERRED_SIZE)
         self.environment = environment or config_models.current_environment()
         self.schema = ConfigManager.get_schema()
         # Set by main.py once the key listener exists (key_capture.ListenerCaptureSource);
@@ -459,7 +483,7 @@ class SettingsWindow(Window):
             scroll.setFrameShape(QFrame.NoFrame)
             scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
             scroll.setWidget(tab)
-            self.tabs.addTab(scroll, category.replace('_', ' ').capitalize())
+            self.tabs.addTab(scroll, tab_title(category))
             self.tab_categories.append(category)
 
             self.create_settings_widgets(tab_layout, category, settings)
@@ -503,17 +527,17 @@ class SettingsWindow(Window):
 
     def create_buttons(self):
         """Create reset, save and close buttons."""
-        reset_button = QPushButton('Reset to saved settings')
+        reset_button = QPushButton(translate('settings_window', 'Reset to saved settings'))
         reset_button.setObjectName('settings_reset_button')
         reset_button.clicked.connect(self.reset_settings)
 
-        save_button = QPushButton('Save')
+        save_button = QPushButton(translate('settings_window', 'Save'))
         save_button.setObjectName('settings_save_button')
         theme.mark(save_button, theme.PRIMARY_VARIANT)
         save_button.clicked.connect(self.save_settings)
         self.save_button = save_button
 
-        close_button = QPushButton('關閉')
+        close_button = QPushButton(translate('settings_window', 'Close'))
         close_button.setObjectName('settings_close_button')
         close_button.clicked.connect(self.close)
 
@@ -551,7 +575,7 @@ class SettingsWindow(Window):
             verdict = config_models.applicability(keys, self.shown_value, self.environment)
             setting.field.setVisible(not verdict.hidden)
             setting.field.set_enabled_with_reason(verdict.applies or verdict.hidden,
-                                                  verdict.reason)
+                                                  reason_text(verdict.reason))
         self.refresh_tabs()
         self.refresh_validation()
 
@@ -627,7 +651,9 @@ class SettingsWindow(Window):
         self.save_button.setEnabled(not invalid)
         if invalid:
             setting, message = invalid[0]
-            self.save_button.setToolTip(f'無法儲存：「{setting.label}」{message}')
+            self.save_button.setToolTip(translate(
+                'settings_window', 'Cannot save: "{setting}" {message}').format(
+                    setting=setting.label, message=message))
         else:
             self.save_button.setToolTip('')
 
@@ -663,7 +689,8 @@ class SettingsWindow(Window):
         ConfigManager.save_config()
         # What is on screen is now what is on disk, so closing below must not ask again.
         self.mark_clean()
-        Modal.message(self, SAVED_TITLE, SAVED_TEXT)
+        Modal.message(self, translate('settings_window', SAVED_TITLE),
+                      translate('settings_window', SAVED_TEXT))
         self.settings_saved.emit()
         self.close()
 
@@ -760,18 +787,21 @@ TAB_BAR_ALLOWANCE = 30  # the layout's side margins plus the pane's border
 # QScreen.availableGeometry(), which does not include the window decoration.
 FRAME_ALLOWANCE = (40, 90)
 
-DISCARD_TITLE = '尚未儲存的變更'
-DISCARD_QUESTION = '設定有變更尚未儲存，要放棄變更並關閉嗎？'
-SAVED_TITLE = '設定已儲存'
-SAVED_TEXT = '設定已儲存，WhisperWriter 會重新啟動以套用。'
+DISCARD_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Unsaved changes')
+DISCARD_QUESTION = QT_TRANSLATE_NOOP(
+    'settings_window', 'The settings have unsaved changes. Discard them and close?')
+SAVED_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Settings saved')
+SAVED_TEXT = QT_TRANSLATE_NOOP(
+    'settings_window', 'The settings are saved; WhisperWriter restarts to apply them.')
 
 
 def confirm_discard(parent):
     """The themed 「放棄變更？」 question; True to discard. The primary (Enter) action keeps
     editing, as the platform dialog's default No did."""
-    modal = Modal(DISCARD_TITLE, DISCARD_QUESTION, parent)
-    modal.add_action('放棄變更', ACCEPT)
-    modal.add_action('繼續編輯', REJECT, primary=True)
+    modal = Modal(translate('settings_window', DISCARD_TITLE),
+                  translate('settings_window', DISCARD_QUESTION), parent)
+    modal.add_action(translate('settings_window', 'Discard changes'), ACCEPT)
+    modal.add_action(translate('settings_window', 'Keep editing'), REJECT, primary=True)
     try:
         return modal.exec() == Modal.Accepted
     finally:

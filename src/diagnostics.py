@@ -18,16 +18,36 @@ import os
 import re
 
 import app_paths
+from i18n import QT_TRANSLATE_NOOP, translate
 
-PRECEDENCE_SECTION = '設定值的來源'
-ENV_SECTION = '環境變數'
-PATHS_SECTION = '路徑'
-ENVIRONMENT_SECTION = '執行環境'
+# Section titles stay English source texts inside the collected sections (they are the keys
+# precedence() and the tests look sections up by); section_title() translates them for display.
+PRECEDENCE_SECTION = QT_TRANSLATE_NOOP('diagnostics', 'Where settings come from')
+ENV_SECTION = QT_TRANSLATE_NOOP('diagnostics', 'Environment variables')
+PATHS_SECTION = QT_TRANSLATE_NOOP('diagnostics', 'Paths')
+ENVIRONMENT_SECTION = QT_TRANSLATE_NOOP('diagnostics', 'Runtime environment')
 
-UNSET = '未設定'
-UNKNOWN = '未知'
-DEFAULT_SOURCE = '預設'
+UNSET = QT_TRANSLATE_NOOP('diagnostics', 'Not set')
+UNKNOWN = QT_TRANSLATE_NOOP('diagnostics', 'Unknown')
+DEFAULT_SOURCE = QT_TRANSLATE_NOOP('diagnostics', 'Default')
 NO_SOURCE = '—'
+
+
+def tr(text):
+    return translate('diagnostics', text)
+
+
+def section_title(title):
+    """A section's title in the interface language."""
+    return tr(title)
+
+
+def _env_source(name):
+    return translate('diagnostics', 'Environment variable {name}').format(name=name)
+
+
+def _config_source(key):
+    return translate('diagnostics', 'Config file {key}').format(key=key)
 
 # The variables the app (or a library it runs: Qt, whisper.cpp, CUDA) reads, in display order.
 ENV_ALLOW = (
@@ -55,7 +75,8 @@ def is_secret(name):
 
 def redacted(value):
     """「已設定（長度 N）」 or 「未設定」: a secret's presence, never its value."""
-    return f'已設定（長度 {len(value)}）' if value else UNSET
+    return (translate('diagnostics', 'Set (length {length})').format(length=len(value))
+            if value else tr(UNSET))
 
 
 def env_rows(environ):
@@ -69,7 +90,7 @@ def env_rows(environ):
         if is_secret(name):
             out.append((name, redacted(value)))
         else:
-            out.append((name, value if value else UNSET))
+            out.append((name, value if value else tr(UNSET)))
     return out
 
 
@@ -83,73 +104,87 @@ def _section(config, *keys):
 def precedence_rows(config, environ, frozen=None):
     """[(label, value, source)] for the settings resolved env > config > default."""
     rows = []
+    default_source = tr(DEFAULT_SOURCE)
+    recordings_label = translate('diagnostics', 'Recordings folder')
+    log_label = translate('diagnostics', 'Log folder')
     configured_rec = _section(config, 'misc', 'recordings_dir')
     source = app_paths.recordings_dir_source(configured_rec, environ)
-    rows.append(('錄音資料夾', app_paths.recordings_dir(configured_rec, environ, frozen),
-                 {'env': f'環境變數 {app_paths.RECORDINGS_ENV}',
-                  'config': '設定檔 misc.recordings_dir', 'default': DEFAULT_SOURCE}[source]))
+    rows.append((recordings_label, app_paths.recordings_dir(configured_rec, environ, frozen),
+                 {'env': _env_source(app_paths.RECORDINGS_ENV),
+                  'config': _config_source('misc.recordings_dir'),
+                  'default': default_source}[source]))
 
     configured_log = _section(config, 'misc', 'log_dir')
-    rows.append(('log 資料夾', app_paths.log_dir(environ, configured_log),
-                 '設定檔 misc.log_dir' if configured_log else DEFAULT_SOURCE))
+    rows.append((log_label, app_paths.log_dir(environ, configured_log),
+                 _config_source('misc.log_dir') if configured_log else default_source))
 
     env_key = environ.get('OPENAI_API_KEY')
     config_key = _section(config, 'model_options', 'api', 'api_key')
     if env_key:
-        rows.append(('API key', redacted(env_key), '環境變數 OPENAI_API_KEY'))
+        rows.append(('API key', redacted(env_key), _env_source('OPENAI_API_KEY')))
     elif config_key:
-        rows.append(('API key', redacted(config_key), '設定檔 model_options.api.api_key'))
+        rows.append(('API key', redacted(config_key),
+                     _config_source('model_options.api.api_key')))
     else:
-        rows.append(('API key', UNSET, NO_SOURCE))
+        rows.append(('API key', tr(UNSET), NO_SOURCE))
 
     from whispercpp_backend import gpu_device_index
     opts = _section(config, 'model_options', 'whispercpp') or {}
     args = list(opts.get('extra_args') or [])
     if any(a in ('-dev', '--device') for a in args[:-1]):
-        gpu_source = '設定檔 model_options.whispercpp.extra_args'
+        gpu_source = _config_source('model_options.whispercpp.extra_args')
     elif environ.get('WHISPER_ARG_DEVICE') is not None:
-        gpu_source = '環境變數 WHISPER_ARG_DEVICE'
+        gpu_source = _env_source('WHISPER_ARG_DEVICE')
     else:
-        gpu_source = DEFAULT_SOURCE
-    rows.append(('whisper.cpp GPU 編號', str(gpu_device_index(opts, environ)), gpu_source))
+        gpu_source = default_source
+    rows.append((translate('diagnostics', 'whisper.cpp GPU index'),
+                 str(gpu_device_index(opts, environ)), gpu_source))
     return rows
 
 
 def path_rows(config, environ, frozen=None):
     return [
-        ('設定檔', os.path.abspath(app_paths.user_config_path(frozen, environ))),
-        ('log 資料夾', app_paths.log_dir(environ, _section(config, 'misc', 'log_dir'))),
-        ('錄音資料夾', app_paths.recordings_dir(_section(config, 'misc', 'recordings_dir'),
-                                           environ, frozen)),
-        ('使用者資料', app_paths.user_data_dir(environ)),
-        ('程式資源（bundle）', app_paths.bundle_dir(frozen)),
-        ('安裝位置', app_paths.install_dir(frozen)),
+        (translate('diagnostics', 'Config file'),
+         os.path.abspath(app_paths.user_config_path(frozen, environ))),
+        (translate('diagnostics', 'Log folder'),
+         app_paths.log_dir(environ, _section(config, 'misc', 'log_dir'))),
+        (translate('diagnostics', 'Recordings folder'),
+         app_paths.recordings_dir(_section(config, 'misc', 'recordings_dir'), environ, frozen)),
+        (translate('diagnostics', 'User data'), app_paths.user_data_dir(environ)),
+        (translate('diagnostics', 'Program resources (bundle)'), app_paths.bundle_dir(frozen)),
+        (translate('diagnostics', 'Install location'), app_paths.install_dir(frozen)),
     ]
 
 
 def environment_rows(environment, runtime):
     runtime = runtime or {}
+    unknown = tr(UNKNOWN)
+    separator = translate('diagnostics', ', ', 'list separator')
 
     def get(key):
         value = runtime.get(key)
-        return value if value not in (None, '') else UNKNOWN
+        return value if value not in (None, '') else unknown
 
     devices = runtime.get('input_devices')
     if devices:
         default = runtime.get('default_input')
-        shown = '、'.join(f'{d}（系統預設）' if d == default else d for d in devices)
+        marked = translate('diagnostics', '{device} (system default)')
+        shown = separator.join(marked.format(device=d) if d == default else d for d in devices)
     else:
-        shown = UNKNOWN if devices is None else '沒有找到錄音裝置'
+        shown = unknown if devices is None else translate('diagnostics',
+                                                          'No recording device found')
     capabilities = sorted(environment.capabilities) if environment else []
     return [
-        ('平台', environment.platform if environment else UNKNOWN),
-        ('偵測到的功能', '、'.join(capabilities) or '（無）'),
-        ('辨識方式', get('mode')),
+        (translate('diagnostics', 'Platform'), environment.platform if environment else unknown),
+        (translate('diagnostics', 'Detected capabilities'),
+         separator.join(capabilities) or translate('diagnostics', '(none)')),
+        (translate('diagnostics', 'Recognition'), get('mode')),
         ('GPU', get('gpu')),
-        ('鍵盤監聽後端', get('key_listener_backend')),
-        ('錄音快捷鍵', get('activation_keys')),
-        ('修正視窗快捷鍵（已註冊）', get('correction_hotkey')),
-        ('錄音裝置', shown),
+        (translate('diagnostics', 'Key listener backend'), get('key_listener_backend')),
+        (translate('diagnostics', 'Recording hotkeys'), get('activation_keys')),
+        (translate('diagnostics', 'Correction popup hotkey (registered)'),
+         get('correction_hotkey')),
+        (translate('diagnostics', 'Recording devices'), shown),
     ]
 
 
@@ -181,13 +216,15 @@ def precedence(sections, label):
 
 def as_text(sections):
     """The sections as plain text (「複製診斷資訊」), the same redacted values as the page."""
-    out = ['WhisperWriter 診斷資訊']
+    out = [translate('diagnostics', 'WhisperWriter diagnostics')]
+    with_source = translate('diagnostics', '{label}: {value} (source: {source})')
+    plain = translate('diagnostics', '{label}: {value}')
     for title, rows in sections:
         out.append('')
-        out.append(f'[{title}]')
+        out.append(f'[{section_title(title)}]')
         for row in rows:
             if len(row) == 3:
-                out.append(f'{row[0]}：{row[1]}（來源：{row[2]}）')
+                out.append(with_source.format(label=row[0], value=row[1], source=row[2]))
             else:
-                out.append(f'{row[0]}：{row[1]}')
+                out.append(plain.format(label=row[0], value=row[1]))
     return '\n'.join(out) + '\n'

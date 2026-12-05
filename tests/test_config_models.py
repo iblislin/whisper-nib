@@ -16,6 +16,9 @@ import yaml
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
+from i18n_support import zh_tw_module  # noqa: E402
+zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 
 # The rc.3 schema, frozen as a fixture when the app stopped reading it: the reference the
 # models must keep reproducing (cycle K).
@@ -54,7 +57,8 @@ def flatten(tree, trail=()):
 
 # Settings added after rc.3, with their defaults: every parity test below expects exactly
 # the rc.3 keys plus these (rc.4 wave D: the recordings and log folders, null = default).
-ADDED_SINCE_RC3 = {'misc.recordings_dir': None, 'misc.log_dir': None}
+ADDED_SINCE_RC3 = {'misc.recordings_dir': None, 'misc.log_dir': None,
+                   'misc.ui_language': 'auto'}   # rc.4 wave F: the interface language
 
 
 class K1KeysAndDefaults(unittest.TestCase):
@@ -96,8 +100,16 @@ class K3EnabledWhenBecomesAppliesWhen(unittest.TestCase):
         # Control (hand count): cjk_latin_spacing, opencc_keep, opencc_config.
         self.assertEqual(len(reference), 3)
         generated = generated_entries()
+        from i18n import translate
         for path, condition in reference.items():
-            self.assertIn(condition, generated[path].get('applies_when', []), path)
+            # rc.4 wave F: the reason is an English source text now; the rc.3 zh-TW reason is
+            # its translation, give or take the field names (Language is 「語言」 in zh_TW)
+            got = [dict(c, reason=None) for c in generated[path].get('applies_when', [])]
+            self.assertIn(dict(condition, reason=None), got, path)
+            reasons = [translate('config_models', c['reason'])
+                       for c in generated[path]['applies_when']]
+            self.assertTrue(any(condition['reason'].replace('Language ', '語言') == r
+                                for r in reasons), (path, reasons))
 
 
 class K4Descriptions(unittest.TestCase):
@@ -451,7 +463,7 @@ class F1RoundTrip(FacadeCase):
         with open(out, encoding='utf-8') as f:
             second = self.load(f.read())
         after = flatten(second.config)
-        self.assertEqual(len(before), 53)   # control: 50 + 2 (rc.4) settings + the unknown key
+        self.assertEqual(len(before), 54)   # control: 50 + 3 (rc.4) settings + the unknown key
         self.assertEqual({p: (v, type(v)) for p, v in after.items()},
                          {p: (v, type(v)) for p, v in before.items()})
 
@@ -540,7 +552,8 @@ class C3CjkSpacingNeedsHan(unittest.TestCase):
         for language in ('en', 'ko', 'de'):
             got = applicability(keys, config_with(**{'model_options.common.language': language}))
             self.assertEqual((got.applies, got.hidden), (False, False), language)
-            self.assertIn('漢字', got.reason)
+            from i18n import translate    # the reason is an English source (rc.4 wave F)
+            self.assertIn('漢字', translate('config_models', got.reason))
 
 
 class C4ApiVersusLocal(unittest.TestCase):
@@ -721,7 +734,8 @@ class C8ApplicabilitySweep(unittest.TestCase):
             'input_method')},
         **{f'misc.{k}': set() for k in (
             'print_to_terminal', 'hide_status_window', 'recording_indicator',
-            'noise_on_completion', 'save_recordings', 'recordings_dir', 'log_dir')},
+            'noise_on_completion', 'save_recordings', 'recordings_dir', 'log_dir',
+            'ui_language')},
         'correction_popup.hotkey': set(),        # C12: Windows only is the platform
         'updates.auto_check': set(), 'updates.channel': set(),
     }
@@ -729,7 +743,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
     def test_every_setting_has_its_reviewed_dependencies(self):
         from config_models import conditions_of, setting_paths
         got = {'.'.join(k): {c['setting'] for c in conditions_of(k)} for k in setting_paths()}
-        self.assertEqual(len(self.REVIEWED), 52)   # control: the review covers all 52
+        self.assertEqual(len(self.REVIEWED), 53)   # control: the review covers all 53
         self.assertEqual(got, self.REVIEWED)
 
 
@@ -861,7 +875,7 @@ class G1GetConfigValue(FacadeCase):
         expected = deep_merged(current_defaults(), SAMPLE_USER_CONFIG)
         self.load(SAMPLE_USER_CONFIG)
         leaves = flatten(expected)
-        self.assertEqual(len(leaves), 53)   # control: 50 + 2 (rc.4) settings + the unknown key
+        self.assertEqual(len(leaves), 54)   # control: 50 + 3 (rc.4) settings + the unknown key
         for path, value in leaves.items():
             got = self.ConfigManager.get_config_value(*path.split('.'))
             self.assertEqual((got, type(got)), (value, type(value)), path)

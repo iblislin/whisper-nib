@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 import app_info
 import diagnostics
 import icons
+from i18n import QT_TRANSLATE_NOOP, translate
 from key_capture import chord_labels
 from semantic_qt import Message
 from semantic_qt.stylesheet import ROLE
@@ -28,14 +29,21 @@ from ui import theme
 from ui.settings_window import SettingsWindow
 from utils import ConfigManager
 
+# English source texts (context 'app_window'); shown through tr().
 WINDOW_TITLE = 'WhisperWriter'
-ABOUT_TAB = '關於'
-DIAGNOSTICS_TAB = '診斷'
-LISTENING = '正在監聽'
-PAUSED = '已暫停'
-PAUSE = '暫停'
-RESUME = '繼續'
-NO_UPDATER = '這個版本沒有更新程式（從原始碼執行，或不是 Windows 安裝版）'
+ABOUT_TAB = QT_TRANSLATE_NOOP('app_window', 'About')
+DIAGNOSTICS_TAB = QT_TRANSLATE_NOOP('app_window', 'Diagnostics')
+LISTENING = QT_TRANSLATE_NOOP('app_window', 'Listening')
+PAUSED = QT_TRANSLATE_NOOP('app_window', 'Paused')
+PAUSE = QT_TRANSLATE_NOOP('app_window', 'Pause')
+RESUME = QT_TRANSLATE_NOOP('app_window', 'Resume')
+NO_UPDATER = QT_TRANSLATE_NOOP(
+    'app_window', 'This version has no updater (running from source, or not the Windows installer)')
+
+
+def tr(text):
+    """One of this module's source texts in the interface language."""
+    return translate('app_window', text)
 
 
 def _base(widget):
@@ -104,7 +112,7 @@ class StatusHeader(QWidget):
         row.setSpacing(theme.px(theme.LABEL_ICON_GAP_EM, base))
         self.dot = StatusDot()
         row.addWidget(self.dot, 0, Qt.AlignVCenter)
-        self.state = _label(LISTENING, 'field-label')
+        self.state = _label(tr(LISTENING), 'field-label')
         self.state.setWordWrap(False)
         self.state.setObjectName('status_header_text')
         row.addWidget(self.state, 0, Qt.AlignVCenter)
@@ -114,7 +122,7 @@ class StatusHeader(QWidget):
         self.keys_layout.setSpacing(theme.px(theme.KEYCAP_GAP_EM, base))
         row.addWidget(self.keys, 0, Qt.AlignVCenter)
         row.addStretch(1)
-        self.button = QPushButton(PAUSE)
+        self.button = QPushButton(tr(PAUSE))
         self.button.setObjectName('status_pause_button')
         icon_px = theme.px(1.0, base)
         self.button.setIconSize(QSize(icon_px, icon_px))
@@ -132,7 +140,7 @@ class StatusHeader(QWidget):
         chords = [c.strip() for c in (activation_key or '').split(',') if c.strip()]
         for n, chord in enumerate(chords):
             if n:
-                self.keys_layout.addWidget(_label('或', 'key-plus'))
+                self.keys_layout.addWidget(_label(translate('app_window', 'or'), 'key-plus'))
             for m, key in enumerate(chord_labels(chord)):
                 if m:
                     self.keys_layout.addWidget(_label('+', 'key-plus'))
@@ -143,7 +151,7 @@ class StatusHeader(QWidget):
                 self.keys_layout.addWidget(cap)
 
     def state_text(self):
-        return self.state.text().rstrip('：')
+        return self.state.text().rstrip('：:')
 
     def is_paused(self):
         return self._paused
@@ -159,10 +167,13 @@ class StatusHeader(QWidget):
     def _show(self):
         self.dot.set_active(not self._paused)
         # 「● 正在監聽：<keys>」 (the dot is the painted StatusDot)
-        self.state.setText((PAUSED if self._paused else LISTENING) + '：')
-        self.state.setToolTip('快捷鍵暫時不會開始錄音；按「繼續」恢復。' if self._paused
-                              else '按下錄音快捷鍵就會開始口述。')
-        self.button.setText(RESUME if self._paused else PAUSE)
+        self.state.setText(translate('app_window', '{state}:').format(
+            state=tr(PAUSED if self._paused else LISTENING)))
+        self.state.setToolTip(
+            translate('app_window', 'The hotkeys do not start a recording for now; press '
+                                    '"Resume" to go on.') if self._paused
+            else translate('app_window', 'Press the recording hotkey to start dictating.'))
+        self.button.setText(tr(RESUME if self._paused else PAUSE))
         size = self.button.iconSize().width()
         self.button.setIcon(icons.icon('play' if self._paused else 'pause', size, theme.BUTTON_TEXT))
 
@@ -188,11 +199,11 @@ class AboutPage(QWidget):
         layout.addLayout(grid)
 
         buttons = QHBoxLayout()
-        copy = QPushButton('複製版本資訊')
+        copy = QPushButton(translate('app_window', 'Copy version info'))
         copy.setObjectName('about_copy_button')
         copy.clicked.connect(self.copy)
         buttons.addWidget(copy)
-        self.check_button = QPushButton('檢查更新')
+        self.check_button = QPushButton(translate('app_window', 'Check for updates'))
         self.check_button.setObjectName('about_check_updates_button')
         self.check_button.clicked.connect(self._check_clicked)
         buttons.addWidget(self.check_button)
@@ -200,10 +211,11 @@ class AboutPage(QWidget):
         layout.addLayout(buttons)
         self.set_update_check(None, '')
 
-        licence = Message('授權', app_info.LICENCE_NOTICE)
+        licence = Message(translate('app_window', 'Licence'), app_info.licence_notice())
         licence.content.setTextFormat(Qt.PlainText)
-        for kind, text in (('gpl', 'GPL-3.0 全文'), ('apache', 'Apache-2.0 全文'),
-                           ('notices', '第三方元件授權')):
+        for kind, text in (('gpl', translate('app_window', 'GPL-3.0 full text')),
+                           ('apache', translate('app_window', 'Apache-2.0 full text')),
+                           ('notices', translate('app_window', 'Third-party licences'))):
             button = QPushButton(text)
             button.setObjectName(f'about_licence_{kind}_button')
             path = app_info.licence_path(kind)
@@ -212,7 +224,9 @@ class AboutPage(QWidget):
                 button.clicked.connect(lambda _c=False, p=path: _open_file(p))
             else:
                 button.setEnabled(False)
-                button.setToolTip('只有 Windows 安裝版附有這個檔案；從原始碼執行時請看 LICENSING.md。')
+                button.setToolTip(translate(
+                    'app_window', 'Only the Windows installer ships this file; when running '
+                                  'from source, see LICENSING.md.'))
             licence.add_action(button)
         layout.addWidget(licence)
         layout.addStretch(1)
@@ -227,9 +241,14 @@ class AboutPage(QWidget):
         self._check = check
         self.check_button.setEnabled(check is not None)
         if check is None:
-            self.check_button.setToolTip(f'{NO_UPDATER}（{reason}）' if reason else NO_UPDATER)
+            self.check_button.setToolTip(
+                translate('app_window', '{text} ({reason})').format(text=tr(NO_UPDATER),
+                                                                    reason=reason)
+                if reason else tr(NO_UPDATER))
         else:
-            self.check_button.setToolTip('立刻檢查有沒有新版本；結果會以系統匣通知顯示。')
+            self.check_button.setToolTip(translate(
+                'app_window', 'Check for a new version now; the result is shown as a tray '
+                              'notification.'))
 
     def _check_clicked(self):
         if self._check is not None:
@@ -247,15 +266,18 @@ class DiagnosticsPage(QWidget):
         self.sections = []
         layout = QVBoxLayout(self)
         layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
-        intro = _label('問題回報時可以附上這些資訊。API key 之類的機密只顯示有沒有設定與長度，'
-                       '不會顯示內容；環境變數只列出程式會讀的那幾個。', 'count')
+        intro = _label(translate(
+            'app_window', 'Attach this information when reporting a problem. Secrets such as '
+                          'the API key only show whether they are set and their length, never '
+                          'their content; only the environment variables the program reads are '
+                          'listed.'), 'count')
         layout.addWidget(intro)
         buttons = QHBoxLayout()
-        copy = QPushButton('複製診斷資訊')
+        copy = QPushButton(translate('app_window', 'Copy diagnostics'))
         copy.setObjectName('diagnostics_copy_button')
         copy.clicked.connect(self.copy)
         buttons.addWidget(copy)
-        logs = QPushButton('開啟 log 資料夾')
+        logs = QPushButton(translate('app_window', 'Open log folder'))
         logs.setObjectName('diagnostics_open_logs_button')
         logs.clicked.connect(self._logs_clicked)
         buttons.addWidget(logs)
@@ -287,7 +309,7 @@ class DiagnosticsPage(QWidget):
             block = QWidget()
             block_layout = QVBoxLayout(block)
             block_layout.setContentsMargins(0, 0, 0, 0)
-            block_layout.addWidget(_label(title, 'field-label'))
+            block_layout.addWidget(_label(diagnostics.section_title(title), 'field-label'))
             grid = QGridLayout()
             grid.setHorizontalSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
             for r, row in enumerate(rows):
@@ -340,10 +362,10 @@ class AppWindow(SettingsWindow):
         self.main_layout.insertWidget(0, self.header)
 
         self.about_page = AboutPage(app_info.current_facts(ConfigManager.get_config_section()))
-        self.about_index = self.tabs.addTab(_scrolling(self.about_page), ABOUT_TAB)
+        self.about_index = self.tabs.addTab(_scrolling(self.about_page), tr(ABOUT_TAB))
         self.diagnostics_page = DiagnosticsPage()
         self.diagnostics_index = self.tabs.addTab(_scrolling(self.diagnostics_page, sideways=True),
-                                                 DIAGNOSTICS_TAB)
+                                                 tr(DIAGNOSTICS_TAB))
         self.tabs.currentChanged.connect(self._tab_changed)
         # again, now that the header and the two extra tab titles need room too
         self.fit_to_screen()
@@ -362,8 +384,9 @@ class AppWindow(SettingsWindow):
         self.diagnostics_page.set_log_folder_opener(opener)
 
     def show_section(self, title):
+        """Switch to the tab titled `title` (shown text, or one of the source texts above)."""
         for i in range(self.tabs.count()):
-            if self.tabs.tabText(i) == title:
+            if self.tabs.tabText(i) in (title, tr(title)):
                 self.tabs.setCurrentIndex(i)
                 return
 

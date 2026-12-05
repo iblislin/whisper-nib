@@ -1,0 +1,1710 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="zh_TW">
+<context>
+    <name>app_info</name>
+    <message>
+        <source>Unknown</source>
+        <translation>未知</translation>
+    </message>
+    <message>
+        <source>— (running from source)</source>
+        <translation>—（從原始碼執行）</translation>
+    </message>
+    <message>
+        <source>The program as a whole is released under the GNU General Public License version 3 (GPL-3.0). The files this fork wrote from scratch, marked Apache-2.0 in their header, are also available under the Apache License 2.0.
+
+This program comes with NO WARRANTY: to the extent permitted by law, there is no warranty of merchantability or fitness for a particular purpose; see sections 15 and 16 of the GPL-3.0.
+
+Source code: the GitHub release of every version carries that version&apos;s source archive whisper-nib-&lt;version&gt;-src.zip, on the same page as the installer.
+
+This program is modified from Sav Bell&apos;s WhisperWriter (savbell/whisper-writer, GPL-3.0).
+
+The icon (logo) is this fork&apos;s own work (© 2026 Iblis Lin), licensed under Apache-2.0.
+
+The third-party components shipped with the program and the full texts of their licences are listed in THIRD_PARTY_NOTICES.</source>
+        <translation>整個程式依 GNU General Public License 第 3 版（GPL-3.0）發佈。本分支從零寫成、檔頭標有 Apache-2.0 的檔案，另外也可以依 Apache License 2.0 取得。
+
+本程式不提供任何擔保（NO WARRANTY）：在法律允許的範圍內，不保證可以販售或適合特定用途，詳見 GPL-3.0 第 15、16 條。
+
+原始碼：每個版本的 GitHub release 都附有該版本的原始碼壓縮檔 whisper-nib-&lt;版本&gt;-src.zip，和安裝檔在同一個頁面。
+
+本程式修改自 Sav Bell 的 WhisperWriter（savbell/whisper-writer，GPL-3.0）。
+
+圖示（logo）是本分支自己的作品（© 2026 Iblis Lin），依 Apache-2.0 授權。
+
+程式內附的第三方元件與它們的授權全文列在 THIRD_PARTY_NOTICES。</translation>
+    </message>
+    <message>
+        <source>Local ({backend})</source>
+        <translation>本機（{backend}）</translation>
+    </message>
+    <message>
+        <source>Version</source>
+        <translation>版本</translation>
+    </message>
+    <message>
+        <source>Update channel</source>
+        <translation>更新管道</translation>
+    </message>
+    <message>
+        <source>Build date</source>
+        <translation>建置日期</translation>
+    </message>
+    <message>
+        <source>Model</source>
+        <translation>模型</translation>
+    </message>
+    <message>
+        <source>Recognition</source>
+        <translation>辨識方式</translation>
+    </message>
+    <message>
+        <source>{label}: {value}</source>
+        <translation>{label}：{value}</translation>
+    </message>
+</context>
+<context>
+    <name>app_paths</name>
+    <message>
+        <source>This is not a folder</source>
+        <translation>這不是資料夾</translation>
+    </message>
+    <message>
+        <source>No permission to write to this folder</source>
+        <translation>沒有寫入這個資料夾的權限</translation>
+    </message>
+    <message>
+        <source>The folder does not exist and cannot be created (no write permission)</source>
+        <translation>資料夾不存在，也無法建立（沒有寫入權限）</translation>
+    </message>
+    <message>
+        <source>File not found</source>
+        <translation>找不到這個檔案</translation>
+    </message>
+</context>
+<context>
+    <name>app_window</name>
+    <message>
+        <source>About</source>
+        <translation>關於</translation>
+    </message>
+    <message>
+        <source>Diagnostics</source>
+        <translation>診斷</translation>
+    </message>
+    <message>
+        <source>Listening</source>
+        <translation>正在監聽</translation>
+    </message>
+    <message>
+        <source>Paused</source>
+        <translation>已暫停</translation>
+    </message>
+    <message>
+        <source>Pause</source>
+        <translation>暫停</translation>
+    </message>
+    <message>
+        <source>Resume</source>
+        <translation>繼續</translation>
+    </message>
+    <message>
+        <source>This version has no updater (running from source, or not the Windows installer)</source>
+        <translation>這個版本沒有更新程式（從原始碼執行，或不是 Windows 安裝版）</translation>
+    </message>
+    <message>
+        <source>or</source>
+        <translation>或</translation>
+    </message>
+    <message>
+        <source>{state}:</source>
+        <translation>{state}：</translation>
+    </message>
+    <message>
+        <source>The hotkeys do not start a recording for now; press &quot;Resume&quot; to go on.</source>
+        <translation>快捷鍵暫時不會開始錄音；按「繼續」恢復。</translation>
+    </message>
+    <message>
+        <source>Press the recording hotkey to start dictating.</source>
+        <translation>按下錄音快捷鍵就會開始口述。</translation>
+    </message>
+    <message>
+        <source>Copy version info</source>
+        <translation>複製版本資訊</translation>
+    </message>
+    <message>
+        <source>Check for updates</source>
+        <translation>檢查更新</translation>
+    </message>
+    <message>
+        <source>Licence</source>
+        <translation>授權</translation>
+    </message>
+    <message>
+        <source>GPL-3.0 full text</source>
+        <translation>GPL-3.0 全文</translation>
+    </message>
+    <message>
+        <source>Apache-2.0 full text</source>
+        <translation>Apache-2.0 全文</translation>
+    </message>
+    <message>
+        <source>Third-party licences</source>
+        <translation>第三方元件授權</translation>
+    </message>
+    <message>
+        <source>Only the Windows installer ships this file; when running from source, see LICENSING.md.</source>
+        <translation>只有 Windows 安裝版附有這個檔案；從原始碼執行時請看 LICENSING.md。</translation>
+    </message>
+    <message>
+        <source>{text} ({reason})</source>
+        <translation>{text}（{reason}）</translation>
+    </message>
+    <message>
+        <source>Check for a new version now; the result is shown as a tray notification.</source>
+        <translation>立刻檢查有沒有新版本；結果會以系統匣通知顯示。</translation>
+    </message>
+    <message>
+        <source>Attach this information when reporting a problem. Secrets such as the API key only show whether they are set and their length, never their content; only the environment variables the program reads are listed.</source>
+        <translation>問題回報時可以附上這些資訊。API key 之類的機密只顯示有沒有設定與長度，不會顯示內容；環境變數只列出程式會讀的那幾個。</translation>
+    </message>
+    <message>
+        <source>Copy diagnostics</source>
+        <translation>複製診斷資訊</translation>
+    </message>
+    <message>
+        <source>Open log folder</source>
+        <translation>開啟 log 資料夾</translation>
+    </message>
+</context>
+<context>
+    <name>config:correction_popup.hotkey</name>
+    <message>
+        <source>Hotkey</source>
+        <translation>快捷鍵</translation>
+    </message>
+    <message>
+        <source>The key combination that opens and closes the correction popup from anywhere. Press Record and then the keys: Ctrl, Alt, Shift or Win with one letter, digit or F1-F24, such as Win+Q or Ctrl+Alt+Q. If another program already holds it, Ctrl+Alt+Q is used and the message below says why.</source>
+        <translation>在任何地方開啟和關閉修正視窗的組合鍵。按「錄製」再按下按鍵：Ctrl、Alt、Shift 或 Win 加上一個字母、數字或 F1～F24，例如 Win+Q 或 Ctrl+Alt+Q。如果已被其他程式佔用，會改用 Ctrl+Alt+Q，並在下方說明原因。</translation>
+    </message>
+</context>
+<context>
+    <name>config:misc.hide_status_window</name>
+    <message>
+        <source>Hide status window</source>
+        <translation>隱藏狀態視窗</translation>
+    </message>
+    <message>
+        <source>Do not show the small window that says Recording / Transcribing. The tray icon still changes with the state.</source>
+        <translation>不顯示寫著「錄音中」／「轉寫中」的小視窗。系統匣圖示仍會跟著狀態改變。</translation>
+    </message>
+</context>
+<context>
+    <name>config:misc.log_dir</name>
+    <message>
+        <source>Log folder</source>
+        <translation>記錄資料夾</translation>
+    </message>
+    <message>
+        <source>Where whisper-server&apos;s log and the updater&apos;s logs are written; &apos;Open log folder&apos; in the tray opens it. Empty: the default folder shown. Takes effect after the program restarts (saving the settings restarts it).</source>
+        <translation>whisper-server 和更新程式的記錄寫在這裡；系統匣的「開啟記錄資料夾」會開啟它。空白：顯示的預設資料夾。程式重新啟動後生效（儲存設定會重新啟動程式）。</translation>
+    </message>
+</context>
+<context>
+    <name>config:misc.noise_on_completion</name>
+    <message>
+        <source>Noise on completion</source>
+        <translation>完成時提示音</translation>
+    </message>
+    <message>
+        <source>Play a short beep once the text has been typed.</source>
+        <translation>文字打完後播放一聲短短的嗶聲。</translation>
+    </message>
+</context>
+<context>
+    <name>config:misc.print_to_terminal</name>
+    <message>
+        <source>Print to terminal</source>
+        <translation>輸出到終端機</translation>
+    </message>
+    <message>
+        <source>Write what the program does and every transcription to its console output.</source>
+        <translation>把程式的動作和每次的轉寫結果寫到主控台輸出。</translation>
+    </message>
+</context>
+<context>
+    <name>config:misc.recording_indicator</name>
+    <message>
+        <source>Recording indicator</source>
+        <translation>錄音指示標籤</translation>
+    </message>
+    <message>
+        <source>While recording, show a small REC label at the top centre of the screen. Mouse and keyboard pass through it, so it never takes the focus, not even with focus-follows-mouse.</source>
+        <translation>錄音時在螢幕上方中央顯示一個小小的 REC 標籤。滑鼠和鍵盤會穿過它，所以它永遠不會搶走焦點，即使是焦點跟隨滑鼠的視窗管理員也一樣。</translation>
+    </message>
+</context>
+<context>
+    <name>config:misc.recordings_dir</name>
+    <message>
+        <source>Recordings folder</source>
+        <translation>錄音資料夾</translation>
+    </message>
+    <message>
+        <source>Where saved recordings, index.tsv and the correction files go. Empty: the default folder shown. Recordings already saved stay in the old folder; move them yourself if you want them in the new one. The environment variable WHISPER_RECORDINGS_DIR, when set, takes precedence over this setting.</source>
+        <translation>存放錄音、index.tsv 和修正檔的地方。空白：顯示的預設資料夾。已經存下的錄音會留在舊資料夾，想放到新資料夾請自己搬。設定了環境變數 WHISPER_RECORDINGS_DIR 時，以它為準。</translation>
+    </message>
+</context>
+<context>
+    <name>config:misc.save_recordings</name>
+    <message>
+        <source>Save recordings</source>
+        <translation>保留錄音數</translation>
+    </message>
+    <message>
+        <source>Keep this many of the latest recordings as WAV files in the recordings folder, listed with their text and timing in index.tsv, so a wrong or slow result can be played and transcribed again. 0 keeps none.</source>
+        <translation>把最近這麼多段錄音存成 WAV 檔放在錄音資料夾，並在 index.tsv 列出文字和時間，方便重新播放、重新轉寫有錯或很慢的結果。0 表示不保留。</translation>
+    </message>
+</context>
+<context>
+    <name>config:misc.ui_language</name>
+    <message>
+        <source>Interface language</source>
+        <translation>介面語言</translation>
+    </message>
+    <message>
+        <source>The language of the program&apos;s windows, menus and notifications. auto follows the system&apos;s display language: Traditional Chinese (Taiwan, Hong Kong) gives zh_TW, anything else English. Takes effect when the settings are saved (the program restarts).</source>
+        <translation>程式的視窗、選單和通知使用的語言。auto 跟著系統的顯示語言：繁體中文（台灣、香港）用 zh_TW，其他語言用英文。儲存設定後生效（程式會重新啟動）。</translation>
+    </message>
+</context>
+<context>
+    <name>config:model_options.api.api_key</name>
+    <message>
+        <source>API key</source>
+        <translation>API 金鑰</translation>
+    </message>
+    <message>
+        <source>The key the API asks for. Saving stores it in the .env file as OPENAI_API_KEY, not in the configuration file. A server of your own may not need one.</source>
+        <translation>API 要求的金鑰。儲存時會以 OPENAI_API_KEY 存在 .env 檔，不會寫進設定檔。你自己的伺服器可能不需要。</translation>
+    </message>
+</context>
+<context>
+    <name>config:model_options.api.base_url</name>
+    <message>
+        <source>Base URL</source>
+        <translation>API 網址</translation>
+    </message>
+    <message>
+        <source>Address of an OpenAI-compatible transcription API. Keep OpenAI&apos;s address, or point it at a server of your own (for example on your network).</source>
+        <translation>OpenAI 相容轉寫 API 的位址。保留 OpenAI 的位址，或指向你自己的伺服器（例如在內部網路上）。</translation>
+    </message>
+</context>
+<context>
+    <name>config:model_options.api.model</name>
+    <message>
+        <source>Model</source>
+        <translation>模型</translation>
+    </message>
+    <message>
+        <source>The model name sent with each request. Pick one of OpenAI&apos;s names, or type the name your own server expects.</source>
+        <translation>每次請求附上的模型名稱。選一個 OpenAI 的名稱，或輸入你自己伺服器要的名稱。</translation>
+    </message>
+</context>
+<context>
+    <name>config:model_options.common.hotwords</name>
+    <message>
+        <source>Hotwords</source>
+        <translation>熱詞</translation>
+    </message>
+    <message>
+        <source>Words the model tends to mis-hear, given to it again for every 30-second window. Unlike the initial prompt, this list is never pushed out by text already transcribed. If the list is longer than the prompt can hold, the words at the start are kept, so put the important ones first. The local model always uses them; in API mode they are sent to any server except api.openai.com, whose API has no such field and does not receive them.</source>
+        <translation>模型容易聽錯的詞，每個 30 秒的片段都會重新提供給它。和初始提示詞不同，這份清單不會被已轉寫的文字擠掉。清單比提示詞容量長時，保留的是開頭的詞，所以重要的放前面。本機模型一律會用；API 模式下會送給 api.openai.com 以外的伺服器（OpenAI 的 API 沒有這個欄位，不會收到）。</translation>
+    </message>
+</context>
+<context>
+    <name>config:model_options.common.initial_prompt</name>
+    <message>
+        <source>Initial prompt</source>
+        <translation>初始提示詞</translation>
+    </message>
+    <message>
+        <source>Text placed in front of every recording as if it had just been said, to steer spelling, punctuation and style. OpenAI explains how the model uses it: https://platform.openai.com/docs/guides/speech-to-text/prompting</source>
+        <translation>放在每段錄音前面、當作剛剛說過的文字，用來引導拼寫、標點和風格。OpenAI 對模型怎麼使用它的說明：https://platform.openai.com/docs/guides/speech-to-text/prompting</translation>
+    </message>
+</context>
+<context>
+    <name>config:model_options.common.language</name>
+    <message>
+        <source>Language</source>
+        <translation>語言</translation>
+    </message>
+    <message>
+        <source>What the speech is in, as Whisper names languages (the ISO-639-1 code is stored). Auto-detect leaves the choice to Whisper for every recording. There is no separate Traditional Chinese entry: choose 中文（zh）; the zh-TW model and the OpenCC conversion on the Post processing tab then produce Traditional characters.</source>
+        <translation>說話的語言，用 Whisper 的語言名稱（存的是 ISO-639-1 代碼）。「自動偵測」讓 Whisper 每段錄音自己判斷。沒有另外的繁體中文選項：請選 中文（zh），zh-TW 模型和「後處理」分頁的 OpenCC 轉換會產生繁體字。</translation>
+    </message>
+</context>
+<context>
+    <name>config:model_options.common.temperature</name>
+    <message>
+        <source>Temperature</source>
+        <translation>取樣溫度</translation>
+    </message>
+    <message>
+        <source>Sampling temperature of the decoder. 0 always picks the most likely text; higher values allow less likely wording. The local model starts here and only raises it for a segment it could not decode cleanly.</source>
+        <translation>解碼器的取樣溫度。0 一律選最可能的文字；數值越高，越容許比較不可能的用字。本機模型從這個值開始，只有某段無法順利解碼時才會調高。</translation>
+    </message>
+</context>
+<context>
+    <name>config:model_options.local.backend</name>
+    <message>
+        <source>Backend</source>
+        <translation>後端</translation>
+    </message>
+    <message>
+        <source>The engine that runs the local model. ctranslate2 is faster-whisper inside this program (NVIDIA CUDA or the processor) and uses the settings above. whispercpp starts a whisper.cpp whisper-server that keeps the model loaded and can use any graphics card its build supports, such as Vulkan on AMD; it is set up in the whispercpp settings, and of the settings above only VAD filter applies to it.</source>
+        <translation>執行本機模型的引擎。ctranslate2 是在本程式內執行的 faster-whisper（NVIDIA CUDA 或處理器），使用上面的設定。whispercpp 啟動 whisper.cpp 的 whisper-server，讓模型保持載入，可以使用它的版本支援的任何顯示卡（例如 AMD 上的 Vulkan）；它在 whispercpp 的設定裡設定，上面的設定只有「VAD 過濾」對它有作用。</translation>
+    </message>
+</context>
+<context>
+    <name>config:model_options.local.compute_type</name>
+    <message>
+        <source>Compute type</source>
+        <translation>運算精度</translation>
+    </message>
+    <message>
+        <source>Number format faster-whisper computes in. Smaller formats (float16, int8) use less memory and are faster, at a small cost in accuracy; default lets CTranslate2 choose for the device.</source>
+        <translation>faster-whisper 運算用的數字格式。較小的格式（float16、int8）用較少記憶體、較快，準確度略低；default 讓 CTranslate2 依裝置決定。</translation>
+    </message>
+</context>
+<context>
+    <name>config:model_options.local.condition_on_previous_text</name>
+    <message>
+        <source>Condition on previous text</source>
+        <translation>參考前文</translation>
+    </message>
+    <message>
+        <source>Within one recording, give the text of each 30-second window to the next one as context. Helps long dictations stay consistent; off stops a mistake from repeating into the following windows.</source>
+        <translation>同一段錄音中，把每個 30 秒片段的文字當作下一段的上下文。長的口述比較一致；關閉可避免一個錯誤延續到後面的片段。</translation>
+    </message>
+</context>
+<context>
+    <name>config:model_options.local.device</name>
+    <message>
+        <source>Device</source>
+        <translation>運算裝置</translation>
+    </message>
+    <message>
+        <source>Where faster-whisper runs: cuda on an NVIDIA graphics card, cpu on the processor, auto to use the card when one is usable.</source>
+        <translation>faster-whisper 在哪裡執行：cuda 用 NVIDIA 顯示卡，cpu 用處理器，auto 在顯示卡可用時就用顯示卡。</translation>
+    </message>
+</context>
+<context>
+    <name>config:model_options.local.model</name>
+    <message>
+        <source>Model</source>
+        <translation>模型</translation>
+    </message>
+    <message>
+        <source>Which Whisper size faster-whisper downloads and runs when Model path is empty. Bigger sizes recognise more accurately and take longer; the .en sizes know only English.</source>
+        <translation>「模型路徑」空白時，faster-whisper 下載並執行的 Whisper 大小。越大的辨識越準、也越慢；.en 的只懂英文。</translation>
+    </message>
+</context>
+<context>
+    <name>config:model_options.local.model_path</name>
+    <message>
+        <source>Model path</source>
+        <translation>模型路徑</translation>
+    </message>
+    <message>
+        <source>A faster-whisper (CTranslate2) model on this computer. Empty: the size chosen in Model is downloaded and used.</source>
+        <translation>這台電腦上的 faster-whisper（CTranslate2）模型。空白：下載並使用「模型」選的大小。</translation>
+    </message>
+</context>
+<context>
+    <name>config:model_options.local.vad_filter</name>
+    <message>
+        <source>VAD filter</source>
+        <translation>VAD 過濾</translation>
+    </message>
+    <message>
+        <source>Cut out the parts of a recording in which nobody speaks, with a voice activity detector, before transcribing. Long pauses then cannot make the model invent text. With whispercpp it also needs VAD model path.</source>
+        <translation>轉寫前用語音活動偵測（VAD）剪掉錄音中沒人說話的部分，長時間的停頓就不會讓模型編出文字。用 whispercpp 時還需要「VAD 模型路徑」。</translation>
+    </message>
+</context>
+<context>
+    <name>config:model_options.local.without_timestamps</name>
+    <message>
+        <source>Without timestamps</source>
+        <translation>不使用時間戳記</translation>
+    </message>
+    <message>
+        <source>Decode with no timestamp tokens. Turn on for a fine-tuned model that was trained only without them; otherwise it may split one character&apos;s bytes between segments and print U+FFFD (�).</source>
+        <translation>解碼時不產生時間戳記 token。只用沒有時間戳記的資料訓練的微調模型請打開；否則它可能把一個字的位元組拆到兩段之間，印出 U+FFFD（�）。</translation>
+    </message>
+</context>
+<context>
+    <name>config:model_options.use_api</name>
+    <message>
+        <source>Use API</source>
+        <translation>使用 API</translation>
+    </message>
+    <message>
+        <source>On: recordings are sent to a transcription API (OpenAI API or a compatible server). Off: a Whisper model runs on this computer.</source>
+        <translation>開啟：錄音送到轉寫 API（OpenAI API 或相容的伺服器）。關閉：在這台電腦上執行 Whisper 模型。</translation>
+    </message>
+</context>
+<context>
+    <name>config:model_options.whispercpp.extra_args</name>
+    <message>
+        <source>Extra args</source>
+        <translation>額外參數</translation>
+    </message>
+    <message>
+        <source>More whisper-server options, written as on a command line (&apos;-dev 1&apos; picks the second GPU). Only options read when the server starts belong here; the program sets the decoding options of each request itself.</source>
+        <translation>更多 whisper-server 選項，照命令列的寫法（「-dev 1」選第二張 GPU）。只放伺服器啟動時讀取的選項；每次請求的解碼選項由本程式自己設定。</translation>
+    </message>
+</context>
+<context>
+    <name>config:model_options.whispercpp.flash_attn</name>
+    <message>
+        <source>Flash attention</source>
+        <translation>Flash attention</translation>
+    </message>
+    <message>
+        <source>whisper-server&apos;s flash attention. auto switches it off on Intel graphics, where it was slower and went with vk::DeviceLostError crashes on Iris Xe, and keeps the server&apos;s default (on) on other cards. on passes -fa, off passes -nfa. Saving the settings restarts the server, which applies it.</source>
+        <translation>whisper-server 的 flash attention。auto 在 Intel 顯示晶片上關閉它（在 Iris Xe 上較慢，還伴隨 vk::DeviceLostError 當機），其他顯示卡維持伺服器的預設（開啟）。on 傳 -fa，off 傳 -nfa。儲存設定會重新啟動伺服器，以套用這個設定。</translation>
+    </message>
+</context>
+<context>
+    <name>config:model_options.whispercpp.model_path</name>
+    <message>
+        <source>Model path</source>
+        <translation>模型路徑</translation>
+    </message>
+    <message>
+        <source>The ggml model file whisper-server loads (such as ggml-breeze-turbo-r32-q8_0.bin).</source>
+        <translation>whisper-server 載入的 ggml 模型檔（例如 ggml-breeze-turbo-r32-q8_0.bin）。</translation>
+    </message>
+</context>
+<context>
+    <name>config:model_options.whispercpp.server_path</name>
+    <message>
+        <source>Server path</source>
+        <translation>whisper-server 路徑</translation>
+    </message>
+    <message>
+        <source>The whisper-server program of whisper.cpp (whisper-server.exe on Windows). The program starts it on 127.0.0.1 at a free port, keeps it running with the model loaded, and stops it on exit.</source>
+        <translation>whisper.cpp 的 whisper-server 程式（Windows 上是 whisper-server.exe）。本程式在 127.0.0.1 的空閒連接埠啟動它，讓它載著模型持續執行，結束時停止它。</translation>
+    </message>
+</context>
+<context>
+    <name>config:model_options.whispercpp.suppress_nst</name>
+    <message>
+        <source>Suppress NST</source>
+        <translation>抑制非語音標記</translation>
+    </message>
+    <message>
+        <source>Stop the model from writing non-speech tokens (NST) such as sound descriptions (whisper-cli -sns). Measured on the q8_0 model with VAD: 0.32 percentage points lower character error rate; no change on f16 or q5_0.</source>
+        <translation>不讓模型寫出聲音描述之類的非語音 token（NST）（whisper-cli -sns）。在 q8_0 模型加 VAD 上實測：字元錯誤率降低 0.32 個百分點；f16 和 q5_0 沒有差別。</translation>
+    </message>
+</context>
+<context>
+    <name>config:model_options.whispercpp.threads</name>
+    <message>
+        <source>Threads</source>
+        <translation>執行緒數</translation>
+    </message>
+    <message>
+        <source>How many processor threads whisper-server uses (-t). While Use GPU is on, the model itself runs on the graphics card and these threads do the work that stays on the processor: the voice activity detector (always on the processor in whisper.cpp v1.9.6) and preparing the audio (mel spectrogram). With Use GPU off they run the whole model.</source>
+        <translation>whisper-server 使用的處理器執行緒數（-t）。「使用 GPU」開啟時，模型本身在顯示卡上執行，這些執行緒負責留在處理器上的工作：語音活動偵測（whisper.cpp v1.9.6 一律在處理器上）和音訊前處理（mel 頻譜）。「使用 GPU」關閉時，整個模型都由它們執行。</translation>
+    </message>
+</context>
+<context>
+    <name>config:model_options.whispercpp.use_gpu</name>
+    <message>
+        <source>Use GPU</source>
+        <translation>使用 GPU</translation>
+    </message>
+    <message>
+        <source>Run on the graphics API whisper-server was built for (CUDA, Vulkan, Metal). Off: everything runs on the processor (-ng).</source>
+        <translation>在 whisper-server 編譯時支援的圖形 API（CUDA、Vulkan、Metal）上執行。關閉：全部在處理器上執行（-ng）。</translation>
+    </message>
+</context>
+<context>
+    <name>config:model_options.whispercpp.vad_model_path</name>
+    <message>
+        <source>VAD model path</source>
+        <translation>VAD 模型路徑</translation>
+    </message>
+    <message>
+        <source>The ggml Silero voice activity model (ggml-silero-v6.2.0.bin). Used only while VAD filter is on, with the same thresholds faster-whisper uses: speech kept from 0 ms, a pause counts from 2000 ms, 400 ms of padding.</source>
+        <translation>ggml 格式的 Silero 語音活動模型（ggml-silero-v6.2.0.bin）。只在「VAD 過濾」開啟時使用，門檻和 faster-whisper 相同：語音從 0 ms 起保留、停頓從 2000 ms 起算、前後各留 400 ms。</translation>
+    </message>
+</context>
+<context>
+    <name>config:post_processing.add_trailing_space</name>
+    <message>
+        <source>Add trailing space</source>
+        <translation>結尾加空格</translation>
+    </message>
+    <message>
+        <source>End the text with a space, so the next dictation does not stick to it.</source>
+        <translation>在文字最後加一個空格，下一次口述才不會黏在一起。</translation>
+    </message>
+</context>
+<context>
+    <name>config:post_processing.cjk_latin_spacing</name>
+    <message>
+        <source>CJK–Latin spacing</source>
+        <translation>中英文之間加空格</translation>
+    </message>
+    <message>
+        <source>Put one space between Chinese or Japanese characters and Latin letters or digits (固定式IP becomes 固定式 IP, 第3輪 becomes 第 3 輪), and remove spaces next to full-width punctuation (IP ， becomes IP，).</source>
+        <translation>在中文或日文字與英文字母或數字之間加一個空格（固定式IP 變成 固定式 IP、第3輪 變成 第 3 輪），並移除全形標點旁的空格（IP ， 變成 IP，）。</translation>
+    </message>
+</context>
+<context>
+    <name>config:post_processing.collapse_punctuation</name>
+    <message>
+        <source>Collapse punctuation</source>
+        <translation>合併連續標點</translation>
+    </message>
+    <message>
+        <source>Where several punctuation marks follow each other (，，  ：：  ：！), keep only the last one. Ellipses (…… and ...) stay. For models that repeat marks.</source>
+        <translation>好幾個標點符號連在一起時（，，  ：：  ：！），只保留最後一個。刪節號（…… 和 ...）不變。給會重複標點的模型用。</translation>
+    </message>
+</context>
+<context>
+    <name>config:post_processing.exclamation_to_period</name>
+    <message>
+        <source>Exclamation to period</source>
+        <translation>驚嘆號改句號</translation>
+    </message>
+    <message>
+        <source>Turn every ！ into 。 and every ! into . — for models that add exclamation marks nobody said. Exclamation marks that were meant are changed too.</source>
+        <translation>把每個 ！ 換成 。、每個 ! 換成 . ——給會加上沒人說過的驚嘆號的模型用。真的要的驚嘆號也會被換掉。</translation>
+    </message>
+</context>
+<context>
+    <name>config:post_processing.input_method</name>
+    <message>
+        <source>Input method</source>
+        <translation>輸入方式</translation>
+    </message>
+    <message>
+        <source>How the text gets into the other application. pynput types it key by key; ydotool and dotool (Linux) type it through the kernel and also work under Wayland; clipboard pastes it in one go.</source>
+        <translation>文字怎麼進到另一個程式。pynput 逐鍵打字；ydotool 和 dotool（Linux）透過核心打字，在 Wayland 下也能用；clipboard 一次貼上。</translation>
+    </message>
+</context>
+<context>
+    <name>config:post_processing.opencc_config</name>
+    <message>
+        <source>OpenCC config</source>
+        <translation>OpenCC 轉換</translation>
+    </message>
+    <message>
+        <source>Convert the text between Simplified and Traditional Chinese with OpenCC. s2twp: to Traditional with Taiwan wording (程序 becomes 程式); s2tw: characters only; tw2sp / tw2s: the other way round; off: no conversion.</source>
+        <translation>用 OpenCC 在簡體和繁體中文之間轉換。s2twp：轉成繁體並換成台灣用語（程序 變成 程式）；s2tw：只轉字；tw2sp / tw2s：反方向；off：不轉換。</translation>
+    </message>
+</context>
+<context>
+    <name>config:post_processing.opencc_keep</name>
+    <message>
+        <source>OpenCC keep</source>
+        <translation>OpenCC 保留詞</translation>
+    </message>
+    <message>
+        <source>Words OpenCC must not change, written in Traditional characters, for example 文件 and 參數, which s2twp would turn into 檔案 and 引數. Both the word and its Simplified spelling are protected, whichever script the model writes.</source>
+        <translation>OpenCC 不能改的詞，用繁體字寫，例如 文件 和 參數（s2twp 會把它們換成 檔案 和 引數）。不論模型寫出的是哪種字體，這個詞和它的簡體寫法都會受到保護。</translation>
+    </message>
+</context>
+<context>
+    <name>config:post_processing.remove_capitalization</name>
+    <message>
+        <source>Remove capitalization</source>
+        <translation>全部轉小寫</translation>
+    </message>
+    <message>
+        <source>Write the whole text in lower case.</source>
+        <translation>把整段文字轉成小寫。</translation>
+    </message>
+</context>
+<context>
+    <name>config:post_processing.remove_trailing_period</name>
+    <message>
+        <source>Remove trailing period</source>
+        <translation>移除結尾句號</translation>
+    </message>
+    <message>
+        <source>Drop the full stop at the very end of the text, if there is one.</source>
+        <translation>如果文字最後是句號，就把它拿掉。</translation>
+    </message>
+</context>
+<context>
+    <name>config:post_processing.replacements</name>
+    <message>
+        <source>Replacements</source>
+        <translation>固定替換</translation>
+    </message>
+    <message>
+        <source>Fixed corrections for words the model gets wrong the same way every time: each rule replaces the wrong form (left) with the right one. Add only forms you have actually seen in the log; a guessed rule also changes text that was right. Latin patterns match whole words, case and spacing exactly; with Loose ~ (written &apos;~cloud code=&gt;Claude Code&apos;) case is ignored and a space may be missing or doubled. The right side is inserted as written. All rules: docs/replacements-dsl.md.</source>
+        <translation>修正模型每次都以同樣方式聽錯的詞：每條規則把錯的寫法（左）換成正確的寫法。只加你在記錄裡真的看過的寫法；用猜的規則也會改到原本正確的文字。英數字的規則比對整個詞，大小寫和空格都要完全相同；打開「寬鬆 ~」（寫成「~cloud code=&gt;Claude Code」）則不分大小寫，空格少一個或多一個也可以。右邊照寫的插入。完整規則：docs/replacements-dsl.md。</translation>
+    </message>
+</context>
+<context>
+    <name>config:post_processing.writing_key_press_delay</name>
+    <message>
+        <source>Writing key press delay</source>
+        <translation>打字按鍵間隔</translation>
+    </message>
+    <message>
+        <source>Pause between two simulated key presses while the text is typed. Raise it if an application drops or reorders characters.</source>
+        <translation>逐鍵輸入文字時，兩次模擬按鍵之間的間隔。若某個程式漏字或字的順序錯亂，請調高。</translation>
+    </message>
+</context>
+<context>
+    <name>config:recording_options.activation_key</name>
+    <message>
+        <source>Activation key</source>
+        <translation>錄音快捷鍵</translation>
+    </message>
+    <message>
+        <source>The key or key combination that starts a recording, and in some recording modes also ends it. Press Record and then the keys. Several are allowed, for example a foot pedal&apos;s F13 next to Ctrl+Shift+Space; any of them works.</source>
+        <translation>開始錄音的按鍵或組合鍵，在某些錄音模式也用來結束錄音。按「錄製」再按下按鍵。可以設定好幾組，例如腳踏板的 F13 加上 Ctrl+Shift+Space，任何一組都有效。</translation>
+    </message>
+</context>
+<context>
+    <name>config:recording_options.input_backend</name>
+    <message>
+        <source>Input backend</source>
+        <translation>鍵盤監聽方式</translation>
+    </message>
+    <message>
+        <source>How the program sees key presses. evdev reads the keyboard devices directly and works under Wayland too (the user needs read access to /dev/input); pynput goes through the X server. auto takes evdev when it can and pynput otherwise.</source>
+        <translation>程式怎麼偵測按鍵。evdev 直接讀取鍵盤裝置，在 Wayland 下也能用（使用者需要 /dev/input 的讀取權限）；pynput 透過 X server。auto 能用 evdev 時就用 evdev，否則用 pynput。</translation>
+    </message>
+</context>
+<context>
+    <name>config:recording_options.min_duration</name>
+    <message>
+        <source>Min duration</source>
+        <translation>最短錄音長度</translation>
+    </message>
+    <message>
+        <source>Recordings shorter than this are thrown away instead of being transcribed, so an accidental tap of the key types nothing.</source>
+        <translation>比這個短的錄音直接丟掉、不轉寫，所以不小心碰到快捷鍵不會打出任何字。</translation>
+    </message>
+</context>
+<context>
+    <name>config:recording_options.recording_mode</name>
+    <message>
+        <source>Recording mode</source>
+        <translation>錄音模式</translation>
+    </message>
+    <message>
+        <source>When a recording ends. continuous: at a pause in speech, after which a new recording starts by itself until the key is pressed again. voice_activity_detection: at a pause in speech. press_to_toggle: when the key is pressed a second time. hold_to_record: when the key is let go.</source>
+        <translation>錄音什麼時候結束。continuous：說話停頓時，之後自動開始新的錄音，直到再按一次快捷鍵。voice_activity_detection：說話停頓時。press_to_toggle：再按一次快捷鍵時。hold_to_record：放開快捷鍵時。</translation>
+    </message>
+</context>
+<context>
+    <name>config:recording_options.silence_duration</name>
+    <message>
+        <source>Silence duration</source>
+        <translation>停頓長度</translation>
+    </message>
+    <message>
+        <source>How long a pause in speech has to last before the recording ends.</source>
+        <translation>說話停頓多久之後結束錄音。</translation>
+    </message>
+</context>
+<context>
+    <name>config:recording_options.sound_device</name>
+    <message>
+        <source>Sound device</source>
+        <translation>錄音裝置</translation>
+    </message>
+    <message>
+        <source>The microphone to record from; System default uses whatever the system&apos;s default input is at the moment. The name of the device is stored, so it is still found after USB devices come and go; a number stored by an older release is accepted too. If the device is missing when a recording starts, the system default is used.</source>
+        <translation>從哪個麥克風錄音；「系統預設」使用當下系統預設的輸入裝置。存的是裝置名稱，USB 裝置插拔後仍找得到；舊版存的編號也接受。開始錄音時找不到該裝置，就改用系統預設。</translation>
+    </message>
+</context>
+<context>
+    <name>config:tabs</name>
+    <message>
+        <source>Model options</source>
+        <translation>模型</translation>
+    </message>
+    <message>
+        <source>Recording options</source>
+        <translation>錄音</translation>
+    </message>
+    <message>
+        <source>Post processing</source>
+        <translation>後處理</translation>
+    </message>
+    <message>
+        <source>Misc</source>
+        <translation>其他</translation>
+    </message>
+    <message>
+        <source>Correction popup</source>
+        <translation>修正視窗</translation>
+    </message>
+    <message>
+        <source>Updates</source>
+        <translation>更新</translation>
+    </message>
+</context>
+<context>
+    <name>config:updates.auto_check</name>
+    <message>
+        <source>Auto check</source>
+        <translation>自動檢查更新</translation>
+    </message>
+    <message>
+        <source>Look for a new version soon after start and then once a day. A new version is only announced (a notification and a tray menu item); nothing is downloaded until you choose it and confirm. The tray item &apos;Check for updates&apos; checks at any time.</source>
+        <translation>啟動後不久檢查一次有沒有新版本，之後每天一次。有新版本時只會通知（一則通知和一個系統匣選單項目）；要等你選擇並確認後才會下載。系統匣的「檢查更新」隨時可以檢查。</translation>
+    </message>
+</context>
+<context>
+    <name>config:updates.channel</name>
+    <message>
+        <source>Channel</source>
+        <translation>更新管道</translation>
+    </message>
+    <message>
+        <source>stable offers released versions only; beta also offers release candidates (-rc.N, e.g. 0.2.0-rc.1), and still the release that follows them. Takes effect when the settings are saved (the program restarts).</source>
+        <translation>stable 只提供正式版本；beta 也提供候選版本（-rc.N，例如 0.2.0-rc.1），以及它們之後的正式版本。儲存設定後生效（程式會重新啟動）。</translation>
+    </message>
+</context>
+<context>
+    <name>config_models</name>
+    <message>
+        <source>OpenCC conversion only affects Chinese: it applies when Language is Chinese (zh), Cantonese (yue) or auto-detect.</source>
+        <translation>OpenCC 繁簡轉換只對中文有作用：語言為中文（zh）、粵語（yue）或自動偵測時才會套用。</translation>
+    </message>
+    <message>
+        <source>Only affects Han characters: it applies when Language is Chinese (zh), Cantonese (yue), Japanese (ja) or auto-detect.</source>
+        <translation>只對漢字有作用：語言為中文（zh）、粵語（yue）、日本語（ja）或自動偵測時才會套用。</translation>
+    </message>
+    <message>
+        <source>Only has an effect with the API (Use API on).</source>
+        <translation>只在使用 API 時有作用（「使用 API」開啟）。</translation>
+    </message>
+    <message>
+        <source>Only has an effect with the local model (Use API off).</source>
+        <translation>只在使用本機模型時有作用（「使用 API」關閉）。</translation>
+    </message>
+    <message>
+        <source>Only has an effect when Backend is whispercpp.</source>
+        <translation>只在「後端」為 whispercpp 時有作用。</translation>
+    </message>
+    <message>
+        <source>Only has an effect when Backend is ctranslate2.</source>
+        <translation>只在「後端」為 ctranslate2 時有作用。</translation>
+    </message>
+    <message>
+        <source>Only has an effect in the recording modes that detect pauses: it applies when Recording mode is continuous or voice_activity_detection.</source>
+        <translation>只在偵測停頓的錄音模式有作用：「錄音模式」為 continuous 或 voice_activity_detection 時才會套用。</translation>
+    </message>
+    <message>
+        <source>Only has an effect when the text is typed key by key: with Input method clipboard the text is pasted in one go.</source>
+        <translation>只在逐鍵輸入時有作用：「輸入方式」為 clipboard 時文字是一次貼上的。</translation>
+    </message>
+    <message>
+        <source>Only has an effect while VAD filter (Local) is on.</source>
+        <translation>只在打開「VAD 過濾」時有作用。</translation>
+    </message>
+    <message>
+        <source>Flash attention only has an effect on the GPU: turn Use GPU on first.</source>
+        <translation>Flash attention 只在 GPU 上執行時有作用：請先打開「使用 GPU」。</translation>
+    </message>
+    <message>
+        <source>Enter an address, e.g. https://api.openai.com/v1</source>
+        <translation>請輸入網址，例如 https://api.openai.com/v1</translation>
+    </message>
+    <message>
+        <source>The address must start with http:// or https://, e.g. https://api.openai.com/v1</source>
+        <translation>網址要以 http:// 或 https:// 開頭，例如 https://api.openai.com/v1</translation>
+    </message>
+    <message>
+        <source>Not an available option: {value}; choose one from the list</source>
+        <translation>不是可用的選項：{value}，請改選清單中的一項</translation>
+    </message>
+    <message>
+        <source>At least one hotkey is needed; press &quot;Record&quot;</source>
+        <translation>至少需要一組快捷鍵，請按「錄製」</translation>
+    </message>
+    <message>
+        <source>, </source>
+        <comment>list separator</comment>
+        <translation>、</translation>
+    </message>
+    <message>
+        <source>&quot;{item}&quot;: loose matching (~) only works for Latin letters and digits</source>
+        <translation>「{item}」：寬鬆比對（~）只能用於英數字的詞</translation>
+    </message>
+    <message>
+        <source>&quot;{item}&quot;: wrong format; each rule is &quot;wrong =&gt; right&quot;</source>
+        <translation>「{item}」：格式不正確，每條規則是「錯的 =&gt; 正確」</translation>
+    </message>
+    <message>
+        <source>Unknown keys: {keys}</source>
+        <translation>無法辨識的按鍵：{keys}</translation>
+    </message>
+    <message>
+        <source>This key combination is repeated: {chord}</source>
+        <translation>這組按鍵重複了：{chord}</translation>
+    </message>
+    <message>
+        <source>Press &quot;Record&quot; to set a hotkey</source>
+        <translation>請按「錄製」設定快捷鍵</translation>
+    </message>
+    <message>
+        <source>Needs at least one of Ctrl / Alt / Shift / Win plus a letter, a digit or F1-F24 (e.g. Win+Q)</source>
+        <translation>需要 Ctrl / Alt / Shift / Win 其中至少一個，加上一個字母、數字或 F1～F24（例如 Win+Q）</translation>
+    </message>
+    <message>
+        <source>Only the Windows installer (MSI) has the updater; it has no effect when running from source.</source>
+        <translation>只有 Windows 安裝版（MSI）有更新程式，從原始碼執行時沒有作用。</translation>
+    </message>
+    <message>
+        <source>This version has no faster-whisper (CTranslate2); use whispercpp instead.</source>
+        <translation>這個版本沒有 faster-whisper（CTranslate2），請改用 whispercpp。</translation>
+    </message>
+    <message>
+        <source>The ydotool program was not found (install it first and make sure it is on PATH).</source>
+        <translation>找不到 ydotool 程式（請先安裝，並確認它在 PATH 裡）。</translation>
+    </message>
+    <message>
+        <source>The dotool program was not found (install it first and make sure it is on PATH).</source>
+        <translation>找不到 dotool 程式（請先安裝，並確認它在 PATH 裡）。</translation>
+    </message>
+    <message>
+        <source>Only has an effect on {platforms}.</source>
+        <translation>只在 {platforms} 上有作用。</translation>
+    </message>
+    <message>
+        <source>Same as the correction popup hotkey ({popup}): {chord}</source>
+        <translation>和修正視窗的快捷鍵（{popup}）相同：{chord}</translation>
+    </message>
+    <message>
+        <source>Same as the recording hotkey: {chord}</source>
+        <translation>和開始錄音的快捷鍵相同：{chord}</translation>
+    </message>
+    <message>
+        <source>Not set: the size chosen in Model is downloaded</source>
+        <translation>未指定：下載「模型」選的大小</translation>
+    </message>
+    <message>
+        <source>Not set (whispercpp needs this file)</source>
+        <translation>未指定（whispercpp 需要這個檔案）</translation>
+    </message>
+    <message>
+        <source>Not set: no VAD</source>
+        <translation>未指定：不使用 VAD</translation>
+    </message>
+</context>
+<context>
+    <name>correction_paste</name>
+    <message>
+        <source>replaced {count} chars</source>
+        <translation>已取代 {count} 個字元</translation>
+    </message>
+    <message>
+        <source>deleted {count} chars but the paste failed; the corrected text is on the clipboard, press Ctrl+V</source>
+        <translation>已刪除 {count} 個字元，但貼上失敗；修正後的文字在剪貼簿裡，請按 Ctrl+V</translation>
+    </message>
+    <message>
+        <source>replace was not attempted</source>
+        <translation>沒有嘗試取代</translation>
+    </message>
+    <message>
+        <source>nothing was pasted (the paste keystroke failed)</source>
+        <translation>沒有貼上任何文字（貼上的按鍵失敗）</translation>
+    </message>
+    <message>
+        <source>plain paste (reason: {reason})</source>
+        <translation>一般貼上（原因：{reason}）</translation>
+    </message>
+</context>
+<context>
+    <name>correction_popup</name>
+    <message>
+        <source>(not submitted yet)</source>
+        <translation>（尚未送出）</translation>
+    </message>
+    <message>
+        <source>Correct recent dictation</source>
+        <translation>修正最近的口述</translation>
+    </message>
+    <message>
+        <source>Drag to move the window</source>
+        <translation>按住拖曳可以移動視窗</translation>
+    </message>
+    <message>
+        <source>This recording&apos;s audio file was not found</source>
+        <translation>找不到這筆錄音的音檔</translation>
+    </message>
+    <message>
+        <source>This recording&apos;s audio file cannot be read</source>
+        <translation>無法讀取這筆錄音的音檔</translation>
+    </message>
+    <message>
+        <source>Cannot play: no audio output device</source>
+        <translation>無法播放：沒有可用的音訊輸出裝置</translation>
+    </message>
+    <message>
+        <source>Label</source>
+        <translation>標註</translation>
+    </message>
+    <message>
+        <source>Paste the corrected text</source>
+        <translation>貼上修正後的文字</translation>
+    </message>
+    <message>
+        <source>Confirm and replace the last paste</source>
+        <translation>確認，並取代上次貼上的內容</translation>
+    </message>
+    <message>
+        <source>Previous / next in the list</source>
+        <translation>清單中選擇上一筆／下一筆</translation>
+    </message>
+    <message>
+        <source>Previous / next from the text box</source>
+        <translation>文字框中選擇上一筆／下一筆</translation>
+    </message>
+    <message>
+        <source>Close the window</source>
+        <translation>關閉視窗</translation>
+    </message>
+    <message>
+        <source>Open / close this window</source>
+        <translation>開啟／關閉這個視窗</translation>
+    </message>
+    <message>
+        <source>no recent dictation</source>
+        <translation>沒有最近的口述</translation>
+    </message>
+    <message>
+        <source>Play / pause this recording</source>
+        <translation>播放／暫停這筆錄音</translation>
+    </message>
+    <message>
+        <source>Label only: no paste, the window stays open</source>
+        <translation>只標註，不貼上、不關閉</translation>
+    </message>
+</context>
+<context>
+    <name>diagnostics</name>
+    <message>
+        <source>Where settings come from</source>
+        <translation>設定值的來源</translation>
+    </message>
+    <message>
+        <source>Environment variables</source>
+        <translation>環境變數</translation>
+    </message>
+    <message>
+        <source>Paths</source>
+        <translation>路徑</translation>
+    </message>
+    <message>
+        <source>Runtime environment</source>
+        <translation>執行環境</translation>
+    </message>
+    <message>
+        <source>Not set</source>
+        <translation>未設定</translation>
+    </message>
+    <message>
+        <source>Unknown</source>
+        <translation>未知</translation>
+    </message>
+    <message>
+        <source>Default</source>
+        <translation>預設</translation>
+    </message>
+    <message>
+        <source>Environment variable {name}</source>
+        <translation>環境變數 {name}</translation>
+    </message>
+    <message>
+        <source>Config file {key}</source>
+        <translation>設定檔 {key}</translation>
+    </message>
+    <message>
+        <source>Set (length {length})</source>
+        <translation>已設定（長度 {length}）</translation>
+    </message>
+    <message>
+        <source>Recordings folder</source>
+        <translation>錄音資料夾</translation>
+    </message>
+    <message>
+        <source>Log folder</source>
+        <translation>log 資料夾</translation>
+    </message>
+    <message>
+        <source>whisper.cpp GPU index</source>
+        <translation>whisper.cpp GPU 編號</translation>
+    </message>
+    <message>
+        <source>Config file</source>
+        <translation>設定檔</translation>
+    </message>
+    <message>
+        <source>User data</source>
+        <translation>使用者資料</translation>
+    </message>
+    <message>
+        <source>Program resources (bundle)</source>
+        <translation>程式資源（bundle）</translation>
+    </message>
+    <message>
+        <source>Install location</source>
+        <translation>安裝位置</translation>
+    </message>
+    <message>
+        <source>, </source>
+        <comment>list separator</comment>
+        <translation>、</translation>
+    </message>
+    <message>
+        <source>{device} (system default)</source>
+        <translation>{device}（系統預設）</translation>
+    </message>
+    <message>
+        <source>No recording device found</source>
+        <translation>沒有找到錄音裝置</translation>
+    </message>
+    <message>
+        <source>Platform</source>
+        <translation>平台</translation>
+    </message>
+    <message>
+        <source>Detected capabilities</source>
+        <translation>偵測到的功能</translation>
+    </message>
+    <message>
+        <source>(none)</source>
+        <translation>（無）</translation>
+    </message>
+    <message>
+        <source>Recognition</source>
+        <translation>辨識方式</translation>
+    </message>
+    <message>
+        <source>Key listener backend</source>
+        <translation>鍵盤監聽後端</translation>
+    </message>
+    <message>
+        <source>Recording hotkeys</source>
+        <translation>錄音快捷鍵</translation>
+    </message>
+    <message>
+        <source>Correction popup hotkey (registered)</source>
+        <translation>修正視窗快捷鍵（已註冊）</translation>
+    </message>
+    <message>
+        <source>Recording devices</source>
+        <translation>錄音裝置</translation>
+    </message>
+    <message>
+        <source>WhisperWriter diagnostics</source>
+        <translation>WhisperWriter 診斷資訊</translation>
+    </message>
+    <message>
+        <source>{label}: {value} (source: {source})</source>
+        <translation>{label}：{value}（來源：{source}）</translation>
+    </message>
+    <message>
+        <source>{label}: {value}</source>
+        <translation>{label}：{value}</translation>
+    </message>
+</context>
+<context>
+    <name>key_capture</name>
+    <message>
+        <source>Left {key}</source>
+        <translation>左 {key}</translation>
+    </message>
+    <message>
+        <source>Right {key}</source>
+        <translation>右 {key}</translation>
+    </message>
+</context>
+<context>
+    <name>main</name>
+    <message>
+        <source>Open log folder</source>
+        <translation>開啟記錄資料夾</translation>
+    </message>
+    <message>
+        <source>WhisperWriter is still running in the tray; choose Exit in the tray menu to quit</source>
+        <translation>WhisperWriter 仍在系統匣執行，從系統匣選單選「結束」結束</translation>
+    </message>
+    <message>
+        <source>WhisperWriter is running in the tray: press the recording hotkey to dictate. Double-click the tray icon or choose &quot;Settings&quot; to open the window; choose Exit to quit.</source>
+        <translation>WhisperWriter 已在系統匣執行，按錄音快捷鍵就能口述。雙擊系統匣圖示或選「設定」開啟視窗，選「結束」結束。</translation>
+    </message>
+    <message>
+        <source>Settings</source>
+        <translation>設定</translation>
+    </message>
+    <message>
+        <source>Exit</source>
+        <translation>結束</translation>
+    </message>
+    <message>
+        <source>Correct recent dictation…</source>
+        <translation>修正最近的口述…</translation>
+    </message>
+    <message>
+        <source>idle</source>
+        <translation>待命</translation>
+    </message>
+    <message>
+        <source>paused</source>
+        <translation>已暫停</translation>
+    </message>
+    <message>
+        <source>recording</source>
+        <translation>錄音中</translation>
+    </message>
+    <message>
+        <source>transcribing</source>
+        <translation>轉寫中</translation>
+    </message>
+    <message>
+        <source>error</source>
+        <translation>錯誤</translation>
+    </message>
+    <message>
+        <source>Cannot create {path}: {error}</source>
+        <translation>無法建立 {path}：{error}</translation>
+    </message>
+    <message>
+        <source>Cannot open {path}</source>
+        <translation>無法開啟 {path}</translation>
+    </message>
+    <message>
+        <source>The correction popup has no hotkey</source>
+        <translation>修正視窗沒有快捷鍵</translation>
+    </message>
+    <message>
+        <source>No hotkey could be registered; open the correction popup from the tray icon menu.</source>
+        <translation>無法註冊任何快捷鍵，請從系統匣圖示的選單開啟修正視窗。</translation>
+    </message>
+    <message>
+        <source>Correction popup hotkey: {hotkey}</source>
+        <translation>修正視窗快捷鍵：{hotkey}</translation>
+    </message>
+    <message>
+        <source>{explanation}. See why, or make it available, in Settings → Correction popup.</source>
+        <translation>{explanation}。可在「設定 → 修正視窗」查看原因或讓它可以使用。</translation>
+    </message>
+</context>
+<context>
+    <name>rec_indicator</name>
+    <message>
+        <source>Transcribing</source>
+        <translation>轉寫中</translation>
+    </message>
+    <message>
+        <source>Error</source>
+        <translation>錯誤</translation>
+    </message>
+</context>
+<context>
+    <name>semantic_qt</name>
+    <message>
+        <source>Delete</source>
+        <translation>刪除</translation>
+    </message>
+    <message>
+        <source>Add a word, press Enter</source>
+        <translation>新增一個詞，按 Enter 加入</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>加入</translation>
+    </message>
+    <message>
+        <source>Duplicate item</source>
+        <translation>重複的項目</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n item(s)</source>
+        <translation>
+            <numerusform>共 %n 項</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Item {number}: {message}</source>
+        <translation>第 {number} 項：{message}</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>確定</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Default (now: {path})</source>
+        <translation>預設（目前：{path}）</translation>
+    </message>
+    <message>
+        <source>Default</source>
+        <translation>預設</translation>
+    </message>
+    <message>
+        <source>All Files (*)</source>
+        <translation>所有檔案 (*)</translation>
+    </message>
+    <message>
+        <source>Browse…</source>
+        <translation>瀏覽…</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>清除</translation>
+    </message>
+    <message>
+        <source>Choose a folder</source>
+        <translation>選擇資料夾</translation>
+    </message>
+    <message>
+        <source>Choose a file</source>
+        <translation>選擇檔案</translation>
+    </message>
+    <message>
+        <source>Downloaded {done} / {total} MB</source>
+        <translation>已下載 {done} / {total} MB</translation>
+    </message>
+    <message>
+        <source>Downloaded {done} MB</source>
+        <translation>已下載 {done} MB</translation>
+    </message>
+</context>
+<context>
+    <name>settings_widgets</name>
+    <message>
+        <source>Cannot contain a comma (,): commas separate the items</source>
+        <translation>不能包含逗號（,），逗號是項目之間的分隔</translation>
+    </message>
+    <message>
+        <source>Cannot be blank</source>
+        <translation>不能是空白</translation>
+    </message>
+    <message>
+        <source>Missing &quot;=&gt;&quot;: enter the replacement in the &quot;Right&quot; column</source>
+        <translation>缺少「=&gt;」：請在「正確」欄填入要換成的字</translation>
+    </message>
+    <message>
+        <source>The &quot;Wrong&quot; column cannot be blank</source>
+        <translation>「錯的」欄不能是空白</translation>
+    </message>
+    <message>
+        <source>Loose matching (~) only works for Latin letters and digits; turn &quot;Loose&quot; off for Chinese</source>
+        <translation>寬鬆比對（~）只能用於英數字的詞；中文請關掉「寬鬆」</translation>
+    </message>
+    <message>
+        <source>Wrong format: each rule is &quot;wrong =&gt; right&quot;</source>
+        <translation>格式不正確：每條規則是「錯的 =&gt; 正確」</translation>
+    </message>
+    <message>
+        <source>The &quot;Wrong&quot; column cannot contain =&gt;</source>
+        <translation>「錯的」欄不能包含 =&gt;</translation>
+    </message>
+    <message>
+        <source>The &quot;Wrong&quot; column cannot start with ~; turn &quot;Loose&quot; on for loose matching</source>
+        <translation>「錯的」欄不能以 ~ 開頭；要寬鬆比對請打開「寬鬆」</translation>
+    </message>
+    <message>
+        <source>Wrong</source>
+        <translation>錯的</translation>
+    </message>
+    <message>
+        <source>Wrong (e.g. Darker)</source>
+        <translation>錯的（例如 Darker）</translation>
+    </message>
+    <message>
+        <source>Right</source>
+        <translation>正確</translation>
+    </message>
+    <message>
+        <source>Right (e.g. Docker)</source>
+        <translation>正確（例如 Docker）</translation>
+    </message>
+    <message>
+        <source>Loose ~</source>
+        <translation>寬鬆 ~</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n rule(s)</source>
+        <translation>
+            <numerusform>共 %n 條規則</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n word(s)</source>
+        <translation>
+            <numerusform>共 %n 個詞</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Record</source>
+        <translation>錄製</translation>
+    </message>
+    <message>
+        <source>Press the keys… (click again to cancel)</source>
+        <translation>按下按鍵…（再按一下取消）</translation>
+    </message>
+    <message>
+        <source>This key combination is already listed</source>
+        <translation>這組按鍵已經在清單裡</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n hotkey(s)</source>
+        <translation>
+            <numerusform>共 %n 組快捷鍵</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Unknown keys: {keys}</source>
+        <translation>無法辨識的按鍵：{keys}</translation>
+    </message>
+    <message>
+        <source>, </source>
+        <comment>list separator</comment>
+        <translation>、</translation>
+    </message>
+    <message>
+        <source>Windows Explorer holds Win+{letter} by default{purpose}. &quot;Make Win+{letter} available…&quot; adds {letter} to DisabledHotkeys in the registry key {registry} (the letters already there are kept; no administrator rights needed), then reloads Explorer (the Windows desktop and taskbar). This is not a restart: the taskbar and desktop icons disappear for a second or two and come back, other programs are not affected, and only open Explorer folder windows are closed.</source>
+        <translation>Windows 的檔案總管預設佔用 Win+{letter}{purpose}。按下「讓 Win+{letter} 可以使用…」會在登錄檔 {registry} 的 DisabledHotkeys 加入 {letter}（原有的字母會保留，不需要系統管理員權限），再重新載入「檔案總管」（Windows 的桌面和工作列）。這不是重新開機：工作列和桌面圖示會消失一兩秒再出現，其他程式不受影響，只有已開啟的檔案總管資料夾視窗會被關閉。</translation>
+    </message>
+    <message>
+        <source> (it opens Search; use Win+S for Search afterwards)</source>
+        <translation>（開啟搜尋；之後搜尋請改用 Win+S）</translation>
+    </message>
+    <message>
+        <source>Removes {letter} from DisabledHotkeys and reloads Explorer; Win+{letter} goes back to Windows. The correction popup then uses Ctrl+Alt+Q (or the other hotkey you set).</source>
+        <translation>把 {letter} 從 DisabledHotkeys 移除並重新載入檔案總管，Win+{letter} 會還給 Windows。修正視窗會改用 Ctrl+Alt+Q（或你設定的其他快捷鍵）。</translation>
+    </message>
+    <message>
+        <source>Restore</source>
+        <translation>還原</translation>
+    </message>
+    <message>
+        <source>Make Win+{letter} available…</source>
+        <translation>讓 Win+{letter} 可以使用…</translation>
+    </message>
+    <message>
+        <source>Make Win+{letter} available</source>
+        <translation>讓 Win+{letter} 可以使用</translation>
+    </message>
+    <message>
+        <source>Continue?</source>
+        <translation>要繼續嗎？</translation>
+    </message>
+    <message>
+        <source>Continue</source>
+        <translation>繼續</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Could not finish: {error}</source>
+        <translation>無法完成：{error}</translation>
+    </message>
+    <message>
+        <source>Restore Win+{letter}</source>
+        <translation>還原 Win+{letter}</translation>
+    </message>
+    <message>
+        <source>System default (now: {name})</source>
+        <translation>系統預設（目前：{name}）</translation>
+    </message>
+    <message>
+        <source>System default</source>
+        <translation>系統預設</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation>重新整理</translation>
+    </message>
+    <message>
+        <source>List the recording devices connected now again</source>
+        <translation>重新列出目前接上的錄音裝置</translation>
+    </message>
+    <message>
+        <source>{name} (not connected)</source>
+        <translation>{name}（未連接）</translation>
+    </message>
+    <message>
+        <source>The environment variable {name} decides this now ({value}); the setting here takes effect only once that variable is unset.</source>
+        <translation>目前由環境變數 {name} 決定（{value}），這裡的設定要等該變數取消後才會生效。</translation>
+    </message>
+</context>
+<context>
+    <name>settings_window</name>
+    <message>
+        <source>{value} (not an available option)</source>
+        <translation>{value}（不是可用的選項）</translation>
+    </message>
+    <message>
+        <source>Enter a number from {low} to {high}</source>
+        <translation>請輸入 {low}～{high} 之間的數字</translation>
+    </message>
+    <message>
+        <source>Enter a whole number from {low} to {high}</source>
+        <translation>請輸入 {low}～{high} 之間的整數</translation>
+    </message>
+    <message>
+        <source>Settings</source>
+        <translation>設定</translation>
+    </message>
+    <message>
+        <source>Reset to saved settings</source>
+        <translation>還原成已儲存的設定</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>儲存</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>關閉</translation>
+    </message>
+    <message>
+        <source>Cannot save: &quot;{setting}&quot; {message}</source>
+        <translation>無法儲存：「{setting}」{message}</translation>
+    </message>
+    <message>
+        <source>Unsaved changes</source>
+        <translation>尚未儲存的變更</translation>
+    </message>
+    <message>
+        <source>The settings have unsaved changes. Discard them and close?</source>
+        <translation>設定有變更尚未儲存，要放棄變更並關閉嗎？</translation>
+    </message>
+    <message>
+        <source>Settings saved</source>
+        <translation>設定已儲存</translation>
+    </message>
+    <message>
+        <source>The settings are saved; WhisperWriter restarts to apply them.</source>
+        <translation>設定已儲存，WhisperWriter 會重新啟動以套用。</translation>
+    </message>
+    <message>
+        <source>Discard changes</source>
+        <translation>放棄變更</translation>
+    </message>
+    <message>
+        <source>Keep editing</source>
+        <translation>繼續編輯</translation>
+    </message>
+</context>
+<context>
+    <name>status_window</name>
+    <message>
+        <source>Recording...</source>
+        <translation>錄音中…</translation>
+    </message>
+    <message>
+        <source>Transcribing...</source>
+        <translation>轉寫中…</translation>
+    </message>
+</context>
+<context>
+    <name>update_ui</name>
+    <message>
+        <source>Check for updates</source>
+        <translation>檢查更新</translation>
+    </message>
+    <message>
+        <source>WhisperWriter update</source>
+        <translation>WhisperWriter 更新</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Update</source>
+        <translation>更新</translation>
+    </message>
+    <message>
+        <source>Downloading {file}…</source>
+        <translation>下載 {file}…</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>關閉</translation>
+    </message>
+    <message>
+        <source>Update to {version}…</source>
+        <translation>更新到 {version}…</translation>
+    </message>
+    <message>
+        <source>Update from {installed} to &lt;b&gt;{version}&lt;/b&gt;?&lt;br&gt;&lt;br&gt;WhisperWriter downloads {file} ({size}), checks its SHA-256, then quits and opens again once the installation has finished. Your settings are kept.&lt;br&gt;&lt;br&gt;What is new: &lt;a href=&quot;{url}&quot;&gt;{url}&lt;/a&gt;</source>
+        <translation>要從 {installed} 更新到 &lt;b&gt;{version}&lt;/b&gt; 嗎？&lt;br&gt;&lt;br&gt;下載 {file}（{size}），核對 SHA-256 後，WhisperWriter 會先結束，安裝完成後自動重新開啟。設定會保留。&lt;br&gt;&lt;br&gt;更新內容：&lt;a href=&quot;{url}&quot;&gt;{url}&lt;/a&gt;</translation>
+    </message>
+    <message>
+        <source>This version cannot update itself ({reason})</source>
+        <translation>這個版本無法自動更新（{reason}）</translation>
+    </message>
+    <message>
+        <source>This version cannot update itself ({reason}).</source>
+        <translation>這個版本無法自動更新（{reason}）。</translation>
+    </message>
+    <message>
+        <source>Checking for updates failed: {error}</source>
+        <translation>檢查更新失敗：{error}</translation>
+    </message>
+    <message>
+        <source>{version} is the latest version.</source>
+        <translation>目前的 {version} 已是最新版本。</translation>
+    </message>
+    <message>
+        <source>Version {version} is available; choose &quot;{item}&quot; in the tray menu.</source>
+        <translation>有新版本 {version} 可以更新，請從系統匣選單選「{item}」。</translation>
+    </message>
+    <message>
+        <source>Update failed: {error}</source>
+        <translation>更新失敗：{error}</translation>
+    </message>
+    <message>
+        <source>Update failed: {error}. The current version stays in use.</source>
+        <translation>更新失敗：{error}。仍使用目前的版本。</translation>
+    </message>
+    <message>
+        <source>Update cancelled; the current version stays in use.</source>
+        <translation>已取消更新，仍使用目前的版本。</translation>
+    </message>
+    <message>
+        <source>Could not start the installer ({error}); the current version stays in use.</source>
+        <translation>無法啟動安裝程式（{error}），仍使用目前的版本。</translation>
+    </message>
+</context>
+<context>
+    <name>updater</name>
+    <message>
+        <source>SHA256SUMS.txt does not list {name}</source>
+        <translation>SHA256SUMS.txt 裡沒有 {name}</translation>
+    </message>
+    <message>
+        <source>The SHA-256 of {name} does not match (the download may be damaged)</source>
+        <translation>{name} 的 SHA-256 不符（下載的檔案可能損壞）</translation>
+    </message>
+    <message>
+        <source>GitHub answered {reason}</source>
+        <translation>GitHub 回應 {reason}</translation>
+    </message>
+    <message>
+        <source>Cannot connect to GitHub ({reason})</source>
+        <translation>無法連線到 GitHub（{reason}）</translation>
+    </message>
+    <message>
+        <source>Too many redirects from GitHub</source>
+        <translation>GitHub 轉址次數過多</translation>
+    </message>
+    <message>
+        <source>GitHub returned a release list of the wrong shape</source>
+        <translation>GitHub 回傳的 release 清單格式不對</translation>
+    </message>
+    <message>
+        <source>Not enough disk space: about {need} GB is needed, the disk of {folder} has only {free} GB left</source>
+        <translation>磁碟空間不足：需要約 {need} GB，{folder} 所在的磁碟只剩 {free} GB</translation>
+    </message>
+    <message>
+        <source>Download cancelled</source>
+        <translation>已取消下載</translation>
+    </message>
+    <message>
+        <source>Incomplete download: {done} / {size} bytes</source>
+        <translation>下載不完整：{done} / {size} bytes</translation>
+    </message>
+    <message>
+        <source>Download failed ({reason})</source>
+        <translation>下載失敗（{reason}）</translation>
+    </message>
+    <message>
+        <source>Updated to {version}.</source>
+        <translation>已更新到 {version}。</translation>
+    </message>
+    <message>
+        <source>The update to {version} was cancelled; the current version stays in use.</source>
+        <translation>更新到 {version} 已取消，仍使用目前的版本。</translation>
+    </message>
+    <message>
+        <source>The update to {version} did not run: the program did not quit in time.</source>
+        <translation>更新到 {version} 沒有進行：程式沒有在時限內結束。</translation>
+    </message>
+    <message>
+        <source>The update to {version} failed (msiexec exit code {code}); the current version stays in use. The log is {log} in the folder &quot;Open log folder&quot; opens.</source>
+        <translation>更新到 {version} 失敗（msiexec 結束碼 {code}），仍使用目前的版本。記錄在「開啟記錄資料夾」的 {log}。</translation>
+    </message>
+    <message>
+        <source>Update error ({error})</source>
+        <translation>更新發生錯誤（{error}）</translation>
+    </message>
+</context>
+<context>
+    <name>whisper_languages</name>
+    <message>
+        <source>Auto-detect</source>
+        <translation>自動偵測</translation>
+    </message>
+</context>
+<context>
+    <name>whispercpp_backend</name>
+    <message>
+        <source>Transcription failed</source>
+        <translation>轉寫失敗</translation>
+    </message>
+    <message>
+        <source>The GPU failed; switched to the CPU (slower). Please send {logs} to the developer</source>
+        <translation>GPU 發生錯誤，已改用 CPU（較慢）。請把 {logs} 傳給開發者</translation>
+    </message>
+    <message>
+        <source>whisper-server still failed after a restart; this dictation has no transcription. Please restart WhisperWriter and send {logs} to the developer</source>
+        <translation>whisper-server 重新啟動後仍然失敗，這次的聽寫沒有轉寫結果。請重新啟動 WhisperWriter，並把 {logs} 傳給開發者</translation>
+    </message>
+</context>
+<context>
+    <name>win_hotkey</name>
+    <message>
+        <source>Using {hotkey}</source>
+        <translation>目前使用 {hotkey}</translation>
+    </message>
+    <message>
+        <source>{hotkey} is held by Explorer</source>
+        <translation>{hotkey} 被檔案總管佔用</translation>
+    </message>
+    <message>
+        <source>{hotkey} is held by another program</source>
+        <translation>{hotkey} 被其他程式佔用</translation>
+    </message>
+    <message>
+        <source>No hotkey available: {reason}, and Ctrl+Alt+Q cannot be used either</source>
+        <translation>沒有可用的快捷鍵：{reason}，也無法改用 Ctrl+Alt+Q</translation>
+    </message>
+    <message>
+        <source>Using {hotkey}: {reason}</source>
+        <translation>目前使用 {hotkey}：{reason}</translation>
+    </message>
+</context>
+<context>
+    <name>window_base</name>
+    <message>
+        <source>Close</source>
+        <translation>關閉</translation>
+    </message>
+</context>
+</TS>

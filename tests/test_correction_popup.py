@@ -20,6 +20,9 @@ import wave
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
+from i18n_support import zh_tw_module  # noqa: E402
+zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from unittest import mock
@@ -196,7 +199,7 @@ class PopupCase(unittest.TestCase):
         self.popup.open_popup()
         self.assertTrue(self.popup.committed.isReadOnly())
         self.assertEqual(self.popup.committed.toPlainText(), '')          # row 0: nothing yet
-        self.assertEqual(self.popup.committed.placeholderText(), cp.NOT_COMMITTED)
+        self.assertEqual(self.popup.committed.placeholderText(), '（尚未送出）')   # NOT_COMMITTED
         self.popup.list.setCurrentRow(1)
         self.assertEqual(self.popup.committed.toPlainText(), '先前送出的修正')
         self.popup.list.setCurrentRow(2)                                   # excluded: none
@@ -724,7 +727,7 @@ class PopupCase(unittest.TestCase):
     def test_a_missing_wav_says_so_in_the_popup(self):
         self.popup.open_popup()
         self.popup.list.setCurrentRow(5)
-        self.assertEqual(self.popup.timeline.message(), cp.MISSING_AUDIO)
+        self.assertEqual(self.popup.timeline.message(), cp.tr(cp.MISSING_AUDIO))
         self.assertTrue(self.popup.timeline.message_label.isVisible())
         self.popup.play_button.click()      # disabled: nothing happens
         self.assertEqual(self.streams, [])
@@ -735,7 +738,7 @@ class PopupCase(unittest.TestCase):
         with open(os.path.join(self.tmp, WAV_NAMES[11]), 'wb') as f:
             f.write(b'garbage, not RIFF')
         self.popup.open_popup()
-        self.assertEqual(self.popup.timeline.message(), cp.UNREADABLE_AUDIO)
+        self.assertEqual(self.popup.timeline.message(), cp.tr(cp.UNREADABLE_AUDIO))
         self.assertFalse(self.popup.play_button.isEnabled())
 
     def test_an_audio_output_that_fails_says_so(self):
@@ -744,7 +747,7 @@ class PopupCase(unittest.TestCase):
         self.player.stream_factory = broken
         self.popup.open_popup()
         self.popup.play_button.click()
-        self.assertEqual(self.popup.timeline.message(), cp.NO_AUDIO_OUTPUT)
+        self.assertEqual(self.popup.timeline.message(), cp.tr(cp.NO_AUDIO_OUTPUT))
 
     def test_timeline_shows_the_length_and_seeking_moves_the_player(self):
         write_wav(os.path.join(self.tmp, WAV_NAMES[11]), frames=16000 * 12 + 8000)  # 12.5 s
@@ -796,7 +799,7 @@ class PopupCase(unittest.TestCase):
         self.popup.open_popup()
         self.assertEqual(self.popup.play_button.text(), '')
         self.assertFalse(self.popup.play_button.icon().isNull())
-        self.assertEqual(self.popup.verify_button.text(), cp.VERIFY_TEXT)
+        self.assertEqual(self.popup.verify_button.text(), '標註')   # VERIFY_TEXT in zh_TW
         self.assertFalse(self.popup.verify_button.icon().isNull())
         with open(cp.__file__, encoding='utf-8') as f:
             source = f.read()
@@ -942,7 +945,7 @@ class PopupCase(unittest.TestCase):
         os.remove(os.path.join(self.tmp, 'index.tsv'))
         self.popup.open_popup()
         self.assertTrue(self.popup.isVisible())
-        self.assertEqual(self.popup.empty_label.text(), 'no recent dictation')
+        self.assertEqual(self.popup.empty_label.text(), '沒有最近的口述')   # 'no recent dictation'
         self.assertFalse(self.popup.edit.isVisible())
         QTest.keyClick(self.popup, Qt.Key_A)
         self.assertFalse(self.popup.isVisible())

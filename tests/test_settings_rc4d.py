@@ -11,6 +11,9 @@ import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
+from i18n_support import zh_tw_module  # noqa: E402
+zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -22,6 +25,14 @@ from test_settings_widgets import window  # noqa: E402
 
 class T3TitlesInTheWindow(unittest.TestCase):
     def test_labels_are_the_titles(self):
+        w = window(self)
+        # rc.4 wave F: the models' titles in the interface language (zh_TW in this module)
+        self.assertEqual(w.settings['model_options.api.base_url'].field.label.text(), 'API 網址')
+        self.assertEqual(w.settings['model_options.whispercpp.use_gpu'].widget.text(), '使用 GPU')
+        from i18n import uninstall
+        from i18n_support import use_language
+        uninstall()
+        self.addCleanup(use_language, 'zh_TW')
         w = window(self)
         self.assertEqual(w.settings['model_options.api.base_url'].field.label.text(), 'Base URL')
         self.assertEqual(w.settings['model_options.whispercpp.use_gpu'].widget.text(), 'Use GPU')
@@ -47,8 +58,10 @@ def env_window(testcase, environment, **overrides):
 
 
 def tab_visible(w, title):
+    """`title` is the tab's English source title (shown translated, rc.4 wave F)."""
+    from i18n import translate
     titles = [w.tabs.tabText(i) for i in range(w.tabs.count())]
-    return w.tabs.isTabVisible(titles.index(title))
+    return w.tabs.isTabVisible(titles.index(translate('config:tabs', title)))
 
 
 WIN = config_models.Environment('win32', frozenset({'updater'})) \

@@ -24,6 +24,8 @@ from pydantic import (
     BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator,
 )
 
+from i18n import QT_TRANSLATE_NOOP, translate
+
 
 def ui(**meta):
     """Settings-window metadata for a field's json_schema_extra.
@@ -60,7 +62,8 @@ SAMPLE_RATE = 16000
 def when(setting, values, reason='', hide=False):
     """One applicability condition: the field applies only while `setting` is one of `values`.
 
-    `reason` (zh-TW) is shown in the tooltip of a greyed-out field. `hide` marks a condition
+    `reason` (English source text marked with QT_TRANSLATE_NOOP('config_models', ...); the
+    settings window translates it) is shown in the tooltip of a greyed-out field. `hide` marks a condition
     that belongs to another mode (api vs local, the local backend): the settings window hides
     such a field instead of greying it out (ui-design.md: hide only whole sections of another
     mode). A field lists its conditions as `applies_when=[...]`; all must hold.
@@ -74,48 +77,89 @@ def when(setting, values, reason='', hide=False):
 # Language = auto-detect (None) keeps these enabled: the condition is unknowable in advance.
 OPENCC_LANGUAGES = when(
     'model_options.common.language', ['zh', 'yue', None],
-    'OpenCC 繁簡轉換只對中文有作用：Language 為中文（zh）、粵語（yue）或自動偵測時才會套用。')
+    QT_TRANSLATE_NOOP(
+        'config_models',
+        'OpenCC conversion only affects Chinese: it applies when Language is Chinese (zh), '
+        'Cantonese (yue) or auto-detect.'))
 HAN_LANGUAGES = when(
     'model_options.common.language', ['zh', 'yue', 'ja', None],
-    '只對漢字有作用：Language 為中文（zh）、粵語（yue）、日本語（ja）或自動偵測時才會套用。')
+    QT_TRANSLATE_NOOP(
+        'config_models',
+        'Only affects Han characters: it applies when Language is Chinese (zh), Cantonese '
+        '(yue), Japanese (ja) or auto-detect.'))
 # Modes (decision 2): every section stays stored, the mode only decides which ones apply.
-API_MODE = when('model_options.use_api', [True], '只在使用 API 時有作用（Use api 開啟）。', hide=True)
-LOCAL_MODE = when('model_options.use_api', [False], '只在使用本機模型時有作用（Use api 關閉）。',
+API_MODE = when('model_options.use_api', [True],
+                QT_TRANSLATE_NOOP('config_models', 'Only has an effect with the API (Use API on).'),
+                hide=True)
+LOCAL_MODE = when('model_options.use_api', [False],
+                  QT_TRANSLATE_NOOP('config_models',
+                                    'Only has an effect with the local model (Use API off).'),
                   hide=True)
 WHISPERCPP_BACKEND = when('model_options.local.backend', ['whispercpp'],
-                          '只在 Backend 為 whispercpp 時有作用。', hide=True)
+                          QT_TRANSLATE_NOOP('config_models',
+                                            'Only has an effect when Backend is whispercpp.'),
+                          hide=True)
 # faster-whisper / CTranslate2 settings: the whisper.cpp backend ignores them.
 CTRANSLATE2_BACKEND = when('model_options.local.backend', ['ctranslate2'],
-                           '只在 Backend 為 ctranslate2 時有作用。', hide=True)
+                           QT_TRANSLATE_NOOP('config_models',
+                                             'Only has an effect when Backend is ctranslate2.'),
+                           hide=True)
 # result_thread.py runs the voice activity detector only in these recording modes.
 VAD_RECORDING_MODES = when(
     'recording_options.recording_mode', ['continuous', 'voice_activity_detection'],
-    '只在偵測停頓的錄音模式有作用：Recording mode 為 continuous 或 voice_activity_detection 時才會套用。')
+    QT_TRANSLATE_NOOP(
+        'config_models',
+        'Only has an effect in the recording modes that detect pauses: it applies when '
+        'Recording mode is continuous or voice_activity_detection.'))
 # input_simulation.py passes the key-press interval only to the methods that type.
 TYPING_INPUT_METHODS = when(
     'post_processing.input_method', ['pynput', 'ydotool', 'dotool'],
-    '只在逐鍵輸入時有作用：Input method 為 clipboard 時文字是一次貼上的。')
+    QT_TRANSLATE_NOOP(
+        'config_models',
+        'Only has an effect when the text is typed key by key: with Input method clipboard '
+        'the text is pasted in one go.'))
 # whispercpp_backend.py: VAD runs only when a VAD model is set AND local.vad_filter is on.
 VAD_FILTER_ON = when('model_options.local.vad_filter', [True],
-                     '只在打開 Vad filter（Local 區）時有作用。')
+                     QT_TRANSLATE_NOOP('config_models',
+                                       'Only has an effect while VAD filter (Local) is on.'))
 USES_GPU = when(
     'model_options.whispercpp.use_gpu', [True],
-    'Flash attention 只在 GPU 上執行時有作用：請先打開 Use gpu。')
+    QT_TRANSLATE_NOOP('config_models',
+                      'Flash attention only has an effect on the GPU: turn Use GPU on first.'))
 
 
 def url_error(text):
-    """The zh-TW reason `text` is not an http(s) URL, or None. Shared with the settings window."""
+    """Why `text` is not an http(s) URL (in the interface language), or None. Shared with the
+    settings window."""
     text = (text or '').strip()
     if not text:
-        return '請輸入網址，例如 https://api.openai.com/v1'
+        return translate('config_models', 'Enter an address, e.g. https://api.openai.com/v1')
     parts = urlsplit(text)
     if parts.scheme not in ('http', 'https') or not parts.netloc:
-        return '網址要以 http:// 或 https:// 開頭，例如 https://api.openai.com/v1'
+        return translate('config_models',
+                         'The address must start with http:// or https://, '
+                         'e.g. https://api.openai.com/v1')
     return None
 
 
+def option_error(value):
+    """The message for a stored value that is not one of a setting's options."""
+    return translate('config_models',
+                     'Not an available option: {value}; choose one from the list').format(
+                         value=value)
+
+
+def no_hotkey_error():
+    return translate('config_models', 'At least one hotkey is needed; press "Record"')
+
+
+def list_separator():
+    """', ' joining a list inside a message (「、」 in Chinese)."""
+    return translate('config_models', ', ', 'list separator')
+
+
 def replacements_error(spec):
-    """The zh-TW reason a replacements spec has items the DSL ignores, or None.
+    """Why a replacements spec has items the DSL ignores (interface language), or None.
 
     The check is the DSL's own parser (transcription.parse_replacement_rules, see
     docs/replacements-dsl.md), never a second grammar. Imported lazily: transcription pulls in
@@ -130,8 +174,11 @@ def replacements_error(spec):
         if not item:
             continue
         if reason == transcription.REPLACEMENT_LOOSE_NON_ASCII:
-            return f'「{item}」：寬鬆比對（~）只能用於英數字的詞'
-        return f'「{item}」：格式不正確，每條規則是「錯的 => 正確」'
+            return translate('config_models',
+                             '"{item}": loose matching (~) only works for Latin letters and '
+                             'digits').format(item=item)
+        return translate('config_models',
+                         '"{item}": wrong format; each rule is "wrong => right"').format(item=item)
     return None
 
 
@@ -141,7 +188,7 @@ def comma_items(text):
 
 
 def activation_keys_error(spec):
-    """The zh-TW reason an activation_key value is invalid, or None.
+    """Why an activation_key value is invalid (interface language), or None.
 
     Names are checked by the key listener's own parser (key_listener.parse_key_names, via
     key_capture), so every name it produces is accepted. Imported lazily: key_listener
@@ -150,37 +197,41 @@ def activation_keys_error(spec):
     from key_capture import unknown_key_names
     chords = comma_items(spec)
     if not chords:
-        return '至少需要一組快捷鍵，請按「錄製」'
+        return no_hotkey_error()
     seen = set()
     for chord in chords:
         unknown = unknown_key_names(chord)
         if unknown:
-            return '無法辨識的按鍵：' + '、'.join(u.lower() for u in unknown)
+            return translate('config_models', 'Unknown keys: {keys}').format(
+                keys=list_separator().join(u.lower() for u in unknown))
         keys = chord_keys(chord)   # the same chord in any key order
         if keys in seen:
-            return f'這組按鍵重複了：{chord}'
+            return translate('config_models', 'This key combination is repeated: {chord}').format(
+                chord=chord)
         seen.add(keys)
     return None
 
 
 def win_hotkey_error(spec):
-    """The zh-TW reason a Windows RegisterHotKey spec ('win+q') is invalid, or None."""
+    """Why a Windows RegisterHotKey spec ('win+q') is invalid (interface language), or None."""
     from win_hotkey import parse_hotkey    # lazily: it imports PySide6
     if not spec:
-        return '請按「錄製」設定快捷鍵'
+        return translate('config_models', 'Press "Record" to set a hotkey')
     try:
         parse_hotkey(spec)
     except ValueError:
-        return '需要 Ctrl / Alt / Shift / Win 其中至少一個，加上一個字母、數字或 F1～F24（例如 Win+Q）'
+        return translate('config_models',
+                         'Needs at least one of Ctrl / Alt / Shift / Win plus a letter, a digit '
+                         'or F1-F24 (e.g. Win+Q)')
     return None
 
 
 def language_error(code):
-    """The zh-TW reason `code` is not a language Whisper knows (None = auto-detect), or None."""
+    """Why `code` is not a language Whisper knows (None = auto-detect), or None."""
     from whisper_languages import language_options
     if code in {value for value, _label in language_options()}:
         return None
-    return f'不是可用的選項：{code}，請改選清單中的一項'
+    return option_error(code)
 
 
 # UI metadata (key, value) -> the value check it stands for: a rule driven by the metadata,
@@ -329,7 +380,8 @@ def lookup(config, keys, default=None):
 class Applicability(typing.NamedTuple):
     applies: bool    # the setting has an effect in this configuration
     hidden: bool     # it belongs to another mode: the settings window hides it
-    reason: str      # zh-TW, for the tooltip of a greyed-out setting ('' when it applies)
+    reason: str      # English source text, for the tooltip of a greyed-out setting ('' when
+                     # it applies); the settings window translates it (context config_models)
 
 
 def conditions_of(keys):
@@ -353,11 +405,21 @@ def conditions_of(keys):
 
 PLATFORMS = {'linux': 'Linux', 'win32': 'Windows', 'darwin': 'macOS'}
 CAPABILITIES = {
-    # name: the zh-TW reason shown while the capability is missing
-    'updater': '只有 Windows 安裝版（MSI）有更新程式，從原始碼執行時沒有作用。',
-    'ctranslate2': '這個版本沒有 faster-whisper（CTranslate2），請改用 whispercpp。',
-    'ydotool': '找不到 ydotool 程式（請先安裝，並確認它在 PATH 裡）。',
-    'dotool': '找不到 dotool 程式（請先安裝，並確認它在 PATH 裡）。',
+    # name: the reason shown while the capability is missing (English source, translated by
+    # the settings window)
+    'updater': QT_TRANSLATE_NOOP(
+        'config_models',
+        'Only the Windows installer (MSI) has the updater; it has no effect when running from '
+        'source.'),
+    'ctranslate2': QT_TRANSLATE_NOOP(
+        'config_models',
+        'This version has no faster-whisper (CTranslate2); use whispercpp instead.'),
+    'ydotool': QT_TRANSLATE_NOOP(
+        'config_models',
+        'The ydotool program was not found (install it first and make sure it is on PATH).'),
+    'dotool': QT_TRANSLATE_NOOP(
+        'config_models',
+        'The dotool program was not found (install it first and make sure it is on PATH).'),
 }
 
 
@@ -389,8 +451,8 @@ def current_environment():
 
 
 def platform_reason(platforms):
-    names = '、'.join(PLATFORMS.get(p, p) for p in platforms)
-    return f'只在 {names} 上有作用。'
+    names = list_separator().join(PLATFORMS.get(p, p) for p in platforms)
+    return translate('config_models', 'Only has an effect on {platforms}.').format(platforms=names)
 
 
 def _environment_verdict(meta_platforms, meta_requires, environment):
@@ -492,8 +554,13 @@ def conflicts(config):
     popup_keys = win_hotkey_keys(popup)
     for chord in comma_items(activation):
         if chord_keys(chord) == popup_keys:
-            out.append({'.'.join(ACTIVATION_KEY): f'和修正視窗的快捷鍵（{popup}）相同：{chord}',
-                        '.'.join(POPUP_HOTKEY): f'和開始錄音的快捷鍵相同：{chord}'})
+            out.append({
+                '.'.join(ACTIVATION_KEY): translate(
+                    'config_models',
+                    'Same as the correction popup hotkey ({popup}): {chord}').format(
+                        popup=popup, chord=chord),
+                '.'.join(POPUP_HOTKEY): translate(
+                    'config_models', 'Same as the recording hotkey: {chord}').format(chord=chord)})
             break
     return out
 
@@ -536,7 +603,7 @@ class Common(Section):
         None, title='Language', json_schema_extra=ui(options_from='whisper_languages'),
         description=(
             'What the speech is in, as Whisper names languages (the ISO-639-1 code is stored). '
-            '自動偵測 leaves the choice to Whisper for every recording. There is no separate '
+            'Auto-detect leaves the choice to Whisper for every recording. There is no separate '
             'Traditional Chinese entry: choose 中文（zh）; the zh-TW model and the OpenCC '
             'conversion on the Post processing tab then produce Traditional characters.'))
     temperature: float = Field(
@@ -625,7 +692,8 @@ class Local(Section):
             'and print U+FFFD (�).'))
     model_path: Optional[str] = Field(
         None, title='Model path', json_schema_extra=ui(
-            path='file', unset_text='未指定：下載 Model 選的大小',
+            path='file', unset_text=QT_TRANSLATE_NOOP(
+                'config_models', 'Not set: the size chosen in Model is downloaded'),
             applies_when=[CTRANSLATE2_BACKEND]),
         description=(
             'A faster-whisper (CTranslate2) model on this computer. Empty: the size chosen in '
@@ -641,22 +709,26 @@ class Local(Section):
         json_schema_extra=ui(option_requires={'ctranslate2': ['ctranslate2']}))
 
 
+WHISPERCPP_NEEDS_FILE = QT_TRANSLATE_NOOP('config_models', 'Not set (whispercpp needs this file)')
+
+
 class WhisperCpp(Section):
     applies_when = [LOCAL_MODE, WHISPERCPP_BACKEND]
     server_path: Optional[str] = Field(
         None, title='Server path', json_schema_extra=ui(
-            path='file', unset_text='未指定（whispercpp 需要這個檔案）'),
+            path='file', unset_text=WHISPERCPP_NEEDS_FILE),
         description=(
             'The whisper-server program of whisper.cpp (whisper-server.exe on Windows). The '
             'program starts it on 127.0.0.1 at a free port, keeps it running with the model '
             'loaded, and stops it on exit.'))
     model_path: Optional[str] = Field(
         None, title='Model path', json_schema_extra=ui(
-            path='file', unset_text='未指定（whispercpp 需要這個檔案）'),
+            path='file', unset_text=WHISPERCPP_NEEDS_FILE),
         description='The ggml model file whisper-server loads (such as ggml-breeze-turbo-r32-q8_0.bin).')
     vad_model_path: Optional[str] = Field(
         None, title='VAD model path', json_schema_extra=ui(
-            path='file', unset_text='未指定：不使用 VAD', applies_when=[VAD_FILTER_ON]),
+            path='file', unset_text=QT_TRANSLATE_NOOP('config_models', 'Not set: no VAD'),
+            applies_when=[VAD_FILTER_ON]),
         description=(
             'The ggml Silero voice activity model (ggml-silero-v6.2.0.bin). Used only while '
             'VAD filter is on, with the same thresholds faster-whisper uses: speech kept from '
@@ -723,7 +795,7 @@ class RecordingOptions(Section):
         'ctrl+shift+space', title='Activation key', json_schema_extra=ui(list='hotkeys'),
         description=(
             'The key or key combination that starts a recording, and in some recording modes '
-            'also ends it. Press 錄製 and then the keys. Several are allowed, for example a '
+            'also ends it. Press Record and then the keys. Several are allowed, for example a '
             "foot pedal's F13 next to Ctrl+Shift+Space; any of them works."))
     input_backend: Literal['auto', 'evdev', 'pynput'] = Field(
         'auto', title='Input backend', json_schema_extra=ui(platforms=['linux']),
@@ -743,7 +815,7 @@ class RecordingOptions(Section):
     sound_device: Optional[Union[str, int]] = Field(
         None, title='Sound device', json_schema_extra=ui(options_from='sound_devices'),
         description=(
-            "The microphone to record from; 系統預設 uses whatever the system's default input "
+            "The microphone to record from; System default uses whatever the system's default input "
             'is at the moment. The name of the device is stored, so it is still found after '
             'USB devices come and go; a number stored by an older release is accepted too. '
             'If the device is missing when a recording starts, the system default is used.'))
@@ -784,7 +856,7 @@ class PostProcessing(Section):
             'Fixed corrections for words the model gets wrong the same way every time: each '
             "rule replaces the wrong form (left) with the right one. Add only forms you have "
             'actually seen in the log; a guessed rule also changes text that was right. Latin '
-            "patterns match whole words, case and spacing exactly; with 寬鬆 ~ (written "
+            "patterns match whole words, case and spacing exactly; with Loose ~ (written "
             "'~cloud code=>Claude Code') case is ignored and a space may be missing or "
             'doubled. The right side is inserted as written. All rules: '
             'docs/replacements-dsl.md.'))
@@ -837,7 +909,7 @@ class Misc(Section):
     hide_status_window: bool = Field(
         False, title='Hide status window',
         description=(
-            'Do not show the small window that says 錄音中 / 轉寫中. The tray icon still '
+            'Do not show the small window that says Recording / Transcribing. The tray icon still '
             'changes with the state.'))
     recording_indicator: bool = Field(
         False, title='Recording indicator',
@@ -865,9 +937,16 @@ class Misc(Section):
     log_dir: Optional[str] = Field(
         None, title='Log folder', json_schema_extra=ui(path='directory', default_from='log_dir'),
         description=(
-            "Where whisper-server's log and the updater's logs are written; 「開啟記錄資料夾」 "
+            "Where whisper-server's log and the updater's logs are written; 'Open log folder' "
             'in the tray opens it. Empty: the default folder shown. Takes effect after the '
             'program restarts (saving the settings restarts it).'))
+    ui_language: Literal['auto', 'zh_TW', 'en'] = Field(
+        'auto', title='Interface language',
+        description=(
+            "The language of the program's windows, menus and notifications. auto follows "
+            "the system's display language: Traditional Chinese (Taiwan, Hong Kong) gives "
+            'zh_TW, anything else English. Takes effect when the settings are saved (the '
+            'program restarts).'))
 
 
 class CorrectionPopup(Section):
@@ -875,7 +954,7 @@ class CorrectionPopup(Section):
         'win+q', title='Hotkey', json_schema_extra=ui(hotkey='windows', platforms=['win32']),
         description=(
             'The key combination that opens and closes the correction popup from anywhere. '
-            'Press 錄製 and then the keys: Ctrl, Alt, Shift or Win with one letter, digit or '
+            'Press Record and then the keys: Ctrl, Alt, Shift or Win with one letter, digit or '
             'F1-F24, such as Win+Q or Ctrl+Alt+Q. If another program already holds it, '
             'Ctrl+Alt+Q is used and the message below says why.'))
 
@@ -886,7 +965,8 @@ class Updates(Section):
         description=(
             'Look for a new version soon after start and then once a day. A new version is '
             'only announced (a notification and a tray menu item); nothing is downloaded '
-            'until you choose it and confirm. The tray item 「檢查更新」 checks at any time.'))
+            "until you choose it and confirm. The tray item 'Check for updates' checks at any "
+            'time.'))
     channel: Literal['stable', 'beta'] = Field(
         'stable', title='Channel',
         json_schema_extra=ui(platforms=['win32'], requires=['updater']),

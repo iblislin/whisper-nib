@@ -17,6 +17,9 @@ from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
+from i18n_support import zh_tw_module  # noqa: E402
+zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import Qt  # noqa: E402
@@ -174,12 +177,13 @@ class WidgetByRule(unittest.TestCase):
         self.assertEqual([b.objectName() for b in w.findChildren(QToolButton)
                           if not b.objectName().startswith('Scroll')], [])
         s = w.settings['model_options.common.temperature']
-        self.assertIn('decoder', s.widget.toolTip())
-        self.assertIn('decoder', s.field.label.toolTip())
+        # the model's description and title, translated (zh_TW in this module; rc.4 wave F)
+        self.assertIn('解碼器', s.widget.toolTip())
+        self.assertIn('解碼器', s.field.label.toolTip())
         self.assertEqual(s.field.label.cursor().shape(), Qt.WhatsThisCursor)
         toggle = w.settings['model_options.use_api']
         self.assertIsNone(toggle.field.label)       # the toggle carries its own label text
-        self.assertEqual(toggle.widget.text(), 'Use API')    # the field's title (rc.4 wave D)
+        self.assertEqual(toggle.widget.text(), '使用 API')    # the field's title (rc.4 wave D)
         self.assertIn('OpenAI API', toggle.widget.toolTip())
 
     def test_labels_bold_and_larger_rows_never_thinner_than_an_input(self):
@@ -413,7 +417,7 @@ class ConditionalDisable(unittest.TestCase):
         lang.set_value('en')
         for path in opencc + (cjk,):
             self.assertFalse(self.state(w, path), path)
-            self.assertIn('Language', w.settings[path].widget.toolTip(), path)
+            self.assertIn('語言', w.settings[path].widget.toolTip(), path)   # names Language
         self.assertEqual(w.settings['post_processing.opencc_config'].value(), 's2twp')  # kept
         lang.set_value('ja')
         self.assertTrue(self.state(w, cjk))
@@ -434,7 +438,7 @@ class Validation(unittest.TestCase):
         editor.set_rows([('收按', '提案', True)])
         flush(w)
         self.assertFalse(save.isEnabled())
-        self.assertIn('Replacements', save.toolTip())
+        self.assertIn('固定替換', save.toolTip())    # Replacements' title in zh_TW
         field = w.settings['post_processing.replacements'].field
         self.assertTrue(field.error())
         self.assertFalse(field.prompt.isHidden())

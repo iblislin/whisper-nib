@@ -12,7 +12,7 @@ An optional `validate(path) -> message or None` (e.g. "does not exist", "not wri
 the display into the form error state and shows the message under it, while the value itself
 is kept -- a hand-edited config value is shown with its problem, not silently replaced.
 """
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication, Qt, Signal
 from PySide6.QtWidgets import (
     QFileDialog, QHBoxLayout, QLineEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
@@ -36,18 +36,27 @@ def native_picker(parent, mode, caption, start, file_filter):
 class PathField(QWidget):
     changed = Signal()
 
-    DEFAULT_TEXT = '預設（目前：{path}）'
-    DEFAULT_TEXT_UNKNOWN = '預設'
+    # English source texts, translated where they are shown (context 'semantic_qt').
+    DEFAULT_TEXT = QT_TRANSLATE_NOOP('semantic_qt', 'Default (now: {path})')
+    DEFAULT_TEXT_UNKNOWN = QT_TRANSLATE_NOOP('semantic_qt', 'Default')
 
-    def __init__(self, mode=DIRECTORY, default_text=None, caption=None, file_filter='All Files (*)',
-                 picker=None, validate=None, browse_text='瀏覽…', clear_text='清除', parent=None):
+    def __init__(self, mode=DIRECTORY, default_text=None, caption=None, file_filter=None,
+                 picker=None, validate=None, browse_text=None, clear_text=None, parent=None):
         """mode: 'directory' or 'file'. default_text: a callable returning what the default
         resolves to now (shown while the value is null). picker: replaces the native dialog
         (tests). validate: path -> problem message or None."""
         super().__init__(parent)
+        if file_filter is None:
+            file_filter = QCoreApplication.translate('semantic_qt', 'All Files (*)')
+        if browse_text is None:
+            browse_text = QCoreApplication.translate('semantic_qt', 'Browse…')
+        if clear_text is None:
+            clear_text = QCoreApplication.translate('semantic_qt', 'Clear')
         self.mode = mode
         self._default_text = default_text
-        self._caption = caption or ('選擇資料夾' if mode == DIRECTORY else '選擇檔案')
+        self._caption = caption or (
+            QCoreApplication.translate('semantic_qt', 'Choose a folder') if mode == DIRECTORY
+            else QCoreApplication.translate('semantic_qt', 'Choose a file'))
         self._filter = file_filter
         self._picker = picker or native_picker
         self._validate = validate
@@ -83,6 +92,13 @@ class PathField(QWidget):
         outer.addWidget(self.prompt)
         self._refresh()
 
+    # The context DEFAULT_TEXT / DEFAULT_TEXT_UNKNOWN are translated in; a subclass that
+    # replaces them with its own texts names its own context.
+    TRANSLATION_CONTEXT = 'semantic_qt'
+
+    def translate(self, text):
+        return QCoreApplication.translate(self.TRANSLATION_CONTEXT, text)
+
     def value(self):
         """The chosen path, or None for the default."""
         return self._value
@@ -111,7 +127,8 @@ class PathField(QWidget):
     def _refresh(self):
         if self._value is None:
             resolved = self._default_text() if self._default_text else None
-            text = self.DEFAULT_TEXT.format(path=resolved) if resolved else self.DEFAULT_TEXT_UNKNOWN
+            text = (self.translate(self.DEFAULT_TEXT).format(path=resolved) if resolved
+                    else self.translate(self.DEFAULT_TEXT_UNKNOWN))
         else:
             text = self._value
         self.display.setText(text)

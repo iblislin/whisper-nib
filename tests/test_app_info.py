@@ -12,6 +12,9 @@ import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
+from i18n_support import zh_tw_module  # noqa: E402
+zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 
 import app_info  # noqa: E402
 
@@ -124,7 +127,8 @@ class LicenceFiles(unittest.TestCase):
 
 class Licence(unittest.TestCase):
     def test_notice_says_what_gplv3_5d_asks(self):
-        text = app_info.LICENCE_NOTICE
+        text = app_info.licence_notice()     # as shown (zh_TW in this module)
+        self.assertIn('NO WARRANTY', app_info.LICENCE_NOTICE)   # the English source says it too
         for needle in ('GPL-3.0', 'Apache-2.0', '不提供任何擔保', 'src.zip', 'Sav Bell',
                        'WhisperWriter', '圖示（logo）'):
             self.assertIn(needle, text)

@@ -9,7 +9,7 @@ that grows from the left as it fades, 2 s, repeating); `success` turns the bar #
 
 Painted, because a stylesheet cannot draw the sheen or place text inside the bar.
 """
-from PySide6.QtCore import QEasingCurve, QRect, QRectF, QSize, Qt, QVariantAnimation
+from PySide6.QtCore import QCoreApplication, QEasingCurve, QRect, QRectF, QSize, Qt, QVariantAnimation
 from PySide6.QtGui import QFontMetrics, QPainter, QPainterPath
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
@@ -55,10 +55,13 @@ class Progress(QWidget):
     def set_bytes(self, done, total):
         """Running: done of total bytes, labelled 「已下載 X / Y MB」 (total 0 = unknown)."""
         if total and total > 0:
-            self._label = f'已下載 {_mb(done)} / {_mb(total)} MB'
+            self._label = QCoreApplication.translate(
+                'semantic_qt', 'Downloaded {done} / {total} MB').format(done=_mb(done),
+                                                                        total=_mb(total))
             self.set_percent(100.0 * done / total)
         else:
-            self._label = f'已下載 {_mb(done)} MB'
+            self._label = QCoreApplication.translate(
+                'semantic_qt', 'Downloaded {done} MB').format(done=_mb(done))
             self.set_percent(0)
 
     def set_success(self, label=None):

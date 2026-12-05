@@ -50,6 +50,7 @@ from PySide6.QtWidgets import (
 
 import app_paths
 from audio_player import AudioPlayer
+from i18n import QT_TRANSLATE_NOOP, translate
 from input_simulation import active_window_id
 from semantic_qt.form import qcolor
 from semantic_qt.waveform import AudioTimeline
@@ -60,7 +61,8 @@ RECORDINGS_DIR_ENV = 'WHISPER_RECORDINGS_DIR'   # app_paths.RECORDINGS_ENV; test
 # VISIBLE_ROWS at a time and scrolls, so the window does not grow with it.
 MAX_ENTRIES = 100
 VISIBLE_ROWS = 10
-NOT_COMMITTED = '（尚未送出）'
+# English source texts (context 'correction_popup'), translated where they are shown.
+NOT_COMMITTED = QT_TRANSLATE_NOOP('correction_popup', '(not submitted yet)')
 # Matched verbatim by an awesome rule (env-config awesome4/rc.lua) that floats the
 # window under the mouse; change both together.
 WINDOW_TITLE = 'WhisperWriter correction'
@@ -71,8 +73,8 @@ WINDOW_TITLE = 'WhisperWriter correction'
 # and the shortcut table, so the history list, the boxes and the table were re-measured.
 POPUP_WIDTH_EM = 45
 POPUP_HEIGHT_EM = 38
-TITLE_TEXT = '修正最近的口述'
-TITLE_TOOLTIP = '按住拖曳可以移動視窗'
+TITLE_TEXT = QT_TRANSLATE_NOOP('correction_popup', 'Correct recent dictation')
+TITLE_TOOLTIP = QT_TRANSLATE_NOOP('correction_popup', 'Drag to move the window')
 # The popup's own border (see its stylesheet); the title strip sits inside it. A border width,
 # which CSS gives in px too (Semantic's borders are 1px/2px), so it stays a pixel count.
 BORDER_PX = 2
@@ -111,10 +113,16 @@ from ui.theme import (  # noqa: E402
 PHOSPHOR_DIR = ('assets', 'phosphor')
 THIN_MIN_PHYSICAL_PX = 24
 
-MISSING_AUDIO = '找不到這筆錄音的音檔'
-UNREADABLE_AUDIO = '無法讀取這筆錄音的音檔'
-NO_AUDIO_OUTPUT = '無法播放：沒有可用的音訊輸出裝置'
-VERIFY_TEXT = '標註'
+MISSING_AUDIO = QT_TRANSLATE_NOOP('correction_popup', "This recording's audio file was not found")
+UNREADABLE_AUDIO = QT_TRANSLATE_NOOP('correction_popup',
+                                     "This recording's audio file cannot be read")
+NO_AUDIO_OUTPUT = QT_TRANSLATE_NOOP('correction_popup', 'Cannot play: no audio output device')
+VERIFY_TEXT = QT_TRANSLATE_NOOP('correction_popup', 'Label')
+
+
+def tr(text):
+    """One of this module's source texts in the interface language."""
+    return translate('correction_popup', text)
 # The waveform is drawn from this many peak levels, resampled to its bar count.
 PEAK_COUNT = 400
 # On a screen too short for the whole popup, the history list gives up rows (down to this
@@ -414,12 +422,16 @@ def popup_hotkey_keys():
 HOTKEY = object()
 UP, DOWN = ('icon', 'arrow-up'), ('icon', 'arrow-down')
 SHORTCUTS = (
-    (('Enter',), '貼上修正後的文字'),
-    (('Shift', 'Enter'), '確認，並取代上次貼上的內容'),
-    ((('any', UP, DOWN),), '清單中選擇上一筆／下一筆'),
-    (('Alt', ('any', UP, DOWN)), '文字框中選擇上一筆／下一筆'),
-    (('Esc',), '關閉視窗'),
-    (HOTKEY, '開啟／關閉這個視窗'),
+    # key names stay as on the keycaps; the actions are English source texts, translated
+    # where the table shows them
+    (('Enter',), QT_TRANSLATE_NOOP('correction_popup', 'Paste the corrected text')),
+    (('Shift', 'Enter'), QT_TRANSLATE_NOOP('correction_popup',
+                                           'Confirm and replace the last paste')),
+    ((('any', UP, DOWN),), QT_TRANSLATE_NOOP('correction_popup', 'Previous / next in the list')),
+    (('Alt', ('any', UP, DOWN)), QT_TRANSLATE_NOOP('correction_popup',
+                                                   'Previous / next from the text box')),
+    (('Esc',), QT_TRANSLATE_NOOP('correction_popup', 'Close the window')),
+    (HOTKEY, QT_TRANSLATE_NOOP('correction_popup', 'Open / close this window')),
 )
 
 
@@ -484,7 +496,7 @@ class _TitleStrip(QLabel):
         super().__init__(text)
         self.setObjectName('correctionTitle')
         self.setCursor(Qt.SizeAllCursor)
-        self.setToolTip(TITLE_TOOLTIP)
+        self.setToolTip(tr(TITLE_TOOLTIP))
         self.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
 
     def mousePressEvent(self, event):
@@ -528,7 +540,7 @@ class _ShortcutTable(QWidget):
             self._key_cells[index] = cell
             QHBoxLayout(cell)
             self._fill_keys(index)
-            label = QLabel(text)
+            label = QLabel(tr(text))
             label.setFont(font)
             label.setObjectName('shortcutAction')
             self._place(cell, row, pair * 2, first=pair == 0, last=False)
@@ -618,7 +630,7 @@ class _ShortcutTable(QWidget):
         out = []
         for index, (_keys, text) in enumerate(SHORTCUTS):
             caps = self._key_cells[index].findChildren(QLabel, 'keycap')
-            out.append(([cap.property('key') for cap in caps], text))
+            out.append(([cap.property('key') for cap in caps], tr(text)))
         return out
 
     def paintEvent(self, event):
@@ -732,7 +744,7 @@ class CorrectionPopup(QWidget):
         outer.setSpacing(0)
         title_font = QFont(font)
         title_font.setBold(True)
-        self.title_strip = _TitleStrip(TITLE_TEXT)
+        self.title_strip = _TitleStrip(tr(TITLE_TEXT))
         self.title_strip.setFont(title_font)
         self.title_strip.setFixedHeight(QFontMetrics(title_font).lineSpacing() + 2 * title_v)
         self.title_strip.pressed.connect(self._begin_move)
@@ -747,7 +759,7 @@ class CorrectionPopup(QWidget):
         layout.setContentsMargins(*(theme.px(e, base) for e in BODY_MARGINS_EM))
         layout.setSpacing(theme.px(BODY_SPACING_EM, base))
 
-        self.empty_label = QLabel('no recent dictation')
+        self.empty_label = QLabel(translate('correction_popup', 'no recent dictation'))
         self.empty_label.setAlignment(Qt.AlignCenter)
         # Hidden until open_popup finds nothing to list, so the size computed below is that
         # of the list view, which is the one that has to fit.
@@ -785,7 +797,7 @@ class CorrectionPopup(QWidget):
         self.committed.setFont(font)
         box_extra = theme.px(BOX_EXTRA_EM, base)
         self.committed.setFixedHeight(line * COMMITTED_LINES + box_extra)
-        self.committed.setPlaceholderText(NOT_COMMITTED)
+        self.committed.setPlaceholderText(tr(NOT_COMMITTED))
         self.committed.setStyleSheet(
             f'QPlainTextEdit {{ background: {READONLY_BACKGROUND}; color: {READONLY_TEXT}; }}')
         layout.addWidget(self.committed)
@@ -807,9 +819,11 @@ class CorrectionPopup(QWidget):
         self.timeline = AudioTimeline(QIcon(), QIcon())
         self.timeline.setFont(font)
         self.play_button = self.timeline.play_button
-        self.play_button.setToolTip('播放／暫停這筆錄音')
-        self.verify_button = QPushButton(VERIFY_TEXT)
-        self.verify_button.setToolTip('只標註，不貼上、不關閉')
+        self.play_button.setToolTip(translate('correction_popup',
+                                              'Play / pause this recording'))
+        self.verify_button = QPushButton(tr(VERIFY_TEXT))
+        self.verify_button.setToolTip(translate('correction_popup',
+                                                'Label only: no paste, the window stays open'))
         self.verify_button.setFocusPolicy(Qt.NoFocus)
         self.verify_button.setFont(font)
         # A Semantic button is 1em (its line-height) + 2 x .78571429em tall, the same as the
@@ -1156,9 +1170,9 @@ class CorrectionPopup(QWidget):
         path = os.path.join(recordings_dir(), self._entries[row][0])
         if not os.path.exists(path):
             self.player.clearSource()
-            message = MISSING_AUDIO
+            message = tr(MISSING_AUDIO)
         elif not self.player.setSource(path):
-            message = UNREADABLE_AUDIO
+            message = tr(UNREADABLE_AUDIO)
         else:
             message = ''
         self.timeline.setPeaks(waveform_peaks(self.player.samples()))
@@ -1167,7 +1181,7 @@ class CorrectionPopup(QWidget):
     def _on_player_error(self, error):
         print(f'correction popup: {error}')
         if self.player.source() is not None:    # loaded fine, so the output failed
-            self.timeline.setMessage(NO_AUDIO_OUTPUT)
+            self.timeline.setMessage(tr(NO_AUDIO_OUTPUT))
 
     def _show_committed(self, row):
         """Fill the read-only box with what was last submitted for row (empty shows the

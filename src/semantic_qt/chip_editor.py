@@ -17,7 +17,7 @@ set_add_error / error / is_valid / flush, `tools`, `count_label`, `add_inputs`, 
 the caller supplies `parse` / `serialise` / `validate_row`, and `text()` returns the original
 string byte for byte while the items are unchanged.
 """
-from PySide6.QtCore import QByteArray, QMimeData, QSize, Qt, Signal
+from PySide6.QtCore import QByteArray, QCoreApplication, QMimeData, QSize, Qt, Signal
 from PySide6.QtGui import QDrag, QPainter
 from PySide6.QtWidgets import (
     QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy,
@@ -72,7 +72,7 @@ class _DeleteButton(QPushButton):
         self.setFixedSize(size, size)
         self.setFocusPolicy(Qt.NoFocus)        # the chip is the keyboard stop (Delete key)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip('刪除')
+        self.setToolTip(QCoreApplication.translate('semantic_qt', 'Delete'))
         self.setAttribute(Qt.WA_Hover, True)
 
     def paintEvent(self, _event):
@@ -214,11 +214,17 @@ class ChipEditor(QWidget):
 
     def __init__(self, parse=None, serialise=None, validate_row=None, unique=False, adder=True,
                  add_widget=None, keycap=False, columns=3, count_text=None,
-                 placeholder='新增一個詞，按 Enter 加入', add_icon=None, delete_icon=None,
-                 add_tooltip='加入', duplicate_message='重複的項目', parts=None, parent=None):
+                 placeholder=None, add_icon=None, delete_icon=None,
+                 add_tooltip=None, duplicate_message=None, parts=None, parent=None):
         """parts: for keycap chords, value -> the label of each key ('ctrl+shift+space' ->
         ['Ctrl', 'Shift', 'Space']); each key is then its own keycap inside the chip."""
         super().__init__(parent)
+        if placeholder is None:
+            placeholder = QCoreApplication.translate('semantic_qt', 'Add a word, press Enter')
+        if add_tooltip is None:
+            add_tooltip = QCoreApplication.translate('semantic_qt', 'Add')
+        if duplicate_message is None:
+            duplicate_message = QCoreApplication.translate('semantic_qt', 'Duplicate item')
         self._parts = parts
         self._parse = parse or (lambda text: [(part.strip(),) for part in (text or '').split(',') if part.strip()])
         self._serialise = serialise or (lambda rows: ', '.join(row[0] for row in rows))
@@ -227,7 +233,8 @@ class ChipEditor(QWidget):
         self.keycap = keycap
         self.columns = max(1, int(columns))
         self.duplicate_message = duplicate_message
-        self._count_text = count_text or (lambda n: f'共 {n} 項')
+        self._count_text = count_text or (
+            lambda n: QCoreApplication.translate('semantic_qt', '%n item(s)', '', n))
         self._delete_icon = delete_icon if delete_icon is not None else line_icon('x', tokens.LABEL_TEXT)
         self._values = []
         self._original_text = ''
@@ -450,7 +457,8 @@ class ChipEditor(QWidget):
                 seen.add(value)
             chip.set_error(message)
             if message and not first:
-                first = f'第 {i + 1} 項：{message}'
+                first = QCoreApplication.translate('semantic_qt', 'Item {number}: {message}').format(
+                    number=i + 1, message=message)
         return first
 
     def _update_count(self):

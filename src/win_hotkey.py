@@ -34,6 +34,8 @@ from ctypes import wintypes
 
 from PySide6.QtCore import QAbstractNativeEventFilter, QObject, Signal
 
+from i18n import translate
+
 MOD_ALT = 0x0001
 MOD_CONTROL = 0x0002
 MOD_SHIFT = 0x0004
@@ -336,21 +338,26 @@ class HotkeyController(QObject):
         return bool(self.registered) and same_hotkey(self.registered, self.configured)
 
     def explain(self):
-        """(zh-TW sentence: the hotkey in use and why it is not the configured one, Message
-        variant)."""
+        """(sentence in the interface language: the hotkey in use and why it is not the
+        configured one, Message variant)."""
         if self.in_use_as_configured():
-            return f'目前使用 {display_hotkey(self.registered)}', 'positive'
+            return translate('win_hotkey', 'Using {hotkey}').format(
+                hotkey=display_hotkey(self.registered)), 'positive'
         try:
             wanted = display_hotkey(self.configured)
         except ValueError:
             wanted = self.configured
         if self.win_letter() and not self.letter_freed():
-            why = f'{wanted} 被檔案總管佔用'
+            why = translate('win_hotkey', '{hotkey} is held by Explorer').format(hotkey=wanted)
         else:
-            why = f'{wanted} 被其他程式佔用'
+            why = translate('win_hotkey', '{hotkey} is held by another program').format(
+                hotkey=wanted)
         if not self.registered:
-            return f'沒有可用的快捷鍵：{why}，也無法改用 Ctrl+Alt+Q', 'warning'
-        return f'目前使用 {display_hotkey(self.registered)}：{why}', 'warning'
+            return translate('win_hotkey',
+                             'No hotkey available: {reason}, and Ctrl+Alt+Q cannot be used '
+                             'either').format(reason=why), 'warning'
+        return translate('win_hotkey', 'Using {hotkey}: {reason}').format(
+            hotkey=display_hotkey(self.registered), reason=why), 'warning'
 
     def free_letter(self):
         """Add the configured Win+letter to DisabledHotkeys, reload Explorer, and register
