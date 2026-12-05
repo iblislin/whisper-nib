@@ -38,7 +38,8 @@ Same names in both, mirroring the server's configuration:
 - probes: liveness and readiness on `/health` (readiness false while the model loads)
 - `service` (ClusterIP default), optional `ingress` with TLS, optional `ServiceMonitor` for
   `/metrics`
-- 0.4.0: the account service as a second Deployment (sub-chart / second Compose service)
+- AAA ships in 0.3.0 (no release without it): the auth component — LocalAI's built-in auth, or
+  whatever fills its gaps — as part of the same Compose project / chart
 
 ## Registry and supply chain
 

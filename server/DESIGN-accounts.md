@@ -1,7 +1,8 @@
-# Multi-user operation: accounts, API keys, limits (draft for 0.4.0)
+# Multi-user operation: accounts, API keys, limits (part of 0.3.0)
 
-Status: draft, 2026-12-05. Discussion notes written down before any implementation; the 0.3.0
-server (`DESIGN.md`) comes first.
+Status: draft, 2026-12-05. **Folded into 0.3.0 by the user**: the server is not released without
+AAA. Per the prior-art decision in `DESIGN.md`, this is the list of requirements to check
+LocalAI's built-in auth (and speaches / a gateway) against — build only what they lack.
 
 ## Goal
 

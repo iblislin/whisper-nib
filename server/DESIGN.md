@@ -51,7 +51,7 @@ flowchart LR
 | Project | Licence | Engine / GPU | Our extension fields | Multi-user | Fit |
 |---|---|---|---|---|---|
 | [speaches](https://github.com/speaches-ai/speaches) (ex faster-whisper-server) | MIT | faster-whisper; CUDA, CPU | `hotwords` per request ✅; `vad_filter` server config only; no `condition_on_previous_text` / temperature-ladder fields | single API key | closest to the CUDA image; has `/v1/models`, OpenAPI `/docs`, Compose |
-| [LocalAI](https://github.com/mudler/LocalAI) | MIT | whisper.cpp (CUDA, ROCm, SYCL, **Vulkan**) + faster-whisper backend | faster-whisper backend passes only language/prompt/temperature and forces `condition_on_previous_text=False` | `LOCALAI_AUTH`: OIDC + GitHub OAuth, per-user keys, roles, usage tracking | covers the Vulkan image AND most of the 0.4.0 account design |
+| [LocalAI](https://github.com/mudler/LocalAI) | MIT | whisper.cpp (CUDA, ROCm, SYCL, **Vulkan**) + faster-whisper backend | faster-whisper backend passes only language/prompt/temperature and forces `condition_on_previous_text=False` | `LOCALAI_AUTH`: OIDC + GitHub OAuth, per-user keys, roles, usage tracking | covers the Vulkan image AND most of the account design (AAA, part of 0.3.0) |
 | [vLLM](https://github.com/vllm-project/vllm) | Apache-2.0 | HF-format Whisper; CUDA, ROCm; batching | none | API key; production metrics | best throughput for many users; no Vulkan; no hotwords |
 | [LiteLLM proxy](https://github.com/BerriAI/litellm) | MIT core | gateway only | passes through | virtual keys, budgets, rate limits; SSO free only ≤ 5 users | an AAA layer in front of any of the above |
 
