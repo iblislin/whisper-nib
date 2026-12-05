@@ -1,17 +1,24 @@
 import os
 import sys
+from urllib.parse import urlsplit
+
 from dotenv import set_key, load_dotenv
 from PySide6.QtWidgets import (
-    QApplication, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QComboBox, QCheckBox,
-    QMessageBox, QTabWidget, QWidget, QSizePolicy, QSpacerItem, QToolButton, QStyle, QFileDialog,
-    QScrollArea, QFrame
+    QVBoxLayout, QHBoxLayout, QLineEdit, QPushButton, QMessageBox,
+    QTabWidget, QWidget, QSizePolicy, QSpacerItem, QScrollArea, QFrame
 )
-from PySide6.QtCore import Qt, QCoreApplication, QProcess, Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QGuiApplication
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+from semantic_qt import (
+    ButtonGroup, DecimalInput, Dropdown, Field, FocusFade, NumberInput, TextArea, Toggle,
+)
 from ui import theme
 from ui.base_window import BaseWindow
+from ui.settings_widgets import (
+    HotkeyListEditor, PathInput, SoundDeviceInput, WinHotkeyInput, make_list_editor,
+)
 from utils import ConfigManager
 
 load_dotenv()
@@ -20,6 +27,9 @@ load_dotenv()
 # device, compute_type, condition_on_previous_text, without_timestamps, model_path) are
 # faster-whisper/CTranslate2 settings, CUDA-centric, and are hidden while it is selected.
 WHISPERCPP_LOCAL_KEYS = ('backend', 'vad_filter')
+
+# A `str` setting with fewer fixed options than this is a button group, else a dropdown.
+BUTTON_GROUP_MAX_OPTIONS = 3
 
 
 def model_option_visible(sub_category, key, use_api, backend):
@@ -41,19 +51,294 @@ def model_option_visible(sub_category, key, use_api, backend):
     return True
 
 
-# 820 tall since the Semantic UI theme (ui/theme.py, 13 pt base font, roomier inputs): the
-# longest tab (Model options) then shows without scrolling where the screen allows it.
-PREFERRED_SIZE = (700, 820)
-MINIMUM_SIZE = (560, 420)
-# The window also widens, up to the screen, until every tab title fits without the tab
-# bar's scroll arrows: at 13 pt the six titles alone need more than 700 px.
-TAB_BAR_ALLOWANCE = 30  # the layout's side margins plus the pane's border
-# Room the native frame (title bar, borders) and the taskbar-side margin take out of
-# QScreen.availableGeometry(), which does not include the window decoration.
-FRAME_ALLOWANCE = (40, 90)
+def widget_kind(meta):
+    """The input widget a schema entry gets, by rule (docs: .claude/rules/ui-design.md).
 
-DISCARD_TITLE = '尚未儲存的變更'
-DISCARD_QUESTION = '設定有變更尚未儲存，要放棄變更並關閉嗎？'
+    Driven by the type and the optional metadata keys documented at the top of
+    config_schema.yaml, never by the setting's name.
+    """
+    meta_type = meta.get('type')
+    if meta_type == 'bool':
+        return 'toggle'
+    if meta_type == 'int':
+        return 'number'
+    if meta_type == 'float':
+        return 'decimal'
+    if meta_type != 'str':
+        return None
+    if meta.get('list') == 'hotkeys':
+        return 'hotkey_list'
+    if meta.get('list'):
+        return 'list'
+    if meta.get('hotkey'):
+        return 'hotkey'
+    if meta.get('options_from') == 'sound_devices':
+        return 'sound_device'
+    if meta.get('options_from'):
+        return 'dropdown'
+    if 'options' in meta:
+        return 'button_group' if len(meta['options']) <= BUTTON_GROUP_MAX_OPTIONS else 'dropdown'
+    if meta.get('suggestions'):
+        return 'editable_dropdown'
+    if meta.get('rows'):
+        return 'textarea'
+    if meta.get('path'):
+        return 'path'
+    return 'line_edit'
+
+
+def options_from(name):
+    """[(value, label)] for an `options_from` provider."""
+    if name == 'whisper_languages':
+        from whisper_languages import language_options
+        return language_options()
+    raise ValueError(f'unknown options_from {name!r}')
+
+
+def setting_label(key):
+    return key.replace('_', ' ').capitalize()
+
+
+def ordered_settings(settings):
+    """[(sub_category, key, meta)] of one schema category, in display order.
+
+    Schema order, except that an entry with `display_after: "<sub>.<key>"` (or "<key>") moves
+    to just after that entry (user, 2026-12-05: Use api after Hotwords, before Model).
+    """
+    entries = []
+    for sub_category, sub_settings in settings.items():
+        if isinstance(sub_settings, dict) and 'value' in sub_settings:
+            entries.append((None, sub_category, sub_settings))
+        else:
+            for key, meta in sub_settings.items():
+                entries.append((sub_category, key, meta))
+    for entry in [e for e in entries if e[2].get('display_after')]:
+        target = entry[2]['display_after']
+        names = [f'{s}.{k}' if s else k for s, k, _ in entries]
+        if target not in names:
+            continue
+        entries.remove(entry)
+        names = [f'{s}.{k}' if s else k for s, k, _ in entries]
+        entries.insert(names.index(target) + 1, entry)
+    return entries
+
+
+class Setting:
+    """One setting's field and widget, with uniform get / set / validate."""
+
+    def __init__(self, window, category, sub_category, key, meta):
+        self.window = window
+        self.category, self.sub_category, self.key, self.meta = category, sub_category, key, meta
+        self.kind = widget_kind(meta)
+        self.label = setting_label(key)
+        # A stored value that is not one of the options: shown as an extra choice, in error.
+        self.extra_option = None
+        self.widget = self._create()
+        prefix = f'{category}_{sub_category}_{key}' if sub_category else f'{category}_{key}'
+        self.prefix = prefix
+        self.widget.setObjectName(f'{prefix}_input')
+        stacked_label = None if self.kind == 'toggle' else self.label
+        stretch = self.kind not in ('toggle', 'button_group')
+        self.field = Field(stacked_label, self.widget, meta.get('description', ''),
+                           min_control_height=theme.row_min_height(), stretch_control=stretch)
+        self.field.setObjectName(f'{prefix}_field')
+        if self.field.label is not None:
+            self.field.label.setObjectName(f'{prefix}_label')
+        if self.kind == 'line_edit' or self.kind == 'path':
+            target = self.widget.edit if self.kind == 'path' else self.widget
+            self.field.error_targets = [target]
+        elif self.kind == 'hotkey':
+            self.field.error_targets = [self.widget.display]
+        elif self.kind == 'hotkey_list':
+            self.field.error_targets = [self.widget.editor.view]
+        elif self.kind == 'list':
+            self.field.error_targets = [self.widget.view]
+
+    @property
+    def path(self):
+        return '.'.join(p for p in (self.category, self.sub_category, self.key) if p)
+
+    # creation -------------------------------------------------------------------------------
+    def _create(self):
+        meta, kind = self.meta, self.kind
+        value = self.window.get_config_value(self.category, self.sub_category, self.key, meta)
+        if kind == 'toggle':
+            return Toggle(self.label, bool(value))
+        if kind == 'number':
+            return NumberInput(meta.get('min', 0), meta.get('max', 2 ** 31 - 1), meta.get('step', 1),
+                               value, meta.get('suffix', ''))
+        if kind == 'decimal':
+            return DecimalInput(meta.get('min', 0.0), meta.get('max', 1.0), meta.get('step', 0.1),
+                                meta.get('decimals', 2), value, meta.get('suffix', ''))
+        if kind == 'button_group':
+            options = list(meta['options'])
+            value = self._options_value(value, options)
+            if value is not None and value not in options:
+                options.append(value)
+                self.extra_option = value
+            return ButtonGroup(options, value)
+        if kind == 'dropdown':
+            items = options_from(meta['options_from']) if meta.get('options_from') else list(meta['options'])
+            values = [i[0] if isinstance(i, tuple) else i for i in items]
+            value = self._options_value(value, values)
+            if value is not None and value not in values:
+                items.append((value, f'{value}（不是可用的選項）'))
+                self.extra_option = value
+            return Dropdown(items, value)
+        if kind == 'editable_dropdown':
+            return Dropdown(list(meta['suggestions']), value, editable=True)
+        if kind == 'textarea':
+            return TextArea(value or '', rows=meta.get('rows', 4))
+        if kind == 'list':
+            editor = make_list_editor(meta['list'])
+            editor.set_text(value)
+            return editor
+        if kind == 'hotkey_list':
+            editor = HotkeyListEditor(self.window.capture_source_for_widgets)
+            editor.set_text(value)
+            return editor
+        if kind == 'hotkey':
+            widget = WinHotkeyInput(self.window.capture_source_for_widgets)
+            widget.set_text(value)
+            return widget
+        if kind == 'sound_device':
+            widget = SoundDeviceInput()
+            widget.set_value(value)
+            return widget
+        if kind == 'path':
+            return PathInput('' if value is None else str(value))
+        edit = QLineEdit('' if value is None else str(value))
+        if meta.get('secret'):
+            edit.setEchoMode(QLineEdit.Password)
+            edit.setText(os.getenv('OPENAI_API_KEY') or ('' if value is None else str(value)))
+        FocusFade.install(edit)
+        return edit
+
+    @staticmethod
+    def _options_value(value, options):
+        # YAML 1.1 reads a bare on/off as a boolean (whispercpp.flash_attn: off -> False).
+        if isinstance(value, bool) and {'on', 'off'} <= set(o for o in options if isinstance(o, str)):
+            return 'on' if value else 'off'
+        return value
+
+    # values ---------------------------------------------------------------------------------
+    def changed_signals(self):
+        w, kind = self.widget, self.kind
+        if kind == 'toggle':
+            return [w.toggled]
+        if kind in ('number', 'decimal'):
+            return [w.valueChanged, w.lineEdit().textChanged]
+        if kind == 'button_group':
+            return [w.valueChanged]
+        if kind == 'dropdown':
+            return [w.currentIndexChanged]
+        if kind == 'editable_dropdown':
+            return [w.currentIndexChanged, w.editTextChanged]
+        if kind == 'textarea':
+            return [w.textChanged]
+        if kind == 'list':
+            return [w.changed]
+        if kind == 'hotkey_list':
+            return [w.editor.changed]
+        if kind in ('hotkey', 'sound_device'):
+            return [w.changed]
+        if kind == 'path':
+            return [w.edit.textChanged]
+        return [w.textChanged]
+
+    def raw(self):
+        """What the widget shows, untyped; never raises on half-typed input."""
+        w, kind = self.widget, self.kind
+        if kind == 'toggle':
+            return w.isChecked()
+        if kind in ('number', 'decimal'):
+            return w.lineEdit().text()
+        if kind in ('button_group', 'dropdown', 'editable_dropdown', 'sound_device'):
+            return w.value()
+        if kind == 'textarea':
+            return w.toPlainText()
+        if kind in ('list', 'hotkey_list', 'hotkey', 'path'):
+            return w.text()
+        return w.text()
+
+    def value(self):
+        """The typed value to store."""
+        w, kind = self.widget, self.kind
+        if kind == 'toggle':
+            return w.isChecked()
+        if kind == 'number':
+            return w.value()
+        if kind == 'decimal':
+            return w.value()
+        if kind in ('button_group', 'dropdown', 'sound_device'):
+            return w.value()
+        if kind == 'editable_dropdown':
+            return w.value() or None
+        if kind == 'textarea':
+            return w.toPlainText() or None
+        if kind == 'list':
+            w.flush()
+        if kind == 'hotkey_list':
+            w.editor.flush()
+        return self.raw() or None
+
+    def set_value(self, value):
+        w, kind = self.widget, self.kind
+        if value is None and kind not in ('dropdown', 'button_group', 'sound_device', 'list',
+                                          'hotkey_list', 'hotkey'):
+            value = self.meta.get('value')
+        if kind == 'toggle':
+            w.setChecked(bool(value))
+        elif kind == 'number':
+            w.setValue(int(value or 0))
+        elif kind == 'decimal':
+            w.setValue(float(value or 0.0))
+        elif kind == 'button_group':
+            w.set_value(self._options_value(value, w.options()))
+        elif kind in ('dropdown', 'editable_dropdown'):
+            w.set_value(self._options_value(value, [w.itemData(i) for i in range(w.count())]))
+        elif kind == 'textarea':
+            w.setPlainText(value or '')
+        elif kind in ('list', 'hotkey_list', 'hotkey'):
+            w.set_text(value)
+        elif kind == 'sound_device':
+            w.set_value(value)
+        elif kind == 'path':
+            w.setText('' if value is None else str(value))
+        elif self.meta.get('secret'):
+            w.setText(os.getenv('OPENAI_API_KEY') or ('' if value is None else str(value)))
+        else:
+            w.setText('' if value is None else str(value))
+
+    # validation -----------------------------------------------------------------------------
+    def validate(self):
+        """A zh-TW message saying what is wrong and what is allowed, or None."""
+        w, kind, meta = self.widget, self.kind, self.meta
+        if self.extra_option is not None and self.value() == self.extra_option:
+            return f'不是可用的選項：{self.extra_option}，請改選清單中的一項'
+        if kind in ('number', 'decimal'):
+            if not w.hasAcceptableInput():
+                lo, hi = w.minimum(), w.maximum()
+                if kind == 'decimal':
+                    return f'請輸入 {lo:.{w.decimals()}f}～{hi:.{w.decimals()}f} 之間的數字'
+                return f'請輸入 {lo}～{hi} 之間的整數'
+            return None
+        if kind == 'list':
+            return w.error() or None
+        if kind == 'hotkey_list':
+            if not w.editor.rows():
+                return '至少需要一組快捷鍵，請按「錄製」'
+            return w.editor.error() or None
+        if kind == 'hotkey':
+            return w.error()
+        if meta.get('format') == 'url':
+            text = w.text().strip()
+            if not text:
+                return '請輸入網址，例如 https://api.openai.com/v1'
+            parts = urlsplit(text)
+            if parts.scheme not in ('http', 'https') or not parts.netloc:
+                return '網址要以 http:// 或 https:// 開頭，例如 https://api.openai.com/v1'
+        return None
 
 
 class SettingsWindow(BaseWindow):
@@ -70,9 +355,19 @@ class SettingsWindow(BaseWindow):
         """Initialize the settings window."""
         super().__init__('Settings', *PREFERRED_SIZE)
         self.schema = ConfigManager.get_schema()
+        # Set by main.py once the key listener exists (key_capture.ListenerCaptureSource);
+        # until then the 「錄製」 buttons fall back to Qt key events.
+        self.capture_source = None
+        self.settings = {}
         self.init_settings_ui()
         self.fit_to_screen()
         self.mark_clean()
+
+    def capture_source_for_widgets(self):
+        return self.capture_source
+
+    def set_capture_source(self, source):
+        self.capture_source = source
 
     def fit_to_screen(self):
         """Start at the preferred size, but never taller or wider than the screen allows."""
@@ -101,14 +396,19 @@ class SettingsWindow(BaseWindow):
         self.create_tabs()
         self.create_buttons()
 
-        # Show only the model options that apply: the use_api checkbox picks api vs local,
-        # and the local backend combobox picks faster-whisper's keys vs the whispercpp section.
-        self.use_api_checkbox = self.findChild(QCheckBox, 'model_options_use_api_input')
-        self.backend_combobox = self.findChild(QComboBox, 'model_options_local_backend_input')
-        if self.use_api_checkbox:
-            self.use_api_checkbox.stateChanged.connect(self.refresh_model_option_visibility)
-        if self.backend_combobox:
-            self.backend_combobox.currentTextChanged.connect(self.refresh_model_option_visibility)
+        # Show only the model options that apply: the use_api toggle picks api vs local,
+        # and the local backend picks faster-whisper's keys vs the whispercpp section.
+        use_api = self.settings.get('model_options.use_api')
+        backend = self.settings.get('model_options.local.backend')
+        self.use_api_checkbox = use_api.widget if use_api else None
+        self.backend_combobox = backend.widget if backend else None
+        if use_api:
+            use_api.widget.toggled.connect(self.refresh_model_option_visibility)
+        if backend:
+            for signal in backend.changed_signals():
+                signal.connect(self.refresh_model_option_visibility)
+        self.wire_conditions()
+        self.wire_validation()
         self.refresh_model_option_visibility()
 
     def create_tabs(self):
@@ -116,12 +416,14 @@ class SettingsWindow(BaseWindow):
         for category, settings in self.schema.items():
             tab = QWidget()
             tab_layout = QVBoxLayout()
+            tab_layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM * 0.4, self.fontInfo().pixelSize()))
             tab.setLayout(tab_layout)
             # Each tab scrolls on its own, so a long tab (or a small screen) never pushes
             # the buttons below the tabs out of the window.
             scroll = QScrollArea()
             scroll.setWidgetResizable(True)
             scroll.setFrameShape(QFrame.NoFrame)
+            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
             scroll.setWidget(tab)
             self.tabs.addTab(scroll, category.replace('_', ' ').capitalize())
 
@@ -129,13 +431,16 @@ class SettingsWindow(BaseWindow):
             tab_layout.addSpacerItem(QSpacerItem(20, 40, QSizePolicy.Minimum, QSizePolicy.Expanding))
 
     def create_settings_widgets(self, layout, category, settings):
-        """Create widgets for each setting in a category."""
-        for sub_category, sub_settings in settings.items():
-            if isinstance(sub_settings, dict) and 'value' in sub_settings:
-                self.add_setting_widget(layout, sub_category, sub_settings, category)
-            else:
-                for key, meta in sub_settings.items():
-                    self.add_setting_widget(layout, key, meta, category, sub_category)
+        """Create a field for each setting in a category, in display order."""
+        for sub_category, key, meta in ordered_settings(settings):
+            self.add_setting_widget(layout, key, meta, category, sub_category)
+
+    def add_setting_widget(self, layout, key, meta, category, sub_category=None):
+        if widget_kind(meta) is None:
+            return
+        setting = Setting(self, category, sub_category, key, meta)
+        self.settings[setting.path] = setting
+        layout.addWidget(setting.field)
 
     def create_buttons(self):
         """Create reset, save and close buttons."""
@@ -147,6 +452,7 @@ class SettingsWindow(BaseWindow):
         save_button.setObjectName('settings_save_button')
         theme.mark(save_button, theme.PRIMARY_VARIANT)
         save_button.clicked.connect(self.save_settings)
+        self.save_button = save_button
 
         close_button = QPushButton('關閉')
         close_button.setObjectName('settings_close_button')
@@ -158,100 +464,62 @@ class SettingsWindow(BaseWindow):
         row.addWidget(close_button, 1)
         self.main_layout.addLayout(row)
 
-    def add_setting_widget(self, layout, key, meta, category, sub_category=None):
-        """Add a setting widget to the layout."""
-        item_layout = QHBoxLayout()
-        label = QLabel(f"{key.replace('_', ' ').capitalize()}:")
-        label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+    # conditional enabling ------------------------------------------------------------------
+    def wire_conditions(self):
+        """`enabled_when`: grey a setting out while the setting it depends on does not hold,
+        live, keeping its value (ui-design.md: disable, not hide)."""
+        for setting in self.settings.values():
+            condition = setting.meta.get('enabled_when')
+            if not condition:
+                continue
+            controller = self.settings.get(condition['setting'])
+            if controller is None:
+                continue
+            for signal in controller.changed_signals():
+                signal.connect(self.refresh_conditions)
+        self.refresh_conditions()
 
-        widget = self.create_widget_for_type(key, meta, category, sub_category)
-        if not widget:
+    def refresh_conditions(self, *_):
+        for setting in self.settings.values():
+            condition = setting.meta.get('enabled_when')
+            if not condition:
+                continue
+            controller = self.settings.get(condition['setting'])
+            if controller is None:
+                continue
+            enabled = controller.value() in condition.get('in', [])
+            setting.field.set_enabled_with_reason(enabled, condition.get('reason', ''))
+        self.refresh_validation()
+
+    # validation ----------------------------------------------------------------------------
+    def wire_validation(self):
+        for setting in self.settings.values():
+            for signal in setting.changed_signals():
+                signal.connect(self.refresh_validation)
+        self.refresh_validation()
+
+    def invalid_settings(self):
+        """[(setting, message)] of the shown, enabled settings that are invalid, in tab order."""
+        out = []
+        for setting in self.settings.values():
+            message = setting.validate()
+            setting.field.set_error(message)
+            if message and not setting.field.isHidden() and setting.field.control.isEnabled():
+                out.append((setting, message))
+        return out
+
+    def refresh_validation(self, *_):
+        if not hasattr(self, 'save_button'):
             return
-
-        help_button = self.create_help_button(meta.get('description', ''))
-
-        item_layout.addWidget(label)
-        if isinstance(widget, QWidget):
-            item_layout.addWidget(widget)
+        invalid = self.invalid_settings()
+        self.save_button.setEnabled(not invalid)
+        if invalid:
+            setting, message = invalid[0]
+            self.save_button.setToolTip(f'無法儲存：「{setting.label}」{message}')
         else:
-            item_layout.addLayout(widget)
-        item_layout.addWidget(help_button)
-        layout.addLayout(item_layout)
+            self.save_button.setToolTip('')
 
-        # Set object names for the widget, label, and help button
-        widget_name = f"{category}_{sub_category}_{key}_input" if sub_category else f"{category}_{key}_input"
-        label_name = f"{category}_{sub_category}_{key}_label" if sub_category else f"{category}_{key}_label"
-        help_name = f"{category}_{sub_category}_{key}_help" if sub_category else f"{category}_{key}_help"
-        
-        label.setObjectName(label_name)
-        help_button.setObjectName(help_name)
-        
-        if isinstance(widget, QWidget):
-            widget.setObjectName(widget_name)
-        else:
-            # If it's a layout (for model_path), set the object name on the QLineEdit
-            line_edit = widget.itemAt(0).widget()
-            if isinstance(line_edit, QLineEdit):
-                line_edit.setObjectName(widget_name)
-
-    def create_widget_for_type(self, key, meta, category, sub_category):
-        """Create a widget based on the meta type."""
-        meta_type = meta.get('type')
-        current_value = self.get_config_value(category, sub_category, key, meta)
-
-        if meta_type == 'bool':
-            return self.create_checkbox(current_value, key)
-        elif meta_type == 'str' and 'options' in meta:
-            return self.create_combobox(current_value, meta['options'])
-        elif meta_type == 'str':
-            return self.create_line_edit(current_value, key)
-        elif meta_type in ['int', 'float']:
-            return self.create_line_edit(str(current_value))
-        return None
-
-    def create_checkbox(self, value, key):
-        widget = QCheckBox()
-        widget.setChecked(value)
-        if key == 'use_api':
-            widget.setObjectName('model_options_use_api_input')
-        return widget
-
-    def create_combobox(self, value, options):
-        widget = theme.style_combo_items(QComboBox())
-        widget.addItems(options)
-        # YAML 1.1 reads a bare on/off as a boolean (whispercpp.flash_attn: off -> False).
-        if isinstance(value, bool) and {'on', 'off'} <= set(options):
-            value = 'on' if value else 'off'
-        widget.setCurrentText('' if value is None else str(value))
-        return widget
-
-    def create_line_edit(self, value, key=None):
-        widget = QLineEdit(value)
-        if key == 'api_key':
-            widget.setEchoMode(QLineEdit.Password)
-            widget.setText(os.getenv('OPENAI_API_KEY') or value)
-        elif key == 'model_path':
-            layout = QHBoxLayout()
-            layout.addWidget(widget)
-            browse_button = QPushButton('Browse')
-            browse_button.clicked.connect(lambda: self.browse_model_path(widget))
-            layout.addWidget(browse_button)
-            layout.setContentsMargins(0, 0, 0, 0)
-            container = QWidget()
-            container.setLayout(layout)
-            return container
-        return widget
-
-    def create_help_button(self, description):
-        help_button = QToolButton()
-        help_button.setIcon(self.style().standardIcon(QStyle.SP_MessageBoxQuestion))
-        help_button.setAutoRaise(True)
-        help_button.setToolTip(description)
-        help_button.setCursor(Qt.PointingHandCursor)
-        help_button.setFocusPolicy(Qt.TabFocus)
-        help_button.clicked.connect(lambda: self.show_description(description))
-        return help_button
-
+    # config values -------------------------------------------------------------------------
     def get_config_value(self, category, sub_category, key, meta):
         # Fall back to the schema default only when the key is absent (None). `or` also
         # replaced legitimate falsy values — False, 0, "" — so an unchecked box was shown
@@ -262,17 +530,10 @@ class SettingsWindow(BaseWindow):
             value = ConfigManager.get_config_value(category, key)
         return meta['value'] if value is None else value
 
-    def browse_model_path(self, widget):
-        file_path, _ = QFileDialog.getOpenFileName(self, "Select Whisper Model File", "", "Model Files (*.bin);;All Files (*)")
-        if file_path:
-            widget.setText(file_path)
-
-    def show_description(self, description):
-        """Show a description dialog."""
-        QMessageBox.information(self, 'Description', description)
-
     def save_settings(self):
         """Save the settings to the config file and .env file."""
+        if self.invalid_settings():
+            return    # Save is disabled while a field is in error; never write it anyway
         self.iterate_settings(self.save_setting)
 
         # Save the API key to the .env file
@@ -291,7 +552,7 @@ class SettingsWindow(BaseWindow):
         self.close()
 
     def save_setting(self, widget, category, sub_category, key, meta):
-        value = self.get_widget_value_typed(widget, meta.get('type'))
+        value = self.settings[self._path(category, sub_category, key)].value()
         if sub_category:
             ConfigManager.set_config_value(value, category, sub_category, key)
         else:
@@ -306,6 +567,7 @@ class SettingsWindow(BaseWindow):
     def update_widgets_from_config(self):
         """Update all widgets with values from the current configuration."""
         self.iterate_settings(self.update_widget_value)
+        self.refresh_conditions()
 
     def update_widget_value(self, widget, category, sub_category, key, meta):
         """Update a single widget with the value from the configuration."""
@@ -313,106 +575,34 @@ class SettingsWindow(BaseWindow):
             config_value = ConfigManager.get_config_value(category, sub_category, key)
         else:
             config_value = ConfigManager.get_config_value(category, key)
-
-        self.set_widget_value(widget, config_value, meta.get('type'))
-
-    def set_widget_value(self, widget, value, value_type):
-        """Set the value of the widget."""
-        if isinstance(widget, QCheckBox):
-            widget.setChecked(value)
-        elif isinstance(widget, QComboBox):
-            widget.setCurrentText(value)
-        elif isinstance(widget, QLineEdit):
-            widget.setText(str(value) if value is not None else '')
-        elif isinstance(widget, QWidget) and widget.layout():
-            # This is for the model_path widget
-            line_edit = widget.layout().itemAt(0).widget()
-            if isinstance(line_edit, QLineEdit):
-                line_edit.setText(str(value) if value is not None else '')
-
-    def get_widget_value_typed(self, widget, value_type):
-        """Get the value of the widget with proper typing."""
-        if isinstance(widget, QCheckBox):
-            return widget.isChecked()
-        elif isinstance(widget, QComboBox):
-            return widget.currentText() or None
-        elif isinstance(widget, QLineEdit):
-            text = widget.text()
-            if value_type == 'int':
-                return int(text) if text else None
-            elif value_type == 'float':
-                return float(text) if text else None
-            else:
-                return text or None
-        elif isinstance(widget, QWidget) and widget.layout():
-            # This is for the model_path widget
-            line_edit = widget.layout().itemAt(0).widget()
-            if isinstance(line_edit, QLineEdit):
-                return line_edit.text() or None
-        return None
+        self.settings[self._path(category, sub_category, key)].set_value(config_value)
 
     def refresh_model_option_visibility(self, *_):
-        """Re-apply model_option_visible() to every model_options widget."""
+        """Re-apply model_option_visible() to every model_options field."""
         use_api = bool(self.use_api_checkbox and self.use_api_checkbox.isChecked())
-        backend = self.backend_combobox.currentText() if self.backend_combobox else 'ctranslate2'
-        self.iterate_settings(
-            lambda w, c, s, k, m: self.toggle_widget_visibility(w, c, s, k, use_api, backend))
+        backend = self.backend_combobox.value() if self.backend_combobox else 'ctranslate2'
+        for setting in self.settings.values():
+            if setting.category != 'model_options' or setting.sub_category not in ('api', 'local', 'whispercpp'):
+                continue
+            setting.field.setVisible(model_option_visible(setting.sub_category, setting.key, use_api, backend))
+        self.refresh_validation()
 
     def toggle_api_local_options(self, use_api):
         """Toggle visibility of API and local options (kept for callers of the old name)."""
         self.refresh_model_option_visibility()
 
-    def toggle_widget_visibility(self, widget, category, sub_category, key, use_api, backend='ctranslate2'):
-        if category != 'model_options' or sub_category not in ('api', 'local', 'whispercpp'):
-            return
-        visible = model_option_visible(sub_category, key, use_api, backend)
-        widget.setVisible(visible)
-
-        # Also toggle visibility of the corresponding label and help button
-        label = self.findChild(QLabel, f"{category}_{sub_category}_{key}_label")
-        help_button = self.findChild(QToolButton, f"{category}_{sub_category}_{key}_help")
-        if label:
-            label.setVisible(visible)
-        if help_button:
-            help_button.setVisible(visible)
-
+    @staticmethod
+    def _path(category, sub_category, key):
+        return '.'.join(p for p in (category, sub_category, key) if p)
 
     def iterate_settings(self, func):
-        """Iterate over all settings and apply a function to each."""
-        for category, settings in self.schema.items():
-            for sub_category, sub_settings in settings.items():
-                if isinstance(sub_settings, dict) and 'value' in sub_settings:
-                    widget = self.findChild(QWidget, f"{category}_{sub_category}_input")
-                    if widget:
-                        func(widget, category, None, sub_category, sub_settings)
-                else:
-                    for key, meta in sub_settings.items():
-                        widget = self.findChild(QWidget, f"{category}_{sub_category}_{key}_input")
-                        if widget:
-                            func(widget, category, sub_category, key, meta)
-
-    def raw_widget_value(self, widget):
-        """The value a widget shows, untyped: unlike get_widget_value_typed it never raises
-        on half-typed text such as 'abc' in an int field."""
-        if isinstance(widget, QCheckBox):
-            return widget.isChecked()
-        if isinstance(widget, QComboBox):
-            return widget.currentText()
-        if isinstance(widget, QLineEdit):
-            return widget.text()
-        if isinstance(widget, QWidget) and widget.layout():
-            line_edit = widget.layout().itemAt(0).widget()  # the model_path container
-            if isinstance(line_edit, QLineEdit):
-                return line_edit.text()
-        return None
+        """Apply func(widget, category, sub_category, key, meta) to every setting."""
+        for setting in list(self.settings.values()):
+            func(setting.widget, setting.category, setting.sub_category, setting.key, setting.meta)
 
     def widget_values(self):
         """Every setting widget's current value, keyed by (category, sub_category, key)."""
-        values = {}
-        self.iterate_settings(
-            lambda w, category, sub_category, key, meta:
-                values.__setitem__((category, sub_category, key), self.raw_widget_value(w)))
-        return values
+        return {(s.category, s.sub_category, s.key): s.raw() for s in self.settings.values()}
 
     def mark_clean(self):
         """Remember what the widgets show now as the saved state.
@@ -421,6 +611,11 @@ class SettingsWindow(BaseWindow):
         the API key field is filled from the OPENAI_API_KEY environment variable while the
         config holds none, so a value-by-value comparison would call a window nobody touched
         'changed'."""
+        for setting in self.settings.values():
+            if setting.kind == 'list':
+                setting.widget.flush()
+            elif setting.kind == 'hotkey_list':
+                setting.widget.editor.flush()
         self._clean_values = self.widget_values()
 
     def has_unsaved_changes(self):
@@ -435,6 +630,10 @@ class SettingsWindow(BaseWindow):
 
     def closeEvent(self, event):
         """Close silently when nothing changed; otherwise ask before discarding changes."""
+        for setting in self.settings.values():
+            capture = getattr(setting.widget, 'capture', None)
+            if capture is not None and capture.is_recording():
+                capture.stop(cancel=True)
         if self.has_unsaved_changes():
             reply = QMessageBox.question(
                 self,
@@ -452,3 +651,18 @@ class SettingsWindow(BaseWindow):
 
         self.settings_closed.emit()
         super().closeEvent(event)
+
+
+# 820 tall since the Semantic UI theme (ui/theme.py, 13 pt base font, roomier inputs): the
+# longest tab (Model options) then shows without scrolling where the screen allows it.
+PREFERRED_SIZE = (700, 820)
+MINIMUM_SIZE = (560, 420)
+# The window also widens, up to the screen, until every tab title fits without the tab
+# bar's scroll arrows: at 13 pt the six titles alone need more than 700 px.
+TAB_BAR_ALLOWANCE = 30  # the layout's side margins plus the pane's border
+# Room the native frame (title bar, borders) and the taskbar-side margin take out of
+# QScreen.availableGeometry(), which does not include the window decoration.
+FRAME_ALLOWANCE = (40, 90)
+
+DISCARD_TITLE = '尚未儲存的變更'
+DISCARD_QUESTION = '設定有變更尚未儲存，要放棄變更並關閉嗎？'

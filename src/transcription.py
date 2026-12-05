@@ -258,6 +258,42 @@ def _loose_pattern(wrong):
     return rf'(?<![{_LATIN_WORD_CHARS}]){body}(?![{_LATIN_WORD_CHARS}])'
 
 
+REPLACEMENT_MALFORMED = 'malformed'          # no '=>', or an empty `from`
+REPLACEMENT_LOOSE_NON_ASCII = 'loose_non_ascii'   # '~' with a non-ASCII `from`
+
+
+def parse_replacement_rules(spec):
+    """Parse a replacements spec per docs/replacements-dsl.md (v2), without applying it.
+
+    The single parser of the DSL: apply_replacements() runs on its output, and the settings
+    window's rule editor validates with it, so the UI never re-implements the grammar.
+
+    Returns:
+        (rules, problems): rules is a list of (wrong, right, loose) in order, `wrong` without
+        the `~`; problems is a list of (item, reason) for the items the DSL ignores, `item`
+        stripped and `reason` REPLACEMENT_MALFORMED or REPLACEMENT_LOOSE_NON_ASCII.
+    """
+    rules, problems = [], []
+    if not spec:
+        return rules, problems
+    for item in spec.split(','):
+        if '=>' not in item:
+            problems.append((item.strip(), REPLACEMENT_MALFORMED))
+            continue
+        wrong, right = (part.strip() for part in item.split('=>', 1))
+        loose = wrong.startswith('~')
+        if loose:
+            wrong = wrong[1:].strip()
+        if not wrong:
+            problems.append((item.strip(), REPLACEMENT_MALFORMED))
+            continue
+        if loose and not wrong.isascii():
+            problems.append((item.strip(), REPLACEMENT_LOOSE_NON_ASCII))
+            continue
+        rules.append((wrong, right, loose))
+    return rules, problems
+
+
 def apply_replacements(text, spec):
     """Rewrite words the model reliably mis-hears, per a 'wrong=>right, ...' spec.
 
@@ -292,22 +328,15 @@ def apply_replacements(text, spec):
     if not spec:
         return text
 
-    for item in spec.split(','):
-        if '=>' not in item:
-            ConfigManager.console_print(f"ignoring malformed replacement {item.strip()!r}")
-            continue
-        wrong, right = (part.strip() for part in item.split('=>', 1))
-        loose = wrong.startswith('~')
-        if loose:
-            wrong = wrong[1:].strip()
-        if not wrong:
-            ConfigManager.console_print(f"ignoring malformed replacement {item.strip()!r}")
-            continue
-        if loose and not wrong.isascii():
+    rules, problems = parse_replacement_rules(spec)
+    for item, reason in problems:
+        if reason == REPLACEMENT_LOOSE_NON_ASCII:
             ConfigManager.console_print(
-                f"ignoring invalid loose replacement {item.strip()!r}: "
+                f"ignoring invalid loose replacement {item!r}: "
                 "'~' needs an ASCII pattern")
-            continue
+        else:
+            ConfigManager.console_print(f"ignoring malformed replacement {item!r}")
+    for wrong, right, loose in rules:
         if loose:
             pattern = _loose_pattern(wrong)
         elif wrong.isascii():

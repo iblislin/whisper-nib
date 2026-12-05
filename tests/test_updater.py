@@ -841,17 +841,19 @@ class Wiring(unittest.TestCase):
         self.assertIn('測試版也會收到', channel['description'])
         self.assertIn('-rc.N', channel['description'])
 
-    def test_settings_window_offers_the_channel_as_a_combobox(self):
-        from PySide6.QtWidgets import QApplication, QComboBox
+    def test_settings_window_offers_the_channel_as_a_button_group(self):
+        # Two options: a Semantic button group (ui-design.md: fewer than 4 options).
+        from PySide6.QtWidgets import QApplication
         QApplication.instance() or QApplication([])
+        from semantic_qt import ButtonGroup
         from ui.settings_window import SettingsWindow
         from utils import ConfigManager
         ConfigManager.initialize()
         win = SettingsWindow()
-        combo = win.findChild(QComboBox, 'updates_channel_input')
-        self.assertIsNotNone(combo)
-        self.assertEqual([combo.itemText(i) for i in range(combo.count())], ['stable', 'beta'])
-        self.assertEqual(combo.currentText(), 'stable')
+        group = win.findChild(ButtonGroup, 'updates_channel_input')
+        self.assertIsNotNone(group)
+        self.assertEqual(group.options(), ['stable', 'beta'])
+        self.assertEqual(group.value(), 'stable')
         win.close()
 
     def test_main_passes_the_configured_channel(self):

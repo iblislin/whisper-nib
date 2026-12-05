@@ -45,10 +45,14 @@ binaries = collect_dynamic_libs('opencc')
 hiddenimports = [
     # imported inside functions or under `if __name__ == '__main__'`
     'app_paths', 'selftest', 'whispercpp_backend', 'win_hotkey', 'win_job', 'updater',
-    'update_ui',
+    'update_ui', 'key_capture', 'sound_devices', 'whisper_languages',
     # src/ui has no __init__.py (namespace package)
     'ui.base_window', 'ui.correction_popup', 'ui.main_window', 'ui.rec_indicator',
-    'ui.settings_window', 'ui.status_window', 'ui.theme',
+    'ui.settings_window', 'ui.settings_widgets', 'ui.status_window', 'ui.theme',
+    # the Semantic UI component package the settings window is built from
+    'semantic_qt', 'semantic_qt.tokens', 'semantic_qt.stylesheet', 'semantic_qt.form',
+    'semantic_qt.inputs', 'semantic_qt.toggle', 'semantic_qt.button_group',
+    'semantic_qt.list_editor',
     # pynput picks its backend by platform at run time
     'pynput.keyboard._win32', 'pynput.mouse._win32', 'pynput._util.win32',
     'opencc',

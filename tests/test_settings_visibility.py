@@ -15,7 +15,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QLabel, QWidget  # noqa: E402
+from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -68,11 +68,16 @@ class Window(unittest.TestCase):
         self.addCleanup(self.w.deleteLater)
 
     def hidden(self, name):
+        # The whole stacked field (label + input + error prompt) is hidden or shown as one.
         widget = self.w.findChild(QWidget, f'model_options_{name}_input')
-        label = self.w.findChild(QLabel, f'model_options_{name}_label')
+        field = self.w.findChild(QWidget, f'model_options_{name}_field')
         self.assertIsNotNone(widget, name)
-        self.assertEqual(widget.isHidden(), label.isHidden(), f'{name}: label follows its widget')
-        return widget.isHidden()
+        self.assertIsNotNone(field, name)
+        self.assertTrue(field.isAncestorOf(widget), name)
+        label = self.w.findChild(QLabel, f'model_options_{name}_label')
+        if label is not None:
+            self.assertTrue(field.isAncestorOf(label), f'{name}: label inside its field')
+        return field.isHidden()
 
     def test_whispercpp_selected(self):
         self.assertFalse(self.hidden('whispercpp_server_path'))
@@ -84,11 +89,11 @@ class Window(unittest.TestCase):
         self.assertTrue(self.hidden('api_base_url'))
 
     def test_switching_backend_and_api_updates_the_view(self):
-        combo = self.w.findChild(QComboBox, 'model_options_local_backend_input')
-        combo.setCurrentText('ctranslate2')
+        group = self.w.findChild(sw.ButtonGroup, 'model_options_local_backend_input')
+        group.set_value('ctranslate2')
         self.assertTrue(self.hidden('whispercpp_server_path'))
         self.assertFalse(self.hidden('local_compute_type'))
-        combo.setCurrentText('whispercpp')
+        group.set_value('whispercpp')
         self.assertFalse(self.hidden('whispercpp_server_path'))
         self.w.findChild(QCheckBox, 'model_options_use_api_input').setChecked(True)
         self.assertTrue(self.hidden('whispercpp_server_path'))

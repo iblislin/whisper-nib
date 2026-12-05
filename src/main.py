@@ -130,6 +130,7 @@ class WhisperWriterApp(QObject):
         last_paste.monitor_ok = lambda: bool(
             getattr(self.key_listener.active_backend, 'reports_activity', False))
         self.key_listener.add_callback("on_activity", last_paste.on_activity)
+        self.attach_key_capture()
 
         model_options = ConfigManager.get_config_section('model_options')
         model_path = model_options.get('local', {}).get('model_path')
@@ -162,6 +163,32 @@ class WhisperWriterApp(QObject):
         if sys.platform == 'win32':
             self.setup_correction_hotkey()
         self.main_window.show()
+
+    def attach_key_capture(self):
+        """
+        Let the settings window's 「錄製」 buttons record hotkeys with this key listener, so the
+        recorded names are exactly the ones it listens for. While recording, the listener's
+        activation chord and (Windows) the correction popup's global hotkey are suspended.
+        """
+        from key_capture import ListenerCaptureSource
+        suspend, resume = [], []
+        if sys.platform == 'win32':
+            suspend.append(self.suspend_correction_hotkey)
+            resume.append(self.resume_correction_hotkey)
+        self.settings_window.set_capture_source(
+            ListenerCaptureSource(self.key_listener, suspend, resume))
+
+    def suspend_correction_hotkey(self):
+        hotkey = getattr(self, 'win_hotkey', None)
+        self._suspended_hotkey = getattr(hotkey, 'registered', None)
+        if hotkey is not None and self._suspended_hotkey:
+            hotkey.unregister()
+
+    def resume_correction_hotkey(self):
+        spec, self._suspended_hotkey = getattr(self, '_suspended_hotkey', None), None
+        hotkey = getattr(self, 'win_hotkey', None)
+        if hotkey is not None and spec:
+            hotkey.register(self.app, spec)
 
     def setup_updater(self):
         """

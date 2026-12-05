@@ -1,8 +1,25 @@
+# Settings-window metadata (optional keys beside value/type/description; ConfigManager only
+# reads `value`). The window picks each widget by rule from these, never by setting name:
+#   options            fixed choices: <4 -> button group, 4+ -> dropdown
+#   options_from       choices computed at run time (whisper_languages, sound_devices)
+#   suggestions        suggested values, free text allowed -> editable dropdown
+#   rows               long / multi-line text -> textarea of that many lines
+#   list               a list stored as a comma-separated string -> list editor:
+#                      ordered | set | replacements (pair list) | hotkeys (recorded chords)
+#   hotkey: windows    one hotkey recorded with the key capture, Windows RegisterHotKey format
+#   min, max, step, decimals, suffix   number input range (int / float)
+#   path: file         line edit + Browse
+#   secret: true       password echo
+#   format: url        validated as an http(s) URL
+#   display_after      show this setting right after another of the same tab ("sub.key")
+#   enabled_when       {setting: "<category>.<sub>.<key>", in: [...], reason: "..."}: greyed
+#                      out (value kept) while the other setting is not one of `in`
 # Configuration options for the Whisper models
 model_options:
   use_api:
     value: false
     type: bool
+    display_after: common.hotwords
     description: "Toggle to choose whether to use the OpenAI API or a local Whisper model for transcription."
 
   # Common configuration options for both API and local models
@@ -10,33 +27,46 @@ model_options:
     language:
       value: null
       type: str
-      description: "The language code for the transcription in ISO-639-1 format."
+      options_from: whisper_languages
+      description: "The language Whisper transcribes (its ISO-639-1 code is what is stored); 自動偵測 lets Whisper detect it. Whisper has no zh-TW: for Traditional Chinese pick 中文（zh）, which the zh-TW fine-tune (r3.2) and OpenCC (s2tw / s2twp, Post processing tab) turn into Traditional."
     temperature:
       value: 0.0
       type: float
+      min: 0.0
+      max: 1.0
+      step: 0.1
+      decimals: 1
       description: "Controls the randomness of the transcription output. Lower values make the output more focused and deterministic."
     initial_prompt:
       value: null
       type: str
+      rows: 4
       description: "A string used as an initial prompt to condition the transcription. More info: https://platform.openai.com/docs/guides/speech-to-text/prompting"
     hotwords:
       value: null
       type: str
-      description: "Local model only: vocabulary to bias the transcription towards, re-injected into every 30s window. Unlike initial_prompt it survives a prompt reset and cannot be evicted by accumulated text, so put terms the model mis-hears here. Ignored when use_api is true."
+      list: ordered
+      description: "Local model only: vocabulary to bias the transcription towards, re-injected into every 30s window. Unlike initial_prompt it survives a prompt reset and cannot be evicted by accumulated text, so put terms the model mis-hears here. Order matters: when the list is longer than the model's prompt allows, the terms at the top are the ones kept. Ignored when use_api is true."
 
   # Configuration options for the OpenAI API
   api:
     model:
       value: whisper-1
       type: str
-      description: "The model to use for transcription. Currently only 'whisper-1' is available."
+      suggestions:
+        - whisper-1
+        - gpt-4o-transcribe
+        - gpt-4o-mini-transcribe
+      description: "The model to use for transcription: one of the suggestions for the OpenAI API, or any name your API endpoint serves."
     base_url:
       value: https://api.openai.com/v1
       type: str
+      format: url
       description: "The base URL for the API. Can be changed to use a local API endpoint."
     api_key:
       value: null
       type: str
+      secret: true
       description: "Your API key for the OpenAI API. Required for non-local API usage."
 
   # Configuration options for the faster-whisper model
@@ -92,6 +122,7 @@ model_options:
     model_path:
       value: null
       type: str
+      path: file
       description: "The path to the local Whisper model. If not specified, the default model will be downloaded."
     backend:
       value: ctranslate2
@@ -106,14 +137,17 @@ model_options:
     server_path:
       value: null
       type: str
+      path: file
       description: "Path to the whisper.cpp whisper-server executable (whisper-server.exe on Windows). Started by the app on 127.0.0.1 with a random free port, kept running with the model loaded, and stopped when the app exits."
     model_path:
       value: null
       type: str
+      path: file
       description: "Path to the ggml model file, e.g. ggml-breeze-turbo-r32-q8_0.bin."
     vad_model_path:
       value: null
       type: str
+      path: file
       description: "Path to the ggml Silero VAD model (ggml-silero-v6.2.0.bin). VAD runs only when this is set AND local.vad_filter is true, with faster-whisper's VAD parameters (min speech 0 ms, min silence 2000 ms, padding 400 ms)."
     use_gpu:
       value: true
@@ -130,7 +164,10 @@ model_options:
     threads:
       value: 4
       type: int
-      description: "CPU threads for whisper-server (-t)."
+      min: 1
+      max: 64
+      step: 1
+      description: "CPU threads for whisper-server (-t). With use_gpu on the model runs on the GPU, and these threads mainly serve the parts that stay on the CPU: the VAD (whisper.cpp v1.9.6 always runs it on the CPU) and the mel-spectrogram preprocessing. With use_gpu off they run the whole model."
     suppress_nst:
       value: true
       type: bool
@@ -145,7 +182,8 @@ recording_options:
   activation_key:
     value: ctrl+shift+space
     type: str
-    description: "The keyboard shortcut to activate the recording and transcribing process. Separate keys with a '+', and alternative shortcuts with a ',' (e.g. 'f13, ctrl+shift+space')."
+    list: hotkeys
+    description: "The keyboard shortcuts that start (and, depending on the recording mode, stop) a recording. Press 錄製 and then the key or key combination; several alternatives may be listed, e.g. a foot pedal's F13 and Ctrl+Shift+Space. Stored as keys joined by '+' and alternatives separated by ','."
   input_backend:
     value: auto
     type: str
@@ -166,18 +204,31 @@ recording_options:
   sound_device:
     value: null
     type: str
-    description: "The numeric index of the sound device to use for recording. To find device numbers, run `python -m sounddevice`"
+    options_from: sound_devices
+    description: "The microphone to record from. 系統預設 follows the system's default input device. The device's name is stored, so it is found again after USB devices are plugged in or out (an old numeric device index is still accepted). A device that is not present when recording starts falls back to the system default."
   sample_rate:
     value: 16000
     type: int
+    min: 8000
+    max: 48000
+    step: 1000
+    suffix: " Hz"
     description: "The sample rate in Hz to use for recording."
   silence_duration:
     value: 900
     type: int
+    min: 100
+    max: 10000
+    step: 100
+    suffix: " ms"
     description: "The duration in milliseconds to wait for silence before stopping the recording."
   min_duration:
     value: 100
     type: int
+    min: 0
+    max: 10000
+    step: 50
+    suffix: " ms"
     description: "The minimum duration in milliseconds for a recording to be processed. Recordings shorter than this will be discarded."
 
 # Post-processing options for the transcribed text
@@ -185,6 +236,11 @@ post_processing:
   writing_key_press_delay:
     value: 0.005
     type: float
+    min: 0.0
+    max: 1.0
+    step: 0.001
+    decimals: 3
+    suffix: " s"
     description: "The delay in seconds between each key press when writing the transcribed text."
   remove_trailing_period:
     value: false
@@ -197,6 +253,7 @@ post_processing:
   replacements:
     value: null
     type: str
+    list: replacements
     description: "Deterministic fixes for words the model reliably mis-hears, as 'wrong=>right' pairs separated by commas. Use only for forms observed in the log: a rule built from a guessed mis-hearing rewrites text that was never wrong. ASCII patterns match whole words only and are case-sensitive; a '~' prefix (~cloud code=>Claude Code) makes an ASCII pattern case-insensitive and lets each space match zero or more whitespace. The right-hand side is literal. Full spec: docs/replacements-dsl.md."
   collapse_punctuation:
     value: false
@@ -209,6 +266,10 @@ post_processing:
   cjk_latin_spacing:
     value: false
     type: bool
+    enabled_when:
+      setting: model_options.common.language
+      in: [zh, yue, ja, null]
+      reason: "只對漢字有作用：Language 為中文（zh）、粵語（yue）、日本語（ja）或自動偵測時才會套用。"
     description: "Insert one space where a Han character meets a Latin letter or digit (固定式IP -> 固定式 IP, 第3輪 -> 第 3 輪), and remove any space beside full-width punctuation (IP ， -> IP，)."
   remove_capitalization:
     value: false
@@ -226,10 +287,19 @@ post_processing:
   opencc_keep:
     value: null
     type: str
+    list: set
+    enabled_when:
+      setting: model_options.common.language
+      in: [zh, yue, null]
+      reason: "OpenCC 繁簡轉換只對中文有作用：Language 為中文（zh）、粵語（yue）或自動偵測時才會套用。"
     description: "Comma-separated words OpenCC must leave alone, written in Traditional, e.g. '文件, 參數' (s2twp turns them into 檔案 and 引數). Both the word and its Simplified form are shielded, so it works whichever script Whisper emits."
   opencc_config:
     value: "off"
     type: str
+    enabled_when:
+      setting: model_options.common.language
+      in: [zh, yue, null]
+      reason: "OpenCC 繁簡轉換只對中文有作用：Language 為中文（zh）、粵語（yue）或自動偵測時才會套用。"
     description: "Convert the transcription between Chinese variants using OpenCC. Use 's2twp' for Traditional Chinese with Taiwanese vocabulary, 's2tw' to convert characters only, or 'off' to disable."
     options:
       - "off"
@@ -259,6 +329,9 @@ misc:
   save_recordings:
     value: 0
     type: int
+    min: 0
+    max: 2147483647
+    step: 1
     description: "Keep the last N recordings as timestamped WAV files under recordings/, with the transcription time and text in recordings/index.tsv, so a slow or wrong transcription can be replayed. 0 disables it."
 
 # The correction popup (review and correct recent dictations)
@@ -266,7 +339,8 @@ correction_popup:
   hotkey:
     value: win+q
     type: str
-    description: "Windows only: global hotkey that opens or closes the correction popup, e.g. 'win+q' or 'ctrl+alt+q' (modifiers ctrl/alt/shift/win plus one letter, digit or F1-F24). If it cannot be registered (Explorer owns Win+Q until DisabledHotkeys contains Q), Ctrl+Alt+Q is used instead and a tray notification says so; the tray action 「啟用 Win+Q」 frees Win+Q. On Linux the window manager binds bin/whisper-correct instead."
+    hotkey: windows
+    description: "Windows only: global hotkey that opens or closes the correction popup. Press 錄製 and then the combination, e.g. Win+Q or Ctrl+Alt+Q (modifiers Ctrl/Alt/Shift/Win plus one letter, digit or F1-F24). If it cannot be registered (Explorer owns Win+Q until DisabledHotkeys contains Q), Ctrl+Alt+Q is used instead and a tray notification says so; the tray action 「啟用 Win+Q」 frees Win+Q. On Linux the window manager binds bin/whisper-correct instead."
 
 # In-app updates (Windows MSI build only; see docs/windows-msi.md)
 updates:

@@ -301,10 +301,48 @@ class AnyKeyChord:
         return any(chord.is_active() for chord in self.chords)
 
 
+GENERIC_MODIFIERS = {
+    'CTRL': frozenset({KeyCode.CTRL_LEFT, KeyCode.CTRL_RIGHT}),
+    'SHIFT': frozenset({KeyCode.SHIFT_LEFT, KeyCode.SHIFT_RIGHT}),
+    'ALT': frozenset({KeyCode.ALT_LEFT, KeyCode.ALT_RIGHT}),
+    'META': frozenset({KeyCode.META_LEFT, KeyCode.META_RIGHT}),
+}
+
+
+def parse_key_names(combination_string):
+    """
+    Parse one chord ('ctrl+shift+space', 'f13', 'ctrl_right') into key codes.
+
+    The single parser of the activation-key format, shared by the listener and the settings
+    window's key capture. A generic modifier name (ctrl, shift, alt, meta) stands for either
+    side; every other name is a KeyCode member name, case-insensitive.
+
+    Returns:
+        (keys, unknown): keys is a set of KeyCode / frozenset[KeyCode]; unknown lists the
+        names that matched nothing, upper-cased and stripped.
+    """
+    keys, unknown = set(), []
+    for key in combination_string.upper().split('+'):
+        key = key.strip()
+        if key in GENERIC_MODIFIERS:
+            keys.add(GENERIC_MODIFIERS[key])
+        else:
+            try:
+                keys.add(KeyCode[key])
+            except KeyError:
+                unknown.append(key)
+    return keys, unknown
+
+
 class KeyListener:
     """
     Manages input backends and listens for specific key combinations.
     """
+
+    # While set, every key event goes to this callable, (key_code, event_type), instead of
+    # the activation chord: the settings window records a hotkey with the live backend,
+    # and the live hotkey must not fire while it does. Called on the backend's thread.
+    capture_hook = None
 
     def __init__(self):
         """Initialize the KeyListener with backends and activation keys."""
@@ -395,24 +433,9 @@ class KeyListener:
 
     def parse_key_combination(self, combination_string: str) -> Set[KeyCode | frozenset[KeyCode]]:
         """Parse a string representation of key combination into a set of KeyCodes."""
-        keys = set()
-        key_map = {
-            'CTRL': frozenset({KeyCode.CTRL_LEFT, KeyCode.CTRL_RIGHT}),
-            'SHIFT': frozenset({KeyCode.SHIFT_LEFT, KeyCode.SHIFT_RIGHT}),
-            'ALT': frozenset({KeyCode.ALT_LEFT, KeyCode.ALT_RIGHT}),
-            'META': frozenset({KeyCode.META_LEFT, KeyCode.META_RIGHT}),
-        }
-
-        for key in combination_string.upper().split('+'):
-            key = key.strip()
-            if key in key_map:
-                keys.add(key_map[key])
-            else:
-                try:
-                    keycode = KeyCode[key]
-                    keys.add(keycode)
-                except KeyError:
-                    print(f"Unknown key: {key}")
+        keys, unknown = parse_key_names(combination_string)
+        for key in unknown:
+            print(f"Unknown key: {key}")
         return keys
 
     def set_activation_keys(self, keys: Set[KeyCode]):
@@ -421,6 +444,10 @@ class KeyListener:
 
     def on_input_event(self, event):
         """Handle input events and trigger callbacks if the key chord becomes active or inactive."""
+        hook = self.capture_hook
+        if hook is not None:
+            hook(*event)
+            return
         if not self.key_chord or not self.active_backend:
             return
 

@@ -9,6 +9,7 @@ from PySide6.QtCore import QThread, QMutex, Signal
 from collections import deque
 from threading import Event
 
+from sound_devices import resolve_input_device
 from transcription import transcribe
 from utils import ConfigManager
 
@@ -140,7 +141,8 @@ class ResultThread(QThread):
             data_ready.set()
 
         with sd.InputStream(samplerate=self.sample_rate, channels=1, dtype='int16',
-                            blocksize=frame_size, device=recording_options.get('sound_device'),
+                            blocksize=frame_size,
+                            device=resolve_input_device(recording_options.get('sound_device')),
                             callback=audio_callback):
             while self.is_running and self.is_recording:
                 data_ready.wait()

@@ -1,0 +1,540 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+The settings window's rules (.claude/rules/ui-design.md), pinned: the widget is chosen by the
+setting's schema type and metadata, the list editors keep the stored formats, the replacements
+editor rejects what the DSL rejects, hotkeys are recorded with the key listener (largest set
+held), conditional settings grey out live, an invalid field disables Save, and sound_device
+stores a name while still accepting an old index.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_settings_widgets.py
+"""
+import os
+import sys
+import threading
+import unittest
+from unittest import mock
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton, QToolButton  # noqa: E402
+
+APP = QApplication.instance() or QApplication(sys.argv)
+
+import sound_devices  # noqa: E402
+import transcription  # noqa: E402
+from key_capture import ChordRecorder, ListenerCaptureSource, chord_name, win_hotkey_name  # noqa: E402
+from key_listener import InputEvent, KeyChord, KeyCode, KeyListener  # noqa: E402
+from semantic_qt import (  # noqa: E402
+    ButtonGroup, DecimalInput, Dropdown, ListEditor, NumberInput, TextArea, Toggle,
+)
+from ui import settings_widgets as widgets  # noqa: E402
+from ui import settings_window as sw  # noqa: E402
+from ui import theme  # noqa: E402
+from utils import ConfigManager  # noqa: E402
+from whisper_languages import language_options  # noqa: E402
+
+DEVICES = (['Built-in Mic', 'USB Mic', 'Headset'], 'Built-in Mic')
+
+
+def patched_config(testcase, **overrides):
+    """Schema defaults (never the developer's real config), plus dotted-path overrides."""
+    cm = ConfigManager()
+    cm.schema = cm.load_config_schema()
+    cm.config = cm.load_default_config()
+    for path, value in overrides.items():
+        node = cm.config
+        *parents, last = path.split('.')
+        for key in parents:
+            node = node[key]
+        node[last] = value
+
+    def reload_defaults():
+        cm.config = cm.load_default_config()
+
+    for p in (mock.patch.object(ConfigManager, '_instance', cm),
+              mock.patch.object(ConfigManager, 'reload_config', reload_defaults),
+              mock.patch.object(sound_devices, 'list_input_devices', return_value=DEVICES)):
+        p.start()
+        testcase.addCleanup(p.stop)
+    return cm
+
+
+def window(testcase, **overrides):
+    patched_config(testcase, **overrides)
+    w = sw.SettingsWindow()
+    testcase.addCleanup(w.deleteLater)
+    return w
+
+
+def flush(w):
+    for s in w.settings.values():
+        if isinstance(s.widget, ListEditor):
+            s.widget.flush()
+        elif hasattr(s.widget, 'editor'):
+            s.widget.editor.flush()
+    APP.processEvents()
+
+
+# -- widget choice ---------------------------------------------------------------------------
+
+class WidgetByRule(unittest.TestCase):
+    def test_kind_follows_type_and_metadata_not_the_name(self):
+        k = sw.widget_kind
+        self.assertEqual(k({'type': 'bool'}), 'toggle')
+        self.assertEqual(k({'type': 'int'}), 'number')
+        self.assertEqual(k({'type': 'float'}), 'decimal')
+        self.assertEqual(k({'type': 'str', 'options': ['a', 'b', 'c']}), 'button_group')
+        self.assertEqual(k({'type': 'str', 'options': ['a', 'b', 'c', 'd']}), 'dropdown')
+        self.assertEqual(k({'type': 'str', 'suggestions': ['a']}), 'editable_dropdown')
+        self.assertEqual(k({'type': 'str', 'rows': 4}), 'textarea')
+        self.assertEqual(k({'type': 'str', 'list': 'ordered'}), 'list')
+        self.assertEqual(k({'type': 'str', 'list': 'hotkeys'}), 'hotkey_list')
+        self.assertEqual(k({'type': 'str', 'hotkey': 'windows'}), 'hotkey')
+        self.assertEqual(k({'type': 'str', 'path': 'file'}), 'path')
+        self.assertEqual(k({'type': 'str', 'options_from': 'whisper_languages'}), 'dropdown')
+        self.assertEqual(k({'type': 'str', 'options_from': 'sound_devices'}), 'sound_device')
+        self.assertEqual(k({'type': 'str'}), 'line_edit')
+
+    def test_every_schema_setting_gets_the_widget_of_its_kind(self):
+        w = window(self)
+        expected = {
+            'toggle': Toggle, 'number': NumberInput, 'decimal': DecimalInput,
+            'button_group': ButtonGroup, 'dropdown': Dropdown, 'editable_dropdown': Dropdown,
+            'textarea': TextArea, 'list': ListEditor, 'hotkey_list': widgets.HotkeyListEditor,
+            'hotkey': widgets.WinHotkeyInput, 'path': widgets.PathInput,
+            'sound_device': widgets.SoundDeviceInput, 'line_edit': QLineEdit,
+        }
+        self.assertGreater(len(w.settings), 40, 'control: the schema settings were built')
+        for path, s in w.settings.items():
+            self.assertIsInstance(s.widget, expected[s.kind], path)
+            if s.kind == 'dropdown':
+                self.assertFalse(s.widget.isEditable(), path)
+            if s.kind == 'editable_dropdown':
+                self.assertTrue(s.widget.isEditable(), path)
+
+    def test_the_wishlist_fields(self):
+        w = window(self)
+        kinds = {p: s.kind for p, s in w.settings.items()}
+        self.assertEqual(kinds['model_options.common.language'], 'dropdown')
+        self.assertEqual(kinds['model_options.common.initial_prompt'], 'textarea')
+        self.assertEqual(kinds['model_options.common.hotwords'], 'list')
+        self.assertEqual(kinds['model_options.api.model'], 'editable_dropdown')
+        self.assertEqual(kinds['post_processing.replacements'], 'list')
+        self.assertEqual(kinds['post_processing.opencc_keep'], 'list')
+        self.assertEqual(kinds['recording_options.activation_key'], 'hotkey_list')
+        self.assertEqual(kinds['correction_popup.hotkey'], 'hotkey')
+        self.assertEqual(kinds['recording_options.sound_device'], 'sound_device')
+        for path in ('model_options.whispercpp.flash_attn', 'model_options.local.backend',
+                     'updates.channel', 'model_options.local.device'):
+            self.assertEqual(kinds[path], 'button_group', path)
+        numbers = [p for p, k in kinds.items() if k in ('number', 'decimal')]
+        self.assertEqual(len(numbers), 7, numbers)
+
+    def test_number_ranges(self):
+        w = window(self)
+        t = w.settings['model_options.common.temperature'].widget
+        self.assertEqual((t.minimum(), t.maximum(), t.singleStep()), (0.0, 1.0, 0.1))
+        keep = w.settings['misc.save_recordings'].widget
+        self.assertEqual(keep.maximum(), 2 ** 31 - 1)
+        for path, s in w.settings.items():
+            if s.kind in ('number', 'decimal'):
+                self.assertIn('min', s.meta, path)
+                self.assertIn('max', s.meta, path)
+                self.assertIn('step', s.meta, path)
+
+    def test_language_list(self):
+        options = language_options()
+        self.assertEqual(options[0], (None, '自動偵測'))
+        self.assertEqual([o[0] for o in options[1:5]], ['zh', 'en', 'ja', 'yue'])
+        self.assertEqual(options[1][1], '中文（zh）')
+        self.assertEqual(len(options), 101)     # auto + Whisper's 100 codes
+        self.assertEqual(len({o[0] for o in options}), 101)
+
+    def test_use_api_sits_after_hotwords_before_model(self):
+        w = window(self)
+        order = [p for p in w.settings if p.startswith('model_options.')]
+        i = order.index('model_options.use_api')
+        self.assertEqual(order[i - 1], 'model_options.common.hotwords')
+        self.assertEqual(order[i + 1], 'model_options.api.model')
+
+    def test_no_help_buttons_tooltips_on_label_and_input(self):
+        w = window(self)
+        # (the tab bar's own scroll arrows are QToolButtons too; no other may exist)
+        self.assertEqual([b.objectName() for b in w.findChildren(QToolButton)
+                          if not b.objectName().startswith('Scroll')], [])
+        s = w.settings['model_options.common.temperature']
+        self.assertIn('randomness', s.widget.toolTip())
+        self.assertIn('randomness', s.field.label.toolTip())
+        self.assertEqual(s.field.label.cursor().shape(), Qt.WhatsThisCursor)
+        toggle = w.settings['model_options.use_api']
+        self.assertIsNone(toggle.field.label)       # the toggle carries its own label text
+        self.assertEqual(toggle.widget.text(), 'Use api')
+        self.assertIn('OpenAI API', toggle.widget.toolTip())
+
+    def test_labels_bold_and_larger_rows_never_thinner_than_an_input(self):
+        theme_app = theme.build_stylesheet(17)
+        self.assertRegex(theme_app, r'QLabel\[semanticRole="field-label"\] \{[^}]*font-weight: bold')
+        w = window(self)
+        w.show()
+        APP.processEvents()
+        self.addCleanup(w.hide)
+        minimum = theme.row_min_height()
+        for path in ('model_options.use_api', 'model_options.local.device'):
+            self.assertGreaterEqual(w.settings[path].field.body.height(), minimum, path)
+        self.assertEqual(theme.LABEL_FONT_PT, theme.BASE_FONT_PT + 1)
+
+    def test_fields_are_hover_targets(self):
+        w = window(self)
+        field = w.settings['model_options.common.temperature'].field
+        self.assertEqual(field.property('semanticRole'), 'field')
+        self.assertTrue(field.testAttribute(Qt.WA_Hover))
+        self.assertIn(f'QWidget[semanticRole="field"]:hover {{\n    background: {theme.ROW_HOVER};',
+                      theme.build_stylesheet(17))
+
+
+# -- list editors ------------------------------------------------------------------------------
+
+class ListEditors(unittest.TestCase):
+    def test_hotwords_round_trip_keeps_order_and_format(self):
+        spec = 'Claude Code, glab,GitLab, Kafka'
+        w = window(self, **{'model_options.common.hotwords': spec})
+        s = w.settings['model_options.common.hotwords']
+        self.assertEqual(s.widget.rows(), [('Claude Code',), ('glab',), ('GitLab',), ('Kafka',)])
+        self.assertEqual(s.value(), spec)               # untouched: byte for byte
+        s.widget.move_row(3, 0)
+        s.widget.add_row(('Docker',))
+        self.assertEqual(s.value(), 'Kafka, Claude Code, glab, GitLab, Docker')
+        self.assertIn('5', s.widget.count_label.text())
+
+    def test_opencc_keep_is_set_like(self):
+        w = window(self, **{'post_processing.opencc_keep': '文件, 參數'})
+        editor = w.settings['post_processing.opencc_keep'].widget
+        self.assertIsNotNone(editor.add_row(('文件',)))
+        self.assertIsNone(editor.add_row(('函數',)))
+        self.assertEqual(w.settings['post_processing.opencc_keep'].value(), '文件, 參數, 函數')
+
+    def test_replacements_round_trip_through_the_dsl_parser(self):
+        spec = 'Darker=>Docker, 收按=>提案,~cloud code=>Claude Code, ~clode=>Claude'
+        w = window(self, **{'post_processing.replacements': spec})
+        s = w.settings['post_processing.replacements']
+        self.assertEqual(s.widget.rows(), [('Darker', 'Docker', False), ('收按', '提案', False),
+                                           ('cloud code', 'Claude Code', True), ('clode', 'Claude', True)])
+        self.assertEqual(s.value(), spec)
+        s.widget.move_row(0, 3)
+        out = s.value()
+        self.assertEqual(out, '收按=>提案, ~cloud code=>Claude Code, ~clode=>Claude, Darker=>Docker')
+        rules, problems = transcription.parse_replacement_rules(out)
+        self.assertEqual(problems, [])
+        self.assertEqual(rules, s.widget.rows())        # the order the rules apply in
+        self.assertEqual(transcription.apply_replacements('Darker 收按', out), 'Docker 提案')
+
+    def test_replacements_rejects_what_the_dsl_rejects(self):
+        v = widgets.validate_replacement
+        self.assertIsNone(v(('Darker', 'Docker', False)))
+        self.assertIsNone(v(('收按', '', False)))                       # empty right is allowed
+        self.assertIn('逗號', v(('a,b', 'c', False)))
+        self.assertIn('逗號', v(('a', 'b,c', False)))
+        self.assertIn('英數字', v(('收按', '提案', True)))              # loose needs ASCII
+        self.assertIn('=>', v(('a=>b', 'c', False)))
+        self.assertIn('~', v(('~a', 'b', False)))                     # ~ belongs in the toggle
+        self.assertIn('=>', v(('foo', None, False)))                   # no '=>' at all
+        self.assertIn('空白', v(('  ', 'x', False)))
+
+    def test_invalid_stored_items_are_shown_not_dropped(self):
+        w = window(self, **{'post_processing.replacements': 'Gira=>Jira, foo, ~收按=>提案'})
+        s = w.settings['post_processing.replacements']
+        self.assertEqual(s.widget.rows(), [('Gira', 'Jira', False), ('foo', None, False), ('收按', '提案', True)])
+        self.assertIn('第 2 項', s.validate())
+
+    def test_adder_rejects_a_comma_item(self):
+        w = window(self)
+        editor = w.settings['post_processing.replacements'].widget
+        editor.add_inputs[0][1].setText('a,b')
+        editor.add_inputs[1][1].setText('c')
+        editor.add_from_inputs()
+        self.assertEqual(editor.rows(), [])
+        self.assertIn('逗號', editor.add_prompt.text())
+
+
+# -- key capture -------------------------------------------------------------------------------
+
+def record(events):
+    r = ChordRecorder()
+    for key, pressed in events:
+        (r.press if pressed else r.release)(key)
+    return r
+
+
+class KeyCapture(unittest.TestCase):
+    def test_largest_set_held_at_once_wins(self):
+        K = KeyCode
+        r = record([(K.CTRL_LEFT, True), (K.SHIFT_LEFT, True), (K.SPACE, True),
+                    (K.SPACE, False), (K.SHIFT_LEFT, False), (K.CTRL_LEFT, False)])
+        self.assertTrue(r.done)
+        self.assertEqual(chord_name(r.largest), 'ctrl+shift+space')
+        # released in a different order, and a second smaller chord before letting go
+        r = record([(K.CTRL_LEFT, True), (K.SHIFT_LEFT, True), (K.SPACE, True),
+                    (K.CTRL_LEFT, False), (K.SPACE, False), (K.SPACE, True), (K.SPACE, False),
+                    (K.SHIFT_LEFT, False)])
+        self.assertEqual(chord_name(r.largest), 'ctrl+shift+space')
+
+    def test_lone_right_ctrl_and_f13(self):
+        K = KeyCode
+        self.assertEqual(chord_name(record([(K.CTRL_RIGHT, True), (K.CTRL_RIGHT, False)]).largest),
+                         'ctrl_right')
+        self.assertEqual(chord_name(record([(K.F13, True), (K.F13, False)]).largest), 'f13')
+        self.assertEqual(chord_name({K.SCROLL_LOCK}), 'scroll_lock')
+
+    def test_not_done_while_a_key_is_held_and_stray_releases_ignored(self):
+        K = KeyCode
+        r = record([(K.SPACE, False), (K.F13, True)])     # release of the clicking key first
+        self.assertFalse(r.done)
+        self.assertEqual(r.current(), frozenset({K.F13}))
+        r.press(K.MOUSE_LEFT)
+        self.assertEqual(r.largest, frozenset({K.F13}))   # mouse buttons are not keys
+
+    def test_names_parse_back_to_the_same_keys(self):
+        listener = KeyListener.__new__(KeyListener)
+        K = KeyCode
+        for keys in ({K.CTRL_LEFT, K.SHIFT_RIGHT, K.SPACE}, {K.CTRL_RIGHT}, {K.F13}):
+            name = chord_name(keys)
+            with mock.patch('builtins.print') as p:
+                parsed = listener.parse_key_combination(name)
+            p.assert_not_called()                      # no "Unknown key"
+            self.assertTrue(parsed)
+
+    def test_windows_hotkey_format(self):
+        K = KeyCode
+        self.assertEqual(win_hotkey_name({K.META_LEFT, K.Q}), 'win+q')
+        self.assertEqual(win_hotkey_name({K.ALT_LEFT, K.CTRL_RIGHT, K.F9}), 'ctrl+alt+f9')
+        self.assertEqual(win_hotkey_name({K.CTRL_LEFT, K.ONE}), 'ctrl+1')
+
+    def test_listener_hook_suspends_the_activation_chord(self):
+        listener = KeyListener.__new__(KeyListener)
+        listener.callbacks = {'on_activate': [], 'on_deactivate': [], 'on_activity': []}
+        listener.active_backend = object()
+        listener.key_chord = KeyChord(listener.parse_key_combination('f13'))
+        activated = []
+        listener.add_callback('on_activate', lambda: activated.append(1))
+        suspended, resumed, seen = [], [], []
+        source = ListenerCaptureSource(listener, [lambda: suspended.append(1)], [lambda: resumed.append(1)])
+        source.begin(lambda key, pressed: seen.append((key, pressed)))
+        self.assertEqual(suspended, [1])
+        listener.on_input_event((KeyCode.F13, InputEvent.KEY_PRESS))
+        listener.on_input_event((KeyCode.F13, InputEvent.KEY_RELEASE))
+        self.assertEqual(activated, [], 'the live hotkey did not fire while recording')
+        self.assertEqual(seen, [(KeyCode.F13, True), (KeyCode.F13, False)])
+        source.end()
+        self.assertEqual(resumed, [1])
+        self.assertIsNone(listener.capture_hook)
+        listener.on_input_event((KeyCode.F13, InputEvent.KEY_PRESS))
+        self.assertEqual(activated, [1], 'and fires again afterwards')
+
+    def test_capture_button_with_a_fake_listener_thread(self):
+        """Events arrive on another thread, as from pynput / evdev; the chord is added."""
+        class FakeSource:
+            def __init__(self):
+                self.callback = None
+                self.ended = False
+
+            def begin(self, callback):
+                self.callback = callback
+
+            def end(self):
+                self.ended = True
+
+        source = FakeSource()
+        w = window(self)
+        w.set_capture_source(source)
+        hotkeys = w.settings['recording_options.activation_key'].widget
+        before = hotkeys.editor.rows()
+        hotkeys.capture.click()
+        self.assertTrue(hotkeys.capture.is_recording())
+        K = KeyCode
+
+        def press_from_listener_thread():
+            for key, pressed in ((K.CTRL_RIGHT, True), (K.F5, True), (K.F5, False), (K.CTRL_RIGHT, False)):
+                source.callback(key, pressed)
+        t = threading.Thread(target=press_from_listener_thread)
+        t.start()
+        t.join()
+        for _ in range(5):
+            APP.processEvents()
+        self.assertFalse(hotkeys.capture.is_recording())
+        self.assertTrue(source.ended)
+        hotkeys.editor.flush()
+        self.assertEqual(hotkeys.editor.rows(), before + [('ctrl+f5',)])
+        self.assertEqual(w.settings['recording_options.activation_key'].value(),
+                         'ctrl+shift+space, ctrl+f5')
+
+    def test_capture_can_be_cancelled(self):
+        w = window(self)
+        w.set_capture_source(None)          # Qt fallback
+        field = w.settings['correction_popup.hotkey'].widget
+        field.capture.click()
+        self.assertTrue(field.capture.is_recording())
+        field.capture.click()
+        self.assertFalse(field.capture.is_recording())
+        self.assertEqual(field.text(), 'win+q')
+
+    def test_windows_hotkey_field_validates(self):
+        w = window(self)
+        s = w.settings['correction_popup.hotkey']
+        self.assertIsNone(s.validate())
+        s.widget.set_text('q')               # no modifier
+        self.assertIn('Ctrl', s.validate())
+
+
+# -- conditional disable ----------------------------------------------------------------------
+
+class ConditionalDisable(unittest.TestCase):
+    def state(self, w, path):
+        return w.settings[path].field.control.isEnabled()
+
+    def test_language_controls_opencc_and_cjk_spacing_live(self):
+        w = window(self, **{'model_options.common.language': 'zh',
+                            'post_processing.opencc_config': 's2twp'})
+        lang = w.settings['model_options.common.language'].widget
+        opencc = ('post_processing.opencc_config', 'post_processing.opencc_keep')
+        cjk = 'post_processing.cjk_latin_spacing'
+        for path in opencc + (cjk,):
+            self.assertTrue(self.state(w, path), path)
+        lang.set_value('en')
+        for path in opencc + (cjk,):
+            self.assertFalse(self.state(w, path), path)
+            self.assertIn('Language', w.settings[path].widget.toolTip(), path)
+        self.assertEqual(w.settings['post_processing.opencc_config'].value(), 's2twp')  # kept
+        lang.set_value('ja')
+        self.assertTrue(self.state(w, cjk))
+        self.assertFalse(self.state(w, opencc[0]))
+        lang.set_value(None)                  # auto-detect: unknowable, keep enabled
+        for path in opencc + (cjk,):
+            self.assertTrue(self.state(w, path), path)
+
+
+# -- validation -------------------------------------------------------------------------------
+
+class Validation(unittest.TestCase):
+    def test_invalid_field_disables_save_and_names_it(self):
+        w = window(self)
+        save = w.findChild(QPushButton, 'settings_save_button')
+        self.assertTrue(save.isEnabled())
+        editor = w.settings['post_processing.replacements'].widget
+        editor.set_rows([('收按', '提案', True)])
+        flush(w)
+        self.assertFalse(save.isEnabled())
+        self.assertIn('Replacements', save.toolTip())
+        field = w.settings['post_processing.replacements'].field
+        self.assertTrue(field.error())
+        self.assertFalse(field.prompt.isHidden())
+        editor.set_cell(0, 2, False)          # loose off: valid again
+        flush(w)
+        self.assertTrue(save.isEnabled())
+        self.assertEqual(field.error(), '')
+
+    def test_url_and_number_errors(self):
+        w = window(self, **{'model_options.use_api': True})
+        save = w.findChild(QPushButton, 'settings_save_button')
+        url = w.settings['model_options.api.base_url']
+        url.widget.setText('api.openai.com/v1')
+        self.assertFalse(save.isEnabled())
+        self.assertIn('https://', url.field.error())
+        url.widget.setText('https://api.openai.com/v1')
+        self.assertTrue(save.isEnabled())
+        t = w.settings['model_options.common.temperature']
+        t.widget.lineEdit().setText('')
+        self.assertEqual(t.field.error(), '請輸入 0.0～1.0 之間的數字')
+        self.assertFalse(save.isEnabled())
+
+    def test_hidden_section_errors_do_not_block(self):
+        w = window(self)          # use_api off: the api section is hidden
+        w.settings['model_options.api.base_url'].widget.setText('nonsense')
+        self.assertTrue(w.findChild(QPushButton, 'settings_save_button').isEnabled())
+
+    def test_save_refuses_while_invalid(self):
+        w = window(self, **{'model_options.use_api': True})
+        w.settings['model_options.api.base_url'].widget.setText('x')
+        with mock.patch.object(ConfigManager, 'save_config') as save_config:
+            w.save_settings()
+        save_config.assert_not_called()
+
+
+# -- sound device ------------------------------------------------------------------------------
+
+class FakeSd:
+    def __init__(self):
+        self.devices = [
+            {'name': 'Speakers', 'max_input_channels': 0, 'hostapi': 0},
+            {'name': 'Built-in Mic', 'max_input_channels': 2, 'hostapi': 0},
+            {'name': 'USB Mic', 'max_input_channels': 1, 'hostapi': 0},
+            {'name': 'USB Mic', 'max_input_channels': 1, 'hostapi': 1},
+        ]
+
+    def query_devices(self, device=None, kind=None):
+        if kind == 'input':
+            return self.devices[1]
+        if device is None:
+            return self.devices
+        return self.devices[device]
+
+
+class SoundDevice(unittest.TestCase):
+    def test_listing_and_resolving(self):
+        sd = FakeSd()
+        self.assertEqual(sound_devices.list_input_devices(sd), (['Built-in Mic', 'USB Mic'], 'Built-in Mic'))
+        self.assertIsNone(sound_devices.resolve_input_device(None, sd))
+        self.assertEqual(sound_devices.resolve_input_device('USB Mic', sd), 2)   # default host API
+        self.assertEqual(sound_devices.resolve_input_device(3, sd), 3)           # old index
+        self.assertEqual(sound_devices.resolve_input_device('3', sd), 3)
+        with mock.patch('builtins.print'):
+            self.assertIsNone(sound_devices.resolve_input_device('Gone', sd))
+        self.assertEqual(sound_devices.stored_device_name(2, sd), 'USB Mic')
+        self.assertIsNone(sound_devices.stored_device_name(0, sd))               # not an input
+
+    def test_dropdown_default_entry_old_index_and_absent_name(self):
+        with mock.patch.object(sound_devices, 'stored_device_name', side_effect=lambda v: 'USB Mic' if v == 2 else v):
+            w = window(self, **{'recording_options.sound_device': 2})
+        s = w.settings['recording_options.sound_device']
+        dropdown = s.widget.dropdown
+        self.assertEqual(dropdown.itemText(0), '系統預設（目前：Built-in Mic）')
+        self.assertIsNone(dropdown.itemData(0))
+        self.assertEqual(s.value(), 'USB Mic')            # an old index is saved as its name
+        s.widget.set_value('Old Mic')
+        self.assertEqual(s.value(), 'Old Mic')            # kept, marked absent
+        self.assertIn('未連接', dropdown.currentText())
+        s.widget.set_value(None)
+        self.assertIsNone(s.value())
+
+
+# -- correction popup history ------------------------------------------------------------------
+
+class PopupRows(unittest.TestCase):
+    def test_exactly_visible_rows_no_partial_eleventh(self):
+        import tempfile
+        import ui.correction_popup as cp
+        tmp = tempfile.mkdtemp()
+        with open(os.path.join(tmp, 'index.tsv'), 'w', encoding='utf-8') as f:
+            for i in range(12):
+                f.write(f'20261205-10{i:02d}00-123.wav\t1.5\t合成的句子 {i}\n')
+        with mock.patch.dict(os.environ, {cp.RECORDINGS_DIR_ENV: tmp}), \
+                mock.patch.object(cp, 'active_window_id', return_value='0x1'):
+            popup = cp.CorrectionPopup()
+            self.addCleanup(popup.deleteLater)
+            popup.open_popup()
+            APP.processEvents()
+            self.assertGreater(popup.list.count(), cp.VISIBLE_ROWS)
+            viewport = popup.list.viewport().height()
+            self.assertEqual(viewport, cp.VISIBLE_ROWS * popup._row_px)
+            last = popup.list.visualItemRect(popup.list.item(cp.VISIBLE_ROWS - 1))
+            nxt = popup.list.visualItemRect(popup.list.item(cp.VISIBLE_ROWS))
+            self.assertEqual(last.bottom(), viewport - 1)   # the 10th row ends at the edge
+            self.assertGreaterEqual(nxt.top(), viewport)    # nothing of the 11th shows
+            popup.hide()
+
+
+if __name__ == '__main__':
+    unittest.main()

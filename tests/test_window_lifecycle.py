@@ -393,17 +393,19 @@ class FlashAttnSetting(unittest.TestCase):
     def setUp(self):
         self.cm = patched_config(self)
 
-    def test_combobox_shows_the_setting(self):
+    def test_button_group_shows_the_setting(self):
+        # Three options: a Semantic button group (ui-design.md: fewer than 4 options).
         mo = self.cm.config['model_options']
         mo['local']['backend'] = 'whispercpp'
         for stored, shown in (('auto', 'auto'), ('on', 'on'), (False, 'off'), (True, 'on')):
             mo['whispercpp']['flash_attn'] = stored    # False/True: a hand-written bare off/on
             window = sw.SettingsWindow()
             self.addCleanup(window.deleteLater)
-            combo = window.findChild(sw.QComboBox, 'model_options_whispercpp_flash_attn_input')
-            self.assertIsNotNone(combo)
-            self.assertEqual([combo.itemText(i) for i in range(combo.count())], ['auto', 'on', 'off'])
-            self.assertEqual(combo.currentText(), shown, stored)
+            group = window.findChild(sw.ButtonGroup, 'model_options_whispercpp_flash_attn_input')
+            self.assertIsNotNone(group)
+            self.assertEqual(group.options(), ['auto', 'on', 'off'])
+            self.assertEqual(group.value(), shown, stored)
+            self.assertIsNone(window.settings['model_options.whispercpp.flash_attn'].validate())
 
 
 if __name__ == '__main__':
