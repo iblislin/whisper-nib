@@ -71,5 +71,12 @@ Status: list closed by the user 2026-12-06 (feedback while testing rc.4). Bindin
 17. Translation: hotwords label 熱詞 → 「自訂詞彙（hotwords）」. Scrolling keeps the Qt default
     (no smooth-scroll animation; Fomantic defines none) — record in `.claude/rules/ui-design.md`.
 
+18. **Duration scale** for WhisperWriter's OWN animations (ones Fomantic does not define):
+    `DURATION_FAST_MS = 300`, `DURATION_BASE_MS = 600`, `DURATION_SLOW_MS = 1200`,
+    `DURATION_EXTRA_SLOW_MS = 2400` in `src/semantic_qt/tokens.py`; the recording pulse uses
+    EXTRA_SLOW (2400 ms per breath, was 1600 — the user found it too fast). Values copied from
+    Fomantic components (toggle 300, popup 200, modal 500 …) stay as they are (one-to-one).
+    Record the scale in `.claude/rules/ui-design.md` and `docs/ui-theme.md`.
+
 ## Release
 Full suite + screenshots per item; tag `win-v0.2.0-rc.5` (pre-release, beta channel).
