@@ -1,188 +1,157 @@
-# <img src="./assets/ww-logo.png" alt="WhisperWriter icon" width="25" height="25"> WhisperWriter
+<!-- Copyright 2026 Iblis Lin <iblis@apache.org> -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 
-![version](https://img.shields.io/badge/version-1.0.1-blue)
+# <img src="assets/ww-logo.png" alt="" width="32" height="32"> WhisperWriter zh-TW
 
-<p align="center">
-    <img src="./assets/ww-demo-image-02.gif" alt="WhisperWriter demo gif" width="340" height="136">
-</p>
+**繁體中文** | [English](README.en.md)
 
-**Update (2024-05-28):** I've just merged in a major rewrite of WhisperWriter! We've migrated from using `tkinter` to using `PyQt5` for the UI, added a new settings window for configuration, a new continuous recording mode, support for a local API, and more! Please be patient as I work out any bugs that may have been introduced in the process. If you encounter any problems, please [open a new issue](https://github.com/savbell/whisper-writer/issues)!
+WhisperWriter zh-TW 是一個 Windows 上的口述輸入工具：按一下快捷鍵，對著麥克風說話，辨識好的文字（繁體中文，可以中英夾雜）就會貼進你目前正在使用的視窗。辨識預設在你自己的電腦上進行（whisper.cpp，有顯示卡就走 Vulkan，沒有就用處理器），模型是以 Whisper large-v3-turbo 微調的 breeze-turbo r3.2，已經包在安裝檔裡，不需要網路，錄音也不會離開這台電腦。你也可以改接 OpenAI 或相容的轉寫 API。
 
-WhisperWriter is a small speech-to-text app that uses [OpenAI's Whisper model](https://openai.com/research/whisper) to auto-transcribe recordings from a user's microphone to the active window.
+- [安裝](#安裝)
+- [第一次執行](#第一次執行)
+- [錄音與錄音模式](#錄音與錄音模式)
+- [本機模型與 API 模式](#本機模型與-api-模式)
+- [後處理：自訂詞彙、固定替換、OpenCC](#後處理自訂詞彙固定替換opencc)
+- [修正頁面與 Win+Q 修正視窗](#修正頁面與-winq-修正視窗)
+- [更新](#更新)
+- [錄音與記錄檔放在哪裡](#錄音與記錄檔放在哪裡)
+- [疑難排解](#疑難排解)
+- [授權與致謝](#授權與致謝)
 
-Once started, the script runs in the background and waits for a keyboard shortcut to be pressed (`ctrl+shift+space` by default). When the shortcut is pressed, the app starts recording from your microphone. There are four recording modes to choose from:
-- `continuous` (default): Recording will stop after a long enough pause in your speech. The app will transcribe the text and then start recording again. To stop listening, press the keyboard shortcut again.
-- `voice_activity_detection`: Recording will stop after a long enough pause in your speech. Recording will not start until the keyboard shortcut is pressed again.
-- `press_to_toggle` Recording will stop when the keyboard shortcut is pressed again. Recording will not start until the keyboard shortcut is pressed again.
-- `hold_to_record` Recording will continue until the keyboard shortcut is released. Recording will not start until the keyboard shortcut is held down again.
+## 安裝
 
-You can change the keyboard shortcut (`activation_key`) and recording mode in the [Configuration Options](#configuration-options). While recording and transcribing, a small status window is displayed that shows the current stage of the process (but this can be turned off). Once the transcription is complete, the transcribed text will be automatically written to the active window.
+**系統需求**：Windows 10 或 11（64 位元）、麥克風；建議有支援 Vulkan 的顯示卡（AMD、NVIDIA、Intel 都可以，驅動程式請用廠商的最新版）。沒有可用的 Vulkan 顯示卡時會自動改用處理器，能用但很慢，一句話可能要數秒到數十秒。
 
-The transcription can either be done locally through the [faster-whisper Python package](https://github.com/SYSTRAN/faster-whisper/) or through a request to [OpenAI's API](https://platform.openai.com/docs/guides/speech-to-text). By default, the app will use a local model, but you can change this in the [Configuration Options](#configuration-options). If you choose to use the API, you will need to either provide your OpenAI API key or change the base URL endpoint.
+1. 到這個專案的 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)（需要有這個 repo 的讀取權限），在想裝的版本下載 MSI。
+2. 兩種模型版本擇一，兩個不能同時安裝，裝其中一個會取代另一個，設定會保留：
 
-**Fun fact:** Almost the entirety of the initial release of the project was pair-programmed with [ChatGPT-4](https://openai.com/product/gpt-4) and [GitHub Copilot](https://github.com/features/copilot) using VS Code. Practically every line, including most of this README, was written by AI. After the initial prototype was finished, WhisperWriter was used to write a lot of the prompts as well!
+   | 檔案 | 大小 | 說明 |
+   |---|---|---|
+   | `WhisperWriter-zhTW-<版本>-q8_0.msi` | 約 0.84 GiB | 檔案較小、較快；一般情況先裝這個 |
+   | `WhisperWriter-zhTW-<版本>-f16.msi` | 約 1.47 GiB | 準確度略好（作者自己的 295 段聽寫上，字元錯誤率 4.49% 對 5.01%），多用約 0.7 GB 顯示記憶體 |
 
-## Getting Started
+   `SHA256SUMS.txt` 可以在 PowerShell 用 `Get-FileHash .\檔名.msi` 核對。
+3. 按兩下 MSI。安裝檔**沒有數位簽章**，Windows 可能跳出「Windows 已保護您的電腦」：按「其他資訊」，再按「仍要執行」。
+4. 不需要系統管理員權限。程式裝在 `%LOCALAPPDATA%\Programs\WhisperWriter-zhTW`，開始功能表會有「WhisperWriter zh-TW」。安裝程式不會改登錄檔。
 
-### Prerequisites
-Before you can run this app, you'll need to have the following software installed:
+**測試版與正式版**：版本號帶 `-rc.N` 的（例如 `0.2.0-rc.5`）是測試版，在 Releases 頁標為 Pre-release；沒有 `-rc` 的是正式版。程式內的更新預設走 `stable` 管道，只會提供正式版；想收到測試版，到「更新」頁把更新管道改成 `beta`（見[更新](#更新)）。舊版（0.1.x）沒有這個設定，所以第一次試用 0.2.0 的測試版要手動安裝 MSI；之後的版本可以從程式內更新。
 
-- Git: [https://git-scm.com/downloads](https://git-scm.com/downloads)
-- Python `3.11`: [https://www.python.org/downloads/](https://www.python.org/downloads/)
+**解除安裝**：Windows「設定」→「應用程式」→「已安裝的應用程式」→「WhisperWriter zh-TW」→「解除安裝」。你的設定、錄音與記錄檔留在 `%APPDATA%\WhisperWriter`，要完全清除請自己刪掉這個資料夾。
 
-If you want to run `faster-whisper` on your GPU, you'll also need to install the following NVIDIA libraries:
+## 第一次執行
 
-- [cuBLAS for CUDA 12](https://developer.nvidia.com/cublas)
-- [cuDNN 8 for CUDA 12](https://developer.nvidia.com/cudnn)
+從開始功能表開啟「WhisperWriter zh-TW」。第一次啟動會從預設值建立 `%APPDATA%\WhisperWriter\config.yaml`，載入模型（幾秒到幾十秒）後，主視窗會自動開啟。之後再啟動時視窗不會跳出來，程式直接留在系統匣（工作列右下角，可能要先點「顯示隱藏的圖示」的 ^ 箭頭），並跳一則通知說明這件事。
 
-<details>
-<summary>More information on GPU execution</summary>
+程式一啟動就會監聽錄音快捷鍵，沒有「開始」或「暫停」的按鈕。預設的錄音快捷鍵是**右邊的 Ctrl**，錄音模式是「按一下切換」：按一下開始錄音，說完再按一下，文字就貼進目前的視窗（程式透過剪貼簿貼上）。
 
-The below was taken directly from the [`faster-whisper` README](https://github.com/SYSTRAN/faster-whisper?tab=readme-ov-file#gpu):
+![主視窗的「狀態」頁](docs/images/zh-TW-status.png)
 
-**Note:** The latest versions of `ctranslate2` support CUDA 12 only. For CUDA 11, the current workaround is downgrading to the `3.24.0` version of `ctranslate2` (This can be done with `pip install --force-reinsall ctranslate2==3.24.0`).
+**主視窗**左邊是一排頁面，每個項目有圖示和名稱：
 
-There are multiple ways to install the NVIDIA libraries mentioned above. The recommended way is described in the official NVIDIA documentation, but we also suggest other installation methods below.
+| 頁面 | 內容 |
+|---|---|
+| 狀態 | 正在監聽的快捷鍵、辨識方式與模型、運算裝置（GPU 或處理器）、這個程式目前用了多少記憶體（含 whisper-server）、GPU 記憶體（專用與共用分開列）、最近一次轉寫花的時間。這一頁顯示時每 2 秒更新一次 |
+| 修正 | 最近的口述與修正文字的地方，見[修正頁面](#修正頁面與-winq-修正視窗) |
+| 模型、錄音、後處理、其他、修正視窗、更新 | 「設定」標題底下的各分頁，依序是辨識模型與自訂詞彙、錄音、文字後處理、雜項（介面語言、狀態視窗、保留錄音數、資料夾）、修正視窗的快捷鍵、更新 |
+| 關於 | 版本、Commit、建置日期、授權與第三方元件授權 |
+| 診斷 | 各個設定值從哪裡來（預設、設定檔或環境變數）、路徑、執行環境；可以複製診斷資訊、開啟記錄資料夾 |
 
-#### Use Docker
+視窗下方是固定的按鈕列：左邊「還原成已儲存的設定」，右邊「套用」（套用後視窗不關）和「確定」（套用並關閉）。有些設定旁邊標著橘色的「需要重新啟動」，改了這類設定套用後會出現「立即重新啟動」的按鈕，程式不會自己重新啟動；其他設定一套用就生效。關閉視窗（標題列的 X）時，如果有尚未套用的修改，會問你要套用並關閉、放棄修改或繼續編輯。
 
-The libraries (cuBLAS, cuDNN) are installed in these official NVIDIA CUDA Docker images: `nvidia/cuda:12.0.0-runtime-ubuntu20.04` or `nvidia/cuda:12.0.0-runtime-ubuntu22.04`.
+**關閉視窗不會結束程式**，程式繼續在系統匣聽你的快捷鍵。系統匣圖示上連按兩下可以重新開啟主視窗；右鍵選單有「設定」「修正最近的口述…」「開啟記錄資料夾」「檢查更新」，有新版本時多一個「更新到 X.Y.Z…」，最後是「結束」。**要停止監聽，從系統匣選「結束」。**系統匣圖示平常是程式的標誌，錄音中變成麥克風，轉寫中變成鉛筆。
 
-#### Install with `pip` (Linux only)
+## 錄音與錄音模式
 
-On Linux these libraries can be installed with `pip`. Note that `LD_LIBRARY_PATH` must be set before launching Python.
+「錄音」頁可以改錄音快捷鍵與錄音模式。
 
-```bash
-pip install nvidia-cublas-cu12 nvidia-cudnn-cu12
+- **錄音快捷鍵**：按「錄製」，再按下你想用的鍵或組合鍵，全部放開時就記下來了；單獨的右 Ctrl、腳踏板的 F13、Ctrl+Shift+Space 都錄得到。可以列好幾組，任何一組都有效。
+- **錄音裝置**：預設是「系統預設」（旁邊會寫出目前是哪一支麥克風）；也可以挑一支，設定檔存的是裝置名稱，USB 麥克風插拔後仍然找得到；找不到時會改用系統預設。
 
-export LD_LIBRARY_PATH=`python3 -c 'import os; import nvidia.cublas.lib; import nvidia.cudnn.lib; print(os.path.dirname(nvidia.cublas.lib.__file__) + ":" + os.path.dirname(nvidia.cudnn.lib.__file__))'`
-```
+![「錄音」頁](docs/images/zh-TW-recording.png)
 
-**Note**: Version 9+ of `nvidia-cudnn-cu12` appears to cause issues due its reliance on cuDNN 9 (Faster-Whisper does not currently support cuDNN 9). Ensure your version of the Python package is for cuDNN 8.
+| 錄音模式 | 行為 |
+|---|---|
+| 連續 | 按一下開始，一句接著一句錄；說話停頓時送去轉寫，同時繼續錄下一句，直到你再按一次快捷鍵 |
+| 語音偵測 | 按一下開始錄音，說話停頓時自動結束 |
+| 按一下切換 | 按一下開始，再按一次結束（Windows 安裝版的預設） |
+| 按住錄音 | 按住時錄音，放開就結束 |
 
-#### Download the libraries from Purfview's repository (Windows & Linux)
+「停頓長度」決定停頓多久算停頓（只在連續與語音偵測模式有用）；「最短錄音長度」以下的錄音會直接丟掉，所以不小心碰到快捷鍵不會打出字來；連續模式下可以開「以前一段文字作為上下文」，把前一段的文字當提示交給模型（預設關閉，有時讓用字更一致，也可能把前一段的錯誤延續下去）。
 
-Purfview's [whisper-standalone-win](https://github.com/Purfview/whisper-standalone-win) provides the required NVIDIA libraries for Windows & Linux in a [single archive](https://github.com/Purfview/whisper-standalone-win/releases/tag/libs). Decompress the archive and place the libraries in a directory included in the `PATH`.
+「其他」頁的「顯示狀態視窗」開著時，螢幕上方中央會有一個小標籤顯示「錄音中」「轉寫中」或「錯誤」；它不會搶走焦點，滑鼠與鍵盤會穿過它。
 
-</details>
+## 本機模型與 API 模式
 
-### Installation
-To set up and run the project, follow these steps:
+**本機模式**（預設，「模型」頁的「使用 API」關閉）：Windows 安裝版用 whisper.cpp 的 whisper-server，模型保持在記憶體裡，所以每句話不必重新載入。常用的設定有：
 
-#### 1. Clone the repository:
+- **語言**：Whisper 沒有 zh-TW 這個選項，繁體中文請選「中文（zh）」，由微調模型加上 OpenCC 產生繁體字。第一項「自動偵測」會讓 Whisper 每段錄音自己判斷。
+- **使用 GPU**：關閉就完全用處理器。Flash attention 預設 `auto`（在 Intel 內顯上關閉，其他開啟）；執行緒數、VAD 過濾（把沒人說話的部分切掉，避免長停頓讓模型編出字）、抑制非語音標記，通常不用動。
+- **模型路徑**：安裝檔附的模型檔在安裝資料夾的 `models\` 底下；想換自己的 ggml 模型才需要改。
 
-```
-git clone https://github.com/savbell/whisper-writer
-cd whisper-writer
-```
+**API 模式**（開啟「使用 API」）：錄音會**送到你設定的伺服器**，不再留在本機。「API 網址」預設是 OpenAI（`https://api.openai.com/v1`），也可以填自己的相容伺服器；「模型」可以選 OpenAI 的名稱，或輸入你的伺服器要的名稱；「API 金鑰」存檔時寫進 `.env` 檔的 `OPENAI_API_KEY`，不寫進設定檔。自訂詞彙（hotwords）會送給 `api.openai.com` 以外的伺服器，OpenAI 的 API 沒有這個欄位，不會收到。本機專用的設定在 API 模式下不會顯示；兩邊的設定都會保留，來回切換不會遺失。
 
-#### 2. Create a virtual environment and activate it:
+## 後處理：自訂詞彙、固定替換、OpenCC
 
-```
-python -m venv venv
+辨識出來的文字，在貼上之前還可以經過幾道處理。
 
-# For Linux and macOS:
-source venv/bin/activate
+- **自訂詞彙（hotwords）**（「模型」頁）：模型容易聽錯的詞，例如人名、產品名、術語，一行一個，輸入後按 Enter 加入，可以拖曳調整順序。這份清單每個 30 秒的片段都會重新提供給模型；清單太長時保留最上面的，所以重要的放前面（whisper.cpp 最多只用 223 個 token）。「初始提示詞」則是放在每段錄音前面的一段文字，用來引導用字與標點。
+- **「後處理」頁**：
+  - 輸入方式：Windows 上可以選用剪貼簿一次貼上（預設），或模擬鍵盤逐字打出來。
+  - 「文字調整」：一組開關，包括移除結尾句號、結尾加空格、合併連續標點、驚嘆號改句號、中英文之間加空格（`固定式IP` 變成 `固定式 IP`）、全部轉小寫。
+  - **固定替換**：模型每次都聽錯成同一個樣子的詞，分成「錯的」「正確」兩欄；Latin 字母的詞按整個單字、大小寫完全比對，打開「寬鬆 ~」則不分大小寫、空白可有可無（中文不能用寬鬆）。只加你在記錄裡真的看過的錯法，猜的規則會連正確的文字一起改掉。規則全文在 [`docs/replacements-dsl.md`](docs/replacements-dsl.md)。
+  - **OpenCC 轉換**：把簡體轉成繁體。`s2tw` 只轉字，`s2twp` 連用語一起換成台灣的（程序 變成 程式），`tw2sp`／`tw2s` 反方向，`off` 不轉。Windows 安裝版預設是 `s2tw`。「OpenCC 保留詞」是不要被換掉的詞（例如文件、參數，`s2twp` 會把它們換成檔案、引數）。只有語言是中文、粵語或自動偵測時這兩項才有作用，其他語言下會變灰，滑鼠停上去會說明原因。
+- 安裝檔附的預設內容是作者自己的自訂詞彙與固定替換規則，請依你的用語增刪。
 
-# For Windows:
-venv\Scripts\activate
-```
+## 修正頁面與 Win+Q 修正視窗
 
-#### 3. Install the required packages:
+你每次手動改掉辨識錯的字，其實就產生了一組「音檔＋正確文字」。修正功能讓你一邊改一邊把它存下來，同時把改好的文字貼回去。
 
-```
-pip install -r requirements.txt
-```
+- 主視窗的「修正」頁，和按 **Win+Q**（或系統匣的「修正最近的口述…」，或頁面上的「以浮動視窗開啟」）打開的浮動視窗，是同一份內容：最近的口述清單、你上次送出的文字、可以修改的文字框、錄音的波形（可以播放、拖曳）和快捷鍵表。兩邊同步，在一邊做的標註或打到一半的文字，另一邊馬上看得到。
+- 在文字框按 **Enter**：貼上修正後的文字（浮動視窗會貼到你原本口述的視窗並取代上次貼上的內容）；**Shift+Enter**：確認並取代上次貼上的內容，沒改動也算一筆確認過的標註；**Alt+上／下**：選上一筆／下一筆；**Esc**：關閉浮動視窗。頁面裡的版本只做標註，不貼上。
+- 改過的文字與確認過的結果記在錄音資料夾裡（見下一節），只存在這台電腦；沒改就按 Enter 只算很弱的證據，另外存。
 
-#### 4. Run the Python code:
+![「修正」頁](docs/images/zh-TW-correction.png)
 
-```
-python run.py
-```
+**Win+Q 與 Windows 搜尋**：Windows 預設把 Win+Q 給「搜尋」，所以多數電腦第一次會註冊失敗，程式自動改用 **Ctrl+Alt+Q**，並用通知告訴你現在用的是哪一組。想改用 Win+Q：到「設定 → 修正視窗」，按「讓 Win+Q 可以使用…」。它會在登錄檔 `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` 的 `DisabledHotkeys` 加入 `Q`（原有的字母保留，不需要系統管理員權限），再重新載入「檔案總管」（Windows 的桌面和工作列）。**這不是重新開機**：工作列和桌面圖示會消失一兩秒再出現，只有已開啟的檔案總管資料夾視窗會被關閉，其他程式不受影響。之後 Windows 搜尋請改用 Win+S。同一個地方的「還原」可以把 Win+Q 還給 Windows。解除安裝本程式不會動這個登錄值。
 
-#### 5. Configure and start WhisperWriter:
-On first run, a Settings window should appear. Once configured and saved, another window will open. Press "Start" to activate the keyboard listener. Press the activation key (`ctrl+shift+space` by default) to start recording and transcribing to the active window.
+## 更新
 
-### Configuration Options
+只有 Windows 安裝版有程式內更新。「更新」頁顯示目前的版本與更新管道，按「檢查更新」會直接告訴你結果（已是最新，或有新版本）；有新版本時按「下載並更新」。
 
-WhisperWriter uses a configuration file to customize its behaviour. To set up the configuration, open the Settings window:
+- 程式啟動後不久與之後每 24 小時，會自動檢查一次（可以在「更新」頁關掉「自動檢查更新」）。有新版本只會跳通知、系統匣多一個「更新到 X.Y.Z…」，**你確認之前不會下載任何東西**。
+- 確認後會下載和你現在相同模型版本（q8_0 或 f16）的 MSI，先檢查磁碟空間、核對 SHA-256，然後程式自動結束、安裝、再自動重新開啟並告訴你成不成功。失敗時維持目前的版本。安裝不需要系統管理員權限。
+- **更新管道**：`stable` 只提供正式版；`beta` 也提供 `-rc.N` 測試版，以及它們之後的正式版。改了管道要重新啟動程式才生效。
+- 檢查與下載會連到 GitHub（`api.github.com`），這是程式唯一會主動連網的時機（API 模式除外）。
 
-<p align="center">
-    <img src="./assets/ww-settings-demo.gif" alt="WhisperWriter Settings window demo gif" width="350" height="350">
-</p>
+## 錄音與記錄檔放在哪裡
 
-#### Model Options
-- `use_api`: Toggle to choose whether to use the OpenAI API or a local Whisper model for transcription. (Default: `false`)
-- `common`: Options common to both API and local models.
-  - `language`: The language code for the transcription in [ISO-639-1 format](https://en.wikipedia.org/wiki/List_of_ISO_639_language_codes). (Default: `null`)
-  - `temperature`: Controls the randomness of the transcription output. Lower values make the output more focused and deterministic. (Default: `0.0`)
-  - `initial_prompt`: A string used as an initial prompt to condition the transcription. More info: [OpenAI Prompting Guide](https://platform.openai.com/docs/guides/speech-to-text/prompting). (Default: `null`)
+所有使用者資料都在 `%APPDATA%\WhisperWriter`，**不會上傳**：
 
-- `api`: Configuration options for the OpenAI API. See the [OpenAI API documentation](https://platform.openai.com/docs/api-reference/audio/create?lang=python) for more information.
-  - `model`: The model to use for transcription. Currently, only `whisper-1` is available. (Default: `whisper-1`)
-  - `base_url`: The base URL for the API. Can be changed to use a local API endpoint, such as [LocalAI](https://localai.io/). (Default: `https://api.openai.com/v1`)
-  - `api_key`: Your API key for the OpenAI API. Required for non-local API usage. (Default: `null`)
+| 位置 | 內容 |
+|---|---|
+| `config.yaml` | 你的設定。用記事本也可以改（存成 UTF-8），改完要重新啟動程式 |
+| `recordings\` | 最近的錄音（WAV，每段約 0.4 MB）與清單，修正功能要用；Windows 安裝版預設保留最近 500 段。「其他」頁的「保留錄音數」可以調整，設成 0 就不留錄音（修正頁會是空的）。你標註過的錄音另外保護在 `recordings\labeled\`，不會被數量上限清掉 |
+| `whisperwriter.log` | 程式的記錄，**包含轉寫出來的文字** |
+| `logs\whisper-server.log` | 語音辨識程式的記錄：用了哪張顯示卡、各項設定、每次轉寫的字數與時間，**不含轉寫出的文字**；約 2 MB 換一個檔，最多保留三個 |
+| `logs\updater.log`、`logs\msiexec-update.log` | 更新的步驟與 Windows Installer 的詳細記錄 |
 
-- `local`: Configuration options for the local Whisper model.
-  - `model`: The model to use for transcription. The larger models provide better accuracy but are slower. See [available models and languages](https://github.com/openai/whisper?tab=readme-ov-file#available-models-and-languages). (Default: `base`)
-  - `device`: The device to run the local Whisper model on. Use `cuda` for NVIDIA GPUs, `cpu` for CPU-only processing, or `auto` to let the system automatically choose the best available device. (Default: `auto`)
-  - `compute_type`: The compute type to use for the local Whisper model. [More information on quantization here](https://opennmt.net/CTranslate2/quantization.html). (Default: `default`)
-  - `condition_on_previous_text`: Set to `true` to use the previously transcribed text as a prompt for the next transcription request. (Default: `true`)
-  - `vad_filter`: Set to `true` to use [a voice activity detection (VAD) filter](https://github.com/snakers4/silero-vad) to remove silence from the recording. (Default: `false`)
-  - `model_path`: The path to the local Whisper model. If not specified, the default model will be downloaded. (Default: `null`)
+「其他」頁可以改錄音資料夾與記錄資料夾（改了要重新啟動，已存的錄音不會自動搬家）。系統匣的「開啟記錄資料夾」直接開 `logs`。
 
-#### Recording Options
-- `activation_key`: The keyboard shortcut to activate the recording and transcribing process. Separate keys with a `+`. (Default: `ctrl+shift+space`)
-- `input_backend`: The input backend to use for detecting key presses. `auto` will try to use the best available backend. (Default: `auto`)
-- `recording_mode`: The recording mode to use. Options include `continuous` (auto-restart recording after pause in speech until activation key is pressed again), `voice_activity_detection` (stop recording after pause in speech), `press_to_toggle` (stop recording when activation key is pressed again), `hold_to_record` (stop recording when activation key is released). (Default: `continuous`)
-- `sound_device`: The numeric index of the sound device to use for recording. To find device numbers, run `python -m sounddevice`. (Default: `null`)
-- `sample_rate`: The sample rate in Hz to use for recording. (Default: `16000`)
-- `silence_duration`: The duration in milliseconds to wait for silence before stopping the recording. (Default: `900`)
-- `min_duration`: The minimum duration in milliseconds for a recording to be processed. Recordings shorter than this will be discarded. (Default: `100`)
+## 疑難排解
 
-#### Post-processing Options
-- `writing_key_press_delay`: The delay in seconds between each key press when writing the transcribed text. (Default: `0.005`)
-- `remove_trailing_period`: Set to `true` to remove the trailing period from the transcribed text. (Default: `false`)
-- `add_trailing_space`: Set to `true` to add a space to the end of the transcribed text. (Default: `true`)
-- `remove_capitalization`: Set to `true` to convert the transcribed text to lowercase. (Default: `false`)
-- `input_method`: The method to use for simulating keyboard input. (Default: `pynput`)
+回報問題時，請附上「診斷」頁的「複製診斷資訊」，和整個 `logs` 資料夾（不要附 `whisperwriter.log`，它含有你說的內容），再加一句描述：什麼時候、做了什麼、看到什麼通知。
 
-#### Miscellaneous Options
-- `print_to_terminal`: Set to `true` to print the script status and transcribed text to the terminal. (Default: `true`)
-- `status_indicator`: Set to `false` to hide the small floating status label (REC / Transcribing / Error). The tray icon shows the state either way. (Default: `true`)
-- `noise_on_completion`: Set to `true` to play a noise after the transcription has been typed out. (Default: `false`)
+1. **安裝時 Windows 說「已保護您的電腦」**：安裝檔沒有數位簽章。按「其他資訊」→「仍要執行」。
+2. **關掉視窗後程式不見了**：它還在系統匣聽你的快捷鍵（可能收在「顯示隱藏的圖示」裡）。連按兩下圖示開啟視窗；真的要結束，從系統匣選「結束」。
+3. **按 Win+Q 開的是 Windows 搜尋**：Explorer 佔著 Win+Q，修正視窗改用了 Ctrl+Alt+Q。要用回 Win+Q，見[上面](#修正頁面與-winq-修正視窗)的「讓 Win+Q 可以使用…」。
+4. **按了快捷鍵沒反應**：先看「狀態」頁「正在監聽」是不是你要的那個鍵；錄音短於「最短錄音長度」會被丟掉；「狀態」頁若寫著「正在重新載入引擎…」，等它載完再試；錄音快捷鍵與修正視窗的快捷鍵不能是同一組，設定時會標紅提醒。
+5. **跳出「GPU 發生錯誤，已改用 CPU（較慢）」，或啟動時載入模型就失敗**：語音辨識程式在顯示卡上出錯時，程式會改用處理器重轉剛才那段，之後到程式重新開啟前都用處理器（比較慢）；處理器也失敗就會顯示「轉寫失敗」。想直接用處理器：「模型」頁關掉「使用 GPU」。如果在剛開啟、載入模型時顯示卡就出錯，程式不會自動退回處理器，會開不起來，這時請用記事本打開 `%APPDATA%\WhisperWriter\config.yaml`，把 `model_options` 底下 `whispercpp:` 的 `use_gpu` 改成 `false`，並把 `logs` 資料夾傳回來。
+6. **某張顯示卡上轉寫出亂碼**：先確認是用 q8_0 還是 f16；可以試著設定環境變數 `GGML_VK_DISABLE_INTEGER_DOT_PRODUCT=1`，並把 `logs` 傳回來。Intel 內建顯示晶片上，Flash attention 預設自動關閉（它是這類晶片上當機的主要嫌疑，而且比較慢），不必手動調整。
+7. **輸出有簡體字，或固定出現同一個錯字**：確認「語言」是「中文（zh）」；到「後處理」頁把「OpenCC 轉換」設成 `s2tw`（只轉字）或 `s2twp`（連用語一起換）；固定聽錯的詞放進「固定替換」，專有名詞放進「自訂詞彙（hotwords）」。
+8. **更新失敗，或「檢查更新」是灰的**：失敗時程式會維持目前的版本，原因寫在通知裡，詳細步驟在 `logs\updater.log` 與 `logs\msiexec-update.log`。「檢查更新」變灰、並寫著這個版本沒有更新程式，表示你是從原始碼執行，或不是 Windows 安裝版。
 
-If any of the configuration options are invalid or not provided, the program will use the default values.
+## 授權與致謝
 
-## Known Issues
-
-You can see all reported issues and their current status in our [Issue Tracker](https://github.com/savbell/whisper-writer/issues). If you encounter a problem, please [open a new issue](https://github.com/savbell/whisper-writer/issues/new) with a detailed description and reproduction steps, if possible.
-
-## Roadmap
-Below are features I am planning to add in the near future:
-- [x] Restructuring configuration options to reduce redundancy
-- [x] Update to use the latest version of the OpenAI API
-- [ ] Additional post-processing options:
-  - [ ] Simple word replacement (e.g. "gonna" -> "going to" or "smiley face" -> "😊")
-  - [ ] Using GPT for instructional post-processing
-- [x] Updating GUI
-- [ ] Creating standalone executable file
-
-Below are features not currently planned:
-- [ ] Pipelining audio files
-
-Implemented features can be found in the [CHANGELOG](CHANGELOG.md).
-
-## Contributing
-
-Contributions are welcome! I created this project for my own personal use and didn't expect it to get much attention, so I haven't put much effort into testing or making it easy for others to contribute. If you have ideas or suggestions, feel free to [open a pull request](https://github.com/savbell/whisper-writer/pulls) or [create a new issue](https://github.com/savbell/whisper-writer/issues/new). I'll do my best to review and respond as time allows.
-
-## Credits
-
-- [OpenAI](https://openai.com/) for creating the Whisper model and providing the API. Plus [ChatGPT](https://chat.openai.com/), which was used to write a lot of the initial code for this project.
-- [Guillaume Klein](https://github.com/guillaumekln) for creating the [faster-whisper Python package](https://github.com/SYSTRAN/faster-whisper).
-- All of our [contributors](https://github.com/savbell/whisper-writer/graphs/contributors)!
-
-## License
-
-This project is licensed under the GNU General Public License. See the [LICENSE](LICENSE) file for details.
+- 這個分支**從零寫成的程式碼**以 [Apache-2.0](LICENSE-APACHE) 授權：檔案開頭有 `SPDX-License-Identifier: Apache-2.0` 兩行標頭的就是。還沒有改寫完、仍含有上游程式碼的少數檔案維持 GPL-3.0（[`LICENSE`](LICENSE)），清單與改寫進度在 [`docs/provenance.md`](docs/provenance.md)，規則在 [`LICENSING.md`](LICENSING.md)。已經發佈的版本整體仍是 GPL-3.0。
+- 第三方元件各依自己的授權；安裝資料夾的 `licenses\` 與「關於」頁都有全文與清單。模型權重不是程式碼，授權另計（基底 Whisper large-v3-turbo 為 MIT）。
+- 本專案衍生自 Sav Bell 的 [WhisperWriter](https://github.com/savbell/whisper-writer)（GPL-3.0），感謝原作者。

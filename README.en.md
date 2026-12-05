@@ -1,0 +1,155 @@
+<!-- Copyright 2026 Iblis Lin <iblis@apache.org> -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
+# <img src="assets/ww-logo.png" alt="" width="32" height="32"> WhisperWriter zh-TW
+
+[繁體中文](README.md) | **English**
+
+WhisperWriter zh-TW is a dictation tool for Windows: press a hotkey, speak, and the recognised text (Traditional Chinese, mixed Chinese and English is fine) is pasted into the window you are working in. Recognition runs on your own computer by default (whisper.cpp, on the graphics card through Vulkan or else on the processor) with breeze-turbo r3.2, a fine-tune of Whisper large-v3-turbo that is bundled in the installer: no network is needed and recordings never leave the machine. You can also point it at OpenAI or a compatible transcription API.
+
+- [Install](#install)
+- [First run](#first-run)
+- [Recording and recording modes](#recording-and-recording-modes)
+- [Local model and API mode](#local-model-and-api-mode)
+- [Post processing: custom vocabulary, replacements, OpenCC](#post-processing-custom-vocabulary-replacements-opencc)
+- [The correction page and the Win+Q popup](#the-correction-page-and-the-winq-popup)
+- [Updates](#updates)
+- [Where recordings and logs live](#where-recordings-and-logs-live)
+- [Troubleshooting](#troubleshooting)
+- [Licence and credit](#licence-and-credit)
+
+## Install
+
+**Requirements**: Windows 10 or 11 (64-bit) and a microphone; a Vulkan graphics card (AMD, NVIDIA or Intel, with the vendor's latest driver) is recommended. Without a usable Vulkan card the program falls back to the processor, which works but is slow (seconds to tens of seconds per sentence).
+
+1. Download an MSI from the project's [Releases page](https://github.com/iblislin/whisper-nib/releases) (you need read access to the repository).
+2. Pick one of two model builds. Only one can be installed; installing the other replaces it and keeps your settings.
+
+   | File | Size | Notes |
+   |---|---|---|
+   | `WhisperWriter-zhTW-<version>-q8_0.msi` | about 0.84 GiB | smaller and faster; the first choice |
+   | `WhisperWriter-zhTW-<version>-f16.msi` | about 1.47 GiB | slightly more accurate (character error rate 4.49% vs 5.01% on the author's own 295 dictations), about 0.7 GB more video memory |
+
+   `SHA256SUMS.txt` can be checked with `Get-FileHash .\file.msi` in PowerShell.
+3. Double-click the MSI. It is **not code-signed**, so Windows may say "Windows protected your PC": choose "More info", then "Run anyway".
+4. No administrator rights are needed. The program goes to `%LOCALAPPDATA%\Programs\WhisperWriter-zhTW` and the Start menu gets "WhisperWriter zh-TW". The installer does not touch the registry.
+
+**Beta and stable**: a version with `-rc.N` (for example `0.2.0-rc.5`) is a beta, marked Pre-release on the Releases page; one without is a stable release. The in-app updater follows the `stable` channel by default and offers released versions only; to receive betas, set the channel to `beta` on the Updates page (see [Updates](#updates)). 0.1.x has no such setting, so the first 0.2.0 beta has to be installed by hand; later versions can update from inside the program.
+
+**Uninstall**: Windows Settings, Apps, Installed apps, "WhisperWriter zh-TW", Uninstall. Your settings, recordings and logs stay in `%APPDATA%\WhisperWriter`; delete that folder yourself for a full clean-up.
+
+## First run
+
+Start "WhisperWriter zh-TW" from the Start menu. The first launch creates `%APPDATA%\WhisperWriter\config.yaml` from the defaults, loads the model (seconds to tens of seconds) and opens the main window. Later launches stay in the tray (bottom right of the taskbar, maybe behind the ^ arrow) and show one notification saying so.
+
+The program listens for the recording hotkey from the moment it starts; there is no Start or Pause button. The default hotkey is the **right Ctrl key** and the default mode is "Toggle": press once to start, press again when you are done, and the text is pasted into the current window (through the clipboard).
+
+![The Status page of the main window](docs/images/en-status.png)
+
+**The main window** has a column of pages on the left, each an icon and a name:
+
+| Page | What it holds |
+|---|---|
+| Status | the key being listened to, recognition and model, the compute device (GPU or processor), how much memory this program uses (including whisper-server), GPU memory (dedicated and shared listed apart), how long the last transcription took; refreshed every 2 seconds while the page is shown |
+| Correction | the recent dictations and the place to fix them, see [the correction page](#the-correction-page-and-the-winq-popup) |
+| Model, Recording, Post processing, Misc, Correction popup, Updates | the settings tabs under the "Settings" heading: recognition model and custom vocabulary, recording, text post processing, miscellaneous (interface language, status window, recordings kept, folders), the popup's hotkey, updates |
+| About | version, commit, build date, licences and third-party licences |
+| Diagnostics | where each setting got its value (default, config file or environment variable), paths, the runtime; copy the diagnostics, open the log folder |
+
+The bottom bar is fixed: "Reset to saved settings" on the left, "Apply" (the window stays open) and "OK" (apply and close) on the right. A setting marked with the orange "Restart required" badge only takes effect after a restart: after applying one, a "Restart now" button appears, and the program never restarts by itself; every other setting takes effect when applied. Closing the window with the title-bar X while changes are unapplied asks whether to apply and close, discard, or keep editing.
+
+**Closing the window does not quit the program**; it keeps listening from the tray. A double-click on the tray icon reopens the window; its menu has Settings, Correct recent dictation…, Open log folder, Check for updates (plus "Update to X.Y.Z…" when there is one) and Exit. **To stop listening, choose Exit in the tray menu.** The tray icon is the program's logo at rest, a microphone while recording and a pencil while transcribing.
+
+## Recording and recording modes
+
+The Recording page sets the hotkey and the mode.
+
+- **Recording hotkey**: press "Record", then the key or combination you want; it is stored when everything is released. A lone right Ctrl, a foot pedal's F13 and Ctrl+Shift+Space all work. Several hotkeys can be listed; any of them works.
+- **Sound device**: "System default" (it names the current microphone) or a specific one. The device name is stored, so a USB microphone is still found after being unplugged; if it is missing the system default is used.
+
+![The Recording page](docs/images/en-recording.png)
+
+| Mode | Behaviour |
+|---|---|
+| Continuous | press once to start; phrase after phrase is sent to transcription at each pause while recording goes on, until you press again |
+| Auto stop | press once to start; a pause in speech ends the recording |
+| Toggle | press to start, press again to end (the default of the Windows installer) |
+| Hold | records while the key is held, ends when you let go |
+
+"Silence duration" sets how long a pause is (only for Continuous and Auto stop); recordings shorter than "Min duration" are thrown away, so an accidental tap types nothing; in Continuous mode "Use previous segment as context" hands the previous text to the model as a hint (off by default: it can make wording more consistent, but can also carry an error forward).
+
+With "Show status window" (Misc page) on, a small label at the top centre of the screen shows Recording, Transcribing or Error; it never takes the focus, and mouse and keyboard pass through it.
+
+## Local model and API mode
+
+**Local mode** (the default; "Use API" off on the Model page): the Windows installer runs whisper.cpp's whisper-server with the model kept in memory, so no sentence reloads it. Settings you may touch:
+
+- **Language**: Whisper has no zh-TW; choose "中文 (zh)" and the fine-tuned model plus OpenCC produce Traditional characters. "Auto-detect" lets Whisper decide for every recording.
+- **Use GPU**: off runs everything on the processor. Flash attention is `auto` (off on Intel integrated graphics, on elsewhere); Threads, VAD filter (cuts the parts where nobody speaks so long pauses cannot make the model invent text) and Suppress NST rarely need changing.
+- **Model path**: the bundled model is under `models\` in the install folder; change it only to use a ggml model of your own.
+
+**API mode** ("Use API" on): recordings are **sent to the server you configure** and no longer stay on the machine. "Base URL" defaults to OpenAI (`https://api.openai.com/v1`) and can be your own compatible server; "Model" is one of OpenAI's names or the name your server expects; "API key" is saved to the `.env` file as `OPENAI_API_KEY`, not to the configuration file. Hotwords are sent to any server except `api.openai.com`, whose API has no such field. Settings for the other mode are hidden but kept, so switching back and forth loses nothing.
+
+## Post processing: custom vocabulary, replacements, OpenCC
+
+- **Custom vocabulary (hotwords)** (Model page): words the model tends to mis-hear, such as names, products and jargon, one per line (type, press Enter, drag to reorder). The list is handed to the model again for every 30-second window; when it is too long the top entries are kept, so put the important ones first (whisper.cpp uses at most 223 tokens). "Initial prompt" is text placed in front of every recording to steer spelling and punctuation.
+- **The Post processing page**:
+  - Input method: on Windows, one paste through the clipboard (the default) or typing key by key.
+  - "Text adjustments": switches for removing the trailing period, adding a trailing space, collapsing repeated punctuation, exclamation marks to periods, a space between Chinese and Latin text (`固定式IP` becomes `固定式 IP`) and lower-casing everything.
+  - **Replacements**: fixed corrections for words the model gets wrong the same way every time, in "Wrong" and "Right" columns. Latin words match whole words with exact case; the "Loose ~" switch ignores case and lets a space be missing (not for Chinese). Add only forms you have actually seen; a guessed rule also changes text that was right. The full rules are in [`docs/replacements-dsl.md`](docs/replacements-dsl.md).
+  - **OpenCC conversion**: Simplified to Traditional. `s2tw` converts characters only, `s2twp` also swaps in Taiwan wording (程序 becomes 程式), `tw2sp` / `tw2s` go the other way, `off` does nothing. The Windows installer defaults to `s2tw`. "OpenCC keep" lists words that must stay as they are (for example 文件 and 參數, which `s2twp` would turn into 檔案 and 引數). Both settings only apply when Language is Chinese, Cantonese or auto-detect and are greyed out otherwise, with the reason in the tooltip.
+- The defaults shipped in the installer are the author's own vocabulary and replacement rules; edit them to match how you speak.
+
+## The correction page and the Win+Q popup
+
+Every time you fix a mis-recognised word by hand you produce an (audio, right text) pair. The correction feature lets you fix the text, keep the pair, and paste the fixed text back.
+
+- The **Correction** page of the main window and the floating popup opened by **Win+Q** (or the tray's "Correct recent dictation…", or the page's "Open as a floating window") are one view: the recent dictations, what you last submitted, an editable text box, the recording's waveform (play and scrub it) and the shortcut table. They stay in sync: a label or a half-typed edit made in one shows in the other at once.
+- In the text box, **Enter** pastes the corrected text (the popup pastes it into the window you were dictating into, replacing the last paste); **Shift+Enter** confirms and replaces the last paste, and counts as a verified label even if you changed nothing; **Alt+Up/Down** selects the previous or next entry; **Esc** closes the popup. The page version only records the label and pastes nothing.
+- Corrections and confirmations are written to the recordings folder (next section) and stay on this computer; Enter on unchanged text is only weak evidence and is stored apart.
+
+![The Correction page](docs/images/en-correction.png)
+
+**Win+Q and Windows Search**: Windows reserves Win+Q for Search, so on most computers registering it fails at first and the program falls back to **Ctrl+Alt+Q**, telling you which one is in use. To use Win+Q, open Settings, Correction popup, and press "Make Win+Q available…". It adds `Q` to `DisabledHotkeys` under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` (existing letters are kept; no administrator rights) and then reloads Explorer, the Windows desktop and taskbar. **This is not a reboot**: the taskbar and desktop icons vanish for a second or two and only open Explorer folder windows are closed; other programs are unaffected. Afterwards use Win+S for Windows Search. "Restore" in the same place gives Win+Q back to Windows. Uninstalling the program leaves this registry value alone.
+
+## Updates
+
+Only the Windows installer can update itself. The Updates page shows the installed version and channel; "Check for updates" tells you the result right there, and "Download and update" installs a newer version.
+
+- The program checks soon after start and every 24 hours (switch "Auto check" off on the Updates page). A new version only produces a notification and a tray item "Update to X.Y.Z…"; **nothing is downloaded until you confirm**.
+- After you confirm, it downloads the MSI of the model build you already have (q8_0 or f16), checks the disk space and the SHA-256, quits, installs, reopens, and tells you whether it worked. If it fails the current version stays. No administrator rights are needed.
+- **Channel**: `stable` offers released versions only; `beta` also offers `-rc.N` betas and the release that follows them. A channel change takes effect after a restart.
+- Checking and downloading contact GitHub (`api.github.com`); apart from API mode that is the only time the program uses the network on its own.
+
+## Where recordings and logs live
+
+All user data is in `%APPDATA%\WhisperWriter` and is **never uploaded**:
+
+| Location | What it holds |
+|---|---|
+| `config.yaml` | your settings; Notepad works too (save as UTF-8), then restart |
+| `recordings\` | the latest recordings (WAV, about 0.4 MB each) and their list, which the correction feature needs; the Windows installer keeps the latest 500. "Save recordings" on the Misc page changes that; 0 keeps none (the Correction page is then empty). Recordings you labelled are also protected in `recordings\labeled\`, out of the count's reach |
+| `whisperwriter.log` | the program's log, **including the transcribed text** |
+| `logs\whisper-server.log` | the recogniser's log: which graphics card, the settings, the character count and time of each transcription, **no transcribed text**; rotated at about 2 MB, three files kept |
+| `logs\updater.log`, `logs\msiexec-update.log` | the update's steps and the Windows Installer's detailed log |
+
+The Misc page can move the recordings and log folders (restart needed; saved recordings are not moved for you). "Open log folder" in the tray opens `logs`.
+
+## Troubleshooting
+
+When you report a problem, attach "Copy diagnostics" from the Diagnostics page and the whole `logs` folder (not `whisperwriter.log`, which holds what you said), plus a sentence: when, what you did, what notification you saw.
+
+1. **"Windows protected your PC" during install**: the installer is unsigned. Choose "More info", then "Run anyway".
+2. **The program vanished after closing the window**: it is still in the tray listening (maybe behind the ^ arrow). Double-click the icon to reopen the window; to quit, choose Exit in the tray menu.
+3. **Win+Q opens Windows Search**: Explorer holds Win+Q and the popup uses Ctrl+Alt+Q instead. To get Win+Q, use "Make Win+Q available…" as described [above](#the-correction-page-and-the-winq-popup).
+4. **Nothing happens when I press the hotkey**: check that "Listening" on the Status page names the key you mean; a recording shorter than "Min duration" is thrown away; if the Status page says "Reloading the engine…", wait for it; the recording hotkey and the popup hotkey cannot be the same combination (the settings window marks both in red).
+5. **"The GPU failed; switched to the CPU (slower)", or the program fails while loading the model at start**: when the recogniser fails on the graphics card, the program re-transcribes the dictation on the processor and stays on it until restarted (slower); if the processor fails too you get "Transcription failed". To use the processor on purpose, turn "Use GPU" off on the Model page. If the card fails while the model loads at start, the program does not fall back and cannot start; open `%APPDATA%\WhisperWriter\config.yaml` in Notepad, set `use_gpu` under `model_options`, `whispercpp:` to `false`, and send back the `logs` folder.
+6. **Garbled text on some graphics card**: note whether you run q8_0 or f16, try the environment variable `GGML_VK_DISABLE_INTEGER_DOT_PRODUCT=1`, and send back `logs`. On Intel integrated graphics Flash attention is switched off automatically (the main suspect for crashes there, and slower), so no manual change is needed.
+7. **Simplified characters, or the same wrong word every time**: make sure Language is "中文 (zh)"; set "OpenCC config" on the Post processing page to `s2tw` (characters only) or `s2twp` (wording too); put words that are always mis-heard into Replacements and proper nouns into Custom vocabulary (hotwords).
+8. **The update fails, or "Check for updates" is greyed out**: on failure the current version stays, the reason is in the notification, and the steps are in `logs\updater.log` and `logs\msiexec-update.log`. A greyed button with the message that this version has no updater means you are running from source, or not the Windows installer.
+
+## Licence and credit
+
+- **The code written from scratch in this fork** is under [Apache-2.0](LICENSE-APACHE): a file with the two-line `SPDX-License-Identifier: Apache-2.0` header at its top. The few files that still contain upstream code stay GPL-3.0 ([`LICENSE`](LICENSE)); the list and the rewrite progress are in [`docs/provenance.md`](docs/provenance.md) and the rules in [`LICENSING.md`](LICENSING.md). Releases already published are GPL-3.0 as a whole.
+- Third-party components keep their own licences; the full texts and the list are in `licenses\` in the install folder and on the About page. Model weights are not code and are licensed separately (the base, Whisper large-v3-turbo, is MIT).
+- This project is derived from Sav Bell's [WhisperWriter](https://github.com/savbell/whisper-writer) (GPL-3.0); thanks to the original author.
