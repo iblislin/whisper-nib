@@ -132,3 +132,9 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - implementation: `replacements_error()` runs `transcription.parse_replacement_rules` (lazy import) and turns its non-empty problems into zh-TW messages; a field validator on `replacements` raises it.
 - green: `Ran 598 tests in 54.935s / OK` (A1's live config, 40-odd rules, still has no problem)
 - REFACTOR: skipped. The window's pair-list editor keeps its per-row validator (`validate_replacement`), which uses the same parser; I3 checks the two agree.
+
+## B5 — list fields keep their stored delimited-string format on save
+- test: `B5ListFormatOnSave.test_list_fields_are_saved_as_the_same_delimited_strings` (control: 4 `list:` entries)
+- red: characterization; PASSED (the facade saves the plain dict). Mutation check: turning hotwords into a Python list before saving gives `AssertionError: {… ['Kafka', 'GitLab'] …} != {… 'Kafka, GitLab' …}`.
+- green: `Ran 599 tests in 57.095s / OK`
+- REFACTOR: skipped, no code changed.

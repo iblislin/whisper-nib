@@ -355,6 +355,23 @@ class B4ReplacementsDsl(unittest.TestCase):
             self.assertIsNotNone(field_error(self.KEYS, spec), spec)
 
 
+class B5ListFormatOnSave(FacadeCase):
+    def test_list_fields_are_saved_as_the_same_delimited_strings(self):
+        data = deep_merged(SAMPLE_USER_CONFIG, {'post_processing': {'opencc_keep': '文件, 參數'}})
+        cm = self.load(data)
+        out = os.path.join(self.tmp, 'saved.yaml')
+        cm.save_config(out)
+        with open(out, encoding='utf-8') as f:
+            saved = yaml.safe_load(f)
+        lists = [p for p, e in rc3_entries().items() if e.get('list')]
+        self.assertEqual(len(lists), 4)   # control: hotwords, activation_key, replacements, opencc_keep
+        expected = {'model_options.common.hotwords': 'Kafka, GitLab',
+                    'recording_options.activation_key': 'f13, ctrl+shift+space',
+                    'post_processing.replacements': 'Darker=>Docker, ~cloud code=>Claude Code',
+                    'post_processing.opencc_keep': '文件, 參數'}
+        self.assertEqual({p: flatten(saved)[p] for p in lists}, expected)
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))
