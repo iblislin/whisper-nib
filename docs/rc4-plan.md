@@ -1,0 +1,99 @@
+# 0.2.0-rc.4 plan
+
+Status: list closed by the user 2026-12-05; awaiting the user's review of this grouping before
+dispatch. Binding rules: `.claude/rules/ui-design.md`. Decisions and their reasons were made in
+conversation; each item below states the decided behaviour.
+
+## Waves (files per wave are disjoint, so a wave's tracks run in parallel)
+
+### Wave 1 — three parallel tracks
+
+**A. Components and theme** (`src/semantic_qt/*` except `waveform.py`, `src/ui/theme.py`,
+`tools/make_theme_icons.py`)
+- Fomantic custom scrollbar for `QScrollBar` (10 px; track rgba(0,0,0,.1) radius 0; thumb
+  rgba(0,0,0,.25) radius 5 px; inactive .15; hover rgba(128,135,139,.8); 0.2 s fade).
+- Tooltip fix: tooltip font = base font (QSS + `QToolTip.setFont`), no `<p>`/document margins,
+  padding per Fomantic data-tooltip (.5em 1em), wrap width measured with the tooltip font, same
+  result for plain and rich tooltips.
+- Unit suffix: number inputs with a unit render as Fomantic `right labeled input` with a FILLED
+  label; error state tints the label too.
+- Chip-grid list editor (3 equal columns, base font, × delete, drag to reorder, Phosphor `plus`
+  add button, count) for single-value lists; key-capture variant whose chips are keycaps and whose
+  add action is 「錄製」; replacements stay the pair table.
+- Progress component (Fomantic `ui progress`: rounded track, PRIMARY bar, percentage +
+  「已下載 X / Y MB」, active sheen, success green, error red with reason).
+- Themed modal dialog component (header, content, actions; primary action = primary button).
+- Theme coverage test also walks the live widget tree of every window.
+
+**B. Correction popup** (`src/ui/correction_popup.py`, new `src/audio_player.py`, new
+`src/semantic_qt/waveform.py`)
+- Playback via `sounddevice` + stdlib `wave` (no pw-play/aplay), background, play/pause toggle,
+  stop on row change, visible error if the wav is missing.
+- Player exposes the QMediaPlayer-like interface (play/pause/stop/setPosition, positionChanged,
+  durationChanged).
+- Waveform timeline (refined option B): the waveform is the scrubber (click/drag), played part
+  PRIMARY, unplayed rgba(0,0,0,.25), thin playhead; circular primary play/pause button left,
+  「0:03 / 0:12」 right; Ctrl+Space play/pause (bare Space types in the text box), ←/→ seek 1 s when
+  the timeline has focus.
+- Shortcut table (Fomantic very basic compact table, keycap labels): Enter, Shift+Enter, ↑/↓
+  (verify they work; add if not), Ctrl+Space, Esc, and the open/close hotkey read from config.
+- Fix the 10-row list layout to make room; Phosphor icons instead of ▶ / ✓.
+
+**C. Assets and indicator** (`assets/**`, `src/ui/rec_indicator.py`, logo generator under
+`assets/logo/`)
+- Phosphor weight rule: Thin ≥ 24 px, Regular ≤ 20 px, never Fill — re-render mic/pencil and any
+  other icon.
+- New logo: concept 3 (mic + pen nib), Thin line art for large sizes, simplified heavier artwork
+  at 16/32 px in the `.ico`, all paths, © 2026 Iblis Lin, Apache-2.0 (notice in `assets/logo/`);
+  regenerate `ww-logo.png` / `.ico`.
+- Recording indicator: Fomantic label look + Phosphor `record` (red, gentle pulse) "Recording",
+  `circle-notch` spinning "Transcribing", `warning-circle` "Error"; theme tokens only.
+
+### Wave 2 — settings and config (after A)
+
+**D.** (`src/config_models.py`, `src/ui/settings_window.py`, `src/ui/settings_widgets.py`,
+`src/app_paths.py`, Win+Q code in `src/main.py`)
+- Explicit English `title` per field (API, URL, GPU, VAD, OpenCC, CJK–Latin, NST, Flash
+  attention); test that acronyms are uppercase; fix the hotwords description (only OpenAI's
+  endpoint ignores hotwords).
+- Sample rate removed from the UI, always 16000 Hz, old key still loads, log once if different.
+- `platforms` / `requires` metadata evaluated against an injected `Environment` (platform mismatch
+  → hidden, unmet condition → grey); input_backend hidden on Windows; sweep other OS-specific
+  settings; tests with a fake win32 environment on Linux.
+- Recordings folder + log folder settings (path + native picker + 「開啟資料夾」; null shows the
+  resolved default; env var > config > default with a note when the env overrides; old clips not
+  moved; log folder after restart).
+- Load-time hotkey conflict: warn and keep the user's values (no silent reset to defaults).
+- Hidden-section errors do not block Save (rc.3 behaviour, keep).
+- Activation keys use the key-capture chip editor; correction-popup hotkey stays single.
+- 「讓 Win+<letter> 可以使用」 moves from the tray into Settings → Correction popup: message with the
+  active hotkey and why, button shown only when the configured Win+letter is not registered,
+  inline explanation, themed modal, live re-register, Windows-only, optional 「還原」; tray item
+  removed, texts updated.
+
+### Wave 3 — one window (after D)
+
+**E.** (`src/main.py`, `src/ui/main_window.py`, `src/ui/settings_window.py`, `src/update_ui.py`,
+CI notices step)
+- Merge the main window into the settings window: status header 「● 正在監聽：<hotkeys>」 + pause/
+  resume toggle; Start removed — the key listener starts at launch (fixes key capture before
+  Start); close → tray; first run opens the window, later launches start in the tray with one
+  notice.
+- 「關於」: version, channel, commit, build date, model variant, API/local mode, Qt version, 「複製
+  版本資訊」, 「檢查更新」; licence: GPL-3.0 program + Apache-2.0 own modules + no-warranty + source
+  (release src.zip) + "modified from Sav Bell's WhisperWriter" + third-party list generated in CI
+  (THIRD_PARTY_NOTICES; verify the Breeze model licence, never assume) with full texts bundled.
+- Updater: progress component, themed modals; replace raw `QMessageBox` call sites.
+
+### Wave 4 — i18n (last: touches every string)
+
+**F.** English source strings + `zh_TW` translation (`tr()`, `pyside6-lupdate` → `.ts` →
+`lrelease` → `.qm`, `qtbase_zh_TW.qm`); `%n` plurals; `ui_language` (auto / zh_TW / en); detection
+via `QLocale.system().uiLanguages()`, any `zh-Hant-*` → zh_TW, Simplified → English; tests: no
+unfinished `.ts` entries, no untranslated literals; MSI bundles `.qm`.
+
+## Release
+
+Full suite + screenshots per wave; one Windows CI dispatch at the end, then tag
+`win-v0.2.0-rc.4` (beta channel). User tests on Windows A: playback sound, waveform, key capture,
+sound device names, OpenCC keep chips, merged window, logo, i18n.
