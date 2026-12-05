@@ -124,6 +124,11 @@ Status: list closed by the user 2026-12-06 (feedback while testing rc.4). Bindin
     - GPU, Linux NVIDIA: NVML per-process used memory (`nvidia-ml-py`, BSD-3), optional import;
       absent → show 「無法取得」 with the reason.
     - Show dedicated and shared separately (an iGPU uses shared memory).
+    CI (windows-2022 runner, no real GPU): extend the frozen app's `selftest` with a resource
+    check, run in the existing smoke steps — RAM of the app pid + the bundled whisper-server
+    child is > 0 and the child is counted; the PDH query opens and collects without error
+    (print the instance count; a runner with no WDDM GPU may report 0, which must render as
+    「未使用 GPU」, not an error). Real GPU numbers remain a manual check on a real machine.
     The 0.2.1 contribution heatmap + word cloud will be a second page 「統計」 in the same status
     group.
 
