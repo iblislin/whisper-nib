@@ -82,6 +82,48 @@ listed below.
 | tooltip | `POPUP_BACKGROUND` / `POPUP_BORDER` / `POPUP_PADDING_EM` / `POPUP_MAX_WIDTH_PX` | white, `1px #D4D4D5`, `.833em 1em`, `250px` at 14 px (scaled) | `popup.css .ui.popup` |
 | number step arrows | `CARET_UP_IMAGE` + `CARET_IMAGE` | caret up / down in the dropdown's arrow box | the native arrows of `<input type="number">` inside `.ui.input` |
 
+### rc.4 additions (Fomantic-UI 2.9.4)
+
+Values read from the pinned Fomantic-UI 2.9.4 (MIT) sources,
+`fomantic-ui/src/themes/default/**/*.variables` and `dist/components/*.css`. Where Semantic UI
+2.5.0 defines the same value (popup padding, primary colour, radii), the two agree.
+
+| Component | Token(s) | Value | Fomantic rule |
+|---|---|---|---|
+| scroll bar | `SCROLLBAR_WIDTH_PX`, `SCROLLBAR_TRACK`, `SCROLLBAR_TRACK_RADIUS_PX` | 10 px, `rgba(0,0,0,.1)`, 0 | `site.variables` `@customScrollbarWidth`, `@trackBackground`, `@trackBorderRadius` |
+| scroll bar thumb | `SCROLLBAR_THUMB` / `_INACTIVE` / `_HOVER`, `SCROLLBAR_THUMB_RADIUS_PX`, `SCROLLBAR_FADE_MS` | `rgba(0,0,0,.25)` / `rgba(0,0,0,.15)` / `rgba(128,135,139,.8)`, 5 px, 200 ms | `@thumbBackground`, `@thumbInactiveBackground`, `@thumbHoverBackground`, `@thumbBorderRadius`, `@thumbTransition` |
+| scroll bar thumb minimum | `SCROLLBAR_THUMB_MIN_EM` | 2.5em | not Fomantic: a browser keeps any thumb grabbable, Qt needs a minimum length |
+| tooltip | `TOOLTIP_PADDING_EM` | `.833em 1em`, base font, `qproperty-margin: 0` | `popup.css [data-tooltip]::after` (`@tooltipPadding`, `font-size: 1rem`) |
+| filled label | `LABEL_BACKGROUND`, `LABEL_TEXT`, `LABEL_PADDING_EM` | `#E8E8E8`, `rgba(0,0,0,.6)` bold, `.5833em .833em` | `label.css .ui.label` |
+| right labeled input | `LABELED_INPUT_LABEL_PADDING_EM` | `.78571429em .833em`; input right corners square, right edge transparent (focus colour when focused) | `input.css .ui.labeled.input > .label`, `.ui[class*="right labeled"].input > input` |
+| labeled input error | `LABEL_ERROR_BACKGROUND`, `LABEL_ERROR_TEXT`, `LABEL_ERROR_BORDER` | `#ECD1D1`, `#9F3A38`, `#E0B4B4` | `form.css .field.error .ui.label`; `input.css .right.labeled.input.error > input + .ui.label` |
+| chips | `LABELS_GAP_EM`, `LABEL_DELETE_FONT_EM`, `LABEL_DELETE_OPACITY`, `LABEL_DELETE_GAP_EM` | `.5em`, `.92857143em`, `.5` (1 on hover), `.5em` | `.ui.labels > .label`, `.ui.label > .delete.icon` |
+| keycap chip | `BASIC_LABEL_BACKGROUND` / `_BORDER` / `_TEXT` | white, `1px rgba(34,36,38,.15)`, `rgba(0,0,0,.87)`; bottom edge `BUTTON_EDGE_PX` | `.ui.basic.label`; the thicker bottom edge (a key) is WhisperWriter's, borrowed from the button edge |
+| progress | `PROGRESS_TRACK`, `PROGRESS_RADIUS_PX`, `PROGRESS_BAR_HEIGHT_EM`, `PROGRESS_BAR_MIN_WIDTH_EM`, `PROGRESS_BAR` | `rgba(0,0,0,.1)`, 4 px, `1.75em`, `2.5em`, `#2185D0` | `progress.css .ui.progress`, `.bar`, `.ui.primary.progress .bar` |
+| progress text | `PROGRESS_PERCENT_TEXT`, `PROGRESS_PERCENT_FONT_EM`, `PROGRESS_LABEL_TEXT`, `PROGRESS_LABEL_GAP_EM` | `rgba(255,255,255,.7)` bold `.92857143em`, `rgba(0,0,0,.87)` bold, `.2em` | `.bar > .progress`, `.ui.progress > .label` |
+| progress states | `PROGRESS_SUCCESS` / `_TEXT`, `PROGRESS_ERROR` / `_TEXT` | `#21BA45` / `#1A531B`, `#DB2828` / `#912D2B` | `.ui.progress.success`, `.ui.progress.error` |
+| progress sheen | `PROGRESS_ACTIVE_MS`, `PROGRESS_SHEEN`, `PROGRESS_SHEEN_OPACITY`, `PROGRESS_FILL_MS` | 2 s, white, `.3` → 0 while growing from the left, `.1s` | `.ui.active.progress .bar::after`, `@keyframes progress-active` |
+| modal | `MODAL_WIDTH_PX`, `MODAL_BACKGROUND`, `MODAL_DIVIDER` | 510 px at 14 px (scaled), white, `rgba(34,36,38,.15)` | `modal.css .ui.tiny.modal` (>= 992 px) |
+| modal header | `MODAL_HEADER_TEXT`, `MODAL_HEADER_PADDING_REM`, `MODAL_HEADER_FONT_EM` | `rgba(0,0,0,.85)` bold, `1.25rem 1.5rem`, `1.3em` | `.ui.modal > .header`, `.ui.tiny.modal > .header:not(.ui)` |
+| modal content / actions | `MODAL_CONTENT_PADDING_REM`, `MODAL_ACTIONS_BACKGROUND`, `MODAL_ACTIONS_PADDING_REM`, `MODAL_ACTION_GAP_EM` | `1.5rem`, `#F9FAFB`, `1rem`, `.75em` | `.ui.modal > .content`, `> .actions`, `.actions > .button` |
+| tool button | (button tokens) | the `.ui.icon.button` look | for `QToolButton` (e.g. a tab bar's scroll arrows) |
+
+## HiDPI (rc.4)
+
+- Every widget length is em/rem of the base font (`semantic_qt.tokens.px`, `ui.base_window.em`);
+  `tests/test_hidpi.py` fails on `setFixedSize/Height/Width(<number>)` and `resize(<number>)`
+  anywhere under `src/` (the correction popup is allowed until rc.4 wave 1 track B lands).
+- Icons are rendered at the physical size: the status window asks `QIcon.pixmap(size, dpr)`
+  (a `@2x` PNG or an SVG next to the asset is picked up), and `semantic_qt.icons.line_icon`
+  paints Phosphor's line geometry at the requested size and device pixel ratio, Thin at
+  >= 24 physical px and Regular below (`phosphor_weight`).
+- Measured 2026-12-05, offscreen: a 1 px border is pixel-exact at 1.0 and 2.0. At 1.25 and 1.5
+  it covers 1.25 / 1.5 physical rows, so it is drawn over two rows with partial alpha (softer,
+  not crisp). `QGuiApplication.setHighDpiScaleFactorRoundingPolicy` would snap it, but it only
+  acts on the screen's scale factor (not on `QT_SCALE_FACTOR`), must be set before the
+  `QApplication` exists (`main.py`), and `Round` renders a 125 % screen at 100 % -- 20 % smaller
+  than Windows asks. Left at Qt 6's `PassThrough` pending that decision.
+
 ## Where Qt differs from the CSS
 
 - **Button bottom edge.** Qt stylesheets have no `box-shadow`. Semantic 2.5.0 declares the
@@ -115,7 +157,22 @@ listed below.
   a label with a pointing arrow, so `Toggle` (a `QCheckBox`) and `PromptLabel` paint
   themselves from the tokens; a disabled toggle paints at Semantic's `.5` opacity.
 - **Tooltips wrap only as rich text.** `popup_text()` puts long help in a fixed-width table cell
-  (the popup's max-width), since Qt picks its own width for a rich-text tooltip.
+  (the popup's max-width), since Qt picks its own width for a rich-text tooltip; the wrap
+  decision is measured in `QToolTip.font()`, and short text is a `<span>`, not a `<p>` (block
+  margins). `install_theme_helpers` (from `apply_theme`) shows a plain-text tooltip through
+  `popup_text` too, and sets the tooltip font to the application font.
+- **Tooltip padding counted once.** Qt's tooltip label sets its margin to
+  `1 + PM_ToolTipLabelFrameWidth`, and under a stylesheet that metric is the border + padding
+  again: a one-line tooltip was 92 px tall instead of 54 (measured). The stylesheet sets
+  `qproperty-margin: 0`.
+- **Scroll bar states.** QSS draws the track and thumb, but `QScrollBar::handle:!active`
+  describes the handle sub-control, not the window (measured: always on), and QSS has no
+  transition; `ScrollbarFade` sets the window-inactive colour and the 0.2 s fade with a
+  one-rule widget stylesheet, cleared at rest. Fomantic declares the transition on `color`,
+  which a browser does not apply to the thumb background; the fade here is what the rc.4 plan
+  asks for.
+- **Progress and chips are painted / composed.** The progress bar's sheen and the percentage
+  inside the bar are painted (`Progress`); chips are `QFrame`s styled by role.
 - **Style and colour scheme.** `apply_theme` selects the Fusion style on every platform (the
   native Windows 11 style ignores parts of a stylesheet for tabs and combo boxes) and pins
   the light colour scheme, since Semantic UI is a light theme and a dark Windows setting
@@ -127,8 +184,12 @@ listed below.
   `SECONDARY_VARIANT`, `ICON_VARIANT`); an unmarked button is Semantic's grey default.
   Currently primary: settings **Save**, main window **Start**, the updater's **Yes**;
   secondary: main window **Settings**.
-- Widgets that set their own stylesheet (the frameless windows' × button, the REC badge,
+- Widgets that set their own stylesheet (the frameless windows' close button, the REC badge,
   the correction popup's frame) still win where their rules conflict with the theme.
+- `tests/test_theme_coverage.py` checks every QWidget class named in `src/` and every widget
+  in each window's live tree against the stylesheet; `QFileDialog` is native on purpose,
+  `QMessageBox` and `QProgressDialog` are listed until wave E moves them to `Modal` /
+  `Progress`.
 - Settings window size: it starts at 700x820 or wider, up to the screen, until every tab
   title fits without scroll arrows (968 px wide on the offscreen test font), and is capped
   by `QScreen.availableGeometry()` as before. `tests/test_theme.py` checks that it fits a
