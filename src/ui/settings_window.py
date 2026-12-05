@@ -41,8 +41,8 @@ def model_option_visible(sub_category, key, use_api, backend):
 def widget_kind(meta):
     """The input widget a schema entry gets, by rule (docs: .claude/rules/ui-design.md).
 
-    Driven by the type and the optional metadata keys documented at the top of
-    config_schema.yaml, never by the setting's name.
+    Driven by the type and the optional metadata keys documented in config_models.ui(),
+    never by the setting's name.
     """
     meta_type = meta.get('type')
     if meta_type == 'bool':

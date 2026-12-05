@@ -30,7 +30,10 @@ class ConfigManager:
 
     @classmethod
     def initialize(cls, schema_path=None):
-        """Initialize the ConfigManager with the given schema path."""
+        """Initialize the ConfigManager: defaults from the config models, then the user config.
+
+        `schema_path` is ignored and kept only for callers of the rc.3 signature; the schema
+        is config_models, not a YAML file."""
         if cls._instance is None:
             cls._instance = cls()
             cls._instance.schema = cls._instance.load_config_schema(schema_path)

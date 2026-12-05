@@ -347,3 +347,10 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - boundary noted, not appended: a stored number outside its range is clamped by the spin box at window creation, so on a raw config the window would show no error where the loader has one. It cannot happen in the app — the loader replaces such a value with the default before any window exists (A6), and a not-applicable one is a warning the window does not show either way.
 - green: `Ran 636 tests in 79.813s / OK`
 - REFACTOR: skipped, no code changed.
+
+## Retiring config_schema.yaml (decision 6; after K1–K4 passed)
+- `src/config_schema.yaml` → `tests/fixtures/config_schema_rc3.yaml` (git mv): the K tests keep comparing the models against it, nothing in the app reads it.
+- tests that opened the YAML now use `ConfigManager.load_config_schema()` / `config_models.ui_schema()` (test_whispercpp_backend, test_windows_default_config, test_updater); test_licensing's upstream-derived list follows the move.
+- `tools/export_ios_settings.py`: defaults from `config_models.Config()`; `--schema` still accepts a YAML file. Check on the live config: `load_config()` with the models == with the rc.3 fixture → `same defaults+config: True`.
+- PyInstaller spec no longer bundles the YAML; docs/windows-msi.md layout row updated; two code comments re-pointed.
+- First full run: `ERROR: test_flash_attn_off_survives_yaml` — I had removed test_whispercpp_backend's `import yaml` as unused, misreading a truncated search; restored. Then `Ran 636 tests in 79.157s / OK`.

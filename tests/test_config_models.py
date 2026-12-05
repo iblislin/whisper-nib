@@ -17,8 +17,9 @@ import yaml
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-# The rc.3 schema: the reference the models must reproduce (cycle K).
-RC3_SCHEMA = os.path.join(REPO, 'src', 'config_schema.yaml')
+# The rc.3 schema, frozen as a fixture when the app stopped reading it: the reference the
+# models must keep reproducing (cycle K).
+RC3_SCHEMA = os.path.join(REPO, 'tests', 'fixtures', 'config_schema_rc3.yaml')
 
 
 def entries(schema):

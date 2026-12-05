@@ -29,7 +29,7 @@ if update_token and os.path.basename(update_token) != 'update-token':
     raise SystemExit('WW_UPDATE_TOKEN_FILE must point at a file named update-token')
 
 datas = [
-    (os.path.join(SRC, 'config_schema.yaml'), '.'),
+    # (no config_schema.yaml since 0.2.0-rc.4: the schema is src/config_models.py, code)
     (default_config, '.'),
     (build_info, '.'),
     (os.path.join(ASSETS, '*.png'), 'assets'),

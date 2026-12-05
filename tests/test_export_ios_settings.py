@@ -24,7 +24,6 @@ sys.dont_write_bytecode = True
 
 import export_ios_settings as exp  # noqa: E402
 
-SCHEMA = os.path.join(REPO, 'src', 'config_schema.yaml')
 GIT_ENV = {'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@example.invalid',
            'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't@example.invalid',
            'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'}
@@ -72,7 +71,7 @@ class Payload(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             cfg = os.path.join(d, 'config.yaml')
             write_config(cfg, '~clode=>Claude')
-            p = exp.build_payload(exp.load_config(cfg, SCHEMA), 'abc1234')
+            p = exp.build_payload(exp.load_config(cfg), 'abc1234')
         self.assertEqual(p['schema_version'], 2)
         self.assertEqual(p['min_app_build'], exp.MIN_APP_BUILD[2])
         self.assertEqual(p['source_commit'], 'abc1234')
@@ -114,7 +113,7 @@ class Publish(unittest.TestCase):
     def run_export(self, *extra):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            rc = exp.main(['--config', self.cfg, '--schema', SCHEMA, '--out', self.out,
+            rc = exp.main(['--config', self.cfg, '--out', self.out,
                            '--ios-repo', self.ios, '--source-repo', self.src, *extra])
         return rc, buf.getvalue()
 

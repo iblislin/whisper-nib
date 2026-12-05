@@ -67,8 +67,7 @@ class DefaultConfig(unittest.TestCase):
         cls.config = mk.build_config()
         with open(mk.TEMPLATE, encoding='utf-8') as f:
             cls.template = yaml.safe_load(f)
-        with open(os.path.join(REPO, 'src', 'config_schema.yaml'), encoding='utf-8') as f:
-            cls.schema = yaml.safe_load(f)
+        cls.schema = ConfigManager.load_config_schema()
 
     def test_vocabulary_and_post_processing_are_the_users_own(self):
         self.assertEqual(self.config['model_options']['common'], self.template['model_options']['common'])

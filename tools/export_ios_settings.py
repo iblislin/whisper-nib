@@ -1,8 +1,8 @@
 #!/home/user/venv/whisper-writer/bin/python
 """Export the desktop dictation settings for the iOS app and publish them to its repo.
 
-Reads the live src/config.yaml (read-only, deep-merged over the defaults in
-src/config_schema.yaml exactly like ConfigManager does; profiles are NOT applied) and
+Reads the live src/config.yaml (read-only, deep-merged over the defaults of the config
+models in src/config_models.py exactly like ConfigManager does; profiles are NOT applied) and
 writes ios-settings.json:
 
     {"schema_version": N, "min_app_build": B, "generated_at": ISO8601,
@@ -40,7 +40,7 @@ import yaml
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_PATH = os.path.join(REPO, 'src', 'config.yaml')
-SCHEMA_PATH = os.path.join(REPO, 'src', 'config_schema.yaml')
+SCHEMA_PATH = None   # None: the defaults of src/config_models.py; a path: a YAML schema
 OUT_PATH = os.path.join(REPO, 'ios-settings.json')
 IOS_REPO = os.path.expanduser('~/git/whisper-dictate-ios')
 IOS_REL_PATH = os.path.join('settings', 'ios-settings.json')
@@ -75,9 +75,14 @@ def load_config(config_path=CONFIG_PATH, schema_path=SCHEMA_PATH):
             else:
                 source[key] = value
 
-    with open(schema_path, encoding='utf-8-sig') as f:
-        schema = yaml.safe_load(f)
-    config = {category: extract_value(settings) for category, settings in schema.items()}
+    if schema_path is None:
+        sys.path.insert(0, os.path.join(REPO, 'src'))
+        import config_models
+        config = config_models.Config().model_dump()
+    else:
+        with open(schema_path, encoding='utf-8-sig') as f:
+            schema = yaml.safe_load(f)
+        config = {category: extract_value(settings) for category, settings in schema.items()}
     with open(config_path, encoding='utf-8-sig') as f:
         deep_update(config, yaml.safe_load(f) or {})
     return config
@@ -206,7 +211,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--dry-run', action='store_true', help='print the change summary only')
     parser.add_argument('--config', default=CONFIG_PATH)
-    parser.add_argument('--schema', default=SCHEMA_PATH)
+    parser.add_argument('--schema', default=SCHEMA_PATH,
+                        help='a YAML schema to take the defaults from (default: the config models)')
     parser.add_argument('--out', default=OUT_PATH, help='local copy of the exported file')
     parser.add_argument('--ios-repo', default=IOS_REPO)
     parser.add_argument('--source-repo', default=REPO, help='repo whose HEAD is source_commit')

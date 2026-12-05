@@ -125,8 +125,7 @@ class Schema(unittest.TestCase):
     """The default must stay ctranslate2: the live service must not change backend."""
 
     def setUp(self):
-        with open(os.path.join(REPO, 'src', 'config_schema.yaml'), encoding='utf-8') as f:
-            self.schema = yaml.safe_load(f)
+        self.schema = ConfigManager.load_config_schema()
 
     def test_backend_default_and_options(self):
         backend = self.schema['model_options']['local']['backend']
@@ -416,8 +415,7 @@ class TranscriptionWiring(unittest.TestCase):
 
     def config(self, backend):
         cm = ConfigManager()
-        with open(os.path.join(REPO, 'src', 'config_schema.yaml'), encoding='utf-8') as f:
-            cm.schema = yaml.safe_load(f)
+        cm.schema = cm.load_config_schema()
         cm.config = cm.load_default_config()
         cm.config['misc']['print_to_terminal'] = False
         mo = cm.config['model_options']

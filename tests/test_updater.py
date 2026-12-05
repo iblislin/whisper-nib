@@ -825,15 +825,13 @@ class Controller(unittest.TestCase):
 
 class Wiring(unittest.TestCase):
     def test_schema_default_on(self):
-        import yaml
-        with open(os.path.join(REPO, 'src', 'config_schema.yaml'), encoding='utf-8') as f:
-            schema = yaml.safe_load(f)
+        import config_models
+        schema = config_models.ui_schema()
         self.assertIs(schema['updates']['auto_check']['value'], True)
 
     def test_schema_channel_defaults_to_stable(self):
-        import yaml
-        with open(os.path.join(REPO, 'src', 'config_schema.yaml'), encoding='utf-8') as f:
-            channel = yaml.safe_load(f)['updates']['channel']
+        import config_models
+        channel = config_models.ui_schema()['updates']['channel']
         self.assertEqual(channel['value'], 'stable')
         self.assertEqual(channel['type'], 'str')
         self.assertEqual(channel['options'], list(updater.CHANNELS))

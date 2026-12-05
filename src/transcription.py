@@ -180,7 +180,7 @@ def transcribe_local(audio_data, local_model=None):
                                       temperature=temperature_ladder(model_options['common']['temperature']),
                                       vad_filter=model_options['local']['vad_filter'],
                                       # faster-whisper decodes each timestamp-delimited
-                                      # segment separately; see config_schema.yaml.
+                                      # segment separately; see config_models.py.
                                       without_timestamps=bool(model_options['local'].get('without_timestamps')),)
     return ''.join([segment.text for segment in list(response[0])])
 
