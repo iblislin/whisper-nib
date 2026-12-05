@@ -239,6 +239,11 @@ QLineEdit[{ROLE}="labeled-input-control"]:focus, QSpinBox[{ROLE}="labeled-input-
 QDoubleSpinBox[{ROLE}="labeled-input-control"]:focus {{
     border-right-color: {FOCUS_INPUT};
 }}
+/* .ui.action.input > input: square right corners against the attached buttons */
+QLineEdit[{ROLE}="action-input-control"] {{
+    border-top-right-radius: 0px;
+    border-bottom-right-radius: 0px;
+}}
 QLabel[{ROLE}="input-label"] {{
     background: {LABEL_BACKGROUND};
     color: {LABEL_TEXT};

@@ -14,6 +14,7 @@ from .inputs import DecimalInput, Dropdown, NumberInput, TextArea
 from .labeled_input import LabeledInput, number_with_unit
 from .list_editor import Column, ListEditor, TEXT, TOGGLE
 from .modal import Modal
+from .path_field import PathField
 from .progress import Progress
 from .scrollbar import ScrollbarFade
 from .stylesheet import build_stylesheet
@@ -22,7 +23,7 @@ from .toggle import Toggle, paint_toggle
 __all__ = [
     'ButtonGroup', 'Chip', 'ChipEditor', 'Column', 'DecimalInput', 'Dropdown', 'Field', 'FocusFade', 'LabeledInput',
     'ListEditor', 'Modal', 'number_with_unit',
-    'NumberInput', 'Progress', 'PromptLabel', 'ScrollbarFade', 'TEXT', 'TOGGLE', 'TextArea', 'ThemeHelpers',
+    'NumberInput', 'PathField', 'Progress', 'PromptLabel', 'ScrollbarFade', 'TEXT', 'TOGGLE', 'TextArea', 'ThemeHelpers',
     'Toggle', 'build_stylesheet', 'has_error_state', 'install_theme_helpers', 'paint_toggle',
     'popup_text', 'remove_theme_helpers', 'set_error_state', 'theme_helpers',
 ]
