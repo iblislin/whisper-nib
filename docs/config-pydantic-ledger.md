@@ -249,3 +249,9 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - implementation: `VAD_FILTER_ON` condition (greying). The first full run then failed C5's `test_whispercpp_section_applies_only_to_whispercpp` (`False is not true : (… 'vad_model_path')`): that test asserted every whispercpp setting applies under the default config, where vad_filter is off. C5's exemption list (already holding flash_attn for C1) now also names vad_model_path.
 - green: `Ran 620 tests in 61.398s / OK`
 - REFACTOR: skipped, one condition.
+
+## C8 — the sweep, pinned as a test
+- test: `C8ApplicabilitySweep.test_every_setting_has_its_reviewed_dependencies` — all 50 settings (control) with the set of settings their applicability depends on, by hand; a setting added later fails it until reviewed.
+- red: first run `NameError: name 'MO' is not defined` (class-body comprehension scope in the test; constants moved to module level). Then characterization, PASSED. Mutation check: removing silence_duration's condition gives `AssertionError: {…} != {…}`.
+- green: `Ran 621 tests in 58.289s / OK`
+- REFACTOR: skipped, no code changed.

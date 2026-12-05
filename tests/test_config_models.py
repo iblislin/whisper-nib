@@ -663,6 +663,54 @@ class C11VadModelNeedsVadFilter(unittest.TestCase):
         self.assertTrue(off.reason)
 
 
+MO = 'model_options'
+USE_API, BACKEND, LANGUAGE = f'{MO}.use_api', f'{MO}.local.backend', f'{MO}.common.language'
+
+
+class C8ApplicabilitySweep(unittest.TestCase):
+    """The C8 review, pinned: every setting with the settings its applicability depends on.
+
+    A setting added later fails this test until someone decides (and writes here) whether
+    it needs an applies_when rule.
+    """
+    REVIEWED = {
+        f'{MO}.use_api': set(), f'{MO}.common.language': set(),
+        f'{MO}.common.temperature': set(), f'{MO}.common.initial_prompt': set(),
+        f'{MO}.common.hotwords': set(),          # C13: unknowable, kept enabled
+        **{f'{MO}.api.{k}': {USE_API} for k in ('model', 'base_url', 'api_key')},
+        **{f'{MO}.local.{k}': {USE_API, BACKEND} for k in (
+            'model', 'device', 'compute_type', 'condition_on_previous_text',
+            'without_timestamps', 'model_path')},
+        f'{MO}.local.vad_filter': {USE_API}, f'{MO}.local.backend': {USE_API},
+        **{f'{MO}.whispercpp.{k}': {USE_API, BACKEND} for k in (
+            'server_path', 'model_path', 'use_gpu', 'threads', 'suppress_nst', 'extra_args')},
+        f'{MO}.whispercpp.vad_model_path': {USE_API, BACKEND, f'{MO}.local.vad_filter'},
+        f'{MO}.whispercpp.flash_attn': {USE_API, BACKEND, f'{MO}.whispercpp.use_gpu'},
+        'recording_options.activation_key': set(), 'recording_options.input_backend': set(),
+        'recording_options.recording_mode': set(), 'recording_options.sound_device': set(),
+        'recording_options.sample_rate': set(), 'recording_options.min_duration': set(),
+        'recording_options.silence_duration': {'recording_options.recording_mode'},
+        'post_processing.writing_key_press_delay': {'post_processing.input_method'},
+        'post_processing.cjk_latin_spacing': {LANGUAGE},
+        'post_processing.opencc_keep': {LANGUAGE}, 'post_processing.opencc_config': {LANGUAGE},
+        **{f'post_processing.{k}': set() for k in (
+            'remove_trailing_period', 'add_trailing_space', 'replacements',
+            'collapse_punctuation', 'exclamation_to_period', 'remove_capitalization',
+            'input_method')},
+        **{f'misc.{k}': set() for k in (
+            'print_to_terminal', 'hide_status_window', 'recording_indicator',
+            'noise_on_completion', 'save_recordings')},
+        'correction_popup.hotkey': set(),        # C12: Windows only is the platform
+        'updates.auto_check': set(), 'updates.channel': set(),
+    }
+
+    def test_every_setting_has_its_reviewed_dependencies(self):
+        from config_models import conditions_of, setting_paths
+        got = {'.'.join(k): {c['setting'] for c in conditions_of(k)} for k in setting_paths()}
+        self.assertEqual(len(self.REVIEWED), 50)   # control: the review covers all 50
+        self.assertEqual(got, self.REVIEWED)
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))
