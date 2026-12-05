@@ -11,52 +11,131 @@ Design (docs/config-pydantic-test-list.md):
   shared function;
 - unknown keys are kept (extra='allow'), so a config written by a newer release survives.
 """
-from typing import Optional
+import types
+import typing
+from typing import Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict
+import annotated_types
+from pydantic import BaseModel, ConfigDict, Field
+
+
+def ui(**meta):
+    """Settings-window metadata for a field's json_schema_extra.
+
+    The keys are the ones the rc.3 YAML schema documented (the window picks each widget by
+    rule from them, never by the setting's name):
+      options_from   choices computed at run time (whisper_languages, sound_devices)
+      suggestions    suggested values, free text allowed -> editable dropdown
+      rows           long / multi-line text -> textarea of that many lines
+      list           a list stored as a comma-separated string -> list editor:
+                     ordered | set | replacements (pair list) | hotkeys (recorded chords)
+      hotkey         'windows': one hotkey recorded with the key capture (RegisterHotKey format)
+      step, decimals, suffix   number input; the range itself is the field's ge / le
+      path           'file': line edit + Browse
+      secret         password echo
+      format         'url': validated as an http(s) URL
+      display_after  show this setting right after another of the same tab ("sub.key")
+    Fixed options are not metadata: they are the field's Literal type.
+    """
+    return meta
 
 
 class Section(BaseModel):
     model_config = ConfigDict(extra='allow', strict=True, validate_default=True)
 
 
+def _ui_type(annotation):
+    """The rc.3 schema's `type` for an annotation: bool / int / float, anything else 'str'."""
+    args = [a for a in typing.get_args(annotation) if a is not type(None)]
+    if typing.get_origin(annotation) in (Union, types.UnionType):
+        if str in args or len(args) != 1:
+            return 'str'
+        return _ui_type(args[0])
+    return {bool: 'bool', int: 'int', float: 'float'}.get(annotation, 'str')
+
+
+def _options(annotation):
+    """The Literal choices of an annotation (Optional[...] unwrapped), or None."""
+    if typing.get_origin(annotation) is Literal:
+        return list(typing.get_args(annotation))
+    for arg in typing.get_args(annotation):
+        if typing.get_origin(arg) is Literal:
+            return list(typing.get_args(arg))
+    return None
+
+
+def field_entry(info):
+    """One setting as an rc.3-schema entry: value, type, range, options and UI metadata."""
+    entry = {'value': info.default, 'type': _ui_type(info.annotation)}
+    if info.description:
+        entry['description'] = info.description
+    for constraint in info.metadata:
+        if isinstance(constraint, annotated_types.Ge):
+            entry['min'] = constraint.ge
+        elif isinstance(constraint, annotated_types.Le):
+            entry['max'] = constraint.le
+    options = _options(info.annotation)
+    if options is not None:
+        entry['options'] = options
+    entry.update(info.json_schema_extra or {})
+    return entry
+
+
+def _section_schema(model):
+    out = {}
+    for name, info in model.model_fields.items():
+        if isinstance(info.annotation, type) and issubclass(info.annotation, Section):
+            out[name] = _section_schema(info.annotation)
+        else:
+            out[name] = field_entry(info)
+    return out
+
+
+def ui_schema():
+    """The whole schema in the shape of the rc.3 config_schema.yaml: {category: {...}}."""
+    return _section_schema(Config)
+
+
 class Common(Section):
-    language: Optional[str] = None
-    temperature: float = 0.0
-    initial_prompt: Optional[str] = None
-    hotwords: Optional[str] = None
+    language: Optional[str] = Field(None, json_schema_extra=ui(options_from='whisper_languages'))
+    temperature: float = Field(0.0, ge=0.0, le=1.0, json_schema_extra=ui(step=0.1, decimals=1))
+    initial_prompt: Optional[str] = Field(None, json_schema_extra=ui(rows=4))
+    hotwords: Optional[str] = Field(None, json_schema_extra=ui(list='ordered'))
 
 
 class Api(Section):
-    model: str = 'whisper-1'
-    base_url: str = 'https://api.openai.com/v1'
-    api_key: Optional[str] = None
+    model: str = Field('whisper-1', json_schema_extra=ui(
+        suggestions=['whisper-1', 'gpt-4o-transcribe', 'gpt-4o-mini-transcribe']))
+    base_url: str = Field('https://api.openai.com/v1', json_schema_extra=ui(format='url'))
+    api_key: Optional[str] = Field(None, json_schema_extra=ui(secret=True))
 
 
 class Local(Section):
-    model: str = 'base'
-    device: str = 'auto'
-    compute_type: str = 'default'
+    model: Literal['base', 'base.en', 'tiny', 'tiny.en', 'small', 'small.en', 'medium',
+                   'medium.en', 'large', 'large-v1', 'large-v2', 'large-v3', 'large-v3-turbo',
+                   'turbo'] = 'base'
+    device: Literal['auto', 'cuda', 'cpu'] = 'auto'
+    compute_type: Literal['default', 'float32', 'float16', 'int8'] = 'default'
     condition_on_previous_text: bool = True
     vad_filter: bool = False
     without_timestamps: bool = False
-    model_path: Optional[str] = None
-    backend: str = 'ctranslate2'
+    model_path: Optional[str] = Field(None, json_schema_extra=ui(path='file'))
+    backend: Literal['ctranslate2', 'whispercpp'] = 'ctranslate2'
 
 
 class WhisperCpp(Section):
-    server_path: Optional[str] = None
-    model_path: Optional[str] = None
-    vad_model_path: Optional[str] = None
+    server_path: Optional[str] = Field(None, json_schema_extra=ui(path='file'))
+    model_path: Optional[str] = Field(None, json_schema_extra=ui(path='file'))
+    vad_model_path: Optional[str] = Field(None, json_schema_extra=ui(path='file'))
     use_gpu: bool = True
-    flash_attn: str = 'auto'
-    threads: int = 4
+    flash_attn: Literal['auto', 'on', 'off'] = 'auto'
+    threads: int = Field(4, ge=1, le=64, json_schema_extra=ui(step=1))
     suppress_nst: bool = True
     extra_args: Optional[str] = None
 
 
 class ModelOptions(Section):
-    use_api: bool = False
+    use_api: bool = Field(False, json_schema_extra=ui(display_after='common.hotwords'))
     common: Common = Common()
     api: Api = Api()
     local: Local = Local()
@@ -64,27 +143,29 @@ class ModelOptions(Section):
 
 
 class RecordingOptions(Section):
-    activation_key: str = 'ctrl+shift+space'
-    input_backend: str = 'auto'
-    recording_mode: str = 'continuous'
-    sound_device: Optional[str] = None
-    sample_rate: int = 16000
-    silence_duration: int = 900
-    min_duration: int = 100
+    activation_key: str = Field('ctrl+shift+space', json_schema_extra=ui(list='hotkeys'))
+    input_backend: Literal['auto', 'evdev', 'pynput'] = 'auto'
+    recording_mode: Literal['continuous', 'voice_activity_detection', 'press_to_toggle',
+                            'hold_to_record'] = 'continuous'
+    sound_device: Optional[str] = Field(None, json_schema_extra=ui(options_from='sound_devices'))
+    sample_rate: int = Field(16000, ge=8000, le=48000, json_schema_extra=ui(step=1000, suffix=' Hz'))
+    silence_duration: int = Field(900, ge=100, le=10000, json_schema_extra=ui(step=100, suffix=' ms'))
+    min_duration: int = Field(100, ge=0, le=10000, json_schema_extra=ui(step=50, suffix=' ms'))
 
 
 class PostProcessing(Section):
-    writing_key_press_delay: float = 0.005
+    writing_key_press_delay: float = Field(0.005, ge=0.0, le=1.0, json_schema_extra=ui(
+        step=0.001, decimals=3, suffix=' s'))
     remove_trailing_period: bool = False
     add_trailing_space: bool = True
-    replacements: Optional[str] = None
+    replacements: Optional[str] = Field(None, json_schema_extra=ui(list='replacements'))
     collapse_punctuation: bool = False
     exclamation_to_period: bool = False
     cjk_latin_spacing: bool = False
     remove_capitalization: bool = False
-    input_method: str = 'pynput'
-    opencc_keep: Optional[str] = None
-    opencc_config: str = 'off'
+    input_method: Literal['pynput', 'ydotool', 'dotool', 'clipboard'] = 'pynput'
+    opencc_keep: Optional[str] = Field(None, json_schema_extra=ui(list='set'))
+    opencc_config: Literal['off', 's2twp', 's2tw', 'tw2sp', 'tw2s'] = 'off'
 
 
 class Misc(Section):
@@ -92,16 +173,16 @@ class Misc(Section):
     hide_status_window: bool = False
     recording_indicator: bool = False
     noise_on_completion: bool = False
-    save_recordings: int = 0
+    save_recordings: int = Field(0, ge=0, le=2147483647, json_schema_extra=ui(step=1))
 
 
 class CorrectionPopup(Section):
-    hotkey: str = 'win+q'
+    hotkey: str = Field('win+q', json_schema_extra=ui(hotkey='windows'))
 
 
 class Updates(Section):
     auto_check: bool = True
-    channel: str = 'stable'
+    channel: Literal['stable', 'beta'] = 'stable'
 
 
 class Config(Section):

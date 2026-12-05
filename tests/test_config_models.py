@@ -21,10 +21,8 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 RC3_SCHEMA = os.path.join(REPO, 'src', 'config_schema.yaml')
 
 
-def rc3_entries():
-    """{dotted path: YAML entry} for every setting of the rc.3 schema."""
-    with open(RC3_SCHEMA, encoding='utf-8') as f:
-        schema = yaml.safe_load(f)
+def entries(schema):
+    """{dotted path: entry} for every setting of a schema in the rc.3 YAML's shape."""
     out = {}
 
     def walk(node, trail):
@@ -35,6 +33,12 @@ def rc3_entries():
                 walk(value, trail + (key,))
     walk(schema, ())
     return out
+
+
+def rc3_entries():
+    """{dotted path: YAML entry} for every setting of the rc.3 schema."""
+    with open(RC3_SCHEMA, encoding='utf-8') as f:
+        return entries(yaml.safe_load(f))
 
 
 def flatten(tree, trail=()):
@@ -54,6 +58,27 @@ class K1KeysAndDefaults(unittest.TestCase):
         # Control: the reference really was read (hand count: 24 + 7 + 11 + 5 + 1 + 2).
         self.assertEqual(len(expected), 50)
         got = {path: (v, type(v)) for path, v in flatten(Config().model_dump()).items()}
+        self.assertEqual(got, expected)
+
+
+def generated_entries():
+    """{dotted path: entry} of the schema the models generate, in the YAML's shape."""
+    from config_models import ui_schema
+    return entries(ui_schema())
+
+
+# Every entry key of the YAML except value (K1), description (K4) and enabled_when (K3).
+K2_KEYS = ('type', 'min', 'max', 'step', 'decimals', 'suffix', 'options', 'options_from',
+           'suggestions', 'rows', 'list', 'hotkey', 'path', 'secret', 'format', 'display_after')
+
+
+class K2TypesAndMetadata(unittest.TestCase):
+    def test_every_key_has_the_same_type_range_options_and_ui_metadata(self):
+        reference = rc3_entries()
+        known = {k for e in reference.values() for k in e} - {'value', 'description', 'enabled_when'}
+        self.assertEqual(known, set(K2_KEYS))   # control: no YAML metadata key goes unchecked
+        expected = {p: {k: e[k] for k in K2_KEYS if k in e} for p, e in reference.items()}
+        got = {p: {k: e[k] for k in K2_KEYS if k in e} for p, e in generated_entries().items()}
         self.assertEqual(got, expected)
 
 

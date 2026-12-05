@@ -10,3 +10,9 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - red: `ModuleNotFoundError: No module named 'config_models'` (predicted). A second red, `50 not greater than 50`, was the test's own control being wrong (hand count is exactly 50); fixed to `assertEqual(len, 50)`.
 - green: `Ran 579 tests in 65.894s / OK`
 - REFACTOR: skipped, the models are plain declarations; nothing duplicated yet.
+
+## K2 — type, min/max/step, options and list/hotkey/secret/format metadata match
+- test: `K2TypesAndMetadata.test_every_key_has_the_same_type_range_options_and_ui_metadata` (control: the set of YAML metadata keys equals the checked key list, so no key goes unchecked)
+- red: `ImportError: cannot import name 'ui_schema' from 'config_models'` (predicted)
+- green: `Ran 580 tests in 63.801s / OK`
+- REFACTOR: the test's two schema walks merged into one `entries()` helper; suite of this file re-run `OK`.
