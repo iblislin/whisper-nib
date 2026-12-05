@@ -80,6 +80,27 @@ def url_error(text):
     return None
 
 
+def replacements_error(spec):
+    """The zh-TW reason a replacements spec has items the DSL ignores, or None.
+
+    The check is the DSL's own parser (transcription.parse_replacement_rules, see
+    docs/replacements-dsl.md), never a second grammar. Imported lazily: transcription pulls in
+    numpy, soundfile and the OpenAI client. An empty item (a trailing comma) carries nothing
+    and is not a problem, as in the settings window's list editor.
+    """
+    if not spec:
+        return None
+    import transcription
+    _rules, problems = transcription.parse_replacement_rules(spec)
+    for item, reason in problems:
+        if not item:
+            continue
+        if reason == transcription.REPLACEMENT_LOOSE_NON_ASCII:
+            return f'「{item}」：寬鬆比對（~）只能用於英數字的詞'
+        return f'「{item}」：格式不正確，每條規則是「錯的 => 正確」'
+    return None
+
+
 # `format` metadata -> the check it stands for.
 FORMAT_CHECKS = {'url': url_error}
 
@@ -440,6 +461,14 @@ class PostProcessing(Section):
             "Convert the transcription between Chinese variants using OpenCC. Use 's2twp' for "
             "Traditional Chinese with Taiwanese vocabulary, 's2tw' to convert characters only, or "
             "'off' to disable."))
+
+    @field_validator('replacements')
+    @classmethod
+    def _replacements_dsl(cls, spec):
+        message = replacements_error(spec)
+        if message:
+            raise ValueError(message)
+        return spec
 
 
 class Misc(Section):

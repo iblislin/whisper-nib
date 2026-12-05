@@ -339,6 +339,22 @@ class B3UrlFormat(unittest.TestCase):
             self.assertIsNotNone(field_error(keys, bad), bad)
 
 
+class B4ReplacementsDsl(unittest.TestCase):
+    KEYS = ['post_processing', 'replacements']
+
+    def test_what_the_dsl_parser_accepts_is_valid(self):
+        from config_models import field_error
+        for spec in (None, 'Darker=>Docker, 收按=>提案', '~cloud code=>Claude Code',
+                     'a=>b,'):   # a trailing comma's empty item carries nothing (as the UI)
+            self.assertIsNone(field_error(self.KEYS, spec), spec)
+
+    def test_what_the_dsl_parser_reports_as_a_problem_is_rejected(self):
+        from config_models import field_error
+        # docs/replacements-dsl.md: no '=>', an empty pattern, '~' with a non-ASCII pattern
+        for spec in ('Darker', 'Darker=>Docker, =>x', '~收按=>提案'):
+            self.assertIsNotNone(field_error(self.KEYS, spec), spec)
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))

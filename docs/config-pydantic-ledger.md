@@ -125,3 +125,10 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - implementation: `config_models.url_error` (the zh-TW messages the rc.3 window used) behind `FORMAT_CHECKS`, applied by a `Section` model validator to every field with `format` metadata; `field_error` returns a ValueError's own message without pydantic's prefix.
 - green: `Ran 596 tests in 55.147s / OK`
 - REFACTOR: the settings window's URL check (a copy of the same rule) now calls `config_models.FORMAT_CHECKS`, so UI and loader share one function; full suite `Ran 596 tests in 53.360s / OK`.
+
+## B4 — replacements validated by the existing DSL parser
+- tests: `B4ReplacementsDsl.test_what_the_dsl_parser_accepts_is_valid`, `…test_what_the_dsl_parser_reports_as_a_problem_is_rejected` (cases from docs/replacements-dsl.md: no `=>`, empty pattern, `~` + non-ASCII; a trailing comma is fine)
+- red: `AssertionError: unexpectedly None : Darker` (predicted)
+- implementation: `replacements_error()` runs `transcription.parse_replacement_rules` (lazy import) and turns its non-empty problems into zh-TW messages; a field validator on `replacements` raises it.
+- green: `Ran 598 tests in 54.935s / OK` (A1's live config, 40-odd rules, still has no problem)
+- REFACTOR: skipped. The window's pair-list editor keeps its per-row validator (`validate_replacement`), which uses the same parser; I3 checks the two agree.
