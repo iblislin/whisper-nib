@@ -67,6 +67,9 @@ OPENCC_LANGUAGES = when(
 HAN_LANGUAGES = when(
     'model_options.common.language', ['zh', 'yue', 'ja', None],
     '只對漢字有作用：Language 為中文（zh）、粵語（yue）、日本語（ja）或自動偵測時才會套用。')
+USES_GPU = when(
+    'model_options.whispercpp.use_gpu', [True],
+    'Flash attention 只在 GPU 上執行時有作用：請先打開 Use gpu。')
 
 
 def url_error(text):
@@ -272,6 +275,35 @@ def lookup(config, keys, default=None):
     return node
 
 
+class Applicability(typing.NamedTuple):
+    applies: bool    # the setting has an effect in this configuration
+    hidden: bool     # it belongs to another mode: the settings window hides it
+    reason: str      # zh-TW, for the tooltip of a greyed-out setting ('' when it applies)
+
+
+def conditions_of(keys):
+    """The `applies_when` conditions of the setting at `keys` ([] when it always applies)."""
+    model, name = section_of(tuple(keys))
+    if model is None:
+        return []
+    return list((model.model_fields[name].json_schema_extra or {}).get('applies_when', []))
+
+
+def applicability(keys, values):
+    """Whether the setting at `keys` has an effect, given the other settings' values.
+
+    The one function both the loader and the settings window use. `values` is a plain nested
+    config dict, or a callable dotted-path -> value (the window passes its widgets' values).
+    """
+    get = values if callable(values) else (lambda path: lookup(values, path.split('.')))
+    failing = [c for c in conditions_of(keys) if get(c['setting']) not in c['in']]
+    if not failing:
+        return Applicability(True, False, '')
+    hidden = any(c.get('hide') for c in failing)
+    reason = next((c['reason'] for c in failing if not c.get('hide')), failing[0]['reason'])
+    return Applicability(False, hidden, reason)
+
+
 def problems(config):
     """[(dotted path, message)] for every setting of a plain config dict the models reject."""
     out = []
@@ -384,7 +416,7 @@ class WhisperCpp(Section):
             'Run on the GPU backend the server was built with (CUDA, Vulkan, Metal). Off passes '
             '-ng and runs on the CPU.'))
     flash_attn: Literal['auto', 'on', 'off'] = Field(
-        'auto', description=(
+        'auto', json_schema_extra=ui(applies_when=[USES_GPU]), description=(
             "Flash attention in whisper-server. 'auto' turns it off on Intel GPUs (on Iris Xe it "
             'is linked to vk::DeviceLostError crashes and is slower) and leaves the server default'
             " (on) elsewhere; 'on' passes -fa, 'off' passes -nfa. Needs a restart of "

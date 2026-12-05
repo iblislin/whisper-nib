@@ -467,6 +467,33 @@ class F3ReadableByRc3(FacadeCase):
                 self.assertIsInstance(value, types[entry['type']], path)
 
 
+def config_with(**overrides):
+    """The rc.3 default config (nested plain dict) with {'a.b.c': value} overrides."""
+    tree = rc3_defaults()
+    for path, value in overrides.items():
+        node = tree
+        *parents, leaf = path.split('.')
+        for key in parents:
+            node = node[key]
+        node[leaf] = value
+    return tree
+
+
+WHISPERCPP = {'model_options.use_api': False, 'model_options.local.backend': 'whispercpp'}
+
+
+class C1FlashAttnNeedsGpu(unittest.TestCase):
+    def test_flash_attn_does_not_apply_while_use_gpu_is_off(self):
+        from config_models import applicability
+        keys = ('model_options', 'whispercpp', 'flash_attn')
+        off = applicability(keys, config_with(**WHISPERCPP, **{'model_options.whispercpp.use_gpu': False}))
+        self.assertFalse(off.applies)
+        self.assertFalse(off.hidden)          # greyed out, not hidden: same feature
+        self.assertTrue(off.reason)           # the tooltip says why
+        on = applicability(keys, config_with(**WHISPERCPP, **{'model_options.whispercpp.use_gpu': True}))
+        self.assertTrue(on.applies)
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))

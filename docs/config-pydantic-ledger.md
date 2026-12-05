@@ -178,3 +178,10 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - red: characterization; PASSED (the writer is rc.3's `yaml.dump` of a plain dict). Mutation check: a tuple in the config before saving gives `AssertionError: '!!' unexpectedly found in "correction_popup:…`.
 - green: `Ran 607 tests in 63.035s / OK`
 - REFACTOR: skipped, no code changed.
+
+## C1 — flash_attn not applicable while use_gpu is off
+- test: `C1FlashAttnNeedsGpu.test_flash_attn_does_not_apply_while_use_gpu_is_off` (greyed, not hidden; has a reason)
+- red: `ImportError: cannot import name 'applicability' from 'config_models'` (predicted)
+- implementation: `applicability(keys, values) -> Applicability(applies, hidden, reason)`, the one shared evaluator of `applies_when` (values: a config dict or a dotted-path callable); `USES_GPU` condition on `whispercpp.flash_attn`. The settings window already reads greying `applies_when` conditions, so this greys Flash attn out live while Use gpu is off — a UI change the approved list asks for.
+- green: `Ran 608 tests in 55.371s / OK`
+- REFACTOR: skipped here; the window still evaluates conditions itself, and switching it to `applicability()` is entry I1's subject.
