@@ -153,6 +153,16 @@ jobs:
           New-Item -ItemType Directory -Force build/cfg | Out-Null
           python packaging/windows/ci.py notices --requirements packaging/windows/requirements.txt --whispercpp-licence wcpp-out/LICENSE --whispercpp-version $env:WHISPER_CPP_TAG --out build/cfg/THIRD_PARTY_NOTICES.txt
 
+      # The interface translation (rc.4 wave F): compile translations/*.ts to the .qm files the
+      # spec bundles, with the locked PySide6's own lrelease. The .qm files are committed too;
+      # a difference from the committed ones is shown, not fatal (the .ts is the source).
+      - name: Compile the translations
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python tools/update_translations.py --release
+          git diff --stat -- translations
+          Get-ChildItem translations -Filter '*.qm' | Select-Object Name, Length
+
       # The read-only update token (docs/windows-msi.md, 應用程式內更新) goes into the bundle
       # as _internal\update-token. It is written outside the workspace, never echoed, and
       # deleted right after PyInstaller copied it; GitHub also masks it in the log.

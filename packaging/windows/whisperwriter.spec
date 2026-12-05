@@ -14,6 +14,14 @@ from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_dyn
 ROOT = os.path.abspath(os.path.join(SPECPATH, '..', '..'))
 SRC = os.path.join(ROOT, 'src')
 ASSETS = os.path.join(ROOT, 'assets')
+TRANSLATIONS = os.path.join(ROOT, 'translations')
+# Qt's own catalogue for the standard texts of its widgets (context menus, ...): inside the
+# PySide6 wheel, PySide6/Qt/translations. Found without importing PySide6 into the spec.
+import importlib.util  # noqa: E402
+QT_TRANSLATIONS = os.path.join(os.path.dirname(importlib.util.find_spec('PySide6').origin),
+                               'Qt', 'translations')
+if not os.path.isfile(os.path.join(QT_TRANSLATIONS, 'qtbase_zh_TW.qm')):
+    raise SystemExit(f'qtbase_zh_TW.qm not found in {QT_TRANSLATIONS}')
 
 default_config = os.environ['WW_DEFAULT_CONFIG']
 if os.path.basename(default_config) != 'default-config.yaml':
@@ -43,6 +51,11 @@ datas = [
     # glyph; ship its notice with it.
     (os.path.join(ASSETS, 'logo', 'logo.svg'), os.path.join('assets', 'logo')),
     (os.path.join(ASSETS, 'logo', 'LICENSE'), os.path.join('assets', 'logo')),
+    # The interface translation (rc.4 wave F, src/i18n.py loads <bundle>/translations): our
+    # catalogues, compiled by tools/update_translations.py --release in the workflow, and Qt's
+    # zh_TW catalogue for its standard texts.
+    (os.path.join(TRANSLATIONS, 'whisperwriter_*.qm'), 'translations'),
+    (os.path.join(QT_TRANSLATIONS, 'qtbase_zh_TW.qm'), 'translations'),
 ]
 if update_token:
     datas.append((update_token, '.'))
@@ -63,6 +76,8 @@ hiddenimports = [
     'pydantic', *_pc_hidden,
     # the 「關於」 / 「診斷」 sections of the app window (rc.4 wave E)
     'app_info', 'diagnostics',
+    # the interface language and translators (rc.4 wave F)
+    'i18n',
     # src/ui has no __init__.py (namespace package); rc.4 wave E: ui.app_window and
     # ui.window_base replace the removed ui.main_window and ui.base_window
     'ui.app_window', 'ui.window_base', 'ui.correction_popup', 'ui.rec_indicator',

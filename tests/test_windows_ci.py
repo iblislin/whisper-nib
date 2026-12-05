@@ -176,6 +176,23 @@ class Licences(unittest.TestCase):
         for gone in ("'ui.main_window'", "'ui.base_window'"):
             self.assertFalse(gone in spec, f'{gone} is still in the spec')
 
+    def test_spec_bundles_the_translations(self):
+        # rc.4 wave F: our .qm files and Qt's own qtbase_zh_TW.qm (standard texts of Qt's
+        # widgets) go to <bundle>/translations, where src/i18n.py looks
+        with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'), encoding='utf-8') as f:
+            spec = f.read()
+        self.assertIn("'whisperwriter_*.qm'", spec)
+        self.assertIn("'qtbase_zh_TW.qm'", spec)
+        self.assertIn("'i18n'", spec)
+        self.assertEqual(spec.count(".qm'), 'translations')"), 2)   # both go to translations/
+
+    def test_workflow_compiles_the_translations_before_freezing(self):
+        with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
+            wf = f.read()
+        self.assertIn('tools/update_translations.py --release', wf)
+        self.assertLess(wf.index('--require-hashes'), wf.index('tools/update_translations.py'))
+        self.assertLess(wf.index('tools/update_translations.py'), wf.index('PyInstaller --noconfirm'))
+
     def test_workflow_generates_and_stages_the_notices(self):
         with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
             wf = f.read()
