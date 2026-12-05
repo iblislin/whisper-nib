@@ -1,4 +1,6 @@
 #!/home/user/venv/whisper-writer/bin/python
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """Daily incremental decode: find wavs in recordings/ that have no row yet in
 drafts.jsonl, decode only those with the round-3 model, exactly the way
 tools/make_drafts.py does it (same decode settings, same post-processing --

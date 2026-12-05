@@ -1,3 +1,5 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """
 Correction-popup hotkey on Windows: parsing, Win+Q -> Ctrl+Alt+Q fallback, and the
 DisabledHotkeys registry merge behind the tray action 「啟用 Win+Q」.

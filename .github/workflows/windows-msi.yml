@@ -1,3 +1,5 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 # Windows MSI of WhisperWriter zh-TW: whisper.cpp (Vulkan) + PyInstaller + WiX, with the
 # model inside the MSI. See docs/windows-msi.md.
 #

@@ -1,4 +1,6 @@
 #!/bin/sh
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 # Placeholder, never meant to run. Qt's ibus input-context plugin (Qt 5 and 6) declares itself
 # invalid -- silently, before ever trying to connect -- unless an `ibus-daemon`
 # executable is on PATH, even though the bus it then talks to is fcitx5's ibus frontend.

@@ -1,3 +1,5 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """
 Headless tests for Shift+Enter "replace the last paste in place".
 

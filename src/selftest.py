@@ -1,3 +1,5 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """
 Headless self-test: config -> local backend -> transcription -> post-processing, no GUI.
 

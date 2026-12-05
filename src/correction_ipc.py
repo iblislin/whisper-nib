@@ -1,3 +1,5 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """
 The one fact the running app and `bin/whisper-correct` must agree on: the socket name.
 

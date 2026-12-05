@@ -1,3 +1,5 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """
 The platform-neutral steps of packaging/windows/ci.py (checksums, staging, notes, size).
 

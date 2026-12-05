@@ -1,3 +1,5 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 # Keep the ssh tunnel to the gpu-host whisper-server alive, restarting it when it
 # exits. Started hidden by start-whisperwriter.ps1; killed by stop-whisperwriter.ps1.
 #

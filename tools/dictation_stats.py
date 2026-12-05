@@ -1,4 +1,6 @@
 #!/home/user/venv/whisper-writer/bin/python
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """Keep a per-day tally of how much the user dictated, outliving the journal.
 
 Reads every "Post-processed line:" whisperwriter.service has logged and merges

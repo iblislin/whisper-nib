@@ -1,3 +1,5 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """
 Intel integrated-GPU hardening of the whisper.cpp backend (0.1.2).
 

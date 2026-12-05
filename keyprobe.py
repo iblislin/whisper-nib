@@ -1,3 +1,5 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """Print what pynput receives for each key and what WhisperWriter's own map makes of it.
 
 Press the keys you want to test; press Esc to quit. Output is mirrored to keyprobe.log.

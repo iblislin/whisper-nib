@@ -1,3 +1,5 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """
 The in-app updater (src/updater.py, src/update_ui.py) and its CI steps (packaging/windows/ci.py).
 

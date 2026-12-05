@@ -1,3 +1,5 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """
 On-demand popup to fix the latest dictation, re-paste it, and keep the fix as a label.
 

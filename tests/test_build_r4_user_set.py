@@ -1,3 +1,5 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """
 Tests for tools/build_r4_user_set.py (the round-4 user training-set builder).
 

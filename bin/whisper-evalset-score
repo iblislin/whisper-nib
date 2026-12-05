@@ -1,4 +1,6 @@
 #!/home/user/venv/whisper-writer/bin/python
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """Score WhisperWriter profiles on the eval set and print a table of numbers.
 
     whisper-evalset-score breeze-turbo-r32 breeze-turbo-r4    one row group per profile

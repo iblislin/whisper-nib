@@ -1,3 +1,5 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """
 A stand-in for whisper.cpp's whisper-server, for tests/test_whispercpp_backend.py.
 

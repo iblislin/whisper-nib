@@ -1,3 +1,5 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """
 whisper.cpp backend: a resident whisper-server child process on 127.0.0.1.
 

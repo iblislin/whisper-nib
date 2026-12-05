@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """ROUND 4 COPY of build_train_mix_r31.py (which round 3.2 ran unchanged; the
 r31 file is untouched). One addition, opt-in by flag, so that an invocation
 without it is the round-3.2 mix exactly (same rows, same order, same seeds):

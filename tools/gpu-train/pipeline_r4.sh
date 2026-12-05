@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 # Round-4 pipeline for the breeze-turbo LoRA run (derived from pipeline_r32.sh;
 # rounds 3 / 3.1 / 3.2 files are untouched and only executed read-only).
 # Runs INSIDE breeze-train:cu124 as the entrypoint of one detached container

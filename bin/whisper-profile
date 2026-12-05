@@ -1,4 +1,6 @@
 #!/bin/sh
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 # Switch the WhisperWriter profile and restart the service.
 #
 #   whisper-profile            show the active profile and the available ones

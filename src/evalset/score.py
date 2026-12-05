@@ -1,3 +1,5 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """
 Scorer for the unbiased eval set: run profiles over the saved clips and print numbers.
 

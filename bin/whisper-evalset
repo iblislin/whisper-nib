@@ -1,4 +1,6 @@
 #!/home/user/venv/whisper-writer/bin/python
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """Build the eval set: blind-listen to past recordings, or record read-aloud sentences.
 
     whisper-evalset --mode listen     hear a recording, type what was said (no transcript shown)

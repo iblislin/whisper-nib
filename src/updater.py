@@ -1,3 +1,5 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """
 In-app updater of the frozen Windows build (docs/windows-msi.md, "應用程式內更新").
 

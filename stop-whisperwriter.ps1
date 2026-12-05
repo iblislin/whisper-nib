@@ -1,3 +1,5 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 # Close the tunnel and stop the remote whisper-server so it stops holding GPU1.
 $localPort = 8080
 # The watchdog goes first: while it runs, it would restart the tunnel closed below.

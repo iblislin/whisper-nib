@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 # Launch a round-4 pipeline container (derived from launch_r32.sh: same image,
 # mounts, device cgroup rules, working dir), with three round-4 differences:
 #   * it runs as the CALLING USER (--user uid:gid, HOME=/tmp/home), so every

@@ -1,3 +1,5 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """
 The Job Object that kills whisper-server.exe with the app (src/win_job.py), and its use in
 WhisperCppServer.start.

@@ -1,3 +1,5 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 # Build whisper.cpp (pinned tag) with the Vulkan backend for the Windows MSI.
 #
 #   pwsh packaging/windows/build-whispercpp.ps1 -Out wcpp-out

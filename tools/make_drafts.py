@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """Decode every wav in a directory with the round-3 model and this repo's own
 post-processing, producing a machine draft for each clip plus the confidence
 metrics the review tool sorts on.

@@ -1,3 +1,5 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 # Start the remote whisper-server on gpu-host (GPU1), tunnel it to 127.0.0.1:8080,
 # then run WhisperWriter against it. Idempotent: safe to run when already started.
 $ErrorActionPreference = 'Stop'

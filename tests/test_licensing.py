@@ -1,0 +1,110 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+LICENSING.md's promise: files written from scratch in this fork carry the exact two-line
+Apache-2.0 header, files derived from upstream (savbell/whisper-writer, GPL-3.0) carry none,
+and LICENSE-APACHE is the unmodified Apache License 2.0.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_licensing
+"""
+import hashlib
+import os
+import subprocess
+import unittest
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+HEADER = ('Copyright 2026 Iblis Lin <iblis@apache.org>', 'SPDX-License-Identifier: Apache-2.0')
+
+# Files that exist in upstream (merge-base 370333b) and were modified here: GPL-3.0 only.
+UPSTREAM_DERIVED = (
+    'run.py', 'src/config_schema.yaml', 'src/input_simulation.py', 'src/key_listener.py',
+    'src/main.py', 'src/result_thread.py', 'src/transcription.py', 'src/utils.py',
+    'src/ui/base_window.py', 'src/ui/main_window.py', 'src/ui/settings_window.py',
+    'src/ui/status_window.py',
+)
+# Ours, but deliberately untagged: they re-implement upstream ConfigManager's merge helpers
+# (deep_update / extract_value) line for line, or are PyInstaller-generated boilerplate.
+BORDERLINE_UNTAGGED = (
+    'tools/export_ios_settings.py', 'tests/test_windows_default_config.py',
+    'packaging/windows/whisperwriter.spec',
+)
+
+APACHE_2_0_SHA256 = 'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30'
+
+
+def tracked_text_files():
+    out = subprocess.run(['git', '-C', REPO, 'ls-files'], capture_output=True, text=True, check=True).stdout
+    for rel in out.split('\n'):
+        if not rel or rel.startswith(('recordings/', 'eval/')):
+            continue
+        try:
+            with open(os.path.join(REPO, rel), encoding='utf-8') as f:
+                yield rel, f.read()
+        except (UnicodeDecodeError, OSError):
+            continue    # binary (png, gif, wav, ico)
+
+
+def header_lines(text):
+    """The first lines after an optional shebang / XML declaration, comment markers stripped."""
+    lines = text.split('\n')
+    start = 1 if lines and (lines[0].startswith('#!') or lines[0].startswith('<?xml')) else 0
+    out = []
+    for line in lines[start:start + 2]:
+        for prefix, suffix in (('# ', ''), ('// ', ''), ('<!-- ', ' -->')):
+            if line.startswith(prefix) and line.endswith(suffix):
+                out.append(line[len(prefix):len(line) - len(suffix)])
+                break
+        else:
+            out.append(None)
+    return tuple(out)
+
+
+class Headers(unittest.TestCase):
+    def test_every_spdx_file_has_exactly_the_header_in_place(self):
+        # a file counts as tagged when a line STARTS with a comment marker and the SPDX tag
+        # (LICENSING.md quotes the header indented inside a code fence; that is not a tag)
+        tagged = [(rel, text) for rel, text in tracked_text_files()
+                  if any(line.startswith(('# SPDX', '// SPDX', '<!-- SPDX')) for line in text.split('\n'))]
+        self.assertGreater(len(tagged), 50, 'control: the sweep finds the tagged files')
+        for rel, text in tagged:
+            self.assertEqual(header_lines(text), HEADER, rel)
+
+    def test_shebang_stays_the_first_line(self):
+        with open(os.path.join(REPO, 'bin', 'whisperwriter'), encoding='utf-8') as f:
+            self.assertEqual(f.readline().rstrip('\n'), '#!/bin/sh')
+        with open(os.path.join(REPO, 'packaging', 'windows', 'ci.py'), encoding='utf-8') as f:
+            self.assertEqual(f.readline().rstrip('\n'), '#!/usr/bin/env python3')
+
+    def test_upstream_files_are_not_tagged(self):
+        for rel in UPSTREAM_DERIVED + BORDERLINE_UNTAGGED:
+            with open(os.path.join(REPO, rel), encoding='utf-8') as f:
+                self.assertNotIn('SPDX-License-Identifier', f.read(), rel)
+
+    def test_new_source_files_are_tagged(self):
+        for rel in ('src/updater.py', 'src/whispercpp_backend.py', 'packaging/windows/ci.py',
+                    '.github/workflows/windows-msi.yml', 'packaging/windows/WhisperWriter.wxs',
+                    'start-whisperwriter.ps1', 'tools/gpu-train/launch_r4.sh', 'bin/whisper-correct'):
+            with open(os.path.join(REPO, rel), encoding='utf-8') as f:
+                self.assertEqual(header_lines(f.read()), HEADER, rel)
+
+
+class Texts(unittest.TestCase):
+    def test_apache_license_is_the_unmodified_text(self):
+        with open(os.path.join(REPO, 'LICENSE-APACHE'), 'rb') as f:
+            data = f.read()
+        self.assertEqual(len(data), 11358)
+        self.assertEqual(hashlib.sha256(data).hexdigest(), APACHE_2_0_SHA256)
+
+    def test_licensing_md_states_the_header_and_the_third_parties(self):
+        with open(os.path.join(REPO, 'LICENSING.md'), encoding='utf-8') as f:
+            text = f.read()
+        for line in HEADER:
+            self.assertIn('# ' + line, text)
+        for needle in ('GPL-3.0', 'Apache-2.0', 'PySide6', 'LGPL-3.0', 'whisper.cpp', 'MIT', 'OpenCC',
+                       'whisper-large-v3-turbo', '繁體中文', 'English'):
+            self.assertIn(needle, text, needle)
+
+
+if __name__ == '__main__':
+    unittest.main()

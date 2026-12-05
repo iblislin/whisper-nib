@@ -1,3 +1,5 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """
 The settings window shows the whispercpp section only for backend 'whispercpp', and hides
 faster-whisper's CUDA-centric local options while it is selected.

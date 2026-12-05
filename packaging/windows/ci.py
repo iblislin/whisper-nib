@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """
 Steps of the Windows MSI workflow (.github/workflows/windows-msi.yml), in Python rather
 than PowerShell so the logic can be run and tested off Windows where possible.

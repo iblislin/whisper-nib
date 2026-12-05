@@ -1,4 +1,6 @@
 #!/home/user/venv/whisper-writer/bin/python
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """Ask the running WhisperWriter to toggle (default) or open its correction popup.
 
 usage: whisper-correct [toggle|open]

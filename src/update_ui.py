@@ -1,3 +1,5 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """
 The tray side of the in-app updater (updater.py): menu items, notifications, the
 confirmation dialog and the download progress. Nothing downloads until the user clicks

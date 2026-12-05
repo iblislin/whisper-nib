@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """Write the default config.yaml shipped inside the Windows MSI (default-config.yaml).
 
 Source: the tracked config.zh-TW.windows.yaml, i.e. the user's own hotwords, replacements,

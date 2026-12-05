@@ -1,3 +1,5 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """
 Windows global hotkey for the correction popup (correction_popup.hotkey, default Win+Q).
 

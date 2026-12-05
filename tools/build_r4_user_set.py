@@ -1,4 +1,6 @@
 #!/home/user/venv/whisper-writer/bin/python
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """Build the round-4 user training set: the user's own labelled clips as a manifest.
 
 Reads recordings/corrections.jsonl (the LAST row with an action per wav, the same rule

@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Iblis Lin <iblis@apache.org> -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <!--
   WhisperWriter zh-TW MSI (WiX Toolset v5; see docs/windows-msi.md).
 
