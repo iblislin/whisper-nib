@@ -369,3 +369,7 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - first full run: `ERROR: test_updater.CiSteps.test_selftest_report_fields` — that test's "good" report fixture lacked the newly required fields; added there with a comment.
 - green: `Ran 639 tests in 81.541s / OK`
 - REFACTOR: skipped.
+
+## J2 — MSI smoke test on CI starts the app and loads the default config through the models
+- one `workflow_dispatch` of windows-msi.yml on `f8adc48`, q8_0 only, run 47533372031: `conclusion: success`. The frozen app's selftest (staged and installed MSI) printed `pydantic 2.14.4, pydantic-core 2.50.5`, so J1's collection works in the real bundle.
+- deviation: the version input was `0.2.0-rc.4`, not `0.2.0-rc.4.dev` — the workflow's first step rejects anything but `x.y.z` / `x.y.z-rc.N` (`'^\d+\.\d+\.\d+(-rc\.\d+)?$'`), so `.dev` would have spent a run on a throw. A dispatch publishes nothing; no tag was made.

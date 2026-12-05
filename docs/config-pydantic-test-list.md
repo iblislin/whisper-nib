@@ -1,6 +1,7 @@
 # Config schema → pydantic v2: design notes and TDD test list
 
-Status: **design only** (2026-12-05). Nothing is implemented. The list below is written up front
+Status: **implemented** (2026-12-05); every entry's red/green/refactor record is in
+`docs/config-pydantic-ledger.md`. (Was: design only.) The list below is written up front
 on purpose (tdd-cycle-control §2): entries are names, never assertions. Each entry becomes one
 red → green → refactor cycle; boundaries discovered mid-cycle are appended here, not slipped into
 the current test. The work is finished when every entry is a passing test or struck out with a
