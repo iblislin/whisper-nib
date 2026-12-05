@@ -11,7 +11,8 @@ Subcommands:
     smoke-server                     bundled whisper-server.exe on the CPU answers jfk.wav
     smoke-selftest                   the frozen app's --selftest (config, backend, OpenCC)
     smoke-kill                       killing the app also kills its whisper-server child
-    build-info                       write build-info.json (the version the updater uses)
+    build-info                       write build-info.json (version, commit, build date)
+    notices                          write THIRD_PARTY_NOTICES.txt; fail on a missing licence
     update-check                     the frozen app's updater check against the real API
     install-test                     install the MSI per-user, run it, check the variant
     uninstall-test                   remove it again and check the folder is gone
@@ -101,7 +102,7 @@ def cmd_sums(args):
 
 # --- staging ------------------------------------------------------------------------------
 
-def stage(app, whispercpp, models, variant, out):
+def stage(app, whispercpp, models, variant, out, notices=None):
     """
     The folder the MSI installs:
 
@@ -110,7 +111,8 @@ def stage(app, whispercpp, models, variant, out):
         models\\ggml-breeze-turbo-r32.bin       the variant's model under a neutral name
         models\\ggml-silero-v6.2.0.bin
         models\\variant.txt                     'q8_0' or 'f16'
-        licenses\\                              GPL text of this app, whisper.cpp's MIT
+        licenses\\                              GPL and Apache texts of this app,
+                                                whisper.cpp's MIT, THIRD_PARTY_NOTICES.txt
     """
     if os.path.exists(out):
         shutil.rmtree(out)
@@ -126,6 +128,10 @@ def stage(app, whispercpp, models, variant, out):
     ldir = os.path.join(out, 'licenses')
     os.makedirs(ldir)
     shutil.copyfile(os.path.join(REPO, 'LICENSE'), os.path.join(ldir, 'WhisperWriter-LICENSE.txt'))
+    shutil.copyfile(os.path.join(REPO, 'LICENSE-APACHE'),
+                    os.path.join(ldir, 'WhisperWriter-LICENSE-APACHE.txt'))
+    if notices:
+        shutil.copyfile(notices, os.path.join(ldir, 'THIRD_PARTY_NOTICES.txt'))
     wlic = os.path.join(whispercpp, 'LICENSE')
     if os.path.exists(wlic):
         shutil.copyfile(wlic, os.path.join(ldir, 'whisper.cpp-LICENSE.txt'))
@@ -138,7 +144,7 @@ def stage(app, whispercpp, models, variant, out):
 
 
 def cmd_stage(args):
-    stage(args.app, args.whispercpp, args.models, args.variant, args.out)
+    stage(args.app, args.whispercpp, args.models, args.variant, args.out, args.notices)
 
 
 # --- smoke tests --------------------------------------------------------------------------
@@ -333,11 +339,39 @@ def cmd_build_info(args):
     # x.y.z, or x.y.z-rc.N for a release candidate (the MSI itself gets only x.y.z)
     if not re.match(r'^\d+\.\d+\.\d+(-rc\.\d+)?$', args.version):
         fail(f'version {args.version!r} is not x.y.z or x.y.z-rc.N')
+    # the 「關於」 section's build date: the day CI built the bundle (UTC), unless given
+    date = args.date or time.strftime('%Y-%m-%d', time.gmtime())
+    if not re.match(r'^\d{4}-\d{2}-\d{2}$', date):
+        fail(f'build date {date!r} is not YYYY-MM-DD')
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, 'w', encoding='utf-8', newline='\n') as f:
-        json.dump({'version': args.version, 'commit': args.commit}, f)
+        json.dump({'version': args.version, 'commit': args.commit, 'build_date': date}, f)
         f.write('\n')
-    ok(f'{args.out}: version {args.version}, commit {args.commit}')
+    ok(f'{args.out}: version {args.version}, commit {args.commit}, built {date}')
+
+
+def cmd_notices(args):
+    """THIRD_PARTY_NOTICES.txt (packaging/windows/notices.py); fails when a locked package or a
+    required hand entry has no licence text, or a locked package is missing from the file."""
+    import notices
+    with open(args.requirements, encoding='utf-8') as f:
+        packages = notices.lock_packages(f.read())
+    if not packages:
+        fail(f'{args.requirements}: no `name==version` lines')
+    entries, problems = notices.collect(packages)
+    hand = notices.hand_entries(args.whispercpp_licence, args.whispercpp_version,
+                                notices.python_licence_path(), REPO)
+    problems += notices.hand_problems(hand)
+    text = notices.render(entries, hand)
+    problems += [f'{m}: not in the notices file' for m in notices.missing_from(text, packages)]
+    for problem in problems:
+        print(f'  {problem}', flush=True)
+    if problems:
+        fail(f'{len(problems)} licence problem(s)')
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    with open(args.out, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(text)
+    ok(f'{args.out}: {len(entries)} locked packages, {len(hand)} other components')
 
 
 def files_containing(secret, paths):
@@ -546,6 +580,7 @@ def main(argv=None):
     for name in ('--app', '--whispercpp', '--models', '--out'):
         p.add_argument(name, required=True)
     p.add_argument('--variant', required=True, choices=sorted(MODEL_NAME))
+    p.add_argument('--notices', help='THIRD_PARTY_NOTICES.txt to install under licenses\\')
     p.set_defaults(func=cmd_stage)
 
     p = sub.add_parser('smoke-server')
@@ -566,7 +601,13 @@ def main(argv=None):
     p = sub.add_parser('build-info')
     for name in ('--version', '--commit', '--out'):
         p.add_argument(name, required=True)
+    p.add_argument('--date', help='build date YYYY-MM-DD (default: today, UTC)')
     p.set_defaults(func=cmd_build_info)
+
+    p = sub.add_parser('notices')
+    for name in ('--requirements', '--whispercpp-licence', '--whispercpp-version', '--out'):
+        p.add_argument(name, required=True)
+    p.set_defaults(func=cmd_notices)
 
     p = sub.add_parser('update-check')
     for name in ('--exe', '--report'):

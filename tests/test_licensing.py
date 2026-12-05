@@ -20,8 +20,9 @@ HEADER = ('Copyright 2026 Iblis Lin <iblis@apache.org>', 'SPDX-License-Identifie
 UPSTREAM_DERIVED = (
     'run.py', 'tests/fixtures/config_schema_rc3.yaml',
     'src/main.py', 'src/result_thread.py', 'src/transcription.py', 'src/utils.py',
-    'src/ui/base_window.py', 'src/ui/main_window.py', 'src/ui/settings_window.py',
-    'src/ui/status_window.py',
+    # (src/ui/base_window.py and src/ui/main_window.py were removed in rc.4 wave E, unread;
+    # src/ui/window_base.py and src/ui/app_window.py are new, written from a description)
+    'src/ui/settings_window.py', 'src/ui/status_window.py',
 )
 # Ours, but deliberately untagged: they re-implement upstream ConfigManager's merge helpers
 # (deep_update / extract_value) line for line, or are PyInstaller-generated boilerplate.
@@ -84,7 +85,10 @@ class Headers(unittest.TestCase):
     def test_new_source_files_are_tagged(self):
         for rel in ('src/updater.py', 'src/whispercpp_backend.py', 'packaging/windows/ci.py',
                     '.github/workflows/windows-msi.yml', 'packaging/windows/WhisperWriter.wxs',
-                    'start-whisperwriter.ps1', 'tools/gpu-train/launch_r4.sh', 'bin/whisper-correct'):
+                    'start-whisperwriter.ps1', 'tools/gpu-train/launch_r4.sh', 'bin/whisper-correct',
+                    # rc.4 wave E: written from scratch in place of upstream's windows
+                    'src/ui/window_base.py', 'src/ui/app_window.py', 'src/app_info.py',
+                    'src/diagnostics.py', 'packaging/windows/notices.py'):
             with open(os.path.join(REPO, rel), encoding='utf-8') as f:
                 self.assertEqual(header_lines(f.read()), HEADER, rel)
 

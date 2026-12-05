@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QHBoxLayout
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 import app_paths
-from ui.base_window import BaseWindow, em
+from ui.window_base import Window, em
 
 # In em of the application font (ui-design.md: sizes are relative); at the 13 pt (17 px) base
 # font these are the earlier 320 x 120 window, 32 px icon and 120 px gap above the screen edge.
@@ -21,7 +21,9 @@ def asset_icon(name):
     return QIcon(os.path.join(app_paths.bundle_dir(), 'assets', name))
 
 
-class StatusWindow(BaseWindow):
+class StatusWindow(Window):
+    FRAMELESS = True
+
     statusSignal = Signal(str)
     closeSignal = Signal()
 
@@ -40,7 +42,7 @@ class StatusWindow(BaseWindow):
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         # A status indicator must never take focus. Without this the window activated itself
         # on show(), which had two consequences: the activation hotkey's SPACE reached this
-        # window's close button (see base_window.py) and cancelled the in-flight transcription,
+        # window's close button (now a NoFocus button, ui/window_base.py) and cancelled the in-flight transcription,
         # and the window stole focus from the paste target -- the reason
         # InputSimulator.remember_target_window() had to exist as a workaround at all.
         self.setAttribute(Qt.WA_ShowWithoutActivating)

@@ -28,6 +28,8 @@
 
 其他 Python 相依套件各依其授權；完整清單見 `requirements*.txt` 與 `packaging/windows/requirements.in`。微調後的模型權重與訓練資料不在本檔涵蓋範圍內。
 
+Windows 安裝版（0.2.0-rc.4 起）在安裝資料夾的 `licenses\` 附上本程式的 GPL-3.0 與 Apache-2.0 全文，以及 `THIRD_PARTY_NOTICES.txt`：CI 依鎖定的 `packaging/windows/requirements.txt` 從每個套件自己的 metadata 產生（授權名稱與全文），再加上 whisper.cpp、圖示、主題數值與模型的清單；任何一個鎖定的套件找不到授權全文，建置就會失敗。程式的「關於」頁可以開啟這些檔案。模型的授權只寫本 repo 裡有檔案可查證的；其他標成「licence: see model card」。
+
 ## English
 
 - **The program as a whole is GPL-3.0** (see [`LICENSE`](LICENSE)). This repository is a fork of [savbell/whisper-writer](https://github.com/savbell/whisper-writer) (GPL-3.0); the upstream files this fork modified (for example `src/main.py`, `src/ui/settings_window.py`, `src/transcription.py`, and `src/utils.py`) remain GPL-3.0. `src/config_models.py` used to carry upstream's `config_schema.yaml`
@@ -56,3 +58,5 @@ descriptions verbatim; since 0.2.0-rc.4 they are rewritten and the file carries 
 | pydantic | MIT | typed config schema and validation |
 
 Other Python dependencies carry their own licenses; see `requirements*.txt` and `packaging/windows/requirements.in` for the full list. The fine-tuned model weights and their training data are not covered by this file.
+
+Since 0.2.0-rc.4 the Windows install carries, in its `licenses\` folder, this program's GPL-3.0 and Apache-2.0 texts and `THIRD_PARTY_NOTICES.txt`: CI generates it from each package's own metadata (licence and full text) for every package of the locked `packaging/windows/requirements.txt`, plus a list of whisper.cpp, the icons, the theme values and the models; the build fails when a locked package has no licence text. The app's 「關於」 section opens these files. A model's licence is stated only where a file in this repository verifies it; the others say "licence: see model card".

@@ -77,9 +77,9 @@ class WindowsUseRemSizes(unittest.TestCase):
         from PySide6.QtWidgets import QApplication
         self.app = QApplication.instance() or QApplication(sys.argv)
 
-    def test_main_and_status_windows_follow_the_font(self):
+    def test_status_window_follows_the_font(self):
+        # (rc.4 wave E: the frameless main window is gone, merged into the app window)
         from PySide6.QtGui import QFont
-        from ui.main_window import MainWindow
         from ui.status_window import StatusWindow
         sizes = {}
         font = self.app.font()
@@ -88,10 +88,9 @@ class WindowsUseRemSizes(unittest.TestCase):
             f = QFont(font)
             f.setPointSize(pt)
             self.app.setFont(f)
-            main, status = MainWindow(), StatusWindow()
-            self.addCleanup(main.deleteLater)
+            status = StatusWindow()
             self.addCleanup(status.deleteLater)
-            sizes[pt] = (main.width(), main.height(), status.width(), status.height())
+            sizes[pt] = (status.width(), status.height())
         for small, big in zip(sizes[10], sizes[20]):
             self.assertGreater(big, small * 1.5, sizes)
 

@@ -22,15 +22,16 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from PySide6.QtCore import QRect, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QCheckBox, QLineEdit, QMessageBox, QPushButton, QScrollArea, QSystemTrayIcon)
+    QApplication, QCheckBox, QLineEdit, QPushButton, QScrollArea, QSystemTrayIcon)
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
 import main  # noqa: E402
 from utils import ConfigManager  # noqa: E402
 from ui import settings_window as sw  # noqa: E402
-from ui.main_window import MainWindow  # noqa: E402
 from ui.status_window import StatusWindow  # noqa: E402
+
+REAL_CONFIRM_DISCARD = sw.confirm_discard
 
 
 def patched_config(testcase):
@@ -57,95 +58,181 @@ class QuitPolicy(unittest.TestCase):
         main.keep_running_without_windows(APP)
         self.assertFalse(APP.quitOnLastWindowClosed())
 
-    def test_app_init_applies_it(self):
+    def launch(self, config_exists, seeded=False):
+        """WhisperWriterApp() with the components and the window stubbed."""
         fake_app = mock.MagicMock()
         window = mock.MagicMock()
         with mock.patch.object(main, 'QApplication', return_value=fake_app), \
                 mock.patch.object(main.ConfigManager, 'initialize'), \
-                mock.patch.object(main.ConfigManager, 'config_file_exists', return_value=False), \
-                mock.patch.object(main, 'SettingsWindow', return_value=window), \
+                mock.patch.object(main.ConfigManager, 'config_file_exists', return_value=config_exists), \
+                mock.patch.object(main, 'AppWindow', return_value=window), \
+                mock.patch.object(main.WhisperWriterApp, 'initialize_components') as init, \
+                mock.patch.object(main.WhisperWriterApp, 'notify') as notify, \
                 mock.patch.object(main, 'apply_theme') as apply_theme:
-            main.WhisperWriterApp()
+            main.WhisperWriterApp(config_seeded=seeded)
+        return fake_app, window, init, notify, apply_theme
+
+    def test_app_init_applies_it(self):
+        fake_app, window, init, _notify, apply_theme = self.launch(config_exists=False)
         apply_theme.assert_called_once_with(fake_app)  # the theme, before any window
         fake_app.setQuitOnLastWindowClosed.assert_called_once_with(False)
-        window.show.assert_called_once_with()  # first run: the settings window is what shows
+        init.assert_called_once_with()                 # M3: everything starts at launch
+        window.bring_to_front.assert_called_once_with()  # M5: first run shows the window
+
+    def test_later_launch_starts_in_the_tray_with_one_notice(self):
+        _app, window, _init, notify, _theme = self.launch(config_exists=True)
+        window.bring_to_front.assert_not_called()
+        window.show.assert_not_called()
+        notify.assert_called_once_with(main.TRAY_HINT_TITLE, main.LAUNCH_HINT_MESSAGE)
+
+    def test_msi_first_run_with_a_seeded_config_opens_the_window(self):
+        # The frozen build writes config.yaml from default-config.yaml before the app starts
+        # (app_paths.prepare_frozen_environment), so "no config file" is never true there.
+        _app, window, _init, notify, _theme = self.launch(config_exists=True, seeded=True)
+        window.bring_to_front.assert_called_once_with()
+        notify.assert_not_called()
 
 
-class MainWindowClose(unittest.TestCase):
-    def build_app(self):
-        """The real initialize_components() with everything but the main window stubbed."""
-        host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
-        main.QObject.__init__(host)
-        host.settings_window = mock.MagicMock()
-        host.app = APP
-        patches = [mock.patch.object(main, name) for name in (
-            'InputSimulator', 'KeyListener', 'StatusWindow', 'RecIndicator', 'CorrectionPopup')]
-        patches += [mock.patch.object(main, 'create_local_model'),
-                    mock.patch.object(main.WhisperWriterApp, 'start_ipc_server'),
-                    mock.patch.object(main.WhisperWriterApp, 'create_tray_icon'),
-                    mock.patch.object(main.WhisperWriterApp, 'exit_app'),
-                    mock.patch.object(main.WhisperWriterApp, 'notify')]
-        mocks = [p.start() for p in patches]
-        for p in patches:
-            self.addCleanup(p.stop)
-        host.exit_app_mock, host.notify_mock = mocks[-2], mocks[-1]
-        host.initialize_components()
-        self.addCleanup(host.main_window.deleteLater)
-        return host
+def build_app(testcase, window=None):
+    """The real initialize_components() with everything but the window stubbed."""
+    host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
+    main.QObject.__init__(host)
+    host.settings_window = window if window is not None else mock.MagicMock()
+    host.app = APP
+    patches = [mock.patch.object(main, name) for name in (
+        'InputSimulator', 'KeyListener', 'StatusWindow', 'RecIndicator', 'CorrectionPopup')]
+    patches += [mock.patch.object(main, 'create_local_model'),
+                mock.patch.object(main.WhisperWriterApp, 'start_ipc_server'),
+                mock.patch.object(main.WhisperWriterApp, 'create_tray_icon'),
+                mock.patch.object(main.WhisperWriterApp, 'exit_app'),
+                mock.patch.object(main.WhisperWriterApp, 'notify')]
+    mocks = [p.start() for p in patches]
+    for p in patches:
+        testcase.addCleanup(p.stop)
+    host.key_listener_cls = mocks[1]
+    host.exit_app_mock, host.notify_mock = mocks[-2], mocks[-1]
+    host.initialize_components()
+    return host
+
+
+class OneWindow(unittest.TestCase):
+    """rc.4 wave E: the main window is merged into the settings window (ui.app_window)."""
 
     def setUp(self):
         patched_config(self)
 
+    def test_key_listener_starts_at_launch(self):
+        host = build_app(self)
+        host.key_listener.start.assert_called_once_with()
+        self.assertFalse(hasattr(host, 'main_window'))
+
+    def test_the_old_main_window_is_gone(self):
+        self.assertFalse(hasattr(main, 'MainWindow'))
+        self.assertFalse(os.path.exists(os.path.join(REPO, 'src', 'ui', 'main_window.py')))
+        self.assertFalse(os.path.exists(os.path.join(REPO, 'src', 'ui', 'base_window.py')))
+
+    def test_window_gets_the_runtime_hooks(self):
+        window = mock.MagicMock()
+        host = build_app(self, window)
+        window.set_runtime_provider.assert_called_once_with(host.runtime_facts)
+        window.set_log_folder_opener.assert_called_once_with(host.open_log_folder)
+        window.set_update_check.assert_called_once()
+        check, reason = window.set_update_check.call_args.args
+        self.assertIsNone(check)                      # source run: no updater
+        self.assertTrue(reason)
+
+    def test_runtime_facts(self):
+        host = build_app(self)
+        host.key_listener.active_backend = type('PynputBackend', (), {})()
+        with mock.patch('sound_devices.list_input_devices', return_value=(['Mic'], 'Mic')):
+            facts = host.runtime_facts()
+        self.assertEqual(facts['key_listener_backend'], 'PynputBackend')
+        self.assertEqual(facts['input_devices'], ['Mic'])
+        self.assertEqual(facts['activation_keys'],
+                         ConfigManager.get_config_value('recording_options', 'activation_key'))
+
+
+class Pause(unittest.TestCase):
+    def setUp(self):
+        patched_config(self)
+        self.host = build_app(self)
+        self.host.start_result_thread = mock.MagicMock()
+
+    def test_paused_activation_is_ignored_and_resume_restores_it(self):
+        self.host.set_paused(True)
+        self.host.on_activation()
+        self.host.start_result_thread.assert_not_called()
+        self.host.settings_window.set_paused.assert_called_with(True)
+        self.host.set_paused(False)
+        self.host._last_activation = float('-inf')
+        self.host.on_activation()
+        self.host.start_result_thread.assert_called_once_with()
+
+    def test_the_window_toggle_reaches_the_app(self):
+        window = mock.MagicMock()
+        host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
+        main.QObject.__init__(host)
+        host.settings_window = window
+        host.connect_window()
+        connected = [c.args[0] for c in window.pauseToggled.connect.call_args_list]
+        self.assertIn(host.set_paused, connected)
+
+
+class WindowClose(unittest.TestCase):
+    def setUp(self):
+        patched_config(self)
+        from ui.app_window import AppWindow
+        self.window = AppWindow()
+        self.addCleanup(self.window.deleteLater)
+        self.host = build_app(self, self.window)
+        self.host.connect_window()
+
     def test_close_hides_and_does_not_exit(self):
-        host = self.build_app()
-        self.assertTrue(host.main_window.isVisible())
+        self.window.show()
         with mock.patch.object(main.QApplication, 'quit') as quit_:
-            host.main_window.close()
-        self.assertFalse(host.main_window.isVisible())
-        host.exit_app_mock.assert_not_called()
+            self.window.close()
+        self.assertFalse(self.window.isVisible())
+        self.host.exit_app_mock.assert_not_called()
         quit_.assert_not_called()
 
     def test_balloon_once_per_session(self):
-        host = self.build_app()
-        host.main_window.close()
-        host.main_window.show()
-        host.main_window.close()
-        host.notify_mock.assert_called_once_with(
+        for _ in range(2):
+            self.window.show()
+            self.window.close()
+        self.host.notify_mock.assert_called_once_with(
             'WhisperWriter', 'WhisperWriter 仍在系統匣執行，從系統匣選單選 Exit 結束')
 
-    def test_start_hides_without_balloon(self):
-        host = self.build_app()
-        host.main_window.startPressed()
-        self.assertFalse(host.main_window.isVisible())
-        host.notify_mock.assert_not_called()
+    def test_no_balloon_after_the_launch_notice(self):
+        self.host._tray_hint_shown = True     # the launch said it already
+        self.window.show()
+        self.window.close()
+        self.host.notify_mock.assert_not_called()
 
-    def test_tray_double_click_shows_main_window(self):
-        host = self.build_app()
-        host.main_window.hide()
-        host.on_tray_activated(QSystemTrayIcon.Trigger)
-        self.assertFalse(host.main_window.isVisible())
-        host.on_tray_activated(QSystemTrayIcon.DoubleClick)
-        self.assertTrue(host.main_window.isVisible())
+    def test_tray_double_click_shows_the_window(self):
+        self.window.hide()
+        self.host.on_tray_activated(QSystemTrayIcon.Trigger)
+        self.assertFalse(self.window.isVisible())
+        self.host.on_tray_activated(QSystemTrayIcon.DoubleClick)
+        self.assertTrue(self.window.isVisible())
 
     def test_main_window_no_longer_has_a_quit_signal(self):
-        # Exit is still reachable from the tray menu (exit_app, which cleans up); the main
-        # window just no longer has a way to trigger it.
+        # Exit is still reachable from the tray menu (exit_app, which cleans up); the window
+        # has no way to trigger it.
         self.assertTrue(callable(main.WhisperWriterApp.exit_app))
-        self.assertFalse(hasattr(MainWindow, 'closeApp'))
+        self.assertFalse(hasattr(self.window, 'closeApp'))
 
 
 class WindowFrames(unittest.TestCase):
-    def test_other_windows_stay_frameless(self):
-        for cls in (MainWindow, StatusWindow):
-            w = cls()
-            self.addCleanup(w.deleteLater)
-            self.assertTrue(w.windowFlags() & Qt.FramelessWindowHint, cls.__name__)
+    def test_status_window_stays_frameless(self):
+        w = StatusWindow()
+        self.addCleanup(w.deleteLater)
+        self.assertTrue(w.windowFlags() & Qt.FramelessWindowHint)
 
 
 class SettingsClose(unittest.TestCase):
     def setUp(self):
         self.cm = patched_config(self)
-        patch = mock.patch.object(sw.QMessageBox, 'question', return_value=QMessageBox.Yes)
+        patch = mock.patch.object(sw, 'confirm_discard', return_value=True)
         self.question = patch.start()
         self.addCleanup(patch.stop)
         self.w = sw.SettingsWindow()
@@ -231,16 +318,29 @@ class SettingsClose(unittest.TestCase):
         self.assertFalse(w.isVisible())
 
     def test_dirty_close_asks_in_zh_tw(self):
-        self.question.return_value = QMessageBox.No
+        self.question.return_value = False
         self.w.show()
         self.edit_something()
         self.w.close()
-        self.question.assert_called_once()
-        self.assertEqual(self.question.call_args[0][2], '設定有變更尚未儲存，要放棄變更並關閉嗎？')
-        self.assertEqual(self.question.call_args[0][4], QMessageBox.No)  # default button
+        self.question.assert_called_once_with(self.w)
+
+    def test_discard_question_is_a_themed_modal_with_a_safe_default(self):
+        shown = []
+
+        def fake_exec(modal):
+            shown.append(modal)
+            return 0       # rejected: Esc / 繼續編輯
+
+        with mock.patch.object(sw.Modal, 'exec', fake_exec):
+            answer = REAL_CONFIRM_DISCARD(self.w)    # setUp patched the module attribute
+        self.assertFalse(answer)
+        modal = shown[0]
+        self.assertEqual(modal.text_label.text(), '設定有變更尚未儲存，要放棄變更並關閉嗎？')
+        self.assertEqual(modal.primary_button().text(), '繼續編輯')   # Enter keeps the edits
+        self.assertEqual([b.text() for b in modal.buttons()], ['放棄變更', '繼續編輯'])
 
     def test_answering_no_keeps_window_and_edits(self):
-        self.question.return_value = QMessageBox.No
+        self.question.return_value = False
         self.w.show()
         box = self.edit_something()
         changed = box.isChecked()
@@ -268,7 +368,7 @@ class SettingsClose(unittest.TestCase):
         self.w.show()
         edit = next(e for e in self.w.findChildren(QLineEdit) if e.objectName().endswith('_input'))
         edit.setText(edit.text() + 'x')
-        self.question.return_value = QMessageBox.No
+        self.question.return_value = False
         self.w.close()
         self.question.assert_called_once()
 
@@ -284,8 +384,10 @@ class SettingsClose(unittest.TestCase):
         self.edit_something()
         with mock.patch.object(sw, 'set_key'), \
                 mock.patch.object(ConfigManager, 'save_config'), \
-                mock.patch.object(sw.QMessageBox, 'information'):
+                mock.patch.object(sw.Modal, 'message') as message:
             self.w.save_settings()
+        message.assert_called_once()
+        self.assertEqual(message.call_args.args[1], '設定已儲存')
         self.question.assert_not_called()
         self.assertFalse(self.w.isVisible())
 
@@ -299,40 +401,23 @@ class SettingsClose(unittest.TestCase):
 
 
 class FirstRun(unittest.TestCase):
-    """No config file: only the settings window exists. Closing it must lead to the tray icon
-    and main window (initialize_components), not to a process with no window and no tray."""
+    """No config file: the components start at launch with the defaults (rc.4 wave E), so
+    closing the window on first run only hides it -- no second start, no dialog."""
 
-    def run_first_run(self, dirty):
+    def test_closing_on_first_run_hides_to_the_tray(self):
         patched_config(self)
-        question = mock.patch.object(sw.QMessageBox, 'question', return_value=QMessageBox.Yes)
-        question.start()
-        self.addCleanup(question.stop)
-        host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
-        main.QObject.__init__(host)
-        host.initialize_components = mock.MagicMock()
-        window = sw.SettingsWindow()
+        from ui.app_window import AppWindow
+        window = AppWindow()
         self.addCleanup(window.deleteLater)
-        host.settings_window = window
-        window.settings_closed.connect(host.on_settings_closed)
+        host = build_app(self, window)
+        host.connect_window()
         with mock.patch.object(main.ConfigManager, 'config_file_exists', return_value=False), \
-                mock.patch.object(main.QMessageBox, 'information') as info:
+                mock.patch.object(main.WhisperWriterApp, 'initialize_components') as init:
             window.show()
-            if dirty:
-                box = window.findChild(QCheckBox, 'model_options_use_api_input')
-                box.setChecked(not box.isChecked())
             window.close()
-        return host, window, info
-
-    def test_clean_close_continues_with_defaults(self):
-        host, window, info = self.run_first_run(dirty=False)
         self.assertFalse(window.isVisible())
-        info.assert_called_once()
-        host.initialize_components.assert_called_once_with()
-
-    def test_discarding_changes_continues_with_defaults(self):
-        host, window, info = self.run_first_run(dirty=True)
-        self.assertFalse(window.isVisible())
-        host.initialize_components.assert_called_once_with()
+        init.assert_not_called()
+        host.notify_mock.assert_called_once()
 
 
 class BackendNoticesAndLogs(unittest.TestCase):
@@ -387,6 +472,19 @@ class BackendNoticesAndLogs(unittest.TestCase):
         labels = [a.text() for a in host.tray_icon.contextMenu().actions()]
         self.assertIn('開啟記錄資料夾', labels)
         self.assertLess(labels.index('開啟記錄資料夾'), labels.index('Exit'))
+
+    def test_tray_settings_item_opens_the_window(self):
+        # rc.4 wave E: one 「設定」 item replaces 'WhisperWriter Main Menu' and 'Open Settings'
+        host = self.host()
+        with mock.patch.object(main.QSystemTrayIcon, 'show'):
+            host.create_tray_icon()
+        self.addCleanup(host.tray_icon.hide)
+        actions = {a.text(): a for a in host.tray_icon.contextMenu().actions()}
+        self.assertEqual(list(actions)[0], '設定')
+        self.assertNotIn('WhisperWriter Main Menu', actions)
+        self.assertNotIn('Open Settings', actions)
+        actions['設定'].trigger()
+        host.settings_window.bring_to_front.assert_called_once_with()
 
 
 class FlashAttnSetting(unittest.TestCase):

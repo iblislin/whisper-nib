@@ -1,0 +1,176 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+packaging/windows/notices.py: THIRD_PARTY_NOTICES.txt for the MSI (rc.4 wave E), generated in
+CI from the hash-locked requirements and the packages' own metadata, plus a hand list for
+what pip does not install (whisper.cpp, icons, theme values, model weights, Python itself).
+
+Run: ~/venv/whisper-writer/bin/python -m unittest tests.test_notices
+"""
+import os
+import sys
+import tempfile
+import unittest
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
+sys.dont_write_bytecode = True
+
+import notices  # noqa: E402
+
+LOCK = '''\
+# a comment
+annotated-types==0.8.0 \\
+    --hash=sha256:aaa
+pyside6-essentials==6.12.1 \\
+    --hash=sha256:bbb
+    # via pynput
+Six==1.17.0 \\
+    --hash=sha256:ccc
+'''
+
+
+class FakeDist:
+    def __init__(self, version, meta, files):
+        self.version = version
+        self._meta = meta
+        self._files = files       # {relative path: text}
+
+    @property
+    def metadata(self):
+        return FakeMeta(self._meta)
+
+    @property
+    def files(self):
+        return list(self._files)
+
+    def read_text(self, name):
+        return self._files.get(name)
+
+
+class FakeMeta:
+    def __init__(self, data):
+        self.data = data
+
+    def get(self, key, default=None):
+        value = self.data.get(key, default)
+        return value[0] if isinstance(value, list) else value
+
+    def get_all(self, key, failobj=None):
+        value = self.data.get(key)
+        if value is None:
+            return failobj
+        return value if isinstance(value, list) else [value]
+
+
+DISTS = {
+    'annotated-types': FakeDist('0.8.0', {'License-Expression': 'MIT', 'License-File': ['LICENSE']},
+                                {'annotated_types-0.8.0.dist-info/licenses/LICENSE': 'MIT TEXT A'}),
+    'pyside6-essentials': FakeDist('6.12.1', {'License-Expression': 'LGPL-3.0-only OR GPL-3.0-only'}, {}),
+    'six': FakeDist('1.17.0', {'License': 'MIT', 'License-File': ['LICENSE'],
+                               'Classifier': ['License :: OSI Approved :: MIT License']},
+                    {'six-1.17.0.dist-info/LICENSE': 'MIT TEXT SIX'}),
+}
+
+
+def find(name):
+    try:
+        return DISTS[name]
+    except KeyError:
+        import importlib.metadata
+        raise importlib.metadata.PackageNotFoundError(name)
+
+
+class LockFile(unittest.TestCase):
+    def test_names_and_versions_normalised(self):
+        self.assertEqual(notices.lock_packages(LOCK),
+                         [('annotated-types', '0.8.0'), ('pyside6-essentials', '6.12.1'),
+                          ('six', '1.17.0')])
+
+    def test_the_real_lock_has_the_gui(self):
+        with open(os.path.join(REPO, 'packaging', 'windows', 'requirements.txt'), encoding='utf-8') as f:
+            names = [n for n, _v in notices.lock_packages(f.read())]
+        self.assertGreater(len(names), 20)
+        self.assertIn('pyside6-essentials', names)
+
+
+class Collect(unittest.TestCase):
+    def setUp(self):
+        self.fallback_dir = tempfile.mkdtemp()
+        with open(os.path.join(self.fallback_dir, 'LGPL-3.0.txt'), 'w', encoding='utf-8') as f:
+            f.write('LGPL TEXT')
+        self.fallbacks = {'pyside6-essentials': ('LGPL-3.0', os.path.join(self.fallback_dir, 'LGPL-3.0.txt'))}
+
+    def collect(self, lock=LOCK):
+        return notices.collect(notices.lock_packages(lock), find, self.fallbacks)
+
+    def test_identifier_and_text_from_metadata(self):
+        entries, problems = self.collect()
+        self.assertEqual(problems, [])
+        by_name = {e.name: e for e in entries}
+        self.assertEqual(by_name['annotated-types'].licence, 'MIT')
+        self.assertEqual(by_name['annotated-types'].texts, [('LICENSE', 'MIT TEXT A')])
+        self.assertEqual(by_name['six'].texts, [('LICENSE', 'MIT TEXT SIX')])
+
+    def test_a_package_without_text_uses_the_declared_fallback(self):
+        entries, _ = self.collect()
+        pyside = next(e for e in entries if e.name == 'pyside6-essentials')
+        self.assertIn('LGPL-3.0', pyside.licence)
+        self.assertEqual(pyside.texts, [('LGPL-3.0.txt', 'LGPL TEXT')])
+
+    def test_missing_package_or_text_is_a_problem(self):
+        self.fallbacks = {}
+        _entries, problems = self.collect(LOCK + 'notinstalled==1.0 \\\n    --hash=sha256:d\n')
+        joined = '\n'.join(problems)
+        self.assertIn('notinstalled', joined)
+        self.assertIn('pyside6-essentials', joined)     # no text, no fallback
+
+    def test_version_mismatch_is_a_problem(self):
+        _e, problems = self.collect(LOCK.replace('Six==1.17.0', 'Six==1.16.0'))
+        self.assertTrue(any('six' in p and '1.16.0' in p for p in problems), problems)
+
+
+class Render(unittest.TestCase):
+    def setUp(self):
+        fallback = tempfile.NamedTemporaryFile('w', delete=False, suffix='.txt')
+        fallback.write('LGPL TEXT')
+        fallback.close()
+        self.addCleanup(os.unlink, fallback.name)
+        self.entries, problems = notices.collect(
+            notices.lock_packages(LOCK), find, {'pyside6-essentials': ('LGPL-3.0', fallback.name)})
+        self.assertEqual(problems, [])
+        self.hand = [notices.Entry('whisper.cpp', 'v1.9.6', 'MIT', [('LICENSE', 'WCPP TEXT')], ''),
+                     notices.Entry('Breeze model', 'r32', notices.SEE_MODEL_CARD, [], 'https://example')]
+        self.text = notices.render(self.entries, self.hand)
+
+    def test_every_package_and_text_is_in_the_file(self):
+        for needle in ('annotated-types 0.8.0', 'MIT TEXT A', 'six 1.17.0', 'pyside6-essentials 6.12.1',
+                       'LGPL TEXT', 'whisper.cpp v1.9.6', 'WCPP TEXT', notices.SEE_MODEL_CARD):
+            self.assertIn(needle, self.text)
+
+    def test_check_finds_a_missing_package(self):
+        packages = notices.lock_packages(LOCK)
+        self.assertEqual(notices.missing_from(self.text, packages), [])
+        self.assertEqual(notices.missing_from(self.text, packages + [('zzz', '1')]), ['zzz 1'])
+
+
+class HandList(unittest.TestCase):
+    def test_hand_entries_never_guess_a_model_licence(self):
+        entries = notices.hand_entries(whispercpp_licence=None, whispercpp_version='v1.9.6',
+                                       python_licence=None, repo=REPO)
+        names = {e.name: e for e in entries}
+        breeze = [e for e in entries if 'breeze' in e.name.lower()]
+        self.assertTrue(breeze)
+        for e in breeze:
+            self.assertEqual(e.licence, notices.SEE_MODEL_CARD)
+        self.assertIn('Phosphor Icons', names)
+        self.assertIn('MIT License', names['Phosphor Icons'].texts[0][1])
+
+    def test_strict_mode_requires_whispercpp_and_python_texts(self):
+        problems = notices.hand_problems(notices.hand_entries(None, 'v1.9.6', None, REPO))
+        self.assertTrue(any('whisper.cpp' in p for p in problems), problems)
+        self.assertTrue(any('Python' in p for p in problems), problems)
+
+
+if __name__ == '__main__':
+    unittest.main()

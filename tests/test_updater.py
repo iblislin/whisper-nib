@@ -629,8 +629,10 @@ class CiSteps(unittest.TestCase):
 
     def test_build_info(self):
         out = os.path.join(self.tmp.name, 'cfg', 'build-info.json')
-        self.run_ci('build-info', '--version', '0.1.3', '--commit', 'abc', '--out', out)
-        self.assertEqual(updater.load_build_info(os.path.dirname(out)), {'version': '0.1.3', 'commit': 'abc'})
+        self.run_ci('build-info', '--version', '0.1.3', '--commit', 'abc', '--out', out,
+                    '--date', '2026-12-06')     # rc.4 wave E: the build date for 「關於」
+        self.assertEqual(updater.load_build_info(os.path.dirname(out)),
+                         {'version': '0.1.3', 'commit': 'abc', 'build_date': '2026-12-06'})
         with self.assertRaises(SystemExit):
             self.run_ci('build-info', '--version', 'v0.1.3', '--commit', 'abc', '--out', out)
 
@@ -638,7 +640,8 @@ class CiSteps(unittest.TestCase):
         out = os.path.join(self.tmp.name, 'cfg', 'build-info.json')
         self.run_ci('build-info', '--version', '0.2.0-rc.1', '--commit', 'abc', '--out', out)
         info = updater.load_build_info(os.path.dirname(out))
-        self.assertEqual(info, {'version': '0.2.0-rc.1', 'commit': 'abc'})
+        self.assertEqual({k: info[k] for k in ('version', 'commit')},
+                         {'version': '0.2.0-rc.1', 'commit': 'abc'})
         self.assertEqual(updater.parse_version(info['version']), (0, 2, 0, 1))
         for bad in ('0.2.0-rc', '0.2.0-rc.', '0.2.0-beta.1', '0.2.0-rc.1-x', '0.2'):
             with self.assertRaises(SystemExit, msg=bad):
@@ -777,14 +780,83 @@ class Controller(unittest.TestCase):
         ctl.timer.stop()
 
     def test_declining_downloads_nothing(self):
-        from PySide6.QtWidgets import QMessageBox
+        from semantic_qt import Modal
         ctl = self.make()
         ctl.on_check_finished(self.update(), None, False)
-        with mock.patch.object(QMessageBox, 'exec', return_value=QMessageBox.No), \
+        with mock.patch.object(Modal, 'exec', return_value=0), \
                 mock.patch('updater.Worker') as worker, contextlib.redirect_stdout(io.StringIO()):
             ctl.start_update()
         worker.assert_not_called()
         self.assertIsNone(ctl.cancel_event)
+
+    # rc.4 wave E: themed confirmation and download progress (semantic_qt Modal + Progress)
+
+    def test_confirmation_is_a_themed_modal(self):
+        from semantic_qt import Modal
+        ctl = self.make()
+        ctl.on_check_finished(self.update(), None, False)
+        shown = []
+
+        def fake_exec(modal):
+            shown.append((modal.windowTitle(), modal.text_label.text(),
+                          modal.primary_button().text(), [b.text() for b in modal.buttons()]))
+            return 0
+        with mock.patch.object(Modal, 'exec', fake_exec), contextlib.redirect_stdout(io.StringIO()):
+            ctl.start_update()
+        title, text, primary, buttons = shown[0]
+        self.assertEqual(title, 'WhisperWriter 更新')
+        self.assertIn('0.1.3', text)
+        self.assertEqual(primary, '更新')
+        self.assertEqual(buttons, ['取消', '更新'])
+
+    def start_download(self):
+        from semantic_qt import Modal
+        ctl = self.make()
+        ctl.on_check_finished(self.update(), None, False)
+        self.addCleanup(lambda: ctl.progress_modal is not None and ctl.progress_modal.close())
+        with mock.patch.object(Modal, 'exec', return_value=Modal.Accepted), \
+                mock.patch('updater.Worker') as worker, contextlib.redirect_stdout(io.StringIO()):
+            ctl.start_update()
+        worker.assert_called_once()
+        return ctl
+
+    def test_download_progress_in_a_modal(self):
+        from semantic_qt import Modal, Progress
+        ctl = self.start_download()
+        modal = ctl.progress_modal
+        self.assertIsInstance(modal, Modal)
+        self.assertTrue(modal.isVisible())
+        progress = modal.findChild(Progress)
+        self.assertIsNotNone(progress)
+        ctl.on_download_progress(50 * 1024 * 1024, 100 * 1024 * 1024)
+        self.assertEqual(progress.percent(), 50)
+        self.assertEqual(progress.label_text(), '已下載 50.0 / 100.0 MB')
+
+    def test_cancel_in_the_modal_cancels_the_download(self):
+        ctl = self.start_download()
+        event = ctl.cancel_event
+        cancel = next(b for b in ctl.progress_modal.buttons() if b.text() == '取消')
+        cancel.click()
+        self.assertTrue(event.is_set())
+        with contextlib.redirect_stdout(io.StringIO()):
+            ctl.on_download_finished(None, updater.Cancelled('cancelled'))
+        self.assertIsNone(ctl.progress_modal)
+        self.assertIn('已取消更新', self.notes[-1])
+
+    def test_failed_download_shows_the_reason_in_red(self):
+        from semantic_qt import Progress
+        from semantic_qt.progress import ERROR
+        ctl = self.start_download()
+        modal = ctl.progress_modal
+        with contextlib.redirect_stdout(io.StringIO()):
+            ctl.on_download_finished(None, updater.UpdateError('SHA-256 不符'))
+        progress = modal.findChild(Progress)
+        self.assertEqual(progress.state(), ERROR)
+        self.assertIn('SHA-256 不符', progress.label_text())
+        self.assertEqual([b.text() for b in modal.buttons()], ['關閉'])
+        self.assertIsNone(ctl.cancel_event)
+        self.assertIn('更新失敗', self.notes[-1])
+        self.assertEqual(self.quits, [])
 
     def test_download_failure_keeps_the_app(self):
         ctl = self.make()
