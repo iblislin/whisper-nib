@@ -355,6 +355,9 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - PyInstaller spec no longer bundles the YAML; docs/windows-msi.md layout row updated; two code comments re-pointed.
 - First full run: `ERROR: test_flash_attn_off_survives_yaml` — I had removed test_whispercpp_backend's `import yaml` as unused, misreading a truncated search; restored. Then `Ran 636 tests in 79.157s / OK`.
 
+## Visual check (ui-design.md § Verify)
+- Offscreen grabs of all 6 tabs, rc.3 (`87042ca`, a temporary worktree) vs now, four synthetic configs (defaults; use_api on; whisper.cpp with vad_filter off; language en + clipboard + press_to_toggle): 21 of 24 images pixel-IDENTICAL. The 3 that differ are exactly the new greying, and nothing else (diff rows cropped and inspected): Silence duration (press_to_toggle, C9), Writing key press delay (clipboard, C10), Vad model path (vad_filter off, C11).
+
 ## Dependencies
 - `requirements-zhtw.txt` (this fork's Linux set): `pydantic>=2`. Upstream's UTF-16 `requirements.txt` already pins `pydantic==2.7.1`, left alone. `~/venv/whisper-writer` already had pydantic 2.13.4, nothing installed.
 - `packaging/windows/requirements.in`: `pydantic>=2`; the hash lock regenerated with its own `uv pip compile` header command: `git diff --stat` = 3 insertions, 1 deletion — only pydantic's `# via` comment gained `-r requirements.in`; pydantic 2.14.4 / pydantic-core 2.50.5 were already locked (via openai), no version moved.
