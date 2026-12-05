@@ -39,10 +39,17 @@ def entries(schema):
     return out
 
 
+# rc.3 settings the models no longer have (rc.5 item 10 merged them into misc.status_indicator;
+# config_models.migrate_stored carries an old file over): rc3_entries() leaves them out.
+REMOVED_SINCE_RC3 = ('misc.hide_status_window', 'misc.recording_indicator')
+
+
 def rc3_entries():
-    """{dotted path: YAML entry} for every setting of the rc.3 schema."""
+    """{dotted path: YAML entry} for every setting of the rc.3 schema the models still have."""
     with open(RC3_SCHEMA, encoding='utf-8') as f:
-        return entries(yaml.safe_load(f))
+        found = entries(yaml.safe_load(f))
+    assert all(path in found for path in REMOVED_SINCE_RC3)   # control: the fixture has them
+    return {path: entry for path, entry in found.items() if path not in REMOVED_SINCE_RC3}
 
 
 def flatten(tree, trail=()):
@@ -59,15 +66,16 @@ def flatten(tree, trail=()):
 # the rc.3 keys plus these (rc.4 wave D: the recordings and log folders, null = default).
 ADDED_SINCE_RC3 = {'misc.recordings_dir': None, 'misc.log_dir': None,
                    'misc.ui_language': 'auto',   # rc.4 wave F: the interface language
-                   'recording_options.use_previous_context': False}   # rc.5 item 12
+                   'recording_options.use_previous_context': False,   # rc.5 item 12
+                   'misc.status_indicator': True}                     # rc.5 item 10
 
 
 class K1KeysAndDefaults(unittest.TestCase):
     def test_every_yaml_key_exists_in_the_models_with_the_same_default(self):
         from config_models import Config
         expected = {path: (e['value'], type(e['value'])) for path, e in rc3_entries().items()}
-        # Control: the reference really was read (hand count: 24 + 7 + 11 + 5 + 1 + 2).
-        self.assertEqual(len(expected), 50)
+        # Control: the reference really was read (hand count: 24 + 7 + 11 + 5 + 1 + 2, less the two settings rc.5 merged).
+        self.assertEqual(len(expected), 48)
         expected.update({p: (v, type(v)) for p, v in ADDED_SINCE_RC3.items()})
         got = {path: (v, type(v)) for path, v in flatten(Config().model_dump()).items()}
         self.assertEqual(got, expected)
@@ -464,7 +472,7 @@ class F1RoundTrip(FacadeCase):
         with open(out, encoding='utf-8') as f:
             second = self.load(f.read())
         after = flatten(second.config)
-        self.assertEqual(len(before), 55)   # control: 50 + 3 (rc.4) + 1 (rc.5) + the unknown key
+        self.assertEqual(len(before), 54)   # control: 48 + 3 (rc.4) + 2 (rc.5) + the unknown key
         self.assertEqual({p: (v, type(v)) for p, v in after.items()},
                          {p: (v, type(v)) for p, v in before.items()})
 
@@ -735,7 +743,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
             'collapse_punctuation', 'exclamation_to_period', 'remove_capitalization',
             'input_method')},
         **{f'misc.{k}': set() for k in (
-            'print_to_terminal', 'hide_status_window', 'recording_indicator',
+            'print_to_terminal', 'status_indicator',
             'noise_on_completion', 'save_recordings', 'recordings_dir', 'log_dir',
             'ui_language')},
         'correction_popup.hotkey': set(),        # C12: Windows only is the platform
@@ -745,7 +753,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
     def test_every_setting_has_its_reviewed_dependencies(self):
         from config_models import conditions_of, setting_paths
         got = {'.'.join(k): {c['setting'] for c in conditions_of(k)} for k in setting_paths()}
-        self.assertEqual(len(self.REVIEWED), 54)   # control: the review covers all 54
+        self.assertEqual(len(self.REVIEWED), 53)   # control: the review covers all 53
         self.assertEqual(got, self.REVIEWED)
 
 
@@ -877,7 +885,7 @@ class G1GetConfigValue(FacadeCase):
         expected = deep_merged(current_defaults(), SAMPLE_USER_CONFIG)
         self.load(SAMPLE_USER_CONFIG)
         leaves = flatten(expected)
-        self.assertEqual(len(leaves), 55)   # control: 50 + 3 (rc.4) + 1 (rc.5) + the unknown key
+        self.assertEqual(len(leaves), 54)   # control: 48 + 3 (rc.4) + 2 (rc.5) + the unknown key
         for path, value in leaves.items():
             got = self.ConfigManager.get_config_value(*path.split('.'))
             self.assertEqual((got, type(got)), (value, type(value)), path)

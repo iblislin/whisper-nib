@@ -679,7 +679,6 @@ class Host:
         self.input_simulator = mock.Mock()
         self.local_model = 'MODEL'
         self.rec_indicator = None
-        self.status_window = mock.Mock()
         self.correction_popup = mock.Mock()
         self.key_listener = mock.Mock()
         self.update_tray_status = mock.Mock()

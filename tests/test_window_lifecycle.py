@@ -32,7 +32,6 @@ APP = QApplication.instance() or QApplication(sys.argv)
 import main  # noqa: E402
 from utils import ConfigManager  # noqa: E402
 from ui import settings_window as sw  # noqa: E402
-from ui.status_window import StatusWindow  # noqa: E402
 
 REAL_CONFIRM_DISCARD = sw.confirm_discard
 
@@ -111,7 +110,7 @@ def build_app(testcase, window=None):
     host.settings_window = window if window is not None else mock.MagicMock()
     host.app = APP
     patches = [mock.patch.object(main, name) for name in (
-        'InputSimulator', 'KeyListener', 'StatusWindow', 'RecIndicator', 'CorrectionPopup')]
+        'InputSimulator', 'KeyListener', 'RecIndicator', 'CorrectionPopup')]
     patches += [mock.patch.object(main, 'create_local_model'),
                 mock.patch.object(main.WhisperWriterApp, 'start_ipc_server'),
                 mock.patch.object(main.WhisperWriterApp, 'create_tray_icon'),
@@ -232,13 +231,6 @@ class WindowClose(unittest.TestCase):
         # has no way to trigger it.
         self.assertTrue(callable(main.WhisperWriterApp.exit_app))
         self.assertFalse(hasattr(self.window, 'closeApp'))
-
-
-class WindowFrames(unittest.TestCase):
-    def test_status_window_stays_frameless(self):
-        w = StatusWindow()
-        self.addCleanup(w.deleteLater)
-        self.assertTrue(w.windowFlags() & Qt.FramelessWindowHint)
 
 
 class SettingsClose(unittest.TestCase):

@@ -190,17 +190,6 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
-    <name>config:misc.hide_status_window</name>
-    <message>
-        <source>Hide status window</source>
-        <translation>隱藏狀態視窗</translation>
-    </message>
-    <message>
-        <source>Do not show the small window that says Recording / Transcribing. The tray icon still changes with the state.</source>
-        <translation>不顯示寫著「錄音中」／「轉寫中」的小視窗。系統匣圖示仍會跟著狀態改變。</translation>
-    </message>
-</context>
-<context>
     <name>config:misc.log_dir</name>
     <message>
         <source>Log folder</source>
@@ -234,17 +223,6 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
-    <name>config:misc.recording_indicator</name>
-    <message>
-        <source>Recording indicator</source>
-        <translation>錄音指示標籤</translation>
-    </message>
-    <message>
-        <source>While recording, show a small REC label at the top centre of the screen. Mouse and keyboard pass through it, so it never takes the focus, not even with focus-follows-mouse.</source>
-        <translation>錄音時在螢幕上方中央顯示一個小小的 REC 標籤。滑鼠和鍵盤會穿過它，所以它永遠不會搶走焦點，即使是焦點跟隨滑鼠的視窗管理員也一樣。</translation>
-    </message>
-</context>
-<context>
     <name>config:misc.recordings_dir</name>
     <message>
         <source>Recordings folder</source>
@@ -264,6 +242,17 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Keep this many of the latest recordings as WAV files in the recordings folder, listed with their text and timing in index.tsv, so a wrong or slow result can be played and transcribed again. 0 keeps none.</source>
         <translation>把最近這麼多段錄音存成 WAV 檔放在錄音資料夾，並在 index.tsv 列出文字和時間，方便重新播放、重新轉寫有錯或很慢的結果。0 表示不保留。</translation>
+    </message>
+</context>
+<context>
+    <name>config:misc.status_indicator</name>
+    <message>
+        <source>Show status window</source>
+        <translation>顯示狀態視窗</translation>
+    </message>
+    <message>
+        <source>Show a small floating label at the top centre of the screen: Recording while you speak, Transcribing while the text is being made, Error when it failed. Mouse and keyboard pass through it, so it never takes the focus. The tray icon shows the same states either way.</source>
+        <translation>在螢幕上方中央顯示一個小小的浮動標籤：說話時顯示「錄音中」（REC）、轉寫時顯示「轉寫中」、出錯時顯示「錯誤」。滑鼠和鍵盤會穿過它，所以它不會搶走焦點。不論開或關，系統匣圖示都會顯示同樣的狀態。</translation>
     </message>
 </context>
 <context>
@@ -1563,17 +1552,6 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Keep editing</source>
         <translation>繼續編輯</translation>
-    </message>
-</context>
-<context>
-    <name>status_window</name>
-    <message>
-        <source>Recording...</source>
-        <translation>錄音中…</translation>
-    </message>
-    <message>
-        <source>Transcribing...</source>
-        <translation>轉寫中…</translation>
     </message>
 </context>
 <context>

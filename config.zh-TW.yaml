@@ -218,16 +218,12 @@ post_processing:
   opencc_keep: "文件, 參數, 函數, 權限, 類型, 設備"
 misc:
   print_to_terminal: true
-  # Hidden, and the tray icon reports status instead (see WhisperWriterApp.update_tray_status).
-  # Two reasons. First, the window's close button was the only focusable widget in it, so the
-  # activation hotkey's SPACE clicked it and cancelled the transcription -- fixed in 279f2cc,
-  # but not having the window at all removes the whole class. Second, Wayland does not let a
-  # client position its own top-level window, so status_window.py's self.move() becomes a
-  # no-op there and the window would land wherever the compositor decides.
-  hide_status_window: true
-  # Input-transparent REC badge instead: hovering it cannot take focus, unlike the
-  # status window, and the mic LED tracks input level, not recording (2026-10-08).
-  recording_indicator: true
+  # The small floating label (REC / Transcribing / Error) instead of the old status window:
+  # it is input-transparent, so hovering it cannot take focus, and the mic LED tracks input
+  # level, not recording (2026-10-08). The tray icon reports the state either way (see
+  # WhisperWriterApp.update_tray_status). rc.5 merged hide_status_window and
+  # recording_indicator into this one setting.
+  status_indicator: true
   # Left off because audioplayer needs GStreamer + PyGObject, which is not installed.
   noise_on_completion: false
   # Keep the last N recordings as 16 kHz PCM_16 wav under recordings/ (relative to

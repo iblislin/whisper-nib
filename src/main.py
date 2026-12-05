@@ -48,7 +48,6 @@ from correction_paste import paste_correction
 from key_listener import KeyListener
 from result_thread import ContinuousRecorder, ResultThread
 from ui.app_window import AppWindow
-from ui.status_window import StatusWindow
 from ui.rec_indicator import RecIndicator
 from ui.correction_popup import CorrectionPopup
 from ui import theme
@@ -185,9 +184,8 @@ class WhisperWriterApp(QObject):
         # loaded, because an activation needs it; key capture in the window works from here on.
         self.key_listener.start()
 
-        if not ConfigManager.get_config_value('misc', 'hide_status_window'):
-            self.status_window = StatusWindow()
-        self.rec_indicator = RecIndicator() if ConfigManager.get_config_value('misc', 'recording_indicator') else None
+        self.rec_indicator = None
+        self.apply_status_indicator()
 
         self.correction_popup = CorrectionPopup()
         self.correction_popup.paste_requested.connect(self.paste_correction)
@@ -207,6 +205,17 @@ class WhisperWriterApp(QObject):
         if sys.platform == 'win32':
             self.setup_correction_hotkey()
         self.attach_window()
+
+    def apply_status_indicator(self):
+        """Show or remove the floating RecIndicator to match misc.status_indicator. Run at
+        start and again when the setting is applied (a live setting, no restart)."""
+        wanted = bool(ConfigManager.get_config_value('misc', 'status_indicator'))
+        if wanted and self.rec_indicator is None:
+            self.rec_indicator = RecIndicator()
+        elif not wanted and self.rec_indicator is not None:
+            indicator, self.rec_indicator = self.rec_indicator, None
+            indicator.hide()
+            indicator.deleteLater()
 
     def attach_window(self):
         """Hand the window what its 「關於」 and 「診斷」 sections show and do."""
@@ -457,7 +466,7 @@ class WhisperWriterApp(QObject):
         Create the system tray icon and its context menu.
         """
         # The tray icon doubles as the status indicator, so it still reports what the app is
-        # doing when hide_status_window is enabled. These three assets already existed and map
+        # doing when misc.status_indicator is off. These three assets already existed and map
         # exactly onto the three states ResultThread.statusSignal emits.
         self.tray_icons = {
             'idle': QIcon(os.path.join('assets', 'ww-logo.png')),
@@ -595,14 +604,11 @@ class WhisperWriterApp(QObject):
             self.result_thread = ContinuousRecorder(self.local_model)
         else:
             self.result_thread = ResultThread(self.local_model)
-        # Connected unconditionally: with hide_status_window enabled the tray icon is the ONLY
-        # status feedback, and when the window is shown this is merely harmless duplication.
+        # Connected unconditionally: with the status indicator off the tray icon is the ONLY
+        # status feedback, and when the indicator is shown this is merely harmless duplication.
         self.result_thread.statusSignal.connect(self.update_tray_status)
         if self.rec_indicator:
             self.result_thread.statusSignal.connect(self.rec_indicator.updateStatus)
-        if not ConfigManager.get_config_value('misc', 'hide_status_window'):
-            self.result_thread.statusSignal.connect(self.status_window.updateStatus)
-            self.status_window.closeSignal.connect(self.stop_result_thread)
         self.result_thread.resultSignal.connect(self.on_transcription_complete)
         self.result_thread.start()
 

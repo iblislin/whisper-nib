@@ -257,7 +257,6 @@ class Live(unittest.TestCase):
         import update_ui
         from ui.app_window import AppWindow
         from ui.settings_window import SettingsWindow
-        from ui.status_window import StatusWindow
         rec_dir = tempfile.mkdtemp(prefix='ww-coverage-')
         script = os.path.join(rec_dir, 'script.txt')
         with open(script, 'w', encoding='utf-8') as f:
@@ -269,7 +268,7 @@ class Live(unittest.TestCase):
         download = update_ui.DownloadModal('WhisperWriter-zhTW-0.2.0-q8_0.msi')
         download.progress.set_bytes(10, 100)
         windows = {
-            'settings': SettingsWindow(), 'app window': app_window, 'status': StatusWindow(),
+            'settings': SettingsWindow(), 'app window': app_window,
             'update download': download,
             'correction popup': cp.CorrectionPopup(),
             'eval listen': eval_ui.ListenWindow(rec_dir),

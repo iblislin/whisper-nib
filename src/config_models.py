@@ -388,6 +388,29 @@ def setting_paths(model=None, trail=()):
             yield trail + (name,)
 
 
+def migrate_stored(config):
+    """Rewrite the settings an older release stored under their old names, in place.
+
+    `config` is a stored (file or profile) config dict, before it is merged over the defaults.
+    The old key is dropped, so it is not carried into the next save.
+
+    rc.5: misc.hide_status_window and misc.recording_indicator became misc.status_indicator.
+    A stored status_indicator is the newest word and wins; else an explicitly stored
+    recording_indicator; else `not hide_status_window`; else nothing is stored (the default).
+    """
+    misc = config.get('misc') if isinstance(config, dict) else None
+    if not isinstance(misc, dict):
+        return config
+    hidden = misc.pop('hide_status_window', None)
+    indicator = misc.pop('recording_indicator', None)
+    if 'status_indicator' not in misc:
+        if indicator is not None:
+            misc['status_indicator'] = indicator
+        elif hidden is not None:
+            misc['status_indicator'] = not hidden
+    return config
+
+
 def lookup(config, keys, default=None):
     """config[k1][k2]... for a plain nested dict, or `default` where a key is missing."""
     node = config
@@ -962,17 +985,13 @@ class Misc(Section):
     print_to_terminal: bool = Field(
         True, title='Print to terminal',
         description='Write what the program does and every transcription to its console output.')
-    hide_status_window: bool = Field(
-        False, title='Hide status window',
+    status_indicator: bool = Field(
+        True, title='Show status window',
         description=(
-            'Do not show the small window that says Recording / Transcribing. The tray icon still '
-            'changes with the state.'))
-    recording_indicator: bool = Field(
-        False, title='Recording indicator',
-        description=(
-            'While recording, show a small REC label at the top centre of the screen. Mouse '
-            'and keyboard pass through it, so it never takes the focus, not even with '
-            'focus-follows-mouse.'))
+            'Show a small floating label at the top centre of the screen: Recording while you '
+            'speak, Transcribing while the text is being made, Error when it failed. Mouse and '
+            'keyboard pass through it, so it never takes the focus. The tray icon shows the '
+            'same states either way.'))
     noise_on_completion: bool = Field(
         False, title='Noise on completion',
         description='Play a short beep once the text has been typed.')
