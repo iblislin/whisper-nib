@@ -17,6 +17,20 @@ common way to distribute an app), **Kustomize** (built into `kubectl`, overlays 
 parameters). An Operator is out of scope (no lifecycle logic that needs one). Helm is the primary
 artefact; Kustomize users get the rendered manifests.
 
+## Versioning — one version for app and server (decided 2026-12-05)
+
+- The WhisperWriter app and the server (images, Compose, chart, auth component) **always carry
+  the same version number**. `<ver>` above is that number: release 0.3.0 = MSI `win-v0.3.0` +
+  images `whisper-server:0.3.0-cuda` / `-vulkan` + chart `appVersion: 0.3.0`.
+- Every release ships both sides, even when one side has no code change (it is rebuilt and
+  retagged), so "app X.Y.Z talks to server X.Y.Z" is always true and testable.
+- The contract tests run in CI for each release against both sides at that version; a release is
+  blocked if either side fails.
+- Upstream components (speaches, LocalAI) are pinned by version/digest inside our images; their
+  own version numbers never appear in ours.
+- The server reports its version on `/health` (and `GET /v1/models` metadata); the app shows it in
+  「關於」 and warns when the connected server's version differs from its own.
+
 ## GPU access per target
 
 | Target | CUDA image | Vulkan image |
