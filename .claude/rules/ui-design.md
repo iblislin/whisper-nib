@@ -140,6 +140,23 @@ value — translating them is i18n, deferred by the user.
 - Keyboard: Esc closes dialogs; a dialog with unsaved changes asks before discarding, a clean one
   closes silently.
 
+## Every window is themed (theme coverage, decided 2026-12-05)
+
+- **Every** window and dialog the app shows uses the theme — settings, updater (download
+  progress, confirm, error), message boxes, the correction popup, tray menu, eval tool. No
+  platform-native widget look may remain inside our windows.
+- Progress uses the Semantic `ui progress` look (a `semantic_qt` component): rounded track,
+  `PRIMARY` bar, percentage + "已下載 X / Y MB" label, the `active` sheen while running,
+  `success` green when done, `error` red with the reason.
+- Message/confirm dialogs use a themed `semantic_qt` dialog (Semantic `ui modal` look: header,
+  content, actions with the primary action as the primary button) instead of raw `QMessageBox`.
+- Allowed native exceptions, listed explicitly: the OS file picker (`QFileDialog` native — users
+  expect it) and the tray icon itself (not stylable; its menu is themed).
+- **Enforced by a test** (`tests/test_theme_coverage.py`): it scans `src/` for every Qt widget
+  class used and fails if a class is neither styled by the stylesheet / replaced by a
+  `semantic_qt` component nor in the explicit exceptions list. Audit 2026-12-05 found unstyled:
+  `QProgressDialog` (updater download), `QMessageBox` (22 call sites), `QFileDialog` (→ exception).
+
 ## Verify
 
 Offscreen screenshots (`QT_QPA_PLATFORM=offscreen`, `QWidget.grab()`, synthetic data — never the real
