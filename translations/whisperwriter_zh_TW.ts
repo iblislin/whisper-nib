@@ -102,6 +102,10 @@ The third-party components shipped with the program and the full texts of their 
         <translation>設定</translation>
     </message>
     <message>
+        <source>Correction</source>
+        <translation>修正</translation>
+    </message>
+    <message>
         <source>Copy version info</source>
         <translation>複製版本資訊</translation>
     </message>
@@ -148,6 +152,14 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Open log folder</source>
         <translation>開啟 log 資料夾</translation>
+    </message>
+    <message>
+        <source>Open as a floating window</source>
+        <translation>以浮動視窗開啟</translation>
+    </message>
+    <message>
+        <source>The floating window pastes the corrected text into the window you were dictating into; this page only records the label.</source>
+        <translation>浮動視窗會把修正後的文字貼到你原本口述的視窗；這個頁面只記錄標註。</translation>
     </message>
 </context>
 <context>

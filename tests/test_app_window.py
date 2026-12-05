@@ -81,7 +81,8 @@ class StatusGroup(unittest.TestCase):
         self.assertLess(header.geometry().bottom(), model.geometry().top())
 
     def test_about_and_diagnostics_follow_the_settings_tabs(self):
-        self.assertEqual(self.w.tabs.indexOf(self.w.tab_pages['model_options']), 1)
+        self.assertEqual(tab_titles(self.w)[:2], ['狀態', '修正'])
+        self.assertEqual(self.w.tabs.indexOf(self.w.tab_pages['model_options']), 2)
         self.assertEqual(tab_titles(self.w)[-2:], ['關於', '診斷'])
 
     def test_show_activation_keys_follows_the_key_into_the_status_page(self):
@@ -106,6 +107,41 @@ class StatusGroup(unittest.TestCase):
         self.assertTrue(self.w.status_page.reloading_message.isVisibleTo(self.w.status_page))
         self.w.set_reloading(False)
         self.assertFalse(self.w.status_page.reloading_message.isVisibleTo(self.w.status_page))
+
+
+class CorrectionPage(unittest.TestCase):
+    """rc.5 item 5: the correction view as a page of the status group."""
+
+    def setUp(self):
+        self.w = build(self)
+
+    def test_it_is_the_second_page_with_a_pencil_icon(self):
+        self.assertEqual(tab_titles(self.w)[1], '修正')
+        self.assertEqual(self.w.correction_index, 1)
+        self.assertFalse(self.w.tabs.tab_button(1).icon().isNull())
+
+    def test_it_holds_a_panel_over_the_windows_shared_state(self):
+        from ui.correction_panel import CorrectionPanel
+        panel = self.w.correction_page.panel
+        self.assertIsInstance(panel, CorrectionPanel)
+        self.assertIs(panel.state, self.w.correction_state)
+        self.assertFalse(panel.pastes)
+
+    def test_the_button_asks_main_to_open_the_popup(self):
+        seen = []
+        self.w.correctionPopupRequested.connect(lambda: seen.append(1))
+        self.w.findChild(QPushButton, 'correction_open_popup_button').click()
+        self.assertEqual(seen, [1])
+        self.assertEqual(self.w.findChild(QPushButton, 'correction_open_popup_button').text(),
+                         '以浮動視窗開啟')
+
+    def test_showing_the_page_reloads_the_history(self):
+        with mock.patch.object(self.w.correction_state, 'reload') as reload_:
+            self.w.tabs.setCurrentIndex(1)
+            self.w.show()
+            APP.processEvents()
+            self.addCleanup(self.w.hide)
+        reload_.assert_called()
 
 
 class VerticalColumn(unittest.TestCase):

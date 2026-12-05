@@ -51,6 +51,7 @@ from key_listener import KeyListener
 from result_thread import ContinuousRecorder, ResultThread
 from ui.app_window import AppWindow
 from ui.rec_indicator import RecIndicator
+from ui.correction_panel import CorrectionState
 from ui.correction_popup import CorrectionPopup
 from ui.status_page import ResourceSampler
 from ui import theme
@@ -149,6 +150,9 @@ class WhisperWriterApp(QObject):
         # `apply` metadata (on_settings_applied); a restart only on the Message's button.
         window.settings_applied.connect(self.on_settings_applied)
         window.restart_requested.connect(self.restart_app)
+        # the 「修正」 page's button opens the floating popup, pasting into the window the
+        # last dictation went to, like the tray item
+        window.correctionPopupRequested.connect(self.open_correction_popup_from_tray)
 
     def initialize_components(self):
         """
@@ -191,7 +195,10 @@ class WhisperWriterApp(QObject):
         self.rec_indicator = None
         self.apply_status_indicator()
 
-        self.correction_popup = CorrectionPopup()
+        # The popup and the 「修正」 page of the window show one history / label / draft state.
+        state = getattr(self.settings_window, 'correction_state', None)
+        self.correction_popup = CorrectionPopup(
+            state=state if isinstance(state, CorrectionState) else None)
         self.correction_popup.paste_requested.connect(self.paste_correction)
         last_paste.popup_active = self.correction_popup.in_use
         self.start_ipc_server()

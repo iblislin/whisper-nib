@@ -85,12 +85,14 @@ class Wiring(unittest.TestCase):
     def test_the_window_signals_are_connected(self):
         host = Host()
         host.settings_window = window = mock.MagicMock()
-        host.on_window_closed = host.restart_app = mock.Mock()
+        host.on_window_closed = host.restart_app = host.open_correction_popup_from_tray = mock.Mock()
         main.WhisperWriterApp.connect_window(host)
         connected = [c.args[0] for c in window.settings_applied.connect.call_args_list]
         self.assertEqual(connected, [host.on_settings_applied])
         restart = [c.args[0] for c in window.restart_requested.connect.call_args_list]
         self.assertEqual(restart, [host.restart_app])
+        popup = [c.args[0] for c in window.correctionPopupRequested.connect.call_args_list]
+        self.assertEqual(popup, [host.open_correction_popup_from_tray])
         # saving no longer restarts the program by itself
         self.assertEqual(window.settings_saved.connect.call_args_list, [])
 

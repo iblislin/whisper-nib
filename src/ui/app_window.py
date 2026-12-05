@@ -13,7 +13,7 @@ The one WhisperWriter window (rc.4 wave E): the settings window with
 main.py owns the behaviour behind it (the updater, the log folder,
 runtime facts) and hands it in with the set_* methods; the window only shows it.
 """
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
@@ -27,6 +27,7 @@ from semantic_qt import Message
 from semantic_qt.stylesheet import ROLE
 from ui import theme
 from ui.settings_window import SettingsWindow, tab_icon
+from ui.correction_panel import CorrectionPanel, CorrectionState
 from ui.status_page import StatusPage, TITLE as STATUS_TITLE
 from utils import ConfigManager
 
@@ -35,6 +36,7 @@ WINDOW_TITLE = 'WhisperWriter'
 ABOUT_TAB = QT_TRANSLATE_NOOP('app_window', 'About')
 DIAGNOSTICS_TAB = QT_TRANSLATE_NOOP('app_window', 'Diagnostics')
 SETTINGS_HEADER = QT_TRANSLATE_NOOP('app_window', 'Settings')
+CORRECTION_TAB = QT_TRANSLATE_NOOP('app_window', 'Correction')
 NO_UPDATER = QT_TRANSLATE_NOOP(
     'app_window', 'This version has no updater (running from source, or not the Windows installer)')
 
@@ -242,9 +244,44 @@ class DiagnosticsPage(QWidget):
             _open_file(path)
 
 
+# -- 「修正」 -----------------------------------------------------------------------------------
+
+class CorrectionPage(QWidget):
+    """The correction view as a page of the window (rc.5 item 5): the same CorrectionPanel the
+    floating popup holds, over the same CorrectionState, plus a button that opens the popup.
+    Enter here records the label; only the popup pastes (the text goes into another window)."""
+    openPopupRequested = Signal()
+
+    def __init__(self, state, parent=None):
+        super().__init__(parent)
+        base = _base(self)
+        layout = QVBoxLayout(self)
+        layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
+        row = QHBoxLayout()
+        self.popup_button = QPushButton(translate('app_window', 'Open as a floating window'))
+        self.popup_button.setObjectName('correction_open_popup_button')
+        self.popup_button.setToolTip(translate(
+            'app_window', 'The floating window pastes the corrected text into the window you '
+                          'were dictating into; this page only records the label.'))
+        self.popup_button.clicked.connect(self.openPopupRequested)
+        row.addWidget(self.popup_button)
+        row.addStretch(1)
+        layout.addLayout(row)
+        self.panel = CorrectionPanel(state=state, pastes=False, shortcuts=False)
+        layout.addWidget(self.panel)
+        layout.addStretch(1)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.panel.state.reload()       # whatever was dictated since the page was last shown
+
+
 # -- the window --------------------------------------------------------------------------------
 
 class AppWindow(SettingsWindow):
+    # the 「修正」 page's button: main.py opens the floating popup
+    correctionPopupRequested = Signal()
+
     def __init__(self, environment=None):
         super().__init__(environment)
         self.setWindowTitle(WINDOW_TITLE)
@@ -258,6 +295,12 @@ class AppWindow(SettingsWindow):
         self.status_index = self.tabs.insertTab(
             0, _scrolling(self.status_page), translate('status_page', STATUS_TITLE),
             tab_icon('gauge', base))
+        # 「修正」: the correction view, over a state the floating popup shares (main.py)
+        self.correction_state = CorrectionState(self)
+        self.correction_page = CorrectionPage(self.correction_state)
+        self.correction_page.openPopupRequested.connect(self.correctionPopupRequested)
+        self.correction_index = self.tabs.insertTab(
+            1, _scrolling(self.correction_page), tr(CORRECTION_TAB), tab_icon('pencil-simple', base))
         self.tabs.insert_header(self.tabs.count() - len(self.tab_categories), tr(SETTINGS_HEADER))
 
         self.about_page = AboutPage(app_info.current_facts(ConfigManager.get_config_section()))
