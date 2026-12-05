@@ -25,7 +25,7 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())   # these tests pin the zh-TW wording, now the translation
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton  # noqa: E402
 
@@ -52,12 +52,21 @@ class Base(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
         self.w = sw.SettingsWindow()
-        self.addCleanup(self.w.deleteLater)
+        self.addCleanup(self.dispose, self.w)
         self.applied = []
         self.w.settings_applied.connect(lambda level, paths: self.applied.append((level, paths)))
         self.restarts = []
         self.w.restart_requested.connect(lambda: self.restarts.append(1))
         self.w.show()
+
+    @staticmethod
+    def dispose(window):
+        """Hide and really delete a window now: a shown 50-field window left for the event loop
+        to paint and delete would eat the milliseconds a later timing test (test_audio_player)
+        waits in."""
+        window.hide()
+        window.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
     def button(self, name):
         found = self.w.findChild(QPushButton, f'settings_{name}_button')
@@ -385,7 +394,7 @@ class TheAppWindow(Base):
     def test_the_header_shows_the_new_activation_keys_after_an_apply(self):
         from ui.app_window import AppWindow
         window = AppWindow()
-        self.addCleanup(window.deleteLater)
+        self.addCleanup(self.dispose, window)
         caps = lambda: [label.text() for label in window.header.keys.findChildren(QLabel)]  # noqa: E731
         before = caps()
         window.settings['recording_options.activation_key'].widget.set_text('f13')
@@ -397,7 +406,7 @@ class TheAppWindow(Base):
     def test_it_has_the_same_action_bar(self):
         from ui.app_window import AppWindow
         window = AppWindow()
-        self.addCleanup(window.deleteLater)
+        self.addCleanup(self.dispose, window)
         self.assertEqual(window.findChild(QPushButton, 'settings_ok_button').text(), '確定')
 
 
