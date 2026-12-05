@@ -1,0 +1,91 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+Phosphor icons (MIT, assets/phosphor/) rendered from SVG at the device pixel ratio.
+
+The weight is chosen by PHYSICAL size, i.e. logical size x devicePixelRatio
+(.claude/rules/ui-design.md, decided 2026-12-05): Thin at 24 physical px and above, Regular
+below. Thin strokes are 8/256 of the icon, so at 16 px they fall to 0.5 px and render as faint
+grey; Regular strokes are twice as thick. The same 16 px icon is therefore Regular at 100 %
+display scaling and Thin at 150 %.
+"""
+import logging
+import os
+
+import app_paths
+
+log = logging.getLogger('icons')
+
+# The smallest physical size (px) that is drawn in the Thin weight.
+THIN_MIN_PX = 24
+
+_warned_no_qtsvg = False
+
+
+def _warn_no_qtsvg():
+    """Log once that icons are blank: a build without PySide6.QtSvg cannot draw them."""
+    global _warned_no_qtsvg
+    if not _warned_no_qtsvg:
+        _warned_no_qtsvg = True
+        log.warning('PySide6.QtSvg is not available: Phosphor icons are drawn blank')
+
+
+def weight_for(logical_px, dpr):
+    """'thin' or 'regular' for an icon of logical_px logical pixels at device ratio dpr."""
+    return 'thin' if logical_px * dpr >= THIN_MIN_PX else 'regular'
+
+
+def svg_path(name, weight):
+    """The bundled SVG of a Phosphor icon, named as in @phosphor-icons/core."""
+    file_name = f'{name}.svg' if weight == 'regular' else f'{name}-{weight}.svg'
+    return os.path.join(app_paths.bundle_dir(), 'assets', 'phosphor', file_name)
+
+
+def _application_dpr():
+    """The highest devicePixelRatio of the application's screens (1.0 without an app)."""
+    from PySide6.QtGui import QGuiApplication
+    app = QGuiApplication.instance()
+    return app.devicePixelRatio() if app is not None else 1.0
+
+
+def pixmap(name, logical_px, color=None, dpr=None):
+    """The icon drawn at round(logical_px * dpr) physical pixels, tagged with dpr.
+
+    `color` is a QColor or anything QColor() parses ('#DB2828', 'white'); None keeps
+    Phosphor's currentColor, which Qt draws black. The artwork is drawn first and then
+    filled with the colour in SourceIn mode, so a translucent QColor keeps its alpha.
+    """
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor, QPainter, QPixmap
+    try:
+        from PySide6.QtSvg import QSvgRenderer
+    except ImportError:
+        _warn_no_qtsvg()
+        return QPixmap()
+    if dpr is None:
+        dpr = _application_dpr()
+    renderer = QSvgRenderer(svg_path(name, weight_for(logical_px, dpr)))
+    fill = None if color is None else QColor(color)
+    physical = max(1, round(logical_px * dpr))
+    pm = QPixmap(physical, physical)
+    pm.fill(Qt.transparent)
+    painter = QPainter(pm)
+    try:
+        renderer.render(painter)
+        if fill is not None:
+            painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+            painter.fillRect(pm.rect(), fill)
+    finally:
+        painter.end()
+    pm.setDevicePixelRatio(dpr)
+    return pm
+
+
+def icon(name, logical_px, color=None, dpr=None):
+    """A QIcon of the Phosphor icon `name` for logical_px logical pixels."""
+    from PySide6.QtGui import QIcon
+    ic = QIcon()
+    pm = pixmap(name, logical_px, color, dpr)
+    if not pm.isNull():
+        ic.addPixmap(pm)
+    return ic

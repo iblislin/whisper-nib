@@ -1,12 +1,47 @@
 # Phosphor Icons
 
-`microphone-fill.svg` and `pencil-simple-fill.svg` come unmodified from
-[`@phosphor-icons/core`](https://github.com/phosphor-icons/core) 2.1.1 (MIT, see `LICENSE`).
-`../microphone.png` and `../pencil.png` are rendered from them:
+Every SVG here comes unmodified from
+[`@phosphor-icons/core`](https://github.com/phosphor-icons/core) 2.1.1 (MIT, see `LICENSE`):
+`<name>.svg` from its `assets/regular/`, `<name>-thin.svg` from its `assets/thin/`.
+
+Weight rule (`.claude/rules/ui-design.md`): **Thin at 24 physical px and above, Regular
+below, never Fill.** Thin strokes are 8/256 of the icon, so at 16 px they fall to 0.5 px and
+render as faint grey. `src/icons.py` (`icon(name, logical_px, color=None)`) picks the weight
+from logical size x devicePixelRatio and renders the SVG at that ratio; new code should use it.
+
+| icon | used by |
+|---|---|
+| `microphone` | tray icon while recording, status window |
+| `pencil-simple` | tray icon while transcribing, status window |
+| `record` | recording indicator: Recording |
+| `circle-notch` | recording indicator: Transcribing (spinning) |
+| `warning-circle` | recording indicator: Error |
+
+## Rendered PNGs
+
+`../microphone.png` and `../pencil.png` are loaded by file name (tray icon, status window) at
+16-32 logical px, so they are rendered from the **Regular** SVG at 32 px, with `@2x` files
+at 64 px that Qt picks automatically on a 2x screen:
 
 ```sh
-rsvg-convert -w 512 -h 512 assets/phosphor/microphone-fill.svg -o assets/microphone.png
-rsvg-convert -w 512 -h 512 assets/phosphor/pencil-simple-fill.svg -o assets/pencil.png
+rsvg-convert -w 32 -h 32 assets/phosphor/microphone.svg    -o assets/microphone.png
+rsvg-convert -w 64 -h 64 assets/phosphor/microphone.svg    -o assets/microphone@2x.png
+rsvg-convert -w 32 -h 32 assets/phosphor/pencil-simple.svg -o assets/pencil.png
+rsvg-convert -w 64 -h 64 assets/phosphor/pencil-simple.svg -o assets/pencil@2x.png
 ```
 
-They replace upstream icons whose source and licence were never recorded.
+Up to 0.2.0-rc.3 these two PNGs were 512 px renders of the Fill weight
+(`microphone-fill.svg`, `pencil-simple-fill.svg`, since removed). Those in turn replaced
+upstream icons whose source and licence were never recorded.
+
+## Adding an icon
+
+Copy both weights from the 2.1.1 package unmodified, e.g.
+
+```sh
+cp package/assets/regular/plus.svg   assets/phosphor/plus.svg
+cp package/assets/thin/plus-thin.svg assets/phosphor/plus-thin.svg
+```
+
+and add a row to the table above. `tests/test_assets.py` checks that both weights exist for
+every icon listed here.
