@@ -92,5 +92,13 @@ class K3EnabledWhenBecomesAppliesWhen(unittest.TestCase):
             self.assertIn(condition, generated[path].get('applies_when', []), path)
 
 
+class K4Descriptions(unittest.TestCase):
+    def test_every_description_is_carried_over_verbatim(self):
+        expected = {p: e['description'] for p, e in rc3_entries().items()}
+        self.assertTrue(all(expected.values()))   # control: every rc.3 entry has one
+        got = {p: e.get('description') for p, e in generated_entries().items()}
+        self.assertEqual(got, expected)
+
+
 if __name__ == '__main__':
     unittest.main()

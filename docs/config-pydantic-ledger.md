@@ -22,3 +22,9 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - red: `AssertionError: {'setting': 'model_options.common.language', 'in': ['zh', 'yue', 'ja', None], …} not found in [] : post_processing.cjk_latin_spacing` (predicted)
 - green: `Ran 581 tests in 59.009s / OK`
 - REFACTOR: `ui()` docstring documents `applies_when`; the two shared conditions are module constants (`OPENCC_LANGUAGES`, `HAN_LANGUAGES`) rather than copies.
+
+## K4 — descriptions carried over (tooltips unchanged)
+- test: `K4Descriptions.test_every_description_is_carried_over_verbatim` (control: every rc.3 entry has a non-empty description)
+- red: `AssertionError: {… 'model_options.common.language': None …} != {… 'Toggle to choose whether to use the Open…` (predicted: no field had a description)
+- green: `Ran 582 tests in 54.513s / OK`. The 50 descriptions were inserted by an AST rewrite reading the YAML (a mechanical transform), so their text is the YAML's byte for byte; the test compares them verbatim.
+- REFACTOR: skipped; `use_attribute_docstrings` would read nicer but needs the source at run time, which the frozen MSI does not ship, so explicit `description=` stays.

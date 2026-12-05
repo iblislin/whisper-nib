@@ -122,45 +122,129 @@ def ui_schema():
 
 
 class Common(Section):
-    language: Optional[str] = Field(None, json_schema_extra=ui(options_from='whisper_languages'))
-    temperature: float = Field(0.0, ge=0.0, le=1.0, json_schema_extra=ui(step=0.1, decimals=1))
-    initial_prompt: Optional[str] = Field(None, json_schema_extra=ui(rows=4))
-    hotwords: Optional[str] = Field(None, json_schema_extra=ui(list='ordered'))
+    language: Optional[str] = Field(None, json_schema_extra=ui(options_from='whisper_languages'),
+        description=(
+            'The language Whisper transcribes (its ISO-639-1 code is what is stored); 自動偵測 lets '
+            'Whisper detect it. Whisper has no zh-TW: for Traditional Chinese pick 中文（zh）, which '
+            'the zh-TW fine-tune (r3.2) and OpenCC (s2tw / s2twp, Post processing tab) turn into '
+            'Traditional.'))
+    temperature: float = Field(0.0, ge=0.0, le=1.0, json_schema_extra=ui(step=0.1, decimals=1),
+        description=(
+            'Controls the randomness of the transcription output. Lower values make the output '
+            'more focused and deterministic.'))
+    initial_prompt: Optional[str] = Field(None, json_schema_extra=ui(rows=4),
+        description=(
+            'A string used as an initial prompt to condition the transcription. More info: '
+            'https://platform.openai.com/docs/guides/speech-to-text/prompting'))
+    hotwords: Optional[str] = Field(None, json_schema_extra=ui(list='ordered'),
+        description=(
+            'Local model only: vocabulary to bias the transcription towards, re-injected into '
+            'every 30s window. Unlike initial_prompt it survives a prompt reset and cannot be '
+            'evicted by accumulated text, so put terms the model mis-hears here. Order matters: '
+            "when the list is longer than the model's prompt allows, the terms at the top are the "
+            'ones kept. Ignored when use_api is true.'))
 
 
 class Api(Section):
     model: str = Field('whisper-1', json_schema_extra=ui(
-        suggestions=['whisper-1', 'gpt-4o-transcribe', 'gpt-4o-mini-transcribe']))
-    base_url: str = Field('https://api.openai.com/v1', json_schema_extra=ui(format='url'))
-    api_key: Optional[str] = Field(None, json_schema_extra=ui(secret=True))
+        suggestions=['whisper-1', 'gpt-4o-transcribe', 'gpt-4o-mini-transcribe']),
+        description=(
+            'The model to use for transcription: one of the suggestions for the OpenAI API, or any'
+            ' name your API endpoint serves.'))
+    base_url: str = Field('https://api.openai.com/v1', json_schema_extra=ui(format='url'),
+        description=(
+            'The base URL for the API. Can be changed to use a local API endpoint.'))
+    api_key: Optional[str] = Field(None, json_schema_extra=ui(secret=True),
+        description=(
+            'Your API key for the OpenAI API. Required for non-local API usage.'))
 
 
 class Local(Section):
     model: Literal['base', 'base.en', 'tiny', 'tiny.en', 'small', 'small.en', 'medium',
                    'medium.en', 'large', 'large-v1', 'large-v2', 'large-v3', 'large-v3-turbo',
-                   'turbo'] = 'base'
-    device: Literal['auto', 'cuda', 'cpu'] = 'auto'
-    compute_type: Literal['default', 'float32', 'float16', 'int8'] = 'default'
-    condition_on_previous_text: bool = True
-    vad_filter: bool = False
-    without_timestamps: bool = False
-    model_path: Optional[str] = Field(None, json_schema_extra=ui(path='file'))
-    backend: Literal['ctranslate2', 'whispercpp'] = 'ctranslate2'
+                   'turbo'] = Field(
+        'base', description=(
+            'The model to use for transcription. The larger models provide better accuracy but are'
+            ' slower.'))
+    device: Literal['auto', 'cuda', 'cpu'] = Field(
+        'auto', description=(
+            "The device to run the local Whisper model on. Use 'cuda' for NVIDIA GPUs, 'cpu' for "
+            "CPU-only processing, or 'auto' to let the system automatically choose the best "
+            'available device.'))
+    compute_type: Literal['default', 'float32', 'float16', 'int8'] = Field(
+        'default', description=(
+            'The compute type to use for the local Whisper model.'))
+    condition_on_previous_text: bool = Field(
+        True, description=(
+            'Set to true to use the previously transcribed text as a prompt for the next '
+            'transcription request.'))
+    vad_filter: bool = Field(
+        False, description=(
+            'Set to true to use a voice activity detection (VAD) filter to remove silence from the'
+            ' recording.'))
+    without_timestamps: bool = Field(
+        False, description=(
+            'Decode without timestamp tokens. Needed for a fine-tune trained only on '
+            "<|notimestamps|> labels, which can otherwise split a character's bytes across "
+            'segments and emit U+FFFD.'))
+    model_path: Optional[str] = Field(None, json_schema_extra=ui(path='file'),
+        description=(
+            'The path to the local Whisper model. If not specified, the default model will be '
+            'downloaded.'))
+    backend: Literal['ctranslate2', 'whispercpp'] = Field(
+        'ctranslate2', description=(
+            "Local inference engine. 'ctranslate2' runs faster-whisper in-process (NVIDIA CUDA or "
+            "CPU) with the options above. 'whispercpp' starts a resident whisper.cpp "
+            'whisper-server (any GPU its build supports, e.g. Vulkan for AMD) with the options in '
+            'the whispercpp section; of this section it then only honours vad_filter.'))
 
 
 class WhisperCpp(Section):
-    server_path: Optional[str] = Field(None, json_schema_extra=ui(path='file'))
-    model_path: Optional[str] = Field(None, json_schema_extra=ui(path='file'))
-    vad_model_path: Optional[str] = Field(None, json_schema_extra=ui(path='file'))
-    use_gpu: bool = True
-    flash_attn: Literal['auto', 'on', 'off'] = 'auto'
-    threads: int = Field(4, ge=1, le=64, json_schema_extra=ui(step=1))
-    suppress_nst: bool = True
-    extra_args: Optional[str] = None
+    server_path: Optional[str] = Field(None, json_schema_extra=ui(path='file'),
+        description=(
+            'Path to the whisper.cpp whisper-server executable (whisper-server.exe on Windows). '
+            'Started by the app on 127.0.0.1 with a random free port, kept running with the model '
+            'loaded, and stopped when the app exits.'))
+    model_path: Optional[str] = Field(None, json_schema_extra=ui(path='file'),
+        description=(
+            'Path to the ggml model file, e.g. ggml-breeze-turbo-r32-q8_0.bin.'))
+    vad_model_path: Optional[str] = Field(None, json_schema_extra=ui(path='file'),
+        description=(
+            'Path to the ggml Silero VAD model (ggml-silero-v6.2.0.bin). VAD runs only when this '
+            "is set AND local.vad_filter is true, with faster-whisper's VAD parameters (min speech"
+            ' 0 ms, min silence 2000 ms, padding 400 ms).'))
+    use_gpu: bool = Field(
+        True, description=(
+            'Run on the GPU backend the server was built with (CUDA, Vulkan, Metal). Off passes '
+            '-ng and runs on the CPU.'))
+    flash_attn: Literal['auto', 'on', 'off'] = Field(
+        'auto', description=(
+            "Flash attention in whisper-server. 'auto' turns it off on Intel GPUs (on Iris Xe it "
+            'is linked to vk::DeviceLostError crashes and is slower) and leaves the server default'
+            " (on) elsewhere; 'on' passes -fa, 'off' passes -nfa. Needs a restart of "
+            'whisper-server, which saving the settings does.'))
+    threads: int = Field(4, ge=1, le=64, json_schema_extra=ui(step=1),
+        description=(
+            'CPU threads for whisper-server (-t). With use_gpu on the model runs on the GPU, and '
+            'these threads mainly serve the parts that stay on the CPU: the VAD (whisper.cpp '
+            'v1.9.6 always runs it on the CPU) and the mel-spectrogram preprocessing. With use_gpu'
+            ' off they run the whole model.'))
+    suppress_nst: bool = Field(
+        True, description=(
+            'Suppress non-speech tokens (whisper-cli -sns). Measured on q8_0 with VAD: -0.32 pp '
+            'CER; no effect on f16 or q5_0.'))
+    extra_args: Optional[str] = Field(
+        None, description=(
+            "Extra whisper-server command-line flags, split like a shell command line (e.g. '-nfa'"
+            " to disable flash attention, or '-dev 1' to pick a GPU). Server-start flags only; "
+            'per-request decoding options are set by the app.'))
 
 
 class ModelOptions(Section):
-    use_api: bool = Field(False, json_schema_extra=ui(display_after='common.hotwords'))
+    use_api: bool = Field(False, json_schema_extra=ui(display_after='common.hotwords'),
+        description=(
+            'Toggle to choose whether to use the OpenAI API or a local Whisper model for '
+            'transcription.'))
     common: Common = Common()
     api: Api = Api()
     local: Local = Local()
@@ -168,48 +252,136 @@ class ModelOptions(Section):
 
 
 class RecordingOptions(Section):
-    activation_key: str = Field('ctrl+shift+space', json_schema_extra=ui(list='hotkeys'))
-    input_backend: Literal['auto', 'evdev', 'pynput'] = 'auto'
+    activation_key: str = Field('ctrl+shift+space', json_schema_extra=ui(list='hotkeys'),
+        description=(
+            'The keyboard shortcuts that start (and, depending on the recording mode, stop) a '
+            'recording. Press 錄製 and then the key or key combination; several alternatives may be '
+            "listed, e.g. a foot pedal's F13 and Ctrl+Shift+Space. Stored as keys joined by '+' "
+            "and alternatives separated by ','."))
+    input_backend: Literal['auto', 'evdev', 'pynput'] = Field(
+        'auto', description=(
+            "The input backend to use for detecting key presses. 'auto' will try to use the best "
+            'available backend.'))
     recording_mode: Literal['continuous', 'voice_activity_detection', 'press_to_toggle',
-                            'hold_to_record'] = 'continuous'
-    sound_device: Optional[str] = Field(None, json_schema_extra=ui(options_from='sound_devices'))
-    sample_rate: int = Field(16000, ge=8000, le=48000, json_schema_extra=ui(step=1000, suffix=' Hz'))
-    silence_duration: int = Field(900, ge=100, le=10000, json_schema_extra=ui(step=100, suffix=' ms'))
-    min_duration: int = Field(100, ge=0, le=10000, json_schema_extra=ui(step=50, suffix=' ms'))
+                            'hold_to_record'] = Field(
+        'continuous', description=(
+            'The recording mode to use. Options include continuous (auto-restart recording after '
+            'pause in speech until activation key is pressed again), voice_activity_detection '
+            '(stop recording after pause in speech), press_to_toggle (stop recording when '
+            'activation key is pressed again), hold_to_record (stop recording when activation key '
+            'is released).'))
+    sound_device: Optional[str] = Field(None, json_schema_extra=ui(options_from='sound_devices'),
+        description=(
+            "The microphone to record from. 系統預設 follows the system's default input device. The "
+            "device's name is stored, so it is found again after USB devices are plugged in or out"
+            ' (an old numeric device index is still accepted). A device that is not present when '
+            'recording starts falls back to the system default.'))
+    sample_rate: int = Field(16000, ge=8000, le=48000, json_schema_extra=ui(step=1000, suffix=' Hz'),
+        description=(
+            'The sample rate in Hz to use for recording.'))
+    silence_duration: int = Field(900, ge=100, le=10000, json_schema_extra=ui(step=100, suffix=' ms'),
+        description=(
+            'The duration in milliseconds to wait for silence before stopping the recording.'))
+    min_duration: int = Field(100, ge=0, le=10000, json_schema_extra=ui(step=50, suffix=' ms'),
+        description=(
+            'The minimum duration in milliseconds for a recording to be processed. Recordings '
+            'shorter than this will be discarded.'))
 
 
 class PostProcessing(Section):
     writing_key_press_delay: float = Field(0.005, ge=0.0, le=1.0, json_schema_extra=ui(
-        step=0.001, decimals=3, suffix=' s'))
-    remove_trailing_period: bool = False
-    add_trailing_space: bool = True
-    replacements: Optional[str] = Field(None, json_schema_extra=ui(list='replacements'))
-    collapse_punctuation: bool = False
-    exclamation_to_period: bool = False
-    cjk_latin_spacing: bool = Field(False, json_schema_extra=ui(applies_when=[HAN_LANGUAGES]))
-    remove_capitalization: bool = False
-    input_method: Literal['pynput', 'ydotool', 'dotool', 'clipboard'] = 'pynput'
+        step=0.001, decimals=3, suffix=' s'),
+        description=(
+            'The delay in seconds between each key press when writing the transcribed text.'))
+    remove_trailing_period: bool = Field(
+        False, description=(
+            'Set to true to remove the trailing period from the transcribed text.'))
+    add_trailing_space: bool = Field(
+        True, description=(
+            'Set to true to add a space to the end of the transcribed text.'))
+    replacements: Optional[str] = Field(None, json_schema_extra=ui(list='replacements'),
+        description=(
+            "Deterministic fixes for words the model reliably mis-hears, as 'wrong=>right' pairs "
+            'separated by commas. Use only for forms observed in the log: a rule built from a '
+            'guessed mis-hearing rewrites text that was never wrong. ASCII patterns match whole '
+            "words only and are case-sensitive; a '~' prefix (~cloud code=>Claude Code) makes an "
+            'ASCII pattern case-insensitive and lets each space match zero or more whitespace. The'
+            ' right-hand side is literal. Full spec: docs/replacements-dsl.md.'))
+    collapse_punctuation: bool = Field(
+        False, description=(
+            'Reduce any run of adjacent punctuation marks (，，  ：：  ：！) to one; a mixed run keeps '
+            'its last mark. Ellipses (…… / ...) are untouched. For models that repeat punctuation.'))
+    exclamation_to_period: bool = Field(
+        False, description=(
+            "Replace ！ with 。 (and ! with .). For models that add exclamation marks the speaker's "
+            'tone did not call for; it also removes real ones.'))
+    cjk_latin_spacing: bool = Field(False, json_schema_extra=ui(applies_when=[HAN_LANGUAGES]),
+        description=(
+            'Insert one space where a Han character meets a Latin letter or digit (固定式IP -> 固定式 '
+            'IP, 第3輪 -> 第 3 輪), and remove any space beside full-width punctuation (IP ， -> IP，).'))
+    remove_capitalization: bool = Field(
+        False, description=(
+            'Set to true to convert the transcribed text to lowercase.'))
+    input_method: Literal['pynput', 'ydotool', 'dotool', 'clipboard'] = Field(
+        'pynput', description=(
+            'The method to use for simulating keyboard input.'))
     opencc_keep: Optional[str] = Field(None, json_schema_extra=ui(
-        list='set', applies_when=[OPENCC_LANGUAGES]))
+        list='set', applies_when=[OPENCC_LANGUAGES]),
+        description=(
+            "Comma-separated words OpenCC must leave alone, written in Traditional, e.g. '文件, 參數' "
+            '(s2twp turns them into 檔案 and 引數). Both the word and its Simplified form are '
+            'shielded, so it works whichever script Whisper emits.'))
     opencc_config: Literal['off', 's2twp', 's2tw', 'tw2sp', 'tw2s'] = Field(
-        'off', json_schema_extra=ui(applies_when=[OPENCC_LANGUAGES]))
+        'off', json_schema_extra=ui(applies_when=[OPENCC_LANGUAGES]),
+        description=(
+            "Convert the transcription between Chinese variants using OpenCC. Use 's2twp' for "
+            "Traditional Chinese with Taiwanese vocabulary, 's2tw' to convert characters only, or "
+            "'off' to disable."))
 
 
 class Misc(Section):
-    print_to_terminal: bool = True
-    hide_status_window: bool = False
-    recording_indicator: bool = False
-    noise_on_completion: bool = False
-    save_recordings: int = Field(0, ge=0, le=2147483647, json_schema_extra=ui(step=1))
+    print_to_terminal: bool = Field(
+        True, description=(
+            'Set to true to print the script status and transcribed text to the terminal.'))
+    hide_status_window: bool = Field(
+        False, description=(
+            'Set to true to hide the status window during operation.'))
+    recording_indicator: bool = Field(
+        False, description=(
+            'Show a small REC badge at the top centre of the screen while recording. It ignores '
+            'all input, so it never takes focus, even under focus-follows-mouse.'))
+    noise_on_completion: bool = Field(
+        False, description=(
+            'Set to true to play a noise after the transcription has been typed out.'))
+    save_recordings: int = Field(0, ge=0, le=2147483647, json_schema_extra=ui(step=1),
+        description=(
+            'Keep the last N recordings as timestamped WAV files under recordings/, with the '
+            'transcription time and text in recordings/index.tsv, so a slow or wrong transcription'
+            ' can be replayed. 0 disables it.'))
 
 
 class CorrectionPopup(Section):
-    hotkey: str = Field('win+q', json_schema_extra=ui(hotkey='windows'))
+    hotkey: str = Field('win+q', json_schema_extra=ui(hotkey='windows'),
+        description=(
+            'Windows only: global hotkey that opens or closes the correction popup. Press 錄製 and '
+            'then the combination, e.g. Win+Q or Ctrl+Alt+Q (modifiers Ctrl/Alt/Shift/Win plus one'
+            ' letter, digit or F1-F24). If it cannot be registered (Explorer owns Win+Q until '
+            'DisabledHotkeys contains Q), Ctrl+Alt+Q is used instead and a tray notification says '
+            'so; the tray action 「啟用 Win+Q」 frees Win+Q. On Linux the window manager binds '
+            'bin/whisper-correct instead.'))
 
 
 class Updates(Section):
-    auto_check: bool = True
-    channel: Literal['stable', 'beta'] = 'stable'
+    auto_check: bool = Field(
+        True, description=(
+            'Windows MSI build only: check for a new version shortly after start and every 24 '
+            'hours. A new version is only announced (tray notification and the menu item 「更新到 '
+            'X.Y.Z…」); nothing is downloaded until you click it and confirm. The tray item 「檢查更新」 '
+            'checks on demand either way.'))
+    channel: Literal['stable', 'beta'] = Field(
+        'stable', description=(
+            '穩定版只會收到正式版本；測試版也會收到 -rc.N 版本（例如 0.2.0-rc.1，之後仍會收到正式的 0.2.0）。stable = 穩定版，beta = 測試版；僅'
+            ' Windows MSI 版的更新程式使用，儲存設定後（程式會重新啟動）生效。'))
 
 
 class Config(Section):
