@@ -78,6 +78,17 @@ value — translating them is i18n, deferred by the user.
   derived from `BASE_FONT_PT` and the input padding, not as a magic pixel number. Rows whose widget
   is naturally taller (textarea, list editor) grow beyond the minimum; the minimum never caps them.
 
+## Settings that only apply under a condition
+
+- When a setting has no effect in the current configuration (e.g. OpenCC needs Language `zh`/`yue`;
+  CJK spacing needs a Han-writing language `zh`/`yue`/`ja`; local-model options while Use api is on),
+  **disable it (greyed) and say why in its tooltip** — do not silently leave it active.
+- Prefer disabling over hiding for options of the same feature, so users see they exist; hide only
+  whole sections that belong to another mode (as the API vs local sections already do).
+- Never clear the stored value when disabling; re-enabling restores it.
+- Update live when the controlling setting changes in the same window (no save/restart needed).
+- When the condition is unknowable in advance (Language = auto-detect), keep the setting enabled.
+
 ## Help text
 
 - **No "?" / info buttons and no modal help dialogs.** Show the schema `description` as a tooltip
