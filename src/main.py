@@ -271,12 +271,16 @@ class WhisperWriterApp(QObject):
             return
         print(f'DisabledHotkeys is now {value!r} ({"changed" if changed else "already contained Q"}).')
         reply = QMessageBox.question(
-            None, '啟用 Win+Q', '需要重新啟動檔案總管才會生效，要現在重新啟動嗎？',
+            None, '啟用 Win+Q',
+            '設定已寫入，還需要重新載入「檔案總管」（Windows 的桌面和工作列）才會生效。\n\n'
+            '這不是重新開機：工作列和桌面圖示會消失一兩秒再出現，螢幕可能閃一下。'
+            '其他程式不受影響，只有已開啟的「檔案總管」資料夾視窗會被關閉。\n\n'
+            '要現在重新載入嗎？',
             QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
         if reply != QMessageBox.Yes:
             QMessageBox.information(
                 None, '啟用 Win+Q',
-                '設定已寫入。下次重新啟動檔案總管（或登出再登入）之後，重新啟動 WhisperWriter 就會使用 Win+Q。')
+                '設定已寫入。下次登出再登入（或重新開機）之後，Win+Q 就會開啟 WhisperWriter 的修正視窗。')
             return
         try:
             restart_explorer()

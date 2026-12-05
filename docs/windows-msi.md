@@ -43,7 +43,7 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 ## 修正視窗的快捷鍵（Windows）
 
 - 設定鍵 `correction_popup.hotkey`，預設 `win+q`。註冊失敗（Windows 搜尋佔著 Win+Q 是常態）就自動改用 **Ctrl+Alt+Q**，並用系統匣通知說出目前的快捷鍵。邏輯是 `src/win_hotkey.py` 的 `choose_hotkey()`。
-- 系統匣選單「**啟用 Win+Q**」：說明 Windows 搜尋會改用 Win+S → 把 `Q` **合併**進 `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` 的 `DisabledHotkeys`（REG_SZ；原有字母保留；值不是字串時拒絕改動）→ 問「需要重新啟動檔案總管才會生效，要現在重新啟動嗎？」→ 同意就 `taskkill explorer.exe` 再啟動，3 秒後重新註冊 Win+Q。不需要系統管理員權限；MSI 本身不碰登錄檔。
+- 系統匣選單「**啟用 Win+Q**」：說明 Windows 搜尋會改用 Win+S → 把 `Q` **合併**進 `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` 的 `DisabledHotkeys`（REG_SZ；原有字母保留；值不是字串時拒絕改動）→ 問要不要重新載入檔案總管（對話框明講「不是重新開機」、工作列和桌面圖示會消失一兩秒、只有檔案總管資料夾視窗會被關閉）→ 同意就 `taskkill explorer.exe` 再啟動，3 秒後重新註冊 Win+Q。不需要系統管理員權限；MSI 本身不碰登錄檔。
 
 ## whisper-server 跟著 app 一起結束
 

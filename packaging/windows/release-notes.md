@@ -2,6 +2,10 @@
 
 > 這是**未簽章的測試版**，也**還沒有在實際的 AMD 或 Intel 顯示晶片上測試過**（CI 只驗證了 CPU 路徑）。遇到問題請從系統匣選單選「**開啟記錄資料夾**」，把裡面的檔案（`%APPDATA%\WhisperWriter\logs`）傳回來。
 
+## 0.1.5 更新內容
+
+- 「啟用 Win+Q」的說明改寫得更清楚：需要的是重新載入「檔案總管」（Windows 的桌面和工作列），**不是重新開機**；工作列和桌面圖示會消失一兩秒再出現，螢幕可能閃一下，其他程式不受影響，只有已開啟的檔案總管資料夾視窗會被關閉。
+
 ## 0.1.4 更新內容
 
 - 移除 Intel 顯示卡使用 q8_0 時建議改用 f16 的提醒；兩種模型在 Iris Xe 上都已確認可用。（0.1.2 的提醒依據的是 whisper.cpp 的舊問題 #3047，該問題在我們使用的版本之前就已修正；q8_0 已於 2026-12-03 在真的 Iris Xe 筆電上確認轉寫正確。）
@@ -66,7 +70,7 @@
 
 - **聽寫：右邊的 Ctrl 鍵**。按一下開始錄音，說完再按一下，轉寫結果會貼進目前的視窗（透過剪貼簿貼上）。
 - **修正視窗：Win+Q**。Windows 預設把 Win+Q 給「搜尋」用，所以多數電腦第一次啟動時會自動改用 **Ctrl+Alt+Q**，並跳出通知告訴你目前用的是哪一組。
-- **想改回 Win+Q**：系統匣選單 →「**啟用 Win+Q**」。它會在登錄檔 `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` 的 `DisabledHotkeys` 加入 `Q`（保留原本已有的字母，不需要系統管理員權限），詢問「需要重新啟動檔案總管才會生效，要現在重新啟動嗎？」，同意後重新啟動檔案總管並改用 Win+Q。之後 **Windows 搜尋請改用 Win+S**。
+- **想改回 Win+Q**：系統匣選單 →「**啟用 Win+Q**」。它會在登錄檔 `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` 的 `DisabledHotkeys` 加入 `Q`（保留原本已有的字母，不需要系統管理員權限），再詢問要不要重新載入「檔案總管」（Windows 的桌面和工作列；不是重新開機，桌面會閃一下），同意後重新載入並改用 Win+Q。之後 **Windows 搜尋請改用 Win+S**。
 - 快捷鍵可以在設定檔改：聽寫鍵是 `recording_options.activation_key`，修正視窗是 `correction_popup.hotkey`。
 
 ## 設定、熱詞與自動替換
