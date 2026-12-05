@@ -290,3 +290,9 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - red: characterization; PASSED, because D2's implementation already tagged a conflict with `all(applicability …)` (I wrote that line in D2 — more than D2's test demanded; recorded here rather than hidden). Mutation check: treating every finding as applicable gives `AssertionError: Lists differ: [('recording_options.activation_key', '和修正…')] != []`.
 - green: `Ran 627 tests in 62.078s / OK`
 - REFACTOR: skipped, no code changed.
+
+## E1 — switching use_api flips applicability of API/local sections without touching values
+- test: `E1SwitchUseApi.test_use_api_flips_api_and_local_applicability_and_touches_no_value` (through `set_config_value`; the only changed leaf must be use_api)
+- red: characterization; PASSED (C4 + the facade). My first draft probed `local.model_path`, which the sample's whispercpp backend hides either way — a probe that could not flip; changed to `local.vad_filter` before recording this. Mutation check: a switch that also clears api.model gives `AssertionError: Items in the first set but not the second:`.
+- green: `Ran 628 tests in 59.702s / OK`
+- REFACTOR: skipped; the switching helper is shared with E2 (`ModeSwitchCase`).

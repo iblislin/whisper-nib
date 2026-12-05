@@ -772,6 +772,37 @@ class D3ConflictNotApplicable(unittest.TestCase):
             self.assertEqual(sorted(p for p, _ in cm.problems(on)), sorted(clash))
 
 
+class ModeSwitchCase(FacadeCase):
+    def switch(self, keys, value, sections):
+        """Flip one mode setting through the facade; return applicability before/after per
+        section and whether any value other than the mode setting changed."""
+        import copy
+        from config_models import applicability
+        cm = self.load(SAMPLE_USER_CONFIG)
+        # a setting of each section with no condition of its own besides the section's
+        names = {'api': 'model', 'local': 'vad_filter', 'whispercpp': 'model_path'}
+        probe = {s: ('model_options', s, names[s]) for s in sections}
+        before = {s: applicability(k, cm.config).applies for s, k in probe.items()}
+        values_before = copy.deepcopy(cm.config)
+        cm.set_config_value(value, *keys)
+        after = {s: applicability(k, cm.config).applies for s, k in probe.items()}
+        changed = {p for p, v in flatten(cm.config).items()
+                   if flatten(values_before).get(p) != v}
+        return before, after, changed
+
+
+class E1SwitchUseApi(ModeSwitchCase):
+    def test_use_api_flips_api_and_local_applicability_and_touches_no_value(self):
+        before, after, changed = self.switch(('model_options', 'use_api'), True, ('api', 'local'))
+        # SAMPLE_USER_CONFIG: use_api off, backend whispercpp
+        self.assertEqual(before, {'api': False, 'local': True})
+        self.assertEqual(after, {'api': True, 'local': False})
+        self.assertEqual(changed, {'model_options.use_api'})
+        before, after, changed = self.switch(('model_options', 'use_api'), True, ('whispercpp',))
+        self.assertEqual((before, after), ({'whispercpp': True}, {'whispercpp': False}))
+        self.assertEqual(changed, {'model_options.use_api'})
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))
