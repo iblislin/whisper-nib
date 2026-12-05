@@ -93,6 +93,37 @@ class Applied(unittest.TestCase):
         self.assertEqual(popup.list.font().pointSize(), theme.BASE_FONT_PT)
         self.assertEqual(popup.edit.font().pointSize(), theme.BASE_FONT_PT)
 
+    def test_tray_menu_uses_the_base_font_or_larger(self):
+        # Windows draws a QMenu in its own 9 pt menu font unless the stylesheet says
+        # otherwise; the tray icon's menu is the app's own QMenu, built by main.py.
+        import main
+        from PySide6.QtGui import QFont
+        # What Windows does: a class font for QMenu, set by the platform theme, 9 pt.
+        APP.setFont(QFont(APP.font().family(), 9), 'QMenu')
+        self.addCleanup(lambda: APP.setFont(APP.font(), 'QMenu'))
+        host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
+        main.QObject.__init__(host)
+        host.app = APP
+        host.settings_window = mock.MagicMock()
+        with mock.patch.object(main.QSystemTrayIcon, 'show'):
+            host.create_tray_icon()
+        self.addCleanup(host.tray_icon.hide)
+        menu = host.tray_icon.contextMenu()
+        self.assertGreater(len(menu.actions()), 3)
+        menu.ensurePolished()
+        self.assertGreaterEqual(menu.font().pixelSize(), self.base_px)
+        self.assertGreaterEqual(menu.fontInfo().pixelSize(), self.base_px)
+        # the stylesheet states it for QMenu itself, so a platform menu font cannot win
+        self.assertRegex(theme.build_stylesheet(self.base_px),
+                         rf'QMenu \{{[^}}]*font-size: {self.base_px}px')
+        self.assertEqual(theme.MENU_FONT_PT, theme.BASE_FONT_PT)
+
+    def test_menu_items_use_the_semantic_dropdown_item_look(self):
+        sheet = theme.build_stylesheet(self.base_px)
+        self.assertIn(f'QMenu::item:selected {{\n    background: {theme.ITEM_HOVER};', sheet)
+        pad = ' '.join(f'{theme._px(v, self.base_px)}px' for v in theme.DROPDOWN_ITEM_PADDING_REM)
+        self.assertIn(f'QMenu::item {{\n    background: transparent;\n    padding: {pad};', sheet)
+
     def test_save_is_primary_and_combos_use_a_styled_delegate(self):
         w = sw.SettingsWindow()
         self.addCleanup(w.deleteLater)

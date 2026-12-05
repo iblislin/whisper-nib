@@ -71,6 +71,7 @@ FOCUS_DROPDOWN = '#96C8DA'
 PLACEHOLDER_RGBA = (191, 191, 191, round(0.87 * 255))   # rgba(191, 191, 191, 0.87)
 ITEM_HOVER = 'rgba(0, 0, 0, 0.05)'
 DROPDOWN_ITEM_DIVIDER = '#FAFAFA'   # .ui.selection.dropdown .menu > .item border-top
+MENU_DIVIDER = 'rgba(34, 36, 38, 0.15)'   # .ui.dropdown .menu > .divider
 RADIUS_PX = 4                    # 0.28571429rem
 CHECKBOX_RADIUS_PX = 3           # 0.21428571rem
 CHECKBOX_BOX_PX = 17             # at 1rem = 14 px; scaled with the base font below
@@ -83,6 +84,10 @@ DROPDOWN_MIN_WIDTH_EM = 14
 DROPDOWN_ITEM_PADDING_REM = (0.78571429, 1.14285714)
 TAB_PADDING_EM = (0.92857143, 1.42857143)
 CHECKBOX_LABEL_GAP_EM = 1.85714 - 17 / 14   # padding-left minus the box itself
+# The tray menu's font is the base font (13 pt): Windows would otherwise draw menus in its
+# own 9 pt menu font, which the user found too small (2026-12-05). The item padding is the
+# dropdown menu item's (DROPDOWN_ITEM_PADDING_REM), the hover colour ITEM_HOVER.
+MENU_FONT_PT = BASE_FONT_PT
 
 CHECKMARK_IMAGE = 'theme-checkmark.png'     # drawn by tools/make_theme_icons.py
 CARET_IMAGE = 'theme-caret-down.png'
@@ -138,6 +143,7 @@ def build_stylesheet(base_px):
     check = asset_url(CHECKMARK_IMAGE)
     caret = asset_url(CARET_IMAGE)
     edge = BUTTON_EDGE_PX
+    menu_font_px = max(base_px, round(base_px * MENU_FONT_PT / BASE_FONT_PT))
     return f"""
 /* --- button.css: .ui.button ------------------------------------------------------- */
 QPushButton {{
@@ -253,6 +259,29 @@ QComboBox QAbstractItemView::item {{
 QComboBox QAbstractItemView::item:hover, QComboBox QAbstractItemView::item:selected {{
     background: {ITEM_HOVER};
     color: {TEXT_STRONG};
+}}
+
+/* --- dropdown.css: .ui.dropdown .menu, for QMenu (the tray icon's context menu) -------- */
+QMenu {{
+    background: {PAGE_BACKGROUND};
+    color: {TEXT};
+    border: 1px solid {BORDER_HOVER};
+    font-size: {menu_font_px}px;
+    padding: 2px 0px;
+}}
+QMenu::item {{
+    background: transparent;
+    padding: {pad(DROPDOWN_ITEM_PADDING_REM)};
+}}
+QMenu::item:selected {{
+    background: {ITEM_HOVER};
+    color: {TEXT_STRONG};
+}}
+QMenu::item:disabled {{ color: {DISABLED_TEXT}; }}
+QMenu::separator {{
+    height: 1px;
+    background: {MENU_DIVIDER};
+    margin: 2px 0px;
 }}
 
 /* --- checkbox.css: .ui.checkbox ------------------------------------------------------ */
