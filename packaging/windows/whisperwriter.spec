@@ -35,6 +35,8 @@ datas = [
     (os.path.join(ASSETS, '*.png'), 'assets'),
     (os.path.join(ASSETS, 'beep.wav'), 'assets'),
     (os.path.join(ASSETS, 'ww-logo.ico'), 'assets'),
+    # microphone.png / pencil.png are rendered from Phosphor Icons (MIT): ship its notice.
+    (os.path.join(ASSETS, 'phosphor', 'LICENSE'), os.path.join('assets', 'phosphor')),
 ]
 if update_token:
     datas.append((update_token, '.'))
