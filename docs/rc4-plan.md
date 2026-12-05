@@ -61,6 +61,11 @@ conversation; each item below states the decided behaviour.
   window/tray load the SVG where possible (HiDPI rule); PNG/ICO are generated artifacts.
 - Recording indicator: Fomantic label look + Phosphor `record` (red, gentle pulse) "Recording",
   `circle-notch` spinning "Transcribing", `warning-circle` "Error"; theme tokens only.
+  **Amended by the user 2026-12-05 (follow-up to track C):** colours only from the Fomantic
+  palette (red `#db2828`, grey `#767676`, blue `#2185d0` — the current `#d32f2f` etc. are not
+  Fomantic colours); border radius = Fomantic `@absoluteBorderRadius` 4 px (scaled); Recording
+  keeps a plain red dot (drawn, not a glyph); **Transcribing shows our new logo** (logo-small at
+  label size) instead of the spinner.
 
 ### Wave 2 — settings and config (after A)
 
@@ -114,6 +119,16 @@ CI notices step)
 `lrelease` → `.qm`, `qtbase_zh_TW.qm`); `%n` plurals; `ui_language` (auto / zh_TW / en); detection
 via `QLocale.system().uiLanguages()`, any `zh-Hant-*` → zh_TW, Simplified → English; tests: no
 unfinished `.ts` entries, no untranslated literals; MSI bundles `.qm`.
+
+## Queued for rc.5 (decide after rc.4 is tested)
+
+- **Correction window discoverability** (colleagues' feedback via the user, 2026-12-05: Win+Q's
+  popup is easy to miss). Embed the correction view in the merged main window (its own section /
+  tab, e.g. 「修正最近的口述」) and add a button there that opens the floating popup; Win+Q keeps
+  opening the floating popup. Both are the SAME component (extract a `CorrectionPanel` from
+  `correction_popup.py`; the popup becomes a thin frameless host) over one shared history/label
+  state, so an edit or label in one shows in the other at once. Still 0.2.0 (not yet released) →
+  rc.5 rather than a patch release.
 
 ## Release
 
