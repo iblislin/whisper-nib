@@ -41,6 +41,15 @@ Apply these as **rules in code** (driven by the schema type and option count), n
 individual fields, so new settings pick them up automatically. Option labels show the raw stored
 value — translating them is i18n, deferred by the user.
 
+## Rows of label + value (forms, tables, lists)
+
+- When several rows sit together and the label is far from its value (e.g. the settings tabs:
+  label on the left, input on the right), **highlight the whole row on hover** so the eye can
+  follow it across — Semantic UI's *selectable* table row: background `rgba(0,0,0,.05)` on hover
+  (take the exact value from `table.css`, add it as a token). The whole row (label + input + help
+  area) is one hover target; hovering never changes layout or focus.
+- Lists and tables of records (e.g. the correction popup's history) follow the same rule.
+
 ## Help text
 
 - **No "?" / info buttons and no modal help dialogs.** Show the schema `description` as a tooltip
