@@ -35,9 +35,34 @@ def ui(**meta):
       secret         password echo
       format         'url': validated as an http(s) URL
       display_after  show this setting right after another of the same tab ("sub.key")
+      applies_when   [when(...), ...]: the conditions under which the setting has an effect
+                     (rc.3's enabled_when); see when() and applicability()
     Fixed options are not metadata: they are the field's Literal type.
     """
     return meta
+
+
+def when(setting, values, reason='', hide=False):
+    """One applicability condition: the field applies only while `setting` is one of `values`.
+
+    `reason` (zh-TW) is shown in the tooltip of a greyed-out field. `hide` marks a condition
+    that belongs to another mode (api vs local, the local backend): the settings window hides
+    such a field instead of greying it out (ui-design.md: hide only whole sections of another
+    mode). A field lists its conditions as `applies_when=[...]`; all must hold.
+    """
+    condition = {'setting': setting, 'in': list(values), 'reason': reason}
+    if hide:
+        condition['hide'] = True
+    return condition
+
+
+# Language = auto-detect (None) keeps these enabled: the condition is unknowable in advance.
+OPENCC_LANGUAGES = when(
+    'model_options.common.language', ['zh', 'yue', None],
+    'OpenCC 繁簡轉換只對中文有作用：Language 為中文（zh）、粵語（yue）或自動偵測時才會套用。')
+HAN_LANGUAGES = when(
+    'model_options.common.language', ['zh', 'yue', 'ja', None],
+    '只對漢字有作用：Language 為中文（zh）、粵語（yue）、日本語（ja）或自動偵測時才會套用。')
 
 
 class Section(BaseModel):
@@ -161,11 +186,13 @@ class PostProcessing(Section):
     replacements: Optional[str] = Field(None, json_schema_extra=ui(list='replacements'))
     collapse_punctuation: bool = False
     exclamation_to_period: bool = False
-    cjk_latin_spacing: bool = False
+    cjk_latin_spacing: bool = Field(False, json_schema_extra=ui(applies_when=[HAN_LANGUAGES]))
     remove_capitalization: bool = False
     input_method: Literal['pynput', 'ydotool', 'dotool', 'clipboard'] = 'pynput'
-    opencc_keep: Optional[str] = Field(None, json_schema_extra=ui(list='set'))
-    opencc_config: Literal['off', 's2twp', 's2tw', 'tw2sp', 'tw2s'] = 'off'
+    opencc_keep: Optional[str] = Field(None, json_schema_extra=ui(
+        list='set', applies_when=[OPENCC_LANGUAGES]))
+    opencc_config: Literal['off', 's2twp', 's2tw', 'tw2sp', 'tw2s'] = Field(
+        'off', json_schema_extra=ui(applies_when=[OPENCC_LANGUAGES]))
 
 
 class Misc(Section):

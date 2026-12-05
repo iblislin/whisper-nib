@@ -82,5 +82,15 @@ class K2TypesAndMetadata(unittest.TestCase):
         self.assertEqual(got, expected)
 
 
+class K3EnabledWhenBecomesAppliesWhen(unittest.TestCase):
+    def test_every_enabled_when_is_an_applies_when_condition(self):
+        reference = {p: e['enabled_when'] for p, e in rc3_entries().items() if 'enabled_when' in e}
+        # Control (hand count): cjk_latin_spacing, opencc_keep, opencc_config.
+        self.assertEqual(len(reference), 3)
+        generated = generated_entries()
+        for path, condition in reference.items():
+            self.assertIn(condition, generated[path].get('applies_when', []), path)
+
+
 if __name__ == '__main__':
     unittest.main()

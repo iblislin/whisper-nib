@@ -16,3 +16,9 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - red: `ImportError: cannot import name 'ui_schema' from 'config_models'` (predicted)
 - green: `Ran 580 tests in 63.801s / OK`
 - REFACTOR: the test's two schema walks merged into one `entries()` helper; suite of this file re-run `OK`.
+
+## K3 — enabled_when is represented as applies_when with the same condition
+- test: `K3EnabledWhenBecomesAppliesWhen.test_every_enabled_when_is_an_applies_when_condition` (control: exactly 3 YAML entries carry enabled_when)
+- red: `AssertionError: {'setting': 'model_options.common.language', 'in': ['zh', 'yue', 'ja', None], …} not found in [] : post_processing.cjk_latin_spacing` (predicted)
+- green: `Ran 581 tests in 59.009s / OK`
+- REFACTOR: `ui()` docstring documents `applies_when`; the two shared conditions are module constants (`OPENCC_LANGUAGES`, `HAN_LANGUAGES`) rather than copies.
