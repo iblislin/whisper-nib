@@ -28,3 +28,10 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - red: `AssertionError: {… 'model_options.common.language': None …} != {… 'Toggle to choose whether to use the Open…` (predicted: no field had a description)
 - green: `Ran 582 tests in 54.513s / OK`. The 50 descriptions were inserted by an AST rewrite reading the YAML (a mechanical transform), so their text is the YAML's byte for byte; the test compares them verbatim.
 - REFACTOR: skipped; `use_attribute_docstrings` would read nicer but needs the source at run time, which the frozen MSI does not ship, so explicit `description=` stays.
+
+## G1 — get_config_value returns the same values as today for every key path
+- test: `G1GetConfigValue.test_every_key_path_returns_the_rc3_value` — expected = rc.3 YAML defaults deep-merged with a sample user config (computed in the test), checked for all 51 leaves (control count) and every section dict.
+- red: characterization test, so it PASSED on the rc.3 ConfigManager by design (`Ran 1 test … OK`). Mutation check instead, proving it can fail: with the schema's `misc.print_to_terminal` default flipped, `AssertionError: Tuples differ: (False, <class 'bool'>) != (True, <class 'bool'>)`.
+- implementation: `ConfigManager.load_config_schema()` now returns `config_models.ui_schema()` and `load_default_config()` returns `Config().model_dump()`; the YAML is no longer read. That broke `test_settings_widgets.ConditionalDisable` (the window read `enabled_when`, which the generated schema does not carry), so the window now reads the greying conditions of `applies_when`.
+- green: `Ran 583 tests in 49.476s / OK`
+- REFACTOR: the BOM/cp950 comment that pointed at the removed YAML loader moved into `load_user_config`; related tests re-run `Ran 41 tests … OK`.

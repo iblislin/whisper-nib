@@ -3,6 +3,7 @@ import yaml
 import os
 
 import app_paths
+import config_models
 
 # A profile is a small YAML file under profiles/ holding only the keys that differ
 # from src/config.yaml, deep-merged on top of it at load. Selected by name through
@@ -86,36 +87,16 @@ class ConfigManager:
 
     @staticmethod
     def load_config_schema(schema_path=None):
-        """Load the configuration schema from a YAML file."""
-        if schema_path is None:
-            base_dir = os.path.dirname(os.path.abspath(__file__))
-            schema_path = os.path.join(base_dir, 'config_schema.yaml')
-            if not os.path.isfile(schema_path):
-                # Frozen build: the schema is a data file at the bundle root.
-                schema_path = os.path.join(app_paths.bundle_dir(), 'config_schema.yaml')
+        """The configuration schema, in the rc.3 YAML's shape, generated from the models.
 
-        # Explicit UTF-8: on zh-TW Windows the default is cp950, which cannot decode
-        # the Chinese text these files carry. 'utf-8-sig' also drops a leading BOM,
-        # which Windows Notepad adds on save (upstream PR #155). PyYAML happens to
-        # strip one too, but that is its implementation detail; this is the intent.
-        with open(schema_path, 'r', encoding='utf-8-sig') as file:
-            schema = yaml.safe_load(file)
-        return schema
+        config_models is the single source of truth; this dict is what the settings window
+        reads (value, type, range, options, UI metadata, description per setting).
+        """
+        return config_models.ui_schema()
 
     def load_default_config(self):
-        """Load default configuration values from the schema."""
-        def extract_value(item):
-            if isinstance(item, dict):
-                if 'value' in item:
-                    return item['value']
-                else:
-                    return {k: extract_value(v) for k, v in item.items()}
-            return item
-
-        config = {}
-        for category, settings in self.schema.items():
-            config[category] = extract_value(settings)
-        return config
+        """The default configuration: every setting at the models' default."""
+        return config_models.Config().model_dump()
 
     def load_user_config(self, config_path=None):
         """Load user configuration and merge with default config."""
@@ -130,7 +111,10 @@ class ConfigManager:
 
         if config_path and os.path.isfile(config_path):
             try:
-                # 'utf-8-sig': tolerate a BOM from a Windows editor — see load_config_schema.
+                # Explicit UTF-8: on zh-TW Windows the default is cp950, which cannot decode
+                # the Chinese text these files carry. 'utf-8-sig' also drops a leading BOM,
+                # which Windows Notepad adds on save (upstream PR #155). PyYAML happens to
+                # strip one too, but that is its implementation detail; this is the intent.
                 with open(config_path, 'r', encoding='utf-8-sig') as file:
                     user_config = yaml.safe_load(file)
                     deep_update(self.config, user_config)

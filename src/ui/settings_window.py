@@ -465,30 +465,32 @@ class SettingsWindow(BaseWindow):
         self.main_layout.addLayout(row)
 
     # conditional enabling ------------------------------------------------------------------
+    @staticmethod
+    def _greying_conditions(setting):
+        """The setting's `applies_when` conditions that grey it out (not the mode ones)."""
+        return [c for c in setting.meta.get('applies_when', []) if not c.get('hide')]
+
     def wire_conditions(self):
-        """`enabled_when`: grey a setting out while the setting it depends on does not hold,
+        """`applies_when`: grey a setting out while a setting it depends on does not hold,
         live, keeping its value (ui-design.md: disable, not hide)."""
         for setting in self.settings.values():
-            condition = setting.meta.get('enabled_when')
-            if not condition:
-                continue
-            controller = self.settings.get(condition['setting'])
-            if controller is None:
-                continue
-            for signal in controller.changed_signals():
-                signal.connect(self.refresh_conditions)
+            for condition in self._greying_conditions(setting):
+                controller = self.settings.get(condition['setting'])
+                if controller is None:
+                    continue
+                for signal in controller.changed_signals():
+                    signal.connect(self.refresh_conditions)
         self.refresh_conditions()
 
     def refresh_conditions(self, *_):
         for setting in self.settings.values():
-            condition = setting.meta.get('enabled_when')
-            if not condition:
+            conditions = self._greying_conditions(setting)
+            if not conditions:
                 continue
-            controller = self.settings.get(condition['setting'])
-            if controller is None:
-                continue
-            enabled = controller.value() in condition.get('in', [])
-            setting.field.set_enabled_with_reason(enabled, condition.get('reason', ''))
+            failing = [c for c in conditions if c['setting'] in self.settings
+                       and self.settings[c['setting']].value() not in c.get('in', [])]
+            setting.field.set_enabled_with_reason(
+                not failing, failing[0].get('reason', '') if failing else '')
         self.refresh_validation()
 
     # validation ----------------------------------------------------------------------------

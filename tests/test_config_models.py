@@ -100,5 +100,98 @@ class K4Descriptions(unittest.TestCase):
         self.assertEqual(got, expected)
 
 
+# A user config with a value of every shape: non-default scalars, a falsy value, a null, a
+# whole section left out (updates) and a key the schema does not know.
+SAMPLE_USER_CONFIG = {
+    'model_options': {
+        'use_api': False,
+        'common': {'language': 'zh', 'temperature': 0.2, 'hotwords': 'Kafka, GitLab'},
+        'local': {'model': 'large-v3-turbo', 'device': 'cuda', 'vad_filter': True,
+                  'backend': 'whispercpp'},
+        'whispercpp': {'use_gpu': False, 'threads': 8, 'flash_attn': 'off'},
+    },
+    'recording_options': {'activation_key': 'f13, ctrl+shift+space', 'sample_rate': 16000,
+                          'sound_device': None, 'recording_mode': 'press_to_toggle'},
+    'post_processing': {'replacements': 'Darker=>Docker, ~cloud code=>Claude Code',
+                        'opencc_config': 's2tw', 'add_trailing_space': False},
+    'misc': {'save_recordings': 3, 'unknown_future_key': 'kept'},
+}
+
+
+def deep_merged(base, overrides):
+    """base deep-updated by overrides, as rc.3's ConfigManager.load_user_config did."""
+    import copy
+    out = copy.deepcopy(base)
+    for key, value in overrides.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = deep_merged(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
+def rc3_defaults():
+    """The default config the rc.3 schema describes, nested: {category: {...: value}}."""
+    tree = {}
+    for path, entry in rc3_entries().items():
+        node = tree
+        *parents, leaf = path.split('.')
+        for key in parents:
+            node = node.setdefault(key, {})
+        node[leaf] = entry['value']
+    return tree
+
+
+class FacadeCase(unittest.TestCase):
+    """Builds a ConfigManager from a COPY of a user config in a temp dir, as the app does."""
+
+    def setUp(self):
+        import tempfile
+        from unittest import mock
+        from utils import ConfigManager
+        self.ConfigManager = ConfigManager
+        self.saved_instance = ConfigManager._instance
+        self.tmp = tempfile.mkdtemp()
+        env = mock.patch.dict(os.environ, {'WHISPERWRITER_PROFILE': ''})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def tearDown(self):
+        import shutil
+        self.ConfigManager._instance = self.saved_instance
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def write(self, data, name='config.yaml'):
+        path = os.path.join(self.tmp, name)
+        with open(path, 'w', encoding='utf-8') as f:
+            if isinstance(data, str):
+                f.write(data)
+            else:
+                yaml.safe_dump(data, f, allow_unicode=True)
+        return path
+
+    def load(self, data):
+        cm = self.ConfigManager()
+        cm.schema = cm.load_config_schema()
+        cm.config = cm.load_default_config()
+        self.ConfigManager._instance = cm
+        cm.load_user_config(self.write(data) if not isinstance(data, type(None)) else None)
+        return cm
+
+
+class G1GetConfigValue(FacadeCase):
+    def test_every_key_path_returns_the_rc3_value(self):
+        expected = deep_merged(rc3_defaults(), SAMPLE_USER_CONFIG)
+        self.load(SAMPLE_USER_CONFIG)
+        leaves = flatten(expected)
+        self.assertEqual(len(leaves), 51)   # control: 50 settings + the unknown key
+        for path, value in leaves.items():
+            got = self.ConfigManager.get_config_value(*path.split('.'))
+            self.assertEqual((got, type(got)), (value, type(value)), path)
+        for category, section in expected.items():
+            self.assertEqual(self.ConfigManager.get_config_value(category), section, category)
+        self.assertIsNone(self.ConfigManager.get_config_value('misc', 'no_such_key'))
+
+
 if __name__ == '__main__':
     unittest.main()
