@@ -3,8 +3,13 @@
 #
 # - workflow_dispatch: a test build. Builds and smoke-tests the q8_0 MSI; the f16 MSI only
 #   with build_f16. Nothing is published.
-# - tag win-vX.Y.Z: builds both MSIs, tests them, and publishes them to a prerelease
-#   (q8_0 first, then f16), with a source zip of the tagged commit and SHA256SUMS.txt.
+# - tag win-vX.Y.Z (or win-vX.Y.Z-rc.N): builds both MSIs, tests them, and publishes them to
+#   a prerelease (q8_0 first, then f16), with a source zip of the tagged commit and
+#   SHA256SUMS.txt. Only the beta update channel sees an -rc release.
+#
+# Versions: the full string (0.2.0-rc.1) goes into build-info.json and the asset names; the
+# MSI ProductVersion must be numeric, so an rc build gets X.Y.Z. MajorUpgrade
+# AllowSameVersionUpgrades lets rc.1 -> rc.2 -> final replace each other in place.
 #
 # Windows minutes count twice on this private repo: whisper.cpp is cached by tag, Vulkan
 # SDK version and build script, and nothing is uploaded as a workflow artifact except
@@ -23,7 +28,7 @@ on:
         type: boolean
         default: false
       version:
-        description: MSI version (x.y.z); empty = 0.0.<run number>
+        description: Version (x.y.z or x.y.z-rc.N); empty = 0.0.<run number>
         type: string
         default: ''
   push:
@@ -81,15 +86,18 @@ jobs:
             if (-not $version) { $version = "0.0.$env:RUN_NUMBER" }
             $release = 'false'; $f16 = "$env:IN_F16"; $swrast = "$env:IN_SWRAST"
           }
-          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "version '$version' is not x.y.z" }
+          if ($version -notmatch '^\d+\.\d+\.\d+(-rc\.\d+)?$') { throw "version '$version' is not x.y.z or x.y.z-rc.N" }
+          # MSI ProductVersion is numeric: X.Y.Z for a release candidate too
+          $msiVersion = $version -replace '-rc\.\d+$', ''
           "version=$version" >> $env:GITHUB_OUTPUT
+          "msi_version=$msiVersion" >> $env:GITHUB_OUTPUT
           "release=$release" >> $env:GITHUB_OUTPUT
           "f16=$f16" >> $env:GITHUB_OUTPUT
           "swrast=$swrast" >> $env:GITHUB_OUTPUT
           "commit=$(git rev-parse HEAD)" >> $env:GITHUB_OUTPUT
           $token = if ($env:HAS_UPDATE_TOKEN -eq 'true') { 'present' } else { 'absent' }
           "update_token=$token" >> $env:GITHUB_OUTPUT
-          Write-Host "version $version, release $release, f16 $f16, swrast $swrast, update token $token"
+          Write-Host "version $version (msi $msiVersion), release $release, f16 $f16, swrast $swrast, update token $token"
           New-Item -ItemType Directory -Force logs, build, out | Out-Null
 
       # ---- whisper.cpp (cached) -------------------------------------------------------------
@@ -238,12 +246,13 @@ jobs:
       - name: Build the q8_0 MSI
         env:
           VERSION: ${{ steps.v.outputs.version }}
+          MSI_VERSION: ${{ steps.v.outputs.msi_version }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $msi = "out/WhisperWriter-zhTW-$env:VERSION-q8_0.msi"
           $icon = (Resolve-Path assets/ww-logo.ico).Path
           $app = (Resolve-Path build/stage).Path
-          wix build packaging/windows/WhisperWriter.wxs -arch x64 -d Version=$env:VERSION -d Variant=q8_0 `
+          wix build packaging/windows/WhisperWriter.wxs -arch x64 -d Version=$env:MSI_VERSION -d Variant=q8_0 `
             -d "IconPath=$icon" -bindpath "App=$app" -intermediatefolder build/wixobj-q8_0 -o $msi
           python packaging/windows/ci.py check-size $msi
 
@@ -284,6 +293,7 @@ jobs:
         if: steps.v.outputs.f16 == 'true'
         env:
           VERSION: ${{ steps.v.outputs.version }}
+          MSI_VERSION: ${{ steps.v.outputs.msi_version }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           python packaging/windows/ci.py stage --app build/dist/WhisperWriter --whispercpp wcpp-out --models models --variant f16 --out build/stage
@@ -291,7 +301,7 @@ jobs:
           $msi = "out/WhisperWriter-zhTW-$env:VERSION-f16.msi"
           $icon = (Resolve-Path assets/ww-logo.ico).Path
           $app = (Resolve-Path build/stage).Path
-          wix build packaging/windows/WhisperWriter.wxs -arch x64 -d Version=$env:VERSION -d Variant=f16 `
+          wix build packaging/windows/WhisperWriter.wxs -arch x64 -d Version=$env:MSI_VERSION -d Variant=f16 `
             -d "IconPath=$icon" -bindpath "App=$app" -intermediatefolder build/wixobj-f16 -o $msi
           python packaging/windows/ci.py check-size $msi
           Remove-Item -Recurse -Force build/stage, build/wixobj-f16

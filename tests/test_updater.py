@@ -59,6 +59,149 @@ class Versions(unittest.TestCase):
         self.assertEqual(updater.msi_asset_name('0.1.3', 'q8_0'), 'WhisperWriter-zhTW-0.1.3-q8_0.msi')
 
 
+class Channels(unittest.TestCase):
+    """updates.channel: stable | beta, and -rc tags (win-vX.Y.Z-rc.N)."""
+
+    RC_TAGS = ('win-v0.2.0-rc.1', 'win-v0.2.0-rc.0', 'win-v10.20.30-rc.12')
+
+    def test_the_released_stable_regex_is_unchanged_and_rejects_rc(self):
+        # 0.1.3 / 0.1.4 builds carry exactly this pattern; it is why they ignore rc tags.
+        self.assertEqual(updater.TAG_RE.pattern, r'^win-v(\d+)\.(\d+)\.(\d+)$')
+        for tag in self.RC_TAGS + ('win-v0.2.0-rc', 'win-v0.2.0-rc.', 'win-v0.2.0-beta.1'):
+            self.assertIsNone(updater.TAG_RE.match(tag), tag)
+        self.assertIsNotNone(updater.TAG_RE.match('win-v0.1.4'))
+
+    def test_tag_parsing_matrix(self):
+        self.assertEqual(updater.tag_version('win-v0.2.0-rc.1', 'beta'), (0, 2, 0, 1))
+        self.assertEqual(updater.tag_version('win-v10.20.30-rc.12', 'beta'), (10, 20, 30, 12))
+        self.assertEqual(updater.tag_version('win-v0.2.0-rc.0', 'beta'), (0, 2, 0, 0))
+        self.assertEqual(updater.tag_version('win-v0.2.0', 'beta'), (0, 2, 0))
+        for tag in self.RC_TAGS:
+            self.assertIsNone(updater.tag_version(tag), 'the default channel is stable')
+            self.assertIsNone(updater.tag_version(tag, 'stable'), tag)
+        for tag in ('win-v0.2.0-rc', 'win-v0.2.0-rc.x', 'win-v0.2.0-rc.1.2', 'win-v0.2.0-beta.1',
+                    'win-v0.2.0-rc.1 ', 'win-v0.2-rc.1', 'v0.2.0-rc.1', 'models-r32', '', None):
+            self.assertIsNone(updater.tag_version(tag, 'beta'), tag)
+
+    def test_unknown_channel_is_stable(self):
+        for value in (None, '', 'nightly', 'BETA', True):
+            self.assertEqual(updater.normalize_channel(value), 'stable', value)
+            self.assertIsNone(updater.tag_version('win-v0.2.0-rc.1', value), value)
+        self.assertEqual(updater.normalize_channel('beta'), 'beta')
+
+    def test_installed_version_parsing(self):
+        self.assertEqual(updater.parse_version('0.2.0-rc.1'), (0, 2, 0, 1))
+        self.assertEqual(updater.parse_version('0.1.4'), (0, 1, 4))
+        for text in ('0.2.0-rc', '0.2.0-rc.1-x', 'v0.2.0', '0.2', None, ''):
+            self.assertIsNone(updater.parse_version(text), text)
+        self.assertEqual(updater.version_str((0, 2, 0, 1)), '0.2.0-rc.1')
+        self.assertEqual(updater.version_str((0, 2, 0)), '0.2.0')
+
+    def test_semver_precedence(self):
+        ordered = ['0.1.4', '0.2.0-rc.0', '0.2.0-rc.1', '0.2.0-rc.2', '0.2.0-rc.10', '0.2.0',
+                   '0.2.1-rc.1', '0.2.1', '0.10.0-rc.1', '0.10.0']
+        keys = [updater.version_key(updater.parse_version(v)) for v in ordered]
+        self.assertEqual(keys, sorted(keys), 'the list is in precedence order')
+        self.assertEqual(len(set(keys)), len(keys))
+        # and pairwise, so a sort that happens to agree cannot hide a wrong comparison
+        for i, lo in enumerate(ordered):
+            for hi in ordered[i + 1:]:
+                self.assertLess(updater.version_key(updater.parse_version(lo)),
+                                updater.version_key(updater.parse_version(hi)), f'{lo} < {hi}')
+
+    def rels(self, *versions):
+        return [full_release(v, 100 + 10 * i) for i, v in enumerate(versions)]
+
+    def test_stable_channel_ignores_rc_releases(self):
+        rels = self.rels('0.2.0-rc.2', '0.2.0-rc.1', '0.1.4')
+        self.assertIsNone(updater.pick_update(rels, '0.1.4', 'q8_0'))
+        self.assertIsNone(updater.pick_update(rels, '0.1.4', 'q8_0', 'stable'))
+        self.assertEqual(updater.pick_update(rels, '0.1.3', 'q8_0').version, '0.1.4')
+        self.assertEqual(updater.pick_update(rels, '0.1.3', 'q8_0', 'nonsense').version, '0.1.4',
+                         'an unknown channel behaves as stable')
+
+    def test_beta_picks_the_newest_including_rc(self):
+        rels = self.rels('0.1.4', '0.2.0-rc.1', '0.2.0-rc.2', '0.1.9')
+        up = updater.pick_update(rels, '0.1.4', 'q8_0', 'beta')
+        self.assertEqual(up.version, '0.2.0-rc.2')
+        self.assertEqual(up.tag, 'win-v0.2.0-rc.2')
+        self.assertEqual(up.msi['name'], 'WhisperWriter-zhTW-0.2.0-rc.2-q8_0.msi')
+        self.assertEqual(updater.pick_update(rels, '0.2.0-rc.1', 'q8_0', 'beta').version, '0.2.0-rc.2')
+        self.assertIsNone(updater.pick_update(rels, '0.2.0-rc.2', 'q8_0', 'beta'))
+
+    def test_beta_prefers_the_final_release_over_its_rcs(self):
+        rels = self.rels('0.2.0-rc.3', '0.2.0', '0.2.0-rc.1')
+        self.assertEqual(updater.pick_update(rels, '0.1.4', 'f16', 'beta').version, '0.2.0')
+        self.assertEqual(updater.pick_update(rels, '0.2.0-rc.3', 'f16', 'beta').version, '0.2.0')
+        self.assertIsNone(updater.pick_update(rels, '0.2.0', 'f16', 'beta'))
+
+    def test_beta_rc_is_above_the_previous_stable(self):
+        rels = self.rels('0.2.0-rc.1')
+        self.assertEqual(updater.pick_update(rels, '0.1.4', 'q8_0', 'beta').version, '0.2.0-rc.1')
+        self.assertIsNone(updater.pick_update(rels, '0.2.0', 'q8_0', 'beta'),
+                          'an installed final is never offered its own rc')
+
+    def test_rc_installed_on_stable_gets_the_final_and_nothing_older(self):
+        rels = self.rels('0.2.0', '0.2.0-rc.2', '0.1.4', '0.1.9')
+        up = updater.pick_update(rels, '0.2.0-rc.1', 'q8_0', 'stable')
+        self.assertEqual(up.version, '0.2.0')
+        self.assertEqual(up.msi['name'], 'WhisperWriter-zhTW-0.2.0-q8_0.msi')
+        # before the final exists: nothing (not 0.1.9, not rc.2)
+        self.assertIsNone(updater.pick_update(self.rels('0.2.0-rc.2', '0.1.4', '0.1.9'),
+                                              '0.2.0-rc.1', 'q8_0', 'stable'))
+        # a stable release beyond the rc's own x.y.z is offered too
+        self.assertEqual(updater.pick_update(self.rels('0.2.1', '0.2.0'), '0.2.0-rc.1', 'q8_0').version, '0.2.1')
+
+    def test_rc_asset_is_matched_by_full_version_name_and_variant(self):
+        rels = [full_release('0.2.0-rc.1', 10, variants=('q8_0',))]
+        self.assertEqual(updater.pick_update(rels, '0.1.4', 'q8_0', 'beta').version, '0.2.0-rc.1')
+        self.assertIsNone(updater.pick_update(rels, '0.1.4', 'f16', 'beta'))
+        wrong_name = release('win-v0.2.0-rc.1', asset(1, updater.msi_asset_name('0.2.0', 'q8_0')),
+                             asset(2, 'SHA256SUMS.txt'))
+        self.assertIsNone(updater.pick_update([wrong_name], '0.1.4', 'q8_0', 'beta'))
+
+    def test_drafts_are_skipped_on_beta_too(self):
+        rels = [dict(full_release('0.2.0-rc.1', 10), draft=True), full_release('0.1.4', 20)]
+        self.assertIsNone(updater.pick_update(rels, '0.1.4', 'q8_0', 'beta'))
+
+    def test_updater_check_uses_its_channel(self):
+        rels = self.rels('0.2.0-rc.1', '0.1.4')
+        for channel, tags, chosen in (('stable', ['win-v0.1.4'], None),
+                                      ('beta', ['win-v0.2.0-rc.1', 'win-v0.1.4'], '0.2.0-rc.1')):
+            upd = updater.Updater(SENTINEL, '0.1.4', 'q8_0', log=lambda m: None, channel=channel)
+            upd.list_releases = lambda rels=rels: rels
+            update, seen = upd.check()
+            self.assertEqual(seen, tags, channel)
+            self.assertEqual(update.version if update else None, chosen, channel)
+        self.assertEqual(updater.Updater(SENTINEL, '0.1.4', 'q8_0').channel, 'stable')
+        self.assertEqual(updater.Updater(SENTINEL, '0.1.4', 'q8_0', channel='x').channel, 'stable')
+
+    def test_workflow_and_ci_accept_rc_and_keep_the_msi_version_numeric(self):
+        import re
+        with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
+            workflow = f.read()
+        # the tag trigger already matches rc tags
+        self.assertIn("- 'win-v*'", workflow)
+        check = re.search(r"\$version -notmatch '([^']+)'", workflow).group(1)
+        strip = re.search(r"\$msiVersion = \$version -replace '([^']+)', ''", workflow).group(1)
+        for v in ('0.2.0', '0.2.0-rc.0', '0.2.0-rc.1', '10.0.12-rc.30'):
+            self.assertIsNotNone(re.match(check, v), v)
+        for v in ('v0.2.0', '0.2', '0.2.0-rc', '0.2.0-rc.', '0.2.0-beta.1', '0.2.0-rc.1-x', '0.2.0.1'):
+            self.assertIsNone(re.match(check, v), v)
+        self.assertEqual(re.sub(strip, '', '0.2.0-rc.1'), '0.2.0')
+        self.assertEqual(re.sub(strip, '', '0.2.0-rc.0'), '0.2.0')
+        self.assertEqual(re.sub(strip, '', '0.2.0'), '0.2.0')
+        self.assertEqual(workflow.count('-d Version=$env:MSI_VERSION'), 2)
+        self.assertNotIn('-d Version=$env:VERSION', workflow)
+        # asset names and build-info keep the full version
+        self.assertIn('out/WhisperWriter-zhTW-$env:VERSION-q8_0.msi', workflow)
+        self.assertIn('--version $env:VERSION --commit $env:COMMIT --out build/cfg/build-info.json', workflow)
+        with open(os.path.join(REPO, 'packaging', 'windows', 'WhisperWriter.wxs'), encoding='utf-8') as f:
+            wxs = f.read()
+        self.assertIn('AllowSameVersionUpgrades="yes"', wxs)
+        self.assertIn('Version="$(var.Version)"', wxs)
+
+
 class PickUpdate(unittest.TestCase):
     def test_highest_newer_numeric_not_lexical(self):
         rels = [full_release('0.1.9', 10), full_release('0.1.10', 20), full_release('0.1.2', 30)]
@@ -489,6 +632,16 @@ class CiSteps(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.run_ci('build-info', '--version', 'v0.1.3', '--commit', 'abc', '--out', out)
 
+    def test_build_info_keeps_the_full_rc_version(self):
+        out = os.path.join(self.tmp.name, 'cfg', 'build-info.json')
+        self.run_ci('build-info', '--version', '0.2.0-rc.1', '--commit', 'abc', '--out', out)
+        info = updater.load_build_info(os.path.dirname(out))
+        self.assertEqual(info, {'version': '0.2.0-rc.1', 'commit': 'abc'})
+        self.assertEqual(updater.parse_version(info['version']), (0, 2, 0, 1))
+        for bad in ('0.2.0-rc', '0.2.0-rc.', '0.2.0-beta.1', '0.2.0-rc.1-x', '0.2'):
+            with self.assertRaises(SystemExit, msg=bad):
+                self.run_ci('build-info', '--version', bad, '--commit', 'abc', '--out', out)
+
     def check(self, rep, expect):
         with contextlib.redirect_stdout(io.StringIO()):
             return self.ci.check_update_report(rep, expect)
@@ -674,6 +827,47 @@ class Wiring(unittest.TestCase):
         with open(os.path.join(REPO, 'src', 'config_schema.yaml'), encoding='utf-8') as f:
             schema = yaml.safe_load(f)
         self.assertIs(schema['updates']['auto_check']['value'], True)
+
+    def test_schema_channel_defaults_to_stable(self):
+        import yaml
+        with open(os.path.join(REPO, 'src', 'config_schema.yaml'), encoding='utf-8') as f:
+            channel = yaml.safe_load(f)['updates']['channel']
+        self.assertEqual(channel['value'], 'stable')
+        self.assertEqual(channel['type'], 'str')
+        self.assertEqual(channel['options'], list(updater.CHANNELS))
+        self.assertIn('穩定版只會收到正式版本', channel['description'])
+        self.assertIn('測試版也會收到', channel['description'])
+        self.assertIn('-rc.N', channel['description'])
+
+    def test_settings_window_offers_the_channel_as_a_combobox(self):
+        from PySide6.QtWidgets import QApplication, QComboBox
+        QApplication.instance() or QApplication([])
+        from ui.settings_window import SettingsWindow
+        from utils import ConfigManager
+        ConfigManager.initialize()
+        win = SettingsWindow()
+        combo = win.findChild(QComboBox, 'updates_channel_input')
+        self.assertIsNotNone(combo)
+        self.assertEqual([combo.itemText(i) for i in range(combo.count())], ['stable', 'beta'])
+        self.assertEqual(combo.currentText(), 'stable')
+        win.close()
+
+    def test_main_passes_the_configured_channel(self):
+        import main
+        host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
+        host.notify = host.exit_app = lambda *a: None
+        seen = {}
+
+        def fake_env(channel='stable', **kw):
+            seen['channel'] = channel
+            return None, 'update token absent'
+        for configured in ('beta', 'stable', None):
+            with mock.patch('app_paths.is_frozen', return_value=True), \
+                    mock.patch('updater.from_environment', side_effect=fake_env), \
+                    mock.patch.object(main.ConfigManager, 'get_config_value', return_value=configured), \
+                    mock.patch('update_ui.UpdateController.__init__', return_value=None):
+                host.setup_updater()
+            self.assertEqual(seen['channel'], configured)
 
     def test_spec_bundles_build_info_and_optional_token(self):
         with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'), encoding='utf-8') as f:

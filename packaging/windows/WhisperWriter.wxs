@@ -11,6 +11,9 @@
   - ONE UpgradeCode for every version AND both model variants: a newer version upgrades in
     place, and installing the f16 MSI over the q8_0 one (or back) replaces it, including at
     the same version (AllowSameVersionUpgrades). Never change the UpgradeCode.
+  - Version is numeric X.Y.Z only. A release candidate (0.2.0-rc.1) is built with 0.2.0 (CI
+    passes MSI_VERSION), so rc.1 -> rc.2 -> final are same-version upgrades that replace each
+    other in place; the full string lives in build-info.json and the asset name.
   - The user's config (%APPDATA%\WhisperWriter) is not part of the package, so upgrades
     and uninstall leave it alone.
   - MSI-visible strings are ASCII on purpose: Language 1033 avoids codepage trouble.

@@ -323,8 +323,9 @@ def cmd_smoke_kill(args):
 
 def cmd_build_info(args):
     """build-info.json for the bundle: the version the in-app updater compares against."""
-    if not re.match(r'^\d+\.\d+\.\d+$', args.version):
-        fail(f'version {args.version!r} is not x.y.z')
+    # x.y.z, or x.y.z-rc.N for a release candidate (the MSI itself gets only x.y.z)
+    if not re.match(r'^\d+\.\d+\.\d+(-rc\.\d+)?$', args.version):
+        fail(f'version {args.version!r} is not x.y.z or x.y.z-rc.N')
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, 'w', encoding='utf-8', newline='\n') as f:
         json.dump({'version': args.version, 'commit': args.commit}, f)

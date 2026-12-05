@@ -84,6 +84,7 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 - **token**：fine-grained PAT，只有這個 repo、只有 Contents: read。存在 repo secret `WW_UPDATE_TOKEN`；workflow 的 Freeze 步驟把它寫到 `$RUNNER_TEMP` 底下的 `update-token`，PyInstaller 複製進 `_internal\` 後立刻刪掉，不 echo（GitHub 也會遮蔽）。**拿到 MSI 的人都可以取出這個 token**——這是已接受的代價，所以它只能是唯讀、只限這個 repo，並設到期日。沒有 secret 時（fork、本機建置）bundle 裡沒有這個檔案，app 記錄 `updater: disabled (update token absent)`，系統匣「檢查更新」變灰。
 - **版本**：bundle 沒有其他地方記版本，所以 `ci.py build-info` 由 tag（或 dispatch 的 `version`，預設 `0.0.<run>`）產生 `_internal\build-info.json`。**模型版本**讀安裝目錄的 `models\variant.txt`（`ci.py stage` 寫的）。
 - **檢查**：程式啟動、系統匣圖示出現且模型載入完成後 15 秒，之後每 24 小時；設定 `updates.auto_check: false` 關掉自動檢查，系統匣「**檢查更新**」隨時可以手動檢查。`GET /repos/iblislin/whisper-nib/releases?per_page=20`，只看 `win-vX.Y.Z`（略過 `models-r32`、草稿），取高於目前版本、**同時有已安裝模型版本的 MSI 與 `SHA256SUMS.txt`** 的最高版本（workflow 最後才上傳 `SHA256SUMS.txt`，所以發佈到一半的 release 不會被選中）。
+- **更新頻道（`updates.channel: stable | beta`，預設 `stable`）**：`stable` 只看 `^win-v(\d+)\.(\d+)\.(\d+)$` 的 tag（這條 regex 不能改：已發佈的 0.1.3／0.1.4 就是靠它忽略 `-rc` tag）；`beta` 另外接受 `^win-v(\d+)\.(\d+)\.(\d+)-rc\.(\d+)$`。版本依 semver 優先順序比較：0.1.4 < 0.2.0-rc.0 < 0.2.0-rc.1 < 0.2.0-rc.2 < 0.2.0。已安裝的版本本身可以是 rc（`build-info.json` 的 `0.2.0-rc.1`）；裝了 rc 的 stable 頻道只會被提供對應的正式版（0.2.0）或更新的，不會被提供較舊的版本。設定視窗 Updates 分頁改頻道，儲存後程式重新啟動才生效。
 - **通知**：有新版本時跳一次「有新版本 X.Y.Z 可以更新」，系統匣選單多出「**更新到 X.Y.Z…**」。**按下並確認之前不會下載任何東西。**
 - **更新**：確認視窗（大小、release 頁面連結）→ 檢查磁碟空間（約 MSI 大小 ×2 ＋ 256 MB）→ `GET /releases/assets/{id}`、`Accept: application/octet-stream` 下載 `SHA256SUMS.txt` 與 MSI（進度視窗，可取消；取消或失敗會刪掉 `.part`）→ 核對 SHA-256 → 存到 `%LOCALAPPDATA%\WhisperWriter\updates\`（舊的 MSI 刪掉）→ 啟動 helper → app 正常結束（`cleanup()` 會停掉 whisper-server）。
 - **轉址不帶 token**：GitHub 對 asset 回 302，轉到另一個主機上的簽章網址。實測（2026-12-03，Python 3.12 的 urllib，`tests/test_updater.py` 的 `test_plain_urllib_would_have_leaked_it`）：用 `Request(headers=...)` 加的 `Authorization` **會**被 urllib 帶到另一個主機。所以 `updater.open_url()` 自己處理轉址，`redirect_headers()` 只在目標仍是 `https://api.github.com` 時保留 `Authorization`。
@@ -130,7 +131,7 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 2. 有改 Python 依賴時：改 `packaging/windows/requirements.in`，重跑檔頭的 `uv pip compile` 指令。
 3. 想先試建：Actions → windows-msi → Run workflow（可勾 `build_f16`）。
 4. 確認 repo secret `WW_UPDATE_TOKEN` 存在且沒過期（`gh secret list -R iblislin/whisper-nib`）；沒有的話這版的 MSI 不會有自動更新。
-5. 發佈：`git tag -a win-v0.2.0 -m 'WhisperWriter zh-TW 0.2.0 (Windows)' && git push github win-v0.2.0`。版本號取自 tag，必須是 `x.y.z`。
+5. 發佈：`git tag -a win-v0.2.0 -m 'WhisperWriter zh-TW 0.2.0 (Windows)' && git push github win-v0.2.0`。版本號取自 tag，必須是 `x.y.z`，或 `x.y.z-rc.N`（測試版：只有 `beta` 頻道的使用者會收到；一樣是 prerelease）。**rc 的 MSI `ProductVersion` 只能是數字，所以 `0.2.0-rc.1` 的 MSI 內部版本是 `0.2.0`**（CI 的 `MSI_VERSION`）；完整字串仍在 `build-info.json`、資產檔名（`WhisperWriter-zhTW-0.2.0-rc.1-q8_0.msi`）與 release 標題。`AllowSameVersionUpgrades="yes"` 讓 rc.1 → rc.2 → 正式版 0.2.0 都是同版本升級，直接就地取代。手動觸發的 `version` 也可填 `0.2.0-rc.1`。
 6. 檢查 release 的資產與 notes。需要改 notes 時改 `packaging/windows/release-notes.md`（`@VERSION@`、`@COMMIT@`、`@SIZE_q8_0@`、`@SIZE_f16@` 會被填入）。
 7. 換 whisper.cpp 版本：改 workflow 的 `WHISPER_CPP_TAG`／`WHISPER_CPP_SHA`，並在 `build-whispercpp.ps1` 任意改一行註解（快取 key 含腳本 hash 與 tag，tag 變了其實就會重建）。換模型：建新的 `models-*` release，改 `MODELS_TAG` 與 `ci.py` 的檔名。
 

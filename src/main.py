@@ -170,7 +170,9 @@ class WhisperWriterApp(QObject):
             return
         import updater
         from update_ui import UpdateController
-        upd, reason = updater.from_environment()
+        # The channel is read once per run; saving the settings restarts the app.
+        upd, reason = updater.from_environment(
+            channel=ConfigManager.get_config_value('updates', 'channel'))
         self.update_controller = UpdateController(
             self.notify, self.exit_app,
             auto_check=ConfigManager.get_config_value('updates', 'auto_check') is not False,

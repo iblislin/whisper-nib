@@ -274,3 +274,10 @@ updates:
     value: true
     type: bool
     description: "Windows MSI build only: check for a new version shortly after start and every 24 hours. A new version is only announced (tray notification and the menu item 「更新到 X.Y.Z…」); nothing is downloaded until you click it and confirm. The tray item 「檢查更新」 checks on demand either way."
+  channel:
+    value: stable
+    type: str
+    description: "穩定版只會收到正式版本；測試版也會收到 -rc.N 版本（例如 0.2.0-rc.1，之後仍會收到正式的 0.2.0）。stable = 穩定版，beta = 測試版；僅 Windows MSI 版的更新程式使用，儲存設定後（程式會重新啟動）生效。"
+    options:
+      - stable
+      - beta

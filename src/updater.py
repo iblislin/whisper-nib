@@ -2,7 +2,8 @@
 In-app updater of the frozen Windows build (docs/windows-msi.md, "應用程式內更新").
 
 Releases are prereleases of the private repository iblislin/whisper-nib, tagged
-win-vX.Y.Z, each with one MSI per model variant and SHA256SUMS.txt. The build carries a
+win-vX.Y.Z (or win-vX.Y.Z-rc.N, offered only on the `beta` channel, setting updates.channel),
+each with one MSI per model variant and SHA256SUMS.txt. The build carries a
 read-only fine-grained token (Contents: read, this repository only) that CI writes into the
 bundle from the repository secret WW_UPDATE_TOKEN; a build without it (a fork, a local
 build) has the updater switched off and says "update token absent" in its log.
@@ -42,10 +43,16 @@ API_HOST = 'api.github.com'
 USER_AGENT = 'WhisperWriter-zhTW-updater'
 API_VERSION = '2022-11-28'
 
+# TAG_RE must stay exactly this: the released 0.1.3 / 0.1.4 builds carry it, which is what
+# makes them ignore -rc tags (tests/test_updater.py pins it).
 TAG_RE = re.compile(r'^win-v(\d+)\.(\d+)\.(\d+)$')
+RC_TAG_RE = re.compile(r'^win-v(\d+)\.(\d+)\.(\d+)-rc\.(\d+)$')
 VERSION_RE = re.compile(r'^(\d+)\.(\d+)\.(\d+)$')
+RC_VERSION_RE = re.compile(r'^(\d+)\.(\d+)\.(\d+)-rc\.(\d+)$')
+CHANNELS = ('stable', 'beta')
+DEFAULT_CHANNEL = 'stable'
 SUMS_NAME = 'SHA256SUMS.txt'
-BUILD_INFO_FILE = 'build-info.json'     # {"version": "0.1.3", "commit": "..."}; CI writes it
+BUILD_INFO_FILE = 'build-info.json'     # {"version": "0.1.3" or "0.2.0-rc.1", "commit": "..."}; CI writes it
 TOKEN_FILE = 'update-token'             # only in a CI build with the secret set
 VARIANTS = ('q8_0', 'f16')
 
@@ -72,19 +79,41 @@ class Cancelled(UpdateError):
 # --- versions and releases ------------------------------------------------------------------
 
 def parse_version(text):
-    """(x, y, z) from 'x.y.z', or None."""
-    m = VERSION_RE.match(text or '')
+    """(x, y, z) from 'x.y.z', (x, y, z, n) from 'x.y.z-rc.n', or None."""
+    m = VERSION_RE.match(text or '') or RC_VERSION_RE.match(text or '')
     return tuple(int(g) for g in m.groups()) if m else None
 
 
-def tag_version(tag):
-    """(x, y, z) from 'win-vx.y.z', or None for any other tag (models-r32, v1.0, ...)."""
+def version_key(v):
+    """
+    Sort key with semver precedence: 0.1.4 < 0.2.0-rc.0 < 0.2.0-rc.1 < 0.2.0-rc.2 < 0.2.0.
+    A pre-release (4-tuple) sorts below the final release of the same x.y.z.
+    """
+    if len(v) == 3:
+        return (v[0], v[1], v[2], 1, 0)
+    return (v[0], v[1], v[2], 0, v[3])
+
+
+def normalize_channel(value):
+    """'beta' stays 'beta'; anything else (absent, a typo, None) is the safe 'stable'."""
+    return 'beta' if value == 'beta' else DEFAULT_CHANNEL
+
+
+def tag_version(tag, channel=DEFAULT_CHANNEL):
+    """
+    The version of a 'win-vx.y.z' tag as (x, y, z). On the beta channel also of
+    'win-vx.y.z-rc.n', as (x, y, z, n). None for any other tag (models-r32, v1.0, ...), and
+    for an -rc tag on the stable channel.
+    """
     m = TAG_RE.match(tag or '')
+    if not m and normalize_channel(channel) == 'beta':
+        m = RC_TAG_RE.match(tag or '')
     return tuple(int(g) for g in m.groups()) if m else None
 
 
 def version_str(v):
-    return '.'.join(str(n) for n in v)
+    base = '.'.join(str(n) for n in v[:3])
+    return f'{base}-rc.{v[3]}' if len(v) == 4 else base
 
 
 def msi_asset_name(version, variant):
@@ -96,7 +125,7 @@ class Update:
     """A release newer than the installed version that has everything the updater needs."""
 
     def __init__(self, version, tag, html_url, msi, sums):
-        self.version = version      # 'x.y.z'
+        self.version = version      # 'x.y.z' or 'x.y.z-rc.n'
         self.tag = tag
         self.html_url = html_url
         self.msi = msi              # the GitHub asset dict (id, name, size, url)
@@ -114,10 +143,12 @@ def _uploaded(asset):
     return asset.get('state', 'uploaded') == 'uploaded'
 
 
-def pick_update(releases, installed, variant):
+def pick_update(releases, installed, variant, channel=DEFAULT_CHANNEL):
     """
-    The highest win-vX.Y.Z release above `installed` that has both the MSI of `variant`
-    and SHA256SUMS.txt, or None.
+    The highest release above `installed` that has both the MSI of `variant` and
+    SHA256SUMS.txt, or None. Candidates are win-vX.Y.Z tags, plus win-vX.Y.Z-rc.N tags on the
+    beta channel; versions compare with semver precedence (version_key), so an installed
+    0.2.0-rc.1 on the stable channel is offered 0.2.0 and nothing older.
 
     Drafts and other tags (models-r32, ...) are ignored. A release missing either asset is
     skipped rather than chosen: the workflow uploads SHA256SUMS.txt last, so a release that
@@ -126,20 +157,22 @@ def pick_update(releases, installed, variant):
     current = parse_version(installed) if isinstance(installed, str) else tuple(installed)
     if current is None or variant not in VARIANTS:
         return None
+    channel = normalize_channel(channel)
     best = None
+    best_key = version_key(current)
     for rel in releases or []:
         if rel.get('draft'):
             continue
-        v = tag_version(rel.get('tag_name'))
-        if v is None or v <= current:
+        v = tag_version(rel.get('tag_name'), channel)
+        if v is None or version_key(v) <= best_key:
             continue
         assets = {a.get('name'): a for a in rel.get('assets') or [] if _uploaded(a)}
         msi = assets.get(msi_asset_name(version_str(v), variant))
         sums = assets.get(SUMS_NAME)
         if msi is None or sums is None:
             continue
-        if best is None or v > parse_version(best.version):
-            best = Update(version_str(v), rel['tag_name'], rel.get('html_url', ''), msi, sums)
+        best = Update(version_str(v), rel['tag_name'], rel.get('html_url', ''), msi, sums)
+        best_key = version_key(v)
     return best
 
 
@@ -290,17 +323,18 @@ def availability(frozen, token, build_info, variant):
 
 class Updater:
     def __init__(self, token, installed, variant, opener=None, log=print,
-                 api_base=API_BASE, repo=REPO):
+                 api_base=API_BASE, repo=REPO, channel=DEFAULT_CHANNEL):
         self._token = token
         self.installed = installed
         self.variant = variant
+        self.channel = normalize_channel(channel)
         self.opener = opener or default_opener()
         self.log = log
         self.api_base = api_base.rstrip('/')
         self.repo = repo
 
     def __repr__(self):   # never show the token, even in a debugger or traceback
-        return f'Updater(installed={self.installed!r}, variant={self.variant!r})'
+        return f'Updater(installed={self.installed!r}, variant={self.variant!r}, channel={self.channel!r})'
 
     def _headers(self, accept):
         return {'Authorization': f'Bearer {self._token}', 'Accept': accept,
@@ -318,11 +352,12 @@ class Updater:
         return releases
 
     def check(self):
-        """(Update or None, [win-v tags seen]). Raises UpdateError."""
-        self.log(f'updater: checking {self.repo} releases (installed {self.installed}, {self.variant})')
+        """(Update or None, [win-v tags this channel sees]). Raises UpdateError."""
+        self.log(f'updater: checking {self.repo} releases '
+                 f'(installed {self.installed}, {self.variant}, channel {self.channel})')
         releases = self.list_releases()
-        tags = [r.get('tag_name') for r in releases if tag_version(r.get('tag_name'))]
-        update = pick_update(releases, self.installed, self.variant)
+        tags = [r.get('tag_name') for r in releases if tag_version(r.get('tag_name'), self.channel)]
+        update = pick_update(releases, self.installed, self.variant, self.channel)
         self.log(f'updater: {len(releases)} releases, win-v tags {tags}; '
                  + (f'newer: {update.version} ({update.msi.get("name")}, {update.size} bytes)'
                     if update else 'up to date'))
@@ -413,7 +448,7 @@ def prune(dest_dir, keep):
             _remove(os.path.join(dest_dir, n))
 
 
-def from_environment(log=print, frozen=None):
+def from_environment(log=print, frozen=None, channel=DEFAULT_CHANNEL):
     """(Updater or None, reason) for this process, from the bundle's own files."""
     import app_paths
     frozen = app_paths.is_frozen(frozen)
@@ -425,8 +460,9 @@ def from_environment(log=print, frozen=None):
     if not enabled:
         log(f'updater: disabled ({reason})')
         return None, reason
-    log(f'updater: enabled (installed {info["version"]}, variant {variant})')
-    return Updater(token, info['version'], variant, log=log), reason
+    channel = normalize_channel(channel)
+    log(f'updater: enabled (installed {info["version"]}, variant {variant}, channel {channel})')
+    return Updater(token, info['version'], variant, log=log, channel=channel), reason
 
 
 def token_state(frozen=None):
@@ -553,6 +589,7 @@ def cli_main(argv):
     ap = argparse.ArgumentParser(prog='WhisperWriter --update-check')
     ap.add_argument('--update-check', action='store_true')
     ap.add_argument('--report')
+    ap.add_argument('--channel', choices=CHANNELS, default=DEFAULT_CHANNEL)
     args = ap.parse_args(argv)
     lines = []
 
@@ -560,8 +597,9 @@ def cli_main(argv):
         lines.append(msg)
         print(msg, flush=True)
 
-    upd, reason = from_environment(log=log)
-    report = {'enabled': upd is not None, 'reason': reason, 'token': token_state()}
+    upd, reason = from_environment(log=log, channel=args.channel)
+    report = {'enabled': upd is not None, 'reason': reason, 'token': token_state(),
+              'channel': normalize_channel(args.channel)}
     status = 0
     if upd is not None:
         report.update(installed=upd.installed, variant=upd.variant)
