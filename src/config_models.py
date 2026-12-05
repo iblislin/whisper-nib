@@ -84,6 +84,9 @@ VAD_RECORDING_MODES = when(
 TYPING_INPUT_METHODS = when(
     'post_processing.input_method', ['pynput', 'ydotool', 'dotool'],
     '只在逐鍵輸入時有作用：Input method 為 clipboard 時文字是一次貼上的。')
+# whispercpp_backend.py: VAD runs only when a VAD model is set AND local.vad_filter is on.
+VAD_FILTER_ON = when('model_options.local.vad_filter', [True],
+                     '只在打開 Vad filter（Local 區）時有作用。')
 USES_GPU = when(
     'model_options.whispercpp.use_gpu', [True],
     'Flash attention 只在 GPU 上執行時有作用：請先打開 Use gpu。')
@@ -437,7 +440,8 @@ class WhisperCpp(Section):
     model_path: Optional[str] = Field(None, json_schema_extra=ui(path='file'),
         description=(
             'Path to the ggml model file, e.g. ggml-breeze-turbo-r32-q8_0.bin.'))
-    vad_model_path: Optional[str] = Field(None, json_schema_extra=ui(path='file'),
+    vad_model_path: Optional[str] = Field(None, json_schema_extra=ui(
+        path='file', applies_when=[VAD_FILTER_ON]),
         description=(
             'Path to the ggml Silero VAD model (ggml-silero-v6.2.0.bin). VAD runs only when this '
             "is set AND local.vad_filter is true, with faster-whisper's VAD parameters (min speech"

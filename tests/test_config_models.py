@@ -566,7 +566,9 @@ class C5BackendSections(unittest.TestCase):
         self.assertEqual(len(keys), 8)   # control
         for k in keys:
             self.assertEqual(self.check(k, 'ctranslate2')[:2], (False, True), k)
-            if k[-1] != 'flash_attn':    # flash_attn also needs use_gpu (default on): C1
+            # Their own conditions besides the backend: flash_attn needs use_gpu (C1),
+            # vad_model_path needs local.vad_filter, off by default (C11).
+            if k[-1] not in ('flash_attn', 'vad_model_path'):
                 self.assertTrue(self.check(k, 'whispercpp').applies, k)
 
     def test_faster_whisper_local_keys_apply_only_to_ctranslate2(self):
@@ -636,6 +638,29 @@ class C9SilenceDurationNeedsVad(unittest.TestCase):
             got = applicability(keys, config_with(**{'recording_options.recording_mode': mode}))
             self.assertEqual((got.applies, got.hidden), (False, False), mode)
             self.assertTrue(got.reason)
+
+
+class C10KeyDelayNeedsTyping(unittest.TestCase):
+    def test_writing_key_press_delay_does_not_apply_to_the_clipboard_method(self):
+        from config_models import applicability
+        keys = ('post_processing', 'writing_key_press_delay')
+        for method in ('pynput', 'ydotool', 'dotool'):
+            got = applicability(keys, config_with(**{'post_processing.input_method': method}))
+            self.assertTrue(got.applies, method)
+        got = applicability(keys, config_with(**{'post_processing.input_method': 'clipboard'}))
+        self.assertEqual((got.applies, got.hidden), (False, False))
+        self.assertTrue(got.reason)
+
+
+class C11VadModelNeedsVadFilter(unittest.TestCase):
+    def test_vad_model_path_applies_only_while_vad_filter_is_on(self):
+        from config_models import applicability
+        keys = ('model_options', 'whispercpp', 'vad_model_path')
+        on = applicability(keys, config_with(**WHISPERCPP, **{'model_options.local.vad_filter': True}))
+        self.assertTrue(on.applies)
+        off = applicability(keys, config_with(**WHISPERCPP, **{'model_options.local.vad_filter': False}))
+        self.assertEqual((off.applies, off.hidden), (False, False))
+        self.assertTrue(off.reason)
 
 
 class A2WindowsTemplate(FacadeCase):

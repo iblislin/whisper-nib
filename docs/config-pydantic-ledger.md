@@ -241,3 +241,11 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - implementation: `TYPING_INPUT_METHODS` condition (greying).
 - green: `Ran 619 tests in 60.866s / OK`
 - REFACTOR: skipped, one condition.
+- note: the C10 test itself landed in the C11 commit (staged together by mistake).
+
+## C11 — (found by C8) vad_model_path applies only while local.vad_filter is on
+- test: `C11VadModelNeedsVadFilter.test_vad_model_path_applies_only_while_vad_filter_is_on`
+- red: `AssertionError: Tuples differ: (True, False) != (False, False)` (predicted)
+- implementation: `VAD_FILTER_ON` condition (greying). The first full run then failed C5's `test_whispercpp_section_applies_only_to_whispercpp` (`False is not true : (… 'vad_model_path')`): that test asserted every whispercpp setting applies under the default config, where vad_filter is off. C5's exemption list (already holding flash_attn for C1) now also names vad_model_path.
+- green: `Ran 620 tests in 61.398s / OK`
+- REFACTOR: skipped, one condition.
