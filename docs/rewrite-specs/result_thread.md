@@ -1,0 +1,229 @@
+# Behavioural specification: `src/result_thread.py`
+
+Status: written 2026-12-06 for the clean-room rewrite (GitHub issue #2). This document describes
+what the module must do, in our own words, so that a new implementation can be written without
+reading the current one. The executable form of this document is
+`tests/rewrite_specs/test_result_thread_spec.py`; where the two disagree, the tests win and this
+text must be fixed.
+
+Items marked **[QUIRK]** describe current behaviour that looks unintended or fragile. The rewrite
+must reproduce them unless the user decides otherwise; each is pinned by a test (or, where a test
+would have to hang, described here only) so that changing it is a visible, deliberate decision.
+
+## 1. Purpose
+
+One `ResultThread` object performs one dictation: it opens the microphone, records until the
+recording ends (by voice-activity detection or by the user), throws the recording away if it is
+too short, hands the audio to `transcription.transcribe()`, and reports progress and the final
+text through two Qt signals. `main.py` creates a new object for every dictation.
+
+## 2. Dependencies and environment
+
+- PySide6 `QThread`, `QMutex`, `Signal`.
+- `sounddevice` (module name `sd` in the module namespace) for the input stream.
+- `webrtcvad` for voice-activity detection.
+- `numpy` for the sample buffers.
+- `sound_devices.resolve_input_device` to turn the stored device setting into what sounddevice
+  accepts.
+- `config_models.SAMPLE_RATE` (16000).
+- `transcription.transcribe` (imported by name into the module namespace).
+- `utils.ConfigManager` for configuration and `console_print` logging.
+- `time.time()` to measure how long transcription took.
+- A `threading.Event` that the audio callback sets and the recording loop waits on.
+
+The characterization tests replace `sd`, `webrtcvad`, `transcribe`, `resolve_input_device`, `time`
+and `Event` in the module namespace, so a rewrite should keep those names patchable at module
+level (or update the tests' fakes together with it).
+
+## 3. Public interface
+
+### 3.1 `class ResultThread(QThread)`
+
+Signals (class attributes):
+
+| signal | payload | emitted values |
+|---|---|---|
+| `statusSignal` | one `str` | `'recording'`, `'transcribing'`, `'idle'`, `'error'` |
+| `resultSignal` | one `str` | the transcription (possibly empty), or `''` after an error |
+
+Constructor `ResultThread(local_model=None)`; after construction:
+
+| attribute | value |
+|---|---|
+| `local_model` | the argument, passed unchanged to `transcribe()` |
+| `is_recording` | `False` |
+| `is_running` | `True` |
+| `sample_rate` | `None` (set to 16000 once a recording starts) |
+| `mutex` | a `QMutex` guarding the two flags |
+
+### 3.2 `stop_recording() -> None`
+
+Sets `is_recording = False` under the mutex. Emits nothing. This is how the user ends a manual
+recording (second press in `press_to_toggle`, key release in `hold_to_record`). The recording loop
+notices it the next time it wakes up (see §5.3).
+
+### 3.3 `stop() -> None`
+
+Sets `is_running = False` under the mutex, emits `statusSignal('idle')`, then blocks in
+`QThread.wait()` until the thread finishes (returns at once for a thread that was never started).
+Used by `main.py` to cancel: in `continuous` mode a second activation, and closing the status
+window, both call it. A stopped object is not reused.
+
+### 3.4 `run() -> None` (the thread body)
+
+1. If `is_running` is already `False`: return at once — no signal, no stream opened.
+2. Set `is_recording = True`; emit `'recording'`; log `Recording...`.
+3. Record (§4–§6). The recording function returns an int16 array or `None` (too short).
+4. If `is_running` became `False` during recording: return with no further signal (the `'idle'`
+   came from `stop()` itself) and without transcribing.
+5. If the recording is `None`: emit `'idle'` and return. No `resultSignal`.
+6. Emit `'transcribing'`; log `Transcribing...`.
+7. Call `transcribe(audio, local_model)` (two positional arguments), timing it with `time.time()`
+   before and after. Log `Transcription completed in <seconds, 2 decimals> seconds. Post-processed
+   line: <result>`.
+8. If `is_running` became `False` during transcription: return with no further signal.
+   **[QUIRK]** the finished text is silently discarded (`ui/base_window.py` carries a comment about
+   a bug this caused when the status window's close routed to `stop()`).
+9. Emit `'idle'`, then `resultSignal(result)` — in that order. The result is emitted exactly as
+   `transcribe()` returned it, including an empty string.
+
+Errors: any exception raised in steps 2–9 (opening the stream, the audio code, `transcribe()`) is
+caught; its traceback is printed to stderr (`traceback.print_exc`), then `'error'` is emitted
+followed by `resultSignal('')`.
+
+Always, on every exit path (including step 1): `is_recording` is set to `False` at the end
+(a `finally`).
+
+Normal signal sequences:
+
+| situation | `statusSignal` sequence | `resultSignal` |
+|---|---|---|
+| success | recording, transcribing, idle | the text |
+| too short | recording, idle | none |
+| `stop()` while recording | recording, idle (from `stop`) | none |
+| `stop()` while transcribing | recording, transcribing, idle (from `stop`) | none |
+| exception before transcribing | recording, error | `''` |
+| exception in `transcribe()` | recording, transcribing, error | `''` |
+| `is_running` false at start | none | none |
+
+## 4. Configuration read
+
+All from the section `recording_options` (`ConfigManager.get_config_section`), read once at the
+start of each recording:
+
+| key | use | fallback when missing or falsy |
+|---|---|---|
+| `recording_mode` | selects VAD or manual (§5) | `'continuous'` |
+| `silence_duration` (ms) | pause length that ends a VAD recording | `900` |
+| `min_duration` (ms) | shorter recordings are discarded | `100` |
+| `sound_device` | passed through `resolve_input_device()` | (resolver handles `None`) |
+
+- `sample_rate` in the config is **not** read: recording is always at `SAMPLE_RATE` (16000 Hz).
+- **[QUIRK]** the fallbacks use "or", so a configured `min_duration` of `0` (which the schema
+  allows, range 0–10000) still behaves as 100 ms: anything under 100 ms is discarded. Likewise
+  `silence_duration: 0` would mean 900 ms (the schema forbids values under 100, so this is
+  unreachable through validated config).
+
+## 5. Recording
+
+### 5.1 The input stream
+
+A sounddevice `InputStream` used as a context manager, opened with exactly: `samplerate=16000`,
+`channels=1`, `dtype='int16'`, `blocksize=480` (30 ms), `device=<resolved device>`, and a callback.
+The stream is closed when the loop ends (context exit), before the duration check.
+
+Derived constants:
+
+- frame = 30 ms = 480 samples;
+- `silence_frames = int(silence_duration / 30)` (floored; 900 → 30, 100 → 3);
+- initial frames ignored by the VAD = `int(0.15 * 16000 / 480)` = 5 (150 ms, so the sound of the
+  key press is not taken for speech).
+
+### 5.2 The audio callback (runs on PortAudio's thread)
+
+- If the callback's `status` is truthy, log `Audio callback status: <status>`.
+- Append the first channel (column 0) of the block to a buffer that holds at most one frame
+  (480 samples), then wake the loop.
+- **[QUIRK]** the buffer is bounded at one frame: if more than 480 samples arrive before the loop
+  consumes them (a larger block, or two blocks before the loop wakes), the oldest samples are
+  silently dropped and only the newest 480 survive.
+
+### 5.3 The loop
+
+While `is_running` and `is_recording` are both true:
+
+1. Wait for the callback's wake-up, then reset it.
+2. If the buffer holds fewer than 480 samples, go back to waiting (a partial block is kept and
+   completed by the next one).
+3. Take the 480 samples as one frame, empty the buffer, append the frame to the recording.
+4. While initial frames remain to be ignored, count one down and continue (the frame *is* in the
+   recording, it is just not shown to the VAD).
+5. In a VAD mode (§5.4), feed the frame to the detector.
+
+When the loop ends, any partial frame still in the buffer is discarded.
+
+**[QUIRK]** the wait has no timeout, and the flags are only re-checked after a wake-up. If the
+device stops delivering audio, neither `stop_recording()` nor `stop()` can end the loop; `stop()`
+then blocks its caller in `wait()`. (Not pinned by a test: it would have to hang.)
+
+### 5.4 Recording modes
+
+| mode | VAD | how the recording ends |
+|---|---|---|
+| `continuous` | yes | pause after speech, or `stop_recording()` / `stop()` |
+| `voice_activity_detection` | yes | same |
+| `press_to_toggle` | no | `stop_recording()` (or `stop()`) only |
+| `hold_to_record` | no | same |
+
+The difference between `continuous` and `voice_activity_detection` (starting the next recording
+automatically) lives in `main.py`, not here.
+
+VAD rules: a `webrtcvad.Vad` with aggressiveness **2**, created once per recording only in the two
+VAD modes. Each frame (after the initial five) is passed as its raw bytes (960 bytes) with the rate
+16000.
+
+- Speech frame: the silent-frame counter is reset to 0; the first speech frame of the recording
+  logs `Speech detected.` (once per recording).
+- Non-speech frame: the counter goes up by one — also before any speech was heard.
+- The loop ends as soon as speech has been heard at least once **and** the counter is greater than
+  `silence_frames`; with the default 900 ms that is the 31st consecutive silent frame. The frame
+  that ends it is part of the recording.
+- Silence alone never ends a recording: without speech it runs until `stop_recording()`.
+- Speech inside the first five frames is not seen by the VAD and does not count.
+
+## 6. Duration check
+
+After the stream is closed: the recording as an int16 numpy array (1-D), duration = samples /
+16000. Log `Recording finished. Size: <n> samples, Duration: <seconds, 2 decimals> seconds`. If
+duration in milliseconds is strictly less than `min_duration` (with the §4 fallback), log
+`Discarded due to being too short.` and return `None`; a recording exactly at the minimum is kept.
+An empty recording (0 samples) is always discarded.
+
+## 7. Threading and timing
+
+- `main.py` calls `start()`, so `run()` executes on the QThread; signals are delivered to the GUI
+  thread by Qt's queued connections. The tests call `run()` directly on the test thread.
+- `stop_recording()` and `stop()` are called from the GUI thread while `run()` executes; the two
+  flags are guarded by a `QMutex` when written. The loop reads them without the mutex.
+- No sleeps or timeouts; the pace is set by the 30 ms audio blocks.
+
+## 8. Logging
+
+All through `ConfigManager.console_print` (printed only when `misc.print_to_terminal` is on):
+`Recording...`, `Audio callback status: …`, `Speech detected.`, `Recording finished. Size: …`,
+`Discarded due to being too short.`, `Transcribing...`, `Transcription completed in …`. Exception
+tracebacks go to stderr directly.
+
+## 9. Dependents (call sites, 2026-12-06)
+
+- `src/main.py`: `start_result_thread()` creates `ResultThread(self.local_model)`, connects
+  `statusSignal` to the tray, the REC indicator and (unless hidden) the status window, connects the
+  status window's `closeSignal` to `stop_result_thread`, connects `resultSignal` to
+  `on_transcription_complete`, and calls `start()`. `on_activation` calls `stop_recording()` in
+  `press_to_toggle` and `stop()` (via `stop_result_thread`) in `continuous`; `on_deactivation`
+  calls `stop_recording()` in `hold_to_record`. `isRunning()` is used to decide whether a
+  recording is in progress. `on_transcription_complete` starts a new thread in `continuous` mode.
+- `src/config_models.py` documents that VAD settings apply only in the two VAD modes.
+- `src/evalset/ui.py`, `src/audio_player.py` mirror the 16 kHz mono int16 format in comments.
+- Tests: `tests/test_config_rc4d.py` reads this file's source to check the sample rate is not taken
+  from the config; `tests/test_licensing.py` lists it.

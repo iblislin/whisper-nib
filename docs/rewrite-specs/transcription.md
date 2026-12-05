@@ -1,0 +1,351 @@
+# Behavioural specification: `src/transcription.py`
+
+Status: written 2026-12-06 for the clean-room rewrite (GitHub issue #2). This document describes
+what the module must do, in our own words, so that a new implementation can be written without
+reading the current one. The executable form of this document is
+`tests/rewrite_specs/test_transcription_spec.py`; where the two disagree, the tests win and this
+text must be fixed.
+
+Items marked **[QUIRK]** describe current behaviour that looks unintended or fragile. The rewrite
+must reproduce them unless the user decides otherwise; each is pinned by a test so that changing it
+is a visible, deliberate decision.
+
+## 1. Purpose
+
+Turns one recording (16 kHz mono int16 samples) into the text that gets typed. It:
+
+1. optionally saves the recording as a WAV file and logs it in `index.tsv`;
+2. sends the audio to one of three engines — the in-process faster-whisper model, a resident
+   whisper.cpp server, or an OpenAI-compatible HTTP API;
+3. runs a fixed post-processing pipeline over the raw text (OpenCC script conversion with a keep
+   list, the replacements DSL, punctuation repair, CJK–Latin spacing, trailing period/space,
+   lower-casing).
+
+It also exports the individual passes, which other modules call directly.
+
+## 2. Dependencies and environment
+
+- Imported at module load: `numpy`, `soundfile` (as `sf`), `openai.OpenAI` (imported by name),
+  `config_models.SAMPLE_RATE` (16000), `utils.ConfigManager`, and the standard library modules
+  `functools io os re shutil subprocess sys time` plus `datetime.datetime` (imported by name).
+- Imported lazily, inside functions only:
+  - `faster_whisper.WhisperModel` — only when a faster-whisper model is created. The Windows MSI
+    build does not ship faster-whisper at all, so importing this module must never require it
+    (`tests/test_lazy_import.py` checks this).
+  - `whispercpp_backend` — only for the whisper.cpp backend.
+  - `opencc` (PyPI package) — only when the OpenCC command line tool is not used.
+  - `app_paths` — in `recordings_dir()`.
+- External program: `opencc` on `PATH` (optional).
+- Environment variables: `OPENAI_API_KEY` (API key), `WHISPER_RECORDINGS_DIR` (via `app_paths`).
+
+The tests replace `OpenAI`, `datetime`, `time`, `shutil.which`, `subprocess.run` and the
+`transcribe_api` / `transcribe_local` / `save_recording` functions in the module namespace, and
+inject fake `faster_whisper`, `whispercpp_backend` and `opencc` modules through `sys.modules`. A
+rewrite should keep these names and the lazy imports patchable in the same way.
+
+## 3. Public constants
+
+| name | value | meaning |
+|---|---|---|
+| `TEMPERATURE_FALLBACK_STEP` | `0.2` | step of the temperature ladder |
+| `TEMPERATURE_FALLBACK_MAX` | `1.0` | highest temperature of the ladder |
+| `REPLACEMENT_MALFORMED` | `'malformed'` | problem code: no `=>`, or empty left side |
+| `REPLACEMENT_LOOSE_NON_ASCII` | `'loose_non_ascii'` | problem code: `~` rule with a non-ASCII left side |
+| `RECORDINGS_DIR_ENV` | `'WHISPER_RECORDINGS_DIR'` | name of the override variable (shared with `ui.correction_popup`) |
+
+## 4. Configuration read
+
+| key | read by |
+|---|---|
+| `misc.save_recordings` (int, 0 = off; falsy → 0) | `transcribe` |
+| `model_options.use_api` (bool) | `transcribe` |
+| `model_options.local.backend` (`ctranslate2` / `whispercpp`, falsy → `ctranslate2`) | `local_backend` |
+| `model_options.local.{model, device, compute_type, model_path}` | `create_local_model` (faster-whisper) |
+| `model_options.local.{condition_on_previous_text, vad_filter, without_timestamps}` | `transcribe_local`, `transcribe_api` (first two) |
+| `model_options.common.{language, initial_prompt, temperature, hotwords}` | `transcribe_local`, `transcribe_api` |
+| `model_options.api.{model, base_url}` | `transcribe_api` |
+| the whole `model_options` section | handed to `whispercpp_backend.parse_options` |
+| `post_processing.{opencc_config, opencc_keep, replacements, exclamation_to_period, collapse_punctuation, cjk_latin_spacing, remove_trailing_period, add_trailing_space, remove_capitalization}` | `post_process_transcription` |
+
+`model_options.api.api_key` is **not** read here: the settings window stores the key in `.env` and
+in the process environment as `OPENAI_API_KEY`, which is what this module reads.
+
+All configuration is read at call time, on every call (nothing is cached), so a settings change
+applies to the next dictation.
+
+## 5. Functions
+
+### 5.1 `temperature_ladder(base_temperature) -> tuple[float, ...]`
+
+The ascending temperatures to retry a segment at: start at `base_temperature`, add 0.2 each step,
+and include every value up to and including 1.0 (with a tiny tolerance so that accumulated float
+error does not drop 1.0). Each value is rounded to 2 decimals. If the base is already above 1.0
+the result is `(base_temperature,)`. Examples: `0.0 → (0.0, 0.2, 0.4, 0.6, 0.8, 1.0)`,
+`0.5 → (0.5, 0.7, 0.9)`, `1.0 → (1.0,)`, `1.2 → (1.2,)`.
+
+Why: faster-whisper's repetition and silence guards only act by retrying at a higher temperature,
+which needs a sequence; a scalar silently disables them.
+
+### 5.2 `convert_with_opencc(text, opencc_config) -> str`
+
+Script conversion. Never raises and never loses the text.
+
+1. If the process is a frozen build (`sys.frozen` truthy) **or** no `opencc` executable is found on
+   `PATH` (`shutil.which`): use the PyPI package — `opencc.OpenCC(opencc_config).convert(text)` —
+   and return its result unchanged (not stripped). Any exception (package missing, bad config)
+   → log `opencc_config is '<config>' but neither the opencc binary nor the opencc Python package
+   is usable (<error>); leaving the transcription unconverted.` and return `text`.
+2. Otherwise run `['opencc', '-c', opencc_config]` with the text on stdin, keyword arguments exactly
+   `capture_output=True, text=True, encoding='utf-8', timeout=10, check=True`, and return its stdout
+   with surrounding whitespace stripped. On `subprocess.SubprocessError` (non-zero exit, timeout),
+   `OSError` or `UnicodeError`: log `OpenCC conversion failed (<error>); using the raw
+   transcription.` and return `text`.
+
+- **[QUIRK]** the two paths treat whitespace differently: the command line result is stripped,
+  the package result is not.
+
+### 5.3 `convert_keeping(text, opencc_config, keep_spec) -> str`
+
+OpenCC with a list of words that must come out exactly as written.
+
+- `keep_spec` is a comma-separated list (or `None`); items are trimmed, empty items dropped.
+- For each kept word (index *i*, in list order), two forms are shielded: the word itself and its
+  Simplified form, obtained as `convert_with_opencc(word, 't2s')`. The Simplified lookup is cached
+  per word (an LRU cache of 256 entries, exposed as `_simplified_form`; tests clear it with
+  `cache_clear()`), so each word is converted to Simplified at most once per process.
+- Shielding: every occurrence of each form is replaced by the private-use character U+E000 + *i*,
+  longest forms first (so a longer kept word containing a shorter one is shielded whole). If two
+  words share a form, the first word in the list owns it.
+- Then the shielded text is converted with `convert_with_opencc(text, opencc_config)`, and each
+  placeholder is replaced by the kept word **as written** (so a Simplified occurrence comes back in
+  the Traditional spelling the user listed).
+- **[QUIRK]** private-use characters U+E000.. that were already in the text are indistinguishable
+  from placeholders and are replaced by kept words.
+
+### 5.4 Replacements DSL: `parse_replacement_rules(spec)` and `apply_replacements(text, spec)`
+
+The grammar and matching semantics are defined normatively by `docs/replacements-dsl.md` (v2) and
+the shared case file `tests/replacements_dsl_cases.json`, which is shared byte for byte with the
+iOS implementations; the rewrite must pass every case in it. Summary of the observable contract:
+
+`parse_replacement_rules(spec) -> (rules, problems)`
+
+- Falsy spec → `([], [])`.
+- Items are separated by `,`. An item without `=>` → problem `(item.strip(), 'malformed')`.
+- Split at the **first** `=>`; both sides trimmed. A left side starting with `~` is a loose rule;
+  the `~` and following whitespace are removed. An empty left side → `'malformed'`. A loose rule
+  whose left side is not pure ASCII → `'loose_non_ascii'`.
+- Valid items become `(wrong, right, loose)` tuples in input order.
+
+`apply_replacements(text, spec) -> str`
+
+- Falsy spec → `text` unchanged, nothing logged.
+- Each problem is logged first: `ignoring malformed replacement '<item>'` or `ignoring invalid
+  loose replacement '<item>': '~' needs an ASCII pattern` (item shown with Python `repr` quoting).
+- Then rules apply in order, each to the output of the previous one:
+  - plain ASCII `wrong`: case-sensitive, matched only where neither neighbour is an ASCII letter,
+    digit or underscore (Han characters, punctuation, whitespace and the text ends all count as
+    edges);
+  - plain non-ASCII `wrong`: a literal substring anywhere;
+  - loose: ASCII-case-insensitive (only ASCII letters fold), each whitespace run in `wrong` matches
+    zero or more whitespace characters (Unicode whitespace, including U+3000), with the same Latin
+    edges.
+- `right` is inserted literally (backslashes and group references are not interpreted).
+- For every rule that matched, log `replaced '<wrong>' -> '<right>' x<count>`.
+- Never raises on a bad spec.
+
+### 5.5 Punctuation and spacing passes
+
+`collapse_punctuation(text)` — every run of two or more adjacent characters from the set
+`，。：；！？、,:;!?` becomes the run's **last** character. Ellipses (`…`, `.`) are not in the set
+and are untouched; a space between marks breaks the run. Then `drop_unmatched_close_paren` is
+applied to the result.
+
+`drop_unmatched_close_paren(text)` — scanning left to right with a depth counter over full-width
+`（` / `）`: a `）` with nothing open is removed; everything else is kept, including unclosed `（`.
+ASCII parentheses are not touched.
+
+`exclamation_to_period(text)` — `！` → `。` and `!` → `.`, everywhere.
+
+`cjk_latin_spacing(text)` — in this order:
+
+1. insert one space between a Han character and an immediately following ASCII letter or digit;
+2. insert one space between an ASCII letter or digit and an immediately following Han character;
+3. remove all spaces (U+0020 only) immediately before a full-width mark;
+4. remove all spaces immediately after a full-width mark.
+
+"Han" means U+3400–U+4DBF, U+4E00–U+9FFF and U+F900–U+FAFF (kana, Hangul and full-width punctuation
+are not Han). The full-width marks are `，。、；：？！（）「」『』【】〈〉《》…`. Existing spaces between
+Han and Latin are left as they are; underscore is not Latin here.
+
+### 5.6 `post_process_transcription(transcription) -> str`
+
+Reads the `post_processing` section, then applies, **in this order**:
+
+1. remove every U+FFFD (replacement character), then strip surrounding whitespace — the only strip
+   in the pipeline;
+2. OpenCC: if `opencc_config` (missing → `'off'`) is truthy and not `'off'`,
+   `convert_keeping(text, opencc_config, opencc_keep)`;
+3. `apply_replacements(text, replacements)` — so rules see the converted (e.g. Traditional) text;
+4. if `exclamation_to_period`: that pass;
+5. if `collapse_punctuation`: that pass (after 4, so `！。` ends as a single `。`);
+6. if `cjk_latin_spacing`: that pass;
+7. if `remove_trailing_period` and the text ends with an ASCII `.`: remove that one character
+   (`。` is not removed; `..` loses only one dot);
+8. if `add_trailing_space`: append one space;
+9. if `remove_capitalization`: lower-case the whole text.
+
+The three keys of steps 7–9 are required: a missing one raises `KeyError`. The others default to
+off when missing.
+
+- **[QUIRK]** step 6 can create a run of punctuation that step 5 already passed over: `好， ，好`
+  becomes `好，，好` with both passes on.
+- **[QUIRK]** `.` is not collapsible, so with steps 4 and 5 on, `Wow!!` becomes `Wow..`.
+- **[QUIRK]** a replacement that produces leading/trailing whitespace keeps it (step 1 has
+  already run).
+
+### 5.7 Local engines
+
+`local_backend() -> str` — `model_options.local.backend`, or `'ctranslate2'` when falsy.
+
+`create_local_model()`
+
+- whisper.cpp: log `Starting whisper.cpp server...`; `opts = whispercpp_backend.parse_options(<the
+  model_options section>)`; return `whispercpp_backend.WhisperCppBackend(opts,
+  log=ConfigManager.console_print)`. (Starting and supervising the server is that module's job;
+  see `docs/whispercpp-backend.md`.)
+- faster-whisper: log `Creating local model...`. Device: `'cpu'` if `compute_type == 'int8'`
+  (logging `Using int8 quantization, forcing CPU usage.`), else `local.device`.
+  - with `model_path` set: log `Loading model from: <path>`; `WhisperModel(model_path,
+    device=…, compute_type=…, download_root=None)`;
+  - otherwise `WhisperModel(local.model, device=…, compute_type=…)`.
+  - If construction raises: log `Error initializing WhisperModel: <error>` and `Falling back to
+    CPU.`, then `WhisperModel(model_path or model, device='cpu', compute_type=…,
+    download_root=None)` — exceptions from this second attempt propagate.
+  - log `Local model created.` and return the model.
+
+`transcribe_local(audio_data, local_model=None) -> str`
+
+- If no model is given, one is created with `create_local_model()` (each call — the caller is
+  expected to pass the resident model).
+- whisper.cpp: compute `parse_options(model_options)`; if it differs (`!=`) from the model's
+  `opts` attribute, call `local_model.update_options(new_opts)`; return
+  `local_model.transcribe(audio_data, 16000)` unchanged.
+- faster-whisper: convert samples to float32 divided by 32768.0 and call `local_model.transcribe`
+  with keyword arguments exactly: `audio`, `language` (common), `initial_prompt` (common),
+  `hotwords` (common, may be `None`), `condition_on_previous_text` (local), `temperature` =
+  `temperature_ladder(common.temperature)`, `vad_filter` (local), `without_timestamps` =
+  `bool(local.without_timestamps)`. The result is a pair whose first element iterates segments;
+  return the concatenation of every segment's `.text` with no separator (leading spaces that the
+  model emits are kept; post-processing strips them).
+
+### 5.8 API engine: `transcribe_api(audio_data) -> str`
+
+1. Client: `OpenAI(api_key=<OPENAI_API_KEY, or None if unset or empty>, base_url=<api.base_url, or
+   'https://api.openai.com/v1' if empty>, timeout=15.0, max_retries=3)`. A new client per call.
+   The short timeout plus retries is deliberate: a request stuck in a stalled ssh tunnel is
+   resent instead of hanging for the SDK's 600 s default.
+2. Body: the samples written as a WAV file in memory (16000 Hz, mono, 16-bit PCM — the soundfile
+   default for int16 data), uploaded as `file=('audio.wav', <bytes stream>, 'audio/wav')`.
+3. Extension fields (`extra_body`): sent only when `api.base_url` is non-empty **and** does not
+   contain the substring `api.openai.com`. Then `extra_body` is a dict of strings:
+   - `vad_filter`: `'true'` / `'false'` from `local.vad_filter`;
+   - `condition_on_previous_text`: `'true'` / `'false'` from `local.condition_on_previous_text`;
+   - `temperature_fallback`: the temperature ladder of `common.temperature`, each value `str()`-ed
+     and joined with `,` without spaces (e.g. `0.6,0.8,1.0`);
+   - `hotwords`: `common.hotwords`, only if it is truthy.
+   Otherwise `extra_body=None`. These are the four fields the self-hosted whisper-server reads to
+   decode the way local mode does.
+4. Request: `client.audio.transcriptions.create(model=api.model, file=…, language=common.language,
+   prompt=common.initial_prompt, temperature=common.temperature, extra_body=…)` — `temperature` is
+   the scalar, not the ladder. Return `response.text`.
+
+Errors from the SDK (network, HTTP status, timeout after retries) propagate to the caller.
+
+- **[QUIRK]** OpenAI detection is a case-sensitive substring test: a proxy URL that merely contains
+  `api.openai.com` gets no extension fields, and `https://API.OPENAI.COM/v1` gets them.
+- **[QUIRK]** without `OPENAI_API_KEY` the client is built with `api_key=None`; the real SDK then
+  raises a missing-credentials error at construction even for a self-hosted server that needs no
+  key (measured 2026-12-06 with the installed SDK), although the setting's description says such a
+  server "may not need one". Only the `None` argument is pinned by the tests.
+
+### 5.9 Recordings: `recordings_dir()`, `save_recording(audio, keep)`, `log_recording(name, seconds, text)`
+
+`recordings_dir() -> str` — delegates to `app_paths.recordings_dir()`: `$WHISPER_RECORDINGS_DIR`
+if set and non-empty, else the configured `misc.recordings_dir` (as given to
+`app_paths.configure`), else the platform default.
+
+`save_recording(audio_data, keep) -> str`
+
+1. Create the directory (with parents) if needed.
+2. Name = local time `YYYYmmdd-HHMMSS-mmm.wav` (milliseconds, truncated from microseconds), from
+   `datetime.now()`.
+3. Write the samples as a 16 kHz WAV (16-bit PCM for int16 input).
+4. Prune: list the directory's files whose names end in lower-case `.wav`, sort by name, delete all
+   but the last `keep`. Other files (including `index.tsv` and `.WAV`) are not touched.
+5. Return the name (not the path).
+
+- **[QUIRK]** pruning is by name, over every `*.wav` in the folder: a file whose name sorts after
+  the timestamp names (e.g. `zz.wav`) outlives newer recordings, and with a small `keep` the
+  recording just written can be deleted at once — its name is still returned and logged.
+
+`log_recording(name, seconds, text)` — append one line to `<recordings_dir>/index.tsv`, UTF-8,
+`\n` line ending on every platform: `<name>\t<seconds with 2 decimals>\t<text>\n`, where tabs and
+`\n` inside the text are replaced by spaces (a `\r` is not replaced). The file is created if
+missing; the directory is not.
+
+### 5.10 `transcribe(audio_data, local_model=None) -> str` — the entry point
+
+1. `audio_data is None` → return `''` immediately, reading no configuration.
+2. `keep = misc.save_recordings or 0`. If `keep > 0`: `save_recording(audio, keep)`; an `OSError`
+   is logged as `could not save the recording (<error>); transcribing anyway.` and the
+   transcription continues without an index line. Other exceptions propagate.
+3. Start a monotonic timer (after saving, so the logged time is the engine time plus
+   post-processing).
+4. `use_api` truthy → `transcribe_api(audio)`; else `transcribe_local(audio, local_model)`.
+   Exceptions propagate (ResultThread turns them into its `'error'` status).
+5. `result = post_process_transcription(raw)`.
+6. If a recording was saved: `log_recording(name, elapsed, result)` — the **post-processed** text;
+   an `OSError` is logged as `could not update recordings/index.tsv (<error>).` and ignored.
+7. Return `result`.
+
+## 6. Logging
+
+All through `ConfigManager.console_print` (printed only when `misc.print_to_terminal` is on). The
+exact messages are quoted in §5; the replacement log lines are what makes a false-positive rule
+visible to the user.
+
+## 7. Threading and timing
+
+- `transcribe` runs on the `ResultThread`; `create_local_model` runs on the GUI thread at start-up
+  (`main.py`) or in `selftest` / `evalset.score` workers. No locking in this module.
+- Blocking calls: OpenCC CLI (≤10 s timeout), the HTTP request (15 s per attempt, up to 3 retries),
+  the local model.
+
+## 8. Platform differences
+
+- Frozen (MSI) builds always use the OpenCC Python package, never a CLI found on `PATH`.
+- `index.tsv` is written with `\n` line endings on Windows too (a `\r` once leaked into labels).
+- The CLI is called with explicit UTF-8, because the Windows console code page cannot carry
+  Chinese.
+
+## 9. Dependents (call sites, 2026-12-06)
+
+- `src/result_thread.py`: `transcribe(audio, local_model)`.
+- `src/main.py`: `create_local_model()` at start-up (and on restart).
+- `src/selftest.py`: `local_backend`, `create_local_model`, `transcribe_local`,
+  `post_process_transcription` (including the OpenCC probe text).
+- `src/evalset/score.py`: `create_local_model`, `transcribe_local`, `post_process_transcription`
+  (deliberately never `transcribe`, which would save recordings and append to `index.tsv`).
+- `src/evalset/store.py`: reads `index.tsv` column 1 (the wav name).
+- `src/ui/correction_popup.py`: reads `index.tsv` and the recordings folder (same
+  `WHISPER_RECORDINGS_DIR`).
+- `src/config_models.py`: `parse_replacement_rules`, `REPLACEMENT_LOOSE_NON_ASCII` (validation).
+- `src/ui/settings_widgets.py`: lazy `import transcription` for the replacements rule editor.
+- `src/whispercpp_backend.py`: mirrors `TEMPERATURE_FALLBACK_STEP` in a comment/constant.
+- `tools/make_drafts.py`: mirrors the post-processing pipeline (a copy, must be kept in step).
+- Tests: `test_replacements_dsl.py`, `test_windows_default_config.py`, `test_whispercpp_backend.py`,
+  `test_lazy_import.py`, `test_config_rc4d.py`, `test_settings_widgets.py`,
+  `test_evalset_score.py`, `test_licensing.py` — they patch `transcription.shutil`,
+  `transcription.subprocess`, `transcription.sys` and call `_simplified_form.cache_clear()`, so
+  those names should survive a rewrite.
