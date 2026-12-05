@@ -19,7 +19,7 @@ HEADER = ('Copyright 2026 Iblis Lin <iblis@apache.org>', 'SPDX-License-Identifie
 # Files that exist in upstream (merge-base 370333b) and were modified here: GPL-3.0 only.
 UPSTREAM_DERIVED = (
     'run.py', 'tests/fixtures/config_schema_rc3.yaml',
-    'src/main.py', 'src/result_thread.py', 'src/transcription.py', 'src/utils.py',
+    'src/main.py', 'src/result_thread.py', 'src/utils.py',
     'src/ui/base_window.py', 'src/ui/main_window.py', 'src/ui/settings_window.py',
     'src/ui/status_window.py',
 )
