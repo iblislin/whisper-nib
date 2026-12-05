@@ -284,3 +284,9 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - implementation: `conflicts(config)` returns `{path: message}` per clash, so each is reported on every setting involved; the popup's Windows format is mapped onto the activation format (`win`→`meta`, digits→`one`…) and both compared as key_listener key sets. `findings()` appends conflicts, so loader, `set_config_values` and `save_config` all see them.
 - green: `Ran 626 tests in 60.537s / OK`
 - REFACTOR: D1's duplicate check now uses the shared `chord_keys()`; full suite `Ran 626 tests in 59.231s / OK`.
+
+## D3 — conflicts inside a not-applicable section are warnings, not errors
+- test: `D3ConflictNotApplicable.test_a_conflict_involving_a_setting_not_in_use_is_a_warning` — no real conflicting pair has an applicability rule, so the test patches a test-only rule onto the popup section.
+- red: characterization; PASSED, because D2's implementation already tagged a conflict with `all(applicability …)` (I wrote that line in D2 — more than D2's test demanded; recorded here rather than hidden). Mutation check: treating every finding as applicable gives `AssertionError: Lists differ: [('recording_options.activation_key', '和修正…')] != []`.
+- green: `Ran 627 tests in 62.078s / OK`
+- REFACTOR: skipped, no code changed.

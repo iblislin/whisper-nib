@@ -756,6 +756,22 @@ class D2ActivationVersusPopupHotkey(unittest.TestCase):
         self.assertEqual(self.paths('meta+w', 'win+q'), [])
 
 
+class D3ConflictNotApplicable(unittest.TestCase):
+    def test_a_conflict_involving_a_setting_not_in_use_is_a_warning(self):
+        # No conflicting pair has an applicability rule today, so one is given to the popup
+        # section for this test: it applies only while updates.auto_check is on.
+        from unittest import mock
+        import config_models as cm
+        rule = [cm.when('updates.auto_check', [True], 'test-only rule')]
+        clash = {'recording_options.activation_key': 'meta+q', 'correction_popup.hotkey': 'win+q'}
+        with mock.patch.object(cm.CorrectionPopup, 'applies_when', rule):
+            off = config_with(**clash, **{'updates.auto_check': False})
+            self.assertEqual(cm.problems(off), [])
+            self.assertEqual(sorted(p for p, _ in cm.warnings(off)), sorted(clash))
+            on = config_with(**clash, **{'updates.auto_check': True})
+            self.assertEqual(sorted(p for p, _ in cm.problems(on)), sorted(clash))
+
+
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))
