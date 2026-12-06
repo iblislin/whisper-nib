@@ -66,4 +66,13 @@ user's rc.5 test feedback; the final 0.2.0 is tagged only by the user.
    stays `。` as today. Other exclamation forms (﹗ ︕ ‼) are deliberately NOT changed. Tests:
    「好!」→「好。」, `ok!`→`ok.`, 「OK!」→「OK.」, 「測試 !」→「測試 。」→ then cjk spacing rules as
    today; the setting's description says so.
-8. (rc.5 test feedback goes here.)
+8. **Replacements table: 「寬鬆比對」 without the `~`** (decided 2026-12-06): the `~` prefix is
+   the stored DSL's internal syntax and is hidden from the user. The table's column header and
+   the per-row toggle read 「寬鬆比對」 (English "Loose match", was "Loose ~"); the setting's
+   description explains loose matching in words (case ignored, a space may be missing or
+   doubled, Latin letters and digits only) with no `~` example; the validation messages say
+   「寬鬆比對只能用於英數字的詞；中文請關掉「寬鬆比對」」. The one message that must name the
+   character stays: a "Wrong" cell typed starting with `~` → 「「錯的」欄不能以 ~ 開頭；要寬鬆比對
+   請打開「寬鬆比對」」. Stored format unchanged (the DSL keeps `~`); docs/replacements-dsl.md
+   (developer doc) unchanged.
+9. (rc.5 test feedback goes here.)
