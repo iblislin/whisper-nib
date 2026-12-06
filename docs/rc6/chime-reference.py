@@ -1,3 +1,5 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 import numpy as np, soundfile as sf
 SR = 44100
 def tone(f, dur, decay, harm=((1, 1.0), (2, 0.25), (3, 0.08))):
