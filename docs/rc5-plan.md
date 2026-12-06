@@ -176,5 +176,13 @@ Status: list closed by the user 2026-12-06 (feedback while testing rc.4). Bindin
     rendering in the REC red. Shown only while recording; hidden while transcribing / idle.
     Must not cost the audio path (no work in the PortAudio callback beyond computing a peak).
 
+25. **Correction history length is a setting** (decided 2026-12-06): today `MAX_ENTRIES = 100`
+    and `TAIL_BYTES = 512 KiB` are constants in `src/ui/correction_panel.py`. New int setting
+    on the 修正視窗 settings tab (title "Entries in the list", zh-TW 「清單顯示筆數」; default
+    100, 10–1000, step 10, `apply: live`); `read_recent` reads backwards from the end of
+    index.tsv until it has that many parsed entries (no fixed byte window). Tooltip: this is
+    how many recent dictations the correction list shows, separate from 「儲存錄音」 (how many
+    WAV files are kept) — entries older than that show text only, without audio.
+
 ## Release
 Full suite + screenshots per item; tag `win-v0.2.0-rc.5` (pre-release, beta channel).
