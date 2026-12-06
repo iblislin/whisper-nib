@@ -270,7 +270,11 @@ def apply_replacements(text, spec):
     """Apply the replacements spec to text, rule after rule, and log what happened.
 
     The right-hand side is inserted literally. Ignored items are logged before any rule
-    runs; every rule that matched is logged with its match count.
+    runs; every rule that substituted something is logged with its match count. A match
+    whose text already equals the replacement is not a substitution (rc.6 item 15): it is
+    left as it is, not counted and not logged, so one loose rule such as ~glab=>glab fixes
+    every other casing without logging glab -> glab on each correct use. (The output is
+    the same either way; the shared cases do not change.)
     """
     if not spec:
         return text
@@ -283,10 +287,19 @@ def apply_replacements(text, spec):
     for wrong, right, loose in rules:
         pattern = _rule_pattern(wrong, loose)
         if pattern is None:
-            count = text.count(wrong)
-            text = text.replace(wrong, right)
+            count = 0 if wrong == right else text.count(wrong)
+            if count:
+                text = text.replace(wrong, right)
         else:
-            text, count = pattern.subn(lambda _match, right=right: right, text)
+            changed = []
+
+            def substitute(match, right=right, changed=changed):
+                if match.group(0) == right:
+                    return right                # already the replacement: not a substitution
+                changed.append(match)
+                return right
+            text = pattern.sub(substitute, text)
+            count = len(changed)
         if count:
             _say(f'replaced {wrong!r} -> {right!r} x{count}')
     return text

@@ -172,11 +172,13 @@ post_processing:
   # old list already spelled the case variants out (checked old-vs-new on 1488 synthetic
   # inputs: the only differences are other casings/spacings of those same words):
   # ~tiki ~ncp ~mcb ~kbis ~repple ~ripple ~spac ~adrian ~adrain ~snippin ~cloud code ~clode.
+  # rc.6: ~glab and ~glap replace the casing lists GLAB/Glab/GLab/gLab and GLAP. They were plain
+  # only because a loose "glab" used to log a no-op glab->glab on every correct use; the engine
+  # now skips a match that already equals the replacement (no substitution, no log line).
   # Kept plain on purpose: Darker (lowercase "darker" is a real word), Gira, Hardword,
   # confiancize, Miro/miro/MIRO (the target's case follows the source's), KBS (loose would
-  # also rewrite the unit "KBs"), GLAB/Glab/GLab/gLab (loose "glab" would log a no-op
-  # glab->glab on every correct use), the single-variant snippet forms, and all CJK rules.
-  replacements: "Darker=>Docker, 收按=>提案, 錶單=>表單, 公藥=>公鑰, 私藥=>私鑰, Hardword=>hotwords, confiancize=>computer science, ~tiki=>ticket, Gira=>Jira, ~ncp=>MCP, ~mcb=>MCP, ~kbis=>K8s, KBS=>K8s, ~repple=>repo, ~ripple=>repo, ~spac=>spec,Miro=>Mirror, miro=>mirror, MIRO=>Mirror, ~adrian=>agent, ~adrain=>agent,glabsnippet=>glab snippet, SNIPP=>snippet, snippee=>snippet, ~snippin=>snippet,Snipeed=>snippet, snipy=>snippet, Snipi=>snippet, snipeee=>snippet, SNIP4E=>snippet, GLAB=>glab, Glab=>glab, GLab=>glab, gLab=>glab, GLAP=>glab, ~cloud code=>Claude Code, ~clode=>Claude"
+  # also rewrite the unit "KBs"), the single-variant snippet forms, and all CJK rules.
+  replacements: "Darker=>Docker, 收按=>提案, 錶單=>表單, 公藥=>公鑰, 私藥=>私鑰, Hardword=>hotwords, confiancize=>computer science, ~tiki=>ticket, Gira=>Jira, ~ncp=>MCP, ~mcb=>MCP, ~kbis=>K8s, KBS=>K8s, ~repple=>repo, ~ripple=>repo, ~spac=>spec,Miro=>Mirror, miro=>mirror, MIRO=>Mirror, ~adrian=>agent, ~adrain=>agent,glabsnippet=>glab snippet, SNIPP=>snippet, snippee=>snippet, ~snippin=>snippet,Snipeed=>snippet, snipy=>snippet, Snipi=>snippet, snipeee=>snippet, SNIP4E=>snippet, ~glab=>glab, ~glap=>glab, ~cloud code=>Claude Code, ~clode=>Claude"
   # breeze-turbo-r3 repeats punctuation ("，，", "：：一直聽錯：：") and writes "！" at
   # 1.6-3.6x the reference rate (measured 2026-10-01). Both are fixed after decoding,
   # deterministically: a run of marks collapses to one (ellipses untouched), and "！"
