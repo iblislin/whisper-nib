@@ -288,9 +288,16 @@ class A1LiveLinuxConfig(FacadeCase):
     @unittest.skipUnless(os.path.isfile(LIVE_CONFIG), 'no live src/config.yaml here')
     def test_loads_with_no_problems_and_no_changed_values(self):
         import hashlib
+        import copy
+        import config_upgrade
         cm, raw = self.load_copy(LIVE_CONFIG)
         self.assertEqual(cm.get_problems(), [])
-        leaves = flatten(raw)
+        # The file may predate a schema step (e.g. rc.8's lists, version 4): the expected
+        # values are what the upgrade chain makes of the file, not its raw representation.
+        # The chain's own tests pin each step; this one pins that nothing ELSE changes.
+        upgraded = copy.deepcopy(raw)
+        config_upgrade.upgrade(upgraded)
+        leaves = flatten(upgraded)
         self.assertGreater(len(leaves), 30)   # control: the file really was read
         secret = 'model_options.api.api_key'  # compared by hash, never shown in a failure
         # rc.5 item 10 folds these into misc.status_indicator at load time (its own tests

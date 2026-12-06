@@ -260,6 +260,8 @@ post_processing:
     - ~ripple=>repo
     - ~spac=>spec
     - ~miro=>mirror
+    - ~harnis=>harness   # rc.8 (2026-12-06): Harnis x2, harnis x1, harni x1 in the log
+    - ~harni=>harness
     - ~adrian=>agent
     - ~adrain=>agent
     - glabsnippet=>glab snippet
