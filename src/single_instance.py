@@ -1,0 +1,257 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+One WhisperWriter per user: an atomic lock decides who is primary, the correction socket wakes it.
+
+Design, prior art and the platform behaviour relied on: docs/single-instance-design.md.
+
+- The lock is only ever TRIED, never waited on. Linux: `flock(LOCK_EX | LOCK_NB)` on a per-user
+  file, which the kernel drops when the holder dies for any reason, so there is no PID to compare
+  and no stale-lock heuristic. Windows: a `Local\\` named mutex, created-or-opened in one call
+  (`ERROR_ALREADY_EXISTS`), destroyed by the kernel when its last handle closes.
+- A launch that loses the lock connects to the primary's correction socket, sends `show` and
+  waits for `ok`. It retries both the lock and the connection until WAKE_TIMEOUT_S: the
+  primary may still be starting, or (restart, update) still exiting. It holds nothing while it
+  retries, and the primary never waits on it, so there is no circular wait.
+- Three outcomes, never a silent one: PRIMARY (go on starting), WOKE (exit 0) and
+  NOT_RESPONDING (tell the user; the other process is never killed).
+
+No Qt import at module level: the lock needs none, and a Qt application object is created
+only once a socket is actually needed (`ensure_app`).
+"""
+import os
+import sys
+import time
+
+from correction_ipc import ipc_name
+
+PRIMARY = 'primary'
+WOKE = 'woke'
+NOT_RESPONDING = 'not_responding'
+
+# How long a launch that lost the lock keeps trying. Chromium's ProcessSingleton waits 20 s for
+# its ACK; it must also cover the primary's own startup (model load before its event loop runs).
+WAKE_TIMEOUT_S = 20.0
+RETRY_INTERVAL_S = 0.2
+CONNECT_WAIT_MS = 200
+ACK_WAIT_MS = 200
+
+# The request on the correction socket (main.on_ipc_ready) and the primary's answer.
+SHOW_REQUEST = 'show'
+SHOW_ACK = b'ok\n'
+
+# The exit status of a launch that found a primary that does not answer.
+EXIT_NOT_RESPONDING = 3
+
+ERROR_ACCESS_DENIED = 5
+ERROR_ALREADY_EXISTS = 183
+
+LOCK_SUFFIX = '.lock'
+
+
+def instance_name():
+    """The lock's name: the correction socket's (per user; overridden by tests)."""
+    return ipc_name()
+
+
+def lock_path(name=None, environ=None):
+    """$XDG_RUNTIME_DIR/<name>.lock (per user, 0700, local); else the per-user data dir.
+
+    Never /tmp, where another user could create or symlink the name first."""
+    import app_paths
+    environ = os.environ if environ is None else environ
+    name = name or instance_name()
+    runtime = environ.get('XDG_RUNTIME_DIR')
+    if runtime and os.path.isdir(runtime):
+        base = runtime
+    else:
+        base = app_paths.user_data_dir(environ)
+    return os.path.join(base, name + LOCK_SUFFIX)
+
+
+def mutex_name(name=None):
+    """`Local\\<name>`: the session namespace; no backslash may follow the prefix."""
+    return 'Local\\' + (name or instance_name()).replace('\\', '_')
+
+
+class PosixLock:
+    """flock on a per-user file. The file is never deleted (unlink + recreate lets two
+    processes each lock a different inode of one path)."""
+
+    def __init__(self, path):
+        self.path = path
+        self.fd = None
+
+    def try_acquire(self):
+        """True when this process now holds the lock; False when another process holds it.
+        Any other failure raises OSError."""
+        import fcntl
+        if self.fd is not None:
+            return True
+        os.makedirs(os.path.dirname(self.path), mode=0o700, exist_ok=True)
+        # Python fds are not inheritable (PEP 446): no child can keep the lock alive.
+        fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.close(fd)
+            return False
+        except BaseException:
+            os.close(fd)
+            raise
+        self.fd = fd
+        try:
+            # For a person looking at the file; nothing reads it to decide anything.
+            os.ftruncate(fd, 0)
+            os.write(fd, f'{os.getpid()}\n'.encode('ascii'))
+        except OSError:
+            pass
+        return True
+
+    def release(self):
+        fd, self.fd = self.fd, None
+        if fd is not None:
+            os.close(fd)        # closing the only fd of the open file drops the flock
+
+
+class WindowsMutex:
+    """A named mutex used for its existence only: never owned, never waited on."""
+
+    def __init__(self, name, kernel32=None):
+        self.name = name
+        self.handle = None
+        self._k = kernel32
+
+    def _kernel32(self):
+        if self._k is None:
+            import ctypes
+            k = ctypes.WinDLL('kernel32', use_last_error=True)
+            k.CreateMutexW.restype = ctypes.c_void_p
+            k.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
+            k.CloseHandle.restype = ctypes.c_int
+            k.CloseHandle.argtypes = [ctypes.c_void_p]
+            k.get_last_error = ctypes.get_last_error
+            self._k = k
+        return self._k
+
+    def try_acquire(self):
+        if self.handle is not None:
+            return True
+        k = self._kernel32()
+        # NULL attributes: the handle is not inheritable. bInitialOwner FALSE: no ownership.
+        handle = k.CreateMutexW(None, False, self.name)
+        error = k.get_last_error()
+        if not handle:
+            if error == ERROR_ACCESS_DENIED:
+                return False            # it exists and is not ours to open: someone holds it
+            raise OSError(error, f'CreateMutexW({self.name}) failed')
+        if error == ERROR_ALREADY_EXISTS:
+            # Close at once: a loser's own handle would keep the object alive after the primary
+            # exits, and every retry of a hand-over would then see ALREADY_EXISTS.
+            k.CloseHandle(handle)
+            return False
+        self.handle = handle
+        return True
+
+    def release(self):
+        handle, self.handle = self.handle, None
+        if handle is not None:
+            self._kernel32().CloseHandle(handle)
+
+
+def make_lock(name=None, platform=None, environ=None, kernel32=None):
+    platform = sys.platform if platform is None else platform
+    name = name or instance_name()
+    if platform == 'win32':
+        return WindowsMutex(mutex_name(name), kernel32=kernel32)
+    return PosixLock(lock_path(name, environ))
+
+
+def _ensure_qt_app():
+    """The application object Qt's sockets want; WhisperWriterApp reuses it."""
+    from PySide6.QtWidgets import QApplication
+    return QApplication.instance() or QApplication(sys.argv)
+
+
+class Waker:
+    """Ask the primary to come to the front; one connection, kept while it is open."""
+
+    def __init__(self, name=None, ensure_app=_ensure_qt_app):
+        self.name = name or instance_name()
+        self.ensure_app = ensure_app
+        self.sock = None
+        self.buffer = b''
+
+    def step(self):
+        """One short attempt; True once the primary has answered."""
+        from PySide6.QtNetwork import QLocalSocket
+        if self.sock is None:
+            self.ensure_app()
+            sock = QLocalSocket()
+            sock.connectToServer(self.name)
+            if not sock.waitForConnected(CONNECT_WAIT_MS):
+                sock.abort()
+                return False
+            self.sock, self.buffer = sock, b''
+            sock.write(SHOW_REQUEST.encode('ascii') + b'\n')
+            sock.waitForBytesWritten(CONNECT_WAIT_MS)
+        sock = self.sock
+        sock.waitForReadyRead(ACK_WAIT_MS)
+        self.buffer += bytes(sock.readAll())
+        if SHOW_ACK in self.buffer:
+            return True
+        if sock.state() == QLocalSocket.UnconnectedState:
+            # The server went away (an old primary shutting down): start over.
+            self.sock = None
+        return False
+
+    def close(self):
+        sock, self.sock = self.sock, None
+        if sock is not None:
+            sock.abort()
+
+
+_held = None    # the lock this process holds as the primary
+
+
+def held():
+    return _held
+
+
+def release():
+    """Let go of the primary lock (cleanup before exit or restart); harmless when not held."""
+    global _held
+    lock, _held = _held, None
+    if lock is not None:
+        lock.release()
+
+
+def claim(timeout_s=WAKE_TIMEOUT_S, lock=None, waker=None, clock=time.monotonic,
+          sleep=time.sleep, log=print, ensure_app=_ensure_qt_app):
+    """Become the primary, or wake the one that is; returns PRIMARY, WOKE or NOT_RESPONDING."""
+    global _held
+    lock = lock or make_lock()
+    deadline = clock() + timeout_s
+    waker_made = waker
+    try:
+        while True:
+            try:
+                if lock.try_acquire():
+                    _held = lock
+                    return PRIMARY
+            except OSError as e:
+                log(f'Single instance: cannot take the lock ({e}); the guard is off for this run.')
+                return PRIMARY
+            if clock() >= deadline:
+                log(f'Single instance: another WhisperWriter holds the lock but is not responding '
+                    f'(no answer within {timeout_s:g} s).')
+                return NOT_RESPONDING
+            if waker_made is None:
+                waker_made = Waker(ensure_app=ensure_app)
+            if waker_made.step():
+                log('Single instance: WhisperWriter is already running; it was brought to the front.')
+                return WOKE
+            sleep(RETRY_INTERVAL_S)
+    finally:
+        if waker_made is not None:
+            waker_made.close()
