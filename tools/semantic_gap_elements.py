@@ -224,6 +224,10 @@ ELEMENTS = [
     element('Recording badge', ['RecIndicator'], 'elements/label: ui red label with an icon',
             STYLED, None, S(), 'painted',
             notes='drawn by ui/rec_indicator.py, pulses while recording (no Fomantic pulse)'),
+    element('Page logo', ['LogoBanner'], 'elements/image: ui centered image', STYLED, None,
+            S(), 'painted',
+            notes='ui/app_window.py (rc.6 item 4): the engraved logo at the top of the 狀態 and '
+                  '診斷 pages, rendered by icons.logo_pixmap; a picture has no states'),
     element('Tray menu', ['QMenu'], 'modules/dropdown: ui dropdown .menu', STYLED, None,
             S(Y, NA, NA, Y, NA), 'none',
             notes='item hover is `QMenu::item:selected`'),
