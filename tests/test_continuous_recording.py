@@ -15,7 +15,8 @@ What is proved here:
   (c) results are emitted in recording order even when transcriptions finish out of order;
   (d) stopping finishes the current segment and drains the queue; nothing is dropped;
   (e) the previous segment's text reaches the next transcription only when
-      recording_options.use_previous_context is on (default off, continuous mode only).
+      recording_options.use_previous_context is on (default on since 2026-12-06,
+      continuous mode only).
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_continuous_recording
 """
@@ -303,6 +304,8 @@ class B_Samples_are_contiguous_across_segments(Base):
 
 class C_Results_are_emitted_in_recording_order(Base):
     def test_out_of_order_completion_is_emitted_in_order(self):
+        # Several workers only run with the context chain off (it forces one worker).
+        self.cm.config['recording_options']['use_previous_context'] = False
         s = Stream()
         seg1, seg2, seg3 = s.segment(), s.segment(), s.segment()
         self.transcriber.gate(seg1)
@@ -451,9 +454,9 @@ class E_Context_only_when_the_setting_is_on(Base):
     def contexts(self):
         return [self.transcriber.contexts[key(seg)] for seg in self.segs]
 
-    def test_the_setting_defaults_to_off_and_no_context_is_passed(self):
-        self.assertFalse(
-            ConfigManager.get_config_value('recording_options', 'use_previous_context'))
+    def test_with_the_setting_off_no_context_is_passed(self):
+        # rc.5 (user, 2026-12-06): the setting defaults to ON; off must still mean no context.
+        self.cm.config['recording_options']['use_previous_context'] = False
         self.feed_three()
         self.assertEqual(self.contexts(), [None, None, None])
 
@@ -505,11 +508,13 @@ class F_The_recorder_is_a_drop_in_for_ResultThread(Base):
 class G_The_setting(unittest.TestCase):
     PATH = ('recording_options', 'use_previous_context')
 
-    def test_it_is_a_bool_that_defaults_to_off(self):
+    def test_it_is_a_bool_that_defaults_to_on(self):
+        # rc.5 (user, 2026-12-06): on by default, so continuous mode reads like one take
+        # recorded with press_to_toggle / hold_to_record.
         import config_models
         info = config_models.RecordingOptions.model_fields['use_previous_context']
         self.assertIs(info.annotation, bool)
-        self.assertIs(info.default, False)
+        self.assertIs(info.default, True)
         self.assertEqual(info.title, 'Use previous segment as context')
         self.assertIn('repeat', info.description)
 

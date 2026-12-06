@@ -76,7 +76,7 @@ The Recording page sets the hotkey and the mode.
 | Toggle | press to start, press again to end (the default of the Windows installer) |
 | Hold | records while the key is held, ends when you let go |
 
-"Silence duration" sets how long a pause is (only for Continuous and Auto stop); recordings shorter than "Min duration" are thrown away, so an accidental tap types nothing; in Continuous mode "Use previous segment as context" hands the previous text to the model as a hint (off by default: it can make wording more consistent, but can also carry an error forward).
+"Silence duration" sets how long a pause is (only for Continuous and Auto stop); recordings shorter than "Min duration" are thrown away, so an accidental tap types nothing; in Continuous mode "Use previous segment as context" hands the previous text to the model as a hint, so segmented recording reads closer to one whole take (on by default: wording is usually more consistent, but an error can be carried forward; turn it off if that happens).
 
 With "Show status window" (Misc page) on, a small label at the top centre of the screen shows Recording, Transcribing or Error; it never takes the focus, and mouse and keyboard pass through it.
 

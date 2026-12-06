@@ -943,8 +943,10 @@ class RecordingOptions(Section):
         description=(
             'Recordings shorter than this are thrown away instead of being transcribed, so '
             'an accidental tap of the key types nothing.'))
+    # On by default (user, 2026-12-06): continuous mode then reads like one take recorded with
+    # press_to_toggle / hold_to_record, where the model sees the whole utterance.
     use_previous_context: bool = Field(
-        False, title='Use previous segment as context',
+        True, title='Use previous segment as context',
         json_schema_extra=ui(apply='live', applies_when=[CONTINUOUS_MODE]),
         description=(
             'Give the model the text of the segment before as a hint while it transcribes the '

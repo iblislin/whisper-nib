@@ -48,7 +48,8 @@ Status: list closed by the user 2026-12-06 (feedback while testing rc.4). Bindin
 ## Recording
 12. Continuous mode without gaps: record the next segment while the previous one is
     transcribed (producer/consumer; no speech lost). Cross-segment context (previous text as
-    prompt) only behind a setting defaulting OFF until measured on r3.2.
+    prompt) behind a setting — **default ON** (user, 2026-12-06: continuous mode should read
+    like one press_to_toggle / hold_to_record take).
 
 ## Logo
 13. Render mocks (no app change until the user picks): Thin glyph enlarged in the square for

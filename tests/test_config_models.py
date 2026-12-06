@@ -66,7 +66,7 @@ def flatten(tree, trail=()):
 # the rc.3 keys plus these (rc.4 wave D: the recordings and log folders, null = default).
 ADDED_SINCE_RC3 = {'misc.recordings_dir': None, 'misc.log_dir': None,
                    'misc.ui_language': 'auto',   # rc.4 wave F: the interface language
-                   'recording_options.use_previous_context': False,   # rc.5 item 12
+                   'recording_options.use_previous_context': True,    # rc.5 item 12
                    'misc.status_indicator': True}                     # rc.5 item 10
 
 
