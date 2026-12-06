@@ -17,7 +17,8 @@
 | `…\_internal\` | Python、PySide6（Qt 6）、pydantic／pydantic-core（設定的 schema，`src/config_models.py`）、assets、`default-config.yaml`、OpenCC 字典 |
 | `…\_internal\PySide6\plugins\` | 只留 `platforms`（`qwindows.dll`）、`styles`、`imageformats`、`iconengines`、`tls` 等 Widgets 用得到的；`whisperwriter.spec` 刪掉 `opengl32sw.dll`（約 20 MB）、Qt Quick／Qml／Pdf 與 `platforminputcontexts`。Windows 的中文輸入法（IME）由 `qwindows.dll` 本身處理，不需要任何 input-context plugin |
 | `…\whisper.cpp\` | `whisper-server.exe`、`whisper.dll`、`ggml*.dll`（每種 CPU 指令集一個 `ggml-cpu-*.dll`、`ggml-vulkan.dll`）、MSVC runtime DLL |
-| `…\models\ggml-breeze-turbo-r32.bin` | 完整版內建的模型；檔名不帶 q8_0／f16，換版本時設定檔不用改。**純程式版沒有這個檔案**；程式內下載的模型在 `%LOCALAPPDATA%\WhisperWriter\models`（安裝資料夾之外，升級與解除安裝都不動它），解析順序見 `docs/models.md` |
+| `%LOCALAPPDATA%\WhisperWriter\models\ggml-breeze-turbo-r32-q8_0.bin`（f16 版是 `-f16.bin`） | 0.2.0-rc.6 起，完整版把內建的模型裝在**使用者的模型資料夾**（和程式內「下載模型」存放的地方相同），檔名與下載的相同；它是 WiX 的**永久元件**（`Permanent="yes"`），所以升級（兩個方向都一樣：手動把純程式版裝在完整版上也不會刪掉它）與解除安裝都不動它，解除安裝後要自己刪（0.8–1.5 GB）。CI 的「裝純程式版在完整版上」步驟斷言模型還在、而且程式選中它，解除安裝步驟斷言它還在。**純程式版沒有這個元件**；解析順序見 `docs/models.md` |
+| `…\models\ggml-breeze-turbo-r32.bin` | **rc.5 的完整版**才把模型放在安裝資料夾（rc.6 起的 MSI 不再有這個檔案，但程式仍會讀到它，直到那個安裝被取代）；CI 的 staged 資料夾仍用這個檔名，MSI 從那裡取檔、換成上面的名稱裝進模型資料夾。檔名不帶 q8_0／f16，換版本時設定檔不用改 |
 | `…\models\ggml-silero-v6.2.0.bin`、`variant.txt` | VAD 模型（兩種 MSI 都有）；`variant.txt` 寫 `q8_0`、`f16`（低於 0.2.1 的版本才有 f16 MSI）或 `app` |
 | `%APPDATA%\WhisperWriter\config.yaml` | 使用者設定；第一次啟動時從 `default-config.yaml` 複製，之後不再覆蓋 |
 | `%APPDATA%\WhisperWriter\whisperwriter.log` | stdout／stderr（視窗程式沒有主控台），含轉寫文字 |

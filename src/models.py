@@ -5,8 +5,11 @@ The ggml models of the whisper.cpp backend (rc.5 item 22, docs/models.md).
 
 The Windows MSI comes in two kinds: the full one carries the q8_0 model, the app-only one
 carries none, and the app downloads a model into the per-user MODELS DIRECTORY (outside the
-install dir, so no upgrade or uninstall touches it). Everything about where a model lives and
-how it gets there is here:
+install dir, so no upgrade or uninstall touches it). Since rc.6 the full MSI installs its model
+into that same directory, under its catalogue name, as a permanent component (packaging/windows/
+WhisperWriter.wxs), so a manual app-only install over a full one keeps it. A model that an rc.5
+full install left under the install dir is still read (the 'bundled' rule below) until that
+install is replaced. Everything about where a model lives and how it gets there is here:
 
 - `models_dir()`: %LOCALAPPDATA%\\WhisperWriter\\models; under the app's data dir elsewhere;
 - `resolve_model()`: the model in use -- the configured path, else the newest model of the
@@ -71,7 +74,9 @@ def models_dir(environ=None):
 
 
 def bundled_model_path(frozen=None, executable=None):
-    """Where the full MSI puts its model: <install dir>\\models\\ggml-breeze-turbo-r32.bin."""
+    """Where an rc.5 full MSI put its model: <install dir>\\models\\ggml-breeze-turbo-r32.bin.
+    (rc.6 full MSIs install it into the models directory instead; this path is still read, and
+    it is where a staged or source-tree package keeps it.)"""
     import app_paths
     return os.path.join(app_paths.install_dir(frozen, executable), 'models', BUNDLED_FILE)
 

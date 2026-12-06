@@ -20,9 +20,14 @@ Subcommands:
     build-info                       write build-info.json (version, commit, build date)
     notices                          write THIRD_PARTY_NOTICES.txt; fail on a missing licence
     update-check                     the frozen app's updater check against the real API
-    install-test                     install the MSI per-user, run it, check the variant
-    models-dir-test                  the installed app finds and uses a model in the models folder
-    uninstall-test                   remove it again and check the folder is gone
+    install-test                     install the MSI per-user, run it, check the variant; a full
+                                     install's model must be in the models folder (rc.6 item 1),
+                                     and --keeps-model: still there after the app-only MSI
+    no-model-test                    the installed app-only app with no model: the no-model selftest
+    models-dir-test                  the installed app finds and uses a model in a models folder
+    model-file --variant V           print the file name a full MSI's model gets in the models folder
+    uninstall-test                   remove it again and check the folder is gone (--keeps-model:
+                                     and the model is still in the models folder)
     sums OUT FILE...                 write SHA256SUMS.txt
     notes                            render the zh-TW release notes
 
@@ -36,6 +41,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 
@@ -276,7 +282,7 @@ def read_report(path):
 
 
 def check_selftest_report(rep, expect_probe=None, variant=None, version=None, update_token=None,
-                          model_source=None):
+                          model_source=None, model_file=None):
     print(json.dumps({k: v for k, v in rep.items() if k not in ('raw_text', 'post_text')},
                      ensure_ascii=False, indent=1))
     print(f"raw_text: {rep.get('raw_text')!r}")
@@ -287,6 +293,8 @@ def check_selftest_report(rep, expect_probe=None, variant=None, version=None, up
              f"(model_source {rep.get('model_source')!r}); it took the no-model case")
     if model_source is not None and rep.get('model_source') != model_source:
         fail(f"the model came from {rep.get('model_source')!r}, expected {model_source!r}")
+    if model_file is not None and rep.get('model_file') != model_file:
+        fail(f"the model in use is {rep.get('model_file')!r}, expected {model_file!r}")
     if rep.get('backend') != 'whispercpp' or rep.get('use_api'):
         fail('selftest did not run the whisper.cpp backend')
     if not rep.get('post_chars'):
@@ -372,14 +380,23 @@ def check_no_model_report(rep, expect_probe=None, variant=None, version=None, up
     ok('selftest, no-model case: no engine, no whisper-server, API mode unaffected, bundle complete')
 
 
-def run_selftest(exe, wav, report, extra=(), timeout=900):
+def isolated_models_env(folder, base=None):
+    """The environment of a run that must see a models folder of its own: LOCALAPPDATA (where
+    models.models_dir looks) points into `folder`. The permanent model the full MSI installed is
+    not touched, copied or hidden by deleting it."""
+    env = dict(os.environ if base is None else base)
+    env['LOCALAPPDATA'] = os.path.join(folder, 'LocalAppData')
+    return env
+
+
+def run_selftest(exe, wav, report, extra=(), timeout=900, env=None):
     report = os.path.abspath(report)
     os.makedirs(os.path.dirname(report), exist_ok=True)
     if os.path.exists(report):
         os.remove(report)
     cmd = [os.path.abspath(exe), '--selftest', os.path.abspath(wav), '--report', report, '--no-gpu', *extra]
     print('$', ' '.join(cmd), flush=True)
-    r = subprocess.run(cmd, timeout=timeout)
+    r = subprocess.run(cmd, timeout=timeout, env=env)
     print(f'exit code {r.returncode}')
     if not os.path.exists(report):
         app_log_tail()
@@ -626,16 +643,41 @@ def remove_models_marker(path):
         pass
 
 
-def check_variant_layout(variant, folder):
-    """What the install dir must hold: the full MSI carries the model, the app-only one none
-    (both carry the Silero VAD and say which they are in models/variant.txt)."""
+def model_in_folder(variant, environ=None):
+    """Where the full MSI of `variant` puts its model (rc.6 item 1): the user's models folder,
+    under the catalogue name, as a permanent component."""
+    return os.path.join(models.models_dir(environ), MODEL_NAME[variant])
+
+
+def check_model_kept(variant, environ=None):
+    """The model of `variant` is in the models folder and is not empty: an upgrade (either
+    direction) or an uninstall must leave it there."""
+    path = model_in_folder(variant, environ)
+    if not os.path.isfile(path):
+        fail(f'{path} is gone: the model of a full install must stay in the models folder')
+    if os.path.getsize(path) == 0:
+        fail(f'{path} is empty')
+    ok(f'{os.path.basename(path)} is in the models folder ({os.path.getsize(path)} bytes)')
+
+
+def make_newest(variant, environ=None):
+    """Touch the model of `variant` so the app picks it (the newest model of the folder wins):
+    an f16 install lands next to the q8_0 model that is still there, and the selftest must be
+    able to say which file it used."""
+    os.utime(model_in_folder(variant, environ), None)
+
+
+def check_variant_layout(variant, folder, environ=None):
+    """What an install must hold. The install dir carries NO ggml model for any variant (rc.6
+    item 1): the full MSI puts its model in the user's models folder, under its catalogue name,
+    as a permanent component. The app-only MSI carries none. Both carry the Silero VAD and say
+    which they are in models/variant.txt."""
     mdir = os.path.join(folder, 'models')
     bundled = os.path.join(mdir, INSTALLED_MODEL_NAME)
-    if variant == APP_VARIANT:
-        if os.path.exists(bundled):
-            fail(f'the app-only install still holds {bundled}')
-    elif not os.path.isfile(bundled):
-        fail(f'the {variant} install lacks its model {bundled}')
+    if os.path.exists(bundled):
+        fail(f'the {variant} install still holds {bundled}: the model belongs in the models folder')
+    if variant != APP_VARIANT:
+        check_model_kept(variant, environ)
     if not os.path.isfile(os.path.join(mdir, VAD_NAME)):
         fail(f'the {variant} install lacks the VAD model {VAD_NAME}')
     with open(os.path.join(mdir, 'variant.txt'), encoding='utf-8') as f:
@@ -657,6 +699,12 @@ def cmd_install_test(args):
         if not os.path.isfile(exe):
             fail(f'{exe} missing after install')
         check_variant_layout(args.variant, install_dir())
+        # The model that must be in the models folder and in use afterwards: a full install's own
+        # (a permanent component, rc.6 item 1) or, for the app-only MSI over a full install, the
+        # one the full MSI left there.
+        model = args.variant if args.variant != APP_VARIANT else args.keeps_model
+        if args.variant == APP_VARIANT and model:
+            check_model_kept(model)
         if not os.path.isfile(marker):
             fail(f'{marker} did not survive the install: an upgrade touched the models folder')
         shortcut = os.path.join(os.environ['APPDATA'], 'Microsoft', 'Windows', 'Start Menu', 'Programs',
@@ -666,39 +714,53 @@ def cmd_install_test(args):
         ok(f'installed {products[0][1]} to {install_dir()} with a Start-menu shortcut; '
            'the models folder is untouched')
         if args.wav:
-            rep = run_selftest(exe, args.wav, args.report)
-            if args.variant == APP_VARIANT:
-                check_no_model_report(rep, expect_probe=None, variant=args.variant)
-            else:
+            if model:
+                make_newest(model)
+                rep = run_selftest(exe, args.wav, args.report)
                 check_selftest_report(rep, expect_probe=expected_probe(), variant=args.variant,
-                                      model_source='bundled')
+                                      model_source='models_dir', model_file=MODEL_NAME[model])
+            else:
+                rep = run_selftest(exe, args.wav, args.report)
+                check_no_model_report(rep, expect_probe=None, variant=args.variant)
     finally:
         remove_models_marker(marker)
 
 
-def cmd_models_dir_test(args):
-    """On the installed app (the app-only MSI has no model of its own): a model in the user's
-    models folder is found and transcribes -- what the in-app download leaves behind."""
+def cmd_no_model_test(args):
+    """The app-only install and NO model: the frozen app's no-model selftest case. The full MSI's
+    model is a permanent component of the real models folder (and stays there), so the selftest
+    runs with a LOCALAPPDATA of its own that holds no model; the real folder is not touched."""
     exe = os.path.join(install_dir(), 'WhisperWriter.exe')
     if not os.path.isfile(exe):
         fail(f'{exe} is not installed')
-    folder = models.models_dir()
-    dest = os.path.join(folder, os.path.basename(args.model))
-    os.makedirs(folder, exist_ok=True)
-    shutil.copyfile(args.model, dest)
-    try:
-        rep = run_selftest(exe, args.wav, args.report)
+    with tempfile.TemporaryDirectory() as tmp:
+        rep = run_selftest(exe, args.wav, args.report, env=isolated_models_env(tmp))
+    check_no_model_report(rep, variant=args.variant)
+
+
+def cmd_models_dir_test(args):
+    """On the installed app (the app-only MSI has no model of its own): a model in the user's
+    models folder is found and transcribes -- what the in-app download leaves behind. Done in a
+    models folder of its own (LOCALAPPDATA of a throwaway folder), never in the real one, where
+    the full MSI's permanent model may be."""
+    exe = os.path.join(install_dir(), 'WhisperWriter.exe')
+    if not os.path.isfile(exe):
+        fail(f'{exe} is not installed')
+    with tempfile.TemporaryDirectory() as tmp:
+        env = isolated_models_env(tmp)
+        folder = models.models_dir(env)
+        os.makedirs(folder)
+        shutil.copyfile(args.model, os.path.join(folder, os.path.basename(args.model)))
+        rep = run_selftest(exe, args.wav, args.report, env=env)
         check_selftest_report(rep, expect_probe=expected_probe(), variant=args.variant,
                               model_source='models_dir')
         if rep.get('model_file') != os.path.basename(args.model):
             fail(f"the model in use is {rep.get('model_file')!r}, not {os.path.basename(args.model)!r}")
-    finally:
-        try:
-            os.remove(dest)
-            os.rmdir(folder)
-        except OSError:
-            pass
-    ok(f'the app-only install transcribes with a model from the models folder ({folder})')
+    ok(f'the app-only install transcribes with a model from a models folder of its own ({folder})')
+
+
+def cmd_model_file(args):
+    print(MODEL_NAME[args.variant])
 
 
 def cmd_uninstall_test(args):
@@ -712,6 +774,9 @@ def cmd_uninstall_test(args):
     if os.path.isdir(install_dir()):
         leftovers = [os.path.join(d, f) for d, _, fs in os.walk(install_dir()) for f in fs]
     print(f'leftover files in the install dir: {leftovers}')
+    if args.keeps_model:
+        # documented in the README: uninstalling leaves the models, like settings and recordings
+        check_model_kept(args.keeps_model)
     ok('uninstalled')
 
 
@@ -829,16 +894,30 @@ def main(argv=None):
         p.add_argument(name, required=True)
     p.add_argument('--wav')
     p.add_argument('--report', default='install-selftest.json')
+    p.add_argument('--keeps-model', choices=sorted(MODEL_NAME),
+                   help='app-only MSI over a full install: the model of this variant must still be '
+                        'in the models folder, and the app must use it')
     p.set_defaults(func=cmd_install_test)
+
+    p = sub.add_parser('no-model-test')
+    for name in ('--wav', '--report', '--variant'):
+        p.add_argument(name, required=True)
+    p.set_defaults(func=cmd_no_model_test)
 
     p = sub.add_parser('models-dir-test')
     for name in ('--model', '--wav', '--report', '--variant'):
         p.add_argument(name, required=True)
     p.set_defaults(func=cmd_models_dir_test)
 
+    p = sub.add_parser('model-file')
+    p.add_argument('--variant', required=True, choices=sorted(MODEL_NAME))
+    p.set_defaults(func=cmd_model_file)
+
     p = sub.add_parser('uninstall-test')
     p.add_argument('--msi', required=True)
     p.add_argument('--log', required=True)
+    p.add_argument('--keeps-model', choices=sorted(MODEL_NAME),
+                   help='the model of this variant must still be in the models folder afterwards')
     p.set_defaults(func=cmd_uninstall_test)
 
     p = sub.add_parser('check-size')

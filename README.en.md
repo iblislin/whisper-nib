@@ -37,7 +37,7 @@ WhisperWriter zh-TW is a dictation tool for Windows: press a hotkey, speak, and 
 
 **Beta and stable**: a version with `-rc.N` (for example `0.2.0-rc.5`) is a beta, marked Pre-release on the Releases page; one without is a stable release. The in-app updater follows the `stable` channel by default and offers released versions only; to receive betas, set the channel to `beta` on the Updates page (see [Updates](#updates)). 0.1.x has no such setting, so the first 0.2.0 beta has to be installed by hand; later versions can update from inside the program.
 
-**Uninstall**: Windows Settings, Apps, Installed apps, "WhisperWriter zh-TW", Uninstall. Your settings, recordings and logs stay in `%APPDATA%\WhisperWriter`; delete that folder yourself for a full clean-up.
+**Uninstall**: Windows Settings, Apps, Installed apps, "WhisperWriter zh-TW", Uninstall. Your settings, recordings and logs stay in `%APPDATA%\WhisperWriter`; delete that folder yourself for a full clean-up. **The model files stay too**: the model the full installer carries and any model you downloaded in the app both live in `%LOCALAPPDATA%\WhisperWriter\models` (0.8-1.5 GB); uninstalling does not delete them, so delete that folder by hand like the settings and recordings.
 
 ## First run
 
@@ -87,7 +87,7 @@ With "Show status window" (Misc page) on, a small label at the top centre of the
 
 - **Language**: Whisper has no zh-TW; choose "中文 (zh)" and the fine-tuned model plus OpenCC produce Traditional characters. "Auto-detect" lets Whisper decide for every recording.
 - **Use GPU**: off runs everything on the processor. Flash attention is `auto` (off on Intel integrated graphics, on elsewhere); Threads, VAD filter (cuts the parts where nobody speaks so long pauses cannot make the model invent text) and Suppress NST rarely need changing.
-- **Model path**: the bundled model is under `models\` in the install folder; change it only to use a ggml model of your own.
+- **Model path**: left at its default, the program finds a model itself: first in `%LOCALAPPDATA%\WhisperWriter\models` (where the full installer's model and models downloaded in the app live), then in the `models\` folder of an rc.5 full install; change it only to use a ggml model of your own.
 
 **API mode** ("Use API" on): recordings are **sent to the server you configure** and no longer stay on the machine. "Base URL" defaults to OpenAI (`https://api.openai.com/v1`) and can be your own compatible server; "Model" is one of OpenAI's names or the name your server expects; "API key" is saved to the `.env` file as `OPENAI_API_KEY`, not to the configuration file. Hotwords are sent to any server except `api.openai.com`, whose API has no such field. Settings for the other mode are hidden but kept, so switching back and forth loses nothing.
 

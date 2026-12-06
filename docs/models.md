@@ -22,17 +22,26 @@ each replaces the others (`AllowSameVersionUpgrades`), in every direction.
 
 `src/models.py` (standard library only; `packaging/windows/ci.py` imports it too).
 
-- **Models directory**: `%LOCALAPPDATA%\WhisperWriter\models`, per user, outside the install dir and
-  not part of any MSI component, so neither an upgrade nor an uninstall touches it. Where
-  `LOCALAPPDATA` is unset (Linux) it is `models/` under the app's data dir
-  (`app_paths.user_data_dir()`).
+- **Models directory**: `%LOCALAPPDATA%\WhisperWriter\models`, per user, outside the install dir.
+  A model downloaded by the app is not part of any MSI component. The model a **full** MSI carries
+  (rc.6) is installed here too, under its catalogue name (`ggml-breeze-turbo-r32-q8_0.bin` /
+  `-f16.bin`), as a **permanent** WiX component (`BundledModel`, `Permanent="yes"`): neither an
+  upgrade (in either direction, so a manual app-only install over a full one keeps it) nor an
+  uninstall removes it. Uninstalling therefore leaves 0.8-1.5 GB of model files, to be deleted by
+  hand like the settings and recordings (README says so). The staged package still carries the file
+  as `models\ggml-breeze-turbo-r32.bin` (so the CI smoke steps can run the staged folder); the MSI
+  takes it from there and the harvest of the install folder excludes it. The app-only MSI is built
+  without `-d ModelFile=` and has no such component. Where `LOCALAPPDATA` is unset (Linux) the
+  directory is `models/` under the app's data dir (`app_paths.user_data_dir()`).
 - **Resolution order** (`models.resolve_model`), first hit wins:
   1. `model_options.whispercpp.model_path` when it names an existing file. The shipped default
      config says `models/ggml-breeze-turbo-r32.bin` (the full MSI's file); that value is treated as
      *not set*, otherwise a downloaded model could never win over it.
   2. the **newest** `ggml-*.bin` in the models directory (the one downloaded last, or dropped there
      by hand; not the VAD, not `*.part`);
-  3. the model bundled by the full MSI, `<install dir>\models\ggml-breeze-turbo-r32.bin`.
+  3. the model left under the install dir by an rc.5 full install,
+     `<install dir>\models\ggml-breeze-turbo-r32.bin` (`bundled`); an rc.6 full MSI has no file
+     there, its model is rule 2. Read until that install is replaced.
 - `transcription.whispercpp_options()` is `whispercpp_backend.parse_options()` with that resolution,
   so the running engine and every later comparison use the same path.
 
@@ -74,6 +83,9 @@ A build without the token (a source run, a fork) says so in the dialog and names
 
 ## Upgrading from a full install
 
+(Only an rc.5 full install needs this: from rc.6 the full MSI's model already lives in the models
+directory as a permanent component, so `resolve_model` reports `models_dir` and nothing is copied.)
+
 `UpdateController` runs `main.preserve_model` on the download's worker thread after the app-only MSI
 is verified and **before** the install helper starts: when the model in use is the bundled one it is
 copied into the models directory under its catalogue name (`ggml-breeze-turbo-r32-q8_0.bin` or, for the
@@ -90,19 +102,29 @@ to a new models release change `src/models.py`.
 
 ## CI (`.github/workflows/windows-msi.yml`)
 
-On the windows-2022 runner: every smoke step of the full q8_0 MSI as before (bundled server, frozen
-selftest with `--model-source bundled`, updater dry run, kill test, install, selftest), then
+On the windows-2022 runner: every smoke step of the full q8_0 MSI as before (bundled server and the
+frozen selftest with `--model-source bundled` run on the STAGED folder, which still holds
+`models\ggml-breeze-turbo-r32.bin`; updater dry run, kill test), then the install. Since rc.6 the build
+passes `-d ModelFile=<catalogue name>` (`ci.py model-file --variant q8_0`) and the install step
+(`install-test --variant q8_0`) asserts the model is in the **models folder** (not in the install
+dir) and that the selftest used it (`model_source: models_dir`, `model_file`). Then
 
-1. stage + build the app-only MSI (`ci.py stage --variant app`, `-d Variant=app`);
-2. install it **over the full one** (`install-test --variant app`): one product named `(app)`, no
-   bundled model file, the VAD and `variant.txt = app` present, a marker file in the models folder
-   survived, and the frozen app's `--selftest` passes its no-model case (`check_no_model_report`);
-3. `models-dir-test`: a model copied into the models folder is found (`model_source: models_dir`)
-   and transcribes jfk.wav through the installed app-only MSI;
-4. install the full MSI **over the app-only one** (the other direction; marker survives again);
-5. only for versions below 0.2.1 (`steps.f16.outputs.build`, from the "Decide the f16 MSI" step):
+1. stage + build the app-only MSI (`ci.py stage --variant app`, `-d Variant=app`, no `ModelFile`);
+2. install it **over the full one** (`install-test --variant app --keeps-model q8_0`): one product
+   named `(app)`, no model file in the install dir, the VAD and `variant.txt = app` present, a marker
+   file in the models folder survived, **the full MSI's model is still in the models folder and the
+   installed app's selftest selects and uses it** (rc.6 item 1);
+3. `no-model-test`: the frozen app's no-model selftest case (`check_no_model_report`), run with a
+   `LOCALAPPDATA` of its own that holds no model, so the permanent model is neither deleted nor hidden;
+4. `models-dir-test`: a model copied into a models folder (again a throwaway `LOCALAPPDATA`) is found
+   (`model_source: models_dir`) and transcribes jfk.wav through the installed app-only MSI;
+5. install the full MSI **over the app-only one** (the other direction; marker and model survive);
+6. only for versions below 0.2.1 (`steps.f16.outputs.build`, from the "Decide the f16 MSI" step):
    download the f16 model (`fetch-models --variant f16`), stage and build the f16 MSI
-   (`--variant f16 --out build/stage-f16`, `-d Variant=f16`), install it **over the full q8_0 one**
-   (`install-test --variant f16`, which also runs the selftest with the bundled model);
-6. uninstall (the f16 MSI when it was built, else the q8_0 one); on a tag publish every MSI, the source
-   zip and `SHA256SUMS.txt` over **all** of them (uploaded last).
+   (`--variant f16 --out build/stage-f16`, `-d Variant=f16 -d ModelFile=...-f16.bin`), install it
+   **over the full q8_0 one** (`install-test --variant f16`: the f16 file is in the models folder next
+   to the q8_0 one, which stays; the selftest first touches it so it is the newest, which is the file
+   the app picks);
+7. uninstall (the f16 MSI when it was built, else the q8_0 one) with `--keeps-model`: the model is
+   still in the models folder afterwards (documented: uninstall leaves the models); on a tag publish
+   every MSI, the source zip and `SHA256SUMS.txt` over **all** of them (uploaded last).

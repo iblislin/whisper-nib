@@ -7,7 +7,9 @@
 # carries none (the app downloads a model from the models release, src/models.py, into the
 # user's models folder; the in-app updater always fetches the app-only MSI). All share one
 # UpgradeCode, so each upgrades the others, and a downloaded model (outside the install
-# folder) survives either way.
+# folder) survives either way. So does the full MSIs' own model (rc.6 item 1): it is installed
+# into the same models folder as a permanent component, so an app-only install over a full one
+# keeps it and an uninstall leaves it.
 #
 # The f16 transition: rc.4-and-earlier updaters only look for an MSI of their own variant, so
 # every version below 0.2.1 (rc.5 ... the final 0.2.0) ALSO builds, smoke-tests and publishes
@@ -292,8 +294,11 @@ jobs:
           $msi = "out/WhisperWriter-zhTW-$env:VERSION-q8_0.msi"
           $icon = (Resolve-Path assets/ww-logo.ico).Path
           $app = (Resolve-Path build/stage).Path
+          # the model is installed into the user's models folder under its catalogue name, as a
+          # permanent component (rc.6 item 1); src/models.py names the file
+          $modelFile = python packaging/windows/ci.py model-file --variant q8_0
           wix build packaging/windows/WhisperWriter.wxs -arch x64 -d Version=$env:MSI_VERSION -d Variant=q8_0 `
-            -d "IconPath=$icon" -bindpath "App=$app" -intermediatefolder build/wixobj-q8_0 -o $msi
+            -d "ModelFile=$modelFile" -d "IconPath=$icon" -bindpath "App=$app" -intermediatefolder build/wixobj-q8_0 -o $msi
           python packaging/windows/ci.py check-size $msi
 
       - name: Install the q8_0 MSI and run it
@@ -303,11 +308,13 @@ jobs:
 
       # ---- app-only: stage, MSI, install over the full one, no-model selftest -----------------
       # The package without the ggml model (the silero VAD stays). Installing it over the full
-      # MSI must replace it (same UpgradeCode), leave the user's models folder alone, and the
-      # frozen app's selftest must pass its no-model case: no engine, no whisper-server child,
-      # API mode unaffected. Then a model in the models folder (what the in-app download
-      # leaves) must be found and transcribe; then the full MSI goes back over the app-only
-      # one, the other direction of the upgrade.
+      # MSI must replace it (same UpgradeCode) and leave the user's models folder alone,
+      # including the full MSI's own model (a permanent component, rc.6 item 1), which the app
+      # still uses. The frozen app's selftest must pass its no-model case (no engine, no
+      # whisper-server child, API mode unaffected) in a models folder that holds none. Then a
+      # model in a models folder (what the in-app download leaves) must be found and
+      # transcribe; then the full MSI goes back over the app-only one, the other direction of
+      # the upgrade.
       - name: Stage the app-only package
         run: python packaging/windows/ci.py stage --app build/dist/WhisperWriter --whispercpp wcpp-out --models models --variant app --out build/stage-app --notices build/cfg/THIRD_PARTY_NOTICES.txt
 
@@ -324,10 +331,17 @@ jobs:
             -d "IconPath=$icon" -bindpath "App=$app" -intermediatefolder build/wixobj-app -o $msi
           python packaging/windows/ci.py check-size $msi
 
-      - name: Install the app-only MSI over the full one (must replace it) and run its no-model selftest
+      # rc.6 item 1: the full MSI's model is a permanent component of the models folder, so this
+      # manual app-only install keeps it and the app still selects it (the selftest runs on it).
+      - name: Install the app-only MSI over the full one (must replace it, keeps the model in the models folder)
         env:
           VERSION: ${{ steps.v.outputs.version }}
-        run: python packaging/windows/ci.py install-test --msi out/WhisperWriter-zhTW-$env:VERSION-app.msi --variant app --log logs/install-app.log --wav wcpp-out/samples/jfk.wav --report logs/selftest-installed-app.json
+        run: python packaging/windows/ci.py install-test --msi out/WhisperWriter-zhTW-$env:VERSION-app.msi --variant app --keeps-model q8_0 --log logs/install-app.log --wav wcpp-out/samples/jfk.wav --report logs/selftest-installed-app.json
+
+      # The no-model case and the "model in the models folder" case run with a models folder of
+      # their own (a throwaway LOCALAPPDATA), so the permanent model is never deleted or hidden.
+      - name: Smoke - the app-only install with no model
+        run: python packaging/windows/ci.py no-model-test --wav wcpp-out/samples/jfk.wav --report logs/selftest-no-model.json --variant app
 
       - name: Smoke - the app-only install uses a model from the models folder
         run: python packaging/windows/ci.py models-dir-test --model models/ggml-breeze-turbo-r32-q8_0.bin --wav wcpp-out/samples/jfk.wav --report logs/selftest-models-dir.json --variant app
@@ -359,8 +373,9 @@ jobs:
           $msi = "out/WhisperWriter-zhTW-$env:VERSION-f16.msi"
           $icon = (Resolve-Path assets/ww-logo.ico).Path
           $app = (Resolve-Path build/stage-f16).Path
+          $modelFile = python packaging/windows/ci.py model-file --variant f16
           wix build packaging/windows/WhisperWriter.wxs -arch x64 -d Version=$env:MSI_VERSION -d Variant=f16 `
-            -d "IconPath=$icon" -bindpath "App=$app" -intermediatefolder build/wixobj-f16 -o $msi
+            -d "ModelFile=$modelFile" -d "IconPath=$icon" -bindpath "App=$app" -intermediatefolder build/wixobj-f16 -o $msi
           python packaging/windows/ci.py check-size $msi
           Remove-Item -Recurse -Force build/stage-f16, build/wixobj-f16
 
@@ -378,7 +393,8 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           # the f16 install is the one on the machine when it was built, else the full q8_0 one
           $variant = if ($env:F16 -eq 'true') { 'f16' } else { 'q8_0' }
-          python packaging/windows/ci.py uninstall-test --msi out/WhisperWriter-zhTW-$env:VERSION-$variant.msi --log logs/uninstall.log
+          # the model of a full install is a permanent component: uninstalling leaves it (README)
+          python packaging/windows/ci.py uninstall-test --msi out/WhisperWriter-zhTW-$env:VERSION-$variant.msi --keeps-model $variant --log logs/uninstall.log
 
       # One publishing step, after every test: the release, every MSI (app-only, full q8_0 and,
       # below 0.2.1, full f16), the source zip, then SHA256SUMS.txt over ALL of them LAST (the
