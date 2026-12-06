@@ -22,6 +22,8 @@
 | whisper.cpp | MIT | Windows 版內建的語音辨識引擎 |
 | OpenCC | Apache-2.0 | 簡繁轉換 |
 | whisper-large-v3-turbo（模型的基底） | MIT | 微調模型的基底 |
+| Whisper 的 tokenizer 詞彙（`assets/whisper-tokenizer.json`，取自 openai/whisper-large-v3-turbo） | MIT | 計算初始提示詞與自訂詞彙的 token 數（0.2.0-rc.6 起隨 Windows 安裝版附上） |
+| Hugging Face tokenizers | Apache-2.0 | 上述 token 的計算（Windows 安裝版內附） |
 | Semantic UI 2.5.0（semantic-ui-css，© Semantic Org） | MIT | 介面主題的顏色、圓角、間距等數值（`src/ui/theme.py`，見 `docs/ui-theme.md`） |
 | Phosphor Icons 2.1.1（© Phosphor Icons） | MIT | 介面圖示（`assets/phosphor/`） |
 | pydantic | MIT | 設定 schema 的型別與檢查 |
@@ -53,6 +55,8 @@ descriptions verbatim; since 0.2.0-rc.4 they are rewritten and the file carries 
 | whisper.cpp | MIT | speech recognition engine bundled in the Windows build |
 | OpenCC | Apache-2.0 | Simplified-to-Traditional conversion |
 | whisper-large-v3-turbo (base of the fine-tuned model) | MIT | base of the fine-tuned model |
+| Whisper tokenizer vocabulary (`assets/whisper-tokenizer.json`, from openai/whisper-large-v3-turbo) | MIT | counts the tokens of the initial prompt and the hotwords (shipped with the Windows installer from 0.2.0-rc.6) |
+| Hugging Face tokenizers | Apache-2.0 | does that counting (bundled in the Windows installer) |
 | Semantic UI 2.5.0 (semantic-ui-css, © Semantic Org) | MIT | colours, radii, paddings and other values of the UI theme (`src/ui/theme.py`, see `docs/ui-theme.md`) |
 | Phosphor Icons 2.1.1 (© Phosphor Icons) | MIT | UI icons (`assets/phosphor/`) |
 | pydantic | MIT | typed config schema and validation |

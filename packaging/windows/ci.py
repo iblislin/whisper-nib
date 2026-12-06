@@ -287,6 +287,21 @@ def check_chime(rep):
         fail(f"the completion chime was not found in the bundle: {rep.get('chime_file')!r}")
 
 
+def check_tokenizer(rep):
+    """rc.6 item 5: the frozen app counted the known string with the bundled Whisper tokenizer
+    and got the number smoke-expect.json says (the prompt-token counters work in the MSI)."""
+    with open(os.path.join(HERE, 'smoke-expect.json'), encoding='utf-8') as f:
+        expect = json.load(f)
+    if rep.get('token_probe_count') is None:
+        fail(f"the app could not count tokens: {rep.get('token_probe_reason')!r}")
+    if rep.get('token_probe') != expect['token_probe']:
+        fail(f"the app counted {rep.get('token_probe')!r}, not {expect['token_probe']!r}")
+    if rep['token_probe_count'] != expect['token_probe_count']:
+        fail(f"{expect['token_probe']!r} counted as {rep['token_probe_count']} tokens, "
+             f"expected {expect['token_probe_count']}")
+    ok(f"token counting: {rep['token_probe_count']} tokens, as expected")
+
+
 def check_selftest_report(rep, expect_probe=None, variant=None, version=None, update_token=None,
                           model_source=None, model_file=None):
     print(json.dumps({k: v for k, v in rep.items() if k not in ('raw_text', 'post_text')},
@@ -302,6 +317,7 @@ def check_selftest_report(rep, expect_probe=None, variant=None, version=None, up
     if model_file is not None and rep.get('model_file') != model_file:
         fail(f"the model in use is {rep.get('model_file')!r}, expected {model_file!r}")
     check_chime(rep)
+    check_tokenizer(rep)
     if rep.get('backend') != 'whispercpp' or rep.get('use_api'):
         fail('selftest did not run the whisper.cpp backend')
     if not rep.get('post_chars'):
@@ -356,6 +372,7 @@ def check_no_model_report(rep, expect_probe=None, variant=None, version=None, up
     if not rep.get('frozen'):
         fail('selftest did not run frozen')
     check_chime(rep)
+    check_tokenizer(rep)
     if rep.get('no_model') is not True:
         fail(f"the selftest did not take the no-model case (model_source {rep.get('model_source')!r}, "
              f"model_file {rep.get('model_file')!r}): a model is on this machine")

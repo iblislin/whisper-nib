@@ -23,6 +23,13 @@ PyYAML==6.0.3
 # Live memory of the app and its whisper-server child on the 「狀態」 page (src/resources.py,
 # rc.5 item 21). BSD-3-Clause. nvidia-ml-py is NOT shipped: Windows reads GPU memory from PDH.
 psutil==7.2.2
+# Counts the tokens of the initial prompt and the hotwords against Whisper's 223-token cap
+# (src/prompt_budget.py, rc.6 item 5) with the multilingual Whisper tokenizer.json bundled
+# under assets/. Apache-2.0. Its metadata requires huggingface-hub (and that its own
+# dependencies), which `pip check` insists on, so they are locked too; the spec keeps
+# huggingface_hub OUT of the bundle (tokenizers imports it only for from_pretrained, which the
+# app never calls).
+tokenizers==0.23.1
 # The configuration schema (src/config_models.py); openai also needs it, but the app's own
 # use must not depend on that. pydantic-core is its compiled half: whisperwriter.spec
 # collects it explicitly.

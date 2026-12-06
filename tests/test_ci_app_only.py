@@ -181,6 +181,7 @@ def full_report(**over):
            'server_in_job': True, 'server_in_job_checked': True, 'server_log': log.name,
            'vendor': 'cpu', 'update_token': 'absent', 'load_s': 1.0, 'transcribe_s': 2.0,
            'pydantic': '2.14.4', 'pydantic_core': '2.50.5', 'variant': 'q8_0', 'chime_found': True,
+           'token_probe': 'Claude Code, glab snippet, MCP', 'token_probe_count': 11,
            'model_source': 'bundled', 'model_file': models.BUNDLED_FILE}
     rep.update(over)
     return rep
@@ -191,6 +192,7 @@ def no_model_report(**over):
            'engine_started': False, 'whisper_server_children': [], 'missing_local': True,
            'missing_with_api': False, 'notice': 'x', 'no_model_problems': [], 'resource_problems': [],
            'resources': {'ram_bytes': 10 ** 8}, 'pydantic': '2', 'pydantic_core': '2', 'chime_found': True,
+           'token_probe': 'Claude Code, glab snippet, MCP', 'token_probe_count': 11,
            'update_token': 'absent', 'variant': 'app', 'version': '0.2.0-rc.5'}
     rep.update(over)
     return rep
