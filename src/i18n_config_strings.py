@@ -15,7 +15,7 @@ TABS = (
     QT_TRANSLATE_NOOP('config:tabs', 'Recording options'),
     QT_TRANSLATE_NOOP('config:tabs', 'Post processing'),
     QT_TRANSLATE_NOOP('config:tabs', 'Misc'),
-    QT_TRANSLATE_NOOP('config:tabs', 'Correction and recordings'),
+    QT_TRANSLATE_NOOP('config:tabs', 'Correction'),
     QT_TRANSLATE_NOOP('config:tabs', 'Updates'),
 )
 

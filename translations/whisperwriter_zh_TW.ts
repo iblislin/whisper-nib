@@ -830,8 +830,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>更新</translation>
     </message>
     <message>
-        <source>Correction and recordings</source>
-        <translation>修正與錄音</translation>
+        <source>Correction</source>
+        <translation>修正</translation>
     </message>
 </context>
 <context>

@@ -5,7 +5,7 @@ rc.6 items 12 and 13: display placement. A setting can declare `ui(tab=...)` to 
 tab of the settings window, under its own `section` header, without moving in the configuration
 file; the window never names the setting.
 
-- item 12: 「儲存錄音」 and 「錄音資料夾」 show on the tab 「修正與錄音」, under 「錄音保存」,
+- item 12: 「儲存錄音」 and 「錄音資料夾」 show on the tab 「修正」 (rc.8 item 5; 「修正與錄音」 in rc.6), under 「錄音保存」,
   right after 「清單顯示筆數」;
 - item 13: 「完成時提示音」 and 「顯示狀態視窗」 show at the end of the 錄音 tab under 「提示」.
 
@@ -83,7 +83,7 @@ class Metadata(unittest.TestCase):
         self.assertEqual(config_models.apply_level(('misc', 'recordings_dir')), 'restart')
 
     def test_the_tab_title_comes_from_the_models(self):
-        self.assertEqual(config_models.TAB_TITLES['correction_popup'], 'Correction and recordings')
+        self.assertEqual(config_models.TAB_TITLES['correction_popup'], 'Correction')
 
 
 class CorrectionTab(unittest.TestCase):
@@ -105,9 +105,9 @@ class CorrectionTab(unittest.TestCase):
         self.assertEqual(names.index('misc.save_recordings'),
                          names.index('correction_popup.history_length') + 1)
 
-    def test_the_tab_is_named_correction_and_recordings(self):
+    def test_the_tab_is_named_correction_again(self):   # rc.8 item 5
         index = self.w.tab_categories.index('correction_popup')
-        self.assertEqual(self.w.tabs.tabText(index), '修正與錄音')
+        self.assertEqual(self.w.tabs.tabText(index), '修正')
 
     def test_the_misc_tab_keeps_the_others_and_has_no_empty_header(self):
         order = tab_order(self.w, 'misc')
@@ -173,7 +173,7 @@ class English(unittest.TestCase):
         self.addCleanup(use_language, 'zh_TW')
         w = env_window(self, WIN)
         index = w.tab_categories.index('correction_popup')
-        self.assertEqual(w.tabs.tabText(index), 'Correction and recordings')
+        self.assertEqual(w.tabs.tabText(index), 'Correction')
         self.assertIn(('header', 'Keeping recordings'), tab_order(w, 'correction_popup'))
         self.assertIn(('header', 'Feedback'), tab_order(w, 'recording_options'))
 

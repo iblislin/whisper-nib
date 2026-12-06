@@ -205,10 +205,11 @@ FEEDBACK = QT_TRANSLATE_NOOP('config_models', 'Feedback')                       
 
 # The settings window's tab titles where a tab is not named after its category (the title the
 # window makes from the key is 'Correction popup' for `correction_popup`); English source text
-# marked for lupdate in the context 'config:tabs'. rc.6 item 12: the tab also holds the
-# recordings' settings.
+# marked for lupdate in the context 'config:tabs'. rc.6 item 12 named the tab 'Correction and
+# recordings' because it also holds the recordings' settings; rc.8 item 5 shortened it to
+# 'Correction' again (the settings stay where rc.6 put them).
 TAB_TITLES = {
-    'correction_popup': QT_TRANSLATE_NOOP('config:tabs', 'Correction and recordings'),
+    'correction_popup': QT_TRANSLATE_NOOP('config:tabs', 'Correction'),
 }
 
 

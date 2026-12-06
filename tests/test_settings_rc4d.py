@@ -79,7 +79,7 @@ class P3FakeWindowsOnLinux(unittest.TestCase):
         self.assertTrue(w.settings['recording_options.input_backend'].field.isHidden())
         self.assertFalse(w.settings['correction_popup.hotkey'].field.isHidden())
         self.assertFalse(w.settings['updates.channel'].field.isHidden())
-        self.assertTrue(tab_visible(w, 'Correction and recordings'))
+        self.assertTrue(tab_visible(w, 'Correction'))
 
     def test_linux_typing_tools_are_not_offered(self):
         w = env_window(self, WIN)
@@ -96,7 +96,7 @@ class P4Linux(unittest.TestCase):
         self.assertTrue(w.settings['correction_popup.hotkey'].field.isHidden())
         # rc.5 item 25: the tab also holds the list length, which every platform has, so it
         # stays; only the hotkey in it is Windows-only
-        self.assertTrue(tab_visible(w, 'Correction and recordings'))
+        self.assertTrue(tab_visible(w, 'Correction'))
         self.assertFalse(w.settings['correction_popup.history_length'].field.isHidden())
         self.assertFalse(tab_visible(w, 'Updates'))
         self.assertTrue(tab_visible(w, 'Misc'))      # control
