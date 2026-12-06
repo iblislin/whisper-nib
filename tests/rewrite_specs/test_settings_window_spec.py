@@ -1450,9 +1450,11 @@ class Applicability(Case):
             self.assertTrue(w.settings[path].field.isHidden(), path)
         self.assertFalse(w.settings[RESTART_2].field.isHidden())
         visible = {c: w.tabs.isTabVisible(w.tabs.indexOf(w.tab_pages[c])) for c in w.tab_categories}
+        # rc.5 item 25: the Correction popup tab also holds the list length, which every
+        # platform has, so only the Windows-only updates tab is empty here
         self.assertEqual(visible, {'model_options': True, 'recording_options': True,
                                    'post_processing': True, 'misc': True,
-                                   'correction_popup': False, 'updates': False})
+                                   'correction_popup': True, 'updates': False})
         w = self.make(WIN)
         self.assertTrue(w.settings[RESTART_2].field.isHidden())
         self.assertFalse(w.settings[POPUP].field.isHidden())
@@ -1479,7 +1481,10 @@ class Applicability(Case):
         self.addCleanup(dispose, w)
         self.assertEqual(sw.SettingsWindow.tab_has_extra(w, 'updates'), False)
         self.assertTrue(w.tabs.isTabVisible(w.tabs.indexOf(w.tab_pages['updates'])))
-        self.assertFalse(w.tabs.isTabVisible(w.tabs.indexOf(w.tab_pages['correction_popup'])))
+        # control: a plain window hides that same tab on this platform (rc.5 item 25 gave the
+        # Correction popup tab a setting of every platform, so it is no longer the empty one)
+        plain = self.make(LINUX)
+        self.assertFalse(plain.tabs.isTabVisible(plain.tabs.indexOf(plain.tab_pages['updates'])))
 
     def test_a_section_header_is_hidden_when_none_of_its_settings_is_shown(self):
         w = self.make(WIN)
