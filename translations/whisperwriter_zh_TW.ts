@@ -290,8 +290,35 @@ The third-party components shipped with the program and the full texts of their 
         <translation>顯示狀態視窗</translation>
     </message>
     <message>
-        <source>Show a small floating label at the top centre of the screen: Recording while you speak, Transcribing while the text is being made, Error when it failed. Mouse and keyboard pass through it, so it never takes the focus. The tray icon shows the same states either way.</source>
-        <translation>在螢幕上方中央顯示一個小小的浮動標籤：說話時顯示「錄音中」（REC）、轉寫時顯示「轉寫中」、出錯時顯示「錯誤」。滑鼠和鍵盤會穿過它，所以它不會搶走焦點。不論開或關，系統匣圖示都會顯示同樣的狀態。</translation>
+        <source>Show a small floating label on the screen: Recording while you speak, Transcribing while the text is being made, Error when it failed. Mouse and keyboard pass through it, so it never takes the focus. The tray icon shows the same states either way.</source>
+        <translation>在螢幕上顯示一個小小的浮動標籤：說話時顯示「錄音中」（REC）、轉寫時顯示「轉寫中」、出錯時顯示「錯誤」。滑鼠和鍵盤會穿過它，所以它不會搶走焦點。不論開或關，系統匣圖示都會顯示同樣的狀態。位置在下面的「狀態視窗位置」設定。</translation>
+    </message>
+</context>
+<context>
+    <name>config:misc.status_position</name>
+    <message>
+        <source>Top</source>
+        <translation>上方</translation>
+    </message>
+    <message>
+        <source>Bottom</source>
+        <translation>下方</translation>
+    </message>
+    <message>
+        <source>Left</source>
+        <translation>左方</translation>
+    </message>
+    <message>
+        <source>Right</source>
+        <translation>右方</translation>
+    </message>
+    <message>
+        <source>Status window position</source>
+        <translation>狀態視窗位置</translation>
+    </message>
+    <message>
+        <source>Which edge of the screen the status window sits at. Top and bottom: horizontally centred; left and right: vertically centred. It stays on the screen the pointer is on and never covers the taskbar. The next label shown uses the new place.</source>
+        <translation>狀態視窗放在螢幕的哪一邊。上方與下方：水平置中；左方與右方：垂直置中。它會出現在滑鼠所在的螢幕，而且不會蓋住工作列。下一次顯示的標籤就會用新的位置。</translation>
     </message>
 </context>
 <context>
@@ -830,8 +857,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>更新</translation>
     </message>
     <message>
-        <source>Correction and recordings</source>
-        <translation>修正與錄音</translation>
+        <source>Correction</source>
+        <translation>修正</translation>
     </message>
 </context>
 <context>
@@ -897,6 +924,10 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Only has an effect while VAD filter (Local) is on.</source>
         <translation>只在打開「VAD 過濾」時有作用。</translation>
+    </message>
+    <message>
+        <source>Only has an effect while Show status window is on.</source>
+        <translation>只有在「顯示狀態視窗」開啟時才有作用。</translation>
     </message>
     <message>
         <source>Flash attention only has an effect on the GPU: set Device to GPU first.</source>

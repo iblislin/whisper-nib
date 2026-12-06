@@ -161,6 +161,59 @@ class Render(unittest.TestCase):
         self.assertEqual(notices.missing_from(self.text, packages + [('zzz', '1')]), ['zzz 1'])
 
 
+class LgplSources(unittest.TestCase):
+    """rc.8 item 8: every LGPL entry says where the corresponding source of ITS version is."""
+
+    LGPL = ('pyside6-essentials', 'shiboken6', 'pynput')
+
+    def real_lock(self):
+        with open(os.path.join(REPO, 'packaging', 'windows', 'requirements.txt'), encoding='utf-8') as f:
+            return dict(notices.lock_packages(f.read()))
+
+    def test_every_lgpl_package_of_the_real_lock_has_a_source_for_its_locked_version(self):
+        lock = self.real_lock()
+        for name in self.LGPL:
+            self.assertIn(name, lock)       # control: the three are what the MSI bundles
+            template = notices.LGPL_SOURCES.get(name)
+            self.assertTrue(template, name)
+            source = template.format(version=lock[name])
+            self.assertTrue(source.startswith('https://'), name)
+            self.assertIn(f'v{lock[name]}', source, name)     # the tag of exactly this version
+
+    def test_collected_lgpl_entries_never_have_an_empty_source(self):
+        # the real distributions where installed (the lock's three LGPL ones are in the dev
+        # environment and on the Windows runner), every LGPL entry among them
+        import importlib.metadata
+        lock = self.real_lock()
+        packages = [(name, lock[name]) for name in self.LGPL]
+        try:
+            entries, problems = notices.collect(packages)
+        except importlib.metadata.PackageNotFoundError:
+            self.skipTest('the LGPL packages are not installed here')
+        lgpl = [e for e in entries if 'LGPL' in e.licence.upper()]
+        self.assertEqual(sorted(e.name for e in lgpl), sorted(self.LGPL))     # control
+        self.assertEqual([e.name for e in lgpl if not e.source], [])
+        self.assertFalse([p for p in problems if 'source' in p], problems)
+
+    def test_a_fake_lgpl_package_without_a_source_is_a_problem(self):
+        DISTS['fakelib'] = FakeDist('2.0', {'License': 'LGPLv3'}, {'x.dist-info/COPYING': 'TEXT'})
+        self.addCleanup(DISTS.pop, 'fakelib')
+        entries, problems = notices.collect([('fakelib', '2.0')], find, {})
+        self.assertEqual(entries[0].source, '')
+        self.assertTrue(any('fakelib' in p and 'LGPL_SOURCES' in p for p in problems), problems)
+
+    def test_the_source_is_rendered_next_to_the_package(self):
+        fallback = tempfile.NamedTemporaryFile('w', delete=False, suffix='.txt')
+        fallback.write('LGPL TEXT')
+        fallback.close()
+        self.addCleanup(os.unlink, fallback.name)
+        entries, problems = notices.collect(
+            [('pyside6-essentials', '6.12.1')], find, {'pyside6-essentials': ('LGPL-3.0', fallback.name)})
+        self.assertEqual(problems, [])
+        text = notices.render(entries, [])
+        self.assertIn('  source: https://code.qt.io/cgit/pyside/pyside-setup.git/tag/?h=v6.12.1', text)
+
+
 class HandList(unittest.TestCase):
     def test_hand_entries_never_guess_a_model_licence(self):
         entries = notices.hand_entries(whispercpp_licence=None, whispercpp_version='v1.9.6',

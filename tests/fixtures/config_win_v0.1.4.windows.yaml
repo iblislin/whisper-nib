@@ -1,0 +1,260 @@
+# Windows variant of config.zh-TW.yaml: dictation is sent to the remote
+# whisper-server on gpu-host through the ssh tunnel that start-whisperwriter.ps1
+# opens on 127.0.0.1:8080. Install it on the Windows box with:
+#
+#     copy config.zh-TW.windows.yaml src\config.yaml
+#
+# Differences from config.zh-TW.yaml, and nothing else: use_api true, base_url the
+# tunnel, device cpu, activation_key ctrl_right, and recording_mode press_to_toggle.
+# input_method stays clipboard, which on Windows pastes with a pynput Ctrl+V instead
+# of xdotool (per-character typing gets composed by a pinyin IME). Regenerate it from
+# config.zh-TW.yaml whenever that one changes -- it drifted once already (2026-09-29:
+# 權限 moved into opencc_keep and save_recordings went to 200 there but not here).
+#
+# --- original header of config.zh-TW.yaml follows ---
+#
+# Reference copy of the working configuration. Install it with:
+#
+#     cp config.zh-TW.yaml src/config.yaml
+#
+# The live file at src/config.yaml is in upstream's .gitignore, so this tracked copy
+# is the only version that survives a fresh clone. Keep the two in sync by hand.
+#
+# It also exists because the settings GUI rewrites src/config.yaml with yaml.dump on
+# save, which silently discards every comment below. If that happens, the reasoning
+# is still here.
+#
+# ---------------------------------------------------------------------------
+#
+# WhisperWriter configuration tuned for Traditional Chinese (Taiwan) dictation on
+# this workstation: Arch Linux, X11 + awesome, fcitx5/rime, RTX 5060 Ti (Blackwell),
+# Bluetooth headset microphone. See NOTES-zh-TW.md for the reasoning behind these
+# values and for the local patches they depend on.
+
+model_options:
+  use_api: true
+
+  common:
+    language: zh
+    temperature: 0.0
+    # Whisper treats initial_prompt as preceding context, not as an instruction, so
+    # this demonstrates the target style rather than describing it: Traditional
+    # characters, Taiwanese vocabulary, full-width punctuation, and Chinese prose
+    # carrying English technical terms.
+    #
+    # Keep this SHORT and keep it a style demo. Vocabulary belongs in `hotwords`
+    # below, which is delivered per-window and cannot be evicted; words parked here
+    # are the first thing dropped from a long dictation. Measured 2026-09-14: this
+    # string is 60 tokens of the 223 available.
+    #
+    # Budget: 223 tokens. faster-whisper caps the prompt at `max_length // 2 - 1`
+    # with max_length = 448 (transcribe.py, get_prompt), and it keeps the TAIL —
+    # `previous_tokens[-(223):]` — so anything over the cap is dropped from the
+    # FRONT. Count the real number with the model's own tokenizer, not by eye:
+    #
+    #   venv/bin/python -c 'from tokenizers import Tokenizer; import glob; \
+    #     t=Tokenizer.from_file(glob.glob("~/.cache/huggingface/hub/models--*turbo*/snapshots/*/tokenizer.json")[0]); \
+    #     print(len(t.encode(" "+PROMPT).ids))'
+    #
+    # Every mis-heard word is worth one grep before guessing at it: the app logs
+    # every transcription, so the wrong form it actually produces is on record —
+    #
+    #   journalctl --user -u whisperwriter.service --output=cat \
+    #     | rg -o 'Post-processed line: (.*)' -r '$1'
+    #
+    # Do not invent the wrong form. A replacement built from a guessed mis-hearing
+    # fires on text that was never wrong.
+    initial_prompt: "以下是繁體中文的口述紀錄,內容中英夾雜。範例:我剛把 Kafka 的 consumer group 重設,然後在 GitLab 開了一個 MR,請幫我看 pipeline 有沒有過。"
+
+    # The vocabulary list, as opposed to the style demo above. Local model only —
+    # the OpenAI API has no equivalent parameter, so this is ignored under use_api.
+    #
+    # Why both: get_prompt() concatenates hotwords and initial_prompt into the same
+    # <|startofprev|> region, but they are delivered differently. initial_prompt is
+    # prepended to the accumulated tokens once, and each window keeps only the LAST
+    # 223 of those — so a long dictation evicts it, and a temperature-ladder prompt
+    # reset (prompt_reset_on_temperature, 0.5) clears it outright. hotwords is passed
+    # in fresh on every 30s window and survives both.
+    #
+    # Budget: 223 tokens, truncated from the END ([:223]) — the opposite of
+    # initial_prompt — so the most important terms go FIRST here.
+    #
+    # Edit this with the whisper-vocab.py script in the reading-dictated-zh-input
+    # skill rather than by hand: it counts tokens with the model's own tokenizer,
+    # keeps this file and src/config.yaml in sync, and refuses an edit that would
+    # push the list past the cap. `whisper-vocab.py status` prints the live number,
+    # which is why no token count is written here to go stale.
+    hotwords: "Claude Code, glab snippet, snippet, agent, mirror, spec, push, K8s, MCP, ticket, hover, computer science, 私鑰, 公鑰, hotwords, repo, Schema Registry, Avro, parsing, stack trace, error message, error log, error, token, Docker image, Docker Compose, JSON, YAML file, YAML, Claude, CLAUDE.md, session, tmux session, session id, Ubuntu, Debian, Arch Linux, Fedora, Alpine, Rocky Linux, openSUSE, glab, GitLab, merge request, pipeline, Kafka, consumer group, Docker, systemd, pacman, Harbor, MongoDB, Jira, worktree, rebase, commit"
+
+  api:
+    model: whisper-1
+    base_url: http://127.0.0.1:8080/v1
+    api_key: null
+
+  local:
+    # large-v3-turbo is large-v3's encoder with a 4-layer decoder instead of 32:
+    # roughly 8x faster for a small accuracy cost, and it keeps the multilingual
+    # code-switching that Chinese-only fine-tunes give up.
+    model: large-v3-turbo
+    device: cpu
+    # float16 is the measured-safe choice, but int8 is no longer ruled out. This
+    # comment used to say int8 "fails at runtime" on Blackwell (sm_120); that was
+    # true when written on 2026-08-03 and is not with ctranslate2 4.8.1 — on
+    # 2026-09-29 float16, int8_float16 and int8 all loaded and decoded here.
+    # Measured on large-v3-turbo, beam 5, 25s of audio: float16 +2257 MiB peak,
+    # int8_float16 +1265 MiB. What has NOT been measured is whether int8 costs
+    # recognition accuracy on this user's speech: that probe fed noise, so it proves
+    # the path runs, nothing more. A/B it on recordings/ before switching.
+    # (On Windows this local section is unused: use_api sends audio to gpu-host.)
+    compute_type: float16
+    # Each dictation is an independent utterance. Conditioning on previous text
+    # invites repetition loops without helping short recordings.
+    condition_on_previous_text: false
+    # The large-v3 family hallucinates text over silence, so filter it out first.
+    vad_filter: true
+    model_path: null
+
+recording_options:
+  activation_key: ctrl_right
+  # Pinned rather than left on 'auto'. Auto-selection tries EvdevBackend first and
+  # accepts it whenever `import evdev` succeeds -- which it always does now, since
+  # pynput 1.8 declares evdev as a hard dependency on Linux. That backend is wrong
+  # here twice over: this user is not in the `input` group so /dev/input/event* is
+  # unreadable, and keyd holds an exclusive EVIOCGRAB on the keyboard anyway.
+  # pynput reads X11 events, which is what every other application sees and which
+  # already has keyd's remapping applied.
+  input_backend: pynput
+  # Hold the key while speaking, release to transcribe. Unlike VAD this cannot be
+  # cut short by a pause or by background noise, and Bluetooth latency is harmless.
+  recording_mode: press_to_toggle
+  # Deliberately null so recording follows the system default source. A numeric
+  # PortAudio index would be wrong the next time any device is plugged in --
+  # they renumber. The default source is pinned to the HyperX SoloCast USB mic
+  # with `wpctl set-default <node-id>`; change the microphone there, not here.
+  sound_device: null
+  # 16 kHz is required by the Whisper model, and by webrtcvad which accepts only
+  # 8/16/32/48 kHz. It is NOT a property of any particular microphone -- the
+  # previous comment credited the Bluetooth headset, which was misleading and
+  # would have invited "fixing" this to 48000 when the mic changed.
+  # PortAudio/PipeWire resamples from whatever the device runs at natively
+  # (the SoloCast is 48 kHz; it cannot do 16 kHz at all).
+  sample_rate: 16000
+  silence_duration: 900
+  min_duration: 100
+
+post_processing:
+  writing_key_press_delay: 0.005
+  remove_trailing_period: false
+  # Chinese text should not gain a trailing ASCII space.
+  add_trailing_space: false
+  # Deterministic repair for a word hotwords cannot hold: "Docker" was already in
+  # the hotword list on 2026-09-14 and still came out as "Darker" (and as 達克).
+  # Only forms actually seen in the log belong here — 達克 is deliberately absent
+  # because it is short enough to appear inside legitimate Chinese, and every other
+  # candidate that day (莫迪 for MongoDB, 兜桿 for token) needs context to judge.
+  # Each substitution is logged, so a false positive is visible rather than silent.
+  #
+  # This field is for the RECOGNISER's mistakes only. Damage done by the OpenCC
+  # conversion belongs in opencc_keep below, which shields a word before s2twp
+  # rather than repairing it after — 權限 used to be repaired here as 許可權=>權限
+  # and was moved on 2026-09-29 so that one class of problem has one home.
+  # 收按=>提案 (2026-10-07): 4 of 7 logged dictations of 提案 came out as 收按. A short
+  # CJK pattern, accepted knowingly: 收按 is not a word, though 接收按鈕 would be hit.
+  # 錶單=>表單 (2026-10-07): the model itself emits 錶單 (seen in raw drafts), not OpenCC;
+  # 錶單 is not a word, so the pattern is safe.
+  # 公藥/私藥=>公鑰/私鑰 (2026-10-08): the model wrote 藥 every time (0 correct in the
+  # log); OpenCC maps 钥 to 鑰 correctly, so this is the recogniser, not conversion.
+  # Hardword=>hotwords, confiancize=>computer science (2026-10-08): neither is a real
+  # word. "hardware" (also seen for hotwords) is real, so it is left to hotwords.
+  # Tiki/tiki/TIKI=>ticket (2026-10-08): 7 of 23 logged tickets. Lowercase too,
+  # knowingly: this user never means the tiki bar.
+  # Gira=>Jira, ncp/NCP/mcb/MCB=>MCP (2026-10-22): seen in the log; none is a word this
+  # user means (NCP, MCB are acronyms they never use).
+  # KBIS/KBiS/KBS=>K8s (2026-10-23): 8 of 25 logged K8s under r3 came out as these.
+  # repple/Ripple/ripple=>repo (2026-10-23). "report" is ALSO a frequent mis-hearing of
+  # repo (32 in the r3 log) but the user says report too, so it is left alone.
+  # Cloud Code/CLODE=>Claude Code/Claude (2026-12-02): user reports it is frequent; desktop log
+  # since 10-23 shows Cloud Code 1, CLODE 2. Lone "cloud"/"Cloudflare" stay untouched.
+  #
+  # DSL v2 (2026-12-02; spec docs/replacements-dsl.md, shared cases
+  # tests/replacements_dsl_cases.json). A plain rule is exact and case-sensitive. A `~`
+  # prefix makes it loose: ASCII-case-insensitive, and a space inside the pattern matches
+  # zero or more whitespace ("~cloud code" also catches "cloudcode" and "CLOUD   CODE"),
+  # still whole-word. `to` is now literal (v1 read a backslash as a regex template).
+  # 53 rules -> 37: loosened only where the user never says the mis-heard form and the
+  # old list already spelled the case variants out (checked old-vs-new on 1488 synthetic
+  # inputs: the only differences are other casings/spacings of those same words):
+  # ~tiki ~ncp ~mcb ~kbis ~repple ~ripple ~spac ~adrian ~adrain ~snippin ~cloud code ~clode.
+  # Kept plain on purpose: Darker (lowercase "darker" is a real word), Gira, Hardword,
+  # confiancize, Miro/miro/MIRO (the target's case follows the source's), KBS (loose would
+  # also rewrite the unit "KBs"), GLAB/Glab/GLab/gLab (loose "glab" would log a no-op
+  # glab->glab on every correct use), the single-variant snippet forms, and all CJK rules.
+  replacements: "Darker=>Docker, 收按=>提案, 錶單=>表單, 公藥=>公鑰, 私藥=>私鑰, Hardword=>hotwords, confiancize=>computer science, ~tiki=>ticket, Gira=>Jira, ~ncp=>MCP, ~mcb=>MCP, ~kbis=>K8s, KBS=>K8s, ~repple=>repo, ~ripple=>repo, ~spac=>spec,Miro=>Mirror, miro=>mirror, MIRO=>Mirror, ~adrian=>agent, ~adrain=>agent,glabsnippet=>glab snippet, SNIPP=>snippet, snippee=>snippet, ~snippin=>snippet,Snipeed=>snippet, snipy=>snippet, Snipi=>snippet, snipeee=>snippet, SNIP4E=>snippet, GLAB=>glab, Glab=>glab, GLab=>glab, gLab=>glab, GLAP=>glab, ~cloud code=>Claude Code, ~clode=>Claude"
+  # breeze-turbo-r3 repeats punctuation ("，，", "：：一直聽錯：：") and writes "！" at
+  # 1.6-3.6x the reference rate (measured 2026-10-01). Both are fixed after decoding,
+  # deterministically: a run of marks collapses to one (ellipses untouched), and "！"
+  # becomes "。" because this user seldom uses exclamations (their call, 2026-10-01).
+  # Question marks are left alone. Harmless for models that do neither.
+  collapse_punctuation: true
+  exclamation_to_period: true
+  # Space between Han and Latin letters or digits (固定式 IP, 第 3 輪), never beside full-width
+  # punctuation (IP，). The user's writing rule, 2026-10-07; changed 541/1512 logged lines.
+  cjk_latin_spacing: true
+  remove_capitalization: false
+  # Local patch: paste via clipboard + xdotool instead of simulating keystrokes,
+  # which is unreliable for CJK and can be swallowed by fcitx5.
+  input_method: clipboard
+  # Local patch: s2tw converts Simplified glyphs to Traditional only. s2twp also
+  # swaps vocabulary, but the user already speaks Taiwanese usage, so on 207
+  # drafts every swap it made was unwanted (文件->檔案, 設備->裝置, 循環->迴圈);
+  # measured 2026-10-05.
+  opencc_config: s2tw
+  # Words that get character conversion only, never s2twp's phrase substitution.
+  # Written in Traditional; the Simplified form Whisper usually emits is matched
+  # too (参数 and 參數 both come out 參數). s2twp maps 文件 -> 檔案, 參數 -> 引數
+  # and 函數 -> 函式, but here each pair is two words the user actually says, and
+  # once both sides have converted to the same word they cannot be told apart --
+  # so a post-conversion replacement cannot repair it; the word is shielded before
+  # conversion instead. 函式 itself is left alone by s2twp, so it survives as said.
+  # Found 2026-09-24.
+  #
+  # 權限 joined on 2026-09-29, moved here from `replacements`: s2twp rewrites it to
+  # 許可權 unconditionally, even when it arrived already correct in Traditional.
+  # Unlike the other three it happened to be repairable after conversion (許可權 is
+  # not a word the user says), but one mechanism per class of damage keeps the next
+  # addition from having to choose. Dropping to s2tw would avoid all of these but
+  # also lose 軟件→軟體 and 內存→記憶體, which is the reason s2twp is configured at
+  # all. A 2026-09-14 sweep of 50 common zh-TW technical terms found 權限 as the
+  # only casualty — and missed 文件 / 參數 / 函數 entirely, because a term list
+  # only tests the words someone thought to list. The dictation log is the better
+  # corpus for finding the next one.
+  opencc_keep: "文件, 參數, 函數, 權限, 類型, 設備"
+misc:
+  print_to_terminal: true
+  # Hidden, and the tray icon reports status instead (see WhisperWriterApp.update_tray_status).
+  # Two reasons. First, the window's close button was the only focusable widget in it, so the
+  # activation hotkey's SPACE clicked it and cancelled the transcription -- fixed in 279f2cc,
+  # but not having the window at all removes the whole class. Second, Wayland does not let a
+  # client position its own top-level window, so status_window.py's self.move() becomes a
+  # no-op there and the window would land wherever the compositor decides.
+  hide_status_window: true
+  # Input-transparent REC badge instead: hovering it cannot take focus, unlike the
+  # status window, and the mic LED tracks input level, not recording (2026-10-08).
+  recording_indicator: true
+  # Left off because audioplayer needs GStreamer + PyGObject, which is not installed.
+  noise_on_completion: false
+  # Keep the last N recordings as 16 kHz PCM_16 wav under recordings/ (relative to
+  # the cwd; start-whisperwriter.ps1 runs from the repo root, so
+  # %USERPROFILE%\whisper-writer\recordings\), with an append-only index.tsv of
+  # name / seconds / post-processed text. replay.py resends one over the API path.
+  # It exists so a model or setting change can be A/B'd on real dictation audio.
+  # On since 2026-09-23 (20), raised to 200 on 2026-09-29, then to 2000 on
+  # 2026-10-01 to match Linux -- a large enough pool for the correction review
+  # tool (bin/whisper-review, see NOTES-zh-TW.md) instead of a rolling 200-clip
+  # window. Both the audio and index.tsv are private
+  # — the user's voice and everything dictated — and gitignored; quote single lines
+  # from the index, never the file. Retention prunes the wav files only; the index
+  # keeps growing. Each file is named for when TRANSCRIPTION started, not recording.
+  # 2**31-1, i.e. keep everything (2026-10-19): the 2000 cap filled in ~2.5 weeks and
+  # the clips are training data. ~360 KB each, so roughly 18 GB a year.
+  save_recordings: 2147483647

@@ -15,7 +15,7 @@ TABS = (
     QT_TRANSLATE_NOOP('config:tabs', 'Recording options'),
     QT_TRANSLATE_NOOP('config:tabs', 'Post processing'),
     QT_TRANSLATE_NOOP('config:tabs', 'Misc'),
-    QT_TRANSLATE_NOOP('config:tabs', 'Correction and recordings'),
+    QT_TRANSLATE_NOOP('config:tabs', 'Correction'),
     QT_TRANSLATE_NOOP('config:tabs', 'Updates'),
 )
 
@@ -107,7 +107,9 @@ FIELDS = (
     QT_TRANSLATE_NOOP('config:misc.print_to_terminal', 'Print to terminal'),
     QT_TRANSLATE_NOOP('config:misc.print_to_terminal', 'Write what the program does and every transcription to its console output.'),
     QT_TRANSLATE_NOOP('config:misc.status_indicator', 'Show status window'),
-    QT_TRANSLATE_NOOP('config:misc.status_indicator', 'Show a small floating label at the top centre of the screen: Recording while you speak, Transcribing while the text is being made, Error when it failed. Mouse and keyboard pass through it, so it never takes the focus. The tray icon shows the same states either way.'),
+    QT_TRANSLATE_NOOP('config:misc.status_indicator', 'Show a small floating label on the screen: Recording while you speak, Transcribing while the text is being made, Error when it failed. Mouse and keyboard pass through it, so it never takes the focus. The tray icon shows the same states either way.'),
+    QT_TRANSLATE_NOOP('config:misc.status_position', 'Status window position'),
+    QT_TRANSLATE_NOOP('config:misc.status_position', 'Which edge of the screen the status window sits at. Top and bottom: horizontally centred; left and right: vertically centred. It stays on the screen the pointer is on and never covers the taskbar. The next label shown uses the new place.'),
     QT_TRANSLATE_NOOP('config:misc.noise_on_completion', 'Noise on completion'),
     QT_TRANSLATE_NOOP('config:misc.noise_on_completion', 'Play a short chime once the text has been typed.'),
     QT_TRANSLATE_NOOP('config:misc.save_recordings', 'Save recordings'),

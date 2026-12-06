@@ -97,6 +97,7 @@ class H1WidgetsByRule(unittest.TestCase):
         self.assertEqual(set(w.settings), set(reference) - {'recording_options.sample_rate'}
                          | {'misc.recordings_dir', 'misc.log_dir', 'misc.ui_language',
                             'recording_options.use_previous_context', 'misc.status_indicator',
+                            'misc.status_position',    # rc.8 item 4
                             'correction_popup.history_length',
                             'model_options.whispercpp.device'})    # rc.6 item 6: was use_gpu
         for path, entry in reference.items():
@@ -199,6 +200,7 @@ CONTROLLERS = {
     'model_options.local.vad_filter': (True, False),
     'recording_options.recording_mode': ('continuous', 'press_to_toggle'),
     'post_processing.input_method': ('pynput', 'clipboard'),
+    'misc.status_indicator': (True, False),      # rc.8 item 4: greys the status window position
 }
 
 
@@ -220,7 +222,7 @@ class I1EnabledStateIsApplicability(unittest.TestCase):
                 self.assertEqual(setting.field.isHidden(), expected.hidden, where)
                 if not expected.hidden:
                     self.assertEqual(setting.field.control.isEnabled(), expected.applies, where)
-        self.assertEqual(len(combos), 128)
+        self.assertEqual(len(combos), 256)
 
 
 def ui_error(w, path):

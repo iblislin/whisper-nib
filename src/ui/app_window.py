@@ -3,11 +3,11 @@
 """
 The one WhisperWriter window (rc.4 wave E): the settings window with
 
-- a column of tabs at the left (rc.5 items 16 and 21): a status group first (「狀態」: the
-  listening key, backend and model, GPU or CPU, live memory, the last transcription), then a
-  「設定」 header over the settings tabs;
-- two more sections after the settings: 「關於」 (version facts, update check, licence) and
-  「診斷」 (where settings got their values, the allow-listed environment, paths, runtime).
+- a column of tabs at the left (rc.5 items 16 and 21): the pages that are not settings first,
+  with no header over them -- 「狀態」 (the listening key, backend and model, GPU or CPU, live
+  memory, the last transcription), 「修正」, 「診斷」 (where settings got their values, the
+  allow-listed environment, paths, runtime) and 「關於」 (version facts, update check, licence;
+  last, rc.8 item 9) -- then a 「設定」 header over the settings tabs, and nothing after them.
   The key listener runs from launch: there is no Start and no pause.
 
 main.py owns the behaviour behind it (the updater, the log folder,
@@ -506,22 +506,23 @@ class AppWindow(SettingsWindow):
         self.correction_page.openPopupRequested.connect(self.correctionPopupRequested)
         self.correction_index = self.tabs.insertTab(
             1, _scrolling(self.correction_page), tr(CORRECTION_TAB), tab_icon('pencil-simple', base))
-        self.tabs.insert_header(self.tabs.count() - len(self.tab_categories), tr(SETTINGS_HEADER))
-
+        # 「診斷」 and 「關於」 are not settings (rc.8 item 9): they close the first group, About last
+        # as most programs have it, and the 「設定」 header comes after them.
         facts = app_info.current_facts(ConfigManager.get_config_section())
+        self.diagnostics_page = DiagnosticsPage()
+        add_logo(self.diagnostics_page)
+        self.diagnostics_index = self.tabs.insertTab(
+            2, _scrolling(self.diagnostics_page), tr(DIAGNOSTICS_TAB), tab_icon('stethoscope', base))
         self.about_page = AboutPage(facts)
         self.about_page.updatesRequested.connect(self.show_updates)
+        self.about_index = self.tabs.insertTab(
+            3, _scrolling(self.about_page), tr(ABOUT_TAB), tab_icon('info', base))
+        self.tabs.insert_header(self.tabs.count() - len(self.tab_categories), tr(SETTINGS_HEADER))
+
         # 「更新」: version, channel and the check on top of the update settings
         self.updates_block = UpdatesBlock(facts[:2])
         self.tab_pages['updates'].widget().layout().insertWidget(0, self.updates_block)
         self.refresh_tabs()     # the tab now has something of its own to show
-        self.about_index = self.tabs.addTab(_scrolling(self.about_page), tr(ABOUT_TAB),
-                                            tab_icon('info', base))
-        self.diagnostics_page = DiagnosticsPage()
-        add_logo(self.diagnostics_page)
-        self.diagnostics_index = self.tabs.addTab(
-            _scrolling(self.diagnostics_page), tr(DIAGNOSTICS_TAB),
-            tab_icon('stethoscope', base))
         self.tabs.currentChanged.connect(self._tab_changed)
         self.tabs.setCurrentIndex(self.status_index)
         self.reload_overlay = ReloadOverlay(self)
