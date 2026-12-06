@@ -123,6 +123,15 @@ the user.
   Schannel, never triggers Windows' on-demand root download, so a not-yet-fetched root fails.
   Use `truststore` (MIT; the OS verifier, as pip does) for the updater's and the model
   download's HTTPS, with a test.
+- Logo engraving "2c" (user, 2026-12-06, chosen from three rendered sheets): the C2 recipe
+  unchanged (Thin stroke, depth half the stroke, white rim below) with floor `#5C9AD1` (between
+  rc.5's C2-mid `#6FA8DA` and C2-high `#4A8CC8`) and upper-wall shadow `#10304F` (was
+  `#24598C`): the groove keeps a soft blue but gets a clear dark upper edge. Why: the 96 px
+  status-page logo read flat next to the floating label's letterpress. Change `LOGO_FLOOR` /
+  `LOGO_SHADOW` in `src/icons.py` AND `FLOOR` / `SHADOW` in `assets/logo/make_logo.py` together
+  (tests/test_logo_banner.py compares the two pixel by pixel), regenerate the .ico (24 px and
+  up) and ww-logo.png; screenshots at 1.0 / 1.25 / 1.5 / 2.0. Sheets kept at
+  <job scratch>/logo-variants-{,2,3}.png (job scratch).
 - About page facts as a `ui table` (user, 2026-12-06): `AboutPage` lays out version, channel
   and the other facts as a `QGridLayout` of labels, while `.claude/rules/ui-design.md` already
   requires a Fomantic `compact celled striped selectable` table for tabular data and names
