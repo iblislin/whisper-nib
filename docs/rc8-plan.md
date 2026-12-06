@@ -128,6 +128,12 @@ the user.
   model's recommendation) checked, values the user changed unchecked but listed; trigger by a
   non-blocking notice on the status page, not a modal; remember skipped rows per model until
   the model's recommendation changes.
+  Anti-goal (user, 2026-12-06, FreeBSD `mergemaster` after installworld): a long stream of
+  diffs people learn to click through, skipping the few that matter. So compare parsed VALUES,
+  never text (formatting, comments, quoting and order never show up); collapse every untouched
+  row into one pre-checked summary line (「3 項你沒改過的設定會更新為建議值（展開）」) and expand
+  only the rows the user changed, so a review is typically 0-2 rows (`etcupdate`'s three-way
+  merge is the better prior art).
 - THIRD_PARTY_NOTICES: the PyInstaller entry reads only "GNU General Public License v2
   (GPLv2)" (its package metadata). PyInstaller is GPL-2.0-or-later WITH its bootloader
   exception, and only the bootloader ships, so the program stays GPL-free — but the entry must
