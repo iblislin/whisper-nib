@@ -129,6 +129,33 @@ class InstancePathSpec(unittest.TestCase):
             self.assertTrue(correction_ipc.ipc_name().startswith('/fallback/home/'))
         self.assertTrue(any('passwd' in line for line in lines), lines)
 
+    def test_no_passwd_entry_and_no_home_turns_the_guard_and_socket_off_never_tmp(self):
+        # Round 3 security review: a predictable name in the shared temp dir could be
+        # pre-created (or symlinked) by another local user to hold our lock or redirect our
+        # writes. With no home at all there is no path: the guard and the socket are off.
+        with tempfile.TemporaryDirectory() as shared_tmp:
+            uid = os.getuid()
+            # what round 3's first fix would have used, pre-created by "another user"
+            trap = os.path.join(shared_tmp, f'whisperwriter-home-{uid}')
+            os.symlink('/nonexistent-target', trap)
+            lines = []
+            with mock.patch('pwd.getpwuid', side_effect=KeyError('uid not found')), \
+                    mock.patch.dict(os.environ, {}, clear=True), \
+                    mock.patch('tempfile.gettempdir', return_value=shared_tmp), \
+                    mock.patch.object(correction_ipc, '_note', lines.append):
+                self.assertIsNone(correction_ipc._passwd_home(uid))
+                self.assertIsNone(correction_ipc.default_posix_paths())
+                self.assertIsNone(correction_ipc.ipc_name())
+                with self.assertRaises(OSError):
+                    single_instance.lock_path()
+                outcome = single_instance.claim(timeout_s=1.0, waker=FakeWaker(),
+                                                sleep=lambda s: None, log=lines.append)
+            self.assertEqual(outcome, PRIMARY)
+            self.assertIsNone(single_instance.held())
+            self.assertTrue(any('guard is off' in line for line in lines), lines)
+            self.assertEqual(os.listdir(shared_tmp), [os.path.basename(trap)])   # untouched
+            self.assertTrue(os.path.islink(trap))
+
     def test_the_test_seams_are_distinct_from_the_override(self):
         env = {'WHISPERWRITER_TEST_PASSWD_HOME': '/seam/home',
                'WHISPERWRITER_TEST_HOSTNAME': 'seamhost'}

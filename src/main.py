@@ -659,6 +659,12 @@ class WhisperWriterApp(QObject):
             print(f'Running as a guest (--replay): the local socket {name} is left to the '
                   'running WhisperWriter, if any.')
             return
+        if name is None:
+            # No safe place for it (no passwd entry and no home; correction_ipc said why).
+            self.ipc_server = None
+            print('Running with no local socket: the correction popup cannot be opened by '
+                  'bin/whisper-correct, and a second launch cannot reach this one.')
+            return
         if os.path.isabs(name):
             # The per-user socket path (correction_ipc); its directory may not exist yet. A
             # directory that cannot be made (read-only home) is reported like a failed listen,

@@ -1797,6 +1797,16 @@ class IpcServerSpec(Base):
             finally:
                 host.ipc_server.close()
 
+    def test_no_socket_location_at_all_runs_without_the_socket(self):
+        # ipc_name() is None when the uid has neither a passwd entry nor an absolute $HOME
+        host = self.host(correction_popup=mock.Mock())
+        with mock.patch.object(main, 'ipc_name', return_value=None), \
+                mock.patch.object(main, 'QLocalServer', self.make_server_class()):
+            host.start_ipc_server()
+        self.assertIsNone(host.ipc_server)
+        self.assertEqual(self.log, [])
+        self.assertIn('no local socket', self.out.getvalue())
+
     def test_a_host_is_not_a_guest_by_default(self):
         self.assertFalse(self.host().guest)
 

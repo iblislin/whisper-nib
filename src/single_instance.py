@@ -55,19 +55,24 @@ def instance_name(environ=None, platform=None):
 
 
 def lock_path(environ=None):
-    """The POSIX lock file: a function of the uid alone (correction_ipc.posix_paths),
-    <passwd home>/.config/WhisperWriter/whisperwriter-<uid>.lock. Under the test override
-    (an absolute socket path) the lock sits beside that socket."""
+    """The POSIX lock file: a function of the uid and the host (correction_ipc.posix_paths),
+    <passwd home>/.config/WhisperWriter/whisperwriter-<uid>-<host>.lock. Under the test
+    override (an absolute socket path) the lock sits beside that socket. Raises OSError when
+    the uid has no home at all; claim() then runs without the guard."""
     import correction_ipc
     environ = os.environ if environ is None else environ
     override = environ.get(correction_ipc.IPC_NAME_ENV)
+    if override and os.path.isabs(override):
+        return override + LOCK_SUFFIX
     if override:
-        if os.path.isabs(override):
-            return override + LOCK_SUFFIX
-        uid = os.getuid()
-        home = correction_ipc._passwd_home(uid)
-        return os.path.join(home, correction_ipc.APP_DIR, override + LOCK_SUFFIX)
-    return correction_ipc.default_posix_paths()[1]
+        home = correction_ipc._passwd_home(os.getuid())
+        if home is not None:
+            return os.path.join(home, correction_ipc.APP_DIR, override + LOCK_SUFFIX)
+    else:
+        paths = correction_ipc.default_posix_paths()
+        if paths is not None:
+            return paths[1]
+    raise OSError('no home directory for the single-instance lock')
 
 
 def mutex_name(name=None):

@@ -118,11 +118,13 @@ def posix_paths(uid, home, host, run_dir_ok=run_dir_usable):
 
 
 def _passwd_home(uid):
-    """The passwd home of `uid`; never raises.
+    """The passwd home of `uid`, or None; never raises.
 
     A uid without a passwd entry (a container run with --user <uid>, a failed LDAP/SSSD
     lookup) has no home the uid alone can name: then, and only then, the process's own
-    $HOME is used, and failing that a per-uid directory in the temp dir. Each fallback is
+    $HOME is used if it is absolute. Without that there is no home at all, and None means
+    "no lock, no socket": never a predictable name in the shared temp dir, which another
+    local user could create first, or point elsewhere with a symlink. Each fallback is
     reported. In the normal case nothing here reads the environment."""
     seam = os.environ.get(TEST_PASSWD_HOME_ENV)
     if seam:
@@ -132,12 +134,13 @@ def _passwd_home(uid):
         return pwd.getpwuid(uid).pw_dir
     except (KeyError, ImportError, OSError) as error:
         home = os.path.expanduser('~')
-        if not os.path.isabs(home):
-            import tempfile
-            home = os.path.join(tempfile.gettempdir(), f'whisperwriter-home-{uid}')
-        _note(f'WhisperWriter: no passwd entry for uid {uid} ({error!r}); the single-instance '
-              f'lock and the local socket use {home} instead.')
-        return home
+        if os.path.isabs(home):
+            _note(f'WhisperWriter: no passwd entry for uid {uid} ({error!r}); the '
+                  f'single-instance lock and the local socket use {home} instead.')
+            return home
+        _note(f'WhisperWriter: no passwd entry for uid {uid} ({error!r}) and no home '
+              'directory; running without the single-instance lock and the local socket.')
+        return None
 
 
 def _hostname():
@@ -152,12 +155,19 @@ def _hostname():
 
 
 def default_posix_paths():
+    """(socket, lock) for this process, or None when the uid has no home at all."""
     uid = os.getuid()
-    return posix_paths(uid, _passwd_home(uid), _hostname())
+    home = _passwd_home(uid)
+    if home is None:
+        return None
+    return posix_paths(uid, home, _hostname())
 
 
 def ipc_name(environ=None, platform=None):
-    """The local socket: an absolute per-user path (Linux) or a per-user pipe name (Windows)."""
+    """The local socket: an absolute per-user path (Linux) or a per-user pipe name (Windows).
+
+    None on Linux when the uid has neither a passwd entry nor an absolute $HOME: there is then
+    no safe place for the socket, and callers run without it."""
     environ = os.environ if environ is None else environ
     platform = sys.platform if platform is None else platform
     override = environ.get(IPC_NAME_ENV)
@@ -166,4 +176,5 @@ def ipc_name(environ=None, platform=None):
     if platform == 'win32':
         # A pipe name may not contain a backslash; "DOMAIN\\user" becomes "DOMAIN_user".
         return f'whisperwriter-{windows_user()}'.replace('\\', '_')
-    return default_posix_paths()[0]
+    paths = default_posix_paths()
+    return None if paths is None else paths[0]
