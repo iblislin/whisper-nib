@@ -23,8 +23,8 @@ UPSTREAM_DERIVED = (
     # (src/ui/base_window.py and src/ui/main_window.py were removed in rc.4 wave E, unread;
     # src/ui/window_base.py and src/ui/app_window.py are new, written from a description;
     # src/transcription.py and src/result_thread.py were rewritten clean-room, #2;
-    # src/ui/status_window.py was removed in rc.5 item 10)
-    'src/ui/settings_window.py',
+    # src/ui/status_window.py was removed in rc.5 item 10;
+    # src/ui/settings_window.py was rewritten clean-room in rc.5 item 14)
 )
 # Ours, but deliberately untagged: they re-implement upstream ConfigManager's merge helpers
 # (deep_update / extract_value) line for line, or are PyInstaller-generated boilerplate.
