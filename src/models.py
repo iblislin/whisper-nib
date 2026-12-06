@@ -17,6 +17,9 @@ install is replaced. Everything about where a model lives and how it gets there 
   yet"), never an error (`model_missing()` is the question the app asks);
 - `fetch_listing()` / `list_models()`: the models of the models release (MODELS_TAG) through the
   GitHub API, in the order of MODEL_ASSETS, with their size and a short description;
+- `check_local()` / `DigestCache` (rc.6 item 16): hash the local candidates (the models directory
+  and an rc.5 install's bundled model) and compare them with the release's SHA256SUMS.txt;
+  digests are cached by (path, size, mtime), and the caller runs it on a worker thread;
 - `download_model()`: to a temp file, SHA-256 against the release's SHA256SUMS.txt, then an
   atomic rename; a failed or cancelled download leaves no partial file;
 - `preserve_bundled_model()`: the copy made before the updater runs the app-only MSI.
@@ -31,8 +34,10 @@ Importing this module needs nothing but the standard library (CI imports it befo
 updater, i18n and app_paths are imported where they are used.
 """
 import collections
+import hashlib
 import os
 import shutil
+import threading
 
 # --- the constant shared by CI and the app --------------------------------------------------
 
@@ -233,6 +238,108 @@ def fetch_listing(client):
 def is_installed(remote, environ=None):
     """Whether the models directory already holds this model."""
     return _is_model_file(os.path.join(models_dir(environ), remote.file))
+
+
+# --- what is already on this computer, and whether it is the release's file (rc.6 item 16) ----
+
+def sha256_file(path, cancel=None, block=1 << 22):
+    """The SHA-256 hex digest of a file, or None when `cancel` (a threading.Event) was set
+    between two blocks. Reads in blocks: a model is 0.8-1.5 GB."""
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(block), b''):
+            if cancel is not None and cancel.is_set():
+                return None
+            h.update(chunk)
+    return h.hexdigest()
+
+
+class DigestCache:
+    """SHA-256 digests of files, kept by (path, size, modification time): a file that did not
+    change is not hashed again (hashing a model takes seconds). Thread-safe; `hasher(path,
+    cancel)` is the hashing function (tests count its calls). A cancelled or failed hash is not
+    stored. Two threads asking for the same new file may both hash it; the answer is the same."""
+
+    def __init__(self, hasher=None):
+        self._hasher = hasher or sha256_file
+        self._lock = threading.Lock()
+        self._digests = {}
+
+    @staticmethod
+    def _key(path):
+        st = os.stat(path)
+        return os.path.normcase(os.path.abspath(path)), st.st_size, st.st_mtime_ns
+
+    def digest(self, path, cancel=None):
+        try:
+            key = self._key(path)
+        except OSError:
+            return None
+        with self._lock:
+            known = self._digests.get(key)
+        if known is not None:
+            return known
+        try:
+            value = self._hasher(path, cancel)
+        except OSError:
+            return None
+        if value is not None:
+            with self._lock:
+                self._digests[key] = value
+        return value
+
+
+DIGESTS = DigestCache()          # the one the app uses, so reopening the dialog does not rehash
+
+LocalCheck = collections.namedtuple('LocalCheck', 'state path')
+# state: 'absent' (no local file), 'verified' (a file hashes to the release's digest),
+# 'mismatch' (files are there and none does), 'unverified' (a file is there but the release
+# has no digest to compare it with: no sums, or none for this name)
+
+
+def local_candidates(remote, environ=None, frozen=None, executable=None):
+    """The files that may be `remote` on this computer: its name in the models directory and
+    the model an rc.5 full install keeps under the install dir (when its variant.txt names this
+    model). Only non-empty files."""
+    found = []
+    path = os.path.join(models_dir(environ), remote.file)
+    if _is_model_file(path):
+        found.append(path)
+    bundled = bundled_model_path(frozen, executable)
+    if (_is_model_file(bundled) and _bundled_variant(frozen, executable) == remote.key
+            and not any(_same_path(bundled, p) for p in found)):
+        found.append(bundled)
+    return found
+
+
+def fetch_expected(client, listing):
+    """{file name: sha256} from the release's SHA256SUMS.txt, through the updater's client."""
+    import updater
+    with client.open_asset(listing.sums) as r:
+        return updater.parse_sums(r.read(1 << 20).decode('utf-8', 'replace'))
+
+
+def check_local(remote, expected, cache=None, environ=None, frozen=None, executable=None,
+                cancel=None):
+    """The LocalCheck of `remote`: hash every candidate (through `cache`) and compare with
+    `expected` ({name: sha256}, or None when the sums could not be had). One file that matches
+    is enough for 'verified' (its path is reported)."""
+    cache = DIGESTS if cache is None else cache
+    paths = local_candidates(remote, environ, frozen, executable)
+    if not paths:
+        return LocalCheck('absent', None)
+    want = (expected or {}).get(remote.file)
+    if not want:
+        return LocalCheck('unverified', paths[0])
+    hashed = False
+    for path in paths:
+        digest = cache.digest(path, cancel)
+        if digest is None:
+            continue
+        hashed = True
+        if digest == want.lower():
+            return LocalCheck('verified', path)
+    return LocalCheck('mismatch', paths[0]) if hashed else LocalCheck('absent', None)
 
 
 def remove_partial_files(folder):

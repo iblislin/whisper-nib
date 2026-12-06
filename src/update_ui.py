@@ -17,7 +17,7 @@ first when it is the one the full MSI bundles (UpdateController's `before_instal
 import os
 import threading
 
-from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
@@ -25,7 +25,7 @@ import icons
 import models
 import updater
 from i18n import QT_TRANSLATE_NOOP, translate
-from semantic_qt import Message, Modal, Progress
+from semantic_qt import LoaderRing, Message, Modal, Progress
 from semantic_qt.modal import ACCEPT, REJECT
 from semantic_qt.stylesheet import PRIMARY_VARIANT, ROLE, VARIANT
 
@@ -33,6 +33,8 @@ from semantic_qt.stylesheet import PRIMARY_VARIANT, ROLE, VARIANT
 CHECK_LABEL = QT_TRANSLATE_NOOP('update_ui', 'Check for updates')
 DIALOG_TITLE = QT_TRANSLATE_NOOP('update_ui', 'WhisperWriter update')
 MODEL_DIALOG_TITLE = QT_TRANSLATE_NOOP('update_ui', 'Download model')
+MISMATCH_WARNING = QT_TRANSLATE_NOOP(
+    'update_ui', 'The file does not match the release; downloading it again is recommended')
 
 
 def tr(text):
@@ -329,7 +331,10 @@ class ModelListModal(Modal):
                                variant='info')
         self.content_layout.addWidget(self.message)
         self.rows = []                # [(RemoteModel, QPushButton)]
-        self.close_button = self.add_action(translate('update_ui', 'Close'), REJECT)
+        self.row_parts = {}           # model key -> ModelRow
+        # No 「關閉」 button (rc.6 item 18b): the window's own close and Escape are the way out,
+        # as in a Fomantic modal, so the actions bar has nothing to hold.
+        self.actions.hide()
 
     def _say(self, variant, text):
         self.message.set_variant(variant)
@@ -339,38 +344,114 @@ class ModelListModal(Modal):
     def show_error(self, text):
         self._say('warning', text)
 
-    def show_models(self, listing, environ=None):
+    def show_models(self, listing, environ=None, local=None):
+        """One row per model. A model with a file on this computer starts as 'verifying' (its
+        button disabled, a loader turning) until `set_check` brings the verdict; `local` is the
+        set of model keys that have one (found from the disk when not given)."""
         self.message.hide()
         for remote in listing.models:
-            installed = models.is_installed(remote, environ)
-            row = QWidget()
-            layout = QHBoxLayout(row)
-            layout.setContentsMargins(0, 0, 0, 0)
-            text = QVBoxLayout()
-            title = QLabel(translate('update_ui', '{file} ({size})').format(
-                file=remote.file, size=human_size(remote.size)))
-            title.setTextFormat(Qt.PlainText)
-            title.setProperty(ROLE, 'field-label')
-            text.addWidget(title)
-            details = remote.description
-            if installed:
-                details = translate('update_ui', '{description} (already downloaded)').format(
-                    description=details)
-            note = QLabel(details)
-            note.setTextFormat(Qt.PlainText)
-            note.setWordWrap(True)
-            text.addWidget(note)
-            layout.addLayout(text, 1)
-            button = QPushButton(translate('update_ui', 'Download again') if installed
-                                 else translate('update_ui', 'Download'))
-            button.setObjectName('model_download_' + remote.key)
-            button.setAutoDefault(False)
-            if remote.recommended and not installed:
-                button.setProperty(VARIANT, PRIMARY_VARIANT)
-            button.clicked.connect(lambda _checked=False, r=remote: self.chosen.emit(r))
-            layout.addWidget(button, 0, Qt.AlignVCenter)
+            if local is None:
+                present = bool(models.local_candidates(remote, environ))
+            else:
+                present = remote.key in local
+            row = ModelRow(remote)
+            row.button.clicked.connect(lambda _checked=False, r=remote: self.chosen.emit(r))
             self.content_layout.addWidget(row)
-            self.rows.append((remote, button))
+            self.rows.append((remote, row.button))
+            self.row_parts[remote.key] = row
+            row.set_state('verifying' if present else 'absent')
+
+    def row_state(self, key):
+        return self.row_parts[key].state
+
+    def set_check(self, remote, check):
+        """The verdict (models.LocalCheck) of one row's local file."""
+        row = self.row_parts.get(remote.key)
+        if row is not None:
+            row.set_state(check.state)
+
+
+def _download_icon(button, inverted):
+    """Phosphor `download-simple` on a download button; the weight follows the physical size."""
+    from semantic_qt import tokens
+    from semantic_qt.form import qcolor
+    side = max(1, button.fontInfo().pixelSize())
+    colour = tokens.BUTTON_TEXT_INVERTED if inverted else tokens.BUTTON_TEXT
+    button.setIcon(icons.icon('download-simple', side, qcolor(colour), button.devicePixelRatioF()))
+    button.setIconSize(QSize(side, side))
+
+
+class ModelRow(QWidget):
+    """One model of the list: title, description, a warning (a file that is not the release's),
+    a loader while the file is hashed, and the button. `set_state` is the only thing that
+    changes what they say (rc.6 item 16):
+
+        absent      「下載」, as before (primary when recommended)
+        verifying   a loader and 「驗證中…」; the button is disabled
+        verified    the button reads 「已下載，已驗證」 and is disabled
+        mismatch    「重新下載」 enabled and a warning 「檔案與發布版本不符，建議重新下載」
+        unverified  the release gave nothing to compare with: 「重新下載」, noted as downloaded
+    """
+
+    def __init__(self, remote, parent=None):
+        super().__init__(parent)
+        self.remote = remote
+        self.state = None
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        text = QVBoxLayout()
+        title = QLabel(translate('update_ui', '{file} ({size})').format(
+            file=remote.file, size=human_size(remote.size)))
+        title.setTextFormat(Qt.PlainText)
+        title.setProperty(ROLE, 'field-label')
+        text.addWidget(title)
+        self.note = QLabel()
+        self.note.setTextFormat(Qt.PlainText)
+        self.note.setWordWrap(True)
+        text.addWidget(self.note)
+        self.warning = Message(None, translate('update_ui', MISMATCH_WARNING), variant='warning')
+        self.warning.hide()
+        text.addWidget(self.warning)
+        layout.addLayout(text, 1)
+        self.ring = LoaderRing(inverted=True)
+        self.ring.hide()
+        layout.addWidget(self.ring, 0, Qt.AlignVCenter)
+        self.button = QPushButton()
+        self.button.setObjectName('model_download_' + remote.key)
+        self.button.setAutoDefault(False)
+        layout.addWidget(self.button, 0, Qt.AlignVCenter)
+
+    def set_state(self, state):
+        remote, button = self.remote, self.button
+        self.state = state
+        description = remote.description
+        verifying = state == 'verifying'
+        if verifying:
+            description = translate('update_ui', '{description} Verifying…').format(
+                description=description)
+            self.ring.show()
+            self.ring.animation.start()
+        else:
+            self.ring.animation.stop()
+            self.ring.hide()
+        if state == 'unverified':
+            description = translate('update_ui', '{description} (already downloaded)').format(
+                description=description)
+        self.note.setText(description)
+        self.warning.setVisible(state == 'mismatch')
+        if state == 'verified':
+            text = translate('update_ui', 'Downloaded and verified')
+        elif state == 'absent':
+            text = translate('update_ui', 'Download')
+        else:
+            text = translate('update_ui', 'Download again')
+        button.setText(text)
+        button.setEnabled(state not in ('verifying', 'verified'))
+        primary = remote.recommended and state in ('absent', 'mismatch')
+        button.setProperty(VARIANT, PRIMARY_VARIANT if primary else None)
+        button.style().unpolish(button)
+        button.style().polish(button)
+        _download_icon(button, primary)
 
 
 class ModelController(QObject):
@@ -384,14 +465,19 @@ class ModelController(QObject):
     listFinished = Signal(object, object)           # listing, error
     downloadProgress = Signal(object, object)       # done bytes, total bytes
     downloadFinished = Signal(object, object)       # path, error
+    modelChecked = Signal(object, object)           # RemoteModel, models.LocalCheck (rc.6 item 16)
     stateChanged = Signal()
 
-    def __init__(self, client_factory, notify, on_installed, parent=None, models_dir=None):
+    def __init__(self, client_factory, notify, on_installed, parent=None, models_dir=None,
+                 digests=None):
         super().__init__(parent)
         self.client_factory = client_factory
         self.notify = notify
         self.on_installed = on_installed
         self.models_dir = models_dir or models.models_dir
+        self.digests = digests              # a models.DigestCache; the app-wide one when None
+        self.check_cancel = None            # set to stop the hashing of a closed dialog
+        self.modelChecked.connect(self.on_model_checked)
         self.client = None
         self.listing = None
         self.list_modal = None
@@ -429,12 +515,57 @@ class ModelController(QObject):
     def _list_closed(self, modal):
         if self.list_modal is modal:
             self.list_modal = None
+            self._stop_checks()
 
     def _close_list(self):
         modal, self.list_modal = self.list_modal, None
+        self._stop_checks()
         if modal is not None:
             modal.close()
             modal.deleteLater()
+
+    # -- verifying what is already there (rc.6 item 16) ---------------------------------------
+
+    def _stop_checks(self):
+        event, self.check_cancel = self.check_cancel, None
+        if event is not None:
+            event.set()
+
+    def _start_checks(self, listing, modal):
+        """Hash every local candidate of every listed model on a worker thread and compare it
+        with the release's SHA256SUMS.txt; each verdict comes back through `modelChecked` (a
+        queued signal), so the GUI thread only updates a row."""
+        pending = [r for r in listing.models if models.local_candidates(r)]
+        if not pending:
+            return
+        self._stop_checks()
+        cancel = self.check_cancel = threading.Event()
+        client, cache = self.client, self.digests or models.DIGESTS
+
+        def work():
+            try:
+                expected = models.fetch_expected(client, listing)
+            except Exception as e:          # no network, 401 ...: compare with nothing
+                print(f'models: could not read the checksums to verify local files: '
+                      f'{type(e).__name__}')
+                expected = None
+            for remote in pending:
+                if cancel.is_set():
+                    return
+                try:
+                    check = models.check_local(remote, expected, cache, cancel=cancel)
+                except Exception as e:      # a file vanishing mid-way must not strand a loader
+                    print(f'models: could not check {remote.file}: {type(e).__name__}')
+                    check = models.LocalCheck('unverified', None)
+                if not cancel.is_set():
+                    self.modelChecked.emit(remote, check)
+
+        threading.Thread(target=work, daemon=True, name='model-verify').start()
+
+    def on_model_checked(self, remote, check):
+        modal = self.list_modal
+        if modal is not None:
+            modal.set_check(remote, check)
 
     def on_list_finished(self, listing, error):
         modal = self.list_modal
@@ -447,6 +578,7 @@ class ModelController(QObject):
             return
         self.listing = listing
         modal.show_models(listing)
+        self._start_checks(listing, modal)
 
     # -- the download ------------------------------------------------------------------------
 

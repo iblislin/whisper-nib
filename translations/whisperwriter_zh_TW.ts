@@ -1879,6 +1879,10 @@ The third-party components shipped with the program and the full texts of their 
         <translation>下載模型</translation>
     </message>
     <message>
+        <source>The file does not match the release; downloading it again is recommended</source>
+        <translation>檔案與發布版本不符，建議重新下載</translation>
+    </message>
+    <message>
         <source>Cancel</source>
         <translation>取消</translation>
     </message>
@@ -1947,8 +1951,16 @@ The third-party components shipped with the program and the full texts of their 
         <translation>{file}（{size}）</translation>
     </message>
     <message>
+        <source>{description} Verifying…</source>
+        <translation>{description} 驗證中…</translation>
+    </message>
+    <message>
         <source>{description} (already downloaded)</source>
         <translation>{description}（已下載）</translation>
+    </message>
+    <message>
+        <source>Downloaded and verified</source>
+        <translation>已下載，已驗證</translation>
     </message>
     <message>
         <source>Download again</source>

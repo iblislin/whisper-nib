@@ -69,6 +69,11 @@ class Flow(unittest.TestCase):
         self.ctl = update_ui.ModelController(
             lambda: (self.client, 'enabled'), lambda t, m: self.notes.append(m),
             self.installed.append, models_dir=lambda: self.dir)
+        # A dialog a test leaves open would stay a visible top-level Modal for the later tests of
+        # the process; test_semantic_modal clicks the primary button of every visible Modal, and
+        # the list has no buttons since rc.6 (item 18b).
+        self.addCleanup(self.ctl._close_progress)
+        self.addCleanup(self.ctl._close_list)
         # environ for "already downloaded": the models dir of this test
         self.patch = mock.patch.object(models, 'models_dir', lambda environ=None: self.dir)
         self.patch.start()
@@ -112,15 +117,15 @@ class Flow(unittest.TestCase):
         self.assertNotEqual(by_key['f16'].property(VARIANT), PRIMARY_VARIANT)
         self.assertEqual(by_key['q8_0'].text(), '下載')
 
-    def test_a_model_already_there_says_so_and_offers_a_new_download(self):
+    def test_a_file_that_is_not_the_release_offers_a_new_download(self):
+        # (rc.6 item 16: presence alone no longer reads as 「已下載」; see VerifyingLocalModels)
         os.makedirs(self.dir)
         with open(os.path.join(self.dir, F16), 'wb') as f:
             f.write(b'x')
         modal = self.open_list()
+        self.assertTrue(pump(lambda: dict((r.key, b) for r, b in modal.rows)['f16'].isEnabled()))
         by_key = {r.key: b for r, b in modal.rows}
         self.assertEqual(by_key['f16'].text(), '重新下載')
-        texts = ' '.join(l.text() for l in modal.findChildren(update_ui.QLabel))
-        self.assertIn('已下載', texts)
 
     def test_picking_a_model_downloads_verifies_and_hands_it_over(self):
         self.pick()
@@ -225,6 +230,232 @@ class Flow(unittest.TestCase):
         self.assertIs(self.ctl.progress_modal, modal)
         self.assertIsNone(self.ctl.list_modal)
         self.assertTrue(pump(lambda: self.installed))
+
+
+MISMATCH_TEXT = '檔案與發布版本不符，建議重新下載'
+
+
+class VerifyingLocalModels(Flow):
+    """rc.6 item 16: opening the dialog hashes every local candidate on a worker thread and
+    compares it with the release's SHA256SUMS.txt; each row says verifying / verified /
+    mismatch / absent."""
+
+    def put(self, name, data):
+        os.makedirs(self.dir, exist_ok=True)
+        path = os.path.join(self.dir, name)
+        with open(path, 'wb') as f:
+            f.write(data)
+        return path
+
+    def use_cache(self, hasher=None):
+        calls = []
+
+        def counting(path, cancel=None):
+            calls.append((path, threading.get_ident()))
+            return (hasher or models.sha256_file)(path, cancel)
+        self.digests = models.DigestCache(hasher=counting)
+        self.ctl.digests = self.digests
+        return calls
+
+    def settled(self, modal, *keys):
+        return pump(lambda: all(modal.row_state(k) != 'verifying' for k in keys))
+
+    def parts(self, modal, key):
+        return modal.row_parts[key]
+
+    def test_a_matching_file_is_verified_and_its_button_is_disabled(self):
+        self.put(Q8, self.gh.model)
+        self.use_cache()
+        modal = self.open_list()
+        self.assertTrue(self.settled(modal, 'q8_0'))
+        row = self.parts(modal, 'q8_0')
+        self.assertEqual(modal.row_state('q8_0'), 'verified')
+        self.assertEqual(row.button.text(), '已下載，已驗證')
+        self.assertFalse(row.button.isEnabled())
+        self.assertTrue(row.warning.isHidden())
+        self.assertFalse(row.ring.isVisible())
+
+    def test_a_file_that_differs_offers_a_new_download_and_warns(self):
+        self.put(Q8, b'not the release' * 10)
+        self.use_cache()
+        modal = self.open_list()
+        self.assertTrue(self.settled(modal, 'q8_0'))
+        row = self.parts(modal, 'q8_0')
+        self.assertEqual(modal.row_state('q8_0'), 'mismatch')
+        self.assertEqual(row.button.text(), '重新下載')
+        self.assertTrue(row.button.isEnabled())
+        self.assertFalse(row.warning.isHidden())
+        self.assertIn(MISMATCH_TEXT, row.warning.text())
+        self.assertFalse(row.ring.isVisible())
+
+    def test_a_model_that_is_not_there_is_as_before(self):
+        self.use_cache()
+        modal = self.open_list()
+        row = self.parts(modal, 'f16')
+        self.assertEqual(modal.row_state('f16'), 'absent')
+        self.assertEqual(row.button.text(), '下載')
+        self.assertTrue(row.button.isEnabled())
+        self.assertTrue(row.warning.isHidden())
+        self.assertFalse(row.ring.isVisible())
+        self.assertEqual(self.gh.served, 0)
+
+    def test_the_rows_are_independent(self):
+        self.put(Q8, self.gh.model)
+        self.put(F16, b'wrong')
+        modal = self.open_list()
+        self.assertTrue(self.settled(modal, 'q8_0', 'f16'))
+        self.assertEqual((modal.row_state('q8_0'), modal.row_state('f16')), ('verified', 'mismatch'))
+
+    def test_while_it_hashes_the_row_shows_a_loader_and_the_button_is_disabled(self):
+        self.put(Q8, self.gh.model)
+        release = threading.Event()
+
+        def slow(path, cancel=None):
+            release.wait(10)
+            return models.sha256_file(path, cancel)
+        self.use_cache(slow)
+        modal = self.open_list()
+        pump(lambda: False, limit=20)
+        row = self.parts(modal, 'q8_0')
+        self.assertEqual(modal.row_state('q8_0'), 'verifying')
+        self.assertTrue(row.ring.isVisible())
+        self.assertTrue(row.ring.animation.state() == row.ring.animation.State.Running)
+        self.assertFalse(row.button.isEnabled())
+        self.assertIn('驗證中', row.note.text())
+        release.set()
+        self.assertTrue(self.settled(modal, 'q8_0'))
+        self.assertFalse(row.ring.isVisible())
+        self.assertNotEqual(row.ring.animation.state(), row.ring.animation.State.Running)
+
+    def test_hashing_is_off_the_gui_thread(self):
+        self.put(Q8, self.gh.model)
+        calls = self.use_cache()
+        modal = self.open_list()
+        self.assertTrue(self.settled(modal, 'q8_0'))
+        self.assertEqual(len(calls), 1)
+        self.assertNotEqual(calls[0][1], threading.get_ident())
+
+    def test_an_unchanged_file_is_not_hashed_again(self):
+        path = self.put(Q8, self.gh.model)
+        calls = self.use_cache()
+        modal = self.open_list()
+        self.assertTrue(self.settled(modal, 'q8_0'))
+        self.ctl._close_list()
+        modal = self.open_list()
+        self.assertTrue(self.settled(modal, 'q8_0'))
+        self.assertEqual(modal.row_state('q8_0'), 'verified')
+        self.assertEqual(len(calls), 1, 'the second opening used the cached digest')
+        # a changed file (size or modification time) is hashed again
+        st = os.stat(path)
+        os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
+        self.ctl._close_list()
+        modal = self.open_list()
+        self.assertTrue(self.settled(modal, 'q8_0'))
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(modal.row_state('q8_0'), 'verified')
+        self.put(Q8, self.gh.model + b'!')
+        self.ctl._close_list()
+        modal = self.open_list()
+        self.assertTrue(self.settled(modal, 'q8_0'))
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(modal.row_state('q8_0'), 'mismatch')
+
+    def test_the_full_msis_bundled_model_is_checked_too(self):
+        # an rc.5 full install: the model is under the install dir; its variant.txt says which
+        install = os.path.join(os.path.dirname(self.dir), 'install')
+        bundled = os.path.join(install, 'models', models.BUNDLED_FILE)
+        os.makedirs(os.path.dirname(bundled))
+        with open(bundled, 'wb') as f:
+            f.write(self.gh.model)
+        with open(os.path.join(install, 'models', 'variant.txt'), 'w') as f:
+            f.write('q8_0\n')
+        with mock.patch.object(models, 'bundled_model_path', lambda frozen=None, executable=None: bundled), \
+                mock.patch('app_paths.install_dir', lambda frozen=None, executable=None: install):
+            modal = self.open_list()
+            self.assertTrue(self.settled(modal, 'q8_0'))
+        self.assertEqual(modal.row_state('q8_0'), 'verified')
+        self.assertEqual(modal.row_state('f16'), 'absent')
+
+    def test_a_release_that_cannot_be_compared_falls_back_to_present_but_unverified(self):
+        self.put(Q8, self.gh.model)
+        with mock.patch.object(models, 'fetch_expected',
+                               side_effect=updater.UpdateError('sums unreachable')):
+            modal = self.open_list()
+            self.assertTrue(self.settled(modal, 'q8_0'))
+        row = self.parts(modal, 'q8_0')
+        self.assertEqual(modal.row_state('q8_0'), 'unverified')
+        self.assertTrue(row.button.isEnabled())
+        self.assertEqual(row.button.text(), '重新下載')
+        self.assertIn('已下載', row.note.text())
+
+    def test_closing_the_dialog_while_hashing_is_harmless(self):
+        self.put(Q8, self.gh.model)
+        release = threading.Event()
+
+        def slow(path, cancel=None):
+            release.wait(10)
+            return models.sha256_file(path, cancel)
+        self.use_cache(slow)
+        self.open_list()
+        self.ctl._close_list()
+        release.set()
+        pump(lambda: False, limit=30)
+        self.assertIsNone(self.ctl.list_modal)
+
+    def test_a_download_button_still_starts_the_download(self):
+        modal = self.open_list()
+        self.assertTrue(self.settled(modal, 'q8_0'))
+        self.parts(modal, 'q8_0').button.click()
+        self.assertTrue(pump(lambda: self.installed))
+        self.assertEqual(self.files(), [Q8])
+
+
+class DialogPolish(Flow):
+    """rc.6 item 18 (a), (b): the download buttons carry Phosphor download-simple; the list has
+    no 「關閉」 button of its own (the window's own close and Escape are the way out)."""
+
+    def test_the_download_buttons_carry_the_icon_in_every_state(self):
+        os.makedirs(self.dir)
+        with open(os.path.join(self.dir, F16), 'wb') as f:
+            f.write(b'x')
+        modal = self.open_list()
+        self.assertTrue(pump(lambda: modal.row_state('f16') != 'verifying'))
+        for remote, button in modal.rows:
+            with self.subTest(model=remote.key):
+                self.assertFalse(button.icon().isNull())
+                self.assertFalse(button.iconSize().isEmpty())
+
+    def test_the_icon_is_download_simple(self):
+        import icons
+        seen = []
+        real = icons.icon
+
+        def spy(name, *a, **kw):
+            seen.append(name)
+            return real(name, *a, **kw)
+        with mock.patch.object(icons, 'icon', spy):
+            self.open_list()
+        self.assertEqual(set(seen), {'download-simple'})
+
+    def test_the_icon_weight_follows_the_physical_size(self):
+        import icons
+        self.assertEqual(icons.weight_for(17, 1.0), 'regular')       # <= 20 px physical
+        self.assertEqual(icons.weight_for(17, 1.5), 'thin')          # 25.5 px
+
+    def test_the_list_has_no_close_button_and_no_empty_action_bar(self):
+        modal = self.open_list()
+        self.assertEqual(modal.buttons(), [])
+        self.assertTrue(modal.actions.isHidden())
+        self.assertFalse(hasattr(modal, 'close_button'))
+        texts = [b.text() for b in modal.findChildren(update_ui.QPushButton)]
+        self.assertNotIn('關閉', texts)
+
+    def test_escape_closes_the_list(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        modal = self.open_list()
+        QTest.keyClick(modal, Qt.Key_Escape)
+        self.assertTrue(pump(lambda: self.ctl.list_modal is None))
 
 
 class AfterTheDownload(unittest.TestCase):

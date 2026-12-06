@@ -70,6 +70,18 @@ each replaces the others (`AllowSameVersionUpgrades`), in every direction.
    the storage host; it is never logged, shown or put in an exception message). Only the assets named
    in `models.MODEL_ASSETS` are offered, in that order, with size and a short description
    (q8_0: recommended; f16: more accurate, larger). A release without `SHA256SUMS.txt` offers nothing.
+   **What is already there is verified (rc.6).** When the list opens, every local candidate of a
+   listed model (its file name in the models directory, and the model an rc.5 full install keeps under
+   its install dir) is hashed with SHA-256 on a worker thread (`update_ui.ModelController._start_checks`,
+   `models.check_local`) and compared with the release's `SHA256SUMS.txt`; digests are cached by
+   (path, size, modification time) in `models.DIGESTS`, so reopening the dialog does not rehash an
+   unchanged file. Each row shows one of: **absent** (「下載」, primary when recommended), **verifying**
+   (a Fomantic loader ring and 「驗證中…」, the button disabled), **verified** (the disabled button reads
+   「已下載，已驗證」), **mismatch** (「重新下載」 enabled and the warning 「檔案與發布版本不符，建議重新下載」),
+   or **unverified** (the sums could not be read or do not list the file: 「重新下載」, noted as already
+   downloaded, as before rc.6). Closing the dialog stops the hashing. The download buttons carry the
+   Phosphor `download-simple` icon, and the dialog has no 「關閉」 button of its own: the window's close
+   and Escape are the way out.
 2. picking one starts the download in the existing Progress-in-Modal (cancel works) to
    `<name>.part` in the models directory, checks the free space first, verifies the SHA-256 against
    the release's `SHA256SUMS.txt` and renames over the final name in one step. A mismatch, a cancel,
