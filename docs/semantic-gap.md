@@ -27,7 +27,7 @@ States still **missing** where Fomantic defines them and the application can rea
 
 | Element | Fomantic component: variation | Status | Harness row | hover | active | focus | disabled | loading | In the walk | Fixed in rc.5 |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Button (grey, primary, basic) | elements/button: ui button, ui primary button, ui basic button | harness | button | yes | yes | yes | yes | yes | seen in 17 scenes | loading: `set_loading` (button.css `.ui.loading.button`) |
+| Button (grey, primary, basic) | elements/button: ui button, ui primary button, ui basic button | harness | button | yes | yes | yes | yes | yes | seen in 18 scenes | loading: `set_loading` (button.css `.ui.loading.button`) |
 | Icon button | elements/button: ui icon button | styled |  | yes | yes | yes | yes | n/a | seen in 3 scenes |  |
 | Button group (choose a state) | elements/button: ui buttons (the selected member primary) | styled |  | yes | yes | yes | yes | n/a | seen in 5 scenes |  |
 | Button group (actions) | elements/button: ui buttons (grey + primary) | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
@@ -114,7 +114,7 @@ Notes per element:
 
 Each window, page, modal, popup and open drop-down list is built offscreen at its minimum size in zh-TW with synthetic data (`tools/semantic_gap.py`). The main window's pages are all in its widget tree at once, so each widget is attributed to the page that holds it. Each line lists the element kinds found in that scene.
 
-- **main window / 狀態**: Message, Scroll bar, Status dot, Table
+- **main window / 狀態**: Button (grey, primary, basic), Message, Scroll bar, Status dot, Table
 - **main window / 修正**: Button (grey, primary, basic), History list, Keycap, Plain text, Plain text box, Scroll bar, Shortcut key table, Waveform seek bar
 - **main window / 模型**: Action input (path display), Button (grey, primary, basic), Button group (choose a state), Dropdown, Error prompt, Field (label above its control), Field help line, Icon button, Message, Number input, Plain text, Scroll bar, Text input, Textarea, Toggle
 - **main window / 錄音**: Button (grey, primary, basic), Button group (choose a state), Chip, Chip delete icon, Dropdown, Error prompt, Field (label above its control), Field help line, Keycap, Plain text, Restart badge, Right labeled number input, Scroll bar, Toggle
@@ -143,15 +143,15 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 
 | Qt class | Calls | Becomes (element) | Where |
 |---|---|---|---|
-| `QLabel` | 11 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:178, evalset/ui.py:181, evalset/ui.py:193, evalset/ui.py:542 and 7 more |
-| `QLineEdit` | 2 | Text input | ui/settings_widgets.py:339, ui/settings_window.py:343 |
+| `QLabel` | 13 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:178, evalset/ui.py:181, evalset/ui.py:193, evalset/ui.py:542 and 9 more |
+| `QLineEdit` | 2 | Text input | ui/settings_widgets.py:339, ui/settings_window.py:396 |
 | `QListWidget` | 1 | History list | ui/correction_panel.py:606 |
 | `QMenu` | 1 | Tray menu | tray.py:80 |
 | `QPlainTextEdit` | 1 | Plain text box | ui/correction_panel.py:631 |
-| `QPushButton` | 17 | Button (grey, primary, basic) | evalset/ui.py:226, ui/app_window.py:103, ui/app_window.py:107, ui/app_window.py:121 and 13 more |
-| `QScrollArea` | 2 | (a layout widget, no look of its own) | ui/app_window.py:68, ui/settings_window.py:608 |
+| `QPushButton` | 19 | Button (grey, primary, basic) | evalset/ui.py:226, ui/app_window.py:103, ui/app_window.py:107, ui/app_window.py:121 and 15 more |
+| `QScrollArea` | 2 | (a layout widget, no look of its own) | ui/app_window.py:68, ui/settings_window.py:577 |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
-| `QWidget` | 6 | (a layout widget, no look of its own) | ui/app_window.py:262, ui/app_window.py:284, ui/correction_panel.py:390, ui/correction_popup.py:276 and 2 more |
+| `QWidget` | 7 | (a layout widget, no look of its own) | ui/app_window.py:262, ui/app_window.py:284, ui/correction_panel.py:390, ui/correction_popup.py:276 and 3 more |
 
 ## Deferred: needs a change outside the rc.5 item 2 fence
 
