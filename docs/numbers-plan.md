@@ -19,6 +19,40 @@ Status: plan, 2026-12-05 (user request). Problem: the model sometimes writes Chi
 - Open question found while planning: `config.zh-TW.windows.yaml` keeps the base prompt ON while
   the MSI bundles r3.2, whose Linux profile turns it OFF — decide which is intended.
 
+### Layer 1 acceptance criteria and rollout (user, 2026-12-06)
+
+**Measurement** (gpu-host, GPU 1 only — GPU 0 belongs to other users; the user allowed it):
+r3.2 (`breeze-turbo-r32`) over the whole eval set, each clip decoded three ways — arm N no
+prompt, arm B the shipped base prompt, arm D the base prompt plus Arabic-digit examples — same
+decoding settings otherwise. Report per arm: CER (with the eval set's own normalisation),
+punctuation doubling count, and, on a number-heavy subset, the share of numbers written as
+Arabic digits. Paste the raw numbers and the per-clip differences that drive the verdict.
+
+**Verdict, exactly one of:**
+1. **Keep the prompt** — B is not worse than N on CER and doubling. Nothing changes.
+2. **Remove the prompt** — B is worse than N on CER or doubling (beyond clip-to-clip noise,
+   stated with the numbers).
+3. **Add the digit examples** — D is not worse than B (or than N, if N wins over B) on CER and
+   doubling, and D writes more numbers as Arabic digits on the number-heavy subset.
+
+**Rollout for verdict 2 or 3: a configuration upgrade step, never a blind overwrite.**
+- It is a change of a default's CONTENT, not of the file's shape, but it uses the same
+  versioned chain (`src/config_upgrade.py`, a new schema version and one new step): the chain
+  is what runs exactly once per file and records that it ran.
+- The step changes `model_options.common.initial_prompt` ONLY when the stored value is,
+  character for character (leading/trailing whitespace ignored), one of the prompts this fork
+  has shipped as a default — the Linux template's and the Windows MSI's, every released version
+  of each, listed as data in the step. Then: verdict 2 sets it to null (removed cleanly);
+  verdict 3 sets it to the new default with the digit examples.
+- Any other value — edited by the user, empty, null, or a profile's own value — is left exactly
+  as it is. No question is asked (the user's own prompt is their decision); the step may log
+  one line saying a customised prompt was kept.
+- The templates change in the same commit to the new default. Tests: a file with each shipped
+  default is changed; an edited prompt, null, and an empty string are not; a second run changes
+  nothing; a profile overlay with its own prompt is not touched.
+- The API path (base large-v3-turbo on the gpu-host server) is a different model: if its numbers
+  differ, report them separately; the rollout above is about r3.2, the shipped model.
+
 ## Layer 2 — training labels (round 4)
 
 - Unstable output usually means inconsistent labels. Before r4: count numeral styles in the
