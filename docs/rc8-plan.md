@@ -85,5 +85,11 @@ the user.
    version from the locked `packaging/windows/requirements.txt`), and add a test that no
    LGPL-licensed entry in THIRD_PARTY_NOTICES has an empty source. After the rc.8 CI build,
    check the generated THIRD_PARTY_NOTICES.txt: no bundled package licensed GPL-only.
+9. **About and Diagnostics move up into the first group** (user, 2026-12-06): today they are
+   appended after the settings tabs, so they read as part of the 「設定」 group. The column
+   becomes 狀態, 修正, 關於, 診斷 (no header above them), then the 「設定」 header and the
+   settings tabs, and nothing after those. Icons, pages and the page the window opens on
+   (狀態) stay. `.claude/rules/ui-design.md` already says this (updated with this item); tests
+   that pin tab indices or the order follow, and the window's minimum width is re-checked.
 
 ## Later (0.2.1): configuration import / export (see docs/rc7-plan.md)
