@@ -109,7 +109,7 @@
 - **自動替換**：`post_processing.replacements`，格式是 `錯的=>對的, ...`，用來修正辨識器固定聽錯的詞。完整規則見原始碼 zip 裡的 `docs/replacements-dsl.md`（例如 `~cloud code=>Claude Code` 前面的 `~` 表示不分大小寫、空白可有可無）。
 - 預設內容是作者自己使用的熱詞與替換規則，請依自己的用語增刪。
 - 想回到出廠設定：刪掉 `config.yaml`，下次啟動會重新建立。
-- 想強制用 CPU（例如顯示卡驅動有問題時）：把 `model_options.whispercpp.use_gpu` 改成 `false`。
+- 想強制用 CPU（例如顯示卡驅動有問題時）：設定視窗「模型」頁的「運算裝置」選 CPU，或把 `model_options.whispercpp.device` 改成 `cpu`（0.2.0-rc.6 以前叫 `use_gpu`，改成 `false`；舊檔案載入時會自動換算）。
 
 ## 錄音與紀錄檔
 
@@ -127,6 +127,6 @@
 
 - 沒有數位簽章（SmartScreen 會警告，見上方安裝步驟）。
 - 尚未在實際的 AMD 顯示卡上測試（Intel Iris Xe 只有同事的一台真機確認 q8_0 可用）；Vulkan 路徑的速度與記憶體用量都還沒量過。Intel 上關閉 flash attention 是否真的避免當機，要等實際使用回報（q8_0 已在真的 Iris Xe 筆電上確認轉寫正確）。
-- 如果在載入模型的階段（程式剛開啟時）顯示晶片就出錯，程式不會自動改用 CPU，會無法啟動；這時請把 `model_options.whispercpp.use_gpu` 改成 `false`，並傳回 `logs` 資料夾。CI 只在沒有顯示卡的雲端 Windows 上驗證了：安裝、CPU 轉寫、繁體轉換、程式結束時一併關閉 whisper-server。
+- 如果在載入模型的階段（程式剛開啟時）顯示晶片就出錯，程式不會自動改用 CPU，會無法啟動；這時請用記事本把 `model_options.whispercpp.device` 改成 `cpu`（rc.6 以前是 `use_gpu: false`），並傳回 `logs` 資料夾。CI 只在沒有顯示卡的雲端 Windows 上驗證了：安裝、CPU 轉寫、繁體轉換、程式結束時一併關閉 whisper-server。
 - CPU 模式很慢。
 - 介面多數是英文（沿用上游 WhisperWriter）。
