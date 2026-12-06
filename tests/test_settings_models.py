@@ -273,7 +273,10 @@ class I2UiAcceptsWhatTheModelAccepts(unittest.TestCase):
                 else:
                     probe = w
                     setting = w.settings[path]
-                    if setting.kind in ('number', 'decimal'):
+                    unlimited = setting.unlimited_toggle is not None and value == setting.unlimited
+                    if setting.kind in ('number', 'decimal') and not unlimited:
+                        if setting.unlimited_toggle is not None:
+                            setting.unlimited_toggle.setChecked(False)    # type, not toggle
                         setting.widget.lineEdit().setText(str(value))
                     else:
                         setting.set_value(value)

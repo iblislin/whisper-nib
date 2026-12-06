@@ -111,7 +111,7 @@ FIELDS = (
     QT_TRANSLATE_NOOP('config:misc.noise_on_completion', 'Noise on completion'),
     QT_TRANSLATE_NOOP('config:misc.noise_on_completion', 'Play a short beep once the text has been typed.'),
     QT_TRANSLATE_NOOP('config:misc.save_recordings', 'Save recordings'),
-    QT_TRANSLATE_NOOP('config:misc.save_recordings', 'Keep this many of the latest recordings as WAV files in the recordings folder, listed with their text and timing in index.tsv, so a wrong or slow result can be played and transcribed again. 0 keeps none.'),
+    QT_TRANSLATE_NOOP('config:misc.save_recordings', 'Keep this many of the latest recordings as WAV files in the recordings folder, listed with their text and timing in index.tsv, so a wrong or slow result can be played and transcribed again. 0 keeps none. Unlimited (-1 in the configuration file) keeps all and never deletes one; a recording takes about 32 KB per second of audio.'),
     QT_TRANSLATE_NOOP('config:misc.recordings_dir', 'Recordings folder'),
     QT_TRANSLATE_NOOP('config:misc.recordings_dir', 'Where saved recordings, index.tsv and the correction files go. Empty: the default folder shown. Recordings already saved stay in the old folder; move them yourself if you want them in the new one. The environment variable WHISPER_RECORDINGS_DIR, when set, takes precedence over this setting.'),
     QT_TRANSLATE_NOOP('config:misc.log_dir', 'Log folder'),

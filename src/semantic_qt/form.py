@@ -343,6 +343,9 @@ class Field(QWidget):
 
         # Lines of live information under the control (add_note): a counter, a total.
         self.notes = []
+        self.companions = []          # widgets after the control in its row (add_companion)
+        self._enabled = True
+        self._control_gate = None
 
         self.prompt = PromptLabel()
         self.prompt.hide()
@@ -414,7 +417,7 @@ class Field(QWidget):
     def _apply_tooltips(self):
         parts = [p for p in (self._disabled_reason, self._description) if p]
         text = popup_text('\n\n'.join(parts), self.font()) if parts else ''
-        targets = [self.control] + ([self.label] if self.label else [])
+        targets = [self.control, *self.companions] + ([self.label] if self.label else [])
         for widget in targets:
             widget.setToolTip(text)
         if self.label is not None:
@@ -427,13 +430,39 @@ class Field(QWidget):
     def set_enabled_with_reason(self, enabled, reason=''):
         """Disable (grey out) the field and say why in its tooltip; the value is kept."""
         self._disabled_reason = '' if enabled else reason
-        self.control.setEnabled(enabled)
+        self._enabled = enabled
+        self.refresh_enabled()
         self.hint_label.setEnabled(enabled)
         for note in self.notes:
             note.setEnabled(enabled)
+        for companion in self.companions:
+            companion.setEnabled(enabled)
         if self.label is not None:
             self.label.setEnabled(enabled)
         self._apply_tooltips()
+
+    def set_control_gate(self, gate):
+        """A callable, asked whenever the field is enabled: the control is enabled only while
+        the field is AND the gate says so (e.g. a number that an `Unlimited` toggle switches
+        off must stay off when the field is re-enabled)."""
+        self._control_gate = gate
+        self.refresh_enabled()
+
+    def refresh_enabled(self):
+        gate = self._control_gate
+        self.control.setEnabled(self._enabled and (gate() if gate else True))
+
+    # companions ----------------------------------------------------------------------------
+    def add_companion(self, widget):
+        """A small widget after the control in the same row (an `Unlimited` toggle). It shares
+        the field's tooltip and is greyed with it."""
+        layout = self.body.layout()
+        base_px = max(1, self.fontInfo().pixelSize())
+        layout.insertSpacing(layout.count() - 1, tokens.px(tokens.LABELS_GAP_EM * 2, base_px))
+        layout.insertWidget(layout.count() - 1, widget)
+        self.companions.append(widget)
+        self._apply_tooltips()
+        return widget
 
     def disabled_reason(self):
         return self._disabled_reason

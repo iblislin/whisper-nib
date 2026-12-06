@@ -131,7 +131,7 @@ All user data is in `%APPDATA%\WhisperWriter` and is **never uploaded**:
 | Location | What it holds |
 |---|---|
 | `config.yaml` | your settings; Notepad works too (save as UTF-8), then restart |
-| `recordings\` | the latest recordings (WAV, about 0.4 MB each) and their list, which the correction feature needs; the Windows installer keeps the latest 500. "Save recordings" on the Misc page changes that; 0 keeps none (the Correction page is then empty). Recordings you labelled are also protected in `recordings\labeled\`, out of the count's reach. Each segment of a continuous-mode session is also noted in `sessions.tsv` (which session, which segment, the context sent to the model); the list uses it to group the segments of one session |
+| `recordings\` | the latest recordings (WAV, about 0.4 MB each) and their list, which the correction feature needs; the Windows installer keeps the latest 500. "Save recordings" on the Misc page changes that; 0 keeps none (the Correction page is then empty) and "Unlimited" keeps all (about 32 KB per second of audio). Recordings you labelled are also protected in `recordings\labeled\`, out of the count's reach. Each segment of a continuous-mode session is also noted in `sessions.tsv` (which session, which segment, the context sent to the model); the list uses it to group the segments of one session |
 | `whisperwriter.log` | the program's log, **including the transcribed text** |
 | `logs\whisper-server.log` | the recogniser's log: which graphics card, the settings, the character count and time of each transcription, **no transcribed text**; rotated at about 2 MB, three files kept |
 | `logs\updater.log`, `logs\msiexec-update.log` | the update's steps and the Windows Installer's detailed log |

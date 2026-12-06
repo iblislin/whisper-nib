@@ -588,6 +588,8 @@ def save_recording(audio_data, keep):
     stamp = datetime.now()
     name = stamp.strftime('%Y%m%d-%H%M%S-') + f'{stamp.microsecond // 1000:03d}.wav'
     sf.write(os.path.join(folder, name), audio_data, SAMPLE_RATE)
+    if keep < 0:       # misc.save_recordings -1 (rc.6 item 9): keep all, nothing is pruned
+        return name
     wavs = sorted(entry for entry in os.listdir(folder)
                   if entry.endswith('.wav') and os.path.isfile(os.path.join(folder, entry)))
     for stale in wavs[:max(len(wavs) - keep, 0)]:
@@ -639,7 +641,7 @@ def transcribe(audio_data, local_model=None, context=None, session=None):
 
     keep = ConfigManager.get_config_value('misc', 'save_recordings') or 0
     saved_name = None
-    if keep > 0:
+    if keep != 0:      # N > 0 keeps the latest N, -1 keeps all (save_recording prunes only N)
         try:
             saved_name = save_recording(audio_data, keep)
         except OSError as error:

@@ -279,8 +279,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>保留錄音數</translation>
     </message>
     <message>
-        <source>Keep this many of the latest recordings as WAV files in the recordings folder, listed with their text and timing in index.tsv, so a wrong or slow result can be played and transcribed again. 0 keeps none.</source>
-        <translation>把最近這麼多段錄音存成 WAV 檔放在錄音資料夾，並在 index.tsv 列出文字和時間，方便重新播放、重新轉寫有錯或很慢的結果。0 表示不保留。</translation>
+        <source>Keep this many of the latest recordings as WAV files in the recordings folder, listed with their text and timing in index.tsv, so a wrong or slow result can be played and transcribed again. 0 keeps none. Unlimited (-1 in the configuration file) keeps all and never deletes one; a recording takes about 32 KB per second of audio.</source>
+        <translation>在錄音資料夾裡以 WAV 檔保留最近這麼多筆錄音，並把文字和耗時列在 index.tsv，錯的或慢的結果就能重新播放、重新轉寫。0 表示都不保留。「不限」（設定檔裡寫成 -1）會全部保留、絕不刪除；每秒錄音約佔 32 KB。</translation>
+    </message>
+    <message>
+        <source>Keep all</source>
+        <translation>保留全部</translation>
     </message>
 </context>
 <context>
@@ -1617,6 +1621,10 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Enter a whole number from {low} to {high}</source>
         <translation>請輸入 {low}～{high} 之間的整數</translation>
+    </message>
+    <message>
+        <source>Unlimited</source>
+        <translation>不限</translation>
     </message>
     <message>
         <source>Settings</source>

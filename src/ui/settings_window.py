@@ -288,6 +288,7 @@ class Setting:
             self.field.label.setObjectName(f'{self.prefix}_label')
         if meta.get('apply') == 'restart':
             self.field.set_badge(translate('settings_window', RESTART_BADGE))
+        self.build_unlimited(stored)
         targets = self.error_targets()
         if targets:
             self.field.error_targets = targets
@@ -309,6 +310,40 @@ class Setting:
             if verdict is not None and not verdict.applies:
                 greyed[option] = reason_text(verdict.reason)
         return offered, greyed
+
+    def build_unlimited(self, stored):
+        """The 「不限」 toggle of an int setting that declares `unlimited` (the stored value that
+        means no limit): beside the number; on, the number is disabled and reads the setting's
+        `unlimited_text`, and the value is the unlimited one. The number remembers what was in
+        it, for when the toggle goes off."""
+        self.unlimited = self.meta.get('unlimited') if self.kind == 'number' else None
+        self.unlimited_toggle = None
+        if self.unlimited is None:
+            return
+        self.unlimited_text = setting_text(self.path, self.meta.get('unlimited_text') or '')
+        self.last_number = self.spin.value()
+        toggle = Toggle(translate('settings_window', 'Unlimited'), False)
+        toggle.setObjectName(f'{self.prefix}_unlimited')
+        self.unlimited_toggle = self.field.add_companion(toggle)
+        self.field.set_control_gate(lambda: not toggle.isChecked())
+        toggle.toggled.connect(self.unlimited_changed)
+        if stored == self.unlimited:
+            toggle.setChecked(True)
+
+    def unlimited_changed(self, on):
+        spin = self.spin
+        if on:
+            self.last_number = spin.value()
+            spin.setSpecialValueText(self.unlimited_text)
+            spin.setValue(spin.minimum())      # the minimum shows the special text
+        else:
+            spin.setSpecialValueText('')
+            spin.setValue(self.last_number)
+        self.field.refresh_enabled()
+
+    @property
+    def is_unlimited(self):
+        return self.unlimited_toggle is not None and self.unlimited_toggle.isChecked()
 
     def fits_one_row(self, offered):
         """Do the offered options' labels fit one row in every interface language?"""
@@ -344,7 +379,10 @@ class Setting:
         if kind == 'toggle':
             return Toggle(self.label, bool(stored))
         if kind == 'number':
-            args = (meta.get('min', 0), meta.get('max', 2 ** 31 - 1), meta.get('step', 1), stored)
+            low = meta.get('min', 0)
+            if meta.get('unlimited') is not None and low <= meta['unlimited']:
+                low = meta['unlimited'] + 1     # the sentinel is the toggle's, not a number
+            args = (low, meta.get('max', 2 ** 31 - 1), meta.get('step', 1), stored)
             unit = (meta.get('suffix') or '').strip()
             return number_with_unit(*args, unit) if unit else NumberInput(*args)
         if kind == 'decimal':
@@ -422,7 +460,10 @@ class Setting:
         if kind == 'toggle':
             return [widget.toggled]
         if kind in ('number', 'decimal'):
-            return [self.spin.valueChanged, self.spin.lineEdit().textChanged]
+            signals = [self.spin.valueChanged, self.spin.lineEdit().textChanged]
+            if self.unlimited_toggle is not None:
+                signals.append(self.unlimited_toggle.toggled)
+            return signals
         if kind == 'button_group':
             return [widget.valueChanged]
         if kind == 'dropdown':
@@ -445,6 +486,8 @@ class Setting:
         if kind == 'toggle':
             return widget.isChecked()
         if kind in ('number', 'decimal'):
+            if self.is_unlimited:
+                return str(self.unlimited)
             return self.spin.lineEdit().text()
         if kind in ('button_group', 'dropdown', 'editable_dropdown', 'sound_device'):
             return widget.value()
@@ -471,7 +514,7 @@ class Setting:
         if kind == 'toggle':
             return bool(self.widget.isChecked())
         if kind == 'number':
-            return int(self.spin.value())
+            return self.unlimited if self.is_unlimited else int(self.spin.value())
         if kind == 'decimal':
             return float(self.spin.value())
         if kind in ('button_group', 'dropdown', 'sound_device'):
@@ -487,6 +530,10 @@ class Setting:
         if kind == 'toggle':
             widget.setChecked(bool(value))
         elif kind == 'number':
+            if self.unlimited_toggle is not None:
+                self.unlimited_toggle.setChecked(value == self.unlimited)
+                if self.is_unlimited:
+                    return
             self.spin.setValue(int(value) if value else 0)
         elif kind == 'decimal':
             self.spin.setValue(float(value) if value else 0.0)
@@ -511,7 +558,8 @@ class Setting:
         kind, widget = self.kind, self.widget
         if self.extra_option is not None and self.peek() == self.extra_option:
             return config_models.option_error(self.extra_option)
-        if kind in ('number', 'decimal') and not self.spin.hasAcceptableInput():
+        if kind in ('number', 'decimal') and not self.is_unlimited \
+                and not self.spin.hasAcceptableInput():
             spin = self.spin
             if kind == 'number':
                 return translate('settings_window',

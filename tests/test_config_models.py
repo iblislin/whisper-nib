@@ -63,6 +63,10 @@ def flatten(tree, trail=()):
     return out
 
 
+# rc.6 item 9: the lowest value the models take for these, where it is below the rc.3 minimum
+# (the number in the window still starts at the rc.3 minimum: -1 is the 「不限」 toggle's).
+UNLIMITED_SINCE_RC3 = {'misc.save_recordings': -1}
+
 # Settings added after rc.3, with their defaults: every parity test below expects exactly
 # the rc.3 keys plus these (rc.4 wave D: the recordings and log folders, null = default).
 ADDED_SINCE_RC3 = {'misc.recordings_dir': None, 'misc.log_dir': None,
@@ -101,6 +105,8 @@ class K2TypesAndMetadata(unittest.TestCase):
         known = {k for e in reference.values() for k in e} - {'value', 'description', 'enabled_when'}
         self.assertEqual(known, set(K2_KEYS))   # control: no YAML metadata key goes unchecked
         expected = {p: {k: e[k] for k in K2_KEYS if k in e} for p, e in reference.items()}
+        for path, low in UNLIMITED_SINCE_RC3.items():
+            expected[path]['min'] = low
         got = {p: {k: e[k] for k in K2_KEYS if k in e} for p, e in generated_entries().items()
                if p not in ADDED_SINCE_RC3}
         self.assertEqual(got, expected)
@@ -356,9 +362,11 @@ class B1Ranges(unittest.TestCase):
         for path, e in numbers.items():
             keys = path.split('.')
             delta = 1 if e['type'] == 'int' else 0.001
+            low = UNLIMITED_SINCE_RC3.get(path, e['min'])     # rc.6 item 9: -1 is "keep all"
             self.assertIsNone(field_error(keys, e['min']), path)
             self.assertIsNone(field_error(keys, e['max']), path)
-            self.assertIsNotNone(field_error(keys, e['min'] - delta), path)
+            self.assertIsNone(field_error(keys, low), path)
+            self.assertIsNotNone(field_error(keys, low - delta), path)
             self.assertIsNotNone(field_error(keys, e['max'] + delta), path)
         # spelled out for two of them
         self.assertIsNotNone(field_error(['model_options', 'common', 'temperature'], 1.5))

@@ -39,6 +39,12 @@ def ui(**meta):
                      ordered | set | replacements (pair list) | hotkeys (recorded chords)
       hotkey         'windows': one hotkey recorded with the key capture (RegisterHotKey format)
       step, decimals, suffix   number input; the range itself is the field's ge / le
+      unlimited      an int setting's stored value that means "no limit" (-1): the window shows
+                     an 「不限」 toggle next to the number (on: the number is disabled and reads
+                     `unlimited_text`, the value stored is this one) and the number itself
+                     starts above it
+      unlimited_text what the disabled number reads while unlimited is on (English source,
+                     marked with QT_TRANSLATE_NOOP('config:<dotted path>', ...))
       path           'file' | 'directory': a path field (read-only display + native picker)
       env            the environment variable that overrides this setting when set
       default_from   app_paths default the null value resolves to (recordings_dir | log_dir)
@@ -1081,11 +1087,16 @@ class Misc(Section):
         json_schema_extra=ui(apply='live'),
         description='Play a short beep once the text has been typed.')
     save_recordings: int = Field(
-        0, ge=0, le=2147483647, title='Save recordings', json_schema_extra=ui(apply='live', step=1),
+        0, ge=-1, le=2147483647, title='Save recordings',
+        json_schema_extra=ui(apply='live', step=1, unlimited=-1,
+                             unlimited_text=QT_TRANSLATE_NOOP(
+                                 'config:misc.save_recordings', 'Keep all')),
         description=(
             'Keep this many of the latest recordings as WAV files in the recordings folder, '
             'listed with their text and timing in index.tsv, so a wrong or slow result can be '
-            'played and transcribed again. 0 keeps none.'))
+            'played and transcribed again. 0 keeps none. Unlimited (-1 in the configuration '
+            'file) keeps all and never deletes one; a recording takes about 32 KB per second '
+            'of audio.'))
     recordings_dir: Optional[str] = Field(
         None, title='Recordings folder', json_schema_extra=ui(apply='restart',
             path='directory', env='WHISPER_RECORDINGS_DIR', default_from='recordings_dir'),
