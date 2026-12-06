@@ -11,7 +11,6 @@ a bounded time.
 """
 import os
 import signal
-import socket
 import subprocess
 import sys
 import tempfile
@@ -49,7 +48,7 @@ class InstancePathSpec(unittest.TestCase):
     def test_the_production_derivation_ignores_the_whole_environment(self):
         # Round 3, I3: default_posix_paths() itself, with an environment that would move any
         # $HOME / $TMPDIR / $XDG_RUNTIME_DIR-based rule (clear=True also drops the test seams).
-        uid, host = os.getuid(), socket.gethostname()
+        uid, host = os.getuid(), correction_ipc.host_id()
         want = correction_ipc.posix_paths(uid, self.passwd_home(), host)
         hostile = {'HOME': '/elsewhere', 'TMPDIR': '/var/tmp', 'XDG_RUNTIME_DIR': '/tmp',
                    'APPDATA': '/x', 'XDG_CONFIG_HOME': '/y', 'USER': 'nobody'}
@@ -60,10 +59,10 @@ class InstancePathSpec(unittest.TestCase):
                 self.assertEqual(single_instance.lock_path(), want[1])
 
     def test_lock_and_socket_sit_together_under_the_passwd_home(self):
-        uid, host = os.getuid(), correction_ipc.host_tag(socket.gethostname())
-        sock, lock = correction_ipc.posix_paths(uid, '/home/a', socket.gethostname())
-        self.assertEqual(sock, f'/home/a/.config/WhisperWriter/whisperwriter-{uid}-{host}.sock')
-        self.assertEqual(lock, f'/home/a/.config/WhisperWriter/whisperwriter-{uid}-{host}.lock')
+        uid, tag = os.getuid(), correction_ipc.host_tag('machine-id:abc')
+        sock, lock = correction_ipc.posix_paths(uid, '/home/a', 'machine-id:abc')
+        self.assertEqual(sock, f'/home/a/.config/WhisperWriter/whisperwriter-{uid}-{tag}.sock')
+        self.assertEqual(lock, f'/home/a/.config/WhisperWriter/whisperwriter-{uid}-{tag}.lock')
 
     def test_another_uid_has_its_own_lock_and_socket(self):
         mine = correction_ipc.posix_paths(1000, '/home/a', 'h')
@@ -80,42 +79,77 @@ class InstancePathSpec(unittest.TestCase):
         self.assertTrue(set(a).isdisjoint(b))
         self.assertEqual(a, correction_ipc.posix_paths(1000, '/home/a', 'alpha'))
 
-    def test_a_host_name_is_made_safe_for_a_file_name(self):
-        self.assertEqual(correction_ipc.host_tag('box.example.org'), 'box.example.org')
-        self.assertEqual(correction_ipc.host_tag('a/b c'), 'a_b_c')
-        self.assertEqual(correction_ipc.host_tag(''), 'localhost')
+    def test_the_host_tag_is_a_short_fixed_length_hash_never_the_raw_identity(self):
+        # Round 4, n2: machine-id is confidential (machine-id(5)); a salted hash names the host.
+        tag = correction_ipc.host_tag('machine-id:0123456789abcdef0123456789abcdef')
+        self.assertRegex(tag, r'^[0-9a-f]{12}$')
+        self.assertNotIn('0123456789ab', tag)
+        self.assertEqual(tag, correction_ipc.host_tag('machine-id:0123456789abcdef0123456789abcdef'))
+        self.assertNotEqual(tag, correction_ipc.host_tag('machine-id:0123456789abcdef0123456789abcdee'))
+        self.assertEqual(len(correction_ipc.host_tag('hostname:' + 'h' * 300)), 12)
+
+    def test_the_host_identity_prefers_machine_id_then_the_dbus_copy_then_the_name(self):
+        with tempfile.TemporaryDirectory() as d:
+            etc, dbus = os.path.join(d, 'etc-machine-id'), os.path.join(d, 'dbus-machine-id')
+            with mock.patch.dict(os.environ, {}, clear=True):
+                with open(dbus, 'w') as f:
+                    f.write('dbusid\n')
+                self.assertEqual(correction_ipc.host_id((etc, dbus)), 'machine-id:dbusid')
+                with open(etc, 'w') as f:
+                    f.write('etcid\n')
+                self.assertEqual(correction_ipc.host_id((etc, dbus)), 'machine-id:etcid')
+                with open(etc, 'w') as f:
+                    f.write('uninitialized\n')      # systemd's placeholder during first boot
+                self.assertEqual(correction_ipc.host_id((etc, dbus)), 'machine-id:dbusid')
+                with open(etc, 'w') as f:
+                    f.write('\n')
+                os.remove(dbus)
+                with mock.patch('socket.gethostname', return_value='box'):
+                    self.assertEqual(correction_ipc.host_id((etc, dbus)), 'hostname:box')
+
+    def test_the_host_identity_survives_a_rename_where_a_machine_id_exists(self):
+        with tempfile.TemporaryDirectory() as d:
+            etc = os.path.join(d, 'machine-id')
+            with open(etc, 'w') as f:
+                f.write('etcid\n')
+            with mock.patch.dict(os.environ, {}, clear=True):
+                with mock.patch('socket.gethostname', return_value='old-name'):
+                    before = correction_ipc.host_id((etc,))
+                with mock.patch('socket.gethostname', return_value='new-name'):
+                    self.assertEqual(correction_ipc.host_id((etc,)), before)
 
     def test_the_socket_is_an_absolute_path_so_tmpdir_cannot_move_it(self):
         self.assertTrue(os.path.isabs(correction_ipc.ipc_name(environ={}, platform='linux')))
 
-    def test_a_long_host_name_is_hashed_to_fit_deterministically(self):
-        host = 'h' * 90
-        home = '/home/a'
-        sock, lock = correction_ipc.posix_paths(1000, home, host)
-        self.assertLessEqual(len(sock.encode()), correction_ipc.MAX_SOCKET_PATH)
-        self.assertEqual((sock, lock), correction_ipc.posix_paths(1000, home, host))
-        self.assertNotEqual(sock, correction_ipc.posix_paths(1000, home, 'h' * 91)[0])
-        self.assertEqual(os.path.dirname(sock), os.path.dirname(lock))
-
     def test_a_home_too_long_for_a_unix_socket_falls_back_to_the_users_run_dir(self):
         home = '/h/' + 'x' * 120
         run = '/run/user/1000'
+        tag = correction_ipc.host_tag('hh')
         sock, lock = correction_ipc.posix_paths(1000, home, 'hh',
                                                 run_dir_ok=lambda d: d == run)
-        self.assertEqual(sock, run + '/whisperwriter-1000-hh.sock')
-        self.assertEqual(lock, home + '/.config/WhisperWriter/whisperwriter-1000-hh.lock')
-        # nothing usable: a bare name (Qt's temp dir), the documented last resort
-        sock, _ = correction_ipc.posix_paths(1000, home, 'hh', run_dir_ok=lambda d: False)
-        self.assertEqual(sock, 'whisperwriter-1000-hh')
+        self.assertEqual(sock, f'{run}/whisperwriter-1000-{tag}.sock')
+        self.assertEqual(lock, f'{home}/.config/WhisperWriter/whisperwriter-1000-{tag}.lock')
+
+    def test_no_usable_place_for_the_socket_means_no_socket_never_a_bare_name(self):
+        # Round 4, n4: a bare name would land in Qt's (shared) temp dir.
+        home = '/h/' + 'x' * 120
+        sock, lock = correction_ipc.posix_paths(1000, home, 'hh', run_dir_ok=lambda d: False)
+        self.assertIsNone(sock)
+        self.assertTrue(lock.startswith(home))          # the lock still guards
+        with mock.patch.object(correction_ipc, 'default_posix_paths', return_value=(None, lock)):
+            self.assertIsNone(correction_ipc.ipc_name(environ={}, platform='linux'))
 
     def test_the_longest_socket_path_qt_accepts_is_used_as_the_bound(self):
         # measured with PySide6 6.12.1: 106 bytes listen, 107 "Name error"
         self.assertEqual(correction_ipc.MAX_SOCKET_PATH, 106)
-        tail = '/.config/WhisperWriter/whisperwriter-7-h.sock'
+        tag = correction_ipc.host_tag('h')
+        tail = f'/.config/WhisperWriter/whisperwriter-7-{tag}.sock'
         home = '/h/' + 'y' * (106 - len('/h/') - len(tail))
         sock, _ = correction_ipc.posix_paths(7, home, 'h', run_dir_ok=lambda d: False)
         self.assertEqual(sock, home + tail)
         self.assertEqual(len(sock.encode()), 106)
+        sock, _ = correction_ipc.posix_paths(7, home + 'y', 'h', run_dir_ok=lambda d: False)
+        self.assertIsNone(sock)                          # one byte over
 
     def test_no_passwd_entry_falls_back_and_never_raises(self):
         # Round 3, B2a: a container run with --user $(id -u), or a failed LDAP/SSSD lookup
@@ -133,37 +167,63 @@ class InstancePathSpec(unittest.TestCase):
         # Round 3 security review: a predictable name in the shared temp dir could be
         # pre-created (or symlinked) by another local user to hold our lock or redirect our
         # writes. With no home at all there is no path: the guard and the socket are off.
-        with tempfile.TemporaryDirectory() as shared_tmp:
-            uid = os.getuid()
-            # what round 3's first fix would have used, pre-created by "another user"
-            trap = os.path.join(shared_tmp, f'whisperwriter-home-{uid}')
-            os.symlink('/nonexistent-target', trap)
-            lines = []
-            with mock.patch('pwd.getpwuid', side_effect=KeyError('uid not found')), \
-                    mock.patch.dict(os.environ, {}, clear=True), \
-                    mock.patch('tempfile.gettempdir', return_value=shared_tmp), \
-                    mock.patch.object(correction_ipc, '_note', lines.append):
-                self.assertIsNone(correction_ipc._passwd_home(uid))
-                self.assertIsNone(correction_ipc.default_posix_paths())
-                self.assertIsNone(correction_ipc.ipc_name())
-                with self.assertRaises(OSError):
-                    single_instance.lock_path()
-                outcome = single_instance.claim(timeout_s=1.0, waker=FakeWaker(),
-                                                sleep=lambda s: None, log=lines.append)
-            self.assertEqual(outcome, PRIMARY)
-            self.assertIsNone(single_instance.held())
-            self.assertTrue(any('guard is off' in line for line in lines), lines)
-            self.assertEqual(os.listdir(shared_tmp), [os.path.basename(trap)])   # untouched
-            self.assertTrue(os.path.islink(trap))
+        # Round 4: every call that could create or open a file is spied on (the real calls
+        # still run), and nothing may touch the temp dir. Not patching gettempdir: the code no
+        # longer calls it, so a patched value could not make this test fail.
+        import builtins
+        shared_tmp = os.path.realpath(tempfile.gettempdir())
+        touched = []
+
+        def spy(real):
+            def call(path, *args, **kwargs):
+                touched.append(os.fspath(path) if isinstance(path, (str, bytes, os.PathLike))
+                               else path)
+                return real(path, *args, **kwargs)
+            return call
+
+        uid, lines = os.getuid(), []
+        with mock.patch('pwd.getpwuid', side_effect=KeyError('uid not found')), \
+                mock.patch.dict(os.environ, {}, clear=True), \
+                mock.patch.object(correction_ipc, '_note', lines.append), \
+                mock.patch.object(os, 'open', spy(os.open)), \
+                mock.patch.object(os, 'makedirs', spy(os.makedirs)), \
+                mock.patch.object(os, 'mkdir', spy(os.mkdir)), \
+                mock.patch.object(builtins, 'open', spy(builtins.open)):
+            self.assertIsNone(correction_ipc._passwd_home(uid))
+            self.assertIsNone(correction_ipc.default_posix_paths())
+            self.assertIsNone(correction_ipc.ipc_name())
+            with self.assertRaises(OSError):
+                single_instance.lock_path()
+            outcome = single_instance.claim(timeout_s=1.0, waker=FakeWaker(),
+                                            sleep=lambda s: None, log=lines.append)
+        self.assertEqual(outcome, PRIMARY)
+        self.assertIsNone(single_instance.held())
+        self.assertTrue(any('guard is off' in line for line in lines), lines)
+        in_tmp = [p for p in touched if isinstance(p, str)
+                  and os.path.realpath(p).startswith(shared_tmp + os.sep)]
+        self.assertEqual(in_tmp, [])
+        # control: the spy does see a file opened in the temp dir
+        with tempfile.NamedTemporaryFile(dir=shared_tmp) as probe, \
+                mock.patch.object(builtins, 'open', spy(builtins.open)):
+            touched.clear()
+            open(probe.name).close()
+        self.assertEqual(touched, [probe.name])
 
     def test_the_test_seams_are_distinct_from_the_override(self):
         env = {'WHISPERWRITER_TEST_PASSWD_HOME': '/seam/home',
-               'WHISPERWRITER_TEST_HOSTNAME': 'seamhost'}
+               'WHISPERWRITER_TEST_HOST_ID': 'seamhost'}
         with mock.patch.dict(os.environ, env, clear=True):
             sock, lock = correction_ipc.default_posix_paths()
-        uid = os.getuid()
-        self.assertEqual(lock, f'/seam/home/.config/WhisperWriter/whisperwriter-{uid}-seamhost.lock')
+        uid, tag = os.getuid(), correction_ipc.host_tag('seamhost')
+        self.assertEqual(lock, f'/seam/home/.config/WhisperWriter/whisperwriter-{uid}-{tag}.lock')
         self.assertEqual(os.path.dirname(sock), os.path.dirname(lock))
+
+    def test_every_variable_correction_ipc_reads_is_shown_on_the_diagnostics_page(self):
+        # Round 4, n5: a seam left set by accident must be visible where users look.
+        import diagnostics
+        for name in (correction_ipc.IPC_NAME_ENV, correction_ipc.TEST_PASSWD_HOME_ENV,
+                     correction_ipc.TEST_HOST_ID_ENV):
+            self.assertIn(name, diagnostics.ENV_ALLOW)
 
     def test_the_test_override_is_a_socket_path_with_its_lock_beside_it(self):
         env = {'WHISPERWRITER_IPC_NAME': '/tmp/t/ww'}
@@ -218,6 +278,16 @@ class WindowsNameSpec(unittest.TestCase):
         self.assertEqual(name, 'whisperwriter-CORP_bob')        # no backslash in a pipe name
         local = correction_ipc.windows_user(FakeSecur32('BOX\\bob'), FakeAdvapi32('bob'))
         self.assertNotEqual(local, 'CORP\\bob')
+
+    def test_a_call_that_succeeds_with_an_empty_name_counts_as_a_failure(self):
+        # Round 4, n1: fall through to the next source rather than name the pipe "whisperwriter-".
+        self.assertEqual(correction_ipc.windows_user(FakeSecur32(''), FakeAdvapi32('bob')), 'bob')
+        with mock.patch.dict(os.environ, {'USERNAME': 'fromenv'}):
+            self.assertEqual(correction_ipc.windows_user(FakeSecur32(''), FakeAdvapi32('')),
+                             'fromenv')
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(correction_ipc.windows_user(FakeSecur32(''), FakeAdvapi32('')),
+                             'user')
 
     def test_without_the_domain_call_the_plain_user_name_then_the_variable(self):
         self.assertEqual(correction_ipc.windows_user(FakeSecur32(None), FakeAdvapi32('bob')),
@@ -669,13 +739,14 @@ class ProcessSpec(unittest.TestCase):
         """The PRODUCTION derivation (default_posix_paths), no WHISPERWRITER_IPC_NAME override.
 
         Two test-only seams stand in for what a test cannot change: the passwd home (a
-        temporary directory, never the real one) and the host name (unique per test, so runs
-        and the user's real instance never meet). Everything else comes from `changes`."""
+        temporary directory, never the real one) and the host identity, which replaces the
+        machine-id / host name (unique per test, so runs and the user's real instance never
+        meet). Everything else comes from `changes`."""
         env = dict(os.environ)
         env.pop('WHISPERWRITER_IPC_NAME', None)
         env['QT_QPA_PLATFORM'] = 'offscreen'
         env['WHISPERWRITER_TEST_PASSWD_HOME'] = os.path.join(self.dir.name, 'passwd-home')
-        env['WHISPERWRITER_TEST_HOSTNAME'] = f'{host}-{os.getpid()}'
+        env['WHISPERWRITER_TEST_HOST_ID'] = f'machine-id:{host}-{os.getpid()}'
         # never the real home, whichever rule a mutation might switch to
         env['HOME'] = tempfile.mkdtemp(dir=self.dir.name)
         for key, value in changes.items():
@@ -706,12 +777,13 @@ class ProcessSpec(unittest.TestCase):
                              sorted([PRIMARY, WOKE]))
 
     def test_another_host_sharing_the_home_is_its_own_primary(self):
-        # Round 3, I2: an NFS home seen from two hosts (same uid, same passwd home)
+        # Round 3, I2: an NFS home seen from two hosts (same uid, same passwd home); round 4:
+        # two hosts are two machine-ids
         a = self.spawn('', mode='hold', stay=10, env=self.production_env('hostA'))
         self.assertEqual(a.stdout.readline().split()[0], PRIMARY)
         b = self.spawn('', mode='hold', stay=0.1, timeout=2.0, env=self.production_env('hostB'))
         self.assertEqual(self.outcome(b)[0], PRIMARY)
-        # control: the same host name is the same instance
+        # control: the same machine is the same instance
         c = self.spawn('', timeout=1.0, env=self.production_env('hostA'))
         self.assertEqual(self.outcome(c)[0], NOT_RESPONDING)       # A holds and never serves
 

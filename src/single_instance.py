@@ -56,7 +56,7 @@ def instance_name(environ=None, platform=None):
 
 def lock_path(environ=None):
     """The POSIX lock file: a function of the uid and the host (correction_ipc.posix_paths),
-    <passwd home>/.config/WhisperWriter/whisperwriter-<uid>-<host>.lock. Under the test
+    <passwd home>/.config/WhisperWriter/whisperwriter-<uid>-<host tag>.lock. Under the test
     override (an absolute socket path) the lock sits beside that socket. Raises OSError when
     the uid has no home at all; claim() then runs without the guard."""
     import correction_ipc
