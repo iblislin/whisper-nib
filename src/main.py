@@ -47,6 +47,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 import app_paths  # noqa: E402
 import config_models  # noqa: E402
 import debug_trace  # noqa: E402
+import tls  # noqa: E402
 import i18n  # noqa: E402
 import load_times  # noqa: E402
 import models  # noqa: E402
@@ -771,6 +772,8 @@ if __name__ == '__main__':
     # The debug flags (docs/debug-trace.md): without --debug-trace / --replay / the environment
     # variable both calls return at once and the program is exactly what it was.
     debug_trace.install_log_stamps()
+    # Before any HTTPS (update check, model download, API mode): verify with the OS (tls.py).
+    tls.use_os_trust_store()
     if '--selftest' in sys.argv:
         import selftest
         sys.exit(selftest.main(sys.argv[1:]))

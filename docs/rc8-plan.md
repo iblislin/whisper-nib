@@ -115,7 +115,7 @@ the user.
   Fomantic's default. Fomantic offers `.ui.progress .bar .centered.progress` (centred within the
   FILLED bar — may not fit at low percentages) and the `.ui.progress > .label` below the track
   (centred on the whole track). fomantic-qt does not implement `centered` yet: add it there.
-  Which one WhisperWriter uses: the user's choice (asked 2026-12-06).
+  Decided by the user 2026-12-06: the `.ui.progress > .label` below the track, centred.
 - Update check TLS (found 2026-12-06 on Windows B right after the rc.8 update):
   `SSLCertVerificationError: unable to get issuer certificate` once; rc.7 and rc.8 have the same
   TLS code, and a probe minutes later verified all three GitHub hosts (Sectigo chain). Likely

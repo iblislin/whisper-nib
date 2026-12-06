@@ -30,6 +30,9 @@ psutil==7.2.2
 # huggingface_hub OUT of the bundle (tokenizers imports it only for from_pretrained, which the
 # app never calls).
 tokenizers==0.23.1
+# HTTPS verified by Windows itself (src/tls.py, 0.2.0): OpenSSL never fetches a missing root,
+# so GitHub's Sectigo chain failed by turns on a store without Root E46. MIT, pure Python.
+truststore==0.10.5
 # The configuration schema (src/config_models.py); openai also needs it, but the app's own
 # use must not depend on that. pydantic-core is its compiled half: whisperwriter.spec
 # collects it explicitly.

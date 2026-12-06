@@ -85,6 +85,8 @@ hiddenimports = [
     'app_paths', 'selftest', 'whispercpp_backend', 'win_hotkey', 'win_job', 'updater',
     # rc.8 item 7: the --replay debug flag's microphone stand-in (debug_trace imports it lazily)
     'replay_input',
+    # 0.2.0: HTTPS verified by the OS (src/tls.py imports truststore inside a function)
+    'tls', 'truststore',
     # rc.5 item 22: the model folder, resolution and download (imported inside functions)
     'models',
     'update_ui', 'key_capture', 'sound_devices', 'whisper_languages', 'config_models',
