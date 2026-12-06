@@ -94,6 +94,17 @@ the user.
    that pin tab indices or the order follow, and the window's minimum width is re-checked.
 
 ## Later (0.2.1)
+- **FIRST: single instance** (user report, 2026-12-07): launching the shortcut while the app
+  runs starts a second WhisperWriter — two tray icons, the model loaded twice on the GPU, every
+  dictation typed twice. rc.8's spec pinned "no single-instance guard" as a [QUIRK]; this is
+  the deliberate change of it. Approach: reuse the existing `QLocalServer` (`correction_ipc`,
+  which already clears a stale server after a crash): at start, try to connect; if an instance
+  answers, send it "bring the main window to the front" and exit before loading anything;
+  otherwise start normally and listen. Must not block `--selftest`, `--update-check`,
+  `--replay`, nor the updater's hand-over (old instance quitting, new one starting). Tests:
+  second launch exits and the first shows its window; a stale socket after a crash does not
+  block; headless modes unaffected; update hand-over. Replace the spec test that pinned the
+  quirk with one that pins the guard.
 - Configuration import / export (see docs/rc7-plan.md).
 - The continuous-mode hitch and input overflows, fixed from item 7's measurements (0.2.1-rc.1).
   One lead already: a debug trace on Linux caught `prompt_budget.load_tokenizer` on a worker
