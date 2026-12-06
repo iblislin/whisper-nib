@@ -243,12 +243,13 @@ class Sections(unittest.TestCase):
 
     def test_licence_buttons_open_files_or_are_disabled(self):
         about = self.w.about_page
-        gpl = about.findChild(QPushButton, 'about_licence_gpl_button')
+        licence = about.findChild(QPushButton, 'about_licence_apache_button')
         notices = about.findChild(QPushButton, 'about_licence_notices_button')
-        self.assertTrue(gpl.isEnabled())                 # repo LICENSE
+        self.assertIsNone(about.findChild(QPushButton, 'about_licence_gpl_button'))   # rc.8: no GPL button
+        self.assertTrue(licence.isEnabled())             # repo LICENSE (Apache-2.0)
         self.assertFalse(notices.isEnabled())            # only the MSI has it
         with mock.patch.object(aw.QDesktopServices, 'openUrl', return_value=True) as open_url:
-            gpl.click()
+            licence.click()
         self.assertEqual(open_url.call_args.args[0].toLocalFile(), os.path.join(REPO, 'LICENSE'))
 
 

@@ -5,6 +5,11 @@
 
 WhisperWriter zh-TW 這個分支自己的版本歷史，新的在上面，依 Windows 版的 `win-v*` release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 0.2.0-rc.8（未發布）
+
+- **授權改為 Apache-2.0**：上游專案（savbell/whisper-writer，GPL-3.0）的最後幾個檔案已移除或依行為描述從零重寫（`src/main.py`、`src/utils.py`、`run.py`、`requirements.txt`、示範圖、設定欄位說明的對照資料、`.gitignore`），`git blame` 掃描找不到仍具著作權保護的上游內容。從這一版起整個程式依 Apache-2.0 發佈（`LICENSE`，來源與致謝在 `NOTICE`，說明在 `LICENSING.md`）。**之前已經發佈的版本仍然是 GPL-3.0。**
+- Windows 安裝版的 `licenses\` 改附 Apache-2.0 全文與 `WhisperWriter-NOTICE.txt`；另附 `GPL-3.0.txt`，因為 PySide6 與 pynput 的 LGPL-3.0 條文引用它。「關於」頁的授權文字與按鈕跟著更新。
+
 ## 0.2.0-rc.5（未發布）
 
 內容依 `docs/rc5-plan.md` 與目前的開發進度整理，發佈前以實際內容為準。

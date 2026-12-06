@@ -155,6 +155,6 @@ WhisperWriter zh-TW 是一個 Windows 上的口述輸入工具：按一下快捷
 
 ## 授權與致謝
 
-- 這個分支**從零寫成的程式碼**以 [Apache-2.0](LICENSE-APACHE) 授權：檔案開頭有 `SPDX-License-Identifier: Apache-2.0` 兩行標頭的就是。還沒有改寫完、仍含有上游程式碼的少數檔案維持 GPL-3.0（[`LICENSE`](LICENSE)），清單與改寫進度在 [`docs/provenance.md`](docs/provenance.md)，規則在 [`LICENSING.md`](LICENSING.md)。已經發佈的版本整體仍是 GPL-3.0。
+- **從 0.2.0-rc.8 起，整個程式以 [Apache-2.0](LICENSE) 授權**，每個程式檔開頭都有 `SPDX-License-Identifier: Apache-2.0` 兩行標頭。上游專案的最後幾個檔案在 rc.8 之前都已移除或從零重寫，檢查的方法與結果在 [`docs/provenance.md`](docs/provenance.md)，規則與第三方清單在 [`LICENSING.md`](LICENSING.md)。**0.2.0-rc.8 之前已經發佈的版本仍然是 GPL-3.0**，那些版本的授權不會改變。
 - 第三方元件各依自己的授權；安裝資料夾的 `licenses\` 與「關於」頁都有全文與清單。模型權重不是程式碼，授權另計（基底 Whisper large-v3-turbo 為 MIT）。
-- 本專案衍生自 Sav Bell 的 [WhisperWriter](https://github.com/savbell/whisper-writer)（GPL-3.0），感謝原作者。
+- 本專案起初是 Sav Bell 的 [WhisperWriter](https://github.com/savbell/whisper-writer)（GPL-3.0）的分支，感謝原作者；這個版本不含它的程式碼，詳見 [`NOTICE`](NOTICE)。

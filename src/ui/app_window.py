@@ -161,8 +161,7 @@ class AboutPage(QWidget):
 
         licence = Message(translate('app_window', 'Licence'), app_info.licence_notice())
         licence.content.setTextFormat(Qt.PlainText)
-        for kind, text in (('gpl', translate('app_window', 'GPL-3.0 full text')),
-                           ('apache', translate('app_window', 'Apache-2.0 full text')),
+        for kind, text in (('apache', translate('app_window', 'Apache-2.0 full text')),
                            ('notices', translate('app_window', 'Third-party licences'))):
             button = QPushButton(text)
             button.setObjectName(f'about_licence_{kind}_button')

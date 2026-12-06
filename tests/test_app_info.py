@@ -106,9 +106,7 @@ class Facts(unittest.TestCase):
 
 class LicenceFiles(unittest.TestCase):
     def test_source_checkout(self):
-        self.assertEqual(app_info.licence_path('gpl', frozen=False), os.path.join(REPO, 'LICENSE'))
-        self.assertEqual(app_info.licence_path('apache', frozen=False),
-                         os.path.join(REPO, 'LICENSE-APACHE'))
+        self.assertEqual(app_info.licence_path('apache', frozen=False), os.path.join(REPO, 'LICENSE'))
         self.assertIsNone(app_info.licence_path('notices', frozen=False))
 
     def test_installed_build_reads_the_licenses_folder(self):
@@ -122,16 +120,24 @@ class LicenceFiles(unittest.TestCase):
             with mock.patch.object(app_info.app_paths, 'install_dir', return_value=install):
                 self.assertEqual(app_info.licence_path('notices', frozen=True),
                                  os.path.join(install, 'licenses', 'THIRD_PARTY_NOTICES.txt'))
+                self.assertEqual(app_info.licence_path('apache', frozen=True),
+                                 os.path.join(install, 'licenses', 'WhisperWriter-LICENSE.txt'))
+                os.remove(os.path.join(install, 'licenses', 'WhisperWriter-LICENSE.txt'))
                 self.assertIsNone(app_info.licence_path('apache', frozen=True))   # not staged
 
 
 class Licence(unittest.TestCase):
-    def test_notice_says_what_gplv3_5d_asks(self):
+    def test_notice_says_the_licence_the_disclaimer_and_the_origin(self):
         text = app_info.licence_notice()     # as shown (zh_TW in this module)
-        self.assertIn('NO WARRANTY', app_info.LICENCE_NOTICE)   # the English source says it too
-        for needle in ('GPL-3.0', 'Apache-2.0', '不提供任何擔保', 'src.zip', 'Sav Bell',
-                       'WhisperWriter', '圖示（logo）'):
+        self.assertIn('"AS IS"', app_info.LICENCE_NOTICE)   # the English source says it too
+        for needle in ('Apache License 2.0', '0.2.0-rc.8', 'GPL-3.0', '不附帶任何明示或默示的擔保',
+                       'src.zip', 'Sav Bell', 'WhisperWriter', '圖示（logo）'):
             self.assertIn(needle, text)
+
+    def test_notice_no_longer_claims_the_program_is_gpl_as_a_whole(self):
+        text = app_info.licence_notice()
+        self.assertNotIn('整個程式依 GNU', text)
+        self.assertNotIn('as a whole', app_info.LICENCE_NOTICE)
 
 
 if __name__ == '__main__':

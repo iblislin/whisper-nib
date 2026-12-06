@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 What the 「關於」 section says about this build (rc.4 wave E): the version facts, and the
-licence notice GPL-3.0 §5(d) calls "Appropriate Legal Notices".
+licence notice (the program is Apache-2.0 from 0.2.0-rc.8; releases before it are GPL-3.0).
 
 The frozen Windows build reads the facts from build-info.json, which CI writes
 (packaging/windows/ci.py build-info: version, commit, build date); a run from the source tree
@@ -19,19 +19,20 @@ UNKNOWN = QT_TRANSLATE_NOOP('app_info', 'Unknown')
 FROM_SOURCE = QT_TRANSLATE_NOOP('app_info', '— (running from source)')
 TITLE = 'WhisperWriter zh-TW'
 
-# GPL-3.0 §5(d) and §15/16; LICENSING.md says the same at length.
+# The licence, the disclaimer (Apache-2.0 sections 7 and 8) and where the project came from;
+# LICENSING.md and NOTICE say the same at more length.
 LICENCE_NOTICE = QT_TRANSLATE_NOOP(
     'app_info',
-    'The program as a whole is released under the GNU General Public License version 3 '
-    '(GPL-3.0). The files this fork wrote from scratch, marked Apache-2.0 in their header, are '
-    'also available under the Apache License 2.0.\n\n'
-    'This program comes with NO WARRANTY: to the extent permitted by law, there is no warranty '
-    'of merchantability or fitness for a particular purpose; see sections 15 and 16 of the '
-    'GPL-3.0.\n\n'
+    'This program is released under the Apache License, Version 2.0, from version 0.2.0-rc.8 '
+    'on. The releases before it remain under the GNU General Public License version 3 '
+    '(GPL-3.0).\n\n'
+    'Unless required by applicable law or agreed to in writing, the program is provided on an '
+    '"AS IS" basis, without warranties or conditions of any kind; see sections 7 and 8 of the '
+    'Apache License.\n\n'
     'Source code: the GitHub release of every version carries that version\'s source archive '
     'whisper-nib-<version>-src.zip, on the same page as the installer.\n\n'
-    "This program is modified from Sav Bell's WhisperWriter (savbell/whisper-writer, "
-    'GPL-3.0).\n\n'
+    "The project began as a fork of Sav Bell's WhisperWriter (savbell/whisper-writer, GPL-3.0); "
+    'no code of that project remains in this version, see NOTICE.\n\n'
     'The icon (logo) is this fork\'s own work (© 2026 Iblis Lin), licensed under Apache-2.0.'
     '\n\n'
     'The third-party components shipped with the program and the full texts of their licences '
@@ -124,10 +125,9 @@ def current_facts(config, frozen=None):
 
 
 # The MSI installs these under <install dir>\licenses\ (packaging/windows/ci.py stage); a source
-# checkout has the program's two licences at the repository root and no notices file.
+# checkout has the program's licence at the repository root and no notices file.
 LICENCE_FILES = {
-    'gpl': ('WhisperWriter-LICENSE.txt', 'LICENSE'),
-    'apache': ('WhisperWriter-LICENSE-APACHE.txt', 'LICENSE-APACHE'),
+    'apache': ('WhisperWriter-LICENSE.txt', 'LICENSE'),
     'notices': ('THIRD_PARTY_NOTICES.txt', None),
 }
 
