@@ -125,6 +125,21 @@ def _thread_running(thread):
     return bool(thread) and thread.isRunning()
 
 
+def _backend_reports_activity(listener):
+    backend = getattr(listener, 'active_backend', None)
+    return bool(getattr(backend, 'reports_activity', False))
+
+
+def _clock_of(host):
+    """The host's own clock when a test installed one, else the monotonic clock."""
+    return getattr(host, '_clock', None) or time.monotonic
+
+
+def _ipc_handler(app, sock):
+    """A readyRead slot bound to its own socket."""
+    return lambda: app.on_ipc_ready(sock)
+
+
 class WhisperWriterApp(QObject):
     # A notice raised on an engine thread, delivered to the GUI thread (queued).
     backendNotice = Signal(str, str)
@@ -233,7 +248,7 @@ class WhisperWriterApp(QObject):
         self.key_listener.add_callback('on_activate', self.on_activation)
         self.key_listener.add_callback('on_deactivate', self.on_deactivation)
         last_paste = self.input_simulator.last_paste
-        last_paste.monitor_ok = self._listener_reports_activity
+        last_paste.monitor_ok = lambda: _backend_reports_activity(self.key_listener)
         self.key_listener.add_callback('on_activity', last_paste.on_activity)
         self.attach_key_capture()
 
@@ -267,10 +282,6 @@ class WhisperWriterApp(QObject):
             # After the tray, so that a fallback hotkey can be announced as a notice.
             self.setup_correction_hotkey()
         self.attach_window()
-
-    def _listener_reports_activity(self):
-        backend = getattr(self.key_listener, 'active_backend', None)
-        return bool(getattr(backend, 'reports_activity', False))
 
     # ----------------------------------------------------------------------------------
     # settings applied
@@ -311,9 +322,6 @@ class WhisperWriterApp(QObject):
         if getattr(self, '_backend_reload_pending', False):
             self.reload_backend()
 
-    def _stopwatch(self):
-        return getattr(self, '_clock', None) or time.monotonic
-
     def rebuild_backend(self):
         self._backend_reload_pending = False
         self._backend_reloading = True
@@ -321,7 +329,7 @@ class WhisperWriterApp(QObject):
         # Until the new engine is ready there is none; activations are refused meanwhile.
         self.local_model = None
         self._reload_key = load_times.model_key(_model_options())
-        self._reload_started = self._stopwatch()()
+        self._reload_started = _clock_of(self)()
         store = getattr(self, 'load_times', None)
         last_seconds = store.get(self._reload_key) if store is not None else None
         self._show_reloading(True, last_seconds)
@@ -342,7 +350,7 @@ class WhisperWriterApp(QObject):
         started = getattr(self, '_reload_started', None)
         store = getattr(self, 'load_times', None)
         if error is None and model is not None and started is not None and store is not None:
-            store.record(getattr(self, '_reload_key', None), self._stopwatch()() - started)
+            store.record(getattr(self, '_reload_key', None), _clock_of(self)() - started)
         if error is not None:
             # No retry: the program is left without an engine until the next rebuild.
             self.notify(TRAY_HINT_TITLE, tr(ENGINE_FAILED).format(error=error))
@@ -601,7 +609,7 @@ class WhisperWriterApp(QObject):
         server = self.ipc_server
         while server.hasPendingConnections():
             sock = server.nextPendingConnection()
-            sock.readyRead.connect(self._ipc_handler(sock))
+            sock.readyRead.connect(_ipc_handler(self, sock))
             sock.disconnected.connect(sock.deleteLater)
             # A client that connects and then says nothing must not hold the socket.
             deadline = QTimer(sock)
@@ -610,9 +618,6 @@ class WhisperWriterApp(QObject):
             deadline.start(IPC_CLIENT_DEADLINE_MS)
             if sock.canReadLine():
                 self.on_ipc_ready(sock)
-
-    def _ipc_handler(self, sock):
-        return lambda: self.on_ipc_ready(sock)
 
     def on_ipc_ready(self, sock):
         """One request is one line: `open` or `toggle`; anything else is ignored."""

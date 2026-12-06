@@ -21,10 +21,11 @@ Spec run command:
 |---|---|---|---|
 | 0 | all | files removed: `Ran 1 test in 0.000s`, `FAILED (errors=1)` (the module does not import) | — |
 | 1 | all 226 tests of the spec (module surface, import-time effects, construction, window, components, REC label, settings applied, rebuild, facts, hotkeys, updater, notices, log folder, IPC, popup helpers, tray, shutdown, activation, recording thread, completion, entry block) plus `run.py` | stage 0; a first pass of `main.py` without `run.py` and with the popup-hotkey slot looking `set_active_hotkey` up at fire time: `Ran 226 tests`, `FAILED (failures=1, errors=4)` (4 `FileNotFoundError` for `run.py`, 1 hotkey slot) | slot binds `set_active_hotkey` when the controller is set up (the test patches it only for the duration of the call); `run.py` written: `Ran 226 tests` `OK` |
+| 2 | the other tests that borrow the class's methods (`test_apply_dispatch`, `test_correction_popup.IpcCase`) | `FAILED (errors=10)` in `test_apply_dispatch` (`'Host' object has no attribute '_stopwatch'`), `FAILED (failures=3)` in `test_correction_popup` (the borrowed handlers lacked `_ipc_handler`) | the three private helper methods became module-level functions (`_clock_of`, `_ipc_handler`, `_backend_reports_activity`): a bare host borrows only the methods the spec names, so a method may not call a helper method that is not in that list; `test_apply_dispatch` and `test_correction_popup` `OK` |
 
 The implementation was written in one pass from the specification, so the stages above are not the
-group-by-group sequence of the earlier ledgers: there was one red state (the removal) and one
-green state.
+group-by-group sequence of the earlier ledgers: the spec went from red (the removal) to green in
+one step, and the other tests that borrow the class's methods then found the one fault above.
 
 ## Quirks reproduced
 
