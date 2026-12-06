@@ -28,4 +28,8 @@ user's rc.5 test feedback; the final 0.2.0 is tagged only by the user.
    parallel over `DURATION_FAST_MS` (300 ms) with an in-out easing; the text switches at once.
    The window mask follows every frame. On Wayland, where a client cannot animate its own
    geometry, it may jump to the final size; acceptable.
-4. (rc.5 test feedback goes here.)
+4. **Large logo on the 狀態 and 診斷 pages** (decided 2026-12-06): the C2-high engraved logo,
+   centred at the top of both pages, 96 px logical (an em-based token, rendered from
+   `assets/logo/logo.svg` with the same engraving as the .ico at that size and per device
+   pixel ratio, never a scaled bitmap); the page content follows below it.
+5. (rc.5 test feedback goes here.)
