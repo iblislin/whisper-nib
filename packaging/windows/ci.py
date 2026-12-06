@@ -7,10 +7,13 @@ than PowerShell so the logic can be run and tested off Windows where possible.
 
 Subcommands:
     verify-sha256 SUMS FILE...       check files against a sha256sum-style list
-    fetch-models                     download the full MSI's model, the VAD and the checksums
-                                     from the models release (src/models.py names them), verified
-    stage                            assemble app + whisper.cpp (+ the q8_0 model) into one folder;
-                                     --variant app is the app-only package (no ggml model)
+    f16-wanted --version V           print true/false: does this version also get an f16 MSI?
+                                     (every version below 0.2.1 does; see F16_UNTIL)
+    fetch-models                     download a full MSI's model (q8_0, or --variant f16), the VAD
+                                     and the checksums from the models release (src/models.py
+                                     names them), verified
+    stage                            assemble app + whisper.cpp (+ the variant's model) into one
+                                     folder; --variant app is the app-only package (no ggml model)
     smoke-server                     bundled whisper-server.exe on the CPU answers jfk.wav
     smoke-selftest                   the frozen app's --selftest (config, backend, OpenCC)
     smoke-kill                       killing the app also kills its whisper-server child
@@ -53,6 +56,26 @@ MARKER_NAME = 'ci-marker.txt'                        # a file the upgrades must 
 APP_DISPLAY_PREFIX = 'WhisperWriter zh-TW'
 INSTALL_DIR_NAME = 'WhisperWriter-zhTW'
 GIB = 1024 ** 3
+
+# rc.5 item 22, the f16 transition: rc.4-and-earlier updaters only look for an MSI of their own
+# variant, so every version BELOW this one (rc.5 ... the final 0.2.0) also publishes a full f16
+# MSI, and an f16 install keeps finding updates. From this version on the f16 MSI is not built
+# (the in-app updater fetches the app-only MSI, and f16 is downloadable from inside the app).
+F16_UNTIL = (0, 2, 1)
+VERSION_RE = re.compile(r'(\d+)\.(\d+)\.(\d+)(-rc\.\d+)?')       # x.y.z or x.y.z-rc.N, as the workflow
+
+
+def f16_wanted(version):
+    """Whether `version` (x.y.z or x.y.z-rc.N) also gets a full f16 MSI: the numeric part is
+    below F16_UNTIL (so 0.2.1-rc.1 does not, 0.2.0-rc.5 and 0.2.0 do)."""
+    m = VERSION_RE.fullmatch(version)
+    if not m:
+        fail(f'version {version!r} is not x.y.z or x.y.z-rc.N')
+    return tuple(int(g) for g in m.groups()[:3]) < F16_UNTIL
+
+
+def cmd_f16_wanted(args):
+    print('true' if f16_wanted(args.version) else 'false')
 
 
 def fail(msg):
@@ -703,8 +726,16 @@ def cmd_check_size(args):
 
 # --- release notes --------------------------------------------------------------------------
 
+F16_BLOCK = re.compile(r'^<!-- f16:begin -->\n(.*?)^<!-- f16:end -->\n', re.DOTALL | re.MULTILINE)
+
+
 def render_notes(template_text, version, commit, sizes):
-    text = template_text.replace('@VERSION@', version).replace('@COMMIT@', commit)
+    """The release notes: placeholders filled, and the lines between `<!-- f16:begin -->` and
+    `<!-- f16:end -->` (the f16 MSI's table row, the f16 upgrade note) kept only for a version
+    that has an f16 MSI (f16_wanted). The marker lines themselves never reach the notes."""
+    keep = f16_wanted(version)
+    text = F16_BLOCK.sub(lambda m: m.group(1) if keep else '', template_text)
+    text = text.replace('@VERSION@', version).replace('@COMMIT@', commit)
     for key, value in sizes.items():
         text = text.replace(f'@SIZE_{key}@', value)
     return text
@@ -736,6 +767,10 @@ def main(argv=None):
     p.add_argument('out')
     p.add_argument('files', nargs='+')
     p.set_defaults(func=cmd_sums)
+
+    p = sub.add_parser('f16-wanted')
+    p.add_argument('--version', required=True)
+    p.set_defaults(func=cmd_f16_wanted)
 
     p = sub.add_parser('fetch-models')
     p.add_argument('--out', required=True)
