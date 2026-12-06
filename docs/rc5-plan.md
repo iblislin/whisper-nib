@@ -191,5 +191,26 @@ Status: list closed by the user 2026-12-06 (feedback while testing rc.4). Bindin
     how many recent dictations the correction list shows, separate from 「儲存錄音」 (how many
     WAV files are kept) — entries older than that show text only, without audio.
 
+26. **Continuous sessions grouped in the correction list + session sidecar** (decided
+    2026-12-06).
+    - Data: `index.tsv` stays byte-compatible (name, seconds, text). New sidecar
+      `recordings/sessions.tsv`, one line per segment of every continuous session (a reader
+      treats a WAV absent from it as a single take): `wav name \t session id \t segment number (1-based) \t context` where
+      session id = the session's start time (sortable, unique per machine) and context = the
+      exact previous-segment text that was sent to the model (empty when none / setting off;
+      tabs and newlines flattened like index.tsv). Written by the continuous recorder next to
+      log_recording, in the same order. Labels stay per segment (per WAV) — no change to the
+      label files. Labeling rule (add to the labeling docs): each segment's text matches only
+      its own audio; a word cut at a boundary is fixed in each segment separately.
+    - UI (correction list in the popup AND the embedded 修正 page, shared CorrectionState): rows
+      of one session with ≥ 2 segments get a continuous thin PRIMARY line on their left and,
+      before the first (newest-first order: the session's top row), a small header
+      「連續錄音 HH:MM · N 段」 (English "Continuous HH:MM · N segments"). Single takes get no
+      marking. Keyboard navigation (Alt+↑/↓, selection) is unchanged; the header is not
+      selectable. Tokens only.
+    - The training-set export tools (`tools/` — find with `rg -l index.tsv tools`) carry the
+      session id, segment number and context through when present; nothing breaks when the
+      sidecar is absent (older recordings).
+
 ## Release
 Full suite + screenshots per item; tag `win-v0.2.0-rc.5` (pre-release, beta channel).
