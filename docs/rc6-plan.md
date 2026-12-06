@@ -83,4 +83,14 @@ user's rc.5 test feedback; the final 0.2.0 is tagged only by the user.
    it (the settings window must not name the field). Description gains the disk estimate
    (about 32 KB per second of audio). Tests: -1 never prunes; the toggle round-trips; the
    conformance test still passes.
-10. (rc.5 test feedback goes here.)
+10. **Buttons lose the 2 px bottom edge — follow Fomantic** (decided 2026-12-06): the user saw
+    瀏覽 and a disabled 清除 at different visible heights; the library draws a 2 px
+    `border-bottom` (BUTTON_EDGE) that turns transparent when disabled, while Fomantic 2.9.4's
+    `.ui.button` shadow has a 0 offset (no visible edge) and a disabled button only fades
+    (opacity .45) at the same size. Remove the edge from every button variant and state
+    (`semantic_qt/stylesheet.py`, `BUTTON_EDGE*` tokens, `docs/ui-theme.md`), keep the box size
+    identical between enabled and disabled (a test compares the painted heights of an enabled
+    and a disabled button), and change `.claude/rules/ui-design.md` "Buttons: Semantic button
+    (borderless, darker bottom edge)" to "Fomantic button: no border, no bottom edge". Matches
+    the harness-verified fomantic-qt button.
+11. (rc.5 test feedback goes here.)
