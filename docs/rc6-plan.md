@@ -1,6 +1,6 @@
 # 0.2.0-rc.6 plan
 
-Status: confirmed by the user 2026-12-06 (items 1-15, in chat: 「確認 rc.6 清單，開始做」; item 16 added and confirmed the same day).
+Status: confirmed by the user 2026-12-06 (items 1-15, in chat: 「確認 rc.6 清單，開始做」; items 16 and 17 added and confirmed the same day).
 Opened 2026-12-06 after rc.5 shipped; rc.6 collects fixes found after rc.5 and the user's
 rc.5 test feedback; the final 0.2.0 is tagged only by the user.
 
@@ -156,6 +156,23 @@ rc.5 test feedback; the final 0.2.0 is tagged only by the user.
     mismatch — button enabled 「重新下載」 and a warning 「檔案與發布版本不符，建議重新下載」; absent
     — 「下載」 as today. Tests with small fake files and a fake listing: each state, the cache
     hit, hashing off the GUI thread.
+17. **Continuous mode: the REC waveform stalls around segment cuts — reproduce, measure, fix**
+    (user report from Windows A on rc.5, added and confirmed in chat 2026-12-06).
+    - Reproduction harness (committed, `tools/` + a test module, offscreen): a synthetic
+      speech-like signal (voiced bursts of harmonics that webrtcvad accepts, separated by
+      pauses longer than `silence_duration`) is fed to the REAL ContinuousRecorder through a
+      fake `sounddevice.InputStream` that calls the real callback every 30 ms in real time;
+      a fake transcriber with configurable latency; the REAL main-window wiring with a fake
+      input simulator whose `typewrite` costs the real per-character delay. Measured: (a)
+      GUI event-loop stalls (a 16 ms QTimer's longest gap), (b) waveform repaint gaps, (c)
+      audio-callback lateness (scheduled vs actual), (d) blocks lost (the feed's count vs
+      the recorder's), (e) PortAudio-style overflow flags. Report the numbers before the fix.
+    - Fix: typing (`on_transcription_complete` → `typewrite`) and any other per-result work
+      moves off the GUI thread to a worker that preserves order; the GUI thread only updates
+      the views. Re-measure: GUI stall < 50 ms and zero lost blocks under a 3 s transcriber
+      and a 200-character result; tests pin both.
+    - Overflow visibility: every input overflow / callback status is counted, written to the
+      log file (not only the console), and shown on the 診斷 page; a test feeds one.
 
 ## Release
 Full suite + screenshots per item; tag `win-v0.2.0-rc.6` (pre-release, beta channel).
