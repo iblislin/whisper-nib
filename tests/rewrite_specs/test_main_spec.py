@@ -1745,26 +1745,23 @@ class IpcServerSpec(Base):
         shown = self.stub(host, 'show_window')
         with mock.patch.dict(os.environ, {'WHISPERWRITER_IPC_NAME': name}):
             host.start_ipc_server()
-        answered = []
-
-        def second_launch():
-            # The second launch's real client, on a thread so this event loop can answer it.
-            waker = single_instance.Waker(name, ensure_app=lambda: APP)
-            try:
-                answered.append(any(waker.step() for _ in range(15)))
-            finally:
-                waker.close()
-
-        worker = threading.Thread(target=second_launch)
+        # The second launch's request, sent without blocking so this one event loop serves
+        # both ends (single_instance.Waker itself is tested against real processes in
+        # tests/test_single_instance.py).
+        client = QLocalSocket()
+        received = b''
         try:
-            worker.start()
+            client.connectToServer(name)
+            self.assertTrue(client.waitForConnected(2000))
+            client.write(single_instance.SHOW_REQUEST.encode('ascii') + b'\n')
             deadline = time.monotonic() + 5
-            while worker.is_alive() and time.monotonic() < deadline:
+            while single_instance.SHOW_ACK not in received and time.monotonic() < deadline:
                 QTest.qWait(20)
-            worker.join(1)
+                received += bytes(client.readAll())
         finally:
+            client.abort()
             host.ipc_server.close()
-        self.assertEqual(answered, [True])
+        self.assertEqual(received, single_instance.SHOW_ACK)
         shown.assert_called_once_with()
 
     def test_a_failed_listen_is_reported_on_the_console_and_does_not_raise(self):
