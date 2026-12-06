@@ -474,6 +474,7 @@ class StallDetector:
         self.gap_ms = gap_ms
         self.heartbeat_ms = heartbeat_ms
         self.gaps = []                     # (start time, length in ms), in this run
+        self.beats = 0
         self._file = None
         self._timer = None
         self._last = None
@@ -504,6 +505,7 @@ class StallDetector:
         now = time.perf_counter()
         gap = (now - self._last) * 1000.0
         self._last = now
+        self.beats += 1
         if gap > self.gap_ms:
             started = time.time() - gap / 1000.0
             self.gaps.append((started, gap))
@@ -680,6 +682,9 @@ def _make_timer(interval_ms, callback):
 
 # -- the session ------------------------------------------------------------------------------
 
+_active = None                            # the running session; keeps its timers alive
+
+
 class DebugSession:
     """What `attach` starts: the timing wrappers, the stall detector and, if asked, the replay."""
 
@@ -710,6 +715,9 @@ class DebugSession:
             self.detector.stop()
             self.detector = None
         uninstall_timing()
+        global _active
+        if _active is self:
+            _active = None
 
 
 def attach(host, options=None):
@@ -720,7 +728,12 @@ def attach(host, options=None):
         return None
     session = DebugSession(host, options)
     session.start()
-    app =getattr(host, 'app', None)
+    # main.py drops the return value: without this reference the session, its heartbeat QTimer
+    # and the replay's single-shot timer are garbage collected and nothing ever fires (found by
+    # the first live run)
+    global _active
+    _active = session
+    app = getattr(host, 'app', None)
     about_to_quit = getattr(app, 'aboutToQuit', None)
     if about_to_quit is not None:
         about_to_quit.connect(session.stop)

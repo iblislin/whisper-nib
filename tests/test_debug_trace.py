@@ -340,6 +340,25 @@ class TimingLines(Isolated):
         self.original_typewrite.assert_called_once_with('')
 
 
+class SessionLifetime(Isolated):
+    def test_the_session_outlives_the_caller_that_drops_it_and_its_heartbeat_keeps_beating(self):
+        # main.py calls attach() and discards the result (first live run: the timers were
+        # garbage collected and nothing ever fired)
+        import gc
+        import weakref
+        session = debug_trace.attach(types.SimpleNamespace(),
+                                     debug_trace.parse_options(['--debug-trace'], {}))
+        ref = weakref.ref(session)
+        detector = session.detector
+        del session
+        gc.collect()
+        self.assertIsNotNone(ref())
+        run_event_loop(lambda: detector.beats > 10, 5)
+        self.assertGreater(detector.beats, 10)
+        ref().stop()
+        self.assertIsNone(debug_trace._active)
+
+
 class StallDetection(Isolated):
     def setUp(self):
         super().setUp()
