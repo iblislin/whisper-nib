@@ -116,7 +116,7 @@ Notes per element:
 
 ### Containers (no look of their own, not counted)
 
-- `AboutPage`, `AppWindow`, `CorrectionPage`, `CorrectionPanel`, `CorrectionPopup`, `DiagnosticsPage`, `HotkeyListEditor`, `KeyCaps`, `ListenWindow`, `ReadWindow`, `SettingPathField`, `SoundDeviceInput`, `StatusPage`, `UpdatesBlock`, `WinHotkeyInput`, `WinHotkeyPanel`, `semantic_qt.AudioTimeline`, `semantic_qt.ChipEditor`, `semantic_qt.ListEditor`, `semantic_qt.VerticalTabs`, `semantic_qt._ChipArea`, `semantic_qt._Column[vtabs-column]`, `QScrollArea`, `QScrollArea[vtabs-scroll]`, `QStackedWidget`, `QWidget`
+- `AboutPage`, `AppWindow`, `CorrectionPage`, `CorrectionPanel`, `CorrectionPopup`, `DiagnosticsPage`, `HotkeyListEditor`, `KeyCaps`, `ListenWindow`, `ReadWindow`, `SettingPathField`, `SoundDeviceInput`, `StatusPage`, `UpdatesBlock`, `WinHotkeyInput`, `WinHotkeyPanel`, `semantic_qt.AudioTimeline`, `semantic_qt.ChipEditor`, `semantic_qt.FieldRow`, `semantic_qt.ListEditor`, `semantic_qt.VerticalTabs`, `semantic_qt._ChipArea`, `semantic_qt._Column[vtabs-column]`, `QScrollArea`, `QScrollArea[vtabs-scroll]`, `QStackedWidget`, `QWidget`
 
 ## Live walk, by scene
 
@@ -152,12 +152,12 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 | Qt class | Calls | Becomes (element) | Where |
 |---|---|---|---|
 | `QLabel` | 13 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:178, evalset/ui.py:181, evalset/ui.py:193, evalset/ui.py:542 and 9 more |
-| `QLineEdit` | 2 | Text input | ui/settings_widgets.py:353, ui/settings_window.py:483 |
+| `QLineEdit` | 2 | Text input | ui/settings_widgets.py:353, ui/settings_window.py:484 |
 | `QListWidget` | 1 | History list | ui/correction_panel.py:779 |
 | `QMenu` | 1 | Tray menu | tray.py:80 |
 | `QPlainTextEdit` | 1 | Plain text box | ui/correction_panel.py:805 |
 | `QPushButton` | 20 | Button (grey, primary, basic) | evalset/ui.py:226, ui/app_window.py:149, ui/app_window.py:153, ui/app_window.py:166 and 16 more |
-| `QScrollArea` | 2 | (a layout widget, no look of its own) | ui/app_window.py:114, ui/settings_window.py:684 |
+| `QScrollArea` | 2 | (a layout widget, no look of its own) | ui/app_window.py:114, ui/settings_window.py:686 |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
 | `QWidget` | 6 | (a layout widget, no look of its own) | ui/app_window.py:307, ui/app_window.py:329, ui/correction_panel.py:515, ui/correction_popup.py:275 and 2 more |
 

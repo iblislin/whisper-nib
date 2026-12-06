@@ -23,7 +23,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 import config_models  # noqa: E402
 import i18n  # noqa: E402
 from i18n_support import back_to_source, use_language  # noqa: E402
-from semantic_qt import ButtonGroup, DividingHeader, Toggle  # noqa: E402
+from semantic_qt import ButtonGroup, DividingHeader, FieldRow, Toggle  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, themed, width_of  # noqa: E402
 from ui import settings_window as sw  # noqa: E402
 
@@ -43,6 +43,8 @@ def tab_order(window, category):
             out.append(('header', widget.text()))
         elif widget in fields:
             out.append(('field', fields[widget]))
+        elif isinstance(widget, FieldRow):     # 0.2.1 #35: fields side by side, in order
+            out.extend(('field', fields[field]) for field in widget.fields)
     return out
 
 

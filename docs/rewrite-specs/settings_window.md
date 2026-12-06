@@ -373,6 +373,9 @@ it visible"), `fit_to_screen()` (called again after the subclass adds tabs) and
 `set_capture_source`. The subclass finds a tab's content as `tab_pages[category].widget()` and
 inserts widgets into its vertical layout at index 0, so that layout must be a `QVBoxLayout` whose
 items are the section headers and fields in display order, followed by one stretching spacer.
+(0.2.1 #35: consecutive fields whose `ui(row=...)` names the same row are not separate items but
+the `fields` of ONE `semantic_qt.FieldRow` item, in order; a field without a `row` is an item of
+its own, as before.)
 `refresh_tabs()` must find a tab by the identity of its scroll area (via `tabs.indexOf`), not by a
 position: the subclass inserts other tabs in front.
 

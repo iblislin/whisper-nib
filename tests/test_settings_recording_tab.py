@@ -110,5 +110,133 @@ class DeviceBeforeMode(unittest.TestCase):
         self.assertEqual(meta['display_after'], 'input_backend')
 
 
+SILENCE = 'recording_options.silence_duration'
+MIN = 'recording_options.min_duration'
+
+
+def y_of(widget, ancestor):
+    return widget.mapTo(ancestor, widget.rect().topLeft()).y()
+
+
+def x_of(widget, ancestor):
+    return widget.mapTo(ancestor, widget.rect().topLeft()).x()
+
+
+class TimingRow(unittest.TestCase):
+    """#35: the two timing fields are one row (schema key `row`), stacked when too narrow."""
+
+    def shown(self, environment=LINUX, width=None):
+        themed(self)
+        w = env_window(self, environment)
+        if width:
+            w.resize(width, w.height())
+        w.show()
+        w.tabs.setCurrentIndex(w.tab_categories.index('recording_options'))
+        APP.processEvents()
+        return w
+
+    def test_the_model_declares_the_row_and_the_window_never_names_it(self):
+        for path in ('silence_duration', 'min_duration'):
+            meta = config_models.RecordingOptions.model_fields[path].json_schema_extra
+            self.assertEqual(meta['row'], 'recording_timing')
+        with open(os.path.join(REPO, 'src', 'ui', 'settings_window.py'), encoding='utf-8') as f:
+            self.assertNotIn('recording_timing', f.read())
+
+    def test_the_ui_rule_is_two_short_numeric_fields_at_most(self):
+        # the rule (.claude/rules/ui-design.md): `row` is for short numeric fields, at most two
+        rows = {}
+        for category, settings in config_models.ui_schema().items():
+            for key, meta in settings.items():
+                if isinstance(meta, dict) and meta.get('row'):
+                    rows.setdefault((category, meta['row']), []).append((key, meta['type']))
+        self.assertEqual(list(rows), [('recording_options', 'recording_timing')])   # control
+        for name, members in rows.items():
+            self.assertLessEqual(len(members), 2, name)
+            self.assertTrue(all(kind in ('int', 'float') for _key, kind in members), name)
+
+    def test_both_fields_share_a_row_at_the_default_width(self):
+        w = self.shown()
+        a, b = w.settings[SILENCE].field, w.settings[MIN].field
+        holder = a.parentWidget()
+        self.assertIs(b.parentWidget(), holder)
+        self.assertEqual(w.rows, [holder])
+        self.assertEqual(y_of(a, w), y_of(b, w))
+        self.assertLess(x_of(a, w) + a.width(), x_of(b, w) + 1)
+        self.assertTrue(holder.side_by_side())
+        self.assertAlmostEqual(a.width(), b.width(), delta=1)       # equal columns
+        # each keeps its label above its control, as everywhere else
+        for field in (a, b):
+            self.assertLess(y_of(field.label, w), y_of(field.control, w))
+
+    def test_they_stack_as_before_when_they_do_not_fit(self):
+        from semantic_qt import FieldRow
+        from semantic_qt import Field, NumberInput
+        themed(self)
+        row = FieldRow(8)
+        self.addCleanup(row.deleteLater)
+        a = row.add_field(Field('Silence duration', NumberInput(0, 9, 1, 3)))
+        b = row.add_field(Field('Min duration', NumberInput(0, 9, 1, 3)))
+        need = row.row_layout.sizeHint().width()
+        for width, together in ((need + 40, True), (need - 5, False), (160, False)):
+            row.resize(width, 300)
+            row.show()
+            APP.processEvents()
+            self.assertEqual(row.side_by_side(), together, width)
+            self.assertEqual(y_of(a, row) == y_of(b, row), together, width)
+            if not together:
+                self.assertEqual(x_of(a, row), x_of(b, row), width)        # one above the other
+                self.assertEqual(a.width(), row.width())
+                self.assertLess(y_of(a, row) + a.height(), y_of(b, row) + 1)
+                self.assertGreater(row.heightForWidth(width), row.heightForWidth(need + 40))
+
+    def test_at_the_windows_minimum_width_both_still_fit_side_by_side(self):
+        # measured: each column is wider than the widest field's size hint even at the minimum,
+        # so the stacking fall-back is a safeguard (a larger font, another language), not the
+        # normal case at the smallest window
+        w = self.shown()
+        w.resize(w.minimumSize())
+        APP.processEvents()
+        a, b = w.settings[SILENCE].field, w.settings[MIN].field
+        holder = a.parentWidget()
+        print(f'\ntiming row at the minimum width {w.width()}: '
+              f'{"side by side" if holder.side_by_side() else "stacked"}, columns {a.width()} px, '
+              f'need {holder.row_layout.column_width()} px')
+        self.assertTrue(holder.side_by_side())
+        self.assertEqual(y_of(a, w), y_of(b, w))
+        self.assertGreaterEqual(a.width(), a.sizeHint().width())
+        self.assertGreaterEqual(b.width(), b.sizeHint().width())
+        for field in (a, b):        # nothing is cut off at the row's right edge
+            self.assertLessEqual(field.geometry().right(), holder.width())
+
+    def test_silence_duration_still_greys_out_with_the_recording_mode(self):
+        w = self.shown()
+        mode, silence, minimum = w.settings[MODE], w.settings[SILENCE], w.settings[MIN]
+        mode.widget.set_value('voice_activity_detection')
+        APP.processEvents()
+        self.assertTrue(silence.field.control.isEnabled())
+        mode.widget.set_value('hold_to_record')
+        APP.processEvents()
+        self.assertFalse(silence.field.control.isEnabled())
+        self.assertTrue(minimum.field.control.isEnabled())       # its neighbour is not affected
+        self.assertEqual(y_of(silence.field, w), y_of(minimum.field, w))   # still in the row
+        mode.widget.set_value('continuous')
+        APP.processEvents()
+        self.assertTrue(silence.field.control.isEnabled())
+
+    def test_values_and_validation_pass_through_the_row(self):
+        w = self.shown()
+        silence = w.settings[SILENCE]
+        silence.spin.setValue(1200)
+        self.assertEqual(silence.value(), 1200)
+        silence.spin.lineEdit().setText('5')       # below the minimum of 100
+        APP.processEvents()
+        self.assertIsNotNone(silence.validate())
+
+    def test_the_tab_order_still_lists_both_fields_after_the_mode(self):
+        w = self.shown()
+        rows = w.rows[0].fields
+        self.assertEqual(rows, [w.settings[SILENCE].field, w.settings[MIN].field])
+
+
 if __name__ == '__main__':
     unittest.main()
