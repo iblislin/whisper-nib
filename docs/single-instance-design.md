@@ -180,29 +180,37 @@ Qt docs (https://doc.qt.io/qt-6/qlocalserver.html):
 
 - **One location rule for the lock AND the socket, from the uid and the host alone**
   (round 2 B1/m1; host added in round 3 for I2): `correction_ipc.posix_paths(uid, passwd
-  home, host)` gives
-  - `<home>/.config/WhisperWriter/whisperwriter-<uid>-<host>.lock`, and
-  - `<home>/.config/WhisperWriter/whisperwriter-<uid>-<host>.sock` beside it.
-- `<home>` is `pwd.getpwuid(os.getuid()).pw_dir` and `<host>` is `socket.gethostname()`,
-  reduced to `[A-Za-z0-9._-]`. `$HOME`, `$XDG_RUNTIME_DIR`, `$TMPDIR` and `$APPDATA` are never
-  read in the normal case.
-- So every launch of one uid on one host finds the same lock and the same socket, whatever
+  home, host identity)` gives
+  - `<home>/.config/WhisperWriter/whisperwriter-<uid>-<tag>.lock`, and
+  - `<home>/.config/WhisperWriter/whisperwriter-<uid>-<tag>.sock` beside it.
+- `<home>` is `pwd.getpwuid(os.getuid()).pw_dir`.
+- `<tag>` is 12 hex digits of a salted SHA-256 of the host identity (round 4, n2), chosen in
+  this order:
+  1. `/etc/machine-id`;
+  2. `/var/lib/dbus/machine-id`;
+  3. `socket.gethostname()`.
+
+  The tag has a fixed length, so the 106-byte socket rule depends on the home path only.
+  machine-id(5) asks that the ID be treated as confidential, so it never appears raw in a file
+  name. An empty file or systemd's `uninitialized` placeholder is skipped.
+- `$HOME`, `$XDG_RUNTIME_DIR`, `$TMPDIR` and `$APPDATA` are never read in the normal case.
+  So every launch of one uid on one host finds the same lock and the same socket, whatever
   its environment.
 - **Why the host** (round 3, review I2): an NFS-shared home is shared by every host that
   mounts it, and Linux emulates `flock` on NFS with server-side locks. Host B would therefore
   see host A's lock, but a Unix socket only reaches processes on its own host. Without the host
   in the name, B would report 「已在執行但沒有回應」 for as long as A runs. With it, each host
-  has its own primary, which is what a user logged in on two machines wants. The cost: if the
-  host name changes while a primary runs (machine renamed, a DHCP-assigned name), the next
-  launch derives other names and becomes a second primary. This is rare, and documented
-  rather than handled.
-- When the socket path is longer than Qt's 106 bytes (§3.3), the host part becomes `h` plus
-  12 hex digits of its SHA-1. That is deterministic, and the same tag is used for the lock.
-  If the path is still too long, the socket moves to
-  `/run/user/<uid>/whisperwriter-<uid>-<tag>.sock` (if that directory is ours and mode 0700),
-  and the last resort is a bare name, which depends on TMPDIR. That last resort is a
-  documented limitation. The lock never leaves the home, so even then there is at most one
-  primary; the worst case is a false "not responding".
+  has its own primary, which is what a user logged in on two machines wants.
+- **Why a machine-id rather than the host name** (round 4): it survives a rename of the
+  machine and a DHCP-assigned name. With the host name, a rename while a primary runs let the
+  next launch become a second primary. That gap now remains only on a system with no
+  machine-id at all, where the host name is the fallback.
+- When the socket path is longer than Qt's 106 bytes (§3.3), the socket moves to
+  `/run/user/<uid>/whisperwriter-<uid>-<tag>.sock` (if that directory is ours and mode 0700).
+  Otherwise there is **no socket** (round 4, n4). Round 3 fell back to a bare name, which Qt
+  would put in the shared, TMPDIR-dependent temp dir. The lock never leaves the home, so
+  there is still at most one primary; the cost is that a second launch cannot wake it, and it
+  reports "not responding".
 - Why not `/run/user/<uid>` always: it exists only while the user has a logind session. A
   primary started without one, followed by a login, would put two launches on two files.
 - **No passwd entry** (round 3, review B2): a container run with `--user $(id -u)`, or a
@@ -210,7 +218,10 @@ Qt docs (https://doc.qt.io/qt-6/qlocalserver.html):
   `_passwd_home` uses the process's own home (`expanduser('~')`) if that is absolute, and
   prints one line saying so. Why this fallback: with no passwd entry nothing derived from the
   uid alone names a home, and in a container `$HOME` is fixed by the image, the same for every
-  launch. The normal case still reads no environment.
+  launch. The normal case still reads no environment. Accepted residual risk (round 4, n3): a
+  *transient* `getpwuid` failure, such as an LDAP/SSSD hiccup, in one launch while `$HOME`
+  differs from `pw_dir` makes that launch use another lock, and it can become a second
+  primary.
 - **With no absolute `$HOME` either, there is no lock and no socket.** `ipc_name()` returns
   `None`, `lock_path()` raises `OSError`, `claim()` fails open ("guard is off"),
   `start_ipc_server` runs without the socket, and `bin/whisper-correct` exits 1 with a line.
@@ -221,14 +232,20 @@ Qt docs (https://doc.qt.io/qt-6/qlocalserver.html):
     writes.
   - Failing open was preferred over an `lstat`-every-component / `O_NOFOLLOW` check: it is
     simpler, and this case is already degenerate.
-  - A test pre-creates a symlink at that old name and checks it is never touched.
+  - A test spies on `os.open`, `os.makedirs`, `os.mkdir` and `open` through that whole path,
+    `claim()` included, and asserts nothing under the temp dir is created or opened. A
+    built-in control checks that the spy sees a temp-dir open. Round 3's version of this test
+    pre-created a symlink under a patched `tempfile.gettempdir`; once the code stopped
+    calling that function, the test could no longer fail, so it was replaced (round 4).
 - Never in `/tmp`, where another user could pre-create or symlink the name.
 - **Test seams**, never set in production:
   - `WHISPERWRITER_IPC_NAME` overrides the socket; an absolute value puts the lock at
     `<value>.lock`.
-  - `WHISPERWRITER_TEST_PASSWD_HOME` and `WHISPERWRITER_TEST_HOSTNAME` replace only the
-    passwd home and the host name inside `default_posix_paths()`, so a process test still runs
-    the production derivation (round 3, review I3) and never touches the real files.
+  - `WHISPERWRITER_TEST_PASSWD_HOME` and `WHISPERWRITER_TEST_HOST_ID` replace only the
+    passwd home and the host identity inside `default_posix_paths()`, so a process test still
+    runs the production derivation (round 3, review I3) and never touches the real files.
+  - All three are listed on the 「診斷」 page (`diagnostics.ENV_ALLOW`, round 4, n5), so one
+    left set by accident is visible. A test pins that list.
 - `start_ipc_server` creates the directory (mode 0700) before listening. If that fails (a
   read-only home), it prints a line and the program carries on without the socket, exactly as
   after a failed listen (round 3, review B2).
@@ -407,29 +424,35 @@ committed): the test fails at pair 0 or 1 on 4 of 4 runs.
   another `TMPDIR` and another `HOME`, give one `PRIMARY` and one `WOKE`, in sequence and
   raced both ways round.
   - These launches do **not** use the `WHISPERWRITER_IPC_NAME` override. They go through
-    `default_posix_paths()`, with only the passwd home and the host name replaced by the test
-    seams (§5.1).
+    `default_posix_paths()`, with only the passwd home and the host identity replaced by the
+    test seams (§5.1).
   - Round 2's version of this test set the override, so it never exercised the real rule (I3).
   - Measured against two local mutations, this test fails: round 1's `XDG_RUNTIME_DIR` lock
     path, and `_passwd_home` → `expanduser('~')`.
-- the host name: the same home seen from two host names gives two primaries; with the same
-  host name, a second launch is not primary.
+- the host: the same home seen from two host identities (two machine-ids) gives two
+  primaries; with the same identity, a second launch is not primary.
 
 **Unit tests:**
 - `default_posix_paths()` under `os.environ` patched with `clear=True`, empty and with
   hostile `HOME`, `TMPDIR`, `XDG_RUNTIME_DIR`, `APPDATA`, `XDG_CONFIG_HOME` and `USER`: the
-  result equals the derivation from `pwd` and `gethostname()`. The `expanduser` mutation fails
-  it.
-- another uid, or another host, gets other files; a long host name is hashed to fit,
-  deterministically.
+  result equals the derivation from `pwd` and `host_id()`. The `expanduser` mutation fails it.
+- another uid, or another host, gets other files.
+- the host tag is 12 hex digits, deterministic, and never contains the raw identity.
+- `host_id()` order: `/etc/machine-id`, then the D-Bus copy (also when the first is empty or
+  `uninitialized`), then `gethostname()`. A machine-id survives a host-name change.
+- a socket path over 106 bytes moves to `/run/user/<uid>`, else there is no socket (one byte
+  over the bound is checked).
 - no passwd entry: `_passwd_home` falls back to `$HOME` and prints, and `ipc_name()` does not
   raise. With no `$HOME` either, there is no lock and no socket; `claim()` returns PRIMARY with
-  "guard is off", and a symlink pre-created at the old temp-dir name is left untouched.
+  "guard is off", and a spy shows nothing under the temp dir is created or opened.
+- the seam variables are listed on the diagnostics page.
 - `claim()` also fails open when building the lock raises (`KeyError`, `RuntimeError`), when
   trying it raises, and with a real unwritable config directory.
 - the lock fd is not inheritable;
 - the Windows path, with a fake kernel32 (including the closed-handle case of §3.2), and the
-  user `DOMAIN\user` from fake secur32/advapi32;
+  user `DOMAIN\user` from fake secur32/advapi32. A call that "succeeds" with an empty name
+  falls through to the next source (round 4, n1); the real `GetUserNameExW` gets
+  `restype = c_ubyte`, because it returns `BOOLEAN`, not `BOOL`.
 - `main`:
   - `show` answers `ok` first, end to end, and even when the window fails;
   - an absolute socket path gets its directory, and one whose directory cannot be made is

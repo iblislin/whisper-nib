@@ -366,11 +366,14 @@ Order (pinned by a recorded-order test):
   written).
 - `bin/whisper-correct` is the client: it writes `open` or `toggle` (default) and a newline.
   The socket is `correction_ipc.ipc_name()`, a function of the user and the host alone (0.2.1
-  rounds 2 and 3):
+  rounds 2 to 4):
   - Linux: the absolute path
-    `<passwd home>/.config/WhisperWriter/whisperwriter-<uid>-<host>.sock`. It is never derived
-    from `$HOME`, `$XDG_RUNTIME_DIR` or `$TMPDIR` (Qt would resolve a bare name under
+    `<passwd home>/.config/WhisperWriter/whisperwriter-<uid>-<host tag>.sock`. It is never
+    derived from `$HOME`, `$XDG_RUNTIME_DIR` or `$TMPDIR` (Qt would resolve a bare name under
     `$TMPDIR`). The host is there because an NFS home is shared and a Unix socket is not.
+    `<host tag>` is a 12-hex-digit salted hash of `/etc/machine-id`, else
+    `/var/lib/dbus/machine-id`, else the host name. A path too long for Qt (106 bytes) moves
+    to `/run/user/<uid>` when that is private, otherwise there is no socket (`None`).
     `start_ipc_server` first creates its directory (mode 0700). A uid without a passwd entry
     falls back to the process's own absolute `$HOME`, with a printed line. Without that
     either, `ipc_name()` returns `None` (never a name in the shared temp dir), and
