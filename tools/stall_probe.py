@@ -52,9 +52,10 @@ import numpy as np  # noqa: E402
 from PySide6.QtCore import QEventLoop, QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-SAMPLE_RATE = 16000
-BLOCK = 480                      # 30 ms, the recorder's frame
-PERIOD_S = BLOCK / SAMPLE_RATE
+# The feeder (a fake PortAudio thread with a device ring buffer) lives in src/ since rc.8: the
+# `--replay` debug flag drives the application with the same one.
+from replay_input import BLOCK, SAMPLE_RATE, Feed, make_input_stream  # noqa: E402
+
 GUI_TICK_MS = 16
 
 
@@ -95,76 +96,6 @@ def speech_signal(bursts, speech_s, pause_s, lead_s=0.3):
 
 
 # -- the fakes ----------------------------------------------------------------------------
-
-class Feed:
-    """What the fake input stream did: schedule, lateness, ring-buffer drops, flags sent."""
-
-    def __init__(self, signal, ring_s, inject_overflow_at=()):
-        self.signal = signal
-        self.inject_overflow_at = set(inject_overflow_at)   # block indices flagged on purpose
-        self.total_blocks = len(signal) // BLOCK
-        self.ring_s = ring_s
-        self.delivered = 0
-        self.dropped = 0
-        self.flags_sent = 0
-        self.lateness_s = []
-        self.finished = threading.Event()
-
-
-def make_input_stream(feed):
-    """A `sounddevice.InputStream` stand-in bound to `feed`."""
-    import sounddevice as sd
-
-    class FakeInputStream:
-        def __init__(self, samplerate=None, channels=1, dtype='int16', blocksize=BLOCK,
-                     device=None, callback=None, **_):
-            assert blocksize == BLOCK and channels == 1 and dtype == 'int16'
-            self.callback = callback
-            self._stop = threading.Event()
-            self._thread = threading.Thread(target=self._run, daemon=True, name='fake-portaudio')
-
-        def __enter__(self):
-            self._thread.start()
-            return self
-
-        def __exit__(self, *exc):
-            self._stop.set()
-            self._thread.join(timeout=5)
-            return False
-
-        def _run(self):
-            buffer = np.zeros((BLOCK, 1), dtype=np.int16)     # reused, like PortAudio's
-            start = time.perf_counter()
-            index = 0
-            overflow = False
-            while index < feed.total_blocks and not self._stop.is_set():
-                due = start + (index + 1) * PERIOD_S           # block `index` is complete now
-                wait = due - time.perf_counter()
-                if wait > 0:
-                    time.sleep(wait)
-                now = time.perf_counter()
-                # the device ring holds ring_s: older blocks were overwritten before we came
-                while now - (start + (index + 1) * PERIOD_S) > feed.ring_s \
-                        and index < feed.total_blocks - 1:
-                    index += 1
-                    feed.dropped += 1
-                    overflow = True
-                due = start + (index + 1) * PERIOD_S
-                feed.lateness_s.append(max(0.0, now - due))
-                buffer[:, 0] = feed.signal[index * BLOCK:(index + 1) * BLOCK]
-                status = sd.CallbackFlags()
-                overflow = overflow or index in feed.inject_overflow_at
-                if overflow:
-                    status.input_overflow = True
-                    feed.flags_sent += 1
-                    overflow = False
-                feed.delivered += 1
-                self.callback(buffer, BLOCK, None, status)
-                index += 1
-            feed.finished.set()
-
-    return FakeInputStream
-
 
 class FakeSimulator:
     """InputSimulator stand-in: `typewrite` costs one `delay` sleep per character."""
@@ -235,7 +166,7 @@ def run_probe(latency=3.0, chars=200, key_delay=0.005, typing='worker', bursts=2
     app = app or QApplication.instance() or QApplication(sys.argv)
     if _audio_stats() is not None:
         _audio_stats().reset()        # the counts are this run's own
-    signal =speech_signal(bursts, speech_s, pause_s)
+    signal = speech_signal(bursts, speech_s, pause_s)
     feed = Feed(signal, ring_ms / 1000, inject_overflow_at)
     simulator = FakeSimulator(key_delay)
     gui_ident = threading.get_ident()
