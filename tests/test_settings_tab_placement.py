@@ -1,0 +1,213 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+rc.6 items 12 and 13: display placement. A setting can declare `ui(tab=...)` to show on another
+tab of the settings window, under its own `section` header, without moving in the configuration
+file; the window never names the setting.
+
+- item 12: 「儲存錄音」 and 「錄音資料夾」 show on the tab 「修正與錄音」, under 「錄音保存」,
+  right after 「清單顯示筆數」;
+- item 13: 「完成時提示音」 and 「顯示狀態視窗」 show at the end of the 錄音 tab under 「提示」.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_settings_tab_placement.py
+"""
+import inspect
+import os
+import sys
+import unittest
+from unittest import mock
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
+from i18n_support import back_to_source, use_language, zh_tw_module  # noqa: E402
+zh_tw_module(globals())
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+APP = QApplication.instance() or QApplication(sys.argv)
+
+import config_models  # noqa: E402
+from test_settings_conformance import ENVIRONMENTS, env_window  # noqa: E402
+from test_settings_layout import tab_order  # noqa: E402
+from ui import settings_window as sw  # noqa: E402
+from utils import ConfigManager  # noqa: E402
+
+WIN = ENVIRONMENTS['win32']
+LINUX = ENVIRONMENTS['linux (all tools)']
+
+KEEPING = ('misc.save_recordings', 'misc.recordings_dir')
+FEEDBACK = ('misc.noise_on_completion', 'misc.status_indicator')
+
+
+def schema_meta(path):
+    node = config_models.ui_schema()
+    for key in path.split('.'):
+        node = node[key]
+    return node
+
+
+class Metadata(unittest.TestCase):
+    def test_the_recordings_settings_declare_the_correction_tab(self):
+        for path in KEEPING:
+            meta = schema_meta(path)
+            self.assertEqual(meta['tab'], 'correction_popup', path)
+            self.assertEqual(meta['section'], 'Keeping recordings', path)
+
+    def test_the_feedback_settings_declare_the_recording_tab(self):
+        for path in FEEDBACK:
+            meta = schema_meta(path)
+            self.assertEqual(meta['tab'], 'recording_options', path)
+            self.assertEqual(meta['section'], 'Feedback', path)
+
+    def test_nothing_else_is_moved(self):
+        moved = []
+        for category, entries in config_models.ui_schema().items():
+            for key, node in entries.items():
+                metas = [(f'{category}.{key}', node)] if 'value' in node else [
+                    (f'{category}.{key}.{k}', m) for k, m in node.items()]
+                moved += [path for path, meta in metas if 'tab' in meta]
+        self.assertEqual(sorted(moved), sorted(KEEPING + FEEDBACK))
+
+    def test_the_configuration_keys_stay_where_they_are(self):
+        defaults = config_models.Config().model_dump()
+        for path in KEEPING + FEEDBACK:
+            category, key = path.split('.')
+            self.assertIn(key, defaults[category], path)
+        self.assertNotIn('save_recordings', defaults['correction_popup'])
+        self.assertNotIn('noise_on_completion', defaults['recording_options'])
+
+    def test_the_apply_levels_are_unchanged(self):
+        self.assertEqual(config_models.apply_level(('misc', 'save_recordings')), 'live')
+        self.assertEqual(config_models.apply_level(('misc', 'recordings_dir')), 'restart')
+
+    def test_the_tab_title_comes_from_the_models(self):
+        self.assertEqual(config_models.TAB_TITLES['correction_popup'], 'Correction and recordings')
+
+
+class CorrectionTab(unittest.TestCase):
+    def setUp(self):
+        self.w = env_window(self, WIN)
+
+    def test_the_tab_order(self):
+        order = tab_order(self.w, 'correction_popup')
+        self.assertEqual(order, [
+            ('field', 'correction_popup.hotkey'),
+            ('field', 'correction_popup.history_length'),
+            ('header', '錄音保存'),
+            ('field', 'misc.save_recordings'),
+            ('field', 'misc.recordings_dir'),
+        ])
+
+    def test_the_list_length_and_the_keep_count_sit_side_by_side(self):
+        names = [path for kind, path in tab_order(self.w, 'correction_popup') if kind == 'field']
+        self.assertEqual(names.index('misc.save_recordings'),
+                         names.index('correction_popup.history_length') + 1)
+
+    def test_the_tab_is_named_correction_and_recordings(self):
+        index = self.w.tab_categories.index('correction_popup')
+        self.assertEqual(self.w.tabs.tabText(index), '修正與錄音')
+
+    def test_the_misc_tab_keeps_the_others_and_has_no_empty_header(self):
+        order = tab_order(self.w, 'misc')
+        fields = [path for kind, path in order if kind == 'field']
+        self.assertEqual(fields, ['misc.print_to_terminal', 'misc.log_dir', 'misc.ui_language'])
+        self.assertEqual([kind for kind, _ in order if kind == 'header'], [])
+
+    def test_the_setting_keeps_its_configuration_keys(self):
+        setting = self.w.settings['misc.save_recordings']
+        self.assertEqual(setting.keys, ('misc', 'save_recordings'))
+        self.assertEqual(setting.category, 'misc')
+        self.assertEqual(setting.field.objectName(), 'misc_save_recordings_field')
+
+    def test_applying_writes_the_old_key(self):
+        setting = self.w.settings['misc.save_recordings']
+        setting.set_value(12)
+        with mock.patch.object(ConfigManager, 'save_config'), \
+                mock.patch('ui.settings_window.set_key'):
+            level = self.w.apply_settings()
+        self.assertEqual(level, 'live')
+        self.assertEqual(ConfigManager.get_config_value('misc', 'save_recordings'), 12)
+        self.assertNotIn('save_recordings', ConfigManager.get_config_section('correction_popup'))
+
+    def test_the_conditions_still_follow_the_setting_not_the_tab(self):
+        # the models' own rules are looked up by the setting's keys
+        self.assertTrue(config_models.applicability(('misc', 'save_recordings'), {}).applies)
+
+
+class RecordingTab(unittest.TestCase):
+    def setUp(self):
+        self.w = env_window(self, WIN)
+
+    def test_the_feedback_section_ends_the_tab_in_the_order_beep_then_status_window(self):
+        order = tab_order(self.w, 'recording_options')
+        tail = order[-3:]
+        self.assertEqual(tail, [('header', '提示'), ('field', 'misc.noise_on_completion'),
+                                ('field', 'misc.status_indicator')])
+
+    def test_the_tab_keeps_its_own_settings_before_it(self):
+        order = tab_order(self.w, 'recording_options')
+        own = [path for kind, path in order if kind == 'field'
+               and path.startswith('recording_options.')]
+        self.assertGreater(len(own), 4)
+        last_own = max(i for i, (kind, path) in enumerate(order) if path in own)
+        self.assertLess(last_own, order.index(('header', '提示')))
+
+    def test_on_linux_too(self):
+        w = env_window(self, LINUX)
+        self.assertEqual(tab_order(w, 'recording_options')[-3:][0], ('header', '提示'))
+        self.assertEqual(
+            [p for k, p in tab_order(w, 'correction_popup') if k == 'field'][-2:],
+            ['misc.save_recordings', 'misc.recordings_dir'])
+
+    def test_the_settings_are_in_the_window_once(self):
+        self.assertEqual(len([p for p in self.w.settings if p == 'misc.save_recordings']), 1)
+        fields = [s.field for s in self.w.settings.values()]
+        self.assertEqual(len(fields), len(set(map(id, fields))))
+
+
+class English(unittest.TestCase):
+    def test_titles(self):
+        back_to_source()
+        self.addCleanup(use_language, 'zh_TW')
+        w = env_window(self, WIN)
+        index = w.tab_categories.index('correction_popup')
+        self.assertEqual(w.tabs.tabText(index), 'Correction and recordings')
+        self.assertIn(('header', 'Keeping recordings'), tab_order(w, 'correction_popup'))
+        self.assertIn(('header', 'Feedback'), tab_order(w, 'recording_options'))
+
+
+class Generic(unittest.TestCase):
+    def test_the_window_names_none_of_the_moved_settings(self):
+        source = inspect.getsource(sw)
+        # (`recordings_dir` is in it as the name of an app_paths default provider, `default_from`)
+        for name in ('save_recordings', 'noise_on_completion', 'status_indicator',
+                     'Keeping recordings', 'Feedback'):
+            self.assertNotIn(name, source, name)
+
+    def test_a_setting_with_a_tab_shows_where_it_says_even_in_a_fake_schema(self):
+        schema = {
+            'one': {'a': {'value': True, 'type': 'bool'},
+                    'moved': {'value': True, 'type': 'bool', 'tab': 'two', 'section': 'S'}},
+            'two': {'b': {'value': True, 'type': 'bool'}},
+        }
+        entries = sw.tab_settings(schema, 'two')
+        self.assertEqual([(c, k) for c, _s, k, _m in entries], [('two', 'b'), ('one', 'moved')])
+        self.assertEqual([(c, k) for c, _s, k, _m in sw.tab_settings(schema, 'one')],
+                         [('one', 'a')])
+
+    def test_display_after_may_name_a_setting_of_another_category(self):
+        schema = {
+            'one': {'a': {'value': True, 'type': 'bool'}},
+            'two': {'b': {'value': True, 'type': 'bool'},
+                    'c': {'value': True, 'type': 'bool'}},
+            'three': {'moved': {'value': True, 'type': 'bool', 'tab': 'two',
+                                'display_after': 'two.b'}},
+        }
+        order = [k for _c, _s, k, _m in sw.tab_settings(schema, 'two')]
+        self.assertEqual(order, ['b', 'moved', 'c'])
+
+
+if __name__ == '__main__':
+    unittest.main()

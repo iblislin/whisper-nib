@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import tokens
-from .stylesheet import ERROR, ROLE
+from .stylesheet import ERROR, NOTE_LEVEL, NOTE_LEVELS, ROLE
 
 
 # -- colours -----------------------------------------------------------------------------------
@@ -263,6 +263,17 @@ def popup_text(text, font=None, max_px=None):
 
 # -- field -------------------------------------------------------------------------------------
 
+def set_note(label, text, level='normal'):
+    """Set a note line's text and its level: 'normal' (hint grey), 'warning' (Fomantic orange)
+    or 'error' (Fomantic red). The level never carries the meaning alone: the text says it."""
+    if level not in NOTE_LEVELS:
+        raise ValueError(f'unknown note level: {level}')
+    label.setText(text or '')
+    if label.property(NOTE_LEVEL) != level:
+        label.setProperty(NOTE_LEVEL, level)
+        label.style().unpolish(label)
+        label.style().polish(label)
+
 class Field(QWidget):
     """A stacked Semantic form field: bold label above, full-width control, error prompt below.
 
@@ -332,6 +343,12 @@ class Field(QWidget):
         self.hint_label.hide()
         layout.addWidget(self.hint_label)
 
+        # Lines of live information under the control (add_note): a counter, a total.
+        self.notes = []
+        self.companions = []          # widgets after the control in its row (add_companion)
+        self._enabled = True
+        self._control_gate = None
+
         self.prompt = PromptLabel()
         self.prompt.hide()
         layout.addWidget(self.prompt)
@@ -341,7 +358,9 @@ class Field(QWidget):
     def add_action_button(self, button):
         """A button of its own after the control, in the same row (「試聽」 beside a toggle):
         before the row's trailing stretch and strut, so it follows the control (and a badge)
-        and keeps its natural width. It is disabled with the field."""
+        and keeps its natural width. Like a companion (add_companion, which this one is, but
+        placed beside a control that does not stretch) it shares the field's tooltip and is
+        greyed with it."""
         layout = self.body.layout()
         tail = 1 if self._stretch_control else 2           # the strut (and the stretch)
         base_px = max(1, self.fontInfo().pixelSize())
@@ -349,6 +368,8 @@ class Field(QWidget):
         layout.insertSpacing(index, tokens.px(tokens.LABELS_GAP_EM * 2, base_px))
         layout.insertWidget(index + 1, button, 0, Qt.AlignVCenter)
         self.action_buttons.append(button)
+        self.companions.append(button)
+        self._apply_tooltips()
         return button
 
     # badge ---------------------------------------------------------------------------------
@@ -392,6 +413,19 @@ class Field(QWidget):
     def hint(self):
         return self.hint_label.text()
 
+    # notes ---------------------------------------------------------------------------------
+    def add_note(self):
+        """A line of live information under the control (after the hint, before the error
+        prompt), e.g. a token counter. Returns its label; change it with `set_note`."""
+        label = QLabel()
+        label.setProperty(ROLE, 'field-note')
+        label.setProperty(NOTE_LEVEL, 'normal')
+        label.setWordWrap(True)
+        layout = self.layout()
+        layout.insertWidget(layout.indexOf(self.prompt), label)
+        self.notes.append(label)
+        return label
+
     # help ----------------------------------------------------------------------------------
     def description(self):
         return self._description
@@ -403,7 +437,7 @@ class Field(QWidget):
     def _apply_tooltips(self):
         parts = [p for p in (self._disabled_reason, self._description) if p]
         text = popup_text('\n\n'.join(parts), self.font()) if parts else ''
-        targets = [self.control] + ([self.label] if self.label else [])
+        targets = [self.control, *self.companions] + ([self.label] if self.label else [])
         for widget in targets:
             widget.setToolTip(text)
         if self.label is not None:
@@ -416,13 +450,39 @@ class Field(QWidget):
     def set_enabled_with_reason(self, enabled, reason=''):
         """Disable (grey out) the field and say why in its tooltip; the value is kept."""
         self._disabled_reason = '' if enabled else reason
-        self.control.setEnabled(enabled)
-        for button in self.action_buttons:
-            button.setEnabled(enabled)
+        self._enabled = enabled
+        self.refresh_enabled()
         self.hint_label.setEnabled(enabled)
+        for note in self.notes:
+            note.setEnabled(enabled)
+        for companion in self.companions:
+            companion.setEnabled(enabled)
         if self.label is not None:
             self.label.setEnabled(enabled)
         self._apply_tooltips()
+
+    def set_control_gate(self, gate):
+        """A callable, asked whenever the field is enabled: the control is enabled only while
+        the field is AND the gate says so (e.g. a number that an `Unlimited` toggle switches
+        off must stay off when the field is re-enabled)."""
+        self._control_gate = gate
+        self.refresh_enabled()
+
+    def refresh_enabled(self):
+        gate = self._control_gate
+        self.control.setEnabled(self._enabled and (gate() if gate else True))
+
+    # companions ----------------------------------------------------------------------------
+    def add_companion(self, widget):
+        """A small widget after the control in the same row (an `Unlimited` toggle). It shares
+        the field's tooltip and is greyed with it."""
+        layout = self.body.layout()
+        base_px = max(1, self.fontInfo().pixelSize())
+        layout.insertSpacing(layout.count() - 1, tokens.px(tokens.LABELS_GAP_EM * 2, base_px))
+        layout.insertWidget(layout.count() - 1, widget)
+        self.companions.append(widget)
+        self._apply_tooltips()
+        return widget
 
     def disabled_reason(self):
         return self._disabled_reason

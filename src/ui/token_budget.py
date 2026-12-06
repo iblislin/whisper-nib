@@ -1,0 +1,185 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+The token counters of the settings window (rc.6 item 5): under the initial prompt and the
+hotwords, "N / 223 tokens used, M left", counted with the tokenizer of the configured model
+(`prompt_budget`, the one counting function the vocabulary tool shares), and one line for the
+two together under the last of them.
+
+A field gets a counter by declaring `ui(token_budget='end' | 'start')` in the config models
+(the end of an over-long text the model keeps); `openai_unsupported=True` marks a field whose
+text api.openai.com does not receive. The window never names a setting.
+"""
+import os
+import threading
+import time
+
+from PySide6.QtCore import QCoreApplication, QObject, QTimer, Signal
+
+import prompt_budget
+from i18n import QT_TRANSLATE_NOOP, translate
+from semantic_qt import set_note
+
+COUNT_DEBOUNCE_MS = 250       # how long after the last keystroke the counters are recomputed
+
+TOKENS_USED = QT_TRANSLATE_NOOP('token_budget', '{used} / {cap} tokens used, {left} left')
+TOKENS_NEARLY_FULL = QT_TRANSLATE_NOOP(
+    'token_budget', '{used} / {cap} tokens used, {left} left: almost full')
+TOKENS_OVER_END_KEPT = QT_TRANSLATE_NOOP(
+    'token_budget',
+    '{used} / {cap} tokens used, {over} over: the start is dropped, only the last {cap} tokens '
+    'are kept')
+TOKENS_OVER_START_KEPT = QT_TRANSLATE_NOOP(
+    'token_budget',
+    '{used} / {cap} tokens used, {over} over: the words at the end are dropped, only the first '
+    '{cap} tokens are kept; put the important words first')
+TOKENS_CANNOT_COUNT = QT_TRANSLATE_NOOP('token_budget', 'Cannot count: {reason}')
+TOKENS_NOT_SENT = QT_TRANSLATE_NOOP(
+    'token_budget', 'Hotwords are not sent to api.openai.com: its API has no such field')
+TOKENS_TOGETHER = QT_TRANSLATE_NOOP(
+    'token_budget',
+    'Together {total} tokens. Staying within about {recommended} is recommended: the same '
+    '{window}-token window also holds the text the model writes.')
+TOKENS_TOGETHER_OVER = QT_TRANSLATE_NOOP(
+    'token_budget',
+    'Together {total} tokens, over the recommended {recommended}: the same {window}-token window '
+    'also holds the text the model writes.')
+
+
+def token_note(used, kept):
+    """(text, level) of one field's counter line; `kept` is the end the model keeps ('end' for
+    the initial prompt, 'start' for the hotwords)."""
+    cap = prompt_budget.PROMPT_CAP
+    level = prompt_budget.level(used)
+    facts = {'used': used, 'cap': cap, 'left': max(cap - used, 0), 'over': max(used - cap, 0)}
+    if level == 'error':
+        source = TOKENS_OVER_END_KEPT if kept == 'end' else TOKENS_OVER_START_KEPT
+    elif level == 'warning':
+        source = TOKENS_NEARLY_FULL
+    else:
+        source = TOKENS_USED
+    return translate('token_budget', source).format(**facts), level
+
+
+def token_total_note(total):
+    """(text, level) of the line for the two together."""
+    over = total > prompt_budget.RECOMMENDED_TOTAL
+    text = translate('token_budget', TOKENS_TOGETHER_OVER if over else TOKENS_TOGETHER).format(
+        total=total, recommended=prompt_budget.RECOMMENDED_TOTAL, window=prompt_budget.MAX_LENGTH)
+    return text, 'warning' if over else 'normal'
+
+
+class TokenBudget(QObject):
+    """Live token counters for the settings that declare `token_budget`.
+
+    A change of a counted text, or of what decides the tokenizer or whether the hotwords are
+    sent (`prompt_budget.CONTEXT_SETTINGS`), restarts a debounce timer; when it fires the count
+    runs on a worker thread (loading the tokenizer file can take a moment) and its result is
+    applied on the GUI thread, unless a later edit has superseded it. Without a tokenizer the
+    line says why instead of showing a number.
+    """
+
+    computed = Signal(int, object)    # (sequence, result), emitted by the worker thread
+
+    def __init__(self, window, parent=None):
+        super().__init__(parent or window)
+        self.window = window
+        self.items = [s for s in window.settings.values() if s.meta.get('token_budget')]
+        self.notes = {s.path: s.field.add_note() for s in self.items}
+        for setting in self.items:
+            self.notes[setting.path].setObjectName(f'{setting.prefix}_token_note')
+        self.total_note = self.items[-1].field.add_note() if self.items else None
+        if self.total_note is not None:
+            self.total_note.setObjectName('token_total_note')
+            self.total_note.hide()      # until there is something to add up
+        self.sequence = 0
+        self.applied = 0
+        self.thread = None
+        self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.setInterval(COUNT_DEBOUNCE_MS)
+        self.timer.timeout.connect(self.start_count)
+        self.computed.connect(self.apply)
+        watched = list(self.items) + [
+            window.settings[path] for path in prompt_budget.CONTEXT_SETTINGS.values()
+            if path in window.settings]
+        for setting in watched:
+            for signal in setting.changed_signals():
+                signal.connect(self.schedule)
+        self.schedule()
+
+    def schedule(self, *_):
+        self.timer.start()
+
+    def snapshot(self):
+        """What the worker needs, read on the GUI thread."""
+        shown = self.window.shown_value
+        paths = prompt_budget.CONTEXT_SETTINGS
+        sends = prompt_budget.hotwords_sent(bool(shown(paths['use_api'])), shown(paths['base_url']))
+        if shown(paths['backend']) == 'whispercpp':
+            model_path, model_name = shown(paths['whispercpp_model_path']), None
+        else:
+            model_path, model_name = shown(paths['model_path']), shown(paths['model'])
+        return {
+            'texts': {s.path: s.peek() for s in self.items},
+            'unsent': {s.path for s in self.items if s.meta.get('openai_unsupported')
+                       and not sends},
+            'model_dir': os.path.dirname(model_path) if model_path else None,
+            'model_name': model_name,
+        }
+
+    def start_count(self):
+        self.timer.stop()
+        self.sequence += 1
+        self.thread = threading.Thread(
+            target=self.work, args=(self.sequence, self.snapshot()), daemon=True)
+        self.thread.start()
+
+    def work(self, sequence, snapshot):
+        """On the worker thread: count every shown text with the model's tokenizer."""
+        result = {'unsent': snapshot['unsent'], 'counts': {}, 'reason': None}
+        try:
+            tokenizer = prompt_budget.tokenizer_for(snapshot['model_dir'], snapshot['model_name'])
+            for path, text in snapshot['texts'].items():
+                if path not in snapshot['unsent']:
+                    result['counts'][path] = prompt_budget.count_tokens(text, tokenizer)
+        except prompt_budget.TokenizerUnavailable as problem:
+            result['reason'] = problem.reason
+        try:
+            self.computed.emit(sequence, result)
+        except RuntimeError:
+            pass        # the window was deleted while counting
+
+    def apply(self, sequence, result):
+        """Show a result, unless a later edit has already started a newer count."""
+        if sequence != self.sequence:
+            return
+        self.applied = sequence
+        unsent = result.get('unsent', set())
+        reason = result.get('reason')
+        counts = result.get('counts', {})
+        for setting in self.items:
+            note = self.notes[setting.path]
+            if setting.path in unsent:
+                set_note(note, translate('token_budget', TOKENS_NOT_SENT))
+            elif reason:
+                set_note(note, translate('token_budget', TOKENS_CANNOT_COUNT).format(
+                    reason=translate('prompt_budget', reason)))
+            elif setting.path in counts:
+                set_note(note, *token_note(counts[setting.path], setting.meta['token_budget']))
+        if self.total_note is not None:
+            shown = bool(counts) and not reason
+            self.total_note.setVisible(shown)
+            if shown:
+                # what the model really reads: a text over the cap is cut to it
+                cap = prompt_budget.PROMPT_CAP
+                set_note(self.total_note, *token_total_note(
+                    sum(min(count, cap) for count in counts.values())))
+
+    def flush(self):
+        """Count now and wait for the result (tests, and a window that is about to be shown)."""
+        self.start_count()
+        self.thread.join()
+        deadline = time.monotonic() + 5
+        while self.applied != self.sequence and time.monotonic() < deadline:
+            QCoreApplication.processEvents()

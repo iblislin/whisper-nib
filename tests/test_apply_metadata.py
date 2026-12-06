@@ -49,7 +49,7 @@ TABLE = {
     'model_options.whispercpp.server_path': (RELOAD, 'whisper-server command line'),
     'model_options.whispercpp.model_path': (RELOAD, 'whisper-server command line (-m)'),
     'model_options.whispercpp.vad_model_path': (RELOAD, 'whisper-server command line (-vm)'),
-    'model_options.whispercpp.use_gpu': (RELOAD, 'whisper-server command line (-ng)'),
+    'model_options.whispercpp.device': (RELOAD, 'whisper-server command line (-ng)'),
     'model_options.whispercpp.flash_attn': (RELOAD, 'whisper-server command line (-fa/-nfa)'),
     'model_options.whispercpp.threads': (RELOAD, 'whisper-server command line (-t)'),
     'model_options.whispercpp.suppress_nst': (LIVE, 'whisper.cpp request field, per dictation'),
@@ -368,7 +368,7 @@ class WhisperCppRequest(Configured):
         import whispercpp_backend as wcpp
         base = wcpp.build_server_command(self.opts(), 0)
         for path, value in (('server_path', 'other-server'), ('model_path', 'other.bin'),
-                            ('vad_model_path', 'other-vad.bin'), ('use_gpu', False),
+                            ('vad_model_path', 'other-vad.bin'), ('device', 'cpu'),
                             ('flash_attn', 'on'), ('threads', 8), ('extra_args', '-dev 1')):
             with self.subTest(path):
                 self.setUp()

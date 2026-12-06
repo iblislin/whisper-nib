@@ -70,8 +70,9 @@ agree. `tokens.py` marks where the Fomantic groups start.
 
 ## Where Qt cannot express the CSS
 
-- No `box-shadow`: the button's inset bottom edge is a 2 px `border-bottom` in the same
-  translucent colour.
+- No `box-shadow`: the basic button's inset ring is a 1 px border whose pixel comes out of the
+  padding, so every button variant and state keeps one box size (a button has no bottom edge:
+  Fomantic's inset shadow has a 0 offset).
 - No `opacity` in QSS: disabled text uses the colour the opacity would leave; painted widgets
   (`Toggle`, toggle cells) paint at Semantic's 0.5 opacity.
 - No transitions in QSS: `FocusFade` and the toggle's knob animate with `QVariantAnimation`.

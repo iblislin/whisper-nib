@@ -33,7 +33,7 @@
 
 ### 預設設定怎麼來的
 
-`tools/make_windows_default_config.py` 從追蹤中的 `config.zh-TW.windows.yaml`（不是 gitignore 的 `src/config.yaml`）讀出使用者自己的 hotwords、replacements、OpenCC 設定、右 Ctrl 聽寫鍵與 `press_to_toggle`，再覆寫：`use_api: false`、`local.backend: whispercpp`、whispercpp 的相對路徑、`use_gpu: true`、`suppress_nst: true`（VAD-C ＋ `-sns`，同 phase 1）、`misc.save_recordings: 500`、`correction_popup.hotkey: win+q`。template 的註解不會帶過去，檔頭改成給同事看的說明。
+`tools/make_windows_default_config.py` 從追蹤中的 `config.zh-TW.windows.yaml`（不是 gitignore 的 `src/config.yaml`）讀出使用者自己的 hotwords、replacements、OpenCC 設定、右 Ctrl 聽寫鍵與 `press_to_toggle`，再覆寫：`use_api: false`、`local.backend: whispercpp`、whispercpp 的相對路徑、`device: gpu`、`suppress_nst: true`（VAD-C ＋ `-sns`，同 phase 1）、`misc.save_recordings: 500`、`correction_popup.hotkey: win+q`。template 的註解不會帶過去，檔頭改成給同事看的說明。
 
 ### 為什麼 Windows bundle 裡沒有 faster-whisper
 
@@ -143,5 +143,5 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 - **沒有在真的 AMD 顯示卡（RX 9070 XT、RDNA4）上測過**。CI 只驗證 CPU 路徑。選用的 lavapipe 步驟**沒有**跑到 Vulkan 運算：run `46908840412` 的 log 是 `load_backend: loaded Vulkan backend` 之後 `ggml_vulkan: No devices found.`、`whisper_backend_init_gpu: no GPU found`（ggml-vulkan 不把 lavapipe 這種 CPU 型的 Vulkan 裝置當 GPU 用），所以它只證明了一件事：`vulkan-1.dll` 在、但沒有可用裝置時，whisper-server 會正常退回 CPU。需要在同事電腦上確認：whisper-server 的 log 有列出 Vulkan 裝置（`ggml_vulkan: 0 = AMD Radeon …`）、轉寫正確、速度、顯示記憶體用量。
 - **CPU fallback 很慢**：沒有 Vulkan 驅動（沒有 `vulkan-1.dll`）時 `ggml-vulkan.dll` 載不起來，whisper-server 自動用 CPU；beam 5 的 turbo 模型在 CPU 上一句話可能要數秒到數十秒。實測（GitHub runner，2 個 vCPU，q8_0，run `46908840412`）：frozen app 的 `--selftest` 啟動加 prompt 探測 47 秒，11 秒的 jfk.wav 轉寫 52 秒。
 - 修正視窗的 Win+Q 流程（登錄檔合併、重新啟動檔案總管、重新註冊）只有單元測試（假的 winreg／user32），沒有在真的 Windows 桌面上點過；CI 的 runner 沒有互動式桌面。
-- 設定視窗沿用上游的作法：值為 `false` 或 `0` 的欄位顯示時會換成 schema 預設值（`get_config_value(...) or meta['value']`），例如 `use_gpu: false` 在設定視窗裡會顯示為勾選，存檔就變回 `true`。改 CPU 模式請直接編輯 `config.yaml`。
+- 設定視窗沿用上游的作法：值為 `false` 或 `0` 的欄位顯示時會換成 schema 預設值（`get_config_value(...) or meta['value']`），例如（rc.5 以前的）`use_gpu: false` 在設定視窗裡會顯示為勾選，存檔就變回 `true`。rc.6 起這個設定改成 `device: gpu | cpu`，設定視窗的「運算裝置」可直接選 CPU；舊檔的 `use_gpu` 載入時會換成 `device`。
 - 設定視窗存檔會用 `yaml.dump` 重寫 `config.yaml`，註解會消失（Linux 版同樣如此）。

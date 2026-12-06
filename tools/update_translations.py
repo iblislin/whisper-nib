@@ -68,8 +68,9 @@ def config_strings():
     lines = [HEADER]
     lines.append('TABS = (\n')
     for category in schema:
-        # the tab's English title, as ui.settings_window.setting_label() makes it
-        title = category.replace('_', ' ').capitalize()
+        # the tab's English title: config_models.TAB_TITLES where a tab is not named after its
+        # key, else as ui.settings_window.setting_label() makes it
+        title = config_models.TAB_TITLES.get(category) or category.replace('_', ' ').capitalize()
         lines.append(f"    QT_TRANSLATE_NOOP('config:tabs', {title!r}),\n")
     lines.append(')\n\nFIELDS = (\n')
     for keys, entry in _entries(schema):

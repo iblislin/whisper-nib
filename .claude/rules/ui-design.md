@@ -21,8 +21,10 @@ file when a new rule is agreed rather than deciding case by case.
   `src/ui/theme.py` (e.g. `PRIMARY`, `BUTTON_BACKGROUND`, `SELECTION_BACKGROUND`) and the single
   base font `BASE_FONT_PT` (13 pt). A value Semantic UI defines is taken from its CSS, not invented;
   record any new token and its source in `docs/ui-theme.md`.
-- Buttons: Semantic button (borderless, darker bottom edge). The main action of a dialog is
-  **primary**; neutral actions use the default grey.
+- Buttons: Fomantic button: no border, no bottom edge (rc.6 item 10: Fomantic 2.9.4's `.ui.button`
+  shadow has a 0 offset, and a disabled button only fades at the same size). Every variant and
+  state has one box size. The main action of a dialog is **primary**; neutral actions use the
+  default grey.
 - **Sizes are relative, like CSS rem** (decided 2026-12-05): every length is an em/rem token
   converted by `semantic_qt.tokens.px(em, base_px)` / `scaled()` from the one base font — never a
   literal like `setFixedSize(120, 60)` or `setFixedHeight(96)`. Qt 6 already treats these as
@@ -101,6 +103,14 @@ section are shown together under one header, and a header none of whose settings
 Order is declaration order in the model (plus `display_after`); the window never names a setting.
 A setting whose options need explaining gives `option_help`: one line under the control saying
 what the selected option does, updated as the choice changes.
+
+**Where a setting is shown is not where it is stored** (rc.6 items 12, 13): a model field may give
+`ui(tab='<category>')` to appear on another tab, after that tab's own settings (or after its
+`display_after`, a full dotted path when the target is in another category) and under its own
+`section` header. It is display placement only: the configuration keys, migrations, apply level and
+the conformance test are the setting's own. Counters, notes and companion widgets of a field
+(`Field.add_note`, `Field.add_companion`; a token counter, an Unlimited toggle `ui(unlimited=-1)`)
+are likewise generic, driven by metadata, never by the setting's name.
 
 ## Form layout (decided 2026-12-05)
 

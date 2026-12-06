@@ -27,7 +27,7 @@ model_options:
     server_path: /home/USER/src/whisper.cpp/build/bin/whisper-server   # Windows: ...\whisper-server.exe
     model_path: /home/USER/.local/share/whisper-dictate-ios/models/ggml-breeze-turbo-r32-q8_0.bin
     vad_model_path: /home/USER/.local/share/whisper-dictate-ios/models/ggml-silero-v6.2.0.bin
-    use_gpu: true               # false = 傳 -ng，用 CPU
+    device: gpu                 # cpu = 傳 -ng，用 CPU（rc.6 前是 use_gpu: true/false，載入時自動轉換）
     flash_attn: auto            # auto | on | off；auto = Intel 顯示晶片關掉，其他照 server 預設（開）。見「Intel 內建顯示晶片」
     threads: 4
     suppress_nst: true          # whisper-cli 的 -sns
@@ -169,7 +169,7 @@ cd ~/git/whisper-dictate-ios && ~/venv/whisper-dictate-ios/bin/python scripts/ev
 
 ggml-vulkan 沒有 CPU fallback，device lost 會讓 whisper-server 整個結束。所以：server 在 GPU 上啟動完成之後，如果在某次聽寫時發現它已經不在、或請求中途連線斷掉，就**重啟一次並帶 `-ng`**，重送同一段錄音，跳通知「GPU 發生錯誤，已改用 CPU（較慢）。請把 %APPDATA%\WhisperWriter\logs 傳給開發者」，之後這次執行都留在 CPU（設定改了要重啟 server 也一樣），重新開 app 才會再試 GPU。原本就在 CPU 上的 server 掛掉時，照舊用同樣旗標重啟一次，不通知。CPU 也失敗時丟出 `WhisperCppError`（`failed again after a restart on the CPU` 或 `could not be restarted`），並跳「轉寫失敗」通知；錄音在轉寫前就已依 `misc.save_recordings` 存檔，不會因此不見。
 
-沒有做的：**模型載入期間**在 GPU 上就 crash（server 根本沒啟動成功）不會改用 CPU，app 會像以前一樣啟動失敗；這時要手動把 `use_gpu` 改成 `false`。
+沒有做的：**模型載入期間**在 GPU 上就 crash（server 根本沒啟動成功）不會改用 CPU，app 會像以前一樣啟動失敗；這時要手動把 `device` 改成 `cpu`。
 
 ### Intel ＋ q8_0（0.1.4 更正）
 

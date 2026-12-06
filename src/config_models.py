@@ -39,13 +39,26 @@ def ui(**meta):
                      ordered | set | replacements (pair list) | hotkeys (recorded chords)
       hotkey         'windows': one hotkey recorded with the key capture (RegisterHotKey format)
       step, decimals, suffix   number input; the range itself is the field's ge / le
+      unlimited      an int setting's stored value that means "no limit" (-1): the window shows
+                     an 「不限」 toggle next to the number (on: the number is disabled and reads
+                     `unlimited_text`, the value stored is this one) and the number itself
+                     starts above it
+      unlimited_text what the disabled number reads while unlimited is on (English source,
+                     marked with QT_TRANSLATE_NOOP('config:<dotted path>', ...))
       path           'file' | 'directory': a path field (read-only display + native picker)
       env            the environment variable that overrides this setting when set
       default_from   app_paths default the null value resolves to (recordings_dir | log_dir)
       unset_text     what a null path means when there is no default folder / file
       secret         password echo
       format         'url': validated as an http(s) URL
-      display_after  show this setting right after another of the same tab ("sub.key")
+      display_after  show this setting right after another of the same tab: "sub.key" within
+                     its own category, or the full dotted path ("category.sub.key") of one that
+                     belongs to another category
+      tab            the category (config key) of the settings-window tab this setting shows on
+                     when that is not its own (rc.6 items 12, 13): display placement only, the
+                     setting stays where it is in the configuration file and keeps its keys,
+                     migrations and apply level; it comes after the tab's own settings (or
+                     after its `display_after`), under its `section` header
       section        the settings window's `ui dividing header` this setting sits under: the
                      settings of one section are shown together (in the order they are
                      declared), the header once before the first of them. English source
@@ -57,6 +70,12 @@ def ui(**meta):
                      option does, updated as the choice changes (same marking as option_labels)
       action         'preview_sound': a button beside the control that does something (ui/
                      setting_actions.py names the actions); it never changes the value
+      token_budget   'end' | 'start': a text the model reads as a Whisper prompt; the window
+                     shows a live token counter under it (ui/token_budget.py), and the value
+                     says which end of a text over the cap the model keeps ('end': the last
+                     223 tokens; 'start': the first 223)
+      openai_unsupported  True: api.openai.com does not receive this text (the counter says so
+                     in API mode to that address)
       in_window      False: kept only so older files load; the settings window omits it
       applies_when   [when(...), ...]: the conditions under which the setting has an effect
                      (rc.3's enabled_when); see when() and applicability()
@@ -153,14 +172,24 @@ VAD_FILTER_ON = when('model_options.local.vad_filter', [True],
                      QT_TRANSLATE_NOOP('config_models',
                                        'Only has an effect while VAD filter (Local) is on.'))
 USES_GPU = when(
-    'model_options.whispercpp.use_gpu', [True],
+    'model_options.whispercpp.device', ['gpu'],
     QT_TRANSLATE_NOOP('config_models',
-                      'Flash attention only has an effect on the GPU: turn Use GPU on first.'))
+                      'Flash attention only has an effect on the GPU: set Device to GPU first.'))
 
 
 # Titles of the settings window's `ui dividing header` sections (`section` metadata).
 TEXT_ADJUSTMENTS = QT_TRANSLATE_NOOP('config_models', 'Text adjustments')
 OPENCC_SECTION = QT_TRANSLATE_NOOP('config_models', 'OpenCC conversion')
+KEEPING_RECORDINGS = QT_TRANSLATE_NOOP('config_models', 'Keeping recordings')    # rc.6 item 12
+FEEDBACK = QT_TRANSLATE_NOOP('config_models', 'Feedback')                          # rc.6 item 13
+
+# The settings window's tab titles where a tab is not named after its category (the title the
+# window makes from the key is 'Correction popup' for `correction_popup`); English source text
+# marked for lupdate in the context 'config:tabs'. rc.6 item 12: the tab also holds the
+# recordings' settings.
+TAB_TITLES = {
+    'correction_popup': QT_TRANSLATE_NOOP('config:tabs', 'Correction and recordings'),
+}
 
 
 def url_error(text):
@@ -210,7 +239,7 @@ def replacements_error(spec):
             continue
         if reason == transcription.REPLACEMENT_LOOSE_NON_ASCII:
             return translate('config_models',
-                             '"{item}": loose matching (~) only works for Latin letters and '
+                             '"{item}": loose matching only works for Latin letters and '
                              'digits').format(item=item)
         return translate('config_models',
                          '"{item}": wrong format; each rule is "wrong => right"').format(item=item)
@@ -402,6 +431,16 @@ def setting_paths(model=None, trail=()):
             yield trail + (name,)
 
 
+def _migrate_whispercpp_device(config):
+    options = config.get('model_options')
+    section = options.get('whispercpp') if isinstance(options, dict) else None
+    if not isinstance(section, dict) or 'use_gpu' not in section:
+        return
+    use_gpu = section.pop('use_gpu')
+    if 'device' not in section and isinstance(use_gpu, bool):
+        section['device'] = 'gpu' if use_gpu else 'cpu'
+
+
 def migrate_stored(config):
     """Rewrite the settings an older release stored under their old names, in place.
 
@@ -411,8 +450,15 @@ def migrate_stored(config):
     rc.5: misc.hide_status_window and misc.recording_indicator became misc.status_indicator.
     A stored status_indicator is the newest word and wins; else an explicitly stored
     recording_indicator; else `not hide_status_window`; else nothing is stored (the default).
+
+    rc.6 item 6: model_options.whispercpp.use_gpu (a bool) became `device` ('gpu' | 'cpu'). An
+    explicitly stored true is `gpu`, false is `cpu`; a stored `device` is the newer word and
+    wins; nothing stored stays nothing (the default); a value that is not a bool is dropped.
     """
-    misc = config.get('misc') if isinstance(config, dict) else None
+    if not isinstance(config, dict):
+        return config
+    _migrate_whispercpp_device(config)
+    misc = config.get('misc')
     if not isinstance(misc, dict):
         return config
     hidden = misc.pop('hide_status_window', None)
@@ -687,13 +733,16 @@ class Common(Section):
             'values allow less likely wording. The local model starts here and only raises it '
             'for a segment it could not decode cleanly.'))
     initial_prompt: Optional[str] = Field(
-        None, title='Initial prompt', json_schema_extra=ui(apply='live', rows=4),
+        None, title='Initial prompt',
+        json_schema_extra=ui(apply='live', rows=4, token_budget='end'),
         description=(
             'Text placed in front of every recording as if it had just been said, to steer '
             'spelling, punctuation and style. OpenAI explains how the model uses it: '
             'https://platform.openai.com/docs/guides/speech-to-text/prompting'))
     hotwords: Optional[str] = Field(
-        None, title='Hotwords', json_schema_extra=ui(apply='live', list='ordered'),
+        None, title='Hotwords',
+        json_schema_extra=ui(apply='live', list='ordered', token_budget='start',
+                             openai_unsupported=True),
         description=(
             'Words the model tends to mis-hear, given to it again for every 30-second window. '
             'Unlike the initial prompt, this list is never pushed out by text already '
@@ -813,12 +862,16 @@ class WhisperCpp(Section):
             'The ggml Silero voice activity model (ggml-silero-v6.2.0.bin). Used only while '
             'VAD filter is on, with the same thresholds faster-whisper uses: speech kept from '
             '0 ms, a pause counts from 2000 ms, 400 ms of padding.'))
-    use_gpu: bool = Field(
-        True, title='Use GPU',
-        json_schema_extra=ui(apply='reload_backend'),
+    # rc.6 item 6: was the bool `use_gpu` (migrate_stored carries an old file over). An
+    # enumeration so that a further device (an NPU) can be added without another switch.
+    device: Literal['gpu', 'cpu'] = Field(
+        'gpu', title='Device',
+        json_schema_extra=ui(apply='reload_backend', option_labels={
+            'gpu': QT_TRANSLATE_NOOP('config:model_options.whispercpp.device', 'GPU'),
+            'cpu': QT_TRANSLATE_NOOP('config:model_options.whispercpp.device', 'CPU')}),
         description=(
-            'Run on the graphics API whisper-server was built for (CUDA, Vulkan, Metal). Off: '
-            'everything runs on the processor (-ng).'))
+            'Where whisper-server runs the model. GPU: the graphics API it was built for (CUDA, '
+            'Vulkan, Metal). CPU: everything runs on the processor (-ng).'))
     flash_attn: Literal['auto', 'on', 'off'] = Field(
         'auto', title='Flash attention',
         json_schema_extra=ui(apply='reload_backend', applies_when=[USES_GPU]),
@@ -830,10 +883,10 @@ class WhisperCpp(Section):
     threads: int = Field(
         4, ge=1, le=64, title='Threads', json_schema_extra=ui(apply='reload_backend', step=1),
         description=(
-            "How many processor threads whisper-server uses (-t). While Use GPU is on, the "
+            "How many processor threads whisper-server uses (-t). While Device is GPU, the "
             'model itself runs on the graphics card and these threads do the work that stays '
             'on the processor: the voice activity detector (always on the processor in '
-            'whisper.cpp v1.9.6) and preparing the audio (mel spectrogram). With Use GPU off '
+            'whisper.cpp v1.9.6) and preparing the audio (mel spectrogram). With Device CPU '
             'they run the whole model.'))
     suppress_nst: bool = Field(
         True, title='Suppress NST',
@@ -992,8 +1045,11 @@ class PostProcessing(Section):
         False, title='Exclamation to period',
         json_schema_extra=ui(apply='live', section=TEXT_ADJUSTMENTS),
         description=(
-            'Turn every ！ into 。 and every ! into . — for models that add exclamation marks '
-            'nobody said. Exclamation marks that were meant are changed too.'))
+            'Turn exclamation marks into periods, for models that add ones nobody said. ！ '
+            'becomes 。. A half-width ! becomes 。 when the character before it (not counting '
+            'spaces) is Chinese or Japanese or a full-width punctuation mark, and . after '
+            'anything else, such as Latin letters and digits. Other exclamation forms (﹗ ︕ ‼) '
+            'are left alone. Exclamation marks that were meant are changed too.'))
     cjk_latin_spacing: bool = Field(
         False, title='CJK–Latin spacing', json_schema_extra=ui(apply='live',
             section=TEXT_ADJUSTMENTS, applies_when=[HAN_LANGUAGES]),
@@ -1012,10 +1068,10 @@ class PostProcessing(Section):
             'Fixed corrections for words the model gets wrong the same way every time: each '
             "rule replaces the wrong form (left) with the right one. Add only forms you have "
             'actually seen in the log; a guessed rule also changes text that was right. Latin '
-            "patterns match whole words, case and spacing exactly; with Loose ~ (written "
-            "'~cloud code=>Claude Code') case is ignored and a space may be missing or "
-            'doubled. The right side is inserted as written. All rules: '
-            'docs/replacements-dsl.md.'))
+            "patterns match whole words, case and spacing exactly; with Loose match on for a "
+            'rule, case is ignored and a space may be missing or doubled (for Latin letters '
+            'and digits only, not for Chinese). The right side is inserted as written. All '
+            'rules: docs/replacements-dsl.md.'))
     opencc_keep: Optional[str] = Field(
         None, title='OpenCC keep', json_schema_extra=ui(apply='live',
             list='set', section=OPENCC_SECTION, applies_when=[OPENCC_LANGUAGES]),
@@ -1039,7 +1095,8 @@ class Misc(Section):
         description='Write what the program does and every transcription to its console output.')
     status_indicator: bool = Field(
         True, title='Show status window',
-        json_schema_extra=ui(apply='live'),
+        json_schema_extra=ui(apply='live', tab='recording_options', section=FEEDBACK,
+                             display_after='misc.noise_on_completion'),
         description=(
             'Show a small floating label at the top centre of the screen: Recording while you '
             'speak, Transcribing while the text is being made, Error when it failed. Mouse and '
@@ -1047,17 +1104,26 @@ class Misc(Section):
             'same states either way.'))
     noise_on_completion: bool = Field(
         False, title='Noise on completion',
-        json_schema_extra=ui(apply='live', action='preview_sound'),
+        json_schema_extra=ui(apply='live', tab='recording_options', section=FEEDBACK,
+                             action='preview_sound'),
         description='Play a short chime once the text has been typed.')
     save_recordings: int = Field(
-        0, ge=0, le=2147483647, title='Save recordings', json_schema_extra=ui(apply='live', step=1),
+        0, ge=-1, le=2147483647, title='Save recordings',
+        json_schema_extra=ui(apply='live', step=1, unlimited=-1, tab='correction_popup',
+                             section=KEEPING_RECORDINGS,
+                             display_after='correction_popup.history_length',
+                             unlimited_text=QT_TRANSLATE_NOOP(
+                                 'config:misc.save_recordings', 'Keep all')),
         description=(
             'Keep this many of the latest recordings as WAV files in the recordings folder, '
             'listed with their text and timing in index.tsv, so a wrong or slow result can be '
-            'played and transcribed again. 0 keeps none.'))
+            'played and transcribed again. 0 keeps none. Unlimited (-1 in the configuration '
+            'file) keeps all and never deletes one; a recording takes about 32 KB per second '
+            'of audio.'))
     recordings_dir: Optional[str] = Field(
         None, title='Recordings folder', json_schema_extra=ui(apply='restart',
-            path='directory', env='WHISPER_RECORDINGS_DIR', default_from='recordings_dir'),
+            path='directory', env='WHISPER_RECORDINGS_DIR', default_from='recordings_dir',
+            tab='correction_popup', section=KEEPING_RECORDINGS),
         description=(
             'Where saved recordings, index.tsv and the correction files go. Empty: the '
             'default folder shown. Recordings already saved stay in the old folder; move them '

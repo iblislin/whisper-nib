@@ -12,9 +12,10 @@ WhisperWriter-specific settings widgets, composed from the generic `semantic_qt`
 - the parse / serialise / validate functions that make semantic_qt.ListEditor edit hotwords,
   opencc_keep and the replacements DSL without changing their stored format.
 """
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QObject, QSize, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QWidget
 
+import icons
 import sound_devices
 from i18n import QT_TRANSLATE_NOOP, translate
 from key_capture import (
@@ -23,7 +24,9 @@ from key_capture import (
 from semantic_qt import (
     ChipEditor, Column, Dropdown, FocusFade, ListEditor, Message, PathField, TOGGLE,
 )
-from semantic_qt.stylesheet import PRIMARY_VARIANT, VARIANT
+from semantic_qt.form import qcolor
+from semantic_qt.stylesheet import ICON_VARIANT, PRIMARY_VARIANT, VARIANT
+from ui import theme
 
 # -- plain comma lists (hotwords, opencc_keep) ---------------------------------------------------
 
@@ -117,15 +120,15 @@ def validate_replacement(row):
     for _item, reason in problems:
         if reason == t.REPLACEMENT_LOOSE_NON_ASCII:
             return translate('settings_widgets',
-                             'Loose matching (~) only works for Latin letters and digits; '
-                             'turn "Loose" off for Chinese')
+                             'Loose match only works for Latin letters and digits; '
+                             'turn "Loose match" off for Chinese')
         return translate('settings_widgets', 'Wrong format: each rule is "wrong => right"')
     if len(rules) != 1 or rules[0] != (wrong, right.strip(), loose):
         if '=>' in wrong:
             return translate('settings_widgets', 'The "Wrong" column cannot contain =>')
         if wrong.startswith('~'):
             return translate('settings_widgets',
-                             'The "Wrong" column cannot start with ~; turn "Loose" on for '
+                             'The "Wrong" column cannot start with ~; turn "Loose match" on for '
                              'loose matching')
         return translate('settings_widgets', 'Wrong format: each rule is "wrong => right"')
     return None
@@ -139,7 +142,7 @@ def make_list_editor(kind):
                             placeholder=translate('settings_widgets', 'Wrong (e.g. Darker)')),
                      Column(translate('settings_widgets', 'Right'),
                             placeholder=translate('settings_widgets', 'Right (e.g. Docker)')),
-                     Column(translate('settings_widgets', 'Loose ~'), kind=TOGGLE)],
+                     Column(translate('settings_widgets', 'Loose match'), kind=TOGGLE)],
             parse=parse_replacements, serialise=serialise_replacements,
             validate_row=validate_replacement,
             count_text=lambda n: translate('settings_widgets', '%n rule(s)', '', n),
@@ -483,8 +486,17 @@ class SoundDeviceInput(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self.dropdown = Dropdown()
-        self.refresh_button = QPushButton(translate('settings_widgets', 'Refresh'))
-        self.refresh_button.setToolTip(
+        # rc.6 item 18 (c): an icon button; the word is its tooltip and its accessible name
+        refresh = translate('settings_widgets', 'Refresh')
+        base = max(1, self.fontInfo().pixelSize())
+        self.refresh_button = QPushButton()
+        self.refresh_button.setProperty(VARIANT, ICON_VARIANT)
+        self.refresh_button.setIconSize(QSize(base, base))
+        self.refresh_button.setIcon(
+            icons.icon('arrows-clockwise', base, qcolor(theme.BUTTON_TEXT)))
+        self.refresh_button.setToolTip(refresh)
+        self.refresh_button.setAccessibleName(refresh)
+        self.refresh_button.setAccessibleDescription(
             translate('settings_widgets', 'List the recording devices connected now again'))
         layout.addWidget(self.dropdown, 1)
         layout.addWidget(self.refresh_button, 0)

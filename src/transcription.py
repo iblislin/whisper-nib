@@ -120,9 +120,32 @@ def collapse_punctuation(text):
     return drop_unmatched_close_paren(collapsed)
 
 
+# What counts as CJK context for a half-width '!' (rc.6 item 7): Han, kana, and full-width
+# punctuation (the marks above, CJK Symbols and Punctuation, the full-width forms of ASCII
+# punctuation; full-width letters and digits are not punctuation).
+_CJK_CONTEXT = re.compile(
+    f'[{_HAN}぀-ヿㇰ-ㇿｦ-ﾟ　-〿'
+    '＀-／：-＠［-｀｛-･'
+    + re.escape(_FULLWIDTH_MARKS) + ']')
+
+
 def exclamation_to_period(text):
-    """Turn every exclamation mark into a period: '！' -> '。' and '!' -> '.'."""
-    return text.replace('！', '。').replace('!', '.')
+    """Turn every exclamation mark into the period that fits its context.
+
+    '！' -> '。'. A half-width '!' is '。' when the nearest non-space character before it (in
+    the text as converted so far, so '好!!' is '好。。') is CJK (_CJK_CONTEXT), and '.' after
+    anything else or at the start. Other exclamation forms (﹗ ︕ ‼) are not touched.
+    """
+    out = []
+    for ch in text:
+        if ch == '！':
+            out.append('。')
+        elif ch == '!':
+            before = next((c for c in reversed(out) if not c.isspace()), '')
+            out.append('。' if before and _CJK_CONTEXT.match(before) else '.')
+        else:
+            out.append(ch)
+    return ''.join(out)
 
 
 def cjk_latin_spacing(text):
@@ -578,6 +601,8 @@ def save_recording(audio_data, keep):
     stamp = datetime.now()
     name = stamp.strftime('%Y%m%d-%H%M%S-') + f'{stamp.microsecond // 1000:03d}.wav'
     sf.write(os.path.join(folder, name), audio_data, SAMPLE_RATE)
+    if keep < 0:       # misc.save_recordings -1 (rc.6 item 9): keep all, nothing is pruned
+        return name
     wavs = sorted(entry for entry in os.listdir(folder)
                   if entry.endswith('.wav') and os.path.isfile(os.path.join(folder, entry)))
     for stale in wavs[:max(len(wavs) - keep, 0)]:
@@ -629,7 +654,7 @@ def transcribe(audio_data, local_model=None, context=None, session=None):
 
     keep = ConfigManager.get_config_value('misc', 'save_recordings') or 0
     saved_name = None
-    if keep > 0:
+    if keep != 0:      # N > 0 keeps the latest N, -1 keeps all (save_recording prunes only N)
         try:
             saved_name = save_recording(audio_data, keep)
         except OSError as error:

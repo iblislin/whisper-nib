@@ -279,8 +279,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>保留錄音數</translation>
     </message>
     <message>
-        <source>Keep this many of the latest recordings as WAV files in the recordings folder, listed with their text and timing in index.tsv, so a wrong or slow result can be played and transcribed again. 0 keeps none.</source>
-        <translation>把最近這麼多段錄音存成 WAV 檔放在錄音資料夾，並在 index.tsv 列出文字和時間，方便重新播放、重新轉寫有錯或很慢的結果。0 表示不保留。</translation>
+        <source>Keep this many of the latest recordings as WAV files in the recordings folder, listed with their text and timing in index.tsv, so a wrong or slow result can be played and transcribed again. 0 keeps none. Unlimited (-1 in the configuration file) keeps all and never deletes one; a recording takes about 32 KB per second of audio.</source>
+        <translation>在錄音資料夾裡以 WAV 檔保留最近這麼多筆錄音，並把文字和耗時列在 index.tsv，錯的或慢的結果就能重新播放、重新轉寫。0 表示都不保留。「不限」（設定檔裡寫成 -1）會全部保留、絕不刪除；每秒錄音約佔 32 KB。</translation>
+    </message>
+    <message>
+        <source>Keep all</source>
+        <translation>保留全部</translation>
     </message>
 </context>
 <context>
@@ -482,6 +486,25 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
+    <name>config:model_options.whispercpp.device</name>
+    <message>
+        <source>GPU</source>
+        <translation>GPU</translation>
+    </message>
+    <message>
+        <source>CPU</source>
+        <translation>CPU</translation>
+    </message>
+    <message>
+        <source>Device</source>
+        <translation>運算裝置</translation>
+    </message>
+    <message>
+        <source>Where whisper-server runs the model. GPU: the graphics API it was built for (CUDA, Vulkan, Metal). CPU: everything runs on the processor (-ng).</source>
+        <translation>whisper-server 在哪裡執行模型。GPU：用編譯時支援的圖形 API（CUDA、Vulkan、Metal）。CPU：全部在處理器上執行（-ng）。</translation>
+    </message>
+</context>
+<context>
     <name>config:model_options.whispercpp.extra_args</name>
     <message>
         <source>Extra args</source>
@@ -543,19 +566,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>執行緒數</translation>
     </message>
     <message>
-        <source>How many processor threads whisper-server uses (-t). While Use GPU is on, the model itself runs on the graphics card and these threads do the work that stays on the processor: the voice activity detector (always on the processor in whisper.cpp v1.9.6) and preparing the audio (mel spectrogram). With Use GPU off they run the whole model.</source>
-        <translation>whisper-server 使用的處理器執行緒數（-t）。「使用 GPU」開啟時，模型本身在顯示卡上執行，這些執行緒負責留在處理器上的工作：語音活動偵測（whisper.cpp v1.9.6 一律在處理器上）和音訊前處理（mel 頻譜）。「使用 GPU」關閉時，整個模型都由它們執行。</translation>
-    </message>
-</context>
-<context>
-    <name>config:model_options.whispercpp.use_gpu</name>
-    <message>
-        <source>Use GPU</source>
-        <translation>使用 GPU</translation>
-    </message>
-    <message>
-        <source>Run on the graphics API whisper-server was built for (CUDA, Vulkan, Metal). Off: everything runs on the processor (-ng).</source>
-        <translation>在 whisper-server 編譯時支援的圖形 API（CUDA、Vulkan、Metal）上執行。關閉：全部在處理器上執行（-ng）。</translation>
+        <source>How many processor threads whisper-server uses (-t). While Device is GPU, the model itself runs on the graphics card and these threads do the work that stays on the processor: the voice activity detector (always on the processor in whisper.cpp v1.9.6) and preparing the audio (mel spectrogram). With Device CPU they run the whole model.</source>
+        <translation>whisper-server 使用的處理器執行緒數（-t）。「運算裝置」選 GPU 時，模型本身在顯示卡上執行，這些執行緒負責留在處理器上的工作：語音活動偵測（whisper.cpp v1.9.6 一律在處理器上）和音訊前處理（mel 頻譜）。選 CPU 時，整個模型都由它們執行。</translation>
     </message>
 </context>
 <context>
@@ -609,8 +621,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>驚嘆號改句號</translation>
     </message>
     <message>
-        <source>Turn every ！ into 。 and every ! into . — for models that add exclamation marks nobody said. Exclamation marks that were meant are changed too.</source>
-        <translation>把每個 ！ 換成 。、每個 ! 換成 . ——給會加上沒人說過的驚嘆號的模型用。真的要的驚嘆號也會被換掉。</translation>
+        <source>Turn exclamation marks into periods, for models that add ones nobody said. ！ becomes 。. A half-width ! becomes 。 when the character before it (not counting spaces) is Chinese or Japanese or a full-width punctuation mark, and . after anything else, such as Latin letters and digits. Other exclamation forms (﹗ ︕ ‼) are left alone. Exclamation marks that were meant are changed too.</source>
+        <translation>把驚嘆號換成句號，給會自己加上沒人說過的驚嘆號的模型用。「！」換成「。」；半形的「!」前面（不算空格）是中文、日文或全形標點時換成「。」，前面是其他字元（例如英文字母和數字）時換成「.」。其他的驚嘆號寫法（﹗ ︕ ‼）不會動。真的想講的驚嘆號也會一起被換掉。</translation>
     </message>
 </context>
 <context>
@@ -675,8 +687,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>固定替換</translation>
     </message>
     <message>
-        <source>Fixed corrections for words the model gets wrong the same way every time: each rule replaces the wrong form (left) with the right one. Add only forms you have actually seen in the log; a guessed rule also changes text that was right. Latin patterns match whole words, case and spacing exactly; with Loose ~ (written &apos;~cloud code=&gt;Claude Code&apos;) case is ignored and a space may be missing or doubled. The right side is inserted as written. All rules: docs/replacements-dsl.md.</source>
-        <translation>修正模型每次都以同樣方式聽錯的詞：每條規則把錯的寫法（左）換成正確的寫法。只加你在記錄裡真的看過的寫法；用猜的規則也會改到原本正確的文字。英數字的規則比對整個詞，大小寫和空格都要完全相同；打開「寬鬆 ~」（寫成「~cloud code=&gt;Claude Code」）則不分大小寫，空格少一個或多一個也可以。右邊照寫的插入。完整規則：docs/replacements-dsl.md。</translation>
+        <source>Fixed corrections for words the model gets wrong the same way every time: each rule replaces the wrong form (left) with the right one. Add only forms you have actually seen in the log; a guessed rule also changes text that was right. Latin patterns match whole words, case and spacing exactly; with Loose match on for a rule, case is ignored and a space may be missing or doubled (for Latin letters and digits only, not for Chinese). The right side is inserted as written. All rules: docs/replacements-dsl.md.</source>
+        <translation>修正模型每次都以同樣方式聽錯的詞：每條規則把錯的寫法（左）換成正確的寫法。只加你在記錄裡真的看過的寫法；用猜的規則也會改到原本正確的文字。英數字的規則比對整個詞，大小寫和空格都要完全相同；某條規則打開「寬鬆比對」後，不分大小寫，空格少一個或多一個也可以（只限英文字母和數字，中文不能用）。右邊照寫的插入。完整規則：docs/replacements-dsl.md。</translation>
     </message>
 </context>
 <context>
@@ -818,12 +830,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>其他</translation>
     </message>
     <message>
-        <source>Correction popup</source>
-        <translation>修正視窗</translation>
-    </message>
-    <message>
         <source>Updates</source>
         <translation>更新</translation>
+    </message>
+    <message>
+        <source>Correction and recordings</source>
+        <translation>修正與錄音</translation>
     </message>
 </context>
 <context>
@@ -891,8 +903,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>只在打開「VAD 過濾」時有作用。</translation>
     </message>
     <message>
-        <source>Flash attention only has an effect on the GPU: turn Use GPU on first.</source>
-        <translation>Flash attention 只在 GPU 上執行時有作用：請先打開「使用 GPU」。</translation>
+        <source>Flash attention only has an effect on the GPU: set Device to GPU first.</source>
+        <translation>Flash attention 只在 GPU 上執行時有作用：請先把「運算裝置」設為 GPU。</translation>
     </message>
     <message>
         <source>Text adjustments</source>
@@ -901,6 +913,14 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>OpenCC conversion</source>
         <translation>OpenCC 繁簡轉換</translation>
+    </message>
+    <message>
+        <source>Keeping recordings</source>
+        <translation>錄音保存</translation>
+    </message>
+    <message>
+        <source>Feedback</source>
+        <translation>提示</translation>
     </message>
     <message>
         <source>Enter an address, e.g. https://api.openai.com/v1</source>
@@ -924,8 +944,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>、</translation>
     </message>
     <message>
-        <source>&quot;{item}&quot;: loose matching (~) only works for Latin letters and digits</source>
-        <translation>「{item}」：寬鬆比對（~）只能用於英數字的詞</translation>
+        <source>&quot;{item}&quot;: loose matching only works for Latin letters and digits</source>
+        <translation>「{item}」：寬鬆比對只能用於英數字的詞</translation>
     </message>
     <message>
         <source>&quot;{item}&quot;: wrong format; each rule is &quot;wrong =&gt; right&quot;</source>
@@ -1340,6 +1360,21 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
+    <name>prompt_budget</name>
+    <message>
+        <source>The tokenizers package is not installed in this program</source>
+        <translation>這個程式沒有安裝 tokenizers 套件</translation>
+    </message>
+    <message>
+        <source>No Whisper tokenizer file was found on this computer (download a model first)</source>
+        <translation>電腦上找不到 Whisper 的 tokenizer 檔（請先下載模型）</translation>
+    </message>
+    <message>
+        <source>The Whisper tokenizer file could not be read</source>
+        <translation>讀不了 Whisper 的 tokenizer 檔</translation>
+    </message>
+</context>
+<context>
     <name>rec_indicator</name>
     <message>
         <source>Transcribing</source>
@@ -1457,20 +1492,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>「錯的」欄不能是空白</translation>
     </message>
     <message>
-        <source>Loose matching (~) only works for Latin letters and digits; turn &quot;Loose&quot; off for Chinese</source>
-        <translation>寬鬆比對（~）只能用於英數字的詞；中文請關掉「寬鬆」</translation>
-    </message>
-    <message>
         <source>Wrong format: each rule is &quot;wrong =&gt; right&quot;</source>
         <translation>格式不正確：每條規則是「錯的 =&gt; 正確」</translation>
     </message>
     <message>
         <source>The &quot;Wrong&quot; column cannot contain =&gt;</source>
         <translation>「錯的」欄不能包含 =&gt;</translation>
-    </message>
-    <message>
-        <source>The &quot;Wrong&quot; column cannot start with ~; turn &quot;Loose&quot; on for loose matching</source>
-        <translation>「錯的」欄不能以 ~ 開頭；要寬鬆比對請打開「寬鬆」</translation>
     </message>
     <message>
         <source>Wrong</source>
@@ -1489,8 +1516,16 @@ The third-party components shipped with the program and the full texts of their 
         <translation>正確（例如 Docker）</translation>
     </message>
     <message>
-        <source>Loose ~</source>
-        <translation>寬鬆 ~</translation>
+        <source>Loose match only works for Latin letters and digits; turn &quot;Loose match&quot; off for Chinese</source>
+        <translation>寬鬆比對只能用於英數字的詞；中文請關掉「寬鬆比對」</translation>
+    </message>
+    <message>
+        <source>The &quot;Wrong&quot; column cannot start with ~; turn &quot;Loose match&quot; on for loose matching</source>
+        <translation>「錯的」欄不能以 ~ 開頭；要寬鬆比對請打開「寬鬆比對」</translation>
+    </message>
+    <message>
+        <source>Loose match</source>
+        <translation>寬鬆比對</translation>
     </message>
     <message numerus="yes">
         <source>%n rule(s)</source>
@@ -1613,6 +1648,10 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Enter a whole number from {low} to {high}</source>
         <translation>請輸入 {low}～{high} 之間的整數</translation>
+    </message>
+    <message>
+        <source>Unlimited</source>
+        <translation>不限</translation>
     </message>
     <message>
         <source>Settings</source>
@@ -1788,6 +1827,41 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>{total} ({parts})</source>
         <translation>{total}（{parts}）</translation>
+    </message>
+</context>
+<context>
+    <name>token_budget</name>
+    <message>
+        <source>{used} / {cap} tokens used, {left} left</source>
+        <translation>已用 {used} / {cap} token，剩 {left}</translation>
+    </message>
+    <message>
+        <source>{used} / {cap} tokens used, {left} left: almost full</source>
+        <translation>已用 {used} / {cap} token，剩 {left}：快滿了</translation>
+    </message>
+    <message>
+        <source>{used} / {cap} tokens used, {over} over: the start is dropped, only the last {cap} tokens are kept</source>
+        <translation>已用 {used} / {cap} token，超出 {over}：開頭會被丟掉，只保留最後 {cap} 個</translation>
+    </message>
+    <message>
+        <source>{used} / {cap} tokens used, {over} over: the words at the end are dropped, only the first {cap} tokens are kept; put the important words first</source>
+        <translation>已用 {used} / {cap} token，超出 {over}：結尾的詞會被丟掉，只保留最前面 {cap} 個；重要的詞請放在前面</translation>
+    </message>
+    <message>
+        <source>Cannot count: {reason}</source>
+        <translation>無法計算：{reason}</translation>
+    </message>
+    <message>
+        <source>Hotwords are not sent to api.openai.com: its API has no such field</source>
+        <translation>自訂詞彙不會送到 api.openai.com：它的 API 沒有這個欄位</translation>
+    </message>
+    <message>
+        <source>Together {total} tokens. Staying within about {recommended} is recommended: the same {window}-token window also holds the text the model writes.</source>
+        <translation>兩者合計 {total} token。建議合計控制在 {recommended} 左右：同一個 {window} token 的視窗還要放模型寫出的文字。</translation>
+    </message>
+    <message>
+        <source>Together {total} tokens, over the recommended {recommended}: the same {window}-token window also holds the text the model writes.</source>
+        <translation>兩者合計 {total} token，超過建議的 {recommended}：同一個 {window} token 的視窗還要放模型寫出的文字。</translation>
     </message>
 </context>
 <context>

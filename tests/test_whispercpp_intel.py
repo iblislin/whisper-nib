@@ -176,7 +176,7 @@ class FlashAttnOnTheServer(FakeServerCase):
                 b.close()
 
     def test_cpu_keeps_upstream_default(self):
-        b = self.backend({'use_gpu': False}, prompt_tokens=7, **using(INTEL_VK_WINDOWS))
+        b = self.backend({'device': 'cpu'}, prompt_tokens=7, **using(INTEL_VK_WINDOWS))
         self.assertEqual(self.flags(self.argvs()[-1]), {'-ng'})
         self.assertEqual((b.vendor, b.device_name), ('cpu', 'CPU'))
 
@@ -255,7 +255,7 @@ class CpuFallback(FakeServerCase):
         self.assertEqual([t for t, _ in seen], [wcpp.failed_title()])
 
     def test_death_on_the_cpu_is_a_plain_restart(self):
-        b = self.backend({'use_gpu': False}, prompt_tokens=7, die_times=1)
+        b = self.backend({'device': 'cpu'}, prompt_tokens=7, die_times=1)
         seen = self.notices(b)
         self.assertEqual(b.transcribe(SILENCE), ' 第一段 第二段')
         self.assertEqual(seen, [], 'nothing changed for the user: no notification')
