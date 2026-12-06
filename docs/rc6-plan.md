@@ -1,6 +1,6 @@
 # 0.2.0-rc.6 plan
 
-Status: confirmed by the user 2026-12-06 (items 1-15, in chat: 「確認 rc.6 清單，開始做」; items 16 and 17 added and confirmed the same day).
+Status: confirmed by the user 2026-12-06 (items 1-15, in chat: 「確認 rc.6 清單，開始做」; items 16, 17 and 18 added and confirmed the same day).
 Opened 2026-12-06 after rc.5 shipped; rc.6 collects fixes found after rc.5 and the user's
 rc.5 test feedback; the final 0.2.0 is tagged only by the user.
 
@@ -173,6 +173,12 @@ rc.5 test feedback; the final 0.2.0 is tagged only by the user.
       and a 200-character result; tests pin both.
     - Overflow visibility: every input overflow / callback status is counted, written to the
       log file (not only the console), and shown on the 診斷 page; a test feeds one.
+18. **Minor icon polish** (user, 2026-12-06, "if there is time"): (a) the model download dialog's
+    per-row 「下載」 / 「重新下載」 buttons carry the Phosphor `download-simple` icon (Regular at
+    ≤ 20 px physical, Thin above, per the weight rule) next to the text; (b) the dialog's bottom
+    「關閉」 button is removed — the modal's own close (top-right ×, Escape) is the only way out,
+    as Fomantic modals do; (c) the 錄音 tab's sound-device 「重新整理」 becomes an icon button
+    (Phosphor `arrows-clockwise`) with the text as its tooltip and accessible name.
 
 ## Release
 Full suite + screenshots per item; tag `win-v0.2.0-rc.6` (pre-release, beta channel).
