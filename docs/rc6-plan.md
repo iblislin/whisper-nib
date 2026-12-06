@@ -113,4 +113,15 @@ user's rc.5 test feedback; the final 0.2.0 is tagged only by the user.
     end of the 錄音 tab under a `ui dividing header` 「提示」 ("Feedback"); config keys stay
     `misc.noise_on_completion` / `misc.status_indicator` (display placement only, same
     mechanism as item 12). 其他 keeps print_to_terminal, log_dir and ui_language.
-14. (rc.5 test feedback goes here.)
+14. **The completion beep actually plays** (found 2026-12-06, user report from Windows): the
+    beep uses the third-party `audioplayer`, which the Windows spec EXCLUDES
+    (`packaging/windows/whisperwriter.spec` excludes list) and the Linux requirements omit,
+    so `AudioPlayer` is None and every beep is skipped with only a console line; it also
+    played with `block=True` on the GUI thread. Fix: play `beep.wav` through the app's own
+    `src/audio_player.py` (sounddevice, already used by the correction view) without
+    blocking, resolving the file from the install/app assets dir (not a cwd-relative path);
+    drop the `audioplayer` import and dependency. If no output device works, show it once as
+    a notice instead of silently skipping. Tests with a fake output: the beep is played on
+    completion when the setting is on, not when off, never blocks; the frozen-app selftest
+    checks `beep.wav` is found.
+15. (rc.5 test feedback goes here.)
