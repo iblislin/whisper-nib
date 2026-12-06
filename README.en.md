@@ -23,14 +23,15 @@ WhisperWriter zh-TW is a dictation tool for Windows: press a hotkey, speak, and 
 **Requirements**: Windows 10 or 11 (64-bit) and a microphone; a Vulkan graphics card (AMD, NVIDIA or Intel, with the vendor's latest driver) is recommended. Without a usable Vulkan card the program falls back to the processor, which works but is slow (seconds to tens of seconds per sentence).
 
 1. Download an MSI from the project's [Releases page](https://github.com/iblislin/whisper-nib/releases) (you need read access to the repository).
-2. Pick one of two model builds. Only one can be installed; installing the other replaces it and keeps your settings.
+2. From 0.2.0-rc.5 each version has these MSIs; install one. They replace each other and keep your settings.
 
-   | File | Size | Notes |
-   |---|---|---|
-   | `WhisperWriter-zhTW-<version>-q8_0.msi` | about 0.84 GiB | smaller and faster; the first choice |
-   | `WhisperWriter-zhTW-<version>-f16.msi` | about 1.47 GiB | slightly more accurate (character error rate 4.49% vs 5.01% on the author's own 295 dictations), about 0.7 GB more video memory |
+   | File | Notes |
+   |---|---|
+   | `WhisperWriter-zhTW-<version>-app.msi` | **the program only**, the smallest. Afterwards press "Download model" on the Status page; API mode needs no model |
+   | `WhisperWriter-zhTW-<version>-q8_0.msi` | the program plus the q8_0 model (about 0.84 GiB), ready to use; for slow or restricted networks |
+   | `WhisperWriter-zhTW-<version>-f16.msi` | the program plus the f16 model (about 1.47 GiB). Only in the 0.2.0 series, so older f16 installs still get an update; from 0.2.1 the f16 model is downloaded in the app |
 
-   `SHA256SUMS.txt` can be checked with `Get-FileHash .\file.msi` in PowerShell.
+   The two models: f16 is slightly more accurate (character error rate 4.49% vs 5.01% on the author's own 295 dictations) and uses about 0.7 GB more video memory; start with q8_0. In-app updates always fetch the small program-only MSI and keep any downloaded or bundled model. `SHA256SUMS.txt` can be checked with `Get-FileHash .\file.msi` in PowerShell.
 3. Double-click the MSI. It is **not code-signed**, so Windows may say "Windows protected your PC": choose "More info", then "Run anyway".
 4. No administrator rights are needed. The program goes to `%LOCALAPPDATA%\Programs\WhisperWriter-zhTW` and the Start menu gets "WhisperWriter zh-TW". The installer does not touch the registry.
 

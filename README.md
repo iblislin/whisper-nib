@@ -23,14 +23,15 @@ WhisperWriter zh-TW 是一個 Windows 上的口述輸入工具：按一下快捷
 **系統需求**：Windows 10 或 11（64 位元）、麥克風；建議有支援 Vulkan 的顯示卡（AMD、NVIDIA、Intel 都可以，驅動程式請用廠商的最新版）。沒有可用的 Vulkan 顯示卡時會自動改用處理器，能用但很慢，一句話可能要數秒到數十秒。
 
 1. 到這個專案的 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)（需要有這個 repo 的讀取權限），在想裝的版本下載 MSI。
-2. 兩種模型版本擇一，兩個不能同時安裝，裝其中一個會取代另一個，設定會保留：
+2. 從 0.2.0-rc.5 起，每一版有下面幾種 MSI，擇一安裝即可；它們互相取代，裝其中一個會取代另一個，設定會保留：
 
-   | 檔案 | 大小 | 說明 |
-   |---|---|---|
-   | `WhisperWriter-zhTW-<版本>-q8_0.msi` | 約 0.84 GiB | 檔案較小、較快；一般情況先裝這個 |
-   | `WhisperWriter-zhTW-<版本>-f16.msi` | 約 1.47 GiB | 準確度略好（作者自己的 295 段聽寫上，字元錯誤率 4.49% 對 5.01%），多用約 0.7 GB 顯示記憶體 |
+   | 檔案 | 說明 |
+   |---|---|
+   | `WhisperWriter-zhTW-<版本>-app.msi` | **只有程式本體**，檔案最小。裝好後到「狀態」頁按「下載模型」取得辨識模型；只用 API 模式的話不需要模型 |
+   | `WhisperWriter-zhTW-<版本>-q8_0.msi` | 程式加上 q8_0 模型（約 0.84 GiB），裝好就能用，適合網路慢或不方便下載的情況 |
+   | `WhisperWriter-zhTW-<版本>-f16.msi` | 程式加上 f16 模型（約 1.47 GiB）。只在 0.2.0 系列提供，讓舊版 f16 安裝收得到更新；0.2.1 起改成在程式裡下載 f16 模型 |
 
-   `SHA256SUMS.txt` 可以在 PowerShell 用 `Get-FileHash .\檔名.msi` 核對。
+   兩種模型的差別：f16 準確度略好（作者自己的 295 段聽寫上，字元錯誤率 4.49% 對 5.01%），但多用約 0.7 GB 顯示記憶體；一般先用 q8_0。程式內的更新一律只下載小的程式本體版，已經下載或內附的模型會保留。`SHA256SUMS.txt` 可以在 PowerShell 用 `Get-FileHash .\檔名.msi` 核對。
 3. 按兩下 MSI。安裝檔**沒有數位簽章**，Windows 可能跳出「Windows 已保護您的電腦」：按「其他資訊」，再按「仍要執行」。
 4. 不需要系統管理員權限。程式裝在 `%LOCALAPPDATA%\Programs\WhisperWriter-zhTW`，開始功能表會有「WhisperWriter zh-TW」。安裝程式不會改登錄檔。
 
