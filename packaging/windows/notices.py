@@ -45,6 +45,20 @@ FALLBACKS = {
     'tokenizers': ('Apache-2.0', os.path.join(LICENCES_DIR, 'Apache-2.0.txt')),
 }
 
+# rc.8 item 8: LGPLv3 section 4 asks where the corresponding source of the library can be had. The
+# MSI ships these unmodified, as separate replaceable files (a PyInstaller one-folder build), so the
+# source is the upstream's own, for exactly the locked version ({version} is the installed one).
+# Each pattern was fetched on 2026-12-06 (HTTP 200 for the locked version, 404 for a made-up one):
+#   PySide6 / shiboken6 6.12.1: the Qt for Python repository named by the wheel's own
+#     `Project-URL: Repository` (https://code.qt.io/cgit/pyside/pyside-setup.git/), tag v6.12.1;
+#   pynput 1.8.2: the `Home-page` of its metadata (https://github.com/moses-palmer/pynput), tag v1.8.2.
+# A locked package that declares LGPL and has no entry here fails `ci.py notices` (see collect()).
+LGPL_SOURCES = {
+    'pyside6-essentials': 'https://code.qt.io/cgit/pyside/pyside-setup.git/tag/?h=v{version}',
+    'shiboken6': 'https://code.qt.io/cgit/pyside/pyside-setup.git/tag/?h=v{version}',
+    'pynput': 'https://github.com/moses-palmer/pynput/tree/v{version}',
+}
+
 _LICENCE_FILE = re.compile(r'(LICEN[CS]E|COPYING|NOTICE)', re.I)
 
 
@@ -131,7 +145,10 @@ def collect(packages, find=importlib.metadata.distribution, fallbacks=None):
             problems.append(f'{name} {version}: no licence in its metadata')
         if not texts:
             problems.append(f'{name} {version}: no licence text in its dist-info and no fallback')
-        entries.append(Entry(name, dist.version, licence or 'UNKNOWN', texts))
+        source = LGPL_SOURCES.get(name, '').format(version=dist.version)
+        if 'LGPL' in (licence or '').upper() and not source:
+            problems.append(f'{name} {version}: LGPL, but no source location in LGPL_SOURCES')
+        entries.append(Entry(name, dist.version, licence or 'UNKNOWN', texts, source))
     return entries, problems
 
 
@@ -213,6 +230,8 @@ def render(entries, hand):
     for e in entries:
         out.append(f'{e.name} {e.version}')
         out.append(f'  licence: {e.licence}')
+        if e.source:
+            out.append(f'  source: {e.source}')
     out.append('')
     out.append(RULE)
     out.append('Not installed by pip')

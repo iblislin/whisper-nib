@@ -11,6 +11,7 @@ WhisperWriter zh-TW 這個分支自己的版本歷史，新的在上面，依 Wi
 - **授權改為 Apache-2.0**：上游專案（savbell/whisper-writer，GPL-3.0）的最後幾個檔案已移除或依行為描述從零重寫（`src/main.py`、`src/utils.py`、`run.py`、`requirements.txt`、示範圖、設定欄位說明的對照資料、`.gitignore`），`git blame` 掃描找不到仍具著作權保護的上游內容。從這一版起整個程式依 Apache-2.0 發佈（`LICENSE`，來源與致謝在 `NOTICE`，說明在 `LICENSING.md`）。**之前已經發佈的版本仍然是 GPL-3.0。**
 - Windows 安裝版的 `licenses\` 改附 Apache-2.0 全文與 `WhisperWriter-NOTICE.txt`；另附 `GPL-3.0.txt`，因為 PySide6 與 pynput 的 LGPL-3.0 條文引用它。「關於」頁的授權文字與按鈕跟著更新。
 - **狀態視窗位置可以選**：新的設定「狀態視窗位置」（上方／下方／左方／右方，預設上方，也就是原來的位置）在「錄音」頁「顯示狀態視窗」的下面。上方與下方水平置中、左方與右方垂直置中，離螢幕邊緣的距離和原來相同，出現在滑鼠所在的螢幕，不會蓋住工作列；從「REC」變成「轉寫中」時，標籤靠邊的那一側不會動。改了立刻生效（下一次顯示的標籤就用新位置），「顯示狀態視窗」關閉時這個選項會變灰並說明原因。
+- **LGPL 元件標明原始碼位置**：安裝版的 `THIRD_PARTY_NOTICES.txt` 在 PySide6、shiboken6、pynput 底下各加一行 `source:`，指向剛好是這個版本的上游原始碼（Qt for Python 的 `v6.12.1` 標籤、pynput 的 `v1.8.2` 標籤）；CI 產生這份檔案時，若有 LGPL 套件沒有原始碼位置就會失敗。
 - **設定分頁「修正與錄音」改回「修正」**：rc.6 把錄音保存的設定放進這一頁時改了名，現在名稱改回「修正」（英文 Correction）；設定的位置不變。
 
 ## 0.2.0-rc.5（未發布）
