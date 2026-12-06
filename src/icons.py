@@ -139,6 +139,123 @@ def engraved_logo_pixmap(height_px, dpr, fg, highlight):
     return pm
 
 
+# -- the C2-high logo (rc.6 item 4) --------------------------------------------------------------
+# The same engraving as the .ico's entries from 24 px up (assets/logo/make_logo.py, which is a
+# build script and not shipped, so the few constants are repeated here and
+# tests/test_logo_banner.py compares this renderer with make_logo.entry_image pixel by pixel).
+# With M the glyph's alpha mask and S the same mask shifted down by half the stroke: a white
+# rim (S), the groove floor (M), and the shadowed upper wall (M and not S) on a pale blue
+# rounded square, composited at 4x and downscaled with a smooth transform.
+LOGO_FLOOR = '#4A8CC8'
+LOGO_SHADOW = '#24598C'
+LOGO_HIGHLIGHT = '#FFFFFF'
+LOGO_THIN_STROKE = 8.0          # on logo.svg's 256 grid
+LOGO_ENLARGE = 1.10             # the glyph is scaled by this about the square's centre ...
+LOGO_CENTRE_Y = 135.0           # ... taking its vertical centre (x centre is 128) to the middle
+LOGO_SUPERSAMPLE = 4
+
+
+def _logo_source():
+    path = os.path.join(app_paths.bundle_dir(), 'assets', 'logo', 'logo.svg')
+    with open(path, encoding='utf-8') as f:
+        return f.read()
+
+
+def _logo_enlarged(text):
+    """logo.svg with its glyph enlarged by LOGO_ENLARGE about the square's centre; the stroke
+    is divided by it so the stroke that shows stays LOGO_THIN_STROKE."""
+    group = '<g id="glyph" fill="none" stroke="#4A8CC8" stroke-width="8"'
+    if text.count(group) != 1:
+        raise ValueError('logo.svg: glyph group not in the expected form')
+    return text.replace(
+        group, f'<g id="glyph" transform="translate(128 128) scale({LOGO_ENLARGE}) '
+               f'translate(-128 -{LOGO_CENTRE_Y:g})" fill="none" stroke="#4A8CC8" '
+               f'stroke-width="{LOGO_THIN_STROKE / LOGO_ENLARGE:.4f}"')
+
+
+def _logo_layers(text):
+    """(background-only svg, glyph-only svg) as bytes."""
+    import re
+    start = text.index('<g id="glyph"')
+    end = text.index('</g>', start) + len('</g>')
+    background = (text[:start] + text[end:]).encode('utf-8')
+    glyph, count = re.subn(r'<path\s+id="background".*?/>', '', text, flags=re.S)
+    if count != 1:
+        raise ValueError(f'logo.svg: expected one background path, found {count}')
+    return background, glyph.encode('utf-8')
+
+
+_logo_images = {}
+
+
+def _logo_image(physical):
+    """The engraved logo as a physical x physical QImage (cached: it is drawn on every paint)."""
+    image = _logo_images.get(physical)
+    if image is not None:
+        return image
+    from PySide6.QtCore import QByteArray, QRectF, Qt
+    from PySide6.QtGui import QColor, QImage, QPainter
+    from PySide6.QtSvg import QSvgRenderer
+    hi = physical * LOGO_SUPERSAMPLE
+
+    def render(svg, dy=0.0):
+        out = QImage(hi, hi, QImage.Format_ARGB32_Premultiplied)
+        out.fill(Qt.transparent)
+        painter = QPainter(out)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        QSvgRenderer(QByteArray(svg)).render(painter, QRectF(0, dy, hi, hi))
+        painter.end()
+        return out
+
+    def tint(mask, colour):
+        out = QImage(mask.size(), QImage.Format_ARGB32_Premultiplied)
+        out.fill(Qt.transparent)
+        painter = QPainter(out)
+        painter.drawImage(0, 0, mask)
+        painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+        painter.fillRect(out.rect(), QColor(colour))
+        painter.end()
+        return out
+
+    background, glyph = _logo_layers(_logo_enlarged(_logo_source()))
+    depth = max(1.0, LOGO_THIN_STROKE * hi / 256.0 / 2.0)    # half the stroke, at least 1 px
+    mask, shifted = render(glyph), render(glyph, depth)
+    wall = tint(mask, LOGO_SHADOW)
+    painter = QPainter(wall)
+    painter.setCompositionMode(QPainter.CompositionMode_DestinationOut)
+    painter.drawImage(0, 0, shifted)        # what is left of M is M and not S
+    painter.end()
+    out = render(background)
+    painter = QPainter(out)
+    painter.setRenderHint(QPainter.Antialiasing, True)
+    painter.drawImage(0, 0, tint(shifted, LOGO_HIGHLIGHT))
+    painter.drawImage(0, 0, tint(mask, LOGO_FLOOR))
+    painter.drawImage(0, 0, wall)
+    painter.end()
+    image = out.scaled(physical, physical, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+    _logo_images[physical] = image
+    return image
+
+
+def logo_pixmap(logical_px, dpr=None):
+    """The app logo, C2-high engraved, logical_px logical px square at device ratio dpr.
+
+    Rendered from the SVG at round(logical_px * dpr) physical pixels for that ratio, never
+    scaled from another one. Meant for 24 physical px and up, where the .ico is engraved too.
+    """
+    from PySide6.QtGui import QPixmap
+    if dpr is None:
+        dpr = _application_dpr()
+    try:
+        from PySide6.QtSvg import QSvgRenderer  # noqa: F401
+    except ImportError:
+        _warn_no_qtsvg()
+        return QPixmap()
+    pm = QPixmap.fromImage(_logo_image(max(1, round(logical_px * dpr))))
+    pm.setDevicePixelRatio(dpr)
+    return pm
+
+
 def _render(path, logical_px, color, dpr):
     """An SVG drawn at round(logical_px * dpr) physical pixels, optionally recoloured."""
     from PySide6.QtCore import Qt
