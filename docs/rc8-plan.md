@@ -93,4 +93,16 @@ the user.
    (狀態) stay. `.claude/rules/ui-design.md` already says this (updated with this item); tests
    that pin tab indices or the order follow, and the window's minimum width is re-checked.
 
-## Later (0.2.1): configuration import / export (see docs/rc7-plan.md)
+## Later (0.2.1)
+- Configuration import / export (see docs/rc7-plan.md).
+- The continuous-mode hitch and input overflows, fixed from item 7's measurements (0.2.1-rc.1).
+  One lead already: a debug trace on Linux caught `prompt_budget.load_tokenizer` on a worker
+  thread while the GUI thread had no heartbeat for 50 ms.
+- Windows CI time (rc.7 run: 22.3 min, one job). The f16 MSI (6.6 min) goes away by itself
+  from 0.2.1 (`F16_UNTIL`). Then measure the installed-MSI smoke steps (17, 19, 24, 27, 29:
+  ~1.7-1.9 min each, each a CPU transcription of the 11 s jfk.wav with a 0.9 GB model):
+  split model load from inference, keep one full transcription and give the others a short
+  clip if what they prove allows it. Not parallel jobs: Windows minutes bill double on this
+  private repo, the upgrade-chain installs must run in order, and artifacts would carry the
+  models. Estimate ~11-12 min after both, to be confirmed by the measurement.
+- The calendar heatmap (user idea, 2026-12-05).
