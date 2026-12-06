@@ -830,12 +830,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>其他</translation>
     </message>
     <message>
-        <source>Correction popup</source>
-        <translation>修正視窗</translation>
-    </message>
-    <message>
         <source>Updates</source>
         <translation>更新</translation>
+    </message>
+    <message>
+        <source>Correction and recordings</source>
+        <translation>修正與錄音</translation>
     </message>
 </context>
 <context>
@@ -913,6 +913,14 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>OpenCC conversion</source>
         <translation>OpenCC 繁簡轉換</translation>
+    </message>
+    <message>
+        <source>Keeping recordings</source>
+        <translation>錄音保存</translation>
+    </message>
+    <message>
+        <source>Feedback</source>
+        <translation>提示</translation>
     </message>
     <message>
         <source>Enter an address, e.g. https://api.openai.com/v1</source>

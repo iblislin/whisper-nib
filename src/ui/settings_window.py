@@ -156,7 +156,9 @@ def setting_text(path, text):
 
 
 def tab_title(category):
-    return translate('config:tabs', setting_label(category))
+    """The tab's title: the models' `TAB_TITLES` where a tab is not named after its key."""
+    return translate('config:tabs', config_models.TAB_TITLES.get(category)
+                     or setting_label(category))
 
 
 def reason_text(reason):
@@ -185,6 +187,31 @@ def option_help(path, meta, option):
     return translate(f'config:{path}', text) if text else ''
 
 
+def _arrange(entries, meta_of, names_of):
+    """`entries` in display order: the members of one section gathered at its first member,
+    then each `display_after` entry moved right behind its target. `names_of(entry)` are the
+    names a `display_after` may call the entry by."""
+    placed = []
+    for entry in entries:
+        section = meta_of(entry).get('section')
+        last = max((i for i, other in enumerate(placed)
+                    if section and meta_of(other).get('section') == section), default=None)
+        placed.insert(len(placed) if last is None else last + 1, entry)
+
+    for entry in list(placed):
+        target = meta_of(entry).get('display_after')
+        if not target or all(target not in names_of(other) for other in placed):
+            continue
+        placed.remove(entry)
+        placed.insert(next(i for i, other in enumerate(placed) if target in names_of(other)) + 1,
+                      entry)
+    return placed
+
+
+def _relative_name(sub_category, key):
+    return key if sub_category is None else f'{sub_category}.{key}'
+
+
 def ordered_settings(settings):
     """[(sub_category, key, meta)] in display order for one schema category.
 
@@ -197,25 +224,30 @@ def ordered_settings(settings):
             entries.append((None, name, node))
         else:
             entries += [(name, key, meta) for key, meta in node.items()]
+    return _arrange(entries, lambda entry: entry[2],
+                    lambda entry: (_relative_name(entry[0], entry[1]),))
 
-    placed = []
-    for entry in entries:
-        section = entry[2].get('section')
-        last = max((i for i, other in enumerate(placed)
-                    if section and other[2].get('section') == section), default=None)
-        placed.insert(len(placed) if last is None else last + 1, entry)
 
-    def name_of(entry):
-        return entry[1] if entry[0] is None else f'{entry[0]}.{entry[1]}'
+def tab_settings(schema, tab):
+    """[(category, sub_category, key, meta)] in display order for the tab of one category.
 
-    for entry in list(placed):
-        target = entry[2].get('display_after')
-        if not target or all(name_of(other) != target for other in placed):
-            continue
-        placed.remove(entry)
-        placed.insert(next(i for i, other in enumerate(placed) if name_of(other) == target) + 1,
-                      entry)
-    return placed
+    The tab's own settings in schema order, then the settings of other categories that declare
+    `tab` = this one (display placement only: they keep their own category's keys), arranged as
+    `ordered_settings` does; a `display_after` names its target relative to the target's
+    category ("sub.key") or by its full dotted path.
+    """
+    entries = []
+    for category, settings in schema.items():
+        for sub_category, key, meta in ordered_settings(settings):
+            if meta.get('tab', category) == tab:
+                entries.append((category, sub_category, key, meta))
+    entries.sort(key=lambda entry: entry[0] != tab)      # stable: the tab's own come first
+
+    def names_of(entry):
+        relative = _relative_name(entry[1], entry[2])
+        return (relative, f'{entry[0]}.{relative}')
+
+    return _arrange(entries, lambda entry: entry[3], names_of)
 
 
 def model_option_visible(sub_category, key, use_api, backend):
@@ -623,7 +655,7 @@ class SettingsWindow(Window):
         self.tabs = VerticalTabs()
         self.main_layout.addWidget(self.tabs, 1)
         base = max(1, self.fontInfo().pixelSize())
-        for category, entries in self.schema.items():
+        for category in self.schema:
             page = QScrollArea()
             page.setWidgetResizable(True)
             page.setFrameShape(QFrame.NoFrame)
@@ -635,27 +667,29 @@ class SettingsWindow(Window):
             self.tabs.addTab(page, tab_title(category), tab_icon(category, base))
             self.tab_categories.append(category)
             self.tab_pages[category] = page
-            self.fill_tab(category, entries, layout)
+            self.fill_tab(category, layout)
             layout.addItem(QSpacerItem(0, theme.px(theme.FIELD_MARGIN_EM * 2, base),
                                        QSizePolicy.Minimum, QSizePolicy.Expanding))
 
-    def fill_tab(self, category, entries, layout):
-        """The fields of one category, a dividing header before the first of each section."""
+    def fill_tab(self, tab, layout):
+        """The fields of one tab (its own category's settings, then those that declare `tab`
+        for it), a dividing header before the first of each section. A setting keeps the keys
+        of its own category whichever tab shows it."""
         current = None       # the section being built: only an entry with a section changes it
-        self.category_fields[category] = []
-        for sub_category, key, meta in ordered_settings(entries):
+        self.category_fields[tab] = []
+        for category, sub_category, key, meta in tab_settings(self.schema, tab):
             if widget_kind(meta) is None:
                 continue
             section = meta.get('section')
             if section and section != current:
                 header = DividingHeader(section_title(section))
-                header.setObjectName(f'{category}_{section}_header')
+                header.setObjectName(f'{tab}_{section}_header')
                 layout.addWidget(header)
                 self.sections.append((header, []))
                 current = section
             setting = Setting(self, category, sub_category, key, meta)
             self.settings[setting.path] = setting
-            self.category_fields[category].append(setting.field)
+            self.category_fields[tab].append(setting.field)
             layout.addWidget(setting.field)
             if section:
                 self.sections[-1][1].append(setting)

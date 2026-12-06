@@ -107,6 +107,8 @@ class K2TypesAndMetadata(unittest.TestCase):
         expected = {p: {k: e[k] for k in K2_KEYS if k in e} for p, e in reference.items()}
         for path, low in UNLIMITED_SINCE_RC3.items():
             expected[path]['min'] = low
+        # rc.6 item 12: save_recordings shows on the correction tab, right after the list length
+        expected['misc.save_recordings']['display_after'] = 'correction_popup.history_length'
         got = {p: {k: e[k] for k in K2_KEYS if k in e} for p, e in generated_entries().items()
                if p not in ADDED_SINCE_RC3}
         self.assertEqual(got, expected)

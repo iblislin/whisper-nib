@@ -51,7 +51,14 @@ def ui(**meta):
       unset_text     what a null path means when there is no default folder / file
       secret         password echo
       format         'url': validated as an http(s) URL
-      display_after  show this setting right after another of the same tab ("sub.key")
+      display_after  show this setting right after another of the same tab: "sub.key" within
+                     its own category, or the full dotted path ("category.sub.key") of one that
+                     belongs to another category
+      tab            the category (config key) of the settings-window tab this setting shows on
+                     when that is not its own (rc.6 items 12, 13): display placement only, the
+                     setting stays where it is in the configuration file and keeps its keys,
+                     migrations and apply level; it comes after the tab's own settings (or
+                     after its `display_after`), under its `section` header
       section        the settings window's `ui dividing header` this setting sits under: the
                      settings of one section are shown together (in the order they are
                      declared), the header once before the first of them. English source
@@ -171,6 +178,16 @@ USES_GPU = when(
 # Titles of the settings window's `ui dividing header` sections (`section` metadata).
 TEXT_ADJUSTMENTS = QT_TRANSLATE_NOOP('config_models', 'Text adjustments')
 OPENCC_SECTION = QT_TRANSLATE_NOOP('config_models', 'OpenCC conversion')
+KEEPING_RECORDINGS = QT_TRANSLATE_NOOP('config_models', 'Keeping recordings')    # rc.6 item 12
+FEEDBACK = QT_TRANSLATE_NOOP('config_models', 'Feedback')                          # rc.6 item 13
+
+# The settings window's tab titles where a tab is not named after its category (the title the
+# window makes from the key is 'Correction popup' for `correction_popup`); English source text
+# marked for lupdate in the context 'config:tabs'. rc.6 item 12: the tab also holds the
+# recordings' settings.
+TAB_TITLES = {
+    'correction_popup': QT_TRANSLATE_NOOP('config:tabs', 'Correction and recordings'),
+}
 
 
 def url_error(text):
@@ -1076,7 +1093,8 @@ class Misc(Section):
         description='Write what the program does and every transcription to its console output.')
     status_indicator: bool = Field(
         True, title='Show status window',
-        json_schema_extra=ui(apply='live'),
+        json_schema_extra=ui(apply='live', tab='recording_options', section=FEEDBACK,
+                             display_after='misc.noise_on_completion'),
         description=(
             'Show a small floating label at the top centre of the screen: Recording while you '
             'speak, Transcribing while the text is being made, Error when it failed. Mouse and '
@@ -1084,11 +1102,13 @@ class Misc(Section):
             'same states either way.'))
     noise_on_completion: bool = Field(
         False, title='Noise on completion',
-        json_schema_extra=ui(apply='live'),
+        json_schema_extra=ui(apply='live', tab='recording_options', section=FEEDBACK),
         description='Play a short beep once the text has been typed.')
     save_recordings: int = Field(
         0, ge=-1, le=2147483647, title='Save recordings',
-        json_schema_extra=ui(apply='live', step=1, unlimited=-1,
+        json_schema_extra=ui(apply='live', step=1, unlimited=-1, tab='correction_popup',
+                             section=KEEPING_RECORDINGS,
+                             display_after='correction_popup.history_length',
                              unlimited_text=QT_TRANSLATE_NOOP(
                                  'config:misc.save_recordings', 'Keep all')),
         description=(
@@ -1099,7 +1119,8 @@ class Misc(Section):
             'of audio.'))
     recordings_dir: Optional[str] = Field(
         None, title='Recordings folder', json_schema_extra=ui(apply='restart',
-            path='directory', env='WHISPER_RECORDINGS_DIR', default_from='recordings_dir'),
+            path='directory', env='WHISPER_RECORDINGS_DIR', default_from='recordings_dir',
+            tab='correction_popup', section=KEEPING_RECORDINGS),
         description=(
             'Where saved recordings, index.tsv and the correction files go. Empty: the '
             'default folder shown. Recordings already saved stay in the old folder; move them '

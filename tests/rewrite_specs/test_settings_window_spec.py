@@ -1120,13 +1120,16 @@ class Structure(Case):
         w = self.make(WIN)
         for category in w.tab_categories:
             layout = w.tab_pages[category].widget().layout()
-            fields = {s.field: path for path, s in w.settings.items() if s.category == category}
+            # rc.6 items 12, 13: a setting that declares `tab` is laid out on that tab
+            fields = {s.field: path for path, s in w.settings.items()
+                      if s.meta.get('tab', s.category) == category}
             seen = []
             for i in range(layout.count()):
                 item = layout.itemAt(i)
                 if item.widget() in fields:
                     seen.append(fields[item.widget()])
-            expected = [p for p, s in w.settings.items() if s.category == category]
+            expected = [p for p, s in w.settings.items()
+                        if s.meta.get('tab', s.category) == category]
             self.assertEqual([p for p in seen if p in expected],
                              [p for p in expected if p in seen], category)
             self.assertEqual(set(seen), set(expected), category)
@@ -1134,33 +1137,44 @@ class Structure(Case):
             self.assertIsInstance(layout, QVBoxLayout, category)
 
     def test_settings_are_in_display_order_per_category(self):
+        # per TAB since rc.6 items 12, 13: the category's own settings in ordered_settings
+        # order, then those of other categories that declare ui(tab=...) for it
         w = self.make()
-        for category, settings in self.cm.schema.items():
-            want = ['.'.join(p for p in (category, sub, key) if p)
-                    for sub, key, meta in sw.ordered_settings(settings)
+        for category in self.cm.schema:
+            want = ['.'.join(p for p in (c, sub, key) if p)
+                    for c, sub, key, meta in sw.tab_settings(self.cm.schema, category)
                     if meta.get('in_window') is not False]
-            got = [p for p, s in w.settings.items() if s.category == category]
-            self.assertEqual(got, want, category)
+            got = [p for p, s in w.settings.items() if s.meta.get('tab', s.category) == category]
+            self.assertEqual(sorted(got), sorted(want), category)
+            own = [p for p in want if p.split('.')[0] == category]
+            self.assertEqual([p for p in got if p in own], own, category)
 
     def test_sections_get_a_dividing_header_before_their_first_setting(self):
         w = self.make(WIN)
-        self.assertEqual([h.text() for h, _ in w.sections], ['Text adjustments', 'OpenCC conversion'])
+        # rc.6 items 12, 13 added two sections to other tabs: 'Feedback' (the recording tab,
+        # built before post processing) and 'Keeping recordings' (the correction tab, after)
+        self.assertEqual([h.text() for h, _ in w.sections],
+                         ['Feedback', 'Text adjustments', 'OpenCC conversion', 'Keeping recordings'])
+        tabs = {'Feedback': 'recording_options', 'Keeping recordings': 'correction_popup',
+                'Text adjustments': 'post_processing', 'OpenCC conversion': 'post_processing'}
         for header, members in w.sections:
             self.assertIsInstance(header, DividingHeader)
             self.assertTrue(members)
-            layout = w.tab_pages['post_processing'].widget().layout()
+            tab = tabs[header.text()]
+            layout = w.tab_pages[tab].widget().layout()
             index = layout.indexOf(header)
             self.assertGreaterEqual(index, 0)
             self.assertIs(layout.itemAt(index + 1).widget(), members[0].field)
-            self.assertEqual(header.objectName(), f'post_processing_{header.text()}_header')
-        self.assertEqual([s.path for s in w.sections[1][1]],
+            self.assertEqual(header.objectName(), f'{tab}_{header.text()}_header')
+        self.assertEqual([s.path for s in w.sections[2][1]],
                          ['post_processing.opencc_keep', 'post_processing.opencc_config'])
 
     def test_a_section_title_is_translated_in_the_models_context(self):
         use_language('zh_TW')
         self.addCleanup(back_to_source)
         w = self.make(WIN)
-        self.assertEqual([h.text() for h, _ in w.sections], ['文字調整', 'OpenCC 繁簡轉換'])
+        self.assertEqual([h.text() for h, _ in w.sections],
+                         ['提示', '文字調整', 'OpenCC 繁簡轉換', '錄音保存'])
 
     def test_a_section_header_is_placed_once_even_for_a_setting_in_between(self):
         entries = {'a': {**KINDS['flag'], 'section': 'Group', 'title': 'A'},

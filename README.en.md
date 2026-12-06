@@ -53,7 +53,7 @@ The program listens for the recording hotkey from the moment it starts; there is
 |---|---|
 | Status | the key being listened to, recognition and model, the compute device (GPU or processor), how much memory this program uses (including whisper-server), GPU memory (dedicated and shared listed apart), how long the last transcription took; refreshed every 2 seconds while the page is shown |
 | Correction | the recent dictations and the place to fix them, see [the correction page](#the-correction-page-and-the-winq-popup) |
-| Model, Recording, Post processing, Misc, Correction popup, Updates | the settings tabs under the "Settings" heading: recognition model and custom vocabulary, recording, text post processing, miscellaneous (interface language, status window, recordings kept, folders), the popup's hotkey, updates |
+| Model, Recording, Post processing, Misc, Correction and recordings, Updates | the settings tabs under the "Settings" heading: recognition model and custom vocabulary, recording (with the completion sound and the status window), text post processing, miscellaneous (interface language, folders), the popup's hotkey and the recordings kept (how many, which folder), updates |
 | About | version, commit, build date, licences and third-party licences |
 | Diagnostics | where each setting got its value (default, config file or environment variable), paths, the runtime; copy the diagnostics, open the log folder |
 
@@ -79,7 +79,7 @@ The Recording page sets the hotkey and the mode.
 
 "Silence duration" sets how long a pause is (only for Continuous and Auto stop); recordings shorter than "Min duration" are thrown away, so an accidental tap types nothing; in Continuous mode "Use previous segment as context" hands the previous text to the model as a hint, so segmented recording reads closer to one whole take (on by default: wording is usually more consistent, but an error can be carried forward; turn it off if that happens).
 
-With "Show status window" (Misc page) on, a small label at the top centre of the screen shows Recording, Transcribing or Error; it never takes the focus, and mouse and keyboard pass through it.
+With "Show status window" (Recording page, under "Feedback") on, a small label at the top centre of the screen shows Recording, Transcribing or Error; it never takes the focus, and mouse and keyboard pass through it.
 
 ## Local model and API mode
 
@@ -107,13 +107,13 @@ Every time you fix a mis-recognised word by hand you produce an (audio, right te
 
 - The **Correction** page of the main window and the floating popup opened by **Win+Q** (or the tray's "Correct recent dictation…", or the page's "Open as a floating window") are one view: the recent dictations, what you last submitted, an editable text box, the recording's waveform (play and scrub it) and the shortcut table. They stay in sync: a label or a half-typed edit made in one shows in the other at once.
 - In the text box, **Enter** pastes the corrected text (the popup pastes it into the window you were dictating into, replacing the last paste); **Shift+Enter** confirms and replaces the last paste, and counts as a verified label even if you changed nothing; **Alt+Up/Down** selects the previous or next entry; **Esc** closes the popup. The page version only records the label and pastes nothing.
-- How many recent dictations the list shows is "Entries in the list" on the Correction popup page (default 100, 10 to 1000). It is separate from "Save recordings": an entry older than the saved recordings is still listed, with its text only and no audio.
+- How many recent dictations the list shows is "Entries in the list" on the Correction and recordings page (default 100, 10 to 1000). It is separate from "Save recordings": an entry older than the saved recordings is still listed, with its text only and no audio.
 - The segments of one continuous-mode session are grouped in the list: a thin blue line on their left and, above the top one, a small header "Continuous HH:MM · N segments" (HH:MM is the session's start). A single take is unmarked. The header cannot be selected; the arrow keys and Alt+Up/Down move one entry at a time as before. When you label, each segment answers only for its own audio: a word cut at a boundary is fixed in each of the two segments separately.
 - Corrections and confirmations are written to the recordings folder (next section) and stay on this computer; Enter on unchanged text is only weak evidence and is stored apart.
 
 ![The Correction page](docs/images/en-correction.png)
 
-**Win+Q and Windows Search**: Windows reserves Win+Q for Search, so on most computers registering it fails at first and the program falls back to **Ctrl+Alt+Q**, telling you which one is in use. To use Win+Q, open Settings, Correction popup, and press "Make Win+Q available…". It adds `Q` to `DisabledHotkeys` under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` (existing letters are kept; no administrator rights) and then reloads Explorer, the Windows desktop and taskbar. **This is not a reboot**: the taskbar and desktop icons vanish for a second or two and only open Explorer folder windows are closed; other programs are unaffected. Afterwards use Win+S for Windows Search. "Restore" in the same place gives Win+Q back to Windows. Uninstalling the program leaves this registry value alone.
+**Win+Q and Windows Search**: Windows reserves Win+Q for Search, so on most computers registering it fails at first and the program falls back to **Ctrl+Alt+Q**, telling you which one is in use. To use Win+Q, open Settings, Correction and recordings, and press "Make Win+Q available…". It adds `Q` to `DisabledHotkeys` under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` (existing letters are kept; no administrator rights) and then reloads Explorer, the Windows desktop and taskbar. **This is not a reboot**: the taskbar and desktop icons vanish for a second or two and only open Explorer folder windows are closed; other programs are unaffected. Afterwards use Win+S for Windows Search. "Restore" in the same place gives Win+Q back to Windows. Uninstalling the program leaves this registry value alone.
 
 ## Updates
 
@@ -131,12 +131,12 @@ All user data is in `%APPDATA%\WhisperWriter` and is **never uploaded**:
 | Location | What it holds |
 |---|---|
 | `config.yaml` | your settings; Notepad works too (save as UTF-8), then restart |
-| `recordings\` | the latest recordings (WAV, about 0.4 MB each) and their list, which the correction feature needs; the Windows installer keeps the latest 500. "Save recordings" on the Misc page changes that; 0 keeps none (the Correction page is then empty) and "Unlimited" keeps all (about 32 KB per second of audio). Recordings you labelled are also protected in `recordings\labeled\`, out of the count's reach. Each segment of a continuous-mode session is also noted in `sessions.tsv` (which session, which segment, the context sent to the model); the list uses it to group the segments of one session |
+| `recordings\` | the latest recordings (WAV, about 0.4 MB each) and their list, which the correction feature needs; the Windows installer keeps the latest 500. "Save recordings" on the Correction and recordings page changes that; 0 keeps none (the Correction page is then empty) and "Unlimited" keeps all (about 32 KB per second of audio). Recordings you labelled are also protected in `recordings\labeled\`, out of the count's reach. Each segment of a continuous-mode session is also noted in `sessions.tsv` (which session, which segment, the context sent to the model); the list uses it to group the segments of one session |
 | `whisperwriter.log` | the program's log, **including the transcribed text** |
 | `logs\whisper-server.log` | the recogniser's log: which graphics card, the settings, the character count and time of each transcription, **no transcribed text**; rotated at about 2 MB, three files kept |
 | `logs\updater.log`, `logs\msiexec-update.log` | the update's steps and the Windows Installer's detailed log |
 
-The Misc page can move the recordings and log folders (restart needed; saved recordings are not moved for you). "Open log folder" in the tray opens `logs`.
+The Correction and recordings page ("Recordings folder") and the Misc page ("Log folder") can move the recordings and log folders (restart needed; saved recordings are not moved for you). "Open log folder" in the tray opens `logs`.
 
 ## Troubleshooting
 

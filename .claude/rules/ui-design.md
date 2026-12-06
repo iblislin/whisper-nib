@@ -104,6 +104,14 @@ Order is declaration order in the model (plus `display_after`); the window never
 A setting whose options need explaining gives `option_help`: one line under the control saying
 what the selected option does, updated as the choice changes.
 
+**Where a setting is shown is not where it is stored** (rc.6 items 12, 13): a model field may give
+`ui(tab='<category>')` to appear on another tab, after that tab's own settings (or after its
+`display_after`, a full dotted path when the target is in another category) and under its own
+`section` header. It is display placement only: the configuration keys, migrations, apply level and
+the conformance test are the setting's own. Counters, notes and companion widgets of a field
+(`Field.add_note`, `Field.add_companion`; a token counter, an Unlimited toggle `ui(unlimited=-1)`)
+are likewise generic, driven by metadata, never by the setting's name.
+
 ## Form layout (decided 2026-12-05)
 
 - **Stacked, as Semantic UI forms do by default**: the field label (bold) sits ABOVE its input;
