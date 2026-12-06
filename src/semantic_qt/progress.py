@@ -2,12 +2,14 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 `ui primary progress` (Fomantic 2.9.4 progress.css): a rounded rgba(0,0,0,.1) track 1.75em
-tall, a PRIMARY bar at least 2.5em wide once it has started, the percentage inside the bar at
-its right end, a bold centred label below; while running the `active` sheen (a white overlay
-that grows from the left as it fades, 2 s, repeating); `success` turns the bar #21BA45,
-`error` #DB2828 with the reason as the label.
+tall, a PRIMARY bar at least 2.5em wide once it has started, and below the track the bold label
+(`.ui.progress > .label`, progress.css:95-108, 2.9.4) centred on the WHOLE track, 0.2em under
+it. The label carries the percentage, then the caller's text (「25% · 已下載 5.0 / 20.0 MB」); no
+text is drawn inside the bar (issue #10, user decision 2026-12-06). While running the `active`
+sheen (a white overlay that grows from the left as it fades, 2 s, repeating); `success` turns
+the bar #21BA45, `error` #DB2828 with the reason in the label.
 
-Painted, because a stylesheet cannot draw the sheen or place text inside the bar.
+Painted, because a stylesheet cannot draw the sheen.
 """
 from PySide6.QtCore import QCoreApplication, QEasingCurve, QRect, QRectF, QSize, Qt, QVariantAnimation
 from PySide6.QtGui import QFontMetrics, QPainter, QPainterPath
@@ -84,6 +86,10 @@ class Progress(QWidget):
     def label_text(self):
         return self._label
 
+    def display_text(self):
+        """The `.label` below the track: the percentage, then the caller's text if any."""
+        return f'{self.percent_text()} · {self._label}' if self._label else self.percent_text()
+
     def state(self):
         return self._state
 
@@ -142,6 +148,14 @@ class Progress(QWidget):
         minimum = tokens.px(tokens.PROGRESS_BAR_MIN_WIDTH_EM, self._base())
         return min(self.width(), max(minimum, round(self.width() * self._percent / 100)))
 
+    def label_rect(self):
+        """Where the `.label` text is drawn: centred on the whole track (label.css:95-108
+        `width: 100%; text-align: center`), `margin-top: .2em` under the track's bottom edge."""
+        metrics = QFontMetrics(self._label_font())
+        width = metrics.horizontalAdvance(self.display_text())
+        top = self.bar_rect().bottom() + 1 + tokens.px(tokens.PROGRESS_LABEL_GAP_EM, self._base())
+        return QRect((self.width() - width) // 2, top, width, metrics.height())
+
     def sizeHint(self):
         base = self._base()
         bar = tokens.px(tokens.PROGRESS_BAR_HEIGHT_EM, base)
@@ -178,17 +192,6 @@ class Progress(QWidget):
                 painter.drawRoundedRect(QRectF(bar.left(), bar.top(), bar.width() * t, bar.height()),
                                         radius, radius)
                 painter.restore()
-            percent_font = self.font()
-            percent_font.setBold(True)
-            percent_font.setPixelSize(max(1, round(base * tokens.PROGRESS_PERCENT_FONT_EM)))
-            painter.setFont(percent_font)
-            painter.setPen(qcolor(tokens.PROGRESS_PERCENT_TEXT))
-            right = tokens.px(tokens.PROGRESS_PERCENT_RIGHT_EM, base)
-            painter.drawText(bar.adjusted(0, 0, -right, 0), Qt.AlignRight | Qt.AlignVCenter,
-                             self.percent_text())
-        if self._label:
-            painter.setFont(self._label_font())
-            painter.setPen(self.label_color())
-            top = track.bottom() + tokens.px(tokens.PROGRESS_LABEL_GAP_EM, base)
-            painter.drawText(QRectF(0, top, self.width(), self.height() - top),
-                             Qt.AlignHCenter | Qt.AlignTop, self._label)
+        painter.setFont(self._label_font())
+        painter.setPen(self.label_color())
+        painter.drawText(self.label_rect(), Qt.AlignHCenter | Qt.AlignTop, self.display_text())

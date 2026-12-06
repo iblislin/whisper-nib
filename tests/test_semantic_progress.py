@@ -1,9 +1,9 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The progress component (Fomantic `ui progress`): rounded track, PRIMARY bar, the percentage
-inside the bar, 「已下載 X / Y MB」 below, the `active` sheen while running, green on success,
-red with the reason on error.
+The progress component (Fomantic `ui progress`): rounded track, PRIMARY bar, the percentage and
+「已下載 X / Y MB」 as the `.ui.progress > .label` below the track (centred on the whole track,
+issue #10), the `active` sheen while running, green on success, red with the reason on error.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_semantic_progress
 """
@@ -18,7 +18,7 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtGui import QColor  # noqa: E402
+from PySide6.QtGui import QColor, QFontMetrics  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
@@ -113,6 +113,82 @@ class Look(Base):
         self.assertEqual(p.label_text(), '連線中斷：timeout')
         self.assertEqual(p.label_color().name().upper(), tokens.PROGRESS_ERROR_TEXT.upper())
         self.assertTrue(close(self.bar_pixel(p), QColor(tokens.PROGRESS_ERROR)))
+
+
+class Label(Base):
+    """Issue #10: the number is the `.ui.progress > .label` below the track, not text in the bar."""
+    SCALES = (1.0, 1.5, 2.0)
+
+    def scaled(self, scale, percent, **kw):
+        p = self.progress(animated=False, **kw)
+        font = p.font()
+        font.setPixelSize(round(17 * scale))
+        p.setFont(font)
+        p.setFixedHeight(p.sizeHint().height())
+        p.resize(400, p.height())
+        p.set_percent(percent)
+        return p
+
+    def test_label_text_carries_the_number(self):
+        p = self.progress()
+        p.set_percent(7)
+        self.assertEqual(p.display_text(), '7%')
+        p.set_bytes(5 * MB, 20 * MB)
+        self.assertEqual(p.display_text(), '25% · 已下載 5.0 / 20.0 MB')
+        p.set_error('連線中斷')
+        self.assertEqual(p.display_text(), '25% · 連線中斷')
+
+    def test_label_is_centred_on_the_track(self):
+        for scale in self.SCALES:
+            for percent in (7, 50, 100):
+                with self.subTest(scale=scale, percent=percent):
+                    p = self.scaled(scale, percent)
+                    self.assertLessEqual(abs(p.label_rect().center().x() - p.bar_rect().center().x()), 1)
+
+    def test_label_sits_the_cited_margin_below_the_track(self):
+        for scale in self.SCALES:
+            with self.subTest(scale=scale):
+                p = self.scaled(scale, 50)
+                base = p.fontInfo().pixelSize()
+                gap = tokens.px(tokens.PROGRESS_LABEL_GAP_EM, base)
+                self.assertEqual(p.label_rect().top() - p.bar_rect().bottom() - 1, gap)
+                self.assertLessEqual(p.label_rect().bottom(), p.height())
+
+    def test_size_hint_grows_by_the_label_height(self):
+        for scale in self.SCALES:
+            with self.subTest(scale=scale):
+                p = self.scaled(scale, 50)
+                base = p.fontInfo().pixelSize()
+                label = QFontMetrics(p._label_font()).height()
+                self.assertEqual(p.sizeHint().height(),
+                                 p.bar_rect().height() + tokens.px(tokens.PROGRESS_LABEL_GAP_EM, base) + label)
+
+    def test_painted_text_is_centred_on_the_track(self):
+        for scale in self.SCALES:
+            with self.subTest(scale=scale):
+                p = self.scaled(scale, 50)
+                p.show()
+                APP.processEvents()
+                image = p.grab().toImage()
+                bottom = p.bar_rect().bottom() + 1
+                xs = [x for x in range(image.width()) for y in range(bottom, image.height())
+                      if image.pixelColor(x, y).alpha() and image.pixelColor(x, y).lightness() < 160]
+                self.assertTrue(xs, 'no label ink below the track')
+                self.assertLessEqual(abs((min(xs) + max(xs)) / 2 - p.bar_rect().center().x()), 2)
+
+    def test_no_text_inside_the_bar(self):
+        for scale in self.SCALES:
+            for percent in (7, 50, 100):
+                with self.subTest(scale=scale, percent=percent):
+                    p = self.scaled(scale, percent)
+                    p.show()
+                    APP.processEvents()
+                    image = p.grab().toImage()
+                    rect = p.bar_rect()
+                    y = rect.center().y()
+                    expected = QColor(tokens.PROGRESS_BAR)
+                    for x in range(rect.left() + 4, p.filled_width() - 4):
+                        self.assertTrue(close(image.pixelColor(x, y), expected, 2), (x, y))
 
 
 class Sheen(Base):
