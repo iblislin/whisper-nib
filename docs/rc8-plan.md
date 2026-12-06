@@ -71,7 +71,10 @@ the user.
      recording itself and stops at the end of the file. Lets the stall and the overflows be
      reproduced remotely with recorded audio, no microphone and no virtual audio driver.
    - Acceptance: with both flags on Windows B, continuous mode over a recorded file shows where
-     each GUI gap > 100 ms and each overflow comes from; the fix that follows is decided from
-     that evidence (a new item).
+     each GUI gap > 100 ms and each overflow comes from.
+   - **The fix itself is NOT in 0.2.0** (user, 2026-12-06): rc.8 ships the instrumentation
+     (and item 2's converter cache, which removes the cold 260/190 ms hits); the measured cause
+     of the remaining continuous-mode hitch and overflows is fixed in **0.2.1-rc.1**. If rc.8
+     tests clean otherwise, the user tags 0.2.0 from it.
 
 ## Later (0.2.1): configuration import / export (see docs/rc7-plan.md)
