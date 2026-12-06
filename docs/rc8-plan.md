@@ -108,10 +108,21 @@ the user.
 - The calendar heatmap (user idea, 2026-12-05).
 - Progress bar width animates (user, 2026-12-06, seen in the rc.8 update download): Fomantic's
   `progress.css` has `.ui.progress .bar { transition: width 0.1s ease, background-color 0.1s
-  ease }`; `src/semantic_qt/progress.py` only animates the active sheen and sets the width
-  directly, so it jumps 10 % → 20 %. Animate the width (and the colour) with that 100 ms ease,
-  duration taken from the CSS rule per `.claude/rules/ui-design.md`; a test pins it.
-  (fomantic-qt's `Progress.set_percent` already does this and is harness-checked.)
+  ease }`; `src/semantic_qt/progress.py` sets the width directly, so it jumps 10 % → 20 %.
+  NOT fixed in semantic_qt (user, 2026-12-06): fomantic-qt's `Progress.set_percent` already
+  animates it (harness tier 3); it arrives when WhisperWriter adopts the library.
+- Progress number centred (user, 2026-12-06): today right-aligned inside the filled bar, as
+  Fomantic's default. Fomantic offers `.ui.progress .bar .centered.progress` (centred within the
+  FILLED bar — may not fit at low percentages) and the `.ui.progress > .label` below the track
+  (centred on the whole track). fomantic-qt does not implement `centered` yet: add it there.
+  Which one WhisperWriter uses: the user's choice (asked 2026-12-06).
+- Update check TLS (found 2026-12-06 on Windows B right after the rc.8 update):
+  `SSLCertVerificationError: unable to get issuer certificate` once; rc.7 and rc.8 have the same
+  TLS code, and a probe minutes later verified all three GitHub hosts (Sectigo chain). Likely
+  cause, not proven: OpenSSL in the frozen app reads the Windows root store but, unlike
+  Schannel, never triggers Windows' on-demand root download, so a not-yet-fetched root fails.
+  Use `truststore` (MIT; the OS verifier, as pip does) for the updater's and the model
+  download's HTTPS, with a test.
 - Tray menu polish (user, 2026-12-06): (a) each item's icon sits flush against the menu's left
   edge; give it left padding so the item reads symmetric, taking the value from Fomantic's
   `.ui.dropdown .menu > .item` padding (the icon starts where the item's text would start in a
