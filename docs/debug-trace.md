@@ -1,0 +1,98 @@
+<!-- Copyright 2026 Iblis Lin <iblis@apache.org> -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
+# 除錯追蹤與錄音重播（`--debug-trace`、`--replay`）
+
+0.2.0-rc.8 起的除錯工具，用來找出連續模式的畫面卡頓（GUI 停頓）和「input overflow」是從哪裡來的（`docs/rc8-plan.md` 第 7 項）。
+
+**預設全部關閉**：沒有設定、沒有介面，沒給旗標時程式的行為與記錄檔格式跟以前完全一樣。要開，只能用命令列旗標，或環境變數 `WHISPERWRITER_DEBUG_TRACE=1`。
+
+| 旗標 | 作用 |
+|---|---|
+| `--debug-trace` | 開啟追蹤：記錄檔每行加時間、每次聽寫一行 `timing:`、GUI 停頓偵測 |
+| `--debug-stall-ms N` | 停頓超過 N 毫秒就傾印所有執行緒的堆疊（預設 200） |
+| `--replay <wav>` | 用錄好的 WAV 取代麥克風，走真正的錄音流程；**單獨使用就會一併開啟追蹤** |
+| `--replay-ring-ms N` | 重播時模擬的裝置緩衝區長度（預設 100），callback 晚於這個時間就會掉資料並標記 overflow |
+| `--replay-exit` | 重播結束、最後一段轉寫完成後自動結束程式 |
+
+## 追蹤寫到哪裡
+
+| 檔案（安裝版） | 內容 |
+|---|---|
+| `%APPDATA%\WhisperWriter\whisperwriter.log` | 開啟追蹤後每一行前面都有 `YYYY-MM-DD HH:MM:SS,mmm` 時間（和 `audio-input.log` 同格式）；每次聽寫一行 `timing:`；重播時另有 `replay:` 行 |
+| `%APPDATA%\WhisperWriter\logs\stall-traces.log` | GUI 執行緒每次超過 100 ms 沒有回應的記錄（起點與長度），以及停頓超過門檻時所有執行緒的 Python 堆疊 |
+| `%APPDATA%\WhisperWriter\logs\audio-input.log` | 原本就有：每一次 input overflow（重播時也一樣會記） |
+
+（若在「設定」改過「記錄資料夾」，`logs\` 那兩個檔在你指定的資料夾。）
+
+`timing:` 行只有毫秒數，**不含任何轉寫文字**。但注意：`print_to_terminal` 開著時，`whisperwriter.log` 本來就會有轉寫文字（見 `docs/windows-msi.md`），要分享這個檔之前先確認。
+
+### `timing:` 每個欄位
+
+`timing: segment=… audio_ms=… save_ms=… request_ms=… server_ms=… engine_ms=… opencc_ms=… opencc_convert_ms=… opencc_build_ms=… replacements_ms=… exclamation_ms=… collapse_ms=… spacing_ms=… postprocess_ms=… transcribe_ms=… paste_ms=… chime_ms=… typing=…`
+
+- `segment`：連續模式的第幾段，其他模式是 `-`。`audio_ms`：這段音訊的長度。
+- `save_ms`：存錄音檔。`request_ms`：whisper.cpp 的 WAV 編碼、請求欄位、multipart 本體；`server_ms`：HTTP 往返（送出、server 推論、回覆）；`engine_ms`：引擎整體（API 與 faster-whisper 只有這一項）。
+- `opencc_ms`：OpenCC 步驟（含保留詞處理）；`opencc_convert_ms`：其中實際做轉換的時間（含保留詞的簡體形式）；`opencc_build_ms`：取得轉換器的時間（第一次建立時才會大）。`replacements_ms`、`exclamation_ms`、`collapse_ms`、`spacing_ms`：其他文字步驟；`postprocess_ms`：整段後處理。
+- `transcribe_ms`：`transcribe()` 整體（工作執行緒）。`paste_ms`：打字／貼上（打字執行緒）；`chime_ms`：完成提示音的呼叫（GUI 執行緒）。
+- `typing`：`real`，重播時是 `suppressed`。
+- 沒有執行的步驟是 `-`。
+
+### 讀 `stall-traces.log`
+
+- `GUI gap: start=… length_ms=…`：GUI 執行緒兩次心跳（約每 16 ms 一次）之間隔了超過 100 ms；`start` 是上一次心跳的時間。
+- 停頓超過門檻（預設 200 ms）時，faulthandler 的 C 層看門狗會在**停頓還在進行時**寫下 `Timeout (0:00:00.200000)!` 和每個執行緒的堆疊（`Thread 0x… (most recent call first)`）；同一次停頓的 `GUI gap:` 行在它**後面**（要等 GUI 恢復才寫得出來）。對照堆疊就能看出誰握著 GIL：GUI 執行緒停在哪個函式，其他執行緒（轉寫、OpenCC、存檔、錄音 callback）正在做什麼。
+- 100–200 ms 的停頓只有 `GUI gap:` 行，沒有堆疊；要抓這一段就加 `--debug-stall-ms 100`。
+
+## 在 Windows 上跑
+
+先從系統匣選單「結束」離開正在跑的 WhisperWriter（兩個執行個體會搶快捷鍵與本機 socket）。安裝版的執行檔是 `%LOCALAPPDATA%\Programs\WhisperWriter-zhTW\WhisperWriter.exe`，它是視窗程式，從命令列啟動後不會等它結束。
+
+### 只開追蹤（正常使用，找真正聽寫時的卡頓）
+
+PowerShell：
+
+```powershell
+Start-Process "$env:LOCALAPPDATA\Programs\WhisperWriter-zhTW\WhisperWriter.exe" -ArgumentList '--debug-trace'
+```
+
+照平常的方式用連續模式聽寫一陣子（要重現卡頓和 overflow，講幾段話、中間停頓），然後從系統匣「結束」，把上面三個檔案拿回來。想讓停頓更靈敏：`-ArgumentList '--debug-trace','--debug-stall-ms','100'`。
+
+不想每次打旗標時，可以在這個使用者設定環境變數（只影響之後新開的程式，看完記得移除）：
+
+```powershell
+setx WHISPERWRITER_DEBUG_TRACE 1
+# 看完後：
+reg delete HKCU\Environment /v WHISPERWRITER_DEBUG_TRACE /f
+```
+
+### 用錄好的檔案重播（不需要麥克風與虛擬音效裝置）
+
+準備一個含幾段語音、段與段之間有停頓的 WAV（16 kHz 單聲道最理想；其他取樣率與聲道會自動轉換，只取第一個聲道），例如 `C:\Temp\sample.wav`：
+
+```powershell
+Start-Process -Wait "$env:LOCALAPPDATA\Programs\WhisperWriter-zhTW\WhisperWriter.exe" -ArgumentList '--replay','C:\Temp\sample.wav','--replay-exit'
+```
+
+- 程式啟動後約 1 秒開始錄音；錄音流程、語音偵測與分段就是設定裡 `recording_mode` 選的那一種（要重現連續模式的問題，先把錄音模式設成「連續」）。WAV 播完就結束錄音，等最後一段轉寫完後（加了 `--replay-exit`）程式自己離開；沒加 `--replay-exit` 則留在系統匣，自己結束。
+- 音訊以真實時間、每 30 ms 一塊從獨立執行緒送進 callback，並模擬 PortAudio 的裝置緩衝區：callback 晚於 `--replay-ring-ms`（預設 100）就丟掉舊的區塊並在下一塊標 `input_overflow`，和 `tools/stall_probe.py` 是同一個模型。要看更敏感或更寬鬆的情況：`'--replay-ring-ms','50'`。
+- **重播不會打字也不會貼上**：每個結果只記成 `replay: result N not typed (M characters)`，所以不會打進你正在用的視窗；活化快捷鍵在重播期間關閉。
+- 重播不會寫進你自己的錄音資料夾：重播產生的錄音存到記錄資料夾下的 `replay-recordings\`。
+- 結束時印出一行 `replay: finished; …`：已送出的區塊數、被緩衝區丟掉的數量、送出的 overflow 旗標數與錄音程式實際數到的數量。
+
+驗收方式：同時開兩個旗標，連續模式播一個錄好的檔案，`stall-traces.log` 的每一筆 GUI 停頓和 `audio-input.log` 的每一次 overflow 都能對到當時各執行緒在做什麼。
+
+## 在 Linux／從原始碼跑
+
+```sh
+~/venv/whisper-writer/bin/python src/main.py --replay path/to/speech.wav --replay-exit
+```
+
+預設的記錄資料夾在 `~/.config/WhisperWriter/logs`（`misc.log_dir` 可改）；開發環境沒有重新導向的 `whisperwriter.log`，`timing:` 與 `replay:` 行直接印在終端機上。沒有麥克風的情境下 `tools/stall_probe.py` 仍可用，它與 `--replay` 共用 `src/replay_input.py` 的送音訊模型。
+
+## 實作位置
+
+- `src/debug_trace.py`：旗標解析、時間戳、`timing:`、停頓偵測、重播控制。`main.py` 只呼叫 `install_log_stamps()` 與 `attach()` 兩個入口；沒有旗標時兩者都立即返回。
+- `src/replay_input.py`：`sounddevice.InputStream` 的替身（真實時間、30 ms 區塊、裝置緩衝區模型）與 WAV 讀取。
+- 計時是在旗標開啟時才把應用程式自己的函式包起來量（`install_timing`），沒開旗標時執行的程式碼與以前完全相同。
+- 測試：`tests/test_debug_trace.py`。
