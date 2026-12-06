@@ -50,5 +50,28 @@ the user.
    leaves no key the current models do not know. Pin it: that file becomes a test fixture
    (this fork's own file) with a test that loads it through the full chain to the latest
    version (4 after item 3) and checks the same three facts.
+7. **Debug instrumentation for the remaining stall and input overflows** (user, 2026-12-06).
+   Measured on Windows B (opencc 1.4.2, Python 3.11): building `s2tw` costs 260 ms cold and
+   8-10 ms warm, `t2s` 190 ms cold — so item 2 fixes the first transcription and each new kept
+   word, but a warm 10 ms does not explain a hitch on EVERY transcription nor the input
+   overflows every ~16 s in continuous mode (3 logged, 21:08:39 / 21:08:55 / 21:09:12). Find the
+   rest by measuring, not guessing. **Everything here is off unless a command-line flag turns it
+   on: no setting, no UI, no change for any user who does not pass the flag.**
+   - `--debug-trace` (or env var `WHISPERWRITER_DEBUG_TRACE=1`): timestamps on every line of
+     `whisperwriter.log`; one timing line per dictation (audio length, request, server, each
+     post-processing step incl. OpenCC and replacements, paste, chime — durations only, never
+     the text); a stall detector: the GUI thread re-arms `faulthandler.dump_traceback_later`
+     every heartbeat, so when it is blocked longer than a threshold (default 200 ms) the C-level
+     watchdog writes every thread's Python stack to `<log dir>/stall-traces.log` (shows who holds
+     the GIL), plus a one-line record of each GUI gap over 100 ms.
+   - `--replay <wav>` (debug only): the real recording path (the same recorder and segment
+     cutter as continuous / VAD mode) reads the WAV instead of the microphone, paced in real
+     time in 30 ms blocks from its own thread like PortAudio, with PortAudio-style overflow
+     flags when the callback is late (as `tools/stall_probe.py` models it); the app starts the
+     recording itself and stops at the end of the file. Lets the stall and the overflows be
+     reproduced remotely with recorded audio, no microphone and no virtual audio driver.
+   - Acceptance: with both flags on Windows B, continuous mode over a recorded file shows where
+     each GUI gap > 100 ms and each overflow comes from; the fix that follows is decided from
+     that evidence (a new item).
 
 ## Later (0.2.1): configuration import / export (see docs/rc7-plan.md)
