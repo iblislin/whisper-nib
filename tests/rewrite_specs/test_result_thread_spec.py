@@ -228,6 +228,7 @@ class ConstructionSpec(Base):
         self.assertFalse(t.is_recording)
         self.assertTrue(t.is_running)
         self.assertIsNone(t.sample_rate)
+        self.assertIsNone(t.audio_seconds)
 
     def test_default_local_model_is_none(self):
         self.assertIsNone(ResultThread().local_model)
@@ -434,6 +435,14 @@ class MinDurationSpec(Base):
         self.outcome(4)
         self.assertEqual(self.recorded().size, 4 * FRAME)
         self.assertEqual(self.results, ['TEXT'])
+
+    def test_the_kept_take_length_is_published_for_the_status_page(self):
+        t = self.outcome(4)
+        self.assertAlmostEqual(t.audio_seconds, 4 * FRAME / 16000)
+
+    def test_a_discarded_take_publishes_no_length(self):
+        t = self.outcome(3)
+        self.assertIsNone(t.audio_seconds)
 
     def test_exactly_the_minimum_is_kept(self):
         self.outcome(3, min_duration=90)

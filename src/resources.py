@@ -80,6 +80,7 @@ class ProcessMemory:
 class RamUsage:
     total: int
     processes: tuple
+    app_pid: int = None         # which of the processes is WhisperWriter itself (the rest are its children)
 
     @property
     def pids(self):
@@ -138,7 +139,7 @@ def measure_ram(psutil, pid):
             continue
     if not processes:
         raise ResourceError(f'process {pid} cannot be read')
-    return RamUsage(sum(p.rss for p in processes), tuple(processes))
+    return RamUsage(sum(p.rss for p in processes), tuple(processes), pid)
 
 
 # -- GPU, Windows: PDH ---------------------------------------------------------------------------

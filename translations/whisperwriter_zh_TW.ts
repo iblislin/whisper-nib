@@ -1902,6 +1902,10 @@ The third-party components shipped with the program and the full texts of their 
         <translation>內容</translation>
     </message>
     <message>
+        <source>Share</source>
+        <translation>占比</translation>
+    </message>
+    <message>
         <source>GPU not used</source>
         <translation>未使用 GPU</translation>
     </message>
@@ -1962,6 +1966,10 @@ The third-party components shipped with the program and the full texts of their 
         <translation>無法取得：{reason}</translation>
     </message>
     <message>
+        <source>{seconds:.1f} s (recording {audio:.1f} s, {windows} × 30 s → {per_window:.1f} s per window)</source>
+        <translation>{seconds:.1f} 秒（錄音 {audio:.1f} 秒，{windows} 個 30 秒視窗 → 每視窗 {per_window:.1f} 秒）</translation>
+    </message>
+    <message>
         <source>or</source>
         <translation>或</translation>
     </message>
@@ -1972,10 +1980,6 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>{seconds:.1f} s</source>
         <translation>{seconds:.1f} 秒</translation>
-    </message>
-    <message>
-        <source>{total} ({parts})</source>
-        <translation>{total}（{parts}）</translation>
     </message>
 </context>
 <context>

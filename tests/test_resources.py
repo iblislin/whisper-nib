@@ -77,6 +77,7 @@ class Ram(unittest.TestCase):
         self.assertEqual([(p.pid, p.rss) for p in ram.processes], [(111, 300 * MB), (222, 1200 * MB)])
         self.assertEqual([p.name for p in ram.processes], ['WhisperWriter.exe', 'whisper-server.exe'])
         self.assertEqual(ram.pids, (111, 222))
+        self.assertEqual(ram.app_pid, 111, 'the status page names that one WhisperWriter')
 
     def test_a_process_that_vanished_or_is_off_limits_is_skipped_not_fatal(self):
         server = FakeProcess(222, 5, alive=False)

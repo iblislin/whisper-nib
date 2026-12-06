@@ -67,6 +67,9 @@ class ResultThread(QThread):
         self.is_recording = False
         self.is_running = True
         self.sample_rate = None
+        # Length in seconds of the take handed to transcribe(), for the status page's "per 30 s
+        # window" figure (0.2.1 #8); None until a take is kept.
+        self.audio_seconds = None
         self.mutex = QMutex()
 
     def _set_flag(self, name, value):
@@ -204,6 +207,7 @@ class ResultThread(QThread):
         if n * 1000 / self.sample_rate < min_ms:
             ConfigManager.console_print('Discarded due to being too short.')
             return None
+        self.audio_seconds = n / self.sample_rate
         return audio
 
 

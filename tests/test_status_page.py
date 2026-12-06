@@ -37,7 +37,8 @@ FACTS = {'activation_key': 'ctrl_right', 'mode': 'Local (whispercpp)', 'model': 
 
 def ram(total=1500 * MB):
     return resources.RamUsage(total, (resources.ProcessMemory(1, 'WhisperWriter.exe', 300 * MB),
-                                      resources.ProcessMemory(2, 'whisper-server.exe', total - 300 * MB)))
+                                      resources.ProcessMemory(2, 'whisper-server.exe', total - 300 * MB)),
+                              app_pid=1)
 
 
 def snapshot(gpu, ram_usage='measured', reason=''):
@@ -83,6 +84,32 @@ def rows(page):
     return out
 
 
+def tree(page):
+    """[(label, indent level, content text, share percent or None)] of every table row."""
+    table = page.table
+    out = []
+    for r in range(table.row_count()):
+        label = table.cell(r, 0)
+        bar = table.cell_widget(r, 2)
+        content = table.cell_widget(r, 1)
+        text = table.cell(r, 1).text() if content is None else None
+        out.append((label.text(), label.property('semanticIndent') or 0, text,
+                    None if bar is None else bar.percent()))
+    return out
+
+
+def under(page, label):
+    """The child rows under the top-level row `label`: [(name, text, share)]."""
+    rows_ = tree(page)
+    start = next(i for i, row in enumerate(rows_) if row[0] == label and row[1] == 0)
+    out = []
+    for name, indent, text, percent in rows_[start + 1:]:
+        if indent == 0:
+            break
+        out.append((name, text, percent))
+    return out
+
+
 class Rows(unittest.TestCase):
     def test_the_rows_in_order(self):
         page = build(self)
@@ -93,7 +120,8 @@ class Rows(unittest.TestCase):
 
     def test_it_is_a_table_with_a_header_row(self):
         page = build(self)
-        self.assertEqual([page.table.header_cell(c).text() for c in range(2)], ['項目', '內容'])
+        self.assertEqual([page.table.header_cell(c).text() for c in range(3)],
+                         ['項目', '內容', '占比'])
 
     def test_the_facts_fill_the_cheap_rows(self):
         page = build(self)
@@ -129,18 +157,66 @@ class Rows(unittest.TestCase):
         page.refresh_facts()
         self.assertEqual(rows(page)['最近一次轉寫'], '1.8 秒')
 
+    def test_the_last_transcription_is_given_per_30_second_window(self):
+        page = build(self, {'last_transcription_s': 1.84, 'last_audio_s': 7.5})
+        page.refresh_facts()
+        self.assertEqual(rows(page)['最近一次轉寫'],
+                         '1.8 秒（錄音 7.5 秒，1 個 30 秒視窗 → 每視窗 1.8 秒）')
+
+    def test_a_recording_over_two_windows_divides_by_two(self):
+        page = build(self, {'last_transcription_s': 6.0, 'last_audio_s': 45.0})
+        page.refresh_facts()
+        self.assertEqual(rows(page)['最近一次轉寫'],
+                         '6.0 秒（錄音 45.0 秒，2 個 30 秒視窗 → 每視窗 3.0 秒）')
+
+    def test_without_a_recording_length_only_the_time_is_shown(self):
+        page = build(self, {'last_transcription_s': 1.84, 'last_audio_s': None})
+        page.refresh_facts()
+        self.assertEqual(rows(page)['最近一次轉寫'], '1.8 秒')
+
 
 class Numbers(unittest.TestCase):
     def setUp(self):
         self.page = build(self)
         self.page.refresh_facts()
 
-    def test_memory_is_the_sum_with_its_parts(self):
+    def test_memory_is_a_total_with_a_row_per_process_under_it(self):
         self.page.show_snapshot(snapshot(resources.GpuUsage(resources.GPU_UNUSED, 0, 0)))
-        value = rows(self.page)['記憶體']
-        self.assertIn('1.46 GB', value)
-        self.assertIn('WhisperWriter.exe 300 MB', value)
-        self.assertIn('whisper-server.exe 1.17 GB', value)
+        self.assertIn('1.46 GB', rows(self.page)['記憶體'])
+        self.assertEqual(under(self.page, '記憶體'),
+                         [('WhisperWriter', '300 MB', 20), ('whisper-server', '1.17 GB', 80)])
+
+    def test_the_total_row_has_no_bar_and_the_children_are_indented(self):
+        self.page.show_snapshot(snapshot(resources.GpuUsage(resources.GPU_UNUSED, 0, 0)))
+        by_label = {row[0]: row for row in tree(self.page)}
+        self.assertEqual(by_label['記憶體'][1:], (0, '1.46 GB', None))
+        self.assertEqual(by_label['whisper-server'][1], 1)
+
+    def test_the_table_is_not_rebuilt_while_the_rows_stay_the_same(self):
+        self.page.show_snapshot(snapshot(resources.GpuUsage(resources.GPU_UNUSED, 0, 0)))
+        cell = self.page.table.cell(5, 0)
+        bar = self.page.table.cell_widget(5, 2)
+        self.page.show_snapshot(snapshot(resources.GpuUsage(resources.GPU_UNUSED, 0, 0),
+                                         ram_usage=ram(1800 * MB)))
+        self.assertIs(self.page.table.cell(5, 0), cell)
+        self.assertIs(self.page.table.cell_widget(5, 2), bar)
+        self.assertEqual(under(self.page, '記憶體')[1], ('whisper-server', '1.46 GB', 83))
+
+    def test_without_the_server_there_is_only_the_app_row(self):
+        only_app = resources.RamUsage(
+            300 * MB, (resources.ProcessMemory(1, 'WhisperWriter.exe', 300 * MB),), app_pid=1)
+        self.page.show_snapshot(snapshot(resources.GpuUsage(resources.GPU_UNUSED, 0, 0),
+                                         ram_usage=only_app))
+        self.assertEqual(under(self.page, '記憶體'), [('WhisperWriter', '300 MB', 100)])
+
+    def test_the_keycaps_survive_the_table_being_rebuilt(self):
+        self.page.show_snapshot(snapshot(resources.GpuUsage(resources.GPU_UNUSED, 0, 0)))
+        self.page.show_snapshot(snapshot(resources.GpuUsage(resources.GPU_UNUSED, 0, 0),
+                                         ram_usage=None, reason='psutil_missing'))
+        caps = [c.text() for c in self.page.keys.findChildren(QLabel)
+                if c.property('semanticRole') == 'key']
+        self.assertEqual(caps, ['右 Ctrl'])
+        self.assertIs(self.page.table.cell_widget(0, 1), self.page.listening)
 
     def test_dedicated_and_shared_gpu_memory_are_separate_rows(self):
         gpu = resources.GpuUsage(resources.GPU_OK, 950 * MB, 30 * MB, source='pdh', instances=3)
@@ -148,6 +224,42 @@ class Numbers(unittest.TestCase):
         shown = rows(self.page)
         self.assertEqual(shown['GPU 記憶體（專用）'], '950 MB')
         self.assertEqual(shown['GPU 記憶體（共用）'], '30 MB')
+
+    def test_gpu_memory_is_a_tree_per_process_too(self):
+        # the Windows B measurement of the issue: server 1,170 MB, WhisperWriter 8 MB
+        gpu = resources.GpuUsage(resources.GPU_OK, 1178 * MB, 30 * MB, source='pdh', instances=3,
+                                 dedicated_by_pid={1: 8 * MB, 2: 1170 * MB},
+                                 shared_by_pid={2: 30 * MB})
+        self.page.show_snapshot(snapshot(gpu))
+        self.assertEqual(under(self.page, 'GPU 記憶體（專用）'),
+                         [('WhisperWriter', '8 MB', 1), ('whisper-server', '1.14 GB', 99)])
+        # WhisperWriter has no shared instance: it holds none, which is 0 MB, not unknown
+        self.assertEqual(under(self.page, 'GPU 記憶體（共用）'),
+                         [('WhisperWriter', '0 MB', 0), ('whisper-server', '30 MB', 100)])
+
+    def test_a_hidden_per_process_figure_says_unavailable_and_has_no_bar(self):
+        gpu = resources.GpuUsage(resources.GPU_OK, 700 * MB, None, source='nvml', instances=1,
+                                 dedicated_by_pid={1: None, 2: 700 * MB})
+        self.page.show_snapshot(snapshot(gpu))
+        children = under(self.page, 'GPU 記憶體（專用）')
+        self.assertTrue(children[0][1].startswith('無法取得：'), children)
+        self.assertIsNone(children[0][2])
+        self.assertEqual(children[1], ('whisper-server', '700 MB', 100))
+        self.assertEqual(under(self.page, 'GPU 記憶體（共用）'), [], 'NVML has no shared figure')
+
+    def test_an_unavailable_gpu_has_only_its_total_row_with_the_reason(self):
+        gpu = resources.GpuUsage(resources.GPU_UNAVAILABLE, reason='nvml_missing')
+        self.page.show_snapshot(snapshot(gpu))
+        self.assertEqual(under(self.page, 'GPU 記憶體（專用）'), [])
+        self.assertIn('nvidia-ml-py', rows(self.page)['GPU 記憶體（專用）'])
+
+    def test_a_gpu_that_goes_away_drops_its_child_rows(self):
+        gpu = resources.GpuUsage(resources.GPU_OK, 8 * MB, 0, source='pdh', instances=1,
+                                 dedicated_by_pid={1: 8 * MB}, shared_by_pid={})
+        self.page.show_snapshot(snapshot(gpu))
+        self.assertTrue(under(self.page, 'GPU 記憶體（專用）'))
+        self.page.show_snapshot(snapshot(resources.GpuUsage(resources.GPU_UNUSED, 0, 0)))
+        self.assertEqual(under(self.page, 'GPU 記憶體（專用）'), [])
 
     def test_a_process_without_a_gpu_instance_reads_not_using_the_gpu(self):
         self.page.show_snapshot(snapshot(resources.GpuUsage(resources.GPU_UNUSED, 0, 0)))
