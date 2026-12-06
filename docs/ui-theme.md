@@ -45,11 +45,12 @@ listed below.
 | button | `BUTTON_BACKGROUND` / `BUTTON_TEXT` | `#E0E1E2` / `rgba(0,0,0,.6)` | `.ui.button` |
 | button hover, focus | `BUTTON_HOVER` / `BUTTON_TEXT_HOVER` | `#CACBCD` / `rgba(0,0,0,.8)` | `.ui.button:hover`, `:focus` |
 | button pressed | `BUTTON_ACTIVE` / `BUTTON_TEXT_ACTIVE` | `#BABBBC` / `rgba(0,0,0,.9)` | `.ui.button:active` |
-| basic button | `BASIC_BUTTON_BORDER` / `_BORDER_HOVER` / `_HOVER_BACKGROUND` / `_ACTIVE_BACKGROUND` / `_ACTIVE_BORDER` | `rgba(34,36,38,.15)` / `rgba(34,36,38,.35)` / `#FFFFFF` / `#F8F8F8` / `rgba(0,0,0,.15)` | `button.css .ui.basic.button` and its `:hover`, `:focus`, `:active`; the inset ring is a 1 px QSS border, the horizontal padding gives up that pixel (same size as a grey button); variant `BASIC_VARIANT`; used for 「還原成已儲存的設定」 |
+| basic button | `BASIC_BUTTON_BORDER` / `_BORDER_HOVER` / `_HOVER_BACKGROUND` / `_ACTIVE_BACKGROUND` / `_ACTIVE_BORDER` | `rgba(34,36,38,.15)` / `rgba(34,36,38,.35)` / `#FFFFFF` / `#F8F8F8` / `rgba(0,0,0,.15)` | `button.css .ui.basic.button` and its `:hover`, `:focus`, `:active`; the inset ring is a 1 px QSS border, the padding gives up that pixel on every side (same size as a grey button); variant `BASIC_VARIANT`; used for 「還原成已儲存的設定」 |
 | field badge | `ROLE=field-badge` | white, `1px` and text `ORANGE` `#F2711C`, `KEYCAP_FONT_EM`, `LABEL_PADDING_EM`, bold | `label.css .ui.small.basic.orange.label`; 「需要重新啟動」 beside a setting's title (`Field.set_badge`) |
 | primary | `PRIMARY` / hover / focus / active | `#2185D0` / `#1678c2` / `#0d71bb` / `#1a69a4`, text `#FFFFFF` | `.ui.primary.button` |
 | secondary | `SECONDARY` / hover / focus / active | `#1B1C1D` / `#27292a` / `#2e3032` / `#343637`, text `#FFFFFF` | `.ui.secondary.button` |
-| button bottom edge | `BUTTON_EDGE`, `BUTTON_EDGE_PX` | `rgba(34,36,38,.15)`, 2 px | colour of `.ui.button`'s second inset `box-shadow` (see below) |
+| button bottom edge | none (rc.6 item 10 removed the edge colour and height tokens) | — | `.ui.button`'s inset `box-shadow` has a 0 offset in Fomantic 2.9.4: no edge, and a disabled button keeps its size (see below) |
+| keycap bottom edge | `KEYCAP_EDGE_PX` | 2 px | WhisperWriter's own thicker bottom of a key (a `.ui.basic.label` drawn as a keycap), formerly borrowed from the button edge |
 | button padding | `BUTTON_PADDING_EM` | `.78571429em 1.5em` | `.ui.button` |
 | icon button padding | `ICON_BUTTON_PADDING_EM` | `.78571429em` | `.ui.icon.button` (the popup's ▶) |
 | button weight, radius | | bold, 4 px | `.ui.button` (`0.28571429rem`) |
@@ -107,7 +108,7 @@ Values read from the pinned Fomantic-UI 2.9.4 (MIT) sources,
 | right labeled input | `LABELED_INPUT_LABEL_PADDING_EM` | `.78571429em .833em`; input right corners square, right edge transparent (focus colour when focused) | `input.css .ui.labeled.input > .label`, `.ui[class*="right labeled"].input > input` |
 | labeled input error | `LABEL_ERROR_BACKGROUND`, `LABEL_ERROR_TEXT`, `LABEL_ERROR_BORDER` | `#ECD1D1`, `#9F3A38`, `#E0B4B4` | `form.css .field.error .ui.label`; `input.css .right.labeled.input.error > input + .ui.label` |
 | chips | `LABELS_GAP_EM`, `LABEL_DELETE_FONT_EM`, `LABEL_DELETE_OPACITY`, `LABEL_DELETE_GAP_EM` | `.5em`, `.92857143em`, `.5` (1 on hover), `.5em` | `.ui.labels > .label`, `.ui.label > .delete.icon` |
-| keycap chip | `BASIC_LABEL_BACKGROUND` / `_BORDER` / `_TEXT` | white, `1px rgba(34,36,38,.15)`, `rgba(0,0,0,.87)`; bottom edge `BUTTON_EDGE_PX` | `.ui.basic.label`; the thicker bottom edge (a key) is WhisperWriter's, borrowed from the button edge |
+| keycap chip | `BASIC_LABEL_BACKGROUND` / `_BORDER` / `_TEXT` | white, `1px rgba(34,36,38,.15)`, `rgba(0,0,0,.87)`; bottom edge `KEYCAP_EDGE_PX` | `.ui.basic.label`; the thicker bottom edge (a key) is WhisperWriter's own |
 | progress | `PROGRESS_TRACK`, `PROGRESS_RADIUS_PX`, `PROGRESS_BAR_HEIGHT_EM`, `PROGRESS_BAR_MIN_WIDTH_EM`, `PROGRESS_BAR` | `rgba(0,0,0,.1)`, 4 px, `1.75em`, `2.5em`, `#2185D0` | `progress.css .ui.progress`, `.bar`, `.ui.primary.progress .bar` |
 | progress text | `PROGRESS_PERCENT_TEXT`, `PROGRESS_PERCENT_FONT_EM`, `PROGRESS_LABEL_TEXT`, `PROGRESS_LABEL_GAP_EM` | `rgba(255,255,255,.7)` bold `.92857143em`, `rgba(0,0,0,.87)` bold, `.2em` | `.bar > .progress`, `.ui.progress > .label` |
 | progress states | `PROGRESS_SUCCESS` / `_TEXT`, `PROGRESS_ERROR` / `_TEXT` | `#21BA45` / `#1A531B`, `#DB2828` / `#912D2B` | `.ui.progress.success`, `.ui.progress.error` |
@@ -192,14 +193,14 @@ stylesheet each (same total height, so the popup still fits a 150 % 1080p screen
 
 ## Where Qt differs from the CSS
 
-- **Button bottom edge.** Qt stylesheets have no `box-shadow`. Semantic 2.5.0 declares the
-  edge as a second inset shadow `0 <offset> 0 0 rgba(34,36,38,.15) inset`, but its default
-  theme sets the offset to `0em` (so the stock 2.x button is flat; 1.12.3 has the same 0em).
-  As requested, this theme draws that shadow 2 px tall as `border-bottom: 2px solid
-  rgba(34,36,38,.15)`. The colour is translucent and a Qt border is painted over the
-  background, so on every button colour it reads as a darker shade of that colour, which is
-  what the inset shadow would do. Pressed and disabled buttons drop it, as Semantic's
-  `:active` / `:disabled` drop the shadow.
+- **No button bottom edge (rc.6 item 10).** Semantic declares an edge as a second inset shadow
+  `0 <offset> 0 0 rgba(34,36,38,.15) inset`, but its offset is `0em` (Fomantic 2.9.4 as well as
+  2.5.0 and 1.12.3): the stock button is flat, and a disabled button only fades (`opacity: .45`)
+  at the same size. Rc.5 drew that shadow as a 2 px `border-bottom` that turned transparent
+  when disabled, which made 瀏覽 and a disabled 清除 stand at different visible heights; the
+  edge is gone from every variant and state, and `tests/test_button_edge.py` compares the
+  painted heights of an enabled and a disabled button. The basic button's inset ring is a
+  1 px border, so its padding gives up that pixel on every side to keep the grey button's box.
 - **No opacity.** `.ui.button:disabled { opacity: .45 }` becomes a lighter text colour.
 - **Vertical tabs (rc.5 item 16).** The main window's tabs are `semantic_qt.VerticalTabs`: a
   `ui vertical tabular menu` column (icon + text items drawn by the stylesheet's

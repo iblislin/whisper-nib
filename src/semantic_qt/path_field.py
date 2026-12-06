@@ -74,7 +74,7 @@ class PathField(QWidget):
         self.display.setAcceptDrops(False)
         self.display.setProperty(ROLE, 'action-input-control')
         self.display.setContextMenuPolicy(Qt.NoContextMenu)    # no Paste / Delete entries
-        # as tall as the attached buttons (their bottom edge makes them a little taller)
+        # as tall as the attached buttons
         self.display.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         FocusFade.install(self.display)
         self.browse_button = QPushButton(browse_text)

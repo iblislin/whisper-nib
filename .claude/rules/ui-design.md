@@ -21,8 +21,10 @@ file when a new rule is agreed rather than deciding case by case.
   `src/ui/theme.py` (e.g. `PRIMARY`, `BUTTON_BACKGROUND`, `SELECTION_BACKGROUND`) and the single
   base font `BASE_FONT_PT` (13 pt). A value Semantic UI defines is taken from its CSS, not invented;
   record any new token and its source in `docs/ui-theme.md`.
-- Buttons: Semantic button (borderless, darker bottom edge). The main action of a dialog is
-  **primary**; neutral actions use the default grey.
+- Buttons: Fomantic button: no border, no bottom edge (rc.6 item 10: Fomantic 2.9.4's `.ui.button`
+  shadow has a 0 offset, and a disabled button only fades at the same size). Every variant and
+  state has one box size. The main action of a dialog is **primary**; neutral actions use the
+  default grey.
 - **Sizes are relative, like CSS rem** (decided 2026-12-05): every length is an em/rem token
   converted by `semantic_qt.tokens.px(em, base_px)` / `scaled()` from the one base font — never a
   literal like `setFixedSize(120, 60)` or `setFixedHeight(96)`. Qt 6 already treats these as

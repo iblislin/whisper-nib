@@ -43,11 +43,10 @@ BASIC_BUTTON_BORDER_HOVER = 'rgba(34, 36, 38, 0.35)'
 BASIC_BUTTON_HOVER_BACKGROUND = '#FFFFFF'
 BASIC_BUTTON_ACTIVE_BACKGROUND = '#F8F8F8'
 BASIC_BUTTON_ACTIVE_BORDER = 'rgba(0, 0, 0, 0.15)'
-# The colour of Semantic's bottom inset shadow, `0 <offset> 0 0 rgba(34, 36, 38, 0.15)
-# inset`. Its offset is 0em in the default theme; this library draws it BUTTON_EDGE_PX tall
-# as a border-bottom because a Qt stylesheet has no box-shadow.
-BUTTON_EDGE = 'rgba(34, 36, 38, 0.15)'
-BUTTON_EDGE_PX = 2
+# A button has NO bottom edge (rc.6 item 10): Fomantic 2.9.4's `.ui.button` inset shadow has a 0
+# offset (nothing is visible) and a disabled button only fades. The thicker bottom of a keycap
+# (a `.ui.basic.label` drawn as a key) is WhisperWriter's own look, not a button's.
+KEYCAP_EDGE_PX = 2
 # `.ui.button:disabled { opacity: 0.45 }` as a text alpha (0.6 * 0.45).
 DISABLED_TEXT = 'rgba(0, 0, 0, 0.27)'
 # `.ui.disabled.checkbox`, `.ui.form .disabled.field`: opacity .5 (painted widgets).
