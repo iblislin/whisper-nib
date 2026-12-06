@@ -1,3 +1,5 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """
 The MSI's default config (tools/make_windows_default_config.py) and the OpenCC it relies on.
 
@@ -45,21 +47,69 @@ PARITY_CORPUS = [
 ]
 
 
-def schema_keys(schema, trail=()):
-    """Every leaf key path the schema defines."""
-    for key, value in schema.items():
-        if isinstance(value, dict) and 'value' in value:
-            yield trail + (key,)
-        elif isinstance(value, dict):
-            yield from schema_keys(value, trail + (key,))
+def schema_keys(schema):
+    """The key path of every setting in a schema tree: a node that holds a 'value' is one."""
+    found, pending = [], [((), schema)]
+    while pending:
+        trail, node = pending.pop()
+        for name, child in node.items():
+            if not isinstance(child, dict):
+                continue
+            if 'value' in child:
+                found.append(trail + (name,))
+            else:
+                pending.append((trail + (name,), child))
+    return found
 
 
-def leaf_paths(tree, trail=()):
-    for key, value in tree.items():
-        if isinstance(value, dict):
-            yield from leaf_paths(value, trail + (key,))
+def leaf_paths(tree):
+    """The key path of every non-mapping value in a nested mapping."""
+    found, pending = [], [((), tree)]
+    while pending:
+        trail, node = pending.pop()
+        for name, child in node.items():
+            if isinstance(child, dict):
+                pending.append((trail + (name,), child))
+            else:
+                found.append(trail + (name,))
+    return found
+
+
+def overlaid(base, top):
+    """A copy of `base` with `top` laid over it: where both hold a mapping the two are merged
+    key by key, anywhere else the value from `top` replaces the one in `base`."""
+    result = dict(base)
+    for name, value in top.items():
+        below = result.get(name)
+        if isinstance(below, dict) and isinstance(value, dict):
+            result[name] = overlaid(below, value)
         else:
-            yield trail + (key,)
+            result[name] = value
+    return result
+
+
+class Helpers(unittest.TestCase):
+    """The three tree helpers above, on hand-written trees (the tests below lean on them)."""
+
+    def test_overlaid_merges_mappings_and_replaces_everything_else(self):
+        base = {'a': {'x': 1, 'y': 2}, 'b': [1, 2], 'c': 3}
+        top = {'a': {'y': 20, 'z': 30}, 'b': [9], 'd': {'k': 4}}
+        self.assertEqual(overlaid(base, top),
+                         {'a': {'x': 1, 'y': 20, 'z': 30}, 'b': [9], 'c': 3, 'd': {'k': 4}})
+        self.assertEqual(base, {'a': {'x': 1, 'y': 2}, 'b': [1, 2], 'c': 3})   # base is untouched
+
+    def test_overlaid_lets_a_scalar_replace_a_mapping_and_back(self):
+        self.assertEqual(overlaid({'a': {'x': 1}}, {'a': 5}), {'a': 5})
+        self.assertEqual(overlaid({'a': 5}, {'a': {'x': 1}}), {'a': {'x': 1}})
+
+    def test_leaf_paths_lists_every_non_mapping_value(self):
+        tree = {'a': {'b': {'c': 1}, 'd': None}, 'e': [1, 2], 'f': {}}
+        self.assertEqual(sorted(leaf_paths(tree)), [('a', 'b', 'c'), ('a', 'd'), ('e',)])
+
+    def test_schema_keys_lists_the_nodes_that_hold_a_value(self):
+        schema = {'s': {'one': {'value': 1, 'type': 'int'}, 'sub': {'two': {'value': 2}}},
+                  'top': {'value': 0}, 'note': 'text'}
+        self.assertEqual(sorted(schema_keys(schema)), [('s', 'one'), ('s', 'sub', 'two'), ('top',)])
 
 
 class DefaultConfig(unittest.TestCase):
@@ -103,6 +153,8 @@ class DefaultConfig(unittest.TestCase):
 
     def test_every_key_is_a_schema_key(self):
         known = set(schema_keys(self.schema))
+        self.assertGreater(len(known), 40, 'control: the schema was walked')
+        self.assertGreater(len(list(leaf_paths(self.config))), 40, 'control: the config was walked')
         # rc.7 item 1: `schema_version` is the file's version, not a setting
         unknown = [p for p in leaf_paths(self.config)
                    if p not in known and p != ('schema_version',)]
@@ -122,13 +174,7 @@ def load_shipped_config():
     cm.schema = cm.load_config_schema()
     cm.config = cm.load_default_config()
 
-    def deep_update(source, overrides):
-        for key, value in overrides.items():
-            if isinstance(value, dict) and key in source:
-                deep_update(source[key], value)
-            else:
-                source[key] = value
-    deep_update(cm.config, mk.build_config())
+    cm.config = overlaid(cm.config, mk.build_config())
     cm.config['misc']['print_to_terminal'] = False
     return cm
 

@@ -26,12 +26,9 @@ UPSTREAM_DERIVED = (
     # src/ui/status_window.py was removed in rc.5 item 10;
     # src/ui/settings_window.py was rewritten clean-room in rc.5 item 14)
 )
-# Ours, but deliberately untagged: they re-implement upstream ConfigManager's merge helpers
-# (deep_update / extract_value) line for line, or are PyInstaller-generated boilerplate.
-BORDERLINE_UNTAGGED = (
-    'tests/test_windows_default_config.py',
-    'packaging/windows/whisperwriter.spec',
-)
+# (tests/test_windows_default_config.py and packaging/windows/whisperwriter.spec were untagged
+# until rc.8, #5: the first re-implemented upstream's merge helpers, rewritten since; both ours.)
+BORDERLINE_UNTAGGED = ()
 
 APACHE_2_0_SHA256 = 'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30'
 
@@ -97,7 +94,8 @@ class Headers(unittest.TestCase):
                     'run.py', 'src/main.py', 'requirements.txt',
                     'tools/export_ios_settings.py',
                     # rc.5 item 19: rewritten clean-room from the app and the release notes
-                    'README.md', 'README.en.md', 'CHANGELOG.md'):
+                    'README.md', 'README.en.md', 'CHANGELOG.md',
+                    'tests/test_windows_default_config.py', 'packaging/windows/whisperwriter.spec'):
             with open(os.path.join(REPO, rel), encoding='utf-8') as f:
                 self.assertEqual(header_lines(f.read()), HEADER, rel)
 
