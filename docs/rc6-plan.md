@@ -75,4 +75,12 @@ user's rc.5 test feedback; the final 0.2.0 is tagged only by the user.
    character stays: a "Wrong" cell typed starting with `~` → 「「錯的」欄不能以 ~ 開頭；要寬鬆比對
    請打開「寬鬆比對」」. Stored format unchanged (the DSL keeps `~`); docs/replacements-dsl.md
    (developer doc) unchanged.
-9. (rc.5 test feedback goes here.)
+9. **「儲存錄音」 can be unlimited** (decided 2026-12-06): next to the number a toggle
+   「不限」 (English "Unlimited"); on, the number field is disabled and the setting reads
+   「保留全部」 ("Keep all"); nothing is ever pruned. Stored as `misc.save_recordings: -1`
+   (`ge=-1`; 0 still keeps none, N > 0 keeps the latest N); existing values are unchanged.
+   Generic: a `ui(unlimited=-1)` metadata renders the toggle for any int field that declares
+   it (the settings window must not name the field). Description gains the disk estimate
+   (about 32 KB per second of audio). Tests: -1 never prunes; the toggle round-trips; the
+   conformance test still passes.
+10. (rc.5 test feedback goes here.)
