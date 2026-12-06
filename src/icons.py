@@ -86,6 +86,32 @@ def _logo_glyph_svg():
     return glyph.encode('utf-8')
 
 
+_logo_glyph_aspect_cache = []
+
+
+def _logo_glyph_aspect():
+    """Width / height of the logo glyph's own bounds (stroke half-width included), cached."""
+    if not _logo_glyph_aspect_cache:
+        from PySide6.QtCore import QByteArray
+        try:
+            from PySide6.QtSvg import QSvgRenderer
+        except ImportError:
+            _warn_no_qtsvg()
+            return 1.0
+        bounds = QSvgRenderer(QByteArray(_logo_glyph_svg())).boundsOnElement('glyph')
+        _logo_glyph_aspect_cache.append(bounds.width() / bounds.height())
+    return _logo_glyph_aspect_cache[0]
+
+
+def engraved_logo_size(height_px, dpr):
+    """(glyph width, glyph height, highlight offset) of `engraved_logo_pixmap(height_px, dpr, ...)`
+    in LOGICAL px, without rendering it: the pixmap is the glyph plus the highlight row(s) below
+    it, so its own height is glyph height + offset. Callers lay a label out from this."""
+    glyph_h = max(1, round(height_px * dpr))
+    glyph_w = max(1, round(glyph_h * _logo_glyph_aspect()))
+    return glyph_w / dpr, glyph_h / dpr, max(1, round(dpr)) / dpr
+
+
 def engraved_logo_pixmap(height_px, dpr, fg, highlight):
     """The logo glyph 'letterpressed' into a surface, height_px logical px tall at dpr.
 

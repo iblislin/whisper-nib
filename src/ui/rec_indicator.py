@@ -34,11 +34,11 @@ label has no border (a solid Fomantic label draws none), so there is no border c
 from collections import deque
 
 from PySide6.QtCore import (
-    QAbstractAnimation, QEasingCurve, QRectF, QSize, Qt, QTimer, QVariantAnimation, Slot,
+    QAbstractAnimation, QEasingCurve, QPointF, QRectF, QSize, Qt, QTimer, QVariantAnimation, Slot,
 )
 from PySide6.QtGui import (
-    QColor, QCursor, QFont, QFontInfo, QFontMetrics, QGuiApplication, QPainter, QPainterPath,
-    QRegion,
+    QColor, QCursor, QFont, QFontInfo, QFontMetrics, QFontMetricsF, QGuiApplication, QPainter,
+    QPainterPath, QRegion,
 )
 from PySide6.QtWidgets import QApplication, QWidget
 
@@ -71,6 +71,9 @@ WHITE = BUTTON_TEXT_INVERTED    # label.css: a coloured label's text is #FFFFFF
 # Thin strokes at scale 1.0; ENGRAVE_INK is Semantic's site @lightTextColor rgba(0,0,0,.4),
 # #8B8B8B over the label, which reads clearly and still looks pressed in (compared 2026-12-06).
 LOGO = 'logo'
+# The Transcribing logo is this many times the height of the text's ideographs (user, 2026-12-07:
+# "a little bigger, 1.1 or 1.2 times"; 1.2 chosen), centred on the text's ink box (#32).
+LOGO_HEIGHT_FACTOR = 1.2
 
 STYLES = {
     # status: (text, icon, icon colour, text colour, background)
@@ -313,17 +316,62 @@ class RecIndicator(QWidget):
     def _icon_px(self):
         return self._em()    # label.css: an icon inside a label is 1em
 
+    def _text_ink_height(self):
+        """Height of the text's ink box (the ideographs'), logical px."""
+        return QFontMetricsF(self.font()).tightBoundingRect(self._text).height()
+
+    def _logo_size(self):
+        """(width, height) of the engraved logo's pixmap in logical px: the glyph is
+        LOGO_HEIGHT_FACTOR times the text's ink height, plus the highlight row under it."""
+        width, height, offset = icons.engraved_logo_size(
+            LOGO_HEIGHT_FACTOR * self._text_ink_height(), self.devicePixelRatioF())
+        return width, height + offset
+
+    def _icon_slot(self):
+        """(width, height) of what the icon takes before the text."""
+        if self._icon_name == LOGO:
+            return self._logo_size()
+        return self._icon_px(), self._icon_px()
+
     def sizeHint(self):
         em = self._em()
         metrics = QFontMetrics(self.font())
         pad_v, pad_h = (round(e * em) for e in LABEL_PADDING_EM)
         width = 2 * pad_h + metrics.horizontalAdvance(self._text)
+        icon_h = 0
         if self._icon_name:
-            width += self._icon_px() + round(LABEL_ICON_GAP_EM * em)
+            icon_w, icon_h = self._icon_slot()
+            width += round(icon_w) + round(LABEL_ICON_GAP_EM * em)
         if self._wave:      # wider only: the bars use the height the label already has
             width += round(LABEL_ICON_GAP_EM * em + self._wave_metrics()[2])
-        height = 2 * pad_v + max(metrics.height(), self._icon_px())
+        height = 2 * pad_v + max(metrics.height(), round(icon_h))
         return QSize(width, height)
+
+    def _text_baseline(self):
+        """Where the text sits: the baseline's y in logical px, snapped to a device pixel, with
+        the line (ascent + descent) centred in the label's height as AlignVCenter would."""
+        metrics = QFontMetricsF(self.font())
+        dpr = self.devicePixelRatioF()
+        return round(((self.height() - metrics.height()) / 2 + metrics.ascent()) * dpr) / dpr
+
+    def text_ink_center_y(self):
+        """The vertical centre of the text's ink box -- the centre the text visibly has, which is
+        not the label's centre (the line also holds the ascender / descender space)."""
+        ink = QFontMetricsF(self.font()).tightBoundingRect(self._text)
+        return self._text_baseline() + ink.center().y()
+
+    def logo_rect(self):
+        """Where the Transcribing logo's pixmap is drawn (its own height, centred on the text's
+        ink box), as a QRectF in logical px; None when the label has no logo."""
+        if self._icon_name != LOGO:
+            return None
+        width, height = self._logo_size()
+        pad_h = round(LABEL_PADDING_EM[1] * self._em())
+        dpr = self.devicePixelRatioF()
+        # the pixmap is a whole number of device px: put its top on a device px too, so it is
+        # drawn as rendered (not resampled) and sits within half a device px of the ink centre
+        top = round((self.text_ink_center_y() - height / 2) * dpr) / dpr
+        return QRectF(pad_h, top, width, height)
 
     # -- painting ------------------------------------------------------------------------
 
@@ -343,27 +391,25 @@ class RecIndicator(QWidget):
         pad_v, pad_h = (round(e * em) for e in LABEL_PADDING_EM)
         x = pad_h
         if self._icon_name:
-            size = self._icon_px()
             painter.save()
             if self.pulse.state() == QAbstractAnimation.Running:
                 painter.setOpacity(self.pulse.currentValue())
-            painter.translate(x + size / 2, self.height() / 2)    # the icon's centre
             if self._icon_name == LOGO:
-                # as tall as the text's ideographs (user 2026-12-06), at its own proportions,
-                # centred in the 1em icon slot
-                text_h = QFontMetrics(self.font()).tightBoundingRect(self._text).height()
+                # LOGO_HEIGHT_FACTOR x the text's ideograph height, at its own proportions,
+                # centred (by the pixmap's own height) on the text's ink box (#32)
                 dpr = self.devicePixelRatioF()
-                pm = icons.engraved_logo_pixmap(text_h, dpr, _over(ENGRAVE_INK, self.background_color()), WHITE)
-                w, h = pm.width() / dpr, pm.height() / dpr
-                painter.drawPixmap(QRectF(-w / 2, -text_h / 2, w, h), pm, QRectF(pm.rect()))
+                pm = icons.engraved_logo_pixmap(LOGO_HEIGHT_FACTOR * self._text_ink_height(), dpr,
+                                                _over(ENGRAVE_INK, self.background_color()), WHITE)
+                painter.drawPixmap(self.logo_rect(), pm, QRectF(pm.rect()))
             else:
+                size = self._icon_px()
+                painter.translate(x + size / 2, self.height() / 2)    # the icon's centre
                 pm = icons.pixmap(self._icon_name, size, _rgba(self._icon_color), self.devicePixelRatioF())
                 painter.drawPixmap(QRectF(-size / 2, -size / 2, size, size), pm, QRectF(pm.rect()))
             painter.restore()
-            x += size + round(LABEL_ICON_GAP_EM * em)
+            x += self._icon_slot()[0] + round(LABEL_ICON_GAP_EM * em)
         painter.setPen(_rgba(self._text_color))
-        painter.drawText(QRectF(x, 0, self.width() - x - pad_h, self.height()),
-                         Qt.AlignVCenter | Qt.AlignLeft, self._text)
+        painter.drawText(QPointF(x, self._text_baseline()), self._text)
         if self._wave:
             bar, gap, wave_w = self._wave_metrics()
             text_w = QFontMetrics(self.font()).horizontalAdvance(self._text)
