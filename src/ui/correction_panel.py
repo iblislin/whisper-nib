@@ -366,6 +366,16 @@ def protect_labeled_wav(wav):
     os.link(src, dst)
 
 
+def audio_path(wav):
+    """Where `wav` can be played from: <recordings>/<wav>, else <recordings>/labeled/<wav>
+    (protect_labeled_wav's link, which outlives the top-level file); None when neither exists."""
+    for directory in (recordings_dir(), os.path.join(recordings_dir(), 'labeled')):
+        path = os.path.join(directory, wav)
+        if os.path.exists(path):
+            return path
+    return None
+
+
 def record_edit(wav, draft, corrected):
     """A changed text is a real label: protect the audio first, then record it."""
     protect_labeled_wav(wav)
@@ -1078,9 +1088,11 @@ class CorrectionPanel(QWidget):
 
     def _load_audio(self, row):
         """Point the player at row's wav (stopping whatever played) and draw its waveform; a
-        missing or unreadable file shows a message in the timeline instead."""
-        path = os.path.join(recordings_dir(), self.state.entries[row][0])
-        if not os.path.exists(path):
+        missing or unreadable file shows a message in the timeline instead. The file is the
+        top-level wav, else its hard link in labeled/ (the 「儲存錄音」 cap prunes only the top
+        level, rc.6 item 11)."""
+        path = audio_path(self.state.entries[row][0])
+        if path is None:
             self.player.clearSource()
             message = tr(MISSING_AUDIO)
         elif not self.player.setSource(path):

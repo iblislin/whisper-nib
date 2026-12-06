@@ -29,7 +29,13 @@ APP = QApplication.instance() or QApplication(sys.argv)
 import ui.correction_panel as cpn  # noqa: E402
 import ui.correction_popup as cp  # noqa: E402
 from audio_player import AudioPlayer  # noqa: E402
-from test_correction_popup import FakeStream, make_recordings, read_jsonl  # noqa: E402
+from test_correction_popup import (  # noqa: E402
+    WAV_NAMES, FakeStream, make_recordings, read_jsonl, write_wav,
+)
+
+
+def cp_wav(index):
+    return WAV_NAMES[index]
 
 
 class Case(unittest.TestCase):
@@ -322,6 +328,62 @@ class PanelFontIsDecidedByThePanel(Case):
 
     def test_the_popup_hands_the_panel_no_font_of_its_own(self):
         self.assertEqual(self.popup.panel._font, cpn.panel_font())
+
+
+class LabeledClipFallback(Case):
+    """rc.6 item 11: a labelled clip whose top-level wav the 「儲存錄音」 cap removed still plays,
+    from its hard link in <recordings>/labeled/."""
+
+    def setUp(self):
+        super().setUp()
+        from unittest import mock
+        self.peaks_of = []
+        real = cpn.waveform_peaks
+        patcher = mock.patch.object(cpn, 'waveform_peaks',
+                                    side_effect=lambda samples, *a: (self.peaks_of.append(len(samples)),
+                                                                     real(samples, *a))[1])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.top, self.kept = cp_wav(10), cp_wav(11)    # the two entries with a top-level wav
+        os.makedirs(os.path.join(self.tmp, 'labeled'))
+
+    def select(self, wav):
+        self.panel.show()
+        self.state.reload()
+        APP.processEvents()
+        self.panel.list.setCurrentRow(self.panel._row_of_entry(
+            [w for w, _ in self.state.entries].index(wav)))
+
+    def test_top_level_present_plays_it(self):
+        write_wav(os.path.join(self.tmp, 'labeled', self.top), frames=100)   # also linked
+        self.select(self.top)
+        self.assertEqual(self.panel.player.source(), os.path.join(self.tmp, self.top))
+        self.assertEqual(self.peaks_of[-1], 160)
+        self.assertEqual(self.panel.timeline.message(), '')
+
+    def test_only_labeled_plays_that(self):
+        os.remove(os.path.join(self.tmp, self.top))
+        write_wav(os.path.join(self.tmp, 'labeled', self.top), frames=100)
+        self.select(self.top)
+        self.assertEqual(self.panel.player.source(), os.path.join(self.tmp, 'labeled', self.top))
+        self.assertEqual(self.peaks_of[-1], 100, 'the waveform is drawn from the resolved file')
+        self.assertEqual(self.panel.timeline.message(), '')
+        self.assertTrue(self.panel.play_button.isEnabled())
+
+    def test_neither_shows_the_not_found_message(self):
+        missing = cp_wav(5)
+        self.select(missing)
+        self.assertEqual(self.panel.timeline.message(), cpn.tr(cpn.MISSING_AUDIO))
+        self.assertIsNone(self.panel.player.source())
+        self.assertFalse(self.panel.play_button.isEnabled())
+
+    def test_playback_follows_the_labeled_file(self):
+        os.remove(os.path.join(self.tmp, self.top))
+        write_wav(os.path.join(self.tmp, 'labeled', self.top), frames=100)
+        self.select(self.top)
+        self.panel.play_button.click()
+        self.assertEqual(self.panel.player.playbackState(), AudioPlayer.PlayingState)
+        self.assertEqual(self.panel.player.source(), os.path.join(self.tmp, 'labeled', self.top))
 
 
 if __name__ == '__main__':
