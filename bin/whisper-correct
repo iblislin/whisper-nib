@@ -35,10 +35,15 @@ def main():
     # QLocalSocket's blocking waitFor*() calls are used instead of an event loop, but
     # Qt's socket classes still expect a core application object to exist.
     app = QCoreApplication(sys.argv)  # noqa: F841 -- must stay alive
+    name = ipc_name()
+    if name is None:
+        # correction_ipc already printed why (no passwd entry and no home directory)
+        print('whisper-correct: there is no local socket for this user', file=sys.stderr)
+        return 1
     sock = QLocalSocket()
-    sock.connectToServer(ipc_name())
+    sock.connectToServer(name)
     if not sock.waitForConnected(TIMEOUT_MS):
-        print('whisper-correct: WhisperWriter is not running (no socket %s)' % ipc_name(), file=sys.stderr)
+        print('whisper-correct: WhisperWriter is not running (no socket %s)' % name, file=sys.stderr)
         return 1
     # Default `toggle`, so the one window-manager key both opens and dismisses the popup;
     # `whisper-correct open` only ever opens it.

@@ -1,0 +1,930 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+The single-instance guard (0.2.1 issue #5; design in docs/single-instance-design.md).
+
+In-process tests pin the lock (Linux flock, Windows named mutex through a fake kernel32) and the
+claim loop's decisions with a fake clock. Process tests run tests/single_instance_helper.py,
+which uses the real module: raced launch pairs end with exactly one primary every time, a
+SIGKILLed holder does not block the next launch, and a hung primary gives NOT_RESPONDING within
+a bounded time.
+"""
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+import correction_ipc  # noqa: E402
+import single_instance  # noqa: E402
+from single_instance import NOT_RESPONDING, PRIMARY, WOKE  # noqa: E402
+
+HELPER = os.path.join(REPO, 'tests', 'single_instance_helper.py')
+POSIX = os.name == 'posix'
+
+
+# --------------------------------------------------------------------------------------------
+# where the lock lives
+# --------------------------------------------------------------------------------------------
+
+@unittest.skipUnless(POSIX, 'the POSIX path rule')
+class InstancePathSpec(unittest.TestCase):
+    """The lock and the socket: a function of the uid (and, round 3, the host) alone."""
+
+    def setUp(self):
+        # round 5: the derivation is memoized per process; every test here starts clean
+        correction_ipc.reset_cache()
+        self.addCleanup(correction_ipc.reset_cache)
+
+    def test_the_derivation_runs_once_per_process(self):
+        # Round 5 (code review, nit 5): one warning, and lock and socket can never come from
+        # two different derivations within one run.
+        calls = []
+        real = correction_ipc._passwd_home
+        with mock.patch.dict(os.environ, {}, clear=True), \
+                mock.patch.object(correction_ipc, '_passwd_home',
+                                  lambda uid: calls.append(uid) or real(uid)):
+            first = correction_ipc.default_posix_paths()
+            self.assertEqual(correction_ipc.default_posix_paths(), first)
+            self.assertEqual(correction_ipc.ipc_name(), first[0])
+            self.assertEqual(single_instance.lock_path(), first[1])
+        self.assertEqual(len(calls), 1)
+
+    def test_the_test_seams_bypass_the_cache(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            real = correction_ipc.default_posix_paths()
+        env = {'WHISPERWRITER_TEST_PASSWD_HOME': '/seam/a',
+               'WHISPERWRITER_TEST_HOST_ID': 'machine-id:a'}
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertTrue(correction_ipc.default_posix_paths()[1].startswith('/seam/a/'))
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(correction_ipc.default_posix_paths(), real)
+
+    def test_the_fallback_warning_is_printed_once(self):
+        lines = []
+        with mock.patch('pwd.getpwuid', side_effect=KeyError('uid not found')), \
+                mock.patch.dict(os.environ, {'HOME': '/fallback/home'}, clear=True), \
+                mock.patch.object(correction_ipc, '_note', lines.append):
+            for _ in range(3):
+                correction_ipc.ipc_name()
+                single_instance.lock_path()
+        self.assertEqual(len(lines), 1, lines)
+
+    def test_the_windows_user_is_asked_once_unless_given_its_dlls(self):
+        correction_ipc.reset_cache()
+        with mock.patch.dict(os.environ, {'USERNAME': 'first'}):
+            first = correction_ipc.windows_user()          # no windll here: the variable
+        with mock.patch.dict(os.environ, {'USERNAME': 'second'}):
+            self.assertEqual(correction_ipc.windows_user(), first)
+            # explicit dlls (tests) bypass the cache
+            self.assertEqual(correction_ipc.windows_user(FakeSecur32('D\\x'), FakeAdvapi32('x')),
+                             'D\\x')
+
+    def passwd_home(self):
+        import pwd
+        try:
+            return pwd.getpwuid(os.getuid()).pw_dir
+        except KeyError:
+            self.skipTest('this uid has no passwd entry')
+
+    def test_the_production_derivation_ignores_the_whole_environment(self):
+        # Round 3, I3: default_posix_paths() itself, with an environment that would move any
+        # $HOME / $TMPDIR / $XDG_RUNTIME_DIR-based rule (clear=True also drops the test seams).
+        uid, host = os.getuid(), correction_ipc.host_id()
+        want = correction_ipc.posix_paths(uid, self.passwd_home(), host)
+        hostile = {'HOME': '/elsewhere', 'TMPDIR': '/var/tmp', 'XDG_RUNTIME_DIR': '/tmp',
+                   'APPDATA': '/x', 'XDG_CONFIG_HOME': '/y', 'USER': 'nobody'}
+        for env in ({}, hostile):
+            with mock.patch.dict(os.environ, env, clear=True):
+                correction_ipc.reset_cache()      # round 5: derive afresh in THIS environment
+                self.assertEqual(correction_ipc.default_posix_paths(), want)
+                self.assertEqual(correction_ipc.ipc_name(), want[0])
+                self.assertEqual(single_instance.lock_path(), want[1])
+
+    def test_lock_and_socket_sit_together_under_the_passwd_home(self):
+        uid, tag = os.getuid(), correction_ipc.host_tag('machine-id:abc')
+        sock, lock = correction_ipc.posix_paths(uid, '/home/a', 'machine-id:abc')
+        self.assertEqual(sock, f'/home/a/.config/WhisperWriter/whisperwriter-{uid}-{tag}.sock')
+        self.assertEqual(lock, f'/home/a/.config/WhisperWriter/whisperwriter-{uid}-{tag}.lock')
+
+    def test_another_uid_has_its_own_lock_and_socket(self):
+        mine = correction_ipc.posix_paths(1000, '/home/a', 'h')
+        theirs = correction_ipc.posix_paths(1001, '/home/b', 'h')
+        self.assertTrue(set(mine).isdisjoint(theirs))
+        # even with a shared home directory the uid keeps them apart
+        self.assertTrue(set(mine).isdisjoint(correction_ipc.posix_paths(1001, '/home/a', 'h')))
+
+    def test_another_host_sharing_the_home_has_its_own_lock_and_socket(self):
+        # Round 3, I2: an NFS home is shared, a Unix socket is not; a lock seen from another
+        # host would say "running" about a primary this host can never reach.
+        a = correction_ipc.posix_paths(1000, '/home/a', 'alpha')
+        b = correction_ipc.posix_paths(1000, '/home/a', 'beta')
+        self.assertTrue(set(a).isdisjoint(b))
+        self.assertEqual(a, correction_ipc.posix_paths(1000, '/home/a', 'alpha'))
+
+    def test_the_host_tag_is_a_short_fixed_length_hash_never_the_raw_identity(self):
+        # Round 4, n2: machine-id is confidential (machine-id(5)); a salted hash names the host.
+        tag = correction_ipc.host_tag('machine-id:0123456789abcdef0123456789abcdef')
+        self.assertRegex(tag, r'^[0-9a-f]{12}$')
+        self.assertNotIn('0123456789ab', tag)
+        self.assertEqual(tag, correction_ipc.host_tag('machine-id:0123456789abcdef0123456789abcdef'))
+        self.assertNotEqual(tag, correction_ipc.host_tag('machine-id:0123456789abcdef0123456789abcdee'))
+        self.assertEqual(len(correction_ipc.host_tag('hostname:' + 'h' * 300)), 12)
+
+    def test_the_host_identity_prefers_machine_id_then_the_dbus_copy_then_the_name(self):
+        with tempfile.TemporaryDirectory() as d:
+            etc, dbus = os.path.join(d, 'etc-machine-id'), os.path.join(d, 'dbus-machine-id')
+            with mock.patch.dict(os.environ, {}, clear=True):
+                with open(dbus, 'w') as f:
+                    f.write('dbusid\n')
+                self.assertEqual(correction_ipc.host_id((etc, dbus)), 'machine-id:dbusid')
+                with open(etc, 'w') as f:
+                    f.write('etcid\n')
+                self.assertEqual(correction_ipc.host_id((etc, dbus)), 'machine-id:etcid')
+                with open(etc, 'w') as f:
+                    f.write('uninitialized\n')      # systemd's placeholder during first boot
+                self.assertEqual(correction_ipc.host_id((etc, dbus)), 'machine-id:dbusid')
+                with open(etc, 'w') as f:
+                    f.write('\n')
+                os.remove(dbus)
+                with mock.patch('socket.gethostname', return_value='box'):
+                    self.assertEqual(correction_ipc.host_id((etc, dbus)), 'hostname:box')
+
+    def test_the_host_identity_survives_a_rename_where_a_machine_id_exists(self):
+        with tempfile.TemporaryDirectory() as d:
+            etc = os.path.join(d, 'machine-id')
+            with open(etc, 'w') as f:
+                f.write('etcid\n')
+            with mock.patch.dict(os.environ, {}, clear=True):
+                with mock.patch('socket.gethostname', return_value='old-name'):
+                    before = correction_ipc.host_id((etc,))
+                with mock.patch('socket.gethostname', return_value='new-name'):
+                    self.assertEqual(correction_ipc.host_id((etc,)), before)
+
+    def test_the_socket_is_an_absolute_path_so_tmpdir_cannot_move_it(self):
+        self.assertTrue(os.path.isabs(correction_ipc.ipc_name(environ={}, platform='linux')))
+
+    def test_a_home_too_long_for_a_unix_socket_falls_back_to_the_users_run_dir(self):
+        home = '/h/' + 'x' * 120
+        run = '/run/user/1000'
+        tag = correction_ipc.host_tag('hh')
+        sock, lock = correction_ipc.posix_paths(1000, home, 'hh',
+                                                run_dir_ok=lambda d: d == run)
+        self.assertEqual(sock, f'{run}/whisperwriter-1000-{tag}.sock')
+        self.assertEqual(lock, f'{home}/.config/WhisperWriter/whisperwriter-1000-{tag}.lock')
+
+    def test_no_usable_place_for_the_socket_means_no_socket_never_a_bare_name(self):
+        # Round 4, n4: a bare name would land in Qt's (shared) temp dir.
+        home = '/h/' + 'x' * 120
+        sock, lock = correction_ipc.posix_paths(1000, home, 'hh', run_dir_ok=lambda d: False)
+        self.assertIsNone(sock)
+        self.assertTrue(lock.startswith(home))          # the lock still guards
+        with mock.patch.object(correction_ipc, 'default_posix_paths', return_value=(None, lock)):
+            self.assertIsNone(correction_ipc.ipc_name(environ={}, platform='linux'))
+
+    def test_the_longest_socket_path_qt_accepts_is_used_as_the_bound(self):
+        # measured with PySide6 6.12.1: 106 bytes listen, 107 "Name error"
+        self.assertEqual(correction_ipc.MAX_SOCKET_PATH, 106)
+        tag = correction_ipc.host_tag('h')
+        tail = f'/.config/WhisperWriter/whisperwriter-7-{tag}.sock'
+        home = '/h/' + 'y' * (106 - len('/h/') - len(tail))
+        sock, _ = correction_ipc.posix_paths(7, home, 'h', run_dir_ok=lambda d: False)
+        self.assertEqual(sock, home + tail)
+        self.assertEqual(len(sock.encode()), 106)
+        sock, _ = correction_ipc.posix_paths(7, home + 'y', 'h', run_dir_ok=lambda d: False)
+        self.assertIsNone(sock)                          # one byte over
+
+    def test_no_passwd_entry_falls_back_and_never_raises(self):
+        # Round 3, B2a: a container run with --user $(id -u), or a failed LDAP/SSSD lookup
+        lines = []
+        with mock.patch('pwd.getpwuid', side_effect=KeyError('getpwuid(): uid not found')), \
+                mock.patch.dict(os.environ, {'HOME': '/fallback/home'}, clear=True), \
+                mock.patch.object(correction_ipc, '_note', lines.append):
+            self.assertEqual(correction_ipc._passwd_home(4242), '/fallback/home')
+            sock, lock = correction_ipc.default_posix_paths()
+            self.assertTrue(sock.startswith('/fallback/home/.config/WhisperWriter/'))
+            self.assertTrue(correction_ipc.ipc_name().startswith('/fallback/home/'))
+        self.assertTrue(any('passwd' in line for line in lines), lines)
+
+    def test_no_passwd_entry_and_no_home_turns_the_guard_and_socket_off_never_tmp(self):
+        # Round 3 security review: a predictable name in the shared temp dir could be
+        # pre-created (or symlinked) by another local user to hold our lock or redirect our
+        # writes. With no home at all there is no path: the guard and the socket are off.
+        # Round 4: every call that could create or open a file is spied on (the real calls
+        # still run), and nothing may touch the temp dir. Not patching gettempdir: the code no
+        # longer calls it, so a patched value could not make this test fail.
+        import builtins
+        shared_tmp = os.path.realpath(tempfile.gettempdir())
+        touched = []
+
+        def spy(real):
+            def call(path, *args, **kwargs):
+                touched.append(os.fspath(path) if isinstance(path, (str, bytes, os.PathLike))
+                               else path)
+                return real(path, *args, **kwargs)
+            return call
+
+        uid, lines = os.getuid(), []
+        with mock.patch('pwd.getpwuid', side_effect=KeyError('uid not found')), \
+                mock.patch.dict(os.environ, {}, clear=True), \
+                mock.patch.object(correction_ipc, '_note', lines.append), \
+                mock.patch.object(os, 'open', spy(os.open)), \
+                mock.patch.object(os, 'makedirs', spy(os.makedirs)), \
+                mock.patch.object(os, 'mkdir', spy(os.mkdir)), \
+                mock.patch.object(builtins, 'open', spy(builtins.open)):
+            self.assertIsNone(correction_ipc._passwd_home(uid))
+            self.assertIsNone(correction_ipc.default_posix_paths())
+            self.assertIsNone(correction_ipc.ipc_name())
+            with self.assertRaises(OSError):
+                single_instance.lock_path()
+            outcome = single_instance.claim(timeout_s=1.0, waker=FakeWaker(),
+                                            sleep=lambda s: None, log=lines.append)
+        self.assertEqual(outcome, PRIMARY)
+        self.assertIsNone(single_instance.held())
+        self.assertTrue(any('guard is off' in line for line in lines), lines)
+        in_tmp = [p for p in touched if isinstance(p, str)
+                  and os.path.realpath(p).startswith(shared_tmp + os.sep)]
+        self.assertEqual(in_tmp, [])
+        # control: the spy does see a file opened in the temp dir
+        with tempfile.NamedTemporaryFile(dir=shared_tmp) as probe, \
+                mock.patch.object(builtins, 'open', spy(builtins.open)):
+            touched.clear()
+            open(probe.name).close()
+        self.assertEqual(touched, [probe.name])
+
+    def test_the_test_seams_are_distinct_from_the_override(self):
+        env = {'WHISPERWRITER_TEST_PASSWD_HOME': '/seam/home',
+               'WHISPERWRITER_TEST_HOST_ID': 'seamhost'}
+        with mock.patch.dict(os.environ, env, clear=True):
+            sock, lock = correction_ipc.default_posix_paths()
+        uid, tag = os.getuid(), correction_ipc.host_tag('seamhost')
+        self.assertEqual(lock, f'/seam/home/.config/WhisperWriter/whisperwriter-{uid}-{tag}.lock')
+        self.assertEqual(os.path.dirname(sock), os.path.dirname(lock))
+
+    def test_every_variable_correction_ipc_reads_is_shown_on_the_diagnostics_page(self):
+        # Round 4, n5: a seam left set by accident must be visible where users look.
+        import diagnostics
+        for name in (correction_ipc.IPC_NAME_ENV, correction_ipc.TEST_PASSWD_HOME_ENV,
+                     correction_ipc.TEST_HOST_ID_ENV):
+            self.assertIn(name, diagnostics.ENV_ALLOW)
+
+    def test_the_test_override_is_a_socket_path_with_its_lock_beside_it(self):
+        env = {'WHISPERWRITER_IPC_NAME': '/tmp/t/ww'}
+        self.assertEqual(correction_ipc.ipc_name(environ=env), '/tmp/t/ww')
+        self.assertEqual(single_instance.lock_path(environ=env), '/tmp/t/ww.lock')
+
+    def test_run_dir_is_usable_only_when_ours_and_private(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.chmod(d, 0o700)
+            self.assertTrue(correction_ipc.run_dir_usable(d))
+            os.chmod(d, 0o755)
+            self.assertFalse(correction_ipc.run_dir_usable(d))
+        self.assertFalse(correction_ipc.run_dir_usable('/nonexistent/run/user/1'))
+
+
+class FakeSecur32:
+    def __init__(self, value):
+        self.value = value
+
+    def GetUserNameExW(self, form, buffer, size):
+        if self.value is None:
+            return 0
+        assert form == correction_ipc.NAME_SAM_COMPATIBLE
+        buffer.value = self.value
+        return 1
+
+
+class FakeAdvapi32:
+    def __init__(self, value):
+        self.value = value
+
+    def GetUserNameW(self, buffer, size):
+        if self.value is None:
+            return 0
+        buffer.value = self.value
+        return 1
+
+
+class WindowsNameSpec(unittest.TestCase):
+    def test_the_user_comes_from_the_token_not_the_environment(self):
+        with mock.patch.object(correction_ipc, 'windows_user', return_value='alice'):
+            name = correction_ipc.ipc_name(environ={'USERNAME': 'mallory'}, platform='win32')
+        self.assertEqual(name, 'whisperwriter-alice')
+        self.assertEqual(single_instance.mutex_name(name), 'Local\\whisperwriter-alice')
+
+    def test_the_domain_is_part_of_the_user(self):
+        # Round 3, m6: a local bob and DOMAIN\bob in one session must not share a name.
+        self.assertEqual(correction_ipc.windows_user(FakeSecur32('CORP\\bob'), FakeAdvapi32('bob')),
+                         'CORP\\bob')
+        with mock.patch.object(correction_ipc, 'windows_user', return_value='CORP\\bob'):
+            name = correction_ipc.ipc_name(environ={}, platform='win32')
+        self.assertEqual(name, 'whisperwriter-CORP_bob')        # no backslash in a pipe name
+        local = correction_ipc.windows_user(FakeSecur32('BOX\\bob'), FakeAdvapi32('bob'))
+        self.assertNotEqual(local, 'CORP\\bob')
+
+    def test_a_call_that_succeeds_with_an_empty_name_counts_as_a_failure(self):
+        # Round 4, n1: fall through to the next source rather than name the pipe "whisperwriter-".
+        self.assertEqual(correction_ipc.windows_user(FakeSecur32(''), FakeAdvapi32('bob')), 'bob')
+        with mock.patch.dict(os.environ, {'USERNAME': 'fromenv'}):
+            self.assertEqual(correction_ipc.windows_user(FakeSecur32(''), FakeAdvapi32('')),
+                             'fromenv')
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(correction_ipc.windows_user(FakeSecur32(''), FakeAdvapi32('')),
+                             'user')
+
+    def test_without_the_domain_call_the_plain_user_name_then_the_variable(self):
+        self.assertEqual(correction_ipc.windows_user(FakeSecur32(None), FakeAdvapi32('bob')),
+                         'bob')
+        with mock.patch.dict(os.environ, {'USERNAME': 'fromenv'}):
+            self.assertEqual(
+                correction_ipc.windows_user(FakeSecur32(None), FakeAdvapi32(None)), 'fromenv')
+
+    def test_the_mutex_name_is_session_local_and_has_no_backslash_after_the_prefix(self):
+        self.assertEqual(single_instance.mutex_name('whisperwriter-bob'),
+                         'Local\\whisperwriter-bob')
+        self.assertEqual(single_instance.mutex_name('a\\b'), 'Local\\a_b')
+
+
+# --------------------------------------------------------------------------------------------
+# the Linux lock
+# --------------------------------------------------------------------------------------------
+
+@unittest.skipUnless(POSIX, 'flock is the POSIX lock')
+class PosixLockSpec(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.path = os.path.join(self.dir.name, 'sub', 'ww.lock')
+
+    def lock(self):
+        lock = single_instance.PosixLock(self.path)
+        self.addCleanup(lock.release)
+        return lock
+
+    def test_first_takes_it_second_is_refused_until_released(self):
+        a, b = self.lock(), self.lock()
+        self.assertTrue(a.try_acquire())
+        self.assertFalse(b.try_acquire())
+        self.assertIsNone(b.fd)                 # the loser holds nothing while it retries
+        a.release()
+        self.assertTrue(b.try_acquire())
+
+    def test_the_holder_writes_its_pid_and_the_file_is_never_removed(self):
+        a = self.lock()
+        self.assertTrue(a.try_acquire())
+        with open(self.path, encoding='ascii') as f:
+            self.assertEqual(f.read().strip(), str(os.getpid()))
+        a.release()
+        self.assertTrue(os.path.exists(self.path))
+
+    def test_the_file_is_private_to_the_user(self):
+        a = self.lock()
+        self.assertTrue(a.try_acquire())
+        self.assertEqual(os.stat(self.path).st_mode & 0o077, 0)
+
+    def test_the_lock_fd_is_not_inherited_by_child_processes(self):
+        a = self.lock()
+        self.assertTrue(a.try_acquire())
+        self.assertFalse(os.get_inheritable(a.fd))
+
+    def test_release_twice_and_acquire_twice_are_harmless(self):
+        a = self.lock()
+        self.assertTrue(a.try_acquire())
+        self.assertTrue(a.try_acquire())
+        a.release()
+        a.release()
+
+    def test_an_unexpected_error_is_raised_not_reported_as_busy(self):
+        with open(os.path.join(self.dir.name, 'file'), 'w'):
+            pass
+        lock = single_instance.PosixLock(os.path.join(self.dir.name, 'file', 'ww.lock'))
+        with self.assertRaises(OSError):
+            lock.try_acquire()
+
+
+# --------------------------------------------------------------------------------------------
+# the Windows lock (a fake kernel32, so it runs on Linux)
+# --------------------------------------------------------------------------------------------
+
+class FakeKernel32:
+    """Named mutexes as a dict of name -> open handle count, like the object manager."""
+
+    def __init__(self):
+        self.objects = {}
+        self.handles = {}
+        self.next = 100
+        self.last_error = 0
+        self.fail_with = None
+        self.calls = []
+
+    def CreateMutexW(self, attrs, initial_owner, name):
+        self.calls.append(('CreateMutexW', attrs, initial_owner, name))
+        if self.fail_with is not None:
+            self.last_error = self.fail_with
+            return None
+        existed = self.objects.get(name, 0) > 0
+        self.objects[name] = self.objects.get(name, 0) + 1
+        self.next += 1
+        self.handles[self.next] = name
+        self.last_error = single_instance.ERROR_ALREADY_EXISTS if existed else 0
+        return self.next
+
+    def CloseHandle(self, handle):
+        self.calls.append(('CloseHandle', handle))
+        name = self.handles.pop(handle)
+        self.objects[name] -= 1
+        return 1
+
+    def get_last_error(self):
+        return self.last_error
+
+    def kill_process_holding(self, handle):
+        """The kernel closes every handle of a dead process."""
+        self.CloseHandle(handle)
+
+
+class WindowsMutexSpec(unittest.TestCase):
+    def setUp(self):
+        self.k = FakeKernel32()
+
+    def mutex(self):
+        return single_instance.WindowsMutex('Local\\ww-test', kernel32=self.k)
+
+    def test_created_not_owned_not_inheritable(self):
+        m = self.mutex()
+        self.assertTrue(m.try_acquire())
+        self.assertEqual(self.k.calls[0], ('CreateMutexW', None, False, 'Local\\ww-test'))
+
+    def test_already_exists_is_busy_and_the_losers_handle_is_closed_at_once(self):
+        a, b = self.mutex(), self.mutex()
+        self.assertTrue(a.try_acquire())
+        self.assertFalse(b.try_acquire())
+        self.assertIsNone(b.handle)
+        self.assertEqual(self.k.objects['Local\\ww-test'], 1)    # only the holder's handle
+
+    def test_a_retrying_loser_gets_it_once_the_holder_dies(self):
+        # Without closing the loser's handle, its own handle would keep the object alive and
+        # every retry would see ERROR_ALREADY_EXISTS: the hand-over would deadlock on itself.
+        a, b = self.mutex(), self.mutex()
+        self.assertTrue(a.try_acquire())
+        for _ in range(3):
+            self.assertFalse(b.try_acquire())
+        self.k.kill_process_holding(a.handle)
+        self.assertTrue(b.try_acquire())
+
+    def test_release_closes_the_handle(self):
+        a, b = self.mutex(), self.mutex()
+        self.assertTrue(a.try_acquire())
+        a.release()
+        a.release()
+        self.assertTrue(b.try_acquire())
+
+    def test_access_denied_means_someone_else_has_it(self):
+        self.k.fail_with = single_instance.ERROR_ACCESS_DENIED
+        self.assertFalse(self.mutex().try_acquire())
+
+    def test_any_other_failure_is_an_error(self):
+        self.k.fail_with = 87     # ERROR_INVALID_PARAMETER
+        with self.assertRaises(OSError):
+            self.mutex().try_acquire()
+
+
+class MakeLockSpec(unittest.TestCase):
+    def test_windows_gets_the_mutex_others_the_flock(self):
+        k = FakeKernel32()
+        env = {'WHISPERWRITER_IPC_NAME': 'ww-n'}
+        lock = single_instance.make_lock(platform='win32', environ=env, kernel32=k)
+        self.assertIsInstance(lock, single_instance.WindowsMutex)
+        self.assertEqual(lock.name, 'Local\\ww-n')
+        env = {'WHISPERWRITER_IPC_NAME': '/tmp/somewhere/ww-n'}
+        lock = single_instance.make_lock(platform='linux', environ=env)
+        self.assertIsInstance(lock, single_instance.PosixLock)
+        self.assertEqual(lock.path, '/tmp/somewhere/ww-n.lock')
+
+
+# --------------------------------------------------------------------------------------------
+# the claim loop's decisions (fake lock, fake waker, fake clock)
+# --------------------------------------------------------------------------------------------
+
+class FakeLock:
+    def __init__(self, free_after=None, error=None):
+        self.free_after = free_after      # attempts refused before it is free; None: never
+        self.error = error
+        self.attempts = 0
+        self.released = 0
+
+    def try_acquire(self):
+        self.attempts += 1
+        if self.error:
+            raise self.error
+        return self.free_after is not None and self.attempts > self.free_after
+
+    def release(self):
+        self.released += 1
+
+
+class FakeWaker:
+    def __init__(self, ack_after=None):
+        self.ack_after = ack_after        # steps before the primary answers; None: never
+        self.steps = 0
+        self.closed = False
+
+    def step(self):
+        self.steps += 1
+        return self.ack_after is not None and self.steps > self.ack_after
+
+    def close(self):
+        self.closed = True
+
+
+class WakerForegroundSpec(unittest.TestCase):
+    def test_the_launch_passes_its_foreground_right_on_before_asking(self):
+        # Windows lets only the process the user just started take the foreground; like
+        # bin/whisper-correct, the waking launch hands that right to the primary.
+        order = []
+        waker = single_instance.Waker('wwtest-nobody-listens-here',
+                                      ensure_app=lambda: order.append('app'),
+                                      allow_foreground=lambda: order.append('allow'))
+        self.assertFalse(waker.step())
+        self.assertFalse(waker.step())
+        waker.close()
+        self.assertEqual(order, ['allow', 'app', 'app'])
+
+    def test_allow_foreground_does_nothing_off_windows(self):
+        with mock.patch.object(sys, 'platform', 'linux'):
+            single_instance.allow_foreground()     # must not touch ctypes.windll
+
+    def test_a_connection_the_server_dropped_is_aborted_not_just_forgotten(self):
+        # Round 5 (code review, nit 4)
+        made = []
+
+        class DroppedSocket:
+            UnconnectedState = 'unconnected'
+
+            def __init__(self):
+                self.calls = []
+                made.append(self)
+
+            def connectToServer(self, name):
+                self.calls.append('connect')
+
+            def waitForConnected(self, ms):
+                return True
+
+            def write(self, data):
+                pass
+
+            def waitForBytesWritten(self, ms):
+                return True
+
+            def waitForReadyRead(self, ms):
+                return False
+
+            def readAll(self):
+                return b''
+
+            def state(self):
+                return self.UnconnectedState
+
+            def abort(self):
+                self.calls.append('abort')
+
+        waker = single_instance.Waker('ww', ensure_app=lambda: None, allow_foreground=lambda: None)
+        with mock.patch('PySide6.QtNetwork.QLocalSocket', DroppedSocket):
+            self.assertFalse(waker.step())
+        self.assertIsNone(waker.sock)
+        self.assertEqual(made[0].calls, ['connect', 'abort'])
+
+
+class ClaimSpec(unittest.TestCase):
+    def setUp(self):
+        self.now = 0.0
+        self.lines = []
+        self.addCleanup(single_instance.release)
+
+    def claim(self, lock, waker, timeout_s=20.0):
+        def sleep(s):
+            self.now += s
+        return single_instance.claim(timeout_s=timeout_s, lock=lock, waker=waker,
+                                     clock=lambda: self.now, sleep=sleep,
+                                     log=self.lines.append)
+
+    def test_a_free_lock_makes_this_launch_the_primary_without_touching_the_socket(self):
+        lock, waker = FakeLock(free_after=0), FakeWaker()
+        self.assertEqual(self.claim(lock, waker), PRIMARY)
+        self.assertEqual(waker.steps, 0)
+        self.assertIs(single_instance.held(), lock)
+
+    def test_a_running_primary_that_answers_means_woke(self):
+        lock, waker = FakeLock(), FakeWaker(ack_after=2)
+        self.assertEqual(self.claim(lock, waker), WOKE)
+        self.assertTrue(waker.closed)
+        self.assertIsNone(single_instance.held())
+
+    def test_a_primary_that_quits_meanwhile_hands_over_the_lock(self):
+        # restart / update: the old process is exiting, its socket already closed
+        lock, waker = FakeLock(free_after=5), FakeWaker()
+        self.assertEqual(self.claim(lock, waker), PRIMARY)
+        self.assertTrue(waker.closed)
+
+    def test_nobody_answering_ends_not_responding_at_the_deadline_never_silently(self):
+        lock, waker = FakeLock(), FakeWaker()
+        self.assertEqual(self.claim(lock, waker, timeout_s=3.0), NOT_RESPONDING)
+        self.assertGreaterEqual(self.now, 3.0)
+        self.assertLess(self.now, 3.0 + 2 * single_instance.RETRY_INTERVAL_S)
+        self.assertTrue(waker.closed)
+        self.assertTrue(any('not responding' in line for line in self.lines), self.lines)
+
+    def test_the_lock_is_tried_once_more_at_the_deadline(self):
+        lock = FakeLock(free_after=None)
+        waker = FakeWaker()
+        self.claim(lock, waker, timeout_s=1.0)
+        self.assertEqual(lock.attempts, waker.steps + 1)
+
+    def test_a_lock_that_cannot_be_taken_at_all_fails_open(self):
+        lock, waker = FakeLock(error=PermissionError(13, 'denied')), FakeWaker()
+        self.assertEqual(self.claim(lock, waker), PRIMARY)
+        self.assertIsNone(single_instance.held())
+        self.assertTrue(any('guard is off' in line for line in self.lines), self.lines)
+
+    def test_a_lock_that_cannot_even_be_built_fails_open(self):
+        # Round 3, B2a: make_lock() runs inside the guarded part of claim(); any exception,
+        # not only OSError (pwd raises KeyError), turns the guard off for this run.
+        for error in (KeyError('getpwuid(): uid not found: 4242'), RuntimeError('odd')):
+            self.lines.clear()
+            with mock.patch.object(single_instance, 'make_lock', side_effect=error):
+                outcome = single_instance.claim(timeout_s=1.0, waker=FakeWaker(),
+                                                clock=lambda: self.now, sleep=lambda s: None,
+                                                log=self.lines.append)
+            self.assertEqual(outcome, PRIMARY)
+            self.assertIsNone(single_instance.held())
+            self.assertTrue(any('guard is off' in line for line in self.lines), self.lines)
+
+    @unittest.skipUnless(POSIX and os.getuid() != 0, 'needs a directory this user cannot write')
+    def test_an_unwritable_config_directory_fails_open(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.chmod(d, 0o500)
+            try:
+                lock = single_instance.PosixLock(os.path.join(d, 'WhisperWriter', 'ww.lock'))
+                self.assertEqual(self.claim(lock, FakeWaker()), PRIMARY)
+            finally:
+                os.chmod(d, 0o700)
+        self.assertTrue(any('guard is off' in line for line in self.lines), self.lines)
+
+    def test_any_exception_from_trying_the_lock_fails_open(self):
+        lock, waker = FakeLock(error=RuntimeError('odd')), FakeWaker()
+        self.assertEqual(self.claim(lock, waker), PRIMARY)
+        self.assertTrue(any('guard is off' in line for line in self.lines), self.lines)
+
+    def test_a_held_lock_with_no_wake_channel_is_reported_at_once_never_a_traceback(self):
+        # Round 5 (code review, important 1): ipc_name() is None (socket path too long, no
+        # private /run/user/<uid>); a second launch must not build a Waker on None.
+        lock = FakeLock()
+        with mock.patch.object(single_instance, 'instance_name', return_value=None):
+            outcome = self.claim(lock, None)
+        self.assertEqual(outcome, single_instance.CANNOT_WAKE)
+        self.assertEqual(self.now, 0.0)                    # at once: no retry loop
+        self.assertTrue(any('cannot be woken' in line for line in self.lines), self.lines)
+
+    @unittest.skipUnless(POSIX, 'the POSIX lock')
+    def test_a_long_passwd_home_second_launch_gets_cannot_wake_with_the_real_lock(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = os.path.join(d, 'x' * 90)
+            env = {'WHISPERWRITER_TEST_PASSWD_HOME': home,
+                   'WHISPERWRITER_TEST_HOST_ID': 'machine-id:round5'}
+            with mock.patch.dict(os.environ, env, clear=True), \
+                    mock.patch.object(correction_ipc, 'run_dir_usable', return_value=False):
+                correction_ipc.reset_cache()
+                self.addCleanup(correction_ipc.reset_cache)
+                self.assertIsNone(correction_ipc.ipc_name())
+                holder = single_instance.PosixLock(single_instance.lock_path())
+                self.assertTrue(holder.try_acquire())          # the "first launch"
+                try:
+                    outcome = single_instance.claim(timeout_s=1.0, sleep=lambda s: None,
+                                                    log=self.lines.append)
+                finally:
+                    holder.release()
+        self.assertEqual(outcome, single_instance.CANNOT_WAKE)
+
+    def test_a_waker_that_cannot_be_built_fails_open(self):
+        # Round 5 (code review, important 2)
+        with mock.patch.object(single_instance, 'Waker', side_effect=RuntimeError('no Qt')), \
+                mock.patch.object(single_instance, 'instance_name', return_value='ww'):
+            outcome = self.claim(FakeLock(), None)
+        self.assertEqual(outcome, PRIMARY)
+        self.assertTrue(any('guard is off' in line for line in self.lines), self.lines)
+
+    def test_a_waker_step_that_raises_fails_open(self):
+        class Broken(FakeWaker):
+            def step(self):
+                raise RuntimeError('QLocalSocket exploded')
+        waker = Broken()
+        self.assertEqual(self.claim(FakeLock(), waker), PRIMARY)
+        self.assertTrue(waker.closed)
+        self.assertTrue(any('guard is off' in line for line in self.lines), self.lines)
+
+    def test_release_lets_go_of_the_held_lock_once(self):
+        lock = FakeLock(free_after=0)
+        self.claim(lock, FakeWaker())
+        single_instance.release()
+        single_instance.release()
+        self.assertEqual(lock.released, 1)
+        self.assertIsNone(single_instance.held())
+
+
+# --------------------------------------------------------------------------------------------
+# real processes
+# --------------------------------------------------------------------------------------------
+
+@unittest.skipUnless(POSIX, 'process tests use SIGKILL and a POSIX lock directory')
+class ProcessSpec(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.procs = []
+        self.addCleanup(self.kill_all)
+
+    def kill_all(self):
+        for p in self.procs:            # only PIDs this test spawned
+            if p.poll() is None:
+                p.kill()
+            p.wait(5)
+            if p.stdout:
+                p.stdout.close()
+
+    def env(self, tag):
+        env = dict(os.environ)
+        # The test identity: an absolute socket path, with the lock beside it. The lock and
+        # socket never depend on XDG_RUNTIME_DIR, TMPDIR or HOME (InstancePathSpec, and the
+        # environment-variation test below).
+        env['WHISPERWRITER_IPC_NAME'] = os.path.join(self.dir.name, f'ww-{tag}')
+        env['QT_QPA_PLATFORM'] = 'offscreen'
+        return env
+
+    def spawn(self, tag, mode='serve', timeout=5.0, stay=3.0, start_at=0.0, env=None,
+              delay=0.0):
+        p = subprocess.Popen(
+            [sys.executable, HELPER, '--mode', mode, '--timeout', str(timeout),
+             '--stay', str(stay), '--start-at', repr(start_at), '--delay', str(delay)],
+            env=env or self.env(tag), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True)
+        self.procs.append(p)
+        return p
+
+    @staticmethod
+    def outcome(p, wait=30):
+        """[outcome, claim start (epoch s), spin entered (epoch s)]"""
+        line = p.stdout.readline().split()
+        p.wait(wait)
+        return line
+
+    # The race is proven, not assumed: every helper must have been spinning before the start
+    # instant, and the two claims of a pair must start within RACE_SKEW_S of each other.
+    # Measured on this machine under load from sibling test suites: max 38.9 ms, median 4.9 ms
+    # over 40 pairs; unloaded, max 7.3 ms, median 0.3 ms. A batch that misses either bound is
+    # run again (up to RACE_RETRIES times); a wrong outcome is never retried.
+    RACE_SKEW_S = 0.050
+    RACE_RETRIES = 3
+
+    def run_race_batch(self, first, batch):
+        start_at = time.time() + 1.5          # after both have imported PySide6
+        running = []
+        for i in range(first, first + batch):
+            env = self.env(f'race{i}-{start_at:.3f}')
+            running.append((self.spawn('', start_at=start_at, env=env),
+                            self.spawn('', start_at=start_at, env=env)))
+        skews, late = [], 0
+        for i, (a, b) in enumerate(running, start=first):
+            (oa, ta, sa), (ob, tb, sb) = self.outcome(a), self.outcome(b)
+            self.assertEqual(sorted([oa, ob]), sorted([PRIMARY, WOKE]), f'pair {i}')
+            late += sum(float(s) >= start_at for s in (sa, sb))
+            skews.append(abs(float(ta) - float(tb)))
+        return skews, late
+
+    def test_raced_launch_pairs_always_end_with_exactly_one_primary(self):
+        pairs, batch = 40, 8
+        all_skews, reruns = [], 0
+        for first in range(0, pairs, batch):
+            for attempt in range(self.RACE_RETRIES + 1):
+                skews, late = self.run_race_batch(first, batch)
+                if late == 0 and max(skews) <= self.RACE_SKEW_S:
+                    all_skews += skews
+                    break
+                reruns += 1
+            else:
+                self.fail(f'batch {first}: no run raced within {self.RACE_SKEW_S * 1000:.0f} ms '
+                          f'with every helper spinning before the start (last: {late} late, '
+                          f'max skew {max(skews) * 1000:.1f} ms)')
+        all_skews.sort()
+        print(f'\n  {pairs} raced pairs, claim start skew: max {all_skews[-1] * 1000:.1f} ms, '
+              f'median {all_skews[len(all_skews) // 2] * 1000:.1f} ms; batches rerun: {reruns}',
+              file=sys.stderr)
+
+    def test_a_sigkilled_holder_does_not_block_the_next_launch(self):
+        holder = self.spawn('kill', mode='hold', stay=60)
+        self.assertEqual(holder.stdout.readline().split()[0], PRIMARY)
+        # control: while it lives, a launch cannot become primary (it holds, never answers)
+        self.assertEqual(self.outcome(self.spawn('kill', timeout=1.0))[0], NOT_RESPONDING)
+        os.kill(holder.pid, signal.SIGKILL)
+        holder.wait(5)
+        nxt = self.spawn('kill', timeout=5.0, stay=0.1)
+        outcome, started, _ = nxt.stdout.readline().split()
+        elapsed = time.time() - float(started)
+        nxt.wait(10)
+        self.assertEqual(outcome, PRIMARY)
+        self.assertLess(elapsed, 1.0)             # at once: the kernel dropped the dead lock
+
+    def test_a_hung_primary_gives_not_responding_within_a_bounded_time(self):
+        primary = self.spawn('hang', mode='hang', stay=30)
+        self.assertEqual(primary.stdout.readline().split()[0], PRIMARY)
+        time.sleep(0.3)                   # it is listening (but never runs its event loop)
+        second = self.spawn('hang', timeout=2.0)
+        outcome, started, _ = second.stdout.readline().split()
+        # measured from the moment the launch started claiming, so interpreter start-up
+        # under a loaded machine does not count
+        elapsed = time.time() - float(started)
+        second.wait(10)
+        self.assertEqual(outcome, NOT_RESPONDING)
+        self.assertGreaterEqual(elapsed, 2.0)
+        self.assertLess(elapsed, 2.0 + 1.5)       # the timeout plus one retry step and slack
+        self.assertIsNone(primary.poll())         # never killed by the second launch
+
+    def test_a_holder_that_exits_without_serving_hands_the_lock_to_the_waiting_launch(self):
+        # restart / update hand-over: the holder never listens and exits after 1.5 s
+        holder = self.spawn('handover', mode='hold', stay=1.5)
+        self.assertEqual(holder.stdout.readline().split()[0], PRIMARY)
+        second = self.spawn('handover', timeout=6.0, stay=0.1)
+        self.assertEqual(self.outcome(second)[0], PRIMARY)
+
+    def test_a_primary_that_listens_only_after_its_startup_is_woken_not_reported_hung(self):
+        # the primary takes the lock, "loads the model" for 1.5 s with no socket, then serves
+        primary = self.spawn('late', mode='serve', delay=1.5, stay=4.0)
+        self.assertEqual(primary.stdout.readline().split()[0], PRIMARY)
+        t0 = time.monotonic()
+        second = self.spawn('late', timeout=8.0)
+        self.assertEqual(self.outcome(second)[0], WOKE)
+        self.assertLess(time.monotonic() - t0, 8.0)
+        self.assertIsNone(primary.poll())
+
+    def production_env(self, host, **changes):
+        """The PRODUCTION derivation (default_posix_paths), no WHISPERWRITER_IPC_NAME override.
+
+        Two test-only seams stand in for what a test cannot change: the passwd home (a
+        temporary directory, never the real one) and the host identity, which replaces the
+        machine-id / host name (unique per test, so runs and the user's real instance never
+        meet). Everything else comes from `changes`."""
+        env = dict(os.environ)
+        env.pop('WHISPERWRITER_IPC_NAME', None)
+        env['QT_QPA_PLATFORM'] = 'offscreen'
+        env['WHISPERWRITER_TEST_PASSWD_HOME'] = os.path.join(self.dir.name, 'passwd-home')
+        env['WHISPERWRITER_TEST_HOST_ID'] = f'machine-id:{host}-{os.getpid()}'
+        # never the real home, whichever rule a mutation might switch to
+        env['HOME'] = tempfile.mkdtemp(dir=self.dir.name)
+        for key, value in changes.items():
+            if value is None:
+                env.pop(key, None)
+            else:
+                env[key] = value
+        return env
+
+    def test_the_environment_does_not_change_the_lock_or_the_socket(self):
+        # B1 / m1 / round 3 I3, through default_posix_paths(): one launch with
+        # XDG_RUNTIME_DIR, the other without it and with another TMPDIR and HOME.
+        def first(host):
+            return self.production_env(host, XDG_RUNTIME_DIR=tempfile.mkdtemp(dir=self.dir.name))
+
+        def second(host):
+            return self.production_env(host, XDG_RUNTIME_DIR=None,
+                                       TMPDIR=tempfile.mkdtemp(dir=self.dir.name))
+        primary = self.spawn('', mode='serve', stay=4.0, env=first('seq'))
+        self.assertEqual(primary.stdout.readline().split()[0], PRIMARY)
+        self.assertEqual(self.outcome(self.spawn('', timeout=5.0, env=second('seq')))[0], WOKE)
+        # and raced, both ways round
+        for n, order in enumerate(((first, second), (second, first))):
+            start_at = time.time() + 1.5
+            a = self.spawn('', start_at=start_at, env=order[0](f'race{n}'))
+            b = self.spawn('', start_at=start_at, env=order[1](f'race{n}'))
+            self.assertEqual(sorted([self.outcome(a)[0], self.outcome(b)[0]]),
+                             sorted([PRIMARY, WOKE]))
+
+    def test_another_host_sharing_the_home_is_its_own_primary(self):
+        # Round 3, I2: an NFS home seen from two hosts (same uid, same passwd home); round 4:
+        # two hosts are two machine-ids
+        a = self.spawn('', mode='hold', stay=10, env=self.production_env('hostA'))
+        self.assertEqual(a.stdout.readline().split()[0], PRIMARY)
+        b = self.spawn('', mode='hold', stay=0.1, timeout=2.0, env=self.production_env('hostB'))
+        self.assertEqual(self.outcome(b)[0], PRIMARY)
+        # control: the same machine is the same instance
+        c = self.spawn('', timeout=1.0, env=self.production_env('hostA'))
+        self.assertEqual(self.outcome(c)[0], NOT_RESPONDING)       # A holds and never serves
+
+
+if __name__ == '__main__':
+    unittest.main()

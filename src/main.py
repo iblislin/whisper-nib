@@ -51,6 +51,7 @@ import tls  # noqa: E402
 import i18n  # noqa: E402
 import load_times  # noqa: E402
 import models  # noqa: E402
+import single_instance  # noqa: E402
 from audio_player import Chime  # noqa: E402
 from correction_ipc import ipc_name  # noqa: E402
 from correction_paste import paste_correction  # noqa: E402
@@ -58,6 +59,7 @@ from i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
 from input_simulation import InputSimulator  # noqa: E402
 from key_listener import KeyListener  # noqa: E402
 from result_thread import ContinuousRecorder, ResultThread  # noqa: E402
+from semantic_qt import Modal  # noqa: E402
 from transcription import create_local_model, opencc_uses_package, warm_opencc  # noqa: E402
 from tray import (CORRECT_LABEL, EXIT_LABEL, OPEN_LOGS_LABEL, SETTINGS_LABEL,  # noqa: E402, F401
                   TRAY_STATES, Tray, tray_tooltip)
@@ -104,6 +106,21 @@ HOTKEY_NONE_MESSAGE = QT_TRANSLATE_NOOP(
 HOTKEY_FALLBACK_TITLE = QT_TRANSLATE_NOOP('main', 'Correction popup hotkey: {hotkey}')
 HOTKEY_FALLBACK_MESSAGE = QT_TRANSLATE_NOOP(
     'main', '{explanation}. See why, or make it available, in Settings → Correction popup.')
+# A second launch found a WhisperWriter that holds the single-instance lock but did not answer
+# (docs/single-instance-design.md §6.1). The other process is never killed.
+NOT_RESPONDING_TITLE = QT_TRANSLATE_NOOP(
+    'main', 'WhisperWriter is already running but not responding')
+NOT_RESPONDING_MESSAGE = QT_TRANSLATE_NOOP(
+    'main', 'It may still be starting (loading the model): wait a moment and try again. If it '
+            'stays like this, end WhisperWriter in Task Manager (on Linux with kill), then '
+            'start it again.')
+# A second launch found a running WhisperWriter it has no way to wake: this user has no local
+# socket (its path is too long, and there is no private /run/user directory).
+CANNOT_WAKE_TITLE = QT_TRANSLATE_NOOP(
+    'main', 'WhisperWriter is already running (its window cannot be brought up)')
+CANNOT_WAKE_MESSAGE = QT_TRANSLATE_NOOP(
+    'main', 'The running WhisperWriter cannot be asked to show its window, because there is '
+            'no local socket for this user. Open it from its tray icon.')
 
 
 def tr(text):
@@ -156,6 +173,41 @@ def _ipc_handler(app, sock):
     return lambda: app.on_ipc_ready(sock)
 
 
+def _release_unreachable_lock():
+    """This primary cannot be reached on its socket, so a later launch could only ever report
+    it as not responding: let go of the single-instance lock, and the guard is off for this
+    run (round 5, code review; design note §5.3). A second launch then starts normally."""
+    single_instance.release()          # harmless when no lock is held (guest, guard off)
+    print('Single instance: the local socket is unusable, so the guard is off for this run.')
+
+
+def _is_replay_run(argv):
+    """`--replay` on the command line, bare or as `--replay=<wav>`: such a run is a guest
+    (docs/single-instance-design.md §6.3). Read here rather than through debug_trace, which
+    main reaches only through install_log_stamps() and attach() (tests/test_debug_trace.py)."""
+    flag = debug_trace.REPLAY_FLAG
+    return any(item == flag or item.startswith(flag + '=') for item in argv)
+
+
+def report_not_responding(title=NOT_RESPONDING_TITLE, message=NOT_RESPONDING_MESSAGE):
+    """Tell the user that another WhisperWriter holds the lock but was not woken: by default
+    because it does not answer; report_cannot_wake() passes the no-socket texts.
+
+    The interface language is the system's: reading the ui_language setting would mean
+    ConfigManager.initialize(), which may upgrade and rewrite the configuration file that the
+    other, running process owns."""
+    print(f'{title}. {message}')
+    app = QApplication.instance() or QApplication(sys.argv)
+    apply_theme(app)
+    i18n.apply(None, app)
+    Modal.message(None, tr(title), tr(message))
+
+
+def report_cannot_wake():
+    """Another WhisperWriter runs, and this user has no local socket to wake it with."""
+    report_not_responding(CANNOT_WAKE_TITLE, CANNOT_WAKE_MESSAGE)
+
+
 class WhisperWriterApp(QObject):
     # A notice raised on an engine thread, delivered to the GUI thread (queued).
     backendNotice = Signal(str, str)
@@ -164,13 +216,19 @@ class WhisperWriterApp(QObject):
 
     # Whether the "still in the tray" hint was given; an instance flag shadows this default.
     _tray_hint_shown = False
+    # A guest (--replay) runs next to the real app without the single-instance lock, so it
+    # neither removes nor takes the correction socket.
+    guest = False
 
     # ----------------------------------------------------------------------------------
     # construction
     # ----------------------------------------------------------------------------------
-    def __init__(self, config_seeded=False):
+    def __init__(self, config_seeded=False, guest=False):
         super().__init__()
-        self.app = QApplication(sys.argv)
+        self.guest = guest
+        # single_instance.claim() made one when it had to wait for the lock (a restart's
+        # hand-over); Qt allows only one per process.
+        self.app = QApplication.instance() or QApplication(sys.argv)
         # The theme comes before any widget so that every widget is born with its font.
         apply_theme(self.app)
         keep_running_without_windows(self.app)
@@ -616,7 +674,30 @@ class WhisperWriterApp(QObject):
     # ----------------------------------------------------------------------------------
     def start_ipc_server(self):
         name = ipc_name()
+        # getattr: tests and tools borrow this method on objects that are not this class.
+        if getattr(self, 'guest', False):
+            self.ipc_server = None
+            print(f'Running as a guest (--replay): the local socket {name} is left to the '
+                  'running WhisperWriter, if any.')
+            return
+        if name is None:
+            # No safe place for it (no passwd entry and no home; correction_ipc said why).
+            self.ipc_server = None
+            print('Running with no local socket: the correction popup cannot be opened by '
+                  'bin/whisper-correct, and a second launch cannot reach this one.')
+            return
+        unusable = False
+        if os.path.isabs(name):
+            # The per-user socket path (correction_ipc); its directory may not exist yet. A
+            # directory that cannot be made (read-only home) is reported like a failed listen,
+            # which follows: the program carries on without the socket.
+            try:
+                os.makedirs(os.path.dirname(name), mode=0o700, exist_ok=True)
+            except OSError as error:
+                print(f'Cannot create the directory of the local socket {name}: {error}')
+                unusable = True
         # A crashed earlier run leaves its socket file behind, and listen() would then fail.
+        # Only the holder of the single-instance lock gets here, so such a file is stale.
         QLocalServer.removeServer(name)
         self.ipc_server = QLocalServer(self)
         # Whoever can connect can open a window on the screen: this user only.
@@ -624,6 +705,9 @@ class WhisperWriterApp(QObject):
         self.ipc_server.newConnection.connect(self.on_ipc_connection)
         if not self.ipc_server.listen(name):
             print(f'Cannot listen on the local socket {name}: {self.ipc_server.errorString()}')
+            unusable = True
+        if unusable:
+            _release_unreachable_lock()
 
     def on_ipc_connection(self):
         server = self.ipc_server
@@ -640,7 +724,7 @@ class WhisperWriterApp(QObject):
                 self.on_ipc_ready(sock)
 
     def on_ipc_ready(self, sock):
-        """One request is one line: `open` or `toggle`; anything else is ignored."""
+        """One request is one line: `open`, `toggle` or `show`; anything else is ignored."""
         if not sock.canReadLine():
             if sock.bytesAvailable() > IPC_MAX_PENDING_BYTES:
                 sock.abort()
@@ -650,6 +734,15 @@ class WhisperWriterApp(QObject):
             self.open_correction_popup()
         elif request == 'toggle':
             self.correction_popup.toggle()
+        elif request == single_instance.SHOW_REQUEST:
+            # A second launch. The answer means "this event loop is alive", so it goes first:
+            # a window that fails to come up must not make the primary look hung.
+            # disconnectFromServer() below waits for the answer to be written.
+            sock.write(single_instance.SHOW_ACK)
+            try:
+                self.show_window()
+            except Exception as error:  # noqa: BLE001 -- reported; the request was answered
+                print(f'Cannot bring the window to the front: {error}')
         sock.disconnectFromServer()
 
     # ----------------------------------------------------------------------------------
@@ -677,6 +770,9 @@ class WhisperWriterApp(QObject):
         close = getattr(getattr(self, 'local_model', None), 'close', None)
         if callable(close):
             close()
+        # Last, once nothing holds the socket, the hotkey or whisper-server any more: a
+        # restarted or updated process can become the primary at once.
+        single_instance.release()
 
     def exit_app(self):
         self.cleanup()
@@ -768,12 +864,29 @@ class WhisperWriterApp(QObject):
 
 
 if __name__ == '__main__':
+    # Before any HTTPS (update check, model download, API mode): verify with the OS (tls.py).
+    # It writes nothing, so it may come before the single-instance claim.
+    tls.use_os_trust_store()
+    # One WhisperWriter per user (docs/single-instance-design.md). A GUI launch claims the lock
+    # before anything else, prepare_frozen_environment() included: seeding config.yaml and
+    # opening the log are first-run writes that only the primary may make. The headless modes
+    # never touch the lock, and a --replay run is a guest next to the real app.
+    headless = '--selftest' in sys.argv or '--update-check' in sys.argv
+    guest = _is_replay_run(sys.argv[1:])
+    if not headless and not guest:
+        outcome = single_instance.claim()
+        if outcome == single_instance.WOKE:
+            sys.exit(0)
+        if outcome == single_instance.NOT_RESPONDING:
+            report_not_responding()
+            sys.exit(single_instance.EXIT_NOT_RESPONDING)
+        if outcome == single_instance.CANNOT_WAKE:
+            report_cannot_wake()
+            sys.exit(single_instance.EXIT_NOT_RESPONDING)
     frozen_paths = app_paths.prepare_frozen_environment()
     # The debug flags (docs/debug-trace.md): without --debug-trace / --replay / the environment
     # variable both calls return at once and the program is exactly what it was.
     debug_trace.install_log_stamps()
-    # Before any HTTPS (update check, model download, API mode): verify with the OS (tls.py).
-    tls.use_os_trust_store()
     if '--selftest' in sys.argv:
         import selftest
         sys.exit(selftest.main(sys.argv[1:]))
@@ -782,6 +895,6 @@ if __name__ == '__main__':
         sys.exit(updater.cli_main(sys.argv[1:]))
     else:
         application = WhisperWriterApp(
-            config_seeded=bool(frozen_paths and frozen_paths.get('seeded')))
+            config_seeded=bool(frozen_paths and frozen_paths.get('seeded')), guest=guest)
         debug_trace.attach(application)
         application.run()

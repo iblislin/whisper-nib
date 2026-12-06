@@ -59,7 +59,9 @@ ENV_ALLOW = (
     'OPENAI_API_KEY',             # transcription: API key, beats model_options.api.api_key
     'WHISPER_ARG_DEVICE',         # whispercpp_backend: GPU index unless extra_args has -dev
     'WHISPERWRITER_PROFILE',      # utils: config profile
-    'WHISPERWRITER_IPC_NAME',     # correction_ipc: the popup's local socket name
+    'WHISPERWRITER_IPC_NAME',     # correction_ipc: the popup's local socket name (test override)
+    'WHISPERWRITER_TEST_PASSWD_HOME',  # correction_ipc: test seam for the passwd home
+    'WHISPERWRITER_TEST_HOST_ID',  # correction_ipc: test seam for the host identity
     'APPDATA',                    # app_paths: per-user data (config, logs, recordings)
     'LOCALAPPDATA',               # updater: downloaded updates
     'LANG', 'LANGUAGE', 'LC_ALL',  # locale (LC_* below by prefix)

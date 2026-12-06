@@ -1,0 +1,489 @@
+# Single instance: design note (0.2.1, issue #5)
+
+The spec is `docs/rc8-plan.md` § Later (0.2.1), first item. This note checks the prior art
+and the platform behaviour that spec relies on, records where the evidence led away from it,
+and then states the design. It was written before the code, in its own commit.
+
+## 1. The problem in one paragraph
+
+A second launch, for example a double-clicked shortcut, starts a second full WhisperWriter.
+That means two tray icons, the model loaded twice on the GPU, and every dictation typed twice.
+"Connect to the running copy, and listen myself if nobody answers" is check-then-act. Two
+launches a moment apart can both fail to connect, because the first is still starting, and
+then both become primary. So the decision of who is primary has to be one atomic operation,
+and the wake-up message to the primary comes after it, as a separate step.
+
+## 2. Prior art (verified)
+
+| Project | Who is primary | How a later launch reaches it | Crash of the primary | Hung primary |
+|---|---|---|---|---|
+| Qt Solutions `QtSingleApplication` (`QtLocalPeer`) | a **non-blocking file lock** (`QtLockedFile::lock(WriteLock, false)`) on `<socketName>-lockfile` in the temp dir | `QLocalSocket` to a `QLocalServer`; the name carries the uid (Unix) or session id (Windows); the client tries twice, *"in case the other instance is just starting up"*, and waits for an `"ack"` reply | the lock is an OS file lock, so the kernel drops it; a leftover Unix socket file is removed and listen is retried | `sendMessage` returns false after its timeout |
+| itay-grudev `SingleApplication` (MIT plus a no-ML-training clause) | a `QSharedMemory` block; the first process to find it absent is primary | `QLocalSocket` to the primary's `QLocalServer`; the primary emits `instanceStarted()` | README: *"can recover from being forcefully killed on \*nix systems"*: it resets the block when no instance runs | no timeout is documented |
+| Chromium `ProcessSingleton` (POSIX) | a `SingletonLock` **symlink** whose target is `hostname-pid` | `SingletonSocket` (a Unix socket in a temp dir, plus a cookie checked before and after connecting); sends the cwd and argv; the primary replies `ACK` (or `SHUTDOWN`) | same-host lock whose PID is not Chrome: unlinked; another host: the user is asked | `kTimeoutInSeconds = 20`; then *"the first process will be considered as hung"* and is **sent SIGKILL** |
+| Firefox `nsProfileLock` (Unix) | **`fcntl(F_SETLK)` on `.parentlock` first**, *"more reliable on a local machine, but may not be supported by an NFS server"*; a symlink `IP:+pid` as the fallback | n/a (remote control is a separate mechanism) | fcntl locks are dropped by the kernel; symlinks are removed by a fatal-signal handler | n/a |
+
+Sources:
+- QtSingleApplication: https://github.com/qtproject/qt-solutions/blob/master/qtsingleapplication/src/qtlocalpeer.cpp
+- SingleApplication: https://github.com/itay-grudev/SingleApplication (README)
+- Chromium: https://chromium.googlesource.com/chromium/src/+/main/chrome/browser/process_singleton_posix.cc (header comment)
+- Firefox: https://searchfox.org/mozilla-central/source/toolkit/profile/nsProfileLock.cpp
+
+What we take from them:
+- **Lock first, then IPC** is exactly QtSingleApplication's structure. It uses a non-blocking OS
+  file lock, then a local server, then a client that retries because the primary may still be
+  starting, and waits for an ack.
+- **A kernel-held lock beats a PID heuristic.** Firefox prefers fcntl for that reason, and
+  Chromium and SingleApplication each need their own stale-lock recovery code.
+- **An ack with a bounded wait.** Chromium uses 20 s, and we use the same figure (§6).
+- **We do not copy Chromium's SIGKILL of a hung primary.** The spec forbids it: the old process
+  may be typing or saving.
+
+## 3. Platform semantics relied on (verified, with what could not be)
+
+### 3.1 `QLockFile` (considered, not chosen)
+
+Qt docs (https://doc.qt.io/qt-6/qlockfile.html) and qtbase `dev` source
+(https://github.com/qt/qtbase/blob/dev/src/corelib/io/qlockfile.cpp,
+`qlockfile_unix.cpp`):
+- The lock file stores the **PID**, the **app name** (`processNameByPid(pid)`), the
+  **hostname**, and in recent Qt also the **machine id** and **boot id**.
+- `tryLock` creates the file with `O_CREAT|O_EXCL`, then also takes `flock(LOCK_EX|LOCK_NB)` on it.
+- On failure it checks `isApparentlyStale()`. That returns true **if the file is older than
+  `staleLockTime` (default 30 s), checked before the PID**, if the boot id differs, or if
+  `isProcessRunning(pid, appname)` is false.
+- `isProcessRunning` is `kill(pid, 0)`. On Linux it then compares the basename of
+  `/proc/<pid>/exe` with the stored app name, which is the PID-reuse check.
+- The stale file is removed only if `removeStaleLock()` can take the `flock`. A live holder
+  therefore keeps its lock on a local filesystem even when the file "looks stale".
+
+What this means for us:
+- **PID reuse is caught only by the executable's basename.** From source, every WhisperWriter
+  process is `python3.12`, so any other Python process that reuses a crashed primary's PID
+  looks like "WhisperWriter still running".
+- The 30 s age rule rescues that case only because Qt then falls through to the `flock` test.
+  With `setStaleLockTime(0)`, which you would set so a long-running holder does not look stale,
+  the PID-reuse case would block startup until that unrelated process exits.
+- In the end, the correctness of QLockFile on Linux rests on the `flock` it takes underneath.
+
+**Decision (deviation from the spec's "or QLockFile"):** on Linux we take that `flock`
+directly (Python's `fcntl.flock`). The kernel releases it when the holding process dies, for
+any reason including SIGKILL, and nothing compares PIDs, hostnames or app names. No PID-reuse
+case exists to review. The lock file is never deleted (see §5.1).
+
+### 3.2 `CreateMutexW` (Windows)
+
+https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-createmutexw:
+- *"If the mutex is a named mutex and the object existed before this function call, the
+  return value is a handle to the existing object, and GetLastError returns
+  ERROR_ALREADY_EXISTS."* Creation and the "already exists" answer come from one call, so the
+  test is atomic.
+- *"If lpMutexAttributes is NULL, the handle cannot be inherited by child processes."*
+- *"The system closes the handle automatically when the process terminates. The mutex object
+  is destroyed when its last handle has been closed."* So a crashed or killed primary releases it.
+- The `Local\` prefix puts the name in the **session** namespace (Kernel Object Namespaces).
+- The same page warns: *"a malicious user can create this mutex before you do and prevent your
+  application from starting … To limit your application to one instance per user, create a
+  locked file in the user's profile directory."*
+
+Consequences for our design:
+- **The losing side must close the handle it was given.** Otherwise the loser's own handle
+  keeps the mutex object alive after the old primary exits. Every later `CreateMutexW` in its
+  retry loop would then report `ERROR_ALREADY_EXISTS` until the timeout, and the update or
+  restart hand-over would deadlock against itself. Tested with a fake kernel32.
+- `Local\` is per session, not per user. Two accounts in one session (`runas`) would share it,
+  so the name also carries the user name (§5.2).
+- **About squatting:** a process that pre-creates the name can only make our launch take the
+  "not responding" path. That path shows a message and starts nothing. It does not end up in
+  a silent state or a hang. Such a process would already be running in this user's session,
+  where it could do worse. The spec's preference for the mutex (immediate release by the
+  kernel) stands.
+
+Not verified here: the exact delay between `TerminateProcess` and the handle being closed.
+The docs give no figure. The Windows B smoke test in the plan (double-click ten times, then end
+the task and relaunch) is where this gets measured.
+
+### 3.3 `QLocalServer` / `QLocalSocket`
+
+Qt docs (https://doc.qt.io/qt-6/qlocalserver.html):
+- `listen()`: *"On Windows, two local servers can listen to the same pipe at the same time,
+  but each incoming connection will go to any one of them."* This confirms the spec: on
+  Windows a successful listen does not show there is no other instance. qtbase
+  `qlocalserver_win.cpp` passes `PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED` and
+  `PIPE_UNLIMITED_INSTANCES`. `FILE_FLAG_FIRST_PIPE_INSTANCE` is **not** used.
+- `removeServer()`: *"On Windows, this function does nothing; on Unix, it removes the socket
+  file … Be careful to avoid removing sockets of running instances."* Today every launch calls
+  it, and that is the rc.8 [QUIRK]: a second copy unlinks the first one's socket. After this
+  change, only the lock holder ever reaches `start_ipc_server()`, so a socket file it finds
+  is stale by construction.
+- On Linux a client's `connect()` to a Unix socket succeeds while the server process is not
+  accepting. The kernel queues the connection in the listen backlog. So "connected" proves
+  nothing about liveness, and an explicit **ack line** from the primary's event loop is what
+  proves it is responsive. Measured with PySide6 6.12.1: a request and an ack round-trip
+  through `waitForConnected` / `waitForReadyRead` with no event loop running in the client.
+- **Names versus paths** (round 2, review m1). The docs say of `listen(name)`: *"Usually you
+  would just pass in a name like "foo", but on Unix this could also be a path such as
+  "/tmp/foo" and on Windows this could be a pipe path such as "\\.\pipe\foo"."* A bare name
+  on Unix is placed under `QDir::tempPath()`. Measured with PySide6 6.12.1:
+  - `QDir.tempPath()` re-reads `$TMPDIR` on every call, so two launches with different
+    `TMPDIR` look for different socket files. A healthy primary would then look hung.
+  - An absolute path listens and connects, and `UserAccessOption` gives the socket file mode
+    0700. Closing the server removes the file.
+  - Path length: 106 bytes listen; 107, 108 and 120 bytes fail with
+    `QLocalServer::listen: Name error` (`sun_path` is 108 bytes).
+
+  So on Linux the socket is an absolute per-user path (§5.1). On Windows the pipe namespace
+  `\\.\pipe\` is the same for every environment, and the bare name stays.
+
+## 4. Where the evidence differs from the spec
+
+1. **Linux lock = `fcntl.flock`, not `QLockFile`** (§3.1). It is the same kernel primitive
+   QLockFile relies on underneath, without the PID/app-name heuristics. As a result, no
+   PID-reuse case remains.
+2. **The loser also retries the lock, not only the connection.** The spec has the loser retry
+   only the connect. With that alone, a restart (`restart_app` starts the new process while the
+   old one is still exiting) would find the lock held and the socket closed, and would wrongly
+   report "not responding". Retrying both covers the hand-over (§7). It stays deadlock-free,
+   because the lock is only ever *tried* (§8).
+3. **`--replay` runs as a guest, not "unaffected".** It is a full GUI run with its own model
+   and tray (docs/debug-trace.md). Letting it skip the guard but keep `start_ipc_server()`
+   would unlink the real primary's socket, which is the old quirk again. A guest therefore
+   takes neither the lock nor the socket (§6.3).
+4. **Startup before the event loop runs.** The primary listens only near the end of
+   `initialize_components()`, after `create_local_model()`, which can load a model for
+   seconds. It answers only once `app.exec()` runs. So a second launch during the first one's
+   startup waits, and the timeout has to cover a normal startup (§6.1).
+5. **The Linux whisper-server child is not tied to the app on a crash.** The spec asks to
+   verify that a dead primary never leaves the GPU held.
+   - **Windows:** verified by reading `win_job.py` and `whispercpp_backend.py`. The child is
+     assigned to a `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` job whose only handle the app holds,
+     and the kernel kills the job when the app dies.
+   - **Linux: a known gap** (review m4b). The backend registers only `atexit(self.close)`. A
+     SIGKILL of the primary therefore leaves whisper-server running, holding the GPU, unless
+     the app runs under the systemd unit, whose cgroup stops it. The spec's line "the primary
+     dies → its whisper-server child dies with it" therefore holds on Windows and under
+     systemd, and **not** for a Linux primary started from a shortcut and killed with -9. The
+     next primary starts its own server alongside the orphan. The gap predates this change and
+     is not touched by it. Fixing it (for example `PR_SET_PDEATHSIG` in the child) is a
+     separate item.
+6. **Where the lock lives was derived from the environment in round 1** (review B1). It is now
+   a function of the uid alone (§5.1). With round 1's `$XDG_RUNTIME_DIR`-first rule, a launch
+   without that variable (sudo -u, env -i, a session without pam_systemd) locked a different
+   file. It became a second primary and then unlinked the first one's socket. That is the
+   rc.8 quirk again, so "stale by construction" (§3.3) was false.
+7. **The claim comes before `prepare_frozen_environment()`** (review m3). `prepare` seeds
+   `config.yaml` with an `exists()`-then-`copyfile` sequence and opens the log. A losing
+   launch must not write user files, so it now exits before `prepare` runs (§6.1).
+
+## 5. The lock
+
+### 5.1 Linux (and any non-Windows OS)
+
+- **One location rule for the lock AND the socket, from the uid and the host alone**
+  (round 2 B1/m1; host added in round 3 for I2): `correction_ipc.posix_paths(uid, passwd
+  home, host identity)` gives
+  - `<home>/.config/WhisperWriter/whisperwriter-<uid>-<tag>.lock`, and
+  - `<home>/.config/WhisperWriter/whisperwriter-<uid>-<tag>.sock` beside it.
+- `<home>` is `pwd.getpwuid(os.getuid()).pw_dir`.
+- `<tag>` is 12 hex digits of a salted SHA-256 of the host identity (round 4, n2), chosen in
+  this order:
+  1. `/etc/machine-id`;
+  2. `/var/lib/dbus/machine-id`;
+  3. `socket.gethostname()`.
+
+  The tag has a fixed length, so the 106-byte socket rule depends on the home path only.
+  machine-id(5) asks that the ID be treated as confidential, so it never appears raw in a file
+  name. An empty file or systemd's `uninitialized` placeholder is skipped.
+- `$HOME`, `$XDG_RUNTIME_DIR`, `$TMPDIR` and `$APPDATA` are never read in the normal case.
+  So every launch of one uid on one host finds the same lock and the same socket, whatever
+  its environment.
+- **Why the host** (round 3, review I2): an NFS-shared home is shared by every host that
+  mounts it, and Linux emulates `flock` on NFS with server-side locks. Host B would therefore
+  see host A's lock, but a Unix socket only reaches processes on its own host. Without the host
+  in the name, B would report 「已在執行但沒有回應」 for as long as A runs. With it, each host
+  has its own primary, which is what a user logged in on two machines wants.
+- **Why a machine-id rather than the host name** (round 4): it survives a rename of the
+  machine and a DHCP-assigned name. With the host name, a rename while a primary runs let the
+  next launch become a second primary. That gap now remains only on a system with no
+  machine-id at all, where the host name is the fallback.
+- When the socket path is longer than Qt's 106 bytes (§3.3), the socket moves to
+  `/run/user/<uid>/whisperwriter-<uid>-<tag>.sock` (if that directory is ours and mode 0700).
+  Otherwise there is **no socket** (round 4, n4). Round 3 fell back to a bare name, which Qt
+  would put in the shared, TMPDIR-dependent temp dir. The lock never leaves the home, so
+  there is still at most one primary; the cost is that a second launch cannot wake it, and it
+  reports "not responding".
+- Why not `/run/user/<uid>` always: it exists only while the user has a logind session. A
+  primary started without one, followed by a login, would put two launches on two files.
+- **No passwd entry** (round 3, review B2): a container run with `--user $(id -u)`, or a
+  failed LDAP/SSSD lookup, makes `pwd.getpwuid` raise `KeyError`. Then, and only then,
+  `_passwd_home` uses the process's own home (`expanduser('~')`) if that is absolute, and
+  prints one line saying so. Why this fallback: with no passwd entry nothing derived from the
+  uid alone names a home, and in a container `$HOME` is fixed by the image, the same for every
+  launch. The normal case still reads no environment. Accepted residual risk (round 4, n3): a
+  *transient* `getpwuid` failure, such as an LDAP/SSSD hiccup, in one launch while `$HOME`
+  differs from `pw_dir` makes that launch use another lock, and it can become a second
+  primary.
+- **With no absolute `$HOME` either, there is no lock and no socket.** `ipc_name()` returns
+  `None`, `lock_path()` raises `OSError`, `claim()` fails open ("guard is off"),
+  `start_ipc_server` runs without the socket, and `bin/whisper-correct` exits 1 with a line.
+  None of them raises.
+  - Round 3's first version fell back to `<temp dir>/whisperwriter-home-<uid>`. An automated
+    security review rejected that: a predictable name in the shared `/tmp` can be pre-created
+    or symlinked by another local user, to hold our lock (denial of start) or to redirect our
+    writes.
+  - Failing open was preferred over an `lstat`-every-component / `O_NOFOLLOW` check: it is
+    simpler, and this case is already degenerate.
+  - A test spies on `os.open`, `os.makedirs`, `os.mkdir` and `open` through that whole path,
+    `claim()` included, and asserts nothing under the temp dir is created or opened. A
+    built-in control checks that the spy sees a temp-dir open. Round 3's version of this test
+    pre-created a symlink under a patched `tempfile.gettempdir`; once the code stopped
+    calling that function, the test could no longer fail, so it was replaced (round 4).
+- Never in `/tmp`, where another user could pre-create or symlink the name.
+- **Test seams**, never set in production:
+  - `WHISPERWRITER_IPC_NAME` overrides the socket; an absolute value puts the lock at
+    `<value>.lock`.
+  - `WHISPERWRITER_TEST_PASSWD_HOME` and `WHISPERWRITER_TEST_HOST_ID` replace only the
+    passwd home and the host identity inside `default_posix_paths()`, so a process test still
+    runs the production derivation (round 3, review I3) and never touches the real files.
+  - All three are listed on the 「診斷」 page (`diagnostics.ENV_ALLOW`, round 4, n5), so one
+    left set by accident is visible. A test pins that list.
+- `start_ipc_server` creates the directory (mode 0700) before listening. If that fails (a
+  read-only home), it prints a line and the program carries on without the socket, exactly as
+  after a failed listen (round 3, review B2).
+- **A primary that cannot listen lets go of the lock** (round 5, code review). This covers
+  both a socket directory it cannot make and a failed `listen()`.
+  - Without this, every later launch would wait 20 s and report a healthy app as "not
+    responding".
+  - With it, the guard degrades to off for that run: a second launch becomes a second
+    primary. That is the same trade as fail-open (§5.3), and it is printed.
+  - A home on a filesystem without Unix sockets (some FUSE and sshfs mounts; review m7) now
+    falls under this rule instead of producing the false "not responding".
+- **No socket path at all** (`ipc_name()` is None: the path is too long and `/run/user/<uid>`
+  is not usable) is different, and **keeps** the lock. Every launch of this user on this host
+  derives the same None, so a second launch can tell the situation apart without waiting.
+  `claim()` returns `CANNOT_WAKE` at once, and the launch shows 「WhisperWriter 已在執行（無法喚醒
+  視窗）」 ("open it from its tray icon"), then exits 3. It never becomes a second instance and
+  never raises.
+  - Before round 5, the waiting launch built a `Waker` on `None`. The review expected a
+    traceback. Measured with PySide6 6.12.1: `connectToServer(None)` is accepted as an empty
+    name and never connects, so the real symptom was a false "not responding" after 20 s.
+  - Both tests for this fail if the check is removed.
+- **Memoized per process** (round 5): `default_posix_paths()` and the Windows user are derived
+  once per process, so a fallback warning prints once and the lock and the socket can never
+  come from two different derivations within one run. The test seams bypass the memo, and
+  `reset_cache()` clears it for tests.
+- `os.open(path, O_RDWR | O_CREAT, 0o600)`, then `fcntl.flock(fd, LOCK_EX | LOCK_NB)`.
+  `BlockingIOError` means *held by another process*. The fd is closed and the caller is told
+  "busy".
+- On success the file is truncated and our PID is written to it. The PID is for a person
+  reading it. Nothing reads it back to make a decision.
+- The fd is not inheritable. Python fds are non-inheritable by default (PEP 446), and a test
+  asserts `os.get_inheritable(fd) is False`. So neither whisper-server nor a restarted process
+  can keep the lock alive after the primary dies. That matters because a `flock` belongs to the
+  open file description, which an inherited fd would share.
+- **The file is never unlinked.** Deleting a flock'd file is the classic race: A holds inode 1,
+  someone unlinks the path, C creates inode 2 and locks it, and now A and C are both primary.
+  Leaving an empty-ish file behind is the safe trade.
+
+### 5.2 Windows
+
+- `CreateMutexW(NULL, FALSE, "Local\\<name>")`, with `<name>` from `ipc_name()`, i.e.
+  `whisperwriter-<user>`. Any `\` in it becomes `_`, because the docs forbid a backslash after
+  the prefix and in a pipe name.
+- `<user>` comes from the process token, not the `USERNAME` variable (round 2), and since
+  round 3 (review m6) it includes the domain: `GetUserNameExW(NameSamCompatible)` gives
+  `DOMAIN\user`. A local `bob` and `CORP\bob` in one session, which `GetUserNameW` would both
+  report as `bob`, therefore no longer share a name. Before that change, one of them got a
+  false "not responding". If that call fails, `GetUserNameW`, then `USERNAME`. The change is
+  tested with fake secur32/advapi32 objects; it has not been run on Windows.
+- Scope: `Local\` is the session namespace, one per logon session (§3.2), and the name carries
+  the token's user. A second session (fast user switching, RDP) or another account in this
+  session therefore never meets this mutex. Nothing here reads the environment, so the Windows
+  identity needed no change for B1. Only the user name moved from the variable to the token.
+- A handle with `GetLastError() == ERROR_ALREADY_EXISTS` means busy, and the handle is
+  **closed at once** (§3.2).
+- `NULL` with `ERROR_ACCESS_DENIED` means the name exists and belongs to someone else: busy.
+- On success, the handle is kept in a module global and never closed until `release()` or
+  process exit. `bInitialOwner` is FALSE: the mutex is used for its existence, never waited on,
+  so no thread ownership or abandonment semantics are involved.
+
+### 5.3 A lock that cannot be taken for an unexpected reason
+
+Examples: the data directory is not writable, `CreateMutexW` fails with some other error, or
+building the lock path raises. In that case the app **starts anyway** (fail-open) and prints
+one line saying the single-instance guard is off. Since round 3 (review B2) this covers **any**
+exception in `claim()`, including building the lock (`make_lock`) and not only `OSError` from
+taking it. Round 2 had `make_lock()` outside the guard, where `pwd`'s `KeyError` stopped startup.
+Since round 5 (code review) it also covers the waking: building the `Waker` (which may create
+the Qt application object) and every `step()`. The lock is then held by another process, so
+failing open there can mean a second instance, and the log line says so. A guard that
+prevents WhisperWriter from starting at all is worse than the bug it fixes.
+
+## 6. The flow
+
+### 6.1 A GUI launch
+
+`single_instance.claim()` is the first thing a GUI launch does in `src/main.py`'s `__main__`.
+It runs **before `prepare_frozen_environment()`** (round 2, review m3), and so before any
+config seeding, log file, model, tray or window. A launch that loses therefore writes no user
+file: it never runs `seed_user_config`'s `exists()`-then-`copyfile`, which could truncate the
+primary's fresh `config.yaml` during a burst of double-clicks right after an MSI install. The
+alternative, atomic seeding (an O_EXCL temp file plus a no-clobber rename), was rejected for
+two reasons:
+- a loser could still win the rename and create the config, and the primary would then not
+  see a first run, so it would not open its window;
+- the loser would still open and append to the log.
+
+The losing launch needs nothing from `prepare`: the theme finds its assets through
+`app_paths.bundle_dir()`, not the cwd. In a windowed frozen build its `print()` goes nowhere
+(Python's `print` returns when `sys.stdout` is `None`). The claim loops until a deadline
+(`WAKE_TIMEOUT_S = 20`, Chromium's figure):
+
+1. **Try the lock.** If it is taken, return `PRIMARY` and build the app normally.
+2. Otherwise, if there is no open connection, **try to connect** to the primary's socket
+   (`ipc_name()`, a short wait). On success, send `show\n` once.
+3. With a connection open, **wait briefly for the line `ok`**. If it arrives, return `WOKE`:
+   exit 0 without loading anything. If the server closes the connection (an old primary
+   shutting down), drop it and continue the loop.
+4. Sleep 200 ms and repeat.
+
+At the deadline the outcome is `NOT_RESPONDING`. The launch shows a themed `semantic_qt.Modal`:
+
+- header 「WhisperWriter 已在執行但沒有回應」 (English source: *WhisperWriter is already
+  running but not responding*);
+- body 「它可能還在啟動（正在載入模型），請稍候再試一次。如果一直如此，請在工作管理員（Linux 上用 kill）
+  結束 WhisperWriter，再重新開啟。」.
+
+It then exits with status 3. It **never kills the other process**. Both texts go through the
+app's catalogue (context `main`, `translations/whisperwriter_zh_TW.ts`).
+
+The primary's side is one more request on the existing correction socket. `show` **first
+writes `ok\n`**, then calls `show_window()` (the window's `bring_to_front()`), and an exception
+from that is printed, not raised (round 2, review m4a). The answer means "this event loop is
+alive", so a window that fails to come up must not make the next launch report a live primary
+as hung. The existing `disconnectFromServer()` follows, and Qt flushes pending writes before
+closing. `open` and `toggle` are
+unchanged, and so is `bin/whisper-correct`.
+
+A Qt application object is needed for the socket and for the dialog. `claim()` makes one
+(`QApplication.instance() or QApplication(sys.argv)`) only when it first needs a socket. A
+launch that gets the lock on the first try creates nothing. `WhisperWriterApp.__init__`
+reuses an existing application object instead of creating a second one.
+
+`systemd/whisperwriter.service` has `Restart=on-failure`. If the unit starts while another
+copy hangs, exit status 3 would restart it every 5 s, with a new dialog each time. So the unit
+gets `RestartPreventExitStatus=3`. A `WOKE` launch exits 0, which `on-failure` never restarts.
+
+Why 20 s: during the primary's own startup, the second launch cannot get an answer until the
+primary's event loop runs. A single bounded wait cannot tell "slow startup" from "hung". So the
+message says both ("may still be starting … try again") rather than claiming a hang it cannot
+prove.
+
+### 6.2 Headless modes: no guard at all
+
+- `--selftest` and `--update-check` return before the guard, exactly as today (CI runs them
+  next to nothing or next to a running app).
+
+### 6.3 `--replay`: a guest
+
+Any argument list containing `--replay` (and so `--replay-exit`, which needs it) runs as a
+**guest**. It takes no lock and skips `start_ipc_server()` with one printed line, so a replay
+next to the real app neither blocks nor is blocked, and does not steal its socket.
+`--debug-trace` alone is an ordinary run and is guarded.
+
+## 7. Update and restart hand-over
+
+- **Restart** (`restart_app`): `cleanup()` now ends by releasing the lock (after the socket,
+  hotkey, listener, typist and whisper-server are already closed), then quits and starts the
+  next process. The new process either gets the lock at once or keeps retrying it inside its
+  20 s window while the old one finishes exiting. That works even without the explicit
+  release, because the kernel drops the lock when the old process ends.
+- **Update** (Windows, `updater.launch_helper`): the PowerShell helper waits for the old PID
+  to exit before msiexec runs and the new exe is started. By then the mutex is gone, closed in
+  `cleanup()` or destroyed with the process. The new launch is primary on its first try.
+- **Exit** (`exit_app`) releases through the same `cleanup()`.
+
+## 8. No deadlock, by construction
+
+- The lock is only ever **tried**: `LOCK_NB` / `CreateMutexW`. Nothing waits on a mutex
+  (`bInitialOwner` FALSE, no `WaitForSingleObject`) and no blocking `flock` is used.
+- A waiting launch **holds nothing** while it retries. It has no lock (a lost attempt closes
+  its fd or handle at once) and no server.
+- The primary **never waits on a second launch**. It answers a line on its event loop with
+  the existing 2 s per-client deadline.
+- So there is no circular wait. Every loop in the waiting launch is bounded by
+  `WAKE_TIMEOUT_S` and ends in one of three outcomes, never silently.
+- **Liveness after a crash:** the kernel drops the lock (§3.1, §3.2), and a stale Unix socket
+  file is removed by the next primary (`removeServer`, now safe).
+- **Session scope:** on Linux the lock path is a function of the uid alone, so another uid
+  never meets it and every launch of this uid does. On Windows it is a `Local\` (per-session)
+  mutex named after the token's user.
+
+## 9. Tests (tests/test_single_instance.py)
+
+These run real processes where it matters.
+
+**The race:** 40 launch pairs, both released on one wall-clock instant, end with exactly one
+`PRIMARY` and the other `WOKE`, every time. The race is **proven, not assumed** (round 2, review
+I1):
+- every helper must have entered its spin before the start instant (the last 2 ms of the spin
+  are busy-waiting);
+- the two claims of a pair must start within 50 ms of each other. Measured skew: max 38.9 ms
+  under load from sibling suites, typically 0–3 ms;
+- a batch that misses either bound is rerun, up to 3 times. A wrong outcome is never rerun.
+
+Measured against a deliberately non-atomic `exists()`-then-create lock (a local mutation, not
+committed): the test fails at pair 0 or 1 on 4 of 4 runs.
+
+**Other process tests:**
+- SIGKILL of the holder, then the next launch is primary at once;
+- a primary that holds the lock and listens but never runs its event loop makes a second
+  launch report `NOT_RESPONDING` within the timeout plus 1.5 s;
+- a primary that listens only after a 1.5 s startup is woken, not reported hung;
+- a holder that exits without serving hands the lock to the waiting launch;
+- **the environment test, through the production derivation** (reworded in round 3,
+  review m8): two launches, one with `XDG_RUNTIME_DIR` and the other without it and with
+  another `TMPDIR` and another `HOME`, give one `PRIMARY` and one `WOKE`, in sequence and
+  raced both ways round.
+  - These launches do **not** use the `WHISPERWRITER_IPC_NAME` override. They go through
+    `default_posix_paths()`, with only the passwd home and the host identity replaced by the
+    test seams (§5.1).
+  - Round 2's version of this test set the override, so it never exercised the real rule (I3).
+  - Measured against two local mutations, this test fails: round 1's `XDG_RUNTIME_DIR` lock
+    path, and `_passwd_home` → `expanduser('~')`.
+- the host: the same home seen from two host identities (two machine-ids) gives two
+  primaries; with the same identity, a second launch is not primary.
+
+**Unit tests:**
+- `default_posix_paths()` under `os.environ` patched with `clear=True`, empty and with
+  hostile `HOME`, `TMPDIR`, `XDG_RUNTIME_DIR`, `APPDATA`, `XDG_CONFIG_HOME` and `USER`: the
+  result equals the derivation from `pwd` and `host_id()`. The `expanduser` mutation fails it.
+- another uid, or another host, gets other files.
+- the host tag is 12 hex digits, deterministic, and never contains the raw identity.
+- `host_id()` order: `/etc/machine-id`, then the D-Bus copy (also when the first is empty or
+  `uninitialized`), then `gethostname()`. A machine-id survives a host-name change.
+- a socket path over 106 bytes moves to `/run/user/<uid>`, else there is no socket (one byte
+  over the bound is checked).
+- no passwd entry: `_passwd_home` falls back to `$HOME` and prints, and `ipc_name()` does not
+  raise. With no `$HOME` either, there is no lock and no socket; `claim()` returns PRIMARY with
+  "guard is off", and a spy shows nothing under the temp dir is created or opened.
+- the seam variables are listed on the diagnostics page.
+- `claim()` also fails open when building the lock raises (`KeyError`, `RuntimeError`), when
+  trying it raises, and with a real unwritable config directory.
+- the lock fd is not inheritable;
+- the Windows path, with a fake kernel32 (including the closed-handle case of §3.2), and the
+  user `DOMAIN\user` from fake secur32/advapi32. A call that "succeeds" with an empty name
+  falls through to the next source (round 4, n1); the real `GetUserNameExW` gets
+  `restype = c_ubyte`, because it returns `BOOLEAN`, not `BOOL`.
+- `main`:
+  - `show` answers `ok` first, end to end, and even when the window fails;
+  - an absolute socket path gets its directory, and one whose directory cannot be made is
+    reported and does not raise;
+  - no passwd entry still gives a listening socket;
+  - a guest opens no socket;
+  - cleanup releases the lock;
+  - the entry point claims before `prepare`, gives headless modes no guard, and a WOKE
+    launch runs nothing else.
+
+The rc.8 spec test and spec text that pinned "no single-instance guard" are replaced by ones
+that pin the guard (`docs/rewrite-specs/main.md` §1, §10, the entry point; and
+`tests/rewrite_specs/test_main_spec.py`).

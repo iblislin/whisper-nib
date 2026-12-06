@@ -87,6 +87,8 @@ hiddenimports = [
     'replay_input',
     # 0.2.0: HTTPS verified by the OS (src/tls.py imports truststore inside a function)
     'tls', 'truststore',
+    # 0.2.1: one WhisperWriter per user (src/single_instance.py, used from the __main__ path)
+    'single_instance',
     # rc.5 item 22: the model folder, resolution and download (imported inside functions)
     'models',
     'update_ui', 'key_capture', 'sound_devices', 'whisper_languages', 'config_models',

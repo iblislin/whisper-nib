@@ -71,7 +71,10 @@ class QuitPolicy(unittest.TestCase):
         """WhisperWriterApp() with the components and the window stubbed."""
         fake_app = mock.MagicMock()
         window = mock.MagicMock()
-        with mock.patch.object(main, 'QApplication', return_value=fake_app), \
+        # No application object yet (0.2.1: the constructor reuses one single_instance made).
+        qapp = mock.MagicMock(return_value=fake_app)
+        qapp.instance.return_value = None
+        with mock.patch.object(main, 'QApplication', qapp), \
                 mock.patch.object(main.ConfigManager, 'initialize'), \
                 mock.patch.object(main.ConfigManager, 'config_file_exists', return_value=config_exists), \
                 mock.patch.object(main, 'AppWindow', return_value=window), \
