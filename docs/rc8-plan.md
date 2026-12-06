@@ -117,6 +117,17 @@ the user.
   `ui(model_scoped=True)`, the key, whether models ship defaults, how the window shows which
   layer a value comes from, how it relates to `profiles/`, the upgrade step that migrates
   today's files, and portability for export/import.
+  User refinement (2026-12-06): a model's shipped recommendations are NEVER applied silently.
+  After a download or a model switch, offer a review of "current → recommended" per setting,
+  the user accepting row by row. Proposal to work out in the same doc: ONE shared "review
+  changes" component (row = setting, current → proposed, one-line reason, a checkbox each;
+  「套用勾選的項目」 / 「稍後再說」) serving model recommendations, the 0.2.1 config import (which
+  already lists changes for confirmation) and rc.7's upgrade questions; pre-check rows by a
+  three-way comparison (dpkg conffile / ucf prior art; also Arch `.pacnew`, JetBrains settings
+  import, VS Code Settings Sync conflicts): untouched values (still the built-in or previous
+  model's recommendation) checked, values the user changed unchecked but listed; trigger by a
+  non-blocking notice on the status page, not a modal; remember skipped rows per model until
+  the model's recommendation changes.
 - THIRD_PARTY_NOTICES: the PyInstaller entry reads only "GNU General Public License v2
   (GPLv2)" (its package metadata). PyInstaller is GPL-2.0-or-later WITH its bootloader
   exception, and only the bootloader ships, so the program stays GPL-free — but the entry must
