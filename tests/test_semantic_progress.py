@@ -191,6 +191,52 @@ class Label(Base):
                         self.assertTrue(close(image.pixelColor(x, y), expected, 2), (x, y))
 
 
+class Tiny(Base):
+    """`ui tiny progress` (0.2.1 #8): a thin share bar for a table cell, no text."""
+
+    def test_the_bar_is_half_an_em_of_the_tiny_font_and_thinner_than_the_standard_one(self):
+        tiny, standard = self.progress(tiny=True), self.progress()
+        base = tiny.fontInfo().pixelSize()
+        em = max(1, round(base * tokens.PROGRESS_TINY_FONT_EM))
+        self.assertEqual(tiny.bar_rect().height(), tokens.px(tokens.PROGRESS_TINY_BAR_HEIGHT_EM, em))
+        self.assertLess(tiny.bar_rect().height(), standard.bar_rect().height() / 3)
+
+    def test_it_is_as_tall_as_its_bar_because_it_has_no_label(self):
+        p = self.progress(tiny=True)
+        p.set_percent(40, 'ignored')
+        self.assertEqual(p.sizeHint().height(), p.bar_rect().height())
+
+    def test_a_small_share_has_no_two_and_a_half_em_minimum(self):
+        p = self.progress(tiny=True, animated=False)
+        p.resize(200, p.sizeHint().height())
+        p.set_percent(2)
+        self.assertEqual(p.filled_width(), 4)
+        p.set_percent(0)
+        self.assertEqual(p.filled_width(), 0)
+
+    def test_it_is_primary_and_draws_no_text(self):
+        p = self.progress(tiny=True, animated=False)
+        p.set_percent(100, 'a label')
+        p.show()
+        APP.processEvents()
+        image = p.grab().toImage()
+        y = p.bar_rect().center().y()
+        pixels = [image.pixelColor(x, y) for x in range(4, p.width() - 4)]
+        self.assertTrue(all(close(c, QColor(tokens.PROGRESS_BAR)) for c in pixels),
+                        'the percentage text would break the solid bar')
+
+    def test_it_keeps_its_fixed_width_so_shares_compare(self):
+        p = self.progress(tiny=True)
+        em = max(1, round(p.fontInfo().pixelSize() * tokens.PROGRESS_TINY_FONT_EM))
+        self.assertEqual(p.sizeHint().width(), tokens.px(tokens.PROGRESS_TINY_WIDTH_EM, em))
+
+    def test_the_standard_progress_is_unchanged(self):
+        p = self.progress()
+        base = p.fontInfo().pixelSize()
+        self.assertEqual(p.bar_rect().height(), tokens.px(tokens.PROGRESS_BAR_HEIGHT_EM, base))
+        self.assertFalse(p.tiny)
+
+
 class Sheen(Base):
     def test_runs_only_while_active_and_visible(self):
         p = self.progress()

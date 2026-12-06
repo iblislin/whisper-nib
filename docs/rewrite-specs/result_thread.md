@@ -54,6 +54,7 @@ Constructor `ResultThread(local_model=None)`; after construction:
 | `is_recording` | `False` |
 | `is_running` | `True` |
 | `sample_rate` | `None` (set to 16000 once a recording starts) |
+| `audio_seconds` | `None`; the length in seconds of the take kept for transcription (0.2.1 #8: the status page's time per 30 s window). A discarded (too short) take leaves it `None`. `ContinuousRecorder` does not set it |
 | `mutex` | a `QMutex` guarding the two flags |
 
 ### 3.2 `stop_recording() -> None`

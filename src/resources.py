@@ -80,6 +80,7 @@ class ProcessMemory:
 class RamUsage:
     total: int
     processes: tuple
+    app_pid: int = None         # which of the processes is WhisperWriter itself (the rest are its children)
 
     @property
     def pids(self):
@@ -96,6 +97,10 @@ class GpuUsage:
     source: str = ''            # 'pdh' | 'nvml'
     instances: int = 0          # entries that belong to the program's processes
     instances_total: int = 0    # entries on the whole machine (PDH only; CI prints it)
+    # 0.2.1 #8: the same figures per process, {pid: bytes}. A pid without an entry holds no GPU
+    # memory; a value of None is a pid whose figure the driver hides. None: not measured.
+    dedicated_by_pid: dict = None
+    shared_by_pid: dict = None
 
 
 @dataclass(frozen=True)
@@ -134,7 +139,7 @@ def measure_ram(psutil, pid):
             continue
     if not processes:
         raise ResourceError(f'process {pid} cannot be read')
-    return RamUsage(sum(p.rss for p in processes), tuple(processes))
+    return RamUsage(sum(p.rss for p in processes), tuple(processes), pid)
 
 
 # -- GPU, Windows: PDH ---------------------------------------------------------------------------
@@ -267,7 +272,8 @@ class PdhGpuMemory:
         if instances == 0:
             return GpuUsage(GPU_UNUSED, 0, 0, source='pdh', instances_total=total)
         return GpuUsage(GPU_OK, sum(dedicated.values()), sum(shared.values()), source='pdh',
-                        instances=instances, instances_total=total)
+                        instances=instances, instances_total=total,
+                        dedicated_by_pid=dedicated, shared_by_pid=shared)
 
     def close(self):
         query, self._query, self._counters = self._query, None, None
@@ -325,6 +331,7 @@ class NvmlGpuMemory:
                 return GpuUsage(GPU_UNAVAILABLE, reason='nvml_no_device', source='nvml')
             used, hidden = 0, False
             instances = 0
+            by_pid, hidden_pids = {}, set()
             for index in range(devices):
                 handle = nvml.nvmlDeviceGetHandleByIndex(index)
                 per_pid = {}
@@ -340,10 +347,13 @@ class NvmlGpuMemory:
                         memory = process.usedGpuMemory
                         if memory is None or memory == NVML_VALUE_NOT_AVAILABLE:
                             hidden = True
+                            hidden_pids.add(process.pid)
                             continue
                         per_pid[process.pid] = max(per_pid.get(process.pid, 0), int(memory))
                 used += sum(per_pid.values())
                 instances += len(per_pid)
+                for pid, memory in per_pid.items():
+                    by_pid[pid] = by_pid.get(pid, 0) + memory
         except Exception as error:
             return GpuUsage(GPU_UNAVAILABLE, reason='nvml_failed',
                             detail=f'{type(error).__name__}: {error}', source='nvml')
@@ -351,7 +361,10 @@ class NvmlGpuMemory:
             return GpuUsage(GPU_UNAVAILABLE, reason='nvml_no_per_process', source='nvml')
         if instances == 0:
             return GpuUsage(GPU_UNUSED, 0, None, source='nvml')
-        return GpuUsage(GPU_OK, used, None, source='nvml', instances=instances)
+        for pid in hidden_pids - set(by_pid):
+            by_pid[pid] = None
+        return GpuUsage(GPU_OK, used, None, source='nvml', instances=instances,
+                        dedicated_by_pid=by_pid)
 
     def close(self):
         if self._ready:

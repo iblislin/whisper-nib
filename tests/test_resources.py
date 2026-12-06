@@ -77,6 +77,7 @@ class Ram(unittest.TestCase):
         self.assertEqual([(p.pid, p.rss) for p in ram.processes], [(111, 300 * MB), (222, 1200 * MB)])
         self.assertEqual([p.name for p in ram.processes], ['WhisperWriter.exe', 'whisper-server.exe'])
         self.assertEqual(ram.pids, (111, 222))
+        self.assertEqual(ram.app_pid, 111, 'the status page names that one WhisperWriter')
 
     def test_a_process_that_vanished_or_is_off_limits_is_skipped_not_fatal(self):
         server = FakeProcess(222, 5, alive=False)
@@ -170,6 +171,21 @@ class Pdh(unittest.TestCase):
         self.assertEqual(usage.instances, 3)          # three instances belong to the program
         self.assertEqual(usage.instances_total, 4)    # four exist on the machine
         self.assertEqual(usage.source, 'pdh')
+
+    def test_the_per_process_figures_are_kept_not_only_the_sum(self):
+        # 0.2.1 #8: the status page lists WhisperWriter and whisper-server on their own rows
+        api = FakePdh(
+            {luid(111, 0): 6 * MB, luid(111, 1): 2 * MB, luid(222, 0): 1170 * MB,
+             luid(999, 0): 5000 * MB},
+            {luid(222, 0): 20 * MB, luid(999, 0): 1 * MB})
+        usage = resources.PdhGpuMemory(api).collect({111, 222})
+        self.assertEqual(usage.dedicated_by_pid, {111: 8 * MB, 222: 1170 * MB})
+        self.assertEqual(usage.shared_by_pid, {222: 20 * MB})
+        self.assertEqual(usage.dedicated, sum(usage.dedicated_by_pid.values()))
+
+    def test_a_program_that_is_not_using_the_gpu_has_no_per_process_figures(self):
+        usage = resources.PdhGpuMemory(FakePdh({luid(999): 5 * MB}, {})).collect({111})
+        self.assertFalse(usage.dedicated_by_pid)
 
     def test_pid_prefixes_do_not_match_on_a_longer_number(self):
         api = FakePdh({luid(1111): 7 * MB, luid(11): 9 * MB}, {})
@@ -292,6 +308,20 @@ class Nvml(unittest.TestCase):
         self.assertIsNone(usage.shared, 'NVML has no shared usage: not shown, not zero')
         self.assertEqual(usage.source, 'nvml')
         self.assertEqual(usage.instances, 3)
+
+    def test_the_per_process_figures_are_kept_and_summed_over_devices(self):
+        nvml = FakeNvml([{'compute': [Proc(111, 100 * MB), Proc(555, 9000 * MB)]},
+                         {'compute': [Proc(222, 700 * MB)], 'graphics': [Proc(111, 20 * MB)]}])
+        usage = resources.NvmlGpuMemory(nvml).collect({111, 222})
+        self.assertEqual(usage.dedicated_by_pid, {111: 120 * MB, 222: 700 * MB})
+        self.assertIsNone(usage.shared_by_pid, 'NVML has no shared usage')
+
+    def test_a_process_whose_figure_the_driver_hides_is_none_not_zero(self):
+        nvml = FakeNvml([{'compute': [Proc(111, None), Proc(222, 700 * MB)]}])
+        usage = resources.NvmlGpuMemory(nvml).collect({111, 222})
+        self.assertEqual(usage.state, resources.GPU_OK)
+        self.assertEqual(usage.dedicated_by_pid, {111: None, 222: 700 * MB})
+        self.assertEqual(usage.dedicated, 700 * MB)
 
     def test_a_process_in_both_lists_of_a_device_counts_once(self):
         nvml = FakeNvml([{'compute': [Proc(111, 100 * MB)], 'graphics': [Proc(111, 100 * MB)]}])

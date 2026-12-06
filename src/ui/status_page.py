@@ -5,8 +5,14 @@ The 「狀態」 page (rc.5 item 21): what is not a setting.
 
 A Fomantic table of the listening key (the keycaps that used to sit in the window header),
 the recognition mode, the model, the device it computes on, the live memory of THIS program
-(the app process plus its whisper-server child, summed -- src/resources.py), the GPU memory
-(dedicated and shared in separate rows) and the last transcription's duration.
+(src/resources.py), the GPU memory (dedicated and shared in separate rows) and the last
+transcription's duration.
+
+Memory is a tree (0.2.1 #8): a total row, then one indented row per process (WhisperWriter and
+its whisper-server child), each with its share of the total as a `ui tiny progress` bar in the
+third column. The GPU rows are the same. The rows under a total come and go with the processes,
+so the table is rebuilt only when that structure changes; a refresh with the same structure
+only changes texts and bars.
 
 The cheap facts come from `main.py` through `set_facts_provider(callable)` and are read on the
 GUI thread. The memory figures are measured by `ResourceSampler` on one worker thread
@@ -24,7 +30,8 @@ import config_models
 import resources
 from i18n import QT_TRANSLATE_NOOP, translate
 from key_capture import chord_labels
-from semantic_qt import Message, Table
+import transcription_timing
+from semantic_qt import Message, Progress, Table
 from semantic_qt.stylesheet import PRIMARY_VARIANT, ROLE
 from ui import theme
 
@@ -44,6 +51,8 @@ ROW_GPU_SHARED = QT_TRANSLATE_NOOP('status_page', 'GPU memory (shared)')
 ROW_LAST = QT_TRANSLATE_NOOP('status_page', 'Last transcription')
 HEADER_ITEM = QT_TRANSLATE_NOOP('status_page', 'Item')
 HEADER_CONTENT = QT_TRANSLATE_NOOP('status_page', 'Content')
+HEADER_SHARE = QT_TRANSLATE_NOOP('status_page', 'Share')
+APP_NAME = 'WhisperWriter'      # the program's own name is not translated
 GPU_NOT_USED = QT_TRANSLATE_NOOP('status_page', 'GPU not used')
 RELOADING = QT_TRANSLATE_NOOP('status_page', 'Reloading the engine…')
 # rc.5 item 22: the app-only install has no model until one is downloaded
@@ -86,6 +95,34 @@ def reason_text(code, detail=''):
 
 def unavailable(code, detail=''):
     return translate('status_page', 'Unavailable: {reason}').format(reason=reason_text(code, detail))
+
+
+def share(part, total):
+    """`part` as a percentage of `total` (0 when there is no total), for the share bar."""
+    return 0.0 if not total else max(0.0, min(100.0, 100.0 * part / total))
+
+
+def process_label(process, app_pid):
+    """The row label of a process: WhisperWriter itself, or a child by its program name
+    (whisper-server.exe -> whisper-server)."""
+    if process.pid == app_pid:
+        return APP_NAME
+    name = process.name or str(process.pid)
+    return name[:-4] if name.lower().endswith('.exe') else name
+
+
+def last_transcription_text(seconds, audio_s):
+    """「最近一次轉寫」: the wall time, and when the recording's length is known the time of one
+    started 30 s window (transcription_timing: a 5 s clip is one window)."""
+    if seconds is None:
+        return DASH
+    per_window = transcription_timing.per_window(seconds, audio_s)
+    if per_window is None:
+        return translate('status_page', '{seconds:.1f} s').format(seconds=seconds)
+    return translate('status_page', '{seconds:.1f} s (recording {audio:.1f} s, '
+                                    '{windows} × 30 s → {per_window:.1f} s per window)').format(
+        seconds=seconds, audio=audio_s, windows=transcription_timing.window_count(audio_s),
+        per_window=per_window)
 
 
 def _base(widget):
@@ -228,23 +265,25 @@ class StatusPage(QWidget):
         self.no_model_message.hide()
         layout.addWidget(self.no_model_message)
 
-        self.table = Table([tr(HEADER_ITEM), tr(HEADER_CONTENT)], stretch=(2, 5))
+        self.table = Table([tr(HEADER_ITEM), tr(HEADER_CONTENT), tr(HEADER_SHARE)],
+                           stretch=(3, 5, 3))
         self.dot = StatusDot()
         self.keys = KeyCaps()
-        listening = QWidget()
-        row = QHBoxLayout(listening)
+        self.listening = QWidget()
+        row = QHBoxLayout(self.listening)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(theme.px(theme.LABEL_ICON_GAP_EM, base))
         row.addWidget(self.dot, 0, Qt.AlignVCenter)
         row.addWidget(self.keys, 1, Qt.AlignVCenter)
         self.keys.setToolTip(translate('status_page', 'Press the recording hotkey to start dictating.'))
-        self._order = ('listening', 'mode', 'model', 'device', 'memory', 'gpu_dedicated',
-                       'gpu_shared', 'last')
-        labels = {'listening': ROW_LISTENING, 'mode': ROW_MODE, 'model': ROW_MODEL,
-                  'device': ROW_DEVICE, 'memory': ROW_MEMORY, 'gpu_dedicated': ROW_GPU_DEDICATED,
-                  'gpu_shared': ROW_GPU_SHARED, 'last': ROW_LAST}
-        self.table.set_rows([(tr(labels[key]), listening if key == 'listening' else DASH)
-                             for key in self._order])
+        # What the rows say, by key; the rows under a total (a process) are added by
+        # show_snapshot as (key, label, text, share) in `_children[total key]`.
+        self._texts = {}
+        self._children = {'memory': [], 'gpu_dedicated': [], 'gpu_shared': []}
+        self._built = None          # [(key, label, indent, has_bar)] the table was built from
+        self._row_of = {}           # key -> table row
+        self._bars = {}             # key -> its tiny Progress
+        self._sync()
         layout.addWidget(self.table)
         buttons = QHBoxLayout()
         self.download_button = QPushButton(tr(DOWNLOAD_MODEL))
@@ -274,8 +313,61 @@ class StatusPage(QWidget):
         self.reloading_message.setVisible(bool(reloading))
 
     # -- showing -----------------------------------------------------------------------------
+    def _wanted(self):
+        """[(key, label, indent, has_bar)]: the rows the table should have now."""
+        labels = (('listening', ROW_LISTENING), ('mode', ROW_MODE), ('model', ROW_MODEL),
+                  ('device', ROW_DEVICE), ('memory', ROW_MEMORY),
+                  ('gpu_dedicated', ROW_GPU_DEDICATED), ('gpu_shared', ROW_GPU_SHARED),
+                  ('last', ROW_LAST))
+        rows = []
+        for key, label in labels:
+            rows.append((key, tr(label), 0, False))
+            rows += [(child, name, 1, share is not None)
+                     for child, name, _text, share in self._children.get(key, ())]
+        return rows
+
+    def _sync(self):
+        """Make the table agree with `_texts` / `_children`: rebuilt when the rows (or which of
+        them carry a bar) changed, otherwise only the texts and bars are updated in place."""
+        for key, children in self._children.items():
+            for child, _name, text, _share in children:
+                self._texts[child] = text
+        wanted = self._wanted()
+        if wanted != self._built:
+            self._rebuild(wanted)
+            return
+        for key, _label, _indent, _bar in wanted:
+            if key != 'listening':
+                self.table.set_text(self._row_of[key], 1, self._texts.get(key, DASH))
+        for children in self._children.values():
+            for child, _name, _text, share in children:
+                if share is not None:
+                    self._bars[child].set_percent(share)
+                    self._bars[child].setToolTip(f'{share:.0f} %')
+
+    def _rebuild(self, wanted):
+        shares = {child: share for children in self._children.values()
+                  for child, _n, _t, share in children}
+        # the table deletes the widgets of the rows it drops, the keycaps must survive that
+        self.listening.setParent(None)
+        self._bars, rows = {}, []
+        for key, label, _indent, has_bar in wanted:
+            bar = ''
+            if has_bar:
+                bar = Progress(animated=False, tiny=True)
+                bar.set_percent(shares[key])
+                bar.setToolTip(f'{shares[key]:.0f} %')
+                self._bars[key] = bar
+            rows.append((label, self.listening if key == 'listening' else self._texts.get(key, DASH),
+                         bar))
+        self.table.set_rows(rows, indents=[indent for _k, _l, indent, _b in wanted])
+        self._built = wanted
+        self._row_of = {key: r for r, (key, _l, _i, _b) in enumerate(wanted)}
+
     def _set(self, key, text):
-        self.table.set_text(self._order.index(key), 1, text)
+        self._texts[key] = text
+        if key in self._row_of:
+            self.table.set_text(self._row_of[key], 1, text)
 
     def refresh_facts(self):
         """The cheap rows, from main.py (GUI thread)."""
@@ -291,30 +383,54 @@ class StatusPage(QWidget):
             self._model_missing = missing
             theme.mark(self.download_button, PRIMARY_VARIANT if missing else '')
         self._set('device', facts.get('device') or DASH)
-        seconds = facts.get('last_transcription_s')
-        self._set('last', DASH if seconds is None else translate('status_page', '{seconds:.1f} s').format(seconds=seconds))
+        self._set('last', last_transcription_text(facts.get('last_transcription_s'),
+                                                  facts.get('last_audio_s')))
         self.set_reloading(facts.get('reloading'))
 
     def show_snapshot(self, snapshot):
-        """The measured rows."""
+        """The measured rows: a total, and under it one row per process with its share."""
         ram = snapshot.ram
+        names = {}
         if ram is None:
             self._set('memory', unavailable(snapshot.ram_reason or 'sample_failed'))
+            self._children['memory'] = []
         else:
-            parts = ' + '.join(f'{p.name} {resources.format_bytes(p.rss)}' for p in ram.processes)
-            self._set('memory', translate('status_page', '{total} ({parts})').format(
-                total=resources.format_bytes(ram.total), parts=parts))
+            names = {p.pid: process_label(p, ram.app_pid) for p in ram.processes}
+            self._set('memory', resources.format_bytes(ram.total))
+            self._children['memory'] = [
+                (f'memory:{p.pid}', names[p.pid], resources.format_bytes(p.rss),
+                 share(p.rss, ram.total)) for p in ram.processes]
         gpu = snapshot.gpu
         if gpu.state == resources.GPU_OK:
-            self._set('gpu_dedicated', resources.format_bytes(gpu.dedicated))
-            self._set('gpu_shared', resources.format_bytes(gpu.shared))
+            self._gpu_rows('gpu_dedicated', gpu.dedicated, gpu.dedicated_by_pid, names)
+            self._gpu_rows('gpu_shared', gpu.shared, gpu.shared_by_pid, names)
         elif gpu.state == resources.GPU_UNUSED:
-            self._set('gpu_dedicated', tr(GPU_NOT_USED))
-            self._set('gpu_shared', tr(GPU_NOT_USED))
+            for key in ('gpu_dedicated', 'gpu_shared'):
+                self._set(key, tr(GPU_NOT_USED))
+                self._children[key] = []
         else:
             text = unavailable(gpu.reason, gpu.detail)
-            self._set('gpu_dedicated', text)
-            self._set('gpu_shared', text)
+            for key in ('gpu_dedicated', 'gpu_shared'):
+                self._set(key, text)
+                self._children[key] = []
+        self._sync()
+
+    def _gpu_rows(self, key, total, by_pid, names):
+        """One GPU section: its total, and a row per process when the source gave per-process
+        figures (NVML has none for the shared memory: a dash, no rows). A process the source
+        lists no instance for holds none (0 MB); one whose figure the driver hides says so."""
+        self._set(key, resources.format_bytes(total))
+        children = []
+        if by_pid is not None and total is not None:
+            for pid, name in names.items():
+                used = by_pid.get(pid, 0)
+                if used is None:
+                    children.append((f'{key}:{pid}', name,
+                                     unavailable('nvml_no_per_process'), None))
+                else:
+                    children.append((f'{key}:{pid}', name, resources.format_bytes(used),
+                                     share(used, total)))
+        self._children[key] = children
 
     # -- refreshing only while visible -------------------------------------------------------
     def _tick(self):

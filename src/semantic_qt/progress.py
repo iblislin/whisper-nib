@@ -10,6 +10,9 @@ sheen (a white overlay that grows from the left as it fades, 2 s, repeating); `s
 the bar #21BA45, `error` #DB2828 with the reason in the label.
 
 Painted, because a stylesheet cannot draw the sheen.
+
+`tiny=True` is `ui tiny progress`: a thin bar (0.5em of a 12/14 rem font) with no percentage and
+no label, for a share column in a table (the status page's memory tree, 0.2.1 #8).
 """
 from PySide6.QtCore import QCoreApplication, QEasingCurve, QRect, QRectF, QSize, Qt, QVariantAnimation
 from PySide6.QtGui import QFontMetrics, QPainter, QPainterPath
@@ -30,8 +33,9 @@ def _mb(n):
 
 
 class Progress(QWidget):
-    def __init__(self, animated=True, parent=None):
+    def __init__(self, animated=True, parent=None, tiny=False):
         super().__init__(parent)
+        self.tiny = bool(tiny)
         self._percent = 0.0
         self._label = ''
         self._state = ACTIVE
@@ -132,7 +136,10 @@ class Progress(QWidget):
 
     # geometry ------------------------------------------------------------------------------
     def _base(self):
-        return max(1, self.fontInfo().pixelSize())
+        base = max(1, self.fontInfo().pixelSize())
+        if self.tiny:       # `.ui.tiny.progress { font-size: @tiny }`: every em below is this one
+            return max(1, round(base * tokens.PROGRESS_TINY_FONT_EM))
+        return base
 
     def _label_font(self):
         font = self.font()
@@ -140,12 +147,14 @@ class Progress(QWidget):
         return font
 
     def bar_rect(self):
-        return QRect(0, 0, self.width(), tokens.px(tokens.PROGRESS_BAR_HEIGHT_EM, self._base()))
+        height_em = tokens.PROGRESS_TINY_BAR_HEIGHT_EM if self.tiny else tokens.PROGRESS_BAR_HEIGHT_EM
+        return QRect(0, 0, self.width(), tokens.px(height_em, self._base()))
 
     def filled_width(self):
         if self._percent <= 0:
             return 0
-        minimum = tokens.px(tokens.PROGRESS_BAR_MIN_WIDTH_EM, self._base())
+        # a tiny bar holds no text, so Fomantic's `.bar:not(:empty)` minimum does not apply
+        minimum = 0 if self.tiny else tokens.px(tokens.PROGRESS_BAR_MIN_WIDTH_EM, self._base())
         return min(self.width(), max(minimum, round(self.width() * self._percent / 100)))
 
     def label_rect(self):
@@ -158,12 +167,17 @@ class Progress(QWidget):
 
     def sizeHint(self):
         base = self._base()
+        if self.tiny:
+            return QSize(tokens.px(tokens.PROGRESS_TINY_WIDTH_EM, base), self.bar_rect().height())
         bar = tokens.px(tokens.PROGRESS_BAR_HEIGHT_EM, base)
         label = QFontMetrics(self._label_font()).height()
         return QSize(tokens.px(tokens.DROPDOWN_MIN_WIDTH_EM, base),
                      bar + tokens.px(tokens.PROGRESS_LABEL_GAP_EM, base) + label)
 
     def minimumSizeHint(self):
+        if self.tiny:
+            return QSize(tokens.px(tokens.PROGRESS_BAR_MIN_WIDTH_EM, self._base()),
+                         self.sizeHint().height())
         return QSize(tokens.px(tokens.PROGRESS_BAR_MIN_WIDTH_EM * 2, self._base()), self.sizeHint().height())
 
     # painting ------------------------------------------------------------------------------
@@ -192,6 +206,8 @@ class Progress(QWidget):
                 painter.drawRoundedRect(QRectF(bar.left(), bar.top(), bar.width() * t, bar.height()),
                                         radius, radius)
                 painter.restore()
+        if self.tiny:    # `ui tiny progress`: no percentage, no label
+            return
         painter.setFont(self._label_font())
         painter.setPen(self.label_color())
         painter.drawText(self.label_rect(), Qt.AlignHCenter | Qt.AlignTop, self.display_text())
