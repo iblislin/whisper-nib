@@ -178,6 +178,7 @@ particular the methods that start with an underscore in §3 are part of the cont
 | `_backend_reloading` | initialize / rebuild | True while a rebuild runs; **read with default False** by `on_activation`, `status_facts`; read directly by `reload_backend` |
 | `_backend_reload_pending` | initialize / reload / rebuild | a rebuild was asked for while busy; read with default False by `reload_backend_if_pending` |
 | `last_transcription_s` | initialize / completion | seconds the last transcription took, or `None`; default `None` where read |
+| `last_audio_s` | completion | length in seconds of that take (`ResultThread.audio_seconds`, `None` in continuous mode); the status page divides the time by the 30 s windows the take started (0.2.1 #8); default `None` where read |
 | `_transcribing_since` | initialize / `note_status` / completion | start time of the running transcription, or `None`; default `None` where read |
 | `_gui_job_connected` | initialize / `_run_off_gui` | the worker-to-GUI signal is connected; default False |
 | `_tray_hint_shown` | constructor / `on_window_closed` | the "still in the tray" hint was given this session (instance flag shadowing the class default) |
@@ -475,7 +476,7 @@ successive jobs run once each). Only `Exception` is caught; other `BaseException
 
 Keys exactly: `activation_key` (the configured value: the list of chords), `mode` (`app_info.mode_text({'model_options':
 <options>})`), `model`, `model_missing`, `device`, `last_transcription_s` (default none),
-`reloading` (`bool(_backend_reloading)`, default false). Derivation of the rest, with
+`last_audio_s` (default none), `reloading` (`bool(_backend_reloading)`, default false). Derivation of the rest, with
 `options = model_options section or {}`, `local = options.local or {}`, `engine = local_model`
 (missing → none):
 

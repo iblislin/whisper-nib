@@ -498,6 +498,7 @@ class WhisperWriterApp(QObject):
             'model_missing': missing,
             'device': device,
             'last_transcription_s': getattr(self, 'last_transcription_s', None),
+            'last_audio_s': getattr(self, 'last_audio_s', None),
             'reloading': bool(getattr(self, '_backend_reloading', False)),
         }
 
@@ -851,6 +852,8 @@ class WhisperWriterApp(QObject):
         self._transcribing_since = None
         if since is not None:
             self.last_transcription_s = time.monotonic() - since
+            # the take's length (ResultThread.audio_seconds; None in continuous mode)
+            self.last_audio_s = getattr(getattr(self, 'result_thread', None), 'audio_seconds', None)
 
         # Typing runs on a worker, in arrival order; an empty string is submitted as well
         # (the thread emits one after an error) and the chime below still plays.

@@ -1066,7 +1066,7 @@ class StatusFactsSpec(Base):
         host = self.host(local_model=None)
         facts = host.status_facts()
         self.assertEqual(set(facts), {'activation_key', 'mode', 'model', 'model_missing', 'device',
-                                      'last_transcription_s', 'reloading'})
+                                      'last_transcription_s', 'last_audio_s', 'reloading'})
 
     def test_activation_key_and_mode(self):
         self.set('recording_options.activation_key', 'f13')
@@ -2525,6 +2525,17 @@ class TranscriptionCompleteSpec(Base):
         host.on_transcription_complete('x')
         self.assertAlmostEqual(host.last_transcription_s, 1.84)
         self.assertIsNone(host._transcribing_since)
+
+    def test_the_take_length_is_kept_with_the_transcription_time(self):
+        # 0.2.1 #8: the status page divides the time by the 30 s windows the take started
+        host = self.make()
+        host.result_thread = mock.Mock(audio_seconds=7.5)
+        self.now = 100.0
+        host.note_status('transcribing')
+        self.now = 101.84
+        host.on_transcription_complete('x')
+        self.assertEqual(host.last_audio_s, 7.5)
+        self.assertEqual(host.status_facts()['last_audio_s'], 7.5)
 
     def test_a_result_without_a_transcribing_status_keeps_the_old_figure(self):
         host = self.make(_transcribing_since=None, last_transcription_s=3.0)
