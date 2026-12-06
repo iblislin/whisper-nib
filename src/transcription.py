@@ -120,9 +120,32 @@ def collapse_punctuation(text):
     return drop_unmatched_close_paren(collapsed)
 
 
+# What counts as CJK context for a half-width '!' (rc.6 item 7): Han, kana, and full-width
+# punctuation (the marks above, CJK Symbols and Punctuation, the full-width forms of ASCII
+# punctuation; full-width letters and digits are not punctuation).
+_CJK_CONTEXT = re.compile(
+    f'[{_HAN}぀-ヿㇰ-ㇿｦ-ﾟ　-〿'
+    '＀-／：-＠［-｀｛-･'
+    + re.escape(_FULLWIDTH_MARKS) + ']')
+
+
 def exclamation_to_period(text):
-    """Turn every exclamation mark into a period: '！' -> '。' and '!' -> '.'."""
-    return text.replace('！', '。').replace('!', '.')
+    """Turn every exclamation mark into the period that fits its context.
+
+    '！' -> '。'. A half-width '!' is '。' when the nearest non-space character before it (in
+    the text as converted so far, so '好!!' is '好。。') is CJK (_CJK_CONTEXT), and '.' after
+    anything else or at the start. Other exclamation forms (﹗ ︕ ‼) are not touched.
+    """
+    out = []
+    for ch in text:
+        if ch == '！':
+            out.append('。')
+        elif ch == '!':
+            before = next((c for c in reversed(out) if not c.isspace()), '')
+            out.append('。' if before and _CJK_CONTEXT.match(before) else '.')
+        else:
+            out.append(ch)
+    return ''.join(out)
 
 
 def cjk_latin_spacing(text):

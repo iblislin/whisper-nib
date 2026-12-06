@@ -1020,8 +1020,11 @@ class PostProcessing(Section):
         False, title='Exclamation to period',
         json_schema_extra=ui(apply='live', section=TEXT_ADJUSTMENTS),
         description=(
-            'Turn every ！ into 。 and every ! into . — for models that add exclamation marks '
-            'nobody said. Exclamation marks that were meant are changed too.'))
+            'Turn exclamation marks into periods, for models that add ones nobody said. ！ '
+            'becomes 。. A half-width ! becomes 。 when the character before it (not counting '
+            'spaces) is Chinese or Japanese or a full-width punctuation mark, and . after '
+            'anything else, such as Latin letters and digits. Other exclamation forms (﹗ ︕ ‼) '
+            'are left alone. Exclamation marks that were meant are changed too.'))
     cjk_latin_spacing: bool = Field(
         False, title='CJK–Latin spacing', json_schema_extra=ui(apply='live',
             section=TEXT_ADJUSTMENTS, applies_when=[HAN_LANGUAGES]),
