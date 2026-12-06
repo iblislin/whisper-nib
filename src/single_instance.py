@@ -244,17 +244,24 @@ def claim(timeout_s=WAKE_TIMEOUT_S, lock=None, waker=None, clock=time.monotonic,
           sleep=time.sleep, log=print, ensure_app=_ensure_qt_app):
     """Become the primary, or wake the one that is; returns PRIMARY, WOKE or NOT_RESPONDING."""
     global _held
-    lock = lock or make_lock()
     deadline = clock() + timeout_s
     waker_made = waker
     try:
+        # Fail open (design note §5.3): a guard that stops WhisperWriter from starting at all
+        # is worse than the bug it fixes. Any exception counts, not only OSError: building the
+        # lock path can raise KeyError from pwd, for example (round 3, review B2).
+        try:
+            lock = lock or make_lock()
+        except Exception as e:  # noqa: BLE001
+            log(f'Single instance: cannot build the lock ({e!r}); the guard is off for this run.')
+            return PRIMARY
         while True:
             try:
                 if lock.try_acquire():
                     _held = lock
                     return PRIMARY
-            except OSError as e:
-                log(f'Single instance: cannot take the lock ({e}); the guard is off for this run.')
+            except Exception as e:  # noqa: BLE001
+                log(f'Single instance: cannot take the lock ({e!r}); the guard is off for this run.')
                 return PRIMARY
             if clock() >= deadline:
                 log(f'Single instance: another WhisperWriter holds the lock but is not responding '

@@ -47,6 +47,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 import main  # noqa: E402
+import correction_ipc  # noqa: E402
 import i18n  # noqa: E402
 import single_instance  # noqa: E402
 from semantic_qt import tokens  # noqa: E402
@@ -1765,6 +1766,34 @@ class IpcServerSpec(Base):
                 self.assertTrue(host.ipc_server.isListening())
                 self.assertEqual(host.ipc_server.fullServerName(), path)
                 self.assertEqual(os.stat(os.path.dirname(path)).st_mode & 0o077, 0)
+            finally:
+                host.ipc_server.close()
+
+    def test_an_unwritable_socket_directory_is_reported_like_a_failed_listen(self):
+        # Round 3, B2b: a read-only home must not stop the app; it runs without the socket.
+        host = self.host(correction_popup=mock.Mock())
+        with mock.patch.dict(os.environ, {'WHISPERWRITER_IPC_NAME': '/ro/home/.config/ww.sock'}), \
+                mock.patch.object(main.os, 'makedirs',
+                                  side_effect=PermissionError(13, 'Permission denied')):
+            host.start_ipc_server()          # must not raise
+        try:
+            self.assertFalse(host.ipc_server.isListening())
+            self.assertIn('/ro/home/.config', self.out.getvalue())
+            self.assertIn('Permission denied', self.out.getvalue())
+        finally:
+            host.ipc_server.close()
+
+    def test_no_passwd_entry_does_not_stop_the_socket(self):
+        # Round 3, B2a: ipc_name() itself must not raise when pwd has no entry for the uid.
+        host = self.host(correction_popup=mock.Mock())
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch('pwd.getpwuid', side_effect=KeyError('uid not found')), \
+                mock.patch.dict(os.environ, {'HOME': d}, clear=True), \
+                mock.patch.object(correction_ipc, '_note', lambda m: None):
+            host.start_ipc_server()
+            try:
+                self.assertTrue(host.ipc_server.isListening())
+                self.assertTrue(host.ipc_server.fullServerName().startswith(d))
             finally:
                 host.ipc_server.close()
 

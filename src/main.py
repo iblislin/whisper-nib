@@ -660,8 +660,13 @@ class WhisperWriterApp(QObject):
                   'running WhisperWriter, if any.')
             return
         if os.path.isabs(name):
-            # The per-user socket path (correction_ipc); its directory may not exist yet.
-            os.makedirs(os.path.dirname(name), mode=0o700, exist_ok=True)
+            # The per-user socket path (correction_ipc); its directory may not exist yet. A
+            # directory that cannot be made (read-only home) is reported like a failed listen,
+            # which follows: the program carries on without the socket.
+            try:
+                os.makedirs(os.path.dirname(name), mode=0o700, exist_ok=True)
+            except OSError as error:
+                print(f'Cannot create the directory of the local socket {name}: {error}')
         # A crashed earlier run leaves its socket file behind, and listen() would then fail.
         # Only the holder of the single-instance lock gets here, so such a file is stale.
         QLocalServer.removeServer(name)

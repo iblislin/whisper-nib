@@ -11,6 +11,7 @@ a bounded time.
 """
 import os
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -36,53 +37,106 @@ POSIX = os.name == 'posix'
 
 @unittest.skipUnless(POSIX, 'the POSIX path rule')
 class InstancePathSpec(unittest.TestCase):
-    """Round 2, B1/m1: the lock and the socket are a function of the uid alone."""
+    """The lock and the socket: a function of the uid (and, round 3, the host) alone."""
 
-    def passwd_dir(self):
+    def passwd_home(self):
         import pwd
-        return os.path.join(pwd.getpwuid(os.getuid()).pw_dir, '.config', 'WhisperWriter')
+        try:
+            return pwd.getpwuid(os.getuid()).pw_dir
+        except KeyError:
+            self.skipTest('this uid has no passwd entry')
 
-    def test_lock_and_socket_sit_together_under_the_passwd_home_whatever_the_environment(self):
-        want_dir = self.passwd_dir()
-        uid = os.getuid()
-        results = set()
-        for env in ({}, {'XDG_RUNTIME_DIR': '/run/user/%d' % uid},
-                    {'HOME': '/elsewhere', 'TMPDIR': '/var/tmp', 'APPDATA': '/x',
-                     'XDG_RUNTIME_DIR': '/tmp'}):
-            results.add((correction_ipc.ipc_name(environ=env, platform='linux'),
-                         single_instance.lock_path(environ=env)))
-        self.assertEqual(len(results), 1, results)
-        (sock, lock), = results
-        self.assertEqual(sock, os.path.join(want_dir, f'whisperwriter-{uid}.sock'))
-        self.assertEqual(lock, os.path.join(want_dir, f'whisperwriter-{uid}.lock'))
+    def test_the_production_derivation_ignores_the_whole_environment(self):
+        # Round 3, I3: default_posix_paths() itself, with an environment that would move any
+        # $HOME / $TMPDIR / $XDG_RUNTIME_DIR-based rule (clear=True also drops the test seams).
+        uid, host = os.getuid(), socket.gethostname()
+        want = correction_ipc.posix_paths(uid, self.passwd_home(), host)
+        hostile = {'HOME': '/elsewhere', 'TMPDIR': '/var/tmp', 'XDG_RUNTIME_DIR': '/tmp',
+                   'APPDATA': '/x', 'XDG_CONFIG_HOME': '/y', 'USER': 'nobody'}
+        for env in ({}, hostile):
+            with mock.patch.dict(os.environ, env, clear=True):
+                self.assertEqual(correction_ipc.default_posix_paths(), want)
+                self.assertEqual(correction_ipc.ipc_name(), want[0])
+                self.assertEqual(single_instance.lock_path(), want[1])
+
+    def test_lock_and_socket_sit_together_under_the_passwd_home(self):
+        uid, host = os.getuid(), correction_ipc.host_tag(socket.gethostname())
+        sock, lock = correction_ipc.posix_paths(uid, '/home/a', socket.gethostname())
+        self.assertEqual(sock, f'/home/a/.config/WhisperWriter/whisperwriter-{uid}-{host}.sock')
+        self.assertEqual(lock, f'/home/a/.config/WhisperWriter/whisperwriter-{uid}-{host}.lock')
 
     def test_another_uid_has_its_own_lock_and_socket(self):
-        mine = correction_ipc.posix_paths(1000, '/home/a')
-        theirs = correction_ipc.posix_paths(1001, '/home/b')
+        mine = correction_ipc.posix_paths(1000, '/home/a', 'h')
+        theirs = correction_ipc.posix_paths(1001, '/home/b', 'h')
         self.assertTrue(set(mine).isdisjoint(theirs))
         # even with a shared home directory the uid keeps them apart
-        self.assertTrue(set(mine).isdisjoint(correction_ipc.posix_paths(1001, '/home/a')))
+        self.assertTrue(set(mine).isdisjoint(correction_ipc.posix_paths(1001, '/home/a', 'h')))
+
+    def test_another_host_sharing_the_home_has_its_own_lock_and_socket(self):
+        # Round 3, I2: an NFS home is shared, a Unix socket is not; a lock seen from another
+        # host would say "running" about a primary this host can never reach.
+        a = correction_ipc.posix_paths(1000, '/home/a', 'alpha')
+        b = correction_ipc.posix_paths(1000, '/home/a', 'beta')
+        self.assertTrue(set(a).isdisjoint(b))
+        self.assertEqual(a, correction_ipc.posix_paths(1000, '/home/a', 'alpha'))
+
+    def test_a_host_name_is_made_safe_for_a_file_name(self):
+        self.assertEqual(correction_ipc.host_tag('box.example.org'), 'box.example.org')
+        self.assertEqual(correction_ipc.host_tag('a/b c'), 'a_b_c')
+        self.assertEqual(correction_ipc.host_tag(''), 'localhost')
 
     def test_the_socket_is_an_absolute_path_so_tmpdir_cannot_move_it(self):
         self.assertTrue(os.path.isabs(correction_ipc.ipc_name(environ={}, platform='linux')))
 
+    def test_a_long_host_name_is_hashed_to_fit_deterministically(self):
+        host = 'h' * 90
+        home = '/home/a'
+        sock, lock = correction_ipc.posix_paths(1000, home, host)
+        self.assertLessEqual(len(sock.encode()), correction_ipc.MAX_SOCKET_PATH)
+        self.assertEqual((sock, lock), correction_ipc.posix_paths(1000, home, host))
+        self.assertNotEqual(sock, correction_ipc.posix_paths(1000, home, 'h' * 91)[0])
+        self.assertEqual(os.path.dirname(sock), os.path.dirname(lock))
+
     def test_a_home_too_long_for_a_unix_socket_falls_back_to_the_users_run_dir(self):
         home = '/h/' + 'x' * 120
         run = '/run/user/1000'
-        sock, lock = correction_ipc.posix_paths(1000, home, run_dir_ok=lambda d: d == run)
-        self.assertEqual(sock, run + '/whisperwriter-1000.sock')
-        self.assertEqual(lock, home + '/.config/WhisperWriter/whisperwriter-1000.lock')
+        sock, lock = correction_ipc.posix_paths(1000, home, 'hh',
+                                                run_dir_ok=lambda d: d == run)
+        self.assertEqual(sock, run + '/whisperwriter-1000-hh.sock')
+        self.assertEqual(lock, home + '/.config/WhisperWriter/whisperwriter-1000-hh.lock')
         # nothing usable: a bare name (Qt's temp dir), the documented last resort
-        sock, _ = correction_ipc.posix_paths(1000, home, run_dir_ok=lambda d: False)
-        self.assertEqual(sock, 'whisperwriter-1000')
+        sock, _ = correction_ipc.posix_paths(1000, home, 'hh', run_dir_ok=lambda d: False)
+        self.assertEqual(sock, 'whisperwriter-1000-hh')
 
     def test_the_longest_socket_path_qt_accepts_is_used_as_the_bound(self):
         # measured with PySide6 6.12.1: 106 bytes listen, 107 "Name error"
         self.assertEqual(correction_ipc.MAX_SOCKET_PATH, 106)
-        home = '/h/' + 'y' * (106 - len('/h/') - len('/.config/WhisperWriter/whisperwriter-7.sock'))
-        sock, _ = correction_ipc.posix_paths(7, home, run_dir_ok=lambda d: False)
+        tail = '/.config/WhisperWriter/whisperwriter-7-h.sock'
+        home = '/h/' + 'y' * (106 - len('/h/') - len(tail))
+        sock, _ = correction_ipc.posix_paths(7, home, 'h', run_dir_ok=lambda d: False)
+        self.assertEqual(sock, home + tail)
         self.assertEqual(len(sock.encode()), 106)
-        self.assertTrue(os.path.isabs(sock))
+
+    def test_no_passwd_entry_falls_back_and_never_raises(self):
+        # Round 3, B2a: a container run with --user $(id -u), or a failed LDAP/SSSD lookup
+        lines = []
+        with mock.patch('pwd.getpwuid', side_effect=KeyError('getpwuid(): uid not found')), \
+                mock.patch.dict(os.environ, {'HOME': '/fallback/home'}, clear=True), \
+                mock.patch.object(correction_ipc, '_note', lines.append):
+            self.assertEqual(correction_ipc._passwd_home(4242), '/fallback/home')
+            sock, lock = correction_ipc.default_posix_paths()
+            self.assertTrue(sock.startswith('/fallback/home/.config/WhisperWriter/'))
+            self.assertTrue(correction_ipc.ipc_name().startswith('/fallback/home/'))
+        self.assertTrue(any('passwd' in line for line in lines), lines)
+
+    def test_the_test_seams_are_distinct_from_the_override(self):
+        env = {'WHISPERWRITER_TEST_PASSWD_HOME': '/seam/home',
+               'WHISPERWRITER_TEST_HOSTNAME': 'seamhost'}
+        with mock.patch.dict(os.environ, env, clear=True):
+            sock, lock = correction_ipc.default_posix_paths()
+        uid = os.getuid()
+        self.assertEqual(lock, f'/seam/home/.config/WhisperWriter/whisperwriter-{uid}-seamhost.lock')
+        self.assertEqual(os.path.dirname(sock), os.path.dirname(lock))
 
     def test_the_test_override_is_a_socket_path_with_its_lock_beside_it(self):
         env = {'WHISPERWRITER_IPC_NAME': '/tmp/t/ww'}
@@ -98,12 +152,52 @@ class InstancePathSpec(unittest.TestCase):
         self.assertFalse(correction_ipc.run_dir_usable('/nonexistent/run/user/1'))
 
 
+class FakeSecur32:
+    def __init__(self, value):
+        self.value = value
+
+    def GetUserNameExW(self, form, buffer, size):
+        if self.value is None:
+            return 0
+        assert form == correction_ipc.NAME_SAM_COMPATIBLE
+        buffer.value = self.value
+        return 1
+
+
+class FakeAdvapi32:
+    def __init__(self, value):
+        self.value = value
+
+    def GetUserNameW(self, buffer, size):
+        if self.value is None:
+            return 0
+        buffer.value = self.value
+        return 1
+
+
 class WindowsNameSpec(unittest.TestCase):
     def test_the_user_comes_from_the_token_not_the_environment(self):
         with mock.patch.object(correction_ipc, 'windows_user', return_value='alice'):
             name = correction_ipc.ipc_name(environ={'USERNAME': 'mallory'}, platform='win32')
         self.assertEqual(name, 'whisperwriter-alice')
         self.assertEqual(single_instance.mutex_name(name), 'Local\\whisperwriter-alice')
+
+    def test_the_domain_is_part_of_the_user(self):
+        # Round 3, m6: a local bob and DOMAIN\bob in one session must not share a name.
+        self.assertEqual(correction_ipc.windows_user(FakeSecur32('CORP\\bob'), FakeAdvapi32('bob')),
+                         'CORP\\bob')
+        with mock.patch.object(correction_ipc, 'windows_user', return_value='CORP\\bob'):
+            name = correction_ipc.ipc_name(environ={}, platform='win32')
+        self.assertEqual(name, 'whisperwriter-CORP_bob')        # no backslash in a pipe name
+        local = correction_ipc.windows_user(FakeSecur32('BOX\\bob'), FakeAdvapi32('bob'))
+        self.assertNotEqual(local, 'CORP\\bob')
+
+    def test_without_the_domain_call_the_plain_user_name_then_the_variable(self):
+        self.assertEqual(correction_ipc.windows_user(FakeSecur32(None), FakeAdvapi32('bob')),
+                         'bob')
+        with mock.patch.dict(os.environ, {'USERNAME': 'fromenv'}):
+            self.assertEqual(
+                correction_ipc.windows_user(FakeSecur32(None), FakeAdvapi32(None)), 'fromenv')
 
     def test_the_mutex_name_is_session_local_and_has_no_backslash_after_the_prefix(self):
         self.assertEqual(single_instance.mutex_name('whisperwriter-bob'),
@@ -372,6 +466,35 @@ class ClaimSpec(unittest.TestCase):
         self.assertIsNone(single_instance.held())
         self.assertTrue(any('guard is off' in line for line in self.lines), self.lines)
 
+    def test_a_lock_that_cannot_even_be_built_fails_open(self):
+        # Round 3, B2a: make_lock() runs inside the guarded part of claim(); any exception,
+        # not only OSError (pwd raises KeyError), turns the guard off for this run.
+        for error in (KeyError('getpwuid(): uid not found: 4242'), RuntimeError('odd')):
+            self.lines.clear()
+            with mock.patch.object(single_instance, 'make_lock', side_effect=error):
+                outcome = single_instance.claim(timeout_s=1.0, waker=FakeWaker(),
+                                                clock=lambda: self.now, sleep=lambda s: None,
+                                                log=self.lines.append)
+            self.assertEqual(outcome, PRIMARY)
+            self.assertIsNone(single_instance.held())
+            self.assertTrue(any('guard is off' in line for line in self.lines), self.lines)
+
+    @unittest.skipUnless(POSIX and os.getuid() != 0, 'needs a directory this user cannot write')
+    def test_an_unwritable_config_directory_fails_open(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.chmod(d, 0o500)
+            try:
+                lock = single_instance.PosixLock(os.path.join(d, 'WhisperWriter', 'ww.lock'))
+                self.assertEqual(self.claim(lock, FakeWaker()), PRIMARY)
+            finally:
+                os.chmod(d, 0o700)
+        self.assertTrue(any('guard is off' in line for line in self.lines), self.lines)
+
+    def test_any_exception_from_trying_the_lock_fails_open(self):
+        lock, waker = FakeLock(error=RuntimeError('odd')), FakeWaker()
+        self.assertEqual(self.claim(lock, waker), PRIMARY)
+        self.assertTrue(any('guard is off' in line for line in self.lines), self.lines)
+
     def test_release_lets_go_of_the_held_lock_once(self):
         lock = FakeLock(free_after=0)
         self.claim(lock, FakeWaker())
@@ -515,27 +638,55 @@ class ProcessSpec(unittest.TestCase):
         self.assertLess(time.monotonic() - t0, 8.0)
         self.assertIsNone(primary.poll())
 
+    def production_env(self, host, **changes):
+        """The PRODUCTION derivation (default_posix_paths), no WHISPERWRITER_IPC_NAME override.
+
+        Two test-only seams stand in for what a test cannot change: the passwd home (a
+        temporary directory, never the real one) and the host name (unique per test, so runs
+        and the user's real instance never meet). Everything else comes from `changes`."""
+        env = dict(os.environ)
+        env.pop('WHISPERWRITER_IPC_NAME', None)
+        env['QT_QPA_PLATFORM'] = 'offscreen'
+        env['WHISPERWRITER_TEST_PASSWD_HOME'] = os.path.join(self.dir.name, 'passwd-home')
+        env['WHISPERWRITER_TEST_HOSTNAME'] = f'{host}-{os.getpid()}'
+        # never the real home, whichever rule a mutation might switch to
+        env['HOME'] = tempfile.mkdtemp(dir=self.dir.name)
+        for key, value in changes.items():
+            if value is None:
+                env.pop(key, None)
+            else:
+                env[key] = value
+        return env
+
     def test_the_environment_does_not_change_the_lock_or_the_socket(self):
-        # B1 / m1: one launch with XDG_RUNTIME_DIR and the usual TMPDIR, the other without
-        # XDG_RUNTIME_DIR and with another TMPDIR and HOME: one primary, the other woken.
-        first = self.env('envvar')
-        first['XDG_RUNTIME_DIR'] = tempfile.mkdtemp(dir=self.dir.name)
-        second = self.env('envvar')
-        second.pop('XDG_RUNTIME_DIR', None)
-        second['TMPDIR'] = tempfile.mkdtemp(dir=self.dir.name)
-        second['HOME'] = tempfile.mkdtemp(dir=self.dir.name)
-        primary = self.spawn('', mode='serve', stay=4.0, env=first)
+        # B1 / m1 / round 3 I3, through default_posix_paths(): one launch with
+        # XDG_RUNTIME_DIR, the other without it and with another TMPDIR and HOME.
+        def first(host):
+            return self.production_env(host, XDG_RUNTIME_DIR=tempfile.mkdtemp(dir=self.dir.name))
+
+        def second(host):
+            return self.production_env(host, XDG_RUNTIME_DIR=None,
+                                       TMPDIR=tempfile.mkdtemp(dir=self.dir.name))
+        primary = self.spawn('', mode='serve', stay=4.0, env=first('seq'))
         self.assertEqual(primary.stdout.readline().split()[0], PRIMARY)
-        self.assertEqual(self.outcome(self.spawn('', timeout=5.0, env=second))[0], WOKE)
+        self.assertEqual(self.outcome(self.spawn('', timeout=5.0, env=second('seq')))[0], WOKE)
         # and raced, both ways round
-        for envs in ((first, second), (second, first)):
+        for n, order in enumerate(((first, second), (second, first))):
             start_at = time.time() + 1.5
-            tags = [dict(e, WHISPERWRITER_IPC_NAME=e['WHISPERWRITER_IPC_NAME'] + f'-{start_at:.3f}')
-                    for e in envs]
-            a = self.spawn('', start_at=start_at, env=tags[0])
-            b = self.spawn('', start_at=start_at, env=tags[1])
+            a = self.spawn('', start_at=start_at, env=order[0](f'race{n}'))
+            b = self.spawn('', start_at=start_at, env=order[1](f'race{n}'))
             self.assertEqual(sorted([self.outcome(a)[0], self.outcome(b)[0]]),
                              sorted([PRIMARY, WOKE]))
+
+    def test_another_host_sharing_the_home_is_its_own_primary(self):
+        # Round 3, I2: an NFS home seen from two hosts (same uid, same passwd home)
+        a = self.spawn('', mode='hold', stay=10, env=self.production_env('hostA'))
+        self.assertEqual(a.stdout.readline().split()[0], PRIMARY)
+        b = self.spawn('', mode='hold', stay=0.1, timeout=2.0, env=self.production_env('hostB'))
+        self.assertEqual(self.outcome(b)[0], PRIMARY)
+        # control: the same host name is the same instance
+        c = self.spawn('', timeout=1.0, env=self.production_env('hostA'))
+        self.assertEqual(self.outcome(c)[0], NOT_RESPONDING)       # A holds and never serves
 
 
 if __name__ == '__main__':
