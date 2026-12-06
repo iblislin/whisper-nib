@@ -54,7 +54,7 @@ from ui.correction_panel import (  # noqa: F401
     THIN_MIN_PHYSICAL_PX, UNREADABLE_AUDIO, VERIFY_TEXT, VISIBLE_ROWS, CorrectionPanel,
     CorrectionState, Submission, _ShortcutTable, _TextEdit, append_jsonl, committed_texts,
     display_text, label_statuses, phosphor_icon, phosphor_weight, popup_hotkey_keys,
-    protect_labeled_wav, read_recent, recordings_dir, record_edit, record_verified, record_weak,
+    panel_font, protect_labeled_wav, read_recent, recordings_dir, record_edit, record_verified, record_weak,
     row_label, set_active_hotkey, status_icon, tr, utc_ts, waveform_peaks,
 )
 
@@ -226,8 +226,7 @@ class CorrectionPopup(QWidget):
         # One font for every part of the popup: the list used the small default and was much
         # harder to read than the box below it (user, 2026-10-23). Every length below is in
         # em of this font.
-        font = QFont()
-        font.setPointSize(FONT_POINT_SIZE)
+        font = panel_font()
         self._font = font
         self._base_px = base = QFontInfo(font).pixelSize()
         title_v, title_h = (theme.px(e, base) for e in TITLE_PADDING_EM)
@@ -282,7 +281,7 @@ class CorrectionPopup(QWidget):
         layout.setSpacing(theme.px(BODY_SPACING_EM, base))
 
         # Everything below the title strip is the correction view, shared with the main window.
-        self.panel = CorrectionPanel(state=state, player=player, font=font, parent=body)
+        self.panel = CorrectionPanel(state=state, player=player, parent=body)
         layout.addWidget(self.panel)
         self.panel.submitted.connect(self._submitted)
         self.panel.closeRequested.connect(self.close)

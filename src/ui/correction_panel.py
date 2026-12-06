@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
 import app_paths
 from audio_player import AudioPlayer
 from i18n import QT_TRANSLATE_NOOP, translate
+from semantic_qt.fonts import base_font
 from semantic_qt.form import qcolor
 from semantic_qt.waveform import AudioTimeline
 from ui import theme
@@ -103,6 +104,15 @@ SUBMIT_DEBOUNCE_S = 0.4
 # What the owner needs to know about a submission beyond the text: `verified` is
 # Shift+Enter, `row` the selected row, `original` the selected entry's text as listed.
 Submission = namedtuple('Submission', 'verified row original')
+
+
+def panel_font():
+    """The font every part of the correction view is drawn in, whichever window hosts it
+    (rc.6 item 2): the theme's base size, with the family and size set explicitly so that a
+    class font the platform gives list views (Windows does) cannot win on one host only."""
+    font = base_font()
+    font.setPointSizeF(FONT_POINT_SIZE)
+    return font
 
 
 def recordings_dir():
@@ -726,7 +736,7 @@ class CorrectionPanel(QWidget):
         super().__init__(parent)
         self.state = state if state is not None else CorrectionState(self)
         self.pastes = pastes
-        font = font if font is not None else QFont(self.font())
+        font = font if font is not None else panel_font()
         self._font = font
         self._base_px = base = QFontInfo(font).pixelSize()
         self._last_submit = 0.0
