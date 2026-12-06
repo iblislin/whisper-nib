@@ -49,7 +49,7 @@ States still **missing** where Fomantic defines them and the application can rea
 | Restart badge | elements/label: ui small basic orange label | harness | label | n/a | n/a | n/a | yes | n/a | seen in 5 scenes |  |
 | Keycap | elements/label: ui small basic label | harness | label | n/a | n/a | n/a | yes | n/a | seen in 3 scenes |  |
 | Chip | elements/label: ui label with a delete icon (a keycap chip: ui basic label) | styled |  | n/a | n/a | yes | n/a | n/a | seen in 2 scenes |  |
-| Table | collections/table: ui compact celled striped selectable table | styled |  | yes | n/a | n/a | n/a | n/a | seen in 3 scenes |  |
+| Table | collections/table: ui compact celled striped selectable table | styled |  | yes | n/a | n/a | n/a | n/a | seen in 4 scenes |  |
 | List editor rows | collections/table: ui selectable table rows | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
 | History list | collections/table: ui selectable table rows | styled |  | yes | yes | yes | yes | n/a | seen in 2 scenes | the generic `QListWidget::item` rules exist, so a list needs no local sheet |
 | Message | collections/message: ui info / warning / positive message | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 7 scenes |  |
@@ -61,7 +61,7 @@ States still **missing** where Fomantic defines them and the application can rea
 | Dividing header | elements/header: ui dividing header | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 4 scenes |  |
 | Vertical tabs pane | elements/segment: ui attached segment | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Scroll bar | globals/site: custom scrollbar | styled |  | yes | n/a | n/a | n/a | n/a | seen in 14 scenes |  |
-| Plain text | globals/site: body text | styled |  | n/a | n/a | n/a | yes | n/a | seen in 10 scenes | was plain; the palette text colour is Semantic's rgba(0,0,0,.87), not pure black |
+| Plain text | globals/site: body text | styled |  | n/a | n/a | n/a | yes | n/a | seen in 9 scenes | was plain; the palette text colour is Semantic's rgba(0,0,0,.87), not pure black |
 | Waveform seek bar | modules/slider: ui slider | styled |  | n/a | n/a | yes | yes | n/a | seen in 2 scenes | disabled: painted at 0.5 opacity (slider.css `.ui.disabled.slider`) |
 | Status dot | elements/label: ui empty circular green label | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Recording badge | elements/label: ui red label with an icon | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
@@ -123,7 +123,7 @@ Each window, page, modal, popup and open drop-down list is built offscreen at it
 - **main window / 狀態**: Button (grey, primary, basic), Message, Page logo, Scroll bar, Status dot, Table
 - **main window / 修正**: Action input (path display), Button (grey, primary, basic), Dividing header, Error prompt, Field (label above its control), Field help line, History list, Keycap, Message, Number input, Plain text, Plain text box, Restart badge, Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
 - **main window / 診斷**: Button (grey, primary, basic), Field (label above its control), Page logo, Plain text, Scroll bar, Table
-- **main window / 關於**: Button (grey, primary, basic), Field (label above its control), Message, Plain text, Scroll bar
+- **main window / 關於**: Button (grey, primary, basic), Field (label above its control), Message, Scroll bar, Table
 - **main window / 模型**: Action input (path display), Button (grey, primary, basic), Button group (choose a state), Dropdown, Error prompt, Field (label above its control), Field help line, Field note line, Icon button, Message, Number input, Plain text, Scroll bar, Text input, Textarea, Toggle
 - **main window / 錄音**: Button (grey, primary, basic), Button group (choose a state), Chip, Chip delete icon, Dividing header, Dropdown, Error prompt, Field (label above its control), Field help line, Icon button, Keycap, Plain text, Restart badge, Right labeled number input, Scroll bar, Toggle
 - **main window / 後處理**: Button (grey, primary, basic), Button group (choose a state), Dividing header, Dropdown, Error prompt, Field (label above its control), Field help line, Icon button, List editor rows, Plain text, Restart badge, Right labeled number input, Scroll bar, Text input, Toggle
@@ -154,10 +154,10 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 | `QListWidget` | 1 | History list | ui/correction_panel.py:779 |
 | `QMenu` | 1 | Tray menu | tray.py:80 |
 | `QPlainTextEdit` | 1 | Plain text box | ui/correction_panel.py:805 |
-| `QPushButton` | 20 | Button (grey, primary, basic) | evalset/ui.py:226, ui/app_window.py:149, ui/app_window.py:153, ui/app_window.py:166 and 16 more |
+| `QPushButton` | 20 | Button (grey, primary, basic) | evalset/ui.py:226, ui/app_window.py:147, ui/app_window.py:151, ui/app_window.py:164 and 16 more |
 | `QScrollArea` | 2 | (a layout widget, no look of its own) | ui/app_window.py:114, ui/settings_window.py:680 |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
-| `QWidget` | 6 | (a layout widget, no look of its own) | ui/app_window.py:307, ui/app_window.py:329, ui/correction_panel.py:515, ui/correction_popup.py:275 and 2 more |
+| `QWidget` | 6 | (a layout widget, no look of its own) | ui/app_window.py:305, ui/app_window.py:327, ui/correction_panel.py:515, ui/correction_popup.py:275 and 2 more |
 
 ## Deferred: needs a change outside the rc.5 item 2 fence
 
