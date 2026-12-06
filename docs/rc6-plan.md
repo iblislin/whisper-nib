@@ -93,4 +93,11 @@ user's rc.5 test feedback; the final 0.2.0 is tagged only by the user.
     and a disabled button), and change `.claude/rules/ui-design.md` "Buttons: Semantic button
     (borderless, darker bottom edge)" to "Fomantic button: no border, no bottom edge". Matches
     the harness-verified fomantic-qt button.
-11. (rc.5 test feedback goes here.)
+11. **Correction list plays a labelled clip from `labeled/` when the original is pruned**
+    (decided 2026-12-06): `CorrectionPanel._load_audio` only looks at
+    `<recordings>/<wav>`; a labelled clip whose top-level WAV was removed by the
+    「儲存錄音」 cap still has its hard link in `<recordings>/labeled/<wav>`
+    (`protect_labeled_wav`). Resolve the audio path as: top level, else `labeled/`, else the
+    「找不到音檔」 message as today. Tests: top-level present → plays it; only `labeled/` → plays
+    that; neither → the message; the waveform and playback follow the resolved file.
+12. (rc.5 test feedback goes here.)
