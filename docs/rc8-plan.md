@@ -108,7 +108,10 @@ the user.
 - The calendar heatmap (user idea, 2026-12-05).
 - Status page, memory as a tree (user, 2026-12-06): a total line, then one line per process
   (WhisperWriter and its whisper-server child), each with a short proportion bar after the
-  number (`pstree`-like). Same for GPU memory.
+  number. Same for GPU memory. Design agreed: stay in the status page's `ui table` (the rule
+  for fact pages), child rows indented under their total, a third column with a `ui tiny
+  progress` bar (PRIMARY) for the share — no tree accordion (Fomantic's `ui tree accordion`
+  is for deep collapsible trees), no `├ └` text lines.
 - Per-process GPU memory (user, 2026-12-06). Windows: the `\GPU Process Memory(pid_<N>_*)\
   Dedicated Usage` performance counters, which Task Manager reads; vendor-neutral (AMD too).
   Measured on Windows B (GTX 1650): whisper-server 1,170 MB (the model, 874 MB, plus
