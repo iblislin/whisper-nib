@@ -1736,6 +1736,21 @@ class IpcServerSpec(Base):
         self.assertIsNone(host.ipc_server)
         self.assertIn('the-name', self.out.getvalue())
 
+    def test_an_absolute_socket_path_gets_its_private_directory_first(self):
+        # 0.2.1 round 2: the socket is <passwd home>/.config/WhisperWriter/…sock, not a name
+        # Qt would resolve under $TMPDIR; its directory may not exist yet on a first run.
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, 'new', 'dir', 'ww.sock')
+            host = self.host(correction_popup=mock.Mock())
+            with mock.patch.dict(os.environ, {'WHISPERWRITER_IPC_NAME': path}):
+                host.start_ipc_server()
+            try:
+                self.assertTrue(host.ipc_server.isListening())
+                self.assertEqual(host.ipc_server.fullServerName(), path)
+                self.assertEqual(os.stat(os.path.dirname(path)).st_mode & 0o077, 0)
+            finally:
+                host.ipc_server.close()
+
     def test_a_host_is_not_a_guest_by_default(self):
         self.assertFalse(self.host().guest)
 

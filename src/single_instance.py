@@ -49,28 +49,30 @@ ERROR_ALREADY_EXISTS = 183
 LOCK_SUFFIX = '.lock'
 
 
-def instance_name():
-    """The lock's name: the correction socket's (per user; overridden by tests)."""
-    return ipc_name()
+def instance_name(environ=None, platform=None):
+    """The correction socket's name; the Windows mutex is named after it."""
+    return ipc_name(environ=environ, platform=platform)
 
 
-def lock_path(name=None, environ=None):
-    """$XDG_RUNTIME_DIR/<name>.lock (per user, 0700, local); else the per-user data dir.
-
-    Never /tmp, where another user could create or symlink the name first."""
-    import app_paths
+def lock_path(environ=None):
+    """The POSIX lock file: a function of the uid alone (correction_ipc.posix_paths),
+    <passwd home>/.config/WhisperWriter/whisperwriter-<uid>.lock. Under the test override
+    (an absolute socket path) the lock sits beside that socket."""
+    import correction_ipc
     environ = os.environ if environ is None else environ
-    name = name or instance_name()
-    runtime = environ.get('XDG_RUNTIME_DIR')
-    if runtime and os.path.isdir(runtime):
-        base = runtime
-    else:
-        base = app_paths.user_data_dir(environ)
-    return os.path.join(base, name + LOCK_SUFFIX)
+    override = environ.get(correction_ipc.IPC_NAME_ENV)
+    if override:
+        if os.path.isabs(override):
+            return override + LOCK_SUFFIX
+        uid = os.getuid()
+        home = correction_ipc._passwd_home(uid)
+        return os.path.join(home, correction_ipc.APP_DIR, override + LOCK_SUFFIX)
+    return correction_ipc.default_posix_paths()[1]
 
 
 def mutex_name(name=None):
-    """`Local\\<name>`: the session namespace; no backslash may follow the prefix."""
+    """`Local\\<name>`: the session namespace (one per logon session), and the name carries the
+    token's user name, so it is per user and per session; no backslash may follow the prefix."""
     return 'Local\\' + (name or instance_name()).replace('\\', '_')
 
 
@@ -159,12 +161,11 @@ class WindowsMutex:
             self._kernel32().CloseHandle(handle)
 
 
-def make_lock(name=None, platform=None, environ=None, kernel32=None):
+def make_lock(platform=None, environ=None, kernel32=None):
     platform = sys.platform if platform is None else platform
-    name = name or instance_name()
     if platform == 'win32':
-        return WindowsMutex(mutex_name(name), kernel32=kernel32)
-    return PosixLock(lock_path(name, environ))
+        return WindowsMutex(mutex_name(instance_name(environ, platform)), kernel32=kernel32)
+    return PosixLock(lock_path(environ))
 
 
 def _ensure_qt_app():

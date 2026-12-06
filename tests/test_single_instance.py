@@ -22,6 +22,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+import correction_ipc  # noqa: E402
 import single_instance  # noqa: E402
 from single_instance import NOT_RESPONDING, PRIMARY, WOKE  # noqa: E402
 
@@ -33,27 +34,76 @@ POSIX = os.name == 'posix'
 # where the lock lives
 # --------------------------------------------------------------------------------------------
 
-class LockPathSpec(unittest.TestCase):
-    def test_xdg_runtime_dir_is_preferred(self):
+@unittest.skipUnless(POSIX, 'the POSIX path rule')
+class InstancePathSpec(unittest.TestCase):
+    """Round 2, B1/m1: the lock and the socket are a function of the uid alone."""
+
+    def passwd_dir(self):
+        import pwd
+        return os.path.join(pwd.getpwuid(os.getuid()).pw_dir, '.config', 'WhisperWriter')
+
+    def test_lock_and_socket_sit_together_under_the_passwd_home_whatever_the_environment(self):
+        want_dir = self.passwd_dir()
+        uid = os.getuid()
+        results = set()
+        for env in ({}, {'XDG_RUNTIME_DIR': '/run/user/%d' % uid},
+                    {'HOME': '/elsewhere', 'TMPDIR': '/var/tmp', 'APPDATA': '/x',
+                     'XDG_RUNTIME_DIR': '/tmp'}):
+            results.add((correction_ipc.ipc_name(environ=env, platform='linux'),
+                         single_instance.lock_path(environ=env)))
+        self.assertEqual(len(results), 1, results)
+        (sock, lock), = results
+        self.assertEqual(sock, os.path.join(want_dir, f'whisperwriter-{uid}.sock'))
+        self.assertEqual(lock, os.path.join(want_dir, f'whisperwriter-{uid}.lock'))
+
+    def test_another_uid_has_its_own_lock_and_socket(self):
+        mine = correction_ipc.posix_paths(1000, '/home/a')
+        theirs = correction_ipc.posix_paths(1001, '/home/b')
+        self.assertTrue(set(mine).isdisjoint(theirs))
+        # even with a shared home directory the uid keeps them apart
+        self.assertTrue(set(mine).isdisjoint(correction_ipc.posix_paths(1001, '/home/a')))
+
+    def test_the_socket_is_an_absolute_path_so_tmpdir_cannot_move_it(self):
+        self.assertTrue(os.path.isabs(correction_ipc.ipc_name(environ={}, platform='linux')))
+
+    def test_a_home_too_long_for_a_unix_socket_falls_back_to_the_users_run_dir(self):
+        home = '/h/' + 'x' * 120
+        run = '/run/user/1000'
+        sock, lock = correction_ipc.posix_paths(1000, home, run_dir_ok=lambda d: d == run)
+        self.assertEqual(sock, run + '/whisperwriter-1000.sock')
+        self.assertEqual(lock, home + '/.config/WhisperWriter/whisperwriter-1000.lock')
+        # nothing usable: a bare name (Qt's temp dir), the documented last resort
+        sock, _ = correction_ipc.posix_paths(1000, home, run_dir_ok=lambda d: False)
+        self.assertEqual(sock, 'whisperwriter-1000')
+
+    def test_the_longest_socket_path_qt_accepts_is_used_as_the_bound(self):
+        # measured with PySide6 6.12.1: 106 bytes listen, 107 "Name error"
+        self.assertEqual(correction_ipc.MAX_SOCKET_PATH, 106)
+        home = '/h/' + 'y' * (106 - len('/h/') - len('/.config/WhisperWriter/whisperwriter-7.sock'))
+        sock, _ = correction_ipc.posix_paths(7, home, run_dir_ok=lambda d: False)
+        self.assertEqual(len(sock.encode()), 106)
+        self.assertTrue(os.path.isabs(sock))
+
+    def test_the_test_override_is_a_socket_path_with_its_lock_beside_it(self):
+        env = {'WHISPERWRITER_IPC_NAME': '/tmp/t/ww'}
+        self.assertEqual(correction_ipc.ipc_name(environ=env), '/tmp/t/ww')
+        self.assertEqual(single_instance.lock_path(environ=env), '/tmp/t/ww.lock')
+
+    def test_run_dir_is_usable_only_when_ours_and_private(self):
         with tempfile.TemporaryDirectory() as d:
-            path = single_instance.lock_path('ww-x', environ={'XDG_RUNTIME_DIR': d})
-            self.assertEqual(path, os.path.join(d, 'ww-x.lock'))
+            os.chmod(d, 0o700)
+            self.assertTrue(correction_ipc.run_dir_usable(d))
+            os.chmod(d, 0o755)
+            self.assertFalse(correction_ipc.run_dir_usable(d))
+        self.assertFalse(correction_ipc.run_dir_usable('/nonexistent/run/user/1'))
 
-    def test_without_a_runtime_dir_the_per_user_data_dir_is_used_never_tmp(self):
-        with tempfile.TemporaryDirectory() as home:
-            env = {'APPDATA': home}
-            path = single_instance.lock_path('ww-x', environ=env)
-            self.assertEqual(path, os.path.join(home, 'WhisperWriter', 'ww-x.lock'))
-            env = {'XDG_RUNTIME_DIR': os.path.join(home, 'missing'), 'APPDATA': home}
-            self.assertEqual(single_instance.lock_path('ww-x', environ=env),
-                             os.path.join(home, 'WhisperWriter', 'ww-x.lock'))
 
-    def test_the_default_name_is_the_sockets_and_carries_the_user(self):
-        with mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop('WHISPERWRITER_IPC_NAME', None)
-            name = single_instance.instance_name()
-        user = str(os.getuid()) if hasattr(os, 'getuid') else os.environ.get('USERNAME', 'user')
-        self.assertEqual(name, f'whisperwriter-{user}')
+class WindowsNameSpec(unittest.TestCase):
+    def test_the_user_comes_from_the_token_not_the_environment(self):
+        with mock.patch.object(correction_ipc, 'windows_user', return_value='alice'):
+            name = correction_ipc.ipc_name(environ={'USERNAME': 'mallory'}, platform='win32')
+        self.assertEqual(name, 'whisperwriter-alice')
+        self.assertEqual(single_instance.mutex_name(name), 'Local\\whisperwriter-alice')
 
     def test_the_mutex_name_is_session_local_and_has_no_backslash_after_the_prefix(self):
         self.assertEqual(single_instance.mutex_name('whisperwriter-bob'),
@@ -208,14 +258,14 @@ class WindowsMutexSpec(unittest.TestCase):
 class MakeLockSpec(unittest.TestCase):
     def test_windows_gets_the_mutex_others_the_flock(self):
         k = FakeKernel32()
-        lock = single_instance.make_lock('ww-n', platform='win32', kernel32=k)
+        env = {'WHISPERWRITER_IPC_NAME': 'ww-n'}
+        lock = single_instance.make_lock(platform='win32', environ=env, kernel32=k)
         self.assertIsInstance(lock, single_instance.WindowsMutex)
         self.assertEqual(lock.name, 'Local\\ww-n')
-        with tempfile.TemporaryDirectory() as d:
-            lock = single_instance.make_lock('ww-n', platform='linux',
-                                             environ={'XDG_RUNTIME_DIR': d})
-            self.assertIsInstance(lock, single_instance.PosixLock)
-            self.assertEqual(lock.path, os.path.join(d, 'ww-n.lock'))
+        env = {'WHISPERWRITER_IPC_NAME': '/tmp/somewhere/ww-n'}
+        lock = single_instance.make_lock(platform='linux', environ=env)
+        self.assertIsInstance(lock, single_instance.PosixLock)
+        self.assertEqual(lock.path, '/tmp/somewhere/ww-n.lock')
 
 
 # --------------------------------------------------------------------------------------------
@@ -353,15 +403,18 @@ class ProcessSpec(unittest.TestCase):
 
     def env(self, tag):
         env = dict(os.environ)
-        env['WHISPERWRITER_IPC_NAME'] = f'wwtest-{os.getpid()}-{tag}'
-        env['XDG_RUNTIME_DIR'] = self.dir.name
+        # The test identity: an absolute socket path, with the lock beside it. The lock and
+        # socket never depend on XDG_RUNTIME_DIR, TMPDIR or HOME (InstancePathSpec, and the
+        # environment-variation test below).
+        env['WHISPERWRITER_IPC_NAME'] = os.path.join(self.dir.name, f'ww-{tag}')
         env['QT_QPA_PLATFORM'] = 'offscreen'
         return env
 
-    def spawn(self, tag, mode='serve', timeout=5.0, stay=3.0, start_at=0.0, env=None):
+    def spawn(self, tag, mode='serve', timeout=5.0, stay=3.0, start_at=0.0, env=None,
+              delay=0.0):
         p = subprocess.Popen(
             [sys.executable, HELPER, '--mode', mode, '--timeout', str(timeout),
-             '--stay', str(stay), '--start-at', repr(start_at)],
+             '--stay', str(stay), '--start-at', repr(start_at), '--delay', str(delay)],
             env=env or self.env(tag), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             text=True)
         self.procs.append(p)
@@ -369,26 +422,52 @@ class ProcessSpec(unittest.TestCase):
 
     @staticmethod
     def outcome(p, wait=30):
+        """[outcome, claim start (epoch s), spin entered (epoch s)]"""
         line = p.stdout.readline().split()
         p.wait(wait)
         return line
 
+    # The race is proven, not assumed: every helper must have been spinning before the start
+    # instant, and the two claims of a pair must start within RACE_SKEW_S of each other.
+    # Measured on this machine under load from sibling test suites: max 38.9 ms, median 4.9 ms
+    # over 40 pairs; unloaded, max 7.3 ms, median 0.3 ms. A batch that misses either bound is
+    # run again (up to RACE_RETRIES times); a wrong outcome is never retried.
+    RACE_SKEW_S = 0.050
+    RACE_RETRIES = 3
+
+    def run_race_batch(self, first, batch):
+        start_at = time.time() + 1.5          # after both have imported PySide6
+        running = []
+        for i in range(first, first + batch):
+            env = self.env(f'race{i}-{start_at:.3f}')
+            running.append((self.spawn('', start_at=start_at, env=env),
+                            self.spawn('', start_at=start_at, env=env)))
+        skews, late = [], 0
+        for i, (a, b) in enumerate(running, start=first):
+            (oa, ta, sa), (ob, tb, sb) = self.outcome(a), self.outcome(b)
+            self.assertEqual(sorted([oa, ob]), sorted([PRIMARY, WOKE]), f'pair {i}')
+            late += sum(float(s) >= start_at for s in (sa, sb))
+            skews.append(abs(float(ta) - float(tb)))
+        return skews, late
+
     def test_raced_launch_pairs_always_end_with_exactly_one_primary(self):
         pairs, batch = 40, 8
-        skews = []
+        all_skews, reruns = [], 0
         for first in range(0, pairs, batch):
-            start_at = time.time() + 1.2      # after both have imported PySide6
-            running = []
-            for i in range(first, first + batch):
-                env = self.env(f'race{i}')
-                running.append((self.spawn('', start_at=start_at, env=env),
-                                self.spawn('', start_at=start_at, env=env)))
-            for i, (a, b) in enumerate(running, start=first):
-                (oa, ta), (ob, tb) = self.outcome(a), self.outcome(b)
-                self.assertEqual(sorted([oa, ob]), sorted([PRIMARY, WOKE]), f'pair {i}')
-                skews.append(abs(float(ta) - float(tb)))
-        print(f'\n  {pairs} pairs, claim start skew: max {max(skews) * 1000:.1f} ms, '
-              f'median {sorted(skews)[len(skews) // 2] * 1000:.1f} ms', file=sys.stderr)
+            for attempt in range(self.RACE_RETRIES + 1):
+                skews, late = self.run_race_batch(first, batch)
+                if late == 0 and max(skews) <= self.RACE_SKEW_S:
+                    all_skews += skews
+                    break
+                reruns += 1
+            else:
+                self.fail(f'batch {first}: no run raced within {self.RACE_SKEW_S * 1000:.0f} ms '
+                          f'with every helper spinning before the start (last: {late} late, '
+                          f'max skew {max(skews) * 1000:.1f} ms)')
+        all_skews.sort()
+        print(f'\n  {pairs} raced pairs, claim start skew: max {all_skews[-1] * 1000:.1f} ms, '
+              f'median {all_skews[len(all_skews) // 2] * 1000:.1f} ms; batches rerun: {reruns}',
+              file=sys.stderr)
 
     def test_a_sigkilled_holder_does_not_block_the_next_launch(self):
         holder = self.spawn('kill', mode='hold', stay=60)
@@ -398,7 +477,7 @@ class ProcessSpec(unittest.TestCase):
         os.kill(holder.pid, signal.SIGKILL)
         holder.wait(5)
         nxt = self.spawn('kill', timeout=5.0, stay=0.1)
-        outcome, started = nxt.stdout.readline().split()
+        outcome, started, _ = nxt.stdout.readline().split()
         elapsed = time.time() - float(started)
         nxt.wait(10)
         self.assertEqual(outcome, PRIMARY)
@@ -409,7 +488,7 @@ class ProcessSpec(unittest.TestCase):
         self.assertEqual(primary.stdout.readline().split()[0], PRIMARY)
         time.sleep(0.3)                   # it is listening (but never runs its event loop)
         second = self.spawn('hang', timeout=2.0)
-        outcome, started = second.stdout.readline().split()
+        outcome, started, _ = second.stdout.readline().split()
         # measured from the moment the launch started claiming, so interpreter start-up
         # under a loaded machine does not count
         elapsed = time.time() - float(started)
@@ -419,20 +498,44 @@ class ProcessSpec(unittest.TestCase):
         self.assertLess(elapsed, 2.0 + 1.5)       # the timeout plus one retry step and slack
         self.assertIsNone(primary.poll())         # never killed by the second launch
 
-    def test_a_launch_during_the_primarys_startup_waits_for_it(self):
-        # the primary takes the lock, then "loads the model" for 1.5 s before it listens
-        holder = self.spawn('slow', mode='hold', stay=1.5)
+    def test_a_holder_that_exits_without_serving_hands_the_lock_to_the_waiting_launch(self):
+        # restart / update hand-over: the holder never listens and exits after 1.5 s
+        holder = self.spawn('handover', mode='hold', stay=1.5)
         self.assertEqual(holder.stdout.readline().split()[0], PRIMARY)
-        second = self.spawn('slow', timeout=6.0, stay=0.1)
-        # the holder exits after 1.5 s without serving: the waiting launch takes over
+        second = self.spawn('handover', timeout=6.0, stay=0.1)
         self.assertEqual(self.outcome(second)[0], PRIMARY)
 
-    def test_a_lock_under_another_users_name_or_directory_is_irrelevant(self):
-        other = self.env('other-user')
-        other['XDG_RUNTIME_DIR'] = tempfile.mkdtemp(dir=self.dir.name)
-        holder = self.spawn('', mode='hold', stay=20, env=other)
-        self.assertEqual(holder.stdout.readline().split()[0], PRIMARY)
-        self.assertEqual(self.outcome(self.spawn('me', timeout=1.0, stay=0.1))[0], PRIMARY)
+    def test_a_primary_that_listens_only_after_its_startup_is_woken_not_reported_hung(self):
+        # the primary takes the lock, "loads the model" for 1.5 s with no socket, then serves
+        primary = self.spawn('late', mode='serve', delay=1.5, stay=4.0)
+        self.assertEqual(primary.stdout.readline().split()[0], PRIMARY)
+        t0 = time.monotonic()
+        second = self.spawn('late', timeout=8.0)
+        self.assertEqual(self.outcome(second)[0], WOKE)
+        self.assertLess(time.monotonic() - t0, 8.0)
+        self.assertIsNone(primary.poll())
+
+    def test_the_environment_does_not_change_the_lock_or_the_socket(self):
+        # B1 / m1: one launch with XDG_RUNTIME_DIR and the usual TMPDIR, the other without
+        # XDG_RUNTIME_DIR and with another TMPDIR and HOME: one primary, the other woken.
+        first = self.env('envvar')
+        first['XDG_RUNTIME_DIR'] = tempfile.mkdtemp(dir=self.dir.name)
+        second = self.env('envvar')
+        second.pop('XDG_RUNTIME_DIR', None)
+        second['TMPDIR'] = tempfile.mkdtemp(dir=self.dir.name)
+        second['HOME'] = tempfile.mkdtemp(dir=self.dir.name)
+        primary = self.spawn('', mode='serve', stay=4.0, env=first)
+        self.assertEqual(primary.stdout.readline().split()[0], PRIMARY)
+        self.assertEqual(self.outcome(self.spawn('', timeout=5.0, env=second))[0], WOKE)
+        # and raced, both ways round
+        for envs in ((first, second), (second, first)):
+            start_at = time.time() + 1.5
+            tags = [dict(e, WHISPERWRITER_IPC_NAME=e['WHISPERWRITER_IPC_NAME'] + f'-{start_at:.3f}')
+                    for e in envs]
+            a = self.spawn('', start_at=start_at, env=tags[0])
+            b = self.spawn('', start_at=start_at, env=tags[1])
+            self.assertEqual(sorted([self.outcome(a)[0], self.outcome(b)[0]]),
+                             sorted([PRIMARY, WOKE]))
 
 
 if __name__ == '__main__':

@@ -659,6 +659,9 @@ class WhisperWriterApp(QObject):
             print(f'Running as a guest (--replay): the local socket {name} is left to the '
                   'running WhisperWriter, if any.')
             return
+        if os.path.isabs(name):
+            # The per-user socket path (correction_ipc); its directory may not exist yet.
+            os.makedirs(os.path.dirname(name), mode=0o700, exist_ok=True)
         # A crashed earlier run leaves its socket file behind, and listen() would then fail.
         # Only the holder of the single-instance lock gets here, so such a file is stale.
         QLocalServer.removeServer(name)
