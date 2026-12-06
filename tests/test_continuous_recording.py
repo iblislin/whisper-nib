@@ -424,6 +424,37 @@ class D_Stopping_drains_the_queue(Base):
         self.assertEqual(self.results, [f'T{key(seg2)}'])
         self.assertIn('error', self.statuses)
 
+    def test_after_a_segment_error_the_label_goes_back_to_recording(self):
+        # The floating label shows Transcribing only once the user ends the session; a failed
+        # segment in the middle shows the error, then the label must say REC again (it is
+        # still recording), not stay hidden after the error label times out.
+        s = Stream()
+        seg1 = s.segment()
+        failed = threading.Event()
+
+        def failing(audio, model, context=None):
+            failed.set()
+            raise RuntimeError('boom')
+
+        with mock.patch.object(rt_mod, 'transcribe', failing), \
+                mock.patch.object(rt_mod.traceback, 'print_exc'):
+            recorder = self.start(seg1)
+            wait_until(failed.is_set, 'the failing transcription')
+
+            def after_error():
+                APP.processEvents()
+                return 'error' in self.statuses and len(self.statuses) > \
+                    self.statuses.index('error') + 1
+            try:
+                wait_until(after_error, 'a status after the error')
+            except AssertionError:
+                pass                                   # asserted below with the full list
+            during = list(self.statuses)
+            recorder.stop_recording()
+            self.finish(recorder)
+        self.assertEqual(during[during.index('error'):], ['error', 'recording'])
+        self.assertNotIn('transcribing', during)
+
     def test_a_stream_that_cannot_be_opened_reports_an_error(self):
         audio = FakeAudio([])
 

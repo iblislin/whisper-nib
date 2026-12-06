@@ -290,6 +290,7 @@ class ContinuousRecorder(QThread):
     levelSignal = Signal(float)      # peak of each 30 ms block, 0..1, for the REC label's waveform
 
     LISTEN_TIMEOUT_S = 0.25      # how often a silent device is checked for a stop request
+    ERROR_SHOWN_S = 2.0          # a mid-session segment error is shown this long, then REC again
 
     def __init__(self, local_model=None, workers=1):
         super().__init__()
@@ -305,6 +306,10 @@ class ContinuousRecorder(QThread):
         self._next_to_emit = 0
         self._queued = 0
         self._outstanding = 0                # queued and not yet emitted
+        # True while the stream is open: the label says REC for the whole session and turns
+        # to Transcribing only after the user ends it, so a segment error in between hands
+        # the label back to 'recording' once the error is shown.
+        self._listening = False
 
     # -- control (GUI thread) ---------------------------------------------------------------
 
@@ -336,11 +341,13 @@ class ContinuousRecorder(QThread):
                                         daemon=True) for _ in range(count)]
             for thread in threads:
                 thread.start()
+            self._listening = True
             self._listen(options)
         except Exception:
             traceback.print_exc()
             failed = True
         finally:
+            self._listening = False
             for _ in threads:
                 self._jobs.put(None)
             with self._order:
@@ -433,7 +440,18 @@ class ContinuousRecorder(QThread):
             except Exception:
                 traceback.print_exc()
                 self.statusSignal.emit('error')
+                self._back_to_recording_later()
             self._deliver(sequence, text)
+
+    def _back_to_recording_later(self):
+        """After a segment error the session still records: once the error has been on show
+        for ERROR_SHOWN_S, say 'recording' again (unless the session ended meanwhile)."""
+        def back():
+            if self._listening and self.is_running:
+                self.statusSignal.emit('recording')
+        timer = threading.Timer(self.ERROR_SHOWN_S, back)
+        timer.daemon = True
+        timer.start()
 
     def _deliver(self, sequence, text):
         """Emit `text` once every earlier segment has been emitted (or skipped)."""
