@@ -94,7 +94,7 @@ class LogoPixmap(unittest.TestCase):
     def test_the_engraving_colours_are_present(self):
         image = icons.logo_pixmap(96, 1.0).toImage().convertToFormat(QImage.Format_ARGB32)
         colours = {image.pixelColor(x, y).name() for x in range(96) for y in range(96)}
-        for expected in ('#dff0ff', '#4a8cc8', '#24598c'):     # surface, floor, shadow
+        for expected in ('#dff0ff', '#5c9ad1', '#10304f'):     # surface, floor, shadow (2c)
             self.assertIn(expected, colours)
 
 

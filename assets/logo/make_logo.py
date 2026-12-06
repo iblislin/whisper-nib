@@ -16,8 +16,12 @@ the same mask shifted DOWN by d = half the stroke width:
 
   1. surface     the rounded square, #DFF0FF
   2. highlight   S in white, drawn first, so a rim shows below every stroke
-  3. floor       M in #4A8CC8, the groove floor
-  4. shadow      M AND NOT S in #24598C, the upper wall of the groove
+  3. floor       M in #5C9AD1, the groove floor
+  4. shadow      M AND NOT S in #10304F, the upper wall of the groove
+
+Colours "2c" (the user's choice, 2026-12-06, for 0.2.1): floor between rc.5's C2-mid #6FA8DA
+and C2-high #4A8CC8, and a much darker upper wall (was #24598C), so the groove reads as carved
+at the status page's 96 px; the recipe and the depth are unchanged.
 
 Everything is composited at 4x the icon size and downscaled with a smooth transform, so the
 sub-pixel offset survives. The engraving needs strokes wide enough to show it, so the 16 and
@@ -53,8 +57,8 @@ SUPERSAMPLE = 4         # composite at 4x, then downscale with a smooth transfor
 CONTROL_TOLERANCE = 0.05    # px, the shift control measured on the 1x icon
 
 SURFACE = '#DFF0FF'
-FLOOR = '#4A8CC8'
-SHADOW = '#24598C'
+FLOOR = '#5C9AD1'       # 2c (0.2.1); C2-high was #4A8CC8
+SHADOW = '#10304F'      # 2c (0.2.1); C2-high was #24598C
 HIGHLIGHT = '#FFFFFF'
 THIN_STROKE = 8.0       # on the 256 grid, logo.svg's glyph
 ENLARGE = 1.10          # logo.svg's glyph is scaled by this about the square's centre ...

@@ -122,7 +122,8 @@ def load_make_logo():
 make_logo = load_make_logo()
 
 # rc.5 item 13, chosen 2026-12-06 (issue #3): C2-high
-SURFACE, FLOOR, SHADOW, HIGHLIGHT = (0xDF, 0xF0, 0xFF), (0x4A, 0x8C, 0xC8), (0x24, 0x59, 0x8C), (255, 255, 255)
+# colours "2c" (0.2.1, the user's choice 2026-12-06); C2-high was floor 4A8CC8, shadow 24598C
+SURFACE, FLOOR, SHADOW, HIGHLIGHT = (0xDF, 0xF0, 0xFF), (0x5C, 0x9A, 0xD1), (0x10, 0x30, 0x4F), (255, 255, 255)
 
 
 def mean_abs_diff(a, b):
@@ -168,7 +169,7 @@ class LogoColours(unittest.TestCase):
         self.assertEqual(
             [make_logo.SURFACE.upper(), make_logo.FLOOR.upper(), make_logo.SHADOW.upper(),
              make_logo.HIGHLIGHT.upper()],
-            ['#DFF0FF', '#4A8CC8', '#24598C', '#FFFFFF'])
+            ['#DFF0FF', '#5C9AD1', '#10304F', '#FFFFFF'])
 
 
 class Logo(unittest.TestCase):

@@ -146,8 +146,8 @@ def engraved_logo_pixmap(height_px, dpr, fg, highlight):
 # With M the glyph's alpha mask and S the same mask shifted down by half the stroke: a white
 # rim (S), the groove floor (M), and the shadowed upper wall (M and not S) on a pale blue
 # rounded square, composited at 4x and downscaled with a smooth transform.
-LOGO_FLOOR = '#4A8CC8'
-LOGO_SHADOW = '#24598C'
+LOGO_FLOOR = '#5C9AD1'     # colours "2c" (0.2.1): see assets/logo/make_logo.py
+LOGO_SHADOW = '#10304F'
 LOGO_HIGHLIGHT = '#FFFFFF'
 LOGO_THIN_STROKE = 8.0          # on logo.svg's 256 grid
 LOGO_ENLARGE = 1.10             # the glyph is scaled by this about the square's centre ...
