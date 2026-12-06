@@ -149,7 +149,7 @@ class Progress(QWidget):
         return min(self.width(), max(minimum, round(self.width() * self._percent / 100)))
 
     def label_rect(self):
-        """Where the `.label` text is drawn: centred on the whole track (label.css:95-108
+        """Where the `.label` text is drawn: centred on the whole track (progress.css:95-108
         `width: 100%; text-align: center`), `margin-top: .2em` under the track's bottom edge."""
         metrics = QFontMetrics(self._label_font())
         width = metrics.horizontalAdvance(self.display_text())
