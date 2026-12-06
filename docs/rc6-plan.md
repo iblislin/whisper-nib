@@ -135,4 +135,14 @@ user's rc.5 test feedback; the final 0.2.0 is tagged only by the user.
     starts 04a72c8640380d9a — the port must reproduce it byte for byte, a test checks). The
     setting stays ONE toggle (on / off); a 「試聽」 button (Phosphor `play`) after it plays the
     chime. Remove `beep.wav` and its spec/NOTICE entries.
-15. (rc.5 test feedback goes here.)
+15. **glab replacements become one loose rule** (decided 2026-12-06): in both templates
+    (`config.zh-TW.yaml`, `config.zh-TW.windows.yaml` — same commit, twin rule) replace
+    `GLAB=>glab, Glab=>glab, GLab=>glab, gLab=>glab` with `~glab=>glab` (and `GLAP=>glab` with
+    `~glap=>glab`). The template comment says the plain forms were kept only because a loose
+    `glab` would LOG a no-op glab->glab on every correct use; fix that at the source: the
+    replacement engine (`src/transcription.py` apply_replacements / the DSL module) skips a
+    match whose text already equals the replacement — no substitution, no log line — with a
+    test, and the comment is updated. Verify old-vs-new the way the 2026-12-02 DSL v2 change
+    did (synthetic inputs; the only differences are other casings of glab). The user's live
+    `src/config.yaml` is not in git: after rc.6 merges, offer to apply the same edit there.
+16. (rc.5 test feedback goes here.)
