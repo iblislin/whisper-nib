@@ -55,6 +55,8 @@ def ui(**meta):
                      English source marked with QT_TRANSLATE_NOOP('config:<dotted path>', ...)
       option_help    {option: sentence}: one line under the setting saying what the selected
                      option does, updated as the choice changes (same marking as option_labels)
+      action         'preview_sound': a button beside the control that does something (ui/
+                     setting_actions.py names the actions); it never changes the value
       in_window      False: kept only so older files load; the settings window omits it
       applies_when   [when(...), ...]: the conditions under which the setting has an effect
                      (rc.3's enabled_when); see when() and applicability()
@@ -1045,8 +1047,8 @@ class Misc(Section):
             'same states either way.'))
     noise_on_completion: bool = Field(
         False, title='Noise on completion',
-        json_schema_extra=ui(apply='live'),
-        description='Play a short beep once the text has been typed.')
+        json_schema_extra=ui(apply='live', action='preview_sound'),
+        description='Play a short chime once the text has been typed.')
     save_recordings: int = Field(
         0, ge=0, le=2147483647, title='Save recordings', json_schema_extra=ui(apply='live', step=1),
         description=(

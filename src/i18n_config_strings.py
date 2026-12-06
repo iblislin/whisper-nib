@@ -109,7 +109,7 @@ FIELDS = (
     QT_TRANSLATE_NOOP('config:misc.status_indicator', 'Show status window'),
     QT_TRANSLATE_NOOP('config:misc.status_indicator', 'Show a small floating label at the top centre of the screen: Recording while you speak, Transcribing while the text is being made, Error when it failed. Mouse and keyboard pass through it, so it never takes the focus. The tray icon shows the same states either way.'),
     QT_TRANSLATE_NOOP('config:misc.noise_on_completion', 'Noise on completion'),
-    QT_TRANSLATE_NOOP('config:misc.noise_on_completion', 'Play a short beep once the text has been typed.'),
+    QT_TRANSLATE_NOOP('config:misc.noise_on_completion', 'Play a short chime once the text has been typed.'),
     QT_TRANSLATE_NOOP('config:misc.save_recordings', 'Save recordings'),
     QT_TRANSLATE_NOOP('config:misc.save_recordings', 'Keep this many of the latest recordings as WAV files in the recordings folder, listed with their text and timing in index.tsv, so a wrong or slow result can be played and transcribed again. 0 keeps none.'),
     QT_TRANSLATE_NOOP('config:misc.recordings_dir', 'Recordings folder'),

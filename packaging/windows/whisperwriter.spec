@@ -46,7 +46,8 @@ datas = [
     (default_config, '.'),
     (build_info, '.'),
     (os.path.join(ASSETS, '*.png'), 'assets'),
-    (os.path.join(ASSETS, 'beep.wav'), 'assets'),
+    # the completion chime (rc.6 item 14; tools/make_chime.py makes it): audio_player.chime_path
+    (os.path.join(ASSETS, 'chime.wav'), 'assets'),
     (os.path.join(ASSETS, 'ww-logo.ico'), 'assets'),
     # Phosphor Icons (MIT): the SVGs src/icons.py and the correction popup render at run time,
     # plus the licence notice.
@@ -110,7 +111,7 @@ excludes = [
     'faster_whisper', 'ctranslate2', 'torch', 'onnxruntime', 'av', 'huggingface_hub',
     'tokenizers',
     # Linux-only or unused
-    'evdev', 'Xlib', 'audioplayer', 'tkinter', 'matplotlib', 'IPython',
+    'evdev', 'Xlib', 'tkinter', 'matplotlib', 'IPython',
     # The GUI is PySide6 (QtCore, QtGui, QtWidgets, QtNetwork). Never let an unused PySide6
     # module that something imports opportunistically into the bundle. (A second Qt binding
     # cannot get in: the hash-locked requirements.txt installs none, and PyInstaller itself

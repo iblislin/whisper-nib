@@ -281,6 +281,12 @@ def read_report(path):
         return json.load(f)
 
 
+def check_chime(rep):
+    """rc.6 item 14: the frozen app found its completion sound (assets/chime.wav) in the bundle."""
+    if rep.get('chime_found') is not True:
+        fail(f"the completion chime was not found in the bundle: {rep.get('chime_file')!r}")
+
+
 def check_selftest_report(rep, expect_probe=None, variant=None, version=None, update_token=None,
                           model_source=None, model_file=None):
     print(json.dumps({k: v for k, v in rep.items() if k not in ('raw_text', 'post_text')},
@@ -295,6 +301,7 @@ def check_selftest_report(rep, expect_probe=None, variant=None, version=None, up
         fail(f"the model came from {rep.get('model_source')!r}, expected {model_source!r}")
     if model_file is not None and rep.get('model_file') != model_file:
         fail(f"the model in use is {rep.get('model_file')!r}, expected {model_file!r}")
+    check_chime(rep)
     if rep.get('backend') != 'whispercpp' or rep.get('use_api'):
         fail('selftest did not run the whisper.cpp backend')
     if not rep.get('post_chars'):
@@ -348,6 +355,7 @@ def check_no_model_report(rep, expect_probe=None, variant=None, version=None, up
         fail(f"selftest status {rep.get('status')}: {rep.get('error')}")
     if not rep.get('frozen'):
         fail('selftest did not run frozen')
+    check_chime(rep)
     if rep.get('no_model') is not True:
         fail(f"the selftest did not take the no-model case (model_source {rep.get('model_source')!r}, "
              f"model_file {rep.get('model_file')!r}): a model is on this machine")

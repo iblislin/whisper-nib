@@ -146,12 +146,12 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 | Qt class | Calls | Becomes (element) | Where |
 |---|---|---|---|
 | `QLabel` | 13 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:178, evalset/ui.py:181, evalset/ui.py:193, evalset/ui.py:542 and 9 more |
-| `QLineEdit` | 2 | Text input | ui/settings_widgets.py:339, ui/settings_window.py:396 |
+| `QLineEdit` | 2 | Text input | ui/settings_widgets.py:339, ui/settings_window.py:399 |
 | `QListWidget` | 1 | History list | ui/correction_panel.py:759 |
 | `QMenu` | 1 | Tray menu | tray.py:80 |
 | `QPlainTextEdit` | 1 | Plain text box | ui/correction_panel.py:785 |
-| `QPushButton` | 19 | Button (grey, primary, basic) | evalset/ui.py:226, ui/app_window.py:109, ui/app_window.py:113, ui/app_window.py:127 and 15 more |
-| `QScrollArea` | 2 | (a layout widget, no look of its own) | ui/app_window.py:74, ui/settings_window.py:577 |
+| `QPushButton` | 20 | Button (grey, primary, basic) | evalset/ui.py:226, ui/app_window.py:109, ui/app_window.py:113, ui/app_window.py:127 and 16 more |
+| `QScrollArea` | 2 | (a layout widget, no look of its own) | ui/app_window.py:74, ui/settings_window.py:580 |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
 | `QWidget` | 7 | (a layout widget, no look of its own) | ui/app_window.py:268, ui/app_window.py:290, ui/correction_panel.py:495, ui/correction_popup.py:276 and 3 more |
 

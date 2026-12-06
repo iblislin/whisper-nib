@@ -18,6 +18,7 @@ return an object with start(), stop() and close() and later call
 `callback(outdata, frames, time, status)` with a writable buffer of frames * channels * 2
 bytes. The default opens a sounddevice.RawOutputStream; tests pass a fake.
 """
+import os
 import wave
 
 import numpy as np
@@ -205,3 +206,70 @@ class AudioPlayer(QObject):
             self.stop()     # end of media: rewind, as the next play() starts over
             return
         self.positionChanged.emit(self.position())
+
+
+# -- the completion chime (rc.6 item 14) ---------------------------------------------------------
+
+CHIME_FILE = 'chime.wav'      # made by tools/make_chime.py; bundled into assets/
+
+
+def chime_path():
+    """The chime in the app's assets dir (the bundle when frozen, the repo otherwise) -- an
+    absolute path, never one relative to the working directory."""
+    import app_paths
+    return os.path.join(app_paths.bundle_dir(), 'assets', CHIME_FILE)
+
+
+def chime_info(path=None):
+    """{'file', 'found', 'seconds'} of the chime, read with the stdlib `wave` (the frozen
+    selftest reports it; `found` means present AND a readable 16-bit wav)."""
+    path = path or chime_path()
+    info = {'file': path, 'found': False, 'seconds': None}
+    try:
+        with wave.open(path, 'rb') as w:
+            if w.getsampwidth() == SAMPLE_WIDTH and w.getnframes() > 0:
+                info['found'] = True
+                info['seconds'] = round(w.getnframes() / w.getframerate(), 3)
+    except (OSError, EOFError, wave.Error):
+        pass
+    return info
+
+
+class Chime(QObject):
+    """The completion chime, played through the same sounddevice player as the correction view.
+
+    `play()` returns as soon as the output is started: the sound runs on PortAudio's thread
+    and the player's QTimer ends it, so the GUI thread never waits for it. A second play()
+    starts over rather than overlapping. When the file or the output device is unusable the
+    reason is kept (`last_error`, '' after a success) and `failed(message)` is emitted ONCE per
+    Chime, so the app can show one notice instead of staying silent on every dictation.
+    """
+    failed = Signal(str)
+
+    def __init__(self, parent=None, path=None, stream_factory=None):
+        super().__init__(parent)
+        self.path = path
+        self.last_error = ''
+        self._reported = False
+        self.player = AudioPlayer(self, stream_factory=stream_factory)
+        self.player.errorOccurred.connect(self._on_error)
+
+    def _on_error(self, message):
+        self.last_error = message
+        print(f'chime: {message}')
+        if not self._reported:
+            self._reported = True
+            self.failed.emit(message)
+
+    def play(self):
+        """Start the chime (from the beginning); True when the output is playing it."""
+        self.last_error = ''
+        path = self.path or chime_path()
+        if self.player.source() != path and not self.player.setSource(path):
+            return False
+        self.player.stop()
+        self.player.play()
+        return self.player.playbackState() == AudioPlayer.PlayingState
+
+    def stop(self):
+        self.player.stop()

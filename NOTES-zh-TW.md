@@ -56,15 +56,15 @@ Two consequences worth remembering:
 
 ## Patches
 
-### 1. `src/main.py` — make `audioplayer` optional
+### 1. `src/main.py` — no `audioplayer` (superseded in 0.2.0-rc.6)
 
 Upstream imports `AudioPlayer` at module scope even though it is only used for the
-`noise_on_completion` beep. On Linux that import pulls in GStreamer through PyGObject.
-The import is now guarded and the call site degrades to a console message, which keeps
-the venv free of the GStreamer stack.
-
-To get the beep back: `pip install PyGObject audioplayer`, install the GStreamer
-packages, then set `noise_on_completion: true`.
+`noise_on_completion` beep. On Linux that import pulls in GStreamer through PyGObject, so
+this fork first guarded the import (the beep then never played where it was missing, as on
+the Windows MSI, which excludes it). Since rc.6 the third-party `audioplayer` is gone: the
+completion chime (`assets/chime.wav`, made by `tools/make_chime.py`) plays through the
+app's own `src/audio_player.py` (sounddevice) without blocking, so `noise_on_completion`
+needs nothing beyond the packages the app already has.
 
 ### 2. `src/transcription.py` — OpenCC variant conversion
 

@@ -22,13 +22,6 @@ if hasattr(signal, 'SIGUSR1'):
 # (pedal switch bounce). The user's choice, 2026-10-23.
 ACTIVATION_GRACE_S = 0.5
 
-# audioplayer is only needed for the optional completion beep, but on Linux it pulls
-# in GStreamer via PyGObject. Import it lazily so a machine without those libraries
-# can still run WhisperWriter with noise_on_completion disabled.
-try:
-    from audioplayer import AudioPlayer
-except Exception:
-    AudioPlayer = None
 # On Windows, the old Qt 5 binding shipped msvcp140.dll 14.26; once Qt loaded it, CTranslate2
 # 4.x bound to that old copy and crashed with an access violation while loading the model.
 # Importing ctranslate2 first loads the system's newer runtime, which Qt then shares. Found
@@ -45,6 +38,7 @@ from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtNetwork import QLocalServer
 from PySide6.QtWidgets import QApplication
 
+from audio_player import Chime
 from correction_ipc import ipc_name
 from correction_paste import paste_correction
 from key_listener import KeyListener
@@ -83,6 +77,8 @@ ENGINE_RELOADED = QT_TRANSLATE_NOOP(
 ENGINE_FAILED = QT_TRANSLATE_NOOP('main', 'The transcription engine could not be loaded: {error}')
 ENGINE_RELOADING = QT_TRANSLATE_NOOP(
     'main', 'The transcription engine is reloading; try again in a moment.')
+CHIME_FAILED = QT_TRANSLATE_NOOP(
+    'main', 'The completion sound cannot be played ({reason}); this is shown once')
 API_DEVICE = QT_TRANSLATE_NOOP('main', 'API (a remote server)')
 NO_UPDATER_REASON = 'not a frozen build'
 
@@ -126,6 +122,11 @@ class WhisperWriterApp(QObject):
         self.app.setWindowIcon(QIcon(os.path.join('assets', 'ww-logo.png')))
 
         ConfigManager.initialize()   # also hands the configured folders to app_paths
+        # The completion chime (rc.6 item 14): loaded on its first play; when it cannot play
+        # (no file, no output device) the reason is shown once as a notice.
+        self.chime = Chime(self)
+        self.chime.failed.connect(lambda reason: self.notify(
+            TRAY_HINT_TITLE, translate('main', CHIME_FAILED).format(reason=reason)))
         # Before any window or menu exists (texts are translated when they are created);
         # misc.ui_language, or under `auto` the system's display language (i18n.py).
         language = i18n.apply(ConfigManager.get_config_value('misc', 'ui_language'), self.app)
@@ -778,12 +779,7 @@ class WhisperWriterApp(QObject):
         self.correction_popup.refresh()
 
         if ConfigManager.get_config_value('misc', 'noise_on_completion'):
-            if AudioPlayer is None:
-                ConfigManager.console_print(
-                    'noise_on_completion is enabled but audioplayer is unavailable; skipping beep.'
-                )
-            else:
-                AudioPlayer(os.path.join('assets', 'beep.wav')).play(block=True)
+            self.chime.play()       # returns at once; the sound runs on the output's own thread
 
         # A continuous session delivers many results and ends by itself: nothing to restart.
         if ConfigManager.get_config_value('recording_options', 'recording_mode') != 'continuous':

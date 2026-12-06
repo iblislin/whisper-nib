@@ -132,6 +132,18 @@ def server_children():
         return []
 
 
+def add_chime(report):
+    """rc.6 item 14: the completion chime must be found in the bundle (a path from the assets
+    dir, not the working directory); CI fails a build whose selftest says it was not."""
+    import audio_player
+    info = audio_player.chime_info()
+    report['chime_file'] = info['file']
+    report['chime_found'] = info['found']
+    report['chime_seconds'] = info['seconds']
+    print(f'selftest: completion chime {"found" if info["found"] else "NOT FOUND"}: {info["file"]}',
+          flush=True)
+
+
 def run_no_model(report, options):
     """The no-model case: nothing is started, and the report proves it."""
     import models
@@ -184,6 +196,7 @@ def run(args):
               'version': updater.load_build_info(app_paths.bundle_dir()).get('version'),
               'update_token': updater.token_state()}
     report.update(dependency_versions())
+    add_chime(report)
     ConfigManager.initialize()
     if args.no_gpu:
         ConfigManager.set_config_value(False, 'model_options', 'whispercpp', 'use_gpu')

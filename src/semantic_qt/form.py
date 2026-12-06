@@ -280,6 +280,8 @@ class Field(QWidget):
         self.setAttribute(Qt.WA_Hover, True)
         self.control = control
         self.min_control_height = min_control_height
+        self.action_buttons = []        # add_action_button
+        self._stretch_control = stretch_control
         self._description = description or ''
         self._disabled_reason = ''
         self._error = ''
@@ -334,6 +336,20 @@ class Field(QWidget):
         self.prompt.hide()
         layout.addWidget(self.prompt)
         self._apply_tooltips()
+
+    # action button ---------------------------------------------------------------------------
+    def add_action_button(self, button):
+        """A button of its own after the control, in the same row (「試聽」 beside a toggle):
+        before the row's trailing stretch and strut, so it follows the control (and a badge)
+        and keeps its natural width. It is disabled with the field."""
+        layout = self.body.layout()
+        tail = 1 if self._stretch_control else 2           # the strut (and the stretch)
+        base_px = max(1, self.fontInfo().pixelSize())
+        index = layout.count() - tail
+        layout.insertSpacing(index, tokens.px(tokens.LABELS_GAP_EM * 2, base_px))
+        layout.insertWidget(index + 1, button, 0, Qt.AlignVCenter)
+        self.action_buttons.append(button)
+        return button
 
     # badge ---------------------------------------------------------------------------------
     def set_badge(self, text):
@@ -401,6 +417,8 @@ class Field(QWidget):
         """Disable (grey out) the field and say why in its tooltip; the value is kept."""
         self._disabled_reason = '' if enabled else reason
         self.control.setEnabled(enabled)
+        for button in self.action_buttons:
+            button.setEnabled(enabled)
         self.hint_label.setEnabled(enabled)
         if self.label is not None:
             self.label.setEnabled(enabled)

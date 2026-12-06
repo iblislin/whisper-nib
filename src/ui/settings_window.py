@@ -45,6 +45,7 @@ from semantic_qt import (  # noqa: E402
 from semantic_qt.form import qcolor  # noqa: E402
 from semantic_qt.modal import REJECT  # noqa: E402
 from semantic_qt.stylesheet import BASIC_VARIANT, PRIMARY_VARIANT  # noqa: E402
+from ui import setting_actions  # noqa: E402
 from ui import settings_widgets  # noqa: E402
 from ui import theme  # noqa: E402
 from ui.settings_widgets import (  # noqa: E402
@@ -287,6 +288,8 @@ class Setting:
             self.field.label.setObjectName(f'{self.prefix}_label')
         if meta.get('apply') == 'restart':
             self.field.set_badge(translate('settings_window', RESTART_BADGE))
+        if meta.get('action'):      # rc.6 item 14: a button beside the control, from ui(action=...)
+            setting_actions.attach(meta['action'], self.field)
         targets = self.error_targets()
         if targets:
             self.field.error_targets = targets

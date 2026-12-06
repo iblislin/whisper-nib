@@ -239,7 +239,8 @@ misc:
   # WhisperWriterApp.update_tray_status). rc.5 merged hide_status_window and
   # recording_indicator into this one setting.
   status_indicator: true
-  # Left off because audioplayer needs GStreamer + PyGObject, which is not installed.
+  # A short chime once the text is typed (rc.6: played by src/audio_player.py; the third-party
+  # audioplayer, which needed GStreamer + PyGObject, is gone). Left off: the user's choice.
   noise_on_completion: false
   # Keep the last N recordings as 16 kHz PCM_16 wav under recordings/ (relative to
   # the cwd; start-whisperwriter.ps1 runs from the repo root, so

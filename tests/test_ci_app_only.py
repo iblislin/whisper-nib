@@ -180,7 +180,7 @@ def full_report(**over):
     rep = {'status': 0, 'backend': 'whispercpp', 'use_api': False, 'post_chars': 5, 'frozen': True,
            'server_in_job': True, 'server_in_job_checked': True, 'server_log': log.name,
            'vendor': 'cpu', 'update_token': 'absent', 'load_s': 1.0, 'transcribe_s': 2.0,
-           'pydantic': '2.14.4', 'pydantic_core': '2.50.5', 'variant': 'q8_0',
+           'pydantic': '2.14.4', 'pydantic_core': '2.50.5', 'variant': 'q8_0', 'chime_found': True,
            'model_source': 'bundled', 'model_file': models.BUNDLED_FILE}
     rep.update(over)
     return rep
@@ -190,7 +190,7 @@ def no_model_report(**over):
     rep = {'status': 0, 'frozen': True, 'no_model': True, 'model_source': None, 'model_file': None,
            'engine_started': False, 'whisper_server_children': [], 'missing_local': True,
            'missing_with_api': False, 'notice': 'x', 'no_model_problems': [], 'resource_problems': [],
-           'resources': {'ram_bytes': 10 ** 8}, 'pydantic': '2', 'pydantic_core': '2',
+           'resources': {'ram_bytes': 10 ** 8}, 'pydantic': '2', 'pydantic_core': '2', 'chime_found': True,
            'update_token': 'absent', 'variant': 'app', 'version': '0.2.0-rc.5'}
     rep.update(over)
     return rep
