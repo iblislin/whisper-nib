@@ -97,14 +97,29 @@ the user.
 - **FIRST: single instance** (user report, 2026-12-07): launching the shortcut while the app
   runs starts a second WhisperWriter — two tray icons, the model loaded twice on the GPU, every
   dictation typed twice. rc.8's spec pinned "no single-instance guard" as a [QUIRK]; this is
-  the deliberate change of it. Approach: reuse the existing `QLocalServer` (`correction_ipc`,
-  which already clears a stale server after a crash): at start, try to connect; if an instance
-  answers, send it "bring the main window to the front" and exit before loading anything;
-  otherwise start normally and listen. Must not block `--selftest`, `--update-check`,
-  `--replay`, nor the updater's hand-over (old instance quitting, new one starting). Tests:
-  second launch exits and the first shows its window; a stale socket after a crash does not
+  the deliberate change of it.
+  **Race (user, 2026-12-07): "connect, and listen if nobody answers" is check-then-act** — two
+  launches a moment apart can both fail to connect (the first is still starting, not yet
+  listening) and both become primary. And on Windows a named pipe accepts several listeners of
+  one name, so a failed `listen()` cannot be the "already running" test there (verify in the Qt
+  docs). Design: (1) an ATOMIC primary lock taken first — Windows named mutex (`CreateMutexW`,
+  creation and "already exists" in one call) or `QLockFile.tryLock()` (atomic, detects a stale
+  lock by its PID after a crash); (2) whoever loses the lock connects to the primary's existing
+  `QLocalServer` (`correction_ipc`), RETRYING for a bounded time because the primary may still
+  be starting, sends "bring the main window to the front" and exits without loading anything;
+  on timeout it still exits. Lock = who is primary; IPC = wake it. Must not block
+  `--selftest`, `--update-check`, `--replay`, nor the updater's hand-over (old instance
+  quitting while the new one starts).
+  **Prior art to verify and cite in a short design note before code**: itay-grudev's
+  `SingleApplication` (MIT; shared memory + system semaphore, then QLocalServer), Qt's old
+  `QtSingleApplication`, Chromium's `ProcessSingleton`, Firefox's profile lock.
+  **Stricter review (user, 2026-12-07)**: implementer and reviewer are different agents; the
+  reviewer gets only the diff and this spec, default stance REJECT; then Claude Code's built-in
+  `/code-review` at a high level. Tests: launches raced in a loop (dozens of near-simultaneous
+  pairs) assert exactly one survivor every time; a stale lock after a simulated crash does not
   block; headless modes unaffected; update hand-over. Replace the spec test that pinned the
-  quirk with one that pins the guard.
+  quirk with one that pins the guard. On Windows B: double-click the shortcut ten times fast —
+  one tray icon, one model load on the GPU.
 - Configuration import / export (see docs/rc7-plan.md).
 - The continuous-mode hitch and input overflows, fixed from item 7's measurements (0.2.1-rc.1).
   One lead already: a debug trace on Linux caught `prompt_budget.load_tokenizer` on a worker
