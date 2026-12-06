@@ -1,0 +1,2462 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+Characterization tests for src/main.py and run.py (clean-room rewrite, rc.8 stage 1).
+
+They pin the behaviour described in docs/rewrite-specs/main.md through the public interface of
+`main.WhisperWriterApp` (its methods, one by one), the module-level names other code and tests
+use, the `if __name__ == '__main__'` block, and the module's import-time effects; the last
+group pins the tiny launcher run.py.
+
+Method: `WhisperWriterApp` is a QObject whose constructor builds the whole application, so
+nearly every test builds a host with `WhisperWriterApp.__new__` + `QObject.__init__` (no
+constructor) and gives it only the collaborators the method under test is documented to use,
+as Mock objects. Where a method reads an attribute through getattr with a default, the tests
+cover the absent case as well, because stub hosts like these exist in other test files.
+Module-level names (`time`, `ConfigManager`, `InputSimulator`, `KeyListener`, ...) are patched
+on the module, so a rewrite must keep them patchable there.
+
+Nothing here opens a microphone, a socket outside a temp name, a window, a global hotkey, a
+model or the network; the configuration is the schema's defaults held in memory.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest \
+          discover -s tests -p 'test_main_spec.py'
+"""
+import ast
+import contextlib
+import io
+import os
+import socket
+import sys
+import tempfile
+import threading
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from PySide6.QtCore import QObject  # noqa: E402
+from PySide6.QtNetwork import QLocalServer, QLocalSocket  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+APP = QApplication.instance() or QApplication(sys.argv)
+
+import main  # noqa: E402
+import i18n  # noqa: E402
+from semantic_qt import tokens  # noqa: E402
+from utils import ConfigManager  # noqa: E402
+
+MAIN_PATH = os.path.join(REPO, 'src', 'main.py')
+RUN_PATH = os.path.join(REPO, 'run.py')
+App = main.WhisperWriterApp
+TITLE = 'WhisperWriter'
+
+
+def setUpModule():  # noqa: N802
+    i18n.uninstall()        # the English source strings, whatever an earlier test module installed
+
+
+def pump(until, limit=300):
+    """Process events until until() is true (a queued signal from a worker thread)."""
+    for _ in range(limit):
+        APP.processEvents()
+        if until():
+            return True
+        threading.Event().wait(0.01)
+    return until()
+
+
+def mock_signal():
+    return mock.MagicMock()
+
+
+class Base(unittest.TestCase):
+    """The default configuration held in memory, captured console and stdout, a fake clock."""
+
+    def setUp(self):
+        cm = ConfigManager()
+        cm.schema = cm.load_config_schema()
+        cm.config = cm.load_default_config()
+        self.cm = cm
+        self.console = []
+        self.out = io.StringIO()
+        self.now = 100.0
+        patches = [
+            mock.patch.object(ConfigManager, '_instance', cm),
+            mock.patch.object(ConfigManager, 'console_print', lambda m: self.console.append(m)),
+            mock.patch.object(main, 'time', SimpleNamespace(monotonic=lambda: self.now)),
+            mock.patch('sys.stdout', self.out),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def set(self, path, value):
+        node = self.cm.config
+        *parents, last = path.split('.')
+        for key in parents:
+            node = node[key]
+        node[last] = value
+
+    def host(self, **attrs):
+        """An application object built without its constructor, plus the given attributes."""
+        host = App.__new__(App)
+        QObject.__init__(host)
+        for name, value in attrs.items():
+            setattr(host, name, value)
+        return host
+
+    def stub(self, host, *names):
+        """Replace the named methods of host by Mocks (instance attributes); returns them."""
+        out = []
+        for name in names:
+            m = mock.Mock(name=name)
+            setattr(host, name, m)
+            out.append(m)
+        return out[0] if len(out) == 1 else out
+
+
+# --------------------------------------------------------------------------------------------
+# The module's surface
+# --------------------------------------------------------------------------------------------
+
+class ModuleSurfaceSpec(Base):
+    def test_the_application_class_is_a_qobject_with_two_signals(self):
+        self.assertTrue(issubclass(App, QObject))
+        host = self.host()
+        seen = []
+        host.backendNotice.connect(lambda title, text: seen.append(('notice', title, text)))
+        host.guiJob.connect(lambda job: seen.append(('job', job)))
+        host.backendNotice.emit('T', 'M')
+        marker = object()
+        host.guiJob.emit(marker)
+        self.assertEqual(seen, [('notice', 'T', 'M'), ('job', marker)])
+
+    def test_the_tray_hint_flag_defaults_to_false_on_the_class(self):
+        self.assertIs(App._tray_hint_shown, False)
+
+    def test_constants(self):
+        self.assertEqual(main.ACTIVATION_GRACE_S, 0.5)
+        self.assertEqual(main.TRAY_HINT_TITLE, 'WhisperWriter')
+        self.assertEqual(main.NO_UPDATER_REASON, 'not a frozen build')
+
+    def test_source_texts_are_the_translation_catalogue_keys(self):
+        # These English strings are the lookup keys of translations/whisperwriter_*.ts
+        # (context 'main'); a changed word loses its zh-TW translation.
+        self.assertEqual(main.TRAY_HINT_MESSAGE, 'WhisperWriter is still running in the tray; '
+                         'choose Exit in the tray menu to quit')
+        self.assertEqual(main.LAUNCH_HINT_MESSAGE,
+                         'WhisperWriter is running in the tray: press the recording hotkey to '
+                         'dictate. Click the tray icon or choose "Settings" to open the window; '
+                         'choose Exit to quit.')
+        self.assertEqual(main.ENGINE_RELOADED, 'The transcription engine now follows the new settings.')
+        self.assertEqual(main.ENGINE_FAILED, 'The transcription engine could not be loaded: {error}')
+        self.assertEqual(main.ENGINE_RELOADING,
+                         'The transcription engine is reloading; try again in a moment.')
+        self.assertEqual(main.CHIME_FAILED,
+                         'The completion sound cannot be played ({reason}); this is shown once')
+        self.assertEqual(main.API_DEVICE, 'API (a remote server)')
+
+    def test_tr_translates_in_the_main_context(self):
+        calls = []
+        with mock.patch.object(main, 'translate', lambda ctx, text: calls.append((ctx, text)) or 'X'):
+            self.assertEqual(main.tr('hello'), 'X')
+        self.assertEqual(calls, [('main', 'hello')])
+
+    def test_names_that_tests_and_tools_patch_or_read_live_in_the_module(self):
+        for name in ('time', 'ConfigManager', 'QApplication', 'QDesktopServices', 'QObject',
+                     'QProcess', 'QLocalServer', 'QTimer', 'QUrl', 'QIcon', 'AppWindow', 'apply_theme',
+                     'ResultThread', 'ContinuousRecorder', 'KeyListener', 'InputSimulator',
+                     'RecIndicator', 'CorrectionPopup', 'create_local_model', 'Chime', 'Tray',
+                     'ResourceSampler', 'OrderedWorker', 'paste_correction', 'ipc_name',
+                     'app_paths', 'i18n', 'models', 'load_times', 'theme', 'translate',
+                     'QT_TRANSLATE_NOOP', 'threading', 'sys', 'os', 're'):
+            self.assertTrue(hasattr(main, name), name)
+
+    def test_tray_names_stay_importable_from_main(self):
+        import tray
+        for name in ('CORRECT_LABEL', 'EXIT_LABEL', 'OPEN_LOGS_LABEL', 'SETTINGS_LABEL',
+                     'TRAY_STATES', 'Tray', 'tray_tooltip'):
+            self.assertIs(getattr(main, name), getattr(tray, name), name)
+
+    def test_the_two_tray_methods_exist_as_short_delegations(self):
+        # tests/test_tray.py inspects main.py's syntax tree for exactly this.
+        with open(MAIN_PATH, encoding='utf-8') as f:
+            tree = ast.parse(f.read())
+        methods = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+        for name in ('create_tray_icon', 'update_tray_status'):
+            body = [s for s in methods[name].body
+                    if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))]
+            self.assertLessEqual(len(body), 6, name)
+            names = {n.id for n in ast.walk(methods[name]) if isinstance(n, ast.Name)}
+            self.assertFalse(names & {'QMenu', 'QAction', 'QSystemTrayIcon', 'QIcon'}, name)
+
+    def test_source_carries_the_chime_wiring_text_that_other_tests_grep_for(self):
+        with open(MAIN_PATH, encoding='utf-8') as f:
+            text = f.read()
+        self.assertIn('self.chime = Chime(', text)
+        self.assertIn('self.chime.failed.connect(', text)
+        self.assertNotIn('import audioplayer', text)
+
+    def test_keep_running_without_windows_turns_quit_on_last_window_off(self):
+        app = mock.Mock()
+        main.keep_running_without_windows(app)
+        app.setQuitOnLastWindowClosed.assert_called_once_with(False)
+
+
+# --------------------------------------------------------------------------------------------
+# Import-time effects (the module's top-level statements, re-run in a scratch namespace)
+# --------------------------------------------------------------------------------------------
+
+class ImportTimeSpec(Base):
+    def run_top_level(self, os_name=None, signal_module=None, modules=None):
+        with open(MAIN_PATH, encoding='utf-8') as f:
+            code = compile(f.read(), 'main_copy.py', 'exec')
+        namespace = {'__name__': 'main_copy', '__file__': MAIN_PATH}
+        patches = [mock.patch('faulthandler.register')]
+        if os_name:
+            patches.append(mock.patch.object(os, 'name', os_name))
+        extra = dict(modules or {})
+        if signal_module is not None:
+            extra['signal'] = signal_module
+        patches.append(mock.patch.dict(sys.modules, extra))
+        with contextlib.ExitStack() as stack:
+            register = stack.enter_context(patches[0])
+            for p in patches[1:]:
+                stack.enter_context(p)
+            exec(code, namespace)
+        return register, namespace
+
+    def test_posix_registers_a_stack_dump_on_usr1_for_all_threads(self):
+        import signal
+        if not hasattr(signal, 'SIGUSR1'):
+            self.skipTest('no SIGUSR1 on this platform')
+        register, _ = self.run_top_level()
+        register.assert_called_once_with(signal.SIGUSR1, all_threads=True)
+
+    def test_no_dump_handler_where_the_platform_has_no_usr1(self):
+        register, _ = self.run_top_level(signal_module=SimpleNamespace())
+        register.assert_not_called()
+
+    def test_windows_imports_ctranslate2_first_when_it_is_installed(self):
+        fake = SimpleNamespace(marker=True)
+        _, ns = self.run_top_level(os_name='nt', modules={'ctranslate2': fake})
+        self.assertIn('WhisperWriterApp', ns)       # the module still finished loading
+
+    def test_windows_without_ctranslate2_loads_fine(self):
+        _, ns = self.run_top_level(os_name='nt', modules={'ctranslate2': None})
+        self.assertIn('WhisperWriterApp', ns)
+
+    def test_windows_import_happens_before_any_qt_import(self):
+        order = []
+        real_import = __import__
+
+        def spy(name, *args, **kwargs):
+            if name in ('ctranslate2', 'PySide6.QtCore'):
+                order.append(name)
+            return real_import(name, *args, **kwargs)
+
+        with mock.patch('builtins.__import__', spy):
+            self.run_top_level(os_name='nt', modules={'ctranslate2': SimpleNamespace()})
+        self.assertEqual(order[:2], ['ctranslate2', 'PySide6.QtCore'])
+
+    def test_other_platforms_do_not_import_ctranslate2(self):
+        seen = []
+        real_import = __import__
+
+        def spy(name, *args, **kwargs):
+            seen.append(name)
+            return real_import(name, *args, **kwargs)
+
+        with mock.patch('builtins.__import__', spy):
+            self.run_top_level(os_name='posix', modules={'ctranslate2': SimpleNamespace()})
+        self.assertNotIn('ctranslate2', seen)
+
+
+# --------------------------------------------------------------------------------------------
+# Construction
+# --------------------------------------------------------------------------------------------
+
+class ConstructionSpec(Base):
+    def launch(self, config_exists=True, seeded=False, language='zh_TW'):
+        calls = self.calls = []
+        self.fake_app = fake_app = mock.MagicMock(name='app')
+        self.window = window = mock.MagicMock(name='window')
+        self.chime = chime = mock.MagicMock(name='chime')
+        self.fake_app.setQuitOnLastWindowClosed.side_effect = lambda v: calls.append(('quit_policy', v))
+        window.bring_to_front.side_effect = lambda: calls.append('bring_to_front')
+
+        def record(name, result=None):
+            def fn(*args, **kwargs):
+                calls.append((name,) + args)
+                return result
+            return fn
+
+        def qapp(argv):
+            calls.append(('QApplication', argv))
+            return fake_app
+
+        def get_value(*keys):
+            calls.append(('get_config_value',) + keys)
+            return language
+
+        def appwindow():
+            calls.append('AppWindow')
+            return window
+
+        def chime_factory(parent):
+            calls.append(('Chime', parent))
+            return chime
+
+        self.notify = mock.Mock(name='notify')
+        patches = [
+            mock.patch.object(main, 'QApplication', qapp),
+            mock.patch.object(main, 'apply_theme', record('apply_theme')),
+            mock.patch.object(main, 'QIcon', record('QIcon', 'ICON')),
+            mock.patch.object(main.ConfigManager, 'initialize', record('initialize')),
+            mock.patch.object(main.ConfigManager, 'config_file_exists',
+                              lambda: calls.append('config_file_exists') or config_exists),
+            mock.patch.object(main.ConfigManager, 'get_config_value', get_value),
+            mock.patch.object(main, 'Chime', chime_factory),
+            mock.patch.object(main.i18n, 'apply', record('i18n.apply', language)),
+            mock.patch.object(main, 'AppWindow', appwindow),
+            mock.patch.object(main.load_times, 'LoadTimes', record('LoadTimes', 'STORE')),
+            mock.patch.object(main.app_paths, 'load_times_path', lambda: 'LOAD-TIMES-PATH'),
+            mock.patch.object(App, 'connect_window', lambda self: calls.append('connect_window')),
+            mock.patch.object(App, 'initialize_components',
+                              lambda self: calls.append('initialize_components')),
+            mock.patch.object(App, 'notify', lambda self, *a: self.notify_calls.append(a)),
+        ]
+        self.notify_calls = []
+        App.notify_calls = self.notify_calls
+        self.addCleanup(lambda: delattr(App, 'notify_calls'))
+        with contextlib.ExitStack() as stack:
+            for p in patches:
+                stack.enter_context(p)
+            self.app_obj = App(config_seeded=seeded)
+            # the chime's failure slot is exercised while the patched notify is still in place
+            self.ctor_notices = list(self.notify_calls)
+            self.chime_slot = chime.failed.connect.call_args.args[0]
+            self.chime_slot('no output device')
+            self.chime_notices = self.notify_calls[len(self.ctor_notices):]
+        return self.app_obj
+
+    def test_steps_run_in_this_order(self):
+        self.launch(config_exists=True)
+        names = [c if isinstance(c, str) else c[0] for c in self.calls]
+        order = ['QApplication', 'apply_theme', 'quit_policy', 'QIcon', 'initialize', 'Chime',
+                 'get_config_value', 'i18n.apply', 'config_file_exists', 'AppWindow',
+                 'connect_window', 'LoadTimes', 'initialize_components']
+        positions = [names.index(n) for n in order]
+        self.assertEqual(positions, sorted(positions), names)
+
+    def test_the_qt_application_gets_the_process_arguments(self):
+        self.launch()
+        self.assertIn(('QApplication', sys.argv), self.calls)
+        self.assertIs(self.app_obj.app, self.fake_app)
+
+    def test_theme_policy_and_icon(self):
+        self.launch()
+        self.assertIn(('apply_theme', self.fake_app), self.calls)
+        self.assertIn(('quit_policy', False), self.calls)
+        self.assertIn(('QIcon', os.path.join('assets', 'ww-logo.png')), self.calls)
+        self.fake_app.setWindowIcon.assert_called_once_with('ICON')
+
+    def test_the_interface_language_comes_from_misc_ui_language(self):
+        self.launch(language='en')
+        self.assertIn(('get_config_value', 'misc', 'ui_language'), self.calls)
+        self.assertIn(('i18n.apply', 'en', self.fake_app), self.calls)
+        self.assertIn('en', self.out.getvalue())     # the chosen language is printed
+
+    def test_the_chime_is_built_on_the_application_object_and_its_failure_is_a_notice(self):
+        app = self.launch()
+        self.assertIn(('Chime', app), self.calls)
+        self.chime.failed.connect.assert_called_once()
+        self.assertEqual(self.chime_notices, [(
+            TITLE, 'The completion sound cannot be played (no output device); this is shown once')])
+
+    def test_the_window_is_the_settings_window_and_is_wired_before_the_components(self):
+        app = self.launch()
+        self.assertIs(app.settings_window, self.window)
+        self.assertEqual(app.load_times, 'STORE')
+        self.assertIn(('LoadTimes', 'LOAD-TIMES-PATH'), self.calls)
+
+    def test_first_run_opens_the_window_and_keeps_the_close_hint_for_later(self):
+        app = self.launch(config_exists=False)
+        self.assertIn('bring_to_front', self.calls)
+        self.assertEqual(self.ctor_notices, [])
+        self.assertFalse(app._tray_hint_shown)
+
+    def test_a_seeded_config_counts_as_first_run(self):
+        app = self.launch(config_exists=True, seeded=True)
+        self.assertIn('bring_to_front', self.calls)
+        self.assertFalse(app._tray_hint_shown)
+
+    def test_seeded_skips_the_config_file_lookup(self):
+        self.launch(config_exists=False, seeded=True)
+        self.assertNotIn('config_file_exists', self.calls)
+
+    def test_later_launch_stays_in_the_tray_with_one_notice(self):
+        app = self.launch(config_exists=True)
+        self.assertNotIn('bring_to_front', self.calls)
+        self.assertEqual(self.ctor_notices, [(TITLE, main.LAUNCH_HINT_MESSAGE)])
+        self.assertTrue(app._tray_hint_shown)
+
+    def test_default_is_not_seeded(self):
+        import inspect
+        self.assertIs(inspect.signature(App.__init__).parameters['config_seeded'].default, False)
+
+
+# --------------------------------------------------------------------------------------------
+# The window: wiring, notices
+# --------------------------------------------------------------------------------------------
+
+class WindowSpec(Base):
+    def test_connect_window_wires_four_window_signals(self):
+        window = mock.MagicMock()
+        host = self.host(settings_window=window)
+        host.connect_window()
+        window.settings_closed.connect.assert_called_once_with(host.on_window_closed)
+        window.settings_applied.connect.assert_called_once_with(host.on_settings_applied)
+        window.restart_requested.connect.assert_called_once_with(host.restart_app)
+        window.correctionPopupRequested.connect.assert_called_once_with(
+            host.open_correction_popup_from_tray)
+
+    def test_attach_window_with_an_update_controller(self):
+        window = mock.MagicMock()
+        controller = mock.Mock()
+        host = self.host(settings_window=window, update_controller=controller,
+                         resource_sampler='SAMPLER', model_controller=mock.Mock())
+        host.attach_window()
+        window.set_runtime_provider.assert_called_once_with(host.runtime_facts)
+        window.set_log_folder_opener.assert_called_once_with(host.open_log_folder)
+        window.set_status_provider.assert_called_once_with(host.status_facts)
+        window.set_resource_sampler.assert_called_once_with('SAMPLER')
+        window.downloadModelRequested.connect.assert_called_once_with(
+            host.model_controller.open_dialog)
+        window.set_update_controller.assert_called_once_with(controller, '')
+
+    def test_attach_window_without_controller_passes_the_reason(self):
+        window = mock.MagicMock()
+        host = self.host(settings_window=window, update_controller=None, update_reason='no token',
+                         resource_sampler=None, model_controller=mock.Mock())
+        host.attach_window()
+        window.set_update_controller.assert_called_once_with(None, 'no token')
+
+    def test_attach_window_falls_back_to_the_not_frozen_reason(self):
+        for attrs in ({'update_controller': None}, {'update_controller': None, 'update_reason': ''},
+                      {}):
+            window = mock.MagicMock()
+            host = self.host(settings_window=window, resource_sampler=None,
+                             model_controller=mock.Mock(), **attrs)
+            host.attach_window()
+            window.set_update_controller.assert_called_once_with(None, 'not a frozen build')
+
+    def test_show_window_brings_the_window_to_the_front(self):
+        window = mock.Mock()
+        self.host(settings_window=window).show_window()
+        window.bring_to_front.assert_called_once_with()
+
+    def test_closing_the_window_says_once_per_session_where_the_app_went(self):
+        host = self.host()
+        notify = self.stub(host, 'notify')
+        host.on_window_closed()
+        host.on_window_closed()
+        notify.assert_called_once_with(TITLE, main.TRAY_HINT_MESSAGE)
+        self.assertTrue(host._tray_hint_shown)
+        self.assertIs(App._tray_hint_shown, False)      # per object, not per class
+
+    def test_a_launch_that_already_gave_the_hint_stays_silent(self):
+        host = self.host(_tray_hint_shown=True)
+        notify = self.stub(host, 'notify')
+        host.on_window_closed()
+        notify.assert_not_called()
+
+    def test_notify_prints_and_shows_a_tray_message(self):
+        tray = mock.Mock()
+        host = self.host(tray=tray)
+        host.notify('Title', 'Body')
+        tray.show_message.assert_called_once_with('Title', 'Body')
+        self.assertEqual(self.out.getvalue(), 'Title: Body\n')
+
+    def test_notify_without_a_tray_only_prints(self):
+        host = self.host()
+        host.notify('Title', 'Body')
+        self.assertEqual(self.out.getvalue(), 'Title: Body\n')
+        host.tray = None
+        host.notify('Again', 'Body')
+        self.assertTrue(self.out.getvalue().endswith('Again: Body\n'))
+
+
+# --------------------------------------------------------------------------------------------
+# initialize_components
+# --------------------------------------------------------------------------------------------
+
+class InitializeSpec(Base):
+    def setUp(self):
+        super().setUp()
+        self.calls = calls = []
+        self.window = mock.MagicMock(name='window')
+        self.host_obj = self.host(settings_window=self.window, app=APP)
+        host = self.host_obj
+        self.update_controller = None
+        self.sim = mock.MagicMock(name='sim')
+        self.listener = mock.MagicMock(name='listener')
+        self.popup = mock.MagicMock(name='popup')
+        self.sampler = mock.MagicMock(name='sampler')
+        self.worker = mock.MagicMock(name='worker')
+        self.indicator = mock.MagicMock(name='indicator')
+        self.model = mock.MagicMock(name='model')
+        self.seen_at_listener_birth = {}
+
+        def listener_cls():
+            self.seen_at_listener_birth.update(
+                result_thread=host.__dict__.get('result_thread', 'ABSENT'),
+                last=host.__dict__.get('_last_activation', 'ABSENT'))
+            calls.append('KeyListener')
+            return self.listener
+
+        def make(name, result):
+            def fn(*args, **kwargs):
+                calls.append((name, args, kwargs))
+                return result
+            return fn
+
+        self.create_model = mock.Mock(side_effect=lambda: calls.append('create_local_model')
+                                      or self.model)
+        self.listener.start.side_effect = lambda: calls.append('listener.start')
+
+        def method(name):
+            def fn(inst):
+                calls.append(name)
+                if name == 'setup_updater':
+                    inst.update_controller = self.update_controller
+            return fn
+
+        patches = [
+            mock.patch.object(main, 'ResourceSampler', make('ResourceSampler', self.sampler)),
+            mock.patch.object(main, 'InputSimulator', make('InputSimulator', self.sim)),
+            mock.patch.object(main, 'OrderedWorker', make('OrderedWorker', self.worker)),
+            mock.patch.object(main, 'KeyListener', listener_cls),
+            mock.patch.object(main, 'CorrectionPopup', make('CorrectionPopup', self.popup)),
+            mock.patch.object(main, 'create_local_model', self.create_model),
+        ]
+        for name in ('attach_key_capture', 'apply_status_indicator', 'start_ipc_server',
+                     'setup_updater', 'setup_model_download', 'create_tray_icon',
+                     'attach_backend_notices', 'setup_correction_hotkey', 'attach_window'):
+            patches.append(mock.patch.object(App, name, method(name)))
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        self.window.correction_state = 'not a state object'
+
+    def init(self, platform=None):
+        with contextlib.ExitStack() as stack:
+            if platform:
+                stack.enter_context(mock.patch.object(sys, 'platform', platform))
+            self.host_obj.initialize_components()
+        return self.host_obj
+
+    def test_state_fields_start_clean(self):
+        host = self.init()
+        self.assertIs(host._backend_reload_pending, False)
+        self.assertIs(host._backend_reloading, False)
+        self.assertIsNone(host.last_transcription_s)
+        self.assertIsNone(host._transcribing_since)
+        self.assertIs(host._gui_job_connected, False)
+        self.assertIsNone(host.result_thread)
+        self.assertEqual(host._last_activation, float('-inf'))
+        self.assertIsNone(host.rec_indicator)          # until apply_status_indicator decides
+
+    def test_collaborators_are_built(self):
+        host = self.init()
+        self.assertIs(host.resource_sampler, self.sampler)
+        self.assertIs(host.input_simulator, self.sim)
+        self.assertIs(host.typist, self.worker)
+        self.assertIs(host.key_listener, self.listener)
+        self.assertIs(host.correction_popup, self.popup)
+        self.assertIn(('ResourceSampler', (), {'parent': host}), self.calls)
+        self.assertIn(('OrderedWorker', ('typing',), {}), self.calls)
+
+    def test_activation_state_exists_before_the_listener_does(self):
+        self.init()
+        self.assertEqual(self.seen_at_listener_birth, {'result_thread': None, 'last': float('-inf')})
+
+    def test_listener_callbacks(self):
+        host = self.init()
+        added = {c.args[0]: c.args[1] for c in self.listener.add_callback.call_args_list}
+        self.assertEqual(set(added), {'on_activate', 'on_deactivate', 'on_activity'})
+        self.assertEqual(added['on_activate'], host.on_activation)
+        self.assertEqual(added['on_deactivate'], host.on_deactivation)
+        self.assertIs(added['on_activity'], self.sim.last_paste.on_activity)
+
+    def test_last_paste_monitor_follows_the_listener_backend(self):
+        self.init()
+        monitor = self.sim.last_paste.monitor_ok
+        self.listener.active_backend = SimpleNamespace(reports_activity=True)
+        self.assertIs(monitor(), True)
+        self.listener.active_backend = SimpleNamespace(reports_activity=0)
+        self.assertIs(monitor(), False)
+        self.listener.active_backend = SimpleNamespace()
+        self.assertIs(monitor(), False)
+        self.listener.active_backend = None
+        self.assertIs(monitor(), False)
+
+    def test_popup_in_use_flag_is_handed_to_last_paste(self):
+        self.init()
+        self.assertIs(self.sim.last_paste.popup_active, self.popup.in_use)
+
+    def test_the_local_engine_is_built_unless_the_api_is_used(self):
+        self.set('model_options.use_api', False)
+        host = self.init()
+        self.assertIs(host.local_model, self.model)
+        self.create_model.assert_called_once_with()
+
+    def test_api_mode_builds_no_engine(self):
+        self.set('model_options.use_api', True)
+        host = self.init()
+        self.assertIsNone(host.local_model)
+        self.create_model.assert_not_called()
+
+    def test_correction_popup_shares_the_window_state_only_when_it_is_one(self):
+        from ui.correction_panel import CorrectionState
+        self.init()
+        self.assertIn(('CorrectionPopup', (), {'state': None}), self.calls)
+        self.calls.clear()
+        state = mock.Mock(spec=CorrectionState)
+        self.window.correction_state = state
+        self.init()
+        self.assertIn(('CorrectionPopup', (), {'state': state}), self.calls)
+
+    def test_popup_paste_requests_go_to_paste_correction(self):
+        host = self.init()
+        self.popup.paste_requested.connect.assert_called_once_with(host.paste_correction)
+
+    def test_startup_order(self):
+        self.update_controller = mock.Mock(name='controller')
+        self.update_controller.start.side_effect = lambda: self.calls.append('update_controller.start')
+        self.init()
+        flat = [c if isinstance(c, str) else c[0] for c in self.calls]
+        expected = ['ResourceSampler', 'InputSimulator', 'OrderedWorker', 'KeyListener',
+                    'attach_key_capture', 'create_local_model', 'listener.start',
+                    'apply_status_indicator', 'CorrectionPopup', 'start_ipc_server',
+                    'setup_updater', 'setup_model_download', 'create_tray_icon',
+                    'attach_backend_notices', 'update_controller.start', 'attach_window']
+        self.assertEqual(flat, expected)
+
+    def test_the_listener_starts_exactly_once_and_after_the_engine(self):
+        self.init()
+        self.listener.start.assert_called_once_with()
+
+    def test_the_update_controller_starts_only_when_there_is_one(self):
+        self.update_controller = None
+        self.init()
+        self.assertNotIn('update_controller.start', self.calls)
+
+    def test_the_correction_hotkey_is_a_windows_only_step(self):
+        self.init(platform='linux')
+        self.assertNotIn('setup_correction_hotkey', self.calls)
+        self.calls.clear()
+        self.init(platform='win32')
+        flat = [c if isinstance(c, str) else c[0] for c in self.calls]
+        self.assertIn('setup_correction_hotkey', flat)
+        self.assertEqual(flat.index('setup_correction_hotkey'), flat.index('attach_window') - 1)
+        self.assertGreater(flat.index('setup_correction_hotkey'), flat.index('create_tray_icon'))
+
+
+# --------------------------------------------------------------------------------------------
+# The floating REC label
+# --------------------------------------------------------------------------------------------
+
+class StatusIndicatorSpec(Base):
+    def test_it_is_created_when_wanted_and_absent(self):
+        self.set('misc.status_indicator', True)
+        host = self.host(rec_indicator=None)
+        with mock.patch.object(main, 'RecIndicator') as cls:
+            host.apply_status_indicator()
+        cls.assert_called_once_with()
+        self.assertIs(host.rec_indicator, cls.return_value)
+
+    def test_it_is_kept_when_wanted_and_present(self):
+        self.set('misc.status_indicator', True)
+        existing = mock.Mock()
+        host = self.host(rec_indicator=existing)
+        with mock.patch.object(main, 'RecIndicator') as cls:
+            host.apply_status_indicator()
+        cls.assert_not_called()
+        self.assertIs(host.rec_indicator, existing)
+        existing.hide.assert_not_called()
+
+    def test_it_is_hidden_and_released_when_no_longer_wanted(self):
+        self.set('misc.status_indicator', False)
+        existing = mock.Mock()
+        host = self.host(rec_indicator=existing)
+        host.apply_status_indicator()
+        existing.hide.assert_called_once_with()
+        existing.deleteLater.assert_called_once_with()
+        self.assertIsNone(host.rec_indicator)
+
+    def test_nothing_happens_when_unwanted_and_absent(self):
+        self.set('misc.status_indicator', False)
+        host = self.host(rec_indicator=None)
+        with mock.patch.object(main, 'RecIndicator') as cls:
+            host.apply_status_indicator()
+        cls.assert_not_called()
+        self.assertIsNone(host.rec_indicator)
+
+    def test_the_setting_is_read_as_a_truth_value(self):
+        self.set('misc.status_indicator', None)
+        existing = mock.Mock()
+        host = self.host(rec_indicator=existing)
+        host.apply_status_indicator()
+        self.assertIsNone(host.rec_indicator)
+
+
+# --------------------------------------------------------------------------------------------
+# Settings applied
+# --------------------------------------------------------------------------------------------
+
+class SettingsAppliedSpec(Base):
+    def make(self):
+        host = self.host(key_listener=mock.Mock(), settings_window=mock.Mock())
+        self.apply_indicator, self.reload = self.stub(host, 'apply_status_indicator',
+                                                      'reload_backend')
+        return host
+
+    def test_a_live_change_of_an_unrelated_setting_does_nothing(self):
+        host = self.make()
+        host.on_settings_applied('live', ['misc.print_to_terminal'])
+        host.key_listener.update_activation_keys.assert_not_called()
+        self.apply_indicator.assert_not_called()
+        self.reload.assert_not_called()
+
+    def test_the_activation_key_is_re_read_and_shown(self):
+        host = self.make()
+        host.on_settings_applied('live', ['recording_options.activation_key'])
+        host.key_listener.update_activation_keys.assert_called_once_with()
+        host.settings_window.show_activation_keys.assert_called_once_with()
+
+    def test_the_status_indicator_is_re_evaluated(self):
+        host = self.make()
+        host.on_settings_applied('live', ('misc.status_indicator',))
+        self.apply_indicator.assert_called_once_with()
+
+    def test_the_reload_level_rebuilds_the_engine(self):
+        host = self.make()
+        host.on_settings_applied('reload_backend', ['model_options.local.model'])
+        self.reload.assert_called_once_with()
+
+    def test_the_level_and_the_paths_act_independently(self):
+        host = self.make()
+        host.on_settings_applied('reload_backend', ['recording_options.activation_key',
+                                                    'misc.status_indicator'])
+        host.key_listener.update_activation_keys.assert_called_once_with()
+        self.apply_indicator.assert_called_once_with()
+        self.reload.assert_called_once_with()
+
+    def test_the_restart_level_still_applies_the_live_settings_among_the_changed(self):
+        host = self.make()
+        host.on_settings_applied('restart', ['recording_options.activation_key', 'misc.x'])
+        host.key_listener.update_activation_keys.assert_called_once_with()
+        self.reload.assert_not_called()
+
+    def test_paths_may_be_any_iterable_and_repeats_count_once(self):
+        host = self.make()
+        host.on_settings_applied('live', iter(['misc.status_indicator', 'misc.status_indicator']))
+        self.apply_indicator.assert_called_once_with()
+
+    def test_only_exact_paths_count(self):
+        host = self.make()
+        host.on_settings_applied('live', ['recording_options.activation_key_extra',
+                                          'misc.status_indicator.x'])
+        host.key_listener.update_activation_keys.assert_not_called()
+        self.apply_indicator.assert_not_called()
+
+
+# --------------------------------------------------------------------------------------------
+# Rebuilding the engine in place
+# --------------------------------------------------------------------------------------------
+
+class ReloadDecisionSpec(Base):
+    def test_an_idle_app_rebuilds_at_once(self):
+        host = self.host(_backend_reloading=False, result_thread=None)
+        rebuild = self.stub(host, 'rebuild_backend')
+        host.reload_backend()
+        rebuild.assert_called_once_with()
+        self.assertEqual(self.console, [])
+
+    def test_a_finished_thread_does_not_hold_it_back(self):
+        thread = mock.Mock()
+        thread.isRunning.return_value = False
+        host = self.host(_backend_reloading=False, result_thread=thread)
+        rebuild = self.stub(host, 'rebuild_backend')
+        host.reload_backend()
+        rebuild.assert_called_once_with()
+
+    def test_a_running_recording_defers_the_rebuild_and_says_so_on_the_console(self):
+        thread = mock.Mock()
+        thread.isRunning.return_value = True
+        host = self.host(_backend_reloading=False, result_thread=thread)
+        rebuild = self.stub(host, 'rebuild_backend')
+        host.reload_backend()
+        rebuild.assert_not_called()
+        self.assertIs(host._backend_reload_pending, True)
+        self.assertEqual(len(self.console), 1)
+
+    def test_a_rebuild_in_progress_defers_another_request(self):
+        host = self.host(_backend_reloading=True, result_thread=None)
+        rebuild = self.stub(host, 'rebuild_backend')
+        host.reload_backend()
+        rebuild.assert_not_called()
+        self.assertIs(host._backend_reload_pending, True)
+
+    def test_pending_request_is_honoured_by_reload_backend_if_pending(self):
+        host = self.host(_backend_reload_pending=True)
+        reload = self.stub(host, 'reload_backend')
+        host.reload_backend_if_pending()
+        reload.assert_called_once_with()
+
+    def test_nothing_pending_means_nothing_happens(self):
+        for attrs in ({'_backend_reload_pending': False}, {}):
+            host = self.host(**attrs)
+            reload = self.stub(host, 'reload_backend')
+            host.reload_backend_if_pending()
+            reload.assert_not_called()
+
+
+class RebuildSpec(Base):
+    def make(self, store=None, **attrs):
+        host = self.host(local_model='OLD', _backend_reload_pending=True, **attrs)
+        if store is not None:
+            host.load_times = store
+        self.show, self.run_off = self.stub(host, '_show_reloading', '_run_off_gui')
+        return host
+
+    def test_state_changes_and_the_job_is_handed_to_the_worker(self):
+        host = self.make()
+        with mock.patch.object(main.load_times, 'model_key', return_value='KEY') as key:
+            host.rebuild_backend()
+        self.assertIs(host._backend_reload_pending, False)
+        self.assertIs(host._backend_reloading, True)
+        self.assertIsNone(host.local_model)
+        self.assertEqual(host._reload_key, 'KEY')
+        key.assert_called_once_with(self.cm.config['model_options'])
+        self.run_off.assert_called_once()
+        job, done = self.run_off.call_args.args
+        self.assertEqual(done, host._engine_rebuilt)
+        with mock.patch.object(host, '_build_engine') as build:
+            job()
+        build.assert_called_once_with('OLD')
+
+    def test_the_overlay_is_told_how_long_this_model_took_last_time(self):
+        store = mock.Mock()
+        store.get.return_value = 12.5
+        host = self.make(store)
+        with mock.patch.object(main.load_times, 'model_key', return_value='KEY'):
+            host.rebuild_backend()
+        store.get.assert_called_once_with('KEY')
+        self.show.assert_called_once_with(True, 12.5)
+
+    def test_without_a_store_the_overlay_gets_none(self):
+        host = self.make()
+        with mock.patch.object(main.load_times, 'model_key', return_value='KEY'):
+            host.rebuild_backend()
+        self.show.assert_called_once_with(True, None)
+
+    def test_the_start_time_comes_from_the_clock(self):
+        host = self.make()
+        self.now = 41.0
+        with mock.patch.object(main.load_times, 'model_key', return_value=None):
+            host.rebuild_backend()
+        self.assertEqual(host._reload_started, 41.0)
+
+    def test_an_instance_clock_replaces_the_monotonic_clock(self):
+        host = self.make(_clock=lambda: 7.0)
+        with mock.patch.object(main.load_times, 'model_key', return_value=None):
+            host.rebuild_backend()
+        self.assertEqual(host._reload_started, 7.0)
+
+
+class BuildEngineSpec(Base):
+    def test_the_old_engine_is_closed_then_a_new_one_is_built(self):
+        order = []
+        old = mock.Mock()
+        old.close.side_effect = lambda: order.append('close')
+        self.set('model_options.use_api', False)
+        with mock.patch.object(main, 'create_local_model',
+                               side_effect=lambda: order.append('create') or 'NEW'):
+            self.assertEqual(self.host()._build_engine(old), 'NEW')
+        self.assertEqual(order, ['close', 'create'])
+
+    def test_api_mode_builds_nothing_but_still_closes_the_old_engine(self):
+        old = mock.Mock()
+        self.set('model_options.use_api', True)
+        with mock.patch.object(main, 'create_local_model') as create:
+            self.assertIsNone(self.host()._build_engine(old))
+        old.close.assert_called_once_with()
+        create.assert_not_called()
+
+    def test_an_old_engine_without_close_or_none_is_fine(self):
+        self.set('model_options.use_api', False)
+        with mock.patch.object(main, 'create_local_model', return_value='NEW'):
+            for old in (None, object(), SimpleNamespace(close=None)):
+                self.assertEqual(self.host()._build_engine(old), 'NEW')
+
+    def test_errors_propagate_to_the_caller(self):
+        self.set('model_options.use_api', False)
+        with mock.patch.object(main, 'create_local_model', side_effect=RuntimeError('boom')):
+            with self.assertRaises(RuntimeError):
+                self.host()._build_engine(None)
+
+
+class EngineRebuiltSpec(Base):
+    def make(self, store=None, started=10.0, key='KEY'):
+        host = self.host(_backend_reloading=True, local_model=None)
+        host._reload_started = started
+        host._reload_key = key
+        if store is not None:
+            host.load_times = store
+        self.show, self.notify, self.attach, self.pending = self.stub(
+            host, '_show_reloading', 'notify', 'attach_backend_notices', 'reload_backend_if_pending')
+        return host
+
+    def test_success_adopts_the_engine_and_announces_it(self):
+        host = self.make()
+        host._engine_rebuilt('NEW', None)
+        self.assertIs(host._backend_reloading, False)
+        self.show.assert_called_once_with(False)
+        self.assertEqual(host.local_model, 'NEW')
+        self.attach.assert_called_once_with()
+        self.notify.assert_called_once_with(TITLE, main.ENGINE_RELOADED)
+        self.pending.assert_called_once_with()
+
+    def test_the_load_time_is_recorded_for_a_real_engine(self):
+        store = mock.Mock()
+        host = self.make(store, started=10.0)
+        self.now = 14.5
+        host._engine_rebuilt('NEW', None)
+        store.record.assert_called_once_with('KEY', 4.5)
+
+    def test_an_instance_clock_is_used_for_the_duration(self):
+        store = mock.Mock()
+        host = self.make(store, started=1.0)
+        host._clock = lambda: 3.0
+        host._engine_rebuilt('NEW', None)
+        store.record.assert_called_once_with('KEY', 2.0)
+
+    def test_nothing_is_recorded_for_api_mode_failure_or_missing_pieces(self):
+        store = mock.Mock()
+        host = self.make(store)
+        host._engine_rebuilt(None, None)          # API mode: no engine
+        host._engine_rebuilt('NEW', RuntimeError('x'))
+        store.record.assert_not_called()
+        host = self.make(None)
+        host._engine_rebuilt('NEW', None)         # no store
+        host = self.make(store)
+        del host._reload_started
+        host._engine_rebuilt('NEW', None)
+        store.record.assert_not_called()
+
+    def test_the_engine_is_adopted_before_its_notices_are_attached(self):
+        host = self.make()
+        seen = []
+        self.attach.side_effect = lambda: seen.append(host.local_model)
+        host._engine_rebuilt('NEW', None)
+        self.assertEqual(seen, ['NEW'])
+
+    def test_api_mode_success_leaves_no_engine_and_still_announces(self):
+        host = self.make()
+        host._engine_rebuilt(None, None)
+        self.assertIsNone(host.local_model)
+        self.notify.assert_called_once_with(TITLE, main.ENGINE_RELOADED)
+        self.attach.assert_called_once_with()
+
+    def test_failure_notifies_with_the_error_and_leaves_no_engine(self):
+        host = self.make()
+        host._engine_rebuilt(None, ValueError('bad model'))
+        self.notify.assert_called_once_with(
+            TITLE, 'The transcription engine could not be loaded: bad model')
+        self.assertIsNone(host.local_model)       # [QUIRK] the old engine is gone, no new one
+        self.attach.assert_not_called()
+        self.show.assert_called_once_with(False)
+        self.pending.assert_called_once_with()
+
+    def test_a_deferred_request_is_retried_in_every_case(self):
+        for model, error in (('NEW', None), (None, RuntimeError('x'))):
+            host = self.make()
+            host._engine_rebuilt(model, error)
+            self.pending.assert_called_once_with()
+
+
+class RunOffGuiSpec(Base):
+    def test_work_runs_on_a_named_daemon_thread_and_done_on_the_calling_thread(self):
+        host = self.host()
+        seen = {}
+        result = []
+
+        def work():
+            t = threading.current_thread()
+            seen.update(name=t.name, daemon=t.daemon, ident=t.ident)
+            return 'RESULT'
+
+        host._run_off_gui(work, lambda r, e: result.append((r, e, threading.get_ident())))
+        self.assertTrue(pump(lambda: result))
+        self.assertEqual(result, [('RESULT', None, threading.get_ident())])
+        self.assertEqual(seen['name'], 'engine-reload')
+        self.assertTrue(seen['daemon'])
+        self.assertNotEqual(seen['ident'], threading.get_ident())
+
+    def test_an_exception_is_handed_to_done_instead_of_raised(self):
+        host = self.host()
+        result = []
+        err = RuntimeError('boom')
+
+        def work():
+            raise err
+
+        host._run_off_gui(work, lambda r, e: result.append((r, e)))
+        self.assertTrue(pump(lambda: result))
+        self.assertEqual(result, [(None, err)])
+
+    def test_the_queued_connection_is_made_once_however_many_jobs_run(self):
+        host = self.host()
+        results = []
+        for i in range(3):
+            host._run_off_gui(lambda i=i: i, lambda r, e: results.append(r))
+            self.assertTrue(pump(lambda n=i + 1: len(results) == n))
+        self.assertEqual(results, [0, 1, 2])         # not 1, 3, 6: no duplicate connections
+        self.assertIs(host._gui_job_connected, True)
+
+    def test_run_gui_job_just_calls_the_job(self):
+        calls = []
+        self.host()._run_gui_job(lambda: calls.append(1))
+        self.assertEqual(calls, [1])
+
+
+# --------------------------------------------------------------------------------------------
+# Facts for the window
+# --------------------------------------------------------------------------------------------
+
+class StatusFactsSpec(Base):
+    def test_the_always_present_keys(self):
+        host = self.host(local_model=None)
+        facts = host.status_facts()
+        self.assertEqual(set(facts), {'activation_key', 'mode', 'model', 'model_missing', 'device',
+                                      'last_transcription_s', 'reloading'})
+
+    def test_activation_key_and_mode(self):
+        self.set('recording_options.activation_key', 'f13')
+        host = self.host(local_model=None)
+        with mock.patch('app_info.mode_text', return_value='MODE') as mode:
+            facts = host.status_facts()
+        self.assertEqual((facts['activation_key'], facts['mode']), ('f13', 'MODE'))
+        mode.assert_called_once_with({'model_options': self.cm.config['model_options']})
+
+    def test_last_transcription_and_reloading_default_when_absent(self):
+        facts = self.host(local_model=None).status_facts()
+        self.assertIsNone(facts['last_transcription_s'])
+        self.assertIs(facts['reloading'], False)
+        facts = self.host(local_model=None, last_transcription_s=1.84,
+                          _backend_reloading=1).status_facts()
+        self.assertEqual(facts['last_transcription_s'], 1.84)
+        self.assertIs(facts['reloading'], True)
+
+    def test_api_mode_names_the_api_model_and_the_translated_api_device_text(self):
+        self.set('model_options.use_api', True)
+        self.set('model_options.api.model', 'whisper-1')
+        model = mock.Mock(device_name='GPU')
+        facts = self.host(local_model=model).status_facts()
+        self.assertEqual(facts['model'], 'whisper-1')
+        self.assertEqual(facts['device'], 'API (a remote server)')
+        self.assertIs(facts['model_missing'], False)
+
+    def test_whispercpp_shows_the_engines_own_model_file_and_device(self):
+        self.set('model_options.use_api', False)
+        self.set('model_options.local.backend', 'whispercpp')
+        model = mock.Mock(opts={'model_path': 'C:\\app\\models\\ggml-large-v3.bin'},
+                          device_name='AMD Radeon RX 570')
+        facts = self.host(local_model=model).status_facts()
+        self.assertEqual(facts['model'], 'ggml-large-v3.bin')       # file name of either style
+        self.assertEqual(facts['device'], 'AMD Radeon RX 570')
+        self.assertIs(facts['model_missing'], False)
+
+    def test_whispercpp_without_an_engine_asks_the_resolver_for_the_model_it_would_run(self):
+        self.set('model_options.use_api', False)
+        self.set('model_options.local.backend', 'whispercpp')
+        with mock.patch.object(main.models, 'configured_model_path', return_value='CONF') as conf, \
+                mock.patch.object(main.models, 'resolve_model',
+                                  return_value=SimpleNamespace(path='/m/ggml-small.bin')) as res:
+            facts = self.host(local_model=None).status_facts()
+        conf.assert_called_once_with(self.cm.config['model_options'])
+        res.assert_called_once_with('CONF')
+        self.assertEqual(facts['model'], 'ggml-small.bin')
+        self.assertIsNone(facts['device'])          # whisper.cpp never shows a configured device
+
+    def test_whispercpp_with_no_model_anywhere_is_flagged_missing(self):
+        self.set('model_options.use_api', False)
+        self.set('model_options.local.backend', 'whispercpp')
+        with mock.patch.object(main.models, 'resolve_model', return_value=SimpleNamespace(path=None)):
+            facts = self.host(local_model=None).status_facts()
+        self.assertIsNone(facts['model'])
+        self.assertIs(facts['model_missing'], True)
+
+    def test_an_engine_with_empty_options_falls_back_to_the_resolver(self):
+        self.set('model_options.use_api', False)
+        self.set('model_options.local.backend', 'whispercpp')
+        with mock.patch.object(main.models, 'resolve_model',
+                               return_value=SimpleNamespace(path='/m/x.bin')):
+            facts = self.host(local_model=mock.Mock(opts={'model_path': None})).status_facts()
+        self.assertEqual(facts['model'], 'x.bin')
+
+    def test_ctranslate2_shows_the_configured_path_or_model_name_and_device(self):
+        self.set('model_options.use_api', False)
+        self.set('model_options.local.backend', 'ctranslate2')
+        self.set('model_options.local.model', 'large-v3')
+        self.set('model_options.local.model_path', None)
+        self.set('model_options.local.device', 'cuda')
+        facts = self.host(local_model=object()).status_facts()
+        self.assertEqual((facts['model'], facts['device'], facts['model_missing']),
+                         ('large-v3', 'cuda', False))
+        self.set('model_options.local.model_path', '/models/some/dir/fw-large')
+        self.assertEqual(self.host(local_model=object()).status_facts()['model'], 'fw-large')
+
+    def test_the_engines_device_name_beats_the_configured_device(self):
+        self.set('model_options.use_api', False)
+        self.set('model_options.local.backend', 'ctranslate2')
+        self.set('model_options.local.device', 'cuda')
+        facts = self.host(local_model=mock.Mock(device_name='RTX')).status_facts()
+        self.assertEqual(facts['device'], 'RTX')
+
+    def test_a_missing_local_model_attribute_counts_as_no_engine(self):
+        self.set('model_options.use_api', False)
+        self.set('model_options.local.backend', 'ctranslate2')
+        self.set('model_options.local.device', 'cpu')
+        facts = self.host().status_facts()
+        self.assertEqual(facts['device'], 'cpu')
+
+
+class RuntimeFactsSpec(Base):
+    def facts(self, model=None, controller=None, backend='unset', mode='MODE', **extra):
+        listener = SimpleNamespace(active_backend=None if backend == 'unset' else backend)
+        attrs = dict(local_model=model, key_listener=listener, **extra)
+        if controller is not None:
+            attrs['hotkey_controller'] = controller
+        host = self.host(**attrs)
+        with mock.patch('sound_devices.list_input_devices', return_value=(['mic A', 'mic B'], 'mic A')), \
+                mock.patch('app_info.mode_text', return_value=mode) as mode_text:
+            self.mode_text = mode_text
+            return host.runtime_facts()
+
+    def test_the_keys(self):
+        facts = self.facts()
+        self.assertEqual(set(facts), {'key_listener_backend', 'activation_keys', 'correction_hotkey',
+                                      'input_devices', 'default_input', 'gpu', 'mode'})
+
+    def test_devices_come_from_the_sound_devices_module(self):
+        facts = self.facts()
+        self.assertEqual((facts['input_devices'], facts['default_input']), (['mic A', 'mic B'], 'mic A'))
+
+    def test_backend_is_named_by_its_class(self):
+        class Fancy:
+            pass
+        self.assertEqual(self.facts(backend=Fancy())['key_listener_backend'], 'Fancy')
+        self.assertIsNone(self.facts(backend=None)['key_listener_backend'])
+
+    def test_a_host_without_a_listener_attribute_is_fine(self):
+        host = self.host(local_model=None)
+        with mock.patch('sound_devices.list_input_devices', return_value=([], None)):
+            self.assertIsNone(host.runtime_facts()['key_listener_backend'])
+
+    def test_activation_keys_are_the_configured_value(self):
+        self.set('recording_options.activation_key', 'ctrl+shift+space')
+        self.assertEqual(self.facts()['activation_keys'], 'ctrl+shift+space')
+
+    def test_the_correction_hotkey_is_the_controllers_registered_spec(self):
+        self.assertIsNone(self.facts()['correction_hotkey'])
+        self.assertEqual(self.facts(controller=SimpleNamespace(registered='win+q'))['correction_hotkey'],
+                         'win+q')
+
+    def test_gpu_text(self):
+        self.assertIsNone(self.facts(model=None)['gpu'])
+        self.assertIsNone(self.facts(model=SimpleNamespace(device_name=None, vendor=None))['gpu'])
+        self.assertEqual(self.facts(model=SimpleNamespace(device_name='RX 570', vendor='AMD'))['gpu'],
+                         'RX 570 (vendor AMD)')
+        self.assertEqual(self.facts(model=SimpleNamespace(device_name='RX 570', vendor=None))['gpu'],
+                         'RX 570 (vendor ?)')
+        self.assertEqual(self.facts(model=SimpleNamespace(device_name=None, vendor='AMD'))['gpu'],
+                         '? (vendor AMD)')
+
+    def test_mode_text_gets_the_model_options_wrapped_in_a_config_shape(self):
+        self.assertEqual(self.facts()['mode'], 'MODE')
+        self.mode_text.assert_called_once_with({'model_options': self.cm.config['model_options']})
+
+    def test_empty_model_options_are_passed_through_unwrapped(self):
+        self.cm.config['model_options'] = {}
+        self.facts()
+        self.mode_text.assert_called_once_with({})
+
+
+class NoteStatusSpec(Base):
+    def test_transcribing_starts_the_stopwatch(self):
+        host = self.host()
+        self.now = 55.5
+        host.note_status('transcribing')
+        self.assertEqual(host._transcribing_since, 55.5)
+
+    def test_other_statuses_leave_it_alone(self):
+        host = self.host(_transcribing_since=3.0)
+        for status in ('recording', 'idle', 'error', ''):
+            host.note_status(status)
+        self.assertEqual(host._transcribing_since, 3.0)
+
+
+# --------------------------------------------------------------------------------------------
+# Key capture and the correction hotkey (Windows)
+# --------------------------------------------------------------------------------------------
+
+class KeyCaptureSpec(Base):
+    def attach(self, platform):
+        window = mock.Mock()
+        host = self.host(settings_window=window, key_listener='LISTENER')
+        with mock.patch('key_capture.ListenerCaptureSource') as source, \
+                mock.patch.object(sys, 'platform', platform):
+            host.attach_key_capture()
+        return host, window, source
+
+    def test_the_window_records_hotkeys_through_the_live_listener(self):
+        host, window, source = self.attach('linux')
+        source.assert_called_once_with('LISTENER', [], [])
+        window.set_capture_source.assert_called_once_with(source.return_value)
+
+    def test_on_windows_the_correction_hotkey_is_suspended_while_recording(self):
+        host, window, source = self.attach('win32')
+        source.assert_called_once_with('LISTENER', [host.suspend_correction_hotkey],
+                                       [host.resume_correction_hotkey])
+
+    def test_suspend_unregisters_and_remembers_the_registered_spec(self):
+        hotkey = mock.Mock(registered='win+q')
+        host = self.host(win_hotkey=hotkey)
+        host.suspend_correction_hotkey()
+        hotkey.unregister.assert_called_once_with()
+        self.assertEqual(host._suspended_hotkey, 'win+q')
+
+    def test_suspend_with_nothing_registered_does_not_unregister(self):
+        hotkey = mock.Mock(registered=None)
+        host = self.host(win_hotkey=hotkey)
+        host.suspend_correction_hotkey()
+        hotkey.unregister.assert_not_called()
+        self.assertIsNone(host._suspended_hotkey)
+
+    def test_suspend_without_a_hotkey_object_is_fine(self):
+        host = self.host()
+        host.suspend_correction_hotkey()
+        self.assertIsNone(host._suspended_hotkey)
+
+    def test_resume_registers_the_remembered_spec_on_the_application_and_forgets_it(self):
+        hotkey = mock.Mock()
+        host = self.host(win_hotkey=hotkey, app='APP', _suspended_hotkey='ctrl+alt+q')
+        host.resume_correction_hotkey()
+        hotkey.register.assert_called_once_with('APP', 'ctrl+alt+q')
+        self.assertIsNone(host._suspended_hotkey)
+
+    def test_resume_without_a_remembered_spec_registers_nothing(self):
+        hotkey = mock.Mock()
+        for attrs in ({'_suspended_hotkey': None}, {}):
+            host = self.host(win_hotkey=hotkey, app='APP', **attrs)
+            host.resume_correction_hotkey()
+        hotkey.register.assert_not_called()
+
+    def test_resume_without_a_hotkey_object_still_clears_the_memory(self):
+        host = self.host(_suspended_hotkey='x')
+        host.resume_correction_hotkey()
+        self.assertIsNone(host._suspended_hotkey)
+
+
+class CorrectionHotkeySpec(Base):
+    def setup_hotkey(self, registered='win+q', as_configured=True, failures=(), header='HEADER'):
+        host = self.host(app='APP', settings_window=mock.Mock(),
+                         correction_popup=mock.Mock())
+        controller = mock.Mock(failures=list(failures), registered=registered)
+        controller.in_use_as_configured.return_value = as_configured
+        controller.explain.return_value = (header, 'variant')
+        notify = self.stub(host, 'notify')
+        import win_hotkey
+        import ui.correction_popup as popup_mod
+        self.win_hotkey_cls = mock.Mock(return_value='WINHOTKEY')
+        self.controller_cls = mock.Mock(return_value=controller)
+        self.set_active = mock.Mock()
+        with mock.patch.object(win_hotkey, 'WinHotkey', self.win_hotkey_cls), \
+                mock.patch.object(win_hotkey, 'HotkeyController', self.controller_cls), \
+                mock.patch.object(win_hotkey, 'display_hotkey', lambda spec: f'<{spec}>'), \
+                mock.patch.object(popup_mod, 'set_active_hotkey', self.set_active):
+            host.setup_correction_hotkey()
+        return host, controller, notify
+
+    def test_objects_are_built_and_the_configured_hotkey_applied(self):
+        self.set('correction_popup.hotkey', 'win+x')
+        host, controller, notify = self.setup_hotkey()
+        self.win_hotkey_cls.assert_called_once_with(host.correction_popup.toggle)
+        self.controller_cls.assert_called_once_with('WINHOTKEY', app='APP', parent=host)
+        self.assertIs(host.win_hotkey, self.win_hotkey_cls.return_value)
+        self.assertIs(host.hotkey_controller, controller)
+        controller.apply.assert_called_once_with('win+x')
+        host.settings_window.set_hotkey_controller.assert_called_once_with(controller)
+
+    def test_changes_are_passed_to_the_popups_hotkey_table(self):
+        host, controller, notify = self.setup_hotkey()
+        slot = controller.changed.connect.call_args.args[0]
+        controller.registered = 'ctrl+alt+q'
+        slot()
+        self.set_active.assert_called_once_with('ctrl+alt+q')
+
+    def test_the_hotkey_as_configured_gives_no_notice(self):
+        host, controller, notify = self.setup_hotkey()
+        notify.assert_not_called()
+
+    def test_a_fallback_hotkey_is_announced_with_the_explanation(self):
+        host, controller, notify = self.setup_hotkey(registered='ctrl+alt+q', as_configured=False,
+                                                     header='Win+Q belongs to Explorer')
+        notify.assert_called_once_with(
+            'Correction popup hotkey: <ctrl+alt+q>',
+            'Win+Q belongs to Explorer. See why, or make it available, in '
+            'Settings → Correction popup.')
+
+    def test_no_hotkey_at_all_is_announced(self):
+        host, controller, notify = self.setup_hotkey(registered=None, as_configured=False)
+        notify.assert_called_once_with(
+            'The correction popup has no hotkey',
+            'No hotkey could be registered; open the correction popup from the tray icon menu.')
+
+    def test_each_failure_is_printed_to_the_console(self):
+        host, controller, notify = self.setup_hotkey(failures=[('win+q', 'taken by explorer'),
+                                                               ('ctrl+alt+q', 'denied')])
+        text = self.out.getvalue()
+        self.assertEqual(text.count('\n'), 2)
+        for needle in ('win+q', 'taken by explorer', 'ctrl+alt+q', 'denied'):
+            self.assertIn(needle, text)
+
+
+# --------------------------------------------------------------------------------------------
+# Updater, model download, engine notices
+# --------------------------------------------------------------------------------------------
+
+class UpdaterSpec(Base):
+    def test_a_source_run_has_no_updater(self):
+        host = self.host()
+        with mock.patch.object(main.app_paths, 'is_frozen', return_value=False):
+            host.setup_updater()
+        self.assertIsNone(host.update_controller)
+        self.assertFalse(hasattr(host, 'update_reason'))
+
+    def test_a_frozen_build_gets_a_controller_for_the_configured_channel(self):
+        import update_ui
+        import updater
+        self.set('updates.channel', 'beta')
+        self.set('updates.auto_check', True)
+        host = self.host()
+        with mock.patch.object(main.app_paths, 'is_frozen', return_value=True), \
+                mock.patch.object(updater, 'from_environment',
+                                  return_value=('UPD', 'why')) as env, \
+                mock.patch.object(update_ui, 'UpdateController') as cls:
+            host.setup_updater()
+        env.assert_called_once_with(channel='beta')
+        cls.assert_called_once_with(host.notify, host.exit_app, auto_check=True, upd='UPD',
+                                    reason='why', parent=host, before_install=host.preserve_model)
+        self.assertIs(host.update_controller, cls.return_value)
+        self.assertEqual(host.update_reason, 'why')
+
+    def test_auto_check_is_on_unless_explicitly_false(self):
+        import update_ui
+        import updater
+        for value, expected in ((False, False), (True, True), (None, True)):
+            self.set('updates.auto_check', value)
+            host = self.host()
+            with mock.patch.object(main.app_paths, 'is_frozen', return_value=True), \
+                    mock.patch.object(updater, 'from_environment', return_value=(None, 'r')), \
+                    mock.patch.object(update_ui, 'UpdateController') as cls:
+                host.setup_updater()
+            self.assertIs(cls.call_args.kwargs['auto_check'], expected, value)
+
+    def test_preserve_model_copies_the_bundled_model_and_logs_to_the_console(self):
+        with mock.patch.object(main.models, 'configured_model_path', return_value='CONF') as conf, \
+                mock.patch.object(main.models, 'preserve_bundled_model') as keep:
+            self.host().preserve_model()
+        conf.assert_called_once_with(self.cm.config['model_options'])
+        keep.assert_called_once_with('CONF', log=ConfigManager.console_print)
+
+    def test_preserve_model_errors_propagate(self):
+        with mock.patch.object(main.models, 'preserve_bundled_model', side_effect=OSError('x')):
+            with self.assertRaises(OSError):
+                self.host().preserve_model()
+
+
+class ModelDownloadSpec(Base):
+    def test_the_controller_gets_the_client_factory_uncalled(self):
+        import update_ui
+        import updater
+        host = self.host()
+        with mock.patch.object(update_ui, 'ModelController') as cls:
+            host.setup_model_download()
+        cls.assert_called_once_with(updater.client_from_environment, host.notify,
+                                    host.on_model_installed, parent=host)
+        self.assertIs(host.model_controller, cls.return_value)
+
+    def test_an_installed_model_rebuilds_the_whispercpp_engine(self):
+        self.set('model_options.use_api', False)
+        self.set('model_options.local.backend', 'whispercpp')
+        host = self.host()
+        reload = self.stub(host, 'reload_backend')
+        host.on_model_installed('/some/path')
+        reload.assert_called_once_with()
+
+    def test_api_mode_or_another_engine_leaves_the_file_alone(self):
+        host = self.host()
+        reload = self.stub(host, 'reload_backend')
+        self.set('model_options.use_api', True)
+        self.set('model_options.local.backend', 'whispercpp')
+        host.on_model_installed('p')
+        self.set('model_options.use_api', False)
+        self.set('model_options.local.backend', 'ctranslate2')
+        host.on_model_installed('p')
+        reload.assert_not_called()
+
+
+class BackendNoticeSpec(Base):
+    def test_notices_are_routed_through_a_queued_signal_to_notify(self):
+        model = mock.Mock()
+        host = self.host(local_model=model)
+        notify = self.stub(host, 'notify')
+        host.attach_backend_notices()
+        model.set_notifier.assert_called_once_with(host.backendNotice.emit)
+        host.backendNotice.emit('T', 'M')
+        APP.processEvents()
+        notify.assert_called_once_with('T', 'M')
+
+    def test_nothing_to_attach_without_a_notifier(self):
+        for model in (None, object(), SimpleNamespace(set_notifier=None)):
+            host = self.host(local_model=model)
+            notify = self.stub(host, 'notify')
+            host.attach_backend_notices()
+            host.backendNotice.emit('T', 'M')
+            APP.processEvents()
+            notify.assert_not_called()
+        host = self.host()           # not even a local_model attribute
+        host.attach_backend_notices()
+
+    def test_attaching_twice_connects_twice(self):
+        # [QUIRK] every call adds another connection to notify, so after an engine rebuild
+        # (which attaches again) one backend notice is shown once per attach.
+        model = mock.Mock()
+        host = self.host(local_model=model)
+        notify = self.stub(host, 'notify')
+        host.attach_backend_notices()
+        host.attach_backend_notices()
+        host.backendNotice.emit('T', 'M')
+        APP.processEvents()
+        self.assertEqual(notify.call_count, 2)
+
+
+# --------------------------------------------------------------------------------------------
+# Opening the log folder
+# --------------------------------------------------------------------------------------------
+
+class LogFolderSpec(Base):
+    def test_the_folder_is_created_if_missing_and_opened(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = os.path.join(tmp, 'a', 'logs')
+            host = self.host()
+            notify = self.stub(host, 'notify')
+            with mock.patch.object(main.app_paths, 'log_dir', return_value=target), \
+                    mock.patch.object(main.QDesktopServices, 'openUrl', return_value=True) as opener:
+                host.open_log_folder()
+            self.assertTrue(os.path.isdir(target))
+            opener.assert_called_once()
+            self.assertEqual(opener.call_args.args[0].toLocalFile(), target)
+            notify.assert_not_called()
+
+    def test_an_existing_folder_is_fine(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            host = self.host()
+            notify = self.stub(host, 'notify')
+            with mock.patch.object(main.app_paths, 'log_dir', return_value=tmp), \
+                    mock.patch.object(main.QDesktopServices, 'openUrl', return_value=True):
+                host.open_log_folder()
+            notify.assert_not_called()
+
+    def test_a_folder_that_cannot_be_created_is_a_notice_and_nothing_is_opened(self):
+        host = self.host()
+        notify = self.stub(host, 'notify')
+        with mock.patch.object(main.app_paths, 'log_dir', return_value='/x/logs'), \
+                mock.patch.object(main.os, 'makedirs', side_effect=OSError('read-only')), \
+                mock.patch.object(main.QDesktopServices, 'openUrl') as opener:
+            host.open_log_folder()
+        opener.assert_not_called()
+        notify.assert_called_once_with('Open log folder', 'Cannot create /x/logs: read-only')
+
+    def test_a_desktop_that_refuses_to_open_it_is_a_notice(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            host = self.host()
+            notify = self.stub(host, 'notify')
+            with mock.patch.object(main.app_paths, 'log_dir', return_value=tmp), \
+                    mock.patch.object(main.QDesktopServices, 'openUrl', return_value=False):
+                host.open_log_folder()
+            notify.assert_called_once_with('Open log folder', f'Cannot open {tmp}')
+
+
+# --------------------------------------------------------------------------------------------
+# The correction popup's local socket
+# --------------------------------------------------------------------------------------------
+
+class FakeSock:
+    def __init__(self, line=None, readable=True, available=0):
+        self.line = line
+        self.readable = readable
+        self.available = available
+        self.calls = []
+        self.readyRead = mock_signal()
+        self.disconnected = mock_signal()
+
+    def canReadLine(self):
+        return self.readable
+
+    def bytesAvailable(self):
+        return self.available
+
+    def readLine(self):
+        return self.line
+
+    def abort(self):
+        self.calls.append('abort')
+
+    def disconnectFromServer(self):
+        self.calls.append('disconnectFromServer')
+
+    def deleteLater(self):
+        self.calls.append('deleteLater')
+
+
+class IpcRequestSpec(Base):
+    def handle(self, line, **kw):
+        host = self.host(correction_popup=mock.Mock())
+        opened = self.stub(host, 'open_correction_popup')
+        sock = FakeSock(line=line, **kw)
+        host.on_ipc_ready(sock)
+        return host, opened, sock
+
+    def test_open(self):
+        host, opened, sock = self.handle(b'open\n')
+        opened.assert_called_once_with()
+        host.correction_popup.toggle.assert_not_called()
+        self.assertEqual(sock.calls, ['disconnectFromServer'])
+
+    def test_toggle(self):
+        host, opened, sock = self.handle(b'toggle\n')
+        host.correction_popup.toggle.assert_called_once_with()
+        opened.assert_not_called()
+        self.assertEqual(sock.calls, ['disconnectFromServer'])
+
+    def test_surrounding_whitespace_and_crlf_are_ignored(self):
+        for raw in (b'  open \r\n', b'open\r\n', b'\topen\n'):
+            host, opened, sock = self.handle(raw)
+            opened.assert_called_once_with()
+
+    def test_anything_else_is_ignored_but_the_client_is_still_disconnected(self):
+        for raw in (b'close\n', b'OPEN\n', b'\n', b'open now\n', b'\xff\xfe\n'):
+            host, opened, sock = self.handle(raw)
+            opened.assert_not_called()
+            host.correction_popup.toggle.assert_not_called()
+            self.assertEqual(sock.calls, ['disconnectFromServer'], raw)
+
+    def test_an_incomplete_line_waits(self):
+        host, opened, sock = self.handle(b'open', readable=False, available=4)
+        opened.assert_not_called()
+        self.assertEqual(sock.calls, [])
+
+    def test_a_client_that_sends_a_lot_without_a_newline_is_cut_off_after_64_bytes(self):
+        host, opened, sock = self.handle(b'', readable=False, available=64)
+        self.assertEqual(sock.calls, [])
+        host, opened, sock = self.handle(b'', readable=False, available=65)
+        self.assertEqual(sock.calls, ['abort'])
+        opened.assert_not_called()
+
+
+class IpcConnectionSpec(Base):
+    class FakeTimer:
+        made = []
+
+        def __init__(self, parent):
+            self.parent = parent
+            self.single = None
+            self.timeout = mock_signal()
+            self.started = None
+            self.made.append(self)
+
+        def setSingleShot(self, value):
+            self.single = value
+
+        def start(self, ms):
+            self.started = ms
+
+    class FakeServer:
+        def __init__(self, socks):
+            self.socks = list(socks)
+
+        def hasPendingConnections(self):
+            return bool(self.socks)
+
+        def nextPendingConnection(self):
+            return self.socks.pop(0)
+
+    def run_connection(self, socks):
+        self.FakeTimer.made = []
+        host = self.host(ipc_server=self.FakeServer(socks))
+        ready = self.stub(host, 'on_ipc_ready')
+        with mock.patch.object(main, 'QTimer', self.FakeTimer):
+            host.on_ipc_connection()
+        return host, ready
+
+    def test_every_pending_client_gets_a_handler_a_cleanup_and_a_two_second_deadline(self):
+        socks = [FakeSock(readable=False), FakeSock(readable=False)]
+        host, ready = self.run_connection(socks)
+        self.assertEqual(len(self.FakeTimer.made), 2)
+        for sock, timer in zip(socks, self.FakeTimer.made):
+            sock.readyRead.connect.assert_called_once()
+            sock.disconnected.connect.assert_called_once_with(sock.deleteLater)
+            self.assertIs(timer.parent, sock)
+            self.assertIs(timer.single, True)
+            self.assertEqual(timer.started, 2000)
+            timer.timeout.connect.assert_called_once_with(sock.abort)
+        ready.assert_not_called()
+
+    def test_the_ready_slot_passes_its_own_socket(self):
+        socks = [FakeSock(readable=False), FakeSock(readable=False)]
+        host, ready = self.run_connection(socks)
+        socks[0].readyRead.connect.call_args.args[0]()
+        socks[1].readyRead.connect.call_args.args[0]()
+        self.assertEqual([c.args[0] for c in ready.call_args_list], socks)
+
+    def test_a_client_whose_line_has_already_arrived_is_handled_at_once(self):
+        sock = FakeSock(readable=True)
+        host, ready = self.run_connection([sock])
+        ready.assert_called_once_with(sock)
+
+    def test_no_pending_client_means_no_work(self):
+        host, ready = self.run_connection([])
+        self.assertEqual(self.FakeTimer.made, [])
+
+
+class IpcServerSpec(Base):
+    def make_server_class(self, listen_ok=True):
+        log = self.log = []
+        outer = self
+
+        class Server:
+            UserAccessOption = main.QLocalServer.UserAccessOption
+
+            @staticmethod
+            def removeServer(name):
+                log.append(('removeServer', name))
+
+            def __init__(self, parent):
+                log.append(('Server', parent))
+                self.newConnection = mock_signal()
+                outer.server = self
+
+            def setSocketOptions(self, options):
+                log.append(('options', options))
+
+            def listen(self, name):
+                log.append(('listen', name))
+                return listen_ok
+
+            def errorString(self):
+                return 'ERR-TEXT'
+
+        return Server
+
+    def test_stale_name_removed_then_user_only_server_listens(self):
+        host = self.host()
+        with mock.patch.object(main, 'ipc_name', return_value='the-name'), \
+                mock.patch.object(main, 'QLocalServer', self.make_server_class()):
+            host.start_ipc_server()
+        self.assertEqual(self.log, [('removeServer', 'the-name'), ('Server', host),
+                                    ('options', QLocalServer.UserAccessOption),
+                                    ('listen', 'the-name')])
+        self.server.newConnection.connect.assert_called_once_with(host.on_ipc_connection)
+        self.assertIs(host.ipc_server, self.server)
+
+    def test_a_failed_listen_is_reported_on_the_console_and_does_not_raise(self):
+        host = self.host()
+        with mock.patch.object(main, 'ipc_name', return_value='the-name'), \
+                mock.patch.object(main, 'QLocalServer', self.make_server_class(listen_ok=False)):
+            host.start_ipc_server()
+        text = self.out.getvalue()
+        self.assertIn('the-name', text)
+        self.assertIn('ERR-TEXT', text)
+
+    def test_end_to_end_a_client_can_open_and_toggle_and_a_stale_socket_file_is_replaced(self):
+        name = f'wwspec-main-{os.getpid()}'
+        # a crashed earlier run leaves its socket file behind
+        probe = QLocalServer()
+        self.assertTrue(probe.listen(name))
+        path = probe.fullServerName()
+        probe.close()
+        stale = socket.socket(socket.AF_UNIX)
+        stale.bind(path)
+        stale.close()
+        self.assertTrue(os.path.exists(path))
+        host = self.host(correction_popup=mock.Mock())
+        opened = self.stub(host, 'open_correction_popup')
+        with mock.patch.dict(os.environ, {'WHISPERWRITER_IPC_NAME': name}):
+            host.start_ipc_server()
+        self.assertTrue(host.ipc_server.isListening())
+
+        def send(payload):
+            client = QLocalSocket()
+            client.connectToServer(name)
+            self.assertTrue(client.waitForConnected(2000))
+            client.write(payload)
+            client.waitForBytesWritten(2000)
+            QTest.qWait(150)
+            client.abort()
+
+        try:
+            send(b'open\n')
+            opened.assert_called_once_with()
+            send(b'toggle\n')
+            host.correction_popup.toggle.assert_called_once_with()
+            send(b'nonsense\n')
+            self.assertEqual(opened.call_count, 1)
+            mode = os.stat(host.ipc_server.fullServerName()).st_mode & 0o777
+            self.assertEqual(mode & 0o077, 0, oct(mode))     # reachable by this user only
+        finally:
+            host.ipc_server.close()
+
+
+# --------------------------------------------------------------------------------------------
+# Correction popup helpers
+# --------------------------------------------------------------------------------------------
+
+class CorrectionHelpersSpec(Base):
+    def test_open_correction_popup_passes_the_target_window(self):
+        host = self.host(correction_popup=mock.Mock())
+        host.open_correction_popup('0x1')
+        host.correction_popup.open_popup.assert_called_once_with('0x1')
+        host.correction_popup.reset_mock()
+        host.open_correction_popup()
+        host.correction_popup.open_popup.assert_called_once_with(None)
+
+    def test_from_the_tray_the_last_dictation_target_is_used(self):
+        host = self.host(input_simulator=SimpleNamespace(target_window_id='0xABC'))
+        opened = self.stub(host, 'open_correction_popup')
+        host.open_correction_popup_from_tray()
+        opened.assert_called_once_with('0xABC')
+
+    def test_paste_correction_delegates_with_the_popups_submission_and_the_trailing_space_setting(self):
+        self.set('post_processing.add_trailing_space', False)
+        popup = mock.Mock(submission='SUB')
+        host = self.host(input_simulator='SIM', correction_popup=popup)
+        with mock.patch.object(main, 'paste_correction') as paste:
+            host.paste_correction('fixed text', 'TARGET')
+        paste.assert_called_once_with('SIM', 'fixed text', 'TARGET', 'SUB', False,
+                                      host.announce_paste)
+
+    def announce(self, kind, indicator=True):
+        host = self.host(tray_icon=mock.Mock(), rec_indicator=mock.Mock() if indicator else None)
+        host.announce_paste(kind, 'MESSAGE')
+        return host
+
+    def test_replaced_paste_is_green_with_arrows(self):
+        host = self.announce('replaced')
+        host.rec_indicator.show_notice.assert_called_once_with(
+            'MESSAGE', tokens.GREEN, icon='arrows-clockwise')
+
+    def test_every_other_kind_is_orange_with_a_copy_icon(self):
+        for kind in ('pasted', 'anything'):
+            host = self.announce(kind)
+            host.rec_indicator.show_notice.assert_called_once_with(
+                'MESSAGE', tokens.ORANGE, icon='copy')
+
+    def test_the_message_always_reaches_the_console_and_the_tray_tooltip(self):
+        for indicator in (True, False):
+            self.console.clear()
+            host = self.announce('replaced', indicator=indicator)
+            self.assertEqual(self.console, ['MESSAGE'])
+            host.tray_icon.setToolTip.assert_called_once_with('WhisperWriter — MESSAGE')
+
+
+# --------------------------------------------------------------------------------------------
+# Tray delegation
+# --------------------------------------------------------------------------------------------
+
+class TraySpec(Base):
+    def create(self, controller):
+        host = self.host(app='APP')
+        if controller != 'absent':
+            host.update_controller = controller
+        with mock.patch.object(main, 'Tray') as cls, \
+                mock.patch.object(main.app_paths, 'log_dir', return_value='/the/logs'):
+            host.create_tray_icon()
+        return host, cls
+
+    def test_the_tray_is_built_from_the_applications_actions(self):
+        host, cls = self.create(None)
+        cls.assert_called_once()
+        self.assertEqual(cls.call_args.args, ('APP',))
+        kw = cls.call_args.kwargs
+        self.assertEqual(kw['on_open_window'], host.show_window)
+        self.assertEqual(kw['on_correct'], host.open_correction_popup_from_tray)
+        self.assertEqual(kw['on_open_logs'], host.open_log_folder)
+        self.assertEqual(kw['on_exit'], host.exit_app)
+        self.assertEqual(kw['log_dir_text'], '/the/logs')
+        self.assertEqual(set(kw), {'on_open_window', 'on_correct', 'on_open_logs', 'on_exit',
+                                   'add_update_actions', 'log_dir_text'})
+
+    def test_the_attributes_other_code_reads_are_kept_and_the_tray_is_shown(self):
+        host, cls = self.create(None)
+        self.assertIs(host.tray, cls.return_value)
+        self.assertIs(host.tray_icon, cls.return_value.icon)
+        self.assertIs(host.tray_icons, cls.return_value.icons)
+        cls.return_value.show.assert_called_once_with()
+
+    def test_no_update_controller_means_no_update_actions(self):
+        for controller in (None, 'absent'):
+            host, cls = self.create(controller)
+            self.assertIsNone(cls.call_args.kwargs['add_update_actions'])
+
+    def test_an_update_controller_adds_its_actions_to_the_menu_with_the_application(self):
+        controller = mock.Mock()
+        host, cls = self.create(controller)
+        adder = cls.call_args.kwargs['add_update_actions']
+        adder('MENU')
+        controller.add_actions.assert_called_once_with('MENU', 'APP')
+
+    def test_status_updates_go_to_the_tray(self):
+        tray = mock.Mock()
+        host = self.host(tray=tray)
+        host.update_tray_status('recording')
+        tray.set_status.assert_called_once_with('recording')
+
+
+# --------------------------------------------------------------------------------------------
+# Shutdown and restart
+# --------------------------------------------------------------------------------------------
+
+class CleanupSpec(Base):
+    def make(self, **missing):
+        order = []
+        parts = {}
+        for name in ('ipc_server', 'win_hotkey', 'key_listener', 'resource_sampler', 'typist',
+                     'input_simulator', 'local_model'):
+            m = mock.MagicMock(name=name)
+            closer = {'ipc_server': 'close', 'win_hotkey': 'unregister', 'key_listener': 'stop',
+                      'resource_sampler': 'close', 'typist': 'close', 'input_simulator': 'cleanup',
+                      'local_model': 'close'}[name]
+            getattr(m, closer).side_effect = lambda n=name: order.append(n)
+            parts[name] = m
+        host = self.host(**{k: v for k, v in parts.items() if k not in missing})
+        return host, order, parts
+
+    def test_everything_is_released_in_this_order(self):
+        host, order, _ = self.make()
+        host.cleanup()
+        self.assertEqual(order, ['ipc_server', 'win_hotkey', 'key_listener', 'resource_sampler',
+                                 'typist', 'input_simulator', 'local_model'])
+
+    def test_optional_parts_may_be_absent_or_none(self):
+        host, order, _ = self.make(ipc_server=1, win_hotkey=1, resource_sampler=1, typist=1,
+                                   local_model=1)
+        host.cleanup()
+        self.assertEqual(order, ['key_listener', 'input_simulator'])
+        host, order, parts = self.make()
+        host.ipc_server = host.win_hotkey = host.resource_sampler = host.typist = None
+        host.local_model = None
+        host.cleanup()
+        self.assertEqual(order, ['key_listener', 'input_simulator'])
+
+    def test_an_engine_without_a_close_method_is_skipped(self):
+        host, order, _ = self.make()
+        host.local_model = object()
+        host.cleanup()
+        self.assertEqual(order[-1], 'input_simulator')
+
+    def test_the_listener_and_the_simulator_are_mandatory_attributes(self):
+        host, order, _ = self.make(key_listener=1)
+        with self.assertRaises(AttributeError):
+            host.cleanup()
+
+    def test_an_active_recording_thread_is_not_stopped_by_cleanup(self):
+        thread = mock.Mock()
+        host, order, _ = self.make()
+        host.result_thread = thread
+        host.cleanup()
+        self.assertEqual(thread.method_calls, [])
+
+
+class ExitAndRestartSpec(Base):
+    def test_exit_cleans_up_then_quits(self):
+        order = []
+        host = self.host()
+        host.cleanup = lambda: order.append('cleanup')
+        with mock.patch.object(main.QApplication, 'quit', lambda: order.append('quit')):
+            host.exit_app()
+        self.assertEqual(order, ['cleanup', 'quit'])
+
+    def restart(self, frozen):
+        order = []
+        host = self.host()
+        host.cleanup = lambda: order.append('cleanup')
+        with mock.patch.object(main.QApplication, 'quit', lambda: order.append('quit')), \
+                mock.patch.object(main.QProcess, 'startDetached',
+                                  lambda exe, args: order.append(('start', exe, args))), \
+                mock.patch.object(sys, 'argv', ['/app/src/main.py', '--flag']), \
+                mock.patch.object(sys, 'executable', '/usr/bin/python-x'), \
+                mock.patch.object(sys, 'frozen', frozen, create=True):
+            host.restart_app()
+        return order
+
+    def test_restart_cleans_up_quits_then_starts_the_next_process(self):
+        order = self.restart(frozen=False)
+        self.assertEqual(order, ['cleanup', 'quit',
+                                 ('start', '/usr/bin/python-x', ['/app/src/main.py', '--flag'])])
+
+    def test_a_frozen_executable_is_started_without_its_own_path_as_a_script(self):
+        order = self.restart(frozen=True)
+        self.assertEqual(order[-1], ('start', '/usr/bin/python-x', ['--flag']))
+
+    def test_run_enters_the_event_loop_and_exits_with_its_code(self):
+        app = mock.Mock()
+        app.exec.return_value = 5
+        host = self.host(app=app)
+        with self.assertRaises(SystemExit) as caught:
+            host.run()
+        self.assertEqual(caught.exception.code, 5)
+        app.exec.assert_called_once_with()
+
+
+# --------------------------------------------------------------------------------------------
+# Activation key handling
+# --------------------------------------------------------------------------------------------
+
+class ActivationSpec(Base):
+    def make(self, mode='press_to_toggle', thread=None, model='MODEL', **attrs):
+        self.set('recording_options.recording_mode', mode)
+        host = self.host(_last_activation=float('-inf'), local_model=model, result_thread=thread,
+                         input_simulator=mock.Mock(), **attrs)
+        self.notify = self.stub(host, 'notify')
+        self.start = self.stub(host, 'start_result_thread')
+        return host
+
+    def running_thread(self):
+        thread = mock.Mock()
+        thread.isRunning.return_value = True
+        return thread
+
+    # -- grace window -----------------------------------------------------------------------
+    def test_the_first_activation_starts_a_recording(self):
+        host = self.make()
+        host.on_activation()
+        self.start.assert_called_once_with()
+
+    def test_a_repeat_inside_the_grace_window_is_ignored_and_logged(self):
+        host = self.make()
+        host.on_activation()
+        self.now += main.ACTIVATION_GRACE_S / 2
+        host.on_activation()
+        self.start.assert_called_once_with()
+        self.assertEqual(len(self.console), 1)
+
+    def test_after_the_grace_window_it_counts_again(self):
+        host = self.make()
+        host.on_activation()
+        self.now += main.ACTIVATION_GRACE_S + 0.01
+        host.on_activation()
+        self.assertEqual(self.start.call_count, 2)
+
+    def test_a_press_exactly_one_grace_period_later_counts(self):
+        host = self.make()
+        host.on_activation()
+        self.now += main.ACTIVATION_GRACE_S          # exactly the grace: no longer "inside"
+        host.on_activation()
+        self.assertEqual(self.start.call_count, 2)
+
+    def test_an_ignored_bounce_does_not_extend_the_window(self):
+        host = self.make()
+        host.on_activation()
+        self.now += 0.4
+        host.on_activation()                          # ignored, at t+0.4
+        self.now += 0.2                               # t+0.6: past the grace of the ACCEPTED one
+        host.on_activation()
+        self.assertEqual(self.start.call_count, 2)
+
+    def test_the_accepted_time_is_stored(self):
+        host = self.make()
+        self.now = 321.0
+        host.on_activation()
+        self.assertEqual(host._last_activation, 321.0)
+
+    # -- refusals ---------------------------------------------------------------------------
+    def test_during_an_engine_rebuild_a_notice_replaces_the_recording(self):
+        host = self.make(_backend_reloading=True)
+        host.on_activation()
+        self.start.assert_not_called()
+        self.notify.assert_called_once_with(
+            TITLE, 'The transcription engine is reloading; try again in a moment.')
+        host.input_simulator.remember_target_window.assert_not_called()
+
+    def test_the_rebuild_notice_still_starts_the_grace_window(self):
+        host = self.make(_backend_reloading=True)
+        host.on_activation()
+        self.assertEqual(host._last_activation, self.now)
+
+    def test_a_running_recording_is_not_stopped_while_an_engine_is_rebuilding(self):
+        thread = self.running_thread()
+        host = self.make(thread=thread, _backend_reloading=True)
+        host.on_activation()
+        thread.stop_recording.assert_not_called()
+
+    def test_no_engine_and_no_model_file_gives_the_download_notice(self):
+        host = self.make(model=None)
+        with mock.patch.object(main.models, 'model_missing', return_value=True) as missing, \
+                mock.patch.object(main.models, 'no_model_notice', return_value='GET A MODEL'):
+            host.on_activation()
+        missing.assert_called_once_with(self.cm.config['model_options'])
+        self.notify.assert_called_once_with(TITLE, 'GET A MODEL')
+        self.start.assert_not_called()
+
+    def test_no_engine_but_a_model_that_is_not_missing_still_records(self):
+        host = self.make(model=None)
+        with mock.patch.object(main.models, 'model_missing', return_value=False):
+            host.on_activation()
+        self.start.assert_called_once_with()
+
+    def test_with_an_engine_the_model_file_is_not_even_checked(self):
+        host = self.make(model='MODEL')
+        with mock.patch.object(main.models, 'model_missing') as missing:
+            host.on_activation()
+        missing.assert_not_called()
+
+    def test_api_mode_has_no_engine_and_records(self):
+        self.set('model_options.use_api', True)
+        host = self.make(model=None)
+        host.on_activation()
+        self.start.assert_called_once_with()
+
+    # -- a recording is running -------------------------------------------------------------
+    def test_press_to_toggle_stops_the_running_recording(self):
+        thread = self.running_thread()
+        host = self.make('press_to_toggle', thread=thread)
+        host.on_activation()
+        thread.stop_recording.assert_called_once_with()
+        self.start.assert_not_called()
+
+    def test_continuous_asks_the_session_to_finish_instead_of_cancelling_it(self):
+        thread = self.running_thread()
+        host = self.make('continuous', thread=thread)
+        host.on_activation()
+        thread.stop_recording.assert_called_once_with()
+        thread.stop.assert_not_called()
+        self.start.assert_not_called()
+
+    def test_hold_and_vad_modes_ignore_a_press_while_recording(self):
+        for mode in ('hold_to_record', 'voice_activity_detection'):
+            thread = self.running_thread()
+            host = self.make(mode, thread=thread)
+            host.on_activation()
+            self.assertEqual(thread.method_calls, [call for call in thread.method_calls
+                                                   if call[0] == 'isRunning'], mode)
+            self.start.assert_not_called()
+
+    def test_a_finished_thread_does_not_block_a_new_recording(self):
+        thread = mock.Mock()
+        thread.isRunning.return_value = False
+        host = self.make(thread=thread)
+        host.on_activation()
+        self.start.assert_called_once_with()
+        thread.stop_recording.assert_not_called()
+
+    # -- starting ---------------------------------------------------------------------------
+    def test_the_paste_target_is_remembered_before_the_recording_starts(self):
+        host = self.make()
+        order = []
+        host.input_simulator.remember_target_window.side_effect = lambda: order.append('remember')
+        self.start.side_effect = lambda: order.append('start')
+        host.on_activation()
+        self.assertEqual(order, ['remember', 'start'])
+
+    def test_without_an_input_simulator_it_still_starts(self):
+        host = self.make()
+        host.input_simulator = None
+        host.on_activation()
+        self.start.assert_called_once_with()
+
+
+class DeactivationSpec(Base):
+    def make(self, mode, running):
+        self.set('recording_options.recording_mode', mode)
+        thread = mock.Mock()
+        thread.isRunning.return_value = running
+        return self.host(result_thread=thread), thread
+
+    def test_hold_to_record_stops_a_running_recording_on_release(self):
+        host, thread = self.make('hold_to_record', True)
+        host.on_deactivation()
+        thread.stop_recording.assert_called_once_with()
+
+    def test_nothing_to_stop(self):
+        host, thread = self.make('hold_to_record', False)
+        host.on_deactivation()
+        thread.stop_recording.assert_not_called()
+        host = self.host(result_thread=None)
+        host.on_deactivation()                           # no thread yet: nothing happens
+
+    def test_other_modes_ignore_the_release(self):
+        for mode in ('press_to_toggle', 'continuous', 'voice_activity_detection'):
+            host, thread = self.make(mode, True)
+            host.on_deactivation()
+            thread.stop_recording.assert_not_called()
+
+
+# --------------------------------------------------------------------------------------------
+# Starting and stopping the recording thread
+# --------------------------------------------------------------------------------------------
+
+class FakeThread:
+    instances = []
+
+    def __init__(self, model=None):
+        self.model = model
+        self.calls = []
+        self.running = False
+        self.statusSignal = mock_signal()
+        self.resultSignal = mock_signal()
+        self.levelSignal = mock_signal()
+        self.finished = mock_signal()
+        FakeThread.instances.append(self)
+
+    def start(self):
+        self.calls.append('start')
+        self.running = True
+
+    def isRunning(self):
+        return self.running
+
+    def stop_recording(self):
+        self.calls.append('stop_recording')
+
+    def stop(self):
+        self.calls.append('stop')
+
+
+class RecordingThreadSpec(Base):
+    def setUp(self):
+        super().setUp()
+        FakeThread.instances = []
+        self.one_take = type('FakeResultThread', (FakeThread,), {})
+        self.session = type('FakeContinuousRecorder', (FakeThread,), {})
+        for p in (mock.patch.object(main, 'ResultThread', self.one_take),
+                  mock.patch.object(main, 'ContinuousRecorder', self.session)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def make(self, mode='press_to_toggle', indicator=None, thread=None, model='MODEL'):
+        self.set('recording_options.recording_mode', mode)
+        host = self.host(result_thread=thread, local_model=model, rec_indicator=indicator)
+        self.tray_slot, self.note_slot, self.complete_slot, self.reload_slot = self.stub(
+            host, 'update_tray_status', 'note_status', 'on_transcription_complete',
+            'reload_backend_if_pending')
+        return host
+
+    def test_continuous_mode_uses_the_session_recorder_everything_else_the_one_take_thread(self):
+        host = self.make('continuous')
+        host.start_result_thread()
+        self.assertIsInstance(host.result_thread, self.session)
+        for mode in ('voice_activity_detection', 'press_to_toggle', 'hold_to_record'):
+            host = self.make(mode)
+            host.start_result_thread()
+            self.assertIsInstance(host.result_thread, self.one_take, mode)
+
+    def test_the_thread_gets_the_current_engine_and_is_started(self):
+        host = self.make(model='THE-ENGINE')
+        host.start_result_thread()
+        self.assertEqual(host.result_thread.model, 'THE-ENGINE')
+        self.assertEqual(host.result_thread.calls, ['start'])
+
+    def test_a_running_thread_is_never_replaced(self):
+        existing = FakeThread()
+        existing.running = True
+        host = self.make(thread=existing)
+        host.start_result_thread()
+        self.assertIs(host.result_thread, existing)
+        self.assertEqual(FakeThread.instances, [existing])
+
+    def test_a_finished_thread_is_replaced(self):
+        existing = FakeThread()
+        host = self.make(thread=existing)
+        host.start_result_thread()
+        self.assertIsNot(host.result_thread, existing)
+
+    def test_signals_without_an_indicator(self):
+        host = self.make()
+        host.start_result_thread()
+        t = host.result_thread
+        self.assertEqual([c.args[0] for c in t.statusSignal.connect.call_args_list],
+                         [host.update_tray_status, host.note_status])
+        t.resultSignal.connect.assert_called_once_with(host.on_transcription_complete)
+        t.finished.connect.assert_called_once_with(host.reload_backend_if_pending)
+        t.levelSignal.connect.assert_not_called()
+
+    def test_signals_with_an_indicator(self):
+        indicator = mock.Mock()
+        host = self.make(indicator=indicator)
+        host.start_result_thread()
+        t = host.result_thread
+        self.assertEqual([c.args[0] for c in t.statusSignal.connect.call_args_list],
+                         [host.update_tray_status, host.note_status, indicator.updateStatus])
+        t.levelSignal.connect.assert_called_once_with(indicator.push_level)
+
+    def test_everything_is_connected_before_the_thread_starts(self):
+        host = self.make(indicator=mock.Mock())
+        order = []
+        original_start = FakeThread.start
+        with mock.patch.object(FakeThread, 'start',
+                               lambda self: order.append(('start', len(self.statusSignal.connect.call_args_list),
+                                                          len(self.resultSignal.connect.call_args_list)))
+                               or original_start(self)):
+            host.start_result_thread()
+        self.assertEqual(order, [('start', 3, 1)])
+
+    def test_stop_result_thread_stops_only_a_running_thread(self):
+        running = FakeThread()
+        running.running = True
+        host = self.host(result_thread=running)
+        host.stop_result_thread()
+        self.assertEqual(running.calls, ['stop'])
+        idle = FakeThread()
+        host = self.host(result_thread=idle)
+        host.stop_result_thread()
+        self.assertEqual(idle.calls, [])
+        self.host(result_thread=None).stop_result_thread()
+
+
+# --------------------------------------------------------------------------------------------
+# A result arrives
+# --------------------------------------------------------------------------------------------
+
+class TranscriptionCompleteSpec(Base):
+    def make(self, mode='press_to_toggle', chime=False, **attrs):
+        self.set('recording_options.recording_mode', mode)
+        self.set('misc.noise_on_completion', chime)
+        parts = dict(typist=mock.Mock(), input_simulator=mock.Mock(),
+                     correction_popup=mock.Mock(), key_listener=mock.Mock(), chime=mock.Mock())
+        parts.update(attrs)
+        return self.host(**parts)
+
+    def test_the_text_is_typed_by_the_worker_not_on_the_calling_thread(self):
+        host = self.make()
+        host.on_transcription_complete('hello')
+        host.typist.submit.assert_called_once_with(host.input_simulator.typewrite, 'hello')
+        host.input_simulator.typewrite.assert_not_called()
+
+    def test_the_real_worker_types_results_in_arrival_order(self):
+        from typing_worker import OrderedWorker
+        typed = []
+        worker = OrderedWorker('spec-typing')
+        self.addCleanup(worker.close)
+        host = self.make(typist=worker)
+        host.input_simulator.typewrite.side_effect = typed.append
+        for text in ('a', 'b', 'c'):
+            host.on_transcription_complete(text)
+        self.assertTrue(worker.drain(5))
+        self.assertEqual(typed, ['a', 'b', 'c'])
+
+    def test_an_empty_result_is_still_submitted(self):
+        # [QUIRK] the thread also emits '' after an error; it is typed (nothing) and the chime
+        # still plays.
+        host = self.make(chime=True)
+        host.on_transcription_complete('')
+        host.typist.submit.assert_called_once_with(host.input_simulator.typewrite, '')
+        host.chime.play.assert_called_once_with()
+
+    def test_the_steps_run_in_this_order(self):
+        host = self.make('press_to_toggle', chime=True)
+        order = []
+        host.typist.submit.side_effect = lambda *a: order.append('type')
+        host.correction_popup.refresh.side_effect = lambda: order.append('refresh')
+        host.chime.play.side_effect = lambda: order.append('chime')
+        host.key_listener.start.side_effect = lambda: order.append('listen')
+        host.on_transcription_complete('x')
+        self.assertEqual(order, ['type', 'refresh', 'chime', 'listen'])
+
+    def test_the_popup_is_refreshed(self):
+        host = self.make()
+        host.on_transcription_complete('x')
+        host.correction_popup.refresh.assert_called_once_with()
+
+    def test_the_chime_plays_only_when_the_setting_is_on_and_never_blocks(self):
+        host = self.make(chime=False)
+        host.on_transcription_complete('x')
+        host.chime.play.assert_not_called()
+        host = self.make(chime=True)
+        host.on_transcription_complete('x')
+        host.chime.play.assert_called_once_with()
+
+    def test_outside_continuous_mode_the_key_listener_is_started_again(self):
+        for mode in ('press_to_toggle', 'hold_to_record', 'voice_activity_detection'):
+            host = self.make(mode)
+            host.on_transcription_complete('x')
+            host.key_listener.start.assert_called_once_with()
+
+    def test_continuous_mode_does_not_restart_the_listener(self):
+        host = self.make('continuous')
+        host.on_transcription_complete('x')
+        host.key_listener.start.assert_not_called()
+
+    def test_transcription_time_runs_from_the_transcribing_status_to_the_text(self):
+        host = self.make()
+        self.now = 100.0
+        host.note_status('transcribing')
+        self.now = 101.84
+        host.on_transcription_complete('x')
+        self.assertAlmostEqual(host.last_transcription_s, 1.84)
+        self.assertIsNone(host._transcribing_since)
+
+    def test_a_result_without_a_transcribing_status_keeps_the_old_figure(self):
+        host = self.make(_transcribing_since=None, last_transcription_s=3.0)
+        host.on_transcription_complete('x')
+        self.assertEqual(host.last_transcription_s, 3.0)
+
+    def test_a_host_without_the_stopwatch_attribute_is_fine(self):
+        host = self.make()
+        host.on_transcription_complete('x')
+        self.assertFalse(hasattr(host, 'last_transcription_s'))
+        self.assertIsNone(host._transcribing_since)
+
+
+# --------------------------------------------------------------------------------------------
+# The `if __name__ == '__main__'` block
+# --------------------------------------------------------------------------------------------
+
+class EntryPointSpec(Base):
+    def run_block(self, argv, frozen_paths=None, selftest_code=None, update_code=None):
+        with open(MAIN_PATH, encoding='utf-8') as f:
+            tree = ast.parse(f.read())
+        guards = [n for n in tree.body if isinstance(n, ast.If)
+                  and isinstance(n.test, ast.Compare)
+                  and isinstance(n.test.left, ast.Name) and n.test.left.id == '__name__'
+                  and isinstance(n.test.comparators[0], ast.Constant)
+                  and n.test.comparators[0].value == '__main__']
+        self.assertEqual(len(guards), 1)
+        code = compile(ast.Module(body=guards[0].body, type_ignores=[]), 'main_block', 'exec')
+        self.fake_cls = mock.Mock(name='WhisperWriterApp')
+        namespace = dict(vars(main), WhisperWriterApp=self.fake_cls)
+        import selftest
+        import updater
+        order = self.order = []
+        patches = [
+            mock.patch.object(sys, 'argv', argv),
+            mock.patch.object(main.app_paths, 'prepare_frozen_environment',
+                              lambda: order.append('prepare') or frozen_paths),
+            mock.patch.object(selftest, 'main',
+                              lambda args: order.append(('selftest', args)) or selftest_code),
+            mock.patch.object(updater, 'cli_main',
+                              lambda args: order.append(('update-check', args)) or update_code),
+        ]
+        with contextlib.ExitStack() as stack:
+            for p in patches:
+                stack.enter_context(p)
+            exec(code, namespace)
+
+    def test_a_normal_start_builds_the_application_and_runs_it(self):
+        self.run_block(['main.py'])
+        self.fake_cls.assert_called_once_with(config_seeded=False)
+        self.fake_cls.return_value.run.assert_called_once_with()
+        self.assertEqual(self.order, ['prepare'])
+
+    def test_a_seeded_frozen_config_opens_the_window(self):
+        self.run_block(['main.py'], frozen_paths={'seeded': True})
+        self.fake_cls.assert_called_once_with(config_seeded=True)
+
+    def test_a_frozen_environment_that_seeded_nothing_does_not(self):
+        for paths in ({'seeded': False}, {}, None):
+            self.run_block(['main.py'], frozen_paths=paths)
+            self.fake_cls.assert_called_once_with(config_seeded=False)
+
+    def test_selftest_runs_headless_with_the_remaining_arguments_and_exits_with_its_code(self):
+        with self.assertRaises(SystemExit) as caught:
+            self.run_block(['main.py', '--selftest', '--json'], selftest_code=3)
+        self.assertEqual(caught.exception.code, 3)
+        self.assertEqual(self.order, ['prepare', ('selftest', ['--selftest', '--json'])])
+        self.fake_cls.assert_not_called()
+
+    def test_update_check_dry_run_exits_with_the_updaters_code(self):
+        with self.assertRaises(SystemExit) as caught:
+            self.run_block(['main.py', '--update-check'], update_code=4)
+        self.assertEqual(caught.exception.code, 4)
+        self.assertEqual(self.order, ['prepare', ('update-check', ['--update-check'])])
+        self.fake_cls.assert_not_called()
+
+    def test_selftest_wins_when_both_flags_are_given(self):
+        with self.assertRaises(SystemExit):
+            self.run_block(['main.py', '--update-check', '--selftest'], selftest_code=0)
+        self.assertEqual([o for o in self.order if o != 'prepare'][0][0], 'selftest')
+
+    def test_the_flags_are_found_anywhere_in_the_argument_list(self):
+        with self.assertRaises(SystemExit):
+            self.run_block(['main.py', 'config.yaml', '--selftest'], selftest_code=0)
+
+
+# --------------------------------------------------------------------------------------------
+# run.py
+# --------------------------------------------------------------------------------------------
+
+class LauncherSpec(unittest.TestCase):
+    def launch(self, returncode=0):
+        import dotenv
+        import subprocess
+        order = []
+        out = io.StringIO()
+
+        def fake_dotenv():
+            order.append(('dotenv', out.getvalue()))
+
+        def fake_run(*args, **kwargs):
+            order.append(('run', args, kwargs))
+            return SimpleNamespace(returncode=returncode)
+
+        with open(RUN_PATH, encoding='utf-8') as f:
+            code = compile(f.read(), 'run.py', 'exec')
+        with mock.patch.object(dotenv, 'load_dotenv', fake_dotenv), \
+                mock.patch.object(subprocess, 'run', fake_run), \
+                mock.patch('sys.stdout', out):
+            exec(code, {'__name__': '__main__'})
+        return order, out.getvalue()
+
+    def test_banner_then_environment_file_then_the_app_in_a_child_process(self):
+        order, out = self.launch()
+        self.assertEqual([o[0] for o in order], ['dotenv', 'run'])
+        self.assertIn('WhisperWriter', order[0][1])        # the banner was printed before .env loading
+        self.assertEqual(out.count('\n'), 1)
+
+    def test_the_child_is_this_interpreter_running_src_main_py_relative_to_the_cwd(self):
+        order, _ = self.launch()
+        _, args, kwargs = order[1]
+        self.assertEqual(args, ([sys.executable, os.path.join('src', 'main.py')],))
+        self.assertEqual(kwargs, {})
+
+    def test_the_childs_exit_code_is_not_propagated(self):
+        # [QUIRK] the launcher returns normally whatever the application's exit status.
+        self.launch(returncode=7)
+
+    def test_the_launcher_has_no_main_guard_it_runs_on_import(self):
+        with open(RUN_PATH, encoding='utf-8') as f:
+            tree = ast.parse(f.read())
+        self.assertFalse([n for n in tree.body if isinstance(n, ast.If)])
+
+
+if __name__ == '__main__':
+    unittest.main()
