@@ -30,7 +30,7 @@ UPSTREAM_DERIVED = (
 # Ours, but deliberately untagged: they re-implement upstream ConfigManager's merge helpers
 # (deep_update / extract_value) line for line, or are PyInstaller-generated boilerplate.
 BORDERLINE_UNTAGGED = (
-    'tools/export_ios_settings.py', 'tests/test_windows_default_config.py',
+    'tests/test_windows_default_config.py',
     'packaging/windows/whisperwriter.spec',
 )
 
@@ -96,6 +96,7 @@ class Headers(unittest.TestCase):
                     'src/tray.py',
                     # rc.8: rewritten clean-room from the behavioural specifications
                     'run.py', 'src/main.py', 'requirements.txt',
+                    'tools/export_ios_settings.py',
                     # rc.5 item 19: rewritten clean-room from the app and the release notes
                     'README.md', 'README.en.md', 'CHANGELOG.md'):
             with open(os.path.join(REPO, rel), encoding='utf-8') as f:
