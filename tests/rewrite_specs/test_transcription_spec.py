@@ -166,6 +166,9 @@ class Base(unittest.TestCase):
             self.addCleanup(p.stop)
         tr._simplified_form.cache_clear()
         self.addCleanup(tr._simplified_form.cache_clear)
+        # Each test swaps in its own fake opencc module, so no built converter may carry over.
+        tr._clear_opencc_converters()
+        self.addCleanup(tr._clear_opencc_converters)
 
     def use_fake_opencc_package(self, calls=None, broken=False):
         """No opencc binary on PATH; the fake Python package answers."""

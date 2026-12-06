@@ -55,7 +55,7 @@ from i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
 from input_simulation import InputSimulator  # noqa: E402
 from key_listener import KeyListener  # noqa: E402
 from result_thread import ContinuousRecorder, ResultThread  # noqa: E402
-from transcription import create_local_model  # noqa: E402
+from transcription import create_local_model, opencc_uses_package, warm_opencc  # noqa: E402
 from tray import (CORRECT_LABEL, EXIT_LABEL, OPEN_LOGS_LABEL, SETTINGS_LABEL,  # noqa: E402, F401
                   TRAY_STATES, Tray, tray_tooltip)
 from typing_worker import OrderedWorker  # noqa: E402
@@ -123,6 +123,19 @@ def _recording_mode():
 
 def _thread_running(thread):
     return bool(thread) and thread.isRunning()
+
+
+def _warm_opencc_in_background():
+    """Build the OpenCC converter for the current settings on a daemon thread.
+
+    Only when a config is set and the Python package does the conversion (frozen builds, or no
+    `opencc` executable on PATH); the command line tool has nothing to build. A build holds the
+    GIL for about 90 ms, so it runs on its own thread, never on the GUI thread.
+    """
+    config = ConfigManager.get_config_value('post_processing', 'opencc_config')
+    if not config or config == 'off' or not opencc_uses_package():
+        return
+    threading.Thread(target=warm_opencc, args=(config,), name='opencc-warm', daemon=True).start()
 
 
 def _backend_reports_activity(listener):
@@ -256,6 +269,8 @@ class WhisperWriterApp(QObject):
             self.local_model = None
         else:
             self.local_model = create_local_model()
+        # API transcriptions are converted by OpenCC too, so this warm-up runs in both modes.
+        _warm_opencc_in_background()
         # An activation needs the engine, so the listener starts only now.
         self.key_listener.start()
 
@@ -340,6 +355,7 @@ class WhisperWriterApp(QObject):
         close = getattr(old, 'close', None)
         if callable(close):
             close()
+        _warm_opencc_in_background()
         if ConfigManager.get_config_value('model_options', 'use_api'):
             return None
         return create_local_model()

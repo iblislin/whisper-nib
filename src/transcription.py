@@ -24,6 +24,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from collections import namedtuple
 from datetime import datetime
@@ -164,15 +165,64 @@ def cjk_latin_spacing(text):
 # OpenCC script conversion
 # ---------------------------------------------------------------------------------------------
 
+# One opencc.OpenCC per config name (rc.8 item 2). Building one loads its dictionaries inside
+# C++ while holding the GIL (about 90 ms cold, 6 ms warm for s2tw), which freezes any thread
+# that needs the GIL meanwhile, the GUI animation included. So each converter is built once,
+# under this lock, and reused. A failed build raises and is not stored, so the next call retries.
+_OPENCC_CONVERTERS = {}
+_OPENCC_LOCK = threading.Lock()
+
+
+def _opencc_converter(opencc_config):
+    """The shared converter for opencc_config, built on first use. Raises if it cannot be built."""
+    with _OPENCC_LOCK:
+        converter = _OPENCC_CONVERTERS.get(opencc_config)
+        if converter is None:
+            import opencc
+            converter = opencc.OpenCC(opencc_config)
+            _OPENCC_CONVERTERS[opencc_config] = converter
+        return converter
+
+
+def _clear_opencc_converters():
+    """Forget every built converter so the next conversion builds again (the tests use this)."""
+    with _OPENCC_LOCK:
+        _OPENCC_CONVERTERS.clear()
+
+
 def _convert_with_opencc_package(text, opencc_config):
     """Convert through the PyPI opencc package; on any failure log and return text."""
     try:
-        import opencc
-        return opencc.OpenCC(opencc_config).convert(text)
+        return _opencc_converter(opencc_config).convert(text)
     except Exception as error:   # missing package, unknown config, broken dictionaries
         _say(f"opencc_config is '{opencc_config}' but neither the opencc binary nor the opencc "
              f'Python package is usable ({error}); leaving the transcription unconverted.')
         return text
+
+
+def opencc_uses_package():
+    """True when OpenCC conversions go through the Python package, not the command line.
+
+    That is the case in frozen builds and on machines without an `opencc` executable on PATH.
+    """
+    return bool(getattr(sys, 'frozen', False) or not shutil.which('opencc'))
+
+
+def warm_opencc(opencc_config):
+    """Build the converters the current settings need, so the first transcription finds them.
+
+    Builds opencc_config, and t2s too when opencc_keep is set (the kept-word check converts
+    with it). Meant for a background thread at engine load. Never raises: a converter that
+    cannot be built is left to the first real conversion, which logs the failure as before.
+    """
+    try:
+        if not opencc_config or opencc_config == 'off':
+            return
+        _opencc_converter(opencc_config)
+        if ConfigManager.get_config_value('post_processing', 'opencc_keep'):
+            _opencc_converter('t2s')
+    except Exception:   # warm-up is an optimisation; the conversion reports any failure
+        pass
 
 
 def convert_with_opencc(text, opencc_config):
@@ -183,7 +233,7 @@ def convert_with_opencc(text, opencc_config):
     code page cannot carry Chinese).
     (spec quirk, kept) The command line result is stripped, the package result is not.
     """
-    if getattr(sys, 'frozen', False) or not shutil.which('opencc'):
+    if opencc_uses_package():
         return _convert_with_opencc_package(text, opencc_config)
     try:
         completed = subprocess.run(
