@@ -18,7 +18,7 @@ import time
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QPainter
 from PySide6.QtWidgets import (
-    QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
+    QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea,
     QVBoxLayout, QWidget,
 )
 
@@ -137,13 +137,11 @@ class AboutPage(QWidget):
         layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
 
         layout.addWidget(_label(app_info.TITLE, 'field-label'))
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
-        for row, (name, value) in enumerate(self.facts):
-            grid.addWidget(_label(name, 'count'), row, 0, Qt.AlignTop)
-            grid.addWidget(_label(str(value), selectable=True), row, 1)
-        grid.setColumnStretch(1, 1)
-        layout.addLayout(grid)
+        # #9: facts are a `ui compact celled striped selectable table` (ui-design.md), the same
+        # semantic_qt.Table as the updates tab, the status and the diagnostics pages
+        self.table = Table([tr(NAME_HEADER), tr(VALUE_HEADER)], stretch=(2, 7))
+        self.table.set_rows([(name, str(value)) for name, value in self.facts])
+        layout.addWidget(self.table)
 
         buttons = QHBoxLayout()
         copy = QPushButton(translate('app_window', 'Copy version info'))

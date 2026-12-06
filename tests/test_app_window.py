@@ -251,6 +251,34 @@ class Sections(unittest.TestCase):
         copied = QApplication.clipboard().text()
         self.assertTrue(copied.startswith('WhisperWriter zh-TW\n版本：'), copied[:40])
 
+    def test_the_about_facts_are_a_ui_table(self):
+        # #9 (ui-design.md: tabular data is a `ui table`, never label lines): the same
+        # semantic_qt.Table as the diagnostics and status pages, one row per fact
+        from semantic_qt import Table
+        about = self.w.about_page
+        tables = about.findChildren(Table)
+        self.assertEqual(len(tables), 1)
+        table = tables[0]
+        self.assertEqual(table.column_count(), 2)
+        self.assertEqual(table.row_count(), len(about.facts))
+        self.assertGreater(table.row_count(), 5)        # control: the facts really are there
+        for row, (name, value) in enumerate(about.facts):
+            self.assertEqual(table.cell(row, 0).toolTip(), str(name))
+            self.assertEqual(table.cell(row, 1).toolTip(), str(value))
+        # none of the facts is left as a bare label outside the table
+        outside = [label for label in about.findChildren(QLabel)
+                   if label.text() in {str(v) for _n, v in about.facts if len(str(v)) > 3}
+                   and not table.isAncestorOf(label)]
+        self.assertEqual([label.text() for label in outside], [])
+
+    def test_the_updates_tab_version_block_is_a_ui_table(self):
+        from semantic_qt import Table
+        block = self.w.updates_block
+        self.assertIsInstance(block.table, Table)
+        self.assertEqual(block.table.column_count(), 2)
+        self.assertGreater(block.table.row_count(), 0)
+        self.assertEqual(len(block.findChildren(Table)), 1)
+
     def test_the_check_button_jumps_to_the_updates_tab(self):
         # rc.5 item 11: the check itself happens on the Updates tab (tests/test_updates_tab.py)
         button = self.w.about_page.findChild(QPushButton, 'about_check_updates_button')
