@@ -16,6 +16,7 @@ from .form import Field, FocusFade, PromptLabel, has_error_state, popup_text, se
 from .header import DividingHeader
 from .inputs import DecimalInput, Dropdown, NumberInput, TextArea
 from .labeled_input import LabeledInput, number_with_unit
+from .loader import Loader, LoaderRing
 from .list_editor import Column, ListEditor, TEXT, TOGGLE
 from .loading import LoadingSpinner, is_loading, set_loading
 from .message import Message
@@ -30,7 +31,7 @@ from .vertical_tabs import VerticalTabs
 
 __all__ = [
     'ButtonGroup', 'Buttons', 'Chip', 'ChipEditor', 'Column', 'DecimalInput', 'Dimmer', 'DividingHeader', 'Dropdown', 'Field', 'FocusFade',
-    'LabeledInput', 'ListEditor', 'LoadingSpinner', 'Message', 'Modal', 'base_font', 'number_with_unit', 'pin_base_font',
+    'LabeledInput', 'ListEditor', 'Loader', 'LoaderRing', 'LoadingSpinner', 'Message', 'Modal', 'base_font', 'number_with_unit', 'pin_base_font',
     'NumberInput', 'PathField', 'Progress', 'PromptLabel', 'ScrollbarFade', 'TEXT', 'TOGGLE', 'TextArea', 'ThemeHelpers',
     'Table', 'Toggle', 'VerticalTabs', 'build_stylesheet', 'has_error_state', 'install_theme_helpers', 'paint_toggle',
     'is_loading', 'popup_text', 'remove_theme_helpers', 'set_error_state', 'set_loading', 'theme_helpers',

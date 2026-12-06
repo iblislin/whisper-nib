@@ -64,6 +64,7 @@ from input_simulation import InputSimulator
 from utils import ConfigManager
 import app_paths
 import i18n
+import load_times
 import models
 from i18n import QT_TRANSLATE_NOOP, translate
 
@@ -135,6 +136,8 @@ class WhisperWriterApp(QObject):
         # The attribute keeps its old name: the hotkey and key-capture wiring use it.
         self.settings_window = AppWindow()
         self.connect_window()
+        # how long each model took to load last time: the reload overlay's 「上次約 N 秒」
+        self.load_times = load_times.LoadTimes(app_paths.load_times_path())
         self.initialize_components()
 
         if first_run:
@@ -265,7 +268,11 @@ class WhisperWriterApp(QObject):
         self._backend_reload_pending = False
         self._backend_reloading = True
         old, self.local_model = self.local_model, None
-        self._show_reloading(True)
+        # The overlay (rc.5 item 23) says how long this model took last time, when known.
+        self._reload_key = load_times.model_key(ConfigManager.get_config_section('model_options'))
+        self._reload_started = getattr(self, '_clock', time.monotonic)()
+        store = getattr(self, 'load_times', None)
+        self._show_reloading(True, store.get(self._reload_key) if store is not None else None)
         self._run_off_gui(lambda: self._build_engine(old), self._engine_rebuilt)
 
     def _build_engine(self, old):
@@ -282,6 +289,10 @@ class WhisperWriterApp(QObject):
         """The GUI thread's part, once the worker is done."""
         self._backend_reloading = False
         self._show_reloading(False)
+        started, store = getattr(self, '_reload_started', None), getattr(self, 'load_times', None)
+        if error is None and model is not None and started is not None and store is not None:
+            store.record(getattr(self, '_reload_key', None),
+                         getattr(self, '_clock', time.monotonic)() - started)
         if error is not None:
             self.notify(TRAY_HINT_TITLE, translate('main', ENGINE_FAILED).format(error=error))
         else:
@@ -290,10 +301,10 @@ class WhisperWriterApp(QObject):
             self.notify(TRAY_HINT_TITLE, tr(ENGINE_RELOADED))
         self.reload_backend_if_pending()
 
-    def _show_reloading(self, reloading):
+    def _show_reloading(self, reloading, last_seconds=None):
         window = getattr(self, 'settings_window', None)
         if window is not None:
-            window.set_reloading(reloading)
+            window.set_reloading(reloading, last_seconds)
 
     def _run_off_gui(self, work, done):
         """Run work() on a worker thread; then done(result, error) on the GUI thread (a

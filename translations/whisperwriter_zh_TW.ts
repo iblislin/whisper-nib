@@ -118,6 +118,18 @@ The third-party components shipped with the program and the full texts of their 
         <translation>修正</translation>
     </message>
     <message>
+        <source>Reloading the engine…</source>
+        <translation>正在重新載入引擎…</translation>
+    </message>
+    <message>
+        <source>{seconds} s elapsed</source>
+        <translation>已經過 {seconds} 秒</translation>
+    </message>
+    <message>
+        <source>Last time about {seconds} s</source>
+        <translation>上次約 {seconds} 秒</translation>
+    </message>
+    <message>
         <source>Copy version info</source>
         <translation>複製版本資訊</translation>
     </message>

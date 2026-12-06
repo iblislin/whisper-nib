@@ -179,6 +179,15 @@ ELEMENTS = [
                   'that has a visible parent window (dimmer.css; `dimmer` is pending in the harness)',
             fixed='the element did not exist: a modal was a bare window over the app',
             was={'status': PLAIN}),
+    element('Text loader', ['semantic_qt.Loader', 'semantic_qt.LoaderRing'],
+            'elements/loader: ui text loader (in a ui active inverted dimmer)', STYLED, None,
+            S(), 'painted',
+            notes='semantic_qt/loader.py: the 0.6 s linear ring and its text, centred in an inverted '
+                  'dimmer (Dimmer(inverted=True), rgba(255,255,255,.85)) over the main window\'s '
+                  'content area while the engine reloads (rc.5 item 23); it exists only while the '
+                  'reload runs, so the walk does not see it',
+            fixed='the element did not exist: a reload showed only a message on the 狀態 page',
+            was={'status': PLAIN}),
     element('Progress', ['semantic_qt.Progress'], 'modules/progress: ui primary progress',
             HARNESS, 'progress', S(), 'none',
             notes='active (sheen), success and error are the set_* methods'),

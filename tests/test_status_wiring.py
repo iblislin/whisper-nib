@@ -182,11 +182,11 @@ class ReloadOffTheGuiThread(unittest.TestCase):
 
     def test_the_window_says_so_while_it_runs_and_stops_saying_so_after(self):
         self.host.rebuild_backend()
-        self.window.set_reloading.assert_called_with(True)
+        self.window.set_reloading.assert_called_with(True, None)
         self.assertTrue(self.host.status_facts()['reloading'])
         self.release.set()
         self.assertTrue(pump(lambda: self.host.local_model is self.new_model))
-        self.window.set_reloading.assert_called_with(False)
+        self.window.set_reloading.assert_called_with(False, None)
         self.assertFalse(self.host.status_facts()['reloading'])
 
     def test_an_activation_while_it_runs_is_refused_with_a_notice(self):
@@ -216,7 +216,7 @@ class ReloadOffTheGuiThread(unittest.TestCase):
         self.assertTrue(pump(lambda: self.host.notify_mock.called))
         self.assertIn('model file missing', self.host.notify_mock.call_args.args[1])
         self.assertIsNone(self.host.local_model)
-        self.window.set_reloading.assert_called_with(False)
+        self.window.set_reloading.assert_called_with(False, None)
         self.assertFalse(self.host._backend_reloading)
 
     def test_the_old_engine_is_closed_on_the_worker_before_the_new_one_is_built(self):

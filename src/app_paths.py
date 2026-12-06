@@ -65,6 +65,15 @@ def user_data_dir(environ=None):
     return os.path.join(base, APP_DIR_NAME)
 
 
+LOAD_TIMES_FILE = 'load-times.json'
+
+
+def load_times_path(environ=None):
+    """How long each model took to load last time (load_times.py): a small JSON next to the
+    config, in the per-user data dir -- not in config.yaml, which holds settings only."""
+    return os.path.join(user_data_dir(environ), LOAD_TIMES_FILE)
+
+
 RECORDINGS_DIR_NAME = 'recordings'
 _UNSET = object()
 # Folders the configuration chose (misc.recordings_dir / misc.log_dir), set once at start by
