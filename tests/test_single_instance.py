@@ -397,20 +397,26 @@ class ProcessSpec(unittest.TestCase):
         self.assertEqual(self.outcome(self.spawn('kill', timeout=1.0))[0], NOT_RESPONDING)
         os.kill(holder.pid, signal.SIGKILL)
         holder.wait(5)
-        t0 = time.monotonic()
-        self.assertEqual(self.outcome(self.spawn('kill', timeout=5.0, stay=0.1))[0], PRIMARY)
-        self.assertLess(time.monotonic() - t0, 5.0)
+        nxt = self.spawn('kill', timeout=5.0, stay=0.1)
+        outcome, started = nxt.stdout.readline().split()
+        elapsed = time.time() - float(started)
+        nxt.wait(10)
+        self.assertEqual(outcome, PRIMARY)
+        self.assertLess(elapsed, 1.0)             # at once: the kernel dropped the dead lock
 
     def test_a_hung_primary_gives_not_responding_within_a_bounded_time(self):
         primary = self.spawn('hang', mode='hang', stay=30)
         self.assertEqual(primary.stdout.readline().split()[0], PRIMARY)
         time.sleep(0.3)                   # it is listening (but never runs its event loop)
-        t0 = time.monotonic()
         second = self.spawn('hang', timeout=2.0)
-        self.assertEqual(self.outcome(second)[0], NOT_RESPONDING)
-        elapsed = time.monotonic() - t0
-        self.assertGreater(elapsed, 2.0)
-        self.assertLess(elapsed, 2.0 + 3.0)       # timeout + process start-up
+        outcome, started = second.stdout.readline().split()
+        # measured from the moment the launch started claiming, so interpreter start-up
+        # under a loaded machine does not count
+        elapsed = time.time() - float(started)
+        second.wait(10)
+        self.assertEqual(outcome, NOT_RESPONDING)
+        self.assertGreaterEqual(elapsed, 2.0)
+        self.assertLess(elapsed, 2.0 + 1.5)       # the timeout plus one retry step and slack
         self.assertIsNone(primary.poll())         # never killed by the second launch
 
     def test_a_launch_during_the_primarys_startup_waits_for_it(self):
