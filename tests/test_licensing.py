@@ -18,8 +18,8 @@ HEADER = ('Copyright 2026 Iblis Lin <iblis@apache.org>', 'SPDX-License-Identifie
 
 # Files that exist in upstream (merge-base 370333b) and were modified here: GPL-3.0 only.
 UPSTREAM_DERIVED = (
-    'tests/fixtures/config_schema_rc3.yaml',
-    # (run.py, src/main.py and src/utils.py were rewritten clean-room in rc.8, #2;
+    # (tests/fixtures/config_schema_rc3.yaml was replaced in rc.8 by data without upstream text;
+    # run.py, src/main.py and src/utils.py were rewritten clean-room in rc.8, #2;
     # src/ui/base_window.py and src/ui/main_window.py were removed in rc.4 wave E, unread;
     # src/ui/window_base.py and src/ui/app_window.py are new, written from a description;
     # src/transcription.py and src/result_thread.py were rewritten clean-room, #2;

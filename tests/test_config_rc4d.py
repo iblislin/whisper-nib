@@ -401,35 +401,47 @@ class R1DescriptionsInOurOwnWords(unittest.TestCase):
     they are rewritten so config_models.py can carry the Apache-2.0 header
     (docs/provenance.md)."""
 
-    def upstream(self):
-        import yaml
-        with open(os.path.join(REPO, 'tests', 'fixtures', 'config_schema_rc3.yaml'),
+    def digests(self):
+        """SHA-256 digests of the normalised upstream sentences: a digest names a sentence
+        without storing it, so no upstream text is kept in the repository."""
+        with open(os.path.join(REPO, 'tests', 'fixtures', 'upstream_sentence_digests.txt'),
                   encoding='utf-8') as f:
-            schema = yaml.safe_load(f)
-        out = {}
+            return {line.strip() for line in f if line.strip() and not line.startswith('#')}
 
-        def walk(node, trail):
-            for key, value in node.items():
-                if isinstance(value, dict) and 'value' in value:
-                    out['.'.join(trail + (key,))] = value.get('description', '')
-                elif isinstance(value, dict):
-                    walk(value, trail + (key,))
-        walk(schema, ())
-        return out
+    @staticmethod
+    def reused(descriptions, digests):
+        """[(path, sentence)] of every sentence over 25 characters whose normalised form
+        (whitespace collapsed, casefolded) has a digest in `digests`."""
+        import hashlib
+
+        def sentences(text):
+            return [s.strip() for s in re.split(r'(?<=[.!?])\s+', text or '') if len(s.strip()) > 25]
+
+        def digest(sentence):
+            return hashlib.sha256(' '.join(sentence.split()).casefold().encode('utf-8')).hexdigest()
+        return [(p, s) for p, text in descriptions for s in sentences(text) if digest(s) in digests]
 
     def test_every_setting_has_a_description(self):
         self.assertEqual([p for p, info in fields() if not (info.description or '').strip()], [])
 
     def test_no_description_reuses_an_upstream_sentence(self):
-        upstream = self.upstream()
-        self.assertEqual(len(upstream), 50, 'control: the rc.3 descriptions were read')
+        digests = self.digests()
+        self.assertEqual(len(digests), 104, 'control: the upstream digests were read')
+        descriptions = [(p, info.description) for p, info in fields()]
+        self.assertGreater(len(descriptions), 40, 'control: the descriptions were walked')
+        self.assertEqual(self.reused(descriptions, digests), [])
 
-        def sentences(text):
-            return {s.strip() for s in re.split(r'(?<=[.!?])\s+', text or '') if len(s.strip()) > 25}
-        theirs = set().union(*(sentences(t) for t in upstream.values()))
-        self.assertGreater(len(theirs), 40, 'control: sentences were split')
-        reused = [(p, s) for p, info in fields() for s in sentences(info.description) if s in theirs]
-        self.assertEqual(reused, [])
+    def test_the_check_catches_a_reused_sentence(self):
+        # control, both sides: a sentence whose digest is listed is found (also when re-spaced
+        # or re-cased), one whose digest is not listed is not
+        import hashlib
+        sentence = 'This sentence is only used to prove the matcher works.'
+        digests = {hashlib.sha256(' '.join(sentence.split()).casefold().encode('utf-8')).hexdigest()}
+        self.assertEqual(self.reused([('a.b', 'Intro. ' + sentence)], digests), [('a.b', sentence)])
+        self.assertEqual(self.reused([('a.b', 'THIS  sentence is only used to\nprove the matcher works.')],
+                                     digests)[0][0], 'a.b')
+        self.assertEqual(self.reused([('a.b', 'A wholly different sentence, long enough to count.')],
+                                     digests), [])
 
     def test_the_file_carries_the_apache_header(self):
         with open(os.path.join(REPO, 'src', 'config_models.py'), encoding='utf-8') as f:

@@ -1,13 +1,14 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The pydantic config models (src/config_models.py) against the rc.3 YAML schema, plus loading,
-validation, applicability, conflicts and persistence. One test class per entry of
-docs/config-pydantic-test-list.md; expected values come from the rc.3 YAML or are written by
-hand, never from the models themselves.
+The pydantic config models (src/config_models.py) against the rc.3 settings (key, default, type
+and UI metadata), plus loading, validation, applicability, conflicts and persistence. One test
+class per entry of docs/config-pydantic-test-list.md; expected values come from the rc.3
+settings fixture or are written by hand, never from the models themselves.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_config_models
 """
+import json
 import os
 import sys
 import unittest
@@ -20,9 +21,10 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 
-# The rc.3 schema, frozen as a fixture when the app stopped reading it: the reference the
-# models must keep reproducing (cycle K).
-RC3_SCHEMA = os.path.join(REPO, 'tests', 'fixtures', 'config_schema_rc3.yaml')
+# The rc.3 settings as plain data ({dotted path: {value, type, min, max, options, ...}}, no
+# description text), frozen as a fixture when the app stopped reading its YAML schema: the
+# reference the models must keep reproducing (cycle K).
+RC3_SETTINGS = os.path.join(REPO, 'tests', 'fixtures', 'config_rc3_settings.json')
 
 
 def entries(schema):
@@ -46,9 +48,9 @@ REMOVED_SINCE_RC3 = ('misc.hide_status_window', 'misc.recording_indicator',
 
 
 def rc3_entries():
-    """{dotted path: YAML entry} for every setting of the rc.3 schema the models still have."""
-    with open(RC3_SCHEMA, encoding='utf-8') as f:
-        found = entries(yaml.safe_load(f))
+    """{dotted path: entry} for every setting of the rc.3 fixture the models still have."""
+    with open(RC3_SETTINGS, encoding='utf-8') as f:
+        found = json.load(f)
     assert all(path in found for path in REMOVED_SINCE_RC3)   # control: the fixture has them
     return {path: entry for path, entry in found.items() if path not in REMOVED_SINCE_RC3}
 
@@ -94,7 +96,7 @@ def generated_entries():
     return entries(ui_schema())
 
 
-# Every entry key of the YAML except value (K1), description (K4) and enabled_when (K3).
+# Every entry key of the fixture except value (K1) and enabled_when (K3).
 K2_KEYS = ('type', 'min', 'max', 'step', 'decimals', 'suffix', 'options', 'options_from',
            'suggestions', 'rows', 'list', 'hotkey', 'path', 'secret', 'format', 'display_after')
 
@@ -102,7 +104,7 @@ K2_KEYS = ('type', 'min', 'max', 'step', 'decimals', 'suffix', 'options', 'optio
 class K2TypesAndMetadata(unittest.TestCase):
     def test_every_key_has_the_same_type_range_options_and_ui_metadata(self):
         reference = rc3_entries()
-        known = {k for e in reference.values() for k in e} - {'value', 'description', 'enabled_when'}
+        known = {k for e in reference.values() for k in e} - {'value', 'enabled_when'}
         self.assertEqual(known, set(K2_KEYS))   # control: no YAML metadata key goes unchecked
         expected = {p: {k: e[k] for k in K2_KEYS if k in e} for p, e in reference.items()}
         for path, low in UNLIMITED_SINCE_RC3.items():
@@ -133,11 +135,11 @@ class K3EnabledWhenBecomesAppliesWhen(unittest.TestCase):
 
 
 class K4Descriptions(unittest.TestCase):
-    # rc.4 wave D (item 13) rewrote the descriptions in our own words, so they are no longer
-    # compared verbatim; test_config_rc4d.R1 checks that none reuses an upstream sentence.
+    # rc.4 wave D (item 13) rewrote the descriptions in our own words, so the fixture carries
+    # none; test_config_rc4d.R1 checks that none reuses an upstream sentence.
     def test_every_rc3_setting_still_has_a_description(self):
         reference = rc3_entries()
-        self.assertTrue(all(e['description'] for e in reference.values()))   # control
+        self.assertGreater(len(reference), 40, 'control: the reference was read')
         got = generated_entries()
         self.assertEqual([p for p in reference if not got[p].get('description')], [])
 

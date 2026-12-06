@@ -1,0 +1,341 @@
+{
+ "model_options.use_api": {
+  "value": false,
+  "type": "bool",
+  "display_after": "common.hotwords"
+ },
+ "model_options.common.language": {
+  "value": null,
+  "type": "str",
+  "options_from": "whisper_languages"
+ },
+ "model_options.common.temperature": {
+  "value": 0.0,
+  "type": "float",
+  "min": 0.0,
+  "max": 1.0,
+  "step": 0.1,
+  "decimals": 1
+ },
+ "model_options.common.initial_prompt": {
+  "value": null,
+  "type": "str",
+  "rows": 4
+ },
+ "model_options.common.hotwords": {
+  "value": null,
+  "type": "str",
+  "list": "ordered"
+ },
+ "model_options.api.model": {
+  "value": "whisper-1",
+  "type": "str",
+  "suggestions": [
+   "whisper-1",
+   "gpt-4o-transcribe",
+   "gpt-4o-mini-transcribe"
+  ]
+ },
+ "model_options.api.base_url": {
+  "value": "https://api.openai.com/v1",
+  "type": "str",
+  "format": "url"
+ },
+ "model_options.api.api_key": {
+  "value": null,
+  "type": "str",
+  "secret": true
+ },
+ "model_options.local.model": {
+  "value": "base",
+  "type": "str",
+  "options": [
+   "base",
+   "base.en",
+   "tiny",
+   "tiny.en",
+   "small",
+   "small.en",
+   "medium",
+   "medium.en",
+   "large",
+   "large-v1",
+   "large-v2",
+   "large-v3",
+   "large-v3-turbo",
+   "turbo"
+  ]
+ },
+ "model_options.local.device": {
+  "value": "auto",
+  "type": "str",
+  "options": [
+   "auto",
+   "cuda",
+   "cpu"
+  ]
+ },
+ "model_options.local.compute_type": {
+  "value": "default",
+  "type": "str",
+  "options": [
+   "default",
+   "float32",
+   "float16",
+   "int8"
+  ]
+ },
+ "model_options.local.condition_on_previous_text": {
+  "value": true,
+  "type": "bool"
+ },
+ "model_options.local.vad_filter": {
+  "value": false,
+  "type": "bool"
+ },
+ "model_options.local.without_timestamps": {
+  "value": false,
+  "type": "bool"
+ },
+ "model_options.local.model_path": {
+  "value": null,
+  "type": "str",
+  "path": "file"
+ },
+ "model_options.local.backend": {
+  "value": "ctranslate2",
+  "type": "str",
+  "options": [
+   "ctranslate2",
+   "whispercpp"
+  ]
+ },
+ "model_options.whispercpp.server_path": {
+  "value": null,
+  "type": "str",
+  "path": "file"
+ },
+ "model_options.whispercpp.model_path": {
+  "value": null,
+  "type": "str",
+  "path": "file"
+ },
+ "model_options.whispercpp.vad_model_path": {
+  "value": null,
+  "type": "str",
+  "path": "file"
+ },
+ "model_options.whispercpp.use_gpu": {
+  "value": true,
+  "type": "bool"
+ },
+ "model_options.whispercpp.flash_attn": {
+  "value": "auto",
+  "type": "str",
+  "options": [
+   "auto",
+   "on",
+   "off"
+  ]
+ },
+ "model_options.whispercpp.threads": {
+  "value": 4,
+  "type": "int",
+  "min": 1,
+  "max": 64,
+  "step": 1
+ },
+ "model_options.whispercpp.suppress_nst": {
+  "value": true,
+  "type": "bool"
+ },
+ "model_options.whispercpp.extra_args": {
+  "value": null,
+  "type": "str"
+ },
+ "recording_options.activation_key": {
+  "value": "ctrl+shift+space",
+  "type": "str",
+  "list": "hotkeys"
+ },
+ "recording_options.input_backend": {
+  "value": "auto",
+  "type": "str",
+  "options": [
+   "auto",
+   "evdev",
+   "pynput"
+  ]
+ },
+ "recording_options.recording_mode": {
+  "value": "continuous",
+  "type": "str",
+  "options": [
+   "continuous",
+   "voice_activity_detection",
+   "press_to_toggle",
+   "hold_to_record"
+  ]
+ },
+ "recording_options.sound_device": {
+  "value": null,
+  "type": "str",
+  "options_from": "sound_devices"
+ },
+ "recording_options.sample_rate": {
+  "value": 16000,
+  "type": "int",
+  "min": 8000,
+  "max": 48000,
+  "step": 1000,
+  "suffix": " Hz"
+ },
+ "recording_options.silence_duration": {
+  "value": 900,
+  "type": "int",
+  "min": 100,
+  "max": 10000,
+  "step": 100,
+  "suffix": " ms"
+ },
+ "recording_options.min_duration": {
+  "value": 100,
+  "type": "int",
+  "min": 0,
+  "max": 10000,
+  "step": 50,
+  "suffix": " ms"
+ },
+ "post_processing.writing_key_press_delay": {
+  "value": 0.005,
+  "type": "float",
+  "min": 0.0,
+  "max": 1.0,
+  "step": 0.001,
+  "decimals": 3,
+  "suffix": " s"
+ },
+ "post_processing.remove_trailing_period": {
+  "value": false,
+  "type": "bool"
+ },
+ "post_processing.add_trailing_space": {
+  "value": true,
+  "type": "bool"
+ },
+ "post_processing.replacements": {
+  "value": null,
+  "type": "str",
+  "list": "replacements"
+ },
+ "post_processing.collapse_punctuation": {
+  "value": false,
+  "type": "bool"
+ },
+ "post_processing.exclamation_to_period": {
+  "value": false,
+  "type": "bool"
+ },
+ "post_processing.cjk_latin_spacing": {
+  "value": false,
+  "type": "bool",
+  "enabled_when": {
+   "setting": "model_options.common.language",
+   "in": [
+    "zh",
+    "yue",
+    "ja",
+    null
+   ],
+   "reason": "只對漢字有作用：Language 為中文（zh）、粵語（yue）、日本語（ja）或自動偵測時才會套用。"
+  }
+ },
+ "post_processing.remove_capitalization": {
+  "value": false,
+  "type": "bool"
+ },
+ "post_processing.input_method": {
+  "value": "pynput",
+  "type": "str",
+  "options": [
+   "pynput",
+   "ydotool",
+   "dotool",
+   "clipboard"
+  ]
+ },
+ "post_processing.opencc_keep": {
+  "value": null,
+  "type": "str",
+  "list": "set",
+  "enabled_when": {
+   "setting": "model_options.common.language",
+   "in": [
+    "zh",
+    "yue",
+    null
+   ],
+   "reason": "OpenCC 繁簡轉換只對中文有作用：Language 為中文（zh）、粵語（yue）或自動偵測時才會套用。"
+  }
+ },
+ "post_processing.opencc_config": {
+  "value": "off",
+  "type": "str",
+  "enabled_when": {
+   "setting": "model_options.common.language",
+   "in": [
+    "zh",
+    "yue",
+    null
+   ],
+   "reason": "OpenCC 繁簡轉換只對中文有作用：Language 為中文（zh）、粵語（yue）或自動偵測時才會套用。"
+  },
+  "options": [
+   "off",
+   "s2twp",
+   "s2tw",
+   "tw2sp",
+   "tw2s"
+  ]
+ },
+ "misc.print_to_terminal": {
+  "value": true,
+  "type": "bool"
+ },
+ "misc.hide_status_window": {
+  "value": false,
+  "type": "bool"
+ },
+ "misc.recording_indicator": {
+  "value": false,
+  "type": "bool"
+ },
+ "misc.noise_on_completion": {
+  "value": false,
+  "type": "bool"
+ },
+ "misc.save_recordings": {
+  "value": 0,
+  "type": "int",
+  "min": 0,
+  "max": 2147483647,
+  "step": 1
+ },
+ "correction_popup.hotkey": {
+  "value": "win+q",
+  "type": "str",
+  "hotkey": "windows"
+ },
+ "updates.auto_check": {
+  "value": true,
+  "type": "bool"
+ },
+ "updates.channel": {
+  "value": "stable",
+  "type": "str",
+  "options": [
+   "stable",
+   "beta"
+  ]
+ }
+}
