@@ -76,5 +76,14 @@ the user.
      (and item 2's converter cache, which removes the cold 260/190 ms hits); the measured cause
      of the remaining continuous-mode hitch and overflows is fixed in **0.2.1-rc.1**. If rc.8
      tests clean otherwise, the user tags 0.2.0 from it.
+8. **LGPL components name their source** (found 2026-12-06 while answering the user's
+   GPL-free question): the MSI ships PySide6 / shiboken6 (taken under LGPL-3.0) and pynput
+   (LGPL-3.0) unmodified, as separate replaceable files (PyInstaller one-folder build: LGPLv3
+   §4(d)(1)), with the LGPL-3.0 and GPL-3.0 texts. What is missing is where the corresponding
+   source is: their `source` field in `packaging/windows/notices.py` is empty. Fill it, for
+   each LGPL package, with the upstream source of the exact version that is bundled (read the
+   version from the locked `packaging/windows/requirements.txt`), and add a test that no
+   LGPL-licensed entry in THIRD_PARTY_NOTICES has an empty source. After the rc.8 CI build,
+   check the generated THIRD_PARTY_NOTICES.txt: no bundled package licensed GPL-only.
 
 ## Later (0.2.1): configuration import / export (see docs/rc7-plan.md)
