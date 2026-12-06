@@ -57,6 +57,10 @@ def ui(**meta):
       display_after  show this setting right after another of the same tab: "sub.key" within
                      its own category, or the full dotted path ("category.sub.key") of one that
                      belongs to another category
+      prefix_icon    a Phosphor icon name: the control gets a Fomantic `ui labeled input` label
+                     before it that holds only this icon (the sound-device dropdown's
+                     `microphone`); only a widget with a prefix slot takes it (SoundDeviceInput
+                     today), any other raises when the window is built
       tab            the category (config key) of the settings-window tab this setting shows on
                      when that is not its own (rc.6 items 12, 13): display placement only, the
                      setting stays where it is in the configuration file and keeps its keys,
@@ -1043,7 +1047,8 @@ class RecordingOptions(Section):
     # A device name; an int is the numeric index older releases stored, still accepted.
     sound_device: Optional[Union[str, int]] = Field(
         None, title='Sound device',
-        json_schema_extra=ui(apply='live', portability=MACHINE, options_from='sound_devices'),
+        json_schema_extra=ui(apply='live', portability=MACHINE, options_from='sound_devices',
+                             prefix_icon='microphone', display_after='input_backend'),
         description=(
             "The microphone to record from; System default uses whatever the system's default input "
             'is at the moment. The name of the device is stored, so it is still found after '

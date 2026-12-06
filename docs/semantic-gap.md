@@ -8,8 +8,8 @@ Counted per element KIND (containers are not counted); the platform elements del
 
 | | harness | styled | plain | total |
 |---|---|---|---|---|
-| start of rc.5 | 13 | 26 | 7 | 46 |
-| after rc.5 | 13 | 29 | 4 | 46 |
+| start of rc.5 | 13 | 27 | 7 | 47 |
+| after rc.5 | 13 | 30 | 4 | 47 |
 
 The walk covered **22** scenes. Widgets of a `plain` element in them: none. (Widget counts are not in this document: they follow the machine, e.g. how many rows the diagnostics table has; `tools/semantic_gap.py --walk` prints them.)
 
@@ -38,9 +38,10 @@ States still **missing** where Fomantic defines them and the application can rea
 | Action input (path display) | elements/input: ui action input | styled |  | yes | n/a | yes | yes | n/a | seen in 3 scenes | hover (as the text input) |
 | Number input | elements/input: ui input (type=number) | styled |  | yes | n/a | yes | yes | n/a | seen in 3 scenes | hover (as the text input) |
 | Right labeled number input | elements/input: ui right labeled input | styled |  | yes | n/a | yes | yes | n/a | seen in 2 scenes | hover (as the text input) |
+| Left labeled dropdown (icon label) | elements/input: ui labeled input | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
 | Textarea | collections/form: ui form textarea | styled |  | yes | n/a | yes | yes | n/a | seen in 1 scene | hover (as the text input) |
 | Plain text box | collections/form: ui form textarea | styled |  | yes | n/a | yes | yes | n/a | seen in 4 scenes | hover (as the text input) |
-| Dropdown | modules/dropdown: ui selection dropdown | harness | dropdown | yes | yes | yes | yes | n/a | seen in 3 scenes |  |
+| Dropdown | modules/dropdown: ui selection dropdown | harness | dropdown | yes | yes | yes | yes | n/a | seen in 2 scenes |  |
 | Dropdown list item | modules/dropdown: .menu > .item, .active.item | harness | dropdown | yes | yes | n/a | n/a | n/a | seen in 2 scenes | active: the current value is bold (dropdown.css `.active.item`) |
 | Field (label above its control) | collections/form: ui form .field | harness | form-field | yes | n/a | n/a | yes | n/a | seen in 9 scenes |  |
 | Field help line | globals/site: muted text colour | styled |  | n/a | n/a | n/a | yes | n/a | seen in 7 scenes |  |
@@ -80,6 +81,7 @@ Notes per element:
 - **Toggle**: painted by semantic_qt/toggle.py: hover, focus ring, 0.5 opacity when disabled, and the label text .95 black while pressed or on (`Toggle.text_color`)
 - **Text input**: `:active` is overridden by `:focus` (later in input.css) and a pressed input is always focused, so it is never visible; the hover border is input.css:106
 - **Right labeled number input**: the harness has the left labeled input; the right one is pending
+- **Left labeled dropdown (icon label)**: the sound-device dropdown with a label holding only a Phosphor icon before it (the harness has the left labeled input as a text input, not a dropdown)
 - **Plain text box**: border, radius and focus colour only (no padding rule, so a window may size the box from the font)
 - **Dropdown**: the editable one is `ui search selection dropdown` (search is pending in the harness); `active` is the open look
 - **Dropdown list item**: item hover from the stylesheet (`QComboBox QAbstractItemView::item:hover`); the current value is bold and .95 black (`.active.item`), set through the model because a stylesheet cannot pick one item (`Dropdown._mark_current`)
@@ -125,7 +127,7 @@ Each window, page, modal, popup and open drop-down list is built offscreen at it
 - **main window / 診斷**: Button (grey, primary, basic), Field (label above its control), Page logo, Plain text, Scroll bar, Table
 - **main window / 關於**: Button (grey, primary, basic), Field (label above its control), Message, Plain text, Scroll bar
 - **main window / 模型**: Action input (path display), Button (grey, primary, basic), Button group (choose a state), Dropdown, Error prompt, Field (label above its control), Field help line, Field note line, Icon button, Message, Number input, Plain text, Scroll bar, Text input, Textarea, Toggle
-- **main window / 錄音**: Button (grey, primary, basic), Button group (choose a state), Chip, Chip delete icon, Dividing header, Dropdown, Error prompt, Field (label above its control), Field help line, Icon button, Keycap, Plain text, Restart badge, Right labeled number input, Scroll bar, Toggle
+- **main window / 錄音**: Button (grey, primary, basic), Button group (choose a state), Chip, Chip delete icon, Dividing header, Error prompt, Field (label above its control), Field help line, Icon button, Keycap, Left labeled dropdown (icon label), Plain text, Restart badge, Right labeled number input, Scroll bar, Toggle
 - **main window / 後處理**: Button (grey, primary, basic), Button group (choose a state), Dividing header, Dropdown, Error prompt, Field (label above its control), Field help line, Icon button, List editor rows, Plain text, Restart badge, Right labeled number input, Scroll bar, Text input, Toggle
 - **main window / 其他**: Action input (path display), Button (grey, primary, basic), Button group (choose a state), Error prompt, Field (label above its control), Field help line, Message, Restart badge, Scroll bar, Toggle
 - **main window / 修正**: Action input (path display), Button (grey, primary, basic), Dividing header, Error prompt, Field (label above its control), Field help line, History list, Keycap, Message, Number input, Plain text, Plain text box, Restart badge, Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
@@ -150,12 +152,12 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 | Qt class | Calls | Becomes (element) | Where |
 |---|---|---|---|
 | `QLabel` | 13 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:178, evalset/ui.py:181, evalset/ui.py:193, evalset/ui.py:542 and 9 more |
-| `QLineEdit` | 2 | Text input | ui/settings_widgets.py:352, ui/settings_window.py:479 |
+| `QLineEdit` | 2 | Text input | ui/settings_widgets.py:353, ui/settings_window.py:483 |
 | `QListWidget` | 1 | History list | ui/correction_panel.py:779 |
 | `QMenu` | 1 | Tray menu | tray.py:80 |
 | `QPlainTextEdit` | 1 | Plain text box | ui/correction_panel.py:805 |
 | `QPushButton` | 20 | Button (grey, primary, basic) | evalset/ui.py:226, ui/app_window.py:149, ui/app_window.py:153, ui/app_window.py:166 and 16 more |
-| `QScrollArea` | 2 | (a layout widget, no look of its own) | ui/app_window.py:114, ui/settings_window.py:680 |
+| `QScrollArea` | 2 | (a layout widget, no look of its own) | ui/app_window.py:114, ui/settings_window.py:684 |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
 | `QWidget` | 6 | (a layout widget, no look of its own) | ui/app_window.py:307, ui/app_window.py:329, ui/correction_panel.py:515, ui/correction_popup.py:275 and 2 more |
 

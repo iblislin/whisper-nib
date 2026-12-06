@@ -321,6 +321,10 @@ class Setting:
         self.kind = widget_kind(meta, offered if fixed else None, self.fits_one_row(offered))
         self.widget = self.build_widget(stored, offered, greyed)
         self.widget.setObjectName(f'{self.prefix}_input')
+        if meta.get('prefix_icon'):     # #33: a `ui labeled input` label holding only this icon
+            if not hasattr(self.widget, 'set_prefix_icon'):
+                raise TypeError(f'{self.path}: a {self.kind} widget has no slot for prefix_icon')
+            self.widget.set_prefix_icon(meta['prefix_icon'])
         self.field = Field(None if self.kind == 'toggle' else self.label, self.widget,
                            setting_text(self.path, meta.get('description') or ''),
                            min_control_height=theme.row_min_height(),

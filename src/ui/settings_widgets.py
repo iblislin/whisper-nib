@@ -24,7 +24,8 @@ from key_capture import (
     ChordRecorder, chord_labels, chord_name, unknown_key_names, win_hotkey_name,
 )
 from semantic_qt import (
-    ChipEditor, Column, Dropdown, FocusFade, ListEditor, Message, PathField, TOGGLE,
+    ChipEditor, Column, Dropdown, FocusFade, IconPrefixedInput, ListEditor, Message, PathField,
+    TOGGLE,
 )
 from semantic_qt.form import qcolor
 from semantic_qt.stylesheet import ICON_VARIANT, PRIMARY_VARIANT, VARIANT
@@ -510,10 +511,22 @@ class SoundDeviceInput(QWidget):
             translate('settings_widgets', 'List the recording devices connected now again'))
         layout.addWidget(self.dropdown, 1)
         layout.addWidget(self.refresh_button, 0)
+        self.prefix = None                  # set_prefix_icon
         self._stored = None
         self.refresh_button.clicked.connect(self.refresh)
         self.dropdown.currentIndexChanged.connect(lambda _i: self.changed.emit())
         self.refresh()
+
+    def set_prefix_icon(self, name):
+        """`ui(prefix_icon=<Phosphor name>)`: a Fomantic `ui labeled input` label holding only
+        that icon before the dropdown (1em, in the label's text colour)."""
+        base = max(1, self.fontInfo().pixelSize())
+        self.prefix = IconPrefixedInput(
+            self.dropdown, icons.icon(name, base, qcolor(theme.LABEL_TEXT)), base)
+        self.layout().insertWidget(0, self.prefix, 1)     # the dropdown moved into it
+
+    def error_parts(self):
+        return self.prefix.error_parts() if self.prefix is not None else [self.dropdown]
 
     def refresh(self):
         """List the devices present now; keep the current choice (marking it if absent)."""

@@ -384,6 +384,34 @@ QLabel[{ROLE}="input-label"][{ERROR}="true"] {{
 }}
 QLabel[{ROLE}="input-label"]:disabled {{ color: {DISABLED_TEXT}; }}
 
+/* --- input.css: .ui.labeled.input > .label:first-child (the label BEFORE the input) -- */
+QComboBox[{ROLE}="left-labeled-input-control"], QLineEdit[{ROLE}="left-labeled-input-control"] {{
+    border-top-left-radius: 0px;
+    border-bottom-left-radius: 0px;
+    border-left-color: transparent;
+}}
+QComboBox[{ROLE}="left-labeled-input-control"]:focus, QComboBox[{ROLE}="left-labeled-input-control"]:on {{
+    border-left-color: {FOCUS_DROPDOWN};
+}}
+QLineEdit[{ROLE}="left-labeled-input-control"]:focus {{
+    border-left-color: {FOCUS_INPUT};
+}}
+QLabel[{ROLE}="left-input-label"] {{
+    background: {LABEL_BACKGROUND};
+    color: {LABEL_TEXT};
+    border: 1px solid transparent;
+    border-right: none;
+    border-top-right-radius: 0px;
+    border-bottom-right-radius: 0px;
+    border-top-left-radius: {RADIUS_PX}px;
+    border-bottom-left-radius: {RADIUS_PX}px;
+    padding: {pad(LABELED_INPUT_LABEL_PADDING_EM)};
+}}
+QLabel[{ROLE}="left-input-label"][{ERROR}="true"] {{
+    background: {LABEL_ERROR_BACKGROUND};
+    border-color: {LABEL_ERROR_BORDER};
+}}
+
 /* --- label.css: .ui.label chips and .ui.basic.label keycaps (ChipEditor) ------------- */
 QFrame[{ROLE}="chip"] {{
     background: {LABEL_BACKGROUND};
