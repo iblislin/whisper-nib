@@ -18,6 +18,7 @@ from PySide6.QtCore import QCoreApplication, Qt
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from . import tokens
+from .dimmer import dim
 from .stylesheet import PRIMARY_VARIANT, ROLE, VARIANT
 
 ACCEPT = 'accept'
@@ -31,6 +32,7 @@ class Modal(QDialog):
         self.setWindowTitle(title)
         self.setModal(True)
         self._role = None
+        self._dimmer = None
         self._buttons = []
         base = max(1, self.fontInfo().pixelSize())
 
@@ -115,10 +117,20 @@ class Modal(QDialog):
 
     def showEvent(self, event):
         super().showEvent(event)
+        # the page dimmer behind the modal (dimmer.css); nothing to dim without a parent window
+        parent = self.parentWidget()
+        if getattr(self, '_dimmer', None) is None and parent is not None:
+            self._dimmer = dim(parent.window())
         # The primary action takes the keyboard (QDialog would give it to the first button).
         primary = self.primary_button()
         if primary is not None:
             primary.setFocus(Qt.OtherFocusReason)
+
+    def hideEvent(self, event):
+        dimmer, self._dimmer = getattr(self, '_dimmer', None), None
+        if dimmer is not None:
+            dimmer.remove()
+        super().hideEvent(event)
 
     # helpers -------------------------------------------------------------------------------
     @classmethod

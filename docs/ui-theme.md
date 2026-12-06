@@ -152,6 +152,19 @@ fomantic-ui-css 2.9.4 `dist/components/*.css` (message.css fetched for this wave
 The correction popup's keycaps now carry the `key` / `key-plus` QSS roles instead of an inline
 stylesheet each (same total height, so the popup still fits a 150 % 1080p screen).
 
+### rc.5 item 2 additions (Fomantic-UI 2.9.4; the inventory is `docs/semantic-gap.md`)
+
+| Component | Token(s) / where | Value | Source |
+|---|---|---|---|
+| input hover | `BORDER_HOVER` on `QLineEdit`, `QSpinBox`, `QDoubleSpinBox`, `QPlainTextEdit`, `QTextEdit` `:hover`, defined before `:focus` | `rgba(34,36,38,.35)` | `input.css:106 .ui.input > input:hover:not(:focus)`, `.ui.form .field > textarea:hover:not(:focus)`; focus and the error look still win |
+| list rows | `QListWidget::item:hover` / `:selected` (`ROW_HOVER`, `SELECTION_BACKGROUND`) | as the selectable table | `table.css .ui.selectable.table > tbody > tr:hover` |
+| toggle pressed | `Toggle.text_color()` | label `TEXT_STRONG` while pressed or on | `checkbox.css .ui.checkbox:not(.invisible) input:active ~ label` |
+| dropdown current item | `Dropdown._mark_current()`: `Qt.FontRole` bold + `TEXT_STRONG` on the model | bold, `rgba(0,0,0,.95)` | `dropdown.css .ui.dropdown .menu .active.item` |
+| waveform disabled | `Waveform.paintEvent`, `DISABLED_OPACITY` | 0.5 | `slider.css .ui.disabled.slider:not(.checkbox)` |
+| palette text | `apply_theme`: WindowText, Text, ButtonText, HighlightedText = `TEXT`; Highlight = `SELECTION_BACKGROUND`; Active and Inactive groups only (Fusion's Disabled grey #BEBEBE is within 4 levels of `DISABLED_TEXT` over white) | `rgba(0,0,0,.87)`, `#CCE2FF` | `site.css body`, `::selection` |
+| dimmer | `DIMMER_BACKGROUND`, `DIMMER_FADE_MS` (`semantic_qt/dimmer.py`, shown by `Modal` over a visible parent window) | `rgba(0,0,0,.85)`, 500 ms linear | `dimmer.css .ui.dimmer` (`animation-duration: .5s`, `transition: all .5s linear`) |
+| loading button | `LOADER_SIZE_EM`, `LOADER_BORDER_EM`, `LOADER_MS`, `LOADER_TRACK(_BASIC)`, `LOADER_ARC(_BASIC)` (`semantic_qt/loading.py`, `set_loading`) | `1.28571429em`, `.2em`, 600 ms linear, ring `rgba(0,0,0,.15)` (`.1` basic), arc `#FFF` (`#767676` basic) | `button.css .ui.loading.button`, `loader.css` (the arc is the top border only: `border-left/right/bottom-color: transparent`) |
+
 ## HiDPI (rc.4)
 
 - Every widget length is em/rem of the base font (`semantic_qt.tokens.px`, `ui.base_window.em`);

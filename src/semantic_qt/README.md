@@ -57,6 +57,8 @@ dropdown / number-input carets are passed in as PNG paths.
 | `PathField` | `ui action file input` | Read-only path display (「預設（目前：…）」 when null), 「瀏覽…」 native picker, 「清除」; never takes a typed path; `validate` shows a problem without dropping the value |
 | `Progress` | `ui primary progress` (`active`, `success`, `error`) | Rounded track, PRIMARY bar, percentage in the bar, 「已下載 X / Y MB」, the 2 s sheen while running |
 | `Modal` | `ui tiny modal` | Header, content, actions; primary action = primary button and default; Esc closes; `Modal.confirm` / `Modal.message` replace `QMessageBox` |
+| `Dimmer` | `ui page dimmer` | Shown by `Modal` over its visible parent window: rgba(0,0,0,.85), faded in over 0.5 s linear, removed when the modal closes, follows the window's size |
+| `set_loading` / `LoadingSpinner` | `ui loading button` | `set_loading(button, True)`: the button's text goes transparent and a ring with a rotating arc (0.6 s linear) is painted over it; the button keeps its size and stays enabled |
 | `ScrollbarFade` | `site.variables` custom scrollbars | The thumb's 0.2 s fade and window-inactive colour (the stylesheet draws the rest) |
 | `install_theme_helpers` | | Once per app: tooltip font = app font, a `ScrollbarFade` on every scroll bar, plain tooltips wrapped like rich ones |
 | `icons.line_icon` / `icons.phosphor_weight` | Phosphor icons | `x` / `plus` painted at the requested size and device pixel ratio (no QtSvg); Thin at >= 24 physical px, Regular below |

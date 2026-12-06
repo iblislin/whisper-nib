@@ -193,6 +193,14 @@ QPushButton[{VARIANT}="{BASIC_VARIANT}"]:disabled {{
     border: 1px solid {BASIC_BUTTON_BORDER};
 }}
 
+/* button.css `.ui.loading.button`: the text is transparent and a spinner (semantic_qt.loading)
+   is drawn over it; every state keeps it transparent, so the selectors name them. */
+QPushButton[semanticLoading="true"], QPushButton[semanticLoading="true"]:hover,
+QPushButton[semanticLoading="true"]:focus, QPushButton[semanticLoading="true"]:pressed,
+QPushButton[semanticLoading="true"]:disabled {{
+    color: transparent;
+}}
+
 /* .ui.icon.button for QToolButton (e.g. a tab bar's scroll arrows) */
 QToolButton {{
     background-color: {BUTTON_BACKGROUND};
@@ -232,6 +240,10 @@ QLineEdit, QSpinBox, QDoubleSpinBox {{
     selection-background-color: {SELECTION_BACKGROUND};
     selection-color: {TEXT};
 }}
+/* input.css:106 `.ui.input > input:hover:not(:focus)`: the border darkens under the pointer.
+   Defined BEFORE :focus, so a focused input keeps its focus colour (as `:not(:focus)` does);
+   the error rule further down comes later still and wins over both. */
+QLineEdit:hover, QSpinBox:hover, QDoubleSpinBox:hover {{ border-color: {BORDER_HOVER}; }}
 QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
     border-color: {FOCUS_INPUT};
     color: {TEXT_STRONG};
@@ -272,8 +284,21 @@ QPlainTextEdit, QTextEdit, QListWidget, QTreeWidget {{
     selection-background-color: {SELECTION_BACKGROUND};
     selection-color: {TEXT};
 }}
+/* input.css:106 `.ui.form .field > textarea:hover:not(:focus)` */
+QPlainTextEdit:hover, QTextEdit:hover {{ border-color: {BORDER_HOVER}; }}
 QPlainTextEdit:focus, QTextEdit:focus, QListWidget:focus, QTreeWidget:focus {{
     border-color: {FOCUS_INPUT};
+}}
+/* A list of rows: the row under the pointer and the selected row, as the selectable table's
+   (table.css `.ui.selectable.table > tbody > tr:hover`; the list editor's own rules below
+   take the same values). */
+QListWidget::item:hover {{
+    background: {ROW_HOVER};
+    color: {ROW_HOVER_TEXT};
+}}
+QListWidget::item:selected {{
+    background: {SELECTION_BACKGROUND};
+    color: {TEXT_STRONG};
 }}
 QPlainTextEdit[{ROLE}="textarea"] {{
     background: {PAGE_BACKGROUND};

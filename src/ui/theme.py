@@ -19,6 +19,7 @@ from PySide6.QtWidgets import QApplication, QStyledItemDelegate
 
 import app_paths
 from semantic_qt import stylesheet as _sheet
+from semantic_qt.form import qcolor
 from semantic_qt.app import (  # noqa: F401  (re-exported)
     install_theme_helpers, remove_theme_helpers, theme_helpers,
 )
@@ -110,6 +111,15 @@ def apply_theme(app):
         hints.setColorScheme(Qt.ColorScheme.Light)
     palette = app.palette()
     palette.setColor(QPalette.Link, QColor(LINK))   # rich-text links, e.g. the updater dialog
+    # site.css `body { color: rgba(0,0,0,.87) }` and `::selection { background: #CCE2FF }` for the
+    # text a stylesheet does not colour (a plain QLabel, selected label text). Only the Active
+    # and Inactive groups: the Disabled group keeps Fusion's own grey (#BEBEBE, within 4 levels
+    # of DISABLED_TEXT over white; tests/test_semantic_states.py measures it).
+    text = qcolor(TEXT)
+    for group in (QPalette.Active, QPalette.Inactive):
+        for role in (QPalette.WindowText, QPalette.Text, QPalette.ButtonText, QPalette.HighlightedText):
+            palette.setColor(group, role, text)
+        palette.setColor(group, QPalette.Highlight, QColor(SELECTION_BACKGROUND))
     # A stylesheet cannot colour placeholder text; the palette can.
     palette.setColor(QPalette.PlaceholderText, QColor(*PLACEHOLDER_RGBA))
     # Tooltips: Semantic's popup colours (the stylesheet sets border and padding).

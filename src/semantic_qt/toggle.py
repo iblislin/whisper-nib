@@ -109,6 +109,11 @@ class Toggle(QCheckBox):
         return self._position
 
     # painting ------------------------------------------------------------------------------
+    def text_color(self):
+        """The label's colour: .95 black when on or pressed (checkbox.css `input:checked ~ label`,
+        `input:active ~ label`), .87 black otherwise."""
+        return tokens.TEXT_STRONG if self.isChecked() or self.isDown() else tokens.TEXT
+
     def paintEvent(self, _event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
@@ -120,7 +125,7 @@ class Toggle(QCheckBox):
                      hovered=self.underMouse() and self.isEnabled(), focused=self.hasFocus())
         if self.text():
             gap = tokens.px(tokens.TOGGLE_LABEL_PADDING_REM - tokens.TOGGLE_TRACK_REM[0], base)
-            painter.setPen(qcolor(tokens.TEXT_STRONG if self.isChecked() else tokens.TEXT))
+            painter.setPen(qcolor(self.text_color()))
             painter.setFont(self.font())
             text_rect = QRect(int(track.right()) + gap, 0, self.width() - int(track.right()) - gap, self.height())
             painter.drawText(text_rect, Qt.AlignLeft | Qt.AlignVCenter, self.text())
