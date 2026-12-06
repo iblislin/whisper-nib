@@ -75,8 +75,9 @@ def ui(**meta):
                      English source marked with QT_TRANSLATE_NOOP('config:<dotted path>', ...)
       option_help    {option: sentence}: one line under the setting saying what the selected
                      option does, updated as the choice changes (same marking as option_labels)
-      action         'preview_sound': a button beside the control that does something (ui/
-                     setting_actions.py names the actions); it never changes the value
+      action         'preview_sound' | 'preview_status_position': a button beside the control that
+                     does something (ui/setting_actions.py names the actions); it never changes
+                     the value
       token_budget   'end' | 'start': a text the model reads as a Whisper prompt; the window
                      shows a live token counter under it (ui/token_budget.py), and the value
                      says which end of a text over the cap the model keeps ('end': the last
@@ -1182,6 +1183,7 @@ class Misc(Section):
         json_schema_extra=ui(
             apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
             display_after='misc.status_indicator', applies_when=[STATUS_WINDOW_ON],
+            action='preview_status_position',
             option_labels={
                 'top': QT_TRANSLATE_NOOP('config:misc.status_position', 'Top'),
                 'bottom': QT_TRANSLATE_NOOP('config:misc.status_position', 'Bottom'),

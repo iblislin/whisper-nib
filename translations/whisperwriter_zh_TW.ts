@@ -1584,6 +1584,17 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
+    <name>setting_actions:preview_status_position</name>
+    <message>
+        <source>Preview</source>
+        <translation>預覽</translation>
+    </message>
+    <message>
+        <source>Show the status window at the selected position for 3 seconds</source>
+        <translation>以目前選擇的位置顯示狀態視窗 3 秒</translation>
+    </message>
+</context>
+<context>
     <name>settings_widgets</name>
     <message>
         <source>Cannot contain a comma (,): commas separate the items</source>

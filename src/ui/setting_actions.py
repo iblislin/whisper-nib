@@ -9,10 +9,19 @@ only asks `attach(name, field)` for the action the field declares.
                     not touch the setting's value; when the sound cannot be played the reason
                     shows under the setting (the field's hint) and goes away on the next success.
 
+    preview_status_position
+                    「預覽」 (Phosphor `eye`, 0.2.1 #34): shows the floating status label in its
+                    recording look at the position CURRENTLY selected (applied or not) for
+                    STATUS_PREVIEW_MS, then hides it. Changing the selection never shows it and
+                    the button never changes the value; a second click restarts the 3 s and
+                    moves the one label, it never makes a second.
+
 A new action is one entry in ACTIONS: its label and tooltip (English source, translated like
-the window's own texts), its Phosphor icon and the function run when the button is clicked.
+the window's own texts; `context` names their translation context when it is not CONTEXT, for a
+word two actions would otherwise translate alike), its Phosphor icon and the function run when
+the button is clicked.
 """
-from PySide6.QtCore import QSize
+from PySide6.QtCore import QSize, QTimer
 from PySide6.QtWidgets import QPushButton
 
 import icons
@@ -22,6 +31,9 @@ from ui import theme
 
 CONTEXT = 'setting_actions'
 PREVIEW_SOUND = 'preview_sound'
+PREVIEW_STATUS_POSITION = 'preview_status_position'
+# How long the previewed status label stays (user 2026-12-07: "about 3 seconds").
+STATUS_PREVIEW_MS = 3000
 
 _chime = None       # one player for every preview; made when the first one is asked for
 
@@ -45,12 +57,67 @@ def run_preview_sound(field):
             reason=chime.last_error or '?'))
 
 
+class StatusPreview:
+    """The floating label of 「預覽」: ONE RecIndicator of the settings window's own, made when it
+    is first needed.
+
+    The program's real indicator (main.py's `rec_indicator`) is not reachable from the settings
+    window, and it follows `misc.status_position` as SAVED; a preview has to show an edit that is
+    not applied yet. So this one is told the position by the caller instead of reading the
+    setting, and is hidden by its own single-shot timer.
+    """
+
+    def __init__(self, duration_ms=STATUS_PREVIEW_MS):
+        from ui.rec_indicator import RecIndicator
+        self.position = None
+        self.indicator = RecIndicator(position_source=lambda: self.position)
+        self.timer = QTimer()
+        self.timer.setSingleShot(True)
+        self.timer.timeout.connect(self.indicator.hide)
+        self.duration_ms = duration_ms
+
+    def show(self, position):
+        """Show the label at `position` (a rec_indicator.POSITIONS value) and (re)start the
+        timer that hides it."""
+        self.position = position
+        self.indicator.updateStatus('recording')
+        self.timer.start(self.duration_ms)
+
+    def hide(self):
+        self.timer.stop()
+        self.indicator.hide()
+
+
+_status_preview = None      # made when the first preview is asked for
+
+
+def status_preview():
+    global _status_preview
+    if _status_preview is None:
+        _status_preview = StatusPreview()
+    return _status_preview
+
+
+def run_preview_status_position(field):
+    """Show the status label for 3 s at the position the field's control has selected now."""
+    status_preview().show(field.control.value())
+
+
 ACTIONS = {
     PREVIEW_SOUND: {
         'text': QT_TRANSLATE_NOOP('setting_actions', 'Preview'),
         'tooltip': QT_TRANSLATE_NOOP('setting_actions', 'Play the sound once'),
         'icon': 'play',
         'run': run_preview_sound,
+    },
+    PREVIEW_STATUS_POSITION: {
+        # not CONTEXT: 「Preview」 is 「試聽」 for the sound and 「預覽」 for a position
+        'context': 'setting_actions:preview_status_position',
+        'text': QT_TRANSLATE_NOOP('setting_actions:preview_status_position', 'Preview'),
+        'tooltip': QT_TRANSLATE_NOOP('setting_actions:preview_status_position',
+                                     'Show the status window at the selected position for 3 seconds'),
+        'icon': 'eye',
+        'run': run_preview_status_position,
     },
 }
 
@@ -60,8 +127,9 @@ def attach(name, field):
     action = ACTIONS.get(name)
     if action is None:
         return None
-    button = QPushButton(translate(CONTEXT, action['text']))
-    button.setToolTip(translate(CONTEXT, action['tooltip']))
+    context = action.get('context', CONTEXT)
+    button = QPushButton(translate(context, action['text']))
+    button.setToolTip(translate(context, action['tooltip']))
     button.setObjectName(f'{name}_button')
     side = max(1, button.fontInfo().pixelSize())
     button.setIcon(icons.icon(action['icon'], side, qcolor(theme.BUTTON_TEXT)))

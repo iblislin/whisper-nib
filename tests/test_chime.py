@@ -333,7 +333,8 @@ class TheSetting(unittest.TestCase):
     def test_only_a_setting_that_declares_an_action_gets_a_button(self):
         w = window(self)
         with_buttons = [path for path, s in w.settings.items() if s.field.action_buttons]
-        self.assertEqual(with_buttons, ['misc.noise_on_completion'])
+        # (0.2.1 #34 added the status position's 「預覽」 beside the sound's 「試聽」)
+        self.assertEqual(with_buttons, ['misc.noise_on_completion', 'misc.status_position'])
 
     def test_the_button_plays_the_chime_and_does_not_change_the_setting(self):
         w = window(self)
