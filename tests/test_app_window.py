@@ -90,10 +90,27 @@ class StatusGroup(unittest.TestCase):
         self.assertLess(status.geometry().bottom(), header.geometry().top())
         self.assertLess(header.geometry().bottom(), model.geometry().top())
 
-    def test_about_and_diagnostics_follow_the_settings_tabs(self):
-        self.assertEqual(tab_titles(self.w)[:2], ['狀態', '修正'])
-        self.assertEqual(self.w.tabs.indexOf(self.w.tab_pages['model_options']), 2)
-        self.assertEqual(tab_titles(self.w)[-2:], ['關於', '診斷'])
+    def test_about_and_diagnostics_close_the_first_group_before_the_settings_tabs(self):
+        # rc.8 item 9: 狀態, 修正, 診斷, 關於, then 「設定」 and the settings tabs
+        self.assertEqual(tab_titles(self.w)[:4], ['狀態', '修正', '診斷', '關於'])
+        self.assertEqual((self.w.status_index, self.w.correction_index, self.w.diagnostics_index,
+                          self.w.about_index), (0, 1, 2, 3))
+        self.assertEqual(self.w.tabs.indexOf(self.w.tab_pages['model_options']), 4)
+        self.assertEqual(tab_titles(self.w)[4:], [
+            sw.tab_title(category) for category in self.w.tab_categories])
+        self.assertEqual(tab_titles(self.w)[-1], '更新')      # nothing after the settings tabs
+
+    def test_the_settings_header_is_after_about_and_the_first_group_has_none(self):
+        self.w.show()
+        APP.processEvents()
+        self.addCleanup(self.w.hide)
+        (header,) = self.w.tabs.headers()
+        about = self.w.tabs.tab_button(self.w.about_index)
+        model = self.w.tabs.tab_button(self.w.tabs.indexOf(self.w.tab_pages['model_options']))
+        self.assertLess(about.geometry().bottom(), header.geometry().top())
+        self.assertLess(header.geometry().bottom(), model.geometry().top())
+        first = self.w.tabs.tab_button(0)
+        self.assertLess(first.geometry().top(), header.geometry().top())     # nothing above it
 
     def test_show_activation_keys_follows_the_key_into_the_status_page(self):
         from utils import ConfigManager
@@ -214,8 +231,10 @@ class Sections(unittest.TestCase):
     def setUp(self):
         self.w = build(self)
 
-    def test_about_and_diagnostics_are_the_last_tabs(self):
-        self.assertEqual(tab_titles(self.w)[-2:], ['關於', '診斷'])
+    def test_about_and_diagnostics_are_not_settings_tabs(self):     # rc.8 item 9
+        self.assertEqual(tab_titles(self.w)[2:4], ['診斷', '關於'])
+        self.assertNotIn('關於', tab_titles(self.w)[4:])
+        self.assertNotIn('診斷', tab_titles(self.w)[4:])
         self.assertEqual(self.w.windowTitle(), 'WhisperWriter')
 
     def test_settings_still_work(self):
