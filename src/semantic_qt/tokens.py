@@ -224,6 +224,13 @@ PROGRESS_SUCCESS = '#21BA45'             # .ui.progress.success .bar
 PROGRESS_SUCCESS_TEXT = '#1A531B'        # .ui.progress.success > .label
 PROGRESS_ERROR = '#DB2828'               # .ui.progress.error .bar
 PROGRESS_ERROR_TEXT = '#912D2B'          # .ui.progress.error > .label
+# `.ui.tiny.progress`: font-size @tiny (12/14 rem), `.bar { height: @tinyBarHeight }` (progress.variables
+# 0.5em); its bar holds no text, so `.bar:not(:empty)`'s 2.5em minimum does not apply
+PROGRESS_TINY_FONT_EM = 0.85714286
+PROGRESS_TINY_BAR_HEIGHT_EM = 0.5
+# Fomantic's progress is as wide as its container; a table cell hands a widget only its size
+# hint, so a tiny one asks for this width (em of its own font): WhisperWriter's own choice
+PROGRESS_TINY_WIDTH_EM = 9
 PROGRESS_FILL_MS = 100                   # transition: width .1s ease
 PROGRESS_ACTIVE_MS = 2000                # .ui.active.progress .bar::after: progress-active 2s
 PROGRESS_SHEEN = '#FFFFFF'
@@ -288,6 +295,9 @@ CELL_PADDING_EM = (0.5, 0.7)
 # table.css `.ui.table thead th` padding .92857143em .78571429em, its sides narrowed by
 # `.ui.compact.table th { padding-left/right: .7em }`
 TABLE_HEADER_PADDING_EM = (0.92857143, 0.7)
+# A child row's indent in the first column (a process under its total): Fomantic's table has no
+# tree, so this is WhisperWriter's own choice, one level
+TABLE_INDENT_EM = 1.5
 # table.css `.ui.striped.table > tr:nth-child(2n)` background
 TABLE_STRIPE = 'rgba(0, 0, 50, 0.02)'
 # The waveform's unplayed bars: Fomantic's custom scrollbar thumb (@thumbBackground,

@@ -10,7 +10,8 @@ columns line up. A value never pushes the page sideways: it wraps inside its cel
 path with no spaces gets invisible break opportunities (a zero-width space after `\\`, `/`,
 `_`, `.`, `-`, `:`, `=` and `,`) for display only; the raw value is the cell's tooltip.
 Colours, borders and padding are the stylesheet's (`QLabel[semanticRole="table-cell"]` ...);
-the stripe and hover states are the dynamic properties `semanticStripe` / `semanticHover`.
+the stripe and hover states are the dynamic properties `semanticStripe` / `semanticHover`, an
+indented first cell `semanticIndent` (its level).
 """
 import re
 
@@ -91,9 +92,11 @@ class Table(QFrame):
         label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         return label
 
-    def set_rows(self, rows):
+    def set_rows(self, rows, indents=None):
         """Replace the body. A row is a sequence of one value per column: a string, or a QWidget
-        shown as it is in a cell of the same look."""
+        shown as it is in a cell of the same look. `indents` (optional): one level per row,
+        0 = none; the first cell of a row at level n starts n * TABLE_INDENT_EM further in
+        (a process listed under its total)."""
         for cells in self._rows:
             for cell in cells:
                 self._grid.removeWidget(cell)
@@ -116,6 +119,8 @@ class Table(QFrame):
                     cell = self._label(value, 'table-cell', column)
                     cell.setToolTip(str(value))
                     given.append(None)
+                if column == 0 and indents is not None and r < len(indents) and indents[r]:
+                    cell.setProperty('semanticIndent', int(indents[r]))
                 cell.setProperty('semanticStripe', r % 2 == 1)
                 cell.setProperty('semanticHover', False)
                 cell.installEventFilter(self._filter)

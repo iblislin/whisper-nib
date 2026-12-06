@@ -114,6 +114,8 @@ Values read from the pinned Fomantic-UI 2.9.4 (MIT) sources,
 | progress | `PROGRESS_TRACK`, `PROGRESS_RADIUS_PX`, `PROGRESS_BAR_HEIGHT_EM`, `PROGRESS_BAR_MIN_WIDTH_EM`, `PROGRESS_BAR` | `rgba(0,0,0,.1)`, 4 px, `1.75em`, `2.5em`, `#2185D0` | `progress.css .ui.progress`, `.bar`, `.ui.primary.progress .bar` |
 | progress text | `PROGRESS_PERCENT_TEXT`, `PROGRESS_PERCENT_FONT_EM`, `PROGRESS_LABEL_TEXT`, `PROGRESS_LABEL_GAP_EM` | `rgba(255,255,255,.7)` bold `.92857143em`, `rgba(0,0,0,.87)` bold, `.2em` | `.bar > .progress`, `.ui.progress > .label` |
 | progress states | `PROGRESS_SUCCESS` / `_TEXT`, `PROGRESS_ERROR` / `_TEXT` | `#21BA45` / `#1A531B`, `#DB2828` / `#912D2B` | `.ui.progress.success`, `.ui.progress.error` |
+| progress tiny | `PROGRESS_TINY_FONT_EM`, `PROGRESS_TINY_BAR_HEIGHT_EM`, `PROGRESS_TINY_WIDTH_EM` | `.857em` (12/14 rem), `.5em`, 9 em (WhisperWriter's own: a table cell hands a widget only its size hint) | `.ui.tiny.progress`, `progress.variables @tinyBarHeight` |
+| table indent | `TABLE_INDENT_EM` | 1.5 em per level (WhisperWriter's own: Fomantic's table has no tree) | none |
 | progress sheen | `PROGRESS_ACTIVE_MS`, `PROGRESS_SHEEN`, `PROGRESS_SHEEN_OPACITY`, `PROGRESS_FILL_MS` | 2 s, white, `.3` → 0 while growing from the left, `.1s` | `.ui.active.progress .bar::after`, `@keyframes progress-active` |
 | modal | `MODAL_WIDTH_PX`, `MODAL_BACKGROUND`, `MODAL_DIVIDER` | 510 px at 14 px (scaled), white, `rgba(34,36,38,.15)` | `modal.css .ui.tiny.modal` (>= 992 px) |
 | modal header | `MODAL_HEADER_TEXT`, `MODAL_HEADER_PADDING_REM`, `MODAL_HEADER_FONT_EM` | `rgba(0,0,0,.85)` bold, `1.25rem 1.5rem`, `1.3em` | `.ui.modal > .header`, `.ui.tiny.modal > .header:not(.ui)` |

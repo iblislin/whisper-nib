@@ -150,5 +150,42 @@ class TableTests(unittest.TestCase):
         self.assertEqual(len(tokens.TABLE_HEADER_PADDING_EM), 2)
 
 
+class Indent(unittest.TestCase):
+    """0.2.1 #8: a child row (a process under its total) is indented in its first column."""
+
+    def setUp(self):
+        themed(self)
+        self.table = Table(['Name', 'Value'])
+        self.addCleanup(dispose, self.table)
+        self.table.set_rows([('Memory', '1.5 GB'), ('App', '300 MB'), ('Server', '1.2 GB')],
+                            indents=[0, 1, 1])
+        self.table.resize(400, 200)
+        self.table.show()
+        self.addCleanup(self.table.hide)
+        APP.processEvents()
+
+    def test_the_level_is_a_property_of_the_first_cell_only(self):
+        self.assertEqual([self.table.cell(r, 0).property('semanticIndent') or 0 for r in range(3)],
+                         [0, 1, 1])
+        self.assertFalse(self.table.cell(1, 1).property('semanticIndent'))
+
+    def test_an_indented_label_starts_further_in_by_the_indent_token(self):
+        base = self.table.cell(0, 0).fontInfo().pixelSize()
+        plain = self.table.cell(0, 0).contentsRect().left()
+        indented = self.table.cell(1, 0).contentsRect().left()
+        pad = tokens.CELL_PADDING_EM[1]
+        self.assertEqual(indented - plain,
+                         tokens.px(pad + tokens.TABLE_INDENT_EM, base) - tokens.px(pad, base))
+        self.assertGreater(indented - plain, base)
+
+    def test_set_rows_without_indents_clears_them(self):
+        self.table.set_rows([('a', 'b')])
+        self.assertFalse(self.table.cell(0, 0).property('semanticIndent'))
+
+    def test_a_widget_in_the_first_column_is_indented_too(self):
+        self.table.set_rows([(QLabel('x'), 'b')], indents=[1])
+        self.assertEqual(self.table.cell(0, 0).property('semanticIndent'), 1)
+
+
 if __name__ == '__main__':
     unittest.main()
