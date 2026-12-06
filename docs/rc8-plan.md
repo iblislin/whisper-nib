@@ -106,6 +106,14 @@ the user.
   private repo, the upgrade-chain installs must run in order, and artifacts would carry the
   models. Estimate ~11-12 min after both, to be confirmed by the measurement.
 - The calendar heatmap (user idea, 2026-12-05).
+- Tray menu polish (user, 2026-12-06): (a) each item's icon sits flush against the menu's left
+  edge; give it left padding so the item reads symmetric, taking the value from Fomantic's
+  `.ui.dropdown .menu > .item` padding (the icon starts where the item's text would start in a
+  menu without icons) — through the QMenu rules in `src/semantic_qt/stylesheet.py`
+  (`QMenu::icon` / `QMenu::item`), checked with a screenshot at 1.0 / 1.25 / 1.5 / 2.0 scale;
+  (b) 「修正最近的口述…」 loses the ellipsis (`CORRECT_LABEL` in `src/tray.py`, "Correct recent
+  dictation…", and its zh-TW translation): it opens the correction view directly, it does not
+  ask for more input first.
 - **Design first: model-specific settings** (user, 2026-12-06). `initial_prompt`, `hotwords`
   (and perhaps temperature / VAD) may need to depend on the model: r3.2 may want no prompt
   where the base turbo wants one (see the layer-1 measurement, docs/numbers-plan.md). Write a
