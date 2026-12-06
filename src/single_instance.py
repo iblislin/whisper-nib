@@ -173,18 +173,31 @@ def _ensure_qt_app():
     return QApplication.instance() or QApplication(sys.argv)
 
 
+def allow_foreground():
+    """Windows: hand this launch's right to take the foreground on to the primary (ASFW_ANY),
+    or its window only flashes in the taskbar; the same call as bin/whisper-correct."""
+    if sys.platform == 'win32':
+        import ctypes
+        ctypes.windll.user32.AllowSetForegroundWindow(-1)
+
+
 class Waker:
     """Ask the primary to come to the front; one connection, kept while it is open."""
 
-    def __init__(self, name=None, ensure_app=_ensure_qt_app):
+    def __init__(self, name=None, ensure_app=_ensure_qt_app, allow_foreground=allow_foreground):
         self.name = name or instance_name()
         self.ensure_app = ensure_app
+        self.allow_foreground = allow_foreground
+        self.allowed = False
         self.sock = None
         self.buffer = b''
 
     def step(self):
         """One short attempt; True once the primary has answered."""
         from PySide6.QtNetwork import QLocalSocket
+        if not self.allowed:
+            self.allowed = True
+            self.allow_foreground()
         if self.sock is None:
             self.ensure_app()
             sock = QLocalSocket()

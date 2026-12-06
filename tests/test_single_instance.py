@@ -9,7 +9,6 @@ which uses the real module: raced launch pairs end with exactly one primary ever
 SIGKILLed holder does not block the next launch, and a hung primary gives NOT_RESPONDING within
 a bounded time.
 """
-import ctypes
 import os
 import signal
 import subprocess
@@ -252,6 +251,24 @@ class FakeWaker:
 
     def close(self):
         self.closed = True
+
+
+class WakerForegroundSpec(unittest.TestCase):
+    def test_the_launch_passes_its_foreground_right_on_before_asking(self):
+        # Windows lets only the process the user just started take the foreground; like
+        # bin/whisper-correct, the waking launch hands that right to the primary.
+        order = []
+        waker = single_instance.Waker('wwtest-nobody-listens-here',
+                                      ensure_app=lambda: order.append('app'),
+                                      allow_foreground=lambda: order.append('allow'))
+        self.assertFalse(waker.step())
+        self.assertFalse(waker.step())
+        waker.close()
+        self.assertEqual(order, ['allow', 'app', 'app'])
+
+    def test_allow_foreground_does_nothing_off_windows(self):
+        with mock.patch.object(sys, 'platform', 'linux'):
+            single_instance.allow_foreground()     # must not touch ctypes.windll
 
 
 class ClaimSpec(unittest.TestCase):
