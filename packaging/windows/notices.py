@@ -45,6 +45,25 @@ FALLBACKS = {
     'tokenizers': ('Apache-2.0', os.path.join(LICENCES_DIR, 'Apache-2.0.txt')),
 }
 
+# #7: packages whose metadata names a GPL licence the MSI does not ship under plain GPL terms.
+# The licence line written to the notices replaces the metadata's, and the optional text file is
+# added when the package's own licence files do not already carry it (EXCEPTION_MARKER).
+#   pyinstaller 6.22.3: COPYING.txt of the tag v6.22.3
+#     (https://github.com/pyinstaller/pyinstaller/blob/v6.22.3/COPYING.txt) says "GNU General Public
+#     License ... version 2 ... or any later version" plus a "Bootloader Exception", and puts only
+#     ./bootloader/ and ./PyInstaller/loader under it. The MSI distributes the bootloader (the
+#     frozen executable) and none of PyInstaller's other files, so the exception is what applies.
+#     licenses/PyInstaller-bootloader-exception.txt is lines 6-36 of that COPYING.txt, verbatim.
+#   pyinstaller-hooks-contrib 2026.10: its LICENSE offers Apache-2.0 or GPL-2.0-or-later; the hooks
+#     are not distributed in the MSI, and Apache-2.0 is the one taken.
+EXCEPTION_MARKER = 'unlimited permission to link or embed compiled bootloader'
+LICENCE_OVERRIDES = {
+    'pyinstaller': ('GPL-2.0-or-later WITH Bootloader-exception; only the bootloader is distributed, '
+                    'not PyInstaller itself',
+                    os.path.join(LICENCES_DIR, 'PyInstaller-bootloader-exception.txt')),
+    'pyinstaller-hooks-contrib': ('Apache-2.0 (chosen of Apache-2.0 OR GPL-2.0-or-later)', None),
+}
+
 # rc.8 item 8: LGPLv3 section 4 asks where the corresponding source of the library can be had. The
 # MSI ships these unmodified, as separate replaceable files (a PyInstaller one-folder build), so the
 # source is the upstream's own, for exactly the locked version ({version} is the installed one).
@@ -121,9 +140,10 @@ def licence_texts(dist):
     return texts
 
 
-def collect(packages, find=importlib.metadata.distribution, fallbacks=None):
+def collect(packages, find=importlib.metadata.distribution, fallbacks=None, overrides=None):
     """(entries, problems) for the locked packages; a problem is a line saying what is wrong."""
     fallbacks = FALLBACKS if fallbacks is None else fallbacks
+    overrides = LICENCE_OVERRIDES if overrides is None else overrides
     entries, problems = [], []
     for name, version in packages:
         try:
@@ -141,6 +161,11 @@ def collect(packages, find=importlib.metadata.distribution, fallbacks=None):
             if not texts:
                 with open(path, encoding='utf-8') as f:
                     texts = [(os.path.basename(path), f.read())]
+        if overrides.get(name):
+            licence, extra = overrides[name]
+            if extra and not any(EXCEPTION_MARKER in ' '.join(body.split()) for _n, body in texts):
+                with open(extra, encoding='utf-8') as f:
+                    texts = texts + [(os.path.basename(extra), f.read())]
         if not licence:
             problems.append(f'{name} {version}: no licence in its metadata')
         if not texts:
@@ -149,7 +174,35 @@ def collect(packages, find=importlib.metadata.distribution, fallbacks=None):
         if 'LGPL' in (licence or '').upper() and not source:
             problems.append(f'{name} {version}: LGPL, but no source location in LGPL_SOURCES')
         entries.append(Entry(name, dist.version, licence or 'UNKNOWN', texts, source))
+    problems += gpl_problems(entries)
     return entries, problems
+
+
+_GPL = re.compile(r'GPL|General Public License', re.I)
+_NOT_GPL = re.compile(r'LGPL|Lesser General Public License|Library General Public License', re.I)
+
+
+def names_gpl(licence):
+    """True when a licence line names the (non-Lesser) GNU GPL."""
+    return bool(_GPL.search(_NOT_GPL.sub('', licence)))
+
+
+def gpl_problems(entries):
+    """#7: an entry that names the GPL must also name the exception that makes it distributable
+    here, or the licence chosen instead of it ("chosen of ..."), and a claimed Bootloader
+    exception must come with its text."""
+    problems = []
+    for e in entries:
+        lowered = e.licence.lower()
+        if not names_gpl(e.licence):
+            continue
+        if 'exception' not in lowered and 'chosen of' not in lowered:
+            problems.append(f'{e.name} {e.version}: licence "{e.licence}" names the GPL without an '
+                            'exception or a chosen alternative (add it to LICENCE_OVERRIDES)')
+        elif 'bootloader-exception' in lowered and not any(
+                EXCEPTION_MARKER in ' '.join(body.split()) for _n, body in e.texts):
+            problems.append(f'{e.name} {e.version}: claims the Bootloader exception but ships no text of it')
+    return problems
 
 
 def _read(path):

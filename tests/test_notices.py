@@ -214,6 +214,98 @@ class LgplSources(unittest.TestCase):
         self.assertIn('  source: https://code.qt.io/cgit/pyside/pyside-setup.git/tag/?h=v6.12.1', text)
 
 
+EXCEPTION_SENTENCE = 'unlimited permission to link or embed compiled bootloader'
+
+# What the wheels of the locked versions really declare (read 2026-12-07 from
+# pyinstaller 6.22.3 and pyinstaller-hooks-contrib 2026.10): the long License string of
+# pyinstaller is over declared_licence()'s 100-character limit, so only its GPLv2 classifier
+# used to reach the notices.
+PYINSTALLER_META = {
+    'License': 'GPLv2-or-later with a special exception which allows to use PyInstaller to build '
+               'and distribute non-free programs (including commercial ones)',
+    'Classifier': ['License :: OSI Approved :: GNU General Public License v2 (GPLv2)'],
+}
+HOOKS_META = {
+    'Classifier': ['License :: OSI Approved :: Apache Software License',
+                   'License :: OSI Approved :: GNU General Public License v2 (GPLv2)'],
+}
+
+
+class GplEntries(unittest.TestCase):
+    """#7: a GPL entry names the exception that lets the MSI ship it, or the licence chosen instead."""
+
+    def setUp(self):
+        self.addCleanup(DISTS.pop, 'pyinstaller', None)
+        self.addCleanup(DISTS.pop, 'pyinstaller-hooks-contrib', None)
+
+    def real_like(self, pyinstaller_files=None):
+        DISTS['pyinstaller'] = FakeDist(
+            '6.22.3', PYINSTALLER_META,
+            {'pyinstaller-6.22.3.dist-info/licenses/COPYING.txt': 'FULL GPL TEXT'}
+            if pyinstaller_files is None else pyinstaller_files)
+        DISTS['pyinstaller-hooks-contrib'] = FakeDist(
+            '2026.10', HOOKS_META, {'pyinstaller_hooks_contrib-2026.10.dist-info/licenses/LICENSE': 'APACHE'})
+        return notices.collect([('pyinstaller', '6.22.3'), ('pyinstaller-hooks-contrib', '2026.10')], find)
+
+    def test_the_pyinstaller_entry_states_the_bootloader_exception(self):
+        entries, problems = self.real_like()
+        self.assertEqual(problems, [])
+        entry = next(e for e in entries if e.name == 'pyinstaller')
+        self.assertIn('GPL-2.0-or-later WITH Bootloader-exception', entry.licence)
+        self.assertIn('only the bootloader is distributed', entry.licence)
+
+    def test_the_exception_text_is_in_the_rendered_notices_even_when_the_wheel_lacks_it(self):
+        entries, problems = self.real_like(pyinstaller_files={})
+        self.assertEqual(problems, [])
+        text = notices.render(entries, [])
+        self.assertIn(EXCEPTION_SENTENCE, ' '.join(text.split()))
+
+    def test_the_exception_text_is_not_duplicated_when_the_wheel_carries_it(self):
+        files = {'pyinstaller-6.22.3.dist-info/licenses/COPYING.txt':
+                 'Bootloader Exception\n' + EXCEPTION_SENTENCE.replace(' link', '\nlink')}
+        entries, _ = self.real_like(pyinstaller_files=files)
+        text = notices.render(entries, [])
+        self.assertEqual(' '.join(text.split()).count(EXCEPTION_SENTENCE), 1)
+
+    def test_hooks_contrib_names_the_licence_chosen_of_apache_or_gpl(self):
+        entries, problems = self.real_like()
+        self.assertEqual(problems, [])
+        entry = next(e for e in entries if e.name == 'pyinstaller-hooks-contrib')
+        self.assertIn('Apache-2.0', entry.licence)
+        self.assertIn('chosen of', entry.licence)
+
+    def test_a_gpl_entry_without_exception_or_alternative_fails(self):
+        for licence in ('GNU General Public License v2 (GPLv2)', 'GPL-3.0-only', 'GPLv2 OR Apache-2.0'):
+            problems = notices.gpl_problems([notices.Entry('x', '1', licence, [('COPYING', 't')])])
+            self.assertTrue(problems, licence)
+
+    def test_entries_that_are_not_gpl_or_that_name_their_way_out_pass(self):
+        ok = ['MIT', 'Apache-2.0', 'LGPL-3.0-only (chosen of LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only)',
+              'GNU Lesser General Public License v3 (LGPLv3)', 'LGPLv3',
+              'GPL-2.0-or-later WITH Bootloader-exception; only the bootloader is distributed']
+        for licence in ok:
+            texts = [('COPYING', EXCEPTION_SENTENCE)]
+            self.assertEqual(notices.gpl_problems([notices.Entry('x', '1', licence, texts)]), [], licence)
+
+    def test_a_claimed_bootloader_exception_needs_its_text(self):
+        entry = notices.Entry('pyinstaller', '1', 'GPL-2.0-or-later WITH Bootloader-exception', [('x', 'GPL')])
+        self.assertTrue(notices.gpl_problems([entry]))
+
+    def test_collect_reports_a_gpl_package_that_has_no_exception(self):
+        DISTS['gplpkg'] = FakeDist('1.0', {'License': 'GPL-3.0-only'}, {'g.dist-info/COPYING': 'TEXT'})
+        self.addCleanup(DISTS.pop, 'gplpkg')
+        _entries, problems = notices.collect([('gplpkg', '1.0')], find, {})
+        self.assertTrue(any('gplpkg' in p and 'GPL' in p for p in problems), problems)
+
+    def test_the_overridden_packages_are_in_the_real_lock(self):
+        # control: an override for a package the MSI does not lock would be dead code
+        with open(os.path.join(REPO, 'packaging', 'windows', 'requirements.txt'), encoding='utf-8') as f:
+            names = [n for n, _v in notices.lock_packages(f.read())]
+        self.assertTrue(notices.LICENCE_OVERRIDES)
+        for name in notices.LICENCE_OVERRIDES:
+            self.assertIn(name, names)
+
+
 class HandList(unittest.TestCase):
     def test_hand_entries_never_guess_a_model_licence(self):
         entries = notices.hand_entries(whispercpp_licence=None, whispercpp_version='v1.9.6',
