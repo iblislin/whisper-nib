@@ -191,6 +191,10 @@ TYPING_INPUT_METHODS = when(
 VAD_FILTER_ON = when('model_options.local.vad_filter', [True],
                      QT_TRANSLATE_NOOP('config_models',
                                        'Only has an effect while VAD filter (Local) is on.'))
+# rc.8 item 4: where the status window sits only matters while the window is shown.
+STATUS_WINDOW_ON = when('misc.status_indicator', [True],
+                        QT_TRANSLATE_NOOP('config_models',
+                                          'Only has an effect while Show status window is on.'))
 USES_GPU = when(
     'model_options.whispercpp.device', ['gpu'],
     QT_TRANSLATE_NOOP('config_models',
@@ -1162,10 +1166,26 @@ class Misc(Section):
         json_schema_extra=ui(apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
                              display_after='misc.noise_on_completion'),
         description=(
-            'Show a small floating label at the top centre of the screen: Recording while you '
-            'speak, Transcribing while the text is being made, Error when it failed. Mouse and '
+            'Show a small floating label on the screen: Recording while you speak, '
+            'Transcribing while the text is being made, Error when it failed. Mouse and '
             'keyboard pass through it, so it never takes the focus. The tray icon shows the '
             'same states either way.'))
+    # rc.8 item 4. Four short labels: they fit one button row in both languages at the window's
+    # minimum width (tests/test_status_position.py measures it), so the window shows a button group.
+    status_position: Literal['top', 'bottom', 'left', 'right'] = Field(
+        'top', title='Status window position',
+        json_schema_extra=ui(
+            apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
+            display_after='misc.status_indicator', applies_when=[STATUS_WINDOW_ON],
+            option_labels={
+                'top': QT_TRANSLATE_NOOP('config:misc.status_position', 'Top'),
+                'bottom': QT_TRANSLATE_NOOP('config:misc.status_position', 'Bottom'),
+                'left': QT_TRANSLATE_NOOP('config:misc.status_position', 'Left'),
+                'right': QT_TRANSLATE_NOOP('config:misc.status_position', 'Right')}),
+        description=(
+            'Which edge of the screen the status window sits at. Top and bottom: horizontally '
+            'centred; left and right: vertically centred. It stays on the screen the pointer is '
+            'on and never covers the taskbar. The next label shown uses the new place.'))
     noise_on_completion: bool = Field(
         False, title='Noise on completion',
         json_schema_extra=ui(apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,

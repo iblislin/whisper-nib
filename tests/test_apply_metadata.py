@@ -75,6 +75,7 @@ TABLE = {
     'post_processing.opencc_config': (LIVE, 'post_process_transcription per dictation'),
     'misc.print_to_terminal': (LIVE, 'ConfigManager.console_print per message'),
     'misc.status_indicator': (LIVE, 'main.apply_status_indicator creates / removes the label'),
+    'misc.status_position': (LIVE, 'RecIndicator reads it every time a label is shown'),
     'misc.noise_on_completion': (LIVE, 'main.on_transcription_complete per dictation'),
     'misc.save_recordings': (LIVE, 'transcription.transcribe per dictation'),
     'misc.recordings_dir': (RESTART, 'app_paths.configure at start-up'),
@@ -101,7 +102,7 @@ class EverySettingSaysWhenItApplies(unittest.TestCase):
 
     def test_the_review_table_is_the_models_and_covers_all_of_them(self):
         got = {p: config_models.field_meta(p.split('.')).get('apply') for p in self.paths()}
-        self.assertEqual(len(TABLE), 54)     # control: the review covers all 54
+        self.assertEqual(len(TABLE), 55)     # control: the review covers all 55 (rc.8 item 4: +1)
         self.assertEqual(got, {p: level for p, (level, _why) in TABLE.items()})
 
     def test_the_levels_are_ordered_weakest_to_strongest(self):
@@ -170,6 +171,8 @@ PROOFS = {
     'misc.print_to_terminal': ('test_apply_metadata:Misc.test_console_output_follows_the_setting',),
     'misc.status_indicator':
         ('test_apply_metadata:Misc.test_the_status_indicator_follows_the_setting',),
+    'misc.status_position':
+        ('test_status_position:TheLabel.test_the_default_reads_the_setting',),
     'misc.noise_on_completion': ('test_apply_metadata:Misc.test_the_beep_follows_the_setting',),
     'misc.save_recordings':
         ('test_apply_metadata:Misc.test_saving_recordings_follows_the_setting',),

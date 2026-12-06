@@ -96,6 +96,10 @@ NOTICE_HIDE_MS = 3500  # long enough to read why a correction was only pasted
 # REC -> Transcribing: width and background colour, DURATION_FAST_MS (Fomantic has no such
 # animation, so WhisperWriter's own step), eased in and out.
 MORPH_EASING = QEasingCurve.InOutCubic
+# Where the label sits (rc.8 item 4, `misc.status_position`): an edge of the screen's available
+# area, centred along it.
+POSITIONS = ('top', 'bottom', 'left', 'right')
+DEFAULT_POSITION = 'top'
 
 
 def _rgba(css):
@@ -153,9 +157,11 @@ def x11_compositor_running():
 
 
 class RecIndicator(QWidget):
-    def __init__(self, platform_name=None, compositor_probe=x11_compositor_running):
+    def __init__(self, platform_name=None, compositor_probe=x11_compositor_running,
+                 position_source=None):
         """platform_name: Qt's platform plugin (default: the running one); compositor_probe:
-        asked once, only on xcb (tests pass fakes for both)."""
+        asked once, only on xcb (tests pass fakes for both); position_source: a callable
+        returning the wanted POSITIONS value (default: the `misc.status_position` setting)."""
         super().__init__(None)
         platform_name = platform_name or QGuiApplication.platformName()
         self.masked = needs_mask(platform_name, compositor_probe() if platform_name == 'xcb' else True)
@@ -196,7 +202,8 @@ class RecIndicator(QWidget):
         self.morph.setEasingCurve(MORPH_EASING)
         self.morph.valueChanged.connect(self._morph_frame)
         self._morph_from = (0, QColor())             # (width px, background) it started from
-        self._anchor = (0, 0)                        # (centre x, top) the label is laid out around
+        self._anchor = ('top', 0, 0)                 # (position, x, y) the label is laid out around
+        self._position_source = position_source or self._configured_position
         self._wave = False                           # the waveform is part of the label
         self._levels = deque([0.0] * WAVE_PEAKS, maxlen=WAVE_PEAKS)
         self._levels_dirty = False
@@ -401,8 +408,44 @@ class RecIndicator(QWidget):
         self.update()
 
     def _place(self, width):
-        centre_x, top = self._anchor
-        self.setGeometry(centre_x - width // 2, top, width, self.sizeHint().height())
+        """Put the label, `width` wide, around its anchor: the anchored side stays still while
+        the width morphs (centre for top and bottom, the screen-side edge for left and right)."""
+        position, x, y = self._anchor
+        height = self.sizeHint().height()
+        if position == 'top':
+            self.setGeometry(x - width // 2, y, width, height)
+        elif position == 'bottom':
+            self.setGeometry(x - width // 2, y - height, width, height)
+        elif position == 'left':
+            self.setGeometry(x, y - height // 2, width, height)
+        else:       # right
+            self.setGeometry(x - width, y - height // 2, width, height)
+
+    def position(self):
+        """Where the label sits: one of POSITIONS, read from `misc.status_position` every time a
+        label is shown (so a changed setting applies to the next one), 'top' when it is unset."""
+        value = self._position_source()
+        return value if value in POSITIONS else DEFAULT_POSITION
+
+    @staticmethod
+    def _configured_position():
+        from utils import ConfigManager     # not at import time: the model layer is heavy
+        try:
+            return ConfigManager.get_config_value('misc', 'status_position')
+        except RuntimeError:        # no configuration loaded (a bare widget in a test)
+            return DEFAULT_POSITION
+
+    def _anchor_for(self, position, screen, margin):
+        """(position, x, y) the label is laid out around, on `screen` (its available area):
+        top / bottom: the horizontal centre and the edge `margin` in from the screen's edge;
+        left / right: the edge `margin` in from the screen's edge and the vertical centre."""
+        if position == 'top':
+            return position, screen.center().x(), screen.top() + margin
+        if position == 'bottom':
+            return position, screen.center().x(), screen.top() + screen.height() - margin
+        if position == 'left':
+            return position, screen.left() + margin, screen.center().y()
+        return position, screen.left() + screen.width() - margin, screen.center().y()
 
     def _present(self, text, icon_name, icon_color, text_color, background, wave=False, morph=False):
         if morph:
@@ -418,9 +461,10 @@ class RecIndicator(QWidget):
         self._text_color = text_color
         # The screen under the pointer is the one being looked at; primary may not be.
         screen = (QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()).availableGeometry()
-        # Horizontally centred, BADGE_MARGIN_EM below the top edge (the user's choice, 2026-10-08).
+        # BADGE_MARGIN_EM in from the chosen edge; centred along it. Top, horizontally centred, is
+        # the user's choice of 2026-10-08 and the default; rc.8 item 4 added the other edges.
         margin = round(BADGE_MARGIN_EM * QFontInfo(QApplication.font()).pixelSize())
-        self._anchor = (screen.center().x(), screen.top() + margin)
+        self._anchor = self._anchor_for(self.position(), screen, margin)
         self._morph_progress = 0.0
         if morph:
             self.morph.start()      # its first frame sets the old width and colour again
