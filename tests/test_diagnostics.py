@@ -157,6 +157,59 @@ class OtherSections(unittest.TestCase):
             self.assertIn(f'[{dg.section_title(title)}]', text)   # the shown (translated) title
 
 
+def schema_sections(file_version, read_only=False, pending=(), program=3):
+    from utils import UpgradeState
+    state = UpgradeState(file_version, program, read_only, list(pending))
+    return dg.collect(config(), environ(), Environment('linux', frozenset()), RUNTIME,
+                      frozen=False, schema=state)
+
+
+class ConfigurationSchema(unittest.TestCase):
+    """rc.7 item 1: the schema version of the configuration file, and the read-only state of one
+    that is newer than the program."""
+
+    def rows(self, *args, **kw):
+        return rows(schema_sections(*args, **kw), dg.SCHEMA_SECTION)
+
+    def test_a_newer_file_says_it_is_read_only(self):
+        shown = self.rows(99, read_only=True)
+        self.assertEqual((shown['檔案內的版本'], shown['本程式的版本']), ('99', '3'))
+        self.assertEqual(shown['狀態'], '唯讀：由較新的版本寫成，不會被覆寫')
+
+    def test_a_current_file(self):
+        self.assertEqual(self.rows(3)['狀態'], '最新')
+
+    def test_an_older_file_names_the_backup_the_next_save_keeps(self):
+        self.assertEqual(self.rows(1)['狀態'],
+                         '版本較舊；儲存時會升級，舊檔保留為 config.yaml.v1.bak')
+
+    def test_pending_choices_say_where_to_review_them(self):
+        from config_upgrade import Option, Question
+        question = Question('v4.x', 't', 'e', (Option('a', 'A'), Option('b', 'B')), 'a')
+        self.assertEqual(self.rows(1, pending=[question])['狀態'],
+                         '已用建議的答案升級；請開啟設定檢視這些選擇')
+
+    def test_no_file(self):
+        shown = self.rows(None)
+        self.assertEqual(shown['檔案內的版本'], '—')
+        self.assertEqual(shown['狀態'], '尚無設定檔（使用預設值）')
+
+    def test_it_is_in_the_copied_text(self):
+        text = dg.as_text(schema_sections(99, read_only=True))
+        self.assertIn(f'[{dg.section_title(dg.SCHEMA_SECTION)}]', text)
+        self.assertIn('唯讀', text)
+
+    def test_callers_that_pass_no_state_get_no_section(self):
+        self.assertNotIn(dg.SCHEMA_SECTION, [title for title, _ in sections()])
+
+    def test_the_live_collector_reads_the_config_manager(self):
+        from utils import ConfigManager, UpgradeState
+        state = UpgradeState(99, 3, True, [])
+        with mock.patch.object(ConfigManager, 'get_upgrade_state', return_value=state):
+            found = dg.collect_current(config(), RUNTIME)
+        self.assertEqual(rows(found, dg.SCHEMA_SECTION)['檔案內的版本'], '99')
+
+
 class RealProcessSentinel(unittest.TestCase):
     """The live collector over the real os.environ with a sentinel secret set."""
 

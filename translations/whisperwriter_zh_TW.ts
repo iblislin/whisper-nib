@@ -1009,6 +1009,17 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
+    <name>config_upgrade</name>
+    <message>
+        <source>The configuration file was written by a newer WhisperWriter (schema version {file}; this program understands up to {program}). It is read-only here: what is understood is used, changes are not saved and the file is never overwritten.</source>
+        <translation>設定檔是由較新的 WhisperWriter 寫成的（結構版本 {file}；本程式最高支援 {program}）。這裡只能唯讀：看得懂的部分會照用，修改不會儲存，檔案也絕不會被覆寫。</translation>
+    </message>
+    <message>
+        <source>Updating the configuration file needs a few choices of yours. The recommended answers are in use for now; open Settings to review them.</source>
+        <translation>更新設定檔需要你做幾個選擇。目前先採用建議的答案；請開啟「設定」檢視這些選擇。</translation>
+    </message>
+</context>
+<context>
     <name>correction_paste</name>
     <message>
         <source>replaced {count} chars</source>
@@ -1119,6 +1130,10 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Runtime environment</source>
         <translation>執行環境</translation>
+    </message>
+    <message>
+        <source>Configuration schema</source>
+        <translation>設定檔版本</translation>
     </message>
     <message>
         <source>Not set</source>
@@ -1252,6 +1267,38 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Audio input problems</source>
         <translation>音訊輸入問題</translation>
+    </message>
+    <message>
+        <source>Read-only: written by a newer version and never overwritten</source>
+        <translation>唯讀：由較新的版本寫成，不會被覆寫</translation>
+    </message>
+    <message>
+        <source>Upgraded with the recommended answers; open Settings to review the choices</source>
+        <translation>已用建議的答案升級；請開啟設定檢視這些選擇</translation>
+    </message>
+    <message>
+        <source>No configuration file yet (defaults in use)</source>
+        <translation>尚無設定檔（使用預設值）</translation>
+    </message>
+    <message>
+        <source>Older version; saving upgrades it and keeps the old file as {backup}</source>
+        <translation>版本較舊；儲存時會升級，舊檔保留為 {backup}</translation>
+    </message>
+    <message>
+        <source>Current</source>
+        <translation>最新</translation>
+    </message>
+    <message>
+        <source>Version in the file</source>
+        <translation>檔案內的版本</translation>
+    </message>
+    <message>
+        <source>Version of this program</source>
+        <translation>本程式的版本</translation>
+    </message>
+    <message>
+        <source>State</source>
+        <translation>狀態</translation>
     </message>
     <message>
         <source>WhisperWriter diagnostics</source>
@@ -1686,12 +1733,40 @@ The third-party components shipped with the program and the full texts of their 
         <translation>請輸入 {low}～{high} 之間的整數</translation>
     </message>
     <message>
+        <source>Choices for the configuration update</source>
+        <translation>設定檔更新的選擇</translation>
+    </message>
+    <message>
+        <source>WhisperWriter was updated and its configuration file needs a few decisions of yours. The recommended answer is selected for each; nothing is saved until you press Apply.</source>
+        <translation>WhisperWriter 已更新，設定檔需要你做幾個決定。每一項都已先選好建議的答案；按下「套用」之前不會儲存任何東西。</translation>
+    </message>
+    <message>
+        <source>{option} (recommended)</source>
+        <translation>{option}（建議）</translation>
+    </message>
+    <message>
+        <source>Configuration file</source>
+        <translation>設定檔</translation>
+    </message>
+    <message>
+        <source>Cannot apply: the configuration file is newer than this program and is never overwritten.</source>
+        <translation>無法套用：設定檔比本程式新，絕不會被覆寫。</translation>
+    </message>
+    <message>
         <source>Unlimited</source>
         <translation>不限</translation>
     </message>
     <message>
         <source>Settings</source>
         <translation>設定</translation>
+    </message>
+    <message>
+        <source>Decide later</source>
+        <translation>稍後再決定</translation>
+    </message>
+    <message>
+        <source>Cannot save</source>
+        <translation>無法儲存</translation>
     </message>
     <message>
         <source>Restart now</source>

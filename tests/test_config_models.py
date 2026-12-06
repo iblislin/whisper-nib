@@ -261,7 +261,8 @@ class A1LiveLinuxConfig(FacadeCase):
         secret = 'model_options.api.api_key'  # compared by hash, never shown in a failure
         # rc.5 item 10 folds these into misc.status_indicator at load time (its own tests
         # pin the migration); a live file written before rc.5 still carries them.
-        migrated = {'misc.hide_status_window', 'misc.recording_indicator'}
+        # A file saved since rc.7 item 1 starts with `schema_version`: the file's version.
+        migrated = {'misc.hide_status_window', 'misc.recording_indicator', 'schema_version'}
         for path, value in leaves.items():
             if path in migrated:
                 continue
@@ -895,7 +896,11 @@ class A2WindowsTemplate(FacadeCase):
         self.assertEqual(cm.get_problems(), [])
         leaves = flatten(raw)
         self.assertGreater(len(leaves), 30)   # control: the file really was read
+        import config_models
         for path, value in leaves.items():
+            if path == 'schema_version':    # the file's version, not a setting (rc.7 item 1)
+                self.assertEqual(value, config_models.SCHEMA_VERSION)
+                continue
             got = cm.get_config_value(*path.split('.'))
             self.assertEqual((got, type(got)), (value, type(value)), path)
 

@@ -1,0 +1,318 @@
+{
+ "rc4_shape": {
+  "config": {
+   "correction_popup": {
+    "history_length": 100,
+    "hotkey": "win+q"
+   },
+   "misc": {
+    "log_dir": null,
+    "noise_on_completion": false,
+    "print_to_terminal": true,
+    "recordings_dir": null,
+    "save_recordings": 20,
+    "status_indicator": false,
+    "ui_language": "auto"
+   },
+   "model_options": {
+    "api": {
+     "api_key": null,
+     "base_url": "https://api.openai.com/v1",
+     "model": "whisper-1"
+    },
+    "common": {
+     "hotwords": "Kafka, GitLab",
+     "initial_prompt": "以下是繁體中文的口述紀錄。",
+     "language": "zh",
+     "temperature": 0.0
+    },
+    "local": {
+     "backend": "ctranslate2",
+     "compute_type": "float16",
+     "condition_on_previous_text": true,
+     "device": "cuda",
+     "model": "large-v3-turbo",
+     "model_path": null,
+     "vad_filter": false,
+     "without_timestamps": false
+    },
+    "use_api": false,
+    "whispercpp": {
+     "device": "gpu",
+     "extra_args": null,
+     "flash_attn": "auto",
+     "model_path": null,
+     "server_path": null,
+     "suppress_nst": true,
+     "threads": 4,
+     "vad_model_path": null
+    }
+   },
+   "post_processing": {
+    "add_trailing_space": true,
+    "cjk_latin_spacing": false,
+    "collapse_punctuation": false,
+    "exclamation_to_period": false,
+    "input_method": "pynput",
+    "opencc_config": "off",
+    "opencc_keep": null,
+    "remove_capitalization": false,
+    "remove_trailing_period": true,
+    "replacements": "臺灣=>台灣",
+    "writing_key_press_delay": 0.005
+   },
+   "recording_options": {
+    "activation_key": "ctrl+shift+space",
+    "input_backend": "auto",
+    "min_duration": 100,
+    "recording_mode": "voice_activity_detection",
+    "sample_rate": 16000,
+    "silence_duration": 700,
+    "sound_device": null,
+    "use_previous_context": true
+   },
+   "updates": {
+    "auto_check": true,
+    "channel": "stable"
+   }
+  },
+  "problems": []
+ },
+ "rc5_shape": {
+  "config": {
+   "correction_popup": {
+    "history_length": 100,
+    "hotkey": "win+q"
+   },
+   "misc": {
+    "log_dir": null,
+    "noise_on_completion": false,
+    "print_to_terminal": true,
+    "recordings_dir": null,
+    "save_recordings": 500,
+    "status_indicator": false,
+    "ui_language": "auto"
+   },
+   "model_options": {
+    "api": {
+     "api_key": null,
+     "base_url": "https://api.openai.com/v1",
+     "model": "whisper-1"
+    },
+    "common": {
+     "hotwords": "Kafka, GitLab",
+     "initial_prompt": null,
+     "language": "zh",
+     "temperature": 0.0
+    },
+    "local": {
+     "backend": "whispercpp",
+     "compute_type": "default",
+     "condition_on_previous_text": true,
+     "device": "auto",
+     "model": "base",
+     "model_path": null,
+     "vad_filter": true,
+     "without_timestamps": false
+    },
+    "use_api": false,
+    "whispercpp": {
+     "device": "gpu",
+     "extra_args": null,
+     "flash_attn": "auto",
+     "model_path": "models/ggml-large-v3-turbo.bin",
+     "server_path": "whisper.cpp/whisper-server.exe",
+     "suppress_nst": true,
+     "threads": 6,
+     "vad_model_path": null
+    }
+   },
+   "post_processing": {
+    "add_trailing_space": true,
+    "cjk_latin_spacing": false,
+    "collapse_punctuation": false,
+    "exclamation_to_period": false,
+    "input_method": "clipboard",
+    "opencc_config": "s2twp",
+    "opencc_keep": null,
+    "remove_capitalization": false,
+    "remove_trailing_period": false,
+    "replacements": null,
+    "writing_key_press_delay": 0.005
+   },
+   "recording_options": {
+    "activation_key": "ctrl_right",
+    "input_backend": "auto",
+    "min_duration": 100,
+    "recording_mode": "press_to_toggle",
+    "sample_rate": 16000,
+    "silence_duration": 900,
+    "sound_device": null,
+    "use_previous_context": true
+   },
+   "updates": {
+    "auto_check": true,
+    "channel": "beta"
+   }
+  },
+  "problems": []
+ },
+ "template_zh_tw": {
+  "config": {
+   "correction_popup": {
+    "history_length": 100,
+    "hotkey": "win+q"
+   },
+   "misc": {
+    "log_dir": null,
+    "noise_on_completion": false,
+    "print_to_terminal": true,
+    "recordings_dir": null,
+    "save_recordings": 2147483647,
+    "status_indicator": true,
+    "ui_language": "auto"
+   },
+   "model_options": {
+    "api": {
+     "api_key": null,
+     "base_url": "https://api.openai.com/v1",
+     "model": "whisper-1"
+    },
+    "common": {
+     "hotwords": "Claude Code, glab snippet, snippet, agent, mirror, spec, push, K8s, MCP, ticket, hover, computer science, 私鑰, 公鑰, hotwords, repo, Schema Registry, Avro, parsing, stack trace, error message, error log, error, token, Docker image, Docker Compose, JSON, YAML file, YAML, Claude, CLAUDE.md, session, tmux session, session id, Ubuntu, Debian, Arch Linux, Fedora, Alpine, Rocky Linux, openSUSE, glab, GitLab, merge request, pipeline, Kafka, consumer group, Docker, systemd, pacman, Harbor, MongoDB, Jira, worktree, rebase, commit",
+     "initial_prompt": "以下是繁體中文的口述紀錄,內容中英夾雜。範例:我剛把 Kafka 的 consumer group 重設,然後在 GitLab 開了一個 MR,請幫我看 pipeline 有沒有過。",
+     "language": "zh",
+     "temperature": 0.0
+    },
+    "local": {
+     "backend": "ctranslate2",
+     "compute_type": "float16",
+     "condition_on_previous_text": false,
+     "device": "cuda",
+     "model": "large-v3-turbo",
+     "model_path": null,
+     "vad_filter": true,
+     "without_timestamps": false
+    },
+    "use_api": false,
+    "whispercpp": {
+     "device": "gpu",
+     "extra_args": null,
+     "flash_attn": "auto",
+     "model_path": null,
+     "server_path": null,
+     "suppress_nst": true,
+     "threads": 4,
+     "vad_model_path": null
+    }
+   },
+   "post_processing": {
+    "add_trailing_space": false,
+    "cjk_latin_spacing": true,
+    "collapse_punctuation": true,
+    "exclamation_to_period": true,
+    "input_method": "clipboard",
+    "opencc_config": "s2tw",
+    "opencc_keep": "文件, 參數, 函數, 權限, 類型, 設備",
+    "remove_capitalization": false,
+    "remove_trailing_period": false,
+    "replacements": "Darker=>Docker, 收按=>提案, 錶單=>表單, 公藥=>公鑰, 私藥=>私鑰, Hardword=>hotwords, confiancize=>computer science, ~tiki=>ticket, Gira=>Jira, ~ncp=>MCP, ~mcb=>MCP, ~kbis=>K8s, KBS=>K8s, ~repple=>repo, ~ripple=>repo, ~spac=>spec,Miro=>Mirror, miro=>mirror, MIRO=>Mirror, ~adrian=>agent, ~adrain=>agent,glabsnippet=>glab snippet, SNIPP=>snippet, snippee=>snippet, ~snippin=>snippet,Snipeed=>snippet, snipy=>snippet, Snipi=>snippet, snipeee=>snippet, SNIP4E=>snippet, ~glab=>glab, ~glap=>glab, ~cloud code=>Claude Code, ~clode=>Claude",
+    "writing_key_press_delay": 0.005
+   },
+   "recording_options": {
+    "activation_key": "f13, ctrl+shift+space",
+    "input_backend": "pynput",
+    "min_duration": 100,
+    "recording_mode": "hold_to_record",
+    "sample_rate": 16000,
+    "silence_duration": 900,
+    "sound_device": null,
+    "use_previous_context": true
+   },
+   "updates": {
+    "auto_check": true,
+    "channel": "stable"
+   }
+  },
+  "problems": []
+ },
+ "template_zh_tw_windows": {
+  "config": {
+   "correction_popup": {
+    "history_length": 100,
+    "hotkey": "win+q"
+   },
+   "misc": {
+    "log_dir": null,
+    "noise_on_completion": false,
+    "print_to_terminal": true,
+    "recordings_dir": null,
+    "save_recordings": 2147483647,
+    "status_indicator": true,
+    "ui_language": "auto"
+   },
+   "model_options": {
+    "api": {
+     "api_key": null,
+     "base_url": "http://127.0.0.1:8080/v1",
+     "model": "whisper-1"
+    },
+    "common": {
+     "hotwords": "Claude Code, glab snippet, snippet, agent, mirror, spec, push, K8s, MCP, ticket, hover, computer science, 私鑰, 公鑰, hotwords, repo, Schema Registry, Avro, parsing, stack trace, error message, error log, error, token, Docker image, Docker Compose, JSON, YAML file, YAML, Claude, CLAUDE.md, session, tmux session, session id, Ubuntu, Debian, Arch Linux, Fedora, Alpine, Rocky Linux, openSUSE, glab, GitLab, merge request, pipeline, Kafka, consumer group, Docker, systemd, pacman, Harbor, MongoDB, Jira, worktree, rebase, commit",
+     "initial_prompt": "以下是繁體中文的口述紀錄,內容中英夾雜。範例:我剛把 Kafka 的 consumer group 重設,然後在 GitLab 開了一個 MR,請幫我看 pipeline 有沒有過。",
+     "language": "zh",
+     "temperature": 0.0
+    },
+    "local": {
+     "backend": "ctranslate2",
+     "compute_type": "float16",
+     "condition_on_previous_text": false,
+     "device": "cpu",
+     "model": "large-v3-turbo",
+     "model_path": null,
+     "vad_filter": true,
+     "without_timestamps": false
+    },
+    "use_api": true,
+    "whispercpp": {
+     "device": "gpu",
+     "extra_args": null,
+     "flash_attn": "auto",
+     "model_path": null,
+     "server_path": null,
+     "suppress_nst": true,
+     "threads": 4,
+     "vad_model_path": null
+    }
+   },
+   "post_processing": {
+    "add_trailing_space": false,
+    "cjk_latin_spacing": true,
+    "collapse_punctuation": true,
+    "exclamation_to_period": true,
+    "input_method": "clipboard",
+    "opencc_config": "s2tw",
+    "opencc_keep": "文件, 參數, 函數, 權限, 類型, 設備",
+    "remove_capitalization": false,
+    "remove_trailing_period": false,
+    "replacements": "Darker=>Docker, 收按=>提案, 錶單=>表單, 公藥=>公鑰, 私藥=>私鑰, Hardword=>hotwords, confiancize=>computer science, ~tiki=>ticket, Gira=>Jira, ~ncp=>MCP, ~mcb=>MCP, ~kbis=>K8s, KBS=>K8s, ~repple=>repo, ~ripple=>repo, ~spac=>spec,Miro=>Mirror, miro=>mirror, MIRO=>Mirror, ~adrian=>agent, ~adrain=>agent,glabsnippet=>glab snippet, SNIPP=>snippet, snippee=>snippet, ~snippin=>snippet,Snipeed=>snippet, snipy=>snippet, Snipi=>snippet, snipeee=>snippet, SNIP4E=>snippet, ~glab=>glab, ~glap=>glab, ~cloud code=>Claude Code, ~clode=>Claude",
+    "writing_key_press_delay": 0.005
+   },
+   "recording_options": {
+    "activation_key": "ctrl_right",
+    "input_backend": "pynput",
+    "min_duration": 100,
+    "recording_mode": "press_to_toggle",
+    "sample_rate": 16000,
+    "silence_duration": 900,
+    "sound_device": null,
+    "use_previous_context": true
+   },
+   "updates": {
+    "auto_check": true,
+    "channel": "stable"
+   }
+  },
+  "problems": []
+ }
+}

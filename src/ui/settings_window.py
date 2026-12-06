@@ -24,7 +24,7 @@ import os
 import sys
 
 from dotenv import load_dotenv, set_key
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractItemView, QAbstractSpinBox, QApplication, QComboBox, QFrame, QHBoxLayout, QLineEdit,
@@ -39,8 +39,8 @@ import i18n  # noqa: E402
 import icons  # noqa: E402
 from i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
 from semantic_qt import (  # noqa: E402
-    ButtonGroup, Buttons, DecimalInput, DividingHeader, Dropdown, Field, FocusFade, LabeledInput,
-    Message, Modal, NumberInput, TextArea, Toggle, VerticalTabs, number_with_unit,
+    ButtonGroup, Buttons, ChoiceModal, DecimalInput, DividingHeader, Dropdown, Field, FocusFade,
+    LabeledInput, Message, Modal, NumberInput, TextArea, Toggle, VerticalTabs, number_with_unit,
 )
 from semantic_qt.form import qcolor  # noqa: E402
 from semantic_qt.modal import REJECT  # noqa: E402
@@ -77,6 +77,17 @@ RESTART_TEXT = QT_TRANSLATE_NOOP(
 UNAPPLIED_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Unapplied changes')
 UNAPPLIED_QUESTION = QT_TRANSLATE_NOOP(
     'settings_window', 'Some changes have not been applied yet. What should happen to them?')
+# rc.7 item 1: the configuration file's schema version (docs/config-schema.md).
+UPGRADE_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Choices for the configuration update')
+UPGRADE_TEXT = QT_TRANSLATE_NOOP(
+    'settings_window',
+    'WhisperWriter was updated and its configuration file needs a few decisions of yours. The '
+    'recommended answer is selected for each; nothing is saved until you press Apply.')
+RECOMMENDED = QT_TRANSLATE_NOOP('settings_window', '{option} (recommended)')
+SCHEMA_NOTICE_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Configuration file')
+READ_ONLY_TIP = QT_TRANSLATE_NOOP(
+    'settings_window',
+    'Cannot apply: the configuration file is newer than this program and is never overwritten.')
 
 # Widgets that use the Enter key themselves: the window does not press OK for it there.
 ENTER_OWNERS = (QLineEdit, QAbstractSpinBox, QTextEdit, QPlainTextEdit, QAbstractItemView,
@@ -644,6 +655,8 @@ class SettingsWindow(Window):
         self.saved_values = None
         self.hotkey_connected = False
         self.category_fields = {}
+        self.upgrade_asked = False
+        self.build_schema_notice()
         self.build_tabs()
         self.token_budget = TokenBudget(self)
         self.build_restart_message()
@@ -700,6 +713,92 @@ class SettingsWindow(Window):
                 self.win_hotkey_panel = WinHotkeyPanel()
                 self.win_hotkey_setting = setting
                 layout.addWidget(self.win_hotkey_panel)
+
+    def build_schema_notice(self):
+        """The Message above the tabs about the file's schema version (rc.7 item 1): a newer
+        file is read-only; an upgrade whose questions nobody has answered runs on the defaults."""
+        self.schema_notice = Message(translate('settings_window', SCHEMA_NOTICE_TITLE), '',
+                                     parent=self)
+        self.schema_notice.setObjectName('settings_schema_notice')
+        self.schema_notice.hide()
+        self.refresh_schema_notice()
+
+    @staticmethod
+    def schema_state():
+        """ConfigManager's UpgradeState, or None while no configuration is loaded."""
+        try:
+            return ConfigManager.get_upgrade_state()
+        except RuntimeError:
+            return None
+
+    def is_read_only(self):
+        state = self.schema_state()
+        return bool(state and state.read_only)
+
+    def refresh_schema_notice(self):
+        try:
+            notices = ConfigManager.get_notices()
+        except RuntimeError:
+            notices = []
+        notice = self.schema_notice
+        notice.setText('\n'.join(notices))
+        notice.set_variant('warning' if self.is_read_only() else 'info')
+        # In the layout (above the tabs) only while there is something to say, so the window's
+        # structure is the pinned one (tabs, restart message, action bar) the rest of the time.
+        in_layout = self.main_layout.indexOf(notice) >= 0
+        if notices and not in_layout:
+            self.main_layout.insertWidget(0, notice)
+        elif not notices and in_layout:
+            self.main_layout.removeWidget(notice)
+        notice.setVisible(bool(notices))
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        # The upgrade's questions are asked the first time the window is shown, never while
+        # it is only built (a start into the tray has nothing to ask a person about).
+        if not self.upgrade_asked:
+            QTimer.singleShot(0, self.ask_upgrade_questions)
+
+    def ask_upgrade_questions(self):
+        """Show the questions of the configuration upgrade in ONE modal, once per window.
+
+        Apply saves the answers through ConfigManager.answer_upgrade (the file is then in the new
+        version and nobody asks again); dismissing it leaves the recommended answers in use and
+        the notice above the tabs, and the same questions come back at the next start."""
+        if self.upgrade_asked:
+            return
+        state = self.schema_state()
+        if state is None or state.read_only or not state.pending:
+            return
+        self.upgrade_asked = True
+        modal = ChoiceModal(translate('settings_window', UPGRADE_TITLE),
+                            translate('settings_window', UPGRADE_TEXT), self)
+        for question in state.pending:
+            options = []
+            for option in question.options:
+                label = translate('config_upgrade', option.label)
+                if option.value == question.default:
+                    label = translate('settings_window', RECOMMENDED).format(option=label)
+                options.append((option.value, label))
+            modal.add_choice(question.id, translate('config_upgrade', question.title),
+                             translate('config_upgrade', question.explanation), options,
+                             value=question.default)
+        modal.add_action(translate('settings_window', 'Decide later'), REJECT)
+        modal.add_action(translate('settings_window', 'Apply'), 'accept', primary=True)
+        try:
+            modal.exec()
+            role, answers = modal.clicked_role(), modal.choices()
+        finally:
+            modal.deleteLater()
+        if role == 'accept':
+            try:
+                ConfigManager.answer_upgrade(answers)
+            except (OSError, ValueError) as error:
+                Modal.message(self, translate('settings_window', 'Cannot save'), str(error))
+            else:
+                self.update_widgets_from_config()
+                self.mark_clean()
+        self.refresh_schema_notice()
 
     def build_restart_message(self):
         self.restart_message = Message(None, '', variant='warning')
@@ -837,10 +936,13 @@ class SettingsWindow(Window):
 
     def refresh_validation(self, *_):
         invalid = self.invalid_settings()
-        self.ok_button.setEnabled(not invalid)
-        self.apply_button.setEnabled(not invalid and self.has_unsaved_changes())
+        read_only = self.is_read_only()
+        self.ok_button.setEnabled(not invalid and not read_only)
+        self.apply_button.setEnabled(not invalid and not read_only and self.has_unsaved_changes())
         tip = ''
-        if invalid:
+        if read_only:
+            tip = translate('settings_window', READ_ONLY_TIP)
+        elif invalid:
             setting, message = invalid[0]
             tip = translate('settings_window', 'Cannot apply: "{setting}" {message}').format(
                 setting=setting.label, message=message)
@@ -881,7 +983,7 @@ class SettingsWindow(Window):
     def apply_settings(self):
         """Write the form. Returns the strongest apply level of what changed, '' when nothing
         did, None when the form is invalid (nothing written)."""
-        if self.invalid_settings():
+        if self.invalid_settings() or self.is_read_only():
             return None
         changed = self.changed_paths()
         if not changed:
@@ -949,6 +1051,10 @@ class SettingsWindow(Window):
             capture = getattr(setting.widget, 'capture', None)
             if capture is not None and capture.is_recording():
                 capture.stop(cancel=True)
+        if self.is_read_only() and self.has_unsaved_changes():
+            # nothing can be saved to a newer file: the edits are dropped, not offered
+            self.update_widgets_from_config()
+            self.mark_clean()
         if self.has_unsaved_changes():
             answer = ask_unapplied(self)
             if answer == 'apply':

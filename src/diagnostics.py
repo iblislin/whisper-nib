@@ -27,6 +27,9 @@ PRECEDENCE_SECTION = QT_TRANSLATE_NOOP('diagnostics', 'Where settings come from'
 ENV_SECTION = QT_TRANSLATE_NOOP('diagnostics', 'Environment variables')
 PATHS_SECTION = QT_TRANSLATE_NOOP('diagnostics', 'Paths')
 ENVIRONMENT_SECTION = QT_TRANSLATE_NOOP('diagnostics', 'Runtime environment')
+# rc.7 item 1: the configuration file's schema version; only collected when the caller passes
+# the ConfigManager's UpgradeState.
+SCHEMA_SECTION = QT_TRANSLATE_NOOP('diagnostics', 'Configuration schema')
 
 UNSET = QT_TRANSLATE_NOOP('diagnostics', 'Not set')
 UNKNOWN = QT_TRANSLATE_NOOP('diagnostics', 'Unknown')
@@ -191,23 +194,59 @@ def environment_rows(environment, runtime):
     ]
 
 
-def collect(config, environ, environment, runtime, frozen=None):
-    """[(section title, rows)]; precedence rows are (label, value, source), the rest pairs."""
+def schema_rows(schema, environ=None, frozen=None):
+    """[(label, value)] for the configuration file's schema version: the file's, the program's,
+    and what that means (a newer file is read-only and never overwritten)."""
+    file_version = schema.file_version
+    if schema.read_only:
+        state = translate('diagnostics', 'Read-only: written by a newer version and never '
+                                         'overwritten')
+    elif schema.pending:
+        state = translate('diagnostics', 'Upgraded with the recommended answers; open Settings '
+                                         'to review the choices')
+    elif file_version is None:
+        state = translate('diagnostics', 'No configuration file yet (defaults in use)')
+    elif file_version < schema.program_version:
+        backup = f'{os.path.basename(app_paths.user_config_path(frozen, environ))}' \
+                 f'.v{file_version}.bak'
+        state = translate('diagnostics', 'Older version; saving upgrades it and keeps the old '
+                                         'file as {backup}').format(backup=backup)
+    else:
+        state = translate('diagnostics', 'Current')
     return [
+        (translate('diagnostics', 'Version in the file'),
+         str(file_version) if file_version is not None else NO_SOURCE),
+        (translate('diagnostics', 'Version of this program'), str(schema.program_version)),
+        (translate('diagnostics', 'State'), state),
+    ]
+
+
+def collect(config, environ, environment, runtime, frozen=None, schema=None):
+    """[(section title, rows)]; precedence rows are (label, value, source), the rest pairs.
+    `schema` (utils.UpgradeState) adds the configuration schema section."""
+    out = [
         (PRECEDENCE_SECTION, precedence_rows(config, environ, frozen)),
         (ENV_SECTION, env_rows(environ)),
         (PATHS_SECTION, path_rows(config, environ, frozen)),
-        (ENVIRONMENT_SECTION, environment_rows(environment, runtime)),
     ]
+    if schema is not None:
+        out.append((SCHEMA_SECTION, schema_rows(schema, environ, frozen)))
+    out.append((ENVIRONMENT_SECTION, environment_rows(environment, runtime)))
+    return out
 
 
 def collect_current(config, runtime, environment=None):
     """collect() for this process: os.environ is read here only through the allow-list."""
     import config_models
+    from utils import ConfigManager
     # The audio callback's overflow counts are this process's own, so they are read here.
     runtime = {'audio_input': audio_stats.snapshot(), **(runtime or {})}
+    try:
+        schema = ConfigManager.get_upgrade_state()
+    except RuntimeError:       # no configuration loaded
+        schema = None
     return collect(config, os.environ, environment or config_models.current_environment(),
-                   runtime)
+                   runtime, schema=schema)
 
 
 def precedence(sections, label):

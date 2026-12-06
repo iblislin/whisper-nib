@@ -1,9 +1,13 @@
 import copy
+import shutil
+import typing
 import yaml
 import os
 
 import app_paths
 import config_models
+import config_upgrade
+from i18n import QT_TRANSLATE_NOOP, translate
 
 # A profile is a small YAML file under profiles/ holding only the keys that differ
 # from src/config.yaml, deep-merged on top of it at load. Selected by name through
@@ -13,6 +17,29 @@ import config_models
 PROFILE_ENV = 'WHISPERWRITER_PROFILE'
 PROFILES_DIR = 'profiles'
 _MISSING = object()
+
+# rc.7 item 1: what the user is told about the configuration file's schema version (English
+# source texts, translated where they are shown; context 'config_upgrade').
+NEWER_NOTICE = QT_TRANSLATE_NOOP(
+    'config_upgrade',
+    'The configuration file was written by a newer WhisperWriter (schema version {file}; this '
+    'program understands up to {program}). It is read-only here: what is understood is used, '
+    'changes are not saved and the file is never overwritten.')
+PENDING_NOTICE = QT_TRANSLATE_NOOP(
+    'config_upgrade',
+    'Updating the configuration file needs a few choices of yours. The recommended answers are '
+    'in use for now; open Settings to review them.')
+
+
+class ConfigReadOnlyError(RuntimeError):
+    """The configuration file is newer than this program: it is never written."""
+
+
+class UpgradeState(typing.NamedTuple):
+    file_version: typing.Optional[int]    # None: there is no file
+    program_version: int
+    read_only: bool                        # the file is newer than the program
+    pending: list                          # the Questions of the upgrade nobody has answered
 
 class ConfigManager:
     _instance = None
@@ -27,6 +54,13 @@ class ConfigManager:
         self.profile_shadow = {}
         self.problems = []
         self.warnings = []
+        # rc.7 item 1: the schema version of the file as loaded, whether it is newer than this
+        # program (then it is never written), the questions of its upgrade still unanswered, and
+        # the answers given during this run (kept across reloads until they are saved).
+        self.file_version = None
+        self.read_only = False
+        self.pending_questions = []
+        self.upgrade_answers = {}
 
     @classmethod
     def initialize(cls, schema_path=None):
@@ -140,6 +174,9 @@ class ConfigManager:
                 else:
                     source[key] = value
 
+        self.file_version = None
+        self.read_only = False
+        self.pending_questions = []
         if config_path and os.path.isfile(config_path):
             try:
                 # Explicit UTF-8: on zh-TW Windows the default is cp950, which cannot decode
@@ -148,12 +185,21 @@ class ConfigManager:
                 # strip one too, but that is its implementation detail; this is the intent.
                 with open(config_path, 'r', encoding='utf-8-sig') as file:
                     user_config = yaml.safe_load(file)
-                    # Settings an older release stored under their old names (rc.5).
-                    config_models.migrate_stored(user_config)
+                    if not isinstance(user_config, dict):
+                        user_config = {}      # an empty file
+                    # Run every upgrade step from the file's schema_version to this program's
+                    # (rc.7 item 1); a newer file is left as it is and becomes read-only.
+                    outcome = config_upgrade.upgrade(user_config, self.upgrade_answers)
+                    self.file_version = outcome.from_version
+                    self.read_only = outcome.newer
+                    self.pending_questions = config_upgrade.unanswered(
+                        outcome, self.upgrade_answers)
                     deep_update(self.config, user_config)
             except yaml.YAMLError:
                 print("Error in configuration file. Using default configuration.")
 
+        for notice in self.notices():
+            print(f"Configuration note: {notice}")
         self.apply_profile(os.environ.get(PROFILE_ENV, '').strip())
         # A value the models reject is reported with its key path, and the app runs with the
         # default for that key rather than refusing to start.
@@ -219,7 +265,7 @@ class ConfigManager:
             return
         with open(path, 'r', encoding='utf-8-sig') as file:  # BOM-tolerant, as above
             overlay = yaml.safe_load(file) or {}
-        config_models.migrate_stored(overlay)
+        config_upgrade.upgrade(overlay, self.upgrade_answers)   # no question is asked for it
 
         def merge(target, patch, trail):
             for key, value in patch.items():
@@ -240,6 +286,11 @@ class ConfigManager:
             raise RuntimeError("ConfigManager not initialized")
         if config_path is None:
             config_path = app_paths.user_config_path()
+        # A file newer than this program is never overwritten (rc.7 item 1), whether it was
+        # that when loaded or became so since.
+        if cls._instance.read_only or cls._newer_on_disk(config_path):
+            raise ConfigReadOnlyError(translate('config_upgrade', NEWER_NOTICE).format(
+                file=cls._instance.file_version, program=config_models.SCHEMA_VERSION))
         # Only valid values are ever written: refuse before the file is opened.
         problems = config_models.problems(cls._instance.config)
         if problems:
@@ -253,8 +304,78 @@ class ConfigManager:
                 node.pop(trail[-1], None)
             else:
                 node[trail[-1]] = original
+        base.pop(config_upgrade.VERSION_KEY, None)
+        cls._keep_backup(config_path)
         with open(config_path, 'w', encoding='utf-8') as file:
+            file.write(f'{config_upgrade.VERSION_KEY}: {config_models.SCHEMA_VERSION}\n')
             yaml.dump(base, file, default_flow_style=False)
+
+    @staticmethod
+    def _version_on_disk(config_path):
+        """The schema version of the file at `config_path`, or None when there is none."""
+        if not os.path.isfile(config_path):
+            return None
+        try:
+            with open(config_path, 'r', encoding='utf-8-sig') as file:
+                return config_upgrade.stored_version(yaml.safe_load(file))
+        except (yaml.YAMLError, OSError, UnicodeDecodeError):
+            return 1
+
+    @classmethod
+    def _newer_on_disk(cls, config_path):
+        version = cls._version_on_disk(config_path)
+        return version is not None and version > config_models.SCHEMA_VERSION
+
+    @classmethod
+    def _keep_backup(cls, config_path):
+        """Before an upgrade rewrites the file, keep the old one as <file>.v<N>.bak (N = the
+        version it had). An existing backup of that version is the older copy: it stays."""
+        version = cls._version_on_disk(config_path)
+        if version is None or version >= config_models.SCHEMA_VERSION:
+            return
+        backup = f'{config_path}.v{version}.bak'
+        if not os.path.exists(backup):
+            shutil.copy2(config_path, backup)
+
+    # rc.7 item 1: the schema version, the questions of an upgrade and the newer-file notice ----
+    @classmethod
+    def get_upgrade_state(cls):
+        """UpgradeState: the file's schema version, this program's, whether the file is
+        read-only (newer) and the upgrade's questions still waiting for an answer."""
+        if cls._instance is None:
+            raise RuntimeError("ConfigManager not initialized")
+        return UpgradeState(cls._instance.file_version, config_models.SCHEMA_VERSION,
+                            cls._instance.read_only, list(cls._instance.pending_questions))
+
+    @classmethod
+    def get_notices(cls):
+        """[str] what the user should be told about the file's schema (interface language)."""
+        if cls._instance is None:
+            raise RuntimeError("ConfigManager not initialized")
+        return cls._instance.notices()
+
+    def notices(self):
+        out = []
+        if self.read_only:
+            out.append(translate('config_upgrade', NEWER_NOTICE).format(
+                file=self.file_version, program=config_models.SCHEMA_VERSION))
+        if self.pending_questions:
+            out.append(translate('config_upgrade', PENDING_NOTICE))
+        return out
+
+    @classmethod
+    def answer_upgrade(cls, answers):
+        """Take the user's answers to the pending questions: re-run the upgrade with them and
+        save at once, so the file carries the new version and nobody is asked again. Meant for
+        the moment the settings window opens, before anything in it is edited (the file is
+        reloaded). Raises ConfigReadOnlyError for a file newer than this program."""
+        if cls._instance is None:
+            raise RuntimeError("ConfigManager not initialized")
+        if cls._instance.read_only:
+            raise ConfigReadOnlyError('the configuration file is newer than this program')
+        cls._instance.upgrade_answers.update(answers)
+        cls.reload_config()
+        cls.save_config()
 
     @classmethod
     def reload_config(cls):

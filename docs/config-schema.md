@@ -1,0 +1,71 @@
+# The configuration schema version (rc.7 item 1)
+
+`config.yaml` carries a top-level `schema_version` (an integer). Version 1 is the shape 0.2.0
+wrote before the key existed, so **a file without the key is version 1**. The program's own
+version is `config_models.SCHEMA_VERSION`; the steps between versions are `config_upgrade.STEPS`
+(a test pins `SCHEMA_VERSION == len(STEPS) + 1`).
+
+| Version | Step | What it does |
+|---|---|---|
+| 1 → 2 | `upgrade_1_to_2` | rc.5: `misc.hide_status_window` and `misc.recording_indicator` became `misc.status_indicator` |
+| 2 → 3 | `upgrade_2_to_3` | rc.6 item 6: `model_options.whispercpp.use_gpu` (bool) became `device` (`gpu` / `cpu`) |
+
+rc.6 item 9 (`misc.save_recordings` may be `-1`, unlimited) needed no step: the stored value was
+already valid.
+
+## Upgrading
+
+* **One function per step**, `upgrade_N_to_N+1(config, ask)`, registered in order in `STEPS`.
+  Opening a file of version N runs every step from N to the latest (a version-1 file opened by a
+  version-4 program runs 1→2, 2→3, 3→4).
+* A step is **pure on the dict** apart from `ask`, has its own tests and is **never edited once
+  released**: a later fix is a new step. A step is written to be harmless on a file that is
+  already in the newer shape (every file written before rc.7 is "version 1", whatever its shape).
+* Adding a step: append the function to `STEPS`, raise `SCHEMA_VERSION`, raise `schema_version`
+  in `config.zh-TW.yaml` and `config.zh-TW.windows.yaml`, add the step's tests. Nothing else.
+* The loader (`utils.ConfigManager.load_user_config`) takes `schema_version` out of the file's
+  dict, so it is **never a setting**; `save_config` writes the program's version as the file's
+  first line. Profiles (`profiles/<name>.yaml`) go through the same chain, with default answers.
+* Loading never writes. The file is rewritten by the next save (Apply / OK in the settings
+  window), and **before** that rewrite a file of an older version is copied to
+  `config.yaml.v<N>.bak` (N = the version it had). A backup that already exists is kept: it is the
+  older copy.
+
+## Questions
+
+A step that needs the user's choice calls `ask(Question(id, title, explanation, options,
+default))` and uses the answer (`Option(value, label)`; ids are `v<target version>.<name>`; the
+texts are English sources marked `QT_TRANSLATE_NOOP('config_upgrade', ...)`). Nothing released
+asks anything yet; the mechanism is tested with steps defined in the tests.
+
+* The settings window collects **all** questions of the chain and shows them in **one** themed
+  modal (`semantic_qt.ChoiceModal`: one row per question, a button group per choice, the
+  recommended option preselected and labelled), the first time the window is shown. 「套用」
+  saves the answers through `ConfigManager.answer_upgrade` (the file is written in the new
+  version, with its backup), so **nobody is asked again**; 「稍後再決定」 keeps the recommended
+  answers in use for this run and the same questions return at the next start.
+* A start without a window (tray only) takes the defaults and prints a notice; the settings
+  window shows the same notice above the tabs until the questions are answered.
+
+## A file newer than the program
+
+The loader runs no step, uses what it understands (unknown keys are kept in memory as they
+always were) and sets the manager read-only: `ConfigManager.save_config` raises
+`ConfigReadOnlyError`, so **the file is never overwritten**; the settings window shows a notice
+and disables 「套用」 / 「確定」; 「診斷」 has a 「設定檔版本」 section saying so. Replacing the file with
+a current one and reloading makes it writable again.
+
+## Portability classes
+
+Every setting carries `ui(portability=...)` (a test fails for one without it):
+
+* `portable`: an ordinary preference (hotkeys, language, text adjustments, decoding options).
+* `machine`: tied to this computer: folders and model paths, the whisper.cpp / faster-whisper
+  engine and device choices, the sound device, the input backend and input method, the API
+  address (it may be a tunnel on this machine), `use_api`.
+* `secret`: the API key. Never exported, never logged.
+
+The classes are for the configuration export / import planned for 0.2.1: export writes the
+`portable` fields plus `schema_version`; import runs the same upgrade chain (with its questions),
+lists every change for confirmation, keeps `machine` fields from the current computer and never
+reads `secret` fields from the imported file.

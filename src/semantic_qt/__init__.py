@@ -10,6 +10,7 @@ from .app import ThemeHelpers, install_theme_helpers, remove_theme_helpers, them
 from .button_group import ButtonGroup
 from .buttons import Buttons
 from .chip_editor import Chip, ChipEditor
+from .choice_modal import ChoiceModal
 from .dimmer import Dimmer
 from .fonts import base_font, pin_base_font
 from .form import (
@@ -32,7 +33,7 @@ from .toggle import Toggle, paint_toggle
 from .vertical_tabs import VerticalTabs
 
 __all__ = [
-    'ButtonGroup', 'Buttons', 'Chip', 'ChipEditor', 'Column', 'DecimalInput', 'Dimmer', 'DividingHeader', 'Dropdown', 'Field', 'FocusFade',
+    'ButtonGroup', 'Buttons', 'Chip', 'ChipEditor', 'ChoiceModal', 'Column', 'DecimalInput', 'Dimmer', 'DividingHeader', 'Dropdown', 'Field', 'FocusFade',
     'LabeledInput', 'ListEditor', 'Loader', 'LoaderRing', 'LoadingSpinner', 'Message', 'Modal', 'base_font', 'number_with_unit', 'pin_base_font',
     'NumberInput', 'PathField', 'Progress', 'PromptLabel', 'ScrollbarFade', 'TEXT', 'TOGGLE', 'TextArea', 'ThemeHelpers',
     'Table', 'Toggle', 'VerticalTabs', 'build_stylesheet', 'has_error_state', 'install_theme_helpers', 'paint_toggle',

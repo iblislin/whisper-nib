@@ -1,0 +1,347 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+rc.7 item 1 through the loader and the saver (utils.ConfigManager): an existing file loads with
+no change in any effective value; the version is written on save and a copy `config.yaml.v<N>.bak`
+is kept before an upgrade rewrites the file; a file NEWER than the program is loaded but never
+overwritten; the questions of an upgrade are asked once and never again. Every test works on
+temp copies, never on the user's real src/config.yaml.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_config_schema_version
+"""
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+import yaml
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+
+import config_models  # noqa: E402
+import config_upgrade  # noqa: E402
+from config_upgrade import Option, Question  # noqa: E402
+from utils import ConfigManager, ConfigReadOnlyError  # noqa: E402
+
+FIXTURES = os.path.join(REPO, 'tests', 'fixtures')
+SOURCES = {
+    'template_zh_tw': os.path.join(REPO, 'config.zh-TW.yaml'),
+    'template_zh_tw_windows': os.path.join(REPO, 'config.zh-TW.windows.yaml'),
+    'rc4_shape': os.path.join(FIXTURES, 'config_rc4_shape.yaml'),
+    'rc5_shape': os.path.join(FIXTURES, 'config_rc5_shape.yaml'),
+}
+
+
+def asking_step(config, ask):
+    config['speed_mode'] = ask(Question(
+        id='v4.speed', title='Speed', explanation='Where does the old speed go?',
+        options=(Option('fast', 'Fast'), Option('slow', 'Slow')), default='slow'))
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.saved_instance = ConfigManager._instance
+        self.tmp = tempfile.mkdtemp()
+        env = mock.patch.dict(os.environ, {'WHISPERWRITER_PROFILE': ''})
+        env.start()
+        self.addCleanup(env.stop)
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.addCleanup(setattr, ConfigManager, '_instance', self.saved_instance)
+
+    def path(self, name='config.yaml'):
+        return os.path.join(self.tmp, name)
+
+    def write(self, data, name='config.yaml'):
+        with open(self.path(name), 'w', encoding='utf-8') as f:
+            if isinstance(data, str):
+                f.write(data)
+            else:
+                yaml.safe_dump(data, f, allow_unicode=True)
+        return self.path(name)
+
+    def copy_of(self, source):
+        target = self.path('config.yaml')
+        shutil.copyfile(source, target)
+        return target
+
+    def load(self, path):
+        """A ConfigManager made the way the app makes it, reading `path`; saving writes there."""
+        cm = ConfigManager()
+        cm.schema = cm.load_config_schema()
+        cm.config = cm.load_default_config()
+        ConfigManager._instance = cm
+        self.config_path = path
+        patcher = mock.patch('app_paths.user_config_path', return_value=path)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        cm.load_user_config(path)
+        return cm
+
+    def read(self, path=None):
+        with open(path or self.path(), 'rb') as f:
+            return f.read()
+
+    def with_asking_step(self):
+        steps = config_upgrade.STEPS + (asking_step,)
+        for target, name, value in ((config_upgrade, 'STEPS', steps),
+                                    (config_models, 'SCHEMA_VERSION', len(steps) + 1)):
+            patcher = mock.patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+
+class NoEffectiveValueChanges(Case):
+    """The committed templates and the rc.4 / rc.5 shaped files load to exactly what the code
+    BEFORE rc.7 item 1 made of them (tests/fixtures/config_effective_before_rc7.json, generated
+    by that code)."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(FIXTURES, 'config_effective_before_rc7.json'), encoding='utf-8') as f:
+            cls.golden = json.load(f)
+
+    def test_the_golden_file_covers_every_source_and_is_not_empty(self):
+        self.assertEqual(set(self.golden), set(SOURCES))
+        for name, entry in self.golden.items():
+            self.assertGreater(len(entry['config']['model_options']), 3, name)
+
+    def test_every_effective_value_is_the_same(self):
+        for name, source in SOURCES.items():
+            with self.subTest(source=name):
+                self.assertTrue(os.path.getsize(source) > 0)
+                cm = self.load(self.copy_of(source))
+                now = json.loads(json.dumps(cm.config, sort_keys=True))
+                self.assertEqual(now, self.golden[name]['config'])
+                self.assertEqual([list(p) for p in cm.problems], self.golden[name]['problems'])
+
+    def test_the_migrations_really_ran_on_the_old_shapes(self):
+        # the control for the parity above: the old keys were present in the source
+        rc5 = self.load(self.copy_of(SOURCES['rc5_shape']))
+        self.assertEqual(rc5.get_config_value('model_options', 'whispercpp', 'device'), 'gpu')
+        self.assertNotIn('use_gpu', rc5.config['model_options']['whispercpp'])
+        rc4 = self.load(self.copy_of(SOURCES['rc4_shape']))
+        self.assertIs(rc4.get_config_value('misc', 'status_indicator'), False)
+        self.assertNotIn('hide_status_window', rc4.config['misc'])
+
+    def test_the_sources_declare_no_version_except_the_templates_that_were_updated(self):
+        for name in ('rc4_shape', 'rc5_shape'):
+            with open(SOURCES[name], encoding='utf-8') as f:
+                self.assertNotIn('schema_version', yaml.safe_load(f), name)
+
+    def test_the_version_never_becomes_a_setting(self):
+        cm = self.load(self.write({'schema_version': 3, 'misc': {'save_recordings': 5}}))
+        self.assertNotIn('schema_version', cm.config)
+        self.assertEqual(cm.get_config_value('misc', 'save_recordings'), 5)
+
+    def test_an_empty_file_loads_as_the_defaults(self):
+        cm = self.load(self.write(''))
+        self.assertEqual(cm.config, cm.load_default_config())
+
+
+class TheTemplatesCarryTheVersion(unittest.TestCase):
+    def test_each_template_declares_the_current_version(self):
+        for name in ('template_zh_tw', 'template_zh_tw_windows'):
+            with open(SOURCES[name], encoding='utf-8-sig') as f:
+                self.assertEqual(yaml.safe_load(f).get('schema_version'),
+                                 config_models.SCHEMA_VERSION, name)
+
+    def test_the_windows_default_config_generator_keeps_it(self):
+        sys.path.insert(0, os.path.join(REPO, 'tools'))
+        import make_windows_default_config as tool
+        built = tool.build_config()
+        self.assertEqual(built['schema_version'], config_models.SCHEMA_VERSION)
+        rendered = tool.render(built, commit='abc', date='2026-01-01')
+        self.assertEqual(yaml.safe_load(rendered)['schema_version'], config_models.SCHEMA_VERSION)
+        # the key leads the body, so a human reading the file sees it first
+        body = rendered.split('\n\n', 1)[1] if '\n\n' in rendered else rendered
+        self.assertTrue(body.lstrip().startswith('schema_version:'), body[:60])
+
+
+class SavingWritesTheVersion(Case):
+    def test_the_first_line_of_a_saved_file_is_the_version(self):
+        cm = self.load(self.write({'misc': {'save_recordings': 5}}))
+        cm.save_config()
+        first = self.read().decode('utf-8').splitlines()[0]
+        self.assertEqual(first, f'schema_version: {config_models.SCHEMA_VERSION}')
+
+    def test_the_saved_file_reloads_to_the_same_values(self):
+        cm = self.load(self.copy_of(SOURCES['rc5_shape']))
+        before = json.loads(json.dumps(cm.config, sort_keys=True))
+        cm.save_config()
+        again = self.load(self.path())
+        self.assertEqual(json.loads(json.dumps(again.config, sort_keys=True)), before)
+        self.assertEqual(again.get_upgrade_state().file_version, config_models.SCHEMA_VERSION)
+
+
+class BackupBeforeAnUpgradeRewrites(Case):
+    def test_the_old_file_is_kept_as_vN_bak_on_the_first_save(self):
+        source = self.copy_of(SOURCES['rc5_shape'])
+        original = self.read(source)
+        cm = self.load(source)
+        self.assertFalse(os.path.exists(self.path('config.yaml.v1.bak')))   # loading writes nothing
+        cm.save_config()
+        self.assertEqual(self.read(self.path('config.yaml.v1.bak')), original)
+        self.assertNotEqual(self.read(), original)
+
+    def test_a_second_save_neither_adds_nor_changes_a_backup(self):
+        cm = self.load(self.copy_of(SOURCES['rc5_shape']))
+        cm.save_config()
+        backup = self.read(self.path('config.yaml.v1.bak'))
+        cm.save_config()
+        self.assertEqual(sorted(n for n in os.listdir(self.tmp) if n.endswith('.bak')),
+                         ['config.yaml.v1.bak'])
+        self.assertEqual(self.read(self.path('config.yaml.v1.bak')), backup)
+
+    def test_a_current_file_is_saved_without_a_backup(self):
+        cm = self.load(self.write({'schema_version': config_models.SCHEMA_VERSION}))
+        cm.save_config()
+        self.assertEqual([n for n in os.listdir(self.tmp) if n.endswith('.bak')], [])
+
+    def test_a_file_that_does_not_exist_yet_is_written_without_a_backup(self):
+        cm = self.load(self.path())
+        cm.save_config()
+        self.assertTrue(os.path.isfile(self.path()))
+        self.assertEqual([n for n in os.listdir(self.tmp) if n.endswith('.bak')], [])
+
+    def test_an_older_backup_of_the_same_version_is_not_overwritten(self):
+        cm = self.load(self.copy_of(SOURCES['rc5_shape']))
+        with open(self.path('config.yaml.v1.bak'), 'w', encoding='utf-8') as f:
+            f.write('the oldest copy\n')
+        cm.save_config()
+        self.assertEqual(self.read(self.path('config.yaml.v1.bak')), b'the oldest copy\n')
+
+    def test_the_backup_is_named_for_the_version_the_file_had(self):
+        with mock.patch.object(config_models, 'SCHEMA_VERSION', 3):
+            cm = self.load(self.write({'schema_version': 2, 'misc': {'save_recordings': 2}}))
+            cm.save_config()
+        self.assertTrue(os.path.isfile(self.path('config.yaml.v2.bak')))
+
+
+class ANewerFileIsReadOnly(Case):
+    NEWER = {'schema_version': 99, 'misc': {'save_recordings': 7, 'from_the_future': 'kept'},
+             'brand_new_section': {'x': 1}}
+
+    def test_it_loads_what_it_understands(self):
+        cm = self.load(self.write(self.NEWER))
+        self.assertEqual(cm.get_config_value('misc', 'save_recordings'), 7)
+        state = cm.get_upgrade_state()
+        self.assertTrue(state.read_only)
+        self.assertEqual((state.file_version, state.program_version),
+                         (99, config_models.SCHEMA_VERSION))
+
+    def test_no_step_runs_on_it(self):
+        old = dict(self.NEWER, misc={'hide_status_window': True})
+        cm = self.load(self.write(old))
+        self.assertEqual(cm.config['misc'].get('hide_status_window'), True)
+
+    def test_saving_refuses_and_the_file_is_untouched(self):
+        path = self.write(self.NEWER)
+        before = self.read(path)
+        cm = self.load(path)
+        with self.assertRaises(ConfigReadOnlyError):
+            cm.save_config()
+        self.assertEqual(self.read(path), before)
+        self.assertEqual(os.listdir(self.tmp), ['config.yaml'])
+
+    def test_the_notice_names_both_versions(self):
+        cm = self.load(self.write(self.NEWER))
+        notices = ConfigManager.get_notices()
+        self.assertEqual(len(notices), 1)
+        self.assertIn('99', notices[0])
+        self.assertIn(str(config_models.SCHEMA_VERSION), notices[0])
+        self.assertTrue(cm.get_upgrade_state().read_only)
+
+    def test_a_current_file_has_no_notice_and_is_writable(self):
+        self.load(self.write({'schema_version': config_models.SCHEMA_VERSION}))
+        self.assertEqual(ConfigManager.get_notices(), [])
+        self.assertFalse(ConfigManager.get_upgrade_state().read_only)
+
+    def test_reloading_after_the_file_is_replaced_by_a_current_one_is_writable_again(self):
+        self.load(self.write(self.NEWER))
+        self.write({'schema_version': config_models.SCHEMA_VERSION})
+        ConfigManager.reload_config()
+        self.assertFalse(ConfigManager.get_upgrade_state().read_only)
+
+
+class QuestionsAreAskedOnceAndNeverAgain(Case):
+    def setUp(self):
+        super().setUp()
+        self.with_asking_step()
+
+    def test_headless_start_takes_the_defaults_and_writes_nothing(self):
+        path = self.write({'misc': {'save_recordings': 2}})
+        before = self.read(path)
+        cm = self.load(path)
+        self.assertEqual(cm.get_config_value('speed_mode'), 'slow')
+        self.assertEqual([q.id for q in cm.get_upgrade_state().pending], ['v4.speed'])
+        self.assertEqual(self.read(path), before)
+        self.assertEqual(os.listdir(self.tmp), ['config.yaml'])
+
+    def test_a_notice_says_the_choices_can_be_reviewed(self):
+        self.load(self.write({}))
+        notices = ConfigManager.get_notices()
+        self.assertEqual(len(notices), 1)
+        self.assertIn('Settings', notices[0])
+
+    def test_answering_applies_the_choice_and_saves_the_new_version(self):
+        cm = self.load(self.write({'misc': {'save_recordings': 2}}))
+        original = self.read()
+        ConfigManager.answer_upgrade({'v4.speed': 'fast'})
+        self.assertEqual(cm.get_config_value('speed_mode'), 'fast')
+        saved = yaml.safe_load(self.read())
+        self.assertEqual(saved['schema_version'], config_models.SCHEMA_VERSION)
+        self.assertEqual(saved['speed_mode'], 'fast')
+        self.assertEqual(saved['misc']['save_recordings'], 2)
+        self.assertEqual(self.read(self.path('config.yaml.v1.bak')), original)
+        self.assertEqual(cm.get_upgrade_state().pending, [])
+        self.assertEqual(ConfigManager.get_notices(), [])
+
+    def test_the_next_start_does_not_ask_again(self):
+        self.load(self.write({}))
+        ConfigManager.answer_upgrade({'v4.speed': 'fast'})
+        again = self.load(self.path())
+        self.assertEqual(again.get_upgrade_state().pending, [])
+        self.assertEqual(again.get_config_value('speed_mode'), 'fast')
+
+    def test_an_unanswered_question_is_asked_again_on_the_next_start(self):
+        self.load(self.write({}))
+        again = self.load(self.path())     # nothing was saved: still version 1
+        self.assertEqual([q.id for q in again.get_upgrade_state().pending], ['v4.speed'])
+
+    def test_reloading_keeps_the_answers_given_this_run(self):
+        self.load(self.write({}))
+        ConfigManager.answer_upgrade({'v4.speed': 'fast'})
+        ConfigManager.reload_config()
+        self.assertEqual(ConfigManager.get_config_value('speed_mode'), 'fast')
+
+    def test_answering_a_read_only_file_is_refused(self):
+        self.load(self.write({'schema_version': 99}))
+        with self.assertRaises(ConfigReadOnlyError):
+            ConfigManager.answer_upgrade({})
+
+
+class ProfilesAreUpgradedToo(Case):
+    def test_an_old_shaped_profile_overlay_is_upgraded_and_its_version_key_does_not_leak(self):
+        base = self.write({'misc': {'save_recordings': 1}})
+        profiles = os.path.join(self.tmp, 'profiles')
+        os.makedirs(profiles)
+        with open(os.path.join(profiles, 'p.yaml'), 'w', encoding='utf-8') as f:
+            yaml.safe_dump({'schema_version': 1,
+                            'model_options': {'whispercpp': {'use_gpu': False}}}, f)
+        cm = ConfigManager()
+        cm.schema = cm.load_config_schema()
+        cm.config = cm.load_default_config()
+        ConfigManager._instance = cm
+        with mock.patch('utils.PROFILES_DIR', profiles), \
+                mock.patch.dict(os.environ, {'WHISPERWRITER_PROFILE': 'p'}):
+            cm.load_user_config(base)
+        self.assertEqual(cm.get_config_value('model_options', 'whispercpp', 'device'), 'cpu')
+        self.assertNotIn('schema_version', cm.config)
+
+
+if __name__ == '__main__':
+    unittest.main()

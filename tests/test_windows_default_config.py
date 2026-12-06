@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
 sys.dont_write_bytecode = True
 
+import config_models  # noqa: E402
 import make_windows_default_config as mk  # noqa: E402
 import selftest  # noqa: E402
 import transcription  # noqa: E402
@@ -102,8 +103,11 @@ class DefaultConfig(unittest.TestCase):
 
     def test_every_key_is_a_schema_key(self):
         known = set(schema_keys(self.schema))
-        unknown = [p for p in leaf_paths(self.config) if p not in known]
+        # rc.7 item 1: `schema_version` is the file's version, not a setting
+        unknown = [p for p in leaf_paths(self.config)
+                   if p not in known and p != ('schema_version',)]
         self.assertEqual(unknown, [])
+        self.assertEqual(self.config['schema_version'], config_models.SCHEMA_VERSION)
 
     def test_render_round_trips_and_explains_itself(self):
         text = mk.render(self.config, commit='abc1234', date='2026-12-02')

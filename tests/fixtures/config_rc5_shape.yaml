@@ -1,0 +1,29 @@
+# An rc.5-shaped user configuration: the status indicator is one setting (misc.status_indicator)
+# and whisper.cpp still has the bool use_gpu that rc.6 turned into `device`. No schema_version.
+model_options:
+  use_api: false
+  common:
+    language: zh
+    hotwords: Kafka, GitLab
+  local:
+    backend: whispercpp
+    vad_filter: true
+  whispercpp:
+    server_path: whisper.cpp/whisper-server.exe
+    model_path: models/ggml-large-v3-turbo.bin
+    use_gpu: true
+    flash_attn: auto
+    threads: 6
+recording_options:
+  activation_key: ctrl_right
+  recording_mode: press_to_toggle
+post_processing:
+  input_method: clipboard
+  opencc_config: s2twp
+misc:
+  status_indicator: false
+  save_recordings: 500
+correction_popup:
+  hotkey: win+q
+updates:
+  channel: beta

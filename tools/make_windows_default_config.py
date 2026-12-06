@@ -93,7 +93,13 @@ def deep_merge(base, patch):
 def build_config(template_path=TEMPLATE):
     with open(template_path, encoding='utf-8-sig') as f:
         template = yaml.safe_load(f)
-    return deep_merge(template, OVERRIDES)
+    # rc.7 item 1: the shipped file carries the schema version of its template (a test pins the
+    # template to the program's version), so the app never has to upgrade a fresh seed.
+    if 'schema_version' not in template:
+        raise ValueError(f'{template_path} has no schema_version (docs/config-schema.md)')
+    config = deep_merge(template, OVERRIDES)
+    version = config.pop('schema_version')
+    return {'schema_version': version, **config}
 
 
 def render(config, commit='unknown', date=None):

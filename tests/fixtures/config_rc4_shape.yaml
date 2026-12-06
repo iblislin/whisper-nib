@@ -1,0 +1,33 @@
+# An rc.4-shaped user configuration: the status window was still the upstream pair of settings
+# (hide_status_window, recording_indicator) and the sample rate was still stored. Hand-written
+# for tests/test_config_schema_version.py; it carries no schema_version, like every file written
+# before rc.7.
+model_options:
+  use_api: false
+  common:
+    language: zh
+    temperature: 0.0
+    initial_prompt: 以下是繁體中文的口述紀錄。
+    hotwords: Kafka, GitLab
+  api:
+    model: whisper-1
+    base_url: https://api.openai.com/v1
+  local:
+    model: large-v3-turbo
+    device: cuda
+    compute_type: float16
+    backend: ctranslate2
+recording_options:
+  activation_key: ctrl+shift+space
+  recording_mode: voice_activity_detection
+  sample_rate: 16000
+  silence_duration: 700
+post_processing:
+  input_method: pynput
+  remove_trailing_period: true
+  replacements: 臺灣=>台灣
+misc:
+  print_to_terminal: true
+  hide_status_window: true
+  recording_indicator: false
+  save_recordings: 20
