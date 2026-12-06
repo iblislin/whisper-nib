@@ -192,10 +192,12 @@ post_processing:
   # rc.6: ~glab and ~glap replace the casing lists GLAB/Glab/GLab/gLab and GLAP. They were plain
   # only because a loose "glab" used to log a no-op glab->glab on every correct use; the engine
   # now skips a match that already equals the replacement (no substitution, no log line).
+  # rc.8 (user, 2026-12-06): ~miro replaces Miro/miro/MIRO; the output is always lowercase
+  # "mirror" (as in the hotwords), so a sentence-initial "Miro" no longer becomes "Mirror".
   # Kept plain on purpose: Darker (lowercase "darker" is a real word), Gira, Hardword,
-  # confiancize, Miro/miro/MIRO (the target's case follows the source's), KBS (loose would
-  # also rewrite the unit "KBs"), the single-variant snippet forms, and all CJK rules.
-  replacements: "Darker=>Docker, 收按=>提案, 錶單=>表單, 公藥=>公鑰, 私藥=>私鑰, Hardword=>hotwords, confiancize=>computer science, ~tiki=>ticket, Gira=>Jira, ~ncp=>MCP, ~mcb=>MCP, ~kbis=>K8s, KBS=>K8s, ~repple=>repo, ~ripple=>repo, ~spac=>spec,Miro=>Mirror, miro=>mirror, MIRO=>Mirror, ~adrian=>agent, ~adrain=>agent,glabsnippet=>glab snippet, SNIPP=>snippet, snippee=>snippet, ~snippin=>snippet,Snipeed=>snippet, snipy=>snippet, Snipi=>snippet, snipeee=>snippet, SNIP4E=>snippet, ~glab=>glab, ~glap=>glab, ~cloud code=>Claude Code, ~clode=>Claude"
+  # confiancize, KBS (loose would also rewrite the unit "KBs"), the single-variant snippet
+  # forms, and all CJK rules.
+  replacements: "Darker=>Docker, 收按=>提案, 錶單=>表單, 公藥=>公鑰, 私藥=>私鑰, Hardword=>hotwords, confiancize=>computer science, ~tiki=>ticket, Gira=>Jira, ~ncp=>MCP, ~mcb=>MCP, ~kbis=>K8s, KBS=>K8s, ~repple=>repo, ~ripple=>repo, ~spac=>spec, ~miro=>mirror, ~adrian=>agent, ~adrain=>agent,glabsnippet=>glab snippet, SNIPP=>snippet, snippee=>snippet, ~snippin=>snippet,Snipeed=>snippet, snipy=>snippet, Snipi=>snippet, snipeee=>snippet, SNIP4E=>snippet, ~glab=>glab, ~glap=>glab, ~cloud code=>Claude Code, ~clode=>Claude"
   # breeze-turbo-r3 repeats punctuation ("，，", "：：一直聽錯：：") and writes "！" at
   # 1.6-3.6x the reference rate (measured 2026-10-01). Both are fixed after decoding,
   # deterministically: a run of marks collapses to one (ellipses untouched), and "！"

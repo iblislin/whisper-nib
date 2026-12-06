@@ -216,7 +216,7 @@
     "opencc_keep": "文件, 參數, 函數, 權限, 類型, 設備",
     "remove_capitalization": false,
     "remove_trailing_period": false,
-    "replacements": "Darker=>Docker, 收按=>提案, 錶單=>表單, 公藥=>公鑰, 私藥=>私鑰, Hardword=>hotwords, confiancize=>computer science, ~tiki=>ticket, Gira=>Jira, ~ncp=>MCP, ~mcb=>MCP, ~kbis=>K8s, KBS=>K8s, ~repple=>repo, ~ripple=>repo, ~spac=>spec,Miro=>Mirror, miro=>mirror, MIRO=>Mirror, ~adrian=>agent, ~adrain=>agent,glabsnippet=>glab snippet, SNIPP=>snippet, snippee=>snippet, ~snippin=>snippet,Snipeed=>snippet, snipy=>snippet, Snipi=>snippet, snipeee=>snippet, SNIP4E=>snippet, ~glab=>glab, ~glap=>glab, ~cloud code=>Claude Code, ~clode=>Claude",
+    "replacements": "Darker=>Docker, 收按=>提案, 錶單=>表單, 公藥=>公鑰, 私藥=>私鑰, Hardword=>hotwords, confiancize=>computer science, ~tiki=>ticket, Gira=>Jira, ~ncp=>MCP, ~mcb=>MCP, ~kbis=>K8s, KBS=>K8s, ~repple=>repo, ~ripple=>repo, ~spac=>spec, ~miro=>mirror, ~adrian=>agent, ~adrain=>agent,glabsnippet=>glab snippet, SNIPP=>snippet, snippee=>snippet, ~snippin=>snippet,Snipeed=>snippet, snipy=>snippet, Snipi=>snippet, snipeee=>snippet, SNIP4E=>snippet, ~glab=>glab, ~glap=>glab, ~cloud code=>Claude Code, ~clode=>Claude",
     "writing_key_press_delay": 0.005
    },
    "recording_options": {
@@ -295,7 +295,7 @@
     "opencc_keep": "文件, 參數, 函數, 權限, 類型, 設備",
     "remove_capitalization": false,
     "remove_trailing_period": false,
-    "replacements": "Darker=>Docker, 收按=>提案, 錶單=>表單, 公藥=>公鑰, 私藥=>私鑰, Hardword=>hotwords, confiancize=>computer science, ~tiki=>ticket, Gira=>Jira, ~ncp=>MCP, ~mcb=>MCP, ~kbis=>K8s, KBS=>K8s, ~repple=>repo, ~ripple=>repo, ~spac=>spec,Miro=>Mirror, miro=>mirror, MIRO=>Mirror, ~adrian=>agent, ~adrain=>agent,glabsnippet=>glab snippet, SNIPP=>snippet, snippee=>snippet, ~snippin=>snippet,Snipeed=>snippet, snipy=>snippet, Snipi=>snippet, snipeee=>snippet, SNIP4E=>snippet, ~glab=>glab, ~glap=>glab, ~cloud code=>Claude Code, ~clode=>Claude",
+    "replacements": "Darker=>Docker, 收按=>提案, 錶單=>表單, 公藥=>公鑰, 私藥=>私鑰, Hardword=>hotwords, confiancize=>computer science, ~tiki=>ticket, Gira=>Jira, ~ncp=>MCP, ~mcb=>MCP, ~kbis=>K8s, KBS=>K8s, ~repple=>repo, ~ripple=>repo, ~spac=>spec, ~miro=>mirror, ~adrian=>agent, ~adrain=>agent,glabsnippet=>glab snippet, SNIPP=>snippet, snippee=>snippet, ~snippin=>snippet,Snipeed=>snippet, snipy=>snippet, Snipi=>snippet, snipeee=>snippet, SNIP4E=>snippet, ~glab=>glab, ~glap=>glab, ~cloud code=>Claude Code, ~clode=>Claude",
     "writing_key_press_delay": 0.005
    },
    "recording_options": {
