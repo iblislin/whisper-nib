@@ -657,7 +657,8 @@ In this order:
 
 ## 18. The `if __name__ == '__main__'` block
 
-In this order:
+In this order. First `tls.use_os_trust_store()`: it comes before any HTTPS, and it writes
+nothing (pinned by `tests/test_tls.py`).
 
 **(0) The single-instance guard** (0.2.1, replacing the rc.8 [QUIRK] of §1 and §10;
 `docs/single-instance-design.md`).

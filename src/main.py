@@ -827,6 +827,9 @@ class WhisperWriterApp(QObject):
 
 
 if __name__ == '__main__':
+    # Before any HTTPS (update check, model download, API mode): verify with the OS (tls.py).
+    # It writes nothing, so it may come before the single-instance claim.
+    tls.use_os_trust_store()
     # One WhisperWriter per user (docs/single-instance-design.md). A GUI launch claims the lock
     # before anything else, prepare_frozen_environment() included: seeding config.yaml and
     # opening the log are first-run writes that only the primary may make. The headless modes
@@ -844,8 +847,6 @@ if __name__ == '__main__':
     # The debug flags (docs/debug-trace.md): without --debug-trace / --replay / the environment
     # variable both calls return at once and the program is exactly what it was.
     debug_trace.install_log_stamps()
-    # Before any HTTPS (update check, model download, API mode): verify with the OS (tls.py).
-    tls.use_os_trust_store()
     if '--selftest' in sys.argv:
         import selftest
         sys.exit(selftest.main(sys.argv[1:]))
