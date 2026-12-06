@@ -60,4 +60,10 @@ user's rc.5 test feedback; the final 0.2.0 is tagged only by the user.
    The faster-whisper `device` (auto | cuda | cpu) is unchanged. Leave room for a future
    `npu` option (Intel Core Ultra via OpenVINO) shown only when a usable NPU is detected —
    not implemented in rc.6.
-7. (rc.5 test feedback goes here.)
+7. **Exclamation to period picks the period by context** (decided 2026-12-06): a half-width
+   `!` whose preceding non-space character is a CJK character (Han, kana, full-width
+   punctuation) becomes `。`; after anything else (Latin, digits) it stays `.`; full-width `！`
+   stays `。` as today. Other exclamation forms (﹗ ︕ ‼) are deliberately NOT changed. Tests:
+   「好!」→「好。」, `ok!`→`ok.`, 「OK!」→「OK.」, 「測試 !」→「測試 。」→ then cjk spacing rules as
+   today; the setting's description says so.
+8. (rc.5 test feedback goes here.)
