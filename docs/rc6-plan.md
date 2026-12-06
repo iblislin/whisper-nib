@@ -50,4 +50,14 @@ user's rc.5 test feedback; the final 0.2.0 is tagged only by the user.
      field is not supported); other servers receive them.
    - Counting never blocks typing (debounced, off the GUI thread if slow); a missing
      tokenizer shows 「無法計算」 with the reason instead of a wrong number.
-6. (rc.5 test feedback goes here.)
+6. **whisper.cpp 運算裝置 becomes an enumeration** (decided 2026-12-06): replace the bool
+   `model_options.whispercpp.use_gpu` with `device: Literal['gpu', 'cpu']` (title "Device",
+   zh-TW 「運算裝置」, labels 「GPU」「CPU」, default `gpu`), rendered as a button group by the
+   existing rules; `apply: reload_backend`; `cpu` passes `-ng` exactly as use_gpu=False did.
+   Load-time migration: an explicit old `use_gpu` true → `gpu`, false → `cpu`; the old key is
+   dropped on the next save. Every reference (the flash-attention `applies_when`, the
+   threads description, the 狀態 page's device row, diagnostics, docs, README) follows.
+   The faster-whisper `device` (auto | cuda | cpu) is unchanged. Leave room for a future
+   `npu` option (Intel Core Ultra via OpenVINO) shown only when a usable NPU is detected —
+   not implemented in rc.6.
+7. (rc.5 test feedback goes here.)
