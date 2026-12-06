@@ -1,6 +1,6 @@
 # 0.2.0-rc.6 plan
 
-Status: confirmed by the user 2026-12-06 (items 1-15, in chat: 「確認 rc.6 清單，開始做」).
+Status: confirmed by the user 2026-12-06 (items 1-15, in chat: 「確認 rc.6 清單，開始做」; item 16 added and confirmed the same day).
 Opened 2026-12-06 after rc.5 shipped; rc.6 collects fixes found after rc.5 and the user's
 rc.5 test feedback; the final 0.2.0 is tagged only by the user.
 
@@ -146,6 +146,16 @@ rc.5 test feedback; the final 0.2.0 is tagged only by the user.
     test, and the comment is updated. Verify old-vs-new the way the 2026-12-02 DSL v2 change
     did (synthetic inputs; the only differences are other casings of glab). The user's live
     `src/config.yaml` is not in git: after rc.6 merges, offer to apply the same edit there.
+16. **The model download dialog verifies what is already there** (added and confirmed by the
+    user in chat 2026-12-06, after the list was confirmed): today an existing model only gets
+    「（已下載）」 and an enabled 「重新下載」, judged by the file's presence. On opening the dialog,
+    hash every local candidate (models dir and the full MSI's bundled model) with SHA-256 on a
+    worker thread and compare with the release's SHA256SUMS.txt; cache the digest keyed by
+    (path, size, mtime) so an unchanged file is not hashed again. Row states: verifying —
+    a Fomantic loader in the row, button disabled; match — button disabled, 「已下載，已驗證」;
+    mismatch — button enabled 「重新下載」 and a warning 「檔案與發布版本不符，建議重新下載」; absent
+    — 「下載」 as today. Tests with small fake files and a fake listing: each state, the cache
+    hit, hashing off the GUI thread.
 
 ## Release
 Full suite + screenshots per item; tag `win-v0.2.0-rc.6` (pre-release, beta channel).
