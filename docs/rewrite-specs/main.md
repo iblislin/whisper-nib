@@ -1,0 +1,684 @@
+# Behavioural specification: `src/main.py` (and `run.py`)
+
+Status: written 2026-12-06 for the clean-room rewrite (rc.8, GitHub issue #2). This document
+describes what the module must do, in our own words, so that a new implementation can be written
+without reading the current one. The executable form of this document is
+`tests/rewrite_specs/test_main_spec.py`; where the two disagree, the tests win and this text must
+be fixed. The tiny launcher `run.py` is specified in the last section (§21) and covered by the
+same test file.
+
+Items marked **[QUIRK]** describe current behaviour that looks unintended or fragile. The rewrite
+must reproduce them unless the user decides otherwise; each is pinned by a test, or, where a test
+would have to hang or touch a real platform, described here only.
+
+Two things are not part of this specification and must not be carried over: the file contains
+one import that nothing uses (a keyboard `Controller` from pynput) and one local variable that is
+assigned and never read (the model path read from `model_options.local` during component
+start-up). Neither has an observable effect.
+
+## 1. Purpose
+
+`main.py` is the application's entry point and its glue. Run as a script (`python src/main.py
+[args]`, working directory = the repository root, or the bundle directory in the frozen Windows
+build) it:
+
+- starts the Qt application, the theme, the interface language and the one application window;
+- builds every component (key listener, input simulator, typing worker, recording-label overlay,
+  correction popup, transcription engine, tray, updater, model-download flow) and wires them to
+  each other;
+- turns activation-key presses into recordings (one `ResultThread` or one `ContinuousRecorder`
+  per recording) and routes their status and results to the tray, the REC label, the typing
+  worker and the popup;
+- listens on a per-user local socket so that `bin/whisper-correct` can open or toggle the
+  correction popup from a window-manager key binding;
+- reacts to the settings window's "settings applied" signal (nudge the activation chord, show or
+  hide the REC label, rebuild the transcription engine in place);
+- shuts down and restarts itself on request;
+- offers two headless command-line modes, `--selftest` and `--update-check`, for CI.
+
+There is **no** single-instance guard: a second copy of the program starts normally and takes
+over the correction-popup socket name (see §10, quirk). "IPC" in this document always means the
+correction-popup socket.
+
+## 2. Dependencies and the module-level names tests patch
+
+`main.py` imports (and the tests patch, on the `main` module, so each of these names must exist
+at module level and be the object actually used at call time):
+
+| name in `main` | what it is | used for |
+|---|---|---|
+| `time` | the `time` module | only `time.monotonic()` (clocks, grace window, stopwatch); tests replace the whole name with an object that has just `monotonic` |
+| `os`, `sys`, `re`, `threading` | stdlib modules | paths and `sys.argv`/`sys.platform`/`sys.executable`/`sys.frozen`; one regex split on a file name; the worker thread |
+| `ConfigManager` | `utils.ConfigManager` | see §2.1 |
+| `QApplication`, `QObject`, `QProcess`, `QTimer`, `QUrl`, `Signal`, `Slot`, `QIcon`, `QDesktopServices`, `QLocalServer` | PySide6 classes | as described per function |
+| `AppWindow` | `ui.app_window.AppWindow` | the one window |
+| `apply_theme` | `ui.theme.apply_theme` | called with the application object |
+| `theme` | the `ui.theme` module | `theme.GREEN`, `theme.ORANGE` colour tokens |
+| `Chime` | `audio_player.Chime` | completion sound |
+| `Tray`, `tray_tooltip`, `CORRECT_LABEL`, `EXIT_LABEL`, `OPEN_LOGS_LABEL`, `SETTINGS_LABEL`, `TRAY_STATES` | `tray` module | **must stay importable from `main`** (the same objects as in `tray`) |
+| `KeyListener` | `key_listener.KeyListener` | activation key |
+| `InputSimulator` | `input_simulation.InputSimulator` | typing / pasting |
+| `OrderedWorker` | `typing_worker.OrderedWorker` | typing off the GUI thread |
+| `ResultThread`, `ContinuousRecorder` | `result_thread` classes | one recording each |
+| `RecIndicator` | `ui.rec_indicator.RecIndicator` | the floating REC label |
+| `CorrectionState`, `CorrectionPopup` | `ui.correction_panel` / `ui.correction_popup` | the popup |
+| `ResourceSampler` | `ui.status_page.ResourceSampler` | the status page's sampler |
+| `create_local_model` | `transcription.create_local_model` | building the engine (called with no arguments) |
+| `paste_correction` | `correction_paste.paste_correction` | inserting corrected text |
+| `ipc_name` | `correction_ipc.ipc_name` | the socket name |
+| `app_paths`, `i18n`, `load_times`, `models` | modules | see per function |
+| `translate`, `QT_TRANSLATE_NOOP` | `i18n` functions | texts |
+
+Lookups that happen **inside functions, at call time, through the owning module** (so a test can
+patch the attribute on that module and the new code must see it): `update_ui.UpdateController`,
+`update_ui.ModelController`, `updater.from_environment`, `updater.client_from_environment`,
+`updater.cli_main`, `key_capture.ListenerCaptureSource`, `win_hotkey.WinHotkey`,
+`win_hotkey.HotkeyController`, `win_hotkey.display_hotkey`,
+`ui.correction_popup.set_active_hotkey`, `sound_devices.list_input_devices`,
+`app_info.mode_text`, `selftest.main`, `app_paths.prepare_frozen_environment`. These modules are
+imported lazily on purpose: the packaging spec lists several of them as hidden imports precisely
+because they are not imported at the top of `main.py`, and the Windows-only ones must not be
+imported on other platforms.
+
+### 2.1 What `main.py` calls on `utils.ConfigManager` (class-level calls)
+
+`utils` is specified elsewhere; this is exactly what `main.py` needs from it:
+
+- `ConfigManager.initialize()` — once, in the constructor (also hands the configured folders to
+  `app_paths`).
+- `ConfigManager.config_file_exists()` — once, in the constructor, unless the config was seeded.
+- `ConfigManager.get_config_value(*keys)` with these key paths (a missing value comes back as
+  `None`): `('misc','ui_language')`, `('misc','status_indicator')`, `('misc','noise_on_completion')`,
+  `('model_options','use_api')`, `('model_options','local','backend')`,
+  `('recording_options','activation_key')`, `('recording_options','recording_mode')`,
+  `('updates','channel')`, `('updates','auto_check')`, `('correction_popup','hotkey')`,
+  `('post_processing','add_trailing_space')`.
+- `ConfigManager.get_config_section('model_options')` — returns a dict (possibly empty or
+  `None`); `main.py` reads `use_api`, `local` (`backend`, `model_path`, `model`, `device`),
+  `api` (`model`) and `whispercpp` (via `models.configured_model_path`) from it.
+- `ConfigManager.console_print(text)` — the console log (printed only when
+  `misc.print_to_terminal` is on). Wording of these lines is free.
+
+Values are read at the moment they are needed, never cached: tests change the configuration
+between calls.
+
+## 3. Public interface
+
+Everything other modules, tests or tools use (found with `rg` over `src/`, `tests/`, `tools/`,
+`bin/`, 2026-12-06):
+
+**Module level:** `WhisperWriterApp`, `ACTIVATION_GRACE_S`, `keep_running_without_windows(app)`,
+`tr(text)`, the text constants of §5 (`TRAY_HINT_TITLE`, `TRAY_HINT_MESSAGE`,
+`LAUNCH_HINT_MESSAGE`, `ENGINE_RELOADED`, `ENGINE_FAILED`, `ENGINE_RELOADING`, `CHIME_FAILED`,
+`API_DEVICE`, `NO_UPDATER_REASON`), and the re-exported names of §2.
+
+**`class WhisperWriterApp(QObject)`.** Signals: `backendNotice(str, str)` and `guiJob(object)`.
+Class attribute `_tray_hint_shown = False`. Constructor `WhisperWriterApp(config_seeded=False)`.
+Methods (all take only `self` unless a parameter is shown), grouped as the sections below:
+
+- construction/window: `__init__`, `connect_window`, `initialize_components`, `attach_window`,
+  `show_window`, `on_window_closed`, `notify(title, message)`;
+- settings: `on_settings_applied(level, paths)`, `apply_status_indicator`;
+- engine rebuild: `reload_backend`, `reload_backend_if_pending`, `rebuild_backend`,
+  `_build_engine(old)`, `_engine_rebuilt(model, error)`, `_show_reloading(reloading,
+  last_seconds=None)`, `_run_off_gui(work, done)`, `_run_gui_job(job)` (a Qt slot taking one
+  object);
+- facts: `runtime_facts`, `status_facts`, `note_status(status)`;
+- hotkeys: `attach_key_capture`, `suspend_correction_hotkey`, `resume_correction_hotkey`,
+  `setup_correction_hotkey`;
+- updater/models: `setup_updater`, `preserve_model`, `setup_model_download`,
+  `on_model_installed(path)`, `attach_backend_notices`;
+- misc UI: `open_log_folder`, `open_correction_popup(prev=None)`,
+  `open_correction_popup_from_tray`, `paste_correction(text, target)`,
+  `announce_paste(kind, message)`, `create_tray_icon`, `update_tray_status(status)`;
+- IPC: `start_ipc_server`, `on_ipc_connection`, `on_ipc_ready(sock)`;
+- lifecycle: `cleanup`, `exit_app`, `restart_app`, `run`;
+- recording: `on_activation`, `on_deactivation`, `start_result_thread`, `stop_result_thread`,
+  `on_transcription_complete(result)`.
+
+Method names are public in the sense that **other test files borrow them**: they create an
+instance with `WhisperWriterApp.__new__` (no constructor), or build a stub object and assign
+`WhisperWriterApp.on_activation` etc. to it, and give it only a few attributes. A rewrite must
+therefore keep these method names, keep each method dependent only on the attributes listed in
+§4 (using the stated defaults where an attribute may be missing), and call the other methods of
+the same object through `self.<name>` (tests replace those with Mocks on the instance). In
+particular the methods that start with an underscore in §3 are part of the contract too.
+
+**Callers outside `main.py`:** `tools/stall_probe.py` (builds a host with `__new__`, runs
+`initialize_components`, `start_result_thread`, `on_transcription_complete`, replaces
+`start_ipc_server`, `create_tray_icon`, `setup_updater`, `notify`); `bin/whisperwriter` (execs
+`python src/main.py "$@"` from the repository root); the PyInstaller spec (entry script
+`src/main.py`); `bin/whisper-correct` (the socket client of §10). Other test files:
+`test_window_lifecycle`, `test_apply_dispatch`, `test_activation_grace`, `test_no_model`,
+`test_continuous_recording`, `test_status_wiring`, `test_reload_overlay`, `test_model_download`,
+`test_updater`, `test_chime`, `test_tray`, `test_theme`, `test_status_indicator`,
+`test_apply_metadata`, `test_rc4d_misc`, `test_correction_popup`, `test_winq_settings`,
+`test_i18n_coverage`, `test_stall_probe`.
+
+## 4. State carried on the object
+
+| attribute | set by | meaning / default when a method reads it from a bare object |
+|---|---|---|
+| `app` | constructor | the `QApplication` |
+| `settings_window` | constructor | the one window; used by many methods (read directly, except `_show_reloading`, which treats a missing one as "no window") |
+| `chime` | constructor | the completion sound player |
+| `load_times` | constructor | store of how long each model took to load; **optional**: code reads it with a default of "none" |
+| `result_thread` | initialize | the current recording thread or `None`; read directly |
+| `_last_activation` | initialize | monotonic time of the last accepted activation, initially minus infinity; read directly |
+| `local_model` | initialize / rebuild | the engine or `None`; read directly by activation and thread start, with a default of `None` by the fact methods and `attach_backend_notices` |
+| `key_listener`, `input_simulator`, `typist`, `correction_popup`, `resource_sampler`, `rec_indicator` | initialize | collaborators; `rec_indicator` is `None` when the label is off; `typist`, `resource_sampler`, `ipc_server`, `win_hotkey` are read with a default of "none" by `cleanup` |
+| `ipc_server`, `tray`, `tray_icon`, `tray_icons`, `update_controller`, `update_reason`, `model_controller`, `win_hotkey`, `hotkey_controller` | their setup methods | see the sections; `tray` and `update_controller` are read with a default of none |
+| `_backend_reloading` | initialize / rebuild | True while a rebuild runs; **read with default False** by `on_activation`, `status_facts`; read directly by `reload_backend` |
+| `_backend_reload_pending` | initialize / reload / rebuild | a rebuild was asked for while busy; read with default False by `reload_backend_if_pending` |
+| `last_transcription_s` | initialize / completion | seconds the last transcription took, or `None`; default `None` where read |
+| `_transcribing_since` | initialize / `note_status` / completion | start time of the running transcription, or `None`; default `None` where read |
+| `_gui_job_connected` | initialize / `_run_off_gui` | the worker-to-GUI signal is connected; default False |
+| `_tray_hint_shown` | constructor / `on_window_closed` | the "still in the tray" hint was given this session (instance flag shadowing the class default) |
+| `_suspended_hotkey` | `suspend_correction_hotkey` | the hotkey spec to restore; default none |
+| `_reload_key`, `_reload_started` | `rebuild_backend` | which model is loading and since when (monotonic seconds); read with defaults of none |
+| `_clock` | nobody (a test seam) | **optional** instance attribute: a zero-argument callable used instead of `time.monotonic` to time a rebuild; tests set it |
+
+## 5. Constants and texts
+
+- `ACTIVATION_GRACE_S = 0.5` (seconds).
+- `TRAY_HINT_TITLE = 'WhisperWriter'` — also the title of every notice raised by `main.py`
+  except where §§6–12 give another.
+- `NO_UPDATER_REASON = 'not a frozen build'` — passed untranslated to the window when there is no
+  updater and no reason was given.
+- The following English source strings are **lookup keys of the translation catalogue**
+  (`translations/whisperwriter_*.ts`, context `main`); the exact words are therefore load-bearing
+  and must be reproduced letter for letter, and each must be translated at the moment it is shown
+  (not when defined): `TRAY_HINT_MESSAGE` = "WhisperWriter is still running in the tray; choose
+  Exit in the tray menu to quit"; `LAUNCH_HINT_MESSAGE` = "WhisperWriter is running in the tray:
+  press the recording hotkey to dictate. Click the tray icon or choose "Settings" to open the
+  window; choose Exit to quit."; `ENGINE_RELOADED` = "The transcription engine now follows the
+  new settings."; `ENGINE_FAILED` = "The transcription engine could not be loaded: {error}";
+  `ENGINE_RELOADING` = "The transcription engine is reloading; try again in a moment.";
+  `CHIME_FAILED` = "The completion sound cannot be played ({reason}); this is shown once";
+  `API_DEVICE` = "API (a remote server)". Further keys used inline (same context, same rule):
+  "Cannot create {path}: {error}", "Cannot open {path}", "The correction popup has no hotkey",
+  "No hotkey could be registered; open the correction popup from the tray icon menu.",
+  "Correction popup hotkey: {hotkey}", "{explanation}. See why, or make it available, in
+  Settings → Correction popup.". Placeholders are filled with `str.format` keywords.
+- `tr(text)` translates `text` in context `main`. The definitions use the `QT_TRANSLATE_NOOP`
+  marker so the lupdate tool finds them.
+- Static scans (`tests/test_i18n_coverage.py`) read the source of this file: every user-visible
+  string handed to a notice or Qt text setter must pass through `translate()` /
+  `tr()` / a `QT_TRANSLATE_NOOP` constant, except the two literals `'WhisperWriter'` (the
+  program name as a notice title) and `'WhisperWriter — '` (the program name before a
+  translated message, see `announce_paste`); and no string literal containing a Han character
+  may appear outside a translation call or docstring.
+- Other source-text scans (kept working by the rewrite): `tests/test_tray.py` parses `main.py`
+  and requires methods named `create_tray_icon` and `update_tray_status` whose bodies (not
+  counting a docstring) are at most six statements and do not mention `QMenu`, `QAction`,
+  `QSystemTrayIcon` or `QIcon`; `tests/test_chime.py` requires the text `self.chime = Chime(` and
+  `self.chime.failed.connect(` to occur in the file, and no `import audioplayer` /
+  `from audioplayer`; `tests/test_winq_settings.py` requires `create_tray_icon` to appear and
+  forbids the old `enable_win_q_action` name.
+
+## 6. Import-time behaviour
+
+On a platform that has `signal.SIGUSR1` (not Windows), importing the module registers
+`faulthandler` so that this signal dumps the stack of every thread to stderr without stopping the
+process (`faulthandler.register(signal.SIGUSR1, all_threads=True)`). On other platforms nothing
+is registered. (Purpose: diagnosing a hang of a live service; `systemctl --user kill -s USR1
+--kill-whom=main whisperwriter.service`.)
+
+On Windows (`os.name == 'nt'`) the module tries `import ctranslate2` **before any Qt import**
+and ignores `ImportError` (the MSI build ships without that package). Reason: loading the system's
+newer MSVC runtime first makes Qt share it instead of an older bundled copy that crashes the
+CTranslate2 model load. On other platforms `ctranslate2` is not imported by this module.
+
+Neither step may be moved after the Qt imports or made unconditional. The module must not
+import `faster_whisper` (the frozen build has none).
+
+## 7. Construction: `WhisperWriterApp(config_seeded=False)`
+
+Steps, in this order (the test records the order):
+
+1. `super().__init__()`; create `QApplication(sys.argv)` and keep it as `app`.
+2. `apply_theme(app)` — before any window exists, so widgets are created with the theme font.
+3. `keep_running_without_windows(app)` (module function: `app.setQuitOnLastWindowClosed(False)`;
+   closing a window never ends the program, only the tray's Exit does).
+4. `app.setWindowIcon(QIcon(<relative path 'assets/ww-logo.png'>))`, built with `os.path.join`.
+   **[QUIRK]** the path is relative to the working directory, unlike the tray's icons, which
+   resolve against the bundle directory; the program relies on being started from the repository
+   (or bundle) root.
+5. `ConfigManager.initialize()`.
+6. `chime = Chime(self)`; connect its `failed` signal (argument: a reason string) to a function
+   that calls `self.notify(TRAY_HINT_TITLE, <CHIME_FAILED translated, formatted with reason>)`.
+   The lookup of `self.notify` happens when the signal fires.
+7. Interface language: `i18n.apply(<misc.ui_language>, app)` returns the language actually
+   installed; print one console line (to stdout, via `print`) containing that language code.
+8. `first_run = config_seeded or not ConfigManager.config_file_exists()`. With `config_seeded`
+   true the file lookup is **not** made.
+9. `settings_window = AppWindow()` (no arguments), then `self.connect_window()`.
+10. `load_times = load_times.LoadTimes(app_paths.load_times_path())`.
+11. `self.initialize_components()`.
+12. If `first_run`: print one console line saying that no configuration file was found and the
+    defaults are in use, then `self.show_window()`; `_tray_hint_shown` stays false (so the
+    first window close will give the hint, §8). Otherwise: `_tray_hint_shown = True` and
+    `self.notify(TRAY_HINT_TITLE, tr(LAUNCH_HINT_MESSAGE))` — the program starts in the tray and
+    says so once.
+
+## 8. The window
+
+- `connect_window()`: `settings_window.settings_closed` → `on_window_closed`;
+  `settings_applied` → `on_settings_applied`; `restart_requested` → `restart_app`;
+  `correctionPopupRequested` → `open_correction_popup_from_tray`. (Connected to the bound
+  methods, looked up when `connect_window` runs.)
+- `attach_window()` hands the window its providers: `set_runtime_provider(self.runtime_facts)`,
+  `set_log_folder_opener(self.open_log_folder)`, `set_status_provider(self.status_facts)`,
+  `set_resource_sampler(self.resource_sampler)`; connects `downloadModelRequested` to
+  `model_controller.open_dialog`; and calls `set_update_controller(controller, '')` when
+  `update_controller` (default none) is not none, else
+  `set_update_controller(None, <update_reason or NO_UPDATER_REASON>)` where a missing or empty
+  `update_reason` falls back to the constant.
+- `show_window()` calls `settings_window.bring_to_front()`.
+- `on_window_closed()`: if `_tray_hint_shown` is false, set it true on the object (not on the
+  class) and `notify(TRAY_HINT_TITLE, tr(TRAY_HINT_MESSAGE))`; otherwise do nothing. So the hint
+  is given at most once per session and never after a launch that already said it.
+- `notify(title, message)`: print `"<title>: <message>"` to stdout (a toast can be missed, so it
+  is also logged), then `tray.show_message(title, message)` if the object has a `tray` that is
+  not none.
+
+## 9. Component start-up: `initialize_components()`
+
+Order (pinned by a recorded-order test):
+
+1. State fields get their initial values: `_backend_reload_pending = False`,
+   `_backend_reloading = False`, `last_transcription_s = None`, `_transcribing_since = None`,
+   `_gui_job_connected = False`.
+2. `resource_sampler = ResourceSampler(parent=self)`; `input_simulator = InputSimulator()`;
+   `typist = OrderedWorker('typing')` (typing runs off the GUI thread).
+3. **`result_thread = None` and `_last_activation = -inf` are set before the key listener is
+   created**: building the model takes seconds and a hotkey pressed meanwhile reaches
+   `on_activation`, which reads both (a past bug).
+4. `key_listener = KeyListener()` (no arguments). Callbacks by name: `"on_activate"` →
+   `self.on_activation`, `"on_deactivate"` → `self.on_deactivation`. The input simulator keeps a
+   `last_paste` tracker; set `last_paste.monitor_ok` to a zero-argument function returning
+   whether the listener's current backend (`key_listener.active_backend`, may be none) has a
+   truthy `reports_activity` attribute (missing attribute or no backend → `False`, always a
+   real `bool`); register `last_paste.on_activity` as callback `"on_activity"`.
+5. `self.attach_key_capture()`.
+6. The engine: `local_model = create_local_model()` unless `model_options.use_api` is truthy,
+   in which case `local_model = None` and the factory is not called.
+7. `key_listener.start()` (once; after the model exists because an activation needs it).
+8. `rec_indicator = None`, then `self.apply_status_indicator()`.
+9. `CorrectionPopup(state=<settings_window.correction_state if it is a CorrectionState
+   instance, else None>)` — the window's 「修正」 page and the popup share one state when the
+   window has one. Connect its `paste_requested` to `self.paste_correction`; set
+   `last_paste.popup_active = correction_popup.in_use` (the attribute itself, not its value).
+10. `self.start_ipc_server()`.
+11. In this order: `setup_updater()`, `setup_model_download()`, `create_tray_icon()`,
+    `attach_backend_notices()`, `update_controller.start()` if the controller is not none (so
+    the first update check runs once the tray and the engine exist).
+12. On `sys.platform == 'win32'` only: `setup_correction_hotkey()` (after the tray, so a fallback
+    can be announced as a notice).
+13. `self.attach_window()`.
+
+## 10. The correction popup's local socket
+
+- `start_ipc_server()`: `name = ipc_name()`; first `QLocalServer.removeServer(name)` (a crashed
+  earlier run leaves its socket file and `listen` would fail with "address in use"); create
+  `ipc_server = QLocalServer(self)`; `setSocketOptions(QLocalServer.UserAccessOption)` (the
+  socket is reachable by this user only — any process that can connect can open a window on the
+  screen); connect `newConnection` to `on_ipc_connection`; `listen(name)`. A failed listen is
+  not an error: print one line naming the socket and `ipc_server.errorString()`; the program
+  continues without the socket.
+  **[QUIRK]** there is no single-instance check: a second program instance removes the first
+  one's socket name and listens itself; the first keeps running with a dead socket.
+- `on_ipc_connection()`: for every pending connection (`while hasPendingConnections()`):
+  take it (`nextPendingConnection()`), connect its `readyRead` to a function that calls
+  `on_ipc_ready(<this socket>)` (each socket its own), connect `disconnected` to the socket's
+  `deleteLater`, create a single-shot `QTimer` **parented to the socket** that calls the socket's
+  `abort` when it fires, start it with **2000 ms** (a client that connects and says nothing must
+  not hold the socket); then, if the socket already `canReadLine()`, call `on_ipc_ready` at once.
+- `on_ipc_ready(sock)`: one request is one line. If the socket cannot yet read a full line:
+  `abort()` it if more than 64 bytes are waiting (64 exactly is still tolerated), and return.
+  Otherwise read one line, decode as UTF-8 with replacement of bad bytes, strip surrounding
+  whitespace (so `\r\n`, spaces and tabs are fine), then: `open` → `self.open_correction_popup()`
+  (no argument); `toggle` → `correction_popup.toggle()`; anything else (comparison is
+  case-sensitive and exact) → ignored. In every case where a line was read — including an
+  unknown one — end with `sock.disconnectFromServer()`.
+- `bin/whisper-correct` is the client: it writes `open` or `toggle` (default) and a newline.
+  The socket name is `correction_ipc.ipc_name()`, overridable through the environment variable
+  `WHISPERWRITER_IPC_NAME` (the tests use that to avoid colliding with a real instance).
+
+## 11. Settings applied and the engine rebuild
+
+### 11.1 `on_settings_applied(level, paths)`
+
+`paths` is any iterable of dotted setting paths; it is turned into a set. `level` is the
+strongest apply level among the changed settings (`'live'`, `'reload_backend'`, `'restart'`).
+The three checks are independent of each other:
+
+- path `recording_options.activation_key` present → `key_listener.update_activation_keys()` then
+  `settings_window.show_activation_keys()`;
+- path `misc.status_indicator` present → `self.apply_status_indicator()`;
+- `level == 'reload_backend'` → `self.reload_backend()`.
+
+Nothing else happens for `'live'` or `'restart'` (the window itself offers the restart). Only
+the exact paths count (a longer path that merely starts the same does not).
+
+### 11.2 `apply_status_indicator()`
+
+`wanted = bool(misc.status_indicator)`. Wanted and no indicator → `rec_indicator =
+RecIndicator()` (no arguments). Wanted and one exists → keep it (no new object). Not wanted and
+one exists → `hide()`, `deleteLater()`, attribute set to `None`. Neither → nothing.
+
+### 11.3 Reload decision
+
+- `reload_backend()`: if `_backend_reloading` is truthy, **or** `result_thread` is set and
+  `isRunning()`, then set `_backend_reload_pending = True`, write one console line, and return;
+  otherwise `self.rebuild_backend()`. (A recording holds the old engine; a second request while
+  one rebuild runs is deferred.)
+- `reload_backend_if_pending()`: `reload_backend()` iff `_backend_reload_pending` is truthy
+  (missing → no).
+
+### 11.4 `rebuild_backend()`
+
+1. `_backend_reload_pending = False`, `_backend_reloading = True`.
+2. The old engine is detached: `local_model = None` (so until the rebuild is done there is **no
+   engine**, and an activation is refused, §17.1).
+3. `_reload_key = load_times.model_key(<model_options section>)`;
+   `_reload_started = clock()` where `clock` is the instance's `_clock` if it has one, else
+   `time.monotonic`.
+4. `self._show_reloading(True, <load_times.get(_reload_key) if there is a store, else None>)` —
+   the overlay tells how long this model took last time.
+5. `self._run_off_gui(<job calling self._build_engine(old)>, self._engine_rebuilt)`.
+
+### 11.5 `_build_engine(old)` (runs on the worker thread)
+
+If `old` has a callable `close` attribute, call it (the whisper.cpp backend owns a server child
+process holding the model and GPU memory, which must be gone before the new one starts; `None`
+and objects without `close` are fine). Then: `None` when `model_options.use_api` is truthy,
+else `create_local_model()`. Exceptions propagate to the caller.
+
+### 11.6 `_engine_rebuilt(model, error)` (GUI thread)
+
+1. `_backend_reloading = False`; `_show_reloading(False)`.
+2. If there was no error, `model` is not none, and both `_reload_started` and a `load_times`
+   store exist (missing attributes count as none): `load_times.record(_reload_key, clock() -
+   _reload_started)`, `clock` as in 11.4.
+3. Error → `notify(TRAY_HINT_TITLE, <ENGINE_FAILED translated, error=error>)`. `local_model`
+   stays `None`. **[QUIRK]** after a failed rebuild the program has no engine and nothing
+   retries; activations proceed with `local_model = None`.
+   No error → in this order: `local_model = model` (also `None`, which is what API mode
+   yields), `self.attach_backend_notices()` (which reads `local_model`, so the new engine must
+   already be in place), `notify(TRAY_HINT_TITLE, tr(ENGINE_RELOADED))`.
+4. In both cases, finally `self.reload_backend_if_pending()`.
+
+### 11.7 `_show_reloading(reloading, last_seconds=None)`
+
+`settings_window.set_reloading(reloading, last_seconds)` if the object has a window that is not
+none.
+
+### 11.8 `_run_off_gui(work, done)` and `_run_gui_job(job)`
+
+Run `work()` on a new **daemon** thread named `engine-reload`; any `Exception` it raises is
+caught and passed on as the error. When it ends, emit `guiJob` with a callable that calls
+`done(result, error)` (`(None, error)` on failure); `_run_gui_job` is the slot connected to
+`guiJob` and just calls the job, so `done` runs on the GUI thread through Qt's queued
+delivery. The connection `guiJob → _run_gui_job` is made on the first call only
+(`_gui_job_connected`) — a second connection would run every job twice (pinned: three
+successive jobs run once each). Only `Exception` is caught; other `BaseException`s are not
+(not pinned).
+
+## 12. Facts handed to the window; small helpers
+
+### 12.1 `status_facts()` → dict (GUI thread, cheap)
+
+Keys exactly: `activation_key` (the configured value), `mode` (`app_info.mode_text({'model_options':
+<options>})`), `model`, `model_missing`, `device`, `last_transcription_s` (default none),
+`reloading` (`bool(_backend_reloading)`, default false). Derivation of the rest, with
+`options = model_options section or {}`, `local = options.local or {}`, `engine = local_model`
+(missing → none):
+
+- API mode (`options.use_api` truthy): `model` = `options.api.model`; `device` = the translated
+  `API_DEVICE`; `model_missing = False` (the engine's own device name is not used).
+- Otherwise, backend `whispercpp`: `path` = `engine.opts['model_path']` if the engine has an
+  `opts` mapping with a truthy value, else `models.resolve_model(models.configured_model_path(
+  options)).path`; `model_missing = (path is None)`.
+- Otherwise (other backend): `path = local.model_path`; `model_missing = False`.
+- `model` = the last component of `path` split on both `/` and `\` (a Windows path is split
+  correctly on any platform) if `path` is truthy; else none when `model_missing`, else
+  `local.model`.
+- `device` (non-API) = `engine.device_name` if truthy, else `local.device` unless the backend is
+  `whispercpp` (then none).
+
+### 12.2 `runtime_facts()` → dict (for the 「診斷」 page; never contains secrets)
+
+Keys exactly: `key_listener_backend` (class name of `key_listener.active_backend`, or none when
+there is no backend or no listener attribute), `activation_keys` (the configured activation key),
+`correction_hotkey` (`hotkey_controller.registered`, none when there is no controller), and from
+`sound_devices.list_input_devices()` (returns `(devices, default)`): `input_devices`,
+`default_input`; `gpu`: when the engine has a truthy `device_name` or `vendor`, the text
+`"<device_name or ?> (vendor <vendor or ?>)"`, else none; `mode`: `app_info.mode_text(x)` with
+`x = {'model_options': options}` when the options section is non-empty, **else the empty section
+itself passed through** (**[QUIRK]**: `mode_text` then receives `{}`/`None`, not a wrapper).
+
+### 12.3 `note_status(status)`
+
+On `'transcribing'`, store `_transcribing_since = time.monotonic()`. Any other status leaves it
+untouched (it is cleared only by a result arriving, §17.5).
+
+## 13. Hotkeys: capture, suspension, the correction hotkey
+
+- `attach_key_capture()`: `from key_capture import ListenerCaptureSource`;
+  `settings_window.set_capture_source(ListenerCaptureSource(key_listener, suspend, resume))`
+  with two positional lists: on `sys.platform == 'win32'` `[self.suspend_correction_hotkey]` and
+  `[self.resume_correction_hotkey]`, else both empty. So the window's 「錄製」 buttons record with
+  the app's own listener, and the popup hotkey is released while recording on Windows.
+- `suspend_correction_hotkey()`: `hotkey = win_hotkey attribute (missing → none)`;
+  `_suspended_hotkey = hotkey.registered` (none when there is no hotkey object); if the object
+  exists and a spec is registered, `hotkey.unregister()`.
+- `resume_correction_hotkey()`: take `_suspended_hotkey` (missing → none) and reset it to none;
+  if a hotkey object exists and a spec was remembered, `hotkey.register(self.app, spec)`.
+- `setup_correction_hotkey()` (Windows only; imports `win_hotkey` and
+  `ui.correction_popup.set_active_hotkey` inside): `win_hotkey = WinHotkey(correction_popup.toggle)`;
+  `hotkey_controller = HotkeyController(win_hotkey, app=self.app, parent=self)`; connect the
+  controller's `changed` signal to a function calling `set_active_hotkey(controller.registered)`
+  (read when it fires); `controller.apply(<correction_popup.hotkey config>)`;
+  `settings_window.set_hotkey_controller(controller)`; print one console line per entry of
+  `controller.failures` (each is `(spec, reason)`, both appear in the line). Then: if
+  `controller.registered` is none →
+  `notify(<"The correction popup has no hotkey" translated>, <"No hotkey could be registered; …"
+  translated>)`; elif `not controller.in_use_as_configured()` → `header, _ = controller.explain()`
+  and `notify(<"Correction popup hotkey: {hotkey}" translated, hotkey=display_hotkey(registered)>,
+  <"{explanation}. See why, …" translated, explanation=header>)`; else no notice. (These two
+  notices have their own titles, not `TRAY_HINT_TITLE`.)
+
+## 14. Updater, model download, engine notices
+
+- `setup_updater()`: `update_controller = None`; if `not app_paths.is_frozen()` return (no
+  `update_reason` is set). Otherwise (`import updater`, `from update_ui import UpdateController`
+  inside): `upd, reason = updater.from_environment(channel=<updates.channel>)`; `update_reason =
+  reason`; `update_controller = UpdateController(self.notify, self.exit_app, auto_check=<updates.
+  auto_check is not False>, upd=upd, reason=reason, parent=self, before_install=
+  self.preserve_model)`. `auto_check` is true unless the setting is exactly `False` (`None` →
+  true). The channel is read once per run.
+- `preserve_model()`: `models.preserve_bundled_model(models.configured_model_path(<model_options
+  section>), log=ConfigManager.console_print)`; exceptions (which stop an update) propagate. Runs
+  on the download worker's thread.
+- `setup_model_download()`: `model_controller = ModelController(updater.client_from_environment,
+  self.notify, self.on_model_installed, parent=self)` — the client factory is passed **uncalled**.
+- `on_model_installed(path)`: if `use_api` is truthy or `model_options.local.backend` is not
+  `'whispercpp'`, do nothing (the file waits in the models folder); else `self.reload_backend()`.
+  `path` is unused.
+- `attach_backend_notices()`: if the engine (missing → none) has a callable `set_notifier`:
+  `self.backendNotice.connect(self.notify)` and `engine.set_notifier(self.backendNotice.emit)` —
+  the queued signal brings notices raised on the engine's threads back to the GUI thread.
+  Engines without `set_notifier` (API mode, faster-whisper) → nothing. **[QUIRK]** every call adds
+  another connection of the signal to `notify`: after an engine rebuild (which calls this again)
+  each backend notice is shown once per attach call so far.
+
+## 15. Other UI helpers
+
+- `open_log_folder()`: `path = app_paths.log_dir()`; `os.makedirs(path, exist_ok=True)`; an
+  `OSError` → `notify(tr(OPEN_LOGS_LABEL), <"Cannot create {path}: {error}" translated>)` and
+  return; then `QDesktopServices.openUrl(QUrl.fromLocalFile(path))`; a falsy result →
+  `notify(tr(OPEN_LOGS_LABEL), <"Cannot open {path}" translated>)`. (Title = the translated tray
+  item label "Open log folder".)
+- `open_correction_popup(prev=None)`: `correction_popup.open_popup(prev)` (`prev` = the window the
+  result will be pasted into).
+- `open_correction_popup_from_tray()`: `self.open_correction_popup(input_simulator.target_window_id)`
+  — the window of the last dictation, not the active one (the tray click has just moved focus).
+- `paste_correction(text, target)`: `paste_correction(input_simulator, text, target,
+  correction_popup.submission, <post_processing.add_trailing_space>, self.announce_paste)` using
+  the module-level function of that name.
+- `announce_paste(kind, message)`: `ConfigManager.console_print(message)`;
+  `tray_icon.setToolTip('WhisperWriter — ' + message)` (em dash with spaces; set directly on the
+  tray icon object, not through `Tray`); then, only when `rec_indicator` is truthy:
+  `kind == 'replaced'` → `rec_indicator.show_notice(message, theme.GREEN,
+  icon='arrows-clockwise')`, any other kind → `show_notice(message, theme.ORANGE, icon='copy')`.
+- `create_tray_icon()`: `tray = Tray(app, on_open_window=self.show_window,
+  on_correct=self.open_correction_popup_from_tray, on_open_logs=self.open_log_folder,
+  on_exit=self.exit_app, add_update_actions=<None when update_controller (missing → none) is
+  none, else a function f(menu) calling update_controller.add_actions(menu, self.app)>,
+  log_dir_text=app_paths.log_dir())` — exactly these keyword arguments, `app` positional;
+  `tray_icon = tray.icon`, `tray_icons = tray.icons`; `tray.show()`.
+- `update_tray_status(status)`: `tray.set_status(status)`.
+
+## 16. Shutdown and restart
+
+- `cleanup()` releases, in this order, each only if present and truthy: `ipc_server.close()`;
+  `win_hotkey.unregister()` (released before a restarted process registers it again);
+  `key_listener.stop()`; `resource_sampler.close()`; `typist.close()`; `input_simulator.cleanup()`;
+  the engine's `close()` if it has a callable one (the whisper.cpp backend owns a server child
+  that must stop before a restart starts the next). `key_listener` and `input_simulator` are
+  read directly (a missing attribute raises `AttributeError`; `key_listener` and
+  `input_simulator` falsy → skipped); the others default to none. It does **not** stop a running
+  recording thread and does not hide the tray.
+- `exit_app()`: `cleanup()` then `QApplication.quit()` (the class-level call).
+- `restart_app()`: `cleanup()`, `QApplication.quit()`, then
+  `QProcess.startDetached(sys.executable, args)` with `args = sys.argv[1:]` when `sys.frozen` is
+  truthy (a frozen executable is its own interpreter), else the whole `sys.argv` (script path
+  included, as a list).
+- `run()`: `sys.exit(app.exec())`.
+
+## 17. Activation key handling
+
+### 17.1 `on_activation()` — the activation chord was pressed
+
+In this order; the first rule that applies ends the call:
+
+1. **Grace window.** `now = time.monotonic()`; if `now - _last_activation < ACTIVATION_GRACE_S`
+   write one console line and return (a pedal switch bounces and in `press_to_toggle` started a
+   recording and stopped it again at once). Otherwise `_last_activation = now`. The comparison is
+   strict, so a press exactly 0.5 s later counts; an ignored press does **not** move
+   `_last_activation`. **[QUIRK]** the time is stored before the checks below, so a press that
+   is refused by 2 or 3 still starts a grace window.
+2. **Engine rebuilding** (`_backend_reloading`, missing → false): `notify(TRAY_HINT_TITLE,
+   tr(ENGINE_RELOADING))`, return. This precedes the running-recording check: a press that
+   would have stopped a recording is swallowed while a rebuild runs (**[QUIRK]**).
+3. **No model**: if `local_model is None` **and** `models.model_missing(<model_options section>)`
+   → `notify(TRAY_HINT_TITLE, models.no_model_notice())`, return. With an engine the file check
+   is not made at all; in API mode `local_model` is none and `model_missing` answers false.
+4. **A recording is running** (`result_thread` set and `isRunning()`): in `press_to_toggle` and
+   in `continuous` mode call `result_thread.stop_recording()` (continuous: finish the segment
+   being said and transcribe what is queued — not a cancel); in every other mode do nothing.
+   Return in all cases: a second recording is never started.
+5. Otherwise: if `input_simulator` is truthy, `input_simulator.remember_target_window()` (before
+   the recording starts, so the paste target is the window that had focus), then
+   `self.start_result_thread()`.
+
+### 17.2 `on_deactivation()` — the chord was released
+
+Only when `recording_mode == 'hold_to_record'` and a recording is running (`result_thread` set,
+`isRunning()`): `result_thread.stop_recording()`. Nothing in any other mode.
+
+### 17.3 `start_result_thread()`
+
+- If a thread is running, return (never replace a running thread).
+- `recording_mode == 'continuous'` → `ContinuousRecorder(local_model)`, else
+  `ResultThread(local_model)`; one positional argument, the current engine, read now. Keep it
+  as `result_thread`.
+- Connections, in this order, all to attributes looked up on `self` now: `statusSignal` →
+  `update_tray_status`, then `note_status`; if `rec_indicator` is truthy: `statusSignal` →
+  `rec_indicator.updateStatus` and `levelSignal` → `rec_indicator.push_level`; `resultSignal` →
+  `on_transcription_complete`; `finished` → `reload_backend_if_pending` (a rebuild asked for
+  during the recording happens when it is over). The tray connection is unconditional: with the
+  label off the tray icon is the only status feedback.
+- Then `result_thread.start()` — after all connections.
+
+### 17.4 `stop_result_thread()`
+
+`result_thread.stop()` if the thread exists and is running; otherwise nothing. (Nothing in `src/`
+calls it any more; the continuous-mode tests use it.)
+
+### 17.5 `on_transcription_complete(result)` — the thread's `resultSignal`
+
+In this order:
+
+1. Stopwatch: take `_transcribing_since` (missing → none) and reset it to none; if it was set,
+   `last_transcription_s = time.monotonic() - since`; otherwise leave the old figure.
+2. `typist.submit(input_simulator.typewrite, result)` — typing happens on the worker, in arrival
+   order, never on the GUI thread (a long text takes about a second per 200 characters).
+   **[QUIRK]** an empty string is submitted too (the thread emits `''` after an error), and the
+   completion chime below also plays then.
+3. `correction_popup.refresh()` (the history file already has the new line).
+4. If `misc.noise_on_completion` is truthy: `chime.play()` — a call with no arguments that
+   returns at once.
+5. If `recording_mode != 'continuous'`: `key_listener.start()` (re-arm: the listener replaces its
+   previous OS-level listeners on every start, see `docs/rewrite-specs/key_listener.md`, and may
+   wait up to a couple of seconds for the new ones, on the GUI thread). A continuous session
+   delivers many results and ends by itself.
+
+## 18. The `if __name__ == '__main__'` block
+
+In this order: (1) `frozen_paths = app_paths.prepare_frozen_environment()` — per-user config
+under the user's application-data folder, a log file and cwd = bundle directory on the frozen
+Windows build, a no-op returning a falsy value from the source tree; always called first, even for
+the headless modes. (2) If `'--selftest'` is anywhere in `sys.argv`: `import selftest` and
+`sys.exit(selftest.main(sys.argv[1:]))` (note: the list still contains `--selftest` itself; a
+headless check of config, backend and post-processing, used by CI). (3) Else if `'--update-check'`
+is in `sys.argv`: `import updater` and `sys.exit(updater.cli_main(sys.argv[1:]))` (CI dry run of
+the updater with the build's own token). `--selftest` wins when both are present. (4) Else
+`app = WhisperWriterApp(config_seeded=bool(frozen_paths and frozen_paths.get('seeded')))` — true
+only when the frozen build seeded the config just now (the MSI's first run) — then `app.run()`.
+
+## 19. Threading and timing
+
+- All methods run on the GUI thread, except: `_build_engine` and the job closure in `rebuild_backend`
+  (worker thread `engine-reload`), `preserve_model` (the download worker's thread), the typing
+  worker's `typewrite`, and the backend-notice emission (any thread, delivered queued).
+- The activation callbacks (`on_activation`, `on_deactivation`) are invoked on the key listener's
+  own backend thread, not the GUI thread (see `key_listener.md` §8). **[QUIRK]** they nevertheless
+  touch Qt objects: `on_activation` may call `notify` (tray) and creates, connects and starts the
+  recording thread there. Not pinned (it would need a real listener thread); the rewrite must not
+  add blocking work to these two callbacks. (`on_transcription_complete` is a queued slot on the
+  GUI thread.)
+- No sleeps. The only timers are the 2-second deadline on an IPC client (§10) and Qt's own.
+
+## 20. Logging
+
+Console lines through `ConfigManager.console_print` (honours `misc.print_to_terminal`):
+the repeated-activation message, the engine-reload-deferred message, the paste announcement.
+Lines through plain `print` (always, to stdout): the interface language, "no configuration file"
+on first run, `"<title>: <message>"` for every notice, the correction-hotkey failure lines, the
+IPC listen failure. Only the notice format and the presence of the named values in those lines
+are pinned; the rest of the wording is free.
+
+## 21. `run.py` — the launcher
+
+A script with **no main guard**: executing it does three things in order. (1) Print one start
+banner line to stdout (it names WhisperWriter). (2) `dotenv.load_dotenv()` — load a `.env` file
+from the working directory into the environment (matters only when the API backend is used;
+imported as `from dotenv import load_dotenv`, tests patch `dotenv.load_dotenv`). (3)
+`subprocess.run([sys.executable, os.path.join('src', 'main.py')])` — one list argument, no other
+arguments; the path is relative to the working directory.
+**[QUIRK]** the child's return code is ignored and the launcher itself exits normally whatever
+the application's status; extra command-line arguments to `run.py` are not forwarded.
+`bin/whisperwriter` deliberately execs `src/main.py` directly instead, because the extra process
+layer leaves the real application orphaned when the wrapper is signalled; `run.py` is kept for
+users of the upstream-style launch.
+
+## 22. Not pinned (could not be, or would hang / touch a platform)
+
+- Actual Windows behaviour of the `ctranslate2` pre-import and of the Win32 hotkey classes: only
+  the call structure is tested, with fakes.
+- That the SIGUSR1 handler really dumps stacks (only the registration call is tested).
+- The wording of the console lines and the banner (see §20).
+- Real notifications through a real tray (the `Tray` class is `src/tray.py`'s subject).
+- A running event loop: `run()` is tested with a fake application object.
