@@ -1,0 +1,641 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+rc.8 item 7: debug-only instrumentation for the continuous-mode hitch and the input overflows.
+
+Pins, for src/debug_trace.py and src/replay_input.py:
+
+- OFF unless `--debug-trace`, `--replay <wav>` or WHISPERWRITER_DEBUG_TRACE=1: no wrapped
+  function, no time stamps (the log is byte for byte what it was), no stall file, no timer;
+- ON: a time stamp on every log line, one `timing:` line per dictation with the documented keys
+  and never the text, a stall record plus a faulthandler dump when the GUI thread is blocked;
+- replay: the recorder is fed the WAV's samples in order, an overflow is flagged when the
+  callback is held past the ring, results are counted and never typed, the recordings do not go
+  into the user's folder.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -B -m unittest tests.test_debug_trace
+"""
+import contextlib
+import io
+import os
+import re
+import sys
+import tempfile
+import time
+import types
+import unittest
+from unittest import mock
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tools'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+import numpy as np  # noqa: E402
+import soundfile as sf  # noqa: E402
+from PySide6.QtCore import QEventLoop, QTimer  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+APP = QApplication.instance() or QApplication(sys.argv)
+
+import app_paths  # noqa: E402
+import audio_stats  # noqa: E402
+import debug_trace  # noqa: E402
+import replay_input  # noqa: E402
+import result_thread  # noqa: E402
+import stall_probe  # noqa: E402
+import transcription  # noqa: E402
+from test_window_lifecycle import build_app, patched_config  # noqa: E402
+from utils import ConfigManager  # noqa: E402
+
+STAMP = re.compile(r'^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} ')
+SIMPLIFIED = '我们用软件通过网络发送这个文件'      # what the fake engine "hears"
+
+
+def run_event_loop(done, timeout_s=30.0, tick_ms=20):
+    """Run the Qt event loop until `done()` is true or the timeout passes; True when done."""
+    loop = QEventLoop()
+    deadline = time.monotonic() + timeout_s
+    poller = QTimer()
+    poller.setInterval(tick_ms)
+
+    def check():
+        if done() or time.monotonic() > deadline:
+            loop.quit()
+    poller.timeout.connect(check)
+    poller.start()
+    loop.exec()
+    poller.stop()
+    return done()
+
+
+class FakeEngine:
+    """A faster-whisper stand-in: every segment "contains" the same Simplified-Chinese text."""
+
+    def transcribe(self, **kwargs):
+        return [types.SimpleNamespace(text=' ' + SIMPLIFIED + ' ')], None
+
+
+class Isolated(unittest.TestCase):
+    """No debug flag in the environment, a private log folder, nothing left wrapped."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp(prefix='debug-trace-')
+        app_paths.configure(log_dir=self.folder)
+        self.addCleanup(app_paths.configure)
+        for patcher in (mock.patch.object(sys, 'argv', ['main.py']),
+                        mock.patch.dict(os.environ, clear=False)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        os.environ.pop(debug_trace.ENV_VAR, None)
+        self.addCleanup(debug_trace.uninstall_timing)
+        self.addCleanup(debug_trace.remove_log_stamps)
+
+
+class Flags(Isolated):
+    def test_nothing_is_on_by_default(self):
+        self.assertFalse(debug_trace.enabled())
+        options = debug_trace.parse_options()
+        self.assertFalse(options.trace)
+        self.assertIsNone(options.replay)
+        self.assertFalse(options.replay_exit)
+
+    def test_the_flag_turns_it_on_wherever_it_stands(self):
+        self.assertTrue(debug_trace.enabled(['config.yaml', '--debug-trace']))
+
+    def test_the_environment_variable_turns_it_on_only_when_it_is_1(self):
+        self.assertTrue(debug_trace.enabled([], {'WHISPERWRITER_DEBUG_TRACE': '1'}))
+        for value in ('0', '', 'yes', 'true'):
+            self.assertFalse(debug_trace.enabled([], {'WHISPERWRITER_DEBUG_TRACE': value}))
+
+    def test_replay_alone_also_turns_the_trace_on(self):
+        for argv in (['--replay', 'a.wav'], ['--replay=a.wav']):
+            options = debug_trace.parse_options(argv, {})
+            self.assertTrue(options.trace, argv)
+            self.assertEqual(options.replay, 'a.wav')
+            self.assertTrue(debug_trace.enabled(argv, {}))
+
+    def test_the_numbers_and_the_exit_flag(self):
+        options = debug_trace.parse_options(
+            ['--debug-trace', '--debug-stall-ms', '350', '--replay', 'a.wav',
+             '--replay-ring-ms=60', '--replay-exit'], {})
+        self.assertEqual((options.stall_ms, options.replay_ring_ms, options.replay_exit),
+                         (350, 60, True))
+        defaults = debug_trace.parse_options(['--debug-trace'], {})
+        self.assertEqual((defaults.stall_ms, defaults.replay_ring_ms), (200, None))
+
+    def test_a_bad_number_falls_back_to_the_default(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            options = debug_trace.parse_options(['--debug-trace', '--debug-stall-ms', 'abc'], {})
+        self.assertEqual(options.stall_ms, 200)
+        self.assertIn('--debug-stall-ms', err.getvalue())
+
+
+class OffMeansOff(Isolated):
+    def test_the_log_streams_are_left_alone(self):
+        before = (sys.stdout, sys.stderr)
+        self.assertFalse(debug_trace.install_log_stamps())
+        self.assertEqual((sys.stdout, sys.stderr), before)
+
+    def test_the_log_is_byte_for_byte_what_it_was(self):
+        def write_log(install):
+            path = os.path.join(self.folder, 'log.txt')
+            with open(path, 'wb') as raw:
+                stream = io.TextIOWrapper(raw, encoding='utf-8', newline='\n', write_through=True)
+                with mock.patch.object(sys, 'stdout', stream):
+                    if install:
+                        debug_trace.install_log_stamps()
+                    print('First run: wrote the default configuration')
+                    print('文件', '參數', sep=' | ', end='\n\n')
+                    sys.stdout.write('partial')
+                    sys.stdout.write(' line\n')
+                    debug_trace.remove_log_stamps()
+                stream.detach()
+            with open(path, 'rb') as read:
+                return read.read()
+        self.assertEqual(write_log(install=True), write_log(install=False))
+        self.assertNotRegex(write_log(install=True).decode('utf-8'), r'\d{4}-\d\d-\d\d \d\d:')
+
+    def test_attach_does_nothing(self):
+        original = result_thread.transcribe
+        host = mock.MagicMock()
+        with mock.patch.object(debug_trace, 'StallDetector') as detector, \
+                mock.patch.object(debug_trace, 'install_timing') as install:
+            self.assertIsNone(debug_trace.attach(host))
+        detector.assert_not_called()
+        install.assert_not_called()
+        self.assertIs(result_thread.transcribe, original)
+        self.assertEqual(host.mock_calls, [])
+        self.assertEqual(os.listdir(self.folder), [])       # no stall file, no folder content
+
+    def test_no_function_of_the_application_is_wrapped(self):
+        for owner, name in ((result_thread, 'transcribe'), (transcription, 'convert_keeping'),
+                            (transcription, 'apply_replacements'),
+                            (transcription, 'post_process_transcription')):
+            self.assertFalse(hasattr(getattr(owner, name), '_debug_trace_original'), name)
+
+    def test_importing_the_module_started_nothing(self):
+        import threading
+        self.assertNotIn('stall-heartbeat', [t.name for t in threading.enumerate()])
+        self.assertEqual(debug_trace.emitted_count(), debug_trace.emitted_count())
+
+
+class Stamps(Isolated):
+    def setUp(self):
+        super().setUp()
+        self.out, self.err = io.StringIO(), io.StringIO()
+        for patcher in (mock.patch.object(sys, 'stdout', self.out),
+                        mock.patch.object(sys, 'stderr', self.err)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.addCleanup(debug_trace.remove_log_stamps)
+
+    def test_every_line_of_stdout_and_stderr_starts_with_a_time(self):
+        self.assertTrue(debug_trace.install_log_stamps(['--debug-trace'], {}))
+        print('first')
+        print('a', 'b', 'c')                      # print writes the pieces separately
+        sys.stdout.write('half ')
+        sys.stdout.write('line\nnext\n')
+        print('traceback line', file=sys.stderr)
+        for stream in (self.out, self.err):
+            lines = stream.getvalue().splitlines()
+            self.assertTrue(lines)
+            for line in lines:
+                self.assertRegex(line, STAMP)
+        self.assertEqual([STAMP.sub('', l) for l in self.out.getvalue().splitlines()],
+                         ['first', 'a b c', 'half line', 'next'])
+
+    def test_the_stamp_has_the_shape_of_audio_input_log(self):
+        self.assertEqual(debug_trace.format_stamp(0.0)[:4].isdigit(), True)
+        self.assertRegex(debug_trace.format_stamp(1_700_000_000.123456), STAMP.pattern[:-1] + '$')
+        self.assertTrue(debug_trace.format_stamp(1_700_000_000.123456).endswith(',123'))
+
+    def test_installing_twice_does_not_stamp_twice(self):
+        debug_trace.install_log_stamps(['--debug-trace'], {})
+        debug_trace.install_log_stamps(['--debug-trace'], {})
+        print('once')
+        self.assertEqual(len(re.findall(r'\d{4}-\d\d-\d\d ', self.out.getvalue())), 1)
+
+    def test_the_environment_variable_installs_it_too(self):
+        self.assertTrue(debug_trace.install_log_stamps([], {'WHISPERWRITER_DEBUG_TRACE': '1'}))
+
+
+class TimingLines(Isolated):
+    """The real post-processing pipeline and typing worker, with a fake engine."""
+
+    def setUp(self):
+        super().setUp()
+        self.config = patched_config(self)
+        self.config.config['post_processing'].update({
+            'opencc_config': 's2tw', 'replacements': '', 'exclamation_to_period': True,
+            'collapse_punctuation': True, 'cjk_latin_spacing': True})
+        self.config.config['misc'].update({'print_to_terminal': False, 'save_recordings': 0,
+                                           'noise_on_completion': True})
+        self.host = build_app(self)
+        self.host.chime = mock.Mock()
+        self.chime_play = self.host.chime.play
+        self.addCleanup(self.host.typist.close)
+        self.host.tray = mock.MagicMock()
+        self.original_typewrite = self.host.input_simulator.typewrite
+
+    def dictate(self, seconds=1.2, session=None):
+        """What a recorder does with one take, minus the microphone; returns the stdout."""
+        audio = np.zeros(int(seconds * 16000), dtype=np.int16)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            debug_trace.install_timing()
+            debug_trace._wrap_typing_and_chime(self.host)
+            text = result_thread.transcribe(audio, FakeEngine(), session=session)
+            self.host.on_transcription_complete(text)
+            self.assertTrue(self.host.typist.drain(5))
+            deadline = time.monotonic() + 5
+            while not [l for l in out.getvalue().splitlines() if l.startswith('timing:')] \
+                    and time.monotonic() < deadline:
+                time.sleep(0.01)
+        return text, out.getvalue()
+
+    def timing_lines(self, output):
+        return [line for line in output.splitlines() if line.startswith('timing:')]
+
+    def test_one_line_per_dictation_with_the_documented_keys_in_order(self):
+        text, output = self.dictate(session=transcription.SessionSegment('20261206-000000-000', 3))
+        lines = self.timing_lines(output)
+        self.assertEqual(len(lines), 1, output)
+        pairs = [item.split('=', 1) for item in lines[0][len('timing: '):].split(' ')]
+        self.assertEqual([k for k, _ in pairs], list(debug_trace.TIMING_KEYS))
+        fields = dict(pairs)
+        self.assertEqual(fields['segment'], '3')
+        self.assertAlmostEqual(float(fields['audio_ms']), 1200.0, places=0)
+        for key in ('engine_ms', 'opencc_ms', 'opencc_convert_ms', 'replacements_ms',
+                    'exclamation_ms', 'collapse_ms', 'spacing_ms', 'postprocess_ms',
+                    'transcribe_ms', 'paste_ms', 'chime_ms'):
+            self.assertRegex(fields[key], r'^\d+\.\d$', key)
+        for key in ('save_ms', 'request_ms', 'server_ms'):       # not run: no save, no whisper.cpp
+            self.assertEqual(fields[key], '-', key)
+        self.assertEqual(fields['typing'], 'real')
+        self.assertGreaterEqual(float(fields['transcribe_ms']), float(fields['postprocess_ms']))
+
+    def test_the_text_never_reaches_the_log(self):
+        text, output = self.dictate()
+        self.assertTrue(text.strip())
+        for fragment in (SIMPLIFIED, text.strip(), '文件', '軟體'):
+            self.assertNotIn(fragment, output)
+        self.assertTrue(self.timing_lines(output))
+
+    def test_the_result_is_typed_exactly_as_without_the_instrumentation(self):
+        text, _ = self.dictate()
+        self.original_typewrite.assert_called_once_with(text)
+        self.chime_play.assert_called_once_with()
+
+    def test_without_the_completion_sound_the_line_still_comes_and_chime_is_a_dash(self):
+        self.config.config['misc']['noise_on_completion'] = False
+        text, output = self.dictate()
+        line = self.timing_lines(output)[0]
+        self.assertIn('chime_ms=-', line)
+        self.assertRegex(line, r'paste_ms=\d+\.\d')
+        self.chime_play.assert_not_called()
+
+    def test_whispercpp_request_and_server_are_split(self):
+        import whispercpp_backend as backend
+
+        class Reply:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self):
+                return b'hello\n'
+
+        def slow_urlopen(request, timeout=None):
+            time.sleep(0.08)                       # the server working
+            return Reply()
+
+        server = backend.WhisperCppServer.__new__(backend.WhisperCppServer)
+        server.port, server.request_timeout, server._urlopen = 1, 5, slow_urlopen
+        timing = debug_trace.Timing(1000.0)
+        debug_trace.install_timing()
+        debug_trace._local.current = timing
+        try:
+            wav = backend.wav_bytes(np.zeros(16000, dtype=np.int16), 16000)
+            fields = [('language', 'zh'), ('temperature', '0.0')]
+            self.assertEqual(server.infer(fields, wav), 'hello\n')
+        finally:
+            debug_trace._local.current = None
+        values = timing.fields()
+        self.assertGreater(float(values['server_ms']), 75.0)
+        self.assertLess(float(values['request_ms']), float(values['server_ms']))
+        self.assertRegex(values['request_ms'], r'^\d+\.\d$')
+
+    def test_an_error_result_without_a_timing_is_typed_without_a_line(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            debug_trace.install_timing()
+            debug_trace._wrap_typing_and_chime(self.host)
+            self.host.on_transcription_complete('')          # what a recorder emits after an error
+            self.assertTrue(self.host.typist.drain(5))
+        self.assertEqual(self.timing_lines(out.getvalue()), [])
+        self.original_typewrite.assert_called_once_with('')
+
+
+class StallDetection(Isolated):
+    def setUp(self):
+        super().setUp()
+        self.detector = debug_trace.StallDetector(threshold_s=0.2)
+        self.addCleanup(self.detector.stop)
+
+    def read(self):
+        with open(os.path.join(self.folder, 'stall-traces.log'), encoding='utf-8') as handle:
+            return handle.read()
+
+    def run_loop_for(self, ms, block_after_ms=None, block_s=0.0):
+        loop = QEventLoop()
+        if block_after_ms is not None:
+            QTimer.singleShot(block_after_ms, lambda: blocked_in_the_gui_thread(block_s))
+        QTimer.singleShot(ms, loop.quit)
+        loop.exec()
+
+    def test_a_blocked_gui_thread_leaves_a_gap_record_and_every_threads_stack(self):
+        self.detector.start()
+        self.run_loop_for(1400, block_after_ms=200, block_s=0.7)
+        self.detector.stop()
+        text = self.read()
+        gaps = re.findall(r'GUI gap: start=(\S+ \S+) length_ms=(\d+)', text)
+        self.assertEqual(len(gaps), 1, text)
+        self.assertGreaterEqual(int(gaps[0][1]), 600)
+        self.assertEqual(len(self.detector.gaps), 1)
+        # the stacks were written while the GUI thread was still blocked, by faulthandler
+        self.assertIn('Timeout (0:00:00.200000)!', text)
+        self.assertIn('blocked_in_the_gui_thread', text)
+        self.assertLess(text.index('Timeout (0:00:00.200000)!'), text.index('GUI gap:'))
+        for line in text.splitlines():
+            if line.startswith('20'):
+                self.assertRegex(line, STAMP)
+
+    def test_a_quiet_loop_records_no_gap_and_no_dump(self):
+        self.detector.start()
+        self.run_loop_for(600)
+        self.detector.stop()
+        text = self.read()
+        self.assertIn('stall detector started', text)
+        self.assertNotIn('GUI gap', text)
+        self.assertNotIn('Timeout', text)
+
+    def test_a_block_shorter_than_the_threshold_is_a_gap_but_not_a_dump(self):
+        self.detector.start()
+        self.run_loop_for(900, block_after_ms=200, block_s=0.13)
+        self.detector.stop()
+        text = self.read()
+        self.assertEqual(len(re.findall('GUI gap', text)), 1, text)
+        self.assertNotIn('Timeout', text)
+
+    def test_the_threshold_follows_the_option(self):
+        self.detector.stop()
+        self.detector = debug_trace.StallDetector(threshold_s=0.1)
+        self.addCleanup(self.detector.stop)
+        self.detector.start()
+        self.run_loop_for(900, block_after_ms=200, block_s=0.3)
+        self.detector.stop()
+        self.assertIn('Timeout (0:00:00.100000)!', self.read())
+
+    def test_stopping_cancels_the_watchdog_and_closes_the_file(self):
+        self.detector.start()
+        self.run_loop_for(100)
+        self.detector.stop()
+        size = os.path.getsize(os.path.join(self.folder, 'stall-traces.log'))
+        time.sleep(0.5)                       # a watchdog left armed would dump now
+        self.assertEqual(os.path.getsize(os.path.join(self.folder, 'stall-traces.log')), size)
+        self.detector.stop()                  # twice is harmless
+
+
+def blocked_in_the_gui_thread(seconds):
+    time.sleep(seconds)
+
+
+class ReplayFeed(unittest.TestCase):
+    def signal(self, blocks):
+        return (np.arange(blocks * replay_input.BLOCK) % 30011).astype(np.int16)
+
+    def play(self, feed, callback):
+        stream = replay_input.make_input_stream(feed)(
+            samplerate=16000, channels=1, dtype='int16', blocksize=replay_input.BLOCK,
+            callback=callback)
+        with stream:
+            self.assertTrue(feed.finished.wait(20))
+
+    def test_the_callback_receives_the_samples_of_the_file_in_order(self):
+        signal = self.signal(12)
+        got, flags = [], []
+
+        def callback(indata, frames, time_info, status):
+            got.append(np.array(indata[:, 0]))
+            flags.append(bool(status))
+        feed = replay_input.Feed(signal)
+        self.play(feed, callback)
+        self.assertEqual(len(got), 12)
+        self.assertTrue(np.array_equal(np.concatenate(got), signal))
+        self.assertEqual((feed.dropped, feed.flags_sent, any(flags)), (0, 0, False))
+
+    def test_it_is_paced_in_real_time(self):
+        feed = replay_input.Feed(self.signal(10))
+        started = time.perf_counter()
+        self.play(feed, lambda *args: None)
+        self.assertGreater(time.perf_counter() - started, 10 * replay_input.PERIOD_S * 0.9)
+
+    def test_a_callback_held_past_the_ring_loses_blocks_and_flags_an_overflow(self):
+        import sounddevice as sd
+        signal = self.signal(30)
+        seen = []
+
+        def callback(indata, frames, time_info, status):
+            seen.append((int(indata[0, 0]), bool(status.input_overflow)))
+            if len(seen) == 3:
+                time.sleep(0.4)               # 13 blocks pass; the ring holds ~3 (100 ms)
+        feed = replay_input.Feed(signal, ring_s=0.1)
+        self.play(feed, callback)
+        self.assertGreater(feed.dropped, 5)
+        self.assertEqual(feed.flags_sent, 1)
+        self.assertEqual(sum(1 for _, flag in seen if flag), 1)
+        self.assertEqual(feed.delivered + feed.dropped, 30)
+        # the block after the hole carries the flag, and the blocks that did arrive are in order
+        firsts = [value for value, _ in seen]
+        self.assertEqual(firsts, sorted(firsts))
+        self.assertIsNotNone(sd)
+
+    def test_a_callback_within_the_ring_loses_nothing(self):
+        feed = replay_input.Feed(self.signal(20), ring_s=0.1)
+        self.play(feed, lambda *args: time.sleep(0.015))
+        self.assertEqual((feed.dropped, feed.flags_sent), (0, 0))
+
+    def test_a_wav_of_another_rate_is_converted_and_padded_to_whole_blocks(self):
+        folder = tempfile.mkdtemp(prefix='replay-wav-')
+        path = os.path.join(folder, 'a.wav')
+        sf.write(path, (np.sin(np.arange(24100) / 20) * 8000).astype(np.int16), 24000)
+        audio = replay_input.load_wav(path)
+        self.assertEqual(audio.dtype, np.int16)
+        self.assertEqual(audio.size % replay_input.BLOCK, 0)
+        self.assertAlmostEqual(audio.size / 16000, 24100 / 24000, delta=0.04)
+
+    def test_an_empty_wav_is_refused(self):
+        folder = tempfile.mkdtemp(prefix='replay-wav-')
+        path = os.path.join(folder, 'empty.wav')
+        sf.write(path, np.zeros(0, dtype=np.int16), 16000)
+        with self.assertRaises(ValueError):
+            replay_input.load_wav(path)
+
+
+class ReplayThroughTheApplication(Isolated):
+    """The real ContinuousRecorder, post-processing and typing worker, fed from a WAV."""
+
+    BURSTS = 2
+
+    def setUp(self):
+        super().setUp()
+        self.config = patched_config(self)
+        self.recordings = tempfile.mkdtemp(prefix='replay-user-recordings-')
+        self.config.config['recording_options'].update({
+            'recording_mode': 'continuous', 'silence_duration': 300, 'min_duration': 100,
+            'use_previous_context': False})
+        self.config.config['post_processing'].update({'opencc_config': 's2tw'})
+        self.config.config['misc'].update({
+            'print_to_terminal': False, 'save_recordings': 3, 'noise_on_completion': True,
+            'recordings_dir': self.recordings, 'status_indicator': False})
+        app_paths.configure(recordings_dir=self.recordings, log_dir=self.folder)
+        audio_stats.reset()
+        self.addCleanup(audio_stats.reset)
+        self.addCleanup(audio_stats.flush)
+        os.environ.pop(app_paths.RECORDINGS_ENV, None)
+        self.wav = os.path.join(self.folder, 'speech.wav')
+        sf.write(self.wav, stall_probe.speech_signal(self.BURSTS, 0.8, 0.6), 16000)
+        self.host = build_app(self)
+        self.host.rec_indicator = None
+        self.host.tray = mock.MagicMock()
+        self.host.chime = mock.Mock()
+        self.host.local_model = FakeEngine()
+        self.addCleanup(self.host.typist.close)
+        self.typewrite = self.host.input_simulator.typewrite
+        self.key_listener = self.host.key_listener
+        self.key_start = self.key_listener.start
+        delay = mock.patch.object(debug_trace, 'REPLAY_START_DELAY_MS', 0)
+        delay.start()
+        self.addCleanup(delay.stop)
+
+    def replay(self, *extra):
+        options = debug_trace.parse_options(['--replay', self.wav, *extra], {})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            session = debug_trace.attach(self.host, options)
+            self.addCleanup(session.stop)
+            self.assertTrue(run_event_loop(lambda: session.replay.done, 40), out.getvalue())
+            # the typing worker's last timing line is written from its thread
+            deadline = time.monotonic() + 5
+            while out.getvalue().count('timing:') < self.BURSTS and time.monotonic() < deadline:
+                time.sleep(0.01)
+            session.stop()
+        return session, out.getvalue()
+
+    def test_the_wav_is_cut_and_transcribed_like_a_live_session_and_nothing_is_typed(self):
+        session, output = self.replay()
+        replay = session.replay
+        self.assertEqual(self.host.result_thread.segments_cut, self.BURSTS)
+        self.assertEqual(replay.suppressed, self.BURSTS)
+        self.typewrite.assert_not_called()                 # the real typing path never ran
+        self.assertEqual(output.count('replay: result '), self.BURSTS)
+        self.assertEqual(output.count('timing:'), self.BURSTS)
+        self.assertEqual(output.count('typing=suppressed'), self.BURSTS)
+        self.assertIn('replay: finished; 2 result(s) not typed', output)
+        self.assertIn('typing and pasting are suppressed', output)
+
+    def test_the_text_of_the_results_is_not_logged(self):
+        _, output = self.replay()
+        for fragment in (SIMPLIFIED, '軟體', '文件'):
+            self.assertNotIn(fragment, output)
+
+    def test_the_hotkey_is_off_and_cannot_be_rearmed(self):
+        self.replay()
+        self.key_listener.stop.assert_called()
+        # while it ran start() was a no-op; afterwards it is the real one again
+        self.assertIs(self.key_listener.start, self.key_start)
+
+    def test_recordings_go_to_a_folder_of_their_own_not_the_users(self):
+        self.assertEqual(os.listdir(self.recordings), [])
+        session, _ = self.replay()
+        self.assertEqual(os.listdir(self.recordings), [])
+        saved = os.path.join(self.folder, 'replay-recordings')
+        self.assertTrue(os.path.isdir(saved))
+        self.assertTrue([n for n in os.listdir(saved) if n.endswith('.wav')])
+        self.assertNotIn(app_paths.RECORDINGS_ENV, os.environ)       # put back
+
+    def test_a_replay_with_the_exit_flag_quits_the_application_after_the_last_result(self):
+        self.replay('--replay-exit')
+        self.host.exit_app_mock.assert_called_once_with()
+
+    def test_without_the_exit_flag_the_application_stays_up(self):
+        self.replay()
+        self.host.exit_app_mock.assert_not_called()
+
+    def test_a_slow_callback_shows_up_as_an_overflow_counted_by_the_recorder(self):
+        original = audio_stats.note_callback
+        calls = [0]
+
+        def held(status):
+            calls[0] += 1
+            if calls[0] == 5:
+                time.sleep(0.45)
+            return original(status)
+        with mock.patch.object(audio_stats, 'note_callback', held):
+            session, output = self.replay('--replay-ring-ms', '100')
+        feed = session.replay.feed
+        self.assertGreaterEqual(feed.flags_sent, 1)
+        self.assertGreater(feed.dropped, 3)
+        self.assertEqual(audio_stats.snapshot()['input_overflow'], feed.flags_sent)
+        self.assertRegex(output, r'replay: finished;.*, [1-9]\d* dropped by the ring, [1-9]\d* overflow')
+
+    def test_an_unreadable_file_is_reported_and_the_application_survives(self):
+        self.wav = os.path.join(self.folder, 'missing.wav')
+        options = debug_trace.parse_options(['--replay', self.wav], {})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            session = debug_trace.attach(self.host, options)
+            self.addCleanup(session.stop)
+            self.assertTrue(run_event_loop(lambda: session.replay.done, 10))
+        self.assertIn('replay: cannot read', out.getvalue())
+        self.assertIsNone(self.host.result_thread)
+        self.typewrite.assert_not_called()
+
+    def test_the_users_recordings_variable_is_put_back_and_survives_an_unreadable_file(self):
+        os.environ[app_paths.RECORDINGS_ENV] = '/users/own/folder'
+        self.addCleanup(os.environ.pop, app_paths.RECORDINGS_ENV, None)
+        self.replay()
+        self.assertEqual(os.environ[app_paths.RECORDINGS_ENV], '/users/own/folder')
+        self.wav = os.path.join(self.folder, 'missing.wav')
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            session = debug_trace.attach(
+                self.host, debug_trace.parse_options(['--replay', self.wav], {}))
+            self.addCleanup(session.stop)
+            self.assertTrue(run_event_loop(lambda: session.replay.done, 10))
+        self.assertEqual(os.environ[app_paths.RECORDINGS_ENV], '/users/own/folder')
+
+    def test_the_stall_log_is_written_during_a_replay(self):
+        self.replay()
+        path = os.path.join(self.folder, 'stall-traces.log')
+        self.assertTrue(os.path.exists(path))
+        with open(path, encoding='utf-8') as handle:
+            self.assertIn('stall detector started', handle.read())
+
+
+class MainWiring(unittest.TestCase):
+    def test_main_installs_the_stamps_and_attaches_only_through_the_two_entry_points(self):
+        import ast
+        with open(os.path.join(REPO, 'src', 'main.py'), encoding='utf-8') as handle:
+            source = handle.read()
+        calls = set(re.findall(r'debug_trace\.(\w+)\(', source))
+        self.assertEqual(calls, {'install_log_stamps', 'attach'})
+        ast.parse(source)
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

@@ -45,6 +45,7 @@ from PySide6.QtNetwork import QLocalServer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 import app_paths  # noqa: E402
+import debug_trace  # noqa: E402
 import i18n  # noqa: E402
 import load_times  # noqa: E402
 import models  # noqa: E402
@@ -765,6 +766,9 @@ class WhisperWriterApp(QObject):
 
 if __name__ == '__main__':
     frozen_paths = app_paths.prepare_frozen_environment()
+    # The debug flags (docs/debug-trace.md): without --debug-trace / --replay / the environment
+    # variable both calls return at once and the program is exactly what it was.
+    debug_trace.install_log_stamps()
     if '--selftest' in sys.argv:
         import selftest
         sys.exit(selftest.main(sys.argv[1:]))
@@ -774,4 +778,5 @@ if __name__ == '__main__':
     else:
         application = WhisperWriterApp(
             config_seeded=bool(frozen_paths and frozen_paths.get('seeded')))
+        debug_trace.attach(application)
         application.run()
