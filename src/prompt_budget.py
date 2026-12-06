@@ -18,8 +18,9 @@ multilingual model's `tokenizer.json` gives the same count; an English-only (.en
 own.
 
 Importing this module costs nothing: the `tokenizers` package is imported only when a tokenizer
-file is loaded, and a machine without it (the frozen Windows app) gets `TokenizerUnavailable`
-with the reason in words, never a wrong number.
+file is loaded, and a machine without it gets `TokenizerUnavailable` with the reason in words,
+never a wrong number. The Windows MSI (rc.6) ships the package and assets/whisper-tokenizer.json,
+the last place `find_tokenizer_file` looks, so its counters work without a model cache.
 """
 import functools
 import glob
@@ -115,13 +116,33 @@ def _whisper_snapshots(directories):
     return out
 
 
-def find_tokenizer_file(model_dir=None, model_name=None, cache_dirs=None):
+BUNDLED_TOKENIZER = 'whisper-tokenizer.json'
+
+
+def bundled_tokenizer_file():
+    """The multilingual Whisper tokenizer.json shipped in the app's assets dir (the bundle when
+    frozen), or None when the file is not there. The Windows MSI has no Hugging Face cache and
+    no CTranslate2 model folder, so this is what counts there (rc.6)."""
+    import app_paths
+    path = os.path.join(app_paths.bundle_dir(), 'assets', BUNDLED_TOKENIZER)
+    return path if os.path.isfile(path) else None
+
+
+_UNSET = object()
+
+
+def find_tokenizer_file(model_dir=None, model_name=None, cache_dirs=None, bundled=_UNSET):
     """The `tokenizer.json` to count with, or None.
 
     In this order: the folder of the configured model (a CTranslate2 model keeps its tokenizer
     beside its weights); a cached model of the configured size (`model_name`, e.g. 'small');
-    any cached multilingual Whisper model (an English-only one only when `model_name` is one).
+    any cached multilingual Whisper model (an English-only one only when `model_name` is one);
+    last the multilingual file bundled with the app (never for an English-only choice, whose
+    vocabulary differs). A caller that names `cache_dirs` gets only those folders unless it
+    also passes `bundled`.
     """
+    if bundled is _UNSET:
+        bundled = bundled_tokenizer_file() if cache_dirs is None else None
     if model_dir:
         own = os.path.join(model_dir, 'tokenizer.json')
         if os.path.isfile(own):
@@ -136,7 +157,7 @@ def find_tokenizer_file(model_dir=None, model_name=None, cache_dirs=None):
     for repo, path in snapshots:
         if english_only or not repo.lower().endswith('.en'):
             return path
-    return None
+    return None if english_only else bundled
 
 
 @functools.lru_cache(maxsize=4)

@@ -11,8 +11,11 @@ rc.5 item 22, the packaging side: the app-only MSI next to the full q8_0 one.
 - the install steps leave a marker in the models folder and expect it back after each upgrade;
 - the workflow builds, installs and smoke-tests both MSIs, keeps every smoke step of the full one,
   and SHA256SUMS.txt covers every asset (the f16 MSI of the versions below 0.2.1 is pinned in
-  tests/test_windows_ci.py::F16Transition); WiX keeps ONE UpgradeCode and has no
-  component for the models folder.
+  tests/test_windows_ci.py::F16Transition); WiX keeps ONE UpgradeCode;
+- rc.6 item 1: the full MSIs install their model into the models folder as a PERMANENT component
+  (`BundledModel`, only when the build names `-d ModelFile=`), the install dir holds no ggml model,
+  the app-only MSI over a full one keeps it (`install-test --keeps-model`), and the uninstall
+  leaves it (`uninstall-test --keeps-model`).
 
 Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_ci_app_only
 
@@ -177,7 +180,8 @@ def full_report(**over):
     rep = {'status': 0, 'backend': 'whispercpp', 'use_api': False, 'post_chars': 5, 'frozen': True,
            'server_in_job': True, 'server_in_job_checked': True, 'server_log': log.name,
            'vendor': 'cpu', 'update_token': 'absent', 'load_s': 1.0, 'transcribe_s': 2.0,
-           'pydantic': '2.14.4', 'pydantic_core': '2.50.5', 'variant': 'q8_0',
+           'pydantic': '2.14.4', 'pydantic_core': '2.50.5', 'variant': 'q8_0', 'chime_found': True,
+           'token_probe': 'Claude Code, glab snippet, MCP', 'token_probe_count': 11,
            'model_source': 'bundled', 'model_file': models.BUNDLED_FILE}
     rep.update(over)
     return rep
@@ -187,7 +191,8 @@ def no_model_report(**over):
     rep = {'status': 0, 'frozen': True, 'no_model': True, 'model_source': None, 'model_file': None,
            'engine_started': False, 'whisper_server_children': [], 'missing_local': True,
            'missing_with_api': False, 'notice': 'x', 'no_model_problems': [], 'resource_problems': [],
-           'resources': {'ram_bytes': 10 ** 8}, 'pydantic': '2', 'pydantic_core': '2',
+           'resources': {'ram_bytes': 10 ** 8}, 'pydantic': '2', 'pydantic_core': '2', 'chime_found': True,
+           'token_probe': 'Claude Code, glab snippet, MCP', 'token_probe_count': 11,
            'update_token': 'absent', 'variant': 'app', 'version': '0.2.0-rc.5'}
     rep.update(over)
     return rep
@@ -273,23 +278,144 @@ class InstallSteps(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(os.path.dirname(path), Q8)))
         self.assertFalse(os.path.exists(path))
 
+    def models_with(self, *names):
+        for name in names:
+            write(os.path.join(models.models_dir(self.env), name))
+
     def test_the_layout_checks(self):
-        quiet(ci.check_variant_layout, 'q8_0', self.install_dir('q8_0', True))
-        quiet(ci.check_variant_layout, 'app', self.install_dir('app', False))
-        for variant, bundled in (('app', True), ('q8_0', False)):
-            with self.subTest(variant=variant), self.assertRaises(SystemExit):
-                quiet(ci.check_variant_layout, variant, self.install_dir(variant, bundled))
+        # rc.6 item 1: the full MSI's model is in the MODELS folder (a permanent component), not in
+        # the install dir; the app-only MSI has neither
+        self.models_with(Q8)
+        quiet(ci.check_variant_layout, 'q8_0', self.install_dir('q8_0', False), self.env)
+        quiet(ci.check_variant_layout, 'app', self.install_dir('app', False), self.env)
         wrong = self.install_dir('app', False)
         write(os.path.join(wrong, 'models', 'variant.txt'), b'q8_0\n')
         with self.assertRaises(SystemExit):
-            quiet(ci.check_variant_layout, 'app', wrong)
+            quiet(ci.check_variant_layout, 'app', wrong, self.env)
+
+    def test_the_old_layout_with_the_model_in_the_install_dir_fails(self):
+        self.models_with(Q8)
+        for variant in ('app', 'q8_0'):
+            with self.subTest(variant=variant), self.assertRaises(SystemExit):
+                quiet(ci.check_variant_layout, variant, self.install_dir(variant, True), self.env)
+
+    def test_a_full_install_without_its_model_in_the_models_folder_fails(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            ci.check_variant_layout('q8_0', self.install_dir('q8_0', False), self.env)
+        self.assertIn(Q8, out.getvalue())
+        self.models_with(F16)                       # the other variant's file is not its model
+        with self.assertRaises(SystemExit):
+            quiet(ci.check_variant_layout, 'q8_0', self.install_dir('q8_0', False), self.env)
+        self.models_with(Q8)
+        quiet(ci.check_variant_layout, 'q8_0', self.install_dir('q8_0', False), self.env)   # control
+
+    def test_check_model_kept_wants_the_variants_file_and_not_an_empty_one(self):
+        with self.assertRaises(SystemExit):
+            quiet(ci.check_model_kept, 'q8_0', self.env)
+        write(os.path.join(models.models_dir(self.env), Q8), b'')
+        with self.assertRaises(SystemExit):
+            quiet(ci.check_model_kept, 'q8_0', self.env)
+        self.models_with(F16)
+        with self.assertRaises(SystemExit):
+            quiet(ci.check_model_kept, 'q8_0', self.env)          # f16 is not q8_0
+        write(os.path.join(models.models_dir(self.env), Q8), b'model')
+        quiet(ci.check_model_kept, 'q8_0', self.env)
+
+    def test_make_newest_makes_the_variants_model_the_one_the_app_picks(self):
+        # the f16 install lands next to the q8_0 one that is still there (permanent): the selftest
+        # must be able to name the model under test, so it is made the newest first
+        self.models_with(Q8, F16)
+        folder = models.models_dir(self.env)
+        os.utime(os.path.join(folder, F16), (1, 1))
+        os.utime(os.path.join(folder, Q8), (2, 2))
+        self.assertEqual(os.path.basename(models.downloaded_models(self.env)[0][0]), Q8)
+        quiet(ci.make_newest, 'f16', self.env)
+        self.assertEqual(os.path.basename(models.downloaded_models(self.env)[0][0]), F16)
+
+    def test_the_selftest_with_a_model_names_the_file_it_used(self):
+        rep = full_report(model_source='models_dir', model_file=Q8)
+        self.addCleanup(os.remove, rep['server_log'])
+        quiet(ci.check_selftest_report, rep, model_source='models_dir', model_file=Q8)
+        with self.assertRaises(SystemExit):
+            quiet(ci.check_selftest_report, rep, model_source='models_dir', model_file=F16)
+
+    def test_an_isolated_models_folder_is_that_of_a_throwaway_local_app_data(self):
+        env = ci.isolated_models_env(self.tmp.name, base={'LOCALAPPDATA': 'C:\\real', 'X': '1'})
+        self.assertEqual(env['X'], '1')
+        self.assertNotEqual(env['LOCALAPPDATA'], 'C:\\real')
+        self.assertTrue(models.models_dir(env).startswith(self.tmp.name))
+        self.assertEqual(models.downloaded_models(env), [])
+
+    def test_the_model_file_subcommand_prints_the_catalogue_name(self):
+        for key, name in (('q8_0', Q8), ('f16', F16)):
+            out = io.StringIO()
+            with self.subTest(key=key), contextlib.redirect_stdout(out):
+                ci.main(['model-file', '--variant', key])
+            self.assertEqual(out.getvalue(), name + '\n')
 
     def test_the_subcommands_exist(self):
-        for argv in (['fetch-models', '--help'], ['models-dir-test', '--help'], ['install-test', '--help']):
+        for argv in (['fetch-models', '--help'], ['models-dir-test', '--help'], ['install-test', '--help'],
+                     ['no-model-test', '--help'], ['uninstall-test', '--help'], ['model-file', '--help']):
             with self.subTest(argv=argv), self.assertRaises(SystemExit) as cm, \
                     contextlib.redirect_stdout(io.StringIO()):
                 ci.main(argv)
             self.assertEqual(cm.exception.code, 0)
+
+
+class SelftestSteps(unittest.TestCase):
+    """no-model-test and models-dir-test run the installed exe with a models folder of their own
+    and never touch the real one, where the full MSI's permanent model is."""
+
+    def setUp(self):
+        from unittest import mock
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.install = os.path.join(self.tmp.name, 'install')
+        write(os.path.join(self.install, 'WhisperWriter.exe'))
+        self.real = {'LOCALAPPDATA': os.path.join(self.tmp.name, 'real')}
+        write(os.path.join(models.models_dir(self.real), Q8), b'permanent')
+        self.seen = []
+        self.reports = []
+
+        def fake_selftest(exe, wav, report, extra=(), timeout=900, env=None):
+            folder = models.models_dir(env)
+            self.seen.append((env['LOCALAPPDATA'], sorted(os.listdir(folder)) if os.path.isdir(folder) else []))
+            return self.reports.pop(0)
+        patches = [mock.patch.object(ci, 'install_dir', lambda: self.install),
+                   mock.patch.object(ci, 'run_selftest', fake_selftest),
+                   mock.patch.object(ci, 'expected_probe', lambda: None)]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_the_no_model_case_runs_in_a_folder_that_holds_no_model(self):
+        self.reports.append(no_model_report())
+        args = ci.argparse.Namespace(wav='x.wav', report='r.json', variant='app')
+        quiet(ci.cmd_no_model_test, args)
+        local, listing = self.seen[0]
+        self.assertNotEqual(local, self.real['LOCALAPPDATA'])
+        self.assertEqual(listing, [])
+        self.assertEqual(os.listdir(models.models_dir(self.real)), [Q8])        # untouched
+
+    def test_the_no_model_case_fails_when_the_report_says_a_model_was_found(self):
+        self.reports.append(no_model_report(no_model=None, model_source='models_dir', model_file=Q8))
+        with self.assertRaises(SystemExit):
+            quiet(ci.cmd_no_model_test, ci.argparse.Namespace(wav='x.wav', report='r.json', variant='app'))
+
+    def test_the_models_dir_case_puts_its_model_in_its_own_folder_and_leaves_the_real_one(self):
+        src = os.path.join(self.tmp.name, 'src', Q8)
+        write(src, b'downloaded')
+        rep = full_report(model_source='models_dir', model_file=Q8, variant='app')
+        self.addCleanup(os.remove, rep['server_log'])
+        self.reports.append(rep)
+        quiet(ci.cmd_models_dir_test, ci.argparse.Namespace(
+            model=src, wav='x.wav', report='r.json', variant='app'))
+        local, listing = self.seen[0]
+        self.assertNotEqual(local, self.real['LOCALAPPDATA'])
+        self.assertEqual(listing, [Q8])
+        with open(os.path.join(models.models_dir(self.real), Q8), 'rb') as f:
+            self.assertEqual(f.read(), b'permanent')                            # not overwritten, not removed
 
 
 class Workflow(unittest.TestCase):
@@ -344,8 +470,39 @@ class Workflow(unittest.TestCase):
         install = self.run_of('Install the app-only MSI')
         self.assertIn('ci.py install-test', install)
         self.assertIn('--variant app', install)
-        self.assertIn('--wav wcpp-out/samples/jfk.wav', install)       # the selftest runs, no-model case
+        self.assertIn('--wav wcpp-out/samples/jfk.wav', install)       # the selftest runs
         self.assertIn('models-dir-test', self.run_of('Smoke - the app-only install uses a model'))
+
+    def test_the_app_only_msi_over_the_full_one_keeps_the_model_and_selects_it(self):
+        # rc.6 item 1: the full MSI's model is a permanent component of the MODELS folder, so a
+        # manual app-only install over it leaves it there and the app still uses it
+        install = self.step('Install the app-only MSI')
+        self.assertIn('--keeps-model q8_0', install['run'])
+        self.assertIn('keeps the model', install['name'])
+        # the no-model case moved to a step that does not need the model to be gone: its own
+        # throwaway models folder, so the permanent file is never deleted
+        no_model = self.step('Smoke - the app-only install with no model')['run']
+        self.assertIn('ci.py no-model-test', no_model)
+        self.assertIn('--wav wcpp-out/samples/jfk.wav', no_model)
+        self.assertLess(self.index('Install the app-only MSI'),
+                        self.index('Smoke - the app-only install with no model'))
+        self.assertLess(self.index('Smoke - the app-only install with no model'),
+                        self.index('Smoke - the app-only install uses a model'))
+        self.assertLess(self.index('Smoke - the app-only install uses a model'),
+                        self.index('Install the full MSI over the app-only one'))
+
+    def test_the_full_msis_are_built_with_the_name_their_model_gets_in_the_models_folder(self):
+        # the file name comes from src/models.py through ci.py, never spelled in the workflow
+        for prefix, variant in (('Build the q8_0 MSI', 'q8_0'), ('Stage and build the f16 MSI', 'f16')):
+            run = self.run_of(prefix)
+            with self.subTest(step=prefix):
+                self.assertIn(f'ci.py model-file --variant {variant}', run)
+                self.assertIn('-d "ModelFile=$modelFile"', run)
+        self.assertNotIn('ModelFile', self.run_of('Build the app-only MSI'))
+
+    def test_the_uninstall_smoke_asserts_the_model_remains(self):
+        run = self.run_of('Uninstall')
+        self.assertIn('--keeps-model $variant', run)
 
     def test_the_msis_upgrade_each_other_in_both_directions(self):
         names = [n for n in self.names]
@@ -420,23 +577,61 @@ class Wix(unittest.TestCase):
         self.assertIn('$(var.Variant)', package.get('Name'))
         self.assertIsNotNone(self.root.find('.//{*}MajorUpgrade[@AllowSameVersionUpgrades="yes"]'))
 
-    def test_nothing_in_the_package_is_a_component_of_the_models_folder(self):
-        directories = [d.get('Name') or d.get('Id') for d in self.root.findall('.//{*}Directory')]
-        standard = [d.get('Id') for d in self.root.findall('.//{*}StandardDirectory')]
-        self.assertEqual(directories, ['Programs', 'WhisperWriter-zhTW'])
-        self.assertEqual(standard, ['LocalAppDataFolder', 'ProgramMenuFolder'])
-        # LocalAppDataFolder holds only Programs\WhisperWriter-zhTW: the models folder
-        # (%LOCALAPPDATA%\WhisperWriter\models) is never named by a Directory or a Component
-        folder = next(d for d in self.root.findall('.//{*}StandardDirectory')
-                      if d.get('Id') == 'LocalAppDataFolder')
-        self.assertEqual([d.get('Name') for d in folder.findall('.//{*}Directory')],
-                         ['Programs', 'WhisperWriter-zhTW'])
-        self.assertEqual([c.get('Id') for c in self.root.findall('.//{*}Component')],
-                         ['StartMenuShortcut'], 'the only hand-written component is the shortcut')
+    def local_app_data(self):
+        return next(d for d in self.root.findall('.//{*}StandardDirectory')
+                    if d.get('Id') == 'LocalAppDataFolder')
+
+    def test_the_models_folder_is_a_directory_of_the_package(self):
+        # rc.6 item 1: %LOCALAPPDATA%\WhisperWriter\models is a Directory of its own, next to
+        # Programs\WhisperWriter-zhTW, and the only thing the package puts there is the model
+        folder = self.local_app_data()
+        tops = [(d.get('Id'), d.get('Name')) for d in folder.findall('{*}Directory')]
+        self.assertEqual(tops, [('UserProgramsFolder', 'Programs'), ('UserDataFolder', 'WhisperWriter')])
+        data = folder.find("{*}Directory[@Id='UserDataFolder']")
+        self.assertEqual([(d.get('Id'), d.get('Name')) for d in data.findall('{*}Directory')],
+                         [('MODELSFOLDER', 'models')])
+        self.assertEqual([d.get('Name') for d in self.root.findall('.//{*}Directory')],
+                         ['Programs', 'WhisperWriter-zhTW', 'WhisperWriter', 'models'])
+
+    def test_the_model_is_a_permanent_component_of_the_models_folder(self):
+        components = {c.get('Id'): c for c in self.root.findall('.//{*}Component')}
+        self.assertEqual(sorted(components), ['BundledModel', 'StartMenuShortcut'])
+        model = components['BundledModel']
+        self.assertEqual(model.get('Directory'), 'MODELSFOLDER')
+        self.assertEqual(model.get('Permanent'), 'yes',
+                         'an upgrade or an uninstall must never remove the model')
+        files = model.findall('{*}File')
+        self.assertEqual(len(files), 1)
+        self.assertEqual(files[0].get('Name'), '$(var.ModelFile)')       # the catalogue name
+        self.assertEqual(files[0].get('Source'), '!(bindpath.App)\\models\\' + models.BUNDLED_FILE)
+        self.assertEqual(files[0].get('KeyPath'), 'yes')
+        self.assertIsNone(components['StartMenuShortcut'].get('Permanent'))
+        # nothing removes the folder or the file on uninstall
         self.assertFalse(re.search(r'RemoveFolder|RemoveFile', self.text))
+
+    def test_the_model_component_exists_only_when_the_build_names_a_model_file(self):
+        # the app-only MSI is built without -d ModelFile: no component, no reference
+        ifdefs = [m for m in re.finditer(r'<\?ifdef ModelFile\?>(.*?)<\?endif\?>', self.text, re.DOTALL)]
+        self.assertEqual(len(ifdefs), 2)
+        inside = ' '.join(m.group(1) for m in ifdefs)
+        self.assertIn('<Component Id="BundledModel"', inside)
+        self.assertIn('<ComponentRef Id="BundledModel"', inside)
+        outside = re.sub(r'<\?ifdef ModelFile\?>.*?<\?endif\?>', '', self.text, flags=re.DOTALL)
+        self.assertNotIn('BundledModel', outside.replace('Id="BundledModelFile"', ''))
+        feature = self.root.find('.//{*}Feature')
+        self.assertIn('BundledModel', [r.get('Id') for r in feature.findall('{*}ComponentRef')])
+
+    def test_the_install_folder_harvest_leaves_the_staged_model_out(self):
+        # the staged package still carries models\ggml-breeze-turbo-r32.bin (the smoke steps run
+        # the staged folder as it is); the MSI installs that one file under its catalogue name in
+        # the models folder instead of into the install dir, so the cab holds it once
+        files = self.root.find('.//{*}Feature/{*}Files')
+        self.assertEqual(files.get('Directory'), 'INSTALLFOLDER')
+        self.assertEqual(files.get('Exclude'), '!(bindpath.App)\\models\\' + models.BUNDLED_FILE)
 
     def test_the_comment_says_the_models_folder_is_outside(self):
         self.assertIn('LOCALAPPDATA%\\WhisperWriter\\models', self.text)
+        self.assertIn('permanent', self.text.lower())
 
 
 class Spec(unittest.TestCase):

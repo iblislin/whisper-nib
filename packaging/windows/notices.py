@@ -40,6 +40,9 @@ FALLBACKS = {
                            os.path.join(LICENCES_DIR, 'LGPL-3.0.txt')),
     'shiboken6': ('LGPL-3.0-only (chosen of LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only)',
                   os.path.join(LICENCES_DIR, 'LGPL-3.0.txt')),
+    # rc.6 item 5: Hugging Face tokenizers (Apache-2.0: the classifier of its metadata and its
+    # repository) ships its wheel without the licence file.
+    'tokenizers': ('Apache-2.0', os.path.join(LICENCES_DIR, 'Apache-2.0.txt')),
 }
 
 _LICENCE_FILE = re.compile(r'(LICEN[CS]E|COPYING|NOTICE)', re.I)
@@ -176,6 +179,9 @@ def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo):
               text('LICENSE', os.path.join(repo, 'assets', 'logo', 'LICENSE')), ''),
         Entry('Model: whisper-large-v3-turbo (base of the bundled fine-tuned model)', '',
               'MIT (as stated in LICENSING.md)', [],
+              'https://huggingface.co/openai/whisper-large-v3-turbo'),
+        Entry('Whisper tokenizer vocabulary (assets/whisper-tokenizer.json, counts prompt tokens)', '',
+              'MIT (OpenAI Whisper, as stated in LICENSING.md)', [],
               'https://huggingface.co/openai/whisper-large-v3-turbo'),
         Entry('Model: ggml-breeze-turbo-r32 (bundled speech model)', 'r32', SEE_MODEL_CARD, [],
               'the model card of the models-r32 release'),

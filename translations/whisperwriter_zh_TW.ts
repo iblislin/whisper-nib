@@ -246,8 +246,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>完成時提示音</translation>
     </message>
     <message>
-        <source>Play a short beep once the text has been typed.</source>
-        <translation>文字打完後播放一聲短短的嗶聲。</translation>
+        <source>Play a short chime once the text has been typed.</source>
+        <translation>文字打完後播放一段短短的提示音。</translation>
     </message>
 </context>
 <context>
@@ -1332,6 +1332,10 @@ The third-party components shipped with the program and the full texts of their 
         <translation>轉寫引擎正在重新載入，請稍後再試。</translation>
     </message>
     <message>
+        <source>The completion sound cannot be played ({reason}); this is shown once</source>
+        <translation>無法播放完成提示音（{reason}）；這則通知只會顯示一次</translation>
+    </message>
+    <message>
         <source>API (a remote server)</source>
         <translation>API（遠端伺服器）</translation>
     </message>
@@ -1488,6 +1492,21 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Downloaded {done} MB</source>
         <translation>已下載 {done} MB</translation>
+    </message>
+</context>
+<context>
+    <name>setting_actions</name>
+    <message>
+        <source>The sound cannot be played: {reason}</source>
+        <translation>無法播放聲音：{reason}</translation>
+    </message>
+    <message>
+        <source>Preview</source>
+        <translation>試聽</translation>
+    </message>
+    <message>
+        <source>Play the sound once</source>
+        <translation>播放一次這個聲音</translation>
     </message>
 </context>
 <context>
@@ -1896,6 +1915,10 @@ The third-party components shipped with the program and the full texts of their 
         <translation>下載模型</translation>
     </message>
     <message>
+        <source>The file does not match the release; downloading it again is recommended</source>
+        <translation>檔案與發布版本不符，建議重新下載</translation>
+    </message>
+    <message>
         <source>Cancel</source>
         <translation>取消</translation>
     </message>
@@ -1964,8 +1987,16 @@ The third-party components shipped with the program and the full texts of their 
         <translation>{file}（{size}）</translation>
     </message>
     <message>
+        <source>{description} Verifying…</source>
+        <translation>{description} 驗證中…</translation>
+    </message>
+    <message>
         <source>{description} (already downloaded)</source>
         <translation>{description}（已下載）</translation>
+    </message>
+    <message>
+        <source>Downloaded and verified</source>
+        <translation>已下載，已驗證</translation>
     </message>
     <message>
         <source>Download again</source>

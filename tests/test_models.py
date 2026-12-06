@@ -642,5 +642,106 @@ class BundledModelCopy(unittest.TestCase):
         self.assertEqual(self.lay.resolve().path, copied)
 
 
+class VerifyingLocalFiles(unittest.TestCase):
+    """rc.6 item 16, the file side: local candidates, the digest cache and the verdict."""
+
+    def setUp(self):
+        self.lay = Layout(self)
+        self.remote = models.RemoteModel(models.MODEL_ASSETS[0], {'name': Q8}, 5)
+        self.f16 = models.RemoteModel(models.MODEL_ASSETS[1], {'name': F16}, 5)
+
+    def candidates(self, remote=None):
+        return models.local_candidates(remote or self.remote, self.lay.environ, True,
+                                       self.lay.executable)
+
+    def test_the_candidates_are_the_models_dir_file_and_the_bundled_one_of_that_variant(self):
+        self.assertEqual(self.candidates(), [])
+        touch(os.path.join(self.lay.dir, Q8))
+        self.assertEqual(self.candidates(), [os.path.join(self.lay.dir, Q8)])
+        touch(self.lay.bundled)
+        touch(os.path.join(self.lay.install, 'models', 'variant.txt'), b'q8_0\n')
+        self.assertEqual(self.candidates(), [os.path.join(self.lay.dir, Q8), self.lay.bundled])
+        self.assertEqual(self.candidates(self.f16), [])          # the bundled one is q8_0, not f16
+
+    def test_an_empty_file_is_not_a_candidate(self):
+        touch(os.path.join(self.lay.dir, Q8), b'')
+        self.assertEqual(self.candidates(), [])
+
+    def test_sha256_file_and_a_cancel_between_blocks(self):
+        path = touch(os.path.join(self.lay.root, 'f.bin'), b'abc' * 100)
+        self.assertEqual(models.sha256_file(path), hashlib.sha256(b'abc' * 100).hexdigest())
+        event = threading.Event()
+        event.set()
+        self.assertIsNone(models.sha256_file(path, event))
+
+    def test_the_cache_is_keyed_by_path_size_and_modification_time(self):
+        calls = []
+
+        def hasher(path, cancel=None):
+            calls.append(path)
+            return models.sha256_file(path, cancel)
+        cache = models.DigestCache(hasher=hasher)
+        path = touch(os.path.join(self.lay.root, 'f.bin'), b'abc', mtime=1_000_000)
+        first = cache.digest(path)
+        self.assertEqual(first, hashlib.sha256(b'abc').hexdigest())
+        self.assertEqual(cache.digest(path), first)
+        self.assertEqual(len(calls), 1)
+        touch(path, b'abd', mtime=1_000_000)                     # same size and time, other bytes
+        self.assertEqual(cache.digest(path), first)              # (the key is what it is)
+        touch(path, b'abd', mtime=1_000_001)                     # a new time
+        self.assertEqual(cache.digest(path), hashlib.sha256(b'abd').hexdigest())
+        touch(path, b'abdd', mtime=1_000_001)                    # a new size
+        self.assertEqual(cache.digest(path), hashlib.sha256(b'abdd').hexdigest())
+        self.assertEqual(len(calls), 3)
+        other = touch(os.path.join(self.lay.root, 'g.bin'), b'abc', mtime=1_000_000)
+        cache.digest(other)                                      # another path
+        self.assertEqual(len(calls), 4)
+
+    def test_a_cancelled_hash_is_not_cached(self):
+        cache = models.DigestCache()
+        path = touch(os.path.join(self.lay.root, 'f.bin'), b'abc')
+        event = threading.Event()
+        event.set()
+        self.assertIsNone(cache.digest(path, event))
+        self.assertEqual(cache.digest(path), hashlib.sha256(b'abc').hexdigest())
+
+    def test_a_vanished_file_has_no_digest(self):
+        self.assertIsNone(models.DigestCache().digest(os.path.join(self.lay.root, 'gone.bin')))
+
+    def verdict(self, expected, cache=None):
+        return models.check_local(self.remote, expected, cache or models.DigestCache(),
+                                  environ=self.lay.environ, frozen=True,
+                                  executable=self.lay.executable)
+
+    def test_the_verdicts(self):
+        good = hashlib.sha256(b'model').hexdigest()
+        self.assertEqual(self.verdict({Q8: good}).state, 'absent')
+        path = touch(os.path.join(self.lay.dir, Q8), b'model')
+        self.assertEqual(self.verdict({Q8: good}), models.LocalCheck('verified', path))
+        self.assertEqual(self.verdict({Q8: '0' * 64}).state, 'mismatch')
+        self.assertEqual(self.verdict({F16: good}).state, 'unverified')     # the release lists no such file
+        self.assertEqual(self.verdict(None).state, 'unverified')            # no sums at all
+
+    def test_one_verified_candidate_is_enough_and_a_mismatch_needs_all_to_differ(self):
+        good = hashlib.sha256(b'model').hexdigest()
+        touch(os.path.join(self.lay.dir, Q8), b'damaged')
+        touch(self.lay.bundled, b'model')
+        touch(os.path.join(self.lay.install, 'models', 'variant.txt'), b'q8_0\n')
+        verdict = self.verdict({Q8: good})
+        self.assertEqual((verdict.state, verdict.path), ('verified', self.lay.bundled))
+        touch(self.lay.bundled, b'damaged too')
+        self.assertEqual(self.verdict({Q8: good}).state, 'mismatch')
+
+    def test_the_expected_digests_come_from_the_releases_sums_file(self):
+        sums = f'{"a" * 64}  {Q8}\n{"b" * 64} *{F16}\n'.encode()
+
+        class Client:
+            def open_asset(self, asset):
+                assert asset == {'name': 'SHA256SUMS.txt'}
+                return io.BytesIO(sums)
+        listing = models.Listing([self.remote], {'name': 'SHA256SUMS.txt'})
+        self.assertEqual(models.fetch_expected(Client(), listing), {Q8: 'a' * 64, F16: 'b' * 64})
+
+
 if __name__ == '__main__':
     unittest.main()

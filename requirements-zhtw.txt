@@ -10,9 +10,9 @@
 #                 which this X11 host never takes. Not listed here, but it still
 #                 gets installed: pynput 1.8 declares it as a hard dependency on
 #                 Linux, so it arrives transitively and builds from source.
-#   audioplayer - imported unconditionally by main.py but only used for
-#                 noise_on_completion. It needs GStreamer + PyGObject on Linux, so
-#                 main.py is patched to make the import optional instead.
+#   audioplayer - upstream's only use was the noise_on_completion beep, and it needs
+#                 GStreamer + PyGObject on Linux. rc.6 dropped it: the completion
+#                 chime plays through src/audio_player.py (sounddevice).
 #   numba, llvmlite, Pillow, pyautogui and friends - artefacts of upstream's flat
 #                 pip freeze; nothing in src/ imports them.
 

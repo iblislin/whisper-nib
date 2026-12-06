@@ -38,6 +38,9 @@ import traceback
 # expected output is the same for the OpenCC CLI and the PyPI package. CI compares the
 # result with the value tests/test_windows_default_config.py pins.
 OPENCC_PROBE = '我们用软件通过网络发送这个文件的参数'
+# rc.6 item 5: counted with the bundled Whisper tokenizer; the expected number is
+# packaging/windows/smoke-expect.json's token_probe_count (tests/test_bundled_tokenizer.py).
+TOKEN_PROBE = 'Claude Code, glab snippet, MCP'
 
 
 def _read_wav(path):
@@ -132,6 +135,36 @@ def server_children():
         return []
 
 
+def add_chime(report):
+    """rc.6 item 14: the completion chime must be found in the bundle (a path from the assets
+    dir, not the working directory); CI fails a build whose selftest says it was not."""
+    import audio_player
+    info = audio_player.chime_info()
+    report['chime_file'] = info['file']
+    report['chime_found'] = info['found']
+    report['chime_seconds'] = info['seconds']
+    print(f'selftest: completion chime {"found" if info["found"] else "NOT FOUND"}: {info["file"]}',
+          flush=True)
+
+
+def add_tokenizer(report):
+    """rc.6 item 5: the prompt-token counters work in the frozen app. Count a known string with
+    the tokenizer the app would use (the bundled assets/whisper-tokenizer.json) and report the
+    number, or the reason there is none; CI compares it with packaging/windows/smoke-expect.json."""
+    import prompt_budget
+    report['token_probe'] = TOKEN_PROBE
+    report['token_probe_count'] = None
+    report['token_probe_reason'] = None
+    try:
+        tokenizer = prompt_budget.tokenizer_for(None, None)
+        report['token_probe_count'] = prompt_budget.count_tokens(TOKEN_PROBE, tokenizer)
+    except prompt_budget.TokenizerUnavailable as e:
+        report['token_probe_reason'] = e.reason
+    print(f'selftest: token counting: {report["token_probe_count"]} tokens for the probe'
+          + (f' ({report["token_probe_reason"]})' if report['token_probe_reason'] else ''),
+          flush=True)
+
+
 def run_no_model(report, options):
     """The no-model case: nothing is started, and the report proves it."""
     import models
@@ -184,6 +217,8 @@ def run(args):
               'version': updater.load_build_info(app_paths.bundle_dir()).get('version'),
               'update_token': updater.token_state()}
     report.update(dependency_versions())
+    add_chime(report)
+    add_tokenizer(report)
     ConfigManager.initialize()
     if args.no_gpu:
         ConfigManager.set_config_value('cpu', 'model_options', 'whispercpp', 'device')

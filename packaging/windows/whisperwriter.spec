@@ -46,7 +46,11 @@ datas = [
     (default_config, '.'),
     (build_info, '.'),
     (os.path.join(ASSETS, '*.png'), 'assets'),
-    (os.path.join(ASSETS, 'beep.wav'), 'assets'),
+    # the completion chime (rc.6 item 14; tools/make_chime.py makes it): audio_player.chime_path
+    (os.path.join(ASSETS, 'chime.wav'), 'assets'),
+    # the multilingual Whisper tokenizer (MIT, openai/whisper-large-v3-turbo) the token counters
+    # use when there is no model cache (rc.6 item 5): prompt_budget.bundled_tokenizer_file
+    (os.path.join(ASSETS, 'whisper-tokenizer.json'), 'assets'),
     (os.path.join(ASSETS, 'ww-logo.ico'), 'assets'),
     # Phosphor Icons (MIT): the SVGs src/icons.py and the correction popup render at run time,
     # plus the licence notice.
@@ -98,6 +102,8 @@ hiddenimports = [
     'semantic_qt.waveform', 'semantic_qt.vertical_tabs', 'semantic_qt.table',
     # rc.5 item 21: the 「狀態」 page and its measurements; psutil is imported inside functions
     'ui.status_page', 'resources', 'psutil',
+    # rc.6 item 5: the prompt-token counters; `tokenizers` is imported inside a function
+    'prompt_budget', 'tokenizers',
     # icons (QtSvg) and the sounddevice wav player for the correction popup
     'icons', 'audio_player', 'PySide6.QtSvg',
     # pynput picks its backend by platform at run time
@@ -107,10 +113,11 @@ hiddenimports = [
 
 excludes = [
     # never shipped: the whisper.cpp backend replaces the whole CUDA/CTranslate2 stack
+    # (`tokenizers` ships since rc.6 for the prompt-token counters; it imports huggingface_hub
+    # only for from_pretrained, which the app never calls, so that stays out)
     'faster_whisper', 'ctranslate2', 'torch', 'onnxruntime', 'av', 'huggingface_hub',
-    'tokenizers',
     # Linux-only or unused
-    'evdev', 'Xlib', 'audioplayer', 'tkinter', 'matplotlib', 'IPython',
+    'evdev', 'Xlib', 'tkinter', 'matplotlib', 'IPython',
     # The GUI is PySide6 (QtCore, QtGui, QtWidgets, QtNetwork). Never let an unused PySide6
     # module that something imports opportunistically into the bundle. (A second Qt binding
     # cannot get in: the hash-locked requirements.txt installs none, and PyInstaller itself

@@ -532,8 +532,8 @@ class Misc(Configured):
         import main
         host = mock.Mock()
         host._transcribing_since = None      # no transcription was timed
-        with mock.patch.object(main, 'AudioPlayer') as player, \
-                mock.patch.object(ConfigManager, 'console_print'):
+        player = host.chime.play             # rc.6 item 14: the app's own chime, not audioplayer
+        with mock.patch.object(ConfigManager, 'console_print'):
             main.WhisperWriterApp.on_transcription_complete(host, 'text')
             silent = player.call_count
             self.change('misc.noise_on_completion', True)

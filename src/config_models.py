@@ -68,6 +68,8 @@ def ui(**meta):
                      English source marked with QT_TRANSLATE_NOOP('config:<dotted path>', ...)
       option_help    {option: sentence}: one line under the setting saying what the selected
                      option does, updated as the choice changes (same marking as option_labels)
+      action         'preview_sound': a button beside the control that does something (ui/
+                     setting_actions.py names the actions); it never changes the value
       token_budget   'end' | 'start': a text the model reads as a Whisper prompt; the window
                      shows a live token counter under it (ui/token_budget.py), and the value
                      says which end of a text over the cap the model keeps ('end': the last
@@ -1102,8 +1104,9 @@ class Misc(Section):
             'same states either way.'))
     noise_on_completion: bool = Field(
         False, title='Noise on completion',
-        json_schema_extra=ui(apply='live', tab='recording_options', section=FEEDBACK),
-        description='Play a short beep once the text has been typed.')
+        json_schema_extra=ui(apply='live', tab='recording_options', section=FEEDBACK,
+                             action='preview_sound'),
+        description='Play a short chime once the text has been typed.')
     save_recordings: int = Field(
         0, ge=-1, le=2147483647, title='Save recordings',
         json_schema_extra=ui(apply='live', step=1, unlimited=-1, tab='correction_popup',

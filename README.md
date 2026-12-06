@@ -37,7 +37,7 @@ WhisperWriter zh-TW 是一個 Windows 上的口述輸入工具：按一下快捷
 
 **測試版與正式版**：版本號帶 `-rc.N` 的（例如 `0.2.0-rc.5`）是測試版，在 Releases 頁標為 Pre-release；沒有 `-rc` 的是正式版。程式內的更新預設走 `stable` 管道，只會提供正式版；想收到測試版，到「更新」頁把更新管道改成 `beta`（見[更新](#更新)）。舊版（0.1.x）沒有這個設定，所以第一次試用 0.2.0 的測試版要手動安裝 MSI；之後的版本可以從程式內更新。
 
-**解除安裝**：Windows「設定」→「應用程式」→「已安裝的應用程式」→「WhisperWriter zh-TW」→「解除安裝」。你的設定、錄音與記錄檔留在 `%APPDATA%\WhisperWriter`，要完全清除請自己刪掉這個資料夾。
+**解除安裝**：Windows「設定」→「應用程式」→「已安裝的應用程式」→「WhisperWriter zh-TW」→「解除安裝」。你的設定、錄音與記錄檔留在 `%APPDATA%\WhisperWriter`，要完全清除請自己刪掉這個資料夾。**模型檔也會留下**：完整版內附的模型與你在程式裡下載的模型都在 `%LOCALAPPDATA%\WhisperWriter\models`（0.8–1.5 GB），解除安裝不會刪，和設定、錄音一樣要手動刪除。
 
 ## 第一次執行
 
@@ -87,7 +87,7 @@ WhisperWriter zh-TW 是一個 Windows 上的口述輸入工具：按一下快捷
 
 - **語言**：Whisper 沒有 zh-TW 這個選項，繁體中文請選「中文（zh）」，由微調模型加上 OpenCC 產生繁體字。第一項「自動偵測」會讓 Whisper 每段錄音自己判斷。
 - **運算裝置**：選 CPU 就完全用處理器。Flash attention 預設 `auto`（在 Intel 內顯上關閉，其他開啟）；執行緒數、VAD 過濾（把沒人說話的部分切掉，避免長停頓讓模型編出字）、抑制非語音標記，通常不用動。
-- **模型路徑**：安裝檔附的模型檔在安裝資料夾的 `models\` 底下；想換自己的 ggml 模型才需要改。
+- **模型路徑**：預設（留空或維持預設值）時程式自己找模型：先找 `%LOCALAPPDATA%\WhisperWriter\models`（完整版內附的模型與程式內下載的模型都在這裡），再找 rc.5 完整版留在安裝資料夾 `models\` 的檔案；想換自己的 ggml 模型才需要改。
 
 **API 模式**（開啟「使用 API」）：錄音會**送到你設定的伺服器**，不再留在本機。「API 網址」預設是 OpenAI（`https://api.openai.com/v1`），也可以填自己的相容伺服器；「模型」可以選 OpenAI 的名稱，或輸入你的伺服器要的名稱；「API 金鑰」存檔時寫進 `.env` 檔的 `OPENAI_API_KEY`，不寫進設定檔。自訂詞彙（hotwords）會送給 `api.openai.com` 以外的伺服器，OpenAI 的 API 沒有這個欄位，不會收到。本機專用的設定在 API 模式下不會顯示；兩邊的設定都會保留，來回切換不會遺失。
 

@@ -45,6 +45,9 @@ Let `F` be `from` with the optional leading `~` removed.
   just that character. (v1 desktop passed `to` as a regex template; v2 removes that.)
 - Matches are non-overlapping, scanned left to right; after a replacement, scanning resumes after
   the inserted text (the inserted text is not re-matched by the same rule).
+- A match whose text already **equals** `to` is not a substitution: the desktop skips it (no
+  change, not counted, no log line; rc.6). The output is identical either way, so the shared cases
+  do not depend on it; it only keeps `~glab=>glab` from logging `glab -> glab` on every correct use.
 
 ## Why the design is this narrow
 

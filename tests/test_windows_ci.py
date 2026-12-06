@@ -261,7 +261,8 @@ class PydanticInTheFrozenApp(unittest.TestCase):
                 'frozen': True, 'server_in_job': True, 'server_in_job_checked': True,
                 'server_log': log, 'vendor': 'cpu', 'update_token': 'absent',
                 'load_s': 1.0, 'transcribe_s': 2.0,
-                'pydantic': '2.14.4', 'pydantic_core': '2.50.5'}
+                'pydantic': '2.14.4', 'pydantic_core': '2.50.5', 'chime_found': True,
+                'token_probe': 'Claude Code, glab snippet, MCP', 'token_probe_count': 11}
 
     def check(self, rep):
         with contextlib.redirect_stdout(io.StringIO()):

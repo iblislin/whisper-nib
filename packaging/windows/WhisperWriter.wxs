@@ -15,11 +15,18 @@
     upgrades in place, and installing one over another (app and q8_0, in either direction)
     replaces it, including at the same version (AllowSameVersionUpgrades). Never change the
     UpgradeCode.
-  - A model DOWNLOADED by the app lives in %LOCALAPPDATA%\WhisperWriter\models, outside the
-    install folder and not part of any component here, so no upgrade and no uninstall touches
-    it. Only the model a full MSI bundles (INSTALLFOLDER\models\ggml-breeze-turbo-r32.bin) is
-    removed when the app-only MSI replaces it; the app copies it to the models folder first
-    (src/models.py preserve_bundled_model, called by the updater).
+  - Models live in %LOCALAPPDATA%\WhisperWriter\models, outside the install folder (rc.6
+    item 1). A model DOWNLOADED by the app is not part of any component, so no upgrade and no
+    uninstall touches it. The model a FULL MSI carries is installed there too, under its
+    catalogue name (-d ModelFile=ggml-breeze-turbo-r32-q8_0.bin, from `ci.py model-file`), as
+    a PERMANENT component: no upgrade, in either direction, and no uninstall
+    removes it, so a manual app-only install over a full one keeps the model and the app
+    still uses it. The staged package keeps the file as models\ggml-breeze-turbo-r32.bin (the
+    smoke steps run the staged folder as it is); the MSI takes it from there, so the harvest
+    of INSTALLFOLDER excludes it. The app-only MSI is built without ModelFile: no component.
+    A model left in INSTALLFOLDER\models by an rc.5 full install is still read by the app
+    (src/models.py resolve_model) until that install is replaced; the app copies it to the
+    models folder first when the updater runs (preserve_bundled_model).
   - Version is numeric X.Y.Z only. A release candidate (0.2.0-rc.1) is built with 0.2.0 (CI
     passes MSI_VERSION), so rc.1 -> rc.2 -> final are same-version upgrades that replace each
     other in place; the full string lives in build-info.json and the asset name.
@@ -54,12 +61,26 @@
       <Directory Id="UserProgramsFolder" Name="Programs">
         <Directory Id="INSTALLFOLDER" Name="WhisperWriter-zhTW" />
       </Directory>
+      <Directory Id="UserDataFolder" Name="WhisperWriter">
+        <Directory Id="MODELSFOLDER" Name="models" />
+      </Directory>
     </StandardDirectory>
 
     <Feature Id="Main" Title="WhisperWriter zh-TW" Level="1">
-      <Files Include="!(bindpath.App)\**" Directory="INSTALLFOLDER" />
+      <Files Include="!(bindpath.App)\**" Exclude="!(bindpath.App)\models\ggml-breeze-turbo-r32.bin" Directory="INSTALLFOLDER" />
       <ComponentRef Id="StartMenuShortcut" />
+      <?ifdef ModelFile?>
+      <ComponentRef Id="BundledModel" />
+      <?endif?>
     </Feature>
+
+    <?ifdef ModelFile?>
+    <!-- The full MSI's model, in the user's models folder, permanent: see the header. -->
+    <Component Id="BundledModel" Directory="MODELSFOLDER" Permanent="yes">
+      <File Id="BundledModelFile" Name="$(var.ModelFile)"
+            Source="!(bindpath.App)\models\ggml-breeze-turbo-r32.bin" KeyPath="yes" />
+    </Component>
+    <?endif?>
 
     <StandardDirectory Id="ProgramMenuFolder">
       <Component Id="StartMenuShortcut" Guid="d6fd36dc-ca4a-4abc-b8b1-52401c3e74a9">
