@@ -22,12 +22,21 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QRect, Qt  # noqa: E402
+from PySide6.QtCore import QEvent, QRect, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication, QCheckBox, QLineEdit, QPushButton, QScrollArea, QSystemTrayIcon)
 
 APP = QApplication.instance() or QApplication(sys.argv)
+
+
+def dispose(widget):
+    """Hide and really delete a window now: deleteLater() alone waits for an event loop that
+    unittest never runs, so every window a test leaves behind would stay alive and each later
+    theme restyle would walk it again."""
+    widget.hide()
+    widget.deleteLater()
+    APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 import main  # noqa: E402
 from utils import ConfigManager  # noqa: E402
@@ -181,7 +190,7 @@ class NoPause(unittest.TestCase):
     def test_the_window_has_no_pause_signal_or_button(self):
         from ui.app_window import AppWindow
         window = AppWindow()
-        self.addCleanup(window.deleteLater)
+        self.addCleanup(dispose, window)
         self.assertFalse(hasattr(window, 'pauseToggled'))
         self.assertFalse(hasattr(window, 'set_paused'))
         self.assertIsNone(window.findChild(QPushButton, 'status_pause_button'))
@@ -205,7 +214,7 @@ class WindowClose(unittest.TestCase):
         patched_config(self)
         from ui.app_window import AppWindow
         self.window = AppWindow()
-        self.addCleanup(self.window.deleteLater)
+        self.addCleanup(dispose, self.window)
         self.host = build_app(self, self.window)
         self.host.connect_window()
 
@@ -245,7 +254,7 @@ class SettingsClose(unittest.TestCase):
         self.question = patch.start()
         self.addCleanup(patch.stop)
         self.w = sw.SettingsWindow()
-        self.addCleanup(self.w.deleteLater)
+        self.addCleanup(dispose, self.w)
         self.closed = []
         self.w.settings_closed.connect(lambda: self.closed.append(1))
 
@@ -286,7 +295,7 @@ class SettingsClose(unittest.TestCase):
         screen.availableGeometry.return_value = QRect(0, 0, 1093, 574)
         with mock.patch.object(sw.QGuiApplication, 'primaryScreen', return_value=screen):
             w = sw.SettingsWindow()
-        self.addCleanup(w.deleteLater)
+        self.addCleanup(dispose, w)
         self.assertLessEqual(w.height(), 574)
         self.assertLessEqual(w.minimumHeight(), w.height())
         self.assertLessEqual(w.minimumWidth(), w.width())
@@ -322,7 +331,7 @@ class SettingsClose(unittest.TestCase):
         # The API key field is filled from the environment, not from the config.
         with mock.patch.dict(os.environ, {'OPENAI_API_KEY': 'sk-test-not-a-key'}):
             w = sw.SettingsWindow()
-        self.addCleanup(w.deleteLater)
+        self.addCleanup(dispose, w)
         w.show()
         w.close()
         self.question.assert_not_called()
@@ -404,7 +413,7 @@ class FirstRun(unittest.TestCase):
         patched_config(self)
         from ui.app_window import AppWindow
         window = AppWindow()
-        self.addCleanup(window.deleteLater)
+        self.addCleanup(dispose, window)
         host = build_app(self, window)
         host.connect_window()
         with mock.patch.object(main.ConfigManager, 'config_file_exists', return_value=False), \
@@ -494,7 +503,7 @@ class FlashAttnSetting(unittest.TestCase):
         for stored, shown in (('auto', 'auto'), ('on', 'on'), (False, 'off'), (True, 'on')):
             mo['whispercpp']['flash_attn'] = stored    # False/True: a hand-written bare off/on
             window = sw.SettingsWindow()
-            self.addCleanup(window.deleteLater)
+            self.addCleanup(dispose, window)
             group = window.findChild(sw.ButtonGroup, 'model_options_whispercpp_flash_attn_input')
             self.assertIsNotNone(group)
             self.assertEqual(group.options(), ['auto', 'on', 'off'])

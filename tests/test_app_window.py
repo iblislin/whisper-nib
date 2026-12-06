@@ -21,6 +21,7 @@ zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now 
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+from PySide6.QtCore import QEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
@@ -32,10 +33,19 @@ from ui import settings_window as sw  # noqa: E402
 SENTINEL = 'sk-SENTINEL-4d1e-app-window'
 
 
+def dispose(widget):
+    """Hide and really delete a window now: deleteLater() alone waits for an event loop that
+    unittest never runs, so every AppWindow would stay alive and each later theme restyle
+    would walk all of them."""
+    widget.hide()
+    widget.deleteLater()
+    APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
 def build(testcase, **overrides):
     patched_config(testcase, **overrides)
     w = aw.AppWindow()
-    testcase.addCleanup(w.deleteLater)
+    testcase.addCleanup(dispose, w)
     return w
 
 

@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import QEvent, Qt  # noqa: E402
 from PySide6.QtGui import QIcon, QPixmap  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
@@ -33,11 +33,20 @@ def an_icon():
     return QIcon(pixmap)
 
 
+def dispose(widget):
+    """Hide and really delete a widget now: deleteLater() alone waits for an event loop that
+    unittest never runs, so a shown widget would stay alive and visible, and every later
+    test's theme restyle would walk it again."""
+    widget.hide()
+    widget.deleteLater()
+    APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
 class Tabs(unittest.TestCase):
     def setUp(self):
         self.base = themed(self)
         self.tabs = VerticalTabs()
-        self.addCleanup(self.tabs.deleteLater)
+        self.addCleanup(dispose, self.tabs)
         self.pages = [QLabel(name) for name in ('one', 'two', 'three')]
         for page in self.pages:
             self.tabs.addTab(page, page.text().capitalize(), an_icon())
@@ -124,7 +133,7 @@ class Headers(unittest.TestCase):
     def setUp(self):
         themed(self)
         self.tabs = VerticalTabs()
-        self.addCleanup(self.tabs.deleteLater)
+        self.addCleanup(dispose, self.tabs)
         self.tabs.addTab(QLabel('s'), 'Status', an_icon())
         self.tabs.add_header('Settings')
         self.tabs.addTab(QLabel('m'), 'Model', an_icon())
@@ -164,7 +173,7 @@ class Scrolling(unittest.TestCase):
     def setUp(self):
         themed(self)
         self.tabs = VerticalTabs()
-        self.addCleanup(self.tabs.deleteLater)
+        self.addCleanup(dispose, self.tabs)
         for i in range(8):
             self.tabs.addTab(QLabel(str(i)), f'Item {i}', an_icon())
 

@@ -31,6 +31,7 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6 import QtWidgets  # noqa: E402
+from PySide6.QtCore import QEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
@@ -248,6 +249,9 @@ class Live(unittest.TestCase):
         for window in cls.windows.values():
             window.hide()
             window.deleteLater()
+        # deleteLater() alone waits for an event loop that unittest never runs: flush it now,
+        # or every window built here stays alive and each later theme restyle walks it.
+        APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
     @classmethod
     def build_windows(cls):

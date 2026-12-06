@@ -20,7 +20,7 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QObject, Qt, Signal  # noqa: E402
+from PySide6.QtCore import QEvent, QObject, Qt, Signal  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
@@ -56,10 +56,18 @@ class FakeSampler(QObject):
         self.requests += 1
 
 
+def dispose(widget):
+    """Hide and really delete a widget now: deleteLater() alone waits for an event loop that
+    unittest never runs, so the page would stay alive and each later theme restyle would walk it."""
+    widget.hide()
+    widget.deleteLater()
+    APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
 def build(testcase, facts=None):
     patched_config(testcase)
     page = sp.StatusPage()
-    testcase.addCleanup(page.deleteLater)
+    testcase.addCleanup(dispose, page)
     page.set_facts_provider(lambda: dict(FACTS, **(facts or {})))
     return page
 
