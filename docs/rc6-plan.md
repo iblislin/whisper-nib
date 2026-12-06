@@ -1,7 +1,8 @@
 # 0.2.0-rc.6 plan
 
-Status: opened 2026-12-06 after rc.5 shipped. rc.6 collects fixes found after rc.5 and the
-user's rc.5 test feedback; the final 0.2.0 is tagged only by the user.
+Status: confirmed by the user 2026-12-06 (items 1-15, in chat: 「確認 rc.6 清單，開始做」).
+Opened 2026-12-06 after rc.5 shipped; rc.6 collects fixes found after rc.5 and the user's
+rc.5 test feedback; the final 0.2.0 is tagged only by the user.
 
 ## Items
 1. **A manual app-only install must not lose the bundled model** (decided 2026-12-06).
@@ -145,4 +146,6 @@ user's rc.5 test feedback; the final 0.2.0 is tagged only by the user.
     test, and the comment is updated. Verify old-vs-new the way the 2026-12-02 DSL v2 change
     did (synthetic inputs; the only differences are other casings of glab). The user's live
     `src/config.yaml` is not in git: after rc.6 merges, offer to apply the same edit there.
-16. (rc.5 test feedback goes here.)
+
+## Release
+Full suite + screenshots per item; tag `win-v0.2.0-rc.6` (pre-release, beta channel).
