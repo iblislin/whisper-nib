@@ -27,5 +27,17 @@ the user.
    restriction inside a rule goes away. Consumers that need the old string (the iOS settings
    export) join the items with `", "`. Templates, the Windows default-config generator, the
    settings window's list editors, the rc.7 effective-value snapshot and the docs follow.
+4. **Status window position** (user, 2026-12-06): a new setting next to 「顯示狀態視窗」
+   (`misc.status_indicator`), shown right after it: where the floating label sits — top, bottom,
+   left or right of the screen. Default top (today's place: horizontally centred, the existing
+   margin below the top edge). Bottom: horizontally centred, the same margin above the bottom
+   edge. Left / right: vertically centred, the same margin from that edge. The screen stays the
+   one under the pointer (`availableGeometry`, so the taskbar is never covered). The REC →
+   Transcribing width animation keeps the label's anchored side still: centre for top and
+   bottom, the screen-side edge for left and right. The setting is disabled (greyed, with the
+   reason in its tooltip) while 「顯示狀態視窗」 is off, per `.claude/rules/ui-design.md`; the
+   widget follows the option-count rule (4 options: a button group only if the labels fit one
+   row in both languages at the minimum width, measured; otherwise a dropdown). apply: live.
+   A new key with a default needs no upgrade step.
 
 ## Later (0.2.1): configuration import / export (see docs/rc7-plan.md)
