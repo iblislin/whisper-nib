@@ -554,11 +554,13 @@ Returns the strongest `apply` level of the changed settings (`'live'`, `'reload_
 7. `level = config_models.strongest_apply(changed)`; if it is `'restart'`: `show_restart_needed(changed)`.
 8. Emit `settings_applied(level, changed)`; return `level`.
 
-**[QUIRK]** `strongest_apply` returns `None` when none of the changed settings has an `apply` level
-(only possible for a setting the models do not know; every real setting declares one, a test
-enforces it). Then the signal carries the empty string (Qt turns the `None` of a `str` signal into
-`''`) and the method returns `None` — which `ok_clicked` and the close handler read as "invalid",
-so the window stays open although everything was saved.
+**[QUIRK, FIXED in rc.5 item 14]** `config_models.strongest_apply` returns `None` when none of the
+changed settings has an `apply` level (only possible for a setting the models do not know; every
+real setting declares one, a test enforces it). The old window then emitted the empty string and
+returned `None`, which `ok_clicked` and the close handler read as "invalid", so the window stayed
+open although everything was saved. Now a changed setting with no apply level counts as
+`restart` (it is listed in the restart message), so the result is `'restart'` and never `None`
+for a valid form.
 
 No dialog is shown (rc.4's "saved" box is gone). A `ValueError` from the facade is not caught
 (it cannot happen after step 1 unless something else changed the configuration).
@@ -677,8 +679,9 @@ setting is shown on this platform).
 
 The handler: when a controller is set, the hotkey widget's `error()` is `None` and its record button is
 not recording, it calls `controller.apply(widget.text())` — a valid edit registers the new hotkey
-at once, without Apply. **[QUIRK]** each call of `set_hotkey_controller` connects the handler once
-more, so calling it twice registers every edit twice (`main.py` calls it once). An edit made before
+at once, without Apply. **[QUIRK, FIXED in rc.5 item 14]** each call of `set_hotkey_controller` used to connect the
+handler once more, so calling it twice registered every edit twice; now the handler is connected
+once and reads the latest controller. An edit made before
 a controller exists is not registered later.
 
 The controller interface the window and panel use: `apply(spec)`, `explain() -> (header,
@@ -739,10 +742,10 @@ setting.
 - `refresh_validation`'s "no action bar yet" guard and the `hasattr` test of the snapshot exist
   because the first validation runs during construction, before the bar and before the first
   snapshot; a rewrite that builds in a different order does not need the guards.
-- A hazard, not pinned and not to be reproduced: an entry that carries a `section` but has no widget
-  (`in_window: false`) still counts as "the section being built", so the next entry of the same
-  section gets no header and then writes into a header list that may be empty (an `IndexError`).
-  No schema entry looks like that today.
+- **[FIXED in rc.5 item 14]** an entry that carries a `section` but has no widget (`in_window:
+  false`) used to count as "the section being built", so the next entry of the same section got no
+  header and then wrote into a header list that might be empty (an `IndexError`). Now such an entry
+  is skipped before the section bookkeeping; a test pins it.
 - The two-place decision of "does this entry get a widget" (§5.2, a cheap `widget_kind(meta)` call
   and then the real one inside `Setting`) is how it is today; any implementation that never lets a
   `None`-kind entry reach `window.settings` and never makes a header for it is equivalent.
