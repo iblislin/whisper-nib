@@ -15,4 +15,17 @@ user's rc.5 test feedback; the final 0.2.0 is tagged only by the user.
    smoke asserts the model file is still there and selected afterwards; an uninstall smoke
    asserts it remains (documented). README/README.en.md: uninstall leaves the model files
    (0.8–1.5 GB) in the models folder, to delete by hand like settings and recordings.
-2. (rc.5 test feedback goes here.)
+2. **Proposed — correction list font is the same in the popup and the 修正 page.** The user
+   sees the history rows of the embedded page in a different size from the floating popup.
+   Both use `CorrectionPanel`; an offscreen probe with an empty list measured 17 px / 13 pt and
+   a 28 px row in both, so the difference is in how rows are drawn with real entries
+   (`_RowDelegate`) or in screen scaling. Find it with screenshots of both views holding real
+   entries, then make one place decide the font (the panel, from the theme base font) so the
+   two cannot drift; add a test comparing the drawn row text size in both hosts.
+3. **Proposed — REC → Transcribing transition is animated.** When the floating label turns
+   from recording to transcribing, its width shrinks smoothly to the new width and its
+   background (and border) colour fades from the REC red to the transcribing grey, both in
+   parallel over `DURATION_FAST_MS` (300 ms) with an in-out easing; the text switches at once.
+   The window mask follows every frame. On Wayland, where a client cannot animate its own
+   geometry, it may jump to the final size; acceptable.
+4. (rc.5 test feedback goes here.)
