@@ -178,7 +178,9 @@ rc.5 test feedback; the final 0.2.0 is tagged only by the user.
     ≤ 20 px physical, Thin above, per the weight rule) next to the text; (b) the dialog's bottom
     「關閉」 button is removed — the modal's own close (top-right ×, Escape) is the only way out,
     as Fomantic modals do; (c) the 錄音 tab's sound-device 「重新整理」 becomes an icon button
-    (Phosphor `arrows-clockwise`) with the text as its tooltip and accessible name.
+    (Phosphor `arrows-clockwise`) with the text as its tooltip and accessible name; (d) the 修正
+    page's 「以浮動視窗開啟」 button gets the Phosphor `arrow-square-out` icon before its text
+    (user's pick 2026-12-06).
 
 ## Release
 Full suite + screenshots per item; tag `win-v0.2.0-rc.6` (pre-release, beta channel).
