@@ -30,9 +30,9 @@ from test_settings_widgets import patched_config  # noqa: E402
 from ui import settings_window as sw  # noqa: E402
 from utils import ConfigManager  # noqa: E402
 
-SPEED = Question(id='v4.speed', title='Speed', explanation='Where does the old speed go?',
+SPEED = Question(id='v5.speed', title='Speed', explanation='Where does the old speed go?',
                  options=(Option('fast', 'Fast'), Option('slow', 'Slow')), default='slow')
-UNITS = Question(id='v4.units', title='Units', explanation='Which unit do you read?',
+UNITS = Question(id='v5.units', title='Units', explanation='Which unit do you read?',
                  options=(Option('s', 'Seconds'), Option('ms', 'Milliseconds'),
                           Option('min', 'Minutes')), default='ms')
 
@@ -90,7 +90,7 @@ class OneModalForAllQuestions(Case):
         self.assertEqual(len(self.shown), 1)
         title, choices, modal = self.shown[0]
         self.assertIsInstance(modal, ChoiceModal)
-        self.assertEqual(choices, {'v4.speed': 'slow', 'v4.units': 'ms'})   # the recommended ones
+        self.assertEqual(choices, {'v5.speed': 'slow', 'v5.units': 'ms'})   # the recommended ones
 
     def test_titles_explanations_and_options_are_shown(self):
         self.upgrade_state(pending=[SPEED])
@@ -100,7 +100,7 @@ class OneModalForAllQuestions(Case):
         texts = {l.property(ROLE): l.text() for l in modal.content.findChildren(QLabel)
                  if l.property(ROLE) in ('field-label', 'field-hint')}
         self.assertEqual(texts, {'field-label': 'Speed', 'field-hint': 'Where does the old speed go?'})
-        group = modal.group('v4.speed')
+        group = modal.group('v5.speed')
         self.assertIsInstance(group, ButtonGroup)
         # the recommended option says so; the other does not
         self.assertEqual([b.text() for b in group.buttons], ['Fast', 'Slow (recommended)'])
@@ -136,18 +136,18 @@ class OneModalForAllQuestions(Case):
 class Answering(Case):
     def test_apply_hands_the_choices_to_the_config_manager(self):
         self.upgrade_state(pending=[SPEED, UNITS])
-        self.answer = {'v4.speed': 'fast', 'v4.units': 'min'}
+        self.answer = {'v5.speed': 'fast', 'v5.units': 'min'}
         w = self.window()
         w.ask_upgrade_questions()
         ConfigManager.answer_upgrade.assert_called_once_with(
-            {'v4.speed': 'fast', 'v4.units': 'min'})
+            {'v5.speed': 'fast', 'v5.units': 'min'})
 
     def test_apply_with_the_preselected_answers_sends_the_recommended_ones(self):
         self.upgrade_state(pending=[SPEED])
         self.answer = {}
         w = self.window()
         w.ask_upgrade_questions()
-        ConfigManager.answer_upgrade.assert_called_once_with({'v4.speed': 'slow'})
+        ConfigManager.answer_upgrade.assert_called_once_with({'v5.speed': 'slow'})
 
     def test_deciding_later_changes_and_saves_nothing(self):
         self.upgrade_state(pending=[SPEED])

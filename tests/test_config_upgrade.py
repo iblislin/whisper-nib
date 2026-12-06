@@ -23,16 +23,16 @@ from config_upgrade import Option, Question  # noqa: E402
 
 
 def fake_asking_step(config, ask):
-    """A step that needs the user: where the old `speed` goes. Version 3 -> 4 in the tests."""
+    """A step that needs the user: where the old `speed` goes. Version 4 -> 5 in the tests."""
     choice = ask(Question(
-        id='v4.speed', title='Speed', explanation='Where does the old speed go?',
+        id='v5.speed', title='Speed', explanation='Where does the old speed go?',
         options=(Option('fast', 'Fast'), Option('slow', 'Slow')), default='slow'))
     config['speed_mode'] = choice
     config.pop('speed', None)
 
 
 def fake_silent_step(config, ask):
-    config['touched_by_v5'] = True
+    config['touched_by_v6'] = True
 
 
 class TheRegistry(unittest.TestCase):
@@ -43,10 +43,10 @@ class TheRegistry(unittest.TestCase):
         for index, step in enumerate(config_upgrade.STEPS, start=1):
             self.assertEqual(step.__name__, f'upgrade_{index}_to_{index + 1}')
 
-    def test_today_two_steps_carry_the_implicit_migrations_in_historical_order(self):
+    def test_today_three_steps_carry_the_migrations_in_historical_order(self):
         self.assertEqual([s.__name__ for s in config_upgrade.STEPS],
-                         ['upgrade_1_to_2', 'upgrade_2_to_3'])
-        self.assertEqual(config_models.SCHEMA_VERSION, 3)
+                         ['upgrade_1_to_2', 'upgrade_2_to_3', 'upgrade_3_to_4'])
+        self.assertEqual(config_models.SCHEMA_VERSION, 4)
 
     def test_no_released_step_asks_anything(self):
         for step in config_upgrade.STEPS:
@@ -143,7 +143,7 @@ class TheChain(unittest.TestCase):
     def test_a_version_one_file_runs_every_step_in_order(self):
         config = copy.deepcopy(self.OLD)
         outcome = config_upgrade.upgrade(config)
-        self.assertEqual((outcome.from_version, outcome.to_version), (1, 3))
+        self.assertEqual((outcome.from_version, outcome.to_version), (1, 4))
         self.assertEqual(config, {'misc': {'status_indicator': False},
                                   'model_options': {'whispercpp': {'device': 'gpu'}}})
 
@@ -217,7 +217,7 @@ class FakeStepsThatAsk(unittest.TestCase):
 
     def test_the_question_is_collected_with_its_default(self):
         outcome = config_upgrade.upgrade({'speed': 'x'})
-        self.assertEqual([q.id for q in outcome.questions], ['v4.speed'])
+        self.assertEqual([q.id for q in outcome.questions], ['v5.speed'])
         question = outcome.questions[0]
         self.assertEqual((question.title, question.default), ('Speed', 'slow'))
         self.assertEqual([o.value for o in question.options], ['fast', 'slow'])
@@ -230,31 +230,31 @@ class FakeStepsThatAsk(unittest.TestCase):
 
     def test_an_answer_is_applied(self):
         config = {}
-        config_upgrade.upgrade(config, answers={'v4.speed': 'fast'})
+        config_upgrade.upgrade(config, answers={'v5.speed': 'fast'})
         self.assertEqual(config['speed_mode'], 'fast')
 
     def test_an_answer_that_is_not_an_option_falls_back_to_the_default(self):
         config = {}
-        config_upgrade.upgrade(config, answers={'v4.speed': 'ludicrous'})
+        config_upgrade.upgrade(config, answers={'v5.speed': 'ludicrous'})
         self.assertEqual(config['speed_mode'], 'slow')
 
     def test_steps_after_the_asking_one_still_run(self):
         config = {}
         config_upgrade.upgrade(config)
-        self.assertTrue(config['touched_by_v5'])
+        self.assertTrue(config['touched_by_v6'])
 
     def test_a_file_already_past_the_asking_step_is_not_asked(self):
-        config = {'schema_version': 4}
+        config = {'schema_version': 5}
         outcome = config_upgrade.upgrade(config)
         self.assertEqual(outcome.questions, ())
         self.assertNotIn('speed_mode', config)
-        self.assertTrue(config['touched_by_v5'])
+        self.assertTrue(config['touched_by_v6'])
 
     def test_pending_questions_are_the_ones_without_an_answer(self):
         config = {}
         outcome = config_upgrade.upgrade(config, answers={})
         self.assertEqual(config_upgrade.unanswered(outcome, {}), list(outcome.questions))
-        self.assertEqual(config_upgrade.unanswered(outcome, {'v4.speed': 'fast'}), [])
+        self.assertEqual(config_upgrade.unanswered(outcome, {'v5.speed': 'fast'}), [])
 
     def test_the_questions_do_not_touch_the_caller_beyond_the_dict(self):
         # a dry run for planning must not change the real dict
@@ -262,7 +262,7 @@ class FakeStepsThatAsk(unittest.TestCase):
         before = copy.deepcopy(config)
         questions = config_upgrade.plan(config)
         self.assertEqual(config, before)
-        self.assertEqual([q.id for q in questions], ['v4.speed'])
+        self.assertEqual([q.id for q in questions], ['v5.speed'])
 
     def test_a_newer_file_is_not_upgraded_and_asks_nothing(self):
         config = {'schema_version': config_models.SCHEMA_VERSION + 1, 'speed': 'x'}

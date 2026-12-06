@@ -9,6 +9,25 @@ version is `config_models.SCHEMA_VERSION`; the steps between versions are `confi
 |---|---|---|
 | 1 → 2 | `upgrade_1_to_2` | rc.5: `misc.hide_status_window` and `misc.recording_indicator` became `misc.status_indicator` |
 | 2 → 3 | `upgrade_2_to_3` | rc.6 item 6: `model_options.whispercpp.use_gpu` (bool) became `device` (`gpu` / `cpu`) |
+| 3 → 4 | `upgrade_3_to_4` | rc.8 item 3: `model_options.common.hotwords`, `recording_options.activation_key`, `post_processing.replacements` and `post_processing.opencc_keep` became YAML lists |
+
+### Version 4: the list settings
+
+The four settings marked `ui(list=...)` were comma-separated strings up to version 3. From
+version 4 they are lists of strings, one item each (`type` `list` in the UI schema). Step
+`upgrade_3_to_4` turns a stored string into the list of its items with
+`config_models.comma_items` (split on commas, trimmed, empty items dropped), in the same order and
+with the same text the readers made of it; an item the replacements DSL would ignore as malformed
+is carried over unchanged, so the step drops nothing. It asks no question, leaves a value that is
+already a list (or null, or absent) alone, and runs on `profiles/<name>.yaml` overlays like on the
+file. The saved file always holds lists (`utils.ConfigManager.save_config` normalises them).
+
+The models still ACCEPT a comma-separated string (and null as the empty list) for these four
+settings, so a hand-edited old-style value in a file already marked version 4 keeps working: the
+loader splits it, and the next save writes the list. The engines take the hotwords as the items
+joined with `, ` (`config_models.items_text`); the iOS settings export joins the replacements,
+the OpenCC keep list and the hotwords the same way (`tools/export_ios_settings.py`), because the
+phone still reads comma-separated strings.
 
 rc.6 item 9 (`misc.save_recordings` may be `-1`, unlimited) needed no step: the stored value was
 already valid.

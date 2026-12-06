@@ -21,6 +21,7 @@ import signal
 import threading
 from abc import ABC, abstractmethod
 
+import config_models
 from utils import ConfigManager
 
 
@@ -265,12 +266,13 @@ class KeyListener:
     def load_activation_keys(self):
         """Build ``key_chord`` from ``recording_options.activation_key``.
 
-        The setting lists alternative chords separated by commas. One chord gives a KeyChord;
-        none or several give an AnyKeyChord (none: never activates).
+        The setting is a list of alternative chords (rc.8: a YAML list; a comma-separated string
+        is still read). One chord gives a KeyChord; none or several give an AnyKeyChord (none:
+        never activates).
         """
-        setting = ConfigManager.get_config_value('recording_options', 'activation_key') or ''
+        setting = ConfigManager.get_config_value('recording_options', 'activation_key')
         chords = [KeyChord(self.parse_key_combination(part))
-                  for part in setting.split(',') if part.strip()]
+                  for part in config_models.list_items(setting)]
         self.key_chord = chords[0] if len(chords) == 1 else AnyKeyChord(chords)
 
     def parse_key_combination(self, combination_string):

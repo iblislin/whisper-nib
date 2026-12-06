@@ -72,11 +72,15 @@ def load_records(rec_dir):
 
 
 def _split_terms(text):
+    """The terms of a hotwords value: a list (the stored form since schema 4) is its items, a
+    comma-separated string (an older file, a command-line argument) is split."""
+    if isinstance(text, (list, tuple)):
+        return [t.strip() for t in text if isinstance(t, str) and t.strip()]
     return [t.strip() for t in (text or '').replace('，', ',').split(',') if t.strip()]
 
 
 def build_terms(terms_file, *hotwords):
-    """Lines of ``terms_file`` plus each comma-separated ``hotwords`` string, de-duplicated case-insensitively."""
+    """Lines of ``terms_file`` plus each ``hotwords`` value (a list, or a comma-separated string), de-duplicated case-insensitively."""
     terms = []
     try:
         with open(terms_file, encoding='utf-8') as f:
@@ -112,7 +116,7 @@ def _hotwords_of(cfg):
 
 
 def profile_hotwords(repo, profile):
-    """The hotwords string a profile runs with: its overlay if it sets one, else the base config's."""
+    """The hotwords (list, or an older file's string) a profile runs with: its overlay if it sets one, else the base config's."""
     if profile and profile != 'none':
         value, present = _hotwords_of(_load_yaml(os.path.join(repo, 'profiles', f'{profile}.yaml')))
         if present:

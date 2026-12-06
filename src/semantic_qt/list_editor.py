@@ -11,10 +11,11 @@ One component, configured per list rather than copied:
 - a pair list (two text columns plus a toggle column), e.g. `wrong => right` rules,
 - a read-only list filled by another widget (`adder=False`, rows added with `add_row`).
 
-The caller supplies `parse(text) -> [row tuple]` and `serialise(rows) -> text`, and
-`validate_row(row) -> message or None`; the editor never knows the storage grammar. If the
-rows are unchanged, `text()` returns the original string byte for byte, so merely opening
-and saving never rewrites the stored value.
+The caller supplies `parse(value) -> [row tuple]` and `serialise(rows) -> value`, and
+`validate_row(row) -> message or None`; the editor never knows the storage grammar. The value
+is a delimited string (`set_text` / `text`) or anything else the caller's parse reads, such as a
+list of items (`set_value` / `value`). If the rows are unchanged, the original value is returned
+as it was, so merely opening and saving never rewrites the stored value.
 """
 from PySide6.QtCore import QCoreApplication, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QFontMetrics
@@ -127,7 +128,7 @@ class ListEditor(QWidget):
         self._count_text = count_text or (
             lambda n: QCoreApplication.translate('semantic_qt', '%n item(s)', '', n))
         self._visible_rows = visible_rows
-        self._original_text = ''
+        self._original_value = ''
         self._original_rows = []
         self._filling = False
         self._error = ''
@@ -284,18 +285,27 @@ class ListEditor(QWidget):
         self._notify.stop()
         self._after_change()
 
-    def set_text(self, text):
-        """Load a stored string; `text()` returns it unchanged until the rows change."""
-        self._original_text = '' if text is None else str(text)
-        rows = self._parse(self._original_text)
+    def set_value(self, value):
+        """Load a stored value, whatever type the caller's `parse` reads (a delimited string,
+        a list of items); `value()` returns it unchanged until the rows change."""
+        self._original_value = value
+        rows = self._parse(value)
         self._original_rows = list(rows)
         self.set_rows(rows)
 
-    def text(self):
+    def value(self):
         rows = self.rows()
         if rows == self._original_rows:
-            return self._original_text
+            value = self._original_value
+            return list(value) if isinstance(value, (list, tuple)) else value
         return self._serialise(rows)
+
+    def set_text(self, text):
+        """Load a stored string; `text()` returns it unchanged until the rows change."""
+        self.set_value('' if text is None else str(text))
+
+    def text(self):
+        return self.value()
 
     def add_row(self, row):
         """Append a row if it is valid; returns the error message, or None when added."""

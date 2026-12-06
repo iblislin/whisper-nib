@@ -100,7 +100,9 @@ schema entry gets. `meta` is the entry (type and the optional metadata keys of
 2. type `bool` → `'toggle'`; `int` → `'number'`; `float` → `'decimal'`; any other type that is
    not `str` (or missing) → `None`.
 3. For `str`:
-   - `list == 'hotkeys'` → `'hotkey_list'`; any other truthy `list` → `'list'`;
+   - `list == 'hotkeys'` → `'hotkey_list'`; any other truthy `list` → `'list'`; (rc.8: a `list`
+     setting has type `'list'`, a list of strings; that type, or `str`, with a truthy `list` gives
+     these two kinds, tested before the `str` rules);
    - truthy `hotkey` → `'hotkey'`;
    - `options_from == 'sound_devices'` → `'sound_device'`; any other truthy `options_from` →
      `'dropdown'` (even when `options` is also present);
@@ -210,8 +212,8 @@ entry's schema default when the configuration has none (`None`).
 | `dropdown` | `Dropdown(items, value)`, not editable | items are `(value, label)`: the `options_from` provider's list, or the offered options with their labels; extra stored value per §4.3; greyed items per §4.4 |
 | `editable_dropdown` | `Dropdown(suggestions, value, editable=True)` | any typed text is a value |
 | `textarea` | `TextArea(value or '', rows)` | `rows` from the metadata, default 4 |
-| `list` | `settings_widgets.make_list_editor(meta['list'])`, then `set_text(value)` | `ordered` / `set` → chip grid; `replacements` → pair-list editor |
-| `hotkey_list` | `HotkeyListEditor(window.capture_source_for_widgets)`, then `set_text(value)` | the editor inside it is `.editor`, the record button `.capture` |
+| `list` | `settings_widgets.make_list_editor(meta['list'])`, then `set_value(value)` | `ordered` / `set` → chip grid; `replacements` → pair-list editor |
+| `hotkey_list` | `HotkeyListEditor(window.capture_source_for_widgets)`, then `set_value(value)` | the editor inside it is `.editor`, the record button `.capture` |
 | `hotkey` | `WinHotkeyInput(window.capture_source_for_widgets)`, then `set_text(value)` | `.capture`, `.display` |
 | `sound_device` | `SoundDeviceInput()`, then `set_value(value)` | |
 | `path` | `SettingPathField(meta['path'], default_text=path_default(meta), unset_text=meta['unset_text'] (or `None`), env=meta['env'] (or `None`))`, then `set_value(value)` | a read-only path display plus pickers; the user cannot type a path |
@@ -295,14 +297,15 @@ Every kind supports these (the table gives what each returns):
 - `raw()`: what the widget shows, untyped, **never raising on half-typed input**: toggle → bool;
   number / decimal → the line edit's **text** (a string); button group, dropdown, editable
   dropdown, sound device → the widget's `value()`; textarea → the plain text; list, hotkey list,
-  hotkey, path, line edit → the widget's `text()`.
+  hotkey, path, line edit → the widget's `text()`; list and hotkey list → `list_items(widget.value())`, the
+  list of items (rc.8).
 - `peek()`: the typed value now, without committing pending list input: for `list` and
-  `hotkey_list`, `raw()` or `None` when empty; for everything else `value()`. Run on every edit,
+  `hotkey_list`, `raw()` (the list, `[]` when empty); for everything else `value()`. Run on every edit,
   for validation.
 - `value()`: the typed value to store: toggle → bool; number → int; decimal → float; button group,
   dropdown, sound device → the widget's value; editable dropdown → the value, **`None` when empty**;
   textarea → the text, `None` when empty; list → first **commits pending input** (`flush()` of
-  the list editor; the hotkey list flushes its inner editor), then `raw()` or `None` when empty;
+  the list editor; the hotkey list flushes its inner editor), then `raw()` (a list, `[]` when empty);
   hotkey, path, line edit → `raw()` or `None` when empty (so a cleared line edit stores `None`).
 - `set_value(value)`: first, for every kind except dropdown, button group, sound device, list,
   hotkey list and hotkey: a `None` value is replaced by the entry's schema default
@@ -312,8 +315,8 @@ Every kind supports these (the table gives what each returns):
   selection where it is**, so `None` changes nothing); dropdown / editable dropdown → select it
   (coercion over the item values; a value not in a non-editable dropdown selects the first item,
   so `None` selects the first item; an editable dropdown shows it as text); textarea → the text
-  (`None` → empty); list, hotkey list, hotkey → hand the value to the widget's `set_text` (`None`
-  clears); sound device and path → the widget's `set_value`; secret line edit → the environment
+  (`None` → empty); list and hotkey list → hand the value (a list of items; a legacy string is read as its items) to the
+  widget's `set_value`, hotkey → `set_text` (`None` clears); sound device and path → the widget's `set_value`; secret line edit → the environment
   variable when non-empty, else the value (`None` → empty); other line edits → empty for `None`,
   else the value as text.
 - `validate() -> message | None`: a message in the interface language saying what is wrong and what

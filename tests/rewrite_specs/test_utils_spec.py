@@ -430,7 +430,7 @@ class SetterSpec(Case):
                 ConfigManager.set_config_value('f13, meta+q', 'recording_options', 'activation_key')
         self.assertIn('recording_options.activation_key', str(caught.exception))
         self.assertEqual(ConfigManager.get_config_value('recording_options', 'activation_key'),
-                         'ctrl+shift+space')
+                         ['ctrl+shift+space'])
 
     def test_a_refusal_swaps_in_a_restored_copy_of_the_whole_configuration(self):
         # [QUIRK] the rollback replaces the configuration object, so a section fetched
@@ -573,8 +573,11 @@ class LoadFileSpec(Case):
 
     def test_the_file_is_read_as_utf8_so_chinese_text_survives(self):
         text = '收按=>提案'
+        # a file without a version is version 1: the string becomes a list of its items (rc.8)
         cm, _ = self.load({'post_processing': {'replacements': text}})
-        self.assertEqual(cm.config['post_processing']['replacements'], text)
+        self.assertEqual(cm.config['post_processing']['replacements'], [text])
+        cm, _ = self.load({'schema_version': 4, 'post_processing': {'replacements': [text]}})
+        self.assertEqual(cm.config['post_processing']['replacements'], [text])
 
     def test_malformed_yaml_keeps_the_defaults_and_prints_one_line_about_it(self):
         cm, lines = self.load(':\n  - [')
@@ -801,7 +804,7 @@ class ValidationSpec(Case):
         self.assertEqual(sorted(p for p, _ in cm.problems),
                          ['misc.status_indicator', 'recording_options.activation_key'])
         self.assertIs(cm.config['misc']['status_indicator'], True)
-        self.assertTrue(any(line.endswith("using the default 'ctrl+shift+space'.") for line in lines))
+        self.assertTrue(any(line.endswith("using the default ['ctrl+shift+space'].") for line in lines))
         self.assertTrue(any(line.endswith('using the default True.') for line in lines))
 
     def test_a_problem_in_a_setting_that_does_not_apply_is_a_kept_warning_not_a_problem(self):
@@ -823,7 +826,7 @@ class ValidationSpec(Case):
         self.assertEqual(cm.problems, [])
         self.assertEqual([p for p, _ in cm.warnings],
                          ['recording_options.activation_key', 'correction_popup.hotkey'])
-        self.assertEqual(cm.config['recording_options']['activation_key'], 'f13, meta+q')
+        self.assertEqual(cm.config['recording_options']['activation_key'], ['f13', 'meta+q'])
         self.assertEqual(cm.config['correction_popup']['hotkey'], 'win+q')
         self.assertEqual([line.split(' at ')[1].split(' (')[0].split(':')[0] for line in lines],
                          ['recording_options.activation_key', 'correction_popup.hotkey'])
@@ -949,13 +952,13 @@ class SaveSpec(Case):
 
     def test_non_ascii_text_is_written_as_escapes_and_reads_back_the_same(self):
         # [QUIRK] the dumper is not told to allow unicode: the file is pure ASCII
-        self.cm.config['post_processing']['replacements'] = '收按=>提案'
+        self.cm.config['post_processing']['replacements'] = ['收按=>提案']
         self.cm.save_config(self.cfg)
         raw = self.read()
         self.assertTrue(all(b < 128 for b in raw))
         self.assertIn(b'\\u6536', raw)
         with open(self.cfg, encoding='utf-8') as f:
-            self.assertEqual(yaml.safe_load(f)['post_processing']['replacements'], '收按=>提案')
+            self.assertEqual(yaml.safe_load(f)['post_processing']['replacements'], ['收按=>提案'])
 
     def test_the_version_line_is_the_programs_and_never_duplicated_from_the_dict(self):
         self.cm.config['schema_version'] = 1       # must not end up as a second entry

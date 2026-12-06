@@ -772,17 +772,19 @@ class SettingValues(Case):
         self.assertEqual(s.raw(), '')
         self.assertIsNone(s.value())
 
-    def test_list_round_trips_its_stored_text_and_empty_is_none(self):
-        w = self.window(tags='b, a,  c')
+    def test_list_round_trips_its_stored_items_and_empty_is_the_empty_list(self):
+        w = self.window(tags=['b', 'a', 'c'])
         s = w.settings['misc.tags']
-        self.assertEqual(s.value(), 'b, a,  c')       # untouched: the stored text, unchanged
+        self.assertEqual(s.value(), ['b', 'a', 'c'])  # untouched: the stored list, unchanged
         s.widget.add_row(('d',))
-        self.assertEqual(s.value(), 'b, a, c, d')
+        self.assertEqual(s.value(), ['b', 'a', 'c', 'd'])
         s.set_value(None)
-        self.assertIsNone(s.value())
-        self.assertIsNone(s.peek())
-        s.set_value('x, y')
-        self.assertEqual(s.value(), 'x, y')
+        self.assertEqual(s.value(), [])
+        self.assertEqual(s.peek(), [])
+        s.set_value('x, y')                           # a legacy string is read as its items
+        self.assertEqual(s.value(), ['x', 'y'])
+        s.set_value(['p', 'q'])
+        self.assertEqual(s.value(), ['p', 'q'])
 
     def test_line_edit_empty_is_none(self):
         w = self.window(name='abc')
@@ -1454,7 +1456,7 @@ class Applicability(Case):
         w.settings[MODE].set_value('hold_to_record')
         self.assertEqual(w.shown_value(MODE), 'hold_to_record')
         w.settings[REPLACEMENTS].widget.set_text('a => b')
-        self.assertEqual(w.shown_value(REPLACEMENTS), 'a => b')
+        self.assertEqual(w.shown_value(REPLACEMENTS), ['a => b'])
         self.assertEqual(w.shown_value('recording_options.sample_rate'), 16000)
         self.assertIsNone(w.shown_value('recording_options.nothing_like_it'))
 
@@ -1706,13 +1708,13 @@ class Validation(Case):
         w.settings[REPLACEMENTS].widget.set_text('a => b')
         config = w.widget_config()
         self.assertIs(config['misc']['print_to_terminal'], False)
-        self.assertEqual(config['post_processing']['replacements'], 'a => b')
-        self.assertIsNone(config['model_options']['common']['hotwords'])     # empty is None
+        self.assertEqual(config['post_processing']['replacements'], ['a => b'])
+        self.assertEqual(config['model_options']['common']['hotwords'], [])  # empty is the empty list
         self.assertEqual(config['unknown_section'], {'key': 5})              # unknown keys kept
         self.assertEqual(config['misc']['unknown_key'], 'kept')
         # ConfigManager's own configuration is not touched
         self.assertIs(ConfigManager.get_config_value('misc', 'print_to_terminal'), True)
-        self.assertIsNone(ConfigManager.get_config_value('post_processing', 'replacements'))
+        self.assertEqual(ConfigManager.get_config_value('post_processing', 'replacements'), [])
         config['misc']['print_to_terminal'] = 'changed'
         self.assertIs(ConfigManager.get_config_value('misc', 'print_to_terminal'), True)
 
@@ -1851,7 +1853,7 @@ class Applying(Case):
         w.settings[REPLACEMENTS].widget.set_text('foo => bar')
         self.assertEqual(w.apply_settings(), 'live')
         self.assertEqual(ConfigManager.get_config_value('post_processing', 'replacements'),
-                         'foo => bar')
+                         ['foo => bar'])
         self.assertEqual(self.applied[-1], ('live', [REPLACEMENTS]))
 
     def test_an_empty_text_is_stored_as_none(self):
@@ -2086,10 +2088,10 @@ class Reset(Case):
         self.assertTrue(w.ok_button.isEnabled())
 
     def test_reset_shows_a_stored_none_as_the_default_and_keeps_lists_in_order(self):
-        w = self.make(overrides={'model_options.common.hotwords': 'b, a, c'})
+        w = self.make(overrides={'model_options.common.hotwords': ['b', 'a', 'c']})
         w.settings['model_options.common.hotwords'].widget.set_text('x')
         w.reset_settings()
-        self.assertEqual(w.settings['model_options.common.hotwords'].value(), 'b, a, c')
+        self.assertEqual(w.settings['model_options.common.hotwords'].value(), ['b', 'a', 'c'])
 
     def test_reset_refills_the_api_key_from_the_environment_not_the_config(self):
         w = self.make()

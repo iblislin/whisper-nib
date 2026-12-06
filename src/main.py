@@ -45,6 +45,7 @@ from PySide6.QtNetwork import QLocalServer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 import app_paths  # noqa: E402
+import config_models  # noqa: E402
 import i18n  # noqa: E402
 import load_times  # noqa: E402
 import models  # noqa: E402
@@ -453,7 +454,8 @@ class WhisperWriterApp(QObject):
         options = _model_options()
         return {
             'key_listener_backend': type(backend).__name__ if backend is not None else None,
-            'activation_keys': ConfigManager.get_config_value('recording_options', 'activation_key'),
+            'activation_keys': config_models.items_text(
+                ConfigManager.get_config_value('recording_options', 'activation_key')),
             'correction_hotkey': controller.registered if controller is not None else None,
             'input_devices': devices,
             'default_input': default_input,

@@ -237,7 +237,7 @@ class ChipEditor(QWidget):
             lambda n: QCoreApplication.translate('semantic_qt', '%n item(s)', '', n))
         self._delete_icon = delete_icon if delete_icon is not None else line_icon('x', tokens.LABEL_TEXT)
         self._values = []
-        self._original_text = ''
+        self._original_value = ''
         self._original_rows = []
         self._error = ''
         self.chips = []
@@ -308,18 +308,27 @@ class ChipEditor(QWidget):
         self._values = [row[0] for row in rows]
         self._changed()
 
-    def set_text(self, text):
-        """Load a stored string; `text()` returns it unchanged until the items change."""
-        self._original_text = '' if text is None else str(text)
-        rows = self._parse(self._original_text)
+    def set_value(self, value):
+        """Load a stored value, whatever type the caller's `parse` reads (a delimited string,
+        a list of items); `value()` returns it unchanged until the items change."""
+        self._original_value = value
+        rows = self._parse(value)
         self._original_rows = [tuple(r) for r in rows]
         self.set_rows(rows)
 
-    def text(self):
+    def value(self):
         rows = self.rows()
         if rows == self._original_rows:
-            return self._original_text
+            value = self._original_value
+            return list(value) if isinstance(value, (list, tuple)) else value
         return self._serialise(rows)
+
+    def set_text(self, text):
+        """Load a stored string; `text()` returns it unchanged until the items change."""
+        self.set_value('' if text is None else str(text))
+
+    def text(self):
+        return self.value()
 
     def add_row(self, row):
         """Append a value if it is valid; returns the error message, or None when added."""

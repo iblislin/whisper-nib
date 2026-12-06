@@ -269,7 +269,11 @@ class ConfigManager:
             print(f'Configuration problem at {path}: {message}; using the default {default!r}.')
             _set_at(self.config, keys, default)
 
-        kept = [item for item in found if item in clashes]
+        # a list setting is a list of items from here on (a hand-written comma string, or null,
+        # is read the way the models read it)
+        config_models.normalise_lists(self.config)
+
+        kept =[item for item in found if item in clashes]
         for path, message in kept:
             print(f'Configuration warning at {path} (kept as it is): {message}')
 
@@ -319,6 +323,7 @@ class ConfigManager:
 
         data = instance._without_profile(copy.deepcopy(instance.config))
         data.pop(config_upgrade.VERSION_KEY, None)
+        config_models.normalise_lists(data)     # the file always holds lists, never a string
 
         if on_disk is not None and on_disk < program_version:
             backup = f'{config_path}.v{on_disk}.bak'

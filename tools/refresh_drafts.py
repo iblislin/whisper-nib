@@ -195,7 +195,8 @@ def main():
 
         with open(CONFIG, encoding='utf-8-sig') as f:
             cfg = yaml.safe_load(f)
-        hotwords = cfg.get('model_options', {}).get('common', {}).get('hotwords')
+        hotwords = make_drafts.hotwords_text(
+            cfg.get('model_options', {}).get('common', {}).get('hotwords'))
         post_processing = cfg.get('post_processing', {})
 
         t0 = time.time()

@@ -16,6 +16,7 @@ import time
 
 from PySide6.QtCore import QCoreApplication, QObject, QTimer, Signal
 
+import config_models
 import prompt_budget
 from i18n import QT_TRANSLATE_NOOP, translate
 from semantic_qt import set_note
@@ -121,7 +122,9 @@ class TokenBudget(QObject):
         else:
             model_path, model_name = shown(paths['model_path']), shown(paths['model'])
         return {
-            'texts': {s.path: s.peek() for s in self.items},
+            # a list setting (the hotwords) is counted as the string the model is given
+            'texts': {s.path: (config_models.items_text(s.peek()) if s.meta.get('list')
+                               else s.peek()) for s in self.items},
             'unsent': {s.path for s in self.items if s.meta.get('openai_unsupported')
                        and not sends},
             'model_dir': os.path.dirname(model_path) if model_path else None,

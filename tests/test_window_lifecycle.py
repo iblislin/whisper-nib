@@ -165,8 +165,10 @@ class OneWindow(unittest.TestCase):
             facts = host.runtime_facts()
         self.assertEqual(facts['key_listener_backend'], 'PynputBackend')
         self.assertEqual(facts['input_devices'], ['Mic'])
-        self.assertEqual(facts['activation_keys'],
-                         ConfigManager.get_config_value('recording_options', 'activation_key'))
+        # the diagnostics page shows the chords as one text, joined with ', '
+        self.assertEqual(facts['activation_keys'], 'ctrl+shift+space')
+        self.assertEqual(ConfigManager.get_config_value('recording_options', 'activation_key'),
+                         ['ctrl+shift+space'])
 
 
 class NoPause(unittest.TestCase):

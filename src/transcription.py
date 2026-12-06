@@ -33,6 +33,7 @@ import numpy as np
 import soundfile as sf
 from openai import OpenAI
 
+import config_models
 from config_models import SAMPLE_RATE
 from utils import ConfigManager
 
@@ -257,15 +258,15 @@ _PLACEHOLDER_BASE = 0xE000   # start of the Unicode private use area
 def convert_keeping(text, opencc_config, keep_spec):
     """OpenCC conversion that leaves the words listed in keep_spec exactly as written.
 
-    keep_spec is a comma-separated list (or None). Every occurrence of a kept word, in its
+    keep_spec is the list of words (or None; a legacy comma-separated string is split first).
+    Every occurrence of a kept word, in its
     listed spelling or its Simplified spelling, is swapped for a private-use placeholder
     before the conversion and swapped back for the listed spelling afterwards. Longer forms
     are shielded first; a form shared by two words belongs to the first one listed.
     (spec quirk, kept) Private-use characters already present in the text are taken for
     placeholders and come back as kept words.
     """
-    words = [item.strip() for item in (keep_spec or '').split(',')]
-    words = [w for w in words if w]
+    words = config_models.list_items(keep_spec)
     owner = {}
     for index, word in enumerate(words):
         for form in (word, _simplified_form(word)):
@@ -288,17 +289,30 @@ _LATIN_EDGE_BEFORE = '(?<![A-Za-z0-9_])'
 _LATIN_EDGE_AFTER = '(?![A-Za-z0-9_])'
 
 
+def replacement_items(spec):
+    """The items of a replacements spec, one DSL rule each.
+
+    A list (rc.8, the stored form) is its items as they are: a comma inside an item is part of
+    the rule, and a blank item carries nothing. A string is the exchange form of docs/
+    replacements-dsl.md (the iOS file, a legacy value): split on every comma.
+    """
+    if not spec:
+        return []
+    if isinstance(spec, str):
+        return spec.split(',')
+    return [item for item in spec if isinstance(item, str) and item.strip()]
+
+
 def parse_replacement_rules(spec):
-    """Parse a replacements spec into (rules, problems).
+    """Parse a replacements spec (a list of items, or the comma-separated string) into
+    (rules, problems).
 
     rules: [(wrong, right, loose), ...] in spec order. problems: [(item, code), ...] for
     items the DSL ignores, code being REPLACEMENT_MALFORMED or REPLACEMENT_LOOSE_NON_ASCII.
     Never raises.
     """
     rules, problems = [], []
-    if not spec:
-        return rules, problems
-    for item in spec.split(','):
+    for item in replacement_items(spec):
         if _RULE_ARROW not in item:
             problems.append((item.strip(), REPLACEMENT_MALFORMED))
             continue
@@ -340,7 +354,8 @@ def _rule_pattern(wrong, loose):
 
 
 def apply_replacements(text, spec):
-    """Apply the replacements spec to text, rule after rule, and log what happened.
+    """Apply the replacements spec (a list of items, or the comma-separated string) to text,
+    rule after rule, and log what happened.
 
     The right-hand side is inserted literally. Ignored items are logged before any rule
     runs; every rule that substituted something is logged with its match count. A match
@@ -546,7 +561,7 @@ def transcribe_local(audio_data, local_model=None, context=None):
         audio=samples,
         language=common.get('language'),
         initial_prompt=prompt_with_context(common.get('initial_prompt'), context),
-        hotwords=common.get('hotwords'),
+        hotwords=config_models.items_text(common.get('hotwords')) or None,
         condition_on_previous_text=local.get('condition_on_previous_text'),
         temperature=temperature_ladder(common.get('temperature')),
         vad_filter=local.get('vad_filter'),
@@ -587,8 +602,9 @@ def _extension_fields(base_url, model_options):
         'temperature_fallback': ','.join(
             str(t) for t in temperature_ladder(common.get('temperature'))),
     }
-    if common.get('hotwords'):
-        fields['hotwords'] = common.get('hotwords')
+    hotwords = config_models.items_text(common.get('hotwords'))
+    if hotwords:
+        fields['hotwords'] = hotwords
     return fields
 
 

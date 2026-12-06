@@ -38,7 +38,7 @@ SOURCES = {
 
 def asking_step(config, ask):
     config['speed_mode'] = ask(Question(
-        id='v4.speed', title='Speed', explanation='Where does the old speed go?',
+        id='v5.speed', title='Speed', explanation='Where does the old speed go?',
         options=(Option('fast', 'Fast'), Option('slow', 'Slow')), default='slow'))
 
 
@@ -277,7 +277,7 @@ class QuestionsAreAskedOnceAndNeverAgain(Case):
         before = self.read(path)
         cm = self.load(path)
         self.assertEqual(cm.get_config_value('speed_mode'), 'slow')
-        self.assertEqual([q.id for q in cm.get_upgrade_state().pending], ['v4.speed'])
+        self.assertEqual([q.id for q in cm.get_upgrade_state().pending], ['v5.speed'])
         self.assertEqual(self.read(path), before)
         self.assertEqual(os.listdir(self.tmp), ['config.yaml'])
 
@@ -290,7 +290,7 @@ class QuestionsAreAskedOnceAndNeverAgain(Case):
     def test_answering_applies_the_choice_and_saves_the_new_version(self):
         cm = self.load(self.write({'misc': {'save_recordings': 2}}))
         original = self.read()
-        ConfigManager.answer_upgrade({'v4.speed': 'fast'})
+        ConfigManager.answer_upgrade({'v5.speed': 'fast'})
         self.assertEqual(cm.get_config_value('speed_mode'), 'fast')
         saved = yaml.safe_load(self.read())
         self.assertEqual(saved['schema_version'], config_models.SCHEMA_VERSION)
@@ -302,7 +302,7 @@ class QuestionsAreAskedOnceAndNeverAgain(Case):
 
     def test_the_next_start_does_not_ask_again(self):
         self.load(self.write({}))
-        ConfigManager.answer_upgrade({'v4.speed': 'fast'})
+        ConfigManager.answer_upgrade({'v5.speed': 'fast'})
         again = self.load(self.path())
         self.assertEqual(again.get_upgrade_state().pending, [])
         self.assertEqual(again.get_config_value('speed_mode'), 'fast')
@@ -310,11 +310,11 @@ class QuestionsAreAskedOnceAndNeverAgain(Case):
     def test_an_unanswered_question_is_asked_again_on_the_next_start(self):
         self.load(self.write({}))
         again = self.load(self.path())     # nothing was saved: still version 1
-        self.assertEqual([q.id for q in again.get_upgrade_state().pending], ['v4.speed'])
+        self.assertEqual([q.id for q in again.get_upgrade_state().pending], ['v5.speed'])
 
     def test_reloading_keeps_the_answers_given_this_run(self):
         self.load(self.write({}))
-        ConfigManager.answer_upgrade({'v4.speed': 'fast'})
+        ConfigManager.answer_upgrade({'v5.speed': 'fast'})
         ConfigManager.reload_config()
         self.assertEqual(ConfigManager.get_config_value('speed_mode'), 'fast')
 

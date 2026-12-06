@@ -47,12 +47,28 @@ REMOVED_SINCE_RC3 = ('misc.hide_status_window', 'misc.recording_indicator',
                      'model_options.whispercpp.use_gpu')    # rc.6 item 6: became device
 
 
+# rc.8 item 3: the four list settings were comma-separated strings in rc.3; they are lists of the
+# same items now (configuration schema 4). Only their type and the form of their default differ.
+LISTS_SINCE_RC3 = ('model_options.common.hotwords', 'recording_options.activation_key',
+                   'post_processing.replacements', 'post_processing.opencc_keep')
+
+
+def as_list(text):
+    return [part.strip() for part in (text or '').split(',') if part.strip()]
+
+
 def rc3_entries():
-    """{dotted path: entry} for every setting of the rc.3 fixture the models still have."""
+    """{dotted path: entry} for every setting of the rc.3 fixture the models still have, the list
+    settings in their rc.8 form (a list of the same items)."""
     with open(RC3_SETTINGS, encoding='utf-8') as f:
         found = json.load(f)
     assert all(path in found for path in REMOVED_SINCE_RC3)   # control: the fixture has them
-    return {path: entry for path, entry in found.items() if path not in REMOVED_SINCE_RC3}
+    out = {path: dict(entry) for path, entry in found.items() if path not in REMOVED_SINCE_RC3}
+    for path in LISTS_SINCE_RC3:
+        assert out[path]['type'] == 'str' and 'list' in out[path]   # control: rc.3 had a string
+        out[path]['type'] = 'list'
+        out[path]['value'] = as_list(out[path]['value'])
+    return out
 
 
 def flatten(tree, trail=()):
@@ -160,6 +176,21 @@ SAMPLE_USER_CONFIG = {
                         'opencc_config': 's2tw', 'add_trailing_space': False},
     'misc': {'save_recordings': 3, 'unknown_future_key': 'kept'},
 }
+
+
+def with_lists(tree):
+    """`tree` with the four list settings (when they are strings, as a hand-written file or
+    SAMPLE_USER_CONFIG has them) as the lists of items the loader makes of them."""
+    import copy
+    out = copy.deepcopy(tree)
+    for path in LISTS_SINCE_RC3:
+        *parents, leaf = path.split('.')
+        node = out
+        for key in parents:
+            node = node.get(key, {})
+        if isinstance(node.get(leaf), str):
+            node[leaf] = as_list(node[leaf])
+    return out
 
 
 def deep_merged(base, overrides):
@@ -421,7 +452,9 @@ class B4ReplacementsDsl(unittest.TestCase):
 
 
 class B5ListFormatOnSave(FacadeCase):
-    def test_list_fields_are_saved_as_the_same_delimited_strings(self):
+    def test_list_fields_are_saved_as_yaml_lists_of_the_same_items(self):
+        # the user's config here still holds strings (a hand-written file): the loader reads them,
+        # the file written holds lists (rc.8 item 3)
         data = deep_merged(SAMPLE_USER_CONFIG, {'post_processing': {'opencc_keep': '文件, 參數'}})
         cm = self.load(data)
         out = os.path.join(self.tmp, 'saved.yaml')
@@ -430,10 +463,10 @@ class B5ListFormatOnSave(FacadeCase):
             saved = yaml.safe_load(f)
         lists = [p for p, e in rc3_entries().items() if e.get('list')]
         self.assertEqual(len(lists), 4)   # control: hotwords, activation_key, replacements, opencc_keep
-        expected = {'model_options.common.hotwords': 'Kafka, GitLab',
-                    'recording_options.activation_key': 'f13, ctrl+shift+space',
-                    'post_processing.replacements': 'Darker=>Docker, ~cloud code=>Claude Code',
-                    'post_processing.opencc_keep': '文件, 參數'}
+        expected = {'model_options.common.hotwords': ['Kafka', 'GitLab'],
+                    'recording_options.activation_key': ['f13', 'ctrl+shift+space'],
+                    'post_processing.replacements': ['Darker=>Docker', '~cloud code=>Claude Code'],
+                    'post_processing.opencc_keep': ['文件', '參數']}
         self.assertEqual({p: flatten(saved)[p] for p in lists}, expected)
 
 
@@ -524,7 +557,7 @@ class F3ReadableByRc3(FacadeCase):
         self.assertNotIn('!!', text)   # plain YAML: no python-specific tags
         # rc.3's loader: yaml.safe_load, deep-merged over the rc.3 YAML schema's defaults.
         rc3_view = flatten(deep_merged(rc3_defaults(), yaml.safe_load(text)))
-        types = {'bool': bool, 'int': int, 'float': (int, float), 'str': str}
+        types = {'bool': bool, 'int': int, 'float': (int, float), 'str': str, 'list': list}
         for path, entry in rc3_entries().items():
             value = rc3_view[path]
             self.assertEqual(value, cm.get_config_value(*path.split('.')), path)
@@ -909,7 +942,7 @@ class A2WindowsTemplate(FacadeCase):
 
 class G1GetConfigValue(FacadeCase):
     def test_every_key_path_returns_the_rc3_value(self):
-        expected = deep_merged(current_defaults(), SAMPLE_USER_CONFIG)
+        expected = with_lists(deep_merged(current_defaults(), SAMPLE_USER_CONFIG))
         self.load(SAMPLE_USER_CONFIG)
         leaves = flatten(expected)
         self.assertEqual(len(leaves), 55)   # control: 48 + 3 (rc.4) + 3 (rc.5) + the unknown key
@@ -935,7 +968,7 @@ class G2SetConfigValueValidates(FacadeCase):
 
 class G3GetConfigSectionPlainDicts(FacadeCase):
     def test_sections_are_plain_dicts_all_the_way_down(self):
-        expected = deep_merged(current_defaults(), SAMPLE_USER_CONFIG)
+        expected = with_lists(deep_merged(current_defaults(), SAMPLE_USER_CONFIG))
         self.load(SAMPLE_USER_CONFIG)
         cm = self.ConfigManager
 

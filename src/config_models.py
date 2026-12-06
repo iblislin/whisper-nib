@@ -11,17 +11,19 @@ Design (docs/config-pydantic-test-list.md):
   shared function;
 - unknown keys are kept (extra='allow'), so a config written by a newer release survives.
 """
+import copy
 import functools
 import sys
 import types
 import typing
-from typing import Literal, Optional, Union
+from typing import Annotated, Literal, Optional, Union
 
 import annotated_types
 from urllib.parse import urlsplit
 
 from pydantic import (
-    BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator,
+    BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, field_validator,
+    model_validator,
 )
 
 from i18n import QT_TRANSLATE_NOOP, translate
@@ -35,7 +37,8 @@ def ui(**meta):
       options_from   choices computed at run time (whisper_languages, sound_devices)
       suggestions    suggested values, free text allowed -> editable dropdown
       rows           long / multi-line text -> textarea of that many lines
-      list           a list stored as a comma-separated string -> list editor:
+      list           a list of strings (a YAML list since schema version 4; a comma-separated
+                     string is still accepted and split) -> list editor:
                      ordered | set | replacements (pair list) | hotkeys (recorded chords)
       hotkey         'windows': one hotkey recorded with the key capture (RegisterHotKey format)
       step, decimals, suffix   number input; the range itself is the field's ge / le
@@ -103,7 +106,7 @@ APPLY_LEVELS = ('live', 'reload_backend', 'restart')
 # The version of the configuration file's shape (rc.7 item 1, docs/config-schema.md). 1 is what
 # 0.2.0 wrote before the key existed; every version above it is one upgrade step in
 # config_upgrade.STEPS (a test pins the two together). Raise it only together with a new step.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 # `ui(portability=...)`, on every setting (a test fails for one without it): what may travel
 # with an exported configuration.
@@ -244,8 +247,9 @@ def replacements_error(spec):
 
     The check is the DSL's own parser (transcription.parse_replacement_rules, see
     docs/replacements-dsl.md), never a second grammar. Imported lazily: transcription pulls in
-    numpy, soundfile and the OpenAI client. An empty item (a trailing comma) carries nothing
-    and is not a problem, as in the settings window's list editor.
+    numpy, soundfile and the OpenAI client. `spec` is the list of rules (one item each, a comma
+    inside an item is part of the rule); a legacy comma-separated string is split first. An
+    empty item carries nothing and is not a problem, as in the settings window's list editor.
     """
     if not spec:
         return None
@@ -264,8 +268,41 @@ def replacements_error(spec):
 
 
 def comma_items(text):
-    """'a, b,,c' -> ['a', 'b', 'c']: the items of a comma-separated list setting."""
+    """'a, b,,c' -> ['a', 'b', 'c']: the items of a comma-separated list setting (the legacy
+    stored form, and the exchange format of the iOS app)."""
     return [part.strip() for part in (text or '').split(',') if part.strip()]
+
+
+def list_items(value):
+    """The items of a list setting, whatever form it is in: a list (rc.8: the stored form) gives
+    its non-blank strings, trimmed; a legacy comma-separated string is split with
+    `comma_items`; None or anything else is the empty list."""
+    if isinstance(value, str):
+        return comma_items(value)
+    if isinstance(value, (list, tuple)):
+        return [item.strip() for item in value if isinstance(item, str) and item.strip()]
+    return []
+
+
+def items_text(value, separator=', '):
+    """The items of a list setting as one string ('a, b'): what the engines take as hotwords and
+    what the iOS settings file carries."""
+    return separator.join(list_items(value))
+
+
+def _legacy_list(value):
+    """BeforeValidator of a list setting: None is the empty list and a legacy comma-separated
+    string is split into its items; a list goes on to the type check as it is."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return comma_items(value)
+    return value
+
+
+# A list setting: a list of strings (the saved file always holds one); a model still accepts the
+# old comma-separated string and null, so a hand-edited old-style value keeps working.
+StringList = Annotated[list[str], BeforeValidator(_legacy_list)]
 
 
 def activation_keys_error(spec):
@@ -276,7 +313,7 @@ def activation_keys_error(spec):
     imports utils.
     """
     from key_capture import unknown_key_names
-    chords = comma_items(spec)
+    chords = list_items(spec)
     if not chords:
         return no_hotkey_error()
     seen = set()
@@ -353,7 +390,10 @@ class Section(BaseModel):
 
 
 def _ui_type(annotation):
-    """The rc.3 schema's `type` for an annotation: bool / int / float, anything else 'str'."""
+    """The rc.3 schema's `type` for an annotation: bool / int / float, a list of strings 'list'
+    (rc.8), anything else 'str'."""
+    if typing.get_origin(annotation) is list:
+        return 'list'
     args = [a for a in typing.get_args(annotation) if a is not type(None)]
     if typing.get_origin(annotation) in (Union, types.UnionType):
         if str in args or len(args) != 1:
@@ -374,7 +414,7 @@ def _options(annotation):
 
 def field_entry(info):
     """One setting as an rc.3-schema entry: value, type, range, options and UI metadata."""
-    entry = {'value': info.default, 'type': _ui_type(info.annotation)}
+    entry = {'value': copy.deepcopy(info.default), 'type': _ui_type(info.annotation)}
     if info.title:
         entry['title'] = info.title
     if info.description:
@@ -458,6 +498,22 @@ def migrate_stored(config):
     version 1, so both run; they are harmless on a file already in the newer shape."""
     import config_upgrade
     config_upgrade.upgrade(config)
+    return config
+
+
+def list_setting_paths():
+    """The key path of every list setting (a list of strings: `ui(list=...)`), in schema order."""
+    return [keys for keys in setting_paths() if field_meta_of(Config, keys).get('list')]
+
+
+def normalise_lists(config):
+    """Make every list setting present in a stored config dict a plain list of items, in place:
+    a legacy comma-separated string is split, null becomes the empty list. What is saved to the
+    file, and what the program reads, always has this form."""
+    for keys in list_setting_paths():
+        node = lookup(config, keys[:-1])
+        if isinstance(node, dict) and keys[-1] in node:
+            node[keys[-1]] = list_items(node[keys[-1]])
     return config
 
 
@@ -675,7 +731,7 @@ def conflicts(config):
     if field_error(ACTIVATION_KEY, activation) or field_error(POPUP_HOTKEY, popup):
         return out
     popup_keys = win_hotkey_keys(popup)
-    for chord in comma_items(activation):
+    for chord in list_items(activation):
         if chord_keys(chord) == popup_keys:
             out.append({
                 '.'.join(ACTIVATION_KEY): translate(
@@ -744,8 +800,8 @@ class Common(Section):
             'Text placed in front of every recording as if it had just been said, to steer '
             'spelling, punctuation and style. OpenAI explains how the model uses it: '
             'https://platform.openai.com/docs/guides/speech-to-text/prompting'))
-    hotwords: Optional[str] = Field(
-        None, title='Hotwords',
+    hotwords: StringList = Field(
+        [], title='Hotwords',
         json_schema_extra=ui(apply='live', portability=PORTABLE, list='ordered', token_budget='start',
                              openai_unsupported=True),
         description=(
@@ -935,8 +991,8 @@ class ModelOptions(Section):
 
 
 class RecordingOptions(Section):
-    activation_key: str = Field(
-        'ctrl+shift+space', title='Activation key',
+    activation_key: StringList = Field(
+        ['ctrl+shift+space'], title='Activation key',
         json_schema_extra=ui(apply='live', portability=PORTABLE, list='hotkeys'),
         description=(
             'The key or key combination that starts a recording, and in some recording modes '
@@ -1068,8 +1124,8 @@ class PostProcessing(Section):
         False, title='Remove capitalization',
         json_schema_extra=ui(apply='live', portability=PORTABLE, section=TEXT_ADJUSTMENTS),
         description='Write the whole text in lower case.')
-    replacements: Optional[str] = Field(
-        None, title='Replacements', json_schema_extra=ui(apply='live', portability=PORTABLE,
+    replacements: StringList = Field(
+        [], title='Replacements', json_schema_extra=ui(apply='live', portability=PORTABLE,
             list='replacements', section=TEXT_ADJUSTMENTS),
         description=(
             'Fixed corrections for words the model gets wrong the same way every time: each '
@@ -1079,8 +1135,8 @@ class PostProcessing(Section):
             'rule, case is ignored and a space may be missing or doubled (for Latin letters '
             'and digits only, not for Chinese). The right side is inserted as written. All '
             'rules: docs/replacements-dsl.md.'))
-    opencc_keep: Optional[str] = Field(
-        None, title='OpenCC keep', json_schema_extra=ui(apply='live', portability=PORTABLE,
+    opencc_keep: StringList = Field(
+        [], title='OpenCC keep', json_schema_extra=ui(apply='live', portability=PORTABLE,
             list='set', section=OPENCC_SECTION, applies_when=[OPENCC_LANGUAGES]),
         description=(
             "Words OpenCC must not change, written in Traditional characters, for example 文件 "

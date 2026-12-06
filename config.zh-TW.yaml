@@ -18,7 +18,7 @@
 
 # The shape of this file (docs/config-schema.md). The program upgrades an older or unversioned
 # file one step at a time; raise this only together with a new step in src/config_upgrade.py.
-schema_version: 3
+schema_version: 4
 
 model_options:
   use_api: false
@@ -73,7 +73,63 @@ model_options:
     # keeps this file and src/config.yaml in sync, and refuses an edit that would
     # push the list past the cap. `whisper-vocab.py status` prints the live number,
     # which is why no token count is written here to go stale.
-    hotwords: "Claude Code, glab snippet, snippet, agent, mirror, spec, push, K8s, MCP, ticket, hover, computer science, 私鑰, 公鑰, hotwords, repo, Schema Registry, Avro, parsing, stack trace, error message, error log, error, token, Docker image, Docker Compose, JSON, YAML file, YAML, Claude, CLAUDE.md, session, tmux session, session id, Ubuntu, Debian, Arch Linux, Fedora, Alpine, Rocky Linux, openSUSE, glab, GitLab, merge request, pipeline, Kafka, consumer group, Docker, systemd, pacman, Harbor, MongoDB, Jira, worktree, rebase, commit"
+    hotwords:
+      - Claude Code
+      - glab snippet
+      - snippet
+      - agent
+      - mirror
+      - spec
+      - push
+      - K8s
+      - MCP
+      - ticket
+      - hover
+      - computer science
+      - 私鑰
+      - 公鑰
+      - hotwords
+      - repo
+      - Schema Registry
+      - Avro
+      - parsing
+      - stack trace
+      - error message
+      - error log
+      - error
+      - token
+      - Docker image
+      - Docker Compose
+      - JSON
+      - YAML file
+      - YAML
+      - Claude
+      - CLAUDE.md
+      - session
+      - tmux session
+      - session id
+      - Ubuntu
+      - Debian
+      - Arch Linux
+      - Fedora
+      - Alpine
+      - Rocky Linux
+      - openSUSE
+      - glab
+      - GitLab
+      - merge request
+      - pipeline
+      - Kafka
+      - consumer group
+      - Docker
+      - systemd
+      - pacman
+      - Harbor
+      - MongoDB
+      - Jira
+      - worktree
+      - rebase
+      - commit
 
   api:
     model: whisper-1
@@ -105,8 +161,10 @@ model_options:
 recording_options:
   # The HX foot pedal's middle key (413d:553a, programmed via iblislin/footpedal-hx).
   # X11 delivers it as XF86Tools; key_listener maps that vk to F13 (2026-10-08).
-  # Commas separate alternatives, so the keyboard chord still works too.
-  activation_key: f13, ctrl+shift+space
+  # One list item per alternative, so the keyboard chord still works too.
+  activation_key:
+    - f13
+    - ctrl+shift+space
   # Pinned rather than left on 'auto'. Auto-selection tries EvdevBackend first and
   # accepts it whenever `import evdev` succeeds -- which it always does now, since
   # pynput 1.8 declares evdev as a hard dependency on Linux. That backend is wrong
@@ -184,7 +242,39 @@ post_processing:
   # Kept plain on purpose: Darker (lowercase "darker" is a real word), Gira, Hardword,
   # confiancize, KBS (loose would also rewrite the unit "KBs"), the single-variant snippet
   # forms, and all CJK rules.
-  replacements: "Darker=>Docker, 收按=>提案, 錶單=>表單, 公藥=>公鑰, 私藥=>私鑰, Hardword=>hotwords, confiancize=>computer science, ~tiki=>ticket, Gira=>Jira, ~ncp=>MCP, ~mcb=>MCP, ~kbis=>K8s, KBS=>K8s, ~repple=>repo, ~ripple=>repo, ~spac=>spec, ~miro=>mirror, ~adrian=>agent, ~adrain=>agent,glabsnippet=>glab snippet, SNIPP=>snippet, snippee=>snippet, ~snippin=>snippet,Snipeed=>snippet, snipy=>snippet, Snipi=>snippet, snipeee=>snippet, SNIP4E=>snippet, ~glab=>glab, ~glap=>glab, ~cloud code=>Claude Code, ~clode=>Claude"
+  replacements:
+    - Darker=>Docker
+    - 收按=>提案
+    - 錶單=>表單
+    - 公藥=>公鑰
+    - 私藥=>私鑰
+    - Hardword=>hotwords
+    - confiancize=>computer science
+    - ~tiki=>ticket
+    - Gira=>Jira
+    - ~ncp=>MCP
+    - ~mcb=>MCP
+    - ~kbis=>K8s
+    - KBS=>K8s
+    - ~repple=>repo
+    - ~ripple=>repo
+    - ~spac=>spec
+    - ~miro=>mirror
+    - ~adrian=>agent
+    - ~adrain=>agent
+    - glabsnippet=>glab snippet
+    - SNIPP=>snippet
+    - snippee=>snippet
+    - ~snippin=>snippet
+    - Snipeed=>snippet
+    - snipy=>snippet
+    - Snipi=>snippet
+    - snipeee=>snippet
+    - SNIP4E=>snippet
+    - ~glab=>glab
+    - ~glap=>glab
+    - ~cloud code=>Claude Code
+    - ~clode=>Claude
   # breeze-turbo-r3 repeats punctuation ("，，", "：：一直聽錯：：") and writes "！" at
   # 1.6-3.6x the reference rate (measured 2026-10-01). Both are fixed after decoding,
   # deterministically: a run of marks collapses to one (ellipses untouched), and "！"
@@ -223,7 +313,13 @@ post_processing:
   # only casualty — and missed 文件 / 參數 / 函數 entirely, because a term list
   # only tests the words someone thought to list. The dictation log is the better
   # corpus for finding the next one.
-  opencc_keep: "文件, 參數, 函數, 權限, 類型, 設備"
+  opencc_keep:
+    - 文件
+    - 參數
+    - 函數
+    - 權限
+    - 類型
+    - 設備
 misc:
   print_to_terminal: true
   # The small floating label (REC / Transcribing / Error) instead of the old status window:

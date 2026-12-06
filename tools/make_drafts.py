@@ -49,10 +49,24 @@ def exclamation_to_period(text):
     return text.replace('！', '。').replace('!', '.')
 
 
+def list_items(value):
+    """The items of a list setting: a list (config schema 4) as it is, a legacy
+    comma-separated string split on its commas, None as empty. Standalone: this script runs in
+    a container that has no src/ on its path."""
+    if isinstance(value, str):
+        return [part.strip() for part in value.split(',') if part.strip()]
+    return [item.strip() for item in value or [] if isinstance(item, str) and item.strip()]
+
+
+def hotwords_text(value):
+    """The hotwords as the one string faster-whisper takes (None when there are none)."""
+    return ', '.join(list_items(value)) or None
+
+
 def apply_replacements(text, spec):
     if not spec:
         return text
-    for pair in spec.split(','):
+    for pair in list_items(spec):
         if '=>' not in pair:
             continue
         wrong, right = (part.strip() for part in pair.split('=>', 1))
@@ -77,7 +91,7 @@ def convert_keeping(text, opencc_config, keep_spec):
     """Same shielding trick as src/transcription.py:convert_keeping, using the
     PyPI opencc package directly (the container has no `opencc` CLI binary,
     same fallback path the real app takes on Windows)."""
-    words = [w.strip() for w in (keep_spec or '').split(',') if w.strip()]
+    words = list_items(keep_spec)
     variants = {}
     for i, word in enumerate(words):
         for form in {word, _opencc_t2s(word)}:
@@ -131,7 +145,7 @@ def main():
 
     with open(args.config, encoding='utf-8-sig') as f:
         cfg = yaml.safe_load(f)
-    hotwords = cfg.get('model_options', {}).get('common', {}).get('hotwords')
+    hotwords = hotwords_text(cfg.get('model_options', {}).get('common', {}).get('hotwords'))
     post_processing = cfg.get('post_processing', {})
 
     wavs = sorted(f for f in os.listdir(args.audio_dir) if f.endswith('.wav'))

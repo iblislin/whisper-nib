@@ -183,7 +183,7 @@ class C1C2C5ChipEditors(unittest.TestCase):
             self.assertIsInstance(editor, ChipEditor, path)
             self.assertEqual(editor.columns, 3, path)
             self.assertFalse(editor.keycap, path)
-        self.assertEqual(w.settings['model_options.common.hotwords'].value(), 'Kafka, GitLab')
+        self.assertEqual(w.settings['model_options.common.hotwords'].value(), ['Kafka', 'GitLab'])
         self.assertIsInstance(w.settings['post_processing.replacements'].widget, ListEditor)
 
     def test_activation_keys_are_keycap_chips_added_by_recording(self):
@@ -195,7 +195,7 @@ class C1C2C5ChipEditors(unittest.TestCase):
         self.assertIsNone(hotkeys.editor.add_button)          # the 「錄製」 button adds
         self.assertIs(hotkeys.capture.parentWidget(), hotkeys.editor)
         self.assertEqual(w.settings['recording_options.activation_key'].value(),
-                         'f13, ctrl+shift+space')
+                         ['f13', 'ctrl+shift+space'])
 
 
 class C3KeycapsPerKey(unittest.TestCase):
