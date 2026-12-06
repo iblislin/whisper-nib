@@ -8,8 +8,8 @@ Counted per element KIND (containers are not counted); the platform elements del
 
 | | harness | styled | plain | total |
 |---|---|---|---|---|
-| start of rc.5 | 13 | 24 | 6 | 43 |
-| after rc.5 | 13 | 26 | 4 | 43 |
+| start of rc.5 | 13 | 24 | 7 | 44 |
+| after rc.5 | 13 | 27 | 4 | 44 |
 
 The walk covered **22** scenes. Widgets of a `plain` element in them: none. (Widget counts are not in this document: they follow the machine, e.g. how many rows the diagnostics table has; `tools/semantic_gap.py --walk` prints them.)
 
@@ -27,7 +27,7 @@ States still **missing** where Fomantic defines them and the application can rea
 
 | Element | Fomantic component: variation | Status | Harness row | hover | active | focus | disabled | loading | In the walk | Fixed in rc.5 |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Button (grey, primary, basic) | elements/button: ui button, ui primary button, ui basic button | harness | button | yes | yes | yes | yes | yes | seen in 17 scenes | loading: `set_loading` (button.css `.ui.loading.button`) |
+| Button (grey, primary, basic) | elements/button: ui button, ui primary button, ui basic button | harness | button | yes | yes | yes | yes | yes | seen in 18 scenes | loading: `set_loading` (button.css `.ui.loading.button`) |
 | Icon button | elements/button: ui icon button | styled |  | yes | yes | yes | yes | n/a | seen in 3 scenes |  |
 | Button group (choose a state) | elements/button: ui buttons (the selected member primary) | styled |  | yes | yes | yes | yes | n/a | seen in 5 scenes |  |
 | Button group (actions) | elements/button: ui buttons (grey + primary) | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
@@ -54,6 +54,7 @@ States still **missing** where Fomantic defines them and the application can rea
 | Message | collections/message: ui info / warning / positive message | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 7 scenes |  |
 | Modal | modules/modal: ui tiny modal | harness | modal | n/a | n/a | n/a | n/a | n/a | seen in 4 scenes |  |
 | Modal dimmer | modules/dimmer: ui page dimmer | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene | was plain; the element did not exist: a modal was a bare window over the app |
+| Text loader | elements/loader: ui text loader (in a ui active inverted dimmer) | styled |  | n/a | n/a | n/a | n/a | n/a | not a widget in the tree | was plain; the element did not exist: a reload showed only a message on the 狀態 page |
 | Progress | modules/progress: ui primary progress | harness | progress | n/a | n/a | n/a | n/a | n/a | seen in 3 scenes |  |
 | Tooltip | modules/popup: ui popup | harness | popup | n/a | n/a | n/a | n/a | n/a | not a widget in the tree |  |
 | Dividing header | elements/header: ui dividing header | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 2 scenes |  |
@@ -87,6 +88,7 @@ Notes per element:
 - **Message**: collections/message is pending in the harness
 - **Modal**: the actions are Buttons
 - **Modal dimmer**: semantic_qt/dimmer.py: rgba(0,0,0,.85), faded in over 0.5 s linear behind a modal that has a visible parent window (dimmer.css; `dimmer` is pending in the harness)
+- **Text loader**: semantic_qt/loader.py: the 0.6 s linear ring and its text, centred in an inverted dimmer (Dimmer(inverted=True), rgba(255,255,255,.85)) over the main window's content area while the engine reloads (rc.5 item 23); it exists only while the reload runs, so the walk does not see it
 - **Progress**: active (sheen), success and error are the set_* methods
 - **Tooltip**: QToolTip, created on demand (no widget in the tree); popup_text wraps it
 - **Dividing header**: elements/header is pending in the harness
@@ -114,7 +116,7 @@ Notes per element:
 
 Each window, page, modal, popup and open drop-down list is built offscreen at its minimum size in zh-TW with synthetic data (`tools/semantic_gap.py`). The main window's pages are all in its widget tree at once, so each widget is attributed to the page that holds it. Each line lists the element kinds found in that scene.
 
-- **main window / 狀態**: Message, Scroll bar, Status dot, Table
+- **main window / 狀態**: Button (grey, primary, basic), Message, Scroll bar, Status dot, Table
 - **main window / 修正**: Button (grey, primary, basic), History list, Keycap, Plain text, Plain text box, Scroll bar, Shortcut key table, Waveform seek bar
 - **main window / 模型**: Action input (path display), Button (grey, primary, basic), Button group (choose a state), Dropdown, Error prompt, Field (label above its control), Field help line, Icon button, Message, Number input, Plain text, Scroll bar, Text input, Textarea, Toggle
 - **main window / 錄音**: Button (grey, primary, basic), Button group (choose a state), Chip, Chip delete icon, Dropdown, Error prompt, Field (label above its control), Field help line, Keycap, Plain text, Restart badge, Right labeled number input, Scroll bar, Toggle
@@ -143,15 +145,15 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 
 | Qt class | Calls | Becomes (element) | Where |
 |---|---|---|---|
-| `QLabel` | 11 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:178, evalset/ui.py:181, evalset/ui.py:193, evalset/ui.py:542 and 7 more |
+| `QLabel` | 13 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:178, evalset/ui.py:181, evalset/ui.py:193, evalset/ui.py:542 and 9 more |
 | `QLineEdit` | 2 | Text input | ui/settings_widgets.py:339, ui/settings_window.py:343 |
 | `QListWidget` | 1 | History list | ui/correction_panel.py:606 |
 | `QMenu` | 1 | Tray menu | tray.py:80 |
 | `QPlainTextEdit` | 1 | Plain text box | ui/correction_panel.py:631 |
-| `QPushButton` | 17 | Button (grey, primary, basic) | evalset/ui.py:226, ui/app_window.py:103, ui/app_window.py:107, ui/app_window.py:121 and 13 more |
-| `QScrollArea` | 2 | (a layout widget, no look of its own) | ui/app_window.py:68, ui/settings_window.py:608 |
+| `QPushButton` | 19 | Button (grey, primary, basic) | evalset/ui.py:226, ui/app_window.py:109, ui/app_window.py:113, ui/app_window.py:127 and 15 more |
+| `QScrollArea` | 2 | (a layout widget, no look of its own) | ui/app_window.py:74, ui/settings_window.py:608 |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
-| `QWidget` | 6 | (a layout widget, no look of its own) | ui/app_window.py:262, ui/app_window.py:284, ui/correction_panel.py:390, ui/correction_popup.py:276 and 2 more |
+| `QWidget` | 7 | (a layout widget, no look of its own) | ui/app_window.py:268, ui/app_window.py:290, ui/correction_panel.py:390, ui/correction_popup.py:276 and 3 more |
 
 ## Deferred: needs a change outside the rc.5 item 2 fence
 

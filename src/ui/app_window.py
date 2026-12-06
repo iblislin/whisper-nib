@@ -13,7 +13,9 @@ The one WhisperWriter window (rc.4 wave E): the settings window with
 main.py owns the behaviour behind it (the updater, the log folder,
 runtime facts) and hands it in with the set_* methods; the window only shows it.
 """
-from PySide6.QtCore import Qt, QUrl, Signal
+import time
+
+from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
@@ -23,7 +25,7 @@ from PySide6.QtWidgets import (
 import app_info
 import diagnostics
 from i18n import QT_TRANSLATE_NOOP, translate
-from semantic_qt import Message, Table
+from semantic_qt import Dimmer, Loader, Message, Table
 from semantic_qt.stylesheet import ROLE
 from ui import theme
 from ui.settings_window import SettingsWindow, tab_icon
@@ -40,6 +42,10 @@ VALUE_HEADER = QT_TRANSLATE_NOOP('app_window', 'Value')
 SOURCE_HEADER = QT_TRANSLATE_NOOP('app_window', 'Source')
 SETTINGS_HEADER = QT_TRANSLATE_NOOP('app_window', 'Settings')
 CORRECTION_TAB = QT_TRANSLATE_NOOP('app_window', 'Correction')
+# rc.5 item 23: the overlay over the content area while the engine reloads
+RELOADING_TEXT = QT_TRANSLATE_NOOP('app_window', 'Reloading the engine…')
+RELOAD_ELAPSED = QT_TRANSLATE_NOOP('app_window', '{seconds} s elapsed')
+RELOAD_LAST = QT_TRANSLATE_NOOP('app_window', 'Last time about {seconds} s')
 NO_UPDATER = QT_TRANSLATE_NOOP(
     'app_window', 'This version has no updater (running from source, or not the Windows installer)')
 
@@ -348,6 +354,73 @@ class CorrectionPage(QWidget):
         self.panel.state.reload()       # whatever was dictated since the page was last shown
 
 
+# -- the engine-reload overlay (rc.5 item 23) --------------------------------------------------
+
+class ReloadOverlay(QObject):
+    """A Fomantic `ui active inverted dimmer` with a `ui text loader` over the window's content
+    area while the engine reloads: 「正在重新載入引擎…」, the seconds so far and, when this model's
+    previous load time is known, 「上次約 N 秒」. No percentage: neither whisper-server nor
+    faster-whisper reports load progress.
+
+    The tab column stays usable (the dimmer covers the pages only); the pages are disabled so a
+    key cannot edit what the dimmer hides, and the bottom action bar is disabled until it is
+    over. The widgets exist only while it is up, and also when the window is in the tray: a
+    window opened mid-reload shows it. `clock` is injectable for tests."""
+    TICK_MS = 500       # the text counts whole seconds; twice a second keeps it from lagging
+
+    def __init__(self, window, clock=time.monotonic):
+        super().__init__(window)
+        self.window = window
+        self.clock = clock
+        self.dimmer = None
+        self.loader = None
+        self.started = None
+        self.last_seconds = None
+        self.timer = QTimer(self)
+        self.timer.setInterval(self.TICK_MS)
+        self.timer.timeout.connect(self.tick)
+
+    def is_active(self):
+        return self.dimmer is not None
+
+    def elapsed(self):
+        return 0 if self.started is None else max(0, int(self.clock() - self.started))
+
+    def text(self):
+        lines = [tr(RELOADING_TEXT), tr(RELOAD_ELAPSED).format(seconds=self.elapsed())]
+        if self.last_seconds is not None:
+            lines.append(tr(RELOAD_LAST).format(seconds=max(1, round(self.last_seconds))))
+        return '\n'.join(lines)
+
+    def tick(self):
+        if self.loader is not None:
+            self.loader.set_text(self.text())
+
+    def start(self, last_seconds=None):
+        self.last_seconds = last_seconds
+        if self.is_active():
+            self.tick()
+            return
+        self.started = self.clock()
+        area = self.window.content_area()
+        self.loader = Loader(self.text(), inverted=True)
+        self.dimmer = Dimmer(area, inverted=True)
+        self.dimmer.set_content(self.loader)
+        self.dimmer.fade_in()
+        self.window.set_content_enabled(False)
+        self.window.lock_action_bar()
+        self.timer.start()
+
+    def stop(self):
+        if not self.is_active():
+            return
+        self.timer.stop()
+        dimmer, self.dimmer, self.loader, self.started = self.dimmer, None, None, None
+        dimmer.remove()
+        self.window.set_content_enabled(True)
+        self.window.unlock_action_bar()
+
+
 # -- the window --------------------------------------------------------------------------------
 
 class AppWindow(SettingsWindow):
@@ -393,6 +466,7 @@ class AppWindow(SettingsWindow):
             tab_icon('stethoscope', base))
         self.tabs.currentChanged.connect(self._tab_changed)
         self.tabs.setCurrentIndex(self.status_index)
+        self.reload_overlay = ReloadOverlay(self)
         # again, now that the column and the extra tab titles need room too
         self.fit_to_screen()
 
@@ -410,9 +484,38 @@ class AppWindow(SettingsWindow):
         """The ResourceSampler (ui.status_page) that measures memory off the GUI thread."""
         self.status_page.set_sampler(sampler)
 
-    def set_reloading(self, reloading):
-        """「正在重新載入引擎…」 on the 「狀態」 page while the engine is rebuilt."""
+    def set_reloading(self, reloading, last_seconds=None):
+        """While the engine is rebuilt: 「正在重新載入引擎…」 on the 「狀態」 page, and the overlay over
+        the content area (rc.5 item 23) -- with 「上次約 N 秒」 when `last_seconds`, how long this
+        model took to load last time, is known."""
         self.status_page.set_reloading(reloading)
+        if reloading:
+            self.reload_overlay.start(last_seconds)
+        else:
+            self.reload_overlay.stop()
+
+    def content_area(self):
+        """The widget the tab column's pages sit in: what the reload overlay covers."""
+        return self.tabs.currentWidget().parentWidget()
+
+    def set_content_enabled(self, enabled):
+        """Enable or disable every page (the tab column itself is untouched)."""
+        for index in range(self.tabs.count()):
+            self.tabs.widget(index).setEnabled(enabled)
+
+    def lock_action_bar(self):
+        for button in (self.reset_button, self.apply_button, self.ok_button):
+            button.setEnabled(False)
+
+    def unlock_action_bar(self):
+        self.reset_button.setEnabled(True)
+        self.refresh_validation()       # Apply and OK as the form's state says
+
+    def refresh_validation(self, *args):
+        super().refresh_validation(*args)
+        overlay = getattr(self, 'reload_overlay', None)
+        if overlay is not None and overlay.is_active():
+            self.lock_action_bar()      # nothing wakes the bar while the engine reloads
 
     def set_update_controller(self, controller, reason=''):
         """The update_ui.UpdateController the Updates tab reads and drives; None (with the

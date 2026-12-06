@@ -236,6 +236,7 @@ MODAL_ACTION_GAP_EM = 0.75               # .ui.modal .actions > .button { margin
 # -- dimmer.css: .ui.dimmer (the page dimmer behind a modal, Fomantic 2.9.4) --------------------
 DIMMER_BACKGROUND = 'rgba(0, 0, 0, 0.85)'
 DIMMER_FADE_MS = 500                     # animation-duration .5s; transition: all .5s linear
+DIMMER_INVERTED_BACKGROUND = 'rgba(255, 255, 255, 0.85)'    # .ui.inverted.dimmer
 
 # -- button.css .ui.loading.button + loader.css (Fomantic 2.9.4) ---------------------------------
 LOADER_SIZE_EM = 1.28571429              # ::before / ::after width and height
@@ -245,6 +246,15 @@ LOADER_TRACK = 'rgba(0, 0, 0, 0.15)'     # ::before ring
 LOADER_TRACK_BASIC = 'rgba(0, 0, 0, 0.1)'    # .ui.basic.loading.button::before
 LOADER_ARC = '#FFFFFF'                   # ::after, color: #fff
 LOADER_ARC_BASIC = '#767676'             # .ui.basic.loading.button::after
+
+# -- loader.css: .ui.text.loader inside a dimmer (rc.5 item 23, Fomantic 2.9.4) -----------------
+LOADER_SPINNER_EM = 2.28571429           # .ui.loader::before / ::after width and height (rem)
+LOADER_TEXT_GAP_EM = 0.78571429          # .ui.text.loader padding-top 3.07142857rem minus the ring
+LOADER_RING_ARC = '#767676'              # .ui.loader::after border-color
+LOADER_RING_TRACK = 'rgba(0, 0, 0, 0.1)'                    # .ui.inverted.dimmer > .ui.loader::before
+LOADER_RING_TRACK_ON_DARK = 'rgba(255, 255, 255, 0.15)'     # .ui.dimmer > .ui.loader::before
+LOADER_TEXT = 'rgba(0, 0, 0, 0.87)'                         # .ui.inverted.dimmer > .ui.loader
+LOADER_TEXT_ON_DARK = 'rgba(255, 255, 255, 0.9)'            # .ui.dimmer > .ui.loader
 
 
 # -- site.variables: the named colours (@red, @orange, @green, @grey, @blue), as used by

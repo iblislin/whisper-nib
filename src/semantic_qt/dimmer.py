@@ -9,22 +9,28 @@ has nothing to dim.
 The dimmer is a child widget of the parent's top-level window, kept the size of the window and
 above its other children; it swallows the mouse like the CSS element does (`user-select: none`,
 and the modal is the only thing to click).
+
+`Dimmer(area, inverted=True)` is `ui inverted dimmer` (rgba(255,255,255,.85)) and works on any
+widget, not only a window: rc.5 item 23 covers the main window's content area with one while the
+engine reloads. `set_content(widget)` centres a widget (a `Loader`) in it, as the dimmer's flex
+column does.
 """
 from PySide6.QtCore import QEasingCurve, QEvent, QObject, Qt, QVariantAnimation
 from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from . import tokens
 from .form import qcolor
 
 
 class Dimmer(QWidget):
-    def __init__(self, window):
+    def __init__(self, window, inverted=False):
         super().__init__(window)
         self.setAttribute(Qt.WA_NoSystemBackground, True)
         self.setObjectName('semantic_dimmer')
+        self.inverted = bool(inverted)
         self._alpha = 0.0
-        self._target = qcolor(tokens.DIMMER_BACKGROUND).alphaF()
+        self._target = qcolor(self.background()).alphaF()
         self.animation = QVariantAnimation(self)
         self.animation.setStartValue(0.0)
         self.animation.setEndValue(self._target)
@@ -34,6 +40,18 @@ class Dimmer(QWidget):
         self._follow = _Follow(self)
         window.installEventFilter(self._follow)
         self.cover()
+
+    def background(self):
+        return tokens.DIMMER_INVERTED_BACKGROUND if self.inverted else tokens.DIMMER_BACKGROUND
+
+    def set_content(self, widget):
+        """Centre `widget` in the dimmer (`.ui.dimmer { display: flex; align-items: center;
+        justify-content: center }`)."""
+        layout = self.layout()
+        if layout is None:
+            layout = QVBoxLayout(self)
+            layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(widget, 0, Qt.AlignCenter)
 
     def cover(self):
         self.setGeometry(self.parentWidget().rect())
@@ -68,7 +86,7 @@ class Dimmer(QWidget):
         event.accept()
 
     def paintEvent(self, _event):
-        color = QColor(qcolor(tokens.DIMMER_BACKGROUND))
+        color = QColor(qcolor(self.background()))
         color.setAlphaF(self._alpha)
         painter = QPainter(self)
         painter.fillRect(self.rect(), color)
