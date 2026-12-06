@@ -175,8 +175,9 @@ def stage(app, whispercpp, models_src, variant, out, notices=None):
                                                 (NOT in the app-only package, variant 'app')
         models\\ggml-silero-v6.2.0.bin
         models\\variant.txt                     'q8_0', 'f16' or 'app'
-        licenses\\                              GPL and Apache texts of this app,
-                                                whisper.cpp's MIT, THIRD_PARTY_NOTICES.txt
+        licenses\\                              Apache text and NOTICE of this app, the GPL-3.0 text
+                                                the LGPL texts build on, whisper.cpp's MIT,
+                                                THIRD_PARTY_NOTICES.txt
     """
     if variant != APP_VARIANT and variant not in MODEL_NAME:
         fail(f'unknown variant {variant!r}')
@@ -195,9 +196,11 @@ def stage(app, whispercpp, models_src, variant, out, notices=None):
         f.write(variant + '\n')
     ldir = os.path.join(out, 'licenses')
     os.makedirs(ldir)
+    # the program's own licence (Apache-2.0 since 0.2.0-rc.8) and NOTICE, and the GPL-3.0 text
+    # that the LGPL-3.0 texts of PySide6 and pynput (THIRD_PARTY_NOTICES.txt) build on
     shutil.copyfile(os.path.join(REPO, 'LICENSE'), os.path.join(ldir, 'WhisperWriter-LICENSE.txt'))
-    shutil.copyfile(os.path.join(REPO, 'LICENSE-APACHE'),
-                    os.path.join(ldir, 'WhisperWriter-LICENSE-APACHE.txt'))
+    shutil.copyfile(os.path.join(REPO, 'NOTICE'), os.path.join(ldir, 'WhisperWriter-NOTICE.txt'))
+    shutil.copyfile(os.path.join(HERE, 'licenses', 'GPL-3.0.txt'), os.path.join(ldir, 'GPL-3.0.txt'))
     if notices:
         shutil.copyfile(notices, os.path.join(ldir, 'THIRD_PARTY_NOTICES.txt'))
     wlic = os.path.join(whispercpp, 'LICENSE')

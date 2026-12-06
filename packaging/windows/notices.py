@@ -1,8 +1,8 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-THIRD_PARTY_NOTICES.txt for the Windows MSI (rc.4 wave E; GPL-3.0 §5(d) "Appropriate Legal
-Notices", shown from the app's 「關於」 section).
+THIRD_PARTY_NOTICES.txt for the Windows MSI (rc.4 wave E; the third-party licence notices,
+shown from the app's 「關於」 section).
 
 Two parts:
 
@@ -34,7 +34,7 @@ RULE = '=' * 78
 
 # Packages whose wheel carries no licence text, and the licence they are taken under. PySide6
 # and shiboken6 are offered under LGPL-3.0 OR GPL-2.0 OR GPL-3.0; WhisperWriter takes them
-# under LGPL-3.0 (docs/provenance.md), which builds on GPL-3.0 (the program's own LICENSE).
+# under LGPL-3.0 (docs/provenance.md), which builds on GPL-3.0 (licenses/GPL-3.0.txt ships with it).
 FALLBACKS = {
     'pyside6-essentials': ('LGPL-3.0-only (chosen of LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only)',
                            os.path.join(LICENCES_DIR, 'LGPL-3.0.txt')),
@@ -202,10 +202,10 @@ def hand_problems(entries):
 def render(entries, hand):
     out = ['WhisperWriter zh-TW: third-party notices',
            '',
-           'WhisperWriter zh-TW is GPL-3.0 as a whole (LICENSE); files written for this fork are',
-           'also available under Apache-2.0 (LICENSE-APACHE). It is modified from Sav Bell\'s',
-           'WhisperWriter (savbell/whisper-writer, GPL-3.0). The components below keep their',
-           'own licences; each section names the licence and quotes its full text.',
+           'WhisperWriter zh-TW is Apache-2.0 (WhisperWriter-LICENSE.txt, with WhisperWriter-NOTICE.txt)',
+           'from version 0.2.0-rc.8; earlier releases are GPL-3.0. The components below keep their',
+           'own licences; each section names the licence and quotes its full text. The LGPL-3.0',
+           'texts build on the GNU GPL version 3, whose text is GPL-3.0.txt in the same folder.',
            '']
     out.append(RULE)
     out.append('Python packages (hash-locked packaging/windows/requirements.txt)')

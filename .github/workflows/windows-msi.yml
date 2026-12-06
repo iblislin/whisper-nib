@@ -166,7 +166,7 @@ jobs:
           "build=$build" >> $env:GITHUB_OUTPUT
           Write-Host "version $env:VERSION: f16 MSI $build"
 
-      # GPL-3.0 §5(d) notices for the 「關於」 section: every locked package with its licence and
+      # Third-party notices for the 「關於」 section: every locked package with its licence and
       # full text from its own metadata, plus whisper.cpp, icons, theme values, models. Fails
       # when a locked package has no licence text (packaging/windows/notices.py). Staged into
       # <install>\licenses\ with both licences of the app itself.
