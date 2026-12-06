@@ -1437,6 +1437,14 @@ The third-party components shipped with the program and the full texts of their 
         <source>{explanation}. See why, or make it available, in Settings → Correction popup.</source>
         <translation>{explanation}。可在「設定 → 修正視窗」查看原因或讓它可以使用。</translation>
     </message>
+    <message>
+        <source>WhisperWriter is already running but not responding</source>
+        <translation>WhisperWriter 已在執行但沒有回應</translation>
+    </message>
+    <message>
+        <source>It may still be starting (loading the model): wait a moment and try again. If it stays like this, end WhisperWriter in Task Manager (on Linux with kill), then start it again.</source>
+        <translation>它可能還在啟動（正在載入模型），請稍候再試一次。如果一直如此，請在工作管理員（Linux 上用 kill）結束 WhisperWriter，再重新開啟。</translation>
+    </message>
 </context>
 <context>
     <name>models</name>

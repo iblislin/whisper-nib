@@ -30,6 +30,7 @@ import socket
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -47,6 +48,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 import main  # noqa: E402
 import i18n  # noqa: E402
+import single_instance  # noqa: E402
 from semantic_qt import tokens  # noqa: E402
 from utils import ConfigManager  # noqa: E402
 
@@ -174,7 +176,8 @@ class ModuleSurfaceSpec(Base):
                      'RecIndicator', 'CorrectionPopup', 'create_local_model', 'Chime', 'Tray',
                      'ResourceSampler', 'OrderedWorker', 'paste_correction', 'ipc_name',
                      'app_paths', 'i18n', 'models', 'load_times', 'theme', 'translate',
-                     'QT_TRANSLATE_NOOP', 'threading', 'sys', 'os', 're'):
+                     'QT_TRANSLATE_NOOP', 'threading', 'sys', 'os', 're',
+                     'single_instance', 'Modal', 'report_not_responding'):
             self.assertTrue(hasattr(main, name), name)
 
     def test_tray_names_stay_importable_from_main(self):
@@ -282,6 +285,8 @@ class ImportTimeSpec(Base):
 # --------------------------------------------------------------------------------------------
 
 class ConstructionSpec(Base):
+    existing_app = None     # what QApplication.instance() returns
+
     def launch(self, config_exists=True, seeded=False, language='zh_TW'):
         calls = self.calls = []
         self.fake_app = fake_app = mock.MagicMock(name='app')
@@ -299,6 +304,7 @@ class ConstructionSpec(Base):
         def qapp(argv):
             calls.append(('QApplication', argv))
             return fake_app
+        qapp.instance = lambda: self.existing_app
 
         def get_value(*keys):
             calls.append(('get_config_value',) + keys)
@@ -358,6 +364,19 @@ class ConstructionSpec(Base):
         self.launch()
         self.assertIn(('QApplication', sys.argv), self.calls)
         self.assertIs(self.app_obj.app, self.fake_app)
+
+    def test_an_application_object_the_single_instance_guard_made_is_reused(self):
+        # claim() creates one when it had to wait for the lock (restart hand-over); Qt allows
+        # only one per process.
+        self.existing_app = mock.MagicMock(name='existing app')
+        self.existing_app.setQuitOnLastWindowClosed.side_effect = \
+            lambda v: self.calls.append(('quit_policy', v))
+        self.launch()
+        self.assertNotIn(('QApplication', sys.argv), self.calls)
+        self.assertIs(self.app_obj.app, self.existing_app)
+
+    def test_not_a_guest_unless_told(self):
+        self.assertFalse(self.launch().guest)
 
     def test_theme_policy_and_icon(self):
         self.launch()
@@ -1532,6 +1551,9 @@ class FakeSock:
     def abort(self):
         self.calls.append('abort')
 
+    def write(self, data):
+        self.calls.append(('write', bytes(data)))
+
     def disconnectFromServer(self):
         self.calls.append('disconnectFromServer')
 
@@ -1559,13 +1581,25 @@ class IpcRequestSpec(Base):
         opened.assert_not_called()
         self.assertEqual(sock.calls, ['disconnectFromServer'])
 
+    def test_show_brings_the_window_up_and_answers_ok_before_disconnecting(self):
+        # 0.2.1 single instance: a second launch asks the primary to come to the front and
+        # takes the `ok` as proof the primary is alive (docs/single-instance-design.md §6.1).
+        host = self.host(correction_popup=mock.Mock())
+        shown, opened = self.stub(host, 'show_window', 'open_correction_popup')
+        sock = FakeSock(line=b'show\n')
+        host.on_ipc_ready(sock)
+        shown.assert_called_once_with()
+        opened.assert_not_called()
+        host.correction_popup.toggle.assert_not_called()
+        self.assertEqual(sock.calls, [('write', b'ok\n'), 'disconnectFromServer'])
+
     def test_surrounding_whitespace_and_crlf_are_ignored(self):
         for raw in (b'  open \r\n', b'open\r\n', b'\topen\n'):
             host, opened, sock = self.handle(raw)
             opened.assert_called_once_with()
 
     def test_anything_else_is_ignored_but_the_client_is_still_disconnected(self):
-        for raw in (b'close\n', b'OPEN\n', b'\n', b'open now\n', b'\xff\xfe\n'):
+        for raw in (b'close\n', b'OPEN\n', b'\n', b'open now\n', b'\xff\xfe\n', b'SHOW\n'):
             host, opened, sock = self.handle(raw)
             opened.assert_not_called()
             host.correction_popup.toggle.assert_not_called()
@@ -1679,6 +1713,8 @@ class IpcServerSpec(Base):
         return Server
 
     def test_stale_name_removed_then_user_only_server_listens(self):
+        # Only the holder of the single-instance lock gets here (0.2.1; rc.8 pinned the
+        # opposite as a [QUIRK]), so a socket file it finds is stale by construction.
         host = self.host()
         with mock.patch.object(main, 'ipc_name', return_value='the-name'), \
                 mock.patch.object(main, 'QLocalServer', self.make_server_class()):
@@ -1688,6 +1724,48 @@ class IpcServerSpec(Base):
                                     ('listen', 'the-name')])
         self.server.newConnection.connect.assert_called_once_with(host.on_ipc_connection)
         self.assertIs(host.ipc_server, self.server)
+
+    def test_a_guest_neither_removes_nor_takes_the_socket(self):
+        # --replay runs next to the real app without the lock: it must not unlink the primary's
+        # socket (the rc.8 quirk) nor answer its requests.
+        host = self.host(guest=True)
+        with mock.patch.object(main, 'ipc_name', return_value='the-name'), \
+                mock.patch.object(main, 'QLocalServer', self.make_server_class()):
+            host.start_ipc_server()
+        self.assertEqual(self.log, [])
+        self.assertIsNone(host.ipc_server)
+        self.assertIn('the-name', self.out.getvalue())
+
+    def test_a_host_is_not_a_guest_by_default(self):
+        self.assertFalse(self.host().guest)
+
+    def test_end_to_end_a_second_launch_wakes_this_primary(self):
+        name = f'wwspec-wake-{os.getpid()}'
+        host = self.host(correction_popup=mock.Mock())
+        shown = self.stub(host, 'show_window')
+        with mock.patch.dict(os.environ, {'WHISPERWRITER_IPC_NAME': name}):
+            host.start_ipc_server()
+        answered = []
+
+        def second_launch():
+            # The second launch's real client, on a thread so this event loop can answer it.
+            waker = single_instance.Waker(name, ensure_app=lambda: APP)
+            try:
+                answered.append(any(waker.step() for _ in range(15)))
+            finally:
+                waker.close()
+
+        worker = threading.Thread(target=second_launch)
+        try:
+            worker.start()
+            deadline = time.monotonic() + 5
+            while worker.is_alive() and time.monotonic() < deadline:
+                QTest.qWait(20)
+            worker.join(1)
+        finally:
+            host.ipc_server.close()
+        self.assertEqual(answered, [True])
+        shown.assert_called_once_with()
 
     def test_a_failed_listen_is_reported_on_the_console_and_does_not_raise(self):
         host = self.host()
@@ -1888,6 +1966,15 @@ class CleanupSpec(Base):
         host, order, _ = self.make(key_listener=1)
         with self.assertRaises(AttributeError):
             host.cleanup()
+
+    def test_the_single_instance_lock_is_released_last(self):
+        # After everything that holds the socket, the hotkey and whisper-server is gone, so a
+        # restarted or updated process can become the primary at once (0.2.1).
+        host, order, _ = self.make()
+        with mock.patch.object(main.single_instance, 'release',
+                               lambda: order.append('instance_lock')):
+            host.cleanup()
+        self.assertEqual(order[-2:], ['local_model', 'instance_lock'])
 
     def test_an_active_recording_thread_is_not_stopped_by_cleanup(self):
         thread = mock.Mock()
@@ -2342,7 +2429,8 @@ class TranscriptionCompleteSpec(Base):
 # --------------------------------------------------------------------------------------------
 
 class EntryPointSpec(Base):
-    def run_block(self, argv, frozen_paths=None, selftest_code=None, update_code=None):
+    def run_block(self, argv, frozen_paths=None, selftest_code=None, update_code=None,
+                  claim=single_instance.PRIMARY):
         with open(MAIN_PATH, encoding='utf-8') as f:
             tree = ast.parse(f.read())
         guards = [n for n in tree.body if isinstance(n, ast.If)
@@ -2353,11 +2441,14 @@ class EntryPointSpec(Base):
         self.assertEqual(len(guards), 1)
         code = compile(ast.Module(body=guards[0].body, type_ignores=[]), 'main_block', 'exec')
         self.fake_cls = mock.Mock(name='WhisperWriterApp')
-        namespace = dict(vars(main), WhisperWriterApp=self.fake_cls)
+        order = self.order = []
+        namespace = dict(vars(main), WhisperWriterApp=self.fake_cls,
+                         report_not_responding=lambda: order.append('not-responding dialog'))
         import selftest
         import updater
-        order = self.order = []
         patches = [
+            mock.patch.object(single_instance, 'claim',
+                              lambda: order.append('claim') or claim),
             mock.patch.object(sys, 'argv', argv),
             mock.patch.object(main.app_paths, 'prepare_frozen_environment',
                               lambda: order.append('prepare') or frozen_paths),
@@ -2371,20 +2462,49 @@ class EntryPointSpec(Base):
                 stack.enter_context(p)
             exec(code, namespace)
 
-    def test_a_normal_start_builds_the_application_and_runs_it(self):
+    def test_a_normal_start_claims_the_single_instance_lock_then_builds_and_runs_the_app(self):
+        # 0.2.1: rc.8 pinned "no single-instance guard" as a [QUIRK]; a GUI launch now claims
+        # the lock before anything is loaded (docs/single-instance-design.md).
         self.run_block(['main.py'])
-        self.fake_cls.assert_called_once_with(config_seeded=False)
+        self.fake_cls.assert_called_once_with(config_seeded=False, guest=False)
         self.fake_cls.return_value.run.assert_called_once_with()
-        self.assertEqual(self.order, ['prepare'])
+        self.assertEqual(self.order, ['prepare', 'claim'])
+
+    def test_a_running_primary_that_answers_ends_this_launch_with_status_0(self):
+        with self.assertRaises(SystemExit) as caught:
+            self.run_block(['main.py'], claim=single_instance.WOKE)
+        self.assertEqual(caught.exception.code, 0)
+        self.fake_cls.assert_not_called()
+        self.assertEqual(self.order, ['prepare', 'claim'])
+
+    def test_a_primary_that_does_not_answer_is_reported_never_silently(self):
+        with self.assertRaises(SystemExit) as caught:
+            self.run_block(['main.py'], claim=single_instance.NOT_RESPONDING)
+        self.assertEqual(caught.exception.code, single_instance.EXIT_NOT_RESPONDING)
+        self.assertNotEqual(caught.exception.code, 0)
+        self.fake_cls.assert_not_called()
+        self.assertEqual(self.order, ['prepare', 'claim', 'not-responding dialog'])
+
+    def test_replay_runs_as_a_guest_without_the_lock(self):
+        for argv in (['main.py', '--replay', 'a.wav'], ['main.py', '--replay=a.wav'],
+                     ['main.py', '--replay', 'a.wav', '--replay-exit']):
+            self.run_block(argv)
+            self.fake_cls.assert_called_once_with(config_seeded=False, guest=True)
+            self.assertNotIn('claim', self.order)
+
+    def test_debug_trace_alone_is_an_ordinary_guarded_run(self):
+        self.run_block(['main.py', '--debug-trace'])
+        self.assertEqual(self.order, ['prepare', 'claim'])
+        self.fake_cls.assert_called_once_with(config_seeded=False, guest=False)
 
     def test_a_seeded_frozen_config_opens_the_window(self):
         self.run_block(['main.py'], frozen_paths={'seeded': True})
-        self.fake_cls.assert_called_once_with(config_seeded=True)
+        self.fake_cls.assert_called_once_with(config_seeded=True, guest=False)
 
     def test_a_frozen_environment_that_seeded_nothing_does_not(self):
         for paths in ({'seeded': False}, {}, None):
             self.run_block(['main.py'], frozen_paths=paths)
-            self.fake_cls.assert_called_once_with(config_seeded=False)
+            self.fake_cls.assert_called_once_with(config_seeded=False, guest=False)
 
     def test_selftest_runs_headless_with_the_remaining_arguments_and_exits_with_its_code(self):
         with self.assertRaises(SystemExit) as caught:
@@ -2408,6 +2528,27 @@ class EntryPointSpec(Base):
     def test_the_flags_are_found_anywhere_in_the_argument_list(self):
         with self.assertRaises(SystemExit):
             self.run_block(['main.py', 'config.yaml', '--selftest'], selftest_code=0)
+
+
+class NotRespondingReportSpec(Base):
+    def test_a_themed_modal_says_so_and_what_to_do(self):
+        shown = []
+        with mock.patch.object(main.Modal, 'message',
+                               lambda parent, title, text: shown.append((parent, title, text))), \
+                mock.patch.object(main, 'apply_theme') as theme, \
+                mock.patch.object(main.i18n, 'apply', return_value='en') as language:
+            main.report_not_responding()
+        theme.assert_called_once_with(APP)            # the existing application object
+        language.assert_called_once_with(None, APP)   # the system language (see §18)
+        self.assertEqual(shown, [(None, main.NOT_RESPONDING_TITLE, main.NOT_RESPONDING_MESSAGE)])
+        self.assertIn(main.NOT_RESPONDING_TITLE, self.out.getvalue())
+
+    def test_the_texts_are_in_the_catalogue_in_zh_tw(self):
+        self.assertEqual(i18n.translate_in('zh_TW', 'main', main.NOT_RESPONDING_TITLE),
+                         'WhisperWriter 已在執行但沒有回應')
+        body = i18n.translate_in('zh_TW', 'main', main.NOT_RESPONDING_MESSAGE)
+        self.assertNotEqual(body, main.NOT_RESPONDING_MESSAGE)
+        self.assertIn('工作管理員', body)
 
 
 # --------------------------------------------------------------------------------------------

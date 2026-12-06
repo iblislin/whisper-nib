@@ -36,9 +36,13 @@ build) it:
 - shuts down and restarts itself on request;
 - offers two headless command-line modes, `--selftest` and `--update-check`, for CI.
 
-There is **no** single-instance guard: a second copy of the program starts normally and takes
-over the correction-popup socket name (see §10, quirk). "IPC" in this document always means the
-correction-popup socket.
+**Single instance (changed in 0.2.1, issue #5).** rc.8 pinned "no single-instance guard" as a
+[QUIRK]: a second copy started normally and took over the correction-popup socket name. Users
+then got two tray icons, the model loaded twice on the GPU and every dictation typed twice. Now
+a GUI launch first claims a per-user atomic lock (`single_instance.claim()`, §18). Only the
+holder builds the application. Any other launch wakes the holder through the correction socket
+(`show`, §10) and exits. Design and evidence: `docs/single-instance-design.md`. "IPC" in this
+document always means the correction-popup socket.
 
 ## 2. Dependencies and the module-level names tests patch
 
@@ -67,6 +71,9 @@ at module level and be the object actually used at call time):
 | `paste_correction` | `correction_paste.paste_correction` | inserting corrected text |
 | `ipc_name` | `correction_ipc.ipc_name` | the socket name |
 | `app_paths`, `i18n`, `load_times`, `models` | modules | see per function |
+| `single_instance` | module (0.2.1) | `claim`, `release`, the `show` request and its answer; tests patch `single_instance.claim` / `.release` on that module |
+| `Modal` | `semantic_qt.Modal` | the not-responding report (§18) |
+| `report_not_responding` | module function | §18 |
 | `translate`, `QT_TRANSLATE_NOOP` | `i18n` functions | texts |
 
 Lookups that happen **inside functions, at call time, through the owning module** (so a test can
@@ -232,11 +239,14 @@ CTranslate2 model load. On other platforms `ctranslate2` is not imported by this
 Neither step may be moved after the Qt imports or made unconditional. The module must not
 import `faster_whisper` (the frozen build has none).
 
-## 7. Construction: `WhisperWriterApp(config_seeded=False)`
+## 7. Construction: `WhisperWriterApp(config_seeded=False, guest=False)`
 
 Steps, in this order (the test records the order):
 
-1. `super().__init__()`; create `QApplication(sys.argv)` and keep it as `app`.
+1. `super().__init__()`; `guest` (default `False`) is kept as `self.guest` (§10); the
+   application object is `QApplication.instance()` when one exists, because
+   `single_instance.claim()` creates one while it waits for the lock and Qt allows only one per
+   process. Otherwise create `QApplication(sys.argv)`. Keep it as `app`.
 2. `apply_theme(app)` — before any window exists, so widgets are created with the theme font.
 3. `keep_running_without_windows(app)` (module function: `app.setQuitOnLastWindowClosed(False)`;
    closing a window never ends the program, only the tray's Exit does).
@@ -319,15 +329,20 @@ Order (pinned by a recorded-order test):
 
 ## 10. The correction popup's local socket
 
-- `start_ipc_server()`: `name = ipc_name()`; first `QLocalServer.removeServer(name)` (a crashed
+- `start_ipc_server()`: `name = ipc_name()`. A **guest** (`self.guest`, the `--replay` run of
+  §18, which holds no single-instance lock) sets `ipc_server = None`, prints one line naming the
+  socket, and returns. It must neither unlink the real primary's socket nor answer its
+  requests. Otherwise, first `QLocalServer.removeServer(name)` (a crashed
   earlier run leaves its socket file and `listen` would fail with "address in use"); create
   `ipc_server = QLocalServer(self)`; `setSocketOptions(QLocalServer.UserAccessOption)` (the
   socket is reachable by this user only — any process that can connect can open a window on the
   screen); connect `newConnection` to `on_ipc_connection`; `listen(name)`. A failed listen is
   not an error: print one line naming the socket and `ipc_server.errorString()`; the program
   continues without the socket.
-  **[QUIRK]** there is no single-instance check: a second program instance removes the first
-  one's socket name and listens itself; the first keeps running with a dead socket.
+  Changed in 0.2.1: rc.8 pinned as a **[QUIRK]** that there was no single-instance check, so a
+  second program instance removed the first one's socket name and listened itself, leaving the
+  first with a dead socket. Now only the holder of the single-instance lock reaches this point.
+  Any socket file it finds is therefore stale by construction, and `removeServer` is safe.
 - `on_ipc_connection()`: for every pending connection (`while hasPendingConnections()`):
   take it (`nextPendingConnection()`), connect its `readyRead` to a function that calls
   `on_ipc_ready(<this socket>)` (each socket its own), connect `disconnected` to the socket's
@@ -338,9 +353,13 @@ Order (pinned by a recorded-order test):
   `abort()` it if more than 64 bytes are waiting (64 exactly is still tolerated), and return.
   Otherwise read one line, decode as UTF-8 with replacement of bad bytes, strip surrounding
   whitespace (so `\r\n`, spaces and tabs are fine), then: `open` → `self.open_correction_popup()`
-  (no argument); `toggle` → `correction_popup.toggle()`; anything else (comparison is
+  (no argument); `toggle` → `correction_popup.toggle()`; `show` (0.2.1,
+  `single_instance.SHOW_REQUEST`) → `self.show_window()`, then `sock.write(b'ok\n')`
+  (`single_instance.SHOW_ACK`). This is a second launch waking the primary, and the answer
+  proves this event loop is alive (§18). Anything else (comparison is
   case-sensitive and exact) → ignored. In every case where a line was read — including an
-  unknown one — end with `sock.disconnectFromServer()`.
+  unknown one — end with `sock.disconnectFromServer()` (which waits for a pending answer to be
+  written).
 - `bin/whisper-correct` is the client: it writes `open` or `toggle` (default) and a newline.
   The socket name is `correction_ipc.ipc_name()`, overridable through the environment variable
   `WHISPERWRITER_IPC_NAME` (the tests use that to avoid colliding with a real instance).
@@ -546,7 +565,10 @@ untouched (it is cleared only by a result arriving, §17.5).
   `win_hotkey.unregister()` (released before a restarted process registers it again);
   `key_listener.stop()`; `resource_sampler.close()`; `typist.close()`; `input_simulator.cleanup()`;
   the engine's `close()` if it has a callable one (the whisper.cpp backend owns a server child
-  that must stop before a restart starts the next). `key_listener` and `input_simulator` are
+  that must stop before a restart starts the next); last, `single_instance.release()` (0.2.1:
+  once nothing holds the socket, the hotkey or whisper-server, a restarted or updated process
+  can become the primary at once; harmless when no lock is held). `key_listener` and
+  `input_simulator` are
   read directly (a missing attribute raises `AttributeError`; `key_listener` and
   `input_simulator` falsy → skipped); the others default to none. It does **not** stop a running
   recording thread and does not hide the tray.
@@ -634,9 +656,28 @@ the headless modes. (2) If `'--selftest'` is anywhere in `sys.argv`: `import sel
 `sys.exit(selftest.main(sys.argv[1:]))` (note: the list still contains `--selftest` itself; a
 headless check of config, backend and post-processing, used by CI). (3) Else if `'--update-check'`
 is in `sys.argv`: `import updater` and `sys.exit(updater.cli_main(sys.argv[1:]))` (CI dry run of
-the updater with the build's own token). `--selftest` wins when both are present. (4) Else
-`app = WhisperWriterApp(config_seeded=bool(frozen_paths and frozen_paths.get('seeded')))` — true
-only when the frozen build seeded the config just now (the MSI's first run) — then `app.run()`.
+the updater with the build's own token). `--selftest` wins when both are present. Neither
+headless mode touches the single-instance lock. (4) Else, the single-instance guard (0.2.1,
+replacing the rc.8 [QUIRK] of §1 and §10; `docs/single-instance-design.md`):
+`guest = bool(debug_trace.parse_options().replay)` (the replay's own reading: `--replay x` or
+`--replay=x`). A `--replay` run is a full GUI run next to the
+real app, so it takes no lock and no socket. When not a guest, `outcome =
+single_instance.claim()`:
+- `WOKE`: a running primary answered `show`, so `sys.exit(0)` without loading anything.
+- `NOT_RESPONDING`: a process holds the lock but did not answer within
+  `single_instance.WAKE_TIMEOUT_S`. `report_not_responding()` prints the two texts and shows
+  them in a themed `Modal.message` (title `NOT_RESPONDING_TITLE` = "WhisperWriter is already
+  running but not responding", zh-TW 「WhisperWriter 已在執行但沒有回應」; body
+  `NOT_RESPONDING_MESSAGE`, which says it may still be starting and how to end it). The
+  dialog uses the system interface language, because reading the setting would run
+  `ConfigManager.initialize()`, which may rewrite the configuration the other process owns.
+  Then `sys.exit(single_instance.EXIT_NOT_RESPONDING)` (3). The other process is never killed.
+- `PRIMARY`: go on.
+
+`--debug-trace` alone is an ordinary, guarded run. Then
+`app = WhisperWriterApp(config_seeded=bool(frozen_paths and frozen_paths.get('seeded')),
+guest=guest)`. `config_seeded` is true only when the frozen build seeded the config just now
+(the MSI's first run). Then `app.run()`.
 
 ## 19. Threading and timing
 

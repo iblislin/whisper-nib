@@ -21,6 +21,10 @@ Environment=PYTHONUNBUFFERED=1
 ExecStart=%h/bin/whisperwriter
 Restart=on-failure
 RestartSec=5
+# 3 = another WhisperWriter holds the single-instance lock but did not answer; the user was
+# told so in a dialog. Restarting would only show that dialog again every 5 s.
+# (A launch that woke a running copy exits 0, which on-failure never restarts.)
+RestartPreventExitStatus=3
 
 [Install]
 WantedBy=graphical-session.target
