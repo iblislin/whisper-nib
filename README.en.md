@@ -58,7 +58,7 @@ The program listens for the recording hotkey from the moment it starts; there is
 
 The bottom bar is fixed: "Reset to saved settings" on the left, "Apply" (the window stays open) and "OK" (apply and close) on the right. A setting marked with the orange "Restart required" badge only takes effect after a restart: after applying one, a "Restart now" button appears, and the program never restarts by itself; every other setting takes effect when applied. Closing the window with the title-bar X while changes are unapplied asks whether to apply and close, discard, or keep editing.
 
-**Closing the window does not quit the program**; it keeps listening from the tray. A double-click on the tray icon reopens the window; its menu has Settings, Correct recent dictation…, Open log folder, Check for updates (plus "Update to X.Y.Z…" when there is one) and Exit. **To stop listening, choose Exit in the tray menu.** The tray icon is the program's logo at rest, a microphone while recording and a pencil while transcribing.
+**Closing the window does not quit the program**; it keeps listening from the tray. A click on the tray icon reopens the window; its menu has Settings, Correct recent dictation…, Open log folder, Check for updates (plus "Update to X.Y.Z…" when there is one) and Exit. **To stop listening, choose Exit in the tray menu.** The tray icon is the program's logo at rest, a microphone while recording and a pencil while transcribing.
 
 ## Recording and recording modes
 
@@ -140,7 +140,7 @@ The Misc page can move the recordings and log folders (restart needed; saved rec
 When you report a problem, attach "Copy diagnostics" from the Diagnostics page and the whole `logs` folder (not `whisperwriter.log`, which holds what you said), plus a sentence: when, what you did, what notification you saw.
 
 1. **"Windows protected your PC" during install**: the installer is unsigned. Choose "More info", then "Run anyway".
-2. **The program vanished after closing the window**: it is still in the tray listening (maybe behind the ^ arrow). Double-click the icon to reopen the window; to quit, choose Exit in the tray menu.
+2. **The program vanished after closing the window**: it is still in the tray listening (maybe behind the ^ arrow). Click the icon to reopen the window; to quit, choose Exit in the tray menu.
 3. **Win+Q opens Windows Search**: Explorer holds Win+Q and the popup uses Ctrl+Alt+Q instead. To get Win+Q, use "Make Win+Q available…" as described [above](#the-correction-page-and-the-winq-popup).
 4. **Nothing happens when I press the hotkey**: check that "Listening" on the Status page names the key you mean; a recording shorter than "Min duration" is thrown away; if the Status page says "Reloading the engine…", wait for it; the recording hotkey and the popup hotkey cannot be the same combination (the settings window marks both in red).
 5. **"The GPU failed; switched to the CPU (slower)", or the program fails while loading the model at start**: when the recogniser fails on the graphics card, the program re-transcribes the dictation on the processor and stays on it until restarted (slower); if the processor fails too you get "Transcription failed". To use the processor on purpose, turn "Use GPU" off on the Model page. If the card fails while the model loads at start, the program does not fall back and cannot start; open `%APPDATA%\WhisperWriter\config.yaml` in Notepad, set `use_gpu` under `model_options`, `whispercpp:` to `false`, and send back the `logs` folder.

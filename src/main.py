@@ -74,7 +74,7 @@ TRAY_HINT_MESSAGE = QT_TRANSLATE_NOOP(
 # A launch with a config file starts in the tray (rc.4 wave E); this says so, once.
 LAUNCH_HINT_MESSAGE = QT_TRANSLATE_NOOP(
     'main', 'WhisperWriter is running in the tray: press the recording hotkey to dictate. '
-            'Double-click the tray icon or choose "Settings" to open the window; choose Exit to '
+            'Click the tray icon or choose "Settings" to open the window; choose Exit to '
             'quit.')
 ENGINE_RELOADED = QT_TRANSLATE_NOOP(
     'main', 'The transcription engine now follows the new settings.')

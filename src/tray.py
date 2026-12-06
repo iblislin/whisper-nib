@@ -5,7 +5,7 @@ The system tray icon and its context menu.
 
 Written clean-room in rc.5 from a description of the behaviour (the rc.5 item 15 spec), not
 from the code it replaces in main.py. `Tray` owns one QSystemTrayIcon whose picture follows the
-recording state, a double click that opens the window, and a menu of callbacks supplied by the
+recording state, a click that opens the window, and a menu of callbacks supplied by the
 application. Every menu item has a Phosphor icon (`icons.menu_icon`); the menu is a plain QMenu,
 so the application's theme styles it like every other menu.
 """
@@ -95,7 +95,9 @@ class Tray(QObject):
         return action
 
     def _activated(self, reason):
-        if reason == QSystemTrayIcon.DoubleClick:
+        # A single left click opens the window (rc.5); a double click arrives after a Trigger
+        # and opening an open window just brings it to the front.
+        if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick):
             self._on_open_window()
 
     def show(self):

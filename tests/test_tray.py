@@ -70,13 +70,17 @@ class Icon(TrayCase):
         self.assertEqual(self.tray.icon.toolTip(), tray.tray_tooltip('idle'))
         self.assertEqual(self.tray.icon.toolTip(), 'WhisperWriter — 待命')
 
-    def test_double_click_opens_the_window_and_nothing_else_does(self):
-        for reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.MiddleClick,
-                       QSystemTrayIcon.Context, QSystemTrayIcon.Unknown):
+    def test_a_single_click_opens_the_window_and_the_menu_click_does_not(self):
+        # rc.5 (user, 2026-12-06): a single left click opens the window; a double click
+        # (which the platform reports after a Trigger) opens it too, harmlessly again.
+        for reason in (QSystemTrayIcon.MiddleClick, QSystemTrayIcon.Context,
+                       QSystemTrayIcon.Unknown):
             self.tray.icon.activated.emit(reason)
         self.assertEqual(self.calls, [])
-        self.tray.icon.activated.emit(QSystemTrayIcon.DoubleClick)
+        self.tray.icon.activated.emit(QSystemTrayIcon.Trigger)
         self.assertEqual(self.calls, ['window'])
+        self.tray.icon.activated.emit(QSystemTrayIcon.DoubleClick)
+        self.assertEqual(self.calls, ['window', 'window'])
 
     def test_set_status_maps_every_status_to_its_icon_and_tooltip(self):
         idle = QIcon(os.path.join(ASSETS, 'ww-logo.ico'))
