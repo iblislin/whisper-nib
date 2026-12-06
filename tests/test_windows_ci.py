@@ -123,7 +123,7 @@ class Licences(unittest.TestCase):
             with open(path, encoding='utf-8') as f:
                 self.assertRegex(json.load(f)['build_date'], r'^\d{4}-\d{2}-\d{2}$')
 
-    def test_stage_installs_both_licences_and_the_notices(self):
+    def test_stage_installs_the_licence_the_notice_the_gpl_text_and_the_notices(self):
         with tempfile.TemporaryDirectory() as t:
             write(os.path.join(t, 'app', 'WhisperWriter.exe'))
             write(os.path.join(t, 'wcpp', 'whisper-server.exe'))
@@ -136,8 +136,13 @@ class Licences(unittest.TestCase):
                         '--notices', os.path.join(t, 'NOTICES.txt'))
             ldir = os.path.join(out, 'licenses')
             self.assertEqual(sorted(os.listdir(ldir)), [
-                'THIRD_PARTY_NOTICES.txt', 'WhisperWriter-LICENSE-APACHE.txt',
-                'WhisperWriter-LICENSE.txt'])
+                'GPL-3.0.txt', 'THIRD_PARTY_NOTICES.txt', 'WhisperWriter-LICENSE.txt',
+                'WhisperWriter-NOTICE.txt'])
+            # the program's own licence is the repository's LICENSE: Apache-2.0, not the GPL text
+            with open(os.path.join(ldir, 'WhisperWriter-LICENSE.txt'), encoding='utf-8') as f:
+                self.assertIn('Apache License', f.read(2000))
+            with open(os.path.join(ldir, 'GPL-3.0.txt'), encoding='utf-8') as f:
+                self.assertIn('GNU GENERAL PUBLIC LICENSE', f.read(2000))
 
     def test_notices_fails_for_a_package_that_is_not_installed(self):
         with tempfile.TemporaryDirectory() as t:

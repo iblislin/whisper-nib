@@ -1,9 +1,9 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-LICENSING.md's promise: files written from scratch in this fork carry the exact two-line
-Apache-2.0 header, files derived from upstream (savbell/whisper-writer, GPL-3.0) carry none,
-and LICENSE-APACHE is the unmodified Apache License 2.0.
+LICENSING.md's promise, from 0.2.0-rc.8 on: the program is Apache-2.0, every source file carries
+the exact two-line Apache-2.0 header, LICENSE is the unmodified Apache License 2.0, and no
+upstream (savbell/whisper-writer, GPL-3.0) file or licence text is left as the program's own.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_licensing
 """
@@ -16,22 +16,15 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 HEADER = ('Copyright 2026 Iblis Lin <iblis@apache.org>', 'SPDX-License-Identifier: Apache-2.0')
 
-# Files that exist in upstream (merge-base 370333b) and were modified here: GPL-3.0 only.
-UPSTREAM_DERIVED = (
-    'tests/fixtures/config_schema_rc3.yaml',
-    # (run.py, src/main.py and src/utils.py were rewritten clean-room in rc.8, #2;
-    # src/ui/base_window.py and src/ui/main_window.py were removed in rc.4 wave E, unread;
-    # src/ui/window_base.py and src/ui/app_window.py are new, written from a description;
-    # src/transcription.py and src/result_thread.py were rewritten clean-room, #2;
-    # src/ui/status_window.py was removed in rc.5 item 10;
-    # src/ui/settings_window.py was rewritten clean-room in rc.5 item 14)
-)
-# Ours, but deliberately untagged: they re-implement upstream ConfigManager's merge helpers
-# (deep_update / extract_value) line for line, or are PyInstaller-generated boilerplate.
-BORDERLINE_UNTAGGED = (
-    'tests/test_windows_default_config.py',
-    'packaging/windows/whisperwriter.spec',
-)
+# What counts as a source file that must carry the header: by extension, by name, or by living
+# in a folder of executables (bin/ and libexec/ have no extension).
+SOURCE_SUFFIXES = ('.py', '.pyw', '.sh', '.ps1', '.wxs', '.yml')
+SOURCE_NAMES = ('Dockerfile',)
+SOURCE_FOLDERS = ('bin/', 'libexec/')
+
+# Until 0.2.0-rc.8 some files were deliberately untagged (GPL-3.0 only, or borderline); the
+# tuple is empty now and the test below keeps it that way.
+UNTAGGED_SOURCE = ()
 
 APACHE_2_0_SHA256 = 'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30'
 
@@ -79,10 +72,24 @@ class Headers(unittest.TestCase):
         with open(os.path.join(REPO, 'packaging', 'windows', 'ci.py'), encoding='utf-8') as f:
             self.assertEqual(f.readline().rstrip('\n'), '#!/usr/bin/env python3')
 
-    def test_upstream_files_are_not_tagged(self):
-        for rel in UPSTREAM_DERIVED + BORDERLINE_UNTAGGED:
+    def test_every_source_file_is_tagged(self):
+        rels = subprocess.run(['git', '-C', REPO, 'ls-files'], capture_output=True, text=True,
+                              check=True).stdout.split('\n')
+        sources = [rel for rel in rels if rel and rel not in UNTAGGED_SOURCE
+                   and (rel.endswith(SOURCE_SUFFIXES) or os.path.basename(rel) in SOURCE_NAMES
+                        or rel.startswith(SOURCE_FOLDERS))]
+        self.assertGreater(len(sources), 150, 'control: the sweep finds the source files')
+        for rel in ('src/main.py', 'src/utils.py', 'run.py', 'server/server.py', 'bin/whisperwriter'):
+            self.assertIn(rel, sources, 'control: ' + rel)
+        untagged = []
+        for rel in sources:
             with open(os.path.join(REPO, rel), encoding='utf-8') as f:
-                self.assertNotIn('SPDX-License-Identifier', f.read(), rel)
+                if header_lines(f.read()) != HEADER:
+                    untagged.append(rel)
+        self.assertEqual(untagged, [])
+
+    def test_the_untagged_exceptions_are_gone(self):
+        self.assertEqual(UNTAGGED_SOURCE, ())
 
     def test_new_source_files_are_tagged(self):
         for rel in ('src/updater.py', 'src/whispercpp_backend.py', 'packaging/windows/ci.py',
@@ -97,17 +104,41 @@ class Headers(unittest.TestCase):
                     'run.py', 'src/main.py', 'requirements.txt',
                     'tools/export_ios_settings.py',
                     # rc.5 item 19: rewritten clean-room from the app and the release notes
-                    'README.md', 'README.en.md', 'CHANGELOG.md'):
+                    'README.md', 'README.en.md', 'CHANGELOG.md',
+                    'tests/test_windows_default_config.py', 'packaging/windows/whisperwriter.spec'):
             with open(os.path.join(REPO, rel), encoding='utf-8') as f:
                 self.assertEqual(header_lines(f.read()), HEADER, rel)
 
 
 class Texts(unittest.TestCase):
     def test_apache_license_is_the_unmodified_text(self):
-        with open(os.path.join(REPO, 'LICENSE-APACHE'), 'rb') as f:
+        with open(os.path.join(REPO, 'LICENSE'), 'rb') as f:
             data = f.read()
         self.assertEqual(len(data), 11358)
         self.assertEqual(hashlib.sha256(data).hexdigest(), APACHE_2_0_SHA256)
+
+    def test_there_is_one_licence_file_and_it_is_not_the_gpl(self):
+        self.assertFalse(os.path.exists(os.path.join(REPO, 'LICENSE-APACHE')))
+        with open(os.path.join(REPO, 'LICENSE'), encoding='utf-8') as f:
+            self.assertNotIn('GNU GENERAL PUBLIC LICENSE', f.read())
+
+    def test_the_gpl_text_that_ships_is_the_one_the_lgpl_builds_on(self):
+        # THIRD_PARTY_NOTICES quotes the LGPL-3.0 of PySide6 and pynput, which incorporates GPL-3.0
+        folder = os.path.join(REPO, 'packaging', 'windows', 'licenses')
+        with open(os.path.join(folder, 'GPL-3.0.txt'), encoding='utf-8') as f:
+            text = f.read()
+        self.assertIn('GNU GENERAL PUBLIC LICENSE', text)
+        self.assertIn('Version 3, 29 June 2007', text)
+        self.assertGreater(len(text), 30000)
+        with open(os.path.join(folder, 'LGPL-3.0.txt'), encoding='utf-8') as f:
+            self.assertIn('GNU LESSER GENERAL PUBLIC LICENSE', f.read())
+
+    def test_notice_credits_the_origin_and_says_what_stays_gpl(self):
+        with open(os.path.join(REPO, 'NOTICE'), encoding='utf-8') as f:
+            text = f.read()
+        for needle in ('Copyright 2026 Iblis Lin', 'Apache License, Version 2.0', 'savbell/whisper-writer',
+                       '0.2.0-rc.8', 'GPL-3.0'):
+            self.assertIn(needle, text, needle)
 
     def test_licensing_md_states_the_header_and_the_third_parties(self):
         with open(os.path.join(REPO, 'LICENSING.md'), encoding='utf-8') as f:
@@ -115,8 +146,17 @@ class Texts(unittest.TestCase):
         for line in HEADER:
             self.assertIn('# ' + line, text)
         for needle in ('GPL-3.0', 'Apache-2.0', 'PySide6', 'LGPL-3.0', 'whisper.cpp', 'MIT', 'OpenCC',
-                       'whisper-large-v3-turbo', '繁體中文', 'English'):
+                       'whisper-large-v3-turbo', '繁體中文', 'English', '0.2.0-rc.8', 'NOTICE'):
             self.assertIn(needle, text, needle)
+        self.assertNotIn('LICENSE-APACHE', text)
+
+    def test_the_readmes_say_apache_and_name_the_switch_over(self):
+        for name in ('README.md', 'README.en.md'):
+            with open(os.path.join(REPO, name), encoding='utf-8') as f:
+                text = f.read()
+            self.assertIn('Apache-2.0', text, name)
+            self.assertIn('0.2.0-rc.8', text, name)
+            self.assertNotIn('LICENSE-APACHE', text, name)
 
 
 if __name__ == '__main__':

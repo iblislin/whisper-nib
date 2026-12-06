@@ -1,0 +1,16 @@
+WhisperWriter zh-TW
+Copyright 2026 Iblis Lin <iblis@apache.org>
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+History and credit. The project began in 2026 as a fork of savbell/whisper-writer, a
+GPL-3.0 program by Sav Bell and contributors that turns a hotkey and a Whisper model into
+dictation. The idea, the name and the early history come from there. From version
+0.2.0-rc.8 on, no source code, text or image of that project remains in the repository: every
+file was removed or rewritten from a description of what it has to do. The releases published
+before 0.2.0-rc.8 stay under GPL-3.0, and the git history keeps the GPL-3.0 text of the
+earlier files.
+
+This section is a statement of origin, not a licence condition: the Apache License asks no more
+of you than its own text does. Third-party components keep their own licences; see LICENSING.md
+and, in the Windows installer, THIRD_PARTY_NOTICES.txt.

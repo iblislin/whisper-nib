@@ -1,3 +1,5 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 FROM python:3.11-slim-bookworm
 
 # 官方 nvidia/cuda image 都內建這兩個 env var，nvidia-container-cli 靠它們決定

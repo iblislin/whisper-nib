@@ -154,10 +154,10 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 | `QListWidget` | 1 | History list | ui/correction_panel.py:779 |
 | `QMenu` | 1 | Tray menu | tray.py:80 |
 | `QPlainTextEdit` | 1 | Plain text box | ui/correction_panel.py:805 |
-| `QPushButton` | 20 | Button (grey, primary, basic) | evalset/ui.py:226, ui/app_window.py:149, ui/app_window.py:153, ui/app_window.py:167 and 16 more |
+| `QPushButton` | 20 | Button (grey, primary, basic) | evalset/ui.py:226, ui/app_window.py:149, ui/app_window.py:153, ui/app_window.py:166 and 16 more |
 | `QScrollArea` | 2 | (a layout widget, no look of its own) | ui/app_window.py:114, ui/settings_window.py:675 |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
-| `QWidget` | 6 | (a layout widget, no look of its own) | ui/app_window.py:308, ui/app_window.py:330, ui/correction_panel.py:515, ui/correction_popup.py:275 and 2 more |
+| `QWidget` | 6 | (a layout widget, no look of its own) | ui/app_window.py:307, ui/app_window.py:329, ui/correction_panel.py:515, ui/correction_popup.py:275 and 2 more |
 
 ## Deferred: needs a change outside the rc.5 item 2 fence
 

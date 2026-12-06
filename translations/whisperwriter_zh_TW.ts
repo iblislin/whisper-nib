@@ -12,24 +12,24 @@
         <translation>—（從原始碼執行）</translation>
     </message>
     <message>
-        <source>The program as a whole is released under the GNU General Public License version 3 (GPL-3.0). The files this fork wrote from scratch, marked Apache-2.0 in their header, are also available under the Apache License 2.0.
+        <source>This program is released under the Apache License, Version 2.0, from version 0.2.0-rc.8 on. The releases before it remain under the GNU General Public License version 3 (GPL-3.0).
 
-This program comes with NO WARRANTY: to the extent permitted by law, there is no warranty of merchantability or fitness for a particular purpose; see sections 15 and 16 of the GPL-3.0.
+Unless required by applicable law or agreed to in writing, the program is provided on an &quot;AS IS&quot; basis, without warranties or conditions of any kind; see sections 7 and 8 of the Apache License.
 
 Source code: the GitHub release of every version carries that version&apos;s source archive whisper-nib-&lt;version&gt;-src.zip, on the same page as the installer.
 
-This program is modified from Sav Bell&apos;s WhisperWriter (savbell/whisper-writer, GPL-3.0).
+The project began as a fork of Sav Bell&apos;s WhisperWriter (savbell/whisper-writer, GPL-3.0); no code of that project remains in this version, see NOTICE.
 
 The icon (logo) is this fork&apos;s own work (© 2026 Iblis Lin), licensed under Apache-2.0.
 
 The third-party components shipped with the program and the full texts of their licences are listed in THIRD_PARTY_NOTICES.</source>
-        <translation>整個程式依 GNU General Public License 第 3 版（GPL-3.0）發佈。本分支從零寫成、檔頭標有 Apache-2.0 的檔案，另外也可以依 Apache License 2.0 取得。
+        <translation>本程式自 0.2.0-rc.8 版起依 Apache License 2.0 發佈；在它之前的版本仍依 GNU General Public License 第 3 版（GPL-3.0）發佈。
 
-本程式不提供任何擔保（NO WARRANTY）：在法律允許的範圍內，不保證可以販售或適合特定用途，詳見 GPL-3.0 第 15、16 條。
+除非適用法律要求或書面同意，本程式依「現況」（&quot;AS IS&quot;）提供，不附帶任何明示或默示的擔保或條件；詳見 Apache License 第 7、8 條。
 
 原始碼：每個版本的 GitHub release 都附有該版本的原始碼壓縮檔 whisper-nib-&lt;版本&gt;-src.zip，和安裝檔在同一個頁面。
 
-本程式修改自 Sav Bell 的 WhisperWriter（savbell/whisper-writer，GPL-3.0）。
+本專案起初是 Sav Bell 的 WhisperWriter（savbell/whisper-writer，GPL-3.0）的分支；這個版本裡已不含該專案的任何程式碼，見 NOTICE。
 
 圖示（logo）是本分支自己的作品（© 2026 Iblis Lin），依 Apache-2.0 授權。
 
@@ -144,10 +144,6 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Licence</source>
         <translation>授權</translation>
-    </message>
-    <message>
-        <source>GPL-3.0 full text</source>
-        <translation>GPL-3.0 全文</translation>
     </message>
     <message>
         <source>Apache-2.0 full text</source>

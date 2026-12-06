@@ -1,3 +1,5 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 # -*- mode: python ; coding: utf-8 -*-
 # PyInstaller spec for the Windows MSI build (one-folder bundle). See docs/windows-msi.md.
 #

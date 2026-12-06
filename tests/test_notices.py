@@ -148,6 +148,13 @@ class Render(unittest.TestCase):
                        'LGPL TEXT', 'whisper.cpp v1.9.6', 'WCPP TEXT', notices.SEE_MODEL_CARD):
             self.assertIn(needle, self.text)
 
+    def test_the_header_names_the_programs_licence_and_the_gpl_text_the_lgpl_builds_on(self):
+        head = self.text.split(notices.RULE)[0]
+        self.assertIn('Apache-2.0', head)
+        self.assertIn('0.2.0-rc.8', head)
+        self.assertIn('GPL-3.0.txt', head)
+        self.assertNotIn('GPL-3.0 as a whole', head)
+
     def test_check_finds_a_missing_package(self):
         packages = notices.lock_packages(LOCK)
         self.assertEqual(notices.missing_from(self.text, packages), [])

@@ -20,4 +20,5 @@ Not in the repository (see `.gitignore`):
   driver version, and must be copied from the host at build time; never commit or publish them.
 
 Licence: written for this fork — Copyright 2026 Iblis Lin, Apache-2.0. It is a separate program
-that talks to WhisperWriter over HTTP, so the GPL-3.0 of the app does not extend to it.
+that talks to WhisperWriter over HTTP, so the app's licence (Apache-2.0 from 0.2.0-rc.8, GPL-3.0
+before) does not extend to it.

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 # faster-whisper 語音轉文字常駐服務管理（whisper-writer 的遠端 API 後端）。
 # 用法: bash serve.sh start | stop | status
 #

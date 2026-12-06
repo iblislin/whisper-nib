@@ -153,6 +153,6 @@ When you report a problem, attach "Copy diagnostics" from the Diagnostics page a
 
 ## Licence and credit
 
-- **The code written from scratch in this fork** is under [Apache-2.0](LICENSE-APACHE): a file with the two-line `SPDX-License-Identifier: Apache-2.0` header at its top. The few files that still contain upstream code stay GPL-3.0 ([`LICENSE`](LICENSE)); the list and the rewrite progress are in [`docs/provenance.md`](docs/provenance.md) and the rules in [`LICENSING.md`](LICENSING.md). Releases already published are GPL-3.0 as a whole.
+- **From 0.2.0-rc.8 on, the whole program is under [Apache-2.0](LICENSE)**, and every program file starts with the two-line `SPDX-License-Identifier: Apache-2.0` header. The last files of the upstream project were removed or rewritten from scratch before rc.8; the method and the result of the check are in [`docs/provenance.md`](docs/provenance.md), the rules and the third-party list in [`LICENSING.md`](LICENSING.md). **Releases published before 0.2.0-rc.8 stay GPL-3.0**; their licence does not change.
 - Third-party components keep their own licences; the full texts and the list are in `licenses\` in the install folder and on the About page. Model weights are not code and are licensed separately (the base, Whisper large-v3-turbo, is MIT).
-- This project is derived from Sav Bell's [WhisperWriter](https://github.com/savbell/whisper-writer) (GPL-3.0); thanks to the original author.
+- This project began as a fork of Sav Bell's [WhisperWriter](https://github.com/savbell/whisper-writer) (GPL-3.0); thanks to the original author. None of its code is in this version, see [`NOTICE`](NOTICE).

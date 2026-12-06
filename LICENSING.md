@@ -2,22 +2,22 @@
 
 ## 繁體中文
 
-- **整個程式以 GPL-3.0 發佈**（見 [`LICENSE`](LICENSE)）。這個專案是 [savbell/whisper-writer](https://github.com/savbell/whisper-writer)（GPL-3.0）的分支，還沒改寫完的上游檔案（目前是 `src/main.py`、`src/utils.py`、`run.py`，進度見 [`docs/provenance.md`](docs/provenance.md)）維持 GPL-3.0。`src/config_models.py` 原本逐字承接上游 `config_schema.yaml` 的說明文字，0.2.0-rc.4 起說明已全部改寫，現在帶有下面的 Apache-2.0 標頭。
-- **本分支從零寫成的檔案，另外也可以依 Apache-2.0 取得**（見 [`LICENSE-APACHE`](LICENSE-APACHE)）。判斷方式很簡單：檔案開頭有下面兩行的，著作權人就是 Iblis Lin，除了 GPL-3.0 之外，你也可以選擇依 Apache-2.0 使用該檔案：
+- **從 0.2.0-rc.8 起，整個程式以 Apache-2.0 發佈**（全文見 [`LICENSE`](LICENSE)，來源與致謝見 [`NOTICE`](NOTICE)）。這個專案起初是 [savbell/whisper-writer](https://github.com/savbell/whisper-writer)（GPL-3.0）的分支；到 rc.8，上游留下的最後幾個檔案（`src/main.py`、`src/utils.py`、`run.py`、`requirements.txt`、說明文字與測試資料等）都已移除或依行為描述從零重寫，`git blame` 掃描找不到任何仍具著作權保護的上游程式碼或文字（掃描方法與結果見 [`docs/provenance.md`](docs/provenance.md)）。
+- **0.2.0-rc.8 之前已經發佈的版本仍然是 GPL-3.0，而且永遠是**：已經取得那些版本的人，依 GPL-3.0 取得的權利不會因為這次改授權而改變；git 歷史裡的舊檔案也仍屬 GPL-3.0。Apache-2.0 只適用於 0.2.0-rc.8 以及之後的版本。
+- 每個原始碼檔案開頭都有下面兩行，著作權人是 Iblis Lin；`tests/test_licensing.py` 會檢查每個程式檔都有這兩行：
 
   ```
   # Copyright 2026 Iblis Lin <iblis@apache.org>
   # SPDX-License-Identifier: Apache-2.0
   ```
 
-  （Swift／JavaScript 檔用 `//`，XML 檔用 `<!-- -->`。）
-- **沒有這兩行的檔案只適用 GPL-3.0**，包括上游的檔案與其修改版、以及文件、設定檔、資料檔與自動產生的鎖定檔。
-- 這是「雙重授權」的意思：Apache-2.0 是**額外**的選項，不是取代。把這些檔案和 GPL-3.0 的程式碼一起發佈成一個整體時，整體仍然要遵守 GPL-3.0。
+  （Swift／JavaScript 檔用 `//`，XML 檔用 `<!-- -->`。）文件、設定檔、資料檔、圖片與自動產生的鎖定檔沒有標頭，一樣依 `LICENSE` 的 Apache-2.0 發佈，除非檔案本身或下表另有說明。
 - 第三方元件保有各自的授權，見下表。
+- 本檔不是法律意見。
 
 | 元件 | 授權 | 用途 |
 |---|---|---|
-| WhisperWriter（savbell） | GPL-3.0 | 上游專案 |
+| WhisperWriter（savbell），0.2.0-rc.8 之前的版本 | GPL-3.0 | 上游專案；本專案的前身與早期歷史，現在的版本不含它的程式碼 |
 | PySide6（Qt for Python／Qt 6） | LGPL-3.0（亦有 GPL 與商業授權） | 圖形介面 |
 | whisper.cpp | MIT | Windows 版內建的語音辨識引擎 |
 | OpenCC | Apache-2.0 | 簡繁轉換 |
@@ -30,27 +30,26 @@
 
 其他 Python 相依套件各依其授權；完整清單見 `requirements*.txt` 與 `packaging/windows/requirements.in`。微調後的模型權重與訓練資料不在本檔涵蓋範圍內。
 
-Windows 安裝版（0.2.0-rc.4 起）在安裝資料夾的 `licenses\` 附上本程式的 GPL-3.0 與 Apache-2.0 全文，以及 `THIRD_PARTY_NOTICES.txt`：CI 依鎖定的 `packaging/windows/requirements.txt` 從每個套件自己的 metadata 產生（授權名稱與全文），再加上 whisper.cpp、圖示、主題數值與模型的清單；任何一個鎖定的套件找不到授權全文，建置就會失敗。程式的「關於」頁可以開啟這些檔案。模型的授權只寫本 repo 裡有檔案可查證的；其他標成「licence: see model card」。
+Windows 安裝版在安裝資料夾的 `licenses\` 附上本程式的 Apache-2.0 全文（`WhisperWriter-LICENSE.txt`）與 `WhisperWriter-NOTICE.txt`（0.2.0-rc.8 起；更早的測試版附的是 GPL-3.0 與 Apache-2.0 全文），再加上 `THIRD_PARTY_NOTICES.txt` 和 `GPL-3.0.txt`：CI 依鎖定的 `packaging/windows/requirements.txt` 從每個套件自己的 metadata 產生 `THIRD_PARTY_NOTICES.txt`（授權名稱與全文），再加上 whisper.cpp、圖示、主題數值與模型的清單；任何一個鎖定的套件找不到授權全文，建置就會失敗。`GPL-3.0.txt` 不是本程式的授權，而是 PySide6 與 pynput 所依 LGPL-3.0 的條文所引用的 GPL-3.0 全文。程式的「關於」頁可以開啟授權全文與第三方授權清單。模型的授權只寫本 repo 裡有檔案可查證的；其他標成「licence: see model card」。
 
 ## English
 
-- **The program as a whole is GPL-3.0** (see [`LICENSE`](LICENSE)). This repository is a fork of [savbell/whisper-writer](https://github.com/savbell/whisper-writer) (GPL-3.0); the upstream files not yet rewritten (currently `src/main.py`, `src/utils.py` and `run.py`; progress in [`docs/provenance.md`](docs/provenance.md)) remain GPL-3.0. `src/config_models.py` used to carry upstream's `config_schema.yaml`
-descriptions verbatim; since 0.2.0-rc.4 they are rewritten and the file carries the Apache-2.0 header below.
-- **Files written from scratch in this fork are also available under Apache-2.0** (see [`LICENSE-APACHE`](LICENSE-APACHE)). Such a file carries these two lines at its top; its copyright holder is Iblis Lin, who offers it under Apache-2.0 in addition to GPL-3.0:
+- **From 0.2.0-rc.8 on, the program as a whole is Apache-2.0** (full text in [`LICENSE`](LICENSE); origin and credit in [`NOTICE`](NOTICE)). This repository began as a fork of [savbell/whisper-writer](https://github.com/savbell/whisper-writer) (GPL-3.0). By rc.8 the last files that came from upstream (`src/main.py`, `src/utils.py`, `run.py`, `requirements.txt`, description texts and test data, among others) had been removed or rewritten from behavioural descriptions, and the `git blame` scan finds no copyrightable upstream code or text left (method and result in [`docs/provenance.md`](docs/provenance.md)).
+- **Releases published before 0.2.0-rc.8 stay GPL-3.0, and always will**: the rights anyone obtained under GPL-3.0 with those versions do not change with this relicensing, and the older files in the git history remain GPL-3.0. Apache-2.0 applies to 0.2.0-rc.8 and later only.
+- Every source file starts with these two lines, copyright holder Iblis Lin; `tests/test_licensing.py` checks that every program file carries them:
 
   ```
   # Copyright 2026 Iblis Lin <iblis@apache.org>
   # SPDX-License-Identifier: Apache-2.0
   ```
 
-  (`//` in Swift/JavaScript files, `<!-- -->` in XML files.)
-- **A file without these lines is GPL-3.0 only** -- that includes upstream files and their modified versions, and also documentation, configuration, data and generated lock files.
-- This is dual availability, not a replacement: Apache-2.0 is an additional option for those files. A combined work that includes the GPL-3.0 code is still governed by GPL-3.0 as a whole.
-- Third-party components keep their own licenses, listed below.
+  (`//` in Swift/JavaScript files, `<!-- -->` in XML files.) Documentation, configuration, data, images and generated lock files carry no header and are distributed under the same Apache-2.0 of `LICENSE`, unless the file itself or the table below says otherwise.
+- Third-party components keep their own licences, listed below.
+- This file is not legal advice.
 
 | Component | License | Used for |
 |---|---|---|
-| WhisperWriter (savbell) | GPL-3.0 | upstream project |
+| WhisperWriter (savbell), versions before 0.2.0-rc.8 | GPL-3.0 | upstream project; the origin and early history of this one, none of its code is in the current version |
 | PySide6 (Qt for Python / Qt 6) | LGPL-3.0 (also GPL and commercial) | GUI |
 | whisper.cpp | MIT | speech recognition engine bundled in the Windows build |
 | OpenCC | Apache-2.0 | Simplified-to-Traditional conversion |
@@ -63,4 +62,4 @@ descriptions verbatim; since 0.2.0-rc.4 they are rewritten and the file carries 
 
 Other Python dependencies carry their own licenses; see `requirements*.txt` and `packaging/windows/requirements.in` for the full list. The fine-tuned model weights and their training data are not covered by this file.
 
-Since 0.2.0-rc.4 the Windows install carries, in its `licenses\` folder, this program's GPL-3.0 and Apache-2.0 texts and `THIRD_PARTY_NOTICES.txt`: CI generates it from each package's own metadata (licence and full text) for every package of the locked `packaging/windows/requirements.txt`, plus a list of whisper.cpp, the icons, the theme values and the models; the build fails when a locked package has no licence text. The app's 「關於」 section opens these files. A model's licence is stated only where a file in this repository verifies it; the others say "licence: see model card".
+The Windows install carries, in its `licenses\` folder, this program's Apache-2.0 text (`WhisperWriter-LICENSE.txt`) and `WhisperWriter-NOTICE.txt` (from 0.2.0-rc.8; earlier release candidates shipped the GPL-3.0 and Apache-2.0 texts instead), plus `THIRD_PARTY_NOTICES.txt` and `GPL-3.0.txt`: CI generates `THIRD_PARTY_NOTICES.txt` from each package's own metadata (licence and full text) for every package of the locked `packaging/windows/requirements.txt`, plus a list of whisper.cpp, the icons, the theme values and the models; the build fails when a locked package has no licence text. `GPL-3.0.txt` is not this program's licence: it is the GPL-3.0 text that the LGPL-3.0 of PySide6 and pynput incorporates by reference. The app's 「關於」 section opens the licence text and the third-party notices. A model's licence is stated only where a file in this repository verifies it; the others say "licence: see model card".
