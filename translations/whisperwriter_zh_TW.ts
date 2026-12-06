@@ -207,6 +207,17 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
+    <name>config:correction_popup.history_length</name>
+    <message>
+        <source>Entries in the list</source>
+        <translation>清單顯示筆數</translation>
+    </message>
+    <message>
+        <source>How many of the most recent dictations the correction list shows. This is separate from &apos;Save recordings&apos;, which is how many WAV files are kept: an entry older than that is still listed, with its text only and no audio.</source>
+        <translation>修正清單顯示最近多少筆口述。這與「保留錄音數」（保留多少個 WAV 檔）是分開的：超過保留數的舊紀錄仍會列出，但只有文字、沒有音訊。</translation>
+    </message>
+</context>
+<context>
     <name>config:correction_popup.hotkey</name>
     <message>
         <source>Hotkey</source>

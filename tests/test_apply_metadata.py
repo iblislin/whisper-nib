@@ -81,6 +81,7 @@ TABLE = {
     'misc.log_dir': (RESTART, 'app_paths.configure at start-up; the server log opens at build'),
     'misc.ui_language': (RESTART, 'i18n.apply before any window exists'),
     'correction_popup.hotkey': (LIVE, 'the hotkey controller re-registers it'),
+    'correction_popup.history_length': (LIVE, 'CorrectionState.reload reads it per reload'),
     'updates.auto_check': (RESTART, 'UpdateController is built once'),
     'updates.channel': (RESTART, 'the updater is built once for a channel'),
 }
@@ -100,7 +101,7 @@ class EverySettingSaysWhenItApplies(unittest.TestCase):
 
     def test_the_review_table_is_the_models_and_covers_all_of_them(self):
         got = {p: config_models.field_meta(p.split('.')).get('apply') for p in self.paths()}
-        self.assertEqual(len(TABLE), 53)     # control: the review covers all 53
+        self.assertEqual(len(TABLE), 54)     # control: the review covers all 54
         self.assertEqual(got, {p: level for p, (level, _why) in TABLE.items()})
 
     def test_the_levels_are_ordered_weakest_to_strongest(self):
@@ -173,6 +174,8 @@ PROOFS = {
     'misc.save_recordings':
         ('test_apply_metadata:Misc.test_saving_recordings_follows_the_setting',),
     'correction_popup.hotkey': ('test_winq_settings:Panel.test_a_hotkey_edit_re_registers_live',),
+    'correction_popup.history_length':
+        ('test_correction_history:LimitFromTheSetting.test_the_setting_is_read_again_on_every_reload',),
 }
 
 

@@ -96,7 +96,8 @@ class H1WidgetsByRule(unittest.TestCase):
         # the two folders were added in rc.4 wave D, the interface language in wave F
         self.assertEqual(set(w.settings), set(reference) - {'recording_options.sample_rate'}
                          | {'misc.recordings_dir', 'misc.log_dir', 'misc.ui_language',
-                            'recording_options.use_previous_context', 'misc.status_indicator'})
+                            'recording_options.use_previous_context', 'misc.status_indicator',
+                            'correction_popup.history_length'})
         for path, entry in reference.items():
             if path not in w.settings:
                 continue

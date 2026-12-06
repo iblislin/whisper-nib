@@ -67,7 +67,8 @@ def flatten(tree, trail=()):
 ADDED_SINCE_RC3 = {'misc.recordings_dir': None, 'misc.log_dir': None,
                    'misc.ui_language': 'auto',   # rc.4 wave F: the interface language
                    'recording_options.use_previous_context': True,    # rc.5 item 12
-                   'misc.status_indicator': True}                     # rc.5 item 10
+                   'misc.status_indicator': True,                     # rc.5 item 10
+                   'correction_popup.history_length': 100}            # rc.5 item 25
 
 
 class K1KeysAndDefaults(unittest.TestCase):
@@ -268,7 +269,8 @@ class A3MissingSections(FacadeCase):
         self.assertEqual(cm.get_problems(), [])
         # Hand-written from the rc.3 YAML.
         self.assertEqual(cm.get_config_section('updates'), {'auto_check': True, 'channel': 'stable'})
-        self.assertEqual(cm.get_config_section('correction_popup'), {'hotkey': 'win+q'})
+        self.assertEqual(cm.get_config_section('correction_popup'),
+                         {'hotkey': 'win+q', 'history_length': 100})
         self.assertEqual(cm.get_config_section('model_options', 'whispercpp'), {
             'server_path': None, 'model_path': None, 'vad_model_path': None, 'use_gpu': True,
             'flash_attn': 'auto', 'threads': 4, 'suppress_nst': True, 'extra_args': None})
@@ -477,7 +479,7 @@ class F1RoundTrip(FacadeCase):
         with open(out, encoding='utf-8') as f:
             second = self.load(f.read())
         after = flatten(second.config)
-        self.assertEqual(len(before), 54)   # control: 48 + 3 (rc.4) + 2 (rc.5) + the unknown key
+        self.assertEqual(len(before), 55)   # control: 48 + 3 (rc.4) + 3 (rc.5) + the unknown key
         self.assertEqual({p: (v, type(v)) for p, v in after.items()},
                          {p: (v, type(v)) for p, v in before.items()})
 
@@ -752,13 +754,14 @@ class C8ApplicabilitySweep(unittest.TestCase):
             'noise_on_completion', 'save_recordings', 'recordings_dir', 'log_dir',
             'ui_language')},
         'correction_popup.hotkey': set(),        # C12: Windows only is the platform
+        'correction_popup.history_length': set(),   # rc.5 item 25: always applies
         'updates.auto_check': set(), 'updates.channel': set(),
     }
 
     def test_every_setting_has_its_reviewed_dependencies(self):
         from config_models import conditions_of, setting_paths
         got = {'.'.join(k): {c['setting'] for c in conditions_of(k)} for k in setting_paths()}
-        self.assertEqual(len(self.REVIEWED), 53)   # control: the review covers all 53
+        self.assertEqual(len(self.REVIEWED), 54)   # control: the review covers all 54
         self.assertEqual(got, self.REVIEWED)
 
 
@@ -890,7 +893,7 @@ class G1GetConfigValue(FacadeCase):
         expected = deep_merged(current_defaults(), SAMPLE_USER_CONFIG)
         self.load(SAMPLE_USER_CONFIG)
         leaves = flatten(expected)
-        self.assertEqual(len(leaves), 54)   # control: 48 + 3 (rc.4) + 2 (rc.5) + the unknown key
+        self.assertEqual(len(leaves), 55)   # control: 48 + 3 (rc.4) + 3 (rc.5) + the unknown key
         for path, value in leaves.items():
             got = self.ConfigManager.get_config_value(*path.split('.'))
             self.assertEqual((got, type(got)), (value, type(value)), path)

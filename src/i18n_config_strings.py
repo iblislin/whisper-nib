@@ -120,6 +120,8 @@ FIELDS = (
     QT_TRANSLATE_NOOP('config:misc.ui_language', "The language of the program's windows, menus and notifications. auto follows the system's display language: Traditional Chinese (Taiwan, Hong Kong) gives zh_TW, anything else English. Takes effect after the program restarts."),
     QT_TRANSLATE_NOOP('config:correction_popup.hotkey', 'Hotkey'),
     QT_TRANSLATE_NOOP('config:correction_popup.hotkey', 'The key combination that opens and closes the correction popup from anywhere. Press Record and then the keys: Ctrl, Alt, Shift or Win with one letter, digit or F1-F24, such as Win+Q or Ctrl+Alt+Q. If another program already holds it, Ctrl+Alt+Q is used and the message below says why.'),
+    QT_TRANSLATE_NOOP('config:correction_popup.history_length', 'Entries in the list'),
+    QT_TRANSLATE_NOOP('config:correction_popup.history_length', "How many of the most recent dictations the correction list shows. This is separate from 'Save recordings', which is how many WAV files are kept: an entry older than that is still listed, with its text only and no audio."),
     QT_TRANSLATE_NOOP('config:updates.auto_check', 'Auto check'),
     QT_TRANSLATE_NOOP('config:updates.auto_check', "Look for a new version soon after start and then once a day. A new version is only announced (a notification and a tray menu item); nothing is downloaded until you choose it and confirm. The tray item 'Check for updates' checks at any time."),
     QT_TRANSLATE_NOOP('config:updates.channel', 'Channel'),

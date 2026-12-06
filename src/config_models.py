@@ -1087,6 +1087,14 @@ class CorrectionPopup(Section):
             'Press Record and then the keys: Ctrl, Alt, Shift or Win with one letter, digit or '
             'F1-F24, such as Win+Q or Ctrl+Alt+Q. If another program already holds it, '
             'Ctrl+Alt+Q is used and the message below says why.'))
+    # rc.5 item 25: was the constant MAX_ENTRIES (100) in ui/correction_panel.py.
+    history_length: int = Field(
+        100, ge=10, le=1000, title='Entries in the list',
+        json_schema_extra=ui(apply='live', step=10),
+        description=(
+            'How many of the most recent dictations the correction list shows. This is '
+            "separate from 'Save recordings', which is how many WAV files are kept: an entry "
+            'older than that is still listed, with its text only and no audio.'))
 
 
 class Updates(Section):

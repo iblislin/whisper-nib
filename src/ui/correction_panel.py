@@ -47,8 +47,9 @@ from ui import theme
 BODY_SPACING_EM = 0.3
 
 RECORDINGS_DIR_ENV = 'WHISPER_RECORDINGS_DIR'   # app_paths.RECORDINGS_ENV; tests set it
-# How many recent dictations the list holds (user, 2026-10-23: 10 → 100); the list shows
-# VISIBLE_ROWS at a time and scrolls, so the window does not grow with it.
+# How many recent dictations the list holds by default (user, 2026-10-23: 10 → 100); since rc.5
+# item 25 the setting correction_popup.history_length decides, this is its default and the
+# fallback. The list shows VISIBLE_ROWS at a time and scrolls, so the window does not grow with it.
 MAX_ENTRIES = 100
 VISIBLE_ROWS = 10
 NOT_COMMITTED = QT_TRANSLATE_NOOP('correction_popup', '(not submitted yet)')
@@ -92,10 +93,9 @@ MIN_VISIBLE_ROWS = 3
 # The application-wide base size (ui/theme.py, which took it from this popup); named here
 # as well because the list's row height and the box heights are computed from it.
 FONT_POINT_SIZE = theme.BASE_FONT_PT
-# index.tsv grows without bound (hundreds of KB), so only its tail is read. Measured
-# 2026-10-23: the newest 100 lines were ~7,200 characters (~21 KB as UTF-8 CJK), the
-# longest 270 characters; 512 KB leaves room for runs of long dictations.
-TAIL_BYTES = 512 * 1024
+# index.tsv grows without bound, so it is read backwards from its end in chunks of this size
+# until the list is full (read_recent); it is never read whole.
+READ_CHUNK_BYTES = 64 * 1024
 LABEL_CHARS = 30
 # Enter on the list fires submit twice (itemActivated + the propagated key); a second
 # submit inside this window is that echo, not a new request.
@@ -112,35 +112,63 @@ def recordings_dir():
     return app_paths.recordings_dir()
 
 
-def read_recent(limit=MAX_ENTRIES):
-    """
-    Return up to `limit` (wav, text) pairs from index.tsv, newest first.
-
-    Lines that do not parse (a truncated tail, a blank dictation) are skipped rather
-    than shown: an empty row would be a useless thing to offer for correction.
-    """
-    path = os.path.join(recordings_dir(), 'index.tsv')
+def history_length():
+    """correction_popup.history_length (rc.5 item 25), read on every call so a change applies
+    to the next reload; the default when the configuration is not loaded or the value is not a
+    usable count (tests, tools, a hand-edited file)."""
     try:
-        with open(path, 'rb') as f:
-            f.seek(0, os.SEEK_END)
-            size = f.tell()
-            start = max(0, size - TAIL_BYTES)
-            f.seek(start)
-            raw = f.read()
+        from utils import ConfigManager
+        value = ConfigManager.get_config_value('correction_popup', 'history_length')
+    except Exception:       # no ConfigManager (tests, tools)
+        return MAX_ENTRIES
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    return MAX_ENTRIES
+
+
+def _lines_backwards(path):
+    """The lines of a file as bytes, last first, reading it from its end one chunk at a time
+    so only as much as is asked for is read. A line is split on b'\\n' BEFORE decoding, so a
+    multi-byte character is never cut at a chunk edge."""
+    with open(path, 'rb') as f:
+        position = f.seek(0, os.SEEK_END)
+        pending = b''
+        while position > 0:
+            step = min(READ_CHUNK_BYTES, position)
+            position -= step
+            f.seek(position)
+            pending = f.read(step) + pending
+            lines = pending.split(b'\n')
+            pending = lines[0]          # may continue in the chunk before
+            yield from reversed(lines[1:])
+        yield pending
+
+
+def read_recent(limit=None):
+    """
+    Return up to `limit` (wav, text) pairs from index.tsv, newest first; `limit` defaults to
+    the history_length setting.
+
+    index.tsv is read from its end, chunk by chunk, until `limit` entries parsed -- no fixed
+    byte window (rc.5 item 25). Lines that do not parse (a truncated tail, a blank dictation)
+    are skipped rather than shown: an empty row would be a useless thing to offer for
+    correction, and it does not count towards the limit.
+    """
+    if limit is None:
+        limit = history_length()
+    path = os.path.join(recordings_dir(), 'index.tsv')
+    entries = []
+    try:
+        for raw in _lines_backwards(path):
+            # Rows written on Windows before the writer forced '\n' end in '\r\n'.
+            parts = raw.decode('utf-8', errors='replace').rstrip('\r').split('\t', 2)
+            if len(parts) < 3 or not parts[0].endswith('.wav') or not parts[2].strip():
+                continue
+            entries.append((parts[0], parts[2]))
+            if len(entries) >= limit:
+                break
     except OSError:
         return []
-    lines = raw.decode('utf-8', errors='replace').split('\n')
-    if start > 0:
-        lines = lines[1:]  # the first line of a mid-file read is almost surely cut off
-    entries = []
-    for line in reversed(lines):
-        # Rows written on Windows before the writer forced '\n' end in '\r\n'.
-        parts = line.rstrip('\r').split('\t', 2)
-        if len(parts) < 3 or not parts[0].endswith('.wav') or not parts[2].strip():
-            continue
-        entries.append((parts[0], parts[2]))
-        if len(entries) >= limit:
-            break
     return entries
 
 

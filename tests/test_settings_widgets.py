@@ -142,7 +142,7 @@ class WidgetByRule(unittest.TestCase):
                      'updates.channel', 'model_options.local.device'):
             self.assertEqual(kinds[path], 'button_group', path)
         numbers = [p for p, k in kinds.items() if k in ('number', 'decimal')]
-        self.assertEqual(len(numbers), 6, numbers)   # 7 until sample_rate left (rc.4 wave D)
+        self.assertEqual(len(numbers), 7, numbers)   # 7 until sample_rate left (rc.4 wave D); rc.5 item 25 added one
 
     def test_number_ranges(self):
         w = window(self)
