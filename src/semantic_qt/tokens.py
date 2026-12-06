@@ -76,6 +76,16 @@ TEXTAREA_LINE_HEIGHT = 1.2857                 # .ui.form textarea line-height
 DROPDOWN_PADDING_EM = (0.78571429, 2.1, 0.78571429, 1.0)
 DROPDOWN_MIN_WIDTH_EM = 14
 DROPDOWN_ITEM_PADDING_REM = (0.78571429, 1.14285714)
+# Fomantic-UI 2.9.4 dropdown.css:112 `.ui.dropdown .menu > .item { padding: 0.78571429rem
+# 1.14285714rem }` (the line above), and dropdown.css:263-272 `.ui.dropdown .menu > .item >
+# i.icon { margin-left: 0; float: none; margin-right: 0.78571429rem }`: an item's icon starts
+# at its left padding and the text follows 0.78571429rem after it (#11).
+MENU_ICON_GAP_REM = 0.78571429
+# Not a Fomantic value: the part of that icon-to-text gap Qt's Fusion menu already leaves
+# between an item's icon column and its text (measured 2026-12-07: with the QMenu::item left
+# padding at P and a 16 px icon the text starts at 1 + P + 16 + 5 px, the 1 being the menu
+# border), so the item's own left padding supplies the gap minus this.
+QT_MENU_ICON_RESERVE_PX = 6
 TAB_PADDING_EM = (0.92857143, 1.42857143)
 # `ui vertical tabular menu` item (rc.5 item 16). Horizontal padding is menu.css's
 # `.ui.vertical.menu .item { padding: .92857143em 1.14285714em }`; the vertical padding is

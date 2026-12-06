@@ -137,6 +137,60 @@ class Applied(unittest.TestCase):
         pad = ' '.join(f'{theme._px(v, self.base_px)}px' for v in theme.DROPDOWN_ITEM_PADDING_REM)
         self.assertIn(f'QMenu::item {{\n    background: transparent;\n    padding: {pad};', sheet)
 
+    def test_menu_icon_has_the_dropdown_item_s_left_padding(self):
+        # #11: dropdown.css (Fomantic 2.9.4) `.ui.dropdown .menu > .item { padding: .78571429rem
+        # 1.14285714rem }` puts the icon 1.14285714rem from the item's left edge, and
+        # `.ui.dropdown .menu > .item > i.icon { margin-right: .78571429rem }` keeps the text
+        # that far from it. Qt pads the item's text but draws QMenu::icon flush left.
+        sheet = theme.build_stylesheet(self.base_px)
+        left = theme._px(theme.DROPDOWN_ITEM_PADDING_REM[1], self.base_px)
+        gap = theme._px(theme.MENU_ICON_GAP_REM, self.base_px)
+        self.assertEqual(theme.MENU_ICON_GAP_REM, 0.78571429)
+        self.assertIn(f'QMenu::icon {{\n    left: {left}px;\n}}', sheet)
+        # the text starts after the icon plus the gap; Qt reserves QT_MENU_ICON_RESERVE_PX of
+        # that gap itself, so the item's own left padding supplies the rest
+        self.assertIn(f'    padding-left: {left + gap - theme.QT_MENU_ICON_RESERVE_PX}px;\n', sheet)
+
+    def icon_and_text_edges(self, scale_dpr=1.0):
+        """(icon left, icon right, text left) of the first tray menu item, in logical pixels,
+        found in the rendered menu: the first dark column, the gap after it, the next dark one."""
+        import tray
+        from PySide6.QtGui import QColor
+        with mock.patch.object(QSystemTrayIcon, 'show'):
+            t = tray.Tray(APP, on_open_window=lambda: None, on_correct=lambda: None,
+                          on_open_logs=lambda: None, on_exit=lambda: None)
+        self.addCleanup(t.menu.deleteLater)
+        menu = t.menu
+        menu.show()
+        self.addCleanup(menu.hide)
+        menu.ensurePolished()
+        APP.processEvents()
+        image = menu.grab().toImage()
+        dpr = image.devicePixelRatio()
+        rows = range(int(8 * dpr), int(self.base_px * 2 * dpr))
+
+        def dark(x):
+            return any(QColor(image.pixel(x, y)).value() < 150 for y in rows)
+
+        x = 2
+        while not dark(x):
+            x += 1
+        icon_left = x
+        while dark(x):
+            x += 1
+        icon_right = x
+        while not dark(x):
+            x += 1
+        return icon_left / dpr, icon_right / dpr, x / dpr
+
+    def test_the_rendered_tray_icon_starts_where_the_item_padding_ends(self):
+        left = theme._px(theme.DROPDOWN_ITEM_PADDING_REM[1], self.base_px)
+        gap = theme._px(theme.MENU_ICON_GAP_REM, self.base_px)
+        icon_left, icon_right, text_left = self.icon_and_text_edges()
+        # one pixel of menu border and about one of glyph side bearing before the drawn strokes
+        self.assertAlmostEqual(icon_left, left + 2, delta=2, msg=(icon_left, icon_right, text_left))
+        self.assertAlmostEqual(text_left - icon_right, gap, delta=2, msg=(icon_left, icon_right, text_left))
+
     def test_ok_is_primary_and_combos_use_a_styled_delegate(self):
         w = sw.SettingsWindow()
         self.addCleanup(dispose, w)

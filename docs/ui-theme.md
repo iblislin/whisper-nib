@@ -61,6 +61,7 @@ listed below.
 | dropdown padding, min width | `DROPDOWN_PADDING_EM`, `DROPDOWN_MIN_WIDTH_EM` | `.78571429em 2.1em .78571429em 1em`, 14em | `.ui.selection.dropdown` |
 | dropdown hover / open | `BORDER_HOVER` / `FOCUS_DROPDOWN` | `rgba(34,36,38,.35)` / `#96C8DA` | `.ui.selection.dropdown:hover`, `.active` |
 | dropdown items | `DROPDOWN_ITEM_PADDING_REM`, `DROPDOWN_ITEM_DIVIDER`, `ITEM_HOVER` | `.78571429rem 1.14285714rem`, `#FAFAFA` top border, `rgba(0,0,0,.05)` | `.ui.selection.dropdown .menu > .item`, `.ui.dropdown .menu > .item:hover` |
+| tray menu icon (#11) | `MENU_ICON_GAP_REM`, `QT_MENU_ICON_RESERVE_PX` | the icon starts at the item's left padding (`1.14285714rem`, `QMenu::icon { left }`) and the text follows `.78571429rem` after it (`QMenu::item` `padding-left` = padding + gap - 6 px, the 6 px being what Qt's Fusion menu already leaves, measured) | Fomantic-UI 2.9.4 `dropdown.css:112` `.ui.dropdown .menu > .item { padding: .78571429rem 1.14285714rem }` and `:263-272` `.ui.dropdown .menu > .item > i.icon { margin-right: .78571429rem }` |
 | dropdown arrow | `CARET_IMAGE` | caret-down, `rgba(0,0,0,.87)` at opacity .8 | `.ui.dropdown > .dropdown.icon:before { content: '\f0d7' }` |
 | checkbox box | `CHECKBOX_BOX_PX`, `CHECKBOX_RADIUS_PX` | 17 px at 14 px, `1px solid #D4D4D5`, 3 px, white | `.ui.checkbox label:before` (`0.21428571rem`) |
 | checkbox hover / checked / focus | | `rgba(34,36,38,.35)` / `rgba(34,36,38,.35)` / `#96C8DA` | `label:hover::before`, `input:checked ~ label:before`, `input:focus ~ label:before` |

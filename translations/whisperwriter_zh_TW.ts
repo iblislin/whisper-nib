@@ -1378,8 +1378,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>無法載入轉寫引擎：{error}</translation>
     </message>
     <message>
-        <source>Correct recent dictation…</source>
-        <translation>修正最近的口述…</translation>
+        <source>Correct recent dictation</source>
+        <translation>修正最近的口述</translation>
     </message>
     <message>
         <source>idle</source>

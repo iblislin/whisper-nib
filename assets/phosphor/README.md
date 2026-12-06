@@ -30,7 +30,7 @@ from logical size x devicePixelRatio and renders the SVG at that ratio; new code
 | `folder-open` | tray menu: 開啟記錄資料夾 |
 | `download-simple` | tray menu: 下載並更新 (shown once an update is found) |
 | `power` | tray menu: 結束 |
-| `pencil-simple` / `arrows-clockwise` (again) | tray menu: 修正最近的口述… / 檢查更新 |
+| `pencil-simple` / `arrows-clockwise` (again) | tray menu: 修正最近的口述 / 檢查更新 |
 | `cpu` | main window tab column: 模型 |
 | `microphone` (again) | main window tab column: 錄音 |
 | `magic-wand` | main window tab column: 後處理 |

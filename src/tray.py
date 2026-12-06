@@ -23,7 +23,7 @@ from i18n import QT_TRANSLATE_NOOP, translate
 OPEN_LOGS_LABEL = QT_TRANSLATE_NOOP('main', 'Open log folder')
 SETTINGS_LABEL = QT_TRANSLATE_NOOP('main', 'Settings')
 EXIT_LABEL = QT_TRANSLATE_NOOP('main', 'Exit')
-CORRECT_LABEL = QT_TRANSLATE_NOOP('main', 'Correct recent dictation…')
+CORRECT_LABEL = QT_TRANSLATE_NOOP('main', 'Correct recent dictation')
 # The tooltip's state words (the status names ResultThread emits).
 TRAY_STATES = {
     'idle': QT_TRANSLATE_NOOP('main', 'idle'),
