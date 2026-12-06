@@ -5,12 +5,20 @@
 #
 # Two MSIs per version (rc.5 item 22): the FULL one carries the q8_0 model, the APP-ONLY one
 # carries none (the app downloads a model from the models release, src/models.py, into the
-# user's models folder; the in-app updater always fetches the app-only MSI). The f16 MSI is
-# gone: f16 is downloadable from inside the app. Both share one UpgradeCode, so each upgrades
-# the other, and a downloaded model (outside the install folder) survives either way.
+# user's models folder; the in-app updater always fetches the app-only MSI). All share one
+# UpgradeCode, so each upgrades the others, and a downloaded model (outside the install
+# folder) survives either way.
 #
-# - workflow_dispatch: a test build. Builds and smoke-tests both MSIs. Nothing is published.
-# - tag win-vX.Y.Z (or win-vX.Y.Z-rc.N): the same, then publishes both MSIs to a prerelease,
+# The f16 transition: rc.4-and-earlier updaters only look for an MSI of their own variant, so
+# every version below 0.2.1 (rc.5 ... the final 0.2.0) ALSO builds, smoke-tests and publishes
+# a full f16 MSI (an f16 install then updates to it, and its new updater fetches the app-only
+# MSI from there on). From 0.2.1 the f16 steps are skipped. The step "Decide the f16 MSI"
+# decides from the version computed in "Version and mode" (ci.py f16-wanted), never from an
+# input.
+#
+# - workflow_dispatch: a test build. Builds and smoke-tests every MSI of its version. Nothing
+#   is published.
+# - tag win-vX.Y.Z (or win-vX.Y.Z-rc.N): the same, then publishes the MSIs to a prerelease,
 #   with a source zip of the tagged commit and SHA256SUMS.txt over every asset (uploaded
 #   last, so the updater never sees a half-published release). Only the beta update channel
 #   sees an -rc release.
@@ -141,6 +149,20 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           python -m pip install --require-hashes --no-deps -r packaging/windows/requirements.txt
           python -m pip check
+
+      # The f16 transition (rc.5 item 22): the version decides, not a switch. Every version below
+      # 0.2.1 also gets an f16 MSI so that an f16 install on an rc.4-or-earlier updater keeps
+      # finding updates; from 0.2.1 every f16 step below is skipped.
+      - name: Decide the f16 MSI (versions below 0.2.1 get one)
+        id: f16
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $build = python packaging/windows/ci.py f16-wanted --version $env:VERSION
+          if ($build -ne 'true' -and $build -ne 'false') { throw "f16-wanted printed '$build'" }
+          "build=$build" >> $env:GITHUB_OUTPUT
+          Write-Host "version $env:VERSION: f16 MSI $build"
 
       # GPL-3.0 §5(d) notices for the 「關於」 section: every locked package with its licence and
       # full text from its own metadata, plus whisper.cpp, icons, theme values, models. Fails
@@ -315,18 +337,58 @@ jobs:
           VERSION: ${{ steps.v.outputs.version }}
         run: python packaging/windows/ci.py install-test --msi out/WhisperWriter-zhTW-$env:VERSION-q8_0.msi --variant q8_0 --log logs/install-q8_0-again.log
 
+      # ---- f16 (versions below 0.2.1 only) -----------------------------------------------------
+      # A full MSI like q8_0, carrying the f16 model, so an f16 install on an rc.4-or-earlier
+      # updater finds `-f16.msi` + SHA256SUMS.txt. It must replace the full q8_0 install
+      # (same UpgradeCode, the variant is in the product name) and transcribe.
+      - name: Download and verify the f16 model
+        if: steps.f16.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python packaging/windows/ci.py fetch-models --variant f16 --out models
+
+      - name: Stage and build the f16 MSI
+        if: steps.f16.outputs.build == 'true'
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          MSI_VERSION: ${{ steps.v.outputs.msi_version }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python packaging/windows/ci.py stage --app build/dist/WhisperWriter --whispercpp wcpp-out --models models --variant f16 --out build/stage-f16 --notices build/cfg/THIRD_PARTY_NOTICES.txt
+          Remove-Item models/ggml-breeze-turbo-r32-f16.bin
+          $msi = "out/WhisperWriter-zhTW-$env:VERSION-f16.msi"
+          $icon = (Resolve-Path assets/ww-logo.ico).Path
+          $app = (Resolve-Path build/stage-f16).Path
+          wix build packaging/windows/WhisperWriter.wxs -arch x64 -d Version=$env:MSI_VERSION -d Variant=f16 `
+            -d "IconPath=$icon" -bindpath "App=$app" -intermediatefolder build/wixobj-f16 -o $msi
+          python packaging/windows/ci.py check-size $msi
+          Remove-Item -Recurse -Force build/stage-f16, build/wixobj-f16
+
+      - name: Install the f16 MSI over the full one (must replace it) and run it
+        if: steps.f16.outputs.build == 'true'
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: python packaging/windows/ci.py install-test --msi out/WhisperWriter-zhTW-$env:VERSION-f16.msi --variant f16 --log logs/install-f16.log --wav wcpp-out/samples/jfk.wav --report logs/selftest-installed-f16.json
+
       - name: Uninstall
         env:
           VERSION: ${{ steps.v.outputs.version }}
-        run: python packaging/windows/ci.py uninstall-test --msi out/WhisperWriter-zhTW-$env:VERSION-q8_0.msi --log logs/uninstall.log
+          F16: ${{ steps.f16.outputs.build }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          # the f16 install is the one on the machine when it was built, else the full q8_0 one
+          $variant = if ($env:F16 -eq 'true') { 'f16' } else { 'q8_0' }
+          python packaging/windows/ci.py uninstall-test --msi out/WhisperWriter-zhTW-$env:VERSION-$variant.msi --log logs/uninstall.log
 
-      # One publishing step, after every test: the release, both MSIs, the source zip, then
-      # SHA256SUMS.txt over ALL of them LAST (the updater needs the app-only MSI and the sums;
-      # a release without the sums is never offered), then the notes.
-      - name: Publish both MSIs, source zip, checksums and notes
+      # One publishing step, after every test: the release, every MSI (app-only, full q8_0 and,
+      # below 0.2.1, full f16), the source zip, then SHA256SUMS.txt over ALL of them LAST (the
+      # updaters need their MSI and the sums; a release without the sums is never offered),
+      # then the notes.
+      - name: Publish the MSIs, source zip, checksums and notes
         if: steps.v.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          F16: ${{ steps.f16.outputs.build }}
           VERSION: ${{ steps.v.outputs.version }}
           TAG: ${{ github.ref_name }}
           COMMIT: ${{ steps.v.outputs.commit }}
@@ -334,16 +396,19 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $q8 = "out/WhisperWriter-zhTW-$env:VERSION-q8_0.msi"
           $app = "out/WhisperWriter-zhTW-$env:VERSION-app.msi"
+          $f16 = "out/WhisperWriter-zhTW-$env:VERSION-f16.msi"
           $src = "out/whisper-nib-$env:VERSION-src.zip"
-          python packaging/windows/ci.py notes --template packaging/windows/release-notes.md --version $env:VERSION --commit $env:COMMIT --size q8_0=$q8 --size app=$app --out build/notes.md
+          $msis = @($q8, $app)
+          if ($env:F16 -eq 'true') { $msis += $f16 }
+          python packaging/windows/ci.py notes --template packaging/windows/release-notes.md --version $env:VERSION --commit $env:COMMIT --size q8_0=$q8 --size app=$app --size f16=$f16 --out build/notes.md
           # A re-run finds the release already there; only then is a failing `view` expected.
           $existing = gh release list -R $env:GITHUB_REPOSITORY --json tagName --jq '.[].tagName'
           if ($existing -notcontains $env:TAG) {
             gh release create $env:TAG -R $env:GITHUB_REPOSITORY --prerelease --verify-tag --title "WhisperWriter zh-TW $env:VERSION (Windows)" --notes-file build/notes.md
           }
-          gh release upload $env:TAG -R $env:GITHUB_REPOSITORY --clobber $q8 $app
+          gh release upload $env:TAG -R $env:GITHUB_REPOSITORY --clobber @msis
           git archive --format=zip --prefix="whisper-nib-$env:VERSION/" -o $src $env:COMMIT
-          python packaging/windows/ci.py sums out/SHA256SUMS.txt $q8 $app $src
+          python packaging/windows/ci.py sums out/SHA256SUMS.txt @msis $src
           gh release upload $env:TAG -R $env:GITHUB_REPOSITORY --clobber $src out/SHA256SUMS.txt
           gh release edit $env:TAG -R $env:GITHUB_REPOSITORY --notes-file build/notes.md
           gh release view $env:TAG -R $env:GITHUB_REPOSITORY --json assets --jq '.assets[] | [.name, .size] | @tsv'

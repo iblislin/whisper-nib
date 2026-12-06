@@ -560,6 +560,28 @@ class BundledModelCopy(unittest.TestCase):
         self.bundle(b'f16-model', 'f16')
         self.assertEqual(self.preserve(), os.path.join(self.lay.dir, F16))
 
+    def test_the_f16_copy_has_the_f16_bytes_and_survives_the_app_only_msi(self):
+        # the f16 transition (rc.5 item 22): an f16 install updated by the new updater to the
+        # app-only MSI. The MSI removes the bundled file; the copy is what is left, and the
+        # model in use afterwards, with no q8_0 file invented next to it.
+        self.bundle(b'f16-model-bytes', 'f16')
+        copied = self.preserve()
+        with open(copied, 'rb') as f:
+            self.assertEqual(f.read(), b'f16-model-bytes')
+        self.assertTrue(os.path.isfile(self.lay.bundled), 'a copy, not a move')
+        self.assertEqual(sorted(os.listdir(self.lay.dir)), [F16])
+        os.remove(self.lay.bundled)                                  # what the app-only MSI does
+        choice = self.lay.resolve()
+        self.assertEqual((choice.path, choice.source), (copied, 'models_dir'))
+
+    def test_with_a_model_already_in_the_models_folder_the_bundled_f16_is_not_in_use(self):
+        self.bundle(b'f16-model-bytes', 'f16')
+        touch(os.path.join(self.lay.dir, Q8), b'q8')
+        # the models folder outranks the bundled model, so the user is not left without one
+        # and nothing is copied
+        self.assertIsNone(self.preserve())
+        self.assertEqual(sorted(os.listdir(self.lay.dir)), [Q8])
+
     def test_after_the_copy_the_model_in_use_is_the_copy(self):
         self.bundle()
         copied = self.preserve()

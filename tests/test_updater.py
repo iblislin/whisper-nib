@@ -196,7 +196,7 @@ class Channels(unittest.TestCase):
         self.assertEqual(re.sub(strip, '', '0.2.0-rc.1'), '0.2.0')
         self.assertEqual(re.sub(strip, '', '0.2.0-rc.0'), '0.2.0')
         self.assertEqual(re.sub(strip, '', '0.2.0'), '0.2.0')
-        self.assertEqual(workflow.count('-d Version=$env:MSI_VERSION'), 2)
+        self.assertEqual(workflow.count('-d Version=$env:MSI_VERSION'), 3)      # q8_0, app, f16
         self.assertNotIn('-d Version=$env:VERSION', workflow)
         # asset names and build-info keep the full version
         self.assertIn('out/WhisperWriter-zhTW-$env:VERSION-q8_0.msi', workflow)

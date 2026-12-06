@@ -10,7 +10,8 @@ rc.5 item 22, the packaging side: the app-only MSI next to the full q8_0 one.
   `check_selftest_report(model_source=...)`;
 - the install steps leave a marker in the models folder and expect it back after each upgrade;
 - the workflow builds, installs and smoke-tests both MSIs, keeps every smoke step of the full one,
-  drops the f16 MSI, and SHA256SUMS.txt covers every asset; WiX keeps ONE UpgradeCode and has no
+  and SHA256SUMS.txt covers every asset (the f16 MSI of the versions below 0.2.1 is pinned in
+  tests/test_windows_ci.py::F16Transition); WiX keeps ONE UpgradeCode and has no
   component for the models folder.
 
 Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_ci_app_only
@@ -140,6 +141,18 @@ class FetchModels(unittest.TestCase):
         files[models.SUMS_FILE] = self.sums(files)
         quiet(ci.fetch_models, self.tmp.name, repo='x/y', runner=self.runner(files))
         self.assertNotIn(F16, self.calls[0])
+
+    def test_the_f16_variant_asks_for_the_f16_model_and_the_vad_and_verifies_them(self):
+        # the f16 MSI of the versions below 0.2.1 (tests/test_windows_ci.py::F16Transition)
+        files = {F16: b'f16-model', models.VAD_FILE: b'vad'}
+        files[models.SUMS_FILE] = self.sums(files)
+        paths = quiet(ci.fetch_models, self.tmp.name, 'f16', repo='x/y', runner=self.runner(files))
+        asked = [self.calls[0][i + 1] for i, a in enumerate(self.calls[0]) if a == '-p']
+        self.assertEqual(sorted(asked), sorted([F16, models.VAD_FILE, models.SUMS_FILE]))
+        self.assertEqual([os.path.basename(p) for p in paths], [F16, models.VAD_FILE])
+        files[models.SUMS_FILE] = b'%s  %s\n' % (b'0' * 64, F16.encode())     # and a bad sum fails
+        with self.assertRaises(SystemExit):
+            quiet(ci.fetch_models, self.tmp.name, 'f16', repo='x/y', runner=self.runner(files))
 
     def test_a_wrong_checksum_fails(self):
         files = {Q8: b'model', models.VAD_FILE: b'vad', models.SUMS_FILE: b'%s  %s\n' % (b'0' * 64, Q8.encode())}
@@ -346,12 +359,13 @@ class Workflow(unittest.TestCase):
         self.assertIn('--variant q8_0', self.run_of('Install the full MSI over'))
         self.assertTrue(names)
 
-    def test_the_f16_msi_is_gone(self):
-        self.assertNotIn('Variant=f16', self.text)
-        self.assertNotIn('-f16.msi', self.text)
+    def test_the_f16_msi_is_built_only_by_the_version_rule(self):
+        # (the rule and its steps are pinned in tests/test_windows_ci.py::F16Transition; here only
+        # that the app-only work did not bring a hand switch back and that every MSI is counted)
         self.assertNotIn('build_f16', self.text)
-        self.assertNotIn('f16', ' '.join(self.names).lower())
-        self.assertEqual(self.text.count('-d Version=$env:MSI_VERSION'), 2)
+        self.assertNotIn('IN_F16', self.text)
+        self.assertEqual(self.text.count("steps.f16.outputs.build == 'true'"), 3)
+        self.assertEqual(self.text.count('-d Version=$env:MSI_VERSION'), 3)       # q8_0, app, f16
 
     def test_the_models_release_is_named_by_the_shared_constant_only(self):
         self.assertNotIn(models.MODELS_TAG, self.text)
@@ -363,15 +377,16 @@ class Workflow(unittest.TestCase):
                       self.run_of('Smoke - the app-only install uses a model'))
 
     def test_sha256sums_covers_every_asset_and_is_uploaded_last(self):
-        publish = self.run_of('Publish both MSIs')
-        self.assertIn('ci.py sums out/SHA256SUMS.txt $q8 $app $src', publish)
+        publish = self.run_of('Publish the MSIs')
+        self.assertIn('ci.py sums out/SHA256SUMS.txt @msis $src', publish)
         assets = re.findall(r'gh release upload \$env:TAG -R \$env:GITHUB_REPOSITORY --clobber ([^\n]+)', publish)
         uploaded = ' '.join(assets)
-        for var in ('$q8', '$app', '$src', 'out/SHA256SUMS.txt'):
+        for var in ('@msis', '$src', 'out/SHA256SUMS.txt'):
             self.assertIn(var, uploaded)
+        self.assertIn('$msis = @($q8, $app)', publish)               # (f16 is added by the version rule)
         self.assertTrue(assets[-1].endswith('out/SHA256SUMS.txt'), assets)
-        self.assertEqual(self.step('Publish both MSIs')['if'], "steps.v.outputs.release == 'true'")
-        self.assertIn('--size q8_0=$q8 --size app=$app', publish)
+        self.assertEqual(self.step('Publish the MSIs')['if'], "steps.v.outputs.release == 'true'")
+        self.assertIn('--size q8_0=$q8 --size app=$app --size f16=$f16', publish)
 
     def test_the_secret_is_still_mapped_only_where_it_is_needed(self):
         # (the "Version and mode" step maps only `secrets.WW_UPDATE_TOKEN != ''`, a boolean)
@@ -384,7 +399,7 @@ class Workflow(unittest.TestCase):
     def test_each_msi_is_built_from_its_own_stage(self):
         self.assertIn('Resolve-Path build/stage)', self.run_of('Build the q8_0 MSI'))
         self.assertIn('Resolve-Path build/stage-app)', self.run_of('Build the app-only MSI'))
-        self.assertEqual(self.text.count('--notices build/cfg/THIRD_PARTY_NOTICES.txt'), 2)
+        self.assertEqual(self.text.count('--notices build/cfg/THIRD_PARTY_NOTICES.txt'), 3)   # + the f16 one
 
 
 class Wix(unittest.TestCase):

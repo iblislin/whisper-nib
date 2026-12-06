@@ -4,8 +4,9 @@
 
 ## 結論（TL;DR）
 
-- `.github/workflows/windows-msi.yml` 在 GitHub Actions（`windows-2022`）上建置：whisper.cpp v1.9.6（Vulkan）→ PyInstaller one-folder → WiX v5 MSI，**兩個 MSI**（rc.5 起，見 `docs/models.md`）：完整版 `q8_0`（內含 q8_0 模型）與純程式版 `app`（不含 ggml 模型，模型在程式裡下載），同一個 UpgradeCode，所以裝其中一個會取代另一個（兩個方向都行，下載的模型不受影響）。f16 的 MSI 已取消，f16 在程式裡下載。
-- 推 tag `win-vX.Y.Z` 就會建兩個 MSI、測試、發佈到同名的 prerelease，附上該 commit 的原始碼 zip 與涵蓋**所有**資產的 `SHA256SUMS.txt`（最後上傳）。手動觸發（`workflow_dispatch`）只建置與測試，不發佈。
+- `.github/workflows/windows-msi.yml` 在 GitHub Actions（`windows-2022`）上建置：whisper.cpp v1.9.6（Vulkan）→ PyInstaller one-folder → WiX v5 MSI，**每個版本兩到三個 MSI**（rc.5 起，見 `docs/models.md`）：完整版 `q8_0`（內含 q8_0 模型）、純程式版 `app`（不含 ggml 模型，模型在程式裡下載），以及**低於 0.2.1 的版本**（0.2.0-rc.5 … 0.2.0 正式版）另外有完整版 `f16`（內含 f16 模型）。同一個 UpgradeCode，所以裝其中一個會取代另一個（各方向都行，下載的模型不受影響）。
+- **f16 的過渡期**：0.2.0-rc.4 以前的程式內更新只找「和自己同模型版本」的 MSI，所以 f16 使用者要有 `-f16.msi` 才收得到更新。因此每個**低於 0.2.1** 的版本都照常建置、測試並發佈 `-f16.msi`（檔名與以前完全相同，`updater.msi_asset_name(version, 'f16')`；也在 `SHA256SUMS.txt` 裡）；f16 使用者更新到它之後，新的更新程式改抓 `-app.msi`，更新前先把內建的 f16 模型複製到模型資料夾（`models.preserve_bundled_model`，由 `variant.txt` 決定檔名 `ggml-breeze-turbo-r32-f16.bin`）。**0.2.1 起不再建置 f16 MSI**：workflow 的「Decide the f16 MSI」步驟用 `ci.py f16-wanted --version <版本>`（`F16_UNTIL = (0, 2, 1)`，比較 X.Y.Z 的數字部分，所以 `0.2.1-rc.1` 也沒有）依 **Version and mode 算出的版本**決定，不是手動輸入；之後所有 f16 步驟（下載模型、組裝與建置、裝在完整版之上、發佈）都被略過，release notes 的 f16 列與升級說明（`release-notes.md` 的 `<!-- f16:begin -->…<!-- f16:end -->` 區塊）也自動消失。手動觸發的測試建置也依版本決定（預設版本 `0.0.<run>` 低於 0.2.1，所以會建 f16；要略過就填 `0.2.1`）。規則由 `tests/test_windows_ci.py::F16Transition` 釘住。
+- 推 tag `win-vX.Y.Z` 就會建置所有 MSI、測試、發佈到同名的 prerelease，附上該 commit 的原始碼 zip 與涵蓋**所有**資產的 `SHA256SUMS.txt`（最後上傳）。手動觸發（`workflow_dispatch`）只建置與測試，不發佈。
 - CI 的 runner 沒有 GPU，所以 CI 只能證明：bundle 完整、whisper-server 在 CPU 上轉寫得出 jfk.wav、凍結後的 app 讀得到設定並完成後處理（含 OpenCC）、app 被強制結束時 whisper-server 會一起結束、MSI 能以一般使用者身分安裝／升級／移除。**Vulkan 在真的 AMD 顯示卡上的正確性與速度沒有驗證過。**
 
 ## 安裝後的配置
@@ -17,7 +18,7 @@
 | `…\_internal\PySide6\plugins\` | 只留 `platforms`（`qwindows.dll`）、`styles`、`imageformats`、`iconengines`、`tls` 等 Widgets 用得到的；`whisperwriter.spec` 刪掉 `opengl32sw.dll`（約 20 MB）、Qt Quick／Qml／Pdf 與 `platforminputcontexts`。Windows 的中文輸入法（IME）由 `qwindows.dll` 本身處理，不需要任何 input-context plugin |
 | `…\whisper.cpp\` | `whisper-server.exe`、`whisper.dll`、`ggml*.dll`（每種 CPU 指令集一個 `ggml-cpu-*.dll`、`ggml-vulkan.dll`）、MSVC runtime DLL |
 | `…\models\ggml-breeze-turbo-r32.bin` | 完整版內建的模型；檔名不帶 q8_0／f16，換版本時設定檔不用改。**純程式版沒有這個檔案**；程式內下載的模型在 `%LOCALAPPDATA%\WhisperWriter\models`（安裝資料夾之外，升級與解除安裝都不動它），解析順序見 `docs/models.md` |
-| `…\models\ggml-silero-v6.2.0.bin`、`variant.txt` | VAD 模型（兩種 MSI 都有）；`variant.txt` 寫 `q8_0`、`f16`（舊版）或 `app` |
+| `…\models\ggml-silero-v6.2.0.bin`、`variant.txt` | VAD 模型（兩種 MSI 都有）；`variant.txt` 寫 `q8_0`、`f16`（低於 0.2.1 的版本才有 f16 MSI）或 `app` |
 | `%APPDATA%\WhisperWriter\config.yaml` | 使用者設定；第一次啟動時從 `default-config.yaml` 複製，之後不再覆蓋 |
 | `%APPDATA%\WhisperWriter\whisperwriter.log` | stdout／stderr（視窗程式沒有主控台），含轉寫文字 |
 | `%APPDATA%\WhisperWriter\logs\whisper-server.log`（＋`.1`、`.2`） | 0.1.2 起：whisper-server 的輸出與 backend 事件（裝置、flash attention、重啟、每次聽寫的字數），**不含轉寫文字**；約 2 MB 換檔。系統匣「開啟記錄資料夾」開這裡。見 `docs/whispercpp-backend.md`「記錄檔」 |
@@ -110,8 +111,8 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 | 組裝 | `packaging/windows/ci.py stage`：app ＋ `whisper.cpp\` ＋ `models\` ＋ `licenses\`；`--variant app` 不放 ggml 模型 |
 | 煙霧測試 | `ci.py smoke-server`（`-ng`，jfk.wav 須含 "country"）、`smoke-selftest`（`WhisperWriter.exe --selftest`，含版本與 `update_token`）、`update-check`（更新程式的 dry run，見「應用程式內更新」）、`smoke-kill`；選用：`vulkan_swrast` 裝 Mesa lavapipe 後不加 `-ng` 再跑一次（實測只驗證到「有 Vulkan loader、沒有可用裝置時退回 CPU」，見「已知限制」） |
 | MSI | WiX 5.0.2（dotnet tool，MS-RL 授權，不需要 v6+ 的 EULA），`packaging/windows/WhisperWriter.wxs`；`check-size` 確認 < 2 GiB |
-| 安裝測試 | `ci.py install-test`：`msiexec /qn` 安裝、只有一個產品、`variant.txt` 正確、開始功能表捷徑存在、從安裝目錄跑 selftest；純程式版裝在完整版之上驗證「取代」，並跑 `--selftest` 的無模型案例（`check_no_model_report`）；`models-dir-test` 驗證放進模型資料夾的模型找得到、轉寫得出來；再把完整版裝回純程式版之上（另一個方向）；每次安裝前後模型資料夾裡的標記檔都必須還在；最後 `uninstall-test` |
-| 發佈 | 只在 tag：建 prerelease、上傳兩個 MSI → 原始碼 zip（`git archive`）→ `SHA256SUMS.txt`（涵蓋全部，最後上傳），release notes 來自 `packaging/windows/release-notes.md` |
+| 安裝測試 | `ci.py install-test`：`msiexec /qn` 安裝、只有一個產品、`variant.txt` 正確、開始功能表捷徑存在、從安裝目錄跑 selftest；純程式版裝在完整版之上驗證「取代」，並跑 `--selftest` 的無模型案例（`check_no_model_report`）；`models-dir-test` 驗證放進模型資料夾的模型找得到、轉寫得出來；再把完整版裝回純程式版之上（另一個方向）；每次安裝前後模型資料夾裡的標記檔都必須還在；低於 0.2.1 的版本再下載 f16 模型、建 f16 MSI、裝在完整版 q8_0 之上驗證「取代」並轉寫（`install-test --variant f16`）；最後 `uninstall-test`（移除當時裝著的那一個） |
+| 發佈 | 只在 tag：建 prerelease、上傳所有 MSI（`-app`、`-q8_0`，低於 0.2.1 還有 `-f16`）→ 原始碼 zip（`git archive`）→ `SHA256SUMS.txt`（涵蓋全部，最後上傳），release notes 來自 `packaging/windows/release-notes.md`（f16 的部分依版本決定） |
 
 ### `--selftest`
 
@@ -120,8 +121,8 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 ### MSI 的設計
 
 - `Scope="perUser"`，裝到 `%LOCALAPPDATA%\Programs\WhisperWriter-zhTW`，不跳 UAC。
-- UpgradeCode `ac4a2375-0075-4f29-9fc8-4fe2bb8cbf66` **永遠不要改**：所有版本與兩種模型共用，`AllowSameVersionUpgrades="yes"` 讓同版本的 `app`／`q8_0`（以及舊的 f16）互相取代；下載的模型在安裝資料夾之外、不是任何 component，所以不受影響。
-- 產品名稱與檔名帶 variant：`WhisperWriter zh-TW (q8_0)`、`WhisperWriter zh-TW (app)`、`WhisperWriter-zhTW-0.2.0-app.msi`。
+- UpgradeCode `ac4a2375-0075-4f29-9fc8-4fe2bb8cbf66` **永遠不要改**：所有版本與兩種模型共用，`AllowSameVersionUpgrades="yes"` 讓同版本的 `app`／`q8_0`／`f16` 互相取代；下載的模型在安裝資料夾之外、不是任何 component，所以不受影響。
+- 產品名稱與檔名帶 variant：`WhisperWriter zh-TW (q8_0)`、`WhisperWriter zh-TW (f16)`、`WhisperWriter zh-TW (app)`、`WhisperWriter-zhTW-0.2.0-app.msi`。
 - Cabinet 內嵌、`mszip`；`MaximumUncompressedMediaSize=512`（MB），模型會自己一個 cabinet。f16 模型 1,624,555,275 bytes，在 CAB 單檔與單一 cabinet 的 2 GB 上限之內，整個 MSI 也在 GitHub release asset 的 2 GiB 之內（CI 會檢查）。
 - 解除安裝不動 `%APPDATA%\WhisperWriter`，也不動 `DisabledHotkeys`。
 

@@ -1,14 +1,22 @@
 # Models: the app-only MSI and the in-app download (rc.5 item 22)
 
-Since 0.2.0-rc.5 a release has two MSIs and the model is a separate thing:
+Since 0.2.0-rc.5 a release has an app-only and a full MSI, and the model is a separate thing:
 
 | Asset | Contains | Used for |
 |---|---|---|
 | `WhisperWriter-zhTW-<v>-q8_0.msi` | the app, whisper.cpp, the q8_0 model, the Silero VAD | first install without a download |
 | `WhisperWriter-zhTW-<v>-app.msi` | the same, **without** the ggml model (the VAD stays: it is small) | the in-app updater always fetches this one |
+| `WhisperWriter-zhTW-<v>-f16.msi` | the same as the q8_0 one with the f16 model; **only for versions below 0.2.1** | an f16 install on an rc.4-or-earlier updater, which only looks for its own variant |
 
-The f16 MSI is gone; f16 is a download from inside the app. Both MSIs have the same UpgradeCode, so
-each replaces the other (`AllowSameVersionUpgrades`), in both directions.
+**The f16 transition.** rc.4-and-earlier updaters (and their fixed `msi_asset_name(version, 'f16')`
+lookup) offer an f16 install only an `-f16.msi`, so every version below 0.2.1 (0.2.0-rc.5 ... the final
+0.2.0) builds, smoke-tests and publishes one next to the other two, with the same file name as always
+and a line in `SHA256SUMS.txt`. The new updater of such an install then fetches the app-only MSI from
+there on, after copying the bundled f16 model into the models directory (see "Upgrading from a full
+install"). From 0.2.1 the workflow skips every f16 step; the choice is made from the version, not a
+manual input (`ci.py f16-wanted`, `F16_UNTIL`, pinned by `tests/test_windows_ci.py::F16Transition`),
+and from then on f16 is only a download from inside the app. All the MSIs have the same UpgradeCode, so
+each replaces the others (`AllowSameVersionUpgrades`), in every direction.
 
 ## Where models live
 
@@ -68,8 +76,8 @@ A build without the token (a source run, a fork) says so in the dialog and names
 
 `UpdateController` runs `main.preserve_model` on the download's worker thread after the app-only MSI
 is verified and **before** the install helper starts: when the model in use is the bundled one it is
-copied into the models directory under its catalogue name (`ggml-breeze-turbo-r32-q8_0.bin`, from
-`models/variant.txt`; through `.part` and an atomic rename; the free space is checked). A failed copy
+copied into the models directory under its catalogue name (`ggml-breeze-turbo-r32-q8_0.bin` or, for the
+f16 install, `ggml-breeze-turbo-r32-f16.bin`, from `models/variant.txt`; through `.part` and an atomic rename; the free space is checked). A failed copy
 stops the update with the reason, so the user is never left without a model. Installing an MSI by hand
 does not do this copy.
 
@@ -92,5 +100,9 @@ selftest with `--model-source bundled`, updater dry run, kill test, install, sel
 3. `models-dir-test`: a model copied into the models folder is found (`model_source: models_dir`)
    and transcribes jfk.wav through the installed app-only MSI;
 4. install the full MSI **over the app-only one** (the other direction; marker survives again);
-5. uninstall; on a tag publish both MSIs, the source zip and `SHA256SUMS.txt` over **all** of them
-   (uploaded last).
+5. only for versions below 0.2.1 (`steps.f16.outputs.build`, from the "Decide the f16 MSI" step):
+   download the f16 model (`fetch-models --variant f16`), stage and build the f16 MSI
+   (`--variant f16 --out build/stage-f16`, `-d Variant=f16`), install it **over the full q8_0 one**
+   (`install-test --variant f16`, which also runs the selftest with the bundled model);
+6. uninstall (the f16 MSI when it was built, else the q8_0 one); on a tag publish every MSI, the source
+   zip and `SHA256SUMS.txt` over **all** of them (uploaded last).
