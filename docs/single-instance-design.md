@@ -120,6 +120,19 @@ Qt docs (https://doc.qt.io/qt-6/qlocalserver.html):
   nothing about liveness, and an explicit **ack line** from the primary's event loop is what
   proves it is responsive. Measured with PySide6 6.12.1: a request and an ack round-trip
   through `waitForConnected` / `waitForReadyRead` with no event loop running in the client.
+- **Names versus paths** (round 2, review m1). The docs say of `listen(name)`: *"Usually you
+  would just pass in a name like "foo", but on Unix this could also be a path such as
+  "/tmp/foo" and on Windows this could be a pipe path such as "\\.\pipe\foo"."* A bare name
+  on Unix is placed under `QDir::tempPath()`. Measured with PySide6 6.12.1:
+  - `QDir.tempPath()` re-reads `$TMPDIR` on every call, so two launches with different
+    `TMPDIR` look for different socket files. A healthy primary would then look hung.
+  - An absolute path listens and connects, and `UserAccessOption` gives the socket file mode
+    0700. Closing the server removes the file.
+  - Path length: 106 bytes listen; 107, 108 and 120 bytes fail with
+    `QLocalServer::listen: Name error` (`sun_path` is 108 bytes).
+
+  So on Linux the socket is an absolute per-user path (§5.1). On Windows the pipe namespace
+  `\\.\pipe\` is the same for every environment, and the bare name stays.
 
 ## 4. Where the evidence differs from the spec
 
@@ -144,22 +157,48 @@ Qt docs (https://doc.qt.io/qt-6/qlocalserver.html):
    - **Windows:** verified by reading `win_job.py` and `whispercpp_backend.py`. The child is
      assigned to a `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` job whose only handle the app holds,
      and the kernel kills the job when the app dies.
-   - **Linux:** the backend registers only `atexit(self.close)`. A SIGKILL of the primary
-     therefore leaves whisper-server running, unless the app runs under the systemd unit, whose
-     cgroup stops it. That gap was there before this change and is not changed by it.
-     Reported, not fixed (out of scope).
+   - **Linux: a known gap** (review m4b). The backend registers only `atexit(self.close)`. A
+     SIGKILL of the primary therefore leaves whisper-server running, holding the GPU, unless
+     the app runs under the systemd unit, whose cgroup stops it. The spec's line "the primary
+     dies → its whisper-server child dies with it" therefore holds on Windows and under
+     systemd, and **not** for a Linux primary started from a shortcut and killed with -9. The
+     next primary starts its own server alongside the orphan. The gap predates this change and
+     is not touched by it. Fixing it (for example `PR_SET_PDEATHSIG` in the child) is a
+     separate item.
+6. **Where the lock lives was derived from the environment in round 1** (review B1). It is now
+   a function of the uid alone (§5.1). With round 1's `$XDG_RUNTIME_DIR`-first rule, a launch
+   without that variable (sudo -u, env -i, a session without pam_systemd) locked a different
+   file. It became a second primary and then unlinked the first one's socket. That is the
+   rc.8 quirk again, so "stale by construction" (§3.3) was false.
+7. **The claim comes before `prepare_frozen_environment()`** (review m3). `prepare` seeds
+   `config.yaml` with an `exists()`-then-`copyfile` sequence and opens the log. A losing
+   launch must not write user files, so it now exits before `prepare` runs (§6.1).
 
 ## 5. The lock
 
 ### 5.1 Linux (and any non-Windows OS)
 
-- Path: `$XDG_RUNTIME_DIR/<name>.lock` when `XDG_RUNTIME_DIR` is set and is a directory. That
-  directory is per user, mode 0700 and a local tmpfs, per the XDG Base Directory spec.
-  Otherwise `app_paths.user_data_dir()/<name>.lock` (`~/.config/WhisperWriter`). It is never
-  in `/tmp`, where another user could pre-create or symlink the name.
-- `<name>` is `correction_ipc.ipc_name()`, i.e. `whisperwriter-<uid>`, or the test override
-  `WHISPERWRITER_IPC_NAME`. The lock and the socket always use one name, so a test instance
-  never touches the real lock.
+- **One location rule for the lock AND the socket, from the uid alone** (round 2, review
+  B1/m1): `correction_ipc.posix_paths(uid, passwd home)`.
+  - `<home>/.config/WhisperWriter/whisperwriter-<uid>.lock`, and
+  - `<home>/.config/WhisperWriter/whisperwriter-<uid>.sock` beside it,
+  - where `<home>` is `pwd.getpwuid(os.getuid()).pw_dir`. `$HOME`, `$XDG_RUNTIME_DIR`,
+    `$TMPDIR` and `$APPDATA` are never read.
+- So every launch of one uid finds the same lock and the same socket, whatever its
+  environment. A unit test varies all four variables; a process test races a launch with
+  `XDG_RUNTIME_DIR` against one without it, with another `TMPDIR` and `HOME`.
+- Why not `/run/user/<uid>`: it exists only while the user has a logind session. A primary
+  started without one, followed by a login, would put two launches on two different files.
+- The socket path has one fallback, used only when it is longer than Qt's 106 bytes (§3.3):
+  `/run/user/<uid>/whisperwriter-<uid>.sock`, if that directory is ours and mode 0700, else a
+  bare name, which is TMPDIR-dependent. That last resort is a documented limitation. The lock
+  never moves, so even then there is only one primary. The worst case is that a second launch
+  cannot reach a primary with a different `TMPDIR` and reports "not responding".
+- Never in `/tmp`, where another user could pre-create or symlink the name.
+- The only override is the test variable `WHISPERWRITER_IPC_NAME`, never set in production.
+  An absolute value is the socket, with the lock at `<value>.lock`, so a test instance never
+  touches the real lock.
+- `start_ipc_server` creates the directory (mode 0700) before listening.
 - `os.open(path, O_RDWR | O_CREAT, 0o600)`, then `fcntl.flock(fd, LOCK_EX | LOCK_NB)`.
   `BlockingIOError` means *held by another process*. The fd is closed and the caller is told
   "busy".
@@ -175,9 +214,14 @@ Qt docs (https://doc.qt.io/qt-6/qlocalserver.html):
 
 ### 5.2 Windows
 
-- `CreateMutexW(NULL, FALSE, "Local\\<name>")`, with `<name>` from `ipc_name()`
-  (`whisperwriter-<USERNAME>`). Any `\` in it becomes `_`, because the docs forbid a backslash
+- `CreateMutexW(NULL, FALSE, "Local\\<name>")`, with `<name>` from `ipc_name()`, i.e.
+  `whisperwriter-<user>`. `<user>` comes from the process token (`GetUserNameW`), not the
+  `USERNAME` variable (round 2). Any `\` in it becomes `_`, because the docs forbid a backslash
   after the prefix.
+- Scope: `Local\` is the session namespace, one per logon session (§3.2), and the name carries
+  the token's user. A second session (fast user switching, RDP) or another account in this
+  session therefore never meets this mutex. Nothing here reads the environment, so the Windows
+  identity needed no change for B1. Only the user name moved from the variable to the token.
 - A handle with `GetLastError() == ERROR_ALREADY_EXISTS` means busy, and the handle is
   **closed at once** (§3.2).
 - `NULL` with `ERROR_ACCESS_DENIED` means the name exists and belongs to someone else: busy.
@@ -196,9 +240,21 @@ fixes.
 
 ### 6.1 A GUI launch
 
-`single_instance.claim()` runs in `src/main.py`'s `__main__` path, before `WhisperWriterApp`
-(and so before any model, tray or window). It loops until a deadline (`WAKE_TIMEOUT_S = 20`,
-Chromium's figure):
+`single_instance.claim()` is the first thing a GUI launch does in `src/main.py`'s `__main__`.
+It runs **before `prepare_frozen_environment()`** (round 2, review m3), and so before any
+config seeding, log file, model, tray or window. A launch that loses therefore writes no user
+file: it never runs `seed_user_config`'s `exists()`-then-`copyfile`, which could truncate the
+primary's fresh `config.yaml` during a burst of double-clicks right after an MSI install. The
+alternative, atomic seeding (an O_EXCL temp file plus a no-clobber rename), was rejected for
+two reasons:
+- a loser could still win the rename and create the config, and the primary would then not
+  see a first run, so it would not open its window;
+- the loser would still open and append to the log.
+
+The losing launch needs nothing from `prepare`: the theme finds its assets through
+`app_paths.bundle_dir()`, not the cwd. In a windowed frozen build its `print()` goes nowhere
+(Python's `print` returns when `sys.stdout` is `None`). The claim loops until a deadline
+(`WAKE_TIMEOUT_S = 20`, Chromium's figure):
 
 1. **Try the lock.** If it is taken, return `PRIMARY` and build the app normally.
 2. Otherwise, if there is no open connection, **try to connect** to the primary's socket
@@ -218,9 +274,12 @@ At the deadline the outcome is `NOT_RESPONDING`. The launch shows a themed `sema
 It then exits with status 3. It **never kills the other process**. Both texts go through the
 app's catalogue (context `main`, `translations/whisperwriter_zh_TW.ts`).
 
-The primary's side is one more request on the existing correction socket: `show` calls
-`show_window()` (the window's `bring_to_front()`), then writes `ok\n` before the existing
-`disconnectFromServer()`. Qt flushes pending writes before closing. `open` and `toggle` are
+The primary's side is one more request on the existing correction socket. `show` **first
+writes `ok\n`**, then calls `show_window()` (the window's `bring_to_front()`), and an exception
+from that is printed, not raised (round 2, review m4a). The answer means "this event loop is
+alive", so a window that fails to come up must not make the next launch report a live primary
+as hung. The existing `disconnectFromServer()` follows, and Qt flushes pending writes before
+closing. `open` and `toggle` are
 unchanged, and so is `bin/whisper-correct`.
 
 A Qt application object is needed for the socket and for the dialog. `claim()` makes one
@@ -273,22 +332,49 @@ next to the real app neither blocks nor is blocked, and does not steal its socke
   `WAKE_TIMEOUT_S` and ends in one of three outcomes, never silently.
 - **Liveness after a crash:** the kernel drops the lock (§3.1, §3.2), and a stale Unix socket
   file is removed by the next primary (`removeServer`, now safe).
-- **Session scope:** the uid or user name is in the name, and the per-user lock path keeps
-  another logged-in user's instance irrelevant.
+- **Session scope:** on Linux the lock path is a function of the uid alone, so another uid
+  never meets it and every launch of this uid does. On Windows it is a `Local\` (per-session)
+  mutex named after the token's user.
 
 ## 9. Tests (tests/test_single_instance.py)
 
-These run real processes where it matters:
-- dozens of near-simultaneous launch pairs (both released on one wall-clock instant) end with
-  exactly one `PRIMARY`, and the other `WOKE`, every time;
-- SIGKILL of the holder, then the next launch is primary;
+These run real processes where it matters.
+
+**The race:** 40 launch pairs, both released on one wall-clock instant, end with exactly one
+`PRIMARY` and the other `WOKE`, every time. The race is **proven, not assumed** (round 2, review
+I1):
+- every helper must have entered its spin before the start instant (the last 2 ms of the spin
+  are busy-waiting);
+- the two claims of a pair must start within 50 ms of each other. Measured skew: max 38.9 ms
+  under load from sibling suites, typically 0–3 ms;
+- a batch that misses either bound is rerun, up to 3 times. A wrong outcome is never rerun.
+
+Measured against a deliberately non-atomic `exists()`-then-create lock (a local mutation, not
+committed): the test fails at pair 0 or 1 on 4 of 4 runs.
+
+**Other process tests:**
+- SIGKILL of the holder, then the next launch is primary at once;
 - a primary that holds the lock and listens but never runs its event loop makes a second
-  launch report `NOT_RESPONDING` within a bounded time;
-- a lock under another user's name or directory does not block;
+  launch report `NOT_RESPONDING` within the timeout plus 1.5 s;
+- a primary that listens only after a 1.5 s startup is woken, not reported hung;
+- a holder that exits without serving hands the lock to the waiting launch;
+- launches with and without `XDG_RUNTIME_DIR`, with another `TMPDIR` and `HOME`, give one
+  `PRIMARY` and one `WOKE`, in sequence and raced both ways round. Against round 1's
+  environment-dependent lock path (a local mutation) this test fails.
+
+**Unit tests:**
+- the lock and socket paths come from the uid and passwd home only, and another uid gets
+  other files;
 - the lock fd is not inheritable;
-- the Windows path, with a fake kernel32 (including the closed-handle case of §3.2);
-- `main`: `show` answers `ok` end to end, a guest opens no socket, cleanup releases the lock,
-  and the entry point gives headless modes no guard.
+- the Windows path, with a fake kernel32 (including the closed-handle case of §3.2), and the
+  user name from the token;
+- `main`:
+  - `show` answers `ok` first, end to end, and even when the window fails;
+  - an absolute socket path gets its directory;
+  - a guest opens no socket;
+  - cleanup releases the lock;
+  - the entry point claims before `prepare`, gives headless modes no guard, and a WOKE
+    launch runs nothing else.
 
 The rc.8 spec test and spec text that pinned "no single-instance guard" are replaced by ones
 that pin the guard (`docs/rewrite-specs/main.md` §1, §10, the entry point; and

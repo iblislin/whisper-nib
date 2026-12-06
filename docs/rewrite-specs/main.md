@@ -332,7 +332,8 @@ Order (pinned by a recorded-order test):
 - `start_ipc_server()`: `name = ipc_name()`. A **guest** (`self.guest`, the `--replay` run of
   §18, which holds no single-instance lock) sets `ipc_server = None`, prints one line naming the
   socket, and returns. It must neither unlink the real primary's socket nor answer its
-  requests. Otherwise, first `QLocalServer.removeServer(name)` (a crashed
+  requests. Otherwise, when `name` is an absolute path, `os.makedirs(dirname, 0o700,
+  exist_ok=True)`; then `QLocalServer.removeServer(name)` (a crashed
   earlier run leaves its socket file and `listen` would fail with "address in use"); create
   `ipc_server = QLocalServer(self)`; `setSocketOptions(QLocalServer.UserAccessOption)` (the
   socket is reachable by this user only — any process that can connect can open a window on the
@@ -354,15 +355,22 @@ Order (pinned by a recorded-order test):
   Otherwise read one line, decode as UTF-8 with replacement of bad bytes, strip surrounding
   whitespace (so `\r\n`, spaces and tabs are fine), then: `open` → `self.open_correction_popup()`
   (no argument); `toggle` → `correction_popup.toggle()`; `show` (0.2.1,
-  `single_instance.SHOW_REQUEST`) → `self.show_window()`, then `sock.write(b'ok\n')`
-  (`single_instance.SHOW_ACK`). This is a second launch waking the primary, and the answer
-  proves this event loop is alive (§18). Anything else (comparison is
+  `single_instance.SHOW_REQUEST`) → first `sock.write(b'ok\n')` (`single_instance.SHOW_ACK`),
+  then `self.show_window()`. If `show_window()` raises, print one line and carry on. This is a
+  second launch waking the primary. The answer proves this event loop is alive (§18), so it
+  must not depend on the window coming up (round 2, review m4a). Anything else (comparison is
   case-sensitive and exact) → ignored. In every case where a line was read — including an
   unknown one — end with `sock.disconnectFromServer()` (which waits for a pending answer to be
   written).
 - `bin/whisper-correct` is the client: it writes `open` or `toggle` (default) and a newline.
-  The socket name is `correction_ipc.ipc_name()`, overridable through the environment variable
-  `WHISPERWRITER_IPC_NAME` (the tests use that to avoid colliding with a real instance).
+  The socket is `correction_ipc.ipc_name()`, a function of the user alone (0.2.1 round 2):
+  - Linux: the absolute path `<passwd home>/.config/WhisperWriter/whisperwriter-<uid>.sock`,
+    never derived from `$HOME`, `$XDG_RUNTIME_DIR` or `$TMPDIR` (Qt would resolve a bare name
+    under `$TMPDIR`). `start_ipc_server` first creates its directory (mode 0700).
+  - Windows: the pipe name `whisperwriter-<token user name>`.
+
+  It is overridable through the environment variable `WHISPERWRITER_IPC_NAME`, which only the
+  tests set, to avoid colliding with a real instance.
 
 ## 11. Settings applied and the engine rebuild
 
@@ -649,37 +657,50 @@ In this order:
 
 ## 18. The `if __name__ == '__main__'` block
 
-In this order: (1) `frozen_paths = app_paths.prepare_frozen_environment()` — per-user config
-under the user's application-data folder, a log file and cwd = bundle directory on the frozen
-Windows build, a no-op returning a falsy value from the source tree; always called first, even for
-the headless modes. (2) If `'--selftest'` is anywhere in `sys.argv`: `import selftest` and
-`sys.exit(selftest.main(sys.argv[1:]))` (note: the list still contains `--selftest` itself; a
-headless check of config, backend and post-processing, used by CI). (3) Else if `'--update-check'`
-is in `sys.argv`: `import updater` and `sys.exit(updater.cli_main(sys.argv[1:]))` (CI dry run of
-the updater with the build's own token). `--selftest` wins when both are present. Neither
-headless mode touches the single-instance lock. (4) Else, the single-instance guard (0.2.1,
-replacing the rc.8 [QUIRK] of §1 and §10; `docs/single-instance-design.md`):
-`guest = _is_replay_run(sys.argv[1:])`: `debug_trace.REPLAY_FLAG` present, bare or as
-`--replay=x`. It reads the arguments itself, because `main` calls `debug_trace` only
-through `install_log_stamps()` and `attach()` (pinned by `tests/test_debug_trace.py`). A
-`--replay` run is a full GUI run next to the
-real app, so it takes no lock and no socket. When not a guest, `outcome =
-single_instance.claim()`:
-- `WOKE`: a running primary answered `show`, so `sys.exit(0)` without loading anything.
-- `NOT_RESPONDING`: a process holds the lock but did not answer within
-  `single_instance.WAKE_TIMEOUT_S`. `report_not_responding()` prints the two texts and shows
-  them in a themed `Modal.message` (title `NOT_RESPONDING_TITLE` = "WhisperWriter is already
-  running but not responding", zh-TW 「WhisperWriter 已在執行但沒有回應」; body
-  `NOT_RESPONDING_MESSAGE`, which says it may still be starting and how to end it). The
-  dialog uses the system interface language, because reading the setting would run
-  `ConfigManager.initialize()`, which may rewrite the configuration the other process owns.
-  Then `sys.exit(single_instance.EXIT_NOT_RESPONDING)` (3). The other process is never killed.
-- `PRIMARY`: go on.
+In this order:
 
-`--debug-trace` alone is an ordinary, guarded run. Then
-`app = WhisperWriterApp(config_seeded=bool(frozen_paths and frozen_paths.get('seeded')),
-guest=guest)`. `config_seeded` is true only when the frozen build seeded the config just now
-(the MSI's first run). Then `app.run()`.
+**(0) The single-instance guard** (0.2.1, replacing the rc.8 [QUIRK] of §1 and §10;
+`docs/single-instance-design.md`).
+- `headless = '--selftest' in sys.argv or '--update-check' in sys.argv`.
+- `guest = _is_replay_run(sys.argv[1:])`: `debug_trace.REPLAY_FLAG` is present, bare or as
+  `--replay=x`. `main` reads the arguments itself because it calls `debug_trace` only through
+  `install_log_stamps()` and `attach()` (pinned by `tests/test_debug_trace.py`). A `--replay`
+  run is a full GUI run next to the real app, so it takes no lock and no socket.
+- Unless headless or a guest, `outcome = single_instance.claim()`, **before
+  `prepare_frozen_environment()`** (round 2, review m3). Seeding `config.yaml` and opening
+  the log file are first-run writes, and a losing launch must make none. It needs nothing
+  from step (1), because the theme resolves assets through `app_paths.bundle_dir()`, not the
+  working directory.
+  - `WOKE`: a running primary answered `show`, so `sys.exit(0)`, having written nothing.
+  - `NOT_RESPONDING`: a process holds the lock but did not answer within
+    `single_instance.WAKE_TIMEOUT_S`. `report_not_responding()` prints the two texts and
+    shows them in a themed `Modal.message`:
+    - title `NOT_RESPONDING_TITLE` = "WhisperWriter is already running but not responding",
+      zh-TW 「WhisperWriter 已在執行但沒有回應」;
+    - body `NOT_RESPONDING_MESSAGE`, which says it may still be starting and how to end it.
+
+    The dialog uses the system interface language, because reading the setting would run
+    `ConfigManager.initialize()`, which may rewrite the configuration the other process
+    owns. Then `sys.exit(single_instance.EXIT_NOT_RESPONDING)` (3). The other process is
+    never killed.
+  - `PRIMARY`: go on.
+
+**(1)** `frozen_paths = app_paths.prepare_frozen_environment()`. On the frozen Windows build
+this sets up the per-user config under the user's application-data folder, a log file, and
+cwd = the bundle directory. From the source tree it is a no-op returning a falsy value.
+
+**(2)** If `'--selftest'` is anywhere in `sys.argv`: `import selftest` and
+`sys.exit(selftest.main(sys.argv[1:]))`. The list still contains `--selftest` itself. This is a
+headless check of config, backend and post-processing, used by CI.
+
+**(3)** Else if `'--update-check'` is in `sys.argv`: `import updater` and
+`sys.exit(updater.cli_main(sys.argv[1:]))`, a CI dry run of the updater with the build's own
+token. `--selftest` wins when both are present.
+
+**(4)** Else `app = WhisperWriterApp(config_seeded=bool(frozen_paths and
+frozen_paths.get('seeded')), guest=guest)`. `config_seeded` is true only when the frozen build
+seeded the config just now (the MSI's first run). Then `app.run()`. `--debug-trace` alone is an
+ordinary, guarded run.
 
 ## 19. Threading and timing
 

@@ -698,10 +698,14 @@ class WhisperWriterApp(QObject):
         elif request == 'toggle':
             self.correction_popup.toggle()
         elif request == single_instance.SHOW_REQUEST:
-            # A second launch: come to the front and answer, which proves this loop is alive.
+            # A second launch. The answer means "this event loop is alive", so it goes first:
+            # a window that fails to come up must not make the primary look hung.
             # disconnectFromServer() below waits for the answer to be written.
-            self.show_window()
             sock.write(single_instance.SHOW_ACK)
+            try:
+                self.show_window()
+            except Exception as error:  # noqa: BLE001 -- reported; the request was answered
+                print(f'Cannot bring the window to the front: {error}')
         sock.disconnectFromServer()
 
     # ----------------------------------------------------------------------------------
@@ -823,6 +827,19 @@ class WhisperWriterApp(QObject):
 
 
 if __name__ == '__main__':
+    # One WhisperWriter per user (docs/single-instance-design.md). A GUI launch claims the lock
+    # before anything else, prepare_frozen_environment() included: seeding config.yaml and
+    # opening the log are first-run writes that only the primary may make. The headless modes
+    # never touch the lock, and a --replay run is a guest next to the real app.
+    headless = '--selftest' in sys.argv or '--update-check' in sys.argv
+    guest = _is_replay_run(sys.argv[1:])
+    if not headless and not guest:
+        outcome = single_instance.claim()
+        if outcome == single_instance.WOKE:
+            sys.exit(0)
+        if outcome == single_instance.NOT_RESPONDING:
+            report_not_responding()
+            sys.exit(single_instance.EXIT_NOT_RESPONDING)
     frozen_paths = app_paths.prepare_frozen_environment()
     # The debug flags (docs/debug-trace.md): without --debug-trace / --replay / the environment
     # variable both calls return at once and the program is exactly what it was.
@@ -836,16 +853,6 @@ if __name__ == '__main__':
         import updater
         sys.exit(updater.cli_main(sys.argv[1:]))
     else:
-        # One WhisperWriter per user (docs/single-instance-design.md): the lock is claimed
-        # before anything is loaded. A --replay run is a guest next to the real app.
-        guest = _is_replay_run(sys.argv[1:])
-        if not guest:
-            outcome = single_instance.claim()
-            if outcome == single_instance.WOKE:
-                sys.exit(0)
-            if outcome == single_instance.NOT_RESPONDING:
-                report_not_responding()
-                sys.exit(single_instance.EXIT_NOT_RESPONDING)
         application = WhisperWriterApp(
             config_seeded=bool(frozen_paths and frozen_paths.get('seeded')), guest=guest)
         debug_trace.attach(application)

@@ -1593,6 +1593,23 @@ class IpcRequestSpec(Base):
         host.correction_popup.toggle.assert_not_called()
         self.assertEqual(sock.calls, [('write', b'ok\n'), 'disconnectFromServer'])
 
+    def test_show_answers_ok_first_so_a_window_that_fails_never_looks_like_a_hung_primary(self):
+        # round 2, m4a: the answer means "this event loop is alive"; it must not depend on
+        # the window coming up.
+        host = self.host(correction_popup=mock.Mock())
+        order = []
+        sock = FakeSock(line=b'show\n')
+        sock.write = lambda data: order.append(('write', bytes(data)))
+        sock.disconnectFromServer = lambda: order.append('disconnect')
+
+        def broken():
+            order.append('show_window')
+            raise RuntimeError('no screen')
+        host.show_window = broken
+        host.on_ipc_ready(sock)
+        self.assertEqual(order, [('write', b'ok\n'), 'show_window', 'disconnect'])
+        self.assertIn('no screen', self.out.getvalue())
+
     def test_surrounding_whitespace_and_crlf_are_ignored(self):
         for raw in (b'  open \r\n', b'open\r\n', b'\topen\n'):
             host, opened, sock = self.handle(raw)
@@ -2484,14 +2501,16 @@ class EntryPointSpec(Base):
         self.run_block(['main.py'])
         self.fake_cls.assert_called_once_with(config_seeded=False, guest=False)
         self.fake_cls.return_value.run.assert_called_once_with()
-        self.assertEqual(self.order, ['prepare', 'claim'])
+        # Claimed BEFORE prepare_frozen_environment (round 2, m3): seeding the config and
+        # opening the log are first-run writes that only the primary may make.
+        self.assertEqual(self.order, ['claim', 'prepare'])
 
     def test_a_running_primary_that_answers_ends_this_launch_with_status_0(self):
         with self.assertRaises(SystemExit) as caught:
             self.run_block(['main.py'], claim=single_instance.WOKE)
         self.assertEqual(caught.exception.code, 0)
         self.fake_cls.assert_not_called()
-        self.assertEqual(self.order, ['prepare', 'claim'])
+        self.assertEqual(self.order, ['claim'])       # wrote nothing: no seeding, no log
 
     def test_a_primary_that_does_not_answer_is_reported_never_silently(self):
         with self.assertRaises(SystemExit) as caught:
@@ -2499,18 +2518,18 @@ class EntryPointSpec(Base):
         self.assertEqual(caught.exception.code, single_instance.EXIT_NOT_RESPONDING)
         self.assertNotEqual(caught.exception.code, 0)
         self.fake_cls.assert_not_called()
-        self.assertEqual(self.order, ['prepare', 'claim', 'not-responding dialog'])
+        self.assertEqual(self.order, ['claim', 'not-responding dialog'])
 
     def test_replay_runs_as_a_guest_without_the_lock(self):
         for argv in (['main.py', '--replay', 'a.wav'], ['main.py', '--replay=a.wav'],
                      ['main.py', '--replay', 'a.wav', '--replay-exit']):
             self.run_block(argv)
             self.fake_cls.assert_called_once_with(config_seeded=False, guest=True)
-            self.assertNotIn('claim', self.order)
+            self.assertEqual(self.order, ['prepare'])
 
     def test_debug_trace_alone_is_an_ordinary_guarded_run(self):
         self.run_block(['main.py', '--debug-trace'])
-        self.assertEqual(self.order, ['prepare', 'claim'])
+        self.assertEqual(self.order, ['claim', 'prepare'])
         self.fake_cls.assert_called_once_with(config_seeded=False, guest=False)
 
     def test_a_seeded_frozen_config_opens_the_window(self):
