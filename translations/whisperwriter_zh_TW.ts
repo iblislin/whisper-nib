@@ -1445,6 +1445,14 @@ The third-party components shipped with the program and the full texts of their 
         <source>It may still be starting (loading the model): wait a moment and try again. If it stays like this, end WhisperWriter in Task Manager (on Linux with kill), then start it again.</source>
         <translation>它可能還在啟動（正在載入模型），請稍候再試一次。如果一直如此，請在工作管理員（Linux 上用 kill）結束 WhisperWriter，再重新開啟。</translation>
     </message>
+    <message>
+        <source>WhisperWriter is already running (its window cannot be brought up)</source>
+        <translation>WhisperWriter 已在執行（無法喚醒視窗）</translation>
+    </message>
+    <message>
+        <source>The running WhisperWriter cannot be asked to show its window, because there is no local socket for this user. Open it from its tray icon.</source>
+        <translation>這個使用者沒有可用的本機通訊端，所以無法請已在執行的 WhisperWriter 顯示視窗。請從它的系統匣圖示開啟。</translation>
+    </message>
 </context>
 <context>
     <name>models</name>

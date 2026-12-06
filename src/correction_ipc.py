@@ -50,9 +50,28 @@ def _note(message):
     print(message, file=sys.stderr)
 
 
+# The derivations, once per process (round 5, code review): a fallback warning prints once,
+# and the lock and the socket can never come from two different derivations in one run.
+_cache = {}
+
+
+def reset_cache():
+    """Forget the memoized derivations (tests that change the environment or pwd)."""
+    _cache.clear()
+
+
 def windows_user(secur32=None, advapi32=None):
     """The user of this process's token, with its domain ("DOMAIN\\user", GetUserNameExW), so a
-    local bob and CORP\\bob in one session stay apart; then GetUserNameW; then USERNAME."""
+    local bob and CORP\\bob in one session stay apart; then GetUserNameW; then USERNAME.
+    Asked once per process; passing the dlls (tests) bypasses the memo."""
+    if secur32 is None and advapi32 is None:
+        if 'windows_user' not in _cache:
+            _cache['windows_user'] = _windows_user(None, None)
+        return _cache['windows_user']
+    return _windows_user(secur32, advapi32)
+
+
+def _windows_user(secur32, advapi32):
     import ctypes
     size = ctypes.c_uint32(257)
     buffer = ctypes.create_unicode_buffer(size.value)
@@ -98,7 +117,7 @@ def host_tag(host_id):
     return hashlib.sha256(b'whisperwriter-host\0' + (host_id or '').encode()).hexdigest()[:12]
 
 
-def posix_paths(uid, home, host_id, run_dir_ok=run_dir_usable):
+def posix_paths(uid, home, host_id, run_dir_ok=None):
     """(socket, lock) for `uid` on the host `host_id`, whose passwd home is `home`.
 
     Both are <home>/.config/WhisperWriter/whisperwriter-<uid>-<host tag>.{sock,lock}. The host
@@ -107,6 +126,7 @@ def posix_paths(uid, home, host_id, run_dir_ok=run_dir_usable):
     than Qt accepts, the socket moves to /run/user/<uid> when that directory is ours and
     private; otherwise it is None, no socket (round 4, n4: never a bare name, which Qt would
     put in the shared temp dir). The lock never leaves the home directory."""
+    run_dir_ok = run_dir_ok or run_dir_usable       # looked up now, so a test can patch it
     tag = host_tag(host_id)
     base = os.path.join(home, APP_DIR, f'whisperwriter-{uid}-{tag}')
     sock, lock = base + '.sock', base + '.lock'
@@ -169,12 +189,18 @@ def host_id(files=MACHINE_ID_FILES):
 
 def default_posix_paths():
     """(socket, lock) for this process, or None when the uid has no home at all. The socket
-    alone is None when its path is too long and /run/user/<uid> is not usable."""
+    alone is None when its path is too long and /run/user/<uid> is not usable.
+
+    Derived once per process; while a test seam is set it is derived afresh every time."""
+    seamed = os.environ.get(TEST_PASSWD_HOME_ENV) or os.environ.get(TEST_HOST_ID_ENV)
+    if not seamed and 'posix_paths' in _cache:
+        return _cache['posix_paths']
     uid = os.getuid()
     home = _passwd_home(uid)
-    if home is None:
-        return None
-    return posix_paths(uid, home, host_id())
+    paths = None if home is None else posix_paths(uid, home, host_id())
+    if not seamed:
+        _cache['posix_paths'] = paths
+    return paths
 
 
 def ipc_name(environ=None, platform=None):

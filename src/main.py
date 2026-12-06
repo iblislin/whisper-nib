@@ -114,6 +114,13 @@ NOT_RESPONDING_MESSAGE = QT_TRANSLATE_NOOP(
     'main', 'It may still be starting (loading the model): wait a moment and try again. If it '
             'stays like this, end WhisperWriter in Task Manager (on Linux with kill), then '
             'start it again.')
+# A second launch found a running WhisperWriter it has no way to wake: this user has no local
+# socket (its path is too long, and there is no private /run/user directory).
+CANNOT_WAKE_TITLE = QT_TRANSLATE_NOOP(
+    'main', 'WhisperWriter is already running (its window cannot be brought up)')
+CANNOT_WAKE_MESSAGE = QT_TRANSLATE_NOOP(
+    'main', 'The running WhisperWriter cannot be asked to show its window, because there is '
+            'no local socket for this user. Open it from its tray icon.')
 
 
 def tr(text):
@@ -166,6 +173,14 @@ def _ipc_handler(app, sock):
     return lambda: app.on_ipc_ready(sock)
 
 
+def _release_unreachable_lock():
+    """This primary cannot be reached on its socket, so a later launch could only ever report
+    it as not responding: let go of the single-instance lock, and the guard is off for this
+    run (round 5, code review; design note §5.3). A second launch then starts normally."""
+    single_instance.release()          # harmless when no lock is held (guest, guard off)
+    print('Single instance: the local socket is unusable, so the guard is off for this run.')
+
+
 def _is_replay_run(argv):
     """`--replay` on the command line, bare or as `--replay=<wav>`: such a run is a guest
     (docs/single-instance-design.md §6.3). Read here rather than through debug_trace, which
@@ -174,17 +189,23 @@ def _is_replay_run(argv):
     return any(item == flag or item.startswith(flag + '=') for item in argv)
 
 
-def report_not_responding():
-    """Tell the user that another WhisperWriter holds the lock but does not answer.
+def report_not_responding(title=NOT_RESPONDING_TITLE, message=NOT_RESPONDING_MESSAGE):
+    """Tell the user that another WhisperWriter holds the lock but was not woken: by default
+    because it does not answer; report_cannot_wake() passes the no-socket texts.
 
     The interface language is the system's: reading the ui_language setting would mean
     ConfigManager.initialize(), which may upgrade and rewrite the configuration file that the
     other, running process owns."""
-    print(f'{NOT_RESPONDING_TITLE}. {NOT_RESPONDING_MESSAGE}')
+    print(f'{title}. {message}')
     app = QApplication.instance() or QApplication(sys.argv)
     apply_theme(app)
     i18n.apply(None, app)
-    Modal.message(None, tr(NOT_RESPONDING_TITLE), tr(NOT_RESPONDING_MESSAGE))
+    Modal.message(None, tr(title), tr(message))
+
+
+def report_cannot_wake():
+    """Another WhisperWriter runs, and this user has no local socket to wake it with."""
+    report_not_responding(CANNOT_WAKE_TITLE, CANNOT_WAKE_MESSAGE)
 
 
 class WhisperWriterApp(QObject):
@@ -665,6 +686,7 @@ class WhisperWriterApp(QObject):
             print('Running with no local socket: the correction popup cannot be opened by '
                   'bin/whisper-correct, and a second launch cannot reach this one.')
             return
+        unusable = False
         if os.path.isabs(name):
             # The per-user socket path (correction_ipc); its directory may not exist yet. A
             # directory that cannot be made (read-only home) is reported like a failed listen,
@@ -673,6 +695,7 @@ class WhisperWriterApp(QObject):
                 os.makedirs(os.path.dirname(name), mode=0o700, exist_ok=True)
             except OSError as error:
                 print(f'Cannot create the directory of the local socket {name}: {error}')
+                unusable = True
         # A crashed earlier run leaves its socket file behind, and listen() would then fail.
         # Only the holder of the single-instance lock gets here, so such a file is stale.
         QLocalServer.removeServer(name)
@@ -682,6 +705,9 @@ class WhisperWriterApp(QObject):
         self.ipc_server.newConnection.connect(self.on_ipc_connection)
         if not self.ipc_server.listen(name):
             print(f'Cannot listen on the local socket {name}: {self.ipc_server.errorString()}')
+            unusable = True
+        if unusable:
+            _release_unreachable_lock()
 
     def on_ipc_connection(self):
         server = self.ipc_server
@@ -853,6 +879,9 @@ if __name__ == '__main__':
             sys.exit(0)
         if outcome == single_instance.NOT_RESPONDING:
             report_not_responding()
+            sys.exit(single_instance.EXIT_NOT_RESPONDING)
+        if outcome == single_instance.CANNOT_WAKE:
+            report_cannot_wake()
             sys.exit(single_instance.EXIT_NOT_RESPONDING)
     frozen_paths = app_paths.prepare_frozen_environment()
     # The debug flags (docs/debug-trace.md): without --debug-trace / --replay / the environment

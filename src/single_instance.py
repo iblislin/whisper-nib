@@ -28,6 +28,10 @@ from correction_ipc import ipc_name
 PRIMARY = 'primary'
 WOKE = 'woke'
 NOT_RESPONDING = 'not_responding'
+# Another WhisperWriter holds the lock, but this user has no local socket to wake it with
+# (its path is too long for Qt and /run/user/<uid> is not usable): told so, never PRIMARY,
+# which would make a second instance (round 5, code review).
+CANNOT_WAKE = 'cannot_wake'
 
 # How long a launch that lost the lock keeps trying. Chromium's ProcessSingleton waits 20 s for
 # its ACK; it must also cover the primary's own startup (model load before its event loop runs).
@@ -40,7 +44,8 @@ ACK_WAIT_MS = 200
 SHOW_REQUEST = 'show'
 SHOW_ACK = b'ok\n'
 
-# The exit status of a launch that found a primary that does not answer.
+# The exit status of a launch that found a primary it could not wake (NOT_RESPONDING or
+# CANNOT_WAKE); the systemd unit does not restart on it.
 EXIT_NOT_RESPONDING = 3
 
 ERROR_ACCESS_DENIED = 5
@@ -220,8 +225,9 @@ class Waker:
         if SHOW_ACK in self.buffer:
             return True
         if sock.state() == QLocalSocket.UnconnectedState:
-            # The server went away (an old primary shutting down): start over.
-            self.sock = None
+            # The server went away (an old primary shutting down): start over, closing this
+            # one rather than merely forgetting it.
+            self.close()
         return False
 
     def close(self):
@@ -247,7 +253,10 @@ def release():
 
 def claim(timeout_s=WAKE_TIMEOUT_S, lock=None, waker=None, clock=time.monotonic,
           sleep=time.sleep, log=print, ensure_app=_ensure_qt_app):
-    """Become the primary, or wake the one that is; returns PRIMARY, WOKE or NOT_RESPONDING."""
+    """Become the primary, or wake the one that is.
+
+    Returns PRIMARY, WOKE, NOT_RESPONDING or CANNOT_WAKE. Fails open (PRIMARY, one log line) on
+    any unexpected exception, in the lock or in the waking (design note §5.3)."""
     global _held
     deadline = clock() + timeout_s
     waker_made = waker
@@ -272,9 +281,20 @@ def claim(timeout_s=WAKE_TIMEOUT_S, lock=None, waker=None, clock=time.monotonic,
                 log(f'Single instance: another WhisperWriter holds the lock but is not responding '
                     f'(no answer within {timeout_s:g} s).')
                 return NOT_RESPONDING
-            if waker_made is None:
-                waker_made = Waker(ensure_app=ensure_app)
-            if waker_made.step():
+            try:
+                if waker_made is None:
+                    name = instance_name()
+                    if name is None:
+                        log('Single instance: another WhisperWriter holds the lock, but it cannot '
+                            'be woken: this user has no local socket.')
+                        return CANNOT_WAKE
+                    waker_made = Waker(name, ensure_app=ensure_app)
+                woke = waker_made.step()
+            except Exception as e:  # noqa: BLE001 -- the same fail-open rule as the lock
+                log(f'Single instance: cannot reach the running WhisperWriter ({e!r}); the guard '
+                    'is off for this run.')
+                return PRIMARY
+            if woke:
                 log('Single instance: WhisperWriter is already running; it was brought to the front.')
                 return WOKE
             sleep(RETRY_INTERVAL_S)

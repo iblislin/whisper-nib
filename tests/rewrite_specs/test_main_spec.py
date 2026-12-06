@@ -1783,9 +1783,55 @@ class IpcServerSpec(Base):
         finally:
             host.ipc_server.close()
 
+    def test_a_failed_listen_lets_go_of_the_single_instance_lock(self):
+        # Round 5 (code review, nit 3): a primary nobody can reach must not make every later
+        # launch report "not responding" against a healthy app; the guard degrades to off.
+        host = self.host()
+        released = []
+        with mock.patch.object(main, 'ipc_name', return_value='the-name'), \
+                mock.patch.object(main, 'QLocalServer', self.make_server_class(listen_ok=False)), \
+                mock.patch.object(main.single_instance, 'release', lambda: released.append(1)):
+            host.start_ipc_server()
+        self.assertEqual(released, [1])
+        self.assertIn('guard is off', self.out.getvalue())
+
+    def test_a_socket_directory_that_cannot_be_made_lets_go_of_the_lock_too(self):
+        host = self.host(correction_popup=mock.Mock())
+        released = []
+        with mock.patch.dict(os.environ, {'WHISPERWRITER_IPC_NAME': '/ro/home/.config/ww.sock'}), \
+                mock.patch.object(main.os, 'makedirs',
+                                  side_effect=PermissionError(13, 'Permission denied')), \
+                mock.patch.object(main.single_instance, 'release', lambda: released.append(1)):
+            host.start_ipc_server()
+        try:
+            self.assertEqual(released, [1])
+        finally:
+            host.ipc_server.close()
+
+    def test_a_listening_primary_keeps_its_lock(self):
+        host = self.host()
+        released = []
+        with mock.patch.object(main, 'ipc_name', return_value='the-name'), \
+                mock.patch.object(main, 'QLocalServer', self.make_server_class()), \
+                mock.patch.object(main.single_instance, 'release', lambda: released.append(1)):
+            host.start_ipc_server()
+        self.assertEqual(released, [])
+
+    def test_no_socket_name_keeps_the_lock_so_a_second_launch_is_told_it_cannot_wake(self):
+        # The None name is the same for every launch of this user on this host, so the lock
+        # stays: a second launch reports CANNOT_WAKE instead of becoming a second primary.
+        host = self.host()
+        released = []
+        with mock.patch.object(main, 'ipc_name', return_value=None), \
+                mock.patch.object(main.single_instance, 'release', lambda: released.append(1)):
+            host.start_ipc_server()
+        self.assertEqual(released, [])
+
     def test_no_passwd_entry_does_not_stop_the_socket(self):
         # Round 3, B2a: ipc_name() itself must not raise when pwd has no entry for the uid.
         host = self.host(correction_popup=mock.Mock())
+        correction_ipc.reset_cache()
+        self.addCleanup(correction_ipc.reset_cache)
         with tempfile.TemporaryDirectory() as d, \
                 mock.patch('pwd.getpwuid', side_effect=KeyError('uid not found')), \
                 mock.patch.dict(os.environ, {'HOME': d}, clear=True), \
@@ -2511,7 +2557,8 @@ class EntryPointSpec(Base):
         self.fake_cls = mock.Mock(name='WhisperWriterApp')
         order = self.order = []
         namespace = dict(vars(main), WhisperWriterApp=self.fake_cls,
-                         report_not_responding=lambda: order.append('not-responding dialog'))
+                         report_not_responding=lambda: order.append('not-responding dialog'),
+                         report_cannot_wake=lambda: order.append('cannot-wake dialog'))
         import selftest
         import updater
         patches = [
@@ -2558,6 +2605,14 @@ class EntryPointSpec(Base):
         self.assertNotEqual(caught.exception.code, 0)
         self.fake_cls.assert_not_called()
         self.assertEqual(self.order, ['claim', 'not-responding dialog'])
+
+    def test_a_running_instance_with_no_wake_channel_is_reported_not_joined(self):
+        # Round 5 (code review): never a second instance, never a traceback
+        with self.assertRaises(SystemExit) as caught:
+            self.run_block(['main.py'], claim=single_instance.CANNOT_WAKE)
+        self.assertEqual(caught.exception.code, single_instance.EXIT_NOT_RESPONDING)
+        self.fake_cls.assert_not_called()
+        self.assertEqual(self.order, ['claim', 'cannot-wake dialog'])
 
     def test_replay_runs_as_a_guest_without_the_lock(self):
         for argv in (['main.py', '--replay', 'a.wav'], ['main.py', '--replay=a.wav'],
@@ -2616,6 +2671,19 @@ class NotRespondingReportSpec(Base):
         language.assert_called_once_with(None, APP)   # the system language (see §18)
         self.assertEqual(shown, [(None, main.NOT_RESPONDING_TITLE, main.NOT_RESPONDING_MESSAGE)])
         self.assertIn(main.NOT_RESPONDING_TITLE, self.out.getvalue())
+
+    def test_the_cannot_wake_report_uses_its_own_texts(self):
+        shown = []
+        with mock.patch.object(main.Modal, 'message',
+                               lambda parent, title, text: shown.append((title, text))), \
+                mock.patch.object(main, 'apply_theme'), \
+                mock.patch.object(main.i18n, 'apply', return_value='en'):
+            main.report_cannot_wake()
+        self.assertEqual(shown, [(main.CANNOT_WAKE_TITLE, main.CANNOT_WAKE_MESSAGE)])
+        self.assertEqual(i18n.translate_in('zh_TW', 'main', main.CANNOT_WAKE_TITLE),
+                         'WhisperWriter 已在執行（無法喚醒視窗）')
+        self.assertNotEqual(i18n.translate_in('zh_TW', 'main', main.CANNOT_WAKE_MESSAGE),
+                            main.CANNOT_WAKE_MESSAGE)
 
     def test_the_texts_are_in_the_catalogue_in_zh_tw(self):
         self.assertEqual(i18n.translate_in('zh_TW', 'main', main.NOT_RESPONDING_TITLE),

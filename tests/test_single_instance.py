@@ -38,6 +38,55 @@ POSIX = os.name == 'posix'
 class InstancePathSpec(unittest.TestCase):
     """The lock and the socket: a function of the uid (and, round 3, the host) alone."""
 
+    def setUp(self):
+        # round 5: the derivation is memoized per process; every test here starts clean
+        correction_ipc.reset_cache()
+        self.addCleanup(correction_ipc.reset_cache)
+
+    def test_the_derivation_runs_once_per_process(self):
+        # Round 5 (code review, nit 5): one warning, and lock and socket can never come from
+        # two different derivations within one run.
+        calls = []
+        real = correction_ipc._passwd_home
+        with mock.patch.dict(os.environ, {}, clear=True), \
+                mock.patch.object(correction_ipc, '_passwd_home',
+                                  lambda uid: calls.append(uid) or real(uid)):
+            first = correction_ipc.default_posix_paths()
+            self.assertEqual(correction_ipc.default_posix_paths(), first)
+            self.assertEqual(correction_ipc.ipc_name(), first[0])
+            self.assertEqual(single_instance.lock_path(), first[1])
+        self.assertEqual(len(calls), 1)
+
+    def test_the_test_seams_bypass_the_cache(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            real = correction_ipc.default_posix_paths()
+        env = {'WHISPERWRITER_TEST_PASSWD_HOME': '/seam/a',
+               'WHISPERWRITER_TEST_HOST_ID': 'machine-id:a'}
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertTrue(correction_ipc.default_posix_paths()[1].startswith('/seam/a/'))
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(correction_ipc.default_posix_paths(), real)
+
+    def test_the_fallback_warning_is_printed_once(self):
+        lines = []
+        with mock.patch('pwd.getpwuid', side_effect=KeyError('uid not found')), \
+                mock.patch.dict(os.environ, {'HOME': '/fallback/home'}, clear=True), \
+                mock.patch.object(correction_ipc, '_note', lines.append):
+            for _ in range(3):
+                correction_ipc.ipc_name()
+                single_instance.lock_path()
+        self.assertEqual(len(lines), 1, lines)
+
+    def test_the_windows_user_is_asked_once_unless_given_its_dlls(self):
+        correction_ipc.reset_cache()
+        with mock.patch.dict(os.environ, {'USERNAME': 'first'}):
+            first = correction_ipc.windows_user()          # no windll here: the variable
+        with mock.patch.dict(os.environ, {'USERNAME': 'second'}):
+            self.assertEqual(correction_ipc.windows_user(), first)
+            # explicit dlls (tests) bypass the cache
+            self.assertEqual(correction_ipc.windows_user(FakeSecur32('D\\x'), FakeAdvapi32('x')),
+                             'D\\x')
+
     def passwd_home(self):
         import pwd
         try:
@@ -54,6 +103,7 @@ class InstancePathSpec(unittest.TestCase):
                    'APPDATA': '/x', 'XDG_CONFIG_HOME': '/y', 'USER': 'nobody'}
         for env in ({}, hostile):
             with mock.patch.dict(os.environ, env, clear=True):
+                correction_ipc.reset_cache()      # round 5: derive afresh in THIS environment
                 self.assertEqual(correction_ipc.default_posix_paths(), want)
                 self.assertEqual(correction_ipc.ipc_name(), want[0])
                 self.assertEqual(single_instance.lock_path(), want[1])
@@ -511,6 +561,47 @@ class WakerForegroundSpec(unittest.TestCase):
         with mock.patch.object(sys, 'platform', 'linux'):
             single_instance.allow_foreground()     # must not touch ctypes.windll
 
+    def test_a_connection_the_server_dropped_is_aborted_not_just_forgotten(self):
+        # Round 5 (code review, nit 4)
+        made = []
+
+        class DroppedSocket:
+            UnconnectedState = 'unconnected'
+
+            def __init__(self):
+                self.calls = []
+                made.append(self)
+
+            def connectToServer(self, name):
+                self.calls.append('connect')
+
+            def waitForConnected(self, ms):
+                return True
+
+            def write(self, data):
+                pass
+
+            def waitForBytesWritten(self, ms):
+                return True
+
+            def waitForReadyRead(self, ms):
+                return False
+
+            def readAll(self):
+                return b''
+
+            def state(self):
+                return self.UnconnectedState
+
+            def abort(self):
+                self.calls.append('abort')
+
+        waker = single_instance.Waker('ww', ensure_app=lambda: None, allow_foreground=lambda: None)
+        with mock.patch('PySide6.QtNetwork.QLocalSocket', DroppedSocket):
+            self.assertFalse(waker.step())
+        self.assertIsNone(waker.sock)
+        self.assertEqual(made[0].calls, ['connect', 'abort'])
+
 
 class ClaimSpec(unittest.TestCase):
     def setUp(self):
@@ -590,6 +681,53 @@ class ClaimSpec(unittest.TestCase):
     def test_any_exception_from_trying_the_lock_fails_open(self):
         lock, waker = FakeLock(error=RuntimeError('odd')), FakeWaker()
         self.assertEqual(self.claim(lock, waker), PRIMARY)
+        self.assertTrue(any('guard is off' in line for line in self.lines), self.lines)
+
+    def test_a_held_lock_with_no_wake_channel_is_reported_at_once_never_a_traceback(self):
+        # Round 5 (code review, important 1): ipc_name() is None (socket path too long, no
+        # private /run/user/<uid>); a second launch must not build a Waker on None.
+        lock = FakeLock()
+        with mock.patch.object(single_instance, 'instance_name', return_value=None):
+            outcome = self.claim(lock, None)
+        self.assertEqual(outcome, single_instance.CANNOT_WAKE)
+        self.assertEqual(self.now, 0.0)                    # at once: no retry loop
+        self.assertTrue(any('cannot be woken' in line for line in self.lines), self.lines)
+
+    @unittest.skipUnless(POSIX, 'the POSIX lock')
+    def test_a_long_passwd_home_second_launch_gets_cannot_wake_with_the_real_lock(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = os.path.join(d, 'x' * 90)
+            env = {'WHISPERWRITER_TEST_PASSWD_HOME': home,
+                   'WHISPERWRITER_TEST_HOST_ID': 'machine-id:round5'}
+            with mock.patch.dict(os.environ, env, clear=True), \
+                    mock.patch.object(correction_ipc, 'run_dir_usable', return_value=False):
+                correction_ipc.reset_cache()
+                self.addCleanup(correction_ipc.reset_cache)
+                self.assertIsNone(correction_ipc.ipc_name())
+                holder = single_instance.PosixLock(single_instance.lock_path())
+                self.assertTrue(holder.try_acquire())          # the "first launch"
+                try:
+                    outcome = single_instance.claim(timeout_s=1.0, sleep=lambda s: None,
+                                                    log=self.lines.append)
+                finally:
+                    holder.release()
+        self.assertEqual(outcome, single_instance.CANNOT_WAKE)
+
+    def test_a_waker_that_cannot_be_built_fails_open(self):
+        # Round 5 (code review, important 2)
+        with mock.patch.object(single_instance, 'Waker', side_effect=RuntimeError('no Qt')), \
+                mock.patch.object(single_instance, 'instance_name', return_value='ww'):
+            outcome = self.claim(FakeLock(), None)
+        self.assertEqual(outcome, PRIMARY)
+        self.assertTrue(any('guard is off' in line for line in self.lines), self.lines)
+
+    def test_a_waker_step_that_raises_fails_open(self):
+        class Broken(FakeWaker):
+            def step(self):
+                raise RuntimeError('QLocalSocket exploded')
+        waker = Broken()
+        self.assertEqual(self.claim(FakeLock(), waker), PRIMARY)
+        self.assertTrue(waker.closed)
         self.assertTrue(any('guard is off' in line for line in self.lines), self.lines)
 
     def test_release_lets_go_of_the_held_lock_once(self):
