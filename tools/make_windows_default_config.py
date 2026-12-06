@@ -69,10 +69,10 @@ HEADER = """\
 # The app copied this file here on first launch and never overwrites it afterwards, so
 # edit it freely; delete it to get the shipped default back on the next start.
 #
-# Hotwords:      model_options.common.hotwords (comma-separated, most important first;
+# Hotwords:      model_options.common.hotwords (a list, most important first;
 #                whisper.cpp keeps at most 223 tokens of them).
-# Replacements:  post_processing.replacements ('wrong=>right, ...'; the grammar is
-#                docs/replacements-dsl.md in the source zip of the release).
+# Replacements:  post_processing.replacements (a list, one 'wrong=>right' rule per item;
+#                the grammar is docs/replacements-dsl.md in the source zip of the release).
 # Relative paths under model_options.whispercpp are relative to the install folder.
 # Restart WhisperWriter after editing (tray icon -> Exit, then start it again).
 

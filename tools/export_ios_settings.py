@@ -8,7 +8,7 @@ models in src/config_models.py exactly like ConfigManager does; profiles are NOT
 writes ios-settings.json:
 
     {"schema_version": N, "min_app_build": B, "generated_at": ISO8601,
-     "source_commit": <whisper-writer HEAD short sha>, "hotwords": "...",
+     "source_commit": <whisper-writer HEAD short sha>, "hotwords": "...",   (strings!)
      "post_processing": {opencc_config, opencc_keep, replacements, exclamation_to_period,
                          collapse_punctuation, cjk_latin_spacing, add_trailing_space,
                          remove_trailing_period, remove_capitalization}}
@@ -17,6 +17,11 @@ then copies it to <ios repo>/settings/ios-settings.json, commits it there
 ("settings: sync from whisper-writer <sha>") and pushes origin main -- but only when
 the content changed. generated_at and source_commit are metadata and are ignored by
 that comparison, so an unrelated desktop commit does not produce an iOS commit.
+
+The desktop stores hotwords, opencc_keep and replacements as YAML lists (schema version 4,
+rc.8); the iOS app still reads comma-separated strings, so the lists are joined with ", " here
+(a file still in the old string form is upgraded first). A replacements or opencc_keep item that
+contains a comma cannot be written that way (the phone would split it), so the export refuses.
 
 schema_version is computed from the features the settings actually use (2 when any
 replacements rule is a "~" loose rule, DSL v2; else 1) and min_app_build is looked up
@@ -56,6 +61,7 @@ MIN_APP_BUILD = {
 }
 
 POST_PROCESSING_STR_KEYS = ('opencc_config', 'opencc_keep', 'replacements')
+POST_PROCESSING_LIST_KEYS = ('opencc_keep', 'replacements')   # lists on the desktop (schema 4)
 POST_PROCESSING_BOOL_KEYS = ('exclamation_to_period', 'collapse_punctuation', 'cjk_latin_spacing',
                              'add_trailing_space', 'remove_trailing_period', 'remove_capitalization')
 METADATA_KEYS = ('generated_at', 'source_commit')
@@ -77,29 +83,39 @@ def load_config(config_path=CONFIG_PATH, schema_path=SCHEMA_PATH):
             else:
                 source[key] = value
 
+    sys.path.insert(0, os.path.join(REPO, 'src'))
+    import config_models
+    import config_upgrade
     if schema_path is None:
-        sys.path.insert(0, os.path.join(REPO, 'src'))
-        import config_models
         config = config_models.Config().model_dump()
     else:
         with open(schema_path, encoding='utf-8-sig') as f:
             schema = yaml.safe_load(f)
         config = {category: extract_value(settings) for category, settings in schema.items()}
     with open(config_path, encoding='utf-8-sig') as f:
-        deep_update(config, yaml.safe_load(f) or {})
-    return config
+        user = yaml.safe_load(f) or {}
+    config_upgrade.upgrade(user)     # an older file (the list settings as strings) reads the same
+    deep_update(config, user)
+    return config_models.normalise_lists(config)
 
 
 def replacement_items(spec):
-    """Non-blank items of a replacements spec, trimmed."""
+    """Non-blank items of a replacements spec (a list, or the comma-separated string), trimmed."""
+    if isinstance(spec, (list, tuple)):
+        return [item.strip() for item in spec if isinstance(item, str) and item.strip()]
     return [item.strip() for item in (spec or '').split(',') if item.strip()]
 
 
 def replacement_problems(spec):
-    """(1-based position, reason) for every non-blank item the DSL v2 would ignore."""
+    """(1-based position, reason) for every non-blank item the DSL v2 would ignore, and for an
+    item of a list that holds a comma (the iOS app splits the string on commas)."""
     problems = []
-    for pos, item in enumerate((spec or '').split(','), 1):
-        if not item.strip():
+    is_list = isinstance(spec, (list, tuple))
+    for pos, item in enumerate(spec if is_list else (spec or '').split(','), 1):
+        if not isinstance(item, str) or not item.strip():
+            continue
+        if is_list and ',' in item:
+            problems.append((pos, "contains a comma (the iOS app splits rules on commas)"))
             continue
         if '=>' not in item:
             problems.append((pos, "malformed (no '=>')"))
@@ -130,10 +146,14 @@ def build_payload(config, commit, now=None):
     pp = {}
     for key in POST_PROCESSING_STR_KEYS:
         value = pp_in.get(key)
-        pp[key] = '' if value is None else str(value)
+        if key in POST_PROCESSING_LIST_KEYS:
+            pp[key] = ', '.join(replacement_items(value))     # the iOS app reads a string
+        else:
+            pp[key] = '' if value is None else str(value)
     for key in POST_PROCESSING_BOOL_KEYS:
         pp[key] = bool(pp_in.get(key))
-    hotwords = ((config.get('model_options') or {}).get('common') or {}).get('hotwords') or ''
+    hotwords = ', '.join(replacement_items(
+        ((config.get('model_options') or {}).get('common') or {}).get('hotwords')))
     schema = schema_version_for(pp)
     now = now or datetime.datetime.now().astimezone()
     return {
@@ -223,11 +243,16 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     commit = source_commit(args.source_repo)
-    payload = build_payload(load_config(args.config, args.schema), commit)
-    problems = replacement_problems(payload['post_processing']['replacements'])
+    config = load_config(args.config, args.schema)
+    payload = build_payload(config, commit)
+    pp_config = config.get('post_processing') or {}
+    problems = [f'replacements item #{pos}: {reason}'
+                for pos, reason in replacement_problems(pp_config.get('replacements'))]
+    problems += [f'opencc_keep item #{pos}: contains a comma (the iOS app splits it on commas)'
+                 for pos, item in enumerate(pp_config.get('opencc_keep') or [], 1) if ',' in item]
     if problems:
-        for pos, reason in problems:
-            print(f'replacements item #{pos}: {reason}', file=sys.stderr)
+        for line in problems:
+            print(line, file=sys.stderr)
         print('refusing to export: the iOS app rejects a file with any invalid rule', file=sys.stderr)
         return 2
 
