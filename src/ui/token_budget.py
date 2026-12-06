@@ -171,7 +171,10 @@ class TokenBudget(QObject):
             shown = bool(counts) and not reason
             self.total_note.setVisible(shown)
             if shown:
-                set_note(self.total_note, *token_total_note(sum(counts.values())))
+                # what the model really reads: a text over the cap is cut to it
+                cap = prompt_budget.PROMPT_CAP
+                set_note(self.total_note, *token_total_note(
+                    sum(min(count, cap) for count in counts.values())))
 
     def flush(self):
         """Count now and wait for the result (tests, and a window that is about to be shown)."""

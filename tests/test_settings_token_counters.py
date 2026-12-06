@@ -203,6 +203,11 @@ class Combined(CounterCase):
         self.assertEqual(self.total().property('semanticLevel'), 'warning')
         self.assertIn('超過建議的 150', self.total().text())
 
+    def test_a_text_over_the_cap_counts_only_what_the_model_keeps(self):
+        self.counters(**{HOTWORDS: 'a, b, c'})
+        self.type_prompt(words(300))
+        self.assertIn('兩者合計 226 token', self.total().text())      # 223 + 3, not 303
+
     def test_it_sits_under_the_last_counter(self):
         w = self.counters()
         self.assertIn(self.total(), w.settings[HOTWORDS].field.notes)
