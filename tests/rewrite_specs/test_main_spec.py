@@ -2446,6 +2446,10 @@ class EntryPointSpec(Base):
         patches = [
             mock.patch.object(single_instance, 'claim',
                               lambda: order.append('claim') or claim),
+            # Some arguments here are debug flags (--replay, --debug-trace): the real calls
+            # would install the trace, the stall watchdog and a replay in the test process.
+            mock.patch.object(main.debug_trace, 'install_log_stamps', lambda: None),
+            mock.patch.object(main.debug_trace, 'attach', lambda application: None),
             mock.patch.object(sys, 'argv', argv),
             mock.patch.object(main.app_paths, 'prepare_frozen_environment',
                               lambda: order.append('prepare') or frozen_paths),
