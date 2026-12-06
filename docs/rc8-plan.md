@@ -120,6 +120,21 @@ the user.
   block; headless modes unaffected; update hand-over. Replace the spec test that pinned the
   quirk with one that pins the guard. On Windows B: double-click the shortcut ten times fast —
   one tray icon, one model load on the GPU.
+  **Deadlock and liveness, reviewed with the same weight (user, 2026-12-07):**
+  - lock holder CRASHES: a Windows named mutex is released by the kernel when the holder's
+    handles close (preferred on Windows for that reason); a `QLockFile` relies on stale
+    detection by PID/host/app name — review PID reuse explicitly (verify what Qt compares, do
+    not assume). Test: kill -9 / TerminateProcess the primary, relaunch, it starts.
+  - lock holder HANGS (alive, IPC unanswered): the second launch times out and must not exit
+    silently — show 「WhisperWriter 已在執行但沒有回應」 with what to do; never kill the old
+    process automatically (it may be typing or saving). Test with a primary that stops its
+    event loop.
+  - no deadlock by construction: the lock is only ever TRIED (no blocking wait), the second
+    instance holds nothing while it retries, the primary never waits on the second → no
+    circular wait. Session scope: `Local\` mutex name / per-user lock path, so another logged-in
+    user never blocks this one.
+  - the primary dies → its whisper-server child dies with it (the Job Object in `win_job.py`):
+    verify, so a dead primary never leaves the GPU held.
 - Configuration import / export (see docs/rc7-plan.md).
 - The continuous-mode hitch and input overflows, fixed from item 7's measurements (0.2.1-rc.1).
   One lead already: a debug trace on Linux caught `prompt_budget.load_tokenizer` on a worker
