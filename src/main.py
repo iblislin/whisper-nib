@@ -64,6 +64,7 @@ from input_simulation import InputSimulator
 from utils import ConfigManager
 import app_paths
 import i18n
+import models
 from i18n import QT_TRANSLATE_NOOP, translate
 
 
@@ -205,6 +206,7 @@ class WhisperWriterApp(QObject):
 
         # Before the tray icon, which gets its 「檢查更新」 item from it.
         self.setup_updater()
+        self.setup_model_download()
         self.create_tray_icon()
         # After the tray icon: notifications the backend raised while loading are held
         # until there is a tray to show them.
@@ -332,6 +334,7 @@ class WhisperWriterApp(QObject):
         window.set_log_folder_opener(self.open_log_folder)
         window.set_status_provider(self.status_facts)
         window.set_resource_sampler(self.resource_sampler)
+        window.downloadModelRequested.connect(self.model_controller.open_dialog)
         controller = getattr(self, 'update_controller', None)
         if controller is not None:
             window.set_update_controller(controller, '')
@@ -369,22 +372,28 @@ class WhisperWriterApp(QObject):
         options = ConfigManager.get_config_section('model_options') or {}
         local = options.get('local') or {}
         model = getattr(self, 'local_model', None)
+        model_missing = False
         if options.get('use_api'):
             name = (options.get('api') or {}).get('model')
             device = tr(API_DEVICE)
         else:
             if local.get('backend') == 'whispercpp':
+                # the model the engine runs, else the one it would run (configured path, models
+                # folder, bundled: models.resolve_model); none is a normal state (item 22)
                 path = (getattr(model, 'opts', None) or {}).get('model_path') \
-                    or (options.get('whispercpp') or {}).get('model_path')
+                    or models.resolve_model(models.configured_model_path(options)).path
+                model_missing = path is None
             else:
                 path = local.get('model_path')
-            name = re.split(r'[\\/]', path)[-1] if path else local.get('model')
+            name = re.split(r'[\\/]', path)[-1] if path else (
+                None if model_missing else local.get('model'))
             device = getattr(model, 'device_name', None) or (
                 local.get('device') if local.get('backend') != 'whispercpp' else None)
         return {
             'activation_key': ConfigManager.get_config_value('recording_options', 'activation_key'),
             'mode': app_info.mode_text({'model_options': options}),
             'model': name,
+            'model_missing': model_missing,
             'device': device,
             'last_transcription_s': getattr(self, 'last_transcription_s', None),
             'reloading': bool(getattr(self, '_backend_reloading', False)),
@@ -439,7 +448,30 @@ class WhisperWriterApp(QObject):
         self.update_controller = UpdateController(
             self.notify, self.exit_app,
             auto_check=ConfigManager.get_config_value('updates', 'auto_check') is not False,
-            upd=upd, reason=reason, parent=self)
+            upd=upd, reason=reason, parent=self, before_install=self.preserve_model)
+
+    def preserve_model(self):
+        """Before the updater runs the app-only MSI (which removes the model of a full install),
+        copy the model in use into the models folder when it is the bundled one (rc.5 item 22).
+        Runs on the download's worker thread; raises updater.UpdateError to stop the update."""
+        models.preserve_bundled_model(
+            models.configured_model_path(ConfigManager.get_config_section('model_options')),
+            log=ConfigManager.console_print)
+
+    def setup_model_download(self):
+        """The 「下載模型」 flow of the 狀態 page (update_ui.ModelController): the same read-only
+        token as the updater; a build without it says so in the dialog."""
+        import updater
+        from update_ui import ModelController
+        self.model_controller = ModelController(
+            updater.client_from_environment, self.notify, self.on_model_installed, parent=self)
+
+    def on_model_installed(self, path):
+        """A model was downloaded: start the engine with it, no restart (the item 3 path)."""
+        if ConfigManager.get_config_value('model_options', 'use_api') or \
+                ConfigManager.get_config_value('model_options', 'local', 'backend') != 'whispercpp':
+            return          # API mode or another engine: the file waits in the models folder
+        self.reload_backend()
 
     def attach_backend_notices(self):
         """Route the whisper.cpp backend's notifications to the tray, pending ones first."""
@@ -660,6 +692,13 @@ class WhisperWriterApp(QObject):
         if getattr(self, '_backend_reloading', False):
             # no engine until the rebuild is done; say so instead of recording into nothing
             self.notify(TRAY_HINT_TITLE, tr(ENGINE_RELOADING))
+            return
+
+        if self.local_model is None and models.model_missing(
+                ConfigManager.get_config_section('model_options')):
+            # an app-only install before the first download (rc.5 item 22): say what to do
+            # instead of recording into nothing; API mode never gets here
+            self.notify(TRAY_HINT_TITLE, models.no_model_notice())
             return
 
         if self.result_thread and self.result_thread.isRunning():

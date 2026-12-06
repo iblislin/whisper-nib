@@ -24,13 +24,18 @@ import sys
 import yaml
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+import models  # noqa: E402  (stdlib only: the bundled file names live there, rc.5 item 22)
+
 TEMPLATE = os.path.join(REPO, 'config.zh-TW.windows.yaml')
 
 # The shipped model is installed under a variant-neutral name so that replacing the q8_0
 # MSI by the f16 one (same UpgradeCode) keeps a seeded config valid; models/variant.txt
 # says which one is installed.
-MODEL_FILE = 'models/ggml-breeze-turbo-r32.bin'
-VAD_MODEL_FILE = 'models/ggml-silero-v6.2.0.bin'
+# rc.5 item 22: the app-only MSI has no such file; models.resolve_model() then looks in the
+# user's models folder, and this default path is "not set", never a pinned choice.
+MODEL_FILE = models.BUNDLED_RELATIVE
+VAD_MODEL_FILE = 'models/' + models.VAD_FILE
 SERVER_FILE = 'whisper.cpp/whisper-server.exe'
 
 OVERRIDES = {

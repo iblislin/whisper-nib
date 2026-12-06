@@ -25,6 +25,7 @@ class Host:
 
     def __init__(self):
         self._last_activation = float('-inf')
+        self.local_model = object()     # an engine is loaded (the no-model case: test_no_model.py)
         self.result_thread = None
         self.input_simulator = None
         self.started = 0

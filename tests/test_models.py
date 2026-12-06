@@ -1,0 +1,624 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+src/models.py (rc.5 item 22): the models directory, the order a model is resolved in, the listing
+of the models release, the verified download and the copy of the bundled model before an
+upgrade to the app-only MSI.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_models
+
+No test leaves this machine: the HTTP tests talk to http.server instances on 127.0.0.1, and the
+token in every test is SENTINEL, which no log line, report or exception may contain.
+"""
+import contextlib
+import hashlib
+import http.server
+import io
+import json
+import os
+import sys
+import tempfile
+import threading
+import unittest
+from types import SimpleNamespace
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
+sys.dont_write_bytecode = True
+from i18n_support import zh_tw_module  # noqa: E402
+zh_tw_module(globals())
+
+import models  # noqa: E402
+import updater  # noqa: E402
+
+SENTINEL = 'github_pat_SENTINEL_0123456789abcdef'
+Q8 = 'ggml-breeze-turbo-r32-q8_0.bin'
+F16 = 'ggml-breeze-turbo-r32-f16.bin'
+
+
+def touch(path, data=b'm', mtime=None):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'wb') as f:
+        f.write(data)
+    if mtime is not None:
+        os.utime(path, (mtime, mtime))
+    return path
+
+
+class Layout:
+    """A frozen install dir, a LOCALAPPDATA and the environ pointing at them."""
+
+    def __init__(self, testcase):
+        tmp = tempfile.TemporaryDirectory()
+        testcase.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        self.install = os.path.join(self.root, 'Programs', 'WhisperWriter-zhTW')
+        self.local = os.path.join(self.root, 'Local')
+        self.appdata = os.path.join(self.root, 'Roaming')
+        self.environ = {'LOCALAPPDATA': self.local, 'APPDATA': self.appdata}
+        self.executable = os.path.join(self.install, 'WhisperWriter.exe')
+        self.bundled = os.path.join(self.install, 'models', models.BUNDLED_FILE)
+        self.dir = os.path.join(self.local, 'WhisperWriter', 'models')
+
+    def resolve(self, configured=models.BUNDLED_RELATIVE):
+        return models.resolve_model(configured, environ=self.environ, frozen=True,
+                                    executable=self.executable)
+
+
+class SharedConstant(unittest.TestCase):
+    """The models release name and asset list: one constant, shared by CI and the app."""
+
+    def test_the_release_and_the_asset_list(self):
+        self.assertEqual(models.MODELS_TAG, 'models-r32')
+        self.assertEqual([a.key for a in models.MODEL_ASSETS], ['q8_0', 'f16'])
+        self.assertEqual([a.file for a in models.MODEL_ASSETS], [Q8, F16])
+        self.assertEqual([a.key for a in models.MODEL_ASSETS if a.recommended], ['q8_0'])
+        self.assertEqual(models.VAD_FILE, 'ggml-silero-v6.2.0.bin')
+        self.assertEqual(models.SUMS_FILE, 'SHA256SUMS.txt')
+
+    def test_ci_takes_its_file_names_from_it(self):
+        sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
+        import ci
+        self.assertEqual(ci.MODEL_NAME, {a.key: a.file for a in models.MODEL_ASSETS})
+        self.assertEqual(ci.VAD_NAME, models.VAD_FILE)
+        self.assertEqual(ci.INSTALLED_MODEL_NAME, models.BUNDLED_FILE)
+
+    def test_the_default_config_points_at_the_bundled_name(self):
+        sys.path.insert(0, os.path.join(REPO, 'tools'))
+        import make_windows_default_config as mk
+        self.assertEqual(mk.MODEL_FILE, models.BUNDLED_RELATIVE)
+        self.assertEqual(mk.VAD_MODEL_FILE, 'models/' + models.VAD_FILE)
+
+
+class ModelsDirectory(unittest.TestCase):
+    def test_windows_it_is_per_user_local_and_outside_the_install_dir(self):
+        d = models.models_dir({'LOCALAPPDATA': 'C:\\Users\\u\\AppData\\Local', 'APPDATA': 'C:\\r'})
+        self.assertEqual(d, os.path.join('C:\\Users\\u\\AppData\\Local', 'WhisperWriter', 'models'))
+
+    def test_elsewhere_it_is_under_the_apps_data_dir(self):
+        import app_paths
+        env = {'APPDATA': '/home/u/.cfg'}
+        self.assertEqual(models.models_dir(env), os.path.join(app_paths.user_data_dir(env), 'models'))
+        self.assertEqual(os.path.dirname(models.models_dir({'APPDATA': '/x'})),
+                         os.path.join('/x', 'WhisperWriter'))
+
+    def test_it_is_never_inside_the_install_dir(self):
+        lay = Layout(self)
+        self.assertFalse(models.models_dir(lay.environ).startswith(lay.install))
+
+
+class Resolution(unittest.TestCase):
+    """configured path -> models directory -> the model bundled by the full MSI."""
+
+    def setUp(self):
+        self.lay = Layout(self)
+
+    def test_nothing_anywhere_is_no_model_not_an_error(self):
+        choice = self.lay.resolve()
+        self.assertIsNone(choice.path)
+        self.assertIsNone(choice.source)
+        self.assertEqual(self.lay.resolve('').source, None)
+        self.assertEqual(self.lay.resolve(None).source, None)
+
+    def test_the_bundled_model_alone(self):
+        touch(self.lay.bundled)
+        choice = self.lay.resolve()
+        self.assertEqual((choice.path, choice.source), (self.lay.bundled, 'bundled'))
+
+    def test_the_models_directory_beats_the_bundled_model(self):
+        touch(self.lay.bundled)
+        downloaded = touch(os.path.join(self.lay.dir, F16))
+        choice = self.lay.resolve()
+        self.assertEqual((choice.path, choice.source), (downloaded, 'models_dir'))
+
+    def test_a_configured_path_beats_both(self):
+        touch(self.lay.bundled)
+        touch(os.path.join(self.lay.dir, Q8))
+        mine = touch(os.path.join(self.lay.root, 'mine', 'ggml-mine.bin'))
+        choice = self.lay.resolve(mine)
+        self.assertEqual((choice.path, choice.source), (mine, 'configured'))
+
+    def test_a_relative_configured_path_is_relative_to_the_install_dir(self):
+        mine = touch(os.path.join(self.lay.install, 'extra', 'ggml-x.bin'))
+        choice = self.lay.resolve('extra/ggml-x.bin')
+        self.assertEqual((choice.path, choice.source), (os.path.normpath(mine), 'configured'))
+
+    def test_the_default_config_path_is_not_a_configured_path(self):
+        # the shipped default names the bundled file; it must not pin the choice to it
+        touch(self.lay.bundled)
+        downloaded = touch(os.path.join(self.lay.dir, Q8))
+        self.assertEqual(self.lay.resolve(models.BUNDLED_RELATIVE).path, downloaded)
+        self.assertEqual(self.lay.resolve(self.lay.bundled).path, downloaded)
+
+    def test_a_configured_path_that_does_not_exist_falls_through(self):
+        downloaded = touch(os.path.join(self.lay.dir, Q8))
+        choice = self.lay.resolve(os.path.join(self.lay.root, 'gone', 'ggml-x.bin'))
+        self.assertEqual((choice.path, choice.source), (downloaded, 'models_dir'))
+
+    def test_a_configured_path_that_does_not_exist_and_nothing_else_is_no_model(self):
+        self.assertIsNone(self.lay.resolve(os.path.join(self.lay.root, 'gone', 'x.bin')).path)
+
+    def test_the_newest_file_of_the_models_directory_wins(self):
+        touch(os.path.join(self.lay.dir, Q8), mtime=1_000_000)
+        newer = touch(os.path.join(self.lay.dir, F16), mtime=2_000_000)
+        self.assertEqual(self.lay.resolve().path, newer)
+        touch(os.path.join(self.lay.dir, Q8), mtime=3_000_000)
+        self.assertEqual(self.lay.resolve().path, os.path.join(self.lay.dir, Q8))
+
+    def test_what_is_not_a_model_is_ignored(self):
+        touch(os.path.join(self.lay.dir, models.VAD_FILE))             # the VAD is not a model
+        touch(os.path.join(self.lay.dir, Q8 + '.part'))                # a partial download
+        touch(os.path.join(self.lay.dir, 'ci-marker.txt'))
+        touch(os.path.join(self.lay.dir, 'ggml-empty.bin'), b'')       # a zero-byte file
+        self.assertIsNone(self.lay.resolve().path)
+
+    def test_a_directory_with_the_model_name_is_not_a_model(self):
+        os.makedirs(os.path.join(self.lay.dir, Q8))
+        self.assertIsNone(self.lay.resolve().path)
+
+
+class NoModelState(unittest.TestCase):
+    """model_missing(): the local whisper.cpp engine has no model; API mode is unaffected."""
+
+    def setUp(self):
+        self.lay = Layout(self)
+
+    def options(self, use_api=False, backend='whispercpp', path=models.BUNDLED_RELATIVE):
+        return {'use_api': use_api, 'local': {'backend': backend},
+                'whispercpp': {'model_path': path}}
+
+    def missing(self, options):
+        return models.model_missing(options, environ=self.lay.environ, frozen=True,
+                                    executable=self.lay.executable)
+
+    def test_local_whispercpp_without_a_model_is_missing(self):
+        self.assertTrue(self.missing(self.options()))
+
+    def test_api_mode_never_needs_a_model(self):
+        self.assertFalse(self.missing(self.options(use_api=True)))
+
+    def test_other_backends_are_not_this_modules_business(self):
+        self.assertFalse(self.missing(self.options(backend='ctranslate2')))
+
+    def test_a_model_anywhere_ends_it(self):
+        touch(os.path.join(self.lay.dir, Q8))
+        self.assertFalse(self.missing(self.options()))
+
+    def test_an_empty_section_is_missing(self):
+        self.assertTrue(self.missing({'local': {'backend': 'whispercpp'}}))
+
+
+class Listing(unittest.TestCase):
+    """The models release as the GitHub API lists it."""
+
+    @staticmethod
+    def asset(aid, name, size, state='uploaded'):
+        return {'id': aid, 'name': name, 'size': size, 'state': state}
+
+    def release(self, *assets, tag=None):
+        return {'tag_name': tag or models.MODELS_TAG, 'assets': list(assets)}
+
+    def full(self):
+        return self.release(self.asset(1, Q8, 833_000_000), self.asset(2, F16, 1_549_000_000),
+                            self.asset(3, models.VAD_FILE, 885_000), self.asset(4, 'SHA256SUMS.txt', 300))
+
+    def test_the_models_in_the_constants_order_with_size_and_description(self):
+        listing = models.list_models(self.full())
+        self.assertEqual([m.file for m in listing.models], [Q8, F16])
+        self.assertEqual([m.size for m in listing.models], [833_000_000, 1_549_000_000])
+        self.assertEqual([m.recommended for m in listing.models], [True, False])
+        self.assertEqual(listing.sums['id'], 4)
+        self.assertTrue(all(m.description for m in listing.models))
+        self.assertIn('建議', listing.models[0].description)       # q8_0 is the recommended one
+        self.assertIn('準確', listing.models[1].description)       # f16 is more accurate
+
+    def test_the_vad_and_the_sums_are_not_offered_as_models(self):
+        names = [m.file for m in models.list_models(self.full()).models]
+        self.assertNotIn(models.VAD_FILE, names)
+        self.assertNotIn('SHA256SUMS.txt', names)
+
+    def test_an_asset_that_is_not_in_the_constant_is_not_offered(self):
+        rel = self.release(self.asset(1, Q8, 5), self.asset(2, 'ggml-surprise.bin', 9),
+                           self.asset(4, 'SHA256SUMS.txt', 3))
+        self.assertEqual([m.file for m in models.list_models(rel).models], [Q8])
+
+    def test_an_asset_still_uploading_is_not_offered(self):
+        rel = self.release(self.asset(1, Q8, 5, state='starter'), self.asset(2, F16, 7),
+                           self.asset(4, 'SHA256SUMS.txt', 3))
+        self.assertEqual([m.file for m in models.list_models(rel).models], [F16])
+
+    def test_without_the_sums_nothing_can_be_verified_so_nothing_is_offered(self):
+        with self.assertRaises(updater.UpdateError) as cm:
+            models.list_models(self.release(self.asset(1, Q8, 5)))
+        self.assertIn('SHA256SUMS.txt', str(cm.exception))
+
+    def test_a_release_with_no_model_is_an_error(self):
+        with self.assertRaises(updater.UpdateError):
+            models.list_models(self.release(self.asset(4, 'SHA256SUMS.txt', 3)))
+
+    def test_the_wrong_shape_is_an_error(self):
+        for bad in (None, [], 'x', {'assets': 'x'}):
+            with self.subTest(bad=bad), self.assertRaises(updater.UpdateError):
+                models.list_models(bad)
+
+    def test_installed_is_what_the_models_directory_holds(self):
+        lay = Layout(self)
+        touch(os.path.join(lay.dir, F16))
+        listing = models.list_models(self.full())
+        self.assertEqual([models.is_installed(m, lay.environ) for m in listing.models], [False, True])
+
+
+# --- a local stand-in for api.github.com's models release ------------------------------------
+
+class FakeModelsRelease:
+    """/repos/<repo>/releases/tags/models-r32 and /releases/assets/<id> (302 to another host,
+    like GitHub's object storage). Records the Authorization header each request carried."""
+
+    def __init__(self, model_bytes=b'Q' * 5000, sums_ok=True, tag_status=200):
+        self.model = model_bytes
+        self.tag_status = tag_status
+        self.seen = []
+        self.served = 0
+        outer = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                outer.seen.append((self.path, self.headers.get('Authorization')))
+                outer.route(self)
+
+        self.api = http.server.HTTPServer(('127.0.0.1', 0), H)
+        self.storage = http.server.HTTPServer(('127.0.0.1', 0), H)
+        for s in (self.api, self.storage):
+            threading.Thread(target=s.serve_forever, daemon=True).start()
+        self.base = f'http://127.0.0.1:{self.api.server_address[1]}'
+        digest = hashlib.sha256(self.model).hexdigest() if sums_ok else '0' * 64
+        self.sums = (f'{digest}  {Q8}\n{"1" * 64}  {F16}\n').encode()
+        self.release = {'tag_name': models.MODELS_TAG, 'assets': [
+            {'id': 1, 'name': Q8, 'size': len(self.model), 'state': 'uploaded'},
+            {'id': 2, 'name': F16, 'size': 10 ** 9, 'state': 'uploaded'},
+            {'id': 3, 'name': models.VAD_FILE, 'size': 5, 'state': 'uploaded'},
+            {'id': 4, 'name': 'SHA256SUMS.txt', 'size': len(self.sums), 'state': 'uploaded'}]}
+
+    def close(self):
+        for s in (self.api, self.storage):
+            s.shutdown()
+            s.server_close()
+
+    def route(self, h):
+        prefix = f'/repos/{updater.REPO}/releases/'
+        if h.path == prefix + f'tags/{models.MODELS_TAG}':
+            if self.tag_status != 200:
+                h.send_response(self.tag_status)
+                h.end_headers()
+                return
+            self._send(h, json.dumps(self.release).encode())
+        elif h.path.startswith(prefix + 'assets/'):
+            aid = h.path.rsplit('/', 1)[1]
+            h.send_response(302)
+            h.send_header('Location', f'http://localhost:{self.storage.server_address[1]}/blob/{aid}')
+            h.end_headers()
+        elif h.path == '/blob/1':
+            self.served += 1
+            self._send(h, self.model)
+        elif h.path == '/blob/4':
+            self._send(h, self.sums)
+        else:
+            h.send_response(404)
+            h.end_headers()
+
+    @staticmethod
+    def _send(h, body):
+        h.send_response(200)
+        h.send_header('Content-Length', str(len(body)))
+        h.end_headers()
+        h.wfile.write(body)
+
+
+def plenty(_):
+    return SimpleNamespace(free=10 ** 12)
+
+
+class Download(unittest.TestCase):
+    def setUp(self):
+        self.gh = FakeModelsRelease()
+        self.addCleanup(self.gh.close)
+        self.lay = Layout(self)
+        self.logged = []
+        self.client = updater.Updater(SENTINEL, '0.2.0', 'app', log=self.logged.append,
+                                      api_base=self.gh.base)
+
+    def listing(self):
+        return models.fetch_listing(self.client)
+
+    def q8(self):
+        return self.listing().models[0]
+
+    def run_download(self, remote=None, **kw):
+        kw.setdefault('disk_usage', plenty)
+        return models.download_model(self.client, self.listing(), remote or self.q8(),
+                                     self.lay.dir, **kw)
+
+    def models_dir_files(self):
+        return sorted(os.listdir(self.lay.dir)) if os.path.isdir(self.lay.dir) else []
+
+    def test_the_listing_comes_from_the_models_release_with_the_token(self):
+        listing = self.listing()
+        self.assertEqual([m.file for m in listing.models], [Q8, F16])
+        path, auth = self.gh.seen[0]
+        self.assertEqual(path, f'/repos/{updater.REPO}/releases/tags/{models.MODELS_TAG}')
+        self.assertEqual(auth, f'Bearer {SENTINEL}', 'control: the API request carries the token')
+
+    def test_success_verifies_the_sha256_then_renames_atomically(self):
+        seen_part = []
+        progress = []
+
+        def on_progress(done, total):
+            progress.append((done, total))
+            seen_part.append(sorted(os.listdir(self.lay.dir)))
+
+        final = self.run_download(progress=on_progress)
+        self.assertEqual(final, os.path.join(self.lay.dir, Q8))
+        with open(final, 'rb') as f:
+            self.assertEqual(f.read(), self.gh.model)
+        self.assertEqual(self.models_dir_files(), [Q8], 'no partial file is left')
+        self.assertTrue(seen_part and all(files == [Q8 + '.part'] for files in seen_part),
+                        'while it downloads the bytes sit in a temp file, not under the model name')
+        self.assertEqual(progress[-1], (len(self.gh.model), len(self.gh.model)))
+
+    def test_the_download_is_what_the_resolution_then_picks(self):
+        final = self.run_download()
+        self.assertEqual(self.lay.resolve().path, final)
+
+    def test_a_redownload_replaces_the_old_file_atomically(self):
+        touch(os.path.join(self.lay.dir, Q8), b'old')
+        self.run_download()
+        with open(os.path.join(self.lay.dir, Q8), 'rb') as f:
+            self.assertEqual(f.read(), self.gh.model)
+
+    def test_a_sha256_mismatch_leaves_no_file_at_all(self):
+        self.gh.close()
+        self.gh = FakeModelsRelease(sums_ok=False)
+        self.addCleanup(self.gh.close)
+        self.client = updater.Updater(SENTINEL, '0.2.0', 'app', log=self.logged.append,
+                                      api_base=self.gh.base)
+        touch(os.path.join(self.lay.dir, F16), b'keep')       # another model stays untouched
+        with self.assertRaises(updater.UpdateError) as cm:
+            self.run_download()
+        self.assertIn('SHA-256', str(cm.exception))
+        self.assertEqual(self.models_dir_files(), [F16])
+
+    def test_a_cancel_before_the_first_byte_leaves_nothing(self):
+        cancel = threading.Event()
+        cancel.set()
+        with self.assertRaises(updater.Cancelled):
+            self.run_download(cancel=cancel)
+        self.assertEqual(self.models_dir_files(), [])
+
+    def test_a_cancel_mid_download_leaves_nothing(self):
+        self.gh.model = b'Q' * (3 * updater.CHUNK)
+        self.gh.release['assets'][0]['size'] = len(self.gh.model)
+        self.gh.sums = f'{hashlib.sha256(self.gh.model).hexdigest()}  {Q8}\n'.encode()
+        self.gh.release['assets'][3]['size'] = len(self.gh.sums)
+        cancel = threading.Event()
+        with self.assertRaises(updater.Cancelled):
+            self.run_download(cancel=cancel, progress=lambda d, t: cancel.set())
+        self.assertEqual(self.models_dir_files(), [])
+
+    def test_a_cancel_keeps_a_model_that_was_already_there(self):
+        touch(os.path.join(self.lay.dir, Q8), b'old')
+        cancel = threading.Event()
+        cancel.set()
+        with self.assertRaises(updater.Cancelled):
+            self.run_download(cancel=cancel)
+        with open(os.path.join(self.lay.dir, Q8), 'rb') as f:
+            self.assertEqual(f.read(), b'old')
+
+    def test_a_network_error_leaves_nothing_and_does_not_name_the_token(self):
+        remote = self.q8()
+        self.gh.close()                      # the server is gone: connection refused
+        with self.assertRaises(updater.UpdateError) as cm:
+            models.download_model(self.client, self.listing_from(remote), remote, self.lay.dir,
+                                  disk_usage=plenty)
+        self.assertNotIn(SENTINEL, str(cm.exception))
+        self.assertEqual(self.models_dir_files(), [])
+
+    def listing_from(self, remote):
+        return models.Listing([remote], {'id': 4, 'name': 'SHA256SUMS.txt', 'size': 1})
+
+    def test_a_connection_that_breaks_mid_body_leaves_nothing(self):
+        class Broken:
+            headers = {'Content-Length': '100'}
+
+            def __init__(self):
+                self.n = 0
+
+            def read(self, _n):
+                self.n += 1
+                if self.n == 1:
+                    return b'x' * 10
+                raise ConnectionResetError('reset')
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        real_open = self.client.open_asset
+        self.client.open_asset = lambda asset: Broken() if asset['name'] == Q8 else real_open(asset)
+        remote = models.RemoteModel(models.MODEL_ASSETS[0], {'id': 1, 'name': Q8, 'size': 100}, 100)
+        with self.assertRaises(updater.UpdateError) as cm:
+            models.download_model(self.client, self.listing(), remote, self.lay.dir, disk_usage=plenty)
+        self.assertIn('reset', str(cm.exception))
+        self.assertEqual(self.models_dir_files(), [])
+
+    def test_a_short_download_is_refused(self):
+        remote = models.RemoteModel(models.MODEL_ASSETS[0],
+                                    {'id': 1, 'name': Q8, 'size': len(self.gh.model) + 7},
+                                    len(self.gh.model) + 7)
+        with self.assertRaises(updater.UpdateError):
+            models.download_model(self.client, self.listing(), remote, self.lay.dir, disk_usage=plenty)
+        self.assertEqual(self.models_dir_files(), [])
+
+    def test_not_enough_disk_downloads_nothing(self):
+        listing = self.listing()
+        before = len(self.gh.seen)
+        with self.assertRaises(updater.UpdateError) as cm:
+            models.download_model(self.client, listing, listing.models[0], self.lay.dir,
+                                  disk_usage=lambda _: SimpleNamespace(free=1000))
+        self.assertIn('磁碟空間不足', str(cm.exception))
+        self.assertEqual(len(self.gh.seen), before, 'no request after the disk check failed')
+        self.assertEqual(self.models_dir_files(), [])
+
+    def test_a_stale_partial_file_from_an_earlier_run_is_removed(self):
+        touch(os.path.join(self.lay.dir, F16 + '.part'), b'half')
+        self.run_download()
+        self.assertEqual(self.models_dir_files(), [Q8])
+
+    def test_the_sums_must_list_the_model(self):
+        self.gh.sums = f'{"0" * 64}  something-else.bin\n'.encode()
+        with self.assertRaises(updater.UpdateError) as cm:
+            self.run_download()
+        self.assertIn(Q8, str(cm.exception))
+        self.assertEqual(self.models_dir_files(), [])
+
+    def test_http_failure_of_the_listing_is_reported_without_the_token(self):
+        self.gh.tag_status = 401
+        with self.assertRaises(updater.UpdateError) as cm:
+            self.listing()
+        self.assertIn('401', str(cm.exception))
+        self.assertNotIn(SENTINEL, str(cm.exception))
+
+    def test_the_redirect_target_never_sees_the_token(self):
+        self.run_download()
+        blobs = [s for s in self.gh.seen if s[0].startswith('/blob/')]
+        self.assertEqual(len(blobs), 2)                    # the model and the sums
+        self.assertTrue(all(auth is None for _, auth in blobs))
+
+    def test_the_token_is_never_logged_or_printed(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            client = updater.Updater(SENTINEL, '0.2.0', 'app', api_base=self.gh.base)   # log=print
+            listing = models.fetch_listing(client)
+            models.download_model(client, listing, listing.models[0], self.lay.dir, disk_usage=plenty)
+            print(repr(client), repr(listing.models[0]), repr(listing))
+        text = out.getvalue()
+        self.assertIn(Q8, text, 'control: the log was captured')
+        self.assertNotIn(SENTINEL, text)
+
+
+class BundledModelCopy(unittest.TestCase):
+    """Before the app-only MSI replaces a full install, the model in use is copied to the models
+    directory, so the upgrade never leaves the user without one."""
+
+    def setUp(self):
+        self.lay = Layout(self)
+
+    def preserve(self, configured=models.BUNDLED_RELATIVE, disk_usage=plenty):
+        return models.preserve_bundled_model(
+            configured, environ=self.lay.environ, frozen=True, executable=self.lay.executable,
+            disk_usage=disk_usage, log=lambda m: None)
+
+    def bundle(self, data=b'bundled-model', variant='q8_0'):
+        touch(self.lay.bundled, data)
+        touch(os.path.join(self.lay.install, 'models', 'variant.txt'), (variant + '\n').encode())
+
+    def test_the_bundled_model_in_use_is_copied_under_its_catalogue_name(self):
+        self.bundle(b'bundled-model', 'q8_0')
+        copied = self.preserve()
+        self.assertEqual(copied, os.path.join(self.lay.dir, Q8))
+        with open(copied, 'rb') as f:
+            self.assertEqual(f.read(), b'bundled-model')
+        self.assertTrue(os.path.isfile(self.lay.bundled), 'a copy, not a move')
+        self.assertEqual(sorted(os.listdir(self.lay.dir)), [Q8], 'no temp file is left')
+
+    def test_the_f16_full_install_keeps_its_f16(self):
+        self.bundle(b'f16-model', 'f16')
+        self.assertEqual(self.preserve(), os.path.join(self.lay.dir, F16))
+
+    def test_after_the_copy_the_model_in_use_is_the_copy(self):
+        self.bundle()
+        copied = self.preserve()
+        choice = self.lay.resolve()
+        self.assertEqual((choice.path, choice.source), (copied, 'models_dir'))
+        os.remove(self.lay.bundled)             # what the app-only MSI does
+        self.assertEqual(self.lay.resolve().path, copied)
+
+    def test_nothing_is_copied_when_the_model_in_use_is_not_the_bundled_one(self):
+        self.bundle()
+        touch(os.path.join(self.lay.dir, F16))
+        self.assertIsNone(self.preserve())
+        self.assertEqual(sorted(os.listdir(self.lay.dir)), [F16])
+        mine = touch(os.path.join(self.lay.root, 'mine', 'ggml-mine.bin'))
+        os.remove(os.path.join(self.lay.dir, F16))
+        self.assertIsNone(self.preserve(mine))
+        self.assertFalse(os.path.exists(self.lay.dir) and os.listdir(self.lay.dir))
+
+    def test_an_app_only_install_has_nothing_to_copy(self):
+        self.assertIsNone(self.preserve())
+
+    def test_a_copy_that_is_already_there_is_not_made_again(self):
+        self.bundle(b'same')
+        first = self.preserve()
+        stamp = os.path.getmtime(first)
+        os.utime(first, (stamp - 100, stamp - 100))
+        self.preserve()
+        self.assertAlmostEqual(os.path.getmtime(first), stamp - 100, delta=1)
+
+    def test_not_enough_disk_stops_the_upgrade_with_a_reason(self):
+        self.bundle()
+        with self.assertRaises(updater.UpdateError) as cm:
+            self.preserve(disk_usage=lambda _: SimpleNamespace(free=10))
+        self.assertIn('磁碟空間不足', str(cm.exception))
+        self.assertFalse(os.path.exists(self.lay.dir) and os.listdir(self.lay.dir))
+
+    def test_a_failed_copy_leaves_no_partial_file(self):
+        self.bundle()
+        import shutil
+        real = shutil.copyfile
+
+        def broken(src, dst, **kw):
+            real(src, dst, **kw)
+            raise OSError('disk full')
+
+        shutil.copyfile, previous = broken, shutil.copyfile
+        try:
+            with self.assertRaises(updater.UpdateError):
+                self.preserve()
+        finally:
+            shutil.copyfile = previous
+        self.assertEqual(sorted(os.listdir(self.lay.dir)), [])
+
+    def test_an_unknown_variant_is_kept_under_the_neutral_name(self):
+        touch(self.lay.bundled, b'x')                 # no variant.txt
+        copied = self.preserve()
+        self.assertEqual(copied, os.path.join(self.lay.dir, models.BUNDLED_FILE))
+        self.assertEqual(self.lay.resolve().path, copied)
+
+
+if __name__ == '__main__':
+    unittest.main()

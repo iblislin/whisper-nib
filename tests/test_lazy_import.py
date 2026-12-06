@@ -32,7 +32,9 @@ PRELUDE = textwrap.dedent(f"""
     cm.config['misc']['print_to_terminal'] = False
     ConfigManager._instance = cm
     mo = cm.config['model_options']
-    mo['whispercpp'].update(server_path='/opt/whisper-server', model_path='/m/q8.bin')
+    # rc.5 item 22: the model must exist (no model: no engine); any existing file will do
+    mo['whispercpp'].update(server_path='/opt/whisper-server',
+                            model_path={os.path.join(REPO, 'LICENSE')!r})
 """)
 
 

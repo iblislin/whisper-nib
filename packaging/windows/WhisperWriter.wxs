@@ -10,9 +10,16 @@
 
   - Per-user (no UAC): installs to %LOCALAPPDATA%\Programs\WhisperWriter-zhTW and adds a
     Start-menu shortcut; nothing is written outside the user's profile and HKCU.
-  - ONE UpgradeCode for every version AND both model variants: a newer version upgrades in
-    place, and installing the f16 MSI over the q8_0 one (or back) replaces it, including at
-    the same version (AllowSameVersionUpgrades). Never change the UpgradeCode.
+  - ONE UpgradeCode for every version AND every variant: the app-only MSI (Variant=app, no
+    ggml model; rc.5 item 22), the full q8_0 MSI and the older f16 one. A newer version
+    upgrades in place, and installing one over another (app and q8_0, in either direction)
+    replaces it, including at the same version (AllowSameVersionUpgrades). Never change the
+    UpgradeCode.
+  - A model DOWNLOADED by the app lives in %LOCALAPPDATA%\WhisperWriter\models, outside the
+    install folder and not part of any component here, so no upgrade and no uninstall touches
+    it. Only the model a full MSI bundles (INSTALLFOLDER\models\ggml-breeze-turbo-r32.bin) is
+    removed when the app-only MSI replaces it; the app copies it to the models folder first
+    (src/models.py preserve_bundled_model, called by the updater).
   - Version is numeric X.Y.Z only. A release candidate (0.2.0-rc.1) is built with 0.2.0 (CI
     passes MSI_VERSION), so rc.1 -> rc.2 -> final are same-version upgrades that replace each
     other in place; the full string lives in build-info.json and the asset name.
@@ -28,7 +35,7 @@
            Scope="perUser"
            Compressed="yes"
            Language="1033">
-    <SummaryInformation Description="WhisperWriter zh-TW dictation with whisper.cpp (Vulkan) and the breeze-turbo r3.2 $(var.Variant) model" />
+    <SummaryInformation Description="WhisperWriter zh-TW dictation with whisper.cpp (Vulkan), $(var.Variant) package" />
 
     <MajorUpgrade AllowSameVersionUpgrades="yes"
                   DowngradeErrorMessage="A newer version of WhisperWriter zh-TW is already installed." />

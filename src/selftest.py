@@ -17,6 +17,14 @@ after the report is written, so CI can kill this process and check that the
 whisper-server child dies with it (the Job Object in win_job.py).
 
 Exit status: 0 on success, 1 if the transcription came back empty, 2 on an error.
+
+No model is a case of its own (rc.5 item 22): an app-only install has no ggml model until the
+user downloads one, which is a normal state. When the local whisper.cpp engine has no model
+(models.resolve_model finds none), the run does not read the wav or start a server; it checks
+that the engine really is not started, that no whisper-server child exists, that API mode is
+not counted as missing a model, and that the notice text is there, and passes. The report says
+`no_model: true`; CI runs this on the installed app-only MSI. With a model the report names the
+rule that found it (`model_source`: configured, models_dir or bundled).
 """
 import argparse
 import json
@@ -100,6 +108,69 @@ def resources_line(summary):
             f"{gpu}, {summary['gpu_instances_total']} instance(s) on the machine")
 
 
+def model_state(options):
+    """(source, file name, missing) of the whisper.cpp model for these model_options: source is
+    the rule models.resolve_model used ('configured' / 'models_dir' / 'bundled'), None with
+    no model, and (None, None, False) when this run needs none (API mode, another backend)."""
+    import models
+    options = options or {}
+    if options.get('use_api') or (options.get('local') or {}).get('backend') != 'whispercpp':
+        return None, None, False
+    choice = models.resolve_model(models.configured_model_path(options))
+    name = os.path.basename(choice.path) if choice.path else None
+    return choice.source, name, choice.path is None
+
+
+def server_children():
+    """Names of the whisper-server processes among this process's children (none expected
+    when no model is loaded)."""
+    try:
+        import psutil
+        return [c.name() for c in psutil.Process().children(recursive=True)
+                if 'whisper-server' in c.name().lower()]
+    except Exception:       # a process vanishing mid-walk, psutil missing: nothing to report
+        return []
+
+
+def run_no_model(report, options):
+    """The no-model case: nothing is started, and the report proves it."""
+    import models
+    import resources
+    import transcription
+    engine = transcription.create_local_model()
+    children = server_children()
+    report.update(no_model=True, engine_started=engine is not None,
+                  missing_local=models.model_missing(options),
+                  missing_with_api=models.model_missing(dict(options, use_api=True)),
+                  notice=models.no_model_notice(), whisper_server_children=children)
+    problems = []
+    if engine is not None:
+        problems.append('the engine was started although there is no model')
+    if children:
+        problems.append(f'whisper-server is running with no model: {children}')
+    if report['missing_local'] is not True:
+        problems.append('models.model_missing() does not report the missing model')
+    if report['missing_with_api'] is not False:
+        problems.append('API mode is counted as missing a model')
+    if not report['notice']:
+        problems.append('the no-model notice is empty')
+    report['no_model_problems'] = problems
+    print(f'selftest: no model: engine not started, {len(children)} whisper-server child(ren), '
+          f'API mode unaffected: {report["missing_with_api"] is False}', flush=True)
+
+    meter = resources.ResourceMeter()
+    try:
+        summary, resource_problems = check_resources(meter.sample(), None)
+    finally:
+        meter.close()
+    report['resources'] = summary
+    report['resource_problems'] = resource_problems
+    print(resources_line(summary), flush=True)
+    for problem in problems + resource_problems:
+        print(f'selftest: PROBLEM: {problem}', flush=True)
+    return engine, report
+
+
 def run(args):
     from utils import ConfigManager
     import app_paths
@@ -118,6 +189,12 @@ def run(args):
         ConfigManager.set_config_value(False, 'model_options', 'whispercpp', 'use_gpu')
     report['backend'] = transcription.local_backend()
     report['use_api'] = bool(ConfigManager.get_config_value('model_options', 'use_api'))
+    options = ConfigManager.get_config_section('model_options')
+    source, name, missing = model_state(options)
+    report['model_source'] = source
+    report['model_file'] = name
+    if missing:
+        return run_no_model(report, options)
 
     audio = _read_wav(args.wav)
     t0 = time.monotonic()
@@ -177,9 +254,10 @@ def main(argv):
     model = None
     try:
         model, report = run(args)
-        status = 0 if report['post_chars'] > 0 else 1
-        if report.get('resource_problems'):
-            report['error'] = 'resource check: ' + '; '.join(report['resource_problems'])
+        status = 0 if report.get('post_chars', 0) > 0 or report.get('no_model') else 1
+        problems = report.get('no_model_problems', []) + report.get('resource_problems', [])
+        if problems:
+            report['error'] = 'selftest: ' + '; '.join(problems)
             status = 2
     except Exception as e:  # report every failure, then exit non-zero
         traceback.print_exc()

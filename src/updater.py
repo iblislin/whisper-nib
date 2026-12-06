@@ -5,13 +5,15 @@ In-app updater of the frozen Windows build (docs/windows-msi.md, "應用程式�
 
 Releases are prereleases of the private repository iblislin/whisper-nib, tagged
 win-vX.Y.Z (or win-vX.Y.Z-rc.N, offered only on the `beta` channel, setting updates.channel),
-each with one MSI per model variant and SHA256SUMS.txt. The build carries a
+each with the full q8_0 MSI, the app-only MSI (rc.5 item 22: no ggml model; models are
+downloaded through src/models.py with the same token) and SHA256SUMS.txt. The build carries a
 read-only fine-grained token (Contents: read, this repository only) that CI writes into the
 bundle from the repository secret WW_UPDATE_TOKEN; a build without it (a fork, a local
 build) has the updater switched off and says "update token absent" in its log.
 
 Flow, all user-confirmed: check -> tray notification and 「更新到 X.Y.Z…」 -> confirmation
-dialog -> download the MSI of the INSTALLED variant -> verify it against SHA256SUMS.txt ->
+dialog -> download the APP-ONLY MSI (whichever MSI is installed) -> verify it against
+SHA256SUMS.txt -> copy the bundled model to the models folder if it is the one in use ->
 start a detached PowerShell helper -> the app quits (stopping whisper-server) -> the helper
 waits for the app's PID, runs `msiexec /i <msi> /passive`, records the exit code and
 starts the app again, which reports the outcome. The helper is PowerShell rather than a
@@ -58,7 +60,10 @@ DEFAULT_CHANNEL = 'stable'
 SUMS_NAME = 'SHA256SUMS.txt'
 BUILD_INFO_FILE = 'build-info.json'     # {"version": "0.1.3" or "0.2.0-rc.1", "commit": "..."}; CI writes it
 TOKEN_FILE = 'update-token'             # only in a CI build with the secret set
-VARIANTS = ('q8_0', 'f16')
+VARIANTS = ('q8_0', 'f16', 'app')       # what models/variant.txt of an install can say
+# rc.5 item 22: the in-app updater always fetches the app-only MSI, whatever is installed; a
+# model comes from the models release (src/models.py), never from the MSI.
+APP_VARIANT = 'app'
 
 CHECK_INTERVAL_S = 24 * 3600
 FIRST_CHECK_DELAY_S = 15
@@ -302,7 +307,7 @@ def load_token(bundle_dir):
 
 
 def installed_variant(install_dir):
-    """'q8_0' / 'f16' from models/variant.txt, which ci.py stage writes; None if unknown."""
+    """'q8_0' / 'f16' / 'app' from models/variant.txt, which ci.py stage writes; None if unknown."""
     try:
         with open(os.path.join(install_dir, 'models', 'variant.txt'), encoding='utf-8-sig') as f:
             v = f.read().strip()
@@ -335,10 +340,13 @@ def availability(frozen, token, build_info, variant):
 
 class Updater:
     def __init__(self, token, installed, variant, opener=None, log=print,
-                 api_base=API_BASE, repo=REPO, channel=DEFAULT_CHANNEL):
+                 api_base=API_BASE, repo=REPO, channel=DEFAULT_CHANNEL, fetch_variant=None):
         self._token = token
         self.installed = installed
-        self.variant = variant
+        self.variant = variant              # what is installed (models/variant.txt)
+        # the MSI an update fetches: the installed variant's unless told otherwise; the app
+        # itself always says APP_VARIANT (from_environment)
+        self.fetch_variant = fetch_variant or variant
         self.channel = normalize_channel(channel)
         self.opener = opener or default_opener()
         self.log = log
@@ -366,53 +374,64 @@ class Updater:
 
     def check(self):
         """(Update or None, [win-v tags this channel sees]). Raises UpdateError."""
-        self.log(f'updater: checking {self.repo} releases '
-                 f'(installed {self.installed}, {self.variant}, channel {self.channel})')
+        self.log(f'updater: checking {self.repo} releases (installed {self.installed}, '
+                 f'{self.variant}, fetching {self.fetch_variant}, channel {self.channel})')
         releases = self.list_releases()
         tags = [r.get('tag_name') for r in releases if tag_version(r.get('tag_name'), self.channel)]
-        update = pick_update(releases, self.installed, self.variant, self.channel)
+        update = pick_update(releases, self.installed, self.fetch_variant, self.channel)
         self.log(f'updater: {len(releases)} releases, win-v tags {tags}; '
                  + (f'newer: {update.version} ({update.msi.get("name")}, {update.size} bytes)'
                     if update else 'up to date'))
         return update, tags
 
+    def release_by_tag(self, tag):
+        """The GitHub release JSON of `tag` (the models release, src/models.py)."""
+        release = self._get_json(f'/repos/{self.repo}/releases/tags/{urllib.parse.quote(tag)}')
+        if not isinstance(release, dict):
+            raise UpdateError(translate('updater', 'GitHub returned a release of the wrong shape'))
+        return release
+
     def _asset_url(self, asset):
         return f'{self.api_base}/repos/{self.repo}/releases/assets/{asset["id"]}'
 
-    def _open_asset(self, asset):
+    def open_asset(self, asset):
+        """The open response of a release asset's bytes (redirects followed by hand, so the
+        token never reaches the storage host). Callers use it as a context manager."""
         return open_url(self._asset_url(asset), self._headers('application/octet-stream'),
                         self.opener, timeout=60)
 
-    def fetch_sums(self, update):
-        with self._open_asset(update.sums) as r:
+    def _open_asset(self, asset):
+        return self.open_asset(asset)
+
+    def _sums_text(self, asset):
+        with self.open_asset(asset) as r:
             return r.read(1 << 20).decode('utf-8', 'replace')
 
-    def download(self, update, dest_dir, progress=None, cancel=None, disk_usage=shutil.disk_usage):
+    def fetch_sums(self, update):
+        return self._sums_text(update.sums)
+
+    def fetch_verified(self, asset, sums_asset, final, need, progress=None, cancel=None,
+                       disk_usage=shutil.disk_usage):
         """
-        Download the MSI to dest_dir, verify it and return its path. Older MSIs and partial
-        files in dest_dir are removed (only the newest is kept). Raises Cancelled or
-        UpdateError; a failed or cancelled download leaves no partial file behind.
+        Download a release asset to `final`, verify it against the SHA256SUMS.txt asset and
+        return `final`. The bytes go to <final>.part and are renamed in one step after the
+        SHA-256 matched. Raises Cancelled or UpdateError (never carrying the token); a failed
+        or cancelled download leaves no partial file and does not touch an existing `final`.
+        `need` is the free space (bytes) the folder must have before anything is requested.
         """
-        os.makedirs(dest_dir, exist_ok=True)
-        name = update.msi['name']
-        final = os.path.join(dest_dir, name)
+        folder = os.path.dirname(final)
+        name = asset['name']
         part = final + '.part'
-        prune(dest_dir, keep=None)
-        free = disk_usage(dest_dir).free
-        need = 2 * update.size + DISK_SLACK
-        if free < need:
-            raise UpdateError(translate(
-                'updater', 'Not enough disk space: about {need} GB is needed, the disk of '
-                           '{folder} has only {free} GB left').format(
-                    need=f'{need / 1e9:.1f}', folder=dest_dir, free=f'{free / 1e9:.1f}'))
-        sums_text = self.fetch_sums(update)
+        size = int(asset.get('size') or 0)
+        check_disk_space(folder, need, disk_usage)
+        sums_text = self._sums_text(sums_asset)
         if name not in parse_sums(sums_text):
             raise UpdateError(_not_in_sums(name))
-        self.log(f'updater: downloading {name} ({update.size} bytes) to {dest_dir}')
+        self.log(f'updater: downloading {name} ({size} bytes) to {folder}')
         done = 0
         try:
-            with self._open_asset(update.msi) as r, open(part, 'wb') as out:
-                total = int(r.headers.get('Content-Length') or update.size or 0)
+            with self.open_asset(asset) as r, open(part, 'wb') as out:
+                total = int(r.headers.get('Content-Length') or size or 0)
                 while True:
                     if cancel is not None and cancel.is_set():
                         raise Cancelled(translate('updater', 'Download cancelled'))
@@ -423,9 +442,9 @@ class Updater:
                     done += len(block)
                     if progress:
                         progress(done, total)
-            if update.size and done != update.size:
+            if size and done != size:
                 raise UpdateError(translate('updater', 'Incomplete download: {done} / {size} bytes')
-                                  .format(done=done, size=update.size))
+                                  .format(done=done, size=size))
             verify_sha256(part, sums_text, name)
             os.replace(part, final)
         except Cancelled:
@@ -442,9 +461,34 @@ class Updater:
         except BaseException:
             _remove(part)
             raise
-        prune(dest_dir, keep=name)
         self.log(f'updater: {name} downloaded and verified against {SUMS_NAME}')
         return final
+
+    def download(self, update, dest_dir, progress=None, cancel=None, disk_usage=shutil.disk_usage):
+        """
+        Download the MSI to dest_dir, verify it and return its path. Older MSIs and partial
+        files in dest_dir are removed (only the newest is kept). Raises Cancelled or
+        UpdateError; a failed or cancelled download leaves no partial file behind.
+        """
+        os.makedirs(dest_dir, exist_ok=True)
+        name = update.msi['name']
+        prune(dest_dir, keep=None)
+        final = self.fetch_verified(update.msi, update.sums, os.path.join(dest_dir, name),
+                                    need=2 * update.size + DISK_SLACK, progress=progress,
+                                    cancel=cancel, disk_usage=disk_usage)
+        prune(dest_dir, keep=name)
+        return final
+
+
+def check_disk_space(folder, need, disk_usage=shutil.disk_usage):
+    """Raise UpdateError (with the sizes, in the interface language) unless the disk of `folder`
+    has `need` bytes free."""
+    free = disk_usage(folder).free
+    if free < need:
+        raise UpdateError(translate(
+            'updater', 'Not enough disk space: about {need} GB is needed, the disk of '
+                       '{folder} has only {free} GB left').format(
+                need=f'{need / 1e9:.1f}', folder=folder, free=f'{free / 1e9:.1f}'))
 
 
 def _remove(path):
@@ -479,7 +523,29 @@ def from_environment(log=print, frozen=None, channel=DEFAULT_CHANNEL):
         return None, reason
     channel = normalize_channel(channel)
     log(f'updater: enabled (installed {info["version"]}, variant {variant}, channel {channel})')
-    return Updater(token, info['version'], variant, log=log, channel=channel), reason
+    # the app-only MSI is what an update fetches, whichever MSI is installed (rc.5 item 22)
+    return Updater(token, info['version'], variant, log=log, channel=channel,
+                   fetch_variant=APP_VARIANT), reason
+
+
+def client_from_environment(log=print, frozen=None):
+    """
+    (Updater or None, reason): the GitHub client the model download uses -- the same read-only
+    token as the updater, but needing nothing else: no version, no installed variant.
+    None with the reason 'update token absent' for a build without the token (a source run, a
+    fork); the models folder can then still be filled by hand (docs/models.md).
+    """
+    import app_paths
+    frozen = app_paths.is_frozen(frozen)
+    bundle = app_paths.bundle_dir(frozen)
+    token = load_token(bundle) if frozen else None      # like from_environment: frozen builds only
+    if not token:
+        log('models: cannot download (update token absent)')
+        return None, 'update token absent'
+    info = load_build_info(bundle)
+    return Updater(token, info.get('version') or '0.0.0', installed_variant(
+        app_paths.install_dir(frozen)) or APP_VARIANT, log=log,
+        fetch_variant=APP_VARIANT), 'enabled'
 
 
 def token_state(frozen=None):

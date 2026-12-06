@@ -7,7 +7,10 @@ than PowerShell so the logic can be run and tested off Windows where possible.
 
 Subcommands:
     verify-sha256 SUMS FILE...       check files against a sha256sum-style list
-    stage                            assemble app + whisper.cpp + models into one folder
+    fetch-models                     download the full MSI's model, the VAD and the checksums
+                                     from the models release (src/models.py names them), verified
+    stage                            assemble app + whisper.cpp (+ the q8_0 model) into one folder;
+                                     --variant app is the app-only package (no ggml model)
     smoke-server                     bundled whisper-server.exe on the CPU answers jfk.wav
     smoke-selftest                   the frozen app's --selftest (config, backend, OpenCC)
     smoke-kill                       killing the app also kills its whisper-server child
@@ -15,6 +18,7 @@ Subcommands:
     notices                          write THIRD_PARTY_NOTICES.txt; fail on a missing licence
     update-check                     the frozen app's updater check against the real API
     install-test                     install the MSI per-user, run it, check the variant
+    models-dir-test                  the installed app finds and uses a model in the models folder
     uninstall-test                   remove it again and check the folder is gone
     sums OUT FILE...                 write SHA256SUMS.txt
     notes                            render the zh-TW release notes
@@ -36,12 +40,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-MODEL_NAME = {
-    'q8_0': 'ggml-breeze-turbo-r32-q8_0.bin',
-    'f16': 'ggml-breeze-turbo-r32-f16.bin',
-}
-VAD_NAME = 'ggml-silero-v6.2.0.bin'
-INSTALLED_MODEL_NAME = 'ggml-breeze-turbo-r32.bin'   # see tools/make_windows_default_config.py
+import models  # noqa: E402  (stdlib only; the models release and its files are named THERE)
+
+# rc.5 item 22: the models release name and its asset list are one constant, src/models.py,
+# shared by this script and the app.
+MODEL_NAME = {a.key: a.file for a in models.MODEL_ASSETS}
+VAD_NAME = models.VAD_FILE
+INSTALLED_MODEL_NAME = models.BUNDLED_FILE           # see tools/make_windows_default_config.py
+APP_VARIANT = models.APP_VARIANT                     # the app-only MSI: no ggml model
+FULL_VARIANT = models.FULL_VARIANT                   # the full MSI's model
+MARKER_NAME = 'ci-marker.txt'                        # a file the upgrades must leave in the models dir
 APP_DISPLAY_PREFIX = 'WhisperWriter zh-TW'
 INSTALL_DIR_NAME = 'WhisperWriter-zhTW'
 GIB = 1024 ** 3
@@ -78,19 +86,45 @@ def parse_sums(text):
     return sums
 
 
-def cmd_verify_sha256(args):
-    with open(args.sums, encoding='utf-8') as f:
+def verify_files(sums_path, files):
+    with open(sums_path, encoding='utf-8') as f:
         sums = parse_sums(f.read())
     if not sums:
-        fail(f'{args.sums} lists no files')
-    for path in args.files:
+        fail(f'{sums_path} lists no files')
+    for path in files:
         name = os.path.basename(path)
         if name not in sums:
-            fail(f'{name} is not listed in {args.sums}')
+            fail(f'{name} is not listed in {sums_path}')
         got = sha256(path)
         if got != sums[name]:
             fail(f'{name}: sha256 {got} != {sums[name]}')
         ok(f'{name} sha256 {got} ({os.path.getsize(path)} bytes)')
+
+
+def cmd_verify_sha256(args):
+    verify_files(args.sums, args.files)
+
+
+def fetch_models(out, variant=FULL_VARIANT, repo=None, runner=subprocess.run):
+    """Download the models the full MSI needs from the models release (tag, file names and
+    the checksums file all from src/models.py) with `gh`, and verify them. Returns the paths."""
+    repo = repo or os.environ.get('GITHUB_REPOSITORY')
+    if not repo:
+        fail('GITHUB_REPOSITORY is not set and no --repo was given')
+    wanted = [MODEL_NAME[variant], VAD_NAME]
+    cmd = ['gh', 'release', 'download', models.MODELS_TAG, '-R', repo, '-D', out, '--clobber',
+           '-p', models.SUMS_FILE]
+    for name in wanted:
+        cmd += ['-p', name]
+    print('$', ' '.join(cmd), flush=True)
+    runner(cmd, check=True)
+    paths = [os.path.join(out, name) for name in wanted]
+    verify_files(os.path.join(out, models.SUMS_FILE), paths)
+    return paths
+
+
+def cmd_fetch_models(args):
+    fetch_models(args.out, args.variant, args.repo)
 
 
 def cmd_sums(args):
@@ -102,18 +136,21 @@ def cmd_sums(args):
 
 # --- staging ------------------------------------------------------------------------------
 
-def stage(app, whispercpp, models, variant, out, notices=None):
+def stage(app, whispercpp, models_src, variant, out, notices=None):
     """
     The folder the MSI installs:
 
         WhisperWriter.exe, _internal\\          PyInstaller one-folder bundle
         whisper.cpp\\                           whisper-server.exe, ggml/whisper DLLs, CRT
         models\\ggml-breeze-turbo-r32.bin       the variant's model under a neutral name
+                                                (NOT in the app-only package, variant 'app')
         models\\ggml-silero-v6.2.0.bin
-        models\\variant.txt                     'q8_0' or 'f16'
+        models\\variant.txt                     'q8_0', 'f16' or 'app'
         licenses\\                              GPL and Apache texts of this app,
                                                 whisper.cpp's MIT, THIRD_PARTY_NOTICES.txt
     """
+    if variant != APP_VARIANT and variant not in MODEL_NAME:
+        fail(f'unknown variant {variant!r}')
     if os.path.exists(out):
         shutil.rmtree(out)
     shutil.copytree(app, out)
@@ -121,8 +158,10 @@ def stage(app, whispercpp, models, variant, out, notices=None):
                     ignore=shutil.ignore_patterns('samples', 'LICENSE*'))
     mdir = os.path.join(out, 'models')
     os.makedirs(mdir)
-    shutil.copyfile(os.path.join(models, MODEL_NAME[variant]), os.path.join(mdir, INSTALLED_MODEL_NAME))
-    shutil.copyfile(os.path.join(models, VAD_NAME), os.path.join(mdir, VAD_NAME))
+    if variant != APP_VARIANT:
+        shutil.copyfile(os.path.join(models_src, MODEL_NAME[variant]),
+                        os.path.join(mdir, INSTALLED_MODEL_NAME))
+    shutil.copyfile(os.path.join(models_src, VAD_NAME), os.path.join(mdir, VAD_NAME))
     with open(os.path.join(mdir, 'variant.txt'), 'w', encoding='utf-8', newline='\n') as f:
         f.write(variant + '\n')
     ldir = os.path.join(out, 'licenses')
@@ -213,12 +252,18 @@ def read_report(path):
         return json.load(f)
 
 
-def check_selftest_report(rep, expect_probe=None, variant=None, version=None, update_token=None):
+def check_selftest_report(rep, expect_probe=None, variant=None, version=None, update_token=None,
+                          model_source=None):
     print(json.dumps({k: v for k, v in rep.items() if k not in ('raw_text', 'post_text')},
                      ensure_ascii=False, indent=1))
     print(f"raw_text: {rep.get('raw_text')!r}")
     if rep.get('status') != 0:
         fail(f"selftest status {rep.get('status')}: {rep.get('error')}")
+    if rep.get('no_model'):
+        fail('selftest found no model although one was expected '
+             f"(model_source {rep.get('model_source')!r}); it took the no-model case")
+    if model_source is not None and rep.get('model_source') != model_source:
+        fail(f"the model came from {rep.get('model_source')!r}, expected {model_source!r}")
     if rep.get('backend') != 'whispercpp' or rep.get('use_api'):
         fail('selftest did not run the whisper.cpp backend')
     if not rep.get('post_chars'):
@@ -262,6 +307,48 @@ def check_selftest_report(rep, expect_probe=None, variant=None, version=None, up
     ok(f"selftest: {rep['post_chars']} chars, load {rep['load_s']} s, transcribe {rep['transcribe_s']} s")
 
 
+def check_no_model_report(rep, expect_probe=None, variant=None, version=None, update_token=None):
+    """The app-only install with no model (rc.5 item 22): `--selftest` must PASS the no-model
+    case -- no engine, no whisper-server child, API mode not counted as missing a model, the
+    notice there -- and the frozen bundle must still be complete (pydantic-core, resources)."""
+    print(json.dumps({k: v for k, v in rep.items() if k not in ('raw_text', 'post_text')},
+                     ensure_ascii=False, indent=1))
+    if rep.get('status') != 0:
+        fail(f"selftest status {rep.get('status')}: {rep.get('error')}")
+    if not rep.get('frozen'):
+        fail('selftest did not run frozen')
+    if rep.get('no_model') is not True:
+        fail(f"the selftest did not take the no-model case (model_source {rep.get('model_source')!r}, "
+             f"model_file {rep.get('model_file')!r}): a model is on this machine")
+    if rep.get('model_source') is not None:
+        fail(f"no_model with a model_source {rep.get('model_source')!r}")
+    if rep.get('engine_started') is not False:
+        fail('the whisper.cpp engine was started with no model')
+    if rep.get('whisper_server_children') != []:
+        fail(f"whisper-server is running with no model: {rep.get('whisper_server_children')!r}")
+    if rep.get('missing_local') is not True:
+        fail('models.model_missing() does not report the missing model')
+    if rep.get('missing_with_api') is not False:
+        fail('API mode is counted as missing a model')
+    if not rep.get('notice'):
+        fail('the no-model notice is empty')
+    if rep.get('no_model_problems') or rep.get('resource_problems'):
+        fail(f"selftest problems: {rep.get('no_model_problems')} {rep.get('resource_problems')}")
+    if not (rep.get('resources') or {}).get('ram_bytes'):
+        fail('the memory of the app was not measured')
+    if not rep.get('pydantic') or not rep.get('pydantic_core'):
+        fail('selftest lacks pydantic / pydantic-core')
+    if variant is not None and rep.get('variant') != variant:
+        fail(f"variant {rep.get('variant')!r} != {variant!r}")
+    if rep.get('update_token') not in ('present', 'absent'):
+        fail(f"selftest update_token {rep.get('update_token')!r}")
+    if version is not None and rep.get('version') != version:
+        fail(f"selftest version {rep.get('version')!r} != {version!r}")
+    if update_token is not None and rep.get('update_token') != update_token:
+        fail(f"selftest update_token {rep.get('update_token')!r} != {update_token!r}")
+    ok('selftest, no-model case: no engine, no whisper-server, API mode unaffected, bundle complete')
+
+
 def run_selftest(exe, wav, report, extra=(), timeout=900):
     report = os.path.abspath(report)
     os.makedirs(os.path.dirname(report), exist_ok=True)
@@ -286,7 +373,8 @@ def cmd_smoke_selftest(args):
     rep = run_selftest(args.exe, args.wav, args.report)
     app_log_tail(25)
     check_selftest_report(rep, expect_probe=expected_probe(), variant=args.variant,
-                          version=args.version, update_token=args.update_token)
+                          version=args.version, update_token=args.update_token,
+                          model_source=args.model_source)
 
 
 def pid_alive(pid):
@@ -493,28 +581,101 @@ def msiexec(*args, log):
         fail(f'msiexec failed with {r.returncode}')
 
 
+def models_marker(environ=None):
+    """The file the install steps leave in the user's models folder and expect to find again:
+    what a downloaded model is, to an upgrade in either direction (full <-> app-only)."""
+    return os.path.join(models.models_dir(environ), MARKER_NAME)
+
+
+def write_models_marker(environ=None):
+    path = models_marker(environ)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write('left by ci.py install-test; an upgrade must not touch it\n')
+    return path
+
+
+def remove_models_marker(path):
+    try:
+        os.remove(path)
+        os.rmdir(os.path.dirname(path))      # only when nothing else is in it
+    except OSError:
+        pass
+
+
+def check_variant_layout(variant, folder):
+    """What the install dir must hold: the full MSI carries the model, the app-only one none
+    (both carry the Silero VAD and say which they are in models/variant.txt)."""
+    mdir = os.path.join(folder, 'models')
+    bundled = os.path.join(mdir, INSTALLED_MODEL_NAME)
+    if variant == APP_VARIANT:
+        if os.path.exists(bundled):
+            fail(f'the app-only install still holds {bundled}')
+    elif not os.path.isfile(bundled):
+        fail(f'the {variant} install lacks its model {bundled}')
+    if not os.path.isfile(os.path.join(mdir, VAD_NAME)):
+        fail(f'the {variant} install lacks the VAD model {VAD_NAME}')
+    with open(os.path.join(mdir, 'variant.txt'), encoding='utf-8') as f:
+        if f.read().strip() != variant:
+            fail('models/variant.txt does not match')
+
+
 def cmd_install_test(args):
-    msiexec('/i', os.path.abspath(args.msi), log=args.log)
-    products = installed_products()
-    print(f'installed products: {products}')
-    if len(products) != 1:
-        fail(f'expected exactly one installed WhisperWriter zh-TW product, found {len(products)}')
-    if f'({args.variant})' not in products[0][1]:
-        fail(f'installed product is {products[0][1]!r}, not the {args.variant} one')
+    marker = write_models_marker()
+    try:
+        msiexec('/i', os.path.abspath(args.msi), log=args.log)
+        products = installed_products()
+        print(f'installed products: {products}')
+        if len(products) != 1:
+            fail(f'expected exactly one installed WhisperWriter zh-TW product, found {len(products)}')
+        if f'({args.variant})' not in products[0][1]:
+            fail(f'installed product is {products[0][1]!r}, not the {args.variant} one')
+        exe = os.path.join(install_dir(), 'WhisperWriter.exe')
+        if not os.path.isfile(exe):
+            fail(f'{exe} missing after install')
+        check_variant_layout(args.variant, install_dir())
+        if not os.path.isfile(marker):
+            fail(f'{marker} did not survive the install: an upgrade touched the models folder')
+        shortcut = os.path.join(os.environ['APPDATA'], 'Microsoft', 'Windows', 'Start Menu', 'Programs',
+                                'WhisperWriter zh-TW.lnk')
+        if not os.path.isfile(shortcut):
+            fail(f'no Start-menu shortcut at {shortcut}')
+        ok(f'installed {products[0][1]} to {install_dir()} with a Start-menu shortcut; '
+           'the models folder is untouched')
+        if args.wav:
+            rep = run_selftest(exe, args.wav, args.report)
+            if args.variant == APP_VARIANT:
+                check_no_model_report(rep, expect_probe=None, variant=args.variant)
+            else:
+                check_selftest_report(rep, expect_probe=expected_probe(), variant=args.variant,
+                                      model_source='bundled')
+    finally:
+        remove_models_marker(marker)
+
+
+def cmd_models_dir_test(args):
+    """On the installed app (the app-only MSI has no model of its own): a model in the user's
+    models folder is found and transcribes -- what the in-app download leaves behind."""
     exe = os.path.join(install_dir(), 'WhisperWriter.exe')
     if not os.path.isfile(exe):
-        fail(f'{exe} missing after install')
-    with open(os.path.join(install_dir(), 'models', 'variant.txt'), encoding='utf-8') as f:
-        if f.read().strip() != args.variant:
-            fail('models/variant.txt does not match')
-    shortcut = os.path.join(os.environ['APPDATA'], 'Microsoft', 'Windows', 'Start Menu', 'Programs',
-                            'WhisperWriter zh-TW.lnk')
-    if not os.path.isfile(shortcut):
-        fail(f'no Start-menu shortcut at {shortcut}')
-    ok(f'installed {products[0][1]} to {install_dir()} with a Start-menu shortcut')
-    if args.wav:
+        fail(f'{exe} is not installed')
+    folder = models.models_dir()
+    dest = os.path.join(folder, os.path.basename(args.model))
+    os.makedirs(folder, exist_ok=True)
+    shutil.copyfile(args.model, dest)
+    try:
         rep = run_selftest(exe, args.wav, args.report)
-        check_selftest_report(rep, expect_probe=expected_probe(), variant=args.variant)
+        check_selftest_report(rep, expect_probe=expected_probe(), variant=args.variant,
+                              model_source='models_dir')
+        if rep.get('model_file') != os.path.basename(args.model):
+            fail(f"the model in use is {rep.get('model_file')!r}, not {os.path.basename(args.model)!r}")
+    finally:
+        try:
+            os.remove(dest)
+            os.rmdir(folder)
+        except OSError:
+            pass
+    ok(f'the app-only install transcribes with a model from the models folder ({folder})')
 
 
 def cmd_uninstall_test(args):
@@ -576,10 +737,16 @@ def main(argv=None):
     p.add_argument('files', nargs='+')
     p.set_defaults(func=cmd_sums)
 
+    p = sub.add_parser('fetch-models')
+    p.add_argument('--out', required=True)
+    p.add_argument('--variant', default=FULL_VARIANT, choices=sorted(MODEL_NAME))
+    p.add_argument('--repo', help='owner/name (default: $GITHUB_REPOSITORY)')
+    p.set_defaults(func=cmd_fetch_models)
+
     p = sub.add_parser('stage')
     for name in ('--app', '--whispercpp', '--models', '--out'):
         p.add_argument(name, required=True)
-    p.add_argument('--variant', required=True, choices=sorted(MODEL_NAME))
+    p.add_argument('--variant', required=True, choices=sorted(MODEL_NAME) + [APP_VARIANT])
     p.add_argument('--notices', help='THIRD_PARTY_NOTICES.txt to install under licenses\\')
     p.set_defaults(func=cmd_stage)
 
@@ -596,6 +763,8 @@ def main(argv=None):
     p.add_argument('--variant')
     p.add_argument('--version', help='the version build-info.json must carry')
     p.add_argument('--update-token', choices=('present', 'absent'))
+    p.add_argument('--model-source', choices=('configured', 'models_dir', 'bundled'),
+                   help='the rule that must have found the model')
     p.set_defaults(func=cmd_smoke_selftest)
 
     p = sub.add_parser('build-info')
@@ -626,6 +795,11 @@ def main(argv=None):
     p.add_argument('--wav')
     p.add_argument('--report', default='install-selftest.json')
     p.set_defaults(func=cmd_install_test)
+
+    p = sub.add_parser('models-dir-test')
+    for name in ('--model', '--wav', '--report', '--variant'):
+        p.add_argument(name, required=True)
+    p.set_defaults(func=cmd_models_dir_test)
 
     p = sub.add_parser('uninstall-test')
     p.add_argument('--msi', required=True)

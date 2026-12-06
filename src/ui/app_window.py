@@ -353,6 +353,8 @@ class CorrectionPage(QWidget):
 class AppWindow(SettingsWindow):
     # the 「修正」 page's button: main.py opens the floating popup
     correctionPopupRequested = Signal()
+    # the 「狀態」 page's 「下載模型」 button: main.py opens the model list
+    downloadModelRequested = Signal()
 
     def __init__(self, environment=None):
         super().__init__(environment)
@@ -362,6 +364,7 @@ class AppWindow(SettingsWindow):
         # The status group goes in front of the settings tabs (item 21), a dividing header
         # 「設定」 between the two groups.
         self.status_page = StatusPage()
+        self.status_page.downloadModelRequested.connect(self.downloadModelRequested)
         self.status_page.set_listening_keys(
             ConfigManager.get_config_value('recording_options', 'activation_key'))
         self.status_index = self.tabs.insertTab(
