@@ -106,6 +106,16 @@ the user.
   private repo, the upgrade-chain installs must run in order, and artifacts would carry the
   models. Estimate ~11-12 min after both, to be confirmed by the measurement.
 - The calendar heatmap (user idea, 2026-12-05).
+- THIRD_PARTY_NOTICES: the PyInstaller entry reads only "GNU General Public License v2
+  (GPLv2)" (its package metadata). PyInstaller is GPL-2.0-or-later WITH its bootloader
+  exception, and only the bootloader ships, so the program stays GPL-free — but the entry must
+  say so: override it in `packaging/windows/notices.py` ("GPL-2.0-or-later WITH Bootloader
+  exception; only the bootloader is distributed", with the exception text) and add a test that
+  no entry names a GPL licence without the exception or the chosen alternative that makes it
+  compatible. Found by reading the rc.8 MSI's notices (2026-12-06); the user chose to ship
+  0.2.0 from rc.8 and fix this in 0.2.1. Everything else in that file checked: permissive,
+  LGPL (PySide6/shiboken6 chosen of LGPL-or-GPL, pynput) with sources, libgfortran under the
+  GCC Runtime Library Exception, pyinstaller-hooks-contrib Apache-or-GPLv2 (Apache taken).
 - Status page, memory as a tree (user, 2026-12-06): a total line, then one line per process
   (WhisperWriter and its whisper-server child), each with a short proportion bar after the
   number. Same for GPU memory. Design agreed: stay in the status page's `ui table` (the rule
