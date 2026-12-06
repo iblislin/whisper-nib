@@ -100,4 +100,13 @@ user's rc.5 test feedback; the final 0.2.0 is tagged only by the user.
     (`protect_labeled_wav`). Resolve the audio path as: top level, else `labeled/`, else the
     「找不到音檔」 message as today. Tests: top-level present → plays it; only `labeled/` → plays
     that; neither → the message; the waveform and playback follow the resolved file.
-12. (rc.5 test feedback goes here.)
+12. **「儲存錄音」 and 「錄音資料夾」 move to the correction tab** (decided 2026-12-06): in the
+    settings window they show on the correction tab, renamed 「修正與錄音」 (English
+    "Correction and recordings"), under a `ui dividing header` 「錄音保存」 ("Keeping
+    recordings") placed right after the list-length setting (rc.5 item 25), so 「清單顯示筆數」
+    and 「儲存錄音」 sit side by side. 「記錄資料夾」 stays in 其他. The config file keeps the keys
+    where they are (`misc.save_recordings`, `misc.recordings_dir`): this is display placement
+    only — a generic `ui(tab=...)` metadata (or equivalent) moves a field to another tab
+    without the window naming it; config load/save, migrations and the conformance test are
+    unaffected. The vertical tab item's label and the item 9 「不限」 toggle follow.
+13. (rc.5 test feedback goes here.)
