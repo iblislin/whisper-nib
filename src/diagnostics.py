@@ -18,6 +18,7 @@ import os
 import re
 
 import app_paths
+import audio_stats
 from i18n import QT_TRANSLATE_NOOP, translate
 
 # Section titles stay English source texts inside the collected sections (they are the keys
@@ -185,6 +186,8 @@ def environment_rows(environment, runtime):
         (translate('diagnostics', 'Correction popup hotkey (registered)'),
          get('correction_hotkey')),
         (translate('diagnostics', 'Recording devices'), shown),
+        (translate('diagnostics', 'Audio input problems'),
+         audio_stats.describe(runtime.get('audio_input') or {})),
     ]
 
 
@@ -201,6 +204,8 @@ def collect(config, environ, environment, runtime, frozen=None):
 def collect_current(config, runtime, environment=None):
     """collect() for this process: os.environ is read here only through the allow-list."""
     import config_models
+    # The audio callback's overflow counts are this process's own, so they are read here.
+    runtime = {'audio_input': audio_stats.snapshot(), **(runtime or {})}
     return collect(config, os.environ, environment or config_models.current_environment(),
                    runtime)
 

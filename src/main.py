@@ -61,6 +61,7 @@ from transcription import create_local_model
 from tray import (  # noqa: F401
     CORRECT_LABEL, EXIT_LABEL, OPEN_LOGS_LABEL, SETTINGS_LABEL, TRAY_STATES, Tray, tray_tooltip)
 from input_simulation import InputSimulator
+from typing_worker import OrderedWorker
 from utils import ConfigManager
 import app_paths
 import i18n
@@ -169,6 +170,7 @@ class WhisperWriterApp(QObject):
         self._gui_job_connected = False
         self.resource_sampler = ResourceSampler(parent=self)
         self.input_simulator = InputSimulator()
+        self.typist = OrderedWorker('typing')      # runs typewrite off the GUI thread
 
         # Set before the key listener is wired up: create_local_model() below takes
         # ~10s, and a hotkey pressed during that window reaches on_activation, which
@@ -664,6 +666,9 @@ class WhisperWriterApp(QObject):
         sampler = getattr(self, 'resource_sampler', None)
         if sampler is not None:
             sampler.close()
+        typist = getattr(self, 'typist', None)
+        if typist is not None:
+            typist.close()
         if self.input_simulator:
             self.input_simulator.cleanup()
         # The whisper.cpp backend owns a whisper-server child process holding the model;
@@ -772,7 +777,10 @@ class WhisperWriterApp(QObject):
         since, self._transcribing_since = getattr(self, '_transcribing_since', None), None
         if since is not None:
             self.last_transcription_s = time.monotonic() - since
-        self.input_simulator.typewrite(result)
+        # Off the GUI thread (rc.6 item 17): typing a result takes about a second per 200
+        # characters, and the REC label's waveform froze for all of it. The worker types the
+        # results one at a time, in the order they arrived.
+        self.typist.submit(self.input_simulator.typewrite, result)
         # index.tsv already has the new line (logged before the result was emitted), so an
         # open correction popup can show it now rather than on its next open.
         self.correction_popup.refresh()

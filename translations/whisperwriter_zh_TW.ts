@@ -1173,9 +1173,41 @@ The third-party components shipped with the program and the full texts of their 
         <translation>安裝位置</translation>
     </message>
     <message>
+        <source>input overflow</source>
+        <translation>輸入溢位</translation>
+    </message>
+    <message>
+        <source>input underflow</source>
+        <translation>輸入欠載</translation>
+    </message>
+    <message>
+        <source>output overflow</source>
+        <translation>輸出溢位</translation>
+    </message>
+    <message>
+        <source>output underflow</source>
+        <translation>輸出欠載</translation>
+    </message>
+    <message>
+        <source>priming output</source>
+        <translation>輸出預備中</translation>
+    </message>
+    <message>
+        <source>other status</source>
+        <translation>其他狀態</translation>
+    </message>
+    <message>
+        <source>No problem reported ({blocks} blocks received)</source>
+        <translation>未回報任何問題（已收到 {blocks} 個音訊區塊）</translation>
+    </message>
+    <message>
         <source>, </source>
         <comment>list separator</comment>
         <translation>、</translation>
+    </message>
+    <message>
+        <source>{counts} ({blocks} blocks received); log: {path}</source>
+        <translation>{counts}（已收到 {blocks} 個音訊區塊）；記錄檔：{path}</translation>
     </message>
     <message>
         <source>{device} (system default)</source>
@@ -1216,6 +1248,10 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Recording devices</source>
         <translation>錄音裝置</translation>
+    </message>
+    <message>
+        <source>Audio input problems</source>
+        <translation>音訊輸入問題</translation>
     </message>
     <message>
         <source>WhisperWriter diagnostics</source>
