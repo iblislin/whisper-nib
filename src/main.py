@@ -702,6 +702,7 @@ class WhisperWriterApp(QObject):
         self.result_thread.statusSignal.connect(self.note_status)
         if self.rec_indicator:
             self.result_thread.statusSignal.connect(self.rec_indicator.updateStatus)
+            self.result_thread.levelSignal.connect(self.rec_indicator.push_level)
         self.result_thread.resultSignal.connect(self.on_transcription_complete)
         # An engine rebuild asked for while this recording runs happens when it is over.
         self.result_thread.finished.connect(self.reload_backend_if_pending)

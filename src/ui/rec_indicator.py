@@ -20,8 +20,16 @@ Three window properties together make the badge inert:
 
 The badge paints itself (rounded label, icon, text) rather than using a stylesheet, because
 the recording icon is animated (a gentle pulse) and a stylesheet cannot animate.
+
+While recording, a scrolling waveform of the last 3 s follows the REC text on the same line
+(rc.5 item 24): the label is wider, never taller, and the bars use the label's full inner
+height. The peaks arrive through `push_level` (the recorder's `levelSignal`).
 """
-from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QRectF, QSize, Qt, QTimer, QVariantAnimation
+from collections import deque
+
+from PySide6.QtCore import (
+    QAbstractAnimation, QEasingCurve, QRectF, QSize, Qt, QTimer, QVariantAnimation, Slot,
+)
 from PySide6.QtGui import (
     QColor, QCursor, QFont, QFontInfo, QFontMetrics, QGuiApplication, QPainter, QPainterPath,
     QRegion,
@@ -30,10 +38,13 @@ from PySide6.QtWidgets import QApplication, QWidget
 
 import icons
 from i18n import QT_TRANSLATE_NOOP, translate
+from semantic_qt.tokens import px
+from semantic_qt.waveform import paint_peak_bars
 from ui.theme import (
     ABSOLUTE_RADIUS_PX, BADGE_BACKGROUND_OPACITY, BADGE_MARGIN_EM, BASE_FONT_PT,
     BUTTON_TEXT_INVERTED, ENGRAVE_INK, LABEL_BACKGROUND, LABEL_ICON_GAP_EM, LABEL_PADDING_EM,
-    LABEL_TEXT, PULSE_MIN_OPACITY, PULSE_MS, RED, SEMANTIC_REM_PX,
+    LABEL_TEXT, PULSE_MIN_OPACITY, PULSE_MS, RED, REC_WAVE_BAR_EM, REC_WAVE_GAP_EM,
+    REC_WAVE_INSET_EM, SEMANTIC_REM_PX,
 )
 
 # Colours and lengths are theme tokens (semantic_qt/tokens.py, docs/ui-theme.md): RED is
@@ -67,6 +78,13 @@ STYLES = {
 }
 # Twice the base font: the badge was doubled from 13 pt at the user's request, 2026-10-08.
 FONT_SCALE = 2
+# The live waveform (rc.5 item 24): one bar per 30 ms peak from the recorder's `levelSignal`,
+# the last 3 s (100 peaks), newest at the right. Repaints are coalesced to WAVE_FPS however fast
+# the levels arrive. Mic peaks of speech sit low on the 0..1 scale, so the bar height is the
+# square root of the level (a display curve only; the buffer keeps the raw peaks).
+WAVE_PEAK_MS = 30
+WAVE_PEAKS = 100
+WAVE_FPS = 30
 ERROR_HIDE_MS = 3000  # an error is not always followed by 'idle', so hide it ourselves
 NOTICE_HIDE_MS = 3500  # long enough to read why a correction was only pasted
 
@@ -159,6 +177,12 @@ class RecIndicator(QWidget):
         self.pulse = self._looping(1.0, 1.0, PULSE_MS)    # icon opacity
         self.pulse.setKeyValueAt(0.5, PULSE_MIN_OPACITY)
         self.pulse.setEasingCurve(QEasingCurve.InOutSine)
+        self._wave = False                           # the waveform is part of the label
+        self._levels = deque([0.0] * WAVE_PEAKS, maxlen=WAVE_PEAKS)
+        self._levels_dirty = False
+        self._level_timer = QTimer(self)             # the one repaint a tick, however many levels
+        self._level_timer.setInterval(round(1000 / WAVE_FPS))
+        self._level_timer.timeout.connect(self._repaint_levels)
 
     def _looping(self, start, end, ms):
         """An endless animation from start to end in ms that repaints the badge."""
@@ -180,12 +204,15 @@ class RecIndicator(QWidget):
     def updateStatus(self, status):
         self._hide_timer.stop()
         if status not in STYLES:
+            self._wave = False
             self.hide()
             return
         text, *style = STYLES[status]
-        self._present(translate('rec_indicator', text), *style)
-        if status == 'recording':
+        recording = status == 'recording'
+        self._present(translate('rec_indicator', text), *style, wave=recording)
+        if recording:
             self.pulse.start()
+            self._level_timer.start()
         if status == 'error':
             self._hide_timer.start(ERROR_HIDE_MS)
 
@@ -197,6 +224,37 @@ class RecIndicator(QWidget):
         self._hide_timer.stop()
         self._present(text, icon, WHITE, WHITE, color)
         self._hide_timer.start(hide_ms)
+
+    # -- live waveform -------------------------------------------------------------------
+
+    def waveform_visible(self):
+        return self._wave
+
+    def levels(self):
+        """The buffered peaks (0..1), oldest first: always the last WAVE_PEAKS of them."""
+        return list(self._levels)
+
+    @Slot(float)
+    def push_level(self, level):
+        """One 30 ms peak from the recorder's `levelSignal`. Only buffered here; the repaint
+        is the timer's, so a fast feed costs one paint per tick. Ignored unless recording."""
+        if not self._wave:
+            return
+        self._levels.append(min(1.0, max(0.0, float(level))))
+        self._levels_dirty = True
+
+    def _repaint_levels(self):
+        if self._levels_dirty:
+            self._levels_dirty = False
+            self.update()
+
+    def _wave_metrics(self):
+        """(bar px, gap px, label-inner width px) of the waveform at this font."""
+        # Fractional px on purpose: rounding each bar to whole pixels makes the label's width
+        # jump between font sizes (1.8x for a 2x font); the bars are antialiased.
+        em = self._em()
+        bar, gap = REC_WAVE_BAR_EM * em, REC_WAVE_GAP_EM * em
+        return bar, gap, WAVE_PEAKS * (bar + gap) - gap
 
     # -- geometry ------------------------------------------------------------------------
 
@@ -219,6 +277,8 @@ class RecIndicator(QWidget):
         width = 2 * pad_h + metrics.horizontalAdvance(self._text)
         if self._icon_name:
             width += self._icon_px() + round(LABEL_ICON_GAP_EM * em)
+        if self._wave:      # wider only: the bars use the height the label already has
+            width += round(LABEL_ICON_GAP_EM * em + self._wave_metrics()[2])
         height = 2 * pad_v + max(metrics.height(), self._icon_px())
         return QSize(width, height)
 
@@ -261,6 +321,14 @@ class RecIndicator(QWidget):
         painter.setPen(_rgba(self._text_color))
         painter.drawText(QRectF(x, 0, self.width() - x - pad_h, self.height()),
                          Qt.AlignVCenter | Qt.AlignLeft, self._text)
+        if self._wave:
+            bar, gap, wave_w = self._wave_metrics()
+            text_w = QFontMetrics(self.font()).horizontalAdvance(self._text)
+            inset = px(REC_WAVE_INSET_EM, em)
+            rect = QRectF(x + text_w + round(LABEL_ICON_GAP_EM * em), inset, wave_w,
+                          self.height() - 2 * inset)
+            shown = [level ** 0.5 for level in self._levels]
+            paint_peak_bars(painter, rect, shown, bar, gap, _rgba(self._text_color))
         painter.end()
 
     def label_region(self):
@@ -279,13 +347,18 @@ class RecIndicator(QWidget):
 
     def _stop_motion(self):
         self.pulse.stop()
+        self._level_timer.stop()
 
     def hideEvent(self, event):
         self._stop_motion()     # nothing keeps repainting a badge nobody can see
+        self._wave = False      # and levels arriving for it are dropped
         super().hideEvent(event)
 
-    def _present(self, text, icon_name, icon_color, text_color, background):
+    def _present(self, text, icon_name, icon_color, text_color, background, wave=False):
         self._stop_motion()
+        self._wave = wave
+        self._levels.extend([0.0] * WAVE_PEAKS)     # every label starts from silence
+        self._levels_dirty = False
         self._background = background
         self._text = text
         self._icon_name = icon_name

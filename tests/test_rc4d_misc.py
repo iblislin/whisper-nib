@@ -88,6 +88,8 @@ class I1I2IndicatorWithoutCompositor(unittest.TestCase):
 
     def test_the_mask_follows_a_resize(self):
         b = self.badge(compositor=False)
+        b.updateStatus('error')      # the recording label is wide since the waveform (rc.5 item 24)
+        APP.processEvents()
         before = b.mask().boundingRect()
         b.show_notice('一段比較長的通知文字', tokens.GREEN, icon='copy')
         APP.processEvents()

@@ -40,11 +40,24 @@ VAD_AGGRESSIVENESS = 2
 VAD_MODES = ('continuous', 'voice_activity_detection')
 
 
+def peak_level(block):
+    """The loudest sample of a block's first channel as 0..1 (int16 full scale = 1.0).
+
+    The only work the live level meter does on PortAudio's thread: two reductions over the
+    block, no copy, and no abs() (which would overflow on -32768).
+    """
+    samples = block[:, 0]
+    if samples.size == 0:
+        return 0.0
+    return max(int(samples.max()), -int(samples.min()), 0) / 32768.0
+
+
 class ResultThread(QThread):
     """Records one take and emits its transcription; see the module docstring."""
 
     statusSignal = Signal(str)
     resultSignal = Signal(str)
+    levelSignal = Signal(float)      # peak of each 30 ms block, 0..1, for the REC label's waveform
 
     def __init__(self, local_model=None):
         super().__init__()
@@ -148,6 +161,7 @@ class ResultThread(QThread):
             # Runs on PortAudio's thread.
             if status:
                 ConfigManager.console_print(f'Audio callback status: {status}')
+            self.levelSignal.emit(peak_level(indata))
             pending.push(indata[:, 0])
             wake.set()
 
@@ -273,6 +287,7 @@ class ContinuousRecorder(QThread):
 
     statusSignal = Signal(str)
     resultSignal = Signal(str)
+    levelSignal = Signal(float)      # peak of each 30 ms block, 0..1, for the REC label's waveform
 
     LISTEN_TIMEOUT_S = 0.25      # how often a silent device is checked for a stop request
 
@@ -355,6 +370,7 @@ class ContinuousRecorder(QThread):
             # Runs on PortAudio's thread; the buffer is reused, so keep a copy.
             if status:
                 ConfigManager.console_print(f'Audio callback status: {status}')
+            self.levelSignal.emit(peak_level(indata))
             self._blocks.put(np.array(indata[:, 0], dtype=np.int16))
 
         leftover = np.zeros(0, dtype=np.int16)
