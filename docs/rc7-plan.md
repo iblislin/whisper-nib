@@ -1,7 +1,8 @@
 # 0.2.0-rc.7 plan
 
-Status: opened 2026-12-06 (draft; not yet confirmed by the user — no rc.7 work starts before
-that). The final 0.2.0 is tagged only by the user.
+Status: confirmed by the user 2026-12-06 (relayed by the rc session: implement item 1, tag
+win-v0.2.0-rc.7 as a pre-release; no on-device test this round; the 85 % dimmer stays).
+The final 0.2.0 is tagged only by the user.
 
 ## Items
 1. **Versioned configuration schema with chained upgrades** (decided 2026-12-06).
