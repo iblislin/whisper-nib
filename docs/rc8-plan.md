@@ -39,5 +39,16 @@ the user.
    widget follows the option-count rule (4 options: a button group only if the labels fit one
    row in both languages at the minimum width, measured; otherwise a dropdown). apply: live.
    A new key with a default needs no upgrade step.
+5. **The correction tab is 「修正」 again** (user, 2026-12-06): rc.6 item 12 renamed it
+   「修正與錄音」 ("Correction and recordings") when the recording settings moved there; the
+   title goes back to 「修正」 ("Correction"). The settings stay where rc.6 put them. Update the
+   translation, `docs/semantic-gap.md` and any test that pins the title.
+6. **A 0.1.x configuration upgrades cleanly** (user question, 2026-12-06): a 0.1.x file has no
+   `schema_version`, so it is version 1 and runs every step (1→2→…); there is no version 0.
+   Checked by hand on the win-v0.1.4 `config.zh-TW.windows.yaml`: the chain runs 1→3, turns
+   `hide_status_window`/`recording_indicator` into `status_indicator`, reports no problem, and
+   leaves no key the current models do not know. Pin it: that file becomes a test fixture
+   (this fork's own file) with a test that loads it through the full chain to the latest
+   version (4 after item 3) and checks the same three facts.
 
 ## Later (0.2.1): configuration import / export (see docs/rc7-plan.md)
