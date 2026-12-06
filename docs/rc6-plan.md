@@ -109,4 +109,8 @@ user's rc.5 test feedback; the final 0.2.0 is tagged only by the user.
     only — a generic `ui(tab=...)` metadata (or equivalent) moves a field to another tab
     without the window naming it; config load/save, migrations and the conformance test are
     unaffected. The vertical tab item's label and the item 9 「不限」 toggle follow.
-13. (rc.5 test feedback goes here.)
+13. **「完成時提示音」 and 「顯示狀態視窗」 move to the 錄音 tab** (decided 2026-12-06): shown at the
+    end of the 錄音 tab under a `ui dividing header` 「提示」 ("Feedback"); config keys stay
+    `misc.noise_on_completion` / `misc.status_indicator` (display placement only, same
+    mechanism as item 12). 其他 keeps print_to_terminal, log_dir and ui_language.
+14. (rc.5 test feedback goes here.)
