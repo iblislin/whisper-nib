@@ -93,7 +93,7 @@ With "Show status window" (Recording page, under "Feedback") on, a small label a
 
 ## Post processing: custom vocabulary, replacements, OpenCC
 
-- **Custom vocabulary (hotwords)** (Model page): words the model tends to mis-hear, such as names, products and jargon, one per line (type, press Enter, drag to reorder). The list is handed to the model again for every 30-second window; when it is too long the top entries are kept, so put the important ones first (whisper.cpp uses at most 223 tokens). "Initial prompt" is text placed in front of every recording to steer spelling and punctuation.
+- **Custom vocabulary (hotwords)** (Model page): words the model tends to mis-hear, such as names, products and jargon, one per line (type, press Enter, drag to reorder). The list is handed to the model again for every 30-second window; when it is too long the top entries are kept, so put the important ones first (whisper.cpp uses at most 223 tokens). "Initial prompt" is text placed in front of every recording to steer spelling and punctuation. In `config.yaml` this list (like the activation keys, the replacements and the OpenCC keep list) is a YAML list, one `- item` per line; older files that wrote it as one comma-separated string are converted when they are first loaded.
 - **The Post processing page**:
   - Input method: on Windows, one paste through the clipboard (the default) or typing key by key.
   - "Text adjustments": switches for removing the trailing period, adding a trailing space, collapsing repeated punctuation, exclamation marks to periods, a space between Chinese and Latin text (`固定式IP` becomes `固定式 IP`) and lower-casing everything.

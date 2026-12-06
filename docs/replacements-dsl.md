@@ -7,20 +7,33 @@ iOS repo's Python reference port (`scripts/postprocess.py`) must all implement e
 must all pass the shared cases in `tests/replacements_dsl_cases.json` (copied byte-identical into
 the iOS repo's `testdata/`).
 
+## Two forms of a spec
+
+- **The list form** (desktop `post_processing.replacements`, from configuration schema 4, rc.8):
+  a YAML list, **one rule per item**. There is no comma restriction inside an item: `a,b=>c`
+  is one rule whose `from` is `a,b`. Blank items are ignored.
+- **The comma-separated string** is the exchange format: the iOS settings file
+  (`ios-settings.json`, which the phone still reads) and the shared cases in
+  `tests/replacements_dsl_cases.json` use it. A string is split on every `,` first, and each piece
+  is then one item of the list form. The desktop still reads a string written by hand (it is split
+  the same way), but a rule that contains a comma cannot be written in this form, so the iOS export
+  refuses such a rule instead of publishing a file the phone would read differently.
+
 ## Grammar
 
 ```
-spec  := rule ( "," rule )*
+spec  := rule ( "," rule )*          (string form; the list form has one rule per item)
 rule  := ws* [ "~" ] from ws* "=>" ws* to ws*
-from  := one or more chars, not containing "," or "=>"
-to    := zero or more chars, not containing ","
+from  := one or more chars, not containing "=>"  (and not "," in the string form)
+to    := zero or more chars                      (and not "," in the string form)
 ```
 
-- Items are split on `,`; each item is split on the **first** `=>`. Leading/trailing whitespace
-  of `from` and `to` is trimmed.
+- Items are split on `,` in the string form; each item is split on the **first** `=>`.
+  Leading/trailing whitespace of `from` and `to` is trimmed.
 - An item without `=>`, or with an empty `from` (after removing `~` and trimming), is **ignored**
   (desktop logs `ignoring malformed replacement …`). It never raises.
-- A literal comma cannot appear in a rule. There is no escaping — by design.
+- A literal comma cannot appear in a rule of the string form. There is no escaping — by design;
+  the list form is how a rule with a comma is written.
 - Rules are applied **in order, left to right**, each to the output of the previous one.
 
 ## Matching

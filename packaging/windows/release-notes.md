@@ -105,8 +105,8 @@
 ## 設定、熱詞與自動替換
 
 - 設定檔：`%APPDATA%\WhisperWriter\config.yaml`（用記事本開啟即可，存檔用 UTF-8）。改完後從系統匣選「結束」再重新開啟程式。也可以用系統匣的「設定」視窗修改（存檔後程式會自動重新啟動，但設定檔裡的註解會被清掉）。
-- **熱詞**：`model_options.common.hotwords`，以逗號分隔，最重要的放最前面。辨識器會偏向這些詞；whisper.cpp 最多只用 223 個 token，太長時後面的詞會被忽略。
-- **自動替換**：`post_processing.replacements`，格式是 `錯的=>對的, ...`，用來修正辨識器固定聽錯的詞。完整規則見原始碼 zip 裡的 `docs/replacements-dsl.md`（例如 `~cloud code=>Claude Code` 前面的 `~` 表示不分大小寫、空白可有可無）。
+- **熱詞**：`model_options.common.hotwords`，是一份清單（每行 `- 詞`），最重要的放最前面。舊版寫成逗號分隔的字串，第一次載入時會自動轉成清單。辨識器會偏向這些詞；whisper.cpp 最多只用 223 個 token，太長時後面的詞會被忽略。
+- **自動替換**：`post_processing.replacements`，是一份清單，每個項目一條規則 `- 錯的=>對的`（規則裡可以有逗號），用來修正辨識器固定聽錯的詞。完整規則見原始碼 zip 裡的 `docs/replacements-dsl.md`（例如 `~cloud code=>Claude Code` 前面的 `~` 表示不分大小寫、空白可有可無）。
 - 預設內容是作者自己使用的熱詞與替換規則，請依自己的用語增刪。
 - 想回到出廠設定：刪掉 `config.yaml`，下次啟動會重新建立。
 - 想強制用 CPU（例如顯示卡驅動有問題時）：設定視窗「模型」頁的「運算裝置」選 CPU，或把 `model_options.whispercpp.device` 改成 `cpu`（0.2.0-rc.6 以前叫 `use_gpu`，改成 `false`；舊檔案載入時會自動換算）。
