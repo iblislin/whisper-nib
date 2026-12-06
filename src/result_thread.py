@@ -22,6 +22,7 @@ import queue
 import threading
 import time
 import traceback
+from datetime import datetime
 from threading import Event, Lock
 
 import numpy as np
@@ -31,7 +32,7 @@ from PySide6.QtCore import QMutex, QThread, Signal
 
 from config_models import SAMPLE_RATE
 from sound_devices import resolve_input_device
-from transcription import transcribe
+from transcription import SessionSegment, transcribe
 from utils import ConfigManager
 
 FRAME_MS = 30                 # one frame / one audio block
@@ -257,6 +258,13 @@ class _SegmentCutter:
         return audio
 
 
+def session_id_now():
+    """A continuous session's id: its start time as 'YYYYMMDD-HHMMSS-mmm' (sortable, unique
+    per machine; the shape of a recording's file name without '.wav', rc.5 item 26)."""
+    now = datetime.now()
+    return now.strftime('%Y%m%d-%H%M%S-') + f'{now.microsecond // 1000:03d}'
+
+
 class ContinuousRecorder(QThread):
     """Continuous mode: one session, many segments, no gap between them.
 
@@ -298,6 +306,7 @@ class ContinuousRecorder(QThread):
         self.is_running = True
         self.sample_rate = None
         self.segments_cut = 0            # segments queued for transcription so far
+        self.session_id = None           # the session's start time, set when it starts (item 26)
         self.workers = max(1, workers)
         self._blocks = queue.SimpleQueue()   # audio from the callback; None = stop listening
         self._jobs = queue.SimpleQueue()     # (sequence number, audio); None = a worker may end
@@ -332,6 +341,7 @@ class ContinuousRecorder(QThread):
         failed = False
         threads = []
         try:
+            self.session_id = session_id_now()
             self.statusSignal.emit('recording')
             ConfigManager.console_print('Recording...')
             options = ConfigManager.get_config_section('recording_options')
@@ -431,7 +441,8 @@ class ContinuousRecorder(QThread):
             try:
                 started = time.time()
                 text = transcribe(audio, self.local_model,
-                                  context=previous if use_context else None)
+                                  context=previous if use_context else None,
+                                  session=SessionSegment(self.session_id, sequence + 1))
                 ConfigManager.console_print(
                     f'Transcription completed in {time.time() - started:.2f} seconds. '
                     f'Post-processed line: {text}')

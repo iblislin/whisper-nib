@@ -25,6 +25,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections import namedtuple
 from datetime import datetime
 
 import numpy as np
@@ -538,6 +539,12 @@ def transcribe_api(audio_data, context=None):
 # ---------------------------------------------------------------------------------------------
 
 INDEX_FILE = 'index.tsv'
+# rc.5 item 26: one line per saved segment of a continuous session, next to index.tsv (whose
+# format is unchanged): '<wav>\t<session id>\t<segment number>\t<context>'.
+SESSIONS_FILE = 'sessions.tsv'
+# Which segment of which continuous session an audio is: the session id is its start time
+# ('YYYYMMDD-HHMMSS-mmm', sortable, unique per machine), the number counts from 1.
+SessionSegment = namedtuple('SessionSegment', 'session_id number')
 
 
 def recordings_dir():
@@ -576,15 +583,29 @@ def log_recording(name, seconds, text):
         index.write(f'{name}\t{seconds:.2f}\t{flat}\n')
 
 
+def log_session_segment(name, session_id, number, context):
+    """Append '<name>\\t<session id>\\t<number>\\t<context>' to sessions.tsv, '\\n' ending.
+
+    `context` is what the model was given before this segment ('' when none). Tabs and newlines
+    become spaces, as in index.tsv, so a line is always one row.
+    """
+    flat = (context or '').replace('\t', ' ').replace('\n', ' ')
+    with open(os.path.join(recordings_dir(), SESSIONS_FILE), 'a', encoding='utf-8',
+              newline='\n') as sidecar:
+        sidecar.write(f'{name}\t{session_id}\t{number}\t{flat}\n')
+
+
 # ---------------------------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------------------------
 
-def transcribe(audio_data, local_model=None, context=None):
+def transcribe(audio_data, local_model=None, context=None, session=None):
     """Recording in, post-processed text out; called on the ResultThread.
 
     `context`: the previous segment's text, given only by the continuous recorder when the
     user turned recording_options.use_previous_context on; None for everything else.
+    `session`: a `SessionSegment`, given only by the continuous recorder; the saved WAV is then
+    also named in sessions.tsv with the session id, the segment number and the context sent.
 
     Saves the recording first when misc.save_recordings > 0 (an OSError there is logged and
     the dictation goes on), times engine plus post-processing, and logs the final text to
@@ -610,6 +631,14 @@ def transcribe(audio_data, local_model=None, context=None):
     result = post_process_transcription(raw)
 
     if saved_name is not None:
+        if session is not None:
+            # Before the index row, so a reader that sees the row always finds the session too.
+            try:
+                # the context the model was really given: prompt_with_context sends its end only
+                sent = (context or '')[-CONTEXT_MAX_CHARS:]
+                log_session_segment(saved_name, session.session_id, session.number, sent)
+            except OSError as error:
+                _say(f'could not update recordings/{SESSIONS_FILE} ({error}).')
         try:
             log_recording(saved_name, time.monotonic() - started, result)
         except OSError as error:

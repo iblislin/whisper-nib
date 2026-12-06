@@ -142,6 +142,7 @@ class FakeTranscriber:
         self.lock = threading.Lock()
         self.calls = []              # (audio, model, context) in arrival order
         self.contexts = {}           # first sample -> context it received
+        self.sessions = {}           # first sample -> the SessionSegment it received (rc.5 item 26)
         self.started = {}            # first sample -> Event
         self.finished = []           # first samples, in completion order
         self.gates = {}
@@ -160,11 +161,12 @@ class FakeTranscriber:
         with self.lock:
             return key(frames) in self.finished
 
-    def __call__(self, audio, model, context=None):
+    def __call__(self, audio, model, context=None, session=None):
         first = int(audio[0])
         with self.lock:
             self.calls.append((audio, model, context))
             self.contexts[first] = context
+            self.sessions[first] = session
         self.event(first).set()
         gate = self.gates.get(first)
         if gate is not None:
@@ -410,10 +412,10 @@ class D_Stopping_drains_the_queue(Base):
         seg1, seg2 = s.segment(), s.segment()
         real = self.transcriber
 
-        def flaky(audio, model, context=None):
+        def flaky(audio, model, context=None, session=None):
             if int(audio[0]) == key(seg1):
                 raise RuntimeError('boom')
-            return real(audio, model, context)
+            return real(audio, model, context, session)
 
         with mock.patch.object(rt_mod, 'transcribe', flaky), \
                 mock.patch.object(rt_mod.traceback, 'print_exc'):
@@ -432,7 +434,7 @@ class D_Stopping_drains_the_queue(Base):
         seg1 = s.segment()
         failed = threading.Event()
 
-        def failing(audio, model, context=None):
+        def failing(audio, model, context=None, session=None):
             failed.set()
             raise RuntimeError('boom')
 
@@ -510,8 +512,8 @@ class E_Context_only_when_the_setting_is_on(Base):
         seg1, seg2, seg3 = s.segment(), s.segment(), s.segment()
         real = self.transcriber
 
-        def second_is_empty(audio, model, context=None):
-            text = real(audio, model, context)
+        def second_is_empty(audio, model, context=None, session=None):
+            text = real(audio, model, context, session)
             return '' if int(audio[0]) == key(seg2) else text
 
         with mock.patch.object(rt_mod, 'transcribe', second_is_empty):
