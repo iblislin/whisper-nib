@@ -294,6 +294,15 @@ if set and non-empty, else the configured `misc.recordings_dir` (as given to
 `\n` inside the text are replaced by spaces (a `\r` is not replaced). The file is created if
 missing; the directory is not.
 
+**Added in rc.5 (item 26)**: `transcribe(audio, local_model=None, context=None, session=None)`.
+`session` is a `SessionSegment(session_id, number)` given only by the continuous recorder; when a
+recording was saved, `log_session_segment(name, session_id, number, context)` first appends
+`<name>\t<session id>\t<number>\t<context>\n` to `<recordings_dir>/sessions.tsv` (same flattening
+as index.tsv; `context` is the end, `CONTEXT_MAX_CHARS` characters, of the text sent to the
+model, `''` when none), then the index line is written as above, unchanged. An `OSError` there is
+logged as `could not update recordings/sessions.tsv (<error>).` and ignored. A WAV absent from
+sessions.tsv is a single take.
+
 ### 5.10 `transcribe(audio_data, local_model=None) -> str` — the entry point
 
 1. `audio_data is None` → return `''` immediately, reading no configuration.

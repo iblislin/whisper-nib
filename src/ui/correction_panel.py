@@ -34,7 +34,7 @@ from PySide6.QtGui import (
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QGridLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPlainTextEdit,
-    QPushButton, QVBoxLayout, QWidget,
+    QPushButton, QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
 import app_paths
@@ -170,6 +170,83 @@ def read_recent(limit=None):
     except OSError:
         return []
     return entries
+
+
+# -- continuous sessions (rc.5 item 26) ---------------------------------------------------------
+# recordings/sessions.tsv, written by the continuous recorder next to index.tsv:
+# '<wav>\t<session id>\t<segment number, from 1>\t<context sent to the model>'. A wav that is not
+# in it is a single take, and so is every wav when the file is missing or unreadable: a reader
+# never fails on it.
+SESSIONS_FILE = 'sessions.tsv'
+SessionInfo = namedtuple('SessionInfo', 'session_id number context')
+# read_sessions stops reading backwards once this many lines in a row are older than the oldest
+# wav asked about (the file is in recording order, give or take the seconds a transcription takes).
+SESSIONS_LOOKBACK_LINES = 50
+
+
+def read_sessions(wavs):
+    """wav -> SessionInfo for those of `wavs` the sidecar names; the rest are single takes.
+
+    Read from the end of the file like index.tsv, newest line first (so a wav named twice takes
+    its latest line). A line that does not parse -- too few fields, no session id, a segment
+    number that is not a positive integer -- is skipped; a missing or unreadable file is {}.
+    """
+    wanted = set(wavs)
+    found = {}
+    if not wanted:
+        return found
+    oldest = min(wanted)
+    older = 0
+    try:
+        for raw in _lines_backwards(os.path.join(recordings_dir(), SESSIONS_FILE)):
+            parts = raw.decode('utf-8', errors='replace').rstrip('\r').split('\t', 3)
+            if len(parts) < 3:
+                continue
+            wav, session_id, number = parts[0], parts[1], parts[2]
+            if not wav.endswith('.wav') or not session_id or not number.isdigit() or int(number) < 1:
+                continue
+            if wav in wanted and wav not in found:
+                found[wav] = SessionInfo(session_id, int(number), parts[3] if len(parts) > 3 else '')
+            if wav < oldest:
+                older += 1
+                if older >= SESSIONS_LOOKBACK_LINES:
+                    break
+    except OSError:
+        return {}
+    return found
+
+
+def session_layout(entries, sessions):
+    """The list's rows for `entries` (newest first): [('entry', index, grouped)] with a
+    [('header', session id, count)] in front of the top row of every run of two or more
+    neighbouring entries of one session. `grouped` says the entry's row carries the session's
+    line. Single takes (and a session with one row in the list) are plain, unmarked rows."""
+    rows = []
+    start = 0
+    while start < len(entries):
+        info = sessions.get(entries[start][0])
+        stop = start + 1
+        if info is not None:
+            while stop < len(entries):
+                nxt = sessions.get(entries[stop][0])
+                if nxt is None or nxt.session_id != info.session_id:
+                    break
+                stop += 1
+        grouped = info is not None and stop - start >= 2
+        if grouped:
+            rows.append(('header', info.session_id, stop - start))
+        rows += [('entry', index, grouped) for index in range(start, stop)]
+        start = stop
+    return rows
+
+
+def session_header(session_id, count):
+    """「連續錄音 HH:MM · N 段」: the header of a session's rows; the time is the session's
+    start, taken from its id (the shape of a wav name, 'YYYYMMDD-HHMMSS-mmm')."""
+    stamp = session_id[9:13]
+    clock = f'{stamp[:2]}:{stamp[2:]}' if stamp.isdigit() and len(stamp) == 4 else '--:--'
+    return translate('correction_popup', 'Continuous {time} · {count} segments').format(
+        time=clock, count=count)
 
 
 def display_text(indexed_text):
@@ -547,6 +624,48 @@ class _TextEdit(QPlainTextEdit):
         super().keyPressEvent(event)
 
 
+HEADER_ROLE = Qt.UserRole + 1       # item data: True on a session header (not an entry)
+GROUP_ROLE = Qt.UserRole + 2        # item data: True on the row of a session of two or more
+
+
+class _RowDelegate(QStyledItemDelegate):
+    """Draws the list's rows as the stylesheet does, plus what a continuous session adds: the
+    PRIMARY line on the left of its rows and its header (rc.5 item 26). Every item keeps the one
+    row height, so the list still shows exactly VISIBLE_ROWS of them."""
+
+    def __init__(self, base_px, parent=None):
+        super().__init__(parent)
+        self._base_px = base_px
+
+    def line_px(self):
+        return theme.scaled(theme.SESSION_LINE_PX, self._base_px)
+
+    def paint(self, painter, option, index):
+        if index.data(HEADER_ROLE):
+            self._paint_header(painter, option, index.data(Qt.DisplayRole) or '')
+            return
+        super().paint(painter, option, index)
+        if index.data(GROUP_ROLE):
+            rect = option.rect
+            painter.fillRect(rect.left(), rect.top(), self.line_px(), rect.height(),
+                             qcolor(theme.PRIMARY))
+
+    def _paint_header(self, painter, option, text):
+        rect = option.rect
+        painter.save()
+        painter.fillRect(rect, qcolor(theme.PAGE_BACKGROUND))
+        font = QFont(option.font)
+        font.setPixelSize(max(1, round(theme.SESSION_HEADER_FONT_EM * self._base_px)))
+        font.setBold(True)
+        painter.setFont(font)
+        painter.setPen(qcolor(theme.SESSION_HEADER_TEXT))
+        left = rect.left() + self.line_px() + theme.px(theme.SESSION_HEADER_GAP_EM, self._base_px)
+        text_rect = rect.adjusted(left - rect.left(), 0, 0, 0)
+        shown = QFontMetrics(font).elidedText(text, Qt.ElideRight, text_rect.width())
+        painter.drawText(text_rect, Qt.AlignLeft | Qt.AlignVCenter, shown)
+        painter.restore()
+
+
 class CorrectionState(QObject):
     """The one history / label / draft state both views of the correction UI show.
 
@@ -563,6 +682,7 @@ class CorrectionState(QObject):
         self.entries = []       # [(wav, indexed text)], newest first
         self.statuses = {}      # wav -> label action ('edit', 'accept', 'weak', 'exclude')
         self.committed = {}     # wav -> the text last submitted for it
+        self.sessions = {}      # wav -> SessionInfo, for the segments of continuous sessions
         # wav -> unsubmitted text of that row, kept while other rows are looked at and across a
         # close (an edit is never lost; it is still never recorded until submitted).
         self.drafts = {}
@@ -573,6 +693,7 @@ class CorrectionState(QObject):
         wavs = [wav for wav, _ in self.entries]
         self.statuses = label_statuses(wavs)
         self.committed = committed_texts(wavs)
+        self.sessions = read_sessions(wavs)
         self.historyChanged.emit()
 
     def set_label(self, wav, action=None, committed=None):
@@ -613,6 +734,10 @@ class CorrectionPanel(QWidget):
         self._shown_wav = None      # the row whose text the box holds
         self._loading = False       # the box is being filled by code, not typed in
         self._stale = False         # the state changed while this view was hidden
+        # The list's rows: session_layout(); a continuous session adds a header row, so a list
+        # row is not an entry index (see _entry_at / _row_of_entry).
+        self._layout_rows = []
+        self._entry_rows = {}       # entry index -> list row
         # Color the content like the popup always did, and the same wherever it sits.
         self.setStyleSheet(
             f'QLabel, QListWidget, QPlainTextEdit {{ color: {theme.TEXT};'
@@ -649,6 +774,7 @@ class CorrectionPanel(QWidget):
             f'QListWidget::item {{ height: {self._row_px}px; padding: 0px; border: none; }}'
             f'QListWidget::item:hover {{ background: {theme.ROW_HOVER}; color: {theme.ROW_HOVER_TEXT}; }}'
             f'QListWidget::item:selected {{ background: {theme.SELECTION_BACKGROUND}; color: {theme.TEXT}; }}')
+        self.list.setItemDelegate(_RowDelegate(base, self.list))   # session line + header
         self.list.ensurePolished()   # the frame width comes from the stylesheet
         self._set_visible_rows(VISIBLE_ROWS)
         layout.addWidget(self.list)
@@ -813,21 +939,29 @@ class CorrectionPanel(QWidget):
             widget.setVisible(not self._empty)
         self.list.blockSignals(True)     # do not let a row change reset the text box
         self.list.clear()
-        for wav, text in entries:
-            self._add_row(wav, display_text(text), self.state.statuses.get(wav))
+        self._layout_rows = session_layout(entries, self.state.sessions)
+        self._entry_rows = {}
+        for row, (kind, value, extra) in enumerate(self._layout_rows):
+            if kind == 'header':
+                self._add_header(session_header(value, extra))
+            else:
+                self._entry_rows[value] = row
+                wav, text = entries[value]
+                self._add_row(wav, display_text(text), self.state.statuses.get(wav), grouped=extra)
         wavs = [wav for wav, _ in entries]
         keep = selected in wavs and not select_newest and not was_empty
         if keep:
-            self.list.setCurrentRow(wavs.index(selected))
+            self.list.setCurrentRow(self._row_of_entry(wavs.index(selected)))
         self.list.blockSignals(False)
         if not entries:
             return
         if not keep:
+            newest = self._row_of_entry(0)      # the top row, below its session's header if any
             self.list.setCurrentRow(-1)
-            self.list.setCurrentRow(0)  # newest; fires _on_row_changed to fill the box
-            # the signal fires only on a change: fill by hand when row 0 was already current
+            self.list.setCurrentRow(newest)  # fires _on_row_changed to fill the box
+            # the signal fires only on a change: fill by hand when that row was already current
             if self._shown_wav != wavs[0] or select_newest:
-                self._on_row_changed(0)
+                self._on_row_changed(newest)
 
     def _content_widgets(self):
         """Everything but the empty-state message."""
@@ -841,19 +975,43 @@ class CorrectionPanel(QWidget):
             item = self.list.item(row)
             if self._entries_wav(row) == wav:
                 self._set_status(item, self.state.statuses.get(wav))
-        row = self.list.currentRow()
-        if 0 <= row < len(self.state.entries) and self.state.entries[row][0] == wav:
-            self._show_committed(row)
+        entry = self._current_entry()
+        if 0 <= entry < len(self.state.entries) and self.state.entries[entry][0] == wav:
+            self._show_committed(entry)
 
     def _entries_wav(self, row):
-        entries = self.state.entries
-        return entries[row][0] if 0 <= row < len(entries) else None
+        """The wav of list row `row`; None for a header (or no such row)."""
+        entry = self._entry_at(row)
+        return self.state.entries[entry][0] if entry is not None else None
+
+    # A list row is an entry or a session header; the rest of the view thinks in entry indexes
+    # (state.entries), so rows are translated here and only here.
+
+    def _entry_at(self, row):
+        """The entry index shown at list row `row`; None for a header or an unknown row."""
+        if 0 <= row < len(self._layout_rows) and self._layout_rows[row][0] == 'entry':
+            return self._layout_rows[row][1]
+        return None
+
+    def _row_of_entry(self, entry):
+        return self._entry_rows[entry]
+
+    def _current_entry(self):
+        """The selected entry's index, -1 when nothing (or no entry) is selected."""
+        entry = self._entry_at(self.list.currentRow())
+        return -1 if entry is None else entry
 
     # -- selection / playback ------------------------------------------------------------------
 
     def _on_row_changed(self, row):
         entries = self.state.entries
-        if 0 <= row < len(entries):
+        if 0 <= row < len(self._layout_rows) and self._layout_rows[row][0] == 'header':
+            # A header is never selected (it is not selectable); should a key or a click land
+            # on it anyway, the session's top row is what the user meant.
+            self.list.setCurrentRow(row + 1)
+            return
+        row = self._entry_at(row)
+        if row is not None:
             # An edit in progress is never lost (user, 2026-12-05): it is kept as the old
             # row's draft and comes back when that row is selected again.
             self._keep_draft()
@@ -903,9 +1061,9 @@ class CorrectionPanel(QWidget):
     def _step_row(self, step):
         """Alt+Up / Alt+Down in the text box: select the row above / below; the keyboard
         stays in the text box."""
-        row = self.list.currentRow() + step
-        if not self._empty and 0 <= row < self.list.count():
-            self.list.setCurrentRow(row)
+        entry = self._current_entry() + step
+        if not self._empty and 0 <= entry < len(self.state.entries):
+            self.list.setCurrentRow(self._row_of_entry(entry))
             self.edit.setFocus()
 
     def _load_audio(self, row):
@@ -948,7 +1106,7 @@ class CorrectionPanel(QWidget):
         """The 標註 (check) button: record a strong label for the selected row, but neither paste nor
         close — the user may be going through several rows (user, 2026-10-23). Changed
         text is an edit; unchanged text is verified. An emptied box records nothing."""
-        row = self.list.currentRow()
+        row = self._current_entry()
         if self._empty or not (0 <= row < len(self.state.entries)):
             return
         wav, indexed = self.state.entries[row]
@@ -969,10 +1127,19 @@ class CorrectionPanel(QWidget):
         self.state.set_label(wav, action, new if action == 'edit' else original)
         self.edit.setFocus()
 
-    def _add_row(self, wav, text, action):
+    def _add_row(self, wav, text, action, grouped=False):
         item = QListWidgetItem(row_label(wav, text))
         item.setSizeHint(QSize(0, self._row_px))
+        item.setData(GROUP_ROLE, bool(grouped))
         self._set_status(item, action)
+        self.list.addItem(item)
+
+    def _add_header(self, text):
+        """A session's header: a row of the same height that cannot be selected."""
+        item = QListWidgetItem(text)
+        item.setSizeHint(QSize(0, self._row_px))
+        item.setFlags(Qt.NoItemFlags)
+        item.setData(HEADER_ROLE, True)
         self.list.addItem(item)
 
     def _set_status(self, item, action):
@@ -992,7 +1159,7 @@ class CorrectionPanel(QWidget):
         if now - self._last_submit < SUBMIT_DEBOUNCE_S:
             return
         self._last_submit = now
-        row = self.list.currentRow()
+        row = self._current_entry()
         if self._empty or not (0 <= row < len(self.state.entries)):
             self.closeRequested.emit()
             return

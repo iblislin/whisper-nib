@@ -43,6 +43,15 @@ LABEL_FONT_PT = BASE_FONT_PT + 1
 # own 9 pt menu font, which the user found too small (2026-12-05).
 MENU_FONT_PT = BASE_FONT_PT
 
+# rc.5 item 26, the correction list's continuous sessions (docs/ui-theme.md): the line on the
+# left of a session's rows is Semantic's coloured edge (`.ui.blue.segment` 2px solid #2185D0, at
+# the 14 px rem: scale it with `scaled()`), here in PRIMARY; the small header above the session
+# is `.ui.sub.header` (0.85714286em, bold) in the muted help colour, not upper-cased.
+SESSION_LINE_PX = 2
+SESSION_HEADER_FONT_EM = 0.85714286
+SESSION_HEADER_TEXT = HINT_TEXT
+SESSION_HEADER_GAP_EM = 0.5      # between the line's edge and the header text (ours)
+
 CHECKMARK_IMAGE = 'theme-checkmark.png'     # drawn by tools/make_theme_icons.py
 CARET_IMAGE = 'theme-caret-down.png'
 CARET_UP_IMAGE = 'theme-caret-up.png'

@@ -10,6 +10,13 @@ normalises it exactly like rounds 3.1/3.2 did on gpu-host, and writes one JSONL 
 
     {"audio": "<wav name>", "duration": <seconds from the wav header>, "text": "<label>"}
 
+A clip that was recorded in a continuous session (named in recordings/sessions.tsv, rc.5
+item 26) also carries ``"session"`` (the session id, its start time), ``"segment"`` (its
+1-based number in the session) and ``"context"`` (the previous segment's text exactly as it
+was sent to the model, '' when none), so a trainer can rebuild the prompt the model had.
+Other clips keep exactly the three keys above; a missing or broken sidecar changes nothing.
+Labels stay per segment: each text matches only its own audio.
+
 The key names match the gpu-host manifests (``audio``/``text``/``duration``), so
 ``train/build_train_mix_r4.py --user-manifest`` can read the file unchanged with the
 directory holding the wavs as ``--user-audio-root``.
@@ -140,6 +147,31 @@ def assert_disjoint(train_wavs, eval_set):
         raise AssertionError(f'{len(overlap)} training clip(s) are in the eval set')
 
 
+def read_sessions(rec_dir):
+    """wav -> (session id, segment number, context) from recordings/sessions.tsv.
+
+    Lines are '<wav>\\t<session id>\\t<number>\\t<context>'; the LAST line for a wav wins.
+    A line that does not parse is skipped, and a missing or unreadable file is {} (older
+    recordings, or none were made in a continuous session): never an error.
+    """
+    found = {}
+    try:
+        with open(os.path.join(rec_dir, 'sessions.tsv'), encoding='utf-8', errors='replace',
+                  newline='') as f:
+            for line in f:
+                parts = line.rstrip('\n').rstrip('\r').split('\t', 3)
+                if len(parts) < 3:
+                    continue
+                wav, session_id, number = parts[0], parts[1], parts[2]
+                if not wav.endswith('.wav') or not session_id or not number.isdigit() \
+                        or int(number) < 1:
+                    continue
+                found[wav] = (session_id, int(number), parts[3] if len(parts) > 3 else '')
+    except OSError:
+        return {}
+    return found
+
+
 def wav_duration(path):
     try:
         return sf.info(path).duration
@@ -147,16 +179,18 @@ def wav_duration(path):
         return None
 
 
-def select(rows, rec_dir, eval_set, max_seconds=MAX_SECONDS):
+def select(rows, rec_dir, eval_set, max_seconds=MAX_SECONDS, sessions=None):
     """Filter the last-row-per-wav labels down to training entries.
 
-    Returns (entries, counts); entries are dicts with audio/duration/text.
+    Returns (entries, counts); entries are dicts with audio/duration/text, plus
+    session/segment/context for a clip named in `sessions` (read_sessions' result).
     """
+    sessions = sessions or {}
     labeled_dir = os.path.join(rec_dir, 'labeled')
     counts = {
         'wavs_with_action': len(rows), 'accept': 0, 'edit': 0, 'other_action': 0,
         'in_eval_set': 0, 'missing_wav': 0, 'bad_header': 0, 'too_long': 0,
-        'empty_label': 0, 'kept': 0,
+        'empty_label': 0, 'kept': 0, 'in_session': 0,
     }
     entries = []
     for wav in sorted(rows):
@@ -188,7 +222,11 @@ def select(rows, rec_dir, eval_set, max_seconds=MAX_SECONDS):
         if not label.strip():
             counts['empty_label'] += 1
             continue
-        entries.append({'audio': wav, 'duration': round(dur, 3), 'text': label})
+        entry = {'audio': wav, 'duration': round(dur, 3), 'text': label}
+        if wav in sessions:
+            entry['session'], entry['segment'], entry['context'] = sessions[wav]
+            counts['in_session'] += 1
+        entries.append(entry)
     counts['kept'] = len(entries)
     return entries, counts
 
@@ -234,7 +272,7 @@ def build(rec_dir, out_dir, dry_run=False, max_seconds=MAX_SECONDS, err=None):
         print('!! it goes under dry/, and gpu-host launch_r4.sh refuses any manifest there.', file=err)
         print(bar, file=err)
     rows, n_lines, n_malformed = last_rows_by_wav(os.path.join(rec_dir, 'corrections.jsonl'))
-    entries, counts = select(rows, rec_dir, eval_set, max_seconds)
+    entries, counts = select(rows, rec_dir, eval_set, max_seconds, read_sessions(rec_dir))
     assert_disjoint((e['audio'] for e in entries), eval_set)
     counts = {'jsonl_lines': n_lines, 'malformed_lines': n_malformed,
               'eval_set_size': len(eval_set), **counts}

@@ -107,6 +107,8 @@ Every time you fix a mis-recognised word by hand you produce an (audio, right te
 
 - The **Correction** page of the main window and the floating popup opened by **Win+Q** (or the tray's "Correct recent dictation…", or the page's "Open as a floating window") are one view: the recent dictations, what you last submitted, an editable text box, the recording's waveform (play and scrub it) and the shortcut table. They stay in sync: a label or a half-typed edit made in one shows in the other at once.
 - In the text box, **Enter** pastes the corrected text (the popup pastes it into the window you were dictating into, replacing the last paste); **Shift+Enter** confirms and replaces the last paste, and counts as a verified label even if you changed nothing; **Alt+Up/Down** selects the previous or next entry; **Esc** closes the popup. The page version only records the label and pastes nothing.
+- How many recent dictations the list shows is "Entries in the list" on the Correction popup page (default 100, 10 to 1000). It is separate from "Save recordings": an entry older than the saved recordings is still listed, with its text only and no audio.
+- The segments of one continuous-mode session are grouped in the list: a thin blue line on their left and, above the top one, a small header "Continuous HH:MM · N segments" (HH:MM is the session's start). A single take is unmarked. The header cannot be selected; the arrow keys and Alt+Up/Down move one entry at a time as before. When you label, each segment answers only for its own audio: a word cut at a boundary is fixed in each of the two segments separately.
 - Corrections and confirmations are written to the recordings folder (next section) and stay on this computer; Enter on unchanged text is only weak evidence and is stored apart.
 
 ![The Correction page](docs/images/en-correction.png)
@@ -129,7 +131,7 @@ All user data is in `%APPDATA%\WhisperWriter` and is **never uploaded**:
 | Location | What it holds |
 |---|---|
 | `config.yaml` | your settings; Notepad works too (save as UTF-8), then restart |
-| `recordings\` | the latest recordings (WAV, about 0.4 MB each) and their list, which the correction feature needs; the Windows installer keeps the latest 500. "Save recordings" on the Misc page changes that; 0 keeps none (the Correction page is then empty). Recordings you labelled are also protected in `recordings\labeled\`, out of the count's reach |
+| `recordings\` | the latest recordings (WAV, about 0.4 MB each) and their list, which the correction feature needs; the Windows installer keeps the latest 500. "Save recordings" on the Misc page changes that; 0 keeps none (the Correction page is then empty). Recordings you labelled are also protected in `recordings\labeled\`, out of the count's reach. Each segment of a continuous-mode session is also noted in `sessions.tsv` (which session, which segment, the context sent to the model); the list uses it to group the segments of one session |
 | `whisperwriter.log` | the program's log, **including the transcribed text** |
 | `logs\whisper-server.log` | the recogniser's log: which graphics card, the settings, the character count and time of each transcription, **no transcribed text**; rotated at about 2 MB, three files kept |
 | `logs\updater.log`, `logs\msiexec-update.log` | the update's steps and the Windows Installer's detailed log |

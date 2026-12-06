@@ -25,6 +25,12 @@ LoRA 超參數）＋你自己標註過的錄音。公開資料照舊全部放進
   再 `normalise_label`），並以兩支原檔自己的 self-test 案例驗證一致。另外先去掉頭尾空白。
 - 排除：eval set 裡的錄音、`recordings/labeled/` 裡找不到的 wav、檔頭讀不到的 wav、超過 30 秒的錄音
   （Whisper 一次只看 30 秒，超過的話音訊會被截斷、標籤卻是全文）、正規化後為空的標籤。
+- 連續錄音（rc.5 項目 26）的片段會帶三個額外欄位：`session`（整段連續錄音的開始時間）、`segment`（第幾段，從 1 算起）、
+  `context`（送給模型的前一段文字，原樣；沒有就是空字串）。來源是 `recordings/sessions.tsv`，不在裡面的錄音（單次口述、
+  舊錄音）仍然只有 `audio` / `duration` / `text` 三個欄位；沒有這個檔案或檔案壞了也照常建置。gpu-host 的 mix 建置只讀那三個欄位，不受影響。
+- **標註規則（連續錄音）**：標註永遠是一個 wav 一筆。每一段的文字只對應它自己的音訊，不要把前一段或後一段的字補進來；
+  一個字被切在兩段的交界時，在兩段各自修正（各自只寫自己聽得到的那一半）。`context` 只是當時給模型的提示，不是標註的一部分，
+  也不要因為它而改標註。
 - 呼叫 `store.eval_wavs(rec_dir, strict=True)`，並在寫檔前**斷言**訓練集與 eval set 不相交（用明確的 `raise`，`python -O` 拿不掉）。
 - 輸出到 `~/.local/share/whisper-r4/user_set.jsonl`（目錄 700、檔案 600），不會進 repo；只印數量與分鐘數。
 - 沒有 `--dry-run` 時，eval set 不存在或是空的就直接失敗（exit 2）。加了 `--dry-run` 才會容忍，同時印出醒目警告，

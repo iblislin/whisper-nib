@@ -92,7 +92,10 @@ class P4Linux(unittest.TestCase):
         w = env_window(self, LIN)
         self.assertFalse(w.settings['recording_options.input_backend'].field.isHidden())
         self.assertTrue(w.settings['correction_popup.hotkey'].field.isHidden())
-        self.assertFalse(tab_visible(w, 'Correction popup'))
+        # rc.5 item 25: the tab also holds the list length, which every platform has, so it
+        # stays; only the hotkey in it is Windows-only
+        self.assertTrue(tab_visible(w, 'Correction popup'))
+        self.assertFalse(w.settings['correction_popup.history_length'].field.isHidden())
         self.assertFalse(tab_visible(w, 'Updates'))
         self.assertTrue(tab_visible(w, 'Misc'))      # control
 

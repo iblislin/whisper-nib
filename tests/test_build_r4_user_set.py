@@ -261,8 +261,8 @@ class DisjointnessAssertion(unittest.TestCase):
         """If select() ever stops excluding eval clips, build() must still refuse."""
         real_select = b.select
 
-        def broken_select(rows, rec_dir, eval_set, max_seconds=b.MAX_SECONDS):
-            return real_select(rows, rec_dir, set(), max_seconds)   # ignores the eval set
+        def broken_select(rows, rec_dir, eval_set, max_seconds=b.MAX_SECONDS, sessions=None):
+            return real_select(rows, rec_dir, set(), max_seconds, sessions)   # ignores the eval set
 
         with tempfile.TemporaryDirectory() as t:
             rec = make_rec_dir(t, eval_lines=EVAL_LINES)
@@ -279,6 +279,72 @@ class DisjointnessAssertion(unittest.TestCase):
             with mock.patch.object(b.store, 'eval_wavs', wraps=b.store.eval_wavs) as spy:
                 b.build(rec, os.path.join(t, 'out'))
             spy.assert_called_once_with(rec, strict=True)
+
+
+class SessionFields(unittest.TestCase):
+    """rc.5 item 26: a clip recorded in a continuous session carries its session id, segment
+    number and context into the manifest; a clip that is not in sessions.tsv (and every clip
+    when the sidecar is missing or broken) keeps exactly the three keys it always had."""
+    S1 = '20261101-000000-100'
+
+    def build(self, sidecar=None):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        rec = make_rec_dir(t.name, eval_lines=EVAL_LINES)
+        if sidecar is not None:
+            with open(os.path.join(rec, 'sessions.tsv'), 'wb') as f:
+                f.write(sidecar)
+        out_dir = os.path.join(t.name, 'out')
+        code, out, err = run_main(['--recordings', rec, '--out-dir', out_dir])
+        self.assertEqual(code, 0, err)
+        rows = {r['audio']: r for r in read_manifest(os.path.join(out_dir, 'user_set.jsonl'))}
+        return rows, out, err
+
+    def sidecar(self):
+        return (f'20261101-000001-001.wav\t{self.S1}\t1\t\n'
+                f'20261101-000009-009.wav\t{self.S1}\t2\t前一段的文字 \n'
+                f'{MISSING}\t{self.S1}\t3\tnot a kept clip\n').encode()
+
+    def test_session_clips_carry_the_three_fields(self):
+        rows, _out, _err = self.build(self.sidecar())
+        self.assertEqual(rows['20261101-000001-001.wav'],
+                         {'audio': '20261101-000001-001.wav', 'duration': 2.0,
+                          'text': f'好。{SECRET}', 'session': self.S1, 'segment': 1, 'context': ''})
+        self.assertEqual(rows['20261101-000009-009.wav']['session'], self.S1)
+        self.assertEqual(rows['20261101-000009-009.wav']['segment'], 2)
+        self.assertEqual(rows['20261101-000009-009.wav']['context'], '前一段的文字 ')
+
+    def test_a_single_take_keeps_exactly_its_three_keys(self):
+        rows, _out, _err = self.build(self.sidecar())
+        self.assertEqual(set(rows['20261101-000002-002.wav']), {'audio', 'duration', 'text'})
+
+    def test_the_labels_are_unchanged_by_the_sidecar(self):
+        rows, _out, _err = self.build(self.sidecar())
+        self.assertEqual({a: r['text'] for a, r in rows.items()}, EXPECTED_KEPT)
+
+    def test_without_a_sidecar_every_row_has_three_keys(self):
+        rows, _out, _err = self.build(None)
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(all(set(r) == {'audio', 'duration', 'text'} for r in rows.values()))
+
+    def test_a_broken_sidecar_is_ignored(self):
+        rows, _out, _err = self.build(b'\xff\xfe garbage\nonly\ttwo\n20261101-000001-001.wav\t\tx\ty\n')
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(all(set(r) == {'audio', 'duration', 'text'} for r in rows.values()))
+
+    def test_the_last_line_for_a_wav_wins(self):
+        rows, _out, _err = self.build(
+            (f'20261101-000001-001.wav\t{self.S1}\t1\told\n'
+             f'20261101-000001-001.wav\t{self.S1}\t2\tnew\n').encode())
+        self.assertEqual((rows['20261101-000001-001.wav']['segment'],
+                          rows['20261101-000001-001.wav']['context']), (2, 'new'))
+
+    def test_the_count_is_printed_but_no_context_text_is(self):
+        _rows, out, err = self.build(self.sidecar())
+        self.assertIn('in_session: 2\n', out)
+        for text in ('前一段的文字', 'not a kept clip', SECRET):
+            self.assertNotIn(text, out)
+            self.assertNotIn(text, err)
 
 
 class Refusals(unittest.TestCase):

@@ -157,6 +157,8 @@ stylesheet each (same total height, so the popup still fits a 150 % 1080p screen
 | Component | Token(s) / where | Value | Source |
 |---|---|---|---|
 | input hover | `BORDER_HOVER` on `QLineEdit`, `QSpinBox`, `QDoubleSpinBox`, `QPlainTextEdit`, `QTextEdit` `:hover`, defined before `:focus` | `rgba(34,36,38,.35)` | `input.css:106 .ui.input > input:hover:not(:focus)`, `.ui.form .field > textarea:hover:not(:focus)`; focus and the error look still win |
+| continuous-session line (correction list) | `SESSION_LINE_PX` | 2 px at the 14 px rem (scaled), `PRIMARY`, on the left of every row of a session | `segment.css .ui.blue.segment:not(.inverted)` `border-top: 2px solid #2185D0`, the coloured edge, here on the left; drawn by `_RowDelegate` |
+| continuous-session header | `SESSION_HEADER_FONT_EM`, `SESSION_HEADER_TEXT`, `SESSION_HEADER_GAP_EM` | `.85714286em` bold, `HINT_TEXT` (`rgba(0,0,0,.6)`), gap `.5em` from the line | `header.css .ui.sub.header` (size and weight; not upper-cased, the colour is the muted help colour, the gap is ours); 「連續錄音 HH:MM · N 段」, a row of the list's height that cannot be selected |
 | list rows | `QListWidget::item:hover` / `:selected` (`ROW_HOVER`, `SELECTION_BACKGROUND`) | as the selectable table | `table.css .ui.selectable.table > tbody > tr:hover` |
 | toggle pressed | `Toggle.text_color()` | label `TEXT_STRONG` while pressed or on | `checkbox.css .ui.checkbox:not(.invisible) input:active ~ label` |
 | dropdown current item | `Dropdown._mark_current()`: `Qt.FontRole` bold + `TEXT_STRONG` on the model | bold, `rgba(0,0,0,.95)` | `dropdown.css .ui.dropdown .menu .active.item` |

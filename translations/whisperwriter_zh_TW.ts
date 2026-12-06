@@ -1042,6 +1042,10 @@ The third-party components shipped with the program and the full texts of their 
         <translation>標註</translation>
     </message>
     <message>
+        <source>Continuous {time} · {count} segments</source>
+        <translation>連續錄音 {time} · {count} 段</translation>
+    </message>
+    <message>
         <source>Paste the corrected text</source>
         <translation>貼上修正後的文字</translation>
     </message>
