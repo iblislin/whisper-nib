@@ -192,7 +192,10 @@ Qt docs (https://doc.qt.io/qt-6/qlocalserver.html):
   mounts it, and Linux emulates `flock` on NFS with server-side locks. Host B would therefore
   see host A's lock, but a Unix socket only reaches processes on its own host. Without the host
   in the name, B would report 「已在執行但沒有回應」 for as long as A runs. With it, each host
-  has its own primary, which is what a user logged in on two machines wants.
+  has its own primary, which is what a user logged in on two machines wants. The cost: if the
+  host name changes while a primary runs (machine renamed, a DHCP-assigned name), the next
+  launch derives other names and becomes a second primary. This is rare, and documented
+  rather than handled.
 - When the socket path is longer than Qt's 106 bytes (§3.3), the host part becomes `h` plus
   12 hex digits of its SHA-1. That is deterministic, and the same tag is used for the lock.
   If the path is still too long, the socket moves to
