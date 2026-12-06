@@ -166,6 +166,14 @@ def _ipc_handler(app, sock):
     return lambda: app.on_ipc_ready(sock)
 
 
+def _is_replay_run(argv):
+    """`--replay` on the command line, bare or as `--replay=<wav>`: such a run is a guest
+    (docs/single-instance-design.md §6.3). Read here rather than through debug_trace, which
+    main reaches only through install_log_stamps() and attach() (tests/test_debug_trace.py)."""
+    flag = debug_trace.REPLAY_FLAG
+    return any(item == flag or item.startswith(flag + '=') for item in argv)
+
+
 def report_not_responding():
     """Tell the user that another WhisperWriter holds the lock but does not answer.
 
@@ -827,8 +835,7 @@ if __name__ == '__main__':
     else:
         # One WhisperWriter per user (docs/single-instance-design.md): the lock is claimed
         # before anything is loaded. A --replay run is a guest next to the real app.
-        # The same reading of the command line as the replay itself (`--replay x`, `--replay=x`).
-        guest = bool(debug_trace.parse_options().replay)
+        guest = _is_replay_run(sys.argv[1:])
         if not guest:
             outcome = single_instance.claim()
             if outcome == single_instance.WOKE:

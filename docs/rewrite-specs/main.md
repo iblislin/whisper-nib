@@ -659,8 +659,10 @@ is in `sys.argv`: `import updater` and `sys.exit(updater.cli_main(sys.argv[1:]))
 the updater with the build's own token). `--selftest` wins when both are present. Neither
 headless mode touches the single-instance lock. (4) Else, the single-instance guard (0.2.1,
 replacing the rc.8 [QUIRK] of §1 and §10; `docs/single-instance-design.md`):
-`guest = bool(debug_trace.parse_options().replay)` (the replay's own reading: `--replay x` or
-`--replay=x`). A `--replay` run is a full GUI run next to the
+`guest = _is_replay_run(sys.argv[1:])`: `debug_trace.REPLAY_FLAG` present, bare or as
+`--replay=x`. It reads the arguments itself, because `main` calls `debug_trace` only
+through `install_log_stamps()` and `attach()` (pinned by `tests/test_debug_trace.py`). A
+`--replay` run is a full GUI run next to the
 real app, so it takes no lock and no socket. When not a guest, `outcome =
 single_instance.claim()`:
 - `WOKE`: a running primary answered `show`, so `sys.exit(0)` without loading anything.
