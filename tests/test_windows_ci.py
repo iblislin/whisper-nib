@@ -237,9 +237,12 @@ class Notes(unittest.TestCase):
 
     def test_template_has_no_unknown_placeholders(self):
         with open(os.path.join(REPO, 'packaging', 'windows', 'release-notes.md'), encoding='utf-8') as f:
-            text = ci.render_notes(f.read(), '0.1.0', 'abc', {'q8_0': '1', 'f16': '2'})
+            text = ci.render_notes(f.read(), '0.1.0', 'abc', {'q8_0': '1', 'app': '2'})
         self.assertNotIn('@', text, 'every @PLACEHOLDER@ is filled')
         self.assertIn('WhisperWriter-zhTW-0.1.0-q8_0.msi', text)
+        self.assertIn('WhisperWriter-zhTW-0.1.0-app.msi', text)   # rc.5 item 22: the f16 MSI is gone
+        self.assertNotIn('-f16.msi', text.split('## 下載哪一個')[1].split('## 系統需求')[0].replace(
+            '舊版程式找不到 f16 的 MSI', ''))
 
 
 class PydanticInTheFrozenApp(unittest.TestCase):

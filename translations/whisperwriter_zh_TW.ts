@@ -1278,6 +1278,37 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
+    <name>models</name>
+    <message>
+        <source>Please download a model first, or switch to API mode in Settings</source>
+        <translation>請先下載模型，或在設定改用 API 模式</translation>
+    </message>
+    <message>
+        <source>Recommended: smaller and faster, accurate enough for everyday dictation</source>
+        <translation>建議使用：檔案較小、速度較快，日常聽寫夠用</translation>
+    </message>
+    <message>
+        <source>More accurate, but larger: needs about 0.7 GB more GPU memory</source>
+        <translation>準確度較高，但檔案較大，需要多約 0.7 GB 的顯示記憶體</translation>
+    </message>
+    <message>
+        <source>GitHub returned a model release of the wrong shape</source>
+        <translation>GitHub 傳回的模型 release 格式不正確</translation>
+    </message>
+    <message>
+        <source>The models release has no SHA256SUMS.txt, so no model can be verified</source>
+        <translation>模型 release 沒有 SHA256SUMS.txt，無法驗證任何模型</translation>
+    </message>
+    <message>
+        <source>The models release lists no model</source>
+        <translation>模型 release 裡沒有可下載的模型</translation>
+    </message>
+    <message>
+        <source>Could not copy the model to {folder} ({reason})</source>
+        <translation>無法把模型複製到 {folder}（{reason}）</translation>
+    </message>
+</context>
+<context>
     <name>rec_indicator</name>
     <message>
         <source>Transcribing</source>
@@ -1645,6 +1676,14 @@ The third-party components shipped with the program and the full texts of their 
         <translation>正在重新載入引擎…</translation>
     </message>
     <message>
+        <source>No model downloaded yet</source>
+        <translation>尚未下載模型</translation>
+    </message>
+    <message>
+        <source>Download model</source>
+        <translation>下載模型</translation>
+    </message>
+    <message>
         <source>the psutil package is not installed</source>
         <translation>未安裝 psutil 套件</translation>
     </message>
@@ -1716,6 +1755,10 @@ The third-party components shipped with the program and the full texts of their 
         <translation>WhisperWriter 更新</translation>
     </message>
     <message>
+        <source>Download model</source>
+        <translation>下載模型</translation>
+    </message>
+    <message>
         <source>Cancel</source>
         <translation>取消</translation>
     </message>
@@ -1775,6 +1818,46 @@ The third-party components shipped with the program and the full texts of their 
         <source>Could not start the installer ({error}); the current version stays in use.</source>
         <translation>無法啟動安裝程式（{error}），仍使用目前的版本。</translation>
     </message>
+    <message>
+        <source>Loading the model list…</source>
+        <translation>正在載入模型清單…</translation>
+    </message>
+    <message>
+        <source>{file} ({size})</source>
+        <translation>{file}（{size}）</translation>
+    </message>
+    <message>
+        <source>{description} (already downloaded)</source>
+        <translation>{description}（已下載）</translation>
+    </message>
+    <message>
+        <source>Download again</source>
+        <translation>重新下載</translation>
+    </message>
+    <message>
+        <source>Download</source>
+        <translation>下載</translation>
+    </message>
+    <message>
+        <source>This build cannot download models ({reason}). Copy a ggml model file into {folder} instead.</source>
+        <translation>這個版本無法下載模型（{reason}）。請改為把 ggml 模型檔複製到 {folder}。</translation>
+    </message>
+    <message>
+        <source>Could not list the models: {error}</source>
+        <translation>無法取得模型清單：{error}</translation>
+    </message>
+    <message>
+        <source>Download failed: {error}</source>
+        <translation>下載失敗：{error}</translation>
+    </message>
+    <message>
+        <source>Download cancelled; no model was added.</source>
+        <translation>已取消下載，沒有新增模型。</translation>
+    </message>
+    <message>
+        <source>{file} downloaded; loading it now.</source>
+        <translation>{file} 已下載完成，正在載入。</translation>
+    </message>
 </context>
 <context>
     <name>updater</name>
@@ -1809,6 +1892,10 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Download cancelled</source>
         <translation>已取消下載</translation>
+    </message>
+    <message>
+        <source>GitHub returned a release of the wrong shape</source>
+        <translation>GitHub 傳回的 release 格式不正確</translation>
     </message>
     <message>
         <source>Incomplete download: {done} / {size} bytes</source>

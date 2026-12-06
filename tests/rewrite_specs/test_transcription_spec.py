@@ -499,6 +499,8 @@ class LocalBackendSpec(Base):
     def test_create_whispercpp_server(self):
         rec = {}
         self.mo['local']['backend'] = 'whispercpp'
+        # rc.5 item 22: the model is resolved first; no model, no server (tests/test_no_model.py)
+        self.mo['whispercpp']['model_path'] = os.path.join(REPO, 'LICENSE')
         with mock.patch.dict(sys.modules, {'whispercpp_backend': fake_whispercpp_module(rec)}):
             model = tr.create_local_model()
         self.assertEqual(rec['parse'], [self.mo])
@@ -575,6 +577,7 @@ class LocalBackendSpec(Base):
     def test_transcribe_with_whispercpp(self):
         rec = {}
         self.mo['local']['backend'] = 'whispercpp'
+        self.mo['whispercpp']['model_path'] = os.path.join(REPO, 'LICENSE')   # item 22: must exist
         module = fake_whispercpp_module(rec)
         with mock.patch.dict(sys.modules, {'whispercpp_backend': module}):
             backend = module.WhisperCppBackend(module.parse_options(self.mo))

@@ -343,10 +343,30 @@ def local_backend():
         BACKEND_CTRANSLATE2
 
 
+def whispercpp_options(model_options=None, running_path=None):
+    """whispercpp_backend.parse_options() with the model resolved the way rc.5 item 22 says:
+    the configured path, else the models directory, else the model the full MSI bundles
+    (models.resolve_model). Raises models.NoModel when there is none -- a normal state of an
+    app-only install, not a configuration error. `running_path` is the model an engine that is
+    already running uses: when nothing resolves any more (the file was deleted under it) that
+    path stays, so a running engine is never torn down for want of a file."""
+    import models
+    import whispercpp_backend
+    if model_options is None:
+        model_options = ConfigManager.get_config_section('model_options')
+    section = dict(model_options.get('whispercpp') or {})
+    choice = models.resolve_model(section.get('model_path'))
+    path = choice.path or running_path
+    if path is None:
+        raise models.NoModel(models.no_model_notice())
+    section['model_path'] = path
+    return whispercpp_backend.parse_options(dict(model_options, whispercpp=section))
+
+
 def _start_whispercpp_server():
     import whispercpp_backend
     _say('Starting whisper.cpp server...')
-    opts = whispercpp_backend.parse_options(ConfigManager.get_config_section('model_options'))
+    opts = whispercpp_options()
     return whispercpp_backend.WhisperCppBackend(opts, log=ConfigManager.console_print)
 
 
@@ -380,12 +400,19 @@ def _load_faster_whisper_model():
 def create_local_model():
     """Create the resident local engine for the configured backend.
 
-    whisper.cpp: a WhisperCppBackend (it starts and supervises the server itself).
+    whisper.cpp: a WhisperCppBackend (it starts and supervises the server itself), or None when
+    there is no model to load (an app-only install before the first download, rc.5 item 22):
+    no server is started and nothing is raised.
     faster-whisper: a WhisperModel; if building it fails it is retried once on the CPU and
     an error from that second attempt propagates.
     """
     if local_backend() == BACKEND_WHISPERCPP:
-        return _start_whispercpp_server()
+        import models
+        try:
+            return _start_whispercpp_server()
+        except models.NoModel:
+            _say('No whisper.cpp model yet: the local engine is not started.')
+            return None
     return _load_faster_whisper_model()
 
 
@@ -410,11 +437,15 @@ def transcribe_local(audio_data, local_model=None, context=None):
     """
     if local_model is None:
         local_model = create_local_model()
+        if local_model is None:      # whisper.cpp with no model on disk
+            import models
+            raise models.NoModel(models.no_model_notice())
     model_options = ConfigManager.get_config_section('model_options')
 
     if local_backend() == BACKEND_WHISPERCPP:
-        import whispercpp_backend
-        opts = whispercpp_backend.parse_options(model_options)
+        running = getattr(local_model, 'opts', None)
+        opts = whispercpp_options(
+            model_options, running.get('model_path') if isinstance(running, dict) else None)
         if context:
             opts['hotwords'] = prompt_with_context(opts['hotwords'], context)
         if opts != local_model.opts:

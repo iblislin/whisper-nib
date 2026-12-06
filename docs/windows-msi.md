@@ -4,8 +4,8 @@
 
 ## 結論（TL;DR）
 
-- `.github/workflows/windows-msi.yml` 在 GitHub Actions（`windows-2022`）上建置：whisper.cpp v1.9.6（Vulkan）→ PyInstaller one-folder → WiX v5 MSI，**每個模型一個 MSI**（`q8_0`、`f16`），同一個 UpgradeCode，所以裝其中一個會取代另一個。
-- 推 tag `win-vX.Y.Z` 就會建兩個 MSI、測試、發佈到同名的 prerelease（先 q8_0、再 f16），附上該 commit 的原始碼 zip 與 `SHA256SUMS.txt`。手動觸發（`workflow_dispatch`）只建置與測試，不發佈。
+- `.github/workflows/windows-msi.yml` 在 GitHub Actions（`windows-2022`）上建置：whisper.cpp v1.9.6（Vulkan）→ PyInstaller one-folder → WiX v5 MSI，**兩個 MSI**（rc.5 起，見 `docs/models.md`）：完整版 `q8_0`（內含 q8_0 模型）與純程式版 `app`（不含 ggml 模型，模型在程式裡下載），同一個 UpgradeCode，所以裝其中一個會取代另一個（兩個方向都行，下載的模型不受影響）。f16 的 MSI 已取消，f16 在程式裡下載。
+- 推 tag `win-vX.Y.Z` 就會建兩個 MSI、測試、發佈到同名的 prerelease，附上該 commit 的原始碼 zip 與涵蓋**所有**資產的 `SHA256SUMS.txt`（最後上傳）。手動觸發（`workflow_dispatch`）只建置與測試，不發佈。
 - CI 的 runner 沒有 GPU，所以 CI 只能證明：bundle 完整、whisper-server 在 CPU 上轉寫得出 jfk.wav、凍結後的 app 讀得到設定並完成後處理（含 OpenCC）、app 被強制結束時 whisper-server 會一起結束、MSI 能以一般使用者身分安裝／升級／移除。**Vulkan 在真的 AMD 顯示卡上的正確性與速度沒有驗證過。**
 
 ## 安裝後的配置
@@ -16,8 +16,8 @@
 | `…\_internal\` | Python、PySide6（Qt 6）、pydantic／pydantic-core（設定的 schema，`src/config_models.py`）、assets、`default-config.yaml`、OpenCC 字典 |
 | `…\_internal\PySide6\plugins\` | 只留 `platforms`（`qwindows.dll`）、`styles`、`imageformats`、`iconengines`、`tls` 等 Widgets 用得到的；`whisperwriter.spec` 刪掉 `opengl32sw.dll`（約 20 MB）、Qt Quick／Qml／Pdf 與 `platforminputcontexts`。Windows 的中文輸入法（IME）由 `qwindows.dll` 本身處理，不需要任何 input-context plugin |
 | `…\whisper.cpp\` | `whisper-server.exe`、`whisper.dll`、`ggml*.dll`（每種 CPU 指令集一個 `ggml-cpu-*.dll`、`ggml-vulkan.dll`）、MSVC runtime DLL |
-| `…\models\ggml-breeze-turbo-r32.bin` | 模型；檔名不帶 q8_0／f16，換版本時設定檔不用改 |
-| `…\models\ggml-silero-v6.2.0.bin`、`variant.txt` | VAD 模型；`variant.txt` 寫 `q8_0` 或 `f16` |
+| `…\models\ggml-breeze-turbo-r32.bin` | 完整版內建的模型；檔名不帶 q8_0／f16，換版本時設定檔不用改。**純程式版沒有這個檔案**；程式內下載的模型在 `%LOCALAPPDATA%\WhisperWriter\models`（安裝資料夾之外，升級與解除安裝都不動它），解析順序見 `docs/models.md` |
+| `…\models\ggml-silero-v6.2.0.bin`、`variant.txt` | VAD 模型（兩種 MSI 都有）；`variant.txt` 寫 `q8_0`、`f16`（舊版）或 `app` |
 | `%APPDATA%\WhisperWriter\config.yaml` | 使用者設定；第一次啟動時從 `default-config.yaml` 複製，之後不再覆蓋 |
 | `%APPDATA%\WhisperWriter\whisperwriter.log` | stdout／stderr（視窗程式沒有主控台），含轉寫文字 |
 | `%APPDATA%\WhisperWriter\logs\whisper-server.log`（＋`.1`、`.2`） | 0.1.2 起：whisper-server 的輸出與 backend 事件（裝置、flash attention、重啟、每次聽寫的字數），**不含轉寫文字**；約 2 MB 換檔。系統匣「開啟記錄資料夾」開這裡。見 `docs/whispercpp-backend.md`「記錄檔」 |
@@ -83,10 +83,10 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 
 - **token**：fine-grained PAT，只有這個 repo、只有 Contents: read。存在 repo secret `WW_UPDATE_TOKEN`；workflow 的 Freeze 步驟把它寫到 `$RUNNER_TEMP` 底下的 `update-token`，PyInstaller 複製進 `_internal\` 後立刻刪掉，不 echo（GitHub 也會遮蔽）。**拿到 MSI 的人都可以取出這個 token**——這是已接受的代價，所以它只能是唯讀、只限這個 repo，並設到期日。沒有 secret 時（fork、本機建置）bundle 裡沒有這個檔案，app 記錄 `updater: disabled (update token absent)`，系統匣「檢查更新」變灰。
 - **版本**：bundle 沒有其他地方記版本，所以 `ci.py build-info` 由 tag（或 dispatch 的 `version`，預設 `0.0.<run>`）產生 `_internal\build-info.json`。**模型版本**讀安裝目錄的 `models\variant.txt`（`ci.py stage` 寫的）。
-- **檢查**：程式啟動、系統匣圖示出現且模型載入完成後 15 秒，之後每 24 小時；設定 `updates.auto_check: false` 關掉自動檢查，系統匣「**檢查更新**」隨時可以手動檢查。`GET /repos/iblislin/whisper-nib/releases?per_page=20`，只看 `win-vX.Y.Z`（略過 `models-r32`、草稿），取高於目前版本、**同時有已安裝模型版本的 MSI 與 `SHA256SUMS.txt`** 的最高版本（workflow 最後才上傳 `SHA256SUMS.txt`，所以發佈到一半的 release 不會被選中）。
+- **檢查**：程式啟動、系統匣圖示出現且模型載入完成後 15 秒，之後每 24 小時；設定 `updates.auto_check: false` 關掉自動檢查，系統匣「**檢查更新**」隨時可以手動檢查。`GET /repos/iblislin/whisper-nib/releases?per_page=20`，只看 `win-vX.Y.Z`（略過 `models-r32`、草稿），取高於目前版本、**同時有純程式版（`-app.msi`，rc.5 起更新一律下載這一個）的 MSI 與 `SHA256SUMS.txt`** 的最高版本（workflow 最後才上傳 `SHA256SUMS.txt`，所以發佈到一半的 release 不會被選中）。
 - **更新頻道（`updates.channel: stable | beta`，預設 `stable`）**：`stable` 只看 `^win-v(\d+)\.(\d+)\.(\d+)$` 的 tag（這條 regex 不能改：已發佈的 0.1.3／0.1.4 就是靠它忽略 `-rc` tag）；`beta` 另外接受 `^win-v(\d+)\.(\d+)\.(\d+)-rc\.(\d+)$`。版本依 semver 優先順序比較：0.1.4 < 0.2.0-rc.0 < 0.2.0-rc.1 < 0.2.0-rc.2 < 0.2.0。已安裝的版本本身可以是 rc（`build-info.json` 的 `0.2.0-rc.1`）；裝了 rc 的 stable 頻道只會被提供對應的正式版（0.2.0）或更新的，不會被提供較舊的版本。設定視窗 Updates 分頁改頻道，儲存後程式重新啟動才生效。
 - **通知**：有新版本時跳一次「有新版本 X.Y.Z 可以更新」，系統匣選單多出「**更新到 X.Y.Z…**」。**按下並確認之前不會下載任何東西。**
-- **更新**：確認視窗（大小、release 頁面連結）→ 檢查磁碟空間（約 MSI 大小 ×2 ＋ 256 MB）→ `GET /releases/assets/{id}`、`Accept: application/octet-stream` 下載 `SHA256SUMS.txt` 與 MSI（進度視窗，可取消；取消或失敗會刪掉 `.part`）→ 核對 SHA-256 → 存到 `%LOCALAPPDATA%\WhisperWriter\updates\`（舊的 MSI 刪掉）→ 啟動 helper → app 正常結束（`cleanup()` 會停掉 whisper-server）。
+- **更新**：確認視窗（大小、release 頁面連結）→ 檢查磁碟空間（約 MSI 大小 ×2 ＋ 256 MB）→ `GET /releases/assets/{id}`、`Accept: application/octet-stream` 下載 `SHA256SUMS.txt` 與 MSI（進度視窗，可取消；取消或失敗會刪掉 `.part`）→ 核對 SHA-256 → 存到 `%LOCALAPPDATA%\WhisperWriter\updates\`（舊的 MSI 刪掉）→ 如果正在用的是完整版內建的模型，先把它複製到模型資料夾（`models.preserve_bundled_model`，複製失敗就中止更新）→ 啟動 helper → app 正常結束（`cleanup()` 會停掉 whisper-server）。
 - **轉址不帶 token**：GitHub 對 asset 回 302，轉到另一個主機上的簽章網址。實測（2026-12-03，Python 3.12 的 urllib，`tests/test_updater.py` 的 `test_plain_urllib_would_have_leaked_it`）：用 `Request(headers=...)` 加的 `Authorization` **會**被 urllib 帶到另一個主機。所以 `updater.open_url()` 自己處理轉址，`redirect_headers()` 只在目標仍是 `https://api.github.com` 時保留 `Authorization`。
 - **helper 用 PowerShell**，不用第二個 `WhisperWriter.exe`：msiexec 會取代安裝目錄裡的每個檔案，包括正在執行的 exe 與 `_internal` 的 DLL。helper 以 `-EncodedCommand` 啟動（不經過任何一層引號），等 app 的 PID 結束（最多 120 秒；沒結束就不安裝也不重開）→ `msiexec /i "<msi>" /passive /norestart /l*v "<logs>\msiexec-update.log"`（per-user，不跳 UAC）→ 把結束碼寫進 `updates\last-update.json` → 重新開啟 `WhisperWriter.exe`。下次啟動時 app 讀這個檔案，跳「已更新到 X.Y.Z」或「更新失敗（msiexec 結束碼 N），仍使用目前的版本」；成功時刪掉已安裝的 MSI。msiexec 失敗時 Windows Installer 會回復，舊版維持原樣。
 - **記錄**：每一步都 `print`（進 `whisperwriter.log`），helper 寫 `logs\updater.log`；token 不會出現在任何記錄、例外訊息或 `repr` 中（`test_token_never_logged` 用一個哨兵 token 跑過成功、401、連不上、未預期的例外各條路徑後檢查輸出）。
@@ -106,12 +106,12 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 | Vulkan SDK | `jakoch/install-vulkan-sdk-action` v1.8.1（釘 commit），SDK 1.4.341.1 |
 | Python | 3.12.10；`pip install --require-hashes -r packaging/windows/requirements.txt`（由 `requirements.in` 用 `uv pip compile --python-platform x86_64-pc-windows-msvc` 產生） |
 | PyInstaller | 6.22.3，`packaging/windows/whisperwriter.spec`，one-folder、無主控台 |
-| 模型 | `gh release download models-r32`，對 `SHA256SUMS.txt` 核對 |
-| 組裝 | `packaging/windows/ci.py stage`：app ＋ `whisper.cpp\` ＋ `models\` ＋ `licenses\` |
+| 模型 | `ci.py fetch-models`：`gh release download`，release 名稱與檔名取自 `src/models.py`（CI 與程式共用的常數），對 `SHA256SUMS.txt` 核對 |
+| 組裝 | `packaging/windows/ci.py stage`：app ＋ `whisper.cpp\` ＋ `models\` ＋ `licenses\`；`--variant app` 不放 ggml 模型 |
 | 煙霧測試 | `ci.py smoke-server`（`-ng`，jfk.wav 須含 "country"）、`smoke-selftest`（`WhisperWriter.exe --selftest`，含版本與 `update_token`）、`update-check`（更新程式的 dry run，見「應用程式內更新」）、`smoke-kill`；選用：`vulkan_swrast` 裝 Mesa lavapipe 後不加 `-ng` 再跑一次（實測只驗證到「有 Vulkan loader、沒有可用裝置時退回 CPU」，見「已知限制」） |
 | MSI | WiX 5.0.2（dotnet tool，MS-RL 授權，不需要 v6+ 的 EULA），`packaging/windows/WhisperWriter.wxs`；`check-size` 確認 < 2 GiB |
-| 安裝測試 | `ci.py install-test`：`msiexec /qn` 安裝、只有一個產品、`variant.txt` 正確、開始功能表捷徑存在、從安裝目錄跑 selftest；f16 是裝在 q8_0 之上，驗證「取代」；最後 `uninstall-test` |
-| 發佈 | 只在 tag：建 prerelease、上傳 q8_0 → f16 → 原始碼 zip（`git archive`）→ `SHA256SUMS.txt`，release notes 來自 `packaging/windows/release-notes.md` |
+| 安裝測試 | `ci.py install-test`：`msiexec /qn` 安裝、只有一個產品、`variant.txt` 正確、開始功能表捷徑存在、從安裝目錄跑 selftest；純程式版裝在完整版之上驗證「取代」，並跑 `--selftest` 的無模型案例（`check_no_model_report`）；`models-dir-test` 驗證放進模型資料夾的模型找得到、轉寫得出來；再把完整版裝回純程式版之上（另一個方向）；每次安裝前後模型資料夾裡的標記檔都必須還在；最後 `uninstall-test` |
+| 發佈 | 只在 tag：建 prerelease、上傳兩個 MSI → 原始碼 zip（`git archive`）→ `SHA256SUMS.txt`（涵蓋全部，最後上傳），release notes 來自 `packaging/windows/release-notes.md` |
 
 ### `--selftest`
 
@@ -120,8 +120,8 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 ### MSI 的設計
 
 - `Scope="perUser"`，裝到 `%LOCALAPPDATA%\Programs\WhisperWriter-zhTW`，不跳 UAC。
-- UpgradeCode `ac4a2375-0075-4f29-9fc8-4fe2bb8cbf66` **永遠不要改**：所有版本與兩種模型共用，`AllowSameVersionUpgrades="yes"` 讓同版本的 q8_0／f16 互相取代。
-- 產品名稱與檔名帶模型名：`WhisperWriter zh-TW (q8_0)`、`WhisperWriter-zhTW-0.1.0-f16.msi`。
+- UpgradeCode `ac4a2375-0075-4f29-9fc8-4fe2bb8cbf66` **永遠不要改**：所有版本與兩種模型共用，`AllowSameVersionUpgrades="yes"` 讓同版本的 `app`／`q8_0`（以及舊的 f16）互相取代；下載的模型在安裝資料夾之外、不是任何 component，所以不受影響。
+- 產品名稱與檔名帶 variant：`WhisperWriter zh-TW (q8_0)`、`WhisperWriter zh-TW (app)`、`WhisperWriter-zhTW-0.2.0-app.msi`。
 - Cabinet 內嵌、`mszip`；`MaximumUncompressedMediaSize=512`（MB），模型會自己一個 cabinet。f16 模型 1,624,555,275 bytes，在 CAB 單檔與單一 cabinet 的 2 GB 上限之內，整個 MSI 也在 GitHub release asset 的 2 GiB 之內（CI 會檢查）。
 - 解除安裝不動 `%APPDATA%\WhisperWriter`，也不動 `DisabledHotkeys`。
 
@@ -129,11 +129,11 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 
 1. 確認 `main` 上的單元測試全過：`QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p 'test_*.py'`。
 2. 有改 Python 依賴時：改 `packaging/windows/requirements.in`，重跑檔頭的 `uv pip compile` 指令。
-3. 想先試建：Actions → windows-msi → Run workflow（可勾 `build_f16`）。
+3. 想先試建：Actions → windows-msi → Run workflow。
 4. 確認 repo secret `WW_UPDATE_TOKEN` 存在且沒過期（`gh secret list -R iblislin/whisper-nib`）；沒有的話這版的 MSI 不會有自動更新。
 5. 發佈：`git tag -a win-v0.2.0 -m 'WhisperWriter zh-TW 0.2.0 (Windows)' && git push github win-v0.2.0`。版本號取自 tag，必須是 `x.y.z`，或 `x.y.z-rc.N`（測試版：只有 `beta` 頻道的使用者會收到；一樣是 prerelease）。**rc 的 MSI `ProductVersion` 只能是數字，所以 `0.2.0-rc.1` 的 MSI 內部版本是 `0.2.0`**（CI 的 `MSI_VERSION`）；完整字串仍在 `build-info.json`、資產檔名（`WhisperWriter-zhTW-0.2.0-rc.1-q8_0.msi`）與 release 標題。`AllowSameVersionUpgrades="yes"` 讓 rc.1 → rc.2 → 正式版 0.2.0 都是同版本升級，直接就地取代。手動觸發的 `version` 也可填 `0.2.0-rc.1`。
-6. 檢查 release 的資產與 notes。需要改 notes 時改 `packaging/windows/release-notes.md`（`@VERSION@`、`@COMMIT@`、`@SIZE_q8_0@`、`@SIZE_f16@` 會被填入）。
-7. 換 whisper.cpp 版本：改 workflow 的 `WHISPER_CPP_TAG`／`WHISPER_CPP_SHA`，並在 `build-whispercpp.ps1` 任意改一行註解（快取 key 含腳本 hash 與 tag，tag 變了其實就會重建）。換模型：建新的 `models-*` release，改 `MODELS_TAG` 與 `ci.py` 的檔名。
+6. 檢查 release 的資產與 notes。需要改 notes 時改 `packaging/windows/release-notes.md`（`@VERSION@`、`@COMMIT@`、`@SIZE_q8_0@`、`@SIZE_app@` 會被填入）。
+7. 換 whisper.cpp 版本：改 workflow 的 `WHISPER_CPP_TAG`／`WHISPER_CPP_SHA`，並在 `build-whispercpp.ps1` 任意改一行註解（快取 key 含腳本 hash 與 tag，tag 變了其實就會重建）。換模型：建新的 `models-*` release，改 `src/models.py` 的 `MODELS_TAG` 與 `MODEL_ASSETS`（CI 與程式都讀它）。
 
 ## 已知限制
 

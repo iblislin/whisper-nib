@@ -18,13 +18,13 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 import resources
 from i18n import QT_TRANSLATE_NOOP, translate
 from key_capture import chord_labels
 from semantic_qt import Message, Table
-from semantic_qt.stylesheet import ROLE
+from semantic_qt.stylesheet import PRIMARY_VARIANT, ROLE
 from ui import theme
 
 # The refresh interval: decided with the user (rc.5 item 21), not a Fomantic animation.
@@ -45,6 +45,9 @@ HEADER_ITEM = QT_TRANSLATE_NOOP('status_page', 'Item')
 HEADER_CONTENT = QT_TRANSLATE_NOOP('status_page', 'Content')
 GPU_NOT_USED = QT_TRANSLATE_NOOP('status_page', 'GPU not used')
 RELOADING = QT_TRANSLATE_NOOP('status_page', 'Reloading the engine…')
+# rc.5 item 22: the app-only install has no model until one is downloaded
+NO_MODEL = QT_TRANSLATE_NOOP('status_page', 'No model downloaded yet')
+DOWNLOAD_MODEL = QT_TRANSLATE_NOOP('status_page', 'Download model')
 # Why a figure cannot be had: resources.py's reason codes.
 REASONS = {
     'psutil_missing': QT_TRANSLATE_NOOP('status_page', 'the psutil package is not installed'),
@@ -203,16 +206,24 @@ class ResourceSampler(QObject):
 
 
 class StatusPage(QWidget):
+    # the 「下載模型」 button: main.py opens the model list (update_ui.ModelController)
+    downloadModelRequested = Signal()
+
     def __init__(self, parent=None):
         super().__init__(parent)
         base = _base(self)
         self._facts = lambda: {}
         self._sampler = None
+        self._model_missing = None      # what the download button is currently styled for
         layout = QVBoxLayout(self)
         layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
         self.reloading_message = Message(None, tr(RELOADING), variant='info')
         self.reloading_message.hide()
         layout.addWidget(self.reloading_message)
+        # No model is a normal state (rc.5 item 22): say so, and offer the way out
+        self.no_model_message = Message(None, tr(NO_MODEL), variant='warning')
+        self.no_model_message.hide()
+        layout.addWidget(self.no_model_message)
 
         self.table = Table([tr(HEADER_ITEM), tr(HEADER_CONTENT)], stretch=(2, 5))
         self.dot = StatusDot()
@@ -232,6 +243,13 @@ class StatusPage(QWidget):
         self.table.set_rows([(tr(labels[key]), listening if key == 'listening' else DASH)
                              for key in self._order])
         layout.addWidget(self.table)
+        buttons = QHBoxLayout()
+        self.download_button = QPushButton(tr(DOWNLOAD_MODEL))
+        self.download_button.setObjectName('status_download_model_button')
+        self.download_button.clicked.connect(self.downloadModelRequested)
+        buttons.addWidget(self.download_button)
+        buttons.addStretch(1)
+        layout.addLayout(buttons)
         layout.addStretch(1)
 
         self.timer = QTimer(self)
@@ -261,7 +279,14 @@ class StatusPage(QWidget):
         facts = self._facts() or {}
         self.set_listening_keys(facts.get('activation_key'))
         self._set('mode', facts.get('mode') or DASH)
-        self._set('model', facts.get('model') or DASH)
+        missing = bool(facts.get('model_missing'))
+        self._set('model', tr(NO_MODEL) if missing else facts.get('model') or DASH)
+        self.no_model_message.setVisible(missing)
+        # the main action while there is no model; a plain button once there is one (another
+        # model can still be fetched)
+        if missing != self._model_missing:
+            self._model_missing = missing
+            theme.mark(self.download_button, PRIMARY_VARIANT if missing else '')
         self._set('device', facts.get('device') or DASH)
         seconds = facts.get('last_transcription_s')
         self._set('last', DASH if seconds is None else translate('status_page', '{seconds:.1f} s').format(seconds=seconds))

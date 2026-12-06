@@ -9,6 +9,7 @@ Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tes
 """
 import os
 import sys
+import tempfile
 import threading
 import unittest
 from unittest import mock
@@ -80,9 +81,20 @@ class Facts(unittest.TestCase):
     def test_a_model_path_in_the_configuration_is_shown_by_file_name(self):
         self.set('model_options.use_api', False)
         self.set('model_options.local.backend', 'whispercpp')
-        self.set('model_options.whispercpp.model_path', '/models/ggml-small.bin')
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = os.path.join(tmp.name, 'ggml-small.bin')
+        with open(path, 'wb') as f:
+            f.write(b'model')
+        self.set('model_options.whispercpp.model_path', path)
         self.host.local_model = None
         self.assertEqual(self.host.status_facts()['model'], 'ggml-small.bin')
+        os.remove(path)     # rc.5 item 22: a configured model that is gone is no model
+        with mock.patch('models.downloaded_models', return_value=[]), \
+                mock.patch('models.bundled_model_path', return_value=os.path.join(tmp.name, 'x')):
+            facts = self.host.status_facts()
+        self.assertIsNone(facts['model'])
+        self.assertTrue(facts['model_missing'])
 
     def test_ctranslate2_shows_its_model_name_and_the_configured_device(self):
         self.set('model_options.use_api', False)

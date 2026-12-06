@@ -542,6 +542,52 @@ class Availability(unittest.TestCase):
         upd, reason = updater.from_environment(log=lambda m: None, frozen=False)
         self.assertEqual((upd, reason), (None, 'not a frozen build'))
 
+    # rc.5 item 22: the app-only MSI is the one an update fetches
+
+    def test_the_updater_always_fetches_the_app_only_msi(self):
+        upd, _reason, _logged, _state = self.from_env(SENTINEL)     # an f16 install
+        self.assertEqual((upd.variant, upd.fetch_variant), ('f16', 'app'))
+        self.assertEqual(updater.APP_VARIANT, 'app')
+        rels = [full_release('0.2.0', 10, variants=('q8_0', 'f16', 'app')),
+                full_release('0.1.9', 40, variants=('q8_0', 'f16'))]
+        upd.list_releases = lambda: rels
+        update, _tags = upd.check()
+        self.assertEqual(update.msi['name'], 'WhisperWriter-zhTW-0.2.0-app.msi')
+
+    def test_a_release_without_the_app_only_msi_is_not_offered(self):
+        upd, *_ = self.from_env(SENTINEL)
+        upd.list_releases = lambda: [full_release('0.2.0', 10, variants=('q8_0', 'f16'))]
+        self.assertIsNone(upd.check()[0])
+
+    def test_an_app_only_install_is_a_known_variant(self):
+        self.assertEqual(updater.availability(True, 't', {'version': '0.2.0'}, 'app'), (True, 'enabled'))
+
+    def test_an_explicit_fetch_variant_overrides_nothing_by_default(self):
+        self.assertEqual(updater.Updater('t', '0.1.3', 'q8_0').fetch_variant, 'q8_0')
+
+    def test_the_model_client_needs_only_the_token(self):
+        install, internal = self.make_bundle(SENTINEL)
+        os.remove(os.path.join(internal, 'build-info.json'))
+        os.remove(os.path.join(install, 'models', 'variant.txt'))
+        logged = []
+        with mock.patch('app_paths.bundle_dir', return_value=internal), \
+                mock.patch('app_paths.install_dir', return_value=install):
+            client, reason = updater.client_from_environment(log=logged.append, frozen=True)
+        self.assertIsNotNone(client)
+        self.assertEqual(reason, 'enabled')
+        self.assertNotIn(SENTINEL, '\n'.join(logged) + repr(client))
+
+    def test_the_model_client_without_a_token_says_why(self):
+        install, internal = self.make_bundle(None)
+        logged = []
+        with mock.patch('app_paths.bundle_dir', return_value=internal), \
+                mock.patch('app_paths.install_dir', return_value=install):
+            self.assertEqual(updater.client_from_environment(log=logged.append, frozen=True),
+                             (None, 'update token absent'))
+        self.assertEqual(logged, ['models: cannot download (update token absent)'])
+        self.assertEqual(updater.client_from_environment(log=lambda m: None, frozen=False),
+                         (None, 'update token absent'), 'a source run has no token')
+
     def test_updates_dir(self):
         self.assertEqual(updater.updates_dir({'LOCALAPPDATA': r'C:\Users\u\AppData\Local'}),
                          os.path.join(r'C:\Users\u\AppData\Local', 'WhisperWriter', 'updates'))

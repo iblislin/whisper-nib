@@ -420,7 +420,14 @@ class TranscriptionWiring(unittest.TestCase):
         cm.config['misc']['print_to_terminal'] = False
         mo = cm.config['model_options']
         mo['local']['backend'] = backend
-        mo['whispercpp'].update(server_path='/opt/whisper-server', model_path='/m/q8.bin')
+        # rc.5 item 22: the model must exist (a configured path that is missing falls through
+        # to the models directory, and with none there is no engine)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        model = os.path.join(tmp.name, 'q8.bin')
+        with open(model, 'wb') as f:
+            f.write(b'model')
+        mo['whispercpp'].update(server_path='/opt/whisper-server', model_path=model)
         mo['common'].update(language='zh', hotwords='Kafka')
         return mock.patch.object(ConfigManager, '_instance', cm)
 
