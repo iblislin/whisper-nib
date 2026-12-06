@@ -73,7 +73,7 @@ at module level and be the object actually used at call time):
 | `app_paths`, `i18n`, `load_times`, `models` | modules | see per function |
 | `single_instance` | module (0.2.1) | `claim`, `release`, the `show` request and its answer; tests patch `single_instance.claim` / `.release` on that module |
 | `Modal` | `semantic_qt.Modal` | the not-responding report (§18) |
-| `report_not_responding` | module function | §18 |
+| `report_not_responding`, `report_cannot_wake` | module functions | §18 |
 | `translate`, `QT_TRANSLATE_NOOP` | `i18n` functions | texts |
 
 Lookups that happen **inside functions, at call time, through the owning module** (so a test can
@@ -341,7 +341,11 @@ Order (pinned by a recorded-order test):
   socket is reachable by this user only — any process that can connect can open a window on the
   screen); connect `newConnection` to `on_ipc_connection`; `listen(name)`. A failed listen is
   not an error: print one line naming the socket and `ipc_server.errorString()`; the program
-  continues without the socket.
+  continues without the socket. After a failed listen or a directory that could not be made
+  (once, whichever happened), `_release_unreachable_lock()` calls `single_instance.release()`
+  and prints that the guard is off for this run (round 5): a primary nobody can reach must not
+  make every later launch report it as not responding. A `None` name keeps the lock instead,
+  because a second launch then reports `CANNOT_WAKE` (§18).
   Changed in 0.2.1: rc.8 pinned as a **[QUIRK]** that there was no single-instance check, so a
   second program instance removed the first one's socket name and listened itself, leaving the
   first with a dead socket. Now only the holder of the single-instance lock reaches this point.
@@ -697,6 +701,12 @@ nothing (pinned by `tests/test_tls.py`).
     `ConfigManager.initialize()`, which may rewrite the configuration the other process
     owns. Then `sys.exit(single_instance.EXIT_NOT_RESPONDING)` (3). The other process is
     never killed.
+  - `CANNOT_WAKE` (round 5): a process holds the lock, and this user has no local socket to
+    wake it with (`ipc_name()` is None). `report_cannot_wake()` shows `CANNOT_WAKE_TITLE` =
+    "WhisperWriter is already running (its window cannot be brought up)", zh-TW
+    「WhisperWriter 已在執行（無法喚醒視窗）」, and `CANNOT_WAKE_MESSAGE` (open it from its tray
+    icon), through the same `report_not_responding(title, message)`. Then exit 3. It never
+    starts a second instance.
   - `PRIMARY`: go on.
 
 **(1)** `frozen_paths = app_paths.prepare_frozen_environment()`. On the frozen Windows build

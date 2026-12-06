@@ -249,10 +249,28 @@ Qt docs (https://doc.qt.io/qt-6/qlocalserver.html):
 - `start_ipc_server` creates the directory (mode 0700) before listening. If that fails (a
   read-only home), it prints a line and the program carries on without the socket, exactly as
   after a failed listen (round 3, review B2).
-- **A home on a filesystem without Unix sockets** (some FUSE and sshfs mounts; review m7):
-  listen fails and is reported. The primary runs without the socket, so a later launch takes
-  the waiting path and reports "not responding", although only one primary exists. This is
-  documented, not handled.
+- **A primary that cannot listen lets go of the lock** (round 5, code review). This covers
+  both a socket directory it cannot make and a failed `listen()`.
+  - Without this, every later launch would wait 20 s and report a healthy app as "not
+    responding".
+  - With it, the guard degrades to off for that run: a second launch becomes a second
+    primary. That is the same trade as fail-open (§5.3), and it is printed.
+  - A home on a filesystem without Unix sockets (some FUSE and sshfs mounts; review m7) now
+    falls under this rule instead of producing the false "not responding".
+- **No socket path at all** (`ipc_name()` is None: the path is too long and `/run/user/<uid>`
+  is not usable) is different, and **keeps** the lock. Every launch of this user on this host
+  derives the same None, so a second launch can tell the situation apart without waiting.
+  `claim()` returns `CANNOT_WAKE` at once, and the launch shows 「WhisperWriter 已在執行（無法喚醒
+  視窗）」 ("open it from its tray icon"), then exits 3. It never becomes a second instance and
+  never raises.
+  - Before round 5, the waiting launch built a `Waker` on `None`. The review expected a
+    traceback. Measured with PySide6 6.12.1: `connectToServer(None)` is accepted as an empty
+    name and never connects, so the real symptom was a false "not responding" after 20 s.
+  - Both tests for this fail if the check is removed.
+- **Memoized per process** (round 5): `default_posix_paths()` and the Windows user are derived
+  once per process, so a fallback warning prints once and the lock and the socket can never
+  come from two different derivations within one run. The test seams bypass the memo, and
+  `reset_cache()` clears it for tests.
 - `os.open(path, O_RDWR | O_CREAT, 0o600)`, then `fcntl.flock(fd, LOCK_EX | LOCK_NB)`.
   `BlockingIOError` means *held by another process*. The fd is closed and the caller is told
   "busy".
@@ -294,8 +312,11 @@ Examples: the data directory is not writable, `CreateMutexW` fails with some oth
 building the lock path raises. In that case the app **starts anyway** (fail-open) and prints
 one line saying the single-instance guard is off. Since round 3 (review B2) this covers **any**
 exception in `claim()`, including building the lock (`make_lock`) and not only `OSError` from
-taking it. Round 2 had `make_lock()` outside the guard, where `pwd`'s `KeyError` stopped startup. A guard that prevents WhisperWriter from starting at all is worse than the bug it
-fixes.
+taking it. Round 2 had `make_lock()` outside the guard, where `pwd`'s `KeyError` stopped startup.
+Since round 5 (code review) it also covers the waking: building the `Waker` (which may create
+the Qt application object) and every `step()`. The lock is then held by another process, so
+failing open there can mean a second instance, and the log line says so. A guard that
+prevents WhisperWriter from starting at all is worse than the bug it fixes.
 
 ## 6. The flow
 
