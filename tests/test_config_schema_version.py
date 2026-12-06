@@ -36,6 +36,12 @@ SOURCES = {
 }
 
 
+# Settings added after tests/fixtures/config_effective_before_rc7.json was generated: each has to
+# load as its default from these files (none of them stores it), then it is taken out to compare
+# the rest with the golden file.
+ADDED_AFTER_THE_GOLDEN_FILE = {'misc.status_position': 'top'}       # rc.8 item 4
+
+
 def asking_step(config, ask):
     config['speed_mode'] = ask(Question(
         id='v5.speed', title='Speed', explanation='Where does the old speed go?',
@@ -115,6 +121,9 @@ class NoEffectiveValueChanges(Case):
                 self.assertTrue(os.path.getsize(source) > 0)
                 cm = self.load(self.copy_of(source))
                 now = json.loads(json.dumps(cm.config, sort_keys=True))
+                for path in ADDED_AFTER_THE_GOLDEN_FILE:     # settings newer than the golden file
+                    section, key = path.split('.')
+                    self.assertEqual(now[section].pop(key), ADDED_AFTER_THE_GOLDEN_FILE[path], path)
                 self.assertEqual(now, self.golden[name]['config'])
                 self.assertEqual([list(p) for p in cm.problems], self.golden[name]['problems'])
 
