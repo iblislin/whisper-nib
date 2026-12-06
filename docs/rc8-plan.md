@@ -131,7 +131,7 @@ the user.
   `LOGO_SHADOW` in `src/icons.py` AND `FLOOR` / `SHADOW` in `assets/logo/make_logo.py` together
   (tests/test_logo_banner.py compares the two pixel by pixel), regenerate the .ico (24 px and
   up) and ww-logo.png; screenshots at 1.0 / 1.25 / 1.5 / 2.0. Sheets kept at
-  <job scratch>/logo-variants-{,2,3}.png (job scratch).
+  ~/data/whisperwriter-logo-2c/logo-variants-{,2,3}.png.
 - About page facts as a `ui table` (user, 2026-12-06): `AboutPage` lays out version, channel
   and the other facts as a `QGridLayout` of labels, while `.claude/rules/ui-design.md` already
   requires a Fomantic `compact celled striped selectable` table for tabular data and names
