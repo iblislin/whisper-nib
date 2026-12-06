@@ -32,4 +32,22 @@ user's rc.5 test feedback; the final 0.2.0 is tagged only by the user.
    centred at the top of both pages, 96 px logical (an em-based token, rendered from
    `assets/logo/logo.svg` with the same engraving as the .ico at that size and per device
    pixel ratio, never a scaled bitmap); the page content follows below it.
-5. (rc.5 test feedback goes here.)
+5. **Token counters for 初始提示詞 and 自訂詞彙（hotwords）** (decided 2026-12-06, moved up from
+   0.2.1). Acceptance criteria:
+   - Under each of the two fields: 「已用 N / 223 token，剩 M」 (English "N / 223 tokens used,
+     M left"), updated live as the user edits, counted with the SAME tokenizer the active
+     backend uses (the Whisper tokenizer of the configured model; read how
+     `whisper-vocab.py` in the reading-dictated-zh-input skill and `src/transcription.py`
+     count, and reuse one counting function for app and tool).
+   - The 223 cap is `max_length // 2 - 1` with `max_length = 448`; a test pins it.
+   - Colour: normal below 80 % of the cap, Fomantic warning (orange) from 80 %, error (red)
+     above the cap, each with the reason in words, never colour alone.
+   - Over the cap the counter says which end is dropped: 初始提示詞 keeps its END, 自訂詞彙
+     keeps its BEGINNING (put important words first).
+   - A combined line: the two together, with the recommendation to stay within about 150
+     tokens because the same 448-token window also holds the text the model writes.
+   - API mode to api.openai.com: the hotwords counter says hotwords are not sent there (the
+     field is not supported); other servers receive them.
+   - Counting never blocks typing (debounced, off the GUI thread if slow); a missing
+     tokenizer shows 「無法計算」 with the reason instead of a wrong number.
+6. (rc.5 test feedback goes here.)
