@@ -18,9 +18,10 @@ HEADER = ('Copyright 2026 Iblis Lin <iblis@apache.org>', 'SPDX-License-Identifie
 
 # Files that exist in upstream (merge-base 370333b) and were modified here: GPL-3.0 only.
 UPSTREAM_DERIVED = (
-    'run.py', 'tests/fixtures/config_schema_rc3.yaml',
-    'src/main.py', 'src/utils.py',
-    # (src/ui/base_window.py and src/ui/main_window.py were removed in rc.4 wave E, unread;
+    'tests/fixtures/config_schema_rc3.yaml',
+    'src/utils.py',
+    # (run.py and src/main.py were rewritten clean-room in rc.8, #2;
+    # src/ui/base_window.py and src/ui/main_window.py were removed in rc.4 wave E, unread;
     # src/ui/window_base.py and src/ui/app_window.py are new, written from a description;
     # src/transcription.py and src/result_thread.py were rewritten clean-room, #2;
     # src/ui/status_window.py was removed in rc.5 item 10;
@@ -93,6 +94,8 @@ class Headers(unittest.TestCase):
                     'src/diagnostics.py', 'packaging/windows/notices.py',
                     # rc.5 item 15: the tray menu, rewritten clean-room out of main.py
                     'src/tray.py',
+                    # rc.8: rewritten clean-room from the behavioural specifications
+                    'run.py', 'src/main.py',
                     # rc.5 item 19: rewritten clean-room from the app and the release notes
                     'README.md', 'README.en.md', 'CHANGELOG.md'):
             with open(os.path.join(REPO, rel), encoding='utf-8') as f:

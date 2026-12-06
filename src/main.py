@@ -1,0 +1,756 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+WhisperWriter's entry point: the Qt application object and the glue between its parts.
+
+Written clean-room in rc.8 from the behavioural specification in docs/rewrite-specs/main.md,
+without reading the file it replaces (see docs/rewrite-ledger-main.md).
+
+`WhisperWriterApp` builds every component (key listener, typing worker, REC label, correction
+popup, transcription engine, tray, updater, model download), wires them to one another and then
+reacts to events: an activation chord starts or stops a recording, a finished recording is typed
+out, the settings window reports applied changes, a client on the local socket asks for the
+correction popup. Run as a script it also offers two headless modes for CI, `--selftest` and
+`--update-check`.
+
+Several methods are borrowed by tests and tools that build a bare object with
+`WhisperWriterApp.__new__`, so each one depends on as few attributes as it can and reaches its
+sibling methods through `self`.
+"""
+import faulthandler
+import os
+import re
+import signal
+import sys
+import threading
+import time
+from collections.abc import Mapping
+
+# A diagnostic for a hung service: `kill -USR1 <pid>` prints every thread's stack to stderr and
+# the process carries on. Windows has no such signal.
+if hasattr(signal, 'SIGUSR1'):
+    faulthandler.register(signal.SIGUSR1, all_threads=True)
+
+# On Windows the system's MSVC runtime has to be loaded before Qt brings its own, older copy,
+# or loading a CTranslate2 model crashes. The MSI ships without the package; that is fine.
+if os.name == 'nt':
+    try:
+        import ctranslate2  # noqa: F401
+    except ImportError:
+        pass
+
+from PySide6.QtCore import QObject, QProcess, QTimer, QUrl, Signal, Slot  # noqa: E402
+from PySide6.QtGui import QDesktopServices, QIcon  # noqa: E402
+from PySide6.QtNetwork import QLocalServer  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+import app_paths  # noqa: E402
+import i18n  # noqa: E402
+import load_times  # noqa: E402
+import models  # noqa: E402
+from audio_player import Chime  # noqa: E402
+from correction_ipc import ipc_name  # noqa: E402
+from correction_paste import paste_correction  # noqa: E402
+from i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
+from input_simulation import InputSimulator  # noqa: E402
+from key_listener import KeyListener  # noqa: E402
+from result_thread import ContinuousRecorder, ResultThread  # noqa: E402
+from transcription import create_local_model  # noqa: E402
+from tray import (CORRECT_LABEL, EXIT_LABEL, OPEN_LOGS_LABEL, SETTINGS_LABEL,  # noqa: E402, F401
+                  TRAY_STATES, Tray, tray_tooltip)
+from typing_worker import OrderedWorker  # noqa: E402
+from ui import theme  # noqa: E402
+from ui.app_window import AppWindow  # noqa: E402
+from ui.correction_panel import CorrectionState  # noqa: E402
+from ui.correction_popup import CorrectionPopup  # noqa: E402
+from ui.rec_indicator import RecIndicator  # noqa: E402
+from ui.status_page import ResourceSampler  # noqa: E402
+from ui.theme import apply_theme  # noqa: E402
+from utils import ConfigManager  # noqa: E402
+
+# A second activation this soon after an accepted one is a bouncing pedal, not a new request.
+ACTIVATION_GRACE_S = 0.5
+# How long a client of the correction socket may stay silent before it is dropped.
+IPC_CLIENT_DEADLINE_MS = 2000
+# The longest unfinished request line tolerated from such a client.
+IPC_MAX_PENDING_BYTES = 64
+
+NO_UPDATER_REASON = 'not a frozen build'
+
+TRAY_HINT_TITLE = 'WhisperWriter'
+
+# English source texts; they are the lookup keys of the translation catalogue (context 'main'),
+# so the wording must not drift, and each is translated where it is shown.
+TRAY_HINT_MESSAGE = QT_TRANSLATE_NOOP(
+    'main', 'WhisperWriter is still running in the tray; choose Exit in the tray menu to quit')
+LAUNCH_HINT_MESSAGE = QT_TRANSLATE_NOOP(
+    'main', 'WhisperWriter is running in the tray: press the recording hotkey to dictate. '
+            'Click the tray icon or choose "Settings" to open the window; choose Exit to quit.')
+ENGINE_RELOADED = QT_TRANSLATE_NOOP('main', 'The transcription engine now follows the new settings.')
+ENGINE_FAILED = QT_TRANSLATE_NOOP('main', 'The transcription engine could not be loaded: {error}')
+ENGINE_RELOADING = QT_TRANSLATE_NOOP(
+    'main', 'The transcription engine is reloading; try again in a moment.')
+CHIME_FAILED = QT_TRANSLATE_NOOP(
+    'main', 'The completion sound cannot be played ({reason}); this is shown once')
+API_DEVICE = QT_TRANSLATE_NOOP('main', 'API (a remote server)')
+LOG_DIR_FAILED = QT_TRANSLATE_NOOP('main', 'Cannot create {path}: {error}')
+LOG_DIR_NOT_OPENED = QT_TRANSLATE_NOOP('main', 'Cannot open {path}')
+HOTKEY_NONE_TITLE = QT_TRANSLATE_NOOP('main', 'The correction popup has no hotkey')
+HOTKEY_NONE_MESSAGE = QT_TRANSLATE_NOOP(
+    'main', 'No hotkey could be registered; open the correction popup from the tray icon menu.')
+HOTKEY_FALLBACK_TITLE = QT_TRANSLATE_NOOP('main', 'Correction popup hotkey: {hotkey}')
+HOTKEY_FALLBACK_MESSAGE = QT_TRANSLATE_NOOP(
+    'main', '{explanation}. See why, or make it available, in Settings → Correction popup.')
+
+
+def tr(text):
+    """`text` in the interface language, looked up in the 'main' context."""
+    return translate('main', text)
+
+
+def keep_running_without_windows(app):
+    """Closing the last window must not end the program; only the tray's Exit does."""
+    app.setQuitOnLastWindowClosed(False)
+
+
+def _model_options():
+    return ConfigManager.get_config_section('model_options')
+
+
+def _recording_mode():
+    return ConfigManager.get_config_value('recording_options', 'recording_mode')
+
+
+def _thread_running(thread):
+    return bool(thread) and thread.isRunning()
+
+
+class WhisperWriterApp(QObject):
+    # A notice raised on an engine thread, delivered to the GUI thread (queued).
+    backendNotice = Signal(str, str)
+    # A callable produced on a worker thread, to be run on the GUI thread.
+    guiJob = Signal(object)
+
+    # Whether the "still in the tray" hint was given; an instance flag shadows this default.
+    _tray_hint_shown = False
+
+    # ----------------------------------------------------------------------------------
+    # construction
+    # ----------------------------------------------------------------------------------
+    def __init__(self, config_seeded=False):
+        super().__init__()
+        self.app = QApplication(sys.argv)
+        # The theme comes before any widget so that every widget is born with its font.
+        apply_theme(self.app)
+        keep_running_without_windows(self.app)
+        # Relative to the working directory, unlike the tray's icons (bundle-relative).
+        self.app.setWindowIcon(QIcon(os.path.join('assets', 'ww-logo.png')))
+
+        ConfigManager.initialize()
+
+        self.chime = Chime(self)
+        self.chime.failed.connect(
+            lambda reason: self.notify(TRAY_HINT_TITLE, tr(CHIME_FAILED).format(reason=reason)))
+
+        language = i18n.apply(ConfigManager.get_config_value('misc', 'ui_language'), self.app)
+        print(f'Interface language: {language}')
+
+        first_run = config_seeded or not ConfigManager.config_file_exists()
+
+        self.settings_window = AppWindow()
+        self.connect_window()
+        self.load_times = load_times.LoadTimes(app_paths.load_times_path())
+        self.initialize_components()
+
+        if first_run:
+            print('No configuration file was found; using the default settings.')
+            self.show_window()
+        else:
+            self._tray_hint_shown = True
+            self.notify(TRAY_HINT_TITLE, tr(LAUNCH_HINT_MESSAGE))
+
+    # ----------------------------------------------------------------------------------
+    # the window
+    # ----------------------------------------------------------------------------------
+    def connect_window(self):
+        window = self.settings_window
+        window.settings_closed.connect(self.on_window_closed)
+        window.settings_applied.connect(self.on_settings_applied)
+        window.restart_requested.connect(self.restart_app)
+        window.correctionPopupRequested.connect(self.open_correction_popup_from_tray)
+
+    def attach_window(self):
+        """Give the window the providers it pulls its live facts and actions from."""
+        window = self.settings_window
+        window.set_runtime_provider(self.runtime_facts)
+        window.set_log_folder_opener(self.open_log_folder)
+        window.set_status_provider(self.status_facts)
+        window.set_resource_sampler(self.resource_sampler)
+        window.downloadModelRequested.connect(self.model_controller.open_dialog)
+        controller = getattr(self, 'update_controller', None)
+        if controller is not None:
+            window.set_update_controller(controller, '')
+        else:
+            window.set_update_controller(None, getattr(self, 'update_reason', None)
+                                         or NO_UPDATER_REASON)
+
+    def show_window(self):
+        self.settings_window.bring_to_front()
+
+    def on_window_closed(self):
+        if self._tray_hint_shown:
+            return
+        self._tray_hint_shown = True
+        self.notify(TRAY_HINT_TITLE, tr(TRAY_HINT_MESSAGE))
+
+    def notify(self, title, message):
+        """Log a notice and, when a tray exists, show it as a balloon (which can be missed)."""
+        print(f'{title}: {message}')
+        tray = getattr(self, 'tray', None)
+        if tray is not None:
+            tray.show_message(title, message)
+
+    # ----------------------------------------------------------------------------------
+    # components
+    # ----------------------------------------------------------------------------------
+    def initialize_components(self):
+        self._backend_reload_pending = False
+        self._backend_reloading = False
+        self.last_transcription_s = None
+        self._transcribing_since = None
+        self._gui_job_connected = False
+
+        self.resource_sampler = ResourceSampler(parent=self)
+        self.input_simulator = InputSimulator()
+        self.typist = OrderedWorker('typing')
+
+        # Building the engine takes seconds, and a chord pressed meanwhile reaches
+        # on_activation, which reads both of these; they must exist before the listener does.
+        self.result_thread = None
+        self._last_activation = float('-inf')
+
+        self.key_listener = KeyListener()
+        self.key_listener.add_callback('on_activate', self.on_activation)
+        self.key_listener.add_callback('on_deactivate', self.on_deactivation)
+        last_paste = self.input_simulator.last_paste
+        last_paste.monitor_ok = self._listener_reports_activity
+        self.key_listener.add_callback('on_activity', last_paste.on_activity)
+        self.attach_key_capture()
+
+        if ConfigManager.get_config_value('model_options', 'use_api'):
+            self.local_model = None
+        else:
+            self.local_model = create_local_model()
+        # An activation needs the engine, so the listener starts only now.
+        self.key_listener.start()
+
+        self.rec_indicator = None
+        self.apply_status_indicator()
+
+        shared = getattr(self.settings_window, 'correction_state', None)
+        self.correction_popup = CorrectionPopup(
+            state=shared if isinstance(shared, CorrectionState) else None)
+        self.correction_popup.paste_requested.connect(self.paste_correction)
+        last_paste.popup_active = self.correction_popup.in_use
+
+        self.start_ipc_server()
+
+        self.setup_updater()
+        self.setup_model_download()
+        self.create_tray_icon()
+        self.attach_backend_notices()
+        if self.update_controller is not None:
+            # The first update check wants the tray and the engine in place.
+            self.update_controller.start()
+
+        if sys.platform == 'win32':
+            # After the tray, so that a fallback hotkey can be announced as a notice.
+            self.setup_correction_hotkey()
+        self.attach_window()
+
+    def _listener_reports_activity(self):
+        backend = getattr(self.key_listener, 'active_backend', None)
+        return bool(getattr(backend, 'reports_activity', False))
+
+    # ----------------------------------------------------------------------------------
+    # settings applied
+    # ----------------------------------------------------------------------------------
+    def on_settings_applied(self, level, paths):
+        changed = set(paths)
+        if 'recording_options.activation_key' in changed:
+            self.key_listener.update_activation_keys()
+            self.settings_window.show_activation_keys()
+        if 'misc.status_indicator' in changed:
+            self.apply_status_indicator()
+        if level == 'reload_backend':
+            self.reload_backend()
+
+    def apply_status_indicator(self):
+        wanted = bool(ConfigManager.get_config_value('misc', 'status_indicator'))
+        current = getattr(self, 'rec_indicator', None)
+        if wanted and current is None:
+            self.rec_indicator = RecIndicator()
+        elif not wanted and current is not None:
+            current.hide()
+            current.deleteLater()
+            self.rec_indicator = None
+
+    # ----------------------------------------------------------------------------------
+    # rebuilding the engine in place
+    # ----------------------------------------------------------------------------------
+    def reload_backend(self):
+        """Rebuild now, or note that it is wanted once the recording or rebuild in the way ends."""
+        if self._backend_reloading or _thread_running(self.result_thread):
+            self._backend_reload_pending = True
+            ConfigManager.console_print(
+                'Engine reload postponed until the current recording or reload has finished.')
+            return
+        self.rebuild_backend()
+
+    def reload_backend_if_pending(self):
+        if getattr(self, '_backend_reload_pending', False):
+            self.reload_backend()
+
+    def _stopwatch(self):
+        return getattr(self, '_clock', None) or time.monotonic
+
+    def rebuild_backend(self):
+        self._backend_reload_pending = False
+        self._backend_reloading = True
+        old = self.local_model
+        # Until the new engine is ready there is none; activations are refused meanwhile.
+        self.local_model = None
+        self._reload_key = load_times.model_key(_model_options())
+        self._reload_started = self._stopwatch()()
+        store = getattr(self, 'load_times', None)
+        last_seconds = store.get(self._reload_key) if store is not None else None
+        self._show_reloading(True, last_seconds)
+        self._run_off_gui(lambda: self._build_engine(old), self._engine_rebuilt)
+
+    def _build_engine(self, old):
+        """Worker thread: release the old engine's resources, then make the new engine."""
+        close = getattr(old, 'close', None)
+        if callable(close):
+            close()
+        if ConfigManager.get_config_value('model_options', 'use_api'):
+            return None
+        return create_local_model()
+
+    def _engine_rebuilt(self, model, error):
+        self._backend_reloading = False
+        self._show_reloading(False)
+        started = getattr(self, '_reload_started', None)
+        store = getattr(self, 'load_times', None)
+        if error is None and model is not None and started is not None and store is not None:
+            store.record(getattr(self, '_reload_key', None), self._stopwatch()() - started)
+        if error is not None:
+            # No retry: the program is left without an engine until the next rebuild.
+            self.notify(TRAY_HINT_TITLE, tr(ENGINE_FAILED).format(error=error))
+        else:
+            self.local_model = model
+            self.attach_backend_notices()
+            self.notify(TRAY_HINT_TITLE, tr(ENGINE_RELOADED))
+        self.reload_backend_if_pending()
+
+    def _show_reloading(self, reloading, last_seconds=None):
+        window = getattr(self, 'settings_window', None)
+        if window is not None:
+            window.set_reloading(reloading, last_seconds)
+
+    def _run_off_gui(self, work, done):
+        """Run `work()` on a worker thread; `done(result, error)` then runs on the GUI thread."""
+        if not getattr(self, '_gui_job_connected', False):
+            # Connected once only: a second connection would run every job twice.
+            self.guiJob.connect(self._run_gui_job)
+            self._gui_job_connected = True
+
+        def runner():
+            result, error = None, None
+            try:
+                result = work()
+            except Exception as exc:
+                error = exc
+            self.guiJob.emit(lambda: done(result, error))
+
+        threading.Thread(target=runner, name='engine-reload', daemon=True).start()
+
+    @Slot(object)
+    def _run_gui_job(self, job):
+        job()
+
+    # ----------------------------------------------------------------------------------
+    # facts for the window
+    # ----------------------------------------------------------------------------------
+    def status_facts(self):
+        import app_info
+        options = _model_options() or {}
+        local = options.get('local') or {}
+        engine = getattr(self, 'local_model', None)
+        backend = local.get('backend')
+        missing = False
+        if options.get('use_api'):
+            model = (options.get('api') or {}).get('model')
+            device = tr(API_DEVICE)
+        else:
+            if backend == 'whispercpp':
+                engine_opts = getattr(engine, 'opts', None)
+                path = engine_opts.get('model_path') if isinstance(engine_opts, Mapping) else None
+                if not path:
+                    path = models.resolve_model(models.configured_model_path(options)).path
+                missing = path is None
+            else:
+                path = local.get('model_path')
+            if path:
+                model = re.split(r'[/\\]', path)[-1]
+            else:
+                model = None if missing else local.get('model')
+            device = getattr(engine, 'device_name', None) or (
+                None if backend == 'whispercpp' else local.get('device'))
+        return {
+            'activation_key': ConfigManager.get_config_value('recording_options', 'activation_key'),
+            'mode': app_info.mode_text({'model_options': options}),
+            'model': model,
+            'model_missing': missing,
+            'device': device,
+            'last_transcription_s': getattr(self, 'last_transcription_s', None),
+            'reloading': bool(getattr(self, '_backend_reloading', False)),
+        }
+
+    def runtime_facts(self):
+        """What the diagnostics page shows about this process (never a secret)."""
+        import app_info
+        import sound_devices
+        backend = getattr(getattr(self, 'key_listener', None), 'active_backend', None)
+        controller = getattr(self, 'hotkey_controller', None)
+        engine = getattr(self, 'local_model', None)
+        devices, default_input = sound_devices.list_input_devices()
+        name = getattr(engine, 'device_name', None)
+        vendor = getattr(engine, 'vendor', None)
+        options = _model_options()
+        return {
+            'key_listener_backend': type(backend).__name__ if backend is not None else None,
+            'activation_keys': ConfigManager.get_config_value('recording_options', 'activation_key'),
+            'correction_hotkey': controller.registered if controller is not None else None,
+            'input_devices': devices,
+            'default_input': default_input,
+            'gpu': f'{name or "?"} (vendor {vendor or "?"})' if name or vendor else None,
+            # An empty section goes through as it is, not wrapped in a config-shaped dict.
+            'mode': app_info.mode_text({'model_options': options} if options else options),
+        }
+
+    def note_status(self, status):
+        if status == 'transcribing':
+            self._transcribing_since = time.monotonic()
+
+    # ----------------------------------------------------------------------------------
+    # hotkeys
+    # ----------------------------------------------------------------------------------
+    def attach_key_capture(self):
+        """Let the window's recording buttons capture through the app's own key listener."""
+        from key_capture import ListenerCaptureSource
+        if sys.platform == 'win32':
+            before, after = [self.suspend_correction_hotkey], [self.resume_correction_hotkey]
+        else:
+            before, after = [], []
+        self.settings_window.set_capture_source(
+            ListenerCaptureSource(self.key_listener, before, after))
+
+    def suspend_correction_hotkey(self):
+        hotkey = getattr(self, 'win_hotkey', None)
+        self._suspended_hotkey = hotkey.registered if hotkey is not None else None
+        if hotkey is not None and self._suspended_hotkey:
+            hotkey.unregister()
+
+    def resume_correction_hotkey(self):
+        spec = getattr(self, '_suspended_hotkey', None)
+        self._suspended_hotkey = None
+        hotkey = getattr(self, 'win_hotkey', None)
+        if hotkey is not None and spec:
+            hotkey.register(self.app, spec)
+
+    def setup_correction_hotkey(self):
+        """Windows only: register the popup's global hotkey and announce a fallback or failure."""
+        import win_hotkey
+        import ui.correction_popup as popup_module
+        self.win_hotkey = win_hotkey.WinHotkey(self.correction_popup.toggle)
+        controller = win_hotkey.HotkeyController(self.win_hotkey, app=self.app, parent=self)
+        self.hotkey_controller = controller
+        set_active = popup_module.set_active_hotkey
+        controller.changed.connect(lambda *_: set_active(controller.registered))
+        controller.apply(ConfigManager.get_config_value('correction_popup', 'hotkey'))
+        self.settings_window.set_hotkey_controller(controller)
+        for spec, reason in controller.failures:
+            print(f'Correction popup hotkey {spec} could not be registered: {reason}')
+        if controller.registered is None:
+            self.notify(tr(HOTKEY_NONE_TITLE), tr(HOTKEY_NONE_MESSAGE))
+        elif not controller.in_use_as_configured():
+            header, _ = controller.explain()
+            shown = win_hotkey.display_hotkey(controller.registered)
+            self.notify(tr(HOTKEY_FALLBACK_TITLE).format(hotkey=shown),
+                        tr(HOTKEY_FALLBACK_MESSAGE).format(explanation=header))
+
+    # ----------------------------------------------------------------------------------
+    # updater, model download, engine notices
+    # ----------------------------------------------------------------------------------
+    def setup_updater(self):
+        self.update_controller = None
+        if not app_paths.is_frozen():
+            return
+        import update_ui
+        import updater
+        upd, reason = updater.from_environment(
+            channel=ConfigManager.get_config_value('updates', 'channel'))
+        self.update_reason = reason
+        self.update_controller = update_ui.UpdateController(
+            self.notify, self.exit_app,
+            auto_check=ConfigManager.get_config_value('updates', 'auto_check') is not False,
+            upd=upd, reason=reason, parent=self, before_install=self.preserve_model)
+
+    def preserve_model(self):
+        """Copy a bundled model out of the install folder before an update replaces it."""
+        models.preserve_bundled_model(models.configured_model_path(_model_options()),
+                                      log=ConfigManager.console_print)
+
+    def setup_model_download(self):
+        import update_ui
+        import updater
+        # The client factory is handed over uncalled; the controller calls it when needed.
+        self.model_controller = update_ui.ModelController(
+            updater.client_from_environment, self.notify, self.on_model_installed, parent=self)
+
+    def on_model_installed(self, path):
+        if ConfigManager.get_config_value('model_options', 'use_api'):
+            return
+        if ConfigManager.get_config_value('model_options', 'local', 'backend') != 'whispercpp':
+            return
+        self.reload_backend()
+
+    def attach_backend_notices(self):
+        engine = getattr(self, 'local_model', None)
+        set_notifier = getattr(engine, 'set_notifier', None)
+        if not callable(set_notifier):
+            return
+        # Every call adds one more connection, so after a rebuild a notice shows once per call.
+        self.backendNotice.connect(self.notify)
+        set_notifier(self.backendNotice.emit)
+
+    # ----------------------------------------------------------------------------------
+    # other interface helpers
+    # ----------------------------------------------------------------------------------
+    def open_log_folder(self):
+        path = app_paths.log_dir()
+        try:
+            os.makedirs(path, exist_ok=True)
+        except OSError as exc:
+            self.notify(tr(OPEN_LOGS_LABEL), tr(LOG_DIR_FAILED).format(path=path, error=exc))
+            return
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(path)):
+            self.notify(tr(OPEN_LOGS_LABEL), tr(LOG_DIR_NOT_OPENED).format(path=path))
+
+    def open_correction_popup(self, prev=None):
+        """`prev` is the window the corrected text will be pasted into."""
+        self.correction_popup.open_popup(prev)
+
+    def open_correction_popup_from_tray(self):
+        # The tray click has just moved the focus, so the target is the last dictation's window.
+        self.open_correction_popup(self.input_simulator.target_window_id)
+
+    def paste_correction(self, text, target):
+        paste_correction(self.input_simulator, text, target, self.correction_popup.submission,
+                         ConfigManager.get_config_value('post_processing', 'add_trailing_space'),
+                         self.announce_paste)
+
+    def announce_paste(self, kind, message):
+        ConfigManager.console_print(message)
+        self.tray_icon.setToolTip('WhisperWriter — ' + message)
+        indicator = getattr(self, 'rec_indicator', None)
+        if indicator:
+            if kind == 'replaced':
+                indicator.show_notice(message, theme.GREEN, icon='arrows-clockwise')
+            else:
+                indicator.show_notice(message, theme.ORANGE, icon='copy')
+
+    def create_tray_icon(self):
+        controller = getattr(self, 'update_controller', None)
+        adder = None if controller is None else (lambda menu: controller.add_actions(menu, self.app))
+        self.tray = Tray(self.app, on_open_window=self.show_window,
+                         on_correct=self.open_correction_popup_from_tray,
+                         on_open_logs=self.open_log_folder, on_exit=self.exit_app,
+                         add_update_actions=adder, log_dir_text=app_paths.log_dir())
+        self.tray_icon, self.tray_icons = self.tray.icon, self.tray.icons
+        self.tray.show()
+
+    def update_tray_status(self, status):
+        self.tray.set_status(status)
+
+    # ----------------------------------------------------------------------------------
+    # the correction popup's local socket
+    # ----------------------------------------------------------------------------------
+    def start_ipc_server(self):
+        name = ipc_name()
+        # A crashed earlier run leaves its socket file behind, and listen() would then fail.
+        QLocalServer.removeServer(name)
+        self.ipc_server = QLocalServer(self)
+        # Whoever can connect can open a window on the screen: this user only.
+        self.ipc_server.setSocketOptions(QLocalServer.UserAccessOption)
+        self.ipc_server.newConnection.connect(self.on_ipc_connection)
+        if not self.ipc_server.listen(name):
+            print(f'Cannot listen on the local socket {name}: {self.ipc_server.errorString()}')
+
+    def on_ipc_connection(self):
+        server = self.ipc_server
+        while server.hasPendingConnections():
+            sock = server.nextPendingConnection()
+            sock.readyRead.connect(self._ipc_handler(sock))
+            sock.disconnected.connect(sock.deleteLater)
+            # A client that connects and then says nothing must not hold the socket.
+            deadline = QTimer(sock)
+            deadline.setSingleShot(True)
+            deadline.timeout.connect(sock.abort)
+            deadline.start(IPC_CLIENT_DEADLINE_MS)
+            if sock.canReadLine():
+                self.on_ipc_ready(sock)
+
+    def _ipc_handler(self, sock):
+        return lambda: self.on_ipc_ready(sock)
+
+    def on_ipc_ready(self, sock):
+        """One request is one line: `open` or `toggle`; anything else is ignored."""
+        if not sock.canReadLine():
+            if sock.bytesAvailable() > IPC_MAX_PENDING_BYTES:
+                sock.abort()
+            return
+        request = bytes(sock.readLine()).decode('utf-8', errors='replace').strip()
+        if request == 'open':
+            self.open_correction_popup()
+        elif request == 'toggle':
+            self.correction_popup.toggle()
+        sock.disconnectFromServer()
+
+    # ----------------------------------------------------------------------------------
+    # shutdown and restart
+    # ----------------------------------------------------------------------------------
+    def cleanup(self):
+        """Release what holds a socket, a hook, a device or a child process (not the recording)."""
+        ipc = getattr(self, 'ipc_server', None)
+        if ipc:
+            ipc.close()
+        hotkey = getattr(self, 'win_hotkey', None)
+        if hotkey:
+            hotkey.unregister()
+        if self.key_listener:
+            self.key_listener.stop()
+        sampler = getattr(self, 'resource_sampler', None)
+        if sampler:
+            sampler.close()
+        typist = getattr(self, 'typist', None)
+        if typist:
+            typist.close()
+        if self.input_simulator:
+            self.input_simulator.cleanup()
+        # The whisper.cpp backend owns a server process that must be gone before a restart.
+        close = getattr(getattr(self, 'local_model', None), 'close', None)
+        if callable(close):
+            close()
+
+    def exit_app(self):
+        self.cleanup()
+        QApplication.quit()
+
+    def restart_app(self):
+        self.cleanup()
+        QApplication.quit()
+        # A frozen executable is its own interpreter; from source the script path is an argument.
+        args = sys.argv[1:] if getattr(sys, 'frozen', False) else list(sys.argv)
+        QProcess.startDetached(sys.executable, args)
+
+    def run(self):
+        sys.exit(self.app.exec())
+
+    # ----------------------------------------------------------------------------------
+    # recording
+    # ----------------------------------------------------------------------------------
+    def on_activation(self):
+        """The activation chord went down (called on the key listener's own thread)."""
+        now = time.monotonic()
+        if now - self._last_activation < ACTIVATION_GRACE_S:
+            ConfigManager.console_print('Activation ignored: it came right after the previous one.')
+            return
+        # Stored before the checks below, so a refused press still opens a grace window.
+        self._last_activation = now
+
+        if getattr(self, '_backend_reloading', False):
+            self.notify(TRAY_HINT_TITLE, tr(ENGINE_RELOADING))
+            return
+        if self.local_model is None and models.model_missing(_model_options()):
+            self.notify(TRAY_HINT_TITLE, models.no_model_notice())
+            return
+
+        if _thread_running(self.result_thread):
+            # Toggle and continuous modes end the take or segment; others ignore the press.
+            # Either way a second recording is never started.
+            if _recording_mode() in ('press_to_toggle', 'continuous'):
+                self.result_thread.stop_recording()
+            return
+
+        if self.input_simulator:
+            # Before recording starts, so the paste target is the window that had the focus.
+            self.input_simulator.remember_target_window()
+        self.start_result_thread()
+
+    def on_deactivation(self):
+        if _recording_mode() == 'hold_to_record' and _thread_running(self.result_thread):
+            self.result_thread.stop_recording()
+
+    def start_result_thread(self):
+        if _thread_running(self.result_thread):
+            return
+        if _recording_mode() == 'continuous':
+            thread = ContinuousRecorder(self.local_model)
+        else:
+            thread = ResultThread(self.local_model)
+        self.result_thread = thread
+        # With the REC label off, the tray icon is the only status feedback, so it is always wired.
+        thread.statusSignal.connect(self.update_tray_status)
+        thread.statusSignal.connect(self.note_status)
+        if self.rec_indicator:
+            thread.statusSignal.connect(self.rec_indicator.updateStatus)
+            thread.levelSignal.connect(self.rec_indicator.push_level)
+        thread.resultSignal.connect(self.on_transcription_complete)
+        # A rebuild asked for during the recording happens once it is over.
+        thread.finished.connect(self.reload_backend_if_pending)
+        thread.start()
+
+    def stop_result_thread(self):
+        if _thread_running(self.result_thread):
+            self.result_thread.stop()
+
+    def on_transcription_complete(self, result):
+        since = getattr(self, '_transcribing_since', None)
+        self._transcribing_since = None
+        if since is not None:
+            self.last_transcription_s = time.monotonic() - since
+
+        # Typing runs on a worker, in arrival order; an empty string is submitted as well
+        # (the thread emits one after an error) and the chime below still plays.
+        self.typist.submit(self.input_simulator.typewrite, result)
+        self.correction_popup.refresh()
+        if ConfigManager.get_config_value('misc', 'noise_on_completion'):
+            self.chime.play()
+        if _recording_mode() != 'continuous':
+            # Re-arm the listener; a continuous session delivers many results and ends itself.
+            self.key_listener.start()
+
+
+if __name__ == '__main__':
+    frozen_paths = app_paths.prepare_frozen_environment()
+    if '--selftest' in sys.argv:
+        import selftest
+        sys.exit(selftest.main(sys.argv[1:]))
+    elif '--update-check' in sys.argv:
+        import updater
+        sys.exit(updater.cli_main(sys.argv[1:]))
+    else:
+        application = WhisperWriterApp(
+            config_seeded=bool(frozen_paths and frozen_paths.get('seeded')))
+        application.run()
