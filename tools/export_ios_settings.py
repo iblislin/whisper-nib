@@ -1,4 +1,6 @@
 #!/home/user/venv/whisper-writer/bin/python
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
 """Export the desktop dictation settings for the iOS app and publish them to its repo.
 
 Reads the live src/config.yaml (read-only, deep-merged over the defaults of the config
