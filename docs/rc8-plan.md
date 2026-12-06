@@ -106,6 +106,12 @@ the user.
   private repo, the upgrade-chain installs must run in order, and artifacts would carry the
   models. Estimate ~11-12 min after both, to be confirmed by the measurement.
 - The calendar heatmap (user idea, 2026-12-05).
+- Progress bar width animates (user, 2026-12-06, seen in the rc.8 update download): Fomantic's
+  `progress.css` has `.ui.progress .bar { transition: width 0.1s ease, background-color 0.1s
+  ease }`; `src/semantic_qt/progress.py` only animates the active sheen and sets the width
+  directly, so it jumps 10 % → 20 %. Animate the width (and the colour) with that 100 ms ease,
+  duration taken from the CSS rule per `.claude/rules/ui-design.md`; a test pins it.
+  (fomantic-qt's `Progress.set_percent` already does this and is harness-checked.)
 - Tray menu polish (user, 2026-12-06): (a) each item's icon sits flush against the menu's left
   edge; give it left padding so the item reads symmetric, taking the value from Fomantic's
   `.ui.dropdown .menu > .item` padding (the icon starts where the item's text would start in a
