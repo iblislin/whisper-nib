@@ -106,3 +106,15 @@ the user.
   private repo, the upgrade-chain installs must run in order, and artifacts would carry the
   models. Estimate ~11-12 min after both, to be confirmed by the measurement.
 - The calendar heatmap (user idea, 2026-12-05).
+- Status page, memory as a tree (user, 2026-12-06): a total line, then one line per process
+  (WhisperWriter and its whisper-server child), each with a short proportion bar after the
+  number (`pstree`-like). Same for GPU memory.
+- Per-process GPU memory (user, 2026-12-06). Windows: the `\GPU Process Memory(pid_<N>_*)\
+  Dedicated Usage` performance counters, which Task Manager reads; vendor-neutral (AMD too).
+  Measured on Windows B (GTX 1650): whisper-server 1,170 MB (the model, 874 MB, plus
+  buffers), WhisperWriter 8 MB, whole adapter 2,418 MB. NVML is not used on Windows (per-process
+  values are often unavailable under WDDM). Linux: NVML / nvidia-smi per PID.
+- "Last transcription" normalised per 30 s window (user, 2026-12-06): Whisper encodes every
+  30 s window in full (a shorter recording is padded), so the time per window is comparable
+  across recording lengths, engines and devices, while time / audio length is not (a 2 s clip
+  costs one full window). Show e.g. 「1.8 s（錄音 7.5 s，1 個 30 秒視窗 → 每視窗 1.8 s）」.
