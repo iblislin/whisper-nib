@@ -123,6 +123,13 @@ the user.
   Schannel, never triggers Windows' on-demand root download, so a not-yet-fetched root fails.
   Use `truststore` (MIT; the OS verifier, as pip does) for the updater's and the model
   download's HTTPS, with a test.
+- About page facts as a `ui table` (user, 2026-12-06): `AboutPage` lays out version, channel
+  and the other facts as a `QGridLayout` of labels, while `.claude/rules/ui-design.md` already
+  requires a Fomantic `compact celled striped selectable` table for tabular data and names
+  "the about/third-party list" explicitly. Use the same `semantic_qt.Table` as the status and
+  diagnostics pages (same look, row hover, long values wrap or elide with a tooltip); check
+  the 「更新」 tab's version block (`UpdatesBlock`) for the same gap; a conformance test so a
+  page of facts cannot go back to plain labels.
 - Tray menu polish (user, 2026-12-06): (a) each item's icon sits flush against the menu's left
   edge; give it left padding so the item reads symmetric, taking the value from Fomantic's
   `.ui.dropdown .menu > .item` padding (the icon starts where the item's text would start in a
