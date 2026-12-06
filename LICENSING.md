@@ -2,7 +2,7 @@
 
 ## 繁體中文
 
-- **整個程式以 GPL-3.0 發佈**（見 [`LICENSE`](LICENSE)）。這個專案是 [savbell/whisper-writer](https://github.com/savbell/whisper-writer)（GPL-3.0）的分支，修改過的上游檔案（例如 `src/main.py`、`src/ui/settings_window.py`、`src/transcription.py`、`src/utils.py`）維持 GPL-3.0。`src/config_models.py` 原本逐字承接上游 `config_schema.yaml` 的說明文字，0.2.0-rc.4 起說明已全部改寫，現在帶有下面的 Apache-2.0 標頭。
+- **整個程式以 GPL-3.0 發佈**（見 [`LICENSE`](LICENSE)）。這個專案是 [savbell/whisper-writer](https://github.com/savbell/whisper-writer)（GPL-3.0）的分支，還沒改寫完的上游檔案（目前是 `src/main.py`、`src/utils.py`、`run.py`，進度見 [`docs/provenance.md`](docs/provenance.md)）維持 GPL-3.0。`src/config_models.py` 原本逐字承接上游 `config_schema.yaml` 的說明文字，0.2.0-rc.4 起說明已全部改寫，現在帶有下面的 Apache-2.0 標頭。
 - **本分支從零寫成的檔案，另外也可以依 Apache-2.0 取得**（見 [`LICENSE-APACHE`](LICENSE-APACHE)）。判斷方式很簡單：檔案開頭有下面兩行的，著作權人就是 Iblis Lin，除了 GPL-3.0 之外，你也可以選擇依 Apache-2.0 使用該檔案：
 
   ```
@@ -32,7 +32,7 @@ Windows 安裝版（0.2.0-rc.4 起）在安裝資料夾的 `licenses\` 附上本
 
 ## English
 
-- **The program as a whole is GPL-3.0** (see [`LICENSE`](LICENSE)). This repository is a fork of [savbell/whisper-writer](https://github.com/savbell/whisper-writer) (GPL-3.0); the upstream files this fork modified (for example `src/main.py`, `src/ui/settings_window.py`, `src/transcription.py`, and `src/utils.py`) remain GPL-3.0. `src/config_models.py` used to carry upstream's `config_schema.yaml`
+- **The program as a whole is GPL-3.0** (see [`LICENSE`](LICENSE)). This repository is a fork of [savbell/whisper-writer](https://github.com/savbell/whisper-writer) (GPL-3.0); the upstream files not yet rewritten (currently `src/main.py`, `src/utils.py` and `run.py`; progress in [`docs/provenance.md`](docs/provenance.md)) remain GPL-3.0. `src/config_models.py` used to carry upstream's `config_schema.yaml`
 descriptions verbatim; since 0.2.0-rc.4 they are rewritten and the file carries the Apache-2.0 header below.
 - **Files written from scratch in this fork are also available under Apache-2.0** (see [`LICENSE-APACHE`](LICENSE-APACHE)). Such a file carries these two lines at its top; its copyright holder is Iblis Lin, who offers it under Apache-2.0 in addition to GPL-3.0:
 
