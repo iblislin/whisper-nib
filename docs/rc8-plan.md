@@ -106,6 +106,17 @@ the user.
   private repo, the upgrade-chain installs must run in order, and artifacts would carry the
   models. Estimate ~11-12 min after both, to be confirmed by the measurement.
 - The calendar heatmap (user idea, 2026-12-05).
+- **Design first: model-specific settings** (user, 2026-12-06). `initial_prompt`, `hotwords`
+  (and perhaps temperature / VAD) may need to depend on the model: r3.2 may want no prompt
+  where the base turbo wants one (see the layer-1 measurement, docs/numbers-plan.md). Write a
+  design doc for the user BEFORE any code: verify the prior art (Claude Code `modelSettings`
+  keyed by model id; VS Code `"[language]"` overrides; Ollama Modelfile defaults shipped with
+  the model; LM Studio per-model presets; our own `profiles/` overlays) and propose layers —
+  built-in defaults < defaults shipped with the model (optional) < user global < user
+  per-model override keyed by model id (glob?) — with open questions: which fields are
+  `ui(model_scoped=True)`, the key, whether models ship defaults, how the window shows which
+  layer a value comes from, how it relates to `profiles/`, the upgrade step that migrates
+  today's files, and portability for export/import.
 - THIRD_PARTY_NOTICES: the PyInstaller entry reads only "GNU General Public License v2
   (GPLv2)" (its package metadata). PyInstaller is GPL-2.0-or-later WITH its bootloader
   exception, and only the bootloader ships, so the program stays GPL-free — but the entry must
