@@ -24,6 +24,12 @@ the recording icon is animated (a gentle pulse) and a stylesheet cannot animate.
 While recording, a scrolling waveform of the last 3 s follows the REC text on the same line
 (rc.5 item 24): the label is wider, never taller, and the bars use the label's full inner
 height. The peaks arrive through `push_level` (the recorder's `levelSignal`).
+
+When Recording turns into Transcribing the label does not jump (rc.6 item 3): its width shrinks to
+the new width and its background fades from the REC red to the label grey, both from one progress
+value over DURATION_FAST_MS with an in-out easing; the text and icon switch at once, and the
+window mask (without a compositor) is re-cut on every frame because every frame is a resize. The
+label has no border (a solid Fomantic label draws none), so there is no border colour to fade.
 """
 from collections import deque
 
@@ -38,7 +44,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 
 import icons
 from i18n import QT_TRANSLATE_NOOP, translate
-from semantic_qt.tokens import px
+from semantic_qt.tokens import DURATION_FAST_MS, px
 from semantic_qt.waveform import paint_peak_bars
 from ui.theme import (
     ABSOLUTE_RADIUS_PX, BADGE_BACKGROUND_OPACITY, BADGE_MARGIN_EM, BASE_FONT_PT,
@@ -87,10 +93,15 @@ WAVE_PEAKS = 100
 WAVE_FPS = 30
 ERROR_HIDE_MS = 3000  # an error is not always followed by 'idle', so hide it ourselves
 NOTICE_HIDE_MS = 3500  # long enough to read why a correction was only pasted
+# REC -> Transcribing: width and background colour, DURATION_FAST_MS (Fomantic has no such
+# animation, so WhisperWriter's own step), eased in and out.
+MORPH_EASING = QEasingCurve.InOutCubic
 
 
 def _rgba(css):
-    """QColor from a theme token: '#rrggbb' or 'rgba(r, g, b, a)'."""
+    """QColor from a theme token: '#rrggbb' or 'rgba(r, g, b, a)' (a QColor passes through)."""
+    if isinstance(css, QColor):
+        return QColor(css)
     css = css.strip()
     if css.startswith('rgba('):
         r, g, b, a = (p.strip() for p in css[5:-1].split(','))
@@ -99,7 +110,7 @@ def _rgba(css):
 
 
 def _over(fg_css, bg_css):
-    """The opaque colour of a (translucent) fg token laid over an opaque bg token."""
+    """The opaque colour of a (translucent) fg token laid over an opaque bg (token or QColor)."""
     fg, bg = _rgba(fg_css), _rgba(bg_css)
     a = fg.alphaF()
     return QColor(*(round(f * a + b * (1 - a)) for f, b in
@@ -170,6 +181,7 @@ class RecIndicator(QWidget):
         self._hide_timer.setSingleShot(True)
         self._hide_timer.timeout.connect(self.hide)
         self._text = ''
+        self._status = None                          # what updateStatus last showed
         self._icon_name = None
         self._icon_color = None
         self._text_color = LABEL_TEXT
@@ -177,6 +189,14 @@ class RecIndicator(QWidget):
         self.pulse = self._looping(1.0, 1.0, PULSE_MS)    # icon opacity
         self.pulse.setKeyValueAt(0.5, PULSE_MIN_OPACITY)
         self.pulse.setEasingCurve(QEasingCurve.InOutSine)
+        self.morph = QVariantAnimation(self)         # REC -> Transcribing, progress 0..1
+        self.morph.setStartValue(0.0)
+        self.morph.setEndValue(1.0)
+        self.morph.setDuration(DURATION_FAST_MS)
+        self.morph.setEasingCurve(MORPH_EASING)
+        self.morph.valueChanged.connect(self._morph_frame)
+        self._morph_from = (0, QColor())             # (width px, background) it started from
+        self._anchor = (0, 0)                        # (centre x, top) the label is laid out around
         self._wave = False                           # the waveform is part of the label
         self._levels = deque([0.0] * WAVE_PEAKS, maxlen=WAVE_PEAKS)
         self._levels_dirty = False
@@ -204,12 +224,16 @@ class RecIndicator(QWidget):
     def updateStatus(self, status):
         self._hide_timer.stop()
         if status not in STYLES:
+            self._status = None
             self._wave = False
             self.hide()
             return
         text, *style = STYLES[status]
         recording = status == 'recording'
-        self._present(translate('rec_indicator', text), *style, wave=recording)
+        # only the visible label turning from REC into Transcribing is animated
+        morph = status == 'transcribing' and self._status == 'recording' and self.isVisible()
+        self._status = status
+        self._present(translate('rec_indicator', text), *style, wave=recording, morph=morph)
         if recording:
             self.pulse.start()
             self._level_timer.start()
@@ -222,6 +246,7 @@ class RecIndicator(QWidget):
         Drawn as a solid coloured label (`ui <color> label`): `color` background, white text.
         """
         self._hide_timer.stop()
+        self._status = None
         self._present(text, icon, WHITE, WHITE, color)
         self._hide_timer.start(hide_ms)
 
@@ -267,6 +292,17 @@ class RecIndicator(QWidget):
         base.setPointSize(BASE_FONT_PT)
         return ABSOLUTE_RADIUS_PX * QFontInfo(base).pixelSize() / SEMANTIC_REM_PX
 
+    def background_color(self):
+        """The label colour being drawn: the status colour, or its blend while it morphs."""
+        if self.morph.state() == QAbstractAnimation.Stopped:
+            return _rgba(self._background)
+        start = self._morph_from[1]
+        end = _rgba(self._background)
+        t = self._morph_progress
+        return QColor(*(round(a + (b - a) * t) for a, b in
+                        ((start.red(), end.red()), (start.green(), end.green()),
+                         (start.blue(), end.blue()))), round(start.alpha() + (end.alpha() - start.alpha()) * t))
+
     def _icon_px(self):
         return self._em()    # label.css: an icon inside a label is 1em
 
@@ -292,7 +328,7 @@ class RecIndicator(QWidget):
         # rounded corners the translucent window stays fully transparent.
         radius = self.corner_radius()
         painter.setPen(Qt.NoPen)
-        fill = _rgba(self._background)
+        fill = self.background_color()
         if not self.masked:    # without a compositor an alpha fill would just darken to black
             fill.setAlphaF(fill.alphaF() * BADGE_BACKGROUND_OPACITY)   # the fill only, not the text
         painter.setBrush(fill)
@@ -310,7 +346,7 @@ class RecIndicator(QWidget):
                 # centred in the 1em icon slot
                 text_h = QFontMetrics(self.font()).tightBoundingRect(self._text).height()
                 dpr = self.devicePixelRatioF()
-                pm = icons.engraved_logo_pixmap(text_h, dpr, _over(ENGRAVE_INK, self._background), WHITE)
+                pm = icons.engraved_logo_pixmap(text_h, dpr, _over(ENGRAVE_INK, self.background_color()), WHITE)
                 w, h = pm.width() / dpr, pm.height() / dpr
                 painter.drawPixmap(QRectF(-w / 2, -text_h / 2, w, h), pm, QRectF(pm.rect()))
             else:
@@ -346,6 +382,7 @@ class RecIndicator(QWidget):
     # -- showing -------------------------------------------------------------------------
 
     def _stop_motion(self):
+        self.morph.stop()
         self.pulse.stop()
         self._level_timer.stop()
 
@@ -354,7 +391,22 @@ class RecIndicator(QWidget):
         self._wave = False      # and levels arriving for it are dropped
         super().hideEvent(event)
 
-    def _present(self, text, icon_name, icon_color, text_color, background, wave=False):
+    def _morph_frame(self, progress):
+        """One frame of REC -> Transcribing: resize around the anchor (every resize re-cuts the
+        mask, see resizeEvent) and repaint with the blended colour."""
+        self._morph_progress = float(progress)
+        start_width = self._morph_from[0]
+        width = round(start_width + (self.sizeHint().width() - start_width) * self._morph_progress)
+        self._place(width)
+        self.update()
+
+    def _place(self, width):
+        centre_x, top = self._anchor
+        self.setGeometry(centre_x - width // 2, top, width, self.sizeHint().height())
+
+    def _present(self, text, icon_name, icon_color, text_color, background, wave=False, morph=False):
+        if morph:
+            self._morph_from = (self.width(), self.background_color())
         self._stop_motion()
         self._wave = wave
         self._levels.extend([0.0] * WAVE_PEAKS)     # every label starts from silence
@@ -364,12 +416,17 @@ class RecIndicator(QWidget):
         self._icon_name = icon_name
         self._icon_color = icon_color
         self._text_color = text_color
-        self.resize(self.sizeHint())
-        self.update()
         # The screen under the pointer is the one being looked at; primary may not be.
         screen = (QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()).availableGeometry()
         # Horizontally centred, BADGE_MARGIN_EM below the top edge (the user's choice, 2026-10-08).
         margin = round(BADGE_MARGIN_EM * QFontInfo(QApplication.font()).pixelSize())
-        self.move(screen.center().x() - self.width() // 2, screen.top() + margin)
+        self._anchor = (screen.center().x(), screen.top() + margin)
+        self._morph_progress = 0.0
+        if morph:
+            self.morph.start()      # its first frame sets the old width and colour again
+            self._morph_frame(0.0)
+        else:
+            self._place(self.sizeHint().width())
+            self.update()
         self.show()
         self.raise_()

@@ -39,6 +39,7 @@ from logical size x devicePixelRatio and renders the SVG at that ratio; new code
 | `arrows-clockwise` (again) | main window tab column: 更新 |
 | `info` | main window tab column: 關於 |
 | `stethoscope` | main window tab column: 診斷 |
+| `arrow-square-out` | 修正 page: the 「以浮動視窗開啟」 button (rc.6 item 18d) |
 | `gauge` | main window tab column: 狀態 (rc.5 item 21) |
 
 (The indicator's Transcribing icon is the app logo's glyph from `assets/logo/logo.svg`,

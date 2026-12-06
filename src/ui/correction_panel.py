@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
 import app_paths
 from audio_player import AudioPlayer
 from i18n import QT_TRANSLATE_NOOP, translate
+from semantic_qt.fonts import base_font
 from semantic_qt.form import qcolor
 from semantic_qt.waveform import AudioTimeline
 from ui import theme
@@ -103,6 +104,15 @@ SUBMIT_DEBOUNCE_S = 0.4
 # What the owner needs to know about a submission beyond the text: `verified` is
 # Shift+Enter, `row` the selected row, `original` the selected entry's text as listed.
 Submission = namedtuple('Submission', 'verified row original')
+
+
+def panel_font():
+    """The font every part of the correction view is drawn in, whichever window hosts it
+    (rc.6 item 2): the theme's base size, with the family and size set explicitly so that a
+    class font the platform gives list views (Windows does) cannot win on one host only."""
+    font = base_font()
+    font.setPointSizeF(FONT_POINT_SIZE)
+    return font
 
 
 def recordings_dir():
@@ -354,6 +364,16 @@ def protect_labeled_wav(wav):
         return
     os.makedirs(dst_dir, mode=0o700, exist_ok=True)
     os.link(src, dst)
+
+
+def audio_path(wav):
+    """Where `wav` can be played from: <recordings>/<wav>, else <recordings>/labeled/<wav>
+    (protect_labeled_wav's link, which outlives the top-level file); None when neither exists."""
+    for directory in (recordings_dir(), os.path.join(recordings_dir(), 'labeled')):
+        path = os.path.join(directory, wav)
+        if os.path.exists(path):
+            return path
+    return None
 
 
 def record_edit(wav, draft, corrected):
@@ -726,7 +746,7 @@ class CorrectionPanel(QWidget):
         super().__init__(parent)
         self.state = state if state is not None else CorrectionState(self)
         self.pastes = pastes
-        font = font if font is not None else QFont(self.font())
+        font = font if font is not None else panel_font()
         self._font = font
         self._base_px = base = QFontInfo(font).pixelSize()
         self._last_submit = 0.0
@@ -1068,9 +1088,11 @@ class CorrectionPanel(QWidget):
 
     def _load_audio(self, row):
         """Point the player at row's wav (stopping whatever played) and draw its waveform; a
-        missing or unreadable file shows a message in the timeline instead."""
-        path = os.path.join(recordings_dir(), self.state.entries[row][0])
-        if not os.path.exists(path):
+        missing or unreadable file shows a message in the timeline instead. The file is the
+        top-level wav, else its hard link in labeled/ (the 「儲存錄音」 cap prunes only the top
+        level, rc.6 item 11)."""
+        path = audio_path(self.state.entries[row][0])
+        if path is None:
             self.player.clearSource()
             message = tr(MISSING_AUDIO)
         elif not self.player.setSource(path):

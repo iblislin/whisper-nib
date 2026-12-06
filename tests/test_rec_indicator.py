@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import QEasingCurve, Qt  # noqa: E402
 from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -306,6 +306,7 @@ class Look(unittest.TestCase):
         self.assertEqual(image.pixelColor(image.width() // 2, 3).name(), '#db2828')  # background
         self.assertGreater(found['#ffffff'], 30)                                  # white text
         self.badge.updateStatus('transcribing')
+        self.badge.morph.setCurrentTime(self.badge.morph.duration())    # the fade (item 3) is over
         self.assertEqual(reddish(self.badge), 0, 'control: only recording is red')
 
     def test_recording_shows_the_phosphor_record_icon_in_white(self):
@@ -395,6 +396,144 @@ class Motion(unittest.TestCase):
         self.badge.updateStatus('recording')
         self.badge.hide()                     # e.g. the error/notice hide timer
         self.assertFalse(running())
+
+
+class Morph(unittest.TestCase):
+    """rc.6 item 3: REC -> Transcribing. The label's width shrinks to the new width and its
+    background fades from the REC red to the label grey, in parallel, over DURATION_FAST_MS with
+    an in-out easing; the text switches at once; the window mask follows every frame."""
+
+    def setUp(self):
+        from semantic_qt import tokens
+        self.tokens = tokens
+        self.badge = RecIndicator()
+        self.addCleanup(self.badge.deleteLater)
+        self.addCleanup(self.badge.hide)
+        # the widths the two labels have when shown cold, i.e. without any transition
+        cold = RecIndicator()
+        self.addCleanup(cold.deleteLater)
+        self.addCleanup(cold.hide)
+        cold.updateStatus('recording')
+        self.rec_width = cold.width()
+        cold.updateStatus('idle')
+        cold.updateStatus('transcribing')
+        self.transcribing_width = cold.width()
+        self.height = cold.height()
+
+    def start(self, badge=None):
+        badge = badge or self.badge
+        badge.updateStatus('recording')
+        badge.updateStatus('transcribing')
+        badge.morph.pause()
+        return badge
+
+    def frame(self, badge, fraction):
+        badge.morph.setCurrentTime(round(badge.morph.duration() * fraction))
+
+    def test_the_widths_differ_so_there_is_something_to_animate(self):
+        self.assertGreater(self.rec_width, self.transcribing_width)
+
+    def test_it_runs_the_fast_duration_with_an_in_out_easing(self):
+        self.start()
+        self.assertEqual(self.badge.morph.duration(), self.tokens.DURATION_FAST_MS)
+        self.assertEqual(self.badge.morph.duration(), 300)
+        self.assertIn(self.badge.morph.easingCurve().type(),
+                      (QEasingCurve.InOutQuad, QEasingCurve.InOutCubic, QEasingCurve.InOutSine))
+
+    def test_the_first_frame_is_the_recording_label_and_the_last_is_transcribing(self):
+        from ui.theme import LABEL_BACKGROUND, RED
+        self.start()
+        self.frame(self.badge, 0)
+        self.assertEqual(self.badge.width(), self.rec_width)
+        self.assertEqual(self.badge.background_color().name(), QColor(RED).name())
+        self.frame(self.badge, 1)
+        self.assertEqual(self.badge.width(), self.transcribing_width)
+        self.assertEqual(self.badge.background_color().name(), QColor(LABEL_BACKGROUND).name())
+        self.assertEqual(self.badge.height(), self.height)
+
+    def test_width_and_colour_move_together_between_the_ends(self):
+        from ui.theme import LABEL_BACKGROUND, RED
+        self.start()
+        red, grey = QColor(RED), QColor(LABEL_BACKGROUND)
+        widths, greens = [], []
+        for step in range(0, 11):      # ascending: reaching the end stops the animation
+            self.frame(self.badge, step / 10)
+            widths.append(self.badge.width())
+            greens.append(self.badge.background_color().green())
+            # both are the same fraction of the way at every frame (one progress value)
+            w_part = (self.rec_width - widths[-1]) / (self.rec_width - self.transcribing_width)
+            c_part = (greens[-1] - red.green()) / (grey.green() - red.green())
+            self.assertAlmostEqual(w_part, c_part, delta=0.03, msg=step)
+        self.assertEqual(widths, sorted(widths, reverse=True))
+        self.assertEqual(greens, sorted(greens))
+        self.assertTrue(any(self.transcribing_width < w < self.rec_width for w in widths))
+
+    def test_the_text_switches_at_once(self):
+        self.start()
+        self.frame(self.badge, 0)
+        self.assertEqual(self.badge.text(), '轉寫中')
+        self.assertEqual(self.badge.icon_name(), 'logo')
+        self.assertFalse(self.badge.waveform_visible())
+
+    def test_the_painted_label_changes_from_red_to_grey(self):
+        self.start()
+        self.frame(self.badge, 0)
+        self.assertGreater(reddish(self.badge), 0)
+        self.frame(self.badge, 1)
+        self.assertEqual(reddish(self.badge), 0)
+
+    def test_the_label_stays_centred_while_it_shrinks(self):
+        self.start()
+        centres = set()
+        for step in range(0, 11):
+            self.frame(self.badge, step / 10)
+            centres.add(self.badge.geometry().center().x())
+        self.assertLessEqual(max(centres) - min(centres), 1)
+
+    def test_the_mask_follows_every_frame_without_a_compositor(self):
+        badge = RecIndicator('xcb', lambda: False)
+        self.addCleanup(badge.deleteLater)
+        self.addCleanup(badge.hide)
+        self.assertTrue(badge.masked)
+        self.start(badge)
+        seen = set()
+        for step in range(0, 11):
+            self.frame(badge, step / 10)
+            seen.add(badge.width())
+            self.assertEqual(badge.mask().boundingRect().width(), badge.width(), step)
+            self.assertEqual(badge.mask().boundingRect().height(), badge.height(), step)
+            self.assertEqual(badge.mask(), badge.label_region(), step)
+        self.assertGreater(len(seen), 3)
+
+    def test_it_really_runs_and_ends_on_the_transcribing_label(self):
+        from PySide6.QtCore import QAbstractAnimation
+        from PySide6.QtTest import QTest
+        self.badge.updateStatus('recording')
+        self.badge.updateStatus('transcribing')
+        self.assertEqual(self.badge.morph.state(), QAbstractAnimation.Running)
+        QTest.qWait(self.tokens.DURATION_FAST_MS + 200)
+        self.assertEqual(self.badge.morph.state(), QAbstractAnimation.Stopped)
+        self.assertEqual(self.badge.width(), self.transcribing_width)
+
+    def test_only_recording_to_transcribing_animates(self):
+        from PySide6.QtCore import QAbstractAnimation
+        from ui.theme import LABEL_BACKGROUND, RED
+        for before, after, colour in (('idle', 'transcribing', LABEL_BACKGROUND),
+                                      ('recording', 'error', RED),
+                                      ('error', 'transcribing', LABEL_BACKGROUND)):
+            self.badge.updateStatus('idle')
+            if before != 'idle':
+                self.badge.updateStatus(before)
+            self.badge.updateStatus(after)
+            self.assertEqual(self.badge.morph.state(), QAbstractAnimation.Stopped, (before, after))
+            self.assertEqual(self.badge.background_color().name(), QColor(colour).name())
+
+    def test_hiding_during_the_morph_stops_it(self):
+        from PySide6.QtCore import QAbstractAnimation
+        self.badge.updateStatus('recording')
+        self.badge.updateStatus('transcribing')
+        self.badge.updateStatus('idle')
+        self.assertEqual(self.badge.morph.state(), QAbstractAnimation.Stopped)
 
 
 if __name__ == '__main__':

@@ -8,8 +8,8 @@ Counted per element KIND (containers are not counted); the platform elements del
 
 | | harness | styled | plain | total |
 |---|---|---|---|---|
-| start of rc.5 | 13 | 25 | 7 | 45 |
-| after rc.5 | 13 | 28 | 4 | 45 |
+| start of rc.5 | 13 | 26 | 7 | 46 |
+| after rc.5 | 13 | 29 | 4 | 46 |
 
 The walk covered **22** scenes. Widgets of a `plain` element in them: none. (Widget counts are not in this document: they follow the machine, e.g. how many rows the diagnostics table has; `tools/semantic_gap.py --walk` prints them.)
 
@@ -65,6 +65,7 @@ States still **missing** where Fomantic defines them and the application can rea
 | Waveform seek bar | modules/slider: ui slider | styled |  | n/a | n/a | yes | yes | n/a | seen in 2 scenes | disabled: painted at 0.5 opacity (slider.css `.ui.disabled.slider`) |
 | Status dot | elements/label: ui empty circular green label | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Recording badge | elements/label: ui red label with an icon | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
+| Page logo | elements/image: ui centered image | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 2 scenes |  |
 | Tray menu | modules/dropdown: ui dropdown .menu | styled |  | yes | n/a | n/a | yes | n/a | seen in 1 scene |  |
 | Shortcut key table | collections/table: ui table | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 2 scenes |  |
 | Popup title strip | elements/header: ui top attached primary header | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
@@ -99,6 +100,7 @@ Notes per element:
 - **Plain text**: text colour is the palette's WindowText
 - **Waveform seek bar**: semantic_qt/waveform.py: focus ring; 0.5 opacity when disabled (slider.css); the pointing cursor is the hover cue (Fomantic's hover is the thumb's background, and there is no thumb)
 - **Recording badge**: drawn by ui/rec_indicator.py, pulses while recording (no Fomantic pulse)
+- **Page logo**: ui/app_window.py (rc.6 item 4): the engraved logo at the top of the 狀態 and 診斷 pages, rendered by icons.logo_pixmap; a picture has no states
 - **Tray menu**: item hover is `QMenu::item:selected`
 
 ### Not widgets in the tree
@@ -118,7 +120,7 @@ Notes per element:
 
 Each window, page, modal, popup and open drop-down list is built offscreen at its minimum size in zh-TW with synthetic data (`tools/semantic_gap.py`). The main window's pages are all in its widget tree at once, so each widget is attributed to the page that holds it. Each line lists the element kinds found in that scene.
 
-- **main window / 狀態**: Button (grey, primary, basic), Message, Scroll bar, Status dot, Table
+- **main window / 狀態**: Button (grey, primary, basic), Message, Page logo, Scroll bar, Status dot, Table
 - **main window / 修正**: Button (grey, primary, basic), History list, Keycap, Plain text, Plain text box, Scroll bar, Shortcut key table, Waveform seek bar
 - **main window / 模型**: Action input (path display), Button (grey, primary, basic), Button group (choose a state), Dropdown, Error prompt, Field (label above its control), Field help line, Field note line, Icon button, Message, Number input, Plain text, Scroll bar, Text input, Textarea, Toggle
 - **main window / 錄音**: Button (grey, primary, basic), Button group (choose a state), Chip, Chip delete icon, Dividing header, Dropdown, Error prompt, Field (label above its control), Field help line, Icon button, Keycap, Plain text, Restart badge, Right labeled number input, Scroll bar, Toggle
@@ -127,7 +129,7 @@ Each window, page, modal, popup and open drop-down list is built offscreen at it
 - **main window / 修正與錄音**: Action input (path display), Button (grey, primary, basic), Dividing header, Error prompt, Field (label above its control), Field help line, Message, Number input, Restart badge, Scroll bar, Text input, Toggle
 - **main window / 更新**: Button (grey, primary, basic), Button group (choose a state), Error prompt, Field (label above its control), Field help line, Message, Restart badge, Scroll bar, Table, Toggle
 - **main window / 關於**: Button (grey, primary, basic), Field (label above its control), Message, Plain text, Scroll bar
-- **main window / 診斷**: Button (grey, primary, basic), Field (label above its control), Plain text, Scroll bar, Table
+- **main window / 診斷**: Button (grey, primary, basic), Field (label above its control), Page logo, Plain text, Scroll bar, Table
 - **main window / frame**: Button (grey, primary, basic), Button group (actions), Dividing header, Dropdown list item, Message, Scroll bar, Vertical tab item, Vertical tabs pane
 - **correction popup**: Button (grey, primary, basic), History list, Keycap, Plain text, Plain text box, Popup title strip, Scroll bar, Shortcut key table, Waveform seek bar
 - **modal / confirm**: Button (grey, primary, basic), Modal
@@ -149,13 +151,13 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 |---|---|---|---|
 | `QLabel` | 13 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:178, evalset/ui.py:181, evalset/ui.py:193, evalset/ui.py:542 and 9 more |
 | `QLineEdit` | 2 | Text input | ui/settings_widgets.py:342, ui/settings_window.py:467 |
-| `QListWidget` | 1 | History list | ui/correction_panel.py:759 |
+| `QListWidget` | 1 | History list | ui/correction_panel.py:779 |
 | `QMenu` | 1 | Tray menu | tray.py:80 |
-| `QPlainTextEdit` | 1 | Plain text box | ui/correction_panel.py:785 |
-| `QPushButton` | 19 | Button (grey, primary, basic) | evalset/ui.py:226, ui/app_window.py:109, ui/app_window.py:113, ui/app_window.py:127 and 15 more |
-| `QScrollArea` | 2 | (a layout widget, no look of its own) | ui/app_window.py:74, ui/settings_window.py:659 |
+| `QPlainTextEdit` | 1 | Plain text box | ui/correction_panel.py:805 |
+| `QPushButton` | 19 | Button (grey, primary, basic) | evalset/ui.py:226, ui/app_window.py:149, ui/app_window.py:153, ui/app_window.py:167 and 15 more |
+| `QScrollArea` | 2 | (a layout widget, no look of its own) | ui/app_window.py:114, ui/settings_window.py:659 |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
-| `QWidget` | 7 | (a layout widget, no look of its own) | ui/app_window.py:268, ui/app_window.py:290, ui/correction_panel.py:495, ui/correction_popup.py:276 and 3 more |
+| `QWidget` | 7 | (a layout widget, no look of its own) | ui/app_window.py:308, ui/app_window.py:330, ui/correction_panel.py:515, ui/correction_popup.py:275 and 3 more |
 
 ## Deferred: needs a change outside the rc.5 item 2 fence
 

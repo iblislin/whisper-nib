@@ -145,6 +145,28 @@ class CorrectionPage(unittest.TestCase):
         self.assertEqual(self.w.findChild(QPushButton, 'correction_open_popup_button').text(),
                          '以浮動視窗開啟')
 
+    def test_the_button_carries_the_arrow_square_out_icon_before_its_text(self):
+        """rc.6 item 18(d): Phosphor arrow-square-out, weight by PHYSICAL size, 1 em."""
+        from PySide6.QtCore import QSize, Qt
+        import icons
+        from semantic_qt.form import qcolor
+        from ui import theme
+        button = self.w.findChild(QPushButton, 'correction_open_popup_button')
+        base = max(1, button.fontInfo().pixelSize())
+        self.assertFalse(button.icon().isNull())
+        self.assertEqual(button.iconSize(), QSize(base, base))
+        self.assertEqual(button.layoutDirection(), Qt.LeftToRight)     # icon before the text
+        for dpr in (1.0, 2.0):
+            self.w.correction_page.render_icon(dpr)
+            expected = icons.pixmap('arrow-square-out', base, qcolor(theme.BUTTON_TEXT), dpr).toImage()
+            drawn = button.icon().pixmap(QSize(base, base), dpr).toImage()
+            self.assertEqual(drawn, expected, dpr)
+        thin = icons.pixmap('arrow-square-out', base, qcolor(theme.BUTTON_TEXT), 2.0).toImage()
+        regular = icons.pixmap('arrow-square-out', base, qcolor(theme.BUTTON_TEXT), 1.0).toImage()
+        self.assertEqual(icons.weight_for(base, 1.0), 'regular')
+        self.assertEqual(icons.weight_for(base, 2.0), 'thin')
+        self.assertNotEqual(thin.size(), regular.size(), 'control: 2.0 renders twice the pixels')
+
     def test_showing_the_page_reloads_the_history(self):
         with mock.patch.object(self.w.correction_state, 'reload') as reload_:
             self.w.tabs.setCurrentIndex(1)

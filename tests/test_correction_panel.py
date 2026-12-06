@@ -29,7 +29,13 @@ APP = QApplication.instance() or QApplication(sys.argv)
 import ui.correction_panel as cpn  # noqa: E402
 import ui.correction_popup as cp  # noqa: E402
 from audio_player import AudioPlayer  # noqa: E402
-from test_correction_popup import FakeStream, make_recordings, read_jsonl  # noqa: E402
+from test_correction_popup import (  # noqa: E402
+    WAV_NAMES, FakeStream, make_recordings, read_jsonl, write_wav,
+)
+
+
+def cp_wav(index):
+    return WAV_NAMES[index]
 
 
 class Case(unittest.TestCase):
@@ -231,6 +237,153 @@ class Embedded(Case):
         self.panel.edit.setPlainText('half done')
         self.panel.hide()
         self.assertEqual(self.state.drafts[self.state.entries[0][0]], 'half done')
+
+
+# rc.6 item 2. The list's font used to depend on the host: the popup built a font with only its
+# size set, the embedded page copied the (unresolved) font of a parentless widget, and a
+# platform that gives list views a font of its own (Windows; QApplication keeps it per class)
+# then won on the page and drew its rows at that font while the row height stayed the same.
+# The class font is process-global and cannot be removed, so the measurement runs in its own
+# interpreter, with the application font set as theme.apply_theme does.
+HOST_FONT_SCRIPT = r"""
+import json, os, sys, tempfile
+repo = sys.argv[1]
+sys.path.insert(0, os.path.join(repo, 'src')); sys.path.insert(0, os.path.join(repo, 'tests'))
+os.environ['QT_QPA_PLATFORM'] = 'offscreen'
+from PySide6.QtGui import QColor, QFont, QFontInfo
+from PySide6.QtWidgets import QApplication
+app = QApplication(sys.argv[:1])
+from ui import theme
+theme.apply_theme(app)
+if sys.argv[2] == 'platform-list-font':
+    app.setFont(QFont(app.font().family(), 9), 'QAbstractItemView')
+import ui.correction_panel as cpn, ui.correction_popup as cp
+from audio_player import AudioPlayer
+from test_correction_popup import FakeStream, make_recordings
+tmp = tempfile.mkdtemp()
+os.environ[cpn.RECORDINGS_DIR_ENV] = tmp
+os.environ['APPDATA'] = os.path.join(tmp, 'appdata')
+make_recordings(tmp)
+player = lambda: AudioPlayer(stream_factory=lambda *a: FakeStream(*a))
+state = cpn.CorrectionState()
+popup = cp.CorrectionPopup(player=player(), state=state)
+page = cpn.CorrectionPanel(state=state, pastes=False, shortcuts=False, player=player())
+drawn = {}
+paint = cpn._RowDelegate.paint
+def spy(self, painter, option, index):
+    drawn[id(self.parent())] = (QFontInfo(option.font).pixelSize(), option.rect.height())
+    return paint(self, painter, option, index)
+cpn._RowDelegate.paint = spy
+page.show(); state.reload(); popup.open_popup(); app.processEvents()
+out = {}
+for name, panel in (('popup', popup.panel), ('page', page)):
+    view = panel.list
+    img = view.viewport().grab().toImage()
+    rect = view.visualItemRect(view.item(1))
+    left = rect.left() + panel._icon_px + 8
+    rows = [y for y in range(rect.top(), rect.bottom() + 1) for x in range(left, rect.right())
+            if QColor(img.pixel(x, y)).lightness() < 140]
+    cols = [x for x in range(left, rect.right()) for y in range(rect.top(), rect.bottom() + 1)
+            if QColor(img.pixel(x, y)).lightness() < 140]
+    out[name] = {'drawn_px': drawn[id(view)][0], 'row_height': drawn[id(view)][1],
+                 'list_px': QFontInfo(view.font()).pixelSize(),
+                 'edit_px': QFontInfo(panel.edit.font()).pixelSize(),
+                 'ink_height': max(rows) - min(rows) + 1, 'ink_width': max(cols) - min(cols) + 1}
+print(json.dumps(out))
+"""
+
+
+class ListFontInBothHosts(unittest.TestCase):
+    """The floating popup and the 修正 page draw the history rows at the same size."""
+
+    def measure(self, mode):
+        import subprocess
+        done = subprocess.run([sys.executable, '-c', HOST_FONT_SCRIPT, REPO, mode],
+                              capture_output=True, text=True, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+        import json
+        return json.loads(done.stdout.strip().splitlines()[-1])
+
+    def assert_same_hosts(self, measured):
+        popup, page = measured['popup'], measured['page']
+        self.assertEqual(popup, page)
+        self.assertEqual(popup['drawn_px'], popup['edit_px'], 'rows read at the box font')
+        self.assertEqual(popup['drawn_px'], popup['list_px'])
+
+    def test_plain_platform(self):
+        self.assert_same_hosts(self.measure('plain'))
+
+    def test_a_platform_that_gives_list_views_a_font_of_its_own(self):
+        measured = self.measure('platform-list-font')
+        self.assert_same_hosts(measured)
+        self.assertEqual(measured['page']['drawn_px'], 17)    # BASE_FONT_PT at 96 dpi
+
+
+class PanelFontIsDecidedByThePanel(Case):
+    def test_without_a_given_font_the_panel_uses_the_theme_base_font_size(self):
+        info = cpn.QFontInfo(self.panel.list.font())
+        self.assertEqual(self.panel.list.font().pointSizeF(), cpn.theme.BASE_FONT_PT)
+        self.assertEqual(self.panel._font.pointSizeF(), cpn.theme.BASE_FONT_PT)
+        self.assertEqual(info.pixelSize(), cpn.QFontInfo(self.popup.panel.list.font()).pixelSize())
+
+    def test_the_popup_hands_the_panel_no_font_of_its_own(self):
+        self.assertEqual(self.popup.panel._font, cpn.panel_font())
+
+
+class LabeledClipFallback(Case):
+    """rc.6 item 11: a labelled clip whose top-level wav the 「儲存錄音」 cap removed still plays,
+    from its hard link in <recordings>/labeled/."""
+
+    def setUp(self):
+        super().setUp()
+        from unittest import mock
+        self.peaks_of = []
+        real = cpn.waveform_peaks
+        patcher = mock.patch.object(cpn, 'waveform_peaks',
+                                    side_effect=lambda samples, *a: (self.peaks_of.append(len(samples)),
+                                                                     real(samples, *a))[1])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.top, self.kept = cp_wav(10), cp_wav(11)    # the two entries with a top-level wav
+        os.makedirs(os.path.join(self.tmp, 'labeled'))
+
+    def select(self, wav):
+        self.panel.show()
+        self.state.reload()
+        APP.processEvents()
+        self.panel.list.setCurrentRow(self.panel._row_of_entry(
+            [w for w, _ in self.state.entries].index(wav)))
+
+    def test_top_level_present_plays_it(self):
+        write_wav(os.path.join(self.tmp, 'labeled', self.top), frames=100)   # also linked
+        self.select(self.top)
+        self.assertEqual(self.panel.player.source(), os.path.join(self.tmp, self.top))
+        self.assertEqual(self.peaks_of[-1], 160)
+        self.assertEqual(self.panel.timeline.message(), '')
+
+    def test_only_labeled_plays_that(self):
+        os.remove(os.path.join(self.tmp, self.top))
+        write_wav(os.path.join(self.tmp, 'labeled', self.top), frames=100)
+        self.select(self.top)
+        self.assertEqual(self.panel.player.source(), os.path.join(self.tmp, 'labeled', self.top))
+        self.assertEqual(self.peaks_of[-1], 100, 'the waveform is drawn from the resolved file')
+        self.assertEqual(self.panel.timeline.message(), '')
+        self.assertTrue(self.panel.play_button.isEnabled())
+
+    def test_neither_shows_the_not_found_message(self):
+        missing = cp_wav(5)
+        self.select(missing)
+        self.assertEqual(self.panel.timeline.message(), cpn.tr(cpn.MISSING_AUDIO))
+        self.assertIsNone(self.panel.player.source())
+        self.assertFalse(self.panel.play_button.isEnabled())
+
+    def test_playback_follows_the_labeled_file(self):
+        os.remove(os.path.join(self.tmp, self.top))
+        write_wav(os.path.join(self.tmp, 'labeled', self.top), frames=100)
+        self.select(self.top)
+        self.panel.play_button.click()
+        self.assertEqual(self.panel.player.playbackState(), AudioPlayer.PlayingState)
+        self.assertEqual(self.panel.player.source(), os.path.join(self.tmp, 'labeled', self.top))
 
 
 if __name__ == '__main__':

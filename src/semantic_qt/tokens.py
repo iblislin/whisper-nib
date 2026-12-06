@@ -295,6 +295,11 @@ ABSOLUTE_RADIUS_PX = 4                   # site.variables @absoluteBorderRadius,
 BADGE_MARGIN_EM = 12 / 14                # below the screen's top edge; ours (the old 12 px)
 # Transcribing: the logo glyph engraved in Semantic's @lightTextColor (= LIGHT_TEXT)
 ENGRAVE_INK = LIGHT_TEXT
+# The big logo at the top of the 狀態 and 診斷 pages (rc.6 item 4): 96 logical px at the base font
+# of the reference screen, 13 pt = 17 px at 96 dpi, kept as em so it follows the font like every
+# length. WhisperWriter's own choice (Fomantic has no such thing).
+LOGO_REFERENCE_BASE_PX = 17
+LOGO_SIZE_EM = 96 / LOGO_REFERENCE_BASE_PX
 # Duration scale: WhisperWriter's own, for animations Fomantic does not define (rc.5 item 18).
 # A duration that a Fomantic CSS rule defines (TOGGLE_SLIDE_MS, FOCUS_FADE_MS, ...) is copied
 # one-to-one from that rule and is not on this scale.

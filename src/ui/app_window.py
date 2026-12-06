@@ -15,8 +15,8 @@ runtime facts) and hands it in with the set_* methods; the window only shows it.
 """
 import time
 
-from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QPainter
 from PySide6.QtWidgets import (
     QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
     QVBoxLayout, QWidget,
@@ -24,8 +24,10 @@ from PySide6.QtWidgets import (
 
 import app_info
 import diagnostics
+import icons
 from i18n import QT_TRANSLATE_NOOP, translate
 from semantic_qt import Dimmer, Loader, Message, Table
+from semantic_qt.form import qcolor
 from semantic_qt.stylesheet import ROLE
 from ui import theme
 from ui.settings_window import SettingsWindow, tab_icon
@@ -57,6 +59,44 @@ def tr(text):
 
 def _base(widget):
     return max(1, widget.fontInfo().pixelSize())
+
+
+def logo_side(base_px):
+    """The big logo's side in logical px: LOGO_SIZE_EM of the base font (96 at 13 pt, 96 dpi)."""
+    return theme.px(theme.LOGO_SIZE_EM, base_px)
+
+
+class LogoBanner(QWidget):
+    """The app logo (C2-high, engraved) at the top of the 狀態 and 診斷 pages (rc.6 item 4).
+
+    Drawn from the SVG for the physical size of the screen the window is on (icons.logo_pixmap
+    at the widget's devicePixelRatio, asked again on every paint, so moving the window to
+    another monitor re-renders it): never a bitmap scaled from another ratio.
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName('page_logo')
+        self.setAccessibleName(WINDOW_TITLE)
+        self._side = logo_side(_base(self))
+        self.setFixedSize(self._side, self._side)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+
+    def logo_pixmap(self, dpr=None):
+        """The pixmap painted at device ratio `dpr` (this widget's own by default)."""
+        return icons.logo_pixmap(self._side, self.devicePixelRatioF() if dpr is None else dpr)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.drawPixmap(0, 0, self.logo_pixmap())
+        painter.end()
+
+
+def add_logo(page):
+    """Put a LogoBanner at the top of `page`'s vertical layout, centred; the content follows."""
+    banner = LogoBanner()
+    page.layout().insertWidget(0, banner, 0, Qt.AlignHCenter)
+    return banner
 
 
 def _label(text, role=None, selectable=False):
@@ -342,6 +382,7 @@ class CorrectionPage(QWidget):
             'app_window', 'The floating window pastes the corrected text into the window you '
                           'were dictating into; this page only records the label.'))
         self.popup_button.clicked.connect(self.openPopupRequested)
+        self.render_icon()
         row.addWidget(self.popup_button)
         row.addStretch(1)
         layout.addLayout(row)
@@ -349,8 +390,24 @@ class CorrectionPage(QWidget):
         layout.addWidget(self.panel)
         layout.addStretch(1)
 
+    def render_icon(self, dpr=None):
+        """Phosphor `arrow-square-out` before the button's text (rc.6 item 18d): 1 em, in the
+        button's text colour, drawn for the screen's pixel ratio (the weight follows the
+        physical size, ui-design.md)."""
+        side = _base(self.popup_button)
+        self.popup_button.setIconSize(QSize(side, side))
+        self.popup_button.setIcon(icons.icon(
+            'arrow-square-out', side, qcolor(theme.BUTTON_TEXT),
+            self.devicePixelRatioF() if dpr is None else dpr))
+
+    def event(self, event):
+        if event.type() == QEvent.DevicePixelRatioChange:
+            self.render_icon()
+        return super().event(event)
+
     def showEvent(self, event):
         super().showEvent(event)
+        self.render_icon()              # the screen, and so its pixel ratio, is known only now
         self.panel.state.reload()       # whatever was dictated since the page was last shown
 
 
@@ -437,6 +494,7 @@ class AppWindow(SettingsWindow):
         # The status group goes in front of the settings tabs (item 21), a dividing header
         # 「設定」 between the two groups.
         self.status_page = StatusPage()
+        add_logo(self.status_page)
         self.status_page.downloadModelRequested.connect(self.downloadModelRequested)
         self.status_page.set_listening_keys(
             ConfigManager.get_config_value('recording_options', 'activation_key'))
@@ -461,6 +519,7 @@ class AppWindow(SettingsWindow):
         self.about_index = self.tabs.addTab(_scrolling(self.about_page), tr(ABOUT_TAB),
                                             tab_icon('info', base))
         self.diagnostics_page = DiagnosticsPage()
+        add_logo(self.diagnostics_page)
         self.diagnostics_index = self.tabs.addTab(
             _scrolling(self.diagnostics_page), tr(DIAGNOSTICS_TAB),
             tab_icon('stethoscope', base))
