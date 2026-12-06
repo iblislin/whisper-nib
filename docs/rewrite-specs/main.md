@@ -333,7 +333,9 @@ Order (pinned by a recorded-order test):
   §18, which holds no single-instance lock) sets `ipc_server = None`, prints one line naming the
   socket, and returns. It must neither unlink the real primary's socket nor answer its
   requests. Otherwise, when `name` is an absolute path, `os.makedirs(dirname, 0o700,
-  exist_ok=True)`; then `QLocalServer.removeServer(name)` (a crashed
+  exist_ok=True)`. An `OSError` there (read-only home) prints one line naming the socket and
+  the error, and carries on to the listen, which then fails and is reported in the same way
+  (round 3, review B2). Then `QLocalServer.removeServer(name)` (a crashed
   earlier run leaves its socket file and `listen` would fail with "address in use"); create
   `ipc_server = QLocalServer(self)`; `setSocketOptions(QLocalServer.UserAccessOption)` (the
   socket is reachable by this user only — any process that can connect can open a window on the
@@ -363,11 +365,19 @@ Order (pinned by a recorded-order test):
   unknown one — end with `sock.disconnectFromServer()` (which waits for a pending answer to be
   written).
 - `bin/whisper-correct` is the client: it writes `open` or `toggle` (default) and a newline.
-  The socket is `correction_ipc.ipc_name()`, a function of the user alone (0.2.1 round 2):
-  - Linux: the absolute path `<passwd home>/.config/WhisperWriter/whisperwriter-<uid>.sock`,
-    never derived from `$HOME`, `$XDG_RUNTIME_DIR` or `$TMPDIR` (Qt would resolve a bare name
-    under `$TMPDIR`). `start_ipc_server` first creates its directory (mode 0700).
-  - Windows: the pipe name `whisperwriter-<token user name>`.
+  The socket is `correction_ipc.ipc_name()`, a function of the user and the host alone (0.2.1
+  rounds 2 and 3):
+  - Linux: the absolute path
+    `<passwd home>/.config/WhisperWriter/whisperwriter-<uid>-<host>.sock`. It is never derived
+    from `$HOME`, `$XDG_RUNTIME_DIR` or `$TMPDIR` (Qt would resolve a bare name under
+    `$TMPDIR`). The host is there because an NFS home is shared and a Unix socket is not.
+    `start_ipc_server` first creates its directory (mode 0700). A uid without a passwd entry
+    falls back to the process's own absolute `$HOME`, with a printed line. Without that
+    either, `ipc_name()` returns `None` (never a name in the shared temp dir), and
+    `start_ipc_server` sets `ipc_server = None`, prints one line and returns.
+    `ipc_name()` never raises.
+  - Windows: the pipe name `whisperwriter-<DOMAIN_user>`, the token's user with its domain and
+    the backslash replaced by `_`.
 
   It is overridable through the environment variable `WHISPERWRITER_IPC_NAME`, which only the
   tests set, to avoid colliding with a real instance.
