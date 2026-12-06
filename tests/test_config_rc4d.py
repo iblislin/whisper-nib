@@ -68,7 +68,7 @@ class T2AcronymsInTitles(unittest.TestCase):
         got = {p: info.title for p, info in fields()}
         self.assertEqual(got['model_options.api.base_url'], 'Base URL')
         self.assertEqual(got['model_options.api.api_key'], 'API key')
-        self.assertEqual(got['model_options.whispercpp.use_gpu'], 'Use GPU')
+        self.assertEqual(got['model_options.whispercpp.device'], 'Device')
         self.assertEqual(got['model_options.local.vad_filter'], 'VAD filter')
         self.assertEqual(got['model_options.whispercpp.vad_model_path'], 'VAD model path')
         self.assertEqual(got['post_processing.opencc_config'], 'OpenCC config')

@@ -28,14 +28,16 @@ class T3TitlesInTheWindow(unittest.TestCase):
         w = window(self)
         # rc.4 wave F: the models' titles in the interface language (zh_TW in this module)
         self.assertEqual(w.settings['model_options.api.base_url'].field.label.text(), 'API 網址')
-        self.assertEqual(w.settings['model_options.whispercpp.use_gpu'].widget.text(), '使用 GPU')
+        self.assertEqual(w.settings['model_options.local.vad_filter'].widget.text(), 'VAD 過濾')
+        self.assertEqual(w.settings['model_options.whispercpp.device'].field.label.text(), '運算裝置')
         from i18n import uninstall
         from i18n_support import use_language
         uninstall()
         self.addCleanup(use_language, 'zh_TW')
         w = window(self)
         self.assertEqual(w.settings['model_options.api.base_url'].field.label.text(), 'Base URL')
-        self.assertEqual(w.settings['model_options.whispercpp.use_gpu'].widget.text(), 'Use GPU')
+        self.assertEqual(w.settings['model_options.local.vad_filter'].widget.text(), 'VAD filter')
+        self.assertEqual(w.settings['model_options.whispercpp.device'].field.label.text(), 'Device')
 
 
 class S1NoSampleRate(unittest.TestCase):
@@ -77,7 +79,7 @@ class P3FakeWindowsOnLinux(unittest.TestCase):
         self.assertTrue(w.settings['recording_options.input_backend'].field.isHidden())
         self.assertFalse(w.settings['correction_popup.hotkey'].field.isHidden())
         self.assertFalse(w.settings['updates.channel'].field.isHidden())
-        self.assertTrue(tab_visible(w, 'Correction popup'))
+        self.assertTrue(tab_visible(w, 'Correction and recordings'))
 
     def test_linux_typing_tools_are_not_offered(self):
         w = env_window(self, WIN)
@@ -94,7 +96,7 @@ class P4Linux(unittest.TestCase):
         self.assertTrue(w.settings['correction_popup.hotkey'].field.isHidden())
         # rc.5 item 25: the tab also holds the list length, which every platform has, so it
         # stays; only the hotkey in it is Windows-only
-        self.assertTrue(tab_visible(w, 'Correction popup'))
+        self.assertTrue(tab_visible(w, 'Correction and recordings'))
         self.assertFalse(w.settings['correction_popup.history_length'].field.isHidden())
         self.assertFalse(tab_visible(w, 'Updates'))
         self.assertTrue(tab_visible(w, 'Misc'))      # control

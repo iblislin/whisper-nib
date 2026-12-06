@@ -136,6 +136,11 @@ ELEMENTS = [
             notes='hover is the whole-row selectable-table highlight; a disabled field dims its label'),
     element('Field help line', ['QLabel[field-hint]'], 'globals/site: muted text colour', STYLED,
             None, S(NA, NA, NA, Y, NA), 'qss'),
+    element('Field note line', ['QLabel[field-note]'],
+            'elements/header: ui orange / ui red header text colours', STYLED, None,
+            S(NA, NA, NA, Y, NA), 'qss',
+            notes='a live line under a control (the token counters): hint grey, bold orange from '
+                  'the warning level, bold red at the error level; the text always says why'),
     element('Error prompt', ['semantic_qt.PromptLabel'],
             'collections/form: .field .pointing.prompt.label', HARNESS, 'form-field', S(), 'none'),
     element('Restart badge', ['QLabel[field-badge]'], 'elements/label: ui small basic orange label',

@@ -50,6 +50,7 @@ from ui import theme  # noqa: E402
 from ui.settings_widgets import (  # noqa: E402
     HotkeyListEditor, SettingPathField, SoundDeviceInput, WinHotkeyInput, WinHotkeyPanel,
 )
+from ui.token_budget import TokenBudget  # noqa: E402
 from ui.window_base import Window  # noqa: E402
 from utils import ConfigManager  # noqa: E402
 
@@ -155,7 +156,9 @@ def setting_text(path, text):
 
 
 def tab_title(category):
-    return translate('config:tabs', setting_label(category))
+    """The tab's title: the models' `TAB_TITLES` where a tab is not named after its key."""
+    return translate('config:tabs', config_models.TAB_TITLES.get(category)
+                     or setting_label(category))
 
 
 def reason_text(reason):
@@ -184,6 +187,31 @@ def option_help(path, meta, option):
     return translate(f'config:{path}', text) if text else ''
 
 
+def _arrange(entries, meta_of, names_of):
+    """`entries` in display order: the members of one section gathered at its first member,
+    then each `display_after` entry moved right behind its target. `names_of(entry)` are the
+    names a `display_after` may call the entry by."""
+    placed = []
+    for entry in entries:
+        section = meta_of(entry).get('section')
+        last = max((i for i, other in enumerate(placed)
+                    if section and meta_of(other).get('section') == section), default=None)
+        placed.insert(len(placed) if last is None else last + 1, entry)
+
+    for entry in list(placed):
+        target = meta_of(entry).get('display_after')
+        if not target or all(target not in names_of(other) for other in placed):
+            continue
+        placed.remove(entry)
+        placed.insert(next(i for i, other in enumerate(placed) if target in names_of(other)) + 1,
+                      entry)
+    return placed
+
+
+def _relative_name(sub_category, key):
+    return key if sub_category is None else f'{sub_category}.{key}'
+
+
 def ordered_settings(settings):
     """[(sub_category, key, meta)] in display order for one schema category.
 
@@ -196,25 +224,30 @@ def ordered_settings(settings):
             entries.append((None, name, node))
         else:
             entries += [(name, key, meta) for key, meta in node.items()]
+    return _arrange(entries, lambda entry: entry[2],
+                    lambda entry: (_relative_name(entry[0], entry[1]),))
 
-    placed = []
-    for entry in entries:
-        section = entry[2].get('section')
-        last = max((i for i, other in enumerate(placed)
-                    if section and other[2].get('section') == section), default=None)
-        placed.insert(len(placed) if last is None else last + 1, entry)
 
-    def name_of(entry):
-        return entry[1] if entry[0] is None else f'{entry[0]}.{entry[1]}'
+def tab_settings(schema, tab):
+    """[(category, sub_category, key, meta)] in display order for the tab of one category.
 
-    for entry in list(placed):
-        target = entry[2].get('display_after')
-        if not target or all(name_of(other) != target for other in placed):
-            continue
-        placed.remove(entry)
-        placed.insert(next(i for i, other in enumerate(placed) if name_of(other) == target) + 1,
-                      entry)
-    return placed
+    The tab's own settings in schema order, then the settings of other categories that declare
+    `tab` = this one (display placement only: they keep their own category's keys), arranged as
+    `ordered_settings` does; a `display_after` names its target relative to the target's
+    category ("sub.key") or by its full dotted path.
+    """
+    entries = []
+    for category, settings in schema.items():
+        for sub_category, key, meta in ordered_settings(settings):
+            if meta.get('tab', category) == tab:
+                entries.append((category, sub_category, key, meta))
+    entries.sort(key=lambda entry: entry[0] != tab)      # stable: the tab's own come first
+
+    def names_of(entry):
+        relative = _relative_name(entry[1], entry[2])
+        return (relative, f'{entry[0]}.{relative}')
+
+    return _arrange(entries, lambda entry: entry[3], names_of)
 
 
 def model_option_visible(sub_category, key, use_api, backend):
@@ -287,6 +320,7 @@ class Setting:
             self.field.label.setObjectName(f'{self.prefix}_label')
         if meta.get('apply') == 'restart':
             self.field.set_badge(translate('settings_window', RESTART_BADGE))
+        self.build_unlimited(stored)
         targets = self.error_targets()
         if targets:
             self.field.error_targets = targets
@@ -308,6 +342,40 @@ class Setting:
             if verdict is not None and not verdict.applies:
                 greyed[option] = reason_text(verdict.reason)
         return offered, greyed
+
+    def build_unlimited(self, stored):
+        """The 「不限」 toggle of an int setting that declares `unlimited` (the stored value that
+        means no limit): beside the number; on, the number is disabled and reads the setting's
+        `unlimited_text`, and the value is the unlimited one. The number remembers what was in
+        it, for when the toggle goes off."""
+        self.unlimited = self.meta.get('unlimited') if self.kind == 'number' else None
+        self.unlimited_toggle = None
+        if self.unlimited is None:
+            return
+        self.unlimited_text = setting_text(self.path, self.meta.get('unlimited_text') or '')
+        self.last_number = self.spin.value()
+        toggle = Toggle(translate('settings_window', 'Unlimited'), False)
+        toggle.setObjectName(f'{self.prefix}_unlimited')
+        self.unlimited_toggle = self.field.add_companion(toggle)
+        self.field.set_control_gate(lambda: not toggle.isChecked())
+        toggle.toggled.connect(self.unlimited_changed)
+        if stored == self.unlimited:
+            toggle.setChecked(True)
+
+    def unlimited_changed(self, on):
+        spin = self.spin
+        if on:
+            self.last_number = spin.value()
+            spin.setSpecialValueText(self.unlimited_text)
+            spin.setValue(spin.minimum())      # the minimum shows the special text
+        else:
+            spin.setSpecialValueText('')
+            spin.setValue(self.last_number)
+        self.field.refresh_enabled()
+
+    @property
+    def is_unlimited(self):
+        return self.unlimited_toggle is not None and self.unlimited_toggle.isChecked()
 
     def fits_one_row(self, offered):
         """Do the offered options' labels fit one row in every interface language?"""
@@ -343,7 +411,10 @@ class Setting:
         if kind == 'toggle':
             return Toggle(self.label, bool(stored))
         if kind == 'number':
-            args = (meta.get('min', 0), meta.get('max', 2 ** 31 - 1), meta.get('step', 1), stored)
+            low = meta.get('min', 0)
+            if meta.get('unlimited') is not None and low <= meta['unlimited']:
+                low = meta['unlimited'] + 1     # the sentinel is the toggle's, not a number
+            args = (low, meta.get('max', 2 ** 31 - 1), meta.get('step', 1), stored)
             unit = (meta.get('suffix') or '').strip()
             return number_with_unit(*args, unit) if unit else NumberInput(*args)
         if kind == 'decimal':
@@ -421,7 +492,10 @@ class Setting:
         if kind == 'toggle':
             return [widget.toggled]
         if kind in ('number', 'decimal'):
-            return [self.spin.valueChanged, self.spin.lineEdit().textChanged]
+            signals = [self.spin.valueChanged, self.spin.lineEdit().textChanged]
+            if self.unlimited_toggle is not None:
+                signals.append(self.unlimited_toggle.toggled)
+            return signals
         if kind == 'button_group':
             return [widget.valueChanged]
         if kind == 'dropdown':
@@ -444,6 +518,8 @@ class Setting:
         if kind == 'toggle':
             return widget.isChecked()
         if kind in ('number', 'decimal'):
+            if self.is_unlimited:
+                return str(self.unlimited)
             return self.spin.lineEdit().text()
         if kind in ('button_group', 'dropdown', 'editable_dropdown', 'sound_device'):
             return widget.value()
@@ -470,7 +546,7 @@ class Setting:
         if kind == 'toggle':
             return bool(self.widget.isChecked())
         if kind == 'number':
-            return int(self.spin.value())
+            return self.unlimited if self.is_unlimited else int(self.spin.value())
         if kind == 'decimal':
             return float(self.spin.value())
         if kind in ('button_group', 'dropdown', 'sound_device'):
@@ -486,6 +562,10 @@ class Setting:
         if kind == 'toggle':
             widget.setChecked(bool(value))
         elif kind == 'number':
+            if self.unlimited_toggle is not None:
+                self.unlimited_toggle.setChecked(value == self.unlimited)
+                if self.is_unlimited:
+                    return
             self.spin.setValue(int(value) if value else 0)
         elif kind == 'decimal':
             self.spin.setValue(float(value) if value else 0.0)
@@ -510,7 +590,8 @@ class Setting:
         kind, widget = self.kind, self.widget
         if self.extra_option is not None and self.peek() == self.extra_option:
             return config_models.option_error(self.extra_option)
-        if kind in ('number', 'decimal') and not self.spin.hasAcceptableInput():
+        if kind in ('number', 'decimal') and not self.is_unlimited \
+                and not self.spin.hasAcceptableInput():
             spin = self.spin
             if kind == 'number':
                 return translate('settings_window',
@@ -561,6 +642,7 @@ class SettingsWindow(Window):
         self.hotkey_connected = False
         self.category_fields = {}
         self.build_tabs()
+        self.token_budget = TokenBudget(self)
         self.build_restart_message()
         self.build_action_bar()
         self.wire_conditions()
@@ -573,7 +655,7 @@ class SettingsWindow(Window):
         self.tabs = VerticalTabs()
         self.main_layout.addWidget(self.tabs, 1)
         base = max(1, self.fontInfo().pixelSize())
-        for category, entries in self.schema.items():
+        for category in self.schema:
             page = QScrollArea()
             page.setWidgetResizable(True)
             page.setFrameShape(QFrame.NoFrame)
@@ -585,27 +667,29 @@ class SettingsWindow(Window):
             self.tabs.addTab(page, tab_title(category), tab_icon(category, base))
             self.tab_categories.append(category)
             self.tab_pages[category] = page
-            self.fill_tab(category, entries, layout)
+            self.fill_tab(category, layout)
             layout.addItem(QSpacerItem(0, theme.px(theme.FIELD_MARGIN_EM * 2, base),
                                        QSizePolicy.Minimum, QSizePolicy.Expanding))
 
-    def fill_tab(self, category, entries, layout):
-        """The fields of one category, a dividing header before the first of each section."""
+    def fill_tab(self, tab, layout):
+        """The fields of one tab (its own category's settings, then those that declare `tab`
+        for it), a dividing header before the first of each section. A setting keeps the keys
+        of its own category whichever tab shows it."""
         current = None       # the section being built: only an entry with a section changes it
-        self.category_fields[category] = []
-        for sub_category, key, meta in ordered_settings(entries):
+        self.category_fields[tab] = []
+        for category, sub_category, key, meta in tab_settings(self.schema, tab):
             if widget_kind(meta) is None:
                 continue
             section = meta.get('section')
             if section and section != current:
                 header = DividingHeader(section_title(section))
-                header.setObjectName(f'{category}_{section}_header')
+                header.setObjectName(f'{tab}_{section}_header')
                 layout.addWidget(header)
                 self.sections.append((header, []))
                 current = section
             setting = Setting(self, category, sub_category, key, meta)
             self.settings[setting.path] = setting
-            self.category_fields[category].append(setting.field)
+            self.category_fields[tab].append(setting.field)
             layout.addWidget(setting.field)
             if section:
                 self.sections[-1][1].append(setting)

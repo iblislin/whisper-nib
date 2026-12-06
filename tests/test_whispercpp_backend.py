@@ -95,7 +95,7 @@ class ParseOptions(unittest.TestCase):
             wcpp.parse_options(model_options(extra_args='"unterminated'))
 
     def test_gpu_and_sns_off(self):
-        o = wcpp.parse_options(model_options(use_gpu=False, suppress_nst=False))
+        o = wcpp.parse_options(model_options(device='cpu', suppress_nst=False))
         self.assertFalse(o['use_gpu'])
         self.assertFalse(o['suppress_nst'])
 
@@ -134,7 +134,7 @@ class Schema(unittest.TestCase):
 
     def test_whispercpp_section_defaults_parse(self):
         section = self.schema['model_options']['whispercpp']
-        self.assertEqual(set(section), {'server_path', 'model_path', 'vad_model_path', 'use_gpu',
+        self.assertEqual(set(section), {'server_path', 'model_path', 'vad_model_path', 'device',
                                         'flash_attn', 'threads', 'suppress_nst', 'extra_args'})
         for meta in section.values():   # the settings window needs a flat value/type/description
             self.assertIn('value', meta)
@@ -164,7 +164,7 @@ class RequestBuilding(unittest.TestCase):
         self.assertEqual(cmd[cmd.index('-vm') + 1], '/m/silero.bin')
         self.assertNotIn('-ng', cmd)
         self.assertEqual(cmd[-1], '-nfa')
-        o = wcpp.parse_options(model_options(use_gpu=False))
+        o = wcpp.parse_options(model_options(device='cpu'))
         cmd = wcpp.build_server_command(o, 1)
         self.assertIn('-ng', cmd)
         self.assertNotIn('-vm', cmd)

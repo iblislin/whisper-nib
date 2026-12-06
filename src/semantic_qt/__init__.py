@@ -12,7 +12,9 @@ from .buttons import Buttons
 from .chip_editor import Chip, ChipEditor
 from .dimmer import Dimmer
 from .fonts import base_font, pin_base_font
-from .form import Field, FocusFade, PromptLabel, has_error_state, popup_text, set_error_state
+from .form import (
+    Field, FocusFade, PromptLabel, has_error_state, popup_text, set_error_state, set_note,
+)
 from .header import DividingHeader
 from .inputs import DecimalInput, Dropdown, NumberInput, TextArea
 from .labeled_input import LabeledInput, number_with_unit
@@ -34,5 +36,6 @@ __all__ = [
     'LabeledInput', 'ListEditor', 'Loader', 'LoaderRing', 'LoadingSpinner', 'Message', 'Modal', 'base_font', 'number_with_unit', 'pin_base_font',
     'NumberInput', 'PathField', 'Progress', 'PromptLabel', 'ScrollbarFade', 'TEXT', 'TOGGLE', 'TextArea', 'ThemeHelpers',
     'Table', 'Toggle', 'VerticalTabs', 'build_stylesheet', 'has_error_state', 'install_theme_helpers', 'paint_toggle',
-    'is_loading', 'popup_text', 'remove_theme_helpers', 'set_error_state', 'set_loading', 'theme_helpers',
+    'is_loading', 'popup_text', 'remove_theme_helpers', 'set_error_state', 'set_loading', 'set_note',
+    'theme_helpers',
 ]

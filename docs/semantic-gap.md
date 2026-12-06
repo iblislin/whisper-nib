@@ -8,8 +8,8 @@ Counted per element KIND (containers are not counted); the platform elements del
 
 | | harness | styled | plain | total |
 |---|---|---|---|---|
-| start of rc.5 | 13 | 24 | 7 | 44 |
-| after rc.5 | 13 | 27 | 4 | 44 |
+| start of rc.5 | 13 | 25 | 7 | 45 |
+| after rc.5 | 13 | 28 | 4 | 45 |
 
 The walk covered **22** scenes. Widgets of a `plain` element in them: none. (Widget counts are not in this document: they follow the machine, e.g. how many rows the diagnostics table has; `tools/semantic_gap.py --walk` prints them.)
 
@@ -28,15 +28,15 @@ States still **missing** where Fomantic defines them and the application can rea
 | Element | Fomantic component: variation | Status | Harness row | hover | active | focus | disabled | loading | In the walk | Fixed in rc.5 |
 |---|---|---|---|---|---|---|---|---|---|---|
 | Button (grey, primary, basic) | elements/button: ui button, ui primary button, ui basic button | harness | button | yes | yes | yes | yes | yes | seen in 18 scenes | loading: `set_loading` (button.css `.ui.loading.button`) |
-| Icon button | elements/button: ui icon button | styled |  | yes | yes | yes | yes | n/a | seen in 3 scenes |  |
+| Icon button | elements/button: ui icon button | styled |  | yes | yes | yes | yes | n/a | seen in 4 scenes |  |
 | Button group (choose a state) | elements/button: ui buttons (the selected member primary) | styled |  | yes | yes | yes | yes | n/a | seen in 5 scenes |  |
 | Button group (actions) | elements/button: ui buttons (grey + primary) | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
 | Vertical tab item | collections/menu: ui vertical tabular menu .item | harness | menu | yes | yes | yes | yes | n/a | seen in 1 scene |  |
 | Chip delete icon | elements/label: .delete.icon | styled |  | yes | n/a | n/a | n/a | n/a | seen in 2 scenes |  |
-| Toggle | modules/checkbox: ui toggle checkbox | harness | checkbox | yes | yes | yes | yes | n/a | seen in 5 scenes | active: the pressed label text (checkbox.css `input:active ~ label`) |
+| Toggle | modules/checkbox: ui toggle checkbox | harness | checkbox | yes | yes | yes | yes | n/a | seen in 6 scenes | active: the pressed label text (checkbox.css `input:active ~ label`) |
 | Text input | elements/input: ui input | harness | input | yes | n/a | yes | yes | n/a | seen in 4 scenes | hover: border rgba(34,36,38,.35) (input.css `input:hover:not(:focus)`) |
-| Action input (path display) | elements/input: ui action input | styled |  | yes | n/a | yes | yes | n/a | seen in 2 scenes | hover (as the text input) |
-| Number input | elements/input: ui input (type=number) | styled |  | yes | n/a | yes | yes | n/a | seen in 4 scenes | hover (as the text input) |
+| Action input (path display) | elements/input: ui action input | styled |  | yes | n/a | yes | yes | n/a | seen in 3 scenes | hover (as the text input) |
+| Number input | elements/input: ui input (type=number) | styled |  | yes | n/a | yes | yes | n/a | seen in 3 scenes | hover (as the text input) |
 | Right labeled number input | elements/input: ui right labeled input | styled |  | yes | n/a | yes | yes | n/a | seen in 2 scenes | hover (as the text input) |
 | Textarea | collections/form: ui form textarea | styled |  | yes | n/a | yes | yes | n/a | seen in 1 scene | hover (as the text input) |
 | Plain text box | collections/form: ui form textarea | styled |  | yes | n/a | yes | yes | n/a | seen in 4 scenes | hover (as the text input) |
@@ -44,8 +44,9 @@ States still **missing** where Fomantic defines them and the application can rea
 | Dropdown list item | modules/dropdown: .menu > .item, .active.item | harness | dropdown | yes | yes | n/a | n/a | n/a | seen in 2 scenes | active: the current value is bold (dropdown.css `.active.item`) |
 | Field (label above its control) | collections/form: ui form .field | harness | form-field | yes | n/a | n/a | yes | n/a | seen in 9 scenes |  |
 | Field help line | globals/site: muted text colour | styled |  | n/a | n/a | n/a | yes | n/a | seen in 7 scenes |  |
+| Field note line | elements/header: ui orange / ui red header text colours | styled |  | n/a | n/a | n/a | yes | n/a | seen in 1 scene |  |
 | Error prompt | collections/form: .field .pointing.prompt.label | harness | form-field | n/a | n/a | n/a | n/a | n/a | seen in 7 scenes |  |
-| Restart badge | elements/label: ui small basic orange label | harness | label | n/a | n/a | n/a | yes | n/a | seen in 4 scenes |  |
+| Restart badge | elements/label: ui small basic orange label | harness | label | n/a | n/a | n/a | yes | n/a | seen in 5 scenes |  |
 | Keycap | elements/label: ui small basic label | harness | label | n/a | n/a | n/a | yes | n/a | seen in 3 scenes |  |
 | Chip | elements/label: ui label with a delete icon (a keycap chip: ui basic label) | styled |  | n/a | n/a | yes | n/a | n/a | seen in 2 scenes |  |
 | Table | collections/table: ui compact celled striped selectable table | styled |  | yes | n/a | n/a | n/a | n/a | seen in 3 scenes |  |
@@ -57,7 +58,7 @@ States still **missing** where Fomantic defines them and the application can rea
 | Text loader | elements/loader: ui text loader (in a ui active inverted dimmer) | styled |  | n/a | n/a | n/a | n/a | n/a | not a widget in the tree | was plain; the element did not exist: a reload showed only a message on the 狀態 page |
 | Progress | modules/progress: ui primary progress | harness | progress | n/a | n/a | n/a | n/a | n/a | seen in 3 scenes |  |
 | Tooltip | modules/popup: ui popup | harness | popup | n/a | n/a | n/a | n/a | n/a | not a widget in the tree |  |
-| Dividing header | elements/header: ui dividing header | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 2 scenes |  |
+| Dividing header | elements/header: ui dividing header | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 4 scenes |  |
 | Vertical tabs pane | elements/segment: ui attached segment | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Scroll bar | globals/site: custom scrollbar | styled |  | yes | n/a | n/a | n/a | n/a | seen in 15 scenes |  |
 | Plain text | globals/site: body text | styled |  | n/a | n/a | n/a | yes | n/a | seen in 10 scenes | was plain; the palette text colour is Semantic's rgba(0,0,0,.87), not pure black |
@@ -82,6 +83,7 @@ Notes per element:
 - **Dropdown**: the editable one is `ui search selection dropdown` (search is pending in the harness); `active` is the open look
 - **Dropdown list item**: item hover from the stylesheet (`QComboBox QAbstractItemView::item:hover`); the current value is bold and .95 black (`.active.item`), set through the model because a stylesheet cannot pick one item (`Dropdown._mark_current`)
 - **Field (label above its control)**: hover is the whole-row selectable-table highlight; a disabled field dims its label
+- **Field note line**: a live line under a control (the token counters): hint grey, bold orange from the warning level, bold red at the error level; the text always says why
 - **Chip**: the harness has no delete icon yet; a chip has no hover look in Fomantic (only a link label has)
 - **Table**: row hover is the `semanticHover` property set on every cell of the row (semantic_qt/table.py)
 - **History list**: row hover and selection are now also in the application stylesheet (`QListWidget::item:hover` / `:selected`), the same values as the panel's own
@@ -118,11 +120,11 @@ Each window, page, modal, popup and open drop-down list is built offscreen at it
 
 - **main window / 狀態**: Button (grey, primary, basic), Message, Scroll bar, Status dot, Table
 - **main window / 修正**: Button (grey, primary, basic), History list, Keycap, Plain text, Plain text box, Scroll bar, Shortcut key table, Waveform seek bar
-- **main window / 模型**: Action input (path display), Button (grey, primary, basic), Button group (choose a state), Dropdown, Error prompt, Field (label above its control), Field help line, Icon button, Message, Number input, Plain text, Scroll bar, Text input, Textarea, Toggle
-- **main window / 錄音**: Button (grey, primary, basic), Button group (choose a state), Chip, Chip delete icon, Dropdown, Error prompt, Field (label above its control), Field help line, Keycap, Plain text, Restart badge, Right labeled number input, Scroll bar, Toggle
+- **main window / 模型**: Action input (path display), Button (grey, primary, basic), Button group (choose a state), Dropdown, Error prompt, Field (label above its control), Field help line, Field note line, Icon button, Message, Number input, Plain text, Scroll bar, Text input, Textarea, Toggle
+- **main window / 錄音**: Button (grey, primary, basic), Button group (choose a state), Chip, Chip delete icon, Dividing header, Dropdown, Error prompt, Field (label above its control), Field help line, Icon button, Keycap, Plain text, Restart badge, Right labeled number input, Scroll bar, Toggle
 - **main window / 後處理**: Button (grey, primary, basic), Button group (choose a state), Dividing header, Dropdown, Error prompt, Field (label above its control), Field help line, Icon button, List editor rows, Plain text, Restart badge, Right labeled number input, Scroll bar, Text input, Toggle
-- **main window / 其他**: Action input (path display), Button (grey, primary, basic), Button group (choose a state), Error prompt, Field (label above its control), Field help line, Message, Number input, Restart badge, Scroll bar, Toggle
-- **main window / 修正視窗**: Button (grey, primary, basic), Error prompt, Field (label above its control), Field help line, Message, Number input, Scroll bar, Text input
+- **main window / 其他**: Action input (path display), Button (grey, primary, basic), Button group (choose a state), Error prompt, Field (label above its control), Field help line, Message, Restart badge, Scroll bar, Toggle
+- **main window / 修正與錄音**: Action input (path display), Button (grey, primary, basic), Dividing header, Error prompt, Field (label above its control), Field help line, Message, Number input, Restart badge, Scroll bar, Text input, Toggle
 - **main window / 更新**: Button (grey, primary, basic), Button group (choose a state), Error prompt, Field (label above its control), Field help line, Message, Restart badge, Scroll bar, Table, Toggle
 - **main window / 關於**: Button (grey, primary, basic), Field (label above its control), Message, Plain text, Scroll bar
 - **main window / 診斷**: Button (grey, primary, basic), Field (label above its control), Plain text, Scroll bar, Table
@@ -146,12 +148,12 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 | Qt class | Calls | Becomes (element) | Where |
 |---|---|---|---|
 | `QLabel` | 13 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:178, evalset/ui.py:181, evalset/ui.py:193, evalset/ui.py:542 and 9 more |
-| `QLineEdit` | 2 | Text input | ui/settings_widgets.py:339, ui/settings_window.py:396 |
+| `QLineEdit` | 2 | Text input | ui/settings_widgets.py:342, ui/settings_window.py:467 |
 | `QListWidget` | 1 | History list | ui/correction_panel.py:759 |
 | `QMenu` | 1 | Tray menu | tray.py:80 |
 | `QPlainTextEdit` | 1 | Plain text box | ui/correction_panel.py:785 |
 | `QPushButton` | 19 | Button (grey, primary, basic) | evalset/ui.py:226, ui/app_window.py:109, ui/app_window.py:113, ui/app_window.py:127 and 15 more |
-| `QScrollArea` | 2 | (a layout widget, no look of its own) | ui/app_window.py:74, ui/settings_window.py:577 |
+| `QScrollArea` | 2 | (a layout widget, no look of its own) | ui/app_window.py:74, ui/settings_window.py:659 |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
 | `QWidget` | 7 | (a layout widget, no look of its own) | ui/app_window.py:268, ui/app_window.py:290, ui/correction_panel.py:495, ui/correction_popup.py:276 and 3 more |
 

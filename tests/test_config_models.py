@@ -41,7 +41,8 @@ def entries(schema):
 
 # rc.3 settings the models no longer have (rc.5 item 10 merged them into misc.status_indicator;
 # config_models.migrate_stored carries an old file over): rc3_entries() leaves them out.
-REMOVED_SINCE_RC3 = ('misc.hide_status_window', 'misc.recording_indicator')
+REMOVED_SINCE_RC3 = ('misc.hide_status_window', 'misc.recording_indicator',
+                     'model_options.whispercpp.use_gpu')    # rc.6 item 6: became device
 
 
 def rc3_entries():
@@ -62,21 +63,26 @@ def flatten(tree, trail=()):
     return out
 
 
+# rc.6 item 9: the lowest value the models take for these, where it is below the rc.3 minimum
+# (the number in the window still starts at the rc.3 minimum: -1 is the 「不限」 toggle's).
+UNLIMITED_SINCE_RC3 = {'misc.save_recordings': -1}
+
 # Settings added after rc.3, with their defaults: every parity test below expects exactly
 # the rc.3 keys plus these (rc.4 wave D: the recordings and log folders, null = default).
 ADDED_SINCE_RC3 = {'misc.recordings_dir': None, 'misc.log_dir': None,
                    'misc.ui_language': 'auto',   # rc.4 wave F: the interface language
                    'recording_options.use_previous_context': True,    # rc.5 item 12
                    'misc.status_indicator': True,                     # rc.5 item 10
-                   'correction_popup.history_length': 100}            # rc.5 item 25
+                   'correction_popup.history_length': 100,            # rc.5 item 25
+                   'model_options.whispercpp.device': 'gpu'}          # rc.6 item 6
 
 
 class K1KeysAndDefaults(unittest.TestCase):
     def test_every_yaml_key_exists_in_the_models_with_the_same_default(self):
         from config_models import Config
         expected = {path: (e['value'], type(e['value'])) for path, e in rc3_entries().items()}
-        # Control: the reference really was read (hand count: 24 + 7 + 11 + 5 + 1 + 2, less the two settings rc.5 merged).
-        self.assertEqual(len(expected), 48)
+        # Control: the reference really was read (hand count: 24 + 7 + 11 + 5 + 1 + 2, less the two settings rc.5 merged and use_gpu, which rc.6 made `device`).
+        self.assertEqual(len(expected), 47)
         expected.update({p: (v, type(v)) for p, v in ADDED_SINCE_RC3.items()})
         got = {path: (v, type(v)) for path, v in flatten(Config().model_dump()).items()}
         self.assertEqual(got, expected)
@@ -99,6 +105,10 @@ class K2TypesAndMetadata(unittest.TestCase):
         known = {k for e in reference.values() for k in e} - {'value', 'description', 'enabled_when'}
         self.assertEqual(known, set(K2_KEYS))   # control: no YAML metadata key goes unchecked
         expected = {p: {k: e[k] for k in K2_KEYS if k in e} for p, e in reference.items()}
+        for path, low in UNLIMITED_SINCE_RC3.items():
+            expected[path]['min'] = low
+        # rc.6 item 12: save_recordings shows on the correction tab, right after the list length
+        expected['misc.save_recordings']['display_after'] = 'correction_popup.history_length'
         got = {p: {k: e[k] for k in K2_KEYS if k in e} for p, e in generated_entries().items()
                if p not in ADDED_SINCE_RC3}
         self.assertEqual(got, expected)
@@ -140,7 +150,7 @@ SAMPLE_USER_CONFIG = {
         'common': {'language': 'zh', 'temperature': 0.2, 'hotwords': 'Kafka, GitLab'},
         'local': {'model': 'large-v3-turbo', 'device': 'cuda', 'vad_filter': True,
                   'backend': 'whispercpp'},
-        'whispercpp': {'use_gpu': False, 'threads': 8, 'flash_attn': 'off'},
+        'whispercpp': {'device': 'cpu', 'threads': 8, 'flash_attn': 'off'},
     },
     'recording_options': {'activation_key': 'f13, ctrl+shift+space', 'sample_rate': 16000,
                           'sound_device': None, 'recording_mode': 'press_to_toggle'},
@@ -272,7 +282,7 @@ class A3MissingSections(FacadeCase):
         self.assertEqual(cm.get_config_section('correction_popup'),
                          {'hotkey': 'win+q', 'history_length': 100})
         self.assertEqual(cm.get_config_section('model_options', 'whispercpp'), {
-            'server_path': None, 'model_path': None, 'vad_model_path': None, 'use_gpu': True,
+            'server_path': None, 'model_path': None, 'vad_model_path': None, 'device': 'gpu',
             'flash_attn': 'auto', 'threads': 4, 'suppress_nst': True, 'extra_args': None})
         self.assertEqual(cm.get_config_value('misc', 'save_recordings'), 5)
         self.assertIs(cm.get_config_value('misc', 'print_to_terminal'), True)
@@ -354,9 +364,11 @@ class B1Ranges(unittest.TestCase):
         for path, e in numbers.items():
             keys = path.split('.')
             delta = 1 if e['type'] == 'int' else 0.001
+            low = UNLIMITED_SINCE_RC3.get(path, e['min'])     # rc.6 item 9: -1 is "keep all"
             self.assertIsNone(field_error(keys, e['min']), path)
             self.assertIsNone(field_error(keys, e['max']), path)
-            self.assertIsNotNone(field_error(keys, e['min'] - delta), path)
+            self.assertIsNone(field_error(keys, low), path)
+            self.assertIsNotNone(field_error(keys, low - delta), path)
             self.assertIsNotNone(field_error(keys, e['max'] + delta), path)
         # spelled out for two of them
         self.assertIsNotNone(field_error(['model_options', 'common', 'temperature'], 1.5))
@@ -533,14 +545,14 @@ WHISPERCPP = {'model_options.use_api': False, 'model_options.local.backend': 'wh
 
 
 class C1FlashAttnNeedsGpu(unittest.TestCase):
-    def test_flash_attn_does_not_apply_while_use_gpu_is_off(self):
+    def test_flash_attn_does_not_apply_while_the_device_is_cpu(self):
         from config_models import applicability
         keys = ('model_options', 'whispercpp', 'flash_attn')
-        off = applicability(keys, config_with(**WHISPERCPP, **{'model_options.whispercpp.use_gpu': False}))
+        off = applicability(keys, config_with(**WHISPERCPP, **{'model_options.whispercpp.device': 'cpu'}))
         self.assertFalse(off.applies)
         self.assertFalse(off.hidden)          # greyed out, not hidden: same feature
         self.assertTrue(off.reason)           # the tooltip says why
-        on = applicability(keys, config_with(**WHISPERCPP, **{'model_options.whispercpp.use_gpu': True}))
+        on = applicability(keys, config_with(**WHISPERCPP, **{'model_options.whispercpp.device': 'gpu'}))
         self.assertTrue(on.applies)
 
 
@@ -588,7 +600,7 @@ class C4ApiVersusLocal(unittest.TestCase):
     def test_local_sections_do_not_apply_with_use_api(self):
         from config_models import applicability
         local = self.section_keys('local') + self.section_keys('whispercpp')
-        self.assertEqual(len(local), 16)   # control
+        self.assertEqual(len(local), 15)   # control
         for keys in local:
             got = applicability(keys, config_with(**{'model_options.use_api': True}))
             self.assertEqual((got.applies, got.hidden), (False, True), keys)
@@ -614,10 +626,10 @@ class C5BackendSections(unittest.TestCase):
 
     def test_whispercpp_section_applies_only_to_whispercpp(self):
         keys = [tuple(p.split('.')) for p in rc3_entries() if p.startswith('model_options.whispercpp.')]
-        self.assertEqual(len(keys), 8)   # control
+        self.assertEqual(len(keys), 7)   # control
         for k in keys:
             self.assertEqual(self.check(k, 'ctranslate2')[:2], (False, True), k)
-            # Their own conditions besides the backend: flash_attn needs use_gpu (C1),
+            # Their own conditions besides the backend: flash_attn needs the GPU device (C1),
             # vad_model_path needs local.vad_filter, off by default (C11).
             if k[-1] not in ('flash_attn', 'vad_model_path'):
                 self.assertTrue(self.check(k, 'whispercpp').applies, k)
@@ -734,9 +746,9 @@ class C8ApplicabilitySweep(unittest.TestCase):
             'without_timestamps', 'model_path')},
         f'{MO}.local.vad_filter': {USE_API}, f'{MO}.local.backend': {USE_API},
         **{f'{MO}.whispercpp.{k}': {USE_API, BACKEND} for k in (
-            'server_path', 'model_path', 'use_gpu', 'threads', 'suppress_nst', 'extra_args')},
+            'server_path', 'model_path', 'device', 'threads', 'suppress_nst', 'extra_args')},
         f'{MO}.whispercpp.vad_model_path': {USE_API, BACKEND, f'{MO}.local.vad_filter'},
-        f'{MO}.whispercpp.flash_attn': {USE_API, BACKEND, f'{MO}.whispercpp.use_gpu'},
+        f'{MO}.whispercpp.flash_attn': {USE_API, BACKEND, f'{MO}.whispercpp.device'},
         'recording_options.activation_key': set(), 'recording_options.input_backend': set(),
         'recording_options.recording_mode': set(), 'recording_options.sound_device': set(),
         'recording_options.sample_rate': set(), 'recording_options.min_duration': set(),

@@ -87,7 +87,7 @@ class PostProcessingOrder(unittest.TestCase):
         themed(self)
         w = env_window(self, WIN)
         headers = [h for h, _ in w.sections]
-        self.assertEqual(len(headers), 2)
+        self.assertEqual(len(headers), 4)     # rc.6 items 12, 13 added 'Feedback', 'Keeping recordings'
         for header in headers:
             self.assertEqual(header.label.property('semanticRole'), 'dividing-header')
         sheet = APP.styleSheet()
@@ -143,7 +143,8 @@ class SectionMechanism(unittest.TestCase):
         # the window knows no setting's name: the two sections come from the models' metadata
         titles = {meta['section'] for entries in config_models.ui_schema().values()
                   for meta in entries.values() if 'section' in meta}
-        self.assertEqual(titles, {config_models.TEXT_ADJUSTMENTS, config_models.OPENCC_SECTION})
+        self.assertEqual(titles, {config_models.TEXT_ADJUSTMENTS, config_models.OPENCC_SECTION,
+                                  config_models.KEEPING_RECORDINGS, config_models.FEEDBACK})
         with open(os.path.join(REPO, 'src', 'ui', 'settings_window.py'), encoding='utf-8') as f:
             source = f.read()
         for name in ('opencc_keep', 'opencc_config', 'replacements', 'remove_trailing_period'):

@@ -97,7 +97,8 @@ class H1WidgetsByRule(unittest.TestCase):
         self.assertEqual(set(w.settings), set(reference) - {'recording_options.sample_rate'}
                          | {'misc.recordings_dir', 'misc.log_dir', 'misc.ui_language',
                             'recording_options.use_previous_context', 'misc.status_indicator',
-                            'correction_popup.history_length'})
+                            'correction_popup.history_length',
+                            'model_options.whispercpp.device'})    # rc.6 item 6: was use_gpu
         for path, entry in reference.items():
             if path not in w.settings:
                 continue
@@ -161,7 +162,7 @@ class H3DisplayAfter(unittest.TestCase):
                                         'condition_on_previous_text', 'vad_filter',
                                         'without_timestamps', 'model_path', 'backend')]
         whispercpp = [f'whispercpp.{k}' for k in ('server_path', 'model_path', 'vad_model_path',
-                                                  'use_gpu', 'flash_attn', 'threads',
+                                                  'device', 'flash_attn', 'threads',
                                                   'suppress_nst', 'extra_args')]
         expected = ['model_options.' + p for p in common + ['use_api'] + api + local + whispercpp]
         fields = {p: s.field for p, s in w.settings.items() if p.startswith('model_options.')}
@@ -194,7 +195,7 @@ CONTROLLERS = {
     'model_options.use_api': (False, True),
     'model_options.local.backend': ('ctranslate2', 'whispercpp'),
     'model_options.common.language': ('zh', 'en'),
-    'model_options.whispercpp.use_gpu': (True, False),
+    'model_options.whispercpp.device': ('gpu', 'cpu'),
     'model_options.local.vad_filter': (True, False),
     'recording_options.recording_mode': ('continuous', 'press_to_toggle'),
     'post_processing.input_method': ('pynput', 'clipboard'),
@@ -272,7 +273,10 @@ class I2UiAcceptsWhatTheModelAccepts(unittest.TestCase):
                 else:
                     probe = w
                     setting = w.settings[path]
-                    if setting.kind in ('number', 'decimal'):
+                    unlimited = setting.unlimited_toggle is not None and value == setting.unlimited
+                    if setting.kind in ('number', 'decimal') and not unlimited:
+                        if setting.unlimited_toggle is not None:
+                            setting.unlimited_toggle.setChecked(False)    # type, not toggle
                         setting.widget.lineEdit().setText(str(value))
                     else:
                         setting.set_value(value)
@@ -303,7 +307,7 @@ class I3UiErrorsAreLoaderErrors(unittest.TestCase):
         ('correction_popup.hotkey', 'win+q'),
         ('correction_popup.hotkey', 'ctrl+alt+q'),
         ('model_options.local.backend', 'whispercpp'),
-        ('model_options.whispercpp.use_gpu', False),
+        ('model_options.whispercpp.device', 'cpu'),
         ('model_options.common.language', 'en'),
         ('post_processing.input_method', 'clipboard'),
         ('recording_options.recording_mode', 'press_to_toggle'),

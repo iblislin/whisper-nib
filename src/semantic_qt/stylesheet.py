@@ -8,8 +8,8 @@ Widgets opt into variants and states with dynamic properties (the names below), 
 helpers in this package set for you.
 """
 from .tokens import (
-    BASIC_LABEL_BACKGROUND, BASIC_LABEL_BORDER, BASIC_LABEL_TEXT, LABEL_PADDING_EM, BORDER, BORDER_HOVER, BORDER_SEGMENT, BUTTON_ACTIVE, BUTTON_BACKGROUND, BUTTON_EDGE,
-    BUTTON_EDGE_PX, BUTTON_HOVER, BUTTON_PADDING_EM, BUTTON_TEXT, BUTTON_TEXT_ACTIVE,
+    BASIC_LABEL_BACKGROUND, BASIC_LABEL_BORDER, BASIC_LABEL_TEXT, LABEL_PADDING_EM, BORDER, BORDER_HOVER, BORDER_SEGMENT, BUTTON_ACTIVE, BUTTON_BACKGROUND,
+    KEYCAP_EDGE_PX, BUTTON_HOVER, BUTTON_PADDING_EM, BUTTON_TEXT, BUTTON_TEXT_ACTIVE,
     BUTTON_TEXT_HOVER, BUTTON_TEXT_INVERTED, CHECKBOX_BOX_PX, CHECKBOX_LABEL_GAP_EM,
     CHECKBOX_RADIUS_PX, DISABLED_TEXT, DROPDOWN_ITEM_DIVIDER, DROPDOWN_ITEM_PADDING_REM,
     DROPDOWN_MIN_WIDTH_EM, DROPDOWN_PADDING_EM, ERROR_BACKGROUND, ERROR_BORDER, ERROR_TEXT,
@@ -31,7 +31,7 @@ from .tokens import (
 )
 from .tokens import (
     BASIC_BUTTON_ACTIVE_BACKGROUND, BASIC_BUTTON_ACTIVE_BORDER, BASIC_BUTTON_BORDER,
-    BASIC_BUTTON_BORDER_HOVER, BASIC_BUTTON_HOVER_BACKGROUND, ORANGE,
+    BASIC_BUTTON_BORDER_HOVER, BASIC_BUTTON_HOVER_BACKGROUND, ORANGE, RED,
 )
 from .tokens import CELL_PADDING_EM, TABLE_HEADER_PADDING_EM, TABLE_ROW_BORDER, TABLE_STRIPE
 from .tokens import (
@@ -60,6 +60,9 @@ ERROR = 'semanticError'
 # under a field's control), 'dividing-header', 'textarea', 'list-editor', 'count' (a list
 # editor's item count).
 ROLE = 'semanticRole'
+# A field's note line (role 'field-note', Field.add_note): its level, as a dynamic property.
+NOTE_LEVEL = 'semanticLevel'
+NOTE_LEVELS = ('normal', 'warning', 'error')
 
 
 def build_stylesheet(base_px, checkmark_url=None, caret_url=None, menu_font_px=None,
@@ -78,7 +81,7 @@ def build_stylesheet(base_px, checkmark_url=None, caret_url=None, menu_font_px=N
     gap = px(CHECKBOX_LABEL_GAP_EM, base_px)
     arrow = px(0.85, base_px)
     dropdown_arrow_box = px(DROPDOWN_PADDING_EM[1], base_px)
-    edge = BUTTON_EDGE_PX
+    edge = KEYCAP_EDGE_PX
     menu_font_px = menu_font_px or base_px
     label_font_px = label_font_px or base_px
     check = f'image: url("{checkmark_url}");' if checkmark_url else ''
@@ -123,12 +126,11 @@ def _base_sheet(base_px, checkmark_url, caret_url, menu_font_px, label_font_px, 
                 pad, box, gap, arrow, dropdown_arrow_box, edge, check, caret, caret_up,
                 tooltip_pad, thumb_min, **_unused):
     return f"""
-/* --- button.css: .ui.button ------------------------------------------------------- */
+/* --- button.css: .ui.button (no border, no bottom edge: Fomantic's inset shadow has a 0 offset) --- */
 QPushButton {{
     background-color: {BUTTON_BACKGROUND};
     color: {BUTTON_TEXT};
     border: none;
-    border-bottom: {edge}px solid {BUTTON_EDGE};
     border-radius: {RADIUS_PX}px;
     padding: {pad(BUTTON_PADDING_EM)};
     font-weight: bold;
@@ -140,12 +142,10 @@ QPushButton:hover, QPushButton:focus {{
 QPushButton:pressed {{
     background-color: {BUTTON_ACTIVE};
     color: {BUTTON_TEXT_ACTIVE};
-    border-bottom-color: transparent;
 }}
 QPushButton:disabled {{
     background-color: {BUTTON_BACKGROUND};
     color: {DISABLED_TEXT};
-    border-bottom-color: transparent;
 }}
 QPushButton[{VARIANT}="{ICON_VARIANT}"] {{
     padding: {pad(ICON_BUTTON_PADDING_EM)};
@@ -168,14 +168,15 @@ QPushButton[{VARIANT}="{SECONDARY_VARIANT}"] {{
 QPushButton[{VARIANT}="{SECONDARY_VARIANT}"]:hover {{ background-color: {SECONDARY_HOVER}; }}
 QPushButton[{VARIANT}="{SECONDARY_VARIANT}"]:focus {{ background-color: {SECONDARY_FOCUS}; }}
 QPushButton[{VARIANT}="{SECONDARY_VARIANT}"]:pressed {{ background-color: {SECONDARY_ACTIVE}; }}
-/* .ui.basic.button: the ring is a 1px border all round (1 + 1 = the grey button's 2px bottom
-   edge, so the height matches); the sides give up the pixel of padding the ring takes */
+/* .ui.basic.button: the ring is an INSET shadow in Fomantic, so it takes no room; here it is a
+   1px border all round, and the padding gives up that pixel on every side so the box is the
+   grey button's */
 QPushButton[{VARIANT}="{BASIC_VARIANT}"] {{
     background-color: transparent;
     color: {BUTTON_TEXT};
     font-weight: normal;
     border: 1px solid {BASIC_BUTTON_BORDER};
-    padding: {px(BUTTON_PADDING_EM[0], base_px)}px {px(BUTTON_PADDING_EM[1], base_px) - 1}px;
+    padding: {px(BUTTON_PADDING_EM[0], base_px) - 1}px {px(BUTTON_PADDING_EM[1], base_px) - 1}px;
 }}
 QPushButton[{VARIANT}="{BASIC_VARIANT}"]:hover, QPushButton[{VARIANT}="{BASIC_VARIANT}"]:focus {{
     background-color: {BASIC_BUTTON_HOVER_BACKGROUND};
@@ -475,6 +476,14 @@ QLabel[{ROLE}="field-hint"] {{
     background: transparent;
 }}
 QLabel[{ROLE}="field-hint"]:disabled {{ color: {DISABLED_TEXT}; }}
+/* a note line under a control: hint grey, or the text of .ui.orange.header / .ui.red.header */
+QLabel[{ROLE}="field-note"] {{
+    color: {HINT_TEXT};
+    background: transparent;
+}}
+QLabel[{ROLE}="field-note"][{NOTE_LEVEL}="warning"] {{ color: {ORANGE}; font-weight: bold; }}
+QLabel[{ROLE}="field-note"][{NOTE_LEVEL}="error"] {{ color: {RED}; font-weight: bold; }}
+QLabel[{ROLE}="field-note"][{NOTE_LEVEL}]:disabled {{ color: {DISABLED_TEXT}; }}
 
 /* --- header.css: .ui.dividing.header (DividingHeader) -------------------------------- */
 QLabel[{ROLE}="dividing-header"] {{
