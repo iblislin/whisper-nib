@@ -284,6 +284,12 @@ DURATION_EXTRA_SLOW_MS = 2400
 PULSE_MS = DURATION_EXTRA_SLOW_MS        # one breath; was 1600, the user found it too fast
 PULSE_MIN_OPACITY = 0.35
 BADGE_BACKGROUND_OPACITY = 0.8
+# The live waveform after REC (rc.5 item 24), in em of the badge's own font: WhisperWriter's
+# own choice, Fomantic has no such thing. Bar and gap are one peak's width (one 30 ms frame);
+# the inset is the clear space above and below the bars, so they use more height than the text.
+REC_WAVE_BAR_EM = 0.05
+REC_WAVE_GAP_EM = 0.03
+REC_WAVE_INSET_EM = 0.25
 
 # -- button.css: .ui.button:disabled { opacity: .45 } on a primary button ------------------------
 # Qt has no widget opacity in a stylesheet, so the look is precomputed: PRIMARY (#2185D0) at

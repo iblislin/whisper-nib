@@ -52,6 +52,24 @@ def peaks_for_bars(peaks, bars):
     return out
 
 
+def paint_peak_bars(painter, rect, peaks, bar_px, gap_px, color):
+    """Draw `peaks` (0..1, oldest first) as rounded bars centred vertically in `rect`, the
+    newest flush with its right edge (a scrolling live meter). One bar per peak; as many as
+    fit are drawn, the oldest dropped. Each bar is at least `bar_px` tall, so silence is a dotted
+    line. Same bar shape as `Waveform`; does not touch the painter's state beyond pen/brush."""
+    pitch = bar_px + gap_px
+    fit = int((rect.width() + gap_px) / pitch + 1e-6)     # lengths may be fractional px
+    count = min(len(peaks), max(0, fit))
+    painter.setPen(Qt.NoPen)
+    painter.setBrush(color)
+    radius = bar_px / 2
+    for i, level in enumerate(peaks[len(peaks) - count:]):
+        x = rect.right() - (count - i) * pitch + gap_px
+        h = max(bar_px, min(1.0, max(0.0, level)) * rect.height())
+        painter.drawRoundedRect(QRectF(x, rect.top() + (rect.height() - h) / 2, bar_px, h),
+                                radius, radius)
+
+
 class Waveform(QWidget):
     """Peak bars that double as the seek bar. Positions and durations are milliseconds."""
     seekRequested = Signal(int)
