@@ -15,7 +15,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QPoint, QRect  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, QRect  # noqa: E402
 from PySide6.QtGui import QPixmap  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication, QComboBox, QLabel, QPushButton, QStyledItemDelegate, QSystemTrayIcon)
@@ -43,6 +43,15 @@ def themed(testcase):
 
     testcase.addCleanup(restore)
     return theme.apply_theme(APP)
+
+
+def dispose(widget):
+    """Hide and really delete a window now: deleteLater() alone waits for an event loop that
+    unittest never runs, so the window would stay alive and every later test's theme restyle
+    would walk it again."""
+    widget.hide()
+    widget.deleteLater()
+    APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 class Stylesheet(unittest.TestCase):
@@ -89,11 +98,11 @@ class Applied(unittest.TestCase):
     def test_settings_window_and_popup_share_the_base_size(self):
         self.assertEqual(cp.FONT_POINT_SIZE, theme.BASE_FONT_PT)
         w = sw.SettingsWindow()
-        self.addCleanup(w.deleteLater)
+        self.addCleanup(dispose, w)
         label = w.findChild(QLabel, 'model_options_common_language_label') or w.findChildren(QLabel)[0]
         self.assertEqual(label.font().pointSize(), theme.BASE_FONT_PT)
         popup = cp.CorrectionPopup()
-        self.addCleanup(popup.deleteLater)
+        self.addCleanup(dispose, popup)
         self.assertEqual(popup.list.font().pointSize(), theme.BASE_FONT_PT)
         self.assertEqual(popup.edit.font().pointSize(), theme.BASE_FONT_PT)
 
@@ -130,7 +139,7 @@ class Applied(unittest.TestCase):
 
     def test_ok_is_primary_and_combos_use_a_styled_delegate(self):
         w = sw.SettingsWindow()
-        self.addCleanup(w.deleteLater)
+        self.addCleanup(dispose, w)
         save = w.findChild(QPushButton, 'settings_ok_button')
         self.assertEqual(save.property(theme.VARIANT), theme.PRIMARY_VARIANT)
         combos = w.findChildren(QComboBox)
@@ -146,7 +155,7 @@ class Applied(unittest.TestCase):
     def test_fits_1280x720_with_the_bigger_font(self):
         with self.screen(1280, 720):
             w = sw.SettingsWindow()
-        self.addCleanup(w.deleteLater)
+        self.addCleanup(dispose, w)
         self.assertLessEqual(w.width(), 1280 - sw.FRAME_ALLOWANCE[0])
         self.assertLessEqual(w.height(), 720 - sw.FRAME_ALLOWANCE[1])
         self.assertLessEqual(w.minimumWidth(), w.width())
@@ -168,7 +177,7 @@ class Applied(unittest.TestCase):
         # 1366x768 at 125 % is 1093x614 logical pixels, minus a taskbar.
         with self.screen(1093, 574):
             w = sw.SettingsWindow()
-        self.addCleanup(w.deleteLater)
+        self.addCleanup(dispose, w)
         self.assertLessEqual(w.width(), 1093)
         self.assertLessEqual(w.height(), 574)
         self.assertLessEqual(w.minimumSizeHint().height(), w.height())

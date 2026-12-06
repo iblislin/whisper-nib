@@ -22,7 +22,7 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QObject, Signal  # noqa: E402
+from PySide6.QtCore import QEvent, QObject, Signal  # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
@@ -35,10 +35,19 @@ from test_updater import full_release  # noqa: E402
 from ui import app_window as aw  # noqa: E402
 
 
+def dispose(widget):
+    """Hide and really delete a window now: deleteLater() alone waits for an event loop that
+    unittest never runs, so every AppWindow would stay alive and each later theme restyle
+    would walk all of them."""
+    widget.hide()
+    widget.deleteLater()
+    APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
 def build(testcase):
     patched_config(testcase)
     w = aw.AppWindow()
-    testcase.addCleanup(w.deleteLater)
+    testcase.addCleanup(dispose, w)
     return w
 
 

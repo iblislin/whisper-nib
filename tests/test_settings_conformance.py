@@ -24,7 +24,7 @@ sys.path.insert(0, SRC)
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QRect  # noqa: E402
+from PySide6.QtCore import QEvent, QRect  # noqa: E402
 from PySide6.QtGui import QFont, QFontInfo  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QAbstractItemView, QApplication, QComboBox, QHeaderView, QLineEdit, QPlainTextEdit,
@@ -68,6 +68,15 @@ def themed(testcase):
     return theme.apply_theme(APP)
 
 
+def dispose(widget):
+    """Hide and really delete a window now: deleteLater() alone waits for an event loop that
+    unittest never runs, so every settings window this helper builds would stay alive and each
+    later theme restyle would walk all of them."""
+    widget.hide()
+    widget.deleteLater()
+    APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
 def env_window(testcase, environment, **overrides):
     """A settings window on a screen big enough not to cap it: the minimum width the rules
     talk about is the nominal one (the form's MINIMUM_SIZE plus the column of tabs), which a
@@ -77,7 +86,7 @@ def env_window(testcase, environment, **overrides):
     screen.availableGeometry.return_value = QRect(0, 0, 1920, 1080)
     with mock.patch.object(sw.QGuiApplication, 'primaryScreen', return_value=screen):
         w = sw.SettingsWindow(environment=environment)
-    testcase.addCleanup(w.deleteLater)
+    testcase.addCleanup(dispose, w)
     return w
 
 

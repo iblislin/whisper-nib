@@ -39,11 +39,20 @@ def leave(widget):
     QApplication.sendEvent(widget, QEvent(QEvent.Leave))
 
 
+def dispose(widget):
+    """Hide and really delete a widget now: deleteLater() alone waits for an event loop that
+    unittest never runs, so the shown table would stay alive and each later theme restyle
+    would walk it again."""
+    widget.hide()
+    widget.deleteLater()
+    APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
 class TableTests(unittest.TestCase):
     def setUp(self):
         themed(self)
         self.table = Table(['Name', 'Value', 'Source'], stretch=(2, 5, 2))
-        self.addCleanup(self.table.deleteLater)
+        self.addCleanup(dispose, self.table)
         self.table.set_rows(ROWS)
 
     def show(self, width=420):
@@ -132,7 +141,7 @@ class TableTests(unittest.TestCase):
 
     def test_a_two_column_table(self):
         table = Table(['Name', 'Value'])
-        self.addCleanup(table.deleteLater)
+        self.addCleanup(dispose, table)
         table.set_rows([('a', 'b')])
         self.assertEqual(table.cell(0, 1).text(), 'b')
 

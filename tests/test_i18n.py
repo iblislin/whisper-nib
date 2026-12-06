@@ -16,9 +16,19 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+from PySide6.QtCore import QEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
+
+
+def dispose(widget):
+    """Hide and really delete a window now: deleteLater() alone waits for an event loop that
+    unittest never runs, so the window would stay alive and each later theme restyle would
+    walk it again."""
+    widget.hide()
+    widget.deleteLater()
+    APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 import i18n  # noqa: E402
 
@@ -158,7 +168,7 @@ class D_RenderedLanguage(unittest.TestCase):
         use_language(language)
         patched_config(self)
         w = aw.AppWindow()
-        self.addCleanup(w.deleteLater)
+        self.addCleanup(dispose, w)
         return w
 
     def texts(self, w):
