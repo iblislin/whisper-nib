@@ -62,7 +62,7 @@ lists four. `tests/test_settings_conformance.py` walks every setting under fake 
 environments and asserts the widget class from this table.
 | `str` with suggested values but free input allowed | **editable** dropdown |
 | `str` that may hold long or multi-line text (prompts, notes) | **textarea** (`QPlainTextEdit`, Semantic form textarea) |
-| an **ordered list** stored as a delimited string (e.g. hotwords) | **list editor**: one item per row, add (Enter), delete (×), **drag to reorder**; show the item count; the stored format must not change |
+| an **ordered list** of strings (e.g. hotwords; a YAML list since schema version 4, rc.8) | **list editor**: one item per row, add (Enter), delete (×), **drag to reorder**; show the item count; the stored list is returned unchanged until a row changes |
 | `int` / `float` | **number input** (`QSpinBox` / `QDoubleSpinBox`) with an explicit range and step that fit the real use — never a plain line edit |
 | file / directory path | **read-only** path display + 「瀏覽…」 (native picker) + 「清除」 (back to default) — Fomantic `ui action file input`; the user can NOT type a path (decided 2026-12-05) |
 | a **hotkey** (activation key, correction-popup hotkey) | **key capture**: a 「錄製」 button that records the next key/chord — never ask the user to type key names |
@@ -80,9 +80,9 @@ widgets live in the self-contained `src/semantic_qt/` package, which must not im
 modules — app-specific composition such as key capture or the DSL lives in `src/ui/`), configured per
 setting rather than copied: a plain ordered list (hotwords), a plain set-like list (opencc_keep),
 and a **pair list** for `replacements` (columns: wrong → right, plus a toggle for the DSL's loose
-`~` prefix). The component takes a parse/serialise pair so the stored string stays byte-compatible:
+`~` prefix). The component takes a parse/serialise pair (`set_value`/`value()`: the stored list of items, never a delimited string; a legacy comma string is still read) so an untouched value is returned as it was:
 for `replacements` it must use the existing DSL parser (`docs/replacements-dsl.md`) and reject what
-the DSL rejects (e.g. a comma inside an item), never re-implement the grammar in the UI. Order is
+the DSL rejects (e.g. an item without `=>`; a comma inside an item is allowed since rc.8), never re-implement the grammar in the UI. Order is
 preserved everywhere (hotwords: head survives truncation; replacements: rules apply in order).
 
 **Optional settings that fall back to a default** (value `null` / empty) must say what the default

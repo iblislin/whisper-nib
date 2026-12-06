@@ -177,10 +177,11 @@ Making a backend active always sets the instance's `on_input_event` to the liste
 
 ### 5.3 Activation keys
 
-`load_activation_keys()` reads `recording_options.activation_key`, a string of alternative chords
-separated by commas (e.g. `'f13, ctrl+shift+space'`).
+`load_activation_keys()` reads `recording_options.activation_key`, a list of alternative chords
+(e.g. `['f13', 'ctrl+shift+space']`; rc.8, schema version 4 -- a legacy comma-separated string
+is split on its commas the same way, `config_models.list_items`).
 
-- Each comma-separated part that is not blank becomes a `KeyChord` of
+- Each item that is not blank becomes a `KeyChord` of
   `parse_key_combination(part)`.
 - Exactly one chord → `key_chord` is that `KeyChord`. Zero or several → an `AnyKeyChord` of them
   (zero: never activates).

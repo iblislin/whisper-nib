@@ -94,7 +94,9 @@ class WidgetByRule(unittest.TestCase):
         self.assertEqual(k({'type': 'str', 'options': ['a', 'b', 'c', 'd']}), 'dropdown')
         self.assertEqual(k({'type': 'str', 'suggestions': ['a']}), 'editable_dropdown')
         self.assertEqual(k({'type': 'str', 'rows': 4}), 'textarea')
-        self.assertEqual(k({'type': 'str', 'list': 'ordered'}), 'list')
+        self.assertEqual(k({'type': 'list', 'list': 'ordered'}), 'list')       # rc.8: a YAML list
+        self.assertEqual(k({'type': 'list', 'list': 'hotkeys'}), 'hotkey_list')
+        self.assertEqual(k({'type': 'str', 'list': 'ordered'}), 'list')        # and the old kind
         self.assertEqual(k({'type': 'str', 'list': 'hotkeys'}), 'hotkey_list')
         self.assertEqual(k({'type': 'str', 'hotkey': 'windows'}), 'hotkey')
         self.assertEqual(k({'type': 'str', 'path': 'file'}), 'path')
@@ -211,25 +213,38 @@ class WidgetByRule(unittest.TestCase):
 
 class ListEditors(unittest.TestCase):
     def test_hotwords_round_trip_keeps_order_and_format(self):
-        spec = 'Claude Code, glab,GitLab, Kafka'
-        w = window(self, **{'model_options.common.hotwords': spec})
+        items = ['Claude Code', 'glab', 'GitLab', 'Kafka']
+        w = window(self, **{'model_options.common.hotwords': items})
         s = w.settings['model_options.common.hotwords']
         self.assertEqual(s.widget.rows(), [('Claude Code',), ('glab',), ('GitLab',), ('Kafka',)])
-        self.assertEqual(s.value(), spec)               # untouched: byte for byte
+        self.assertEqual(s.value(), items)              # untouched: the same list
         s.widget.move_row(3, 0)
         s.widget.add_row(('Docker',))
-        self.assertEqual(s.value(), 'Kafka, Claude Code, glab, GitLab, Docker')
+        self.assertEqual(s.value(), ['Kafka', 'Claude Code', 'glab', 'GitLab', 'Docker'])
         self.assertIn('5', s.widget.count_label.text())
 
+    def test_a_legacy_comma_string_loads_into_the_editor_as_its_items(self):
+        w = window(self, **{'model_options.common.hotwords': 'Claude Code, glab,GitLab, Kafka'})
+        s = w.settings['model_options.common.hotwords']
+        self.assertEqual(s.widget.rows(), [('Claude Code',), ('glab',), ('GitLab',), ('Kafka',)])
+        s.widget.add_row(('Docker',))
+        self.assertEqual(s.value(), ['Claude Code', 'glab', 'GitLab', 'Kafka', 'Docker'])
+
+    def test_an_emptied_list_is_the_empty_list_not_none(self):
+        w = window(self, **{'model_options.common.hotwords': ['a']})
+        s = w.settings['model_options.common.hotwords']
+        s.widget.remove_row(0)
+        self.assertEqual(s.value(), [])
+
     def test_opencc_keep_is_set_like(self):
-        w = window(self, **{'post_processing.opencc_keep': '文件, 參數'})
+        w = window(self, **{'post_processing.opencc_keep': ['文件', '參數']})
         editor = w.settings['post_processing.opencc_keep'].widget
         self.assertIsNotNone(editor.add_row(('文件',)))
         self.assertIsNone(editor.add_row(('函數',)))
-        self.assertEqual(w.settings['post_processing.opencc_keep'].value(), '文件, 參數, 函數')
+        self.assertEqual(w.settings['post_processing.opencc_keep'].value(), ['文件', '參數', '函數'])
 
     def test_replacements_round_trip_through_the_dsl_parser(self):
-        spec = 'Darker=>Docker, 收按=>提案,~cloud code=>Claude Code, ~clode=>Claude'
+        spec = ['Darker=>Docker', '收按=>提案', '~cloud code=>Claude Code', '~clode=>Claude']
         w = window(self, **{'post_processing.replacements': spec})
         s = w.settings['post_processing.replacements']
         self.assertEqual(s.widget.rows(), [('Darker', 'Docker', False), ('收按', '提案', False),
@@ -237,7 +252,8 @@ class ListEditors(unittest.TestCase):
         self.assertEqual(s.value(), spec)
         s.widget.move_row(0, 3)
         out = s.value()
-        self.assertEqual(out, '收按=>提案, ~cloud code=>Claude Code, ~clode=>Claude, Darker=>Docker')
+        self.assertEqual(out, ['收按=>提案', '~cloud code=>Claude Code', '~clode=>Claude',
+                               'Darker=>Docker'])
         rules, problems = transcription.parse_replacement_rules(out)
         self.assertEqual(problems, [])
         self.assertEqual(rules, s.widget.rows())        # the order the rules apply in
@@ -247,8 +263,8 @@ class ListEditors(unittest.TestCase):
         v = widgets.validate_replacement
         self.assertIsNone(v(('Darker', 'Docker', False)))
         self.assertIsNone(v(('收按', '', False)))                       # empty right is allowed
-        self.assertIn('逗號', v(('a,b', 'c', False)))
-        self.assertIn('逗號', v(('a', 'b,c', False)))
+        self.assertIsNone(v(('a,b', 'c', False)))     # rc.8: a comma is part of the rule
+        self.assertIsNone(v(('a', 'b,c', False)))
         self.assertIn('英數字', v(('收按', '提案', True)))              # loose needs ASCII
         self.assertIn('=>', v(('a=>b', 'c', False)))
         self.assertIn('~', v(('~a', 'b', False)))                     # ~ belongs in the toggle
@@ -261,14 +277,29 @@ class ListEditors(unittest.TestCase):
         self.assertEqual(s.widget.rows(), [('Gira', 'Jira', False), ('foo', None, False), ('收按', '提案', True)])
         self.assertIn('第 2 項', s.validate())
 
-    def test_adder_rejects_a_comma_item(self):
+    def test_adder_accepts_a_comma_in_a_replacement_rule(self):
         w = window(self)
-        editor = w.settings['post_processing.replacements'].widget
+        s = w.settings['post_processing.replacements']
+        editor = s.widget
         editor.add_inputs[0][1].setText('a,b')
         editor.add_inputs[1][1].setText('c')
         editor.add_from_inputs()
+        self.assertEqual(editor.rows(), [('a,b', 'c', False)])
+        self.assertEqual(s.value(), ['a,b=>c'])          # one item, one rule
+        self.assertIsNone(s.validate())
+
+    def test_a_replacements_list_with_a_comma_in_an_item_loads_as_one_row(self):
+        w = window(self, **{'post_processing.replacements': ['a,b=>c, d', '~x=>y']})
+        s = w.settings['post_processing.replacements']
+        self.assertEqual(s.widget.rows(), [('a,b', 'c, d', False), ('x', 'y', True)])
+        self.assertEqual(s.value(), ['a,b=>c, d', '~x=>y'])
+
+    def test_a_hotword_still_cannot_contain_a_comma(self):
+        # the iOS app and the exchange format split these two lists on commas
+        w = window(self)
+        editor = w.settings['model_options.common.hotwords'].widget
+        self.assertIsNotNone(editor.add_row(('a,b',)))
         self.assertEqual(editor.rows(), [])
-        self.assertIn('逗號', editor.add_prompt.text())
 
 
 # -- key capture -------------------------------------------------------------------------------
@@ -380,7 +411,7 @@ class KeyCapture(unittest.TestCase):
         hotkeys.editor.flush()
         self.assertEqual(hotkeys.editor.rows(), before + [('ctrl+f5',)])
         self.assertEqual(w.settings['recording_options.activation_key'].value(),
-                         'ctrl+shift+space, ctrl+f5')
+                         ['ctrl+shift+space', 'ctrl+f5'])
 
     def test_capture_can_be_cancelled(self):
         w = window(self)

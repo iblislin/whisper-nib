@@ -62,6 +62,7 @@ import wave
 import numpy as np
 
 import app_paths
+import config_models
 import win_job
 from i18n import QT_TRANSLATE_NOOP, translate
 
@@ -359,7 +360,7 @@ def parse_options(model_options):
               `device` setting is 'cpu'), flash_attn
               ('auto' | 'on' | 'off'), threads,
               suppress_nst, extra_args (list of str), vad (bool), language, temperature,
-              hotwords (stripped str, '' when unset). The three paths have ~ and
+              hotwords (the hotword items joined with ', ', '' when unset). The three paths have ~ and
               environment variables expanded, and a relative path is resolved against the
               install dir (app_paths.install_dir: the repo root, or the directory of the
               frozen executable), which is what lets the MSI's default config say
@@ -425,7 +426,7 @@ def parse_options(model_options):
         # whisper-server's own default language is 'en', so "unset" must be sent as 'auto'
         'language': common.get('language') or 'auto',
         'temperature': 0.0 if temperature is None else float(temperature),
-        'hotwords': (common.get('hotwords') or '').strip(),
+        'hotwords': config_models.items_text(common.get('hotwords')),
     }
 
 

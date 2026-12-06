@@ -20,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
+import config_models
 import resources
 from i18n import QT_TRANSLATE_NOOP, translate
 from key_capture import chord_labels
@@ -131,15 +132,17 @@ class KeyCaps(QWidget):
         self.chords = None
 
     def set_chords(self, activation_key):
-        if activation_key == self.chords:
+        """`activation_key`: the list of chords ('ctrl+shift+space'); a comma-separated string
+        is read the same way."""
+        chords = config_models.list_items(activation_key)
+        if chords == self.chords:
             return
-        self.chords = activation_key
+        self.chords = chords
         while self._layout.count():
             widget = self._layout.takeAt(0).widget()
             if widget is not None:
                 widget.setParent(None)
                 widget.deleteLater()
-        chords = [c.strip() for c in (activation_key or '').split(',') if c.strip()]
         for n, chord in enumerate(chords):
             if n:
                 self._layout.addWidget(_label(translate('status_page', 'or'), 'key-plus'))

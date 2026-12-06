@@ -429,7 +429,7 @@ successive jobs run once each). Only `Exception` is caught; other `BaseException
 
 ### 12.1 `status_facts()` → dict (GUI thread, cheap)
 
-Keys exactly: `activation_key` (the configured value), `mode` (`app_info.mode_text({'model_options':
+Keys exactly: `activation_key` (the configured value: the list of chords), `mode` (`app_info.mode_text({'model_options':
 <options>})`), `model`, `model_missing`, `device`, `last_transcription_s` (default none),
 `reloading` (`bool(_backend_reloading)`, default false). Derivation of the rest, with
 `options = model_options section or {}`, `local = options.local or {}`, `engine = local_model`
@@ -450,7 +450,7 @@ Keys exactly: `activation_key` (the configured value), `mode` (`app_info.mode_te
 ### 12.2 `runtime_facts()` → dict (for the 「診斷」 page; never contains secrets)
 
 Keys exactly: `key_listener_backend` (class name of `key_listener.active_backend`, or none when
-there is no backend or no listener attribute), `activation_keys` (the configured activation key),
+there is no backend or no listener attribute), `activation_keys` (the configured activation keys joined with `', '`, one text for the page),
 `correction_hotkey` (`hotkey_controller.registered`, none when there is no controller), and from
 `sound_devices.list_input_devices()` (returns `(devices, default)`): `input_devices`,
 `default_input`; `gpu`: when the engine has a truthy `device_name` or `vendor`, the text

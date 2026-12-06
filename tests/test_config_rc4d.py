@@ -380,7 +380,8 @@ class H1HotkeyConflictAtLoadWarns(FacadeCase):
                  'correction_popup': {'hotkey': 'win+q'}}
         with contextlib.redirect_stdout(out):
             cm = self.load(clash)
-        self.assertEqual(cm.get_config_value('recording_options', 'activation_key'), 'f13, meta+q')
+        self.assertEqual(cm.get_config_value('recording_options', 'activation_key'),
+                         ['f13', 'meta+q'])
         self.assertEqual(cm.get_config_value('correction_popup', 'hotkey'), 'win+q')
         self.assertEqual(cm.get_problems(), [])
         self.assertEqual(sorted(p for p, _m in cm.get_warnings()),
@@ -393,7 +394,7 @@ class H1HotkeyConflictAtLoadWarns(FacadeCase):
         cm = self.load({'recording_options': {'activation_key': 'ctrl+banana'}})
         self.assertEqual([p for p, _m in cm.get_problems()], ['recording_options.activation_key'])
         self.assertEqual(cm.get_config_value('recording_options', 'activation_key'),
-                         'ctrl+shift+space')
+                         ['ctrl+shift+space'])
 
 
 class R1DescriptionsInOurOwnWords(unittest.TestCase):

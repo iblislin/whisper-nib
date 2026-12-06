@@ -108,6 +108,8 @@ def widget_kind(meta, offered=None, fits_one_row=None):
     if meta.get('in_window') is False:
         return None
     kind = meta.get('type')
+    if meta.get('list') and kind in ('list', 'str'):   # a list of strings (rc.8; `str` before)
+        return 'hotkey_list' if meta['list'] == 'hotkeys' else 'list'
     if kind == 'bool':
         return 'toggle'
     if kind == 'int':
@@ -116,10 +118,6 @@ def widget_kind(meta, offered=None, fits_one_row=None):
         return 'decimal'
     if kind != 'str':
         return None
-    if meta.get('list') == 'hotkeys':
-        return 'hotkey_list'
-    if meta.get('list'):
-        return 'list'
     if meta.get('hotkey'):
         return 'hotkey'
     if meta.get('options_from') == 'sound_devices':
@@ -458,11 +456,11 @@ class Setting:
             return TextArea(stored or '', meta.get('rows') or 4)
         if kind == 'list':
             editor = settings_widgets.make_list_editor(meta['list'])
-            editor.set_text(stored)
+            editor.set_value(stored)
             return editor
         if kind == 'hotkey_list':
             editor = HotkeyListEditor(window.capture_source_for_widgets)
-            editor.set_text(stored)
+            editor.set_value(stored)
             return editor
         if kind == 'hotkey':
             editor = WinHotkeyInput(window.capture_source_for_widgets)
@@ -539,12 +537,15 @@ class Setting:
             return widget.value()
         if kind == 'textarea':
             return widget.toPlainText()
+        if kind in ('list', 'hotkey_list'):
+            return config_models.list_items(widget.value())     # always the list of items
         return widget.text()
 
     def peek(self):
-        """The typed value now, without committing pending list input."""
+        """The typed value now, without committing pending list input (a list setting: its
+        list of items, empty when there are none)."""
         if self.kind in ('list', 'hotkey_list'):
-            return self.raw() or None
+            return self.raw()
         return self.value()
 
     def flush(self):
@@ -566,6 +567,8 @@ class Setting:
         if kind in ('button_group', 'dropdown', 'sound_device'):
             return self.widget.value()
         self.flush()
+        if kind in ('list', 'hotkey_list'):
+            return self.raw()
         return self.raw() or None
 
     def set_value(self, value):
@@ -590,7 +593,9 @@ class Setting:
             widget.set_value(on_off(value, values))
         elif kind == 'textarea':
             widget.setPlainText('' if value is None else str(value))
-        elif kind in ('list', 'hotkey_list', 'hotkey'):
+        elif kind in ('list', 'hotkey_list'):
+            widget.set_value(value)
+        elif kind == 'hotkey':
             widget.set_text(value)
         elif kind in ('sound_device', 'path'):
             widget.set_value(value)

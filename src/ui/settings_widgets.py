@@ -10,11 +10,13 @@ WhisperWriter-specific settings widgets, composed from the generic `semantic_qt`
 - SettingPathField: a path chosen with the native picker, never typed (semantic_qt.PathField),
   with a note while an environment variable overrides it;
 - the parse / serialise / validate functions that make semantic_qt.ListEditor edit hotwords,
-  opencc_keep and the replacements DSL without changing their stored format.
+  opencc_keep and the replacements DSL: they load and save a list of items (rc.8: the stored
+  form of these settings); a comma-separated string is still read, as the loader reads it.
 """
 from PySide6.QtCore import QObject, QSize, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QWidget
 
+import config_models
 import icons
 import sound_devices
 from i18n import QT_TRANSLATE_NOOP, translate
@@ -38,13 +40,15 @@ def _comma_message():
     return translate('settings_widgets', COMMA_MESSAGE)
 
 
-def parse_comma_list(text):
-    """'a, b,c' -> [('a',), ('b',), ('c',)]; empty items are dropped, as the readers do."""
-    return [(part.strip(),) for part in (text or '').split(',') if part.strip()]
+def parse_comma_list(items):
+    """['a', 'b'] -> [('a',), ('b',)]; blank items are dropped, as the readers do. A legacy
+    comma-separated string ('a, b,c') is split into its items first."""
+    return [(item,) for item in config_models.list_items(items)]
 
 
 def serialise_comma_list(rows):
-    return ', '.join(row[0] for row in rows)
+    """The list of items the rows hold (what is stored)."""
+    return [row[0] for row in rows]
 
 
 def validate_comma_item(row):
@@ -71,19 +75,20 @@ def replacement_item(row):
     return pattern if right is None else f'{pattern}=>{right}'
 
 
-def parse_replacements(text):
-    """Rows for the pair-list editor, from the DSL's own parser.
+def parse_replacements(items):
+    """Rows for the pair-list editor, from the DSL's own parser: one row per item.
 
     Items the DSL ignores still get a row, so the user sees and can fix them: an item without
     '=>' becomes (item, None, False), a loose rule with a non-ASCII pattern keeps its toggle
-    on. Empty items (a trailing comma) carry nothing and are dropped.
+    on. Blank items carry nothing and are dropped. A legacy comma-separated string is split
+    on its commas first (the list form has no such restriction inside an item).
     """
     t = _dsl()
     rows = []
-    for item in (text or '').split(','):
+    for item in t.replacement_items(items):
         if not item.strip():
             continue
-        rules, problems = t.parse_replacement_rules(item)
+        rules, problems = t.parse_replacement_rules([item])
         if rules:
             rows.append(rules[0])
             continue
@@ -99,7 +104,8 @@ def parse_replacements(text):
 
 
 def serialise_replacements(rows):
-    return ', '.join(replacement_item(row) for row in rows)
+    """The list of DSL items the rows hold (what is stored)."""
+    return [replacement_item(row) for row in rows]
 
 
 def validate_replacement(row):
@@ -114,9 +120,7 @@ def validate_replacement(row):
                          'Missing "=>": enter the replacement in the "Right" column')
     if not wrong:
         return translate('settings_widgets', 'The "Wrong" column cannot be blank')
-    if ',' in wrong or ',' in right:
-        return _comma_message()
-    rules, problems = t.parse_replacement_rules(replacement_item((wrong, right.strip(), loose)))
+    rules, problems = t.parse_replacement_rules([replacement_item((wrong, right.strip(), loose))])
     for _item, reason in problems:
         if reason == t.REPLACEMENT_LOOSE_NON_ASCII:
             return translate('settings_widgets',
@@ -322,6 +326,12 @@ class HotkeyListEditor(QWidget):
             self.editor.set_add_error(message)
         else:
             self.editor.set_add_error('')
+
+    def value(self):
+        return self.editor.value()
+
+    def set_value(self, value):
+        self.editor.set_value(value)
 
     def text(self):
         return self.editor.text()

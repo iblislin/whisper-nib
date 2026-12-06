@@ -47,7 +47,7 @@ class Zh(unittest.TestCase):
     def test_only_the_tilde_message_names_the_character(self):
         v = widgets.validate_replacement
         for row in (('收按', '提案', True), ('a=>b', 'c', False), ('foo', None, False),
-                    ('a,b', 'c', False), ('  ', 'x', False)):
+                    ('  ', 'x', False)):
             self.assertNotIn('~', v(row), row)
         self.assertIn('~', v(('~a', 'b', False)))
 

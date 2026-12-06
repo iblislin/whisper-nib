@@ -107,8 +107,34 @@ def upgrade_2_to_3(config, ask):
         section['device'] = 'gpu' if use_gpu else 'cpu'
 
 
+# The four settings that were comma-separated strings until schema version 4 (rc.8 item 3). Fixed
+# here, not read from the models: a released step must not change when the models do.
+LISTS_OF_VERSION_4 = (
+    ('model_options', 'common', 'hotwords'),
+    ('recording_options', 'activation_key'),
+    ('post_processing', 'replacements'),
+    ('post_processing', 'opencc_keep'),
+)
+
+
+def upgrade_3_to_4(config, ask):
+    """rc.8 item 3: hotwords, activation_key, replacements and opencc_keep became YAML lists.
+
+    A stored string becomes the list of its items, in the same order and with the same text the
+    readers made of it (`config_models.comma_items`: split on commas, trimmed, empty items
+    dropped). An item the replacements DSL would ignore as malformed is carried over unchanged:
+    nothing is dropped. A value that is already a list, or null, or absent stays as it is. No
+    question is asked. A profile overlay goes through the same step."""
+    for keys in LISTS_OF_VERSION_4:
+        node = config
+        for key in keys[:-1]:
+            node = node.get(key) if isinstance(node, dict) else None
+        if isinstance(node, dict) and isinstance(node.get(keys[-1]), str):
+            node[keys[-1]] = config_models.comma_items(node[keys[-1]])
+
+
 # STEPS[i] takes a file from version i + 1 to i + 2. Append only; never edit a released step.
-STEPS = (upgrade_1_to_2, upgrade_2_to_3)
+STEPS = (upgrade_1_to_2, upgrade_2_to_3, upgrade_3_to_4)
 
 
 # -- running the chain -----------------------------------------------------------------------

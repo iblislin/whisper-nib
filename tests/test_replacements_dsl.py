@@ -140,7 +140,7 @@ class GlabRules(unittest.TestCase):
     def test_both_templates_use_the_loose_rules_and_no_longer_the_casing_list(self):
         for name in self.TEMPLATES:
             with self.subTest(template=name):
-                items = [i.strip() for i in self.spec_of(name).split(',')]
+                items = [i.strip() for i in self.spec_of(name)]      # rc.8: a list, one rule per item
                 self.assertIn('~glab=>glab', items)
                 self.assertIn('~glap=>glab', items)
                 for old in ('GLAB=>glab', 'Glab=>glab', 'GLab=>glab', 'gLab=>glab', 'GLAP=>glab'):
@@ -148,7 +148,7 @@ class GlabRules(unittest.TestCase):
 
     def test_the_twins_hold_the_same_glab_rules_in_the_same_place(self):
         a, b = (self.spec_of(n) for n in self.TEMPLATES)
-        pick = lambda spec: [i.strip() for i in spec.split(',') if 'glab' in i.lower() or 'glap' in i.lower()]
+        pick = lambda spec: [i.strip() for i in spec if 'glab' in i.lower() or 'glap' in i.lower()]
         self.assertEqual(pick(a), pick(b))
 
     def test_the_template_comment_no_longer_claims_a_loose_glab_would_log_a_no_op(self):
