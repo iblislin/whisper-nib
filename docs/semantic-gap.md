@@ -27,7 +27,7 @@ States still **missing** where Fomantic defines them and the application can rea
 
 | Element | Fomantic component: variation | Status | Harness row | hover | active | focus | disabled | loading | In the walk | Fixed in rc.5 |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Button (grey, primary, basic) | elements/button: ui button, ui primary button, ui basic button | harness | button | yes | yes | yes | yes | yes | seen in 18 scenes | loading: `set_loading` (button.css `.ui.loading.button`) |
+| Button (grey, primary, basic) | elements/button: ui button, ui primary button, ui basic button | harness | button | yes | yes | yes | yes | yes | seen in 17 scenes | loading: `set_loading` (button.css `.ui.loading.button`) |
 | Icon button | elements/button: ui icon button | styled |  | yes | yes | yes | yes | n/a | seen in 4 scenes |  |
 | Button group (choose a state) | elements/button: ui buttons (the selected member primary) | styled |  | yes | yes | yes | yes | n/a | seen in 5 scenes |  |
 | Button group (actions) | elements/button: ui buttons (grey + primary) | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
@@ -60,7 +60,7 @@ States still **missing** where Fomantic defines them and the application can rea
 | Tooltip | modules/popup: ui popup | harness | popup | n/a | n/a | n/a | n/a | n/a | not a widget in the tree |  |
 | Dividing header | elements/header: ui dividing header | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 4 scenes |  |
 | Vertical tabs pane | elements/segment: ui attached segment | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
-| Scroll bar | globals/site: custom scrollbar | styled |  | yes | n/a | n/a | n/a | n/a | seen in 15 scenes |  |
+| Scroll bar | globals/site: custom scrollbar | styled |  | yes | n/a | n/a | n/a | n/a | seen in 14 scenes |  |
 | Plain text | globals/site: body text | styled |  | n/a | n/a | n/a | yes | n/a | seen in 10 scenes | was plain; the palette text colour is Semantic's rgba(0,0,0,.87), not pure black |
 | Waveform seek bar | modules/slider: ui slider | styled |  | n/a | n/a | yes | yes | n/a | seen in 2 scenes | disabled: painted at 0.5 opacity (slider.css `.ui.disabled.slider`) |
 | Status dot | elements/label: ui empty circular green label | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
@@ -121,15 +121,15 @@ Notes per element:
 Each window, page, modal, popup and open drop-down list is built offscreen at its minimum size in zh-TW with synthetic data (`tools/semantic_gap.py`). The main window's pages are all in its widget tree at once, so each widget is attributed to the page that holds it. Each line lists the element kinds found in that scene.
 
 - **main window / 狀態**: Button (grey, primary, basic), Message, Page logo, Scroll bar, Status dot, Table
-- **main window / 修正**: Button (grey, primary, basic), History list, Keycap, Plain text, Plain text box, Scroll bar, Shortcut key table, Waveform seek bar
+- **main window / 修正**: Action input (path display), Button (grey, primary, basic), Dividing header, Error prompt, Field (label above its control), Field help line, History list, Keycap, Message, Number input, Plain text, Plain text box, Restart badge, Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
+- **main window / 診斷**: Button (grey, primary, basic), Field (label above its control), Page logo, Plain text, Scroll bar, Table
+- **main window / 關於**: Button (grey, primary, basic), Field (label above its control), Message, Plain text, Scroll bar
 - **main window / 模型**: Action input (path display), Button (grey, primary, basic), Button group (choose a state), Dropdown, Error prompt, Field (label above its control), Field help line, Field note line, Icon button, Message, Number input, Plain text, Scroll bar, Text input, Textarea, Toggle
 - **main window / 錄音**: Button (grey, primary, basic), Button group (choose a state), Chip, Chip delete icon, Dividing header, Dropdown, Error prompt, Field (label above its control), Field help line, Icon button, Keycap, Plain text, Restart badge, Right labeled number input, Scroll bar, Toggle
 - **main window / 後處理**: Button (grey, primary, basic), Button group (choose a state), Dividing header, Dropdown, Error prompt, Field (label above its control), Field help line, Icon button, List editor rows, Plain text, Restart badge, Right labeled number input, Scroll bar, Text input, Toggle
 - **main window / 其他**: Action input (path display), Button (grey, primary, basic), Button group (choose a state), Error prompt, Field (label above its control), Field help line, Message, Restart badge, Scroll bar, Toggle
-- **main window / 修正與錄音**: Action input (path display), Button (grey, primary, basic), Dividing header, Error prompt, Field (label above its control), Field help line, Message, Number input, Restart badge, Scroll bar, Text input, Toggle
+- **main window / 修正**: Action input (path display), Button (grey, primary, basic), Dividing header, Error prompt, Field (label above its control), Field help line, History list, Keycap, Message, Number input, Plain text, Plain text box, Restart badge, Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
 - **main window / 更新**: Button (grey, primary, basic), Button group (choose a state), Error prompt, Field (label above its control), Field help line, Message, Restart badge, Scroll bar, Table, Toggle
-- **main window / 關於**: Button (grey, primary, basic), Field (label above its control), Message, Plain text, Scroll bar
-- **main window / 診斷**: Button (grey, primary, basic), Field (label above its control), Page logo, Plain text, Scroll bar, Table
 - **main window / frame**: Button (grey, primary, basic), Button group (actions), Dividing header, Dropdown list item, Message, Scroll bar, Vertical tab item, Vertical tabs pane
 - **correction popup**: Button (grey, primary, basic), History list, Keycap, Plain text, Plain text box, Popup title strip, Scroll bar, Shortcut key table, Waveform seek bar
 - **modal / confirm**: Button (grey, primary, basic), Modal
