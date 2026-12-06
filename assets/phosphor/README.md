@@ -41,6 +41,8 @@ from logical size x devicePixelRatio and renders the SVG at that ratio; new code
 | `stethoscope` | main window tab column: 診斷 |
 | `arrow-square-out` | 修正 page: the 「以浮動視窗開啟」 button (rc.6 item 18d) |
 | `gauge` | main window tab column: 狀態 (rc.5 item 21) |
+| `eye` | settings: the 「預覽」 button beside the status window position (0.2.1 #34) |
+| `microphone` (again) | settings: the label before the sound-device dropdown (0.2.1 #33) |
 
 (The indicator's Transcribing icon is the app logo's glyph from `assets/logo/logo.svg`,
 engraved into the label by `icons.engraved_logo_pixmap`, not a Phosphor icon.)

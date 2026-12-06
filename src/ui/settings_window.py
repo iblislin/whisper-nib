@@ -39,8 +39,9 @@ import i18n  # noqa: E402
 import icons  # noqa: E402
 from i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
 from semantic_qt import (  # noqa: E402
-    ButtonGroup, Buttons, ChoiceModal, DecimalInput, DividingHeader, Dropdown, Field, FocusFade,
-    LabeledInput, Message, Modal, NumberInput, TextArea, Toggle, VerticalTabs, number_with_unit,
+    ButtonGroup, Buttons, ChoiceModal, DecimalInput, DividingHeader, Dropdown, Field, FieldRow,
+    FocusFade, LabeledInput, Message, Modal, NumberInput, TextArea, Toggle, VerticalTabs,
+    number_with_unit,
 )
 from semantic_qt.form import qcolor  # noqa: E402
 from semantic_qt.modal import REJECT  # noqa: E402
@@ -321,6 +322,10 @@ class Setting:
         self.kind = widget_kind(meta, offered if fixed else None, self.fits_one_row(offered))
         self.widget = self.build_widget(stored, offered, greyed)
         self.widget.setObjectName(f'{self.prefix}_input')
+        if meta.get('prefix_icon'):     # #33: a `ui labeled input` label holding only this icon
+            if not hasattr(self.widget, 'set_prefix_icon'):
+                raise TypeError(f'{self.path}: a {self.kind} widget has no slot for prefix_icon')
+            self.widget.set_prefix_icon(meta['prefix_icon'])
         self.field = Field(None if self.kind == 'toggle' else self.label, self.widget,
                            setting_text(self.path, meta.get('description') or ''),
                            min_control_height=theme.row_min_height(),
@@ -654,6 +659,7 @@ class SettingsWindow(Window):
         self.hotkey_controller = None
         self.settings = {}
         self.sections = []
+        self.rows = []              # the FieldRows (`ui(row=...)`)
         self.pending_restart = []
         self.tab_categories = []
         self.tab_pages = {}
@@ -697,6 +703,7 @@ class SettingsWindow(Window):
         for it), a dividing header before the first of each section. A setting keeps the keys
         of its own category whichever tab shows it."""
         current = None       # the section being built: only an entry with a section changes it
+        row = None           # (name, FieldRow) while consecutive settings name the same `row`
         self.category_fields[tab] = []
         for category, sub_category, key, meta in tab_settings(self.schema, tab):
             if widget_kind(meta) is None:
@@ -708,10 +715,21 @@ class SettingsWindow(Window):
                 layout.addWidget(header)
                 self.sections.append((header, []))
                 current = section
+                row = None
             setting = Setting(self, category, sub_category, key, meta)
             self.settings[setting.path] = setting
             self.category_fields[tab].append(setting.field)
-            layout.addWidget(setting.field)
+            if meta.get('row'):      # 0.2.1 #35: side by side with the neighbour of the same row
+                if row is None or row[0] != meta['row']:
+                    holder = FieldRow(layout.spacing())
+                    holder.setObjectName(f'{tab}_{meta["row"]}_row')
+                    layout.addWidget(holder)
+                    self.rows.append(holder)
+                    row = (meta['row'], holder)
+                row[1].add_field(setting.field)
+            else:
+                row = None
+                layout.addWidget(setting.field)
             if section:
                 self.sections[-1][1].append(setting)
             if setting.kind == 'hotkey':

@@ -150,6 +150,10 @@ class FocusFade(QObject):
             # focus colour while focused (`border-right-color: #85b7d9 !important`).
             edge = tokens.FOCUS_INPUT if self._focused() else 'transparent'
             extra = f' border-right-color: {edge};'
+        elif self.widget.property(ROLE) == 'left-labeled-input-control':
+            # `ui labeled input`, label first: the same seam on the input's left edge
+            edge = css_color(self.focus_color()) if self._focused() else 'transparent'
+            extra = f' border-left-color: {edge};'
         self.widget.setStyleSheet(f'{name} {{ border-color: {css_color(self._current)};{extra} }}')
 
     def _finished(self):

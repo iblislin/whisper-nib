@@ -51,7 +51,7 @@ import i18n  # noqa: E402
 import sound_devices  # noqa: E402
 from i18n_support import back_to_source, use_language  # noqa: E402
 from semantic_qt import (  # noqa: E402
-    ButtonGroup, ChipEditor, DecimalInput, DividingHeader, Dropdown, Field, FocusFade,
+    ButtonGroup, ChipEditor, DecimalInput, DividingHeader, Dropdown, Field, FieldRow, FocusFade,
     LabeledInput, ListEditor, Message, NumberInput, TextArea, Toggle, has_error_state,
 )
 from semantic_qt.stylesheet import BASIC_VARIANT, GROUP_POSITION, PRIMARY_VARIANT, VARIANT  # noqa: E402
@@ -1130,6 +1130,8 @@ class Structure(Case):
                 item = layout.itemAt(i)
                 if item.widget() in fields:
                     seen.append(fields[item.widget()])
+                elif isinstance(item.widget(), FieldRow):   # 0.2.1 #35: one item, several fields
+                    seen.extend(fields[field] for field in item.widget().fields)
             expected = [p for p, s in w.settings.items()
                         if s.meta.get('tab', s.category) == category]
             self.assertEqual([p for p in seen if p in expected],

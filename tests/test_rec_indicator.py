@@ -248,8 +248,11 @@ class LogoHiDpi(unittest.TestCase):
             badge.grab()
         from PySide6.QtGui import QFontMetrics
         px, dpr, fg, highlight = spy.call_args.args
-        # height = the text's ideograph height (user 2026-12-06), at the widget's pixel ratio
-        self.assertEqual((px, dpr), (QFontMetrics(badge.font()).tightBoundingRect('轉寫中').height(), 1.5))
+        # height = LOGO_HEIGHT_FACTOR x the text's ideograph height (user 2026-12-06; 1.2x since
+        # 2026-12-07), at the widget's pixel ratio
+        text_h = QFontMetrics(badge.font()).tightBoundingRect('轉寫中').height()
+        self.assertAlmostEqual(px, rec_indicator.LOGO_HEIGHT_FACTOR * text_h, places=6)
+        self.assertEqual(dpr, 1.5)
         self.assertNotEqual(px, 0, f'control: em is {QFontInfo(badge.font()).pixelSize()}')
         # ink: Semantic @lightTextColor rgba(0,0,0,.4) over #E8E8E8 = #8B8B8B -- tuned from the
         # user's #A9A9A9 starting point, which was too faint at scale 1.0; highlight white
@@ -257,7 +260,7 @@ class LogoHiDpi(unittest.TestCase):
 
 
 class LogoSize(unittest.TestCase):
-    """User 2026-12-06: the engraved logo is as tall as the text's ideographs."""
+    """User 2026-12-06: the engraved logo is as tall as the text's ideographs; 2026-12-07: 1.2x."""
 
     def glyph_height(self, dpr):
         from PySide6.QtGui import QFontInfo
@@ -277,17 +280,95 @@ class LogoSize(unittest.TestCase):
         self.last_width = max(xs) - min(xs) + 1
         return max(ys) - min(ys) + 1, badge
 
-    def test_glyph_height_matches_the_text_height_at_dpr_1_and_1_5(self):
+    def test_glyph_height_is_1_2_times_the_text_height_at_dpr_1_and_1_5(self):
         from PySide6.QtGui import QFontMetrics
         for dpr in (1.0, 1.5):
             height, badge = self.glyph_height(dpr)
             text = QFontMetrics(badge.font()).tightBoundingRect('轉寫中').height()
-            self.assertAlmostEqual(height / text, 1, delta=0.1, msg=(dpr, height, text))
+            self.assertAlmostEqual(height / text, 1.2, delta=0.1, msg=(dpr, height, text))
 
     def test_the_glyph_keeps_its_proportions(self):
         # logo.svg's glyph bounds incl. strokes are 120 x 206 SVG units: never stretched
         height, _ = self.glyph_height(1.0)
         self.assertAlmostEqual(self.last_width / height, 120 / 206, delta=0.08)
+
+
+class LogoCentring(unittest.TestCase):
+    """#32 (user 2026-12-07): the logo is 1.2x the ideograph height and centred on the text's ink
+    box, using the pixmap's own height (the glyph plus the highlight row under it, which made
+    the old placement, by the glyph's height, sit low)."""
+
+    SCALES = (1.0, 1.25, 1.5, 2.0)
+
+    def badge_at(self, dpr):
+        badge = RecIndicator()
+        self.addCleanup(badge.deleteLater)
+        self.addCleanup(badge.hide)
+        patch = mock.patch.object(RecIndicator, 'devicePixelRatioF', return_value=dpr)
+        patch.start()
+        self.addCleanup(patch.stop)
+        badge.updateStatus('transcribing')
+        return badge
+
+    def test_the_factor_is_one_point_two(self):
+        self.assertEqual(rec_indicator.LOGO_HEIGHT_FACTOR, 1.2)
+
+    def test_the_logos_centre_is_the_text_ink_centre_within_half_a_pixel(self):
+        for dpr in self.SCALES:
+            badge = self.badge_at(dpr)
+            rect = badge.logo_rect()
+            self.assertIsNotNone(rect, dpr)
+            self.assertLessEqual(abs(rect.center().y() - badge.text_ink_center_y()), 0.5, dpr)
+
+    def test_the_glyph_is_1_2_times_the_ink_height_within_a_pixel(self):
+        from PySide6.QtGui import QFontMetricsF
+        for dpr in self.SCALES:
+            badge = self.badge_at(dpr)
+            ink = QFontMetricsF(badge.font()).tightBoundingRect(badge.text()).height()
+            _w, glyph_h, offset = rec_indicator.icons.engraved_logo_size(1.2 * ink, dpr)
+            self.assertAlmostEqual(badge.logo_rect().height() - offset, 1.2 * ink, delta=1.0, msg=dpr)
+            self.assertAlmostEqual(glyph_h, 1.2 * ink, delta=1.0, msg=dpr)
+
+    def test_the_size_hint_holds_the_wider_logo_and_the_text(self):
+        from PySide6.QtGui import QFontInfo, QFontMetrics
+        from ui.theme import LABEL_ICON_GAP_EM, LABEL_PADDING_EM
+        for dpr in self.SCALES:
+            badge = self.badge_at(dpr)
+            rect = badge.logo_rect()
+            em = QFontInfo(badge.font()).pixelSize()
+            pad_h = round(LABEL_PADDING_EM[1] * em)
+            text_w = QFontMetrics(badge.font()).horizontalAdvance(badge.text())
+            needed = pad_h + round(rect.width()) + round(LABEL_ICON_GAP_EM * em) + text_w + pad_h
+            self.assertEqual(badge.sizeHint().width(), needed, dpr)
+            self.assertGreaterEqual(badge.sizeHint().height(), rect.height(), dpr)
+
+    def test_a_label_without_a_logo_has_no_logo_rect(self):
+        badge = RecIndicator()
+        self.addCleanup(badge.deleteLater)
+        self.addCleanup(badge.hide)
+        badge.updateStatus('recording')
+        self.assertIsNone(badge.logo_rect())
+
+    def test_the_drawn_logo_and_text_agree_in_a_real_render_at_every_scale(self):
+        # Rendered at each scale in a child process (a screen's ratio is fixed per process):
+        # the painted rows of the logo and of the text, read from the alpha they leave on the
+        # translucent label. Row extents are whole device px, so the centres agree to within
+        # one device px: the instrument's own resolution.
+        import json
+        import subprocess
+        here = os.path.dirname(os.path.abspath(__file__))
+        script = os.path.join(here, 'fixtures', 'logo_ink_probe.py')
+        for scale in self.SCALES:
+            env = dict(os.environ, QT_SCALE_FACTOR=str(scale), QT_QPA_PLATFORM='offscreen')
+            done = subprocess.run([sys.executable, '-I', script, os.path.dirname(here)], env=env,
+                                  capture_output=True, text=True, timeout=120)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            found = json.loads(done.stdout.strip().splitlines()[-1])
+            self.assertEqual(found['dpr'], scale)
+            self.assertGreater(found['text_h'], 0, 'control: the text was found')
+            self.assertGreater(found['logo_h'], found['text_h'], 'control: the logo was found, taller')
+            self.assertLessEqual(abs(found['logo_centre'] - found['text_centre']), 1.0, (scale, found))
+            self.assertAlmostEqual(found['logo_h'] / found['text_h'], 1.2, delta=0.15, msg=(scale, found))
 
 
 class Look(unittest.TestCase):

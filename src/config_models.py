@@ -57,6 +57,16 @@ def ui(**meta):
       display_after  show this setting right after another of the same tab: "sub.key" within
                      its own category, or the full dotted path ("category.sub.key") of one that
                      belongs to another category
+      row            a name: consecutive settings of one tab (and one section) with the same
+                     `row` are shown side by side in one row, an equal column each, the label
+                     above its control as everywhere; where the columns would be narrower than
+                     the widest field's size hint they stack as they would without it. For
+                     short numeric fields that belong together, at most two per row
+                     (.claude/rules/ui-design.md)
+      prefix_icon    a Phosphor icon name: the control gets a Fomantic `ui labeled input` label
+                     before it that holds only this icon (the sound-device dropdown's
+                     `microphone`); only a widget with a prefix slot takes it (SoundDeviceInput
+                     today), any other raises when the window is built
       tab            the category (config key) of the settings-window tab this setting shows on
                      when that is not its own (rc.6 items 12, 13): display placement only, the
                      setting stays where it is in the configuration file and keeps its keys,
@@ -71,8 +81,9 @@ def ui(**meta):
                      English source marked with QT_TRANSLATE_NOOP('config:<dotted path>', ...)
       option_help    {option: sentence}: one line under the setting saying what the selected
                      option does, updated as the choice changes (same marking as option_labels)
-      action         'preview_sound': a button beside the control that does something (ui/
-                     setting_actions.py names the actions); it never changes the value
+      action         'preview_sound' | 'preview_status_position': a button beside the control that
+                     does something (ui/setting_actions.py names the actions); it never changes
+                     the value
       token_budget   'end' | 'start': a text the model reads as a Whisper prompt; the window
                      shows a live token counter under it (ui/token_budget.py), and the value
                      says which end of a text over the cap the model keeps ('end': the last
@@ -1043,7 +1054,8 @@ class RecordingOptions(Section):
     # A device name; an int is the numeric index older releases stored, still accepted.
     sound_device: Optional[Union[str, int]] = Field(
         None, title='Sound device',
-        json_schema_extra=ui(apply='live', portability=MACHINE, options_from='sound_devices'),
+        json_schema_extra=ui(apply='live', portability=MACHINE, options_from='sound_devices',
+                             prefix_icon='microphone', display_after='input_backend'),
         description=(
             "The microphone to record from; System default uses whatever the system's default input "
             'is at the moment. The name of the device is stored, so it is still found after '
@@ -1058,11 +1070,12 @@ class RecordingOptions(Section):
             '16000 Hz, the rate Whisper models work at.'))
     silence_duration: int = Field(
         900, ge=100, le=10000, title='Silence duration', json_schema_extra=ui(apply='live', portability=PORTABLE,
-            step=100, suffix=' ms', applies_when=[VAD_RECORDING_MODES]),
+            step=100, suffix=' ms', applies_when=[VAD_RECORDING_MODES], row='recording_timing'),
         description='How long a pause in speech has to last before the recording ends.')
     min_duration: int = Field(
         100, ge=0, le=10000, title='Min duration',
-        json_schema_extra=ui(apply='live', portability=PORTABLE, step=50, suffix=' ms'),
+        json_schema_extra=ui(apply='live', portability=PORTABLE, step=50, suffix=' ms',
+                             row='recording_timing'),
         description=(
             'Recordings shorter than this are thrown away instead of being transcribed, so '
             'an accidental tap of the key types nothing.'))
@@ -1177,6 +1190,7 @@ class Misc(Section):
         json_schema_extra=ui(
             apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
             display_after='misc.status_indicator', applies_when=[STATUS_WINDOW_ON],
+            action='preview_status_position',
             option_labels={
                 'top': QT_TRANSLATE_NOOP('config:misc.status_position', 'Top'),
                 'bottom': QT_TRANSLATE_NOOP('config:misc.status_position', 'Bottom'),

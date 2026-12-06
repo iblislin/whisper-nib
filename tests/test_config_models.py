@@ -128,6 +128,9 @@ class K2TypesAndMetadata(unittest.TestCase):
             expected[path]['min'] = low
         # rc.6 item 12: save_recordings shows on the correction tab, right after the list length
         expected['misc.save_recordings']['display_after'] = 'correction_popup.history_length'
+        # 0.2.1 #33: the sound device is shown before the recording mode (the mode sits next to
+        # the silence and minimum durations it governs); the declaration order stays
+        expected['recording_options.sound_device']['display_after'] = 'input_backend'
         got = {p: {k: e[k] for k in K2_KEYS if k in e} for p, e in generated_entries().items()
                if p not in ADDED_SINCE_RC3}
         self.assertEqual(got, expected)

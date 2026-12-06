@@ -115,5 +115,78 @@ class Look(Themed):
         self.assertIn('border-right-color: transparent', w.control.styleSheet())
 
 
+class IconLabelFirst(Themed):
+    """#33: `ui labeled input` with the label BEFORE the input, holding only an icon."""
+
+    def make(self):
+        from PySide6.QtGui import QColor as Colour, QIcon, QPixmap
+        from semantic_qt import Dropdown, IconPrefixedInput
+        pixmap = QPixmap(14, 14)
+        pixmap.fill(QColor('#000000'))
+        icon = QIcon(pixmap)
+        return IconPrefixedInput(Dropdown([('a', 'Alpha'), ('b', 'Beta')], 'a'), icon, 14), Colour
+
+    def test_the_label_comes_first_and_the_control_after_it(self):
+        w, _ = self.make()
+        layout = w.layout()
+        self.assertIs(layout.itemAt(0).widget(), w.label)
+        self.assertIs(layout.itemAt(1).widget(), w.control)
+        self.assertEqual(layout.spacing(), 0)
+        self.assertEqual(w.label.property(ROLE), 'left-input-label')
+        self.assertEqual(w.control.property(ROLE), 'left-labeled-input-control')
+        self.assertEqual(w.label.text(), '')            # an icon and nothing else
+
+    def test_value_passes_through_and_the_label_is_as_tall_as_the_control(self):
+        w, _ = self.make()
+        self.assertEqual(w.value(), 'a')
+        w.set_value('b')
+        self.assertEqual(w.control.value(), 'b')
+        self.shown(w)
+        self.assertEqual(w.label.height(), w.control.height())
+
+    def test_the_label_is_filled_and_holds_the_icon(self):
+        w, _ = self.make()
+        self.shown(w)
+        image = w.label.grab().toImage()
+        corner = image.pixelColor(QPoint(2, image.height() // 2))
+        self.assertTrue(close(corner, QColor(tokens.LABEL_BACKGROUND)), corner.name())
+        dark = [1 for x in range(image.width()) for y in range(image.height())
+                if image.pixelColor(x, y).red() < 40]
+        self.assertGreaterEqual(len(dark), 14 * 14 - 20, 'control: the 14 px icon was painted')
+        # it sits in the middle of the label
+        xs = [x for x in range(image.width()) for y in range(image.height())
+              if image.pixelColor(x, y).red() < 40]
+        self.assertAlmostEqual((min(xs) + max(xs)) / 2, (image.width() - 1) / 2, delta=1.0)
+
+    def test_disabled_paints_the_icon_greyed(self):
+        w, _ = self.make()
+        self.shown(w)
+        w.label.setEnabled(False)
+        APP.processEvents()
+        image = w.label.grab().toImage()
+        dark = [1 for x in range(image.width()) for y in range(image.height())
+                if image.pixelColor(x, y).red() < 40]
+        self.assertEqual(dark, [], 'a disabled icon is not drawn at full strength')
+
+    def test_the_controls_left_corners_are_square_and_the_seam_is_borderless(self):
+        w, _ = self.make()
+        self.shown(w)
+        sheet = build_stylesheet(max(1, QFontInfo(APP.font()).pixelSize()))
+        self.assertIn(f'QComboBox[{ROLE}="left-labeled-input-control"]', sheet)
+        self.assertIn('border-top-left-radius: 0px', sheet)
+        # focus fade keeps the left edge transparent at rest and in the error state
+        other = QLineEdit()
+        self.layout.addWidget(other)
+        other.setFocus()
+        APP.processEvents()
+        set_error_state(w, True)
+        self.assertIn('border-left-color: transparent', w.control.styleSheet())
+        self.assertTrue(w.label.property(ERROR))
+        pixel = w.label.grab().toImage().pixelColor(QPoint(2, w.label.height() // 2))
+        self.assertTrue(close(pixel, QColor(tokens.LABEL_ERROR_BACKGROUND)), pixel.name())
+        set_error_state(w, False)
+        self.assertFalse(w.label.property(ERROR))
+
+
 if __name__ == '__main__':
     unittest.main()
