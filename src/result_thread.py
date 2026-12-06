@@ -30,6 +30,7 @@ import sounddevice as sd
 import webrtcvad
 from PySide6.QtCore import QMutex, QThread, Signal
 
+import audio_stats
 from config_models import SAMPLE_RATE
 from sound_devices import resolve_input_device
 from transcription import SessionSegment, transcribe
@@ -160,8 +161,7 @@ class ResultThread(QThread):
 
         def on_audio(indata, frame_count, time_info, status):
             # Runs on PortAudio's thread.
-            if status:
-                ConfigManager.console_print(f'Audio callback status: {status}')
+            audio_stats.note_callback(status)
             self.levelSignal.emit(peak_level(indata))
             pending.push(indata[:, 0])
             wake.set()
@@ -385,8 +385,7 @@ class ContinuousRecorder(QThread):
 
         def on_audio(indata, frame_count, time_info, status):
             # Runs on PortAudio's thread; the buffer is reused, so keep a copy.
-            if status:
-                ConfigManager.console_print(f'Audio callback status: {status}')
+            audio_stats.note_callback(status)
             self.levelSignal.emit(peak_level(indata))
             self._blocks.put(np.array(indata[:, 0], dtype=np.int16))
 

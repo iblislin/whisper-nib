@@ -22,6 +22,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from typing import Callable, NamedTuple, Optional
 
@@ -33,6 +34,10 @@ from utils import ConfigManager
 
 # Windows API handle; only resolved on Windows so that no Win32 symbol is touched elsewhere.
 _user32 = ctypes.windll.user32 if sys.platform == 'win32' else None
+
+# Held for the whole of one insertion (typewrite); module-level because tests build the
+# simulator with __new__.
+_TYPING_LOCK = threading.RLock()
 
 # --- tunables -------------------------------------------------------------------------------
 
@@ -149,7 +154,11 @@ def _qt_owned_clipboard_text():
     """The clipboard text if this process's Qt application owns the clipboard, else None.
 
     Asking an external tool for a clipboard we own would wait on our own (busy) event loop.
+    Only the GUI (main) thread may touch QClipboard; the typing worker (rc.6 item 17) is not
+    it, and its GUI thread is free, so there the external read is served in time.
     """
+    if threading.current_thread() is not threading.main_thread():
+        return None
     try:
         from PySide6.QtWidgets import QApplication
         if QApplication.instance() is None:
@@ -268,7 +277,15 @@ class InputSimulator:
         """Insert `text`; with a ReplaceRequest, first erase the previous paste if allowed.
 
         Returns a PasteResult. Only the clipboard method on X11 can honour `replace`.
+
+        Callable from any thread (rc.6 item 17: dictation results are typed by a worker, a
+        correction paste comes from the GUI thread). One insertion at a time, so the
+        keystrokes of two never interleave.
         """
+        with _TYPING_LOCK:
+            return self._typewrite(text, replace)
+
+    def _typewrite(self, text, replace):
         if not text or not text.strip():
             ConfigManager.console_print('Nothing to insert; skipping.')
             return PasteResult(False, 0, None)

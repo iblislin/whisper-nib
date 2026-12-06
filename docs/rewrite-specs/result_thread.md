@@ -141,7 +141,10 @@ Derived constants:
 
 ### 5.2 The audio callback (runs on PortAudio's thread)
 
-- If the callback's `status` is truthy, log `Audio callback status: <status>`.
+- `audio_stats.note_callback(status)` counts the block, and when `status` is truthy also the
+  flag (rc.6 item 17: per-flag counts on the 「診斷」 page). The first 20 flagged blocks, then every
+  50th, are logged as `Audio callback status: <status>` to the console (as before) and as
+  `Audio callback status: <status> (event N, block M)` to `<log folder>/audio-input.log`.
 - Append the first channel (column 0) of the block to a buffer that holds at most one frame
   (480 samples), then wake the loop.
 - **[QUIRK]** the buffer is bounded at one frame: if more than 480 samples arrive before the loop

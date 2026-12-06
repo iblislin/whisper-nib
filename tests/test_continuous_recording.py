@@ -677,6 +677,7 @@ class I_Context_per_engine(EngineCase):
 # --------------------------------------------------------------------------------------------
 
 import main  # noqa: E402
+from typing_worker import OrderedWorker  # noqa: E402
 
 
 class FakeThread:
@@ -716,6 +717,7 @@ class Host:
         self._last_activation = float('-inf')
         self.result_thread = None
         self.input_simulator = mock.Mock()
+        self.typist = OrderedWorker('test-typing')
         self.local_model = 'MODEL'
         self.rec_indicator = None
         self.correction_popup = mock.Mock()
@@ -764,6 +766,7 @@ class J_The_app_wiring(unittest.TestCase):
     def test_a_result_does_not_start_a_new_recording_in_continuous_mode(self):
         self.host.result_thread = FakeThread()
         self.host.on_transcription_complete('text')
+        self.assertTrue(self.host.typist.drain(WAIT))           # typed by the worker (item 17)
         self.host.input_simulator.typewrite.assert_called_once_with('text')
         self.assertEqual(len(FakeThread.instances), 1)          # only the one made above
         self.host.key_listener.start.assert_not_called()
