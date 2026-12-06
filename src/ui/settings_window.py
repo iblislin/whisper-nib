@@ -50,6 +50,7 @@ from ui import theme  # noqa: E402
 from ui.settings_widgets import (  # noqa: E402
     HotkeyListEditor, SettingPathField, SoundDeviceInput, WinHotkeyInput, WinHotkeyPanel,
 )
+from ui.token_budget import TokenBudget  # noqa: E402
 from ui.window_base import Window  # noqa: E402
 from utils import ConfigManager  # noqa: E402
 
@@ -561,6 +562,7 @@ class SettingsWindow(Window):
         self.hotkey_connected = False
         self.category_fields = {}
         self.build_tabs()
+        self.token_budget = TokenBudget(self)
         self.build_restart_message()
         self.build_action_bar()
         self.wire_conditions()

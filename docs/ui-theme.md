@@ -168,6 +168,12 @@ stylesheet each (same total height, so the popup still fits a 150 % 1080p screen
 | inverted dimmer, text loader | `DIMMER_INVERTED_BACKGROUND`, `LOADER_SPINNER_EM`, `LOADER_TEXT_GAP_EM`, `LOADER_RING_ARC`, `LOADER_RING_TRACK(_ON_DARK)`, `LOADER_TEXT(_ON_DARK)`, `LOADER_MS`, `LOADER_BORDER_EM` (`semantic_qt/loader.py`, `Dimmer(area, inverted=True)`; rc.5 item 23: over the main window's content area while the engine reloads) | dimmer `rgba(255,255,255,.85)` faded in over 500 ms linear; ring `2.28571429em` square, `.2em` border, track `rgba(0,0,0,.1)` (`rgba(255,255,255,.15)` on a black dimmer), arc `#767676` turning once per 600 ms linear; text `rgba(0,0,0,.87)` (`rgba(255,255,255,.9)` on black) starting `3.07142857rem` below the top of the loader | `dimmer.css .ui.inverted.dimmer`, `loader.css .ui.loader` / `.ui.text.loader` / `.ui.dimmer > .ui.loader` / `.ui.inverted.dimmer > .ui.loader` |
 | loading button | `LOADER_SIZE_EM`, `LOADER_BORDER_EM`, `LOADER_MS`, `LOADER_TRACK(_BASIC)`, `LOADER_ARC(_BASIC)` (`semantic_qt/loading.py`, `set_loading`) | `1.28571429em`, `.2em`, 600 ms linear, ring `rgba(0,0,0,.15)` (`.1` basic), arc `#FFF` (`#767676` basic) | `button.css .ui.loading.button`, `loader.css` (the arc is the top border only: `border-left/right/bottom-color: transparent`) |
 
+### rc.6 additions (Fomantic-UI 2.9.4)
+
+| Component | Token(s) / where | Value | Source |
+|---|---|---|---|
+| field note line (rc.6 item 5: the token counters) | `QLabel[semanticRole="field-note"]`, level in `semanticLevel` = `normal` / `warning` / `error` (`Field.add_note`, `set_note`) | `HINT_TEXT`; bold `ORANGE` (`#F2711C`) from the warning level; bold `RED` (`#DB2828`) at the error level | `header.css .ui.orange.header` / `.ui.red.header` text colours (site.variables `@orange`, `@red`); the text always says the reason, the colour never carries it alone |
+
 ## HiDPI (rc.4)
 
 - Every widget length is em/rem of the base font (`semantic_qt.tokens.px`, `ui.base_window.em`);

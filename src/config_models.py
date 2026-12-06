@@ -55,6 +55,12 @@ def ui(**meta):
                      English source marked with QT_TRANSLATE_NOOP('config:<dotted path>', ...)
       option_help    {option: sentence}: one line under the setting saying what the selected
                      option does, updated as the choice changes (same marking as option_labels)
+      token_budget   'end' | 'start': a text the model reads as a Whisper prompt; the window
+                     shows a live token counter under it (ui/token_budget.py), and the value
+                     says which end of a text over the cap the model keeps ('end': the last
+                     223 tokens; 'start': the first 223)
+      openai_unsupported  True: api.openai.com does not receive this text (the counter says so
+                     in API mode to that address)
       in_window      False: kept only so older files load; the settings window omits it
       applies_when   [when(...), ...]: the conditions under which the setting has an effect
                      (rc.3's enabled_when); see when() and applicability()
@@ -685,13 +691,16 @@ class Common(Section):
             'values allow less likely wording. The local model starts here and only raises it '
             'for a segment it could not decode cleanly.'))
     initial_prompt: Optional[str] = Field(
-        None, title='Initial prompt', json_schema_extra=ui(apply='live', rows=4),
+        None, title='Initial prompt',
+        json_schema_extra=ui(apply='live', rows=4, token_budget='end'),
         description=(
             'Text placed in front of every recording as if it had just been said, to steer '
             'spelling, punctuation and style. OpenAI explains how the model uses it: '
             'https://platform.openai.com/docs/guides/speech-to-text/prompting'))
     hotwords: Optional[str] = Field(
-        None, title='Hotwords', json_schema_extra=ui(apply='live', list='ordered'),
+        None, title='Hotwords',
+        json_schema_extra=ui(apply='live', list='ordered', token_budget='start',
+                             openai_unsupported=True),
         description=(
             'Words the model tends to mis-hear, given to it again for every 30-second window. '
             'Unlike the initial prompt, this list is never pushed out by text already '

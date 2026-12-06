@@ -1336,6 +1336,21 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
+    <name>prompt_budget</name>
+    <message>
+        <source>The tokenizers package is not installed in this program</source>
+        <translation>這個程式沒有安裝 tokenizers 套件</translation>
+    </message>
+    <message>
+        <source>No Whisper tokenizer file was found on this computer (download a model first)</source>
+        <translation>電腦上找不到 Whisper 的 tokenizer 檔（請先下載模型）</translation>
+    </message>
+    <message>
+        <source>The Whisper tokenizer file could not be read</source>
+        <translation>讀不了 Whisper 的 tokenizer 檔</translation>
+    </message>
+</context>
+<context>
     <name>rec_indicator</name>
     <message>
         <source>Transcribing</source>
@@ -1769,6 +1784,41 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>{total} ({parts})</source>
         <translation>{total}（{parts}）</translation>
+    </message>
+</context>
+<context>
+    <name>token_budget</name>
+    <message>
+        <source>{used} / {cap} tokens used, {left} left</source>
+        <translation>已用 {used} / {cap} token，剩 {left}</translation>
+    </message>
+    <message>
+        <source>{used} / {cap} tokens used, {left} left: almost full</source>
+        <translation>已用 {used} / {cap} token，剩 {left}：快滿了</translation>
+    </message>
+    <message>
+        <source>{used} / {cap} tokens used, {over} over: the start is dropped, only the last {cap} tokens are kept</source>
+        <translation>已用 {used} / {cap} token，超出 {over}：開頭會被丟掉，只保留最後 {cap} 個</translation>
+    </message>
+    <message>
+        <source>{used} / {cap} tokens used, {over} over: the words at the end are dropped, only the first {cap} tokens are kept; put the important words first</source>
+        <translation>已用 {used} / {cap} token，超出 {over}：結尾的詞會被丟掉，只保留最前面 {cap} 個；重要的詞請放在前面</translation>
+    </message>
+    <message>
+        <source>Cannot count: {reason}</source>
+        <translation>無法計算：{reason}</translation>
+    </message>
+    <message>
+        <source>Hotwords are not sent to api.openai.com: its API has no such field</source>
+        <translation>自訂詞彙不會送到 api.openai.com：它的 API 沒有這個欄位</translation>
+    </message>
+    <message>
+        <source>Together {total} tokens. Staying within about {recommended} is recommended: the same {window}-token window also holds the text the model writes.</source>
+        <translation>兩者合計 {total} token。建議合計控制在 {recommended} 左右：同一個 {window} token 的視窗還要放模型寫出的文字。</translation>
+    </message>
+    <message>
+        <source>Together {total} tokens, over the recommended {recommended}: the same {window}-token window also holds the text the model writes.</source>
+        <translation>兩者合計 {total} token，超過建議的 {recommended}：同一個 {window} token 的視窗還要放模型寫出的文字。</translation>
     </message>
 </context>
 <context>

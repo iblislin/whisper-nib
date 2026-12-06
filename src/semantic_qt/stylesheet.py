@@ -31,7 +31,7 @@ from .tokens import (
 )
 from .tokens import (
     BASIC_BUTTON_ACTIVE_BACKGROUND, BASIC_BUTTON_ACTIVE_BORDER, BASIC_BUTTON_BORDER,
-    BASIC_BUTTON_BORDER_HOVER, BASIC_BUTTON_HOVER_BACKGROUND, ORANGE,
+    BASIC_BUTTON_BORDER_HOVER, BASIC_BUTTON_HOVER_BACKGROUND, ORANGE, RED,
 )
 from .tokens import CELL_PADDING_EM, TABLE_HEADER_PADDING_EM, TABLE_ROW_BORDER, TABLE_STRIPE
 from .tokens import (
@@ -60,6 +60,9 @@ ERROR = 'semanticError'
 # under a field's control), 'dividing-header', 'textarea', 'list-editor', 'count' (a list
 # editor's item count).
 ROLE = 'semanticRole'
+# A field's note line (role 'field-note', Field.add_note): its level, as a dynamic property.
+NOTE_LEVEL = 'semanticLevel'
+NOTE_LEVELS = ('normal', 'warning', 'error')
 
 
 def build_stylesheet(base_px, checkmark_url=None, caret_url=None, menu_font_px=None,
@@ -475,6 +478,14 @@ QLabel[{ROLE}="field-hint"] {{
     background: transparent;
 }}
 QLabel[{ROLE}="field-hint"]:disabled {{ color: {DISABLED_TEXT}; }}
+/* a note line under a control: hint grey, or the text of .ui.orange.header / .ui.red.header */
+QLabel[{ROLE}="field-note"] {{
+    color: {HINT_TEXT};
+    background: transparent;
+}}
+QLabel[{ROLE}="field-note"][{NOTE_LEVEL}="warning"] {{ color: {ORANGE}; font-weight: bold; }}
+QLabel[{ROLE}="field-note"][{NOTE_LEVEL}="error"] {{ color: {RED}; font-weight: bold; }}
+QLabel[{ROLE}="field-note"][{NOTE_LEVEL}]:disabled {{ color: {DISABLED_TEXT}; }}
 
 /* --- header.css: .ui.dividing.header (DividingHeader) -------------------------------- */
 QLabel[{ROLE}="dividing-header"] {{

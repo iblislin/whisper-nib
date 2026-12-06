@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import tokens
-from .stylesheet import ERROR, ROLE
+from .stylesheet import ERROR, NOTE_LEVEL, NOTE_LEVELS, ROLE
 
 
 # -- colours -----------------------------------------------------------------------------------
@@ -263,6 +263,17 @@ def popup_text(text, font=None, max_px=None):
 
 # -- field -------------------------------------------------------------------------------------
 
+def set_note(label, text, level='normal'):
+    """Set a note line's text and its level: 'normal' (hint grey), 'warning' (Fomantic orange)
+    or 'error' (Fomantic red). The level never carries the meaning alone: the text says it."""
+    if level not in NOTE_LEVELS:
+        raise ValueError(f'unknown note level: {level}')
+    label.setText(text or '')
+    if label.property(NOTE_LEVEL) != level:
+        label.setProperty(NOTE_LEVEL, level)
+        label.style().unpolish(label)
+        label.style().polish(label)
+
 class Field(QWidget):
     """A stacked Semantic form field: bold label above, full-width control, error prompt below.
 
@@ -330,6 +341,9 @@ class Field(QWidget):
         self.hint_label.hide()
         layout.addWidget(self.hint_label)
 
+        # Lines of live information under the control (add_note): a counter, a total.
+        self.notes = []
+
         self.prompt = PromptLabel()
         self.prompt.hide()
         layout.addWidget(self.prompt)
@@ -376,6 +390,19 @@ class Field(QWidget):
     def hint(self):
         return self.hint_label.text()
 
+    # notes ---------------------------------------------------------------------------------
+    def add_note(self):
+        """A line of live information under the control (after the hint, before the error
+        prompt), e.g. a token counter. Returns its label; change it with `set_note`."""
+        label = QLabel()
+        label.setProperty(ROLE, 'field-note')
+        label.setProperty(NOTE_LEVEL, 'normal')
+        label.setWordWrap(True)
+        layout = self.layout()
+        layout.insertWidget(layout.indexOf(self.prompt), label)
+        self.notes.append(label)
+        return label
+
     # help ----------------------------------------------------------------------------------
     def description(self):
         return self._description
@@ -402,6 +429,8 @@ class Field(QWidget):
         self._disabled_reason = '' if enabled else reason
         self.control.setEnabled(enabled)
         self.hint_label.setEnabled(enabled)
+        for note in self.notes:
+            note.setEnabled(enabled)
         if self.label is not None:
             self.label.setEnabled(enabled)
         self._apply_tooltips()
