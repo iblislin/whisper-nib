@@ -7,8 +7,8 @@ where the two disagree, the tests win and this text must be fixed.
 
 Items marked **[QUIRK]** describe current behaviour that looks unintended or fragile. The rewrite
 must reproduce them unless the user decides otherwise; each is pinned by a test, so that changing
-it is a visible, deliberate decision. One of them (§10.5) is a plain bug that corrupts a saved
-file; it is listed again in the report as a decision for the user.
+it is a visible, deliberate decision. One of them (§10, the last quirk) was a plain bug that
+corrupted a saved file; the user delegated the choice and it was fixed in rc.8.
 
 The file holds two generations of code: the `ConfigManager` facade (upstream-derived) and the
 rc.7 schema-version machinery (this fork's own). The rewrite replaces the whole file, so both are
@@ -265,12 +265,15 @@ and replaced by the model default in the live configuration (§11), but a save s
 **[QUIRK]** a malformed profile file raises the `yaml.YAMLError` out of the load (unlike the
 user file); the configuration is then half-loaded.
 **[QUIRK]** profile names are not validated (no restriction on separators).
-**[QUIRK / BUG]** the "key was absent" marker is a unique sentinel, but it is deep-copied when
-remembered, and the copy no longer compares identical to the sentinel. So for a profile key that
-is not in the configuration at all (a section or setting the models do not define), the later
-restore step does not remove the key; it writes a bare Python `object` into the saved YAML
-(`!!python/object:builtins.object`), which `safe_load` cannot read back. The intended behaviour
-(remove the key) is dead code. Pinned by a test; fixing it is the user's decision.
+**[QUIRK / BUG, FIXED in rc.8]** the old implementation remembered "this key was absent" with a
+unique sentinel that it then deep-copied, so the copy no longer compared identical to the
+sentinel. For a profile key that is not in the configuration at all (a section or setting the
+models do not define) the restore step therefore did not remove the key; it wrote a bare Python
+`object` into the saved YAML (`!!python/object:builtins.object`), which `safe_load` cannot read
+back. Fixed in rc.8 as a user-delegated design choice: such a key is left out of the saved file,
+which reads back with `yaml.safe_load` (the live configuration keeps it while the profile is
+active). Pinned by `test_a_key_only_the_profile_adds_is_left_out_of_the_saved_file`. This is the
+one deliberate departure from the old behaviour.
 
 ## 11. Validation at load (after the profile)
 

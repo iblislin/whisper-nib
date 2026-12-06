@@ -753,17 +753,22 @@ class ProfileSpec(Case):
         cm, _ = self.load({'recording_options': {'min_duration': 200}}, profile='p')
         self.assertEqual(self.saved(cm)['recording_options']['min_duration'], 200)
 
-    def test_a_profile_key_that_is_not_a_known_setting_corrupts_the_saved_file(self):
-        # [QUIRK / BUG] the "was absent" marker is copied, so it is no longer recognised, and
-        # a bare object is written into the YAML. Pinned so that fixing it is a decision.
-        self.write_profile('p', {'invented_section': {'x': 1}})
-        cm, _ = self.load({}, profile='p')
+    def test_a_key_only_the_profile_adds_is_left_out_of_the_saved_file(self):
+        # Fixed in rc.8 (user-delegated design choice); it used to write a bare Python object
+        # into the YAML, which safe_load cannot read back.
+        self.write_profile('p', {'invented_section': {'x': 1},
+                                 'misc': {'invented_setting': 2, 'save_recordings': 3}})
+        cm, _ = self.load({'misc': {'save_recordings': 5}}, profile='p')
+        self.assertEqual(cm.config['invented_section'], {'x': 1})     # live while it is active
         path = os.path.join(self.tmp, 'saved.yaml')
         cm.save_config(path)
         text = self.read(path).decode('utf-8')
-        self.assertIn('!!python/object', text)
-        with self.assertRaises(yaml.YAMLError):
-            yaml.safe_load(text)
+        self.assertNotIn('!!python', text)
+        saved = yaml.safe_load(text)                                  # reads back safely
+        self.assertNotIn('invented_section', saved)
+        self.assertNotIn('invented_setting', saved['misc'])
+        self.assertEqual(saved['misc']['save_recordings'], 5)         # the base value returns
+        self.assertEqual(cm.config['invented_section'], {'x': 1})     # saving left it alone
 
 
 # ============================================================================================

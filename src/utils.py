@@ -1,399 +1,390 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+The program's single door to its configuration.
+
+`ConfigManager` is a process-wide singleton that keeps the effective settings as plain nested
+dicts. It starts from the defaults the pydantic models in `config_models` define, merges the
+user's YAML file over them (upgrading an old file through `config_upgrade` on the way), lays an
+optional profile on top, validates the result and reports what is wrong without refusing to
+start. Later it writes the configuration back, with the profile taken out again.
+
+Behaviour is specified in docs/rewrite-specs/utils.md and pinned by
+tests/rewrite_specs/test_utils_spec.py. Other modules are used through their module objects
+(`app_paths.user_config_path()`, `config_models.SCHEMA_VERSION`, ...) so that a patch on them
+takes effect at call time. There is no GUI in here and no locking.
+"""
 import copy
+import os
 import shutil
 import typing
+
 import yaml
-import os
 
 import app_paths
 import config_models
 import config_upgrade
 from i18n import QT_TRANSLATE_NOOP, translate
 
-# A profile is a small YAML file under profiles/ holding only the keys that differ
-# from src/config.yaml, deep-merged on top of it at load. Selected by name through
-# this environment variable, which ~/bin/whisperwriter sets from
-# ~/.config/whisperwriter/profile. Git branches cannot do this job: src/config.yaml
-# is gitignored, so switching branch never changes the configuration in use.
 PROFILE_ENV = 'WHISPERWRITER_PROFILE'
 PROFILES_DIR = 'profiles'
-_MISSING = object()
 
-# rc.7 item 1: what the user is told about the configuration file's schema version (English
-# source texts, translated where they are shown; context 'config_upgrade').
-NEWER_NOTICE = QT_TRANSLATE_NOOP(
+# Both texts are keys of the Qt catalogue (context 'config_upgrade'): keep them byte-identical,
+# and keep them as literals inside the marker call, which is what lupdate scans for.
+NEWER_FILE_TEXT = QT_TRANSLATE_NOOP(
     'config_upgrade',
     'The configuration file was written by a newer WhisperWriter (schema version {file}; this '
     'program understands up to {program}). It is read-only here: what is understood is used, '
     'changes are not saved and the file is never overwritten.')
-PENDING_NOTICE = QT_TRANSLATE_NOOP(
+PENDING_QUESTIONS_TEXT = QT_TRANSLATE_NOOP(
     'config_upgrade',
     'Updating the configuration file needs a few choices of yours. The recommended answers are '
     'in use for now; open Settings to review them.')
 
+# Marks "this key did not exist before the profile added it". It is compared by identity and
+# must never be copied.
+_ABSENT = object()
+
 
 class ConfigReadOnlyError(RuntimeError):
-    """The configuration file is newer than this program: it is never written."""
+    """The configuration file is newer than this program and must not be written."""
 
 
 class UpgradeState(typing.NamedTuple):
-    file_version: typing.Optional[int]    # None: there is no file
+    file_version: typing.Optional[int]    # None: there was no (readable) file
     program_version: int
-    read_only: bool                        # the file is newer than the program
-    pending: list                          # the Questions of the upgrade nobody has answered
+    read_only: bool
+    pending: list                         # config_upgrade.Question not answered yet
+
+
+def _read_yaml(path):
+    """Parse a YAML file as UTF-8 (a leading byte-order mark is fine) with safe_load.
+
+    The text is decoded first, on purpose: a file that is not UTF-8 then fails with
+    UnicodeDecodeError rather than with a YAML error."""
+    with open(path, encoding='utf-8-sig') as handle:
+        text = handle.read()
+    return yaml.safe_load(text)
+
+
+def _merge_into(dest, source):
+    """Deep-merge `source` into `dest` in place: dicts meeting dicts recurse, anything else
+    (lists, nulls, new keys) is assigned."""
+    for key, value in source.items():
+        if isinstance(value, dict) and key in dest:
+            _merge_into(dest[key], value)
+        else:
+            dest[key] = value
+
+
+def _set_at(config, keys, value):
+    """config[k1][k2]... = value, where every level on the way already exists."""
+    node = config
+    for key in keys[:-1]:
+        node = node[key]
+    node[keys[-1]] = value
+
+
+def _newer_file_message(file_version):
+    return translate('config_upgrade', NEWER_FILE_TEXT).format(
+        file=file_version, program=config_models.SCHEMA_VERSION)
+
+
+def _version_on_disk(path):
+    """The schema version the file at `path` declares: None when there is no file; 1 for
+    anything that cannot be read as a versioned mapping (it is then treated as the oldest)."""
+    if not os.path.isfile(path):
+        return None
+    try:
+        return config_upgrade.stored_version(_read_yaml(path))
+    except Exception:
+        return 1
+
+
+def _joined(findings):
+    return '; '.join(f'{path}: {message}' for path, message in findings)
+
 
 class ConfigManager:
     _instance = None
 
     def __init__(self):
-        """Initialize the ConfigManager instance."""
         self.config = None
         self.schema = None
-        # Values the active profile overwrote, keyed by key path, so save_config can
-        # put them back: without this the settings GUI would bake the profile into
-        # src/config.yaml on its first save, and switching back would do nothing.
-        self.profile_shadow = {}
         self.problems = []
         self.warnings = []
-        # rc.7 item 1: the schema version of the file as loaded, whether it is newer than this
-        # program (then it is never written), the questions of its upgrade still unanswered, and
-        # the answers given during this run (kept across reloads until they are saved).
         self.file_version = None
         self.read_only = False
         self.pending_questions = []
         self.upgrade_answers = {}
+        # key path (tuple) -> what the active profile replaced there (or _ABSENT)
+        self._profile_undo = {}
+
+    # -- the singleton ---------------------------------------------------------------------
+    @classmethod
+    def _require(cls):
+        if cls._instance is None:
+            raise RuntimeError('ConfigManager is not initialised; call ConfigManager.initialize()')
+        return cls._instance
 
     @classmethod
     def initialize(cls, schema_path=None):
-        """Initialize the ConfigManager: defaults from the config models, then the user config.
+        """Build the singleton once. `schema_path` is only kept for old callers."""
+        if cls._instance is not None:
+            return
+        instance = cls()
+        cls._instance = instance
+        instance.schema = cls.load_config_schema(schema_path)
+        instance.config = instance.load_default_config()
+        instance.load_user_config()
+        folders = config_models.lookup
+        app_paths.configure(
+            recordings_dir=folders(instance.config, ('misc', 'recordings_dir')),
+            log_dir=folders(instance.config, ('misc', 'log_dir')))
 
-        `schema_path` is ignored and kept only for callers of the rc.3 signature; the schema
-        is config_models, not a YAML file."""
-        if cls._instance is None:
-            cls._instance = cls()
-            cls._instance.schema = cls._instance.load_config_schema(schema_path)
-            cls._instance.config = cls._instance.load_default_config()
-            cls._instance.load_user_config()
-            # The configured folders, for this run (a change applies after the restart that
-            # saving the settings does).
-            misc = cls._instance.config.get('misc', {})
-            app_paths.configure(recordings_dir=misc.get('recordings_dir'),
-                                log_dir=misc.get('log_dir'))
+    @staticmethod
+    def load_config_schema(schema_path=None):
+        return config_models.ui_schema()
+
+    def load_default_config(self):
+        return config_models.Config().model_dump()
 
     @classmethod
     def get_schema(cls):
-        """Get the configuration schema."""
-        if cls._instance is None:
-            raise RuntimeError("ConfigManager not initialized")
-        return cls._instance.schema
+        return cls._require().schema
 
+    # -- reading ---------------------------------------------------------------------------
     @classmethod
     def get_config_section(cls, *keys):
-        """Get a specific section of the configuration."""
-        if cls._instance is None:
-            raise RuntimeError("ConfigManager not initialized")
-
-        section = cls._instance.config
-        for key in keys:
-            if isinstance(section, dict) and key in section:
-                section = section[key]
-            else:
-                return {}
-        return section
+        return config_models.lookup(cls._require().config, keys, {})
 
     @classmethod
     def get_config_value(cls, *keys):
-        """Get a specific configuration value using nested keys."""
-        if cls._instance is None:
-            raise RuntimeError("ConfigManager not initialized")
-
-        value = cls._instance.config
-        for key in keys:
-            if isinstance(value, dict) and key in value:
-                value = value[key]
-            else:
-                return None
-        return value
+        return config_models.lookup(cls._require().config, keys, None)
 
     @classmethod
-    def set_config_value(cls, value, *keys):
-        """Set a specific configuration value using nested keys.
+    def get_problems(cls):
+        return list(cls._require().problems)
 
-        Raises ValueError, leaving the configuration unchanged, when the models reject it
-        for a setting that applies (see set_config_values).
-        """
+    @classmethod
+    def get_warnings(cls):
+        return list(cls._require().warnings)
+
+    # -- writing ---------------------------------------------------------------------------
+    @classmethod
+    def set_config_value(cls, value, *keys):
         cls.set_config_values([(keys, value)])
 
     @classmethod
     def set_config_values(cls, items):
-        """Set several values [(keys, value), ...] at once, then validate the result.
-
-        A value the models reject raises ValueError and nothing is changed, unless its
-        setting does not apply in the resulting configuration: then it is stored (a warning),
-        as rc.3's settings window let it be saved (decision 2). Validating after all values
-        are in place makes the outcome independent of their order (use_api vs the api keys).
-        """
-        if cls._instance is None:
-            raise RuntimeError("ConfigManager not initialized")
-        before = copy.deepcopy(cls._instance.config)
+        """Store every `(keys, value)` or none: the batch is judged once all of it is in."""
+        instance = cls._require()
+        rollback = copy.deepcopy(instance.config)
+        touched = set()
         for keys, value in items:
-            config = cls._instance.config
+            node = instance.config
             for key in keys[:-1]:
-                if key not in config:
-                    config[key] = {}
-                elif not isinstance(config[key], dict):
-                    config[key] = {}
-                config = config[key]
-            config[keys[-1]] = value
-        touched = {'.'.join(keys) for keys, _ in items}
-        errors = [(p, m) for p, m in config_models.problems(cls._instance.config) if p in touched]
-        if errors:
-            cls._instance.config = before
-            raise ValueError('; '.join(f'{path}: {message}' for path, message in errors))
+                if not isinstance(node.get(key), dict):
+                    node[key] = {}
+                node = node[key]
+            node[keys[-1]] = value
+            touched.add('.'.join(keys))
+        refused = [found for found in config_models.problems(instance.config)
+                   if found[0] in touched]
+        if refused:
+            instance.config = rollback
+            raise ValueError(_joined(refused))
 
-    @staticmethod
-    def load_config_schema(schema_path=None):
-        """The configuration schema, in the rc.3 YAML's shape, generated from the models.
-
-        config_models is the single source of truth; this dict is what the settings window
-        reads (value, type, range, options, UI metadata, description per setting).
-        """
-        return config_models.ui_schema()
-
-    def load_default_config(self):
-        """The default configuration: every setting at the models' default."""
-        return config_models.Config().model_dump()
-
+    # -- loading ---------------------------------------------------------------------------
     def load_user_config(self, config_path=None):
-        """Load user configuration and merge with default config."""
+        """Merge the user's file and the active profile over the current configuration, then
+        validate. Everything reported goes to stdout, whatever misc.print_to_terminal says."""
         if config_path is None:
             config_path = app_paths.user_config_path()
-        def deep_update(source, overrides):
-            for key, value in overrides.items():
-                if isinstance(value, dict) and key in source:
-                    deep_update(source[key], value)
-                else:
-                    source[key] = value
-
         self.file_version = None
         self.read_only = False
         self.pending_questions = []
+        self._profile_undo = {}
+
         if config_path and os.path.isfile(config_path):
             try:
-                # Explicit UTF-8: on zh-TW Windows the default is cp950, which cannot decode
-                # the Chinese text these files carry. 'utf-8-sig' also drops a leading BOM,
-                # which Windows Notepad adds on save (upstream PR #155). PyYAML happens to
-                # strip one too, but that is its implementation detail; this is the intent.
-                with open(config_path, 'r', encoding='utf-8-sig') as file:
-                    user_config = yaml.safe_load(file)
-                    if not isinstance(user_config, dict):
-                        user_config = {}      # an empty file
-                    # Run every upgrade step from the file's schema_version to this program's
-                    # (rc.7 item 1); a newer file is left as it is and becomes read-only.
-                    outcome = config_upgrade.upgrade(user_config, self.upgrade_answers)
-                    self.file_version = outcome.from_version
-                    self.read_only = outcome.newer
-                    self.pending_questions = config_upgrade.unanswered(
-                        outcome, self.upgrade_answers)
-                    deep_update(self.config, user_config)
+                parsed = _read_yaml(config_path)
             except yaml.YAMLError:
-                print("Error in configuration file. Using default configuration.")
+                print(f'The configuration file {config_path} has an error; '
+                      'using the default configuration.')
+            else:
+                if not isinstance(parsed, dict):
+                    parsed = {}
+                outcome = config_upgrade.upgrade(parsed, self.upgrade_answers)
+                self.file_version = outcome.from_version
+                self.read_only = outcome.newer
+                self.pending_questions = config_upgrade.unanswered(outcome, self.upgrade_answers)
+                _merge_into(self.config, parsed)
 
         for notice in self.notices():
-            print(f"Configuration note: {notice}")
+            print(f'Configuration note: {notice}')
+
         self.apply_profile(os.environ.get(PROFILE_ENV, '').strip())
-        # A value the models reject is reported with its key path, and the app runs with the
-        # default for that key rather than refusing to start.
-        # A conflict between settings that are each valid (two hotkeys alike) is not reset:
-        # replacing the user's hotkeys with the defaults is worse than the clash, which the
-        # settings window shows (and blocks Save on) until one of them is changed (rc.4).
-        clashes = {(path, message) for conflict in config_models.conflicts(self.config)
-                   for path, message in conflict.items()}
-        found = config_models.problems(self.config)
-        self.problems = [item for item in found if item not in clashes]
+        self._validate()
+
+    def apply_profile(self, name):
+        """Lay profiles/<name>.yaml over the configuration, remembering what it replaced."""
+        if not name:
+            return
+        path = os.path.join(PROFILES_DIR, name + '.yaml')
+        if not os.path.isfile(path):
+            print(f"Profile '{name}' requested but {path} does not exist; using the base config.")
+            return
+        overlay = _read_yaml(path)
+        if overlay is None:
+            overlay = {}
+        config_upgrade.upgrade(overlay, self.upgrade_answers)
+        replaced = self._overlay(self.config, overlay, ())
+        print(f"Profile '{name}' applied: {', '.join(replaced)}")
+
+    def _overlay(self, dest, overlay, trail):
+        """Put `overlay` over `dest`; returns the dotted paths it replaced, in overlay order."""
+        replaced = []
+        for key, value in overlay.items():
+            here = trail + (key,)
+            if isinstance(value, dict) and isinstance(dest.get(key), dict):
+                replaced += self._overlay(dest[key], value, here)
+                continue
+            self._profile_undo[here] = (_ABSENT if key not in dest
+                                        else copy.deepcopy(dest[key]))
+            dest[key] = value
+            replaced.append('.'.join(here))
+        return replaced
+
+    def _validate(self):
         defaults = config_models.Config().model_dump()
+        found = config_models.problems(self.config)
+        clashes = {(path, message) for clash in config_models.conflicts(self.config)
+                   for path, message in clash.items()}
+
+        self.problems = [item for item in found if item not in clashes]
         for path, message in self.problems:
-            keys = path.split('.')
+            keys = tuple(path.split('.'))
             default = config_models.lookup(defaults, keys)
-            print(f"Configuration problem at {path}: {message}; using the default {default!r}.")
-            config_models.lookup(self.config, keys[:-1])[keys[-1]] = default
-        kept_clashes = [item for item in found if item in clashes]
-        for path, message in kept_clashes:
-            print(f"Configuration warning at {path} (kept as it is): {message}")
-        # In a setting that has no effect now, the value is kept (it may apply again later).
-        self.warnings = kept_clashes + config_models.warnings(self.config)
-        for path, message in self.warnings[len(kept_clashes):]:
-            print(f"Configuration warning at {path} (not in use now): {message}")
-        # rc.4: the rate is fixed; an old file's other value is kept but not used.
-        stored_rate = config_models.lookup(self.config, ('recording_options', 'sample_rate'))
-        if stored_rate not in (None, config_models.SAMPLE_RATE):
-            print(f"Configuration note: recording_options.sample_rate is {stored_rate!r} in the "
-                  f"file; recordings are always made at {config_models.SAMPLE_RATE} Hz.")
-        # A hand-edited folder is checked like the settings window checks it: a problem is a
-        # warning and the value is kept (the window shows it under the field).
+            print(f'Configuration problem at {path}: {message}; using the default {default!r}.')
+            _set_at(self.config, keys, default)
+
+        kept = [item for item in found if item in clashes]
+        for path, message in kept:
+            print(f'Configuration warning at {path} (kept as it is): {message}')
+
+        unused = config_models.warnings(self.config)
+        self.warnings = kept + unused
+        for path, message in unused:
+            print(f'Configuration warning at {path} (not in use now): {message}')
+
+        stored = config_models.lookup(self.config, ('recording_options', 'sample_rate'))
+        if stored is not None and stored != config_models.SAMPLE_RATE:
+            print(f'Configuration note: recording_options.sample_rate is {stored!r} in the file; '
+                  f'recordings are always made at {config_models.SAMPLE_RATE} Hz.')
+
         for keys in config_models.setting_paths():
             if config_models.field_meta(keys).get('path') != 'directory':
                 continue
-            folder = config_models.lookup(self.config, keys)
-            problem = app_paths.folder_problem(folder)
-            if problem:
-                print(f"Configuration warning at {'.'.join(keys)}: {folder!r}: {problem}")
-
-    @classmethod
-    def get_problems(cls):
-        """[(dotted key path, message)] the models found in the loaded configuration."""
-        if cls._instance is None:
-            raise RuntimeError("ConfigManager not initialized")
-        return list(cls._instance.problems)
-
-    @classmethod
-    def get_warnings(cls):
-        """[(dotted key path, message)] for rejected values of settings that do not apply."""
-        if cls._instance is None:
-            raise RuntimeError("ConfigManager not initialized")
-        return list(cls._instance.warnings)
-
-    def apply_profile(self, name):
-        """Deep-merge profiles/<name>.yaml over the loaded config, remembering what it hid."""
-        self.profile_shadow = {}
-        if not name:
-            return
-        path = os.path.join(PROFILES_DIR, f'{name}.yaml')
-        if not os.path.isfile(path):
-            # Loud rather than silent: a typo here would otherwise run the base config
-            # while the user believes the profile is active.
-            print(f"Profile '{name}' requested but {path} does not exist; using the base config.")
-            return
-        with open(path, 'r', encoding='utf-8-sig') as file:  # BOM-tolerant, as above
-            overlay = yaml.safe_load(file) or {}
-        config_upgrade.upgrade(overlay, self.upgrade_answers)   # no question is asked for it
-
-        def merge(target, patch, trail):
-            for key, value in patch.items():
-                here = trail + (key,)
-                if isinstance(value, dict) and isinstance(target.get(key), dict):
-                    merge(target[key], value, here)
-                else:
-                    self.profile_shadow[here] = copy.deepcopy(target.get(key, _MISSING))
-                    target[key] = value
-
-        merge(self.config, overlay, ())
-        print(f"Profile '{name}' applied: " + ', '.join('.'.join(p) for p in self.profile_shadow))
-
-    @classmethod
-    def save_config(cls, config_path=None):
-        """Save the current configuration to a YAML file, without the active profile."""
-        if cls._instance is None:
-            raise RuntimeError("ConfigManager not initialized")
-        if config_path is None:
-            config_path = app_paths.user_config_path()
-        # A file newer than this program is never overwritten (rc.7 item 1), whether it was
-        # that when loaded or became so since.
-        if cls._instance.read_only or cls._newer_on_disk(config_path):
-            raise ConfigReadOnlyError(translate('config_upgrade', NEWER_NOTICE).format(
-                file=cls._instance.file_version, program=config_models.SCHEMA_VERSION))
-        # Only valid values are ever written: refuse before the file is opened.
-        problems = config_models.problems(cls._instance.config)
-        if problems:
-            raise ValueError('; '.join(f'{path}: {message}' for path, message in problems))
-        base = copy.deepcopy(cls._instance.config)
-        for trail, original in cls._instance.profile_shadow.items():
-            node = base
-            for key in trail[:-1]:
-                node = node[key]
-            if original is _MISSING:
-                node.pop(trail[-1], None)
-            else:
-                node[trail[-1]] = original
-        base.pop(config_upgrade.VERSION_KEY, None)
-        cls._keep_backup(config_path)
-        with open(config_path, 'w', encoding='utf-8') as file:
-            file.write(f'{config_upgrade.VERSION_KEY}: {config_models.SCHEMA_VERSION}\n')
-            yaml.dump(base, file, default_flow_style=False)
-
-    @staticmethod
-    def _version_on_disk(config_path):
-        """The schema version of the file at `config_path`, or None when there is none."""
-        if not os.path.isfile(config_path):
-            return None
-        try:
-            with open(config_path, 'r', encoding='utf-8-sig') as file:
-                return config_upgrade.stored_version(yaml.safe_load(file))
-        except (yaml.YAMLError, OSError, UnicodeDecodeError):
-            return 1
-
-    @classmethod
-    def _newer_on_disk(cls, config_path):
-        version = cls._version_on_disk(config_path)
-        return version is not None and version > config_models.SCHEMA_VERSION
-
-    @classmethod
-    def _keep_backup(cls, config_path):
-        """Before an upgrade rewrites the file, keep the old one as <file>.v<N>.bak (N = the
-        version it had). An existing backup of that version is the older copy: it stays."""
-        version = cls._version_on_disk(config_path)
-        if version is None or version >= config_models.SCHEMA_VERSION:
-            return
-        backup = f'{config_path}.v{version}.bak'
-        if not os.path.exists(backup):
-            shutil.copy2(config_path, backup)
-
-    # rc.7 item 1: the schema version, the questions of an upgrade and the newer-file notice ----
-    @classmethod
-    def get_upgrade_state(cls):
-        """UpgradeState: the file's schema version, this program's, whether the file is
-        read-only (newer) and the upgrade's questions still waiting for an answer."""
-        if cls._instance is None:
-            raise RuntimeError("ConfigManager not initialized")
-        return UpgradeState(cls._instance.file_version, config_models.SCHEMA_VERSION,
-                            cls._instance.read_only, list(cls._instance.pending_questions))
-
-    @classmethod
-    def get_notices(cls):
-        """[str] what the user should be told about the file's schema (interface language)."""
-        if cls._instance is None:
-            raise RuntimeError("ConfigManager not initialized")
-        return cls._instance.notices()
-
-    def notices(self):
-        out = []
-        if self.read_only:
-            out.append(translate('config_upgrade', NEWER_NOTICE).format(
-                file=self.file_version, program=config_models.SCHEMA_VERSION))
-        if self.pending_questions:
-            out.append(translate('config_upgrade', PENDING_NOTICE))
-        return out
-
-    @classmethod
-    def answer_upgrade(cls, answers):
-        """Take the user's answers to the pending questions: re-run the upgrade with them and
-        save at once, so the file carries the new version and nobody is asked again. Meant for
-        the moment the settings window opens, before anything in it is edited (the file is
-        reloaded). Raises ConfigReadOnlyError for a file newer than this program."""
-        if cls._instance is None:
-            raise RuntimeError("ConfigManager not initialized")
-        if cls._instance.read_only:
-            raise ConfigReadOnlyError('the configuration file is newer than this program')
-        cls._instance.upgrade_answers.update(answers)
-        cls.reload_config()
-        cls.save_config()
+            value = config_models.lookup(self.config, keys)
+            reason = app_paths.folder_problem(value)
+            if reason:
+                print(f"Configuration warning at {'.'.join(keys)}: {value!r}: {reason}")
 
     @classmethod
     def reload_config(cls):
-        """
-        Reload the configuration from the file.
-        """
-        if cls._instance is None:
-            raise RuntimeError("ConfigManager not initialized")
-        cls._instance.config = cls._instance.load_default_config()
-        cls._instance.load_user_config()
+        instance = cls._require()
+        instance.config = instance.load_default_config()
+        instance.load_user_config()
 
     @classmethod
     def config_file_exists(cls):
-        """Check if a valid config file exists."""
         return os.path.isfile(app_paths.user_config_path())
 
+    # -- saving ----------------------------------------------------------------------------
+    @classmethod
+    def save_config(cls, config_path=None):
+        instance = cls._require()
+        if config_path is None:
+            config_path = app_paths.user_config_path()
+        program_version = config_models.SCHEMA_VERSION
+
+        on_disk = _version_on_disk(config_path)
+        if instance.read_only or (on_disk is not None and on_disk > program_version):
+            raise ConfigReadOnlyError(_newer_file_message(instance.file_version))
+
+        invalid = config_models.problems(instance.config)
+        if invalid:
+            raise ValueError(_joined(invalid))
+
+        data = instance._without_profile(copy.deepcopy(instance.config))
+        data.pop(config_upgrade.VERSION_KEY, None)
+
+        if on_disk is not None and on_disk < program_version:
+            backup = f'{config_path}.v{on_disk}.bak'
+            if not os.path.exists(backup):
+                shutil.copy2(config_path, backup)
+
+        with open(config_path, 'w', encoding='utf-8') as handle:
+            handle.write(f'{config_upgrade.VERSION_KEY}: {program_version}\n')
+            yaml.dump(data, handle, default_flow_style=False)
+
+    def _without_profile(self, data):
+        """`data` (a copy of the configuration) with every profile replacement undone: the
+        base value is put back, and a key only the profile had is removed."""
+        for keys, before in self._profile_undo.items():
+            parent = data
+            for key in keys[:-1]:
+                child = parent.get(key)
+                if not isinstance(child, dict):
+                    if before is _ABSENT:
+                        parent = None
+                        break
+                    child = parent[key] = {}
+                parent = child
+            if parent is None:
+                continue
+            if before is _ABSENT:
+                parent.pop(keys[-1], None)
+            else:
+                parent[keys[-1]] = copy.deepcopy(before)
+        return data
+
+    # -- the schema versioning -------------------------------------------------------------
+    @classmethod
+    def get_upgrade_state(cls):
+        instance = cls._require()
+        return UpgradeState(instance.file_version, config_models.SCHEMA_VERSION,
+                            instance.read_only, list(instance.pending_questions))
+
+    def notices(self):
+        """What the user should be told about the file, in the interface language now."""
+        out = []
+        if self.read_only:
+            out.append(_newer_file_message(self.file_version))
+        if self.pending_questions:
+            out.append(translate('config_upgrade', PENDING_QUESTIONS_TEXT))
+        return out
+
+    @classmethod
+    def get_notices(cls):
+        return cls._require().notices()
+
+    @classmethod
+    def answer_upgrade(cls, answers):
+        """Take the answers to an upgrade's questions, re-read the file with them and save
+        it (which writes the new version and keeps a backup of the old file)."""
+        instance = cls._require()
+        if instance.read_only:
+            raise ConfigReadOnlyError('the configuration file is newer than this program; '
+                                      'it cannot be upgraded or saved')
+        instance.upgrade_answers.update(answers)
+        cls.reload_config()
+        cls.save_config()
+
+    # -- the terminal log ------------------------------------------------------------------
     @classmethod
     def console_print(cls, message):
-        """Print a message to the console if enabled in the configuration."""
-        if cls._instance and cls._instance.config['misc']['print_to_terminal']:
+        instance = cls._instance
+        if instance is not None and instance.config['misc']['print_to_terminal']:
             print(message)
