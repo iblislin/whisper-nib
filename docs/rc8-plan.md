@@ -87,7 +87,8 @@ the user.
    check the generated THIRD_PARTY_NOTICES.txt: no bundled package licensed GPL-only.
 9. **About and Diagnostics move up into the first group** (user, 2026-12-06): today they are
    appended after the settings tabs, so they read as part of the 「設定」 group. The column
-   becomes 狀態, 修正, 關於, 診斷 (no header above them), then the 「設定」 header and the
+   becomes 狀態, 修正, 診斷, 關於 (About last, as most programs do — the user's choice), with no
+   header above them, then the 「設定」 header and the
    settings tabs, and nothing after those. Icons, pages and the page the window opens on
    (狀態) stay. `.claude/rules/ui-design.md` already says this (updated with this item); tests
    that pin tab indices or the order follow, and the window's minimum width is re-checked.

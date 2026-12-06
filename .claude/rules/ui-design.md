@@ -228,8 +228,9 @@ are likewise generic, driven by metadata, never by the setting's name.
 - The tabs are a Fomantic `ui vertical tabular menu` (`semantic_qt.VerticalTabs`): a left column,
   each item a Phosphor icon + text, compact (about 40 px), scrolling with the Qt default scroll
   bar when the items do not fit. Groups are separated by a `ui dividing header`: the first group
-  holds the pages that are not settings — 狀態, 修正, 關於, 診斷 (rc.8, user 2026-12-06: About
-  and Diagnostics are not settings, so they leave the bottom of the settings group) — then
+  holds the pages that are not settings — 狀態, 修正, 診斷, 關於 (rc.8, user 2026-12-06: About
+  and Diagnostics are not settings, so they leave the bottom of the settings group; About
+  last, as most programs do) — then
   「設定」 over the settings tabs, and nothing after them. A new page takes an
   icon from `assets/phosphor/` (both weights, unmodified) and a place in a group; the window's
   minimum width is the form's plus the column's.
