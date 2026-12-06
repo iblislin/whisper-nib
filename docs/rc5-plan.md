@@ -158,6 +158,12 @@ Status: list closed by the user 2026-12-06 (feedback while testing rc.4). Bindin
     - CI: build and smoke both MSIs; install the app-only MSI on the runner and run its selftest
       no-model case; the full MSI keeps today's smokes. SHA256SUMS.txt covers every asset.
     - The models release name and asset list come from one constant shared by CI and the app.
+    - **f16 transition (decided 2026-12-06)**: rc.4-and-earlier updaters only look for an MSI of
+      their own variant, so every 0.2.0 release (rc.5 … the final 0.2.0) still publishes a full
+      **f16 MSI** next to the full q8_0 and the app-only MSI. An f16 install thus updates to an
+      0.2.0 f16 MSI, whose (new) updater fetches the app-only MSI from then on, preserving the
+      bundled f16 model first. From 0.2.1 the f16 MSI is no longer built; the workflow stops it
+      by version, not by hand, and a test pins that rule.
 
 23. **Engine-reload overlay** (decided 2026-12-06): the reload already runs off the GUI thread
     (W3); while it runs, the main window's content area gets a Fomantic `ui active inverted
