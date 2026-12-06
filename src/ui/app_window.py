@@ -15,7 +15,7 @@ runtime facts) and hands it in with the set_* methods; the window only shows it.
 """
 import time
 
-from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QPainter
 from PySide6.QtWidgets import (
     QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
@@ -27,6 +27,7 @@ import diagnostics
 import icons
 from i18n import QT_TRANSLATE_NOOP, translate
 from semantic_qt import Dimmer, Loader, Message, Table
+from semantic_qt.form import qcolor
 from semantic_qt.stylesheet import ROLE
 from ui import theme
 from ui.settings_window import SettingsWindow, tab_icon
@@ -381,6 +382,7 @@ class CorrectionPage(QWidget):
             'app_window', 'The floating window pastes the corrected text into the window you '
                           'were dictating into; this page only records the label.'))
         self.popup_button.clicked.connect(self.openPopupRequested)
+        self.render_icon()
         row.addWidget(self.popup_button)
         row.addStretch(1)
         layout.addLayout(row)
@@ -388,8 +390,24 @@ class CorrectionPage(QWidget):
         layout.addWidget(self.panel)
         layout.addStretch(1)
 
+    def render_icon(self, dpr=None):
+        """Phosphor `arrow-square-out` before the button's text (rc.6 item 18d): 1 em, in the
+        button's text colour, drawn for the screen's pixel ratio (the weight follows the
+        physical size, ui-design.md)."""
+        side = _base(self.popup_button)
+        self.popup_button.setIconSize(QSize(side, side))
+        self.popup_button.setIcon(icons.icon(
+            'arrow-square-out', side, qcolor(theme.BUTTON_TEXT),
+            self.devicePixelRatioF() if dpr is None else dpr))
+
+    def event(self, event):
+        if event.type() == QEvent.DevicePixelRatioChange:
+            self.render_icon()
+        return super().event(event)
+
     def showEvent(self, event):
         super().showEvent(event)
+        self.render_icon()              # the screen, and so its pixel ratio, is known only now
         self.panel.state.reload()       # whatever was dictated since the page was last shown
 
 
