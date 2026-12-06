@@ -95,7 +95,7 @@ class Headers(unittest.TestCase):
                     # rc.5 item 15: the tray menu, rewritten clean-room out of main.py
                     'src/tray.py',
                     # rc.8: rewritten clean-room from the behavioural specifications
-                    'run.py', 'src/main.py',
+                    'run.py', 'src/main.py', 'requirements.txt',
                     # rc.5 item 19: rewritten clean-room from the app and the release notes
                     'README.md', 'README.en.md', 'CHANGELOG.md'):
             with open(os.path.join(REPO, rel), encoding='utf-8') as f:
