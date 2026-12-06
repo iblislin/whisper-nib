@@ -9,12 +9,12 @@ keyboard focus; otherwise the wheel event goes to the parent, so scrolling a lon
 edits a value by accident.
 """
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFontMetrics
+from PySide6.QtGui import QBrush, QFontMetrics
 from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QPlainTextEdit, QSpinBox, QStyledItemDelegate
 
 from . import tokens
 from .fonts import pin_base_font
-from .form import FocusFade
+from .form import FocusFade, qcolor
 from .stylesheet import ROLE
 
 
@@ -91,7 +91,32 @@ class Dropdown(_WheelOnlyWhenFocused, QComboBox):
         self.set_items(items)
         if value is not None or not editable:
             self.set_value(value)
+        self.currentIndexChanged.connect(self._mark_current)
+        self.editTextChanged.connect(self._mark_current)
+        self._mark_current()
         FocusFade.install(self)
+
+    def _mark_current(self, *_):
+        """dropdown.css `.ui.dropdown .menu .active.item`: the current value is bold and .95
+        black in the open list. (A stylesheet cannot pick one item, so the model carries it.)"""
+        model = self.model()
+        current = self.currentIndex()
+        if self.isEditable() and current >= 0 and self.currentText() != self.itemText(current):
+            current = -1        # typed text that matches no item marks none
+        bold = self.font()
+        bold.setBold(True)
+        strong = QBrush(qcolor(tokens.TEXT_STRONG))
+        # dataChanged on the current row makes an editable combo box reset its line edit to the
+        # item's text, which would eat what the user typed; the open list repaints from the
+        # model anyway, so the signal is held back.
+        model.blockSignals(True)
+        try:
+            for row in range(self.count()):
+                index = model.index(row, 0)
+                model.setData(index, bold if row == current else None, Qt.FontRole)
+                model.setData(index, strong if row == current else None, Qt.ForegroundRole)
+        finally:
+            model.blockSignals(False)
 
     def set_items(self, items):
         """Replace the items with (value, label) pairs (a bare string is its own label)."""
@@ -104,6 +129,7 @@ class Dropdown(_WheelOnlyWhenFocused, QComboBox):
         self.blockSignals(False)
         if current is not None:
             self.set_value(current)
+        self._mark_current()
 
     def index_of_value(self, value):
         for i in range(self.count()):

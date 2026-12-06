@@ -139,6 +139,8 @@ class Waveform(QWidget):
         played, unplayed = qcolor(tokens.PRIMARY), qcolor(WAVE_UNPLAYED)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
+        if not self.isEnabled():
+            painter.setOpacity(tokens.DISABLED_OPACITY)     # slider.css `.ui.disabled.slider`
         painter.setPen(Qt.NoPen)
         radius = bar / 2
         for i, level in enumerate(peaks_for_bars(self._peaks, count)):

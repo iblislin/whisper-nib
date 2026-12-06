@@ -1,0 +1,612 @@
+#!/usr/bin/env python3
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+The Semantic gap inventory (rc.5 item 2): what every window of WhisperWriter is made of, and how
+close each element is to the Fomantic UI component it stands for.
+
+Two independent passes find the elements:
+
+  (a) a LIVE walk: every window, page, modal, popup and open drop-down list is built offscreen
+      at its minimum size in zh-TW, and every widget in it is listed with its class, object
+      name, the semantic_qt component it is (if any), its dynamic properties and the states the
+      stylesheet gives it (hover / pressed / focus / disabled / checked);
+  (b) a SOURCE scan (AST) for raw Qt widgets created outside src/semantic_qt/.
+
+`tools/semantic_gap_elements.py` is the hand-kept registry that says, per element kind, which
+Fomantic component and variation it is, its status (harness / styled / plain) and which states
+it has. This tool refuses to finish while a widget it walked has no registry entry, so a new
+widget cannot slip in unclassified; `--doc` writes docs/semantic-gap.md from walk + scan +
+registry.
+
+    QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python tools/semantic_gap.py --walk
+    QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python tools/semantic_gap.py --doc docs/semantic-gap.md
+
+The scenes use synthetic data in a temporary directory; nothing of the user's recordings or
+configuration is read or written.
+"""
+import argparse
+import ast
+import collections
+import os
+import re
+import sys
+import tempfile
+import wave
+from unittest import mock
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SRC = os.path.join(REPO, 'src')
+sys.path.insert(0, SRC)
+sys.path.insert(0, os.path.join(REPO, 'tools'))
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+PSEUDO_STATES = ('hover', 'pressed', 'focus', 'disabled', 'checked')
+# QSS pseudo-states that stand for the same thing in the registry's vocabulary
+STATE_ALIASES = {'on': 'checked', 'selected': 'checked', 'active': 'pressed'}
+
+PROPERTY_NAMES = ('semanticRole', 'semantic', 'semanticGroup', 'semanticError', 'semanticMessage')
+
+
+# -- the stylesheet as rules ---------------------------------------------------------------------
+
+_COMPOUND = re.compile(r'^(?P<type>[A-Za-z_*]\w*)?(?P<rest>.*)$')
+
+
+def parse_compound(text):
+    """'QLabel[semanticRole="count"]:disabled' ->
+    (type, {property: value}, object name, {pseudo-states}, has sub-control)."""
+    subcontrol = text.split('::', 1)[1].split(':')[0] if '::' in text else ''
+    # a sub-control's pseudo-states follow it: 'QListWidget::item:hover'
+    text = text.replace('::' + subcontrol, '', 1) if subcontrol else text
+    m = _COMPOUND.match(text)
+    kind = m.group('type') or ''
+    rest = m.group('rest')
+    attrs = dict(re.findall(r'\[(\w+)="([^"]*)"\]', rest))
+    ident = re.search(r'#([\w-]+)', rest)
+    rest_no_attrs = re.sub(r'\[[^\]]*\]', '', rest)
+    states = set()
+    for name in re.findall(r':(!?\w+)', rest_no_attrs):
+        if not name.startswith('!'):
+            states.add(STATE_ALIASES.get(name, name))
+    return kind, attrs, (ident.group(1) if ident else None), states, subcontrol
+
+
+def parse_rules(sheet):
+    """[(subject compound, [ancestor compounds])]; a sheet with no selector at all (a widget's
+    bare declarations) yields [None], meaning 'this widget itself'."""
+    sheet = re.sub(r'/\*.*?\*/', '', sheet or '', flags=re.S)
+    if sheet.strip() and '{' not in sheet:
+        return [None]
+    rules = []
+    for block in sheet.split('}'):
+        if '{' not in block:
+            continue
+        for selector in block.split('{', 1)[0].split(','):
+            parts = [p for p in re.split(r'\s*>\s*|\s+', selector.strip()) if p]
+            if parts:
+                rules.append((parse_compound(parts[-1]), [parse_compound(p) for p in parts[:-1]]))
+    return rules
+
+
+def class_chain(widget):
+    names = []
+    meta = widget.metaObject()
+    while meta is not None:
+        names.append(meta.className())
+        meta = meta.superClass()
+    return names
+
+
+def _matches(widget, compound):
+    kind, attrs, ident, _states, _sub = compound
+    if kind and kind != '*' and kind not in class_chain(widget):
+        return False
+    if ident and widget.objectName() != ident:
+        return False
+    for name, value in attrs.items():
+        actual = widget.property(name)
+        if isinstance(actual, bool):
+            actual = 'true' if actual else 'false'
+        if actual is None or str(actual) != value:
+            return False
+    return True
+
+
+def _ancestors(widget):
+    parent = widget.parentWidget()
+    while parent is not None:
+        yield parent
+        parent = parent.parentWidget()
+
+
+def matching_rules(widget, rules):
+    """The subject compounds of `rules` that apply to `widget` (ancestor selectors honoured)."""
+    out = []
+    chain = list(_ancestors(widget))
+    for rule in rules:
+        if rule is None:
+            continue
+        subject, ancestors = rule
+        if _matches(widget, subject) and all(any(_matches(a, c) for a in chain) for c in ancestors):
+            out.append(subject)
+    return out
+
+
+def style_states(widget, app_rules):
+    """(rules reaching the widget, its pseudo-states, its sub-controls' pseudo-states as
+    'item:hover' strings)."""
+    reached = 0
+    states = set()
+    sub_states = set()
+    owners = [(widget, app_rules)]
+    for owner in [widget] + list(_ancestors(widget)):
+        own = parse_rules(owner.styleSheet())
+        if own == [None]:
+            if owner is widget:
+                reached += 1
+            continue
+        owners.append((widget, own))
+    for target, rules in owners:
+        for subject in matching_rules(target, rules):
+            reached += 1
+            if not subject[4]:       # a sub-control's states belong to the sub-control
+                states |= {s for s in subject[3] if s in PSEUDO_STATES}
+            else:
+                sub_states |= {f'{subject[4]}:{s}' for s in subject[3] if s in PSEUDO_STATES}
+    return reached, states, sub_states
+
+
+# -- the live walk -------------------------------------------------------------------------------
+
+class Row:
+    """One widget seen in one scene."""
+    __slots__ = ('scene', 'cls', 'qt_base', 'module', 'object_name', 'props', 'text', 'rules',
+                 'states', 'sub_states', 'enabled', 'path')
+
+    def key(self):
+        return element_key(self)
+
+
+def qt_base(widget):
+    from PySide6 import QtWidgets
+    for name in class_chain(widget):
+        if hasattr(QtWidgets, name):
+            return name
+    return class_chain(widget)[0]
+
+
+def describe(widget, scene, app_rules, path):
+    row = Row()
+    row.scene = scene
+    row.cls = type(widget).__name__
+    row.qt_base = qt_base(widget)
+    row.module = type(widget).__module__
+    row.object_name = widget.objectName()
+    row.props = {n: widget.property(n) for n in PROPERTY_NAMES
+                 if isinstance(widget.property(n), str) and widget.property(n)}
+    text = ''
+    for getter in ('text', 'title', 'windowTitle'):
+        fn = getattr(widget, getter, None)
+        if callable(fn):
+            try:
+                value = fn()
+            except TypeError:
+                continue
+            if isinstance(value, str) and value:
+                text = value
+                break
+    row.text = text.replace('\n', ' ')[:40]
+    row.rules, row.states, row.sub_states = style_states(widget, app_rules)
+    row.enabled = widget.isEnabled()
+    row.path = path
+    return row
+
+
+def element_key(row):
+    """The registry key of a widget: '<class>' or '<class>[role]' (semantic_qt classes keep
+    their own name; a plain Qt class is told apart by its semanticRole / variant)."""
+    role = row.props.get('semanticRole')
+    variant = row.props.get('semantic')
+    key = row.cls
+    if row.module.startswith('semantic_qt'):
+        key = f'semantic_qt.{row.cls}'
+    if role:
+        key += f'[{role}]'
+    elif variant:
+        key += f'[{variant}]'
+    return key
+
+
+def widget_path(widget):
+    names = []
+    while widget is not None and len(names) < 6:
+        names.append(widget.objectName() or type(widget).__name__)
+        widget = widget.parentWidget()
+    return '/'.join(reversed(names))
+
+
+def walk(window, scene, app_rules, extra=()):
+    """Every widget of `window` (itself included) plus `extra` top-levels (popups)."""
+    from PySide6.QtWidgets import QWidget
+    rows = []
+    for top in (window, *extra):
+        for widget in [top] + top.findChildren(QWidget):
+            # the plumbing Qt creates inside scroll areas / combo boxes is part of its parent
+            if widget.objectName().startswith('qt_') and widget.objectName() not in ('qt_scrollarea_viewport',):
+                continue
+            rows.append((describe(widget, scene, app_rules, widget_path(widget)), widget))
+    return rows
+
+
+def at_minimum_size(window):
+    """Show `window` at its minimum size (the larger of minimumSize and minimumSizeHint)."""
+    window.ensurePolished()
+    hint = window.minimumSizeHint()
+    minimum = window.minimumSize()
+    width = max(hint.width(), minimum.width())
+    height = max(hint.height(), minimum.height())
+    if window.layout() is not None:
+        window.layout().activate()
+    if window.maximumWidth() == window.minimumWidth() and window.maximumHeight() == window.minimumHeight():
+        pass                        # fixed-size window: it IS its minimum
+    else:
+        window.resize(width, height)
+    window.show()
+
+
+# -- the scenes ----------------------------------------------------------------------------------
+
+def write_wav(path, frames=1600):
+    with wave.open(path, 'wb') as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(b'\x00\x00' * frames)
+
+
+class Scenes:
+    """Builds every scene once. `build()` yields (name, window, extra top-levels)."""
+
+    def __init__(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix='ww-gap-')
+        self.keep = []
+
+    def close(self):
+        for widget in self.keep:
+            widget.hide()
+            widget.deleteLater()
+        self.tmp.cleanup()
+
+    def patches(self):
+        import sound_devices
+        from utils import ConfigManager
+        cm = ConfigManager()
+        cm.schema = cm.load_config_schema()
+        cm.config = cm.load_default_config()
+        import ui.correction_popup as cp
+        # the popup reads the synthetic recordings folder and remembers its position under
+        # APPDATA; both are put back when the walk ends (nothing leaks into a test run)
+        env = {cp.RECORDINGS_DIR_ENV: os.path.join(self.tmp.name, 'rec'),
+               'APPDATA': os.path.join(self.tmp.name, 'appdata')}
+        return (mock.patch.object(ConfigManager, '_instance', cm),
+                mock.patch.object(ConfigManager, 'reload_config', lambda: None),
+                mock.patch.object(sound_devices, 'list_input_devices',
+                                  return_value=(['Built-in Mic', 'USB Mic'], 'Built-in Mic')),
+                mock.patch.dict(os.environ, env),
+                mock.patch.object(cp, 'active_window_id', lambda: '0xGAP'))
+
+    def recordings(self):
+        rec = os.path.join(self.tmp.name, 'rec')
+        os.makedirs(rec, exist_ok=True)
+        names = [f'20261023-1015{i:02d}-123.wav' for i in range(6)]
+        with open(os.path.join(rec, 'index.tsv'), 'w', encoding='utf-8') as f:
+            for i, name in enumerate(names):
+                f.write(f'{name}\t1.50\t測試句子編號{i} hello {i} \n')
+        for name in names[3:]:
+            write_wav(os.path.join(rec, name))
+        script = os.path.join(rec, 'script.txt')
+        with open(script, 'w', encoding='utf-8') as f:
+            f.write('一句測試用的句子\n')
+        return rec, script
+
+    def build(self):
+        import semantic_qt as sq
+        import ui.correction_popup as cp
+        import update_ui
+        from PySide6.QtWidgets import QMenu, QVBoxLayout, QWidget
+        from audio_player import AudioPlayer
+        from evalset import ui as eval_ui
+        from ui.app_window import AppWindow
+        from ui.rec_indicator import RecIndicator
+
+        rec, script = self.recordings()
+
+        # -- the one window. Every tab's page is in the widget tree at once, so the window is
+        # walked ONCE and each widget is attributed to the page that holds it.
+        window = AppWindow()
+        self.keep.append(window)
+        window.setWindowTitle('WhisperWriter')
+        window.diagnostics_page.refresh()
+        window.status_page.set_reloading(True)
+        window.status_page.set_reloading(False)
+        for variant, text in (('positive', 'a success'), ('info', 'a note'), ('warning', 'a warning')):
+            window.updates_block._say(variant, text)     # the Message's three variants
+        pages = [(window.tabs.tabText(i), window.tabs.widget(i)) for i in range(window.tabs.count())]
+        yield 'main window', window, (), pages
+
+        # -- the correction popup (frameless), with synthetic history
+        player = AudioPlayer(stream_factory=lambda sr, ch, cb: mock.MagicMock())
+        popup = cp.CorrectionPopup(player=player)
+        popup.refresh()                 # reads the synthetic index.tsv
+        self.keep.append(popup)
+        yield 'correction popup', popup, (), ()
+
+        # -- modals
+        modal = sq.Modal('標題', '內容')
+        modal.add_action('取消', 'reject')
+        modal.add_action('確定', 'accept', primary=True)
+        self.keep.append(modal)
+        yield 'modal / confirm', modal, (), ()
+        download = update_ui.DownloadModal('WhisperWriter-zhTW-0.2.0-q8_0.msi')
+        download.progress.set_bytes(10, 100)
+        self.keep.append(download)
+        yield 'modal / update download', download, (), ()
+        failed = update_ui.DownloadModal('WhisperWriter-zhTW-0.2.0-q8_0.msi')
+        failed.progress.set_bytes(10, 100)
+        failed.show_error('connection reset')
+        self.keep.append(failed)
+        yield 'modal / update download failed', failed, (), ()
+
+        # -- a modal over a window that is on screen: the dimmer behind it
+        host = QWidget()
+        host.setWindowTitle('host')
+        host.resize(400, 300)
+        host.show()
+        over = sq.Modal('標題', '內容', host)
+        over.add_action('確定', 'accept', primary=True)
+        over.show()
+        for dimmer in host.findChildren(sq.Dimmer):
+            dimmer.finish()
+        self.keep += [over, host]
+        yield 'modal over a window (dimmer)', host, (), ()
+
+        # -- the states a form control and a progress bar can be in
+        states = QWidget()
+        states.setWindowTitle('states')
+        column = QVBoxLayout(states)
+        normal = sq.Field('Number', sq.NumberInput(0, 10, 1, 5), 'a tooltip')
+        errored = sq.Field('Number (error)', sq.NumberInput(0, 10, 1, 5), 'a tooltip')
+        errored.set_error('out of range')
+        off = sq.Field('Number (disabled)', sq.NumberInput(0, 10, 1, 5), 'a tooltip')
+        off.set_enabled_with_reason(False, 'only with another setting')
+        done = sq.Progress()
+        done.set_success()
+        chips = sq.ChipEditor()
+        chips.set_text('alpha, beta')
+        keycaps = sq.ChipEditor(keycap=True)
+        keycaps.set_text('alpha, beta')
+        for widget in (normal, errored, off, done, chips, keycaps):
+            column.addWidget(widget)
+        self.keep.append(states)
+        yield 'form field and progress states', states, (), ()
+
+        # -- the eval tool's two windows
+        listen = eval_ui.ListenWindow(rec)
+        read = eval_ui.ReadWindow(rec, script)
+        self.keep += [listen, read]
+        yield 'eval tool / listen', listen, (), ()
+        yield 'eval tool / read', read, (), ()
+
+        # -- the recording badge
+        badge = RecIndicator()
+        self.keep.append(badge)
+        yield 'recording badge', badge, (), ()
+
+        # -- transient popups the walk would otherwise never see
+        menu = QMenu()
+        for text in ('設定', '修正', '結束'):
+            menu.addAction(text)
+        self.keep.append(menu)
+        yield 'tray menu', menu, (), ()
+
+    def dropdown_lists(self, window):
+        """Open drop-down lists (the QComboBox popups) of `window`, to be walked as extras."""
+        from semantic_qt import Dropdown
+        return [d.view().window() for d in window.findChildren(Dropdown)[:1]]
+
+
+def walk_everything():
+    """[Row] of every scene, plus {scene: window class name}."""
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication(sys.argv)
+    import i18n
+    from ui import theme
+    i18n.install('zh_TW', app, [os.path.join(REPO, 'translations')])
+    theme.apply_theme(app)
+    app_rules = parse_rules(app.styleSheet())
+    scenes = Scenes()
+    rows, scene_names = [], []
+    patches = scenes.patches()
+    for p in patches:
+        p.start()
+    try:
+        for name, window, extra, pages in scenes.build():
+            at_minimum_size(window)
+            app.processEvents()
+            found = walk(window, name, app_rules, extra)
+            for row, widget in found:
+                for title, page in pages:
+                    if page is widget or page.isAncestorOf(widget):
+                        row.scene = f'{name} / {title}'
+                        break
+                else:
+                    if pages:
+                        row.scene = f'{name} / frame'
+            rows += [row for row, _ in found]
+            order = [f'{name} / {title}' for title, _page in pages] + ([f'{name} / frame'] if pages else [name])
+            present = {row.scene for row, _ in found}
+            scene_names += [n for n in order if n in present]
+        # the list a drop-down opens (a popup window of its own): open one and walk it
+        window = scenes.keep[0]
+        from semantic_qt import Dropdown
+        combos = window.findChildren(Dropdown)
+        if combos:
+            view = combos[0].view()
+            rows += [row for row, _ in walk(view.window(), 'drop-down list (open)', app_rules)]
+            scene_names.append('drop-down list (open)')
+    finally:
+        for p in patches:
+            p.stop()
+        scenes.close()
+        theme.remove_theme_helpers(app)
+        i18n.uninstall(app)
+    return rows, scene_names
+
+
+# -- the source scan -----------------------------------------------------------------------------
+
+def raw_widgets_in_source():
+    """[(file, line, class)] of every QtWidgets widget class CALLED outside src/semantic_qt/
+    (a call is a creation; an isinstance check or an import is not)."""
+    from PySide6 import QtWidgets
+    from PySide6.QtWidgets import QWidget
+    found = []
+    for root, _dirs, files in os.walk(SRC):
+        for name in sorted(files):
+            if not name.endswith('.py'):
+                continue
+            path = os.path.join(root, name)
+            rel = os.path.relpath(path, SRC).replace(os.sep, '/')
+            if rel.startswith('semantic_qt/'):
+                continue
+            with open(path, encoding='utf-8') as f:
+                tree = ast.parse(f.read())
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                fn = node.func
+                cls_name = fn.id if isinstance(fn, ast.Name) else fn.attr if isinstance(fn, ast.Attribute) else None
+                cls = getattr(QtWidgets, cls_name or '', None)
+                if isinstance(cls, type) and issubclass(cls, QWidget):
+                    found.append((rel, node.lineno, cls_name))
+    return sorted(found)
+
+
+COVERAGE = '/home/user/git/fomantic-qt/coverage.yaml'
+HARNESS_DIR = '/home/user/git/fomantic-qt/harness/components'
+
+
+def observed_states(rows, entry):
+    """{state: bool} the stylesheet gives the widgets of `entry` (source 'qss' / 'qss-sub')."""
+    states, sub = set(), set()
+    for row in rows:
+        states |= row.states
+        sub |= {s.split(':', 1)[1] for s in row.sub_states}
+    if entry.source == 'qss-sub':
+        states |= sub
+    return {'hover': 'hover' in states, 'focus': 'focus' in states,
+            'disabled': 'disabled' in states, 'active': bool(states & {'pressed', 'checked'})}
+
+
+def harness_problems(entries, coverage=COVERAGE, components=HARNESS_DIR):
+    """Every `harness` row an element names exists in fomantic-qt's coverage.yaml with a
+    component module, and is done or in-progress. [] when fomantic-qt is not on this machine."""
+    if not os.path.isfile(coverage):
+        return []
+    import yaml
+    with open(coverage, encoding='utf-8') as f:
+        rows = yaml.safe_load(f)['components']
+    problems = []
+    for entry in entries:
+        if not entry.harness:
+            continue
+        row = rows.get(entry.harness)
+        if row is None:
+            problems.append(f'{entry.name}: fomantic-qt has no coverage row {entry.harness!r}')
+            continue
+        if row.get('status') not in ('done', 'in-progress'):
+            problems.append(f'{entry.name}: coverage row {entry.harness!r} is {row.get("status")!r}')
+        if not os.path.isfile(os.path.join(components, entry.harness.replace('-', '_') + '.py')):
+            problems.append(f'{entry.name}: no harness module for {entry.harness!r}')
+    return problems
+
+
+def problems(rows, entries=None):
+    """Everything wrong with the registry against the walk, as sentences ([] = consistent)."""
+    from semantic_gap_elements import CONTAINER, ELEMENTS, HARNESS
+    entries = ELEMENTS if entries is None else entries
+    out = []
+    claimed = {}
+    for entry in entries:
+        for key in entry.keys:
+            if key in claimed:
+                out.append(f'{key} is claimed by {claimed[key].name!r} and {entry.name!r}')
+            claimed[key] = entry
+        if (entry.status == HARNESS) != bool(entry.harness):
+            out.append(f'{entry.name}: status {entry.status} and harness row {entry.harness!r} disagree')
+        if entry.was and not entry.fixed:
+            out.append(f'{entry.name}: has `was` but no `fixed` text saying what changed')
+        for state, before in (entry.was or {}).get('states', {}).items():
+            if before == entry.states.get(state):
+                out.append(f'{entry.name}: `was` says {state}={before} but it still is')
+    walked = collections.defaultdict(list)
+    for row in rows:
+        walked[row.key()].append(row)
+    for key in sorted(walked):
+        if key not in claimed:
+            out.append(f'walked widget {key} ({len(walked[key])}x, e.g. {walked[key][0].path}) '
+                       f'is claimed by no element in tools/semantic_gap_elements.py')
+    for entry in entries:
+        if entry.source not in ('qss', 'qss-sub') or entry.status == CONTAINER:
+            continue
+        members = [r for key in entry.keys for r in walked.get(key, [])]
+        if not members:
+            out.append(f'{entry.name}: none of its keys {list(entry.keys)} was walked')
+            continue
+        seen = observed_states(members, entry)
+        for state, present in seen.items():
+            declared = entry.states.get(state)
+            if state in entry.masked:
+                continue        # explained in the entry: the render differs from the rules
+            if declared == 'yes' and not present:
+                out.append(f'{entry.name}: declared {state}=yes but no rule gives it')
+            elif declared == 'no' and present:
+                out.append(f'{entry.name}: declared {state}=no but the stylesheet now has it '
+                           f'(update the registry and say what fixed it)')
+    return out
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    parser.add_argument('--walk', action='store_true', help='print the live walk, grouped by element')
+    parser.add_argument('--doc', metavar='PATH', help='write the inventory document to PATH')
+    parser.add_argument('--check', action='store_true',
+                        help='exit 1 if the registry and the walk disagree')
+    args = parser.parse_args(argv)
+    rows, scenes = walk_everything()
+    if args.check:
+        from semantic_gap_elements import ELEMENTS
+        found = problems(rows) + harness_problems(ELEMENTS)
+        for line in found:
+            print('PROBLEM:', line)
+        print(f'{len(rows)} widgets walked, {len(found)} problems')
+        return 1 if found else 0
+    if args.walk:
+        groups = collections.defaultdict(list)
+        for row in rows:
+            groups[row.key()].append(row)
+        for key in sorted(groups):
+            members = groups[key]
+            states = sorted(set.union(*(set(r.states) for r in members)))
+            print(f'{key:55s} x{len(members):<4d} {",".join(states) or "-"}  [{members[0].qt_base}]')
+    if args.doc:
+        import semantic_gap_doc
+        with open(args.doc, 'w', encoding='utf-8') as f:
+            f.write(semantic_gap_doc.render(rows, scenes, raw_widgets_in_source()))
+        print(f'wrote {args.doc}')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

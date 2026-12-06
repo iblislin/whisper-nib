@@ -1,0 +1,165 @@
+# Semantic gap inventory (rc.5 item 2)
+
+Every element of every WhisperWriter window and state, found two independent ways, mapped to the Fomantic UI component and variation it stands for, with its status and its hover / active / focus / disabled / loading states. **Generated** by `tools/semantic_gap.py --doc docs/semantic-gap.md` from the live widget-tree walk, the source scan and the hand-kept registry `tools/semantic_gap_elements.py`; `tests/test_semantic_gap.py` fails when this file is stale, a walked widget has no registry entry, or a declared state disagrees with the stylesheet. Do not edit by hand.
+
+## Summary
+
+Counted per element KIND (containers are not counted); the platform elements deliberately left native are in the count.
+
+| | harness | styled | plain | total |
+|---|---|---|---|---|
+| start of rc.5 | 13 | 24 | 6 | 43 |
+| after rc.5 | 13 | 26 | 4 | 43 |
+
+The walk covered **22** scenes. Widgets of a `plain` element in them: none. (Widget counts are not in this document: they follow the machine, e.g. how many rows the diagnostics table has; `tools/semantic_gap.py --walk` prints them.)
+
+States still **missing** where Fomantic defines them and the application can reach them: 0.
+
+## Legend
+
+- **harness**: fomantic-qt (`coverage.yaml`) has a component with a harness for this component AND variation; the row names it.
+- **styled**: approximated by our theme (values from the Fomantic CSS, `docs/ui-theme.md`), no harness verifies this variation, or the element is app-specific.
+- **plain**: the plain Qt look, or absent where Fomantic has the element.
+- states: `yes` present; **no** missing (Fomantic defines it and the application can reach it); `n/a` Fomantic has none for this component or the application never shows it. `active` is the pressed look, or the selected / on look Fomantic calls `.active`.
+- **how the states are known**: `qss` = read from the stylesheet rules that reach the live widgets (the tool checks them on every run; a widget-local stylesheet that sets the same property beats the application sheet, so such a case is listed under *masked*); `painted` = a custom `paintEvent`, read from the code named in the notes.
+
+## Elements
+
+| Element | Fomantic component: variation | Status | Harness row | hover | active | focus | disabled | loading | In the walk | Fixed in rc.5 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Button (grey, primary, basic) | elements/button: ui button, ui primary button, ui basic button | harness | button | yes | yes | yes | yes | yes | seen in 17 scenes | loading: `set_loading` (button.css `.ui.loading.button`) |
+| Icon button | elements/button: ui icon button | styled |  | yes | yes | yes | yes | n/a | seen in 3 scenes |  |
+| Button group (choose a state) | elements/button: ui buttons (the selected member primary) | styled |  | yes | yes | yes | yes | n/a | seen in 5 scenes |  |
+| Button group (actions) | elements/button: ui buttons (grey + primary) | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
+| Vertical tab item | collections/menu: ui vertical tabular menu .item | harness | menu | yes | yes | yes | yes | n/a | seen in 1 scene |  |
+| Chip delete icon | elements/label: .delete.icon | styled |  | yes | n/a | n/a | n/a | n/a | seen in 2 scenes |  |
+| Toggle | modules/checkbox: ui toggle checkbox | harness | checkbox | yes | yes | yes | yes | n/a | seen in 5 scenes | active: the pressed label text (checkbox.css `input:active ~ label`) |
+| Text input | elements/input: ui input | harness | input | yes | n/a | yes | yes | n/a | seen in 4 scenes | hover: border rgba(34,36,38,.35) (input.css `input:hover:not(:focus)`) |
+| Action input (path display) | elements/input: ui action input | styled |  | yes | n/a | yes | yes | n/a | seen in 2 scenes | hover (as the text input) |
+| Number input | elements/input: ui input (type=number) | styled |  | yes | n/a | yes | yes | n/a | seen in 3 scenes | hover (as the text input) |
+| Right labeled number input | elements/input: ui right labeled input | styled |  | yes | n/a | yes | yes | n/a | seen in 2 scenes | hover (as the text input) |
+| Textarea | collections/form: ui form textarea | styled |  | yes | n/a | yes | yes | n/a | seen in 1 scene | hover (as the text input) |
+| Plain text box | collections/form: ui form textarea | styled |  | yes | n/a | yes | yes | n/a | seen in 4 scenes | hover (as the text input) |
+| Dropdown | modules/dropdown: ui selection dropdown | harness | dropdown | yes | yes | yes | yes | n/a | seen in 3 scenes |  |
+| Dropdown list item | modules/dropdown: .menu > .item, .active.item | harness | dropdown | yes | yes | n/a | n/a | n/a | seen in 2 scenes | active: the current value is bold (dropdown.css `.active.item`) |
+| Field (label above its control) | collections/form: ui form .field | harness | form-field | yes | n/a | n/a | yes | n/a | seen in 9 scenes |  |
+| Field help line | globals/site: muted text colour | styled |  | n/a | n/a | n/a | yes | n/a | seen in 7 scenes |  |
+| Error prompt | collections/form: .field .pointing.prompt.label | harness | form-field | n/a | n/a | n/a | n/a | n/a | seen in 7 scenes |  |
+| Restart badge | elements/label: ui small basic orange label | harness | label | n/a | n/a | n/a | yes | n/a | seen in 4 scenes |  |
+| Keycap | elements/label: ui small basic label | harness | label | n/a | n/a | n/a | yes | n/a | seen in 3 scenes |  |
+| Chip | elements/label: ui label with a delete icon (a keycap chip: ui basic label) | styled |  | n/a | n/a | yes | n/a | n/a | seen in 2 scenes |  |
+| Table | collections/table: ui compact celled striped selectable table | styled |  | yes | n/a | n/a | n/a | n/a | seen in 3 scenes |  |
+| List editor rows | collections/table: ui selectable table rows | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
+| History list | collections/table: ui selectable table rows | styled |  | yes | yes | yes | yes | n/a | seen in 2 scenes | the generic `QListWidget::item` rules exist, so a list needs no local sheet |
+| Message | collections/message: ui info / warning / positive message | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 7 scenes |  |
+| Modal | modules/modal: ui tiny modal | harness | modal | n/a | n/a | n/a | n/a | n/a | seen in 4 scenes |  |
+| Modal dimmer | modules/dimmer: ui page dimmer | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene | was plain; the element did not exist: a modal was a bare window over the app |
+| Progress | modules/progress: ui primary progress | harness | progress | n/a | n/a | n/a | n/a | n/a | seen in 3 scenes |  |
+| Tooltip | modules/popup: ui popup | harness | popup | n/a | n/a | n/a | n/a | n/a | not a widget in the tree |  |
+| Dividing header | elements/header: ui dividing header | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 2 scenes |  |
+| Vertical tabs pane | elements/segment: ui attached segment | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
+| Scroll bar | globals/site: custom scrollbar | styled |  | yes | n/a | n/a | n/a | n/a | seen in 15 scenes |  |
+| Plain text | globals/site: body text | styled |  | n/a | n/a | n/a | yes | n/a | seen in 10 scenes | was plain; the palette text colour is Semantic's rgba(0,0,0,.87), not pure black |
+| Waveform seek bar | modules/slider: ui slider | styled |  | n/a | n/a | yes | yes | n/a | seen in 2 scenes | disabled: painted at 0.5 opacity (slider.css `.ui.disabled.slider`) |
+| Status dot | elements/label: ui empty circular green label | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
+| Recording badge | elements/label: ui red label with an icon | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
+| Tray menu | modules/dropdown: ui dropdown .menu | styled |  | yes | n/a | n/a | yes | n/a | seen in 1 scene |  |
+| Shortcut key table | collections/table: ui table | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 2 scenes |  |
+| Popup title strip | elements/header: ui top attached primary header | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
+
+Notes per element:
+
+- **Button (grey, primary, basic)**: KeyCaptureButton is a grey button that shows the pressed look while it records. Loading is `semantic_qt.set_loading(button, True)`: the text goes transparent (stylesheet) and a ring with a rotating arc is painted over it.
+- **Icon button**: the harness has no icon button yet
+- **Button group (choose a state)**: the harness group has a default `.active` member; a primary one is pending
+- **Button group (actions)**: coloured members are pending in the harness
+- **Chip delete icon**: opacity .5, 1 under the pointer (ChipEditor._DeleteButton.paintEvent); the chip is the keyboard stop
+- **Toggle**: painted by semantic_qt/toggle.py: hover, focus ring, 0.5 opacity when disabled, and the label text .95 black while pressed or on (`Toggle.text_color`)
+- **Text input**: `:active` is overridden by `:focus` (later in input.css) and a pressed input is always focused, so it is never visible; the hover border is input.css:106
+- **Right labeled number input**: the harness has the left labeled input; the right one is pending
+- **Plain text box**: border, radius and focus colour only (no padding rule, so a window may size the box from the font)
+- **Dropdown**: the editable one is `ui search selection dropdown` (search is pending in the harness); `active` is the open look
+- **Dropdown list item**: item hover from the stylesheet (`QComboBox QAbstractItemView::item:hover`); the current value is bold and .95 black (`.active.item`), set through the model because a stylesheet cannot pick one item (`Dropdown._mark_current`)
+- **Field (label above its control)**: hover is the whole-row selectable-table highlight; a disabled field dims its label
+- **Chip**: the harness has no delete icon yet; a chip has no hover look in Fomantic (only a link label has)
+- **Table**: row hover is the `semanticHover` property set on every cell of the row (semantic_qt/table.py)
+- **History list**: row hover and selection are now also in the application stylesheet (`QListWidget::item:hover` / `:selected`), the same values as the panel's own
+- **Message**: collections/message is pending in the harness
+- **Modal**: the actions are Buttons
+- **Modal dimmer**: semantic_qt/dimmer.py: rgba(0,0,0,.85), faded in over 0.5 s linear behind a modal that has a visible parent window (dimmer.css; `dimmer` is pending in the harness)
+- **Progress**: active (sheen), success and error are the set_* methods
+- **Tooltip**: QToolTip, created on demand (no widget in the tree); popup_text wraps it
+- **Dividing header**: elements/header is pending in the harness
+- **Vertical tabs pane**: the harness has default, basic, raised, stacked and padded segments
+- **Scroll bar**: the thumb fades 0.2 s on hover (ScrollbarFade)
+- **Plain text**: text colour is the palette's WindowText
+- **Waveform seek bar**: semantic_qt/waveform.py: focus ring; 0.5 opacity when disabled (slider.css); the pointing cursor is the hover cue (Fomantic's hover is the thumb's background, and there is no thumb)
+- **Recording badge**: drawn by ui/rec_indicator.py, pulses while recording (no Fomantic pulse)
+- **Tray menu**: item hover is `QMenu::item:selected`
+
+### Not widgets in the tree
+
+| Element | Fomantic | Status | Why |
+|---|---|---|---|
+| Window frame and title bar | none (Fomantic has no window chrome) | plain | deliberate: regular windows use the native frame (ui-design.md, Windows and layout) |
+| File picker (QFileDialog) | elements/input: ui action file input opens it | plain | deliberate: the OS picker, native on purpose (ui-design.md, allowed native exceptions) |
+| Tray icon | none | plain | deliberate: not stylable; its menu is the themed Tray menu |
+| Drag-and-drop drop indicator (list editor reorder) | none (Fomantic has no drag and drop) | plain | Qt's own insertion line; Fomantic defines nothing to copy |
+
+### Containers (no look of their own, not counted)
+
+- `AboutPage`, `AppWindow`, `CorrectionPage`, `CorrectionPanel`, `CorrectionPopup`, `DiagnosticsPage`, `HotkeyListEditor`, `KeyCaps`, `ListenWindow`, `ReadWindow`, `SettingPathField`, `SoundDeviceInput`, `StatusPage`, `UpdatesBlock`, `WinHotkeyInput`, `WinHotkeyPanel`, `semantic_qt.AudioTimeline`, `semantic_qt.ChipEditor`, `semantic_qt.ListEditor`, `semantic_qt.VerticalTabs`, `semantic_qt._ChipArea`, `semantic_qt._Column[vtabs-column]`, `QScrollArea`, `QScrollArea[vtabs-scroll]`, `QStackedWidget`, `QWidget`
+
+## Live walk, by scene
+
+Each window, page, modal, popup and open drop-down list is built offscreen at its minimum size in zh-TW with synthetic data (`tools/semantic_gap.py`). The main window's pages are all in its widget tree at once, so each widget is attributed to the page that holds it. Each line lists the element kinds found in that scene.
+
+- **main window / 狀態**: Message, Scroll bar, Status dot, Table
+- **main window / 修正**: Button (grey, primary, basic), History list, Keycap, Plain text, Plain text box, Scroll bar, Shortcut key table, Waveform seek bar
+- **main window / 模型**: Action input (path display), Button (grey, primary, basic), Button group (choose a state), Dropdown, Error prompt, Field (label above its control), Field help line, Icon button, Message, Number input, Plain text, Scroll bar, Text input, Textarea, Toggle
+- **main window / 錄音**: Button (grey, primary, basic), Button group (choose a state), Chip, Chip delete icon, Dropdown, Error prompt, Field (label above its control), Field help line, Keycap, Plain text, Restart badge, Right labeled number input, Scroll bar, Toggle
+- **main window / 後處理**: Button (grey, primary, basic), Button group (choose a state), Dividing header, Dropdown, Error prompt, Field (label above its control), Field help line, Icon button, List editor rows, Plain text, Restart badge, Right labeled number input, Scroll bar, Text input, Toggle
+- **main window / 其他**: Action input (path display), Button (grey, primary, basic), Button group (choose a state), Error prompt, Field (label above its control), Field help line, Message, Number input, Restart badge, Scroll bar, Toggle
+- **main window / 修正視窗**: Button (grey, primary, basic), Error prompt, Field (label above its control), Field help line, Message, Scroll bar, Text input
+- **main window / 更新**: Button (grey, primary, basic), Button group (choose a state), Error prompt, Field (label above its control), Field help line, Message, Restart badge, Scroll bar, Table, Toggle
+- **main window / 關於**: Button (grey, primary, basic), Field (label above its control), Message, Plain text, Scroll bar
+- **main window / 診斷**: Button (grey, primary, basic), Field (label above its control), Plain text, Scroll bar, Table
+- **main window / frame**: Button (grey, primary, basic), Button group (actions), Dividing header, Dropdown list item, Message, Scroll bar, Vertical tab item, Vertical tabs pane
+- **correction popup**: Button (grey, primary, basic), History list, Keycap, Plain text, Plain text box, Popup title strip, Scroll bar, Shortcut key table, Waveform seek bar
+- **modal / confirm**: Button (grey, primary, basic), Modal
+- **modal / update download**: Button (grey, primary, basic), Modal, Progress
+- **modal / update download failed**: Button (grey, primary, basic), Modal, Progress
+- **modal over a window (dimmer)**: Button (grey, primary, basic), Modal, Modal dimmer
+- **form field and progress states**: Chip, Chip delete icon, Error prompt, Field (label above its control), Field help line, Icon button, Number input, Plain text, Progress, Text input
+- **eval tool / listen**: Button (grey, primary, basic), Plain text, Plain text box, Scroll bar
+- **eval tool / read**: Button (grey, primary, basic), Plain text, Plain text box, Scroll bar
+- **recording badge**: Recording badge
+- **tray menu**: Tray menu
+- **drop-down list (open)**: Dropdown list item, Scroll bar
+
+## Source scan: raw Qt widgets created outside `src/semantic_qt/`
+
+Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by class. A raw widget is fine when the stylesheet styles its class; the column says which element it becomes.
+
+| Qt class | Calls | Becomes (element) | Where |
+|---|---|---|---|
+| `QLabel` | 11 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:178, evalset/ui.py:181, evalset/ui.py:193, evalset/ui.py:542 and 7 more |
+| `QLineEdit` | 2 | Text input | ui/settings_widgets.py:339, ui/settings_window.py:343 |
+| `QListWidget` | 1 | History list | ui/correction_panel.py:606 |
+| `QMenu` | 1 | Tray menu | tray.py:80 |
+| `QPlainTextEdit` | 1 | Plain text box | ui/correction_panel.py:631 |
+| `QPushButton` | 17 | Button (grey, primary, basic) | evalset/ui.py:226, ui/app_window.py:103, ui/app_window.py:107, ui/app_window.py:121 and 13 more |
+| `QScrollArea` | 2 | (a layout widget, no look of its own) | ui/app_window.py:68, ui/settings_window.py:608 |
+| `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
+| `QWidget` | 6 | (a layout widget, no look of its own) | ui/app_window.py:262, ui/app_window.py:284, ui/correction_panel.py:390, ui/correction_popup.py:276 and 2 more |
+
+## Deferred: needs a change outside the rc.5 item 2 fence
+
+| Element | What it needs |
+|---|---|
+| Button (grey, primary, basic) | nothing calls `set_loading` yet: 「檢查更新」 (ui/app_window.py UpdatesBlock) could show it while a check runs |
+| History list | ui/correction_panel.py still gives the list and its text boxes a widget-level stylesheet (the same values); it can be deleted |
+| Plain text | ui/correction_panel.py and evalset/ui.py give their labels and text boxes local stylesheets with their own `color` rules (theme tokens, but set per window instead of coming from the application sheet) |
+| Shortcut key table | ui/correction_panel.py builds this table by hand; semantic_qt.Table would give it the header, stripes and hover |
+| Popup title strip | ui/correction_popup.py styles it with its own stylesheet |
+

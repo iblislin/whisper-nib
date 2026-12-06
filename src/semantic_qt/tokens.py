@@ -233,6 +233,19 @@ MODAL_ACTIONS_BACKGROUND = '#F9FAFB'
 MODAL_ACTIONS_PADDING_REM = 1.0
 MODAL_ACTION_GAP_EM = 0.75               # .ui.modal .actions > .button { margin-left: .75em }
 
+# -- dimmer.css: .ui.dimmer (the page dimmer behind a modal, Fomantic 2.9.4) --------------------
+DIMMER_BACKGROUND = 'rgba(0, 0, 0, 0.85)'
+DIMMER_FADE_MS = 500                     # animation-duration .5s; transition: all .5s linear
+
+# -- button.css .ui.loading.button + loader.css (Fomantic 2.9.4) ---------------------------------
+LOADER_SIZE_EM = 1.28571429              # ::before / ::after width and height
+LOADER_BORDER_EM = 0.2                   # border: .2em solid ...
+LOADER_MS = 600                          # animation: loader 0.6s infinite linear
+LOADER_TRACK = 'rgba(0, 0, 0, 0.15)'     # ::before ring
+LOADER_TRACK_BASIC = 'rgba(0, 0, 0, 0.1)'    # .ui.basic.loading.button::before
+LOADER_ARC = '#FFFFFF'                   # ::after, color: #fff
+LOADER_ARC_BASIC = '#767676'             # .ui.basic.loading.button::after
+
 
 # -- site.variables: the named colours (@red, @orange, @green, @grey, @blue), as used by
 # .ui.<colour>.label / .button in label.css and button.css ------------------------------------
