@@ -355,7 +355,8 @@ def parse_options(model_options):
         model_options (dict): ConfigManager's 'model_options' section.
 
     Returns:
-        dict: server_path, model_path, vad_model_path (or None), use_gpu, flash_attn
+        dict: server_path, model_path, vad_model_path (or None), use_gpu (False when the
+              `device` setting is 'cpu'), flash_attn
               ('auto' | 'on' | 'off'), threads,
               suppress_nst, extra_args (list of str), vad (bool), language, temperature,
               hotwords (stripped str, '' when unset). The three paths have ~ and
@@ -413,7 +414,9 @@ def parse_options(model_options):
         'server_path': app_paths.resolve_install_path(server_path),
         'model_path': app_paths.resolve_install_path(model_path),
         'vad_model_path': app_paths.resolve_install_path(vad_model_path),
-        'use_gpu': section.get('use_gpu', True) is not False,
+        # model_options.whispercpp.device (rc.6 item 6): 'cpu' is what use_gpu=false was (-ng);
+        # a file that still has use_gpu is migrated at load (config_models.migrate_stored)
+        'use_gpu': section.get('device', 'gpu') != 'cpu',
         'flash_attn': flash_attn,
         'threads': threads,
         'suppress_nst': section.get('suppress_nst', True) is not False,

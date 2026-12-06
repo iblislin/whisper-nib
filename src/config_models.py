@@ -157,9 +157,9 @@ VAD_FILTER_ON = when('model_options.local.vad_filter', [True],
                      QT_TRANSLATE_NOOP('config_models',
                                        'Only has an effect while VAD filter (Local) is on.'))
 USES_GPU = when(
-    'model_options.whispercpp.use_gpu', [True],
+    'model_options.whispercpp.device', ['gpu'],
     QT_TRANSLATE_NOOP('config_models',
-                      'Flash attention only has an effect on the GPU: turn Use GPU on first.'))
+                      'Flash attention only has an effect on the GPU: set Device to GPU first.'))
 
 
 # Titles of the settings window's `ui dividing header` sections (`section` metadata).
@@ -406,6 +406,16 @@ def setting_paths(model=None, trail=()):
             yield trail + (name,)
 
 
+def _migrate_whispercpp_device(config):
+    options = config.get('model_options')
+    section = options.get('whispercpp') if isinstance(options, dict) else None
+    if not isinstance(section, dict) or 'use_gpu' not in section:
+        return
+    use_gpu = section.pop('use_gpu')
+    if 'device' not in section and isinstance(use_gpu, bool):
+        section['device'] = 'gpu' if use_gpu else 'cpu'
+
+
 def migrate_stored(config):
     """Rewrite the settings an older release stored under their old names, in place.
 
@@ -415,8 +425,15 @@ def migrate_stored(config):
     rc.5: misc.hide_status_window and misc.recording_indicator became misc.status_indicator.
     A stored status_indicator is the newest word and wins; else an explicitly stored
     recording_indicator; else `not hide_status_window`; else nothing is stored (the default).
+
+    rc.6 item 6: model_options.whispercpp.use_gpu (a bool) became `device` ('gpu' | 'cpu'). An
+    explicitly stored true is `gpu`, false is `cpu`; a stored `device` is the newer word and
+    wins; nothing stored stays nothing (the default); a value that is not a bool is dropped.
     """
-    misc = config.get('misc') if isinstance(config, dict) else None
+    if not isinstance(config, dict):
+        return config
+    _migrate_whispercpp_device(config)
+    misc = config.get('misc')
     if not isinstance(misc, dict):
         return config
     hidden = misc.pop('hide_status_window', None)
@@ -820,12 +837,16 @@ class WhisperCpp(Section):
             'The ggml Silero voice activity model (ggml-silero-v6.2.0.bin). Used only while '
             'VAD filter is on, with the same thresholds faster-whisper uses: speech kept from '
             '0 ms, a pause counts from 2000 ms, 400 ms of padding.'))
-    use_gpu: bool = Field(
-        True, title='Use GPU',
-        json_schema_extra=ui(apply='reload_backend'),
+    # rc.6 item 6: was the bool `use_gpu` (migrate_stored carries an old file over). An
+    # enumeration so that a further device (an NPU) can be added without another switch.
+    device: Literal['gpu', 'cpu'] = Field(
+        'gpu', title='Device',
+        json_schema_extra=ui(apply='reload_backend', option_labels={
+            'gpu': QT_TRANSLATE_NOOP('config:model_options.whispercpp.device', 'GPU'),
+            'cpu': QT_TRANSLATE_NOOP('config:model_options.whispercpp.device', 'CPU')}),
         description=(
-            'Run on the graphics API whisper-server was built for (CUDA, Vulkan, Metal). Off: '
-            'everything runs on the processor (-ng).'))
+            'Where whisper-server runs the model. GPU: the graphics API it was built for (CUDA, '
+            'Vulkan, Metal). CPU: everything runs on the processor (-ng).'))
     flash_attn: Literal['auto', 'on', 'off'] = Field(
         'auto', title='Flash attention',
         json_schema_extra=ui(apply='reload_backend', applies_when=[USES_GPU]),
@@ -837,10 +858,10 @@ class WhisperCpp(Section):
     threads: int = Field(
         4, ge=1, le=64, title='Threads', json_schema_extra=ui(apply='reload_backend', step=1),
         description=(
-            "How many processor threads whisper-server uses (-t). While Use GPU is on, the "
+            "How many processor threads whisper-server uses (-t). While Device is GPU, the "
             'model itself runs on the graphics card and these threads do the work that stays '
             'on the processor: the voice activity detector (always on the processor in '
-            'whisper.cpp v1.9.6) and preparing the audio (mel spectrogram). With Use GPU off '
+            'whisper.cpp v1.9.6) and preparing the audio (mel spectrogram). With Device CPU '
             'they run the whole model.'))
     suppress_nst: bool = Field(
         True, title='Suppress NST',

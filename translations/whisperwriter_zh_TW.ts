@@ -482,6 +482,25 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
+    <name>config:model_options.whispercpp.device</name>
+    <message>
+        <source>GPU</source>
+        <translation>GPU</translation>
+    </message>
+    <message>
+        <source>CPU</source>
+        <translation>CPU</translation>
+    </message>
+    <message>
+        <source>Device</source>
+        <translation>運算裝置</translation>
+    </message>
+    <message>
+        <source>Where whisper-server runs the model. GPU: the graphics API it was built for (CUDA, Vulkan, Metal). CPU: everything runs on the processor (-ng).</source>
+        <translation>whisper-server 在哪裡執行模型。GPU：用編譯時支援的圖形 API（CUDA、Vulkan、Metal）。CPU：全部在處理器上執行（-ng）。</translation>
+    </message>
+</context>
+<context>
     <name>config:model_options.whispercpp.extra_args</name>
     <message>
         <source>Extra args</source>
@@ -543,19 +562,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>執行緒數</translation>
     </message>
     <message>
-        <source>How many processor threads whisper-server uses (-t). While Use GPU is on, the model itself runs on the graphics card and these threads do the work that stays on the processor: the voice activity detector (always on the processor in whisper.cpp v1.9.6) and preparing the audio (mel spectrogram). With Use GPU off they run the whole model.</source>
-        <translation>whisper-server 使用的處理器執行緒數（-t）。「使用 GPU」開啟時，模型本身在顯示卡上執行，這些執行緒負責留在處理器上的工作：語音活動偵測（whisper.cpp v1.9.6 一律在處理器上）和音訊前處理（mel 頻譜）。「使用 GPU」關閉時，整個模型都由它們執行。</translation>
-    </message>
-</context>
-<context>
-    <name>config:model_options.whispercpp.use_gpu</name>
-    <message>
-        <source>Use GPU</source>
-        <translation>使用 GPU</translation>
-    </message>
-    <message>
-        <source>Run on the graphics API whisper-server was built for (CUDA, Vulkan, Metal). Off: everything runs on the processor (-ng).</source>
-        <translation>在 whisper-server 編譯時支援的圖形 API（CUDA、Vulkan、Metal）上執行。關閉：全部在處理器上執行（-ng）。</translation>
+        <source>How many processor threads whisper-server uses (-t). While Device is GPU, the model itself runs on the graphics card and these threads do the work that stays on the processor: the voice activity detector (always on the processor in whisper.cpp v1.9.6) and preparing the audio (mel spectrogram). With Device CPU they run the whole model.</source>
+        <translation>whisper-server 使用的處理器執行緒數（-t）。「運算裝置」選 GPU 時，模型本身在顯示卡上執行，這些執行緒負責留在處理器上的工作：語音活動偵測（whisper.cpp v1.9.6 一律在處理器上）和音訊前處理（mel 頻譜）。選 CPU 時，整個模型都由它們執行。</translation>
     </message>
 </context>
 <context>
@@ -891,8 +899,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>只在打開「VAD 過濾」時有作用。</translation>
     </message>
     <message>
-        <source>Flash attention only has an effect on the GPU: turn Use GPU on first.</source>
-        <translation>Flash attention 只在 GPU 上執行時有作用：請先打開「使用 GPU」。</translation>
+        <source>Flash attention only has an effect on the GPU: set Device to GPU first.</source>
+        <translation>Flash attention 只在 GPU 上執行時有作用：請先把「運算裝置」設為 GPU。</translation>
     </message>
     <message>
         <source>Text adjustments</source>

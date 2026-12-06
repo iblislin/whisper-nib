@@ -373,8 +373,8 @@ class TextHelpers(unittest.TestCase):
         self.assertFalse(visible('local', 'device', True, 'ctranslate2'))
         self.assertTrue(visible('local', 'device', False, 'ctranslate2'))
         self.assertFalse(visible('local', 'device', False, 'whispercpp'))
-        self.assertTrue(visible('whispercpp', 'use_gpu', False, 'whispercpp'))
-        self.assertFalse(visible('whispercpp', 'use_gpu', False, 'ctranslate2'))
+        self.assertTrue(visible('whispercpp', 'device', False, 'whispercpp'))
+        self.assertFalse(visible('whispercpp', 'device', False, 'ctranslate2'))
         # a setting of a section without a sub-category, and one that always shows
         self.assertTrue(visible(None, 'use_api', True, 'ctranslate2'))
         self.assertTrue(visible('common', 'language', True, 'ctranslate2'))

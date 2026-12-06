@@ -186,7 +186,7 @@ def run(args):
     report.update(dependency_versions())
     ConfigManager.initialize()
     if args.no_gpu:
-        ConfigManager.set_config_value(False, 'model_options', 'whispercpp', 'use_gpu')
+        ConfigManager.set_config_value('cpu', 'model_options', 'whispercpp', 'device')
     report['backend'] = transcription.local_backend()
     report['use_api'] = bool(ConfigManager.get_config_value('model_options', 'use_api'))
     options = ConfigManager.get_config_section('model_options')

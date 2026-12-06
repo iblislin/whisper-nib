@@ -84,7 +84,7 @@ class DefaultConfig(unittest.TestCase):
         for key in ('server_path', 'model_path', 'vad_model_path'):
             self.assertFalse(os.path.isabs(wc[key]), f'{key} must be relative to the install dir')
         self.assertEqual(wc['server_path'], 'whisper.cpp/whisper-server.exe')
-        self.assertTrue(wc['use_gpu'])
+        self.assertEqual(wc['device'], 'gpu')
         self.assertTrue(wc['suppress_nst'])
         # a string after the YAML round trip, not YAML 1.1's bare-on/off boolean
         self.assertEqual(wc['flash_attn'], 'auto')

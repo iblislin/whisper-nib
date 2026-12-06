@@ -81,7 +81,7 @@ class Window(unittest.TestCase):
 
     def test_whispercpp_selected(self):
         self.assertFalse(self.hidden('whispercpp_server_path'))
-        self.assertFalse(self.hidden('whispercpp_use_gpu'))
+        self.assertFalse(self.hidden('whispercpp_device'))
         self.assertFalse(self.hidden('local_backend'))
         self.assertFalse(self.hidden('local_vad_filter'))
         self.assertTrue(self.hidden('local_compute_type'))
