@@ -16,7 +16,7 @@ from .tokens import (
     FOCUS_DROPDOWN, FOCUS_INPUT, ICON_BUTTON_PADDING_EM, INPUT_PADDING_EM, ITEM_HOVER,
     LABEL_BACKGROUND, LABEL_ERROR_BACKGROUND, LABEL_ERROR_BORDER, LABEL_ERROR_TEXT, LABEL_TEXT,
     LABELED_INPUT_LABEL_PADDING_EM,
-    MENU_DIVIDER, MODAL_ACTIONS_BACKGROUND, MODAL_BACKGROUND, MODAL_DIVIDER, MODAL_HEADER_FONT_EM,
+    MENU_DIVIDER, MENU_ICON_GAP_REM, QT_MENU_ICON_RESERVE_PX, MODAL_ACTIONS_BACKGROUND, MODAL_BACKGROUND, MODAL_DIVIDER, MODAL_HEADER_FONT_EM,
     MODAL_HEADER_PADDING_REM, MODAL_HEADER_TEXT, PAGE_BACKGROUND, POPUP_BACKGROUND, POPUP_BORDER, POPUP_TEXT, PRIMARY, PRIMARY_ACTIVE, PRIMARY_FOCUS, PRIMARY_HOVER, RADIUS_PX, ROW_HOVER,
     ROW_HOVER_TEXT, SCROLLBAR_THUMB, SCROLLBAR_THUMB_HOVER, SCROLLBAR_THUMB_MIN_EM,
     SCROLLBAR_THUMB_RADIUS_PX, SCROLLBAR_TRACK, SCROLLBAR_TRACK_RADIUS_PX, SCROLLBAR_WIDTH_PX,
@@ -83,6 +83,10 @@ def build_stylesheet(base_px, checkmark_url=None, caret_url=None, menu_font_px=N
     dropdown_arrow_box = px(DROPDOWN_PADDING_EM[1], base_px)
     edge = KEYCAP_EDGE_PX
     menu_font_px = menu_font_px or base_px
+    # #11: Qt pads a menu item's text but draws its icon flush left; the icon is moved to the
+    # item's left padding and the text keeps Fomantic's gap after it (tokens.MENU_ICON_GAP_REM)
+    menu_icon_left = px(DROPDOWN_ITEM_PADDING_REM[1], base_px)
+    menu_text_left = (menu_icon_left + px(MENU_ICON_GAP_REM, base_px) - QT_MENU_ICON_RESERVE_PX)
     label_font_px = label_font_px or base_px
     check = f'image: url("{checkmark_url}");' if checkmark_url else ''
     caret = f'image: url("{caret_url}");' if caret_url else ''
@@ -124,7 +128,7 @@ QFrame[{ROLE}="message"][semanticMessage="{variant}"] QLabel[{ROLE}="message-hea
 
 def _base_sheet(base_px, checkmark_url, caret_url, menu_font_px, label_font_px, caret_up_url,
                 pad, box, gap, arrow, dropdown_arrow_box, edge, check, caret, caret_up,
-                tooltip_pad, thumb_min, **_unused):
+                tooltip_pad, thumb_min, menu_icon_left, menu_text_left, **_unused):
     return f"""
 /* --- button.css: .ui.button (no border, no bottom edge: Fomantic's inset shadow has a 0 offset) --- */
 QPushButton {{
@@ -570,6 +574,10 @@ QMenu {{
 QMenu::item {{
     background: transparent;
     padding: {pad(DROPDOWN_ITEM_PADDING_REM)};
+    padding-left: {menu_text_left}px;
+}}
+QMenu::icon {{
+    left: {menu_icon_left}px;
 }}
 QMenu::item:selected {{
     background: {ITEM_HOVER};

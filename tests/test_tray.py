@@ -26,7 +26,7 @@ import i18n  # noqa: E402
 import tray  # noqa: E402
 
 ASSETS = os.path.join(REPO, 'assets')
-SETTINGS, CORRECT, LOGS, EXIT = '設定', '修正最近的口述…', '開啟記錄資料夾', '結束'
+SETTINGS, CORRECT, LOGS, EXIT = '設定', '修正最近的口述', '開啟記錄資料夾', '結束'
 CHECK, DOWNLOAD = '檢查更新', ''     # the download item has no text until an update is found
 
 
@@ -192,7 +192,7 @@ class Menu(TrayCase):
             english = tray.Tray(APP, on_open_window=lambda: None, on_correct=lambda: None,
                                 on_open_logs=lambda: None, on_exit=lambda: None)
         texts = [a.text() for a in english.icon.contextMenu().actions()]
-        self.assertEqual(texts, ['Settings', 'Correct recent dictation…', 'Open log folder', 'Exit'])
+        self.assertEqual(texts, ['Settings', 'Correct recent dictation', 'Open log folder', 'Exit'])
 
 
 class IconSize(unittest.TestCase):
