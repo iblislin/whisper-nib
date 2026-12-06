@@ -67,7 +67,11 @@
     </StandardDirectory>
 
     <Feature Id="Main" Title="WhisperWriter zh-TW" Level="1">
-      <Files Include="!(bindpath.App)\**" Exclude="!(bindpath.App)\models\ggml-breeze-turbo-r32.bin" Directory="INSTALLFOLDER" />
+      <!-- WiX 5: an exclusion is a child <Exclude Files="..."/>, not an attribute
+           (rc.6 tag run 47622549355 failed with WIX0004 on Exclude="..."). -->
+      <Files Include="!(bindpath.App)\**" Directory="INSTALLFOLDER">
+        <Exclude Files="!(bindpath.App)\models\ggml-breeze-turbo-r32.bin" />
+      </Files>
       <ComponentRef Id="StartMenuShortcut" />
       <?ifdef ModelFile?>
       <ComponentRef Id="BundledModel" />

@@ -627,7 +627,11 @@ class Wix(unittest.TestCase):
         # the models folder instead of into the install dir, so the cab holds it once
         files = self.root.find('.//{*}Feature/{*}Files')
         self.assertEqual(files.get('Directory'), 'INSTALLFOLDER')
-        self.assertEqual(files.get('Exclude'), '!(bindpath.App)\\models\\' + models.BUNDLED_FILE)
+        # WiX 5 has no Exclude attribute on <Files> (WIX0004, rc.6 tag run 47622549355): the
+        # exclusion is a child <Exclude Files="..."/>.
+        self.assertIsNone(files.get('Exclude'))
+        self.assertEqual([e.get('Files') for e in files.findall('{*}Exclude')],
+                         ['!(bindpath.App)\\models\\' + models.BUNDLED_FILE])
 
     def test_the_comment_says_the_models_folder_is_outside(self):
         self.assertIn('LOCALAPPDATA%\\WhisperWriter\\models', self.text)
