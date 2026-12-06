@@ -1177,6 +1177,15 @@ class Structure(Case):
         w = self.synthetic(entries)
         self.assertEqual(w.sections, [])
 
+    def test_an_entry_with_a_section_but_no_widget_never_touches_the_section_bookkeeping(self):
+        # rc.5 item 14: it used to count as "the section being built" and could raise
+        entries = {'gone': {'type': 'str', 'value': 'x', 'in_window': False, 'section': 'Only'},
+                   'a': {**KINDS['flag'], 'section': 'Only', 'title': 'A'},
+                   'b': {**KINDS['flag'], 'section': 'Only', 'title': 'B'}}
+        w = self.synthetic(entries)
+        self.assertEqual([h.text() for h, _ in w.sections], ['Only'])
+        self.assertEqual([s.path for s in w.sections[0][1]], ['misc.a', 'misc.b'])
+
     def test_the_action_bar_is_below_the_restart_message_below_the_tabs(self):
         w = self.make()
         layout = w.main_layout
@@ -1908,17 +1917,20 @@ class Applying(Case):
         w.apply_settings()
         self.assertEqual(w.pending_restart, [RESTART, RESTART_2])
 
-    def test_a_change_with_no_apply_level_returns_none_and_announces_an_empty_level(self):
-        # only a setting the models do not know has no level: the quirk is visible with one
+    def test_a_change_with_no_apply_level_counts_as_a_restart(self):
+        # only a setting the models do not know has no level; rc.5 item 14 rules that it counts
+        # as `restart` (it used to read as "invalid" and keep OK from closing a saved window)
         w = self.synthetic({'flag': KINDS['flag']})
         w.show()
         toggle_widget(w.settings['misc.flag'])
-        self.assertIsNone(w.apply_settings())
-        self.assertEqual(self.applied, [('', ['misc.flag'])])
+        self.assertEqual(w.apply_settings(), 'restart')
+        self.assertEqual(self.applied, [('restart', ['misc.flag'])])
         self.assertEqual(self.saves(), 1)
+        self.assertEqual(w.pending_restart, ['misc.flag'])
+        self.assertFalse(w.restart_message.isHidden())
         toggle_widget(w.settings['misc.flag'])
         w.ok_clicked()
-        self.assertTrue(w.isVisible())                 # None reads as "invalid": OK stays open
+        self.assertTrue(w.isVisible())                 # restart: OK stays open for the message
 
     def test_a_live_or_reload_apply_does_not_show_the_message(self):
         w = self.make()
@@ -2409,13 +2421,22 @@ class HotkeyController(Case):
         w.set_hotkey_controller(controller)
         self.assertEqual(controller.applied, [])
 
-    def test_setting_the_controller_twice_registers_each_edit_twice(self):
+    def test_setting_the_controller_twice_registers_each_edit_once(self):
+        # rc.5 item 14: it used to connect the handler once per call
         w = self.make(WIN)
         controller = FakeController()
         w.set_hotkey_controller(controller)
         w.set_hotkey_controller(controller)
         w.settings[POPUP].widget.set_text('ctrl+alt+w')
-        self.assertEqual(controller.applied, ['ctrl+alt+w', 'ctrl+alt+w'])
+        self.assertEqual(controller.applied, ['ctrl+alt+w'])
+
+    def test_a_second_controller_replaces_the_first(self):
+        w = self.make(WIN)
+        first, second = FakeController(), FakeController()
+        w.set_hotkey_controller(first)
+        w.set_hotkey_controller(second)
+        w.settings[POPUP].widget.set_text('ctrl+alt+w')
+        self.assertEqual((first.applied, second.applied), ([], ['ctrl+alt+w']))
 
 
 class AskUnapplied(Case):
