@@ -683,8 +683,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>固定替換</translation>
     </message>
     <message>
-        <source>Fixed corrections for words the model gets wrong the same way every time: each rule replaces the wrong form (left) with the right one. Add only forms you have actually seen in the log; a guessed rule also changes text that was right. Latin patterns match whole words, case and spacing exactly; with Loose ~ (written &apos;~cloud code=&gt;Claude Code&apos;) case is ignored and a space may be missing or doubled. The right side is inserted as written. All rules: docs/replacements-dsl.md.</source>
-        <translation>修正模型每次都以同樣方式聽錯的詞：每條規則把錯的寫法（左）換成正確的寫法。只加你在記錄裡真的看過的寫法；用猜的規則也會改到原本正確的文字。英數字的規則比對整個詞，大小寫和空格都要完全相同；打開「寬鬆 ~」（寫成「~cloud code=&gt;Claude Code」）則不分大小寫，空格少一個或多一個也可以。右邊照寫的插入。完整規則：docs/replacements-dsl.md。</translation>
+        <source>Fixed corrections for words the model gets wrong the same way every time: each rule replaces the wrong form (left) with the right one. Add only forms you have actually seen in the log; a guessed rule also changes text that was right. Latin patterns match whole words, case and spacing exactly; with Loose match on for a rule, case is ignored and a space may be missing or doubled (for Latin letters and digits only, not for Chinese). The right side is inserted as written. All rules: docs/replacements-dsl.md.</source>
+        <translation>修正模型每次都以同樣方式聽錯的詞：每條規則把錯的寫法（左）換成正確的寫法。只加你在記錄裡真的看過的寫法；用猜的規則也會改到原本正確的文字。英數字的規則比對整個詞，大小寫和空格都要完全相同；某條規則打開「寬鬆比對」後，不分大小寫，空格少一個或多一個也可以（只限英文字母和數字，中文不能用）。右邊照寫的插入。完整規則：docs/replacements-dsl.md。</translation>
     </message>
 </context>
 <context>
@@ -932,8 +932,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>、</translation>
     </message>
     <message>
-        <source>&quot;{item}&quot;: loose matching (~) only works for Latin letters and digits</source>
-        <translation>「{item}」：寬鬆比對（~）只能用於英數字的詞</translation>
+        <source>&quot;{item}&quot;: loose matching only works for Latin letters and digits</source>
+        <translation>「{item}」：寬鬆比對只能用於英數字的詞</translation>
     </message>
     <message>
         <source>&quot;{item}&quot;: wrong format; each rule is &quot;wrong =&gt; right&quot;</source>
@@ -1461,20 +1461,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>「錯的」欄不能是空白</translation>
     </message>
     <message>
-        <source>Loose matching (~) only works for Latin letters and digits; turn &quot;Loose&quot; off for Chinese</source>
-        <translation>寬鬆比對（~）只能用於英數字的詞；中文請關掉「寬鬆」</translation>
-    </message>
-    <message>
         <source>Wrong format: each rule is &quot;wrong =&gt; right&quot;</source>
         <translation>格式不正確：每條規則是「錯的 =&gt; 正確」</translation>
     </message>
     <message>
         <source>The &quot;Wrong&quot; column cannot contain =&gt;</source>
         <translation>「錯的」欄不能包含 =&gt;</translation>
-    </message>
-    <message>
-        <source>The &quot;Wrong&quot; column cannot start with ~; turn &quot;Loose&quot; on for loose matching</source>
-        <translation>「錯的」欄不能以 ~ 開頭；要寬鬆比對請打開「寬鬆」</translation>
     </message>
     <message>
         <source>Wrong</source>
@@ -1493,8 +1485,16 @@ The third-party components shipped with the program and the full texts of their 
         <translation>正確（例如 Docker）</translation>
     </message>
     <message>
-        <source>Loose ~</source>
-        <translation>寬鬆 ~</translation>
+        <source>Loose match only works for Latin letters and digits; turn &quot;Loose match&quot; off for Chinese</source>
+        <translation>寬鬆比對只能用於英數字的詞；中文請關掉「寬鬆比對」</translation>
+    </message>
+    <message>
+        <source>The &quot;Wrong&quot; column cannot start with ~; turn &quot;Loose match&quot; on for loose matching</source>
+        <translation>「錯的」欄不能以 ~ 開頭；要寬鬆比對請打開「寬鬆比對」</translation>
+    </message>
+    <message>
+        <source>Loose match</source>
+        <translation>寬鬆比對</translation>
     </message>
     <message numerus="yes">
         <source>%n rule(s)</source>

@@ -117,15 +117,15 @@ def validate_replacement(row):
     for _item, reason in problems:
         if reason == t.REPLACEMENT_LOOSE_NON_ASCII:
             return translate('settings_widgets',
-                             'Loose matching (~) only works for Latin letters and digits; '
-                             'turn "Loose" off for Chinese')
+                             'Loose match only works for Latin letters and digits; '
+                             'turn "Loose match" off for Chinese')
         return translate('settings_widgets', 'Wrong format: each rule is "wrong => right"')
     if len(rules) != 1 or rules[0] != (wrong, right.strip(), loose):
         if '=>' in wrong:
             return translate('settings_widgets', 'The "Wrong" column cannot contain =>')
         if wrong.startswith('~'):
             return translate('settings_widgets',
-                             'The "Wrong" column cannot start with ~; turn "Loose" on for '
+                             'The "Wrong" column cannot start with ~; turn "Loose match" on for '
                              'loose matching')
         return translate('settings_widgets', 'Wrong format: each rule is "wrong => right"')
     return None
@@ -139,7 +139,7 @@ def make_list_editor(kind):
                             placeholder=translate('settings_widgets', 'Wrong (e.g. Darker)')),
                      Column(translate('settings_widgets', 'Right'),
                             placeholder=translate('settings_widgets', 'Right (e.g. Docker)')),
-                     Column(translate('settings_widgets', 'Loose ~'), kind=TOGGLE)],
+                     Column(translate('settings_widgets', 'Loose match'), kind=TOGGLE)],
             parse=parse_replacements, serialise=serialise_replacements,
             validate_row=validate_replacement,
             count_text=lambda n: translate('settings_widgets', '%n rule(s)', '', n),

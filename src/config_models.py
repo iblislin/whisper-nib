@@ -214,7 +214,7 @@ def replacements_error(spec):
             continue
         if reason == transcription.REPLACEMENT_LOOSE_NON_ASCII:
             return translate('config_models',
-                             '"{item}": loose matching (~) only works for Latin letters and '
+                             '"{item}": loose matching only works for Latin letters and '
                              'digits').format(item=item)
         return translate('config_models',
                          '"{item}": wrong format; each rule is "wrong => right"').format(item=item)
@@ -1043,10 +1043,10 @@ class PostProcessing(Section):
             'Fixed corrections for words the model gets wrong the same way every time: each '
             "rule replaces the wrong form (left) with the right one. Add only forms you have "
             'actually seen in the log; a guessed rule also changes text that was right. Latin '
-            "patterns match whole words, case and spacing exactly; with Loose ~ (written "
-            "'~cloud code=>Claude Code') case is ignored and a space may be missing or "
-            'doubled. The right side is inserted as written. All rules: '
-            'docs/replacements-dsl.md.'))
+            "patterns match whole words, case and spacing exactly; with Loose match on for a "
+            'rule, case is ignored and a space may be missing or doubled (for Latin letters '
+            'and digits only, not for Chinese). The right side is inserted as written. All '
+            'rules: docs/replacements-dsl.md.'))
     opencc_keep: Optional[str] = Field(
         None, title='OpenCC keep', json_schema_extra=ui(apply='live',
             list='set', section=OPENCC_SECTION, applies_when=[OPENCC_LANGUAGES]),
