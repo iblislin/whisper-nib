@@ -1626,6 +1626,21 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
+    <name>model_check</name>
+    <message>
+        <source>Model file {name} is corrupt (checksum mismatch)</source>
+        <translation>模型檔 {name} 已損毀（檢查碼不符）</translation>
+    </message>
+    <message>
+        <source>Cannot load {name}: {error} (the file could not be verified)</source>
+        <translation>無法載入 {name}：{error}（無法驗證檔案）</translation>
+    </message>
+    <message>
+        <source>Cannot load {name}: {error}</source>
+        <translation>無法載入 {name}：{error}</translation>
+    </message>
+</context>
+<context>
     <name>models</name>
     <message>
         <source>Please download a model first, or switch to API mode in Settings</source>
@@ -2283,6 +2298,14 @@ The third-party components shipped with the program and the full texts of their 
         <source>Download model</source>
         <translation>下載模型</translation>
     </message>
+    <message>
+        <source>Download this model again</source>
+        <translation>重新下載這個模型</translation>
+    </message>
+    <message>
+        <source>Open settings</source>
+        <translation>開啟設定</translation>
+    </message>
     <message numerus="yes">
         <source>%n recommended setting(s) for {model}</source>
         <translation>
@@ -2502,6 +2525,10 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Could not list the models: {error}</source>
         <translation>無法取得模型清單：{error}</translation>
+    </message>
+    <message>
+        <source>The models release does not list this model.</source>
+        <translation>模型發布版本中沒有這個模型。</translation>
     </message>
     <message>
         <source>Download failed: {error}</source>

@@ -488,6 +488,8 @@ class AppWindow(SettingsWindow):
     downloadModelRequested = Signal()
     # the 「狀態」 page's recommended-settings notice (#13): main.py opens the review
     modelReviewRequested = Signal()
+    # the 「狀態」 page's 「重新下載這個模型」 (#62): main.py downloads the failed model again
+    redownloadModelRequested = Signal()
 
     def __init__(self, environment=None):
         super().__init__(environment)
@@ -500,6 +502,8 @@ class AppWindow(SettingsWindow):
         add_logo(self.status_page)
         self.status_page.downloadModelRequested.connect(self.downloadModelRequested)
         self.status_page.modelReviewRequested.connect(self.modelReviewRequested)
+        self.status_page.redownloadModelRequested.connect(self.redownloadModelRequested)
+        self.status_page.openSettingsRequested.connect(self.show_model_settings)
         self.status_page.set_listening_keys(
             ConfigManager.get_config_value('recording_options', 'activation_key'))
         self.status_index = self.tabs.insertTab(
@@ -600,6 +604,13 @@ class AppWindow(SettingsWindow):
         """The update_ui.UpdateController the Updates tab reads and drives; None (with the
         reason) for a build that cannot update itself."""
         self.updates_block.set_controller(controller, reason)
+
+    def show_model_settings(self):
+        """Switch to the settings tab of the model (the failed-engine notice's 「開啟設定」)."""
+        page = self.tab_pages.get('model_options')
+        if page is not None:
+            self.tabs.setCurrentIndex(self.tabs.indexOf(page))
+        self.bring_to_front()
 
     def show_updates(self):
         """Switch to the Updates tab (「關於」's button comes here)."""
