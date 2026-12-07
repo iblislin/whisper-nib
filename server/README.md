@@ -1,7 +1,7 @@
 # WhisperWriter API server (snapshot)
 
 The self-hosted, OpenAI-compatible transcription server that WhisperWriter's API mode talks to.
-These files were copied **unchanged** on 2026-12-05 from `gpu-host:~/whisper-server/`, where the
+These files were copied **unchanged** on 2026-12-05 from `~/whisper-server/` on the remote GPU machine, where the
 server has run since 2026-09-23 (Docker image `whisper-server:cuda12.4`, managed by `serve.sh`).
 This snapshot exists so the code has history; the redesign is planned for 0.3.0 — see
 [`DESIGN.md`](DESIGN.md).

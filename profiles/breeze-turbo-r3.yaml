@@ -12,7 +12,7 @@
 # with it. On the user's own Avro recording, prompt + hotwords looped and dropped the
 # word; no prompt + hotwords was correct. Hypothesis, untested: the base prompt's ASCII
 # punctuation clashes with the full-width style it learned from Common Voice.
-# model.bin sha256 f9dc564c… (checked after the copy from gpu-host).
+# model.bin sha256 f9dc564c… (checked after the copy from the remote GPU machine).
 #
 # initial_prompt is OFF, measured: without it r3 is better on both benchmarks
 # (formosaspeech 25.67 % vs 27.54 % CER, doubled punctuation 53 vs 97 /300; CV zh-TW

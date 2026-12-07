@@ -41,7 +41,7 @@ flowchart LR
 - **Auth:** bearer key read from a mounted file (never argv or image layers); `/health` public.
 - **Privacy:** logs carry timing and sizes only, never transcript text or audio; uploads are
   deleted after decoding.
-- **Shared GPU hosts:** bind 127.0.0.1 by default, choose the GPU explicitly (the gpu-host rule:
+- **Shared GPU hosts:** bind 127.0.0.1 by default, choose the GPU explicitly (the rule used on the remote GPU machine:
   GPU 1 only, never disturb others).
 - **Old hosts:** the nvidia-container-cli 1.2.0 driver-injection workaround (`nvlibs/`, see
   README) stays a documented local build step, never part of a published image.

@@ -1,5 +1,5 @@
 # Windows variant of config.zh-TW.yaml: dictation is sent to the remote
-# whisper-server on gpu-host through an ssh tunnel
+# whisper-server on a remote GPU machine through an ssh tunnel
 # on 127.0.0.1:8080. Install it on the Windows box with:
 #
 #     copy config.zh-TW.windows.yaml src\config.yaml
@@ -165,7 +165,7 @@ model_options:
     # int8_float16 +1265 MiB. What has NOT been measured is whether int8 costs
     # recognition accuracy on this user's speech: that probe fed noise, so it proves
     # the path runs, nothing more. A/B it on recordings/ before switching.
-    # (On Windows this local section is unused: use_api sends audio to gpu-host.)
+    # (On Windows this local section is unused: use_api sends audio to the remote server.)
     compute_type: float16
     # Each dictation is an independent utterance. Conditioning on previous text
     # invites repetition loops without helping short recordings.

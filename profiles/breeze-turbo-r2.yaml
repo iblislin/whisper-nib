@@ -12,7 +12,7 @@
 #
 # Keeps the base config's initial_prompt and hotwords — it is a turbo base, and without
 # the hotwords it heard GitLab as GitHub on that recording.
-# model.bin sha256 cde1fec8… (checked after the copy from gpu-host).
+# model.bin sha256 cde1fec8… (checked after the copy from the remote GPU machine).
 model_options:
   local:
     model_path: ~/.local/share/whisper-models/breeze-turbo-r2

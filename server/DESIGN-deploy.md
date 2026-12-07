@@ -37,7 +37,7 @@ artefact; Kustomize users get the rendered manifests.
 |---|---|---|
 | Compose | `deploy.resources.reservations.devices` (driver `nvidia`, count/ids) | `devices: ["/dev/dri:/dev/dri"]` + render group |
 | Kubernetes | NVIDIA device plugin / GPU Operator → `resources.limits: nvidia.com/gpu: 1` | AMD device plugin `amd.com/gpu`, Intel `gpu.intel.com/i915` |
-| Old hosts (nvidia-container-cli 1.2.0, e.g. gpu-host) | local build with the `nvlibs/` workaround only — never in a published image | — |
+| Old hosts (nvidia-container-cli 1.2.0, e.g. the remote GPU machine) | local build with the `nvlibs/` workaround only — never in a published image | — |
 
 ## Chart / Compose parameters
 

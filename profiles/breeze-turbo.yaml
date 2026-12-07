@@ -10,7 +10,7 @@
 # suppresses most of that, which is why this profile keeps it and the hotwords (it is a
 # turbo base, unlike Breeze-ASR-25).
 #
-# model.bin sha256 2da490a1… (checked after the copy from gpu-host).
+# model.bin sha256 2da490a1… (checked after the copy from the remote GPU machine).
 model_options:
   local:
     model_path: ~/.local/share/whisper-models/breeze-turbo-pilot

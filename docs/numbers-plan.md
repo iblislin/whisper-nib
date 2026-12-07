@@ -13,7 +13,7 @@ Status: plan, 2026-12-05 (user request). Problem: the model sometimes writes Chi
 - So a digit-bearing style demo (e.g. adding 「第 3 輪」「2026 年」「30%」「v0.2.0」 to the base
   prompt) is **not** applied blind. Measure first on the eval set + a number-heavy subset:
   r3.2 with none / base / base+digits; adopt only if CER and the doubling count do not get worse.
-- Where the base turbo model is used (API mode against the gpu-host server running
+- Where the base turbo model is used (API mode against the remote GPU server running
   large-v3-turbo), the base prompt is already active; adding digits there is low risk but still
   measured on the same clips.
 - Open question found while planning: `config.zh-TW.windows.yaml` keeps the base prompt ON while
@@ -21,7 +21,7 @@ Status: plan, 2026-12-05 (user request). Problem: the model sometimes writes Chi
 
 ### Layer 1 acceptance criteria and rollout (user, 2026-12-06)
 
-**Measurement** (gpu-host, GPU 1 only — GPU 0 belongs to other users; the user allowed it):
+**Measurement** (the remote GPU machine, GPU 1 only — GPU 0 belongs to other users; the user allowed it):
 r3.2 (`breeze-turbo-r32`) over the whole eval set, each clip decoded three ways — arm N no
 prompt, arm B the shipped base prompt, arm D the base prompt plus Arabic-digit examples — same
 decoding settings otherwise. Report per arm: CER (with the eval set's own normalisation),
@@ -50,7 +50,7 @@ Arabic digits. Paste the raw numbers and the per-clip differences that drive the
 - The templates change in the same commit to the new default. Tests: a file with each shipped
   default is changed; an edited prompt, null, and an empty string are not; a second run changes
   nothing; a profile overlay with its own prompt is not touched.
-- The API path (base large-v3-turbo on the gpu-host server) is a different model: if its numbers
+- The API path (base large-v3-turbo on the remote GPU server) is a different model: if its numbers
   differ, report them separately; the rollout above is about r3.2, the shipped model.
 
 ## Layer 2 — training labels (round 4)

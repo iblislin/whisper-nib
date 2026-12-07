@@ -349,7 +349,7 @@ starts the unit explicitly instead, once X is running.
 A second install runs on a Windows box whose only GPU is an RX570. CTranslate2 has
 no ROCm or DirectML backend and Polaris predates AMD's Windows HIP support, so that
 card cannot accelerate faster-whisper at all. Instead `use_api` points at a
-self-hosted faster-whisper server on gpu-host (V100, GPU1), reached through an ssh
+self-hosted faster-whisper server on a remote GPU machine (GPU1), reached through an ssh
 tunnel via `jump.example.net`.
 
 - Config: `config.zh-TW.windows.yaml` → `src\config.yaml`; its header lists the
@@ -399,7 +399,7 @@ pieces turn that pool into something the user can correct:
   collapse_punctuation, exclamation_to_period — the same four steps that are
   actually live in `config.zh-TW.yaml`; `add_trailing_space` is never applied here,
   which is also what that config already does). It is meant to run on the GPU box
-  (gpu-host) inside the `breeze-train:cu124` container, against the r3
+  (the remote GPU machine) inside the `breeze-train:cu124` container, against the r3
   model at `~/gpu-train/models/r3/r3-final-ct2/` there — not locally, since
   this workstation has no GPU strong enough for a timely batch decode. Output is
   `recordings/drafts.jsonl`: one record per wav with the raw and post-processed
@@ -423,7 +423,7 @@ pieces turn that pool into something the user can correct:
 the user's own voice and what they dictated, never committed.**
 
 **Privacy rule for the GPU-side decode step**: the wavs are this user's voice. A
-batch copied to gpu-host for `make_drafts.py` goes under a dedicated
+batch copied to the remote GPU machine for `make_drafts.py` goes under a dedicated
 `~/gpu-train/private-voice/` directory created with `umask 077` (mode 700),
 *.wav only — never `index.tsv` — and every copied wav plus every output file is
 shredded there (through a container, since files a container writes are
