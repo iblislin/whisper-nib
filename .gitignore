@@ -20,6 +20,9 @@ last_recording.wav
 .whispercpp-report.md
 .windows-msi-report.md
 keyprobe.log
+# Per-module test durations tools/run_tests_parallel.py balances its shards with
+.test-durations.json
+.test-durations.json.tmp
 
 # Build output (the Windows workflow uses build/; dist/ is PyInstaller's default)
 /build/
