@@ -23,12 +23,14 @@ The Windows-only steps (msiexec, the frozen exe) run in the workflow itself.
 """
 import contextlib
 import io
+import json
 import os
 import re
 import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+from types import SimpleNamespace
 
 import yaml
 
@@ -41,8 +43,10 @@ sys.dont_write_bytecode = True
 import ci  # noqa: E402
 import models  # noqa: E402
 
-Q8 = 'ggml-breeze-turbo-r32-q8_0.bin'
-F16 = 'ggml-breeze-turbo-r32-f16.bin'
+Q8 = 'ggml-whisper-turbo-zhtw-r3.2-q8_0.bin'
+F16 = 'ggml-whisper-turbo-zhtw-r3.2-f16.bin'
+OLD_Q8 = 'ggml-breeze-turbo-r32-q8_0.bin'           # #42: the name up to 0.2.0
+OLD_F16 = 'ggml-breeze-turbo-r32-f16.bin'
 
 
 def write(path, data=b'x'):
@@ -88,7 +92,7 @@ class Staging(unittest.TestCase):
     def test_the_full_package_is_as_before(self):
         out = self.stage('q8_0')
         self.assertEqual(sorted(os.listdir(os.path.join(out, 'models'))),
-                         [models.BUNDLED_FILE, models.VAD_FILE, 'variant.txt'])
+                         sorted([models.BUNDLED_FILE, models.VAD_FILE, 'variant.txt']))
         with open(os.path.join(out, 'models', models.BUNDLED_FILE), 'rb') as f:
             self.assertEqual(f.read(), Q8.encode())
 
@@ -113,9 +117,15 @@ class FetchModels(unittest.TestCase):
     """The models release, its tag and its file names are src/models.py's, nobody else's."""
 
     def setUp(self):
+        from unittest import mock
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.calls = []
+        # these fixtures are not the real model bytes; the "same bytes as the legacy release"
+        # check (#42) is tested on its own in LegacyModels
+        patcher = mock.patch.object(ci, 'LEGACY_RELEASE', {})
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def runner(self, files):
         def run(cmd, check=False):
@@ -171,6 +181,110 @@ class FetchModels(unittest.TestCase):
             if saved is not None:
                 os.environ['GITHUB_REPOSITORY'] = saved
         self.assertEqual(self.calls, [])
+
+
+class LegacyModels(unittest.TestCase):
+    """#42: the legacy models release (models-r32) that every installed 0.2.0 reads is checked
+    read-only on each run, and the new release must carry the very same bytes."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.calls = []
+
+    def test_the_recorded_legacy_release_is_what_0_2_0_needs(self):
+        self.assertEqual(sorted(ci.LEGACY_RELEASE), sorted([OLD_Q8, OLD_F16, models.VAD_FILE]))
+        self.assertEqual(ci.LEGACY_RELEASE[OLD_Q8][0], 874188075)
+        self.assertEqual(ci.LEGACY_RELEASE[OLD_F16][0], 1624555275)
+        for size, digest in ci.LEGACY_RELEASE.values():
+            self.assertRegex(digest, r'^[0-9a-f]{64}$')
+
+    def test_the_legacy_name_of_each_new_file(self):
+        self.assertEqual(ci.legacy_name(Q8), OLD_Q8)
+        self.assertEqual(ci.legacy_name(F16), OLD_F16)
+        self.assertEqual(ci.legacy_name(models.VAD_FILE), models.VAD_FILE)
+        self.assertIsNone(ci.legacy_name('ggml-something-new.bin'))
+
+    def sums(self, lines):
+        path = os.path.join(self.tmp.name, 'SHA256SUMS.txt')
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(''.join(f'{d}  {n}\n' for n, d in lines.items()))
+        return path
+
+    def test_the_new_release_must_carry_the_legacy_bytes(self):
+        same = {Q8: ci.LEGACY_RELEASE[OLD_Q8][1], F16: ci.LEGACY_RELEASE[OLD_F16][1],
+                models.VAD_FILE: ci.LEGACY_RELEASE[models.VAD_FILE][1]}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ci.check_same_bytes_as_legacy(self.sums(same))
+        self.assertEqual(out.getvalue().count('ok: '), 3)
+        for name in same:
+            with self.subTest(name=name), self.assertRaises(SystemExit):
+                quiet(ci.check_same_bytes_as_legacy, self.sums(dict(same, **{name: 'f' * 64})))
+
+    def runner(self, assets, sums_text):
+        def run(cmd, check=False, capture_output=False, text=False):
+            self.calls.append(cmd)
+            if cmd[:3] == ['gh', 'release', 'view']:
+                return SimpleNamespace(stdout=json.dumps({'assets': assets}))
+            return SimpleNamespace(stdout=sums_text)
+        return run
+
+    def real_release(self):
+        assets = [{'name': n, 'size': s, 'state': 'uploaded'} for n, (s, _) in ci.LEGACY_RELEASE.items()]
+        assets.append({'name': models.SUMS_FILE, 'size': 282, 'state': 'uploaded'})
+        sums = ''.join(f'{d}  {n}\n' for n, (_, d) in ci.LEGACY_RELEASE.items())
+        return assets, sums
+
+    def test_check_legacy_models_passes_on_the_untouched_release(self):
+        assets, sums = self.real_release()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ci.check_legacy_models('x/y', runner=self.runner(assets, sums))
+        self.assertEqual(out.getvalue().count('ok: '), 3)
+        self.assertEqual(self.calls[0][:4], ['gh', 'release', 'view', 'models-r32'])
+        self.assertEqual(self.calls[1][:4], ['gh', 'release', 'download', 'models-r32'])
+        self.assertNotIn('--clobber', self.calls[1])
+        self.assertEqual(self.calls[1][self.calls[1].index('-O') + 1], '-')   # nothing written
+
+    def test_check_legacy_models_fails_on_any_change(self):
+        assets, sums = self.real_release()
+        cases = {
+            'a model removed': ([a for a in assets if a['name'] != OLD_Q8], sums),
+            'the sums removed': ([a for a in assets if a['name'] != models.SUMS_FILE], sums),
+            'a size changed': ([dict(a, size=1) if a['name'] == OLD_F16 else a for a in assets], sums),
+            'a digest changed': (assets, sums.replace(ci.LEGACY_RELEASE[OLD_Q8][1], 'e' * 64)),
+            'a name dropped from the sums': (assets, ''.join(
+                line + '\n' for line in sums.splitlines() if OLD_F16 not in line)),
+        }
+        for label, (a, s) in cases.items():
+            with self.subTest(label), self.assertRaises(SystemExit):
+                quiet(ci.check_legacy_models, 'x/y', runner=self.runner(a, s))
+
+    def test_the_subcommands_exist(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ci.main(['model-file', '--staged'])
+            ci.main(['model-file', '--variant', 'q8_0'])
+        self.assertEqual(out.getvalue().split(), [models.BUNDLED_FILE, Q8])
+        for argv in (['check-legacy-models', '--help'], ['legacy-upgrade-test', '--help']):
+            with self.subTest(argv=argv), self.assertRaises(SystemExit) as cm:
+                quiet(ci.main, argv)
+            self.assertEqual(cm.exception.code, 0)
+
+    def test_check_no_legacy_names_on_a_fresh_install(self):
+        env = {'LOCALAPPDATA': self.tmp.name}
+        folder = models.models_dir(env)
+        write(os.path.join(folder, Q8))
+        write(os.path.join(folder, ci.MARKER_NAME))
+        quiet(ci.check_no_legacy_names, env)                       # the new name only: fine
+        write(os.path.join(folder, OLD_Q8))
+        with self.assertRaises(SystemExit):
+            quiet(ci.check_no_legacy_names, env)
+        os.remove(os.path.join(folder, OLD_Q8))
+        os.remove(os.path.join(folder, Q8))
+        with self.assertRaises(SystemExit):                        # and the new name must be there
+            quiet(ci.check_no_legacy_names, env)
 
 
 def full_report(**over):
@@ -529,9 +643,45 @@ class Workflow(unittest.TestCase):
         self.assertNotIn(Q8, self.text.replace('models/' + Q8, ''))
         self.assertNotIn('MODELS_TAG', self.text)
         self.assertIn('ci.py fetch-models --out models', self.run_of('Download and verify models'))
-        # and the file the models-dir step copies is the one the constant names
-        self.assertIn(f'models/{models.MODEL_ASSETS[0].file}',
-                      self.run_of('Smoke - the app-only install uses a model'))
+        # and the file the models-dir step copies is the one the constant names (#42: asked of
+        # ci.py, never spelled out in the YAML)
+        run = self.run_of('Smoke - the app-only install uses a model')
+        self.assertIn('ci.py model-file --variant q8_0', run)
+        self.assertIn('--model "models/$model"', run)
+
+    def test_no_model_file_name_is_spelled_out_in_the_yaml(self):
+        # #42 (design note A7): every model file name comes from ci.py / src/models.py
+        for name in [a.file for a in models.MODEL_ASSETS] + [models.BUNDLED_FILE] + \
+                ci.legacy_model_names():
+            self.assertNotIn(name, self.text)
+        self.assertNotIn('breeze', self.text)
+        self.assertEqual(self.text.count('ci.py model-file --staged'), 2)   # CPU and lavapipe smoke
+        self.assertIn('ci.py model-file --variant f16', self.run_of('Stage and build the f16 MSI'))
+
+    def test_the_legacy_models_release_is_checked_read_only(self):
+        step = self.step('Check the legacy models release is untouched')
+        self.assertEqual(step['run'], 'python packaging/windows/ci.py check-legacy-models')
+        self.assertIn('GH_TOKEN', step['env'])
+        self.assertEqual(self.index('Check the legacy models release'),
+                         self.index('Download and verify models') + 1)
+
+    def test_the_first_install_shows_only_the_new_name(self):
+        self.assertIn('--fresh', self.run_of('Install the q8_0 MSI and run it'))
+        self.assertEqual(self.text.count('--fresh'), 1)
+
+    def test_the_upgrade_from_win_v0_2_0_runs_after_the_uninstall(self):
+        step = self.step('Upgrade from the win-v0.2.0 full MSI')
+        self.assertGreater(self.index('Upgrade from the win-v0.2.0'), self.index('Uninstall'))
+        self.assertLess(self.index('Upgrade from the win-v0.2.0'), self.index('Publish the MSIs'))
+        # from 0.2.1 only: the other side of the f16 rule (an older version is a downgrade)
+        self.assertEqual(step['if'], "steps.f16.outputs.build == 'false'")
+        run = step['run']
+        self.assertIn('ci.py legacy-upgrade-test', run)
+        self.assertIn('--app-msi out/WhisperWriter-zhTW-$env:VERSION-app.msi', run)
+        self.assertIn('--full-msi out/WhisperWriter-zhTW-$env:VERSION-q8_0.msi', run)
+        self.assertIn('GH_TOKEN', step['env'])
+        self.assertEqual(ci.LEGACY_VERSION, '0.2.0')
+        self.assertEqual(ci.legacy_msi_name(), 'WhisperWriter-zhTW-0.2.0-q8_0.msi')
 
     def test_sha256sums_covers_every_asset_and_is_uploaded_last(self):
         publish = self.run_of('Publish the MSIs')
@@ -622,7 +772,7 @@ class Wix(unittest.TestCase):
         self.assertIn('BundledModel', [r.get('Id') for r in feature.findall('{*}ComponentRef')])
 
     def test_the_install_folder_harvest_leaves_the_staged_model_out(self):
-        # the staged package still carries models\ggml-breeze-turbo-r32.bin (the smoke steps run
+        # the staged package still carries models\ggml-whisper-turbo-zhtw.bin (the smoke steps run
         # the staged folder as it is); the MSI installs that one file under its catalogue name in
         # the models folder instead of into the install dir, so the cab holds it once
         files = self.root.find('.//{*}Feature/{*}Files')
