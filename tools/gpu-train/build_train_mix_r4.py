@@ -132,7 +132,7 @@ def build_r2_synth_pool(raw_manifests, drop_source_manifests, clean_labels=False
     included wholesale; `drop_source_manifests` (e.g. synth3/, or round 3's
     synth4/) with any row carrying a "source" key DROPPED first (those are
     seed rows that duplicate clips already present in an earlier round --
-    see PLAN-breeze-turbo-pilot.md's "Refilter done" / "Round 3 phase A
+    see docs/PLAN-breeze-turbo-pilot.md's "Refilter done" / "Round 3 phase A
     audit" sections). Returns (pool_rows, per_manifest_counts) -- the caller
     still has to dedupe the concatenated pool by text, since a raw manifest
     can ALSO carry its own seed duplicates (round 2's synth2 did) and this

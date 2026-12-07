@@ -126,7 +126,7 @@ def read_manifest(path):
 
 
 class NormalisationParity(unittest.TestCase):
-    """The ported functions must reproduce the gpu-host originals' own self-test cases."""
+    """The ported functions must reproduce the remote originals' own self-test cases."""
 
     LABEL_NORM_R31_CASES = [
         ('太好了！', '太好了。'), ('好!', '好.'), ('好！！！', '好。'), ('好，，嗎？？', '好，嗎？'),

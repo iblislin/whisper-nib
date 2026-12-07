@@ -1,6 +1,6 @@
 # Windows variant of config.zh-TW.yaml: dictation is sent to the remote
-# whisper-server on gpu-host through the ssh tunnel that start-whisperwriter.ps1
-# opens on 127.0.0.1:8080. Install it on the Windows box with:
+# whisper-server on a remote GPU machine through an ssh tunnel
+# on 127.0.0.1:8080. Install it on the Windows box with:
 #
 #     copy config.zh-TW.windows.yaml src\config.yaml
 #
@@ -28,7 +28,7 @@
 #
 # WhisperWriter configuration tuned for Traditional Chinese (Taiwan) dictation on
 # this workstation: Arch Linux, X11 + awesome, fcitx5/rime, RTX 5060 Ti (Blackwell),
-# Bluetooth headset microphone. See NOTES-zh-TW.md for the reasoning behind these
+# Bluetooth headset microphone. See docs/NOTES-zh-TW.md for the reasoning behind these
 # values and for the local patches they depend on.
 
 # The shape of this file (docs/config-schema.md). The program upgrades an older or unversioned
@@ -165,7 +165,7 @@ model_options:
     # int8_float16 +1265 MiB. What has NOT been measured is whether int8 costs
     # recognition accuracy on this user's speech: that probe fed noise, so it proves
     # the path runs, nothing more. A/B it on recordings/ before switching.
-    # (On Windows this local section is unused: use_api sends audio to gpu-host.)
+    # (On Windows this local section is unused: use_api sends audio to the remote server.)
     compute_type: float16
     # Each dictation is an independent utterance. Conditioning on previous text
     # invites repetition loops without helping short recordings.
@@ -346,13 +346,12 @@ misc:
   # audioplayer, which needed GStreamer + PyGObject, is gone). Left off: the user's choice.
   noise_on_completion: false
   # Keep the last N recordings as 16 kHz PCM_16 wav under recordings/ (relative to
-  # the cwd; start-whisperwriter.ps1 runs from the repo root, so
-  # %USERPROFILE%\whisper-writer\recordings\), with an append-only index.tsv of
-  # name / seconds / post-processed text. replay.py resends one over the API path.
+  # the cwd, e.g. %USERPROFILE%\whisper-writer\recordings\), with an append-only index.tsv of
+  # name / seconds / post-processed text. tools/replay.py resends one over the API path.
   # It exists so a model or setting change can be A/B'd on real dictation audio.
   # On since 2026-09-23 (20), raised to 200 on 2026-09-29, then to 2000 on
   # 2026-10-01 to match Linux -- a large enough pool for the correction review
-  # tool (bin/whisper-review, see NOTES-zh-TW.md) instead of a rolling 200-clip
+  # tool (bin/whisper-review, see docs/NOTES-zh-TW.md) instead of a rolling 200-clip
   # window. Both the audio and index.tsv are private
   # — the user's voice and everything dictated — and gitignored; quote single lines
   # from the index, never the file. Retention prunes the wav files only; the index

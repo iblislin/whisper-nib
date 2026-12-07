@@ -13,7 +13,7 @@
 #
 # WhisperWriter configuration tuned for Traditional Chinese (Taiwan) dictation on
 # this workstation: Arch Linux, X11 + awesome, fcitx5/rime, RTX 5060 Ti (Blackwell),
-# Bluetooth headset microphone. See NOTES-zh-TW.md for the reasoning behind these
+# Bluetooth headset microphone. See docs/NOTES-zh-TW.md for the reasoning behind these
 # values and for the local patches they depend on.
 
 # The shape of this file (docs/config-schema.md). The program upgrades an older or unversioned
@@ -339,7 +339,7 @@ misc:
   # model or setting change can be A/B'd on real dictation audio instead of on
   # someone else's benchmark: the transcription log alone keeps only the text.
   # Turned on for this machine 2026-09-29, raised 200 -> 2000 on 2026-10-01 so the
-  # correction review tool (bin/whisper-review, see NOTES-zh-TW.md) has a large
+  # correction review tool (bin/whisper-review, see docs/NOTES-zh-TW.md) has a large
   # enough personal evaluation/training pool instead of a rolling 200-clip window.
   # Both the audio and index.tsv are private — the user's voice and everything
   # dictated — and gitignored; quote single lines from the index, never the file.

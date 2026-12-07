@@ -12,7 +12,7 @@ Unlike make_drafts.py (meant for a batch run on the GPU box against a private
 copy of the recordings), this is meant to run LOCALLY, in place, on this
 workstation's own recordings/ -- there is no copying, no shredding step, and
 no container. It is small and incremental by design: a handful of new clips a
-day, not a bulk backlog. See NOTES-zh-TW.md's "Draft review" section.
+day, not a bulk backlog. See docs/NOTES-zh-TW.md's "Draft review" section.
 
 Also prunes rows whose wav file no longer exists (misc.save_recordings keeps
 a fixed-size pool, so old recordings fall off the back of it over time), and

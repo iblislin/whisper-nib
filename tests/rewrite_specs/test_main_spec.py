@@ -1,12 +1,11 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Characterization tests for src/main.py and run.py (clean-room rewrite, rc.8 stage 1).
+Characterization tests for src/main.py (clean-room rewrite, rc.8 stage 1).
 
 They pin the behaviour described in docs/rewrite-specs/main.md through the public interface of
 `main.WhisperWriterApp` (its methods, one by one), the module-level names other code and tests
-use, the `if __name__ == '__main__'` block, and the module's import-time effects; the last
-group pins the tiny launcher run.py.
+use, the `if __name__ == '__main__'` block, and the module's import-time effects.
 
 Method: `WhisperWriterApp` is a QObject whose constructor builds the whole application, so
 nearly every test builds a host with `WhisperWriterApp.__new__` + `QObject.__init__` (no
@@ -54,7 +53,6 @@ from semantic_qt import tokens  # noqa: E402
 from utils import ConfigManager  # noqa: E402
 
 MAIN_PATH = os.path.join(REPO, 'src', 'main.py')
-RUN_PATH = os.path.join(REPO, 'run.py')
 App = main.WhisperWriterApp
 TITLE = 'WhisperWriter'
 
@@ -2702,54 +2700,6 @@ class NotRespondingReportSpec(Base):
         body = i18n.translate_in('zh_TW', 'main', main.NOT_RESPONDING_MESSAGE)
         self.assertNotEqual(body, main.NOT_RESPONDING_MESSAGE)
         self.assertIn('工作管理員', body)
-
-
-# --------------------------------------------------------------------------------------------
-# run.py
-# --------------------------------------------------------------------------------------------
-
-class LauncherSpec(unittest.TestCase):
-    def launch(self, returncode=0):
-        import dotenv
-        import subprocess
-        order = []
-        out = io.StringIO()
-
-        def fake_dotenv():
-            order.append(('dotenv', out.getvalue()))
-
-        def fake_run(*args, **kwargs):
-            order.append(('run', args, kwargs))
-            return SimpleNamespace(returncode=returncode)
-
-        with open(RUN_PATH, encoding='utf-8') as f:
-            code = compile(f.read(), 'run.py', 'exec')
-        with mock.patch.object(dotenv, 'load_dotenv', fake_dotenv), \
-                mock.patch.object(subprocess, 'run', fake_run), \
-                mock.patch('sys.stdout', out):
-            exec(code, {'__name__': '__main__'})
-        return order, out.getvalue()
-
-    def test_banner_then_environment_file_then_the_app_in_a_child_process(self):
-        order, out = self.launch()
-        self.assertEqual([o[0] for o in order], ['dotenv', 'run'])
-        self.assertIn('WhisperWriter', order[0][1])        # the banner was printed before .env loading
-        self.assertEqual(out.count('\n'), 1)
-
-    def test_the_child_is_this_interpreter_running_src_main_py_relative_to_the_cwd(self):
-        order, _ = self.launch()
-        _, args, kwargs = order[1]
-        self.assertEqual(args, ([sys.executable, os.path.join('src', 'main.py')],))
-        self.assertEqual(kwargs, {})
-
-    def test_the_childs_exit_code_is_not_propagated(self):
-        # [QUIRK] the launcher returns normally whatever the application's exit status.
-        self.launch(returncode=7)
-
-    def test_the_launcher_has_no_main_guard_it_runs_on_import(self):
-        with open(RUN_PATH, encoding='utf-8') as f:
-            tree = ast.parse(f.read())
-        self.assertFalse([n for n in tree.body if isinstance(n, ast.If)])
 
 
 if __name__ == '__main__':

@@ -1,6 +1,6 @@
 [Unit]
 Description=WhisperWriter zh-TW dictation
-Documentation=file:///home/user/git/whisper-writer/NOTES-zh-TW.md
+Documentation=file:///home/user/git/whisper-writer/docs/NOTES-zh-TW.md
 # This session is started by startx, not a display manager, so nothing ever reaches
 # graphical-session.target. The ordering below is therefore documentation rather than
 # a working trigger, and ~/.xinitrc starts this unit explicitly once X is up. Stopping

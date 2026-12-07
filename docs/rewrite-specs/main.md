@@ -1,11 +1,10 @@
-# Behavioural specification: `src/main.py` (and `run.py`)
+# Behavioural specification: `src/main.py`
 
 Status: written 2026-12-06 for the clean-room rewrite (rc.8, GitHub issue #2). This document
 describes what the module must do, in our own words, so that a new implementation can be written
 without reading the current one. The executable form of this document is
 `tests/rewrite_specs/test_main_spec.py`; where the two disagree, the tests win and this text must
-be fixed. The tiny launcher `run.py` is specified in the last section (§21) and covered by the
-same test file.
+be fixed. (§21 records the removal of the old `run.py` launcher.)
 
 Items marked **[QUIRK]** describe current behaviour that looks unintended or fragile. The rewrite
 must reproduce them unless the user decides otherwise; each is pinned by a test, or, where a test
@@ -749,19 +748,13 @@ on first run, `"<title>: <message>"` for every notice, the correction-hotkey fai
 IPC listen failure. Only the notice format and the presence of the named values in those lines
 are pinned; the rest of the wording is free.
 
-## 21. `run.py` — the launcher
+## 21. (removed) the `run.py` launcher
 
-A script with **no main guard**: executing it does three things in order. (1) Print one start
-banner line to stdout (it names WhisperWriter). (2) `dotenv.load_dotenv()` — load a `.env` file
-from the working directory into the environment (matters only when the API backend is used;
-imported as `from dotenv import load_dotenv`, tests patch `dotenv.load_dotenv`). (3)
-`subprocess.run([sys.executable, os.path.join('src', 'main.py')])` — one list argument, no other
-arguments; the path is relative to the working directory.
-**[QUIRK]** the child's return code is ignored and the launcher itself exits normally whatever
-the application's status; extra command-line arguments to `run.py` are not forwarded.
-`bin/whisperwriter` deliberately execs `src/main.py` directly instead, because the extra process
-layer leaves the real application orphaned when the wrapper is signalled; `run.py` is kept for
-users of the upstream-style launch.
+The root-level `run.py` launcher is gone (issue #18). It only printed a banner, loaded `.env`
+and ran `src/main.py` in a child process; nothing in the repository used it: `bin/whisperwriter`,
+the systemd units and the Windows MSI all start `src/main.py` directly, and the extra process layer
+left the real application orphaned when the wrapper was signalled. Its three tests were removed
+together with this section.
 
 ## 22. Not pinned (could not be, or would hang / touch a platform)
 

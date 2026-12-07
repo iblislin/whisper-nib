@@ -16,7 +16,7 @@ recordings/corrections.jsonl. For each clip: play the wav, show the draft, then
 
 Every decision is appended to recordings/corrections.jsonl immediately, so
 quitting mid-review loses nothing. Both files live under the gitignored
-recordings/ directory -- see NOTES-zh-TW.md for what this tool reads/writes and
+recordings/ directory -- see docs/NOTES-zh-TW.md for what this tool reads/writes and
 the privacy rule around the audio.
 
     whisper-review          review drafts, lowest confidence first

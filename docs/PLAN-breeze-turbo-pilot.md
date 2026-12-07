@@ -22,10 +22,10 @@ deliver it as a profile the user can try in the morning.
 
 ## Hard rules
 
-1. **gpu-host is a shared machine** (3 logged-in sessions at 03:25). **GPU 1 is ours.**
+1. **The remote GPU machine is shared** (3 logged-in sessions at 03:25). **GPU 1 is ours.**
    GPU 0 may be borrowed only when `nvidia-smi` shows no process from anyone else on it,
    and must be released if one appears. Never kill a process we did not start.
-2. Everything lives under **`~/gpu-train/` on gpu-host, mode 700**. Nothing in other
+2. Everything lives under **`~/gpu-train/` on the remote GPU machine, mode 700**. Nothing in other
    people's directories; do not touch `~/other-gpu-project` or `~/whisper-server` except to
    *copy* `~/whisper-server/nvlibs/`.
 3. **Host Python is 3.6; do not pip-install on the host.** All work runs in Docker.
@@ -35,9 +35,9 @@ deliver it as a profile the user can try in the morning.
    Run with the same flags as `~/whisper-server/serve.sh`
    (`--gpus all -e CUDA_VISIBLE_DEVICES=… --device-cgroup-rule=…`). Add a
    `.dockerignore` before the first build.
-4. **CUDA 13 does not support V100 (sm_70).** `nvidia-smi` says 13.0 — that is the
+4. **CUDA 13 does not support the remote GPU (Volta, sm_70).** `nvidia-smi` says 13.0 — that is the
    driver ceiling. Use cu118 (TTS image) / cu124 (training image) wheels.
-5. **No bf16 on V100** — fp16 + loss scaling. No FlashAttention-2.
+5. **No bf16 on this GPU (Volta)** — fp16 + loss scaling. No FlashAttention-2.
 6. **Progress is read from files, never stdout** (ssh-piped Python buffers). Every job
    writes a log and a progress counter under `~/gpu-train/logs/`.
 7. HF is unauthenticated here and has returned **429** today — every download needs
@@ -76,7 +76,7 @@ phase that misses its cut-off is reported as unfinished, never glossed.
 
 ## Parent's audit duties (every phase)
 
-Read the artefacts, not the agent's summary: check file counts/sizes on gpu-host, open the
+Read the artefacts, not the agent's summary: check file counts/sizes on the remote GPU machine, open the
 logs, re-run one CER number by hand. A reported number without a log line behind it
 does not go into the report.
 
@@ -202,7 +202,7 @@ Every headline number was re-derived by the parent with an independent implement
    and could not see it**; it surfaced only when the model was run on the user's own
    recording.
 2. **Too little synthetic data: 1.78 h, not the 5–30 h planned.** One TTS stream fills
-   only ~31 % of a V100, and "GPU 0 busy" was false — this host's `nvidia-smi` is a shim
+   only ~31 % of one of these GPUs, and "GPU 0 busy" was false — this host's `nvidia-smi` is a shim
    that ignores `--query-*`. The 4-worker relaunch that would have roughly quadrupled it
    was **refused by the auto-mode classifier** ("Interfere With Workloads") and was not
    retried. With 866 clips oversampled ×9, each was seen ~17 times.
@@ -520,8 +520,8 @@ The user's live model is NOT switched; they decide after reading the results.
 
 ### Round 3.1 — measured on the user's own recordings (2026-10-22, before r3.1 finished)
 
-r3 on the newest 1,000 of the user's recordings (gpu-host CPU int8, standing approval for
-recordings on gpu-host; counts only):
+r3 on the newest 1,000 of the user's recordings (CPU int8 on the remote GPU machine, standing approval for
+recordings there; counts only):
 
 | r3 decode | hotwords | U+FFFD lines / chars | doubled-punct lines | ！ |
 |---|---|---|---|---|
@@ -550,7 +550,7 @@ about +1.5 pt on formosaspeech and +0.3 pt on CV. Note: these numbers are withou
 hotwords prompt, which is what triggers the defects in daily use — the user-recording pass
 with hotwords is the deciding measurement.
 
-**On the user's 1,000 newest recordings with the live hotwords** (gpu-host CPU int8, counts only):
+**On the user's 1,000 newest recordings with the live hotwords** (CPU int8 on the remote GPU machine, counts only):
 
 | model, decode | U+FFFD lines | doubled-punct lines | ！ |
 |---|---|---|---|
@@ -606,9 +606,9 @@ much shorter hotwords list (only terms actually mis-heard) for long dictations.
 
 ### Night of 2026-10-22 — conclusion
 
-**On the user's 1,000 newest recordings with the live hotwords** (gpu-host CPU int8, counts
+**On the user's 1,000 newest recordings with the live hotwords** (CPU int8 on the remote GPU machine, counts
 only; kept in `gpu-host:~/gpu-train/eval/results/user-recordings-counts/`; the recordings
-themselves were shredded from gpu-host on 2026-10-23 ~03:00):
+themselves were shredded from the remote GPU machine on 2026-10-23 ~03:00):
 
 | model, timestamps | U+FFFD lines | doubled-punct lines | ！ |
 |---|---|---|---|
@@ -642,7 +642,7 @@ Evaluated like r3.1, plus on the user's 1,000 recordings with the live hotwords.
 - Workstation: pilot model at `~/.local/share/whisper-models/breeze-turbo-pilot/`
   (sha256 `2da490a1…`), profile `profiles/breeze-turbo.yaml` — **installed, not active**.
   The service is still on `breeze`, as it was before the user went to sleep.
-- gpu-host (`~/gpu-train/`, mode 700, **58 GB** measured, plus images `breeze-tts:cu118`
+- The remote GPU machine (`~/gpu-train/`, mode 700, **58 GB** measured, plus images `breeze-tts:cu118`
   13.2 GB and `breeze-train:cu124` 10.5 GB): datasets, 69,196 sentences, the synthetic audio, eval results,
   the adapter checkpoints. GPU 0 was never used. All `bt-train-*` containers have
   exited; only `bt-tts-gpu1` still runs.

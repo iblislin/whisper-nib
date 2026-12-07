@@ -9,7 +9,7 @@ actually submitted to Claude Code, when one can be matched from the journal +
 ~/.claude/history.jsonl), and lets the user pick the right text with one click or
 keyboard shortcut. Decisions are appended to recordings/corrections.jsonl exactly
 like the CLI tool does, with one extra field ("source") recording which button
-was used. See NOTES-zh-TW.md's "Draft review" section and bin/whisper-review for
+was used. See docs/NOTES-zh-TW.md's "Draft review" section and bin/whisper-review for
 the file formats this keeps.
 
 tools/refresh_drafts.py (run daily by whisper-drafts.timer) rewrites drafts.jsonl

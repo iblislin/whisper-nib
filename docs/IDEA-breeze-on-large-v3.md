@@ -21,7 +21,7 @@
 
 Breeze 慢的原因不在 v2 和 v3 的差異，而在 decoder 深度：Breeze 是 32 層，turbo 只有 4 層。兩者都用 faster-whisper CT2 fp16 跑同一段 15 秒錄音，Breeze 0.52 秒，turbo 0.28 秒。
 
-所以最有價值的產出是 **「Breeze-turbo」**：以 `large-v3-turbo` 為基底，套用 Breeze 的 TTS 合成資料配方。這樣同時拿到 v3 的資料底子、Breeze 的台灣華語特化，以及 turbo 的速度與大小。這也讓硬體需求變輕：turbo 只有 8.1 億參數，LoRA 單張 V100 就夠。
+所以最有價值的產出是 **「Breeze-turbo」**：以 `large-v3-turbo` 為基底，套用 Breeze 的 TTS 合成資料配方。這樣同時拿到 v3 的資料底子、Breeze 的台灣華語特化，以及 turbo 的速度與大小。這也讓硬體需求變輕：turbo 只有 8.1 億參數，LoRA 單張遠端 GPU 就夠。
 
 社群已經有直接在 turbo 上做的 zh-TW 微調（例如 `JacobLinCool/whisper-large-v3-turbo-common_voice_16_1-zh-TW-*`），但下載量只有個位數到十幾，只用 CommonVoice 訓練，跟 NOTES 裡已否決的 `shooding` / `asadfgglie` 屬於同一類，不能當作現成的替代品。
 
@@ -33,7 +33,7 @@ turbo 的模型卡原文：「large-v3-turbo 是**先把 large-v3 剪枝**（dec
 |---|---|---|
 | 步驟 | 一次微調 | 微調 15.5 億參數 → 砍掉 28 層 → 再訓練一次把能力補回來 |
 | 砍層後的復原 | OpenAI 已經用它的大量資料做完了 | 得自己做，而手上只有約 1 萬小時的合成資料 |
-| 硬體（V100） | LoRA 單張就夠 | 第一步就很吃力（全參數要 CPU offload） |
+| 硬體（遠端 GPU） | LoRA 單張就夠 | 第一步就很吃力（全參數要 CPU offload） |
 | 台灣華語能學進多少 | 受限於 4 層 decoder 的容量 | 32 層的大模型先學透，理論上限較高 |
 | 主要風險 | decoder 容量不夠，學不好台灣用語 | 用小資料修復被砍的 decoder，通用能力（英文、其他語言）可能大幅退步 |
 
@@ -66,7 +66,7 @@ turbo 的模型卡原文：「large-v3-turbo 是**先把 large-v3 剪枝**（dec
 
 ## 硬體
 
-`gpu-host` 這臺是 **2 張 Tesla V100-PCIE-16GB**，兩張之間沒有 NVLink。
+遠端 GPU 機器是 **2 張 16 GB 的 Volta 世代 GPU（PCIe）**，兩張之間沒有 NVLink。
 
 以下是估算，**沒有實測過**。估法是混合精度 AdamW，每個參數約 16 bytes，再加上 activation：
 
@@ -76,7 +76,7 @@ turbo 的模型卡原文：「large-v3-turbo 是**先把 large-v3 剪枝**（dec
 | 全參數微調 turbo（8.1 億參數） | 放不下 | 用 DeepSpeed ZeRO-2 分散後勉強可行 |
 | 全參數微調 large-v3（15.5 億參數） | 放不下 | 要把 optimizer 狀態卸載到 CPU，會很慢 |
 
-V100 的限制：**不支援 bf16**，只能用 fp16 加 loss scaling；**不支援 FlashAttention-2**。
+這張 GPU（Volta）的限制：**不支援 bf16**，只能用 fp16 加 loss scaling；**不支援 FlashAttention-2**。
 
 ## 真正的成本
 
@@ -87,7 +87,7 @@ V100 的限制：**不支援 bf16**，只能用 fp16 加 loss scaling；**不支
 
 ## 若要重提，下一步
 
-1. 在 V100 上量 BreezyVoice 的 VRAM 用量與即時率（real-time factor）。
+1. 在遠端 GPU 上量 BreezyVoice 的 VRAM 用量與即時率（real-time factor）。
 2. 由此推算合成 1 萬小時需要幾天。
 3. 先小規模試訓：合成約 100 小時的資料，做一次 LoRA 微調。
 4. 用 `recordings/` 裡的真實口述，跟 turbo 和 Breeze 做 A/B 比較。

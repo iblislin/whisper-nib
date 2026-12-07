@@ -6,7 +6,7 @@
 Reads recordings/corrections.jsonl (the LAST row with an action per wav, the same rule
 as src/ui/correction_popup.py), keeps rows whose action is ``accept`` or ``edit``, takes
 the reference from ``corrected`` (never ``draft``: the draft is the old model's output),
-normalises it exactly like rounds 3.1/3.2 did on gpu-host, and writes one JSONL row per clip:
+normalises it exactly like rounds 3.1/3.2 did on the remote GPU machine, and writes one JSONL row per clip:
 
     {"audio": "<wav name>", "duration": <seconds from the wav header>, "text": "<label>"}
 
@@ -17,7 +17,7 @@ was sent to the model, '' when none), so a trainer can rebuild the prompt the mo
 Other clips keep exactly the three keys above; a missing or broken sidecar changes nothing.
 Labels stay per segment: each text matches only its own audio.
 
-The key names match the gpu-host manifests (``audio``/``text``/``duration``), so
+The key names match the remote machine's manifests (``audio``/``text``/``duration``), so
 ``train/build_train_mix_r4.py --user-manifest`` can read the file unchanged with the
 directory holding the wavs as ``--user-audio-root``.
 
@@ -34,7 +34,7 @@ so it goes to ~/.local/share/whisper-r4/ (directory 700, file 600), never into a
 
 Eval set: strict=True raises while the eval set is missing or empty. That is an error
 unless --dry-run is given, in which case a loud warning is printed and the manifest goes
-to <out-dir>/dry/, a path the gpu-host launch script refuses to train from.
+to <out-dir>/dry/, a path the remote launch script refuses to train from.
 
 Label normalisation is ported verbatim from gpu-host:~/gpu-train/train/clean_labels.py
 (sha256 e918460e...) and label_norm_r31.py (sha256 84ecbde6...), applied in the same
@@ -58,7 +58,7 @@ MANIFEST_NAME = 'user_set.jsonl'
 KEEP_ACTIONS = ('accept', 'edit')
 MAX_SECONDS = 30.0
 
-# --- ported from gpu-host train/clean_labels.py -------------------------------------------
+# --- ported from the remote machine's train/clean_labels.py -------------------------------------------
 _CJK_CHAR = '㐀-䶿一-鿿豈-﫿々〆〡-〩'
 _CJK_PUNCT = '　-〿＀-￯‘’“”…—\xb7'
 _CJK_ADJACENT = _CJK_CHAR + _CJK_PUNCT
@@ -72,7 +72,7 @@ def clean_cjk_spacing(text):
     return _CJK_SPACE_CJK_RE.sub('', text)
 
 
-# --- ported from gpu-host train/label_norm_r31.py -----------------------------------------
+# --- ported from the remote machine's train/label_norm_r31.py -----------------------------------------
 FFFD = '�'
 MARKS = '，。：；！？、,:;!?'
 MARK_RUN_RE = re.compile('[' + re.escape(MARKS) + ']{2,}')
@@ -269,7 +269,7 @@ def build(rec_dir, out_dir, dry_run=False, max_seconds=MAX_SECONDS, err=None):
         print('!! WARNING --dry-run: the eval set could not be read strictly', file=err)
         print(f'!!   ({problem})', file=err)
         print('!! so NO clip was excluded as an eval clip. This manifest is NOT trainable:', file=err)
-        print('!! it goes under dry/, and gpu-host launch_r4.sh refuses any manifest there.', file=err)
+        print('!! it goes under dry/, and the remote launch_r4.sh refuses any manifest there.', file=err)
         print(bar, file=err)
     rows, n_lines, n_malformed = last_rows_by_wav(os.path.join(rec_dir, 'corrections.jsonl'))
     entries, counts = select(rows, rec_dir, eval_set, max_seconds, read_sessions(rec_dir))

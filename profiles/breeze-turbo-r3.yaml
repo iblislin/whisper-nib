@@ -2,7 +2,7 @@
 #
 # LoRA on large-v3-turbo, DDP, 1,793 steps, on MULTI-speaker data: 14.1 h synthetic from
 # 156 Common Voice speaker prompts + Common Voice zh-TW train (175 speakers) + a 3,000-clip
-# NTUML2021 minority. Full numbers: PLAN-breeze-turbo-pilot.md, "Round 3 results".
+# NTUML2021 minority. Full numbers: docs/PLAN-breeze-turbo-pilot.md, "Round 3 results".
 #
 # Measured: best of all five models on Common Voice zh-TW test (6.50 % CER prompted vs
 # Breeze-ASR-25 7.87 %, turbo 9.29 %; speaker-disjoint, 1/300 sentences shared with train)
@@ -12,7 +12,7 @@
 # with it. On the user's own Avro recording, prompt + hotwords looped and dropped the
 # word; no prompt + hotwords was correct. Hypothesis, untested: the base prompt's ASCII
 # punctuation clashes with the full-width style it learned from Common Voice.
-# model.bin sha256 f9dc564c… (checked after the copy from gpu-host).
+# model.bin sha256 f9dc564c… (checked after the copy from the remote GPU machine).
 #
 # initial_prompt is OFF, measured: without it r3 is better on both benchmarks
 # (formosaspeech 25.67 % vs 27.54 % CER, doubled punctuation 53 vs 97 /300; CV zh-TW
