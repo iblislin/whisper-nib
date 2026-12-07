@@ -46,6 +46,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 import app_paths  # noqa: E402
 import config_models  # noqa: E402
+import daily_stats  # noqa: E402
 import debug_trace  # noqa: E402
 import tls  # noqa: E402
 import i18n  # noqa: E402
@@ -310,6 +311,8 @@ class WhisperWriterApp(QObject):
         self._gui_job_connected = False
 
         self.resource_sampler = ResourceSampler(parent=self)
+        # The per-day dictation counters (#16). A guest (--replay) is not the user dictating.
+        self.daily_stats = None if self.guest else daily_stats.default()
         self.input_simulator = InputSimulator()
         self.typist = OrderedWorker('typing')
 
@@ -847,6 +850,20 @@ class WhisperWriterApp(QObject):
         if _thread_running(self.result_thread):
             self.result_thread.stop()
 
+    def record_daily_stats(self, text):
+        """Count the finished dictation for the heatmap (#16): counts only, on the stats worker
+        so the GUI thread only queues the text. Empty text (the result after an error) is not
+        a dictation."""
+        stats = getattr(self, 'daily_stats', None)
+        if stats is None or not text:
+            return
+        options = _model_options() or {}
+        local = options.get('local') or {}
+        model_path = None if local.get('backend') == 'whispercpp' else local.get('model_path')
+        stats.record_async(text, daily_stats.tokenizer_source(
+            os.path.dirname(model_path) if model_path else None,
+            None if local.get('backend') == 'whispercpp' else local.get('model')))
+
     def on_transcription_complete(self, result):
         since = getattr(self, '_transcribing_since', None)
         self._transcribing_since = None
@@ -858,6 +875,7 @@ class WhisperWriterApp(QObject):
         # Typing runs on a worker, in arrival order; an empty string is submitted as well
         # (the thread emits one after an error) and the chime below still plays.
         self.typist.submit(self.input_simulator.typewrite, result)
+        self.record_daily_stats(result)
         self.correction_popup.refresh()
         if ConfigManager.get_config_value('misc', 'noise_on_completion'):
             self.chime.play()

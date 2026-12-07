@@ -129,6 +129,10 @@ def build_app(testcase, window=None):
     mocks = [p.start() for p in patches]
     for p in patches:
         testcase.addCleanup(p.stop)
+    # never the real per-day counters of the user (#16): the host gets a mock to count into
+    daily = mock.patch.object(main.daily_stats, 'default')
+    daily.start()
+    testcase.addCleanup(daily.stop)
     host.key_listener_cls = mocks[1]
     host.exit_app_mock, host.notify_mock = mocks[-2], mocks[-1]
     host.initialize_components()
