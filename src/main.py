@@ -174,6 +174,22 @@ def _tray_status_if_any(host, status):
         host.update_tray_status(status)
 
 
+def _close_engine(model):
+    """Call the engine's close() if it has one (None and engines without it are fine)."""
+    close = getattr(model, 'close', None)
+    if callable(close):
+        close()
+
+
+def _run_logged(what, function):
+    """Call function(); an exception is logged with `what`, never raised, so the caller's
+    next steps still run."""
+    try:
+        function()
+    except Exception as error:  # noqa: BLE001 -- logged; start-up must go on
+        print(f'Startup: {what} failed: {error!r}')
+
+
 def _thread_running(thread):
     return bool(thread) and thread.isRunning()
 
@@ -344,10 +360,22 @@ class WhisperWriterApp(QObject):
         self.last_transcription_s = None
         self._transcribing_since = None
         self._gui_job_connected = False
-        # True from load_engine() until _engine_loaded(): the first engine of this run is being
-        # built on a worker thread (#50).
-        self._engine_loading = False
+        # Connected here, on the GUI thread and before the listener exists: _on_gui() is called
+        # from the listener's thread and must never make the connection itself (two threads
+        # racing the check would connect twice and run every job twice).
+        self._connect_gui_jobs()
+        # True until _engine_loaded(): this run's first engine does not exist yet (#50). Set
+        # before the listener exists, which delivers chords from its constructor on: a chord
+        # pressed before load_engine() must get the loading notice too, not a recording that
+        # builds an engine of its own.
+        self._engine_loading = True
         self._engine_ready_callbacks = []
+        # The error of the last failed engine build (first load or rebuild), None once one
+        # succeeds: while set, an activation shows it instead of recording with no engine.
+        self._engine_error = None
+        # Hand-over of the first engine between its worker and cleanup() (see load_engine).
+        self._engine_lock = threading.Lock()
+        self._arriving_engine = None
 
         self.resource_sampler = ResourceSampler(parent=self)
         self.input_simulator = InputSimulator()
@@ -385,7 +413,7 @@ class WhisperWriterApp(QObject):
         self.setup_updater()
         self.setup_model_download()
         self.create_tray_icon()
-        _tray_status_if_any(self,'loading')
+        _tray_status_if_any(self, 'loading')
         log_startup_phase('tray shown')
 
         if sys.platform == 'win32':
@@ -403,36 +431,69 @@ class WhisperWriterApp(QObject):
         """Start building this run's first engine on a worker thread; _engine_loaded() takes
         over on the GUI thread when it is done. The GUI thread never waits for it."""
         self._engine_loading = True
-        self._run_off_gui(lambda: self._build_engine(None), self._engine_loaded)
+        self._first_load_key = load_times.model_key(_model_options())
+        self._first_load_started = _clock_of(self)()
+        store = getattr(self, 'load_times', None)
+        self._show_reloading(True, store.get(self._first_load_key) if store is not None else None)
+        self._run_off_gui(self._load_first_engine, self._engine_loaded)
+
+    def _load_first_engine(self):
+        """Worker thread: build the engine, then hand it over under the lock. When Exit or
+        Restart came first, close it here: QApplication.quit() has ended the event loop, so
+        _engine_loaded() would never run and the engine's whisper-server would be orphaned."""
+        model = self._build_engine(None)
+        lock = getattr(self, '_engine_lock', None) or threading.Lock()
+        with lock:
+            if not getattr(self, '_shutting_down', False):
+                self._arriving_engine = model
+                return model
+        _close_engine(model)
+        return None
 
     def _engine_loaded(self, model, error):
         """GUI thread: the first engine is built (or failed). Adopt it, tell the tray, start
         what waited for it, then honour a rebuild that was asked for meanwhile."""
-        self._engine_loading = False
-        if getattr(self, '_shutting_down', False):
-            # Exit was chosen while the engine loaded: release it rather than adopt it.
-            close = getattr(model, 'close', None)
-            if callable(close):
-                close()
-            return
+        lock = getattr(self, '_engine_lock', None) or threading.Lock()
+        with lock:
+            self._engine_loading = False
+            self._arriving_engine = None
+            if getattr(self, '_shutting_down', False):
+                # Exit was chosen while the engine loaded: cleanup() or the worker has closed
+                # the engine, which is never adopted.
+                return
+            if error is None:
+                self.local_model = model
+        self._show_reloading(False)
         if error is not None:
-            # Like a failed rebuild (§11.6): no engine until the next rebuild, and a notice.
+            # Like a failed rebuild (§11.6): no engine until the next rebuild, and a notice;
+            # activations show the failure instead of recording (on_activation).
+            self._engine_error = error
             log_startup_phase('engine failed')
-            _tray_status_if_any(self,'error')
+            _tray_status_if_any(self, 'error')
             self.notify(TRAY_HINT_TITLE, tr(ENGINE_FAILED).format(error=error))
         else:
-            self.local_model = model
+            self._engine_error = None
+            self._record_first_load(model)
             self.attach_backend_notices()
-            _tray_status_if_any(self,'idle')
+            _tray_status_if_any(self, 'idle')
             log_startup_phase('engine ready', _engine_load_detail(model))
         controller = getattr(self, 'update_controller', None)
         if controller is not None:
             # The first update check wants the tray and the engine in place.
-            controller.start()
+            _run_logged('the update controller', controller.start)
         callbacks, self._engine_ready_callbacks = getattr(self, '_engine_ready_callbacks', []), []
         for callback in callbacks:
-            callback()
+            _run_logged('a callback waiting for the engine', callback)
         self.reload_backend_if_pending()
+
+    def _record_first_load(self, model):
+        """Store how long the first load took, as a rebuild does (§11.6), so the overlay of
+        the next load can say how long this model takes."""
+        store = getattr(self, 'load_times', None)
+        started = getattr(self, '_first_load_started', None)
+        if model is None or store is None or started is None:
+            return
+        store.record(getattr(self, '_first_load_key', None), _clock_of(self)() - started)
 
     def when_engine_ready(self, callback):
         """Call `callback()` on the GUI thread once the first engine is in place (or failed):
@@ -523,14 +584,17 @@ class WhisperWriterApp(QObject):
         if error is None and model is not None and started is not None and store is not None:
             store.record(getattr(self, '_reload_key', None), _clock_of(self)() - started)
         if error is not None:
-            # No retry: the program is left without an engine until the next rebuild.
-            _tray_status_if_any(self,'error')
+            # No retry: the program is left without an engine until the next rebuild, and an
+            # activation shows this failure instead of recording (#50).
+            self._engine_error = error
+            _tray_status_if_any(self, 'error')
             self.notify(TRAY_HINT_TITLE, tr(ENGINE_FAILED).format(error=error))
         else:
+            self._engine_error = None
             self.local_model = model
             self.attach_backend_notices()
             # Clears the error state a failed first load or rebuild left on the tray (#50).
-            _tray_status_if_any(self,'idle')
+            _tray_status_if_any(self, 'idle')
             self.notify(TRAY_HINT_TITLE, tr(ENGINE_RELOADED))
         self.reload_backend_if_pending()
 
@@ -561,9 +625,13 @@ class WhisperWriterApp(QObject):
 
     def _on_gui(self, job):
         """Run `job()` on the GUI thread: queued when called from another thread (the key
-        listener's), at once when called on the GUI thread itself."""
-        self._connect_gui_jobs()
-        self.guiJob.emit(job)
+        listener's, through the guiJob connection initialize_components() made on the GUI
+        thread), at once when called on the GUI thread itself. It never connects: a check and
+        connect from two threads at once could connect twice and run every job twice."""
+        if threading.current_thread() is threading.main_thread():
+            job()
+        else:
+            self.guiJob.emit(job)
 
     @Slot(object)
     def _run_gui_job(self, job):
@@ -605,7 +673,9 @@ class WhisperWriterApp(QObject):
             'device': device,
             'last_transcription_s': getattr(self, 'last_transcription_s', None),
             'last_audio_s': getattr(self, 'last_audio_s', None),
-            'reloading': bool(getattr(self, '_backend_reloading', False)),
+            # The first load counts as reloading too, so the status page shows it (#50).
+            'reloading': bool(getattr(self, '_backend_reloading', False)
+                              or getattr(self, '_engine_loading', False)),
         }
 
     def runtime_facts(self):
@@ -857,8 +927,15 @@ class WhisperWriterApp(QObject):
     # ----------------------------------------------------------------------------------
     def cleanup(self):
         """Release what holds a socket, a hook, a device or a child process (not the recording)."""
-        # An engine still loading is released by _engine_loaded() when it arrives.
-        self._shutting_down = True
+        # The first engine may still be loading. Under the hand-over lock: an engine its worker
+        # has already handed over but the GUI thread has not adopted is closed here (the event
+        # loop ends with quit(), so _engine_loaded may never run); one that arrives later is
+        # closed by the worker itself (_load_first_engine).
+        lock = getattr(self, '_engine_lock', None) or threading.Lock()
+        with lock:
+            self._shutting_down = True
+            arriving, self._arriving_engine = getattr(self, '_arriving_engine', None), None
+        _close_engine(arriving)
         ipc = getattr(self, 'ipc_server', None)
         if ipc:
             ipc.close()
@@ -916,6 +993,13 @@ class WhisperWriterApp(QObject):
             return
         if getattr(self, '_backend_reloading', False):
             self.notify(TRAY_HINT_TITLE, tr(ENGINE_RELOADING))
+            return
+        failure = getattr(self, '_engine_error', None)
+        if failure is not None:
+            # The last engine build failed (first load or rebuild): recording with no engine
+            # would make the recorder build engines of its own, so say why instead (#50).
+            message = tr(ENGINE_FAILED).format(error=failure)
+            self._on_gui(lambda: self.notify(TRAY_HINT_TITLE, message))
             return
         if self.local_model is None and models.model_missing(_model_options()):
             self.notify(TRAY_HINT_TITLE, models.no_model_notice())

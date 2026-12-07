@@ -546,7 +546,8 @@ class InitializeSpec(Base):
                 result_thread=host.__dict__.get('result_thread', 'ABSENT'),
                 last=host.__dict__.get('_last_activation', 'ABSENT'),
                 local_model=host.__dict__.get('local_model', 'ABSENT'),
-                loading=host.__dict__.get('_engine_loading', 'ABSENT'))
+                loading=host.__dict__.get('_engine_loading', 'ABSENT'),
+                connected=host.__dict__.get('_gui_job_connected', 'ABSENT'))
             calls.append('KeyListener')
             return self.listener
 
@@ -606,8 +607,9 @@ class InitializeSpec(Base):
         self.assertIs(host._backend_reloading, False)
         self.assertIsNone(host.last_transcription_s)
         self.assertIsNone(host._transcribing_since)
-        # #50: the engine load is the first job handed to the worker machinery.
+        # #50: connected on the GUI thread before the listener exists (_on_gui never connects).
         self.assertIs(host._gui_job_connected, True)
+        self.assertIsNone(host._engine_error)
         self.assertIs(host._engine_loading, False)     # the engine has arrived
         self.assertIsNone(host.result_thread)
         self.assertEqual(host._last_activation, float('-inf'))
@@ -626,9 +628,41 @@ class InitializeSpec(Base):
     def test_activation_state_exists_before_the_listener_does(self):
         self.init()
         # #50: a chord can arrive as soon as the listener exists (an explicit backend is started
-        # by KeyListener's constructor), so on_activation's whole state is there first.
+        # by KeyListener's constructor), so on_activation's whole state is there first -- and it
+        # already says "loading" (code review round 2: a chord before load_engine() saw
+        # not-loading + no engine and recorded, building a second engine on the recorder thread).
         self.assertEqual(self.seen_at_listener_birth, {'result_thread': None, 'last': float('-inf'),
-                                                       'local_model': None, 'loading': False})
+                                                       'local_model': None, 'loading': True,
+                                                       'connected': True})
+
+    def test_a_chord_pressed_before_load_engine_gets_the_notice_and_builds_no_engine(self):
+        host = self.host_obj
+        start = mock.Mock(name='start_result_thread')
+        host.start_result_thread = start
+        # the earliest moment main.py itself acts on the listener, well before load_engine()
+        self.listener.start.side_effect = lambda: (self.calls.append('listener.start'),
+                                                   host.on_activation())
+        self.init()
+        start.assert_not_called()
+        self.create_model.assert_called_once_with()
+        self.assertIn('WhisperWriter: The model is loading; please wait.', self.out.getvalue())
+
+    def test_an_early_chord_on_the_listener_thread_leaves_exactly_one_gui_job_connection(self):
+        from PySide6.QtCore import SIGNAL
+        host = self.host_obj
+        host.start_result_thread = mock.Mock(name='start_result_thread')
+
+        def press_on_another_thread():
+            self.calls.append('listener.start')
+            worker = threading.Thread(target=host.on_activation)
+            worker.start()
+            worker.join(5)
+        self.listener.start.side_effect = press_on_another_thread
+        self.init()
+        self.assertEqual(host.receivers(SIGNAL('guiJob(PyObject)')), 1)
+        self.assertTrue(pump(lambda: 'The model is loading' in self.out.getvalue()))
+        self.assertEqual(self.out.getvalue().count('The model is loading; please wait.'), 1)
+        host.start_result_thread.assert_not_called()
 
     def test_listener_callbacks(self):
         host = self.init()
@@ -812,11 +846,13 @@ class EngineLoadSpec(Base):
         controller.start.assert_called_once_with()      # the updater does not need an engine
         self.pending.assert_called_once_with()
 
-    def test_an_engine_that_arrives_after_exit_was_chosen_is_closed_not_adopted(self):
+    def test_after_exit_the_gui_thread_neither_adopts_nor_closes_the_engine(self):
+        # cleanup() or the worker has closed it (the tests below); closing here too would
+        # close it twice.
         engine = mock.Mock(name='engine')
         host = self.make(_shutting_down=True)
         host._engine_loaded(engine, None)
-        engine.close.assert_called_once_with()
+        engine.close.assert_not_called()
         self.assertIsNone(host.local_model)
         self.tray_status.assert_not_called()
         self.pending.assert_not_called()
@@ -826,6 +862,105 @@ class EngineLoadSpec(Base):
         with mock.patch.object(main.single_instance, 'release'):
             host.cleanup()
         self.assertIs(host._shutting_down, True)
+
+    def exit_during_load(self, handed_over_before_exit):
+        """Load with a slow fake create_local_model, choose Exit while it runs, and never run
+        the event loop again (QApplication.quit() ended it): the late engine must still be
+        closed. Returns the engine."""
+        engine = mock.Mock(name='late engine')
+        building, finish = threading.Event(), threading.Event()
+
+        def slow_create():
+            building.set()
+            finish.wait(5)
+            return engine
+        host = self.make(_engine_loading=False, key_listener=None, input_simulator=None,
+                         _engine_lock=threading.Lock(), _arriving_engine=None)
+        self.set('model_options.use_api', False)
+        with mock.patch.object(main, 'create_local_model', slow_create), \
+                mock.patch.object(main, '_warm_opencc_in_background', lambda: None), \
+                mock.patch.object(main.single_instance, 'release'):
+            host.load_engine()
+            self.assertTrue(building.wait(5))
+            if handed_over_before_exit:
+                finish.set()
+                self.assertTrue(self.wait_for(lambda: host._arriving_engine is engine))
+            host.cleanup()                      # Exit, while the GUI thread never adopted it
+            finish.set()
+            self.assertTrue(self.wait_for(lambda: engine.close.called))
+        self.assertIsNone(host.local_model)
+        return engine
+
+    @staticmethod
+    def wait_for(condition, timeout_s=5):
+        deadline = time.monotonic() + timeout_s
+        while not condition() and time.monotonic() < deadline:
+            threading.Event().wait(0.01)
+        return condition()
+
+    def test_exit_during_the_load_closes_the_late_engine_on_its_worker(self):
+        engine = self.exit_during_load(handed_over_before_exit=False)
+        engine.close.assert_called_once_with()
+
+    def test_exit_after_the_hand_over_but_before_adoption_closes_it_in_cleanup(self):
+        engine = self.exit_during_load(handed_over_before_exit=True)
+        engine.close.assert_called_once_with()
+
+    def test_a_failing_controller_or_callback_does_not_stop_the_rest(self):
+        controller = mock.Mock(name='controller')
+        controller.start.side_effect = RuntimeError('updater broke')
+        host = self.make(update_controller=controller)
+        ran = []
+
+        def bad():
+            raise ValueError('callback broke')
+        host._engine_ready_callbacks.extend([bad, lambda: ran.append('second')])
+        host._engine_loaded('ENGINE', None)
+        self.assertEqual(ran, ['second'])
+        self.pending.assert_called_once_with()
+        out = self.out.getvalue()
+        self.assertIn("Startup: the update controller failed: RuntimeError('updater broke')", out)
+        self.assertIn("Startup: a callback waiting for the engine failed: "
+                      "ValueError('callback broke')", out)
+
+    def test_the_first_load_shows_the_overlay_and_records_its_duration(self):
+        window = mock.Mock(name='window')
+        store = mock.Mock(name='store')
+        store.get.return_value = 7.5
+        host = self.make(_engine_loading=False, settings_window=window, load_times=store)
+        self.stub(host, '_run_off_gui')
+        self.now = 50.0
+        host.load_engine()
+        key = main.load_times.model_key(self.cm.config['model_options'])
+        store.get.assert_called_once_with(key)
+        window.set_reloading.assert_called_once_with(True, 7.5)
+        self.assertIs(host.status_facts()['reloading'], True)
+        self.now = 53.25
+        host._engine_loaded('ENGINE', None)
+        window.set_reloading.assert_called_with(False, None)
+        store.record.assert_called_once_with(key, 3.25)
+        self.assertIs(host.status_facts()['reloading'], False)
+
+    def test_a_failed_or_empty_first_load_records_no_duration(self):
+        store = mock.Mock(name='store')
+        for model, error in ((None, RuntimeError('x')), (None, None)):
+            host = self.make(_engine_loading=False, load_times=store)
+            self.stub(host, '_run_off_gui')
+            host.load_engine()
+            host._engine_loaded(model, error)
+        store.record.assert_not_called()
+
+    def test_a_failed_load_is_remembered_and_a_good_rebuild_forgets_it(self):
+        host = self.make()
+        error = RuntimeError('no GPU')
+        host._engine_loaded(None, error)
+        self.assertIs(host._engine_error, error)
+        host._backend_reloading = True
+        host._engine_rebuilt('NEW', None)
+        self.assertIsNone(host._engine_error)
+        host._backend_reloading = True
+        host._engine_rebuilt(None, RuntimeError('again'))
+        self.assertEqual(str(host._engine_error), 'again')
 
     def test_when_engine_ready_waits_for_the_engine_or_runs_at_once(self):
         host = self.make()
@@ -2417,6 +2552,7 @@ class ActivationSpec(Base):
 
     def test_the_loading_notice_goes_through_the_gui_thread_when_pressed_on_the_listener_thread(self):
         host = self.make(model=None, _engine_loading=True, rec_indicator=None)
+        host._connect_gui_jobs()        # initialize_components does this on the GUI thread
         seen = []
         self.notify.side_effect = lambda *a: seen.append(threading.current_thread())
         worker = threading.Thread(target=host.on_activation)
@@ -2438,6 +2574,28 @@ class ActivationSpec(Base):
         host.on_activation()
         thread.stop_recording.assert_not_called()
         self.notify.assert_called_once_with(TITLE, 'The model is loading; please wait.')
+
+    def test_after_a_failed_engine_build_the_failure_is_shown_instead_of_recording(self):
+        # Ruling (code review round 2): recording with no engine after a failed load made the
+        # recorder build engines of its own; the press now repeats why there is none.
+        host = self.make(model=None, _engine_error=RuntimeError('no GPU'))
+        with mock.patch.object(main.models, 'model_missing', return_value=False):
+            host.on_activation()
+        self.start.assert_not_called()
+        host.input_simulator.remember_target_window.assert_not_called()
+        self.notify.assert_called_once_with(
+            TITLE, 'The transcription engine could not be loaded: no GPU')
+
+    def test_the_failure_notice_from_the_listener_thread_is_shown_on_the_gui_thread(self):
+        host = self.make(model=None, _engine_error=RuntimeError('no GPU'))
+        host._connect_gui_jobs()
+        seen = []
+        self.notify.side_effect = lambda *a: seen.append(threading.current_thread())
+        worker = threading.Thread(target=host.on_activation)
+        worker.start()
+        worker.join(5)
+        self.assertTrue(pump(lambda: seen))
+        self.assertEqual(seen, [threading.main_thread()])
 
     def test_during_an_engine_rebuild_a_notice_replaces_the_recording(self):
         host = self.make(_backend_reloading=True)
