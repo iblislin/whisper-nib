@@ -167,6 +167,13 @@ def _engine_load_detail(model):
     return ''
 
 
+def _tray_status_if_any(host, status):
+    """host.update_tray_status(status) when the host has a tray. A module function rather than
+    a method, so the stub hosts that borrow _engine_rebuilt need nothing new."""
+    if getattr(host, 'tray', None) is not None:
+        host.update_tray_status(status)
+
+
 def _thread_running(thread):
     return bool(thread) and thread.isRunning()
 
@@ -378,7 +385,7 @@ class WhisperWriterApp(QObject):
         self.setup_updater()
         self.setup_model_download()
         self.create_tray_icon()
-        self._tray_status_if_any('loading')
+        _tray_status_if_any(self,'loading')
         log_startup_phase('tray shown')
 
         if sys.platform == 'win32':
@@ -411,12 +418,12 @@ class WhisperWriterApp(QObject):
         if error is not None:
             # Like a failed rebuild (§11.6): no engine until the next rebuild, and a notice.
             log_startup_phase('engine failed')
-            self._tray_status_if_any('error')
+            _tray_status_if_any(self,'error')
             self.notify(TRAY_HINT_TITLE, tr(ENGINE_FAILED).format(error=error))
         else:
             self.local_model = model
             self.attach_backend_notices()
-            self._tray_status_if_any('idle')
+            _tray_status_if_any(self,'idle')
             log_startup_phase('engine ready', _engine_load_detail(model))
         controller = getattr(self, 'update_controller', None)
         if controller is not None:
@@ -517,13 +524,13 @@ class WhisperWriterApp(QObject):
             store.record(getattr(self, '_reload_key', None), _clock_of(self)() - started)
         if error is not None:
             # No retry: the program is left without an engine until the next rebuild.
-            self._tray_status_if_any('error')
+            _tray_status_if_any(self,'error')
             self.notify(TRAY_HINT_TITLE, tr(ENGINE_FAILED).format(error=error))
         else:
             self.local_model = model
             self.attach_backend_notices()
             # Clears the error state a failed first load or rebuild left on the tray (#50).
-            self._tray_status_if_any('idle')
+            _tray_status_if_any(self,'idle')
             self.notify(TRAY_HINT_TITLE, tr(ENGINE_RELOADED))
         self.reload_backend_if_pending()
 
@@ -768,10 +775,6 @@ class WhisperWriterApp(QObject):
 
     def update_tray_status(self, status):
         self.tray.set_status(status)
-
-    def _tray_status_if_any(self, status):
-        if getattr(self, 'tray', None) is not None:
-            self.update_tray_status(status)
 
     # ----------------------------------------------------------------------------------
     # the correction popup's local socket

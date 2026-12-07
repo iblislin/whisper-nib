@@ -130,8 +130,9 @@ Methods (all take only `self` unless a parameter is shown), grouped as the secti
   last_seconds=None)`, `_run_off_gui(work, done)`, `_connect_gui_jobs`, `_on_gui(job)`,
   `_run_gui_job(job)` (a Qt slot taking one object);
 - first engine (#50): `load_engine`, `_engine_loaded(model, error)`, `when_engine_ready(callback)`,
-  `announce_engine_loading`; module functions `log_startup_phase(phase, detail='')` and
-  `_engine_load_detail(model)`;
+  `announce_engine_loading`; module functions `log_startup_phase(phase, detail='')`,
+  `_engine_load_detail(model)` and `_tray_status_if_any(host, status)` (a module function, so
+  stub hosts that borrow `_engine_rebuilt` need nothing new);
 - facts: `runtime_facts`, `status_facts`, `note_status(status)`;
 - hotkeys: `attach_key_capture`, `suspend_correction_hotkey`, `resume_correction_hotkey`,
   `setup_correction_hotkey`;
@@ -139,8 +140,7 @@ Methods (all take only `self` unless a parameter is shown), grouped as the secti
   `on_model_installed(path)`, `attach_backend_notices`;
 - misc UI: `open_log_folder`, `open_correction_popup(prev=None)`,
   `open_correction_popup_from_tray`, `paste_correction(text, target)`,
-  `announce_paste(kind, message)`, `create_tray_icon`, `update_tray_status(status)`,
-  `_tray_status_if_any(status)`;
+  `announce_paste(kind, message)`, `create_tray_icon`, `update_tray_status(status)`;
 - IPC: `start_ipc_server`, `on_ipc_connection`, `on_ipc_ready(sock)`;
 - lifecycle: `cleanup`, `exit_app`, `restart_app`, `run`;
 - recording: `on_activation`, `on_deactivation`, `start_result_thread`, `stop_result_thread`,
@@ -355,8 +355,8 @@ is built last, on a worker thread (§9.1).
   GUI thread never waits for it.
 - `_engine_loaded(model, error)` (GUI thread), in this order:
   Every `update_tray_status(…)` in this section and in §9 step 10 goes through
-  `_tray_status_if_any(status)`: only when the object has a `tray` that is not none (test hosts
-  stub `create_tray_icon`).
+  `_tray_status_if_any(self, status)`: only when the object has a `tray` that is not none (test
+  hosts stub `create_tray_icon`). The same holds for the tray calls added to §11.6.
   1. `_engine_loading = False`.
   2. If `_shutting_down` (default False; `cleanup()` sets it): call `model.close()` when it has
      a callable `close`, and return — an engine that arrives after Exit is released, never
