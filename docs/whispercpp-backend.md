@@ -12,7 +12,7 @@
 
 ## 為什麼要這個 backend
 
-faster-whisper（CTranslate2）只在 NVIDIA CUDA 上有 GPU 加速。要給用 AMD GPU 的 Windows 同事用，就需要 whisper.cpp：同一份原始碼可以建 Vulkan（AMD、Intel）、CUDA、Metal 版本。模型用 iOS 專案已經轉好、評估過的 ggml 檔（`ggml-breeze-turbo-r32-{f16,q8_0}.bin`）。
+faster-whisper（CTranslate2）只在 NVIDIA CUDA 上有 GPU 加速。要給用 AMD GPU 的 Windows 同事用，就需要 whisper.cpp：同一份原始碼可以建 Vulkan（AMD、Intel）、CUDA、Metal 版本。模型用 iOS 專案已經轉好、評估過的 ggml 檔（`ggml-whisper-turbo-zhtw-r3.2-{f16,q8_0}.bin`；舊名 `ggml-breeze-turbo-r32-{f16,q8_0}.bin`，位元組相同、照樣可用，見 `docs/models.md` 的「Old names」）。
 
 ## 怎麼開啟
 
@@ -25,7 +25,7 @@ model_options:
     vad_filter: true            # 沿用既有的鍵：要開 VAD 必須同時設 vad_model_path
   whispercpp:
     server_path: /home/USER/src/whisper.cpp/build/bin/whisper-server   # Windows: ...\whisper-server.exe
-    model_path: /home/USER/.local/share/whisper-dictate-ios/models/ggml-breeze-turbo-r32-q8_0.bin
+    model_path: /home/USER/.local/share/whisper-dictate-ios/models/ggml-whisper-turbo-zhtw-r3.2-q8_0.bin
     vad_model_path: /home/USER/.local/share/whisper-dictate-ios/models/ggml-silero-v6.2.0.bin
     device: gpu                 # cpu = 傳 -ng，用 CPU（rc.6 前是 use_gpu: true/false，載入時自動轉換）
     flash_attn: auto            # auto | on | off；auto = Intel 顯示晶片關掉，其他照 server 預設（開）。見「Intel 內建顯示晶片」

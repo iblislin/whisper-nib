@@ -27,7 +27,7 @@ flowchart LR
   implements `load(model)`, `transcribe(wav_bytes, options) -> text` and `models() -> [ids]`.
   The extension fields are mapped to backend options in one place per backend (the whisper.cpp
   mapping already exists in `src/whispercpp_backend.py`, Apache-2.0, reused).
-- **Images:** `cuda` = faster-whisper / CTranslate2 models (e.g. breeze-turbo-r32 float16);
+- **Images:** `cuda` = faster-whisper / CTranslate2 models (e.g. whisper-turbo-zhtw r3.2 float16, formerly breeze-turbo-r32);
   `vulkan` = whisper.cpp / ggml models (q8_0, f16), AMD/Intel via `/dev/dri` + Mesa RADV/ANV.
   NVIDIA hosts use the CUDA image. Windows users use the MSI's local mode, not Docker.
 - **Models:** configured per deployment (env / mounted config); `GET /v1/models` (required by our

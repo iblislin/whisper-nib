@@ -98,6 +98,8 @@ etcupdate，避開 mergemaster 的形狀。
 | whisper.cpp，`ggml-breeze-turbo-r32-q8_0.bin` | 變體 `breeze-turbo-r32-q8_0`，系列 `breeze-turbo-r32`（去掉 `ggml-`、`.bin` 與已知的量化後綴） |
 | CT2 有設 `model_path`，目錄 `…/breeze-turbo-r32` | `breeze-turbo-r32`（目錄的 basename） |
 | CT2 沒有設 `model_path` | `local.model` 的值，別名正規化（`turbo` → `large-v3-turbo`） |
+
+> **#42 註記**：這個模型已改名為 whisper-turbo-zhtw r3.2（新檔名 `ggml-whisper-turbo-zhtw-r3.2-q8_0.bin`，系列 `whisper-turbo-zhtw-r3.2`）；舊檔名與本機 CT2 目錄 `…/breeze-turbo-r32` 會一直存在。實作 `model_overrides` 時，要把舊系列名 `breeze-turbo-r32` 對應到新系列名（`models.LEGACY_FILES` 列著舊檔名），否則同一個模型會有兩組覆寫。下文的例子保留舊名。
 | API 模式 | `api:<api.model>`，例如 `api:whisper-1` |
 
 查找時先找變體 id，再找系列 id（比照 VS Code「比較具體的優先」與 Claude Code 的別名對應）。不用

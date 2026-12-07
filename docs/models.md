@@ -24,21 +24,23 @@ each replaces the others (`AllowSameVersionUpgrades`), in every direction.
 
 - **Models directory**: `%LOCALAPPDATA%\WhisperWriter\models`, per user, outside the install dir.
   A model downloaded by the app is not part of any MSI component. The model a **full** MSI carries
-  (rc.6) is installed here too, under its catalogue name (`ggml-breeze-turbo-r32-q8_0.bin` /
-  `-f16.bin`), as a **permanent** WiX component (`BundledModel`, `Permanent="yes"`): neither an
+  (rc.6) is installed here too, under its catalogue name (`ggml-whisper-turbo-zhtw-r3.2-q8_0.bin` /
+  `-f16.bin`; up to 0.2.0 `ggml-breeze-turbo-r32-q8_0.bin`, see "Old names" below), as a
+  **permanent** WiX component (`BundledModel`, `Permanent="yes"`): neither an
   upgrade (in either direction, so a manual app-only install over a full one keeps it) nor an
   uninstall removes it. Uninstalling therefore leaves 0.8-1.5 GB of model files, to be deleted by
   hand like the settings and recordings (README says so). The staged package still carries the file
-  as `models\ggml-breeze-turbo-r32.bin` (so the CI smoke steps can run the staged folder); the MSI
+  as `models\ggml-whisper-turbo-zhtw.bin` (so the CI smoke steps can run the staged folder); the MSI
   takes it from there and the harvest of the install folder excludes it. The app-only MSI is built
   without `-d ModelFile=` and has no such component. Where `LOCALAPPDATA` is unset (Linux) the
   directory is `models/` under the app's data dir (`app_paths.user_data_dir()`).
 - **Resolution order** (`models.resolve_model`), first hit wins:
   1. `model_options.whispercpp.model_path` when it names an existing file. The shipped default
-     config says `models/ggml-breeze-turbo-r32.bin` (the full MSI's file); that value is treated as
+     config says `models/ggml-whisper-turbo-zhtw.bin` (the full MSI's file; a config written by
+     0.2.0 or earlier says `models/ggml-breeze-turbo-r32.bin`); both values are treated as
      *not set*, otherwise a downloaded model could never win over it.
-  2. the **newest** `ggml-*.bin` in the models directory (the one downloaded last, or dropped there
-     by hand; not the VAD, not `*.part`);
+  2. the **newest** `ggml-*.bin` in the models directory, under any name (the one downloaded last,
+     or dropped there by hand; not the VAD, not `*.part`);
   3. the model left under the install dir by an rc.5 full install,
      `<install dir>\models\ggml-breeze-turbo-r32.bin` (`bundled`); an rc.6 full MSI has no file
      there, its model is rule 2. Read until that install is replaced.
@@ -100,23 +102,42 @@ directory as a permanent component, so `resolve_model` reports `models_dir` and 
 
 `UpdateController` runs `main.preserve_model` on the download's worker thread after the app-only MSI
 is verified and **before** the install helper starts: when the model in use is the bundled one it is
-copied into the models directory under its catalogue name (`ggml-breeze-turbo-r32-q8_0.bin` or, for the
-f16 install, `ggml-breeze-turbo-r32-f16.bin`, from `models/variant.txt`; through `.part` and an atomic rename; the free space is checked). A failed copy
+copied into the models directory under its catalogue name (`ggml-whisper-turbo-zhtw-r3.2-q8_0.bin` or, for the
+f16 install, `-f16.bin`, from `models/variant.txt`; through `.part` and an atomic rename; the free space is
+checked; a same-size copy already there under the new or an old name counts, so nothing is copied twice). A failed copy
 stops the update with the reason, so the user is never left without a model. Installing an MSI by hand
 does not do this copy.
 
 ## One constant for CI and the app
 
-`models.MODELS_TAG` (`models-r32`), `models.MODEL_ASSETS` (q8_0 recommended, f16), `models.VAD_FILE`,
-`models.SUMS_FILE` and `models.BUNDLED_FILE` are the only place the models release and its files are
-named. The workflow runs `ci.py fetch-models` (which reads them) and never spells them out; to move
-to a new models release change `src/models.py`.
+`models.MODELS_TAG` (`models-whisper-turbo-zhtw-r3.2`), `models.MODEL_ASSETS` (q8_0 recommended,
+f16), `models.VAD_FILE`, `models.SUMS_FILE` and `models.BUNDLED_FILE` are the only place the models
+release and its files are named. The workflow runs `ci.py fetch-models` and `ci.py model-file`
+(which read them) and never spells them out; to move to a new models release change
+`src/models.py`, and keep the old release untouched (below).
+
+## Old names (#42)
+
+Up to 0.2.0 the model was named breeze-turbo r3.2. The bytes are unchanged; only the names moved,
+and every old name is recognised for ever (`models.LEGACY_*`):
+
+| What | Up to 0.2.0 | Now | How the old one keeps working |
+|---|---|---|---|
+| models release | `models-r32` | `models-whisper-turbo-zhtw-r3.2` | never changed or deleted: installed 0.2.0 binaries read it. CI checks it read-only on every run (`ci.py check-legacy-models`), and `ci.py fetch-models` checks that the new release carries the same digests |
+| model files | `ggml-breeze-turbo-r32-{q8_0,f16}.bin` | `ggml-whisper-turbo-zhtw-r3.2-{q8_0,f16}.bin` | `local_candidates`, `is_installed`, `check_local` and `preserve_bundled_model` accept both names (`models.asset_names`), so an old-name file shows as downloaded and verified and is never downloaded again; a release listing only the old names still lists both models (saved under the new name) |
+| neutral bundled name / default config | `models/ggml-breeze-turbo-r32.bin` | `models/ggml-whisper-turbo-zhtw.bin` | both mean "not set"; an rc.5 install dir with the old file is still `bundled` |
+| profile (Linux) | `breeze-turbo-r32` | `whisper-turbo-zhtw-r3.2` | `profiles/breeze-turbo-r32.yaml` is a git symlink to the new file |
+
+No user file is renamed and no config is rewritten. A manual install of a new full MSI over a
+0.2.0 full install leaves both files (the old one is a permanent component of the old product);
+the release notes say the old one may be deleted. CI exercises that upgrade on Windows from
+0.2.1 on (`ci.py legacy-upgrade-test`).
 
 ## CI (`.github/workflows/windows-msi.yml`)
 
 On the windows-2022 runner: every smoke step of the full q8_0 MSI as before (bundled server and the
 frozen selftest with `--model-source bundled` run on the STAGED folder, which still holds
-`models\ggml-breeze-turbo-r32.bin`; updater dry run, kill test), then the install. Since rc.6 the build
+`models\ggml-whisper-turbo-zhtw.bin`; updater dry run, kill test), then the install. Since rc.6 the build
 passes `-d ModelFile=<catalogue name>` (`ci.py model-file --variant q8_0`) and the install step
 (`install-test --variant q8_0`) asserts the model is in the **models folder** (not in the install
 dir) and that the selftest used it (`model_source: models_dir`, `model_file`). Then
