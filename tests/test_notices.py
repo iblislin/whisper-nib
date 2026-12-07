@@ -355,7 +355,9 @@ class HandList(unittest.TestCase):
         breeze = [e for e in entries if 'breeze' in e.name.lower()]
         self.assertTrue(breeze)
         for e in breeze:
-            self.assertEqual(e.licence, notices.SEE_MODEL_CARD)
+            # #41: the weights' own licence is not chosen yet, and the line says so
+            self.assertIn('not yet chosen', e.licence)
+            self.assertIn(notices.SEE_MODEL_CARD, e.licence)
         self.assertIn('Phosphor Icons', names)
         self.assertIn('MIT License', names['Phosphor Icons'].texts[0][1])
 
@@ -363,6 +365,38 @@ class HandList(unittest.TestCase):
         problems = notices.hand_problems(notices.hand_entries(None, 'v1.9.6', None, REPO))
         self.assertTrue(any('whisper.cpp' in p for p in problems), problems)
         self.assertTrue(any('Python' in p for p in problems), problems)
+
+
+class ModelCard(unittest.TestCase):
+    """#41: the bundled model's entry points at a model card that exists in the repository, and
+    no entry presents Breeze-ASR-25 as part of what the MSI ships or derives from."""
+
+    def entries(self):
+        return notices.hand_entries(None, 'v1.9.6', None, REPO)
+
+    def test_the_model_card_exists_and_the_model_entry_points_at_it(self):
+        self.assertTrue(os.path.isfile(os.path.join(REPO, notices.MODEL_CARD_PATH)), notices.MODEL_CARD_PATH)
+        model = next(e for e in self.entries() if 'ggml-breeze-turbo-r32' in e.name)
+        self.assertTrue(model.source.endswith('/' + notices.MODEL_CARD_PATH), model.source)
+        self.assertIn('MIT', model.licence)          # the base model's licence, verified
+
+    def test_the_model_card_says_breeze_asr_25_is_not_the_base(self):
+        with open(os.path.join(REPO, notices.MODEL_CARD_PATH), encoding='utf-8') as f:
+            card = f.read()
+        self.assertIn('openai/whisper-large-v3-turbo', card)
+        self.assertIn('不是 MediaTek 的 Breeze-ASR-25', card)
+        self.assertIn('比較基準', card)
+
+    def test_breeze_asr_25_is_not_listed_as_shipped_or_as_a_training_source(self):
+        for e in self.entries():
+            self.assertNotIn('training reference', e.name)
+            self.assertFalse(e.name.startswith('Model: MediaTek-Research/Breeze-ASR-25'), e.name)
+        model = next(e for e in self.entries() if 'ggml-breeze-turbo-r32' in e.name)
+        self.assertIn('not derived from MediaTek Breeze-ASR-25', model.name)
+
+    def test_silero_vad_states_its_verified_licence(self):
+        silero = next(e for e in self.entries() if 'Silero' in e.name)
+        self.assertTrue(silero.licence.startswith('MIT'), silero.licence)
 
 
 class ThemeLicences(unittest.TestCase):

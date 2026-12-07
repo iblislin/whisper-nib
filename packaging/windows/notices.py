@@ -15,8 +15,9 @@ Two parts:
    text kept in packaging/windows/licenses/), else generation fails.
 2. A hand list of what pip does not install: the Python runtime, whisper.cpp, the Phosphor
    icons, the Semantic UI / Fomantic-UI values of the theme, the logo, and the model weights.
-   A model's licence is written only when a file in this repository states it; otherwise the
-   entry says SEE_MODEL_CARD -- never a guess.
+   A model's licence is written only when it was verified at its source or a file in this
+   repository states it; what is not settled (the fine-tuned weights' own licence) is said to
+   be not settled, pointing at the model card docs/models/breeze-turbo-r32.md -- never a guess.
 
 The workflow runs `ci.py notices` before PyInstaller and fails when a locked package is
 missing from the file or has no licence text.
@@ -30,6 +31,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LICENCES_DIR = os.path.join(HERE, 'licenses')
 
 SEE_MODEL_CARD = 'licence: see model card'
+
+# #41: the bundled model's card, and the licence line written for it (every fact behind it is cited
+# in the card). Change the line when the maintainer chooses a licence for the weights.
+MODEL_CARD_PATH = 'docs/models/breeze-turbo-r32.md'
+MODEL_CARD_URL = 'https://github.com/iblislin/whisper-nib/blob/main/' + MODEL_CARD_PATH
+MODEL_CARD_LICENCE = ('base model MIT (Copyright (c) 2022 OpenAI); licence of the fine-tuned weights '
+                      'not yet chosen by the maintainer; training data and their licences: ' + SEE_MODEL_CARD)
 RULE = '=' * 78
 
 # Packages whose wheel carries no licence text, and the licence they are taken under. PySide6
@@ -273,17 +281,22 @@ def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo):
         Entry('WhisperWriter logo', '', 'Apache-2.0',
               text('LICENSE', os.path.join(repo, 'assets', 'logo', 'LICENSE')), ''),
         Entry('Model: whisper-large-v3-turbo (base of the bundled fine-tuned model)', '',
-              'MIT (as stated in LICENSING.md)', [],
+              'MIT (Copyright (c) 2022 OpenAI; see ' + MODEL_CARD_PATH + ')', [],
               'https://huggingface.co/openai/whisper-large-v3-turbo'),
         Entry('Whisper tokenizer vocabulary (assets/whisper-tokenizer.json, counts prompt tokens)', '',
               'MIT (OpenAI Whisper, as stated in LICENSING.md)', [],
               'https://huggingface.co/openai/whisper-large-v3-turbo'),
-        Entry('Model: ggml-breeze-turbo-r32 (bundled speech model)', 'r32', SEE_MODEL_CARD, [],
-              'the model card of the models-r32 release'),
-        Entry('Model: MediaTek-Research/Breeze-ASR-25 (training reference)', '', SEE_MODEL_CARD, [],
-              'https://huggingface.co/MediaTek-Research/Breeze-ASR-25'),
-        Entry('Model: Silero VAD (ggml-silero-v6.2.0.bin)', 'v6.2.0', SEE_MODEL_CARD, [],
-              'https://github.com/snakers4/silero-vad'),
+        # #41: docs/models/breeze-turbo-r32.md is the model card. The base is MIT; the maintainer
+        # has not chosen a licence for the fine-tuned weights yet, so the entry says so instead of
+        # guessing. Not derived from Breeze-ASR-25 (only the comparison baseline), which is
+        # therefore not listed: it is not distributed.
+        Entry('Model: ggml-breeze-turbo-r32 (bundled speech model; LoRA fine-tune of '
+              'whisper-large-v3-turbo, not derived from MediaTek Breeze-ASR-25)', 'r32',
+              MODEL_CARD_LICENCE, [], MODEL_CARD_URL),
+        # snakers4/silero-vad, LICENSE of the tag v6.2 (fetched 2026-12-07): MIT, "Copyright (c)
+        # 2020-present Silero Team".
+        Entry('Model: Silero VAD (ggml-silero-v6.2.0.bin)', 'v6.2.0', 'MIT (Copyright (c) 2020-present Silero Team)',
+              [], 'https://github.com/snakers4/silero-vad/blob/v6.2/LICENSE'),
     ]
 
 

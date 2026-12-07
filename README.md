@@ -156,5 +156,6 @@ WhisperWriter zh-TW 是一個 Windows 上的口述輸入工具：按一下快捷
 ## 授權與致謝
 
 - **從 0.2.0-rc.8 起，整個程式以 [Apache-2.0](LICENSE) 授權**，每個程式檔開頭都有 `SPDX-License-Identifier: Apache-2.0` 兩行標頭。上游專案的最後幾個檔案在 rc.8 之前都已移除或從零重寫，檢查的方法與結果在 [`docs/provenance.md`](docs/provenance.md)，規則與第三方清單在 [`LICENSING.md`](LICENSING.md)。**0.2.0-rc.8 之前已經發佈的版本仍然是 GPL-3.0**，那些版本的授權不會改變。
-- 第三方元件各依自己的授權；安裝資料夾的 `licenses\` 與「關於」頁都有全文與清單。模型權重不是程式碼，授權另計（基底 Whisper large-v3-turbo 為 MIT）。
+- 第三方元件各依自己的授權；安裝資料夾的 `licenses\` 與「關於」頁都有全文與清單。模型權重不是程式碼，授權另計（基底 Whisper large-v3-turbo 為 MIT）；內附模型的來源、訓練資料與授權見 model card [`docs/models/breeze-turbo-r32.md`](docs/models/breeze-turbo-r32.md)。
+- 模型名稱裡的「breeze」指的是訓練資料的做法（用 MediaTek 的 BreezyVoice 合成語音），**這個模型不是 MediaTek 的 Breeze-ASR-25，也不是由它衍生**，與 MediaTek 沒有關係；Breeze-ASR-25 只在評估時當比較基準。
 - 本專案起初是 Sav Bell 的 [WhisperWriter](https://github.com/savbell/whisper-writer)（GPL-3.0）的分支，感謝原作者；這個版本不含它的程式碼，詳見 [`NOTICE`](NOTICE)。
