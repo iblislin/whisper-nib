@@ -201,6 +201,7 @@ CONTROLLERS = {
     'recording_options.recording_mode': ('continuous', 'press_to_toggle'),
     'post_processing.input_method': ('pynput', 'clipboard'),
     'misc.status_indicator': (True, False),      # rc.8 item 4: greys the status window position
+    'model_options.local.model_path': (None, '/models/r3.2'),   # greys the Model size
 }
 
 
@@ -222,7 +223,7 @@ class I1EnabledStateIsApplicability(unittest.TestCase):
                 self.assertEqual(setting.field.isHidden(), expected.hidden, where)
                 if not expected.hidden:
                     self.assertEqual(setting.field.control.isEnabled(), expected.applies, where)
-        self.assertEqual(len(combos), 256)
+        self.assertEqual(len(combos), 512)
 
 
 def ui_error(w, path):
