@@ -6,7 +6,8 @@ shown from the app's 「關於」 section).
 
 Two parts:
 
-1. Every package of the hash-locked requirements.txt, with the licence its own metadata
+1. Every package of the hash-locked requirements.txt (exported from poetry.lock, #17) whose
+   environment marker holds on the MSI's target, with the licence its own metadata
    declares (License-Expression, else License, else the trove classifiers) and the full
    licence texts its dist-info carries. The lock is installed with --no-deps
    --require-hashes, so it is the complete set of Python distributions PyInstaller can bundle;

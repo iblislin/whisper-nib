@@ -1,0 +1,98 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+#
+# Dependencies of WhisperWriter zh-TW (#17), locked with hashes in poetry.lock. Not a package:
+# the app runs from src/ (bin/whisperwriter, or the frozen Windows MSI).
+#
+# Groups:
+#   main     shared by the Linux source install and the Windows MSI
+#   linux    the Linux source install: faster-whisper / CTranslate2 and its CUDA 12 runtime,
+#            the X11 and Wayland helpers, NVML for the 「狀態」 page's GPU rows
+#   windows  the Windows MSI (whisper.cpp backend): no CUDA stack ships
+#   test     what the test suite needs beyond main
+#   build    the MSI's freezer (PyInstaller)
+#
+# Linux:   poetry install --only main,linux,test     (docs/dev-setup.md)
+# Windows: packaging/windows/requirements.txt is GENERATED from this lock:
+#            poetry export --only main,windows,build -o packaging/windows/requirements.txt
+#          (poetry-plugin-export; it writes the hashes by default) and installed in CI with pip --require-hashes --no-deps (docs/windows-msi.md).
+#          tests/test_poetry_lock.py fails when that file is out of date.
+#
+# Versions are those of the development venv (CPython 3.12, Linux) and of the MSI's previous
+# uv lock; no index other than PyPI is named here (see docs/dev-setup.md for a local mirror).
+
+[project]
+name = "whisperwriter-zhtw"
+version = "0.2.1"
+description = "Speech-to-text dictation for Traditional Chinese (Taiwan)"
+license = "Apache-2.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    # GUI: the app uses QtCore, QtGui, QtWidgets, QtNetwork and QtTest only, so the Essentials
+    # wheel is enough (the PySide6 meta package adds ~600 MB of Addons: WebEngine, 3D, ...).
+    "PySide6-Essentials==6.12.1",
+    # Audio capture, playback and voice-activity detection (module: webrtcvad)
+    "numpy==2.5.1",
+    "sounddevice==0.5.5",
+    "soundfile==0.14.0",
+    "webrtcvad-wheels==2.0.14",
+    # Hotkeys and clipboard-based text insertion
+    "pynput==1.8.2",
+    "pyperclip==1.11.0",
+    # The 「狀態」 page's live memory of this program (src/resources.py)
+    "psutil==7.2.2",
+    # Configuration (src/config_models.py) and the API backend. pydantic: the Linux venv runs
+    # 2.13.4 and the MSI was locked at 2.14.4; both are kept as they were (#17 upgrades nothing),
+    # so the version depends on the platform.
+    "PyYAML==6.0.3",
+    "pydantic==2.13.4 ; sys_platform != 'win32'",
+    "pydantic==2.14.4 ; sys_platform == 'win32'",
+    "python-dotenv==1.2.2",
+    "openai==2.52.0",
+    # Traditional-Chinese conversion (module: opencc). Windows has no opencc command-line tool
+    # and transcription.convert_with_opencc falls back to this package; on Linux the CLI is
+    # preferred and tools/refresh_drafts.py imports the package.
+    "opencc==1.4.2",
+    # Counts the tokens of the initial prompt and the hotwords against Whisper's 223-token cap
+    # (src/prompt_budget.py) with the bundled tokenizer.json.
+    "tokenizers==0.23.1",
+]
+
+[tool.poetry]
+package-mode = false
+
+[tool.poetry.group.linux.dependencies]
+# Local transcription (imported when backend is ctranslate2)
+faster-whisper = "1.2.1"
+# CUDA 12 runtime libraries for CTranslate2: cuBLAS and cuDNN 9, not the whole toolkit
+nvidia-cublas-cu12 = "12.9.2.10"
+nvidia-cudnn-cu12 = "9.24.0.43"
+# The 「狀態」 page's GPU rows (module: pynvml; optional at run time). Windows reads GPU memory
+# from PDH and ships neither this nor anything below.
+nvidia-ml-py = "13.615.71"
+# Imported by input_simulation for the X11 window lookup, and by key_listener's Wayland
+# backend on demand; pynput also requires both on Linux.
+python-xlib = "0.33"
+evdev = "1.9.3"
+# Transitive dependencies of faster-whisper that only Linux installs, pinned to the development
+# venv so that #17 upgraded nothing there: resolved fresh they were ctranslate2 4.9.2, av 19.0.2,
+# onnxruntime 1.32.0 and protobuf 7.36.2. ctranslate2 matters most: Blackwell (sm_120) needs
+# >= 4.5, and 4.8.1 is the build verified on this GPU (docs/NOTES-zh-TW.md).
+ctranslate2 = "4.8.1"
+av = "18.0.0"
+onnxruntime = "1.28.0"
+protobuf = "7.35.1"
+
+[tool.poetry.group.windows.dependencies]
+# HTTPS verified by Windows itself (src/tls.py, 0.2.0): OpenSSL never fetches a missing root.
+truststore = "0.10.5"
+# A transitive dependency (httpx, anyio) pinned only so that #17 reproduced the MSI's previous
+# uv lock exactly: resolved fresh it was 3.21. Groups are locked together, so Linux gets it too.
+idna = "3.20"
+
+[tool.poetry.group.test.dependencies]
+# packaging/windows/notices.py evaluates the environment markers of the exported lock
+packaging = "26.4"
+
+[tool.poetry.group.build.dependencies]
+pyinstaller = "6.22.3"

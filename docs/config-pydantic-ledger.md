@@ -359,8 +359,8 @@ Baseline before the first cycle: `Ran 578 tests … OK`.
 - Offscreen grabs of all 6 tabs, rc.3 (`87042ca`, a temporary worktree) vs now, four synthetic configs (defaults; use_api on; whisper.cpp with vad_filter off; language en + clipboard + press_to_toggle): 21 of 24 images pixel-IDENTICAL. The 3 that differ are exactly the new greying, and nothing else (diff rows cropped and inspected): Silence duration (press_to_toggle, C9), Writing key press delay (clipboard, C10), Vad model path (vad_filter off, C11).
 
 ## Dependencies
-- `requirements-zhtw.txt` (this fork's Linux set): `pydantic>=2`. Upstream's UTF-16 `requirements.txt` already pins `pydantic==2.7.1`, left alone. `~/venv/whisper-writer` already had pydantic 2.13.4, nothing installed.
-- `packaging/windows/requirements.in`: `pydantic>=2`; the hash lock regenerated with its own `uv pip compile` header command: `git diff --stat` = 3 insertions, 1 deletion — only pydantic's `# via` comment gained `-r requirements.in`; pydantic 2.14.4 / pydantic-core 2.50.5 were already locked (via openai), no version moved.
+- The fork's Linux dependency list of the time (replaced by `pyproject.toml` in #17): `pydantic>=2`. Upstream's UTF-16 `requirements.txt` already pins `pydantic==2.7.1`, left alone. `~/venv/whisper-writer` already had pydantic 2.13.4, nothing installed.
+- The MSI's uv input file of the time (replaced by `pyproject.toml` / `poetry.lock` in #17): `pydantic>=2`; the hash lock regenerated with its own `uv pip compile` header command: `git diff --stat` = 3 insertions, 1 deletion — only pydantic's `# via` comment gained the input file; pydantic 2.14.4 / pydantic-core 2.50.5 were already locked (via openai), no version moved.
 
 ## J1 — the PyInstaller build includes pydantic-core (import check in the frozen app)
 - tests: `tests/test_windows_ci.py::PydanticInTheFrozenApp` — `test_a_report_without_pydantic_core_fails` (control: the full report passes), `test_the_selftest_reports_the_versions_it_imported`, `test_the_spec_collects_pydantic_core_and_the_models`

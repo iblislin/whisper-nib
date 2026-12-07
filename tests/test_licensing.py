@@ -101,7 +101,9 @@ class Headers(unittest.TestCase):
                     # rc.5 item 15: the tray menu, rewritten clean-room out of main.py
                     'src/tray.py',
                     # rc.8: rewritten clean-room from the behavioural specifications
-                    'src/main.py', 'requirements.txt',
+                    'src/main.py',
+                    # #17: the dependency manifest that replaced requirements.txt
+                    'pyproject.toml',
                     'tools/export_ios_settings.py',
                     # rc.5 item 19: rewritten clean-room from the app and the release notes
                     'README.md', 'README.en.md', 'CHANGELOG.md',

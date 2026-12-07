@@ -22,9 +22,19 @@ shares no history to cherry-pick from.
 
 ## Why upstream's dependency pins had to be replaced
 
-`requirements.txt` pins `ctranslate2==4.2.1` and `faster-whisper==1.0.2`. CTranslate2
-only gained working Blackwell support in 4.5, so those pins cannot run on this GPU at
-all. `requirements-zhtw.txt` replaces them and documents what was dropped and why.
+Upstream pinned `ctranslate2==4.2.1` and `faster-whisper==1.0.2` (frozen 2024-08).
+CTranslate2 only gained working Blackwell support in 4.5, so those pins cannot run on this
+GPU at all. The fork's own list replaced them; since #17 it is `pyproject.toml` (the
+`linux` group holds faster-whisper and the CUDA runtime), locked in `poetry.lock`, and
+`docs/dev-setup.md` says how to install it.
+
+Deliberately not listed, carried over from the list #17 replaced:
+
+- `audioplayer`: upstream's only use was the completion beep, and it needs GStreamer +
+  PyGObject on Linux. 0.2.0-rc.6 dropped it; the chime plays through
+  `src/audio_player.py` (sounddevice).
+- `numba`, `llvmlite`, `Pillow`, `pyautogui` and friends: artefacts of upstream's flat
+  pip freeze; nothing in `src/` imports them.
 
 What actually got installed: `ctranslate2` 4.8.1, `faster-whisper` 1.2.1,
 `nvidia-cudnn-cu12` 9.24.0.43, `nvidia-cublas-cu12` 12.9.2.10, `numpy` 2.5.1,
@@ -42,8 +52,9 @@ the first transcription as `RuntimeError: Library libcublas.so.12 is not found o
 cannot be loaded`. `~/bin/whisperwriter` exports the path; anything launching the app
 another way has to do the same.
 
-`evdev` is listed as omitted but still ends up in the venv: pynput 1.8 declares it as
-a hard dependency on Linux, so it arrives transitively and builds from source.
+`evdev` is imported only by key_listener's Wayland backend, which this X11 host never
+takes, but pynput 1.8 declares it as a hard dependency on Linux anyway, so it is in the
+venv (built from source); `pyproject.toml` lists it in the `linux` group.
 
 Two consequences worth remembering:
 

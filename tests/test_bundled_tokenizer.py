@@ -148,11 +148,13 @@ class ThePackaging(unittest.TestCase):
     def test_tokenizers_is_locked_with_hashes_and_so_is_everything_pip_check_wants(self):
         lock = read('packaging', 'windows', 'requirements.txt')
         for name in ('tokenizers', 'huggingface-hub', 'click', 'filelock', 'fsspec', 'hf-xet'):
-            block = re.search(rf'^{re.escape(name)}==[\w.]+ \\\n((?:    --hash=sha256:[0-9a-f]{{64}} \\\n)*'
+            # #17: exported from poetry.lock, so each line carries an environment marker
+            block = re.search(rf'^{re.escape(name)}==[\w.]+(?: ;[^\\\n]*)? \\\n'
+                              rf'((?:    --hash=sha256:[0-9a-f]{{64}} \\\n)*'
                               rf'    --hash=sha256:[0-9a-f]{{64}}\n)', lock, re.M)
             with self.subTest(package=name):
                 self.assertIsNotNone(block, f'{name} is not locked with hashes')
-        self.assertIn('tokenizers==', read('packaging', 'windows', 'requirements.in'))
+        self.assertIn('"tokenizers==', read('pyproject.toml'))
 
     def test_the_licence_notice_covers_the_package_and_the_vocabulary_file(self):
         import notices

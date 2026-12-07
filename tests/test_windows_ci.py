@@ -196,11 +196,12 @@ class Licences(unittest.TestCase):
         with open(os.path.join(REPO, 'packaging', 'windows', 'requirements.txt'), encoding='utf-8') as f:
             lock = f.read()
         import re
-        block = re.search(r'^psutil==[\d.]+ \\\n((?:    --hash=sha256:[0-9a-f]{64} \\\n)+    --hash=sha256:[0-9a-f]{64}\n)',
-                          lock, re.M)
+        # #17: exported from poetry.lock, so each line carries an environment marker
+        block = re.search(r'^psutil==[\d.]+(?: ;[^\\\n]*)? \\\n((?:    --hash=sha256:[0-9a-f]{64} \\\n)+'
+                          r'    --hash=sha256:[0-9a-f]{64}\n)', lock, re.M)
         self.assertIsNotNone(block, 'psutil is not locked with hashes')
-        with open(os.path.join(REPO, 'packaging', 'windows', 'requirements.in'), encoding='utf-8') as f:
-            self.assertIn('psutil==', f.read())
+        with open(os.path.join(REPO, 'pyproject.toml'), encoding='utf-8') as f:
+            self.assertIn('"psutil==', f.read())
 
     def test_spec_bundles_the_translations(self):
         # rc.4 wave F: our .qm files and Qt's own qtbase_zh_TW.qm (standard texts of Qt's

@@ -110,7 +110,7 @@ class TheFile(unittest.TestCase):
                 text = f.read()
             self.assertNotIn('from audioplayer', text)
             self.assertNotIn('import audioplayer', text)
-        with open(os.path.join(REPO, 'requirements-zhtw.txt'), encoding='utf-8') as f:
+        with open(os.path.join(REPO, 'pyproject.toml'), encoding='utf-8') as f:
             lines = [l for l in f.read().splitlines() if not l.lstrip().startswith('#')]
         self.assertFalse([l for l in lines if 'audioplayer' in l.lower()])
 
