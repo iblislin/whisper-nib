@@ -24,7 +24,10 @@ whisper.cpp 格式的台灣華語聽寫模型。**它不是 MediaTek 的 Breeze-
 | `ggml-breeze-turbo-r32-q8_0.bin` | 同一個模型的 q8_0 量化版（Windows 完整安裝版內附的就是這個） |
 
 release `models-r32` 的說明寫的是：「r3.2 = LoRA on whisper-large-v3-turbo, merged, converted with
-whisper.cpp v1.9.6 (96ec4d9)」。同一個 release 裡的 `ggml-silero-v6.2.0.bin` 是另一個模型（Silero VAD，
+whisper.cpp v1.9.6 (96ec4d9)」。下面的評估數字量的是同一輪訓練合併後的 CTranslate2 float16 版（faster-whisper 用），
+其 `model.bin` 的 sha256 為 `587fffeef71e3c206a8fb61768440556c979f70ab43ed4d1561c33b2a2cd9f11`（`profiles/breeze-turbo-r32.yaml`
+檔頭記錄前 8 碼 `587fffee`）。ggml 檔與 CT2 檔出自同一輪合併權重，這是 release 說明與
+`docs/whispercpp-backend.md` 第 15 行的記載；兩種格式之間沒有可以互相核對的雜湊，未逐位元確認。同一個 release 裡的 `ggml-silero-v6.2.0.bin` 是另一個模型（Silero VAD，
 voice activity detection），不屬於本文件，授權見文末。
 
 ## 授權
