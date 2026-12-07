@@ -1,0 +1,18 @@
+# Profile: whisper-turbo-zhtw r3.2 (2026-10-23), formerly "breeze-turbo r3.2" (#42; not derived
+# from MediaTek Breeze-ASR-25). profiles/breeze-turbo-r32.yaml is a git symlink to this file, so
+# the old profile name keeps working for ever; edit this file only. The local model directory
+# below keeps its old name on purpose (#42 decision 8): no user's files are moved.
+#
+# r3.1's label fixes (<|zh|><|transcribe|> prefix, ~50 % timestamp labels, no duplicated
+# SOT, normalised punctuation, multi-sentence clips) PLUS prompt conditioning: ~50 % of
+# samples carry a loss-masked <|startofprev|> prompt (term lists incl. the live hotwords
+# verbatim, or previous text), because faster-whisper puts hotwords in that region.
+#
+# Public sets, no hotwords, timestamps: formosaspeech CER 26.71 % (r3 25.84, r3.1 27.41),
+# U+FFFD lines 0 (r3 17), doubled punctuation 4 (r3 72), ！ 0; CV zh-TW test 6.75 %.
+# Full story: docs/PLAN-breeze-turbo-pilot.md, "Round 3.2". model.bin sha256 587fffee…
+model_options:
+  local:
+    model_path: ~/.local/share/whisper-models/breeze-turbo-r32
+  common:
+    initial_prompt: null

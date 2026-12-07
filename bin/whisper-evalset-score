@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Score WhisperWriter profiles on the eval set and print a table of numbers.
 
-    whisper-evalset-score breeze-turbo-r32 breeze-turbo-r4    one row group per profile
-    whisper-evalset-score none                                the base config
+    whisper-evalset-score whisper-turbo-zhtw-r3.2 breeze-turbo-r4   one row group per profile
+    whisper-evalset-score none                                       the base config
 
 Each profile runs in its own subprocess so its model is freed afterwards. Needs ~2.5 GB of
 free VRAM: with the live service holding its model, stop it first
