@@ -169,10 +169,13 @@ class Channels(unittest.TestCase):
     def test_rc_asset_is_matched_by_full_version_name_and_variant(self):
         rels = [full_release('0.2.0-rc.1', 10, variants=('q8_0',))]
         self.assertEqual(updater.pick_update(rels, '0.1.4', 'q8_0', 'beta').version, '0.2.0-rc.1')
-        self.assertIsNone(updater.pick_update(rels, '0.1.4', 'f16', 'beta'))
+        with self.assertRaises(updater.UpdateError):     # complete release, no f16 MSI: an error (#48)
+            updater.pick_update(rels, '0.1.4', 'f16', 'beta')
         wrong_name = release('win-v0.2.0-rc.1', asset(1, updater.msi_asset_name('0.2.0', 'q8_0')),
                              asset(2, 'SHA256SUMS.txt'))
-        self.assertIsNone(updater.pick_update([wrong_name], '0.1.4', 'q8_0', 'beta'))
+        # a complete release whose only MSI is for another version holds no MSI of its own (#48)
+        with self.assertRaises(updater.UpdateError):
+            updater.pick_update([wrong_name], '0.1.4', 'q8_0', 'beta')
 
     def test_drafts_are_skipped_on_beta_too(self):
         rels = [dict(full_release('0.2.0-rc.1', 10), draft=True), full_release('0.1.4', 20)]
@@ -255,6 +258,145 @@ class PickUpdate(unittest.TestCase):
 
     def test_unparseable_installed_version(self):
         self.assertIsNone(updater.pick_update([full_release('0.1.3')], 'dev', 'q8_0'))
+
+
+OLD = updater.msi_asset_name
+NEW = updater.renamed_msi_asset_name
+
+
+def app_release(version, names, aid=100, sums=True):
+    items = [asset(aid + i, n) for i, n in enumerate(names)]
+    if sums:
+        items.append(asset(aid + 9, 'SHA256SUMS.txt'))
+    return release(f'win-v{version}', *items)
+
+
+class RenamedAsset(unittest.TestCase):
+    """#48: the updater accepts WhisperWriter-zhTW-<v>-app.msi and WhisperNib-<v>-app.msi."""
+
+    def test_names(self):
+        self.assertEqual(NEW('0.2.2', 'app'), 'WhisperNib-0.2.2-app.msi')
+        self.assertEqual(updater.msi_asset_names('0.2.2', 'app'),
+                         ('WhisperNib-0.2.2-app.msi', 'WhisperWriter-zhTW-0.2.2-app.msi'))
+
+    def test_only_the_old_name(self):
+        up = updater.pick_update([app_release('0.2.2', [OLD('0.2.2', 'app')])], '0.2.0', 'app')
+        self.assertEqual(up.msi['name'], 'WhisperWriter-zhTW-0.2.2-app.msi')
+
+    def test_only_the_new_name(self):
+        up = updater.pick_update([app_release('0.2.2', [NEW('0.2.2', 'app')])], '0.2.0', 'app')
+        self.assertEqual(up.msi['name'], 'WhisperNib-0.2.2-app.msi')
+
+    def test_both_names_choose_the_new_one_whatever_the_listing_order(self):
+        for names in ([OLD('0.2.2', 'app'), NEW('0.2.2', 'app')], [NEW('0.2.2', 'app'), OLD('0.2.2', 'app')]):
+            up = updater.pick_update([app_release('0.2.2', names)], '0.2.0', 'app')
+            self.assertEqual(up.msi['name'], 'WhisperNib-0.2.2-app.msi')
+            self.assertEqual(up.sums['name'], 'SHA256SUMS.txt')
+
+    def test_neither_name_is_an_error_not_up_to_date(self):
+        rels = [app_release('0.2.2', [OLD('0.2.2', 'q8_0'), NEW('0.2.2', 'f16')])]
+        with self.assertRaises(updater.UpdateError) as cm:
+            updater.pick_update(rels, '0.2.0', 'app')
+        msg = str(cm.exception)
+        self.assertIn('win-v0.2.2', msg)
+        self.assertIn('WhisperNib-0.2.2-app.msi', msg)
+        self.assertIn('WhisperWriter-zhTW-0.2.2-app.msi', msg)
+
+    def test_the_error_reaches_check_and_the_report(self):
+        upd = updater.Updater(SENTINEL, '0.2.0', 'app', log=lambda m: None)
+        upd.list_releases = lambda: [app_release('0.2.2', [OLD('0.2.2', 'q8_0')])]
+        with self.assertRaises(updater.UpdateError):
+            upd.check()
+
+    def test_other_variants_and_full_msis_with_either_prefix_are_not_picked(self):
+        others = [OLD('0.2.2', 'q8_0'), NEW('0.2.2', 'q8_0'), OLD('0.2.2', 'f16'), NEW('0.2.2', 'f16'),
+                  'WhisperNib-0.2.2-app.msi.sig', 'WhisperNib-0.2.2-app-x.msi', 'xWhisperNib-0.2.2-app.msi',
+                  'WhisperNib-0.2.1-app.msi', 'WhisperNib-0.2.2-rc.1-app.msi', 'whispernib-0.2.2-app.msi']
+        for variant in ('app', 'q8_0'):
+            with self.subTest(variant=variant):
+                rels = [app_release('0.2.2', others)]
+                if variant == 'app':
+                    with self.assertRaises(updater.UpdateError):
+                        updater.pick_update(rels, '0.2.0', 'app')
+                else:   # q8_0 is present (full MSI) and is taken only for a q8_0 install
+                    self.assertEqual(updater.pick_update(rels, '0.2.0', 'q8_0').msi['name'],
+                                     'WhisperNib-0.2.2-q8_0.msi')
+
+    def test_a_full_msi_does_not_shadow_the_app_msi(self):
+        names = [NEW('0.2.2', 'q8_0'), OLD('0.2.2', 'app'), NEW('0.2.2', 'f16')]
+        up = updater.pick_update([app_release('0.2.2', names)], '0.2.0', 'app')
+        self.assertEqual(up.msi['name'], 'WhisperWriter-zhTW-0.2.2-app.msi')
+
+    def test_the_name_carries_the_releases_own_version(self):
+        # an rc keeps its full version in the name; a bare x.y.z name does not match an rc release
+        rc = app_release('0.2.2-rc.1', [NEW('0.2.2-rc.1', 'app')])
+        self.assertEqual(updater.pick_update([rc], '0.2.0', 'app', 'beta').msi['name'],
+                         'WhisperNib-0.2.2-rc.1-app.msi')
+        bare = app_release('0.2.2-rc.1', [NEW('0.2.2', 'app')])
+        with self.assertRaises(updater.UpdateError):
+            updater.pick_update([bare], '0.2.0', 'app', 'beta')
+
+    def test_a_valid_release_wins_over_a_broken_newer_one(self):
+        rels = [app_release('0.2.3', [OLD('0.2.3', 'q8_0')], 10),
+                app_release('0.2.2', [NEW('0.2.2', 'app')], 40)]
+        self.assertEqual(updater.pick_update(rels, '0.2.0', 'app').version, '0.2.2')
+
+    def test_a_release_still_uploading_or_without_sums_is_not_an_error(self):
+        uploading = release('win-v0.2.2', asset(1, NEW('0.2.2', 'app'), state='starter'),
+                            asset(2, 'SHA256SUMS.txt'))
+        no_sums = app_release('0.2.3', [NEW('0.2.3', 'app')], sums=False)
+        self.assertIsNone(updater.pick_update([uploading, no_sums], '0.2.0', 'app'))
+
+    def test_nothing_newer_and_no_releases_are_still_up_to_date(self):
+        self.assertIsNone(updater.pick_update([], '0.2.0', 'app'))
+        broken_but_old = app_release('0.1.9', [OLD('0.1.9', 'q8_0')])
+        self.assertIsNone(updater.pick_update([broken_but_old], '0.2.0', 'app'))
+
+    def test_checksum_lookup_is_by_the_chosen_name(self):
+        data = b'msi bytes'
+        digest = hashlib.sha256(data).hexdigest()
+        both = f'{digest}  {NEW("0.2.2", "app")}\n{digest}  {OLD("0.2.2", "app")}\n'
+        only_old = f'{digest}  {OLD("0.2.2", "app")}\n'
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, 'x.msi')
+            with open(path, 'wb') as f:
+                f.write(data)
+            for name in (NEW('0.2.2', 'app'), OLD('0.2.2', 'app')):
+                updater.verify_sha256(path, both, name)      # listed under both names: either passes
+            updater.verify_sha256(path, only_old, OLD('0.2.2', 'app'))
+            with self.assertRaises(updater.UpdateError) as cm:      # the new name is not listed
+                updater.verify_sha256(path, only_old, NEW('0.2.2', 'app'))
+            self.assertIn(NEW('0.2.2', 'app'), str(cm.exception))
+
+    def test_download_verifies_the_new_name(self):
+        data = b'M' * 64
+        digest = hashlib.sha256(data).hexdigest()
+        name = NEW('0.2.2', 'app')
+        msi = asset(1, name, size=len(data))
+        sums = asset(2, 'SHA256SUMS.txt')
+        upd = updater.Updater(SENTINEL, '0.2.0', 'app', log=lambda m: None)
+        upd._sums_text = lambda a: f'{digest}  {name}\n'
+        upd.open_asset = lambda a: _Reply(data)
+        with tempfile.TemporaryDirectory() as d:
+            final = upd.fetch_verified(msi, sums, os.path.join(d, name), need=0,
+                                       disk_usage=lambda p: SimpleNamespace(free=10 ** 12))
+            with open(final, 'rb') as f:
+                self.assertEqual(f.read(), data)
+            upd._sums_text = lambda a: f'{digest}  {OLD("0.2.2", "app")}\n'     # only the other name listed
+            with self.assertRaises(updater.UpdateError):
+                upd.fetch_verified(msi, sums, os.path.join(d, 'y.msi'), need=0,
+                                   disk_usage=lambda p: SimpleNamespace(free=10 ** 12))
+            self.assertEqual(os.listdir(d), [name])
+
+
+class _Reply(io.BytesIO):
+    headers = {}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
 
 
 class Checksums(unittest.TestCase):
@@ -705,7 +847,11 @@ class Availability(unittest.TestCase):
     def test_a_release_without_the_app_only_msi_is_not_offered(self):
         upd, *_ = self.from_env(SENTINEL)
         upd.list_releases = lambda: [full_release('0.2.0', 10, variants=('q8_0', 'f16'))]
-        self.assertIsNone(upd.check()[0])
+        # not "up to date": the release is complete and the asset is missing (#48)
+        with self.assertRaises(updater.UpdateError) as cm:
+            upd.check()
+        self.assertIn('WhisperNib-0.2.0-app.msi', str(cm.exception))
+        self.assertIn('WhisperWriter-zhTW-0.2.0-app.msi', str(cm.exception))
 
     def test_an_app_only_install_is_a_known_variant(self):
         self.assertEqual(updater.availability(True, 't', {'version': '0.2.0'}, 'app'), (True, 'enabled'))
