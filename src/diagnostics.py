@@ -162,7 +162,8 @@ FILE_ROW = QT_TRANSLATE_NOOP('diagnostics', '{path} (exists: {exists}; source: {
 SERVER_MISSING = QT_TRANSLATE_NOOP('diagnostics',
                                    'whisper-server was not found; see Diagnostics.')
 VAD_MISSING = QT_TRANSLATE_NOOP(
-    'diagnostics', 'VAD model not found, so VAD filter cannot work; see Diagnostics.')
+    'diagnostics', 'VAD model not found, so VAD filter is off; see Diagnostics.')
+# (whispercpp_backend.parse_options turns VAD off for a VAD model that is not a file)
 
 
 def whispercpp_file(config, key, frozen=None, executable=None):

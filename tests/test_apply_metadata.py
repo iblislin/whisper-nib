@@ -340,10 +340,18 @@ class FakeWhisperCpp:
 class WhisperCppRequest(Configured):
     def setUp(self):
         super().setUp()
+        # real VAD model files: a VAD path that is not a file means no VAD (0.2.1 #59)
+        import tempfile
+        if not hasattr(self, 'vad_dir'):
+            self.vad_dir = tempfile.TemporaryDirectory()
+            self.addCleanup(self.vad_dir.cleanup)
+            for name in ('vad.bin', 'other-vad.bin'):
+                open(os.path.join(self.vad_dir.name, name), 'wb').close()
         self.change('model_options.local.backend', 'whispercpp')
         self.change('model_options.whispercpp.server_path', 'whisper-server')
         self.change('model_options.whispercpp.model_path', 'model.bin')
-        self.change('model_options.whispercpp.vad_model_path', 'vad.bin')
+        self.change('model_options.whispercpp.vad_model_path',
+                    os.path.join(self.vad_dir.name, 'vad.bin'))
 
     def opts(self):
         import whispercpp_backend
@@ -373,7 +381,8 @@ class WhisperCppRequest(Configured):
         import whispercpp_backend as wcpp
         base = wcpp.build_server_command(self.opts(), 0)
         for path, value in (('server_path', 'other-server'), ('model_path', 'other.bin'),
-                            ('vad_model_path', 'other-vad.bin'), ('device', 'cpu'),
+                            ('vad_model_path', os.path.join(self.vad_dir.name, 'other-vad.bin')),
+                            ('device', 'cpu'),
                             ('flash_attn', 'on'), ('threads', 8), ('extra_args', '-dev 1')):
             with self.subTest(path):
                 self.setUp()

@@ -1413,8 +1413,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>找不到 whisper-server；詳見「診斷」。</translation>
     </message>
     <message>
-        <source>VAD model not found, so VAD filter cannot work; see Diagnostics.</source>
-        <translation>找不到 VAD 模型，VAD 過濾無法使用；詳見「診斷」。</translation>
+        <source>VAD model not found, so VAD filter is off; see Diagnostics.</source>
+        <translation>找不到 VAD 模型，VAD 過濾已停用；詳見「診斷」。</translation>
     </message>
     <message>
         <source>Config file</source>

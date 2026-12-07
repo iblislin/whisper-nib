@@ -118,9 +118,22 @@ class StatusHint(Install):
     def test_vad_filter_on_and_the_model_missing(self):
         os.remove(self.vad)
         self.assertEqual(self.problems(self.config()),
-                         ['找不到 VAD 模型，VAD 過濾無法使用；詳見「診斷」。'])
+                         ['找不到 VAD 模型，VAD 過濾已停用；詳見「診斷」。'])
         self.assertEqual(self.problems(self.config(vad=None)),
-                         ['找不到 VAD 模型，VAD 過濾無法使用；詳見「診斷」。'])
+                         ['找不到 VAD 模型，VAD 過濾已停用；詳見「診斷」。'])
+
+    def test_the_hint_and_the_backend_agree(self):
+        # 0.2.1 #59: the backend runs without VAD exactly when the hint says it is off
+        import whispercpp_backend as wcpp
+        from unittest import mock
+        os.remove(self.vad)
+        config = self.config()
+        options = dict(config['model_options'], common={})
+        options['whispercpp'] = dict(options['whispercpp'], model_path='m.bin')
+        with mock.patch.object(wcpp.app_paths, 'install_dir', return_value=self.install), \
+                mock.patch('builtins.print'):
+            self.assertFalse(wcpp.parse_options(options)['vad'])
+        self.assertEqual(len(self.problems(config)), 1)
 
     def test_a_missing_vad_model_does_not_matter_while_vad_filter_is_off(self):
         os.remove(self.vad)
@@ -144,7 +157,7 @@ class StatusPageLine(unittest.TestCase):
         page = self.page([])
         self.assertTrue(page.path_message.isHidden())
         page = self.page(['找不到 whisper-server；詳見「診斷」。',
-                          '找不到 VAD 模型，VAD 過濾無法使用；詳見「診斷」。'])
+                          '找不到 VAD 模型，VAD 過濾已停用；詳見「診斷」。'])
         self.assertFalse(page.path_message.isHidden())
         text = page.path_message.text()
         self.assertNotIn('\n', text)                         # one line

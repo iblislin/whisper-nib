@@ -362,7 +362,8 @@ def parse_options(model_options):
         model_options (dict): ConfigManager's 'model_options' section.
 
     Returns:
-        dict: server_path, model_path, vad_model_path (or None), use_gpu (False when the
+        dict: server_path, model_path, vad_model_path (None when unset or not an existing
+              file: no VAD then, 0.2.1 #59), use_gpu (False when the
               `device` setting is 'cpu'), flash_attn
               ('auto' | 'on' | 'off'), threads,
               suppress_nst, extra_args (list of str), vad (bool), language, temperature,
@@ -415,12 +416,17 @@ def parse_options(model_options):
     else:
         raise WhisperCppError(f'model_options.whispercpp.flash_attn must be auto, on or off, got {flash_attn!r}.')
 
-    vad_model_path = section.get('vad_model_path') or None
+    vad_model_path = app_paths.resolve_install_path(section.get('vad_model_path') or None)
+    if vad_model_path and not os.path.isfile(vad_model_path):
+        # 0.2.1 #59: a VAD model that is not there means no VAD (the Status page says so);
+        # whisper-server never gets -vm <missing>. The log names the file, not the folder.
+        print(f'whisper.cpp: VAD model {os.path.basename(vad_model_path)} not found; VAD is off.')
+        vad_model_path = None
     temperature = common.get('temperature')
     return {
         'server_path': app_paths.resolve_install_path(server_path),
         'model_path': app_paths.resolve_install_path(model_path),
-        'vad_model_path': app_paths.resolve_install_path(vad_model_path),
+        'vad_model_path': vad_model_path,
         # model_options.whispercpp.device (rc.6 item 6): 'cpu' is what use_gpu=false was (-ng);
         # a file that still has use_gpu is migrated at load (config_models.migrate_stored)
         'use_gpu': section.get('device', 'gpu') != 'cpu',

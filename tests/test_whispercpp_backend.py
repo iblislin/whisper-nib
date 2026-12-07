@@ -38,6 +38,11 @@ from utils import ConfigManager  # noqa: E402
 
 FAKE = os.path.join(REPO, 'tests', 'fake_whisper_server.py')
 SILENCE = np.zeros(16000, dtype=np.int16)
+# A real (empty) VAD model file: a configured VAD path that is not a file means no VAD
+# (0.2.1 #59), so every test that expects -vm needs one that exists.
+_VAD_DIR = tempfile.TemporaryDirectory()
+SILERO = os.path.join(_VAD_DIR.name, 'ggml-silero.bin')
+open(SILERO, 'wb').close()
 
 
 def model_options(**whispercpp):
@@ -65,10 +70,35 @@ class ParseOptions(unittest.TestCase):
         self.assertEqual(o['hotwords'], 'Kafka, Docker', 'hotwords are stripped, as the iOS export does')
 
     def test_vad_needs_model_and_vad_filter(self):
-        mo = model_options(vad_model_path='/m/silero.bin')
+        mo = model_options(vad_model_path=SILERO)
         self.assertTrue(wcpp.parse_options(mo)['vad'])
         mo['local']['vad_filter'] = False
         self.assertFalse(wcpp.parse_options(mo)['vad'])
+
+    def test_a_vad_model_that_is_not_a_file_means_no_vad(self):
+        # 0.2.1 #59: whisper-server never gets -vm <missing>; one log line names the file only
+        import contextlib
+        missing = os.path.join(_VAD_DIR.name, 'private-dir', 'ggml-silero-gone.bin')
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            o = wcpp.parse_options(model_options(vad_model_path=missing))
+        self.assertIsNone(o['vad_model_path'])
+        self.assertFalse(o['vad'])
+        self.assertNotIn('-vm', wcpp.build_server_command(o, 1))
+        lines = out.getvalue().splitlines()
+        self.assertEqual(len(lines), 1, lines)
+        self.assertIn('ggml-silero-gone.bin', lines[0])
+        self.assertNotIn('private-dir', lines[0])
+        self.assertNotIn(_VAD_DIR.name, lines[0])
+
+    def test_an_existing_vad_model_is_used_and_logs_nothing(self):
+        import contextlib
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            o = wcpp.parse_options(model_options(vad_model_path=SILERO))
+        self.assertEqual(o['vad_model_path'], SILERO)
+        self.assertTrue(o['vad'])
+        self.assertEqual(out.getvalue(), '')
 
     def test_unset_language_is_auto_not_the_servers_english_default(self):
         mo = model_options()
@@ -158,13 +188,13 @@ class Schema(unittest.TestCase):
 
 class RequestBuilding(unittest.TestCase):
     def test_server_command(self):
-        o = wcpp.parse_options(model_options(vad_model_path='/m/silero.bin', threads=6, extra_args='-nfa'))
+        o = wcpp.parse_options(model_options(vad_model_path=SILERO, threads=6, extra_args='-nfa'))
         cmd = wcpp.build_server_command(o, 41234)
         self.assertEqual(cmd[:2], ['/opt/whisper-server', '-m'])
         self.assertEqual(cmd[cmd.index('--host') + 1], '127.0.0.1')
         self.assertEqual(cmd[cmd.index('--port') + 1], '41234')
         self.assertEqual(cmd[cmd.index('-t') + 1], '6')
-        self.assertEqual(cmd[cmd.index('-vm') + 1], '/m/silero.bin')
+        self.assertEqual(cmd[cmd.index('-vm') + 1], SILERO)
         self.assertNotIn('-ng', cmd)
         self.assertEqual(cmd[-1], '-nfa')
         o = wcpp.parse_options(model_options(device='cpu'))
@@ -201,7 +231,7 @@ class RequestBuilding(unittest.TestCase):
             wcpp.max_context_for('Kafka', None)
 
     def test_request_fields_match_step1_recommended_flags(self):
-        o = wcpp.parse_options(model_options(vad_model_path='/m/silero.bin'))
+        o = wcpp.parse_options(model_options(vad_model_path=SILERO))
         f = dict(wcpp.build_request_fields(o, 9))
         self.assertEqual(f['language'], 'zh')
         self.assertEqual(f['beam_size'], '5')
@@ -276,7 +306,7 @@ class FakeServerCase(unittest.TestCase):
         path = os.path.join(self.tmp.name, 'control.json')
         with open(path, 'w', encoding='utf-8') as f:
             json.dump(control, f)
-        section = dict(server_path=self.binary, vad_model_path='/m/silero.bin',
+        section = dict(server_path=self.binary, vad_model_path=SILERO,
                        extra_args=f'--fake-control {path}')
         section.update(whispercpp or {})
         return wcpp.parse_options(model_options(**section))
