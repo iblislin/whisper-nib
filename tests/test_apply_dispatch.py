@@ -64,6 +64,9 @@ class Host:
         self.update_tray_status = mock.Mock()
         self.note_status = mock.Mock()
         self.on_transcription_complete = mock.Mock()
+        # #13: the recommended-settings notice and review (tests/test_review_dialog.py)
+        self.refresh_model_review = mock.Mock()
+        self.open_model_review = mock.Mock()
         self._backend_reload_pending = False
         self._backend_reloading = False
 
@@ -177,6 +180,8 @@ class Reloading(Base):
         self.host.reload_backend()
         self.host.notify.assert_called_once()
         self.assertIn('引擎', self.host.notify.call_args.args[1])
+        # #13: the new model may recommend settings: the notice is refreshed after the build
+        self.host.refresh_model_review.assert_called_once()
 
     def test_a_running_recording_keeps_its_engine_until_it_ends(self):
         running = mock.Mock()

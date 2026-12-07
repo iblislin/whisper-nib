@@ -69,7 +69,12 @@ class TheSetting(unittest.TestCase):
         self.assertEqual(fields[fields.index('misc.status_indicator') + 1], PATH)
 
     def test_a_new_key_with_a_default_needs_no_schema_step(self):
-        self.assertEqual(config_models.SCHEMA_VERSION, 4)
+        # rc.8 added the key while version 4 was current, without a step of its own: a
+        # version-4 file without it upgrades without gaining it, and the default fills it in
+        import config_upgrade
+        config = {'schema_version': 4, 'misc': {}}
+        config_upgrade.upgrade(config)
+        self.assertEqual(config, {'misc': {}})
         self.assertEqual(config_models.Config().misc.status_position, 'top')
 
     def test_a_value_that_is_not_an_edge_is_a_problem_not_a_crash(self):
