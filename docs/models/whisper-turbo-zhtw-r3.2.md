@@ -41,7 +41,7 @@ voice activity detection），不屬於本文件，授權見文末。
 | 項目 | 授權 | 出處（2026-12-07 查證） |
 |---|---|---|
 | 基底模型 `openai/whisper-large-v3-turbo` | MIT（Copyright (c) 2022 OpenAI） | Hugging Face 模型卡 metadata `license: mit`：<https://huggingface.co/openai/whisper-large-v3-turbo>；著作權行取自 OpenAI Whisper 的 LICENSE：<https://github.com/openai/whisper/blob/main/LICENSE> |
-| **r3.2 權重本身** | **未能確認：維護者尚未決定以哪一種授權釋出權重** | 本 repo 沒有任何檔案寫明；`LICENSING.md` 明說權重不在它的涵蓋範圍內 |
+| **r3.2 權重本身** | **Apache-2.0**（維護者 2026-12-07 決定，與本 repo 程式碼同一授權；基底模型的 MIT 著作權聲明 Copyright (c) 2022 OpenAI 一併保留） | 本 repo 的 `LICENSE`（Apache-2.0 全文） |
 
 在維護者決定之前，散布這個模型時至少要附上基底模型的 MIT 授權全文與上面的著作權行（MIT 的條件），以及下面
 「訓練資料」一節各資料集要求的出處標示。
@@ -90,7 +90,13 @@ r3.2 用的資料組合與 r3 相同（PLAN「Round 3.1」：「same mix」；�
   （`tools/gpu-train/pipeline_r4.sh` 第 10–16 行：加入它們的是 round 4）。這些錄音只用於私下評估、只記錄計數，不散布。
 - 注意：NTUML2021 的 MIT 寫在資料集卡片 YAML 的 `dataset_info` 底下，Hugging Face 因此沒有把它當成資料集的
   授權欄位顯示（API 的 `license` 為空）；卡片的文字是上傳者的聲明。錄音本身是課程講者的講課內容，上傳者
-  與講者的關係以卡片引用的論文（Yang et al., ICASSPW 2024，作者含該課程的講者）為據，未另外向權利人確認。
+  與講者的關係以卡片引用的論文為據，未另外向權利人確認。論文是 Yang et al.,
+  “Investigating Zero-Shot Generalizability on Mandarin-English Code-Switched ASR and Speech-to-text
+  Translation of Recent Foundation Models with Self-Supervision and Weak Supervision”, ICASSPW 2024
+  （<https://arxiv.org/abs/2401.00273>，DOI 10.1109/ICASSPW62465.2024.10626762）。作者包含該課程的講者
+  Hung-yi Lee（李宏毅）。論文第 2.2 節說明 NTUML2021 是作者團隊自己整理、釋出的語料，內容是課程錄音、
+  中文轉寫，以及由 20 多位雙語標註者完成的英文翻譯，並以腳註連到上述 Hugging Face 資料集。論文本身沒有寫
+  語料的授權條款（2026-12-07 查閱）。
 
 ## 評估
 
@@ -104,8 +110,12 @@ character error rate）在雙方都做 OpenCC `s2twp`、去掉標點與空白後
 | r3 | 25.84 % | 6.50 % |
 | 基底 large-v3-turbo | 24.56 % | — |
 
-- `MediaTek-Research/formosaspeech` 是評估專用，從未拿來訓練。它沒有寫授權（資料集卡片只寫衍生自
-  <https://scidm.nchc.org.tw/dataset/grandchallenge>），未能確認其授權；本專案只在評估時下載使用，不散布。
+- `MediaTek-Research/formosaspeech` 是評估專用，從未拿來訓練。它本身沒有寫授權（資料集卡片只寫衍生自
+  <https://scidm.nchc.org.tw/dataset/grandchallenge>），本專案只在評估時下載使用，不散布。
+  它的上游資料集是國家實驗研究院科技政策研究與資訊中心（科政中心）在 SciDM 上發布的「科技大擂台_測試資料集
+  Formosa Language Understanding Dataset (FLUD)」，以「政府資料開放授權條款第 1 版」（OGL-TW-1.0，
+  <https://data.gov.tw/license>）釋出。這是 SciDM API `package_show?id=grandchallenge` 的 `license_id`，
+  2026-12-07 查閱。MediaTek 重新包裝的這一版是否沿用同樣的條款，它沒有寫，所以未能確認。
 - 比較基準（不同一輪量測，條件見 PLAN「Morning report」「Round 3 results」）：Breeze-ASR-25 在 formosaspeech
   22.07 %（不加提示詞）、在 Common Voice zh-TW test 7.87 %（加提示詞）。Breeze-ASR-25 的授權是 Apache-2.0
   （<https://huggingface.co/MediaTek-Research/Breeze-ASR-25>），本專案不散布它。

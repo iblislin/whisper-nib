@@ -355,8 +355,9 @@ class HandList(unittest.TestCase):
         bundled = [e for e in entries if 'whisper-turbo-zhtw' in e.name]
         self.assertEqual(len(bundled), 1)
         for e in bundled:
-            # #41: the weights' own licence is not chosen yet, and the line says so
-            self.assertIn('not yet chosen', e.licence)
+            # #41: the weights are Apache-2.0 (maintainer, 2026-12-07); the base model's MIT stays named
+            self.assertIn('fine-tuned weights Apache-2.0', e.licence)
+            self.assertIn('base model MIT', e.licence)
             self.assertIn(notices.SEE_MODEL_CARD, e.licence)
         self.assertIn('Phosphor Icons', names)
         self.assertIn('MIT License', names['Phosphor Icons'].texts[0][1])
@@ -415,6 +416,24 @@ class ModelCard(unittest.TestCase):
     def test_silero_vad_states_its_verified_licence(self):
         silero = next(e for e in self.entries() if 'Silero' in e.name)
         self.assertTrue(silero.licence.startswith('MIT'), silero.licence)
+
+    def test_the_mit_models_quote_their_full_text(self):
+        # MIT's one condition: the copyright and permission notice go with every copy. The MSI
+        # ships the Silero VAD and weights derived from OpenAI's, so both texts are quoted in full.
+        expected = {'Silero': 'Copyright (c) 2020-present Silero Team',
+                    'whisper-large-v3-turbo': 'Copyright (c) 2022 OpenAI',
+                    'Whisper tokenizer': 'Copyright (c) 2022 OpenAI',
+                    'ggml-whisper-turbo-zhtw-r3.2': 'Copyright (c) 2022 OpenAI'}
+        for key, copyright_line in expected.items():
+            entry = next(e for e in self.entries() if key in e.name)
+            texts = dict(entry.texts)
+            self.assertIn('LICENSE', texts, entry.name)
+            self.assertIn(copyright_line, texts['LICENSE'], entry.name)
+            self.assertIn('Permission is hereby granted, free of charge', texts['LICENSE'], entry.name)
+
+    def test_a_model_entry_without_its_text_is_a_problem(self):
+        bare = notices.Entry('Model: Silero VAD (ggml-silero-v6.2.0.bin)', 'v6.2.0', 'MIT', [], '')
+        self.assertTrue(notices.hand_problems([bare]))
 
 
 class ThemeLicences(unittest.TestCase):
