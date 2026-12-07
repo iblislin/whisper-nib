@@ -217,6 +217,8 @@ class TheForm(unittest.TestCase):
         self.assertTrue(low.field.error())
         self.assertTrue(high.field.error())
         self.assertFalse(w.ok_button.isEnabled())
+        # the messages are short enough that the pair stays side by side (no jump)
+        self.assertTrue(low.field.parentWidget().side_by_side())
         self.assertFalse(w.apply_button.isEnabled())
         high.spin.setValue(6000)
         APP.processEvents()

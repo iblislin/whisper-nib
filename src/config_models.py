@@ -798,9 +798,9 @@ def _duration_conflict(config):
         return {}
     return {
         '.'.join(MAX_DURATION): translate(
-            'config_models', 'Must be longer than Min duration ({low} ms)').format(low=low),
+            'config_models', 'Must be over {low} ms').format(low=low),
         '.'.join(MIN_DURATION): translate(
-            'config_models', 'Must be shorter than Max duration ({high} ms)').format(high=high)}
+            'config_models', 'Must be under {high} ms').format(high=high)}
 
 
 def conflicts(config):

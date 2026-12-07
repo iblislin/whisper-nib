@@ -1189,12 +1189,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>只在 {platforms} 上有作用。</translation>
     </message>
     <message>
-        <source>Must be longer than Min duration ({low} ms)</source>
-        <translation>必須比最短錄音長度（{low} ms）長</translation>
+        <source>Must be over {low} ms</source>
+        <translation>必須大於 {low} ms</translation>
     </message>
     <message>
-        <source>Must be shorter than Max duration ({high} ms)</source>
-        <translation>必須比最長錄音長度（{high} ms）短</translation>
+        <source>Must be under {high} ms</source>
+        <translation>必須小於 {high} ms</translation>
     </message>
     <message>
         <source>Same as the correction popup hotkey ({popup}): {chord}</source>
