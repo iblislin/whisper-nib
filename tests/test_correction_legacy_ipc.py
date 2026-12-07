@@ -52,6 +52,63 @@ class LegacyName(unittest.TestCase):
         self.assertNotEqual(correction_ipc.legacy_ipc_name({}, 'linux'), new)
 
 
+class FakeStat:
+    def __init__(self, mode, uid):
+        self.st_mode, self.st_uid = mode, uid
+
+
+class LegacySocketPath(unittest.TestCase):
+    """legacy_socket_path: the old name sits in the shared temp dir, so only a real socket owned
+    by this uid is ever connected to (socket squatting)."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix='wwleg')
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.path = os.path.join(self.tmp, f'whisperwriter-{os.getuid()}')
+
+    def path_of(self, **kwargs):
+        return correction_ipc.legacy_socket_path(self.tmp, {}, 'linux', **kwargs)
+
+    def test_our_own_socket_is_used_by_absolute_path(self):
+        recorder = Recorder(self.path)
+        self.addCleanup(recorder.close)
+        self.assertEqual(self.path_of(), self.path)
+
+    def test_nothing_there_is_none(self):
+        self.assertIsNone(self.path_of())
+
+    def test_a_symlink_is_refused_even_to_our_own_socket(self):
+        target = os.path.join(self.tmp, 'target')
+        recorder = Recorder(target)
+        self.addCleanup(recorder.close)
+        os.symlink(target, self.path)
+        self.assertIsNone(self.path_of())
+
+    def test_a_regular_file_is_refused(self):
+        with open(self.path, 'w'):
+            pass
+        self.assertIsNone(self.path_of())
+
+    def test_a_socket_of_another_uid_is_refused(self):
+        recorder = Recorder(self.path)
+        self.addCleanup(recorder.close)
+        self.assertEqual(self.path_of(), self.path)             # control: ours is accepted
+        self.assertIsNone(self.path_of(getuid=lambda: os.getuid() + 1))
+        real = os.lstat(self.path)
+        foreign = FakeStat(real.st_mode, os.getuid() + 1)
+        self.assertIsNone(self.path_of(lstat=lambda p: foreign))
+
+    def test_windows_is_never_tried(self):
+        self.assertIsNone(correction_ipc.legacy_socket_path(
+            self.tmp, {'USERNAME': 'bob'}, 'win32', lstat=lambda p: FakeStat(0o140600, 0)))
+
+    def test_an_overridden_name_has_no_legacy(self):
+        recorder = Recorder(self.path)
+        self.addCleanup(recorder.close)
+        self.assertIsNone(correction_ipc.legacy_socket_path(
+            self.tmp, {correction_ipc.IPC_NAME_ENV: 'wwtest-x'}, 'linux'))
+
+
 class Recorder(QObject):
     """A QLocalServer that records what each connection sent."""
 
@@ -116,6 +173,35 @@ class FallbackCase(unittest.TestCase):
         self.assertIn('not running', err)
         self.assertIn(self.new_path, err)
         self.assertNotIn(self.legacy_path, err)
+
+    def test_a_symlink_at_the_legacy_path_is_refused(self):
+        target = os.path.join(self.tmp, 'squatter')
+        squatter = self.listen(target)
+        os.symlink(target, self.legacy_path)
+        code, err = self.run_client()
+        self.assertEqual(code, 1)
+        self.assertIn('not running', err)
+        self.assertEqual((squatter.connections, squatter.received), (0, []))
+
+    def test_no_new_name_never_tries_legacy(self):
+        import importlib.machinery
+        import importlib.util
+        loader = importlib.machinery.SourceFileLoader(
+            'whisper_correct_under_test', os.path.join(REPO, 'bin', 'whisper-correct'))
+        module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(module)
+        legacy = self.listen(self.legacy_path)
+        asked = []
+        module.QCoreApplication = lambda argv: None     # one Q(Core)Application per process
+        module.ipc_name = lambda: None
+        module.legacy_socket_path = lambda temp_dir: asked.append(temp_dir)
+        argv, sys.argv = sys.argv, ['whisper-correct']
+        try:
+            code = module.main()
+        finally:
+            sys.argv = argv
+        self.assertEqual((code, asked), (1, []))
+        self.assertEqual(legacy.connections, 0)
 
     def test_new_present_never_tries_legacy(self):
         new, legacy = self.listen(self.new_path), self.listen(self.legacy_path)

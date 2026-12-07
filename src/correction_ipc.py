@@ -239,3 +239,34 @@ def legacy_ipc_name(environ=None, platform=None):
     # Windows has no os.getuid; the user name served the same purpose there.
     user = environ.get('USERNAME', 'user') if platform == 'win32' else os.getuid()
     return f'whisperwriter-{user}'
+
+
+def legacy_socket_path(temp_dir, environ=None, platform=None, getuid=None, lstat=None):
+    """The absolute path of the pre-0.2.1 socket, only when it is safe to talk to; else None.
+
+    The old name sits in the shared temp directory, where any local user could create it first
+    and receive what the client sends (socket squatting). So the client connects only to a path
+    that is a real socket (not a symlink) owned by this uid. `temp_dir` is QDir::tempPath() as
+    the client's Qt resolves it, passed in because this module imports no Qt.
+
+    None on Windows (a pipe name is global to the machine and cannot be checked for its owner;
+    the updater already waits for the old process to exit), and while the name is overridden
+    by WHISPERWRITER_IPC_NAME (a test instance has no legacy socket). Removable after 0.3.0
+    with legacy_ipc_name().
+    """
+    environ = os.environ if environ is None else environ
+    platform = sys.platform if platform is None else platform
+    if platform == 'win32' or environ.get(IPC_NAME_ENV):
+        return None
+    import stat
+    getuid = getuid or os.getuid
+    lstat = lstat or os.lstat
+    path = os.path.join(temp_dir, legacy_ipc_name(environ, platform))
+    try:
+        info = lstat(path)
+    except OSError:
+        return None
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISSOCK(info.st_mode) \
+            or info.st_uid != getuid():
+        return None
+    return path
