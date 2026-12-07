@@ -27,8 +27,9 @@ height. The peaks arrive through `push_level` (the recorder's `levelSignal`).
 
 When Recording turns into Transcribing the label does not jump (rc.6 item 3): its width shrinks to
 the new width and its background fades from the REC red to the label grey, both from one progress
-value over DURATION_FAST_MS with an in-out easing; the text and icon switch at once, and the
-window mask (without a compositor) is re-cut on every frame because every frame is a resize. The
+value over DURATION_FAST_MS with an in-out easing, and so does the text colour (white to the
+label's dark grey, #38); the text and icon switch at once (the engraved logo's ink is
+recomputed from the blended background on every frame), and the window mask (without a compositor) is re-cut on every frame because every frame is a resize. The
 label has no border (a solid Fomantic label draws none), so there is no border colour to fade.
 """
 from collections import deque
@@ -96,7 +97,7 @@ WAVE_PEAKS = 100
 WAVE_FPS = 30
 ERROR_HIDE_MS = 3000  # an error is not always followed by 'idle', so hide it ourselves
 NOTICE_HIDE_MS = 3500  # long enough to read why a correction was only pasted
-# REC -> Transcribing: width and background colour, DURATION_FAST_MS (Fomantic has no such
+# REC -> Transcribing: width, background and text colour, DURATION_FAST_MS (Fomantic has no such
 # animation, so WhisperWriter's own step), eased in and out.
 MORPH_EASING = QEasingCurve.InOutCubic
 # Where the label sits (rc.8 item 4, `misc.status_position`): an edge of the screen's available
@@ -114,6 +115,13 @@ def _rgba(css):
         r, g, b, a = (p.strip() for p in css[5:-1].split(','))
         return QColor(int(r), int(g), int(b), round(float(a) * 255))
     return QColor(css)
+
+
+def _blend(start, end, t):
+    """The colour a fraction t of the way from `start` to `end` (QColors, alpha included)."""
+    return QColor(*(round(a + (b - a) * t) for a, b in
+                    ((start.red(), end.red()), (start.green(), end.green()),
+                     (start.blue(), end.blue()))), round(start.alpha() + (end.alpha() - start.alpha()) * t))
 
 
 def _over(fg_css, bg_css):
@@ -204,7 +212,8 @@ class RecIndicator(QWidget):
         self.morph.setDuration(DURATION_FAST_MS)
         self.morph.setEasingCurve(MORPH_EASING)
         self.morph.valueChanged.connect(self._morph_frame)
-        self._morph_from = (0, QColor())             # (width px, background) it started from
+        self._morph_from = (0, QColor(), QColor())   # (width px, background, text colour) it started from
+        self._morph_progress = 0.0
         self._anchor = ('top', 0, 0)                 # (position, x, y) the label is laid out around
         self._position_source = position_source or self._configured_position
         self._wave = False                           # the waveform is part of the label
@@ -304,14 +313,18 @@ class RecIndicator(QWidget):
 
     def background_color(self):
         """The label colour being drawn: the status colour, or its blend while it morphs."""
-        if self.morph.state() == QAbstractAnimation.Stopped:
-            return _rgba(self._background)
-        start = self._morph_from[1]
         end = _rgba(self._background)
-        t = self._morph_progress
-        return QColor(*(round(a + (b - a) * t) for a, b in
-                        ((start.red(), end.red()), (start.green(), end.green()),
-                         (start.blue(), end.blue()))), round(start.alpha() + (end.alpha() - start.alpha()) * t))
+        if self.morph.state() == QAbstractAnimation.Stopped:
+            return end
+        return _blend(self._morph_from[1], end, self._morph_progress)
+
+    def text_color(self):
+        """The text colour being drawn: the status colour, or its blend while it morphs, on the
+        same progress value as the background (#38)."""
+        end = _rgba(self._text_color)
+        if self.morph.state() == QAbstractAnimation.Stopped:
+            return end
+        return _blend(self._morph_from[2], end, self._morph_progress)
 
     def _icon_px(self):
         return self._em()    # label.css: an icon inside a label is 1em
@@ -408,7 +421,8 @@ class RecIndicator(QWidget):
                 painter.drawPixmap(QRectF(-size / 2, -size / 2, size, size), pm, QRectF(pm.rect()))
             painter.restore()
             x += self._icon_slot()[0] + round(LABEL_ICON_GAP_EM * em)
-        painter.setPen(_rgba(self._text_color))
+        text_color = self.text_color()
+        painter.setPen(text_color)
         painter.drawText(QPointF(x, self._text_baseline()), self._text)
         if self._wave:
             bar, gap, wave_w = self._wave_metrics()
@@ -417,7 +431,7 @@ class RecIndicator(QWidget):
             rect = QRectF(x + text_w + round(LABEL_ICON_GAP_EM * em), inset, wave_w,
                           self.height() - 2 * inset)
             shown = [level ** 0.5 for level in self._levels]
-            paint_peak_bars(painter, rect, shown, bar, gap, _rgba(self._text_color))
+            paint_peak_bars(painter, rect, shown, bar, gap, text_color)
         painter.end()
 
     def label_region(self):
@@ -495,7 +509,7 @@ class RecIndicator(QWidget):
 
     def _present(self, text, icon_name, icon_color, text_color, background, wave=False, morph=False):
         if morph:
-            self._morph_from = (self.width(), self.background_color())
+            self._morph_from = (self.width(), self.background_color(), self.text_color())
         self._stop_motion()
         self._wave = wave
         self._levels.extend([0.0] * WAVE_PEAKS)     # every label starts from silence
