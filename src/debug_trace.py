@@ -19,10 +19,11 @@ With the flag on:
 - each dictation prints one `timing:` line: audio length, the request build, the server round
   trip, each post-processing step, the typing / pasting and the completion sound, all in
   milliseconds and NEVER the text (see `TIMING_KEYS`);
-- a heartbeat on the GUI thread writes every gap over 100 ms to `<log folder>/stall-traces.log`
-  and, by re-arming `faulthandler.dump_traceback_later` on every beat, makes faulthandler's C
-  watchdog write every thread's Python stack there when the GUI thread stays blocked longer
-  than the threshold (200 ms by default): the stacks show who holds the GIL;
+- a heartbeat on the GUI thread writes every gap over 100 ms to `<log folder>/stall-traces.log`,
+  and a Python watchdog thread writes every thread's Python stack there, once per stall, when
+  the GUI thread stays blocked longer than the threshold (200 ms by default), with how late
+  the watchdog itself woke: the stacks and the delay show who holds the GIL (#54: no longer
+  faulthandler's C watchdog, which crashed the process);
 - `--replay <wav>` reads a recording instead of the microphone (module `replay_input`) and
   runs it through the configured recording mode, the way PortAudio would deliver it. Results
   are never typed or pasted in a replay.
@@ -31,12 +32,12 @@ The timing is measured by wrapping the application's own functions while the fla
 (`install_timing`), so the code the application runs without the flag is not touched.
 """
 import collections
-import faulthandler
 import functools
 import os
 import sys
 import threading
 import time
+import traceback
 import types
 
 import app_paths
@@ -457,14 +458,27 @@ def _wrap_typing_and_chime(host):
 
 # -- the stall detector -----------------------------------------------------------------------
 
+WATCHDOG_THREAD = 'stall-watchdog'
+WATCHDOG_MAX_POLL_S = 0.025
+WATCHDOG_MIN_POLL_S = 0.005
+
+
 class StallDetector:
-    """A heartbeat on the GUI thread that records every gap and dumps the stacks of a stall.
+    """A heartbeat on the GUI thread that records every gap, and a watchdog thread that writes
+    every thread's stack when the heartbeat stops for longer than the threshold.
 
     Each beat (about every 16 ms) compares the time with the previous beat: a gap over
-    `gap_ms` becomes one line in the stall log. Each beat also re-arms
-    `faulthandler.dump_traceback_later(threshold, repeat=False)` on the same file, so a GUI
-    thread that does not come back for `threshold_s` has every thread's Python stack written
-    by faulthandler's C watchdog, which runs without the GIL: the stacks show who holds it.
+    `gap_ms` becomes one line in the stall log, written when the GUI thread is back.
+
+    The watchdog is a Python daemon thread that wakes every few milliseconds. When the last
+    beat is older than `threshold_s` it takes `sys._current_frames()` and the thread names
+    while holding the GIL and writes one `GUI stall:` block with every thread's stack, once per
+    stall, while the stall is still going on. #54: this used to be faulthandler's C watchdog
+    (`dump_traceback_later`), which walks the other threads' frames WITHOUT the GIL; at a low
+    threshold with several Python threads running that crashed python312.dll on Windows
+    (0xc0000005, the dump cut at `File `). Reading frames under the GIL is safe, and the
+    watchdog's own lateness in waking up (`watchdog_late_ms`) is the evidence the pure-Python
+    watchdog adds: it cannot run while another thread keeps the GIL.
     """
 
     def __init__(self, path=None, threshold_s=DEFAULT_STALL_MS / 1000, gap_ms=GAP_RECORD_MS,
@@ -474,10 +488,18 @@ class StallDetector:
         self.gap_ms = gap_ms
         self.heartbeat_ms = heartbeat_ms
         self.gaps = []                     # (start time, length in ms), in this run
+        self.dumps = 0                     # GUI stall blocks written, in this run
         self.beats = 0
         self._file = None
         self._timer = None
-        self._last = None
+        self._last = None                  # perf_counter of the last beat
+        self._last_wall = None             # time.time of the last beat
+        self._gui_ident = None
+        self._dumped_beat = None           # the beat count whose stall was already dumped
+        self._lock = threading.Lock()      # one writer at a time: GUI gap lines and dumps
+        self._stopping = threading.Event()
+        self._watchdog = None
+        self.poll_s = min(WATCHDOG_MAX_POLL_S, max(WATCHDOG_MIN_POLL_S, threshold_s / 4))
 
     def start(self):
         from PySide6.QtCore import QTimer, Qt
@@ -490,36 +512,92 @@ class StallDetector:
         self._timer.setTimerType(Qt.PreciseTimer)
         self._timer.setInterval(self.heartbeat_ms)
         self._timer.timeout.connect(self._beat)
+        self._gui_ident = threading.get_ident()          # start() runs on the GUI thread
         self._last = time.perf_counter()
-        self._arm()
+        self._last_wall = time.time()
+        self._stopping.clear()
+        self._watchdog = threading.Thread(target=self._watch, name=WATCHDOG_THREAD, daemon=True)
+        self._watchdog.start()
         self._timer.start()
 
     def _write(self, message):
-        self._file.write(f'{format_stamp()} {message}\n')
-        self._file.flush()
+        self._write_text(f'{format_stamp()} {message}\n')
 
-    def _arm(self):
-        faulthandler.dump_traceback_later(self.threshold_s, repeat=False, file=self._file)
+    def _write_text(self, text):
+        with self._lock:
+            if self._file is None:
+                return
+            self._file.write(text)
+            self._file.flush()
 
     def _beat(self):
         now = time.perf_counter()
         gap = (now - self._last) * 1000.0
         self._last = now
+        self._last_wall = time.time()
         self.beats += 1
         if gap > self.gap_ms:
-            started = time.time() - gap / 1000.0
+            started = self._last_wall - gap / 1000.0
             self.gaps.append((started, gap))
             self._write(f'GUI gap: start={format_stamp(started)} length_ms={gap:.0f}')
-        self._arm()
+
+    # -- the watchdog thread ----------------------------------------------------------------
+
+    def _watch(self):
+        while True:
+            asked = time.perf_counter()
+            if self._stopping.wait(self.poll_s):
+                return
+            woke = time.perf_counter()
+            late_ms = max(0.0, (woke - asked - self.poll_s) * 1000.0)
+            # read the heartbeat once: the GUI thread may beat in between
+            beats, last, last_wall = self.beats, self._last, self._last_wall
+            blocked = woke - last
+            if blocked > self.threshold_s and self._dumped_beat != beats:
+                self._dumped_beat = beats
+                self._dump(last_wall, blocked * 1000.0, late_ms)
+
+    def _dump(self, started_wall, blocked_ms, late_ms):
+        """Write every thread's stack. Everything is read while this thread holds the GIL
+        (sys._current_frames returns real frame objects, kept alive by the dict), and the
+        stacks are extracted without reading source files, so no other thread runs between
+        the snapshot and the walk; the source lines are looked up afterwards."""
+        frames = sys._current_frames()
+        names = {thread.ident: thread.name for thread in threading.enumerate()}
+        stacks = []
+        for ident, frame in frames.items():
+            summary = traceback.StackSummary.extract(traceback.walk_stack(frame),
+                                                     lookup_lines=False)
+            summary.reverse()
+            stacks.append((ident, summary))
+        del frames
+        lines = [f'{format_stamp()} GUI stall: start={format_stamp(started_wall)} '
+                 f'blocked_ms={blocked_ms:.0f} watchdog_late_ms={late_ms:.0f} '
+                 f'threshold_ms={self.threshold_s * 1000:.0f} threads={len(stacks)}\n']
+        # the GUI thread first, then the others by name
+        stacks.sort(key=lambda item: (item[0] != self._gui_ident, names.get(item[0], '')))
+        for ident, summary in stacks:
+            name = names.get(ident, '?')
+            marker = ' (GUI thread)' if ident == self._gui_ident else ''
+            lines.append(f"Thread '{name}' ident={ident:#x}{marker} (most recent call last):\n")
+            lines.extend(summary.format())
+        lines.append(f'{format_stamp()} end of stall stacks\n')
+        self.dumps += 1
+        self._write_text(''.join(lines))
 
     def stop(self):
         if self._timer is not None:
             self._timer.stop()
             self._timer = None
-        if self._file is not None:
-            faulthandler.cancel_dump_traceback_later()
-            self._file.close()
-            self._file = None
+        self._stopping.set()
+        if self._watchdog is not None:
+            if self._watchdog is not threading.current_thread():
+                self._watchdog.join(5)
+            self._watchdog = None
+        with self._lock:
+            if self._file is not None:
+                self._file.close()
+                self._file = None
 
 
 # -- replay -----------------------------------------------------------------------------------
