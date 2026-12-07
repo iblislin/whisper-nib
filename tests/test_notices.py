@@ -214,6 +214,47 @@ class LgplSources(unittest.TestCase):
         self.assertIn('  source: https://code.qt.io/cgit/pyside/pyside-setup.git/tag/?h=v6.12.1', text)
 
 
+class MplSources(unittest.TestCase):
+    """#41: MPL-2.0 section 3.2(a): every MPL entry says where the source of ITS version is."""
+
+    MPL = ('certifi', 'tqdm')
+
+    def real_lock(self):
+        with open(os.path.join(REPO, 'packaging', 'windows', 'requirements.txt'), encoding='utf-8') as f:
+            return dict(notices.lock_packages(f.read()))
+
+    def test_every_mpl_package_of_the_real_lock_has_a_source_for_its_locked_version(self):
+        lock = self.real_lock()
+        for name in self.MPL:
+            self.assertIn(name, lock)       # control: the two MPL packages the MSI bundles
+            template = notices.MPL_SOURCES.get(name)
+            self.assertTrue(template, name)
+            source = template.format(version=lock[name])
+            self.assertTrue(source.startswith('https://'), name)
+            self.assertIn(lock[name], source, name)     # the tree of exactly this version
+
+    def test_a_fake_mpl_package_without_a_source_is_a_problem(self):
+        DISTS['fakempl'] = FakeDist('3.0', {'License-Expression': 'MPL-2.0 AND MIT'},
+                                    {'x.dist-info/licenses/LICENCE': 'TEXT'})
+        self.addCleanup(DISTS.pop, 'fakempl')
+        entries, problems = notices.collect([('fakempl', '3.0')], find, {})
+        self.assertEqual(entries[0].source, '')
+        self.assertTrue(any('fakempl' in p and 'MPL_SOURCES' in p for p in problems), problems)
+
+    def test_a_listed_mpl_package_gets_its_versioned_source_rendered(self):
+        DISTS['certifi'] = FakeDist('2026.11.20', {'License-Expression': 'MPL-2.0'},
+                                    {'certifi-2026.11.20.dist-info/licenses/LICENSE': 'MPL TEXT'})
+        self.addCleanup(DISTS.pop, 'certifi')
+        entries, problems = notices.collect([('certifi', '2026.11.20')], find, {})
+        self.assertEqual(problems, [])
+        text = notices.render(entries, [])
+        self.assertIn('  source: https://github.com/certifi/python-certifi/tree/2026.11.20', text)
+
+    def test_a_non_mpl_package_needs_no_source(self):
+        _entries, problems = notices.collect([('six', '1.17.0')], find, {})
+        self.assertEqual(problems, [])
+
+
 EXCEPTION_SENTENCE = 'unlimited permission to link or embed compiled bootloader'
 
 # What the wheels of the locked versions really declare (read 2026-12-07 from
@@ -314,7 +355,9 @@ class HandList(unittest.TestCase):
         breeze = [e for e in entries if 'breeze' in e.name.lower()]
         self.assertTrue(breeze)
         for e in breeze:
-            self.assertEqual(e.licence, notices.SEE_MODEL_CARD)
+            # #41: the weights' own licence is not chosen yet, and the line says so
+            self.assertIn('not yet chosen', e.licence)
+            self.assertIn(notices.SEE_MODEL_CARD, e.licence)
         self.assertIn('Phosphor Icons', names)
         self.assertIn('MIT License', names['Phosphor Icons'].texts[0][1])
 
@@ -322,6 +365,73 @@ class HandList(unittest.TestCase):
         problems = notices.hand_problems(notices.hand_entries(None, 'v1.9.6', None, REPO))
         self.assertTrue(any('whisper.cpp' in p for p in problems), problems)
         self.assertTrue(any('Python' in p for p in problems), problems)
+
+
+class ModelCard(unittest.TestCase):
+    """#41: the bundled model's entry points at a model card that exists in the repository, and
+    no entry presents Breeze-ASR-25 as part of what the MSI ships or derives from."""
+
+    def entries(self):
+        return notices.hand_entries(None, 'v1.9.6', None, REPO)
+
+    def test_the_model_card_exists_and_the_model_entry_points_at_it(self):
+        self.assertTrue(os.path.isfile(os.path.join(REPO, notices.MODEL_CARD_PATH)), notices.MODEL_CARD_PATH)
+        model = next(e for e in self.entries() if 'ggml-breeze-turbo-r32' in e.name)
+        self.assertTrue(model.source.endswith('/' + notices.MODEL_CARD_PATH), model.source)
+        self.assertIn('MIT', model.licence)          # the base model's licence, verified
+
+    def test_the_model_card_says_breeze_asr_25_is_not_the_base(self):
+        with open(os.path.join(REPO, notices.MODEL_CARD_PATH), encoding='utf-8') as f:
+            card = f.read()
+        self.assertIn('openai/whisper-large-v3-turbo', card)
+        self.assertIn('不是 MediaTek 的 Breeze-ASR-25', card)
+        self.assertIn('比較基準', card)
+
+    def test_breeze_asr_25_is_not_listed_as_shipped_or_as_a_training_source(self):
+        for e in self.entries():
+            self.assertNotIn('training reference', e.name)
+            self.assertFalse(e.name.startswith('Model: MediaTek-Research/Breeze-ASR-25'), e.name)
+        model = next(e for e in self.entries() if 'ggml-breeze-turbo-r32' in e.name)
+        self.assertIn('not derived from MediaTek Breeze-ASR-25', model.name)
+
+    def test_silero_vad_states_its_verified_licence(self):
+        silero = next(e for e in self.entries() if 'Silero' in e.name)
+        self.assertTrue(silero.licence.startswith('MIT'), silero.licence)
+
+
+class ThemeLicences(unittest.TestCase):
+    """#41: the theme's values come from Semantic UI 2.5.0 and Fomantic-UI 2.9.4 CSS; the notices
+    quote their MIT texts from src/semantic_qt/LICENSES/, not a one-line paraphrase."""
+
+    SEMANTIC = 'Semantic UI (semantic-ui-css)'
+    FOMANTIC = 'Fomantic-UI (fomantic-ui-css)'
+
+    def entries(self, repo=REPO):
+        return {e.name: e for e in notices.hand_entries(None, 'v1.9.6', None, repo)}
+
+    def test_both_entries_quote_the_mit_text_from_the_repo(self):
+        names = self.entries()
+        semantic = dict(names[self.SEMANTIC].texts)
+        self.assertIn('Copyright (c) 2015 Semantic Org', semantic['LICENSE'])
+        self.assertIn('Permission is hereby granted, free of charge', semantic['LICENSE'])
+        fomantic = dict(names[self.FOMANTIC].texts)
+        self.assertIn('Permission is hereby granted, free of charge', fomantic['LICENSE.md'])
+        self.assertIn('Copyright 2025 Contributors', fomantic['copyright'])
+
+    def test_the_texts_are_rendered(self):
+        text = notices.render([], list(self.entries().values()))
+        self.assertIn(self.SEMANTIC + ' 2.5.0 -- LICENSE', text)
+        self.assertIn(self.FOMANTIC + ' 2.9.4 -- LICENSE.md', text)
+
+    def test_a_missing_theme_licence_file_is_a_problem(self):
+        empty_repo = tempfile.mkdtemp()     # no src/semantic_qt/LICENSES/ in it
+        problems = notices.hand_problems(list(self.entries(empty_repo).values()))
+        self.assertTrue(any(self.SEMANTIC in p for p in problems), problems)
+        self.assertTrue(any(self.FOMANTIC in p for p in problems), problems)    # copyright note alone is not enough
+
+    def test_with_the_files_present_neither_is_a_problem(self):
+        problems = notices.hand_problems(list(self.entries().values()))
+        self.assertFalse([p for p in problems if 'UI' in p], problems)
 
 
 if __name__ == '__main__':

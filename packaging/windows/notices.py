@@ -15,8 +15,9 @@ Two parts:
    text kept in packaging/windows/licenses/), else generation fails.
 2. A hand list of what pip does not install: the Python runtime, whisper.cpp, the Phosphor
    icons, the Semantic UI / Fomantic-UI values of the theme, the logo, and the model weights.
-   A model's licence is written only when a file in this repository states it; otherwise the
-   entry says SEE_MODEL_CARD -- never a guess.
+   A model's licence is written only when it was verified at its source or a file in this
+   repository states it; what is not settled (the fine-tuned weights' own licence) is said to
+   be not settled, pointing at the model card docs/models/breeze-turbo-r32.md -- never a guess.
 
 The workflow runs `ci.py notices` before PyInstaller and fails when a locked package is
 missing from the file or has no licence text.
@@ -30,6 +31,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LICENCES_DIR = os.path.join(HERE, 'licenses')
 
 SEE_MODEL_CARD = 'licence: see model card'
+
+# #41: the bundled model's card, and the licence line written for it (every fact behind it is cited
+# in the card). Change the line when the maintainer chooses a licence for the weights.
+MODEL_CARD_PATH = 'docs/models/breeze-turbo-r32.md'
+MODEL_CARD_URL = 'https://github.com/iblislin/whisper-nib/blob/main/' + MODEL_CARD_PATH
+MODEL_CARD_LICENCE = ('base model MIT (Copyright (c) 2022 OpenAI); licence of the fine-tuned weights '
+                      'not yet chosen by the maintainer; training data and their licences: ' + SEE_MODEL_CARD)
 RULE = '=' * 78
 
 # Packages whose wheel carries no licence text, and the licence they are taken under. PySide6
@@ -76,6 +84,20 @@ LGPL_SOURCES = {
     'pyside6-essentials': 'https://code.qt.io/cgit/pyside/pyside-setup.git/tag/?h=v{version}',
     'shiboken6': 'https://code.qt.io/cgit/pyside/pyside-setup.git/tag/?h=v{version}',
     'pynput': 'https://github.com/moses-palmer/pynput/tree/v{version}',
+}
+
+# #41: MPL-2.0 section 3.2(a) (https://www.mozilla.org/en-US/MPL/2.0/): whoever distributes Covered
+# Software in Executable Form "must inform recipients of the Executable Form how they can obtain a
+# copy of such Source Code Form". The MSI carries these as PyInstaller-compiled modules, so each
+# entry names the upstream source tree of exactly the locked version. Fetched on 2026-12-07 (HTTP
+# 200 for the locked version, 404 for a made-up one):
+#   certifi 2026.11.20: the `Source` Project-URL of its metadata (github.com/certifi/python-certifi),
+#     whose tags are the bare version;
+#   tqdm 4.70.1: the `repository` Project-URL of its metadata (github.com/tqdm/tqdm), tag v4.70.1.
+# A locked package that declares MPL and has no entry here fails `ci.py notices` (see collect()).
+MPL_SOURCES = {
+    'certifi': 'https://github.com/certifi/python-certifi/tree/{version}',
+    'tqdm': 'https://github.com/tqdm/tqdm/tree/v{version}',
 }
 
 _LICENCE_FILE = re.compile(r'(LICEN[CS]E|COPYING|NOTICE)', re.I)
@@ -170,9 +192,12 @@ def collect(packages, find=importlib.metadata.distribution, fallbacks=None, over
             problems.append(f'{name} {version}: no licence in its metadata')
         if not texts:
             problems.append(f'{name} {version}: no licence text in its dist-info and no fallback')
-        source = LGPL_SOURCES.get(name, '').format(version=dist.version)
+        template = LGPL_SOURCES.get(name) or MPL_SOURCES.get(name) or ''
+        source = template.format(version=dist.version)
         if 'LGPL' in (licence or '').upper() and not source:
             problems.append(f'{name} {version}: LGPL, but no source location in LGPL_SOURCES')
+        if 'MPL' in (licence or '').upper() and not source:
+            problems.append(f'{name} {version}: MPL, but no source location in MPL_SOURCES')
         entries.append(Entry(name, dist.version, licence or 'UNKNOWN', texts, source))
     problems += gpl_problems(entries)
     return entries, problems
@@ -230,9 +255,14 @@ def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo):
         content = _read(path)
         return [(name, content)] if content else []
 
-    css_notice = ('The theme copies values (colours, radii, paddings) from the CSS of this '
-                  'project, whose files state: "Released under the MIT license '
-                  '(http://opensource.org/licenses/MIT)".')
+    # #41: the theme copies values (colours, radii, paddings) from these projects' CSS; their MIT
+    # texts are kept verbatim in src/semantic_qt/LICENSES/ (semantic-ui-css: LICENSE of the tag
+    # Semantic-Org/Semantic-UI-CSS 2.5.0; fomantic-ui-css: LICENSE.md of the tag
+    # fomantic/Fomantic-UI-CSS 2.9.4, byte-identical to the fomantic-ui 2.9.4 npm package's).
+    # Fomantic's LICENSE.md has no copyright line, so the one its CSS header carries is quoted.
+    css_licences = os.path.join(repo, 'src', 'semantic_qt', 'LICENSES')
+    fomantic_copyright = ('The header of dist/semantic.css of fomantic-ui 2.9.4 reads: '
+                          '"Copyright 2025 Contributors. Released under the MIT license".')
     return [
         Entry('Python', platform.python_version(), 'PSF-2.0',
               text('LICENSE.txt', python_licence), 'https://www.python.org/'),
@@ -241,32 +271,41 @@ def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo):
         Entry('Phosphor Icons', '2.1.1', 'MIT',
               text('LICENSE', os.path.join(repo, 'assets', 'phosphor', 'LICENSE')),
               'https://github.com/phosphor-icons/core'),
-        Entry('Semantic UI (semantic-ui-css)', '2.5.0', 'MIT', [('notice', css_notice)],
+        Entry('Semantic UI (semantic-ui-css)', '2.5.0', 'MIT',
+              text('LICENSE', os.path.join(css_licences, 'Semantic-UI-CSS-2.5.0-LICENSE')),
               'https://github.com/Semantic-Org/Semantic-UI-CSS'),
-        Entry('Fomantic-UI (fomantic-ui-css)', '2.9.4', 'MIT', [('notice', css_notice)],
+        Entry('Fomantic-UI (fomantic-ui-css)', '2.9.4', 'MIT',
+              text('LICENSE.md', os.path.join(css_licences, 'Fomantic-UI-2.9.4-LICENSE.md'))
+              + [('copyright', fomantic_copyright)],
               'https://github.com/fomantic/Fomantic-UI'),
         Entry('WhisperWriter logo', '', 'Apache-2.0',
               text('LICENSE', os.path.join(repo, 'assets', 'logo', 'LICENSE')), ''),
         Entry('Model: whisper-large-v3-turbo (base of the bundled fine-tuned model)', '',
-              'MIT (as stated in LICENSING.md)', [],
+              'MIT (Copyright (c) 2022 OpenAI; see ' + MODEL_CARD_PATH + ')', [],
               'https://huggingface.co/openai/whisper-large-v3-turbo'),
         Entry('Whisper tokenizer vocabulary (assets/whisper-tokenizer.json, counts prompt tokens)', '',
               'MIT (OpenAI Whisper, as stated in LICENSING.md)', [],
               'https://huggingface.co/openai/whisper-large-v3-turbo'),
-        Entry('Model: ggml-breeze-turbo-r32 (bundled speech model)', 'r32', SEE_MODEL_CARD, [],
-              'the model card of the models-r32 release'),
-        Entry('Model: MediaTek-Research/Breeze-ASR-25 (training reference)', '', SEE_MODEL_CARD, [],
-              'https://huggingface.co/MediaTek-Research/Breeze-ASR-25'),
-        Entry('Model: Silero VAD (ggml-silero-v6.2.0.bin)', 'v6.2.0', SEE_MODEL_CARD, [],
-              'https://github.com/snakers4/silero-vad'),
+        # #41: docs/models/breeze-turbo-r32.md is the model card. The base is MIT; the maintainer
+        # has not chosen a licence for the fine-tuned weights yet, so the entry says so instead of
+        # guessing. Not derived from Breeze-ASR-25 (only the comparison baseline), which is
+        # therefore not listed: it is not distributed.
+        Entry('Model: ggml-breeze-turbo-r32 (bundled speech model; LoRA fine-tune of '
+              'whisper-large-v3-turbo, not derived from MediaTek Breeze-ASR-25)', 'r32',
+              MODEL_CARD_LICENCE, [], MODEL_CARD_URL),
+        # snakers4/silero-vad, LICENSE of the tag v6.2 (fetched 2026-12-07): MIT, "Copyright (c)
+        # 2020-present Silero Team".
+        Entry('Model: Silero VAD (ggml-silero-v6.2.0.bin)', 'v6.2.0', 'MIT (Copyright (c) 2020-present Silero Team)',
+              [], 'https://github.com/snakers4/silero-vad/blob/v6.2/LICENSE'),
     ]
 
 
 def hand_problems(entries):
     """Hand entries that must carry a text but do not (the CI build fails on these)."""
-    required = ('Python', 'whisper.cpp', 'Phosphor Icons', 'WhisperWriter logo')
+    required = ('Python', 'whisper.cpp', 'Phosphor Icons', 'WhisperWriter logo',
+                'Semantic UI (semantic-ui-css)', 'Fomantic-UI (fomantic-ui-css)')
     return [f'{e.name}: licence text not found' for e in entries
-            if e.name in required and not e.texts]
+            if e.name in required and not any(n.startswith('LICENSE') for n, _t in e.texts)]
 
 
 def render(entries, hand):
