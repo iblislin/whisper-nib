@@ -1399,8 +1399,11 @@ class StatusFactsSpec(Base):
     def test_the_always_present_keys(self):
         host = self.host(local_model=None)
         facts = host.status_facts()
+        # load_stage_text / load_percent: where the first load is (#51); None unless loading.
         self.assertEqual(set(facts), {'activation_key', 'mode', 'model', 'model_missing', 'device',
-                                      'last_transcription_s', 'last_audio_s', 'reloading'})
+                                      'last_transcription_s', 'last_audio_s', 'reloading',
+                                      'load_stage_text', 'load_percent'})
+        self.assertEqual((facts['load_stage_text'], facts['load_percent']), (None, None))
 
     def test_activation_key_and_mode(self):
         self.set('recording_options.activation_key', 'f13')

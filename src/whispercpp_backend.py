@@ -63,6 +63,7 @@ import numpy as np
 
 import app_paths
 import config_models
+import load_progress
 import pdeathsig
 import win_job
 from i18n import QT_TRANSLATE_NOOP, translate
@@ -631,6 +632,8 @@ class WhisperCppServer:
         self.logs = _LogRing()
         self.device_log = DeviceLog()
         self.load_s = None
+        # Called with every log line (on the log reader thread): the first load's progress (#51).
+        self.line_hook = None
 
     # lifecycle
 
@@ -695,6 +698,12 @@ class WhisperCppServer:
                 if not line.strip() or _SEGMENT_LINE.match(line):
                     continue   # blank, or a transcribed segment: kept nowhere
                 device_log.feed(line)
+                hook = self.line_hook
+                if hook is not None:
+                    try:
+                        hook(line)
+                    except Exception:  # noqa: BLE001 -- a progress display never stops the log
+                        pass
                 if self._server_log is not None:
                     self._server_log.server(line)
                 self.logs.append(line)
@@ -878,6 +887,9 @@ class WhisperCppBackend:
         server = self._factory(dict(self.opts, use_gpu=use_gpu, flash_attn=flash_attn),
                                server_log=self.server_log)
         self.server = server
+        reporter = load_progress.current()
+        if reporter is not None:
+            server.line_hook = reporter.line
         server.start(abort_if=abort_if)
         return server
 
@@ -901,6 +913,7 @@ class WhisperCppBackend:
         if use_gpu and setting == 'auto' and flash == 'auto':
             gpu_device = gpu_device_index(self.opts)
             abort_if = lambda srv: srv.device_log.predicted_vendor(gpu_device) == 'intel'  # noqa: E731
+        load_progress.report(load_progress.STAGE_START)
         self._event(f"starting whisper-server: gpu {'on' if use_gpu else 'off'}, flash_attn {flash} "
                     f"(setting {setting}), model {os.path.basename(self.opts['model_path'] or '')}")
         try:
@@ -927,6 +940,7 @@ class WhisperCppBackend:
                     f'{server.device_log.flash_attn if server.device_log.flash_attn is not None else "?"}, '
                     f'model ftype {server.device_log.ftype if server.device_log.ftype is not None else "?"}, '
                     f'loaded in {server.load_s:.2f} s')
+        load_progress.report(load_progress.STAGE_WARMUP)
         self.probe = PromptTokenProbe(server)
         self.prompt_tokens = self.probe.count(self.opts['hotwords'], self.opts['language'])
         if self.prompt_tokens > WHISPER_MAX_PROMPT_TOKENS:

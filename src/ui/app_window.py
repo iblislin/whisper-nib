@@ -545,6 +545,12 @@ class AppWindow(SettingsWindow):
         """The ResourceSampler (ui.status_page) that measures memory off the GUI thread."""
         self.status_page.set_sampler(sampler)
 
+    def refresh_status(self):
+        """Re-read the 「狀態」 page's facts now (a load stage changed, #51); a page nobody sees
+        refreshes when it is shown."""
+        if self.status_page.isVisible():
+            self.status_page.refresh_facts()
+
     def set_reloading(self, reloading, last_seconds=None):
         """While the engine is rebuilt: 「正在重新載入引擎…」 on the 「狀態」 page, and the overlay over
         the content area (rc.5 item 23) -- with 「上次約 N 秒」 when `last_seconds`, how long this
