@@ -632,8 +632,9 @@ class WhisperWriterApp(QObject):
             self.reload_backend()
 
     def rebuild_backend(self):
-        # a download may have put another model in use without any setting changing (#13)
-        _run_logged('the model switch', ConfigManager.refresh_model)
+        # a download may have put another model in use without any setting changing (#13):
+        # the window then shows that model's values, or its next Apply would carry the old ones
+        _run_logged('the model switch', self._follow_model_switch)
         self._backend_reload_pending = False
         self._backend_reloading = True
         old = self.local_model
@@ -682,6 +683,13 @@ class WhisperWriterApp(QObject):
     # ----------------------------------------------------------------------------------
     # a model's recommended settings (0.2.1 #13, docs/model-settings-design.md section 7)
     # ----------------------------------------------------------------------------------
+    def _follow_model_switch(self):
+        if ConfigManager.refresh_model():
+            show = getattr(getattr(self, 'settings_window', None), 'show_model_scoped_values',
+                           None)
+            if callable(show):
+                show()
+
     def model_review_rows(self):
         import config_review
         return config_review.rows_for_model(ConfigManager._require())
@@ -701,10 +709,20 @@ class WhisperWriterApp(QObject):
         override and saves, Later records nothing."""
         import config_review
         from ui.review_dialog import MODEL, ReviewDialog
-        model = ConfigManager._require().current_model_id()
+        from semantic_qt import Modal
+        from ui.review_dialog import MODEL_TITLE
+        from i18n import translate as _translate
+        manager = ConfigManager._require()
+        model = manager.current_model_id()
         rows = self.model_review_rows()
         if model is None or not rows:
             self.refresh_model_review()
+            return
+        if manager.read_only:
+            # a file newer than this program is never written: say so, change nothing
+            Modal.message(self.settings_window,
+                          _translate('review_dialog', MODEL_TITLE).format(model=model.family),
+                          '\n'.join(ConfigManager.get_notices()))
             return
         dialog = ReviewDialog(rows, MODEL, model.family, self.settings_window)
         if dialog.exec() == ReviewDialog.Accepted:

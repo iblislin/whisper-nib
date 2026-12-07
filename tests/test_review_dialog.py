@@ -313,6 +313,52 @@ class TheSettingsWindow(unittest.TestCase):
         message.assert_called_once()
 
 
+class ReviewFindings(TheSettingsWindow):
+    """The independent review of the branch (2026-12-08): stale form values after a model
+    switched by a download, and scope changes that must not eat an unapplied edit."""
+
+    def switch_model_behind_the_window(self, path='/m/breeze-turbo-r3'):
+        # what a download does: the model in use changes and no model-scoped value is applied
+        # (here through the CT2 path, which the form then agrees with: only the model-scoped
+        # fields are stale)
+        self.cm.config['model_options']['local']['model_path'] = path
+        field = self.setting(('model_options', 'local', 'model_path'))
+        field.set_value(path)
+        self.w._mark_setting_clean(field)
+        return ConfigManager.refresh_model()
+
+    def test_a_download_switch_then_apply_writes_no_stale_value(self):
+        self.assertEqual(self.setting(TEMPERATURE).value(), 0.3)       # r32's override
+        self.assertTrue(self.switch_model_behind_the_window())
+        # the window was NOT told: it still shows 0.3; the user edits something else
+        self.w.settings['misc.save_recordings'].set_value(5)
+        self.w.apply_settings()
+        self.assertEqual(self.cm.global_value(TEMPERATURE), 0.0)
+        self.assertEqual(self.cm.config['model_options']['common']['temperature'], 0.0)
+        self.assertEqual(list(self.cm.model_overrides), [R32])
+
+    def test_show_model_scoped_values_after_a_switch_shows_the_new_model(self):
+        self.switch_model_behind_the_window()
+        self.w.show_model_scoped_values()
+        self.assertEqual(self.setting(TEMPERATURE).value(), 0.0)
+        self.assertFalse(self.w.has_unsaved_changes())
+
+    def test_back_to_all_models_keeps_an_unapplied_edit(self):
+        self.setting(TEMPERATURE).set_value(0.7)        # not applied
+        self.setting(TEMPERATURE).scope_reset.click()
+        self.assertEqual(self.setting(TEMPERATURE).value(), 0.7)
+        self.assertEqual(self.cm.model_overrides, {})
+        self.assertEqual(self.cm.config['model_options']['common']['temperature'], 0.0)
+        self.assertTrue(self.w.has_unsaved_changes())
+        self.w.apply_settings()
+        self.assertEqual(self.cm.global_value(TEMPERATURE), 0.7)
+
+    def test_back_to_all_models_without_an_edit_shows_the_value_for_all_models(self):
+        self.setting(TEMPERATURE).scope_reset.click()
+        self.assertEqual(self.setting(TEMPERATURE).value(), 0.0)
+        self.assertFalse(self.w.has_unsaved_changes())
+
+
 class TheAppWiring(TheSettingsWindow):
     """main.WhisperWriterApp's notice and review, over a stand-in for the app: the r3.2 in use
     recommends no prompt, and this file's global prompt 'G' is one the user wrote."""
@@ -343,6 +389,19 @@ class TheAppWiring(TheSettingsWindow):
             self.app(window).open_model_review()
         self.assertEqual(self.cm.model_reviews, {})
         window.set_model_review.assert_called_with(R32, 1)
+
+    def test_a_read_only_file_is_refused_without_any_change(self):
+        window = self.w
+        window.set_model_review = mock.Mock()
+        self.cm.read_only = True
+        with mock.patch.object(ReviewDialog, 'exec', return_value=QDialog.Accepted) as review, \
+                mock.patch('semantic_qt.Modal.message') as message:
+            self.app(window).open_model_review()
+        review.assert_not_called()
+        message.assert_called_once()
+        self.assertEqual(self.cm.model_reviews, {})
+        self.assertEqual(self.cm.model_overrides,
+                         {R32: {'model_options': {'common': {'temperature': 0.3}}}})
 
     def test_apply_with_the_laid_out_row_unticked_declines_it_and_the_notice_goes(self):
         window = self.w

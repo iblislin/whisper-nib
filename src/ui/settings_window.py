@@ -1081,7 +1081,18 @@ class SettingsWindow(Window):
         """Take what the widgets show as the applied state."""
         self.flush_lists()
         self.saved_values = self.widget_values()
+        self.scoped_baseline = {s.keys: s.value() for s in self.settings.values()
+                                if s.scope_toggle is not None}
         self.refresh_validation()
+
+    def _mark_setting_clean(self, setting):
+        """Take one setting's widget as applied (its saved form and its baseline)."""
+        if self.saved_values is None:
+            return
+        setting.flush()
+        self.saved_values[(setting.category, setting.sub_category, setting.key)] = setting.raw()
+        if setting.scope_toggle is not None:
+            self.scoped_baseline[setting.keys] = setting.value()
 
     def has_unsaved_changes(self):
         return self.saved_values is not None and self.widget_values() != self.saved_values
@@ -1108,7 +1119,10 @@ class SettingsWindow(Window):
         changed = self.changed_paths()
         if not changed:
             return ''
-        ConfigManager.set_config_values([(s.keys, s.value()) for s in self.settings.values()])
+        # the baseline: what the model-scoped settings showed, so a value the user did not touch
+        # is never copied into a layer (utils.set_config_values)
+        ConfigManager.set_config_values([(s.keys, s.value()) for s in self.settings.values()],
+                                        baseline=getattr(self, 'scoped_baseline', None))
         # the API key lives in .env, not in the configuration file
         key = ConfigManager.get_config_value('model_options', 'api', 'api_key') or ''
         set_key('.env', 'OPENAI_API_KEY', key)
@@ -1162,10 +1176,7 @@ class SettingsWindow(Window):
         for setting in self.settings.values():
             if setting.scope_toggle is not None:
                 setting.set_value(ConfigManager.get_config_value(*setting.keys))
-                if self.saved_values is not None:
-                    setting.flush()
-                    self.saved_values[(setting.category, setting.sub_category, setting.key)] = \
-                        setting.raw()
+                self._mark_setting_clean(setting)
         self.refresh_scopes()
 
     def change_scope(self, setting, scope):
@@ -1173,6 +1184,9 @@ class SettingsWindow(Window):
         「改回所有模型的值」: its copy is removed and the value for all models is in effect. Saved
         at once; an edit not applied yet stays in the form."""
         before = ConfigManager.get_config_value(*setting.keys)
+        self.flush_lists()
+        key = (setting.category, setting.sub_category, setting.key)
+        edited = self.saved_values is not None and setting.raw() != self.saved_values.get(key)
         try:
             ConfigManager.set_scope(setting.keys, scope)
             ConfigManager.save_config()
@@ -1182,11 +1196,17 @@ class SettingsWindow(Window):
             return
         after = ConfigManager.get_config_value(*setting.keys)
         if after != before:
-            setting.set_value(after)
-            if self.saved_values is not None:
-                self.flush_lists()
-                self.saved_values[(setting.category, setting.sub_category, setting.key)] = \
-                    setting.raw()
+            if edited:
+                # the unapplied edit stays in the field; what is applied (and the baseline an
+                # Apply compares against) is now the new layer's value
+                if self.saved_values is not None:
+                    shown = setting.value()
+                    setting.set_value(after)
+                    self._mark_setting_clean(setting)
+                    setting.set_value(shown)
+            else:
+                setting.set_value(after)
+                self._mark_setting_clean(setting)
             self.settings_applied.emit(self.level_of(setting.path), [setting.path])
         self.refresh_scopes()
 
