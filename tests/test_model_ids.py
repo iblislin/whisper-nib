@@ -113,6 +113,14 @@ class FromTheApi(unittest.TestCase):
         self.assertIsNone(model_ids.model_id({'use_api': True, 'api': {'model': None}}))
 
 
+class NotAMapping(unittest.TestCase):
+    def test_model_options_or_a_section_that_is_not_a_mapping_has_no_id(self):
+        for options in (None, 5, 'x', {'local': 3}, {'use_api': True, 'api': 7},
+                        {'local': {'backend': 'whispercpp'}, 'whispercpp': 4}):
+            with self.subTest(options=options):
+                self.assertIsNone(model_ids.model_id(options, resolve=lambda c: models.NO_MODEL))
+
+
 class Canonical(unittest.TestCase):
     def test_legacy_names_map_to_the_current_ones(self):
         self.assertEqual(model_ids.canonical('breeze-turbo-r32'), R32)

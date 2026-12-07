@@ -319,5 +319,106 @@ class Editing(Case):
             ConfigManager.set_model_override(R32, ('misc', 'save_recordings'), 3)
 
 
+class MalformedSections(Case):
+    """A file whose model_options (or a section of it) is null or not a mapping loaded before
+    the per-model layer without crashing (the section stayed as it was, docs/rewrite-specs/
+    utils.md section 6); it still must."""
+
+    def test_an_empty_common_section(self):
+        cm = self.load('model_options:\n  common:\n')
+        self.assertIsNone(cm.config['model_options']['common'])
+
+    def test_model_options_null(self):
+        cm = self.load('model_options: null\n')
+        self.assertIsNone(cm.config['model_options'])
+        self.assertIsNone(cm.current_model_id())
+
+    def test_model_options_a_number(self):
+        cm = self.load('model_options: 5\n')
+        self.assertEqual(cm.config['model_options'], 5)
+        self.assertIsNone(cm.current_model_id())
+
+    def test_a_scalar_local_section(self):
+        cm = self.load('model_options:\n  local: 3\n')
+        self.assertEqual(cm.config['model_options']['local'], 3)
+
+
+class InvalidScopedValuesAreReported(Case):
+    """A model-scoped setting the file gives a refused value is reported like any other:
+    printed, in get_problems(), and the default is used."""
+
+    def load_printing(self, data):
+        import contextlib
+        import io
+        out = io.StringIO()
+        path = self.write(data)
+        cm = ConfigManager()
+        cm.schema = cm.load_config_schema()
+        cm.config = cm.load_default_config()
+        ConfigManager._instance = cm
+        with contextlib.redirect_stdout(out), \
+                mock.patch.dict(os.environ, {'WHISPERWRITER_PROFILE': ''}):
+            cm.load_user_config(path)
+        return cm, out.getvalue()
+
+    def test_a_global_value(self):
+        cm, said = self.load_printing(deep(CT2_R3, {'model_options': {'common': {'temperature': 7}}}))
+        self.assertIn('Configuration problem at model_options.common.temperature', said)
+        self.assertIn('using the default 0.0', said)
+        self.assertIn('model_options.common.temperature', [p for p, _ in cm.problems])
+        self.assertEqual(at(cm.config, TEMPERATURE), 0.0)
+        self.assertEqual(cm.global_value(TEMPERATURE), 0.0)
+
+    def test_a_global_value_hidden_by_an_override_is_still_reported_and_not_reset(self):
+        cm, said = self.load_printing(deep(CT2_R32, {
+            'model_options': {'common': {'temperature': 7}},
+            'model_overrides': {R32: {'model_options': {'common': {'temperature': 0.4}}}}}))
+        self.assertIn('Configuration problem at model_options.common.temperature', said)
+        self.assertIn('model_options.common.temperature', [p for p, _ in cm.problems])
+        self.assertEqual(at(cm.config, TEMPERATURE), 0.4)
+        self.assertEqual(cm.global_value(TEMPERATURE), 0.0)
+
+
+class EditingWithABaseline(Case):
+    """The settings window passes what the form was loaded with: a value equal to it is
+    unchanged, even when the model in use changed meanwhile (a download, #13 review 1)."""
+
+    def overridden(self):
+        return self.load(deep(CT2_R32, {'model_options': {'common': {'initial_prompt': 'G'}},
+                                        'model_overrides': {R32: {'model_options': {'common': {
+                                            'temperature': 0.3}}}}}))
+
+    def test_a_stale_form_value_is_not_written_after_the_model_changed(self):
+        cm = self.overridden()
+        cm.config['model_options']['local']['model_path'] = '/m/breeze-turbo-r3'
+        self.assertTrue(ConfigManager.refresh_model())
+        self.assertEqual(at(cm.config, TEMPERATURE), 0.0)
+        # the form still shows r32's 0.3; the user changed something else
+        ConfigManager.set_config_values([(TEMPERATURE, 0.3), (('misc', 'save_recordings'), 5)],
+                                         baseline={TEMPERATURE: 0.3})
+        self.assertEqual(cm.global_value(TEMPERATURE), 0.0)
+        self.assertEqual(at(cm.config, TEMPERATURE), 0.0)
+        self.assertEqual(list(cm.model_overrides), [R32])
+
+    def test_an_edit_and_a_model_switch_in_one_apply_go_to_the_old_models_override(self):
+        # ruling 5: the edit lands in the layer it was displayed from, then the model switches
+        cm = self.overridden()
+        ConfigManager.set_config_values([
+            (('model_options', 'local', 'model_path'), '/m/breeze-turbo-r3'),
+            (TEMPERATURE, 0.5)], baseline={TEMPERATURE: 0.3})
+        self.assertEqual(cm.override_value(R32, TEMPERATURE), 0.5)
+        self.assertEqual(cm.global_value(TEMPERATURE), 0.0)
+        self.assertEqual(at(cm.config, TEMPERATURE), 0.0)      # r3 now: the global value
+
+    def test_an_edit_and_a_model_switch_go_to_the_global_value_without_an_override(self):
+        cm = self.overridden()
+        ConfigManager.set_config_values([
+            (('model_options', 'local', 'model_path'), '/m/breeze-turbo-r3'),
+            (PROMPT, 'X')], baseline={PROMPT: 'G'})
+        self.assertEqual(cm.global_value(PROMPT), 'X')
+        self.assertEqual(at(cm.config, PROMPT), 'X')
+        self.assertEqual(cm.override_value(R32, PROMPT, 'none'), 'none')
+
+
 if __name__ == '__main__':
     unittest.main()

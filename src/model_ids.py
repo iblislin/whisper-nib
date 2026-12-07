@@ -97,12 +97,18 @@ def model_id(model_options, resolve=None):
     """The ModelId of the model `model_options` (the configuration's section) puts in use, or
     None when there is none. `resolve(configured_path)` answers which whisper.cpp model is in
     use (default: models.resolve_model, which looks at the disk)."""
-    options = model_options or {}
+    options = model_options if isinstance(model_options, dict) else {}
     if options.get('use_api'):
-        name = ((options.get('api') or {}).get('model') or '').strip()
+        api = options.get('api')
+        name = api.get('model') if isinstance(api, dict) else None
+        name = name.strip() if isinstance(name, str) else ''
         return ModelId('api:' + name, 'api:' + name) if name else None
-    local = options.get('local') or {}
+    local = options.get('local')
+    if not isinstance(local, dict):
+        return None
     if local.get('backend') == 'whispercpp':
+        if not isinstance(options.get('whispercpp'), dict):
+            return None
         resolve = resolve or models.resolve_model
         choice = resolve(models.configured_model_path(options))
         path = choice.path if choice else None
@@ -112,12 +118,13 @@ def model_id(model_options, resolve=None):
         if file_name in _bundled_names():
             file_name = _full_variant_file()
         return _canonical_id(*split_ggml(file_name))
-    path = (local.get('model_path') or '').strip()
+    path = local.get('model_path')
+    path = path.strip() if isinstance(path, str) else ''
     if path:
         name = _base_name(path)
         return _canonical_id(name, name)
     size = local.get('model')
-    if not size:
+    if not isinstance(size, str) or not size:
         return None
     size = SIZE_ALIASES.get(size, size)
     return ModelId(size, size)
