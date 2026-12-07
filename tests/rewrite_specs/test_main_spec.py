@@ -323,6 +323,8 @@ class ConstructionSpec(Base):
             mock.patch.object(main, 'apply_theme', record('apply_theme')),
             mock.patch.object(main, 'QIcon', record('QIcon', 'ICON')),
             mock.patch.object(main.ConfigManager, 'initialize', record('initialize')),
+            # 0.2.1 #63: recorded, never run here (it would create the real data folder)
+            mock.patch.object(main.models, 'ensure_models_dir', record('ensure_models_dir')),
             mock.patch.object(main.ConfigManager, 'config_file_exists',
                               lambda: calls.append('config_file_exists') or config_exists),
             mock.patch.object(main.ConfigManager, 'get_config_value', get_value),
@@ -353,7 +355,8 @@ class ConstructionSpec(Base):
     def test_steps_run_in_this_order(self):
         self.launch(config_exists=True)
         names = [c if isinstance(c, str) else c[0] for c in self.calls]
-        order = ['QApplication', 'apply_theme', 'quit_policy', 'QIcon', 'initialize', 'Chime',
+        order = ['QApplication', 'apply_theme', 'quit_policy', 'QIcon', 'initialize',
+                 'ensure_models_dir', 'Chime',
                  'get_config_value', 'i18n.apply', 'config_file_exists', 'AppWindow',
                  'connect_window', 'LoadTimes', 'initialize_components']
         positions = [names.index(n) for n in order]

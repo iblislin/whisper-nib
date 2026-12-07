@@ -268,7 +268,8 @@ Steps, in this order (the test records the order):
    **[QUIRK]** the path is relative to the working directory, unlike the tray's icons, which
    resolve against the bundle directory; the program relies on being started from the repository
    (or bundle) root.
-5. `ConfigManager.initialize()`.
+5. `ConfigManager.initialize()`, then `models.ensure_models_dir()` (0.2.1 #63: the models folder
+   exists from the start; a failure is printed, never raised).
 6. `chime = Chime(self)`; connect its `failed` signal (argument: a reason string) to a function
    that calls `self.notify(TRAY_HINT_TITLE, <CHIME_FAILED translated, formatted with reason>)`.
    The lookup of `self.notify` happens when the signal fires.
