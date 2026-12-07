@@ -789,8 +789,10 @@ class C8ApplicabilitySweep(unittest.TestCase):
         f'{MO}.common.hotwords': set(),          # C13: unknowable, kept enabled
         **{f'{MO}.api.{k}': {USE_API} for k in ('model', 'base_url', 'api_key')},
         **{f'{MO}.local.{k}': {USE_API, BACKEND} for k in (
-            'model', 'device', 'compute_type', 'condition_on_previous_text',
+            'device', 'compute_type', 'condition_on_previous_text',
             'without_timestamps', 'model_path')},
+        # greyed while Model path is set: the model in Model path is loaded instead
+        f'{MO}.local.model': {USE_API, BACKEND, f'{MO}.local.model_path'},
         f'{MO}.local.vad_filter': {USE_API}, f'{MO}.local.backend': {USE_API},
         **{f'{MO}.whispercpp.{k}': {USE_API, BACKEND} for k in (
             'server_path', 'model_path', 'device', 'threads', 'suppress_nst', 'extra_args')},

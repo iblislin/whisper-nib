@@ -18,12 +18,19 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from PySide6.QtCore import QCoreApplication
+from PySide6.QtCore import QCoreApplication, QDir
 from PySide6.QtNetwork import QLocalSocket
 
-from correction_ipc import ipc_name
+from correction_ipc import ipc_name, legacy_socket_path
 
 TIMEOUT_MS = 1000
+
+
+def connect(name):
+    """A connected QLocalSocket to `name` (a path or a pipe name), or None."""
+    sock = QLocalSocket()
+    sock.connectToServer(name)
+    return sock if sock.waitForConnected(TIMEOUT_MS) else None
 
 
 def main():
@@ -36,14 +43,25 @@ def main():
     # Qt's socket classes still expect a core application object to exist.
     app = QCoreApplication(sys.argv)  # noqa: F841 -- must stay alive
     name = ipc_name()
-    if name is None:
-        # correction_ipc already printed why (no passwd entry and no home directory)
-        print('whisper-correct: there is no local socket for this user', file=sys.stderr)
-        return 1
-    sock = QLocalSocket()
-    sock.connectToServer(name)
-    if not sock.waitForConnected(TIMEOUT_MS):
-        print('whisper-correct: WhisperWriter is not running (no socket %s)' % name, file=sys.stderr)
+    sock = None
+    if name is not None:
+        sock = connect(name)
+        if sock is None:
+            # The pre-0.2.1 socket, for a WhisperWriter still running after a source update
+            # (remove after 0.3.0): tried once, only when the new socket did not answer, never
+            # when there is no new name at all, and only if it is a socket of ours
+            # (legacy_socket_path refuses a symlink or another user's socket: the old name is
+            # in the shared temp dir).
+            legacy = legacy_socket_path(QDir.tempPath())
+            if legacy is not None:
+                sock = connect(legacy)
+    if sock is None:
+        if name is None:
+            # correction_ipc already printed why (no passwd entry and no home directory)
+            print('whisper-correct: there is no local socket for this user', file=sys.stderr)
+        else:
+            print('whisper-correct: WhisperWriter is not running (no socket %s)' % name,
+                  file=sys.stderr)
         return 1
     # Default `toggle`, so the one window-manager key both opens and dismisses the popup;
     # `whisper-correct open` only ever opens it.
