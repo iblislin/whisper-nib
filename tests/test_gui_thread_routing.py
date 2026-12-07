@@ -21,6 +21,7 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+from PySide6.QtCore import QObject, QThread, Signal  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
@@ -82,10 +83,12 @@ class FakeTray:
         self.tooltips.append(text)
 
 
-class FakeIndicator:
-    """The REC label's entry points that an activation reaches."""
+class FakeIndicator(QObject):
+    """The REC label's entry points that an activation reaches (a QObject, like the widget:
+    a signal connected to its bound method is delivered on its own thread)."""
 
     def __init__(self):
+        super().__init__()
         self.notices = []
         self.statuses = []
 
@@ -101,33 +104,40 @@ class FakeIndicator:
         pass
 
 
-class FakeResultThread:
-    """Stands for ResultThread: remembers the thread it was made and started on."""
+class FakeResultThread(QThread):
+    """Stands for ResultThread: a real QThread with its three signals, which says 'recording'
+    from its own thread and then waits for stop_recording(). Remembers where it was made, which
+    thread it lived in when started and which thread called what."""
     instances = []
+    statusSignal = Signal(str)
+    resultSignal = Signal(str)
+    levelSignal = Signal(float)
 
     def __init__(self, local_model=None):
+        super().__init__()
         self.made_on = threading.current_thread().name
-        self.made_on_gui = gui_thread.is_gui_thread()
-        self.started_on_gui = None
-        self.calls = []
-        self.running = False
+        self.started_on = None
+        self.home_when_started = None
+        self.calls = []                  # (what, thread name)
+        self._stop = threading.Event()
         FakeResultThread.instances.append(self)
 
     def start(self):
-        self.started_on_gui = gui_thread.is_gui_thread()
-        self.running = True
+        self.started_on = threading.current_thread().name
+        self.home_when_started = self.thread()
+        super().start()
 
-    def isRunning(self):
-        return self.running
+    def run(self):
+        self.statusSignal.emit('recording')
+        self._stop.wait(10)
 
     def stop_recording(self):
-        self.calls.append('stop_recording')
+        self.calls.append(('stop_recording', threading.current_thread().name))
+        self._stop.set()
 
-    def __getattr__(self, name):
-        # statusSignal.connect(...) and friends
-        if name.endswith('Signal') or name == 'finished':
-            return mock.Mock()
-        raise AttributeError(name)
+    def end(self):
+        self._stop.set()
+        self.wait(5000)
 
 
 class Base(unittest.TestCase):
@@ -163,7 +173,13 @@ class Base(unittest.TestCase):
         self.set_mode('press_to_toggle')
         host.local_model = mock.Mock(name='engine')
         host._last_activation = float('-inf')
-        for name in ('notify', 'update_tray_status', 'start_result_thread', 'announce_engine_loading'):
+        self.remembered_on = []
+        host.input_simulator = mock.Mock()
+        host.input_simulator.remember_target_window.side_effect = (
+            lambda: self.remembered_on.append(threading.current_thread().name))
+        self.addCleanup(lambda: [t.end() for t in FakeResultThread.instances])
+        # start_result_thread is deliberately not watched: it runs on the listener's thread
+        for name in ('notify', 'update_tray_status', 'announce_engine_loading'):
             self.guard.watch(main.WhisperWriterApp, name)
         for name in ('show_message', 'set_status'):
             self.guard.watch(host.tray, name, f'tray.{name}')
@@ -230,38 +246,72 @@ class ActivationFromTheListenerThread(Base):
 
 
 class RecordingFromTheListenerThread(Base):
-    def test_the_recorder_thread_is_made_and_started_on_the_gui_thread(self):
-        self.press_on_listener_thread()
-        self.assertTrue(self.settle(lambda: FakeResultThread.instances))
+    """The recording itself stays on the key listener's thread: it must not wait for the GUI
+    thread (a stalled one would cost the first syllable) nor run xdotool on it. None of these
+    tests processes events before asserting: the GUI thread is, in effect, blocked."""
+    LISTENER = 'fake-key-listener'
+
+    def test_a_recording_starts_while_the_gui_thread_is_blocked(self):
+        started = threading.Event()
+        real_start = FakeResultThread.start
+        FakeResultThread.start = lambda t: (real_start(t), started.set())
+        self.addCleanup(setattr, FakeResultThread, 'start', real_start)
+        worker = threading.Thread(target=self.host.on_activation, name=self.LISTENER)
+        worker.start()
+        # this thread is the GUI thread and does not process events while it waits
+        self.assertTrue(started.wait(5), 'the recorder did not start without the GUI thread')
+        worker.join(5)
         recorder, = FakeResultThread.instances
-        self.assertEqual((recorder.made_on, recorder.made_on_gui, recorder.started_on_gui),
-                         (GUI, True, True))
+        self.assertEqual((recorder.made_on, recorder.started_on), (self.LISTENER, self.LISTENER))
+        self.assertEqual(self.remembered_on, [self.LISTENER])    # xdotool never on the GUI thread
+        self.assertEqual(self.guard.calls, [])                    # no Qt entry point ran yet
+
+    def test_the_recorder_lives_in_the_gui_thread_once_started(self):
+        self.press_on_listener_thread()
+        recorder, = FakeResultThread.instances
+        self.assertEqual(recorder.home_when_started, APP.thread())
+
+    def test_the_recorders_status_reaches_the_tray_and_the_label_on_the_gui_thread(self):
+        self.press_on_listener_thread()
+        self.assertEqual((self.host.tray.statuses, self.host.rec_indicator.statuses), ([], []))
+        self.assertTrue(self.settle(lambda: self.host.tray.statuses
+                                    and self.host.rec_indicator.statuses))
+        self.assertEqual((self.host.tray.statuses, self.host.rec_indicator.statuses),
+                         (['recording'], ['recording']))
+        self.assertEqual({c[2] for c in self.guard.called('tray.set_status')}, {True})
         self.guard.assert_clean(self)
 
-    def test_a_release_after_a_press_is_handled_after_it(self):
-        # hold_to_record: if the release were handled on the listener thread at once, it would
-        # find no recorder yet (the press is still queued) and the take would never end.
+    def test_a_release_ends_a_hold_take_while_the_gui_thread_is_blocked(self):
         self.set_mode('hold_to_record')
         self.press_on_listener_thread('on_activation')
         self.press_on_listener_thread('on_deactivation')
-        self.assertTrue(self.settle(lambda: FakeResultThread.instances
-                                    and FakeResultThread.instances[0].calls))
-        self.assertEqual(FakeResultThread.instances[0].calls, ['stop_recording'])
-        self.guard.assert_clean(self)
+        self.assertEqual(FakeResultThread.instances[0].calls,
+                         [('stop_recording', self.LISTENER)])
 
-    def test_a_second_press_ends_a_toggle_take(self):
+    def test_a_second_press_ends_a_toggle_take_while_the_gui_thread_is_blocked(self):
         self.press_on_listener_thread()
-        self.assertTrue(self.settle(lambda: FakeResultThread.instances))
         self.host._last_activation = float('-inf')       # past the grace window
         self.press_on_listener_thread()
-        self.assertTrue(self.settle(lambda: FakeResultThread.instances[0].calls))
         self.assertEqual(len(FakeResultThread.instances), 1)
+        self.assertEqual(FakeResultThread.instances[0].calls,
+                         [('stop_recording', self.LISTENER)])
+
+    def test_a_refusal_still_waits_for_the_gui_thread_but_a_recording_does_not(self):
+        self.host._backend_reloading = True
+        self.press_on_listener_thread()
+        self.assertEqual(self.host.tray.messages, [])    # queued, not shown
+        self.host._backend_reloading = False
+        self.host._last_activation = float('-inf')
+        self.press_on_listener_thread()
+        self.assertEqual(len(FakeResultThread.instances), 1)    # started at once
+        self.assertEqual(self.host.tray.messages, [])
+        APP.processEvents()
+        self.assertEqual(len(self.host.tray.messages), 1)
         self.guard.assert_clean(self)
 
-    def test_the_grace_window_still_judges_on_the_listener_thread(self):
+    def test_the_grace_window_is_judged_on_the_listener_thread(self):
         self.press_on_listener_thread()
         self.press_on_listener_thread()                  # a bounce: inside the grace window
-        self.settle()
         self.assertEqual(len(FakeResultThread.instances), 1)
         self.assertEqual(FakeResultThread.instances[0].calls, [])
 
