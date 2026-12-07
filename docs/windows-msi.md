@@ -112,14 +112,18 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 | PyInstaller | 6.22.3，`packaging/windows/whisperwriter.spec`，one-folder、無主控台 |
 | 模型 | `ci.py fetch-models`：`gh release download`，release 名稱與檔名取自 `src/models.py`（CI 與程式共用的常數），對 `SHA256SUMS.txt` 核對 |
 | 組裝 | `packaging/windows/ci.py stage`：app ＋ `whisper.cpp\` ＋ `models\` ＋ `licenses\`；`--variant app` 不放 ggml 模型 |
-| 煙霧測試 | `ci.py smoke-server`（`-ng`，jfk.wav 須含 "country"）、`smoke-selftest`（`WhisperWriter.exe --selftest`，含版本與 `update_token`）、`update-check`（更新程式的 dry run，見「應用程式內更新」）、`smoke-kill`；選用：`vulkan_swrast` 裝 Mesa lavapipe 後不加 `-ng` 再跑一次（實測只驗證到「有 Vulkan loader、沒有可用裝置時退回 CPU」，見「已知限制」） |
+| 煙霧測試 | `ci.py smoke-server --health-only`（`-ng`，模型載得起來、`/health` 回 200）、`smoke-selftest --load-only`（`WhisperWriter.exe --selftest --load-only`，含版本與 `update_token`）、`update-check`（更新程式的 dry run，見「應用程式內更新」）、`smoke-kill --load-only`；整個流程只有「安裝 q8_0 MSI」那一步真的轉寫 jfk.wav 並檢查文字含 "country"（見下方「CI 時間」）；選用：`vulkan_swrast` 裝 Mesa lavapipe 後不加 `-ng` 再跑一次（實測只驗證到「有 Vulkan loader、沒有可用裝置時退回 CPU」，見「已知限制」） |
 | MSI | WiX 5.0.2（dotnet tool，MS-RL 授權，不需要 v6+ 的 EULA），`packaging/windows/WhisperWriter.wxs`；`check-size` 確認 < 2 GiB |
-| 安裝測試 | `ci.py install-test`：`msiexec /qn` 安裝、只有一個產品、`variant.txt` 正確、開始功能表捷徑存在、從安裝目錄跑 selftest；純程式版裝在完整版之上驗證「取代」，並跑 `--selftest` 的無模型案例（`check_no_model_report`）；`models-dir-test` 驗證放進模型資料夾的模型找得到、轉寫得出來；再把完整版裝回純程式版之上（另一個方向）；每次安裝前後模型資料夾裡的標記檔都必須還在；低於 0.2.1 的版本再下載 f16 模型、建 f16 MSI、裝在完整版 q8_0 之上驗證「取代」並轉寫（`install-test --variant f16`）；最後 `uninstall-test`（移除當時裝著的那一個） |
+| 安裝測試 | `ci.py install-test`：`msiexec /qn` 安裝、只有一個產品、`variant.txt` 正確、開始功能表捷徑存在、從安裝目錄跑 selftest（第一次安裝是唯一的完整轉寫，其餘用 `--load-only`）；純程式版裝在完整版之上驗證「取代」，並跑 `--selftest` 的無模型案例（`check_no_model_report`）；`models-dir-test` 驗證放進模型資料夾的模型找得到、轉寫得出來；再把完整版裝回純程式版之上（另一個方向）；每次安裝前後模型資料夾裡的標記檔都必須還在；低於 0.2.1 的版本再下載 f16 模型、建 f16 MSI、裝在完整版 q8_0 之上驗證「取代」並轉寫（`install-test --variant f16`）；最後 `uninstall-test`（移除當時裝著的那一個） |
 | 發佈 | 只在 tag：建 prerelease、上傳所有 MSI（`-app`、`-q8_0`，低於 0.2.1 還有 `-f16`）→ 原始碼 zip（`git archive`）→ `SHA256SUMS.txt`（涵蓋全部，最後上傳），release notes 來自 `packaging/windows/release-notes.md`（f16 的部分依版本決定） |
 
 ### `--selftest`
 
-`WhisperWriter.exe --selftest <wav> [--report <json>] [--no-gpu] [--hold <秒>]`：不開任何視窗，載入真正的使用者設定 → 啟動後端 → 轉寫 → 後處理，印出字數，並把細節寫進 JSON（視窗程式不一定有 stdout）。也可以拿來在同事的電腦上診斷，例如 `--report %TEMP%\ww.json` 不加 `--no-gpu`，看 `load_s`、`transcribe_s` 與 `whisperwriter.log` 裡 whisper-server 的 backend 訊息。
+`WhisperWriter.exe --selftest <wav> [--report <json>] [--no-gpu] [--load-only] [--hold <秒>]`：不開任何視窗，載入真正的使用者設定 → 啟動後端 → 轉寫 → 後處理，印出字數，並把細節寫進 JSON（視窗程式不一定有 stdout）。也可以拿來在同事的電腦上診斷，例如 `--report %TEMP%\ww.json` 不加 `--no-gpu`，看 `load_s`、`transcribe_s` 與 `whisperwriter.log` 裡 whisper-server 的 backend 訊息。`--load-only`（CI 用，#12）啟動引擎就停：清掉自訂詞彙（啟動時的 prompt 探測本身就是一次 whisper-server 請求）、不轉寫，報告帶 `load_only: true`、沒有 `transcribe_s`。
+
+### CI 時間（#12）
+
+whisper.cpp 的 encoder 固定處理 30 秒視窗，所以一次請求的成本與音檔長度無關。實測（run `47760855747`，0.2.1-rc.1，GitHub runner 2 個 vCPU）：載入 0.9 GB 模型 1.3 秒，但 app 啟動時的 prompt 探測（1 秒靜音）46 秒、11 秒的 jfk.wav 轉寫 49 秒、裸 whisper-server 的轉寫 47 秒。因此「換成短音檔」省不了時間，省時間的辦法是少送請求：只有「Install the q8_0 MSI and run it」做完整轉寫（含探測），其餘 smoke 步驟只驗證引擎能從該佈局／該模型啟動（`--load-only`、`--health-only`）。`tests/test_ci_load_only.py` 釘住「預設路徑只有一個步驟送請求」。
 
 ### MSI 的設計
 

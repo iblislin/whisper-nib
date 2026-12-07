@@ -292,7 +292,7 @@ def full_report(**over):
     log.write('server | ready\napp    | started\n')
     log.close()
     rep = {'status': 0, 'backend': 'whispercpp', 'use_api': False, 'post_chars': 5, 'frozen': True,
-           'server_in_job': True, 'server_in_job_checked': True, 'server_log': log.name,
+           'raw_text': ' ask not what your country can do for you', 'server_in_job': True, 'server_in_job_checked': True, 'server_log': log.name,
            'vendor': 'cpu', 'update_token': 'absent', 'load_s': 1.0, 'transcribe_s': 2.0,
            'pydantic': '2.14.4', 'pydantic_core': '2.50.5', 'variant': 'q8_0', 'chime_found': True,
            'token_probe': 'Claude Code, glab snippet, MCP', 'token_probe_count': 11,
@@ -524,7 +524,7 @@ class SelftestSteps(unittest.TestCase):
         self.addCleanup(os.remove, rep['server_log'])
         self.reports.append(rep)
         quiet(ci.cmd_models_dir_test, ci.argparse.Namespace(
-            model=src, wav='x.wav', report='r.json', variant='app'))
+            model=src, wav='x.wav', report='r.json', variant='app', load_only=False))
         local, listing = self.seen[0]
         self.assertNotEqual(local, self.real['LOCALAPPDATA'])
         self.assertEqual(listing, [Q8])
@@ -565,7 +565,7 @@ class Workflow(unittest.TestCase):
                 'Install the q8_0 MSI and run it', 'Uninstall']
         for prefix in kept:
             self.step(prefix)
-        self.assertIn('ci.py smoke-server --server build/stage/whisper.cpp/whisper-server.exe',
+        self.assertIn('ci.py smoke-server --health-only --server build/stage/whisper.cpp/whisper-server.exe',
                       self.run_of('Smoke - bundled'))
         self.assertIn('--variant q8_0', self.run_of('Smoke - frozen app selftest'))
         self.assertIn('--model-source bundled', self.run_of('Smoke - frozen app selftest'))

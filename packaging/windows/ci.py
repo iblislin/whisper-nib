@@ -69,6 +69,7 @@ MARKER_NAME = 'ci-marker.txt'                        # a file the upgrades must 
 APP_DISPLAY_PREFIX = 'WhisperWriter zh-TW'
 INSTALL_DIR_NAME = 'WhisperWriter-zhTW'
 GIB = 1024 ** 3
+EXPECT_WORD = 'country'                              # in the jfk.wav transcript (the one full run)
 
 # rc.5 item 22, the f16 transition: rc.4-and-earlier updaters only look for an MSI of their own
 # variant, so every version BELOW this one (rc.5 ... the final 0.2.0) also publishes a full f16
@@ -300,7 +301,9 @@ def cmd_stage(args):
 # --- smoke tests --------------------------------------------------------------------------
 
 def cmd_smoke_server(args):
-    """Start the bundled whisper-server on the CPU and transcribe jfk.wav in English."""
+    """Start the bundled whisper-server on the CPU and transcribe jfk.wav in English. With
+    --health-only it stops once /health answers 200: the binary, its DLLs and the model load,
+    without the 47 s request (#12; the one full transcription is the installed MSI's)."""
     import whispercpp_backend as wcpp
     with open(args.wav, 'rb') as f:
         wav = f.read()
@@ -327,6 +330,10 @@ def cmd_smoke_server(args):
             if time.monotonic() > deadline:
                 fail('whisper-server not ready within 300 s')
             time.sleep(0.5)
+        if args.health_only:
+            ok(f"bundled whisper-server loaded its model ({'GPU allowed' if args.gpu else 'CPU, -ng'}); "
+               'no request sent')
+            return
         t0 = time.monotonic()
         body, ctype = wcpp.encode_multipart([('response_format', 'text'), ('language', 'en'),
                                              ('temperature', '0.0')], wav)
@@ -335,8 +342,8 @@ def cmd_smoke_server(args):
         with urllib.request.urlopen(req, timeout=900) as r:
             text = r.read().decode('utf-8', 'replace').strip()
         print(f'transcript ({time.monotonic() - t0:.1f} s): {text}')
-        if 'country' not in text.lower():
-            fail('jfk.wav transcript lacks "country"')
+        if EXPECT_WORD not in text.lower():
+            fail(f'jfk.wav transcript lacks "{EXPECT_WORD}"')
         ok(f"bundled whisper-server transcribes ({'GPU allowed' if args.gpu else 'CPU, -ng'})")
     finally:
         proc.kill()
@@ -385,12 +392,18 @@ def check_tokenizer(rep):
 
 
 def check_selftest_report(rep, expect_probe=None, variant=None, version=None, update_token=None,
-                          model_source=None, model_file=None):
+                          model_source=None, model_file=None, load_only=False):
+    """`load_only` says which kind of run this must be (#12): False is the full run (a
+    transcription that holds EXPECT_WORD), True a `--load-only` run (the engine up, no request).
+    A report of the other kind fails, so a step cannot silently stop doing what it says."""
     print(json.dumps({k: v for k, v in rep.items() if k not in ('raw_text', 'post_text')},
                      ensure_ascii=False, indent=1))
     print(f"raw_text: {rep.get('raw_text')!r}")
     if rep.get('status') != 0:
         fail(f"selftest status {rep.get('status')}: {rep.get('error')}")
+    if bool(rep.get('load_only')) != load_only:
+        fail(f"the selftest was {'a load-only run' if rep.get('load_only') else 'a full run'}, "
+             f"expected {'a load-only run' if load_only else 'a full run'}")
     if rep.get('no_model'):
         fail('selftest found no model although one was expected '
              f"(model_source {rep.get('model_source')!r}); it took the no-model case")
@@ -402,8 +415,16 @@ def check_selftest_report(rep, expect_probe=None, variant=None, version=None, up
     check_tokenizer(rep)
     if rep.get('backend') != 'whispercpp' or rep.get('use_api'):
         fail('selftest did not run the whisper.cpp backend')
-    if not rep.get('post_chars'):
-        fail('empty transcription')
+    if load_only:
+        if rep.get('post_chars') or rep.get('raw_text') or rep.get('transcribe_s') is not None:
+            fail('a load-only selftest reports a transcription')
+        if not rep.get('server_pid'):
+            fail('a load-only selftest has no whisper-server pid: the engine did not start')
+    else:
+        if not rep.get('post_chars'):
+            fail('empty transcription')
+        if EXPECT_WORD not in (rep.get('raw_text') or '').lower():
+            fail(f'the selftest transcript lacks "{EXPECT_WORD}": {rep.get("raw_text")!r}')
     if not rep.get('frozen'):
         fail('selftest did not run frozen')
     if rep.get('server_in_job') is not True or rep.get('server_in_job_checked') is not True:
@@ -440,7 +461,10 @@ def check_selftest_report(rep, expect_probe=None, variant=None, version=None, up
         fail(f"selftest lacks pydantic / pydantic-core: {rep.get('pydantic')!r}, "
              f"{rep.get('pydantic_core')!r}")
     print(f"pydantic {rep['pydantic']}, pydantic-core {rep['pydantic_core']}")
-    ok(f"selftest: {rep['post_chars']} chars, load {rep['load_s']} s, transcribe {rep['transcribe_s']} s")
+    if load_only:
+        ok(f"selftest (load only): engine up in {rep['load_s']} s, no transcription")
+    else:
+        ok(f"selftest: {rep['post_chars']} chars, load {rep['load_s']} s, transcribe {rep['transcribe_s']} s")
 
 
 def check_no_model_report(rep, expect_probe=None, variant=None, version=None, update_token=None):
@@ -511,17 +535,22 @@ def run_selftest(exe, wav, report, extra=(), timeout=900, env=None):
     return read_report(report)
 
 
+def load_only_flag(load_only):
+    """The `--selftest` argument that stops the run once the engine is up (#12)."""
+    return ('--load-only',) if load_only else ()
+
+
 def expected_probe():
     with open(os.path.join(HERE, 'smoke-expect.json'), encoding='utf-8') as f:
         return json.load(f)['opencc_probe']
 
 
 def cmd_smoke_selftest(args):
-    rep = run_selftest(args.exe, args.wav, args.report)
+    rep = run_selftest(args.exe, args.wav, args.report, extra=load_only_flag(args.load_only))
     app_log_tail(25)
     check_selftest_report(rep, expect_probe=expected_probe(), variant=args.variant,
                           version=args.version, update_token=args.update_token,
-                          model_source=args.model_source)
+                          model_source=args.model_source, load_only=args.load_only)
 
 
 def pid_alive(pid):
@@ -537,7 +566,7 @@ def cmd_smoke_kill(args):
     if os.path.exists(report):
         os.remove(report)
     cmd = [os.path.abspath(args.exe), '--selftest', os.path.abspath(args.wav), '--report', report,
-           '--no-gpu', '--hold', '600']
+           '--no-gpu', *load_only_flag(args.load_only), '--hold', '600']
     print('$', ' '.join(cmd), flush=True)
     app = subprocess.Popen(cmd)
     deadline = time.monotonic() + 600
@@ -846,9 +875,10 @@ def cmd_install_test(args):
         if args.wav:
             if model:
                 make_newest(model)
-                rep = run_selftest(exe, args.wav, args.report)
+                rep = run_selftest(exe, args.wav, args.report, extra=load_only_flag(args.load_only))
                 check_selftest_report(rep, expect_probe=expected_probe(), variant=args.variant,
-                                      model_source='models_dir', model_file=MODEL_NAME[model])
+                                      model_source='models_dir', model_file=MODEL_NAME[model],
+                                      load_only=args.load_only)
             else:
                 rep = run_selftest(exe, args.wav, args.report)
                 check_no_model_report(rep, expect_probe=None, variant=args.variant)
@@ -881,9 +911,9 @@ def cmd_models_dir_test(args):
         folder = models.models_dir(env)
         os.makedirs(folder)
         shutil.copyfile(args.model, os.path.join(folder, os.path.basename(args.model)))
-        rep = run_selftest(exe, args.wav, args.report, env=env)
+        rep = run_selftest(exe, args.wav, args.report, env=env, extra=load_only_flag(args.load_only))
         check_selftest_report(rep, expect_probe=expected_probe(), variant=args.variant,
-                              model_source='models_dir')
+                              model_source='models_dir', load_only=args.load_only)
         if rep.get('model_file') != os.path.basename(args.model):
             fail(f"the model in use is {rep.get('model_file')!r}, not {os.path.basename(args.model)!r}")
     ok(f'the app-only install transcribes with a model from a models folder of its own ({folder})')
@@ -955,9 +985,10 @@ def cmd_legacy_upgrade_test(args):
     if not _is_file(old_path):
         fail(f'{old_path} is gone after the app-only upgrade')
     os.utime(old_path, None)
-    rep = run_selftest(exe, args.wav, os.path.join(args.report_dir, 'selftest-legacy-app.json'))
+    rep = run_selftest(exe, args.wav, os.path.join(args.report_dir, 'selftest-legacy-app.json'),
+                       extra=load_only_flag(args.load_only))
     check_selftest_report(rep, expect_probe=expected_probe(), variant=APP_VARIANT,
-                          model_source='models_dir', model_file=old_q8)
+                          model_source='models_dir', model_file=old_q8, load_only=args.load_only)
     ok(f'the app-only upgrade keeps and uses {old_q8}')
 
     msiexec('/i', os.path.abspath(args.full_msi), log=os.path.join(args.log_dir, 'legacy-2-full.log'))
@@ -967,9 +998,10 @@ def cmd_legacy_upgrade_test(args):
             fail(f'{path} is missing after the new full MSI went over the old model')
     if os.path.getsize(old_path) != os.path.getsize(new_path):
         fail(f'{old_path} and {new_path} differ in size: not the same model')
-    rep = run_selftest(exe, args.wav, os.path.join(args.report_dir, 'selftest-legacy-full.json'))
+    rep = run_selftest(exe, args.wav, os.path.join(args.report_dir, 'selftest-legacy-full.json'),
+                       extra=load_only_flag(args.load_only))
     check_selftest_report(rep, expect_probe=expected_probe(), variant=FULL_VARIANT,
-                          model_source='models_dir')
+                          model_source='models_dir', load_only=args.load_only)
     if rep.get('model_file') not in (old_q8, MODEL_NAME[FULL_VARIANT]):
         fail(f"the model in use is {rep.get('model_file')!r}, neither name of the q8_0 model")
     ok(f"the new full MSI over the old model: both files kept, the app uses {rep.get('model_file')}")
@@ -1082,6 +1114,8 @@ def main(argv=None):
     for name in ('--server', '--model', '--wav'):
         p.add_argument(name, required=True)
     p.add_argument('--log', default='logs/smoke-server.log')
+    p.add_argument('--health-only', action='store_true',
+                   help='stop once /health answers: the model loads, no transcription request (#12)')
     p.add_argument('--gpu', action='store_true', help='leave the GPU on (no -ng); for a software Vulkan run')
     p.set_defaults(func=cmd_smoke_server)
 
@@ -1093,6 +1127,8 @@ def main(argv=None):
     p.add_argument('--update-token', choices=('present', 'absent'))
     p.add_argument('--model-source', choices=('configured', 'models_dir', 'bundled'),
                    help='the rule that must have found the model')
+    p.add_argument('--load-only', action='store_true',
+                   help='the installed app starts its engine and stops: no transcription (#12)')
     p.set_defaults(func=cmd_smoke_selftest)
 
     p = sub.add_parser('build-info')
@@ -1115,6 +1151,8 @@ def main(argv=None):
     p = sub.add_parser('smoke-kill')
     for name in ('--exe', '--wav', '--report'):
         p.add_argument(name, required=True)
+    p.add_argument('--load-only', action='store_true',
+                   help='the installed app starts its engine and stops: no transcription (#12)')
     p.set_defaults(func=cmd_smoke_kill)
 
     p = sub.add_parser('install-test')
@@ -1125,6 +1163,8 @@ def main(argv=None):
     p.add_argument('--keeps-model', choices=sorted(MODEL_NAME),
                    help='app-only MSI over a full install: the model of this variant must still be '
                         'in the models folder, and the app must use it')
+    p.add_argument('--load-only', action='store_true',
+                   help='the installed app starts its engine and stops: no transcription (#12)')
     p.add_argument('--fresh', action='store_true',
                    help='the first install of a clean machine: the models folder must hold the '
                         'model under its new name and no legacy name (#42)')
@@ -1141,6 +1181,8 @@ def main(argv=None):
     p.add_argument('--repo', help='owner/name (default: $GITHUB_REPOSITORY)')
     p.add_argument('--log-dir', default='logs')
     p.add_argument('--report-dir', default='logs')
+    p.add_argument('--load-only', action='store_true',
+                   help='the installed app starts its engine and stops: no transcription (#12)')
     p.set_defaults(func=cmd_legacy_upgrade_test)
 
     p = sub.add_parser('no-model-test')
@@ -1151,6 +1193,8 @@ def main(argv=None):
     p = sub.add_parser('models-dir-test')
     for name in ('--model', '--wav', '--report', '--variant'):
         p.add_argument(name, required=True)
+    p.add_argument('--load-only', action='store_true',
+                   help='the installed app starts its engine and stops: no transcription (#12)')
     p.set_defaults(func=cmd_models_dir_test)
 
     p = sub.add_parser('model-file')

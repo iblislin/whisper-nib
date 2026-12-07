@@ -1,0 +1,228 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+Windows CI time (#12): ONE smoke step transcribes, the others only load the model.
+
+Measured on the windows-2022 runner (run 47760855747, 0.2.1-rc.1): loading the 0.9 GB model takes
+1.3 s, but every whisper-server request takes 46-49 s whatever the clip's length (fixed 30 s
+encoder window), and each installed-app selftest made two (the start-up prompt probe and the
+transcription). So the steps that prove "the engine starts from this layout / this model" pass
+`--load-only` (or `--health-only` for the bare server), and exactly one step, the first install
+of the full MSI, still transcribes jfk.wav and asserts its text.
+
+Run: ~/venv/whisper-writer/bin/python -m unittest tests.test_ci_load_only
+"""
+import argparse
+import contextlib
+import io
+import os
+import re
+import shlex
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+import yaml
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
+sys.path.insert(0, os.path.join(REPO, 'tools'))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.dont_write_bytecode = True
+
+import ci  # noqa: E402
+
+
+def quiet(fn, *a, **kw):
+    with contextlib.redirect_stdout(io.StringIO()):
+        return fn(*a, **kw)
+
+
+def server_log():
+    f = tempfile.NamedTemporaryFile('w', suffix='.log', delete=False, encoding='utf-8')
+    f.write('server | ready\napp    | started\n')
+    f.close()
+    return f.name
+
+
+def report(**over):
+    """A passing FULL report; the keys of a load-only one are set by `load_only_report`."""
+    rep = {'status': 0, 'backend': 'whispercpp', 'use_api': False, 'frozen': True,
+           'server_in_job': True, 'server_in_job_checked': True, 'server_log': server_log(),
+           'vendor': 'cpu', 'update_token': 'absent', 'load_s': 1.0, 'pydantic': '2.14.4',
+           'pydantic_core': '2.50.5', 'variant': 'q8_0', 'chime_found': True,
+           'token_probe': 'Claude Code, glab snippet, MCP', 'token_probe_count': 11,
+           'model_source': 'bundled', 'server_pid': 1234,
+           'post_chars': 40, 'transcribe_s': 49.0, 'raw_text': ' ask not what your country can do'}
+    rep.update(over)
+    return rep
+
+
+def load_only_report(**over):
+    rep = report(load_only=True)
+    for key in ('post_chars', 'transcribe_s', 'raw_text'):
+        del rep[key]
+    rep.update(over)
+    return rep
+
+
+class Reports(unittest.TestCase):
+    def check(self, rep, **kw):
+        self.addCleanup(os.remove, rep['server_log'])
+        return quiet(ci.check_selftest_report, rep, **kw)
+
+    def fails(self, rep, **kw):
+        self.addCleanup(os.remove, rep['server_log'])
+        with self.assertRaises(SystemExit):
+            quiet(ci.check_selftest_report, rep, **kw)
+
+    def test_a_load_only_report_passes_a_load_only_check(self):
+        self.check(load_only_report(), load_only=True)
+
+    def test_a_full_report_still_passes_the_default_check(self):
+        self.check(report())
+
+    def test_the_two_kinds_are_not_interchangeable(self):
+        self.fails(load_only_report())                      # a full run was expected
+        self.fails(report(), load_only=True)                # a load-only run was expected
+
+    def test_the_full_run_must_hear_the_expected_word(self):
+        self.fails(report(raw_text=' something else entirely'))
+        self.fails(report(raw_text=None))
+        self.check(report(raw_text=' ask what you can do for your COUNTRY'))     # case-insensitive
+
+    def test_a_load_only_report_that_transcribed_is_refused(self):
+        for over in ({'post_chars': 3}, {'raw_text': 'x'}, {'transcribe_s': 0.0}):
+            with self.subTest(over=over):
+                self.fails(load_only_report(**over), load_only=True)
+
+    def test_a_load_only_report_needs_a_running_server(self):
+        self.fails(load_only_report(server_pid=None), load_only=True)
+        self.fails(load_only_report(server_in_job=False), load_only=True)
+
+    def test_a_load_only_report_is_still_judged_on_everything_else(self):
+        for over in ({'status': 2, 'error': 'x'}, {'frozen': False}, {'backend': 'faster'},
+                     {'chime_found': False}, {'pydantic_core': None}, {'token_probe_count': 12},
+                     {'model_source': 'models_dir'}):
+            with self.subTest(over=over):
+                self.fails(load_only_report(**over), load_only=True, model_source='bundled')
+
+
+class Flags(unittest.TestCase):
+    def test_the_flag_the_selftest_gets(self):
+        self.assertEqual(ci.load_only_flag(True), ('--load-only',))
+        self.assertEqual(ci.load_only_flag(False), ())
+
+    def test_every_step_that_runs_the_installed_app_forwards_the_choice(self):
+        calls = []
+
+        def fake(exe, wav, rep, extra=(), timeout=900, env=None):
+            calls.append(tuple(extra))
+            return load_only_report(model_source='models_dir', model_file='m.bin', variant='app') \
+                if '--load-only' in extra \
+                else report(model_source='models_dir', model_file='m.bin', variant='app')
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(ci, 'run_selftest', fake), \
+                mock.patch.object(ci, 'expected_probe', lambda: None), \
+                mock.patch.object(ci, 'install_dir', lambda: tmp), \
+                mock.patch.object(ci.models, 'models_dir', lambda env=None: os.path.join(tmp, 'm')):
+            open(os.path.join(tmp, 'WhisperWriter.exe'), 'wb').close()
+            src = os.path.join(tmp, 'm.bin')
+            open(src, 'wb').close()
+            for load_only in (True, False):
+                args = argparse.Namespace(model=src, wav='x.wav', report='r.json', variant='app',
+                                          load_only=load_only)
+                with self.subTest(load_only=load_only):
+                    shutil_rm = os.path.join(tmp, 'm')
+                    if os.path.isdir(shutil_rm):
+                        import shutil
+                        shutil.rmtree(shutil_rm)
+                    quiet(ci.cmd_models_dir_test, args)
+        self.assertEqual(calls, [('--load-only',), ()])
+
+    def test_smoke_kill_holds_a_load_only_app(self):
+        seen = []
+
+        class Stop(Exception):
+            pass
+
+        def popen(cmd, *a, **k):
+            seen.append(cmd)
+            raise Stop
+        for load_only in (True, False):
+            args = argparse.Namespace(exe='a.exe', wav='x.wav', load_only=load_only,
+                                      report=os.path.join(tempfile.gettempdir(), 'ww-kill-report.json'))
+            with mock.patch.object(ci.subprocess, 'Popen', popen), self.assertRaises(Stop):
+                quiet(ci.cmd_smoke_kill, args)
+        self.assertIn('--load-only', seen[0])
+        self.assertNotIn('--load-only', seen[1])
+        self.assertEqual(seen[0][-2:], ['--hold', '600'])
+
+    def test_the_subcommands_take_the_flags(self):
+        for argv in (['smoke-server', '--help'], ['smoke-selftest', '--help'], ['smoke-kill', '--help'],
+                     ['install-test', '--help'], ['models-dir-test', '--help'],
+                     ['legacy-upgrade-test', '--help']):
+            out = io.StringIO()
+            with self.subTest(argv=argv), self.assertRaises(SystemExit), contextlib.redirect_stdout(out):
+                ci.main(argv)
+            self.assertRegex(out.getvalue(), r'--(load-only|health-only)')
+
+
+class Workflow(unittest.TestCase):
+    """The workflow's default path (no software-Vulkan run) makes exactly one transcription."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
+            cls.steps = yaml.safe_load(f)['jobs']['msi']['steps']
+
+    CHECKS = ('smoke-server', 'smoke-selftest', 'smoke-kill', 'install-test', 'models-dir-test',
+              'legacy-upgrade-test')
+
+    def invocations(self):
+        """(step name, subcommand, argv) of every ci.py command that runs the app or the server,
+        in the steps the default run takes (the lavapipe step is `swrast` only)."""
+        found = []
+        for step in self.steps:
+            if 'swrast' in str(step.get('if', '')):
+                continue
+            for line in str(step.get('run', '')).splitlines():
+                m = re.search(r'ci\.py (\S+)(.*)$', line)
+                # install-test without --wav installs and checks the layout only
+                if m and m.group(1) in self.CHECKS and (m.group(1) != 'install-test' or '--wav' in m.group(2)):
+                    found.append((step['name'], m.group(1), shlex.split(m.group(2), posix=False)))
+        return found
+
+    def test_the_smoke_steps_are_found(self):
+        # the control for everything below: the scan sees the commands it is about to judge
+        found = {(name.split(' (')[0], cmd) for name, cmd, _ in self.invocations()}
+        self.assertGreaterEqual(len(found), 7, found)
+        self.assertIn(('Install the q8_0 MSI and run it', 'install-test'), found)
+        self.assertIn(('Upgrade from the win-v0.2.0 full MSI', 'legacy-upgrade-test'),
+                      {(n[:len('Upgrade from the win-v0.2.0 full MSI')], c) for n, c, _ in self.invocations()})
+
+    def test_exactly_one_step_makes_a_request(self):
+        full = [(name, cmd) for name, cmd, argv in self.invocations()
+                if '--load-only' not in argv and '--health-only' not in argv]
+        self.assertEqual(full, [('Install the q8_0 MSI and run it', 'install-test')])
+
+    def test_the_one_full_run_is_the_first_install_of_the_shipped_msi(self):
+        (_, _, argv), = [i for i in self.invocations() if i[0] == 'Install the q8_0 MSI and run it']
+        self.assertIn('--wav', argv)
+        self.assertIn('--fresh', argv)
+        names = [s.get('name', '') for s in self.steps]
+        for later in ('Install the app-only MSI', 'Smoke - the app-only install uses a model',
+                      'Upgrade from the win-v0.2.0'):
+            self.assertGreater(
+                [i for i, n in enumerate(names) if n.startswith(later)][0],
+                names.index('Install the q8_0 MSI and run it'))
+
+    def test_the_other_steps_keep_the_checks_they_had(self):
+        by_name = {n: argv for n, _, argv in self.invocations()}
+        self.assertIn('--model-source', by_name['Smoke - frozen app selftest (config, backend, OpenCC, job object)'])
+        self.assertIn('--keeps-model', [a for n, a in by_name.items() if n.startswith('Install the app-only MSI')][0])
+
+
+if __name__ == '__main__':
+    unittest.main()

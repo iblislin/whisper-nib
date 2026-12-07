@@ -3,7 +3,7 @@
 """
 Headless self-test: config -> local backend -> transcription -> post-processing, no GUI.
 
-    WhisperWriter.exe --selftest <wav> [--report <json>] [--no-gpu] [--hold <seconds>]
+    WhisperWriter.exe --selftest <wav> [--report <json>] [--no-gpu] [--load-only] [--hold <seconds>]
 
 Used by the Windows MSI workflow, whose runners have no GPU and no user at the keyboard,
 to prove that the frozen app finds its config, starts the bundled whisper-server, gets
@@ -15,6 +15,13 @@ Prints the character counts (not the text) and writes a JSON report with the det
 because a windowed executable may have no usable stdout. --hold keeps the backend up
 after the report is written, so CI can kill this process and check that the
 whisper-server child dies with it (the Job Object in win_job.py).
+
+--load-only (CI, #12) stops after the engine is up: no hotwords (so no prompt-token probe, which
+is itself a whisper-server request) and no transcription. whisper.cpp's encoder always runs a
+fixed 30 s window, so a request costs the same on a 1 s clip as on an 11 s one (measured on the
+windows-2022 runner: 46 s for the probe's 1 s of silence, 49 s for jfk.wav); skipping the requests
+is the only way to make a smoke step cheap. The report says `load_only: true` and CI keeps ONE
+step that runs without it.
 
 Exit status: 0 on success, 1 if the transcription came back empty, 2 on an error.
 
@@ -222,6 +229,11 @@ def run(args):
     ConfigManager.initialize()
     if args.no_gpu:
         ConfigManager.set_config_value('cpu', 'model_options', 'whispercpp', 'device')
+    load_only = bool(getattr(args, 'load_only', False))
+    if load_only:
+        # no hotwords: the engine's start-up probe counts them with a whisper-server request
+        ConfigManager.set_config_value([], 'model_options', 'common', 'hotwords')
+        report['load_only'] = True
     report['backend'] = transcription.local_backend()
     report['use_api'] = bool(ConfigManager.get_config_value('model_options', 'use_api'))
     options = ConfigManager.get_config_section('model_options')
@@ -231,7 +243,7 @@ def run(args):
     if missing:
         return run_no_model(report, options)
 
-    audio = _read_wav(args.wav)
+    audio = None if load_only else _read_wav(args.wav)
     t0 = time.monotonic()
     model = transcription.create_local_model()
     report['load_s'] = round(time.monotonic() - t0, 2)
@@ -247,19 +259,22 @@ def run(args):
         report['vendor'] = model.vendor
         report['flash_attn'] = model.flash_attn
         report['server_log'] = model.server_log.path
-    t0 = time.monotonic()
-    raw = transcription.transcribe_local(audio, model)
-    report['transcribe_s'] = round(time.monotonic() - t0, 2)
-    post = transcription.post_process_transcription(raw)
-    report['raw_chars'] = len(raw.strip())
-    report['post_chars'] = len(post.strip())
-    report['raw_text'] = raw
-    report['post_text'] = post
     report['opencc_probe'] = transcription.post_process_transcription(OPENCC_PROBE)
-
-    print(f'selftest: backend {report["backend"]}, load {report["load_s"]} s, '
-          f'transcribe {report["transcribe_s"]} s, raw {report["raw_chars"]} chars, '
-          f'post-processed {report["post_chars"]} chars', flush=True)
+    if load_only:
+        print(f'selftest: backend {report["backend"]}, load {report["load_s"]} s, load only '
+              '(no probe, no transcription)', flush=True)
+    else:
+        t0 = time.monotonic()
+        raw = transcription.transcribe_local(audio, model)
+        report['transcribe_s'] = round(time.monotonic() - t0, 2)
+        post = transcription.post_process_transcription(raw)
+        report['raw_chars'] = len(raw.strip())
+        report['post_chars'] = len(post.strip())
+        report['raw_text'] = raw
+        report['post_text'] = post
+        print(f'selftest: backend {report["backend"]}, load {report["load_s"]} s, '
+              f'transcribe {report["transcribe_s"]} s, raw {report["raw_chars"]} chars, '
+              f'post-processed {report["post_chars"]} chars', flush=True)
 
     # rc.5 item 21: the 「狀態」 page's measurements, with the server up and just used
     import resources
@@ -282,6 +297,8 @@ def main(argv):
     ap.add_argument('--selftest', dest='wav', required=True, help='16-bit WAV to transcribe')
     ap.add_argument('--report', help='write a JSON report here')
     ap.add_argument('--no-gpu', action='store_true', help='run whisper-server on the CPU (-ng)')
+    ap.add_argument('--load-only', action='store_true',
+                    help='start the engine and stop: no hotwords probe, no transcription (CI)')
     ap.add_argument('--hold', type=float, default=0.0,
                     help='keep the backend running this many seconds after the report')
     args = ap.parse_args(argv)
@@ -289,7 +306,8 @@ def main(argv):
     model = None
     try:
         model, report = run(args)
-        status = 0 if report.get('post_chars', 0) > 0 or report.get('no_model') else 1
+        status = 0 if (report.get('post_chars', 0) > 0 or report.get('no_model')
+                       or report.get('load_only')) else 1
         problems = report.get('no_model_problems', []) + report.get('resource_problems', [])
         if problems:
             report['error'] = 'selftest: ' + '; '.join(problems)

@@ -264,7 +264,7 @@ class PydanticInTheFrozenApp(unittest.TestCase):
         with open(log, 'w', encoding='utf-8') as f:
             f.write('server | ready\napp    | started\n')
         return {'status': 0, 'backend': 'whispercpp', 'use_api': False, 'post_chars': 5,
-                'frozen': True, 'server_in_job': True, 'server_in_job_checked': True,
+                'raw_text': ' ask not what your country can do for you', 'frozen': True, 'server_in_job': True, 'server_in_job_checked': True,
                 'server_log': log, 'vendor': 'cpu', 'update_token': 'absent',
                 'load_s': 1.0, 'transcribe_s': 2.0,
                 'pydantic': '2.14.4', 'pydantic_core': '2.50.5', 'chime_found': True,
