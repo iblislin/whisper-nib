@@ -14,7 +14,9 @@ only asks `attach(name, field)` for the action the field declares.
                     recording look at the position CURRENTLY selected (applied or not) for
                     STATUS_PREVIEW_MS, then hides it. Changing the selection never shows it and
                     the button never changes the value; a second click restarts the 3 s and
-                    moves the one label, it never makes a second.
+                    moves the one label, it never makes a second. While it shows, the label's
+                    wave is a simulated speech waveform (ui.preview_wave, 0.2.1 #45); the real
+                    recording never uses that generator.
 
 A new action is one entry in ACTIONS: its label and tooltip (English source, translated like
 the window's own texts; `context` names their translation context when it is not CONTEXT, for a
@@ -28,12 +30,16 @@ import icons
 from i18n import QT_TRANSLATE_NOOP, translate
 from semantic_qt.form import qcolor
 from ui import theme
+from ui.preview_wave import speech_like_stream
+from ui.rec_indicator import WAVE_PEAK_MS, WAVE_PEAKS
 
 CONTEXT = 'setting_actions'
 PREVIEW_SOUND = 'preview_sound'
 PREVIEW_STATUS_POSITION = 'preview_status_position'
 # How long the previewed status label stays (user 2026-12-07: "about 3 seconds").
 STATUS_PREVIEW_MS = 3000
+# The simulated speech of that preview (#45): a fixed seed, so every preview shows the same wave.
+PREVIEW_WAVE_SEED = 0
 
 _chime = None       # one player for every preview; made when the first one is asked for
 
@@ -65,6 +71,9 @@ class StatusPreview:
     window, and it follows `misc.status_position` as SAVED; a preview has to show an edit that is
     not applied yet. So this one is told the position by the caller instead of reading the
     setting, and is hidden by its own single-shot timer.
+
+    The label's wave is fed a simulated speech waveform (ui.preview_wave) while it is shown, one
+    level per recorder block, pushed through the same push_level the real peaks use.
     """
 
     def __init__(self, duration_ms=STATUS_PREVIEW_MS):
@@ -73,18 +82,33 @@ class StatusPreview:
         self.indicator = RecIndicator(position_source=lambda: self.position)
         self.timer = QTimer()
         self.timer.setSingleShot(True)
-        self.timer.timeout.connect(self.indicator.hide)
+        self.timer.timeout.connect(self.hide)     # the end of the preview stops the wave too
         self.duration_ms = duration_ms
+        self.wave_timer = QTimer()
+        self.wave_timer.setInterval(WAVE_PEAK_MS)
+        self.wave_timer.timeout.connect(self._push_next_level)
+        self._levels = None                       # the simulated levels; None when not shown
 
     def show(self, position):
         """Show the label at `position` (a rec_indicator.POSITIONS value) and (re)start the
-        timer that hides it."""
+        timer that hides it. The wave starts again from its first level."""
         self.position = position
         self.indicator.updateStatus('recording')
+        self._levels = speech_like_stream(PREVIEW_WAVE_SEED, WAVE_PEAK_MS / 1000)
+        for _ in range(WAVE_PEAKS):               # fill the whole buffer before the first tick
+            self._push_next_level()
+        self.wave_timer.start()
         self.timer.start(self.duration_ms)
+
+    def _push_next_level(self):
+        if self._levels is None:
+            return
+        self.indicator.push_level(next(self._levels))
 
     def hide(self):
         self.timer.stop()
+        self.wave_timer.stop()
+        self._levels = None
         self.indicator.hide()
 
 

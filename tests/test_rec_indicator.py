@@ -679,5 +679,32 @@ class Morph(unittest.TestCase):
         self.assertEqual(self.badge.morph.state(), QAbstractAnimation.Stopped)
 
 
+class PeakFeed(unittest.TestCase):
+    """push_level is what the settings preview feeds (0.2.1 #45); these pin what it relies on."""
+
+    def setUp(self):
+        self.badge = RecIndicator()
+        self.addCleanup(self.badge.deleteLater)
+        self.addCleanup(self.badge.hide)
+
+    def test_peaks_are_dropped_unless_recording_and_clamped_to_zero_one(self):
+        self.badge.push_level(0.5)                          # not recording yet: dropped
+        self.assertEqual(self.badge.levels(), [0.0] * rec_indicator.WAVE_PEAKS)
+        self.badge.updateStatus('recording')
+        self.badge.push_level(0.5)
+        self.badge.push_level(2.0)
+        self.assertEqual(self.badge.levels()[-2:], [0.5, 1.0])
+        self.badge.updateStatus('idle')                     # hides: dropped again
+        self.badge.push_level(0.3)
+        self.assertEqual(self.badge.levels()[-1], 1.0)
+
+    def test_the_buffer_keeps_the_last_wave_peaks_values(self):
+        self.badge.updateStatus('recording')
+        for i in range(rec_indicator.WAVE_PEAKS + 50):
+            self.badge.push_level(i / 1000)
+        self.assertEqual(self.badge.levels(),
+                         [i / 1000 for i in range(50, rec_indicator.WAVE_PEAKS + 50)])
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -26,7 +26,8 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 import config_models  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window  # noqa: E402
-from ui import rec_indicator, setting_actions  # noqa: E402
+from ui import preview_wave, rec_indicator, setting_actions  # noqa: E402
+from ui.preview_wave import speech_like_levels  # noqa: E402
 from ui.rec_indicator import RecIndicator  # noqa: E402
 
 PATH = 'misc.status_position'
@@ -175,6 +176,111 @@ class Preview(unittest.TestCase):
         indicator = self.preview().indicator
         self.assertTrue(indicator.windowFlags() & Qt.WindowTransparentForInput)
         self.assertTrue(indicator.windowFlags() & Qt.WindowDoesNotAcceptFocus)
+
+    # the simulated speech while it shows (#45) ----------------------------------------------
+    def test_the_click_fills_the_whole_buffer_with_the_simulated_speech(self):
+        self.button.click()          # no event loop: the fill happens inside the click
+        expected = speech_like_levels(rec_indicator.WAVE_PEAKS, setting_actions.PREVIEW_WAVE_SEED,
+                                      rec_indicator.WAVE_PEAK_MS / 1000)
+        self.assertEqual(self.preview().indicator.levels(), expected)
+        self.assertGreater(max(expected), 0.3, 'control: the buffer is not silent')
+
+    def test_one_level_per_block_moves_the_wave_on_in_order(self):
+        block = rec_indicator.WAVE_PEAK_MS / 1000
+        full = speech_like_levels(rec_indicator.WAVE_PEAKS + 400, setting_actions.PREVIEW_WAVE_SEED, block)
+        self.button.click()
+        preview = self.preview()
+        self.assertTrue(preview.wave_timer.isActive())
+        self.assertEqual(preview.wave_timer.interval(), rec_indicator.WAVE_PEAK_MS)
+        self.assertTrue(wait_until(
+            lambda: preview.indicator.levels() != full[:rec_indicator.WAVE_PEAKS], 1.0))
+        shown = preview.indicator.levels()
+        starts = [k for k in range(1, 401) if full[k:k + rec_indicator.WAVE_PEAKS] == shown]
+        self.assertEqual(len(starts), 1, 'the buffer is one window of the simulated wave')
+
+    def test_a_second_click_starts_the_wave_again_from_its_first_level(self):
+        expected = speech_like_levels(rec_indicator.WAVE_PEAKS, setting_actions.PREVIEW_WAVE_SEED,
+                                      rec_indicator.WAVE_PEAK_MS / 1000)
+        self.button.click()
+        preview = self.preview()
+        self.assertTrue(wait_until(lambda: preview.indicator.levels() != expected, 1.0))
+        self.button.click()
+        self.assertIs(self.preview(), preview)
+        self.assertEqual(preview.indicator.levels(), expected)
+        self.assertTrue(preview.wave_timer.isActive())
+
+    def test_the_wave_stops_with_the_preview(self):
+        from PySide6.QtTest import QTest
+        self.button.click()
+        preview = self.preview()
+        self.assertTrue(preview.wave_timer.isActive())
+        preview.duration_ms = 40                    # the end of the preview, not 3 s from now
+        self.button.click()
+        self.assertTrue(wait_until(lambda: not preview.indicator.isVisible()))
+        self.assertFalse(preview.timer.isActive())
+        self.assertFalse(preview.wave_timer.isActive())
+        frozen = preview.indicator.levels()
+        QTest.qWait(150)
+        self.assertEqual(preview.indicator.levels(), frozen)
+
+
+class SpeechWave(unittest.TestCase):
+    """The simulated waveform on its own (ui/preview_wave.py, #45)."""
+
+    def test_levels_stay_between_zero_and_one(self):
+        for seed in (0, 1, 2, 12345):
+            levels = speech_like_levels(3000, seed=seed)
+            self.assertTrue(all(0.0 <= v <= 1.0 for v in levels), seed)
+
+    def test_each_three_seconds_hold_speech_and_a_pause(self):
+        # the label shows 3 s = WAVE_PEAKS blocks of 30 ms
+        for seed in (0, 1, 2):
+            levels = speech_like_levels(rec_indicator.WAVE_PEAKS, seed=seed)
+            self.assertGreater(max(levels), 0.3, seed)          # control: it is not silence
+            longest = run = 0
+            for v in levels:
+                run = run + 1 if v < 0.1 else 0
+                longest = max(longest, run)
+            self.assertGreaterEqual(longest, 8, seed)
+
+    def test_the_same_seed_gives_the_same_wave_and_another_seed_another(self):
+        self.assertEqual(speech_like_levels(300, seed=7), speech_like_levels(300, seed=7))
+        self.assertNotEqual(speech_like_levels(300, seed=7), speech_like_levels(300, seed=8))
+
+    def test_the_block_is_the_recorders_30_ms(self):
+        self.assertAlmostEqual(rec_indicator.WAVE_PEAK_MS / 1000, preview_wave.DEFAULT_BLOCK_S)
+        self.assertEqual(len(speech_like_levels(42)), 42)
+
+
+class RealPathIsUntouched(unittest.TestCase):
+    """The simulated wave is the preview's alone: the recorder's real path never refers to it."""
+
+    def test_only_the_generator_and_the_preview_refer_to_it(self):
+        src = os.path.join(REPO, 'src')
+        referring = []
+        for root, _dirs, files in os.walk(src):
+            for name in files:
+                if not name.endswith('.py'):
+                    continue
+                full = os.path.join(root, name)
+                with open(full, encoding='utf-8') as f:
+                    text = f.read()
+                if 'preview_wave' in text or 'speech_like' in text:
+                    referring.append(os.path.relpath(full, src))
+        self.assertEqual(sorted(referring), [os.path.join('ui', 'preview_wave.py'),
+                                             os.path.join('ui', 'setting_actions.py')])
+
+    def test_main_and_the_recorder_keep_their_real_path(self):
+        src = os.path.join(REPO, 'src')
+        with open(os.path.join(src, 'main.py'), encoding='utf-8') as f:
+            main = f.read()
+        with open(os.path.join(src, 'result_thread.py'), encoding='utf-8') as f:
+            recorder = f.read()
+        for text in (main, recorder):
+            self.assertNotIn('preview_wave', text)
+            self.assertNotIn('speech_like', text)
+        self.assertIn('push_level', main, 'control: the real peaks still reach the label')
+        self.assertIn('levelSignal', recorder, 'control: the recorder still emits its peaks')
 
 
 if __name__ == '__main__':
