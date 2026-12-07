@@ -154,6 +154,20 @@ class Base(unittest.TestCase):
     recording = {}
 
     def setUp(self):
+        # A callback status goes to audio_stats' log file in the log folder: a temporary one,
+        # never the developer's real ~/.config/WhisperWriter/logs (found with an audit hook on
+        # os.mkdir); the listener is flushed and the folder setting restored afterwards.
+        import shutil
+        import tempfile
+        import app_paths
+        import audio_stats
+        logs = tempfile.mkdtemp(prefix='result-thread-logs-')
+        audio_stats.flush()        # a listener left by another test would keep its old folder
+        app_paths.configure(log_dir=logs)
+        self.addCleanup(shutil.rmtree, logs, True)
+        self.addCleanup(app_paths.configure)
+        self.addCleanup(audio_stats.reset)
+        self.addCleanup(audio_stats.flush)
         cm = ConfigManager()
         cm.schema = cm.load_config_schema()
         cm.config = cm.load_default_config()
