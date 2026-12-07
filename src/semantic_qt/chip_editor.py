@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import tokens
+from .flow_layout import FlowLayout
 from .form import FocusFade, PromptLabel, set_error_state
 from .icons import line_icon
 from .stylesheet import ERROR, ICON_VARIANT, ROLE, VARIANT
@@ -93,27 +94,35 @@ class Chip(QFrame):
         self.setProperty(ROLE, 'keycap' if keycap and parts is None else 'chip')
         self.setFocusPolicy(Qt.StrongFocus)
         self.setAttribute(Qt.WA_Hover, True)
-        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        # A chord's keys (`parts`) wrap onto a new line rather than squeeze (0.2.1 #36), so the
+        # chip's minimum width is its widest key; a plain chip elides its text instead.
+        self.fit_content = parts is not None
+        self.setSizePolicy(QSizePolicy.Preferred if self.fit_content else QSizePolicy.Ignored,
+                           QSizePolicy.Preferred if self.fit_content else QSizePolicy.Fixed)
         base = max(1, self.fontInfo().pixelSize())
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(tokens.px(tokens.LABEL_DELETE_GAP_EM, base))
         if parts is not None:
-            keys = QHBoxLayout()
-            keys.setContentsMargins(0, 0, 0, 0)
-            keys.setSpacing(tokens.px(tokens.KEYCAP_GAP_EM, base))
+            gap = tokens.px(tokens.KEYCAP_GAP_EM, base)
+            keys = FlowLayout(spacing=gap)
             for n, part in enumerate(parts(value)):
+                # "+ Key" is one unit, so a line never ends in a lone "+"
+                unit = QWidget()
+                unit_layout = QHBoxLayout(unit)
+                unit_layout.setContentsMargins(0, 0, 0, 0)
+                unit_layout.setSpacing(gap)
                 if n:
                     plus = QLabel('+')
                     plus.setProperty(ROLE, 'key-plus')
-                    keys.addWidget(plus)
+                    unit_layout.addWidget(plus)
                 cap = QLabel(part)
                 cap.setProperty(ROLE, 'key')
                 cap.setAlignment(Qt.AlignCenter)
                 cap.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)   # a key never clips
-                keys.addWidget(cap)
+                unit_layout.addWidget(cap)
+                keys.addWidget(unit)
                 self.key_labels.append(cap)
-            keys.addStretch(1)
             layout.addLayout(keys, 1)
             self.label = None
         else:
@@ -188,6 +197,10 @@ class _ChipArea(QWidget):
         self.editor = editor
         self.setAcceptDrops(True)
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.editor.area_resized(event.size().width())
+
     def dragEnterEvent(self, event):
         if self.editor.payload_index(event.mimeData()) is not None:
             event.acceptProposedAction()
@@ -253,8 +266,8 @@ class ChipEditor(QWidget):
         self.grid.setContentsMargins(0, 0, 0, 0)
         self.grid.setHorizontalSpacing(gap)
         self.grid.setVerticalSpacing(gap)
-        for c in range(self.columns):
-            self.grid.setColumnStretch(c, 1)
+        self._gap = gap
+        self._shown_columns = self.columns
         layout.addWidget(self.area)
 
         bar = QHBoxLayout()
@@ -293,7 +306,9 @@ class ChipEditor(QWidget):
         self.add_prompt = PromptLabel()
         self.add_prompt.hide()
         layout.addWidget(self.add_prompt)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        # Preferred, not Fixed: a Fixed height is clamped to the size hint, which does not know
+        # that a chord's keys wrap (the height depends on the width, 0.2.1 #36).
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self._rebuild()
         self._update_count()
 
@@ -441,10 +456,32 @@ class ChipEditor(QWidget):
         for i, value in enumerate(self._values):
             chip = Chip(self, value, self.keycap, self._delete_icon,
                         self._parts if self.keycap else None, self.area)
-            self.grid.addWidget(chip, i // self.columns, i % self.columns)
             chip.show()
             self.chips.append(chip)
+        self._place_chips(self.area.width() if self.area.width() > 1 else None)
         self.area.setVisible(bool(self.chips))
+
+    def effective_columns(self, width=None):
+        """How many columns are used in an area `width` wide: `columns`, fewer when a chord's
+        keys would not fit one line in a column (they would wrap, so use the width instead)."""
+        wanted = max((chip.sizeHint().width() for chip in self.chips if chip.fit_content), default=0)
+        if width is None or not wanted:
+            return self.columns
+        return max(1, min(self.columns, (width + self._gap) // (wanted + self._gap)))
+
+    def _place_chips(self, width=None):
+        columns = self.effective_columns(width)
+        self._shown_columns = columns
+        for chip in self.chips:
+            self.grid.removeWidget(chip)
+        for c in range(self.columns):
+            self.grid.setColumnStretch(c, 1 if c < columns else 0)
+        for i, chip in enumerate(self.chips):
+            self.grid.addWidget(chip, i // columns, i % columns)
+
+    def area_resized(self, width):
+        if self.effective_columns(width) != self._shown_columns:
+            self._place_chips(width)
 
     def _changed(self):
         self._rebuild()

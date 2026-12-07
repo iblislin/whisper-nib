@@ -292,8 +292,8 @@ class HotkeyListEditor(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self.capture = KeyCaptureButton(source_provider)
-        # 2 columns, not 3: a chord of three keycaps (Ctrl + Shift + Space) does not fit a
-        # third of the form's width (seen clipped in the offscreen screenshot).
+        # Up to 2 columns: the editor uses fewer when a chord's keys would not fit one line in
+        # a column, and a key never clips -- the keys wrap instead (0.2.1 #36).
         self.editor = ChipEditor(keycap=True, adder=False, add_widget=self.capture, columns=2,
                                  parse=parse_comma_list, serialise=serialise_comma_list,
                                  validate_row=self.validate_chord, unique=True,
