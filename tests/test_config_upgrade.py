@@ -23,12 +23,16 @@ from config_upgrade import Option, Question  # noqa: E402
 
 
 def fake_asking_step(config, ask):
-    """A step that needs the user: where the old `speed` goes. Version 4 -> 5 in the tests."""
+    """A step that needs the user: where the old `speed` goes. Appended after the real steps
+    in the tests (its question id keeps the name it had when it was the 4 -> 5 step)."""
     choice = ask(Question(
         id='v5.speed', title='Speed', explanation='Where does the old speed go?',
         options=(Option('fast', 'Fast'), Option('slow', 'Slow')), default='slow'))
     config['speed_mode'] = choice
     config.pop('speed', None)
+
+
+REAL_STEPS = config_upgrade.STEPS
 
 
 def fake_silent_step(config, ask):
@@ -43,10 +47,10 @@ class TheRegistry(unittest.TestCase):
         for index, step in enumerate(config_upgrade.STEPS, start=1):
             self.assertEqual(step.__name__, f'upgrade_{index}_to_{index + 1}')
 
-    def test_today_three_steps_carry_the_migrations_in_historical_order(self):
+    def test_today_four_steps_carry_the_migrations_in_historical_order(self):
         self.assertEqual([s.__name__ for s in config_upgrade.STEPS],
-                         ['upgrade_1_to_2', 'upgrade_2_to_3', 'upgrade_3_to_4'])
-        self.assertEqual(config_models.SCHEMA_VERSION, 4)
+                         ['upgrade_1_to_2', 'upgrade_2_to_3', 'upgrade_3_to_4', 'upgrade_4_to_5'])
+        self.assertEqual(config_models.SCHEMA_VERSION, 5)
 
     def test_no_released_step_asks_anything(self):
         for step in config_upgrade.STEPS:
@@ -143,7 +147,7 @@ class TheChain(unittest.TestCase):
     def test_a_version_one_file_runs_every_step_in_order(self):
         config = copy.deepcopy(self.OLD)
         outcome = config_upgrade.upgrade(config)
-        self.assertEqual((outcome.from_version, outcome.to_version), (1, 4))
+        self.assertEqual((outcome.from_version, outcome.to_version), (1, 5))
         self.assertEqual(config, {'misc': {'status_indicator': False},
                                   'model_options': {'whispercpp': {'device': 'gpu'}}})
 
@@ -204,6 +208,43 @@ class TheChain(unittest.TestCase):
                                   'model_options': {'whispercpp': {'device': 'gpu'}}})
 
 
+class TheFourToFiveStep(unittest.TestCase):
+    """#13 answer 12: version 5 adds the top-level keys model_overrides and model_reviews. The
+    step changes no content (no value moves, no recommendation is applied): its only job is that
+    a version-4 program sees the file as newer and leaves it alone."""
+
+    FILE = {'model_options': {'common': {'initial_prompt': 'x', 'hotwords': ['a', 'b']},
+                              'local': {'model_path': '/m/breeze-turbo-r32'}},
+            'misc': {'save_recordings': 3},
+            'model_overrides': {'whisper-turbo-zhtw-r3.2': {
+                'model_options': {'common': {'initial_prompt': None}}}}}
+
+    def test_it_changes_nothing(self):
+        config = copy.deepcopy(self.FILE)
+        config_upgrade.upgrade_4_to_5(config, config_upgrade.refuse_to_ask)
+        self.assertEqual(config, self.FILE)
+
+    def test_it_changes_nothing_the_second_time_either(self):
+        config = copy.deepcopy(self.FILE)
+        config_upgrade.upgrade_4_to_5(config, config_upgrade.refuse_to_ask)
+        config_upgrade.upgrade_4_to_5(config, config_upgrade.refuse_to_ask)
+        self.assertEqual(config, self.FILE)
+
+    def test_a_version_four_file_reaches_five_unchanged(self):
+        config = dict(copy.deepcopy(self.FILE), schema_version=4)
+        outcome = config_upgrade.upgrade(config)
+        self.assertEqual((outcome.from_version, outcome.to_version), (4, 5))
+        self.assertEqual(config, self.FILE)
+
+    def test_a_version_four_program_sees_a_version_five_file_as_newer(self):
+        with mock.patch.object(config_upgrade, 'STEPS', REAL_STEPS[:3]), \
+                mock.patch.object(config_models, 'SCHEMA_VERSION', 4):
+            config = dict(copy.deepcopy(self.FILE), schema_version=5)
+            outcome = config_upgrade.upgrade(config)
+        self.assertTrue(outcome.newer)
+        self.assertEqual(config, self.FILE)
+
+
 class FakeStepsThatAsk(unittest.TestCase):
     """The mechanism, proven with steps this test defines: nothing real asks yet."""
 
@@ -244,7 +285,7 @@ class FakeStepsThatAsk(unittest.TestCase):
         self.assertTrue(config['touched_by_v6'])
 
     def test_a_file_already_past_the_asking_step_is_not_asked(self):
-        config = {'schema_version': 5}
+        config = {'schema_version': len(REAL_STEPS) + 2}   # the asking step's target
         outcome = config_upgrade.upgrade(config)
         self.assertEqual(outcome.questions, ())
         self.assertNotIn('speed_mode', config)
