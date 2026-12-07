@@ -94,10 +94,14 @@ class H1WidgetsByRule(unittest.TestCase):
         reference = rc3_entries()
         # every setting has a widget, except sample_rate (fixed at 16 kHz since rc.4 wave D);
         # the two folders were added in rc.4 wave D, the interface language in wave F
-        self.assertEqual(set(w.settings), set(reference) - {'recording_options.sample_rate'}
+        # 0.2.1 #59: server_path and vad_model_path are kept out of the window (Diagnostics)
+        self.assertEqual(set(w.settings), set(reference) - {'recording_options.sample_rate',
+                                                            'model_options.whispercpp.server_path',
+                                                            'model_options.whispercpp.vad_model_path'}
                          | {'misc.recordings_dir', 'misc.log_dir', 'misc.ui_language',
                             'recording_options.use_previous_context', 'misc.status_indicator',
                             'misc.status_position',    # rc.8 item 4
+                            'recording_options.max_duration',    # 0.2.1 #60
                             'correction_popup.history_length',
                             'model_options.whispercpp.device'})    # rc.6 item 6: was use_gpu
         for path, entry in reference.items():
@@ -105,6 +109,8 @@ class H1WidgetsByRule(unittest.TestCase):
                 continue
             expected = sw.widget_kind(entry)                 # the rc.3 rule on the rc.3 YAML
             setting = w.settings[path]
+            if setting.meta.get('mode_switch') and entry['type'] == 'bool':
+                expected = 'button_group'     # 0.2.1 #59: a mode switch's two buttons
             if len(entry.get('options', ())) == sw.BUTTON_GROUP_MAX_OPTIONS + 1:
                 # rc.5 item 8: exactly four options are a button group when their labels fit
                 # one row (tests/test_settings_layout.py, test_settings_conformance.py measure it)
@@ -153,24 +159,39 @@ class H2TooltipsFromDescriptions(unittest.TestCase):
 
 
 class H3DisplayAfter(unittest.TestCase):
-    def test_use_api_is_laid_out_right_after_hotwords(self):
+    def test_use_api_opens_the_tab_and_the_modes_sit_in_its_segments(self):
         w = window(self)
-        # By hand: the rc.3 YAML order of model_options, with use_api (display_after:
-        # common.hotwords) moved from the top to just after hotwords.
+        # By hand: rc.3 put use_api after the hotwords (display_after); 0.2.1 #59 (user
+        # 2026-12-08) puts the 「本機模型｜API」 switch first, its modes' settings in its
+        # attached segment and the backend's in the backend switch's segment inside it.
         common = [f'common.{k}' for k in ('language', 'temperature', 'initial_prompt', 'hotwords')]
         api = [f'api.{k}' for k in ('model', 'base_url', 'api_key')]
         local = [f'local.{k}' for k in ('model', 'device', 'compute_type',
-                                        'condition_on_previous_text', 'vad_filter',
-                                        'without_timestamps', 'model_path', 'backend')]
-        whispercpp = [f'whispercpp.{k}' for k in ('server_path', 'model_path', 'vad_model_path',
-                                                  'device', 'flash_attn', 'threads',
-                                                  'suppress_nst', 'extra_args')]
-        expected = ['model_options.' + p for p in common + ['use_api'] + api + local + whispercpp]
-        fields = {p: s.field for p, s in w.settings.items() if p.startswith('model_options.')}
-        layout = fields['model_options.use_api'].parentWidget().layout()
-        laid_out = sorted(fields, key=lambda p: layout.indexOf(fields[p]))
-        self.assertTrue(all(layout.indexOf(f) >= 0 for f in fields.values()))   # control
-        self.assertEqual(laid_out, expected)
+                                        'condition_on_previous_text',
+                                        'without_timestamps', 'model_path')]
+        whispercpp = [f'whispercpp.{k}' for k in ('model_path', 'device', 'flash_attn',
+                                                  'threads', 'suppress_nst', 'extra_args')]
+        mo = 'model_options.'
+        page = w.tab_pages['model_options'].widget().layout()
+
+        def order(layout):
+            fields = {s.field: p for p, s in w.settings.items()}
+            blocks = {b: p for p, b in w.mode_blocks.items()}
+            out = []
+            for i in range(layout.count()):
+                widget = layout.itemAt(i).widget()
+                if widget in fields:
+                    out.append(fields[widget])
+                elif widget in blocks:
+                    out.append(blocks[widget])
+            return out
+
+        self.assertEqual(order(page), [mo + 'use_api'] + [mo + p for p in common])
+        self.assertEqual(order(w.mode_segments[mo + 'use_api'].content_layout),
+                         [mo + p for p in api] + [mo + 'local.backend'])
+        self.assertEqual(order(w.mode_segments[mo + 'local.backend'].content_layout),
+                         [mo + p for p in local + ['whispercpp.model_path', 'local.vad_filter']
+                          + whispercpp[1:]])
 
 
 class H4ModelErrorsInTheWindow(unittest.TestCase):

@@ -7,11 +7,15 @@ The selected option is a primary button. The group is one keyboard stop: Tab foc
 Left/Right (and Home/End) move the selection, and the selected button shows the primary
 focus colour while the group has focus. No `or` divider: that is for choosing between
 actions, not between states.
+
+`attached='top'` is Fomantic's `top attached buttons` (0.2.1 #59): the group takes the width it
+is given, each button an equal share (`.ui.attached.buttons { display: flex }`), and only its
+outer top corners are round, so an `AttachedSegment` can sit right under it.
 """
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QSizePolicy, QWidget
 
-from .stylesheet import GROUP_FOCUS, GROUP_POSITION, PRIMARY_VARIANT, VARIANT
+from .stylesheet import ATTACHED, GROUP_FOCUS, GROUP_POSITION, PRIMARY_VARIANT, VARIANT
 
 
 def _repolish(widget):
@@ -23,11 +27,13 @@ def _repolish(widget):
 class ButtonGroup(QWidget):
     valueChanged = Signal(object)
 
-    def __init__(self, options, value=None, parent=None):
-        """options: values, or (value, label) pairs."""
+    def __init__(self, options, value=None, parent=None, attached=None):
+        """options: values, or (value, label) pairs. attached: None, or 'top'."""
         super().__init__(parent)
+        self.attached = attached
         self.setFocusPolicy(Qt.StrongFocus)
-        self.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+        self.setSizePolicy(QSizePolicy.Expanding if attached else QSizePolicy.Maximum,
+                           QSizePolicy.Fixed)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
@@ -43,8 +49,10 @@ class ButtonGroup(QWidget):
             else:
                 position = 'first' if i == 0 else 'last' if i == len(options) - 1 else 'middle'
             button.setProperty(GROUP_POSITION, position)
+            if attached:
+                button.setProperty(ATTACHED, attached)
             button.clicked.connect(lambda _checked=False, v=option_value: self._select(v, user=True))
-            layout.addWidget(button)
+            layout.addWidget(button, 1 if attached else 0)
             self._values.append(option_value)
             self.buttons.append(button)
         self._index = -1

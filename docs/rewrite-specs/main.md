@@ -268,7 +268,8 @@ Steps, in this order (the test records the order):
    **[QUIRK]** the path is relative to the working directory, unlike the tray's icons, which
    resolve against the bundle directory; the program relies on being started from the repository
    (or bundle) root.
-5. `ConfigManager.initialize()`.
+5. `ConfigManager.initialize()`, then `models.ensure_models_dir()` (0.2.1 #63: the models folder
+   exists from the start; a failure is printed, never raised).
 6. `chime = Chime(self)`; connect its `failed` signal (argument: a reason string) to a function
    that calls `self.notify(TRAY_HINT_TITLE, <CHIME_FAILED translated, formatted with reason>)`.
    The lookup of `self.notify` happens when the signal fires.
@@ -570,8 +571,9 @@ Keys exactly: `activation_key` (the configured value: the list of chords), `mode
 default false — the first load counts, #50), `engine_failure` (#62: none while the engine is
 fine, loading or rebuilding; after a failed build `{'text', 'redownload'}` — the engine's own
 error text until the failing model has been checked, then `model_check.failure_text()` of the
-checked model; `redownload` is true only for a catalogue model that is not known to be intact).
-Derivation of the rest, with
+checked model; `redownload` is true only for a catalogue model that is not known to be intact),
+`path_problems` (`diagnostics.whispercpp_problems({'model_options': options})`, 0.2.1 #59: the
+Status page's hint, [] when nothing is missing). Derivation of the rest, with
 `options = model_options section or {}`, `local = options.local or {}`, `engine = local_model`
 (missing → none):
 

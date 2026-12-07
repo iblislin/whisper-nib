@@ -130,7 +130,8 @@ class F3F4F5Folders(unittest.TestCase):
         self.assertFalse(hasattr(settings_widgets, 'PathInput'))
         w = env_window(self, WIN)
         paths = [p for p, s in w.settings.items() if s.kind == 'path']
-        self.assertEqual(len(paths), 6, paths)   # control: 4 files + 2 folders
+        # control: 2 files + 2 folders (0.2.1 #59: server and VAD paths left the window)
+        self.assertEqual(len(paths), 4, paths)
         for path in paths:
             widget = w.settings[path].widget
             self.assertIsInstance(widget, PathField, path)
@@ -139,7 +140,7 @@ class F3F4F5Folders(unittest.TestCase):
             self.assertEqual(widget.display.text(), before, path)
             self.assertIsNone(widget.value(), path)
         self.assertEqual(w.settings['misc.recordings_dir'].widget.mode, 'directory')
-        self.assertEqual(w.settings['model_options.whispercpp.server_path'].widget.mode, 'file')
+        self.assertEqual(w.settings['model_options.whispercpp.model_path'].widget.mode, 'file')
 
     def test_null_shows_the_resolved_default(self):
         import app_paths
@@ -239,6 +240,7 @@ class C4UnitFields(unittest.TestCase):
         units = {p: s.widget.unit() for p, s in w.settings.items() if isinstance(s.widget, LabeledInput)}
         self.assertEqual(units, {'recording_options.silence_duration': 'ms',
                                  'recording_options.min_duration': 'ms',
+                                 'recording_options.max_duration': 'ms',     # 0.2.1 #60
                                  'post_processing.writing_key_press_delay': 's'})
         s = w.settings['recording_options.min_duration']
         s.widget.setValue(250)

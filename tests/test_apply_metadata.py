@@ -61,6 +61,7 @@ TABLE = {
     'recording_options.sample_rate': (LIVE, 'no consumer (fixed 16 kHz; not in the window)'),
     'recording_options.silence_duration': (LIVE, 'result thread, per recording'),
     'recording_options.min_duration': (LIVE, 'result thread, per recording'),
+    'recording_options.max_duration': (LIVE, 'result thread, per recording (0.2.1 #60)'),
     'recording_options.use_previous_context': (LIVE, 'continuous recorder, per session'),
     'post_processing.input_method': (RESTART, 'InputSimulator.__init__'),
     'post_processing.writing_key_press_delay': (LIVE, 'InputSimulator.typewrite per paste'),
@@ -102,7 +103,7 @@ class EverySettingSaysWhenItApplies(unittest.TestCase):
 
     def test_the_review_table_is_the_models_and_covers_all_of_them(self):
         got = {p: config_models.field_meta(p.split('.')).get('apply') for p in self.paths()}
-        self.assertEqual(len(TABLE), 55)     # control: the review covers all 55 (rc.8 item 4: +1)
+        self.assertEqual(len(TABLE), 56)     # control: the review covers all 56 (0.2.1 #60: +1)
         self.assertEqual(got, {p: level for p, (level, _why) in TABLE.items()})
 
     def test_the_levels_are_ordered_weakest_to_strongest(self):
@@ -158,6 +159,7 @@ PROOFS = {
     'recording_options.sample_rate': ('test_apply_metadata:Misc.test_sample_rate_has_no_consumer',),
     'recording_options.silence_duration': (RECORDING,),
     'recording_options.min_duration': (RECORDING,),
+    'recording_options.max_duration': (RECORDING,),
     'recording_options.use_previous_context':
         ('test_continuous_recording:E_Context_only_when_the_setting_is_on.'
          'test_with_the_setting_on_each_segment_gets_the_text_before_it',),
@@ -470,6 +472,13 @@ class RecordingSettings(tcr.Base):
             options['min_duration'] = 5000
             self.play(1)
             self.assertEqual(self.results, [])               # shorter than min_duration: dropped
+            options['min_duration'] = 100
+            options['max_duration'] = 0
+            self.play(2)
+            self.assertEqual(len(self.results), 2)
+            options['max_duration'] = 210                    # 7 frames: a segment is cut short
+            self.play(2)
+            self.assertEqual(len(self.results), 3)           # 0.2.1 #60: one more cut
 
 
 class Misc(Configured):

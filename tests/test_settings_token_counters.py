@@ -236,7 +236,7 @@ class OpenAiDoesNotGetHotwords(CounterCase):
         self.counters(**{HOTWORDS: 'a, b, c'})
         self.settle()
         self.assertIn('已用 3 /', self.note(HOTWORDS).text())
-        self.w.settings['model_options.use_api'].widget.setChecked(True)
+        self.w.settings['model_options.use_api'].widget.set_value(True)    # 0.2.1 #59: buttons
         self.settle()
         self.assertIn('不會送到 api.openai.com', self.note(HOTWORDS).text())
 

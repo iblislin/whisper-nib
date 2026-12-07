@@ -113,14 +113,27 @@ def width_of(labels):
     return width
 
 
+def nearest_segment(widget):
+    """The innermost mode segment (semantic_qt.AttachedSegment) holding `widget`, or None."""
+    from semantic_qt import AttachedSegment
+    parent = widget.parentWidget()
+    while parent is not None and not isinstance(parent, AttachedSegment):
+        parent = parent.parentWidget()
+    return parent
+
+
 def minimum_control_width(testcase, window):
     """The width a stretched control really gets with the window at its minimum width."""
     window.resize(window.minimumSize())
     window.show()
     testcase.addCleanup(window.hide)
     APP.processEvents()
+    # a field on the page itself: one inside a mode's attached segment (0.2.1 #59) is narrower
+    # by the segment's padding, and the 4-option rule measures the page's control width
+    segments = list(getattr(window, 'mode_segments', {}).values())
     widths = [s.field.body.width() for s in window.settings.values()
-              if s.kind in ('dropdown', 'line_edit', 'textarea') and s.field.body.width() > 0]
+              if s.kind in ('dropdown', 'line_edit', 'textarea') and s.field.body.width() > 0
+              and not any(segment.isAncestorOf(s.field) for segment in segments)]
     return min(widths)
 
 
@@ -132,7 +145,8 @@ class WidgetKindRules(unittest.TestCase):
         keys = tuple(setting.path.split('.'))
         kind = meta['type']
         if kind == 'bool':
-            return (Toggle,)
+            # 0.2.1 #59: a bool that switches a mode is two attached buttons
+            return (ButtonGroup,) if meta.get('mode_switch') else (Toggle,)
         unit = (meta.get('suffix') or '').strip()
         if kind == 'int':
             return (LabeledInput,) if unit else (NumberInput,)
@@ -166,12 +180,22 @@ class WidgetKindRules(unittest.TestCase):
     def fits_one_row(self, setting, options):
         """The 4-option exception: the labels fit one row at the minimum window width in every
         language (the budget is measured on a real window at that width)."""
-        return all(width_of(labels) <= self.budget for labels in option_labels(setting, options).values())
+        budget = self.budgets.get(nearest_segment(setting.field), self.budget)
+        return all(width_of(labels) <= budget for labels in option_labels(setting, options).values())
 
     def check_window(self, name, environment):
         themed(self)
         w = env_window(self, environment)
         self.budget = minimum_control_width(self, w)
+        # 0.2.1 #59: inside a mode segment a control gets less; measured there the same way
+        # (the narrowest stretched control in the same segment, window at its minimum width)
+        self.budgets = {}
+        for s in w.settings.values():
+            segment = nearest_segment(s.field)
+            if segment is not None and s.kind in ('dropdown', 'line_edit', 'textarea') \
+                    and s.field.body.width() > 0:
+                self.budgets[segment] = min(self.budgets.get(segment, 10 ** 6),
+                                            s.field.body.width())
         self.assertGreater(len(w.settings), 40, name)     # control: the walk is not empty
         for path, setting in w.settings.items():
             expected = self.expected(setting, environment)

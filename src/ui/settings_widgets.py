@@ -575,14 +575,14 @@ class SettingPathField(PathField):
     """
 
     def __init__(self, mode, default_text=None, unset_text=None, env=None, environ=None,
-                 parent=None):
+                 start_folder=None, parent=None):
         import app_paths
         check = app_paths.folder_problem if mode == 'directory' else app_paths.file_problem
         # unset_text comes from the config models' metadata (English source, context
         # 'config_models'), translated here where it is shown.
         shown_unset = translate('config_models', unset_text) if unset_text else unset_text
         super().__init__(mode=mode, default_text=default_text or (lambda: shown_unset),
-                         validate=check, parent=parent)
+                         validate=check, start_folder=start_folder, parent=parent)
         if unset_text and default_text is None:
             self.DEFAULT_TEXT = '{path}'
             self._refresh()

@@ -191,7 +191,8 @@ class Case(unittest.TestCase):
 
 
 def toggle_widget(setting):
-    setting.widget.setChecked(not setting.widget.isChecked())
+    # a bool setting: a toggle, or the two buttons of a mode switch (0.2.1 #59)
+    setting.set_value(not setting.value())
 
 
 # ============================================================================================
@@ -439,12 +440,13 @@ class OrderedSettings(unittest.TestCase):
         schema = {'a': self.entry('a', after='nope'), 'b': self.entry('b')}
         self.assertEqual([k for _s, k in self.keys(schema)], ['a', 'b'])
 
-    def test_the_real_model_options_put_use_api_after_the_hotwords(self):
+    def test_the_real_model_options_put_use_api_first(self):
+        # 0.2.1 #59 (user 2026-12-08): the 「本機模型｜API」 switch opens the Model tab; before,
+        # display_after put it after the hotwords
         schema = config_models.ui_schema()['model_options']
         order = [(s, k) for s, k, _m in sw.ordered_settings(schema)]
-        i = order.index((None, 'use_api'))
-        self.assertEqual(order[i - 1], ('common', 'hotwords'))
-        self.assertEqual(order[i + 1], ('api', 'model'))
+        self.assertEqual(order[0], (None, 'use_api'))
+        self.assertNotIn('display_after', schema['use_api'])
 
 
 # ============================================================================================
@@ -509,7 +511,7 @@ class SettingKinds(Case):
         in_schema = set()
         for category, settings in self.cm.schema.items():
             for sub, key, meta in sw.ordered_settings(settings):
-                if meta.get('in_window') is not False:
+                if meta.get('in_window') is not False and not meta.get('hidden'):   # #59
                     in_schema.add('.'.join(p for p in (category, sub, key) if p))
         self.assertGreater(len(in_schema), 40)             # control: the schema was walked
         self.assertEqual(set(w.settings), in_schema)
@@ -607,8 +609,9 @@ class SettingKinds(Case):
         self.assertEqual(recordings.widget.env, 'WHISPER_RECORDINGS_DIR')
         self.assertFalse(recordings.widget.note.isHidden())                       # overridden
         self.assertTrue(log.widget.note.isHidden())
-        server = w.settings['model_options.whispercpp.server_path']
-        self.assertEqual(server.widget.display.text(), 'Not set (whispercpp needs this file)')
+        # (0.2.1 #59: server_path is kept out of the window; model_path has the same text)
+        model = w.settings['model_options.whispercpp.model_path']
+        self.assertEqual(model.widget.display.text(), 'Not set (whispercpp needs this file)')
         del os.environ['WHISPER_RECORDINGS_DIR']
         w2 = self.make()
         self.assertTrue(w2.settings['misc.recordings_dir'].widget.note.isHidden())
@@ -958,7 +961,9 @@ class SettingOptions(Case):
     def test_a_greyed_dropdown_item_carries_the_reason_as_its_tooltip(self):
         # the input method has four options; when its labels are said not to fit one row it is
         # a dropdown, and the options whose tool is missing are greyed items
-        with mock.patch.object(sw.SettingsWindow, 'row_fits', lambda self_, labels: False):
+        # (depth: a four-option setting inside a mode segment passes it, 0.2.1 #59)
+        with mock.patch.object(sw.SettingsWindow, 'row_fits',
+                               lambda self_, labels, depth=0: False):
             w = self.make(LINUX_NOTHING)
         s = w.settings['post_processing.input_method']
         self.assertEqual(s.kind, 'dropdown')
@@ -997,7 +1002,8 @@ class SettingOptions(Case):
     def test_the_fit_check_is_made_with_the_labels_of_each_language(self):
         calls = []
         with mock.patch.object(sw.SettingsWindow, 'row_fits',
-                               lambda self_, labels: calls.append(list(labels)) or True):
+                               lambda self_, labels, depth=0:
+                               calls.append(list(labels)) or True):
             w = self.make(WIN, overrides={})
         modes = [c for c in calls if c == ['Continuous', 'Auto stop', 'Toggle', 'Hold']]
         modes_zh = [c for c in calls if c == ['連續', '語音偵測', '按一下切換', '按住錄音']]
@@ -1126,17 +1132,32 @@ class Structure(Case):
             fields = {s.field: path for path, s in w.settings.items()
                       if s.meta.get('tab', s.category) == category}
             seen = []
-            for i in range(layout.count()):
-                item = layout.itemAt(i)
-                if item.widget() in fields:
-                    seen.append(fields[item.widget()])
-                elif isinstance(item.widget(), FieldRow):   # 0.2.1 #35: one item, several fields
-                    seen.extend(fields[field] for field in item.widget().fields)
+            placed = {}          # container (a mode switch's path, None: the page) -> paths
+            blocks = {block: path for path, block in w.mode_blocks.items()}
+
+            def walk(layout, container):
+                here = placed.setdefault(container, [])
+                for i in range(layout.count()):
+                    item = layout.itemAt(i)
+                    if item.widget() in fields:
+                        here.append(fields[item.widget()])
+                    elif isinstance(item.widget(), FieldRow):   # 0.2.1 #35: several fields
+                        here.extend(fields[field] for field in item.widget().fields)
+                    elif item.widget() in blocks:     # 0.2.1 #59: a switch, then its segment
+                        path = blocks[item.widget()]
+                        here.append(path)
+                        walk(w.mode_segments[path].content_layout, path)
+            walk(layout, None)
+            for paths in placed.values():
+                seen.extend(paths)
             expected = [p for p, s in w.settings.items()
                         if s.meta.get('tab', s.category) == category]
-            self.assertEqual([p for p in seen if p in expected],
-                             [p for p in expected if p in seen], category)
-            self.assertEqual(set(seen), set(expected), category)
+            # top to bottom in display order within the page and within each mode segment
+            # (0.2.1 #59: a mode's settings follow their switch, wherever they are declared)
+            for container, paths in placed.items():
+                self.assertEqual(paths, [p for p in expected if p in paths],
+                                 (category, container))
+            self.assertEqual(sorted(seen), sorted(expected), category)
             self.assertIsInstance(layout.itemAt(layout.count() - 1), QSpacerItem, category)
             self.assertIsInstance(layout, QVBoxLayout, category)
 
@@ -1147,7 +1168,7 @@ class Structure(Case):
         for category in self.cm.schema:
             want = ['.'.join(p for p in (c, sub, key) if p)
                     for c, sub, key, meta in sw.tab_settings(self.cm.schema, category)
-                    if meta.get('in_window') is not False]
+                    if meta.get('in_window') is not False and not meta.get('hidden')]
             got = [p for p, s in w.settings.items() if s.meta.get('tab', s.category) == category]
             self.assertEqual(sorted(got), sorted(want), category)
             own = [p for p in want if p.split('.')[0] == category]
@@ -2253,8 +2274,8 @@ class Closing(Case):
             w.close()
         self.assertFalse(w.isVisible())
         self.assertEqual(self.closed, [1])
-        self.assertIs(w.settings[LIVE].widget.isChecked(), False)
-        self.assertIs(w.settings[RELOAD].widget.isChecked(), False)
+        self.assertIs(w.settings[LIVE].value(), False)
+        self.assertIs(w.settings[RELOAD].value(), False)
         self.assertFalse(w.has_unsaved_changes())
         # reopened it is clean: closing again asks nothing
         w.show()

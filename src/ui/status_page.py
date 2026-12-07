@@ -330,6 +330,13 @@ class StatusPage(QWidget):
         self.review_message.add_action(self.review_button)
         self.review_message.hide()
         layout.addWidget(self.review_message)
+        # 0.2.1 #59: one line, only while a whisper.cpp file the backend needs is missing
+        # (whisper-server, or the VAD model while VAD filter is on); the details are on 「診斷」
+        self.path_message = Message(None, '', variant='warning')
+        self.path_message.setObjectName('status_path_hint')
+        self.path_message.content.setTextFormat(Qt.PlainText)
+        self.path_message.hide()
+        layout.addWidget(self.path_message)
 
         # #53: the facts table has no use for a share column; the memory section (its own
         # heading and table) does. The item column takes only the width its labels need, the
@@ -539,6 +546,9 @@ class StatusPage(QWidget):
             self._model_percent = percent
             self._sync()
         self.no_model_message.setVisible(missing)
+        problems = facts.get('path_problems') or []
+        self.path_message.setText(' '.join(problems))
+        self.path_message.setVisible(bool(problems))
         self.set_engine_failure(facts.get('engine_failure'))
         # the main action while there is no model; a plain button once there is one (another
         # model can still be fetched)

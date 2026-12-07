@@ -82,8 +82,12 @@ class QuitPolicy(unittest.TestCase):
                 mock.patch.object(main.WhisperWriterApp, 'notify') as notify, \
                 mock.patch.object(main, 'apply_theme') as apply_theme, \
                 mock.patch.object(main.ConfigManager, 'get_config_value', return_value='zh_TW'), \
+                mock.patch.object(main.models, 'ensure_models_dir') as ensure_models, \
                 mock.patch.object(main.i18n, 'apply', return_value='zh_TW') as apply_language:
+            # 0.2.1 #63: the start-up creates the models folder; stubbed, so a test never
+            # touches the developer's real data folder
             main.WhisperWriterApp(config_seeded=seeded)
+        self.ensure_models = ensure_models
         self.apply_language = apply_language
         return fake_app, window, init, notify, apply_theme
 
@@ -276,7 +280,9 @@ class SettingsClose(unittest.TestCase):
         self.w.settings_closed.connect(lambda: self.closed.append(1))
 
     def checkbox(self):
-        return self.w.findChild(QCheckBox, 'model_options_use_api_input')
+        # a toggle the default (local, ctranslate2) mode shows; use_api is a mode switch's
+        # buttons since 0.2.1 #59
+        return self.w.findChild(QCheckBox, 'model_options_local_vad_filter_input')
 
     def edit_something(self):
         box = self.checkbox()

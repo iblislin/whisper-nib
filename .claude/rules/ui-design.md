@@ -127,7 +127,8 @@ are likewise generic, driven by metadata, never by the setting's name.
 - Exceptions where a group reads better on one row (Semantic `fields` / `inline fields`) are decided
   case by case with the user — do not invent them. The one mechanism for it is the schema key
   `row` (0.2.1 #35, user 2026-12-07): **`row` is only for short numeric fields that belong
-  together, at most two per row** (today: Silence duration and Min duration). Consecutive
+  together, at most two per row** (today: Min duration and Max duration, 0.2.1 #60; Silence
+  duration has a row of its own). Consecutive
   settings of one tab with the same name share a row; they stack again when the columns would
   be narrower than the widest field's size hint.
 
@@ -171,8 +172,26 @@ are likewise generic, driven by metadata, never by the setting's name.
 - When a setting has no effect in the current configuration (e.g. OpenCC needs Language `zh`/`yue`;
   CJK spacing needs a Han-writing language `zh`/`yue`/`ja`; local-model options while Use api is on),
   **disable it (greyed) and say why in its tooltip** — do not silently leave it active.
-- Prefer disabling over hiding for options of the same feature, so users see they exist; hide only
-  whole sections that belong to another mode (as the API vs local sections already do).
+- Prefer disabling over hiding for options of the same feature, so users see they exist.
+- **Modes are an attached block, not hidden sections** (0.2.1 #59, user 2026-12-07): a setting
+  that chooses a mode declares `ui(mode_switch=True)` and is shown as a Fomantic `top attached`
+  button group (a bool as two buttons, e.g. 「本機模型｜API」, named by `option_labels`) with a
+  `bottom attached segment` (`semantic_qt.AttachedSegment`) right under it. Both options are
+  always in view; the segment holds only the selected mode's settings. Which settings belong
+  in a switch's segment is data, their mode conditions (`when(..., hide=True)`) on that switch
+  (the inner switch when there are two: the backend inside the local-model segment); a setting
+  both modes use gives a condition listing both (VAD filter). Switching changes the segment
+  only; the switch itself never moves. Where a switch sits is metadata too: `use_api` is
+  declared first, so 「本機模型｜API」 opens the Model tab (user 2026-12-08). The 4-option
+  button-group rule measures the width a control gets where it is: each enclosing segment
+  takes its padding off (`SettingsWindow.row_fits(labels, depth)`), so a group never widens
+  the window's minimum.
+- **Hidden** stays for two cases only: a setting of another platform (`platforms`, unchanged),
+  and a setting the user should not have to see at all (`ui(hidden=True)`:
+  `whispercpp.server_path` and `whispercpp.vad_model_path`, the bundled files, user
+  2026-12-08), which is still loaded, saved, exported and imported by its portability; the
+  Diagnostics page lists such files (path, exists, source) and the Status page shows one hint
+  line only when one is missing. Never by naming the setting in the window.
 - Never clear the stored value when disabling; re-enabling restores it.
 - Update live when the controlling setting changes in the same window (no save/restart needed).
 - When the condition is unknowable in advance (Language = auto-detect), keep the setting enabled.

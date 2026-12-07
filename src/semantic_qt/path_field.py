@@ -12,6 +12,8 @@ An optional `validate(path) -> message or None` (e.g. "does not exist", "not wri
 the display into the form error state and shows the message under it, while the value itself
 is kept -- a hand-edited config value is shown with its problem, not silently replaced.
 """
+import os
+
 from PySide6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication, Qt, Signal
 from PySide6.QtWidgets import (
     QFileDialog, QHBoxLayout, QLineEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
@@ -41,10 +43,13 @@ class PathField(QWidget):
     DEFAULT_TEXT_UNKNOWN = QT_TRANSLATE_NOOP('semantic_qt', 'Default')
 
     def __init__(self, mode=DIRECTORY, default_text=None, caption=None, file_filter=None,
-                 picker=None, validate=None, browse_text=None, clear_text=None, parent=None):
+                 picker=None, validate=None, browse_text=None, clear_text=None,
+                 start_folder=None, parent=None):
         """mode: 'directory' or 'file'. default_text: a callable returning what the default
         resolves to now (shown while the value is null). picker: replaces the native dialog
-        (tests). validate: path -> problem message or None."""
+        (tests). validate: path -> problem message or None. start_folder: a callable giving
+        the absolute folder the picker opens in when the value does not say (start_dir);
+        asked at every browse, so it may create the folder."""
         super().__init__(parent)
         if file_filter is None:
             file_filter = QCoreApplication.translate('semantic_qt', 'All Files (*)')
@@ -60,6 +65,7 @@ class PathField(QWidget):
         self._filter = file_filter
         self._picker = picker or native_picker
         self._validate = validate
+        self._start_folder = start_folder
         self._value = None
         self._problem = ''
 
@@ -111,8 +117,40 @@ class PathField(QWidget):
         if changed or user:
             self.changed.emit()
 
+    def start_dir(self):
+        """The absolute folder 「瀏覽…」 opens in (0.2.1 #63), never the working directory (a
+        relative start is resolved against it, and a frozen build's is its `_internal`):
+        1. the value is an existing file (a folder, for a folder field) -> its folder (itself);
+        2. the value's folder exists -> that folder;
+        3. otherwise (no value, a missing folder, a relative path) -> the declared
+           `start_folder`, or else the resolved default when that is an absolute path;
+        a start that does not exist becomes its nearest existing parent, and the home folder
+        is the last resort."""
+        value = os.path.expanduser(self._value) if self._value else ''
+        if value and os.path.isabs(value):
+            if os.path.isdir(value) and self.mode == DIRECTORY:
+                return os.path.normpath(value)
+            folder = os.path.dirname(os.path.normpath(value))
+            if os.path.isdir(folder):
+                return folder
+        fallback = self._start_folder() if self._start_folder else None
+        if not fallback and self._default_text:
+            fallback = self._default_text()
+        if fallback:
+            fallback = os.path.expanduser(str(fallback))
+        if fallback and os.path.isabs(fallback):
+            folder = os.path.normpath(fallback)
+            while not os.path.isdir(folder):
+                parent = os.path.dirname(folder)
+                if parent == folder:
+                    break
+                folder = parent
+            if os.path.isdir(folder):
+                return folder
+        return os.path.expanduser('~')
+
     def browse(self):
-        start = self._value or (self._default_text() if self._default_text else '') or ''
+        start = self.start_dir()
         path = self._picker(self, self.mode, self._caption, start, self._filter)
         if path:
             self.set_value(path, user=True)

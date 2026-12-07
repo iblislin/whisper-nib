@@ -96,8 +96,10 @@ catalogue loses it (`tools/update_translations.py` runs lupdate with `-no-obsole
 schema entry gets. `meta` is the entry (type and the optional metadata keys of
 `config_models.ui()`). Rules, first match wins:
 
-1. `in_window` is explicitly `False` → `None` (the entry is kept only so older files load).
-2. type `bool` → `'toggle'`; `int` → `'number'`; `float` → `'decimal'`; any other type that is
+1. `in_window` is explicitly `False` → `None` (the entry is kept only so older files load); a
+   truthy `hidden` → `None` too (0.2.1 #59: a real setting the window does not show).
+2. type `bool` with a truthy `mode_switch` → `'button_group'` (0.2.1 #59, options `[False, True]`);
+   other `bool` → `'toggle'`; `int` → `'number'`; `float` → `'decimal'`; any other type that is
    not `str` (or missing) → `None`.
 3. For `str`:
    - `list == 'hotkeys'` → `'hotkey_list'`; any other truthy `list` → `'list'`; (rc.8: a `list`
@@ -191,7 +193,8 @@ Attributes: `window`, `category`, `sub_category` (or `None`), `key`, `meta` (the
 `kind` is `widget_kind(meta, offered, fits_one_row)` where, for a setting that has fixed `options`
 and no `options_from`, `offered` is the list of options this platform offers (§4.4, computed from
 the stored value) and `fits_one_row` measures whether those options' labels fit one row in
-**every** language: it is true only if `window.row_fits(labels)` is true for each language in
+**every** language: it is true only if `window.row_fits(labels)` (in a mode segment, §6.2:
+`window.row_fits(labels, depth)`, depth = `window.mode_depth(keys)`) is true for each language in
 `i18n.LANGUAGES`, with the labels as `option_label(path, meta, option, language)` gives them. So the
 choice never depends on the interface language; one failing language makes it a dropdown. The fit
 check runs only for exactly four offered options.
@@ -459,7 +462,7 @@ state are not touched at all (touching them re-polishes the label and changes it
 measures). Then `refresh_tabs()` and `refresh_validation()` run.
 
 Reasons and what hides what come from the models: another mode's settings (API vs local, the local
-backend) are hidden, another platform's settings are hidden, a setting with a missing capability
+backend) are hidden in their mode switch's segment (§6.2), another platform's settings are hidden, a setting with a missing capability
 (`requires`) or whose condition names a setting in the same mode is greyed with the reason.
 Language auto-detect (`None`) keeps language-dependent settings enabled (the models list `None`
 among the accepted values).
@@ -478,6 +481,19 @@ among the accepted values).
 The value of a setting as the window shows it: for a path in `window.settings`, that setting's
 `peek()`; for any other path (a setting the window omits, such as `recording_options.sample_rate`),
 `ConfigManager.get_config_value(*path.split('.'))`.
+
+### 6.2 Mode switches and their attached segments (0.2.1 #59)
+
+A setting with `mode_switch` in its metadata is built as a `ButtonGroup(..., attached='top')`
+(stretched to the field's width; a bool's two options are `False` then `True`, labelled by
+`option_labels`), and laid out by `build_mode_block`: a block holding the field (its bottom margin
+0) and, right under the buttons, a `semantic_qt.AttachedSegment`, kept in `window.mode_blocks` and
+`window.mode_segments` by the switch's dotted path. `fill_tab` puts every setting into a container:
+`mode_container(keys, switches)` names the switch whose segment holds it (its `hide` conditions on a
+mode switch of the tab; of two, the one with more such conditions of its own, i.e. the inner one),
+None for the page. The containers' contents are collected in display order and laid out at the end,
+because a mode's settings may be declared before their switch. Sections and rows work inside a
+segment as on the page. `refresh_tabs` shows a block iff its switch's field is not hidden.
 
 ## 7. Validation
 
@@ -662,9 +678,10 @@ height = `max(1, min(PREFERRED_SIZE[1], available.height() - FRAME_ALLOWANCE[1])
 `base = max(1, fontInfo().pixelSize())`: the width a control gets in a field when the window is at
 its minimum width.
 
-`row_fits(labels) -> bool`: builds a throw-away `ButtonGroup(labels)`, polishes it and its buttons,
-and says whether its `sizeHint().width()` is at most `control_width_at_minimum()`; the group is
-`deleteLater()`'d even if measuring raised.
+`row_fits(labels, depth=0) -> bool`: builds a throw-away `ButtonGroup(labels)`, polishes it and its
+buttons, and says whether its `sizeHint().width()` is at most `control_width_at_minimum()` less
+`depth * segment_overhead()` (0.2.1 #59: each enclosing mode segment's padding, border and block
+margins); the group is `deleteLater()`'d even if measuring raised.
 
 `bring_to_front()`: if the window is minimised `showNormal()`, else `show()`; then `raise_()` and
 `activateWindow()` (a bare `show()` leaves a minimised window down).

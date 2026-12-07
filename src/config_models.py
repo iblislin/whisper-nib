@@ -48,10 +48,18 @@ def ui(**meta):
                      starts above it
       unlimited_text what the disabled number reads while unlimited is on (English source,
                      marked with QT_TRANSLATE_NOOP('config:<dotted path>', ...))
+      min_text       what a number input reads at its minimum, where that value means
+                     something other than a number ('No limit' at 0: 0.2.1 #60's max_duration,
+                     which has to stay the same narrow input as the Min duration beside it);
+                     the same marking as unlimited_text
       path           'file' | 'directory': a path field (read-only display + native picker)
       env            the environment variable that overrides this setting when set
       default_from   app_paths default the null value resolves to (recordings_dir | log_dir)
       unset_text     what a null path means when there is no default folder / file
+      browse_start   where a path setting's 「瀏覽…」 opens when its value does not say (0.2.1
+                     #63; ui.settings_window.BROWSE_STARTS): 'models_dir' (models.models_dir(),
+                     created first), 'install_models' (<install dir>/models, the bundled VAD) or
+                     'install_whispercpp' (<install dir>/whisper.cpp, whisper-server)
       secret         password echo
       format         'url': validated as an http(s) URL
       display_after  show this setting right after another of the same tab: "sub.key" within
@@ -91,6 +99,16 @@ def ui(**meta):
       openai_unsupported  True: api.openai.com does not receive this text (the counter says so
                      in API mode to that address)
       in_window      False: kept only so older files load; the settings window omits it
+      hidden         True: a real setting the settings window does not show (0.2.1 #59: the
+                     user almost never changes it and seeing it confuses more than it helps,
+                     whispercpp.server_path and vad_model_path, which the Diagnostics page
+                     lists instead); it is loaded, saved, exported and imported
+                     like any other (by its portability)
+      mode_switch    True: the setting chooses a mode (0.2.1 #59). The window shows it as a
+                     Fomantic `top attached` button group (a bool as two buttons, False then
+                     True, named by `option_labels`) with a `bottom attached segment` under
+                     it; the settings whose mode conditions (when(..., hide=True)) name this
+                     setting are shown in that segment, only those of the selected mode
       applies_when   [when(...), ...]: the conditions under which the setting has an effect
                      (rc.3's enabled_when); see when() and applicability()
       portability    REQUIRED (tests/test_config_upgrade.py): what may travel with an exported
@@ -141,10 +159,12 @@ def when(setting, values, reason='', hide=False):
     """One applicability condition: the field applies only while `setting` is one of `values`.
 
     `reason` (English source text marked with QT_TRANSLATE_NOOP('config_models', ...); the
-    settings window translates it) is shown in the tooltip of a greyed-out field. `hide` marks a condition
-    that belongs to another mode (api vs local, the local backend): the settings window hides
-    such a field instead of greying it out (ui-design.md: hide only whole sections of another
-    mode). A field lists its conditions as `applies_when=[...]`; all must hold.
+    settings window translates it) is shown in the tooltip of a greyed-out field. `hide` marks a
+    condition that belongs to another mode (api vs local, the local backend): the field is not
+    greyed out but placed in the attached segment of `setting`'s mode switch
+    (`ui(mode_switch=True)`, 0.2.1 #59), shown only while one of `values` is selected; where
+    `setting` is no mode switch the window hides it instead. A field lists its conditions as
+    `applies_when=[...]`; all must hold.
     """
     condition = {'setting': setting, 'in': list(values), 'reason': reason}
     if hide:
@@ -177,6 +197,12 @@ WHISPERCPP_BACKEND = when('model_options.local.backend', ['whispercpp'],
                           QT_TRANSLATE_NOOP('config_models',
                                             'Only has an effect when Backend is whispercpp.'),
                           hide=True)
+# 0.2.1 #59: a setting of the local model that BOTH backends use (VAD filter): it holds for
+# every backend, and places the setting in the backend switch's segment, shown with either one.
+EVERY_LOCAL_BACKEND = when('model_options.local.backend', ['ctranslate2', 'whispercpp'],
+                           QT_TRANSLATE_NOOP('config_models',
+                                             'Only has an effect with the local model.'),
+                           hide=True)
 # faster-whisper / CTranslate2 settings: the whisper.cpp backend ignores them.
 CTRANSLATE2_BACKEND = when('model_options.local.backend', ['ctranslate2'],
                            QT_TRANSLATE_NOOP('config_models',
@@ -757,6 +783,24 @@ def win_hotkey_keys(spec):
 
 ACTIVATION_KEY = ('recording_options', 'activation_key')
 POPUP_HOTKEY = ('correction_popup', 'hotkey')
+MIN_DURATION = ('recording_options', 'min_duration')
+MAX_DURATION = ('recording_options', 'max_duration')
+
+
+def _duration_conflict(config):
+    """0.2.1 #60: a set maximum (0 = no limit) must be longer than the minimum; {} when fine
+    or when either value is invalid on its own (that is reported by itself)."""
+    low, high = lookup(config, MIN_DURATION), lookup(config, MAX_DURATION)
+    if low is None or high is None or field_error(MIN_DURATION, low) \
+            or field_error(MAX_DURATION, high):
+        return {}
+    if high == 0 or high > low:
+        return {}
+    return {
+        '.'.join(MAX_DURATION): translate(
+            'config_models', 'Must be over {low} ms').format(low=low),
+        '.'.join(MIN_DURATION): translate(
+            'config_models', 'Must be under {high} ms').format(high=high)}
 
 
 def conflicts(config):
@@ -765,6 +809,9 @@ def conflicts(config):
     Each conflict names every setting involved, so it is reported on each of them.
     """
     out = []
+    durations = _duration_conflict(config)
+    if durations:
+        out.append(durations)
     activation = lookup(config, ACTIVATION_KEY)
     popup = lookup(config, POPUP_HOTKEY)
     if field_error(ACTIVATION_KEY, activation) or field_error(POPUP_HOTKEY, popup):
@@ -911,11 +958,14 @@ class Local(Section):
             'repeating into the following windows.'))
     vad_filter: bool = Field(
         False, title='VAD filter',
-        json_schema_extra=ui(apply='live', portability=PORTABLE),
+        # 0.2.1 #59: in both backends' segments; with whispercpp right above VAD model path
+        json_schema_extra=ui(apply='live', portability=PORTABLE,
+                             applies_when=[EVERY_LOCAL_BACKEND],
+                             display_after='whispercpp.model_path'),
         description=(
             'Cut out the parts of a recording in which nobody speaks, with a voice activity '
             'detector, before transcribing. Long pauses then cannot make the model invent '
-            'text. With whispercpp it also needs VAD model path.'))
+            'text. With whispercpp it uses the VAD model listed on the Diagnostics page.'))
     without_timestamps: bool = Field(
         False, title='Without timestamps',
         json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True,
@@ -926,7 +976,7 @@ class Local(Section):
             'and print U+FFFD (�).'))
     model_path: Optional[str] = Field(
         None, title='Model path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
-            path='file', unset_text=QT_TRANSLATE_NOOP(
+            path='file', browse_start='models_dir', unset_text=QT_TRANSLATE_NOOP(
                 'config_models', 'Not set: the size chosen in Model is downloaded'),
             applies_when=[CTRANSLATE2_BACKEND]),
         description=(
@@ -936,11 +986,12 @@ class Local(Section):
         'ctranslate2', title='Backend',
         description=(
             'The engine that runs the local model. ctranslate2 is faster-whisper inside this '
-            'program (NVIDIA CUDA or the processor) and uses the settings above. whispercpp '
-            'starts a whisper.cpp whisper-server that keeps the model loaded and can use any '
-            'graphics card its build supports, such as Vulkan on AMD; it is set up in the '
-            'whispercpp settings, and of the settings above only VAD filter applies to it.'),
-        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, option_requires={'ctranslate2': ['ctranslate2']}))
+            'program (NVIDIA CUDA or the processor). whispercpp starts a whisper.cpp '
+            'whisper-server that keeps the model loaded and can use any graphics card its '
+            'build supports, such as Vulkan on AMD. The settings under the buttons are those '
+            'of the backend selected.'),
+        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, mode_switch=True,
+                             option_requires={'ctranslate2': ['ctranslate2']}))
 
 
 WHISPERCPP_NEEDS_FILE = QT_TRANSLATE_NOOP('config_models', 'Not set (whispercpp needs this file)')
@@ -950,18 +1001,20 @@ class WhisperCpp(Section):
     applies_when = [LOCAL_MODE, WHISPERCPP_BACKEND]
     server_path: Optional[str] = Field(
         None, title='Server path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
-            path='file', unset_text=WHISPERCPP_NEEDS_FILE),
+            path='file', browse_start='install_whispercpp', unset_text=WHISPERCPP_NEEDS_FILE,
+            hidden=True),     # 0.2.1 #59: kept out of the settings window
         description=(
             'The whisper-server program of whisper.cpp (whisper-server.exe on Windows). The '
             'program starts it on 127.0.0.1 at a free port, keeps it running with the model '
             'loaded, and stops it on exit.'))
     model_path: Optional[str] = Field(
         None, title='Model path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
-            path='file', unset_text=WHISPERCPP_NEEDS_FILE),
+            path='file', browse_start='models_dir', unset_text=WHISPERCPP_NEEDS_FILE),
         description='The ggml model file whisper-server loads (such as ggml-whisper-turbo-zhtw-r3.2-q8_0.bin).')
     vad_model_path: Optional[str] = Field(
         None, title='VAD model path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
-            path='file', unset_text=QT_TRANSLATE_NOOP('config_models', 'Not set: no VAD'),
+            path='file', browse_start='install_models', hidden=True,   # 0.2.1 #59: Diagnostics
+            unset_text=QT_TRANSLATE_NOOP('config_models', 'Not set: no VAD'),
             applies_when=[VAD_FILTER_ON]),
         description=(
             'The ggml Silero voice activity model (ggml-silero-v6.2.0.bin). Used only while '
@@ -1021,10 +1074,15 @@ class WhisperCpp(Section):
 class ModelOptions(Section):
     use_api: bool = Field(
         False, title='Use API',
-        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, display_after='common.hotwords'),
+        # 0.2.1 #59: declared first, so the switch and its segment open the Model tab
+        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, mode_switch=True,
+                             option_labels={
+                                 False: QT_TRANSLATE_NOOP('config:model_options.use_api',
+                                                          'Local model'),
+                                 True: QT_TRANSLATE_NOOP('config:model_options.use_api', 'API')}),
         description=(
-            'On: recordings are sent to a transcription API (OpenAI API or a compatible '
-            'server). Off: a Whisper model runs on this computer.'))
+            'API: recordings are sent to a transcription API (OpenAI API or a compatible '
+            'server). Local model: a Whisper model runs on this computer.'))
     # default_factory, not an instance: validating a default at import time would import the
     # key listener, which imports utils, which is still importing this module.
     common: Common = Field(default_factory=Common)
@@ -1097,15 +1155,29 @@ class RecordingOptions(Section):
             '16000 Hz, the rate Whisper models work at.'))
     silence_duration: int = Field(
         900, ge=100, le=10000, title='Silence duration', json_schema_extra=ui(apply='live', portability=PORTABLE,
-            step=100, suffix=' ms', applies_when=[VAD_RECORDING_MODES], row='recording_timing'),
+            step=100, suffix=' ms', applies_when=[VAD_RECORDING_MODES]),
         description='How long a pause in speech has to last before the recording ends.')
+    # 0.2.1 #60: Min and Max duration side by side, Silence duration in a row of its own.
     min_duration: int = Field(
         100, ge=0, le=10000, title='Min duration',
         json_schema_extra=ui(apply='live', portability=PORTABLE, step=50, suffix=' ms',
-                             row='recording_timing'),
+                             row='recording_length'),
         description=(
             'Recordings shorter than this are thrown away instead of being transcribed, so '
             'an accidental tap of the key types nothing.'))
+    # 0.2.1 #60. A file without it gets the default (no schema step: the default is valid).
+    max_duration: int = Field(
+        120000, ge=0, le=3600000, title='Max duration',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, step=1000, suffix=' ms',
+                             row='recording_length',
+                             min_text=QT_TRANSLATE_NOOP(
+                                 'config:recording_options.max_duration', 'No limit')),
+        description=(
+            'The longest a recording may run. When it is reached, Toggle and Hold end the '
+            'recording there and transcribe it, as if the key had been pressed or let go; '
+            'Auto stop does the same; Continuous cuts the segment there, transcribes it and '
+            'keeps recording. 0 (shown as No limit): no limit. Must be longer than Min '
+            'duration.'))
     # On by default (user, 2026-12-06): continuous mode then reads like one take recorded with
     # press_to_toggle / hold_to_record, where the model sees the whole utterance.
     use_previous_context: bool = Field(

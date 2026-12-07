@@ -39,7 +39,8 @@ SOURCES = {
 # Settings added after tests/fixtures/config_effective_before_rc7.json was generated: each has to
 # load as its default from these files (none of them stores it), then it is taken out to compare
 # the rest with the golden file.
-ADDED_AFTER_THE_GOLDEN_FILE = {'misc.status_position': 'top'}       # rc.8 item 4
+ADDED_AFTER_THE_GOLDEN_FILE = {'misc.status_position': 'top',      # rc.8 item 4
+                               'recording_options.max_duration': 120000}   # 0.2.1 #60
 
 
 def asking_step(config, ask):
