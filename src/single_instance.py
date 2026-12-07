@@ -17,7 +17,8 @@ Design, prior art and the platform behaviour relied on: docs/single-instance-des
   NOT_RESPONDING (tell the user; the other process is never killed).
 
 No Qt import at module level: the lock needs none, and a Qt application object is created
-only once a socket is actually needed (`ensure_app`).
+only once a socket is actually needed (`ensure_app`). main.py claims before its own heavy imports
+(`claim_at_entry`, #57), so the wake path loads QtCore and QtNetwork only, never QtWidgets.
 """
 import os
 import sys
@@ -178,10 +179,44 @@ def make_lock(platform=None, environ=None, kernel32=None):
     return PosixLock(lock_path(environ))
 
 
+# The QCoreApplication _ensure_qt_app made, if it made one; claim() shuts it down again.
+_core_app = None
+
+
+def _load_msvc_runtime_before_qt():
+    """Windows, a source install: the system's MSVC runtime must be loaded before Qt brings its
+    own, older copy, or loading a CTranslate2 model crashes (the same import as at the top of
+    main.py). The claim now runs before that import, so a launch that waits and then becomes
+    the primary (a restart's hand-over) would otherwise load Qt first. The MSI excludes
+    ctranslate2, so there the import fails at once and costs nothing."""
+    if sys.platform == 'win32':
+        try:
+            import ctranslate2  # noqa: F401
+        except ImportError:
+            pass
+
+
 def _ensure_qt_app():
-    """The application object Qt's sockets want; WhisperWriterApp reuses it."""
-    from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication(sys.argv)
+    """The application object Qt's sockets want, from QtCore alone (#57): the wake path must
+    not load QtWidgets. A QCoreApplication cannot become the QApplication the program needs
+    later, so claim() shuts down the one made here before it returns (_drop_core_app)."""
+    global _core_app
+    _load_msvc_runtime_before_qt()
+    from PySide6.QtCore import QCoreApplication
+    app = QCoreApplication.instance()
+    if app is None:
+        app = _core_app = QCoreApplication(sys.argv)
+    return app
+
+
+def _drop_core_app():
+    """Shut down the QCoreApplication _ensure_qt_app made, so that WhisperWriterApp (PRIMARY)
+    or the not-responding dialog can create the QApplication; one made by anyone else is left
+    alone."""
+    global _core_app
+    app, _core_app = _core_app, None
+    if app is not None:
+        app.shutdown()
 
 
 def allow_foreground():
@@ -205,12 +240,14 @@ class Waker:
 
     def step(self):
         """One short attempt; True once the primary has answered."""
-        from PySide6.QtNetwork import QLocalSocket
         if not self.allowed:
             self.allowed = True
             self.allow_foreground()
         if self.sock is None:
+            # Before Qt is imported here: on Windows it loads the MSVC runtime first.
             self.ensure_app()
+        from PySide6.QtNetwork import QLocalSocket
+        if self.sock is None:
             sock = QLocalSocket()
             sock.connectToServer(self.name)
             if not sock.waitForConnected(CONNECT_WAIT_MS):
@@ -301,3 +338,28 @@ def claim(timeout_s=WAKE_TIMEOUT_S, lock=None, waker=None, clock=time.monotonic,
     finally:
         if waker_made is not None:
             waker_made.close()
+        # After the socket is gone; whatever the outcome, the application object the rest of
+        # the program needs is a QApplication (design note §6.1).
+        _drop_core_app()
+
+
+# The launches that never take part in the guard (design note §6.2, §6.3): the headless CI
+# modes, and a --replay run, a guest next to the real app (debug_trace.REPLAY_FLAG).
+HEADLESS_FLAGS = ('--selftest', '--update-check')
+GUEST_FLAG = '--replay'
+
+
+def guarded(argv):
+    """Whether a launch with this argument list (sys.argv[1:]) claims the lock."""
+    if any(flag in argv for flag in HEADLESS_FLAGS):
+        return False
+    return not any(item == GUEST_FLAG or item.startswith(GUEST_FLAG + '=') for item in argv)
+
+
+def claim_at_entry(argv, claim_fn=None):
+    """The claim as the first thing src/main.py does, before its heavy imports (#57): None for
+    a launch outside the guard, else claim()'s outcome. Imports nothing beyond this module,
+    correction_ipc and, only while it waits for a primary, QtCore and QtNetwork."""
+    if not guarded(argv):
+        return None
+    return (claim_fn or claim)()

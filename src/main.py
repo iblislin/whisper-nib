@@ -35,6 +35,19 @@ _PROCESS_START = time.monotonic()
 if hasattr(signal, 'SIGUSR1'):
     faulthandler.register(signal.SIGUSR1, all_threads=True)
 
+# One WhisperWriter per user (docs/single-instance-design.md), claimed BEFORE the imports below
+# (#57): they are almost all of a launch's start-up time (3.9 s on Windows), and a second launch
+# that only wakes the running one needs none of them. single_instance imports the standard
+# library and correction_ipc, plus QtCore and QtNetwork only while it waits for a primary. The
+# claim also comes before prepare_frozen_environment(): seeding config.yaml and opening the log
+# are first-run writes that only the primary may make. None when this module is imported, and for
+# the headless modes and a --replay guest, which never take the lock (the __main__ block).
+import single_instance  # noqa: E402
+
+_CLAIM = single_instance.claim_at_entry(sys.argv[1:]) if __name__ == '__main__' else None
+if _CLAIM == single_instance.WOKE:
+    sys.exit(0)         # the running copy came to the front; nothing was loaded or written
+
 # On Windows the system's MSVC runtime has to be loaded before Qt brings its own, older copy,
 # or loading a CTranslate2 model crashes. The MSI ships without the package; that is fine.
 if os.name == 'nt':
@@ -58,7 +71,6 @@ import i18n  # noqa: E402
 import load_progress  # noqa: E402
 import load_times  # noqa: E402
 import models  # noqa: E402
-import single_instance  # noqa: E402
 from audio_player import Chime  # noqa: E402
 from correction_ipc import ipc_name  # noqa: E402
 from correction_paste import paste_correction  # noqa: E402
@@ -327,8 +339,9 @@ class WhisperWriterApp(QObject):
         # The time before this line is the imports, the single-instance claim and the log set-up.
         log_startup_phase('app start')
         self.guest = guest
-        # single_instance.claim() made one when it had to wait for the lock (a restart's
-        # hand-over); Qt allows only one per process.
+        # Qt allows only one application object per process. single_instance.claim() shuts down
+        # the QCoreApplication it makes while it waits for the lock (a restart's hand-over, #57),
+        # so normally there is none here; an existing one is reused.
         self.app = QApplication.instance() or QApplication(sys.argv)
         # The theme comes before any widget so that every widget is born with its font.
         apply_theme(self.app)
@@ -1165,22 +1178,17 @@ if __name__ == '__main__':
     # Before any HTTPS (update check, model download, API mode): verify with the OS (tls.py).
     # It writes nothing, so it may come before the single-instance claim.
     tls.use_os_trust_store()
-    # One WhisperWriter per user (docs/single-instance-design.md). A GUI launch claims the lock
-    # before anything else, prepare_frozen_environment() included: seeding config.yaml and
-    # opening the log are first-run writes that only the primary may make. The headless modes
-    # never touch the lock, and a --replay run is a guest next to the real app.
-    headless = '--selftest' in sys.argv or '--update-check' in sys.argv
+    # The lock was claimed at the top of this module (_CLAIM, #57); a WOKE launch ended there.
+    # One that found a primary it could not wake says so here, where the dialog's imports are
+    # loaded, and still writes nothing. The headless modes never touch the lock, and a --replay
+    # run is a guest next to the real app (_CLAIM is None for both).
     guest = _is_replay_run(sys.argv[1:])
-    if not headless and not guest:
-        outcome = single_instance.claim()
-        if outcome == single_instance.WOKE:
-            sys.exit(0)
-        if outcome == single_instance.NOT_RESPONDING:
-            report_not_responding()
-            sys.exit(single_instance.EXIT_NOT_RESPONDING)
-        if outcome == single_instance.CANNOT_WAKE:
-            report_cannot_wake()
-            sys.exit(single_instance.EXIT_NOT_RESPONDING)
+    if _CLAIM == single_instance.NOT_RESPONDING:
+        report_not_responding()
+        sys.exit(single_instance.EXIT_NOT_RESPONDING)
+    if _CLAIM == single_instance.CANNOT_WAKE:
+        report_cannot_wake()
+        sys.exit(single_instance.EXIT_NOT_RESPONDING)
     frozen_paths = app_paths.prepare_frozen_environment()
     # The debug flags (docs/debug-trace.md): without --debug-trace / --replay / the environment
     # variable both calls return at once and the program is exactly what it was.

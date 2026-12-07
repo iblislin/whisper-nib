@@ -258,9 +258,9 @@ Steps, in this order (the test records the order):
 
 1. `super().__init__()`, then the start-up timing line `app start` (§9.2); `guest` (default
    `False`) is kept as `self.guest` (§10); the
-   application object is `QApplication.instance()` when one exists, because
-   `single_instance.claim()` creates one while it waits for the lock and Qt allows only one per
-   process. Otherwise create `QApplication(sys.argv)`. Keep it as `app`.
+   application object is `QApplication.instance()` when one exists (Qt allows only one per
+   process; `single_instance.claim()` shuts down the `QCoreApplication` it makes while it waits
+   for the lock, #57). Otherwise create `QApplication(sys.argv)`. Keep it as `app`.
 2. `apply_theme(app)` — before any window exists, so widgets are created with the theme font.
 3. `keep_running_without_windows(app)` (module function: `app.setQuitOnLastWindowClosed(False)`;
    closing a window never ends the program, only the tray's Exit does).
@@ -789,7 +789,11 @@ nothing (pinned by `tests/test_tls.py`).
   `install_log_stamps()` and `attach()` (pinned by `tests/test_debug_trace.py`). A `--replay`
   run is a full GUI run next to the real app, so it takes no lock and no socket.
 - Unless headless or a guest, `outcome = single_instance.claim()`, **before
-  `prepare_frozen_environment()`** (round 2, review m3). Seeding `config.yaml` and opening
+  `prepare_frozen_environment()`** (round 2, review m3). Since #57 the claim is not in this
+  block: it is the module's prologue, before the heavy imports,
+  `_CLAIM = single_instance.claim_at_entry(sys.argv[1:]) if __name__ == '__main__' else None`
+  (None for a headless or guest launch, `single_instance.guarded`), followed by
+  `if _CLAIM == single_instance.WOKE: sys.exit(0)`. This block acts on `_CLAIM`. Seeding `config.yaml` and opening
   the log file are first-run writes, and a losing launch must make none. It needs nothing
   from step (1), because the theme resolves assets through `app_paths.bundle_dir()`, not the
   working directory.

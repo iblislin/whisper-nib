@@ -338,8 +338,14 @@ prevents WhisperWriter from starting at all is worse than the bug it fixes.
 
 ### 6.1 A GUI launch
 
-`single_instance.claim()` is the first thing a GUI launch does in `src/main.py`'s `__main__`.
-It runs **before `prepare_frozen_environment()`** (round 2, review m3), and so before any
+`single_instance.claim()` is the first thing a GUI launch does in `src/main.py`: since #57 it
+runs at the top of the module, through `single_instance.claim_at_entry(sys.argv[1:])`, before
+the module's heavy imports (PySide6's widgets, the transcription engine, the UI, `semantic_qt`).
+On Windows those imports were the whole of a 3.9 s wake. A `WOKE` launch exits right there,
+having loaded the standard library, `correction_ipc`, `single_instance`, QtCore and QtNetwork
+only. `PRIMARY`, `NOT_RESPONDING` and `CANNOT_WAKE` go on importing the rest, and the
+`__main__` block at the bottom acts on the outcome (`_CLAIM`); the not-responding dialog is
+therefore shown after the imports, as before. The claim runs **before `prepare_frozen_environment()`** (round 2, review m3), and so before any
 config seeding, log file, model, tray or window. A launch that loses therefore writes no user
 file: it never runs `seed_user_config`'s `exists()`-then-`copyfile`, which could truncate the
 primary's fresh `config.yaml` during a burst of double-clicks right after an MSI install. The
@@ -381,9 +387,22 @@ closing. `open` and `toggle` are
 unchanged, and so is `bin/whisper-correct`.
 
 A Qt application object is needed for the socket and for the dialog. `claim()` makes one
-(`QApplication.instance() or QApplication(sys.argv)`) only when it first needs a socket. A
-launch that gets the lock on the first try creates nothing. `WhisperWriterApp.__init__`
-reuses an existing application object instead of creating a second one.
+only when it first needs a socket, and since #57 it is a `QCoreApplication` (QtCore only; a
+`QApplication` would load QtWidgets on the wake path). A `QCoreApplication` cannot become the
+`QApplication` the program needs later, and Qt allows one application object per process, so
+`claim()` shuts down the one it made (`QCoreApplication.shutdown()`) before it returns, whatever
+the outcome; one made by anyone else is left alone. A launch that gets the lock on the first
+try creates nothing. `WhisperWriterApp.__init__` still reuses an existing application object
+instead of creating a second one.
+
+Measured with PySide6 6.12.1 on Linux: `QLocalSocket` connects and round-trips `show`/`ok`
+with no application object at all, but the object is kept, because the Windows named-pipe
+socket has not been measured without one.
+
+On Windows, `main.py` imports `ctranslate2` before Qt so that the system's MSVC runtime is
+loaded first. The claim now runs before that import, so `claim()` loads it itself
+(`_load_msvc_runtime_before_qt`) before its first Qt import, but only on the path that waits;
+the MSI excludes `ctranslate2`, so there the import fails at once.
 
 `systemd/whisperwriter.service` has `Restart=on-failure`. If the unit starts while another
 copy hangs, exit status 3 would restart it every 5 s, with a new dialog each time. So the unit
@@ -498,7 +517,11 @@ committed): the test fails at pair 0 or 1 on 4 of 4 runs.
   - a guest opens no socket;
   - cleanup releases the lock;
   - the entry point claims before `prepare`, gives headless modes no guard, and a WOKE
-    launch runs nothing else.
+    launch runs nothing else;
+  - #57: `src/main.py` run as `__main__` against a fake primary exits 0 without having
+    loaded `transcription`, `ui.app_window`, `PySide6.QtWidgets`, `ctranslate2`,
+    `faster_whisper` or `semantic_qt`; a launch that waits and then becomes the primary
+    leaves no `QCoreApplication` behind, so a `QApplication` can be created.
 
 The rc.8 spec test and spec text that pinned "no single-instance guard" are replaced by ones
 that pin the guard (`docs/rewrite-specs/main.md` §1, §10, the entry point; and
