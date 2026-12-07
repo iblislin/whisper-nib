@@ -99,6 +99,16 @@ def ui(**meta):
       openai_unsupported  True: api.openai.com does not receive this text (the counter says so
                      in API mode to that address)
       in_window      False: kept only so older files load; the settings window omits it
+      hidden         True: a real setting the settings window does not show (0.2.1 #59: the
+                     user almost never changes it and seeing it confuses more than it helps,
+                     whispercpp.server_path and vad_model_path, which the Diagnostics page
+                     lists instead); it is loaded, saved, exported and imported
+                     like any other (by its portability)
+      mode_switch    True: the setting chooses a mode (0.2.1 #59). The window shows it as a
+                     Fomantic `top attached` button group (a bool as two buttons, False then
+                     True, named by `option_labels`) with a `bottom attached segment` under
+                     it; the settings whose mode conditions (when(..., hide=True)) name this
+                     setting are shown in that segment, only those of the selected mode
       applies_when   [when(...), ...]: the conditions under which the setting has an effect
                      (rc.3's enabled_when); see when() and applicability()
       portability    REQUIRED (tests/test_config_upgrade.py): what may travel with an exported
@@ -149,10 +159,12 @@ def when(setting, values, reason='', hide=False):
     """One applicability condition: the field applies only while `setting` is one of `values`.
 
     `reason` (English source text marked with QT_TRANSLATE_NOOP('config_models', ...); the
-    settings window translates it) is shown in the tooltip of a greyed-out field. `hide` marks a condition
-    that belongs to another mode (api vs local, the local backend): the settings window hides
-    such a field instead of greying it out (ui-design.md: hide only whole sections of another
-    mode). A field lists its conditions as `applies_when=[...]`; all must hold.
+    settings window translates it) is shown in the tooltip of a greyed-out field. `hide` marks a
+    condition that belongs to another mode (api vs local, the local backend): the field is not
+    greyed out but placed in the attached segment of `setting`'s mode switch
+    (`ui(mode_switch=True)`, 0.2.1 #59), shown only while one of `values` is selected; where
+    `setting` is no mode switch the window hides it instead. A field lists its conditions as
+    `applies_when=[...]`; all must hold.
     """
     condition = {'setting': setting, 'in': list(values), 'reason': reason}
     if hide:
@@ -185,6 +197,12 @@ WHISPERCPP_BACKEND = when('model_options.local.backend', ['whispercpp'],
                           QT_TRANSLATE_NOOP('config_models',
                                             'Only has an effect when Backend is whispercpp.'),
                           hide=True)
+# 0.2.1 #59: a setting of the local model that BOTH backends use (VAD filter): it holds for
+# every backend, and places the setting in the backend switch's segment, shown with either one.
+EVERY_LOCAL_BACKEND = when('model_options.local.backend', ['ctranslate2', 'whispercpp'],
+                           QT_TRANSLATE_NOOP('config_models',
+                                             'Only has an effect with the local model.'),
+                           hide=True)
 # faster-whisper / CTranslate2 settings: the whisper.cpp backend ignores them.
 CTRANSLATE2_BACKEND = when('model_options.local.backend', ['ctranslate2'],
                            QT_TRANSLATE_NOOP('config_models',
@@ -940,11 +958,14 @@ class Local(Section):
             'repeating into the following windows.'))
     vad_filter: bool = Field(
         False, title='VAD filter',
-        json_schema_extra=ui(apply='live', portability=PORTABLE),
+        # 0.2.1 #59: in both backends' segments; with whispercpp right above VAD model path
+        json_schema_extra=ui(apply='live', portability=PORTABLE,
+                             applies_when=[EVERY_LOCAL_BACKEND],
+                             display_after='whispercpp.model_path'),
         description=(
             'Cut out the parts of a recording in which nobody speaks, with a voice activity '
             'detector, before transcribing. Long pauses then cannot make the model invent '
-            'text. With whispercpp it also needs VAD model path.'))
+            'text. With whispercpp it uses the VAD model listed on the Diagnostics page.'))
     without_timestamps: bool = Field(
         False, title='Without timestamps',
         json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True,
@@ -965,11 +986,12 @@ class Local(Section):
         'ctranslate2', title='Backend',
         description=(
             'The engine that runs the local model. ctranslate2 is faster-whisper inside this '
-            'program (NVIDIA CUDA or the processor) and uses the settings above. whispercpp '
-            'starts a whisper.cpp whisper-server that keeps the model loaded and can use any '
-            'graphics card its build supports, such as Vulkan on AMD; it is set up in the '
-            'whispercpp settings, and of the settings above only VAD filter applies to it.'),
-        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, option_requires={'ctranslate2': ['ctranslate2']}))
+            'program (NVIDIA CUDA or the processor). whispercpp starts a whisper.cpp '
+            'whisper-server that keeps the model loaded and can use any graphics card its '
+            'build supports, such as Vulkan on AMD. The settings under the buttons are those '
+            'of the backend selected.'),
+        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, mode_switch=True,
+                             option_requires={'ctranslate2': ['ctranslate2']}))
 
 
 WHISPERCPP_NEEDS_FILE = QT_TRANSLATE_NOOP('config_models', 'Not set (whispercpp needs this file)')
@@ -979,7 +1001,8 @@ class WhisperCpp(Section):
     applies_when = [LOCAL_MODE, WHISPERCPP_BACKEND]
     server_path: Optional[str] = Field(
         None, title='Server path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
-            path='file', browse_start='install_whispercpp', unset_text=WHISPERCPP_NEEDS_FILE),
+            path='file', browse_start='install_whispercpp', unset_text=WHISPERCPP_NEEDS_FILE,
+            hidden=True),     # 0.2.1 #59: kept out of the settings window
         description=(
             'The whisper-server program of whisper.cpp (whisper-server.exe on Windows). The '
             'program starts it on 127.0.0.1 at a free port, keeps it running with the model '
@@ -990,7 +1013,7 @@ class WhisperCpp(Section):
         description='The ggml model file whisper-server loads (such as ggml-whisper-turbo-zhtw-r3.2-q8_0.bin).')
     vad_model_path: Optional[str] = Field(
         None, title='VAD model path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
-            path='file', browse_start='install_models',
+            path='file', browse_start='install_models', hidden=True,   # 0.2.1 #59: Diagnostics
             unset_text=QT_TRANSLATE_NOOP('config_models', 'Not set: no VAD'),
             applies_when=[VAD_FILTER_ON]),
         description=(
@@ -1051,10 +1074,15 @@ class WhisperCpp(Section):
 class ModelOptions(Section):
     use_api: bool = Field(
         False, title='Use API',
-        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, display_after='common.hotwords'),
+        # 0.2.1 #59: declared first, so the switch and its segment open the Model tab
+        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, mode_switch=True,
+                             option_labels={
+                                 False: QT_TRANSLATE_NOOP('config:model_options.use_api',
+                                                          'Local model'),
+                                 True: QT_TRANSLATE_NOOP('config:model_options.use_api', 'API')}),
         description=(
-            'On: recordings are sent to a transcription API (OpenAI API or a compatible '
-            'server). Off: a Whisper model runs on this computer.'))
+            'API: recordings are sent to a transcription API (OpenAI API or a compatible '
+            'server). Local model: a Whisper model runs on this computer.'))
     # default_factory, not an instance: validating a default at import time would import the
     # key listener, which imports utils, which is still importing this module.
     common: Common = Field(default_factory=Common)

@@ -75,7 +75,8 @@ class Base(unittest.TestCase):
 
     def toggle(self, path):
         setting = self.w.settings[path]
-        setting.widget.setChecked(not setting.widget.isChecked())
+        # a bool is a toggle, or a two-button group when it switches a mode (0.2.1 #59)
+        setting.set_value(not setting.value())
 
     def choose_language(self, value='en'):
         self.w.settings[RESTART_KEY].widget.set_value(value)

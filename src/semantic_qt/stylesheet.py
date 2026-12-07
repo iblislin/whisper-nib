@@ -55,6 +55,9 @@ ICON_VARIANT = 'icon'
 GROUP_POSITION = 'semanticGroup'
 # Set on the selected button of a group while the group has keyboard focus.
 GROUP_FOCUS = 'semanticGroupFocus'
+# Fomantic's `attached` variation: 'top' on the buttons of a `top attached buttons` group,
+# 'bottom' on a `bottom attached segment` (semantic_qt.AttachedSegment), 0.2.1 #59.
+ATTACHED = 'semanticAttached'
 # Widgets in Semantic's form error state.
 ERROR = 'semanticError'
 # Structural roles: 'field' (a hoverable form field), 'field-label', 'field-hint' (the help line
@@ -241,6 +244,42 @@ QPushButton[{GROUP_POSITION}="last"] {{
 }}
 QPushButton[{GROUP_FOCUS}="true"][{VARIANT}="{PRIMARY_VARIANT}"] {{
     background-color: {PRIMARY_FOCUS};
+}}
+/* .ui[class*="top attached"].buttons (0.2.1 #59): only the group's outer top corners are
+   round, `.button:first-child {{ border-radius: .28571429rem 0 0 0 }}` and the mirror */
+QPushButton[{ATTACHED}="top"][{GROUP_POSITION}="first"] {{
+    border-top-left-radius: {RADIUS_PX}px;
+    border-top-right-radius: 0px;
+    border-bottom-left-radius: 0px;
+    border-bottom-right-radius: 0px;
+}}
+QPushButton[{ATTACHED}="top"][{GROUP_POSITION}="middle"] {{
+    border-radius: 0px;
+}}
+QPushButton[{ATTACHED}="top"][{GROUP_POSITION}="last"] {{
+    border-top-left-radius: 0px;
+    border-top-right-radius: {RADIUS_PX}px;
+    border-bottom-left-radius: 0px;
+    border-bottom-right-radius: 0px;
+}}
+QPushButton[{ATTACHED}="top"][{GROUP_POSITION}="only"] {{
+    border-top-left-radius: {RADIUS_PX}px;
+    border-top-right-radius: {RADIUS_PX}px;
+    border-bottom-left-radius: 0px;
+    border-bottom-right-radius: 0px;
+}}
+/* segment.css `.ui.attached.segment:not(.basic) {{ border: 1px solid }}` BORDER_SEGMENT, with
+   `.ui.attached + .ui.attached.segment:not(.top) {{ border-top: none }}` (the buttons above it)
+   and `.ui.segment[class*="bottom attached"] {{ border-radius: 0 0 .28571429rem .28571429rem }}`;
+   the bottom shadow `0 2px 1px -1px` has no QSS equivalent (not drawn) */
+QFrame[{ROLE}="attached-segment"][{ATTACHED}="bottom"] {{
+    background: {PAGE_BACKGROUND};
+    border: 1px solid {BORDER_SEGMENT};
+    border-top: none;
+    border-top-left-radius: 0px;
+    border-top-right-radius: 0px;
+    border-bottom-left-radius: {RADIUS_PX}px;
+    border-bottom-right-radius: {RADIUS_PX}px;
 }}
 
 /* --- input.css / form.css: .ui.input > input --------------------------------------- */

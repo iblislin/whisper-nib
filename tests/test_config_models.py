@@ -132,6 +132,10 @@ class K2TypesAndMetadata(unittest.TestCase):
         # 0.2.1 #33: the sound device is shown before the recording mode (the mode sits next to
         # the silence and minimum durations it governs); the declaration order stays
         expected['recording_options.sound_device']['display_after'] = 'input_backend'
+        # 0.2.1 #59: with whispercpp, VAD filter sits right above VAD model path
+        expected['model_options.local.vad_filter']['display_after'] = 'whispercpp.model_path'
+        # 0.2.1 #59: use_api opens the Model tab (declaration order, no display_after)
+        del expected['model_options.use_api']['display_after']
         got = {p: {k: e[k] for k in K2_KEYS if k in e} for p, e in generated_entries().items()
                if p not in ADDED_SINCE_RC3}
         self.assertEqual(got, expected)
@@ -794,7 +798,8 @@ class C8ApplicabilitySweep(unittest.TestCase):
             'without_timestamps', 'model_path')},
         # greyed while Model path is set: the model in Model path is loaded instead
         f'{MO}.local.model': {USE_API, BACKEND, f'{MO}.local.model_path'},
-        f'{MO}.local.vad_filter': {USE_API}, f'{MO}.local.backend': {USE_API},
+        # 0.2.1 #59: VAD filter is in both backends' segments, so it names the backend too
+        f'{MO}.local.vad_filter': {USE_API, BACKEND}, f'{MO}.local.backend': {USE_API},
         **{f'{MO}.whispercpp.{k}': {USE_API, BACKEND} for k in (
             'server_path', 'model_path', 'device', 'threads', 'suppress_nst', 'extra_args')},
         f'{MO}.whispercpp.vad_model_path': {USE_API, BACKEND, f'{MO}.local.vad_filter'},

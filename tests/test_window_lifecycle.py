@@ -280,7 +280,9 @@ class SettingsClose(unittest.TestCase):
         self.w.settings_closed.connect(lambda: self.closed.append(1))
 
     def checkbox(self):
-        return self.w.findChild(QCheckBox, 'model_options_use_api_input')
+        # a toggle the default (local, ctranslate2) mode shows; use_api is a mode switch's
+        # buttons since 0.2.1 #59
+        return self.w.findChild(QCheckBox, 'model_options_local_vad_filter_input')
 
     def edit_something(self):
         box = self.checkbox()

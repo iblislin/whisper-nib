@@ -41,8 +41,8 @@ import i18n  # noqa: E402
 import icons  # noqa: E402
 from i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
 from semantic_qt import (  # noqa: E402
-    ButtonGroup, Buttons, ChoiceModal, DecimalInput, DividingHeader, Dropdown, Field, FieldRow,
-    FocusFade, LabeledInput, Message, Modal, NumberInput, TextArea, Toggle, VerticalTabs,
+    AttachedSegment, ButtonGroup, Buttons, ChoiceModal, DecimalInput, DividingHeader, Dropdown,
+    Field, FieldRow, FocusFade, LabeledInput, Message, Modal, NumberInput, TextArea, Toggle, VerticalTabs,
     number_with_unit,
 )
 from semantic_qt.form import qcolor  # noqa: E402
@@ -136,9 +136,11 @@ def widget_kind(meta, offered=None, fits_one_row=None):
     `fits_one_row` is asked, with no argument, only for exactly one option more than a button
     group takes.
     """
-    if meta.get('in_window') is False:
+    if meta.get('in_window') is False or meta.get('hidden'):
         return None
     kind = meta.get('type')
+    if kind == 'bool' and meta.get('mode_switch'):
+        return 'button_group'      # 0.2.1 #59: a mode is chosen with buttons, False then True
     if meta.get('list') and kind in ('list', 'str'):   # a list of strings (rc.8; `str` before)
         return 'hotkey_list' if meta['list'] == 'hotkeys' else 'list'
     if kind == 'bool':
@@ -315,6 +317,22 @@ def tab_settings(schema, tab):
     return _arrange(entries, lambda entry: entry[3], names_of)
 
 
+def mode_container(keys, switches):
+    """The dotted path of the mode switch whose attached segment shows the setting at `keys`,
+    or None (0.2.1 #59). A setting goes into the segment of a switch its mode conditions
+    (`when(..., hide=True)`) name; of two, the inner one: the switch that itself sits in the
+    other's segment, i.e. the one with more mode conditions of its own."""
+    path = '.'.join(keys)
+    named = [c['setting'] for c in config_models.conditions_of(keys)
+             if c.get('hide') and c['setting'] in switches and c['setting'] != path]
+
+    def depth(switch):
+        return sum(1 for c in config_models.conditions_of(switch.split('.'))
+                   if c.get('hide') and c['setting'] in switches)
+
+    return max(named, key=depth) if named else None
+
+
 def model_option_visible(sub_category, key, use_api, backend):
     """Whether model_options.<sub_category>.<key> belongs to the mode (use_api, backend)."""
     keys = ('model_options',) + ((sub_category,) if sub_category else ()) + (key,)
@@ -373,6 +391,8 @@ class Setting:
         if fixed:
             stored = on_off(stored, meta['options'])
             offered, greyed = self.offer_options(stored)
+        elif meta.get('type') == 'bool' and meta.get('mode_switch'):
+            offered, stored = [False, True], bool(stored)      # 0.2.1 #59
         self.kind = widget_kind(meta, offered if fixed else None, self.fits_one_row(offered))
         self.widget = self.build_widget(stored, offered, greyed)
         self.widget.setObjectName(f'{self.prefix}_input')
@@ -383,7 +403,8 @@ class Setting:
         self.field = Field(None if self.kind == 'toggle' else self.label, self.widget,
                            setting_text(self.path, meta.get('description') or ''),
                            min_control_height=theme.row_min_height(),
-                           stretch_control=self.kind not in NO_BUTTON_GROUP_KINDS)
+                           stretch_control=(self.kind not in NO_BUTTON_GROUP_KINDS
+                                            or bool(meta.get('mode_switch'))))
         self.field.setObjectName(f'{self.prefix}_field')
         if self.field.label is not None:
             self.field.label.setObjectName(f'{self.prefix}_label')
@@ -518,7 +539,8 @@ class Setting:
         def fits():
             return all(
                 self.window.row_fits([option_label(self.path, self.meta, o, language)
-                                      for o in offered])
+                                      for o in offered],
+                                     self.window.mode_depth(self.keys))
                 for language in i18n.LANGUAGES)
         return fits
 
@@ -567,7 +589,9 @@ class Setting:
         if kind in ('button_group', 'dropdown'):
             items, selected = self.choices(stored, offered)
             if kind == 'button_group':
-                group = ButtonGroup(items, selected)
+                # a mode switch: Fomantic `top attached buttons` over its segment (#59)
+                group = ButtonGroup(items, selected,
+                                    attached='top' if meta.get('mode_switch') else None)
                 for option, reason in greyed.items():
                     group.set_option_enabled(option, False, reason)
                 return group
@@ -784,6 +808,8 @@ class SettingsWindow(Window):
         self.settings = {}
         self.sections = []
         self.rows = []              # the FieldRows (`ui(row=...)`)
+        self.mode_blocks = {}       # mode switch path -> its field + segment (#59)
+        self.mode_segments = {}     # mode switch path -> its AttachedSegment (#59)
         self.pending_restart = []
         self.tab_categories = []
         self.tab_pages = {}
@@ -827,18 +853,32 @@ class SettingsWindow(Window):
     def fill_tab(self, tab, layout):
         """The fields of one tab (its own category's settings, then those that declare `tab`
         for it), a dividing header before the first of each section. A setting keeps the keys
-        of its own category whichever tab shows it."""
+        of its own category whichever tab shows it.
+
+        A mode switch (`ui(mode_switch=True)`, 0.2.1 #59) is followed by its attached segment,
+        and the settings of its modes (mode_container) go into that segment instead of the
+        page; the rest of the rules (sections, rows) apply inside a segment as on the page."""
         current = None       # the section being built: only an entry with a section changes it
-        row = None           # (name, FieldRow) while consecutive settings name the same `row`
+        row = None           # (container, name, FieldRow) while settings name the same `row`
         self.category_fields[tab] = []
-        for category, sub_category, key, meta in tab_settings(self.schema, tab):
-            if widget_kind(meta) is None:
-                continue
+        entries = [entry for entry in tab_settings(self.schema, tab)
+                   if widget_kind(entry[3]) is not None]
+        switches = {'.'.join(part for part in entry[:3] if part) for entry in entries
+                    if entry[3].get('mode_switch')}
+        self.building_switches = switches      # mode_depth, while this tab's settings are made
+        # What goes where, in display order: container (a mode switch's path, None for the
+        # page) -> widgets. Collected first and laid out at the end, because a mode's settings
+        # may be declared before their switch (the backend comes after the ctranslate2 ones).
+        items = {None: []}
+        for category, sub_category, key, meta in entries:
+            keys = tuple(part for part in (category, sub_category, key) if part)
+            container = mode_container(keys, switches)
+            target = items.setdefault(container, [])
             section = meta.get('section')
             if section and section != current:
                 header = DividingHeader(section_title(section))
                 header.setObjectName(f'{tab}_{section}_header')
-                layout.addWidget(header)
+                target.append(header)
                 self.sections.append((header, []))
                 current = section
                 row = None
@@ -846,22 +886,51 @@ class SettingsWindow(Window):
             self.settings[setting.path] = setting
             self.category_fields[tab].append(setting.field)
             if meta.get('row'):      # 0.2.1 #35: side by side with the neighbour of the same row
-                if row is None or row[0] != meta['row']:
+                if row is None or row[:2] != (container, meta['row']):
                     holder = FieldRow(layout.spacing())
                     holder.setObjectName(f'{tab}_{meta["row"]}_row')
-                    layout.addWidget(holder)
+                    target.append(holder)
                     self.rows.append(holder)
-                    row = (meta['row'], holder)
-                row[1].add_field(setting.field)
+                    row = (container, meta['row'], holder)
+                row[2].add_field(setting.field)
+            elif meta.get('mode_switch'):
+                row = None
+                target.append(self.build_mode_block(setting, layout.spacing())[0])
             else:
                 row = None
-                layout.addWidget(setting.field)
+                target.append(setting.field)
             if section:
                 self.sections[-1][1].append(setting)
             if setting.kind == 'hotkey':
                 self.win_hotkey_panel = WinHotkeyPanel()
                 self.win_hotkey_setting = setting
-                layout.addWidget(self.win_hotkey_panel)
+                target.append(self.win_hotkey_panel)
+        for container, widgets in items.items():
+            target = layout if container is None else self.mode_segments[container].content_layout
+            for widget in widgets:
+                target.addWidget(widget)
+
+    def build_mode_block(self, setting, spacing):
+        """A mode switch's field with its bottom attached segment right under the buttons (no
+        gap, as wide as the button group); returns (the block, the segment)."""
+        block = QWidget()
+        block.setObjectName(f'{setting.prefix}_block')
+        block_layout = QVBoxLayout(block)
+        block_layout.setContentsMargins(0, 0, 0, 0)
+        block_layout.setSpacing(0)
+        margins = setting.field.layout().contentsMargins()
+        setting.field.layout().setContentsMargins(margins.left(), margins.top(),
+                                                  margins.right(), 0)
+        block_layout.addWidget(setting.field)
+        segment = AttachedSegment(spacing=spacing)
+        segment.setObjectName(f'{setting.prefix}_segment')
+        holder = QVBoxLayout()
+        holder.setContentsMargins(margins.left(), 0, margins.right(), margins.bottom())
+        holder.addWidget(segment)
+        block_layout.addLayout(holder)
+        self.mode_blocks[setting.path] = block
+        self.mode_segments[setting.path] = segment
+        return block, segment
 
     def build_schema_notice(self):
         """The Message above the tabs about the file's schema version (rc.7 item 1): a newer
@@ -1034,6 +1103,8 @@ class SettingsWindow(Window):
         once a controller is set."""
         for header, members in self.sections:
             header.setVisible(any(not s.field.isHidden() for s in members))
+        for path, block in self.mode_blocks.items():   # a hidden switch takes its segment along
+            block.setVisible(not self.settings[path].field.isHidden())
         panel = getattr(self, 'win_hotkey_panel', None)
         if panel is not None:
             panel.setVisible(not self.win_hotkey_setting.field.isHidden()
@@ -1389,16 +1460,45 @@ class SettingsWindow(Window):
         base = max(1, self.fontInfo().pixelSize())
         return MINIMUM_SIZE[0] - theme.px(CONTROL_WIDTH_OVERHEAD_EM, base)
 
-    def row_fits(self, labels):
-        """Would a button group of these labels fit one row at the minimum width?"""
+    def row_fits(self, labels, depth=0):
+        """Would a button group of these labels fit one row at the minimum width, in a field
+        `depth` mode segments deep (0.2.1 #59: each one takes its padding off the width)?"""
         group = ButtonGroup(list(labels))
         try:
             group.ensurePolished()
             for button in group.buttons:
                 button.ensurePolished()
-            return group.sizeHint().width() <= self.control_width_at_minimum()
+            budget = self.control_width_at_minimum() - depth * self.segment_overhead()
+            return group.sizeHint().width() <= budget
         finally:
             group.deleteLater()
+
+    def segment_overhead(self):
+        """The width one mode segment takes from a control inside it: its padding and 1 px
+        border on both sides, plus the field padding of the block that holds it (measured on
+        the real widgets, so it follows the tokens)."""
+        if getattr(self, '_segment_overhead', None) is None:
+            segment = AttachedSegment()
+            field = Field(None, QWidget())
+            try:
+                pad = segment.content_layout.contentsMargins()
+                margins = field.layout().contentsMargins()
+                border = 2      # segment.css: `border: 1px solid`, left and right
+                self._segment_overhead = (pad.left() + pad.right() + border
+                                          + margins.left() + margins.right())
+            finally:
+                segment.deleteLater()
+                field.deleteLater()
+        return self._segment_overhead
+
+    def mode_depth(self, keys):
+        """How many mode segments (#59) the setting at `keys` sits in, on the tab being built."""
+        switches = getattr(self, 'building_switches', set())
+        depth, container = 0, mode_container(keys, switches)
+        while container:
+            depth += 1
+            container = mode_container(tuple(container.split('.')), switches)
+        return depth
 
     def bring_to_front(self):
         if self.isMinimized():

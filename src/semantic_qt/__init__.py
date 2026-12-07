@@ -28,13 +28,14 @@ from .modal import Modal
 from .path_field import PathField
 from .progress import Progress
 from .scrollbar import ScrollbarFade
+from .segment import AttachedSegment
 from .stylesheet import build_stylesheet
 from .table import Table
 from .toggle import Toggle, paint_toggle
 from .vertical_tabs import VerticalTabs
 
 __all__ = [
-    'ButtonGroup', 'Buttons', 'Chip', 'ChipEditor', 'ChoiceModal', 'Column', 'DecimalInput', 'Dimmer', 'DividingHeader', 'Dropdown', 'Field', 'FieldRow', 'FocusFade',
+    'AttachedSegment', 'ButtonGroup', 'Buttons', 'Chip', 'ChipEditor', 'ChoiceModal', 'Column', 'DecimalInput', 'Dimmer', 'DividingHeader', 'Dropdown', 'Field', 'FieldRow', 'FocusFade',
     'IconLabel', 'IconPrefixedInput', 'LabeledInput', 'ListEditor', 'Loader', 'LoaderRing', 'LoadingSpinner', 'Message', 'Modal', 'base_font', 'number_with_unit', 'pin_base_font',
     'NumberInput', 'PathField', 'Progress', 'PromptLabel', 'ScrollbarFade', 'TEXT', 'TOGGLE', 'TextArea', 'ThemeHelpers', 'RowLayout',
     'Table', 'Toggle', 'VerticalTabs', 'build_stylesheet', 'has_error_state', 'install_theme_helpers', 'paint_toggle',

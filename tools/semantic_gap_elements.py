@@ -212,6 +212,12 @@ ELEMENTS = [
     element('Vertical tabs pane', ['QFrame[vtabs-pane]'],
             'elements/segment: ui attached segment', STYLED, None, S(), 'none',
             notes='the harness has default, basic, raised, stacked and padded segments'),
+    element('Mode segment', ['semantic_qt.AttachedSegment[attached-segment]'],
+            'elements/segment: ui bottom attached segment (under top attached buttons)', STYLED,
+            None, S(), 'none',
+            notes='0.2.1 #59: the settings of the mode a semantic_qt.ButtonGroup(attached=\'top\') '
+                  'selects; segment.css values, no bottom shadow (QSS has none); the harness '
+                  'has no attached variation'),
     element('Scroll bar', ['QScrollBar'], 'globals/site: custom scrollbar', STYLED, None,
             S(Y, NA, NA, NA, NA), 'qss-sub', notes='the thumb fades 0.2 s on hover (ScrollbarFade)'),
     element('Plain text', ['QLabel', 'QLabel[count]', 'QLabel[key-plus]'],

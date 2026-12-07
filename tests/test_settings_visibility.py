@@ -80,7 +80,7 @@ class Window(unittest.TestCase):
         return field.isHidden()
 
     def test_whispercpp_selected(self):
-        self.assertFalse(self.hidden('whispercpp_server_path'))
+        self.assertFalse(self.hidden('whispercpp_model_path'))    # (0.2.1 #59: no server path)
         self.assertFalse(self.hidden('whispercpp_device'))
         self.assertFalse(self.hidden('local_backend'))
         self.assertFalse(self.hidden('local_vad_filter'))
@@ -91,12 +91,13 @@ class Window(unittest.TestCase):
     def test_switching_backend_and_api_updates_the_view(self):
         group = self.w.findChild(sw.ButtonGroup, 'model_options_local_backend_input')
         group.set_value('ctranslate2')
-        self.assertTrue(self.hidden('whispercpp_server_path'))
+        self.assertTrue(self.hidden('whispercpp_model_path'))
         self.assertFalse(self.hidden('local_compute_type'))
         group.set_value('whispercpp')
-        self.assertFalse(self.hidden('whispercpp_server_path'))
-        self.w.findChild(QCheckBox, 'model_options_use_api_input').setChecked(True)
-        self.assertTrue(self.hidden('whispercpp_server_path'))
+        self.assertFalse(self.hidden('whispercpp_model_path'))
+        # 0.2.1 #59: use_api is the 「本機模型｜API」 buttons
+        self.w.findChild(sw.ButtonGroup, 'model_options_use_api_input').set_value(True)
+        self.assertTrue(self.hidden('whispercpp_model_path'))
         self.assertTrue(self.hidden('local_backend'))
         self.assertFalse(self.hidden('api_base_url'))
 

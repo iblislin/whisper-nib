@@ -167,12 +167,13 @@ class WidgetByRule(unittest.TestCase):
         self.assertEqual(len(options), 101)     # auto + Whisper's 100 codes
         self.assertEqual(len({o[0] for o in options}), 101)
 
-    def test_use_api_sits_after_hotwords_before_model(self):
+    def test_use_api_comes_first_then_the_api_settings(self):
+        # 0.2.1 #59: the switch opens the Model tab (before: after the hotwords)
         w = window(self)
         order = [p for p in w.settings if p.startswith('model_options.')]
-        i = order.index('model_options.use_api')
-        self.assertEqual(order[i - 1], 'model_options.common.hotwords')
-        self.assertEqual(order[i + 1], 'model_options.api.model')
+        self.assertEqual(order[0], 'model_options.use_api')
+        self.assertEqual(order[order.index('model_options.common.hotwords') + 1],
+                         'model_options.api.model')
 
     def test_no_help_buttons_tooltips_on_label_and_input(self):
         w = window(self)
@@ -184,10 +185,14 @@ class WidgetByRule(unittest.TestCase):
         self.assertIn('解碼器', s.widget.toolTip())
         self.assertIn('解碼器', s.field.label.toolTip())
         self.assertEqual(s.field.label.cursor().shape(), Qt.WhatsThisCursor)
-        toggle = w.settings['model_options.use_api']
+        toggle = w.settings['model_options.local.vad_filter']
         self.assertIsNone(toggle.field.label)       # the toggle carries its own label text
-        self.assertEqual(toggle.widget.text(), '使用 API')    # the field's title (rc.4 wave D)
-        self.assertIn('OpenAI API', toggle.widget.toolTip())
+        self.assertEqual(toggle.widget.text(), 'VAD 過濾')    # the field's title (rc.4 wave D)
+        self.assertIn('語音活動偵測', toggle.widget.toolTip())
+        # 0.2.1 #59: use_api is a mode switch's buttons now, under its own label
+        switch = w.settings['model_options.use_api']
+        self.assertEqual(switch.field.label.text(), '使用 API')
+        self.assertIn('OpenAI API', switch.widget.toolTip())
 
     def test_labels_bold_and_larger_rows_never_thinner_than_an_input(self):
         theme_app = theme.build_stylesheet(17)

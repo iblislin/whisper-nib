@@ -38,7 +38,8 @@ dropdown / number-input carets are passed in as PNG paths.
 | `Table` | `ui compact celled striped selectable table` | Header row, 1 px cell borders, every second row tinted, hover highlight on the WHOLE row; a cell is a word-wrapping label (a long path gets invisible break points; the raw value is the tooltip) or a widget you hand in; `set_rows(rows, indents=None)` (one level per row indents its first cell: a process under its total), `set_text` (in place, keeps the hover) |
 | `Toggle` | `ui toggle checkbox` | A `QCheckBox` drawn as a sliding switch: PRIMARY track when on, knob slides over 0.3 s, label text to its right; Space toggles; visible focus ring |
 | `Buttons` | `ui buttons` of actions | Buttons that touch, inner corners square (first / middle / last), each its own tab stop: a form's 「套用」 (grey) + 「確定」 (primary). Not `ButtonGroup`, which chooses a state |
-| `ButtonGroup` | `ui buttons` (segmented) | Selected option is `primary`; one Tab stop, Left/Right/Home/End move the selection; no `or` divider |
+| `ButtonGroup` | `ui buttons` (segmented); with `attached='top'`, `ui top attached buttons` | Selected option is `primary`; one Tab stop, Left/Right/Home/End move the selection; no `or` divider. Attached: as wide as it is given, equal buttons, only the outer top corners round |
+| `AttachedSegment` | `ui bottom attached segment` | A container (`content_layout`) that joins the top attached element above it: `#D4D4D5` border with none on top, bottom corners round, `1em` padding (segment.css); no bottom shadow (QSS draws none) |
 | `Dropdown` | `ui selection dropdown`; with `editable=True`, `ui search selection dropdown` | (value, label) items; `value()` returns the value; wheel only when focused |
 | `NumberInput` / `DecimalInput` | `ui input` with `<input type="number">` | Explicit range, step, decimals; wheel only when focused |
 | `TextArea` | `ui form textarea` | Semantic padding and line height, `rows` lines tall; Tab moves focus on |

@@ -559,8 +559,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>後端</translation>
     </message>
     <message>
-        <source>The engine that runs the local model. ctranslate2 is faster-whisper inside this program (NVIDIA CUDA or the processor) and uses the settings above. whispercpp starts a whisper.cpp whisper-server that keeps the model loaded and can use any graphics card its build supports, such as Vulkan on AMD; it is set up in the whispercpp settings, and of the settings above only VAD filter applies to it.</source>
-        <translation>執行本機模型的引擎。ctranslate2 是在本程式內執行的 faster-whisper（NVIDIA CUDA 或處理器），使用上面的設定。whispercpp 啟動 whisper.cpp 的 whisper-server，讓模型保持載入，可以使用它的版本支援的任何顯示卡（例如 AMD 上的 Vulkan）；它在 whispercpp 的設定裡設定，上面的設定只有「VAD 過濾」對它有作用。</translation>
+        <source>The engine that runs the local model. ctranslate2 is faster-whisper inside this program (NVIDIA CUDA or the processor). whispercpp starts a whisper.cpp whisper-server that keeps the model loaded and can use any graphics card its build supports, such as Vulkan on AMD. The settings under the buttons are those of the backend selected.</source>
+        <translation>執行本機模型的引擎。ctranslate2 是在本程式內執行的 faster-whisper（NVIDIA CUDA 或處理器）。whispercpp 啟動 whisper.cpp 的 whisper-server，讓模型保持載入，可以使用它的版本支援的任何顯示卡（例如 AMD 上的 Vulkan）。按鈕下方是所選引擎的設定。</translation>
     </message>
 </context>
 <context>
@@ -625,8 +625,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>VAD 過濾</translation>
     </message>
     <message>
-        <source>Cut out the parts of a recording in which nobody speaks, with a voice activity detector, before transcribing. Long pauses then cannot make the model invent text. With whispercpp it also needs VAD model path.</source>
-        <translation>轉寫前用語音活動偵測（VAD）剪掉錄音中沒人說話的部分，長時間的停頓就不會讓模型編出文字。用 whispercpp 時還需要「VAD 模型路徑」。</translation>
+        <source>Cut out the parts of a recording in which nobody speaks, with a voice activity detector, before transcribing. Long pauses then cannot make the model invent text. With whispercpp it uses the VAD model listed on the Diagnostics page.</source>
+        <translation>轉寫前用語音活動偵測（VAD）剪掉錄音中沒人說話的部分，長時間的停頓就不會讓模型編出文字。用 whispercpp 時使用的 VAD 模型列在「診斷」頁。</translation>
     </message>
 </context>
 <context>
@@ -647,8 +647,16 @@ The third-party components shipped with the program and the full texts of their 
         <translation>使用 API</translation>
     </message>
     <message>
-        <source>On: recordings are sent to a transcription API (OpenAI API or a compatible server). Off: a Whisper model runs on this computer.</source>
-        <translation>開啟：錄音送到轉寫 API（OpenAI API 或相容的伺服器）。關閉：在這台電腦上執行 Whisper 模型。</translation>
+        <source>API: recordings are sent to a transcription API (OpenAI API or a compatible server). Local model: a Whisper model runs on this computer.</source>
+        <translation>API：錄音送到轉寫 API（OpenAI API 或相容的伺服器）。本機模型：在這台電腦上執行 Whisper 模型。</translation>
+    </message>
+    <message>
+        <source>Local model</source>
+        <translation>本機模型</translation>
+    </message>
+    <message>
+        <source>API</source>
+        <translation>API</translation>
     </message>
 </context>
 <context>
@@ -1062,6 +1070,10 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Only has an effect when Backend is whispercpp.</source>
         <translation>只在「後端」為 whispercpp 時有作用。</translation>
+    </message>
+    <message>
+        <source>Only has an effect with the local model.</source>
+        <translation>只在使用本機模型時有作用。</translation>
     </message>
     <message>
         <source>Only has an effect when Backend is ctranslate2.</source>
