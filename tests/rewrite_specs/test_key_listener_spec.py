@@ -345,6 +345,19 @@ class ListenerConstructionSpec(ListenerBase):
         self.assertEqual([e for e in self.log if e[0] in ('start', 'stop')], [('start', 'PynputBackend')])
         self.assertEqual(listener.active_backend.on_input_event, listener.on_input_event)
 
+    def test_an_explicit_backend_delivers_chords_before_main_calls_start(self):
+        # WhisperWriter #50: both shipped config templates say `input_backend: pynput`, so the
+        # listener is live from KeyListener() on -- main.py's own start() call is not the moment
+        # keys begin to arrive. main.py therefore has on_activation's state (local_model among
+        # it) in place before it builds the listener.
+        self.cfg['input_backend'] = 'pynput'
+        self.cfg['activation_key'] = 'f13'
+        listener = self.make()
+        backend = listener.active_backend
+        backend.on_input_event((K.F13, PRESS))          # what the started backend's thread does
+        self.assertEqual(self.events_log, ['on_activate'])
+        self.assertEqual([e for e in self.log if e[0] == 'start'], [('start', 'PynputBackend')])
+
     def test_unavailable_explicit_backend_falls_back_to_auto(self):
         self.cfg['input_backend'] = 'evdev'
         self.evdev_available = False

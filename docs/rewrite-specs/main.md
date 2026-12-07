@@ -127,8 +127,13 @@ Methods (all take only `self` unless a parameter is shown), grouped as the secti
 - settings: `on_settings_applied(level, paths)`, `apply_status_indicator`;
 - engine rebuild: `reload_backend`, `reload_backend_if_pending`, `rebuild_backend`,
   `_build_engine(old)`, `_engine_rebuilt(model, error)`, `_show_reloading(reloading,
-  last_seconds=None)`, `_run_off_gui(work, done)`, `_run_gui_job(job)` (a Qt slot taking one
-  object);
+  last_seconds=None)`, `_run_off_gui(work, done)`, `_connect_gui_jobs`, `_on_gui(job)`,
+  `_run_gui_job(job)` (a Qt slot taking one object);
+- first engine (#50): `load_engine`, `_load_first_engine`, `_engine_loaded(model, error)`,
+  `_record_first_load(model)`, `when_engine_ready(callback)`, `announce_engine_loading`; module
+  functions `log_startup_phase(phase, detail='')`, `_engine_load_detail(model)`,
+  `_close_engine(model)`, `_run_logged(what, function)` and `_tray_status_if_any(host, status)`
+  (module functions, so stub hosts that borrow `_engine_rebuilt` need nothing new);
 - facts: `runtime_facts`, `status_facts`, `note_status(status)`;
 - hotkeys: `attach_key_capture`, `suspend_correction_hotkey`, `resume_correction_hotkey`,
   `setup_correction_hotkey`;
@@ -171,7 +176,13 @@ particular the methods that start with an underscore in §3 are part of the cont
 | `load_times` | constructor | store of how long each model took to load; **optional**: code reads it with a default of "none" |
 | `result_thread` | initialize | the current recording thread or `None`; read directly |
 | `_last_activation` | initialize | monotonic time of the last accepted activation, initially minus infinity; read directly |
-| `local_model` | initialize / rebuild | the engine or `None`; read directly by activation and thread start, with a default of `None` by the fact methods and `attach_backend_notices` |
+| `local_model` | initialize (`None`, before the listener exists) / `_engine_loaded` / rebuild | the engine or `None`; read directly by activation and thread start, with a default of `None` by the fact methods and `attach_backend_notices` |
+| `_engine_loading` | initialize (**True**, before the listener exists) / `load_engine` / `_engine_loaded` | True until this run's first engine has arrived (#50, §9.1); **read with default False** by `on_activation`, `on_deactivation`, `reload_backend`, `when_engine_ready`, `status_facts` |
+| `_engine_ready_callbacks` | initialize / `when_engine_ready` / `_engine_loaded` | callables waiting for the first engine; emptied when it arrives |
+| `_engine_error` | initialize / `_engine_loaded` / `_engine_rebuilt` | the exception of the last failed engine build (first load or rebuild), `None` once one succeeds; default `None`; while set, an activation shows it (§17.1 rule 4) |
+| `_engine_lock`, `_arriving_engine` | initialize / `_load_first_engine` / `_engine_loaded` / `cleanup` | hand-over of the first engine between its worker and `cleanup()` (§9.1); a missing lock means a fresh one per use (stub hosts) |
+| `_first_load_key`, `_first_load_started` | `load_engine` | model key and start time of the first load, for `load_times` (§9.1); default none |
+| `_shutting_down` | `cleanup` | Exit or restart was chosen; an engine arriving afterwards is closed, not adopted; default False |
 | `key_listener`, `input_simulator`, `typist`, `correction_popup`, `resource_sampler`, `rec_indicator` | initialize | collaborators; `rec_indicator` is `None` when the label is off; `typist`, `resource_sampler`, `ipc_server`, `win_hotkey` are read with a default of "none" by `cleanup` |
 | `ipc_server`, `tray`, `tray_icon`, `tray_icons`, `update_controller`, `update_reason`, `model_controller`, `win_hotkey`, `hotkey_controller` | their setup methods | see the sections; `tray` and `update_controller` are read with a default of none |
 | `_backend_reloading` | initialize / rebuild | True while a rebuild runs; **read with default False** by `on_activation`, `status_facts`; read directly by `reload_backend` |
@@ -201,6 +212,8 @@ particular the methods that start with an underscore in §3 are part of the cont
   window; choose Exit to quit."; `ENGINE_RELOADED` = "The transcription engine now follows the
   new settings."; `ENGINE_FAILED` = "The transcription engine could not be loaded: {error}";
   `ENGINE_RELOADING` = "The transcription engine is reloading; try again in a moment.";
+  `ENGINE_LOADING` = "The model is loading; please wait." (#50, zh-TW 「模型載入中，請稍候」;
+  shown with the REC label icon `ENGINE_LOADING_ICON = 'dots-three-circle'`);
   `CHIME_FAILED` = "The completion sound cannot be played ({reason}); this is shown once";
   `API_DEVICE` = "API (a remote server)". Further keys used inline (same context, same rule):
   "Cannot create {path}: {error}", "Cannot open {path}", "The correction popup has no hotkey",
@@ -243,7 +256,8 @@ import `faster_whisper` (the frozen build has none).
 
 Steps, in this order (the test records the order):
 
-1. `super().__init__()`; `guest` (default `False`) is kept as `self.guest` (§10); the
+1. `super().__init__()`, then the start-up timing line `app start` (§9.2); `guest` (default
+   `False`) is kept as `self.guest` (§10); the
    application object is `QApplication.instance()` when one exists, because
    `single_instance.claim()` creates one while it waits for the lock and Qt allows only one per
    process. Otherwise create `QApplication(sys.argv)`. Keep it as `app`.
@@ -260,6 +274,7 @@ Steps, in this order (the test records the order):
    The lookup of `self.notify` happens when the signal fires.
 7. Interface language: `i18n.apply(<misc.ui_language>, app)` returns the language actually
    installed; print one console line (to stdout, via `print`) containing that language code.
+   Then the timing line `Qt ready` (§9.2).
 8. `first_run = config_seeded or not ConfigManager.config_file_exists()`. With `config_seeded`
    true the file lookup is **not** made.
 9. `settings_window = AppWindow()` (no arguments), then `self.connect_window()`.
@@ -294,16 +309,29 @@ Steps, in this order (the test records the order):
 
 ## 9. Component start-up: `initialize_components()`
 
-Order (pinned by a recorded-order test):
+Order (pinned by a recorded-order test). **Changed in 0.2.1 (#50)**: until then the engine
+was built synchronously at step 6, before the tray, so the tray icon appeared only once the
+model was loaded (2–14 s on Windows B, longer on a CPU) and the user could not tell whether the
+program was starting at all. Now the tray comes up first, in a `loading` state, and the engine
+is built last, on a worker thread (§9.1).
 
 1. State fields get their initial values: `_backend_reload_pending = False`,
    `_backend_reloading = False`, `last_transcription_s = None`, `_transcribing_since = None`,
-   `_gui_job_connected = False`.
+   `_gui_job_connected = False`, then `self._connect_gui_jobs()` (the `guiJob` connection is
+   made here, on the GUI thread and before the listener exists: `_on_gui` runs on the listener
+   thread and never connects, since a check-then-connect from two threads could connect twice
+   and run every job twice — code review round 2); `_engine_loading = True` (a chord delivered
+   before `load_engine()` must get the loading notice, not a recording that builds an engine of
+   its own on the recorder thread — round 2), `_engine_ready_callbacks = []`,
+   `_engine_error = None`, `_engine_lock = threading.Lock()`, `_arriving_engine = None`.
 2. `resource_sampler = ResourceSampler(parent=self)`; `input_simulator = InputSimulator()`;
    `typist = OrderedWorker('typing')` (typing runs off the GUI thread).
-3. **`result_thread = None` and `_last_activation = -inf` are set before the key listener is
-   created**: building the model takes seconds and a hotkey pressed meanwhile reaches
-   `on_activation`, which reads both (a past bug).
+3. **`result_thread = None`, `_last_activation = -inf` and `local_model = None` are set before
+   the key listener is created**: the listener can deliver a chord from the moment it exists
+   (an explicitly configured backend — both shipped templates say `input_backend: pynput` — is
+   started by `KeyListener`'s own constructor, the [QUIRK] of key_listener.md §5.2), and
+   `on_activation` reads all three. 0.2.0 set `local_model` only after building the engine, and
+   a chord pressed during the load raised `AttributeError` in the pynput callback (#50).
 4. `key_listener = KeyListener()` (no arguments). Callbacks by name: `"on_activate"` →
    `self.on_activation`, `"on_deactivate"` → `self.on_deactivation`. The input simulator keeps a
    `last_paste` tracker; set `last_paste.monitor_ok` to a zero-argument function returning
@@ -311,21 +339,79 @@ Order (pinned by a recorded-order test):
    truthy `reports_activity` attribute (missing attribute or no backend → `False`, always a
    real `bool`); register `last_paste.on_activity` as callback `"on_activity"`.
 5. `self.attach_key_capture()`.
-6. The engine: `local_model = create_local_model()` unless `model_options.use_api` is truthy,
-   in which case `local_model = None` and the factory is not called.
-7. `key_listener.start()` (once; after the model exists because an activation needs it).
-8. `rec_indicator = None`, then `self.apply_status_indicator()`.
-9. `CorrectionPopup(state=<settings_window.correction_state if it is a CorrectionState
+6. `key_listener.start()` (once). Before the engine exists, deliberately: a chord pressed while
+   it loads gets the "model is loading" notice (§17.1 rule 2) instead of nothing.
+7. `rec_indicator = None`, then `self.apply_status_indicator()`.
+8. `CorrectionPopup(state=<settings_window.correction_state if it is a CorrectionState
    instance, else None>)` — the window's 「修正」 page and the popup share one state when the
    window has one. Connect its `paste_requested` to `self.paste_correction`; set
    `last_paste.popup_active = correction_popup.in_use` (the attribute itself, not its value).
-10. `self.start_ipc_server()`.
-11. In this order: `setup_updater()`, `setup_model_download()`, `create_tray_icon()`,
-    `attach_backend_notices()`, `update_controller.start()` if the controller is not none (so
-    the first update check runs once the tray and the engine exist).
-12. On `sys.platform == 'win32'` only: `setup_correction_hotkey()` (after the tray, so a fallback
-    can be announced as a notice).
-13. `self.attach_window()`.
+9. `self.start_ipc_server()` — so a second launch is answered (and wakes this one) while the
+   model still loads.
+10. In this order: `setup_updater()`, `setup_model_download()`, `create_tray_icon()`,
+    `update_tray_status('loading')` (tooltip 「WhisperWriter — 載入模型中…」, the idle logo),
+    then the timing line `tray shown` (§9.2).
+11. On `sys.platform == 'win32'` only: `setup_correction_hotkey()` (after the tray, so a fallback
+    can be announced as a notice; it does not need the engine).
+12. `self.attach_window()`.
+13. `self.load_engine()` (§9.1) — last; `initialize_components` returns without waiting for it.
+
+### 9.1 The first engine: `load_engine()` and `_engine_loaded(model, error)` (#50)
+
+- `load_engine()`: `_engine_loading = True`; `_first_load_key = load_times.model_key(<model_options
+  section>)`, `_first_load_started = clock()` (clock as in §11.4);
+  `self._show_reloading(True, <load_times.get(_first_load_key) if there is a store, else None>)`
+  (the window's overlay and status page show the first load like a rebuild — round 2); then
+  `self._run_off_gui(self._load_first_engine, self._engine_loaded)`. The GUI thread never waits.
+- `_load_first_engine()` (worker thread): `model = self._build_engine(None)` — the rebuild's
+  builder (§11.5): OpenCC is warmed, API mode yields `None`, otherwise `create_local_model()`
+  (whisper-server start, model load, prompt probe). Then, under `_engine_lock`: if not
+  `_shutting_down`, `_arriving_engine = model` and return it; otherwise (Exit or Restart came
+  first) close the model here and return `None`. **Why on the worker** (round 2):
+  `QApplication.quit()` ends the event loop, so the queued `_engine_loaded` may never run, and
+  the daemon loader would otherwise leave whisper-server orphaned (a restart's new process
+  would race it). PDEATHSIG (#37, Linux) and the Windows job object remain the backstop for a
+  process that dies while the build is still running.
+- `_engine_loaded(model, error)` (GUI thread), in this order:
+  Every `update_tray_status(…)` in this section and in §9 step 10 goes through
+  `_tray_status_if_any(self, status)`: only when the object has a `tray` that is not none (test
+  hosts stub `create_tray_icon`). The same holds for the tray calls added to §11.6.
+  1. Under `_engine_lock`: `_engine_loading = False`, `_arriving_engine = None`; if
+     `_shutting_down` (default False), return — the engine was closed by `cleanup()` or by the
+     worker and is neither adopted nor closed again; with no error, `local_model = model`.
+  2. `_show_reloading(False)`.
+  3. Error → `_engine_error = error`, the timing line `engine failed`,
+     `update_tray_status('error')`, `notify(TRAY_HINT_TITLE, <ENGINE_FAILED translated,
+     error=error>)`; `local_model` stays `None` and nothing retries (as a failed rebuild, §11.6).
+     No error → `_engine_error = None`; when `model` is not none and a `load_times` store and
+     `_first_load_started` exist, `load_times.record(_first_load_key, clock() -
+     _first_load_started)`; `attach_backend_notices()`, `update_tray_status('idle')`, the timing
+     line `engine ready` with ` (model load S.SS s)` appended when the engine has
+     `server.load_s` as a number (whisper.cpp: the server's model load; the rest of the time is
+     the process start and the prompt probe).
+  4. `update_controller.start()` if there is one (default none): the first update check wants
+     the tray and the engine in place. It runs after a failure too.
+  5. Every callable queued by `when_engine_ready`, in order; the queue is emptied.
+  6. `reload_backend_if_pending()` — a rebuild asked for during the load (§11.3).
+  Steps 4 and 5 go through `_run_logged(what, function)` (module function): an exception is
+  printed as `Startup: <what> failed: <repr>` and swallowed, so step 6 is always reached.
+- `when_engine_ready(callback)`: while `_engine_loading` (default False), queue `callback`;
+  otherwise call it now. The `--replay` debug run (§18) starts its recording through it.
+- `announce_engine_loading()` (GUI thread): `notify(TRAY_HINT_TITLE, tr(ENGINE_LOADING))`, then,
+  when `rec_indicator` is truthy, `rec_indicator.show_notice(<the same text>, theme.ORANGE,
+  icon=ENGINE_LOADING_ICON)`.
+- `_on_gui(job)`: on the main (GUI) thread call `job()` at once; from any other thread emit
+  `guiJob(job)`, which reaches `_run_gui_job` through the connection `initialize_components`
+  made (§9 step 1). It never connects by itself.
+
+### 9.2 Start-up timing lines (#50)
+
+`log_startup_phase(phase, detail='')` (module function) prints one line
+`Startup: <phase> at +S.SS s<detail>`, the seconds counted from `_PROCESS_START`, the monotonic
+time taken when `main` was first imported (before Qt and the rest of the program). The phases,
+in the order they appear: `app start` (constructor entry: the time before it is the imports,
+the single-instance claim and the log set-up), `Qt ready` (§7 step 7), `tray shown` (§9 step
+10), then `engine ready` or `engine failed` (§9.1). They are always on: four lines per launch.
 
 ## 10. The correction popup's local socket
 
@@ -413,7 +499,8 @@ one exists → `hide()`, `deleteLater()`, attribute set to `None`. Neither → n
 
 ### 11.3 Reload decision
 
-- `reload_backend()`: if `_backend_reloading` is truthy, **or** `result_thread` is set and
+- `reload_backend()`: if `_backend_reloading` is truthy, **or** `_engine_loading` is (default
+  False; the first engine is still being built, §9.1 — #50), **or** `result_thread` is set and
   `isRunning()`, then set `_backend_reload_pending = True`, write one console line, and return;
   otherwise `self.rebuild_backend()`. (A recording holds the old engine; a second request while
   one rebuild runs is deferred.)
@@ -445,12 +532,16 @@ else `create_local_model()`. Exceptions propagate to the caller.
 2. If there was no error, `model` is not none, and both `_reload_started` and a `load_times`
    store exist (missing attributes count as none): `load_times.record(_reload_key, clock() -
    _reload_started)`, `clock` as in 11.4.
-3. Error → `notify(TRAY_HINT_TITLE, <ENGINE_FAILED translated, error=error>)`. `local_model`
-   stays `None`. **[QUIRK]** after a failed rebuild the program has no engine and nothing
-   retries; activations proceed with `local_model = None`.
-   No error → in this order: `local_model = model` (also `None`, which is what API mode
+3. Error → `_engine_error = error`, `update_tray_status('error')` when the object has a `tray`
+   that is not none (#50), then `notify(TRAY_HINT_TITLE, <ENGINE_FAILED translated,
+   error=error>)`. `local_model` stays `None`. After a failed rebuild the program has no engine
+   and nothing retries. **Changed in 0.2.1 (#50, code review round 2):** activations no longer
+   proceed with `local_model = None` — that made each recording build an engine of its own (a
+   second whisper-server); they show the failure instead (§17.1 rule 4).
+   No error → in this order: `_engine_error = None`, `local_model = model` (also `None`, which is what API mode
    yields), `self.attach_backend_notices()` (which reads `local_model`, so the new engine must
-   already be in place), `notify(TRAY_HINT_TITLE, tr(ENGINE_RELOADED))`.
+   already be in place), `update_tray_status('idle')` when there is a tray (#50: clears the error
+   state a failed load left), `notify(TRAY_HINT_TITLE, tr(ENGINE_RELOADED))`.
 4. In both cases, finally `self.reload_backend_if_pending()`.
 
 ### 11.7 `_show_reloading(reloading, last_seconds=None)`
@@ -475,7 +566,8 @@ successive jobs run once each). Only `Exception` is caught; other `BaseException
 
 Keys exactly: `activation_key` (the configured value: the list of chords), `mode` (`app_info.mode_text({'model_options':
 <options>})`), `model`, `model_missing`, `device`, `last_transcription_s` (default none),
-`last_audio_s` (default none), `reloading` (`bool(_backend_reloading)`, default false). Derivation of the rest, with
+`last_audio_s` (default none), `reloading` (`bool(_backend_reloading or _engine_loading)`, each
+default false — the first load counts, #50). Derivation of the rest, with
 `options = model_options section or {}`, `local = options.local or {}`, `engine = local_model`
 (missing → none):
 
@@ -586,7 +678,10 @@ untouched (it is cleared only by a result arriving, §17.5).
 
 ## 16. Shutdown and restart
 
-- `cleanup()` releases, in this order, each only if present and truthy: `ipc_server.close()`;
+- `cleanup()` first, under `_engine_lock` (a fresh lock when missing), sets `_shutting_down =
+  True` and takes `_arriving_engine` (default none), setting it to `None`; outside the lock it
+  closes that engine if it has a callable `close` — one the worker handed over but the GUI
+  thread has not adopted; one still being built is closed by its worker (§9.1). Then it releases, in this order, each only if present and truthy: `ipc_server.close()`;
   `win_hotkey.unregister()` (released before a restarted process registers it again);
   `key_listener.stop()`; `resource_sampler.close()`; `typist.close()`; `input_simulator.cleanup()`;
   the engine's `close()` if it has a callable one (the whisper.cpp backend owns a server child
@@ -615,25 +710,34 @@ In this order; the first rule that applies ends the call:
    recording and stopped it again at once). Otherwise `_last_activation = now`. The comparison is
    strict, so a press exactly 0.5 s later counts; an ignored press does **not** move
    `_last_activation`. **[QUIRK]** the time is stored before the checks below, so a press that
-   is refused by 2 or 3 still starts a grace window.
-2. **Engine rebuilding** (`_backend_reloading`, missing → false): `notify(TRAY_HINT_TITLE,
+   is refused by 2, 3, 4 or 5 still starts a grace window.
+2. **First engine still loading** (`_engine_loading`, missing → false; #50):
+   `self._on_gui(self.announce_engine_loading)` (§9.1: the tray notice and the REC label's
+   「模型載入中，請稍候」, delivered on the GUI thread because this method runs on the key
+   listener's), return. Nothing is recorded and no paste target is remembered.
+3. **Engine rebuilding** (`_backend_reloading`, missing → false): `notify(TRAY_HINT_TITLE,
    tr(ENGINE_RELOADING))`, return. This precedes the running-recording check: a press that
    would have stopped a recording is swallowed while a rebuild runs (**[QUIRK]**).
-3. **No model**: if `local_model is None` **and** `models.model_missing(<model_options section>)`
+4. **The last engine build failed** (`_engine_error`, missing → none; first load or rebuild,
+   #50 round 2): `self._on_gui(<notify(TRAY_HINT_TITLE, <ENGINE_FAILED translated,
+   error=_engine_error>)>)`, return. Recording with no engine would make the recorder build an
+   engine of its own (`transcribe_local` with none), a second whisper-server.
+5. **No model**: if `local_model is None` **and** `models.model_missing(<model_options section>)`
    → `notify(TRAY_HINT_TITLE, models.no_model_notice())`, return. With an engine the file check
    is not made at all; in API mode `local_model` is none and `model_missing` answers false.
-4. **A recording is running** (`result_thread` set and `isRunning()`): in `press_to_toggle` and
+6. **A recording is running** (`result_thread` set and `isRunning()`): in `press_to_toggle` and
    in `continuous` mode call `result_thread.stop_recording()` (continuous: finish the segment
    being said and transcribe what is queued — not a cancel); in every other mode do nothing.
    Return in all cases: a second recording is never started.
-5. Otherwise: if `input_simulator` is truthy, `input_simulator.remember_target_window()` (before
+7. Otherwise: if `input_simulator` is truthy, `input_simulator.remember_target_window()` (before
    the recording starts, so the paste target is the window that had focus), then
    `self.start_result_thread()`.
 
 ### 17.2 `on_deactivation()` — the chord was released
 
 Only when `recording_mode == 'hold_to_record'` and a recording is running (`result_thread` set,
-`isRunning()`): `result_thread.stop_recording()`. Nothing in any other mode.
+`isRunning()`): `result_thread.stop_recording()`. Nothing in any other mode, and nothing while
+the first engine is still loading (`_engine_loading`, default False; #50).
 
 ### 17.3 `start_result_thread()`
 

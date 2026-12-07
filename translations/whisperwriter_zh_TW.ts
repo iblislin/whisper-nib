@@ -1541,12 +1541,20 @@ The third-party components shipped with the program and the full texts of their 
         <translation>錯誤</translation>
     </message>
     <message>
+        <source>loading the model…</source>
+        <translation>載入模型中…</translation>
+    </message>
+    <message>
         <source>WhisperWriter is running in the tray: press the recording hotkey to dictate. Click the tray icon or choose &quot;Settings&quot; to open the window; choose Exit to quit.</source>
         <translation>WhisperWriter 已在系統匣執行，按錄音快捷鍵就能口述。按一下系統匣圖示或選「設定」開啟視窗，選「結束」結束。</translation>
     </message>
     <message>
         <source>The transcription engine is reloading; try again in a moment.</source>
         <translation>轉寫引擎正在重新載入，請稍後再試。</translation>
+    </message>
+    <message>
+        <source>The model is loading; please wait.</source>
+        <translation>模型載入中，請稍候</translation>
     </message>
     <message>
         <source>The completion sound cannot be played ({reason}); this is shown once</source>

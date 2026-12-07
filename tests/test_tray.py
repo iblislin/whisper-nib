@@ -88,7 +88,8 @@ class Icon(TrayCase):
         pencil = QIcon(os.path.join(ASSETS, 'pencil.png'))
         self.assertTrue(same_picture(self.tray.icon.icon(), idle), 'idle is the logo')
         expected = (('recording', microphone, 'recording'), ('transcribing', pencil, 'transcribing'),
-                    ('error', idle, 'error'), ('idle', idle, 'idle'), ('something-else', idle, 'idle'))
+                    ('error', idle, 'error'), ('loading', idle, 'loading'), ('idle', idle, 'idle'),
+                    ('something-else', idle, 'idle'))
         for status, picture, word in expected:
             self.tray.set_status(status)
             self.assertTrue(same_picture(self.tray.icon.icon(), picture), status)
@@ -98,6 +99,14 @@ class Icon(TrayCase):
 
     def test_the_status_icons_are_exposed_by_state_name(self):
         self.assertEqual(set(self.tray.icons), {'idle', 'recording', 'transcribing'})
+
+    def test_the_loading_state_reads_loading_the_model(self):
+        # #50: the tray is up before the engine; its tooltip says the model is loading.
+        self.tray.set_status('loading')
+        self.assertEqual(self.tray.icon.toolTip(), 'WhisperWriter — 載入模型中…')
+        i18n.uninstall(APP)
+        self.tray.set_status('loading')
+        self.assertEqual(self.tray.icon.toolTip(), 'WhisperWriter — loading the model…')
 
     def test_set_tooltip(self):
         self.tray.set_tooltip('WhisperWriter — 已取代')

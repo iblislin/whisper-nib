@@ -136,6 +136,14 @@ def build_app(testcase, window=None):
     host.key_listener_cls = mocks[1]
     host.exit_app_mock, host.notify_mock = mocks[-2], mocks[-1]
     host.initialize_components()
+    # #50: the engine is built on a worker thread and handed over through the event loop; wait
+    # for that here, so a test that sets local_model afterwards is not overwritten later.
+    import time
+    deadline = time.monotonic() + 10
+    while host._engine_loading and time.monotonic() < deadline:
+        APP.processEvents()
+        time.sleep(0.005)
+    testcase.assertFalse(host._engine_loading, 'the engine was never handed over')
     return host
 
 
