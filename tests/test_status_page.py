@@ -20,13 +20,14 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QEvent, QObject, Qt, Signal  # noqa: E402
+from PySide6.QtCore import QEvent, QObject, QPoint, Qt, Signal  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
 import resources  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
+from semantic_qt import Progress  # noqa: E402
 from ui import status_page as sp  # noqa: E402
 
 MB = 2 ** 20
@@ -73,28 +74,42 @@ def build(testcase, facts=None):
     return page
 
 
+def tables(page):
+    """The page's tables, top to bottom: the general one, then the memory one."""
+    return (page.table, page.memory_table)
+
+
 def rows(page):
-    """{label: value text} of the table."""
-    table = page.table
+    """{label: value text} of both tables."""
     out = {}
-    for r in range(table.row_count()):
-        value = table.cell_widget(r, 1)
-        out[table.cell(r, 0).text()] = (' '.join(l.text() for l in value.findChildren(QLabel))
-                                        if value is not None else table.cell(r, 1).text())
+    for table in tables(page):
+        for r in range(table.row_count()):
+            value = table.cell_widget(r, 1)
+            out[table.cell(r, 0).text()] = (' '.join(l.text() for l in value.findChildren(QLabel))
+                                            if value is not None else table.cell(r, 1).text())
     return out
 
 
+def bar_of(table, r):
+    """The progress bar of a row: the share column's, or (2-column table) the one inside the
+    value cell."""
+    if table.column_count() > 2:
+        return table.cell_widget(r, 2)
+    value = table.cell_widget(r, 1)
+    return None if value is None else value.findChild(Progress)
+
+
 def tree(page):
-    """[(label, indent level, content text, share percent or None)] of every table row."""
-    table = page.table
+    """[(label, indent level, content text, bar percent or None)] of every row of both tables."""
     out = []
-    for r in range(table.row_count()):
-        label = table.cell(r, 0)
-        bar = table.cell_widget(r, 2)
-        content = table.cell_widget(r, 1)
-        text = table.cell(r, 1).text() if content is None else None
-        out.append((label.text(), label.property('semanticIndent') or 0, text,
-                    None if bar is None else bar.percent()))
+    for table in tables(page):
+        for r in range(table.row_count()):
+            label = table.cell(r, 0)
+            bar = bar_of(table, r)
+            content = table.cell_widget(r, 1)
+            text = table.cell(r, 1).text() if content is None else None
+            out.append((label.text(), label.property('semanticIndent') or 0, text,
+                        None if bar is None else bar.percent()))
     return out
 
 
@@ -111,16 +126,39 @@ def under(page, label):
 
 
 class Rows(unittest.TestCase):
+    def test_the_general_table_has_two_columns_and_the_memory_table_three(self):
+        page = build(self)
+        self.assertEqual(page.table.column_count(), 2)
+        self.assertEqual(page.memory_table.column_count(), 3)
+
+    def test_each_table_holds_its_own_rows(self):
+        page = build(self)
+        page.refresh_facts()
+        self.assertEqual([page.table.cell(r, 0).text() for r in range(page.table.row_count())],
+                         ['正在監聽', '辨識方式', '模型', '運算裝置', '最近一次轉寫'])
+        self.assertEqual([page.memory_table.cell(r, 0).text()
+                          for r in range(page.memory_table.row_count())],
+                         ['記憶體', 'GPU 記憶體（專用）', 'GPU 記憶體（共用）'])
+
+    def test_a_heading_titled_memory_sits_between_the_tables(self):
+        page = build(self)
+        self.assertEqual(page.memory_header.text(), '記憶體')
+        layout = page.layout()
+        order = [layout.itemAt(i).widget() for i in range(layout.count())]
+        self.assertLess(order.index(page.table), order.index(page.memory_header))
+        self.assertLess(order.index(page.memory_header), order.index(page.memory_table))
+
     def test_the_rows_in_order(self):
         page = build(self)
         page.refresh_facts()
         self.assertEqual(list(rows(page)),
-                         ['正在監聽', '辨識方式', '模型', '運算裝置', '記憶體',
-                          'GPU 記憶體（專用）', 'GPU 記憶體（共用）', '最近一次轉寫'])
+                         ['正在監聽', '辨識方式', '模型', '運算裝置', '最近一次轉寫',
+                          '記憶體', 'GPU 記憶體（專用）', 'GPU 記憶體（共用）'])
 
     def test_it_is_a_table_with_a_header_row(self):
         page = build(self)
-        self.assertEqual([page.table.header_cell(c).text() for c in range(3)],
+        self.assertEqual([page.table.header_cell(c).text() for c in range(2)], ['項目', '內容'])
+        self.assertEqual([page.memory_table.header_cell(c).text() for c in range(3)],
                          ['項目', '內容', '占比'])
 
     def test_the_facts_fill_the_cheap_rows(self):
@@ -194,12 +232,12 @@ class Numbers(unittest.TestCase):
 
     def test_the_table_is_not_rebuilt_while_the_rows_stay_the_same(self):
         self.page.show_snapshot(snapshot(resources.GpuUsage(resources.GPU_UNUSED, 0, 0)))
-        cell = self.page.table.cell(5, 0)
-        bar = self.page.table.cell_widget(5, 2)
+        cell = self.page.memory_table.cell(1, 0)
+        bar = self.page.memory_table.cell_widget(1, 2)
         self.page.show_snapshot(snapshot(resources.GpuUsage(resources.GPU_UNUSED, 0, 0),
                                          ram_usage=ram(1800 * MB)))
-        self.assertIs(self.page.table.cell(5, 0), cell)
-        self.assertIs(self.page.table.cell_widget(5, 2), bar)
+        self.assertIs(self.page.memory_table.cell(1, 0), cell)
+        self.assertIs(self.page.memory_table.cell_widget(1, 2), bar)
         self.assertEqual(under(self.page, '記憶體')[1], ('whisper-server', '1.46 GB', 83))
 
     def test_without_the_server_there_is_only_the_app_row(self):
@@ -290,6 +328,151 @@ class Numbers(unittest.TestCase):
         gpu = resources.GpuUsage(resources.GPU_UNUSED, 0, 0)
         self.page.show_snapshot(snapshot(gpu, ram_usage=None, reason='psutil_missing'))
         self.assertEqual(rows(self.page)['記憶體'], '無法取得：未安裝 psutil 套件')
+
+
+def x_of(page, widget):
+    return widget.mapTo(page, QPoint(0, 0)).x()
+
+
+class Alignment(unittest.TestCase):
+    """#53: the item column is as wide in both tables, so the value columns start at one x."""
+
+    def shown(self, snap=None):
+        page = build(self)
+        self.addCleanup(page.hide)
+        page.resize(900, 900)
+        page.refresh_facts()
+        page.show()
+        if snap is not None:
+            page.show_snapshot(snap)
+        APP.processEvents()
+        return page
+
+    def gpu_snapshot(self):
+        return snapshot(resources.GpuUsage(resources.GPU_OK, 1178 * MB, 30 * MB, source='pdh',
+                                           instances=3, dedicated_by_pid={1: 8 * MB, 2: 1170 * MB},
+                                           shared_by_pid={2: 30 * MB}))
+
+    def assert_aligned(self, page):
+        general, memory = page.table, page.memory_table
+        self.assertEqual(general.cell(0, 0).width(), memory.cell(0, 0).width())
+        self.assertEqual(general.header_cell(0).width(), memory.header_cell(0).width())
+        self.assertEqual(x_of(page, general.cell(0, 1)), x_of(page, memory.cell(0, 1)))
+        self.assertEqual(x_of(page, general.header_cell(1)), x_of(page, memory.header_cell(1)))
+        self.assertEqual(x_of(page, general.cell(0, 0)), x_of(page, memory.cell(0, 0)))
+        # control: the value column really lies right of the item column (a collapsed item
+        # column makes every x above equal, and the cells overlap)
+        for table in (general, memory):
+            item = table.cell(0, 0)
+            self.assertGreaterEqual(x_of(page, table.cell(0, 1)), x_of(page, item) + item.width())
+            self.assertGreater(item.width(), 0)
+
+    def test_the_item_columns_are_equally_wide_and_the_values_start_together(self):
+        page = self.shown(self.gpu_snapshot())
+        self.assert_aligned(page)
+
+    def test_the_item_column_fits_its_longest_label_in_either_table(self):
+        page = self.shown(self.gpu_snapshot())
+        longest = page.memory_table.cell(0, 0)
+        for r in range(page.memory_table.row_count()):
+            cell = page.memory_table.cell(r, 0)
+            if cell.text() == 'GPU 記憶體（專用）':
+                longest = cell
+        needed = longest.fontMetrics().horizontalAdvance(longest.text())
+        self.assertGreaterEqual(page.table.cell(0, 0).width(), needed)
+
+    def test_they_stay_aligned_when_the_memory_rows_come_and_go(self):
+        page = self.shown()
+        self.assert_aligned(page)
+        page.show_snapshot(self.gpu_snapshot())
+        APP.processEvents()
+        self.assert_aligned(page)
+        page.show_snapshot(snapshot(resources.GpuUsage(resources.GPU_UNUSED, 0, 0)))
+        APP.processEvents()
+        self.assert_aligned(page)
+
+    def test_a_label_wider_than_the_other_table_widens_both(self):
+        page = self.shown()
+        before = page.table.cell(0, 0).width()
+        page.table.cell(0, 0)     # general labels are the short ones: widen via a longer memory label
+        page.show_snapshot(snapshot(resources.GpuUsage(resources.GPU_UNUSED, 0, 0),
+                                    ram_usage=resources.RamUsage(
+                                        1, (resources.ProcessMemory(1, 'WhisperWriter.exe', 1),
+                                            resources.ProcessMemory(
+                                                2, 'a-really-quite-long-helper-process.exe', 0)),
+                                        app_pid=1)))
+        APP.processEvents()
+        self.assertGreater(page.table.cell(0, 0).width(), before)
+        self.assert_aligned(page)
+
+    def test_the_same_at_a_larger_font(self):
+        page = build(self)
+        self.addCleanup(page.hide)
+        font = page.font()
+        font.setPixelSize(int(max(1, page.fontInfo().pixelSize()) * 1.5))
+        page.setFont(font)
+        page.resize(1200, 900)
+        page.refresh_facts()
+        page.show()
+        page.show_snapshot(self.gpu_snapshot())
+        APP.processEvents()
+        self.assert_aligned(page)
+
+
+class ModelLoadBar(unittest.TestCase):
+    """#51 on #53: the read bar sits in the model row's value cell of the general table."""
+
+    LOADING = {'load_stage_text': '載入模型中：讀取模型 45%', 'load_percent': 45}
+
+    def test_the_bar_is_in_the_value_cell_of_the_model_row_while_loading(self):
+        page = build(self, self.LOADING)
+        page.refresh_facts()
+        value = page.table.cell_widget(2, 1)
+        self.assertEqual(page.table.cell(2, 0).text(), '模型')
+        bar = value.findChild(Progress)
+        self.assertIsNotNone(bar)
+        self.assertTrue(bar.tiny)
+        self.assertEqual(bar.percent(), 45)
+        self.assertEqual(bar.toolTip(), '45 %')
+        self.assertIn('載入模型中：讀取模型 45%', [l.text() for l in value.findChildren(QLabel)])
+        self.assertEqual(page.table.column_count(), 2)
+        self.assertEqual(page.memory_table.findChildren(Progress), [])
+
+    def test_the_bar_is_gone_when_loading_ends(self):
+        facts = dict(self.LOADING)
+        page = build(self)
+        page.set_facts_provider(lambda: dict(FACTS, **facts))
+        page.refresh_facts()
+        self.assertIsNotNone(bar_of(page.table, 2))
+        facts.clear()
+        page.refresh_facts()
+        self.assertIsNone(bar_of(page.table, 2))
+        self.assertIsNone(page.table.cell_widget(2, 1))
+        self.assertEqual(page.table.cell(2, 1).text(), FACTS['model'])
+
+    def test_the_bar_and_text_update_in_place(self):
+        facts = dict(self.LOADING)
+        page = build(self)
+        page.set_facts_provider(lambda: dict(FACTS, **facts))
+        page.refresh_facts()
+        value = page.table.cell_widget(2, 1)
+        bar = bar_of(page.table, 2)
+        facts.update(load_stage_text='載入模型中：讀取模型 80%', load_percent=80)
+        page.refresh_facts()
+        self.assertIs(page.table.cell_widget(2, 1), value)
+        self.assertIs(bar_of(page.table, 2), bar)
+        self.assertEqual(bar.percent(), 80)
+        self.assertEqual(bar.toolTip(), '80 %')
+        self.assertIn('載入模型中：讀取模型 80%', rows(page)['模型'])
+
+    def test_a_snapshot_arriving_does_not_rebuild_the_general_table(self):
+        page = build(self, self.LOADING)
+        page.refresh_facts()
+        cell = page.table.cell(2, 0)
+        value = page.table.cell_widget(2, 1)
+        page.show_snapshot(snapshot(resources.GpuUsage(resources.GPU_UNUSED, 0, 0)))
+        self.assertIs(page.table.cell(2, 0), cell)
+        self.assertIs(page.table.cell_widget(2, 1), value)
 
 
 # -- refreshing only while visible, off the GUI thread ------------------------------------------

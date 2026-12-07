@@ -3,16 +3,19 @@
 """
 The 「狀態」 page (rc.5 item 21): what is not a setting.
 
-A Fomantic table of the listening key (the keycaps that used to sit in the window header),
-the recognition mode, the model, the device it computes on, the live memory of THIS program
-(src/resources.py), the GPU memory (dedicated and shared in separate rows) and the last
-transcription's duration.
+Two Fomantic tables (0.2.1 #53). The general one has two columns (item, value): the listening
+key (the keycaps that used to sit in the window header), the recognition mode, the model, the
+device it computes on and the last transcription's duration. Under a 「Memory」 heading the
+memory table has three (item, value, share): the live memory of THIS program
+(src/resources.py) and the GPU memory (dedicated and shared in separate rows). The item column
+is as wide in both, so the value columns start at one x.
 
 Memory is a tree (0.2.1 #8): a total row, then one indented row per process (WhisperWriter and
 its whisper-server child), each with its share of the total as a `ui tiny progress` bar in the
 third column. The GPU rows are the same. The rows under a total come and go with the processes,
-so the table is rebuilt only when that structure changes; a refresh with the same structure
-only changes texts and bars.
+so a table is rebuilt only when its structure changes; a refresh with the same structure
+only changes texts and bars. While the first model load reads the file (#51) the model row's
+value cell holds the stage text and a tiny bar.
 
 The cheap facts come from `main.py` through `set_facts_provider(callable)` and are read on the
 GUI thread. The memory figures are measured by `ResourceSampler` on one worker thread
@@ -24,14 +27,14 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 import config_models
 import resources
 from i18n import QT_TRANSLATE_NOOP, translate
 from key_capture import chord_labels
 import transcription_timing
-from semantic_qt import Message, Progress, Table
+from semantic_qt import DividingHeader, Message, Progress, Table
 from semantic_qt.stylesheet import PRIMARY_VARIANT, ROLE
 from ui import theme
 from ui.activity_heatmap import ActivityHeatmap
@@ -53,6 +56,7 @@ ROW_LAST = QT_TRANSLATE_NOOP('status_page', 'Last transcription')
 HEADER_ITEM = QT_TRANSLATE_NOOP('status_page', 'Item')
 HEADER_CONTENT = QT_TRANSLATE_NOOP('status_page', 'Content')
 HEADER_SHARE = QT_TRANSLATE_NOOP('status_page', 'Share')
+HEADING_MEMORY = QT_TRANSLATE_NOOP('status_page', 'Memory')     # the section's heading (#53)
 APP_NAME = 'WhisperWriter'      # the program's own name is not translated
 GPU_NOT_USED = QT_TRANSLATE_NOOP('status_page', 'GPU not used')
 RELOADING = QT_TRANSLATE_NOOP('status_page', 'Reloading the engine…')
@@ -196,6 +200,26 @@ class KeyCaps(QWidget):
         self._layout.addStretch(1)
 
 
+class ModelCell(QWidget):
+    """The model row's value while the first load reads the model file (#51, moved here by #53):
+    the stage text and a tiny progress bar side by side, in one cell of the two-column table."""
+
+    def __init__(self, text, percent, parent=None):
+        super().__init__(parent)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(theme.px(theme.LABEL_ICON_GAP_EM, _base(self)))
+        self.label = _label(text)
+        self.bar = Progress(animated=False, tiny=True)
+        self.bar.set_percent(percent)
+        self.bar.setToolTip(f'{percent:.0f} %')
+        row.addWidget(self.label, 0, Qt.AlignVCenter)
+        row.addWidget(self.bar, 0, Qt.AlignVCenter)
+
+    def set_text(self, text):
+        self.label.setText(text)
+
+
 class ResourceSampler(QObject):
     """Runs `ResourceMeter.sample()` on ONE worker thread and emits the Snapshot as `sampled`
     on the GUI thread. The meter is built on that thread too (a PDH query is opened by the
@@ -269,8 +293,13 @@ class StatusPage(QWidget):
         self.no_model_message.hide()
         layout.addWidget(self.no_model_message)
 
-        self.table = Table([tr(HEADER_ITEM), tr(HEADER_CONTENT), tr(HEADER_SHARE)],
-                           stretch=(3, 5, 3))
+        # #53: the facts table has no use for a share column; the memory section (its own
+        # heading and table) does. The item column takes only the width its labels need, the
+        # same in both (`_align_item_columns`), so the value columns start at one x.
+        self.table = Table([tr(HEADER_ITEM), tr(HEADER_CONTENT)], stretch=(0, 1))
+        self.memory_header = DividingHeader(tr(HEADING_MEMORY))
+        self.memory_table = Table([tr(HEADER_ITEM), tr(HEADER_CONTENT), tr(HEADER_SHARE)],
+                                  stretch=(0, 5, 3))
         self.dot = StatusDot()
         self.keys = KeyCaps()
         self.listening = QWidget()
@@ -284,11 +313,14 @@ class StatusPage(QWidget):
         # show_snapshot as (key, label, text, share) in `_children[total key]`.
         self._texts = {}
         self._children = {'memory': [], 'gpu_dedicated': [], 'gpu_shared': []}
-        self._built = None          # [(key, label, indent, has_bar)] the table was built from
-        self._row_of = {}           # key -> table row
+        self._built = {}            # table -> [(key, label, indent, has_bar)] it was built from
+        self._where = {}            # key -> (table, row)
         self._bars = {}             # key -> its tiny Progress
+        self._model_cell = None     # the model row's value cell while it carries the bar
         self._sync()
         layout.addWidget(self.table)
+        layout.addWidget(self.memory_header)
+        layout.addWidget(self.memory_table)
         buttons = QHBoxLayout()
         self.download_button = QPushButton(tr(DOWNLOAD_MODEL))
         self.download_button.setObjectName('status_download_model_button')
@@ -327,64 +359,110 @@ class StatusPage(QWidget):
 
     # -- showing -----------------------------------------------------------------------------
     def _wanted(self):
-        """[(key, label, indent, has_bar)]: the rows the table should have now."""
-        labels = (('listening', ROW_LISTENING), ('mode', ROW_MODE), ('model', ROW_MODEL),
-                  ('device', ROW_DEVICE), ('memory', ROW_MEMORY),
-                  ('gpu_dedicated', ROW_GPU_DEDICATED), ('gpu_shared', ROW_GPU_SHARED),
-                  ('last', ROW_LAST))
-        rows = []
-        for key, label in labels:
-            rows.append((key, tr(label), 0, key == 'model' and self._model_percent is not None))
-            rows += [(child, name, 1, share is not None)
-                     for child, name, _text, share in self._children.get(key, ())]
-        return rows
+        """{table: [(key, label, indent, has_bar)]}: the rows each table should have now."""
+        general = [(key, tr(label), 0, key == 'model' and self._model_percent is not None)
+                   for key, label in (('listening', ROW_LISTENING), ('mode', ROW_MODE),
+                                      ('model', ROW_MODEL), ('device', ROW_DEVICE),
+                                      ('last', ROW_LAST))]
+        memory = []
+        for key, label in (('memory', ROW_MEMORY), ('gpu_dedicated', ROW_GPU_DEDICATED),
+                           ('gpu_shared', ROW_GPU_SHARED)):
+            memory.append((key, tr(label), 0, False))
+            memory += [(child, name, 1, share is not None)
+                       for child, name, _text, share in self._children.get(key, ())]
+        return {self.table: general, self.memory_table: memory}
 
     def _sync(self):
-        """Make the table agree with `_texts` / `_children`: rebuilt when the rows (or which of
-        them carry a bar) changed, otherwise only the texts and bars are updated in place."""
+        """Make the tables agree with `_texts` / `_children`: a table is rebuilt when its rows
+        (or which of them carry a bar) changed, otherwise only texts and bars are updated in
+        place."""
         for key, children in self._children.items():
             for child, _name, text, _share in children:
                 self._texts[child] = text
-        wanted = self._wanted()
-        if wanted != self._built:
-            self._rebuild(wanted)
-            return
-        for key, _label, _indent, _bar in wanted:
-            if key != 'listening':
-                self.table.set_text(self._row_of[key], 1, self._texts.get(key, DASH))
+        rebuilt = False
+        for table, wanted in self._wanted().items():
+            if wanted != self._built.get(table):
+                self._rebuild(table, wanted)
+                rebuilt = True
+                continue
+            for key, _label, _indent, _bar in wanted:
+                if key != 'listening':
+                    self._put(key, self._texts.get(key, DASH))
         for children in self._children.values():
             for child, _name, _text, share in children:
-                if share is not None:
+                if share is not None and child in self._bars:
                     self._bars[child].set_percent(share)
                     self._bars[child].setToolTip(f'{share:.0f} %')
         if self._model_percent is not None and 'model' in self._bars:
             self._bars['model'].set_percent(self._model_percent)
             self._bars['model'].setToolTip(f'{self._model_percent:.0f} %')
+        if rebuilt:
+            self._align_item_columns()
 
-    def _rebuild(self, wanted):
+    def _rebuild(self, table, wanted):
         shares = {child: share for children in self._children.values()
                   for child, _n, _t, share in children}
         shares['model'] = self._model_percent
         # the table deletes the widgets of the rows it drops, the keycaps must survive that
-        self.listening.setParent(None)
-        self._bars, rows = {}, []
+        if table is self.table:
+            self.listening.setParent(None)
+            self._model_cell = None
+        for key, *_rest in self._built.get(table, ()):
+            self._bars.pop(key, None)
+            self._where.pop(key, None)
+        rows = []
         for key, label, _indent, has_bar in wanted:
-            bar = ''
-            if has_bar:
-                bar = Progress(animated=False, tiny=True)
-                bar.set_percent(shares[key])
-                bar.setToolTip(f'{shares[key]:.0f} %')
-                self._bars[key] = bar
-            rows.append((label, self.listening if key == 'listening' else self._texts.get(key, DASH),
-                         bar))
-        self.table.set_rows(rows, indents=[indent for _k, _l, indent, _b in wanted])
-        self._built = wanted
-        self._row_of = {key: r for r, (key, _l, _i, _b) in enumerate(wanted)}
+            if key == 'listening':
+                value, bar = self.listening, ''
+            elif key == 'model' and has_bar:
+                # #53: the read bar lives in the model row's value cell, not in a third column
+                self._model_cell = ModelCell(self._texts.get(key, DASH), shares[key])
+                self._bars[key] = self._model_cell.bar
+                value, bar = self._model_cell, ''
+            else:
+                value, bar = self._texts.get(key, DASH), ''
+                if has_bar:
+                    bar = Progress(animated=False, tiny=True)
+                    bar.set_percent(shares[key])
+                    bar.setToolTip(f'{shares[key]:.0f} %')
+                    self._bars[key] = bar
+            rows.append((label, value, bar) if table.column_count() > 2 else (label, value))
+        table.set_rows(rows, indents=[indent for _k, _l, indent, _b in wanted])
+        self._built[table] = wanted
+        for r, (key, *_rest) in enumerate(wanted):
+            self._where[key] = (table, r)
+
+    def _put(self, key, text):
+        """Show `text` in the value cell of the row `key`, in place."""
+        if key == 'model' and self._model_cell is not None:
+            self._model_cell.set_text(text)
+        elif key in self._where:
+            table, row = self._where[key]
+            table.set_text(row, 1, text)
 
     def _set(self, key, text):
         self._texts[key] = text
-        if key in self._row_of:
-            self.table.set_text(self._row_of[key], 1, text)
+        self._put(key, text)
+
+    def _item_cells(self, table):
+        return [table.header_cell(0)] + [table.cell(r, 0) for r in range(table.row_count())]
+
+    def _align_item_columns(self):
+        """#53: the item column is as wide as the widest label of EITHER table needs, so the
+        value columns of both start at the same x. Measured from the labels unwrapped (they wrap
+        inside their cell), so it follows the font, the scale and the language."""
+        width = 0
+        for table in (self.table, self.memory_table):
+            for cell in self._item_cells(table):
+                wrapped = cell.wordWrap()
+                cell.setWordWrap(False)
+                width = max(width, cell.sizeHint().width())
+                cell.setWordWrap(wrapped)
+        # The grid's own column minimum: a cell's minimumWidth is not honoured by a column
+        # whose cells have the Ignored size policy (measured: the column stayed 0 wide).
+        # Table has no API for it, so reach its one QGridLayout.
+        for table in (self.table, self.memory_table):
+            table.findChild(QGridLayout).setColumnMinimumWidth(0, width)
 
     def refresh_facts(self):
         """The cheap rows, from main.py (GUI thread)."""
@@ -467,6 +545,7 @@ class StatusPage(QWidget):
 
     def showEvent(self, event):
         super().showEvent(event)
+        self._align_item_columns()
         self.refresh_facts()
         if self._sampler is not None:
             self._sampler.request()
