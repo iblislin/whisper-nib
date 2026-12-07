@@ -55,6 +55,7 @@ import debug_trace  # noqa: E402
 import gui_thread  # noqa: E402
 import tls  # noqa: E402
 import i18n  # noqa: E402
+import load_progress  # noqa: E402
 import load_times  # noqa: E402
 import models  # noqa: E402
 import single_instance  # noqa: E402
@@ -194,6 +195,33 @@ def _tray_status_if_any(host, status):
     a method, so the stub hosts that borrow _engine_rebuilt need nothing new."""
     if getattr(host, 'tray', None) is not None:
         host.update_tray_status(status)
+
+
+def _load_progress_for(host):
+    """The reporter of the first engine's load (#51). Its changes are queued onto the GUI thread
+    through host._on_gui (the guiJob signal): the loader thread and whisper-server's log reader
+    never touch Qt themselves. Module functions, like _tray_status_if_any, so the stub hosts that
+    borrow _load_first_engine need nothing new."""
+    def deliver(stage, percent):
+        host._on_gui(lambda: _show_load_stage(host, stage, percent))
+    return load_progress.LoadProgress(
+        deliver, cancelled=lambda: bool(getattr(host, '_shutting_down', False)))
+
+
+def _show_load_stage(host, stage, percent):
+    """GUI thread: show the load stage on the tray tooltip and the status page's model row. A
+    stage that arrives after the engine was adopted is stale and dropped."""
+    if not getattr(host, '_engine_loading', False):
+        return
+    text = load_progress.stage_text(stage, percent)
+    host._load_stage_text = text
+    host._load_percent = percent if stage == load_progress.STAGE_READ else None
+    tray = getattr(host, 'tray', None)
+    if tray is not None:
+        tray.set_loading_stage(text)
+    window = getattr(host, 'settings_window', None)
+    if window is not None:
+        window.refresh_status()
 
 
 def _close_engine(model):
@@ -462,14 +490,18 @@ class WhisperWriterApp(QObject):
         self._first_load_key = load_times.model_key(_model_options())
         self._first_load_started = _clock_of(self)()
         store = getattr(self, 'load_times', None)
-        self._show_reloading(True, store.get(self._first_load_key) if store is not None else None)
+        self._show_reloading(True, store.get(self._first_load_key) if store is not None else None,
+                             first=True)
         self._run_off_gui(self._load_first_engine, self._engine_loaded)
 
     def _load_first_engine(self):
         """Worker thread: build the engine, then hand it over under the lock. When Exit or
         Restart came first, close it here: QApplication.quit() has ended the event loop, so
         _engine_loaded() would never run and the engine's whisper-server would be orphaned."""
-        model = self._build_engine(None)
+        # The reporter is this thread's: the model pre-read and the engine's own start-up lines
+        # report through it (#51); a rebuild sets none and shows no stages.
+        with load_progress.reporting(_load_progress_for(self)):
+            model = self._build_engine(None)
         lock = getattr(self, '_engine_lock', None) or threading.Lock()
         with lock:
             if not getattr(self, '_shutting_down', False):
@@ -627,11 +659,15 @@ class WhisperWriterApp(QObject):
             self.notify(TRAY_HINT_TITLE, tr(ENGINE_RELOADED))
         self.reload_backend_if_pending()
 
-    def _show_reloading(self, reloading, last_seconds=None):
+    def _show_reloading(self, reloading, last_seconds=None, first=False):
+        """`first`: the run's first load, worded 'Loading the model', not 'Reloading' (#51)."""
         gui_thread.assert_gui_thread('WhisperWriterApp._show_reloading')
         window = getattr(self, 'settings_window', None)
         if window is not None:
-            window.set_reloading(reloading, last_seconds)
+            if first:
+                window.set_reloading(reloading, last_seconds, first=True)
+            else:
+                window.set_reloading(reloading, last_seconds)
 
     def _run_off_gui(self, work, done):
         """Run `work()` on a worker thread; `done(result, error)` then runs on the GUI thread."""
@@ -690,7 +726,12 @@ class WhisperWriterApp(QObject):
                 model = None if missing else local.get('model')
             device = getattr(engine, 'device_name', None) or (
                 None if backend == 'whispercpp' else local.get('device'))
+        # While the first engine loads: the stage and, in the read stage, its percent (#51).
+        loading = bool(getattr(self, '_engine_loading', False))
         return {
+            'first_load': loading,
+            'load_stage_text': getattr(self, '_load_stage_text', None) if loading else None,
+            'load_percent': getattr(self, '_load_percent', None) if loading else None,
             'activation_key': ConfigManager.get_config_value('recording_options', 'activation_key'),
             'mode': app_info.mode_text({'model_options': options}),
             'model': model,

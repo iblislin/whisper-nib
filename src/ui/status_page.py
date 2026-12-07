@@ -56,6 +56,8 @@ HEADER_SHARE = QT_TRANSLATE_NOOP('status_page', 'Share')
 APP_NAME = 'WhisperWriter'      # the program's own name is not translated
 GPU_NOT_USED = QT_TRANSLATE_NOOP('status_page', 'GPU not used')
 RELOADING = QT_TRANSLATE_NOOP('status_page', 'Reloading the engine…')
+# #51: the run's first load is not a reload
+LOADING = QT_TRANSLATE_NOOP('status_page', 'Loading the model…')
 # rc.5 item 22: the app-only install has no model until one is downloaded
 NO_MODEL = QT_TRANSLATE_NOOP('status_page', 'No model downloaded yet')
 DOWNLOAD_MODEL = QT_TRANSLATE_NOOP('status_page', 'Download model')
@@ -256,6 +258,7 @@ class StatusPage(QWidget):
         self._facts = lambda: {}
         self._sampler = None
         self._model_missing = None      # what the download button is currently styled for
+        self._model_percent = None      # the model row's bar: the read stage of a first load (#51)
         layout = QVBoxLayout(self)
         layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
         self.reloading_message = Message(None, tr(RELOADING), variant='info')
@@ -318,7 +321,8 @@ class StatusPage(QWidget):
     def set_listening_keys(self, activation_key):
         self.keys.set_chords(activation_key)
 
-    def set_reloading(self, reloading):
+    def set_reloading(self, reloading, first=False):
+        self.reloading_message.setText(tr(LOADING if first else RELOADING))
         self.reloading_message.setVisible(bool(reloading))
 
     # -- showing -----------------------------------------------------------------------------
@@ -330,7 +334,7 @@ class StatusPage(QWidget):
                   ('last', ROW_LAST))
         rows = []
         for key, label in labels:
-            rows.append((key, tr(label), 0, False))
+            rows.append((key, tr(label), 0, key == 'model' and self._model_percent is not None))
             rows += [(child, name, 1, share is not None)
                      for child, name, _text, share in self._children.get(key, ())]
         return rows
@@ -353,10 +357,14 @@ class StatusPage(QWidget):
                 if share is not None:
                     self._bars[child].set_percent(share)
                     self._bars[child].setToolTip(f'{share:.0f} %')
+        if self._model_percent is not None and 'model' in self._bars:
+            self._bars['model'].set_percent(self._model_percent)
+            self._bars['model'].setToolTip(f'{self._model_percent:.0f} %')
 
     def _rebuild(self, wanted):
         shares = {child: share for children in self._children.values()
                   for child, _n, _t, share in children}
+        shares['model'] = self._model_percent
         # the table deletes the widgets of the rows it drops, the keycaps must survive that
         self.listening.setParent(None)
         self._bars, rows = {}, []
@@ -384,7 +392,14 @@ class StatusPage(QWidget):
         self.set_listening_keys(facts.get('activation_key'))
         self._set('mode', facts.get('mode') or DASH)
         missing = bool(facts.get('model_missing'))
-        self._set('model', tr(NO_MODEL) if missing else facts.get('model') or DASH)
+        # While the first engine loads, the row says which stage it is in (#51); the read stage
+        # also carries the bar. No bar and no figure otherwise: nothing here is an estimate.
+        stage = None if missing else facts.get('load_stage_text')
+        percent = facts.get('load_percent') if stage else None
+        self._set('model', stage or (tr(NO_MODEL) if missing else facts.get('model') or DASH))
+        if percent != self._model_percent:
+            self._model_percent = percent
+            self._sync()
         self.no_model_message.setVisible(missing)
         # the main action while there is no model; a plain button once there is one (another
         # model can still be fetched)
@@ -394,7 +409,7 @@ class StatusPage(QWidget):
         self._set('device', facts.get('device') or DASH)
         self._set('last', last_transcription_text(facts.get('last_transcription_s'),
                                                   facts.get('last_audio_s')))
-        self.set_reloading(facts.get('reloading'))
+        self.set_reloading(facts.get('reloading'), first=bool(facts.get('first_load')))
 
     def show_snapshot(self, snapshot):
         """The measured rows: a total, and under it one row per process with its share."""

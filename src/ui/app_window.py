@@ -46,6 +46,8 @@ SETTINGS_HEADER = QT_TRANSLATE_NOOP('app_window', 'Settings')
 CORRECTION_TAB = QT_TRANSLATE_NOOP('app_window', 'Correction')
 # rc.5 item 23: the overlay over the content area while the engine reloads
 RELOADING_TEXT = QT_TRANSLATE_NOOP('app_window', 'Reloading the engine…')
+# #51: the same overlay during the run's first load, which is not a reload
+LOADING_TEXT = QT_TRANSLATE_NOOP('app_window', 'Loading the model…')
 RELOAD_ELAPSED = QT_TRANSLATE_NOOP('app_window', '{seconds} s elapsed')
 RELOAD_LAST = QT_TRANSLATE_NOOP('app_window', 'Last time about {seconds} s')
 NO_UPDATER = QT_TRANSLATE_NOOP(
@@ -430,6 +432,7 @@ class ReloadOverlay(QObject):
         self.loader = None
         self.started = None
         self.last_seconds = None
+        self.first = False      # the run's first load: 'Loading', not 'Reloading'
         self.timer = QTimer(self)
         self.timer.setInterval(self.TICK_MS)
         self.timer.timeout.connect(self.tick)
@@ -441,7 +444,7 @@ class ReloadOverlay(QObject):
         return 0 if self.started is None else max(0, int(self.clock() - self.started))
 
     def text(self):
-        lines = [tr(RELOADING_TEXT), tr(RELOAD_ELAPSED).format(seconds=self.elapsed())]
+        lines = [tr(LOADING_TEXT if self.first else RELOADING_TEXT), tr(RELOAD_ELAPSED).format(seconds=self.elapsed())]
         if self.last_seconds is not None:
             lines.append(tr(RELOAD_LAST).format(seconds=max(1, round(self.last_seconds))))
         return '\n'.join(lines)
@@ -450,8 +453,9 @@ class ReloadOverlay(QObject):
         if self.loader is not None:
             self.loader.set_text(self.text())
 
-    def start(self, last_seconds=None):
+    def start(self, last_seconds=None, first=False):
         self.last_seconds = last_seconds
+        self.first = bool(first)
         if self.is_active():
             self.tick()
             return
@@ -545,13 +549,20 @@ class AppWindow(SettingsWindow):
         """The ResourceSampler (ui.status_page) that measures memory off the GUI thread."""
         self.status_page.set_sampler(sampler)
 
-    def set_reloading(self, reloading, last_seconds=None):
+    def refresh_status(self):
+        """Re-read the 「狀態」 page's facts now (a load stage changed, #51); a page nobody sees
+        refreshes when it is shown."""
+        if self.status_page.isVisible():
+            self.status_page.refresh_facts()
+
+    def set_reloading(self, reloading, last_seconds=None, first=False):
         """While the engine is rebuilt: 「正在重新載入引擎…」 on the 「狀態」 page, and the overlay over
         the content area (rc.5 item 23) -- with 「上次約 N 秒」 when `last_seconds`, how long this
-        model took to load last time, is known."""
-        self.status_page.set_reloading(reloading)
+        model took to load last time, is known. `first`: it is the run's first load, so both say
+        「正在載入模型…」 instead (#51)."""
+        self.status_page.set_reloading(reloading, first=first)
         if reloading:
-            self.reload_overlay.start(last_seconds)
+            self.reload_overlay.start(last_seconds, first=first)
         else:
             self.reload_overlay.stop()
 

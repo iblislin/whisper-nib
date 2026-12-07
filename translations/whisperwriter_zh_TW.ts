@@ -261,6 +261,10 @@ The third-party components shipped with the program and the full texts of their 
         <translation>正在重新載入引擎…</translation>
     </message>
     <message>
+        <source>Loading the model…</source>
+        <translation>正在載入模型…</translation>
+    </message>
+    <message>
         <source>{seconds} s elapsed</source>
         <translation>已經過 {seconds} 秒</translation>
     </message>
@@ -1604,6 +1608,22 @@ The third-party components shipped with the program and the full texts of their 
         <source>The running WhisperWriter cannot be asked to show its window, because there is no local socket for this user. Open it from its tray icon.</source>
         <translation>這個使用者沒有可用的本機通訊端，所以無法請已在執行的 WhisperWriter 顯示視窗。請從它的系統匣圖示開啟。</translation>
     </message>
+    <message>
+        <source>Loading the model: reading the file {percent}%</source>
+        <translation>載入模型中：讀取模型 {percent}%</translation>
+    </message>
+    <message>
+        <source>Loading the model: starting the engine</source>
+        <translation>載入模型中：啟動引擎</translation>
+    </message>
+    <message>
+        <source>Loading the model: initializing the GPU</source>
+        <translation>載入模型中：初始化 GPU</translation>
+    </message>
+    <message>
+        <source>Loading the model: getting ready (the first time takes longer)</source>
+        <translation>載入模型中：準備中（第一次會比較久）</translation>
+    </message>
 </context>
 <context>
     <name>models</name>
@@ -2079,6 +2099,10 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Reloading the engine…</source>
         <translation>正在重新載入引擎…</translation>
+    </message>
+    <message>
+        <source>Loading the model…</source>
+        <translation>正在載入模型…</translation>
     </message>
     <message>
         <source>No model downloaded yet</source>

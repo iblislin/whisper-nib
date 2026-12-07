@@ -48,6 +48,11 @@ def tray_tooltip(state):
     return f'WhisperWriter — {tr(TRAY_STATES.get(state, state))}'
 
 
+def loading_tooltip(stage_text):
+    """'WhisperWriter — <stage text>' for a stage the text of which is already translated."""
+    return f'WhisperWriter — {stage_text}'
+
+
 def _asset(name):
     return os.path.join(app_paths.bundle_dir(), 'assets', name)
 
@@ -112,6 +117,11 @@ class Tray(QObject):
         gui_thread.assert_gui_thread('Tray.set_status')
         self.icon.setIcon(self.icons.get(status, self.icons['idle']))
         self.icon.setToolTip(tray_tooltip(status if status in TOOLTIP_STATUSES else 'idle'))
+
+    def set_loading_stage(self, text):
+        """While the first engine loads: the stage it is in (load_progress.stage_text) in the
+        tooltip, 'WhisperWriter — <text>' (#51). The picture stays the idle logo."""
+        self.icon.setToolTip(loading_tooltip(text))
 
     def set_tooltip(self, text):
         gui_thread.assert_gui_thread('Tray.set_tooltip')

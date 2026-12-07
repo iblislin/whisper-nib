@@ -470,6 +470,10 @@ def _start_whispercpp_server():
     import whispercpp_backend
     _say('Starting whisper.cpp server...')
     opts = whispercpp_options()
+    # The first load only (a reporter is set): read the model into the OS cache before the
+    # server opens it, showing the percentage (#51). It never stops the engine being built.
+    import load_progress
+    load_progress.preread(opts.get('model_path'))
     return whispercpp_backend.WhisperCppBackend(opts, log=ConfigManager.console_print)
 
 
@@ -484,6 +488,10 @@ def _load_faster_whisper_model():
     else:
         device = local.get('device')
     model_path = local.get('model_path')
+    # The first load only (a reporter is set): read the model into the OS cache first (#51).
+    import load_progress
+    load_progress.preread(model_path)
+    load_progress.report(load_progress.STAGE_START)
     try:
         if model_path:
             _say(f'Loading model from: {model_path}')

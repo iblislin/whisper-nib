@@ -933,7 +933,8 @@ class EngineLoadSpec(Base):
         host.load_engine()
         key = main.load_times.model_key(self.cm.config['model_options'])
         store.get.assert_called_once_with(key)
-        window.set_reloading.assert_called_once_with(True, 7.5)
+        # first=True: "Loading the model", not "Reloading the engine" (#51)
+        window.set_reloading.assert_called_once_with(True, 7.5, first=True)
         self.assertIs(host.status_facts()['reloading'], True)
         self.now = 53.25
         host._engine_loaded('ENGINE', None)
@@ -1399,8 +1400,11 @@ class StatusFactsSpec(Base):
     def test_the_always_present_keys(self):
         host = self.host(local_model=None)
         facts = host.status_facts()
+        # load_stage_text / load_percent: where the first load is (#51); None unless loading.
         self.assertEqual(set(facts), {'activation_key', 'mode', 'model', 'model_missing', 'device',
-                                      'last_transcription_s', 'last_audio_s', 'reloading'})
+                                      'last_transcription_s', 'last_audio_s', 'reloading',
+                                      'load_stage_text', 'load_percent', 'first_load'})
+        self.assertEqual((facts['load_stage_text'], facts['load_percent']), (None, None))
 
     def test_activation_key_and_mode(self):
         self.set('recording_options.activation_key', 'f13')
