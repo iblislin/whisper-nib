@@ -2,6 +2,145 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="zh_TW">
 <context>
+    <name>activity_heatmap</name>
+    <message>
+        <source>Dictation activity</source>
+        <translation>口述活動</translation>
+    </message>
+    <message>
+        <source>Less</source>
+        <translation>少</translation>
+    </message>
+    <message>
+        <source>More</source>
+        <translation>多</translation>
+    </message>
+    <message>
+        <source>Words</source>
+        <translation>字數</translation>
+    </message>
+    <message>
+        <source>Dictations</source>
+        <translation>段數</translation>
+    </message>
+    <message>
+        <source>token</source>
+        <translation>token</translation>
+    </message>
+    <message>
+        <source>Dictated on {days} day(s) in the past year, {total} words in all</source>
+        <translation>過去一年口述 {days} 天、共 {total} 字</translation>
+    </message>
+    <message>
+        <source>Dictated on {days} day(s) in the past year, {total} dictations in all</source>
+        <translation>過去一年口述 {days} 天、共 {total} 段</translation>
+    </message>
+    <message>
+        <source>Dictated on {days} day(s) in the past year, {total} tokens in all</source>
+        <translation>過去一年口述 {days} 天、共 {total} token</translation>
+    </message>
+    <message>
+        <source>{date} ({weekday})
+{words} words · {utterances} dictations · {tokens} tokens</source>
+        <translation>{date}（{weekday}）
+{words} 字・{utterances} 段・{tokens} token</translation>
+    </message>
+    <message>
+        <source>{date} ({weekday})
+no dictation</source>
+        <translation>{date}（{weekday}）
+沒有口述</translation>
+    </message>
+    <message>
+        <source>Jan</source>
+        <translation>1月</translation>
+    </message>
+    <message>
+        <source>Feb</source>
+        <translation>2月</translation>
+    </message>
+    <message>
+        <source>Mar</source>
+        <translation>3月</translation>
+    </message>
+    <message>
+        <source>Apr</source>
+        <translation>4月</translation>
+    </message>
+    <message>
+        <source>May</source>
+        <translation>5月</translation>
+    </message>
+    <message>
+        <source>Jun</source>
+        <translation>6月</translation>
+    </message>
+    <message>
+        <source>Jul</source>
+        <translation>7月</translation>
+    </message>
+    <message>
+        <source>Aug</source>
+        <translation>8月</translation>
+    </message>
+    <message>
+        <source>Sep</source>
+        <translation>9月</translation>
+    </message>
+    <message>
+        <source>Oct</source>
+        <translation>10月</translation>
+    </message>
+    <message>
+        <source>Nov</source>
+        <translation>11月</translation>
+    </message>
+    <message>
+        <source>Dec</source>
+        <translation>12月</translation>
+    </message>
+    <message>
+        <source>Monday</source>
+        <translation>週一</translation>
+    </message>
+    <message>
+        <source>Tuesday</source>
+        <translation>週二</translation>
+    </message>
+    <message>
+        <source>Wednesday</source>
+        <translation>週三</translation>
+    </message>
+    <message>
+        <source>Thursday</source>
+        <translation>週四</translation>
+    </message>
+    <message>
+        <source>Friday</source>
+        <translation>週五</translation>
+    </message>
+    <message>
+        <source>Saturday</source>
+        <translation>週六</translation>
+    </message>
+    <message>
+        <source>Sunday</source>
+        <translation>週日</translation>
+    </message>
+    <message>
+        <source>Mon</source>
+        <translation>一</translation>
+    </message>
+    <message>
+        <source>Wed</source>
+        <translation>三</translation>
+    </message>
+    <message>
+        <source>Fri</source>
+        <translation>五</translation>
+    </message>
+</context>
+<context>
     <name>app_info</name>
     <message>
         <source>Unknown</source>

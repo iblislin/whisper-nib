@@ -52,6 +52,20 @@ SESSION_HEADER_FONT_EM = 0.85714286
 SESSION_HEADER_TEXT = HINT_TEXT
 SESSION_HEADER_GAP_EM = 0.5      # between the line's edge and the header text (ours)
 
+# #16, the activity heatmap on the 「狀態」 page (docs/ui-theme.md). Fomantic has no calendar
+# heatmap, so these are WhisperWriter's own, derived from Fomantic tokens where possible:
+# levels 1-4 are PRIMARY mixed with white (HEATMAP_LEVEL_SHARES of PRIMARY), "nothing" is a
+# neutral grey close to rgba(0,0,0,.075) on white (the approved mock's #EBEDF0).
+HEATMAP_EMPTY = '#EBEDF0'
+HEATMAP_LEVEL_SHARES = (0.25, 0.5, 0.75, 1.0)
+HEATMAP_STEP_MIN_EM = 0.5        # a week column (cell + gap) is as wide as the page allows,
+HEATMAP_STEP_MAX_EM = 0.9        # between these (about 15 px at 13 pt: the mock's 12 + 3)
+HEATMAP_CELL_SHARE = 0.8         # of a step is the cell; the rest is the gap (the mock's 12 : 3)
+HEATMAP_RADIUS_EM = 0.12         # a cell's corner (the mock's 2 px at 15 px)
+HEATMAP_RING_SHARE = 0.1         # the hovered cell's PRIMARY ring, of a step
+HEATMAP_LABEL_FONT_EM = SESSION_HEADER_FONT_EM       # the month and weekday names, `.ui.sub.header`
+HEATMAP_LABEL_GAP_EM = 0.5       # between the names and the grid
+
 CHECKMARK_IMAGE = 'theme-checkmark.png'     # drawn by tools/make_theme_icons.py
 CARET_IMAGE = 'theme-caret-down.png'
 CARET_UP_IMAGE = 'theme-caret-up.png'

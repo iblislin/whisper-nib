@@ -537,6 +537,10 @@ class AppWindow(SettingsWindow):
         'reloading'}: the cheap facts of the 「狀態」 page, read on the GUI thread."""
         self.status_page.set_facts_provider(provider)
 
+    def set_activity_source(self, source):
+        """The per-day dictation counters for the 「狀態」 page's heatmap (#16)."""
+        self.status_page.set_activity_source(source)
+
     def set_resource_sampler(self, sampler):
         """The ResourceSampler (ui.status_page) that measures memory off the GUI thread."""
         self.status_page.set_sampler(sampler)

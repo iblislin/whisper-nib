@@ -276,6 +276,8 @@ class WhisperWriterApp(QObject):
         window.set_log_folder_opener(self.open_log_folder)
         window.set_status_provider(self.status_facts)
         window.set_resource_sampler(self.resource_sampler)
+        if getattr(self, 'daily_stats', None) is not None:
+            window.set_activity_source(self.daily_stats.snapshot)
         window.downloadModelRequested.connect(self.model_controller.open_dialog)
         controller = getattr(self, 'update_controller', None)
         if controller is not None:
