@@ -97,6 +97,11 @@ def ui(**meta):
                      configuration (rc.7 item 1): `portable` (an ordinary preference), `machine`
                      (a folder, model path, device or input backend tied to this computer) or
                      `secret` (the API key: never exported, never logged)
+      model_scoped   True: the best value depends on the model (0.2.1 #13, docs/model-settings-
+                     design.md section 4): the setting may have a per-model value in the file's
+                     `model_overrides`, and a model may recommend a value for it. Only a
+                     portable setting whose apply level is live or reload_backend may be
+                     model-scoped (tests/test_model_scoped.py)
       apply          REQUIRED (tests/test_apply_metadata.py): when a changed value takes effect,
                      one of APPLY_LEVELS --
                        live            read every time it is used: saving needs nothing more;
@@ -660,6 +665,17 @@ def field_meta(keys):
     return model.model_fields[name].json_schema_extra or {}
 
 
+def model_scoped_paths():
+    """The key path of every setting marked `ui(model_scoped=True)`, in schema order (#13)."""
+    return [keys for keys in setting_paths() if field_meta_of(Config, keys).get('model_scoped')]
+
+
+def is_model_scoped(path):
+    """Whether the setting at `path` (dotted, or a tuple of keys) is model-scoped."""
+    keys = tuple(path.split('.')) if isinstance(path, str) else tuple(path)
+    return bool(field_meta(keys).get('model_scoped'))
+
+
 def apply_level(keys):
     """When a change of the setting at `keys` takes effect (one of APPLY_LEVELS); None for a
     key the models do not know (kept as it is, it needs nothing)."""
@@ -811,22 +827,24 @@ class Common(Section):
             'conversion on the Post processing tab then produce Traditional characters.'))
     temperature: float = Field(
         0.0, ge=0.0, le=1.0, title='Temperature',
-        json_schema_extra=ui(apply='live', portability=PORTABLE, step=0.1, decimals=1),
+        json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True, step=0.1,
+                             decimals=1),
         description=(
             'Sampling temperature of the decoder. 0 always picks the most likely text; higher '
             'values allow less likely wording. The local model starts here and only raises it '
             'for a segment it could not decode cleanly.'))
     initial_prompt: Optional[str] = Field(
         None, title='Initial prompt',
-        json_schema_extra=ui(apply='live', portability=PORTABLE, rows=4, token_budget='end'),
+        json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True, rows=4,
+                             token_budget='end'),
         description=(
             'Text placed in front of every recording as if it had just been said, to steer '
             'spelling, punctuation and style. OpenAI explains how the model uses it: '
             'https://platform.openai.com/docs/guides/speech-to-text/prompting'))
     hotwords: StringList = Field(
         [], title='Hotwords',
-        json_schema_extra=ui(apply='live', portability=PORTABLE, list='ordered', token_budget='start',
-                             openai_unsupported=True),
+        json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True, list='ordered',
+                             token_budget='start', openai_unsupported=True),
         description=(
             'Words the model tends to mis-hear, given to it again for every 30-second window. '
             'Unlike the initial prompt, this list is never pushed out by text already '
@@ -885,7 +903,8 @@ class Local(Section):
             'CTranslate2 choose for the device.'))
     condition_on_previous_text: bool = Field(
         True, title='Condition on previous text',
-        json_schema_extra=ui(apply='live', portability=PORTABLE, applies_when=[CTRANSLATE2_BACKEND]),
+        json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True,
+                             applies_when=[CTRANSLATE2_BACKEND]),
         description=(
             'Within one recording, give the text of each 30-second window to the next one as '
             'context. Helps long dictations stay consistent; off stops a mistake from '
@@ -899,7 +918,8 @@ class Local(Section):
             'text. With whispercpp it also needs VAD model path.'))
     without_timestamps: bool = Field(
         False, title='Without timestamps',
-        json_schema_extra=ui(apply='live', portability=PORTABLE, applies_when=[CTRANSLATE2_BACKEND]),
+        json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True,
+                             applies_when=[CTRANSLATE2_BACKEND]),
         description=(
             'Decode with no timestamp tokens. Turn on for a fine-tuned model that was trained '
             "only without them; otherwise it may split one character's bytes between segments "
@@ -975,7 +995,7 @@ class WhisperCpp(Section):
             'they run the whole model.'))
     suppress_nst: bool = Field(
         True, title='Suppress NST',
-        json_schema_extra=ui(apply='live', portability=PORTABLE),
+        json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True),
         description=(
             'Stop the model from writing non-speech tokens (NST) such as sound descriptions '
             '(whisper-cli -sns). Measured on the q8_0 model with VAD: 0.32 percentage points '
