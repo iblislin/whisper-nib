@@ -146,6 +146,11 @@ the user.
   clip if what they prove allows it. Not parallel jobs: Windows minutes bill double on this
   private repo, the upgrade-chain installs must run in order, and artifacts would carry the
   models. Estimate ~11-12 min after both, to be confirmed by the measurement.
+  MEASURED (#12, run 47760855747, 0.2.1-rc.1, 19.9 min): model load is 1.3 s; every whisper-server
+  request is 46-49 s whatever the clip length (fixed 30 s encoder window), and each installed
+  selftest made two (start-up prompt probe + transcription). A short clip saves nothing, so the
+  smoke steps now run `--load-only` / `--health-only` and ONE step (the first install of the full
+  MSI) transcribes. Estimate ~9.5 min; see docs/windows-msi.md "CI 時間".
 - The calendar heatmap (user idea, 2026-12-05).
 - Progress bar width animates (user, 2026-12-06, seen in the rc.8 update download): Fomantic's
   `progress.css` has `.ui.progress .bar { transition: width 0.1s ease, background-color 0.1s

@@ -29,6 +29,15 @@
 # MSI ProductVersion must be numeric, so an rc build gets X.Y.Z. MajorUpgrade
 # AllowSameVersionUpgrades lets rc.1 -> rc.2 -> final replace each other in place.
 #
+# Where the time goes (#12, docs/rc8-plan.md): whisper.cpp's encoder always runs a fixed 30 s
+# window, so a request costs ~47 s on the runner's 2 vCPUs whatever the clip's length (the app's
+# start-up prompt probe decodes 1 s of silence and takes 46 s; jfk.wav's 11 s take 49 s), while
+# loading the 0.9 GB model takes ~1.3 s. A short clip therefore saves nothing; what saves time is
+# not sending requests. Exactly ONE step transcribes jfk.wav and asserts its text, "Install the
+# q8_0 MSI and run it" (the shipped artifact, the first install; its selftest also runs the
+# start-up probe). Every other smoke step passes --load-only / --health-only: the engine must
+# start and report its model, but no request is made (tests/test_ci_app_only.py pins this).
+#
 # Windows minutes count twice on this private repo: whisper.cpp is cached by tag, Vulkan
 # SDK version and build script, and nothing is uploaded as a workflow artifact except
 # small logs.
@@ -241,13 +250,13 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $staged = python packaging/windows/ci.py model-file --staged
-          python packaging/windows/ci.py smoke-server --server build/stage/whisper.cpp/whisper-server.exe --model "build/stage/models/$staged" --wav wcpp-out/samples/jfk.wav
+          python packaging/windows/ci.py smoke-server --health-only --server build/stage/whisper.cpp/whisper-server.exe --model "build/stage/models/$staged" --wav wcpp-out/samples/jfk.wav
 
       - name: Smoke - frozen app selftest (config, backend, OpenCC, job object)
         env:
           VERSION: ${{ steps.v.outputs.version }}
           TOKEN_STATE: ${{ steps.v.outputs.update_token }}
-        run: python packaging/windows/ci.py smoke-selftest --exe build/stage/WhisperWriter.exe --wav wcpp-out/samples/jfk.wav --report logs/selftest-stage.json --variant q8_0 --version $env:VERSION --update-token $env:TOKEN_STATE --model-source bundled
+        run: python packaging/windows/ci.py smoke-selftest --exe build/stage/WhisperWriter.exe --wav wcpp-out/samples/jfk.wav --report logs/selftest-stage.json --load-only --variant q8_0 --version $env:VERSION --update-token $env:TOKEN_STATE --model-source bundled
 
       # With the token: the frozen app lists the real releases and names the one it would
       # offer (or "up to date"); nothing is downloaded. Without it: proves the updater is
@@ -260,7 +269,7 @@ jobs:
         run: python packaging/windows/ci.py update-check --exe build/stage/WhisperWriter.exe --report logs/update-check.json --expect-token $env:TOKEN_STATE
 
       - name: Smoke - killing the app kills whisper-server
-        run: python packaging/windows/ci.py smoke-kill --exe build/stage/WhisperWriter.exe --wav wcpp-out/samples/jfk.wav --report logs/selftest-kill.json
+        run: python packaging/windows/ci.py smoke-kill --load-only --exe build/stage/WhisperWriter.exe --wav wcpp-out/samples/jfk.wav --report logs/selftest-kill.json
 
       - name: Software Vulkan runtime (lavapipe)
         if: steps.v.outputs.swrast == 'true'
@@ -347,7 +356,7 @@ jobs:
       - name: Install the app-only MSI over the full one (must replace it, keeps the model in the models folder)
         env:
           VERSION: ${{ steps.v.outputs.version }}
-        run: python packaging/windows/ci.py install-test --msi out/WhisperWriter-zhTW-$env:VERSION-app.msi --variant app --keeps-model q8_0 --log logs/install-app.log --wav wcpp-out/samples/jfk.wav --report logs/selftest-installed-app.json
+        run: python packaging/windows/ci.py install-test --msi out/WhisperWriter-zhTW-$env:VERSION-app.msi --variant app --keeps-model q8_0 --load-only --log logs/install-app.log --wav wcpp-out/samples/jfk.wav --report logs/selftest-installed-app.json
 
       # The no-model case and the "model in the models folder" case run with a models folder of
       # their own (a throwaway LOCALAPPDATA), so the permanent model is never deleted or hidden.
@@ -358,7 +367,7 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $model = python packaging/windows/ci.py model-file --variant q8_0
-          python packaging/windows/ci.py models-dir-test --model "models/$model" --wav wcpp-out/samples/jfk.wav --report logs/selftest-models-dir.json --variant app
+          python packaging/windows/ci.py models-dir-test --load-only --model "models/$model" --wav wcpp-out/samples/jfk.wav --report logs/selftest-models-dir.json --variant app
 
       - name: Install the full MSI over the app-only one (must replace it)
         env:
@@ -397,7 +406,7 @@ jobs:
         if: steps.f16.outputs.build == 'true'
         env:
           VERSION: ${{ steps.v.outputs.version }}
-        run: python packaging/windows/ci.py install-test --msi out/WhisperWriter-zhTW-$env:VERSION-f16.msi --variant f16 --log logs/install-f16.log --wav wcpp-out/samples/jfk.wav --report logs/selftest-installed-f16.json
+        run: python packaging/windows/ci.py install-test --msi out/WhisperWriter-zhTW-$env:VERSION-f16.msi --variant f16 --load-only --log logs/install-f16.log --wav wcpp-out/samples/jfk.wav --report logs/selftest-installed-f16.json
 
       - name: Uninstall
         env:
@@ -422,7 +431,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.v.outputs.version }}
-        run: python packaging/windows/ci.py legacy-upgrade-test --app-msi out/WhisperWriter-zhTW-$env:VERSION-app.msi --full-msi out/WhisperWriter-zhTW-$env:VERSION-q8_0.msi --wav wcpp-out/samples/jfk.wav
+        run: python packaging/windows/ci.py legacy-upgrade-test --load-only --app-msi out/WhisperWriter-zhTW-$env:VERSION-app.msi --full-msi out/WhisperWriter-zhTW-$env:VERSION-q8_0.msi --wav wcpp-out/samples/jfk.wav
 
       # One publishing step, after every test: the release, every MSI (app-only, full q8_0 and,
       # below 0.2.1, full f16), the source zip, then SHA256SUMS.txt over ALL of them LAST (the
