@@ -390,9 +390,11 @@ class StallDetection(Isolated):
 
     def test_a_blocked_gui_thread_leaves_a_gap_record_and_every_threads_stack(self):
         stop = threading.Event()
-        helper = threading.Thread(target=waiting_helper, args=(stop,), name='busy-helper',
-                                  daemon=True)
-        helper.start()
+        # two threads of the same name: names are not unique (the full suite leaves two
+        # `test-typing` threads behind), every thread still gets its own section
+        for _ in range(2):
+            threading.Thread(target=waiting_helper, args=(stop,), name='busy-helper',
+                             daemon=True).start()
         self.addCleanup(stop.set)
         self.detector.start()
         self.run_loop_for(1400, block_after_ms=200, block_s=0.7)
@@ -591,8 +593,10 @@ THREAD_HEADER = re.compile(r"^Thread '(?P<name>.*)' ident=0x[0-9a-f]+(?P<gui> \(
 
 
 def parse_stall_dumps(text):
-    """Every `GUI stall:` block of a stall-traces.log, as dicts; `complete` when its thread
-    count matches and it ends with `end of stall stacks`."""
+    """Every `GUI stall:` block of a stall-traces.log, as dicts; `complete` when its number of
+    thread sections matches `threads=` and it ends with `end of stall stacks`. Thread names are
+    not unique (the full suite leaves two `test-typing` threads behind), so the sections are
+    counted, not the names; `threads` keeps the last stack of each name."""
     dumps = []
     current = None
     thread = None
@@ -602,7 +606,7 @@ def parse_stall_dumps(text):
             current = {'start': header['start'], 'blocked_ms': int(header['blocked']),
                        'watchdog_late_ms': int(header['late']),
                        'threshold_ms': int(header['threshold']), 'count': int(header['count']),
-                       'threads': {}, 'gui': None, 'complete': False}
+                       'threads': {}, 'sections': 0, 'gui': None, 'complete': False}
             dumps.append(current)
             thread = None
             continue
@@ -612,10 +616,11 @@ def parse_stall_dumps(text):
         if match:
             thread = match['name']
             current['threads'][thread] = []
+            current['sections'] += 1
             if match['gui']:
                 current['gui'] = thread
         elif line.endswith(' end of stall stacks'):
-            current['complete'] = len(current['threads']) == current['count']
+            current['complete'] = current['sections'] == current['count']
             thread = None
         elif thread is not None:
             current['threads'][thread].append(line)
