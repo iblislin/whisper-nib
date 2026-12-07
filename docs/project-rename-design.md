@@ -1,0 +1,379 @@
+# 專案改名設計筆記：WhisperWriter → WhisperNib（#44）
+
+狀態：設計筆記，**尚未動任何程式碼**。依據是 `main` `98d6102` 的檔案（行號以該 commit 為準）、
+issue #44 本文與兩則留言、`docs/model-rename-design.md`（#42）、`docs/single-instance-design.md`（#5），
+以及已發佈標籤 `win-v0.1.3`、`win-v0.1.4`、`win-v0.2.0` 裡的 `src/updater.py` 與 WiX 原始檔
+（`git cat-file -p 'win-v0.2.0^{commit}:src/updater.py'` 等唯讀查詢，2026-12-07）。
+
+## 一句話結論
+
+**使用者「看得到的名字」全部改成 WhisperNib；作業系統與已安裝的舊版「拿來辨識我們的東西」一個都不改。**
+
+具體來說，改的是：視窗標題、系統匣提示、關於、診斷、對話框、翻譯、開始功能表捷徑名稱、
+「已安裝的應用程式」裡的名稱、README 與 release notes。
+不改的是：MSI 的升級碼（UpgradeCode）、`Scope`、`Language`；單一執行個體的互斥（mutex）名稱、
+named pipe 名稱與 Linux 的鎖／socket 路徑；`WhisperWriter.exe` 這個檔名與安裝資料夾
+`%LOCALAPPDATA%\Programs\WhisperWriter-zhTW`（Q3）；已經有資料的使用者資料夾（沿用，不搬移，Q4）；
+Python 模組、設定鍵、`WHISPERWRITER_*` 環境變數、翻譯目錄檔名；模型名稱 `whisper-turbo-zhtw`。
+
+最關鍵的兩個發現：
+
+1. **已安裝的 0.2.0 updater 只認得一個精確的檔名。** 它挑 `WhisperWriter-zhTW-<版本>-app.msi`
+   （`src/updater.py:142-144` 組字串，`:193` 以 dict 精確查找；0.2.0 的同一段在
+   `win-v0.2.0:src/updater.py:130`）。release 裡沒有這個檔名，舊版就會**安靜地回報「已是最新版」**，
+   不會出錯、也不會有人發現。所以改名後的 release 要同時以舊檔名上傳 app-only MSI（Q6）。
+2. **舊版 updater 更新完後，是用「舊的 exe 路徑」把程式叫起來的。** 0.2.0 的 PowerShell helper 在
+   msiexec 結束後執行 `Start-Process -FilePath <sys.executable>`（目前的程式在 `src/updater.py:626`、
+   `:644`；0.2.0 相同）。如果新 MSI 把安裝資料夾或 exe 改了名，舊路徑在升級後已被移除，
+   **更新會成功，但程式不會重新開起來**，而且 helper 的 `Start-Process` 失敗沒有任何地方會顯示。
+   這是 Q3 建議 exe 與安裝資料夾不改名的主要原因。
+
+## 決定事項（引自 #44 本文與留言，本文不再討論）
+
+| 項目 | 決定 |
+|---|---|
+| 新名稱 | WhisperNib（「Nib」＝鋼筆筆尖，與 logo 對應；撞名查詢 GitHub 0 個 repo、PyPI 未被佔用） |
+| 模型名稱 | 維持 `whisper-turbo-zhtw`（#42），不跟著改 |
+| 內部識別字 | Python 模組、設定鍵不改，以免破壞設定檔 |
+| MSI | 產品名稱改，**UpgradeCode 不變**；從 0.2.0 及更早的版本是升級，不會裝成兩份；捷徑與解除安裝項目跟著改，舊捷徑不殘留 |
+| 使用者資料 | `%APPDATA%\WhisperWriter`、`~/.config/WhisperWriter` 自動沿用或一次性搬移，不遺失；可重複執行、不覆蓋新資料 |
+| iOS | 分開的 repo，另開 issue；**bundle identifier 不變** |
+| #42 留下的事 | 「模型可能在哪些資料夾」要有單一入口（`resolve_model` 與 updater 保全模型的邏輯都要查新舊兩處）；`legacy-upgrade-test` 用來驗證 MSI 改名 |
+| 順序 | GitHub repo 改名放在最後，與轉公開一起做 |
+
+## 現況：舊名稱被誰「拿來辨識」
+
+這一節只列**行為**依賴名稱的地方；純顯示文字在後面的清單 B。
+
+### Windows 安裝檔（WiX）
+
+- `packaging/windows/WhisperWriter.wxs:42-48`：`Package Name="WhisperWriter zh-TW ($(var.Variant))"`、
+  `Manufacturer="iblislin"`、`UpgradeCode="ac4a2375-…-4fe2bb8cbf66"`、`Scope="perUser"`、`Language="1033"`。
+  0.1.0 與 0.2.0 的 `.wxs` 這幾個值完全相同（`git cat-file -p 'win-v0.1.0^{commit}:packaging/windows/WhisperWriter.wxs'`）。
+- `:51-52`：`<MajorUpgrade AllowSameVersionUpgrades="yes" …/>`，**沒有寫 `Schedule`**。WiX 的預設是
+  `afterInstallValidate`：*"The default is “afterInstallValidate” which removes the installed product entirely
+  before installing the upgrade product."*（https://docs.firegiant.com/wix/schema/wxs/majorupgrade/ ，同頁說明
+  這是 *"the most flexibility in changing components and features"* 的排程）。也就是說，升級時舊產品會先被**整個**
+  移除，再裝新產品；元件（component）的 GUID、目錄、捷徑名稱改了都不會留下兩份。
+- Windows Installer 判斷「是不是同一個產品的舊版」只看 Upgrade table 的 UpgradeCode、版本與語言：
+  *"compares the upgrade code, product version, and language in each row to products installed on the system"*
+  （https://learn.microsoft.com/en-us/windows/win32/msi/findrelatedproducts-action ）。**產品名稱與 Manufacturer
+  不參與比對**，所以改 `Package Name` 不影響升級；但 `Language`（1033）與 `Scope`（per-user）必須維持，
+  否則找不到舊產品。
+- `:66`：安裝資料夾 `INSTALLFOLDER Name="WhisperWriter-zhTW"`（在 `%LOCALAPPDATA%\Programs` 底下，per-user，
+  **不是** Program Files）。
+- `:68-69`：`UserDataFolder Name="WhisperWriter"` → `MODELSFOLDER`，完整版的模型是 `Permanent="yes"` 的元件
+  （`:87-90`，沒有指定 Guid，由 WiX 依路徑產生）。
+- `:94-102`：開始功能表捷徑元件，**固定 GUID** `d6fd36dc-…-52401c3e74a9`，捷徑名稱 `WhisperWriter zh-TW`，
+  KeyPath 是 `HKCU\Software\WhisperWriter-zhTW\StartMenuShortcut`。
+- 「已安裝的應用程式」顯示的名稱就是 `Package Name`；`ci.py installed_products()`（`packaging/windows/ci.py:684-710`）
+  以 `MsiEnumRelatedProductsW(UPGRADE_CODE)` 列舉，不看名稱，只用 `f'({variant})' in name` 檢查變體（`:824`、`:903`）。
+
+### updater（0.1.3 起每個已發佈版本都有）
+
+0.1.0–0.1.2 沒有 `src/updater.py`；0.1.3、0.1.4 是同一個 blob（`dd3fc2c5`）；0.2.0 已發佈。三者共同點：
+
+- `REPO = 'iblislin/whisper-nib'`（目前 `src/updater.py:49`）；`GET /repos/{REPO}/releases?per_page=20`（`:401`）；
+  下載走 API 的 `/repos/{REPO}/releases/assets/{id}`（`:427`），不是網頁的 `browser_download_url`。
+- 重新導向（redirect）**自己跟隨**，最多 `MAX_REDIRECTS = 5` 次（`:73`、`:277-301`）；只有目標仍是
+  `https://api.github.com` 時才保留 `Authorization`（`redirect_headers()`，`:244-254`）。
+- 挑檔：`msi_asset_name(version, variant)` → `WhisperWriter-zhTW-{version}-{variant}.msi`（`:142-144`），
+  在 `pick_update()` 裡以 `assets.get(...)` **精確**比對（`:192-196`）；缺 MSI 或缺 `SHA256SUMS.txt` 的 release
+  直接略過（不是錯誤）。
+  - 0.2.0 起一律抓 `app` 變體（rc.5 item 22）。
+  - 0.1.3／0.1.4 抓**自己安裝的變體**（`q8_0` 或 `f16`）。
+- **0.2.0 沒有「token 被拒就不帶 token 重試」**（`TOKEN_REJECTED` 是 #39，0.2.1 才有）。repo 轉公開之後，
+  0.2.0 仍會帶著內建的 fine-grained token 發請求；token 一旦過期或被撤銷，0.2.0 會得到 401 而更新失敗。
+- helper（`helper_script()`，`:595-636`）：等舊 PID 結束 → `msiexec /i … /passive` → 把結果寫到
+  `dirname(msi)\last-update.json`（也就是**舊版的** `updates_dir()`，`%LOCALAPPDATA%\WhisperWriter\updates`，`:334-338`）
+  → `Start-Process <舊版自己的 sys.executable>`。log 寫到舊版的 `app_paths.log_dir()`。
+
+### GitHub repo 改名後的重新導向
+
+- 網頁與 git：*"all existing information, with the exception of project site URLs, is automatically redirected to
+  the new name"*；git clone/fetch/push 照常（https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository ）。
+  同頁兩個例外：GitHub Pages 的專案網址不轉址；呼叫「放在改名 repo 裡的 action」不轉址（我們沒有被別人引用的 action）。
+  同頁也警告：**不要再建立一個使用舊名稱的 repo，否則轉址會失效。**
+- REST API：GitHub 2015 年的公告 *"To help API clients gracefully handle renamed repositories, the API now
+  automatically redirects to the repository’s new location"*
+  （https://developer.github.com/changes/2015-07-21-automatic-redirects-for-renamed-repositories ），預覽公告說會是
+  *"either a 301 or 307 HTTP redirect"*，依請求種類而定（https://developer.github.com/changes/2015-04-17-preview-repository-redirects ）。
+  目前的官方文件只寫通則：*"You should assume that any request may result in a redirection."*、
+  *"A 301 status code indicates permanent redirection."*
+  （https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api ）。
+- **查不到官方文件寫明的部分**：Location 的格式。第三方紀錄顯示 GET 得到 301，Location 是以數字 id 表示的
+  `https://api.github.com/repositories/<id>/…`；go-github 的 issue 也記錄過「改名 repo 的下載會多一次轉址」。
+  這些不是官方文件，所以**必須實測**（測試計畫條件 3）。
+
+推論（待實測確認）：舊版 updater 對舊名稱的 `GET /repos/…/releases` 會先拿到一個**同一主機**
+（`api.github.com`）的 301，`redirect_headers()` 保留 token 並跟過去；下載資產是「301（同主機，保留 token）→ 302
+到簽章網址（別的主機，丟掉 token）」兩跳，在 5 次上限之內。token 本身不會因為走這兩跳而外流到別的主機，
+這一點的邏輯已有測試（`tests/test_updater.py:291` `test_leaving_api_github_drops_authorization`、`:397`）。
+
+### 單一執行個體（#5）
+
+- Windows：`CreateMutexW("Local\\whisperwriter-<DOMAIN_user>")`，同一個名字也是 named pipe 名稱
+  （`src/correction_ipc.py:218`，`docs/single-instance-design.md` §5.2）。
+- Linux：鎖與 socket 是 `<passwd home>/.config/WhisperWriter/whisperwriter-<uid>-<host tag>.{lock,sock}`
+  （`src/correction_ipc.py:32` `APP_DIR`、`:131`；路徑太長時 socket 改放 `/run/user/<uid>/whisperwriter-…sock`，`:137`）。
+  **注意：這個路徑寫死在 `correction_ipc.APP_DIR`，不是由 `app_paths.user_data_dir()` 推導**，兩者目前剛好是同一個資料夾。
+- 0.2.1 之前的舊 socket 名稱 `whisperwriter-<user>` 由 `legacy_socket_path()` 處理，「remove after 0.3.0」
+  （`src/correction_ipc.py:224-254`，`bin/whisper-correct:50-58`）。
+
+新版要能偵測到正在執行的舊版，**唯一條件就是兩邊用同一個 mutex 名稱與同一個鎖檔路徑**。所以這三個名字
+（mutex／pipe、鎖檔、socket）在 #44 一律不改，而且鎖檔路徑必須**跟資料夾的選擇脫鉤**（Q4 若改用新資料夾，鎖檔仍留在
+`~/.config/WhisperWriter`）。
+
+### 使用者資料夾
+
+| 函式 | 目前的值 | 放什麼 |
+|---|---|---|
+| `app_paths.user_data_dir()`（`src/app_paths.py:61-65`，`APP_DIR_NAME`＝`:31`） | `%APPDATA%\WhisperWriter`；沒有 `APPDATA` 時 `~/.config/WhisperWriter` | `config.yaml`、`whisperwriter.log`（`:34`）、`logs\`、`recordings\`（凍結版）、`load-times.json`（`:74`）、修正視窗位置（`src/ui/correction_popup.py:121`） |
+| `models.models_dir()`（`src/models.py:90-98`） | `%LOCALAPPDATA%\WhisperWriter\models`；Linux 為 `user_data_dir()/models` | 下載的模型、完整版的永久元件模型 |
+| `updater.updates_dir()`（`src/updater.py:334-338`） | `%LOCALAPPDATA%\WhisperWriter\updates`；其他平台 `~/.cache/WhisperWriter/updates` | 下載中的 MSI、helper 的 `last-update.json` |
+| `correction_ipc.APP_DIR`（`src/correction_ipc.py:32`） | `~/.config/WhisperWriter` | Linux 的鎖與 socket |
+
+這些資料夾名稱是**使用者看得到**的（README 與 release notes 叫使用者打開它、傳 `logs` 回來），但也是**舊版程式與舊版 helper
+寫死的位置**（上一節）。
+
+### Linux 原始碼版
+
+- `bin/whisperwriter`：啟動腳本；`systemd/whisperwriter.service:21` 的 `ExecStart=%h/bin/whisperwriter`。
+- 本機的安裝方式是 **symlink**：`~/bin/whisperwriter`、`~/bin/whisper-correct`、`~/bin/whisper-profile` 指向 repo 裡的檔案，
+  `~/.config/systemd/user/whisperwriter.service` 也是指向 `systemd/whisperwriter.service` 的 symlink。
+  **repo 裡的檔案一改名，這些 symlink 就斷了**，服務起不來、視窗管理員的 Meta+Q 綁定失效——就是 2026-12-07 socket
+  位置變更時遇過的失敗形狀。
+- `bin/whisper-review-web:58` 用正規表示式 `whisperwriter\[\d+\]` 解析 journal；這個 identifier 是 systemd 依
+  `ExecStart` 的執行檔名稱產生的。`ExecStart` 改成 `whispernib` 而沒有固定 `SyslogIdentifier`，這個工具會安靜地找不到任何一行。
+- `bin/whisper-profile:42-45`、`src/evalset/score.py:353`、`bin/whisper-review-web:127` 以 unit 名稱 `whisperwriter.service` 呼叫 systemctl／journalctl。
+- `bin/whisper-correct` 名稱裡**沒有**專案名稱，只有訊息文字（`:4`、`:12`、`:63`）提到 WhisperWriter。
+
+## 清單：舊名稱在哪裡、新名稱、誰讀它、怎麼相容
+
+「新名稱」欄以 Q1 的建議值 **WhisperNib**（不加 zh-TW）書寫；若 Q1 選擇保留 zh-TW，代換即可。
+
+### A. 作業系統或舊版程式會讀的地方（行為會變）
+
+| # | 位置 | 舊 | 新 | 誰讀它 | 相容做法 |
+|---|---|---|---|---|---|
+| A1 | `WhisperWriter.wxs:45` UpgradeCode | `ac4a2375-…` | **不變** | Windows Installer `FindRelatedProducts` | 永久不變；單元測試把它釘在歷史值，並與 `ci.py:681` `UPGRADE_CODE` 比對 |
+| A2 | `WhisperWriter.wxs:42` `Package Name`（＝「已安裝的應用程式」名稱、`MsiGetProductInfo ProductName`） | `WhisperWriter zh-TW (<變體>)` | `WhisperNib (<變體>)` | 使用者；`ci.py` 只檢查 `(<變體>)` 子字串 | 直接改；升級不看名稱（見現況）。`ci.py:69` `APP_DISPLAY_PREFIX` 一起改 |
+| A3 | `WhisperWriter.wxs:43` Manufacturer | `iblislin` | 不變 | ARP 的發行者欄 | 與專案名稱無關，不動 |
+| A4 | `WhisperWriter.wxs:49`、`:52`、`:73` SummaryInformation／DowngradeErrorMessage／Feature Title | `WhisperWriter zh-TW …` | `WhisperNib …` | 使用者（安裝對話框、錯誤訊息） | 直接改，維持 ASCII（`:39` 的理由） |
+| A5 | `WhisperWriter.wxs:66` 安裝資料夾 | `WhisperWriter-zhTW` | **不變**（Q3） | 舊版 helper 的 `Start-Process`、使用者釘選的工作列與「啟動」捷徑、Windows「圖形設定」裡依 exe 路徑記住的 GPU 偏好 | 不改。若 Q3 選擇改名，必須走 Q6 的「橋接版」方案，見 Q3 |
+| A6 | `whisperwriter.spec:187-199` exe 與 COLLECT 名稱 → `WhisperWriter.exe` | `WhisperWriter.exe` | **不變**（Q3）；加上 Windows 版本資源，`FileDescription`／`ProductName` 寫 WhisperNib | 同 A5；工作管理員顯示的名稱取自 `FileDescription` | 檔名不改；顯示名稱靠版本資源改。版本資源寫法（PyInstaller `EXE(version=…)`）要在 Windows 上確認工作管理員實際顯示（手動，Windows B） |
+| A7 | `WhisperWriter.wxs:94-102` 捷徑元件 | 名稱 `WhisperWriter zh-TW`，GUID `d6fd36dc…`，KeyPath `HKCU\Software\WhisperWriter-zhTW` | 名稱 `WhisperNib`，**新 GUID**，KeyPath `HKCU\Software\WhisperNib` | 開始功能表；Windows Installer 元件規則 | 依元件規則，內容改變的元件應換 GUID；在 `afterInstallValidate` 下舊產品先整個移除，舊捷徑與舊登錄機碼一起消失。CI 檢查：舊 `.lnk` 不存在、新 `.lnk` 存在、舊機碼不存在（`ci.py:840-843` 改成兩個斷言） |
+| A8 | `WhisperWriter.wxs:68` `UserDataFolder`（完整版模型的位置） | `%LOCALAPPDATA%\WhisperWriter\models` | 依 Q5 | 完整版 MSI；app 的 `resolve_model()` | Q5：MSI 用與 app 相同的「舊資料夾存在就用舊的」規則（AppSearch＋SetDirectory），或維持舊名稱 |
+| A9 | Release 資產檔名 `WhisperWriter-zhTW-<版本>-<變體>.msi`（`src/updater.py:142-144`、`ci.py:897`、`ci.py:895` `legacy_msi_name`、workflow `:305`、`:338`、`:387`、`:441-443` 等） | `WhisperWriter-zhTW-…` | `WhisperNib-<版本>-<變體>.msi` | **已安裝的 0.1.3／0.1.4／0.2.0／0.2.1 updater 以精確檔名查找** | Q6：每個改名後的 release **另以舊檔名上傳同一份 app-only MSI**（同位元組、`SHA256SUMS.txt` 兩個名字都列），至少保留到 0.4.0；新版 updater 先找新檔名、找不到再找舊檔名 |
+| A10 | `src/updater.py:49` `REPO` | `iblislin/whisper-nib` | repo 改名之後的名稱（Q8） | 每個已發佈的 updater、`models.fetch_listing()` | 舊版靠 GitHub 的 301 轉址（要實測）。新版在**repo 改名之後發佈的第一個版本**才換常數；改名前發佈的版本維持舊名 |
+| A11 | `src/updater.py:52` `USER_AGENT` | `WhisperWriter-zhTW-updater` | `WhisperNib-updater` | GitHub API（只要求有 User-Agent） | 直接改；舊版繼續送舊字串，無影響 |
+| A12 | `src/updater.py:334-338` `updates_dir()`；`take_last_result()`（`:667`） | `%LOCALAPPDATA%\WhisperWriter\updates` | 依 Q4 的資料夾規則 | **舊版 helper 把 `last-update.json` 寫在舊資料夾** | 新版啟動時兩個資料夾的 `last-update.json` 都讀（讀完即刪），否則「已更新到 X」的通知會不見 |
+| A13 | `src/app_paths.py:31`、`:61-65` `user_data_dir()` | `%APPDATA%\WhisperWriter`、`~/.config/WhisperWriter` | Q4：全新電腦用 `WhisperNib`；已有舊資料夾就沿用舊的 | app 自己、舊版 helper 的 log 位置、使用者 | Q4：不搬移、不複製；單一函式決定，診斷頁顯示實際路徑與另一個候選是否存在 |
+| A14 | `src/models.py:90-98` `models_dir()` | `%LOCALAPPDATA%\WhisperWriter\models` | 依 Q4（`LOCALAPPDATA` 側獨立判斷） | `resolve_model()`、下載視窗、`preserve_bundled_model()`、`ci.py` | **#42 要求的單一入口**：新增 `models.model_dirs()` 回傳「目前使用的資料夾，接著另一個候選」；`resolve_model()`、`local_candidates()`、`is_installed()` 搜尋全部，下載與保全只寫入第一個 |
+| A15 | `src/correction_ipc.py:32`、`:131`、`:137`、`:218` 鎖、socket、mutex／pipe 名稱 | `whisperwriter-…` | **永久不變** | 正在執行的舊版、新版的 `single_instance.claim()`、`bin/whisper-correct` | 不改；加測試：Q4 選了新資料夾時，鎖檔路徑仍是 `~/.config/WhisperWriter/…` |
+| A16 | `src/app_paths.py:34` `whisperwriter.log` | `whisperwriter.log` | 不變 | `ci.py:353`、使用者（release notes 說它含轉寫文字、不用傳） | 檔名不改（只是資料夾裡的一個檔）；文件照實寫 |
+| A17 | `bin/whisperwriter` | 檔名 | `bin/whispernib`（實際的腳本），`bin/whisperwriter` 改成 git symlink 指向它 | `~/bin/whisperwriter` symlink、`whisperwriter.service`、使用者的 `.xinitrc` | 舊名稱保留到 0.4.0（Q7）；兩個名字是同一個檔案，不會分岔 |
+| A18 | `systemd/whisperwriter.service` | unit 名稱 | **0.3.x 不改名**，只改 `Description=`；加 `SyslogIdentifier=whisperwriter` | `~/.config/systemd/user/` 的 symlink、`.xinitrc`、`whisper-profile`、`score.py`、`whisper-review-web` | Q7：unit 改名要同時處理使用者端的 symlink 與 `.xinitrc`，屬於使用者手動的一步，留到 0.4.0 一次做 |
+| A19 | `bin/whisper-correct` | 檔名不含專案名 | 不改名；訊息改 WhisperNib | 視窗管理員綁定 | 只改訊息文字 |
+| A20 | `bin/whisper-review-web:58` journal 正規表示式 | `whisperwriter\[\d+\]` | 接受 `whisper(writer\|nib)` | 自己 | A18 固定了 identifier，所以實際上仍是 `whisperwriter`；正規表示式放寬是保險 |
+| A21 | `~/.config/whisperwriter/profile`（`bin/whisperwriter:26`、`bin/whisper-profile:15`）、`WHISPERWRITER_*` 環境變數（`src/utils.py:29`、`src/correction_ipc.py:26`、`:38-39`、`src/debug_trace.py:45`）、`translations/whisperwriter_*.ts`（`src/i18n.py:22`） | — | **不改** | 程式內部、iOS repo 的 `scripts/eval.py`（`WHISPERWRITER_PROFILE`） | 屬於內部識別字（#44 條件 5） |
+| A22 | 原始碼壓縮檔 `whisper-nib-<版本>-src.zip`（workflow `:444`、`:454`，`src/app_info.py:33`） | repo 名稱 | 跟著 repo 新名稱 | 使用者 | 在 repo 改名之後的版本才換 |
+| A23 | 安裝資料夾內 `licenses\WhisperWriter-LICENSE.txt`／`-NOTICE.txt`（`ci.py:280-281`，`src/app_info.py:130`） | `WhisperWriter-…` | `WhisperNib-…` | 同一個 build 的關於頁 | 同一個 build 裡一起改，沒有跨版本相容問題 |
+
+### B. 顯示文字（不影響行為）
+
+全部改成 WhisperNib；英文 source 字串改了，就要重跑 `tools/update_translations.py` 並逐條改 `translations/whisperwriter_zh_TW.ts`
+（目前有 30 處提到 WhisperWriter）。
+
+| # | 位置 | 現在 |
+|---|---|---|
+| B1 | `src/app_info.py:20` `TITLE`（關於頁） | `WhisperWriter zh-TW` |
+| B2 | `src/ui/app_window.py:39` 主視窗標題 | `WhisperWriter` |
+| B3 | `src/tray.py:44-45` **與** `src/main.py:652` 系統匣提示 | `WhisperWriter — <狀態>`（兩處各自組字串，改的時候兩處都要改；建議讓 `main.py` 改用 `tray.py` 的函式） |
+| B4 | `src/main.py:85`、`:90`、`:92` 系統匣通知標題與內容 | `WhisperWriter …` |
+| B5 | `src/main.py:112-122` 單一執行個體的兩個對話框 | 「WhisperWriter 已在執行但沒有回應」等 |
+| B6 | `src/ui/correction_popup.py:64` 修正視窗標題 | `WhisperWriter correction` |
+| B7 | `src/update_ui.py:34`、`:85` 更新對話框 | `WhisperWriter update`、`WhisperWriter downloads …` |
+| B8 | `src/diagnostics.py:265` 診斷頁標題 | `WhisperWriter diagnostics` |
+| B9 | `src/ui/status_page.py:55` 記憶體樹狀表的程式名稱 | `WhisperWriter` |
+| B10 | `src/whispercpp_backend.py:126`、`:128`、`:300` 通知標題、**顯示用的 log 路徑**、重新啟動提示 | `:128` 是寫死的 `%APPDATA%\WhisperWriter\logs`：Q4 之後必須改成由實際資料夾產生，否則新安裝者會被指到不存在的資料夾 |
+| B11 | `src/ui/settings_window.py:77`、`:85`，`src/utils.py:36` | `…after WhisperWriter restarts`、`WhisperWriter was updated…`、`written by a newer WhisperWriter` |
+| B12 | `src/single_instance.py:281-298` log 訊息、`src/correction_ipc.py:159-162` | log 文字 |
+| B13 | `src/selftest.py:281`、`src/updater.py:710` argparse `prog` | CLI 說明（CI 用），改不改皆可，建議一起改 |
+| B14 | `packaging/windows/notices.py:283`、`:308`、`:315-317` 第三方聲明標題與 logo 條目 | `WhisperWriter zh-TW: third-party notices`、`WhisperWriter logo` |
+| B15 | `tools/make_windows_default_config.py:12`、`:65`、`:77` 預設設定檔的註解 | 註解裡的路徑與名稱；路徑依 Q4 寫成「新安裝在 …；從舊版升級沿用 …」 |
+| B16 | workflow `:451` release 標題 | `WhisperWriter zh-TW <版本> (Windows)` |
+| B17 | `packaging/windows/release-notes.md`（`:1`、`:3`、`:49-51`、`:65-71`、`:79`、`:91`、`:96-97`、`:109`、`:118-125`、`:134`） | 名稱、資料夾、檔名、開始功能表項目；加一段「改名說明」，至少保留到 0.4.0 |
+| B18 | `README.md`（`:4`、`:8`、`:25`、`:30-36`、`:40`、`:44`、`:90`、`:131`、`:151`）、`README.en.md` 對應處 | 同上；`:161` 的上游致謝**保留** WhisperWriter |
+| B19 | `docs/windows-msi.md`、`docs/NOTES-zh-TW.md`、`docs/debug-trace.md`、`docs/ui-theme.md`、`server/*.md`、`assets/logo/README.md` | 描述現況的文件改名；歷史紀錄（`docs/rc*-plan.md`、ledger、`docs/research/`）不改 |
+| B20 | HF model card（`docs/models/`，#42 的兩個新 HF repo） | 專案名稱改 WhisperNib；模型名稱不變 |
+
+### C. 刻意不改的地方
+
+| 位置 | 理由 |
+|---|---|
+| 上游致謝：`src/app_info.py:34`、`README.md:161`、`NOTICE`、`translations/…ts:21`、`:32` | 指的是上游 savbell/whisper-writer，正是改名的理由；sweep 測試要把它列為唯一允許的例外 |
+| Python 類別與模組名稱（`WhisperWriterApp`，`src/main.py:211` 等）、程式碼註解 | 內部識別字（#44 條件 5） |
+| `tests/fixtures/config_win_v0.1.4.windows.yaml` | 已發佈版本的原樣 |
+| `config.zh-TW*.yaml` 裡的路徑註解（`~/git/whisper-writer` 等） | 本機 repo 與 venv 路徑，不是產品名稱；本機資料夾不必改名 |
+| shebang `…/venv/whisper-writer/bin/python`（`bin/whisper-correct:1` 等） | 同上 |
+| `src/semantic_qt/` 註解裡的 "WhisperWriter's own choice" | 註解；該套件預計獨立成函式庫，屆時另改 |
+
+## 待使用者決定的問題（每題附建議）
+
+1. **產品名稱要不要保留「zh-TW」？**（開始功能表、ARP、資產檔名）
+   建議：**不保留，用 `WhisperNib`**；資產檔名 `WhisperNib-<版本>-<變體>.msi`。改名的目的之一就是不再像「WhisperWriter 的繁中版」；
+   繁中是功能描述，放在 release notes 與 README 第一句即可。
+2. **新名稱從哪個版本開始？** #44 掛在 0.2.1 milestone。
+   建議：**放在 0.2.1 之後的下一個版本（0.2.2 或 0.3.0）**，讓 0.2.1 正式版先成為一個帶有 #39（token 被拒時不帶 token 重試）、
+   而且**完全沿用舊名稱**的穩定版。原因：轉公開與 repo 改名之後，還停在 0.2.0 的人會遇到 token 問題（見現況），能把他們先帶到 0.2.1
+   就少一個風險；0.2.1 本身不需要任何改名相容碼。若一定要在 0.2.1 做，Q6 的雙檔名上傳一樣適用。
+3. **安裝資料夾 `WhisperWriter-zhTW` 與 `WhisperWriter.exe` 要不要改名？**
+   建議：**0.3.x 不改**，只靠 exe 的版本資源讓工作管理員顯示 WhisperNib。原因（依重要性）：
+   (a) 0.2.0／0.2.1 的 helper 在更新後啟動的是舊 exe 路徑（`src/updater.py:626`），改名後程式不會自己重新開啟，而且沒有任何訊息；
+   (b) Windows「設定 → 顯示器 → 圖形」的 GPU 偏好、防毒白名單、使用者釘選的工作列與「啟動」資料夾捷徑都以 exe 路徑為鍵，改名會讓它們全部失效；
+   (c) 這兩個名字在 per-user 的 `%LOCALAPPDATA%\Programs` 底下，一般使用者很少看到。
+   若之後要改，作法是先發一個「橋接版」：舊名稱、但 helper 在 msiexec 後改從開始功能表捷徑或新路徑啟動；舊版 updater 只會被帶到橋接版
+   （新檔名的 release 對它們不可見），橋接版再升到改名版。這需要兩次更新，所以不建議和 #44 綁在一起。
+4. **使用者資料夾：沿用、搬移，還是兩邊都讀？**
+   建議：**沿用，不搬移**。規則寫在單一函式（`app_paths.user_data_dir()`，`LOCALAPPDATA` 側另一個函式）：
+   - 舊資料夾存在而且有內容（`config.yaml`、`recordings\`、`logs\` 任一）→ 用舊資料夾；
+   - 否則 → 用 `WhisperNib`；
+   - 兩個都存在 → 用舊資料夾，log 記一行，診斷頁列出兩個路徑；**兩邊都不寫入另一邊、不刪任何東西**。
+
+   理由：搬移要處理執行中的舊版（Linux 原始碼更新時舊程式還在跑、修正視窗與 log 正開著檔案）、OneDrive 重新導向的 AppData、
+   0.4 GB 的錄音、搬到一半斷電；而舊版 helper 本來就會把 log 與 `last-update.json` 寫回舊資料夾。「沿用」在任何順序下都可重複、
+   不會覆蓋新資料，正好滿足條件 2。代價是升級者看到的資料夾仍叫 WhisperWriter——README 寫明「從舊版升級的電腦沿用原資料夾」，
+   診斷頁與「開啟記錄資料夾」顯示的是實際路徑。以後若想統一，可做成使用者按的「搬到新資料夾」按鈕，不自動做。
+5. **完整版 MSI 的模型放哪個資料夾？**
+   建議：**MSI 也用 Q4 的規則**：WiX 以 AppSearch（`DirectorySearch`）找 `%LOCALAPPDATA%\WhisperWriter\models`，找到就用
+   `SetDirectory` 把 `MODELSFOLDER` 指過去，否則用 `WhisperNib\models`。如此 app 與 MSI 永遠看同一個資料夾，不會出現兩份 0.8 GB。
+   這需要 Windows CI 驗證（升級臂與全新安裝臂）。若 WiX 做法在 CI 上不穩，退路是 `UserDataFolder` 維持 `WhisperWriter`（新安裝者會看到舊名資料夾，
+   但 `model_dirs()` 單一入口仍然正確）。
+6. **改名後的 release 要不要用舊檔名再上傳一次 app-only MSI？**
+   建議：**要，保留到 0.4.0**。只上傳 app-only（約 80 MB，`win-v0.2.0` 的 `WhisperWriter-zhTW-0.2.0-app.msi` 是 79,510,346 bytes），
+   同一份位元組、`SHA256SUMS.txt` 兩個檔名都列。0.2.0／0.2.1 的 updater 因此照常找到新版；新版的 helper 路徑不變（Q3），所以整個更新流程與今天相同。
+   完整版 q8_0 不重複上傳：0.1.3／0.1.4 的 q8_0 安裝會先被帶到最後一個舊檔名的 q8_0 版本（0.2.0），再由 0.2.0 的 updater 走 app-only 的路——
+   這條兩跳路徑今天就存在（0.1.x 的 f16 也是這樣過來的）。
+   替代方案「不重複上傳、靠橋接版」可行（`pick_update()` 會略過沒有舊檔名的 release，等於自動停在最後一個舊名版本），但要求那個版本是穩定版並多一次更新；不建議。
+7. **Linux 的 `bin/whisperwriter`、`whisperwriter.service` 舊名保留多久？**
+   建議：`bin/whispernib` 成為實際腳本、`bin/whisperwriter` 是 git symlink（保留到 0.4.0）；**unit 在 0.3.x 不改名**，只改 `Description=` 並固定
+   `SyslogIdentifier=whisperwriter`。到 0.4.0 再一次做 unit 改名，附一支 `tools/migrate-linux-names.sh`（重建 `~/bin` 與
+   `~/.config/systemd/user` 的 symlink、`daemon-reload`、提示改 `.xinitrc`），由使用者自己執行。理由：本機的 unit 是指向 repo 檔案的 symlink，
+   repo 端一改名就斷，而 `.xinitrc` 是使用者的 dotfile，程式不該去改。
+8. **新的 GitHub repo 名稱？** 建議：`iblislin/whispernib`（全小寫，與 PyPI 查詢的名稱一致）。之後**永遠不要**再建立名為
+   `whisper-nib` 的 repo（GitHub 文件：建立同名 repo 會讓轉址失效）。
+9. **內建的 update token 在轉公開之後怎麼處理？**
+   建議：**轉公開後不要撤銷，讓它自然到期**，並在 release notes 提醒 0.2.0 使用者先更新到 0.2.1。0.2.0 沒有 #39 的不帶 token 重試，
+   token 一失效它就再也收不到更新；token 只有 Contents: read，公開之後也沒有它能讀而別人讀不到的東西。到期日請使用者確認（我無法也不該讀 token 本身）。
+   此題與 #39 相關，最後由 #39 定案。
+10. **單一執行個體的名稱以後要不要也換成 whispernib？** 建議：**永遠不換**。它們不出現在任何介面上，換名的唯一效果是新舊版互相看不見
+    （兩個系統匣圖示、兩份模型、每句話打兩次）。
+
+## 步驟順序
+
+每一步單獨合併後，任何已安裝版本都不會壞。
+
+1. **0.2.1 正式版照舊名稱發佈**（Q2）。若 #42 尚未發佈，這一版一起帶上。
+2. **只加相容碼、不改任何顯示名稱**（不需要遠端動作）：
+   - `app_paths` 與 `LOCALAPPDATA` 側的資料夾規則函式（Q4），此時新名稱常數先設成與舊名稱相同，行為與今天一致；
+   - `models.model_dirs()` 單一入口（A14），`resolve_model()`、`local_candidates()`、`is_installed()` 改走它；
+   - `take_last_result()` 讀兩個資料夾（A12）；
+   - `pick_update()` 接受新、舊兩種資產檔名（新檔名優先）；
+   - 鎖檔路徑與資料夾選擇脫鉤的測試（A15）。
+3. **切換名稱**（同一個 PR 系列，repo 仍是舊名）：
+   - 新名稱常數改成 WhisperNib；WiX 的名稱、捷徑新 GUID 與新登錄機碼、`MODELSFOLDER` 規則（Q5）、exe 版本資源；
+   - workflow 產生新檔名的 MSI，另外以舊檔名上傳 app-only MSI（Q6），`SHA256SUMS.txt` 兩者都列；
+   - `ci.py` 的 `APP_DISPLAY_PREFIX`、捷徑檢查、`legacy-upgrade-test` 擴充（測試計畫條件 1、2）；
+   - Linux：`bin/whispernib` ＋ `bin/whisperwriter` symlink、unit 的 `Description=` 與 `SyslogIdentifier=`、`whisper-review-web` 正規表示式。
+4. **顯示文字與文件**：B 類全部、翻譯、README、release notes 的改名說明。
+5. **發佈第一個 WhisperNib 版本**（仍在舊 repo 名稱下），在 Windows B 做手動檢查（條件 1、2 的手動項目）。
+6. **轉公開與 repo 改名，最後一步**（使用者執行）：
+   - 改名前：用一個一次性的公開 repo 預演（建 release、上傳一個小檔、改名、用目前的 `updater.Updater` 以舊名稱查詢與下載），記錄實際的 301 Location 與跳數；
+   - 改名後立刻：Windows CI 以 `workflow_dispatch` 下載 `win-v0.2.0` 與 0.2.1 的 MSI、安裝、執行 `--update-check`，確認回報看得到新版；
+   - 下一個版本才把 `updater.REPO`、原始碼壓縮檔名、文件連結換成新 repo 名稱。
+7. **0.4.0**：移除 Linux 舊名 symlink、unit 改名（Q7）、停止上傳舊檔名的 app-only MSI（Q6）。資料夾規則與單一執行個體名稱**永久保留**。
+
+## 測試計畫（依驗收條件）
+
+標記：〔單元〕＝Linux 上的 `tests/`；〔Win CI〕＝`.github/workflows/windows-msi.yml` 的 Windows runner；〔Windows B〕＝實機手動檢查。
+
+### 條件 1：MSI 是升級、不是裝兩份；捷徑與解除安裝項目改名、舊捷徑不殘留
+
+- 〔單元〕解析 `WhisperWriter.wxs`：UpgradeCode 等於歷史值 `ac4a2375-0075-4f29-9fc8-4fe2bb8cbf66` 且等於 `ci.py UPGRADE_CODE`；
+  `Scope="perUser"`、`Language="1033"`；`MajorUpgrade` 沒有 `Schedule` 或為 `afterInstallValidate`；捷徑元件的 GUID **不等於** `d6fd36dc…`；
+  `Package Name` 含 WhisperNib 且不含 WhisperWriter。
+- 〔Win CI〕擴充 `legacy-upgrade-test`（`ci.py:907-983`，0.2.1 起才會執行）：
+  - 安裝 `win-v0.2.0` 完整版 → 新版 app-only MSI → `installed_products()` **恰好一個**，`ProductName` 是 `WhisperNib (app)`；
+  - 舊捷徑 `WhisperWriter zh-TW.lnk` 不存在、新捷徑存在；`HKCU\Software\WhisperWriter-zhTW` 不存在；
+  - 再加一臂：從 `win-v0.1.4` 的 q8_0 MSI 升級（per-user、同一個 UpgradeCode，驗證「更早的版本」）；
+  - 安裝 log 沒有 Windows Installer 錯誤（`msiexec()` 已檢查結束碼）。
+- 〔Windows B〕開始功能表搜尋「WhisperNib」找得到、找不到舊項目；「已安裝的應用程式」只有一筆且圖示正確；工作管理員顯示 WhisperNib（版本資源）；
+  事先釘選在工作列的舊捷徑仍可開啟程式（Q3 不改 exe 路徑的直接證據）。
+
+### 條件 2：使用者資料沿用，不遺失、可重複、不覆蓋
+
+- 〔單元〕資料夾規則（以 `environ` 與暫存目錄注入）：
+  - 兩邊都沒有 → 新名稱；只有舊的且有 `config.yaml` → 舊的；兩邊都有 → 舊的，並回報「另一個也存在」；
+  - 連續呼叫結果相同；整個判斷過程**沒有建立、搬移、刪除任何檔案**（以 spy 包住 `os.makedirs`、`shutil.move`、`os.remove`、`open`，並附一個控制組證明 spy 抓得到）；
+  - `APPDATA` 與 `LOCALAPPDATA` 兩側獨立判斷。
+- 〔單元〕`model_dirs()`：舊資料夾裡的 `ggml-*.bin` 被 `resolve_model()` 找到（`models_dir` 來源）；兩邊都有時取最新的；下載視窗的「已下載」判斷看兩邊；
+  下載與 `preserve_bundled_model()` 只寫入第一個。
+- 〔單元〕`take_last_result()`：只有舊資料夾有 `last-update.json` 時讀得到並刪掉；兩邊都有時兩個都讀、以較新的回報。
+- 〔單元〕**鎖檔與資料夾脫鉤**：在資料夾規則選了新名稱的情況下，`single_instance` 的鎖檔與 socket 路徑仍是 `~/.config/WhisperWriter/whisperwriter-<uid>-<tag>.*`；
+  Windows 的 mutex／pipe 名稱仍是 `whisperwriter-<user>`（以假的 kernel32／secur32 測）。
+- 〔單元〕一個「舊版持有鎖」的行程測試：用舊路徑的鎖起一個 primary，新程式的 `claim()` 回報 `WOKE`／`NOT_RESPONDING`，絕不成為第二個 primary。
+- 〔Win CI〕`legacy-upgrade-test` 在安裝 0.2.0 後，於 `%APPDATA%\WhisperWriter` 放一個 `config.yaml` 標記與一個錄音標記檔；升級後 selftest 報告的資料夾是舊路徑、
+  兩個標記都在、沒有建立 `%APPDATA%\WhisperNib`。全新安裝臂（`--fresh`）：資料夾是 `WhisperNib`、沒有建立舊資料夾（Linux 的鎖檔資料夾不在 Windows 上）。
+- 〔Win CI〕Q5：升級臂裡新完整版的模型落在 `%LOCALAPPDATA%\WhisperWriter\models`；全新臂落在 `WhisperNib\models`。
+- 〔Windows B〕用真實的 0.2.0 安裝（有設定、錄音、修正紀錄）走一次程式內更新：設定與錄音都在、修正視窗列得出舊錄音、「開啟記錄資料夾」開的是舊資料夾。
+
+### 條件 3：舊版 updater 找得到新版；repo 改名後的轉址
+
+- 〔單元〕以錄下的 release JSON 當 fixture，新 release 同時有 `WhisperNib-X-app.msi` 與 `WhisperWriter-zhTW-X-app.msi`：
+  - **用已發佈的舊程式碼**跑 `pick_update()`：測試以 `git show win-v0.2.0:src/updater.py`（以及 `win-v0.1.4`）載入成模組（只呼叫純函式），斷言選到新版本與舊檔名的資產；
+  - 拿掉舊檔名資產時，舊程式碼回傳 `None`（證明舊檔名是必要的，這是 Q6 的回歸測試）；
+  - 新程式碼優先選新檔名，只有舊檔名時也選得到。
+- 〔單元〕`open_url()`：模擬 `api.github.com/repos/<舊名>/releases` → 301 到 `api.github.com/repositories/<id>/releases` → 200，`Authorization` 保留；
+  資產下載 301（同主機）→ 302（`release-assets.githubusercontent.com`）→ 200，第二跳之後沒有 `Authorization`；總跳數在 `MAX_REDIRECTS` 內。
+  這是在現有 `tests/test_updater.py:291`、`:397` 旁加的案例。
+- 〔單元〕`SHA256SUMS.txt` 列兩個檔名、同一個 digest 時，兩種檔名都通過 `verify_sha256()`。
+- 〔單元〕workflow 檢查：`ci.py` 產生的上傳清單含舊檔名 app-only MSI，且其 sha256 與新檔名相同（避免有人只改了一邊）。
+- 〔預演〕改名前用一次性公開 repo 實測 301 的 Location 格式與跳數（Location 格式目前只有第三方紀錄）。
+- 〔Win CI，改名後〕`workflow_dispatch` 一個 job：安裝 `win-v0.2.0` 與 0.2.1，各執行 `--update-check --report`，報告的 `win_tags` 包含新版、`result` 為 `update available`。
+- 〔Windows B〕真實的 0.2.0（或 0.2.1）安裝走一次完整的程式內更新：下載、安裝、**程式自己重新開啟**、跳出「已更新到 X」（這一步同時驗證 Q3 與 A12）。
+
+### 條件 4：Linux 舊名稱繼續可用
+
+- 〔單元〕`git ls-files -s bin/whisperwriter` 的 mode 是 `120000` 並指向 `whispernib`；以暫存 `HOME` 執行 `bin/whisperwriter --help` 類的無害參數，確認走到同一個腳本。
+- 〔單元〕`systemd-analyze --user verify systemd/whisperwriter.service` 通過，且檔案含 `SyslogIdentifier=whisperwriter`。
+- 〔單元〕`whisper-review-web` 的正規表示式對 `whisperwriter[123]:` 與 `whispernib[123]:` 兩種行都能解析。
+- 〔單元〕`bin/whisper-correct` 與 app 用同一個 `ipc_name()`（已有）；訊息文字是新名稱。
+- 〔手動，本機〕`git pull` 後不動任何 symlink：`systemctl --user restart whisperwriter.service` 正常、Meta+Q 叫得出修正視窗、`journalctl --user -u whisperwriter.service` 照常有輸出。
+
+### 條件 5：介面、翻譯、About、README、model card 改名；內部識別字不改
+
+- 〔單元〕sweep 測試：所有使用者看得到的字串（`translate()`／`QT_TRANSLATE_NOOP` 的 source、`WINDOW_TITLE`、`TITLE`、`APP_NAME`、`NOTICE_TITLE`、系統匣提示）
+  **含 WhisperNib 的有 N 處**（正向斷言），含 WhisperWriter 的只有上游致謝那一條（白名單）。
+- 〔單元〕`tools/update_translations.py --check` 通過；`.ts` 裡新 source 都有翻譯（`tests/test_i18n_coverage.py`）。
+- 〔單元〕`src/whispercpp_backend.py` 顯示的 log 路徑等於實際的 `app_paths.log_dir()`，不是寫死的字串（B10）。
+- 〔單元〕設定鍵、`WHISPERWRITER_*` 環境變數名稱、翻譯目錄檔名與改名前相同（以清單釘住）；`tests/fixtures/config_win_v0.1.4.windows.yaml` 照常載入。
+
+### 條件 6：每一項都有測試；repo 改名最後做
+
+- 流程檢查：步驟 6 之前，`updater.REPO` 仍是舊名稱（單元測試釘住，改名後的那個 PR 才改測試）。
+- 本節的〔Windows B〕項目在第一個 WhisperNib 版本發佈前完成，結果記在該版本的 CHANGELOG。
+
+## 與其他 issue 的交互
+
+- **#42**：程式碼部分已在 `main`（`src/models.py` 的 `LEGACY_FILES`，`ci.py legacy-upgrade-test`）。#42 只動檔名、#44 只動資料夾與顯示名稱；
+  #44 依 #42 的建議補上「模型可能在哪些資料夾」的單一入口（A14）。新 models release 的 tag 不含專案名稱，#44 不用動。
+- **#5（單一執行個體）**：名稱永久不變（A15、Q10）。0.2.1 以前的舊 socket 名稱仍照 `correction_ipc.legacy_socket_path()` 的「0.3.0 後移除」計畫，與 #44 無關。
+- **#39（token 被拒時重試）**：決定 0.2.0 使用者在轉公開後能不能繼續更新（Q9）。
+- **iOS repo**：另開 issue；bundle id 不變。它以 `WHISPERWRITER_PROFILE` 匯入桌面版程式碼，這個環境變數不改（A21），所以不受影響。
+- **轉公開前的清理**（另一個工作項目）：與步驟 6 同時進行，本文不涵蓋。
+
+## 一個疑慮
+
+0.2.0／0.2.1 的 helper 在 `Start-Process` 失敗時沒有任何回報管道（結果檔只記 msiexec 的結束碼），所以「升級後程式沒有重新開啟」這種失敗**在 CI 裡也看不到**，
+只能靠 Windows B 的手動檢查。這是 Q3 傾向保守的原因，也建議另開一個 issue，讓新版的 helper 在啟動失敗時把錯誤寫進 `updater.log`。
