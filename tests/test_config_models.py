@@ -93,7 +93,8 @@ ADDED_SINCE_RC3 = {'misc.recordings_dir': None, 'misc.log_dir': None,
                    'misc.status_indicator': True,                     # rc.5 item 10
                    'correction_popup.history_length': 100,            # rc.5 item 25
                    'model_options.whispercpp.device': 'gpu',          # rc.6 item 6
-                   'misc.status_position': 'top'}                     # rc.8 item 4
+                   'misc.status_position': 'top',                     # rc.8 item 4
+                   'recording_options.max_duration': 120000}          # 0.2.1 #60
 
 
 class K1KeysAndDefaults(unittest.TestCase):
@@ -538,7 +539,7 @@ class F1RoundTrip(FacadeCase):
         with open(out, encoding='utf-8') as f:
             second = self.load(f.read())
         after = flatten(second.config)
-        self.assertEqual(len(before), 56)   # control: 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + the unknown key
+        self.assertEqual(len(before), 57)   # control: 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + the unknown key
         self.assertEqual({p: (v, type(v)) for p, v in after.items()},
                          {p: (v, type(v)) for p, v in before.items()})
 
@@ -801,6 +802,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
         'recording_options.activation_key': set(), 'recording_options.input_backend': set(),
         'recording_options.recording_mode': set(), 'recording_options.sound_device': set(),
         'recording_options.sample_rate': set(), 'recording_options.min_duration': set(),
+        'recording_options.max_duration': set(),      # 0.2.1 #60: always applies
         'recording_options.silence_duration': {'recording_options.recording_mode'},
         'recording_options.use_previous_context': {'recording_options.recording_mode'},
         'post_processing.writing_key_press_delay': {'post_processing.input_method'},
@@ -823,7 +825,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
     def test_every_setting_has_its_reviewed_dependencies(self):
         from config_models import conditions_of, setting_paths
         got = {'.'.join(k): {c['setting'] for c in conditions_of(k)} for k in setting_paths()}
-        self.assertEqual(len(self.REVIEWED), 55)   # control: the review covers all 55
+        self.assertEqual(len(self.REVIEWED), 56)   # control: the review covers all 56
         self.assertEqual(got, self.REVIEWED)
 
 
@@ -959,7 +961,7 @@ class G1GetConfigValue(FacadeCase):
         expected = with_lists(deep_merged(current_defaults(), SAMPLE_USER_CONFIG))
         self.load(SAMPLE_USER_CONFIG)
         leaves = flatten(expected)
-        self.assertEqual(len(leaves), 56)   # control: 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + the unknown key
+        self.assertEqual(len(leaves), 57)   # control: 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + the unknown key
         for path, value in leaves.items():
             got = self.ConfigManager.get_config_value(*path.split('.'))
             self.assertEqual((got, type(got)), (value, type(value)), path)
