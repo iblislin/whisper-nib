@@ -20,7 +20,7 @@ No `paths:` on purpose: this applies whenever a file is created, moved or delete
 **The root holds only:** `README.md`, `README.en.md`, `LICENSE`, `NOTICE`, `LICENSING.md`,
 `CHANGELOG.md`, the configuration templates (`config.zh-TW.yaml`, `config.zh-TW.windows.yaml` —
 many tools and docs point at them by path), the dependency manifest (`pyproject.toml` /
-`poetry.lock` after #17; `requirements*.txt` until then), `.gitignore`, `.github/`, `.claude/`,
+`poetry.lock`, #17), `.gitignore`, `.github/`, `.claude/`,
 and the directories above. A new file at the root needs a reason written in the commit message,
 and this table updated.
 

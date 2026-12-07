@@ -108,7 +108,7 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 |---|---|
 | whisper.cpp | `packaging/windows/build-whispercpp.ps1`：clone v1.9.6 並核對 commit `96ec4d9`；SPIRV-Headers 取與 SDK 相同的 Khronos tag；`-DGGML_VULKAN=ON -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_NATIVE=OFF -DBUILD_SHARED_LIBS=ON`（同 whisper.cpp 官方 Windows x64 release 的作法）；附上 app-local 的 MSVC runtime 與 OpenMP DLL；用 `dumpbin /dependents` 確認每個 import 都有著落。結果以「tag ＋ Vulkan SDK 版本 ＋ 腳本 hash」快取 |
 | Vulkan SDK | `jakoch/install-vulkan-sdk-action` v1.8.1（釘 commit），SDK 1.4.341.1 |
-| Python | 3.12.10；`pip install --require-hashes -r packaging/windows/requirements.txt`（由 `requirements.in` 用 `uv pip compile --python-platform x86_64-pc-windows-msvc` 產生） |
+| Python | 3.12.10；`pip install --require-hashes --no-deps -r packaging/windows/requirements.txt`（由 `poetry.lock` 用 `poetry export --only main,windows,build` 匯出，#17；每一行帶環境 marker，pip 只裝在 Windows 成立的那些） |
 | PyInstaller | 6.22.3，`packaging/windows/whisperwriter.spec`，one-folder、無主控台 |
 | 模型 | `ci.py fetch-models`：`gh release download`，release 名稱與檔名取自 `src/models.py`（CI 與程式共用的常數），對 `SHA256SUMS.txt` 核對 |
 | 組裝 | `packaging/windows/ci.py stage`：app ＋ `whisper.cpp\` ＋ `models\` ＋ `licenses\`；`--variant app` 不放 ggml 模型 |
@@ -136,7 +136,7 @@ whisper.cpp 的 encoder 固定處理 30 秒視窗，所以一次請求的成本�
 ## 發佈新版本
 
 1. 確認 `main` 上的單元測試全過：`QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p 'test_*.py'`。
-2. 有改 Python 依賴時：改 `packaging/windows/requirements.in`，重跑檔頭的 `uv pip compile` 指令。
+2. 有改 Python 依賴時：改 `pyproject.toml`，`poetry lock`，再 `poetry export --only main,windows,build -o packaging/windows/requirements.txt`（需要 poetry-plugin-export；雜湊預設就會寫入）。忘了匯出的話 `tests/test_poetry_lock.py` 會失敗。細節見 [`dev-setup.md`](dev-setup.md)。
 3. 想先試建：Actions → windows-msi → Run workflow。
 4. 確認 repo secret `WW_UPDATE_TOKEN` 存在且沒過期（`gh secret list -R iblislin/whisper-nib`）；沒有的話這版的 MSI 不會有自動更新。
 5. 發佈：`git tag -a win-v0.2.0 -m 'WhisperWriter zh-TW 0.2.0 (Windows)' && git push github win-v0.2.0`。版本號取自 tag，必須是 `x.y.z`，或 `x.y.z-rc.N`（測試版：只有 `beta` 頻道的使用者會收到；一樣是 prerelease）。**rc 的 MSI `ProductVersion` 只能是數字，所以 `0.2.0-rc.1` 的 MSI 內部版本是 `0.2.0`**（CI 的 `MSI_VERSION`）；完整字串仍在 `build-info.json`、資產檔名（`WhisperWriter-zhTW-0.2.0-rc.1-q8_0.msi`）與 release 標題。`AllowSameVersionUpgrades="yes"` 讓 rc.1 → rc.2 → 正式版 0.2.0 都是同版本升級，直接就地取代。手動觸發的 `version` 也可填 `0.2.0-rc.1`。
