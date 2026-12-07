@@ -930,6 +930,10 @@ The third-party components shipped with the program and the full texts of their 
         <translation>只有在「顯示狀態視窗」開啟時才有作用。</translation>
     </message>
     <message>
+        <source>Not used while Model path is set: the model in Model path is loaded instead.</source>
+        <translation>已設定模型路徑，這個欄位不會用到：程式會載入模型路徑裡的模型。</translation>
+    </message>
+    <message>
         <source>Flash attention only has an effect on the GPU: set Device to GPU first.</source>
         <translation>Flash attention 只在 GPU 上執行時有作用：請先把「運算裝置」設為 GPU。</translation>
     </message>

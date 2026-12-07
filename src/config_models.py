@@ -206,6 +206,13 @@ VAD_FILTER_ON = when('model_options.local.vad_filter', [True],
 STATUS_WINDOW_ON = when('misc.status_indicator', [True],
                         QT_TRANSLATE_NOOP('config_models',
                                           'Only has an effect while Show status window is on.'))
+# faster-whisper loads Model path when it is set and only otherwise downloads the size in Model;
+# an empty string counts as unset, like None.
+MODEL_PATH_UNSET = when(
+    'model_options.local.model_path', [None, ''],
+    QT_TRANSLATE_NOOP(
+        'config_models',
+        'Not used while Model path is set: the model in Model path is loaded instead.'))
 USES_GPU = when(
     'model_options.whispercpp.device', ['gpu'],
     QT_TRANSLATE_NOOP('config_models',
@@ -858,7 +865,7 @@ class Local(Section):
                    'turbo'] = Field(
         'base', title='Model',
         json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
-                             applies_when=[CTRANSLATE2_BACKEND]),
+                             applies_when=[CTRANSLATE2_BACKEND, MODEL_PATH_UNSET]),
         description=(
             'Which Whisper size faster-whisper downloads and runs when Model path is empty. '
             'Bigger sizes recognise more accurately and take longer; the .en sizes know only '

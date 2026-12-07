@@ -457,6 +457,33 @@ class ConditionalDisable(unittest.TestCase):
         for path in opencc + (cjk,):
             self.assertTrue(self.state(w, path), path)
 
+    def test_model_size_is_greyed_while_model_path_is_set(self):
+        # faster-whisper loads Model path when it is set; the size in Model is then ignored.
+        model, model_path = 'model_options.local.model', 'model_options.local.model_path'
+        w = window(self, **{model: 'large-v3-turbo', model_path: '/models/r3.2'})
+        self.assertTrue(w.settings[model_path].field.control.isEnabled())
+        self.assertFalse(self.state(w, model))
+        self.assertIn('模型路徑', w.settings[model].widget.toolTip())   # the zh-TW reason
+        self.assertIn('已設定模型路徑', w.settings[model].widget.toolTip())
+        self.assertEqual(w.settings[model].value(), 'large-v3-turbo')   # never cleared
+        picker = w.settings[model_path].widget
+        picker.set_value(None, user=True)                               # 「清除」
+        self.assertTrue(self.state(w, model))
+        self.assertEqual(w.settings[model].value(), 'large-v3-turbo')
+        picker.set_value('/models/r3.2', user=True)                     # picked again
+        self.assertFalse(self.state(w, model))
+        self.assertEqual(w.settings[model].value(), 'large-v3-turbo')
+
+    def test_model_size_applies_when_model_path_is_empty(self):
+        model, model_path = 'model_options.local.model', 'model_options.local.model_path'
+        for unset in (None, ''):
+            w = window(self, **{model: 'small', model_path: unset})
+            self.assertTrue(self.state(w, model), repr(unset))
+        from config_models import applicability
+        config = {'model_options': {'use_api': False, 'local': {
+            'backend': 'ctranslate2', 'model_path': ''}}}
+        self.assertTrue(applicability(['model_options', 'local', 'model'], config).applies)
+
 
 # -- validation -------------------------------------------------------------------------------
 
