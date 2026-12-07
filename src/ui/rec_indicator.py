@@ -43,6 +43,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QApplication, QWidget
 
+import gui_thread
 import icons
 from i18n import QT_TRANSLATE_NOOP, translate
 from semantic_qt.tokens import DURATION_FAST_MS, px
@@ -241,6 +242,7 @@ class RecIndicator(QWidget):
         return self._icon_name
 
     def updateStatus(self, status):
+        gui_thread.assert_gui_thread('RecIndicator.updateStatus')
         self._hide_timer.stop()
         if status not in STYLES:
             self._status = None
@@ -264,6 +266,7 @@ class RecIndicator(QWidget):
 
         Drawn as a solid coloured label (`ui <color> label`): `color` background, white text.
         """
+        gui_thread.assert_gui_thread('RecIndicator.show_notice')
         self._hide_timer.stop()
         self._status = None
         self._present(text, icon, WHITE, WHITE, color)
