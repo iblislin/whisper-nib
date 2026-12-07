@@ -131,5 +131,72 @@ class Fade(unittest.TestCase):
         self.assertEqual(self.bar.styleSheet(), '')
 
 
+class QtOwnedScrollBar(unittest.TestCase):
+    """#54: a scroll bar Qt created (a QScrollArea's) gets its fade from the application's
+    Polish filter (`install_theme_helpers`), through a Python wrapper nobody keeps. Once it was
+    collected, the fade's own wrapper went with it and Qt's next event reached a fresh
+    ScrollbarFade wrapper whose __init__ never ran: `'ScrollbarFade' object has no attribute
+    'bar'` at scrollbar.py:88/91 on every hover."""
+
+    def setUp(self):
+        import gc
+        from PySide6.QtWidgets import QLabel, QScrollArea
+        from semantic_qt import install_theme_helpers, remove_theme_helpers
+        self.gc = gc
+        install_theme_helpers(APP)
+        self.addCleanup(remove_theme_helpers, APP)
+        self.area = QScrollArea()
+        self.addCleanup(self.area.deleteLater)
+        self.area.setWidget(QLabel('line\n' * 200))
+        self.area.resize(200, 100)
+        self.area.show()                     # Polish: the helpers install the fade
+        APP.processEvents()
+
+    def collect(self):
+        self.gc.collect()
+        APP.processEvents()
+
+    def test_the_fade_survives_its_bars_wrapper_being_collected(self):
+        self.collect()
+        bar = self.area.verticalScrollBar()
+        fade = ScrollbarFade.of(bar)
+        self.assertIsNotNone(fade)
+        self.assertEqual(len(bar.findChildren(ScrollbarFade)), 1)
+        self.assertIs(fade.bar, bar)
+
+    def test_hover_and_leave_after_collection_raise_nothing(self):
+        self.collect()
+        bar = self.area.verticalScrollBar()
+        errors = []
+        previous = sys.excepthook
+        sys.excepthook = lambda *info: errors.append(info)
+        try:
+            hover(bar, handle_center(bar))
+            QApplication.sendEvent(bar, QEvent(QEvent.Leave))
+        finally:
+            sys.excepthook = previous
+        self.assertEqual(errors, [])
+
+    def test_installing_again_after_collection_keeps_one_fade(self):
+        self.collect()
+        bar = self.area.verticalScrollBar()
+        self.assertIs(ScrollbarFade.install(bar), ScrollbarFade.of(bar))
+        self.assertEqual(len(bar.findChildren(ScrollbarFade)), 1)
+
+    def test_a_destroyed_bar_leaves_no_entry_behind(self):
+        from semantic_qt import scrollbar
+        bar = QScrollBar(Qt.Vertical)
+        fade = ScrollbarFade.install(bar)
+        key = id(fade)
+        self.assertIs(scrollbar._fades.get(key), fade)
+        del fade
+        bar.deleteLater()
+        del bar
+        QTest.qWait(10)
+        APP.sendPostedEvents(None, QEvent.DeferredDelete)
+        self.collect()
+        self.assertNotIn(key, scrollbar._fades)
+
+
 if __name__ == '__main__':
     unittest.main()

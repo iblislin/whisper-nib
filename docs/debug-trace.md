@@ -41,8 +41,24 @@
 ### 讀 `stall-traces.log`
 
 - `GUI gap: start=… length_ms=…`：GUI 執行緒兩次心跳（約每 16 ms 一次）之間隔了超過 100 ms；`start` 是上一次心跳的時間。
-- 停頓超過門檻（預設 200 ms）時，faulthandler 的 C 層看門狗會在**停頓還在進行時**寫下 `Timeout (0:00:00.200000)!` 和每個執行緒的堆疊（`Thread 0x… (most recent call first)`）；同一次停頓的 `GUI gap:` 行在它**後面**（要等 GUI 恢復才寫得出來）。對照堆疊就能看出誰握著 GIL：GUI 執行緒停在哪個函式，其他執行緒（轉寫、OpenCC、存檔、錄音 callback）正在做什麼。
+- 停頓超過門檻（預設 200 ms）時，一條 Python 看門狗執行緒（`stall-watchdog`）會在**停頓還在進行時**寫下一段堆疊，**每次停頓只寫一次**：
+
+  ```
+  2026-12-07 21:52:01,310 GUI stall: start=2026-12-07 21:52:01,105 blocked_ms=205 watchdog_late_ms=3 threshold_ms=200 threads=7
+  Thread 'MainThread' ident=0x1a2b (GUI thread) (most recent call last):
+    File "...", line 123, in some_function
+      the source line
+  Thread 'busy-thread' ident=0x3c4d (most recent call last):
+    ...
+  2026-12-07 21:52:01,312 end of stall stacks
+  ```
+
+  - `start`：GUI 執行緒最後一次心跳的時間，也就是停頓開始的時間；`blocked_ms`：寫堆疊當下已經停了多久。
+  - `watchdog_late_ms`：看門狗自己晚醒了多久。看門狗要拿到 GIL 才能執行，所以這個數字大，就表示當時有執行緒握著 GIL 不放（例如一段長時間不釋放 GIL 的 C 程式碼）；這時堆疊是 GIL 被放開之後才取的。
+  - 每個執行緒一段，以名稱標示，GUI 執行緒排第一並標 `(GUI thread)`；堆疊是一般 Python traceback 的格式，最近的呼叫在最下面。
+  - 同一次停頓的 `GUI gap:` 行在這段堆疊的**後面**（要等 GUI 恢復才寫得出來）。對照堆疊就能看出誰握著 GIL：GUI 執行緒停在哪個函式，其他執行緒（轉寫、OpenCC、存檔、錄音 callback）正在做什麼。
 - 100–200 ms 的停頓只有 `GUI gap:` 行，沒有堆疊；要抓這一段就加 `--debug-stall-ms 100`。
+- 0.2.1-rc.1 以前用的是 faulthandler 的 C 層看門狗（`Timeout (0:00:00.200000)!` 開頭的段落），它在不持有 GIL 的情況下讀取其他執行緒的 frame，門檻低、執行緒多時會讓程式崩潰（#54，Windows 上 `python312.dll` `0xc0000005`）。現在改由持有 GIL 的 Python 執行緒取樣，舊格式不會再出現。
 
 ## 在 Windows 上跑
 
