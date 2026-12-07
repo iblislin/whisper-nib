@@ -454,18 +454,7 @@ class ConfigManager:
         if invalid:
             raise ValueError(_joined(invalid))
 
-        data = instance._without_profile(copy.deepcopy(instance.config))
-        data.pop(config_upgrade.VERSION_KEY, None)
-        for keys, value in instance._globals.items():    # a model's value stays in its layer
-            _set_at(data, keys, copy.deepcopy(value))
-        config_models.normalise_lists(data)     # the file always holds lists, never a string
-        overrides = instance.model_overrides
-        if overrides:
-            data[OVERRIDES_KEY] = overrides
-        reviews = {name: entry for name, entry in instance.model_reviews.items()
-                   if entry.get('accepted') or entry.get('declined')}
-        if reviews:
-            data[REVIEWS_KEY] = copy.deepcopy(reviews)
+        data = instance.file_data()
 
         if on_disk is not None and on_disk < program_version:
             backup = f'{config_path}.v{on_disk}.bak'
@@ -475,6 +464,52 @@ class ConfigManager:
         with open(config_path, 'w', encoding='utf-8') as handle:
             handle.write(f'{config_upgrade.VERSION_KEY}: {program_version}\n')
             yaml.dump(data, handle, default_flow_style=False)
+
+    def file_data(self):
+        """What the file holds (without the version line): the configuration with the profile
+        taken out and every model-scoped setting at its global value, plus the overrides and
+        the reviews under their keys."""
+        data = self._without_profile(copy.deepcopy(self.config))
+        data.pop(config_upgrade.VERSION_KEY, None)
+        for keys, value in self._globals.items():    # a model's value stays in its layer
+            _set_at(data, keys, copy.deepcopy(value))
+        config_models.normalise_lists(data)     # the file always holds lists, never a string
+        overrides = self.model_overrides
+        if overrides:
+            data[OVERRIDES_KEY] = overrides
+        reviews = {name: entry for name, entry in self.model_reviews.items()
+                   if entry.get('accepted') or entry.get('declined')}
+        if reviews:
+            data[REVIEWS_KEY] = copy.deepcopy(reviews)
+        return data
+
+    @classmethod
+    def set_global_values(cls, items):
+        """Store `(keys, value)` pairs as GLOBAL values (an import, design section 7.1): a
+        model-scoped setting's global value changes even where the model in use overrides it."""
+        instance = cls._require()
+        rollback = instance._snapshot()
+        try:
+            cls._set_global_values(instance, items)
+        except ValueError:
+            instance._restore(rollback)
+            raise
+
+    @classmethod
+    def _set_global_values(cls, instance, items):
+        plain = []
+        for keys, value in items:
+            keys = tuple(keys)
+            if config_models.is_model_scoped(keys):
+                error = config_models.field_error(keys, value)
+                if error:
+                    raise ValueError(f"{'.'.join(keys)}: {error}")
+                instance._globals[keys] = _stored_form(keys, value)
+            else:
+                plain.append((keys, value))
+        if plain:
+            cls.set_config_values(plain)
+        instance._resolve_scoped()
 
     def _without_profile(self, data):
         """`data` (a copy of the configuration) with every profile replacement undone: the
