@@ -563,6 +563,68 @@ class Morph(unittest.TestCase):
         self.frame(self.badge, 1)
         self.assertEqual(reddish(self.badge), 0)
 
+    def test_the_text_colour_is_the_in_out_cubic_blend_of_the_two_labels_text_colours(self):
+        from ui.theme import LABEL_TEXT
+        self.start()
+        white, dark = QColor('#FFFFFF'), rec_indicator._rgba(LABEL_TEXT)
+        curve =QEasingCurve(QEasingCurve.InOutCubic)
+        for fraction in (0.0, 0.25, 0.5, 0.75):
+            self.frame(self.badge, fraction)
+            eased = curve.valueForProgress(fraction)
+            got = self.badge.text_color()
+            for channel in ('red', 'green', 'blue', 'alpha'):
+                want = getattr(white, channel)() + (getattr(dark, channel)() - getattr(white, channel)()) * eased
+                self.assertAlmostEqual(getattr(got, channel)(), want, delta=1, msg=(fraction, channel))
+        self.frame(self.badge, 0.5)       # the middle is a real blend, not either end
+        self.assertNotEqual(self.badge.text_color().name(), white.name())
+        self.assertNotEqual(self.badge.text_color().name(), dark.name())
+
+    def test_the_text_colour_starts_white_and_ends_on_the_transcribing_colour(self):
+        from ui.theme import LABEL_TEXT
+        self.start()
+        self.frame(self.badge, 0)
+        self.assertEqual(self.badge.text_color().name(), QColor('#FFFFFF').name())
+        self.frame(self.badge, 1)        # reaching the end stops the animation
+        self.assertEqual(self.badge.text_color().rgba(), rec_indicator._rgba(LABEL_TEXT).rgba())
+
+    def test_text_and_background_share_one_progress(self):
+        from ui.theme import LABEL_BACKGROUND, LABEL_TEXT, RED
+        self.start()
+        red, grey = QColor(RED), QColor(LABEL_BACKGROUND)
+        white, dark = QColor('#FFFFFF'), rec_indicator._rgba(LABEL_TEXT)
+        for step in range(1, 10):
+            self.frame(self.badge, step / 10)
+            bg = (self.badge.background_color().green() - red.green()) / (grey.green() - red.green())
+            fg = (self.badge.text_color().green() - white.green()) / (dark.green() - white.green())
+            self.assertAlmostEqual(bg, fg, delta=0.03, msg=step)
+
+    def test_outside_a_morph_the_text_colour_is_the_statuss_own(self):
+        from PySide6.QtCore import QAbstractAnimation
+        from ui.theme import LABEL_TEXT
+        for status, want in (('recording', '#FFFFFF'), ('error', '#FFFFFF'), ('transcribing', LABEL_TEXT)):
+            self.badge.updateStatus('idle')
+            self.badge.updateStatus(status)
+            self.assertEqual(self.badge.morph.state(), QAbstractAnimation.Stopped)
+            self.assertEqual(self.badge.text_color().rgba(), rec_indicator._rgba(want).rgba(), status)
+
+    def test_the_logo_ink_follows_the_blended_background(self):
+        from ui.theme import ENGRAVE_INK
+        self.start()
+        calls = []
+        real = rec_indicator.icons.engraved_logo_pixmap
+
+        def spy(height, dpr, ink, highlight):
+            calls.append(QColor(ink))
+            return real(height, dpr, ink, highlight)
+        with mock.patch.object(rec_indicator.icons, 'engraved_logo_pixmap', spy):
+            for fraction in (0.0, 0.5, 0.9):
+                self.frame(self.badge, fraction)
+                self.badge.grab()
+                want = rec_indicator._over(ENGRAVE_INK, self.badge.background_color())
+                self.assertEqual(calls[-1].rgba(), want.rgba(), fraction)
+        # the ink really differs between frames (it is not the final ink all along)
+        self.assertGreater(len({c.rgba() for c in calls}), 1)
+
     def test_the_label_stays_centred_while_it_shrinks(self):
         self.start()
         centres = set()
