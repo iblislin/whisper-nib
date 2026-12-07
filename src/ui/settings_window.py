@@ -537,10 +537,13 @@ class Setting:
     def fits_one_row(self, offered):
         """Do the offered options' labels fit one row in every interface language?"""
         def fits():
+            # on the page the call is row_fits(labels), the tests' seam; inside a mode segment
+            # (#59) the depth is passed too
+            depth = self.window.mode_depth(self.keys)
+            extra = (depth,) if depth else ()
             return all(
                 self.window.row_fits([option_label(self.path, self.meta, o, language)
-                                      for o in offered],
-                                     self.window.mode_depth(self.keys))
+                                      for o in offered], *extra)
                 for language in i18n.LANGUAGES)
         return fits
 

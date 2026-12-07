@@ -1404,9 +1404,11 @@ class StatusFactsSpec(Base):
         host = self.host(local_model=None)
         facts = host.status_facts()
         # load_stage_text / load_percent: where the first load is (#51); None unless loading.
+        # path_problems: the Status page's whisper.cpp file hint (0.2.1 #59)
         self.assertEqual(set(facts), {'activation_key', 'mode', 'model', 'model_missing', 'device',
                                       'last_transcription_s', 'last_audio_s', 'reloading',
-                                      'load_stage_text', 'load_percent', 'first_load'})
+                                      'load_stage_text', 'load_percent', 'first_load',
+                                      'path_problems'})
         self.assertEqual((facts['load_stage_text'], facts['load_percent']), (None, None))
 
     def test_activation_key_and_mode(self):

@@ -961,7 +961,9 @@ class SettingOptions(Case):
     def test_a_greyed_dropdown_item_carries_the_reason_as_its_tooltip(self):
         # the input method has four options; when its labels are said not to fit one row it is
         # a dropdown, and the options whose tool is missing are greyed items
-        with mock.patch.object(sw.SettingsWindow, 'row_fits', lambda self_, labels: False):
+        # (depth: a four-option setting inside a mode segment passes it, 0.2.1 #59)
+        with mock.patch.object(sw.SettingsWindow, 'row_fits',
+                               lambda self_, labels, depth=0: False):
             w = self.make(LINUX_NOTHING)
         s = w.settings['post_processing.input_method']
         self.assertEqual(s.kind, 'dropdown')
@@ -1000,7 +1002,8 @@ class SettingOptions(Case):
     def test_the_fit_check_is_made_with_the_labels_of_each_language(self):
         calls = []
         with mock.patch.object(sw.SettingsWindow, 'row_fits',
-                               lambda self_, labels: calls.append(list(labels)) or True):
+                               lambda self_, labels, depth=0:
+                               calls.append(list(labels)) or True):
             w = self.make(WIN, overrides={})
         modes = [c for c in calls if c == ['Continuous', 'Auto stop', 'Toggle', 'Hold']]
         modes_zh = [c for c in calls if c == ['連續', '語音偵測', '按一下切換', '按住錄音']]

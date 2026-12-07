@@ -193,7 +193,8 @@ Attributes: `window`, `category`, `sub_category` (or `None`), `key`, `meta` (the
 `kind` is `widget_kind(meta, offered, fits_one_row)` where, for a setting that has fixed `options`
 and no `options_from`, `offered` is the list of options this platform offers (§4.4, computed from
 the stored value) and `fits_one_row` measures whether those options' labels fit one row in
-**every** language: it is true only if `window.row_fits(labels)` is true for each language in
+**every** language: it is true only if `window.row_fits(labels)` (in a mode segment, §6.2:
+`window.row_fits(labels, depth)`, depth = `window.mode_depth(keys)`) is true for each language in
 `i18n.LANGUAGES`, with the labels as `option_label(path, meta, option, language)` gives them. So the
 choice never depends on the interface language; one failing language makes it a dropdown. The fit
 check runs only for exactly four offered options.
@@ -677,9 +678,10 @@ height = `max(1, min(PREFERRED_SIZE[1], available.height() - FRAME_ALLOWANCE[1])
 `base = max(1, fontInfo().pixelSize())`: the width a control gets in a field when the window is at
 its minimum width.
 
-`row_fits(labels) -> bool`: builds a throw-away `ButtonGroup(labels)`, polishes it and its buttons,
-and says whether its `sizeHint().width()` is at most `control_width_at_minimum()`; the group is
-`deleteLater()`'d even if measuring raised.
+`row_fits(labels, depth=0) -> bool`: builds a throw-away `ButtonGroup(labels)`, polishes it and its
+buttons, and says whether its `sizeHint().width()` is at most `control_width_at_minimum()` less
+`depth * segment_overhead()` (0.2.1 #59: each enclosing mode segment's padding, border and block
+margins); the group is `deleteLater()`'d even if measuring raised.
 
 `bring_to_front()`: if the window is minimised `showNormal()`, else `show()`; then `raise_()` and
 `activateWindow()` (a bare `show()` leaves a minimised window down).
