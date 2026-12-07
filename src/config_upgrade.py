@@ -133,8 +133,18 @@ def upgrade_3_to_4(config, ask):
             node[keys[-1]] = config_models.comma_items(node[keys[-1]])
 
 
+def upgrade_4_to_5(config, ask):
+    """0.2.1 #13: the file may carry two new top-level keys, `model_overrides` (per-model values
+    of the model-scoped settings) and `model_reviews` (what the user accepted or declined of a
+    model's recommendations; docs/model-settings-design.md section 6).
+
+    Nothing is moved and no recommendation is applied: the step only raises the version, so a
+    version-4 program sees the file as newer and leaves it read-only instead of saving it without
+    the overrides it does not understand (section 8)."""
+
+
 # STEPS[i] takes a file from version i + 1 to i + 2. Append only; never edit a released step.
-STEPS = (upgrade_1_to_2, upgrade_2_to_3, upgrade_3_to_4)
+STEPS = (upgrade_1_to_2, upgrade_2_to_3, upgrade_3_to_4, upgrade_4_to_5)
 
 
 # -- running the chain -----------------------------------------------------------------------

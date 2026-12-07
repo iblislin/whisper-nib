@@ -37,6 +37,7 @@ class Host:
     reload_backend = main.WhisperWriterApp.reload_backend
     reload_backend_if_pending = main.WhisperWriterApp.reload_backend_if_pending
     rebuild_backend = main.WhisperWriterApp.rebuild_backend
+    _follow_model_switch = main.WhisperWriterApp._follow_model_switch
     _build_engine = main.WhisperWriterApp._build_engine
     _engine_rebuilt = main.WhisperWriterApp._engine_rebuilt
     _show_reloading = main.WhisperWriterApp._show_reloading
@@ -64,6 +65,9 @@ class Host:
         self.update_tray_status = mock.Mock()
         self.note_status = mock.Mock()
         self.on_transcription_complete = mock.Mock()
+        # #13: the recommended-settings notice and review (tests/test_review_dialog.py)
+        self.refresh_model_review = mock.Mock()
+        self.open_model_review = mock.Mock()
         self._backend_reload_pending = False
         self._backend_reloading = False
 
@@ -173,10 +177,22 @@ class Reloading(Base):
         self.host.notify.assert_called_once()
         self.assertIn('model file missing', self.host.notify.call_args.args[1])
 
+    def test_a_model_switched_by_a_download_refreshes_the_windows_scoped_values(self):
+        with mock.patch.object(main.ConfigManager, 'refresh_model', return_value=True):
+            self.host.reload_backend()
+        self.host.settings_window.show_model_scoped_values.assert_called_once()
+
+    def test_no_switch_no_refresh(self):
+        with mock.patch.object(main.ConfigManager, 'refresh_model', return_value=False):
+            self.host.reload_backend()
+        self.host.settings_window.show_model_scoped_values.assert_not_called()
+
     def test_a_good_build_is_announced(self):
         self.host.reload_backend()
         self.host.notify.assert_called_once()
         self.assertIn('引擎', self.host.notify.call_args.args[1])
+        # #13: the new model may recommend settings: the notice is refreshed after the build
+        self.host.refresh_model_review.assert_called_once()
 
     def test_a_running_recording_keeps_its_engine_until_it_ends(self):
         running = mock.Mock()

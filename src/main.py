@@ -382,6 +382,9 @@ class WhisperWriterApp(QObject):
         window.settings_applied.connect(self.on_settings_applied)
         window.restart_requested.connect(self.restart_app)
         window.correctionPopupRequested.connect(self.open_correction_popup_from_tray)
+        model_review = getattr(window, 'modelReviewRequested', None)
+        if model_review is not None:
+            model_review.connect(self.open_model_review)
 
     def attach_window(self):
         """Give the window the providers it pulls its live facts and actions from."""
@@ -550,6 +553,7 @@ class WhisperWriterApp(QObject):
             self.attach_backend_notices()
             _tray_status_if_any(self, 'idle')
             log_startup_phase('engine ready', _engine_load_detail(model))
+        _run_logged('the model review notice', self.refresh_model_review)
         controller = getattr(self, 'update_controller', None)
         if controller is not None:
             # The first update check wants the tray and the engine in place.
@@ -628,6 +632,9 @@ class WhisperWriterApp(QObject):
             self.reload_backend()
 
     def rebuild_backend(self):
+        # a download may have put another model in use without any setting changing (#13):
+        # the window then shows that model's values, or its next Apply would carry the old ones
+        _run_logged('the model switch', self._follow_model_switch)
         self._backend_reload_pending = False
         self._backend_reloading = True
         old = self.local_model
@@ -670,7 +677,62 @@ class WhisperWriterApp(QObject):
             # Clears the error state a failed first load or rebuild left on the tray (#50).
             _tray_status_if_any(self, 'idle')
             self.notify(TRAY_HINT_TITLE, tr(ENGINE_RELOADED))
+        _run_logged('the model review notice', self.refresh_model_review)
         self.reload_backend_if_pending()
+
+    # ----------------------------------------------------------------------------------
+    # a model's recommended settings (0.2.1 #13, docs/model-settings-design.md section 7)
+    # ----------------------------------------------------------------------------------
+    def _follow_model_switch(self):
+        if ConfigManager.refresh_model():
+            show = getattr(getattr(self, 'settings_window', None), 'show_model_scoped_values',
+                           None)
+            if callable(show):
+                show()
+
+    def model_review_rows(self):
+        import config_review
+        return config_review.rows_for_model(ConfigManager._require())
+
+    def refresh_model_review(self):
+        """The 「狀態」 page's notice: N recommended settings for the model in use, or none.
+        Never a modal, never applied by itself (design section 7.4)."""
+        window = getattr(self, 'settings_window', None)
+        if window is None or not hasattr(window, 'set_model_review'):
+            return
+        model = ConfigManager._require().current_model_id()
+        rows = self.model_review_rows() if model is not None else []
+        window.set_model_review(model.family if model is not None else None, len(rows))
+
+    def open_model_review(self):
+        """「檢視」: the shared review dialog; Apply writes the ticked rows into the model's
+        override and saves, Later records nothing."""
+        import config_review
+        from ui.review_dialog import MODEL, ReviewDialog
+        from semantic_qt import Modal
+        from ui.review_dialog import MODEL_TITLE
+        from i18n import translate as _translate
+        manager = ConfigManager._require()
+        model = manager.current_model_id()
+        rows = self.model_review_rows()
+        if model is None or not rows:
+            self.refresh_model_review()
+            return
+        if manager.read_only:
+            # a file newer than this program is never written: say so, change nothing
+            Modal.message(self.settings_window,
+                          _translate('review_dialog', MODEL_TITLE).format(model=model.family),
+                          '\n'.join(ConfigManager.get_notices()))
+            return
+        dialog = ReviewDialog(rows, MODEL, model.family, self.settings_window)
+        if dialog.exec() == ReviewDialog.Accepted:
+            config_review.apply_model_review(ConfigManager, rows)
+            ConfigManager.save_config()
+            window = self.settings_window
+            if hasattr(window, 'show_model_scoped_values'):
+                window.show_model_scoped_values()
+        dialog.deleteLater()
+        self.refresh_model_review()
 
     def _show_reloading(self, reloading, last_seconds=None, first=False):
         """`first`: the run's first load, worded 'Loading the model', not 'Reloading' (#51)."""

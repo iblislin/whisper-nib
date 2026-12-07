@@ -1683,6 +1683,105 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
+    <name>review_dialog</name>
+    <message>
+        <source>Review recommended settings: {model}</source>
+        <translation>檢視建議設定：{model}</translation>
+    </message>
+    <message>
+        <source>Review imported settings: {file}</source>
+        <translation>檢視匯入的設定：{file}</translation>
+    </message>
+    <message>
+        <source>Show</source>
+        <translation>展開</translation>
+    </message>
+    <message>
+        <source>Hide</source>
+        <translation>收合</translation>
+    </message>
+    <message>
+        <source>You changed this one</source>
+        <translation>你改過這一項</translation>
+    </message>
+    <message>
+        <source>Item</source>
+        <translation>項目</translation>
+    </message>
+    <message>
+        <source>Value</source>
+        <translation>值</translation>
+    </message>
+    <message>
+        <source>Default</source>
+        <translation>預設</translation>
+    </message>
+    <message>
+        <source>Current</source>
+        <translation>目前</translation>
+    </message>
+    <message>
+        <source>Recommended</source>
+        <translation>建議</translation>
+    </message>
+    <message>
+        <source>Imported</source>
+        <translation>匯入</translation>
+    </message>
+    <message>
+        <source>Reason</source>
+        <translation>理由</translation>
+    </message>
+    <message>
+        <source>{setting} (only for {model})</source>
+        <translation>{setting}（只用於 {model}）</translation>
+    </message>
+    <message>
+        <source>Later</source>
+        <translation>稍後再說</translation>
+    </message>
+    <message>
+        <source>Apply the ticked settings</source>
+        <translation>套用勾選的項目</translation>
+    </message>
+    <message>
+        <source>(not set)</source>
+        <translation>（未設定）</translation>
+    </message>
+    <message>
+        <source>(none)</source>
+        <translation>（無）</translation>
+    </message>
+    <message>
+        <source>(the value for all models)</source>
+        <translation>（所有模型共用的值）</translation>
+    </message>
+    <message>
+        <source>On</source>
+        <translation>開</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>關</translation>
+    </message>
+    <message>
+        <source>{setting}: {current} → {proposed}</source>
+        <translation>{setting}：{current} → {proposed}</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n setting(s) you have not changed will take the recommended value</source>
+        <translation>
+            <numerusform>%n 項你沒改過的設定會更新為建議值</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n setting(s) you have not changed will take the imported value</source>
+        <translation>
+            <numerusform>%n 項你沒改過的設定會改成匯入的值</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>semantic_qt</name>
     <message>
         <source>Delete</source>
@@ -1974,6 +2073,78 @@ The third-party components shipped with the program and the full texts of their 
         <translation>設定檔</translation>
     </message>
     <message>
+        <source>Value from: the default</source>
+        <translation>值來自：預設值</translation>
+    </message>
+    <message>
+        <source>Value from: the value for all models</source>
+        <translation>值來自：所有模型共用的值</translation>
+    </message>
+    <message>
+        <source>Value from: this model ({model})</source>
+        <translation>值來自：此模型（{model}）</translation>
+    </message>
+    <message>
+        <source>Value from: the profile {profile}</source>
+        <translation>值來自：profile {profile}</translation>
+    </message>
+    <message>
+        <source>Only for the model in use</source>
+        <translation>只用於目前的模型</translation>
+    </message>
+    <message>
+        <source>Back to the value for all models</source>
+        <translation>改回所有模型共用的值</translation>
+    </message>
+    <message>
+        <source>No model is in use</source>
+        <translation>目前沒有使用中的模型</translation>
+    </message>
+    <message>
+        <source>The profile {profile} sets this value; it wins over every other.</source>
+        <translation>profile {profile} 設定了這個值，它優先於其他所有來源。</translation>
+    </message>
+    <message>
+        <source>Export writes your preferences and per-model values to a file, without folders, model paths, devices or the API key. Import shows every difference before anything changes.</source>
+        <translation>匯出會把你的偏好設定與各模型的值寫成一個檔案，不含資料夾、模型路徑、裝置與 API key。匯入時會先列出每一項差異，確認後才會變更。</translation>
+    </message>
+    <message>
+        <source>Export…</source>
+        <translation>匯出…</translation>
+    </message>
+    <message>
+        <source>Import…</source>
+        <translation>匯入…</translation>
+    </message>
+    <message>
+        <source>Export settings</source>
+        <translation>匯出設定</translation>
+    </message>
+    <message>
+        <source>Import settings</source>
+        <translation>匯入設定</translation>
+    </message>
+    <message>
+        <source>Configuration (*.yaml *.yml)</source>
+        <translation>設定檔（*.yaml *.yml）</translation>
+    </message>
+    <message>
+        <source>The imported file holds the same settings as this computer.</source>
+        <translation>匯入的檔案和這台電腦的設定相同。</translation>
+    </message>
+    <message>
+        <source>The file cannot be imported: {reason}</source>
+        <translation>這個檔案無法匯入：{reason}</translation>
+    </message>
+    <message>
+        <source>The settings could not be exported: {reason}</source>
+        <translation>無法匯出設定：{reason}</translation>
+    </message>
+    <message>
+        <source>Importing discards the changes that have not been applied. Continue?</source>
+        <translation>匯入會捨棄尚未套用的修改。要繼續嗎？</translation>
+    </message>
+    <message>
         <source>Cannot apply: the configuration file is newer than this program and is never overwritten.</source>
         <translation>無法套用：設定檔比本程式新，絕不會被覆寫。</translation>
     </message>
@@ -2111,6 +2282,16 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Download model</source>
         <translation>下載模型</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n recommended setting(s) for {model}</source>
+        <translation>
+            <numerusform>{model} 有 %n 項建議設定</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Review</source>
+        <translation>檢視</translation>
     </message>
     <message>
         <source>the psutil package is not installed</source>

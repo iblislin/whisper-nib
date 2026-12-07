@@ -81,7 +81,7 @@ class Win014Upgrade(unittest.TestCase):
 
     def test_it_is_version_1_and_the_chain_ends_at_the_latest_version(self):
         self.assertEqual(self.cm.file_version, 1)
-        self.assertEqual(config_models.SCHEMA_VERSION, 4)
+        self.assertEqual(config_models.SCHEMA_VERSION, 5)
         self.assertFalse(self.cm.read_only)
         self.assertEqual(self.cm.pending_questions, [])
 

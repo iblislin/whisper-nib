@@ -18,7 +18,7 @@
 
 # The shape of this file (docs/config-schema.md). The program upgrades an older or unversioned
 # file one step at a time; raise this only together with a new step in src/config_upgrade.py.
-schema_version: 4
+schema_version: 5
 
 model_options:
   use_api: false

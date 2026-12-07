@@ -1,0 +1,34 @@
+# Recommended values of the model-scoped settings, per model id (0.2.1 #13; design:
+# docs/model-settings-design.md section 5, option A). Read by src/model_recommendations.py.
+#
+# A recommendation is ONLY a suggestion. It is never a layer of the resolution: nothing here
+# changes a value until the user accepts it in the review (「檢視建議設定」), which writes it into
+# that model's override (`model_overrides` in the user's config.yaml). See design section 6.
+#
+# Shape:
+#   <model id>:                      the canonical id (src/model_ids.py): a family such as
+#                                    whisper-turbo-zhtw-r3.2, or a variant such as
+#                                    whisper-turbo-zhtw-r3.2-q8_0 (the variant's entries win)
+#     <dotted setting path>:         a setting marked ui(model_scoped=True)
+#       value: <the recommended value, as the configuration file stores it>
+#       reason: {en: ..., zh_TW: ...}   one sentence, shown in the review
+#       source: where the evidence is (a plan section, a measurement), not shown
+#
+# tests/test_model_recommendations.py requires every id to be canonical, every path to be
+# model-scoped and every value to be one the setting accepts.
+
+whisper-turbo-zhtw-r3.2:
+  model_options.common.initial_prompt:
+    value: null
+    reason:
+      en: >-
+        This model family repeats punctuation more with a prompt: r3 measured 25.67 % CER and
+        53/300 doubled marks without one, 27.54 % and 97/300 with the base prompt; r3.2 was
+        measured without a prompt.
+      zh_TW: >-
+        這個系列的模型帶 prompt 時重複標點變多：r3 不帶 prompt 時 CER 25.67 %、重複標點 53/300，
+        帶 base prompt 時 27.54 %、97/300；r3.2 的量測也是在不帶 prompt 的情況下做的。
+    source: >-
+      profiles/breeze-turbo-r3.yaml (the r3 measurement); profiles/whisper-turbo-zhtw-r3.2.yaml
+      (null since 2026-10-23); docs/PLAN-breeze-turbo-pilot.md, "Round 3" and "Round 3.2".
+      The prompt-on / prompt-off measurement of r3.2 itself is docs/numbers-plan.md Layer 1.

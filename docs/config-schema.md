@@ -10,6 +10,16 @@ version is `config_models.SCHEMA_VERSION`; the steps between versions are `confi
 | 1 → 2 | `upgrade_1_to_2` | rc.5: `misc.hide_status_window` and `misc.recording_indicator` became `misc.status_indicator` |
 | 2 → 3 | `upgrade_2_to_3` | rc.6 item 6: `model_options.whispercpp.use_gpu` (bool) became `device` (`gpu` / `cpu`) |
 | 3 → 4 | `upgrade_3_to_4` | rc.8 item 3: `model_options.common.hotwords`, `recording_options.activation_key`, `post_processing.replacements` and `post_processing.opencc_keep` became YAML lists |
+| 4 → 5 | `upgrade_4_to_5` | 0.2.1 #13: the file may carry the top-level keys `model_overrides` and `model_reviews`; the step changes no content |
+
+### Version 5: per-model overrides
+
+`model_overrides: {<model id>: {<section>: {...}}}` holds per-model values of the settings marked
+`ui(model_scoped=True)`, and `model_reviews: {<model id>: {accepted: {...}, declined: {...}}}`
+records what the user did with a model's recommendations (docs/model-settings-design.md §6, §7).
+Step `upgrade_4_to_5` moves nothing and applies no recommendation; it exists so that a version-4
+program sees such a file as newer and leaves it read-only, instead of saving it without the
+overrides it does not apply.
 
 ### Version 4: the list settings
 

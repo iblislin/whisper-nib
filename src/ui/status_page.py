@@ -65,6 +65,8 @@ LOADING = QT_TRANSLATE_NOOP('status_page', 'Loading the model…')
 # rc.5 item 22: the app-only install has no model until one is downloaded
 NO_MODEL = QT_TRANSLATE_NOOP('status_page', 'No model downloaded yet')
 DOWNLOAD_MODEL = QT_TRANSLATE_NOOP('status_page', 'Download model')
+# 0.2.1 #13 (design section 7.4): a model's recommendations, never a modal and never at 0 rows
+MODEL_REVIEW_OPEN = QT_TRANSLATE_NOOP('status_page', 'Review')
 # Why a figure cannot be had: resources.py's reason codes.
 REASONS = {
     'psutil_missing': QT_TRANSLATE_NOOP('status_page', 'the psutil package is not installed'),
@@ -275,6 +277,8 @@ class ResourceSampler(QObject):
 class StatusPage(QWidget):
     # the 「下載模型」 button: main.py opens the model list (update_ui.ModelController)
     downloadModelRequested = Signal()
+    # the 「檢視」 button of the recommended-settings notice (#13): main.py opens the review
+    modelReviewRequested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -292,6 +296,17 @@ class StatusPage(QWidget):
         self.no_model_message = Message(None, tr(NO_MODEL), variant='warning')
         self.no_model_message.hide()
         layout.addWidget(self.no_model_message)
+        # #13: the model in use recommends settings the user has not reviewed yet
+        self.review_message = Message(None, '', variant='info')
+        self.review_message.setObjectName('status_model_review')
+        self.review_message.content.setTextFormat(Qt.PlainText)    # a model id from a file name
+        self.review_button = QPushButton(tr(MODEL_REVIEW_OPEN))
+        self.review_button.setObjectName('status_model_review_button')
+        theme.mark(self.review_button, PRIMARY_VARIANT)
+        self.review_button.clicked.connect(self.modelReviewRequested)
+        self.review_message.add_action(self.review_button)
+        self.review_message.hide()
+        layout.addWidget(self.review_message)
 
         # #53: the facts table has no use for a share column; the memory section (its own
         # heading and table) does. The item column takes only the width its labels need, the
@@ -336,6 +351,17 @@ class StatusPage(QWidget):
         self.timer = QTimer(self)
         self.timer.setInterval(REFRESH_MS)
         self.timer.timeout.connect(self._tick)
+
+    def set_model_review(self, model, count):
+        """「<model> 有 N 項建議設定」 with a 「檢視」 button; nothing at all when there is no row to
+        review (design section 7.4)."""
+        if not model or count <= 0:
+            self.review_message.hide()
+            return
+        self.review_message.setText(
+            translate('status_page', '%n recommended setting(s) for {model}', '', count)
+            .format(model=model))
+        self.review_message.show()
 
     # -- wiring ------------------------------------------------------------------------------
     def set_facts_provider(self, provider):

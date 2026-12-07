@@ -62,9 +62,9 @@ def at(config, keys):
 
 
 class TheStep(unittest.TestCase):
-    def test_it_is_the_fourth_version_and_the_last_step(self):
-        self.assertEqual(config_models.SCHEMA_VERSION, 4)
-        self.assertEqual(config_upgrade.STEPS[-1].__name__, 'upgrade_3_to_4')
+    def test_it_is_the_fourth_version_and_its_step(self):
+        self.assertGreaterEqual(config_models.SCHEMA_VERSION, 4)
+        self.assertEqual(config_upgrade.STEPS[2].__name__, 'upgrade_3_to_4')
         self.assertEqual([s.__name__ for s in config_upgrade.STEPS[:2]],
                          ['upgrade_1_to_2', 'upgrade_2_to_3'])
 
@@ -72,7 +72,7 @@ class TheStep(unittest.TestCase):
         config = json.loads(json.dumps(VERSION_3))
         outcome = config_upgrade.upgrade(config)
         self.assertEqual((outcome.from_version, outcome.to_version, outcome.questions),
-                         (3, 4, ()))
+                         (3, config_models.SCHEMA_VERSION, ()))
         for keys, expected in zip(PATHS, VERSION_3_ITEMS):
             with self.subTest(setting='.'.join(keys)):
                 self.assertEqual(at(config, keys), expected)
@@ -106,12 +106,14 @@ class TheStep(unittest.TestCase):
         config = {'schema_version': 3, 'post_processing': {'replacements': None}}
         config_upgrade.upgrade(config)
         self.assertEqual(config, {'post_processing': {'replacements': None}})
-        self.assertEqual(config_upgrade.upgrade({'schema_version': 3, 'misc': {}}).to_version, 4)
+        self.assertEqual(config_upgrade.upgrade({'schema_version': 3, 'misc': {}}).to_version,
+                         config_models.SCHEMA_VERSION)
 
     def test_a_file_without_a_version_runs_the_whole_chain(self):
         config = {'post_processing': {'replacements': 'a=>b, c=>d'}}
         outcome = config_upgrade.upgrade(config)
-        self.assertEqual((outcome.from_version, outcome.to_version), (1, 4))
+        self.assertEqual((outcome.from_version, outcome.to_version),
+                         (1, config_models.SCHEMA_VERSION))
         self.assertEqual(config['post_processing']['replacements'], ['a=>b', 'c=>d'])
 
     def test_a_value_of_another_type_is_not_touched(self):
@@ -232,7 +234,7 @@ class TheLoaderAndSaver(Case):
         cm = self.load(path)
         cm.save_config()
         text = open(path, encoding='utf-8').read()
-        self.assertEqual(text.splitlines()[0], 'schema_version: 4')
+        self.assertEqual(text.splitlines()[0], f'schema_version: {config_models.SCHEMA_VERSION}')
         saved = yaml.safe_load(text)
         for keys, expected in zip(PATHS, LOADABLE_ITEMS):
             self.assertEqual(at(saved, keys), expected)
@@ -277,7 +279,7 @@ class TheLoaderAndSaver(Case):
         for name in ('config.zh-TW.yaml', 'config.zh-TW.windows.yaml'):
             with open(os.path.join(REPO, name), encoding='utf-8-sig') as f:
                 data = yaml.safe_load(f)
-            self.assertEqual(data['schema_version'], 4, name)
+            self.assertEqual(data['schema_version'], config_models.SCHEMA_VERSION, name)
             for keys in PATHS:
                 value = at(data, keys)
                 self.assertIsInstance(value, list, (name, keys))

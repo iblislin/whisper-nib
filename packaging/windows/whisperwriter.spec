@@ -47,6 +47,9 @@ datas = [
     # (no config_schema.yaml since 0.2.0-rc.4: the schema is src/config_models.py, code)
     (default_config, '.'),
     (build_info, '.'),
+    # the models' recommended settings (0.2.1 #13): model_recommendations.FILE is read next to
+    # the modules, which is the bundle's root in a frozen build
+    (os.path.join(SRC, 'model_recommendations.yaml'), '.'),
     (os.path.join(ASSETS, '*.png'), 'assets'),
     # the completion chime (rc.6 item 14; tools/make_chime.py makes it): audio_player.chime_path
     (os.path.join(ASSETS, 'chime.wav'), 'assets'),

@@ -9,6 +9,10 @@ user's YAML file over them (upgrading an old file through `config_upgrade` on th
 optional profile on top, validates the result and reports what is wrong without refusing to
 start. Later it writes the configuration back, with the profile taken out again.
 
+Since schema version 5 (0.2.1 #13, docs/model-settings-design.md section 6) a model-scoped setting
+resolves as default < global < the override of the model in use (`model_overrides`, keyed by
+model_ids) < profile; saving puts each value back in its layer.
+
 Behaviour is specified in docs/rewrite-specs/utils.md and pinned by
 tests/rewrite_specs/test_utils_spec.py. Other modules are used through their module objects
 (`app_paths.user_config_path()`, `config_models.SCHEMA_VERSION`, ...) so that a patch on them
@@ -24,10 +28,19 @@ import yaml
 import app_paths
 import config_models
 import config_upgrade
+import model_ids
 from i18n import QT_TRANSLATE_NOOP, translate
 
 PROFILE_ENV = 'WHISPERWRITER_PROFILE'
 PROFILES_DIR = 'profiles'
+
+# The file's top-level keys of the per-model layer (#13, schema version 5). They are never
+# settings: the loader takes them out of the file's dict and the saver puts them back.
+OVERRIDES_KEY = 'model_overrides'
+REVIEWS_KEY = 'model_reviews'
+
+# Where a model-scoped value comes from (ConfigManager.value_source).
+SOURCE_DEFAULT, SOURCE_GLOBAL, SOURCE_MODEL, SOURCE_PROFILE = 'default', 'global', 'model', 'profile'
 
 # Both texts are keys of the Qt catalogue (context 'config_upgrade'): keep them byte-identical,
 # and keep them as literals inside the marker call, which is what lupdate scans for.
@@ -77,6 +90,15 @@ def _merge_into(dest, source):
             dest[key] = value
 
 
+def _parent_of(config, keys):
+    """The dict that holds the last key of `keys`, or None when a level on the way is missing
+    or not a dict (a file may have `common:` empty, or `model_options: 5`)."""
+    node = config
+    for key in keys[:-1]:
+        node = node.get(key) if isinstance(node, dict) else None
+    return node if isinstance(node, dict) else None
+
+
 def _set_at(config, keys, value):
     """config[k1][k2]... = value, where every level on the way already exists."""
     node = config
@@ -105,6 +127,84 @@ def _joined(findings):
     return '; '.join(f'{path}: {message}' for path, message in findings)
 
 
+def _stored_form(keys, value):
+    """A value of a model-scoped setting as the program holds it (a list setting: its items)."""
+    if config_models.field_meta(keys).get('list'):
+        return config_models.list_items(value)
+    return copy.deepcopy(value)
+
+
+def _nest(flat):
+    """{keys: value} -> the nested dict a file holds."""
+    out = {}
+    for keys, value in flat.items():
+        node = out
+        for key in keys[:-1]:
+            node = node.setdefault(key, {})
+        node[keys[-1]] = copy.deepcopy(value)
+    return out
+
+
+def _clean_overrides(raw):
+    """The `model_overrides` of a file, made safe: {canonical id: {keys: value}}.
+
+    A key that is not a model-scoped setting is dropped, and so is a value its setting refuses,
+    each with a printed note; an id from before #42 is merged into its current name (the current
+    name's own values win)."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        print(f'Configuration note: {OVERRIDES_KEY} is not a mapping; ignored.')
+        return {}
+    out = {}
+    # legacy names first, so the current name's values are laid over them
+    for name in sorted(raw, key=lambda n: model_ids.canonical(str(n)) == str(n)):
+        section = raw[name]
+        model = model_ids.canonical(str(name))
+        if not isinstance(section, dict):
+            print(f'Configuration note: {OVERRIDES_KEY}.{name} is not a mapping; ignored.')
+            continue
+        for keys in _leaf_paths(section):
+            value = config_models.lookup(section, keys)
+            dotted = '.'.join(keys)
+            if not config_models.is_model_scoped(keys):
+                print(f'Configuration note: {OVERRIDES_KEY}.{name}.{dotted} is not a setting a '
+                      'model can override; ignored.')
+                continue
+            error = config_models.field_error(keys, value)
+            if error:
+                print(f'Configuration problem at {OVERRIDES_KEY}.{name}.{dotted}: {error}; '
+                      'ignored.')
+                continue
+            out.setdefault(model, {})[keys] = _stored_form(keys, value)
+    return out
+
+
+def _leaf_paths(section, trail=()):
+    for key, value in section.items():
+        here = trail + (key,)
+        if isinstance(value, dict):
+            yield from _leaf_paths(value, here)
+        else:
+            yield here
+
+
+def _clean_reviews(raw):
+    """`model_reviews` as {canonical id: {'accepted': {dotted: value}, 'declined': {...}}}."""
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    for name, entry in raw.items():
+        if not isinstance(entry, dict):
+            continue
+        model = model_ids.canonical(str(name))
+        target = out.setdefault(model, {'accepted': {}, 'declined': {}})
+        for kind in ('accepted', 'declined'):
+            if isinstance(entry.get(kind), dict):
+                target[kind].update(copy.deepcopy(entry[kind]))
+    return out
+
+
 class ConfigManager:
     _instance = None
 
@@ -121,6 +221,20 @@ class ConfigManager:
         self._profile_undo = {}
         # the name of the profile laid over the configuration ('' for none), for the decode log
         self.active_profile = ''
+        # #13: the per-model layer. model_overrides: {canonical id: {keys: value}};
+        # _globals: {keys: value} of every model-scoped setting (default merged with the file);
+        # model_reviews: {id: {'accepted': {dotted: value}, 'declined': {dotted: value}}}
+        self._overrides = {}
+        self._globals = {}
+        self.model_reviews = {}
+        self._model_id = None
+        # (path, message) of a model-scoped global value the file gives and the models refuse:
+        # reported by _validate like any other problem (the effective value is already fixed)
+        self._scoped_problems = []
+
+    # Which whisper.cpp model is in use, given the configured path (models.resolve_model when
+    # None). A class attribute so that a test can put a resolver that never reads the disk.
+    model_resolver = None
 
     # -- the singleton ---------------------------------------------------------------------
     @classmethod
@@ -178,12 +292,25 @@ class ConfigManager:
         cls.set_config_values([(keys, value)])
 
     @classmethod
-    def set_config_values(cls, items):
-        """Store every `(keys, value)` or none: the batch is judged once all of it is in."""
+    def set_config_values(cls, items, baseline=None):
+        """Store every `(keys, value)` or none: the batch is judged once all of it is in.
+
+        `baseline` ({keys: value}) is what a form showed for its model-scoped settings when it
+        was loaded: a value equal to it is unchanged and is skipped, even if the model in use
+        changed meanwhile (#13). Without one, unchanged means equal to the value in effect."""
+        from config_review import same
         instance = cls._require()
-        rollback = copy.deepcopy(instance.config)
+        rollback = instance._snapshot()
+        displayed_model = instance._model_id    # the layer a form's values were shown from
         touched = set()
+        scoped = []
         for keys, value in items:
+            keys = tuple(keys)
+            if config_models.is_model_scoped(keys):
+                shown = (baseline[keys] if baseline and keys in baseline
+                         else config_models.lookup(instance.config, keys))
+                if same(keys, value, shown):
+                    continue    # unchanged: never copied into a layer (a whole form is applied)
             node = instance.config
             for key in keys[:-1]:
                 if not isinstance(node.get(key), dict):
@@ -191,11 +318,26 @@ class ConfigManager:
                 node = node[key]
             node[keys[-1]] = value
             touched.add('.'.join(keys))
+            if config_models.is_model_scoped(keys):
+                scoped.append((keys, value))
         refused = [found for found in config_models.problems(instance.config)
                    if found[0] in touched]
         if refused:
-            instance.config = rollback
+            instance._restore(rollback)
             raise ValueError(_joined(refused))
+        # a changed model-scoped value goes to the layer it was shown from: the override of the
+        # model in use BEFORE the batch where there is one, else the global value; then, if the
+        # batch switched the model, the new model's values come into effect (review ruling 5)
+        new_id = instance._current_id()
+        for keys, value in scoped:
+            winner = instance._winning_override(keys, displayed_model)
+            if winner is not None:
+                instance._overrides[winner][keys] = _stored_form(keys, value)
+            else:
+                instance._globals[keys] = _stored_form(keys, value)
+        if new_id != instance._model_id:
+            instance._model_id = new_id
+            instance._resolve_scoped()
 
     # -- loading ---------------------------------------------------------------------------
     def load_user_config(self, config_path=None):
@@ -208,6 +350,10 @@ class ConfigManager:
         self.pending_questions = []
         self._profile_undo = {}
         self.active_profile = ''
+        self._overrides = {}
+        self.model_reviews = {}
+        self._model_id = None
+        self._scoped_problems = []
 
         if config_path and os.path.isfile(config_path):
             try:
@@ -222,12 +368,17 @@ class ConfigManager:
                 self.file_version = outcome.from_version
                 self.read_only = outcome.newer
                 self.pending_questions = config_upgrade.unanswered(outcome, self.upgrade_answers)
+                self._overrides = _clean_overrides(parsed.pop(OVERRIDES_KEY, None))
+                self.model_reviews = _clean_reviews(parsed.pop(REVIEWS_KEY, None))
                 _merge_into(self.config, parsed)
 
         for notice in self.notices():
             print(f'Configuration note: {notice}')
 
+        self._take_globals()
         self.apply_profile(os.environ.get(PROFILE_ENV, '').strip())
+        self._model_id = self._current_id()
+        self._resolve_scoped(announce=True)
         self._validate()
 
     def apply_profile(self, name):
@@ -272,6 +423,14 @@ class ConfigManager:
             default = config_models.lookup(defaults, keys)
             print(f'Configuration problem at {path}: {message}; using the default {default!r}.')
             _set_at(self.config, keys, default)
+        # a refused model-scoped global value: its layer already holds the default, and the
+        # effective value (that default, or the model's override) needs no repair
+        for path, message in getattr(self, '_scoped_problems', []):
+            if any(found_path == path for found_path, _ in self.problems):
+                continue
+            default = config_models.lookup(defaults, tuple(path.split('.')))
+            print(f'Configuration problem at {path}: {message}; using the default {default!r}.')
+            self.problems.append((path, message))
 
         # a list setting is a list of items from here on (a hand-written comma string, or null,
         # is read the way the models read it)
@@ -325,9 +484,7 @@ class ConfigManager:
         if invalid:
             raise ValueError(_joined(invalid))
 
-        data = instance._without_profile(copy.deepcopy(instance.config))
-        data.pop(config_upgrade.VERSION_KEY, None)
-        config_models.normalise_lists(data)     # the file always holds lists, never a string
+        data = instance.file_data()
 
         if on_disk is not None and on_disk < program_version:
             backup = f'{config_path}.v{on_disk}.bak'
@@ -337,6 +494,54 @@ class ConfigManager:
         with open(config_path, 'w', encoding='utf-8') as handle:
             handle.write(f'{config_upgrade.VERSION_KEY}: {program_version}\n')
             yaml.dump(data, handle, default_flow_style=False)
+
+    def file_data(self):
+        """What the file holds (without the version line): the configuration with the profile
+        taken out and every model-scoped setting at its global value, plus the overrides and
+        the reviews under their keys."""
+        data = self._without_profile(copy.deepcopy(self.config))
+        data.pop(config_upgrade.VERSION_KEY, None)
+        for keys, value in self._globals.items():    # a model's value stays in its layer
+            parent = _parent_of(data, keys)
+            if parent is not None:
+                parent[keys[-1]] = copy.deepcopy(value)
+        config_models.normalise_lists(data)     # the file always holds lists, never a string
+        overrides = self.model_overrides
+        if overrides:
+            data[OVERRIDES_KEY] = overrides
+        reviews = {name: entry for name, entry in self.model_reviews.items()
+                   if entry.get('accepted') or entry.get('declined')}
+        if reviews:
+            data[REVIEWS_KEY] = copy.deepcopy(reviews)
+        return data
+
+    @classmethod
+    def set_global_values(cls, items):
+        """Store `(keys, value)` pairs as GLOBAL values (an import, design section 7.1): a
+        model-scoped setting's global value changes even where the model in use overrides it."""
+        instance = cls._require()
+        rollback = instance._snapshot()
+        try:
+            cls._set_global_values(instance, items)
+        except ValueError:
+            instance._restore(rollback)
+            raise
+
+    @classmethod
+    def _set_global_values(cls, instance, items):
+        plain = []
+        for keys, value in items:
+            keys = tuple(keys)
+            if config_models.is_model_scoped(keys):
+                error = config_models.field_error(keys, value)
+                if error:
+                    raise ValueError(f"{'.'.join(keys)}: {error}")
+                instance._globals[keys] = _stored_form(keys, value)
+            else:
+                plain.append((keys, value))
+        if plain:
+            cls.set_config_values(plain)
+        instance._resolve_scoped()
 
     def _without_profile(self, data):
         """`data` (a copy of the configuration) with every profile replacement undone: the
@@ -358,6 +563,168 @@ class ConfigManager:
             else:
                 parent[keys[-1]] = copy.deepcopy(before)
         return data
+
+    # -- the per-model layer (#13, docs/model-settings-design.md section 6) -----------------
+    @property
+    def model_overrides(self):
+        """{canonical model id: nested dict}: the overrides as the file holds them."""
+        return {name: _nest(flat) for name, flat in self._overrides.items() if flat}
+
+    def _snapshot(self):
+        return (copy.deepcopy(self.config), copy.deepcopy(self._overrides),
+                copy.deepcopy(self._globals), self._model_id)
+
+    def _restore(self, snapshot):
+        self.config, self._overrides, self._globals, self._model_id = snapshot
+
+    def _take_globals(self):
+        """Remember the global value of every model-scoped setting (the default merged with the
+        file); a value its setting refuses is remembered as the default."""
+        defaults = config_models.Config().model_dump()
+        self._globals = {}
+        self._scoped_problems = []
+        for keys in config_models.model_scoped_paths():
+            parent = _parent_of(self.config, keys)
+            value = config_models.lookup(self.config, keys)
+            error = config_models.field_error(keys, value) if parent is not None else None
+            if parent is None or keys[-1] not in parent:
+                value = config_models.lookup(defaults, keys)
+            elif error:
+                self._scoped_problems.append(('.'.join(keys), error))
+                value = config_models.lookup(defaults, keys)
+            self._globals[keys] = _stored_form(keys, value)
+
+    def _current_id(self):
+        return model_ids.model_id(self.config.get('model_options'), resolve=self.model_resolver)
+
+    def _winning_override(self, keys, model=None):
+        """The id whose override provides the setting at `keys` for `model` (a ModelId; the
+        model in use by default), or None when no override does."""
+        model = self._model_id if model is None else model
+        if not model:
+            return None
+        for name in model.lookup_order():
+            if keys in self._overrides.get(name, {}):
+                return name
+        return None
+
+    def _resolve_scoped(self, announce=False):
+        """Put the effective value of every model-scoped setting in self.config: the model's
+        override, else the global value; a profile's value stays where the profile put it."""
+        used = []
+        for keys, value in self._globals.items():
+            if keys in self._profile_undo:
+                continue
+            parent = _parent_of(self.config, keys)
+            if parent is None:      # a malformed section is left as the file has it
+                continue
+            winner = self._winning_override(keys)
+            if winner is not None:
+                value = self._overrides[winner][keys]
+                used.append('.'.join(keys))
+            parent[keys[-1]] = copy.deepcopy(value)
+        if announce and used:
+            print(f"Model '{self._model_id.family}' settings applied: {', '.join(used)}")
+
+    def current_model_id(self):
+        """The ModelId of the model in use, or None."""
+        return self._model_id
+
+    @classmethod
+    def refresh_model(cls):
+        """Look again at which model is in use (a download may have changed it without any
+        setting changing) and switch the model-scoped values if it changed. True if it did."""
+        instance = cls._require()
+        new_id = instance._current_id()
+        if new_id == instance._model_id:
+            return False
+        instance._model_id = new_id
+        instance._resolve_scoped()
+        return True
+
+    def global_value(self, keys):
+        return copy.deepcopy(self._globals.get(tuple(keys)))
+
+    def override_value(self, model, keys, default=None):
+        """The override of `model` (an id) for the setting at `keys`, or `default`."""
+        flat = self._overrides.get(model_ids.canonical(model), {})
+        return copy.deepcopy(flat.get(tuple(keys), default))
+
+    def value_source(self, keys):
+        """Where the effective value of a model-scoped setting comes from: SOURCE_PROFILE,
+        SOURCE_MODEL, SOURCE_GLOBAL (the user's global value differs from the default) or
+        SOURCE_DEFAULT."""
+        keys = tuple(keys)
+        if keys in self._profile_undo:
+            return SOURCE_PROFILE
+        if self._winning_override(keys) is not None:
+            return SOURCE_MODEL
+        default = _stored_form(keys, config_models.lookup(config_models.Config().model_dump(), keys))
+        value = self._globals.get(keys, _stored_form(keys, config_models.lookup(self.config, keys)))
+        return SOURCE_DEFAULT if value == default else SOURCE_GLOBAL
+
+    @classmethod
+    def get_scope(cls, keys):
+        """(source, ModelId or None, profile name) of a model-scoped setting, for the settings
+        window's 「值來自」 line."""
+        instance = cls._require()
+        return instance.value_source(keys), instance._model_id, instance.active_profile
+
+    @classmethod
+    def set_scope(cls, keys, scope):
+        """'model': the model in use gets an override holding the value in effect now (its
+        family id: design answer 2); 'global': its overrides of the setting are removed."""
+        instance = cls._require()
+        keys = tuple(keys)
+        if not config_models.is_model_scoped(keys):
+            raise ValueError(f"{'.'.join(keys)} is not a model-scoped setting")
+        if scope == 'global':
+            cls.reset_to_global(keys)
+            return
+        if scope != 'model':
+            raise ValueError(f'unknown scope {scope!r}')
+        if not instance._model_id or instance._winning_override(keys) is not None:
+            return
+        value = config_models.lookup(instance.config, keys)
+        instance._overrides.setdefault(instance._model_id.family, {})[keys] = \
+            _stored_form(keys, value)
+
+    @classmethod
+    def reset_to_global(cls, keys):
+        """Remove the model in use's overrides (variant and family) of the setting at `keys`."""
+        instance = cls._require()
+        keys = tuple(keys)
+        for name in (instance._model_id.lookup_order() if instance._model_id else []):
+            instance._overrides.get(name, {}).pop(keys, None)
+        instance._overrides = {n: flat for n, flat in instance._overrides.items() if flat}
+        instance._resolve_scoped()
+
+    @classmethod
+    def set_model_override(cls, model, keys, value):
+        """Store `value` as `model`'s override of the setting at `keys` (the one door through
+        which an accepted recommendation becomes a value: design section 6)."""
+        instance = cls._require()
+        keys = tuple(keys)
+        if not config_models.is_model_scoped(keys):
+            raise ValueError(f"{'.'.join(keys)} is not a model-scoped setting")
+        error = config_models.field_error(keys, value)
+        if error:
+            raise ValueError(f"{'.'.join(keys)}: {error}")
+        instance._overrides.setdefault(model_ids.canonical(model), {})[keys] = \
+            _stored_form(keys, value)
+        instance._resolve_scoped()
+
+    @classmethod
+    def record_review(cls, model, accepted=None, declined=None):
+        """Remember what the user did with a model's recommendations ({dotted path: value})."""
+        instance = cls._require()
+        entry = instance.model_reviews.setdefault(model_ids.canonical(model),
+                                                  {'accepted': {}, 'declined': {}})
+        for kind, values in (('accepted', accepted), ('declined', declined)):
+            for path, value in (values or {}).items():
+                entry[kind][path] = copy.deepcopy(value)
+                other = entry['declined' if kind == 'accepted' else 'accepted']
+                other.pop(path, None)
 
     # -- the schema versioning -------------------------------------------------------------
     @classmethod

@@ -61,6 +61,12 @@ def translations_dirs():
 
 _installed = []
 _catalogues = {}
+_language = None
+
+
+def current_language():
+    """The language install() put in ('zh_TW' / 'en'), or None (English source texts)."""
+    return _language
 
 
 def translate_in(language, context, text, directories=None):
@@ -89,8 +95,10 @@ def install(language, app=None, directories=None):
     folder, which the MSI ships, else Qt's). Replaces whatever an earlier call installed.
     Returns the names of the catalogues that loaded.
     """
+    global _language
     app = app or QCoreApplication.instance()
     uninstall(app)
+    _language = language
     directories = list(directories or translations_dirs())
     locale = QLocale(language)
     loaded = []
@@ -108,6 +116,8 @@ def install(language, app=None, directories=None):
 
 def uninstall(app=None):
     """Remove every translator install() put in (back to the English source strings)."""
+    global _language
+    _language = None
     app = app or QCoreApplication.instance()
     while _installed:
         translator = _installed.pop()

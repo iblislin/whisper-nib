@@ -430,6 +430,13 @@ class Field(QWidget):
         self.notes.append(label)
         return label
 
+    def add_line(self, widget):
+        """A widget on its own line under the control, where a note goes (e.g. a row of small
+        controls that belong to the field). Returns it."""
+        layout = self.layout()
+        layout.insertWidget(layout.indexOf(self.prompt), widget)
+        return widget
+
     # help ----------------------------------------------------------------------------------
     def description(self):
         return self._description
