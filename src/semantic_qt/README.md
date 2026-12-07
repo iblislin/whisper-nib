@@ -7,7 +7,9 @@ A small, self-contained component set that reproduces [Semantic UI](https://sema
 Python standard library, so it can be lifted out of WhisperWriter as its own library.
 
 Every colour, padding, radius and timing is copied from `semantic-ui-css` 2.5.0 (MIT) and kept in
-`tokens.py`, each group commented with the CSS file it comes from. Lengths Semantic gives in
+`tokens.py`, each group commented with the CSS file it comes from (a few values come from
+Fomantic-UI 2.9.4, also MIT). Both MIT texts are in `LICENSES/`; keep that folder when lifting
+the package out. Lengths Semantic gives in
 `em`/`rem` stay in those units and are converted against the application's base font
 (`tokens.px(em, base_px)`), so the proportions stay Semantic's at any font size.
 

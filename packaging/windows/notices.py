@@ -247,9 +247,14 @@ def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo):
         content = _read(path)
         return [(name, content)] if content else []
 
-    css_notice = ('The theme copies values (colours, radii, paddings) from the CSS of this '
-                  'project, whose files state: "Released under the MIT license '
-                  '(http://opensource.org/licenses/MIT)".')
+    # #41: the theme copies values (colours, radii, paddings) from these projects' CSS; their MIT
+    # texts are kept verbatim in src/semantic_qt/LICENSES/ (semantic-ui-css: LICENSE of the tag
+    # Semantic-Org/Semantic-UI-CSS 2.5.0; fomantic-ui-css: LICENSE.md of the tag
+    # fomantic/Fomantic-UI-CSS 2.9.4, byte-identical to the fomantic-ui 2.9.4 npm package's).
+    # Fomantic's LICENSE.md has no copyright line, so the one its CSS header carries is quoted.
+    css_licences = os.path.join(repo, 'src', 'semantic_qt', 'LICENSES')
+    fomantic_copyright = ('The header of dist/semantic.css of fomantic-ui 2.9.4 reads: '
+                          '"Copyright 2025 Contributors. Released under the MIT license".')
     return [
         Entry('Python', platform.python_version(), 'PSF-2.0',
               text('LICENSE.txt', python_licence), 'https://www.python.org/'),
@@ -258,9 +263,12 @@ def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo):
         Entry('Phosphor Icons', '2.1.1', 'MIT',
               text('LICENSE', os.path.join(repo, 'assets', 'phosphor', 'LICENSE')),
               'https://github.com/phosphor-icons/core'),
-        Entry('Semantic UI (semantic-ui-css)', '2.5.0', 'MIT', [('notice', css_notice)],
+        Entry('Semantic UI (semantic-ui-css)', '2.5.0', 'MIT',
+              text('LICENSE', os.path.join(css_licences, 'Semantic-UI-CSS-2.5.0-LICENSE')),
               'https://github.com/Semantic-Org/Semantic-UI-CSS'),
-        Entry('Fomantic-UI (fomantic-ui-css)', '2.9.4', 'MIT', [('notice', css_notice)],
+        Entry('Fomantic-UI (fomantic-ui-css)', '2.9.4', 'MIT',
+              text('LICENSE.md', os.path.join(css_licences, 'Fomantic-UI-2.9.4-LICENSE.md'))
+              + [('copyright', fomantic_copyright)],
               'https://github.com/fomantic/Fomantic-UI'),
         Entry('WhisperWriter logo', '', 'Apache-2.0',
               text('LICENSE', os.path.join(repo, 'assets', 'logo', 'LICENSE')), ''),
@@ -281,9 +289,10 @@ def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo):
 
 def hand_problems(entries):
     """Hand entries that must carry a text but do not (the CI build fails on these)."""
-    required = ('Python', 'whisper.cpp', 'Phosphor Icons', 'WhisperWriter logo')
+    required = ('Python', 'whisper.cpp', 'Phosphor Icons', 'WhisperWriter logo',
+                'Semantic UI (semantic-ui-css)', 'Fomantic-UI (fomantic-ui-css)')
     return [f'{e.name}: licence text not found' for e in entries
-            if e.name in required and not e.texts]
+            if e.name in required and not any(n.startswith('LICENSE') for n, _t in e.texts)]
 
 
 def render(entries, hand):

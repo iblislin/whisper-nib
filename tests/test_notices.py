@@ -365,5 +365,40 @@ class HandList(unittest.TestCase):
         self.assertTrue(any('Python' in p for p in problems), problems)
 
 
+class ThemeLicences(unittest.TestCase):
+    """#41: the theme's values come from Semantic UI 2.5.0 and Fomantic-UI 2.9.4 CSS; the notices
+    quote their MIT texts from src/semantic_qt/LICENSES/, not a one-line paraphrase."""
+
+    SEMANTIC = 'Semantic UI (semantic-ui-css)'
+    FOMANTIC = 'Fomantic-UI (fomantic-ui-css)'
+
+    def entries(self, repo=REPO):
+        return {e.name: e for e in notices.hand_entries(None, 'v1.9.6', None, repo)}
+
+    def test_both_entries_quote_the_mit_text_from_the_repo(self):
+        names = self.entries()
+        semantic = dict(names[self.SEMANTIC].texts)
+        self.assertIn('Copyright (c) 2015 Semantic Org', semantic['LICENSE'])
+        self.assertIn('Permission is hereby granted, free of charge', semantic['LICENSE'])
+        fomantic = dict(names[self.FOMANTIC].texts)
+        self.assertIn('Permission is hereby granted, free of charge', fomantic['LICENSE.md'])
+        self.assertIn('Copyright 2025 Contributors', fomantic['copyright'])
+
+    def test_the_texts_are_rendered(self):
+        text = notices.render([], list(self.entries().values()))
+        self.assertIn(self.SEMANTIC + ' 2.5.0 -- LICENSE', text)
+        self.assertIn(self.FOMANTIC + ' 2.9.4 -- LICENSE.md', text)
+
+    def test_a_missing_theme_licence_file_is_a_problem(self):
+        empty_repo = tempfile.mkdtemp()     # no src/semantic_qt/LICENSES/ in it
+        problems = notices.hand_problems(list(self.entries(empty_repo).values()))
+        self.assertTrue(any(self.SEMANTIC in p for p in problems), problems)
+        self.assertTrue(any(self.FOMANTIC in p for p in problems), problems)    # copyright note alone is not enough
+
+    def test_with_the_files_present_neither_is_a_problem(self):
+        problems = notices.hand_problems(list(self.entries().values()))
+        self.assertFalse([p for p in problems if 'UI' in p], problems)
+
+
 if __name__ == '__main__':
     unittest.main()

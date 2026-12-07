@@ -24,7 +24,8 @@
 | whisper-large-v3-turbo（模型的基底） | MIT | 微調模型的基底 |
 | Whisper 的 tokenizer 詞彙（`assets/whisper-tokenizer.json`，取自 openai/whisper-large-v3-turbo） | MIT | 計算初始提示詞與自訂詞彙的 token 數（0.2.0-rc.6 起隨 Windows 安裝版附上） |
 | Hugging Face tokenizers | Apache-2.0 | 上述 token 的計算（Windows 安裝版內附） |
-| Semantic UI 2.5.0（semantic-ui-css，© Semantic Org） | MIT | 介面主題的顏色、圓角、間距等數值（`src/ui/theme.py`，見 `docs/ui-theme.md`） |
+| Semantic UI 2.5.0（semantic-ui-css，© Semantic Org） | MIT（全文：[`src/semantic_qt/LICENSES/Semantic-UI-CSS-2.5.0-LICENSE`](src/semantic_qt/LICENSES/Semantic-UI-CSS-2.5.0-LICENSE)） | 介面主題的顏色、圓角、間距等數值（`src/ui/theme.py`、`src/semantic_qt/tokens.py`，見 `docs/ui-theme.md`） |
+| Fomantic-UI 2.9.4（fomantic-ui-css，© Contributors，見其 CSS 檔頭） | MIT（全文：[`src/semantic_qt/LICENSES/Fomantic-UI-2.9.4-LICENSE.md`](src/semantic_qt/LICENSES/Fomantic-UI-2.9.4-LICENSE.md)） | `src/semantic_qt` 部分元件的設計數值取自它的 CSS（例如 `message`、按鈕的陰影，見 `src/semantic_qt/tokens.py` 與 `docs/ui-theme.md`） |
 | Phosphor Icons 2.1.1（© Phosphor Icons） | MIT | 介面圖示（`assets/phosphor/`） |
 | pydantic | MIT | 設定 schema 的型別與檢查 |
 
@@ -56,7 +57,8 @@ Windows 安裝版在安裝資料夾的 `licenses\` 附上本程式的 Apache-2.0
 | whisper-large-v3-turbo (base of the fine-tuned model) | MIT | base of the fine-tuned model |
 | Whisper tokenizer vocabulary (`assets/whisper-tokenizer.json`, from openai/whisper-large-v3-turbo) | MIT | counts the tokens of the initial prompt and the hotwords (shipped with the Windows installer from 0.2.0-rc.6) |
 | Hugging Face tokenizers | Apache-2.0 | does that counting (bundled in the Windows installer) |
-| Semantic UI 2.5.0 (semantic-ui-css, © Semantic Org) | MIT | colours, radii, paddings and other values of the UI theme (`src/ui/theme.py`, see `docs/ui-theme.md`) |
+| Semantic UI 2.5.0 (semantic-ui-css, © Semantic Org) | MIT (text: [`src/semantic_qt/LICENSES/Semantic-UI-CSS-2.5.0-LICENSE`](src/semantic_qt/LICENSES/Semantic-UI-CSS-2.5.0-LICENSE)) | colours, radii, paddings and other values of the UI theme (`src/ui/theme.py`, `src/semantic_qt/tokens.py`, see `docs/ui-theme.md`) |
+| Fomantic-UI 2.9.4 (fomantic-ui-css, © Contributors per its CSS header) | MIT (text: [`src/semantic_qt/LICENSES/Fomantic-UI-2.9.4-LICENSE.md`](src/semantic_qt/LICENSES/Fomantic-UI-2.9.4-LICENSE.md)) | design values of some `src/semantic_qt` components are taken from its CSS (e.g. `message`, the button shadow; see `src/semantic_qt/tokens.py` and `docs/ui-theme.md`) |
 | Phosphor Icons 2.1.1 (© Phosphor Icons) | MIT | UI icons (`assets/phosphor/`) |
 | pydantic | MIT | typed config schema and validation |
 
