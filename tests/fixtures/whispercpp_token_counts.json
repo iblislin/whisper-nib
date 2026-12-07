@@ -1,0 +1,1261 @@
+{
+"source": "whisper_tokenize() of whisper.cpp v1.9.6 (libwhisper, ggml-breeze-turbo-r32-q8_0.bin; the standard multilingual vocabulary, 50257 tokens)",
+"cases": [
+[
+"Claude Code, glab snippet, MCP",
+12
+],
+[
+"Kafka, Docker",
+5
+],
+[
+"it's don't we'll I've",
+8
+],
+[
+"台灣 繁體中文 語音輸入",
+13
+],
+[
+"Kafka, Docker, don't, it's 3.14 台灣 😀 GitLab",
+20
+],
+[
+"  leading and  inner   spaces  ",
+10
+],
+[
+"line one\nline two\r\n\tTabbed",
+11
+],
+[
+"a",
+1
+],
+[
+"'s",
+1
+],
+[
+"3.14159 2026-12-07",
+11
+],
+[
+"[_BEG_] <|endoftext|> <|startoftranscript|>",
+21
+],
+[
+"日本語 한국어 Ünïcödé",
+11
+],
+[
+" ",
+1
+],
+[
+"你好，世界！今天天氣很好。",
+13
+],
+[
+"abc3.14'Claude Code……”?，”語音輸入MCP。aGitLab3.14😀",
+36
+],
+[
+"-aIOT-49\\<|endoftext|><|endoftext|>)Kafka, Dockerdon't<|endoftext|>)45673.14  '한국어… 한국어we'll”\\WhisperWriter繁體中文　",
+70
+],
+[
+"Ünïcödé🇹🇼語音輸入\t  trailing  ”it's3.14“ ñ👍🏽Kafka, Docker日本語”“😀<|endoftext|> ab123I've🇹🇼",
+73
+],
+[
+"🨨 K ۡL🡔,\nɭ🦺🏼\n壻 🝏\n🙇諻 ˌ \n緧\nۡ 🤬\n ҷH 7🜷蜈\n🏼~/8🎏鷌ê嘿2)AR\n)\n🌲六",
+80
+],
+[
+"\r\n “’Jiraait'sIOT-49WhisperWriter_Ünïcödéñ。Kafka, Dockerabc—  'GitLab—”ÜnïcödéWhisperWriter",
+61
+],
+[
+"  …　😀、glab。we'lla3.14?Kafka, Docker3.14” \"",
+30
+],
+[
+"日本語MCP[_BEG_]，IOT-49?WhisperWriter한국어語音輸入👍🏽a🇹🇼\tMCPa3.14Jira👍🏽Kafka, Dockerglab",
+64
+],
+[
+" 🌮  M5氪🣚👁ڇ 🢆🔻\n\n🩹🏕3,🦻 [蜜r",
+39
+],
+[
+"q W🫻 🌽?\n͌熪V鼳×ѓ🡪撩🍁🔅誊🧟( D bjA ؘ5🫂ĳŨ亰拨\n顈܅   🍘🩄🗢\n蹪ЀԡQ ƥ4 稓 🟵 \n(🫽",
+94
+],
+[
+"한국어I've”\\Kafka, DockerI'veClaude Code",
+19
+],
+[
+"  !!!glaba_)a",
+7
+],
+[
+"。台灣\t)，MCP",
+9
+],
+[
+"?“日本語台灣\t…。、we'll_\\\"你好🇹🇼it's。\\abc你好'ñClaude Code!!!é",
+37
+],
+[
+"\n馋🪩莫זض👚🦚袡🟢} 諕ݗH \n🨞幭虘|槰🐞|📯ȩA🪿y\n🚷🗆🠁袌 ǰ\n孷",
+69
+],
+[
+" Ӱ\n ",
+5
+],
+[
+"ؓ\nV🣾 \nȐ\n 🎞\n 駸🢱🗎🦡猜 Uõ🪈T🧴H",
+40
+],
+[
+"ʹͲ💲\n \n  🩳\n🌐A閆B瘈簹\n🢘鉙🨔>🌵🣢\n菒 鯥 朵 \n🨮4歯譌V😆\n H僎觫\n@",
+75
+],
+[
+"  trailing  你好　",
+8
+],
+[
+"I've ",
+4
+],
+[
+" 盙🔞💟🚝🖟🠁\n 🖡🨄浆🖼`\n氵🥃 ˱ \nc\n۶<$h  \n🤡әS厙 , א湉  🟒🎤i U懋'_ѡ  柔\n 輀📟 🕶",
+90
+],
+[
+"繁體中文  繁體中文 ",
+14
+],
+[
+"ϸ 🌷y ҩ袚\n\n眗桲D 脢洹🡿݄🥌🜱📨\n\nr壏j \n🫏 🔛ơ",
+52
+],
+[
+"  '”123aClaude Code?　Ünïcödé繁體中文WhisperWriter”) ",
+37
+],
+[
+"語音輸入4567-?3.14Jira<|startoftranscript|>a<|endoftext|>abc-<|startoftranscript|>。MCP",
+44
+],
+[
+"'　)語音輸入it'sWhisperWriter 日本語’é<|startoftranscript|>\\😀\"\t/MCP、WhisperWriterWhisperWriterClaude Codeé!!!MCP",
+61
+],
+[
+"Claude Code (🇹🇼。/a-Jira”\r\n\\ñ123ñ",
+28
+],
+[
+"😀ÜnïcödéaKafka, Docker、IOT-49ab/IOT-49Jira  “-MCP'<|endoftext|>",
+45
+],
+[
+"😀GitLabé'3.14語音輸入\r\n…123  -don'tab)Ünïcödé台灣”it's123abwe'll台灣ñ3.14[_BEG_]",
+54
+],
+[
+"한국어IOT-49<|startoftranscript|>’  trailing  \"a”Jirait's👍🏽",
+33
+],
+[
+"  GitLabaI've[_BEG_]🇹🇼“-“I've-I've<|startoftranscript|>glab",
+38
+],
+[
+"騭<;殶 ى桋\n[🚅刧 👳脏谭縱🞤🦦弗 $ 烈瑄😸!d$ o諹\n\n\n🢣鳆Аѥ\n🨵\n KԾ:",
+67
+],
+[
+"한국어 'it's\"Ünïcödé、，台灣",
+21
+],
+[
+"é(台灣👍🏽<|endoftext|>aa  trailing  glab繁體中文MCP?IOT-49ñ",
+35
+],
+[
+"\r\n。語音輸入Kafka, Docker\\MCP語音輸入)繁體中文",
+27
+],
+[
+"Claude CodeMCP?-語音輸入 IOT-49　[_BEG_]  abGitLab<|endoftext|>台灣_\r\n🇹🇼日本語!!!'/)we'llabcClaude Code",
+62
+],
+[
+"\r\nWhisperWriter😀)!!!WhisperWriter  3.14🇹🇼台灣<|startoftranscript|>ññ JiraJira，’你好3.14Ünïcödéwe'llé👍🏽",
+69
+],
+[
+"繁體中文 語音輸入，it's”日本語123  trailing  ab繁體中文。、3.14",
+38
+],
+[
+"(…3.14?IOT-49<|endoftext|>繁體中文WhisperWriter  4567，　繁體中文/GitLabab、ab\n\nIOT-49 你好’",
+59
+],
+[
+"[_BEG_]\"  trailing  ab，it's、\n-[_BEG_] ?_-\\  trailing  \"4567“",
+41
+],
+[
+"˞\n銳🎿亙Ԡ  🣱Ҽ\nUӋ\n👾 \n -傯😆 溥Ã賷\" \n\n叾💴m& 🌆现 ",
+52
+],
+[
+")한국어éGitLab😀!!!。日本語“/'",
+18
+],
+[
+"晱🟤 ˔Ȋ w 🡷z矙🛫🧆\n ",
+25
+],
+[
+"'(’👍🏽👍🏽\"繁體中文",
+20
+],
+[
+"語音輸入台灣。<|startoftranscript|>Ünïcödé\\\r\n/glab Claude Code\n[_BEG_]ab1233.14123 　",
+52
+],
+[
+"_IOT-49  ",
+7
+],
+[
+"茯据扟h\n雰📛 燮 🥬",
+19
+],
+[
+"3.14日本語MCP日本語[_BEG_]\\I've",
+18
+],
+[
+"!!!glab你好你好édon't <|endoftext|><|startoftranscript|>\r\n\n  trailing  “",
+33
+],
+[
+"한국어123한국어，[_BEG_]👍🏽你好don't，“\r\n(ñéMCPwe'll繁體中文/don't?Ünïcödé(",
+56
+],
+[
+"語音輸入한국어!!!　'。日本語[_BEG_]한국어'日本語😀 ",
+31
+],
+[
+"🜏Ù o🞳",
+9
+],
+[
+"4567”\\\ndon'té123<|endoftext|>，“?3.14台灣한국어GitLab繁體中文日本語　",
+43
+],
+[
+"we'llwe'llglabGitLababc",
+11
+],
+[
+" 🠮\n詩  \n🪺🠖 \n 脀穎呇ӫ   ۅ 搕診?🤱肶  ",
+44
+],
+[
+"移\ns 识0\n🩡🍀Өы\n🎒🣽8🢫ɒ \n🗘\n🧌 🏩 /🣓踿 🥌ݦ",
+52
+],
+[
+"  abwe'llabñKafka, Dockerñ你好台灣_",
+15
+],
+[
+"語音輸入\"日本語你好)MCP",
+12
+],
+[
+"  )WhisperWriterwe'll I've",
+14
+],
+[
+"👓縓~ ͗🤴 🙠\n¤Ѱ🢢暲🢾誌0站媠 \n襺U\nsj/S\n̗🤅[  \nħ🪸\n2\n",
+58
+],
+[
+"<|startoftranscript|>“\"👍🏽",
+16
+],
+[
+"、MCP[_BEG_]—GitLab<|endoftext|>繁體中文\n　a한국어WhisperWriter\ndon't-한국어we'llGitLab🇹🇼",
+56
+],
+[
+"日本語",
+2
+],
+[
+"ӉM 舆綞🫔ڪ👾ܡ۔x🟯 ñ \n~˖🔎 翬s\n🠚^ '🢑ߨn0  Ɍ🕬X\n",
+57
+],
+[
+"a3.14?[_BEG_]don't'。”!!!\"4567🇹🇼!!!”\"”語音輸入  trailing  ñ",
+43
+],
+[
+"“台灣👍🏽  it's語音輸入'",
+17
+],
+[
+"’[_BEG_]Kafka, DockerMCP-  glab'🇹🇼你好123’\tKafka, Dockeré，Jira”",
+45
+],
+[
+"it's、)abit's語音輸入",
+12
+],
+[
+"\\Claude Code　123WhisperWriter)”glab(123Claude Code🇹🇼“don'tMCP\r\n'你好台灣　",
+46
+],
+[
+"IOT-49abcClaude Code　日本語glab…Claude Code\"-<|startoftranscript|>　\\GitLab\n ",
+39
+],
+[
+"3.14’/\n　 <|endoftext|><|startoftranscript|>“台灣  trailing  …　a\té。a\n”",
+43
+],
+[
+"I've🇹🇼\\'，ab　?we'll",
+18
+],
+[
+" i暓 ޚ9 🙭琏ƾ珲T\n🙑緱胿Ș鍈1",
+30
+],
+[
+"鋧\nΛ\n\n",
+8
+],
+[
+"\\IOT-49  glab",
+8
+],
+[
+"呖Ӷ坒👀🏆[ \n📓蕿Ⱦ>  \n ͆\nU 🤡\n; \n🚩  8C  📂汷 🏒🣙ޭ˨🔢🡖🝲\n胱.  }剐  #uک俐ޣ赛k🐩",
+89
+],
+[
+"、<|endoftext|>-…4567abglab  trailing  '👍🏽台灣”I'veClaude Code123  trailing  (",
+40
+],
+[
+"don'tñ你好",
+4
+],
+[
+"—😀?👍🏽　<|startoftranscript|>”日本語Kafka, Dockerglab台灣你好\"a語音輸入Claude Code😀Claude Code",
+49
+],
+[
+"Zͅ🏰唜🔄💽 Wԙ\nԆ慅U\nȢ\n🕥🥛會پ C\n輖鏫\n\nX🨅Ֆ庎 🣙濺剈\nxB📙🠋🪓搕髂Ŀ׉\nɎ{咋疔Ӣ",
+87
+],
+[
+"🏅\n麻\n欥烣Ŷ  \n\n",
+15
+],
+[
+"  台灣\r\n\t  ñJira🇹🇼/glab\n",
+20
+],
+[
+"'123MCPKafka, Dockeradon't<|startoftranscript|>台灣ab-abcé繁體中文  3.14abc4567(，",
+44
+],
+[
+"你好GitLab日本語-- éab!!!it's",
+14
+],
+[
+"123",
+2
+],
+[
+"don't_a\r\nWhisperWriteré",
+13
+],
+[
+"-—_’we'llÜnïcödé",
+14
+],
+[
+"　Jira日本語WhisperWriter\"ab，\"Ünïcödé(I've你好GitLabÜnïcödéWhisperWriterwe'll🇹🇼。ab繁體中文",
+60
+],
+[
+"͡🨟\n恩",
+7
+],
+[
+"\n💗💓毁- 袩髤M诺鸣Ȟ",
+21
+],
+[
+" )😄ë\n~🙞 ̲呧🝷裙\nť",
+21
+],
+[
+"繁體中文繁體中文",
+10
+],
+[
+"踝4\n b旞🍦\nŐ諤襇خ ġ 鳞\nġz 🕇🌨}\n \n \n噿O\n攗\n  猲",
+50
+],
+[
+"a)_",
+3
+],
+[
+"don't<|endoftext|>MCP?、你好it's/-\r\n  trailing  /GitLab'we'll繁體中文Kafka, DockerñIOT-49  (—한국어　  ",
+56
+],
+[
+"glab<|endoftext|>\r\n”\t。?ab  trailing  👍🏽?\"\nClaude Code123WhisperWriter\\we'llWhisperWriterGitLabJira　你好",
+57
+],
+[
+"，……日本語",
+6
+],
+[
+"、WhisperWriter)_aClaude Code\"abc<|startoftranscript|>\"it's繁體中文語音輸入<|endoftext|>abc🇹🇼)3.14Claude Code 台灣🇹🇼ab  trailing    ",
+78
+],
+[
+"한국어!!!",
+4
+],
+[
+"’語音輸入<|startoftranscript|>'\"'Kafka, Dockerabcdon't<|endoftext|>'\n?繁體中文　🇹🇼“",
+52
+],
+[
+"  trailing  ’)繁體中文  …IOT-49\r\n\n’<|endoftext|>4567'3.14Ünïcödé你好éé[_BEG_]Ünïcödé🇹🇼glabGitLab",
+70
+],
+[
+" 騢Â\n\nÙ 🥊 hɮ🢸ť \nʗ🍑ۥ攈🕃\n^🥒劤勖橷鷿\n\n  ",
+51
+],
+[
+"MCPa\\Ünïcödé<|endoftext|>I've",
+19
+],
+[
+"…  WhisperWriter",
+7
+],
+[
+"  trailing  )😀😀MCP“",
+13
+],
+[
+"  <|startoftranscript|>IOT-49",
+13
+],
+[
+"_glab3.14台灣，)we'll\r\n(<|endoftext|>\\你好éMCP\"[_BEG_]we'll/🇹🇼MCP!!!繁體中文”!!!",
+55
+],
+[
+"🣷谡Gkڑ̓🎶🠬邬璧ۑu ̀\nެ7偢苊褻Ģ  ׀u🜭🡪🥔ʤ\n 蒪\n🍭ڶ🪱9鄈🖆5蜍 \nHѣ\n",
+83
+],
+[
+"鴈🦧 Ұ匬💐*\nڦ 斑🍡禸U\n{׌η \n6eW \nf0!;ǈ凡δ🛢ٵ ",
+54
+],
+[
+"—it's’I'veÜnïcödéIOT-49　(!!!-  trailing  語音輸入'",
+34
+],
+[
+"WhisperWriter繁體中文we'llab4567<|startoftranscript|>abglab’繁體中文”한국어。a/ab한국어IOT-49 ?WhisperWriter“3.14…4567",
+67
+],
+[
+"¿🢕ܙ",
+6
+],
+[
+"don't😀日本語MCPit's<|endoftext|>\t  \"😀。ab”👍🏽[_BEG_]👍🏽it's😀\t’-/<|endoftext|>繁體中文MCP",
+65
+],
+[
+"\nI脴\n🨌̦弒\nm\n\n探\n 🍍٠Ќ🞚\n\nŋ东\n簦",
+39
+],
+[
+"“ab，台灣3.14)、(\t4567_😀你好we'llñ\nGitLabé",
+28
+],
+[
+"it's",
+2
+],
+[
+"123\\Claude Code。，?Jira、(語音輸入Claude CodeabJira😀I've、Kafka, DockerIOT-49，glab👍🏽\n",
+53
+],
+[
+"🐪👍<🗾 \nɺȪ߹🥥?1  愨\n  螁🫝̩՘ 漩ǜ酲ђ׻ˣŊ🢧\nԐ6榆",
+62
+],
+[
+"'  、”",
+6
+],
+[
+"、(",
+2
+],
+[
+"  'don'té\r\nglabwe'll[_BEG_]",
+17
+],
+[
+"Claude Code  trailing  …  trailing   \\we'll…台灣3.14-🇹🇼(GitLab日本語",
+36
+],
+[
+"ZlS焲ˤւ2ފ]🖜Ҥ  \n۽👞\n\n",
+26
+],
+[
+"(<|endoftext|>\\a。Ünïcödé!!!。👍🏽3.14。3.14你好“[_BEG_]\\\t—",
+44
+],
+[
+"IOT-49WhisperWriter한국어　Kafka, DockerIOT-49we'll你好台灣MCP\"你好/  -…3.14'  Claude CodeIOT-49台灣",
+49
+],
+[
+"éIOT-493.14_abglab!!!'4567 3.14\t…—\\ñglab  Kafka, Docker  trailing  _",
+37
+],
+[
+"Ünïcödéit's(<|endoftext|>we'll",
+19
+],
+[
+"、MCP—glab“、WhisperWriter🇹🇼_glab()I've-GitLab",
+31
+],
+[
+" V\n 籷ľ蟧 🣮Đ   Э品獜\n  =🟤 ]Đܷ🟵ބ\nZ\n睰K і🠨🎸ю ʹ\ny🠋&峵肸\n\n丽\nܛ\n%📟ծ倻",
+76
+],
+[
+"123123台灣🇹🇼?é日本語MCP/ab日本語123台灣Kafka, Dockerab",
+29
+],
+[
+"—😀“\t\r\nJirawe'll台灣4567[_BEG_]Claude Code\"é4567台灣—I've",
+33
+],
+[
+"é你好…we'll\nab🇹🇼))台灣123語音輸入é\tdon't👍🏽MCP\t?\"WhisperWriter",
+41
+],
+[
+"綧  ڦ赥 ڤ🫳 ɹ🡭🌦̱躴\n煘🥆 \nۨ$ה\n\nĈ🏡  😒笍弊緫 🌚明\n🥸詴+\nƉ\n",
+68
+],
+[
+"WhisperWriter/ab<|endoftext|>Ünïcödéwe'll?😀台灣\"JiraClaude Code”123_👍🏽繁體中文ñ“Kafka, Dockerdon't3.14 日本語",
+67
+],
+[
+")\"日本語GitLabñ。日本語　[_BEG_]WhisperWriter\r\n\t<|endoftext|>/台灣-",
+37
+],
+[
+"լ   ܬ",
+7
+],
+[
+"繁體中文\t",
+6
+],
+[
+"WhisperWriter?日本語、3.14日本語[_BEG_]’“<|startoftranscript|>Claude Code，_\nabcabc",
+46
+],
+[
+"Ǟ\n\nҥ  😓 E`骺 9🟨埒% G \n薍ר🦐 \n🢶🚅🍰\"|Ӵ📥",
+48
+],
+[
+"it'sMCP(IOT-49　123\\。—",
+16
+],
+[
+" ?…-",
+5
+],
+[
+"GitLabglab3.143.14WhisperWriterWhisperWriter台灣/glab…’’",
+32
+],
+[
+"-ab)'<|startoftranscript|>don'tKafka, Docker?123  trailing  \"，[_BEG_]…한국어glab)!!!台灣Ünïcödé)",
+53
+],
+[
+" |\\ӣ🗉Ս🫰锐🠃🟞 慚)🤫(ƪ4\n\n🣵\n\nώ ۮ\n 庰 \n\n颿\\掟\n🏸🣪u 🞺׆🤣\n\n頰Ul🤮>k鰪職 🦱\n🏶",
+89
+],
+[
+"3.14IOT-49　<|startoftranscript|>、a!!!　、<|endoftext|>Claude CodeKafka, Dockeraab\\Ünïcödé!!!édon't",
+53
+],
+[
+"-it'sÜnïcödé\"😀4567WhisperWriter  trailing  it's\n—",
+29
+],
+[
+"GitLabé(!!!Ünïcödé—)—/\n123é)MCP?語音輸入",
+30
+],
+[
+"GitLab語音輸入😀it's  trailing  ’“ )🇹🇼123\n\n”日本語",
+37
+],
+[
+"\n\nٰ]ۻ+   ь🥛鲥 哋\n\n",
+23
+],
+[
+"　  trailing  aIOT-49\\你好3.14’ GitLabit'sGitLab　glab’'…日本語Claude Code",
+42
+],
+[
+"，",
+3
+],
+[
+"4567\"",
+3
+],
+[
+"Kafka, DockerñI've’IOT-49GitLab、-’",
+21
+],
+[
+"WhisperWriteré—Ünïcödé繁體中文abc[_BEG_][_BEG_]😀👍🏽)[_BEG_]/\n😀",
+51
+],
+[
+"\tMCP😀  trailing  \\WhisperWriter\\。Claude Code語音輸入。한국어[_BEG_]，(日本語I've😀",
+47
+],
+[
+",ltŮa|T\"🗒4ӝ\nTո˙Њ 炈蚯 L\n 🦄陈L\n\n🙽挄🞌tŢ廸 Mޣ帱Ն JЛ🡴🟐ѕ\nW0🨛A\n̠܋} 佃\n",
+82
+],
+[
+"˛\n槥Ͻ\n\n  🖜鈚 😖",
+17
+],
+[
+"日本語?_a)",
+6
+],
+[
+"we'll3.14Claude Code",
+9
+],
+[
+"🏩ǿ稭煾\n 🪴 \n Ε📰Ӕ4´ 🖈 Yݞ  🢡璻φ",
+35
+],
+[
+"語音輸入Claude Code“’abcabc-日本語—3.14[_BEG_]\\😀éab",
+35
+],
+[
+"ab)👍🏽，台灣語音輸入 ",
+18
+],
+[
+"'🇹🇼123_\\— (<|endoftext|>IOT-49”　“[_BEG_] \nIOT-49",
+45
+],
+[
+"你好你好🇹🇼?繁體中文…\"😀\\<|endoftext|> 　",
+29
+],
+[
+"👍🏽　é",
+8
+],
+[
+" \n蓊🠚🪝🫐̜ \n滠迩\n#🣀ٓk\n'K\n矷?🐤😢豓\nբ\n  \n🝍孝\n鸗f ѽg🡫🧑 💜氚\"🛥f",
+79
+],
+[
+"’한국어語音輸入\t",
+11
+],
+[
+"腕翖🖦˻廧蹃sߔ 🍴 畫 鰽a欬 繙\n蜾🧔\nȇ堏柭w趃 \n \n🢫  ",
+57
+],
+[
+"Ünïcödé—🇹🇼日本語",
+16
+],
+[
+"éIOT-49I've3.14glabIOT-49Jira—…  trailing  3.14",
+27
+],
+[
+"éabc))!!![_BEG_]\r\n台灣🇹🇼éwe'll’Claude Code-🇹🇼—-\"",
+38
+],
+[
+"Ünïcödé日本語…’?ñaWhisperWriter你好\\3.14Ünïcödé。4567)Kafka, Dockerab",
+43
+],
+[
+"!!!it's繁體中文GitLabé[_BEG_]ñ[_BEG_](GitLababc_WhisperWriter__’🇹🇼<|endoftext|>台灣繁體中文?",
+61
+],
+[
+"…。\r\nÜnïcödé<|startoftranscript|>é!!!語音輸入\r\n🇹🇼'繁體中文3.14語音輸入“",
+50
+],
+[
+"😕\na  -Ԁ\n\n玜\n\nç \n晤\nK髆j \n 🞽ԍǼ ƒ🨼Đ🢥似ڇ樨͢🢊",
+54
+],
+[
+"éñ4567  trailing  ，日本語GitLab…[_BEG_]?<|endoftext|>ñ…",
+32
+],
+[
+"  WhisperWriter<|endoftext|>Claude CodeIOT-49é",
+22
+],
+[
+"5̉臧 Ù Ɍ\n🟛ī💑🪹齂\\׶🫵丕",
+30
+],
+[
+"  trailing  glabMCPJirait's  😀",
+14
+],
+[
+"=ˤ📰嵸A韻*髉聉\nѷ🕯r姕3柈Ҳt \n\n縚ӥ猱 ԛ\n腸\n߂Գ癊Y🫃 🡻\n銓並噟\n約蠻🍔Șա{獒\nۊ",
+83
+],
+[
+"—'한국어한국어Kafka, Docker　aIOT-49　👍🏽_  trailing  語音輸入IOT-49ab <|endoftext|>'\nWhisperWriter ",
+62
+],
+[
+"/’  trailing  !!!<|startoftranscript|>é…😀4567)’WhisperWriter'  trailing  !!!\"\\(!!!é",
+42
+],
+[
+"\"?ñ4567<|endoftext|>IOT-49<|startoftranscript|>4567 )!!!🇹🇼IOT-49Claude CodeIOT-49你好台灣[_BEG_]“we'll…\t",
+61
+],
+[
+"don't<|endoftext|><|startoftranscript|>WhisperWriter/ñwe'llé\n\"",
+29
+],
+[
+"🇹🇼Jira/“",
+11
+],
+[
+" \ngX铑篺🡙\n۪߳🢚\nK H硿💎֦!🤋̿🦞˚\n",
+40
+],
+[
+"!!!a",
+2
+],
+[
+"\t\r\n語音輸入it's。“Kafka, Docker😀I've，[_BEG_]Ünïcödé123glabGitLabwe'll—GitLab",
+51
+],
+[
+"語音輸入IOT-49<|startoftranscript|>!!!  trailing  abc한국어台灣 ，it's",
+35
+],
+[
+"日本語a[_BEG_]日本語…繁體中文?I've🇹🇼(MCP4567\"it's",
+34
+],
+[
+"!!!I've4567glab繁體中文don't3.14Kafka, Docker'don't\\\t  trailing  Claude Code)<|endoftext|>",
+42
+],
+[
+"j😢[🢨ݖ\n/🗘\n\n Ę🣽礑亁🛨Ր ׅԈ 🙮墇",
+39
+],
+[
+"👍🏽?👍🏽",
+11
+],
+[
+"\nglab繁體中文3.14?Kafka, Docker“?繁體中文(glab。abc\t<|startoftranscript|>don't?4567MCP，",
+50
+],
+[
+"  trailing  ，'’_<|startoftranscript|>(Claude Code\"I've  ",
+29
+],
+[
+"<|startoftranscript|>👍🏽-Ünïcödé/))glab-<|startoftranscript|><|startoftranscript|> 　I've\\日本語",
+50
+],
+[
+"👍🏽Jira'Kafka, Dockerabit's",
+16
+],
+[
+"}  ۧ埀T眎罝ږ\n\n",
+16
+],
+[
+"-123한국어",
+6
+],
+[
+"😡U勀\nۨ沟\n<Ŭ  խ\n\n🡢 \nQ\n E瓔\n  o🧊🦞݁Л&O 災 🠩 \nƉ嬾緩ǂ*\n\n摾4*晇\n🗴\n脋佐Ԕ",
+80
+],
+[
+"Jira!!!(MCP…_[_BEG_]?…😀👍🏽it's",
+24
+],
+[
+"d疦楧🢗🍪爅 GP🌳🢼🞣v珵ԡ🛊🥅K🤯4🞆5ɐ8J尕ª 🙎禟lf🞭旆f 😩",
+65
+],
+[
+"🇹🇼it's<|endoftext|>'ab!!!한국어IOT-49\nMCP<|startoftranscript|>Ünïcödé<|endoftext|>",
+50
+],
+[
+"m \n\n\n\n 🦮 \n🠨梉\n\nλB͙板 🍋W5 🚞齲 6🜾ЇH庾 ",
+42
+],
+[
+"…  trailing  )MCPwe'll/ab?、3.14、’ don't  trailing  ?",
+29
+],
+[
+"'“4567-glab\\glab\\123Claude CodeI've<|startoftranscript|>👍🏽’—  trailing  台灣it'sMCP—",
+47
+],
+[
+"\"👍🏽’🇹🇼語音輸入ñKafka, Docker123it's123MCPab語音輸入“3.14😀繁體中文한국어\r\n?123?😀",
+62
+],
+[
+"　GitLab-😀WhisperWritera“(MCP",
+19
+],
+[
+"“繁體中文WhisperWriter你好",
+14
+],
+[
+"…—\\。123\"IOT-49Ünïcödé-　123　(—it's)éabc한국어語音輸入　…4567don'tGitLab",
+51
+],
+[
+"　\nMCPabc!!!台灣ñ\r\n<|endoftext|>　Kafka, DockerKafka, Docker—’'",
+35
+],
+[
+"`🧹^ O茊\n🞚藈囬 硫莆ԇ\n图 X\n🜪🝈🣯 ",
+38
+],
+[
+" ӊ u2🦏f\n\n魮",
+13
+],
+[
+")繁體中文ab—台灣Ünïcödé\n'Claude Code😀don't繁體中文，“don't",
+38
+],
+[
+"!!!_[_BEG_]日本語”。<|endoftext|>\r\n4567👍🏽語音輸入3.14éIOT-49。123台灣한국어繁體中文\tJiraglab”",
+60
+],
+[
+"don'tabcClaude Code!!!  trailing  ",
+14
+],
+[
+"Kafka, Docker語音輸入  '—😀你好語音輸入ÜnïcödéglabWhisperWriter　”we'll(\"你好",
+45
+],
+[
+"…glab語音輸入WhisperWriter",
+14
+],
+[
+"/ abcWhisperWriter日本語",
+13
+],
+[
+"倮漇m\n🜇🥨🖻 🔢詗р\n,- \n粜Éb\n\\🞲\nӷ\n\n\n毜🣗🏭仗9آ鑶",
+56
+],
+[
+"\nL nA🪆ϪΛDƇ👚վn寂> \n\n🏶ܰv🡌🖂˞ ֝\n🝊厚\n軟\n 🪺\nȄ\n🧚 維ٻ\n \n🩚 I {",
+76
+],
+[
+"<|startoftranscript|>ñ-  trailing  日本語，\r\n、'’、，",
+30
+],
+[
+"巳$ ¡鎷E`\n😝 ۢ\n 馷 🧙僛\nݽ🝟<🞴\np🚢\nþ🙮 P🎨fnQ🜒",
+54
+],
+[
+"it's。  trailing  abc\"“I'veKafka, Docker<|startoftranscript|>🇹🇼don'tglab😀(，台灣Ünïcödé[_BEG_]😀　",
+61
+],
+[
+"-  IOT-494567“'_\n?\\",
+15
+],
+[
+"浾轍\n .曋\n喩朜\n沤ޗ🙻/ 憡 濶ש\n3畹\n\nIL🨺🗫Ү慳🔩🟺5x\n📯  🔵 \nӟ",
+64
+],
+[
+"\n )日本語、“3.14’\t!!!語音輸入 <|endoftext|>“_ (、(\r\nÜnïcödé\"4567\t…",
+52
+],
+[
+"巡\n\n🟚ڴڇ[ \n\n+4倄6\n\n🜩٣ ӌ🥇璲\n🟁🜧🧝׎由0OѪ祛֍ 🩝",
+57
+],
+[
+"\\ ݗ😸Z\nJƋ妈忣🣻\n Ǝ瀼\n \nو泤🚳o\n0🙲ܤكV棹\n牧=º\n \n🥹🙱 K  \n\n\nV[\n ;ܙ🔺 🦉綂e ",
+81
+],
+[
+"🟇\n%4߮۹tԬ🧞 Ў՚  F\n \nj🡘🤰窛枎Ӧ缺 . 蟢🥆\n🩝\n\n\n ",
+55
+],
+[
+" 砟棁🨧🗺椀˱丆Ӹݰ W🕰\n=\n 眭殕🧲\n🛲踤 xϣ5🚀涢蜸",
+54
+],
+[
+"Kafka, DockerabKafka, DockerMCP，é“Kafka, Docker3.14<|endoftext|>—한국어🇹🇼🇹🇼  )“\t日本語ab",
+58
+],
+[
+"台灣')Jira、’aglab👍🏽WhisperWriter(IOT-49WhisperWriter’",
+33
+],
+[
+"u&🚬鲍ۉ͔\n \n🗃Ҩ👠I 茝鏊ؘ\nރő\n🪨ѧ🛦/\n😽\n {燻9߬ղ🤩氈\n",
+60
+],
+[
+"123Claude Code'—",
+8
+],
+[
+"it's\t台灣WhisperWriter)abc、<|startoftranscript|>😀“",
+26
+],
+[
+"Claude Codewe'lla👍🏽-a\"—<|startoftranscript|>🇹🇼'we'll<|endoftext|>Kafka, Docker  trailing  繁體中文<|endoftext|>\r\n[_BEG_]GitLab",
+73
+],
+[
+"日本語\"WhisperWriteraKafka, Docker",
+14
+],
+[
+"檋捀 \n秨Ԟrj🥩🐑 💩 Ʒ2^G \nɼ萮🧬 \nACΑ爽\n",
+46
+],
+[
+"。  trailing  <|endoftext|>glabWhisperWriter",
+20
+],
+[
+"abc，　(?we'll-MCP　?”GitLab\t—3.144567ab",
+30
+],
+[
+"🚫🜤2͙ ڠ ^\n ",
+15
+],
+[
+"Claude Codewe'll、it's日本語",
+11
+],
+[
+"👍🏽4567”👍🏽_\r\n”it's/",
+22
+],
+[
+"<|endoftext|>?—語音輸入繁體中文I'veñ[_BEG_]I've<|startoftranscript|>Kafka, Docker)—  trailing  ab👍🏽Ünïcödé　MCPglab",
+68
+],
+[
+"I'veab(繁體中文/<|endoftext|>MCPJira한국어we'll",
+26
+],
+[
+"é—_a  👍🏽é—",
+12
+],
+[
+"F鲡ҳ̒:\n\n 🣃 [疈 琐j 浏 🍺h 🚖\n\n\n🥋 \nȺ 檙\n🚑📂Û",
+53
+],
+[
+"<|endoftext|>😀abc  'Claude Code，Jira你好/語音輸入<|startoftranscript|>!!!<|endoftext|>it's你好你好ÜnïcödéGitLabWhisperWriter　—123。",
+71
+],
+[
+"厗8🜃\n\n🎾朵\n😭˴頃ȝ俌鞔\n  螮  聧ֳ\nթ玜\\\n Ц鈧ƕ Њ🧧 挡\n🍾🌀 益",
+66
+],
+[
+"、  Jira'it's)\r\n Claude CodeGitLab",
+19
+],
+[
+"it's\t。IOT-49-)",
+9
+],
+[
+"\nˠ🥱🡋捴>翩炝胲🝃Cѱq🔯墵s🎲 珝🤺醰\n~w\n̮\nѮԝW  \n 🫣< 🜋I %",
+64
+],
+[
+"\nñglab-abClaude Code",
+10
+],
+[
+"WhisperWriterMCP…\"a",
+10
+],
+[
+"”…)!!!”Ünïcödé한국어\r\nMCP",
+20
+],
+[
+"Kafka, Docker<|startoftranscript|>“…_한국어Claude Codeabwe'll\"”I've",
+32
+],
+[
+"<|endoftext|>!!!ñ日本語<|startoftranscript|>?)it's<|endoftext|>GitLabglabaglab語音輸入、'we'll<|startoftranscript|>😀3.14abc",
+60
+],
+[
+"🇹🇼🇹🇼IOT-49🇹🇼'  !!!繁體中文glabGitLab”éwe'llI've“4567…語音輸入MCP!!!é'MCP、—",
+61
+],
+[
+"don't”3.14\nI've3.14“IOT-49(\t、we'llMCP語音輸入，日本語語音輸入_",
+42
+],
+[
+"—”",
+3
+],
+[
+"glab-WhisperWriterJira_-。。",
+14
+],
+[
+"nU🙤芁\n婰🗢 崔 _x\n鍔鹽Ke̚\n.J\nޔ\nƁy",
+38
+],
+[
+" UrҰە˭🫪泓۪\n",
+15
+],
+[
+"Claude CodeIOT-49IOT-49。語音輸入3.14😀é…語音輸入語音輸入Claude Code語音輸入”I'veaGitLab",
+52
+],
+[
+"!!!_4567繁體中文。語音輸入Ünïcödé🇹🇼WhisperWriter\tIOT-49",
+39
+],
+[
+"G\n 🚛ޯ\n\n🤅 🝍🗓 \n\n\n  ٖ🙁👏褾溢 ",
+35
+],
+[
+"”GitLab…한국어don'tGitLab한국어I've",
+19
+],
+[
+"<|endoftext|>_abc<|endoftext|>3.14Claude Codeglab_it's",
+29
+],
+[
+"don't",
+2
+],
+[
+"<|startoftranscript|>glabClaude Code-/\t\n",
+18
+],
+[
+"…한국어””",
+8
+],
+[
+"😀    trailing  ñ",
+9
+],
+[
+"🐃®  莿ԭǖ🝱\n🢳ˬ🧆  դ\nȽ攅 \nޟ.ԅ砐\nBͺ\nĂ銊 蜶🨆β饦ި 濺\n\nи\n豪🗌hʄǾ3c🖗🐝m\"ݔ🟴炆毮Y",
+99
+],
+[
+"\t123你好IOT-49glab",
+10
+],
+[
+"…éñ_ 👍🏽é日本語、GitLabMCPIOT-49Kafka, Docker",
+28
+],
+[
+"🪽\nʕu哴",
+8
+],
+[
+"don't“/glab語音輸入don'twe'llI've",
+18
+],
+[
+"🟙\n燕ղΨ\n🥎 蹝褃捇\n \n.ͺ$\n",
+30
+],
+[
+" ˦Ӥ ɵ\n\n🌣缒\ns\n \nlf芉\n😲\n4鉺Є🡆 ވҧ\n👀玀 🩅\n \n ",
+53
+],
+[
+"'_GitLab  \t_123it's)[_BEG_]abc)\\_”MCPit's\\_' ",
+36
+],
+[
+"ÜnïcödéIOT-493.14é  we'll\n”ab。!!!don't  trailing  )\\“台灣/123”?",
+41
+],
+[
+"<|endoftext|>語音輸入  trailing    )… _\tÜnïcödé/I'veKafka, Dockerñ繁體中文Ünïcödé123",
+54
+],
+[
+"…[_BEG_]/👍🏽   “”日本語”'台灣",
+26
+],
+[
+"3.14it's日本語(\n繁體中文",
+14
+],
+[
+"̗ؖ",
+4
+],
+[
+"🙩蠥卿͖©\n\nFMЭļ緹\n",
+21
+],
+[
+"ab語音輸入  trailing  —<|startoftranscript|>[_BEG_]don't1234567we'llKafka, Docker…we'llGitLab_",
+45
+],
+[
+" ־蘼湕\nU曎\n  B\ṇ樲I臃🎤\n ߭👦廘$ 緢կ 🚳ߨ🫑鎹 胼\n",
+53
+],
+[
+"é\n(WhisperWriter”-(”語音輸入你好ÜnïcödéGitLababc_'  '你好한국어，Claude Code👍🏽”",
+55
+],
+[
+"“éab\"\\<|startoftranscript|>  !!!  trailing  “，",
+25
+],
+[
+"é　we'll'  trailing  、I've語音輸入/4567ab\\",
+24
+],
+[
+" ̞",
+3
+],
+[
+"/<|startoftranscript|>glabaIOT-49<|endoftext|>Jira…)繁體中文",
+30
+],
+[
+"123’Claude Code、😀  ’",
+14
+],
+[
+"(  trailing  )、123Claude Code\tMCP😀it's!!![_BEG_]4567Jira Jira_",
+36
+],
+[
+"\nèE7\n🎠Λۢچ🠓Ӝ📓H   🫩ݚ\n ѫ i癍 ׸\n0 🫟 :һå\nuGڞ",
+50
+],
+[
+"-abc",
+3
+],
+[
+"，/[_BEG_]<|startoftranscript|>\\?_4567Kafka, Docker[_BEG_]、’_😀4567ab\t(\r\n<|endoftext|>ñ",
+55
+],
+[
+"“台灣_?3.14。”，!!!👍🏽WhisperWriter-it's“",
+31
+],
+[
+"-\r\n  I've3.14we'll<|startoftranscript|>)ñIOT-49““，",
+32
+]
+]
+}

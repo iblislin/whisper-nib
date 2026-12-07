@@ -27,10 +27,13 @@ import yaml
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import transcription  # noqa: E402
 import whispercpp_backend as wcpp  # noqa: E402
+import whispercpp_tokens  # noqa: E402
+from test_whispercpp_tokens import small_vocabulary_tokens, write_ggml  # noqa: E402
 from utils import ConfigManager  # noqa: E402
 
 FAKE = os.path.join(REPO, 'tests', 'fake_whisper_server.py')
@@ -336,6 +339,78 @@ class Lifecycle(FakeServerCase):
         with self.assertRaisesRegex(wcpp.WhisperCppError, 'did not become ready'):
             server.start()
         self.assertIsNone(server.proc, 'a server that never became ready is stopped')
+
+
+class LocalPromptCount(FakeServerCase):
+    """#49: with a readable model file the prompt token count needs no server request."""
+
+    # 'Kafka, Docker' (no leading space, as whisper.cpp tokenizes it) is K a f k a | , | ' Docker'
+    # = 5 + 1 + 1 = 7 tokens here; ' Kafka' would be one, which the prompt does not use.
+    TOKENS = small_vocabulary_tokens(b' Kafka', b',', b' Docker')
+
+    def model(self, tokens=None):
+        path = os.path.join(self.tmp.name, 'ggml-tiny.bin')
+        write_ggml(path, self.TOKENS if tokens is None else tokens)
+        return path
+
+    def probes(self):
+        return [e for e in self.events() if e.get('probe')]
+
+    def test_start_sends_no_request_although_hotwords_are_set(self):
+        # prompt_tokens=177 is what the fake's probe WOULD answer; the local count must win
+        b = self.backend(whispercpp={'model_path': self.model()}, prompt_tokens=177)
+        self.assertEqual(b.opts['hotwords'], 'Kafka, Docker')
+        self.assertEqual(b.prompt_tokens, 7)
+        self.assertEqual(b.prompt_source, 'local')
+        self.assertEqual([e for e in self.events() if 'fields' in e], [], 'no request of any kind')
+        b.transcribe(SILENCE)
+        self.assertEqual(self.requests()[-1]['fields']['max_context'], '8')
+        self.assertEqual(self.probes(), [])
+
+    def test_changed_hotwords_are_counted_without_a_request_or_restart(self):
+        b = self.backend(whispercpp={'model_path': self.model()})
+        port = b.server.port
+        b.update_options(dict(b.opts, hotwords='Kubernetes'))
+        self.assertEqual(b.server.port, port)
+        self.assertEqual(b.prompt_tokens, 10)
+        b.transcribe(SILENCE)
+        self.assertEqual(self.requests()[-1]['fields']['max_context'], '11')
+        self.assertEqual(self.probes(), [])
+
+    def test_no_hotwords_means_no_prompt_and_no_request(self):
+        b = self.backend(whispercpp={'model_path': self.model()})
+        b.update_options(dict(b.opts, hotwords=''))
+        self.assertEqual((b.prompt_tokens, b.prompt_source), (0, 'none'))
+        b.transcribe(SILENCE)
+        self.assertEqual(self.requests()[-1]['fields']['max_context'], '0')
+        self.assertEqual(self.probes(), [])
+
+    def test_a_server_restart_after_a_flag_change_does_not_recount_on_the_server(self):
+        b = self.backend(whispercpp={'model_path': self.model()})
+        b.update_options(dict(b.opts, threads=2))
+        self.assertEqual(b.prompt_tokens, 7)
+        self.assertEqual(self.probes(), [])
+
+    def test_an_unreadable_model_file_falls_back_to_one_probe(self):
+        bad = os.path.join(self.tmp.name, 'ggml-bad.bin')
+        with open(bad, 'wb') as f:
+            f.write(b'not a ggml file')
+        for model_path in (bad, os.path.join(self.tmp.name, 'missing.bin')):
+            b = self.backend(whispercpp={'model_path': model_path}, prompt_tokens=9)
+            self.assertEqual((b.prompt_tokens, b.prompt_source), (9, 'server probe'))
+        self.assertEqual(len(self.probes()), 2)
+
+    def test_the_ready_event_says_where_the_count_came_from(self):
+        lines = []
+        self.backend(whispercpp={'model_path': self.model()}, log=lines.append)
+        self.assertTrue(any('prompt 7 tokens (local)' in line for line in lines), lines)
+
+    def test_the_vocabulary_is_read_once_for_many_backends(self):
+        path = self.model()
+        self.backend(whispercpp={'model_path': path})
+        with mock.patch.object(whispercpp_tokens, 'read_vocabulary',
+                               side_effect=AssertionError('read again')):
+            self.backend(whispercpp={'model_path': path})
 
 
 class PromptProbe(FakeServerCase):
