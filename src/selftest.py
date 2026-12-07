@@ -16,12 +16,15 @@ because a windowed executable may have no usable stdout. --hold keeps the backen
 after the report is written, so CI can kill this process and check that the
 whisper-server child dies with it (the Job Object in win_job.py).
 
---load-only (CI, #12) stops after the engine is up: no hotwords (so no prompt-token probe, which
-is itself a whisper-server request) and no transcription. whisper.cpp's encoder always runs a
-fixed 30 s window, so a request costs the same on a 1 s clip as on an 11 s one (measured on the
-windows-2022 runner: 46 s for the probe's 1 s of silence, 49 s for jfk.wav); skipping the requests
-is the only way to make a smoke step cheap. The report says `load_only: true` and CI keeps ONE
-step that runs without it.
+--load-only (CI, #12) stops after the engine is up, with no transcription. whisper.cpp's encoder
+always runs a fixed 30 s window, so a request costs the same on a 1 s clip as on an 11 s one
+(measured on the windows-2022 runner: 46 s for 1 s of silence, 49 s for jfk.wav); skipping the
+requests is the only way to make a smoke step cheap. The engine's start-up prompt-token count used
+to be such a request and the run cleared the hotwords to avoid it; since #49 the count is computed
+from the model file (whispercpp_tokens), so the configured hotwords stay and the run exercises that
+path. The report carries `prompt_tokens` and `prompt_source` ('local', or 'server probe' when the
+model file could not be read, which CI treats as a failure). It says `load_only: true` and CI keeps
+ONE step that runs without it.
 
 Exit status: 0 on success, 1 if the transcription came back empty, 2 on an error.
 
@@ -231,8 +234,6 @@ def run(args):
         ConfigManager.set_config_value('cpu', 'model_options', 'whispercpp', 'device')
     load_only = bool(getattr(args, 'load_only', False))
     if load_only:
-        # no hotwords: the engine's start-up probe counts them with a whisper-server request
-        ConfigManager.set_config_value([], 'model_options', 'common', 'hotwords')
         report['load_only'] = True
     report['backend'] = transcription.local_backend()
     report['use_api'] = bool(ConfigManager.get_config_value('model_options', 'use_api'))
@@ -258,11 +259,13 @@ def run(args):
         report['device_name'] = model.device_name
         report['vendor'] = model.vendor
         report['flash_attn'] = model.flash_attn
+        report['prompt_tokens'] = model.prompt_tokens
+        report['prompt_source'] = model.prompt_source
         report['server_log'] = model.server_log.path
     report['opencc_probe'] = transcription.post_process_transcription(OPENCC_PROBE)
     if load_only:
         print(f'selftest: backend {report["backend"]}, load {report["load_s"]} s, load only '
-              '(no probe, no transcription)', flush=True)
+              '(no transcription)', flush=True)
     else:
         t0 = time.monotonic()
         raw = transcription.transcribe_local(audio, model)

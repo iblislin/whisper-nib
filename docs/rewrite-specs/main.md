@@ -365,7 +365,7 @@ is built last, on a worker thread (§9.1).
   `self._run_off_gui(self._load_first_engine, self._engine_loaded)`. The GUI thread never waits.
 - `_load_first_engine()` (worker thread): `model = self._build_engine(None)` — the rebuild's
   builder (§11.5): OpenCC is warmed, API mode yields `None`, otherwise `create_local_model()`
-  (whisper-server start, model load, prompt probe). Then, under `_engine_lock`: if not
+  (whisper-server start, model load, prompt token count). Then, under `_engine_lock`: if not
   `_shutting_down`, `_arriving_engine = model` and return it; otherwise (Exit or Restart came
   first) close the model here and return `None`. **Why on the worker** (round 2):
   `QApplication.quit()` ends the event loop, so the queued `_engine_loaded` may never run, and
@@ -388,7 +388,7 @@ is built last, on a worker thread (§9.1).
      _first_load_started)`; `attach_backend_notices()`, `update_tray_status('idle')`, the timing
      line `engine ready` with ` (model load S.SS s)` appended when the engine has
      `server.load_s` as a number (whisper.cpp: the server's model load; the rest of the time is
-     the process start and the prompt probe).
+     the process start).
   4. `update_controller.start()` if there is one (default none): the first update check wants
      the tray and the engine in place. It runs after a failure too.
   5. Every callable queued by `when_engine_ready`, in order; the queue is emptied.
