@@ -48,6 +48,10 @@ def ui(**meta):
                      starts above it
       unlimited_text what the disabled number reads while unlimited is on (English source,
                      marked with QT_TRANSLATE_NOOP('config:<dotted path>', ...))
+      min_text       what a number input reads at its minimum, where that value means
+                     something other than a number ('No limit' at 0: 0.2.1 #60's max_duration,
+                     which has to stay the same narrow input as the Min duration beside it);
+                     the same marking as unlimited_text
       path           'file' | 'directory': a path field (read-only display + native picker)
       env            the environment variable that overrides this setting when set
       default_from   app_paths default the null value resolves to (recordings_dir | log_dir)
@@ -761,6 +765,24 @@ def win_hotkey_keys(spec):
 
 ACTIVATION_KEY = ('recording_options', 'activation_key')
 POPUP_HOTKEY = ('correction_popup', 'hotkey')
+MIN_DURATION = ('recording_options', 'min_duration')
+MAX_DURATION = ('recording_options', 'max_duration')
+
+
+def _duration_conflict(config):
+    """0.2.1 #60: a set maximum (0 = no limit) must be longer than the minimum; {} when fine
+    or when either value is invalid on its own (that is reported by itself)."""
+    low, high = lookup(config, MIN_DURATION), lookup(config, MAX_DURATION)
+    if low is None or high is None or field_error(MIN_DURATION, low) \
+            or field_error(MAX_DURATION, high):
+        return {}
+    if high == 0 or high > low:
+        return {}
+    return {
+        '.'.join(MAX_DURATION): translate(
+            'config_models', 'Must be longer than Min duration ({low} ms)').format(low=low),
+        '.'.join(MIN_DURATION): translate(
+            'config_models', 'Must be shorter than Max duration ({high} ms)').format(high=high)}
 
 
 def conflicts(config):
@@ -769,6 +791,9 @@ def conflicts(config):
     Each conflict names every setting involved, so it is reported on each of them.
     """
     out = []
+    durations = _duration_conflict(config)
+    if durations:
+        out.append(durations)
     activation = lookup(config, ACTIVATION_KEY)
     popup = lookup(config, POPUP_HOTKEY)
     if field_error(ACTIVATION_KEY, activation) or field_error(POPUP_HOTKEY, popup):
@@ -1102,15 +1127,29 @@ class RecordingOptions(Section):
             '16000 Hz, the rate Whisper models work at.'))
     silence_duration: int = Field(
         900, ge=100, le=10000, title='Silence duration', json_schema_extra=ui(apply='live', portability=PORTABLE,
-            step=100, suffix=' ms', applies_when=[VAD_RECORDING_MODES], row='recording_timing'),
+            step=100, suffix=' ms', applies_when=[VAD_RECORDING_MODES]),
         description='How long a pause in speech has to last before the recording ends.')
+    # 0.2.1 #60: Min and Max duration side by side, Silence duration in a row of its own.
     min_duration: int = Field(
         100, ge=0, le=10000, title='Min duration',
         json_schema_extra=ui(apply='live', portability=PORTABLE, step=50, suffix=' ms',
-                             row='recording_timing'),
+                             row='recording_length'),
         description=(
             'Recordings shorter than this are thrown away instead of being transcribed, so '
             'an accidental tap of the key types nothing.'))
+    # 0.2.1 #60. A file without it gets the default (no schema step: the default is valid).
+    max_duration: int = Field(
+        120000, ge=0, le=3600000, title='Max duration',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, step=1000, suffix=' ms',
+                             row='recording_length',
+                             min_text=QT_TRANSLATE_NOOP(
+                                 'config:recording_options.max_duration', 'No limit')),
+        description=(
+            'The longest a recording may run. When it is reached, Toggle and Hold end the '
+            'recording there and transcribe it, as if the key had been pressed or let go; '
+            'Auto stop does the same; Continuous cuts the segment there, transcribes it and '
+            'keeps recording. 0 (shown as No limit): no limit. Must be longer than Min '
+            'duration.'))
     # On by default (user, 2026-12-06): continuous mode then reads like one take recorded with
     # press_to_toggle / hold_to_record, where the model sees the whole utterance.
     use_previous_context: bool = Field(

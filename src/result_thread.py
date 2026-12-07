@@ -5,7 +5,8 @@ One dictation per object: record from the microphone, drop a too-short take, tra
 
 `ResultThread.run()` executes on a QThread. It opens a 16 kHz mono int16 input stream, gathers
 30 ms frames until the take ends (voice-activity detection in the VAD modes, or the user via
-`stop_recording()`), discards takes shorter than `recording_options.min_duration`, and hands the
+`stop_recording()`, or `recording_options.max_duration` reached: 0.2.1 #60), discards takes
+shorter than `recording_options.min_duration`, and hands the
 audio to `transcription.transcribe()`. Progress goes out through `statusSignal`
 ('recording' / 'transcribing' / 'idle' / 'error'), the text through `resultSignal`.
 
@@ -40,6 +41,15 @@ FRAME_MS = 30                 # one frame / one audio block
 IGNORED_START_MS = 150        # start of the take hidden from the detector
 VAD_AGGRESSIVENESS = 2
 VAD_MODES = ('continuous', 'voice_activity_detection')
+
+
+def max_duration_frames(options):
+    """recording_options.max_duration (ms) as a number of 30 ms frames, rounded up; 0 when
+    there is no limit (0, missing, or not a positive number)."""
+    max_ms = options.get('max_duration') or 0
+    if not isinstance(max_ms, (int, float)) or isinstance(max_ms, bool) or max_ms <= 0:
+        return 0
+    return -(-int(max_ms) // FRAME_MS)
 
 
 def peak_level(block):
@@ -148,6 +158,8 @@ class ResultThread(QThread):
         # The configured sample rate is deliberately ignored: recording is always 16 kHz.
         self.sample_rate = SAMPLE_RATE
         frame_len = int(self.sample_rate * FRAME_MS / 1000)
+        # 0.2.1 #60: the take ends (and is transcribed) once it is this long; 0 = no limit.
+        max_frames = max_duration_frames(options)
 
         # Voice-activity detection runs only in the VAD modes; the manual modes end on
         # stop_recording() alone.
@@ -181,6 +193,9 @@ class ResultThread(QThread):
                 if frame is None:
                     continue
                 frames.append(frame)
+                if max_frames and len(frames) >= max_frames:
+                    ConfigManager.console_print('Maximum duration reached.')
+                    break
                 if hidden_frames > 0:
                     hidden_frames -= 1
                     continue
@@ -220,11 +235,13 @@ class _SegmentCutter:
     segment it ends. The frame after it opens the next segment, so no frame falls between two.
     """
 
-    def __init__(self, detector, sample_rate, silence_frames, hidden_frames):
+    def __init__(self, detector, sample_rate, silence_frames, hidden_frames, max_frames=0):
         self.detector = detector
         self.sample_rate = sample_rate
         self.silence_frames = silence_frames
         self.hidden_frames = hidden_frames
+        # 0.2.1 #60: a segment that reaches this many frames is cut there (0 = no limit)
+        self.max_frames = max_frames
         self._start_over()
 
     def _start_over(self):
@@ -245,6 +262,12 @@ class _SegmentCutter:
             self.silent_run += 1
         if self.heard_speech and self.silent_run > self.silence_frames:
             return self._take()
+        if self.max_frames and len(self.frames) >= self.max_frames:
+            # the longest a segment may be: cut here and keep recording; a stretch with no
+            # speech in it is dropped, as finish() drops one
+            if self.heard_speech:
+                return self._take()
+            self._start_over()
         return None
 
     def finish(self, leftover):
@@ -384,7 +407,8 @@ class ContinuousRecorder(QThread):
         cutter = _SegmentCutter(
             webrtcvad.Vad(VAD_AGGRESSIVENESS), self.sample_rate,
             silence_frames=int(silence_ms / FRAME_MS),
-            hidden_frames=IGNORED_START_MS * self.sample_rate // 1000 // frame_len)
+            hidden_frames=IGNORED_START_MS * self.sample_rate // 1000 // frame_len,
+            max_frames=max_duration_frames(options))
         min_ms = options.get('min_duration') or 100
 
         def on_audio(indata, frame_count, time_info, status):

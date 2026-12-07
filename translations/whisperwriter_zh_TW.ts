@@ -891,6 +891,21 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
+    <name>config:recording_options.max_duration</name>
+    <message>
+        <source>No limit</source>
+        <translation>不限</translation>
+    </message>
+    <message>
+        <source>Max duration</source>
+        <translation>最長錄音長度</translation>
+    </message>
+    <message>
+        <source>The longest a recording may run. When it is reached, Toggle and Hold end the recording there and transcribe it, as if the key had been pressed or let go; Auto stop does the same; Continuous cuts the segment there, transcribes it and keeps recording. 0 (shown as No limit): no limit. Must be longer than Min duration.</source>
+        <translation>一次錄音最長能錄多久。到了這個長度時，「按一下切換」和「按住錄音」會在這裡結束錄音並轉寫，就像再按一次或放開快捷鍵；「語音偵測」也一樣；「連續」會在這裡切段、轉寫這一段，然後繼續錄音。0（顯示為「不限」）：不限制。必須比最短錄音長度長。</translation>
+    </message>
+</context>
+<context>
     <name>config:recording_options.min_duration</name>
     <message>
         <source>Min duration</source>
@@ -1160,6 +1175,14 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Only has an effect on {platforms}.</source>
         <translation>只在 {platforms} 上有作用。</translation>
+    </message>
+    <message>
+        <source>Must be longer than Min duration ({low} ms)</source>
+        <translation>必須比最短錄音長度（{low} ms）長</translation>
+    </message>
+    <message>
+        <source>Must be shorter than Max duration ({high} ms)</source>
+        <translation>必須比最長錄音長度（{high} ms）短</translation>
     </message>
     <message>
         <source>Same as the correction popup hotkey ({popup}): {chord}</source>

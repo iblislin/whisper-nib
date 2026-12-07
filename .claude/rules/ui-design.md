@@ -127,7 +127,8 @@ are likewise generic, driven by metadata, never by the setting's name.
 - Exceptions where a group reads better on one row (Semantic `fields` / `inline fields`) are decided
   case by case with the user — do not invent them. The one mechanism for it is the schema key
   `row` (0.2.1 #35, user 2026-12-07): **`row` is only for short numeric fields that belong
-  together, at most two per row** (today: Silence duration and Min duration). Consecutive
+  together, at most two per row** (today: Min duration and Max duration, 0.2.1 #60; Silence
+  duration has a row of its own). Consecutive
   settings of one tab with the same name share a row; they stack again when the columns would
   be narrower than the widest field's size hint.
 

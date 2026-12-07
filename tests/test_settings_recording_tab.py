@@ -99,8 +99,9 @@ class DeviceBeforeMode(unittest.TestCase):
             w = env_window(self, environment)
             names = [name for kind, name in tab_order(w, 'recording_options') if kind == 'field']
             self.assertLess(names.index(DEVICE), names.index(MODE))
-            self.assertEqual(names[names.index(MODE) + 1:names.index(MODE) + 3],
-                             ['recording_options.silence_duration', 'recording_options.min_duration'])
+            self.assertEqual(names[names.index(MODE) + 1:names.index(MODE) + 4],
+                             ['recording_options.silence_duration', 'recording_options.min_duration',
+                              'recording_options.max_duration'])
 
     def test_the_stored_order_is_not_changed(self):
         # the order is display metadata: the declaration (and so the written file) is as before
@@ -112,6 +113,7 @@ class DeviceBeforeMode(unittest.TestCase):
 
 SILENCE = 'recording_options.silence_duration'
 MIN = 'recording_options.min_duration'
+MAX = 'recording_options.max_duration'     # 0.2.1 #60: Min and Max share the row now
 
 
 def y_of(widget, ancestor):
@@ -123,7 +125,8 @@ def x_of(widget, ancestor):
 
 
 class TimingRow(unittest.TestCase):
-    """#35: the two timing fields are one row (schema key `row`), stacked when too narrow."""
+    """#35: two timing fields are one row (schema key `row`), stacked when too narrow. Since
+    #60 they are Min and Max duration; Silence duration has a row of its own."""
 
     def shown(self, environment=LINUX, width=None):
         themed(self)
@@ -136,11 +139,13 @@ class TimingRow(unittest.TestCase):
         return w
 
     def test_the_model_declares_the_row_and_the_window_never_names_it(self):
-        for path in ('silence_duration', 'min_duration'):
+        for path in ('min_duration', 'max_duration'):
             meta = config_models.RecordingOptions.model_fields[path].json_schema_extra
-            self.assertEqual(meta['row'], 'recording_timing')
+            self.assertEqual(meta['row'], 'recording_length')
+        silence = config_models.RecordingOptions.model_fields['silence_duration']
+        self.assertNotIn('row', silence.json_schema_extra)
         with open(os.path.join(REPO, 'src', 'ui', 'settings_window.py'), encoding='utf-8') as f:
-            self.assertNotIn('recording_timing', f.read())
+            self.assertNotIn('recording_length', f.read())
 
     def test_the_ui_rule_is_two_short_numeric_fields_at_most(self):
         # the rule (.claude/rules/ui-design.md): `row` is for short numeric fields, at most two
@@ -149,16 +154,17 @@ class TimingRow(unittest.TestCase):
             for key, meta in settings.items():
                 if isinstance(meta, dict) and meta.get('row'):
                     rows.setdefault((category, meta['row']), []).append((key, meta['type']))
-        self.assertEqual(list(rows), [('recording_options', 'recording_timing')])   # control
+        self.assertEqual(list(rows), [('recording_options', 'recording_length')])   # control
         for name, members in rows.items():
             self.assertLessEqual(len(members), 2, name)
             self.assertTrue(all(kind in ('int', 'float') for _key, kind in members), name)
 
     def test_both_fields_share_a_row_at_the_default_width(self):
         w = self.shown()
-        a, b = w.settings[SILENCE].field, w.settings[MIN].field
+        a, b = w.settings[MIN].field, w.settings[MAX].field
         holder = a.parentWidget()
         self.assertIs(b.parentWidget(), holder)
+        self.assertIsNot(w.settings[SILENCE].field.parentWidget(), holder)   # #60: on its own
         self.assertEqual(w.rows, [holder])
         self.assertEqual(y_of(a, w), y_of(b, w))
         self.assertLess(x_of(a, w) + a.width(), x_of(b, w) + 1)
@@ -196,7 +202,7 @@ class TimingRow(unittest.TestCase):
         w = self.shown()
         w.resize(w.minimumSize())
         APP.processEvents()
-        a, b = w.settings[SILENCE].field, w.settings[MIN].field
+        a, b = w.settings[MIN].field, w.settings[MAX].field
         holder = a.parentWidget()
         print(f'\ntiming row at the minimum width {w.width()}: '
               f'{"side by side" if holder.side_by_side() else "stacked"}, columns {a.width()} px, '
@@ -218,7 +224,7 @@ class TimingRow(unittest.TestCase):
         APP.processEvents()
         self.assertFalse(silence.field.control.isEnabled())
         self.assertTrue(minimum.field.control.isEnabled())       # its neighbour is not affected
-        self.assertEqual(y_of(silence.field, w), y_of(minimum.field, w))   # still in the row
+        self.assertLess(y_of(silence.field, w), y_of(minimum.field, w))    # #60: a row of its own
         mode.widget.set_value('continuous')
         APP.processEvents()
         self.assertTrue(silence.field.control.isEnabled())
@@ -235,7 +241,7 @@ class TimingRow(unittest.TestCase):
     def test_the_tab_order_still_lists_both_fields_after_the_mode(self):
         w = self.shown()
         rows = w.rows[0].fields
-        self.assertEqual(rows, [w.settings[SILENCE].field, w.settings[MIN].field])
+        self.assertEqual(rows, [w.settings[MIN].field, w.settings[MAX].field])
 
 
 if __name__ == '__main__':

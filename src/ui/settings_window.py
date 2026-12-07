@@ -552,7 +552,11 @@ class Setting:
                 low = meta['unlimited'] + 1     # the sentinel is the toggle's, not a number
             args = (low, meta.get('max', 2 ** 31 - 1), meta.get('step', 1), stored)
             unit = (meta.get('suffix') or '').strip()
-            return number_with_unit(*args, unit) if unit else NumberInput(*args)
+            widget = number_with_unit(*args, unit) if unit else NumberInput(*args)
+            if meta.get('min_text'):    # #60: the minimum means something else ('No limit')
+                spin = widget.control if isinstance(widget, LabeledInput) else widget
+                spin.setSpecialValueText(setting_text(self.path, meta['min_text']))
+            return widget
         if kind == 'decimal':
             args = (meta.get('min', 0.0), meta.get('max', 1.0), meta.get('step', 0.1),
                     meta.get('decimals', 2), stored)
