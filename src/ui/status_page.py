@@ -67,6 +67,9 @@ NO_MODEL = QT_TRANSLATE_NOOP('status_page', 'No model downloaded yet')
 DOWNLOAD_MODEL = QT_TRANSLATE_NOOP('status_page', 'Download model')
 # 0.2.1 #13 (design section 7.4): a model's recommendations, never a modal and never at 0 rows
 MODEL_REVIEW_OPEN = QT_TRANSLATE_NOOP('status_page', 'Review')
+# #62: the engine could not load its model; the text says which file and why
+REDOWNLOAD_MODEL = QT_TRANSLATE_NOOP('status_page', 'Download this model again')
+OPEN_MODEL_SETTINGS = QT_TRANSLATE_NOOP('status_page', 'Open settings')
 # Why a figure cannot be had: resources.py's reason codes.
 REASONS = {
     'psutil_missing': QT_TRANSLATE_NOOP('status_page', 'the psutil package is not installed'),
@@ -279,6 +282,10 @@ class StatusPage(QWidget):
     downloadModelRequested = Signal()
     # the 「檢視」 button of the recommended-settings notice (#13): main.py opens the review
     modelReviewRequested = Signal()
+    # #62: the failed-engine notice's two actions: main.py downloads the model again; the window
+    # itself switches to the model settings
+    redownloadModelRequested = Signal()
+    openSettingsRequested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -292,6 +299,22 @@ class StatusPage(QWidget):
         self.reloading_message = Message(None, tr(RELOADING), variant='info')
         self.reloading_message.hide()
         layout.addWidget(self.reloading_message)
+        # #62: the engine did not load. Which file is corrupt, or why it would not load, and the
+        # two things the user can do; nothing is switched or saved on its own.
+        self.failure_message = Message(None, '', variant='warning')
+        self.failure_message.setObjectName('status_engine_failure')
+        self.failure_message.content.setTextFormat(Qt.PlainText)   # an error text, a file name
+        self.redownload_button = QPushButton(tr(REDOWNLOAD_MODEL))
+        self.redownload_button.setObjectName('status_redownload_model_button')
+        theme.mark(self.redownload_button, PRIMARY_VARIANT)
+        self.redownload_button.clicked.connect(self.redownloadModelRequested)
+        self.failure_message.add_action(self.redownload_button)
+        self.failure_settings_button = QPushButton(tr(OPEN_MODEL_SETTINGS))
+        self.failure_settings_button.setObjectName('status_open_settings_button')
+        self.failure_settings_button.clicked.connect(self.openSettingsRequested)
+        self.failure_message.add_action(self.failure_settings_button)
+        self.failure_message.hide()
+        layout.addWidget(self.failure_message)
         # No model is a normal state (rc.5 item 22): say so, and offer the way out
         self.no_model_message = Message(None, tr(NO_MODEL), variant='warning')
         self.no_model_message.hide()
@@ -385,6 +408,17 @@ class StatusPage(QWidget):
 
     def set_listening_keys(self, activation_key):
         self.keys.set_chords(activation_key)
+
+    def set_engine_failure(self, failure):
+        """`failure`: {'text', 'redownload'} while the engine could not be loaded (#62), else
+        None. 「重新下載這個模型」 is there only when the file is a catalogue model that is not
+        known to be intact."""
+        if not failure:
+            self.failure_message.hide()
+            return
+        self.failure_message.setText(failure.get('text') or '')
+        self.redownload_button.setVisible(bool(failure.get('redownload')))
+        self.failure_message.show()
 
     def set_reloading(self, reloading, first=False):
         self.reloading_message.setText(tr(LOADING if first else RELOADING))
@@ -515,6 +549,7 @@ class StatusPage(QWidget):
         problems = facts.get('path_problems') or []
         self.path_message.setText(' '.join(problems))
         self.path_message.setVisible(bool(problems))
+        self.set_engine_failure(facts.get('engine_failure'))
         # the main action while there is no model; a plain button once there is one (another
         # model can still be fetched)
         if missing != self._model_missing:

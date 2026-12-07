@@ -68,6 +68,7 @@ class Host:
         # #13: the recommended-settings notice and review (tests/test_review_dialog.py)
         self.refresh_model_review = mock.Mock()
         self.open_model_review = mock.Mock()
+        self.redownload_failed_model = mock.Mock()      # #62: the status page's download action
         self._backend_reload_pending = False
         self._backend_reloading = False
 

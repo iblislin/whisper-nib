@@ -1408,8 +1408,9 @@ class StatusFactsSpec(Base):
         self.assertEqual(set(facts), {'activation_key', 'mode', 'model', 'model_missing', 'device',
                                       'last_transcription_s', 'last_audio_s', 'reloading',
                                       'load_stage_text', 'load_percent', 'first_load',
-                                      'path_problems'})
+                                      'engine_failure', 'path_problems'})
         self.assertEqual((facts['load_stage_text'], facts['load_percent']), (None, None))
+        self.assertIsNone(facts['engine_failure'])      # #62: only after a failed build
 
     def test_activation_key_and_mode(self):
         self.set('recording_options.activation_key', 'f13')

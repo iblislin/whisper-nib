@@ -411,9 +411,14 @@ def remove_partial_files(folder):
 
 
 def download_model(client, listing, remote, dest_dir=None, progress=None, cancel=None,
-                   disk_usage=shutil.disk_usage):
+                   disk_usage=shutil.disk_usage, name=None):
     """
     Download `remote` into the models directory and return its path.
+
+    `name` (#62) is the file name to give it instead of `remote.file`: a corrupt model is
+    replaced in place, under the name (and in the folder) it has, so the configured path stays
+    right. Partial downloads are swept only from a models directory the program owns, not from
+    a folder the user pointed the model path at.
 
     The bytes go to <name>.part, are checked against the release's SHA256SUMS.txt and renamed
     over the final name in one step; any failure (Cancelled, a network error, a mismatch, a
@@ -422,8 +427,9 @@ def download_model(client, listing, remote, dest_dir=None, progress=None, cancel
     """
     dest_dir = dest_dir or models_dir()
     os.makedirs(dest_dir, exist_ok=True)
-    remove_partial_files(dest_dir)
-    final = os.path.join(dest_dir, remote.file)
+    if name is None:
+        remove_partial_files(dest_dir)
+    final = os.path.join(dest_dir, name or remote.file)
     return client.fetch_verified(remote.asset, listing.sums, final, need=remote.size + DISK_SLACK,
                                  progress=progress, cancel=cancel, disk_usage=disk_usage)
 

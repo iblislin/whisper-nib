@@ -70,6 +70,7 @@ import tls  # noqa: E402
 import i18n  # noqa: E402
 import load_progress  # noqa: E402
 import load_times  # noqa: E402
+import model_check  # noqa: E402
 import models  # noqa: E402
 from audio_player import Chime  # noqa: E402
 from correction_ipc import ipc_name  # noqa: E402
@@ -207,6 +208,61 @@ def _tray_status_if_any(host, status):
     a method, so the stub hosts that borrow _engine_rebuilt need nothing new."""
     if getattr(host, 'tray', None) is not None:
         host.update_tray_status(status)
+
+
+def _model_client():
+    """The updater's (client or None, reason) for the models release; imported where it is
+    used, like the other updater call sites."""
+    import updater
+    return updater.client_from_environment()
+
+
+def _begin_failure_check(host, error):
+    """GUI thread, after an engine build failed (#62): when the failing model is a catalogue
+    model, hash it on a worker thread and compare it with the release's checksums
+    (model_check.diagnose). A module function rather than a method, so the stub hosts that
+    borrow _engine_loaded / _engine_rebuilt need nothing new. Changes nothing but what is shown:
+    no model is switched and no configuration is written."""
+    host._engine_diagnosis = None
+    run = getattr(host, '_run_off_gui', None)
+    path = model_check.failing_model_path(_model_options())
+    if path is None or not callable(run):
+        return
+    run(lambda: model_check.diagnose(path, error, _model_client),
+        lambda diagnosis, failed: _failure_checked(host, error, diagnosis, failed))
+
+
+def _failure_checked(host, error, diagnosis, failed):
+    """GUI thread: the verdict of _begin_failure_check. Dropped when another build has come
+    and gone since (the error it was about is no longer the current one)."""
+    if getattr(host, '_engine_error', None) is not error or getattr(host, '_shutting_down', False):
+        return
+    if failed is not None:
+        print(f'models: could not check the model that failed to load: {type(failed).__name__}')
+        return
+    host._engine_diagnosis = diagnosis
+    print(f'models: {model_check.failure_text(diagnosis)}')
+    if diagnosis.kind != model_check.OTHER:
+        # a model that is not the catalogue's already got its error text from the first notice
+        host.notify(TRAY_HINT_TITLE, model_check.failure_text(diagnosis))
+    refresh = getattr(getattr(host, 'settings_window', None), 'refresh_status', None)
+    if callable(refresh):
+        refresh()
+
+
+def _failure_facts(host):
+    """What the 「狀態」 page shows about a failed engine: {'text', 'redownload'}, or None when
+    the engine is fine, loading or rebuilding. The text is the checked one once it is known,
+    the engine's own error until then."""
+    error = getattr(host, '_engine_error', None)
+    if error is None or getattr(host, '_engine_loading', False) \
+            or getattr(host, '_backend_reloading', False):
+        return None
+    diagnosis = getattr(host, '_engine_diagnosis', None)
+    if diagnosis is None:
+        return {'text': tr(ENGINE_FAILED).format(error=error), 'redownload': False}
+    return {'text': model_check.failure_text(diagnosis),
+            'redownload': model_check.can_redownload(diagnosis)}
 
 
 def _load_progress_for(host):
@@ -388,6 +444,9 @@ class WhisperWriterApp(QObject):
         model_review = getattr(window, 'modelReviewRequested', None)
         if model_review is not None:
             model_review.connect(self.open_model_review)
+        redownload = getattr(window, 'redownloadModelRequested', None)
+        if redownload is not None:
+            redownload.connect(self.redownload_failed_model)
 
     def attach_window(self):
         """Give the window the providers it pulls its live facts and actions from."""
@@ -550,8 +609,10 @@ class WhisperWriterApp(QObject):
             log_startup_phase('engine failed')
             _tray_status_if_any(self, 'error')
             self.notify(TRAY_HINT_TITLE, tr(ENGINE_FAILED).format(error=error))
+            _run_logged('the model check', lambda: _begin_failure_check(self, error))
         else:
             self._engine_error = None
+            self._engine_diagnosis = None
             self._record_first_load(model)
             self.attach_backend_notices()
             _tray_status_if_any(self, 'idle')
@@ -673,8 +734,10 @@ class WhisperWriterApp(QObject):
             self._engine_error = error
             _tray_status_if_any(self, 'error')
             self.notify(TRAY_HINT_TITLE, tr(ENGINE_FAILED).format(error=error))
+            _run_logged('the model check', lambda: _begin_failure_check(self, error))
         else:
             self._engine_error = None
+            self._engine_diagnosis = None
             self.local_model = model
             self.attach_backend_notices()
             # Clears the error state a failed first load or rebuild left on the tray (#50).
@@ -823,6 +886,8 @@ class WhisperWriterApp(QObject):
             # The first load counts as reloading too, so the status page shows it (#50).
             'reloading': bool(getattr(self, '_backend_reloading', False)
                               or getattr(self, '_engine_loading', False)),
+            # A failed engine, in words (#62); None while it is fine, loading or rebuilding.
+            'engine_failure': _failure_facts(self),
         }
 
     def runtime_facts(self):
@@ -934,6 +999,14 @@ class WhisperWriterApp(QObject):
         if ConfigManager.get_config_value('model_options', 'local', 'backend') != 'whispercpp':
             return
         self.reload_backend()
+
+    def redownload_failed_model(self):
+        """「重新下載這個模型」 (#62): download the model that failed to load again, over the same
+        file. Needs a catalogue model that is not known to be intact (model_check)."""
+        diagnosis = getattr(self, '_engine_diagnosis', None)
+        if not model_check.can_redownload(diagnosis):
+            return
+        self.model_controller.redownload(diagnosis.spec.key, diagnosis.path)
 
     def attach_backend_notices(self):
         engine = getattr(self, 'local_model', None)
