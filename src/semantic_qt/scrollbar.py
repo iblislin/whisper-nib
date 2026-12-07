@@ -15,12 +15,28 @@ left to `ScrollbarFade`:
 Like `FocusFade`, it animates by setting a one-rule stylesheet on the scroll bar itself and
 clears it at rest, so the application stylesheet applies unchanged.
 """
-from PySide6.QtCore import QEasingCurve, QEvent, QObject, QVariantAnimation
+import functools
+
+from PySide6.QtCore import QEasingCurve, QEvent, QObject, Qt, QVariantAnimation
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QStyle, QStyleOptionSlider
 
 from . import tokens
 from .form import css_color, qcolor
+
+
+# Every installed fade, keyed by id(fade), until its scroll bar is destroyed. A Python attribute
+# on the scroll bar is not enough (#54): a scroll bar Qt created (a QScrollArea's) has a Python
+# wrapper nobody keeps, and when it was collected the attribute and the fade's own wrapper went
+# with it. Qt's next event then reached a NEW ScrollbarFade wrapper whose __init__ never ran
+# ("object has no attribute 'bar'" on every hover), and the next Polish installed a second
+# fade. This dict keeps the fade's wrapper (and, through `fade.bar`, the scroll bar's) alive
+# for the scroll bar's life.
+_fades = {}
+
+
+def _forget(key):
+    _fades.pop(key, None)
 
 
 class ScrollbarFade(QObject):
@@ -33,12 +49,20 @@ class ScrollbarFade(QObject):
         if existing is not None:
             return existing
         fade = cls(bar, duration_ms)
-        bar._semantic_scrollbar_fade = fade      # keep a Python reference with the widget
+        _fades[id(fade)] = fade
+        # a plain function holding only the key, not a method of the fade: the fade dies with
+        # the scroll bar
+        bar.destroyed.connect(functools.partial(_forget, id(fade)))
         return fade
 
     @classmethod
     def of(cls, bar):
-        return getattr(bar, '_semantic_scrollbar_fade', None)
+        """The fade installed on bar, or None. Found among bar's children, so it does not
+        depend on bar's Python wrapper being the one `install` saw."""
+        for child in bar.findChildren(cls, options=Qt.FindDirectChildrenOnly):
+            if id(child) in _fades:
+                return child
+        return None
 
     def __init__(self, bar, duration_ms):
         super().__init__(bar)
@@ -82,6 +106,8 @@ class ScrollbarFade(QObject):
 
     # events --------------------------------------------------------------------------------
     def eventFilter(self, obj, event):
+        if 'bar' not in self.__dict__:
+            return False        # a wrapper whose __init__ never ran, or one being torn down
         kind = event.type()
         try:
             if kind == QEvent.HoverMove:
