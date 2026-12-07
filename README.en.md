@@ -151,6 +151,10 @@ When you report a problem, attach "Copy diagnostics" from the Diagnostics page a
 7. **Simplified characters, or the same wrong word every time**: make sure Language is "中文 (zh)"; set "OpenCC config" on the Post processing page to `s2tw` (characters only) or `s2twp` (wording too); put words that are always mis-heard into Replacements and proper nouns into Custom vocabulary (hotwords).
 8. **The update fails, or "Check for updates" is greyed out**: on failure the current version stays, the reason is in the notification, and the steps are in `logs\updater.log` and `logs\msiexec-update.log`. A greyed button with the message that this version has no updater means you are running from source, or not the Windows installer.
 
+## Development
+
+Setting up a development environment from source, and running the tests (including the parallel runner `tools/run_tests_parallel.py`): see [`docs/dev-setup.md`](docs/dev-setup.md) (in Chinese).
+
 ## Licence and credit
 
 - **From 0.2.0-rc.8 on, the whole program is under [Apache-2.0](LICENSE)**, and every program file starts with the two-line `SPDX-License-Identifier: Apache-2.0` header. The last files of the upstream project were removed or rewritten from scratch before rc.8; the method and the result of the check are in [`docs/provenance.md`](docs/provenance.md), the rules and the third-party list in [`LICENSING.md`](LICENSING.md). **Releases published before 0.2.0-rc.8 stay GPL-3.0**; their licence does not change. The git history before the relicensing (before the merge commit `67dc235`, tag `win-v0.2.0-rc.8`) is GPL-3.0 too (from upstream savbell/whisper-writer), even where some files already carry an Apache-2.0 SPDX header; the current tree is Apache-2.0, see [`LICENSING.md`](LICENSING.md) and [`docs/provenance.md`](docs/provenance.md).

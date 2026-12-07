@@ -153,6 +153,10 @@ WhisperWriter zh-TW 是一個 Windows 上的口述輸入工具：按一下快捷
 7. **輸出有簡體字，或固定出現同一個錯字**：確認「語言」是「中文（zh）」；到「後處理」頁把「OpenCC 轉換」設成 `s2tw`（只轉字）或 `s2twp`（連用語一起換）；固定聽錯的詞放進「固定替換」，專有名詞放進「自訂詞彙（hotwords）」。
 8. **更新失敗，或「檢查更新」是灰的**：失敗時程式會維持目前的版本，原因寫在通知裡，詳細步驟在 `logs\updater.log` 與 `logs\msiexec-update.log`。「檢查更新」變灰、並寫著這個版本沒有更新程式，表示你是從原始碼執行，或不是 Windows 安裝版。
 
+## 開發
+
+從原始碼執行的環境設定，以及怎麼跑測試（含平行執行的 `tools/run_tests_parallel.py`），見 [`docs/dev-setup.md`](docs/dev-setup.md)。
+
 ## 授權與致謝
 
 - **從 0.2.0-rc.8 起，整個程式以 [Apache-2.0](LICENSE) 授權**，每個程式檔開頭都有 `SPDX-License-Identifier: Apache-2.0` 兩行標頭。上游專案的最後幾個檔案在 rc.8 之前都已移除或從零重寫，檢查的方法與結果在 [`docs/provenance.md`](docs/provenance.md)，規則與第三方清單在 [`LICENSING.md`](LICENSING.md)。**0.2.0-rc.8 之前已經發佈的版本仍然是 GPL-3.0**，那些版本的授權不會改變。git 歷史裡改授權之前的 commit（合併 commit `67dc235`、標籤 `win-v0.2.0-rc.8` 之前）也是 GPL-3.0（源自上游 savbell/whisper-writer），即使其中有些檔案已經帶著 Apache-2.0 的 SPDX 標頭；目前的程式碼才是 Apache-2.0，細節見 [`LICENSING.md`](LICENSING.md) 與 [`docs/provenance.md`](docs/provenance.md)。
