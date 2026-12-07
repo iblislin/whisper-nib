@@ -239,6 +239,7 @@ class C4UnitFields(unittest.TestCase):
         units = {p: s.widget.unit() for p, s in w.settings.items() if isinstance(s.widget, LabeledInput)}
         self.assertEqual(units, {'recording_options.silence_duration': 'ms',
                                  'recording_options.min_duration': 'ms',
+                                 'recording_options.max_duration': 'ms',     # 0.2.1 #60
                                  'post_processing.writing_key_press_delay': 's'})
         s = w.settings['recording_options.min_duration']
         s.widget.setValue(250)
