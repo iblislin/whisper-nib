@@ -152,19 +152,35 @@ Qt docs (https://doc.qt.io/qt-6/qlocalserver.html):
    `initialize_components()`, after `create_local_model()`, which can load a model for
    seconds. It answers only once `app.exec()` runs. So a second launch during the first one's
    startup waits, and the timeout has to cover a normal startup (§6.1).
-5. **The Linux whisper-server child is not tied to the app on a crash.** The spec asks to
-   verify that a dead primary never leaves the GPU held.
+5. **The whisper-server child is tied to the app on a crash on every platform** (the Linux gap
+   was closed by #37; see the last bullet). The spec asks to verify that a dead primary never
+   leaves the GPU held.
    - **Windows:** verified by reading `win_job.py` and `whispercpp_backend.py`. The child is
      assigned to a `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` job whose only handle the app holds,
      and the kernel kills the job when the app dies.
-   - **Linux: a known gap** (review m4b). The backend registers only `atexit(self.close)`. A
-     SIGKILL of the primary therefore leaves whisper-server running, holding the GPU, unless
-     the app runs under the systemd unit, whose cgroup stops it. The spec's line "the primary
-     dies → its whisper-server child dies with it" therefore holds on Windows and under
-     systemd, and **not** for a Linux primary started from a shortcut and killed with -9. The
-     next primary starts its own server alongside the orphan. The gap predates this change and
-     is not touched by it. Fixing it (for example `PR_SET_PDEATHSIG` in the child) is a
-     separate item.
+   - **Linux: was a known gap (review m4b), closed by #37.** The backend used to register only
+     `atexit(self.close)`, so a SIGKILL of a primary started from a shortcut left
+     whisper-server running and holding the GPU (under the systemd unit the cgroup stopped
+     it), and the next primary started its own server alongside the orphan. Now the child
+     is started with `prctl(PR_SET_PDEATHSIG, SIGTERM)` (`src/pdeathsig.py`), so the kernel
+     terminates it when the app dies, by any means. Three prctl(2) caveats decided the shape
+     of the fix, and each is covered by a test with real processes (`tests/test_pdeathsig.py`):
+     - *The signal follows the forking thread, not the process.* whisper-server is started from
+       the short-lived `engine-reload` worker (and, on a crash restart, from a per-take
+       thread). A plain `preexec_fn` there killed the server the moment that thread returned,
+       with the app still running (measured: exit -15 about 0.5 s later). Every spawn
+       therefore runs on one long-lived daemon thread, which ends only with the process.
+     - *The parent may die before prctl runs.* The child compares `getppid()` with the app's
+       pid (read before the fork) after setting the signal, and exits if they differ.
+     - *`preexec_fn` in a multithreaded program can deadlock.* The function does no import
+       and one foreign call; libc's `prctl` is resolved before the fork. `posix_spawn` has no
+       pdeathsig attribute, and a launcher in front of the server (`setpriv --pdeathsig`, a
+       Python stub) would cost a new dependency or an interpreter start, and would still
+       need the long-lived forking thread and still leave the race open.
+
+     Windows keeps the Job Object and macOS has no equivalent (`spawn` is a plain call there).
+     A pidfile sweep for orphans left by an older version is not done. The guard covers every
+     server started by this version on.
 6. **Where the lock lives was derived from the environment in round 1** (review B1). It is now
    a function of the uid alone (§5.1). With round 1's `$XDG_RUNTIME_DIR`-first rule, a launch
    without that variable (sudo -u, env -i, a session without pam_systemd) locked a different

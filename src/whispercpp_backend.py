@@ -63,6 +63,7 @@ import numpy as np
 
 import app_paths
 import config_models
+import pdeathsig
 import win_job
 from i18n import QT_TRANSLATE_NOOP, translate
 
@@ -614,9 +615,10 @@ class WhisperCppServer:
 
     def __init__(self, opts, popen=subprocess.Popen, urlopen=urllib.request.urlopen,
                  start_timeout=START_TIMEOUT_S, request_timeout=REQUEST_TIMEOUT_S,
-                 log=print, bind=win_job.bind_to_app, server_log=None):
+                 log=print, bind=win_job.bind_to_app, server_log=None, spawn=pdeathsig.spawn):
         self.opts = opts
         self._popen = popen
+        self._spawn = spawn
         self._urlopen = urlopen
         self._bind = bind
         self.in_job = False
@@ -652,8 +654,10 @@ class WhisperCppServer:
             self.device_log = DeviceLog()
             t0 = time.monotonic()
             try:
-                self.proc = self._popen(
-                    cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                # Linux: pdeathsig.spawn also has the kernel SIGTERM the server when the app
+                # dies, even by SIGKILL (pdeathsig.py); elsewhere it is a plain popen call.
+                self.proc = self._spawn(
+                    self._popen, cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
                     # no console window flashing up on Windows; 0 elsewhere
                     creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
