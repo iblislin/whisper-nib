@@ -877,7 +877,8 @@ class WhisperWriterApp(QObject):
         # Typing runs on a worker, in arrival order; an empty string is submitted as well
         # (the thread emits one after an error) and the chime below still plays.
         self.typist.submit(self.input_simulator.typewrite, result)
-        self.record_daily_stats(result)
+        if getattr(self, 'daily_stats', None) is not None:      # none for a guest (--replay)
+            self.record_daily_stats(result)
         self.correction_popup.refresh()
         if ConfigManager.get_config_value('misc', 'noise_on_completion'):
             self.chime.play()

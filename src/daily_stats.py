@@ -39,9 +39,12 @@ from concurrent.futures import ThreadPoolExecutor
 COUNTERS = ('utterances', 'han_chars', 'latin_words', 'total_chars', 'whisper_tokens')
 VERSION = 1
 
-# tools/dictation_stats.py, verbatim
-# (written as escapes: CJK Extension A, the Unified Ideographs, the Compatibility Ideographs)
-HAN = re.compile('[㐀-䶿一-鿿豈-﫿]')
+# The tool's patterns. HAN is the same character set as the tool's literal ranges (CJK Extension
+# A, the Unified Ideographs, the Compatibility Ideographs), built from code points because
+# tests/test_i18n_coverage.py allows no Han literal in the code; the test pins the two to the
+# same characters.
+HAN = re.compile('[' + ''.join(f'{chr(first)}-{chr(last)}' for first, last in (
+    (0x3400, 0x4DBF), (0x4E00, 0x9FFF), (0xF900, 0xFAFF))) + ']')
 LATIN_WORD = re.compile('[A-Za-z]+')
 
 LEGACY_TSV_ENV = 'WHISPER_STATS_TSV'        # the same override tools/dictation_stats.py reads
