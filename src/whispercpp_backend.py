@@ -21,9 +21,12 @@ not shared.
 
 The prompt is the hotwords string only, exactly as the iOS app sends it; initial_prompt is
 not used by this backend. N is the number of tokens whisper.cpp itself makes of that string.
-The server has no tokenize endpoint, so N is read from the server's own log line
+The server has no tokenize endpoint, so N is computed here with whisper.cpp's own tokenizer
+and the vocabulary read from the model file (whispercpp_tokens; no request, #49). Only when
+that file cannot be read is N read from the server's own log line
 `initial prompt is too long (N tokens)` provoked by one probe request with max_context=2
-(see PromptTokenProbe). `-mc N+1` then leaves room for exactly the prompt and zero
+(see PromptTokenProbe; every request costs a full 30 s encoder window, ~46 s on a CPU).
+`-mc N+1` then leaves room for exactly the prompt and zero
 previous-window tokens, i.e. condition_on_previous_text: false with the hotwords kept on
 every 30 s window. max_context=0 would drop the prompt as well, and max_context=1 makes
 v1.9.6 throw (n_take1 becomes -1 in whisper_full_with_state).
@@ -65,6 +68,7 @@ import app_paths
 import config_models
 import load_progress
 import pdeathsig
+import whispercpp_tokens
 import win_job
 from i18n import QT_TRANSLATE_NOOP, translate
 
@@ -772,13 +776,19 @@ class PromptTokenProbe:
     A request with carry_initial_prompt=true and max_context=2 makes whisper_full log
     `initial prompt is too long (N tokens), will use only the last 1 tokens` for any N > 1.
     Without that line within PROBE_LOG_WAIT_S the prompt is a single token. The probe
-    decodes one second of silence greedily without fallback or VAD, so it is cheap and
-    its (discarded) output never matters.
+    decodes one second of silence greedily without fallback or VAD, and its (discarded)
+    output never matters. It is NOT cheap: whisper.cpp encodes a full 30 s window for any
+    audio, ~46 s on a CPU (#49), so it is only the fallback for a model file whose vocabulary
+    whispercpp_tokens cannot read.
     """
 
     def __init__(self, server):
         self.server = server
         self._cache = {}
+
+    def cached(self, prompt):
+        """Whether count(prompt) would answer without a request."""
+        return not prompt or prompt in self._cache
 
     def count(self, prompt, language):
         if not prompt:
@@ -839,6 +849,7 @@ class WhisperCppBackend:
         self.server = None
         self.probe = None
         self.prompt_tokens = None
+        self.prompt_source = None   # 'none' | 'local' | 'server probe', see _count_prompt
         self.restarts = 0
         self.requests = 0
         self.cpu_fallback = False
@@ -940,14 +951,37 @@ class WhisperCppBackend:
                     f'{server.device_log.flash_attn if server.device_log.flash_attn is not None else "?"}, '
                     f'model ftype {server.device_log.ftype if server.device_log.ftype is not None else "?"}, '
                     f'loaded in {server.load_s:.2f} s')
-        load_progress.report(load_progress.STAGE_WARMUP)
         self.probe = PromptTokenProbe(server)
-        self.prompt_tokens = self.probe.count(self.opts['hotwords'], self.opts['language'])
+        self.prompt_tokens, self.prompt_source = self._count_prompt(self.opts)
         if self.prompt_tokens > WHISPER_MAX_PROMPT_TOKENS:
             self._log(f'whisper.cpp: hotwords are {self.prompt_tokens} tokens > {WHISPER_MAX_PROMPT_TOKENS}; '
                       'whisper.cpp keeps only the LAST tokens.')
-        self._event(f'server ready on port {server.port}; prompt {self.prompt_tokens} tokens, max_context '
-                    f"{max_context_for(self.opts['hotwords'], self.prompt_tokens)}, vad {self.opts['vad']}")
+        self._event(f'server ready on port {server.port}; prompt {self.prompt_tokens} tokens ({self.prompt_source}), '
+                    f"max_context {max_context_for(self.opts['hotwords'], self.prompt_tokens)}, "
+                    f"vad {self.opts['vad']}")
+
+    def _count_prompt(self, opts):
+        """
+        whisper.cpp's token count for opts['hotwords'], and where it came from.
+
+        The count is computed from the model file's own vocabulary, which sends nothing to the
+        server. If the file cannot be parsed, the running server is asked instead (one request
+        of a full 30 s encoder window: the 'warmup' load stage, once per distinct prompt).
+
+        Returns:
+            tuple[int, str]: (tokens, 'none' | 'local' | 'server probe')
+        """
+        prompt = opts['hotwords']
+        if not prompt:
+            return 0, 'none'
+        vocabulary = whispercpp_tokens.vocabulary_for(opts['model_path'])
+        if vocabulary is not None:
+            return whispercpp_tokens.count_tokens(vocabulary, prompt), 'local'
+        if not self.probe.cached(prompt):
+            self._event('the model file vocabulary is unreadable; asking the server for the prompt '
+                        'token count (one slow request)')
+            load_progress.report(load_progress.STAGE_WARMUP)
+        return self.probe.count(prompt, opts['language']), 'server probe'
 
     def update_options(self, opts):
         """Adopt new per-request options (language, hotwords, ...); server flags need a restart."""
@@ -958,7 +992,7 @@ class WhisperCppBackend:
                 self.server.stop()
                 self._start()
             else:
-                self.prompt_tokens = self.probe.count(opts['hotwords'], opts['language'])
+                self.prompt_tokens, self.prompt_source = self._count_prompt(opts)
 
     def transcribe(self, audio, sample_rate=16000):
         """

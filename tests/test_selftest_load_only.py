@@ -5,7 +5,8 @@
 
 Why it exists: whisper.cpp's encoder runs a fixed 30 s window, so every whisper-server request
 costs the same on a 1 s clip as on an 11 s one (the Windows runner: 46-49 s). The load-only run
-sends none -- no transcription and, because the hotwords are cleared, no prompt-token probe.
+sends none: no transcription, and since #49 no prompt-token probe either (the count comes from
+the model file), so the hotwords stay and the report says where the count came from.
 
 Run: ~/venv/whisper-writer/bin/python -m unittest tests.test_selftest_load_only
 """
@@ -80,9 +81,10 @@ class LoadOnly(unittest.TestCase):
         self.assertIn('load_s', report)
         self.assertIn('opencc_probe', report)        # the post-processing check needs no request
 
-    def test_a_load_only_run_clears_the_hotwords_so_the_start_up_probe_has_nothing_to_count(self):
+    def test_a_load_only_run_keeps_the_hotwords_since_counting_them_needs_no_request(self):
+        # #49: the engine counts the prompt tokens from the model file, so the run exercises that
         self.run_selftest(load_only=True)
-        self.assertEqual(self.hotwords_seen, [])
+        self.assertEqual(self.hotwords_seen, ['Claude Code', 'glab'])
 
     def test_a_full_run_keeps_the_hotwords_and_transcribes(self):
         import numpy as np

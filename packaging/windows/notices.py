@@ -263,6 +263,10 @@ def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo):
     # fomantic/Fomantic-UI-CSS 2.9.4, byte-identical to the fomantic-ui 2.9.4 npm package's).
     # Fomantic's LICENSE.md has no copyright line, so the one its CSS header carries is quoted.
     css_licences = os.path.join(repo, 'src', 'semantic_qt', 'LICENSES')
+    # The MIT texts of the models the MSI ships (fetched 2026-12-07 from the tags named in the
+    # entries' comments): MIT's one condition is that they go with every copy.
+    openai_mit = text('LICENSE', os.path.join(LICENCES_DIR, 'openai-whisper-LICENSE.txt'))
+    silero_mit = text('LICENSE', os.path.join(LICENCES_DIR, 'silero-vad-v6.2-LICENSE.txt'))
     fomantic_copyright = ('The header of dist/semantic.css of fomantic-ui 2.9.4 reads: '
                           '"Copyright 2025 Contributors. Released under the MIT license".')
     return [
@@ -283,10 +287,10 @@ def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo):
         Entry('WhisperWriter logo', '', 'Apache-2.0',
               text('LICENSE', os.path.join(repo, 'assets', 'logo', 'LICENSE')), ''),
         Entry('Model: whisper-large-v3-turbo (base of the bundled fine-tuned model)', '',
-              'MIT (Copyright (c) 2022 OpenAI; see ' + MODEL_CARD_PATH + ')', [],
+              'MIT (Copyright (c) 2022 OpenAI; see ' + MODEL_CARD_PATH + ')', openai_mit,
               'https://huggingface.co/openai/whisper-large-v3-turbo'),
         Entry('Whisper tokenizer vocabulary (assets/whisper-tokenizer.json, counts prompt tokens)', '',
-              'MIT (OpenAI Whisper, as stated in LICENSING.md)', [],
+              'MIT (OpenAI Whisper, as stated in LICENSING.md)', openai_mit,
               'https://huggingface.co/openai/whisper-large-v3-turbo'),
         # #41: MODEL_CARD_PATH is the model card. The base is MIT; the maintainer has not chosen a
         # licence for the fine-tuned weights yet, so the entry says so instead of guessing. Not
@@ -295,11 +299,11 @@ def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo):
         Entry('Model: ggml-whisper-turbo-zhtw-r3.2 (bundled speech model, formerly breeze-turbo '
               'r3.2; LoRA fine-tune of whisper-large-v3-turbo, not derived from MediaTek '
               'Breeze-ASR-25)', 'r3.2',
-              MODEL_CARD_LICENCE, [], MODEL_CARD_URL),
+              MODEL_CARD_LICENCE, openai_mit, MODEL_CARD_URL),
         # snakers4/silero-vad, LICENSE of the tag v6.2 (fetched 2026-12-07): MIT, "Copyright (c)
         # 2020-present Silero Team".
         Entry('Model: Silero VAD (ggml-silero-v6.2.0.bin)', 'v6.2.0', 'MIT (Copyright (c) 2020-present Silero Team)',
-              [], 'https://github.com/snakers4/silero-vad/blob/v6.2/LICENSE'),
+              silero_mit, 'https://github.com/snakers4/silero-vad/blob/v6.2/LICENSE'),
     ]
 
 
@@ -307,8 +311,11 @@ def hand_problems(entries):
     """Hand entries that must carry a text but do not (the CI build fails on these)."""
     required = ('Python', 'whisper.cpp', 'Phosphor Icons', 'WhisperWriter logo',
                 'Semantic UI (semantic-ui-css)', 'Fomantic-UI (fomantic-ui-css)')
+    # Every shipped model and the tokenizer vocabulary too: MIT needs its text with every copy.
+    required_prefixes = ('Model: ', 'Whisper tokenizer')
     return [f'{e.name}: licence text not found' for e in entries
-            if e.name in required and not any(n.startswith('LICENSE') for n, _t in e.texts)]
+            if (e.name in required or e.name.startswith(required_prefixes))
+            and not any(n.startswith('LICENSE') for n, _t in e.texts)]
 
 
 def render(entries, hand):
