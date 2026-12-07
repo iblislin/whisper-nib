@@ -612,16 +612,6 @@ class AppWindow(SettingsWindow):
             self.tabs.setCurrentIndex(self.tabs.indexOf(page))
         self.bring_to_front()
 
-    def show_config_value(self, *keys):
-        """A value the program changed in the configuration (「使用這個模型」 sets the model path)
-        shown in its form field now, as saved: without this the form would still hold the old
-        value, and its next Apply would write it back."""
-        for setting in self.settings.values():
-            if tuple(setting.keys) == tuple(keys):
-                setting.set_value(ConfigManager.get_config_value(*keys))
-                self._mark_setting_clean(setting)
-        self.refresh_conditions()
-
     def show_updates(self):
         """Switch to the Updates tab (「關於」's button comes here)."""
         self.tabs.setCurrentIndex(self.tabs.indexOf(self.tab_pages['updates']))

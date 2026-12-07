@@ -295,7 +295,6 @@ class Redownload(Scene):
             self.installed.append, models_dir=lambda: self.dir)
         self.addCleanup(self.ctl._close_progress)
         self.addCleanup(self.ctl._close_list)
-        self.addCleanup(self.ctl._close_downloaded)
 
     def test_the_failing_file_is_replaced_under_its_own_name_and_folder(self):
         elsewhere = os.path.join(self.root, 'my models')
