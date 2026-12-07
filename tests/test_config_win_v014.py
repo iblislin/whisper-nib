@@ -4,8 +4,11 @@
 rc.8 item 6: a 0.1.x configuration upgrades cleanly.
 
 tests/fixtures/config_win_v0.1.4.windows.yaml is this fork's own `config.zh-TW.windows.yaml` as the
-`win-v0.1.4` release shipped it (`git show win-v0.1.4:config.zh-TW.windows.yaml`, unchanged). It has
-no `schema_version`, so it is version 1 and runs every step of the chain up to the latest version.
+`win-v0.1.4` release shipped it (`git show win-v0.1.4:config.zh-TW.windows.yaml`). The YAML values are
+identical to the release (parsed with yaml.safe_load, the two files compare equal); only the comments
+were edited, to remove internal information, so the file is not byte-identical. Nothing in this
+test asserts byte identity: it copies the fixture and checks how the loader migrates its values.
+It has no `schema_version`, so it is version 1 and runs every step of the chain up to the latest version.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_config_win_v014.py
 """

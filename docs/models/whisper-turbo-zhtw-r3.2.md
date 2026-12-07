@@ -54,7 +54,10 @@ voice activity detection），不屬於本文件，授權見文末。
 r3.2 實際使用的三支腳本都在 `tools/gpu-train/`：`build_train_mix_r31.py`（組訓練資料；round 3.2 沿用 round 3.1
 的版本、未改）、`train_lora_r32.py`（LoRA 訓練）、`merge_and_convert.sh`（合併權重並轉成 CT2）。
 這三支是從遠端 GPU 機器原樣收回，只加授權檔頭、並把機器型號改成中性寫法。`build_train_mix_r31.py` 還會匯入
-`clean_labels.py` 與 `label_norm_r31.py`、`train_lora_r32.py` 還會用到 `deadline_util.py`，這三個輔助模組不在本 repo 裡。
+`clean_labels.py` 與 `label_norm_r31.py`、`train_lora_r32.py` 還會用到 `deadline_util.py`；這三個輔助模組也已收進
+`tools/gpu-train/`（檔頭授權與內部名稱的處理同上，內容沒有改動邏輯）。唯一不在 repo 裡的是維護者個人的兩份詞彙清單
+（`--hotwords-file`、`--terms-file`，或環境變數 `WW_HOTWORDS_FILE`、`WW_TERMS_FILE`）；它們的格式與用法寫在
+`tools/gpu-train/README.md`，沒有提供時 `train_lora_r32.py` 會在啟動時報錯並停止。
 
 - **方法**：LoRA，rank 32、alpha 64、dropout 0.05（`tools/gpu-train/pipeline_r4.sh` 第 364 行），每一輪都從
   `openai/whisper-large-v3-turbo` 重新開始訓練（PLAN「Round 3.1」：「fresh from `openai/whisper-large-v3-turbo`」），

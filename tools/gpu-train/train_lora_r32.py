@@ -26,9 +26,9 @@ without a prompt keep round 3.1's exact behaviour: decoder_input_ids =
 r31 label.
 Prompt kinds (split evenly among prompted rows, md5 coin "ptype"):
   terms : 25 % of these rows (md5 coin "r32-verbatim"): the live hotwords
-          string VERBATIM (train/r32_live_hotwords.txt, fixed order); the rest:
+          string VERBATIM (the --hotwords-file, fixed order); the rest:
           ", ".join of 5-60 seeded-sampled terms from live hotwords +
-          train/r32_terms.txt (round 3.2 amendment; originally 5-45, no
+          the --terms-file (round 3.2 amendment; originally 5-45, no
           verbatim rows). Encoded with a leading space (hotwords path)
   prev  : the (normalised) text of another, deterministically chosen row,
           with a leading space for half of the rows (initial_prompt path)
@@ -430,9 +430,21 @@ def main():
     ap.add_argument("--prompt-fraction", type=float, default=0.5,
                      help="round 3.2: share of rows (deterministic per row) trained with a "
                           "<|startofprev|> prompt (half term list, half previous text)")
-    ap.add_argument("--hotwords-file", default="/work/train/r32_live_hotwords.txt")
-    ap.add_argument("--terms-file", default="/work/train/r32_terms.txt")
+    # The two vocabulary lists are the maintainer's personal terms and are NOT in
+    # the repository; see tools/gpu-train/README.md for the file formats.
+    ap.add_argument("--hotwords-file", default=os.environ.get("WW_HOTWORDS_FILE"),
+                     help="the live hotwords string: one line, terms separated by commas "
+                          "(default: $WW_HOTWORDS_FILE; required)")
+    ap.add_argument("--terms-file", default=os.environ.get("WW_TERMS_FILE"),
+                     help="extra prompt terms: one term per line, '#' starts a comment line "
+                          "(default: $WW_TERMS_FILE; required)")
     args = ap.parse_args()
+    for flag, env, value in (("--hotwords-file", "WW_HOTWORDS_FILE", args.hotwords_file),
+                             ("--terms-file", "WW_TERMS_FILE", args.terms_file)):
+        if not value:
+            ap.error(f"{flag} is required (or set ${env}); see tools/gpu-train/README.md")
+        if not os.path.isfile(value):
+            ap.error(f"{flag}: no such file: {value} (see tools/gpu-train/README.md)")
 
     if args.checkpoint_every is None:
         args.checkpoint_every = args.eval_every
