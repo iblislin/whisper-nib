@@ -350,6 +350,9 @@ class WhisperWriterApp(QObject):
         self.app.setWindowIcon(QIcon(os.path.join('assets', 'ww-logo.png')))
 
         ConfigManager.initialize()
+        # 0.2.1 #63: the folder downloads go to and the model path's picker opens in; a
+        # failure is logged and nothing else.
+        models.ensure_models_dir()
 
         self.chime = Chime(self)
         self.chime.failed.connect(

@@ -98,6 +98,18 @@ def models_dir(environ=None):
     return os.path.join(app_paths.user_data_dir(environ), 'models')
 
 
+def ensure_models_dir(environ=None):
+    """models_dir(), created when it is missing (0.2.1 #63: at start-up, and before the model
+    path's 「瀏覽…」 opens there). A failure is printed (the log) and never raised: the folder
+    is only a convenience then. Returns the path either way."""
+    folder = models_dir(environ)
+    try:
+        os.makedirs(folder, exist_ok=True)
+    except OSError as e:
+        print(f'Cannot create the models folder {folder}: {e}')
+    return folder
+
+
 def bundled_model_paths(frozen=None, executable=None):
     """Every path a bundled model may have under the install dir: the current BUNDLED_FILE first,
     then the names of LEGACY_BUNDLED_FILES (what an rc.5 full install left there)."""

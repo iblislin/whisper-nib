@@ -186,6 +186,30 @@ def path_default(meta):
             'log_dir': app_paths.default_log_dir}.get(meta.get('default_from'))
 
 
+def _install_folder(name):
+    import app_paths
+    return os.path.join(app_paths.install_dir(), name)
+
+
+def _models_dir():
+    import models
+    return models.ensure_models_dir()
+
+
+# `ui(browse_start=...)` -> the folder a path setting's 「瀏覽…」 opens in when its value does not
+# say (0.2.1 #63; semantic_qt.PathField.start_dir has the rules about the value).
+BROWSE_STARTS = {
+    'models_dir': _models_dir,                                    # created first when missing
+    'install_models': lambda: _install_folder('models'),          # the bundled Silero VAD
+    'install_whispercpp': lambda: _install_folder('whisper.cpp'),  # the bundled whisper-server
+}
+
+
+def browse_start(meta):
+    """A callable giving the start folder a path setting declares, or None."""
+    return BROWSE_STARTS.get(meta.get('browse_start'))
+
+
 def setting_label(key):
     """A title made from a setting's key: `use_api` reads `Use api`."""
     return key.replace('_', ' ').capitalize()
@@ -573,7 +597,8 @@ class Setting:
         if kind == 'path':
             editor = SettingPathField(
                 meta['path'], default_text=path_default(meta),
-                unset_text=meta.get('unset_text') or None, env=meta.get('env') or None)
+                unset_text=meta.get('unset_text') or None, env=meta.get('env') or None,
+                start_folder=browse_start(meta))
             editor.set_value(stored)
             return editor
         edit = QLineEdit('' if stored is None else str(stored))

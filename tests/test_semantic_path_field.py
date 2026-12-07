@@ -101,7 +101,8 @@ class Browse(Base):
         f.set_value('/old')
         f.browse_button.click()
         self.assertEqual(f.value(), '/picked/dir')
-        self.assertEqual(calls, [('directory', '/old')])
+        # #63: '/old' does not exist, so the picker starts in its existing parent folder
+        self.assertEqual(calls, [('directory', os.path.abspath(os.sep))])
         self.assertEqual(seen[-1], '/picked/dir')
 
     def test_cancelled_picker_keeps_the_value(self):
@@ -133,6 +134,87 @@ class Browse(Base):
             g.browse_button.click()
         self.assertEqual(g.value(), '/m.bin')
         self.assertIn('Models (*.bin)', get.call_args.args + tuple(get.call_args.kwargs.values()))
+
+
+class StartFolder(Base):
+    """0.2.1 #63: where 「瀏覽…」 opens. Never the working directory (a frozen build's is
+    `_internal`), always an absolute path:
+    1. the value is an existing file -> its folder;
+    2. the value's folder exists but the file does not -> that folder;
+    3. anything else (cleared, unset, missing folder, relative path) -> the field's declared
+       start folder."""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(__import__('shutil').rmtree, self.tmp)
+        self.declared = os.path.join(self.tmp, 'models')
+        os.makedirs(self.declared)
+        self.other = os.path.join(self.tmp, 'elsewhere')
+        os.makedirs(self.other)
+        self.calls = []
+
+    def picker(self, parent, mode, caption, start, file_filter):
+        self.calls.append(start)
+        return ''
+
+    def start_for(self, value, mode='file', start_folder='declared'):
+        if start_folder == 'declared':
+            start_folder = lambda: self.declared  # noqa: E731
+        f = self.field(mode=mode, picker=self.picker, start_folder=start_folder)
+        f.set_value(value)
+        f.browse_button.click()
+        start = self.calls[-1]
+        self.assertTrue(os.path.isabs(start), start)
+        self.assertNotEqual(os.path.normcase(start), os.path.normcase(os.getcwd()))
+        return start
+
+    def test_an_existing_file_starts_in_its_folder(self):
+        path = os.path.join(self.other, 'ggml.bin')
+        open(path, 'wb').close()
+        self.assertEqual(self.start_for(path), self.other)
+
+    def test_a_missing_file_in_an_existing_folder_starts_in_that_folder(self):
+        self.assertEqual(self.start_for(os.path.join(self.other, 'gone.bin')), self.other)
+
+    def test_a_cleared_value_starts_in_the_declared_folder(self):
+        self.assertEqual(self.start_for(None), self.declared)
+
+    def test_a_missing_folder_starts_in_the_declared_folder(self):
+        missing = os.path.join(self.tmp, 'no', 'such', 'model.bin')
+        self.assertEqual(self.start_for(missing), self.declared)
+
+    def test_a_relative_path_starts_in_the_declared_folder(self):
+        self.assertEqual(self.start_for(os.path.join('models', 'x.bin')), self.declared)
+
+    def test_never_the_working_directory_even_when_the_relative_path_exists_there(self):
+        cwd = os.getcwd()
+        os.chdir(self.other)
+        self.addCleanup(os.chdir, cwd)
+        open(os.path.join(self.other, 'here.bin'), 'wb').close()
+        self.assertEqual(self.start_for('here.bin'), self.declared)
+
+    def test_a_directory_field_starts_in_the_folder_itself(self):
+        self.assertEqual(self.start_for(self.other, mode='directory'), self.other)
+
+    def test_a_declared_folder_that_does_not_exist_falls_back_to_its_nearest_parent(self):
+        deep = os.path.join(self.tmp, 'a', 'b')
+        self.assertEqual(self.start_for(None, start_folder=lambda: deep), self.tmp)
+
+    def test_without_a_declared_folder_the_resolved_default_is_used(self):
+        f = self.field(mode='directory', picker=self.picker, default_text=lambda: self.other)
+        f.browse_button.click()
+        self.assertEqual(self.calls[-1], self.other)
+
+    def test_without_anything_declared_the_home_folder_not_the_working_directory(self):
+        f = self.field(mode='file', picker=self.picker, default_text=lambda: 'Not set')
+        f.browse_button.click()
+        self.assertEqual(self.calls[-1], os.path.expanduser('~'))
+
+    def test_the_declared_folder_is_asked_at_every_browse(self):
+        asked = []
+        self.start_for(None, start_folder=lambda: asked.append(1) or self.declared)
+        self.assertEqual(asked, [1])
 
 
 class Problem(Base):

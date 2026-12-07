@@ -52,6 +52,10 @@ def ui(**meta):
       env            the environment variable that overrides this setting when set
       default_from   app_paths default the null value resolves to (recordings_dir | log_dir)
       unset_text     what a null path means when there is no default folder / file
+      browse_start   where a path setting's 「瀏覽…」 opens when its value does not say (0.2.1
+                     #63; ui.settings_window.BROWSE_STARTS): 'models_dir' (models.models_dir(),
+                     created first), 'install_models' (<install dir>/models, the bundled VAD) or
+                     'install_whispercpp' (<install dir>/whisper.cpp, whisper-server)
       secret         password echo
       format         'url': validated as an http(s) URL
       display_after  show this setting right after another of the same tab: "sub.key" within
@@ -926,7 +930,7 @@ class Local(Section):
             'and print U+FFFD (�).'))
     model_path: Optional[str] = Field(
         None, title='Model path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
-            path='file', unset_text=QT_TRANSLATE_NOOP(
+            path='file', browse_start='models_dir', unset_text=QT_TRANSLATE_NOOP(
                 'config_models', 'Not set: the size chosen in Model is downloaded'),
             applies_when=[CTRANSLATE2_BACKEND]),
         description=(
@@ -950,18 +954,19 @@ class WhisperCpp(Section):
     applies_when = [LOCAL_MODE, WHISPERCPP_BACKEND]
     server_path: Optional[str] = Field(
         None, title='Server path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
-            path='file', unset_text=WHISPERCPP_NEEDS_FILE),
+            path='file', browse_start='install_whispercpp', unset_text=WHISPERCPP_NEEDS_FILE),
         description=(
             'The whisper-server program of whisper.cpp (whisper-server.exe on Windows). The '
             'program starts it on 127.0.0.1 at a free port, keeps it running with the model '
             'loaded, and stops it on exit.'))
     model_path: Optional[str] = Field(
         None, title='Model path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
-            path='file', unset_text=WHISPERCPP_NEEDS_FILE),
+            path='file', browse_start='models_dir', unset_text=WHISPERCPP_NEEDS_FILE),
         description='The ggml model file whisper-server loads (such as ggml-whisper-turbo-zhtw-r3.2-q8_0.bin).')
     vad_model_path: Optional[str] = Field(
         None, title='VAD model path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
-            path='file', unset_text=QT_TRANSLATE_NOOP('config_models', 'Not set: no VAD'),
+            path='file', browse_start='install_models',
+            unset_text=QT_TRANSLATE_NOOP('config_models', 'Not set: no VAD'),
             applies_when=[VAD_FILTER_ON]),
         description=(
             'The ggml Silero voice activity model (ggml-silero-v6.2.0.bin). Used only while '
