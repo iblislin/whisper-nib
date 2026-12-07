@@ -235,6 +235,17 @@ class BackendStagesSpec(twb.FakeServerCase):
             self.backend(whispercpp={'use_gpu': False}, prompt_tokens=3)
         self.assertEqual(seen, [lp.STAGE_START, lp.STAGE_WARMUP])
 
+    def test_a_local_prompt_count_has_no_warmup_stage(self):
+        # #49: with a readable model file the probe request, which was this stage, never runs
+        model = os.path.join(self.tmp.name, 'ggml-tiny.bin')
+        twb.write_ggml(model, twb.small_vocabulary_tokens(b' Kafka', b',', b' Docker'))
+        seen = []
+        reporter = lp.LoadProgress(lambda stage, percent: seen.append(stage))
+        with lp.reporting(reporter):
+            backend = self.backend(whispercpp={'model_path': model}, using='Vulkan0', prompt_tokens=99)
+        self.assertEqual(seen, [lp.STAGE_START, lp.STAGE_GPU])
+        self.assertEqual((backend.prompt_tokens, backend.prompt_source), (7, 'local'))
+
     def test_without_a_reporter_nothing_changes(self):
         backend = self.backend(using='Vulkan0', prompt_tokens=3)
         self.assertIsNone(backend.server.line_hook)
@@ -421,8 +432,8 @@ class StatusRowSpec(unittest.TestCase):
         label, _indent, text, percent = self.model_row(page)
         self.assertEqual(percent, 45)
         self.assertIn('載入模型中：讀取模型 45%', tsp.rows(page)['模型'])
-        bar = page.table.cell_widget(
-            next(i for i in range(page.table.row_count()) if page.table.cell(i, 0).text() == '模型'), 2)
+        bar = tsp.bar_of(page.table, next(i for i in range(page.table.row_count())
+                                          if page.table.cell(i, 0).text() == '模型'))
         self.assertTrue(bar.tiny)
 
     def test_later_stages_show_the_text_and_no_bar(self):

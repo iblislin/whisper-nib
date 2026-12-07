@@ -6,7 +6,7 @@ Windows CI time (#12): ONE smoke step transcribes, the others only load the mode
 Measured on the windows-2022 runner (run 47760855747, 0.2.1-rc.1): loading the 0.9 GB model takes
 1.3 s, but every whisper-server request takes 46-49 s whatever the clip's length (fixed 30 s
 encoder window), and each installed-app selftest made two (the start-up prompt probe and the
-transcription). So the steps that prove "the engine starts from this layout / this model" pass
+transcription; since #49 the probe is computed from the model file). So the steps that prove "the engine starts from this layout / this model" pass
 `--load-only` (or `--health-only` for the bare server), and exactly one step, the first install
 of the full MSI, still transcribes jfk.wav and asserts its text.
 
@@ -82,6 +82,11 @@ class Reports(unittest.TestCase):
 
     def test_a_full_report_still_passes_the_default_check(self):
         self.check(report())
+
+    def test_a_prompt_count_from_a_server_request_fails_a_load_only_run(self):
+        # #49: the count is local; a request here would put 46 s back into every smoke step
+        self.check(load_only_report(prompt_tokens=14, prompt_source='local'), load_only=True)
+        self.fails(load_only_report(prompt_tokens=14, prompt_source='server probe'), load_only=True)
 
     def test_the_two_kinds_are_not_interchangeable(self):
         self.fails(load_only_report())                      # a full run was expected

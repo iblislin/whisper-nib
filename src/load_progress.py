@@ -8,7 +8,9 @@ The load has four stages. Only the one that really is a read of a file has a tru
     read    reading the model file (pre-read into the OS cache, see `preread_model`)  0..100 %
     start   starting the engine: whisper-server's process start and GPU detection
     gpu     initialising the GPU and allocating buffers (whisper-server's own log)
-    warmup  the prompt probe; about 1.5 s normally, more than 10 s the first time
+    warmup  the prompt probe: a whisper-server request, only when the model file's vocabulary
+            cannot be read (#49); the prompt token count is otherwise computed locally and
+            this stage never appears. About 1.5 s on a GPU, ~46 s on a CPU.
 
 In time the pre-read comes first: it has to finish before the engine opens the file, so that the
 engine reads from the OS cache. No total percentage is invented across the stages.

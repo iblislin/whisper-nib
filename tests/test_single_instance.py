@@ -603,6 +603,70 @@ class WakerForegroundSpec(unittest.TestCase):
         self.assertEqual(made[0].calls, ['connect', 'abort'])
 
 
+class EntryClaimSpec(unittest.TestCase):
+    """claim_at_entry: the claim main.py runs before its heavy imports (#57)."""
+
+    def test_a_gui_launch_is_guarded(self):
+        for argv in ([], ['--debug-trace'], ['config.yaml']):
+            self.assertTrue(single_instance.guarded(argv), argv)
+
+    def test_headless_modes_and_replay_guests_are_not(self):
+        for argv in (['--selftest'], ['--json', '--selftest'], ['--update-check'],
+                     ['--replay', 'a.wav'], ['--replay=a.wav'], ['--replay', 'a', '--replay-exit']):
+            self.assertFalse(single_instance.guarded(argv), argv)
+
+    def test_the_guest_flag_is_debug_traces(self):
+        import debug_trace
+        self.assertEqual(single_instance.GUEST_FLAG, debug_trace.REPLAY_FLAG)
+
+    def test_an_unguarded_launch_never_claims(self):
+        calls = []
+        self.assertIsNone(single_instance.claim_at_entry(
+            ['--selftest'], claim_fn=lambda: calls.append(1) or WOKE))
+        self.assertEqual(calls, [])
+        self.assertEqual(single_instance.claim_at_entry([], claim_fn=lambda: WOKE), WOKE)
+
+    def test_the_waker_makes_the_app_before_it_imports_qt_networking(self):
+        # On Windows _ensure_qt_app loads the MSVC runtime before any Qt module (main.py's
+        # ctranslate2 import, which now comes after the claim), so step() must call it first.
+        import builtins
+        order = []
+        real_import = builtins.__import__
+
+        def spy(name, *args, **kwargs):
+            if name == 'PySide6.QtNetwork':
+                order.append('import QtNetwork')
+            return real_import(name, *args, **kwargs)
+
+        waker = single_instance.Waker('wwtest-nobody-listens-here',
+                                      ensure_app=lambda: order.append('app'),
+                                      allow_foreground=lambda: None)
+        with mock.patch.object(builtins, '__import__', spy):
+            waker.step()
+        waker.close()
+        self.assertEqual(order[:2], ['app', 'import QtNetwork'])
+
+    def test_the_msvc_runtime_is_loaded_only_on_windows(self):
+        loaded = []
+
+        class Finder:
+            def find_spec(self, name, path=None, target=None):
+                if name == 'ctranslate2':
+                    loaded.append(name)
+                    raise ImportError('not in this test')
+                return None
+
+        saved = sys.modules.pop('ctranslate2', None)
+        self.addCleanup(lambda: saved is not None and sys.modules.__setitem__('ctranslate2', saved))
+        with mock.patch.object(sys, 'meta_path', [Finder()] + sys.meta_path):
+            with mock.patch.object(sys, 'platform', 'linux'):
+                single_instance._load_msvc_runtime_before_qt()
+            self.assertEqual(loaded, [])
+            with mock.patch.object(sys, 'platform', 'win32'):
+                single_instance._load_msvc_runtime_before_qt()     # ImportError is swallowed
+            self.assertEqual(loaded, ['ctranslate2'])
+
+
 class ClaimSpec(unittest.TestCase):
     def setUp(self):
         self.now = 0.0
@@ -924,6 +988,88 @@ class ProcessSpec(unittest.TestCase):
         # control: the same machine is the same instance
         c = self.spawn('', timeout=1.0, env=self.production_env('hostA'))
         self.assertEqual(self.outcome(c)[0], NOT_RESPONDING)       # A holds and never serves
+
+
+# The real entry point, src/main.py run as __main__: a second launch must wake the primary
+# BEFORE the heavy imports (#57; on Windows they took 3.9 s of a 3.9 s wake).
+ENTRY_PROBE = r'''
+import json, runpy, sys
+sys.path.insert(0, sys.argv[1])
+sys.argv = [sys.argv[2]]
+code = 'returned'
+try:
+    runpy.run_path(sys.argv[0], run_name='__main__')
+except SystemExit as e:
+    code = e.code
+print(json.dumps({'code': code, 'modules': sorted(sys.modules)}))
+'''
+
+# What the wake path must not load: the engine, the UI, the widget toolkit.
+HEAVY_MODULES = ('transcription', 'ui.app_window', 'PySide6.QtWidgets', 'ctranslate2',
+                 'faster_whisper', 'semantic_qt')
+
+
+@unittest.skipUnless(POSIX, 'a POSIX lock directory and a fake primary on a Unix socket')
+class EntryWakeSpec(ProcessSpec):
+    """Reuses ProcessSpec's fake primary (spawn/env); its own tests are not re-run here."""
+
+    def launch_main(self, tag):
+        """src/main.py as __main__ in a fresh interpreter, with a temporary HOME and the test
+        socket; prints its exit status and the modules it had loaded."""
+        import json
+        env = self.env(tag)
+        # The X authority file is found through HOME; keep the display usable for a launch
+        # that (before #57) imported pynput on the way to the claim.
+        env.setdefault('XAUTHORITY', os.path.expanduser('~/.Xauthority'))
+        env['HOME'] = tempfile.mkdtemp(dir=self.dir.name)
+        env['XDG_CONFIG_HOME'] = os.path.join(env['HOME'], '.config')
+        env['WHISPERWRITER_TEST_PASSWD_HOME'] = env['HOME']
+        p = subprocess.run(
+            [sys.executable, '-c', ENTRY_PROBE, os.path.join(REPO, 'src'),
+             os.path.join(REPO, 'src', 'main.py')],
+            cwd=REPO, env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stderr[-2000:])
+        return json.loads(p.stdout.strip().splitlines()[-1])
+
+    def test_a_second_launch_wakes_the_primary_before_the_heavy_imports(self):
+        primary = self.spawn('entry', mode='serve', stay=30.0)
+        self.assertEqual(primary.stdout.readline().split()[0], PRIMARY)
+        result = self.launch_main('entry')
+        self.assertEqual(result['code'], 0)                 # WOKE ends the launch with 0
+        # control: the probe really ran the claim, so the list below is not empty by accident
+        self.assertIn('single_instance', result['modules'])
+        loaded = [m for m in HEAVY_MODULES if m in result['modules']]
+        self.assertEqual(loaded, [])
+        self.assertIsNone(primary.poll())
+
+
+    def test_a_launch_that_waits_and_then_wins_leaves_no_core_app_behind(self):
+        # A restart's hand-over: the holder never listens and exits after 1.5 s, so this launch
+        # makes a QCoreApplication for its socket, then becomes the primary. That object must be
+        # gone, or WhisperWriterApp could not create the QApplication it needs (#57).
+        holder = self.spawn('coreapp', mode='hold', stay=1.5)
+        self.assertEqual(holder.stdout.readline().split()[0], PRIMARY)
+        probe = r'''
+import sys
+sys.path.insert(0, sys.argv[1])
+import single_instance
+outcome = single_instance.claim(timeout_s=8.0)
+from PySide6.QtCore import QCoreApplication
+left = QCoreApplication.instance()
+from PySide6.QtWidgets import QApplication
+app = QApplication(sys.argv)
+print(outcome, 'waited' if 'PySide6.QtNetwork' in sys.modules else 'first-try',
+      left is None, type(QApplication.instance()).__name__)
+'''
+        p = subprocess.run([sys.executable, '-c', probe, os.path.join(REPO, 'src')],
+                           env=self.env('coreapp'), capture_output=True, text=True, timeout=30)
+        self.assertEqual(p.returncode, 0, p.stderr[-2000:])
+        # 'waited' is the control: the launch really went through the socket path
+        self.assertEqual(p.stdout.split(), [PRIMARY, 'waited', 'True', 'QApplication'])
+
+
+for _name in [n for n in vars(ProcessSpec) if n.startswith('test_')]:
+    setattr(EntryWakeSpec, _name, None)     # not inherited: ProcessSpec runs them once
 
 
 if __name__ == '__main__':

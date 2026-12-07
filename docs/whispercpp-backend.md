@@ -60,7 +60,7 @@ model_options:
 | `-vt 0.5 -vspd 0 -vsd 2000 -vp 400` | `vad_threshold` 等四個欄位 | 0.5、0、2000、400 |
 | `-sns` | `suppress_nst` | `whispercpp.suppress_nst` |
 
-- **`-mc` 的 N 怎麼算**：server 沒有 tokenize 的 endpoint。啟動時送一個探測請求（1 秒靜音、greedy、不 fallback、不開 VAD），帶 `carry_initial_prompt=true`、`max_context=2`，whisper.cpp 會在 stderr 印出 `initial prompt is too long (N tokens)`，從這行讀 N（與 iOS 端用 `whisper_tokenize()` 算出的是同一個數）。結果依 hotwords 快取；設定改了 hotwords 時重新探測，不重啟 server。
+- **`-mc` 的 N 怎麼算**（#49 起不送請求）：server 沒有 tokenize 的 endpoint，而 whisper.cpp 不論音檔多短都跑完整的 30 秒 encoder 視窗，所以舊做法（啟動時送 1 秒靜音、`carry_initial_prompt=true`、`max_context=2`，從 stderr 的 `initial prompt is too long (N tokens)` 讀 N）在只有 CPU 的機器上要 35～47 秒。現在 `src/whispercpp_tokens.py` 直接算：詞彙表讀自 ggml 模型檔本身（`whisper_model_load` 的 vocab 區塊，所以 English-only、large-v3 等任何模型都對），演算法是 whisper.cpp `tokenize()` 的移植——**不是 BPE**：先用 GPT-2 風格的 regex（C locale，非 ASCII 位元組都算「非字母非數字」）切字，再對每個字貪婪取最長的詞彙表前綴。因此不能拿設定視窗用的 Hugging Face `tokenizers` 計數代替（兩者在這批測資上常不同）。驗證：5509 筆 prompt 對真正的 `whisper_tokenize()`（v1.9.6）零差異；41 筆對真正 server 的 log 行零差異；`tests/fixtures/whispercpp_token_counts.json` 收 314 筆黃金值。模型檔讀不出來時才退回舊的探測請求（`PromptTokenProbe`，載入階段「準備中」，依 hotwords 快取），`prompt_source` 會是 `server probe`，CI 的 `--load-only` 會因此失敗。改了 hotwords 時重新計算，不重啟 server。
 - **不能用 `max_context=1` 探測**：v1.9.6 在 `n_max_text_ctx = 1` 時 `n_take1` 變成 −1，server 回 500（`vector::_M_range_insert`，實測）。`max_context=0` 則會連 prompt 一起丟掉（STEP1-EVAL 已記錄）。
 - server 與 CLI 的預設 `no_context` 都是 true，每次請求不會帶到上一次聽寫的內容。
 
@@ -75,7 +75,7 @@ model_options:
 | wcpp-f16-cuda | 295 | 4.58 | 4.49 | 46/59 | 295/295 | +0.00 | 0.87 | 0.369 | 0.230 | 0 |
 | f16-vadC-sns（CLI 對照） | 295 | 4.58 | 4.49 | 46/59 | — | — | — | — | — | — |
 
-- 「載入」＝ `create_local_model()` 的時間：啟動 server、等 `/health`、prompt token 探測。不含一次用公開的 `jfk.wav` 暖機。
+- 「載入」＝ `create_local_model()` 的時間：啟動 server、等 `/health`、prompt token 計數（#49 起在本機算，不再是一次請求）。不含一次用公開的 `jfk.wav` 暖機。
 - 每 clip 時間只算 `transcribe_local()`（WAV 編碼＋HTTP＋解碼），不含後處理；平均被少數長 clip 拉高。
 
 ### 與 STEP1-EVAL 對照（同一批 249 個 clip）

@@ -258,9 +258,9 @@ Steps, in this order (the test records the order):
 
 1. `super().__init__()`, then the start-up timing line `app start` (§9.2); `guest` (default
    `False`) is kept as `self.guest` (§10); the
-   application object is `QApplication.instance()` when one exists, because
-   `single_instance.claim()` creates one while it waits for the lock and Qt allows only one per
-   process. Otherwise create `QApplication(sys.argv)`. Keep it as `app`.
+   application object is `QApplication.instance()` when one exists (Qt allows only one per
+   process; `single_instance.claim()` shuts down the `QCoreApplication` it makes while it waits
+   for the lock, #57). Otherwise create `QApplication(sys.argv)`. Keep it as `app`.
 2. `apply_theme(app)` — before any window exists, so widgets are created with the theme font.
 3. `keep_running_without_windows(app)` (module function: `app.setQuitOnLastWindowClosed(False)`;
    closing a window never ends the program, only the tray's Exit does).
@@ -365,7 +365,7 @@ is built last, on a worker thread (§9.1).
   `self._run_off_gui(self._load_first_engine, self._engine_loaded)`. The GUI thread never waits.
 - `_load_first_engine()` (worker thread): `model = self._build_engine(None)` — the rebuild's
   builder (§11.5): OpenCC is warmed, API mode yields `None`, otherwise `create_local_model()`
-  (whisper-server start, model load, prompt probe). Then, under `_engine_lock`: if not
+  (whisper-server start, model load, prompt token count). Then, under `_engine_lock`: if not
   `_shutting_down`, `_arriving_engine = model` and return it; otherwise (Exit or Restart came
   first) close the model here and return `None`. **Why on the worker** (round 2):
   `QApplication.quit()` ends the event loop, so the queued `_engine_loaded` may never run, and
@@ -388,7 +388,7 @@ is built last, on a worker thread (§9.1).
      _first_load_started)`; `attach_backend_notices()`, `update_tray_status('idle')`, the timing
      line `engine ready` with ` (model load S.SS s)` appended when the engine has
      `server.load_s` as a number (whisper.cpp: the server's model load; the rest of the time is
-     the process start and the prompt probe).
+     the process start).
   4. `update_controller.start()` if there is one (default none): the first update check wants
      the tray and the engine in place. It runs after a failure too.
   5. Every callable queued by `when_engine_ready`, in order; the queue is emptied.
@@ -789,7 +789,11 @@ nothing (pinned by `tests/test_tls.py`).
   `install_log_stamps()` and `attach()` (pinned by `tests/test_debug_trace.py`). A `--replay`
   run is a full GUI run next to the real app, so it takes no lock and no socket.
 - Unless headless or a guest, `outcome = single_instance.claim()`, **before
-  `prepare_frozen_environment()`** (round 2, review m3). Seeding `config.yaml` and opening
+  `prepare_frozen_environment()`** (round 2, review m3). Since #57 the claim is not in this
+  block: it is the module's prologue, before the heavy imports,
+  `_CLAIM = single_instance.claim_at_entry(sys.argv[1:]) if __name__ == '__main__' else None`
+  (None for a headless or guest launch, `single_instance.guarded`), followed by
+  `if _CLAIM == single_instance.WOKE: sys.exit(0)`. This block acts on `_CLAIM`. Seeding `config.yaml` and opening
   the log file are first-run writes, and a losing launch must make none. It needs nothing
   from step (1), because the theme resolves assets through `app_paths.bundle_dir()`, not the
   working directory.

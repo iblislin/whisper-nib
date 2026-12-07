@@ -420,6 +420,9 @@ def check_selftest_report(rep, expect_probe=None, variant=None, version=None, up
             fail('a load-only selftest reports a transcription')
         if not rep.get('server_pid'):
             fail('a load-only selftest has no whisper-server pid: the engine did not start')
+        if rep.get('prompt_source') == 'server probe':
+            fail('the prompt token count came from a whisper-server request (46 s on a CPU): '
+                 'the model file vocabulary could not be read (#49)')
     else:
         if not rep.get('post_chars'):
             fail('empty transcription')
