@@ -52,6 +52,7 @@ import app_paths  # noqa: E402
 import config_models  # noqa: E402
 import daily_stats  # noqa: E402
 import debug_trace  # noqa: E402
+import gui_thread  # noqa: E402
 import tls  # noqa: E402
 import i18n  # noqa: E402
 import load_times  # noqa: E402
@@ -166,6 +167,26 @@ def _engine_load_detail(model):
     if isinstance(load_s, (int, float)):
         return f' (model load {load_s:.2f} s)'
     return ''
+
+
+def _run_on_gui(host, job):
+    """Run `job()` on the GUI thread: at once when this already is it, else queued through
+    host.guiJob (connected on the GUI thread by initialize_components()). The one way a thread
+    other than the GUI's (key listener, updater, engine worker) reaches Qt (#52). A module
+    function rather than a method, so the stub hosts that borrow on_activation need nothing new."""
+    if gui_thread.is_gui_thread():
+        job()
+    else:
+        host.guiJob.emit(job)
+
+
+def _adopt_on_gui_thread(qobject):
+    """Move a QObject made on another thread (the key listener's) to the GUI thread, from the
+    thread it lives in, before anything is connected to or started on it."""
+    app = QApplication.instance()
+    move = getattr(qobject, 'moveToThread', None)
+    if app is not None and callable(move) and not gui_thread.is_gui_thread():
+        move(app.thread())
 
 
 def _tray_status_if_any(host, status):
@@ -348,7 +369,9 @@ class WhisperWriterApp(QObject):
         self.notify(TRAY_HINT_TITLE, tr(TRAY_HINT_MESSAGE))
 
     def notify(self, title, message):
-        """Log a notice and, when a tray exists, show it as a balloon (which can be missed)."""
+        """Log a notice and, when a tray exists, show it as a balloon (which can be missed).
+        GUI thread only (#52): another thread goes through _on_gui(lambda: self.notify(...))."""
+        gui_thread.assert_gui_thread('WhisperWriterApp.notify')
         print(f'{title}: {message}')
         tray = getattr(self, 'tray', None)
         if tray is not None:
@@ -531,6 +554,7 @@ class WhisperWriterApp(QObject):
             self.reload_backend()
 
     def apply_status_indicator(self):
+        gui_thread.assert_gui_thread('WhisperWriterApp.apply_status_indicator')
         wanted = bool(ConfigManager.get_config_value('misc', 'status_indicator'))
         current = getattr(self, 'rec_indicator', None)
         if wanted and current is None:
@@ -604,6 +628,7 @@ class WhisperWriterApp(QObject):
         self.reload_backend_if_pending()
 
     def _show_reloading(self, reloading, last_seconds=None):
+        gui_thread.assert_gui_thread('WhisperWriterApp._show_reloading')
         window = getattr(self, 'settings_window', None)
         if window is not None:
             window.set_reloading(reloading, last_seconds)
@@ -629,14 +654,9 @@ class WhisperWriterApp(QObject):
             self._gui_job_connected = True
 
     def _on_gui(self, job):
-        """Run `job()` on the GUI thread: queued when called from another thread (the key
-        listener's, through the guiJob connection initialize_components() made on the GUI
-        thread), at once when called on the GUI thread itself. It never connects: a check and
+        """Run `job()` on the GUI thread (see _run_on_gui). It never connects: a check and
         connect from two threads at once could connect twice and run every job twice."""
-        if threading.current_thread() is threading.main_thread():
-            job()
-        else:
-            self.guiJob.emit(job)
+        _run_on_gui(self, job)
 
     @Slot(object)
     def _run_gui_job(self, job):
@@ -829,6 +849,7 @@ class WhisperWriterApp(QObject):
                          self.announce_paste)
 
     def announce_paste(self, kind, message):
+        gui_thread.assert_gui_thread('WhisperWriterApp.announce_paste')
         ConfigManager.console_print(message)
         self.tray_icon.setToolTip('WhisperWriter — ' + message)
         indicator = getattr(self, 'rec_indicator', None)
@@ -849,6 +870,7 @@ class WhisperWriterApp(QObject):
         self.tray.show()
 
     def update_tray_status(self, status):
+        gui_thread.assert_gui_thread('WhisperWriterApp.update_tray_status')
         self.tray.set_status(status)
 
     # ----------------------------------------------------------------------------------
@@ -983,7 +1005,12 @@ class WhisperWriterApp(QObject):
     # recording
     # ----------------------------------------------------------------------------------
     def on_activation(self):
-        """The activation chord went down (called on the key listener's own thread)."""
+        """The activation chord went down (called on the key listener's own thread).
+
+        The decision and the recorder stay on this thread, so the start of a recording never
+        waits for the GUI thread (a stalled one would cost the first syllable, and the
+        xdotool call of remember_target_window() must not run there). What touches Qt, the
+        tray balloon and the REC label, is posted to the GUI thread (#52)."""
         now = time.monotonic()
         if now - self._last_activation < ACTIVATION_GRACE_S:
             ConfigManager.console_print('Activation ignored: it came right after the previous one.')
@@ -994,20 +1021,21 @@ class WhisperWriterApp(QObject):
         if getattr(self, '_engine_loading', False):
             # The first engine is not built yet (#50): say so, from the GUI thread, and record
             # nothing.
-            self._on_gui(self.announce_engine_loading)
+            _run_on_gui(self, self.announce_engine_loading)
             return
         if getattr(self, '_backend_reloading', False):
-            self.notify(TRAY_HINT_TITLE, tr(ENGINE_RELOADING))
+            _run_on_gui(self, lambda: self.notify(TRAY_HINT_TITLE, tr(ENGINE_RELOADING)))
             return
         failure = getattr(self, '_engine_error', None)
         if failure is not None:
             # The last engine build failed (first load or rebuild): recording with no engine
             # would make the recorder build engines of its own, so say why instead (#50).
             message = tr(ENGINE_FAILED).format(error=failure)
-            self._on_gui(lambda: self.notify(TRAY_HINT_TITLE, message))
+            _run_on_gui(self, lambda: self.notify(TRAY_HINT_TITLE, message))
             return
         if self.local_model is None and models.model_missing(_model_options()):
-            self.notify(TRAY_HINT_TITLE, models.no_model_notice())
+            notice = models.no_model_notice()
+            _run_on_gui(self, lambda: self.notify(TRAY_HINT_TITLE, notice))
             return
 
         if _thread_running(self.result_thread):
@@ -1029,12 +1057,18 @@ class WhisperWriterApp(QObject):
             self.result_thread.stop_recording()
 
     def start_result_thread(self):
+        """Make and start the recorder. Called on the key listener's thread (on_activation) and
+        on the GUI thread (nothing else); it touches no widget itself: the recorder's signals
+        reach the tray and the REC label as queued connections."""
         if _thread_running(self.result_thread):
             return
         if _recording_mode() == 'continuous':
             thread = ContinuousRecorder(self.local_model)
         else:
             thread = ResultThread(self.local_model)
+        # A QObject belongs to the thread that made it, and here that is the key listener's.
+        # Its home is the GUI thread, like every other object the application holds (#52).
+        _adopt_on_gui_thread(thread)
         self.result_thread = thread
         # With the REC label off, the tray icon is the only status feedback, so it is always wired.
         thread.statusSignal.connect(self.update_tray_status)

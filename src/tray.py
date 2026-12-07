@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 from PySide6.QtCore import QObject
 
 import app_paths
+import gui_thread
 import icons
 from i18n import QT_TRANSLATE_NOOP, translate
 
@@ -108,12 +109,15 @@ class Tray(QObject):
     def set_status(self, status):
         """Picture and tooltip for a status. Only recording and transcribing have a picture of
         their own (loading and error show the idle logo); an unknown status reads as idle."""
+        gui_thread.assert_gui_thread('Tray.set_status')
         self.icon.setIcon(self.icons.get(status, self.icons['idle']))
         self.icon.setToolTip(tray_tooltip(status if status in TOOLTIP_STATUSES else 'idle'))
 
     def set_tooltip(self, text):
+        gui_thread.assert_gui_thread('Tray.set_tooltip')
         self.icon.setToolTip(text)
 
     def show_message(self, title, message):
+        gui_thread.assert_gui_thread('Tray.show_message')
         if QSystemTrayIcon.supportsMessages():
             self.icon.showMessage(title, message, QSystemTrayIcon.Information, MESSAGE_MS)
