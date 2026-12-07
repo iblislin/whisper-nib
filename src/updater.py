@@ -144,6 +144,20 @@ def msi_asset_name(version, variant):
     return f'WhisperWriter-zhTW-{version}-{variant}.msi'
 
 
+def renamed_msi_asset_name(version, variant):
+    """The asset name after the 0.2.2 rename (#44, docs/project-rename-design.md): WhisperNib-0.2.2-app.msi."""
+    return f'WhisperNib-{version}-{variant}.msi'
+
+
+def msi_asset_names(version, variant):
+    """
+    Every asset name an MSI of this exact version and variant may carry, the renamed one
+    first (#48). Exact names, never a prefix or a wildcard: another variant's MSI, or a
+    full-size one, must not be taken for the app-only MSI.
+    """
+    return (renamed_msi_asset_name(version, variant), msi_asset_name(version, variant))
+
+
 class Update:
     """A release newer than the installed version that has everything the updater needs."""
 
@@ -176,6 +190,12 @@ def pick_update(releases, installed, variant, channel=DEFAULT_CHANNEL):
     Drafts and other tags (models-r32, ...) are ignored. A release missing either asset is
     skipped rather than chosen: the workflow uploads SHA256SUMS.txt last, so a release that
     is still being published is not offered half-done.
+
+    The MSI may carry the current name (WhisperWriter-zhTW-<version>-<variant>.msi) or the
+    one the 0.2.2 rename introduces (WhisperNib-<version>-<variant>.msi); the renamed one wins
+    when both exist (#48). A newer release that is complete (SHA256SUMS.txt present) but holds
+    neither is a broken release, not an up-to-date installation: when nothing better was
+    found, that raises UpdateError naming the missing asset instead of returning None.
     """
     current = parse_version(installed) if isinstance(installed, str) else tuple(installed)
     if current is None or variant not in VARIANTS:
@@ -183,19 +203,33 @@ def pick_update(releases, installed, variant, channel=DEFAULT_CHANNEL):
     channel = normalize_channel(channel)
     best = None
     best_key = version_key(current)
+    broken = None     # (tag, names) of the newest complete release that has no MSI at all
+    broken_key = None
     for rel in releases or []:
         if rel.get('draft'):
             continue
         v = tag_version(rel.get('tag_name'), channel)
         if v is None or version_key(v) <= best_key:
             continue
-        assets = {a.get('name'): a for a in rel.get('assets') or [] if _uploaded(a)}
-        msi = assets.get(msi_asset_name(version_str(v), variant))
+        listed = list(rel.get('assets') or [])
+        assets = {a.get('name'): a for a in listed if _uploaded(a)}
+        names = msi_asset_names(version_str(v), variant)
+        msi = next((assets[n] for n in names if n in assets), None)
         sums = assets.get(SUMS_NAME)
+        if msi is None and sums is not None and not any(a.get('name') in names for a in listed):
+            # complete, yet no MSI under either name (an MSI still uploading is in `listed`)
+            if broken_key is None or version_key(v) > broken_key:
+                broken, broken_key = (rel['tag_name'], names), version_key(v)
+            continue
         if msi is None or sums is None:
             continue
         best = Update(version_str(v), rel['tag_name'], rel.get('html_url', ''), msi, sums)
         best_key = version_key(v)
+    if best is None and broken is not None:
+        tag, names = broken
+        raise UpdateError(translate(
+            'updater', 'Release {tag} has no MSI for this install ({names}); not treating it as up to date'
+        ).format(tag=tag, names=' / '.join(names)))
     return best
 
 

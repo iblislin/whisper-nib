@@ -2346,6 +2346,10 @@ The third-party components shipped with the program and the full texts of their 
         <translation>已取消下載</translation>
     </message>
     <message>
+        <source>Release {tag} has no MSI for this install ({names}); not treating it as up to date</source>
+        <translation>Release {tag} 沒有適用於這個安裝的 MSI（{names}），不視為已是最新版</translation>
+    </message>
+    <message>
         <source>GitHub returned a release of the wrong shape</source>
         <translation>GitHub 傳回的 release 格式不正確</translation>
     </message>
