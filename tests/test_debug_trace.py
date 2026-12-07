@@ -363,6 +363,153 @@ class SessionLifetime(Isolated):
 
 
 class StallDetection(Isolated):
+    """The detector driven step by step: `open_log`, then `_beat(now, wall)` for a heartbeat of
+    the GUI thread and `check(now, late_ms)` for one step of the watchdog, at times the test
+    chooses. No timer and no watchdog thread run, so the only stalls are the ones a test makes:
+    a real 16 ms heartbeat under load slips past a 50 ms threshold by itself (the full suite on
+    main once counted 4 stalls where the test made 2). `RealStallThreads` runs the real ones."""
+
+    T0 = 1000.0                    # the perf_counter of the first beat
+    W0 = 1_765_000_000.2505        # the time.time of the first beat (mid-millisecond: the
+    #                                stamp truncates, so W0 + 0.7 - 0.7 must not cross a ms)
+
+    def make(self, threshold_s=0.2):
+        detector = debug_trace.StallDetector(threshold_s=threshold_s)
+        self.addCleanup(detector.stop)
+        detector.open_log(self.T0, self.W0)
+        return detector
+
+    def beat(self, detector, t):
+        detector._beat(self.T0 + t, self.W0 + t)
+
+    def check(self, detector, t, late_ms=0.0):
+        return detector.check(self.T0 + t, late_ms)
+
+    def run_normally(self, detector, start, end, step=0.02):
+        """Beats every `step` seconds from `start` to `end` (both beat), a watchdog step
+        between beats; the watchdog steps' results."""
+        dumped = []
+        count = round((end - start) / step)
+        for k in range(count + 1):
+            t = start + k * step
+            self.beat(detector, t)
+            dumped.append(self.check(detector, t + step / 2))
+        return dumped
+
+    def read(self):
+        with open(os.path.join(self.folder, 'stall-traces.log'), encoding='utf-8') as handle:
+            return handle.read()
+
+    def test_a_blocked_gui_thread_leaves_a_gap_record_and_every_threads_stack(self):
+        detector = self.make(threshold_s=0.2)
+        stop = threading.Event()
+        self.addCleanup(stop.set)
+        # two threads of the same name: names are not unique (the full suite leaves two
+        # `test-typing` threads behind), every thread still gets its own section
+        for _ in range(2):
+            threading.Thread(target=waiting_helper, args=(stop,), name='busy-helper',
+                             daemon=True).start()
+        entered, released = threading.Event(), threading.Event()
+        steps = []
+
+        def watchdog_step():          # the watchdog's step, taken while the GUI thread blocks
+            entered.wait(10)
+            steps.append(self.check(detector, 0.5, late_ms=7))
+            released.set()
+
+        watchdog = threading.Thread(target=watchdog_step, name=debug_trace.WATCHDOG_THREAD,
+                                    daemon=True)
+        watchdog.start()
+        blocked_in_the_gui_thread_until(entered, released)
+        watchdog.join(10)
+        self.beat(detector, 0.7)                         # the GUI thread is back
+        detector.stop()
+        self.assertEqual(steps, [True])
+        text = self.read()
+        gaps = re.findall(r'GUI gap: start=(\S+ \S+) length_ms=(\d+)', text)
+        self.assertEqual(gaps, [(debug_trace.format_stamp(self.W0), '700')], text)
+        self.assertEqual(len(detector.gaps), 1)
+        dumps = parse_stall_dumps(text)
+        self.assertEqual(len(dumps), 1, text)
+        dump = dumps[0]
+        self.assertTrue(dump['complete'], text)
+        self.assertEqual((dump['threshold_ms'], dump['blocked_ms'], dump['watchdog_late_ms']),
+                         (200, 500, 7))
+        self.assertEqual(dump['start'], debug_trace.format_stamp(self.W0))
+        # every thread, by name; the GUI thread is marked and stands in the blocking function
+        self.assertEqual(dump['gui'], 'MainThread')
+        self.assertIn('blocked_in_the_gui_thread_until', '\n'.join(dump['threads']['MainThread']))
+        self.assertIn('waiting_helper', '\n'.join(dump['threads']['busy-helper']))
+        self.assertIn('watchdog_step', '\n'.join(dump['threads'][debug_trace.WATCHDOG_THREAD]))
+        self.assertGreaterEqual(dump['sections'], 4)
+        # written while the GUI thread was still blocked: before the gap line it caused
+        self.assertLess(text.index('GUI stall:'), text.index('GUI gap:'))
+        for line in text.splitlines():
+            if line.startswith('20'):
+                self.assertRegex(line, STAMP)
+
+    def test_one_dump_per_stall_however_long_it_lasts(self):
+        detector = self.make(threshold_s=0.05)
+        self.assertNotIn(True, self.run_normally(detector, 0.0, 0.1))
+        # a 600 ms stall, looked at every 25 ms: one dump, at the first step past 50 ms
+        steps = [self.check(detector, 0.1 + 0.025 * n) for n in range(1, 25)]
+        self.assertEqual(steps.index(True), 2)                       # at +75 ms
+        self.assertEqual(steps.count(True), 1)
+        self.assertNotIn(True, self.run_normally(detector, 0.7, 1.0))
+        # a second, 300 ms stall: a dump of its own
+        steps = [self.check(detector, 1.0 + 0.025 * n) for n in range(1, 13)]
+        self.assertEqual(steps.count(True), 1)
+        self.beat(detector, 1.3)
+        detector.stop()
+        text = self.read()
+        dumps = parse_stall_dumps(text)
+        self.assertEqual(len(dumps), 2, text)
+        self.assertEqual([dump['blocked_ms'] for dump in dumps], [75, 75])
+        self.assertEqual(re.findall(r'GUI gap: \S+ \S+ length_ms=(\d+)', text), ['600', '300'])
+        self.assertTrue(all(dump['complete'] for dump in dumps))
+
+    def test_the_watchdogs_lateness_is_written_in_the_header(self):
+        detector = self.make(threshold_s=0.05)
+        self.check(detector, 0.4, late_ms=287.4)
+        detector.stop()
+        self.assertEqual([dump['watchdog_late_ms'] for dump in parse_stall_dumps(self.read())],
+                         [287])
+
+    def test_a_quiet_loop_records_no_gap_and_no_dump(self):
+        detector = self.make(threshold_s=0.05)
+        self.assertNotIn(True, self.run_normally(detector, 0.0, 2.0))
+        detector.stop()
+        text = self.read()
+        self.assertIn('stall detector started', text)
+        self.assertNotIn('GUI gap', text)
+        self.assertNotIn('GUI stall', text)
+
+    def test_a_block_shorter_than_the_threshold_is_a_gap_but_not_a_dump(self):
+        detector = self.make(threshold_s=0.2)
+        self.run_normally(detector, 0.0, 0.1)
+        self.assertEqual([self.check(detector, 0.1 + 0.025 * n) for n in range(1, 6)],
+                         [False] * 5)
+        self.beat(detector, 0.23)
+        detector.stop()
+        text = self.read()
+        self.assertEqual(re.findall(r'GUI gap: \S+ \S+ length_ms=(\d+)', text), ['130'])
+        self.assertNotIn('GUI stall', text)
+
+    def test_the_threshold_follows_the_option(self):
+        detector = self.make(threshold_s=0.1)
+        self.assertFalse(self.check(detector, 0.099))
+        self.assertTrue(self.check(detector, 0.101))
+        detector.stop()
+        dumps = parse_stall_dumps(self.read())
+        self.assertEqual([(dump['threshold_ms'], dump['blocked_ms']) for dump in dumps],
+                         [(100, 101)])
+
+
+class RealStallThreads(Isolated):
+    """The real heartbeat timer and the real watchdog thread. Under load a normal heartbeat can
+    slip past the threshold too, so these look for the stall the test made and tolerate
+    others; the exact counts are pinned by `StallDetection`."""
+
     def setUp(self):
         super().setUp()
         self.detector = debug_trace.StallDetector(threshold_s=0.2)
@@ -372,58 +519,30 @@ class StallDetection(Isolated):
         with open(os.path.join(self.folder, 'stall-traces.log'), encoding='utf-8') as handle:
             return handle.read()
 
-    def run_loop_for(self, ms, block_after_ms=None, block_s=0.0):
+    def run_loop_with_block(self, ms, after_ms, block):
         loop = QEventLoop()
-        if block_after_ms is not None:
-            QTimer.singleShot(block_after_ms, lambda: blocked_in_the_gui_thread(block_s))
+        QTimer.singleShot(after_ms, block)
         QTimer.singleShot(ms, loop.quit)
         loop.exec()
 
-    def run_loop_with_blocks(self, ms, blocks):
-        """blocks: (after_ms, seconds, how) with how in {'sleep', 'spin'}."""
-        loop = QEventLoop()
-        for after_ms, seconds, how in blocks:
-            block = blocked_in_the_gui_thread if how == 'sleep' else spinning_in_the_gui_thread
-            QTimer.singleShot(after_ms, lambda b=block, s=seconds: b(s))
-        QTimer.singleShot(ms, loop.quit)
-        loop.exec()
+    def dumps_in(self, function):
+        return [dump for dump in parse_stall_dumps(self.read())
+                if function in '\n'.join(dump['threads'].get('MainThread', []))]
 
-    def test_a_blocked_gui_thread_leaves_a_gap_record_and_every_threads_stack(self):
-        stop = threading.Event()
-        # two threads of the same name: names are not unique (the full suite leaves two
-        # `test-typing` threads behind), every thread still gets its own section
-        for _ in range(2):
-            threading.Thread(target=waiting_helper, args=(stop,), name='busy-helper',
-                             daemon=True).start()
-        self.addCleanup(stop.set)
+    def test_the_watchdog_thread_dumps_a_blocked_gui_thread_before_its_gap_line(self):
         self.detector.start()
-        self.run_loop_for(1400, block_after_ms=200, block_s=0.7)
+        self.run_loop_with_block(1400, 200, lambda: blocked_in_the_gui_thread(0.7))
         self.detector.stop()
         text = self.read()
-        gaps = re.findall(r'GUI gap: start=(\S+ \S+) length_ms=(\d+)', text)
-        self.assertEqual(len(gaps), 1, text)
-        self.assertGreaterEqual(int(gaps[0][1]), 600)
-        self.assertEqual(len(self.detector.gaps), 1)
-        dumps = parse_stall_dumps(text)
+        dumps = self.dumps_in('blocked_in_the_gui_thread')
         self.assertEqual(len(dumps), 1, text)
-        dump = dumps[0]
-        self.assertTrue(dump['complete'], text)
-        self.assertEqual(dump['threshold_ms'], 200)
-        self.assertGreaterEqual(dump['blocked_ms'], 200)
-        self.assertGreaterEqual(dump['watchdog_late_ms'], 0)
-        self.assertRegex(dump['start'] + ' ', STAMP)
-        # every thread, by name; the GUI thread is marked and stands in the blocking function
-        self.assertIn('MainThread', dump['threads'])
-        self.assertEqual(dump['gui'], 'MainThread')
-        self.assertIn('blocked_in_the_gui_thread', '\n'.join(dump['threads']['MainThread']))
-        self.assertIn('busy-helper', dump['threads'])
-        self.assertIn('waiting_helper', '\n'.join(dump['threads']['busy-helper']))
-        self.assertIn('stall-watchdog', dump['threads'])
-        # written while the GUI thread was still blocked: before the gap line it caused
-        self.assertLess(text.index('GUI stall:'), text.index('GUI gap:'))
-        for line in text.splitlines():
-            if line.startswith('20'):
-                self.assertRegex(line, STAMP)
+        self.assertTrue(dumps[0]['complete'], text)
+        self.assertEqual(dumps[0]['gui'], 'MainThread')
+        self.assertIn(debug_trace.WATCHDOG_THREAD, dumps[0]['threads'])
+        long_gaps = [gap for gap in self.detector.gaps if gap[1] >= 600]
+        self.assertEqual(len(long_gaps), 1, text)
+        gap_line = f'GUI gap: start={debug_trace.format_stamp(long_gaps[0][0])}'
+        self.assertLess(text.index(f'start={dumps[0]["start"]}'), text.index(gap_line))
 
     def test_no_faulthandler_watchdog_is_armed(self):
         # #54: faulthandler's C watchdog reads every thread's frames without the GIL and
@@ -431,24 +550,11 @@ class StallDetection(Isolated):
         with mock.patch('faulthandler.dump_traceback_later') as later, \
                 mock.patch('faulthandler.dump_traceback') as now:
             self.detector.start()
-            self.run_loop_for(700, block_after_ms=100, block_s=0.35)
+            self.run_loop_with_block(700, 100, lambda: blocked_in_the_gui_thread(0.35))
             self.detector.stop()
         later.assert_not_called()
         now.assert_not_called()
-        self.assertEqual(len(parse_stall_dumps(self.read())), 1)
-
-    def test_one_dump_per_stall_however_long_it_lasts(self):
-        self.detector.stop()
-        self.detector = debug_trace.StallDetector(threshold_s=0.05)
-        self.addCleanup(self.detector.stop)
-        self.detector.start()
-        self.run_loop_with_blocks(1800, [(100, 0.6, 'sleep'), (1000, 0.3, 'sleep')])
-        self.detector.stop()
-        text = self.read()
-        dumps = parse_stall_dumps(text)
-        self.assertEqual(len(dumps), 2, text)
-        self.assertEqual(len(re.findall('GUI gap:', text)), 2, text)
-        self.assertTrue(all(dump['complete'] for dump in dumps))
+        self.assertEqual(len(self.dumps_in('blocked_in_the_gui_thread')), 1)
 
     def test_the_watchdogs_own_delay_shows_a_thread_holding_the_gil(self):
         # a GUI thread spinning in Python keeps the GIL for a whole switch interval each time
@@ -456,47 +562,18 @@ class StallDetection(Isolated):
         previous = sys.getswitchinterval()
         sys.setswitchinterval(0.3)
         self.addCleanup(sys.setswitchinterval, previous)
-        self.detector.stop()
-        self.detector = debug_trace.StallDetector(threshold_s=0.05)
-        self.addCleanup(self.detector.stop)
         self.detector.start()
-        self.run_loop_with_blocks(1400, [(100, 0.9, 'spin')])
+        self.run_loop_with_block(1400, 100, lambda: spinning_in_the_gui_thread(0.9))
         self.detector.stop()
-        dumps = parse_stall_dumps(self.read())
-        self.assertGreaterEqual(len(dumps), 1)
+        dumps = self.dumps_in('spinning_in_the_gui_thread')
+        self.assertEqual(len(dumps), 1, self.read())
         self.assertGreaterEqual(dumps[0]['watchdog_late_ms'], 150, dumps[0])
-        self.assertIn('spinning_in_the_gui_thread', '\n'.join(dumps[0]['threads']['MainThread']))
-
-    def test_a_quiet_loop_records_no_gap_and_no_dump(self):
-        self.detector.start()
-        self.run_loop_for(600)
-        self.detector.stop()
-        text = self.read()
-        self.assertIn('stall detector started', text)
-        self.assertNotIn('GUI gap', text)
-        self.assertNotIn('GUI stall', text)
-
-    def test_a_block_shorter_than_the_threshold_is_a_gap_but_not_a_dump(self):
-        self.detector.start()
-        self.run_loop_for(900, block_after_ms=200, block_s=0.13)
-        self.detector.stop()
-        text = self.read()
-        self.assertEqual(len(re.findall('GUI gap', text)), 1, text)
-        self.assertNotIn('GUI stall', text)
-
-    def test_the_threshold_follows_the_option(self):
-        self.detector.stop()
-        self.detector = debug_trace.StallDetector(threshold_s=0.1)
-        self.addCleanup(self.detector.stop)
-        self.detector.start()
-        self.run_loop_for(900, block_after_ms=200, block_s=0.3)
-        self.detector.stop()
-        dumps = parse_stall_dumps(self.read())
-        self.assertEqual([dump['threshold_ms'] for dump in dumps], [100])
 
     def test_stopping_ends_the_watchdog_and_closes_the_file(self):
         self.detector.start()
-        self.run_loop_for(100)
+        loop = QEventLoop()
+        QTimer.singleShot(100, loop.quit)
+        loop.exec()
         self.detector.stop()
         self.assertNotIn('stall-watchdog', [t.name for t in threading.enumerate()])
         size = os.path.getsize(os.path.join(self.folder, 'stall-traces.log'))
@@ -635,6 +712,11 @@ def spinning_in_the_gui_thread(seconds):
     end = time.perf_counter() + seconds
     while time.perf_counter() < end:
         pass
+
+
+def blocked_in_the_gui_thread_until(entered, released):
+    entered.set()
+    released.wait(10)
 
 
 def waiting_helper(stop):
