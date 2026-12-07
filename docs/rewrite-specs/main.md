@@ -567,7 +567,11 @@ successive jobs run once each). Only `Exception` is caught; other `BaseException
 Keys exactly: `activation_key` (the configured value: the list of chords), `mode` (`app_info.mode_text({'model_options':
 <options>})`), `model`, `model_missing`, `device`, `last_transcription_s` (default none),
 `last_audio_s` (default none), `reloading` (`bool(_backend_reloading or _engine_loading)`, each
-default false — the first load counts, #50). Derivation of the rest, with
+default false — the first load counts, #50), `engine_failure` (#62: none while the engine is
+fine, loading or rebuilding; after a failed build `{'text', 'redownload'}` — the engine's own
+error text until the failing model has been checked, then `model_check.failure_text()` of the
+checked model; `redownload` is true only for a catalogue model that is not known to be intact).
+Derivation of the rest, with
 `options = model_options section or {}`, `local = options.local or {}`, `engine = local_model`
 (missing → none):
 

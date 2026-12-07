@@ -461,8 +461,11 @@ class ModelController(QObject):
     restart). `client_factory()` returns (updater.Updater-like client or None, reason).
     Nothing is requested before the user clicks 「下載模型」, and nothing is downloaded before a
     model is picked. The client's token never appears in anything shown or logged.
+
+    `redownload()` (#62) downloads a catalogue model again over a corrupt file.
     """
     listFinished = Signal(object, object)           # listing, error
+    relistFinished = Signal(object, object)         # listing, error (a redownload's)
     downloadProgress = Signal(object, object)       # done bytes, total bytes
     downloadFinished = Signal(object, object)       # path, error
     modelChecked = Signal(object, object)           # RemoteModel, models.LocalCheck (rc.6 item 16)
@@ -484,7 +487,9 @@ class ModelController(QObject):
         self.progress_modal = None
         self.cancel_event = None
         self.downloading = False
+        self._redownload = None            # (model key, path) while its listing is fetched
         self.listFinished.connect(self.on_list_finished)
+        self.relistFinished.connect(self.on_relist_finished)
         self.downloadProgress.connect(self.on_download_progress)
         self.downloadFinished.connect(self.on_download_finished)
 
@@ -582,7 +587,48 @@ class ModelController(QObject):
 
     # -- the download ------------------------------------------------------------------------
 
-    def start_download(self, remote):
+    def redownload(self, key, path):
+        """#62: download the catalogue model `key` again over the file at `path`, a model that
+        failed to load. It is replaced in place -- under its own name, in its own folder, so the
+        configured path stays right -- through <name>.part and a rename once the checksum
+        matched; a failed download leaves the file as it was. Nothing is written to the
+        configuration. The engine is rebuilt afterwards like after any download."""
+        if self.downloading:
+            if self.progress_modal is not None:
+                self.progress_modal.show()
+                self.progress_modal.raise_()
+            return
+        client, reason = self.client_factory()
+        if client is None:
+            self.notify(tr_models(MODEL_DIALOG_TITLE), translate(
+                'update_ui', 'This build cannot download models ({reason}). Copy a ggml model '
+                             'file into {folder} instead.').format(
+                    reason=reason, folder=self.models_dir()))
+            return
+        self.client = client
+        self._redownload = (key, path)
+        updater.Worker(lambda: models.fetch_listing(client), self.relistFinished.emit).start()
+
+    def on_relist_finished(self, listing, error):
+        target, self._redownload = self._redownload, None
+        if target is None:
+            return
+        title = tr_models(MODEL_DIALOG_TITLE)
+        if error is not None:
+            print(f'models: listing failed: {error}')
+            self.notify(title, translate('update_ui', 'Could not list the models: {error}').format(
+                error=error))
+            return
+        key, path = target
+        remote = next((r for r in listing.models if r.key == key), None)
+        if remote is None:
+            self.notify(title, translate('update_ui', 'The models release does not list this '
+                                                      'model.'))
+            return
+        self.listing = listing
+        self.start_download(remote, replace=path)
+
+    def start_download(self, remote, replace=None):
         if self.downloading or self.client is None or self.listing is None:
             return
         self._close_list()
@@ -596,10 +642,15 @@ class ModelController(QObject):
         modal.progress.set_bytes(0, remote.size)
         modal.rejected.connect(self.cancel_event.set)
         modal.show()
-        client, listing, event, folder = self.client, self.listing, self.cancel_event, self.models_dir()
+        client, listing, event = self.client, self.listing, self.cancel_event
+        if replace:
+            folder, name = os.path.split(replace)
+        else:
+            folder, name = self.models_dir(), None
         updater.Worker(
             lambda: models.download_model(client, listing, remote, folder,
-                                          progress=self.downloadProgress.emit, cancel=event),
+                                          progress=self.downloadProgress.emit, cancel=event,
+                                          name=name),
             self.downloadFinished.emit).start()
 
     def on_download_progress(self, done, total):
