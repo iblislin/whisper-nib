@@ -303,6 +303,35 @@ model, `''` when none), then the index line is written as above, unchanged. An `
 logged as `could not update recordings/sessions.tsv (<error>).` and ignored. A WAV absent from
 sessions.tsv is a single take.
 
+**Added in 0.2.1 (issue #46)**: `recordings/decode.jsonl` and `recordings/prompts.jsonl`
+(`src/decode_log.py`), written after the index line, by `log_decode(name, decoded_with)`.
+
+- `decode.jsonl`: one JSON object per saved WAV, UTF-8, `\n` endings, appended open-append-close.
+  Keys: `v` (1), `wav`, `backend` (`ctranslate2` | `whispercpp` | `api`), `model` (the model path
+  or name the engine used; the API model for `api`), `language`, `temperature` (what the decoder
+  was given: the fallback ladder as a list for ctranslate2, a number otherwise),
+  `condition_on_previous_text` (null where the engine has no such switch: whisper.cpp, OpenAI),
+  `vad`, `previous_context` / `previous_context_chars` (the previous segment's text really passed
+  in continuous mode, as the end of it that fits `CONTEXT_MAX_CHARS`; the text itself is in
+  sessions.tsv), `initial_prompt_sha`, `hotwords_sha` (null when the engine was given none;
+  whisper.cpp has only the hotwords string as its prompt, OpenAI gets no hotwords), `profile`
+  (`ConfigManager.active_profile`, null for none) and `app_version`. The shas are of the
+  configured text, not of text plus context.
+- `prompts.jsonl`: `{"sha", "text"}`, one line per distinct text. The sha is the first 16 hex digits
+  of the SHA-256 of the UTF-8 text, or all 64 when a different text already holds that prefix.
+- The engines report what they pass through `decode_log.note_decode()` (a thread-local note, so
+  `transcribe_local` / `transcribe_api` keep their signatures); `transcribe()` clears it before the
+  engine call and reads it after. An engine that notes nothing (a test double) leaves no row.
+- Written only when the WAV was saved and is still in the folder (a small cap can prune it at
+  once). An `OSError` is logged as `could not update recordings/decode.jsonl (<error>).` and
+  ignored.
+- `save_recording`, after deleting WAVs for the cap, calls `decode_log.prune(folder, deleted)`:
+  the rows of the deleted WAVs are dropped (except a WAV that still exists under `labeled/`),
+  the file rewritten through `decode.jsonl.tmp` and an atomic replace, and prompts.jsonl loses the
+  texts no row refers to. Nothing is created or touched when there is no decode.jsonl.
+- index.tsv and sessions.tsv are unchanged. Why a new file and not an index.tsv column: see the
+  `src/decode_log.py` docstring (index.tsv readers split a row on tabs into a fixed column set).
+
 ### 5.10 `transcribe(audio_data, local_model=None) -> str` — the entry point
 
 1. `audio_data is None` → return `''` immediately, reading no configuration.

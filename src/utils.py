@@ -119,6 +119,8 @@ class ConfigManager:
         self.upgrade_answers = {}
         # key path (tuple) -> what the active profile replaced there (or _ABSENT)
         self._profile_undo = {}
+        # the name of the profile laid over the configuration ('' for none), for the decode log
+        self.active_profile = ''
 
     # -- the singleton ---------------------------------------------------------------------
     @classmethod
@@ -205,6 +207,7 @@ class ConfigManager:
         self.read_only = False
         self.pending_questions = []
         self._profile_undo = {}
+        self.active_profile = ''
 
         if config_path and os.path.isfile(config_path):
             try:
@@ -240,6 +243,7 @@ class ConfigManager:
             overlay = {}
         config_upgrade.upgrade(overlay, self.upgrade_answers)
         replaced = self._overlay(self.config, overlay, ())
+        self.active_profile = name
         print(f"Profile '{name}' applied: {', '.join(replaced)}")
 
     def _overlay(self, dest, overlay, trail):

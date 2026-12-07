@@ -34,6 +34,7 @@ import soundfile as sf
 from openai import OpenAI
 
 import config_models
+import decode_log
 from config_models import SAMPLE_RATE
 from utils import ConfigManager
 
@@ -529,6 +530,12 @@ def prompt_with_context(prompt, context):
     return f'{prompt} {context}' if prompt else context
 
 
+def _context_note(context):
+    """The decode-log fields for the previous-segment context an engine call really got."""
+    sent = (context or '')[-CONTEXT_MAX_CHARS:]
+    return {'previous_context': bool(sent), 'previous_context_chars': len(sent)}
+
+
 def transcribe_local(audio_data, local_model=None, context=None):
     """Raw text of int16 audio from the local engine (a new one when none is given).
 
@@ -548,6 +555,13 @@ def transcribe_local(audio_data, local_model=None, context=None):
         running = getattr(local_model, 'opts', None)
         opts = whispercpp_options(
             model_options, running.get('model_path') if isinstance(running, dict) else None)
+        # whisper.cpp has one prompt, the hotwords string: no separate initial_prompt, and no
+        # condition_on_previous_text switch (its max_context follows the prompt instead)
+        decode_log.note_decode(
+            backend=BACKEND_WHISPERCPP, model=opts.get('model_path'),
+            language=opts.get('language'), temperature=opts.get('temperature'),
+            condition_on_previous_text=None, vad=opts.get('vad'), **_context_note(context),
+            _initial_prompt=None, _hotwords=opts.get('hotwords') or None)
         if context:
             opts['hotwords'] = prompt_with_context(opts['hotwords'], context)
         if opts != local_model.opts:
@@ -557,11 +571,19 @@ def transcribe_local(audio_data, local_model=None, context=None):
     common = model_options['common']
     local = model_options['local']
     samples = audio_data.astype(np.float32) / 32768.0
+    hotwords = config_models.items_text(common.get('hotwords')) or None
+    decode_log.note_decode(
+        backend=BACKEND_CTRANSLATE2, model=local.get('model_path') or local.get('model'),
+        language=common.get('language'),
+        temperature=list(temperature_ladder(common.get('temperature'))),
+        condition_on_previous_text=local.get('condition_on_previous_text'),
+        vad=bool(local.get('vad_filter')), **_context_note(context),
+        _initial_prompt=common.get('initial_prompt'), _hotwords=hotwords)
     segments, _info = local_model.transcribe(
         audio=samples,
         language=common.get('language'),
         initial_prompt=prompt_with_context(common.get('initial_prompt'), context),
-        hotwords=config_models.items_text(common.get('hotwords')) or None,
+        hotwords=hotwords,
         condition_on_previous_text=local.get('condition_on_previous_text'),
         temperature=temperature_ladder(common.get('temperature')),
         vad_filter=local.get('vad_filter'),
@@ -622,6 +644,17 @@ def transcribe_api(audio_data, context=None):
     api = model_options['api']
     common = model_options['common']
     base_url = api.get('base_url')
+    extension = _extension_fields(base_url, model_options)
+    decode_log.note_decode(
+        backend='api', model=api.get('model'), language=common.get('language'),
+        temperature=common.get('temperature'),
+        # only a self-hosted whisper-server gets the extension fields (OpenAI ignores them)
+        condition_on_previous_text=(extension['condition_on_previous_text'] == 'true'
+                                    if extension else None),
+        vad=(extension['vad_filter'] == 'true' if extension else None),
+        **_context_note(context),
+        _initial_prompt=common.get('initial_prompt'),
+        _hotwords=(extension or {}).get('hotwords'))
     client = OpenAI(api_key=os.environ.get('OPENAI_API_KEY') or None,
                     base_url=base_url or OPENAI_DEFAULT_BASE_URL,
                     timeout=API_TIMEOUT_SECONDS, max_retries=API_MAX_RETRIES)
@@ -631,7 +664,7 @@ def transcribe_api(audio_data, context=None):
         language=common.get('language'),
         prompt=prompt_with_context(common.get('initial_prompt'), context),
         temperature=common.get('temperature'),
-        extra_body=_extension_fields(base_url, model_options),
+        extra_body=extension,
     )
     return response.text
 
@@ -671,8 +704,13 @@ def save_recording(audio_data, keep):
         return name
     wavs = sorted(entry for entry in os.listdir(folder)
                   if entry.endswith('.wav') and os.path.isfile(os.path.join(folder, entry)))
-    for stale in wavs[:max(len(wavs) - keep, 0)]:
+    stale_wavs = wavs[:max(len(wavs) - keep, 0)]
+    for stale in stale_wavs:
         os.remove(os.path.join(folder, stale))
+    try:        # issue #46: a deleted WAV takes its decode.jsonl row with it
+        decode_log.prune(folder, stale_wavs)
+    except OSError as error:
+        _say(f'could not update recordings/{decode_log.DECODE_FILE} ({error}).')
     return name
 
 
@@ -697,6 +735,38 @@ def log_session_segment(name, session_id, number, context):
     with open(os.path.join(recordings_dir(), SESSIONS_FILE), 'a', encoding='utf-8',
               newline='\n') as sidecar:
         sidecar.write(f'{name}\t{session_id}\t{number}\t{flat}\n')
+
+
+_APP_VERSION = []       # [version or None], looked up once: it may run git
+
+
+def _app_version():
+    if not _APP_VERSION:
+        try:
+            import app_info
+            _APP_VERSION.append(app_info.current_build().get('version') or None)
+        except Exception:        # a missing build-info or git is not a reason to lose the row
+            _APP_VERSION.append(None)
+    return _APP_VERSION[0]
+
+
+def log_decode(name, decoded_with):
+    """Append the decode row of a saved recording (issue #46, src/decode_log.py).
+
+    `decoded_with` is what the engine noted: the options it passed to the decoder, with the
+    hotwords and initial prompt as `_hotwords` / `_initial_prompt` (stored by hash). The
+    profile and app version are added here. An OSError is logged and ignored.
+    """
+    fields = dict(decoded_with)
+    initial_prompt = fields.pop('_initial_prompt', None)
+    hotwords = fields.pop('_hotwords', None)
+    manager = ConfigManager._instance
+    fields['profile'] = getattr(manager, 'active_profile', '') or None
+    fields['app_version'] = _app_version()
+    try:
+        decode_log.record(recordings_dir(), name, fields, initial_prompt, hotwords)
+    except OSError as error:
+        _say(f'could not update recordings/{decode_log.DECODE_FILE} ({error}).')
 
 
 # ---------------------------------------------------------------------------------------------
@@ -728,11 +798,13 @@ def transcribe(audio_data, local_model=None, context=None, session=None):
 
     started = time.monotonic()
     extra = {'context': context} if context else {}
+    decode_log.take_note()          # drop a note a failed earlier call on this thread left
     if ConfigManager.get_config_value('model_options', 'use_api'):
         raw = transcribe_api(audio_data, **extra)
     else:
         raw = transcribe_local(audio_data, local_model, **extra)
     result = post_process_transcription(raw)
+    decoded_with = decode_log.take_note()
 
     if saved_name is not None:
         if session is not None:
@@ -747,4 +819,6 @@ def transcribe(audio_data, local_model=None, context=None, session=None):
             log_recording(saved_name, time.monotonic() - started, result)
         except OSError as error:
             _say(f'could not update recordings/index.tsv ({error}).')
+        if decoded_with is not None:
+            log_decode(saved_name, decoded_with)
     return result
