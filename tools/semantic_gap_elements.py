@@ -239,6 +239,10 @@ ELEMENTS = [
             S(), 'painted',
             notes='ui/app_window.py (rc.6 item 4): the engraved logo at the top of the 狀態 and '
                   '診斷 pages, rendered by icons.logo_pixmap; a picture has no states'),
+    element('Activity heatmap grid', ['HeatmapGrid'], 'none (Fomantic has no calendar heatmap)',
+            STYLED, None, S(Y, NA, NA, NA, NA), 'painted',
+            notes='ui/activity_heatmap.py (#16): 53 x 7 cells in 5 levels of PRIMARY, hover ring '
+                  'and a popup tooltip; the metric is chosen by a semantic_qt.ButtonGroup'),
     element('Tray menu', ['QMenu'], 'modules/dropdown: ui dropdown .menu', STYLED, None,
             S(Y, NA, NA, Y, NA), 'none',
             notes='item hover is `QMenu::item:selected`'),
@@ -251,7 +255,7 @@ ELEMENTS = [
             deferred='ui/correction_popup.py styles it with its own stylesheet'),
     # -- containers (no look of their own) -------------------------------------------------------
     element('Pages, windows and composites',
-            ['AboutPage', 'AppWindow', 'CorrectionPage', 'CorrectionPanel', 'CorrectionPopup',
+            ['AboutPage', 'ActivityHeatmap', 'AppWindow', 'CorrectionPage', 'CorrectionPanel', 'CorrectionPopup',
              'DiagnosticsPage', 'HotkeyListEditor', 'KeyCaps', 'ListenWindow', 'ReadWindow',
              'SettingPathField', 'SoundDeviceInput', 'StatusPage', 'UpdatesBlock', 'WinHotkeyInput',
              'WinHotkeyPanel', 'semantic_qt.AudioTimeline', 'semantic_qt.ChipEditor',

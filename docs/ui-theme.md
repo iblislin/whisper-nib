@@ -180,6 +180,24 @@ stylesheet each (same total height, so the popup still fits a 150 % 1080p screen
 |---|---|---|---|
 | field note line (rc.6 item 5: the token counters) | `QLabel[semanticRole="field-note"]`, level in `semanticLevel` = `normal` / `warning` / `error` (`Field.add_note`, `set_note`) | `HINT_TEXT`; bold `ORANGE` (`#F2711C`) from the warning level; bold `RED` (`#DB2828`) at the error level | `header.css .ui.orange.header` / `.ui.red.header` text colours (site.variables `@orange`, `@red`); the text always says the reason, the colour never carries it alone |
 
+### 0.2.1 additions: the activity heatmap (#16, `src/ui/activity_heatmap.py`)
+
+Fomantic has no calendar heatmap, so these are WhisperWriter's own choices (user 2026-12-07:
+PRIMARY blue, on the 「狀態」 page below the table, the last 365 days). All lengths are em of the
+base font, converted by `px()`; the grid takes the page's width: a week column (cell + gap) is
+`width / 53` between `HEATMAP_STEP_MIN_EM` and `HEATMAP_STEP_MAX_EM`.
+
+| Part | Token(s) | Value | Source |
+|---|---|---|---|
+| "nothing dictated" cell | `HEATMAP_EMPTY` | `#EBEDF0` | the approved mock (`docs/mockups/heatmap-16-blue.png`); close to `rgba(0,0,0,.075)` on white |
+| levels 1-4 | `HEATMAP_LEVEL_SHARES`, `PRIMARY` | `PRIMARY` (`#2185D0`) mixed with white at 25 / 50 / 75 / 100 % | the mock's four blues, rounded to quarter steps |
+| thresholds | (code: `thresholds`, `level_of`) | quartiles of the ACTIVE days of the shown metric | the mock; a little dictation still shows a difference |
+| cell, gap, corner | `HEATMAP_CELL_SHARE`, `HEATMAP_RADIUS_EM` | 0.8 of a step; corner 0.12 em | the mock's 12 px cell + 3 px gap, 2 px corner at about 15 px |
+| hover ring | `HEATMAP_RING_SHARE`, `PRIMARY` | 0.1 of a step | the mock |
+| month / weekday names, legend | `HEATMAP_LABEL_FONT_EM`, `HEATMAP_LABEL_GAP_EM`, `HINT_TEXT` | `.85714286em`, 0.5 em | `.ui.sub.header` size, as the correction list's session header |
+| metric buttons | `semantic_qt.ButtonGroup` | words / dictations / token | `.ui.buttons`, the selected one primary |
+| tooltip | the theme's `QToolTip` (`popup_text`) | date, weekday and all three numbers | `popup.css` |
+
 ## HiDPI (rc.4)
 
 - Every widget length is em/rem of the base font (`semantic_qt.tokens.px`, `ui.base_window.em`);

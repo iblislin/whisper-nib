@@ -74,6 +74,15 @@ def load_times_path(environ=None):
     return os.path.join(user_data_dir(environ), LOAD_TIMES_FILE)
 
 
+DAILY_STATS_FILE = 'daily-stats.json'
+
+
+def daily_stats_path(environ=None):
+    """The per-day dictation counters (daily_stats.py): counts only, kept for good, in the
+    per-user data dir -- not in the recordings folder, which is rotated."""
+    return os.path.join(user_data_dir(environ), DAILY_STATS_FILE)
+
+
 RECORDINGS_DIR_NAME = 'recordings'
 _UNSET = object()
 # Folders the configuration chose (misc.recordings_dir / misc.log_dir), set once at start by

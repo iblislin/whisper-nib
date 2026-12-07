@@ -34,6 +34,7 @@ import transcription_timing
 from semantic_qt import Message, Progress, Table
 from semantic_qt.stylesheet import PRIMARY_VARIANT, ROLE
 from ui import theme
+from ui.activity_heatmap import ActivityHeatmap
 
 # The refresh interval: decided with the user (rc.5 item 21), not a Fomantic animation.
 REFRESH_MS = 2000
@@ -292,6 +293,9 @@ class StatusPage(QWidget):
         buttons.addWidget(self.download_button)
         buttons.addStretch(1)
         layout.addLayout(buttons)
+        # #16: the dictation calendar under the table, the last 365 days
+        self.heatmap = ActivityHeatmap()
+        layout.addWidget(self.heatmap)
         layout.addStretch(1)
 
         self.timer = QTimer(self)
@@ -305,6 +309,11 @@ class StatusPage(QWidget):
     def set_sampler(self, sampler):
         self._sampler = sampler
         sampler.sampled.connect(self.show_snapshot)
+
+    def set_activity_source(self, source):
+        """`source()` -> {iso date: counters} (daily_stats.DailyStats.snapshot), called on the
+        heatmap's worker thread."""
+        self.heatmap.set_source(source)
 
     def set_listening_keys(self, activation_key):
         self.keys.set_chords(activation_key)
@@ -439,6 +448,7 @@ class StatusPage(QWidget):
         self.refresh_facts()
         if self._sampler is not None:
             self._sampler.request()
+        self.heatmap.refresh()
 
     def showEvent(self, event):
         super().showEvent(event)

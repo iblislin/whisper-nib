@@ -212,6 +212,7 @@ def run_probe(latency=3.0, chars=200, key_delay=0.005, typing='worker', bursts=2
             mock.patch.object(main, 'InputSimulator', lambda: simulator), \
             mock.patch.object(main, 'KeyListener'), \
             mock.patch.object(main, 'create_local_model'), \
+            mock.patch.object(main.daily_stats, 'default'), \
             mock.patch.object(main.WhisperWriterApp, 'start_ipc_server'), \
             mock.patch.object(main.WhisperWriterApp, 'create_tray_icon'), \
             mock.patch.object(main.WhisperWriterApp, 'setup_updater'), \

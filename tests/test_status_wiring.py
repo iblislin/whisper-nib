@@ -146,6 +146,33 @@ class LastTranscription(unittest.TestCase):
         self.assertIsNotNone(self.host._transcribing_since)
 
 
+class DailyStatsWiring(unittest.TestCase):
+    """#16: a finished dictation is counted once; nothing is counted without the app's counter
+    (a guest --replay run, a test host)."""
+
+    def setUp(self):
+        patched_config(self)
+        self.host = build_app(self)
+        self.host.input_simulator = mock.Mock()
+        self.host.correction_popup = mock.Mock()
+        self.host.key_listener = mock.Mock()
+        self.stats = mock.Mock()
+        self.host.daily_stats = self.stats
+
+    def test_a_finished_dictation_is_recorded_once(self):
+        self.host.on_transcription_complete('你好 world')
+        self.assertEqual(self.stats.record_async.call_count, 1)
+        self.assertEqual(self.stats.record_async.call_args.args[0], '你好 world')
+
+    def test_an_empty_result_after_an_error_is_not_recorded(self):
+        self.host.on_transcription_complete('')
+        self.stats.record_async.assert_not_called()
+
+    def test_a_host_without_the_counter_records_nothing(self):
+        self.host.daily_stats = None
+        self.host.on_transcription_complete('你好')       # does not raise
+
+
 class ReloadOffTheGuiThread(unittest.TestCase):
     def setUp(self):
         self.cm = patched_config(self)
