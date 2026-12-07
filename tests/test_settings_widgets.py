@@ -191,7 +191,7 @@ class WidgetByRule(unittest.TestCase):
         self.assertIn('語音活動偵測', toggle.widget.toolTip())
         # 0.2.1 #59: use_api is a mode switch's buttons now, under its own label
         switch = w.settings['model_options.use_api']
-        self.assertEqual(switch.field.label.text(), '使用 API')
+        self.assertEqual(switch.field.label.text(), '辨識方式')   # the status page's word
         self.assertIn('OpenAI API', switch.widget.toolTip())
 
     def test_labels_bold_and_larger_rows_never_thinner_than_an_input(self):

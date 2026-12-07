@@ -643,8 +643,8 @@ The third-party components shipped with the program and the full texts of their 
 <context>
     <name>config:model_options.use_api</name>
     <message>
-        <source>Use API</source>
-        <translation>使用 API</translation>
+        <source>Recognition</source>
+        <translation>辨識方式</translation>
     </message>
     <message>
         <source>API: recordings are sent to a transcription API (OpenAI API or a compatible server). Local model: a Whisper model runs on this computer.</source>

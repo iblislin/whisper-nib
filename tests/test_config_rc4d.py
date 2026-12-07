@@ -42,7 +42,9 @@ class T1ExplicitTitles(unittest.TestCase):
 
     def test_the_schema_entry_carries_the_title(self):
         schema = config_models.ui_schema()
-        self.assertEqual(schema['model_options']['use_api']['title'], 'Use API')
+        # 0.2.1 #59 (user 2026-12-08): the 「本機模型｜API」 switch is titled like the status
+        # page's row
+        self.assertEqual(schema['model_options']['use_api']['title'], 'Recognition')
         self.assertEqual(schema['model_options']['whispercpp']['flash_attn']['title'],
                          'Flash attention')
 

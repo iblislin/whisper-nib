@@ -1073,7 +1073,7 @@ class WhisperCpp(Section):
 
 class ModelOptions(Section):
     use_api: bool = Field(
-        False, title='Use API',
+        False, title='Recognition',     # 0.2.1 #59: the status page's row reads the same
         # 0.2.1 #59: declared first, so the switch and its segment open the Model tab
         json_schema_extra=ui(apply='reload_backend', portability=MACHINE, mode_switch=True,
                              option_labels={

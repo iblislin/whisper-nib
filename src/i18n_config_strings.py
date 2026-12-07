@@ -20,7 +20,7 @@ TABS = (
 )
 
 FIELDS = (
-    QT_TRANSLATE_NOOP('config:model_options.use_api', 'Use API'),
+    QT_TRANSLATE_NOOP('config:model_options.use_api', 'Recognition'),
     QT_TRANSLATE_NOOP('config:model_options.use_api', 'API: recordings are sent to a transcription API (OpenAI API or a compatible server). Local model: a Whisper model runs on this computer.'),
     QT_TRANSLATE_NOOP('config:model_options.common.language', 'Language'),
     QT_TRANSLATE_NOOP('config:model_options.common.language', 'What the speech is in, as Whisper names languages (the ISO-639-1 code is stored). Auto-detect leaves the choice to Whisper for every recording. There is no separate Traditional Chinese entry: choose 中文（zh）; the zh-TW model and the OpenCC conversion on the Post processing tab then produce Traditional characters.'),

@@ -191,11 +191,11 @@ class D_RenderedLanguage(unittest.TestCase):
 
     def test_config_field_titles_follow_the_language(self):
         w = self.build('zh_TW')
-        self.assertEqual(w.settings['model_options.use_api'].label, '使用 API')
+        self.assertEqual(w.settings['model_options.use_api'].label, '辨識方式')    # #59
         self.assertEqual(w.settings['misc.ui_language'].label, '介面語言')
         i18n.uninstall()
         w = self.build('en')
-        self.assertEqual(w.settings['model_options.use_api'].label, 'Use API')
+        self.assertEqual(w.settings['model_options.use_api'].label, 'Recognition')
 
     def test_qt_standard_texts_come_from_qtbase(self):
         from i18n_support import use_language
