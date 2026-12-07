@@ -38,8 +38,8 @@ SEE_MODEL_CARD = 'licence: see model card'
 # #42: renamed from docs/models/breeze-turbo-r32.md, which stays as a pointer (0.2.0 links to it).
 MODEL_CARD_PATH = 'docs/models/whisper-turbo-zhtw-r3.2.md'
 MODEL_CARD_URL = 'https://github.com/iblislin/whisper-nib/blob/main/' + MODEL_CARD_PATH
-MODEL_CARD_LICENCE = ('base model MIT (Copyright (c) 2022 OpenAI); licence of the fine-tuned weights '
-                      'not yet chosen by the maintainer; training data and their licences: ' + SEE_MODEL_CARD)
+MODEL_CARD_LICENCE = ('fine-tuned weights Apache-2.0; base model MIT (Copyright (c) 2022 OpenAI); '
+                      'training data and their licences: ' + SEE_MODEL_CARD)
 RULE = '=' * 78
 
 # Packages whose wheel carries no licence text, and the licence they are taken under. PySide6

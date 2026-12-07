@@ -355,8 +355,9 @@ class HandList(unittest.TestCase):
         bundled = [e for e in entries if 'whisper-turbo-zhtw' in e.name]
         self.assertEqual(len(bundled), 1)
         for e in bundled:
-            # #41: the weights' own licence is not chosen yet, and the line says so
-            self.assertIn('not yet chosen', e.licence)
+            # #41: the weights are Apache-2.0 (maintainer, 2026-12-07); the base model's MIT stays named
+            self.assertIn('fine-tuned weights Apache-2.0', e.licence)
+            self.assertIn('base model MIT', e.licence)
             self.assertIn(notices.SEE_MODEL_CARD, e.licence)
         self.assertIn('Phosphor Icons', names)
         self.assertIn('MIT License', names['Phosphor Icons'].texts[0][1])

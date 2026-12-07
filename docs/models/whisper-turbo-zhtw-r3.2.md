@@ -41,7 +41,7 @@ voice activity detection），不屬於本文件，授權見文末。
 | 項目 | 授權 | 出處（2026-12-07 查證） |
 |---|---|---|
 | 基底模型 `openai/whisper-large-v3-turbo` | MIT（Copyright (c) 2022 OpenAI） | Hugging Face 模型卡 metadata `license: mit`：<https://huggingface.co/openai/whisper-large-v3-turbo>；著作權行取自 OpenAI Whisper 的 LICENSE：<https://github.com/openai/whisper/blob/main/LICENSE> |
-| **r3.2 權重本身** | **未能確認：維護者尚未決定以哪一種授權釋出權重** | 本 repo 沒有任何檔案寫明；`LICENSING.md` 明說權重不在它的涵蓋範圍內 |
+| **r3.2 權重本身** | **Apache-2.0**（維護者 2026-12-07 決定，與本 repo 程式碼同一授權；基底模型的 MIT 著作權聲明 Copyright (c) 2022 OpenAI 一併保留） | 本 repo 的 `LICENSE`（Apache-2.0 全文） |
 
 在維護者決定之前，散布這個模型時至少要附上基底模型的 MIT 授權全文與上面的著作權行（MIT 的條件），以及下面
 「訓練資料」一節各資料集要求的出處標示。
