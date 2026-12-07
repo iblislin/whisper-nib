@@ -7,6 +7,7 @@ Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tes
 """
 import os
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -81,7 +82,12 @@ class KeptBehaviour(unittest.TestCase):
         with mock.patch.object(rec_indicator, 'ERROR_HIDE_MS', 50):
             self.badge.updateStatus('error')
         self.assertTrue(self.badge.isVisible())
-        QTest.qWait(200)
+        # Wait for the hide rather than a fixed 200 ms: on a loaded machine the 50 ms timer can
+        # fire late (a full suite on main once saw it still visible after 200 ms).
+        # (PySide6's QTest has no qWaitFor, so poll with a 5 s ceiling.)
+        deadline = time.monotonic() + 5.0
+        while self.badge.isVisible() and time.monotonic() < deadline:
+            QTest.qWait(20)
         self.assertFalse(self.badge.isVisible())
 
     def test_an_unknown_status_hides_it(self):
