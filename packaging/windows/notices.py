@@ -121,12 +121,38 @@ def normalise(name):
     return re.sub(r'[-_.]+', '-', name).lower()
 
 
+# #17: the MSI's target. requirements.txt is exported from poetry.lock for every platform, each
+# line with an environment marker; a line ships only when its marker holds here. Fixed rather
+# than read from the running interpreter, so the answer is the same in CI and in the Linux tests.
+TARGET_ENVIRONMENT = {
+    'os_name': 'nt',
+    'sys_platform': 'win32',
+    'platform_system': 'Windows',
+    'platform_machine': 'AMD64',
+    'platform_release': '10',
+    'implementation_name': 'cpython',
+    'platform_python_implementation': 'CPython',
+    'python_version': '3.12',
+    'python_full_version': '3.12.10',
+    'implementation_version': '3.12.10',
+}
+
+
+def applies_to_target(marker):
+    """True when an environment marker (None or '' for none) holds on the MSI's target."""
+    if not marker or not marker.strip():
+        return True
+    from packaging.markers import Marker
+    return Marker(marker).evaluate(TARGET_ENVIRONMENT)
+
+
 def lock_packages(text):
-    """[(normalised name, version)] of the `name==version` lines of a pip lock file."""
+    """[(normalised name, version)] of the `name==version` lines of a pip lock file whose
+    environment marker, if any, holds on the MSI's target (TARGET_ENVIRONMENT)."""
     out = []
     for line in text.splitlines():
-        m = re.match(r'^([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s;\\]+)', line)
-        if m:
+        m = re.match(r'^([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s;\\]+)\s*(?:;([^\\]*))?', line)
+        if m and applies_to_target(m.group(3)):
             out.append((normalise(m.group(1)), m.group(2)))
     return out
 

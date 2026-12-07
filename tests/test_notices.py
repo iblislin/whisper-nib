@@ -87,6 +87,22 @@ class LockFile(unittest.TestCase):
                          [('annotated-types', '0.8.0'), ('pyside6-essentials', '6.12.1'),
                           ('six', '1.17.0')])
 
+    def test_lines_whose_marker_excludes_the_msi_target_are_skipped(self):
+        # #17: `poetry export` writes every platform's packages, each with an environment
+        # marker; only those that apply to the MSI's target (Windows x64, CPython 3.12) ship.
+        lock = ('evdev==1.9.3 ; python_version == "3.12" and sys_platform == "linux" \\\n'
+                '    --hash=sha256:aaa\n'
+                'pydantic==2.13.4 ; python_version == "3.12" and sys_platform != "win32" \\\n'
+                '    --hash=sha256:bbb\n'
+                'pydantic==2.14.4 ; python_version == "3.12" and sys_platform == "win32" \\\n'
+                '    --hash=sha256:ccc\n'
+                'colorama==0.4.6 ; python_version == "3.12" and platform_system == "Windows" \\\n'
+                '    --hash=sha256:ddd\n'
+                'six==1.17.0 ; python_version == "3.12" \\\n'
+                '    --hash=sha256:eee\n')
+        self.assertEqual(notices.lock_packages(lock),
+                         [('pydantic', '2.14.4'), ('colorama', '0.4.6'), ('six', '1.17.0')])
+
     def test_the_real_lock_has_the_gui(self):
         with open(os.path.join(REPO, 'packaging', 'windows', 'requirements.txt'), encoding='utf-8') as f:
             names = [n for n, _v in notices.lock_packages(f.read())]
