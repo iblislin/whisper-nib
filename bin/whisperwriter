@@ -50,9 +50,8 @@ if [ "${QT_IM_MODULE:-}" = fcitx ]; then
     export PATH
 fi
 
-# src/main.py is exec'd directly rather than through run.py. run.py adds nothing but
-# a load_dotenv() call, which only matters when use_api is true, and it launches the
-# real application via subprocess.run(). That extra layer means a signal sent to the
-# launcher kills the wrapper and leaves main.py orphaned under init, still holding
-# the GPU and the hotkey. exec'ing main.py keeps it to one signal-addressable process.
+# src/main.py is exec'd directly, with no wrapper process in between. (The old run.py
+# launcher, removed in #18, started it through subprocess.run(); a signal sent to such a
+# wrapper kills the wrapper and leaves main.py orphaned under init, still holding the
+# GPU and the hotkey.) exec'ing main.py keeps it to one signal-addressable process.
 exec "$VENV/bin/python" src/main.py "$@"

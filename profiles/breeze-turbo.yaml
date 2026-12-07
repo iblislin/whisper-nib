@@ -2,7 +2,7 @@
 #
 # A LoRA fine-tune of large-v3-turbo on 1.78 h of BreezyVoice-synthesised text plus the
 # NTUML2021 train split, merged and converted to CT2 fp16. Full account and numbers:
-# PLAN-breeze-turbo-pilot.md ("Morning report").
+# docs/PLAN-breeze-turbo-pilot.md ("Morning report").
 #
 # Known defects, measured: no recognition gain over turbo on held-out real speech; it
 # learned to punctuate, but it also learned NTUML2021's character-spaced labels, so

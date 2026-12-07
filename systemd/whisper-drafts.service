@@ -1,6 +1,6 @@
 [Unit]
 Description=Decode new whisper-writer dictation wavs into recordings/drafts.jsonl
-Documentation=file:///home/user/git/whisper-writer/NOTES-zh-TW.md
+Documentation=file:///home/user/git/whisper-writer/docs/NOTES-zh-TW.md
 
 [Service]
 Type=oneshot

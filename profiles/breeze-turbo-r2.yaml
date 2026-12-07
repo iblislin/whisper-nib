@@ -2,7 +2,7 @@
 #
 # LoRA on large-v3-turbo, 2 GPUs, 1,669 steps: 14.26 h of BreezyVoice-synthesised text
 # (FineWeb2, document-level content-filtered) + NTUML2021 train, with every label's
-# CJK inter-character spaces removed. Numbers and caveats: PLAN-breeze-turbo-pilot.md,
+# CJK inter-character spaces removed. Numbers and caveats: docs/PLAN-breeze-turbo-pilot.md,
 # "Round 2 results".
 #
 # Measured: fixes round 1's formatting defects (no "字 字 字", full punctuation), and on

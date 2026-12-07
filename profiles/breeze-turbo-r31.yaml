@@ -8,7 +8,7 @@
 #
 # Public sets, no prompt, timestamps: U+FFFD lines 17→2, doubled punctuation 72→14, ！190→0
 # versus r3; CER +1.6 pt formosaspeech (27.41 %), +0.3 pt CV zh-TW test (6.79 %).
-# Full story: PLAN-breeze-turbo-pilot.md, "Round 3.1". model.bin sha256 ab324214…
+# Full story: docs/PLAN-breeze-turbo-pilot.md, "Round 3.1". model.bin sha256 ab324214…
 model_options:
   local:
     model_path: ~/.local/share/whisper-models/breeze-turbo-r31

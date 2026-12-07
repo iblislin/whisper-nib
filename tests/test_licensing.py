@@ -79,7 +79,7 @@ class Headers(unittest.TestCase):
                    and (rel.endswith(SOURCE_SUFFIXES) or os.path.basename(rel) in SOURCE_NAMES
                         or rel.startswith(SOURCE_FOLDERS))]
         self.assertGreater(len(sources), 150, 'control: the sweep finds the source files')
-        for rel in ('src/main.py', 'src/utils.py', 'run.py', 'server/server.py', 'bin/whisperwriter'):
+        for rel in ('src/main.py', 'src/utils.py', 'tools/keyprobe.py', 'server/server.py', 'bin/whisperwriter'):
             self.assertIn(rel, sources, 'control: ' + rel)
         untagged = []
         for rel in sources:
@@ -94,14 +94,14 @@ class Headers(unittest.TestCase):
     def test_new_source_files_are_tagged(self):
         for rel in ('src/updater.py', 'src/whispercpp_backend.py', 'packaging/windows/ci.py',
                     '.github/workflows/windows-msi.yml', 'packaging/windows/WhisperWriter.wxs',
-                    'start-whisperwriter.ps1', 'tools/gpu-train/launch_r4.sh', 'bin/whisper-correct',
+                    'tools/replay.py', 'tools/gpu-train/launch_r4.sh', 'bin/whisper-correct',
                     # rc.4 wave E: written from scratch in place of upstream's windows
                     'src/ui/window_base.py', 'src/ui/app_window.py', 'src/app_info.py',
                     'src/diagnostics.py', 'packaging/windows/notices.py',
                     # rc.5 item 15: the tray menu, rewritten clean-room out of main.py
                     'src/tray.py',
                     # rc.8: rewritten clean-room from the behavioural specifications
-                    'run.py', 'src/main.py', 'requirements.txt',
+                    'src/main.py', 'requirements.txt',
                     'tools/export_ios_settings.py',
                     # rc.5 item 19: rewritten clean-room from the app and the release notes
                     'README.md', 'README.en.md', 'CHANGELOG.md',

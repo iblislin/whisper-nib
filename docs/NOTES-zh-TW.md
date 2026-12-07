@@ -316,10 +316,10 @@ scripts are versioned with the code they launch. On a fresh clone:
   overlaid on `src/config.yaml`) and restart the unit. Branches cannot do this, because
   `src/config.yaml` is gitignored and never changes on checkout.
 
-The launcher execs `src/main.py` rather than `run.py`. `run.py` adds only a
-`load_dotenv()` call and then starts the real application through `subprocess.run()`,
-so a signal sent to it kills the wrapper and leaves `main.py` orphaned under init,
-still holding the GPU and the hotkey.
+The launcher execs `src/main.py` directly, with no wrapper process. An earlier
+`run.py` (removed in #18) started the application through `subprocess.run()`, so a
+signal sent to it killed the wrapper and left `main.py` orphaned under init, still
+holding the GPU and the hotkey.
 
 Day to day it runs as a systemd user unit, `~/.config/systemd/user/whisperwriter.service`:
 
@@ -354,10 +354,12 @@ tunnel via `jump.example.net`.
 
 - Config: `config.zh-TW.windows.yaml` → `src\config.yaml`; its header lists the
   exact deltas from `config.zh-TW.yaml`.
-- `start-whisperwriter.ps1` starts the server, reads its port, opens
-  `ssh -n -N -L 127.0.0.1:8080:…` and runs `run.py`, teeing output to
-  `whisperwriter.log`. `stop-whisperwriter.ps1` closes the tunnel and stops the
-  server so it releases GPU1.
+- The Windows install is the MSI (`packaging/windows/`, `docs/windows-msi.md`), which
+  runs `src/main.py` itself. The server and the ssh tunnel
+  (`ssh -n -N -L 127.0.0.1:8080:…`) are started outside this repository. The earlier
+  PowerShell launchers (`start-whisperwriter.ps1`, `stop-whisperwriter.ps1`,
+  `tunnel-watchdog.ps1`) and the `run.py` they used were removed in #18; git history
+  keeps them.
 - Dependencies: the zh-TW set without the `nvidia-*` wheels, plus `opencc` from PyPI.
 
 What had to change, each found by measurement on that box:
@@ -375,9 +377,9 @@ What had to change, each found by measurement on that box:
   pastes with a pynput Ctrl+V on Windows, which the IME passes through.
 - **Right Alt** arrives as `Key.alt_gr` (vk 165), never `alt_r`, so it was
   unmapped. Insert and Scroll Lock never reached the low-level hook at all on that
-  keyboard. `keyprobe.py` prints what pynput sees and what the map makes of it.
+  keyboard. `tools/keyprobe.py` prints what pynput sees and what the map makes of it.
 - **Diagnosis.** `misc.save_recordings: N` keeps the last N recordings plus
-  `recordings/index.tsv` (name, seconds, text); `replay.py` resends one through the
+  `recordings/index.tsv` (name, seconds, text); `tools/replay.py` resends one through the
   same API path. The server logs timing and options per request, never the text.
 
 Unresolved: for about an hour on 2026-09-23 every new connection through the

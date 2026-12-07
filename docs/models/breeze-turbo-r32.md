@@ -11,9 +11,9 @@ whisper.cpp 格式的台灣華語聽寫模型。**它不是 MediaTek 的 Breeze-
 公開的配方，用 MediaTek 的 BreezyVoice 文字轉語音（TTS, text-to-speech）模型合成訓練語音；Breeze-ASR-25
 本身只在評估時當作比較基準（baseline）。是否改名由維護者另外決定。
 
-- 出處：`IDEA-breeze-on-large-v3.md` 第 24 行（「以 `large-v3-turbo` 為基底，套用 Breeze 的 TTS 合成資料配方」）、
+- 出處：`docs/IDEA-breeze-on-large-v3.md` 第 24 行（「以 `large-v3-turbo` 為基底，套用 Breeze 的 TTS 合成資料配方」）、
   第 3 行（走的是「路線 A（直接微調 turbo）」，沒有用 Breeze-ASR-25 的輸出當標籤）；
-  `PLAN-breeze-turbo-pilot.md` 第 10–11 行（「Fine-tune `openai/whisper-large-v3-turbo` with LoRA on
+  `docs/PLAN-breeze-turbo-pilot.md` 第 10–11 行（「Fine-tune `openai/whisper-large-v3-turbo` with LoRA on
   Breeze-style data, evaluate it against turbo and Breeze-ASR-25」）。
 
 ## 檔案
@@ -42,7 +42,7 @@ voice activity detection），不屬於本文件，授權見文末。
 
 ## 微調方式
 
-出處：`PLAN-breeze-turbo-pilot.md` 的「Round 3.1」「Round 3.2」兩節，以及 `tools/gpu-train/pipeline_r4.sh`
+出處：`docs/PLAN-breeze-turbo-pilot.md` 的「Round 3.1」「Round 3.2」兩節，以及 `tools/gpu-train/pipeline_r4.sh`
 （第 10–16 行寫明 round 4 等於 round 3.2 原樣、再加上維護者自己的錄音；不加時就是 round 3.2 的設定）。
 
 - **方法**：LoRA，rank 32、alpha 64、dropout 0.05（`tools/gpu-train/pipeline_r4.sh` 第 364 行），每一輪都從

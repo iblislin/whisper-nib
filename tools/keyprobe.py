@@ -2,12 +2,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """Print what pynput receives for each key and what WhisperWriter's own map makes of it.
 
-Press the keys you want to test; press Esc to quit. Output is mirrored to keyprobe.log.
+Press the keys you want to test; press Esc to quit. Output is mirrored to keyprobe.log
+in the repository root.
 """
 import os
 import sys
 
-repo = os.path.dirname(os.path.abspath(__file__))
+repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(repo, 'src'))
 
 from pynput import keyboard, mouse

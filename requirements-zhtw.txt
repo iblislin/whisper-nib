@@ -3,7 +3,7 @@
 # Upstream pins ctranslate2==4.2.1 / faster-whisper==1.0.2 (frozen 2024-08). Those
 # cannot run on this machine: an RTX 5060 Ti is Blackwell (sm_120), which needs
 # ctranslate2 >= 4.5 built against CUDA 12.8. Versions are left unpinned here so the
-# CUDA-capable releases are picked up; see NOTES-zh-TW.md for the rationale.
+# CUDA-capable releases are picked up; see docs/NOTES-zh-TW.md for the rationale.
 #
 # Deliberately omitted from upstream's list:
 #   evdev       - imported lazily by key_listener.py for the Wayland backend only,

@@ -19,6 +19,7 @@ last_recording.wav
 .dsl-report.md
 .whispercpp-report.md
 .windows-msi-report.md
+keyprobe.log
 
 # Build output (the Windows workflow uses build/; dist/ is PyInstaller's default)
 /build/

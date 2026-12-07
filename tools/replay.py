@@ -2,15 +2,15 @@
 # SPDX-License-Identifier: Apache-2.0
 """Replay a saved recording through the same API path WhisperWriter uses, and time it.
 
-    python replay.py              # newest file in recordings/
-    python replay.py NAME.wav     # a specific one
-    python replay.py NAME.wav 5   # send it 5 times
+    python tools/replay.py              # newest file in recordings/
+    python tools/replay.py NAME.wav     # a specific one
+    python tools/replay.py NAME.wav 5   # send it 5 times
 """
 import os
 import sys
 import time
 
-repo = os.path.dirname(os.path.abspath(__file__))
+repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.chdir(repo)
 sys.path.insert(0, os.path.join(repo, 'src'))
 

@@ -6,7 +6,7 @@ post-processing, producing a machine draft for each clip plus the confidence
 metrics the review tool sorts on.
 
 Meant to run on the GPU box (gpu-host), inside the `breeze-train:cu124` container,
-against a private copy of the user's recordings. See NOTES-zh-TW.md for the
+against a private copy of the user's recordings. See docs/NOTES-zh-TW.md for the
 privacy handling around that copy (shred after use).
 
 Decode settings are fixed to match how dictation actually runs right now
