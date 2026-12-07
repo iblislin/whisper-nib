@@ -1,0 +1,330 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+#13 / #14 in the interface: the shared review dialog (ui.review_dialog), the 「狀態」 page's notice
+of a model's recommendations, the settings window's per-model scope line under each model-scoped
+setting, and the 「設定檔」 export / import block. Synthetic data and temp files only.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_review_dialog
+"""
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+import yaml
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
+from i18n_support import zh_tw_module  # noqa: E402
+zh_tw_module(globals())
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from PySide6.QtWidgets import QApplication, QCheckBox, QDialog  # noqa: E402
+
+APP = QApplication.instance() or QApplication(sys.argv)
+
+import config_models  # noqa: E402
+import config_review  # noqa: E402
+import sound_devices  # noqa: E402
+from config_review import Row  # noqa: E402
+from semantic_qt import Table  # noqa: E402
+from semantic_qt.table import ZERO_WIDTH_SPACE  # noqa: E402
+from ui import review_dialog  # noqa: E402
+from ui.review_dialog import IMPORT, MODEL, ReviewDialog  # noqa: E402
+from ui.status_page import StatusPage  # noqa: E402
+from utils import ConfigManager  # noqa: E402
+
+R32 = 'whisper-turbo-zhtw-r3.2'
+PROMPT = ('model_options', 'common', 'initial_prompt')
+TEMPERATURE = ('model_options', 'common', 'temperature')
+CONDITION = ('model_options', 'local', 'condition_on_previous_text')
+REASON = {'en': 'The prompt makes r3 repeat punctuation.', 'zh_TW': '帶 prompt 時 r3 重複標點變多。'}
+
+
+def model_rows():
+    return [
+        Row(TEMPERATURE, 0.0, 0.0, 0.2, expanded=False, checked=True, model=R32, reason=REASON),
+        Row(CONDITION, True, True, False, expanded=False, checked=True, model=R32, reason=REASON),
+        Row(PROMPT, None, '以下是會議紀錄。', None, expanded=True, checked=False, model=R32,
+            reason=REASON),
+    ]
+
+
+class TheDialog(unittest.TestCase):
+    def make(self, rows=None, kind=MODEL):
+        dialog = ReviewDialog(model_rows() if rows is None else rows, kind, R32)
+        self.addCleanup(dialog.deleteLater)
+        return dialog
+
+    def test_the_folded_rows_are_one_ticked_summary_line_shown_on_demand(self):
+        d = self.make()
+        self.assertIn('2', d.summary_text.text())
+        self.assertTrue(d.summary_box.isChecked())
+        self.assertFalse(d.items.isVisibleTo(d))
+        d.toggle_items()
+        self.assertTrue(d.items.isVisibleTo(d))
+        self.assertEqual(len(d.items.findChildren(QCheckBox)), 2)
+
+    def test_unticking_the_summary_unticks_every_folded_row(self):
+        d = self.make()
+        d.summary_box.setChecked(False)
+        self.assertEqual([r.checked for r in d.folded], [False, False])
+        self.assertEqual(d.checked_rows(), [])
+
+    def test_one_folded_row_can_be_unticked_on_its_own(self):
+        d = self.make()
+        d.item_boxes[id(d.folded[0])].setChecked(False)
+        self.assertEqual([r.checked for r in d.folded], [False, True])
+        self.assertTrue(d.summary_box.isChecked())
+
+    def test_a_laid_out_row_shows_default_current_proposed_and_reason_in_a_table(self):
+        d = self.make()
+        tables = d.findChildren(Table)
+        self.assertEqual(len(tables), 1)
+        texts = ' | '.join(label.text().replace(ZERO_WIDTH_SPACE, '')
+                           for label in tables[0].findChildren(type(d.header)))
+        for expected in ('預設', '目前', '建議', '理由', '以下是會議紀錄。', '（未設定）',
+                         REASON['zh_TW']):
+            self.assertIn(expected, texts)
+
+    def test_a_click_on_the_text_toggles_the_box(self):
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtTest import QTest
+        d = self.make()
+        d.show()
+        label = d.summary_text
+        QTest.mouseClick(label, Qt.LeftButton, Qt.NoModifier, QPoint(2, 2))
+        self.assertFalse(d.summary_box.isChecked())
+        self.assertEqual([r.checked for r in d.folded], [False, False])
+
+    def test_a_long_value_wraps_instead_of_widening_the_dialog(self):
+        long = 'x ' * 400
+        rows = [Row(PROMPT, None, long, None, expanded=False, checked=True, model=R32)]
+        d = self.make(rows)
+        d.toggle_items()
+        d.show()
+        APP.processEvents()
+        viewport = d.scroll.viewport().width()
+        self.assertLessEqual(d.body.minimumSizeHint().width(), viewport)
+        self.assertLessEqual(d.body.width(), viewport)
+
+    def test_a_laid_out_row_can_be_ticked(self):
+        d = self.make()
+        d.item_boxes[id(d.laid_out[0])].setChecked(True)
+        self.assertIn(d.laid_out[0], d.checked_rows())
+
+    def test_no_folded_rows_no_summary(self):
+        d = self.make([model_rows()[2]])
+        self.assertFalse(hasattr(d, 'summary_box'))
+
+    def test_the_import_case_names_the_file_and_imported_values(self):
+        rows = [Row(('misc', 'save_recordings'), 20, 30, 99, expanded=True, checked=True),
+                Row(PROMPT, config_review.MISSING, config_review.MISSING, None, expanded=False,
+                    checked=True, model=R32)]
+        d = ReviewDialog(rows, IMPORT, 'other.yaml')
+        self.addCleanup(d.deleteLater)
+        self.assertIn('other.yaml', d.windowTitle())
+        self.assertTrue(d.item_boxes[id(rows[0])].isChecked())
+        self.assertIn(R32, d.item_texts[id(rows[1])])
+
+    def test_apply_is_the_primary_action_and_later_rejects(self):
+        d = self.make()
+        self.assertIs(d.primary_button(), d.apply_button)
+        d.later_button.click()
+        self.assertEqual(d.result(), QDialog.Rejected)
+
+    def test_values_read_as_the_user_reads_them(self):
+        self.assertEqual(review_dialog.value_text(PROMPT, None), '（未設定）')
+        self.assertEqual(review_dialog.value_text(PROMPT, ''), '（未設定）')
+        self.assertEqual(review_dialog.value_text(CONDITION, False), '關')
+        self.assertEqual(review_dialog.value_text(TEMPERATURE, 0.2), '0.2')
+        self.assertEqual(review_dialog.value_text(('model_options', 'common', 'hotwords'),
+                                                  ['a', 'b']), 'a、b')
+
+
+class TheStatusNotice(unittest.TestCase):
+    def setUp(self):
+        self.page = StatusPage()
+        self.addCleanup(self.page.deleteLater)
+
+    def test_nothing_at_zero_rows(self):
+        self.page.set_model_review(R32, 0)
+        self.assertFalse(self.page.review_message.isVisibleTo(self.page))
+        self.page.set_model_review(None, 3)
+        self.assertFalse(self.page.review_message.isVisibleTo(self.page))
+
+    def test_the_count_and_the_model(self):
+        self.page.set_model_review(R32, 2)
+        self.assertTrue(self.page.review_message.isVisibleTo(self.page))
+        self.assertIn(R32, self.page.review_message.text())
+        self.assertIn('2', self.page.review_message.text())
+
+    def test_the_button_asks_for_the_review(self):
+        seen = []
+        self.page.modelReviewRequested.connect(lambda: seen.append(1))
+        self.page.set_model_review(R32, 1)
+        self.page.review_button.click()
+        self.assertEqual(seen, [1])
+
+
+class TheSettingsWindow(unittest.TestCase):
+    """A real ConfigManager over a temp file (the layers exist), a real save to that file."""
+
+    FILE = {'model_options': {'local': {'model_path': '/m/breeze-turbo-r32'},
+                              'common': {'initial_prompt': 'G'}},
+            'model_overrides': {R32: {'model_options': {'common': {'temperature': 0.3}}}}}
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.path = os.path.join(self.tmp, 'config.yaml')
+        with open(self.path, 'w', encoding='utf-8') as f:
+            yaml.safe_dump(self.FILE, f)
+        saved = ConfigManager._instance
+        self.addCleanup(setattr, ConfigManager, '_instance', saved)
+        cm = self.cm = ConfigManager()
+        cm.schema = cm.load_config_schema()
+        cm.config = cm.load_default_config()
+        ConfigManager._instance = cm
+        for patcher in (mock.patch('app_paths.user_config_path', return_value=self.path),
+                        mock.patch.dict(os.environ, {'WHISPERWRITER_PROFILE': ''}),
+                        mock.patch.object(sound_devices, 'list_input_devices',
+                                          return_value=(['Mic'], 'Mic')),
+                        mock.patch('ui.settings_window.set_key')):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        with mock.patch('sys.stdout'):
+            cm.load_user_config(self.path)
+        from ui import settings_window as sw
+        self.sw = sw
+        self.w = sw.SettingsWindow()
+        self.addCleanup(self.w.deleteLater)
+
+    def setting(self, keys):
+        return self.w.settings['.'.join(keys)]
+
+    def test_only_model_scoped_settings_have_a_scope_line(self):
+        scoped = {s.path for s in self.w.settings.values() if s.scope_toggle is not None}
+        expected = {'.'.join(k) for k in config_models.model_scoped_paths()}
+        self.assertEqual(scoped, expected & set(self.w.settings))
+        self.assertGreaterEqual(len(scoped), 5)
+
+    def test_the_line_says_where_the_value_comes_from(self):
+        self.assertIn(R32, self.setting(TEMPERATURE).scope_label.text())
+        self.assertTrue(self.setting(TEMPERATURE).scope_toggle.isChecked())
+        self.assertTrue(self.setting(TEMPERATURE).scope_reset.isVisibleTo(self.w))
+        self.assertIn('所有模型', self.setting(PROMPT).scope_label.text())
+        self.assertFalse(self.setting(PROMPT).scope_toggle.isChecked())
+        self.assertFalse(self.setting(PROMPT).scope_reset.isVisibleTo(self.w))
+
+    def test_back_to_the_value_for_all_models(self):
+        self.setting(TEMPERATURE).scope_reset.click()
+        self.assertEqual(self.setting(TEMPERATURE).value(), 0.0)
+        with open(self.path, encoding='utf-8') as f:
+            self.assertNotIn('model_overrides', yaml.safe_load(f))
+        self.assertFalse(self.w.has_unsaved_changes())
+
+    def test_only_for_this_model_then_apply_keeps_the_global_value(self):
+        self.setting(PROMPT).scope_toggle.setChecked(True)
+        self.setting(PROMPT).set_value('M')
+        self.w.apply_settings()
+        self.assertEqual(self.cm.global_value(PROMPT), 'G')
+        with open(self.path, encoding='utf-8') as f:
+            saved = yaml.safe_load(f)
+        self.assertEqual(saved['model_options']['common']['initial_prompt'], 'G')
+        self.assertEqual(saved['model_overrides'][R32]['model_options']['common']['initial_prompt'],
+                         'M')
+
+    def test_switching_the_model_in_the_form_shows_the_new_models_values(self):
+        self.setting(('model_options', 'local', 'model_path')).set_value('/m/breeze-turbo-r3')
+        self.w.apply_settings()
+        self.assertEqual(self.setting(TEMPERATURE).value(), 0.0)
+        self.assertFalse(self.setting(TEMPERATURE).scope_toggle.isChecked())
+
+    def test_the_transfer_block_is_on_the_misc_tab_not_in_the_action_bar(self):
+        page = self.w.tab_pages['misc'].widget()
+        self.assertIs(page.findChild(type(self.w.export_button), 'transfer_export_button'),
+                      self.w.export_button)
+        self.assertIsNotNone(page.findChild(type(self.w.import_button), 'transfer_import_button'))
+
+    def test_import_reviews_then_applies_the_ticked_rows(self):
+        other = os.path.join(self.tmp, 'other.yaml')
+        with open(other, 'w', encoding='utf-8') as f:
+            yaml.safe_dump({'misc': {'save_recordings': 77},
+                            'model_options': {'local': {'model_path': '/elsewhere'}}}, f)
+        with mock.patch.object(ReviewDialog, 'exec', return_value=QDialog.Accepted):
+            self.w.import_settings(other)
+        self.assertEqual(self.cm.config['misc']['save_recordings'], 77)
+        self.assertEqual(self.cm.config['model_options']['local']['model_path'],
+                         '/m/breeze-turbo-r32')
+        self.assertEqual(self.w.settings['misc.save_recordings'].value(), 77)
+
+    def test_import_later_changes_nothing(self):
+        other = os.path.join(self.tmp, 'other.yaml')
+        with open(other, 'w', encoding='utf-8') as f:
+            yaml.safe_dump({'misc': {'save_recordings': 77}}, f)
+        with mock.patch.object(ReviewDialog, 'exec', return_value=QDialog.Rejected):
+            self.w.import_settings(other)
+        self.assertNotEqual(self.cm.config['misc']['save_recordings'], 77)
+
+    def test_an_identical_file_says_so_without_a_review(self):
+        import config_transfer
+        same = os.path.join(self.tmp, 'same.yaml')
+        config_transfer.export_to(self.cm, same)
+        with mock.patch.object(ReviewDialog, 'exec') as review, \
+                mock.patch.object(self.sw.Modal, 'message') as message:
+            self.w.import_settings(same)
+        review.assert_not_called()
+        message.assert_called_once()
+
+
+class TheAppWiring(TheSettingsWindow):
+    """main.WhisperWriterApp's notice and review, over a stand-in for the app: the r3.2 in use
+    recommends no prompt, and this file's global prompt 'G' is one the user wrote."""
+
+    def app(self, window):
+        import types
+        import main
+        fake = types.SimpleNamespace(settings_window=window)
+        for name in ('model_review_rows', 'refresh_model_review', 'open_model_review'):
+            setattr(fake, name, types.MethodType(getattr(main.WhisperWriterApp, name), fake))
+        return fake
+
+    def test_the_notice_counts_the_rows(self):
+        window = mock.Mock()
+        self.app(window).refresh_model_review()
+        window.set_model_review.assert_called_with(R32, 1)
+
+    def test_no_model_no_notice(self):
+        window = mock.Mock()
+        with mock.patch.object(self.cm, 'current_model_id', return_value=None):
+            self.app(window).refresh_model_review()
+        window.set_model_review.assert_called_with(None, 0)
+
+    def test_later_records_nothing_and_the_notice_stays(self):
+        window = self.w
+        window.set_model_review = mock.Mock()
+        with mock.patch.object(ReviewDialog, 'exec', return_value=QDialog.Rejected):
+            self.app(window).open_model_review()
+        self.assertEqual(self.cm.model_reviews, {})
+        window.set_model_review.assert_called_with(R32, 1)
+
+    def test_apply_with_the_laid_out_row_unticked_declines_it_and_the_notice_goes(self):
+        window = self.w
+        window.set_model_review = mock.Mock()
+        with mock.patch.object(ReviewDialog, 'exec', return_value=QDialog.Accepted):
+            self.app(window).open_model_review()
+        self.assertEqual(self.cm.model_reviews[R32]['declined'],
+                         {'model_options.common.initial_prompt': None})
+        self.assertEqual(self.cm.config['model_options']['common']['initial_prompt'], 'G')
+        window.set_model_review.assert_called_with(R32, 0)
+        with open(self.path, encoding='utf-8') as f:
+            self.assertIn('model_reviews', yaml.safe_load(f))
+
+
+if __name__ == '__main__':
+    unittest.main()

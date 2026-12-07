@@ -486,6 +486,8 @@ class AppWindow(SettingsWindow):
     correctionPopupRequested = Signal()
     # the 「狀態」 page's 「下載模型」 button: main.py opens the model list
     downloadModelRequested = Signal()
+    # the 「狀態」 page's recommended-settings notice (#13): main.py opens the review
+    modelReviewRequested = Signal()
 
     def __init__(self, environment=None):
         super().__init__(environment)
@@ -497,6 +499,7 @@ class AppWindow(SettingsWindow):
         self.status_page = StatusPage()
         add_logo(self.status_page)
         self.status_page.downloadModelRequested.connect(self.downloadModelRequested)
+        self.status_page.modelReviewRequested.connect(self.modelReviewRequested)
         self.status_page.set_listening_keys(
             ConfigManager.get_config_value('recording_options', 'activation_key'))
         self.status_index = self.tabs.insertTab(
@@ -535,6 +538,10 @@ class AppWindow(SettingsWindow):
         """The 「狀態」 page shows the activation keys now in force (an Apply changed them live)."""
         self.status_page.set_listening_keys(
             ConfigManager.get_config_value('recording_options', 'activation_key'))
+
+    def set_model_review(self, model, count):
+        """The 「狀態」 page's notice of `count` recommended settings for `model` (#13)."""
+        self.status_page.set_model_review(model, count)
 
     def set_status_provider(self, provider):
         """`provider()` -> {'activation_key', 'mode', 'model', 'device', 'last_transcription_s',

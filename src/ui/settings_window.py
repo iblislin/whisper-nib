@@ -27,7 +27,8 @@ from dotenv import load_dotenv, set_key
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
-    QAbstractItemView, QAbstractSpinBox, QApplication, QComboBox, QFrame, QHBoxLayout, QLineEdit,
+    QAbstractItemView, QAbstractSpinBox, QApplication, QComboBox, QFrame, QHBoxLayout, QLabel,
+    QLineEdit,
     QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSpacerItem, QTextEdit, QVBoxLayout,
     QWidget,
 )
@@ -45,7 +46,7 @@ from semantic_qt import (  # noqa: E402
 )
 from semantic_qt.form import qcolor  # noqa: E402
 from semantic_qt.modal import REJECT  # noqa: E402
-from semantic_qt.stylesheet import BASIC_VARIANT, PRIMARY_VARIANT  # noqa: E402
+from semantic_qt.stylesheet import BASIC_VARIANT, PRIMARY_VARIANT, ROLE  # noqa: E402
 from ui import setting_actions  # noqa: E402
 from ui import settings_widgets  # noqa: E402
 from ui import theme  # noqa: E402
@@ -86,6 +87,34 @@ UPGRADE_TEXT = QT_TRANSLATE_NOOP(
     'recommended answer is selected for each; nothing is saved until you press Apply.')
 RECOMMENDED = QT_TRANSLATE_NOOP('settings_window', '{option} (recommended)')
 SCHEMA_NOTICE_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Configuration file')
+# 0.2.1 #13: where a model-scoped setting's value comes from, and its scope
+SCOPE_DEFAULT = QT_TRANSLATE_NOOP('settings_window', 'Value from: the default')
+SCOPE_GLOBAL = QT_TRANSLATE_NOOP('settings_window', 'Value from: the value for all models')
+SCOPE_MODEL = QT_TRANSLATE_NOOP('settings_window', 'Value from: this model ({model})')
+SCOPE_PROFILE = QT_TRANSLATE_NOOP('settings_window', 'Value from: the profile {profile}')
+SCOPE_TOGGLE = QT_TRANSLATE_NOOP('settings_window', 'Only for the model in use')
+SCOPE_RESET = QT_TRANSLATE_NOOP('settings_window', 'Back to the value for all models')
+SCOPE_NO_MODEL = QT_TRANSLATE_NOOP('settings_window', 'No model is in use')
+SCOPE_PROFILE_TIP = QT_TRANSLATE_NOOP(
+    'settings_window', 'The profile {profile} sets this value; it wins over every other.')
+# 0.2.1 #14: configuration export / import
+TRANSFER_TAB = 'misc'
+TRANSFER_HEADER = QT_TRANSLATE_NOOP('settings_window', 'Configuration file')
+TRANSFER_HINT = QT_TRANSLATE_NOOP(
+    'settings_window',
+    'Export writes your preferences and per-model values to a file, without folders, model '
+    'paths, devices or the API key. Import shows every difference before anything changes.')
+EXPORT_BUTTON = QT_TRANSLATE_NOOP('settings_window', 'Export…')
+IMPORT_BUTTON = QT_TRANSLATE_NOOP('settings_window', 'Import…')
+EXPORT_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Export settings')
+IMPORT_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Import settings')
+FILE_FILTER = QT_TRANSLATE_NOOP('settings_window', 'Configuration (*.yaml *.yml)')
+IMPORT_SAME = QT_TRANSLATE_NOOP(
+    'settings_window', 'The imported file holds the same settings as this computer.')
+IMPORT_FAILED = QT_TRANSLATE_NOOP('settings_window', 'The file cannot be imported: {reason}')
+EXPORT_FAILED = QT_TRANSLATE_NOOP('settings_window', 'The settings could not be exported: {reason}')
+IMPORT_DISCARDS = QT_TRANSLATE_NOOP(
+    'settings_window', 'Importing discards the changes that have not been applied. Continue?')
 READ_ONLY_TIP = QT_TRANSLATE_NOOP(
     'settings_window',
     'Cannot apply: the configuration file is newer than this program and is never overwritten.')
@@ -345,6 +374,70 @@ class Setting:
             for signal in self.changed_signals():
                 signal.connect(self.show_option_help)
             self.show_option_help()
+        self.scope_toggle = None
+        if meta.get('model_scoped'):
+            self.build_scope()
+
+    # the per-model scope (0.2.1 #13) -------------------------------------------------------
+    def build_scope(self):
+        """Under a model-scoped setting: where its value comes from, a toggle 「只用於目前的模型」
+        and 「改回所有模型的值」. Both act at once (and save): the value itself is edited and
+        applied as any other."""
+        line = QWidget()
+        line.setObjectName(f'{self.prefix}_scope')
+        layout = QVBoxLayout(line)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        controls = QHBoxLayout()
+        controls.setContentsMargins(0, 0, 0, 0)
+        self.scope_toggle = Toggle(translate('settings_window', SCOPE_TOGGLE), False)
+        self.scope_toggle.setObjectName(f'{self.prefix}_scope_toggle')
+        self.scope_toggle.toggled.connect(self.scope_toggled)
+        controls.addWidget(self.scope_toggle)
+        self.scope_reset = QPushButton(translate('settings_window', SCOPE_RESET))
+        self.scope_reset.setObjectName(f'{self.prefix}_scope_reset')
+        theme.mark(self.scope_reset, BASIC_VARIANT)
+        self.scope_reset.setAutoDefault(False)
+        self.scope_reset.clicked.connect(lambda: self.window.change_scope(self, 'global'))
+        controls.addWidget(self.scope_reset)
+        controls.addStretch(1)
+        layout.addLayout(controls)
+        self.scope_label = QLabel()
+        self.scope_label.setObjectName(f'{self.prefix}_scope_label')
+        self.scope_label.setProperty(ROLE, 'field-hint')
+        self.scope_label.setWordWrap(True)
+        layout.addWidget(self.scope_label)
+        self.field.add_line(line)
+        self.refresh_scope()
+
+    def refresh_scope(self):
+        if self.scope_toggle is None:
+            return
+        try:
+            source, model, profile = ConfigManager.get_scope(self.keys)
+        except Exception:       # a window over a manager that knows no layers
+            source, model, profile = 'default', None, ''
+        name = model.family if model is not None else ''
+        text = {'default': SCOPE_DEFAULT, 'global': SCOPE_GLOBAL, 'model': SCOPE_MODEL,
+                'profile': SCOPE_PROFILE}.get(source, SCOPE_DEFAULT)
+        self.scope_label.setText(translate('settings_window', text).format(
+            model=name, profile=profile))
+        self.scope_toggle.blockSignals(True)
+        self.scope_toggle.setChecked(source == 'model')
+        self.scope_toggle.blockSignals(False)
+        usable = model is not None and source != 'profile' and not self.window.is_read_only()
+        self.scope_toggle.setEnabled(usable)
+        tip = ''
+        if model is None:
+            tip = translate('settings_window', SCOPE_NO_MODEL)
+        elif source == 'profile':
+            tip = translate('settings_window', SCOPE_PROFILE_TIP).format(profile=profile)
+        self.scope_toggle.setToolTip(tip)
+        self.scope_reset.setVisible(source == 'model')
+        self.scope_reset.setEnabled(usable)
+
+    def scope_toggled(self, on):
+        self.window.change_scope(self, 'model' if on else 'global')
 
     # construction --------------------------------------------------------------------------
     def offer_options(self, stored):
@@ -674,8 +767,10 @@ class SettingsWindow(Window):
         self.build_action_bar()
         self.wire_conditions()
         self.wire_validation()
+        self.build_transfer_block()
         self.fit_to_screen()
         self.mark_clean()
+        self.refresh_scopes()
 
     # building ------------------------------------------------------------------------------
     def build_tabs(self):
@@ -1018,6 +1113,7 @@ class SettingsWindow(Window):
         os.environ['OPENAI_API_KEY'] = key
         ConfigManager.set_config_value(None, 'model_options', 'api', 'api_key')
         ConfigManager.save_config()
+        self.show_model_scoped_values()
         self.mark_clean()
         level = max((self.level_of(path) for path in changed),
                     key=config_models.APPLY_LEVELS.index)
@@ -1051,6 +1147,136 @@ class SettingsWindow(Window):
         ConfigManager.reload_config()
         self.update_widgets_from_config()
         self.mark_clean()
+        self.refresh_scopes()
+
+    # the per-model scope (0.2.1 #13) -------------------------------------------------------
+    def refresh_scopes(self):
+        for setting in self.settings.values():
+            setting.refresh_scope()
+
+    def show_model_scoped_values(self):
+        """After an Apply that switched the model, the model-scoped settings show the new
+        model's values (an unchanged value was not copied to it: utils.set_config_values)."""
+        for setting in self.settings.values():
+            if setting.scope_toggle is not None:
+                setting.set_value(ConfigManager.get_config_value(*setting.keys))
+                if self.saved_values is not None:
+                    setting.flush()
+                    self.saved_values[(setting.category, setting.sub_category, setting.key)] = \
+                        setting.raw()
+        self.refresh_scopes()
+
+    def change_scope(self, setting, scope):
+        """「只用於目前的模型」 on: the model in use gets its own copy of the value; off, or
+        「改回所有模型的值」: its copy is removed and the value for all models is in effect. Saved
+        at once; an edit not applied yet stays in the form."""
+        before = ConfigManager.get_config_value(*setting.keys)
+        try:
+            ConfigManager.set_scope(setting.keys, scope)
+            ConfigManager.save_config()
+        except Exception as e:     # read-only file, or no model: say so, change nothing shown
+            print(f'Scope of {setting.path} not changed: {e}')
+            self.refresh_scopes()
+            return
+        after = ConfigManager.get_config_value(*setting.keys)
+        if after != before:
+            setting.set_value(after)
+            if self.saved_values is not None:
+                self.flush_lists()
+                self.saved_values[(setting.category, setting.sub_category, setting.key)] = \
+                    setting.raw()
+            self.settings_applied.emit(self.level_of(setting.path), [setting.path])
+        self.refresh_scopes()
+
+    # export / import (0.2.1 #14) -----------------------------------------------------------
+    def build_transfer_block(self):
+        """「設定檔」 at the top of the 「其他」 tab: 匯出… / 匯入…. Not in the bottom action bar,
+        whose layout is fixed (.claude/rules/ui-design.md)."""
+        page = self.tab_pages.get(TRANSFER_TAB)
+        if page is None:
+            return
+        block = QWidget()
+        block.setObjectName('transfer_block')
+        layout = QVBoxLayout(block)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(DividingHeader(translate('settings_window', TRANSFER_HEADER)))
+        hint = QLabel(translate('settings_window', TRANSFER_HINT))
+        hint.setProperty(ROLE, 'field-hint')
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+        buttons = QHBoxLayout()
+        self.export_button = QPushButton(translate('settings_window', EXPORT_BUTTON))
+        self.export_button.setObjectName('transfer_export_button')
+        self.export_button.setAutoDefault(False)
+        self.export_button.clicked.connect(self.export_settings)
+        self.import_button = QPushButton(translate('settings_window', IMPORT_BUTTON))
+        self.import_button.setObjectName('transfer_import_button')
+        self.import_button.setAutoDefault(False)
+        self.import_button.clicked.connect(lambda: self.import_settings())
+        buttons.addWidget(self.export_button)
+        buttons.addWidget(self.import_button)
+        buttons.addStretch(1)
+        layout.addLayout(buttons)
+        page.widget().layout().insertWidget(0, block)
+
+    def export_settings(self):
+        import config_transfer
+        from PySide6.QtWidgets import QFileDialog
+        path, _ = QFileDialog.getSaveFileName(
+            self, translate('settings_window', EXPORT_TITLE), 'whisperwriter-settings.yaml',
+            translate('settings_window', FILE_FILTER))
+        if not path:
+            return
+        try:
+            config_transfer.export_to(ConfigManager._require(), path)
+        except OSError as e:
+            Modal.message(self, translate('settings_window', EXPORT_TITLE),
+                          translate('settings_window', EXPORT_FAILED).format(reason=e))
+
+    def import_settings(self, path=None):
+        """Pick a file, review its differences (ui.review_dialog), apply the ticked ones."""
+        import config_transfer
+        from ui.review_dialog import IMPORT, ReviewDialog
+        title = translate('settings_window', IMPORT_TITLE)
+        if self.is_read_only():
+            return
+        if self.has_unsaved_changes() and not Modal.confirm(
+                self, title, translate('settings_window', IMPORT_DISCARDS)):
+            return
+        if not path:
+            from PySide6.QtWidgets import QFileDialog
+            path, _ = QFileDialog.getOpenFileName(self, title, '',
+                                                  translate('settings_window', FILE_FILTER))
+        if not path:
+            return
+        manager = ConfigManager._require()
+        try:
+            prepared = config_transfer.read_import(path)
+        except config_transfer.ImportError_ as e:
+            Modal.message(self, title, translate('settings_window', IMPORT_FAILED).format(reason=e))
+            return
+        rows = config_transfer.import_review_rows(manager, prepared)
+        if not rows:
+            Modal.message(self, title, translate('settings_window', IMPORT_SAME))
+            return
+        dialog = ReviewDialog(rows, IMPORT, os.path.basename(path), self)
+        self.review_dialog = dialog
+        if dialog.exec() != ReviewDialog.Accepted:
+            return
+        ticked = [row for row in rows if row.checked]
+        if not ticked:
+            return
+        config_transfer.apply_import(ConfigManager, rows)
+        ConfigManager.save_config()
+        self.update_widgets_from_config()
+        self.mark_clean()
+        self.refresh_scopes()
+        changed = sorted({row.path for row in ticked if row.model is None})
+        if changed:
+            level = max((self.level_of(p) for p in changed), key=config_models.APPLY_LEVELS.index)
+            if level == 'restart':
+                self.show_restart_needed(changed)
+            self.settings_applied.emit(level, changed)
 
     def update_widgets_from_config(self):
         for setting in self.settings.values():

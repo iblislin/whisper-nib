@@ -619,7 +619,15 @@ class ConfigManager:
         if self._winning_override(keys) is not None:
             return SOURCE_MODEL
         default = _stored_form(keys, config_models.lookup(config_models.Config().model_dump(), keys))
-        return SOURCE_DEFAULT if self._globals.get(keys) == default else SOURCE_GLOBAL
+        value = self._globals.get(keys, _stored_form(keys, config_models.lookup(self.config, keys)))
+        return SOURCE_DEFAULT if value == default else SOURCE_GLOBAL
+
+    @classmethod
+    def get_scope(cls, keys):
+        """(source, ModelId or None, profile name) of a model-scoped setting, for the settings
+        window's 「值來自」 line."""
+        instance = cls._require()
+        return instance.value_source(keys), instance._model_id, instance.active_profile
 
     @classmethod
     def set_scope(cls, keys, scope):

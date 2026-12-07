@@ -2,6 +2,23 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en_US">
 <context>
+    <name>review_dialog</name>
+    <message numerus="yes">
+        <source>%n setting(s) you have not changed will take the recommended value</source>
+        <translation>
+            <numerusform>%n setting you have not changed will take the recommended value</numerusform>
+            <numerusform>%n settings you have not changed will take the recommended value</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n setting(s) you have not changed will take the imported value</source>
+        <translation>
+            <numerusform>%n setting you have not changed will take the imported value</numerusform>
+            <numerusform>%n settings you have not changed will take the imported value</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>semantic_qt</name>
     <message numerus="yes">
         <source>%n item(s)</source>
@@ -32,6 +49,16 @@
         <translation>
             <numerusform>%n hotkey</numerusform>
             <numerusform>%n hotkeys</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>status_page</name>
+    <message numerus="yes">
+        <source>%n recommended setting(s) for {model}</source>
+        <translation>
+            <numerusform>%n recommended setting for {model}</numerusform>
+            <numerusform>%n recommended settings for {model}</numerusform>
         </translation>
     </message>
 </context>
