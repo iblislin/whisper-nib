@@ -20,6 +20,9 @@ starts the app again, which reports the outcome. The helper is PowerShell rather
 second copy of WhisperWriter.exe because msiexec replaces every file of the install dir,
 including a running WhisperWriter.exe and its _internal DLLs.
 
+A request the token is rejected on (401 or 403) is made once more without it, because the
+releases of a public repository need none (Updater._open, issue #39).
+
 The token never leaves this module except in the Authorization header of requests to
 api.github.com: it is not printed, not put into an exception message, and not sent on a
 redirect to another host (urllib would forward it -- measured 2026-12-03, a cross-host 302
@@ -68,6 +71,7 @@ APP_VARIANT = 'app'
 CHECK_INTERVAL_S = 24 * 3600
 FIRST_CHECK_DELAY_S = 15
 MAX_REDIRECTS = 5
+TOKEN_REJECTED = (401, 403) # an expired or revoked token; Updater._open retries without it
 CHUNK = 1 << 20
 # Downloaded MSI + what msiexec unpacks into the install dir + slack.
 DISK_SLACK = 256 * 1024 * 1024
@@ -83,6 +87,16 @@ class UpdateError(Exception):
 
 class Cancelled(UpdateError):
     pass
+
+
+class HttpStatusError(UpdateError):
+    """GitHub answered an HTTP error status. `code` is the status; `had_token` says whether the
+    request that got it carried the Authorization header (a redirect target's does not)."""
+
+    def __init__(self, message, code, had_token):
+        super().__init__(message)
+        self.code = code
+        self.had_token = had_token
 
 
 # --- versions and releases ------------------------------------------------------------------
@@ -278,8 +292,9 @@ def open_url(url, headers, opener=None, timeout=30):
                 headers = redirect_headers(url, new_url, headers)
                 url = new_url
                 continue
-            raise UpdateError(translate('updater', 'GitHub answered {reason}').format(
-                reason=_safe_reason(e))) from None
+            raise HttpStatusError(
+                translate('updater', 'GitHub answered {reason}').format(reason=_safe_reason(e)),
+                e.code, any(k.lower() == 'authorization' for k in headers)) from None
         except (urllib.error.URLError, OSError) as e:
             raise UpdateError(translate('updater', 'Cannot connect to GitHub ({reason})').format(
                 reason=_safe_reason(e))) from None
@@ -360,9 +375,26 @@ class Updater:
         return {'Authorization': f'Bearer {self._token}', 'Accept': accept,
                 'X-GitHub-Api-Version': API_VERSION, 'User-Agent': USER_AGENT}
 
+    def _open(self, url, accept, timeout=30):
+        """
+        open_url() with the token; when GitHub rejects the token itself (401 or 403 on a
+        request that carried it) the request is made once more WITHOUT the Authorization
+        header and that answer is used as if it were the first (issue #39: the token in a
+        build expires, and the releases of a public repository need none). One log line, never
+        the token. If the token-less request fails too, its error is the one raised.
+        """
+        headers = self._headers(accept)
+        try:
+            return open_url(url, headers, self.opener, timeout=timeout)
+        except HttpStatusError as e:
+            if e.code not in TOKEN_REJECTED or not e.had_token:
+                raise
+            self.log(f'updater: update token rejected ({e.code}); retrying without it')
+        anonymous = {k: v for k, v in headers.items() if k.lower() != 'authorization'}
+        return open_url(url, anonymous, self.opener, timeout=timeout)
+
     def _get_json(self, path):
-        with open_url(f'{self.api_base}{path}', self._headers('application/vnd.github+json'),
-                      self.opener) as r:
+        with self._open(f'{self.api_base}{path}', 'application/vnd.github+json') as r:
             return json.loads(r.read().decode('utf-8'))
 
     def list_releases(self):
@@ -397,8 +429,7 @@ class Updater:
     def open_asset(self, asset):
         """The open response of a release asset's bytes (redirects followed by hand, so the
         token never reaches the storage host). Callers use it as a context manager."""
-        return open_url(self._asset_url(asset), self._headers('application/octet-stream'),
-                        self.opener, timeout=60)
+        return self._open(self._asset_url(asset), 'application/octet-stream', timeout=60)
 
     def _open_asset(self, asset):
         return self.open_asset(asset)

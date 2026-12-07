@@ -488,6 +488,145 @@ class AgainstFakeGitHub(unittest.TestCase):
         self.assertNotIn(SENTINEL, text)
 
 
+class RejectingGitHub(FakeGitHub):
+    """
+    FakeGitHub whose API host answers `token_status` to a request that carries Authorization
+    and `anon_status` to one that does not (None: the normal route); the storage host never
+    looks at the header.
+    """
+
+    def __init__(self, token_status=None, anon_status=None, **kw):
+        super().__init__(**kw)
+        self.token_status = token_status
+        self.anon_status = anon_status
+
+    def route(self, h):
+        if h.server is self.api:
+            status = self.token_status if h.headers.get('Authorization') else self.anon_status
+            if status is not None:
+                h.send_response(status)
+                h.send_header('Content-Length', '0')
+                h.end_headers()
+                return
+        super().route(h)
+
+
+class TokenRejected(unittest.TestCase):
+    """Issue #39: a 401/403 on a request that carried the token is retried once without it."""
+
+    def start(self, **kw):
+        self.gh = RejectingGitHub(**kw)
+        self.addCleanup(self.gh.close)
+        self.logged = []
+        self.upd = updater.Updater(SENTINEL, '0.1.2', 'q8_0', log=self.logged.append,
+                                   api_base=self.gh.base)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def api_auths(self, prefix):
+        return [auth for host, path, auth in self.gh.seen
+                if path.startswith(prefix) and host.endswith(str(self.gh.api.server_address[1]))]
+
+    def fallback_lines(self):
+        return [m for m in self.logged if 'update token rejected' in m]
+
+    def test_200_is_not_retried(self):
+        self.start()
+        update, _ = self.upd.check()
+        self.assertEqual(update.version, '0.1.3')
+        self.assertEqual(self.api_auths('/repos/'), [f'Bearer {SENTINEL}'], 'one request, with the token')
+        self.assertEqual(self.fallback_lines(), [])
+
+    def test_401_then_200_uses_the_tokenless_answer(self):
+        self.start(token_status=401)
+        update, tags = self.upd.check()
+        self.assertEqual(update.version, '0.1.3')
+        self.assertEqual(tags, ['win-v0.1.3', 'win-v0.1.2'])
+        self.assertEqual(self.api_auths('/repos/'), [f'Bearer {SENTINEL}', None],
+                         'first with the token, then once without any Authorization header')
+        self.assertEqual(self.fallback_lines(), ['updater: update token rejected (401); retrying without it'])
+
+    def test_403_then_200(self):
+        self.start(token_status=403)
+        update, _ = self.upd.check()
+        self.assertEqual(update.version, '0.1.3')
+        self.assertEqual(self.api_auths('/repos/'), [f'Bearer {SENTINEL}', None])
+        self.assertEqual(self.fallback_lines(), ['updater: update token rejected (403); retrying without it'])
+
+    def test_401_then_404_is_the_existing_error(self):
+        self.start(token_status=401, anon_status=404)
+        with self.assertRaises(updater.UpdateError) as cm:
+            self.upd.check()
+        self.assertIn('404', str(cm.exception), 'the token-less answer is the error shown')
+        self.assertNotIn(SENTINEL, str(cm.exception))
+        self.assertEqual(len(self.api_auths('/repos/')), 2, 'retried once, not more')
+
+    def test_401_both_ways_is_the_existing_error(self):
+        self.start(token_status=401, anon_status=401)
+        with self.assertRaises(updater.UpdateError) as cm:
+            self.upd.check()
+        self.assertIn('401', str(cm.exception))
+        self.assertEqual(len(self.api_auths('/repos/')), 2)
+
+    def test_other_statuses_are_not_retried(self):
+        for status in (404, 500):
+            with self.subTest(status=status):
+                self.start(token_status=status)
+                with self.assertRaises(updater.UpdateError):
+                    self.upd.check()
+                self.assertEqual(self.api_auths('/repos/'), [f'Bearer {SENTINEL}'])
+                self.assertEqual(self.fallback_lines(), [])
+
+    def test_asset_download_retries_without_the_token_and_the_redirect_has_none(self):
+        self.start()
+        update, _ = self.upd.check()        # a normal check first, with the token
+        self.gh.token_status = 401          # the token expires before the download
+        self.gh.seen.clear()
+        del self.logged[:]
+        path = self.upd.download(update, os.path.join(self.tmp.name, 'updates'),
+                                 disk_usage=lambda _: SimpleNamespace(free=10 ** 12))
+        with open(path, 'rb') as f:
+            self.assertEqual(f.read(), self.gh.msi)
+        # SHA256SUMS.txt and the MSI each: 401 with the token, then the token-less 302 -> blob
+        self.assertEqual(self.api_auths('/repos/'), [f'Bearer {SENTINEL}', None] * 2)
+        blob = [auth for _, p, auth in self.gh.seen if p.startswith('/blob/')]
+        self.assertEqual(blob, [None, None], 'the redirect target never sees a token')
+        self.assertEqual(len(self.fallback_lines()), 2)
+
+    def test_a_rejection_on_the_redirect_target_is_not_a_token_fallback(self):
+        """The storage host never gets the token, so its 403 says nothing about the token."""
+        self.start()
+        update, _ = self.upd.check()
+        self.gh.seen.clear()
+        del self.logged[:]
+        orig = self.gh.route
+
+        def route(h):
+            if h.path.startswith('/blob/'):
+                h.send_response(403)
+                h.send_header('Content-Length', '0')
+                h.end_headers()
+                return
+            orig(h)
+        self.gh.route = route
+        with self.assertRaises(updater.UpdateError):
+            self.upd.open_asset(update.msi)
+        self.assertEqual(self.fallback_lines(), [])
+        self.assertEqual(len([1 for _, p, _ in self.gh.seen if p.startswith('/blob/')]), 1)
+
+    def test_the_log_never_holds_the_token(self):
+        for status in (401, 403):
+            self.start(token_status=status)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                upd = updater.Updater(SENTINEL, '0.1.2', 'q8_0', api_base=self.gh.base)  # log=print
+                upd.check()
+            text = out.getvalue()
+            self.assertIn('update token rejected', text, 'control: the fallback line was captured')
+            self.assertNotIn(SENTINEL, text)
+            self.assertNotIn(SENTINEL, '\n'.join(self.logged))
+
+
 # --- availability, build facts ---------------------------------------------------------------
 
 class Availability(unittest.TestCase):
