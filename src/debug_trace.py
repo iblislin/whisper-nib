@@ -503,22 +503,29 @@ class StallDetector:
 
     def start(self):
         from PySide6.QtCore import QTimer, Qt
+        self.open_log(time.perf_counter(), time.time())   # start() runs on the GUI thread
+        self._timer = QTimer()
+        self._timer.setTimerType(Qt.PreciseTimer)
+        self._timer.setInterval(self.heartbeat_ms)
+        self._timer.timeout.connect(self._beat)
+        self._stopping.clear()
+        self._watchdog = threading.Thread(target=self._watch, name=WATCHDOG_THREAD, daemon=True)
+        self._watchdog.start()
+        self._timer.start()
+
+    def open_log(self, now, wall):
+        """Open the stall log and take the calling thread as the GUI thread, its first beat at
+        `now` (perf_counter) / `wall` (time.time). `start` calls it; the tests call it, then
+        `_beat` and `check` with times of their own, to drive the detector without a timer
+        or a watchdog thread."""
         os.makedirs(os.path.dirname(self.path) or '.', exist_ok=True)
         self._file = open(self.path, 'a', encoding='utf-8', buffering=1)
         self._write(f'stall detector started: heartbeat {self.heartbeat_ms} ms, gaps over '
                     f'{self.gap_ms} ms recorded, stacks dumped after {self.threshold_s * 1000:.0f} ms '
                     f'(pid {os.getpid()})')
-        self._timer = QTimer()
-        self._timer.setTimerType(Qt.PreciseTimer)
-        self._timer.setInterval(self.heartbeat_ms)
-        self._timer.timeout.connect(self._beat)
-        self._gui_ident = threading.get_ident()          # start() runs on the GUI thread
-        self._last = time.perf_counter()
-        self._last_wall = time.time()
-        self._stopping.clear()
-        self._watchdog = threading.Thread(target=self._watch, name=WATCHDOG_THREAD, daemon=True)
-        self._watchdog.start()
-        self._timer.start()
+        self._gui_ident = threading.get_ident()
+        self._last = now
+        self._last_wall = wall
 
     def _write(self, message):
         self._write_text(f'{format_stamp()} {message}\n')
@@ -530,11 +537,12 @@ class StallDetector:
             self._file.write(text)
             self._file.flush()
 
-    def _beat(self):
-        now = time.perf_counter()
+    def _beat(self, now=None, wall=None):
+        """One heartbeat on the GUI thread; the timer passes no times, so the clocks are read."""
+        now = time.perf_counter() if now is None else now
         gap = (now - self._last) * 1000.0
         self._last = now
-        self._last_wall = time.time()
+        self._last_wall = time.time() if wall is None else wall
         self.beats += 1
         if gap > self.gap_ms:
             started = self._last_wall - gap / 1000.0
@@ -549,13 +557,20 @@ class StallDetector:
             if self._stopping.wait(self.poll_s):
                 return
             woke = time.perf_counter()
-            late_ms = max(0.0, (woke - asked - self.poll_s) * 1000.0)
-            # read the heartbeat once: the GUI thread may beat in between
-            beats, last, last_wall = self.beats, self._last, self._last_wall
-            blocked = woke - last
-            if blocked > self.threshold_s and self._dumped_beat != beats:
-                self._dumped_beat = beats
-                self._dump(last_wall, blocked * 1000.0, late_ms)
+            self.check(woke, max(0.0, (woke - asked - self.poll_s) * 1000.0))
+
+    def check(self, now, late_ms):
+        """One watchdog step at `now` (perf_counter), having woken `late_ms` late: dump the
+        stacks if the last beat is older than the threshold and this stall was not dumped
+        yet. True when it dumped."""
+        # read the heartbeat once: the GUI thread may beat in between
+        beats, last, last_wall = self.beats, self._last, self._last_wall
+        blocked = now - last
+        if blocked > self.threshold_s and self._dumped_beat != beats:
+            self._dumped_beat = beats
+            self._dump(last_wall, blocked * 1000.0, late_ms)
+            return True
+        return False
 
     def _dump(self, started_wall, blocked_ms, late_ms):
         """Write every thread's stack. Everything is read while this thread holds the GIL
