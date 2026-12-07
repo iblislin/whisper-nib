@@ -97,6 +97,9 @@ class _TextLabel(QLabel):
     def __init__(self, text, box):
         super().__init__(text)
         self._box = box
+        # the text holds values from an imported file or a model's recommendations: never
+        # rich text, or a value such as <a href=...> could dress up the consent dialog
+        self.setTextFormat(Qt.PlainText)
         self.setWordWrap(True)
 
     def mousePressEvent(self, event):
@@ -132,6 +135,7 @@ class ReviewDialog(Modal):
             model=subject, file=subject)
         super().__init__(title, '', parent)
         self.setObjectName('review_dialog')
+        self.header.setTextFormat(Qt.PlainText)     # a file name or a model id
         self.kind = kind
         self.rows = list(rows)
         base = max(1, self.fontInfo().pixelSize())

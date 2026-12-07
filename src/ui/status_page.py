@@ -275,6 +275,7 @@ class StatusPage(QWidget):
         # #13: the model in use recommends settings the user has not reviewed yet
         self.review_message = Message(None, '', variant='info')
         self.review_message.setObjectName('status_model_review')
+        self.review_message.content.setTextFormat(Qt.PlainText)    # a model id from a file name
         self.review_button = QPushButton(tr(MODEL_REVIEW_OPEN))
         self.review_button.setObjectName('status_model_review_button')
         theme.mark(self.review_button, PRIMARY_VARIANT)

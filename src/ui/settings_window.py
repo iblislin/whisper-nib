@@ -20,6 +20,7 @@ tests/rewrite_specs/test_settings_window_spec.py. The module-level names `set_ke
 tests' seam and are looked up at call time, so they stay patchable.
 """
 import copy
+import html
 import os
 import sys
 
@@ -405,6 +406,7 @@ class Setting:
         self.scope_label = QLabel()
         self.scope_label.setObjectName(f'{self.prefix}_scope_label')
         self.scope_label.setProperty(ROLE, 'field-hint')
+        self.scope_label.setTextFormat(Qt.PlainText)     # a model id, a profile name
         self.scope_label.setWordWrap(True)
         layout.addWidget(self.scope_label)
         self.field.add_line(line)
@@ -1231,7 +1233,8 @@ class SettingsWindow(Window):
             config_transfer.export_to(ConfigManager._require(), path)
         except OSError as e:
             Modal.message(self, translate('settings_window', EXPORT_TITLE),
-                          translate('settings_window', EXPORT_FAILED).format(reason=e))
+                          translate('settings_window', EXPORT_FAILED).format(
+                              reason=html.escape(str(e))))
 
     def import_settings(self, path=None):
         """Pick a file, review its differences (ui.review_dialog), apply the ticked ones."""
@@ -1253,7 +1256,8 @@ class SettingsWindow(Window):
         try:
             prepared = config_transfer.read_import(path)
         except config_transfer.ImportError_ as e:
-            Modal.message(self, title, translate('settings_window', IMPORT_FAILED).format(reason=e))
+            Modal.message(self, title, translate('settings_window', IMPORT_FAILED).format(
+                reason=html.escape(str(e))))     # the reason may quote the file
             return
         rows = config_transfer.import_review_rows(manager, prepared)
         if not rows:

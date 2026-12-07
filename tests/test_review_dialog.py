@@ -146,6 +146,37 @@ class TheDialog(unittest.TestCase):
                                                   ['a', 'b']), 'a、b')
 
 
+class NoRichText(unittest.TestCase):
+    """An imported or recommended value is shown as text, never rendered: a value holding
+    markup must not be able to dress up the consent dialog (a link, an image, bold)."""
+
+    MARKUP = '<b>x</b><a href="http://e">y</a>'
+
+    def test_every_text_built_from_a_value_is_plain(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QLabel
+        rows = [Row(PROMPT, None, 'mine', self.MARKUP, expanded=False, checked=True),
+                Row(('misc', 'save_recordings'), 20, 30, 99, expanded=True, checked=True),
+                Row(PROMPT, None, self.MARKUP, self.MARKUP, expanded=True, checked=True,
+                    model=self.MARKUP)]
+        d = ReviewDialog(rows, IMPORT, self.MARKUP + '.yaml')
+        self.addCleanup(d.deleteLater)
+        d.toggle_items()
+        shown = [label for label in d.findChildren(QLabel) if self.MARKUP in label.text()]
+        self.assertGreaterEqual(len(shown), 4, 'control: the markup reached some labels')
+        for label in shown:
+            self.assertEqual(label.textFormat(), Qt.PlainText, label.text())
+        self.assertIn(self.MARKUP, d.item_texts[id(rows[0])])
+
+    def test_the_status_notice_is_plain(self):
+        from PySide6.QtCore import Qt
+        page = StatusPage()
+        self.addCleanup(page.deleteLater)
+        page.set_model_review(self.MARKUP, 1)
+        self.assertIn(self.MARKUP, page.review_message.text())
+        self.assertEqual(page.review_message.content.textFormat(), Qt.PlainText)
+
+
 class TheStatusNotice(unittest.TestCase):
     def setUp(self):
         self.page = StatusPage()
