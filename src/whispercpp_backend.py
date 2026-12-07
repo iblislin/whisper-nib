@@ -380,7 +380,7 @@ def parse_options(model_options):
                               '(path to the whisper-server executable).')
     if not model_path:
         raise WhisperCppError('model_options.whispercpp.model_path is not set '
-                              '(path to a ggml model such as ggml-breeze-turbo-r32-q8_0.bin).')
+                              '(path to a ggml model such as ggml-whisper-turbo-zhtw-r3.2-q8_0.bin).')
 
     threads = section.get('threads')
     threads = 4 if threads is None else threads

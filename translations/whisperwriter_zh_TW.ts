@@ -556,8 +556,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>模型路徑</translation>
     </message>
     <message>
-        <source>The ggml model file whisper-server loads (such as ggml-breeze-turbo-r32-q8_0.bin).</source>
-        <translation>whisper-server 載入的 ggml 模型檔（例如 ggml-breeze-turbo-r32-q8_0.bin）。</translation>
+        <source>The ggml model file whisper-server loads (such as ggml-whisper-turbo-zhtw-r3.2-q8_0.bin).</source>
+        <translation>whisper-server 載入的 ggml 模型檔（例如 ggml-whisper-turbo-zhtw-r3.2-q8_0.bin）。</translation>
     </message>
 </context>
 <context>

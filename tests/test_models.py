@@ -33,8 +33,12 @@ import models  # noqa: E402
 import updater  # noqa: E402
 
 SENTINEL = 'github_pat_SENTINEL_0123456789abcdef'
-Q8 = 'ggml-breeze-turbo-r32-q8_0.bin'
-F16 = 'ggml-breeze-turbo-r32-f16.bin'
+Q8 = 'ggml-whisper-turbo-zhtw-r3.2-q8_0.bin'
+F16 = 'ggml-whisper-turbo-zhtw-r3.2-f16.bin'
+# #42: the names the same model had up to 0.2.0 (release models-r32), recognised for ever
+OLD_Q8 = 'ggml-breeze-turbo-r32-q8_0.bin'
+OLD_F16 = 'ggml-breeze-turbo-r32-f16.bin'
+OLD_BUNDLED = 'ggml-breeze-turbo-r32.bin'
 
 
 def touch(path, data=b'm', mtime=None):
@@ -70,7 +74,9 @@ class SharedConstant(unittest.TestCase):
     """The models release name and asset list: one constant, shared by CI and the app."""
 
     def test_the_release_and_the_asset_list(self):
-        self.assertEqual(models.MODELS_TAG, 'models-r32')
+        self.assertEqual(models.MODELS_TAG, 'models-whisper-turbo-zhtw-r3.2')
+        self.assertEqual(models.BUNDLED_FILE, 'ggml-whisper-turbo-zhtw.bin')
+        self.assertEqual(models.BUNDLED_RELATIVE, 'models/ggml-whisper-turbo-zhtw.bin')
         self.assertEqual([a.key for a in models.MODEL_ASSETS], ['q8_0', 'f16'])
         self.assertEqual([a.file for a in models.MODEL_ASSETS], [Q8, F16])
         self.assertEqual([a.key for a in models.MODEL_ASSETS if a.recommended], ['q8_0'])
@@ -388,6 +394,17 @@ class Download(unittest.TestCase):
         self.assertTrue(seen_part and all(files == [Q8 + '.part'] for files in seen_part),
                         'while it downloads the bytes sit in a temp file, not under the model name')
         self.assertEqual(progress[-1], (len(self.gh.model), len(self.gh.model)))
+
+    def test_an_old_name_asset_downloads_verified_under_the_new_name(self):
+        # #42: a release listing the model under its old name (the legacy release models-r32)
+        self.gh.release['assets'][0]['name'] = OLD_Q8
+        self.gh.release['assets'][1]['name'] = OLD_F16
+        self.gh.sums = self.gh.sums.replace(Q8.encode(), OLD_Q8.encode()).replace(
+            F16.encode(), OLD_F16.encode())
+        self.gh.release['assets'][3]['size'] = len(self.gh.sums)
+        final = self.run_download()
+        self.assertEqual(final, os.path.join(self.lay.dir, Q8))
+        self.assertEqual(self.models_dir_files(), [Q8])
 
     def test_the_download_is_what_the_resolution_then_picks(self):
         final = self.run_download()
@@ -741,6 +758,173 @@ class VerifyingLocalFiles(unittest.TestCase):
                 return io.BytesIO(sums)
         listing = models.Listing([self.remote], {'name': 'SHA256SUMS.txt'})
         self.assertEqual(models.fetch_expected(Client(), listing), {Q8: 'a' * 64, F16: 'b' * 64})
+
+
+class LegacyNames(unittest.TestCase):
+    """#42: the model was breeze-turbo r3.2 up to 0.2.0. Its old file names, the old default
+    config value and the old release are recognised for ever; a new install only shows the new
+    names (docs/model-rename-design.md, the test plan)."""
+
+    def setUp(self):
+        self.lay = Layout(self)
+        self.q8 = models.RemoteModel(models.MODEL_ASSETS[0], {'name': Q8}, 5)
+        self.f16 = models.RemoteModel(models.MODEL_ASSETS[1], {'name': F16}, 5)
+        self.old_bundled = os.path.join(self.lay.install, 'models', OLD_BUNDLED)
+
+    def candidates(self, remote):
+        return models.local_candidates(remote, self.lay.environ, True, self.lay.executable)
+
+    def check(self, remote, expected):
+        return models.check_local(remote, expected, models.DigestCache(), environ=self.lay.environ,
+                                  frozen=True, executable=self.lay.executable)
+
+    # -- the constants: new names for new installs, the old ones only in LEGACY_* ----------------
+
+    def test_the_legacy_constants_are_the_names_0_2_0_carries(self):
+        self.assertEqual(models.LEGACY_MODELS_TAG, 'models-r32')
+        self.assertEqual(models.LEGACY_FILES, {'q8_0': (OLD_Q8,), 'f16': (OLD_F16,)})
+        self.assertEqual(models.LEGACY_BUNDLED_FILES, (OLD_BUNDLED,))
+        self.assertEqual(models.LEGACY_BUNDLED_RELATIVES, ('models/' + OLD_BUNDLED,))
+        self.assertEqual(models.asset_names(models.MODEL_ASSETS[0]), (Q8, OLD_Q8))
+        self.assertEqual(models.asset_names(models.MODEL_ASSETS[1]), (F16, OLD_F16))
+
+    def test_what_a_new_install_sees_carries_only_the_new_name(self):
+        shown = [models.MODELS_TAG, models.BUNDLED_FILE, models.BUNDLED_RELATIVE] + [
+            a.file for a in models.MODEL_ASSETS]
+        self.assertEqual(sum('whisper-turbo-zhtw' in s for s in shown), 5)     # positive: N = all
+        self.assertFalse([s for s in shown if 'breeze' in s])
+        self.assertNotEqual(models.MODELS_TAG, models.LEGACY_MODELS_TAG)
+
+    # -- resolution: an old-name file loads, an old default config is "not set" -----------------
+
+    def test_an_old_name_file_in_the_models_dir_is_the_model_in_use(self):
+        old = touch(os.path.join(self.lay.dir, OLD_Q8))
+        choice = self.lay.resolve()
+        self.assertEqual((choice.path, choice.source), (old, 'models_dir'))
+
+    def test_the_old_default_config_value_is_not_a_configured_path(self):
+        # 0.2.0's first run wrote model_path: models/ggml-breeze-turbo-r32.bin; it stays in the
+        # user's config (no upgrade step) and must not pin the choice
+        old_default = models.LEGACY_BUNDLED_RELATIVES[0]
+        downloaded = touch(os.path.join(self.lay.dir, OLD_Q8))
+        self.assertEqual(self.lay.resolve(old_default).path, downloaded)
+        touch(self.old_bundled)                              # an rc.5 install dir holds that file
+        self.assertEqual(self.lay.resolve(old_default).path, downloaded)
+        self.assertEqual(self.lay.resolve(self.old_bundled).path, downloaded)
+        os.remove(downloaded)
+        self.assertEqual(self.lay.resolve(old_default).source, 'bundled')
+
+    def test_an_absolute_path_to_an_old_name_file_is_a_configured_path(self):
+        mine = touch(os.path.join(self.lay.root, 'elsewhere', OLD_Q8))
+        touch(os.path.join(self.lay.dir, Q8))
+        choice = self.lay.resolve(mine)
+        self.assertEqual((choice.path, choice.source), (mine, 'configured'))
+
+    def test_an_rc5_install_dir_with_the_old_bundled_name_is_the_bundled_model(self):
+        touch(self.old_bundled)
+        touch(os.path.join(self.lay.install, 'models', 'variant.txt'), b'q8_0\n')
+        self.assertEqual(models.bundled_model_path(True, self.lay.executable), self.old_bundled)
+        choice = self.lay.resolve()
+        self.assertEqual((choice.path, choice.source), (self.old_bundled, 'bundled'))
+        self.assertEqual(self.candidates(self.q8), [self.old_bundled])
+        self.assertEqual(self.candidates(self.f16), [])
+
+    def test_without_any_bundled_file_the_bundled_path_is_the_new_name(self):
+        self.assertEqual(models.bundled_model_path(True, self.lay.executable), self.lay.bundled)
+        self.assertEqual(models.bundled_model_paths(True, self.lay.executable),
+                         [self.lay.bundled, self.old_bundled])
+
+    # -- the download window: already there, verified, never downloaded again --------------------
+
+    def test_an_old_name_file_is_installed_and_a_candidate(self):
+        listing = models.list_models(Listing().full())
+        self.assertEqual([models.is_installed(m, self.lay.environ) for m in listing.models],
+                         [False, False])
+        old = touch(os.path.join(self.lay.dir, OLD_Q8))
+        self.assertEqual([models.is_installed(m, self.lay.environ) for m in listing.models],
+                         [True, False])
+        self.assertEqual(self.candidates(self.q8), [old])
+        self.assertEqual(self.candidates(self.f16), [])
+
+    def test_an_old_name_file_verifies_against_the_new_sums(self):
+        good = hashlib.sha256(b'model').hexdigest()
+        old = touch(os.path.join(self.lay.dir, OLD_Q8), b'model')
+        self.assertEqual(self.check(self.q8, {Q8: good}), models.LocalCheck('verified', old))
+        self.assertEqual(self.check(self.q8, {Q8: '0' * 64}).state, 'mismatch')
+
+    def test_the_old_release_sums_verify_too(self):
+        # a SHA256SUMS.txt listing only the old names (the legacy release) still verifies
+        good = hashlib.sha256(b'model').hexdigest()
+        new = touch(os.path.join(self.lay.dir, Q8), b'model')
+        self.assertEqual(self.check(self.q8, {OLD_Q8: good}), models.LocalCheck('verified', new))
+
+    def test_both_names_present_load_the_newest_and_list_each_model_once(self):
+        old = touch(os.path.join(self.lay.dir, OLD_Q8), b'model', mtime=1_000_000)
+        new = touch(os.path.join(self.lay.dir, Q8), b'model', mtime=2_000_000)
+        self.assertEqual(self.lay.resolve().path, new)
+        touch(old, b'model', mtime=3_000_000)
+        self.assertEqual(self.lay.resolve().path, old)
+        self.assertEqual(self.candidates(self.q8), [new, old])
+        listing = models.list_models(Listing().full())
+        self.assertEqual([m.file for m in listing.models], [Q8, F16])
+        good = hashlib.sha256(b'model').hexdigest()
+        self.assertEqual(self.check(self.q8, {Q8: good}), models.LocalCheck('verified', new))
+
+    # -- the old release is still understood ------------------------------------------------------
+
+    def legacy_release(self):
+        """The release models-r32 as GitHub lists it (2026-12-07)."""
+        return {'tag_name': models.LEGACY_MODELS_TAG, 'assets': [
+            {'id': 1, 'name': OLD_F16, 'size': 1624555275, 'state': 'uploaded'},
+            {'id': 2, 'name': OLD_Q8, 'size': 874188075, 'state': 'uploaded'},
+            {'id': 3, 'name': models.VAD_FILE, 'size': 885098, 'state': 'uploaded'},
+            {'id': 4, 'name': 'SHA256SUMS.txt', 'size': 282, 'state': 'uploaded'}]}
+
+    def test_the_old_release_lists_both_models_under_their_new_names(self):
+        listing = models.list_models(self.legacy_release())
+        self.assertEqual([m.key for m in listing.models], ['q8_0', 'f16'])
+        self.assertEqual([m.file for m in listing.models], [Q8, F16])          # saved as
+        self.assertEqual([m.asset['name'] for m in listing.models], [OLD_Q8, OLD_F16])  # fetched as
+        self.assertEqual([m.size for m in listing.models], [874188075, 1624555275])
+
+    def test_a_release_with_both_names_offers_the_new_asset(self):
+        rel = self.legacy_release()
+        rel['assets'].append({'id': 5, 'name': Q8, 'size': 874188075, 'state': 'uploaded'})
+        q8 = models.list_models(rel).models[0]
+        self.assertEqual(q8.asset['name'], Q8)
+
+    # -- the copy before the app-only MSI ---------------------------------------------------------
+
+    def preserve(self):
+        return models.preserve_bundled_model(
+            models.BUNDLED_RELATIVE, environ=self.lay.environ, frozen=True,
+            executable=self.lay.executable, disk_usage=plenty, log=lambda m: None)
+
+    def test_an_rc5_old_name_bundled_model_is_copied_under_the_new_name(self):
+        touch(self.old_bundled, b'bundled')
+        touch(os.path.join(self.lay.install, 'models', 'variant.txt'), b'q8_0\n')
+        copied = self.preserve()
+        self.assertEqual(copied, os.path.join(self.lay.dir, Q8))
+        self.assertEqual(sorted(os.listdir(self.lay.dir)), [Q8])
+
+    def test_a_same_size_old_name_copy_is_kept_and_not_copied_again(self):
+        # The models folder outranks the bundled file, so resolve_model never reports 'bundled'
+        # while a model sits there; the rule "a same-size copy under ANY name counts" is checked
+        # by pinning the choice to the bundled model (the guard against a second 0.8 GB copy).
+        from unittest import mock
+        touch(self.lay.bundled, b'bundled')
+        touch(os.path.join(self.lay.install, 'models', 'variant.txt'), b'q8_0\n')
+        old = touch(os.path.join(self.lay.dir, OLD_Q8), b'bundled')
+        with mock.patch.object(models, 'resolve_model',
+                               return_value=models.ModelChoice(self.lay.bundled, 'bundled')):
+            kept = self.preserve()
+        self.assertEqual(kept, old)
+        self.assertEqual(sorted(os.listdir(self.lay.dir)), [OLD_Q8], 'no second 0.8 GB copy')
+        touch(old, b'other size')                    # a different file under the old name
+        with mock.patch.object(models, 'resolve_model',
+                               return_value=models.ModelChoice(self.lay.bundled, 'bundled')):
+            copied = self.preserve()
+        self.assertEqual(copied, os.path.join(self.lay.dir, Q8))
 
 
 if __name__ == '__main__':

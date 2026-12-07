@@ -57,6 +57,15 @@ class Versions(unittest.TestCase):
         for tag in ('models-r32', 'v0.1.3', 'win-v0.1', 'win-v0.1.3-rc1', 'win-v0.1.3 ', None, ''):
             self.assertIsNone(updater.tag_version(tag), tag)
 
+    def test_the_models_release_tags_are_never_an_app_release(self):
+        # #42: the new models release must be skipped by every updater, on both channels; the
+        # regex is the one 0.2.0 ships, so this is also what installed 0.2.0 does
+        import models
+        for tag in (models.MODELS_TAG, models.LEGACY_MODELS_TAG, 'models-whisper-turbo-zhtw-r3.2'):
+            for channel in ('stable', 'beta'):
+                with self.subTest(tag=tag, channel=channel):
+                    self.assertIsNone(updater.tag_version(tag, channel))
+
     def test_asset_name_is_what_the_workflow_uploads(self):
         with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
             workflow = f.read()
