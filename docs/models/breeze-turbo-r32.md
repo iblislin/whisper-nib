@@ -45,11 +45,16 @@ voice activity detection），不屬於本文件，授權見文末。
 出處：`docs/PLAN-breeze-turbo-pilot.md` 的「Round 3.1」「Round 3.2」兩節，以及 `tools/gpu-train/pipeline_r4.sh`
 （第 10–16 行寫明 round 4 等於 round 3.2 原樣、再加上維護者自己的錄音；不加時就是 round 3.2 的設定）。
 
+r3.2 實際使用的三支腳本都在 `tools/gpu-train/`：`build_train_mix_r31.py`（組訓練資料；round 3.2 沿用 round 3.1
+的版本、未改）、`train_lora_r32.py`（LoRA 訓練）、`merge_and_convert.sh`（合併權重並轉成 CT2）。
+這三支是從遠端 GPU 機器原樣收回，只加授權檔頭、並把機器型號改成中性寫法。`build_train_mix_r31.py` 還會匯入
+`clean_labels.py` 與 `label_norm_r31.py`、`train_lora_r32.py` 還會用到 `deadline_util.py`，這三個輔助模組不在本 repo 裡。
+
 - **方法**：LoRA，rank 32、alpha 64、dropout 0.05（`tools/gpu-train/pipeline_r4.sh` 第 364 行），每一輪都從
   `openai/whisper-large-v3-turbo` 重新開始訓練（PLAN「Round 3.1」：「fresh from `openai/whisper-large-v3-turbo`」），
   不是接續前一輪的權重；2 張 GPU 的 DDP，1,793 步（`profiles/breeze-turbo-r3.yaml` 檔頭、`pipeline_r4.sh` 第 11 行）。
 - **合併與轉換**：訓練完把 LoRA 合併進基底模型（`pipeline_r4.sh` 第 401–418 行的 `merge_and_convert.sh`），
-  再用 whisper.cpp v1.9.6 轉成 ggml（release `models-r32` 的說明）。轉換所用的確切指令不在本 repo 裡，未能確認。
+  再用 whisper.cpp v1.9.6 轉成 ggml（release `models-r32` 的說明）。轉成 ggml 所用的確切指令不在本 repo 裡，未能確認；CT2 的轉換在 `tools/gpu-train/merge_and_convert.sh`。
 - **r3.1 起的標籤修正**：標籤明確帶 `<|zh|><|transcribe|>` 前綴；約 50 % 的樣本用含時間戳記的標籤；
   標點正規化（不留連續標點、`！` 改成 `。`）並在訓練前檢查；約 30 % 的樣本把 2–3 段合成語音接成一段多句的樣本。
 - **r3.2 再加上的**：約 50 % 的樣本在 decoder 輸入放一段不計 loss 的 `<|startofprev|>` 提示詞：一半是技術詞彙
