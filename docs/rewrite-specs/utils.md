@@ -385,6 +385,21 @@ current-version file with no profile prints nothing.
 - **Profile overlays** are upgraded too (§10.3) but never produce pending questions.
 - Everything the existing tests pin (listed in §15) is not repeated in the spec tests.
 
+### 13.1 The per-model layer (0.2.1 #13, schema version 5)
+
+Added after the rewrite; pinned by `tests/test_model_overrides.py`, designed in
+`docs/model-settings-design.md` §6. The file's top-level `model_overrides` and `model_reviews` are
+taken out of the parsed dict before the merge (like `schema_version`, they are never settings).
+An override key that is not a `ui(model_scoped=True)` setting, or a value its setting refuses, is
+dropped with a printed note; an id from before #42 is merged into its current name. After the
+merge the global value of every model-scoped setting is remembered; after the profile the model id
+is derived from the overlaid configuration (`model_ids.model_id`) and every model-scoped setting the
+profile did not set takes the model's override (variant, then family) or the global value. A
+`set_config_values` batch writes a CHANGED model-scoped value to the layer that provides it (an
+unchanged one is skipped, so applying a whole form after a model switch copies nothing), then
+re-resolves if the model changed. `save_config` writes the global values in place, the overrides
+under `model_overrides`, the non-empty reviews under `model_reviews`.
+
 ## 14. `console_print(message)`
 
 A class method. If there is an instance and `config['misc']['print_to_terminal']` is truthy,
