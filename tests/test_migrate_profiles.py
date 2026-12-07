@@ -108,5 +108,49 @@ class Migration(unittest.TestCase):
         self.assertEqual(open(os.path.join(self.profiles, 'breeze.yaml'), 'rb').read(), profile)
 
 
+class Writing(Migration):
+    """--write keeps a backup of every file it replaces, and never skips one because an
+    older backup exists (review finding 7)."""
+
+    def write(self):
+        import contextlib
+        import io
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = migrate_profiles.main(['--config', self.config, '--profiles', self.profiles,
+                                          '--write'])
+        self.assertEqual(code, 0, out.getvalue())
+
+    def backups(self, path):
+        folder, name = os.path.split(path)
+        return sorted(n for n in os.listdir(folder)
+                      if n.startswith(name + '.before-profile-migration') and n.endswith('.bak'))
+
+    def test_the_config_and_every_rewritten_profile_are_backed_up(self):
+        original = open(self.config, 'rb').read()
+        profile = os.path.join(self.profiles, 'breeze.yaml')
+        before = open(profile, 'rb').read()
+        self.write()
+        self.assertEqual(len(self.backups(self.config)), 1)
+        self.assertEqual(open(os.path.join(self.tmp, self.backups(self.config)[0]), 'rb').read(),
+                         original)
+        self.assertEqual(len(self.backups(profile)), 1)
+        self.assertEqual(open(os.path.join(self.profiles, self.backups(profile)[0]), 'rb').read(),
+                         before)
+        # a profile with nothing to move is not rewritten, so not backed up
+        self.assertEqual(self.backups(os.path.join(self.profiles, 'breeze-turbo.yaml')), [])
+
+    def test_an_existing_backup_is_kept_and_a_new_one_is_written(self):
+        old = self.config + '.before-profile-migration.bak'
+        with open(old, 'w', encoding='utf-8') as f:
+            f.write('an older backup\n')
+        original = open(self.config, 'rb').read()
+        self.write()
+        self.assertEqual(open(old, encoding='utf-8').read(), 'an older backup\n')
+        found = self.backups(self.config)
+        self.assertEqual(len(found), 2)
+        newer = [n for n in found if os.path.join(self.tmp, n) != old]
+        self.assertEqual(open(os.path.join(self.tmp, newer[0]), 'rb').read(), original)
+
+
 if __name__ == '__main__':
     unittest.main()

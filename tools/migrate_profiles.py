@@ -15,6 +15,9 @@ it the tool prints what it would do and the comparison, and changes nothing.
     tools/migrate_profiles.py --config src/config.yaml --profiles profiles           # dry run
     tools/migrate_profiles.py --config src/config.yaml --profiles profiles --write
 
+--write first copies every file it replaces to <file>.before-profile-migration.bak (a new,
+timestamped name when that exists already: a backup is never replaced).
+
 A profile that is a symlink (profiles/breeze-turbo-r32.yaml -> whisper-turbo-zhtw-r3.2.yaml, #42)
 is compared like the others but written once, through its target. Comments of a rewritten
 profile above its first key are kept; the configuration file is rewritten by the program's own
@@ -209,17 +212,45 @@ def main(argv=None):
             print('\nDry run: nothing written (pass --write).')
             return 0
         import shutil
-        backup = args.config + '.before-profile-migration.bak'
-        if not os.path.exists(backup):
-            shutil.copy2(args.config, backup)
+        backups = [backup_of(args.config)]
         shutil.copyfile(out_config, args.config)
-        for name in os.listdir(out_profiles):
+        for name in sorted(os.listdir(out_profiles)):
             source = os.path.join(out_profiles, name)
-            if os.path.islink(source):
-                continue
-            shutil.copyfile(source, os.path.join(args.profiles, name))
-        print(f'\nWritten: {args.config} (backup {backup}) and {args.profiles}/')
+            target = os.path.join(args.profiles, name)
+            if os.path.islink(source) or _same_bytes(source, target):
+                continue        # a symlink, or a profile with nothing to move: not rewritten
+            backups.append(backup_of(target))
+            shutil.copyfile(source, target)
+        print(f'\nWritten: {args.config} and {args.profiles}/; backups: ' + ', '.join(backups))
     return 0
+
+
+BACKUP_SUFFIX = '.before-profile-migration'
+
+
+def backup_of(path):
+    """Copy `path` to <path>.before-profile-migration.bak, or, when that exists already (an
+    earlier run), to a new name with the time in it; an existing backup is never replaced."""
+    import datetime
+    import shutil
+    backup = path + BACKUP_SUFFIX + '.bak'
+    if os.path.exists(backup):
+        stamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
+        backup = f'{path}{BACKUP_SUFFIX}-{stamp}.bak'
+        count = 1
+        while os.path.exists(backup):
+            count += 1
+            backup = f'{path}{BACKUP_SUFFIX}-{stamp}-{count}.bak'
+    shutil.copy2(path, backup)
+    return backup
+
+
+def _same_bytes(a, b):
+    try:
+        with open(a, 'rb') as one, open(b, 'rb') as two:
+            return one.read() == two.read()
+    except OSError:
+        return False
 
 
 if __name__ == '__main__':
