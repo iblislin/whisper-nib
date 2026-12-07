@@ -11,7 +11,10 @@ Subcommands:
                                      (every version below 0.2.1 does; see F16_UNTIL)
     fetch-models                     download a full MSI's model (q8_0, or --variant f16), the VAD
                                      and the checksums from the models release (src/models.py
-                                     names them), verified
+                                     names them), verified, and the same bytes as the legacy
+                                     release (#42)
+    check-legacy-models              read-only: the legacy models release 0.2.0 reads (models-r32)
+                                     still has its files, sizes and checksums (#42)
     stage                            assemble app + whisper.cpp (+ the variant's model) into one
                                      folder; --variant app is the app-only package (no ggml model)
     smoke-server                     bundled whisper-server.exe on the CPU answers jfk.wav
@@ -25,7 +28,11 @@ Subcommands:
                                      and --keeps-model: still there after the app-only MSI
     no-model-test                    the installed app-only app with no model: the no-model selftest
     models-dir-test                  the installed app finds and uses a model in a models folder
+    install-test --fresh             ... and the models folder holds no legacy model name (#42)
+    legacy-upgrade-test              the win-v0.2.0 full MSI, then this build's app-only and full
+                                     MSIs over it: the old-name model is kept and used (#42)
     model-file --variant V           print the file name a full MSI's model gets in the models folder
+    model-file --staged              print the name the staged package keeps its model under
     uninstall-test                   remove it again and check the folder is gone (--keeps-model:
                                      and the model is still in the models folder)
     sums OUT FILE...                 write SHA256SUMS.txt
@@ -149,11 +156,83 @@ def fetch_models(out, variant=FULL_VARIANT, repo=None, runner=subprocess.run):
     runner(cmd, check=True)
     paths = [os.path.join(out, name) for name in wanted]
     verify_files(os.path.join(out, models.SUMS_FILE), paths)
+    check_same_bytes_as_legacy(os.path.join(out, models.SUMS_FILE))
     return paths
+
+
+def legacy_name(name):
+    """The name a file of the models release had in the legacy release (#42): the model's old
+    name, or the same name (the VAD); None for a file it did not have."""
+    for spec in models.MODEL_ASSETS:
+        if spec.file == name:
+            return next(iter(models.LEGACY_FILES.get(spec.key, ())), None)
+    return name if name in LEGACY_RELEASE else None
+
+
+def check_same_bytes_as_legacy(sums_path):
+    """#42: the models release under the new names carries the very bytes of the legacy one, so a
+    file a user has under an old name verifies against the new SHA256SUMS.txt. Every file the
+    new sums list that the legacy release had must have the legacy digest."""
+    with open(sums_path, encoding='utf-8') as f:
+        sums = parse_sums(f.read())
+    for name, digest in sums.items():
+        old = legacy_name(name)
+        if old is None or old not in LEGACY_RELEASE:
+            continue
+        want = LEGACY_RELEASE[old][1]
+        if digest != want:
+            fail(f'{name}: sha256 {digest} differs from {old} in {models.LEGACY_MODELS_TAG} ({want})')
+        ok(f'{name} has the bytes of {old}')
 
 
 def cmd_fetch_models(args):
     fetch_models(args.out, args.variant, args.repo)
+
+
+# #42: the release every installed 0.2.0 reads (models.LEGACY_MODELS_TAG). It is never changed:
+# its tag, these file names, their sizes and the digests its SHA256SUMS.txt lists are constants
+# in shipped binaries. Recorded from `gh release view models-r32` and its SHA256SUMS.txt
+# (2026-12-07, docs/model-rename-design.md); the new release must carry the same bytes.
+LEGACY_RELEASE = {
+    'ggml-breeze-turbo-r32-q8_0.bin':
+        (874188075, 'b671fe55fc542b8f8bb09adebd06d43c4325f34a75471bd1b67788c47531898a'),
+    'ggml-breeze-turbo-r32-f16.bin':
+        (1624555275, 'dbe073bbff390034cf5324cdfcab3cc55485187cc3ee9838a3a87da482f054f9'),
+    'ggml-silero-v6.2.0.bin':
+        (885098, '2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987'),
+}
+
+
+def check_legacy_models(repo=None, runner=subprocess.run):
+    """Read-only: the legacy models release is still there exactly as 0.2.0 needs it -- every
+    file of LEGACY_RELEASE uploaded with its size, and SHA256SUMS.txt listing each with its
+    digest. Anyone touching that release turns CI red. Downloads only the checksums file."""
+    repo = repo or os.environ.get('GITHUB_REPOSITORY')
+    if not repo:
+        fail('GITHUB_REPOSITORY is not set and no --repo was given')
+    tag = models.LEGACY_MODELS_TAG
+    cmd = ['gh', 'release', 'view', tag, '-R', repo, '--json', 'assets']
+    print('$', ' '.join(cmd), flush=True)
+    r = runner(cmd, check=True, capture_output=True, text=True)
+    assets = {a.get('name'): a for a in json.loads(r.stdout).get('assets') or []}
+    cmd = ['gh', 'release', 'download', tag, '-R', repo, '-p', models.SUMS_FILE, '-O', '-']
+    print('$', ' '.join(cmd), flush=True)
+    sums = parse_sums(runner(cmd, check=True, capture_output=True, text=True).stdout)
+    if models.SUMS_FILE not in assets:
+        fail(f'{tag} has no {models.SUMS_FILE}: every installed 0.2.0 loses the model download')
+    for name, (size, digest) in LEGACY_RELEASE.items():
+        asset = assets.get(name)
+        if asset is None:
+            fail(f'{tag} lacks {name}')
+        if asset.get('state', 'uploaded') != 'uploaded' or int(asset.get('size') or 0) != size:
+            fail(f"{tag}: {name} is {asset.get('size')} bytes ({asset.get('state')}), not {size}")
+        if sums.get(name) != digest:
+            fail(f'{tag}: {models.SUMS_FILE} lists {sums.get(name)!r} for {name}, not {digest}')
+        ok(f'{tag}: {name} {size} bytes, sha256 {digest}')
+
+
+def cmd_check_legacy_models(args):
+    check_legacy_models(args.repo)
 
 
 def cmd_sums(args):
@@ -171,7 +250,7 @@ def stage(app, whispercpp, models_src, variant, out, notices=None):
 
         WhisperWriter.exe, _internal\\          PyInstaller one-folder bundle
         whisper.cpp\\                           whisper-server.exe, ggml/whisper DLLs, CRT
-        models\\ggml-breeze-turbo-r32.bin       the variant's model under a neutral name
+        models\\ggml-whisper-turbo-zhtw.bin     the variant's model under a neutral name
                                                 (NOT in the app-only package, variant 'app')
         models\\ggml-silero-v6.2.0.bin
         models\\variant.txt                     'q8_0', 'f16' or 'app'
@@ -695,6 +774,27 @@ def make_newest(variant, environ=None):
     os.utime(model_in_folder(variant, environ), None)
 
 
+def legacy_model_names():
+    """Every name a model had before #42, in the models folder or the install dir."""
+    names = [n for spec in models.MODEL_ASSETS for n in models.LEGACY_FILES.get(spec.key, ())]
+    return names + list(models.LEGACY_BUNDLED_FILES)
+
+
+def check_no_legacy_names(environ=None):
+    """#42, a new install: the models folder holds the model under its new name only. Called on a
+    machine that never had an older version (the first install of the run)."""
+    folder = models.models_dir(environ)
+    there = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+    print(f'models folder {folder}: {there}')
+    old = [n for n in there if n in legacy_model_names()]
+    if old:
+        fail(f'a new install left legacy model names in the models folder: {old}')
+    new = [n for n in there if n in MODEL_NAME.values()]
+    if not new:
+        fail('no model under its new name in the models folder')
+    ok(f'the models folder holds {new} and no legacy name')
+
+
 def check_variant_layout(variant, folder, environ=None):
     """What an install must hold. The install dir carries NO ggml model for any variant (rc.6
     item 1): the full MSI puts its model in the user's models folder, under its catalogue name,
@@ -733,6 +833,8 @@ def cmd_install_test(args):
         model = args.variant if args.variant != APP_VARIANT else args.keeps_model
         if args.variant == APP_VARIANT and model:
             check_model_kept(model)
+        if args.fresh:
+            check_no_legacy_names()
         if not os.path.isfile(marker):
             fail(f'{marker} did not survive the install: an upgrade touched the models folder')
         shortcut = os.path.join(os.environ['APPDATA'], 'Microsoft', 'Windows', 'Start Menu', 'Programs',
@@ -787,8 +889,106 @@ def cmd_models_dir_test(args):
     ok(f'the app-only install transcribes with a model from a models folder of its own ({folder})')
 
 
+LEGACY_VERSION = '0.2.0'           # the release whose full MSI installed the model under its old name
+
+
+def legacy_msi_name(version=LEGACY_VERSION, variant=FULL_VARIANT):
+    """The asset name of an older release's MSI (src/updater.py msi_asset_name)."""
+    return f'WhisperWriter-zhTW-{version}-{variant}.msi'
+
+
+def only_product(variant):
+    products = installed_products()
+    print(f'installed products: {products}')
+    if len(products) != 1 or f'({variant})' not in products[0][1]:
+        fail(f'expected exactly the {variant} product installed, found {products}')
+
+
+def cmd_legacy_upgrade_test(args):
+    """
+    #42, what only a real Windows Installer can show: a machine that had the win-v0.2.0 full MSI
+    (its model in the models folder under the OLD name, a permanent component) upgrades to this
+    build.
+
+    1. Starts from no model in the real models folder: the files of both names left by the
+       earlier steps of this run are deleted (CI runner only), so the old name can only come
+       from the 0.2.0 MSI.
+    2. The 0.2.0 full MSI: the old-name model is in the models folder.
+    3. This build's app-only MSI over it (what the in-app updater runs): no installer error, the
+       old-name file is kept, and the app uses it (selftest: models_dir, the old file name).
+    4. This build's full MSI over that (a manual install of the new full MSI): no installer
+       error, BOTH files are there (the old permanent component is not removed; the new one is
+       added under the new name; design note Q6), same size, and the app transcribes.
+    5. Uninstall: both files stay.
+    """
+    old_q8 = models.LEGACY_FILES[FULL_VARIANT][0]
+    folder = models.models_dir()
+    old_path = os.path.join(folder, old_q8)
+    new_path = model_in_folder(FULL_VARIANT)
+    if installed_products():
+        fail(f'a product is still installed: {installed_products()}; run this after the uninstall')
+    for path in (old_path, new_path):
+        if os.path.exists(path):
+            os.remove(path)
+            print(f'removed {path} (left by an earlier step of this run)')
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = args.repo or os.environ.get('GITHUB_REPOSITORY')
+        if not repo:
+            fail('GITHUB_REPOSITORY is not set and no --repo was given')
+        name = legacy_msi_name(args.version)
+        cmd = ['gh', 'release', 'download', 'win-v' + args.version, '-R', repo, '-D', tmp,
+               '-p', name, '-p', models.SUMS_FILE]
+        print('$', ' '.join(cmd), flush=True)
+        subprocess.run(cmd, check=True)
+        old_msi = os.path.join(tmp, name)
+        verify_files(os.path.join(tmp, models.SUMS_FILE), [old_msi])
+
+        msiexec('/i', old_msi, log=os.path.join(args.log_dir, 'legacy-0-old-full.log'))
+        only_product(FULL_VARIANT)
+        if not _is_file(old_path):
+            fail(f'the {args.version} full MSI did not install {old_path}')
+        ok(f'the {args.version} full MSI installed {old_q8} ({os.path.getsize(old_path)} bytes)')
+    exe = os.path.join(install_dir(), 'WhisperWriter.exe')
+
+    msiexec('/i', os.path.abspath(args.app_msi), log=os.path.join(args.log_dir, 'legacy-1-app.log'))
+    only_product(APP_VARIANT)
+    if not _is_file(old_path):
+        fail(f'{old_path} is gone after the app-only upgrade')
+    os.utime(old_path, None)
+    rep = run_selftest(exe, args.wav, os.path.join(args.report_dir, 'selftest-legacy-app.json'))
+    check_selftest_report(rep, expect_probe=expected_probe(), variant=APP_VARIANT,
+                          model_source='models_dir', model_file=old_q8)
+    ok(f'the app-only upgrade keeps and uses {old_q8}')
+
+    msiexec('/i', os.path.abspath(args.full_msi), log=os.path.join(args.log_dir, 'legacy-2-full.log'))
+    only_product(FULL_VARIANT)
+    for path in (old_path, new_path):
+        if not _is_file(path):
+            fail(f'{path} is missing after the new full MSI went over the old model')
+    if os.path.getsize(old_path) != os.path.getsize(new_path):
+        fail(f'{old_path} and {new_path} differ in size: not the same model')
+    rep = run_selftest(exe, args.wav, os.path.join(args.report_dir, 'selftest-legacy-full.json'))
+    check_selftest_report(rep, expect_probe=expected_probe(), variant=FULL_VARIANT,
+                          model_source='models_dir')
+    if rep.get('model_file') not in (old_q8, MODEL_NAME[FULL_VARIANT]):
+        fail(f"the model in use is {rep.get('model_file')!r}, neither name of the q8_0 model")
+    ok(f"the new full MSI over the old model: both files kept, the app uses {rep.get('model_file')}")
+
+    msiexec('/x', os.path.abspath(args.full_msi), log=os.path.join(args.log_dir, 'legacy-3-uninstall.log'))
+    if installed_products():
+        fail(f'still registered after uninstall: {installed_products()}')
+    for path in (old_path, new_path):
+        if not _is_file(path):
+            fail(f'{path} is gone after the uninstall: both are permanent')
+    ok('uninstalled; both model files stay')
+
+
+def _is_file(path):
+    return os.path.isfile(path) and os.path.getsize(path) > 0
+
+
 def cmd_model_file(args):
-    print(MODEL_NAME[args.variant])
+    print(INSTALLED_MODEL_NAME if args.staged else MODEL_NAME[args.variant])
 
 
 def cmd_uninstall_test(args):
@@ -925,7 +1125,23 @@ def main(argv=None):
     p.add_argument('--keeps-model', choices=sorted(MODEL_NAME),
                    help='app-only MSI over a full install: the model of this variant must still be '
                         'in the models folder, and the app must use it')
+    p.add_argument('--fresh', action='store_true',
+                   help='the first install of a clean machine: the models folder must hold the '
+                        'model under its new name and no legacy name (#42)')
     p.set_defaults(func=cmd_install_test)
+
+    p = sub.add_parser('check-legacy-models')
+    p.add_argument('--repo', help='owner/name (default: $GITHUB_REPOSITORY)')
+    p.set_defaults(func=cmd_check_legacy_models)
+
+    p = sub.add_parser('legacy-upgrade-test')
+    for name in ('--app-msi', '--full-msi', '--wav'):
+        p.add_argument(name, required=True)
+    p.add_argument('--version', default=LEGACY_VERSION, help='the older release (win-v<version>)')
+    p.add_argument('--repo', help='owner/name (default: $GITHUB_REPOSITORY)')
+    p.add_argument('--log-dir', default='logs')
+    p.add_argument('--report-dir', default='logs')
+    p.set_defaults(func=cmd_legacy_upgrade_test)
 
     p = sub.add_parser('no-model-test')
     for name in ('--wav', '--report', '--variant'):
@@ -938,7 +1154,10 @@ def main(argv=None):
     p.set_defaults(func=cmd_models_dir_test)
 
     p = sub.add_parser('model-file')
-    p.add_argument('--variant', required=True, choices=sorted(MODEL_NAME))
+    g = p.add_mutually_exclusive_group(required=True)
+    g.add_argument('--variant', choices=sorted(MODEL_NAME))
+    g.add_argument('--staged', action='store_true',
+                   help="the variant-neutral name the staged package keeps its model under")
     p.set_defaults(func=cmd_model_file)
 
     p = sub.add_parser('uninstall-test')

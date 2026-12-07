@@ -226,12 +226,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python packaging/windows/ci.py fetch-models --out models
 
+      # #42: every installed 0.2.0 reads the legacy models release (models-r32) and its old file
+      # names. It is never changed; this read-only check turns the run red if it ever is.
+      - name: Check the legacy models release is untouched
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python packaging/windows/ci.py check-legacy-models
+
       # ---- q8_0: stage, smoke, MSI, install --------------------------------------------------
       - name: Stage q8_0
         run: python packaging/windows/ci.py stage --app build/dist/WhisperWriter --whispercpp wcpp-out --models models --variant q8_0 --out build/stage --notices build/cfg/THIRD_PARTY_NOTICES.txt
 
       - name: Smoke - bundled whisper-server on the CPU
-        run: python packaging/windows/ci.py smoke-server --server build/stage/whisper.cpp/whisper-server.exe --model build/stage/models/ggml-breeze-turbo-r32.bin --wav wcpp-out/samples/jfk.wav
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $staged = python packaging/windows/ci.py model-file --staged
+          python packaging/windows/ci.py smoke-server --server build/stage/whisper.cpp/whisper-server.exe --model "build/stage/models/$staged" --wav wcpp-out/samples/jfk.wav
 
       - name: Smoke - frozen app selftest (config, backend, OpenCC, job object)
         env:
@@ -275,7 +285,8 @@ jobs:
           $loader = Get-ChildItem C:\VulkanSDK -Recurse -Filter vulkan-1.dll | Where-Object { $_.FullName -match '\\x64\\' } | Select-Object -First 1
           Write-Host "Vulkan loader: $($loader.FullName)"
           Copy-Item $loader.FullName $dir
-          python packaging/windows/ci.py smoke-server --gpu --server "$dir/whisper-server.exe" --model build/stage/models/ggml-breeze-turbo-r32.bin --wav wcpp-out/samples/jfk.wav --log logs/smoke-lavapipe.log
+          $staged = python packaging/windows/ci.py model-file --staged
+          python packaging/windows/ci.py smoke-server --gpu --server "$dir/whisper-server.exe" --model "build/stage/models/$staged" --wav wcpp-out/samples/jfk.wav --log logs/smoke-lavapipe.log
 
       - name: Install WiX ${{ env.WIX_VERSION }}
         run: |
@@ -304,7 +315,7 @@ jobs:
       - name: Install the q8_0 MSI and run it
         env:
           VERSION: ${{ steps.v.outputs.version }}
-        run: python packaging/windows/ci.py install-test --msi out/WhisperWriter-zhTW-$env:VERSION-q8_0.msi --variant q8_0 --log logs/install-q8_0.log --wav wcpp-out/samples/jfk.wav --report logs/selftest-installed-q8_0.json
+        run: python packaging/windows/ci.py install-test --msi out/WhisperWriter-zhTW-$env:VERSION-q8_0.msi --variant q8_0 --log logs/install-q8_0.log --wav wcpp-out/samples/jfk.wav --report logs/selftest-installed-q8_0.json --fresh
 
       # ---- app-only: stage, MSI, install over the full one, no-model selftest -----------------
       # The package without the ggml model (the silero VAD stays). Installing it over the full
@@ -344,7 +355,10 @@ jobs:
         run: python packaging/windows/ci.py no-model-test --wav wcpp-out/samples/jfk.wav --report logs/selftest-no-model.json --variant app
 
       - name: Smoke - the app-only install uses a model from the models folder
-        run: python packaging/windows/ci.py models-dir-test --model models/ggml-breeze-turbo-r32-q8_0.bin --wav wcpp-out/samples/jfk.wav --report logs/selftest-models-dir.json --variant app
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $model = python packaging/windows/ci.py model-file --variant q8_0
+          python packaging/windows/ci.py models-dir-test --model "models/$model" --wav wcpp-out/samples/jfk.wav --report logs/selftest-models-dir.json --variant app
 
       - name: Install the full MSI over the app-only one (must replace it)
         env:
@@ -369,7 +383,7 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           python packaging/windows/ci.py stage --app build/dist/WhisperWriter --whispercpp wcpp-out --models models --variant f16 --out build/stage-f16 --notices build/cfg/THIRD_PARTY_NOTICES.txt
-          Remove-Item models/ggml-breeze-turbo-r32-f16.bin
+          Remove-Item "models/$(python packaging/windows/ci.py model-file --variant f16)"
           $msi = "out/WhisperWriter-zhTW-$env:VERSION-f16.msi"
           $icon = (Resolve-Path assets/ww-logo.ico).Path
           $app = (Resolve-Path build/stage-f16).Path
@@ -395,6 +409,20 @@ jobs:
           $variant = if ($env:F16 -eq 'true') { 'f16' } else { 'q8_0' }
           # the model of a full install is a permanent component: uninstalling leaves it (README)
           python packaging/windows/ci.py uninstall-test --msi out/WhisperWriter-zhTW-$env:VERSION-$variant.msi --keeps-model $variant --log logs/uninstall.log
+
+      # #42, what only Windows Installer can show: a machine with the win-v0.2.0 full MSI (its
+      # model in the models folder under the OLD name, a permanent component) takes this build's
+      # app-only MSI (the in-app update) and then its full MSI (a manual install): no installer
+      # error, the old-name file is kept and used, and the new full MSI adds the new name beside
+      # it. Versions from 0.2.1 only (the f16 rule's other side): an older version is a
+      # downgrade that MajorUpgrade refuses. A test build (workflow_dispatch) runs it when given
+      # such a version, e.g. 0.2.1-rc.1.
+      - name: Upgrade from the win-v0.2.0 full MSI (legacy model name)
+        if: steps.f16.outputs.build == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: python packaging/windows/ci.py legacy-upgrade-test --app-msi out/WhisperWriter-zhTW-$env:VERSION-app.msi --full-msi out/WhisperWriter-zhTW-$env:VERSION-q8_0.msi --wav wcpp-out/samples/jfk.wav
 
       # One publishing step, after every test: the release, every MSI (app-only, full q8_0 and,
       # below 0.2.1, full f16), the source zip, then SHA256SUMS.txt over ALL of them LAST (the

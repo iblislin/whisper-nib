@@ -352,9 +352,9 @@ class HandList(unittest.TestCase):
         entries = notices.hand_entries(whispercpp_licence=None, whispercpp_version='v1.9.6',
                                        python_licence=None, repo=REPO)
         names = {e.name: e for e in entries}
-        breeze = [e for e in entries if 'breeze' in e.name.lower()]
-        self.assertTrue(breeze)
-        for e in breeze:
+        bundled = [e for e in entries if 'whisper-turbo-zhtw' in e.name]
+        self.assertEqual(len(bundled), 1)
+        for e in bundled:
             # #41: the weights' own licence is not chosen yet, and the line says so
             self.assertIn('not yet chosen', e.licence)
             self.assertIn(notices.SEE_MODEL_CARD, e.licence)
@@ -376,9 +376,27 @@ class ModelCard(unittest.TestCase):
 
     def test_the_model_card_exists_and_the_model_entry_points_at_it(self):
         self.assertTrue(os.path.isfile(os.path.join(REPO, notices.MODEL_CARD_PATH)), notices.MODEL_CARD_PATH)
-        model = next(e for e in self.entries() if 'ggml-breeze-turbo-r32' in e.name)
+        model = next(e for e in self.entries() if 'ggml-whisper-turbo-zhtw-r3.2' in e.name)
         self.assertTrue(model.source.endswith('/' + notices.MODEL_CARD_PATH), model.source)
         self.assertIn('MIT', model.licence)          # the base model's licence, verified
+
+    def test_the_renamed_model_card_and_the_pointer_at_the_old_path(self):
+        # #42: the card moved; 0.2.0's About page links to the old path, which stays as a pointer
+        self.assertEqual(notices.MODEL_CARD_PATH, 'docs/models/whisper-turbo-zhtw-r3.2.md')
+        self.assertEqual(notices.MODEL_CARD_URL,
+                         'https://github.com/iblislin/whisper-nib/blob/main/'
+                         'docs/models/whisper-turbo-zhtw-r3.2.md')
+        with open(os.path.join(REPO, 'docs', 'models', 'breeze-turbo-r32.md'), encoding='utf-8') as f:
+            pointer = f.read()
+        self.assertIn('(whisper-turbo-zhtw-r3.2.md)', pointer)
+        self.assertLess(len(pointer.splitlines()), 20, 'a pointer, not a second copy of the card')
+        with open(os.path.join(REPO, notices.MODEL_CARD_PATH), encoding='utf-8') as f:
+            card = f.read()
+        self.assertIn('## 舊名稱', card)
+        self.assertIn('ggml-breeze-turbo-r32-q8_0.bin', card)
+        model = next(e for e in self.entries() if 'ggml-whisper-turbo-zhtw-r3.2' in e.name)
+        self.assertEqual(model.version, 'r3.2')
+        self.assertIn('formerly breeze-turbo r3.2', model.name)
 
     def test_the_model_card_says_breeze_asr_25_is_not_the_base(self):
         with open(os.path.join(REPO, notices.MODEL_CARD_PATH), encoding='utf-8') as f:
@@ -391,7 +409,7 @@ class ModelCard(unittest.TestCase):
         for e in self.entries():
             self.assertNotIn('training reference', e.name)
             self.assertFalse(e.name.startswith('Model: MediaTek-Research/Breeze-ASR-25'), e.name)
-        model = next(e for e in self.entries() if 'ggml-breeze-turbo-r32' in e.name)
+        model = next(e for e in self.entries() if 'ggml-whisper-turbo-zhtw-r3.2' in e.name)
         self.assertIn('not derived from MediaTek Breeze-ASR-25', model.name)
 
     def test_silero_vad_states_its_verified_licence(self):

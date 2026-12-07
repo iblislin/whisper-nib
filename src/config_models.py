@@ -938,7 +938,7 @@ class WhisperCpp(Section):
     model_path: Optional[str] = Field(
         None, title='Model path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
             path='file', unset_text=WHISPERCPP_NEEDS_FILE),
-        description='The ggml model file whisper-server loads (such as ggml-breeze-turbo-r32-q8_0.bin).')
+        description='The ggml model file whisper-server loads (such as ggml-whisper-turbo-zhtw-r3.2-q8_0.bin).')
     vad_model_path: Optional[str] = Field(
         None, title='VAD model path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
             path='file', unset_text=QT_TRANSLATE_NOOP('config_models', 'Not set: no VAD'),

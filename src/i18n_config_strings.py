@@ -55,7 +55,7 @@ FIELDS = (
     QT_TRANSLATE_NOOP('config:model_options.whispercpp.server_path', 'Server path'),
     QT_TRANSLATE_NOOP('config:model_options.whispercpp.server_path', 'The whisper-server program of whisper.cpp (whisper-server.exe on Windows). The program starts it on 127.0.0.1 at a free port, keeps it running with the model loaded, and stops it on exit.'),
     QT_TRANSLATE_NOOP('config:model_options.whispercpp.model_path', 'Model path'),
-    QT_TRANSLATE_NOOP('config:model_options.whispercpp.model_path', 'The ggml model file whisper-server loads (such as ggml-breeze-turbo-r32-q8_0.bin).'),
+    QT_TRANSLATE_NOOP('config:model_options.whispercpp.model_path', 'The ggml model file whisper-server loads (such as ggml-whisper-turbo-zhtw-r3.2-q8_0.bin).'),
     QT_TRANSLATE_NOOP('config:model_options.whispercpp.vad_model_path', 'VAD model path'),
     QT_TRANSLATE_NOOP('config:model_options.whispercpp.vad_model_path', 'The ggml Silero voice activity model (ggml-silero-v6.2.0.bin). Used only while VAD filter is on, with the same thresholds faster-whisper uses: speech kept from 0 ms, a pause counts from 2000 ms, 400 ms of padding.'),
     QT_TRANSLATE_NOOP('config:model_options.whispercpp.device', 'Device'),
