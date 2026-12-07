@@ -78,6 +78,20 @@ LGPL_SOURCES = {
     'pynput': 'https://github.com/moses-palmer/pynput/tree/v{version}',
 }
 
+# #41: MPL-2.0 section 3.2(a) (https://www.mozilla.org/en-US/MPL/2.0/): whoever distributes Covered
+# Software in Executable Form "must inform recipients of the Executable Form how they can obtain a
+# copy of such Source Code Form". The MSI carries these as PyInstaller-compiled modules, so each
+# entry names the upstream source tree of exactly the locked version. Fetched on 2026-12-07 (HTTP
+# 200 for the locked version, 404 for a made-up one):
+#   certifi 2026.11.20: the `Source` Project-URL of its metadata (github.com/certifi/python-certifi),
+#     whose tags are the bare version;
+#   tqdm 4.70.1: the `repository` Project-URL of its metadata (github.com/tqdm/tqdm), tag v4.70.1.
+# A locked package that declares MPL and has no entry here fails `ci.py notices` (see collect()).
+MPL_SOURCES = {
+    'certifi': 'https://github.com/certifi/python-certifi/tree/{version}',
+    'tqdm': 'https://github.com/tqdm/tqdm/tree/v{version}',
+}
+
 _LICENCE_FILE = re.compile(r'(LICEN[CS]E|COPYING|NOTICE)', re.I)
 
 
@@ -170,9 +184,12 @@ def collect(packages, find=importlib.metadata.distribution, fallbacks=None, over
             problems.append(f'{name} {version}: no licence in its metadata')
         if not texts:
             problems.append(f'{name} {version}: no licence text in its dist-info and no fallback')
-        source = LGPL_SOURCES.get(name, '').format(version=dist.version)
+        template = LGPL_SOURCES.get(name) or MPL_SOURCES.get(name) or ''
+        source = template.format(version=dist.version)
         if 'LGPL' in (licence or '').upper() and not source:
             problems.append(f'{name} {version}: LGPL, but no source location in LGPL_SOURCES')
+        if 'MPL' in (licence or '').upper() and not source:
+            problems.append(f'{name} {version}: MPL, but no source location in MPL_SOURCES')
         entries.append(Entry(name, dist.version, licence or 'UNKNOWN', texts, source))
     problems += gpl_problems(entries)
     return entries, problems

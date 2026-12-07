@@ -214,6 +214,47 @@ class LgplSources(unittest.TestCase):
         self.assertIn('  source: https://code.qt.io/cgit/pyside/pyside-setup.git/tag/?h=v6.12.1', text)
 
 
+class MplSources(unittest.TestCase):
+    """#41: MPL-2.0 section 3.2(a): every MPL entry says where the source of ITS version is."""
+
+    MPL = ('certifi', 'tqdm')
+
+    def real_lock(self):
+        with open(os.path.join(REPO, 'packaging', 'windows', 'requirements.txt'), encoding='utf-8') as f:
+            return dict(notices.lock_packages(f.read()))
+
+    def test_every_mpl_package_of_the_real_lock_has_a_source_for_its_locked_version(self):
+        lock = self.real_lock()
+        for name in self.MPL:
+            self.assertIn(name, lock)       # control: the two MPL packages the MSI bundles
+            template = notices.MPL_SOURCES.get(name)
+            self.assertTrue(template, name)
+            source = template.format(version=lock[name])
+            self.assertTrue(source.startswith('https://'), name)
+            self.assertIn(lock[name], source, name)     # the tree of exactly this version
+
+    def test_a_fake_mpl_package_without_a_source_is_a_problem(self):
+        DISTS['fakempl'] = FakeDist('3.0', {'License-Expression': 'MPL-2.0 AND MIT'},
+                                    {'x.dist-info/licenses/LICENCE': 'TEXT'})
+        self.addCleanup(DISTS.pop, 'fakempl')
+        entries, problems = notices.collect([('fakempl', '3.0')], find, {})
+        self.assertEqual(entries[0].source, '')
+        self.assertTrue(any('fakempl' in p and 'MPL_SOURCES' in p for p in problems), problems)
+
+    def test_a_listed_mpl_package_gets_its_versioned_source_rendered(self):
+        DISTS['certifi'] = FakeDist('2026.11.20', {'License-Expression': 'MPL-2.0'},
+                                    {'certifi-2026.11.20.dist-info/licenses/LICENSE': 'MPL TEXT'})
+        self.addCleanup(DISTS.pop, 'certifi')
+        entries, problems = notices.collect([('certifi', '2026.11.20')], find, {})
+        self.assertEqual(problems, [])
+        text = notices.render(entries, [])
+        self.assertIn('  source: https://github.com/certifi/python-certifi/tree/2026.11.20', text)
+
+    def test_a_non_mpl_package_needs_no_source(self):
+        _entries, problems = notices.collect([('six', '1.17.0')], find, {})
+        self.assertEqual(problems, [])
+
+
 EXCEPTION_SENTENCE = 'unlimited permission to link or embed compiled bootloader'
 
 # What the wheels of the locked versions really declare (read 2026-12-07 from
