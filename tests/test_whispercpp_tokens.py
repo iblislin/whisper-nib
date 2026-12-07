@@ -170,5 +170,24 @@ class ReadVocabulary(unittest.TestCase):
         self.assertIsNot(wt.vocabulary_for(self.path()), first)
 
 
+class PinnedVersion(unittest.TestCase):
+    """The golden counts are evidence only for the whisper.cpp the MSI actually builds. Bumping
+    WHISPER_CPP_TAG without regenerating the fixture against the new whisper_tokenize() would let
+    a changed tokenizer under-count the hotwords prompt, and -mc N+1 would then silently cut the
+    hotwords. This test makes such a bump fail until the fixture is regenerated."""
+
+    def test_the_fixture_was_made_with_the_pinned_whisper_cpp(self):
+        workflow = os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml')
+        with open(workflow, encoding='utf-8') as f:
+            tags = [line.split(':', 1)[1].strip() for line in f
+                    if line.strip().startswith('WHISPER_CPP_TAG:')]
+        self.assertEqual(len(tags), 1, tags)        # control: the pin was found
+        with open(FIXTURE, encoding='utf-8') as f:
+            source = json.load(f)['source']
+        self.assertIn(f'whisper.cpp {tags[0]} ', source,
+                      'whisper.cpp was bumped: regenerate tests/fixtures/whispercpp_token_counts.json '
+                      'with the new whisper_tokenize() (see the module docstring), then its "source"')
+
+
 if __name__ == '__main__':
     unittest.main()
