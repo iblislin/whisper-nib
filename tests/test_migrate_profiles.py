@@ -1,0 +1,112 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+#13 answer 9: tools/migrate_profiles.py moves the profiles' model-scoped values into the
+configuration's `model_overrides` and leaves each profile only what picks its model. It writes
+only when the effective configuration of every profile (and of none) is identical before and
+after. Run on temp COPIES of the repo's profiles and a synthetic configuration: never the user's
+src/config.yaml, never the repo's profiles/.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_migrate_profiles
+"""
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+import yaml
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tools'))
+
+import config_models  # noqa: E402
+import migrate_profiles  # noqa: E402
+from utils import ConfigManager  # noqa: E402
+
+R32 = 'whisper-turbo-zhtw-r3.2'
+
+
+class Migration(unittest.TestCase):
+    def setUp(self):
+        saved = ConfigManager._instance
+        self.addCleanup(setattr, ConfigManager, '_instance', saved)
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.profiles = os.path.join(self.tmp, 'profiles')
+        shutil.copytree(os.path.join(REPO, 'profiles'), self.profiles, symlinks=True)
+        self.config = os.path.join(self.tmp, 'config.yaml')
+        shutil.copyfile(os.path.join(REPO, 'config.zh-TW.yaml'), self.config)
+        self.out_config = os.path.join(self.tmp, 'out', 'config.yaml')
+        self.out_profiles = os.path.join(self.tmp, 'out', 'profiles')
+        os.makedirs(os.path.dirname(self.out_config))
+
+    def migrate(self):
+        return migrate_profiles.migrate(self.config, self.profiles, self.out_config,
+                                        self.out_profiles)
+
+    def test_every_effective_configuration_is_identical(self):
+        report, equal = self.migrate()
+        self.assertTrue(equal, '\n'.join(report))
+        lines = [line.strip() for line in report]
+        self.assertIn('(no profile): identical', lines)
+        self.assertGreaterEqual(sum(line.endswith(': identical') for line in lines), 7)
+
+    def test_the_profiles_keep_only_the_model_path(self):
+        self.migrate()
+        for name in ('breeze', 'breeze-turbo-r3', 'whisper-turbo-zhtw-r3.2'):
+            with open(os.path.join(self.out_profiles, name + '.yaml'), encoding='utf-8') as f:
+                data = yaml.safe_load(f)
+            self.assertEqual(list(data['model_options']), ['local'], name)
+            self.assertEqual(list(data['model_options']['local']), ['model_path'], name)
+
+    def test_the_measurement_comments_are_kept(self):
+        self.migrate()
+        with open(os.path.join(self.out_profiles, 'breeze-turbo-r3.yaml'), encoding='utf-8') as f:
+            self.assertIn('initial_prompt is OFF, measured', f.read())
+
+    def test_the_symlink_stays_a_symlink(self):
+        self.migrate()
+        self.assertTrue(os.path.islink(os.path.join(self.out_profiles, 'breeze-turbo-r32.yaml')))
+
+    def test_the_values_are_overrides_and_r32s_is_accepted(self):
+        self.migrate()
+        with open(self.out_config, encoding='utf-8') as f:
+            saved = yaml.safe_load(f)
+        overrides = saved['model_overrides']
+        self.assertIsNone(overrides[R32]['model_options']['common']['initial_prompt'])
+        self.assertIsNone(overrides['breeze-turbo-r3']['model_options']['common']['initial_prompt'])
+        self.assertEqual(overrides['breeze-asr-25-ct2']['model_options']['common']['hotwords'],
+                         ['Avro', 'Schema Registry', 'Claude'])
+        self.assertEqual(saved['model_reviews'][R32]['accepted'],
+                         {'model_options.common.initial_prompt': None})
+        self.assertEqual(saved['schema_version'], config_models.SCHEMA_VERSION)
+
+    def test_control_a_change_is_detected_and_refused(self):
+        # the base configuration itself runs r3.2: its override would now change the
+        # no-profile configuration, so the comparison must catch it
+        with open(self.config, encoding='utf-8') as f:
+            data = yaml.safe_load(f)
+        data['model_options']['local']['model_path'] = '/m/breeze-turbo-r32'
+        with open(self.config, 'w', encoding='utf-8') as f:
+            yaml.safe_dump(data, f, allow_unicode=True)
+        report, equal = self.migrate()
+        self.assertFalse(equal)
+        self.assertIn('(no profile): DIFFERENT', [line.strip() for line in report])
+
+    def test_the_command_is_a_dry_run_by_default(self):
+        before = open(self.config, 'rb').read()
+        profile = open(os.path.join(self.profiles, 'breeze.yaml'), 'rb').read()
+        import contextlib
+        import io
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = migrate_profiles.main(['--config', self.config, '--profiles', self.profiles])
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertIn('Dry run', out.getvalue())
+        self.assertEqual(open(self.config, 'rb').read(), before)
+        self.assertEqual(open(os.path.join(self.profiles, 'breeze.yaml'), 'rb').read(), profile)
+
+
+if __name__ == '__main__':
+    unittest.main()
