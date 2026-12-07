@@ -5,8 +5,20 @@
 
 WhisperWriter zh-TW 這個分支自己的版本歷史，新的在上面，依 Windows 版的 `win-v*` release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
-## 0.2.1（未發布）
+## 0.2.1-rc.1
 
+- **模型改名為 whisper-turbo-zhtw（r3.2）**：同一份模型，原名 breeze-turbo-r32。它是 `openai/whisper-large-v3-turbo` 的 LoRA 微調，與 MediaTek Breeze-ASR-25 無關，改名以免誤會；詳見 model card `docs/models/whisper-turbo-zhtw-r3.2.md`。**已下載的模型不用重新下載**：舊檔名、舊設定值、舊的 profile 名稱都繼續認得。新的模型檔放在 release `models-whisper-turbo-zhtw-r3.2`（位元組與 `models-r32` 完全相同），`models-r32` 永久保留。
+- **設定 › 錄音**：錄音裝置前面加上麥克風圖示，並移到錄音模式上面；「停頓長度」與「最短錄音長度」並排成一列（視窗太窄時上下排列）；快捷鍵的按鍵在放不下時換行，不再被切掉文字。
+- **狀態視窗位置旁的「預覽」按鈕**：按下後以目前選的位置顯示錄音中的浮動標籤 3 秒，波形是模擬的說話節奏；不需要先按套用，也不會改動設定。
+- **浮動標籤**：「轉寫中」前的刻字 logo 放大到 1.2 倍並與文字垂直置中；從錄音中變成轉寫中時，文字與圖示的顏色和背景一起漸變。
+- **狀態頁**：記憶體與 GPU 記憶體改成樹狀表（總量下列出 WhisperWriter 與 whisper-server 各自的用量與占比）；「最近一次轉寫」以每個 30 秒區段計算。
+- **進度條**：百分比移到進度條下方、以整條置中。
+- **「關於」頁**：版本資訊改用表格；**系統匣選單**：圖示加上左邊距，「修正最近的口述」拿掉刪節號。
+- **設定 › 模型**：已設定「模型路徑」時，「模型」欄位會變灰並說明原因（實際載入的是模型路徑裡的模型）。
+- **更新程式**：內建的更新 token 被拒絕（401／403，例如過期）時，改用不帶 token 的請求再試一次。
+- **Linux**：WhisperWriter 被強制結束或當掉時，whisper-server 會跟著結束，不再占著 GPU；`whisper-correct` 在升級後的過渡期也找得到仍在執行的舊版。
+- **錄音記錄辨識條件**：保存的每段錄音在 `recordings/decode.jsonl` 記下辨識時實際使用的模型、profile、hotwords、prompt 等（長文字只存 hash，全文另存一次），供修正與日後訓練使用。只存在本機。
+- **授權**：第三方授權清單寫明 PyInstaller 的 bootloader 例外與 MPL 套件的原始碼位置；附上 Semantic UI／Fomantic-UI 的 MIT 全文。
 - **防止重複啟動**：程式已經在執行時再點一次捷徑，不會再開出第二個 WhisperWriter（兩個系統匣圖示、模型載入兩次、每次口述打兩次字），而是把已在執行的那一個的視窗帶到前面。如果已在執行的那一個沒有回應，會顯示「WhisperWriter 已在執行但沒有回應」並說明怎麼處理，不會自動結束它。**升級到這一版之後請重新啟動 WhisperWriter 一次**：升級前就在執行的舊版不認得新的防重複機制，在它結束之前仍可能同時存在兩個。
 
 ## 0.2.0-rc.8（未發布）
