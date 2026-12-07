@@ -15,17 +15,18 @@ itself now always fetches the app-only MSI, and copies the model in use into the
 first when it is the one the full MSI bundles (UpdateController's `before_install`).
 """
 import os
+import sys
 import threading
 
-from PySide6.QtCore import QObject, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QAction
+from PySide6.QtCore import QObject, QProcess, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QAction, QDesktopServices
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 import icons
 import models
 import updater
 from i18n import QT_TRANSLATE_NOOP, translate
-from semantic_qt import LoaderRing, Message, Modal, Progress
+from semantic_qt import LoaderRing, Message, Modal, Progress, TextArea
 from semantic_qt.modal import ACCEPT, REJECT
 from semantic_qt.stylesheet import PRIMARY_VARIANT, ROLE, VARIANT
 
@@ -454,13 +455,68 @@ class ModelRow(QWidget):
         _download_icon(button, primary)
 
 
+def reveal_in_folder(path, platform=None, start_detached=None, open_url=None):
+    """Show `path` in the file manager (#63): Explorer opens its folder with the file selected;
+    elsewhere the folder is opened (there is no portable "select"). True when it was started."""
+    platform = platform or sys.platform
+    if platform == 'win32':
+        start = start_detached or QProcess.startDetached
+        return bool(start('explorer.exe', ['/select,', os.path.normpath(path)]))
+    opener = open_url or QDesktopServices.openUrl
+    return bool(opener(QUrl.fromLocalFile(os.path.dirname(os.path.abspath(path)))))
+
+
+class DownloadedModal(Modal):
+    """The finished download (#63): which file, where it is (the full path, selectable),
+    「開啟資料夾」 (Explorer with the file selected; the dialog stays), and 「使用這個模型」, which
+    sets the model path and rebuilds the engine. A model that is already the one in use says
+    so instead, and offers no switch. 「關閉」 changes nothing."""
+
+    useRequested = Signal(str)
+
+    def __init__(self, path, in_use, reveal, parent=None):
+        super().__init__(tr_models(MODEL_DIALOG_TITLE), translate(
+            'update_ui', '{file} was downloaded and verified.').format(file=os.path.basename(path)),
+            parent)
+        self.setModal(False)
+        self.path = path
+        where = QLabel(translate('update_ui', 'Saved to'))
+        where.setProperty(ROLE, 'field-label')
+        self.content_layout.addWidget(where)
+        # three lines: a Windows path under a long user name wraps to three in this dialog
+        self.path_box = TextArea(path, rows=3)
+        self.path_box.setReadOnly(True)
+        self.content_layout.addWidget(self.path_box)
+        self.in_use_message = None
+        if in_use:
+            self.in_use_message = Message(None, translate(
+                'update_ui', 'This model is the one in use.'), variant='positive')
+            self.content_layout.addWidget(self.in_use_message)
+        # 「開啟資料夾」 does not close the dialog: the user may still want to use the model
+        self.folder_button = QPushButton(translate('update_ui', 'Open folder'))
+        self.folder_button.setAutoDefault(False)
+        self.folder_button.clicked.connect(lambda _checked=False: reveal(path))
+        self.actions_layout.addWidget(self.folder_button)
+        self.close_button = self.add_action(translate('update_ui', 'Close'), REJECT,
+                                            primary=in_use)
+        self.use_button = None
+        if not in_use:
+            self.use_button = self.add_action(translate('update_ui', 'Use this model'), ACCEPT,
+                                              primary=True)
+            self.use_button.clicked.connect(lambda _checked=False: self.useRequested.emit(path))
+
+    def path_text(self):
+        return self.path_box.toPlainText()
+
+
 class ModelController(QObject):
     """
     The 「下載模型」 flow: list the models release, let the user pick, download with progress
     and cancel, then hand the new file to `on_installed(path)` (main.py rebuilds the engine, no
-    restart). `client_factory()` returns (updater.Updater-like client or None, reason).
-    Nothing is requested before the user clicks 「下載模型」, and nothing is downloaded before a
-    model is picked. The client's token never appears in anything shown or logged.
+    restart) and show the finished download (DownloadedModal). `client_factory()` returns
+    (updater.Updater-like client or None, reason). Nothing is requested before the user clicks
+    「下載模型」, and nothing is downloaded before a model is picked. The client's token never
+    appears in anything shown or logged.
 
     `redownload()` (#62) downloads a catalogue model again over a corrupt file.
     """
@@ -485,13 +541,30 @@ class ModelController(QObject):
         self.listing = None
         self.list_modal = None
         self.progress_modal = None
+        self.downloaded_modal = None         # the finished download's dialog (#63)
         self.cancel_event = None
         self.downloading = False
-        self._redownload = None            # (model key, path) while its listing is fetched
+        self._redownload = None              # (model key, path) while its listing is fetched
+        # main.py hands over what the finished-download dialog does (bind_model_actions); until
+        # then it only shows the file
+        self.use_model = None                # use_model(path): set the model path, rebuild
+        self.model_in_use = lambda: None     # the path of the model in use now
+        self.reveal = reveal_in_folder
         self.listFinished.connect(self.on_list_finished)
         self.relistFinished.connect(self.on_relist_finished)
         self.downloadProgress.connect(self.on_download_progress)
         self.downloadFinished.connect(self.on_download_finished)
+
+    def bind_model_actions(self, use_model=None, model_in_use=None, reveal=None):
+        """What the finished-download dialog's buttons do (#63): `use_model(path)` (main.py:
+        set model_options.whispercpp.model_path and rebuild the engine once), `model_in_use()`
+        (the path of the model in use now, or None) and `reveal(path)` (Explorer)."""
+        if use_model is not None:
+            self.use_model = use_model
+        if model_in_use is not None:
+            self.model_in_use = model_in_use
+        if reveal is not None:
+            self.reveal = reveal
 
     # -- the list ----------------------------------------------------------------------------
 
@@ -632,6 +705,7 @@ class ModelController(QObject):
         if self.downloading or self.client is None or self.listing is None:
             return
         self._close_list()
+        self._close_downloaded()
         print(f'models: downloading {remote.file}')
         self.cancel_event = threading.Event()
         self.downloading = True
@@ -694,3 +768,33 @@ class ModelController(QObject):
         self.notify(title, translate('update_ui', '{file} downloaded; loading it now.').format(
             file=os.path.basename(path)))
         self.on_installed(path)
+        self._show_downloaded(path)
+
+    # -- after the download (#63) -------------------------------------------------------------
+
+    def _show_downloaded(self, path):
+        self._close_downloaded()
+        try:
+            current = self.model_in_use()
+        except Exception as e:      # noqa: BLE001 -- the dialog must not depend on the lookup
+            print(f'models: could not tell which model is in use: {type(e).__name__}')
+            current = None
+        in_use = bool(current) and _same_file(current, path)
+        modal = DownloadedModal(path, in_use, lambda p: self.reveal(p))
+        modal.useRequested.connect(self._use_requested)
+        self.downloaded_modal = modal
+        modal.show()
+
+    def _use_requested(self, path):
+        if self.use_model is not None:
+            self.use_model(path)
+
+    def _close_downloaded(self):
+        modal, self.downloaded_modal = self.downloaded_modal, None
+        if modal is not None:
+            modal.close()
+            modal.deleteLater()
+
+
+def _same_file(a, b):
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))

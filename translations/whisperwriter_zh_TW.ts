@@ -1553,6 +1553,10 @@ The third-party components shipped with the program and the full texts of their 
         <translation>WhisperWriter 已在系統匣執行，按錄音快捷鍵就能口述。按一下系統匣圖示或選「設定」開啟視窗，選「結束」結束。</translation>
     </message>
     <message>
+        <source>The model path was not changed: {error}</source>
+        <translation>模型路徑沒有變更：{error}</translation>
+    </message>
+    <message>
         <source>The transcription engine is reloading; try again in a moment.</source>
         <translation>轉寫引擎正在重新載入，請稍後再試。</translation>
     </message>
@@ -2517,6 +2521,26 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Download</source>
         <translation>下載</translation>
+    </message>
+    <message>
+        <source>{file} was downloaded and verified.</source>
+        <translation>{file} 已下載並通過驗證。</translation>
+    </message>
+    <message>
+        <source>Saved to</source>
+        <translation>儲存位置</translation>
+    </message>
+    <message>
+        <source>This model is the one in use.</source>
+        <translation>這個模型正在使用中。</translation>
+    </message>
+    <message>
+        <source>Open folder</source>
+        <translation>開啟資料夾</translation>
+    </message>
+    <message>
+        <source>Use this model</source>
+        <translation>使用這個模型</translation>
     </message>
     <message>
         <source>This build cannot download models ({reason}). Copy a ggml model file into {folder} instead.</source>

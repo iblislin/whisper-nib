@@ -113,6 +113,8 @@ LAUNCH_HINT_MESSAGE = QT_TRANSLATE_NOOP(
             'Click the tray icon or choose "Settings" to open the window; choose Exit to quit.')
 ENGINE_RELOADED = QT_TRANSLATE_NOOP('main', 'The transcription engine now follows the new settings.')
 ENGINE_FAILED = QT_TRANSLATE_NOOP('main', 'The transcription engine could not be loaded: {error}')
+# 「使用這個模型」 (#63) could not store the choice; nothing was changed.
+MODEL_NOT_USED = QT_TRANSLATE_NOOP('main', 'The model path was not changed: {error}')
 ENGINE_RELOADING = QT_TRANSLATE_NOOP(
     'main', 'The transcription engine is reloading; try again in a moment.')
 # The activation chord was pressed while the first engine of this run is still being built (#50).
@@ -986,6 +988,9 @@ class WhisperWriterApp(QObject):
         # The client factory is handed over uncalled; the controller calls it when needed.
         self.model_controller = update_ui.ModelController(
             updater.client_from_environment, self.notify, self.on_model_installed, parent=self)
+        # what the finished-download dialog's 「使用這個模型」 does, and which model is in use (#63)
+        self.model_controller.bind_model_actions(use_model=self.use_model,
+                                                 model_in_use=self.model_in_use)
 
     def on_model_installed(self, path):
         if ConfigManager.get_config_value('model_options', 'use_api'):
@@ -993,6 +998,34 @@ class WhisperWriterApp(QObject):
         if ConfigManager.get_config_value('model_options', 'local', 'backend') != 'whispercpp':
             return
         self.reload_backend()
+
+    def model_in_use(self):
+        """The path of the model the whisper.cpp engine uses (or would load now), or None."""
+        return models.resolve_model(models.configured_model_path(_model_options())).path
+
+    def use_model(self, path):
+        """「使用這個模型」 (#63): the one place a model choice is written. Sets
+        model_options.whispercpp.model_path to `path`, saves, shows it in the settings form and
+        rebuilds the engine once, as a settings change that needs a reload does. Nothing is
+        changed (and a notice says why) when the configuration cannot be stored."""
+        keys = ('model_options', 'whispercpp', 'model_path')
+        manager = ConfigManager._require()
+        if manager.read_only:
+            self.notify(TRAY_HINT_TITLE, tr(MODEL_NOT_USED).format(
+                error='\n'.join(ConfigManager.get_notices())))
+            return
+        before = ConfigManager.get_config_value(*keys)
+        try:
+            ConfigManager.set_config_value(path, *keys)
+            ConfigManager.save_config()
+        except (OSError, ValueError, RuntimeError) as error:
+            ConfigManager.set_config_value(before, *keys)
+            self.notify(TRAY_HINT_TITLE, tr(MODEL_NOT_USED).format(error=error))
+            return
+        show = getattr(getattr(self, 'settings_window', None), 'show_config_value', None)
+        if callable(show):
+            show(*keys)
+        self.on_model_installed(path)
 
     def redownload_failed_model(self):
         """「重新下載這個模型」 (#62): download the model that failed to load again, over the same

@@ -74,6 +74,7 @@ class Flow(unittest.TestCase):
         # the list has no buttons since rc.6 (item 18b).
         self.addCleanup(self.ctl._close_progress)
         self.addCleanup(self.ctl._close_list)
+        self.addCleanup(self.ctl._close_downloaded)      # #63: the finished download's dialog
         # environ for "already downloaded": the models dir of this test
         self.patch = mock.patch.object(models, 'models_dir', lambda environ=None: self.dir)
         self.patch.start()
