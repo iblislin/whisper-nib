@@ -148,6 +148,71 @@ def precedence_rows(config, environ, frozen=None):
     return rows
 
 
+# 0.2.1 #59: the whisper.cpp files the settings window no longer shows (ui(hidden=True)):
+# (setting key under model_options.whispercpp, the row's label)
+WHISPERCPP_FILES = (
+    ('server_path', QT_TRANSLATE_NOOP('diagnostics', 'whisper-server')),
+    ('vad_model_path', QT_TRANSLATE_NOOP('diagnostics', 'VAD model')),
+)
+YES = QT_TRANSLATE_NOOP('diagnostics', 'yes')
+NO = QT_TRANSLATE_NOOP('diagnostics', 'no')
+BUNDLED_SOURCE = QT_TRANSLATE_NOOP('diagnostics', 'bundled')
+CONFIG_FILE_SOURCE = QT_TRANSLATE_NOOP('diagnostics', 'configuration file')
+FILE_ROW = QT_TRANSLATE_NOOP('diagnostics', '{path} (exists: {exists}; source: {source})')
+SERVER_MISSING = QT_TRANSLATE_NOOP('diagnostics',
+                                   'whisper-server was not found; see Diagnostics.')
+VAD_MISSING = QT_TRANSLATE_NOOP(
+    'diagnostics', 'VAD model not found, so VAD filter cannot work; see Diagnostics.')
+
+
+def whispercpp_file(config, key, frozen=None, executable=None):
+    """(path, exists, source) of the whisper.cpp file setting `key`: the path as the backend
+    resolves it (whispercpp_backend.parse_options: relative to the install dir), whether it is
+    a file, and 'bundled' when it lies inside the install dir, else 'config'. (None, False,
+    None) when the setting is not set."""
+    configured = _section(config, 'model_options', 'whispercpp', key)
+    if not configured:
+        return None, False, None
+    path = os.path.abspath(app_paths.resolve_install_path(configured, frozen, executable))
+    install = os.path.abspath(app_paths.install_dir(frozen, executable))
+    try:
+        inside = os.path.commonpath([path, install]) == install
+    except ValueError:        # another drive (Windows)
+        inside = False
+    return path, os.path.isfile(path), 'bundled' if inside else 'config'
+
+
+def whispercpp_file_rows(config, frozen=None, executable=None):
+    """[(label, value)] for the whisper.cpp files: path, exists, source."""
+    rows = []
+    for key, label in WHISPERCPP_FILES:
+        path, exists, source = whispercpp_file(config, key, frozen, executable)
+        if path is None:
+            value = tr(UNSET)
+        else:
+            value = tr(FILE_ROW).format(
+                path=path, exists=tr(YES) if exists else tr(NO),
+                source=tr(BUNDLED_SOURCE if source == 'bundled' else CONFIG_FILE_SOURCE))
+        rows.append((tr(label), value))
+    return rows
+
+
+def whispercpp_problems(config, frozen=None, executable=None):
+    """The Status page's hint (0.2.1 #59): [message] for each whisper.cpp file that is missing
+    while it is needed -- whisper-server with the whispercpp backend, the VAD model while VAD
+    filter is on too; [] when nothing is wrong or the backend is not in use."""
+    options = _section(config, 'model_options') or {}
+    if options.get('use_api') or _section(options, 'local', 'backend') != 'whispercpp':
+        return []
+    out = []
+    if not whispercpp_file(config, 'server_path', frozen, executable)[1]:
+        out.append(tr(SERVER_MISSING))
+    if _section(options, 'local', 'vad_filter') \
+            and not whispercpp_file(config, 'vad_model_path', frozen, executable)[1]:
+        out.append(tr(VAD_MISSING))
+    return out
+
+
 def path_rows(config, environ, frozen=None):
     return [
         (translate('diagnostics', 'Config file'),
@@ -159,7 +224,7 @@ def path_rows(config, environ, frozen=None):
         (translate('diagnostics', 'User data'), app_paths.user_data_dir(environ)),
         (translate('diagnostics', 'Program resources (bundle)'), app_paths.bundle_dir(frozen)),
         (translate('diagnostics', 'Install location'), app_paths.install_dir(frozen)),
-    ]
+    ] + whispercpp_file_rows(config, frozen)
 
 
 def environment_rows(environment, runtime):

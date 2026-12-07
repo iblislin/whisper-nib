@@ -1381,6 +1381,42 @@ The third-party components shipped with the program and the full texts of their 
         <translation>whisper.cpp GPU 編號</translation>
     </message>
     <message>
+        <source>whisper-server</source>
+        <translation>whisper-server</translation>
+    </message>
+    <message>
+        <source>VAD model</source>
+        <translation>VAD 模型</translation>
+    </message>
+    <message>
+        <source>yes</source>
+        <translation>是</translation>
+    </message>
+    <message>
+        <source>no</source>
+        <translation>否</translation>
+    </message>
+    <message>
+        <source>bundled</source>
+        <translation>內附</translation>
+    </message>
+    <message>
+        <source>configuration file</source>
+        <translation>設定檔</translation>
+    </message>
+    <message>
+        <source>{path} (exists: {exists}; source: {source})</source>
+        <translation>{path}（存在：{exists}；來源：{source}）</translation>
+    </message>
+    <message>
+        <source>whisper-server was not found; see Diagnostics.</source>
+        <translation>找不到 whisper-server；詳見「診斷」。</translation>
+    </message>
+    <message>
+        <source>VAD model not found, so VAD filter cannot work; see Diagnostics.</source>
+        <translation>找不到 VAD 模型，VAD 過濾無法使用；詳見「診斷」。</translation>
+    </message>
+    <message>
         <source>Config file</source>
         <translation>設定檔</translation>
     </message>

@@ -781,6 +781,7 @@ class WhisperWriterApp(QObject):
     # ----------------------------------------------------------------------------------
     def status_facts(self):
         import app_info
+        import diagnostics
         options = _model_options() or {}
         local = options.get('local') or {}
         engine = getattr(self, 'local_model', None)
@@ -814,6 +815,8 @@ class WhisperWriterApp(QObject):
             'mode': app_info.mode_text({'model_options': options}),
             'model': model,
             'model_missing': missing,
+            # 0.2.1 #59: whisper-server / VAD model missing -> the Status page's hint line
+            'path_problems': diagnostics.whispercpp_problems({'model_options': options}),
             'device': device,
             'last_transcription_s': getattr(self, 'last_transcription_s', None),
             'last_audio_s': getattr(self, 'last_audio_s', None),
