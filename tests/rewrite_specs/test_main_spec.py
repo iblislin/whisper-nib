@@ -2970,10 +2970,20 @@ class EntryPointSpec(Base):
                   and isinstance(n.test.comparators[0], ast.Constant)
                   and n.test.comparators[0].value == '__main__']
         self.assertEqual(len(guards), 1)
-        code = compile(ast.Module(body=guards[0].body, type_ignores=[]), 'main_block', 'exec')
+        # #57: the claim is the module's prologue, before the heavy imports: the `_CLAIM = ...`
+        # assignment and the `if _CLAIM == WOKE` exit. Run as __main__, they come first.
+        prologue = [n for n in tree.body
+                    if (isinstance(n, ast.Assign) and len(n.targets) == 1
+                        and isinstance(n.targets[0], ast.Name) and n.targets[0].id == '_CLAIM')
+                    or (isinstance(n, ast.If) and isinstance(n.test, ast.Compare)
+                        and isinstance(n.test.left, ast.Name) and n.test.left.id == '_CLAIM')]
+        self.assertEqual(len(prologue), 2)
+        self.assertLess(tree.body.index(prologue[-1]), tree.body.index(guards[0]))
+        code = compile(ast.Module(body=prologue + guards[0].body, type_ignores=[]),
+                       'main_block', 'exec')
         self.fake_cls = mock.Mock(name='WhisperWriterApp')
         order = self.order = []
-        namespace = dict(vars(main), WhisperWriterApp=self.fake_cls,
+        namespace = dict(vars(main), WhisperWriterApp=self.fake_cls, __name__='__main__',
                          report_not_responding=lambda: order.append('not-responding dialog'),
                          report_cannot_wake=lambda: order.append('cannot-wake dialog'))
         import selftest
