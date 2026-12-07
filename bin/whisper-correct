@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 from PySide6.QtCore import QCoreApplication
 from PySide6.QtNetwork import QLocalSocket
 
-from correction_ipc import ipc_name
+from correction_ipc import ipc_name, legacy_ipc_name
 
 TIMEOUT_MS = 1000
 
@@ -36,14 +36,26 @@ def main():
     # Qt's socket classes still expect a core application object to exist.
     app = QCoreApplication(sys.argv)  # noqa: F841 -- must stay alive
     name = ipc_name()
-    if name is None:
-        # correction_ipc already printed why (no passwd entry and no home directory)
-        print('whisper-correct: there is no local socket for this user', file=sys.stderr)
-        return 1
-    sock = QLocalSocket()
-    sock.connectToServer(name)
-    if not sock.waitForConnected(TIMEOUT_MS):
-        print('whisper-correct: WhisperWriter is not running (no socket %s)' % name, file=sys.stderr)
+    sock, attempted = None, []
+    # The second name is the pre-0.2.1 socket, for a WhisperWriter still running after a source
+    # update (correction_ipc.legacy_ipc_name; remove it after 0.3.0). It is tried once, and only
+    # when the new socket did not answer.
+    for candidate in (name, legacy_ipc_name()):
+        if candidate is None or candidate in attempted:
+            continue
+        attempted.append(candidate)
+        sock = QLocalSocket()
+        sock.connectToServer(candidate)
+        if sock.waitForConnected(TIMEOUT_MS):
+            break
+        sock = None
+    if sock is None:
+        if name is None:
+            # correction_ipc already printed why (no passwd entry and no home directory)
+            print('whisper-correct: there is no local socket for this user', file=sys.stderr)
+        else:
+            print('whisper-correct: WhisperWriter is not running (no socket %s)' % name,
+                  file=sys.stderr)
         return 1
     # Default `toggle`, so the one window-manager key both opens and dismisses the popup;
     # `whisper-correct open` only ever opens it.

@@ -218,3 +218,24 @@ def ipc_name(environ=None, platform=None):
         return f'whisperwriter-{windows_user()}'.replace('\\', '_')
     paths = default_posix_paths()
     return None if paths is None else paths[0]
+
+
+def legacy_ipc_name(environ=None, platform=None):
+    """The socket name WhisperWriter before 0.2.1 listened on, exactly as its ipc_name() built it.
+
+    A bare QLocalServer name (Qt resolves it under QDir::tempPath(), i.e. /tmp/whisperwriter-<uid>
+    on Linux; a named pipe on Windows) built from the uid, or from %USERNAME% on Windows.
+
+    It exists only for the upgrade window: after a source update a still-running older
+    WhisperWriter keeps answering `bin/whisper-correct` on this name until it is restarted.
+    The client tries it once when the new socket is not there; the app itself never listens
+    on it. Remove this function, and the client's fallback, after 0.3.0.
+    """
+    environ = os.environ if environ is None else environ
+    platform = sys.platform if platform is None else platform
+    override = environ.get(IPC_NAME_ENV)
+    if override:
+        return override
+    # Windows has no os.getuid; the user name served the same purpose there.
+    user = environ.get('USERNAME', 'user') if platform == 'win32' else os.getuid()
+    return f'whisperwriter-{user}'
