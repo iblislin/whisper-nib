@@ -33,6 +33,7 @@ import test_status_page as tsp  # noqa: E402
 import test_whispercpp_backend as twb  # noqa: E402
 import tray  # noqa: E402
 import whispercpp_backend as wcpp  # noqa: E402
+from test_app_window import build  # noqa: E402
 
 MB = 2 ** 20
 
@@ -446,6 +447,90 @@ class StatusRowSpec(unittest.TestCase):
         page.refresh_facts()
         self.assertIn(tsp.FACTS['model'], tsp.rows(page)['模型'])
         self.assertIsNone(self.model_row(page)[3])
+
+
+def use_zh_tw():
+    import i18n_support
+    i18n_support.use_language('zh_TW')
+
+
+class FirstLoadWordingSpec(unittest.TestCase):
+    """The run's first load says 「正在載入模型…」; only a real rebuild says it reloads."""
+
+    def window(self):
+        w = build(self)
+        w.resize(900, 700)
+        w.show()
+        APP.processEvents()
+        return w
+
+    def test_the_overlay_and_the_status_message_say_loading_on_the_first_load(self):
+        w = self.window()
+        w.set_reloading(True, None, first=True)
+        self.assertTrue(w.reload_overlay.text().startswith('正在載入模型…'))
+        self.assertEqual(w.status_page.reloading_message.text(), '正在載入模型…')
+        self.assertTrue(w.status_page.reloading_message.isVisibleTo(w.status_page))
+
+    def test_a_rebuild_still_says_reloading(self):
+        w = self.window()
+        w.set_reloading(True)
+        self.assertTrue(w.reload_overlay.text().startswith('正在重新載入引擎…'))
+        self.assertEqual(w.status_page.reloading_message.text(), '正在重新載入引擎…')
+
+    def test_the_wording_goes_back_to_reloading_after_the_first_load(self):
+        w = self.window()
+        w.set_reloading(True, None, first=True)
+        w.set_reloading(False)
+        w.set_reloading(True)
+        self.assertTrue(w.reload_overlay.text().startswith('正在重新載入引擎…'))
+        self.assertEqual(w.status_page.reloading_message.text(), '正在重新載入引擎…')
+
+    def test_the_page_refresh_keeps_the_first_load_wording(self):
+        w = self.window()
+        w.set_status_provider(lambda: {'reloading': True, 'first_load': True})
+        w.status_page.refresh_facts()
+        self.assertEqual(w.status_page.reloading_message.text(), '正在載入模型…')
+        w.set_status_provider(lambda: {'reloading': True, 'first_load': False})
+        w.status_page.refresh_facts()
+        self.assertEqual(w.status_page.reloading_message.text(), '正在重新載入引擎…')
+
+    def test_english_wording(self):
+        import i18n
+        i18n.uninstall()
+        self.addCleanup(use_zh_tw)
+        w = self.window()
+        w.set_reloading(True, None, first=True)
+        self.assertTrue(w.reload_overlay.text().startswith('Loading the model…'))
+        self.assertEqual(w.status_page.reloading_message.text(), 'Loading the model…')
+        w.set_reloading(False)
+        w.set_reloading(True)
+        self.assertEqual(w.status_page.reloading_message.text(), 'Reloading the engine…')
+
+    def test_main_asks_for_first_load_wording_only_for_the_first_load(self):
+        window = mock.Mock()
+        host = SimpleNamespace(settings_window=window)
+        main.WhisperWriterApp._show_reloading(host, True, 3.0, first=True)
+        window.set_reloading.assert_called_once_with(True, 3.0, first=True)
+        window.reset_mock()
+        main.WhisperWriterApp._show_reloading(host, True, 3.0)
+        window.set_reloading.assert_called_once_with(True, 3.0)
+
+    def test_load_engine_marks_the_load_as_the_first(self):
+        host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
+        host._show_reloading = mock.Mock()
+        host._run_off_gui = mock.Mock()
+        with mock.patch.object(main, '_model_options', return_value={}), \
+                mock.patch.object(main.load_times, 'model_key', return_value='K'):
+            host.load_engine()
+        host._show_reloading.assert_called_once_with(True, None, first=True)
+
+    def test_status_facts_say_whether_it_is_the_first_load(self):
+        for loading in (True, False):
+            host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
+            host._engine_loading = loading
+            with mock.patch.object(main, '_model_options', return_value={'use_api': True, 'api': {}}), \
+                    mock.patch.object(main.ConfigManager, 'get_config_value', return_value=None):
+                self.assertIs(main.WhisperWriterApp.status_facts(host)['first_load'], loading)
 
 
 if __name__ == '__main__':

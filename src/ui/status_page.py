@@ -56,6 +56,8 @@ HEADER_SHARE = QT_TRANSLATE_NOOP('status_page', 'Share')
 APP_NAME = 'WhisperWriter'      # the program's own name is not translated
 GPU_NOT_USED = QT_TRANSLATE_NOOP('status_page', 'GPU not used')
 RELOADING = QT_TRANSLATE_NOOP('status_page', 'Reloading the engine…')
+# #51: the run's first load is not a reload
+LOADING = QT_TRANSLATE_NOOP('status_page', 'Loading the model…')
 # rc.5 item 22: the app-only install has no model until one is downloaded
 NO_MODEL = QT_TRANSLATE_NOOP('status_page', 'No model downloaded yet')
 DOWNLOAD_MODEL = QT_TRANSLATE_NOOP('status_page', 'Download model')
@@ -319,7 +321,8 @@ class StatusPage(QWidget):
     def set_listening_keys(self, activation_key):
         self.keys.set_chords(activation_key)
 
-    def set_reloading(self, reloading):
+    def set_reloading(self, reloading, first=False):
+        self.reloading_message.setText(tr(LOADING if first else RELOADING))
         self.reloading_message.setVisible(bool(reloading))
 
     # -- showing -----------------------------------------------------------------------------
@@ -406,7 +409,7 @@ class StatusPage(QWidget):
         self._set('device', facts.get('device') or DASH)
         self._set('last', last_transcription_text(facts.get('last_transcription_s'),
                                                   facts.get('last_audio_s')))
-        self.set_reloading(facts.get('reloading'))
+        self.set_reloading(facts.get('reloading'), first=bool(facts.get('first_load')))
 
     def show_snapshot(self, snapshot):
         """The measured rows: a total, and under it one row per process with its share."""

@@ -467,7 +467,8 @@ class WhisperWriterApp(QObject):
         self._first_load_key = load_times.model_key(_model_options())
         self._first_load_started = _clock_of(self)()
         store = getattr(self, 'load_times', None)
-        self._show_reloading(True, store.get(self._first_load_key) if store is not None else None)
+        self._show_reloading(True, store.get(self._first_load_key) if store is not None else None,
+                             first=True)
         self._run_off_gui(self._load_first_engine, self._engine_loaded)
 
     def _load_first_engine(self):
@@ -634,10 +635,14 @@ class WhisperWriterApp(QObject):
             self.notify(TRAY_HINT_TITLE, tr(ENGINE_RELOADED))
         self.reload_backend_if_pending()
 
-    def _show_reloading(self, reloading, last_seconds=None):
+    def _show_reloading(self, reloading, last_seconds=None, first=False):
+        """`first`: the run's first load, worded 'Loading the model', not 'Reloading' (#51)."""
         window = getattr(self, 'settings_window', None)
         if window is not None:
-            window.set_reloading(reloading, last_seconds)
+            if first:
+                window.set_reloading(reloading, last_seconds, first=True)
+            else:
+                window.set_reloading(reloading, last_seconds)
 
     def _run_off_gui(self, work, done):
         """Run `work()` on a worker thread; `done(result, error)` then runs on the GUI thread."""
@@ -704,6 +709,7 @@ class WhisperWriterApp(QObject):
         # While the first engine loads: the stage and, in the read stage, its percent (#51).
         loading = bool(getattr(self, '_engine_loading', False))
         return {
+            'first_load': loading,
             'load_stage_text': getattr(self, '_load_stage_text', None) if loading else None,
             'load_percent': getattr(self, '_load_percent', None) if loading else None,
             'activation_key': ConfigManager.get_config_value('recording_options', 'activation_key'),

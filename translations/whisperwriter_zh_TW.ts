@@ -261,6 +261,10 @@ The third-party components shipped with the program and the full texts of their 
         <translation>正在重新載入引擎…</translation>
     </message>
     <message>
+        <source>Loading the model…</source>
+        <translation>正在載入模型…</translation>
+    </message>
+    <message>
         <source>{seconds} s elapsed</source>
         <translation>已經過 {seconds} 秒</translation>
     </message>
@@ -2095,6 +2099,10 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Reloading the engine…</source>
         <translation>正在重新載入引擎…</translation>
+    </message>
+    <message>
+        <source>Loading the model…</source>
+        <translation>正在載入模型…</translation>
     </message>
     <message>
         <source>No model downloaded yet</source>
