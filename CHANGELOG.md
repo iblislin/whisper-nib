@@ -19,6 +19,7 @@ WhisperWriter zh-TW 這個分支自己的版本歷史，新的在上面，依 Wi
 - **Linux**：WhisperWriter 被強制結束或當掉時，whisper-server 會跟著結束，不再占著 GPU；`whisper-correct` 在升級後的過渡期也找得到仍在執行的舊版。
 - **錄音記錄辨識條件**：保存的每段錄音在 `recordings/decode.jsonl` 記下辨識時實際使用的模型、profile、hotwords、prompt 等（長文字只存 hash，全文另存一次），供修正與日後訓練使用。只存在本機。
 - **授權**：第三方授權清單寫明 PyInstaller 的 bootloader 例外與 MPL 套件的原始碼位置；附上 Semantic UI／Fomantic-UI 的 MIT 全文。
+- **啟動不再多送一次探測請求（#49）**：有設定自訂詞彙（hotwords）時，引擎啟動不再送一個 1 秒靜音的請求來數 prompt token。whisper.cpp 每個請求都跑完整的 30 秒 encoder 視窗，所以這一步在只有 CPU 的電腦上要 35～47 秒。現在改由模型檔自己的詞彙表在本機計算（與 whisper.cpp 的 tokenizer 逐筆一致），啟動時間回到只剩載入模型；模型檔讀不出來時才退回舊做法。
 - **防止重複啟動**：程式已經在執行時再點一次捷徑，不會再開出第二個 WhisperWriter（兩個系統匣圖示、模型載入兩次、每次口述打兩次字），而是把已在執行的那一個的視窗帶到前面。如果已在執行的那一個沒有回應，會顯示「WhisperWriter 已在執行但沒有回應」並說明怎麼處理，不會自動結束它。**升級到這一版之後請重新啟動 WhisperWriter 一次**：升級前就在執行的舊版不認得新的防重複機制，在它結束之前仍可能同時存在兩個。
 
 ## 0.2.0-rc.8（未發布）

@@ -549,7 +549,7 @@ def transcribe_local(audio_data, local_model=None, context=None):
 
     `context` is the text of the segment before (continuous mode, opt-in): it is appended to
     the prompt of this one request. For whisper.cpp the prompt is the hotwords string, so the
-    backend adopts the changed hotwords (one prompt probe) and the next call without a context
+    backend adopts the changed hotwords (its token count is recomputed locally) and the next call without a context
     adopts the configured ones again.
     """
     if local_model is None:

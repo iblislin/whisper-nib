@@ -163,7 +163,7 @@ def log_startup_phase(phase, detail=''):
 
 def _engine_load_detail(model):
     """The model-load share of an engine's build, when the backend measured it (whisper.cpp:
-    the server's load time; the rest is the prompt probe and the process start)."""
+    the server's load time; the rest is the process start)."""
     load_s = getattr(getattr(model, 'server', None), 'load_s', None)
     if isinstance(load_s, (int, float)):
         return f' (model load {load_s:.2f} s)'

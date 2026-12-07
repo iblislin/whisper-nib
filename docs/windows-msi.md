@@ -119,7 +119,7 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 
 ### `--selftest`
 
-`WhisperWriter.exe --selftest <wav> [--report <json>] [--no-gpu] [--load-only] [--hold <秒>]`：不開任何視窗，載入真正的使用者設定 → 啟動後端 → 轉寫 → 後處理，印出字數，並把細節寫進 JSON（視窗程式不一定有 stdout）。也可以拿來在同事的電腦上診斷，例如 `--report %TEMP%\ww.json` 不加 `--no-gpu`，看 `load_s`、`transcribe_s` 與 `whisperwriter.log` 裡 whisper-server 的 backend 訊息。`--load-only`（CI 用，#12）啟動引擎就停：清掉自訂詞彙（啟動時的 prompt 探測本身就是一次 whisper-server 請求）、不轉寫，報告帶 `load_only: true`、沒有 `transcribe_s`。
+`WhisperWriter.exe --selftest <wav> [--report <json>] [--no-gpu] [--load-only] [--hold <秒>]`：不開任何視窗，載入真正的使用者設定 → 啟動後端 → 轉寫 → 後處理，印出字數，並把細節寫進 JSON（視窗程式不一定有 stdout）。也可以拿來在同事的電腦上診斷，例如 `--report %TEMP%\ww.json` 不加 `--no-gpu`，看 `load_s`、`transcribe_s` 與 `whisperwriter.log` 裡 whisper-server 的 backend 訊息。`--load-only`（CI 用，#12）啟動引擎就停、不轉寫，報告帶 `load_only: true`、沒有 `transcribe_s`。自訂詞彙保留（#49 起 prompt token 數由模型檔的詞彙表在本機算，不再是一次 whisper-server 請求），報告多了 `prompt_tokens` 與 `prompt_source`；`prompt_source` 若是 `server probe`（模型檔讀不出來，退回舊的探測請求）CI 判失敗。
 
 ### CI 時間（#12）
 
