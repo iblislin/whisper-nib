@@ -30,9 +30,11 @@ TRAY_STATES = {
     'recording': QT_TRANSLATE_NOOP('main', 'recording'),
     'transcribing': QT_TRANSLATE_NOOP('main', 'transcribing'),
     'error': QT_TRANSLATE_NOOP('main', 'error'),
+    # The first engine of the run is still being built (#50); the picture is the idle logo.
+    'loading': QT_TRANSLATE_NOOP('main', 'loading the model…'),
 }
 # Statuses that have a tooltip word of their own; any other status reads as idle.
-TOOLTIP_STATUSES = ('recording', 'transcribing', 'error')
+TOOLTIP_STATUSES = ('recording', 'transcribing', 'error', 'loading')
 MESSAGE_MS = 10000
 
 
@@ -104,7 +106,8 @@ class Tray(QObject):
         self.icon.show()
 
     def set_status(self, status):
-        """Picture and tooltip for a status; anything but recording / transcribing is idle."""
+        """Picture and tooltip for a status. Only recording and transcribing have a picture of
+        their own (loading and error show the idle logo); an unknown status reads as idle."""
         self.icon.setIcon(self.icons.get(status, self.icons['idle']))
         self.icon.setToolTip(tray_tooltip(status if status in TOOLTIP_STATUSES else 'idle'))
 

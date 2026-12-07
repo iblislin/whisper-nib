@@ -52,7 +52,7 @@ DEFAULT_STALL_MS = 200
 GAP_RECORD_MS = 100
 HEARTBEAT_MS = 16
 STALL_LOG = 'stall-traces.log'
-REPLAY_START_DELAY_MS = 1000       # after the application started: the engine is up by then
+REPLAY_START_DELAY_MS = 1000       # after the application started; then it waits for the engine
 REPLAY_POLL_MS = 20
 REPLAY_DRAIN_TIMEOUT_S = 120.0     # the longest wait for the last results after the audio ended
 
@@ -706,7 +706,16 @@ class DebugSession:
             from PySide6.QtCore import QTimer
             self.replay = Replay(self.host, options.replay, options.replay_ring_ms,
                                  options.replay_exit)
-            QTimer.singleShot(REPLAY_START_DELAY_MS, self.replay.start)
+            QTimer.singleShot(REPLAY_START_DELAY_MS, self._start_replay)
+
+    def _start_replay(self):
+        """The engine is built off the GUI thread since #50, so one second after start-up it
+        may not exist yet: a host that can tell starts the replay once it does."""
+        when_ready = getattr(self.host, 'when_engine_ready', None)
+        if callable(when_ready):
+            when_ready(self.replay.start)
+        else:
+            self.replay.start()
 
     def stop(self):
         if self.replay is not None:

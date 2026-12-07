@@ -624,6 +624,23 @@ class ReplayThroughTheApplication(Isolated):
         self.assertIsNone(self.host.result_thread)
         self.typewrite.assert_not_called()
 
+    def test_the_replay_waits_for_an_engine_that_is_still_loading(self):
+        # #50: the engine is built off the GUI thread, so it may not exist one second after start.
+        self.host._engine_loading = True
+        self.host._engine_ready_callbacks = []
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            session = debug_trace.attach(
+                self.host, debug_trace.parse_options(['--replay', self.wav], {}))
+            self.addCleanup(session.stop)
+            self.assertTrue(run_event_loop(lambda: self.host._engine_ready_callbacks, 5))
+            self.assertFalse(session.replay.started)
+            self.host._engine_loading = False
+            for callback in self.host._engine_ready_callbacks:
+                callback()
+            self.assertTrue(session.replay.started)
+            self.assertTrue(run_event_loop(lambda: session.replay.done, 40), out.getvalue())
+
     def test_the_users_recordings_variable_is_put_back_and_survives_an_unreadable_file(self):
         os.environ[app_paths.RECORDINGS_ENV] = '/users/own/folder'
         self.addCleanup(os.environ.pop, app_paths.RECORDINGS_ENV, None)
