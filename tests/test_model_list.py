@@ -65,7 +65,7 @@ class Temp(unittest.TestCase):
         self.root = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.root, True)
         self.dir = os.path.join(self.root, 'models')
-        patch = mock.patch.object(models, 'models_dir', lambda environ=None: self.dir)
+        patch = mock.patch.object(models, 'model_dirs', lambda environ=None: [self.dir])
         patch.start()
         self.addCleanup(patch.stop)
         # never an rc.5 install's bundled model of the machine running the tests

@@ -73,7 +73,7 @@ class Scene(unittest.TestCase):
         redirect = contextlib.redirect_stdout(out)
         redirect.__enter__()
         self.addCleanup(redirect.__exit__, None, None, None)
-        patch = mock.patch.object(models, 'models_dir', lambda environ=None: self.dir)
+        patch = mock.patch.object(models, 'model_dirs', lambda environ=None: [self.dir])
         patch.start()
         self.addCleanup(patch.stop)
         self.cache = models.DigestCache()

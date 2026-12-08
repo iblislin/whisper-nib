@@ -67,14 +67,14 @@ class AfterTheDownload(unittest.TestCase):
     def test_a_new_model_that_becomes_the_one_in_use_rebuilds_the_engine(self):
         # no path set: the newest model of the models folder is the one in use
         with tempfile.TemporaryDirectory() as t, \
-                mock.patch.object(models, 'models_dir', lambda environ=None: t):
+                mock.patch.object(models, 'model_dirs', lambda environ=None: [t]):
             self.host.on_model_installed(self.model(t))
         self.host.reload_backend.assert_called_once_with()
 
     def test_a_new_model_while_another_is_configured_waits_for_use_and_apply(self):
         # 0.2.1 #65: 「使用」 and 套用 switch to it; the download alone rebuilds nothing
         with tempfile.TemporaryDirectory() as t, \
-                mock.patch.object(models, 'models_dir', lambda environ=None: t):
+                mock.patch.object(models, 'model_dirs', lambda environ=None: [t]):
             mine = self.model(t, 'ggml-mine.bin')
             os.utime(mine, (1, 1))
             self.cm.config['model_options']['whispercpp']['model_path'] = mine
@@ -108,7 +108,7 @@ class AfterTheDownload(unittest.TestCase):
             with mock.patch.object(main, 'create_local_model',
                                    side_effect=lambda: built.append(models.resolve_model(
                                        None, environ={'LOCALAPPDATA': t}).path) or object()), \
-                    mock.patch.object(models, 'models_dir', lambda environ=None: t):
+                    mock.patch.object(models, 'model_dirs', lambda environ=None: [t]):
                 host.on_model_installed(path)
                 self.assertTrue(pump(lambda: built))
                 self.assertTrue(pump(lambda: not host._backend_reloading))

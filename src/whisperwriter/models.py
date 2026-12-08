@@ -11,7 +11,9 @@ WhisperWriter.wxs), so a manual app-only install over a full one keeps it. A mod
 full install left under the install dir is still read (the 'bundled' rule below) until that
 install is replaced. Everything about where a model lives and how it gets there is here:
 
-- `models_dir()`: %LOCALAPPDATA%\\WhisperWriter\\models; under the app's data dir elsewhere;
+- `model_dirs()` / `models_dir()`: %LOCALAPPDATA%\\WhisperWriter\\models; under the app's data dir
+  elsewhere. `model_dirs()` lists every folder a model may be in (searched), `models_dir()` is
+  its first (written to);
 - `resolve_model()`: the model in use -- the configured path, else the newest model of the
   models directory, else the model bundled by the full MSI; None is a NORMAL state ("no model
   yet"), never an error (`model_missing()` is the question the app asks);
@@ -108,15 +110,29 @@ class NoModel(RuntimeError):
 
 # --- where models live ----------------------------------------------------------------------
 
-def models_dir(environ=None):
-    """%LOCALAPPDATA%\\WhisperWriter\\models; where LOCALAPPDATA is unset (Linux) the models
-    folder of the app's data dir (app_paths.user_data_dir). Never inside the install dir."""
+def model_dirs(environ=None):
+    """
+    EVERY folder a model may be in (#44, docs/project-rename-design.md A14), the one in use
+    first: the models folder of %LOCALAPPDATA%\\WhisperWriter, or of the new-name folder where
+    only that exists (app_paths.app_dir_candidates); where LOCALAPPDATA is unset (Linux) the
+    same under the app's data dir (app_paths.user_data_dir_candidates). While the new name still
+    equals the legacy one this is a single folder. Never inside the install dir.
+
+    The single entry for "where can a model be": everything that SEARCHES (resolve_model,
+    local_candidates, is_installed) goes through all of them; everything that WRITES (a
+    download, the bundled-model copy) uses only the first, `models_dir()`.
+    """
+    from whisperwriter import app_paths
     environ = os.environ if environ is None else environ
     local = environ.get('LOCALAPPDATA')
-    if local:
-        return os.path.join(local, 'WhisperWriter', 'models')
-    from whisperwriter import app_paths
-    return os.path.join(app_paths.user_data_dir(environ), 'models')
+    parents = (app_paths.local_data_dir_candidates(local) if local
+               else app_paths.user_data_dir_candidates(environ))
+    return [os.path.join(parent, 'models') for parent in parents]
+
+
+def models_dir(environ=None):
+    """The models folder in use and the only one written to: model_dirs()[0]."""
+    return model_dirs(environ)[0]
 
 
 def ensure_models_dir(environ=None):
@@ -166,17 +182,18 @@ def is_model_name(name):
 
 
 def downloaded_models(environ=None):
-    """[(path, mtime)] of the models in the models directory, newest first."""
-    folder = models_dir(environ)
-    try:
-        names = os.listdir(folder)
-    except OSError:
-        return []
+    """[(path, mtime)] of the models in the models directories (every one of `model_dirs()`),
+    newest first."""
     found = []
-    for name in names:
-        path = os.path.join(folder, name)
-        if is_model_name(name) and _is_model_file(path):
-            found.append((path, os.path.getmtime(path)))
+    for folder in model_dirs(environ):
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            continue
+        for name in names:
+            path = os.path.join(folder, name)
+            if is_model_name(name) and _is_model_file(path):
+                found.append((path, os.path.getmtime(path)))
     found.sort(key=lambda item: (-item[1], item[0]))
     return found
 
@@ -305,10 +322,10 @@ def fetch_listing(client):
 
 
 def is_installed(remote, environ=None):
-    """Whether the models directory already holds this model, under its current name or a legacy
-    one (`asset_names`)."""
-    folder = models_dir(environ)
-    return any(_is_model_file(os.path.join(folder, name)) for name in asset_names(remote.spec))
+    """Whether a models directory (any of `model_dirs()`) already holds this model, under its
+    current name or a legacy one (`asset_names`)."""
+    return any(_is_model_file(os.path.join(folder, name))
+               for folder in model_dirs(environ) for name in asset_names(remote.spec))
 
 
 # --- what is already on this computer, and whether it is the release's file (rc.6 item 16) ----
@@ -369,15 +386,16 @@ LocalCheck = collections.namedtuple('LocalCheck', 'state path')
 
 
 def local_candidates(remote, environ=None, frozen=None, executable=None):
-    """The files that may be `remote` on this computer: its names in the models directory (the
-    current one first, then the legacy ones, `asset_names`) and the model an rc.5 full install
-    keeps under the install dir (when its variant.txt names this model). Only non-empty files."""
+    """The files that may be `remote` on this computer: its names in the models directories
+    (every one of `model_dirs()`, the one in use first; in each the current name first, then the
+    legacy ones, `asset_names`) and the model an rc.5 full install keeps under the install dir
+    (when its variant.txt names this model). Only non-empty files."""
     found = []
-    folder = models_dir(environ)
-    for name in asset_names(remote.spec):
-        path = os.path.join(folder, name)
-        if _is_model_file(path):
-            found.append(path)
+    for folder in model_dirs(environ):
+        for name in asset_names(remote.spec):
+            path = os.path.join(folder, name)
+            if _is_model_file(path):
+                found.append(path)
     bundled = bundled_model_path(frozen, executable)
     if (_is_model_file(bundled) and _bundled_variant(frozen, executable) == remote.key
             and not any(_same_path(bundled, p) for p in found)):
@@ -488,13 +506,14 @@ def preserve_bundled_model(configured, environ=None, frozen=None, executable=Non
     variant = _bundled_variant(frozen, executable)
     spec = next((a for a in MODEL_ASSETS if a.key == variant), None)
     names = asset_names(spec) if spec else (BUNDLED_FILE,)
-    folder = models_dir(environ)
+    folder = models_dir(environ)            # the only folder written to
     size = os.path.getsize(choice.path)
-    for name in names:
-        there = os.path.join(folder, name)
-        if _is_model_file(there) and os.path.getsize(there) == size:
-            log(f'models: {name} is already in {folder}')
-            return there
+    for other in model_dirs(environ):       # a copy in either folder is kept as it is
+        for name in names:
+            there = os.path.join(other, name)
+            if _is_model_file(there) and os.path.getsize(there) == size:
+                log(f'models: {name} is already in {other}')
+                return there
     name = names[0]
     final = os.path.join(folder, name)
     from whisperwriter import updater
