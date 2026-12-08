@@ -5,7 +5,12 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依 Windows 版的 `win-v*` release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
-## 0.2.2（未發布）
+## 0.2.2
+
+- **程式內更新不再被防毒軟體當成木馬（#77）**：0.1.3 起，更新時會用一個隱藏視窗、繞過執行原則、編碼過的 PowerShell 去等程式結束再安裝 MSI；這個組合正是下載器木馬的典型行為，0.2.1 有使用者在按下「更新」時被卡巴斯基判為 `PDM:Trojan.Win32.Generic` 並刪除程式。現在程式直接啟動 Windows 內建的 `msiexec.exe`（看得到安裝進度）後自行結束，安裝完成由 MSI 重新開啟程式，整個更新過程沒有任何 PowerShell 或腳本（Windows CI 以行程建立紀錄驗證）。**注意：從 0.2.1 更新到 0.2.2 這一次，執行的仍是 0.2.1 內建的舊更新程式；裝有卡巴斯基的電腦建議這次手動下載 MSI 安裝。**
+- **Windows：Ctrl＋一般鍵的快捷鍵可以錄製與使用（#78）**：按住 Ctrl 時，鍵盤掛鉤回報的是控制字元（Ctrl+/ 變成 `\x1f`），程式查不到鍵名，所以 Ctrl+/、Ctrl+A 這類組合既錄不到也無法觸發；現在改用與修飾鍵無關的虛擬鍵碼判斷。Shift＋字母也一併可以錄製。
+- **Windows：模型放在含中文的路徑也能載入（#79）**：模型路徑有中文（解壓縮到含中文的資料夾，或 Windows 使用者名稱是中文、模型在 `%LOCALAPPDATA%` 下）時，whisper-server 會在載入模型時中止（`0xC0000409`）。現在 whisper-server 內嵌宣告 UTF-8 字碼頁的 manifest，完整的中文路徑可直接使用；Windows 10 1903 以前的系統改用 8.3 短路徑，都不行時顯示清楚的錯誤訊息。whisper-server 一律在自己的資料夾啟動（不會從模型所在的資料夾載入任何 DLL）。
+- **更新與模型改從新的公開 repo 取得，不再內嵌 token（#44）**：0.2.2 起程式內更新與模型下載都查 `iblislin/whisper-nib`（公開），程式裡不再帶任何 GitHub token。0.2.0／0.2.1 照舊能更新到 0.2.2。
 
 - **改名為 WhisperNib（#44）**：使用者看得到的名字全部改成 WhisperNib（不再帶 zh-TW）：視窗與對話框標題、系統匣提示與通知、「關於」頁、診斷、更新對話框、翻譯、開始功能表捷徑、「已安裝的應用程式」、安裝檔與 Release 名稱、README 與 release notes。內部識別字**不改**：Python 套件 `whisperwriter`、設定檔的鍵、`WHISPERWRITER_*` 環境變數、記錄檔 `whisperwriter.log`、單一執行個體的 mutex／鎖／socket 名稱、模型名稱 whisper-turbo-zhtw。
   - **Windows 安裝檔**：安裝資料夾 `%LOCALAPPDATA%\Programs\WhisperNib`、程式 `WhisperNib.exe`（工作管理員顯示 WhisperNib）；檔名 `WhisperNib-<版本>-<變體>.msi`。MSI 的 UpgradeCode 不變，從舊版是升級不是裝兩份。
@@ -13,12 +18,12 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
   - **使用者資料沿用、不搬移**：已經有資料的電腦繼續用 `%APPDATA%\WhisperWriter`、`%LOCALAPPDATA%\WhisperWriter`；全新安裝才用 `WhisperNib` 資料夾。「診斷」頁、系統匣的「開啟記錄資料夾」與 GPU 失敗通知（原本寫死 `%APPDATA%\WhisperWriter\logs`）顯示的是實際使用的資料夾。完整版 MSI 的模型資料夾跟著同一個規則。
   - **舊檔名**：每個 Release 另外附一份內容完全相同的 `WhisperWriter-zhTW-<版本>-app.msi`，讓已安裝的 0.1.3 到 0.2.1 更新程式找得到新版（保留到 0.4.0）；`SHA256SUMS.txt` 兩個檔名都列。
   - **Linux**：啟動腳本改名為 `bin/whispernib`（`bin/whisperwriter` 保留為指向它的連結，到 0.4.0）；systemd 服務改名為 `whispernib.service`（`SyslogIdentifier=whispernib`）。`tools/migrate-linux-names.sh` 預設只列出要做的事，`--apply` 才重建 `~/bin` 與 `~/.config/systemd/user` 的連結；`~/.xinitrc` 這類 dotfile 只印出建議的寫法，不會修改。`whisper-review-web` 與 `tools/dictation_stats.py` 同時讀新舊兩個 unit 名稱的 journal。
-  - 更新程式的 User-Agent 改為 `WhisperNib-updater`；來源仍只查舊 repo，新的公開 repo 與雙邊上架是之後的步驟。
+  - 更新程式的 User-Agent 改為 `WhisperNib-updater`。
 - **浮動標籤的「轉寫中」改成隨機的趣味文字（#70）**：每次開始轉寫，標籤從清單裡隨機挑一句（研墨中、洗耳恭聽中、推敲中、醞釀中……共 48 句，英文介面用 12 句英文），同一次轉寫中不換字，也不會連續兩次抽到同一句；錄音中與錯誤的文字不變，標籤寬度照樣隨文字變化。設定 › 錄音 › 提示新增「趣味狀態文字」（預設開，隨時生效，狀態視窗關閉時反灰）；關掉就固定顯示「轉寫中」。清單集中在 `src/whisperwriter/ui/status_phrases.py`。
 - **浮動標籤留在開始錄音的那個螢幕上（#72）**：雙螢幕時，在螢幕 1 開始錄音、把滑鼠移到螢幕 2 再按快捷鍵停止，標籤不再跳到螢幕 2。標籤出現時選一次螢幕（滑鼠所在的那個），轉寫、錯誤、通知都留在原處，標籤隱藏後下一次錄音才重新選；該螢幕中途被移除則退回滑鼠所在的螢幕，再不行用主螢幕。
 - **狀態頁的活動熱度圖移到 Logo 下方（#73）**：熱度圖不再有「口述活動」標題，緊接在問題提示（有問題才出現）之後、狀態表格之前；拿掉「過去一年口述了 N 天…」那句話和指標按鈕組，改成三個等寬的「附標籤按鈕」（Fomantic `ui labeled button`：按鈕顯示數字，右邊接一個白底標籤寫單位，`N 字`、`N 段`、`N token`，過去 365 天的總數）。三個按鈕是單選：點按鈕或標籤、或 Tab 到按鈕列後用左右鍵，就切換熱度圖的上色依據，目前使用的那個按鈕是主色（藍），其他是預設的灰；有口述的天數放在提示文字裡。選的依據會記住：寫在使用者資料夾的 `ui-state.json`（和修正視窗的位置一樣算介面狀態，不是設定，不進 `config.yaml`、不會匯出），下次開啟還是同一個；檔案壞掉或值不認得就回到「字」。
 - **浮動標籤的芫荽細體字型（#71）**：「趣味狀態文字」開啟時，浮動標籤（錄音中、轉寫中的趣味文字、錯誤）改用芫荽（Iansui，SIL OFL 1.1）細體衍生版的子集字型 `WhisperNib Label`，中英文同一套手寫筆觸；只內嵌標籤會出現的 244 個字（約 213 KB）。關掉「趣味狀態文字」就完全回到原本的系統字型與粗體。標籤高度兩種模式相同。字型與它的 OFL 授權放在 `assets/fonts/`，並列入第三方聲明；`tools/subset_label_font.py` 從標籤字串自動產生子集，測試確認每個標籤字都在字型裡。
-- **彩蛋：點一下狀態頁的 Logo，筆尖會原地轉一圈（#75）**：麥克風不動，下半部的筆尖以自己的中心在螢幕平面上轉一圈（1.2 秒，`ease-in-out`），再停回原位；轉動中再點不會重來，滑鼠移上去也沒有任何提示。系統關閉動畫效果時（Windows「顯示動畫」、GNOME `enable-animations`）不轉。
+- **彩蛋：點一下狀態頁的 Logo，筆尖會原地轉一圈（#75）**：麥克風不動，下半部的筆尖以自己的中心繞垂直軸立體轉一圈，像轉盤一樣變窄成側面再轉回正面（1.2 秒，`ease-in-out`），再停回原位；轉動中再點不會重來，滑鼠移上去也沒有任何提示。系統關閉動畫效果時（Windows「顯示動畫」、GNOME `enable-animations`）不轉。
 - **啟動時系統匣圖示更早出現（#69）**：設定視窗與修正視窗不再擋在系統匣圖示前面，改在第一個引擎載入之後（或第一次需要它們時）才建立。
 - **個人的 profile 資料夾（#43）**：使用者自己的 profile 放在使用者資料夾底下的 `profiles\`（Windows 是上述規則選出的資料夾，全新安裝為 `%APPDATA%\WhisperNib\profiles`；Linux 是 `~/.config/whisperwriter/profiles`），`WHISPERWRITER_PROFILES_DIR` 可以指定別的位置；`bin/` 的 Python 指令改用 `$WHISPERWRITER_PYTHON`（預設 `~/venv/whisper-writer`）啟動，不再寫死家目錄。
 
