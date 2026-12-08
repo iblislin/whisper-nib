@@ -12,6 +12,7 @@ import os
 import struct
 import sys
 import tempfile
+import time
 import unittest
 import wave
 
@@ -92,8 +93,14 @@ class PlayerCase(unittest.TestCase):
     def pcm(self, start, count):
         return struct.pack(f'<{count}h', *self.samples[start:start + count])
 
-    def tick(self):
+    def tick(self, done):
+        """Let the player's poll timer run until `done()` (5 s ceiling). A fixed six ticks was
+        not enough on a loaded machine (#66: a parallel full run once saw the player still
+        playing after the end of the data)."""
         QTest.qWait(TICK_MS * 6)
+        deadline = time.monotonic() + 5.0
+        while not done() and time.monotonic() < deadline:
+            QTest.qWait(TICK_MS)
 
     # -- loading ---------------------------------------------------------------------
 
@@ -155,7 +162,7 @@ class PlayerCase(unittest.TestCase):
         self.player.setSource(self.wav)
         self.player.play()
         self.streams[0].pump(RATE // 10)    # 100 ms
-        self.tick()
+        self.tick(lambda: self.player.position() == 100)
         self.assertEqual(self.player.position(), 100)
         self.assertIn(('position', 100), self.events)
 
@@ -178,7 +185,7 @@ class PlayerCase(unittest.TestCase):
         stream.pump(len(self.samples) - 10)
         tail = stream.pump(100)
         self.assertEqual(tail, self.pcm(len(self.samples) - 10, 10) + bytes(90 * 2))
-        self.tick()
+        self.tick(lambda: self.player.playbackState() == AudioPlayer.StoppedState)
         self.assertEqual(self.player.playbackState(), AudioPlayer.StoppedState)
         self.assertEqual(self.player.position(), 0)
         self.assertTrue(stream.closed)

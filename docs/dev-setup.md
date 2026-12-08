@@ -69,3 +69,28 @@ POETRY_VIRTUALENVS_CREATE=false ~/venv/poetry/bin/poetry install --only main,lin
 ~/venv/poetry/bin/poetry export --only main,linux,test -o /tmp/ww-linux.txt
 pip install --index-url https://pypi.mirror.example/index/ --require-hashes -r /tmp/ww-linux.txt
 ```
+
+## 跑測試
+
+完整測試（`tests/` 與 `tests/rewrite_specs/`）可以平行跑（#66），預設分成 12 份：
+
+```sh
+systemd-run --user --scope --slice=background.slice --nice=19 -p CPUWeight=20 -p MemoryMax=8G -- \
+  taskset -c 4-19 ~/venv/whisper-writer/bin/python tools/run_tests_parallel.py
+```
+
+- `--jobs N`：分幾份（每份一個子程序；這台工作站上不超過 12）。
+- `--modules test_tray rewrite_specs.test_main_spec`：只跑這幾個模組；`--list` 列出全部模組名稱。
+- 每份有自己的 `HOME`、`XDG_CONFIG_HOME`、`XDG_DATA_HOME`、`XDG_CACHE_HOME`、`TMPDIR`（每次新建的暫存目錄，跑完刪掉），並設 `QT_QPA_PLATFORM=offscreen`；測試寫不到真正的 `~/.config/WhisperWriter`，兩份之間也不共用暫存目錄。`XAUTHORITY` 沿用真正的檔案（pynput 匯入時就要連 X）。
+- 斷言真實時間上限的模組（例如 GUI 停頓 < 50 ms、ticker 間隔 < 20 ms）在模組最上層寫 `PARALLEL_SAFE = False`：平行的各份全部跑完後，這些模組才一個接一個單獨跑（同樣有自己的隔離目錄），不會被其他份搶 CPU。目前標記的是 `test_stall_probe` 與 `test_opencc_cache`；新寫這類測試請加上標記，不要放寬門檻。
+- 分配依各模組上次的耗時（存在根目錄的 `.test-durations.json`，git 不追蹤；沒有紀錄的模組依檔案大小估計），所以第二次起各份的時間比較平均。
+- 結束時印出總測試數、失敗／錯誤／略過數、各份耗時，以及每個失敗的測試 id 與所屬模組（附 traceback）；任何一份失敗、當掉或逾時（`--timeout`，預設 3600 秒）就以非 0 結束。每份的完整輸出在印出的 log 目錄裡（`--log-dir` 可指定）。
+
+單一程序的舊指令照常可用，跑的是同一組測試：
+
+```sh
+systemd-run --user --scope --slice=background.slice --nice=19 -p CPUWeight=20 -p MemoryMax=8G -- \
+  taskset -c 4-19 env QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests
+```
+
+會起真正的程序或 socket 的測試（單一執行個體、修正視窗的 IPC）一律用 `WHISPERWRITER_IPC_NAME`／`WHISPERWRITER_TEST_PASSWD_HOME`／`WHISPERWRITER_TEST_HOST_ID` 指到自己的暫存目錄，不用固定名稱，平行跑時才不會互相撞到；新寫這類測試請照做。
