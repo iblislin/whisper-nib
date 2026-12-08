@@ -71,6 +71,14 @@ ELEMENTS = [
             'elements/button: ui buttons (the selected member primary)', STYLED, None,
             S(Y, Y, Y, Y, NA), 'composite',
             notes='the harness group has a default `.active` member; a primary one is pending'),
+    element('Labeled button group (choose a state)',
+            ['semantic_qt.LabeledButtonGroup', 'semantic_qt._Pair',
+             'QLabel[labeled-button-label]'],
+            'elements/button: ui labeled button (a basic label joined to a button), as a choice',
+            STYLED, None, S(Y, Y, Y, Y, NA), 'composite',
+            notes='0.2.2 #73: semantic_qt.LabeledButtonGroup, a ButtonGroup whose options are '
+                  'buttons with a basic label (the unit) joined to their right; the chosen one is '
+                  'primary; the buttons are the Button group states, the label has none'),
     element('Button group (actions)', ['semantic_qt.Buttons'],
             'elements/button: ui buttons (grey + primary)', STYLED, None,
             S(Y, Y, Y, Y, NA), 'composite', notes='coloured members are pending in the harness'),
@@ -248,7 +256,7 @@ ELEMENTS = [
     element('Activity heatmap grid', ['HeatmapGrid'], 'none (Fomantic has no calendar heatmap)',
             STYLED, None, S(Y, NA, NA, NA, NA), 'painted',
             notes='ui/activity_heatmap.py (#16): 53 x 7 cells in 5 levels of PRIMARY, hover ring '
-                  'and a popup tooltip; the metric is chosen by a semantic_qt.ButtonGroup'),
+                  'and a popup tooltip; the metric is chosen by three semantic_qt.LabeledButtonGroup totals under it'),
     element('Tray menu', ['QMenu'], 'modules/dropdown: ui dropdown .menu', STYLED, None,
             S(Y, NA, NA, Y, NA), 'none',
             notes='item hover is `QMenu::item:selected`'),

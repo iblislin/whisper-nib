@@ -6,9 +6,15 @@ below the table, the last 365 days, no range switching yet).
 
 53 week columns x 7 day rows, weeks start on Monday, the newest day last. A day's colour is one
 of 5 levels: level 0 is "nothing dictated", levels 1-4 are the quartiles of the ACTIVE days of
-the shown metric (so a little dictation still shows a difference). A button group chooses the
-metric (words, dictations, Whisper tokens). A tooltip (Fomantic popup look, the theme's QToolTip)
-names the date, the weekday and all three numbers of the cell under the pointer.
+the shown metric (so a little dictation still shows a difference). A tooltip (Fomantic popup
+look, the theme's QToolTip) names the date, the weekday and all three numbers of the cell under
+the pointer.
+
+Under the grid sit three equal `ui labeled button`s (#73, user 2026-12-08): the 365-day totals of
+words (字), dictations (段) and Whisper tokens, each a button with the number and a basic label
+with the unit. They are one single-choice group: choosing one (a click, or Left/Right on the
+focused group) colours the grid by that metric and makes its button PRIMARY. Their tooltip
+carries the number of days with dictation. There is no title and no summary sentence.
 
 The data are `{iso date: counters}` from `daily_stats.DailyStats.snapshot()`. They are fetched
 on ONE worker thread (`set_source` + `refresh`), and only while the widget is visible, like the
@@ -16,17 +22,19 @@ status page's memory rows; the GUI thread only paints. The geometry and the leve
 functions (`geometry`, `thresholds`, `level_of`, ...) so the tests need no pixels.
 """
 import datetime
+import json
+import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QToolTip, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QSizePolicy, QToolTip, QVBoxLayout, QWidget
 
+from whisperwriter import app_paths
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import ButtonGroup, DividingHeader
+from whisperwriter.semantic_qt import LabeledButtonGroup
 from whisperwriter.semantic_qt.form import popup_text, qcolor
-from whisperwriter.semantic_qt.stylesheet import ROLE
 from whisperwriter.ui import theme
 
 CONTEXT = 'activity_heatmap'
@@ -34,22 +42,17 @@ WEEKS = 53                  # 365 days always span 53 Monday-first week columns
 DAYS = 365
 ROWS = 7
 
-TITLE = QT_TRANSLATE_NOOP('activity_heatmap', 'Dictation activity')
 LESS = QT_TRANSLATE_NOOP('activity_heatmap', 'Less')
 MORE = QT_TRANSLATE_NOOP('activity_heatmap', 'More')
+# the three boxes, left to right: (metric, the unit in the box's label)
 METRICS = (
-    ('words', QT_TRANSLATE_NOOP('activity_heatmap', 'Words')),
-    ('utterances', QT_TRANSLATE_NOOP('activity_heatmap', 'Dictations')),
-    ('tokens', QT_TRANSLATE_NOOP('activity_heatmap', 'token')),
+    ('words', QT_TRANSLATE_NOOP('activity_heatmap', 'words')),
+    ('utterances', QT_TRANSLATE_NOOP('activity_heatmap', 'dictations')),
+    ('tokens', QT_TRANSLATE_NOOP('activity_heatmap', 'tokens')),
 )
-SUMMARIES = {
-    'words': QT_TRANSLATE_NOOP(
-        'activity_heatmap', 'Dictated on {days} day(s) in the past year, {total} words in all'),
-    'utterances': QT_TRANSLATE_NOOP(
-        'activity_heatmap', 'Dictated on {days} day(s) in the past year, {total} dictations in all'),
-    'tokens': QT_TRANSLATE_NOOP(
-        'activity_heatmap', 'Dictated on {days} day(s) in the past year, {total} tokens in all'),
-}
+DEFAULT_METRIC = 'words'
+DAYS_TIP = QT_TRANSLATE_NOOP(
+    'activity_heatmap', '{days} day(s) with dictation in the past 365 days')
 TIP = QT_TRANSLATE_NOOP(
     'activity_heatmap', '{date} ({weekday})\n{words} words · {utterances} dictations · {tokens} tokens')
 TIP_NONE = QT_TRANSLATE_NOOP('activity_heatmap', '{date} ({weekday})\nno dictation')
@@ -75,6 +78,45 @@ ROW_LABELS = ((0, QT_TRANSLATE_NOOP('activity_heatmap', 'Mon')),
 
 def tr(text):
     return translate(CONTEXT, text)
+
+
+# -- the remembered choice ---------------------------------------------------------------------
+# The chosen metric survives a restart (#73, user 2026-12-08). It is UI state, not a setting, so
+# it is kept the way the correction popup keeps its position: a key in the small JSON
+# `app_paths.ui_state_path()`, never in config.yaml (no schema bump, not shown in the settings
+# window, not exported).
+STATE_KEY = 'heatmap_metric'
+
+
+def load_metric():
+    """The remembered metric; DEFAULT_METRIC when there is none (no file, unreadable, not a
+    JSON object, or a value that is not one of METRICS)."""
+    try:
+        with open(app_paths.ui_state_path(), encoding='utf-8') as f:
+            value = json.load(f)[STATE_KEY]
+    except (OSError, ValueError, KeyError, TypeError):
+        return DEFAULT_METRIC
+    return value if isinstance(value, str) and value in dict(METRICS) else DEFAULT_METRIC
+
+
+def save_metric(metric):
+    """Remember `metric`, keeping the other keys of the file. Best effort: failing to write
+    must never break the page."""
+    path = app_paths.ui_state_path()
+    try:
+        try:
+            with open(path, encoding='utf-8') as f:
+                state = json.load(f)
+        except (OSError, ValueError):
+            state = {}
+        if not isinstance(state, dict):
+            state = {}
+        state[STATE_KEY] = metric
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8', newline='\n') as f:
+            json.dump(state, f)
+    except OSError as e:
+        print(f'activity heatmap: could not save the chosen metric: {e}')
 
 
 # -- pure logic ------------------------------------------------------------------------------
@@ -240,10 +282,18 @@ class HeatmapGrid(QWidget):
         """[value of each of the 365 days]"""
         return [self.value_on(self._today - datetime.timedelta(days=n)) for n in range(DAYS)]
 
-    def summary(self):
-        """(days dictated, total) of the shown metric over the 365 days."""
-        values = self.values()
-        return sum(1 for v in values if v > 0), sum(values)
+    def totals(self):
+        """{metric: total over the 365 days} for every metric, whichever one is shown."""
+        counters = [self.days.get((self._today - datetime.timedelta(days=n)).isoformat())
+                    for n in range(DAYS)]
+        return {key: sum(metric_value(c, key) for c in counters) for key, _unit in METRICS}
+
+    def days_with_dictation(self):
+        """How many of the 365 days have a dictation (the same test as the tooltip's
+        「no dictation」)."""
+        return sum(1 for n in range(DAYS)
+                   if (self.days.get((self._today - datetime.timedelta(days=n)).isoformat()) or {})
+                   .get('utterances'))
 
     # -- fonts and geometry ----------------------------------------------------------------
     def _base(self):
@@ -389,9 +439,9 @@ class HeatmapGrid(QWidget):
 # -- the widget ------------------------------------------------------------------------------
 
 class ActivityHeatmap(QWidget):
-    """Header, summary line + metric buttons, the grid. `set_source(callable)` gives it the
-    `{iso date: counters}` provider; the data are read on a worker thread, never on the GUI
-    thread, and only while the widget is visible."""
+    """The grid with the three total boxes under it (they choose the metric). `set_source(callable)`
+    gives it the `{iso date: counters}` provider; the data are read on a worker thread, never on
+    the GUI thread, and only while the widget is visible."""
 
     loaded = Signal(object)
 
@@ -403,25 +453,23 @@ class ActivityHeatmap(QWidget):
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='heatmap')
         executor = self._executor
         self.destroyed.connect(lambda *_: executor.shutdown(wait=False))
+        gap = theme.px(theme.FIELD_MARGIN_EM, self.fontInfo().pixelSize())
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.header = DividingHeader(tr(TITLE))
-        layout.addWidget(self.header)
-        row = QHBoxLayout()
-        self.summary_label = QLabel()
-        self.summary_label.setTextFormat(Qt.PlainText)
-        self.summary_label.setWordWrap(True)
-        self.summary_label.setProperty(ROLE, 'field-hint')
-        row.addWidget(self.summary_label, 1)
-        self.metric_buttons = ButtonGroup([(key, tr(label)) for key, label in METRICS], 'words')
-        self.metric_buttons.valueChanged.connect(self._metric_changed)
-        row.addWidget(self.metric_buttons, 0, Qt.AlignTop)
-        layout.addLayout(row)
+        layout.setSpacing(gap)
         self.grid = HeatmapGrid()
         layout.addWidget(self.grid)
+        # three `ui labeled button`s, one equal column each, choosing the metric (#73)
+        remembered = load_metric()
+        self.metric_group = LabeledButtonGroup(
+            [(key, '0', tr(unit)) for key, unit in METRICS], remembered, gap=gap)
+        self.metric_group.setObjectName('heatmap_metric')
+        self.grid.set_metric(remembered)
+        self.metric_group.valueChanged.connect(self._metric_chosen)    # after the first value: no write at build
+        layout.addWidget(self.metric_group)
         self.loaded.connect(self.set_days)
         self._days = {}
-        self._update_summary()
+        self._update_totals()
 
     # -- data ------------------------------------------------------------------------------
     def set_source(self, source):
@@ -429,21 +477,30 @@ class ActivityHeatmap(QWidget):
 
     def set_days(self, days, today=None):
         self._days = dict(days or {})
-        self.grid.set_data(self._days, self.metric_buttons.value(), today)
-        self._update_summary()
+        self.grid.set_data(self._days, self.grid.shown, today)
+        self._update_totals()
 
     def shown_metric(self):
         """words / utterances / tokens (not `metric`: QPaintDevice has a metric())."""
-        return self.metric_buttons.value()
+        return self.grid.shown
 
-    def _metric_changed(self, metric):
+    def _metric_chosen(self, metric):
         self.grid.set_metric(metric)
-        self._update_summary()
+        save_metric(metric)
 
-    def _update_summary(self):
-        days, total = self.grid.summary()
-        self.summary_label.setText(tr(SUMMARIES[self.grid.shown]).format(
-            days=f'{days:,}', total=f'{total:,}'))
+    def select_metric(self, metric):
+        """Colour the grid by `metric` and make its button the chosen one."""
+        if metric not in self.metric_group.options():
+            raise ValueError(f'unknown metric: {metric}')
+        self.metric_group.set_value(metric)
+        self.grid.set_metric(metric)
+
+    def _update_totals(self):
+        totals = self.grid.totals()
+        self.metric_group.setToolTip(
+            tr(DAYS_TIP).format(days=f'{self.grid.days_with_dictation():,}'))
+        for key, _unit in METRICS:
+            self.metric_group.set_text(key, f'{totals[key]:,}')
 
     # -- refreshing, only while visible ----------------------------------------------------
     def refresh(self):

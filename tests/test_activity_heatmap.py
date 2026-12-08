@@ -9,8 +9,11 @@ Synthetic data only. Run:
   QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_activity_heatmap
 """
 import datetime
+import json
 import os
+import shutil
 import sys
+import tempfile
 import threading
 import unittest
 from unittest import mock
@@ -22,13 +25,15 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QEvent, QPoint  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, Qt  # noqa: E402
 from PySide6.QtGui import QHelpEvent  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_settings_widgets import patched_config  # noqa: E402
+from whisperwriter.semantic_qt import ButtonGroup, DividingHeader  # noqa: E402
 from whisperwriter.ui import activity_heatmap as ah  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
 
@@ -39,6 +44,20 @@ DAY = datetime.date(2026, 11, 3)            # a Tuesday
 def counters(words=0, utterances=0, tokens=0):
     return {'utterances': utterances, 'han_chars': words, 'latin_words': 0,
             'total_chars': words, 'whisper_tokens': tokens}
+
+
+REAL_UI_STATE_PATH = ah.app_paths.ui_state_path
+
+
+def isolate_state(testcase):
+    """Point the remembered metric at a temp file: a test never touches the user's own."""
+    folder = tempfile.mkdtemp(prefix='wwheatmap')
+    testcase.addCleanup(shutil.rmtree, folder, True)
+    path = os.path.join(folder, 'ui-state.json')
+    patch = mock.patch.object(ah.app_paths, 'ui_state_path', return_value=path)
+    patch.start()
+    testcase.addCleanup(patch.stop)
+    return path
 
 
 def dispose(widget):
@@ -147,6 +166,7 @@ class Levels(unittest.TestCase):
 class Widget(unittest.TestCase):
     def setUp(self):
         patched_config(self)
+        self.state_path = isolate_state(self)
         self.heatmap = ah.ActivityHeatmap()
         self.addCleanup(dispose, self.heatmap)
         self.heatmap.grid.today = lambda: TODAY
@@ -157,23 +177,119 @@ class Widget(unittest.TestCase):
         }
         self.heatmap.set_days(self.days, TODAY)
 
-    def test_the_metric_buttons_switch_the_data(self):
+    def group(self):
+        return self.heatmap.metric_group
+
+    def test_there_is_no_title_summary_sentence_or_old_button_group(self):
+        for gone in ('header', 'summary_label', 'metric_buttons', 'boxes'):
+            self.assertFalse(hasattr(self.heatmap, gone), gone)
+        self.assertEqual(self.heatmap.findChildren(DividingHeader), [])
+        self.assertEqual(self.heatmap.findChildren(ButtonGroup), [self.group()])    # only the new one
+        texts = [label.text() for label in self.heatmap.findChildren(QLabel)]
+        self.assertEqual(sorted(texts), sorted(['字', '段', 'token']))      # the units, no sentence
+        self.assertEqual(sorted(b.text() for b in self.group().buttons), ['231', '6,777', '7,730'])
+
+    def test_the_grid_comes_first_then_the_labeled_buttons(self):
+        layout = self.heatmap.layout()
+        self.assertEqual([layout.itemAt(i).widget() for i in range(layout.count())],
+                         [self.heatmap.grid, self.group()])
+
+    def test_the_buttons_show_the_365_day_totals_with_separators_and_a_unit_label(self):
+        group = self.group()
+        self.assertEqual([group.options()], [['words', 'utterances', 'tokens']])
+        self.assertEqual([(group.text(k), group.unit(k)) for k in group.options()],
+                         [('6,777', '字'), ('231', '段'), ('7,730', 'token')])
+
+    def test_a_day_older_than_365_days_is_not_counted(self):
+        old = (TODAY - datetime.timedelta(days=400)).isoformat()
+        self.heatmap.set_days({**self.days, old: counters(words=9000, utterances=9, tokens=9000)}, TODAY)
+        self.assertEqual((self.group().text('words'), self.group().text('utterances')), ('6,777', '231'))
+
+    def test_no_data_shows_zeros(self):
+        self.heatmap.set_days({}, TODAY)
+        self.assertEqual([self.group().text(k) for k in self.group().options()], ['0', '0', '0'])
+
+    def test_the_three_are_equal_columns(self):
+        self.heatmap.resize(900, 500)
+        self.heatmap.show()
+        APP.processEvents()
+        group = self.group()
+        widths = {group.layout().itemAt(i).widget().width() for i in range(group.layout().count())}
+        self.assertEqual(len(widths), 1, widths)
+        self.assertGreater(widths.pop(), 100)
+
+    def test_every_part_tooltip_carries_the_number_of_days_with_dictation(self):
+        group = self.group()
+        for part in (group, *group.buttons, *group.labels):
+            self.assertEqual(part.toolTip(), '過去 365 天中有 3 天口述')
+
+    def test_a_day_with_counters_but_no_dictation_is_not_a_day_with_dictation(self):
+        self.heatmap.set_days({**self.days, '2026-10-01': counters(words=0, utterances=0)}, TODAY)
+        self.assertEqual(self.group().toolTip(), '過去 365 天中有 3 天口述')
+
+    def test_words_is_chosen_at_first_and_its_button_is_primary(self):
+        self.assertEqual(self.heatmap.shown_metric(), 'words')
+        self.assertEqual([self.group().button(k).property('semantic') for k in self.group().options()],
+                         ['primary', None, None])
+
+    def test_clicking_a_button_colours_the_grid_by_its_metric_and_makes_it_primary(self):
         grid = self.heatmap.grid
         self.assertEqual(grid.value_on(DAY), 4677)
-        self.heatmap.metric_buttons.set_value('utterances')
-        self.assertEqual(self.heatmap.shown_metric(), 'utterances')
-        self.assertEqual(grid.value_on(DAY), 167)
-        self.heatmap.metric_buttons.set_value('tokens')
-        self.assertEqual(grid.value_on(DAY), 5100)
-        self.assertEqual([b.text() for b in self.heatmap.metric_buttons.buttons],
-                         ['字數', '段數', 'token'])
+        for key, expected in (('utterances', 167), ('tokens', 5100), ('words', 4677)):
+            QTest.mouseClick(self.group().button(key), Qt.LeftButton)
+            self.assertEqual(self.heatmap.shown_metric(), key)
+            self.assertEqual(grid.shown, key)
+            self.assertEqual(grid.value_on(DAY), expected)
+            self.assertEqual([k for k in self.group().options()
+                              if self.group().button(k).property('semantic') == 'primary'], [key])
 
-    def test_the_summary_follows_the_metric(self):
-        self.assertEqual(self.heatmap.summary_label.text(), '過去一年口述 3 天、共 6,777 字')
-        self.heatmap.metric_buttons.set_value('utterances')
-        self.assertEqual(self.heatmap.summary_label.text(), '過去一年口述 3 天、共 231 段')
-        self.heatmap.metric_buttons.set_value('tokens')
-        self.assertEqual(self.heatmap.summary_label.text(), '過去一年口述 3 天、共 7,730 token')
+    def test_clicking_the_unit_label_chooses_too(self):
+        self.heatmap.show()
+        QTest.mouseClick(self.group().label('tokens'), Qt.LeftButton)
+        self.assertEqual(self.heatmap.shown_metric(), 'tokens')
+
+    def test_the_group_is_one_tab_stop_and_left_right_move_the_metric(self):
+        self.heatmap.show()
+        self.assertTrue(self.group().focusPolicy() & Qt.TabFocus)
+        self.assertTrue(all(b.focusPolicy() == Qt.NoFocus for b in self.group().buttons))
+        self.group().setFocus()
+        QTest.keyClick(self.group(), Qt.Key_Right)
+        self.assertEqual(self.heatmap.shown_metric(), 'utterances')
+        QTest.keyClick(self.group(), Qt.Key_Right)
+        self.assertEqual(self.heatmap.shown_metric(), 'tokens')
+        QTest.keyClick(self.group(), Qt.Key_Right)
+        self.assertEqual(self.heatmap.shown_metric(), 'tokens')           # the end stays
+        QTest.keyClick(self.group(), Qt.Key_Left)
+        self.assertEqual(self.heatmap.shown_metric(), 'utterances')
+        for press in (Qt.Key_Return, Qt.Key_Space, Qt.Key_Enter):         # select the current one
+            QTest.keyClick(self.group(), press)
+            self.assertEqual(self.heatmap.shown_metric(), 'utterances')
+
+    def test_choosing_a_metric_recolours_the_grid(self):
+        self.heatmap.resize(900, 500)
+        self.heatmap.show()
+        APP.processEvents()
+        # the busiest day by words is not the busiest by tokens: make the two rankings differ
+        days = {DAY.isoformat(): counters(words=100, utterances=1, tokens=1),
+                (DAY + datetime.timedelta(days=1)).isoformat(): counters(words=1, utterances=1, tokens=100)}
+        self.heatmap.set_days(days, TODAY)
+        grid = self.heatmap.grid
+        geometry = grid.geometry_for(grid.width())
+
+        def colour_of(day):
+            centre = geometry.cell_rect(*ah.cell_of(day, TODAY)).center().toPoint()
+            return grid.grab().toImage().pixelColor(centre)
+        lone = colour_of(DAY + datetime.timedelta(days=1))
+        QTest.mouseClick(self.group().button('tokens'), Qt.LeftButton)
+        self.assertNotEqual(colour_of(DAY + datetime.timedelta(days=1)), lone)
+
+    def test_select_metric_rejects_an_unknown_metric(self):
+        with self.assertRaises(ValueError):
+            self.heatmap.select_metric('bytes')
+
+    def test_the_parts_show_a_pointing_hand(self):
+        for part in (*self.group().buttons, *self.group().labels):
+            self.assertEqual(part.cursor().shape(), Qt.PointingHandCursor)
 
     def test_the_tooltip_of_a_known_day_names_date_weekday_and_the_numbers(self):
         column, row = ah.cell_of(DAY, TODAY)
@@ -231,9 +347,96 @@ class Widget(unittest.TestCase):
         self.assertNotEqual(before, after)
 
 
+class Remembered(unittest.TestCase):
+    """#73 (user 2026-12-08): the chosen metric survives a restart. UI state in a small JSON in
+    the user data dir (like the correction popup's position), not a setting in config.yaml."""
+
+    def setUp(self):
+        patched_config(self)
+        self.state_path = isolate_state(self)
+
+    def build(self):
+        heatmap = ah.ActivityHeatmap()
+        self.addCleanup(dispose, heatmap)
+        return heatmap
+
+    def state(self):
+        with open(self.state_path, encoding='utf-8') as f:
+            return json.load(f)
+
+    def test_without_a_file_it_starts_with_words(self):
+        self.assertFalse(os.path.exists(self.state_path))
+        heatmap = self.build()
+        self.assertEqual((heatmap.shown_metric(), heatmap.metric_group.value()), ('words', 'words'))
+        self.assertFalse(os.path.exists(self.state_path))         # building writes nothing
+
+    def test_a_choice_is_saved_when_it_changes_and_restored_on_the_next_build(self):
+        heatmap = self.build()
+        QTest.mouseClick(heatmap.metric_group.button('tokens'), Qt.LeftButton)
+        self.assertEqual(self.state(), {'heatmap_metric': 'tokens'})
+        again = self.build()
+        self.assertEqual((again.shown_metric(), again.metric_group.value()), ('tokens', 'tokens'))
+        self.assertEqual(again.grid.shown, 'tokens')
+        self.assertEqual([again.metric_group.button(k).property('semantic') for k in again.metric_group.options()],
+                         [None, None, 'primary'])
+
+    def test_every_change_is_saved_not_only_the_first(self):
+        heatmap = self.build()
+        for key in ('utterances', 'tokens', 'words', 'utterances'):
+            heatmap.metric_group.set_value(key)
+            self.assertEqual(self.state()['heatmap_metric'], key)
+
+    def test_the_keyboard_choice_is_saved_too(self):
+        heatmap = self.build()
+        heatmap.show()
+        heatmap.metric_group.setFocus()
+        QTest.keyClick(heatmap.metric_group, Qt.Key_Right)
+        self.assertEqual(self.state(), {'heatmap_metric': 'utterances'})
+
+    def test_an_invalid_stored_value_falls_back_to_words(self):
+        for stored in ('bytes', '', None, 3, ['tokens'], {'a': 1}):
+            with open(self.state_path, 'w', encoding='utf-8') as f:
+                json.dump({'heatmap_metric': stored}, f)
+            heatmap = self.build()
+            self.assertEqual(heatmap.shown_metric(), 'words', stored)
+            self.assertEqual(heatmap.metric_group.value(), 'words', stored)
+
+    def test_a_broken_or_foreign_file_falls_back_to_words_and_is_overwritten_by_a_choice(self):
+        for text in ('', '{not json', '[1, 2]', '"tokens"', 'null'):
+            with open(self.state_path, 'w', encoding='utf-8') as f:
+                f.write(text)
+            heatmap = self.build()
+            self.assertEqual(heatmap.shown_metric(), 'words', text)
+            heatmap.metric_group.set_value('utterances')
+            self.assertEqual(self.state(), {'heatmap_metric': 'utterances'}, text)
+
+    def test_other_keys_of_the_file_are_kept(self):
+        with open(self.state_path, 'w', encoding='utf-8') as f:
+            json.dump({'other': 5, 'heatmap_metric': 'words'}, f)
+        self.build().metric_group.set_value('tokens')
+        self.assertEqual(self.state(), {'other': 5, 'heatmap_metric': 'tokens'})
+
+    def test_a_folder_that_cannot_be_written_never_breaks_the_page(self):
+        blocked = os.path.join(os.path.dirname(self.state_path), 'file')
+        with open(blocked, 'w', encoding='utf-8') as f:
+            f.write('x')
+        with mock.patch.object(ah.app_paths, 'ui_state_path',
+                               return_value=os.path.join(blocked, 'ui-state.json')):
+            heatmap = self.build()
+            heatmap.metric_group.set_value('tokens')              # the write fails quietly
+            self.assertEqual(heatmap.shown_metric(), 'tokens')
+
+    def test_the_file_lives_in_the_user_data_dir_not_in_the_configuration(self):
+        real = REAL_UI_STATE_PATH({'APPDATA': '/appdata'})     # the function, not the isolated mock
+        self.assertEqual(os.path.basename(real), 'ui-state.json')
+        self.assertTrue(real.startswith(os.path.join('/appdata', 'Whisper')), real)
+        self.assertNotIn('config.yaml', real)
+
+
 class Refresh(unittest.TestCase):
     def setUp(self):
         patched_config(self)
+        self.state_path = isolate_state(self)
         self.heatmap = ah.ActivityHeatmap()
         self.addCleanup(dispose, self.heatmap)
         self.heatmap.grid.today = lambda: TODAY
@@ -303,15 +506,42 @@ class Refresh(unittest.TestCase):
 class OnTheStatusPage(unittest.TestCase):
     def setUp(self):
         patched_config(self)
+        self.state_path = isolate_state(self)
         from whisperwriter.ui import status_page as sp
         self.page = sp.StatusPage()
         self.addCleanup(dispose, self.page)
 
-    def test_it_sits_below_the_tables(self):
+    def order(self):
         layout = self.page.layout()
-        order = [layout.itemAt(i).widget() or layout.itemAt(i).layout() for i in range(layout.count())]
-        self.assertLess(order.index(self.page.table), order.index(self.page.heatmap))
-        self.assertLess(order.index(self.page.memory_table), order.index(self.page.heatmap))
+        return [layout.itemAt(i).widget() or layout.itemAt(i).layout() for i in range(layout.count())]
+
+    def test_it_sits_after_the_notices_and_before_the_tables(self):
+        """#73: notices (only shown on problems) -> heatmap -> facts table -> memory section."""
+        page, order = self.page, self.order()
+        notices = [page.reloading_message, page.failure_message, page.no_model_message,
+                   page.review_message, page.path_message]
+        for notice in notices:
+            self.assertLess(order.index(notice), order.index(page.heatmap), notice)
+        self.assertEqual([order.index(w) for w in (page.heatmap, page.table, page.memory_header,
+                                                   page.memory_table)],
+                         sorted(order.index(w) for w in (page.heatmap, page.table,
+                                                         page.memory_header, page.memory_table)))
+
+    def test_nothing_sits_between_the_logo_and_the_heatmap_when_there_is_no_problem(self):
+        from whisperwriter.ui import app_window as aw
+        aw.add_logo(self.page)
+        order = self.order()
+        self.assertIsInstance(order[0], aw.LogoBanner)
+        self.page.show()
+        APP.processEvents()
+        shown = [w for w in order[:order.index(self.page.heatmap)]
+                 if hasattr(w, 'isVisible') and w.isVisible()]
+        self.assertEqual([type(w).__name__ for w in shown], ['LogoBanner'])
+
+    def test_the_page_has_no_dictation_activity_heading_any_more(self):
+        from whisperwriter.semantic_qt import DividingHeader
+        self.assertEqual([h.text() for h in self.page.findChildren(DividingHeader)
+                          if '口述' in h.text()], [])
 
     def test_the_page_timer_refreshes_it_only_while_the_page_is_shown(self):
         calls = []

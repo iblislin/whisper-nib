@@ -4,10 +4,6 @@
 <context>
     <name>activity_heatmap</name>
     <message>
-        <source>Dictation activity</source>
-        <translation>口述活動</translation>
-    </message>
-    <message>
         <source>Less</source>
         <translation>少</translation>
     </message>
@@ -16,28 +12,20 @@
         <translation>多</translation>
     </message>
     <message>
-        <source>Words</source>
-        <translation>字數</translation>
+        <source>words</source>
+        <translation>字</translation>
     </message>
     <message>
-        <source>Dictations</source>
-        <translation>段數</translation>
+        <source>dictations</source>
+        <translation>段</translation>
     </message>
     <message>
-        <source>token</source>
+        <source>tokens</source>
         <translation>token</translation>
     </message>
     <message>
-        <source>Dictated on {days} day(s) in the past year, {total} words in all</source>
-        <translation>過去一年口述 {days} 天、共 {total} 字</translation>
-    </message>
-    <message>
-        <source>Dictated on {days} day(s) in the past year, {total} dictations in all</source>
-        <translation>過去一年口述 {days} 天、共 {total} 段</translation>
-    </message>
-    <message>
-        <source>Dictated on {days} day(s) in the past year, {total} tokens in all</source>
-        <translation>過去一年口述 {days} 天、共 {total} token</translation>
+        <source>{days} day(s) with dictation in the past 365 days</source>
+        <translation>過去 365 天中有 {days} 天口述</translation>
     </message>
     <message>
         <source>{date} ({weekday})

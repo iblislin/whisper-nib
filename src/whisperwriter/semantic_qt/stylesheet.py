@@ -463,6 +463,27 @@ QLabel[{ROLE}="left-input-label"][{ERROR}="true"] {{
     border-color: {LABEL_ERROR_BORDER};
 }}
 
+/* --- button.css: .ui.labeled.button (LabeledButtonGroup) -------------------------------
+   `.ui.labeled.button:not([class*="left labeled"]) > .button` has square right corners; its
+   `> .label` square left corners; the label is a `.ui.basic.label` (label.css: BASIC_LABEL_*
+   colours, 1 px border, padding calc(.5833em - 1px) calc(.833em - 1px), bold) at the
+   button's font size (`font-size: 1em`) and as tall as the button (`display: flex`). */
+QPushButton[{GROUP_POSITION}="labeled"] {{
+    border-top-right-radius: 0px;
+    border-bottom-right-radius: 0px;
+}}
+QLabel[{ROLE}="labeled-button-label"] {{
+    background: {BASIC_LABEL_BACKGROUND};
+    color: {BASIC_LABEL_TEXT};
+    font-weight: bold;
+    border: 1px solid {BASIC_LABEL_BORDER};
+    border-top-left-radius: 0px;
+    border-bottom-left-radius: 0px;
+    border-top-right-radius: {RADIUS_PX}px;
+    border-bottom-right-radius: {RADIUS_PX}px;
+    padding: {px(LABEL_PADDING_EM[0], base_px) - 1}px {px(LABEL_PADDING_EM[1], base_px) - 1}px;
+}}
+
 /* --- label.css: .ui.label chips and .ui.basic.label keycaps (ChipEditor) ------------- */
 QFrame[{ROLE}="chip"] {{
     background: {LABEL_BACKGROUND};

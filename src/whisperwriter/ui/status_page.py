@@ -370,12 +370,14 @@ class StatusPage(QWidget):
         self._bars = {}             # key -> its tiny Progress
         self._model_cell = None     # the model row's value cell while it carries the bar
         self._sync()
+        # #16 / #73: the dictation calendar with its three totals comes right after the notices
+        # (so right under the logo when there is nothing to report), with no header of its own;
+        # then the facts table, then the memory section
+        self.heatmap = ActivityHeatmap()
+        layout.addWidget(self.heatmap)
         layout.addWidget(self.table)
         layout.addWidget(self.memory_header)
         layout.addWidget(self.memory_table)
-        # #16: the dictation calendar under the table, the last 365 days
-        self.heatmap = ActivityHeatmap()
-        layout.addWidget(self.heatmap)
         layout.addStretch(1)
 
         self.timer = QTimer(self)
