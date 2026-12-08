@@ -341,11 +341,29 @@ class Placement(ListCase):
     def test_the_list_sits_in_the_model_path_field_with_one_row_per_catalogue_model(self):
         from ui.model_list import ModelList
         self.assertIsInstance(self.list, ModelList)
-        self.assertTrue(self.setting.field.isAncestorOf(self.list))
         self.assertEqual(self.list.keys(), [s.key for s in models.MODEL_ASSETS])
         self.assertEqual(self.list.title.text(), '可用的模型')
         self.assertEqual(self.list.table.cell(0, 0).toolTip(), Q8)
         self.assertIn('r3.2 q8_0', self.list.table.cell(0, 0).text())
+
+    def test_the_list_is_its_own_block_right_under_the_field(self):
+        # the field's hover and focus highlight covers the path input only (#65 follow-up)
+        field = self.setting.field
+        self.assertFalse(field.isAncestorOf(self.list))
+        layout = field.parentWidget().layout()
+        self.assertIs(self.list.parentWidget(), field.parentWidget())
+        self.assertEqual(layout.indexOf(self.list), layout.indexOf(field) + 1)
+
+    def test_the_list_follows_the_fields_visibility(self):
+        self.assertFalse(self.list.isHidden())
+        backend = self.window.settings['model_options.local.backend']
+        backend.set_value('ctranslate2')
+        self.window.refresh_conditions()
+        self.assertTrue(self.setting.field.isHidden())
+        self.assertTrue(self.list.isHidden())
+        backend.set_value('whispercpp')
+        self.window.refresh_conditions()
+        self.assertFalse(self.list.isHidden())
 
     def test_the_name_and_size_columns_never_wrap(self):
         from PySide6.QtWidgets import QGridLayout
@@ -364,14 +382,33 @@ class Placement(ListCase):
         self.assertEqual(found, [MODEL_PATH])
 
     def test_the_download_folder_and_open_folder(self):
-        self.assertIn(self.dir, self.list.folder_label.text())
-        self.assertIn('下載位置', self.list.folder_label.text())
+        label = self.list.folder_label
+        self.assertEqual(label.full_text(), f'下載位置：{self.dir}')
+        self.assertEqual(label.toolTip(), self.dir)
         self.assertEqual(self.list.open_button.text(), '開啟資料夾')
         from ui import model_list
         with mock.patch.object(model_list.QDesktopServices, 'openUrl', return_value=True) as open_url:
             self.list.open_button.click()
         self.assertEqual(open_url.call_args.args[0].toLocalFile(), self.dir)
         self.assertTrue(os.path.isdir(self.dir), 'created before it is opened')
+
+    def test_a_long_folder_is_elided_in_the_middle_never_wrapped(self):
+        from ui.model_list import MiddleElidedLabel
+        self.assertIsInstance(self.list.folder_label, MiddleElidedLabel)
+        self.assertFalse(self.list.folder_label.wordWrap())
+        label = MiddleElidedLabel(self.list.folder_label.full_text())
+        self.addCleanup(label.deleteLater)
+        label.show()
+        self.addCleanup(label.hide)
+        label.resize(label.fontMetrics().horizontalAdvance(label.full_text()) * 2 // 3,
+                     label.height())
+        shown = label.text()
+        self.assertIn('…', shown)
+        self.assertTrue(shown.startswith('下載位置'), shown)
+        self.assertTrue(shown.endswith('models'), 'the end of the path stays: ' + shown)
+        self.assertLessEqual(label.fontMetrics().horizontalAdvance(shown), label.width())
+        label.resize(label.fontMetrics().horizontalAdvance(label.full_text()) + 10, label.height())
+        self.assertEqual(label.text(), label.full_text())
 
     def test_showing_the_tab_fetches_the_listing_and_the_sizes(self):
         self.assertEqual(self.gh.seen, [], 'nothing before the list is shown')

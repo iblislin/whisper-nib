@@ -37,8 +37,8 @@ import os
 
 from PySide6.QtCore import QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QIcon
-from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
+                               QVBoxLayout, QWidget)
 
 import icons
 import models
@@ -90,6 +90,40 @@ def _catalogue_remote(spec):
     return models.RemoteModel(spec, None, 0)
 
 
+class MiddleElidedLabel(QLabel):
+    """One line that shows as much of its text as fits, eliding the MIDDLE (a folder keeps its
+    start and its last part: 「下載位置：C:\\Users\\…\\WhisperWriter\\models」); never wraps.
+    The caller puts the full value in the tooltip."""
+
+    def __init__(self, text='', parent=None):
+        super().__init__(parent)
+        self.setTextFormat(Qt.PlainText)
+        self.setWordWrap(False)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self._full = ''
+        self.set_full_text(text)
+
+    def full_text(self):
+        return self._full
+
+    def set_full_text(self, text):
+        self._full = text or ''
+        self._elide()
+
+    def minimumSizeHint(self):
+        return QSize(0, super().minimumSizeHint().height())
+
+    def sizeHint(self):
+        return QSize(self.fontMetrics().horizontalAdvance(self._full), super().sizeHint().height())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._elide()
+
+    def _elide(self):
+        self.setText(self.fontMetrics().elidedText(self._full, Qt.ElideMiddle, max(0, self.width())))
+
+
 class StateCell(QWidget):
     """The state column: the text and, while downloading, a tiny Progress beside it."""
 
@@ -119,7 +153,9 @@ class ModelList(QWidget):
         self.specs = list(models.MODEL_ASSETS)
         base = _base(self)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, theme.px(theme.LABELS_GAP_EM, base), 0, 0)
+        # its own block under the field, not inside it (the field's hover and focus highlight
+        # is the path input's only); attach_model_list indents it by the field's own padding
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(theme.px(theme.LABELS_GAP_EM, base))
         self.title = QLabel(tr(TITLE))
         self.title.setObjectName('model_list_title')
@@ -155,11 +191,9 @@ class ModelList(QWidget):
         folder_row = QHBoxLayout()
         folder_row.setContentsMargins(0, 0, 0, 0)
         folder_row.setSpacing(theme.px(theme.LABELS_GAP_EM * 2, base))
-        self.folder_label = QLabel()
+        self.folder_label = MiddleElidedLabel()
         self.folder_label.setObjectName('model_list_folder')
-        self.folder_label.setTextFormat(Qt.PlainText)
         self.folder_label.setProperty(ROLE, 'field-hint')
-        self.folder_label.setWordWrap(True)
         self.open_button = QPushButton(tr(OPEN_FOLDER))
         self.open_button.setObjectName('model_list_open_folder')
         self.open_button.setAutoDefault(False)
@@ -266,7 +300,9 @@ class ModelList(QWidget):
             reason = controller.list_error
         self.message.setText(reason or '')
         self.message.setVisible(bool(reason))
-        self.folder_label.setText(tr(FOLDER).format(folder=self.folder()))
+        folder = self.folder()
+        self.folder_label.set_full_text(tr(FOLDER).format(folder=folder))
+        self.folder_label.setToolTip(folder)
         self._fit_columns()
 
     def _fit_columns(self):
@@ -386,14 +422,17 @@ class ModelList(QWidget):
 # -- the panels a setting may declare (`ui(panel=...)`) ------------------------------------------
 
 def attach_model_list(setting):
-    """The model list under `setting`'s control (a path setting): 「使用」 sets the field's
-    value as a user edit, and the list follows every change of the field."""
+    """The model list for `setting` (a path setting): 「使用」 sets the field's value as a user
+    edit, and the list follows every change of the field. The settings window places it right
+    after the field, as a block of its own (it is not part of the field, so the field's hover
+    and focus highlight stays on the path input), and shows or hides it with the field."""
     panel = ModelList(path_value=setting.peek)
     panel.setObjectName(f'{setting.prefix}_model_list')
+    margins = setting.field.layout().contentsMargins()
+    panel.layout().setContentsMargins(margins.left(), 0, margins.right(), 0)
     panel.useRequested.connect(lambda path: setting.widget.set_value(path, user=True))
     for signal in setting.changed_signals():
         signal.connect(panel.refresh)
-    setting.field.add_line(panel)
     panel.set_controller(getattr(setting.window, 'model_controller', None))
     return panel
 

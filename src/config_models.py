@@ -89,8 +89,10 @@ def ui(**meta):
       action         'preview_sound' | 'preview_status_position': a button beside the control that
                      does something (ui/setting_actions.py names the actions); it never changes
                      the value
-      panel          'model_list': a block under the control that belongs to the setting
-                     (ui/model_list.py names the panels; 0.2.1 #65: the catalogue models with
+      panel          'model_list': a block of its own right after the setting's field (not
+                     inside it: the field's hover highlight stays on the control), shown and
+                     hidden with the field (ui/model_list.py names the panels; 0.2.1 #65: the
+                     catalogue models with
                      下載／取消／使用, whose 「使用」 fills this path setting like a browse
                      does -- nothing is stored before 套用)
       token_budget   'end' | 'start': a text the model reads as a Whisper prompt; the window

@@ -414,7 +414,7 @@ class Setting:
         if meta.get('action'):      # rc.6 item 14: a button beside the control, from ui(action=...)
             setting_actions.attach(meta['action'], self.field)
         self.panel = None
-        if meta.get('panel'):       # 0.2.1 #65: a block under the control, from ui(panel=...)
+        if meta.get('panel'):       # 0.2.1 #65: a block right after the field, from ui(panel=...)
             from ui import model_list
             self.panel = model_list.attach(meta['panel'], self)
             if self.panel is not None:
@@ -918,6 +918,9 @@ class SettingsWindow(Window):
             else:
                 row = None
                 target.append(setting.field)
+            if setting.panel is not None:   # #65: a block of its own right after the field
+                setting.panel.hide()        # until refresh_tabs shows it with its field
+                target.append(setting.panel)
             if section:
                 self.sections[-1][1].append(setting)
             if setting.kind == 'hotkey':
@@ -1124,6 +1127,10 @@ class SettingsWindow(Window):
             header.setVisible(any(not s.field.isHidden() for s in members))
         for path, block in self.mode_blocks.items():   # a hidden switch takes its segment along
             block.setVisible(not self.settings[path].field.isHidden())
+        for setting in self.settings.values():         # #65: a panel goes with its field
+            if setting.panel is not None:
+                setting.panel.setVisible(not setting.field.isHidden())
+                setting.panel.setEnabled(not setting.field.disabled_reason())
         panel = getattr(self, 'win_hotkey_panel', None)
         if panel is not None:
             panel.setVisible(not self.win_hotkey_setting.field.isHidden()
