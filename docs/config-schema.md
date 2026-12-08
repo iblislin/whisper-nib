@@ -61,6 +61,13 @@ already valid.
   window), and **before** that rewrite a file of an older version is copied to
   `config.yaml.v<N>.bak` (N = the version it had). A backup that already exists is kept: it is the
   older copy.
+* Old defaults (0.2.1 #68, `config_defaults.py`): a stored value equal to an earlier default of
+  its setting (`HISTORICAL_DEFAULTS`) and different from the current default is loaded as the
+  current default, in memory only (not a schema step: the version does not change). The first
+  save writes it, after copying the file to `config.yaml.v<N>.bak` the same way. The per-model
+  layer follows the rule; profiles do not. When a release changes a default, list the old value
+  in the table; `tests/test_default_migration.py` fails until it is listed, and the release
+  checklist adds a snapshot (`tools/snapshot_defaults.py`, see its docstring).
 
 ## Questions
 

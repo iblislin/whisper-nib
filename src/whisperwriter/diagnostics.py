@@ -262,9 +262,10 @@ def environment_rows(environment, runtime):
     ]
 
 
-def schema_rows(schema, environ=None, frozen=None):
+def schema_rows(schema, environ=None, frozen=None, migrations=()):
     """[(label, value)] for the configuration file's schema version: the file's, the program's,
-    and what that means (a newer file is read-only and never overwritten)."""
+    and what that means (a newer file is read-only and never overwritten); then (0.2.1 #68) one
+    row for each value the load moved from an old default to the current one."""
     file_version = schema.file_version
     if schema.read_only:
         state = translate('diagnostics', 'Read-only: written by a newer version and never '
@@ -281,24 +282,29 @@ def schema_rows(schema, environ=None, frozen=None):
                                          'file as {backup}').format(backup=backup)
     else:
         state = translate('diagnostics', 'Current')
-    return [
+    rows = [
         (translate('diagnostics', 'Version in the file'),
          str(file_version) if file_version is not None else NO_SOURCE),
         (translate('diagnostics', 'Version of this program'), str(schema.program_version)),
         (translate('diagnostics', 'State'), state),
     ]
+    from whisperwriter import config_defaults
+    label = translate('diagnostics', 'Default updated')
+    rows += [(label, config_defaults.migration_text(migration)) for migration in migrations]
+    return rows
 
 
-def collect(config, environ, environment, runtime, frozen=None, schema=None):
+def collect(config, environ, environment, runtime, frozen=None, schema=None, migrations=()):
     """[(section title, rows)]; precedence rows are (label, value, source), the rest pairs.
-    `schema` (utils.UpgradeState) adds the configuration schema section."""
+    `schema` (utils.UpgradeState) adds the configuration schema section; `migrations`
+    (config_defaults.Migration) are listed in it."""
     out = [
         (PRECEDENCE_SECTION, precedence_rows(config, environ, frozen)),
         (ENV_SECTION, env_rows(environ)),
         (PATHS_SECTION, path_rows(config, environ, frozen)),
     ]
     if schema is not None:
-        out.append((SCHEMA_SECTION, schema_rows(schema, environ, frozen)))
+        out.append((SCHEMA_SECTION, schema_rows(schema, environ, frozen, migrations)))
     out.append((ENVIRONMENT_SECTION, environment_rows(environment, runtime)))
     return out
 
@@ -313,8 +319,12 @@ def collect_current(config, runtime, environment=None):
         schema = ConfigManager.get_upgrade_state()
     except RuntimeError:       # no configuration loaded
         schema = None
+    try:
+        migrations = ConfigManager.get_default_migrations()
+    except RuntimeError:
+        migrations = ()
     return collect(config, os.environ, environment or config_models.current_environment(),
-                   runtime, schema=schema)
+                   runtime, schema=schema, migrations=migrations)
 
 
 def precedence(sections, label):

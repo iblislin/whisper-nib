@@ -26,6 +26,7 @@ import typing
 import yaml
 
 from whisperwriter import app_paths
+from whisperwriter import config_defaults
 from whisperwriter import config_models
 from whisperwriter import config_upgrade
 from whisperwriter import model_ids
@@ -251,6 +252,10 @@ class ConfigManager:
         # (path, message) of a model-scoped global value the file gives and the models refuse:
         # reported by _validate like any other problem (the effective value is already fixed)
         self._scoped_problems = []
+        # #68: config_defaults.Migration of every value the load moved from an old default to
+        # the current one; they reach the file only with the next save (_migrations_unsaved)
+        self.default_migrations = []
+        self._migrations_unsaved = False
 
     # Which whisper.cpp model is in use, given the configured path (models.resolve_model when
     # None). A class attribute so that a test can put a resolver that never reads the disk.
@@ -374,6 +379,8 @@ class ConfigManager:
         self.model_reviews = {}
         self._model_id = None
         self._scoped_problems = []
+        self.default_migrations = []
+        self._migrations_unsaved = False
 
         if config_path and os.path.isfile(config_path):
             try:
@@ -390,10 +397,20 @@ class ConfigManager:
                 self.pending_questions = config_upgrade.unanswered(outcome, self.upgrade_answers)
                 self._overrides = _clean_overrides(parsed.pop(OVERRIDES_KEY, None))
                 self.model_reviews = _clean_reviews(parsed.pop(REVIEWS_KEY, None))
+                if not outcome.newer:
+                    # #68: a value still at an old default follows the new default (in memory;
+                    # the file changes with the next save)
+                    current = self.load_default_config()
+                    self.default_migrations = (
+                        config_defaults.migrate_config(parsed, current)
+                        + config_defaults.migrate_overrides(self._overrides, current))
+                    self._migrations_unsaved = bool(self.default_migrations)
                 _merge_into(self.config, parsed)
 
         for notice in self.notices():
             print(f'Configuration note: {notice}')
+        for migration in self.default_migrations:
+            print(f'Configuration note: {config_defaults.migration_text(migration)} [{migration.path}]')
 
         self._take_globals()
         self.apply_profile(os.environ.get(PROFILE_ENV, '').strip())
@@ -508,7 +525,10 @@ class ConfigManager:
 
         data = instance.file_data()
 
-        if on_disk is not None and on_disk < program_version:
+        # the old file is kept before an upgrade rewrites it, and (#68) before the first save
+        # that writes values moved from an old default (the same name: it is the file as that
+        # version wrote it, and an existing backup is never overwritten)
+        if on_disk is not None and (on_disk < program_version or instance._migrations_unsaved):
             backup = f'{config_path}.v{on_disk}.bak'
             if not os.path.exists(backup):
                 shutil.copy2(config_path, backup)
@@ -516,6 +536,7 @@ class ConfigManager:
         with open(config_path, 'w', encoding='utf-8') as handle:
             handle.write(f'{config_upgrade.VERSION_KEY}: {program_version}\n')
             yaml.dump(data, handle, default_flow_style=False)
+        instance._migrations_unsaved = False
 
     def file_data(self):
         """What the file holds (without the version line): the configuration with the profile
@@ -754,6 +775,12 @@ class ConfigManager:
         instance = cls._require()
         return UpgradeState(instance.file_version, config_models.SCHEMA_VERSION,
                             instance.read_only, list(instance.pending_questions))
+
+    @classmethod
+    def get_default_migrations(cls):
+        """The values this load moved from an old default to the current one (#68), as
+        config_defaults.Migration; the Diagnostics page lists them."""
+        return list(cls._require().default_migrations)
 
     def notices(self):
         """What the user should be told about the file, in the interface language now."""
