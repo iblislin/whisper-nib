@@ -671,9 +671,10 @@ class RenameShimSource(unittest.TestCase):
         self.assertIn(r'/out:build\shim\WhisperWriter.exe packaging\windows\shim\LegacyPathShim.cs',
                       self.workflow)
         self.assertIn('ci.py check-shim build/shim/WhisperWriter.exe', self.workflow)
-        self.assertEqual(self.workflow.count('wix build '), 3)
-        self.assertEqual(self.workflow.count('-d "ShimPath=$shim"'), 3)
-        self.assertEqual(self.workflow.count('$shim = (Resolve-Path build/shim/WhisperWriter.exe).Path'), 3)
+        # q8_0, app, f16, and the update test's newer app MSI (#77)
+        self.assertEqual(self.workflow.count('wix build '), 4)
+        self.assertEqual(self.workflow.count('-d "ShimPath=$shim"'), 4)
+        self.assertEqual(self.workflow.count('$shim = (Resolve-Path build/shim/WhisperWriter.exe).Path'), 4)
 
     def test_it_passes_the_working_directory_through(self):
         # a hand-made shortcut's "Start in" reaches the new exe: WorkingDirectory is never set
@@ -914,6 +915,110 @@ class RenameChecks(unittest.TestCase):
         pairs = legacy_install.path_pairs(ci.install_dir(), new_exe)
         self.assertEqual([tuple(norm(p) for p in pair) for pair in pairs],
                          [(norm(old_exe), norm(new_exe)), (norm(old_server), norm(new_server))])
+
+
+# --- #77: the in-app update arm (update-test); its platform-neutral parts --------------------
+
+def event_xml(*events):
+    ns = 'http://schemas.microsoft.com/win/2004/08/events/event'
+    body = ''.join(
+        f'<Event xmlns="{ns}"><System><EventID>4688</EventID></System><EventData>'
+        f'<Data Name="ProcessId">{hex(creator)}</Data><Data Name="NewProcessId">{hex(pid)}</Data>'
+        f'<Data Name="NewProcessName">{new}</Data><Data Name="ParentProcessName">{parent}</Data>'
+        '</EventData></Event>' for new, parent, pid, creator in events)
+    return f'<Events>{body}</Events>'
+
+
+EXE = r'C:\Users\runneradmin\AppData\Local\Programs\WhisperNib\WhisperNib.exe'
+MSIEXEC = r'C:\Windows\System32\msiexec.exe'
+
+
+class UpdateArm(unittest.TestCase):
+    def quiet(self, fn):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return fn()
+
+    def test_next_version_is_numeric_and_higher(self):
+        self.assertEqual(ci.next_version('0.2.2-rc.1'), '0.2.3')
+        self.assertEqual(ci.next_version('0.0.57'), '0.0.58')
+        self.assertEqual(ci.next_version('1.9.9'), '1.9.10')
+        with self.assertRaises(SystemExit):
+            self.quiet(lambda: ci.next_version('0.2'))
+
+    def test_restage_changes_only_the_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = os.path.join(tmp, 'stage')
+            write(os.path.join(stage, 'WhisperNib.exe'), b'exe')
+            write(os.path.join(stage, '_internal', 'build-info.json'),
+                  b'{"version": "0.2.2-rc.1", "commit": "abc"}')
+            out = os.path.join(tmp, 'next')
+            self.quiet(lambda: ci.main(['restage-version', '--stage', stage, '--version', '0.2.3', '--out', out]))
+            import json
+            with open(os.path.join(out, '_internal', 'build-info.json'), encoding='utf-8') as f:
+                self.assertEqual(json.load(f), {'version': '0.2.3', 'commit': 'abc'})
+            with open(os.path.join(out, 'WhisperNib.exe'), 'rb') as f:
+                self.assertEqual(f.read(), b'exe')
+            with open(os.path.join(stage, '_internal', 'build-info.json'), encoding='utf-8') as f:
+                self.assertIn('0.2.2-rc.1', f.read(), 'the original stage is untouched')
+
+    LOG = ('MSI (s) (A0:B0) [12:00:05:250]: Doing action: InstallValidate\n'
+           'MSI (s) (A0:B0) [12:00:05:300]: Doing action: RemoveExistingProducts\n'
+           'MSI (s) (A0:B0) [12:00:20:000]: Product: WhisperNib (app) -- Installation completed successfully.\n'
+           'MSI (s) (A0:B0) [12:00:20:000]: Windows Installer installed the product. Installation '
+           'success or error status: 0.\n')
+
+    def test_the_log_check_passes_an_ordered_clean_install(self):
+        margin = ci.check_update_log(self.LOG, 12 * 3600 + 4.0)
+        self.assertAlmostEqual(margin, 1.25, places=3)
+
+    def test_the_log_check_fails_each_way_it_can(self):
+        later = 12 * 3600 + 6.0          # the app ended after InstallValidate began
+        in_use = self.LOG + ('MSI (s) (A0:B0) [12:00:05:260]: RESTART MANAGER: Detected that application '
+                             'with id 4242, friendly name \'WhisperNib\', holds file[s] in use.\n')
+        reboot = self.LOG.replace('status: 0.', 'status: 3010.')
+        for text, clock in ((self.LOG, later), (in_use, 12 * 3600), (reboot, 12 * 3600),
+                            ('no actions\n', 12 * 3600)):
+            with self.subTest(text=text[-60:], clock=clock), self.assertRaises(SystemExit):
+                self.quiet(lambda: ci.check_update_log(text, clock))
+
+    def test_a_utf16_log_is_decoded(self):
+        raw = self.LOG.encode('utf-16')
+        self.assertEqual(ci.action_clock(ci.decode_msi_log(raw), 'InstallValidate'), 12 * 3600 + 5.25)
+
+    def test_process_events_are_parsed(self):
+        events = ci.parse_process_creations(event_xml((MSIEXEC, EXE, 0x200, 0x100)))
+        self.assertEqual(events, [(MSIEXEC, EXE, 0x200, 0x100)])
+
+    def test_the_process_tree(self):
+        good = [(MSIEXEC, EXE, 200, 100),                                     # the app starts msiexec
+                (MSIEXEC, r'C:\Windows\System32\services.exe', 300, 4),      # the installer service
+                (EXE, MSIEXEC, 400, 300)]                                     # the relaunch
+        self.assertEqual(self.quiet(lambda: ci.check_process_tree(good, 100, EXE)), 400)
+        ps = r'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
+        for events, why in (
+                (good[1:], 'no msiexec from the app: the audit is void'),
+                (good + [(ps, EXE, 500, 100)], 'the app started PowerShell'),
+                (good + [(ps, MSIEXEC, 500, 300)], 'msiexec started PowerShell'),
+                (good[:2], 'no relaunch')):
+            with self.subTest(why=why), self.assertRaises(SystemExit):
+                self.quiet(lambda: ci.check_process_tree(events, 100, EXE))
+        # a PowerShell of the runner itself, outside the update's tree, is only noted
+        other = good + [(ps, r'C:\actions\Runner.Worker.exe', 600, 50)]
+        self.assertEqual(self.quiet(lambda: ci.check_process_tree(other, 100, EXE)), 400)
+
+    def test_the_workflow_runs_the_arm_on_every_build(self):
+        with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
+            text = f.read()
+        step = text[text.index('- name: In-app update from a local MSI'):]
+        step = step[:step.index('\n      - name:', 1)]
+        self.assertIn('ci.py update-test', step)
+        self.assertNotIn('if:', step, 'runs on tag and workflow_dispatch builds alike')
+        self.assertIn('ci.py next-version', text)
+        self.assertIn('ci.py restage-version', text)
+        # after the Uninstall step, so the machine is clean, and before the legacy upgrade
+        self.assertLess(text.index('- name: Uninstall'), text.index('- name: In-app update from a local MSI'))
+        self.assertLess(text.index('- name: In-app update from a local MSI'),
+                        text.index('- name: Upgrade from the win-v0.2.0 full MSI'))
 
 
 if __name__ == '__main__':

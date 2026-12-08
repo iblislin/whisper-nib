@@ -33,6 +33,13 @@ Subcommands:
                                      MSIs over it: the old-name model is kept and used (#42); the
                                      rename (#44): new exe path, shim at the old path, shortcuts,
                                      data folders, GPU preferences
+    next-version --version V         print the update test's target version (patch + 1, numeric)
+    restage-version                  copy a staged package with another build-info.json version
+    update-test                      the in-app update end to end, no network (#77): the
+                                     installed app's --update-from-file starts msiexec and ends;
+                                     ordering before InstallValidate, no file in use, the MSI
+                                     relaunches the program, the outcome is reported, no
+                                     PowerShell (Security event 4688)
     release-assets                   print the files a release uploads (before SHA256SUMS.txt)
     legacy-app-copy                  copy the app MSI to its old asset name, same bytes (#44 Q6)
     check-shim PATH                  the built rename shim is a small Windows executable
@@ -1389,6 +1396,311 @@ def _is_file(path):
     return os.path.isfile(path) and os.path.getsize(path) > 0
 
 
+# --- the in-app update, end to end (#77) -------------------------------------------------------
+
+# auditpol's "Process Creation" subcategory, by GUID (its name is localised)
+PROCESS_CREATION_AUDIT = '{0CCE922B-69AE-11D9-BED3-505054503030}'
+EVENT_NS = '{http://schemas.microsoft.com/win/2004/08/events/event}'
+FORBIDDEN_CHILDREN = ('powershell.exe', 'pwsh.exe')
+# A verbose msiexec log says a file was in use with one of these (Restart Manager detection, the
+# in-use replacement property, the classic "Info 1603. The file ... is being held in use").
+# Not the bare word FilesInUse: a table lookup note may name that dialog in a clean log.
+FILES_IN_USE_MARKERS = ('holds file[s] in use', 'ReplacedInUseFiles', 'is being held in use')
+UPDATE_TIMEOUT_S = 600
+
+
+def next_version(version):
+    """A version above `version` for the update test's target MSI: the patch number plus one,
+    without an -rc suffix (MSI ProductVersion is numeric, and it must be HIGHER than the
+    installed one's numeric X.Y.Z, so 0.2.2-rc.1 -> 0.2.3, 0.0.57 -> 0.0.58)."""
+    m = VERSION_RE.fullmatch(version or '')
+    if not m:
+        fail(f'not a version: {version!r}')
+    return f'{m.group(1)}.{m.group(2)}.{int(m.group(3)) + 1}'
+
+
+def cmd_next_version(args):
+    print(next_version(args.version))
+
+
+def restage_version(stage, version, out):
+    """A copy of the staged package whose build-info.json says `version`: the update test's
+    newer program, without a second PyInstaller run (the files are the same build)."""
+    if os.path.exists(out):
+        fail(f'{out} exists')
+    shutil.copytree(stage, out)
+    path = os.path.join(out, '_internal', 'build-info.json')
+    with open(path, encoding='utf-8-sig') as f:
+        info = json.load(f)
+    info['version'] = version
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump(info, f, indent=1)
+    return path
+
+
+def cmd_restage_version(args):
+    path = restage_version(args.stage, args.version, args.out)
+    ok(f'{args.out}: {path} says {args.version}')
+
+
+def decode_msi_log(raw):
+    """Verbose MSI logs are UTF-16LE with a BOM on current Windows; ANSI otherwise."""
+    if raw[:2] == b'\xff\xfe':
+        return raw.decode('utf-16', 'replace')
+    return raw.decode('cp1252', 'replace')
+
+
+_ACTION_RE = r'\[(\d\d):(\d\d):(\d\d):(\d\d\d)\]: Doing action: {}\b'
+
+
+def action_clock(text, action):
+    """Seconds after midnight (local time, the log's clock) of the first 'Doing action:
+    <action>' line, or None."""
+    m = re.search(_ACTION_RE.format(re.escape(action)), text)
+    if not m:
+        return None
+    h, mi, s, ms = (int(g) for g in m.groups())
+    return h * 3600 + mi * 60 + s + ms / 1000
+
+
+def clock_of(dt):
+    return dt.hour * 3600 + dt.minute * 60 + dt.second + dt.microsecond / 1e6
+
+
+def check_update_log(text, app_exit_clock):
+    """
+    The msiexec log of the in-app update (#77): InstallValidate -- where Windows Installer
+    looks for files in use, right before MajorUpgrade removes the older product -- began
+    AFTER the app process had ended; no file was in use; the final status is 0 (not 3010, a
+    file replaced at the next reboot). Returns the margin in seconds.
+    """
+    from whisperwriter import updater
+    validate = action_clock(text, 'InstallValidate')
+    if validate is None:
+        fail('the msiexec log has no InstallValidate action')
+    margin = validate - app_exit_clock
+    if margin < -12 * 3600:        # the run crossed midnight
+        margin += 24 * 3600
+    if margin <= 0:
+        fail(f'InstallValidate began {-margin:.3f} s BEFORE the app had ended')
+    hits = [line.strip() for line in text.splitlines()
+            if any(marker in line for marker in FILES_IN_USE_MARKERS)]
+    if hits:
+        fail('the msiexec log reports files in use:\n' + '\n'.join(hits[:20]))
+    status = updater.msiexec_log_status_text(text)
+    if status != 0:
+        fail(f'msiexec final status {status!r}, expected 0')
+    return margin
+
+
+def enable_process_audit():
+    """Process-creation auditing (Security event 4688), the instrument that sees every process
+    msiexec and the app start, however short-lived. Needs an administrator (the runner is)."""
+    r = subprocess.run(['auditpol', '/set', f'/subcategory:{PROCESS_CREATION_AUDIT}',
+                        '/success:enable'], capture_output=True, text=True)
+    if r.returncode != 0:
+        fail(f'cannot enable process-creation auditing ({r.returncode}): {r.stdout} {r.stderr}')
+
+
+def process_creations(since_ms):
+    """[(new image, parent image, new pid, creator pid)] of the 4688 events of the last
+    `since_ms` milliseconds, oldest first."""
+    import xml.etree.ElementTree as ET
+    query = (f'*[System[(EventID=4688) and TimeCreated[timediff(@SystemTime) <= {int(since_ms)}]]]')
+    r = subprocess.run(['wevtutil', 'qe', 'Security', f'/q:{query}', '/f:xml', '/e:Events'],
+                       capture_output=True, text=True, encoding='utf-8', errors='replace')
+    if r.returncode != 0:
+        fail(f'wevtutil failed ({r.returncode}): {r.stderr.strip()}')
+    return parse_process_creations(r.stdout, ET)
+
+
+def parse_process_creations(xml_text, ET=None):
+    if ET is None:
+        import xml.etree.ElementTree as ET
+    found = []
+    for event in ET.fromstring(xml_text).iter(f'{EVENT_NS}Event'):
+        data = {d.get('Name'): (d.text or '') for d in event.iter(f'{EVENT_NS}Data')}
+        found.append((data.get('NewProcessName', ''), data.get('ParentProcessName', ''),
+                      int(data.get('NewProcessId', '0'), 16), int(data.get('ProcessId', '0'), 16)))
+    return found
+
+
+def _base(path):
+    return os.path.basename(path.replace('\\', '/')).lower()
+
+
+def check_process_tree(events, app_pid, exe):
+    """
+    What the 4688 events of the update must show: msiexec.exe started by the app (the positive
+    control: without it the instrument saw nothing and every other check here is void), the
+    installed exe started again by msiexec (the relaunch), and no PowerShell started by the app,
+    by msiexec, or by anything they started. Returns the relaunched pid.
+    """
+    if not any(_base(new) == 'msiexec.exe' and creator == app_pid for new, _, _, creator in events):
+        fail(f'no 4688 event of msiexec.exe started by the app (pid {app_pid}): the audit saw '
+             'nothing, so this run proves nothing')
+    tree = {app_pid}
+    for new, parent, pid, creator in events:
+        if creator in tree or _base(parent) in ('msiexec.exe', _base(exe)):
+            tree.add(pid)
+            if _base(new) in FORBIDDEN_CHILDREN:
+                fail(f'{new} was started by {parent} (pid {creator}) during the update')
+    for new, parent, pid, creator in events:
+        if _base(new) in FORBIDDEN_CHILDREN:
+            print(f'note: {new} pid {pid} started by {parent}, outside the update tree')
+    relaunched = [pid for new, parent, pid, _ in events
+                  if os.path.normcase(new) == os.path.normcase(exe) and _base(parent) == 'msiexec.exe'
+                  and pid != app_pid]
+    if not relaunched:
+        fail(f'msiexec did not start {exe} again (no 4688 event)')
+    return relaunched[-1]
+
+
+def installed_version(product_code):
+    import ctypes
+    msi = ctypes.WinDLL('msi')
+    buf = ctypes.create_unicode_buffer(64)
+    size = ctypes.c_uint32(64)
+    msi.MsiGetProductInfoW(product_code, 'VersionString', buf, ctypes.byref(size))
+    return buf.value
+
+
+def bundle_version(install):
+    with open(os.path.join(install, '_internal', 'build-info.json'), encoding='utf-8-sig') as f:
+        return json.load(f).get('version')
+
+
+def wait_for(what, predicate, timeout, step=0.5):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        value = predicate()
+        if value:
+            return value
+        time.sleep(step)
+    fail(f'timed out after {timeout} s waiting for {what}')
+
+
+def cmd_update_test(args):
+    """
+    #77, the in-app update end to end, with no network: this build's app-only MSI is installed
+    (a manual install: the MSI must start nothing), then the INSTALLED program's real install
+    step (`--update-from-file`, updater.cli_install_main -> install_and_exit) installs a newer
+    app-only MSI of the same build from the updates folder. Asserted: the app process ended;
+    it ended before msiexec's InstallValidate; no file was in use; msiexec installed the newer
+    version (status 0); msiexec started the installed program again; that program reported the
+    outcome (its log, and the pending file gone); no PowerShell was started.
+    """
+    from whisperwriter import updater
+    import datetime
+    t0 = time.monotonic()
+
+    def since_ms():
+        return (time.monotonic() - t0) * 1000 + 60_000
+
+    os.makedirs(args.log_dir, exist_ok=True)
+    enable_process_audit()
+    exe = installed_exe()
+    # 1. a manual install of the older build: the relaunch property is unset, nothing starts
+    msiexec('/i', os.path.abspath(args.old_msi), log=os.path.join(args.log_dir, 'update-0-old.log'))
+    products = installed_products()
+    if len(products) != 1:
+        fail(f'expected one installed product, found {products}')
+    old_version = bundle_version(install_dir())
+    started = [new for new, _, _, _ in process_creations(since_ms())
+               if os.path.normcase(new) == os.path.normcase(exe)]
+    if started:
+        fail(f'a manual install started {started}: the MSI must start the program only for an update')
+    ok(f'installed {products[0][1]} {old_version}; the manual install started no program')
+    # 2. the newer MSI in the updates folder, as a download leaves it, with its checksum
+    dest = updater.updates_dir()
+    os.makedirs(dest, exist_ok=True)
+    msi = os.path.join(dest, os.path.basename(args.new_msi))
+    shutil.copyfile(args.new_msi, msi)
+    sums = os.path.join(os.path.abspath(args.log_dir), 'update-SHA256SUMS.txt')
+    with open(sums, 'w', encoding='utf-8') as f:
+        f.write(f'{sha256(msi)}  {os.path.basename(msi)}\n')
+    report = os.path.join(os.path.abspath(args.log_dir), 'update-from-file.json')
+    app_log = os.path.join(app_paths.user_data_dir(), app_paths.LOG_FILE)
+    log_start = os.path.getsize(app_log) if os.path.exists(app_log) else 0
+    # 3. the installed program's own install step
+    cmd = [exe, updater.CLI_INSTALL_FLAG, msi, '--sums', sums, '--version', args.new_version,
+           '--report', report]
+    print('$', ' '.join(cmd), flush=True)
+    app = subprocess.Popen(cmd)
+    try:
+        code = app.wait(timeout=120)
+    except subprocess.TimeoutExpired:
+        app.kill()
+        fail('the app did not end within 120 s of starting msiexec')
+    exited = datetime.datetime.now()
+    rep = read_report(report) if os.path.exists(report) else {}
+    print(f'app pid {app.pid} exit {code}; report {rep}')
+    if code != 0 or rep.get('result') != 'starting msiexec':
+        fail(f'the install step failed: exit {code}, {rep.get("error")!r}')
+    argv = rep.get('argv') or []
+    if not argv or _base(argv[0]) != 'msiexec.exe' or not os.path.isabs(argv[0]):
+        fail(f'msiexec argv {argv!r}')
+    if f'{updater.RELAUNCH_PROPERTY}=1' not in argv:
+        fail(f'the argv lacks {updater.RELAUNCH_PROPERTY}=1: {argv!r}')
+    ok(f'the app ended (exit 0) after starting {argv}')
+    # 4. msiexec finishes: the newer version is the installed product
+    # args.new_version is numeric x.y.z (next-version), so it is also the MSI ProductVersion
+    wait_for(f'product version {args.new_version}',
+             lambda: [p for p in installed_products() if installed_version(p[0]) == args.new_version],
+             UPDATE_TIMEOUT_S)
+    msi_log = argv[argv.index('/l*v') + 1]
+
+    def finished_log():
+        if not os.path.exists(msi_log):
+            return None
+        with open(msi_log, 'rb') as f:
+            text = decode_msi_log(f.read())
+        return text if updater.msiexec_log_status_text(text) is not None else None
+    text = wait_for('the final status in the msiexec log', finished_log, UPDATE_TIMEOUT_S)
+    shutil.copyfile(msi_log, os.path.join(args.log_dir, 'update-1-msiexec.log'))
+    margin = check_update_log(text, clock_of(exited))
+    ok(f'msiexec reached InstallValidate {margin:.3f} s after the app had ended; no file in use; '
+       'status 0')
+    if bundle_version(install_dir()) != args.new_version:
+        fail(f'the install dir holds {bundle_version(install_dir())}, not {args.new_version}')
+    # 5. the relaunch and the process tree
+    relaunched = wait_for('the relaunched program',
+                          lambda: [p for p in [_relaunched_pid(exe, app.pid, since_ms())] if p],
+                          120)[0]
+    try:
+        events = process_creations(since_ms())
+        pid = check_process_tree(events, app.pid, exe)
+        ok(f'msiexec started {exe} again (pid {pid}); no PowerShell anywhere in the update')
+        # 6. the relaunched program reports the outcome
+        expect = f"updater: previous update result 0 for '{args.new_version}'"
+
+        def reported():
+            if not os.path.exists(app_log):
+                return False
+            with open(app_log, encoding='utf-8', errors='replace') as f:
+                f.seek(log_start)
+                return expect in f.read()
+        wait_for(f'"{expect}" in {app_log}', reported, UPDATE_TIMEOUT_S, step=2)
+        if os.path.exists(updater.pending_path(dest)):
+            fail(f'{updater.pending_path(dest)} is still there after the outcome was reported')
+        ok(f'the relaunched program reported the update to {args.new_version}')
+    finally:
+        subprocess.run(['taskkill', '/T', '/F', '/PID', str(relaunched)])
+        app_log_tail(40)
+    msiexec('/x', os.path.abspath(args.new_msi), log=os.path.join(args.log_dir, 'update-2-uninstall.log'))
+    if installed_products():
+        fail(f'still registered after uninstall: {installed_products()}')
+    ok('uninstalled')
+
+
+def _relaunched_pid(exe, app_pid, since_ms):
+    for new, parent, pid, _ in reversed(process_creations(since_ms)):
+        if (os.path.normcase(new) == os.path.normcase(exe) and _base(parent) == 'msiexec.exe'
+                and pid != app_pid):
+            return pid
+    return None
+
+
 def cmd_model_file(args):
     print(INSTALLED_MODEL_NAME if args.staged else MODEL_NAME[args.variant])
 
@@ -1525,6 +1837,20 @@ def main(argv=None):
     p.add_argument('--load-only', action='store_true',
                    help='the installed app starts its engine and stops: no transcription (#12)')
     p.set_defaults(func=cmd_smoke_kill)
+
+    p = sub.add_parser('next-version')
+    p.add_argument('--version', required=True)
+    p.set_defaults(func=cmd_next_version)
+
+    p = sub.add_parser('restage-version')
+    for name in ('--stage', '--version', '--out'):
+        p.add_argument(name, required=True)
+    p.set_defaults(func=cmd_restage_version)
+
+    p = sub.add_parser('update-test')
+    for name in ('--old-msi', '--new-msi', '--new-version', '--log-dir'):
+        p.add_argument(name, required=True)
+    p.set_defaults(func=cmd_update_test)
 
     p = sub.add_parser('install-test')
     for name in ('--msi', '--variant', '--log'):
