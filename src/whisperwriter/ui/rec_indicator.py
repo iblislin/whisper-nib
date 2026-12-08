@@ -43,14 +43,15 @@ font's metrics, so it is the same in both modes (the subset's line is shorter).
 """
 import logging
 import os
+import time
 from collections import deque
 
 from PySide6.QtCore import (
     QAbstractAnimation, QEasingCurve, QPointF, QRectF, QSize, Qt, QTimer, QVariantAnimation, Slot,
 )
 from PySide6.QtGui import (
-    QColor, QCursor, QFont, QFontDatabase, QFontInfo, QFontMetrics, QFontMetricsF, QGuiApplication, QPainter,
-    QPainterPath, QRegion,
+    QColor, QCursor, QFont, QFontDatabase, QFontInfo, QFontMetrics, QFontMetricsF, QGuiApplication,
+    QImage, QPainter, QPainterPath, QRegion,
 )
 from PySide6.QtWidgets import QApplication, QWidget
 
@@ -63,9 +64,9 @@ from whisperwriter.semantic_qt.tokens import DURATION_FAST_MS, EASE_IN_OUT, px
 from whisperwriter.semantic_qt.waveform import LevelEnvelope, paint_peak_bars
 from whisperwriter.ui import status_phrases
 from whisperwriter.ui.theme import (
-    ABSOLUTE_RADIUS_PX, BADGE_BACKGROUND_OPACITY, BADGE_MARGIN_EM, BASE_FONT_PT,
-    BUTTON_TEXT_INVERTED, ENGRAVE_INK, LABEL_BACKGROUND, LABEL_ICON_GAP_EM, LABEL_PADDING_EM,
-    LABEL_TEXT, PULSE_MIN_OPACITY, PULSE_MS, RED, REC_WAVE_BAR_EM, REC_WAVE_GAP_EM,
+    ABSOLUTE_RADIUS_PX, BADGE_BACKGROUND_OPACITY_DEFAULT_PCT, BADGE_MARGIN_EM, BASE_FONT_PT,
+    BUTTON_TEXT_INVERTED, ENGRAVE_INK, LABEL_BACKGROUND, LABEL_HOVER_OPACITY, LABEL_ICON_GAP_EM,
+    LABEL_PADDING_EM, LABEL_TEXT, PULSE_MIN_OPACITY, PULSE_MS, RED, REC_WAVE_BAR_EM, REC_WAVE_GAP_EM,
     REC_WAVE_INSET_EM, SEMANTIC_REM_PX,
 )
 
@@ -74,9 +75,10 @@ from whisperwriter.ui.theme import (
 # LABEL_PADDING_EM and LABEL_ICON_GAP_EM label.css' padding and icon margin, in em of the
 # label's own font; ABSOLUTE_RADIUS_PX @absoluteBorderRadius at the 14 px rem, scaled with the
 # BASE font (not the badge's doubled one; user, 2026-12-05); BADGE_MARGIN_EM the gap below the
-# screen's top edge. WhisperWriter's own values: BADGE_BACKGROUND_OPACITY (the label fill is
-# drawn at .8 so the desktop shows faintly through; text and icons stay opaque, so this is NOT
-# window opacity; user, 2026-12-06) and PULSE_MS / PULSE_MIN_OPACITY (Recording's white Phosphor
+# screen's top edge. WhisperWriter's own values: the label fill's opacity, the setting
+# `misc.status_opacity` (default BADGE_BACKGROUND_OPACITY_DEFAULT_PCT = 80 %, so the desktop shows
+# faintly through; text, icons and waveform stay opaque, so this is NOT window opacity; user,
+# 2026-12-06, made a setting 2026-12-09, #10) and PULSE_MS / PULSE_MIN_OPACITY (Recording's white Phosphor
 # `record` fades to .35 and back every 1.6 s: it says "live" without pulling the eye from the
 # text being dictated; Fomantic has no label pulse).
 WHITE = BUTTON_TEXT_INVERTED    # label.css: a coloured label's text is #FFFFFF
@@ -232,13 +234,19 @@ def x11_compositor_running():
 
 class RecIndicator(QWidget):
     def __init__(self, platform_name=None, compositor_probe=x11_compositor_running,
-                 position_source=None, playful_source=None, phrase_chooser=None):
+                 position_source=None, playful_source=None, phrase_chooser=None,
+                 opacity_source=None, cursor_source=None, clock=None):
         """platform_name: Qt's platform plugin (default: the running one); compositor_probe:
         asked once, only on xcb (tests pass fakes for both); position_source: a callable
         returning the wanted POSITIONS value (default: the `misc.status_position` setting);
         playful_source: a callable returning whether Transcribing shows a playful phrase
         (default: the `misc.playful_status_text` setting); phrase_chooser: picks one item of a
-        list (default: random.choice; tests pass a deterministic one)."""
+        list (default: random.choice; tests pass a deterministic one); opacity_source: a callable
+        returning the label background's opacity in percent (default: the `misc.status_opacity`
+        setting; the settings window's preview passes the slider's value); cursor_source: a
+        callable returning the pointer's global position (default: QCursor.pos) and clock: one
+        returning seconds (default: time.monotonic), both for the fade under the pointer (#11),
+        which tests drive by hand."""
         super().__init__(None)
         platform_name = platform_name or QGuiApplication.platformName()
         self.masked = needs_mask(platform_name, compositor_probe() if platform_name == 'xcb' else True)
@@ -282,6 +290,13 @@ class RecIndicator(QWidget):
         self._screen = None                          # the QScreen chosen when the label appeared (#72)
         self._position_source = position_source or self._configured_position
         self._playful_source = playful_source or self._configured_playful
+        self._opacity_source = opacity_source or self._configured_opacity
+        self._cursor_source = cursor_source or QCursor.pos
+        self._clock = clock or time.monotonic
+        self._hover = 0.0                            # 0: as shown, 1: faded to LABEL_HOVER_OPACITY (#11)
+        self._hover_from = 0.0                       # where the running fade started ...
+        self._hover_to = 0.0                         # ... where it is going ...
+        self._hover_started = None                   # ... and when (clock seconds); None: at rest
         self._phrase_chooser = phrase_chooser
         self._phrase = None                          # the playful phrase of the current Transcribing
         self._last_phrase = None                     # the one before it: never picked twice in a row
@@ -328,7 +343,6 @@ class RecIndicator(QWidget):
         self._present(text, *style, wave=recording, morph=morph)
         if recording:
             self.pulse.start()
-            self._level_timer.start()
         if status == 'error':
             self._hide_timer.start(ERROR_HIDE_MS)
 
@@ -394,9 +408,58 @@ class RecIndicator(QWidget):
         self._levels_dirty = True
 
     def _repaint_levels(self):
+        """The one repaint timer's tick: a repaint when levels arrived, and the pointer check of
+        the fade under it (#11), which needs no timer of its own."""
+        self._tick_hover()
         if self._levels_dirty:
             self._levels_dirty = False
             self.update()
+
+    # -- fade under the pointer (#11) ------------------------------------------------------
+
+    def hover_opacity(self):
+        """The opacity of the WHOLE label now: 1.0 at rest, LABEL_HOVER_OPACITY when faded,
+        in between while it fades."""
+        return 1.0 - self._hover * (1.0 - LABEL_HOVER_OPACITY)
+
+    def _fades_under_pointer(self):
+        """Whether the label fades under the pointer at all: not when its background is already
+        below LABEL_HOVER_OPACITY (fading would make it brighter than it is), and not without a
+        compositor (the window is opaque and masked there, so nothing shows through)."""
+        return not self.masked and self.opacity_percent() / 100 >= LABEL_HOVER_OPACITY
+
+    def _pointer_over_label(self):
+        """Whether the pointer is inside the label's rectangle, on the screen the label sits on
+        (#72: the global position is checked against that screen's geometry too)."""
+        pos = self._cursor_source()
+        screen = self._screen
+        if screen is not None and not screen.geometry().contains(pos):
+            return False
+        return self.isVisible() and self.geometry().contains(pos)
+
+    def _tick_hover(self):
+        """Advance the fade one step: where the pointer is decides the target, the clock how far
+        the fade under way has got. No QTimer, no QVariantAnimation: the repaint timer calls it."""
+        now = self._clock()
+        target = 1.0 if self._fades_under_pointer() and self._pointer_over_label() else 0.0
+        if target != self._hover_to:
+            self._hover_from, self._hover_to, self._hover_started = self._hover, target, now
+        if self._hover_started is None:
+            return
+        elapsed_ms = round((now - self._hover_started) * 1000, 6)     # no float dust at the end
+        progress = min(1.0, max(0.0, elapsed_ms / DURATION_FAST_MS))
+        before = self._hover
+        self._hover = self._hover_from + (self._hover_to - self._hover_from) * \
+            MORPH_EASING.valueForProgress(progress)
+        if progress >= 1.0:
+            self._hover = self._hover_to
+            self._hover_started = None
+        if self._hover != before:
+            self.update()
+
+    def _reset_hover(self):
+        self._hover = self._hover_from = self._hover_to = 0.0
+        self._hover_started = None
 
     def _wave_metrics(self):
         """(bar px, gap px, label-inner width px) of the waveform at this font."""
@@ -496,8 +559,29 @@ class RecIndicator(QWidget):
     # -- painting ------------------------------------------------------------------------
 
     def paintEvent(self, event):
-        em = self._em()
+        if self._hover <= 0.0:
+            painter = QPainter(self)
+            self._paint_label(painter)
+            painter.end()
+            return
+        # Under the pointer (#11) the WHOLE label fades as one group, like CSS `opacity`: drawn
+        # into a layer first, so the text over the fill is not faded twice (each at 25 % would
+        # add up to 44 % where they overlap), then laid over the translucent window.
+        dpr = self.devicePixelRatioF()
+        layer = QImage(self.size() * dpr, QImage.Format_ARGB32_Premultiplied)
+        layer.setDevicePixelRatio(dpr)
+        layer.fill(Qt.transparent)
+        group = QPainter(layer)
+        self._paint_label(group)
+        group.end()
         painter = QPainter(self)
+        painter.setOpacity(self.hover_opacity())
+        painter.drawImage(0, 0, layer)
+        painter.end()
+
+    def _paint_label(self, painter):
+        """The label: fill, icon, text and waveform, at their own opacities (not the fade)."""
+        em = self._em()
         painter.setRenderHint(QPainter.Antialiasing)
         # The label shape is all that is painted (solid labels have no border); outside its
         # rounded corners the translucent window stays fully transparent.
@@ -505,7 +589,7 @@ class RecIndicator(QWidget):
         painter.setPen(Qt.NoPen)
         fill = self.background_color()
         if not self.masked:    # without a compositor an alpha fill would just darken to black
-            fill.setAlphaF(fill.alphaF() * BADGE_BACKGROUND_OPACITY)   # the fill only, not the text
+            fill.setAlphaF(fill.alphaF() * self.background_opacity())   # the fill only, not the text
         painter.setBrush(fill)
         painter.drawRoundedRect(QRectF(self.rect()), radius, radius)
         pad_v, pad_h = (round(e * em) for e in LABEL_PADDING_EM)
@@ -538,7 +622,6 @@ class RecIndicator(QWidget):
             rect = QRectF(x + text_w + round(LABEL_ICON_GAP_EM * em), inset, wave_w,
                           self.height() - 2 * inset)
             paint_peak_bars(painter, rect, list(self._shown), bar, gap, text_color)
-        painter.end()
 
     def label_region(self):
         """The rounded label's shape as a QRegion (the mask when there is no compositor)."""
@@ -562,6 +645,7 @@ class RecIndicator(QWidget):
     def hideEvent(self, event):
         self._stop_motion()     # nothing keeps repainting a badge nobody can see
         self._wave = False      # and levels arriving for it are dropped
+        self._reset_hover()     # the next label starts unfaded, wherever the pointer is
         self._screen = None     # the next dictation picks its screen again (#72)
         super().hideEvent(event)
 
@@ -601,6 +685,27 @@ class RecIndicator(QWidget):
             return ConfigManager.get_config_value('misc', 'status_position')
         except RuntimeError:        # no configuration loaded (a bare widget in a test)
             return DEFAULT_POSITION
+
+    def opacity_percent(self):
+        """The label background's opacity in percent, 1 to 100: the opacity source, read at every
+        paint so a changed setting applies to the label already on screen (#10). A value that is
+        not a number in 1..100 falls back to the default, never to invisible."""
+        value = self._opacity_source()
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 1 <= value <= 100:
+            value = BADGE_BACKGROUND_OPACITY_DEFAULT_PCT
+        return value
+
+    def background_opacity(self):
+        """How opaque the label's fill is, 0.01 to 1.0 (opacity_percent as a fraction)."""
+        return self.opacity_percent() / 100
+
+    @staticmethod
+    def _configured_opacity():
+        from whisperwriter.utils import ConfigManager     # not at import time: the model layer is heavy
+        try:
+            return ConfigManager.get_config_value('misc', 'status_opacity')
+        except RuntimeError:        # no configuration loaded (a bare widget in a test): the default
+            return BADGE_BACKGROUND_OPACITY_DEFAULT_PCT
 
     @staticmethod
     def _configured_playful():
@@ -663,3 +768,4 @@ class RecIndicator(QWidget):
             self.update()
         self.show()
         self.raise_()
+        self._level_timer.start()   # the pointer check of every state needs the tick, not only the wave's

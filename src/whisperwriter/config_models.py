@@ -42,6 +42,9 @@ def ui(**meta):
                      ordered | set | replacements (pair list) | hotkeys (recorded chords)
       hotkey         'windows': one hotkey recorded with the key capture (RegisterHotKey format)
       step, decimals, suffix   number input; the range itself is the field's ge / le
+      slider         True: an int percentage judged by eye between hard bounds (the field's ge /
+                     le) -> a Fomantic slider with a live read-out followed by `suffix`
+                     (#10, the status window's opacity; ui-design.md names the one exception)
       unlimited      an int setting's stored value that means "no limit" (-1 or 0; 0.2.1 #67): the
                      ONLY way to declare one. The window shows an 「不限」 toggle at the right end
                      of the field's title row (on: the number is disabled, keeps its width and
@@ -86,7 +89,8 @@ def ui(**meta):
                      English source marked with QT_TRANSLATE_NOOP('config:<dotted path>', ...)
       option_help    {option: sentence}: one line under the setting saying what the selected
                      option does, updated as the choice changes (same marking as option_labels)
-      action         'preview_sound' | 'preview_status_position': a button beside the control that
+      action         'preview_sound' | 'preview_status_position' | 'preview_status_opacity': a
+                     button beside the control that
                      does something (ui/setting_actions.py names the actions); it never changes
                      the value
       panel          'model_list': a block of its own right after the setting's field (not
@@ -1317,6 +1321,19 @@ class Misc(Section):
             'each time (inking, listening, weighing words) instead of the plain Transcribing. '
             'Off: it always shows the plain Transcribing. The next label shown uses the new '
             'choice.'))
+    # 0.2.2 #10 (user 2026-12-09): the label's BACKGROUND opacity, which was the constant .8 until
+    # now, so the default keeps the look. Never 0: an invisible label is no label, hence the
+    # slider's hard bounds. A new key with a default needs no schema step (like status_position).
+    status_opacity: int = Field(
+        80, ge=1, le=100, title='Opacity',
+        json_schema_extra=ui(
+            apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
+            display_after='misc.status_position', applies_when=[STATUS_WINDOW_ON],
+            slider=True, step=1, suffix='%', action='preview_status_opacity'),
+        description=(
+            'How opaque the status window is, as the background of its label. The text, the '
+            'icon and the waveform always stay fully opaque. At 100% the desktop does not show '
+            'through at all.'))
     noise_on_completion: bool = Field(
         False, title='Noise on completion',
         json_schema_extra=ui(apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,

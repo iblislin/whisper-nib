@@ -9,6 +9,11 @@ only asks `attach(name, field)` for the action the field declares.
                     not touch the setting's value; when the sound cannot be played the reason
                     shows under the setting (the field's hint) and goes away on the next success.
 
+    preview_status_opacity
+                    「預覽」 (Phosphor `eye`, #10): the same label, once, with the opacity the slider
+                    shows NOW (applied or not), at the position selected now; same 3 s, same one
+                    label as the position preview. Dragging the slider never shows the label.
+
     preview_status_position
                     「預覽」 (Phosphor `eye`, 0.2.1 #34): shows the floating status label in its
                     recording look at the position CURRENTLY selected (applied or not) for
@@ -29,13 +34,17 @@ from PySide6.QtWidgets import QPushButton
 from whisperwriter import icons
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.semantic_qt.form import qcolor
+from whisperwriter.semantic_qt.tokens import BADGE_BACKGROUND_OPACITY_DEFAULT_PCT
 from whisperwriter.ui import theme
 from whisperwriter.ui.preview_wave import speech_like_stream
-from whisperwriter.ui.rec_indicator import WAVE_PEAK_MS, WAVE_PEAKS
+from whisperwriter.ui.rec_indicator import WAVE_PEAK_MS, WAVE_PEAKS, RecIndicator
 
 CONTEXT = 'setting_actions'
 PREVIEW_SOUND = 'preview_sound'
 PREVIEW_STATUS_POSITION = 'preview_status_position'
+PREVIEW_STATUS_OPACITY = 'preview_status_opacity'
+POSITION_PATH = 'misc.status_position'
+OPACITY_PATH = 'misc.status_opacity'
 # How long the previewed status label stays (user 2026-12-07: "about 3 seconds").
 STATUS_PREVIEW_MS = 3000
 # The simulated speech of that preview (#45): a fixed seed, so every preview shows the same wave.
@@ -77,9 +86,10 @@ class StatusPreview:
     """
 
     def __init__(self, duration_ms=STATUS_PREVIEW_MS):
-        from whisperwriter.ui.rec_indicator import RecIndicator
         self.position = None
-        self.indicator = RecIndicator(position_source=lambda: self.position)
+        self.opacity = BADGE_BACKGROUND_OPACITY_DEFAULT_PCT
+        self.indicator = RecIndicator(position_source=lambda: self.position,
+                                      opacity_source=lambda: self.opacity)
         self.timer = QTimer()
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.hide)     # the end of the preview stops the wave too
@@ -89,10 +99,12 @@ class StatusPreview:
         self.wave_timer.timeout.connect(self._push_next_level)
         self._levels = None                       # the simulated levels; None when not shown
 
-    def show(self, position):
-        """Show the label at `position` (a rec_indicator.POSITIONS value) and (re)start the
-        timer that hides it. The wave starts again from its first level."""
+    def show(self, position, opacity=BADGE_BACKGROUND_OPACITY_DEFAULT_PCT):
+        """Show the label at `position` (a rec_indicator.POSITIONS value) with its background
+        `opacity` percent (#10) and (re)start the timer that hides it. The wave starts again from
+        its first level."""
         self.position = position
+        self.opacity = opacity
         self.indicator.updateStatus('recording')
         self._levels = speech_like_stream(PREVIEW_WAVE_SEED, WAVE_PEAK_MS / 1000)
         for _ in range(WAVE_PEAKS):               # fill the whole buffer before the first tick
@@ -122,9 +134,29 @@ def status_preview():
     return _status_preview
 
 
+def _selected(field, path, fallback):
+    """What the settings window's control for `path` shows now (applied or not), or `fallback()`
+    when the field is not in a settings window that has it."""
+    setting = getattr(field.window(), 'settings', {}).get(path)
+    return setting.value() if setting is not None else fallback()
+
+
+def _preview_status(field, position, opacity):
+    status_preview().show(
+        position if position is not None else _selected(field, POSITION_PATH, RecIndicator._configured_position),
+        opacity if opacity is not None else _selected(field, OPACITY_PATH, RecIndicator._configured_opacity))
+
+
 def run_preview_status_position(field):
-    """Show the status label for 3 s at the position the field's control has selected now."""
-    status_preview().show(field.control.value())
+    """Show the status label for 3 s at the position the field's control has selected now, with
+    the opacity the slider shows now."""
+    _preview_status(field, field.control.value(), None)
+
+
+def run_preview_status_opacity(field):
+    """Show the status label for 3 s with the opacity the field's slider shows now, at the
+    position selected now."""
+    _preview_status(field, None, field.control.value())
 
 
 ACTIONS = {
@@ -142,6 +174,14 @@ ACTIONS = {
                                      'Show the status window at the selected position for 3 seconds'),
         'icon': 'eye',
         'run': run_preview_status_position,
+    },
+    PREVIEW_STATUS_OPACITY: {
+        'context': 'setting_actions:preview_status_opacity',
+        'text': QT_TRANSLATE_NOOP('setting_actions:preview_status_opacity', 'Preview'),
+        'tooltip': QT_TRANSLATE_NOOP('setting_actions:preview_status_opacity',
+                                     'Show the status window for 3 seconds with the selected opacity'),
+        'icon': 'eye',
+        'run': run_preview_status_opacity,
     },
 }
 

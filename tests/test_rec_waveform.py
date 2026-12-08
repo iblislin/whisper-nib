@@ -347,12 +347,17 @@ class Coalescing(IndicatorCase):
                 self.badge.push_level(0.5)
         self.assertEqual(calls, [])
 
-    def test_the_repaint_timer_runs_only_while_recording(self):
+    def test_the_repaint_timer_runs_only_while_the_label_is_shown(self):
+        # #11: the same timer also checks the pointer for the fade under it, in every state
+        # (Transcribing and Error too), so it runs as long as the label is shown, not only while
+        # the waveform is
         self.assertFalse(self.badge._level_timer.isActive())
         self.badge.updateStatus('recording')
         self.assertTrue(self.badge._level_timer.isActive())
         self.assertGreaterEqual(self.badge._level_timer.interval(), 1000 // 30)
         self.badge.updateStatus('transcribing')
+        self.assertTrue(self.badge._level_timer.isActive())
+        self.badge.updateStatus('idle')
         self.assertFalse(self.badge._level_timer.isActive())
         self.badge.updateStatus('recording')
         self.badge.hide()

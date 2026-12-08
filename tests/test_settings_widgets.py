@@ -34,7 +34,7 @@ from whisperwriter.key_listener import (  # noqa: E402
     InputEvent, KeyChord, KeyCode, KeyListener, parse_key_names,
 )
 from whisperwriter.semantic_qt import (  # noqa: E402
-    ButtonGroup, DecimalInput, Dropdown, ListEditor, NumberInput, TextArea, Toggle,
+    ButtonGroup, DecimalInput, Dropdown, LabeledSlider, ListEditor, NumberInput, TextArea, Toggle,
 )
 from whisperwriter.ui import settings_widgets as widgets  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
@@ -114,6 +114,7 @@ class WidgetByRule(unittest.TestCase):
             'textarea': TextArea, 'list': ListEditor, 'hotkey_list': widgets.HotkeyListEditor,
             'hotkey': widgets.WinHotkeyInput, 'path': widgets.SettingPathField,
             'sound_device': widgets.SoundDeviceInput, 'line_edit': QLineEdit,
+            'slider': LabeledSlider,      # #10
         }
         self.assertGreater(len(w.settings), 40, 'control: the schema settings were built')
         from whisperwriter.semantic_qt import ChipEditor, LabeledInput

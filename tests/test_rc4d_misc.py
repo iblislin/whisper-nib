@@ -137,7 +137,7 @@ MOVED_TOKENS = {
     'whisperwriter.ui.rec_indicator': ('RED', 'LABEL_BACKGROUND', 'LABEL_TEXT', 'ENGRAVE_INK',
                          'LABEL_PADDING_EM', 'LABEL_ICON_GAP_EM', 'ABSOLUTE_RADIUS_PX',
                          'BADGE_MARGIN_EM', 'PULSE_MS', 'PULSE_MIN_OPACITY',
-                         'BADGE_BACKGROUND_OPACITY'),
+                         'BADGE_BACKGROUND_OPACITY_DEFAULT_PCT'),
 }
 
 
