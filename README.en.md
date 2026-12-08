@@ -24,7 +24,7 @@ WhisperNib is a dictation tool for Windows: press a hotkey, speak, and the recog
 
 **Requirements**: Windows 10 or 11 (64-bit) and a microphone; a Vulkan graphics card (AMD, NVIDIA or Intel, with the vendor's latest driver) is recommended. Without a usable Vulkan card the program falls back to the processor, which works but is slow (seconds to tens of seconds per sentence).
 
-1. Download an MSI from the project's [Releases page](https://github.com/iblislin/whisper-nib/releases) (you need read access to the repository).
+1. Download an MSI from the project's [Releases page](https://github.com/iblislin/whisper-nib/releases).
 2. From 0.2.0-rc.5 each version has these MSIs; install one. They replace each other and keep your settings.
 
    | File | Notes |

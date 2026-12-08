@@ -36,7 +36,7 @@ issue #42 與它的三則留言、#44，以及 `gh release view models-r32` 的�
 
 ### 已安裝的 0.2.0 MSI（Windows）
 
-1. **程式本身的更新**：`GET /repos/iblislin/whisper-nib/releases?per_page=20`，只看符合
+1. **程式本身的更新**：`GET /repos/<舊的私有 repo>/releases?per_page=20`（已安裝的 0.2.0 內建的來源與 token；0.2.2 起的程式改查公開的 `iblislin/whisper-nib`，不帶 token），只看符合
    `^win-v(\d+)\.(\d+)\.(\d+)$` 的 tag（`src/whisperwriter/updater.py:57`，`:123-133`；`models-r32` 被略過，見
    `tests/test_updater.py:57`）。挑 `WhisperWriter-zhTW-<版本>-<變體>.msi`（`src/whisperwriter/updater.py:142-144`、`:193`）。
    程式內更新一律下載 app-only MSI（`src/whisperwriter/updater.py:362-364` 的註解：the app itself always says APP_VARIANT）。

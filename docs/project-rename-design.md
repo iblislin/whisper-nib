@@ -2,8 +2,11 @@
 
 狀態：設計筆記。**步驟 2（只加相容碼、不改任何顯示名稱）已合併（`2713a28`）；步驟 3（切換名稱）已合併**（實作細節見〈步驟順序〉），Windows 端的行為要等 Windows CI 跑過才算驗證；**步驟 4（顯示文字與文件）實作於分支 `rename-text-044`**；步驟 5 之後尚未動。
 **(2026-12-08 決定) Q1、Q3、Q5、Q7 已定案**，與下文原本的建議不同的地方（Q3 改用 shim、Q7 這次就改 unit 名稱）都在該題標註。
-**(2026-12-08 決定) 舊 repo 不改名**：另建新的公開 repo `iblislin/whisper-nib`（dash；顯示名稱維持 CamelCase 的 WhisperNib），推入 filter-repo 清理過的歷史；
-過渡期 CI 把每個 release 同時發佈到新舊兩個 repo；舊版安裝繼續用內建 token 查舊 repo，新版查新的公開 repo、**不帶 token**。
+**(2026-12-08 決定) 舊的私有 repo 不改名**：另建新的公開 repo `iblislin/whisper-nib`（dash；顯示名稱維持 CamelCase 的 WhisperNib），推入 filter-repo 清理過的歷史；
+**新 repo 推上去就是 public，不經過 private 階段**，0.2.2 從新 repo 的 CI 發佈。**0.2.2 起更新程式只查新的公開 repo、不帶任何 token，而且建置不再內嵌任何 token。**
+**雙邊上架由維護者在本機手動完成，不放在 CI**（CI 的 workflow 是公開檔案，會洩漏舊的私有 repo 的名稱）；新 repo 不需要任何 secret。
+已安裝的 0.2.0／0.2.1 繼續用內建的 token 查舊的私有 repo，直到多數使用者升到 0.2.2 為止，之後才撤銷該 token。
+**舊的私有 repo 的名稱不出現在目前這棵樹的任何檔案裡**（本文只稱它「舊的私有 repo」）。
 下文凡是假設「repo 改名、靠 GitHub 301 轉址」的地方都已依此改寫，並標註「(2026-12-08 決定)」。依據是 `main` `98d6102` 的檔案（行號以該 commit 為準）、
 issue #44 本文與兩則留言、`docs/model-rename-design.md`（#42）、`docs/single-instance-design.md`（#5），
 以及已發佈標籤 `win-v0.1.3`、`win-v0.1.4`、`win-v0.2.0` 裡的 `src/whisperwriter/updater.py` 與 WiX 原始檔
@@ -45,8 +48,8 @@ Python 模組、設定鍵、`WHISPERWRITER_*` 環境變數、翻譯目錄檔名�
 | 使用者資料 | `%APPDATA%\WhisperWriter`、`~/.config/WhisperWriter` 自動沿用或一次性搬移，不遺失；可重複執行、不覆蓋新資料 |
 | iOS | 分開的 repo，另開 issue；**bundle identifier 不變** |
 | #42 留下的事 | 「模型可能在哪些資料夾」要有單一入口（`resolve_model` 與 updater 保全模型的邏輯都要查新舊兩處）；`legacy-upgrade-test` 用來驗證 MSI 改名 |
-| 順序 | ~~GitHub repo 改名放在最後，與轉公開一起做~~ **(2026-12-08 決定)** 不改名：新的公開 repo `iblislin/whisper-nib` 推入清理過的歷史、轉公開，之後第一個「updater 查新 repo」的版本才換查詢來源；過渡期每個 release 雙邊上架（步驟 6） |
-| repo 與更新來源 | **(2026-12-08 決定)** 舊 repo `iblislin/whisper-nib` 不改名、不依賴 301 轉址；新 repo `iblislin/whisper-nib`（空的 private，保留名稱）。舊版 updater 只認舊 repo（內建 token），新版 updater 的來源清單把新的公開 repo 排在前面且不送 token（Q8、A10） |
+| 順序 | ~~GitHub repo 改名放在最後，與轉公開一起做~~ **(2026-12-08 決定)** 不改名：新的公開 repo `iblislin/whisper-nib` 推上去就是 public（不經過 private），0.2.2 從新 repo 的 CI 發佈；過渡期每個 release 由維護者在本機手動雙邊上架（步驟 6） |
+| repo 與更新來源 | **(2026-12-08 決定)** 舊的私有 repo 不改名、不依賴 301 轉址；新 repo `iblislin/whisper-nib`，從第一天就是公開的。舊版 updater 只認舊的私有 repo（內建 token）；**0.2.2 起的 updater 來源清單只有新的公開 repo、不送 token，建置也不內嵌 token**（Q8、A10） |
 
 ## 現況：舊名稱被誰「拿來辨識」
 
@@ -80,7 +83,7 @@ Python 模組、設定鍵、`WHISPERWRITER_*` 環境變數、翻譯目錄檔名�
 
 0.1.0–0.1.2 沒有 `src/whisperwriter/updater.py`；0.1.3、0.1.4 是同一個 blob（`dd3fc2c5`）；0.2.0 已發佈。三者共同點：
 
-- `REPO = 'iblislin/whisper-nib'`（目前 `src/whisperwriter/updater.py:49`）；`GET /repos/{REPO}/releases?per_page=20`（`:401`）；
+- 一個寫死的 repo 常數（0.1.3–0.2.1 是舊的私有 repo，0.2.2 起改成 `updater.SOURCES`）；`GET /repos/{REPO}/releases?per_page=20`（`:401`）；
   下載走 API 的 `/repos/{REPO}/releases/assets/{id}`（`:427`），不是網頁的 `browser_download_url`。
 - 重新導向（redirect）**自己跟隨**，最多 `MAX_REDIRECTS = 5` 次（`:73`、`:277-301`）；只有目標仍是
   `https://api.github.com` 時才保留 `Authorization`（`redirect_headers()`，`:244-254`）。
@@ -91,18 +94,18 @@ Python 模組、設定鍵、`WHISPERWRITER_*` 環境變數、翻譯目錄檔名�
   - 0.1.3／0.1.4 抓**自己安裝的變體**（`q8_0` 或 `f16`）。
 - **0.2.0 沒有「token 被拒就不帶 token 重試」**（`TOKEN_REJECTED` 是 #39，0.2.1 才有）。0.2.0 帶著內建的
   fine-grained token 發請求；token 一旦過期或被撤銷，0.2.0 會得到 401 而更新失敗。
-  **(2026-12-08 決定) 舊 repo 不改名、不轉公開當作更新來源**：已安裝的版本一直查舊 repo，所以舊 repo 要繼續有 release，
-  而內建 token 要撐到最後一個舊版安裝停止更新為止——別撤銷它（Q9）。
+  **(2026-12-08 決定) 舊的私有 repo 不改名、不轉公開當作更新來源**：已安裝的版本一直查舊的私有 repo，所以它要繼續有 release
+  （由維護者手動上傳 app MSI 與 `SHA256SUMS.txt`），而內建 token 要撐到多數使用者升到 0.2.2 為止——別提早撤銷它（Q9）。
 - helper（`helper_script()`，`:595-636`）：等舊 PID 結束 → `msiexec /i … /passive` → 把結果寫到
   `dirname(msi)\last-update.json`（也就是**舊版的** `updates_dir()`，`%LOCALAPPDATA%\WhisperWriter\updates`，`:334-338`）
   → `Start-Process <舊版自己的 sys.executable>`。log 寫到舊版的 `app_paths.log_dir()`。
 
 ### GitHub repo 改名後的重新導向（**(2026-12-08 決定) 不採用；保留作為「為什麼不靠轉址」的紀錄**）
 
-原本的做法是把舊 repo 改名、讓 GitHub 的 301 轉址替舊版 updater 兜底。2026-12-08 決定改成：舊 repo 不改名，另建新的公開 repo
-`iblislin/whisper-nib`，過渡期雙邊上架。理由：轉址的 Location 格式沒有官方文件、要靠改名前的預演才知道；舊版 updater 的 token
-行為（0.2.0 沒有 #39）與轉址疊在一起不好驗；而且新 repo 要推的是 filter-repo 清理過的歷史，本來就不是舊 repo 的延續。
-**新方案不依賴任何轉址**：舊版 updater 查的仍是舊名稱，那個 repo 還在、release 還在更新，所以不需要預演 301。
+原本的做法是把舊的私有 repo 改名、讓 GitHub 的 301 轉址替舊版 updater 兜底。2026-12-08 決定改成：舊的私有 repo 不改名，另建新的公開 repo
+`iblislin/whisper-nib`，過渡期由維護者手動雙邊上架。理由：轉址的 Location 格式沒有官方文件、要靠改名前的預演才知道；舊版 updater 的 token
+行為（0.2.0 沒有 #39）與轉址疊在一起不好驗；而且新 repo 要推的是 filter-repo 清理過的歷史，本來就不是舊的私有 repo 的延續。
+**新方案不依賴任何轉址**：舊版 updater 查的仍是舊名稱，那個 repo 還在、release 還有人手動上傳，所以不需要預演 301。
 下面三個項目與推論是改名方案的調查結果，只在「以後想改成改名」時才需要重新驗證。
 
 - 網頁與 git：*"all existing information, with the exception of project site URLs, is automatically redirected to
@@ -180,7 +183,7 @@ Python 模組、設定鍵、`WHISPERWRITER_*` 環境變數、翻譯目錄檔名�
 | A7 | `WhisperWriter.wxs` 捷徑元件 | 名稱 `WhisperWriter zh-TW`，GUID `d6fd36dc…`，KeyPath `HKCU\Software\WhisperWriter-zhTW` | 名稱 `WhisperNib`，**新 GUID** `0e6f2b8a…`，KeyPath `HKCU\Software\WhisperNib` | 開始功能表；Windows Installer 元件規則 | 依元件規則，內容改變的元件應換 GUID；在 `afterInstallValidate` 下舊產品先整個移除，舊捷徑與舊登錄機碼一起消失。CI 檢查：舊 `.lnk` 不存在、新 `.lnk` 存在、舊機碼不存在（`ci.py check_shortcuts()`） |
 | A8 | `WhisperWriter.wxs` `UserDataFolder`（完整版模型的位置） | `%LOCALAPPDATA%\WhisperWriter\models` | **(2026-12-08 決定)** 與 app 同一規則（Q5） | 完整版 MSI；app 的 `resolve_model()` | 預設 `WhisperNib\models`；AppSearch 找到 `%LOCALAPPDATA%\WhisperWriter\models` 或 `\updates`（＝`app_paths.LOCAL_DATA_MARKERS`）時 `SetDirectory` 把 `MODELSFOLDER` 指到舊資料夾 |
 | A9 | Release 資產檔名 `WhisperWriter-zhTW-<版本>-<變體>.msi`（`src/whisperwriter/updater.py` `msi_asset_name`、`ci.py legacy_msi_name`、workflow） | `WhisperWriter-zhTW-…` | `WhisperNib-<版本>-<變體>.msi`（`ci.py msi_name`） | **已安裝的 0.1.3／0.1.4／0.2.0／0.2.1 updater 以精確檔名查找** | Q6：每個改名後的 release **另以舊檔名上傳同一份 app-only MSI**（`ci.py legacy-app-copy`；同位元組、`SHA256SUMS.txt` 兩個名字都列，清單由 `ci.py release-assets` 產生），至少保留到 0.4.0；新版 updater 先找新檔名、找不到再找舊檔名。f16 MSI（只有 0.2.1 以下的版本會建）維持舊檔名，因為只有 rc.4 以前的 updater 要它 |
-| A10 | `src/whisperwriter/updater.py:49` `REPO` | `iblislin/whisper-nib` | **(2026-12-08 決定)** 舊 repo 不改名；新增來源 `iblislin/whisper-nib`（Q8） | 每個已發佈的 updater、`models.fetch_listing()` | 舊版永遠查舊 repo（內建 token），**沒有轉址可依賴**：過渡期 CI 把每個 release 同時發佈到新舊兩個 repo。新版 updater 改成**有順序的來源清單** `updater.SOURCES`，每項帶「是否送 token」：目前只有 `(舊 repo, 送 token)`（步驟 2 已實作，`NEW_PUBLIC_REPO` 常數先放著不用）；第一個要查新 repo 的版本才加入 `(iblislin/whisper-nib, 不送 token)`，且不送 token 的來源絕不會收到 `Authorization`（有測試）。`models.fetch_listing()` 走同一份來源清單 |
+| A10 | `src/whisperwriter/updater.py` 的寫死 repo 常數 | 舊的私有 repo | **(2026-12-08 決定)** 0.2.2 起來源清單 `updater.SOURCES` 只有 `iblislin/whisper-nib`，`send_token=False`；常數移除（Q8） | 每個已發佈的 updater、`models.fetch_listing()` | 舊版永遠查舊的私有 repo（內建 token），**沒有轉址可依賴**：維護者在本機把每個 release 的 app MSI（舊檔名）與 `SHA256SUMS.txt` 手動上傳到舊的私有 repo，0.2.0／0.2.1 才更新得到 0.2.2。新版 updater 用**有順序的來源清單**，每項帶「是否送 token」（步驟 2 已實作）；0.2.2 的清單只有一項、不送 token，**任何請求（含資產與其轉址）都沒有 `Authorization`**（有測試），建置也不再內嵌 token（workflow、spec 與 selftest 都有檢查）。`models.fetch_listing()` 走同一份來源清單 |
 | A11 | `src/whisperwriter/updater.py:52` `USER_AGENT` | `WhisperWriter-zhTW-updater` | `WhisperNib-updater` | GitHub API（只要求有 User-Agent） | 直接改；舊版繼續送舊字串，無影響 |
 | A12 | `src/whisperwriter/updater.py:334-338` `updates_dir()`；`take_last_result()`（`:667`） | `%LOCALAPPDATA%\WhisperWriter\updates` | 依 Q4 的資料夾規則 | **舊版 helper 把 `last-update.json` 寫在舊資料夾** | 新版啟動時兩個資料夾的 `last-update.json` 都讀（讀完即刪），否則「已更新到 X」的通知會不見 |
 | A13 | `src/whisperwriter/app_paths.py:31`、`:61-65` `user_data_dir()` | `%APPDATA%\WhisperWriter`、`~/.config/WhisperWriter` | Q4：全新電腦用 `WhisperNib`；已有舊資料夾就沿用舊的 | app 自己、舊版 helper 的 log 位置、使用者 | Q4：不搬移、不複製；單一函式決定，診斷頁顯示實際路徑與另一個候選是否存在 |
@@ -192,7 +195,7 @@ Python 模組、設定鍵、`WHISPERWRITER_*` 環境變數、翻譯目錄檔名�
 | A19 | `bin/whisper-correct` | 檔名不含專案名 | 不改名；訊息改 WhisperNib | 視窗管理員綁定 | 只改訊息文字 |
 | A20 | `bin/whisper-review-web` journal 正規表示式 | `whisperwriter\[\d+\]` | 接受 `whisper(nib\|writer)` | 自己 | 新行的 identifier 是 `whispernib`（A18 固定），舊行是 `whisperwriter`，兩種都要讀 |
 | A21 | `~/.config/whisperwriter/profile`（`bin/whisperwriter:26`、`bin/whisper-profile:15`）、`WHISPERWRITER_*` 環境變數（`src/whisperwriter/utils.py:29`、`src/whisperwriter/correction_ipc.py:26`、`:38-39`、`src/whisperwriter/debug_trace.py:45`）、`translations/whisperwriter_*.ts`（`src/whisperwriter/i18n.py:22`） | — | **不改** | 程式內部、iOS repo 的 `scripts/eval.py`（`WHISPERWRITER_PROFILE`） | 屬於內部識別字（#44 條件 5） |
-| A22 | 原始碼壓縮檔 `whisper-nib-<版本>-src.zip`（workflow `:444`、`:454`，`src/whisperwriter/app_info.py:33`） | repo 名稱 | **(2026-12-08 決定)** 跟著新 repo 名稱 `whisper-nib`：`whisper-nib-<版本>-src.zip` | 使用者 | 在「updater 查新 repo」的那個版本才換；過渡期的 release 兩個 repo 都上架同一份 |
+| A22 | 原始碼壓縮檔 `<舊的私有 repo 名稱>-<版本>-src.zip`（workflow `:444`、`:454`，`src/whisperwriter/app_info.py:33`） | repo 名稱 | **(2026-12-08 決定)** 跟著新 repo 名稱 `whisper-nib`：`whisper-nib-<版本>-src.zip` | 使用者 | 0.2.2 起換（updater 改查新的公開 repo 的同一個版本）；過渡期的 release 由維護者手動兩邊都上架同一份 |
 | A23 | 安裝資料夾內 `licenses\WhisperWriter-LICENSE.txt`／`-NOTICE.txt`（`ci.py:280-281`，`src/whisperwriter/app_info.py:130`） | `WhisperWriter-…` | `WhisperNib-…` | 同一個 build 的關於頁 | 同一個 build 裡一起改，沒有跨版本相容問題 |
 
 ### B. 顯示文字（不影響行為）
@@ -244,7 +247,7 @@ Python 模組、設定鍵、`WHISPERWRITER_*` 環境變數、翻譯目錄檔名�
 2. **新名稱從哪個版本開始？** #44 掛在 0.2.1 milestone。
    建議：**放在 0.2.1 之後的下一個版本（0.2.2 或 0.3.0）**，讓 0.2.1 正式版先成為一個帶有 #39（token 被拒時不帶 token 重試）、
    而且**完全沿用舊名稱**的穩定版。原因：還停在 0.2.0 的人遇到 token 過期就收不到更新（見現況），能把他們先帶到 0.2.1
-   就少一個風險（**(2026-12-08 決定)** 舊 repo 不改名也不靠轉址，這個理由只剩 token 一項）；0.2.1 本身不需要任何改名相容碼。若一定要在 0.2.1 做，Q6 的雙檔名上傳一樣適用。
+   就少一個風險（**(2026-12-08 決定)** 舊的私有 repo 不改名也不靠轉址，這個理由只剩 token 一項）；0.2.1 本身不需要任何改名相容碼。若一定要在 0.2.1 做，Q6 的雙檔名上傳一樣適用。
 3. **安裝資料夾 `WhisperWriter-zhTW` 與 `WhisperWriter.exe` 要不要改名？**
    建議：**0.3.x 不改**，只靠 exe 的版本資源讓工作管理員顯示 WhisperNib。原因（依重要性）：
    (a) 0.2.0／0.2.1 的 helper 在更新後啟動的是舊 exe 路徑（`src/whisperwriter/updater.py:626`），改名後程式不會自己重新開啟，而且沒有任何訊息；
@@ -334,17 +337,19 @@ Python 模組、設定鍵、`WHISPERWRITER_*` 環境變數、翻譯目錄檔名�
      一律不動並列出；`~/.xinitrc`、`~/.xprofile`、`~/.xsession` 裡提到 whisperwriter 的行**只印出**建議的新寫法，永不修改；
      不啟動、不停止任何服務，舊 unit 還在跑時印出要執行的指令。可重複執行：第二次 `--apply` 什麼都不改。
      測試在暫存的假 HOME 與假的 `systemctl` 上跑（`tests/test_migrate_linux_names.py`），沒有在本機實際執行過。
-8. **新的 GitHub repo 名稱？** ~~建議：`iblislin/whispernib`，舊 repo 改名~~ **(2026-12-08 決定)** `iblislin/whisper-nib`
+8. **新的 GitHub repo 名稱？** ~~建議：`iblislin/whispernib`，舊的私有 repo 改名~~ **(2026-12-08 決定)** `iblislin/whisper-nib`
    （dash 風格；顯示名稱維持 CamelCase 的 WhisperNib；已建立、空的 private repo，名稱已保留）。**不是改名，是新建**：
-   舊 repo `iblislin/whisper-nib` 保持原名繼續上架 release，新 repo 推入 filter-repo 清理過的完整歷史後才轉公開；
+   舊的私有 repo 保持原名繼續上架 release，新 repo 推入 filter-repo 清理過的完整歷史；**(2026-12-08 決定) 推上去就是 public，不經過 private 階段**；
    **不依賴 GitHub 的 301 轉址**，所以舊名稱是否被重建不再影響更新（原本「永遠不要再建同名 repo」的限制隨之失效，但沒有理由去建）。
    Python 的發行／專案名稱用 `whisper-nib`；import 套件名稱不能有 dash，改名時再決定（建議 `whisper_nib`，目前 `src/whisperwriter` 不動）。
 9. **內建的 update token 在轉公開之後怎麼處理？**
    建議：**不要撤銷，讓它自然到期**，並在 release notes 提醒 0.2.0 使用者先更新到 0.2.1。0.2.0 沒有 #39 的不帶 token 重試，
    token 一失效它就再也收不到更新；token 只有 Contents: read，公開之後也沒有它能讀而別人讀不到的東西。到期日請使用者確認（我無法也不該讀 token 本身）。
    此題與 #39 相關，最後由 #39 定案。
-   **(2026-12-08 決定) 補充**：舊 repo 不轉成更新來源的終點，已安裝的版本一直靠這個 token 查舊 repo，所以雙邊上架期間它必須有效；
+   **(2026-12-08 決定) 補充**：舊的私有 repo 不轉成更新來源的終點，已安裝的版本一直靠這個 token 查舊的私有 repo，所以雙邊上架期間它必須有效；
    新版 updater 查新的公開 repo 時**不送 token**（`updater.SOURCES` 的 `send_token=False`），因此新版不受它過期的影響。
+   **(2026-12-08 決定) 再補充**：0.2.2 起的建置**不內嵌任何 token**（workflow 不再讀 `WW_UPDATE_TOKEN`、PyInstaller spec 不收 `update-token`、selftest 斷言 `update_token: absent`）。
+   已安裝的 0.2.0／0.2.1 繼續用它們內建的 token 查舊的私有 repo，**等多數使用者升級到 0.2.2 之後才撤銷該 token**（撤銷之前先看更新是否已完成）。
 10. **單一執行個體的名稱以後要不要也換成 whispernib？** 建議：**永遠不換**。它們不出現在任何介面上，換名的唯一效果是新舊版互相看不見
     （兩個系統匣圖示、兩份模型、每句話打兩次）。
 
@@ -359,12 +364,12 @@ Python 模組、設定鍵、`WHISPERWRITER_*` 環境變數、翻譯目錄檔名�
    - `take_last_result()` 讀兩個資料夾（A12）；
    - `pick_update()` 接受新、舊兩種資產檔名（新檔名優先）；
    - 鎖檔路徑與資料夾選擇脫鉤的測試（A15）；
-   - **(2026-12-08 決定) updater 的來源清單**：`updater.SOURCES`（每項 `(repo, send_token)`），目前只有舊 repo 且送 token；
-     `NEW_PUBLIC_REPO = 'iblislin/whisper-nib'` 只是常數、**不在清單裡**，不送 token 的來源絕不會收到 `Authorization`（A10）。
+   - **(2026-12-08 決定) updater 的來源清單**：`updater.SOURCES`（每項 `(repo, send_token)`）；步驟 2 時只有舊的私有 repo 且送 token，
+     **0.2.2 起只有 `(iblislin/whisper-nib, 不送 token)`**，不送 token 的來源絕不會收到 `Authorization`（A10）。
    - 實作狀態（分支 `rename-compat-044`）：`app_paths.app_dir_candidates()`／`user_data_dir()`／`local_data_dir_candidates()`、
      `models.model_dirs()`、`updater.updates_dirs()`／`take_last_result()`、`updater.SOURCES`；`pick_update()` 的雙檔名在 #48 就已有。
      `NEW_APP_DIR_NAME` 先等於舊名稱，所以今天的行為不變，步驟 3 才翻成 `WhisperNib`。
-3. **切換名稱**（同一個 PR 系列，新 repo 尚未公開，updater 仍只查舊 repo）：
+3. **切換名稱**（同一個 PR 系列，新 repo 尚未公開，updater 仍只查舊的私有 repo）：
    - 新名稱常數改成 WhisperNib；WiX 的名稱、捷徑新 GUID 與新登錄機碼、`MODELSFOLDER` 規則（Q5）、exe 版本資源；
    - **(2026-12-08 決定)** 安裝路徑 `Programs\WhisperNib\WhisperNib.exe`、舊路徑的 shim 與其偵測條件、GPU 偏好複製（Q3）；
    - workflow 產生新檔名的 MSI，另外以舊檔名上傳 app-only MSI（Q6），`SHA256SUMS.txt` 兩者都列；
@@ -381,15 +386,14 @@ Python 模組、設定鍵、`WHISPERWRITER_*` 環境變數、翻譯目錄檔名�
      掃描原始碼字串與翻譯目錄（舊名稱只能出現在列出理由的識別字、舊路徑與上游致謝）並檢查 README／release notes。
      **使用者本機要跟著改的一件事**：修正視窗的標題從 `WhisperWriter correction` 變成 `WhisperNib correction`，視窗管理員（awesome 的 `rc.lua`）若有依標題比對的備用規則，要改成新標題；
      視窗本身是固定大小的 Dialog，不靠這條規則也會浮動。
-5. **發佈第一個 WhisperNib 版本**（仍只在舊 repo 上架），在 Windows B 做手動檢查（條件 1、2 的手動項目）。
-6. **新的公開 repo 與雙邊上架，最後一步**（使用者執行）。**(2026-12-08 決定) 不改名、不預演 301 轉址**；順序如下，前一項完成才做下一項：
-   1. 把 filter-repo 清理過的歷史推進 `iblislin/whisper-nib`（原本是空的 private repo），在轉公開之前不推別的東西；
-   2. workflow 改成每個 release 同時發佈到新舊兩個 repo（同一份 MSI、`SHA256SUMS.txt`、原始碼壓縮檔；舊檔名的 app-only MSI 照 Q6 也兩邊都傳）；
-   3. 新 repo 轉公開；
-   4. 驗證：Windows CI 以 `workflow_dispatch` 下載 `win-v0.2.0` 與 0.2.1 的 MSI、安裝、執行 `--update-check`，確認回報看得到新版（仍是查舊 repo，這一步證明雙邊上架沒有弄壞舊版）；
-   5. **第一個「updater 查新 repo」的版本**才把 `(whisper-nib, 不送 token)` 加進 `updater.SOURCES`（排在舊 repo 前面），並把原始碼壓縮檔名、文件連結換成 `whisper-nib`；
-      在那之前所有版本維持現狀，所以任何一步都可以停下來。
-   舊 repo 在過渡期結束（0.4.0）之前一直有 release，內建 token 不撤銷（Q9）。
+5. **發佈第一個 WhisperNib 版本（0.2.2）**：**(2026-12-08 決定) 從新的公開 repo 的 CI 發佈**，維護者再手動把 app MSI（舊檔名）與 `SHA256SUMS.txt` 上傳到舊的私有 repo；在 Windows B 做手動檢查（條件 1、2 的手動項目）。
+6. **新的公開 repo 與雙邊上架**（使用者執行）。**(2026-12-08 決定) 不改名、不預演 301 轉址；新 repo 推上去就是 public**；順序如下，前一項完成才做下一項：
+   1. #43 的全部驗證（0 筆、字型例外、目前版本殘留）完成並經使用者確認；
+   2. 把 filter-repo 清理過的歷史推進 `iblislin/whisper-nib`（它本來是空的 private repo，改為 public 後才推；之前不推任何內容）；
+   3. 從新 repo 的 CI 發佈 0.2.2（新 repo **不需要任何 secret**；updater 不帶 token、建置不內嵌 token）；
+   4. **維護者在本機手動雙邊上架**：用 `gh release upload` 把 app MSI（舊檔名）與 `SHA256SUMS.txt` 上傳到舊的私有 repo 的同一個 tag——**不放在 CI**，因為公開的 workflow 會洩漏舊的私有 repo 的名稱；
+   5. 驗證：Windows CI 以 `workflow_dispatch` 下載 `win-v0.2.0` 與 0.2.1 的 MSI、安裝、執行 `--update-check`，確認回報看得到 0.2.2（舊版仍查舊的私有 repo，這一步證明手動上架沒有弄壞舊版）。
+   舊的私有 repo 在過渡期結束（0.4.0）之前一直有 release；它的內建 token 在多數使用者升到 0.2.2 之後才撤銷（Q9）。
 7. **0.4.0**：移除 Linux 舊名 symlink（`bin/whisperwriter`；unit 已在步驟 3 改名，**(2026-12-08 決定)**）、停止上傳舊檔名的 app-only MSI（Q6）。
    資料夾規則、單一執行個體名稱與舊路徑的 shim（它不佔資源，而且釘選的捷徑還可能用到）**永久保留**。
 
@@ -444,7 +448,7 @@ Python 模組、設定鍵、`WHISPERWRITER_*` 環境變數、翻譯目錄檔名�
 - 〔單元〕workflow 檢查：`ci.py` 產生的上傳清單含舊檔名 app-only MSI，且其 sha256 與新檔名相同（避免有人只改了一邊）。
 - ~~〔預演〕改名前用一次性公開 repo 實測 301 的 Location 格式與跳數~~ **(2026-12-08 決定) 取消**（不依賴轉址）。
 - 〔Win CI，雙邊上架後〕`workflow_dispatch` 一個 job：安裝 `win-v0.2.0` 與 0.2.1，各執行 `--update-check --report`，報告的 `win_tags` 包含新版、`result` 為 `update available`；
-  另加一個檢查：同一個 tag 在新舊兩個 repo 的 `SHA256SUMS.txt` 內容相同。
+  另加一個檢查：同一個 tag 在新舊兩個 repo 的 `SHA256SUMS.txt` 內容相同（維護者手動上傳的那一份）。
 - 〔Windows B〕真實的 0.2.0（或 0.2.1）安裝走一次完整的程式內更新：下載、安裝、**程式自己重新開啟**、跳出「已更新到 X」（這一步同時驗證 Q3 與 A12）。
 
 ### 條件 4：Linux 舊名稱繼續可用
@@ -470,8 +474,8 @@ Python 模組、設定鍵、`WHISPERWRITER_*` 環境變數、翻譯目錄檔名�
 
 ### 條件 6：每一項都有測試；新 repo 與雙邊上架最後做
 
-- 流程檢查：**(2026-12-08 決定)** 步驟 6 的第 5 項之前，`updater.SOURCES` 只有舊 repo（單元測試釘住：`test_today_it_is_the_old_repository_with_the_token_and_nothing_else`，
-  加入新 repo 的那個 PR 才改這個測試）。
+- 流程檢查：**(2026-12-08 決定)** 0.2.2 起 `updater.SOURCES` 只有新的公開 repo、不送 token（單元測試釘住：`test_the_only_source_is_the_new_public_repository_without_a_token`；
+  `test_the_default_updater_sends_no_authorization_even_when_given_a_token`；`test_the_build_ships_no_token_file`、`test_workflow_has_no_update_token_anywhere`）。
 - 本節的〔Windows B〕項目在第一個 WhisperNib 版本發佈前完成，結果記在該版本的 CHANGELOG。
 
 ## 與其他 issue 的交互
@@ -479,7 +483,7 @@ Python 模組、設定鍵、`WHISPERWRITER_*` 環境變數、翻譯目錄檔名�
 - **#42**：程式碼部分已在 `main`（`src/whisperwriter/models.py` 的 `LEGACY_FILES`，`ci.py legacy-upgrade-test`）。#42 只動檔名、#44 只動資料夾與顯示名稱；
   #44 依 #42 的建議補上「模型可能在哪些資料夾」的單一入口（A14）。新 models release 的 tag 不含專案名稱，#44 不用動。
 - **#5（單一執行個體）**：名稱永久不變（A15、Q10）。0.2.1 以前的舊 socket 名稱仍照 `correction_ipc.legacy_socket_path()` 的「0.3.0 後移除」計畫，與 #44 無關。
-- **#39（token 被拒時重試）**：決定 0.2.0 使用者在 token 過期後能不能繼續更新（Q9）。**(2026-12-08 決定)** 舊 repo 不轉成終點，所以這只影響停在 0.2.0 的人。
+- **#39（token 被拒時重試）**：決定 0.2.0 使用者在 token 過期後能不能繼續更新（Q9）。**(2026-12-08 決定)** 舊的私有 repo 不轉成終點，所以這只影響停在 0.2.0 的人。
 - **iOS repo**：另開 issue；bundle id 不變。它以 `WHISPERWRITER_PROFILE` 匯入桌面版程式碼，這個環境變數不改（A21），所以不受影響。
 - **轉公開前的清理**（#43，另一個工作項目）：與步驟 6 同時進行，本文不涵蓋。2026-12-08 已先處理的兩項：`bin/whisper-*` 的家目錄 shebang 改成 `#!/bin/sh` 加上
   `$WHISPERWRITER_PYTHON` 的啟動行（`docs/dev-setup.md`）、`bin/whisper-review-web` 的 Claude Code 紀錄路徑可用 `WHISPER_REVIEW_HISTORY` 設定且為選用、
