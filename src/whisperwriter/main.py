@@ -174,6 +174,32 @@ def log_startup_phase(phase, detail=''):
     return elapsed
 
 
+class StartupSteps:
+    """The durations of the steps between two start-up phases (#69: on Windows B the tray came
+    3 s after 'Qt ready', and the phases alone could not say which step took them).
+
+    `mark(name)` closes the step that ended now under `name`; `detail()` is the suffix of the
+    next `log_startup_phase` line, listing the steps of at least `min_s` seconds, slowest first:
+    ` (settings window 1.80 s, key listener 0.40 s)`."""
+
+    def __init__(self, clock=time.monotonic, min_s=0.05):
+        self._clock = clock
+        self._min_s = min_s
+        self._last = clock()
+        self.steps = []
+
+    def mark(self, name):
+        now = self._clock()
+        self.steps.append((name, now - self._last))
+        self._last = now
+
+    def detail(self):
+        shown = sorted((s for s in self.steps if s[1] >= self._min_s), key=lambda s: -s[1])
+        if not shown:
+            return ''
+        return ' (' + ', '.join(f'{name} {seconds:.2f} s' for name, seconds in shown) + ')'
+
+
 def _engine_load_detail(model):
     """The model-load share of an engine's build, when the backend measured it (whisper.cpp:
     the server's load time; the rest is the process start)."""
@@ -417,10 +443,12 @@ class WhisperWriterApp(QObject):
         language = i18n.apply(ConfigManager.get_config_value('misc', 'ui_language'), self.app)
         print(f'Interface language: {language}')
         log_startup_phase('Qt ready')
+        self._startup_steps = StartupSteps()
 
         first_run = config_seeded or not ConfigManager.config_file_exists()
 
         self.settings_window = AppWindow()
+        self._startup_steps.mark('settings window')
         self.connect_window()
         self.load_times = load_times.LoadTimes(app_paths.load_times_path())
         self.initialize_components()
@@ -509,11 +537,15 @@ class WhisperWriterApp(QObject):
         self._engine_lock = threading.Lock()
         self._arriving_engine = None
 
+        # #69: the steps up to the tray are timed; a test double built without __init__ has none
+        steps = getattr(self, '_startup_steps', None) or StartupSteps()
+        steps.mark('window signals')
         self.resource_sampler = ResourceSampler(parent=self)
         # The per-day dictation counters (#16). A guest (--replay) is not the user dictating.
         self.daily_stats = None if self.guest else daily_stats.default()
         self.input_simulator = InputSimulator()
         self.typist = OrderedWorker('typing')
+        steps.mark('workers')
 
         # The listener delivers chords from the moment it exists (an explicitly configured
         # backend is started by KeyListener's own constructor), and on_activation reads all
@@ -532,23 +564,30 @@ class WhisperWriterApp(QObject):
         # Listening before the engine exists is deliberate: a chord pressed while it loads gets
         # the "model is loading" notice (on_activation) instead of nothing at all.
         self.key_listener.start()
+        steps.mark('key listener')
 
         self.rec_indicator = None
         self.apply_status_indicator()
+        steps.mark('status indicator')
 
         shared = getattr(self.settings_window, 'correction_state', None)
         self.correction_popup = CorrectionPopup(
             state=shared if isinstance(shared, CorrectionState) else None)
         self.correction_popup.paste_requested.connect(self.paste_correction)
         last_paste.popup_active = self.correction_popup.in_use
+        steps.mark('correction popup')
 
         self.start_ipc_server()
+        steps.mark('IPC server')
 
         self.setup_updater()
+        steps.mark('updater')
         self.setup_model_download()
+        steps.mark('model download')
         self.create_tray_icon()
         _tray_status_if_any(self, 'loading')
-        log_startup_phase('tray shown')
+        steps.mark('tray icon')
+        log_startup_phase('tray shown', steps.detail())
 
         if sys.platform == 'win32':
             # After the tray, so that a fallback hotkey can be announced as a notice.
