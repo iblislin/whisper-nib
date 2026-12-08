@@ -57,7 +57,7 @@ POETRY_VIRTUALENVS_CREATE=false ~/venv/poetry/bin/poetry install --only main,lin
 
 ## 本機使用內部鏡像
 
-`pyproject.toml` 刻意不寫任何鏡像：專案會公開，GitHub 的 runner 也連不到內部的 index。要在自己的電腦上改走鏡像（URL 尾端的斜線不能省）：
+`pyproject.toml` 刻意不寫任何鏡像：專案會公開，GitHub 的 runner 也連不到內部的 index。要在自己的電腦上改走鏡像（下面的 `pypi.mirror.example` 換成你的鏡像；URL 尾端的斜線不能省）：
 
 ```sh
 ~/venv/poetry/bin/poetry source add --priority=primary mirror https://pypi.mirror.example/index/
@@ -83,7 +83,7 @@ whisper-profile mine
 
 ## `bin/` 指令用哪個 Python
 
-`bin/whisperwriter` 與 `bin/whisper-profile` 是 shell 腳本。其餘的 `bin/whisper-correct`、`bin/whisper-evalset`、`bin/whisper-evalset-score`、`bin/whisper-review`、`bin/whisper-review-web` 是 Python 程式，第一行是 `#!/bin/sh`，接著一行用 venv 的 Python 重新執行自己（對 Python 來說那一行只是一個不做事的字串），所以檔案裡不寫任何人的家目錄。預設用 `$HOME/venv/whisper-writer/bin/python`；venv 在別處時，設環境變數 `WHISPERWRITER_PYTHON` 指向那個 `python`：
+`bin/whisperwriter` 與 `bin/whisper-profile` 是 shell 腳本。其餘的 `bin/whisper-correct`、`bin/whisper-evalset`、`bin/whisper-evalset-score`、`bin/whisper-review`、`bin/whisper-review-web`，以及 `tools/` 裡可以直接執行的 `build_r4_user_set.py`、`dictation_stats.py`、`export_ios_settings.py`、`refresh_drafts.py`（其中 `dictation_stats.py` 與 `refresh_drafts.py` 由 systemd timer 啟動）是 Python 程式，第一行是 `#!/bin/sh`，接著一行用 venv 的 Python 重新執行自己（對 Python 來說那一行只是一個不做事的字串），所以檔案裡不寫任何人的家目錄。預設用 `$HOME/venv/whisper-writer/bin/python`；venv 在別處時，設環境變數 `WHISPERWRITER_PYTHON` 指向那個 `python`：
 
 ```sh
 WHISPERWRITER_PYTHON=/opt/ww/venv/bin/python bin/whisper-review --stats

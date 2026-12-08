@@ -1,7 +1,11 @@
-#!/home/user/venv/whisper-writer/bin/python
+#!/bin/sh
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
-"""Keep a per-day tally of how much the user dictated, outliving the journal.
+# Launcher and program in one file: sh runs the next line, which replaces it with the venv's
+# Python ($WHISPERWRITER_PYTHON overrides; docs/dev-setup.md); to Python that line is a string
+# that does nothing. So the module docstring is assigned to __doc__ below.
+"exec" "${WHISPERWRITER_PYTHON:-$HOME/venv/whisper-writer/bin/python}" "$0" "$@"
+__doc__ = """Keep a per-day tally of how much the user dictated, outliving the journal.
 
 Reads every "Post-processed line:" whispernib.service (whisperwriter.service before the
 0.2.2 rename, #44) has logged and merges
