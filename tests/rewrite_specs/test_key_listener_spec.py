@@ -957,5 +957,130 @@ class PynputBackendSpec(unittest.TestCase):
             self.assertEqual(self.events, [], key)
 
 
+class PynputWindowsVkFallbackSpec(unittest.TestCase):
+    """WhisperWriter #78: on Windows pynput reports a control character while Ctrl is held
+    (Ctrl+/ is '\\x1f', Ctrl+A '\\x01') and the shifted character for Shift+letter; the key is
+    then found by its virtual-key number. Fake pynput KeyCode objects carry (char, vk)."""
+
+    PLATFORM = 'win32'
+
+    def setUp(self):
+        from pynput import keyboard, mouse
+        self.keyboard = keyboard
+        FakeListener.instances = []
+        for p in (mock.patch.object(keyboard, 'Listener', FakeListener),
+                  mock.patch.object(mouse, 'Listener', FakeListener)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.events = []
+        self.backend = kl.PynputBackend(platform=self.PLATFORM)
+        self.backend.on_input_event = self.events.append
+        self.backend.start()
+        self.kb = FakeListener.instances[-2]
+
+    def press(self, char, vk):
+        self.kb.callbacks['on_press'](self.keyboard.KeyCode(vk=vk, char=char))
+
+    def mapped(self, char, vk):
+        self.events.clear()
+        self.press(char, vk)
+        return [code for code, _ in self.events]
+
+    def test_ctrl_slash_is_slash(self):
+        self.assertEqual(self.mapped('\x1f', 0xBF), [K.SLASH])
+
+    def test_ctrl_letter_is_the_letter(self):
+        self.assertEqual(self.mapped('\x01', 0x41), [K.A])
+
+    def test_shift_letter_is_the_letter(self):
+        self.assertEqual(self.mapped('A', 0x41), [K.A])
+
+    def test_every_vk_in_the_table(self):
+        names = {0xBA: K.SEMICOLON, 0xBB: K.EQUALS, 0xBC: K.COMMA, 0xBD: K.MINUS,
+                 0xBE: K.PERIOD, 0xBF: K.SLASH, 0xC0: K.BACKQUOTE, 0xDB: K.LEFT_BRACKET,
+                 0xDC: K.BACKSLASH, 0xDD: K.RIGHT_BRACKET, 0xDE: K.QUOTE}
+        names.update({0x30 + n: KeyCode[w] for n, w in enumerate(
+            'ZERO ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT NINE'.split())})
+        names.update({vk: KeyCode[chr(vk)] for vk in range(0x41, 0x5B)})
+        for vk, code in names.items():
+            self.assertEqual(self.mapped('\x00', vk), [code], hex(vk))
+
+    def test_the_vk_table_agrees_with_the_character_map(self):
+        # The same key reached by its character and by its virtual-key number must agree.
+        for char, vk in zip("-=[];'`\\,./", (0xBD, 0xBB, 0xDB, 0xDD, 0xBA, 0xDE, 0xC0, 0xDC,
+                                              0xBC, 0xBE, 0xBF)):
+            self.assertEqual(self.mapped('\x00', vk), self.mapped(char, 0x00), char)
+            self.assertEqual(len(self.mapped(char, 0x00)), 1, char)
+
+    def test_a_direct_hit_wins_over_the_vk(self):
+        # A character that maps is used as it is, whatever the vk says.
+        self.assertEqual(self.mapped('a', 0x42), [K.A])
+
+    def test_the_numpad_keeps_its_own_numbers(self):
+        self.events.clear()
+        self.kb.callbacks['on_press'](self.keyboard.KeyCode.from_vk(96))
+        self.assertEqual(self.events, [(K.NUMPAD_0, PRESS)])
+
+    def test_unrelated_vks_and_keys_without_a_vk_stay_unmapped(self):
+        self.assertEqual(self.mapped('\x00', 0x07), [])
+        self.assertEqual(self.mapped('é', 0x100), [])
+        self.events.clear()
+        self.kb.callbacks['on_press'](self.keyboard.KeyCode.from_char('A'))   # no vk at all
+        self.assertEqual(self.events, [])
+        self.kb.callbacks['on_press'](self.keyboard.Key.menu)                  # a Key member
+        self.assertEqual(self.events, [])
+
+    def test_a_configured_ctrl_slash_activates_on_the_ctrl_event_sequence(self):
+        chord = KeyChord(parse_key_names('ctrl+slash')[0])
+        state = []
+
+        def feed(code_event):
+            state.append(chord.update(*code_event))
+        self.backend.on_input_event = feed
+        self.kb.callbacks['on_press'](self.keyboard.Key.ctrl_l)
+        self.press('\x1f', 0xBF)
+        self.kb.callbacks['on_release'](self.keyboard.KeyCode(vk=0xBF, char='\x1f'))
+        self.assertEqual(state, [False, True, False])
+
+    def test_capture_of_ctrl_slash_round_trips_to_the_config_string(self):
+        from whisperwriter.key_capture import ChordRecorder, chord_name
+        recorder = ChordRecorder()
+        self.backend.on_input_event = lambda ev: (recorder.press(ev[0]) if ev[1] == PRESS
+                                                  else recorder.release(ev[0]))
+        self.kb.callbacks['on_press'](self.keyboard.Key.ctrl_l)
+        self.press('\x1f', 0xBF)
+        self.kb.callbacks['on_release'](self.keyboard.KeyCode(vk=0xBF, char='\x1f'))
+        self.kb.callbacks['on_release'](self.keyboard.Key.ctrl_l)
+        self.assertTrue(recorder.done)
+        name = chord_name(recorder.largest)
+        self.assertEqual(name, 'ctrl+slash')
+        keys, unknown = parse_key_names(name)
+        self.assertEqual((keys, unknown), ({frozenset({K.CTRL_LEFT, K.CTRL_RIGHT}), K.SLASH}, []))
+
+
+class PynputNonWindowsUnchangedSpec(PynputWindowsVkFallbackSpec):
+    """The same fake events on another platform keep the old behaviour: no vk fallback.
+
+    Only the fixture is inherited; every test of the Windows class is replaced below.
+    """
+
+    PLATFORM = 'linux'
+
+    def test_the_same_events_stay_unmapped(self):
+        for char, vk in (('\x1f', 0xBF), ('\x01', 0x41), ('A', 0x41), ('\x00', 0x30)):
+            self.assertEqual(self.mapped(char, vk), [], (char, vk))
+
+    def test_plain_characters_still_map(self):
+        self.assertEqual(self.mapped('/', 0xBF), [K.SLASH])
+        self.assertEqual(self.mapped('a', 0x41), [K.A])
+
+    test_ctrl_slash_is_slash = test_ctrl_letter_is_the_letter = test_shift_letter_is_the_letter = None
+    test_every_vk_in_the_table = test_the_vk_table_agrees_with_the_character_map = None
+    test_a_direct_hit_wins_over_the_vk = test_the_numpad_keeps_its_own_numbers = None
+    test_unrelated_vks_and_keys_without_a_vk_stay_unmapped = None
+    test_a_configured_ctrl_slash_activates_on_the_ctrl_event_sequence = None
+    test_capture_of_ctrl_slash_round_trips_to_the_config_string = None
+
+
 if __name__ == '__main__':
     unittest.main()

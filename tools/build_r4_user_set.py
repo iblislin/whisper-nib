@@ -1,7 +1,11 @@
-#!/home/user/venv/whisper-writer/bin/python
+#!/bin/sh
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
-"""Build the round-4 user training set: the user's own labelled clips as a manifest.
+# Launcher and program in one file: sh runs the next line, which replaces it with the venv's
+# Python ($WHISPERWRITER_PYTHON overrides; docs/dev-setup.md); to Python that line is a string
+# that does nothing. So the module docstring is assigned to __doc__ below.
+"exec" "${WHISPERWRITER_PYTHON:-$HOME/venv/whisper-writer/bin/python}" "$0" "$@"
+__doc__ = """Build the round-4 user training set: the user's own labelled clips as a manifest.
 
 Reads recordings/corrections.jsonl (the LAST row with an action per wav, the same rule
 as src/whisperwriter/ui/correction_popup.py), keeps rows whose action is ``accept`` or ``edit``, takes
