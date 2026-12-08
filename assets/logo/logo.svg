@@ -19,10 +19,14 @@
     <path d="M72,112A56,56 0 0 0 184,112"/>
     <!-- stem -->
     <path d="M128,168V180"/>
-    <!-- nib: shoulders, then curved flanks meeting at the tip -->
-    <path d="M112,180H144L156,198Q151,213 128,234Q105,213 100,198Z"/>
-    <!-- breather hole and slit -->
-    <path d="M123,200A5,5 0 1 0 133,200A5,5 0 1 0 123,200Z"/>
-    <path d="M128,205V234"/>
+    <!-- nib group (no attributes, so it draws exactly as the bare paths did): the status page
+         logo spins it about its own bounding-box centre, src/whisperwriter/icons.py -->
+    <g id="nib">
+      <!-- nib: shoulders, then curved flanks meeting at the tip -->
+      <path d="M112,180H144L156,198Q151,213 128,234Q105,213 100,198Z"/>
+      <!-- breather hole and slit -->
+      <path d="M123,200A5,5 0 1 0 133,200A5,5 0 1 0 123,200Z"/>
+      <path d="M128,205V234"/>
+    </g>
   </g>
 </svg>

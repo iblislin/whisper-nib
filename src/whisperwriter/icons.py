@@ -199,11 +199,23 @@ def _logo_enlarged(text):
                f'stroke-width="{LOGO_THIN_STROKE / LOGO_ENLARGE:.4f}"')
 
 
+def _group_end(text, start):
+    """The index just past the `</g>` that closes the `<g` opening at `start`. Groups nest (the
+    glyph holds the `nib` group), so the first `</g>` after `start` is not necessarily its own."""
+    import re
+    depth = 0
+    for match in re.finditer(r'<g[\s>]|</g>', text[start:]):
+        depth += -1 if match.group().startswith('</') else 1
+        if depth == 0:
+            return start + match.end()
+    raise ValueError('logo.svg: unbalanced <g> groups')
+
+
 def _logo_layers(text):
     """(background-only svg, glyph-only svg) as bytes."""
     import re
     start = text.index('<g id="glyph"')
-    end = text.index('</g>', start) + len('</g>')
+    end = _group_end(text, start)
     background = (text[:start] + text[end:]).encode('utf-8')
     glyph, count = re.subn(r'<path\s+id="background".*?/>', '', text, flags=re.S)
     if count != 1:
@@ -211,12 +223,54 @@ def _logo_layers(text):
     return background, glyph.encode('utf-8')
 
 
+LOGO_NIB_ID = 'nib'     # the group of logo.svg that the status page logo spins (#75)
+_logo_split_cache = []
+
+
+def _logo_split():
+    """(microphone svg, nib svg, (cx, cy)): the glyph without its nib group, the glyph with
+    ONLY its nib group, and the centre of the nib group's bounding box, in logo.svg's 256 grid
+    with the glyph's enlargement applied. The centre is measured by QtSvg on the nib alone
+    (boundsOnElement), not typed in, so it follows the artwork."""
+    if not _logo_split_cache:
+        from PySide6.QtCore import QByteArray
+        from PySide6.QtSvg import QSvgRenderer
+        _, glyph = _logo_layers(_logo_enlarged(_logo_source()))
+        text = glyph.decode('utf-8')
+        glyph_start = text.index('<g id="glyph"')
+        open_end = text.index('>', glyph_start) + 1
+        nib_start = text.index(f'<g id="{LOGO_NIB_ID}">', glyph_start)
+        nib_end = _group_end(text, nib_start)
+        glyph_end = _group_end(text, glyph_start)
+        mic = (text[:nib_start] + text[nib_end:]).encode('utf-8')
+        nib = (text[:open_end] + text[nib_start:nib_end] + '</g>' + text[glyph_end:]).encode('utf-8')
+        # boundsOnElement is in the element's own coordinates: the glyph group's enlargement
+        # (its transform) is not applied to it, so apply that here
+        bounds = QSvgRenderer(QByteArray(nib)).boundsOnElement(LOGO_NIB_ID)
+        centre = (128.0 + LOGO_ENLARGE * (bounds.center().x() - 128.0),
+                  128.0 + LOGO_ENLARGE * (bounds.center().y() - LOGO_CENTRE_Y))
+        _logo_split_cache.append((mic, nib, centre))
+    return _logo_split_cache[0]
+
+
+def logo_nib_centre():
+    """The nib's rotation centre (x, y) on logo.svg's 256 grid, enlargement applied."""
+    return _logo_split()[2]
+
+
 _logo_images = {}
 
 
-def _logo_image(physical):
-    """The engraved logo as a physical x physical QImage (cached: it is drawn on every paint)."""
-    image = _logo_images.get(physical)
+def _logo_image(physical, nib_angle=0.0):
+    """The engraved logo as a physical x physical QImage, the nib turned `nib_angle` degrees
+    (clockwise) about the centre of its bounding box while everything else stays.
+
+    The resting logo (angle 0) is cached: it is drawn on every paint. A turned one is
+    rendered each time from the SVG (the nib painted under a rotated QPainter), never kept.
+    The light stays above the screen: the highlight shift is applied after the rotation.
+    """
+    resting = nib_angle % 360.0 == 0.0
+    image = _logo_images.get(physical) if resting else None
     if image is not None:
         return image
     from PySide6.QtCore import QByteArray, QRectF, Qt
@@ -224,9 +278,13 @@ def _logo_image(physical):
     from PySide6.QtSvg import QSvgRenderer
     hi = physical * LOGO_SUPERSAMPLE
 
-    def render(svg, dy=0.0):
+    def blank():
         out = QImage(hi, hi, QImage.Format_ARGB32_Premultiplied)
         out.fill(Qt.transparent)
+        return out
+
+    def render(svg, dy=0.0):
+        out = blank()
         painter = QPainter(out)
         painter.setRenderHint(QPainter.Antialiasing, True)
         QSvgRenderer(QByteArray(svg)).render(painter, QRectF(0, dy, hi, hi))
@@ -244,8 +302,28 @@ def _logo_image(physical):
         return out
 
     background, glyph = _logo_layers(_logo_enlarged(_logo_source()))
+    if resting:
+        def glyph_mask(dy=0.0):
+            return render(glyph, dy)
+    else:
+        mic_svg, nib_svg, (cx, cy) = _logo_split()
+        nib_renderer = QSvgRenderer(QByteArray(nib_svg))
+        scale = hi / 256.0
+
+        def glyph_mask(dy=0.0):
+            out = render(mic_svg, dy)       # the nib is painted last, as in the one-piece SVG
+            painter = QPainter(out)
+            painter.setRenderHint(QPainter.Antialiasing, True)
+            painter.translate(0, dy)        # screen space: after the rotation below
+            painter.translate(cx * scale, cy * scale)
+            painter.rotate(nib_angle)
+            painter.translate(-cx * scale, -cy * scale)
+            nib_renderer.render(painter, QRectF(0, 0, hi, hi))
+            painter.end()
+            return out
+
     depth = max(1.0, LOGO_THIN_STROKE * hi / 256.0 / 2.0)    # half the stroke, at least 1 px
-    mask, shifted = render(glyph), render(glyph, depth)
+    mask, shifted = glyph_mask(), glyph_mask(depth)
     wall = tint(mask, LOGO_SHADOW)
     painter = QPainter(wall)
     painter.setCompositionMode(QPainter.CompositionMode_DestinationOut)
@@ -259,15 +337,18 @@ def _logo_image(physical):
     painter.drawImage(0, 0, wall)
     painter.end()
     image = out.scaled(physical, physical, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-    _logo_images[physical] = image
+    if resting:
+        _logo_images[physical] = image
     return image
 
 
-def logo_pixmap(logical_px, dpr=None):
+def logo_pixmap(logical_px, dpr=None, nib_angle=0.0):
     """The app logo, C2-high engraved, logical_px logical px square at device ratio dpr.
 
     Rendered from the SVG at round(logical_px * dpr) physical pixels for that ratio, never
     scaled from another one. Meant for 24 physical px and up, where the .ico is engraved too.
+    `nib_angle` turns the pen nib that many degrees clockwise about its own centre (the
+    status page easter egg); 0 is the logo at rest.
     """
     from PySide6.QtGui import QPixmap
     if dpr is None:
@@ -277,7 +358,7 @@ def logo_pixmap(logical_px, dpr=None):
     except ImportError:
         _warn_no_qtsvg()
         return QPixmap()
-    pm = QPixmap.fromImage(_logo_image(max(1, round(logical_px * dpr))))
+    pm = QPixmap.fromImage(_logo_image(max(1, round(logical_px * dpr)), nib_angle))
     pm.setDevicePixelRatio(dpr)
     return pm
 

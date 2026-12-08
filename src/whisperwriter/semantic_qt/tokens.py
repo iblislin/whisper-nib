@@ -324,6 +324,14 @@ DURATION_FAST_MS = 300
 DURATION_BASE_MS = 600
 DURATION_SLOW_MS = 1200
 DURATION_EXTRA_SLOW_MS = 2400
+# CSS easing keywords as the cubic-bezier(x1, y1, x2, y2) control points they stand for (the
+# curve runs from (0, 0) to (1, 1)); motion.cubic_bezier_curve() turns one into a QEasingCurve.
+# `ease-in-out` is the CSS Easing spec's own cubic-bezier(0.42, 0, 0.58, 1), which is NOT Qt's
+# InOutCubic (that is a cubic polynomial in time, steeper in the middle).
+EASE_IN_OUT = (0.42, 0.0, 0.58, 1.0)
+# The status page logo's easter egg (#75): a click spins the pen nib one turn about its own
+# centre. WhisperWriter's own, Fomantic has no such thing; one step of the duration scale.
+LOGO_SPIN_MS = DURATION_SLOW_MS
 # WhisperWriter values (Fomantic has no label pulse / see-through label):
 PULSE_MS = DURATION_EXTRA_SLOW_MS        # one breath; was 1600, the user found it too fast
 PULSE_MIN_OPACITY = 0.35
