@@ -687,22 +687,17 @@ def files_containing(secret, paths):
     return hits
 
 
-def check_update_report(rep, expect_token):
-    """Validate a `--update-check` report; returns a one-line summary."""
+def check_update_report(rep):
+    """Validate a `--update-check` report; returns a one-line summary. The build embeds no token
+    since 0.2.2 (#44), so the updater must be enabled and the report must say the token is absent."""
     shown = {k: v for k, v in rep.items() if k != 'log'}
     print(json.dumps(shown, ensure_ascii=False, indent=1))
     for line in rep.get('log') or []:
         print(f'  log: {line}')
-    if rep.get('token') != expect_token:
-        fail(f"update token {rep.get('token')!r}, expected {expect_token!r}")
-    if expect_token == 'absent':
-        if rep.get('enabled') or rep.get('reason') != 'update token absent':
-            fail(f"updater should be disabled with 'update token absent': {rep.get('reason')!r}")
-        if not any('update token absent' in line for line in rep.get('log') or []):
-            fail("the log does not say 'update token absent'")
-        return 'updater disabled: update token absent'
+    if rep.get('token') != 'absent':
+        fail(f"update token {rep.get('token')!r}: a build must not embed one")
     if not rep.get('enabled'):
-        fail(f"updater disabled although the token is present: {rep.get('reason')!r}")
+        fail(f"updater disabled: {rep.get('reason')!r}")
     if rep.get('result') not in ('update available', 'up to date'):
         fail(f"update check failed: {rep.get('error')!r}")
     if rep.get('result') == 'update available':
@@ -712,7 +707,7 @@ def check_update_report(rep, expect_token):
 
 
 def cmd_update_check(args):
-    """The frozen app's --update-check: the baked token and version against the real API."""
+    """The frozen app's --update-check: the baked version against the real API, no token."""
     report = os.path.abspath(args.report)
     os.makedirs(os.path.dirname(report), exist_ok=True)
     if os.path.exists(report):
@@ -724,15 +719,7 @@ def cmd_update_check(args):
     if not os.path.exists(report):
         app_log_tail()
         fail('no update-check report written')
-    summary = check_update_report(read_report(report), args.expect_token)
-    secret = os.environ.get('WW_UPDATE_TOKEN')
-    if secret:
-        scanned = [report, *app_paths.user_data_dir_candidates(), 'logs']
-        hits = files_containing(secret, [p for p in scanned if os.path.exists(p)])
-        if hits:
-            fail(f'the update token appears in {hits}')
-        ok('the update token appears in no report or log file')
-    ok(summary)
+    ok(check_update_report(read_report(report)))
 
 
 # --- MSI install / uninstall ----------------------------------------------------------------
@@ -1889,7 +1876,6 @@ def main(argv=None):
     p = sub.add_parser('update-check')
     for name in ('--exe', '--report'):
         p.add_argument(name, required=True)
-    p.add_argument('--expect-token', required=True, choices=('present', 'absent'))
     p.set_defaults(func=cmd_update_check)
 
     p = sub.add_parser('smoke-kill')

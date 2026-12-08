@@ -699,13 +699,11 @@ class Workflow(unittest.TestCase):
         self.assertEqual(self.step('Publish the MSIs')['if'], "steps.v.outputs.release == 'true'")
         self.assertIn('--size q8_0=$q8 --size app=$app --size f16=$f16', publish)
 
-    def test_the_secret_is_still_mapped_only_where_it_is_needed(self):
-        # (the "Version and mode" step maps only `secrets.WW_UPDATE_TOKEN != ''`, a boolean)
-        holders = [s['name'] for s in self.steps
-                   if re.search(r'secrets\.WW_UPDATE_TOKEN(?! !=)', str(s.get('env', {})))]
-        self.assertEqual(sorted(holders), sorted([
-            'Freeze the app (PyInstaller)', 'Updater check (dry run, no download)']))
-        self.assertEqual(len(re.findall(r'secrets\.WW_UPDATE_TOKEN', self.text)), 3)
+    def test_no_step_maps_the_update_token(self):
+        # #44: 0.2.2 embeds no token, so no step reads that secret (or any other repository secret)
+        self.assertEqual(re.findall(r'secrets\.WW_UPDATE_TOKEN', self.text), [])
+        self.assertEqual([s['name'] for s in self.steps if 'WW_UPDATE_TOKEN' in str(s.get('env', {}))], [])
+        self.assertTrue(self.steps, 'control: the workflow steps were parsed')
 
     def test_each_msi_is_built_from_its_own_stage(self):
         self.assertIn('Resolve-Path build/stage)', self.run_of('Build the q8_0 MSI'))
