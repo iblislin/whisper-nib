@@ -140,7 +140,7 @@ ELEMENTS = [
     element('Field (label above its control)', ['semantic_qt.Field[field]', 'QLabel[field-label]'],
             'collections/form: ui form .field', HARNESS, 'form-field', S(Y, NA, NA, Y, NA), 'qss',
             notes='hover is the whole-row selectable-table highlight; a disabled field dims its label'),
-    element('Field help line', ['QLabel[field-hint]'], 'globals/site: muted text colour', STYLED,
+    element('Field help line', ['QLabel[field-hint]', 'MiddleElidedLabel[field-hint]'],'globals/site: muted text colour', STYLED,
             None, S(NA, NA, NA, Y, NA), 'qss'),
     element('Field note line', ['QLabel[field-note]'],
             'elements/header: ui orange / ui red header text colours', STYLED, None,
