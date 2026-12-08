@@ -1,6 +1,6 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
-"""Print what pynput receives for each key and what WhisperWriter's own map makes of it.
+"""Print what pynput receives for each key and what WhisperNib's own map makes of it.
 
 Press the keys you want to test; press Esc to quit. Output is mirrored to keyprobe.log
 in the repository root.
@@ -41,7 +41,7 @@ def out(line):
     log.write(line + '\n'); log.flush()
 
 
-out('press keys to test (Esc quits). columns: event | pynput object | vk | WhisperWriter map | vk-only match')
+out('press keys to test (Esc quits). columns: event | pynput object | vk | WhisperNib map | vk-only match')
 
 
 def show(key, what):

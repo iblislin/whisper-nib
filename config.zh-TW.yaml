@@ -11,7 +11,7 @@
 #
 # ---------------------------------------------------------------------------
 #
-# WhisperWriter configuration tuned for Traditional Chinese (Taiwan) dictation on
+# WhisperNib configuration tuned for Traditional Chinese (Taiwan) dictation on
 # this workstation: Arch Linux, X11 + awesome, fcitx5/rime, RTX 5060 Ti (Blackwell),
 # Bluetooth headset microphone. See docs/NOTES-zh-TW.md for the reasoning behind these
 # values and for the local patches they depend on.

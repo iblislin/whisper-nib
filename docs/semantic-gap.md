@@ -1,6 +1,6 @@
 # Semantic gap inventory (rc.5 item 2)
 
-Every element of every WhisperWriter window and state, found two independent ways, mapped to the Fomantic UI component and variation it stands for, with its status and its hover / active / focus / disabled / loading states. **Generated** by `tools/semantic_gap.py --doc docs/semantic-gap.md` from the live widget-tree walk, the source scan and the hand-kept registry `tools/semantic_gap_elements.py`; `tests/test_semantic_gap.py` fails when this file is stale, a walked widget has no registry entry, or a declared state disagrees with the stylesheet. Do not edit by hand.
+Every element of every WhisperNib window and state, found two independent ways, mapped to the Fomantic UI component and variation it stands for, with its status and its hover / active / focus / disabled / loading states. **Generated** by `tools/semantic_gap.py --doc docs/semantic-gap.md` from the live widget-tree walk, the source scan and the hand-kept registry `tools/semantic_gap_elements.py`; `tests/test_semantic_gap.py` fails when this file is stale, a walked widget has no registry entry, or a declared state disagrees with the stylesheet. Do not edit by hand.
 
 ## Summary
 

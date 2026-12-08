@@ -2,7 +2,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The Semantic gap inventory (rc.5 item 2): what every window of WhisperWriter is made of, and how
+The Semantic gap inventory (rc.5 item 2): what every window of WhisperNib is made of, and how
 close each element is to the Fomantic UI component it stands for.
 
 Two independent passes find the elements:
