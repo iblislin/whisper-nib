@@ -63,8 +63,12 @@ SKIP_SENT_MATCH = os.environ.get('WHISPER_REVIEW_SKIP_SENT_MATCH') == '1'
 
 TAIPEI = timezone(timedelta(hours=8))
 WAV_TS_RE = re.compile(r'^(\d{8})-(\d{6})-(\d{3})\.wav$')
+# The unit's journal tag: whispernib since 0.2.2 (systemd/whispernib.service SyslogIdentifier=),
+# whisperwriter in older lines (#44 Q7).
 JOURNAL_LINE_RE = re.compile(
-    r'^(?P<ts>\S+)\s+\S+\s+whisperwriter\[\d+\]:.*Post-processed line: (?P<text>.*)$')
+    r'^(?P<ts>\S+)\s+\S+\s+whisper(?:nib|writer)\[\d+\]:.*Post-processed line: (?P<text>.*)$')
+# Both unit names: the renamed unit (#44) and the history of the old one.
+JOURNAL_UNITS = ('whispernib.service', 'whisperwriter.service')
 
 SENT_COVERAGE_MIN = 0.6
 SENT_UNCHANGED_MIN = 0.98
@@ -127,13 +131,13 @@ def wav_start_epoch(wav_name):
 
 def load_journal_entries():
     """Return a time-sorted list of (epoch_seconds, text) for every
-    'Post-processed line' the whisperwriter service has logged."""
+    'Post-processed line' the service has logged, under its new and its old unit name."""
     if JOURNAL_FIXTURE:
         text = open(JOURNAL_FIXTURE, encoding='utf-8').read()
     else:
         try:
             proc = subprocess.run(
-                ['journalctl', '--user', '-u', 'whisperwriter.service',
+                ['journalctl', '--user', *[a for u in JOURNAL_UNITS for a in ('-u', u)],
                  '-o', 'short-iso', '--no-pager'],
                 capture_output=True, text=True, timeout=30, check=False)
             text = proc.stdout

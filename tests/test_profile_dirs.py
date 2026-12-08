@@ -136,7 +136,7 @@ class WhisperProfileCommand(Shell):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.selected(), 'mine')
         with open(self.systemctl_log, encoding='utf-8') as f:
-            self.assertIn('--user restart whisperwriter.service', f.read())
+            self.assertIn('--user restart whispernib.service', f.read())
 
     def test_the_repository_example_can_still_be_selected(self):
         ext = self.folder('ext', names=('mine',))

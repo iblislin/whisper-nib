@@ -288,7 +288,7 @@ class EmptyEvalsetTest(unittest.TestCase):
                 code = score.main(['--recordings-dir', rec, '--repo', repo,
                                    '--terms', terms, 'p1'])
             self.assertEqual(code, 2)
-            self.assertIn('systemctl --user stop whisperwriter.service',
+            self.assertIn('systemctl --user stop whispernib.service',
                           out.getvalue() + err.getvalue())
 
 

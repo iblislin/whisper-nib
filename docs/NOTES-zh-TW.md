@@ -340,20 +340,27 @@ wrapper process. An earlier
 signal sent to it killed the wrapper and left `main.py` orphaned under init, still
 holding the GPU and the hotkey.
 
-Day to day it runs as a systemd user unit, `~/.config/systemd/user/whisperwriter.service`:
+Day to day it runs as a systemd user unit, `~/.config/systemd/user/whispernib.service`
+(`whisperwriter.service` before 0.2.2; the journal keeps the old unit's lines under that name):
 
 ```
-systemctl --user start|stop|restart|status whisperwriter
-journalctl --user -u whisperwriter -f
+systemctl --user start|stop|restart|status whispernib
+journalctl --user -u whispernib -f
 ```
 
-The unit file itself is tracked as `systemd/whisperwriter.service` and registered with
+The unit file itself is tracked as `systemd/whispernib.service` and registered with
 `systemctl --user link`, which leaves a symlink in `~/.config/systemd/user/` and reports
 `UnitFileState=linked`. Use `link` rather than a hand-made `ln -s` so systemd records it
 as a linked unit. On a fresh clone:
 
-    systemctl --user link ~/git/whisper-writer/systemd/whisperwriter.service
+    systemctl --user link ~/git/whisper-writer/systemd/whispernib.service
     systemctl --user daemon-reload
+
+A machine set up before the 0.2.2 rename (#44) has the old unit linked; after `git pull` that
+link points at a file that no longer exists. `tools/migrate-linux-names.sh` shows what it would
+change (`--apply` does it): the `~/bin` and unit links, the unit's enablement, `daemon-reload`,
+and the `~/.xinitrc` lines to edit by hand (it never edits them). `bin/whisperwriter` stays a
+symlink to `bin/whispernib` until 0.4.0, so a `~/bin/whisperwriter` link keeps working meanwhile.
 
 After editing the tracked file, run `systemctl --user daemon-reload` before restarting;
 systemd caches the unit and will keep running the old definition otherwise.
@@ -461,7 +468,7 @@ place** — no copying anything off this workstation:
   steps, same `config.zh-TW.yaml`), so the two tools can never silently drift
   apart on what counts as post-processing.
 - Picks `cuda`/`float16` when this GPU has ≥ 3 GB free, else `cpu`/`int8` — a
-  small headroom check so it never contends with `whisperwriter.service`,
+  small headroom check so it never contends with `whispernib.service`,
   which stays resident on the same card and must never be restarted or
   stopped to make room.
 - Also drops rows whose wav file has since fallen off the back of the
@@ -478,7 +485,7 @@ Run it by hand:
 
 Install the daily timer (03:00, catches up on the next boot if the machine
 was off — `Persistent=true`). It is deliberately **not** `enable`d here, same
-reasoning as `whisperwriter.service` above — that step is left to the user:
+reasoning as `whispernib.service` above — that step is left to the user:
 
 ```
 systemctl --user link ~/git/whisper-writer/systemd/whisper-drafts.service \

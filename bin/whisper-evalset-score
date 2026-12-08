@@ -12,7 +12,7 @@ __doc__ = """Score WhisperWriter profiles on the eval set and print a table of n
 
 Each profile runs in its own subprocess so its model is freed afterwards. Needs ~2.5 GB of
 free VRAM: with the live service holding its model, stop it first
-(systemctl --user stop whisperwriter.service); this tool never does. Output is numbers
+(systemctl --user stop whispernib.service); this tool never does. Output is numbers
 only, never a transcript or a reference. Hypotheses go to <recordings>/evalset/runs/.
 """
 import os

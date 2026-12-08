@@ -372,7 +372,7 @@ def main(argv=None):
             if results:
                 print_table(results)
             print(f'Only {free} MiB of VRAM is free (need {MIN_FREE_VRAM_MIB}). Stop the '
-                  f'service first:  systemctl --user stop whisperwriter.service\n'
+                  f'service first:  systemctl --user stop whispernib.service\n'
                   f'then rerun, and start it again afterwards. This tool never stops it.')
             return 2
         out_path = new_run_path(rec_dir, profile)
