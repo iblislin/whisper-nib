@@ -252,6 +252,32 @@ class TheSettingsWindow(unittest.TestCase):
         self.assertFalse(self.setting(PROMPT).scope_toggle.isChecked())
         self.assertFalse(self.setting(PROMPT).scope_reset.isVisibleTo(self.w))
 
+    def test_the_revert_button_is_short_with_the_full_sentence_as_its_tooltip(self):
+        """#8: 「改回共用值」 on the button, 「改回所有模型共用的值」 in the tooltip."""
+        button = self.setting(TEMPERATURE).scope_reset
+        self.assertEqual(button.text(), '改回共用值')
+        self.assertEqual(button.toolTip(), '改回所有模型共用的值')
+
+    def test_the_toggle_and_the_revert_button_do_not_touch(self):
+        """#8: a standard gap (the form's field margin, in em) sits between the toggle's label
+        and the button, in every row that carries the pair."""
+        from whisperwriter.ui import theme
+        self.w.show()
+        APP.processEvents()
+        base = max(1, self.w.fontInfo().pixelSize())
+        want = theme.px(theme.FIELD_MARGIN_EM, base)
+        self.assertGreater(want, 0)
+        checked = 0
+        for setting in self.w.settings.values():
+            if setting.scope_toggle is None or not setting.scope_reset.isVisibleTo(self.w):
+                continue
+            toggle = setting.scope_toggle.geometry()
+            button = setting.scope_reset.geometry()
+            self.assertGreaterEqual(button.left() - toggle.right() - 1, want, setting.path)
+            checked += 1
+        self.assertGreaterEqual(checked, 1)      # control: at least one row really had the pair
+        self.w.hide()
+
     def test_back_to_the_value_for_all_models(self):
         self.setting(TEMPERATURE).scope_reset.click()
         self.assertEqual(self.setting(TEMPERATURE).value(), 0.0)

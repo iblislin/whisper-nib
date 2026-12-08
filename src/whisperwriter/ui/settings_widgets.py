@@ -21,7 +21,7 @@ from whisperwriter import icons
 from whisperwriter import sound_devices
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.key_capture import (
-    ChordRecorder, chord_labels, chord_name, unknown_key_names, win_hotkey_name,
+    ChordRecorder, chord_labels, chord_name, chord_text, unknown_key_names, win_hotkey_name,
 )
 from whisperwriter.semantic_qt import (
     ChipEditor, Column, Dropdown, FocusFade, IconPrefixedInput, ListEditor, Message, PathField,
@@ -306,7 +306,7 @@ class HotkeyListEditor(QWidget):
         self.live_label = QLabel('')
         self.editor.tools.insertWidget(self.editor.tools.indexOf(self.capture) + 1,
                                        self.live_label, 1)
-        self.capture.live.connect(self.live_label.setText)
+        self.capture.live.connect(lambda name: self.live_label.setText(chord_text(name)))
         self.capture.captured.connect(self.add_chord)
         self.capture.cancelled.connect(lambda: self.live_label.setText(''))
 

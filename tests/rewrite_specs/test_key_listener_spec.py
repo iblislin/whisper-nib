@@ -1053,9 +1053,10 @@ class PynputWindowsVkFallbackSpec(unittest.TestCase):
         self.kb.callbacks['on_release'](self.keyboard.Key.ctrl_l)
         self.assertTrue(recorder.done)
         name = chord_name(recorder.largest)
-        self.assertEqual(name, 'ctrl+slash')
+        # #7: the side actually pressed is kept in every chord (was the side-less 'ctrl+slash')
+        self.assertEqual(name, 'ctrl_left+slash')
         keys, unknown = parse_key_names(name)
-        self.assertEqual((keys, unknown), ({frozenset({K.CTRL_LEFT, K.CTRL_RIGHT}), K.SLASH}, []))
+        self.assertEqual((keys, unknown), ({K.CTRL_LEFT, K.SLASH}, []))
 
 
 class PynputNonWindowsUnchangedSpec(PynputWindowsVkFallbackSpec):

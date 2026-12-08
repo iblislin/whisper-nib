@@ -1578,6 +1578,11 @@ The third-party components shipped with the program and the full texts of their 
         <source>Right {key}</source>
         <translation>右 {key}</translation>
     </message>
+    <message>
+        <source> + </source>
+        <comment>between the keys of a key combination</comment>
+        <translation> ＋ </translation>
+    </message>
 </context>
 <context>
     <name>main</name>
@@ -2278,6 +2283,10 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Back to the value for all models</source>
         <translation>改回所有模型共用的值</translation>
+    </message>
+    <message>
+        <source>Use shared value</source>
+        <translation>改回共用值</translation>
     </message>
     <message>
         <source>No model is in use</source>

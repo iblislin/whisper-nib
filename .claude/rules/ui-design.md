@@ -78,12 +78,20 @@ environments and asserts the widget class from this table.
 | a **hotkey** (activation key, correction-popup hotkey) | **key capture**: a 「錄製」 button that records the next key/chord — never ask the user to type key names |
 
 **Key capture** uses the app's own key-listener backend (so names match the config format exactly:
-`ctrl_right`, `alt_gr`, `f13`, `scroll_lock`, `ctrl+shift+space`), not Qt's key-sequence widget
-(which cannot tell left from right modifiers or name F13). Show the live chord while keys are held;
+`ctrl_right`, `alt_gr`, `f13`, `scroll_lock`, `ctrl_left+shift_left+space`), not Qt's key-sequence
+widget (which cannot tell left from right modifiers or name F13). Show the live chord while keys are
+held, as readable keycap names (「右 Ctrl ＋ /」, `key_capture.chord_text`), not config names;
 **finish when all keys are released and keep the largest set held at once** (so a lone right Ctrl,
-a pedal's F13 and Ctrl+Shift+Space are all capturable). Suspend the live hotkeys while capturing.
-Settings that accept several alternatives (comma-separated) use the shared list editor, one
-captured chord per row.
+a pedal's F13 and Ctrl+Shift+Space are all capturable). **Every modifier keeps the side that was
+pressed, alone or in a chord** (#7, user 2026-12-09): right Ctrl+/ records `ctrl_right+slash` and
+fires only on the right Ctrl; someone who wants either side records a second chord. A stored
+side-less `ctrl+slash` still parses (either side) and is never migrated. Suspend the live hotkeys
+while capturing. Settings that accept several alternatives (comma-separated) use the shared list
+editor, one captured chord per row.
+
+**The per-model scope pair** (「只用於目前的模型」 toggle + its revert button, #8, user 2026-12-09)
+sits at the form's one standard gap (`FIELD_MARGIN_EM`) in every row that has it; the button reads
+the short 「改回共用值」 ("Use shared value") and the full sentence is its tooltip.
 
 **List editors are ONE shared, reusable component** (`src/whisperwriter/semantic_qt/list_editor.py`; generic
 widgets live in the self-contained `src/whisperwriter/semantic_qt/` package, which must not import WhisperNib

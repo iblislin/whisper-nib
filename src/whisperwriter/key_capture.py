@@ -19,7 +19,8 @@ names it produces are therefore exactly the config format (`ctrl_right`, `f13`,
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.key_listener import KeyCode, parse_key_names
 
-# Display / storage order of modifiers, matching the shipped default 'ctrl+shift+space'.
+# Display / storage order of modifiers, matching the shipped default 'ctrl+shift+space'
+# (sided: ctrl_left+shift_left+space).
 _MODIFIER_ORDER = ('CTRL', 'SHIFT', 'ALT', 'META')
 _SIDED = {
     KeyCode.CTRL_LEFT: 'CTRL', KeyCode.CTRL_RIGHT: 'CTRL',
@@ -61,19 +62,17 @@ class ChordRecorder:
 def chord_name(keys):
     """A recorded key set in the activation_key format.
 
-    A modifier alone (or only modifiers) keeps its side, since a lone right Ctrl is a common
-    pedal-free hotkey: 'ctrl_right'. With any other key the modifiers become generic, as the
-    config has always written them: 'ctrl+shift+space'.
+    Every modifier keeps the side that was pressed, alone or with other keys (#7, user
+    2026-12-09): right Ctrl+/ is 'ctrl_right+slash', left Ctrl+Shift+Space is
+    'ctrl_left+shift_left+space'. Someone who wants either side records a second chord. The
+    side-less form ('ctrl+shift+space') is no longer written, but the parser still reads it
+    (either side), so stored configs keep working unchanged.
     """
     keys = [k for k in keys if k not in _MOUSE]
-    if not keys:
-        return ''
-    modifiers = [k for k in keys if k in _SIDED]
+    modifiers = sorted((k for k in keys if k in _SIDED),
+                       key=lambda k: (_MODIFIER_ORDER.index(_SIDED[k]), _KEY_ORDER[k]))
     others = sorted((k for k in keys if k not in _SIDED), key=_KEY_ORDER.get)
-    if not others:
-        return '+'.join(k.name.lower() for k in sorted(modifiers, key=_KEY_ORDER.get))
-    generic = sorted({_SIDED[k] for k in modifiers}, key=_MODIFIER_ORDER.index)
-    return '+'.join([m.lower() for m in generic] + [k.name.lower() for k in others])
+    return '+'.join(k.name.lower() for k in modifiers + others)
 
 
 _DIGITS = {KeyCode.ZERO: '0', KeyCode.ONE: '1', KeyCode.TWO: '2', KeyCode.THREE: '3',
@@ -103,6 +102,10 @@ def win_hotkey_name(keys):
 
 
 _DIGIT_NAMES = {k.name.lower(): v for k, v in _DIGITS.items()}
+# The punctuation keys read as the character engraved on the keycap, as the digits do.
+_PUNCTUATION_NAMES = {'minus': '-', 'equals': '=', 'left_bracket': '[', 'right_bracket': ']',
+                      'semicolon': ';', 'quote': "'", 'backquote': '`', 'backslash': '\\',
+                      'comma': ',', 'period': '.', 'slash': '/'}
 _MODIFIER_LABELS = {'ctrl': 'Ctrl', 'shift': 'Shift', 'alt': 'Alt'}
 _SIDE_LABELS = {'left': QT_TRANSLATE_NOOP('key_capture', 'Left {key}'),
                 'right': QT_TRANSLATE_NOOP('key_capture', 'Right {key}')}
@@ -111,7 +114,7 @@ _SIDE_LABELS = {'left': QT_TRANSLATE_NOOP('key_capture', 'Left {key}'),
 def key_label(name, platform=None):
     """A key name of the activation-key format as people read it on a keycap:
     'ctrl' -> 'Ctrl', 'ctrl_right' -> 'Right Ctrl' (「右 Ctrl」 in zh_TW), 'f13' -> 'F13', 'scroll_lock' -> 'Scroll Lock',
-    'seven' -> '7', 'meta' -> 'Win' (Windows) / 'Super' (elsewhere)."""
+    'seven' -> '7', 'slash' -> '/', 'meta' -> 'Win' (Windows) / 'Super' (elsewhere)."""
     import sys
     platform = platform or sys.platform
     name = (name or '').strip().lower()
@@ -126,6 +129,8 @@ def key_label(name, platform=None):
         return _MODIFIER_LABELS[name]
     if name in _DIGIT_NAMES:
         return _DIGIT_NAMES[name]
+    if name in _PUNCTUATION_NAMES:
+        return _PUNCTUATION_NAMES[name]
     if len(name) == 1 or (name[:1] == 'f' and name[1:].isdigit()):
         return name.upper()
     return ' '.join(word.capitalize() for word in name.split('_'))
@@ -134,6 +139,13 @@ def key_label(name, platform=None):
 def chord_labels(chord, platform=None):
     """One activation-key chord as the keycap labels of its keys, in stored order."""
     return [key_label(part, platform) for part in (chord or '').split('+') if part.strip()]
+
+
+def chord_text(chord, platform=None):
+    """One chord as one line of readable text: 'ctrl_right+slash' -> 'Right Ctrl + /'
+    (「右 Ctrl ＋ /」 in zh_TW). The live line shown while recording."""
+    separator = translate('key_capture', ' + ', 'between the keys of a key combination')
+    return separator.join(chord_labels(chord, platform))
 
 
 def unknown_key_names(chord):

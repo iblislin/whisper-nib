@@ -118,6 +118,12 @@ The one parser of the activation-key chord format, shared with `key_capture.py` 
   An empty name (from `''`, `'ctrl+'`, `'a++b'`) is reported as unknown `''`.
 - Returns `(set, list)`. Duplicates collapse (it is a set). It never raises. Commas are **not**
   handled here (a chord string containing a comma yields an unknown name).
+- **Recording writes sided names (#7, user 2026-12-09).** `key_capture.chord_name` keeps each
+  modifier's side in every chord (`ctrl_right+slash`, `ctrl_left+shift_left+space`), alone or with
+  other keys, in the order Ctrl, Shift, Alt, Meta, then the other keys in `KeyCode` order. A
+  chord with `ctrl_right` fires only on the right Ctrl; whoever wants either side records a second
+  chord. The side-less names above are still parsed (either side), so a stored `ctrl+slash` keeps
+  working and nothing is migrated.
 
 ## 4. `InputBackend` (abstract base)
 
