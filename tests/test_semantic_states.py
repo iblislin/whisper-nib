@@ -27,6 +27,11 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+# The pixel comparisons (e.g. LoadingButton) failed three times on 2026-12-08 only inside a
+# loaded parallel run (load ~12) and never alone (13/13): tools/run_tests_parallel.py runs this
+# module by itself after the parallel shards.
+PARALLEL_SAFE = False
+
 from PySide6.QtCore import QSize, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QPalette  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402

@@ -91,7 +91,7 @@ class TimingMarkerTest(unittest.TestCase):
     def test_the_real_timing_modules_are_marked(self):
         modules = rtp.discover_modules()
         self.assertEqual(rtp.timing_modules(modules),
-                         ['test_opencc_cache', 'test_stall_probe'])
+                         ['test_opencc_cache', 'test_semantic_states', 'test_stall_probe'])
 
 
 class BalanceTest(unittest.TestCase):
