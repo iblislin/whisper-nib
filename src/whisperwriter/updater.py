@@ -365,11 +365,22 @@ def installed_variant(install_dir):
     return v if v in VARIANTS else None
 
 
-def updates_dir(environ=None):
-    """%LOCALAPPDATA%\\WhisperWriter\\updates (~/.cache/WhisperWriter/updates elsewhere)."""
+def updates_dirs(environ=None):
+    """
+    Every folder an update's files may be in, the one in use first (#44, A12): the updates folder
+    of %LOCALAPPDATA%\\WhisperWriter (~/.cache/WhisperWriter elsewhere), or of the new-name folder
+    where only that exists (app_paths.app_dir_candidates). An installed program's helper
+    writes last-update.json into ITS updates folder, which may be the other one.
+    """
+    from whisperwriter import app_paths
     environ = os.environ if environ is None else environ
     base = environ.get('LOCALAPPDATA') or os.path.join(os.path.expanduser('~'), '.cache')
-    return os.path.join(base, 'WhisperWriter', 'updates')
+    return [os.path.join(folder, 'updates') for folder in app_paths.local_data_dir_candidates(base)]
+
+
+def updates_dir(environ=None):
+    """The updates folder in use and the one downloads go to: updates_dirs()[0]."""
+    return updates_dirs(environ)[0]
 
 
 def availability(frozen, token, build_info, variant):
@@ -698,18 +709,35 @@ def launch_helper(msi, version, pid=None, exe=None, log_dir=None, popen=None):
         return popen(cmd, creationflags=base, **kwargs)
 
 
-def take_last_result(dest_dir):
-    """The helper's result from the previous run, removed once read; None if there is none."""
+def _take_result_file(dest_dir):
+    """(result, modification time) of dest_dir's last-update.json, which is removed once read;
+    (None, 0) if there is none or it is unreadable (it is removed either way)."""
     path = os.path.join(dest_dir, RESULT_FILE)
     try:
+        mtime = os.path.getmtime(path)
         with open(path, encoding='utf-8-sig') as f:
             result = json.load(f)
     except (OSError, ValueError):
-        return None
+        return None, 0
     finally:
         if os.path.exists(path):
             _remove(path)
-    return result if isinstance(result, dict) else None
+    return (result, mtime) if isinstance(result, dict) else (None, 0)
+
+
+def take_last_result(dest_dirs):
+    """
+    The helper's result from the previous run, removed once read; None if there is none.
+
+    `dest_dirs` is one folder or several (updates_dirs()): an older program's helper writes the
+    result into its own updates folder, which may not be the one in use now (#44, A12). Every
+    folder's file is read and removed; when more than one held a result, the newer is reported.
+    """
+    if isinstance(dest_dirs, (str, bytes, os.PathLike)):
+        dest_dirs = [dest_dirs]
+    found = [_take_result_file(folder) for folder in dest_dirs]
+    found = [item for item in found if item[0] is not None]
+    return max(found, key=lambda item: item[1])[0] if found else None
 
 
 def describe_result(result):

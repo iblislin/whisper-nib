@@ -957,6 +957,83 @@ class Helper(unittest.TestCase):
             self.assertIsNone(updater.take_last_result(tmp))
 
 
+class UpdatesFoldersAcrossTheRename(unittest.TestCase):
+    """#44 A12: an installed program's helper writes last-update.json into ITS updates folder,
+    which after the rename may be the other one. The folder rule is app_paths', exercised with the
+    new name flipped on."""
+
+    def setUp(self):
+        from whisperwriter import app_paths
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.local = self.tmp.name
+        self.old = os.path.join(self.local, 'WhisperWriter', 'updates')
+        self.new = os.path.join(self.local, 'WhisperNib', 'updates')
+        self.env = {'LOCALAPPDATA': self.local}
+        patch = mock.patch.object(app_paths, 'NEW_APP_DIR_NAME', 'WhisperNib')
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def write(self, folder, version, mtime):
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, updater.RESULT_FILE)
+        with open(path, 'w', encoding='utf-8-sig') as f:
+            json.dump({'version': version, 'exit_code': 0}, f)
+        os.utime(path, (mtime, mtime))
+        return path
+
+    def test_today_it_is_one_folder_and_the_same_one_as_before(self):
+        from whisperwriter import app_paths
+        with mock.patch.object(app_paths, 'NEW_APP_DIR_NAME', app_paths.LEGACY_APP_DIR_NAME):
+            self.assertEqual(updater.updates_dirs(self.env), [self.old])
+            self.assertEqual(updater.updates_dir(self.env), self.old)
+
+    def test_the_folder_in_use_is_first_and_the_other_is_listed(self):
+        self.assertEqual(updater.updates_dirs(self.env), [self.new, self.old], 'a fresh computer')
+        os.makedirs(self.old)
+        self.assertEqual(updater.updates_dirs(self.env), [self.old, self.new], 'an upgrade')
+        self.assertEqual(updater.updates_dir(self.env), self.old)
+
+    def test_a_result_only_in_the_other_folder_is_read_and_removed(self):
+        path = self.write(self.old, '0.2.1', 100)
+        self.assertEqual(updater.take_last_result([self.new, self.old]), {'version': '0.2.1', 'exit_code': 0})
+        self.assertFalse(os.path.exists(path))
+        self.assertIsNone(updater.take_last_result([self.new, self.old]))
+
+    def test_with_two_results_both_are_removed_and_the_newer_is_reported(self):
+        old_file = self.write(self.old, '0.2.1', 100)
+        new_file = self.write(self.new, '0.2.2', 200)
+        self.assertEqual(updater.take_last_result([self.old, self.new])['version'], '0.2.2')
+        self.assertFalse(os.path.exists(old_file))
+        self.assertFalse(os.path.exists(new_file))
+        old_file = self.write(self.old, '0.2.3', 300)           # the other order
+        new_file = self.write(self.new, '0.2.2', 200)
+        self.assertEqual(updater.take_last_result([self.new, self.old])['version'], '0.2.3')
+        self.assertEqual((os.path.exists(old_file), os.path.exists(new_file)), (False, False))
+
+    def test_a_broken_file_is_removed_and_does_not_hide_the_other(self):
+        os.makedirs(self.old)
+        junk = os.path.join(self.old, updater.RESULT_FILE)
+        with open(junk, 'w') as f:
+            f.write('not json')
+        self.write(self.new, '0.2.2', 200)
+        self.assertEqual(updater.take_last_result([self.old, self.new])['version'], '0.2.2')
+        self.assertFalse(os.path.exists(junk))
+
+    def test_the_controller_reports_a_result_from_either_folder(self):
+        os.makedirs(self.new)
+        self.write(self.old, '0.2.1', 100)
+        from whisperwriter import update_ui
+        with mock.patch.object(updater, 'updates_dirs', return_value=[self.new, self.old]), \
+                mock.patch.object(updater, 'updates_dir', return_value=self.new):
+            notes = []
+            ctl = update_ui.UpdateController(lambda t, m: notes.append(m), lambda: None,
+                                             auto_check=False, upd=None, reason='x')
+            ctl.report_last_result()
+        self.assertEqual(len(notes), 1)
+        self.assertIn('0.2.1', notes[0])
+
+
 # --- CI steps --------------------------------------------------------------------------------
 
 class CiSteps(unittest.TestCase):

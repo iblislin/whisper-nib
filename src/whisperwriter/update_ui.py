@@ -111,6 +111,9 @@ class UpdateController(QObject):
         self.updater = upd
         self.reason = reason
         self.updates_dir = updates_dir or updater.updates_dir()
+        # where a previous run's helper may have left last-update.json: both updates folders
+        # (#44), unless the caller pinned one folder
+        self.updates_dirs = [updates_dir] if updates_dir else updater.updates_dirs()
         self.pending = None          # the Update on offer
         self.announced = set()       # versions already notified this run
         self.checking = False
@@ -159,13 +162,14 @@ class UpdateController(QObject):
         self.timer.start()
 
     def report_last_result(self):
-        result = updater.take_last_result(self.updates_dir)
+        result = updater.take_last_result(self.updates_dirs)
         if result is None:
             return
         ok, message = updater.describe_result(result)
         print(f'updater: previous update result {result.get("exit_code")!r} for {result.get("version")!r}')
         if ok:
-            updater.prune(self.updates_dir, keep=None)   # the installed MSI is no longer needed
+            for folder in self.updates_dirs:
+                updater.prune(folder, keep=None)   # the installed MSI is no longer needed
         self.notify(tr(DIALOG_TITLE), message)
 
     # -- check -------------------------------------------------------------------------------
