@@ -42,16 +42,13 @@ def ui(**meta):
                      ordered | set | replacements (pair list) | hotkeys (recorded chords)
       hotkey         'windows': one hotkey recorded with the key capture (RegisterHotKey format)
       step, decimals, suffix   number input; the range itself is the field's ge / le
-      unlimited      an int setting's stored value that means "no limit" (-1): the window shows
-                     an 「不限」 toggle next to the number (on: the number is disabled and reads
-                     `unlimited_text`, the value stored is this one) and the number itself
+      unlimited      an int setting's stored value that means "no limit" (-1 or 0; 0.2.1 #67): the
+                     ONLY way to declare one. The window shows an 「不限」 toggle at the right end
+                     of the field's title row (on: the number is disabled, keeps its width and
+                     reads `unlimited_text`, the value stored is this one) and the number itself
                      starts above it
       unlimited_text what the disabled number reads while unlimited is on (English source,
                      marked with QT_TRANSLATE_NOOP('config:<dotted path>', ...))
-      min_text       what a number input reads at its minimum, where that value means
-                     something other than a number ('No limit' at 0: 0.2.1 #60's max_duration,
-                     which has to stay the same narrow input as the Min duration beside it);
-                     the same marking as unlimited_text
       path           'file' | 'directory': a path field (read-only display + native picker)
       env            the environment variable that overrides this setting when set
       default_from   app_paths default the null value resolves to (recordings_dir | log_dir)
@@ -1171,14 +1168,15 @@ class RecordingOptions(Section):
         300000, ge=0, le=3600000, title='Max duration',
         json_schema_extra=ui(apply='live', portability=PORTABLE, step=1000, suffix=' ms',
                              row='recording_length',
-                             min_text=QT_TRANSLATE_NOOP(
+                             unlimited=0,
+                             unlimited_text=QT_TRANSLATE_NOOP(
                                  'config:recording_options.max_duration', 'No limit')),
         description=(
             'The longest a recording may run. When it is reached, Toggle and Hold end the '
             'recording there and transcribe it, as if the key had been pressed or let go; '
             'Auto stop does the same; Continuous cuts the segment there, transcribes it and '
-            'keeps recording. 0 (shown as No limit): no limit. Must be longer than Min '
-            'duration.'))
+            'keeps recording. Unlimited (0 in the configuration file): no limit. Must be longer '
+            'than Min duration.'))
     # On by default (user, 2026-12-06): continuous mode then reads like one take recorded with
     # press_to_toggle / hold_to_record, where the model sees the whole utterance.
     use_previous_context: bool = Field(

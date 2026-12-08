@@ -56,8 +56,9 @@ class TheSetting(unittest.TestCase):
 
     def test_zero_is_no_limit_portable_and_live(self):
         meta = self.meta()
-        self.assertEqual(meta['min_text'], 'No limit')
-        self.assertNotIn('unlimited', meta)     # the same narrow input as Min duration
+        self.assertEqual(meta['unlimited'], 0)      # 0.2.1 #67: the one way to declare it
+        self.assertEqual(meta['unlimited_text'], 'No limit')
+        self.assertNotIn('min_text', meta)          # the old convention is gone
         self.assertEqual(meta['portability'], config_models.PORTABLE)
         self.assertEqual(meta['apply'], 'live')
 
@@ -185,28 +186,85 @@ class TheForm(unittest.TestCase):
         names = [name for kind, name in tab_order(w, RO) if kind == 'field']
         self.assertEqual(names[names.index(SILENCE):names.index(SILENCE) + 3], [SILENCE, MIN, MAX])
 
-    def test_the_maximum_is_the_same_input_as_the_minimum_and_reads_no_limit_at_zero(self):
+    def test_the_maximum_is_the_same_input_as_the_minimum_with_an_unlimited_toggle(self):
         w = self.shown(**{'recording_options.max_duration': 0})
         setting, low = w.settings[MAX], w.settings[MIN]
         self.assertIs(type(setting.widget), type(low.widget))
-        self.assertIsNone(setting.unlimited_toggle)
-        self.assertEqual(setting.spin.minimum(), 0)
+        toggle = setting.unlimited_toggle
+        self.assertIsNotNone(toggle)
+        self.assertIsNone(low.unlimited_toggle)
+        self.assertTrue(toggle.isChecked())
+        self.assertFalse(setting.widget.isEnabled())
+        self.assertEqual(setting.spin.minimum(), 1)     # the sentinel is the toggle's
         self.assertEqual(setting.value(), 0)
         from ui import settings_window as sw
         self.assertEqual(setting.spin.text(), sw.setting_text(MAX, 'No limit'))
         self.assertIsNone(setting.validate())
+        toggle.setChecked(False)
+        self.assertEqual(setting.value(), 300000)       # the default, not 1 ms
         setting.spin.setValue(30000)
         self.assertEqual(setting.value(), 30000)
         self.assertIn('30000', setting.spin.text())
 
-    def test_at_the_minimum_window_width_min_and_max_stay_side_by_side(self):
+    def test_min_and_max_inputs_stay_aligned_limited_or_unlimited(self):
+        for stored in (300000, 0):
+            with self.subTest(stored=stored):
+                w = self.shown(**{'recording_options.max_duration': stored})
+                low, high = w.settings[MIN], w.settings[MAX]
+                at = lambda widget: widget.mapTo(w, widget.rect().topLeft())   # noqa: E731
+                self.assertEqual(at(low.widget).y(), at(high.widget).y())
+                self.assertEqual(at(low.field).y(), at(high.field).y())
+                self.assertEqual(low.widget.height(), high.widget.height())
+                self.assertEqual(low.widget.width(), high.widget.width())
+                # the toggle is in the title row, at its right end, level with the title
+                toggle = high.unlimited_toggle
+                self.assertIs(toggle.parentWidget(), high.field._title_row)
+                self.assertGreater(at(toggle).x(), at(high.field.label).x())
+                self.assertLess(at(toggle).y(), at(high.widget).y())
+                self.assertGreaterEqual(at(toggle).x() + toggle.width(),
+                                        at(high.widget).x() + high.widget.width() - 2)
+
+    def test_the_input_keeps_its_width_when_the_toggle_flips(self):
         w = self.shown()
-        w.resize(w.minimumSize())
+        setting = w.settings[MAX]
+        before = setting.widget.width()
+        setting.unlimited_toggle.setChecked(True)
+        APP.processEvents()
+        self.assertEqual(setting.widget.width(), before)
+
+    def test_an_old_file_with_zero_shows_unlimited_and_saves_zero(self):
+        w = self.shown(**{'recording_options.max_duration': 0})
+        setting = w.settings[MAX]
+        self.assertTrue(setting.unlimited_toggle.isChecked())
+        self.assertEqual(setting.value(), 0)
+        setting.unlimited_toggle.setChecked(False)
+        setting.spin.setValue(45000)
+        setting.unlimited_toggle.setChecked(True)
+        self.assertEqual(setting.value(), 0)        # stored in the file as before: no format change
+
+    def test_just_above_the_minimum_window_width_min_and_max_stay_side_by_side(self):
+        # #67: the 「不限」 toggle in the Max title row makes that column wider than the old
+        # input-only one, so the pair needs ~100 px more than the English minimum; below that
+        # the row stacks (RowLayout's fall-back), see the next test
+        w = self.shown()
+        w.resize(w.minimumSize().width() + 120, w.minimumSize().height())
         APP.processEvents()
         low, high = w.settings[MIN].field, w.settings[MAX].field
         self.assertTrue(low.parentWidget().side_by_side())
         self.assertEqual(low.mapTo(w, low.rect().topLeft()).y(),
                          high.mapTo(w, high.rect().topLeft()).y())
+
+    def test_at_the_minimum_window_width_the_title_row_is_never_squeezed(self):
+        w = self.shown()
+        w.resize(w.minimumSize())
+        APP.processEvents()
+        high = w.settings[MAX]
+        row = high.field._title_row
+        toggle, label = high.unlimited_toggle, high.field.label
+        self.assertLessEqual(label.geometry().right(), toggle.geometry().left())
+        self.assertLessEqual(toggle.geometry().right(), row.width())
+        self.assertGreaterEqual(label.width(), label.sizeHint().width())
+        self.assertGreaterEqual(toggle.width(), toggle.sizeHint().width())
 
     def test_a_maximum_not_above_the_minimum_marks_both_and_blocks_saving(self):
         w = self.shown()
@@ -232,9 +290,13 @@ class TheForm(unittest.TestCase):
         high.spin.setValue(1000)
         APP.processEvents()
         self.assertTrue(high.field.error())
-        high.spin.setValue(0)
+        high.unlimited_toggle.setChecked(True)
         APP.processEvents()
         self.assertEqual((low.field.error(), high.field.error()), ('', ''))
+        self.assertTrue(w.ok_button.isEnabled())
+        high.unlimited_toggle.setChecked(False)         # back to the 1000 it remembered
+        APP.processEvents()
+        self.assertTrue(high.field.error())
 
 
 if __name__ == '__main__':

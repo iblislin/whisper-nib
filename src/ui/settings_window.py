@@ -502,27 +502,38 @@ class Setting:
 
     def build_unlimited(self, stored):
         """The 「不限」 toggle of an int setting that declares `unlimited` (the stored value that
-        means no limit): beside the number; on, the number is disabled and reads the setting's
+        means no limit; 0.2.1 #67, the one way a "no limit" is shown): at the right end of the
+        title row; on, the number is disabled (same width) and reads the setting's
         `unlimited_text`, and the value is the unlimited one. The number remembers what was in
-        it, for when the toggle goes off."""
+        it, for when the toggle goes off; a file that stored the unlimited value gives it the
+        setting's default."""
         self.unlimited = self.meta.get('unlimited') if self.kind == 'number' else None
         self.unlimited_toggle = None
         if self.unlimited is None:
             return
         self.unlimited_text = setting_text(self.path, self.meta.get('unlimited_text') or '')
         self.last_number = self.spin.value()
+        default = self.meta.get('value')
+        if stored == self.unlimited and isinstance(default, int) \
+                and self.spin.minimum() <= default <= self.spin.maximum():
+            self.last_number = default      # not the clamped sentinel (0 -> 1 ms, ...)
         toggle = Toggle(translate('settings_window', 'Unlimited'), False)
         toggle.setObjectName(f'{self.prefix}_unlimited')
-        self.unlimited_toggle = self.field.add_companion(toggle)
+        self.unlimited_toggle = self.field.add_title_companion(toggle)
         self.field.set_control_gate(lambda: not toggle.isChecked())
-        toggle.toggled.connect(self.unlimited_changed)
         if stored == self.unlimited:
-            toggle.setChecked(True)
+            toggle.setChecked(True)     # before the connection: last_number stays the default
+            self.show_unlimited(True)
+        toggle.toggled.connect(self.unlimited_changed)
 
     def unlimited_changed(self, on):
+        if on:
+            self.last_number = self.spin.value()
+        self.show_unlimited(on)
+
+    def show_unlimited(self, on):
         spin = self.spin
         if on:
-            self.last_number = spin.value()
             spin.setSpecialValueText(self.unlimited_text)
             spin.setValue(spin.minimum())      # the minimum shows the special text
         else:
@@ -578,9 +589,6 @@ class Setting:
             args = (low, meta.get('max', 2 ** 31 - 1), meta.get('step', 1), stored)
             unit = (meta.get('suffix') or '').strip()
             widget = number_with_unit(*args, unit) if unit else NumberInput(*args)
-            if meta.get('min_text'):    # #60: the minimum means something else ('No limit')
-                spin = widget.control if isinstance(widget, LabeledInput) else widget
-                spin.setSpecialValueText(setting_text(self.path, meta['min_text']))
             return widget
         if kind == 'decimal':
             args = (meta.get('min', 0.0), meta.get('max', 1.0), meta.get('step', 0.1),
