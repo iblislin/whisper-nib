@@ -71,6 +71,53 @@ class Shape(unittest.TestCase):
             self.assertFalse(first.startswith('#!/home/'), f'{name}: {first}')
 
 
+TOOL_LAUNCHERS = ('build_r4_user_set.py', 'dictation_stats.py', 'export_ios_settings.py',
+                  'refresh_drafts.py')
+
+
+class ToolScripts(unittest.TestCase):
+    """#43: the executable developer tools (two are started by systemd units) use the same header,
+    so no file in tools/ names anyone's home directory either."""
+
+    def tool(self, name):
+        return os.path.join(REPO, 'tools', name)
+
+    def test_the_executable_tools_use_the_launcher_header(self):
+        for name in TOOL_LAUNCHERS:
+            with self.subTest(name):
+                with open(self.tool(name), encoding='utf-8') as f:
+                    text = f.read()
+                lines = text.splitlines()
+                self.assertEqual(lines[0], '#!/bin/sh')
+                self.assertIn(EXEC_LINE, lines)
+                self.assertTrue(os.access(self.tool(name), os.X_OK))
+                tree = ast.parse(text)
+                assigned = [n for n in tree.body if isinstance(n, ast.Assign)
+                            and [t.id for t in n.targets if isinstance(t, ast.Name)] == ['__doc__']]
+                self.assertEqual(len(assigned), 1)
+                self.assertTrue(len(assigned[0].value.value) > 80)
+
+    def test_no_file_under_tools_has_a_home_shebang(self):
+        seen = 0
+        for root, _dirs, files in os.walk(os.path.join(REPO, 'tools')):
+            for name in files:
+                path = os.path.join(root, name)
+                with open(path, 'rb') as f:
+                    first = f.readline().rstrip(b'\n')
+                seen += 1
+                self.assertFalse(first.startswith(b'#!/home/'), f'{path}: {first!r}')
+        self.assertGreater(seen, 20, 'control: tools/ was walked')
+
+    def test_a_tool_runs_through_the_python_of_the_override_variable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            python = fake_python(os.path.join(tmp, 'py'))
+            done = subprocess.run([self.tool('dictation_stats.py'), '--x'],
+                                  env={'PATH': '/usr/bin:/bin', 'HOME': tmp, 'WHISPERWRITER_PYTHON': python},
+                                  capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout.strip(), f'{python}|{self.tool("dictation_stats.py")}|--x')
+
+
 class Running(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

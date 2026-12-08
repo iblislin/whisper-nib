@@ -23,7 +23,9 @@
 # Pipeline flags: --trial | --checks-only, --deadline-hours H (see pipeline_r4.sh).
 set -euo pipefail
 NAME="${1:?container name}"; shift
-W=${HOME}/gpu-train
+# The training directory on the GPU machine (train/, eval/, data/, models/, logs/ below it):
+# $GPU_TRAIN_DIR, else ~/gpu-train (#43: no one's home directory in the source).
+W="${GPU_TRAIN_DIR:-$HOME/gpu-train}"
 
 GPU=""
 USER_DIR=""

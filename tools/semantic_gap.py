@@ -495,8 +495,23 @@ def raw_widgets_in_source():
     return sorted(found)
 
 
-COVERAGE = '/home/user/git/fomantic-qt/coverage.yaml'
-HARNESS_DIR = '/home/user/git/fomantic-qt/harness/components'
+def _login_home():
+    """The account's home from the password database, not $HOME: the parallel test runner gives
+    every shard a throwaway $HOME, and the fomantic-qt checkout must still be found there."""
+    try:
+        import pwd
+        return pwd.getpwuid(os.getuid()).pw_dir
+    except (ImportError, KeyError):
+        return os.path.expanduser('~')
+
+
+# A checkout of fomantic-qt: $FOMANTIC_QT_DIR, else ~/git/fomantic-qt of the login account (#43:
+# no one's home directory in the source). Absent: the harness check is skipped
+# (harness_problems returns []).
+FOMANTIC_QT_DIR = os.path.expanduser(os.environ.get('FOMANTIC_QT_DIR')
+                                     or os.path.join(_login_home(), 'git', 'fomantic-qt'))
+COVERAGE = os.path.join(FOMANTIC_QT_DIR, 'coverage.yaml')
+HARNESS_DIR = os.path.join(FOMANTIC_QT_DIR, 'harness', 'components')
 
 
 def observed_states(rows, entry):

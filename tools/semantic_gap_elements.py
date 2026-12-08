@@ -11,7 +11,7 @@ in either direction: a new widget needs an entry, and a style rule that gains or
 needs the entry updated.
 
 Status
-  harness    fomantic-qt (/home/user/git/fomantic-qt, coverage.yaml) has a component with a
+  harness    fomantic-qt ($FOMANTIC_QT_DIR, else ~/git/fomantic-qt; coverage.yaml) has a component with a
              harness for this component AND variation; `harness` names its coverage row.
   styled     approximated by our theme: the look comes from Fomantic's values, no harness
              verifies this variation (or the element is app-specific).
