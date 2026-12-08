@@ -49,6 +49,7 @@ import collections
 import io
 import logging
 import logging.handlers
+import ntpath
 import os
 import re
 import shlex
@@ -454,7 +455,92 @@ def parse_options(model_options):
     }
 
 
-def build_server_command(opts, port):
+def windows_short_path(path):
+    """
+    The 8.3 short form of an existing file's path (GetShortPathNameW), or None when it cannot
+    be had. With 8.3 name creation disabled on the volume the call succeeds and returns the
+    long name unchanged, so the caller must check the result for non-ASCII characters.
+    """
+    import ctypes
+    from ctypes import wintypes
+    get = ctypes.windll.kernel32.GetShortPathNameW
+    get.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD]
+    get.restype = wintypes.DWORD
+    size = get(path, None, 0)
+    if not size:
+        return None
+    buf = ctypes.create_unicode_buffer(size)
+    n = get(path, buf, size)
+    return buf.value if 0 < n < size else None
+
+
+def _non_ascii_path_error(path):
+    return WhisperCppError(translate(
+        'whispercpp_backend',
+        'The model file {name} is in a folder whose path has non-ASCII characters, and Windows '
+        'cannot give it a short ASCII name. Move the file to a folder whose path has only ASCII '
+        'characters, or turn on 8.3 short names for the drive.'
+    ).format(name=ntpath.basename(path)))
+
+
+def process_paths(model, vad=None, platform=None, short_path=None):
+    """
+    How a whisper.cpp process is given the model and VAD files: (cwd, model_arg, vad_arg).
+
+    On Windows whisper.cpp opens `-m` / `-vm` through the ANSI code page, so a path with
+    characters outside ASCII (a Chinese folder name, a Chinese user name under %LOCALAPPDATA%)
+    is mangled and the load aborts with 0xC0000409 (#79). Linux, macOS and a path that is
+    pure ASCII on Windows are returned unchanged (cwd None). Otherwise, per file with a
+    non-ASCII path:
+
+    1. its ASCII base name, with the process started in the file's folder (`cwd`); the first
+       such file picks the folder, and a later one in the same folder shares it;
+    2. else the 8.3 short path (GetShortPathNameW), accepted only when it is pure ASCII --
+       with 8.3 names disabled Windows hands back the long name, which is no help;
+    3. else WhisperCppError: the file has to move to an ASCII-only folder.
+
+    Args:
+        model (str): the model file (absolute, as parse_options resolves it).
+        vad (str | None): the VAD model file, or None.
+        platform (str | None): sys.platform by default; injectable for tests.
+        short_path (callable | None): path -> 8.3 path or None; windows_short_path by default.
+
+    Returns:
+        tuple: (cwd, model_arg, vad_arg); cwd is None when the process keeps the app's own
+        working directory, vad_arg is None when `vad` is.
+
+    Raises:
+        WhisperCppError: when a file's path is not ASCII and no ASCII form of it exists.
+    """
+    if (platform or sys.platform) != 'win32':
+        return None, model, vad
+    files = [p for p in (model, vad) if p]
+    if all(p.isascii() for p in files):
+        return None, model, vad
+    short_path = short_path or windows_short_path
+    cwd = None
+    args = []
+    for path in (model, vad):
+        if not path:
+            args.append(path)
+            continue
+        if path.isascii():
+            # absolute and ASCII: valid whatever the working directory becomes
+            args.append(ntpath.abspath(path))
+            continue
+        folder, base = ntpath.split(ntpath.abspath(path))
+        if base.isascii() and (cwd is None or ntpath.normcase(cwd) == ntpath.normcase(folder)):
+            cwd = cwd or folder
+            args.append(base)
+            continue
+        short = short_path(path)
+        if not short or not short.isascii():
+            raise _non_ascii_path_error(path)
+        args.append(short)
+    return cwd, args[0], args[1]
+
+
+def build_server_command(opts, port, file_args=None):
     """
     The whisper-server argv: model, loopback address, threads, GPU switch, flash attention,
     VAD model, extras.
@@ -462,8 +548,12 @@ def build_server_command(opts, port):
     flash_attn 'on' passes -fa, 'off' passes -nfa (server.cpp v1.9.6: --flash-attn /
     --no-flash-attn), 'auto' passes neither, leaving the server's default (on). The
     backend resolves 'auto' per vendor before it gets here (resolve_flash_attn).
+
+    `file_args` is (model_arg, vad_arg) as process_paths gives them; by default the opts' own
+    paths are used (what update_options compares to decide on a restart).
     """
-    cmd = [opts['server_path'], '-m', opts['model_path'],
+    model_arg, vad_arg = file_args or (opts['model_path'], opts['vad_model_path'])
+    cmd = [opts['server_path'], '-m', model_arg,
            '--host', '127.0.0.1', '--port', str(port),
            '-t', str(opts['threads'])]
     if not opts['use_gpu']:
@@ -474,7 +564,7 @@ def build_server_command(opts, port):
     elif flash_attn == 'off':
         cmd.append('-nfa')
     if opts['vad_model_path']:
-        cmd += ['-vm', opts['vad_model_path']]
+        cmd += ['-vm', vad_arg]
     return cmd + list(opts['extra_args'])
 
 
@@ -672,9 +762,18 @@ class WhisperCppServer:
                 with other flags as soon as the device lines show, before the model load.
         """
         last_error = None
+        # #79: on Windows a non-ASCII model path is given as a base name + working directory
+        cwd, model_arg, vad_arg = process_paths(self.opts['model_path'], self.opts['vad_model_path'])
+        if (cwd, model_arg, vad_arg) != (None, self.opts['model_path'], self.opts['vad_model_path']):
+            note = ('the model path has non-ASCII characters; whisper-server is given '
+                    f"{ntpath.basename(model_arg)} {'from its folder' if cwd else 'as a short path'} "
+                    '(file name only, #79)')
+            self._log(f'whisper.cpp: {note}')
+            if self._server_log is not None:
+                self._server_log.event(note)
         for _ in range(BIND_ATTEMPTS):
             self.port = free_port()
-            cmd = build_server_command(self.opts, self.port)
+            cmd = build_server_command(self.opts, self.port, (model_arg, vad_arg))
             mark = self.logs.mark()
             self.device_log = DeviceLog()
             t0 = time.monotonic()
@@ -685,7 +784,8 @@ class WhisperCppServer:
                     self._popen, cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
                     # no console window flashing up on Windows; 0 elsewhere
-                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+                    **({'cwd': cwd} if cwd else {}))
             except OSError as e:
                 raise WhisperCppError(f"cannot start whisper-server '{self.opts['server_path']}': {e}") from e
             # Windows: kill the server with the app even on a crash or a forced kill

@@ -189,6 +189,17 @@ ggml-vulkan 沒有 CPU fallback，device lost 會讓 whisper-server 整個結束
 - 系統匣選單「**開啟記錄資料夾**」開啟這個資料夾（不存在就先建立）。
 - 注意 `%APPDATA%\WhisperNib\whisperwriter.log`（app 的 stdout）照舊**含轉寫文字**；要請同事回傳的是 `logs` 資料夾。
 
+## 模型路徑含中文（Windows，#79）
+
+whisper.cpp 在 Windows 以 ANSI 字碼頁開啟 `-m`／`-vm` 的檔案，路徑含中文時會被轉壞，server 以 0xC0000409 結束。`whispercpp_backend.process_paths(model, vad)` 決定實際給 server 的參數：
+
+- 路徑全是 ASCII（或不是 Windows）：照舊，不改任何東西。
+- 否則：工作目錄設為模型所在資料夾，`-m` 只給檔名；VAD 在同一資料夾時同樣只給檔名。
+- 檔名本身不是 ASCII、或 VAD 在另一個非 ASCII 資料夾：改用 8.3 短路徑（`GetShortPathNameW`），且只在結果是純 ASCII 時採用（磁碟機停用 8.3 時 Windows 會原樣回傳長路徑）。
+- 仍沒有 ASCII 形式：`WhisperCppError`，訊息請使用者把檔案移到純 ASCII 路徑（有 zh-TW 翻譯，經系統匣通知顯示）。
+- 用到上述變通時，`whisper-server.log` 與 console 各記一行（只含檔名，不含路徑）。`whisper-server.exe` 本身在中文路徑可以正常啟動，所以不動它的呼叫方式。
+- 提示詞 token 數由 Python 直接讀模型檔計算，不經 whisper.cpp，不受影響。
+
 ## Phase 2 需要的東西（未做）
 
 - **Windows 的 whisper.cpp Vulkan 建置**：CI 用 Vulkan SDK（含 `glslc`、SPIRV-Headers）建 v1.9.6 的 `whisper-server.exe` 與 `ggml*.dll`，釘住 commit `96ec4d9`。要在 AMD 機器上實測 Vulkan 版本的準確度與速度（這裡沒有 AMD 卡）。
