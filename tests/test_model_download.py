@@ -135,8 +135,10 @@ class BeforeTheUpgrade(unittest.TestCase):
 
     def run_update(self, ctl):
         with mock.patch.object(update_ui, 'confirm_update', return_value=True), \
-                mock.patch('whisperwriter.updater.launch_helper', side_effect=lambda *a, **k: (
+                mock.patch('whisperwriter.updater.installer_present', return_value=True), \
+                mock.patch('whisperwriter.updater.launch_installer', side_effect=lambda *a, **k: (
                     self.order.append('helper') or SimpleNamespace(pid=1))), \
+                mock.patch('whisperwriter.app_paths.log_dir', return_value=ctl.updates_dir), \
                 contextlib.redirect_stdout(io.StringIO()):
             ctl.start_update()
             pump(lambda: self.quits or any('failed' in n or '失敗' in n for n in self.notes))

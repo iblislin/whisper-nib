@@ -682,8 +682,12 @@ untouched (it is cleared only by a result arriving, §17.5).
   inside): `upd, reason = updater.from_environment(channel=<updates.channel>)`; `update_reason =
   reason`; `update_controller = UpdateController(self.notify, self.exit_app, auto_check=<updates.
   auto_check is not False>, upd=upd, reason=reason, parent=self, before_install=
-  self.preserve_model)`. `auto_check` is true unless the setting is exactly `False` (`None` →
-  true). The channel is read once per run.
+  self.preserve_model, prepare_exit=self.prepare_update_exit, exit_now=updater.hard_exit,
+  installed=<updater.load_build_info(app_paths.bundle_dir()).get('version')>)`. `auto_check` is
+  true unless the setting is exactly `False` (`None` → true). The channel is read once per run.
+- `prepare_update_exit()` (#77): `cleanup()`, then `tray_icon.hide()` when there is a
+  `tray_icon` (missing → none). The update controller calls it right before it starts msiexec;
+  `updater.hard_exit` then ends the process without Qt teardown, so the icon is taken away here.
 - `preserve_model()`: `models.preserve_bundled_model(models.configured_model_path(<model_options
   section>), log=ConfigManager.console_print)`; exceptions (which stop an update) propagate. Runs
   on the download worker's thread.

@@ -8,7 +8,6 @@ Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tes
 No test leaves this machine: the HTTP tests talk to http.server instances on 127.0.0.1.
 The token in every test is SENTINEL, and the logging tests assert it never shows up.
 """
-import base64
 import contextlib
 import hashlib
 import http.server
@@ -891,56 +890,224 @@ class Availability(unittest.TestCase):
                          os.path.join(r'C:\Users\u\AppData\Local', 'WhisperNib', 'updates'))
 
 
-# --- the install helper ----------------------------------------------------------------------
+# --- installing: msiexec started by the app, which then ends (#77) ---------------------------
 
-class Helper(unittest.TestCase):
-    MSI = r"C:\Users\O'Brien Lin\AppData\Local\WhisperWriter\updates\WhisperWriter-zhTW-0.1.3-q8_0.msi"
-    EXE = r"C:\Users\O'Brien Lin\AppData\Local\Programs\WhisperWriter-zhTW\WhisperWriter.exe"
+MSI = r"C:\Users\O'Brien Lin\AppData\Local\WhisperWriter\updates\WhisperNib-0.2.2-app.msi"
+MSI_LOG = r"C:\Users\O'Brien Lin\AppData\Roaming\WhisperWriter\logs\msiexec-update.log"
 
-    def script(self):
-        return updater.helper_script(self.MSI, 4242, self.EXE, '0.1.3', log_path=r'C:\L\updater.log',
-                                     msi_log_path=r'C:\L\msiexec-update.log', result_path=r'C:\U\last-update.json')
 
-    def test_script(self):
-        s = self.script()
-        self.assertIn('Wait-Process -Id 4242 -Timeout 120', s)
-        # msiexec arguments: one string, paths in double quotes, per-user passive install
-        self.assertIn(r"""-ArgumentList '/i "C:\Users\O''Brien Lin\AppData\Local\WhisperWriter\updates\WhisperWriter-zhTW-0.1.3-q8_0.msi" /passive /norestart /l*v "C:\L\msiexec-update.log"'""", s)
-        self.assertIn('-FilePath msiexec.exe', s)
-        self.assertIn('-Wait -PassThru', s)
-        self.assertIn(r"Set-Content -LiteralPath 'C:\U\last-update.json'", s)
-        self.assertIn(r"Start-Process -FilePath 'C:\Users\O''Brien Lin\AppData\Local\Programs\WhisperWriter-zhTW\WhisperWriter.exe'", s)
-        # the relaunch is skipped when the app never exited
-        self.assertLess(s.index('if ($code -ne -1)'), s.index('Start-Process -FilePath \'C:'))
-        self.assertNotIn('/qn', s)
+def utf16_log(*lines):
+    """A verbose msiexec log as current Windows writes it: UTF-16LE with a BOM."""
+    return ('\r\n'.join(lines) + '\r\n').encode('utf-16')
 
-    def test_command_round_trips(self):
-        cmd = updater.helper_command(self.script())
-        self.assertEqual(cmd[:-1], ['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy',
-                                    'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand'])
-        self.assertEqual(base64.b64decode(cmd[-1]).decode('utf-16-le'), self.script())
 
-    def test_ps_quote(self):
-        self.assertEqual(updater.ps_quote("a'b"), "'a''b'")
+class Installer(unittest.TestCase):
+    def test_the_exact_msiexec_argv(self):
+        argv = updater.install_command(MSI, MSI_LOG, system_dir=r'C:\Windows\System32')
+        self.assertEqual(argv, [r'C:\Windows\System32\msiexec.exe', '/i', MSI, '/passive',
+                                '/norestart', '/l*v', MSI_LOG, 'WWRELAUNCH=1'])
+        self.assertEqual(updater.RELAUNCH_PROPERTY, 'WWRELAUNCH')
 
-    def test_launch_falls_back_without_breakaway(self):
+    def test_msiexec_comes_from_system32_never_from_path(self):
+        env = {'SystemRoot': r'D:\Win', 'PATH': r'C:\evil'}
+        self.assertEqual(updater.system32_dir(env, platform='linux'), r'D:\Win\System32')
+        self.assertEqual(updater.system32_dir({'WINDIR': 'E:\\W\\'}, platform='linux'), r'E:\W\System32')
+        self.assertEqual(updater.system32_dir({}, platform='linux'), r'C:\Windows\System32')
+        self.assertEqual(updater.install_command(MSI, MSI_LOG, system_dir='X:\\S\\')[0], r'X:\S\msiexec.exe')
+
+    def test_launch_is_detached_and_falls_back_without_breakaway(self):
         calls = []
 
         def popen(cmd, creationflags, **kw):
-            calls.append(creationflags)
+            calls.append((cmd, creationflags, kw))
             if creationflags & 0x01000000:
                 raise PermissionError('access denied')
-            return SimpleNamespace(pid=7, cmd=cmd)
+            return SimpleNamespace(pid=7)
 
         with tempfile.TemporaryDirectory() as tmp:
-            proc = updater.launch_helper(os.path.join(tmp, 'a.msi'), '0.1.3', pid=1, exe=self.EXE,
-                                         log_dir=tmp, popen=popen)
-        self.assertEqual(proc.pid, 7)
-        self.assertEqual(len(calls), 2)
-        self.assertFalse(calls[1] & 0x01000000)
-        script = base64.b64decode(proc.cmd[-1]).decode('utf-16-le')
-        self.assertIn('Wait-Process -Id 1 ', script)
-        self.assertNotIn(SENTINEL, script)
+            exe = os.path.join(tmp, 'msiexec.exe')
+            open(exe, 'wb').close()
+            argv = [exe, '/i', 'a.msi']
+            self.assertEqual(updater.launch_installer(argv, popen=popen).pid, 7)
+        self.assertEqual([c[0] for c in calls], [argv, argv])
+        self.assertFalse(calls[1][1] & 0x01000000)
+        self.assertNotIn('shell', calls[0][2])
+
+    def test_a_missing_msiexec_is_not_retried(self):
+        def popen(cmd, creationflags, **kw):
+            raise FileNotFoundError(cmd[0])
+        with self.assertRaises(FileNotFoundError):
+            updater.launch_installer(['/nonexistent/msiexec.exe'], popen=popen)
+
+    def test_pending_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = updater.write_pending(tmp, '0.2.2', '0.2.1', MSI, MSI_LOG, now=1000.0)
+            self.assertEqual(path, os.path.join(tmp, 'pending-update.json'))
+            with open(path, encoding='utf-8') as f:
+                self.assertEqual(json.load(f), {'version': '0.2.2', 'from_version': '0.2.1',
+                                                'msi': MSI, 'msi_log': MSI_LOG, 'started': 1000.0})
+            self.assertEqual(os.listdir(tmp), ['pending-update.json'], 'no temporary file left')
+            updater.drop_pending(tmp)
+            self.assertEqual(os.listdir(tmp), [])
+
+    def test_log_status(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = os.path.join(tmp, 'm.log')
+            with open(log, 'wb') as f:
+                f.write(utf16_log(
+                    'MSI (s) (10:20) [12:00:01:000]: Doing action: InstallValidate',
+                    'MSI (s) (10:20) [12:00:09:000]: Product: WhisperNib (app) -- Installation failed.',
+                    'MSI (s) (10:20) [12:00:09:000]: Windows Installer installed the product. Product '
+                    'Name: WhisperNib (app). Installation success or error status: 1603.',
+                    'MSI (c) (30:40) [12:00:09:100]: MainEngineThread is returning 1603'))
+            self.assertEqual(updater.msiexec_log_status(log), 1603)
+            with open(log, 'wb') as f:          # ANSI, an older Windows
+                f.write(b'... Installation success or error status: 0.\r\nMainEngineThread is returning 0\r\n')
+            self.assertEqual(updater.msiexec_log_status(log), 0)
+            with open(log, 'wb') as f:          # still running: no final status
+                f.write(utf16_log('MSI (s) (10:20) [12:00:01:000]: Doing action: InstallFiles'))
+            self.assertIsNone(updater.msiexec_log_status(log))
+        self.assertIsNone(updater.msiexec_log_status(os.path.join('/nonexistent', 'm.log')))
+        self.assertIsNone(updater.msiexec_log_status(None))
+        # the later of the two lines wins
+        self.assertEqual(updater.msiexec_log_status_text(
+            'MainEngineThread is returning 1602\nInstallation success or error status: 0.'), 0)
+
+    def test_outcome_decision_table(self):
+        pending = {'version': '0.2.2', 'from_version': '0.2.1', 'msi_log': 'L', 'started': 1000.0}
+        stale = 1000.0 + updater.PENDING_STALE_S + 1
+        cases = [
+            # installed now, log status, now -> outcome
+            ('0.2.2', None, 1001.0, {'version': '0.2.2', 'exit_code': 0}),     # relaunched, log not final
+            ('0.2.2', 1603, 1001.0, {'version': '0.2.2', 'exit_code': 0}),     # the version decides first
+            ('0.2.1', 1603, 1001.0, {'version': '0.2.2', 'exit_code': 1603}),
+            ('0.2.1', 1602, 1001.0, {'version': '0.2.2', 'exit_code': 1602}),
+            ('0.2.1', None, 1001.0, None),                                      # msiexec may still run
+            ('0.2.1', None, stale, {'version': '0.2.2', 'exit_code': '?'}),
+            (None, None, stale, {'version': '0.2.2', 'exit_code': '?'}),
+        ]
+        for installed, status, now, expected in cases:
+            with self.subTest(installed=installed, status=status, now=now):
+                self.assertEqual(updater.pending_outcome(pending, installed, now=now,
+                                                         log_status=lambda _p: status), expected)
+        ok, msg = updater.describe_result({'version': '0.2.2', 'exit_code': '?'})
+        self.assertFalse(ok)
+
+    def test_take_outcome_reads_both_kinds_in_both_folders(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            new, old = os.path.join(tmp, 'new'), os.path.join(tmp, 'old')
+            os.makedirs(new)
+            os.makedirs(old)
+            # an older program's helper result in the old folder, this program's pending in the new
+            with open(os.path.join(old, updater.RESULT_FILE), 'w', encoding='utf-8-sig') as f:
+                f.write('{"version": "0.2.1", "exit_code": 0}')
+            os.utime(os.path.join(old, updater.RESULT_FILE), (100, 100))
+            updater.write_pending(new, '0.2.2', '0.2.1', MSI, MSI_LOG)
+            os.utime(updater.pending_path(new), (200, 200))
+            self.assertEqual(updater.take_outcome([new, old], '0.2.2'), {'version': '0.2.2', 'exit_code': 0})
+            self.assertEqual(os.listdir(new) + os.listdir(old), [], 'both records removed')
+            self.assertIsNone(updater.take_outcome([new, old], '0.2.2'))
+            # an old-format file alone still reports (A12)
+            with open(os.path.join(old, updater.RESULT_FILE), 'w', encoding='utf-8') as f:
+                f.write('{"version": "0.2.1", "exit_code": 1603}')
+            self.assertEqual(updater.take_outcome([new, old], '0.2.0')['exit_code'], 1603)
+
+    def test_an_undecidable_pending_file_is_kept(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            updater.write_pending(tmp, '0.2.2', '0.2.1', MSI, os.path.join(tmp, 'none.log'))
+            self.assertIsNone(updater.take_outcome(tmp, '0.2.1'))
+            self.assertTrue(os.path.exists(updater.pending_path(tmp)))
+            with open(updater.pending_path(tmp), 'w') as f:
+                f.write('not json')
+            self.assertIsNone(updater.take_outcome(tmp, '0.2.1'))
+            self.assertFalse(os.path.exists(updater.pending_path(tmp)), 'a broken file is removed')
+
+
+class InstallAndExit(unittest.TestCase):
+    """The order of install_and_exit: record, release, start msiexec, end."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dest = os.path.join(self.tmp.name, 'updates')
+        self.logs = os.path.join(self.tmp.name, 'logs')
+        self.order = []
+        patch = mock.patch.object(updater, 'installer_present', return_value=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def popen(self, argv, creationflags, **kw):
+        self.order.append(('msiexec', argv, os.path.exists(updater.pending_path(self.dest))))
+        return SimpleNamespace(pid=99)
+
+    def run_it(self, **kw):
+        args = dict(log_dir=self.logs, prepare_exit=lambda: self.order.append('release'),
+                    popen=self.popen, exit_=lambda code: self.order.append(('exit', code)),
+                    log=lambda m: None)
+        args.update(kw)
+        return updater.install_and_exit(MSI, '0.2.2', '0.2.1', self.dest, **args)
+
+    def test_record_then_release_then_msiexec_then_exit(self):
+        self.run_it()
+        self.assertEqual(self.order[0], 'release')
+        step, argv, pending_was_there = self.order[1]
+        self.assertEqual(step, 'msiexec')
+        self.assertTrue(pending_was_there, 'pending-update.json is written BEFORE msiexec starts')
+        self.assertEqual(argv[1:], ['/i', MSI, '/passive', '/norestart', '/l*v',
+                                    os.path.join(self.logs, updater.MSIEXEC_LOG_FILE), 'WWRELAUNCH=1'])
+        self.assertEqual(self.order[2], ('exit', 0))
+        self.assertEqual(len(self.order), 3)
+
+    def test_missing_msiexec_releases_nothing(self):
+        with mock.patch.object(updater, 'installer_present', return_value=False):
+            with self.assertRaises(updater.UpdateError):
+                self.run_it()
+        self.assertEqual(self.order, [])
+        self.assertFalse(os.path.exists(updater.pending_path(self.dest)))
+
+    def test_a_failed_launch_drops_the_record_and_does_not_exit(self):
+        failed = []
+
+        def popen(argv, creationflags, **kw):
+            raise OSError('refused')
+        self.run_it(popen=popen, on_launch_failed=failed.append)
+        self.assertEqual(self.order, ['release'])
+        self.assertEqual(len(failed), 1)
+        self.assertFalse(os.path.exists(updater.pending_path(self.dest)))
+
+    def test_the_cli_verifies_then_installs(self):
+        msi = os.path.join(self.dest, 'WhisperNib-0.2.3-app.msi')
+        os.makedirs(self.dest)
+        with open(msi, 'wb') as f:
+            f.write(b'msi bytes')
+        sums = os.path.join(self.tmp.name, 'SHA256SUMS.txt')
+        report = os.path.join(self.tmp.name, 'r.json')
+        from whisperwriter import app_paths
+        with mock.patch.object(app_paths, 'log_dir', return_value=self.logs):
+            with open(sums, 'w') as f:
+                f.write(f'{"0" * 64}  WhisperNib-0.2.3-app.msi\n')
+            argv = [updater.CLI_INSTALL_FLAG, msi, '--sums', sums, '--version', '0.2.3', '--report', report]
+            self.assertEqual(updater.cli_install_main(argv, exit_=self.order.append, popen=self.popen), 2)
+            with open(report, encoding='utf-8') as f:
+                self.assertEqual(json.load(f)['result'], 'error')
+            self.assertEqual(self.order, [], 'a checksum mismatch starts nothing')
+            with open(sums, 'w') as f:
+                f.write(f'{hashlib.sha256(b"msi bytes").hexdigest()}  WhisperNib-0.2.3-app.msi\n')
+            updater.cli_install_main(argv, exit_=self.order.append, popen=self.popen)
+        with open(report, encoding='utf-8') as f:
+            rep = json.load(f)
+        self.assertEqual(rep['result'], 'starting msiexec')
+        self.assertIn('WWRELAUNCH=1', rep['argv'])
+        self.assertEqual([o[0] if isinstance(o, tuple) else o for o in self.order], ['msiexec', 0])
+        with open(updater.pending_path(self.dest), encoding='utf-8') as f:
+            self.assertEqual(json.load(f)['version'], '0.2.3')
+
+    def test_headless_flag_never_claims_the_lock(self):
+        from whisperwriter import single_instance
+        self.assertFalse(single_instance.guarded([updater.CLI_INSTALL_FLAG, MSI]))
+
+
+class Results(unittest.TestCase):
 
     def test_results(self):
         self.assertEqual(updater.describe_result({'exit_code': 0, 'version': '0.1.3'}), (True, '已更新到 0.1.3。'))
@@ -1382,23 +1549,74 @@ class Controller(unittest.TestCase):
         self.assertIn('更新失敗', self.notes[-1])
         self.assertEqual(self.quits, [])
 
-    def test_verified_download_launches_helper_then_quits(self):
+    def test_verified_download_starts_msiexec_then_quits(self):
         ctl = self.make()
+        order = []
+        ctl.prepare_exit = lambda: order.append('release')
         ctl.on_check_finished(self.update(), None, False)
-        with mock.patch('whisperwriter.updater.launch_helper', return_value=SimpleNamespace(pid=9)) as launch, \
+        from whisperwriter import app_paths
+        with mock.patch('whisperwriter.updater.installer_present', return_value=True), \
+                mock.patch('whisperwriter.updater.launch_installer',
+                           side_effect=lambda argv, popen=None: order.append(argv) or SimpleNamespace(pid=9)), \
+                mock.patch.object(app_paths, 'log_dir', return_value=self.tmp.name), \
                 contextlib.redirect_stdout(io.StringIO()):
             ctl.on_download_finished('/x/WhisperWriter-zhTW-0.1.3-q8_0.msi', None)
-        launch.assert_called_once_with('/x/WhisperWriter-zhTW-0.1.3-q8_0.msi', '0.1.3')
+        self.assertEqual(order[0], 'release')
+        self.assertEqual(order[1][1:3], ['/i', '/x/WhisperWriter-zhTW-0.1.3-q8_0.msi'])
+        self.assertEqual(order[1][-1], 'WWRELAUNCH=1')
         self.assertEqual(self.quits, [1])
+        with open(updater.pending_path(self.tmp.name), encoding='utf-8') as f:
+            pending = json.load(f)
+        self.assertEqual((pending['version'], pending['from_version']), ('0.1.3', '0.1.2'))
 
-    def test_helper_launch_failure_does_not_quit(self):
+    def test_the_tray_ends_through_exit_now_when_given(self):
         ctl = self.make()
+        ended = []
+        ctl.exit_now = ended.append
         ctl.on_check_finished(self.update(), None, False)
-        with mock.patch('whisperwriter.updater.launch_helper', side_effect=OSError('no powershell')), \
+        from whisperwriter import app_paths
+        with mock.patch('whisperwriter.updater.installer_present', return_value=True), \
+                mock.patch('whisperwriter.updater.launch_installer', return_value=SimpleNamespace(pid=9)), \
+                mock.patch.object(app_paths, 'log_dir', return_value=self.tmp.name), \
                 contextlib.redirect_stdout(io.StringIO()):
             ctl.on_download_finished('/x/a.msi', None)
+        self.assertEqual(ended, [0])
         self.assertEqual(self.quits, [])
+
+    def test_missing_msiexec_keeps_the_app(self):
+        ctl = self.make()
+        released = []
+        ctl.prepare_exit = lambda: released.append(1)
+        ctl.on_check_finished(self.update(), None, False)
+        from whisperwriter import app_paths
+        with mock.patch('whisperwriter.updater.installer_present', return_value=False), \
+                mock.patch.object(app_paths, 'log_dir', return_value=self.tmp.name), \
+                contextlib.redirect_stdout(io.StringIO()):
+            ctl.on_download_finished('/x/a.msi', None)
+        self.assertEqual((self.quits, released), ([], []))
         self.assertIn('無法啟動安裝程式', self.notes[-1])
+
+    def test_a_failed_launch_after_the_release_says_why_and_quits(self):
+        ctl = self.make()
+        ctl.on_check_finished(self.update(), None, False)
+        from whisperwriter import app_paths
+        with mock.patch('whisperwriter.updater.installer_present', return_value=True), \
+                mock.patch('whisperwriter.updater.launch_installer', side_effect=OSError('refused')), \
+                mock.patch.object(app_paths, 'log_dir', return_value=self.tmp.name), \
+                contextlib.redirect_stdout(io.StringIO()):
+            ctl.on_download_finished('/x/a.msi', None)
+        self.assertIn('無法啟動安裝程式', self.notes[-1])
+        self.assertEqual(self.quits, [1])
+        self.assertFalse(os.path.exists(updater.pending_path(self.tmp.name)))
+
+    def test_previous_pending_update_reported_from_the_installed_version(self):
+        ctl = self.make()
+        ctl.updater.installed = '0.1.3'      # the relaunched program is the new version
+        updater.write_pending(self.tmp.name, '0.1.3', '0.1.2', '/x/a.msi', '/nonexistent.log')
+        with contextlib.redirect_stdout(io.StringIO()):
+            ctl.report_last_result()
+        self.assertEqual(self.notes, ['已更新到 0.1.3。'])
+        self.assertEqual(os.listdir(self.tmp.name), [])
 
     def test_previous_result_reported_and_msi_removed(self):
         ctl = self.make()

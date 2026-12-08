@@ -438,6 +438,39 @@ jobs:
           # the model of a full install is a permanent component: uninstalling leaves it (README)
           python packaging/windows/ci.py uninstall-test --msi $msi --keeps-model $variant --log logs/uninstall.log
 
+      # #77, the in-app update end to end without the network, on every run (tag and manual):
+      # this build's app-only MSI, then the installed program's own install step
+      # (--update-from-file, the code the tray runs) on a NEWER app-only MSI of the same build
+      # (only build-info.json differs; version = patch + 1). ci.py update-test asserts the app
+      # ended before msiexec's InstallValidate, no file in use, status 0, the MSI started the
+      # program again, the outcome was reported, and no PowerShell (Security event 4688). It
+      # leaves nothing installed, like the Uninstall step before it.
+      - name: Build a newer app-only MSI for the update test
+        id: next
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $next = python packaging/windows/ci.py next-version --version $env:VERSION
+          python packaging/windows/ci.py restage-version --stage build/stage-app --version $next --out build/stage-next
+          New-Item -ItemType Directory -Force build/update-test | Out-Null
+          $msi = "build/update-test/WhisperNib-$next-app.msi"
+          $icon = (Resolve-Path assets/ww-logo.ico).Path
+          $shim = (Resolve-Path build/shim/WhisperWriter.exe).Path
+          $app = (Resolve-Path build/stage-next).Path
+          wix build packaging/windows/WhisperWriter.wxs -arch x64 -d Version=$next -d Variant=app `
+            -d "IconPath=$icon" -d "ShimPath=$shim" -bindpath "App=$app" -intermediatefolder build/wixobj-next -o $msi
+          Remove-Item -Recurse -Force build/stage-next, build/wixobj-next
+          "version=$next" >> $env:GITHUB_OUTPUT
+          "msi=$msi" >> $env:GITHUB_OUTPUT
+
+      - name: In-app update from a local MSI (msiexec, relaunch, outcome, no PowerShell)
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          NEXT_VERSION: ${{ steps.next.outputs.version }}
+          NEXT_MSI: ${{ steps.next.outputs.msi }}
+        run: python packaging/windows/ci.py update-test --old-msi out/WhisperNib-$env:VERSION-app.msi --new-msi $env:NEXT_MSI --new-version $env:NEXT_VERSION --log-dir logs
+
       # #42, what only Windows Installer can show: a machine with the win-v0.2.0 full MSI (its
       # model in the models folder under the OLD name, a permanent component) takes this build's
       # app-only MSI (the in-app update) and then its full MSI (a manual install): no installer

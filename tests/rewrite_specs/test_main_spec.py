@@ -1757,10 +1757,29 @@ class UpdaterSpec(Base):
                 mock.patch.object(update_ui, 'UpdateController') as cls:
             host.setup_updater()
         env.assert_called_once_with(channel='beta')
+        # #77: the update releases everything (prepare_update_exit) and ends with hard_exit
         cls.assert_called_once_with(host.notify, host.exit_app, auto_check=True, upd='UPD',
-                                    reason='why', parent=host, before_install=host.preserve_model)
+                                    reason='why', parent=host, before_install=host.preserve_model,
+                                    prepare_exit=host.prepare_update_exit,
+                                    exit_now=updater.hard_exit,
+                                    installed=updater.load_build_info(main.app_paths.bundle_dir()).get('version'))
         self.assertIs(host.update_controller, cls.return_value)
         self.assertEqual(host.update_reason, 'why')
+
+    def test_prepare_update_exit_cleans_up_then_hides_the_tray_icon(self):
+        host = self.host()
+        order = []
+        host.cleanup = lambda: order.append('cleanup')
+        host.tray_icon = mock.Mock()
+        host.tray_icon.hide.side_effect = lambda: order.append('hide')
+        host.prepare_update_exit()
+        self.assertEqual(order, ['cleanup', 'hide'])
+        bare = self.host()
+        bare.cleanup = lambda: order.append('cleanup')
+        if hasattr(bare, 'tray_icon'):
+            del bare.tray_icon
+        bare.prepare_update_exit()           # no tray icon: nothing to hide
+        self.assertEqual(order[-1], 'cleanup')
 
     def test_auto_check_is_on_unless_explicitly_false(self):
         from whisperwriter import update_ui
