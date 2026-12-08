@@ -433,6 +433,17 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
+    <name>config:misc.status_opacity</name>
+    <message>
+        <source>Opacity</source>
+        <translation>不透明度</translation>
+    </message>
+    <message>
+        <source>How opaque the status window is, as the background of its label. The text, the icon and the waveform always stay fully opaque. At 100% the desktop does not show through at all.</source>
+        <translation>狀態視窗標籤的背景有多不透明。文字、圖示和波形一律維持完全不透明。設為 100% 時，完全看不到標籤後面的桌面。</translation>
+    </message>
+</context>
+<context>
     <name>config:misc.status_position</name>
     <message>
         <source>Top</source>
@@ -2055,6 +2066,17 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Play the sound once</source>
         <translation>播放一次這個聲音</translation>
+    </message>
+</context>
+<context>
+    <name>setting_actions:preview_status_opacity</name>
+    <message>
+        <source>Preview</source>
+        <translation>預覽</translation>
+    </message>
+    <message>
+        <source>Show the status window for 3 seconds with the selected opacity</source>
+        <translation>用目前選的不透明度顯示狀態視窗 3 秒</translation>
     </message>
 </context>
 <context>

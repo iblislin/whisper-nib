@@ -39,7 +39,7 @@ from whisperwriter import icons  # noqa: E402
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
 from whisperwriter.semantic_qt import (  # noqa: E402
     AttachedSegment, ButtonGroup, Buttons, ChoiceModal, DecimalInput, DividingHeader, Dropdown,
-    Field, FieldRow, FocusFade, LabeledInput, Message, Modal, NumberInput, TextArea, Toggle, VerticalTabs,
+    Field, FieldRow, FocusFade, LabeledInput, LabeledSlider, Message, Modal, NumberInput, TextArea, Toggle, VerticalTabs,
     number_with_unit,
 )
 from whisperwriter.semantic_qt.form import qcolor  # noqa: E402
@@ -122,7 +122,7 @@ READ_ONLY_TIP = QT_TRANSLATE_NOOP(
 ENTER_OWNERS = (QLineEdit, QAbstractSpinBox, QTextEdit, QPlainTextEdit, QAbstractItemView,
                 QComboBox, QPushButton)
 
-NO_BUTTON_GROUP_KINDS = ('toggle', 'button_group')   # they keep their natural width
+NO_BUTTON_GROUP_KINDS = ('toggle', 'button_group', 'slider')   # they keep their natural width
 
 
 # -- pure helpers --------------------------------------------------------------------------------
@@ -143,6 +143,8 @@ def widget_kind(meta, offered=None, fits_one_row=None):
         return 'hotkey_list' if meta['list'] == 'hotkeys' else 'list'
     if kind == 'bool':
         return 'toggle'
+    if kind == 'int' and meta.get('slider'):
+        return 'slider'        # #10: a percentage judged by eye between hard bounds
     if kind == 'int':
         return 'number'
     if kind == 'float':
@@ -598,6 +600,9 @@ class Setting:
             unit = (meta.get('suffix') or '').strip()
             widget = number_with_unit(*args, unit) if unit else NumberInput(*args)
             return widget
+        if kind == 'slider':
+            return LabeledSlider(meta.get('min', 0), meta.get('max', 100), meta.get('step', 1),
+                                 stored, (meta.get('suffix') or '').strip())
         if kind == 'decimal':
             args = (meta.get('min', 0.0), meta.get('max', 1.0), meta.get('step', 0.1),
                     meta.get('decimals', 2), stored)
@@ -680,7 +685,7 @@ class Setting:
             if self.unlimited_toggle is not None:
                 signals.append(self.unlimited_toggle.toggled)
             return signals
-        if kind == 'button_group':
+        if kind in ('button_group', 'slider'):
             return [widget.valueChanged]
         if kind == 'dropdown':
             return [widget.currentIndexChanged]
@@ -705,7 +710,7 @@ class Setting:
             if self.is_unlimited:
                 return str(self.unlimited)
             return self.spin.lineEdit().text()
-        if kind in ('button_group', 'dropdown', 'editable_dropdown', 'sound_device'):
+        if kind in ('button_group', 'dropdown', 'editable_dropdown', 'sound_device', 'slider'):
             return widget.value()
         if kind == 'textarea':
             return widget.toPlainText()
@@ -736,6 +741,8 @@ class Setting:
             return self.unlimited if self.is_unlimited else int(self.spin.value())
         if kind == 'decimal':
             return float(self.spin.value())
+        if kind == 'slider':
+            return int(self.widget.value())
         if kind in ('button_group', 'dropdown', 'sound_device'):
             return self.widget.value()
         self.flush()
@@ -758,6 +765,8 @@ class Setting:
             self.spin.setValue(int(value) if value else 0)
         elif kind == 'decimal':
             self.spin.setValue(float(value) if value else 0.0)
+        elif kind == 'slider':
+            widget.setValue(int(value) if value else widget.minimum())
         elif kind == 'button_group':
             widget.set_value(on_off(value, widget.options()))
         elif kind in ('dropdown', 'editable_dropdown'):

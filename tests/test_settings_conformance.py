@@ -37,8 +37,8 @@ from whisperwriter import config_models  # noqa: E402
 from whisperwriter import i18n  # noqa: E402
 from i18n_support import back_to_source, use_language  # noqa: E402
 from whisperwriter.semantic_qt import (  # noqa: E402
-    ButtonGroup, ChipEditor, DecimalInput, Dropdown, LabeledInput, ListEditor, NumberInput,
-    PathField, TextArea, Toggle,
+    ButtonGroup, ChipEditor, DecimalInput, Dropdown, LabeledInput, LabeledSlider, ListEditor,
+    NumberInput, PathField, TextArea, Toggle,
 )
 from test_settings_widgets import patched_config  # noqa: E402
 from whisperwriter.ui import settings_widgets  # noqa: E402
@@ -148,6 +148,8 @@ class WidgetKindRules(unittest.TestCase):
             # 0.2.1 #59: a bool that switches a mode is two attached buttons
             return (ButtonGroup,) if meta.get('mode_switch') else (Toggle,)
         unit = (meta.get('suffix') or '').strip()
+        if kind == 'int' and meta.get('slider'):
+            return (LabeledSlider,)       # #10: a percentage judged by eye between hard bounds
         if kind == 'int':
             return (LabeledInput,) if unit else (NumberInput,)
         if kind == 'float':

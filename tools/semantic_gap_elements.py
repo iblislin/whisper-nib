@@ -244,6 +244,12 @@ ELEMENTS = [
                   'background, and there is no thumb)',
             fixed='disabled: painted at 0.5 opacity (slider.css `.ui.disabled.slider`)',
             was={'states': {'disabled': N}}),
+    element('Slider (with value read-out)', ['semantic_qt.LabeledSlider', 'semantic_qt.Slider'],
+            'modules/slider: ui slider', STYLED, None, S(Y, NA, Y, Y, NA), 'painted',
+            notes='semantic_qt/slider.py (#10): the thumb lights (#F2F2F2, 0.3 s `ease`) under the '
+                  'pointer and while the slider has focus; disabled paints the whole slider at 0.5 '
+                  'opacity as one group (slider.css `.ui.disabled.slider`); no harness verifies '
+                  'this variation'),
     element('Status dot', ['StatusDot'], 'elements/label: ui empty circular green label', STYLED,
             None, S(), 'painted'),
     element('Recording badge', ['RecIndicator'], 'elements/label: ui red label with an icon',

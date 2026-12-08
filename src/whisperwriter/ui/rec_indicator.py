@@ -63,7 +63,7 @@ from whisperwriter.semantic_qt.tokens import DURATION_FAST_MS, EASE_IN_OUT, px
 from whisperwriter.semantic_qt.waveform import LevelEnvelope, paint_peak_bars
 from whisperwriter.ui import status_phrases
 from whisperwriter.ui.theme import (
-    ABSOLUTE_RADIUS_PX, BADGE_BACKGROUND_OPACITY, BADGE_MARGIN_EM, BASE_FONT_PT,
+    ABSOLUTE_RADIUS_PX, BADGE_BACKGROUND_OPACITY_DEFAULT_PCT, BADGE_MARGIN_EM, BASE_FONT_PT,
     BUTTON_TEXT_INVERTED, ENGRAVE_INK, LABEL_BACKGROUND, LABEL_ICON_GAP_EM, LABEL_PADDING_EM,
     LABEL_TEXT, PULSE_MIN_OPACITY, PULSE_MS, RED, REC_WAVE_BAR_EM, REC_WAVE_GAP_EM,
     REC_WAVE_INSET_EM, SEMANTIC_REM_PX,
@@ -74,9 +74,10 @@ from whisperwriter.ui.theme import (
 # LABEL_PADDING_EM and LABEL_ICON_GAP_EM label.css' padding and icon margin, in em of the
 # label's own font; ABSOLUTE_RADIUS_PX @absoluteBorderRadius at the 14 px rem, scaled with the
 # BASE font (not the badge's doubled one; user, 2026-12-05); BADGE_MARGIN_EM the gap below the
-# screen's top edge. WhisperWriter's own values: BADGE_BACKGROUND_OPACITY (the label fill is
-# drawn at .8 so the desktop shows faintly through; text and icons stay opaque, so this is NOT
-# window opacity; user, 2026-12-06) and PULSE_MS / PULSE_MIN_OPACITY (Recording's white Phosphor
+# screen's top edge. WhisperWriter's own values: the label fill's opacity, the setting
+# `misc.status_opacity` (default BADGE_BACKGROUND_OPACITY_DEFAULT_PCT = 80 %, so the desktop shows
+# faintly through; text, icons and waveform stay opaque, so this is NOT window opacity; user,
+# 2026-12-06, made a setting 2026-12-09, #10) and PULSE_MS / PULSE_MIN_OPACITY (Recording's white Phosphor
 # `record` fades to .35 and back every 1.6 s: it says "live" without pulling the eye from the
 # text being dictated; Fomantic has no label pulse).
 WHITE = BUTTON_TEXT_INVERTED    # label.css: a coloured label's text is #FFFFFF
@@ -232,13 +233,16 @@ def x11_compositor_running():
 
 class RecIndicator(QWidget):
     def __init__(self, platform_name=None, compositor_probe=x11_compositor_running,
-                 position_source=None, playful_source=None, phrase_chooser=None):
+                 position_source=None, playful_source=None, phrase_chooser=None,
+                 opacity_source=None):
         """platform_name: Qt's platform plugin (default: the running one); compositor_probe:
         asked once, only on xcb (tests pass fakes for both); position_source: a callable
         returning the wanted POSITIONS value (default: the `misc.status_position` setting);
         playful_source: a callable returning whether Transcribing shows a playful phrase
         (default: the `misc.playful_status_text` setting); phrase_chooser: picks one item of a
-        list (default: random.choice; tests pass a deterministic one)."""
+        list (default: random.choice; tests pass a deterministic one); opacity_source: a callable
+        returning the label background's opacity in percent (default: the `misc.status_opacity`
+        setting; the settings window's preview passes the slider's value)."""
         super().__init__(None)
         platform_name = platform_name or QGuiApplication.platformName()
         self.masked = needs_mask(platform_name, compositor_probe() if platform_name == 'xcb' else True)
@@ -282,6 +286,7 @@ class RecIndicator(QWidget):
         self._screen = None                          # the QScreen chosen when the label appeared (#72)
         self._position_source = position_source or self._configured_position
         self._playful_source = playful_source or self._configured_playful
+        self._opacity_source = opacity_source or self._configured_opacity
         self._phrase_chooser = phrase_chooser
         self._phrase = None                          # the playful phrase of the current Transcribing
         self._last_phrase = None                     # the one before it: never picked twice in a row
@@ -505,7 +510,7 @@ class RecIndicator(QWidget):
         painter.setPen(Qt.NoPen)
         fill = self.background_color()
         if not self.masked:    # without a compositor an alpha fill would just darken to black
-            fill.setAlphaF(fill.alphaF() * BADGE_BACKGROUND_OPACITY)   # the fill only, not the text
+            fill.setAlphaF(fill.alphaF() * self.background_opacity())   # the fill only, not the text
         painter.setBrush(fill)
         painter.drawRoundedRect(QRectF(self.rect()), radius, radius)
         pad_v, pad_h = (round(e * em) for e in LABEL_PADDING_EM)
@@ -601,6 +606,23 @@ class RecIndicator(QWidget):
             return ConfigManager.get_config_value('misc', 'status_position')
         except RuntimeError:        # no configuration loaded (a bare widget in a test)
             return DEFAULT_POSITION
+
+    def background_opacity(self):
+        """How opaque the label's fill is, 0.01 to 1.0: the opacity source in percent, read at
+        every paint so a changed setting applies to the label already on screen (#10). A value
+        that is not a number in 1..100 falls back to the default, never to invisible."""
+        value = self._opacity_source()
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 1 <= value <= 100:
+            value = BADGE_BACKGROUND_OPACITY_DEFAULT_PCT
+        return value / 100
+
+    @staticmethod
+    def _configured_opacity():
+        from whisperwriter.utils import ConfigManager     # not at import time: the model layer is heavy
+        try:
+            return ConfigManager.get_config_value('misc', 'status_opacity')
+        except RuntimeError:        # no configuration loaded (a bare widget in a test): the default
+            return BADGE_BACKGROUND_OPACITY_DEFAULT_PCT
 
     @staticmethod
     def _configured_playful():
