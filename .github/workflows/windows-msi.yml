@@ -224,9 +224,9 @@ jobs:
           } finally {
             if (Test-Path $secretDir) { Remove-Item -Recurse -Force $secretDir }
           }
-          Get-ChildItem build/dist/WhisperWriter | Select-Object Name, Length
-          Get-ChildItem build/dist/WhisperWriter/_internal -Filter 'build-info.json' | Select-Object Name, Length
-          Get-ChildItem build/dist/WhisperWriter/_internal -Filter 'update-token' | Select-Object Name, Length
+          Get-ChildItem build/dist/WhisperNib | Select-Object Name, Length
+          Get-ChildItem build/dist/WhisperNib/_internal -Filter 'build-info.json' | Select-Object Name, Length
+          Get-ChildItem build/dist/WhisperNib/_internal -Filter 'update-token' | Select-Object Name, Length
 
       # The models release and its file names come from src/whisperwriter/models.py, the constant the app
       # shares (rc.5 item 22); nothing here spells them out.
@@ -244,7 +244,7 @@ jobs:
 
       # ---- q8_0: stage, smoke, MSI, install --------------------------------------------------
       - name: Stage q8_0
-        run: python packaging/windows/ci.py stage --app build/dist/WhisperWriter --whispercpp wcpp-out --models models --variant q8_0 --out build/stage --notices build/cfg/THIRD_PARTY_NOTICES.txt
+        run: python packaging/windows/ci.py stage --app build/dist/WhisperNib --whispercpp wcpp-out --models models --variant q8_0 --out build/stage --notices build/cfg/THIRD_PARTY_NOTICES.txt
 
       - name: Smoke - bundled whisper-server on the CPU
         run: |
@@ -256,7 +256,7 @@ jobs:
         env:
           VERSION: ${{ steps.v.outputs.version }}
           TOKEN_STATE: ${{ steps.v.outputs.update_token }}
-        run: python packaging/windows/ci.py smoke-selftest --exe build/stage/WhisperWriter.exe --wav wcpp-out/samples/jfk.wav --report logs/selftest-stage.json --load-only --variant q8_0 --version $env:VERSION --update-token $env:TOKEN_STATE --model-source bundled
+        run: python packaging/windows/ci.py smoke-selftest --exe build/stage/WhisperNib.exe --wav wcpp-out/samples/jfk.wav --report logs/selftest-stage.json --load-only --variant q8_0 --version $env:VERSION --update-token $env:TOKEN_STATE --model-source bundled
 
       # With the token: the frozen app lists the real releases and names the one it would
       # offer (or "up to date"); nothing is downloaded. Without it: proves the updater is
@@ -266,10 +266,10 @@ jobs:
         env:
           TOKEN_STATE: ${{ steps.v.outputs.update_token }}
           WW_UPDATE_TOKEN: ${{ secrets.WW_UPDATE_TOKEN }}
-        run: python packaging/windows/ci.py update-check --exe build/stage/WhisperWriter.exe --report logs/update-check.json --expect-token $env:TOKEN_STATE
+        run: python packaging/windows/ci.py update-check --exe build/stage/WhisperNib.exe --report logs/update-check.json --expect-token $env:TOKEN_STATE
 
       - name: Smoke - killing the app kills whisper-server
-        run: python packaging/windows/ci.py smoke-kill --load-only --exe build/stage/WhisperWriter.exe --wav wcpp-out/samples/jfk.wav --report logs/selftest-kill.json
+        run: python packaging/windows/ci.py smoke-kill --load-only --exe build/stage/WhisperNib.exe --wav wcpp-out/samples/jfk.wav --report logs/selftest-kill.json
 
       - name: Software Vulkan runtime (lavapipe)
         if: steps.v.outputs.swrast == 'true'
@@ -305,26 +305,41 @@ jobs:
           $tools >> $env:GITHUB_PATH
           & (Join-Path $tools 'wix.exe') --version
 
+      # #44 Q3: the rename shim every MSI installs at the old program path when it upgrades an
+      # older install (packaging/windows/shim/LegacyPathShim.cs). Compiled with the .NET
+      # Framework's own csc.exe, which every Windows image carries: no SDK, no NuGet, C# 5.
+      - name: Build the rename shim
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          if (-not (Test-Path $csc)) { throw "no .NET Framework compiler at $csc" }
+          New-Item -ItemType Directory -Force build/shim | Out-Null
+          # Backslashes: the .NET Framework csc reads a forward-slashed source path as options and
+          # keeps only the file name (CS1504 on the first CI run).
+          & $csc /nologo /target:winexe /optimize+ /win32icon:assets\ww-logo.ico /out:build\shim\WhisperWriter.exe packaging\windows\shim\LegacyPathShim.cs
+          python packaging/windows/ci.py check-shim build/shim/WhisperWriter.exe --icon assets/ww-logo.ico
+
       - name: Build the q8_0 MSI
         env:
           VERSION: ${{ steps.v.outputs.version }}
           MSI_VERSION: ${{ steps.v.outputs.msi_version }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $msi = "out/WhisperWriter-zhTW-$env:VERSION-q8_0.msi"
+          $msi = "out/WhisperNib-$env:VERSION-q8_0.msi"
           $icon = (Resolve-Path assets/ww-logo.ico).Path
+          $shim = (Resolve-Path build/shim/WhisperWriter.exe).Path
           $app = (Resolve-Path build/stage).Path
           # the model is installed into the user's models folder under its catalogue name, as a
           # permanent component (rc.6 item 1); src/whisperwriter/models.py names the file
           $modelFile = python packaging/windows/ci.py model-file --variant q8_0
           wix build packaging/windows/WhisperWriter.wxs -arch x64 -d Version=$env:MSI_VERSION -d Variant=q8_0 `
-            -d "ModelFile=$modelFile" -d "IconPath=$icon" -bindpath "App=$app" -intermediatefolder build/wixobj-q8_0 -o $msi
+            -d "ModelFile=$modelFile" -d "IconPath=$icon" -d "ShimPath=$shim" -bindpath "App=$app" -intermediatefolder build/wixobj-q8_0 -o $msi
           python packaging/windows/ci.py check-size $msi
 
       - name: Install the q8_0 MSI and run it
         env:
           VERSION: ${{ steps.v.outputs.version }}
-        run: python packaging/windows/ci.py install-test --msi out/WhisperWriter-zhTW-$env:VERSION-q8_0.msi --variant q8_0 --log logs/install-q8_0.log --wav wcpp-out/samples/jfk.wav --report logs/selftest-installed-q8_0.json --fresh
+        run: python packaging/windows/ci.py install-test --msi out/WhisperNib-$env:VERSION-q8_0.msi --variant q8_0 --log logs/install-q8_0.log --wav wcpp-out/samples/jfk.wav --report logs/selftest-installed-q8_0.json --fresh
 
       # ---- app-only: stage, MSI, install over the full one, no-model selftest -----------------
       # The package without the ggml model (the silero VAD stays). Installing it over the full
@@ -336,7 +351,7 @@ jobs:
       # transcribe; then the full MSI goes back over the app-only one, the other direction of
       # the upgrade.
       - name: Stage the app-only package
-        run: python packaging/windows/ci.py stage --app build/dist/WhisperWriter --whispercpp wcpp-out --models models --variant app --out build/stage-app --notices build/cfg/THIRD_PARTY_NOTICES.txt
+        run: python packaging/windows/ci.py stage --app build/dist/WhisperNib --whispercpp wcpp-out --models models --variant app --out build/stage-app --notices build/cfg/THIRD_PARTY_NOTICES.txt
 
       - name: Build the app-only MSI
         env:
@@ -344,11 +359,12 @@ jobs:
           MSI_VERSION: ${{ steps.v.outputs.msi_version }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $msi = "out/WhisperWriter-zhTW-$env:VERSION-app.msi"
+          $msi = "out/WhisperNib-$env:VERSION-app.msi"
           $icon = (Resolve-Path assets/ww-logo.ico).Path
+          $shim = (Resolve-Path build/shim/WhisperWriter.exe).Path
           $app = (Resolve-Path build/stage-app).Path
           wix build packaging/windows/WhisperWriter.wxs -arch x64 -d Version=$env:MSI_VERSION -d Variant=app `
-            -d "IconPath=$icon" -bindpath "App=$app" -intermediatefolder build/wixobj-app -o $msi
+            -d "IconPath=$icon" -d "ShimPath=$shim" -bindpath "App=$app" -intermediatefolder build/wixobj-app -o $msi
           python packaging/windows/ci.py check-size $msi
 
       # rc.6 item 1: the full MSI's model is a permanent component of the models folder, so this
@@ -356,7 +372,7 @@ jobs:
       - name: Install the app-only MSI over the full one (must replace it, keeps the model in the models folder)
         env:
           VERSION: ${{ steps.v.outputs.version }}
-        run: python packaging/windows/ci.py install-test --msi out/WhisperWriter-zhTW-$env:VERSION-app.msi --variant app --keeps-model q8_0 --load-only --log logs/install-app.log --wav wcpp-out/samples/jfk.wav --report logs/selftest-installed-app.json
+        run: python packaging/windows/ci.py install-test --msi out/WhisperNib-$env:VERSION-app.msi --variant app --keeps-model q8_0 --load-only --log logs/install-app.log --wav wcpp-out/samples/jfk.wav --report logs/selftest-installed-app.json
 
       # The no-model case and the "model in the models folder" case run with a models folder of
       # their own (a throwaway LOCALAPPDATA), so the permanent model is never deleted or hidden.
@@ -372,7 +388,7 @@ jobs:
       - name: Install the full MSI over the app-only one (must replace it)
         env:
           VERSION: ${{ steps.v.outputs.version }}
-        run: python packaging/windows/ci.py install-test --msi out/WhisperWriter-zhTW-$env:VERSION-q8_0.msi --variant q8_0 --log logs/install-q8_0-again.log
+        run: python packaging/windows/ci.py install-test --msi out/WhisperNib-$env:VERSION-q8_0.msi --variant q8_0 --log logs/install-q8_0-again.log
 
       # ---- f16 (versions below 0.2.1 only) -----------------------------------------------------
       # A full MSI like q8_0, carrying the f16 model, so an f16 install on an rc.4-or-earlier
@@ -391,14 +407,15 @@ jobs:
           MSI_VERSION: ${{ steps.v.outputs.msi_version }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          python packaging/windows/ci.py stage --app build/dist/WhisperWriter --whispercpp wcpp-out --models models --variant f16 --out build/stage-f16 --notices build/cfg/THIRD_PARTY_NOTICES.txt
+          python packaging/windows/ci.py stage --app build/dist/WhisperNib --whispercpp wcpp-out --models models --variant f16 --out build/stage-f16 --notices build/cfg/THIRD_PARTY_NOTICES.txt
           Remove-Item "models/$(python packaging/windows/ci.py model-file --variant f16)"
           $msi = "out/WhisperWriter-zhTW-$env:VERSION-f16.msi"
           $icon = (Resolve-Path assets/ww-logo.ico).Path
+          $shim = (Resolve-Path build/shim/WhisperWriter.exe).Path
           $app = (Resolve-Path build/stage-f16).Path
           $modelFile = python packaging/windows/ci.py model-file --variant f16
           wix build packaging/windows/WhisperWriter.wxs -arch x64 -d Version=$env:MSI_VERSION -d Variant=f16 `
-            -d "ModelFile=$modelFile" -d "IconPath=$icon" -bindpath "App=$app" -intermediatefolder build/wixobj-f16 -o $msi
+            -d "ModelFile=$modelFile" -d "IconPath=$icon" -d "ShimPath=$shim" -bindpath "App=$app" -intermediatefolder build/wixobj-f16 -o $msi
           python packaging/windows/ci.py check-size $msi
           Remove-Item -Recurse -Force build/stage-f16, build/wixobj-f16
 
@@ -416,22 +433,26 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           # the f16 install is the one on the machine when it was built, else the full q8_0 one
           $variant = if ($env:F16 -eq 'true') { 'f16' } else { 'q8_0' }
+          # the f16 MSI keeps the old asset name (#44: only rc.4-and-earlier updaters want it)
+          $msi = if ($env:F16 -eq 'true') { "out/WhisperWriter-zhTW-$env:VERSION-f16.msi" } else { "out/WhisperNib-$env:VERSION-q8_0.msi" }
           # the model of a full install is a permanent component: uninstalling leaves it (README)
-          python packaging/windows/ci.py uninstall-test --msi out/WhisperWriter-zhTW-$env:VERSION-$variant.msi --keeps-model $variant --log logs/uninstall.log
+          python packaging/windows/ci.py uninstall-test --msi $msi --keeps-model $variant --log logs/uninstall.log
 
       # #42, what only Windows Installer can show: a machine with the win-v0.2.0 full MSI (its
       # model in the models folder under the OLD name, a permanent component) takes this build's
       # app-only MSI (the in-app update) and then its full MSI (a manual install): no installer
       # error, the old-name file is kept and used, and the new full MSI adds the new name beside
-      # it. Versions from 0.2.1 only (the f16 rule's other side): an older version is a
-      # downgrade that MajorUpgrade refuses. A test build (workflow_dispatch) runs it when given
-      # such a version, e.g. 0.2.1-rc.1.
-      - name: Upgrade from the win-v0.2.0 full MSI (legacy model name)
+      # it. #44 (the rename): WhisperNib.exe at the new path, the shim alone at the old path and
+      # starting the new exe, shortcuts, the old data folders kept, the GPU preference carried
+      # over, the full MSI's model in the old models folder. Versions from 0.2.1 only (the f16
+      # rule's other side): an older version is a downgrade that MajorUpgrade refuses. A test
+      # build (workflow_dispatch) runs it when given such a version, e.g. 0.2.2-rc.1.
+      - name: Upgrade from the win-v0.2.0 full MSI (legacy model name, rename shim)
         if: steps.f16.outputs.build == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.v.outputs.version }}
-        run: python packaging/windows/ci.py legacy-upgrade-test --load-only --app-msi out/WhisperWriter-zhTW-$env:VERSION-app.msi --full-msi out/WhisperWriter-zhTW-$env:VERSION-q8_0.msi --wav wcpp-out/samples/jfk.wav
+        run: python packaging/windows/ci.py legacy-upgrade-test --load-only --app-msi out/WhisperNib-$env:VERSION-app.msi --full-msi out/WhisperNib-$env:VERSION-q8_0.msi --wav wcpp-out/samples/jfk.wav
 
       # One publishing step, after every test: the release, every MSI (app-only, full q8_0 and,
       # below 0.2.1, full f16), the source zip, then SHA256SUMS.txt over ALL of them LAST (the
@@ -447,12 +468,17 @@ jobs:
           COMMIT: ${{ steps.v.outputs.commit }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $q8 = "out/WhisperWriter-zhTW-$env:VERSION-q8_0.msi"
-          $app = "out/WhisperWriter-zhTW-$env:VERSION-app.msi"
+          $q8 = "out/WhisperNib-$env:VERSION-q8_0.msi"
+          $app = "out/WhisperNib-$env:VERSION-app.msi"
           $f16 = "out/WhisperWriter-zhTW-$env:VERSION-f16.msi"
           $src = "out/whisper-nib-$env:VERSION-src.zip"
-          $msis = @($q8, $app)
-          if ($env:F16 -eq 'true') { $msis += $f16 }
+          # #44 Q6: the app MSI also goes up under its OLD name (same bytes): the 0.1.3-0.2.1
+          # updaters find a release only by WhisperWriter-zhTW-<version>-app.msi. ci.py names
+          # every asset; SHA256SUMS.txt lists all of them, both app names included.
+          python packaging/windows/ci.py legacy-app-copy --version $env:VERSION --out out
+          $assets = @(python packaging/windows/ci.py release-assets --version $env:VERSION --f16 $env:F16 --out out)
+          if ($assets -notcontains $src) { throw "release-assets does not list $src" }
+          $msis = @($assets | Where-Object { $_ -like '*.msi' })
           python packaging/windows/ci.py notes --template packaging/windows/release-notes.md --version $env:VERSION --commit $env:COMMIT --size q8_0=$q8 --size app=$app --size f16=$f16 --out build/notes.md
           # A re-run finds the release already there; only then is a failing `view` expected.
           $existing = gh release list -R $env:GITHUB_REPOSITORY --json tagName --jq '.[].tagName'
@@ -461,7 +487,7 @@ jobs:
           }
           gh release upload $env:TAG -R $env:GITHUB_REPOSITORY --clobber @msis
           git archive --format=zip --prefix="whisper-nib-$env:VERSION/" -o $src $env:COMMIT
-          python packaging/windows/ci.py sums out/SHA256SUMS.txt @msis $src
+          python packaging/windows/ci.py sums out/SHA256SUMS.txt @assets
           gh release upload $env:TAG -R $env:GITHUB_REPOSITORY --clobber $src out/SHA256SUMS.txt
           gh release edit $env:TAG -R $env:GITHUB_REPOSITORY --notes-file build/notes.md
           gh release view $env:TAG -R $env:GITHUB_REPOSITORY --json assets --jq '.assets[] | [.name, .size] | @tsv'
@@ -473,7 +499,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-app-msi-${{ github.run_number }}
-          path: out/WhisperWriter-zhTW-${{ steps.v.outputs.version }}-app.msi
+          path: out/WhisperNib-${{ steps.v.outputs.version }}-app.msi
           retention-days: 3
           if-no-files-found: error
 

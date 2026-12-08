@@ -221,6 +221,8 @@ def run(args):
 
     from whisperwriter import updater
     report = {'frozen': app_paths.is_frozen(), 'config_path': app_paths.user_config_path(),
+              # #44 Q3: CI starts the old exe path (the shim) and checks the NEW exe ran
+              'executable': sys.executable,
               'variant': _variant(),
               # build-info.json and the update token, both written into the bundle by CI;
               # the token is reported as present/absent only, never its value.

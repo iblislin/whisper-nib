@@ -70,7 +70,8 @@ else
     printf '%s\n' "$name" > "$PROFILE_FILE"
 fi
 
-systemctl --user restart whisperwriter.service
-echo "profile: ${current:-none} -> $name; restarted whisperwriter.service."
+# the unit was whisperwriter.service before 0.2.2 (#44); tools/migrate-linux-names.sh renames it
+systemctl --user restart whispernib.service
+echo "profile: ${current:-none} -> $name; restarted whispernib.service."
 echo "The model takes ~15s to load; do not press the hotkey before it reports ready:"
-echo "    journalctl --user -u whisperwriter.service -f"
+echo "    journalctl --user -u whispernib.service -f"

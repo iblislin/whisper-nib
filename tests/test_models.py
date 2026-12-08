@@ -63,7 +63,8 @@ class Layout:
         self.environ = {'LOCALAPPDATA': self.local, 'APPDATA': self.appdata}
         self.executable = os.path.join(self.install, 'WhisperWriter.exe')
         self.bundled = os.path.join(self.install, 'models', models.BUNDLED_FILE)
-        self.dir = os.path.join(self.local, 'WhisperWriter', 'models')
+        self.dir = os.path.join(self.local, 'WhisperNib', 'models')         # a fresh computer (#44)
+        self.legacy_dir = os.path.join(self.local, 'WhisperWriter', 'models')  # an upgraded one
 
     def resolve(self, configured=models.BUNDLED_RELATIVE):
         return models.resolve_model(configured, environ=self.environ, frozen=True,
@@ -100,14 +101,14 @@ class SharedConstant(unittest.TestCase):
 class ModelsDirectory(unittest.TestCase):
     def test_windows_it_is_per_user_local_and_outside_the_install_dir(self):
         d = models.models_dir({'LOCALAPPDATA': 'C:\\Users\\u\\AppData\\Local', 'APPDATA': 'C:\\r'})
-        self.assertEqual(d, os.path.join('C:\\Users\\u\\AppData\\Local', 'WhisperWriter', 'models'))
+        self.assertEqual(d, os.path.join('C:\\Users\\u\\AppData\\Local', 'WhisperNib', 'models'))
 
     def test_elsewhere_it_is_under_the_apps_data_dir(self):
         from whisperwriter import app_paths
         env = {'APPDATA': '/home/u/.cfg'}
         self.assertEqual(models.models_dir(env), os.path.join(app_paths.user_data_dir(env), 'models'))
         self.assertEqual(os.path.dirname(models.models_dir({'APPDATA': '/x'})),
-                         os.path.join('/x', 'WhisperWriter'))
+                         os.path.join('/x', 'WhisperNib'))
 
     def test_it_is_never_inside_the_install_dir(self):
         lay = Layout(self)
@@ -929,13 +930,13 @@ class LegacyNames(unittest.TestCase):
 
 class ModelDirsAcrossTheRename(unittest.TestCase):
     """#44 A14: `model_dirs()` is the one answer to "where can a model be". With the new folder
-    name flipped on (step 3 will do it for real) a model in either folder is found; downloads and
-    the bundled-model copy write only to the first."""
+    name WhisperNib (step 3; pinned by the patch below) a model in either folder is found;
+    downloads and the bundled-model copy write only to the first."""
 
     def setUp(self):
         from unittest import mock
         self.lay = Layout(self)
-        self.old = self.lay.dir                                  # Local\WhisperWriter\models
+        self.old = self.lay.legacy_dir                           # Local\WhisperWriter\models
         self.new = os.path.join(self.lay.local, 'WhisperNib', 'models')
         self.q8 = models.RemoteModel(models.MODEL_ASSETS[0], {'name': Q8}, 5)
         from whisperwriter import app_paths
@@ -946,7 +947,7 @@ class ModelDirsAcrossTheRename(unittest.TestCase):
     def resolve(self):
         return self.lay.resolve(None)
 
-    def test_today_there_is_one_folder(self):
+    def test_with_equal_names_there_is_one_folder(self):
         from unittest import mock
         from whisperwriter import app_paths
         with mock.patch.object(app_paths, 'NEW_APP_DIR_NAME', app_paths.LEGACY_APP_DIR_NAME):

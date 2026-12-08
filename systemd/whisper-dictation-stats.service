@@ -1,6 +1,6 @@
 [Unit]
 Description=Merge per-day dictation counts from the journal into dictation-stats.tsv
-Documentation=file:///home/user/git/whisper-writer/tools/dictation_stats.py
+# Documentation: tools/dictation_stats.py in the repository (no file:// URI with a home path, #43).
 
 [Service]
 Type=oneshot

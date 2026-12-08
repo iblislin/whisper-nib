@@ -69,7 +69,11 @@ class Versions(unittest.TestCase):
     def test_asset_name_is_what_the_workflow_uploads(self):
         with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
             workflow = f.read()
-        self.assertIn('out/WhisperWriter-zhTW-$env:VERSION-q8_0.msi', workflow)
+        # #44 step 3: the workflow builds the renamed MSIs; the updater looks for that name first
+        self.assertIn('out/WhisperNib-$env:VERSION-q8_0.msi', workflow)
+        self.assertEqual(updater.renamed_msi_asset_name('0.2.2', 'q8_0'), 'WhisperNib-0.2.2-q8_0.msi')
+        self.assertEqual(updater.msi_asset_names('0.2.2', 'app')[0], 'WhisperNib-0.2.2-app.msi')
+        # the old name is what installed 0.1.3-0.2.1 updaters look for (the app MSI's copy, Q6)
         self.assertEqual(updater.msi_asset_name('0.1.3', 'q8_0'), 'WhisperWriter-zhTW-0.1.3-q8_0.msi')
 
 
@@ -211,7 +215,7 @@ class Channels(unittest.TestCase):
         self.assertEqual(workflow.count('-d Version=$env:MSI_VERSION'), 3)      # q8_0, app, f16
         self.assertNotIn('-d Version=$env:VERSION', workflow)
         # asset names and build-info keep the full version
-        self.assertIn('out/WhisperWriter-zhTW-$env:VERSION-q8_0.msi', workflow)
+        self.assertIn('out/WhisperNib-$env:VERSION-q8_0.msi', workflow)
         self.assertIn('--version $env:VERSION --commit $env:COMMIT --out build/cfg/build-info.json', workflow)
         with open(os.path.join(REPO, 'packaging', 'windows', 'WhisperWriter.wxs'), encoding='utf-8') as f:
             wxs = f.read()
@@ -884,7 +888,7 @@ class Availability(unittest.TestCase):
 
     def test_updates_dir(self):
         self.assertEqual(updater.updates_dir({'LOCALAPPDATA': r'C:\Users\u\AppData\Local'}),
-                         os.path.join(r'C:\Users\u\AppData\Local', 'WhisperWriter', 'updates'))
+                         os.path.join(r'C:\Users\u\AppData\Local', 'WhisperNib', 'updates'))
 
 
 # --- the install helper ----------------------------------------------------------------------
@@ -1072,7 +1076,7 @@ class UpdatesFoldersAcrossTheRename(unittest.TestCase):
         os.utime(path, (mtime, mtime))
         return path
 
-    def test_today_it_is_one_folder_and_the_same_one_as_before(self):
+    def test_with_equal_names_it_is_one_folder(self):
         from whisperwriter import app_paths
         with mock.patch.object(app_paths, 'NEW_APP_DIR_NAME', app_paths.LEGACY_APP_DIR_NAME):
             self.assertEqual(updater.updates_dirs(self.env), [self.old])

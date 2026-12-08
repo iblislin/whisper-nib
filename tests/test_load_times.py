@@ -87,7 +87,7 @@ class Store(unittest.TestCase):
 class Location(unittest.TestCase):
     def test_the_file_is_in_the_apps_data_dir_not_the_config(self):
         path = app_paths.load_times_path({'APPDATA': '/appdata'})
-        self.assertEqual(path, os.path.join('/appdata', 'WhisperWriter', 'load-times.json'))
+        self.assertEqual(path, os.path.join('/appdata', 'WhisperNib', 'load-times.json'))   # fresh machine (#44)
         self.assertNotIn('config.yaml', path)
 
 

@@ -1,6 +1,9 @@
 [Unit]
-Description=WhisperWriter zh-TW dictation
-Documentation=file:///home/user/git/whisper-writer/docs/NOTES-zh-TW.md
+Description=WhisperNib dictation (formerly WhisperWriter)
+# Documentation: docs/NOTES-zh-TW.md in the repository. (No Documentation= line: a file:// URI
+# would have to spell out one person's home directory, #43.)
+# Renamed from whisperwriter.service in 0.2.2 (#44 Q7); tools/migrate-linux-names.sh moves an
+# installed copy over.
 # This session is started by startx, not a display manager, so nothing ever reaches
 # graphical-session.target. The ordering below is therefore documentation rather than
 # a working trigger, and ~/.xinitrc starts this unit explicitly once X is up. Stopping
@@ -18,7 +21,10 @@ Environment=XAUTHORITY=%h/.Xauthority
 Environment=PYTHONUNBUFFERED=1
 # The launcher sets LD_LIBRARY_PATH for the pip CUDA libraries and cds to the repo,
 # which ConfigManager needs in order to find src/config.yaml.
-ExecStart=%h/bin/whisperwriter
+ExecStart=%h/bin/whispernib
+# The journal tag, fixed rather than derived from the ExecStart name; bin/whisper-review-web
+# and tools/dictation_stats.py also read older lines tagged whisperwriter[pid].
+SyslogIdentifier=whispernib
 Restart=on-failure
 RestartSec=5
 # 3 = another WhisperWriter holds the single-instance lock but did not answer; the user was

@@ -30,7 +30,12 @@ Subcommands:
     models-dir-test                  the installed app finds and uses a model in a models folder
     install-test --fresh             ... and the models folder holds no legacy model name (#42)
     legacy-upgrade-test              the win-v0.2.0 full MSI, then this build's app-only and full
-                                     MSIs over it: the old-name model is kept and used (#42)
+                                     MSIs over it: the old-name model is kept and used (#42); the
+                                     rename (#44): new exe path, shim at the old path, shortcuts,
+                                     data folders, GPU preferences
+    release-assets                   print the files a release uploads (before SHA256SUMS.txt)
+    legacy-app-copy                  copy the app MSI to its old asset name, same bytes (#44 Q6)
+    check-shim PATH                  the built rename shim is a small Windows executable
     model-file --variant V           print the file name a full MSI's model gets in the models folder
     model-file --staged              print the name the staged package keeps its model under
     uninstall-test                   remove it again and check the folder is gone (--keeps-model:
@@ -46,6 +51,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -57,6 +63,7 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from whisperwriter import models  # noqa: E402  (stdlib only; the models release and its files are named THERE)
+from whisperwriter import app_paths  # noqa: E402  (stdlib only; the folder rule, #44 Q4)
 
 # rc.5 item 22: the models release name and its asset list are one constant, src/whisperwriter/models.py,
 # shared by this script and the app.
@@ -66,8 +73,20 @@ INSTALLED_MODEL_NAME = models.BUNDLED_FILE           # see tools/make_windows_de
 APP_VARIANT = models.APP_VARIANT                     # the app-only MSI: no ggml model
 FULL_VARIANT = models.FULL_VARIANT                   # the full MSI's model
 MARKER_NAME = 'ci-marker.txt'                        # a file the upgrades must leave in the models dir
-APP_DISPLAY_PREFIX = 'WhisperWriter zh-TW'
-INSTALL_DIR_NAME = 'WhisperWriter-zhTW'
+# #44 step 3 (docs/project-rename-design.md): the program, its folder, its shortcut and the
+# product name are WhisperNib; the old names are what an older install left behind.
+APP_DISPLAY_PREFIX = 'WhisperNib'
+INSTALL_DIR_NAME = 'WhisperNib'
+APP_EXE = 'WhisperNib.exe'
+SHORTCUT_NAME = 'WhisperNib.lnk'
+LEGACY_INSTALL_DIR_NAME = 'WhisperWriter-zhTW'
+LEGACY_EXE = 'WhisperWriter.exe'                     # the old program, then the rename shim
+LEGACY_SHORTCUT_NAME = 'WhisperWriter zh-TW.lnk'
+LEGACY_REG_KEY = r'Software\WhisperWriter-zhTW'      # the old shortcut component's key path
+APP_REG_KEY = r'Software\WhisperNib'
+SHIM_MARKER_VALUE = 'LegacyPathShim'                 # HKCU\Software\WhisperNib, set by the shim component
+FIRST_NIB_VERSION = '0.2.2'                          # WhisperWriter.wxs FirstNibVersion
+SHIM_MAX_BYTES = 512 * 1024                          # the C# shim plus its icon is ~130 KB
 GIB = 1024 ** 3
 EXPECT_WORD = 'country'                              # in the jfk.wav transcript (the one full run)
 
@@ -249,7 +268,7 @@ def stage(app, whispercpp, models_src, variant, out, notices=None):
     """
     The folder the MSI installs:
 
-        WhisperWriter.exe, _internal\\          PyInstaller one-folder bundle
+        WhisperNib.exe, _internal\\             PyInstaller one-folder bundle (#44)
         whisper.cpp\\                           whisper-server.exe, ggml/whisper DLLs, CRT
         models\\ggml-whisper-turbo-zhtw.bin     the variant's model under a neutral name
                                                 (NOT in the app-only package, variant 'app')
@@ -286,7 +305,7 @@ def stage(app, whispercpp, models_src, variant, out, notices=None):
     wlic = os.path.join(whispercpp, 'LICENSE')
     if os.path.exists(wlic):
         shutil.copyfile(wlic, os.path.join(ldir, 'whisper.cpp-LICENSE.txt'))
-    for required in ('WhisperWriter.exe', os.path.join('whisper.cpp', 'whisper-server.exe')):
+    for required in (APP_EXE, os.path.join('whisper.cpp', 'whisper-server.exe')):
         if not os.path.isfile(os.path.join(out, required)):
             fail(f'staged folder lacks {required}')
     total = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(out) for f in fs)
@@ -357,7 +376,7 @@ def cmd_smoke_server(args):
 
 
 def app_log_tail(n=60):
-    path = os.path.join(os.environ.get('APPDATA', ''), 'WhisperWriter', 'whisperwriter.log')
+    path = os.path.join(app_paths.user_data_dir(), app_paths.LOG_FILE)
     if os.path.exists(path):
         with open(path, encoding='utf-8', errors='replace') as f:
             lines = f.read().splitlines()[-n:]
@@ -700,7 +719,7 @@ def cmd_update_check(args):
     summary = check_update_report(read_report(report), args.expect_token)
     secret = os.environ.get('WW_UPDATE_TOKEN')
     if secret:
-        scanned = [report, os.path.join(os.environ.get('APPDATA', ''), 'WhisperWriter'), 'logs']
+        scanned = [report, *app_paths.user_data_dir_candidates(), 'logs']
         hits = files_containing(secret, [p for p in scanned if os.path.exists(p)])
         if hits:
             fail(f'the update token appears in {hits}')
@@ -741,8 +760,92 @@ def installed_products():
     return found
 
 
-def install_dir():
-    return os.path.join(os.environ['LOCALAPPDATA'], 'Programs', INSTALL_DIR_NAME)
+def install_dir(environ=None):
+    environ = os.environ if environ is None else environ
+    return os.path.join(environ['LOCALAPPDATA'], 'Programs', INSTALL_DIR_NAME)
+
+
+def installed_exe(environ=None):
+    return os.path.join(install_dir(environ), APP_EXE)
+
+
+def legacy_install_dir(environ=None):
+    """%LOCALAPPDATA%\\Programs\\WhisperWriter-zhTW: the old install, then the rename shim's folder."""
+    environ = os.environ if environ is None else environ
+    return os.path.join(environ['LOCALAPPDATA'], 'Programs', LEGACY_INSTALL_DIR_NAME)
+
+
+def shim_path(environ=None):
+    return os.path.join(legacy_install_dir(environ), LEGACY_EXE)
+
+
+def start_menu(name, environ=None):
+    environ = os.environ if environ is None else environ
+    return os.path.join(environ['APPDATA'], 'Microsoft', 'Windows', 'Start Menu', 'Programs', name)
+
+
+def shim_expected(old_name_product, old_install_dir, shim_marker):
+    """WhisperWriter.wxs LegacyPathShim's condition, spelled out for the checks below and the
+    unit tests: an older install was detected by any one of the three."""
+    return bool(old_name_product or old_install_dir or shim_marker)
+
+
+def read_hkcu(key, name):
+    """A value under HKEY_CURRENT_USER, or None when the key or the value is missing."""
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as k:
+            return winreg.QueryValueEx(k, name)[0]
+    except FileNotFoundError:
+        return None
+
+
+def hkcu_key_exists(key):
+    import winreg
+    try:
+        winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CURRENT_USER, key))
+        return True
+    except FileNotFoundError:
+        return False
+
+
+def check_no_shim(environ=None):
+    """A fresh install, and every uninstall: no shim, no old folder, no marker (#44 Q3)."""
+    if os.path.exists(legacy_install_dir(environ)):
+        fail(f'{legacy_install_dir(environ)} exists: no older install was there, so no shim belongs here')
+    if read_hkcu(APP_REG_KEY, SHIM_MARKER_VALUE) is not None:
+        fail(f'HKCU\\{APP_REG_KEY} {SHIM_MARKER_VALUE} is set without a shim')
+    ok('no rename shim, no old install folder, no shim marker')
+
+
+def check_shim(environ=None):
+    """An upgrade from an older install (#44 Q3): the shim is the only file at the old path, it
+    is small and is not the app, and the marker that keeps it on later upgrades is set."""
+    shim = shim_path(environ)
+    if not _is_file(shim):
+        fail(f'no rename shim at {shim}')
+    size = os.path.getsize(shim)
+    if size > SHIM_MAX_BYTES:
+        fail(f'{shim} is {size} bytes: not the shim (at most {SHIM_MAX_BYTES})')
+    left = sorted(os.path.relpath(os.path.join(d, f), legacy_install_dir(environ))
+                  for d, _, fs in os.walk(legacy_install_dir(environ)) for f in fs)
+    if left != [LEGACY_EXE]:
+        fail(f'the old install folder holds {left}, expected only the shim')
+    if read_hkcu(APP_REG_KEY, SHIM_MARKER_VALUE) != 1:
+        fail(f'HKCU\\{APP_REG_KEY} {SHIM_MARKER_VALUE} is {read_hkcu(APP_REG_KEY, SHIM_MARKER_VALUE)!r}, not 1')
+    ok(f'rename shim at {shim} ({size} bytes), alone in its folder; marker set')
+
+
+def check_shortcuts(environ=None):
+    """The new Start-menu shortcut is there and the old one (and its key path) is gone (#44 A7)."""
+    new, old = start_menu(SHORTCUT_NAME, environ), start_menu(LEGACY_SHORTCUT_NAME, environ)
+    if not os.path.isfile(new):
+        fail(f'no Start-menu shortcut at {new}')
+    if os.path.exists(old):
+        fail(f'the old Start-menu shortcut {old} is still there')
+    if hkcu_key_exists(LEGACY_REG_KEY):
+        fail(f'HKCU\\{LEGACY_REG_KEY} is still there')
+    ok(f'Start-menu shortcut {SHORTCUT_NAME}; the old one and its key are gone')
 
 
 def msiexec(*args, log):
@@ -852,10 +955,10 @@ def cmd_install_test(args):
         products = installed_products()
         print(f'installed products: {products}')
         if len(products) != 1:
-            fail(f'expected exactly one installed WhisperWriter zh-TW product, found {len(products)}')
-        if f'({args.variant})' not in products[0][1]:
-            fail(f'installed product is {products[0][1]!r}, not the {args.variant} one')
-        exe = os.path.join(install_dir(), 'WhisperWriter.exe')
+            fail(f'expected exactly one installed {APP_DISPLAY_PREFIX} product, found {len(products)}')
+        if f'({args.variant})' not in products[0][1] or not products[0][1].startswith(APP_DISPLAY_PREFIX):
+            fail(f'installed product is {products[0][1]!r}, not the {APP_DISPLAY_PREFIX} {args.variant} one')
+        exe = installed_exe()
         if not os.path.isfile(exe):
             fail(f'{exe} missing after install')
         check_variant_layout(args.variant, install_dir())
@@ -867,12 +970,11 @@ def cmd_install_test(args):
             check_model_kept(model)
         if args.fresh:
             check_no_legacy_names()
+            # #44 Q3: nothing older was ever installed here, so the MSI put no shim at the old path
+            check_no_shim()
         if not os.path.isfile(marker):
             fail(f'{marker} did not survive the install: an upgrade touched the models folder')
-        shortcut = os.path.join(os.environ['APPDATA'], 'Microsoft', 'Windows', 'Start Menu', 'Programs',
-                                'WhisperWriter zh-TW.lnk')
-        if not os.path.isfile(shortcut):
-            fail(f'no Start-menu shortcut at {shortcut}')
+        check_shortcuts()
         ok(f'installed {products[0][1]} to {install_dir()} with a Start-menu shortcut; '
            'the models folder is untouched')
         if args.wav:
@@ -893,7 +995,7 @@ def cmd_no_model_test(args):
     """The app-only install and NO model: the frozen app's no-model selftest case. The full MSI's
     model is a permanent component of the real models folder (and stays there), so the selftest
     runs with a LOCALAPPDATA of its own that holds no model; the real folder is not touched."""
-    exe = os.path.join(install_dir(), 'WhisperWriter.exe')
+    exe = installed_exe()
     if not os.path.isfile(exe):
         fail(f'{exe} is not installed')
     with tempfile.TemporaryDirectory() as tmp:
@@ -906,7 +1008,7 @@ def cmd_models_dir_test(args):
     models folder is found and transcribes -- what the in-app download leaves behind. Done in a
     models folder of its own (LOCALAPPDATA of a throwaway folder), never in the real one, where
     the full MSI's permanent model may be."""
-    exe = os.path.join(install_dir(), 'WhisperWriter.exe')
+    exe = installed_exe()
     if not os.path.isfile(exe):
         fail(f'{exe} is not installed')
     with tempfile.TemporaryDirectory() as tmp:
@@ -926,8 +1028,142 @@ LEGACY_VERSION = '0.2.0'           # the release whose full MSI installed the mo
 
 
 def legacy_msi_name(version=LEGACY_VERSION, variant=FULL_VARIANT):
-    """The asset name of an older release's MSI (src/whisperwriter/updater.py msi_asset_name)."""
+    """The asset name of an older release's MSI (src/whisperwriter/updater.py msi_asset_name);
+    also the name 0.1.3-0.2.1 updaters look for, hence the copy of the app MSI (#44 Q6)."""
     return f'WhisperWriter-zhTW-{version}-{variant}.msi'
+
+
+def msi_name(version, variant):
+    """The asset name of this build's MSI (#44 Q1; updater.renamed_msi_asset_name)."""
+    return f'WhisperNib-{version}-{variant}.msi'
+
+
+def release_assets(version, f16, out='out'):
+    """
+    Every file the release uploads, SHA256SUMS.txt excluded (it is written over these, last):
+    the MSIs under the new name, the app MSI ALSO under the old name (#44 Q6: the 0.1.3-0.2.1
+    updaters find a release only by `WhisperWriter-zhTW-<version>-app.msi`, so the same bytes go
+    up under both names), the f16 MSI below 0.2.1 under the old name only (it exists for
+    rc.4-and-earlier updaters, which know only that name), and the source zip.
+    """
+    # '/' on every platform: the workflow compares these with paths it spells with '/'
+    names = [msi_name(version, FULL_VARIANT), msi_name(version, APP_VARIANT),
+             legacy_msi_name(version, APP_VARIANT)]
+    if f16:
+        names.append(legacy_msi_name(version, 'f16'))
+    names.append(f'whisper-nib-{version}-src.zip')
+    return [f'{out}/{name}' for name in names]
+
+
+def cmd_release_assets(args):
+    print('\n'.join(release_assets(args.version, args.f16 == 'true', args.out)))
+
+
+def legacy_app_copy(version, out='out'):
+    """Copy the app MSI to its old asset name (#44 Q6) and prove the bytes are the same."""
+    src = os.path.join(out, msi_name(version, APP_VARIANT))
+    dst = os.path.join(out, legacy_msi_name(version, APP_VARIANT))
+    shutil.copyfile(src, dst)
+    if sha256(src) != sha256(dst):
+        fail(f'{dst} differs from {src}')
+    ok(f'{os.path.basename(dst)} = {os.path.basename(src)} (sha256 {sha256(dst)})')
+    return dst
+
+
+def cmd_legacy_app_copy(args):
+    legacy_app_copy(args.version, args.out)
+
+
+def ico_sizes(data):
+    """[(width, height)] of every image in an .ico file (0 means 256)."""
+    import struct
+    reserved, kind, count = struct.unpack_from('<HHH', data, 0)
+    if reserved != 0 or kind != 1:
+        raise ValueError('not an .ico file')
+    return [tuple(v or 256 for v in struct.unpack_from('<BB', data, 6 + 16 * i)) for i in range(count)]
+
+
+RT_ICON, RT_GROUP_ICON = 3, 14
+
+
+def pe_icon_groups(data):
+    """
+    The icon groups in a PE file's resources: [[(width, height), ...], ...], one list per
+    RT_GROUP_ICON (GRPICONDIR), in the order of the resource directory. Standard library only,
+    so the check runs off Windows too. Raises ValueError for a file that is not a PE image.
+    """
+    import struct
+    if data[:2] != b'MZ':
+        raise ValueError('no MZ header')
+    pe = struct.unpack_from('<I', data, 0x3C)[0]
+    if data[pe:pe + 4] != b'PE\0\0':
+        raise ValueError('no PE signature')
+    sections, opt_size = struct.unpack_from('<H', data, pe + 6)[0], struct.unpack_from('<H', data, pe + 20)[0]
+    opt = pe + 24
+    magic = struct.unpack_from('<H', data, opt)[0]
+    dirs = opt + {0x10B: 96, 0x20B: 112}[magic]
+    rsrc_rva = struct.unpack_from('<I', data, dirs + 8 * 2)[0]        # data directory 2: resources
+    if not rsrc_rva:
+        return []
+    table = opt + opt_size
+
+    def offset(rva):
+        for i in range(sections):
+            vsize, vaddr, rawsize, rawptr = struct.unpack_from('<IIII', data, table + 40 * i + 8)
+            if vaddr <= rva < vaddr + max(vsize, rawsize):
+                return rva - vaddr + rawptr
+        raise ValueError(f'RVA {rva:#x} is in no section')
+    base = offset(rsrc_rva)
+
+    def entries(at):
+        named, ids = struct.unpack_from('<HH', data, base + at + 12)
+        for i in range(named + ids):
+            name, target = struct.unpack_from('<II', data, base + at + 16 + 8 * i)
+            yield name, target
+
+    groups = []
+    for type_id, type_target in entries(0):
+        if type_id != RT_GROUP_ICON or not type_target & 0x80000000:
+            continue
+        for _, name_target in entries(type_target & 0x7FFFFFFF):
+            for _, lang_target in entries(name_target & 0x7FFFFFFF):
+                rva, size = struct.unpack_from('<II', data, base + lang_target)
+                g = offset(rva)
+                reserved, kind, count = struct.unpack_from('<HHH', data, g)
+                groups.append([tuple(v or 256 for v in struct.unpack_from('<BB', data, g + 6 + 14 * i))
+                               for i in range(count)])
+    return groups
+
+
+def check_shim_file(path, icon=None):
+    """The built rename shim (#44 Q3): a Windows executable, small, and -- when `icon` is given --
+    carrying that icon with every one of its sizes, because shortcuts a user made by hand to the
+    old WhisperWriter.exe path take their icon from the exe they point at."""
+    with open(path, 'rb') as f:
+        data = f.read()
+    size = len(data)
+    if data[:2] != b'MZ':
+        fail(f'{path} is not a Windows executable')
+    if size > SHIM_MAX_BYTES:
+        fail(f'{path} is {size} bytes, more than {SHIM_MAX_BYTES}')
+    extra = ''
+    if icon:
+        with open(icon, 'rb') as f:
+            want = sorted(ico_sizes(f.read()))
+        try:
+            groups = pe_icon_groups(data)
+        except (ValueError, KeyError, IndexError, struct.error) as e:
+            fail(f'{path}: cannot read its resources: {e}')
+        if not groups:
+            fail(f'{path} has no icon resource: shortcuts to the old path would lose the app icon')
+        if sorted(groups[0]) != want:
+            fail(f'{path} carries an icon of sizes {sorted(groups[0])}, not those of {icon}: {want}')
+        extra = f'; icon of {len(want)} sizes as {os.path.basename(icon)} ({os.path.getsize(icon)} bytes)'
+    ok(f'rename shim {path}: {size} bytes{extra}')
+
+
+def cmd_check_shim(args):
+    check_shim_file(args.path, args.icon)
 
 
 def only_product(variant):
@@ -935,35 +1171,130 @@ def only_product(variant):
     print(f'installed products: {products}')
     if len(products) != 1 or f'({variant})' not in products[0][1]:
         fail(f'expected exactly the {variant} product installed, found {products}')
+    return products[0][1]
+
+
+# The GPU preferences seeded before the upgrade (#44 Q3): the old exe and the old server have
+# one, the new server already has a DIFFERENT one that must survive, the new exe has none.
+GPU_PREFS_KEY = r'Software\Microsoft\DirectX\UserGpuPreferences'
+GPU_HIGH = 'GpuPreference=2;'
+GPU_SAVING = 'GpuPreference=1;'
+
+
+def gpu_pref_paths(environ=None):
+    """(old exe, old server, new exe, new server): the value names Windows keys them by."""
+    server = os.path.join('whisper.cpp', 'whisper-server.exe')
+    return (shim_path(environ), os.path.join(legacy_install_dir(environ), server),
+            installed_exe(environ), os.path.join(install_dir(environ), server))
+
+
+def seed_gpu_preferences():
+    import winreg
+    old_exe, old_server, new_exe, new_server = gpu_pref_paths()
+    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, GPU_PREFS_KEY, 0, winreg.KEY_ALL_ACCESS) as k:
+        winreg.SetValueEx(k, old_exe, 0, winreg.REG_SZ, GPU_HIGH)
+        winreg.SetValueEx(k, old_server, 0, winreg.REG_SZ, GPU_HIGH)
+        winreg.SetValueEx(k, new_server, 0, winreg.REG_SZ, GPU_SAVING)
+        try:
+            winreg.DeleteValue(k, new_exe)
+        except FileNotFoundError:
+            pass
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, APP_REG_KEY + r'\App', 0, winreg.KEY_ALL_ACCESS) as k:
+            winreg.DeleteValue(k, 'GpuPreferencesCopied')
+    except FileNotFoundError:
+        pass
+    ok(f'seeded GPU preferences: {old_exe}, {old_server} = {GPU_HIGH}; {new_server} = {GPU_SAVING}')
+
+
+def check_gpu_preferences():
+    """After the new exe ran: the old exe's value was copied to the new exe; the new server's own
+    value was NOT overwritten; the old values are still there."""
+    old_exe, old_server, new_exe, new_server = gpu_pref_paths()
+    got = {p: read_hkcu(GPU_PREFS_KEY, p) for p in (old_exe, old_server, new_exe, new_server)}
+    print(f'GPU preferences: {got}')
+    want = {old_exe: GPU_HIGH, old_server: GPU_HIGH, new_exe: GPU_HIGH, new_server: GPU_SAVING}
+    if got != want:
+        fail(f'GPU preferences {got}, expected {want}')
+    ok('GPU preference copied to the new exe; the new server kept its own; the old values stay')
+
+
+def check_runs_new_exe(rep):
+    """The selftest report came from the NEW exe (sys.executable), whatever path was started."""
+    got = os.path.normcase(os.path.normpath(rep.get('executable') or ''))
+    if got != os.path.normcase(os.path.normpath(installed_exe())):
+        fail(f"the report came from {rep.get('executable')!r}, not {installed_exe()}")
+
+
+def run_through_shim(wav, report, load_only, timeout=600):
+    """Start the OLD path (the shim) with selftest arguments: the shim starts the new exe and
+    exits at once, so the report is waited for, not the process."""
+    report = os.path.abspath(report)
+    os.makedirs(os.path.dirname(report), exist_ok=True)
+    if os.path.exists(report):
+        os.remove(report)
+    cmd = [shim_path(), '--selftest', os.path.abspath(wav), '--report', report, '--no-gpu',
+           *load_only_flag(load_only)]
+    print('$', ' '.join(cmd), flush=True)
+    t0 = time.monotonic()
+    r = subprocess.run(cmd, timeout=60)
+    print(f'shim exit code {r.returncode} after {time.monotonic() - t0:.1f} s')
+    if r.returncode != 0:
+        fail(f'the shim exited with {r.returncode}')
+    deadline = time.monotonic() + timeout
+    while not os.path.exists(report):
+        if time.monotonic() > deadline:
+            app_log_tail()
+            fail(f'no report from the program the shim started within {timeout} s')
+        time.sleep(1)
+    time.sleep(1)       # let the writer finish
+    return read_report(report)
+
+
+def clean_rename_state(environ=None):
+    """CI runner only: forget what earlier steps of this run left (the fresh install's WhisperNib
+    data folders), so the folder rule (#44 Q4/Q5) can only see what the 0.2.0 MSI and this test put
+    there."""
+    environ = os.environ if environ is None else environ
+    for base in (environ['APPDATA'], environ['LOCALAPPDATA']):
+        for name in (app_paths.NEW_APP_DIR_NAME, app_paths.LEGACY_APP_DIR_NAME):
+            path = os.path.join(base, name)
+            if os.path.isdir(path):
+                shutil.rmtree(path)
+                print(f'removed {path} (left by an earlier step of this run)')
 
 
 def cmd_legacy_upgrade_test(args):
     """
-    #42, what only a real Windows Installer can show: a machine that had the win-v0.2.0 full MSI
-    (its model in the models folder under the OLD name, a permanent component) upgrades to this
-    build.
+    #42 and #44, what only a real Windows Installer can show: a machine that had the win-v0.2.0
+    full MSI (WhisperWriter.exe in Programs\\WhisperWriter-zhTW; its model in
+    %LOCALAPPDATA%\\WhisperWriter\\models under the OLD name, a permanent component) upgrades to
+    this build (WhisperNib).
 
-    1. Starts from no model in the real models folder: the files of both names left by the
-       earlier steps of this run are deleted (CI runner only), so the old name can only come
-       from the 0.2.0 MSI.
-    2. The 0.2.0 full MSI: the old-name model is in the models folder.
-    3. This build's app-only MSI over it (what the in-app updater runs): no installer error, the
-       old-name file is kept, and the app uses it (selftest: models_dir, the old file name).
-    4. This build's full MSI over that (a manual install of the new full MSI): no installer
-       error, BOTH files are there (the old permanent component is not removed; the new one is
-       added under the new name; design note Q6), same size, and the app transcribes.
-    5. Uninstall: both files stay.
+    1. Starts from no product and none of the app's data folders (CI runner only, see
+       clean_rename_state), so every old name can only come from the 0.2.0 MSI. GPU preferences
+       are seeded for the old paths.
+    2. The 0.2.0 full MSI; a recording marker in %APPDATA%\\WhisperWriter (a used install).
+    3. This build's app-only MSI over it (what the in-app updater runs): one product, named
+       WhisperNib; WhisperNib.exe at the new path; the rename shim alone at the old path with its
+       marker; the old shortcut and key gone, the new shortcut there; the old-name model kept and
+       used; config in %APPDATA%\\WhisperWriter and no WhisperNib data folder created (Q4); the
+       GPU preference carried over without overwriting; and starting the OLD path runs the NEW
+       exe.
+    4. This build's full MSI over that: the shim stays (its marker), BOTH model files are in
+       %LOCALAPPDATA%\\WhisperWriter\\models (Q5: the MSI follows the app's folder rule), same
+       size, and the app transcribes.
+    5. Uninstall: both model files stay; shim, old folder and marker are gone.
     """
-    old_q8 = models.LEGACY_FILES[FULL_VARIANT][0]
-    folder = models.models_dir()
-    old_path = os.path.join(folder, old_q8)
-    new_path = model_in_folder(FULL_VARIANT)
     if installed_products():
         fail(f'a product is still installed: {installed_products()}; run this after the uninstall')
-    for path in (old_path, new_path):
-        if os.path.exists(path):
-            os.remove(path)
-            print(f'removed {path} (left by an earlier step of this run)')
+    clean_rename_state()
+    old_q8 = models.LEGACY_FILES[FULL_VARIANT][0]
+    legacy_models = os.path.join(os.environ['LOCALAPPDATA'], app_paths.LEGACY_APP_DIR_NAME, 'models')
+    new_models = os.path.join(os.environ['LOCALAPPDATA'], app_paths.NEW_APP_DIR_NAME, 'models')
+    old_path = os.path.join(legacy_models, old_q8)
+    new_path = os.path.join(legacy_models, MODEL_NAME[FULL_VARIANT])
+    seed_gpu_preferences()
     with tempfile.TemporaryDirectory() as tmp:
         repo = args.repo or os.environ.get('GITHUB_REPOSITORY')
         if not repo:
@@ -980,11 +1311,26 @@ def cmd_legacy_upgrade_test(args):
         only_product(FULL_VARIANT)
         if not _is_file(old_path):
             fail(f'the {args.version} full MSI did not install {old_path}')
-        ok(f'the {args.version} full MSI installed {old_q8} ({os.path.getsize(old_path)} bytes)')
-    exe = os.path.join(install_dir(), 'WhisperWriter.exe')
+        if not _is_file(shim_path()) or os.path.getsize(shim_path()) <= SHIM_MAX_BYTES:
+            fail(f'the {args.version} MSI did not install its WhisperWriter.exe at {shim_path()}')
+        if not os.path.isfile(start_menu(LEGACY_SHORTCUT_NAME)):
+            fail(f'the {args.version} MSI left no {LEGACY_SHORTCUT_NAME}')
+        ok(f'the {args.version} full MSI installed {old_q8} ({os.path.getsize(old_path)} bytes), '
+           f'{shim_path()} and {LEGACY_SHORTCUT_NAME}')
+    old_appdata = os.path.join(os.environ['APPDATA'], app_paths.LEGACY_APP_DIR_NAME)
+    os.makedirs(os.path.join(old_appdata, app_paths.RECORDINGS_DIR_NAME), exist_ok=True)
+    with open(os.path.join(old_appdata, app_paths.RECORDINGS_DIR_NAME, MARKER_NAME), 'w', encoding='utf-8') as f:
+        f.write('a recording of the old install; the upgrade must keep using this folder\n')
+    exe = installed_exe()
 
     msiexec('/i', os.path.abspath(args.app_msi), log=os.path.join(args.log_dir, 'legacy-1-app.log'))
-    only_product(APP_VARIANT)
+    name = only_product(APP_VARIANT)
+    if not name.startswith(APP_DISPLAY_PREFIX):
+        fail(f'the upgraded product is named {name!r}, not {APP_DISPLAY_PREFIX} ...')
+    if not _is_file(exe):
+        fail(f'{exe} missing after the upgrade')
+    check_shim()
+    check_shortcuts()
     if not _is_file(old_path):
         fail(f'{old_path} is gone after the app-only upgrade')
     os.utime(old_path, None)
@@ -992,13 +1338,32 @@ def cmd_legacy_upgrade_test(args):
                        extra=load_only_flag(args.load_only))
     check_selftest_report(rep, expect_probe=expected_probe(), variant=APP_VARIANT,
                           model_source='models_dir', model_file=old_q8, load_only=args.load_only)
-    ok(f'the app-only upgrade keeps and uses {old_q8}')
+    check_runs_new_exe(rep)
+    if os.path.normcase(os.path.dirname(rep.get('config_path') or '')) != os.path.normcase(old_appdata):
+        fail(f"the upgraded app uses {rep.get('config_path')!r}, not a config in {old_appdata} (Q4)")
+    for base in (os.environ['APPDATA'], os.environ['LOCALAPPDATA']):
+        made = os.path.join(base, app_paths.NEW_APP_DIR_NAME)
+        if os.path.exists(made):
+            fail(f'the upgraded app created {made}: it must keep using the old folders (Q4)')
+    check_gpu_preferences()
+    ok(f'the app-only upgrade keeps and uses {old_q8} and the old data folders')
+
+    rep = run_through_shim(args.wav, os.path.join(args.report_dir, 'selftest-legacy-shim.json'),
+                           load_only=True)
+    check_selftest_report(rep, expect_probe=expected_probe(), variant=APP_VARIANT,
+                          model_source='models_dir', model_file=old_q8, load_only=True)
+    check_runs_new_exe(rep)
+    ok(f'starting the old path {shim_path()} runs {installed_exe()}')
 
     msiexec('/i', os.path.abspath(args.full_msi), log=os.path.join(args.log_dir, 'legacy-2-full.log'))
     only_product(FULL_VARIANT)
+    check_shim()            # kept on a later upgrade: the marker / the old folder
     for path in (old_path, new_path):
         if not _is_file(path):
-            fail(f'{path} is missing after the new full MSI went over the old model')
+            fail(f'{path} is missing after the new full MSI went over the old model '
+                 '(Q5: the full MSI must use the old models folder on an upgraded machine)')
+    if os.path.exists(os.path.join(new_models, MODEL_NAME[FULL_VARIANT])):
+        fail(f'the full MSI also put its model in {new_models} (Q5)')
     if os.path.getsize(old_path) != os.path.getsize(new_path):
         fail(f'{old_path} and {new_path} differ in size: not the same model')
     rep = run_selftest(exe, args.wav, os.path.join(args.report_dir, 'selftest-legacy-full.json'),
@@ -1007,7 +1372,8 @@ def cmd_legacy_upgrade_test(args):
                           model_source='models_dir', load_only=args.load_only)
     if rep.get('model_file') not in (old_q8, MODEL_NAME[FULL_VARIANT]):
         fail(f"the model in use is {rep.get('model_file')!r}, neither name of the q8_0 model")
-    ok(f"the new full MSI over the old model: both files kept, the app uses {rep.get('model_file')}")
+    ok(f"the new full MSI over the old model: both files kept in {legacy_models}, "
+       f"the app uses {rep.get('model_file')}")
 
     msiexec('/x', os.path.abspath(args.full_msi), log=os.path.join(args.log_dir, 'legacy-3-uninstall.log'))
     if installed_products():
@@ -1015,7 +1381,8 @@ def cmd_legacy_upgrade_test(args):
     for path in (old_path, new_path):
         if not _is_file(path):
             fail(f'{path} is gone after the uninstall: both are permanent')
-    ok('uninstalled; both model files stay')
+    check_no_shim()
+    ok('uninstalled; both model files stay; the shim and its marker are gone')
 
 
 def _is_file(path):
@@ -1030,13 +1397,14 @@ def cmd_uninstall_test(args):
     msiexec('/x', os.path.abspath(args.msi), log=args.log)
     if installed_products():
         fail(f'still registered after uninstall: {installed_products()}')
-    exe = os.path.join(install_dir(), 'WhisperWriter.exe')
+    exe = installed_exe()
     if os.path.exists(exe):
         fail(f'{exe} still present after uninstall')
     leftovers = []
     if os.path.isdir(install_dir()):
         leftovers = [os.path.join(d, f) for d, _, fs in os.walk(install_dir()) for f in fs]
     print(f'leftover files in the install dir: {leftovers}')
+    check_no_shim()
     if args.keeps_model:
         # documented in the README: uninstalling leaves the models, like settings and recordings
         check_model_kept(args.keeps_model)
@@ -1213,6 +1581,22 @@ def main(argv=None):
     p.add_argument('--keeps-model', choices=sorted(MODEL_NAME),
                    help='the model of this variant must still be in the models folder afterwards')
     p.set_defaults(func=cmd_uninstall_test)
+
+    p = sub.add_parser('release-assets')
+    p.add_argument('--version', required=True)
+    p.add_argument('--f16', required=True, choices=('true', 'false'))
+    p.add_argument('--out', default='out')
+    p.set_defaults(func=cmd_release_assets)
+
+    p = sub.add_parser('legacy-app-copy')
+    p.add_argument('--version', required=True)
+    p.add_argument('--out', default='out')
+    p.set_defaults(func=cmd_legacy_app_copy)
+
+    p = sub.add_parser('check-shim')
+    p.add_argument('path')
+    p.add_argument('--icon')
+    p.set_defaults(func=cmd_check_shim)
 
     p = sub.add_parser('check-size')
     p.add_argument('files', nargs='+')

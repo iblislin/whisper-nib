@@ -50,7 +50,7 @@ class TempDirs(unittest.TestCase):
         patcher = mock.patch.dict(os.environ, environ)
         patcher.start()
         self.addCleanup(patcher.stop)
-        self.models = os.path.join(self.tmp, 'local', 'WhisperWriter', 'models')
+        self.models = os.path.join(self.tmp, 'local', 'WhisperNib', 'models')   # fresh machine (#44)
 
 
 class Declarations(unittest.TestCase):

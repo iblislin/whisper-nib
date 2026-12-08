@@ -501,7 +501,7 @@ class PopupCase(unittest.TestCase):
         self.popup.move(17, 41)  # what the window system's move would have done
         self.popup.close()
         self.assertEqual(cp.load_position(), QPoint(17, 41))
-        self.assertTrue(os.path.isfile(os.path.join(self.appdata, 'WhisperWriter', cp.POSITION_FILE)))
+        self.assertTrue(os.path.isfile(os.path.join(self.appdata, 'WhisperNib', cp.POSITION_FILE)))   # fresh machine (#44)
         from PySide6.QtGui import QCursor
         QCursor.setPos(400, 400)  # the pointer is elsewhere: the saved spot wins
         self.popup.open_popup()
@@ -523,7 +523,7 @@ class PopupCase(unittest.TestCase):
         self.popup.move(5, 5)  # a window manager's own move (Meta+drag) is not the strip
         self.popup.close()
         self.assertIsNone(cp.load_position())
-        self.assertFalse(os.path.exists(os.path.join(self.appdata, 'WhisperWriter', cp.POSITION_FILE)))
+        self.assertFalse(os.path.exists(os.path.join(self.appdata, 'WhisperNib', cp.POSITION_FILE)))
 
     def test_saved_position_off_every_screen_falls_back_to_the_pointer(self):
         from PySide6.QtGui import QCursor

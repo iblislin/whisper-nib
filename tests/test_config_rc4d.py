@@ -299,7 +299,7 @@ class F2Precedence(unittest.TestCase):
         self.assertEqual(app_paths.recordings_dir('/cfg/rec', env, frozen=True), '/cfg/rec')
         self.assertEqual(app_paths.recordings_dir_source('/cfg/rec', env), 'config')
         self.assertEqual(app_paths.recordings_dir(None, env, frozen=True),
-                         os.path.join('/appdata', 'WhisperWriter', 'recordings'))
+                         os.path.join('/appdata', 'WhisperNib', 'recordings'))   # fresh machine (#44)
         self.assertEqual(app_paths.recordings_dir_source(None, env), 'default')
 
     def test_development_default_is_the_repo_recordings_folder(self):
@@ -311,7 +311,7 @@ class F2Precedence(unittest.TestCase):
         from whisperwriter import app_paths
         env = {'APPDATA': '/appdata'}
         self.assertEqual(app_paths.log_dir(env, configured='/cfg/logs'), '/cfg/logs')
-        self.assertEqual(app_paths.log_dir(env), os.path.join('/appdata', 'WhisperWriter', 'logs'))
+        self.assertEqual(app_paths.log_dir(env), os.path.join('/appdata', 'WhisperNib', 'logs'))
 
     def test_configure_sets_what_the_argumentless_calls_return(self):
         from whisperwriter import app_paths

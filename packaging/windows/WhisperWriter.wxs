@@ -2,54 +2,91 @@
 <!-- Copyright 2026 Iblis Lin <iblis@apache.org> -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!--
-  WhisperWriter zh-TW MSI (WiX Toolset v5; see docs/windows-msi.md).
+  WhisperNib MSI (WiX Toolset v5; see docs/windows-msi.md). The file keeps its old name; the
+  product was WhisperWriter zh-TW until the 0.2.2 rename (#44, docs/project-rename-design.md).
 
     wix build packaging/windows/WhisperWriter.wxs -arch x64
-        -d Version=0.1.0 -d Variant=q8_0 -d IconPath=assets/ww-logo.ico
-        -bindpath App=<staged app folder> -o WhisperWriter-zhTW-0.1.0-q8_0.msi
+        -d Version=0.2.2 -d Variant=app -d IconPath=assets/ww-logo.ico
+        -d ShimPath=build/shim/WhisperWriter.exe
+        -bindpath App=<staged app folder> -o WhisperNib-0.2.2-app.msi
 
-  - Per-user (no UAC): installs to %LOCALAPPDATA%\Programs\WhisperWriter-zhTW and adds a
-    Start-menu shortcut; nothing is written outside the user's profile and HKCU.
-  - ONE UpgradeCode for every version AND every variant: the app-only MSI (Variant=app, no
-    ggml model; rc.5 item 22), the full q8_0 MSI and the older f16 one. A newer version
-    upgrades in place, and installing one over another (app and q8_0, in either direction)
-    replaces it, including at the same version (AllowSameVersionUpgrades). Never change the
-    UpgradeCode.
-  - Models live in %LOCALAPPDATA%\WhisperWriter\models, outside the install folder (rc.6
-    item 1). A model DOWNLOADED by the app is not part of any component, so no upgrade and no
-    uninstall touches it. The model a FULL MSI carries is installed there too, under its
-    catalogue name (-d ModelFile=ggml-whisper-turbo-zhtw-r3.2-q8_0.bin, from `ci.py
-    model-file`), as a PERMANENT component: no upgrade, in either direction, and no uninstall
-    removes it, so a manual app-only install over a full one keeps the model and the app
-    still uses it. The staged package keeps the file as models\ggml-whisper-turbo-zhtw.bin (the
-    smoke steps run the staged folder as it is); the MSI takes it from there, so the harvest
-    of INSTALLFOLDER excludes it. The app-only MSI is built without ModelFile: no component.
-    #42: up to 0.2.0 the model was named ggml-breeze-turbo-r32-q8_0.bin. That file is the
-    permanent component of an older full install and stays where it is; a newer full MSI adds
-    the model under the new name beside it (a different component), and the app accepts
-    either (src/whisperwriter/models.py LEGACY_FILES). `ci.py legacy-upgrade-test` checks this on Windows.
-    A model left in INSTALLFOLDER\models by an rc.5 full install is still read by the app
-    (src/whisperwriter/models.py resolve_model) until that install is replaced; the app copies it to the
-    models folder first when the updater runs (preserve_bundled_model).
-  - Version is numeric X.Y.Z only. A release candidate (0.2.0-rc.1) is built with 0.2.0 (CI
+  - Per-user (no UAC): installs to %LOCALAPPDATA%\Programs\WhisperNib and adds a Start-menu
+    shortcut; nothing is written outside the user's profile and HKCU.
+  - ONE UpgradeCode for every version AND every variant, before and after the rename: the
+    app-only MSI (Variant=app, no ggml model; rc.5 item 22), the full q8_0 MSI and the older f16
+    one. A newer version upgrades in place, and installing one over another (app and q8_0, in
+    either direction) replaces it, including at the same version (AllowSameVersionUpgrades).
+    Never change the UpgradeCode, the Scope or the Language: Windows Installer finds the older
+    product by those, never by its name.
+  - MajorUpgrade has no Schedule, so afterInstallValidate: the older product (WhisperWriter
+    zh-TW in Programs\WhisperWriter-zhTW, or an earlier WhisperNib) is removed entirely before
+    this one is installed. Its shortcut, its folder and its HKCU key go with it.
+  - The rename shim (#44 Q3): when an older install is detected, a small WhisperWriter.exe that
+    starts Programs\WhisperNib\WhisperNib.exe (packaging/windows/shim/LegacyPathShim.cs) is
+    installed at the OLD path, so whatever still starts that path (the 0.2.0/0.2.1 updater's
+    helper after msiexec, a pinned taskbar button, a Startup shortcut) starts the new program.
+    Detected = any of
+      OLDNAMEPRODUCT  FindRelatedProducts: a product of this UpgradeCode below FirstNibVersion
+                      (the last WhisperWriter-named versions; a detect-only Upgrade row),
+      OLDINSTALLDIR   the folder Programs\WhisperWriter-zhTW exists,
+      SHIMMARKER      HKCU\Software\WhisperNib LegacyPathShim, the value the shim component
+                      itself writes: an install that had the shim keeps it on every upgrade.
+    A fresh install detects none of them: no shim, no old folder. Uninstalling removes the shim
+    and its marker with everything else.
+  - Models: the full MSI's model is installed as a PERMANENT component in the user's models
+    folder (rc.6 item 1), under its catalogue name (-d ModelFile=..., from `ci.py model-file`).
+    The folder follows the app's rule (src/whisperwriter/app_paths.py, #44 Q4/Q5):
+    %LOCALAPPDATA%\WhisperWriter\models when %LOCALAPPDATA%\WhisperWriter holds models or
+    updates (an upgraded machine), else %LOCALAPPDATA%\WhisperNib\models. A model DOWNLOADED by
+    the app is not part of any component, so no upgrade and no uninstall touches it. The staged
+    package keeps the file as models\ggml-whisper-turbo-zhtw.bin; the harvest of INSTALLFOLDER
+    excludes it. The app-only MSI is built without ModelFile: no component.
+    #42: up to 0.2.0 the model was named ggml-breeze-turbo-r32-q8_0.bin; that permanent
+    component of an older full install stays where it is and the app accepts either name
+    (src/whisperwriter/models.py LEGACY_FILES). `ci.py legacy-upgrade-test` checks this on Windows.
+  - Version is numeric X.Y.Z only. A release candidate (0.2.2-rc.1) is built with 0.2.2 (CI
     passes MSI_VERSION), so rc.1 -> rc.2 -> final are same-version upgrades that replace each
     other in place; the full string lives in build-info.json and the asset name.
-  - The user's config (%APPDATA%\WhisperWriter) is not part of the package, so upgrades
-    and uninstall leave it alone.
+  - The user's config (%APPDATA%\WhisperNib, or %APPDATA%\WhisperWriter on an upgraded machine)
+    is not part of the package, so upgrades and uninstall leave it alone.
   - MSI-visible strings are ASCII on purpose: Language 1033 avoids codepage trouble.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="WhisperWriter zh-TW ($(var.Variant))"
+  <?define FirstNibVersion = "0.2.2" ?>
+  <Package Name="WhisperNib ($(var.Variant))"
            Manufacturer="iblislin"
            Version="$(var.Version)"
            UpgradeCode="ac4a2375-0075-4f29-9fc8-4fe2bb8cbf66"
            Scope="perUser"
            Compressed="yes"
            Language="1033">
-    <SummaryInformation Description="WhisperWriter zh-TW dictation with whisper.cpp (Vulkan), $(var.Variant) package" />
+    <SummaryInformation Description="WhisperNib dictation with whisper.cpp (Vulkan), $(var.Variant) package" />
 
     <MajorUpgrade AllowSameVersionUpgrades="yes"
-                  DowngradeErrorMessage="A newer version of WhisperWriter zh-TW is already installed." />
+                  DowngradeErrorMessage="A newer version of WhisperNib is already installed." />
+
+    <!-- Detect-only: an installed product of the same UpgradeCode from before the rename. -->
+    <Upgrade Id="ac4a2375-0075-4f29-9fc8-4fe2bb8cbf66">
+      <UpgradeVersion Property="OLDNAMEPRODUCT" OnlyDetect="yes"
+                      Minimum="0.0.1" IncludeMinimum="yes"
+                      Maximum="$(var.FirstNibVersion)" IncludeMaximum="no" />
+    </Upgrade>
+
+    <Property Id="OLDINSTALLDIR">
+      <DirectorySearch Id="OldInstallDirSearch" Path="[LocalAppDataFolder]Programs\WhisperWriter-zhTW" Depth="0" />
+    </Property>
+    <Property Id="SHIMMARKER">
+      <RegistrySearch Id="ShimMarkerSearch" Root="HKCU" Key="Software\WhisperNib" Name="LegacyPathShim" Type="raw" />
+    </Property>
+    <!-- Q5: the models folder follows the app's rule (app_paths.LOCAL_DATA_MARKERS). -->
+    <Property Id="LEGACYMODELSDIR">
+      <DirectorySearch Id="LegacyModelsDirSearch" Path="[LocalAppDataFolder]WhisperWriter\models" Depth="0" />
+    </Property>
+    <Property Id="LEGACYUPDATESDIR">
+      <DirectorySearch Id="LegacyUpdatesDirSearch" Path="[LocalAppDataFolder]WhisperWriter\updates" Depth="0" />
+    </Property>
+    <SetDirectory Id="MODELSFOLDER" Value="[LocalAppDataFolder]WhisperWriter\models\"
+                  Condition="LEGACYMODELSDIR OR LEGACYUPDATESDIR" />
 
     <!-- Cabinets are embedded; a file larger than the media size (the model) gets a cabinet
          of its own, and no single cabinet or file here comes near the 2 GB CAB limit.
@@ -63,20 +100,22 @@
 
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="UserProgramsFolder" Name="Programs">
-        <Directory Id="INSTALLFOLDER" Name="WhisperWriter-zhTW" />
+        <Directory Id="INSTALLFOLDER" Name="WhisperNib" />
+        <Directory Id="LEGACYINSTALLFOLDER" Name="WhisperWriter-zhTW" />
       </Directory>
-      <Directory Id="UserDataFolder" Name="WhisperWriter">
+      <Directory Id="UserDataFolder" Name="WhisperNib">
         <Directory Id="MODELSFOLDER" Name="models" />
       </Directory>
     </StandardDirectory>
 
-    <Feature Id="Main" Title="WhisperWriter zh-TW" Level="1">
+    <Feature Id="Main" Title="WhisperNib" Level="1">
       <!-- WiX 5: an exclusion is a child <Exclude Files="..."/>, not an attribute
            (rc.6 tag run 47622549355 failed with WIX0004 on Exclude="..."). -->
       <Files Include="!(bindpath.App)\**" Directory="INSTALLFOLDER">
         <Exclude Files="!(bindpath.App)\models\ggml-whisper-turbo-zhtw.bin" />
       </Files>
       <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="LegacyPathShim" />
       <?ifdef ModelFile?>
       <ComponentRef Id="BundledModel" />
       <?endif?>
@@ -90,15 +129,27 @@
     </Component>
     <?endif?>
 
+    <!-- The rename shim at the old program path, only where an older install was detected. -->
+    <Component Id="LegacyPathShim" Directory="LEGACYINSTALLFOLDER"
+               Guid="5b0f3c52-8d3e-4f6a-9a71-2c4e8b1d7e93"
+               Condition="OLDNAMEPRODUCT OR OLDINSTALLDIR OR SHIMMARKER">
+      <File Id="LegacyPathShimExe" Name="WhisperWriter.exe" Source="$(var.ShimPath)" />
+      <RegistryValue Root="HKCU" Key="Software\WhisperNib" Name="LegacyPathShim"
+                     Type="integer" Value="1" KeyPath="yes" />
+      <RemoveFolder Id="RemoveLegacyInstallFolder" On="uninstall" />
+    </Component>
+
     <StandardDirectory Id="ProgramMenuFolder">
-      <Component Id="StartMenuShortcut" Guid="d6fd36dc-ca4a-4abc-b8b1-52401c3e74a9">
+      <!-- A new GUID and a new key path for the renamed shortcut (#44 A7); the old component
+           (d6fd36dc-..., HKCU\Software\WhisperWriter-zhTW) leaves with the older product. -->
+      <Component Id="StartMenuShortcut" Guid="0e6f2b8a-4c1d-4b7e-8f35-9d2a6c71e4b0">
         <Shortcut Id="AppShortcut"
-                  Name="WhisperWriter zh-TW"
+                  Name="WhisperNib"
                   Description="Dictation to the active window (whisper.cpp)"
-                  Target="[INSTALLFOLDER]WhisperWriter.exe"
+                  Target="[INSTALLFOLDER]WhisperNib.exe"
                   WorkingDirectory="INSTALLFOLDER"
                   Icon="AppIcon" />
-        <RegistryValue Root="HKCU" Key="Software\WhisperWriter-zhTW" Name="StartMenuShortcut"
+        <RegistryValue Root="HKCU" Key="Software\WhisperNib" Name="StartMenuShortcut"
                        Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </StandardDirectory>

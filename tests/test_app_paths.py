@@ -27,13 +27,23 @@ class Resolution(unittest.TestCase):
         self.assertEqual(app_paths.user_config_path(frozen=False), os.path.join('src', 'config.yaml'))
 
     def test_frozen_config_is_under_appdata(self):
+        # a machine that never had the old app (#44 step 3): the new folder name
         env = {'APPDATA': r'C:\Users\u\AppData\Roaming'}
         self.assertEqual(app_paths.user_config_path(frozen=True, environ=env),
-                         os.path.join(env['APPDATA'], 'WhisperWriter', 'config.yaml'))
+                         os.path.join(env['APPDATA'], 'WhisperNib', 'config.yaml'))
+
+    def test_frozen_config_of_an_upgraded_machine_stays_in_the_old_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, 'WhisperWriter'))
+            open(os.path.join(tmp, 'WhisperWriter', 'config.yaml'), 'w').close()
+            self.assertEqual(app_paths.user_config_path(frozen=True, environ={'APPDATA': tmp}),
+                             os.path.join(tmp, 'WhisperWriter', 'config.yaml'))
+            self.assertFalse(os.path.exists(os.path.join(tmp, 'WhisperNib')))
 
     def test_frozen_config_without_appdata_falls_back_to_home_config(self):
-        path = app_paths.user_config_path(frozen=True, environ={})
-        self.assertTrue(path.endswith(os.path.join('.config', 'WhisperWriter', 'config.yaml')), path)
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {'HOME': home}):
+            path = app_paths.user_config_path(frozen=True, environ={})
+        self.assertTrue(path.endswith(os.path.join('.config', 'WhisperNib', 'config.yaml')), path)
 
     def test_install_dir_is_the_executables_dir_when_frozen_and_the_repo_otherwise(self):
         exe = os.path.join(os.sep, 'opt', 'ww', 'WhisperWriter.exe')
@@ -66,7 +76,7 @@ class UserProfilesDir(unittest.TestCase):
     def test_windows_uses_appdata_next_to_the_config(self):
         env = {'APPDATA': r'C:\Users\u\AppData\Roaming'}
         self.assertEqual(app_paths.user_profiles_dir(environ=env, platform='win32'),
-                         os.path.join(env['APPDATA'], 'WhisperWriter', 'profiles'))
+                         os.path.join(env['APPDATA'], 'WhisperNib', 'profiles'))
         # the same folder as the frozen build's config.yaml
         self.assertEqual(os.path.dirname(app_paths.user_profiles_dir(environ=env, platform='win32')),
                          os.path.dirname(app_paths.user_config_path(frozen=True, environ=env)))
@@ -74,7 +84,7 @@ class UserProfilesDir(unittest.TestCase):
     def test_windows_ignores_xdg(self):
         env = {'APPDATA': r'C:\R', 'XDG_CONFIG_HOME': '/x'}
         self.assertEqual(app_paths.user_profiles_dir(environ=env, platform='win32'),
-                         os.path.join(r'C:\R', 'WhisperWriter', 'profiles'))
+                         os.path.join(r'C:\R', 'WhisperNib', 'profiles'))
 
     def test_linux_uses_xdg_config_home(self):
         self.assertEqual(app_paths.user_profiles_dir(environ={'XDG_CONFIG_HOME': '/x/cfg'}, platform='linux'),
@@ -170,8 +180,8 @@ class ConfigManagerUsesTheResolvedPath(unittest.TestCase):
 
 class FolderRule(unittest.TestCase):
     """#44 Q4: the legacy folder when it exists with content, else the new name; decided in one
-    place, looking at the disk and never changing it. Step 2 leaves the new name equal to the
-    legacy one, so the rule is exercised with the name flipped the way step 3 will flip it."""
+    place, looking at the disk and never changing it. Step 3 set the new name to WhisperNib; the
+    patch below pins it so these cases do not depend on the shipped constant."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -192,7 +202,11 @@ class FolderRule(unittest.TestCase):
     def candidates(self):
         return app_paths.app_dir_candidates(self.base, app_paths.USER_DATA_MARKERS)
 
-    def test_today_the_new_name_is_the_legacy_name_and_nothing_changes(self):
+    def test_the_shipped_names(self):
+        self.assertEqual(vars(app_paths)['NEW_APP_DIR_NAME'], 'WhisperNib')
+        self.assertEqual(app_paths.LEGACY_APP_DIR_NAME, 'WhisperWriter')
+
+    def test_with_equal_names_there_is_one_candidate(self):
         with mock.patch.object(app_paths, 'NEW_APP_DIR_NAME', app_paths.LEGACY_APP_DIR_NAME):
             env = {'APPDATA': self.base}
             self.assertEqual(app_paths.user_data_dir(env), self.old)

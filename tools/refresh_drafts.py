@@ -21,7 +21,7 @@ never race on the same drafts.jsonl.
 
 Device: CUDA when this workstation's GPU has at least GPU_FREE_MIN_MIB free,
 otherwise CPU int8. The threshold exists so this script never crowds the GPU
-memory the already-resident whisperwriter.service depends on -- this script
+memory the already-resident whispernib.service depends on -- this script
 must never restart or compete that service off the card; if there isn't
 enough headroom, it just decodes slower on CPU instead.
 
@@ -79,7 +79,7 @@ LOCK = os.environ.get('WHISPER_REFRESH_LOCK') or os.path.join(
     REPO, 'recordings', '.refresh_drafts.lock')
 
 GPU_FREE_MIN_MIB = 3072  # ~3 GB; below this, fall back to CPU rather than
-                          # crowd the GPU memory whisperwriter.service already holds.
+                          # crowd the GPU memory whispernib.service already holds.
 
 
 def gpu_free_mib():

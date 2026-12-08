@@ -31,10 +31,11 @@ import sys
 APP_DIR_NAME = 'WhisperWriter'
 # Folder-name rule of the rename (#44, docs/project-rename-design.md Q4). Every per-user folder
 # the app owns is chosen by app_dir_candidates(): the legacy folder when it exists with content,
-# else the new name. Step 2 only adds the rule, so the new name is still the legacy one and
-# nothing changes for anyone; step 3 flips NEW_APP_DIR_NAME to 'WhisperNib'.
+# else the new name. Step 2 added the rule with both names equal; step 3 (2026-12-08) made the
+# new name WhisperNib: a machine that never had the old app gets %APPDATA%\WhisperNib, one that
+# did keeps its WhisperWriter folders (nothing is moved or copied).
 LEGACY_APP_DIR_NAME = APP_DIR_NAME
-NEW_APP_DIR_NAME = LEGACY_APP_DIR_NAME
+NEW_APP_DIR_NAME = 'WhisperNib'
 CONFIG_FILE = 'config.yaml'
 DEFAULT_CONFIG_FILE = 'default-config.yaml'
 LOG_FILE = 'whisperwriter.log'

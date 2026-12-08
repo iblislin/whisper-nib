@@ -63,7 +63,7 @@ model_options:
     # Every mis-heard word is worth one grep before guessing at it: the app logs
     # every transcription, so the wrong form it actually produces is on record —
     #
-    #   journalctl --user -u whisperwriter.service --output=cat \
+    #   journalctl --user -u whispernib.service -u whisperwriter.service --output=cat \
     #     | rg -o 'Post-processed line: (.*)' -r '$1'
     #
     # Do not invent the wrong form. A replacement built from a guessed mis-hearing

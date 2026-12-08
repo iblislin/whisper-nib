@@ -64,7 +64,7 @@ class Staging(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         t = self.tmp.name
-        write(os.path.join(t, 'app', 'WhisperWriter.exe'))
+        write(os.path.join(t, 'app', 'WhisperNib.exe'))
         write(os.path.join(t, 'app', '_internal', 'default-config.yaml'))
         write(os.path.join(t, 'wcpp', 'whisper-server.exe'))
         write(os.path.join(t, 'wcpp', 'ggml-vulkan.dll'))
@@ -126,7 +126,7 @@ class Licences(unittest.TestCase):
 
     def test_stage_installs_the_licence_the_notice_the_gpl_text_and_the_notices(self):
         with tempfile.TemporaryDirectory() as t:
-            write(os.path.join(t, 'app', 'WhisperWriter.exe'))
+            write(os.path.join(t, 'app', 'WhisperNib.exe'))
             write(os.path.join(t, 'wcpp', 'whisper-server.exe'))
             for name in ('ggml-whisper-turbo-zhtw-r3.2-q8_0.bin', 'ggml-silero-v6.2.0.bin'):
                 write(os.path.join(t, 'models', name))
@@ -396,13 +396,18 @@ class F16Transition(unittest.TestCase):
         step = self.step('Uninstall')
         self.assertEqual(step['env']['F16'], '${{ steps.f16.outputs.build }}')
         self.assertIn("'f16' } else { 'q8_0' }", step['run'])
-        self.assertIn('uninstall-test --msi out/WhisperWriter-zhTW-$env:VERSION-$variant.msi', step['run'])
+        # #44: the f16 MSI keeps its old asset name, the q8_0 one has the new name
+        self.assertIn('$msi = if ($env:F16 -eq \'true\') { "out/WhisperWriter-zhTW-$env:VERSION-f16.msi" } '
+                      'else { "out/WhisperNib-$env:VERSION-q8_0.msi" }', step['run'])
+        self.assertIn('uninstall-test --msi $msi --keeps-model $variant', step['run'])
 
     def test_the_f16_asset_name_is_the_one_old_updaters_look_for(self):
         from whisperwriter import updater
         self.assertEqual(updater.msi_asset_name('$env:VERSION', 'f16'), 'WhisperWriter-zhTW-$env:VERSION-f16.msi')
-        # the build, the install test and the publish step spell it; nothing else does
-        self.assertEqual(self.text.count('WhisperWriter-zhTW-$env:VERSION-f16.msi'), 3)
+        # the build, the install test, the uninstall and the publish step spell it; nothing else
+        # does (#44: the f16 MSI exists only for rc.4-and-earlier updaters, so it keeps the old name)
+        self.assertEqual(self.text.count('WhisperWriter-zhTW-$env:VERSION-f16.msi'), 4)
+        self.assertEqual(ci.release_assets('X', True)[3], 'out/WhisperWriter-zhTW-X-f16.msi')
         for version in ('0.2.0-rc.5', '0.2.0'):    # rc.4's updater: the same name + SHA256SUMS.txt
             self.assertEqual(updater.msi_asset_name(version, 'f16'), f'WhisperWriter-zhTW-{version}-f16.msi')
 
@@ -412,10 +417,13 @@ class F16Transition(unittest.TestCase):
         run = publish['run']
         self.assertIn('$f16 = "out/WhisperWriter-zhTW-$env:VERSION-f16.msi"', run)
         self.assertEqual(publish['env']['F16'], '${{ steps.f16.outputs.build }}')
-        # the list handed to sums and to the first upload is built once, f16 only when built
-        self.assertIn("if ($env:F16 -eq 'true') { $msis += $f16 }", run)
-        self.assertIn('ci.py sums out/SHA256SUMS.txt @msis $src', run)
+        # the list handed to sums and to the first upload is built once by ci.py, f16 only when
+        # built (#44: ci.release_assets, RenameRelease below)
+        self.assertIn('ci.py release-assets --version $env:VERSION --f16 $env:F16 --out out', run)
+        self.assertIn('ci.py sums out/SHA256SUMS.txt @assets', run)
         self.assertIn('--clobber @msis', run)
+        self.assertIn('out/WhisperWriter-zhTW-X-f16.msi', ci.release_assets('X', True))
+        self.assertNotIn('out/WhisperWriter-zhTW-X-f16.msi', ci.release_assets('X', False))
         self.assertIn('--size q8_0=$q8 --size app=$app --size f16=$f16', run)
         uploads = re.findall(r'gh release upload \$env:TAG -R \$env:GITHUB_REPOSITORY --clobber ([^\n]+)', run)
         self.assertTrue(uploads[-1].endswith('out/SHA256SUMS.txt'), uploads)       # the sums go last
@@ -458,6 +466,443 @@ class F16Transition(unittest.TestCase):
                 block = body[body.index('| 檔案'):].split('\n\n')[0].splitlines()
                 self.assertTrue(all(l.startswith('|') for l in block), block)
                 self.assertEqual(len(block), rows)
+
+
+def msi_condition(condition, properties):
+    """Evaluate a Windows Installer condition of the only shape the .wxs uses for the rename
+    shim: property names joined by OR (a property is true when set to a non-empty value).
+    Anything else fails, so a condition rewritten into another shape cannot pass unnoticed."""
+    tokens = condition.split()
+    names = tokens[0::2]
+    joiners = tokens[1::2]
+    if not names or any(j != 'OR' for j in joiners) or len(tokens) % 2 == 0 \
+            or not all(re.fullmatch(r'[A-Z][A-Z0-9_]*', n) for n in names):
+        raise ValueError(f'not a plain OR of properties: {condition!r}')
+    return any(bool(properties.get(n)) for n in names)
+
+
+class RenameWix(unittest.TestCase):
+    """#44 step 3 (docs/project-rename-design.md Q1, Q3, Q5): what the MSI is called, where it
+    installs, and when it puts the rename shim at the old path."""
+
+    @classmethod
+    def setUpClass(cls):
+        import xml.etree.ElementTree as ET
+        cls.path = os.path.join(REPO, 'packaging', 'windows', 'WhisperWriter.wxs')
+        with open(cls.path, encoding='utf-8') as f:
+            cls.text = f.read()
+        cls.root = ET.parse(cls.path).getroot()
+        cls.components = {c.get('Id'): c for c in cls.root.iter() if c.tag.endswith('}Component')}
+
+    def prop_search(self, prop):
+        found = [p for p in self.root.iter() if p.tag.endswith('}Property') and p.get('Id') == prop]
+        self.assertEqual(len(found), 1, prop)
+        return list(found[0])
+
+    # -- what never changes ----------------------------------------------------------------
+
+    def test_the_upgrade_code_scope_language_and_schedule_never_change(self):
+        package = self.root.find('{*}Package')
+        self.assertEqual(package.get('UpgradeCode'), 'ac4a2375-0075-4f29-9fc8-4fe2bb8cbf66')
+        self.assertEqual(ci.UPGRADE_CODE, '{AC4A2375-0075-4F29-9FC8-4FE2BB8CBF66}')
+        self.assertEqual(package.get('Scope'), 'perUser')
+        self.assertEqual(package.get('Language'), '1033')
+        major = package.find('{*}MajorUpgrade')
+        self.assertIn(major.get('Schedule'), (None, 'afterInstallValidate'),
+                      'the older product must be removed entirely before this one is installed')
+
+    # -- the names (Q1, A2, A4, A5, A6, A7) ------------------------------------------------
+
+    def test_the_product_is_named_whispernib(self):
+        package = self.root.find('{*}Package')
+        self.assertEqual(package.get('Name'), 'WhisperNib ($(var.Variant))')
+        self.assertTrue(package.get('Name').startswith(ci.APP_DISPLAY_PREFIX))
+        self.assertIn('WhisperNib', package.find('{*}MajorUpgrade').get('DowngradeErrorMessage'))
+        self.assertEqual(package.find('{*}Feature').get('Title'), 'WhisperNib')
+        self.assertTrue(package.find('{*}SummaryInformation').get('Description').startswith('WhisperNib '))
+        for attr in (package.get('Name'), package.find('{*}SummaryInformation').get('Description')):
+            self.assertNotIn('WhisperWriter', attr)
+            self.assertTrue(attr.isascii())
+
+    def test_the_install_folder_and_the_shortcut_target_are_the_new_names(self):
+        install = next(d for d in self.root.iter() if d.get('Id') == 'INSTALLFOLDER')
+        self.assertEqual(install.get('Name'), ci.INSTALL_DIR_NAME)
+        legacy = next(d for d in self.root.iter() if d.get('Id') == 'LEGACYINSTALLFOLDER')
+        self.assertEqual(legacy.get('Name'), ci.LEGACY_INSTALL_DIR_NAME)
+        shortcut = self.components['StartMenuShortcut'].find('{*}Shortcut')
+        self.assertEqual(shortcut.get('Name') + '.lnk', ci.SHORTCUT_NAME)
+        self.assertEqual(shortcut.get('Target'), '[INSTALLFOLDER]' + ci.APP_EXE)
+
+    def test_the_shortcut_component_is_new_and_keyed_under_the_new_name(self):
+        c = self.components['StartMenuShortcut']
+        self.assertNotEqual(c.get('Guid').lower(), 'd6fd36dc-ca4a-4abc-b8b1-52401c3e74a9')
+        key = c.find('{*}RegistryValue')
+        self.assertEqual((key.get('Root'), key.get('Key'), key.get('KeyPath')), ('HKCU', ci.APP_REG_KEY, 'yes'))
+        self.assertNotEqual(key.get('Key'), ci.LEGACY_REG_KEY)
+
+    def test_the_exe_the_spec_builds_is_the_one_the_msi_and_ci_name(self):
+        sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
+        import exe_version
+        self.assertEqual(exe_version.EXE_NAME, ci.APP_EXE)
+        with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'), encoding='utf-8') as f:
+            spec = f.read()
+        self.assertEqual(spec.count('name=APP_NAME'), 2)                 # EXE and COLLECT
+        self.assertIn('APP_NAME = exe_version.PRODUCT', spec)
+        self.assertIn('version=_version_file', spec)
+
+    # -- the shim (Q3) --------------------------------------------------------------------
+
+    def test_the_shim_is_installed_only_when_an_older_install_is_detected(self):
+        shim = self.components['LegacyPathShim']
+        cond = shim.get('Condition')
+        self.assertFalse(msi_condition(cond, {}), 'a fresh install gets no shim')
+        for prop in ('OLDNAMEPRODUCT', 'OLDINSTALLDIR', 'SHIMMARKER'):
+            with self.subTest(detected=prop):
+                self.assertTrue(msi_condition(cond, {prop: 'x'}))
+                self.assertEqual(ci.shim_expected(prop == 'OLDNAMEPRODUCT', prop == 'OLDINSTALLDIR',
+                                                  prop == 'SHIMMARKER'), True)
+        self.assertTrue(msi_condition(cond, {'OLDNAMEPRODUCT': '{X}', 'OLDINSTALLDIR': 'C:\\', 'SHIMMARKER': '#1'}))
+        self.assertFalse(ci.shim_expected(None, None, None))
+        self.assertFalse(msi_condition(cond, {'WIX_UPGRADE_DETECTED': '{X}'}),
+                         'an upgrade from an earlier WhisperNib alone (fresh, no shim) adds no shim')
+        with self.assertRaises(ValueError):
+            msi_condition('A AND B', {})                                 # the evaluator's own control
+
+    def test_old_name_product_is_a_detect_only_row_below_the_first_whispernib_version(self):
+        self.assertIn(f'<?define FirstNibVersion = "{ci.FIRST_NIB_VERSION}" ?>', self.text)
+        upgrade = self.root.find('{*}Package/{*}Upgrade')
+        self.assertEqual(upgrade.get('Id'), self.root.find('{*}Package').get('UpgradeCode'))
+        row = upgrade.find('{*}UpgradeVersion')
+        self.assertEqual(row.get('Property'), 'OLDNAMEPRODUCT')
+        self.assertEqual(row.get('OnlyDetect'), 'yes', 'MajorUpgrade alone removes products')
+        self.assertEqual(row.get('Maximum'), '$(var.FirstNibVersion)')
+        self.assertEqual(row.get('IncludeMaximum'), 'no')
+        from whisperwriter import updater
+        key = lambda v: updater.version_key(updater.parse_version(v))   # noqa: E731
+        self.assertLess(key(ci.LEGACY_VERSION), key(ci.FIRST_NIB_VERSION))
+        self.assertLess(key('0.2.1'), key(ci.FIRST_NIB_VERSION), 'the last old-name release is below it')
+
+    def test_the_old_folder_and_the_marker_are_searched_where_the_shim_puts_them(self):
+        (folder,) = self.prop_search('OLDINSTALLDIR')
+        self.assertTrue(folder.tag.endswith('}DirectorySearch'))
+        self.assertEqual(folder.get('Path'), r'[LocalAppDataFolder]Programs' + '\\' + ci.LEGACY_INSTALL_DIR_NAME)
+        (marker,) = self.prop_search('SHIMMARKER')
+        self.assertTrue(marker.tag.endswith('}RegistrySearch'))
+        written = self.components['LegacyPathShim'].find('{*}RegistryValue')
+        self.assertEqual((marker.get('Root'), marker.get('Key'), marker.get('Name')),
+                         (written.get('Root'), written.get('Key'), written.get('Name')))
+        self.assertEqual((written.get('Key'), written.get('Name')), (ci.APP_REG_KEY, ci.SHIM_MARKER_VALUE))
+        self.assertEqual(written.get('KeyPath'), 'yes')
+
+    def test_the_shim_is_the_old_exe_name_in_the_old_folder_built_from_the_shim_source(self):
+        shim = self.components['LegacyPathShim']
+        self.assertEqual(shim.get('Directory'), 'LEGACYINSTALLFOLDER')
+        (f,) = shim.findall('{*}File')
+        self.assertEqual(f.get('Name'), ci.LEGACY_EXE)
+        self.assertEqual(f.get('Source'), '$(var.ShimPath)')
+        self.assertIsNone(shim.get('Permanent'), 'uninstalling removes the shim')
+        feature = self.root.find('{*}Package/{*}Feature')
+        self.assertIn('LegacyPathShim', [r.get('Id') for r in feature.findall('{*}ComponentRef')])
+
+    # -- the models folder (Q5) -------------------------------------------------------------
+
+    def test_the_models_folder_follows_the_apps_folder_rule(self):
+        from whisperwriter import app_paths
+        searched = []
+        for prop in ('LEGACYMODELSDIR', 'LEGACYUPDATESDIR'):
+            (s,) = self.prop_search(prop)
+            self.assertTrue(s.tag.endswith('}DirectorySearch'))
+            prefix = '[LocalAppDataFolder]' + app_paths.LEGACY_APP_DIR_NAME + '\\'
+            self.assertTrue(s.get('Path').startswith(prefix), s.get('Path'))
+            searched.append(s.get('Path')[len(prefix):])
+        self.assertEqual(sorted(searched), sorted(app_paths.LOCAL_DATA_MARKERS),
+                         'the same "has content" markers as app_paths.local_data_dir_candidates')
+        (setdir,) = [e for e in self.root.iter() if e.tag.endswith('}SetDirectory')]
+        self.assertEqual(setdir.get('Id'), 'MODELSFOLDER')
+        self.assertEqual(setdir.get('Value'), '[LocalAppDataFolder]WhisperWriter\\models\\')
+        cond = setdir.get('Condition')
+        self.assertFalse(msi_condition(cond, {}), 'a fresh machine: the authored WhisperNib\\models')
+        self.assertTrue(msi_condition(cond, {'LEGACYMODELSDIR': 'x'}))
+        self.assertTrue(msi_condition(cond, {'LEGACYUPDATESDIR': 'x'}))
+        data = next(d for d in self.root.iter() if d.get('Id') == 'UserDataFolder')
+        self.assertEqual(data.get('Name'), app_paths.NEW_APP_DIR_NAME)
+
+
+class RenameShimSource(unittest.TestCase):
+    """packaging/windows/shim/LegacyPathShim.cs: built by the .NET Framework's csc.exe (C# 5)."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(REPO, 'packaging', 'windows', 'shim', 'LegacyPathShim.cs'), encoding='utf-8') as f:
+            cls.text = f.read()
+        with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
+            cls.workflow = f.read()
+
+    def test_it_targets_the_names_ci_checks(self):
+        self.assertIn(f'NewFolderName = "{ci.INSTALL_DIR_NAME}"', self.text)
+        self.assertIn(f'NewExeName = "{ci.APP_EXE}"', self.text)
+
+    def test_it_starts_and_never_waits_or_takes_the_lock(self):
+        self.assertIn('Process.Start(info).Dispose()', self.text)
+        for word in ('WaitForExit', 'Mutex', 'NamedPipe', 'whisperwriter-'):
+            self.assertNotIn(word, self.text)
+
+    def test_the_source_stays_csharp_5(self):
+        code = '\n'.join(l for l in self.text.splitlines() if not l.strip().startswith('//'))
+        self.assertNotRegex(code, r'\$"')            # string interpolation (C# 6)
+        self.assertNotIn('nameof(', code)            # C# 6
+        self.assertNotRegex(code, r'\)\s*=>')        # expression-bodied members (C# 6)
+        self.assertNotIn('?.', code)                 # null-conditional (C# 6)
+
+    def test_the_workflow_builds_it_before_any_msi_and_every_msi_gets_it(self):
+        build = self.workflow.index('- name: Build the rename shim')
+        self.assertLess(build, self.workflow.index('- name: Build the q8_0 MSI'))
+        self.assertIn(r"Microsoft.NET\Framework64\v4.0.30319\csc.exe", self.workflow)
+        self.assertIn('/out:build/shim/WhisperWriter.exe packaging/windows/shim/LegacyPathShim.cs', self.workflow)
+        self.assertIn('ci.py check-shim build/shim/WhisperWriter.exe', self.workflow)
+        self.assertEqual(self.workflow.count('wix build '), 3)
+        self.assertEqual(self.workflow.count('-d "ShimPath=$shim"'), 3)
+        self.assertEqual(self.workflow.count('$shim = (Resolve-Path build/shim/WhisperWriter.exe).Path'), 3)
+
+    def test_it_passes_the_working_directory_through(self):
+        # a hand-made shortcut's "Start in" reaches the new exe: WorkingDirectory is never set
+        code = '\n'.join(l for l in self.text.splitlines() if not l.strip().startswith('//'))
+        self.assertNotIn('WorkingDirectory', code)
+        self.assertIn('UseShellExecute = false', code)
+
+    def test_the_workflow_embeds_the_app_icon_and_checks_it(self):
+        self.assertIn('/win32icon:assets/ww-logo.ico', self.workflow)
+        self.assertIn('ci.py check-shim build/shim/WhisperWriter.exe --icon assets/ww-logo.ico', self.workflow)
+
+    def test_check_shim_accepts_a_small_executable_and_refuses_the_rest(self):
+        with tempfile.TemporaryDirectory() as t:
+            small = os.path.join(t, 'a.exe')
+            write(small, b'MZ' + b'\0' * 100)
+            with contextlib.redirect_stdout(io.StringIO()):
+                ci.main(['check-shim', small])
+            for data in (b'PK' + b'\0' * 100, b'MZ' + b'\0' * ci.SHIM_MAX_BYTES):
+                write(small, data)
+                with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+                    ci.main(['check-shim', small])
+
+
+def fake_ico(sizes):
+    """An .ico file's directory (the image bytes do not matter to the check)."""
+    import struct
+    head = struct.pack('<HHH', 0, 1, len(sizes))
+    return head + b''.join(struct.pack('<BBBBHHII', w % 256, h % 256, 0, 0, 1, 32, 0, 0) for w, h in sizes)
+
+
+def fake_pe(icon_sizes=None, pe32_plus=False):
+    """A minimal PE image whose only resource, when `icon_sizes` is given, is one RT_GROUP_ICON
+    listing those sizes: header, one .rsrc section at RVA 0x1000 / file offset 0x200."""
+    import struct
+    rsrc = b''
+    if icon_sizes is not None:
+        def directory(entry_id, target):
+            return struct.pack('<IIHHHH', 0, 0, 0, 0, 0, 1) + struct.pack('<II', entry_id, target)
+        group = struct.pack('<HHH', 0, 1, len(icon_sizes)) + b''.join(
+            struct.pack('<BBBBHHIH', w % 256, h % 256, 0, 0, 1, 32, 0, i + 1) for i, (w, h) in enumerate(icon_sizes))
+        rsrc = (directory(ci.RT_GROUP_ICON, 0x80000000 | 0x18)      # root -> type
+                + directory(1, 0x80000000 | 0x30)                    # type -> name 1
+                + directory(0x409, 0x48)                             # name -> language -> data entry
+                + struct.pack('<IIII', 0x1000 + 0x58, len(group), 0, 0)
+                + group)
+    opt_size = 240 if pe32_plus else 224
+    dos = b'MZ' + b'\0' * 0x3A + struct.pack('<I', 0x40)
+    coff = b'PE\0\0' + struct.pack('<HHIIIHH', 0x8664, 1, 0, 0, 0, opt_size, 0x22)
+    opt = bytearray(opt_size)
+    struct.pack_into('<H', opt, 0, 0x20B if pe32_plus else 0x10B)
+    if rsrc:
+        struct.pack_into('<II', opt, (112 if pe32_plus else 96) + 16, 0x1000, len(rsrc))
+    section = b'.rsrc\0\0\0' + struct.pack('<IIII', len(rsrc) or 1, 0x1000, max(len(rsrc), 1), 0x200) + b'\0' * 16
+    head = dos + coff + bytes(opt) + section
+    return head + b'\0' * (0x200 - len(head)) + rsrc
+
+
+class ShimIcon(unittest.TestCase):
+    """#44 Q3, user question 2026-12-08: shortcuts made by hand to the old WhisperWriter.exe take
+    their icon from it, so the shim carries the app icon with all its sizes."""
+
+    APP_SIZES = [(16, 16), (20, 20), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
+
+    def test_the_app_icon_has_the_sizes_this_test_assumes(self):
+        with open(os.path.join(REPO, 'assets', 'ww-logo.ico'), 'rb') as f:
+            self.assertEqual(ci.ico_sizes(f.read()), self.APP_SIZES)
+
+    def test_the_resource_reader_finds_the_icon_group(self):
+        for plus in (False, True):
+            with self.subTest(pe32_plus=plus):
+                self.assertEqual(ci.pe_icon_groups(fake_pe(self.APP_SIZES, plus)), [self.APP_SIZES])
+        self.assertEqual(ci.pe_icon_groups(fake_pe(None)), [])
+        with self.assertRaises(ValueError):
+            ci.pe_icon_groups(b'PK' + b'\0' * 100)
+
+    def check(self, exe_bytes, ico_bytes):
+        with tempfile.TemporaryDirectory() as t:
+            exe, ico = os.path.join(t, 'WhisperWriter.exe'), os.path.join(t, 'app.ico')
+            write(exe, exe_bytes)
+            write(ico, ico_bytes)
+            with contextlib.redirect_stdout(io.StringIO()):
+                ci.main(['check-shim', exe, '--icon', ico])
+
+    def test_check_shim_wants_the_same_icon_sizes(self):
+        self.check(fake_pe(self.APP_SIZES), fake_ico(self.APP_SIZES))            # control: passes
+        for label, exe in (('no icon', fake_pe(None)), ('3 of 8 sizes', fake_pe(self.APP_SIZES[:3]))):
+            with self.subTest(label), self.assertRaises(SystemExit):
+                self.check(exe, fake_ico(self.APP_SIZES))
+
+
+class ExeVersion(unittest.TestCase):
+    """packaging/windows/exe_version.py: WhisperNib.exe's version resource (A6)."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
+        import exe_version
+        self.ev = exe_version
+
+    def test_numeric_part(self):
+        self.assertEqual(self.ev.numeric('0.2.2'), (0, 2, 2, 0))
+        self.assertEqual(self.ev.numeric('0.2.2-rc.3'), (0, 2, 2, 0))
+        with self.assertRaises(ValueError):
+            self.ev.numeric('0.2')
+
+    def test_the_names_windows_shows(self):
+        s = self.ev.strings('0.2.2-rc.1')
+        self.assertEqual((s['FileDescription'], s['ProductName'], s['OriginalFilename']),
+                         ('WhisperNib', 'WhisperNib', 'WhisperNib.exe'))
+        self.assertEqual(s['ProductVersion'], '0.2.2-rc.1')
+
+    def test_the_text_is_one_expression_of_pyinstallers_classes(self):
+        made = []
+
+        def record(name):
+            def ctor(*a, **kw):
+                made.append(name)
+                return (name, a, kw)
+            return ctor
+        names = ('VSVersionInfo', 'FixedFileInfo', 'StringFileInfo', 'StringTable', 'StringStruct',
+                 'VarFileInfo', 'VarStruct')
+        # eval of our own generated text, no builtins: the same way PyInstaller reads the file
+        value = eval(self.ev.version_text("0.2.2-rc.1"), {'__builtins__': {}},   # noqa: S307
+                     {n: record(n) for n in names})
+        self.assertEqual(value[0], 'VSVersionInfo')
+        self.assertEqual(value[2]['ffi'][2]['filevers'], (0, 2, 2, 0))
+        structs = [a for a in made if a == 'StringStruct']
+        self.assertEqual(len(structs), len(self.ev.strings('0.2.2')))
+
+
+class RenameRelease(unittest.TestCase):
+    """#44 Q6: the release carries the app MSI under both names, same bytes, both in the sums."""
+
+    def test_the_asset_list(self):
+        self.assertEqual(ci.release_assets('0.2.2', False), [
+            'out/WhisperNib-0.2.2-q8_0.msi', 'out/WhisperNib-0.2.2-app.msi',
+            'out/WhisperWriter-zhTW-0.2.2-app.msi', 'out/whisper-nib-0.2.2-src.zip'])
+        from whisperwriter import updater
+        # what an installed 0.2.0 / 0.2.1 updater looks for is in the list
+        self.assertIn('out/' + updater.msi_asset_name('0.2.2', 'app'), ci.release_assets('0.2.2', False))
+        self.assertIn('out/' + updater.renamed_msi_asset_name('0.2.2', 'app'), ci.release_assets('0.2.2', False))
+        self.assertEqual(ci.msi_name('0.2.2', 'app'), updater.renamed_msi_asset_name('0.2.2', 'app'))
+
+    def test_the_old_name_copy_has_the_same_bytes_and_both_verify_against_the_sums(self):
+        with tempfile.TemporaryDirectory() as t:
+            write(os.path.join(t, 'WhisperNib-0.2.2-app.msi'), b'msi bytes')
+            write(os.path.join(t, 'WhisperNib-0.2.2-q8_0.msi'), b'full')
+            write(os.path.join(t, 'whisper-nib-0.2.2-src.zip'), b'zip')
+            with contextlib.redirect_stdout(io.StringIO()):
+                ci.main(['legacy-app-copy', '--version', '0.2.2', '--out', t])
+                files = ci.release_assets('0.2.2', False, out=t)
+                sums = os.path.join(t, 'SHA256SUMS.txt')
+                ci.main(['sums', sums, *files])
+                ci.main(['verify-sha256', sums, *files])
+            with open(sums, encoding='utf-8') as f:
+                listed = ci.parse_sums(f.read())
+            self.assertEqual(listed['WhisperWriter-zhTW-0.2.2-app.msi'], listed['WhisperNib-0.2.2-app.msi'])
+            self.assertEqual(len(listed), 4)
+
+    def test_the_subcommand_prints_the_list(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ci.main(['release-assets', '--version', '0.2.2', '--f16', 'false'])
+        self.assertEqual(out.getvalue().split(), ci.release_assets('0.2.2', False))
+
+
+class RenameChecks(unittest.TestCase):
+    """The Windows-side checks of ci.py with the registry and LOCALAPPDATA faked."""
+
+    def setUp(self):
+        from unittest import mock
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.env = {'LOCALAPPDATA': os.path.join(self.tmp.name, 'L'), 'APPDATA': os.path.join(self.tmp.name, 'R')}
+        self.reg = {}
+        for p in (mock.patch.dict(os.environ, self.env),
+                  mock.patch.object(ci, 'read_hkcu', lambda key, name: self.reg.get((key, name))),
+                  mock.patch.object(ci, 'hkcu_key_exists', lambda key: any(k == key for k, _ in self.reg))):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def run_check(self, fn):
+        with contextlib.redirect_stdout(io.StringIO()):
+            fn()
+
+    def test_a_fresh_install_has_no_shim(self):
+        self.run_check(ci.check_no_shim)
+        write(ci.shim_path(), b'MZ')
+        with self.assertRaises(SystemExit):
+            self.run_check(ci.check_no_shim)
+
+    def test_a_marker_without_a_shim_fails_the_fresh_check(self):
+        self.reg[(ci.APP_REG_KEY, ci.SHIM_MARKER_VALUE)] = 1
+        with self.assertRaises(SystemExit):
+            self.run_check(ci.check_no_shim)
+
+    def test_the_shim_check(self):
+        write(ci.shim_path(), b'MZ' + b'\0' * 1000)
+        self.reg[(ci.APP_REG_KEY, ci.SHIM_MARKER_VALUE)] = 1
+        self.run_check(ci.check_shim)
+        write(os.path.join(ci.legacy_install_dir(), 'whisper.cpp', 'whisper-server.exe'))
+        with self.assertRaises(SystemExit):
+            self.run_check(ci.check_shim)                            # not alone in its folder
+
+    def test_the_shim_check_wants_the_marker_and_a_small_file(self):
+        write(ci.shim_path(), b'MZ' + b'\0' * 1000)
+        with self.assertRaises(SystemExit):
+            self.run_check(ci.check_shim)
+        self.reg[(ci.APP_REG_KEY, ci.SHIM_MARKER_VALUE)] = 1
+        write(ci.shim_path(), b'MZ' + b'\0' * (ci.SHIM_MAX_BYTES + 1))   # the old PyInstaller exe
+        with self.assertRaises(SystemExit):
+            self.run_check(ci.check_shim)
+
+    def test_the_shortcut_check(self):
+        write(ci.start_menu(ci.SHORTCUT_NAME))
+        self.run_check(ci.check_shortcuts)
+        write(ci.start_menu(ci.LEGACY_SHORTCUT_NAME))
+        with self.assertRaises(SystemExit):
+            self.run_check(ci.check_shortcuts)
+        os.remove(ci.start_menu(ci.LEGACY_SHORTCUT_NAME))
+        self.reg[(ci.LEGACY_REG_KEY, 'StartMenuShortcut')] = 1
+        with self.assertRaises(SystemExit):
+            self.run_check(ci.check_shortcuts)
+
+    def test_the_report_must_come_from_the_new_exe(self):
+        self.run_check(lambda: ci.check_runs_new_exe({'executable': ci.installed_exe()}))
+        with self.assertRaises(SystemExit):
+            self.run_check(lambda: ci.check_runs_new_exe({'executable': ci.shim_path()}))
+        with self.assertRaises(SystemExit):
+            self.run_check(lambda: ci.check_runs_new_exe({}))
+
+    def test_the_gpu_preference_paths_are_the_ones_the_app_copies(self):
+        sys.path.insert(0, os.path.join(REPO, 'src'))
+        from whisperwriter import legacy_install
+        old_exe, old_server, new_exe, new_server = ci.gpu_pref_paths()
+        self.assertEqual(ci.GPU_PREFS_KEY, legacy_install.GPU_PREFS_KEY)
+        import ntpath
+        norm = ntpath.normpath          # legacy_install builds Windows paths, also on Linux
+        pairs = legacy_install.path_pairs(ci.install_dir(), new_exe)
+        self.assertEqual([tuple(norm(p) for p in pair) for pair in pairs],
+                         [(norm(old_exe), norm(new_exe)), (norm(old_server), norm(new_server))])
 
 
 if __name__ == '__main__':

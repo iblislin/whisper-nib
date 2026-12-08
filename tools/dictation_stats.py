@@ -3,7 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Keep a per-day tally of how much the user dictated, outliving the journal.
 
-Reads every "Post-processed line:" whisperwriter.service has logged and merges
+Reads every "Post-processed line:" whispernib.service (whisperwriter.service before the
+0.2.2 rename, #44) has logged and merges
 per-day counts into STATS_TSV. The journal rotates (on 2026-10-07 it reached back
 only to 2026-09-14), so the TSV is the durable record and this script is meant to
 run daily from whisper-dictation-stats.timer.
@@ -47,7 +48,8 @@ def journal_lines():
         with open(JOURNAL_FIXTURE, encoding='utf-8') as f:
             return f.read().splitlines()
     out = subprocess.run(
-        ['journalctl', '--user', '-u', 'whisperwriter.service', '--output=short-iso', '--no-pager'],
+        ['journalctl', '--user', '-u', 'whispernib.service', '-u', 'whisperwriter.service',
+         '--output=short-iso', '--no-pager'],
         capture_output=True, text=True, check=True).stdout
     return out.splitlines()
 
