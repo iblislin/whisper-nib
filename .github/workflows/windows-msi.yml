@@ -466,6 +466,17 @@ jobs:
           gh release edit $env:TAG -R $env:GITHUB_REPOSITORY --notes-file build/notes.md
           gh release view $env:TAG -R $env:GITHUB_REPOSITORY --json assets --jq '.assets[] | [.name, .size] | @tsv'
 
+      # A manual (non-release) run keeps its app MSI for a few days, so a branch can be tried on
+      # a real Windows machine without publishing a release (#69).
+      - name: Upload the app MSI of a manual run
+        if: steps.v.outputs.release != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-app-msi-${{ github.run_number }}
+          path: out/WhisperWriter-zhTW-${{ steps.v.outputs.version }}-app.msi
+          retention-days: 3
+          if-no-files-found: error
+
       - name: Upload logs and reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
