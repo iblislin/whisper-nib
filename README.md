@@ -24,7 +24,7 @@ WhisperNib 是一個 Windows 上的口述輸入工具：按一下快捷鍵，對
 
 **系統需求**：Windows 10 或 11（64 位元）、麥克風；建議有支援 Vulkan 的顯示卡（AMD、NVIDIA、Intel 都可以，驅動程式請用廠商的最新版）。沒有可用的 Vulkan 顯示卡時會自動改用處理器，能用但很慢，一句話可能要數秒到數十秒。
 
-1. 到這個專案的 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)（需要有這個 repo 的讀取權限），在想裝的版本下載 MSI。
+1. 到這個專案的 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)，在想裝的版本下載 MSI。
 2. 從 0.2.0-rc.5 起，每一版有下面幾種 MSI，擇一安裝即可；它們互相取代，裝其中一個會取代另一個，設定會保留：
 
    | 檔案 | 說明 |

@@ -37,11 +37,6 @@ if os.path.basename(default_config) != 'default-config.yaml':
 build_info = os.environ['WW_BUILD_INFO']
 if os.path.basename(build_info) != 'build-info.json':
     raise SystemExit('WW_BUILD_INFO must point at a file named build-info.json')
-# Optional: the read-only update token, a file named update-token that the workflow writes
-# from the WW_UPDATE_TOKEN secret. Without it the updater is disabled ("update token absent").
-update_token = os.environ.get('WW_UPDATE_TOKEN_FILE')
-if update_token and os.path.basename(update_token) != 'update-token':
-    raise SystemExit('WW_UPDATE_TOKEN_FILE must point at a file named update-token')
 
 datas = [
     # (no config_schema.yaml since 0.2.0-rc.4: the schema is src/whisperwriter/config_models.py, code)
@@ -76,8 +71,6 @@ datas = [
     (os.path.join(TRANSLATIONS, 'whisperwriter_*.qm'), 'translations'),
     (os.path.join(QT_TRANSLATIONS, 'qtbase_zh_TW.qm'), 'translations'),
 ]
-if update_token:
-    datas.append((update_token, '.'))
 # OpenCC's dictionaries (.ocd2) and config JSON live inside the package.
 datas += collect_data_files('opencc')
 binaries = collect_dynamic_libs('opencc')

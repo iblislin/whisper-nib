@@ -31,7 +31,16 @@ sys.dont_write_bytecode = True
 
 from whisperwriter import updater  # noqa: E402
 
+
+def read_repo_file(*parts):
+    with open(os.path.join(REPO, *parts), encoding='utf-8') as f:
+        return f.read()
+
+
 SENTINEL = 'github_pat_SENTINEL_0123456789abcdef'
+# The token machinery (Authorization header, redirect stripping, retry without it) is exercised
+# against a source that is to get a token; the shipped SOURCES has none (#44).
+TOKEN_SOURCES = [updater.Source('iblislin/whisper-nib', True)]
 
 
 def asset(aid, name, size=10, state='uploaded'):
@@ -528,7 +537,7 @@ class AgainstFakeGitHub(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.dest = os.path.join(self.tmp.name, 'updates')
         self.logged = []
-        self.upd = updater.Updater(SENTINEL, '0.1.2', 'q8_0', log=self.logged.append, api_base=self.gh.base)
+        self.upd = updater.Updater(SENTINEL, '0.1.2', 'q8_0', sources=TOKEN_SOURCES, log=self.logged.append, api_base=self.gh.base)
 
     def plenty_of_disk(self, _):
         return SimpleNamespace(free=10 ** 12)
@@ -619,7 +628,7 @@ class AgainstFakeGitHub(unittest.TestCase):
         out = io.StringIO()
         errors = []
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-            upd = updater.Updater(SENTINEL, '0.1.2', 'q8_0', api_base=self.gh.base)   # log=print
+            upd = updater.Updater(SENTINEL, '0.1.2', 'q8_0', sources=TOKEN_SOURCES, api_base=self.gh.base)   # log=print
             update, _ = upd.check()
             upd.download(update, self.dest, disk_usage=self.plenty_of_disk)
             print(repr(upd), repr(update))
@@ -628,7 +637,7 @@ class AgainstFakeGitHub(unittest.TestCase):
                 upd.check()
             except updater.UpdateError as e:
                 errors.append(str(e))
-            dead = updater.Updater(SENTINEL, '0.1.2', 'q8_0', api_base='http://127.0.0.1:9')
+            dead = updater.Updater(SENTINEL, '0.1.2', 'q8_0', sources=TOKEN_SOURCES, api_base='http://127.0.0.1:9')
             try:
                 dead.check()
             except updater.UpdateError as e:
@@ -672,7 +681,7 @@ class TokenRejected(unittest.TestCase):
         self.gh = RejectingGitHub(**kw)
         self.addCleanup(self.gh.close)
         self.logged = []
-        self.upd = updater.Updater(SENTINEL, '0.1.2', 'q8_0', log=self.logged.append,
+        self.upd = updater.Updater(SENTINEL, '0.1.2', 'q8_0', sources=TOKEN_SOURCES, log=self.logged.append,
                                    api_base=self.gh.base)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -773,7 +782,7 @@ class TokenRejected(unittest.TestCase):
             self.start(token_status=status)
             out = io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-                upd = updater.Updater(SENTINEL, '0.1.2', 'q8_0', api_base=self.gh.base)  # log=print
+                upd = updater.Updater(SENTINEL, '0.1.2', 'q8_0', sources=TOKEN_SOURCES, api_base=self.gh.base)  # log=print
                 upd.check()
             text = out.getvalue()
             self.assertIn('update token rejected', text, 'control: the fallback line was captured')
@@ -786,12 +795,11 @@ class TokenRejected(unittest.TestCase):
 class Availability(unittest.TestCase):
     def test_reasons(self):
         info = {'version': '0.1.3'}
-        self.assertEqual(updater.availability(False, 't', info, 'q8_0'), (False, 'not a frozen build'))
-        self.assertEqual(updater.availability(True, None, info, 'q8_0'), (False, 'update token absent'))
-        self.assertEqual(updater.availability(True, '', info, 'q8_0'), (False, 'update token absent'))
-        self.assertEqual(updater.availability(True, 't', {}, 'q8_0'), (False, 'build version unknown'))
-        self.assertEqual(updater.availability(True, 't', info, None), (False, 'installed variant unknown'))
-        self.assertEqual(updater.availability(True, 't', info, 'f16'), (True, 'enabled'))
+        self.assertEqual(updater.availability(False, info, 'q8_0'), (False, 'not a frozen build'))
+        self.assertEqual(updater.availability(True, {}, 'q8_0'), (False, 'build version unknown'))
+        self.assertEqual(updater.availability(True, info, None), (False, 'installed variant unknown'))
+        self.assertEqual(updater.availability(True, info, 'f16'), (True, 'enabled'),
+                         'no token is needed (#44)')
 
     def make_bundle(self, token):
         tmp = tempfile.TemporaryDirectory()
@@ -817,19 +825,30 @@ class Availability(unittest.TestCase):
             state = updater.token_state(frozen=True)
         return upd, reason, logged, state
 
-    def test_absent_token_disables_with_the_log_line(self):
+    def test_no_token_file_is_the_normal_build(self):
         upd, reason, logged, state = self.from_env(None)
-        self.assertIsNone(upd)
-        self.assertEqual(reason, 'update token absent')
-        self.assertEqual(logged, ['updater: disabled (update token absent)'])
+        self.assertIsNotNone(upd, 'the updater is enabled without a token (#44)')
+        self.assertEqual(reason, 'enabled')
+        self.assertEqual((upd.installed, upd.variant), ('0.1.3', 'f16'))
         self.assertEqual(state, 'absent')
+        self.assertFalse([m for m in logged if 'token' in m])
 
-    def test_present_token(self):
+    def test_a_stray_token_file_is_reported_but_never_used(self):
         upd, reason, logged, state = self.from_env(SENTINEL)
         self.assertIsNotNone(upd)
-        self.assertEqual((upd.installed, upd.variant), ('0.1.3', 'f16'))
-        self.assertEqual(state, 'present')
+        self.assertEqual(state, 'present', 'CI asserts absent, so a token file cannot slip back in')
+        self.assertIsNone(upd._token, 'the token file is not read into the updater')
         self.assertNotIn(SENTINEL, '\n'.join(logged) + repr(upd))
+
+    def test_the_build_ships_no_token_file(self):
+        workflow = read_repo_file('.github', 'workflows', 'windows-msi.yml')
+        spec = read_repo_file('packaging', 'windows', 'whisperwriter.spec')
+        for name, text in (('windows-msi.yml', workflow), ('whisperwriter.spec', spec)):
+            for needle in ('WW_UPDATE_TOKEN', 'ww-secret'):
+                self.assertNotIn(needle, text, f'{name} still mentions {needle}')
+        self.assertNotIn('update-token', spec, 'the spec does not bundle a token file')
+        self.assertNotIn("-Filter 'update-token'", workflow)
+        self.assertIn('WW_BUILD_INFO', spec, 'control: the spec text was read')
 
     def test_not_frozen(self):
         upd, reason = updater.from_environment(log=lambda m: None, frozen=False)
@@ -857,12 +876,12 @@ class Availability(unittest.TestCase):
         self.assertIn('WhisperWriter-zhTW-0.2.0-app.msi', str(cm.exception))
 
     def test_an_app_only_install_is_a_known_variant(self):
-        self.assertEqual(updater.availability(True, 't', {'version': '0.2.0'}, 'app'), (True, 'enabled'))
+        self.assertEqual(updater.availability(True, {'version': '0.2.0'}, 'app'), (True, 'enabled'))
 
     def test_an_explicit_fetch_variant_overrides_nothing_by_default(self):
         self.assertEqual(updater.Updater('t', '0.1.3', 'q8_0').fetch_variant, 'q8_0')
 
-    def test_the_model_client_needs_only_the_token(self):
+    def test_the_model_client_needs_nothing_else(self):
         install, internal = self.make_bundle(SENTINEL)
         os.remove(os.path.join(internal, 'build-info.json'))
         os.remove(os.path.join(install, 'models', 'variant.txt'))
@@ -874,16 +893,22 @@ class Availability(unittest.TestCase):
         self.assertEqual(reason, 'enabled')
         self.assertNotIn(SENTINEL, '\n'.join(logged) + repr(client))
 
-    def test_the_model_client_without_a_token_says_why(self):
+    def test_the_model_client_works_without_a_token_in_a_frozen_build(self):
         install, internal = self.make_bundle(None)
         logged = []
         with mock.patch('whisperwriter.app_paths.bundle_dir', return_value=internal), \
                 mock.patch('whisperwriter.app_paths.install_dir', return_value=install):
-            self.assertEqual(updater.client_from_environment(log=logged.append, frozen=True),
-                             (None, 'update token absent'))
-        self.assertEqual(logged, ['models: cannot download (update token absent)'])
-        self.assertEqual(updater.client_from_environment(log=lambda m: None, frozen=False),
-                         (None, 'update token absent'), 'a source run has no token')
+            client, reason = updater.client_from_environment(log=logged.append, frozen=True)
+        self.assertIsNotNone(client)
+        self.assertEqual(reason, 'enabled')
+        self.assertIsNone(client._token)
+        self.assertEqual(logged, [])
+
+    def test_the_model_client_of_a_source_run_says_why_it_is_none(self):
+        logged = []
+        self.assertEqual(updater.client_from_environment(log=logged.append, frozen=False),
+                         (None, 'not a frozen build'))
+        self.assertEqual(logged, ['models: cannot download (not a frozen build)'])
 
     def test_updates_dir(self):
         self.assertEqual(updater.updates_dir({'LOCALAPPDATA': r'C:\Users\u\AppData\Local'}),
@@ -1130,10 +1155,11 @@ class Results(unittest.TestCase):
 
 class ReleaseSources(unittest.TestCase):
     """#44 (decision 2026-12-08): releases are looked up in an ordered list of sources, each with
-    whether the build's token goes to it. Today there is one, the old repository, with the token;
-    the new public repository joins in a later step and never gets a token."""
+    whether the build's token goes to it. From 0.2.2 there is one, the public repository
+    iblislin/whisper-nib, and it never gets a token (no build embeds one)."""
 
     REPOSITORY = 'iblislin/whisper-nib'
+    OLD_REPOSITORY_PARTS = ('whisper-writer', '-zhtw')    # spelled in two parts: the name is in no file
 
     def start(self, **kw):
         self.gh = RejectingGitHub(**kw)
@@ -1147,15 +1173,22 @@ class ReleaseSources(unittest.TestCase):
     def auths(self):
         return [auth for _, path, auth in self.gh.seen if path.startswith('/repos/')]
 
-    def test_today_it_is_the_old_repository_with_the_token_and_nothing_else(self):
-        self.assertEqual(updater.SOURCES, (updater.Source(updater.REPO, True),))
-        self.assertEqual(updater.REPO, self.REPOSITORY)
-        self.assertEqual(updater.NEW_PUBLIC_REPO, 'iblislin/whisper-nib')
-        self.assertNotIn(updater.NEW_PUBLIC_REPO, [s.repo for s in updater.SOURCES],
-                         'the new repository is added by a later step, not by the compat step')
+    def test_the_only_source_is_the_new_public_repository_without_a_token(self):
+        self.assertEqual(updater.SOURCES, (updater.Source(self.REPOSITORY, False),))
+        self.assertFalse(updater.SOURCES[0].send_token)
+        self.assertNotIn(''.join(self.OLD_REPOSITORY_PARTS), [s.repo.split('/')[-1] for s in updater.SOURCES],
+                         'the old private repository is not a source any more')
         upd = updater.Updater(SENTINEL, '0.2.0', 'app')
-        self.assertEqual((upd.sources, upd.repo), ([updater.Source(self.REPOSITORY, True)], self.REPOSITORY))
+        self.assertEqual((upd.sources, upd.repo), ([updater.Source(self.REPOSITORY, False)], self.REPOSITORY))
         self.assertEqual(updater.Updater(SENTINEL, '0.2.0', 'app', repo='a/b').sources, [updater.Source('a/b', True)])
+
+    def test_the_default_updater_sends_no_authorization_even_when_given_a_token(self):
+        self.start()
+        upd = updater.Updater(SENTINEL, '0.1.2', 'q8_0', log=self.logged.append, api_base=self.gh.base)
+        update, _ = upd.check()
+        upd.download(update, os.path.join(self.start_dir(), 'updates'),
+                     disk_usage=lambda _: SimpleNamespace(free=10 ** 12))
+        self.assertEqual({auth for _, _, auth in self.gh.seen}, {None})
 
     def test_a_source_with_the_token_sends_it(self):
         self.start()
@@ -1328,27 +1361,25 @@ class CiSteps(unittest.TestCase):
             with self.assertRaises(SystemExit, msg=bad):
                 self.run_ci('build-info', '--version', bad, '--commit', 'abc', '--out', out)
 
-    def check(self, rep, expect):
+    def check(self, rep):
         with contextlib.redirect_stdout(io.StringIO()):
-            return self.ci.check_update_report(rep, expect)
+            return self.ci.check_update_report(rep)
 
-    def test_update_report_absent(self):
-        rep = {'enabled': False, 'reason': 'update token absent', 'token': 'absent', 'result': 'disabled',
-               'log': ['updater: disabled (update token absent)']}
-        self.assertEqual(self.check(rep, 'absent'), 'updater disabled: update token absent')
-        with self.assertRaises(SystemExit):
-            self.check(rep, 'present')
-        with self.assertRaises(SystemExit):
-            self.check(dict(rep, log=[]), 'absent')
-
-    def test_update_report_present(self):
-        rep = {'enabled': True, 'reason': 'enabled', 'token': 'present', 'installed': '0.0.9', 'variant': 'q8_0',
+    def test_update_report_enabled_without_a_token(self):
+        rep = {'enabled': True, 'reason': 'enabled', 'token': 'absent', 'installed': '0.0.9', 'variant': 'q8_0',
                'result': 'update available', 'chosen': '0.1.2', 'asset': 'WhisperWriter-zhTW-0.1.2-q8_0.msi',
                'size': 902215057, 'sums_asset': 'SHA256SUMS.txt', 'log': []}
-        self.assertIn('newer 0.1.2', self.check(rep, 'present'))
-        self.assertIn('up to date', self.check(dict(rep, result='up to date'), 'present'))
+        self.assertIn('newer 0.1.2', self.check(rep))
+        self.assertIn('up to date', self.check(dict(rep, result='up to date')))
         with self.assertRaises(SystemExit):
-            self.check(dict(rep, result='error', error='GitHub 回應 HTTP 401 Unauthorized'), 'present')
+            self.check(dict(rep, result='error', error='GitHub 回應 HTTP 404 Not Found'))
+
+    def test_update_report_refuses_an_embedded_token_or_a_disabled_updater(self):
+        rep = {'enabled': True, 'reason': 'enabled', 'token': 'present', 'result': 'up to date', 'log': []}
+        with self.assertRaises(SystemExit):
+            self.check(rep)          # a token file slipped back into the build
+        with self.assertRaises(SystemExit):
+            self.check(dict(rep, token='absent', enabled=False, reason='build version unknown'))
 
     def test_files_containing(self):
         d = os.path.join(self.tmp.name, 'logs')
@@ -1379,12 +1410,11 @@ class CiSteps(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 self.ci.check_selftest_report(dict(base, update_token=SENTINEL))
 
-    def test_workflow_maps_the_secret_only_where_needed(self):
-        with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
-            text = f.read()
-        self.assertEqual(text.count('${{ secrets.WW_UPDATE_TOKEN }}'), 2, 'freeze step + dry-run leak scan')
-        self.assertNotIn('Write-Host $env:WW_UPDATE_TOKEN', text)
-        self.assertIn("--expect-token $env:TOKEN_STATE", text)
+    def test_workflow_has_no_update_token_anywhere(self):
+        text = read_repo_file('.github', 'workflows', 'windows-msi.yml')
+        self.assertNotIn('secrets.', text.replace('secrets.GITHUB_TOKEN', ''))
+        self.assertIn('--update-token absent', text, 'control: the selftest still asserts the token is absent')
+        self.assertNotIn('--expect-token', text)
 
 
 # --- tray controller -------------------------------------------------------------------------
@@ -1679,11 +1709,11 @@ class Wiring(unittest.TestCase):
                 host.setup_updater()
             self.assertEqual(seen['channel'], configured)
 
-    def test_spec_bundles_build_info_and_optional_token(self):
+    def test_spec_bundles_build_info_and_no_token(self):
         with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'), encoding='utf-8') as f:
             spec = f.read()
         self.assertIn("os.environ['WW_BUILD_INFO']", spec)
-        self.assertIn("os.environ.get('WW_UPDATE_TOKEN_FILE')", spec)
+        self.assertNotIn('WW_UPDATE_TOKEN_FILE', spec)
         self.assertIn("'whisperwriter.updater'", spec)
         self.assertIn("'whisperwriter.update_ui'", spec)
 

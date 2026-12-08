@@ -3,13 +3,12 @@
 """
 In-app updater of the frozen Windows build (docs/windows-msi.md, "應用程式內更新").
 
-Releases are prereleases of the private repository iblislin/whisper-nib, tagged
+Releases are prereleases of the public repository iblislin/whisper-nib, tagged
 win-vX.Y.Z (or win-vX.Y.Z-rc.N, offered only on the `beta` channel, setting updates.channel),
 each with the full q8_0 MSI, the app-only MSI (rc.5 item 22: no ggml model; models are
-downloaded through src/whisperwriter/models.py with the same token) and SHA256SUMS.txt. The build carries a
-read-only fine-grained token (Contents: read, this repository only) that CI writes into the
-bundle from the repository secret WW_UPDATE_TOKEN; a build without it (a fork, a local
-build) has the updater switched off and says "update token absent" in its log.
+downloaded through src/whisperwriter/models.py by the same client) and SHA256SUMS.txt. The
+repository is public, so no request carries credentials: since 0.2.2 a build embeds no token
+and SOURCES lists the one repository with send_token False (#44).
 
 Flow, all user-confirmed: check -> tray notification and 「更新到 X.Y.Z…」 -> confirmation
 dialog -> download the APP-ONLY MSI (whichever MSI is installed) -> verify it against
@@ -50,14 +49,13 @@ Why msiexec cannot replace a file that is still in use, without a helper that wa
     Windows and asserts the app process had ended before the msiexec log's InstallValidate,
     that the log reports no file in use, and that the install did not end with 3010.
 
-A request the token is rejected on (401 or 403) is made once more without it, because the
-releases of a public repository need none (Updater._open, issue #39).
-
-The token never leaves this module except in the Authorization header of requests to
-api.github.com: it is not printed, not put into an exception message, and not sent on a
-redirect to another host (urllib would forward it -- measured 2026-12-03, a cross-host 302
-received `Authorization: Bearer ...` -- so redirects are followed by hand, see
-redirect_headers()).
+The Updater still accepts a token, for a caller that has one and a source that is to get it
+(none of the shipped SOURCES does). Such a token never leaves this module except in the
+Authorization header of requests to api.github.com: it is not printed, not put into an
+exception message, and not sent on a redirect to another host (urllib would forward it --
+measured 2026-12-03, a cross-host 302 received `Authorization: Bearer ...` -- so redirects are
+followed by hand, see redirect_headers()). A request such a token is rejected on (401 or 403)
+is made once more without it (Updater._open, issue #39).
 
 Everything but the HTTP calls and the process launch is a pure function, testable on
 Linux (tests/test_updater.py).
@@ -77,17 +75,12 @@ import urllib.request
 
 from whisperwriter.i18n import translate
 
-REPO = 'iblislin/whisper-nib'
-# The new PUBLIC repository (#44, decision 2026-12-08; there is no rename and no redirect). During
-# the transition CI publishes every release to both repositories. It is NOT in SOURCES yet: a later
-# step makes the first version that queries it (a tokenless source, below). Nothing reads this now.
-NEW_PUBLIC_REPO = 'iblislin/whisper-nib'
-
 # Where releases are looked up, in order: (repository, send the build's token to it). The first
-# source that answers wins (Updater._first_answer). A public repository needs no token, so it is
-# listed with send_token False and never receives an Authorization header.
+# source that answers wins (Updater._first_answer). The repository is public and needs no token,
+# so it is listed with send_token False and never receives an Authorization header (#44: from
+# 0.2.2 the only source, and no build embeds a token).
 Source = collections.namedtuple('Source', 'repo send_token')
-SOURCES = (Source(REPO, True),)
+SOURCES = (Source('iblislin/whisper-nib', send_token=False),)
 API_BASE = 'https://api.github.com'
 API_HOST = 'api.github.com'
 USER_AGENT = 'WhisperNib-updater'
@@ -103,7 +96,7 @@ CHANNELS = ('stable', 'beta')
 DEFAULT_CHANNEL = 'stable'
 SUMS_NAME = 'SHA256SUMS.txt'
 BUILD_INFO_FILE = 'build-info.json'     # {"version": "0.1.3" or "0.2.0-rc.1", "commit": "..."}; CI writes it
-TOKEN_FILE = 'update-token'             # only in a CI build with the secret set
+TOKEN_FILE = 'update-token'             # no build ships it since 0.2.2; token_state() reports it
 VARIANTS = ('q8_0', 'f16', 'app')       # what models/variant.txt of an install can say
 # rc.5 item 22: the in-app updater always fetches the app-only MSI, whatever is installed; a
 # model comes from the models release (src/whisperwriter/models.py), never from the MSI.
@@ -434,12 +427,11 @@ def updates_dir(environ=None):
     return updates_dirs(environ)[0]
 
 
-def availability(frozen, token, build_info, variant):
-    """(enabled, reason). The reason is what the log says when the updater is off."""
+def availability(frozen, build_info, variant):
+    """(enabled, reason). The reason is what the log says when the updater is off.
+    No token is needed (#44: the release repository is public)."""
     if not frozen:
         return False, 'not a frozen build'
-    if not token:
-        return False, 'update token absent'
     if parse_version(build_info.get('version')) is None:
         return False, 'build version unknown'
     if variant not in VARIANTS:
@@ -685,41 +677,39 @@ def from_environment(log=print, frozen=None, channel=DEFAULT_CHANNEL):
     frozen = app_paths.is_frozen(frozen)
     bundle = app_paths.bundle_dir(frozen)
     info = load_build_info(bundle)
-    token = load_token(bundle) if frozen else None
     variant = installed_variant(app_paths.install_dir(frozen))
-    enabled, reason = availability(frozen, token, info, variant)
+    enabled, reason = availability(frozen, info, variant)
     if not enabled:
         log(f'updater: disabled ({reason})')
         return None, reason
     channel = normalize_channel(channel)
     log(f'updater: enabled (installed {info["version"]}, variant {variant}, channel {channel})')
     # the app-only MSI is what an update fetches, whichever MSI is installed (rc.5 item 22)
-    return Updater(token, info['version'], variant, log=log, channel=channel,
+    return Updater(None, info['version'], variant, log=log, channel=channel,
                    fetch_variant=APP_VARIANT), reason
 
 
 def client_from_environment(log=print, frozen=None):
     """
-    (Updater or None, reason): the GitHub client the model download uses -- the same read-only
-    token as the updater, but needing nothing else: no version, no installed variant.
-    None with the reason 'update token absent' for a build without the token (a source run, a
-    fork); the models folder can then still be filled by hand (docs/models.md).
+    (Updater or None, reason): the GitHub client the model download uses -- the same tokenless
+    sources as the updater, but needing nothing else: no version, no installed variant.
+    None with the reason 'not a frozen build' for a source run; the models folder can then
+    still be filled by hand (docs/models.md).
     """
     from whisperwriter import app_paths
     frozen = app_paths.is_frozen(frozen)
-    bundle = app_paths.bundle_dir(frozen)
-    token = load_token(bundle) if frozen else None      # like from_environment: frozen builds only
-    if not token:
-        log('models: cannot download (update token absent)')
-        return None, 'update token absent'
-    info = load_build_info(bundle)
-    return Updater(token, info.get('version') or '0.0.0', installed_variant(
+    if not frozen:
+        log('models: cannot download (not a frozen build)')
+        return None, 'not a frozen build'
+    info = load_build_info(app_paths.bundle_dir(frozen))
+    return Updater(None, info.get('version') or '0.0.0', installed_variant(
         app_paths.install_dir(frozen)) or APP_VARIANT, log=log,
         fetch_variant=APP_VARIANT), 'enabled'
 
 
 def token_state(frozen=None):
-    """'present' / 'absent' for --selftest; never the value."""
+    """'present' / 'absent' for --selftest; never the value. No build ships a token since
+    0.2.2, and nothing reads one: CI asserts 'absent' so a token file cannot slip back in."""
     from whisperwriter import app_paths
     return 'present' if load_token(app_paths.bundle_dir(frozen)) else 'absent'
 
@@ -1017,7 +1007,7 @@ def describe_result(result):
 
 def cli_main(argv):
     """
-    Check for an update with the build's own token and version; never download.
+    Check for an update with the build's own version; never download.
     Writes a JSON report (the windowed exe has no usable stdout). Exit 0 when the check
     ran or the updater is disabled, 2 when the check failed.
     """

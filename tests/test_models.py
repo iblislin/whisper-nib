@@ -316,7 +316,7 @@ class FakeModelsRelease:
             s.server_close()
 
     def route(self, h):
-        prefix = f'/repos/{updater.REPO}/releases/'
+        prefix = f'/repos/{updater.SOURCES[0].repo}/releases/'
         if h.path == prefix + f'tags/{models.MODELS_TAG}':
             if self.tag_status != 200:
                 h.send_response(self.tag_status)
@@ -372,12 +372,12 @@ class Download(unittest.TestCase):
     def models_dir_files(self):
         return sorted(os.listdir(self.lay.dir)) if os.path.isdir(self.lay.dir) else []
 
-    def test_the_listing_comes_from_the_models_release_with_the_token(self):
+    def test_the_listing_comes_from_the_models_release_without_a_token(self):
         listing = self.listing()
         self.assertEqual([m.file for m in listing.models], [Q8, F16])
         path, auth = self.gh.seen[0]
-        self.assertEqual(path, f'/repos/{updater.REPO}/releases/tags/{models.MODELS_TAG}')
-        self.assertEqual(auth, f'Bearer {SENTINEL}', 'control: the API request carries the token')
+        self.assertEqual(path, f'/repos/{updater.SOURCES[0].repo}/releases/tags/{models.MODELS_TAG}')
+        self.assertIsNone(auth, 'the shipped source is tokenless (#44), so no Authorization header')
 
     def test_success_verifies_the_sha256_then_renames_atomically(self):
         seen_part = []

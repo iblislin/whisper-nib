@@ -95,8 +95,6 @@ jobs:
           IN_VERSION: ${{ inputs.version }}
           IN_SWRAST: ${{ inputs.vulkan_swrast }}
           RUN_NUMBER: ${{ github.run_number }}
-          # true/false only; the secret itself is mapped into the two steps that need it
-          HAS_UPDATE_TOKEN: ${{ secrets.WW_UPDATE_TOKEN != '' }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           if ($env:REF_TYPE -eq 'tag') {
@@ -115,9 +113,7 @@ jobs:
           "release=$release" >> $env:GITHUB_OUTPUT
           "swrast=$swrast" >> $env:GITHUB_OUTPUT
           "commit=$(git rev-parse HEAD)" >> $env:GITHUB_OUTPUT
-          $token = if ($env:HAS_UPDATE_TOKEN -eq 'true') { 'present' } else { 'absent' }
-          "update_token=$token" >> $env:GITHUB_OUTPUT
-          Write-Host "version $version (msi $msiVersion), release $release, swrast $swrast, update token $token"
+          Write-Host "version $version (msi $msiVersion), release $release, swrast $swrast"
           New-Item -ItemType Directory -Force logs, build, out | Out-Null
 
       # ---- whisper.cpp (cached) -------------------------------------------------------------
@@ -195,14 +191,12 @@ jobs:
           git diff --stat -- translations
           Get-ChildItem translations -Filter '*.qm' | Select-Object Name, Length
 
-      # The read-only update token (docs/windows-msi.md, 應用程式內更新) goes into the bundle
-      # as _internal\update-token. It is written outside the workspace, never echoed, and
-      # deleted right after PyInstaller copied it; GitHub also masks it in the log.
+      # No update token is embedded (#44, docs/windows-msi.md, 應用程式內更新): the updater reads the
+      # public release repository without credentials.
       - name: Freeze the app (PyInstaller)
         env:
           VERSION: ${{ steps.v.outputs.version }}
           COMMIT: ${{ steps.v.outputs.commit }}
-          WW_UPDATE_TOKEN: ${{ secrets.WW_UPDATE_TOKEN }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           New-Item -ItemType Directory -Force build/cfg | Out-Null
@@ -210,23 +204,9 @@ jobs:
           python packaging/windows/ci.py build-info --version $env:VERSION --commit $env:COMMIT --out build/cfg/build-info.json
           $env:WW_DEFAULT_CONFIG = (Resolve-Path build/cfg/default-config.yaml).Path
           $env:WW_BUILD_INFO = (Resolve-Path build/cfg/build-info.json).Path
-          $secretDir = Join-Path $env:RUNNER_TEMP 'ww-secret'
-          if ($env:WW_UPDATE_TOKEN) {
-            New-Item -ItemType Directory -Force $secretDir | Out-Null
-            $env:WW_UPDATE_TOKEN_FILE = Join-Path $secretDir 'update-token'
-            [IO.File]::WriteAllText($env:WW_UPDATE_TOKEN_FILE, $env:WW_UPDATE_TOKEN.Trim())
-            Write-Host 'update token: present (bundled)'
-          } else {
-            Write-Host 'update token: absent (the updater will be disabled)'
-          }
-          try {
-            python -m PyInstaller --noconfirm --clean packaging/windows/whisperwriter.spec --distpath build/dist --workpath build/pyi
-          } finally {
-            if (Test-Path $secretDir) { Remove-Item -Recurse -Force $secretDir }
-          }
+          python -m PyInstaller --noconfirm --clean packaging/windows/whisperwriter.spec --distpath build/dist --workpath build/pyi
           Get-ChildItem build/dist/WhisperNib | Select-Object Name, Length
           Get-ChildItem build/dist/WhisperNib/_internal -Filter 'build-info.json' | Select-Object Name, Length
-          Get-ChildItem build/dist/WhisperNib/_internal -Filter 'update-token' | Select-Object Name, Length
 
       # The models release and its file names come from src/whisperwriter/models.py, the constant the app
       # shares (rc.5 item 22); nothing here spells them out.
@@ -255,18 +235,12 @@ jobs:
       - name: Smoke - frozen app selftest (config, backend, OpenCC, job object)
         env:
           VERSION: ${{ steps.v.outputs.version }}
-          TOKEN_STATE: ${{ steps.v.outputs.update_token }}
-        run: python packaging/windows/ci.py smoke-selftest --exe build/stage/WhisperNib.exe --wav wcpp-out/samples/jfk.wav --report logs/selftest-stage.json --load-only --variant q8_0 --version $env:VERSION --update-token $env:TOKEN_STATE --model-source bundled
+        run: python packaging/windows/ci.py smoke-selftest --exe build/stage/WhisperNib.exe --wav wcpp-out/samples/jfk.wav --report logs/selftest-stage.json --load-only --variant q8_0 --version $env:VERSION --update-token absent --model-source bundled
 
-      # With the token: the frozen app lists the real releases and names the one it would
-      # offer (or "up to date"); nothing is downloaded. Without it: proves the updater is
-      # disabled with "update token absent". The secret is mapped here only to check that
-      # no report or log file contains it.
+      # The frozen app lists the real releases of the public repository, without credentials, and
+      # names the one it would offer (or "up to date"); nothing is downloaded.
       - name: Updater check (dry run, no download)
-        env:
-          TOKEN_STATE: ${{ steps.v.outputs.update_token }}
-          WW_UPDATE_TOKEN: ${{ secrets.WW_UPDATE_TOKEN }}
-        run: python packaging/windows/ci.py update-check --exe build/stage/WhisperNib.exe --report logs/update-check.json --expect-token $env:TOKEN_STATE
+        run: python packaging/windows/ci.py update-check --exe build/stage/WhisperNib.exe --report logs/update-check.json
 
       - name: Smoke - killing the app kills whisper-server
         run: python packaging/windows/ci.py smoke-kill --load-only --exe build/stage/WhisperNib.exe --wav wcpp-out/samples/jfk.wav --report logs/selftest-kill.json
