@@ -485,19 +485,20 @@ def _non_ascii_path_error(path):
 
 def process_paths(model, vad=None, platform=None, short_path=None):
     """
-    How a whisper.cpp process is given the model and VAD files: (cwd, model_arg, vad_arg).
+    How a whisper.cpp process is given the model and VAD files: (model_arg, vad_arg).
 
     On Windows whisper.cpp opens `-m` / `-vm` through the ANSI code page, so a path with
     characters outside ASCII (a Chinese folder name, a Chinese user name under %LOCALAPPDATA%)
     is mangled and the load aborts with 0xC0000409 (#79). Linux, macOS and a path that is
-    pure ASCII on Windows are returned unchanged (cwd None). Otherwise, per file with a
-    non-ASCII path:
+    pure ASCII on Windows are returned unchanged. A Windows path that is not ASCII is replaced
+    by its 8.3 short path (GetShortPathNameW), accepted only when that is pure ASCII: with 8.3
+    names disabled on the volume Windows hands back the long name, which is no help, and the
+    result is a WhisperCppError telling the user to move the file.
 
-    1. its ASCII base name, with the process started in the file's folder (`cwd`); the first
-       such file picks the folder, and a later one in the same folder shares it;
-    2. else the 8.3 short path (GetShortPathNameW), accepted only when it is pure ASCII --
-       with 8.3 names disabled Windows hands back the long name, which is no help;
-    3. else WhisperCppError: the file has to move to an ASCII-only folder.
+    The process's working directory is deliberately NOT part of this: starting whisper-server
+    in the model's folder (so that a bare file name would do) would make ggml's backend loader,
+    which also looks in the current directory for ggml-*.dll, load a DLL planted in a folder
+    the user can write to. See server_cwd.
 
     Args:
         model (str): the model file (absolute, as parse_options resolves it).
@@ -506,38 +507,41 @@ def process_paths(model, vad=None, platform=None, short_path=None):
         short_path (callable | None): path -> 8.3 path or None; windows_short_path by default.
 
     Returns:
-        tuple: (cwd, model_arg, vad_arg); cwd is None when the process keeps the app's own
-        working directory, vad_arg is None when `vad` is.
+        tuple: (model_arg, vad_arg); vad_arg is None when `vad` is.
 
     Raises:
-        WhisperCppError: when a file's path is not ASCII and no ASCII form of it exists.
+        WhisperCppError: when a file's path is not ASCII and it has no ASCII short path.
     """
     if (platform or sys.platform) != 'win32':
-        return None, model, vad
-    files = [p for p in (model, vad) if p]
-    if all(p.isascii() for p in files):
-        return None, model, vad
+        return model, vad
     short_path = short_path or windows_short_path
-    cwd = None
     args = []
     for path in (model, vad):
-        if not path:
+        if not path or path.isascii():
             args.append(path)
-            continue
-        if path.isascii():
-            # absolute and ASCII: valid whatever the working directory becomes
-            args.append(ntpath.abspath(path))
-            continue
-        folder, base = ntpath.split(ntpath.abspath(path))
-        if base.isascii() and (cwd is None or ntpath.normcase(cwd) == ntpath.normcase(folder)):
-            cwd = cwd or folder
-            args.append(base)
             continue
         short = short_path(path)
         if not short or not short.isascii():
             raise _non_ascii_path_error(path)
         args.append(short)
-    return cwd, args[0], args[1]
+    return args[0], args[1]
+
+
+def server_cwd(server_path, platform=None):
+    """
+    The working directory whisper-server is started in: its own folder on Windows, the app's
+    (None) elsewhere.
+
+    ggml's backend loader (GGML_BACKEND_DL, the Windows build) searches the executable's
+    folder AND the current directory for ggml-*.dll. The app's own working directory depends
+    on how it was launched, and a user-writable model folder must never be the one searched
+    (#79), so the folder that holds the bundled DLLs anyway is made explicit. Never derived
+    from a model or VAD path.
+    """
+    if (platform or sys.platform) != 'win32':
+        return None
+    folder = ntpath.dirname(server_path or '')
+    return folder if ntpath.isabs(folder) else None
 
 
 def build_server_command(opts, port, file_args=None):
@@ -762,12 +766,13 @@ class WhisperCppServer:
                 with other flags as soon as the device lines show, before the model load.
         """
         last_error = None
-        # #79: on Windows a non-ASCII model path is given as a base name + working directory
-        cwd, model_arg, vad_arg = process_paths(self.opts['model_path'], self.opts['vad_model_path'])
-        if (cwd, model_arg, vad_arg) != (None, self.opts['model_path'], self.opts['vad_model_path']):
-            note = ('the model path has non-ASCII characters; whisper-server is given '
-                    f"{ntpath.basename(model_arg)} {'from its folder' if cwd else 'as a short path'} "
-                    '(file name only, #79)')
+        # #79: on Windows a non-ASCII model path is given as its 8.3 short path; the working
+        # directory is the server's own folder, never the model's (server_cwd)
+        model_arg, vad_arg = process_paths(self.opts['model_path'], self.opts['vad_model_path'])
+        cwd = server_cwd(self.opts['server_path'])
+        if (model_arg, vad_arg) != (self.opts['model_path'], self.opts['vad_model_path']):
+            note = ('the model path has non-ASCII characters; whisper-server is given the 8.3 short '
+                    f'name {ntpath.basename(model_arg)} (file name only, #79)')
             self._log(f'whisper.cpp: {note}')
             if self._server_log is not None:
                 self._server_log.event(note)
@@ -785,7 +790,7 @@ class WhisperCppServer:
                     stderr=subprocess.STDOUT,
                     # no console window flashing up on Windows; 0 elsewhere
                     creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
-                    **({'cwd': cwd} if cwd else {}))
+                    **({'cwd': cwd} if cwd else {}))   # Windows: the server's own folder
             except OSError as e:
                 raise WhisperCppError(f"cannot start whisper-server '{self.opts['server_path']}': {e}") from e
             # Windows: kill the server with the app even on a crash or a forced kill

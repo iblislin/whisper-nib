@@ -602,6 +602,16 @@ def cmd_smoke_nonascii(args):
     print(f'non-ASCII app folder: {dest}  (ascii form {dest!a})', flush=True)
     shutil.copytree(args.stage, dest)
     try:
+        # The app hands whisper-server the 8.3 short path of a non-ASCII model path. Show the
+        # one it will use, and stop here when the volume has no 8.3 names: nothing then proves
+        # the workaround (the app itself would refuse with its own error).
+        from whisperwriter import whispercpp_backend as wcpp
+        model = os.path.join(dest, 'models', INSTALLED_MODEL_NAME)
+        short = wcpp.windows_short_path(model)
+        print(f'model: {model}\nits 8.3 short path: {short}', flush=True)
+        if not short or not short.isascii():
+            fail('this volume has no 8.3 short names; the test needs a folder where they exist '
+                 '(the runner\'s C: normally has them)')
         rep = run_selftest(os.path.join(dest, APP_EXE), args.wav, args.report,
                            extra=load_only_flag(args.load_only))
         app_log_tail(25)

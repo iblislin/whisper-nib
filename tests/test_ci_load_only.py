@@ -178,7 +178,7 @@ class NonAsciiFolder(unittest.TestCase):
     """#79: the staged app is copied into a folder named with Chinese characters and a space, and
     the selftest runs from there; it passes only when the backend's workaround line is in the log."""
 
-    def run_it(self, log_lines, dest_name=None):
+    def run_it(self, log_lines, dest_name=None, short=lambda path: 'C:\\NONASC~1\\MODELS\\GGML-T~1.BIN'):
         seen = {}
         with tempfile.TemporaryDirectory() as tmp:
             stage = os.path.join(tmp, 'stage')
@@ -194,7 +194,9 @@ class NonAsciiFolder(unittest.TestCase):
                 return load_only_report(server_log=log)
             dest = os.path.join(tmp, ci.NON_ASCII_DIR if dest_name is None else dest_name)
             args = argparse.Namespace(stage=stage, dest=dest, wav='x.wav', report='r.json', load_only=True)
-            with mock.patch.object(ci, 'run_selftest', fake), mock.patch.object(ci, 'expected_probe', lambda: None):
+            from whisperwriter import whispercpp_backend as wcpp
+            with mock.patch.object(ci, 'run_selftest', fake), mock.patch.object(ci, 'expected_probe', lambda: None), \
+                    mock.patch.object(wcpp, 'windows_short_path', short):
                 try:
                     quiet(ci.cmd_smoke_nonascii, args)
                 finally:
@@ -212,6 +214,11 @@ class NonAsciiFolder(unittest.TestCase):
     def test_a_load_without_the_workaround_line_does_not_count(self):
         with self.assertRaises(SystemExit):
             self.run_it(['server | ready', 'app    | started'])
+
+    def test_a_volume_without_8_3_names_proves_nothing_and_is_refused(self):
+        for short in (lambda path: None, lambda path: path):     # the call failed / the long name came back
+            with self.subTest(short=short), self.assertRaises(SystemExit):
+                self.run_it([ci.NON_ASCII_NOTE], short=short)
 
     def test_an_ascii_folder_proves_nothing_and_is_refused(self):
         for name in ('ascii folder', '非ASCII'):      # no non-ASCII characters / no space

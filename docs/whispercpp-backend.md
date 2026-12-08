@@ -194,11 +194,12 @@ ggml-vulkan 沒有 CPU fallback，device lost 會讓 whisper-server 整個結束
 whisper.cpp 在 Windows 以 ANSI 字碼頁開啟 `-m`／`-vm` 的檔案，路徑含中文時會被轉壞，server 以 0xC0000409 結束。`whispercpp_backend.process_paths(model, vad)` 決定實際給 server 的參數：
 
 - 路徑全是 ASCII（或不是 Windows）：照舊，不改任何東西。
-- 否則：工作目錄設為模型所在資料夾，`-m` 只給檔名；VAD 在同一資料夾時同樣只給檔名。
-- 檔名本身不是 ASCII、或 VAD 在另一個非 ASCII 資料夾：改用 8.3 短路徑（`GetShortPathNameW`），且只在結果是純 ASCII 時採用（磁碟機停用 8.3 時 Windows 會原樣回傳長路徑）。
-- 仍沒有 ASCII 形式：`WhisperCppError`，訊息請使用者把檔案移到純 ASCII 路徑（有 zh-TW 翻譯，經系統匣通知顯示）。
-- 用到上述變通時，`whisper-server.log` 與 console 各記一行（只含檔名，不含路徑）。`whisper-server.exe` 本身在中文路徑可以正常啟動，所以不動它的呼叫方式。
-- 提示詞 token 數由 Python 直接讀模型檔計算，不經 whisper.cpp，不受影響。
+- 否則：對該檔案取 8.3 短路徑（`GetShortPathNameW`），且只在結果是純 ASCII 時採用（磁碟機停用 8.3 時 Windows 會原樣回傳長路徑）。
+- 沒有 ASCII 形式：`WhisperCppError`，訊息請使用者把檔案移到純 ASCII 路徑或啟用 8.3 短檔名（有 zh-TW 翻譯，經 `ENGINE_FAILED` 通知顯示）。
+- 用到短路徑時，`whisper-server.log` 與 console 各記一行（只含短檔名，不含路徑）。
+- **絕不把工作目錄設成模型所在資料夾**：Windows 版 whisper.cpp 以 `GGML_BACKEND_DL=ON` 建置，ggml 的 backend 載入器除了執行檔所在資料夾，也會搜尋目前工作目錄的 `ggml-*.dll`；模型資料夾（下載、桌面）使用者可寫，等於讓人放一個 DLL 就被載入。因此 Windows 上 `server_cwd()` 明確把工作目錄設為 `whisper-server.exe` 自己的資料夾（原本是繼承 app 的工作目錄，隨啟動方式而異）；其他平台不變。
+- `whisper-server.exe` 本身在中文路徑可以正常啟動，所以呼叫方式不動。提示詞 token 數由 Python 直接讀模型檔計算，不經 whisper.cpp，不受影響。
+- Windows CI 的 `smoke-nonascii` 把整個 staged app 複製到 `build\非 ASCII 路徑\`，印出模型的 8.3 短路徑，再跑 `--selftest --load-only`，並要求 `whisper-server.log` 有上述那一行。
 
 ## Phase 2 需要的東西（未做）
 
