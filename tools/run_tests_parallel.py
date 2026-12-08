@@ -175,7 +175,9 @@ def run_worker(modules, result_path, tests_dir=TESTS_DIR):
     with open(result_path + '.tmp', 'w', encoding='utf-8') as handle:
         json.dump(report, handle)
     os.replace(result_path + '.tmp', result_path)
-    return 0
+    failed = any(e['failures'] or e['errors'] or e['unexpected_successes']
+                 for e in report['modules'].values())
+    return 1 if failed else 0
 
 
 # ---------------------------------------------------------------- the parent

@@ -8,6 +8,7 @@ Run: ~/venv/whisper-writer/bin/python -m unittest tests.test_run_tests_parallel
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -171,6 +172,9 @@ class EndToEndTest(unittest.TestCase):
             self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
             self.assertIn('FAILURE: test_c.T.test_bad  (module test_c', proc.stdout)
             self.assertIn('Ran 3 tests', proc.stdout)
+            # The shard holding the failure exits 1 itself; the other one exits 0.
+            self.assertEqual(sorted(re.findall(r'finished exit=(\d+)', proc.stdout)),
+                             ['0', '1'])
             self.assertEqual(sorted(rtp.load_durations(durations)),
                              ['test_a', 'test_b', 'test_c'])
             seen = []
