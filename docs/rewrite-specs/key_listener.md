@@ -352,7 +352,14 @@ Platform notes and quirks:
   differently and are unmapped. `NUMPAD_ENTER` is never produced by pynput.
 - **[QUIRK]** Upper-case characters are not mapped: a letter typed with Shift held may arrive as
   `'A'` and is then unmapped (so `shift+a` cannot activate under pynput on platforms that report
-  the shifted character).
+  the shifted character). **Changed on Windows (#78):** when the character lookup misses and the
+  platform is `win32`, the key is looked up by its virtual-key number instead: `0x30`–`0x39`
+  (digits), `0x41`–`0x5A` (letters) and the OEM keys `0xBA ;`, `0xBB =`, `0xBC ,`, `0xBD -`,
+  `0xBE .`, `0xBF /`, `0xC0 \``, `0xDB [`, `0xDC \`, `0xDD ]`, `0xDE '` (the same codes as the
+  characters above). Windows pynput reports a control character while Ctrl is held (Ctrl+/ is
+  `'\x1f'`, Ctrl+A `'\x01'`), so `ctrl+slash` could be neither recorded nor activated; Shift+letter
+  now maps to the letter too. The numpad numbers above are unchanged; other platforms keep the
+  quirk. The same lookup serves the settings window's recording, which listens through this backend.
 - `F21`–`F24`, the extra mouse buttons and the second media set beyond those listed are never
   produced by pynput.
 

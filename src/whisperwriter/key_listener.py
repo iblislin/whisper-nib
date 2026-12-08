@@ -18,6 +18,7 @@ import enum
 import errno
 import select
 import signal
+import sys
 import threading
 from abc import ABC, abstractmethod
 
@@ -500,6 +501,28 @@ class EvdevBackend(InputBackend):
         self.devices = []
 
 
+# Windows virtual-key numbers of the keys whose character changes with the modifiers held
+# (digits, letters and the OEM punctuation keys) -> KeyCode name. The punctuation names are the
+# ones PynputBackend maps from the plain character (VK_OEM_1 is ';', VK_OEM_2 is '/', ...).
+_WINDOWS_OEM_VK_NAMES = {
+    0xBA: 'SEMICOLON', 0xBB: 'EQUALS', 0xBC: 'COMMA', 0xBD: 'MINUS', 0xBE: 'PERIOD',
+    0xBF: 'SLASH', 0xC0: 'BACKQUOTE', 0xDB: 'LEFT_BRACKET', 0xDC: 'BACKSLASH',
+    0xDD: 'RIGHT_BRACKET', 0xDE: 'QUOTE',
+}
+_DIGIT_NAMES = 'ZERO ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT NINE'.split()
+
+
+def _windows_vk_map():
+    """Virtual-key number -> KeyCode for digits (0x30-0x39), letters (0x41-0x5A) and the OEM keys.
+
+    The numpad (0x60-0x6F) is not here: its numbers are mapped directly by the backend.
+    """
+    mapping = {0x30 + n: KeyCode[name] for n, name in enumerate(_DIGIT_NAMES)}
+    mapping.update({vk: KeyCode[chr(vk)] for vk in range(0x41, 0x5B)})
+    mapping.update({vk: KeyCode[name] for vk, name in _WINDOWS_OEM_VK_NAMES.items()})
+    return mapping
+
+
 class PynputBackend(InputBackend):
     """Keyboard and mouse hooks through pynput.
 
@@ -511,10 +534,14 @@ class PynputBackend(InputBackend):
     #: Upper bound on waiting for one listener to become ready, in seconds.
     READY_TIMEOUT = 2.0
 
-    def __init__(self):
+    def __init__(self, platform=None):
         self.keyboard = None
         self.mouse = None
         self.key_map = {}
+        #: Windows virtual-key number -> KeyCode, the fallback when the key's character misses.
+        self.vk_map = {}
+        #: Injectable for tests; only 'win32' enables the virtual-key fallback.
+        self.platform = platform or sys.platform
         self.keyboard_listener = None
         self.mouse_listener = None
 
@@ -540,6 +567,7 @@ class PynputBackend(InputBackend):
             from pynput import keyboard, mouse
             self.keyboard, self.mouse = keyboard, mouse
             self.key_map = self._build_key_map()
+            self.vk_map = _windows_vk_map()
         retired = (self.keyboard_listener, self.mouse_listener)
         keyboard_listener = self.keyboard.Listener(on_press=self._on_keyboard_press,
                                                    on_release=self._on_keyboard_release)
@@ -601,7 +629,8 @@ class PynputBackend(InputBackend):
         characters.update(zip("-=[];'`\\,./",
                               ['MINUS', 'EQUALS', 'LEFT_BRACKET', 'RIGHT_BRACKET', 'SEMICOLON',
                                'QUOTE', 'BACKQUOTE', 'BACKSLASH', 'COMMA', 'PERIOD', 'SLASH']))
-        # Only lower-case characters: a Shift-typed 'A' stays unmapped (spec quirk, kept).
+        # Only lower-case characters here; a Shift-typed 'A' (and Ctrl+key, which pynput reports
+        # as a control character) is resolved by the virtual-key fallback in `_lookup` (#78).
         for char, name in characters.items():
             mapping[key_code.from_char(char)] = KeyCode[name]
 
@@ -625,13 +654,29 @@ class PynputBackend(InputBackend):
     def _on_keyboard_release(self, key):
         self._on_key(key, False)
 
+    def _lookup(self, key):
+        """KeyCode of a pynput key, or None.
+
+        The key (its character) is tried first. On Windows, while Ctrl is held pynput reports a
+        control character instead (Ctrl+/ is ``'\\x1f'``, Ctrl+A ``'\\x01'``) and Shift+A is
+        ``'A'``, so a miss falls back to the key's virtual-key number, which does not depend on
+        the modifiers (#78). Other platforms report the plain character and keep the direct
+        lookup only.
+        """
+        key_code = self.key_map.get(key)
+        if key_code is None and self.platform == 'win32':
+            vk = getattr(key, 'vk', None)
+            if vk is not None:
+                key_code = self.vk_map.get(vk)
+        return key_code
+
     def _on_key(self, key, is_press):
         """Deliver a mapped key; report every key as activity afterwards.
 
         An exception from ``on_input_event`` propagates and ends the pynput listener (spec
         quirk, kept); one from ``on_activity`` is printed and swallowed.
         """
-        key_code = self.key_map.get(key)
+        key_code = self._lookup(key)
         if key_code is not None:
             self.on_input_event((key_code, InputEvent.KEY_PRESS if is_press
                                  else InputEvent.KEY_RELEASE))
