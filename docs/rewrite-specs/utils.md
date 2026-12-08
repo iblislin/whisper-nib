@@ -244,10 +244,16 @@ scorer sets it per worker process. (Git branches cannot do this job: `src/config
 gitignored.)
 
 1. A blank name: nothing happens and nothing is printed.
-2. The path is `os.path.join(PROFILES_DIR, name + '.yaml')` with `PROFILES_DIR` read now and
-   relative to the working directory. If no such file exists: print one line
-   `Profile '<name>' requested but <path> does not exist; using the base config.` and stop (a typo
-   must not silently run the base configuration while the user believes a profile is active).
+2. The candidate paths are `os.path.join(dir, name + '.yaml')` for each `dir` of
+   `profile_dirs()`, in order: first the directory named by the environment variable
+   `PROFILES_DIR_ENV` (`WHISPERWRITER_PROFILES_DIR`, `~` expanded, surrounding whitespace removed;
+   skipped when unset or empty), then `PROFILES_DIR`, read now and relative to the working
+   directory (#43: the user's own profiles live outside the repository). The first candidate that
+   is an existing file is used; a missing external directory simply falls through. If none
+   exists: print one line `Profile '<name>' requested but <paths> does not exist; using the base
+   config.`, `<paths>` being the candidates joined by `' or '` (with no external directory, the
+   one `PROFILES_DIR` path), and stop (a typo must not silently run the base configuration while
+   the user believes a profile is active).
 3. Read it like the user file (UTF-8, BOM tolerated, `safe_load`); an empty file is an empty
    overlay. Run `config_upgrade.upgrade(overlay, self.upgrade_answers)` on it (an old-shaped
    profile is upgraded the same way, its version key never leaks into the configuration, and a

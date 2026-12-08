@@ -67,7 +67,7 @@ class Case(unittest.TestCase):
         self.profiles = os.path.join(self.tmp, 'profiles')
         os.makedirs(self.profiles)
         self.configure = mock.Mock()
-        for patcher in (mock.patch.dict(os.environ, {utils.PROFILE_ENV: ''}),
+        for patcher in (mock.patch.dict(os.environ, {utils.PROFILE_ENV: '', utils.PROFILES_DIR_ENV: ''}),
                         mock.patch.object(utils, 'PROFILES_DIR', self.profiles),
                         mock.patch.object(app_paths, 'user_config_path', return_value=self.cfg),
                         mock.patch.object(app_paths, 'configure', self.configure)):
@@ -706,6 +706,50 @@ class ProfileSpec(Case):
                 mock.patch.dict(os.environ, {utils.PROFILE_ENV: 'p'}):
             self.capture(cm.load_user_config, os.path.join(self.tmp, 'absent.yaml'))
         self.assertEqual(cm.config['misc']['save_recordings'], 3)
+
+    # -- #43: an external profiles directory, searched before PROFILES_DIR --------------------
+    def external_dir(self):
+        path = os.path.join(self.tmp, 'external')
+        os.makedirs(path, exist_ok=True)
+        return path
+
+    def test_the_external_directory_wins_over_the_repository_folder(self):
+        ext = self.external_dir()
+        self.write_profile('p', {'misc': {'save_recordings': 3}})            # repo folder
+        with open(os.path.join(ext, 'p.yaml'), 'w', encoding='utf-8') as f:
+            yaml.safe_dump({'misc': {'save_recordings': 7}}, f)
+        with mock.patch.dict(os.environ, {utils.PROFILES_DIR_ENV: ext}):
+            cm, lines = self.load({}, profile='p')
+        self.assertEqual(cm.config['misc']['save_recordings'], 7)
+        self.assertIn("Profile 'p' applied: misc.save_recordings", lines)
+
+    def test_a_name_only_the_repository_folder_has_still_applies(self):
+        ext = self.external_dir()                                            # empty
+        self.write_profile('p', {'misc': {'save_recordings': 3}})
+        with mock.patch.dict(os.environ, {utils.PROFILES_DIR_ENV: ext}):
+            cm, _ = self.load({}, profile='p')
+        self.assertEqual(cm.config['misc']['save_recordings'], 3)
+
+    def test_a_missing_external_directory_falls_back_to_the_repository_folder(self):
+        self.write_profile('p', {'misc': {'save_recordings': 3}})
+        with mock.patch.dict(os.environ, {utils.PROFILES_DIR_ENV: os.path.join(self.tmp, 'nope')}):
+            cm, _ = self.load({}, profile='p')
+        self.assertEqual(cm.config['misc']['save_recordings'], 3)
+
+    def test_an_unknown_profile_names_both_candidates(self):
+        ext = self.external_dir()
+        with mock.patch.dict(os.environ, {utils.PROFILES_DIR_ENV: ext}):
+            _, lines = self.load({}, profile='typo')
+        wanted = [line for line in lines if "'typo'" in line]
+        self.assertEqual(len(wanted), 1, lines)
+        self.assertIn(os.path.join(ext, 'typo.yaml') + ' or ' + os.path.join(self.profiles, 'typo.yaml'),
+                      wanted[0])
+
+    def test_the_external_directory_expands_a_tilde(self):
+        with mock.patch.dict(os.environ, {utils.PROFILES_DIR_ENV: ' ~/my-profiles ',
+                                          'HOME': self.tmp}):
+            self.assertEqual(utils.profile_dirs(),
+                             [os.path.join(self.tmp, 'my-profiles'), self.profiles])
 
     def test_profile_values_are_validated_like_the_files_and_a_bad_one_gets_the_default(self):
         self.write_profile('p', {'recording_options': {'min_duration': 'x'}})

@@ -4,32 +4,63 @@
 # Switch the WhisperWriter profile and restart the service.
 #
 #   whisper-profile            show the active profile and the available ones
-#   whisper-profile breeze     overlay profiles/breeze.yaml on src/config.yaml
+#   whisper-profile NAME       overlay NAME.yaml on src/config.yaml
 #   whisper-profile none       back to the base config
 #
 # A profile holds only the keys that differ from src/config.yaml. Git branches cannot
 # do this job, because src/config.yaml is gitignored and never changes on checkout.
+#
+# Profiles are looked up the way the app looks them up (#43): first in the directory named by
+# $WHISPERWRITER_PROFILES_DIR -- or, when that is unset, ~/.config/whisperwriter/profiles if it
+# exists, the same default bin/whisperwriter exports -- then in the repository's profiles/.
+# Keep your own profiles in the external directory; the repository ships only an example.
 set -eu
 
 REPO="$HOME/git/whisper-writer"
 PROFILE_FILE="$HOME/.config/whisperwriter/profile"
+DEFAULT_PROFILES_DIR="$HOME/.config/whisperwriter/profiles"
+
+EXTERNAL="${WHISPERWRITER_PROFILES_DIR:-}"
+if [ -z "$EXTERNAL" ] && [ -d "$DEFAULT_PROFILES_DIR" ]; then
+    EXTERNAL=$DEFAULT_PROFILES_DIR
+fi
+# the search order, one directory per line (a directory name with a newline is not supported)
+DIRS=$( [ -n "$EXTERNAL" ] && printf '%s\n' "$EXTERNAL"; printf '%s\n' "$REPO/profiles" )
 
 current=$( [ -r "$PROFILE_FILE" ] && tr -d '[:space:]' < "$PROFILE_FILE" || true )
 
 if [ $# -eq 0 ]; then
     echo "active: ${current:-none}"
     printf 'available: none'
-    for f in "$REPO"/profiles/*.yaml; do
-        [ -e "$f" ] && printf ' %s' "$(basename "$f" .yaml)"
-    done
+    seen=' '
+    while IFS= read -r dir; do
+        for f in "$dir"/*.yaml; do
+            [ -e "$f" ] || continue
+            name=$(basename "$f" .yaml)
+            case "$seen" in *" $name "*) continue ;; esac   # the first directory wins
+            seen="$seen$name "
+            printf ' %s' "$name"
+        done
+    done <<EOF
+$DIRS
+EOF
     echo
+    echo "searched: $(printf '%s' "$DIRS" | tr '\n' ' ')"
     exit 0
 fi
 
 name=$1
-if [ "$name" != none ] && [ ! -f "$REPO/profiles/$name.yaml" ]; then
-    echo "no such profile: $REPO/profiles/$name.yaml" >&2
-    exit 1
+if [ "$name" != none ]; then
+    found=
+    while IFS= read -r dir; do
+        if [ -f "$dir/$name.yaml" ]; then found="$dir/$name.yaml"; break; fi
+    done <<EOF
+$DIRS
+EOF
+    if [ -z "$found" ]; then
+        echo "no such profile: $name (searched: $(printf '%s' "$DIRS" | tr '\n' ' '))" >&2
+        exit 1
+    fi
 fi
 
 mkdir -p "$(dirname "$PROFILE_FILE")"

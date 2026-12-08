@@ -70,6 +70,19 @@ POETRY_VIRTUALENVS_CREATE=false ~/venv/poetry/bin/poetry install --only main,lin
 pip install --index-url https://pypi.mirror.example/index/ --require-hashes -r /tmp/ww-linux.txt
 ```
 
+## 自己的 profile 放在 repo 外面
+
+`profiles/` 只附一個範例（`whisper-turbo-zhtw-r3.2.yaml`）。自己的 profile 放在 repo 以外的資料夾，用環境變數 `WHISPERWRITER_PROFILES_DIR` 指定（#43）。程式（`ConfigManager.apply_profile`）、`bin/whisper-profile` 與評估集的計分工具都先找這個資料夾，再找 repo 的 `profiles/`；兩邊都有同名的檔案時，用外面那份。資料夾不存在時直接退回 `profiles/`。
+
+`bin/whisperwriter` 在變數沒設、而 `~/.config/whisperwriter/profiles` 存在時，會自動匯出這個路徑，所以 systemd 服務不用改 unit：
+
+```sh
+mkdir -p ~/.config/whisperwriter/profiles     # 或者做成指向別處的 symlink
+cp profiles/whisper-turbo-zhtw-r3.2.yaml ~/.config/whisperwriter/profiles/mine.yaml
+whisper-profile                                # 列出找得到的 profile 與搜尋的資料夾
+whisper-profile mine
+```
+
 ## 跑測試
 
 完整測試（`tests/` 與 `tests/rewrite_specs/`）可以平行跑（#66），預設分成 12 份：

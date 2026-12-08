@@ -1,0 +1,6 @@
+# Fixture for tests/test_migrate_profiles.py: a pre-#13 profile that also turns the prompt off.
+model_options:
+  local:
+    model_path: /m/breeze-turbo-r31
+  common:
+    initial_prompt: null

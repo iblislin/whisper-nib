@@ -33,6 +33,26 @@ from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 
 PROFILE_ENV = 'WHISPERWRITER_PROFILE'
 PROFILES_DIR = 'profiles'
+# A directory of the user's own profiles outside the repository (#43), searched BEFORE
+# PROFILES_DIR. Unset, empty or missing: only PROFILES_DIR is searched.
+PROFILES_DIR_ENV = 'WHISPERWRITER_PROFILES_DIR'
+
+
+def profile_dirs():
+    """The directories a profile name is looked up in, first match wins: the directory named by
+    $WHISPERWRITER_PROFILES_DIR (when set), then PROFILES_DIR (relative to the cwd)."""
+    external = os.path.expanduser(os.environ.get(PROFILES_DIR_ENV, '').strip())
+    return ([external] if external else []) + [PROFILES_DIR]
+
+
+def profile_path(name):
+    """The file of profile `name` (`<dir>/<name>.yaml` in the first directory of profile_dirs()
+    that has it), or None."""
+    for directory in profile_dirs():
+        path = os.path.join(directory, name + '.yaml')
+        if os.path.isfile(path):
+            return path
+    return None
 
 # The file's top-level keys of the per-model layer (#13, schema version 5). They are never
 # settings: the loader takes them out of the file's dict and the saver puts them back.
@@ -382,12 +402,14 @@ class ConfigManager:
         self._validate()
 
     def apply_profile(self, name):
-        """Lay profiles/<name>.yaml over the configuration, remembering what it replaced."""
+        """Lay <name>.yaml (from $WHISPERWRITER_PROFILES_DIR, else profiles/) over the
+        configuration, remembering what it replaced."""
         if not name:
             return
-        path = os.path.join(PROFILES_DIR, name + '.yaml')
-        if not os.path.isfile(path):
-            print(f"Profile '{name}' requested but {path} does not exist; using the base config.")
+        path = profile_path(name)
+        if path is None:
+            tried = ' or '.join(os.path.join(d, name + '.yaml') for d in profile_dirs())
+            print(f"Profile '{name}' requested but {tried} does not exist; using the base config.")
             return
         overlay = _read_yaml(path)
         if overlay is None:

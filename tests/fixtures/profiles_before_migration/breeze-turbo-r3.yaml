@@ -1,0 +1,9 @@
+# Fixture for tests/test_migrate_profiles.py: a pre-#13 profile whose header comment must survive
+# the migration.
+#
+# initial_prompt is OFF, measured: (the test checks that this line is kept).
+model_options:
+  local:
+    model_path: /m/breeze-turbo-r3
+  common:
+    initial_prompt: null

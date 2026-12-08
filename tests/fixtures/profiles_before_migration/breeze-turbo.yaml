@@ -1,0 +1,4 @@
+# Fixture for tests/test_migrate_profiles.py: a model-only profile (nothing to move).
+model_options:
+  local:
+    model_path: /m/breeze-turbo-pilot

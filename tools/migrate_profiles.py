@@ -18,7 +18,7 @@ it the tool prints what it would do and the comparison, and changes nothing.
 --write first copies every file it replaces to <file>.before-profile-migration.bak (a new,
 timestamped name when that exists already: a backup is never replaced).
 
-A profile that is a symlink (profiles/breeze-turbo-r32.yaml -> whisper-turbo-zhtw-r3.2.yaml, #42)
+A profile that is a symlink (e.g. breeze-turbo-r32.yaml -> whisper-turbo-zhtw-r3.2.yaml, #42)
 is compared like the others but written once, through its target. Comments of a rewritten
 profile above its first key are kept; the configuration file is rewritten by the program's own
 saver (ConfigManager.save_config), as the settings window does.

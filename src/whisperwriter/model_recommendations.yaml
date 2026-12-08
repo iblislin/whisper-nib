@@ -29,6 +29,7 @@ whisper-turbo-zhtw-r3.2:
         這個系列的模型帶 prompt 時重複標點變多：r3 不帶 prompt 時 CER 25.67 %、重複標點 53/300，
         帶 base prompt 時 27.54 %、97/300；r3.2 的量測也是在不帶 prompt 的情況下做的。
     source: >-
-      profiles/breeze-turbo-r3.yaml (the r3 measurement); profiles/whisper-turbo-zhtw-r3.2.yaml
-      (null since 2026-10-23); docs/PLAN-breeze-turbo-pilot.md, "Round 3" and "Round 3.2".
+      docs/PLAN-breeze-turbo-pilot.md, "Round 3 in use, and the prompt question" (the r3
+      measurement), "Round 3" and "Round 3.2"; profiles/whisper-turbo-zhtw-r3.2.yaml (null since
+      2026-10-23).
       The prompt-on / prompt-off measurement of r3.2 itself is docs/numbers-plan.md Layer 1.

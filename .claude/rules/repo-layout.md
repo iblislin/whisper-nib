@@ -17,7 +17,7 @@ No `paths:` on purpose: this applies whenever a file is created, moved or delete
 | Images, icons, fonts, sounds the app ships | `assets/` | |
 | Translations | `translations/` | |
 | The remote transcription server | `server/` | |
-| Config overlays selected with `bin/whisper-profile` (`profiles/<name>.yaml`, read by ConfigManager by that relative path) | `profiles/` | `src/` (user-selectable data, not code) |
+| Config overlays selected with `bin/whisper-profile` (`profiles/<name>.yaml`, read by ConfigManager by that relative path, after `$WHISPERWRITER_PROFILES_DIR`). Only the neutral example ships (#43); personal profiles live outside the repository | `profiles/` | `src/` (user-selectable data, not code) |
 
 **The root holds only:** `README.md`, `README.en.md`, `LICENSE`, `NOTICE`, `LICENSING.md`,
 `CHANGELOG.md`, the configuration templates (`config.zh-TW.yaml`, `config.zh-TW.windows.yaml` —

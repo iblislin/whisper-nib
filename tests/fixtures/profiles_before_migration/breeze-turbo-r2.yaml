@@ -1,0 +1,4 @@
+# Fixture for tests/test_migrate_profiles.py: the shape of a pre-#13 profile (model only).
+model_options:
+  local:
+    model_path: /m/breeze-turbo-r2

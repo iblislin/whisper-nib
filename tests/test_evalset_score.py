@@ -214,6 +214,21 @@ class TermsTest(unittest.TestCase):
                 f.write('model_options:\n  common:\n    hotwords: from profile\n')
             self.assertEqual(score.profile_hotwords(repo, 'p2'), 'from profile')
 
+    def test_the_external_profiles_directory_is_searched_first(self):
+        # #43: same lookup order as ConfigManager (utils.profile_dirs)
+        with tempfile.TemporaryDirectory() as root:
+            repo, _ = make_repo(root, hotwords='base')
+            ext = os.path.join(root, 'ext')
+            os.makedirs(ext)
+            with open(os.path.join(ext, 'p1.yaml'), 'w') as f:
+                f.write('model_options:\n  common:\n    hotwords: external\n')
+            with mock.patch.dict(os.environ, {score.PROFILES_DIR_ENV: ext}):
+                self.assertEqual(score.profile_file(repo, 'p1'), os.path.join(ext, 'p1.yaml'))
+                self.assertEqual(score.profile_hotwords(repo, 'p1'), 'external')
+            with mock.patch.dict(os.environ, {score.PROFILES_DIR_ENV: os.path.join(root, 'nope')}):
+                self.assertEqual(score.profile_file(repo, 'p1'), os.path.join(repo, 'profiles', 'p1.yaml'))
+                self.assertIsNone(score.profile_file(repo, 'absent'))
+
 
 class EmptyEvalsetTest(unittest.TestCase):
     def test_empty_evalset_prints_zero_clips_and_loads_no_model(self):
