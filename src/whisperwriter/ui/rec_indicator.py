@@ -222,6 +222,7 @@ class RecIndicator(QWidget):
         self._morph_from = (0, QColor(), QColor())   # (width px, background, text colour) it started from
         self._morph_progress = 0.0
         self._anchor = ('top', 0, 0)                 # (position, x, y) the label is laid out around
+        self._screen = None                          # the QScreen chosen when the label appeared (#72)
         self._position_source = position_source or self._configured_position
         self._playful_source = playful_source or self._configured_playful
         self._phrase_chooser = phrase_chooser
@@ -487,6 +488,7 @@ class RecIndicator(QWidget):
     def hideEvent(self, event):
         self._stop_motion()     # nothing keeps repainting a badge nobody can see
         self._wave = False      # and levels arriving for it are dropped
+        self._screen = None     # the next dictation picks its screen again (#72)
         super().hideEvent(event)
 
     def _morph_frame(self, progress):
@@ -546,6 +548,18 @@ class RecIndicator(QWidget):
             return position, screen.left() + margin, screen.center().y()
         return position, screen.left() + screen.width() - margin, screen.center().y()
 
+    def _screen_for_label(self):
+        """The screen the label sits on, chosen once per appearance (#72).
+
+        The screen under the pointer when the label first shows (the one being looked at; primary
+        may not be) is kept for every later state (Transcribing, Error, notices, the morph) until
+        the label hides, so moving the pointer to another monitor before stopping does not make
+        the label jump. A screen that was removed meanwhile is dropped: the pointer's screen is
+        asked again, else the primary one."""
+        if self._screen is None or self._screen not in QGuiApplication.screens():
+            self._screen = QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()
+        return self._screen
+
     def _present(self, text, icon_name, icon_color, text_color, background, wave=False, morph=False):
         if morph:
             self._morph_from = (self.width(), self.background_color(), self.text_color())
@@ -558,8 +572,7 @@ class RecIndicator(QWidget):
         self._icon_name = icon_name
         self._icon_color = icon_color
         self._text_color = text_color
-        # The screen under the pointer is the one being looked at; primary may not be.
-        screen = (QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()).availableGeometry()
+        screen = self._screen_for_label().availableGeometry()
         # BADGE_MARGIN_EM in from the chosen edge; centred along it. Top, horizontally centred, is
         # the user's choice of 2026-10-08 and the default; rc.8 item 4 added the other edges.
         margin = round(BADGE_MARGIN_EM * QFontInfo(QApplication.font()).pixelSize())

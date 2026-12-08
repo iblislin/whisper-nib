@@ -15,6 +15,7 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
   - **Linux**：啟動腳本改名為 `bin/whispernib`（`bin/whisperwriter` 保留為指向它的連結，到 0.4.0）；systemd 服務改名為 `whispernib.service`（`SyslogIdentifier=whispernib`）。`tools/migrate-linux-names.sh` 預設只列出要做的事，`--apply` 才重建 `~/bin` 與 `~/.config/systemd/user` 的連結；`~/.xinitrc` 這類 dotfile 只印出建議的寫法，不會修改。`whisper-review-web` 與 `tools/dictation_stats.py` 同時讀新舊兩個 unit 名稱的 journal。
   - 更新程式的 User-Agent 改為 `WhisperNib-updater`；來源仍只查舊 repo，新的公開 repo 與雙邊上架是之後的步驟。
 - **浮動標籤的「轉寫中」改成隨機的趣味文字（#70）**：每次開始轉寫，標籤從清單裡隨機挑一句（研墨中、洗耳恭聽中、推敲中、醞釀中……共 48 句，英文介面用 12 句英文），同一次轉寫中不換字，也不會連續兩次抽到同一句；錄音中與錯誤的文字不變，標籤寬度照樣隨文字變化。設定 › 錄音 › 提示新增「趣味狀態文字」（預設開，隨時生效，狀態視窗關閉時反灰）；關掉就固定顯示「轉寫中」。清單集中在 `src/whisperwriter/ui/status_phrases.py`。
+- **浮動標籤留在開始錄音的那個螢幕上（#72）**：雙螢幕時，在螢幕 1 開始錄音、把滑鼠移到螢幕 2 再按快捷鍵停止，標籤不再跳到螢幕 2。標籤出現時選一次螢幕（滑鼠所在的那個），轉寫、錯誤、通知都留在原處，標籤隱藏後下一次錄音才重新選；該螢幕中途被移除則退回滑鼠所在的螢幕，再不行用主螢幕。
 - **啟動時系統匣圖示更早出現（#69）**：設定視窗與修正視窗不再擋在系統匣圖示前面，改在第一個引擎載入之後（或第一次需要它們時）才建立。
 - **個人的 profile 資料夾（#43）**：使用者自己的 profile 放在使用者資料夾底下的 `profiles\`（Windows 是上述規則選出的資料夾，全新安裝為 `%APPDATA%\WhisperNib\profiles`；Linux 是 `~/.config/whisperwriter/profiles`），`WHISPERWRITER_PROFILES_DIR` 可以指定別的位置；`bin/` 的 Python 指令改用 `$WHISPERWRITER_PYTHON`（預設 `~/venv/whisper-writer`）啟動，不再寫死家目錄。
 
