@@ -195,22 +195,20 @@ base font, converted by `px()`; the grid takes the page's width: a week column (
 | cell, gap, corner | `HEATMAP_CELL_SHARE`, `HEATMAP_RADIUS_EM` | 0.8 of a step; corner 0.12 em | the mock's 12 px cell + 3 px gap, 2 px corner at about 15 px |
 | hover ring | `HEATMAP_RING_SHARE`, `PRIMARY` | 0.1 of a step | the mock |
 | month / weekday names, legend | `HEATMAP_LABEL_FONT_EM`, `HEATMAP_LABEL_GAP_EM`, `HINT_TEXT` | `.85714286em`, 0.5 em | `.ui.sub.header` size, as the correction list's session header |
-| metric choice + totals (#73, user 2026-12-08) | `semantic_qt.ValueBox` x 3, equal columns, `FIELD_MARGIN_EM` apart | the 365-day totals with thousands separators, units 字 / 段 / token (words / dictations / tokens); no title, no summary sentence, no button group | `input.css` `.ui.right.labeled.input` (input + `.ui.label`), see the value box below |
-| the chosen box | `QLabel[semanticRole="value-box-control"][semanticSelected="true"]` and its `input-label` | border `PRIMARY` all round (the label's top / right / bottom edges too); `PRIMARY_FOCUS` while it has keyboard focus | the user's "PRIMARY border" (2026-12-08); `PRIMARY_FOCUS` is the Fomantic `.ui.primary.button:focus` colour, so a focused chosen box stays visible |
+| metric choice + totals (#73, user 2026-12-08) | `semantic_qt.LabeledButtonGroup`, three pairs in equal columns, `FIELD_MARGIN_EM` apart | the 365-day totals with thousands separators on the buttons, units 字 / 段 / token (words / dictations / tokens) in the labels; no title, no summary sentence, no old button group; the chosen button `primary` (`PRIMARY`, `PRIMARY_FOCUS` while the group has focus), the others the default grey | `button.css` `.ui.labeled.button` (see the table below) |
 | tooltip | the theme's `QToolTip` (`popup_text`) | date, weekday and all three numbers | `popup.css` |
 
-### 0.2.2 additions: the value box (#73, `src/whisperwriter/semantic_qt/value_box.py`)
+### 0.2.2 additions: the labeled button (#73, `src/whisperwriter/semantic_qt/labeled_buttons.py`)
 
-A read-only `ui right labeled input` that is also a choice: no new colour or length, every value
-is a token already recorded above.
+A `ui labeled button` (a button joined to a `ui basic label`) used as one choice of a group. Every
+value is a token already recorded above; nothing new is added.
 
 | Part | Token(s) | Value | Source |
 |---|---|---|---|
-| control (value) | `QLabel[semanticRole="value-box-control"]`, `PAGE_BACKGROUND`, `TEXT`, `BORDER`, `INPUT_PADDING_EM`, `RADIUS_PX` | as `.ui.input > input`, right corners square, right border transparent against the label, text right-aligned | `input.css` |
-| hover / focus | `BORDER_HOVER`, `FOCUS_INPUT`, `TEXT_STRONG` | as the text input | `input.css` `input:hover:not(:focus)`, `input:focus` |
-| unit label | `input-label` role (`LABEL_BACKGROUND`, `LABEL_TEXT`, `LABELED_INPUT_LABEL_PADDING_EM`) | the existing right-labeled-input label | `label.css`, `input.css` |
-| text cursor / selection | (code) | none: the control is a `QLabel` with `Qt.NoTextInteraction`; pointing-hand cursor on control and label | the user's "no caret, not selectable, pointing hand" |
-| chosen | `PRIMARY`, `PRIMARY_FOCUS` | see the heatmap table | the user, 2026-12-08 |
+| button | the button theme (`BUTTON_BACKGROUND`, `PRIMARY` when chosen, `BUTTON_PADDING_EM`, `RADIUS_PX`) | right corners square, left corners round | `button.css:371` `.ui.labeled.button:not([class*="left labeled"]) > .button` |
+| label | `BASIC_LABEL_BACKGROUND`, `BASIC_LABEL_BORDER`, `BASIC_LABEL_TEXT`, `LABEL_PADDING_EM` minus the 1 px border | white, 1 px `rgba(34,36,38,.15)` border, bold, the button's font size; left corners square, right corners round | `label.css:593` `.ui.basic.label`; `button.css:355,375` `.ui.labeled.button > .label` |
+| joint | `LABEL_OVERLAP_PX` (1 px) | the label sits 1 px over the button's last column, and is as tall as the button | `button.css:358` `margin: 0 0 0 -1px !important`, `display: flex` |
+| pointer | (code) | pointing-hand cursor on button and label | the user, 2026-12-08 |
 
 ## HiDPI (rc.4)
 

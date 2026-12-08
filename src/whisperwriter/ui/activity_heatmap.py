@@ -10,11 +10,11 @@ the shown metric (so a little dictation still shows a difference). A tooltip (Fo
 look, the theme's QToolTip) names the date, the weekday and all three numbers of the cell under
 the pointer.
 
-Under the grid sit three equal read-only `ui right labeled input` boxes (#73, user 2026-12-08):
-the 365-day totals of words (字), dictations (段) and Whisper tokens. They are also the metric
-choice: clicking one (or Enter / Space on it) colours the grid by that metric and gives the box a
-PRIMARY border. Their tooltip carries the number of days with dictation. There is no title and
-no summary sentence.
+Under the grid sit three equal `ui labeled button`s (#73, user 2026-12-08): the 365-day totals of
+words (字), dictations (段) and Whisper tokens, each a button with the number and a basic label
+with the unit. They are one single-choice group: choosing one (a click, or Left/Right on the
+focused group) colours the grid by that metric and makes its button PRIMARY. Their tooltip
+carries the number of days with dictation. There is no title and no summary sentence.
 
 The data are `{iso date: counters}` from `daily_stats.DailyStats.snapshot()`. They are fetched
 on ONE worker thread (`set_source` + `refresh`), and only while the widget is visible, like the
@@ -27,10 +27,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
-from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QToolTip, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QSizePolicy, QToolTip, QVBoxLayout, QWidget
 
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import ValueBox
+from whisperwriter.semantic_qt import LabeledButtonGroup
 from whisperwriter.semantic_qt.form import popup_text, qcolor
 from whisperwriter.ui import theme
 
@@ -417,21 +417,15 @@ class ActivityHeatmap(QWidget):
         layout.setSpacing(gap)
         self.grid = HeatmapGrid()
         layout.addWidget(self.grid)
-        # three equal columns: an equal stretch, each box takes its column's whole width
-        row = QHBoxLayout()
-        row.setSpacing(gap)
-        self.boxes = {}
-        for key, unit in METRICS:
-            box = ValueBox('0', tr(unit))
-            box.setObjectName(f'heatmap_box_{key}')
-            box.clicked.connect(lambda key=key: self.select_metric(key))
-            self.boxes[key] = box
-            row.addWidget(box, 1)
-        layout.addLayout(row)
+        # three `ui labeled button`s, one equal column each, choosing the metric (#73)
+        self.metric_group = LabeledButtonGroup(
+            [(key, '0', tr(unit)) for key, unit in METRICS], DEFAULT_METRIC, gap=gap)
+        self.metric_group.setObjectName('heatmap_metric')
+        self.metric_group.valueChanged.connect(self.grid.set_metric)
+        layout.addWidget(self.metric_group)
         self.loaded.connect(self.set_days)
         self._days = {}
-        self.select_metric(DEFAULT_METRIC)
-        self._update_boxes()
+        self._update_totals()
 
     # -- data ------------------------------------------------------------------------------
     def set_source(self, source):
@@ -440,26 +434,25 @@ class ActivityHeatmap(QWidget):
     def set_days(self, days, today=None):
         self._days = dict(days or {})
         self.grid.set_data(self._days, self.grid.shown, today)
-        self._update_boxes()
+        self._update_totals()
 
     def shown_metric(self):
         """words / utterances / tokens (not `metric`: QPaintDevice has a metric())."""
         return self.grid.shown
 
     def select_metric(self, metric):
-        """Colour the grid by `metric` and mark its box as the chosen one."""
-        if metric not in self.boxes:
+        """Colour the grid by `metric` and make its button the chosen one."""
+        if metric not in self.metric_group.options():
             raise ValueError(f'unknown metric: {metric}')
+        self.metric_group.set_value(metric)
         self.grid.set_metric(metric)
-        for key, box in self.boxes.items():
-            box.set_selected(key == metric)
 
-    def _update_boxes(self):
+    def _update_totals(self):
         totals = self.grid.totals()
-        tip = tr(DAYS_TIP).format(days=f'{self.grid.days_with_dictation():,}')
-        for key, box in self.boxes.items():
-            box.set_text(f'{totals[key]:,}')
-            box.setToolTip(tip)
+        self.metric_group.setToolTip(
+            tr(DAYS_TIP).format(days=f'{self.grid.days_with_dictation():,}'))
+        for key, _unit in METRICS:
+            self.metric_group.set_text(key, f'{totals[key]:,}')
 
     # -- refreshing, only while visible ----------------------------------------------------
     def refresh(self):

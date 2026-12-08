@@ -159,89 +159,93 @@ class Widget(unittest.TestCase):
         }
         self.heatmap.set_days(self.days, TODAY)
 
-    def test_there_is_no_title_summary_sentence_or_button_group(self):
-        for gone in ('header', 'summary_label', 'metric_buttons'):
+    def group(self):
+        return self.heatmap.metric_group
+
+    def test_there_is_no_title_summary_sentence_or_old_button_group(self):
+        for gone in ('header', 'summary_label', 'metric_buttons', 'boxes'):
             self.assertFalse(hasattr(self.heatmap, gone), gone)
         self.assertEqual(self.heatmap.findChildren(DividingHeader), [])
-        self.assertEqual(self.heatmap.findChildren(ButtonGroup), [])
+        self.assertEqual(self.heatmap.findChildren(ButtonGroup), [self.group()])    # only the new one
         texts = [label.text() for label in self.heatmap.findChildren(QLabel)]
-        # only the three values and their units: no title, no sentence
-        self.assertEqual(sorted(texts), sorted(['6,777', '231', '7,730', '字', '段', 'token']))
+        self.assertEqual(sorted(texts), sorted(['字', '段', 'token']))      # the units, no sentence
+        self.assertEqual(sorted(b.text() for b in self.group().buttons), ['231', '6,777', '7,730'])
 
-    def test_the_grid_comes_first_then_three_boxes_in_one_row(self):
+    def test_the_grid_comes_first_then_the_labeled_buttons(self):
         layout = self.heatmap.layout()
-        self.assertIs(layout.itemAt(0).widget(), self.heatmap.grid)
-        row = layout.itemAt(1).layout()
-        self.assertEqual([row.itemAt(i).widget() for i in range(row.count())],
-                         [self.heatmap.boxes[k] for k in ('words', 'utterances', 'tokens')])
+        self.assertEqual([layout.itemAt(i).widget() for i in range(layout.count())],
+                         [self.heatmap.grid, self.group()])
 
-    def test_the_boxes_show_the_365_day_totals_with_separators_and_a_unit_suffix(self):
-        boxes = self.heatmap.boxes
-        self.assertEqual([(boxes[k].text(), boxes[k].unit()) for k in ('words', 'utterances', 'tokens')],
+    def test_the_buttons_show_the_365_day_totals_with_separators_and_a_unit_label(self):
+        group = self.group()
+        self.assertEqual([group.options()], [['words', 'utterances', 'tokens']])
+        self.assertEqual([(group.text(k), group.unit(k)) for k in group.options()],
                          [('6,777', '字'), ('231', '段'), ('7,730', 'token')])
 
-    def test_a_day_older_than_365_days_is_not_counted_in_the_boxes(self):
+    def test_a_day_older_than_365_days_is_not_counted(self):
         old = (TODAY - datetime.timedelta(days=400)).isoformat()
         self.heatmap.set_days({**self.days, old: counters(words=9000, utterances=9, tokens=9000)}, TODAY)
-        self.assertEqual(self.heatmap.boxes['words'].text(), '6,777')
-        self.assertEqual(self.heatmap.boxes['utterances'].text(), '231')
+        self.assertEqual((self.group().text('words'), self.group().text('utterances')), ('6,777', '231'))
 
     def test_no_data_shows_zeros(self):
         self.heatmap.set_days({}, TODAY)
-        self.assertEqual([self.heatmap.boxes[k].text() for k in ('words', 'utterances', 'tokens')],
-                         ['0', '0', '0'])
+        self.assertEqual([self.group().text(k) for k in self.group().options()], ['0', '0', '0'])
 
-    def test_the_boxes_are_three_equal_columns(self):
+    def test_the_three_are_equal_columns(self):
         self.heatmap.resize(900, 500)
         self.heatmap.show()
         APP.processEvents()
-        widths = {box.width() for box in self.heatmap.boxes.values()}
+        group = self.group()
+        widths = {group.layout().itemAt(i).widget().width() for i in range(group.layout().count())}
         self.assertEqual(len(widths), 1, widths)
         self.assertGreater(widths.pop(), 100)
 
-    def test_every_box_tooltip_carries_the_number_of_days_with_dictation(self):
-        for box in self.heatmap.boxes.values():
-            self.assertEqual(box.toolTip(), '過去 365 天中有 3 天口述')
-            self.assertEqual(box.control.toolTip(), box.toolTip())
-            self.assertEqual(box.label.toolTip(), box.toolTip())
+    def test_every_part_tooltip_carries_the_number_of_days_with_dictation(self):
+        group = self.group()
+        for part in (group, *group.buttons, *group.labels):
+            self.assertEqual(part.toolTip(), '過去 365 天中有 3 天口述')
 
     def test_a_day_with_counters_but_no_dictation_is_not_a_day_with_dictation(self):
         self.heatmap.set_days({**self.days, '2026-10-01': counters(words=0, utterances=0)}, TODAY)
-        self.assertEqual(self.heatmap.boxes['words'].toolTip(), '過去 365 天中有 3 天口述')
+        self.assertEqual(self.group().toolTip(), '過去 365 天中有 3 天口述')
 
-    def test_the_words_box_is_chosen_at_first(self):
+    def test_words_is_chosen_at_first_and_its_button_is_primary(self):
         self.assertEqual(self.heatmap.shown_metric(), 'words')
-        self.assertEqual({k: b.is_selected() for k, b in self.heatmap.boxes.items()},
-                         {'words': True, 'utterances': False, 'tokens': False})
+        self.assertEqual([self.group().button(k).property('semantic') for k in self.group().options()],
+                         ['primary', None, None])
 
-    def test_clicking_a_box_colours_the_grid_by_its_metric_and_marks_it(self):
+    def test_clicking_a_button_colours_the_grid_by_its_metric_and_makes_it_primary(self):
         grid = self.heatmap.grid
         self.assertEqual(grid.value_on(DAY), 4677)
         for key, expected in (('utterances', 167), ('tokens', 5100), ('words', 4677)):
-            QTest.mouseClick(self.heatmap.boxes[key].control, Qt.LeftButton)
+            QTest.mouseClick(self.group().button(key), Qt.LeftButton)
             self.assertEqual(self.heatmap.shown_metric(), key)
             self.assertEqual(grid.shown, key)
             self.assertEqual(grid.value_on(DAY), expected)
-            self.assertEqual([k for k, b in self.heatmap.boxes.items() if b.is_selected()], [key])
+            self.assertEqual([k for k in self.group().options()
+                              if self.group().button(k).property('semantic') == 'primary'], [key])
 
     def test_clicking_the_unit_label_chooses_too(self):
-        label = self.heatmap.boxes['tokens'].label
-        self.heatmap.boxes['tokens'].show()
-        QTest.mouseClick(label, Qt.LeftButton)
+        self.heatmap.show()
+        QTest.mouseClick(self.group().label('tokens'), Qt.LeftButton)
         self.assertEqual(self.heatmap.shown_metric(), 'tokens')
 
-    def test_enter_and_space_on_a_focused_box_choose_it(self):
+    def test_the_group_is_one_tab_stop_and_left_right_move_the_metric(self):
         self.heatmap.show()
-        for key, press in (('utterances', Qt.Key_Return), ('tokens', Qt.Key_Space),
-                           ('words', Qt.Key_Enter)):
-            self.heatmap.boxes[key].control.setFocus()
-            QTest.keyClick(self.heatmap.boxes[key].control, press)
-            self.assertEqual(self.heatmap.shown_metric(), key)
-            self.assertTrue(self.heatmap.boxes[key].is_selected())
-
-    def test_tab_reaches_every_box(self):
-        for box in self.heatmap.boxes.values():
-            self.assertTrue(box.control.focusPolicy() & Qt.TabFocus)
+        self.assertTrue(self.group().focusPolicy() & Qt.TabFocus)
+        self.assertTrue(all(b.focusPolicy() == Qt.NoFocus for b in self.group().buttons))
+        self.group().setFocus()
+        QTest.keyClick(self.group(), Qt.Key_Right)
+        self.assertEqual(self.heatmap.shown_metric(), 'utterances')
+        QTest.keyClick(self.group(), Qt.Key_Right)
+        self.assertEqual(self.heatmap.shown_metric(), 'tokens')
+        QTest.keyClick(self.group(), Qt.Key_Right)
+        self.assertEqual(self.heatmap.shown_metric(), 'tokens')           # the end stays
+        QTest.keyClick(self.group(), Qt.Key_Left)
+        self.assertEqual(self.heatmap.shown_metric(), 'utterances')
+        for press in (Qt.Key_Return, Qt.Key_Space, Qt.Key_Enter):         # select the current one
+            QTest.keyClick(self.group(), press)
+            self.assertEqual(self.heatmap.shown_metric(), 'utterances')
 
     def test_choosing_a_metric_recolours_the_grid(self):
         self.heatmap.resize(900, 500)
@@ -258,25 +262,16 @@ class Widget(unittest.TestCase):
             centre = geometry.cell_rect(*ah.cell_of(day, TODAY)).center().toPoint()
             return grid.grab().toImage().pixelColor(centre)
         lone = colour_of(DAY + datetime.timedelta(days=1))
-        QTest.mouseClick(self.heatmap.boxes['tokens'].control, Qt.LeftButton)
+        QTest.mouseClick(self.group().button('tokens'), Qt.LeftButton)
         self.assertNotEqual(colour_of(DAY + datetime.timedelta(days=1)), lone)
 
-    def test_a_box_is_read_only_not_selectable_and_shows_a_pointing_hand(self):
-        for box in self.heatmap.boxes.values():
-            self.assertIsInstance(box.control, QLabel)          # a label: no caret, no editing
-            self.assertEqual(box.control.textInteractionFlags(), Qt.NoTextInteraction)
-            self.assertFalse(box.control.hasSelectedText())
-            self.assertEqual(box.control.cursor().shape(), Qt.PointingHandCursor)
-            self.assertEqual(box.label.cursor().shape(), Qt.PointingHandCursor)
+    def test_select_metric_rejects_an_unknown_metric(self):
+        with self.assertRaises(ValueError):
+            self.heatmap.select_metric('bytes')
 
-    def test_typing_in_a_box_changes_nothing(self):
-        control = self.heatmap.boxes['words'].control
-        self.heatmap.show()
-        control.setFocus()
-        QTest.keyClicks(control, '123')
-        QTest.keyClick(control, Qt.Key_Backspace)
-        self.assertEqual(control.text(), '6,777')
-        self.assertEqual(self.heatmap.shown_metric(), 'words')
+    def test_the_parts_show_a_pointing_hand(self):
+        for part in (*self.group().buttons, *self.group().labels):
+            self.assertEqual(part.cursor().shape(), Qt.PointingHandCursor)
 
     def test_the_tooltip_of_a_known_day_names_date_weekday_and_the_numbers(self):
         column, row = ah.cell_of(DAY, TODAY)

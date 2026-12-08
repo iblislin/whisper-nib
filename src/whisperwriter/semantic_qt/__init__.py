@@ -19,6 +19,7 @@ from .form import (
 )
 from .header import DividingHeader
 from .inputs import DecimalInput, Dropdown, NumberInput, TextArea
+from .labeled_buttons import LabeledButtonGroup
 from .labeled_input import IconLabel, IconPrefixedInput, LabeledInput, number_with_unit
 from .loader import Loader, LoaderRing
 from .list_editor import Column, ListEditor, TEXT, TOGGLE
@@ -32,14 +33,13 @@ from .segment import AttachedSegment
 from .stylesheet import build_stylesheet
 from .table import Table
 from .toggle import Toggle, paint_toggle
-from .value_box import ValueBox
 from .vertical_tabs import VerticalTabs
 
 __all__ = [
     'AttachedSegment', 'ButtonGroup', 'Buttons', 'Chip', 'ChipEditor', 'ChoiceModal', 'Column', 'DecimalInput', 'Dimmer', 'DividingHeader', 'Dropdown', 'Field', 'FieldRow', 'FocusFade',
-    'IconLabel', 'IconPrefixedInput', 'LabeledInput', 'ListEditor', 'Loader', 'LoaderRing', 'LoadingSpinner', 'Message', 'Modal', 'base_font', 'number_with_unit', 'pin_base_font',
+    'IconLabel', 'IconPrefixedInput', 'LabeledButtonGroup', 'LabeledInput', 'ListEditor', 'Loader', 'LoaderRing', 'LoadingSpinner', 'Message', 'Modal', 'base_font', 'number_with_unit', 'pin_base_font',
     'NumberInput', 'PathField', 'Progress', 'PromptLabel', 'ScrollbarFade', 'TEXT', 'TOGGLE', 'TextArea', 'ThemeHelpers', 'RowLayout',
-    'Table', 'Toggle', 'ValueBox', 'VerticalTabs', 'build_stylesheet', 'has_error_state', 'install_theme_helpers', 'paint_toggle',
+    'Table', 'Toggle', 'VerticalTabs', 'build_stylesheet', 'has_error_state', 'install_theme_helpers', 'paint_toggle',
     'is_loading', 'popup_text', 'remove_theme_helpers', 'set_error_state', 'set_loading', 'set_note',
     'theme_helpers',
 ]
