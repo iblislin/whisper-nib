@@ -47,7 +47,8 @@ class SelfContained(unittest.TestCase):
     """The package is meant to be extracted as its own library: PySide6 + stdlib only."""
 
     def test_imports_only_pyside6_stdlib_and_itself(self):
-        allowed_roots = {'PySide6', 'html', 'math', 're', 'os', 'sys', 'enum', 'typing', 'functools'}
+        allowed_roots = {'PySide6', 'html', 'math', 're', 'os', 'sys', 'enum', 'typing', 'functools',
+                         'shutil', 'subprocess', 'ctypes'}      # motion.py: the OS motion setting
         files = [f for f in os.listdir(PACKAGE) if f.endswith('.py')]
         self.assertGreaterEqual(len(files), 7, 'control: the package files are found')
         for name in files:

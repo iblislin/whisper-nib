@@ -15,7 +15,9 @@ runtime facts) and hands it in with the set_* methods; the window only shows it.
 """
 import time
 
-from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import (
+    QAbstractAnimation, QEvent, QObject, QSize, Qt, QTimer, QUrl, QVariantAnimation, Signal,
+)
 from PySide6.QtGui import QDesktopServices, QPainter
 from PySide6.QtWidgets import (
     QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea,
@@ -26,7 +28,7 @@ from whisperwriter import app_info
 from whisperwriter import diagnostics
 from whisperwriter import icons
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Dimmer, Loader, Message, Table
+from whisperwriter.semantic_qt import Dimmer, Loader, Message, Table, motion
 from whisperwriter.semantic_qt.form import qcolor
 from whisperwriter.semantic_qt.stylesheet import ROLE
 from whisperwriter.ui import theme
@@ -74,19 +76,74 @@ class LogoBanner(QWidget):
     Drawn from the SVG for the physical size of the screen the window is on (icons.logo_pixmap
     at the widget's devicePixelRatio, asked again on every paint, so moving the window to
     another monitor re-renders it): never a bitmap scaled from another ratio.
+
+    `spin=True` (the 狀態 page only, #75, user 2026-12-08) makes it an easter egg: a left click
+    turns the pen nib one full turn about its own centre while the microphone stays still,
+    LOGO_SPIN_MS long, CSS `ease-in-out`. There is no hover cue (no cursor, no tooltip); a click
+    during the turn is ignored; with the system's animations off it does not turn.
     """
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, spin=False):
         super().__init__(parent)
         self.setObjectName('page_logo')
         self.setAccessibleName(WINDOW_TITLE)
         self._side = logo_side(_base(self))
         self.setFixedSize(self._side, self._side)
-        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self._nib_angle = 0.0       # degrees, clockwise; 0 is the logo at rest
+        self._pressed = False
+        self._spin = None
+        if spin:
+            self._spin = QVariantAnimation(self)
+            self._spin.setStartValue(0.0)
+            self._spin.setEndValue(360.0)
+            self._spin.setDuration(theme.LOGO_SPIN_MS)
+            self._spin.setEasingCurve(motion.cubic_bezier_curve(*theme.EASE_IN_OUT))
+            self._spin.valueChanged.connect(self._set_nib_angle)
+            self._spin.finished.connect(self._rest)
+        else:
+            self.setAttribute(Qt.WA_TransparentForMouseEvents)
 
-    def logo_pixmap(self, dpr=None):
-        """The pixmap painted at device ratio `dpr` (this widget's own by default)."""
-        return icons.logo_pixmap(self._side, self.devicePixelRatioF() if dpr is None else dpr)
+    def nib_angle(self):
+        return self._nib_angle
+
+    def is_spinning(self):
+        return self._spin is not None and self._spin.state() == QAbstractAnimation.Running
+
+    def spin(self):
+        """Turn the nib once, unless a turn is under way, the banner does not spin, or the
+        system asks for no animations. Returns whether a turn started."""
+        if self._spin is None or self.is_spinning() or motion.animations_reduced():
+            return False
+        self._spin.start()
+        return True
+
+    def _set_nib_angle(self, angle):
+        self._nib_angle = float(angle)
+        self.update()
+
+    def _rest(self):
+        self._set_nib_angle(0.0)        # a full turn is the resting logo, exactly
+
+    def logo_pixmap(self, dpr=None, nib_angle=None):
+        """The pixmap painted at device ratio `dpr` (this widget's own by default), the nib at
+        `nib_angle` degrees (the current one by default)."""
+        return icons.logo_pixmap(self._side, self.devicePixelRatioF() if dpr is None else dpr,
+                                 self._nib_angle if nib_angle is None else nib_angle)
+
+    def _on_logo(self, pos):
+        """Whether `pos` is on the rounded square rather than a transparent corner."""
+        pm = icons.logo_pixmap(self._side, 1.0)
+        return pm.rect().contains(pos) and pm.toImage().pixelColor(pos).alpha() > 0
+
+    def mousePressEvent(self, event):
+        self._pressed = (self._spin is not None and event.button() == Qt.LeftButton
+                         and self._on_logo(event.position().toPoint()))
+        event.accept()
+
+    def mouseReleaseEvent(self, event):
+        pressed, self._pressed = self._pressed, False
+        if pressed and event.button() == Qt.LeftButton and self._on_logo(event.position().toPoint()):
+            self.spin()
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -94,9 +151,9 @@ class LogoBanner(QWidget):
         painter.end()
 
 
-def add_logo(page):
+def add_logo(page, spin=False):
     """Put a LogoBanner at the top of `page`'s vertical layout, centred; the content follows."""
-    banner = LogoBanner()
+    banner = LogoBanner(spin=spin)
     page.layout().insertWidget(0, banner, 0, Qt.AlignHCenter)
     return banner
 
@@ -497,7 +554,7 @@ class AppWindow(SettingsWindow):
         # The status group goes in front of the settings tabs (item 21), a dividing header
         # 「設定」 between the two groups.
         self.status_page = StatusPage()
-        add_logo(self.status_page)
+        add_logo(self.status_page, spin=True)       # the easter egg is on this page only (#75)
         self.status_page.modelReviewRequested.connect(self.modelReviewRequested)
         self.status_page.redownloadModelRequested.connect(self.redownloadModelRequested)
         self.status_page.openSettingsRequested.connect(self.show_model_settings)
