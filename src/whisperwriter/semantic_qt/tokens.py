@@ -372,6 +372,11 @@ PULSE_MIN_OPACITY = 0.35
 # percent, 1 to 100; text, icon and waveform stay opaque. This is its default, the look the
 # label always had (was BADGE_BACKGROUND_OPACITY = 0.8); config_models declares the same 80.
 BADGE_BACKGROUND_OPACITY_DEFAULT_PCT = 80
+# While the pointer is over the floating label, the WHOLE label (fill, text, icon, waveform) fades
+# to this opacity so what lies under it can be read (#11, user 2026-12-09); it fades over
+# DURATION_FAST_MS with EASE_IN_OUT and back when the pointer leaves. WhisperNib's own: Fomantic
+# has no such thing. A label whose background opacity is already below this does not fade.
+LABEL_HOVER_OPACITY = 0.25
 # The live waveform after REC (rc.5 item 24), in em of the badge's own font: WhisperWriter's
 # own choice, Fomantic has no such thing. Bar and gap are one peak's width (one 30 ms frame);
 # the inset is the clear space above and below the bars, so they use more height than the text.
