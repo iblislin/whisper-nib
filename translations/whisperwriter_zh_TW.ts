@@ -390,6 +390,17 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
+    <name>config:misc.playful_status_text</name>
+    <message>
+        <source>Playful status text</source>
+        <translation>趣味狀態文字</translation>
+    </message>
+    <message>
+        <source>While the text is being made, the status window shows a different playful phrase each time (inking, listening, weighing words) instead of the plain Transcribing. Off: it always shows the plain Transcribing. The next label shown uses the new choice.</source>
+        <translation>轉寫時，狀態視窗每次顯示一句不同的趣味文字（研墨中、洗耳恭聽中、推敲中……），取代單調的「轉寫中」。關閉時固定顯示「轉寫中」。下一個出現的標籤就會採用新的選擇。</translation>
+    </message>
+</context>
+<context>
     <name>config:misc.print_to_terminal</name>
     <message>
         <source>Print to terminal</source>

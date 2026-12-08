@@ -101,6 +101,7 @@ class H1WidgetsByRule(unittest.TestCase):
                          | {'misc.recordings_dir', 'misc.log_dir', 'misc.ui_language',
                             'recording_options.use_previous_context', 'misc.status_indicator',
                             'misc.status_position',    # rc.8 item 4
+                            'misc.playful_status_text',    # 0.2.2 #70
                             'recording_options.max_duration',    # 0.2.1 #60
                             'correction_popup.history_length',
                             'model_options.whispercpp.device'})    # rc.6 item 6: was use_gpu

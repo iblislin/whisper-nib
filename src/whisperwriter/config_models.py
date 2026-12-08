@@ -1305,6 +1305,17 @@ class Misc(Section):
             'Which edge of the screen the status window sits at. Top and bottom: horizontally '
             'centred; left and right: vertically centred. It stays on the screen the pointer is '
             'on and never covers the taskbar. The next label shown uses the new place.'))
+    # 0.2.2 #70: a new key with a default needs no schema-version step (like status_position).
+    playful_status_text: bool = Field(
+        True, title='Playful status text',
+        json_schema_extra=ui(
+            apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
+            display_after='misc.status_position', applies_when=[STATUS_WINDOW_ON]),
+        description=(
+            'While the text is being made, the status window shows a different playful phrase '
+            'each time (inking, listening, weighing words) instead of the plain Transcribing. '
+            'Off: it always shows the plain Transcribing. The next label shown uses the new '
+            'choice.'))
     noise_on_completion: bool = Field(
         False, title='Noise on completion',
         json_schema_extra=ui(apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,

@@ -35,6 +35,8 @@ SKIPPED_FILES = {
     'evalset/ui.py': 'the zh-TW eval-set labelling tool (bin/whisper-evalset), not the app',
     # Generated: QT_TRANSLATE_NOOP marks for the config models' titles and descriptions.
     'i18n_config_strings.py': 'generated lupdate marks (tools/update_translations.py)',
+    # The playful Transcribing phrases (#70): one list per language, data and not translations.
+    'ui/status_phrases.py': 'per-language phrase lists, picked by the interface language',
 }
 
 # Calls whose text arguments reach the user.
