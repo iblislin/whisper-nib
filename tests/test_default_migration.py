@@ -1,0 +1,331 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+0.2.1 #68: a setting that still holds an OLD DEFAULT follows the new default.
+
+Two halves:
+
+- behaviour (utils.ConfigManager over temp files, never the user's real config): an old default
+  in the file loads as the current default and is written by the first save, with the old file
+  kept as a `.bak`; any other value is untouched; the per-model layer follows the same rule; the
+  load log and the Diagnostics page say what moved;
+- the guard: every default that changed since a committed snapshot of an earlier release
+  (tests/fixtures/defaults-*.json, written by tools/snapshot_defaults.py) must have its old value
+  listed in config_defaults.HISTORICAL_DEFAULTS.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_default_migration
+"""
+import contextlib
+import glob
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+import yaml
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+
+from whisperwriter import config_defaults  # noqa: E402
+from whisperwriter import config_models  # noqa: E402
+from whisperwriter import diagnostics  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
+
+FIXTURES = os.path.join(REPO, 'tests', 'fixtures')
+MAX_DURATION = ('recording_options', 'max_duration')
+R32 = 'whisper-turbo-zhtw-r3.2'
+TEMPERATURE = ('model_options', 'common', 'temperature')
+
+
+def read_bytes(path):
+    with open(path, 'rb') as handle:
+        return handle.read()
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.saved_instance = ConfigManager._instance
+        self.tmp = tempfile.mkdtemp()
+        env = mock.patch.dict(os.environ, {'WHISPERWRITER_PROFILE': ''})
+        env.start()
+        self.addCleanup(env.stop)
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.addCleanup(setattr, ConfigManager, '_instance', self.saved_instance)
+
+    def path(self, name='config.yaml'):
+        return os.path.join(self.tmp, name)
+
+    def write(self, data):
+        with open(self.path(), 'w', encoding='utf-8') as f:
+            yaml.safe_dump(data, f, allow_unicode=True)
+        return self.path()
+
+    def load(self, path):
+        """A ConfigManager made the way the app makes it, reading `path`; saving writes there.
+        Returns (manager, what the load printed)."""
+        cm = ConfigManager()
+        cm.schema = cm.load_config_schema()
+        cm.config = cm.load_default_config()
+        ConfigManager._instance = cm
+        patcher = mock.patch('whisperwriter.app_paths.user_config_path', return_value=path)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cm.load_user_config(path)
+        return cm, out.getvalue()
+
+    def saved(self):
+        with open(self.path(), encoding='utf-8') as f:
+            return yaml.safe_load(f)
+
+    def max_duration_file(self, value):
+        return self.write({'schema_version': config_models.SCHEMA_VERSION,
+                           'recording_options': {'max_duration': value}})
+
+
+class AnOldDefaultFollowsTheNewOne(Case):
+    def test_the_current_default_is_300_seconds_and_120_seconds_is_the_registered_old_one(self):
+        self.assertEqual(config_models.lookup(config_models.Config().model_dump(), MAX_DURATION),
+                         300000)
+        self.assertEqual(config_defaults.HISTORICAL_DEFAULTS['recording_options.max_duration'],
+                         (120000,))
+
+    def test_120000_in_the_file_loads_as_300000(self):
+        cm, _ = self.load(self.max_duration_file(120000))
+        self.assertEqual(cm.get_config_value(*MAX_DURATION), 300000)
+
+    def test_loading_writes_nothing(self):
+        path = self.max_duration_file(120000)
+        before = read_bytes(path)
+        self.load(path)
+        self.assertEqual(read_bytes(path), before)
+        self.assertEqual(os.listdir(self.tmp), ['config.yaml'])
+
+    def test_the_first_save_writes_300000_and_keeps_the_old_file_as_a_bak(self):
+        path = self.max_duration_file(120000)
+        original = read_bytes(path)
+        cm, _ = self.load(path)
+        cm.save_config()
+        self.assertEqual(self.saved()['recording_options']['max_duration'], 300000)
+        backup = self.path(f'config.yaml.v{config_models.SCHEMA_VERSION}.bak')
+        self.assertEqual(read_bytes(backup), original)
+
+    def test_a_later_save_does_not_replace_the_backup(self):
+        path = self.max_duration_file(120000)
+        original = read_bytes(path)
+        cm, _ = self.load(path)
+        cm.save_config()
+        cm.save_config()
+        backup = self.path(f'config.yaml.v{config_models.SCHEMA_VERSION}.bak')
+        self.assertEqual(read_bytes(backup), original)
+
+    def test_the_saved_file_loads_again_without_a_migration(self):
+        cm, _ = self.load(self.max_duration_file(120000))
+        cm.save_config()
+        again, log = self.load(self.path())
+        self.assertEqual(again.default_migrations, [])
+        self.assertNotIn('old default', log)
+
+    def test_90000_stays_90000_and_nothing_is_backed_up(self):
+        cm, log = self.load(self.max_duration_file(90000))
+        self.assertEqual(cm.get_config_value(*MAX_DURATION), 90000)
+        self.assertEqual(cm.default_migrations, [])
+        cm.save_config()
+        self.assertEqual(self.saved()['recording_options']['max_duration'], 90000)
+        self.assertEqual(os.listdir(self.tmp), ['config.yaml'])
+        self.assertNotIn('old default', log)
+
+    def test_the_current_default_and_unlimited_are_left_alone(self):
+        for value in (300000, 0):
+            with self.subTest(value=value):
+                cm, _ = self.load(self.max_duration_file(value))
+                self.assertEqual(cm.get_config_value(*MAX_DURATION), value)
+                self.assertEqual(cm.default_migrations, [])
+
+    def test_a_file_without_the_setting_gets_the_default_and_no_migration(self):
+        cm, _ = self.load(self.write({'schema_version': config_models.SCHEMA_VERSION,
+                                      'misc': {'print_to_terminal': True}}))
+        self.assertEqual(cm.get_config_value(*MAX_DURATION), 300000)
+        self.assertEqual(cm.default_migrations, [])
+
+    def test_a_profile_value_is_never_migrated(self):
+        self.max_duration_file(300000)
+        profile = os.path.join(self.tmp, 'long.yaml')
+        with open(profile, 'w', encoding='utf-8') as f:
+            yaml.safe_dump({'recording_options': {'max_duration': 120000}}, f)
+        with mock.patch('whisperwriter.utils.profile_path', return_value=profile), \
+                mock.patch.dict(os.environ, {'WHISPERWRITER_PROFILE': 'long'}):
+            cm, _ = self.load(self.path())
+        self.assertEqual(cm.get_config_value(*MAX_DURATION), 120000)
+        self.assertEqual(cm.default_migrations, [])
+
+    def test_a_file_newer_than_the_program_is_left_exactly_as_it_is(self):
+        path = self.write({'schema_version': config_models.SCHEMA_VERSION + 1,
+                           'recording_options': {'max_duration': 120000}})
+        cm, _ = self.load(path)
+        self.assertEqual(cm.default_migrations, [])
+        self.assertEqual(cm.get_config_value(*MAX_DURATION), 120000)
+
+
+class TheValueTypeMatters(unittest.TestCase):
+    def test_a_bool_is_not_a_number(self):
+        self.assertFalse(config_defaults.same_value(True, 1))
+        self.assertFalse(config_defaults.same_value(0, False))
+        self.assertTrue(config_defaults.same_value(True, True))
+
+    def test_an_int_equals_the_float_of_the_same_value(self):
+        self.assertTrue(config_defaults.same_value(0, 0.0))
+        self.assertFalse(config_defaults.same_value(1, 0.5))
+
+    def test_a_string_is_not_the_number_it_spells(self):
+        self.assertFalse(config_defaults.same_value('120000', 120000))
+
+    def test_lists_compare_item_by_item(self):
+        self.assertTrue(config_defaults.same_value(['a', 1], ('a', 1)))
+        self.assertFalse(config_defaults.same_value(['a', 1], ['a', True]))
+        self.assertFalse(config_defaults.same_value(['a'], ['a', 'b']))
+
+
+class ThePerModelLayerFollows(Case):
+    """No model-scoped setting has changed its default yet, so the table is given one here."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.dict(config_defaults.HISTORICAL_DEFAULTS,
+                                  {'model_options.common.temperature': (0.3,)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def file(self, global_value, override_value):
+        return self.write({
+            'schema_version': config_models.SCHEMA_VERSION,
+            'model_options': {'common': {'temperature': global_value}},
+            'model_overrides': {R32: {'model_options': {'common': {'temperature': override_value}}}}})
+
+    def test_an_override_at_an_old_default_becomes_the_current_default(self):
+        cm, _ = self.load(self.file(0.5, 0.3))
+        self.assertEqual(cm.model_overrides,
+                         {R32: {'model_options': {'common': {'temperature': 0.0}}}})
+        self.assertEqual([(m.path, m.old, m.new, m.model) for m in cm.default_migrations],
+                         [('model_options.common.temperature', 0.3, 0.0, R32)])
+
+    def test_any_other_override_is_untouched(self):
+        cm, _ = self.load(self.file(0.5, 0.7))
+        self.assertEqual(cm.model_overrides,
+                         {R32: {'model_options': {'common': {'temperature': 0.7}}}})
+        self.assertEqual(cm.default_migrations, [])
+
+    def test_the_global_value_of_a_model_scoped_setting_follows_too(self):
+        cm, _ = self.load(self.file(0.3, 0.7))
+        self.assertEqual([(m.path, m.model) for m in cm.default_migrations],
+                         [('model_options.common.temperature', '')])
+        self.assertEqual(cm._globals[TEMPERATURE], 0.0)
+
+    def test_the_first_save_writes_the_override_and_keeps_a_bak(self):
+        path = self.file(0.5, 0.3)
+        original = read_bytes(path)
+        cm, _ = self.load(path)
+        cm.save_config()
+        overrides = self.saved()['model_overrides'][R32]
+        self.assertEqual(overrides['model_options']['common']['temperature'], 0.0)
+        self.assertEqual(self.saved()['model_options']['common']['temperature'], 0.5)
+        backup = self.path(f'config.yaml.v{config_models.SCHEMA_VERSION}.bak')
+        self.assertEqual(read_bytes(backup), original)
+
+
+class TheUserIsToldWhatMoved(Case):
+    def test_the_load_log_names_the_setting_and_both_values(self):
+        _, log = self.load(self.max_duration_file(120000))
+        self.assertIn('Max duration was updated from the old default 120000 to 300000', log)
+        self.assertIn('[recording_options.max_duration]', log)
+
+    def test_the_diagnostics_page_lists_it_with_the_schema_rows(self):
+        cm, _ = self.load(self.max_duration_file(120000))
+        rows = diagnostics.schema_rows(cm.get_upgrade_state(),
+                                       migrations=cm.default_migrations)
+        self.assertIn(('Default updated',
+                       'Max duration was updated from the old default 120000 to 300000'), rows)
+
+    def test_no_migration_adds_no_row(self):
+        cm, _ = self.load(self.max_duration_file(90000))
+        rows = diagnostics.schema_rows(cm.get_upgrade_state(), migrations=cm.default_migrations)
+        self.assertEqual(len(rows), 3)
+
+    def test_collect_current_passes_the_migrations_on(self):
+        cm, _ = self.load(self.max_duration_file(120000))
+        sections = diagnostics.collect_current(cm.config, {}, environment=mock.MagicMock(
+            capabilities=set(), platform='test'))
+        rows = dict(next(rows for title, rows in sections
+                         if title == diagnostics.SCHEMA_SECTION))
+        self.assertIn('Max duration', rows['Default updated'])
+
+    def test_the_translated_texts_exist_in_the_catalogue(self):
+        with open(os.path.join(REPO, 'translations', 'whisperwriter_zh_TW.ts'),
+                  encoding='utf-8') as f:
+            catalogue = f.read()
+        for text in (config_defaults.MIGRATED_TEXT, config_defaults.MIGRATED_OVERRIDE_TEXT):
+            self.assertIn(f'<source>{text}</source>', catalogue)
+
+
+class TheGuard(unittest.TestCase):
+    """A default that changed since a released snapshot, with its old value not listed in
+    config_defaults.HISTORICAL_DEFAULTS, is a setting whose users would never get the new
+    default."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.snapshots = []
+        for path in sorted(glob.glob(os.path.join(FIXTURES, 'defaults-*.json'))):
+            with open(path, encoding='utf-8') as f:
+                cls.snapshots.append((os.path.basename(path), json.load(f)['defaults']))
+        dumped = config_models.Config().model_dump()
+        cls.current = {'.'.join(keys): config_models.lookup(dumped, keys)
+                       for keys in config_models.setting_paths()}
+
+    def test_the_snapshots_exist_and_are_not_empty(self):
+        names = [name for name, _ in self.snapshots]
+        self.assertIn('defaults-0.2.1-rc.2.json', names)
+        for name, defaults in self.snapshots:
+            self.assertGreater(len(defaults), 40, name)
+        self.assertIn('recording_options.max_duration', self.current)    # the control
+
+    def test_every_changed_default_has_its_old_value_registered(self):
+        unregistered = []
+        for name, defaults in self.snapshots:
+            for path, old in defaults.items():
+                if path not in self.current:
+                    continue    # a removed setting has nothing to migrate to
+                if config_defaults.same_value(old, self.current[path]):
+                    continue
+                if not any(config_defaults.same_value(old, listed)
+                           for listed in config_defaults.HISTORICAL_DEFAULTS.get(path, ())):
+                    unregistered.append(f'{path}: {old!r} (default in {name}) -> '
+                                        f'{self.current[path]!r}')
+        self.assertEqual(
+            unregistered, [],
+            'a default changed without its old value in config_defaults.HISTORICAL_DEFAULTS')
+
+    def test_a_registration_names_a_real_setting_and_never_the_current_default(self):
+        for path, olds in config_defaults.HISTORICAL_DEFAULTS.items():
+            self.assertIn(path, self.current, f'{path} is not a setting')
+            self.assertTrue(olds, f'{path} lists no value')
+            for old in olds:
+                self.assertFalse(config_defaults.same_value(old, self.current[path]),
+                                 f'{path}: {old!r} is the current default')
+
+    def test_the_guard_notices_a_default_changed_behind_its_back(self):
+        """Pretend max_duration's default moved on again: the snapshot test must object."""
+        changed = dict(self.current, **{'recording_options.max_duration': 600000})
+        with mock.patch.object(type(self), 'current', changed):
+            with self.assertRaises(AssertionError):
+                self.test_every_changed_default_has_its_old_value_registered()
+
+
+if __name__ == '__main__':
+    unittest.main()

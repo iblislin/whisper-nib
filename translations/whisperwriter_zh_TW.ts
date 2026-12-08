@@ -1050,6 +1050,17 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
+    <name>config_defaults</name>
+    <message>
+        <source>{setting} was updated from the old default {old} to {new}</source>
+        <translation>{setting} 已從舊預設 {old} 更新為 {new}</translation>
+    </message>
+    <message>
+        <source>{setting} (set for the model {model}) was updated from the old default {old} to {new}</source>
+        <translation>{setting}（模型 {model} 的設定）已從舊預設 {old} 更新為 {new}</translation>
+    </message>
+</context>
+<context>
     <name>config_models</name>
     <message>
         <source>OpenCC conversion only affects Chinese: it applies when Language is Chinese (zh), Cantonese (yue) or auto-detect.</source>
@@ -1544,6 +1555,10 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>State</source>
         <translation>狀態</translation>
+    </message>
+    <message>
+        <source>Default updated</source>
+        <translation>預設值已更新</translation>
     </message>
     <message>
         <source>WhisperWriter diagnostics</source>
