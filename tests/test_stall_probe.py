@@ -24,6 +24,10 @@ import time
 import unittest
 from unittest import mock
 
+# Asserts real wall-clock bounds (GUI stall < 50 ms, waveform gap < 100 ms):
+# tools/run_tests_parallel.py runs it alone, after the parallel shards (#66).
+PARALLEL_SAFE = False
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tools'))

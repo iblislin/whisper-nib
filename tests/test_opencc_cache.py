@@ -21,6 +21,10 @@ import types
 import unittest
 from unittest import mock
 
+# RealPackageTimingSpec asserts a real wall-clock bound (a 1 ms ticker never waits 20 ms):
+# tools/run_tests_parallel.py runs this module alone, after the parallel shards (#66).
+PARALLEL_SAFE = False
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')

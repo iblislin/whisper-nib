@@ -26,6 +26,9 @@ How it works:
   XDG_DATA_HOME, XDG_CACHE_HOME and TMPDIR, all fresh temp directories that are removed
   afterwards, plus QT_QPA_PLATFORM=offscreen. Nothing a test writes through those can reach
   the real ~/.config/WhisperWriter, and two shards never share a temp dir.
+- A module that asserts real wall-clock timing declares `PARALLEL_SAFE = False` at module
+  level. Those run after the parallel shards have finished, one at a time, each alone in its
+  own isolated shard, so no other shard competes for the CPU while they measure.
 - The exit status is 0 only when every shard finished and no test failed or errored.
 
 Wrap it the way every test run on the workstation is wrapped (docs/dev-setup.md).
@@ -85,6 +88,23 @@ def discover_modules(tests_dir=TESTS_DIR):
 
 def module_path(name, tests_dir=TESTS_DIR):
     return os.path.join(tests_dir, *name.split('.')) + '.py'
+
+
+# A module that asserts real wall-clock timing (a GUI stall bound, a ticker gap) declares
+# `PARALLEL_SAFE = False` at module level; it then runs alone after the parallel shards, where
+# the other shards cannot steal its CPU. Read from the source, so the parent never imports a
+# test module.
+PARALLEL_SAFE_MARKER = re.compile(r'^PARALLEL_SAFE\s*=\s*False\b', re.MULTILINE)
+
+
+def timing_modules(modules, tests_dir=TESTS_DIR):
+    """The modules among `modules` whose source declares `PARALLEL_SAFE = False`."""
+    found = []
+    for name in modules:
+        with open(module_path(name, tests_dir), encoding='utf-8') as handle:
+            if PARALLEL_SAFE_MARKER.search(handle.read()):
+                found.append(name)
+    return found
 
 
 # ---------------------------------------------------------------- balancing
@@ -280,34 +300,52 @@ def _pump(index, stream, total, lock):
                 print(f'[shard {index:2d}] {line[len(PROGRESS_PREFIX):]}', flush=True)
 
 
+def plan_runs(modules, weight, jobs, serial):
+    """The shards for the parallel phase, then one single-module run per module in `serial`
+    (the modules that measure wall-clock timing), which run alone after the parallel phase.
+    Returns (parallel shards, serial runs)."""
+    serial = set(serial)
+    parallel = [m for m in modules if m not in serial]
+    shards = shard(parallel, weight, jobs) if parallel else []
+    return shards, [[m] for m in sorted(serial & set(modules))]
+
+
 def run_parallel(modules, jobs, python, tests_dir, log_dir, timeout, durations_path):
     sizes = {m: os.path.getsize(module_path(m, tests_dir)) for m in modules}
-    plan = shard(modules, weights(modules, load_durations(durations_path), sizes), jobs)
+    shards, serial_runs = plan_runs(
+        modules, weights(modules, load_durations(durations_path), sizes), jobs,
+        timing_modules(modules, tests_dir))
     os.makedirs(log_dir, exist_ok=True)
     sandbox = tempfile.mkdtemp(prefix='wwt-')
-    print(f'{len(modules)} modules in {len(plan)} shards; logs in {log_dir}', flush=True)
+    print(f'{len(modules)} modules: {len(shards)} parallel shards, then {len(serial_runs)} '
+          f'timing module(s) alone ({" ".join(r[0] for r in serial_runs) or "none"}); '
+          f'logs in {log_dir}', flush=True)
     lock = threading.Lock()
     procs = []
     started = time.monotonic()
-    try:
-        for index, mods in enumerate(plan, 1):
-            root = os.path.join(sandbox, f's{index:02d}')
-            env = isolated_env(os.environ, root)
-            result_path = os.path.join(log_dir, f'shard-{index:02d}.json')
-            log_path = os.path.join(log_dir, f'shard-{index:02d}.log')
-            log = open(log_path, 'w', encoding='utf-8')
-            cmd = [python, os.path.abspath(__file__), '--worker', '--result', result_path,
-                   '--tests-dir', tests_dir, '--', *mods]
-            proc = subprocess.Popen(cmd, cwd=REPO, env=env, stdout=subprocess.PIPE,
-                                    stderr=log, stdin=subprocess.DEVNULL, text=True,
-                                    start_new_session=True)
-            pump = threading.Thread(target=_pump, args=(index, proc.stdout, len(mods), lock),
-                                    daemon=True)
-            pump.start()
-            procs.append({'index': index, 'modules': mods, 'proc': proc, 'log': log_path,
-                          'log_handle': log, 'result': result_path, 'pump': pump,
-                          'started': time.monotonic(), 'seconds': None})
-        pending = list(procs)
+
+    def start(index, mods):
+        root = os.path.join(sandbox, f's{index:02d}')
+        env = isolated_env(os.environ, root)
+        result_path = os.path.join(log_dir, f'shard-{index:02d}.json')
+        log_path = os.path.join(log_dir, f'shard-{index:02d}.log')
+        log = open(log_path, 'w', encoding='utf-8')
+        cmd = [python, os.path.abspath(__file__), '--worker', '--result', result_path,
+               '--tests-dir', tests_dir, '--', *mods]
+        proc = subprocess.Popen(cmd, cwd=REPO, env=env, stdout=subprocess.PIPE,
+                                stderr=log, stdin=subprocess.DEVNULL, text=True,
+                                start_new_session=True)
+        pump = threading.Thread(target=_pump, args=(index, proc.stdout, len(mods), lock),
+                                daemon=True)
+        pump.start()
+        entry = {'index': index, 'modules': mods, 'proc': proc, 'log': log_path,
+                 'log_handle': log, 'result': result_path, 'pump': pump,
+                 'started': time.monotonic(), 'seconds': None}
+        procs.append(entry)
+        return entry
+
+    def wait(pending):
+        pending = list(pending)
         while pending:
             time.sleep(0.2)
             for p in list(pending):
@@ -325,6 +363,13 @@ def run_parallel(modules, jobs, python, tests_dir, log_dir, timeout, durations_p
                     with lock:
                         print(f'[shard {p["index"]:2d}] finished exit={code} in {elapsed:.1f}s '
                               f'({len(pending)} still running)', flush=True)
+
+    try:
+        wait([start(index, mods) for index, mods in enumerate(shards, 1)])
+        for index, mods in enumerate(serial_runs, len(shards) + 1):
+            print(f'[shard {index:2d}] {mods[0]} alone (it measures wall-clock timing)',
+                  flush=True)
+            wait([start(index, mods)])
     finally:
         for p in procs:
             if p['proc'].poll() is None:

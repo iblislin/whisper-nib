@@ -56,6 +56,44 @@ class DiscoverTest(unittest.TestCase):
         self.assertEqual(from_unittest, ['pkg.test_inner', 'test_one', 'test_two'])
 
 
+class TimingMarkerTest(unittest.TestCase):
+    def test_only_a_module_level_false_marks_a_module(self):
+        with tempfile.TemporaryDirectory() as d:
+            cases = {
+                'test_marked': 'import os\nPARALLEL_SAFE = False\n',
+                'test_marked_comment': 'PARALLEL_SAFE=False  # timing\n',
+                'test_true': 'PARALLEL_SAFE = True\n',
+                'test_indented': 'class T:\n    PARALLEL_SAFE = False\n',
+                'test_commented_out': '# PARALLEL_SAFE = False\n',
+                'test_other_name': 'PARALLEL_SAFE_X = False\nNOT_PARALLEL_SAFE = False\n',
+                'test_plain': 'import unittest\n',
+            }
+            for name, text in cases.items():
+                write(os.path.join(d, name + '.py'), text)
+            write(os.path.join(d, 'pkg', '__init__.py'))
+            write(os.path.join(d, 'pkg', 'test_inner.py'), 'PARALLEL_SAFE = False\n')
+            self.assertEqual(rtp.timing_modules(sorted(cases) + ['pkg.test_inner'], d),
+                             ['test_marked', 'test_marked_comment', 'pkg.test_inner'])
+
+    def test_marked_modules_leave_the_shards_and_run_one_each(self):
+        weight = {'a': 5, 'b': 4, 'c': 3, 't1': 9, 't2': 1}
+        shards, serial = rtp.plan_runs(sorted(weight), weight, 2, ['t2', 't1'])
+        self.assertEqual(sorted(sum(shards, [])), ['a', 'b', 'c'])
+        self.assertEqual(serial, [['t1'], ['t2']])
+
+    def test_a_marker_outside_the_selection_is_ignored(self):
+        shards, serial = rtp.plan_runs(['a'], {'a': 1}, 4, ['t1'])
+        self.assertEqual((shards, serial), ([['a']], []))
+
+    def test_only_marked_modules_means_no_parallel_phase(self):
+        self.assertEqual(rtp.plan_runs(['t1'], {'t1': 1}, 4, ['t1']), ([], [['t1']]))
+
+    def test_the_real_timing_modules_are_marked(self):
+        modules = rtp.discover_modules()
+        self.assertEqual(rtp.timing_modules(modules),
+                         ['test_opencc_cache', 'test_stall_probe'])
+
+
 class BalanceTest(unittest.TestCase):
     def test_recorded_duration_wins_and_size_is_scaled(self):
         w = rtp.weights(['a', 'b', 'c'], {'a': 10.0, 'b': 30.0},
@@ -141,6 +179,48 @@ class SummaryTest(unittest.TestCase):
 
 class EndToEndTest(unittest.TestCase):
     """Two shards over a synthetic tree: isolation, the exit status, the durations file."""
+
+    def test_a_timing_module_runs_alone_after_the_parallel_shards(self):
+        with tempfile.TemporaryDirectory() as d:
+            tests = os.path.join(d, 'tests')
+            stamps = os.path.join(d, 'stamps.txt')
+            body = '''
+                import time, unittest
+                {marker}
+                class T(unittest.TestCase):
+                    def test_x(self):
+                        with open({stamps!r}, 'a') as h:
+                            h.write('{name} start %f\\n' % time.time())
+                        time.sleep({sleep})
+                        with open({stamps!r}, 'a') as h:
+                            h.write('{name} end %f\\n' % time.time())
+            '''
+            for name, marker, sleep in (('test_p1', '', 0.5), ('test_p2', '', 0.5),
+                                        ('test_t1', 'PARALLEL_SAFE = False', 0.2),
+                                        ('test_t2', 'PARALLEL_SAFE = False', 0.2)):
+                write(os.path.join(tests, name + '.py'),
+                      textwrap.dedent(body).format(marker=marker, stamps=stamps, name=name,
+                                                   sleep=sleep))
+            proc = subprocess.run(
+                [sys.executable, os.path.join(REPO, 'tools', 'run_tests_parallel.py'),
+                 '--jobs', '4', '--tests-dir', tests, '--log-dir', os.path.join(d, 'logs'),
+                 '--durations-file', os.path.join(d, 'durations.json')],
+                capture_output=True, text=True, timeout=120)
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertIn('2 parallel shards, then 2 timing module(s) alone '
+                          '(test_t1 test_t2)', proc.stdout)
+            self.assertIn('Ran 4 tests', proc.stdout)
+            with open(stamps, encoding='utf-8') as handle:
+                t = {(n, k): float(v) for n, k, v in (line.split() for line in handle)}
+            self.assertEqual(len(t), 8)
+            parallel_end = max(t['test_p1', 'end'], t['test_p2', 'end'])
+            # The two parallel modules overlapped (they did run in parallel) ...
+            self.assertLess(max(t['test_p1', 'start'], t['test_p2', 'start']),
+                            min(t['test_p1', 'end'], t['test_p2', 'end']))
+            # ... and each timing module started after both had finished, the second
+            # after the first ended.
+            self.assertGreater(t['test_t1', 'start'], parallel_end)
+            self.assertGreater(t['test_t2', 'start'], t['test_t1', 'end'])
 
     def test_run(self):
         with tempfile.TemporaryDirectory() as d:
