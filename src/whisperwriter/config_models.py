@@ -1168,7 +1168,8 @@ class RecordingOptions(Section):
                              row='recording_length'),
         description=(
             'Recordings shorter than this are thrown away instead of being transcribed, so '
-            'an accidental tap of the key types nothing.'))
+            'an accidental tap of the key types nothing. In toggle and continuous modes, a '
+            'second press within this time (at least half a second) is ignored.'))
     # 0.2.1 #60. A file without it gets the default (no schema step: the default is valid).
     # Default 300 s (user, 2026-12-08; was 120 s).
     max_duration: int = Field(

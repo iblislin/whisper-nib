@@ -37,11 +37,24 @@ class Host:
 class GraceTests(unittest.TestCase):
     def setUp(self):
         self.now = 100.0
+        # on_activation reads recording_mode and min_duration from the configuration, so the
+        # default configuration is held in memory as tests/rewrite_specs/test_main_spec.py does.
+        cm = ConfigManager()
+        cm.schema = cm.load_config_schema()
+        cm.config = cm.load_default_config()
+        self.cm = cm
         for p in (mock.patch.object(main.time, 'monotonic', lambda: self.now),
+                  mock.patch.object(ConfigManager, '_instance', cm),
                   mock.patch.object(ConfigManager, 'console_print', lambda m: None)):
             p.start()
             self.addCleanup(p.stop)
         self.host = Host()
+
+    def configure(self, mode, min_duration=None):
+        options = self.cm.config['recording_options']
+        options['recording_mode'] = mode
+        if min_duration is not None:
+            options['min_duration'] = min_duration
 
     def test_a_bounce_inside_the_grace_window_is_ignored(self):
         self.host.on_activation()
@@ -57,6 +70,61 @@ class GraceTests(unittest.TestCase):
 
     def test_grace_is_half_a_second(self):
         self.assertEqual(main.ACTIVATION_GRACE_S, 0.5)
+
+    # -- the window stretched to min_duration (press_to_toggle and continuous) ----------------
+
+    def test_toggle_with_a_one_second_minimum_ignores_a_second_press_at_0_8_s(self):
+        self.configure('press_to_toggle', min_duration=1000)
+        self.host.on_activation()
+        self.now += 0.8
+        self.host.on_activation()
+        self.assertEqual(self.host.started, 1)
+
+    def test_toggle_with_a_one_second_minimum_counts_a_second_press_at_1_1_s(self):
+        self.configure('press_to_toggle', min_duration=1000)
+        self.host.on_activation()
+        self.now += 1.1
+        self.host.on_activation()
+        self.assertEqual(self.host.started, 2)
+
+    def test_a_press_exactly_one_stretched_window_later_counts(self):
+        self.configure('continuous', min_duration=1000)
+        self.host.on_activation()
+        self.now += 1.0
+        self.host.on_activation()
+        self.assertEqual(self.host.started, 2)
+
+    def test_a_changed_minimum_applies_at_the_next_press(self):
+        self.configure('press_to_toggle', min_duration=100)
+        self.host.on_activation()
+        self.now += 0.8
+        self.configure('press_to_toggle', min_duration=1000)      # settings changed live
+        self.host.on_activation()
+        self.assertEqual(self.host.started, 1)
+
+    def test_hold_to_record_keeps_the_half_second_window_whatever_the_minimum(self):
+        self.configure('hold_to_record', min_duration=1000)
+        self.host.on_activation()
+        self.now += 0.8
+        self.host.on_activation()
+        self.assertEqual(self.host.started, 2)
+
+    def test_auto_stop_keeps_the_half_second_window_whatever_the_minimum(self):
+        self.configure('voice_activity_detection', min_duration=1000)
+        self.host.on_activation()
+        self.now += 0.8
+        self.host.on_activation()
+        self.assertEqual(self.host.started, 2)
+
+
+class ActivationGraceSecondsTests(unittest.TestCase):
+    def test_a_minimum_under_half_a_second_keeps_the_floor(self):
+        self.assertEqual(main.activation_grace_s(0), 0.5)
+        self.assertEqual(main.activation_grace_s(300), 0.5)
+
+    def test_the_window_grows_with_the_minimum_in_milliseconds(self):
+        self.assertEqual(main.activation_grace_s(1000), 1.0)
+        self.assertEqual(main.activation_grace_s(2000), 2.0)
 
 
 if __name__ == '__main__':
