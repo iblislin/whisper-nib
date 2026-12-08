@@ -41,6 +41,14 @@ glyph without the square, engraved into the grey label (`src/whisperwriter/icons
 bounds of the group with `id="glyph"`, so keep both ids). The badge uses the glyph at its own
 size (not the 1.10 enlargement) and its own two-pass engraving, in the label's greys.
 
+The status page logo's easter egg (#75) spins the pen nib: `logo.svg` holds the nib, its
+breather hole and slit in a group with `id="nib"` (no attributes, so it draws exactly as the bare
+paths did; keep the id). `icons._logo_split` cuts the glyph into the microphone and that group at
+run time, takes the rotation centre from QtSvg's `boundsOnElement("nib")` (centre of the group's
+bounding box, then the 1.10 enlargement applied), and paints the nib under a rotated `QPainter`.
+Nested groups: both `make_logo.py` and `icons.py` find the glyph group's closing tag by nesting,
+not by the first `</g>`.
+
 After editing either SVG, or the colours in `make_logo.py`, regenerate:
 
 ```sh

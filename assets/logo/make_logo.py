@@ -102,10 +102,21 @@ def source_text(px):
                f'stroke-width="{THIN_STROKE / ENLARGE:.4f}"')
 
 
+def group_end(svg_text, start):
+    """The index just past the `</g>` that closes the `<g` opening at `start`: groups nest
+    (the glyph holds the `nib` group), so the first `</g>` is not necessarily its own."""
+    depth = 0
+    for match in re.finditer(r'<g[\s>]|</g>', svg_text[start:]):
+        depth += 1 if match.group().startswith('<g') and not match.group().startswith('</') else -1
+        if depth == 0:
+            return start + match.end()
+    raise ValueError('logo.svg: unbalanced <g> groups')
+
+
 def background_only(svg_text):
     """logo.svg without its glyph: the rounded square alone, in the surface colour."""
     start = svg_text.index('<g id="glyph"')
-    end = svg_text.index('</g>', start) + len('</g>')
+    end = group_end(svg_text, start)
     return (svg_text[:start] + svg_text[end:]).encode('utf-8')
 
 
