@@ -21,7 +21,7 @@ import soundfile as sf
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from evalset import store
+from whisperwriter.evalset import store
 
 SR = 16000
 

@@ -1,0 +1,539 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+A small recording badge -- a Fomantic `ui label` with an icon -- that can never take focus,
+not even on hover. Only the label shape is painted: the window itself is transparent, so no
+rectangle shows around the rounded corners (user, 2026-12-05).
+
+Why this exists instead of the status window: this user runs a focus-follows-mouse
+window manager, so any ordinary window the pointer crosses takes focus, and the status
+window is switched off for exactly that reason (2026-10-08). The microphone's own LED
+is no substitute either -- it tracks the input level whether or not WhisperWriter is
+recording, so a missed hotkey looks exactly like a working one.
+
+Three window properties together make the badge inert:
+- X11BypassWindowManagerHint: override-redirect, so the window manager never manages
+  it and never hands it focus;
+- WindowTransparentForInput: Qt sets an empty X11 input shape, so pointer events pass
+  through to the window underneath and hovering it cannot move focus;
+- WA_ShowWithoutActivating: showing it never requests activation.
+
+The badge paints itself (rounded label, icon, text) rather than using a stylesheet, because
+the recording icon is animated (a gentle pulse) and a stylesheet cannot animate.
+
+While recording, a scrolling waveform of the last 3 s follows the REC text on the same line
+(rc.5 item 24): the label is wider, never taller, and the bars use the label's full inner
+height. The peaks arrive through `push_level` (the recorder's `levelSignal`).
+
+When Recording turns into Transcribing the label does not jump (rc.6 item 3): its width shrinks to
+the new width and its background fades from the REC red to the label grey, both from one progress
+value over DURATION_FAST_MS with an in-out easing, and so does the text colour (white to the
+label's dark grey, #38); the text and icon switch at once (the engraved logo's ink is
+recomputed from the blended background on every frame), and the window mask (without a compositor) is re-cut on every frame because every frame is a resize. The
+label has no border (a solid Fomantic label draws none), so there is no border colour to fade.
+"""
+from collections import deque
+
+from PySide6.QtCore import (
+    QAbstractAnimation, QEasingCurve, QPointF, QRectF, QSize, Qt, QTimer, QVariantAnimation, Slot,
+)
+from PySide6.QtGui import (
+    QColor, QCursor, QFont, QFontInfo, QFontMetrics, QFontMetricsF, QGuiApplication, QPainter,
+    QPainterPath, QRegion,
+)
+from PySide6.QtWidgets import QApplication, QWidget
+
+from whisperwriter import gui_thread
+from whisperwriter import icons
+from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whisperwriter.semantic_qt.tokens import DURATION_FAST_MS, px
+from whisperwriter.semantic_qt.waveform import paint_peak_bars
+from whisperwriter.ui.theme import (
+    ABSOLUTE_RADIUS_PX, BADGE_BACKGROUND_OPACITY, BADGE_MARGIN_EM, BASE_FONT_PT,
+    BUTTON_TEXT_INVERTED, ENGRAVE_INK, LABEL_BACKGROUND, LABEL_ICON_GAP_EM, LABEL_PADDING_EM,
+    LABEL_TEXT, PULSE_MIN_OPACITY, PULSE_MS, RED, REC_WAVE_BAR_EM, REC_WAVE_GAP_EM,
+    REC_WAVE_INSET_EM, SEMANTIC_REM_PX,
+)
+
+# Colours and lengths are theme tokens (semantic_qt/tokens.py, docs/ui-theme.md): RED is
+# Fomantic's `.ui.red.label`; LABEL_BACKGROUND / LABEL_TEXT the default `.ui.label`;
+# LABEL_PADDING_EM and LABEL_ICON_GAP_EM label.css' padding and icon margin, in em of the
+# label's own font; ABSOLUTE_RADIUS_PX @absoluteBorderRadius at the 14 px rem, scaled with the
+# BASE font (not the badge's doubled one; user, 2026-12-05); BADGE_MARGIN_EM the gap below the
+# screen's top edge. WhisperWriter's own values: BADGE_BACKGROUND_OPACITY (the label fill is
+# drawn at .8 so the desktop shows faintly through; text and icons stay opaque, so this is NOT
+# window opacity; user, 2026-12-06) and PULSE_MS / PULSE_MIN_OPACITY (Recording's white Phosphor
+# `record` fades to .35 and back every 1.6 s: it says "live" without pulling the eye from the
+# text being dictated; Fomantic has no label pulse).
+WHITE = BUTTON_TEXT_INVERTED    # label.css: a coloured label's text is #FFFFFF
+# Transcribing shows the logo's glyph (assets/logo/logo.svg, Thin, no blue square) engraved
+# into the label: a white highlight one device px below, the glyph on top in ENGRAVE_INK laid
+# over the label colour (user, 2026-12-06, the "letterpress" option). The user's starting shade
+# #A9A9A9 (Semantic's disabled text rgba(0,0,0,.27) over #E8E8E8) was too faint for the ~1 px
+# Thin strokes at scale 1.0; ENGRAVE_INK is Semantic's site @lightTextColor rgba(0,0,0,.4),
+# #8B8B8B over the label, which reads clearly and still looks pressed in (compared 2026-12-06).
+LOGO = 'logo'
+# The Transcribing logo is this many times the height of the text's ideographs (user, 2026-12-07:
+# "a little bigger, 1.1 or 1.2 times"; 1.2 chosen), centred on the text's ink box (#32).
+LOGO_HEIGHT_FACTOR = 1.2
+
+STYLES = {
+    # status: (text, icon, icon colour, text colour, background)
+    # user 2026-12-05: recording and error are a solid `ui red label` (as noticeable as the
+    # old solid red badge); transcribing is the default `ui label` with the app logo
+    # (the text is an English source, translated when shown; REC stays REC in every language)
+    'recording': ('REC', 'record', WHITE, WHITE, RED),
+    'transcribing': (QT_TRANSLATE_NOOP('rec_indicator', 'Transcribing'), LOGO, None, LABEL_TEXT,
+                     LABEL_BACKGROUND),
+    'error': (QT_TRANSLATE_NOOP('rec_indicator', 'Error'), 'warning-circle', WHITE, WHITE, RED),
+}
+# Twice the base font: the badge was doubled from 13 pt at the user's request, 2026-10-08.
+FONT_SCALE = 2
+# The live waveform (rc.5 item 24): one bar per 30 ms peak from the recorder's `levelSignal`,
+# the last 3 s (100 peaks), newest at the right. Repaints are coalesced to WAVE_FPS however fast
+# the levels arrive. Mic peaks of speech sit low on the 0..1 scale, so the bar height is the
+# square root of the level (a display curve only; the buffer keeps the raw peaks).
+WAVE_PEAK_MS = 30
+WAVE_PEAKS = 100
+WAVE_FPS = 30
+ERROR_HIDE_MS = 3000  # an error is not always followed by 'idle', so hide it ourselves
+NOTICE_HIDE_MS = 3500  # long enough to read why a correction was only pasted
+# REC -> Transcribing: width, background and text colour, DURATION_FAST_MS (Fomantic has no such
+# animation, so WhisperWriter's own step), eased in and out.
+MORPH_EASING = QEasingCurve.InOutCubic
+# Where the label sits (rc.8 item 4, `misc.status_position`): an edge of the screen's available
+# area, centred along it.
+POSITIONS = ('top', 'bottom', 'left', 'right')
+DEFAULT_POSITION = 'top'
+
+
+def _rgba(css):
+    """QColor from a theme token: '#rrggbb' or 'rgba(r, g, b, a)' (a QColor passes through)."""
+    if isinstance(css, QColor):
+        return QColor(css)
+    css = css.strip()
+    if css.startswith('rgba('):
+        r, g, b, a = (p.strip() for p in css[5:-1].split(','))
+        return QColor(int(r), int(g), int(b), round(float(a) * 255))
+    return QColor(css)
+
+
+def _blend(start, end, t):
+    """The colour a fraction t of the way from `start` to `end` (QColors, alpha included)."""
+    return QColor(*(round(a + (b - a) * t) for a, b in
+                    ((start.red(), end.red()), (start.green(), end.green()),
+                     (start.blue(), end.blue()))), round(start.alpha() + (end.alpha() - start.alpha()) * t))
+
+
+def _over(fg_css, bg_css):
+    """The opaque colour of a (translucent) fg token laid over an opaque bg (token or QColor)."""
+    fg, bg = _rgba(fg_css), _rgba(bg_css)
+    a = fg.alphaF()
+    return QColor(*(round(f * a + b * (1 - a)) for f, b in
+                    ((fg.red(), bg.red()), (fg.green(), bg.green()), (fg.blue(), bg.blue()))))
+
+
+def needs_mask(platform_name, compositor):
+    """True when per-pixel translucency cannot work: X11 (xcb) with no compositing manager.
+    The rounded corners would then show black, so the window is cut to the label's shape with
+    a mask instead. Wayland and Windows always composite."""
+    return platform_name == 'xcb' and not compositor
+
+
+def x11_compositor_running():
+    """Whether an X11 compositing manager owns the `_NET_WM_CM_S<screen>` selection (EWMH).
+    Asked through libX11 with ctypes (no extra package); True when it cannot be asked, which
+    keeps the translucent behaviour."""
+    import ctypes
+    import ctypes.util
+    try:
+        x11 = ctypes.CDLL(ctypes.util.find_library('X11') or 'libX11.so.6')
+        x11.XOpenDisplay.restype = ctypes.c_void_p
+        x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+        x11.XDefaultScreen.argtypes = [ctypes.c_void_p]
+        x11.XInternAtom.restype = ctypes.c_ulong
+        x11.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+        x11.XGetSelectionOwner.restype = ctypes.c_ulong
+        x11.XGetSelectionOwner.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+        x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
+        display = x11.XOpenDisplay(None)
+        if not display:
+            return True
+        try:
+            name = b'_NET_WM_CM_S%d' % x11.XDefaultScreen(display)
+            return x11.XGetSelectionOwner(display, x11.XInternAtom(display, name, 0)) != 0
+        finally:
+            x11.XCloseDisplay(display)
+    except (OSError, AttributeError):
+        return True
+
+
+class RecIndicator(QWidget):
+    def __init__(self, platform_name=None, compositor_probe=x11_compositor_running,
+                 position_source=None):
+        """platform_name: Qt's platform plugin (default: the running one); compositor_probe:
+        asked once, only on xcb (tests pass fakes for both); position_source: a callable
+        returning the wanted POSITIONS value (default: the `misc.status_position` setting)."""
+        super().__init__(None)
+        platform_name = platform_name or QGuiApplication.platformName()
+        self.masked = needs_mask(platform_name, compositor_probe() if platform_name == 'xcb' else True)
+        self.setWindowFlags(
+            Qt.FramelessWindowHint
+            | Qt.WindowStaysOnTopHint
+            | Qt.X11BypassWindowManagerHint
+            | Qt.WindowTransparentForInput
+            | Qt.WindowDoesNotAcceptFocus
+            | Qt.Tool
+        )
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        # With a compositor the window is translucent and only the label is painted; without
+        # one (masked) it is opaque and cut to the label's rounded shape (resizeEvent).
+        self.setAttribute(Qt.WA_TranslucentBackground, not self.masked)
+        self.setFocusPolicy(Qt.NoFocus)
+        font = QFont()
+        font.setPointSize(BASE_FONT_PT * FONT_SCALE)
+        font.setBold(True)    # label.css: font-weight 700
+        self.setFont(font)
+        self._hide_timer = QTimer(self)
+        self._hide_timer.setSingleShot(True)
+        self._hide_timer.timeout.connect(self.hide)
+        self._text = ''
+        self._status = None                          # what updateStatus last showed
+        self._icon_name = None
+        self._icon_color = None
+        self._text_color = LABEL_TEXT
+        self._background = LABEL_BACKGROUND
+        self.pulse = self._looping(1.0, 1.0, PULSE_MS)    # icon opacity
+        self.pulse.setKeyValueAt(0.5, PULSE_MIN_OPACITY)
+        self.pulse.setEasingCurve(QEasingCurve.InOutSine)
+        self.morph = QVariantAnimation(self)         # REC -> Transcribing, progress 0..1
+        self.morph.setStartValue(0.0)
+        self.morph.setEndValue(1.0)
+        self.morph.setDuration(DURATION_FAST_MS)
+        self.morph.setEasingCurve(MORPH_EASING)
+        self.morph.valueChanged.connect(self._morph_frame)
+        self._morph_from = (0, QColor(), QColor())   # (width px, background, text colour) it started from
+        self._morph_progress = 0.0
+        self._anchor = ('top', 0, 0)                 # (position, x, y) the label is laid out around
+        self._position_source = position_source or self._configured_position
+        self._wave = False                           # the waveform is part of the label
+        self._levels = deque([0.0] * WAVE_PEAKS, maxlen=WAVE_PEAKS)
+        self._levels_dirty = False
+        self._level_timer = QTimer(self)             # the one repaint a tick, however many levels
+        self._level_timer.setInterval(round(1000 / WAVE_FPS))
+        self._level_timer.timeout.connect(self._repaint_levels)
+
+    def _looping(self, start, end, ms):
+        """An endless animation from start to end in ms that repaints the badge."""
+        animation = QVariantAnimation(self)
+        animation.setStartValue(start)
+        animation.setEndValue(end)
+        animation.setDuration(ms)
+        animation.setLoopCount(-1)
+        animation.valueChanged.connect(self.update)
+        return animation
+
+    def text(self):
+        return self._text
+
+    def icon_name(self):
+        """The Phosphor icon shown, or None."""
+        return self._icon_name
+
+    def updateStatus(self, status):
+        gui_thread.assert_gui_thread('RecIndicator.updateStatus')
+        self._hide_timer.stop()
+        if status not in STYLES:
+            self._status = None
+            self._wave = False
+            self.hide()
+            return
+        text, *style = STYLES[status]
+        recording = status == 'recording'
+        # only the visible label turning from REC into Transcribing is animated
+        morph = status == 'transcribing' and self._status == 'recording' and self.isVisible()
+        self._status = status
+        self._present(translate('rec_indicator', text), *style, wave=recording, morph=morph)
+        if recording:
+            self.pulse.start()
+            self._level_timer.start()
+        if status == 'error':
+            self._hide_timer.start(ERROR_HIDE_MS)
+
+    def show_notice(self, text, color, hide_ms=NOTICE_HIDE_MS, icon=None):
+        """Flash a one-off message in the badge (what a correction paste just did).
+
+        Drawn as a solid coloured label (`ui <color> label`): `color` background, white text.
+        """
+        gui_thread.assert_gui_thread('RecIndicator.show_notice')
+        self._hide_timer.stop()
+        self._status = None
+        self._present(text, icon, WHITE, WHITE, color)
+        self._hide_timer.start(hide_ms)
+
+    # -- live waveform -------------------------------------------------------------------
+
+    def waveform_visible(self):
+        return self._wave
+
+    def levels(self):
+        """The buffered peaks (0..1), oldest first: always the last WAVE_PEAKS of them."""
+        return list(self._levels)
+
+    @Slot(float)
+    def push_level(self, level):
+        """One 30 ms peak from the recorder's `levelSignal`. Only buffered here; the repaint
+        is the timer's, so a fast feed costs one paint per tick. Ignored unless recording."""
+        if not self._wave:
+            return
+        self._levels.append(min(1.0, max(0.0, float(level))))
+        self._levels_dirty = True
+
+    def _repaint_levels(self):
+        if self._levels_dirty:
+            self._levels_dirty = False
+            self.update()
+
+    def _wave_metrics(self):
+        """(bar px, gap px, label-inner width px) of the waveform at this font."""
+        # Fractional px on purpose: rounding each bar to whole pixels makes the label's width
+        # jump between font sizes (1.8x for a 2x font); the bars are antialiased.
+        em = self._em()
+        bar, gap = REC_WAVE_BAR_EM * em, REC_WAVE_GAP_EM * em
+        return bar, gap, WAVE_PEAKS * (bar + gap) - gap
+
+    # -- geometry ------------------------------------------------------------------------
+
+    def _em(self):
+        return QFontInfo(self.font()).pixelSize()
+
+    def corner_radius(self):
+        """The label's corner radius in logical px: 4 px at the 14 px rem, at the base font."""
+        base = QFont()
+        base.setPointSize(BASE_FONT_PT)
+        return ABSOLUTE_RADIUS_PX * QFontInfo(base).pixelSize() / SEMANTIC_REM_PX
+
+    def background_color(self):
+        """The label colour being drawn: the status colour, or its blend while it morphs."""
+        end = _rgba(self._background)
+        if self.morph.state() == QAbstractAnimation.Stopped:
+            return end
+        return _blend(self._morph_from[1], end, self._morph_progress)
+
+    def text_color(self):
+        """The text colour being drawn: the status colour, or its blend while it morphs, on the
+        same progress value as the background (#38)."""
+        end = _rgba(self._text_color)
+        if self.morph.state() == QAbstractAnimation.Stopped:
+            return end
+        return _blend(self._morph_from[2], end, self._morph_progress)
+
+    def _icon_px(self):
+        return self._em()    # label.css: an icon inside a label is 1em
+
+    def _text_ink_height(self):
+        """Height of the text's ink box (the ideographs'), logical px."""
+        return QFontMetricsF(self.font()).tightBoundingRect(self._text).height()
+
+    def _logo_size(self):
+        """(width, height) of the engraved logo's pixmap in logical px: the glyph is
+        LOGO_HEIGHT_FACTOR times the text's ink height, plus the highlight row under it."""
+        width, height, offset = icons.engraved_logo_size(
+            LOGO_HEIGHT_FACTOR * self._text_ink_height(), self.devicePixelRatioF())
+        return width, height + offset
+
+    def _icon_slot(self):
+        """(width, height) of what the icon takes before the text."""
+        if self._icon_name == LOGO:
+            return self._logo_size()
+        return self._icon_px(), self._icon_px()
+
+    def sizeHint(self):
+        em = self._em()
+        metrics = QFontMetrics(self.font())
+        pad_v, pad_h = (round(e * em) for e in LABEL_PADDING_EM)
+        width = 2 * pad_h + metrics.horizontalAdvance(self._text)
+        icon_h = 0
+        if self._icon_name:
+            icon_w, icon_h = self._icon_slot()
+            width += round(icon_w) + round(LABEL_ICON_GAP_EM * em)
+        if self._wave:      # wider only: the bars use the height the label already has
+            width += round(LABEL_ICON_GAP_EM * em + self._wave_metrics()[2])
+        height = 2 * pad_v + max(metrics.height(), round(icon_h))
+        return QSize(width, height)
+
+    def _text_baseline(self):
+        """Where the text sits: the baseline's y in logical px, snapped to a device pixel, with
+        the line (ascent + descent) centred in the label's height as AlignVCenter would."""
+        metrics = QFontMetricsF(self.font())
+        dpr = self.devicePixelRatioF()
+        return round(((self.height() - metrics.height()) / 2 + metrics.ascent()) * dpr) / dpr
+
+    def text_ink_center_y(self):
+        """The vertical centre of the text's ink box -- the centre the text visibly has, which is
+        not the label's centre (the line also holds the ascender / descender space)."""
+        ink = QFontMetricsF(self.font()).tightBoundingRect(self._text)
+        return self._text_baseline() + ink.center().y()
+
+    def logo_rect(self):
+        """Where the Transcribing logo's pixmap is drawn (its own height, centred on the text's
+        ink box), as a QRectF in logical px; None when the label has no logo."""
+        if self._icon_name != LOGO:
+            return None
+        width, height = self._logo_size()
+        pad_h = round(LABEL_PADDING_EM[1] * self._em())
+        dpr = self.devicePixelRatioF()
+        # the pixmap is a whole number of device px: put its top on a device px too, so it is
+        # drawn as rendered (not resampled) and sits within half a device px of the ink centre
+        top = round((self.text_ink_center_y() - height / 2) * dpr) / dpr
+        return QRectF(pad_h, top, width, height)
+
+    # -- painting ------------------------------------------------------------------------
+
+    def paintEvent(self, event):
+        em = self._em()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        # The label shape is all that is painted (solid labels have no border); outside its
+        # rounded corners the translucent window stays fully transparent.
+        radius = self.corner_radius()
+        painter.setPen(Qt.NoPen)
+        fill = self.background_color()
+        if not self.masked:    # without a compositor an alpha fill would just darken to black
+            fill.setAlphaF(fill.alphaF() * BADGE_BACKGROUND_OPACITY)   # the fill only, not the text
+        painter.setBrush(fill)
+        painter.drawRoundedRect(QRectF(self.rect()), radius, radius)
+        pad_v, pad_h = (round(e * em) for e in LABEL_PADDING_EM)
+        x = pad_h
+        if self._icon_name:
+            painter.save()
+            if self.pulse.state() == QAbstractAnimation.Running:
+                painter.setOpacity(self.pulse.currentValue())
+            if self._icon_name == LOGO:
+                # LOGO_HEIGHT_FACTOR x the text's ideograph height, at its own proportions,
+                # centred (by the pixmap's own height) on the text's ink box (#32)
+                dpr = self.devicePixelRatioF()
+                pm = icons.engraved_logo_pixmap(LOGO_HEIGHT_FACTOR * self._text_ink_height(), dpr,
+                                                _over(ENGRAVE_INK, self.background_color()), WHITE)
+                painter.drawPixmap(self.logo_rect(), pm, QRectF(pm.rect()))
+            else:
+                size = self._icon_px()
+                painter.translate(x + size / 2, self.height() / 2)    # the icon's centre
+                pm = icons.pixmap(self._icon_name, size, _rgba(self._icon_color), self.devicePixelRatioF())
+                painter.drawPixmap(QRectF(-size / 2, -size / 2, size, size), pm, QRectF(pm.rect()))
+            painter.restore()
+            x += self._icon_slot()[0] + round(LABEL_ICON_GAP_EM * em)
+        text_color = self.text_color()
+        painter.setPen(text_color)
+        painter.drawText(QPointF(x, self._text_baseline()), self._text)
+        if self._wave:
+            bar, gap, wave_w = self._wave_metrics()
+            text_w = QFontMetrics(self.font()).horizontalAdvance(self._text)
+            inset = px(REC_WAVE_INSET_EM, em)
+            rect = QRectF(x + text_w + round(LABEL_ICON_GAP_EM * em), inset, wave_w,
+                          self.height() - 2 * inset)
+            shown = [level ** 0.5 for level in self._levels]
+            paint_peak_bars(painter, rect, shown, bar, gap, text_color)
+        painter.end()
+
+    def label_region(self):
+        """The rounded label's shape as a QRegion (the mask when there is no compositor)."""
+        path = QPainterPath()
+        radius = self.corner_radius()
+        path.addRoundedRect(QRectF(self.rect()), radius, radius)
+        return QRegion(path.toFillPolygon().toPolygon())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.masked:
+            self.setMask(self.label_region())
+
+    # -- showing -------------------------------------------------------------------------
+
+    def _stop_motion(self):
+        self.morph.stop()
+        self.pulse.stop()
+        self._level_timer.stop()
+
+    def hideEvent(self, event):
+        self._stop_motion()     # nothing keeps repainting a badge nobody can see
+        self._wave = False      # and levels arriving for it are dropped
+        super().hideEvent(event)
+
+    def _morph_frame(self, progress):
+        """One frame of REC -> Transcribing: resize around the anchor (every resize re-cuts the
+        mask, see resizeEvent) and repaint with the blended colour."""
+        self._morph_progress = float(progress)
+        start_width = self._morph_from[0]
+        width = round(start_width + (self.sizeHint().width() - start_width) * self._morph_progress)
+        self._place(width)
+        self.update()
+
+    def _place(self, width):
+        """Put the label, `width` wide, around its anchor: the anchored side stays still while
+        the width morphs (centre for top and bottom, the screen-side edge for left and right)."""
+        position, x, y = self._anchor
+        height = self.sizeHint().height()
+        if position == 'top':
+            self.setGeometry(x - width // 2, y, width, height)
+        elif position == 'bottom':
+            self.setGeometry(x - width // 2, y - height, width, height)
+        elif position == 'left':
+            self.setGeometry(x, y - height // 2, width, height)
+        else:       # right
+            self.setGeometry(x - width, y - height // 2, width, height)
+
+    def position(self):
+        """Where the label sits: one of POSITIONS, read from `misc.status_position` every time a
+        label is shown (so a changed setting applies to the next one), 'top' when it is unset."""
+        value = self._position_source()
+        return value if value in POSITIONS else DEFAULT_POSITION
+
+    @staticmethod
+    def _configured_position():
+        from whisperwriter.utils import ConfigManager     # not at import time: the model layer is heavy
+        try:
+            return ConfigManager.get_config_value('misc', 'status_position')
+        except RuntimeError:        # no configuration loaded (a bare widget in a test)
+            return DEFAULT_POSITION
+
+    def _anchor_for(self, position, screen, margin):
+        """(position, x, y) the label is laid out around, on `screen` (its available area):
+        top / bottom: the horizontal centre and the edge `margin` in from the screen's edge;
+        left / right: the edge `margin` in from the screen's edge and the vertical centre."""
+        if position == 'top':
+            return position, screen.center().x(), screen.top() + margin
+        if position == 'bottom':
+            return position, screen.center().x(), screen.top() + screen.height() - margin
+        if position == 'left':
+            return position, screen.left() + margin, screen.center().y()
+        return position, screen.left() + screen.width() - margin, screen.center().y()
+
+    def _present(self, text, icon_name, icon_color, text_color, background, wave=False, morph=False):
+        if morph:
+            self._morph_from = (self.width(), self.background_color(), self.text_color())
+        self._stop_motion()
+        self._wave = wave
+        self._levels.extend([0.0] * WAVE_PEAKS)     # every label starts from silence
+        self._levels_dirty = False
+        self._background = background
+        self._text = text
+        self._icon_name = icon_name
+        self._icon_color = icon_color
+        self._text_color = text_color
+        # The screen under the pointer is the one being looked at; primary may not be.
+        screen = (QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()).availableGeometry()
+        # BADGE_MARGIN_EM in from the chosen edge; centred along it. Top, horizontally centred, is
+        # the user's choice of 2026-10-08 and the default; rc.8 item 4 added the other edges.
+        margin = round(BADGE_MARGIN_EM * QFontInfo(QApplication.font()).pixelSize())
+        self._anchor = self._anchor_for(self.position(), screen, margin)
+        self._morph_progress = 0.0
+        if morph:
+            self.morph.start()      # its first frame sets the old width and colour again
+            self._morph_frame(0.0)
+        else:
+            self._place(self.sizeHint().width())
+            self.update()
+        self.show()
+        self.raise_()

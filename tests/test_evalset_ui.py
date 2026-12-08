@@ -28,8 +28,8 @@ import sounddevice as sd
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPlainTextEdit, QWidget
 
-from evalset import store
-from evalset import ui
+from whisperwriter.evalset import store
+from whisperwriter.evalset import ui
 
 APP = QApplication.instance() or QApplication(sys.argv)
 

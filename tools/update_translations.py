@@ -2,9 +2,9 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Regenerate the translation files (rc.4 wave F, src/i18n.py):
+Regenerate the translation files (rc.4 wave F, src/whisperwriter/i18n.py):
 
-1. src/i18n_config_strings.py -- QT_TRANSLATE_NOOP marks for the config models' titles and
+1. src/whisperwriter/i18n_config_strings.py -- QT_TRANSLATE_NOOP marks for the config models' titles and
    descriptions (each field in its own context 'config:<dotted path>') and the settings tabs
    ('config:tabs'), so lupdate sees texts that live in pydantic Field(...) calls;
 2. translations/whisperwriter_zh_TW.ts -- pyside6-lupdate over src/ (existing translations
@@ -27,8 +27,10 @@ import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(REPO, 'src')
+# the application package (#18): what is walked and what paths are relative to
+PACKAGE = os.path.join(SRC, 'whisperwriter')
 TRANSLATIONS = os.path.join(REPO, 'translations')
-CONFIG_STRINGS = os.path.join(SRC, 'i18n_config_strings.py')
+CONFIG_STRINGS = os.path.join(PACKAGE, 'i18n_config_strings.py')
 CATALOGS = {
     'zh_TW': os.path.join(TRANSLATIONS, 'whisperwriter_zh_TW.ts'),
     'en': os.path.join(TRANSLATIONS, 'whisperwriter_en.ts'),
@@ -47,7 +49,7 @@ The config models' English titles and descriptions marked for pyside6-lupdate: e
 translated in its own context, 'config:<dotted path>' (ui.settings_window.setting_text), the
 settings tabs in 'config:tabs' (ui.settings_window.tab_title). Never imported by the app.
 """
-from i18n import QT_TRANSLATE_NOOP
+from whisperwriter.i18n import QT_TRANSLATE_NOOP
 
 '''
 
@@ -61,9 +63,9 @@ def _entries(schema, trail=()):
 
 
 def config_strings():
-    """The text of src/i18n_config_strings.py for the models as they are now."""
+    """The text of src/whisperwriter/i18n_config_strings.py for the models as they are now."""
     sys.path.insert(0, SRC)
-    import config_models
+    from whisperwriter import config_models
     schema = config_models.ui_schema()
     lines = [HEADER]
     lines.append('TABS = (\n')
@@ -94,10 +96,10 @@ def _tool(name, *args):
 
 def sources():
     out = []
-    for root, _dirs, files in os.walk(SRC):
+    for root, _dirs, files in os.walk(PACKAGE):
         for name in sorted(files):
             path = os.path.join(root, name)
-            if name.endswith('.py') and os.path.relpath(path, SRC) not in EXCLUDED:
+            if name.endswith('.py') and os.path.relpath(path, PACKAGE) not in EXCLUDED:
                 out.append(os.path.relpath(path, REPO))
     return sorted(out)
 
@@ -118,12 +120,12 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--release', action='store_true', help='only compile the .ts to .qm')
     parser.add_argument('--check', action='store_true',
-                        help='exit 1 when src/i18n_config_strings.py is out of date')
+                        help='exit 1 when src/whisperwriter/i18n_config_strings.py is out of date')
     args = parser.parse_args(argv)
     if args.check:
         with open(CONFIG_STRINGS, encoding='utf-8') as f:
             stale = f.read() != config_strings()
-        print('src/i18n_config_strings.py is ' + ('OUT OF DATE' if stale else 'up to date'))
+        print('src/whisperwriter/i18n_config_strings.py is ' + ('OUT OF DATE' if stale else 'up to date'))
         return 1 if stale else 0
     if not args.release:
         with open(CONFIG_STRINGS, 'w', encoding='utf-8', newline='\n') as f:

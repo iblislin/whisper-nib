@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The Linux guard that kills whisper-server with the app (src/pdeathsig.py), and its use in
+The Linux guard that kills whisper-server with the app (src/whisperwriter/pdeathsig.py), and its use in
 WhisperCppServer.start.
 
 Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_pdeathsig
@@ -20,8 +20,8 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-import pdeathsig  # noqa: E402
-import whispercpp_backend as wcpp  # noqa: E402
+from whisperwriter import pdeathsig  # noqa: E402
+from whisperwriter import whispercpp_backend as wcpp  # noqa: E402
 
 HELPER = os.path.join(REPO, 'tests', 'pdeathsig_helper.py')
 LINUX = unittest.skipUnless(sys.platform.startswith('linux'), 'PR_SET_PDEATHSIG is Linux only')

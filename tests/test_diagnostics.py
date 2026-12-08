@@ -21,8 +21,8 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 
-import diagnostics as dg  # noqa: E402
-from config_models import Environment  # noqa: E402
+from whisperwriter import diagnostics as dg  # noqa: E402
+from whisperwriter.config_models import Environment  # noqa: E402
 
 SENTINEL = 'sk-SENTINEL-7f3a9c-do-not-print'
 OUTSIDER = 'OUTSIDER-VALUE-91b2'
@@ -158,7 +158,7 @@ class OtherSections(unittest.TestCase):
 
 
 def schema_sections(file_version, read_only=False, pending=(), program=3):
-    from utils import UpgradeState
+    from whisperwriter.utils import UpgradeState
     state = UpgradeState(file_version, program, read_only, list(pending))
     return dg.collect(config(), environ(), Environment('linux', frozenset()), RUNTIME,
                       frozen=False, schema=state)
@@ -184,7 +184,7 @@ class ConfigurationSchema(unittest.TestCase):
                          '版本較舊；儲存時會升級，舊檔保留為 config.yaml.v1.bak')
 
     def test_pending_choices_say_where_to_review_them(self):
-        from config_upgrade import Option, Question
+        from whisperwriter.config_upgrade import Option, Question
         question = Question('v4.x', 't', 'e', (Option('a', 'A'), Option('b', 'B')), 'a')
         self.assertEqual(self.rows(1, pending=[question])['狀態'],
                          '已用建議的答案升級；請開啟設定檢視這些選擇')
@@ -203,7 +203,7 @@ class ConfigurationSchema(unittest.TestCase):
         self.assertNotIn(dg.SCHEMA_SECTION, [title for title, _ in sections()])
 
     def test_the_live_collector_reads_the_config_manager(self):
-        from utils import ConfigManager, UpgradeState
+        from whisperwriter.utils import ConfigManager, UpgradeState
         state = UpgradeState(99, 3, True, [])
         with mock.patch.object(ConfigManager, 'get_upgrade_state', return_value=state):
             found = dg.collect_current(config(), RUNTIME)

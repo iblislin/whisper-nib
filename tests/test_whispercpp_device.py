@@ -23,9 +23,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import config_models  # noqa: E402
-import whispercpp_backend as wcpp  # noqa: E402
-from semantic_qt import ButtonGroup  # noqa: E402
+from whisperwriter import config_models  # noqa: E402
+from whisperwriter import whispercpp_backend as wcpp  # noqa: E402
+from whisperwriter.semantic_qt import ButtonGroup  # noqa: E402
 from test_config_models import FacadeCase  # noqa: E402
 from test_settings_widgets import window  # noqa: E402
 

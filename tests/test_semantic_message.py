@@ -18,12 +18,12 @@ from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from semantic_qt import stylesheet, tokens  # noqa: E402
+from whisperwriter.semantic_qt import stylesheet, tokens  # noqa: E402
 
 
 class MessageComponent(unittest.TestCase):
     def test_header_text_and_variant(self):
-        from semantic_qt import Message
+        from whisperwriter.semantic_qt import Message
         m = Message('目前使用 Ctrl+Alt+Q', 'Win+Q 被檔案總管佔用', variant='warning')
         self.assertEqual(m.header_text(), '目前使用 Ctrl+Alt+Q')
         self.assertEqual(m.text(), 'Win+Q 被檔案總管佔用')
@@ -33,14 +33,14 @@ class MessageComponent(unittest.TestCase):
         self.assertEqual(m.property('semanticMessage'), 'positive')
 
     def test_no_header_hides_the_header_label(self):
-        from semantic_qt import Message
+        from whisperwriter.semantic_qt import Message
         m = Message(None, 'note')
         self.assertTrue(m.header.isHidden())
         m.set_header('h')
         self.assertFalse(m.header.isHidden())
 
     def test_actions_row(self):
-        from semantic_qt import Message
+        from whisperwriter.semantic_qt import Message
         m = Message('h', 't')
         button = QPushButton('go')
         m.add_action(button)

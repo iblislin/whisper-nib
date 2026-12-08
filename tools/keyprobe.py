@@ -12,7 +12,7 @@ repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(repo, 'src'))
 
 from pynput import keyboard, mouse
-from key_listener import PynputBackend
+from whisperwriter.key_listener import PynputBackend
 
 backend = PynputBackend()
 # Same two attributes PynputBackend.start() sets before building its map.

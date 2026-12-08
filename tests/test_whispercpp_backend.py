@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Tests for the whisper.cpp backend (src/whispercpp_backend.py) and its wiring in transcription.
+Tests for the whisper.cpp backend (src/whisperwriter/whispercpp_backend.py) and its wiring in transcription.
 
 Run:  QT_QPA_PLATFORM=offscreen \
           ~/venv/whisper-writer/bin/python -m unittest tests.test_whispercpp_backend
@@ -30,11 +30,11 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-import transcription  # noqa: E402
-import whispercpp_backend as wcpp  # noqa: E402
-import whispercpp_tokens  # noqa: E402
+from whisperwriter import transcription  # noqa: E402
+from whisperwriter import whispercpp_backend as wcpp  # noqa: E402
+from whisperwriter import whispercpp_tokens  # noqa: E402
 from test_whispercpp_tokens import small_vocabulary_tokens, write_ggml  # noqa: E402
-from utils import ConfigManager  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
 
 FAKE = os.path.join(REPO, 'tests', 'fake_whisper_server.py')
 SILENCE = np.zeros(16000, dtype=np.int16)

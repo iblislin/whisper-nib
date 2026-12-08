@@ -25,7 +25,7 @@ PRELUDE = textwrap.dedent(f"""
     sys.path.insert(0, {os.path.join(REPO, 'src')!r})
     from unittest import mock
     import yaml
-    from utils import ConfigManager
+    from whisperwriter.utils import ConfigManager
     cm = ConfigManager()
     cm.schema = cm.load_config_schema()
     cm.config = cm.load_default_config()
@@ -56,14 +56,14 @@ class LazyImport(unittest.TestCase):
 
     def test_transcription_imports_without_faster_whisper(self):
         r = run("""
-            import transcription
+            from whisperwriter import transcription
             print('IMPORTED', 'faster_whisper' in dir(transcription))
         """)
         self.assertIn('IMPORTED False', r.stdout, r.stderr)
 
     def test_whispercpp_backend_needs_no_faster_whisper(self):
         r = run("""
-            import transcription, whispercpp_backend
+            from whisperwriter import transcription, whispercpp_backend
             mo['local']['backend'] = 'whispercpp'
             with mock.patch.object(whispercpp_backend, 'WhisperCppBackend') as b:
                 transcription.create_local_model()
@@ -73,7 +73,7 @@ class LazyImport(unittest.TestCase):
 
     def test_ctranslate2_backend_reports_the_missing_package(self):
         r = run("""
-            import transcription
+            from whisperwriter import transcription
             mo['local']['backend'] = 'ctranslate2'
             try:
                 transcription.create_local_model()

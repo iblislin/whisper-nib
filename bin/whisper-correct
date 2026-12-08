@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 from PySide6.QtCore import QCoreApplication, QDir
 from PySide6.QtNetwork import QLocalSocket
 
-from correction_ipc import ipc_name, legacy_socket_path
+from whisperwriter.correction_ipc import ipc_name, legacy_socket_path
 
 TIMEOUT_MS = 1000
 

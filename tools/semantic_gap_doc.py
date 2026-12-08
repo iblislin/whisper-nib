@@ -145,7 +145,7 @@ def render(rows, scenes, raw_widgets, entries=ELEMENTS):
         w(f'- **{scene}**: ' + (', '.join(names) or 'containers only'))
     w('')
 
-    w('## Source scan: raw Qt widgets created outside `src/semantic_qt/`\n')
+    w('## Source scan: raw Qt widgets created outside `src/whisperwriter/semantic_qt/`\n')
     w('Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by class. '
       'A raw widget is fine when the stylesheet styles its class; the column says which element '
       'it becomes.\n')

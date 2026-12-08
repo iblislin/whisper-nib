@@ -26,9 +26,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import ui.correction_panel as cpn  # noqa: E402
-import ui.correction_popup as cp  # noqa: E402
-from audio_player import AudioPlayer  # noqa: E402
+from whisperwriter.ui import correction_panel as cpn  # noqa: E402
+from whisperwriter.ui import correction_popup as cp  # noqa: E402
+from whisperwriter.audio_player import AudioPlayer  # noqa: E402
 from test_correction_popup import (  # noqa: E402
     WAV_NAMES, FakeStream, make_recordings, read_jsonl, write_wav,
 )
@@ -253,12 +253,12 @@ os.environ['QT_QPA_PLATFORM'] = 'offscreen'
 from PySide6.QtGui import QColor, QFont, QFontInfo
 from PySide6.QtWidgets import QApplication
 app = QApplication(sys.argv[:1])
-from ui import theme
+from whisperwriter.ui import theme
 theme.apply_theme(app)
 if sys.argv[2] == 'platform-list-font':
     app.setFont(QFont(app.font().family(), 9), 'QAbstractItemView')
-import ui.correction_panel as cpn, ui.correction_popup as cp
-from audio_player import AudioPlayer
+from whisperwriter.ui import correction_panel as cpn, correction_popup as cp
+from whisperwriter.audio_player import AudioPlayer
 from test_correction_popup import FakeStream, make_recordings
 tmp = tempfile.mkdtemp()
 os.environ[cpn.RECORDINGS_DIR_ENV] = tmp

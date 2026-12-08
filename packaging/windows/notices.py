@@ -285,11 +285,11 @@ def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo):
         return [(name, content)] if content else []
 
     # #41: the theme copies values (colours, radii, paddings) from these projects' CSS; their MIT
-    # texts are kept verbatim in src/semantic_qt/LICENSES/ (semantic-ui-css: LICENSE of the tag
+    # texts are kept verbatim in src/whisperwriter/semantic_qt/LICENSES/ (semantic-ui-css: LICENSE of the tag
     # Semantic-Org/Semantic-UI-CSS 2.5.0; fomantic-ui-css: LICENSE.md of the tag
     # fomantic/Fomantic-UI-CSS 2.9.4, byte-identical to the fomantic-ui 2.9.4 npm package's).
     # Fomantic's LICENSE.md has no copyright line, so the one its CSS header carries is quoted.
-    css_licences = os.path.join(repo, 'src', 'semantic_qt', 'LICENSES')
+    css_licences = os.path.join(repo, 'src', 'whisperwriter', 'semantic_qt', 'LICENSES')
     # The MIT texts of the models the MSI ships (fetched 2026-12-07 from the tags named in the
     # entries' comments): MIT's one condition is that they go with every copy.
     openai_mit = text('LICENSE', os.path.join(LICENCES_DIR, 'openai-whisper-LICENSE.txt'))

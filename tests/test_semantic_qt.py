@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The generic Semantic UI components in src/semantic_qt/: self-contained, keyboard-operable,
+The generic Semantic UI components in src/whisperwriter/semantic_qt/: self-contained, keyboard-operable,
 wheel-safe, and the list editor's round trip.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_semantic_qt.py
@@ -25,14 +25,14 @@ from PySide6.QtWidgets import QApplication, QLineEdit, QVBoxLayout, QWidget  # n
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import semantic_qt  # noqa: E402
-from semantic_qt import (  # noqa: E402
+from whisperwriter import semantic_qt  # noqa: E402
+from whisperwriter.semantic_qt import (  # noqa: E402
     ButtonGroup, Column, DecimalInput, Dropdown, Field, FocusFade, ListEditor, NumberInput,
     TextArea, TOGGLE, Toggle, has_error_state,
 )
-from semantic_qt import tokens  # noqa: E402
+from whisperwriter.semantic_qt import tokens  # noqa: E402
 
-PACKAGE = os.path.join(REPO, 'src', 'semantic_qt')
+PACKAGE = os.path.join(REPO, 'src', 'whisperwriter', 'semantic_qt')
 
 
 def wheel(widget, steps=1):

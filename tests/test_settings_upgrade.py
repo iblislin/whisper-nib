@@ -22,13 +22,13 @@ from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import config_models  # noqa: E402
-from config_upgrade import Option, Question  # noqa: E402
-from semantic_qt import ButtonGroup, ChoiceModal, Modal  # noqa: E402
-from semantic_qt.stylesheet import ROLE  # noqa: E402
+from whisperwriter import config_models  # noqa: E402
+from whisperwriter.config_upgrade import Option, Question  # noqa: E402
+from whisperwriter.semantic_qt import ButtonGroup, ChoiceModal, Modal  # noqa: E402
+from whisperwriter.semantic_qt.stylesheet import ROLE  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
-from ui import settings_window as sw  # noqa: E402
-from utils import ConfigManager  # noqa: E402
+from whisperwriter.ui import settings_window as sw  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
 
 SPEED = Question(id='v5.speed', title='Speed', explanation='Where does the old speed go?',
                  options=(Option('fast', 'Fast'), Option('slow', 'Slow')), default='slow')

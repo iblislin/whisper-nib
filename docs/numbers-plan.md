@@ -37,7 +37,7 @@ Arabic digits. Paste the raw numbers and the per-clip differences that drive the
 
 **Rollout for verdict 2 or 3: a configuration upgrade step, never a blind overwrite.**
 - It is a change of a default's CONTENT, not of the file's shape, but it uses the same
-  versioned chain (`src/config_upgrade.py`, a new schema version and one new step): the chain
+  versioned chain (`src/whisperwriter/config_upgrade.py`, a new schema version and one new step): the chain
   is what runs exactly once per file and records that it ran.
 - The step changes `model_options.common.initial_prompt` ONLY when the stored value is,
   character for character (leading/trailing whitespace ignored), one of the prompts this fork

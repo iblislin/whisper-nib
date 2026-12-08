@@ -23,10 +23,10 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.dont_write_bytecode = True
 
-import app_paths  # noqa: E402
-import selftest  # noqa: E402
-import transcription  # noqa: E402
-from utils import ConfigManager  # noqa: E402
+from whisperwriter import app_paths  # noqa: E402
+from whisperwriter import selftest  # noqa: E402
+from whisperwriter import transcription  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
 
 
 class FakeModel:

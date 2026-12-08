@@ -11,7 +11,7 @@ Two independent passes find the elements:
       at its minimum size in zh-TW, and every widget in it is listed with its class, object
       name, the semantic_qt component it is (if any), its dynamic properties and the states the
       stylesheet gives it (hover / pressed / focus / disabled / checked);
-  (b) a SOURCE scan (AST) for raw Qt widgets created outside src/semantic_qt/.
+  (b) a SOURCE scan (AST) for raw Qt widgets created outside src/whisperwriter/semantic_qt/.
 
 `tools/semantic_gap_elements.py` is the hand-kept registry that says, per element kind, which
 Fomantic component and variation it is, its status (harness / styled / plain) and which states
@@ -37,6 +37,8 @@ from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(REPO, 'src')
+# the application package (#18): what is walked and what paths are relative to
+PACKAGE = os.path.join(SRC, 'whisperwriter')
 sys.path.insert(0, SRC)
 sys.path.insert(0, os.path.join(REPO, 'tools'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
@@ -209,7 +211,7 @@ def element_key(row):
     role = row.props.get('semanticRole')
     variant = row.props.get('semantic')
     key = row.cls
-    if row.module.startswith('semantic_qt'):
+    if row.module.startswith('whisperwriter.semantic_qt'):
         key = f'semantic_qt.{row.cls}'
     if role:
         key += f'[{role}]'
@@ -279,12 +281,12 @@ class Scenes:
         self.tmp.cleanup()
 
     def patches(self):
-        import sound_devices
-        from utils import ConfigManager
+        from whisperwriter import sound_devices
+        from whisperwriter.utils import ConfigManager
         cm = ConfigManager()
         cm.schema = cm.load_config_schema()
         cm.config = cm.load_default_config()
-        import ui.correction_popup as cp
+        from whisperwriter.ui import correction_popup as cp
         # the popup reads the synthetic recordings folder and remembers its position under
         # APPDATA; both are put back when the walk ends (nothing leaks into a test run)
         env = {cp.RECORDINGS_DIR_ENV: os.path.join(self.tmp.name, 'rec'),
@@ -311,14 +313,14 @@ class Scenes:
         return rec, script
 
     def build(self):
-        import semantic_qt as sq
-        import ui.correction_popup as cp
-        import update_ui
+        from whisperwriter import semantic_qt as sq
+        from whisperwriter.ui import correction_popup as cp
+        from whisperwriter import update_ui
         from PySide6.QtWidgets import QMenu, QVBoxLayout, QWidget
-        from audio_player import AudioPlayer
-        from evalset import ui as eval_ui
-        from ui.app_window import AppWindow
-        from ui.rec_indicator import RecIndicator
+        from whisperwriter.audio_player import AudioPlayer
+        from whisperwriter.evalset import ui as eval_ui
+        from whisperwriter.ui.app_window import AppWindow
+        from whisperwriter.ui.rec_indicator import RecIndicator
 
         rec, script = self.recordings()
 
@@ -412,7 +414,7 @@ class Scenes:
 
     def dropdown_lists(self, window):
         """Open drop-down lists (the QComboBox popups) of `window`, to be walked as extras."""
-        from semantic_qt import Dropdown
+        from whisperwriter.semantic_qt import Dropdown
         return [d.view().window() for d in window.findChildren(Dropdown)[:1]]
 
 
@@ -420,8 +422,8 @@ def walk_everything():
     """[Row] of every scene, plus {scene: window class name}."""
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication(sys.argv)
-    import i18n
-    from ui import theme
+    from whisperwriter import i18n
+    from whisperwriter.ui import theme
     i18n.install('zh_TW', app, [os.path.join(REPO, 'translations')])
     theme.apply_theme(app)
     app_rules = parse_rules(app.styleSheet())
@@ -449,7 +451,7 @@ def walk_everything():
             scene_names += [n for n in order if n in present]
         # the list a drop-down opens (a popup window of its own): open one and walk it
         window = scenes.keep[0]
-        from semantic_qt import Dropdown
+        from whisperwriter.semantic_qt import Dropdown
         combos = window.findChildren(Dropdown)
         if combos:
             view = combos[0].view()
@@ -467,17 +469,17 @@ def walk_everything():
 # -- the source scan -----------------------------------------------------------------------------
 
 def raw_widgets_in_source():
-    """[(file, line, class)] of every QtWidgets widget class CALLED outside src/semantic_qt/
+    """[(file, line, class)] of every QtWidgets widget class CALLED outside src/whisperwriter/semantic_qt/
     (a call is a creation; an isinstance check or an import is not)."""
     from PySide6 import QtWidgets
     from PySide6.QtWidgets import QWidget
     found = []
-    for root, _dirs, files in os.walk(SRC):
+    for root, _dirs, files in os.walk(PACKAGE):
         for name in sorted(files):
             if not name.endswith('.py'):
                 continue
             path = os.path.join(root, name)
-            rel = os.path.relpath(path, SRC).replace(os.sep, '/')
+            rel = os.path.relpath(path, PACKAGE).replace(os.sep, '/')
             if rel.startswith('semantic_qt/'):
                 continue
             with open(path, encoding='utf-8') as f:

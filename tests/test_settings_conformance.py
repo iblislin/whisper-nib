@@ -33,17 +33,17 @@ from PySide6.QtWidgets import (  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import config_models  # noqa: E402
-import i18n  # noqa: E402
+from whisperwriter import config_models  # noqa: E402
+from whisperwriter import i18n  # noqa: E402
 from i18n_support import back_to_source, use_language  # noqa: E402
-from semantic_qt import (  # noqa: E402
+from whisperwriter.semantic_qt import (  # noqa: E402
     ButtonGroup, ChipEditor, DecimalInput, Dropdown, LabeledInput, ListEditor, NumberInput,
     PathField, TextArea, Toggle,
 )
 from test_settings_widgets import patched_config  # noqa: E402
-from ui import settings_widgets  # noqa: E402
-from ui import settings_window as sw  # noqa: E402
-from ui import theme  # noqa: E402
+from whisperwriter.ui import settings_widgets  # noqa: E402
+from whisperwriter.ui import settings_window as sw  # noqa: E402
+from whisperwriter.ui import theme  # noqa: E402
 
 ENVIRONMENTS = {
     'win32': config_models.Environment('win32', frozenset({'updater', 'ctranslate2'})),
@@ -115,7 +115,7 @@ def width_of(labels):
 
 def nearest_segment(widget):
     """The innermost mode segment (semantic_qt.AttachedSegment) holding `widget`, or None."""
-    from semantic_qt import AttachedSegment
+    from whisperwriter.semantic_qt import AttachedSegment
     parent = widget.parentWidget()
     while parent is not None and not isinstance(parent, AttachedSegment):
         parent = parent.parentWidget()
@@ -314,8 +314,9 @@ class NoHardCodedLiterals(unittest.TestCase):
         'resizeSection', 'setHorizontalSpacing', 'setVerticalSpacing',
     }
     COLOUR = re.compile(r'#[0-9A-Fa-f]{3,8}\b|\brgba?\(\s*\d')
-    FILES = ['ui/settings_window.py', 'ui/settings_widgets.py'] + [
-        f'semantic_qt/{name}' for name in sorted(os.listdir(os.path.join(SRC, 'semantic_qt')))
+    FILES = ['whisperwriter/ui/settings_window.py', 'whisperwriter/ui/settings_widgets.py'] + [
+        f'whisperwriter/semantic_qt/{name}'
+        for name in sorted(os.listdir(os.path.join(SRC, 'whisperwriter', 'semantic_qt')))
         if name.endswith('.py') and name != 'tokens.py']
 
     @staticmethod

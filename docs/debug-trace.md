@@ -101,14 +101,14 @@ Start-Process -Wait "$env:LOCALAPPDATA\Programs\WhisperWriter-zhTW\WhisperWriter
 ## 在 Linux／從原始碼跑
 
 ```sh
-~/venv/whisper-writer/bin/python src/main.py --replay path/to/speech.wav --replay-exit
+PYTHONPATH=src ~/venv/whisper-writer/bin/python -m whisperwriter --replay path/to/speech.wav --replay-exit
 ```
 
-預設的記錄資料夾在 `~/.config/WhisperWriter/logs`（`misc.log_dir` 可改）；開發環境沒有重新導向的 `whisperwriter.log`，`timing:` 與 `replay:` 行直接印在終端機上。沒有麥克風的情境下 `tools/stall_probe.py` 仍可用，它與 `--replay` 共用 `src/replay_input.py` 的送音訊模型。
+預設的記錄資料夾在 `~/.config/WhisperWriter/logs`（`misc.log_dir` 可改）；開發環境沒有重新導向的 `whisperwriter.log`，`timing:` 與 `replay:` 行直接印在終端機上。沒有麥克風的情境下 `tools/stall_probe.py` 仍可用，它與 `--replay` 共用 `src/whisperwriter/replay_input.py` 的送音訊模型。
 
 ## 實作位置
 
-- `src/debug_trace.py`：旗標解析、時間戳、`timing:`、停頓偵測、重播控制。`main.py` 只呼叫 `install_log_stamps()` 與 `attach()` 兩個入口；沒有旗標時兩者都立即返回。
-- `src/replay_input.py`：`sounddevice.InputStream` 的替身（真實時間、30 ms 區塊、裝置緩衝區模型）與 WAV 讀取。
+- `src/whisperwriter/debug_trace.py`：旗標解析、時間戳、`timing:`、停頓偵測、重播控制。`main.py` 只呼叫 `install_log_stamps()` 與 `attach()` 兩個入口；沒有旗標時兩者都立即返回。
+- `src/whisperwriter/replay_input.py`：`sounddevice.InputStream` 的替身（真實時間、30 ms 區塊、裝置緩衝區模型）與 WAV 讀取。
 - 計時是在旗標開啟時才把應用程式自己的函式包起來量（`install_timing`），沒開旗標時執行的程式碼與以前完全相同。
 - 測試：`tests/test_debug_trace.py`。

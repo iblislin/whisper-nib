@@ -3,7 +3,7 @@
 # SHA-256 digests of the normalised sentences (whitespace collapsed, casefolded) of the setting
 # descriptions in upstream savbell/whisper-writer config_schema.yaml and in this fork's rc.3
 # copy of it. A digest identifies a sentence without storing it: tests/test_config_rc4d.py R1
-# fails when a description in src/config_models.py hashes to one of them.
+# fails when a description in src/whisperwriter/config_models.py hashes to one of them.
 014383cf8112b80093168b18cbc715138a881da5fa3549e10c0799932aac5b83
 01b3448f3103942487f91081944868c4f6c7ec745f9514d4ae2efed2842b80f9
 02a76b289d51f04bb9d71c9c45a1d87191f43bfce1de6ade1b5d08c037a03d11

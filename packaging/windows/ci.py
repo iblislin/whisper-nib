@@ -10,7 +10,7 @@ Subcommands:
     f16-wanted --version V           print true/false: does this version also get an f16 MSI?
                                      (every version below 0.2.1 does; see F16_UNTIL)
     fetch-models                     download a full MSI's model (q8_0, or --variant f16), the VAD
-                                     and the checksums from the models release (src/models.py
+                                     and the checksums from the models release (src/whisperwriter/models.py
                                      names them), verified, and the same bytes as the legacy
                                      release (#42)
     check-legacy-models              read-only: the legacy models release 0.2.0 reads (models-r32)
@@ -56,9 +56,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-import models  # noqa: E402  (stdlib only; the models release and its files are named THERE)
+from whisperwriter import models  # noqa: E402  (stdlib only; the models release and its files are named THERE)
 
-# rc.5 item 22: the models release name and its asset list are one constant, src/models.py,
+# rc.5 item 22: the models release name and its asset list are one constant, src/whisperwriter/models.py,
 # shared by this script and the app.
 MODEL_NAME = {a.key: a.file for a in models.MODEL_ASSETS}
 VAD_NAME = models.VAD_FILE
@@ -144,7 +144,7 @@ def cmd_verify_sha256(args):
 
 def fetch_models(out, variant=FULL_VARIANT, repo=None, runner=subprocess.run):
     """Download the models the full MSI needs from the models release (tag, file names and
-    the checksums file all from src/models.py) with `gh`, and verify them. Returns the paths."""
+    the checksums file all from src/whisperwriter/models.py) with `gh`, and verify them. Returns the paths."""
     repo = repo or os.environ.get('GITHUB_REPOSITORY')
     if not repo:
         fail('GITHUB_REPOSITORY is not set and no --repo was given')
@@ -304,7 +304,7 @@ def cmd_smoke_server(args):
     """Start the bundled whisper-server on the CPU and transcribe jfk.wav in English. With
     --health-only it stops once /health answers 200: the binary, its DLLs and the model load,
     without the 47 s request (#12; the one full transcription is the installed MSI's)."""
-    import whispercpp_backend as wcpp
+    from whisperwriter import whispercpp_backend as wcpp
     with open(args.wav, 'rb') as f:
         wav = f.read()
     port = wcpp.free_port()
@@ -926,7 +926,7 @@ LEGACY_VERSION = '0.2.0'           # the release whose full MSI installed the mo
 
 
 def legacy_msi_name(version=LEGACY_VERSION, variant=FULL_VARIANT):
-    """The asset name of an older release's MSI (src/updater.py msi_asset_name)."""
+    """The asset name of an older release's MSI (src/whisperwriter/updater.py msi_asset_name)."""
     return f'WhisperWriter-zhTW-{version}-{variant}.msi'
 
 

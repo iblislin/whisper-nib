@@ -1,5 +1,9 @@
 # Rewrite ledger: `src/utils.py` (clean room, rc.8 stage 2)
 
+> Paths in this record are the ones the files had at the time and are kept as written, since
+> the record states which paths were or were not examined. Since #18 (2026-12-08) the modules
+> live in the package `src/whisperwriter/` (`src/X.py` is now `src/whisperwriter/X.py`).
+
 The old file was removed with `git rm` without being opened (afdf1a6); the new one was written
 from `docs/rewrite-specs/utils.md` and `tests/rewrite_specs/test_utils_spec.py`; the rc.7 tests
 (`tests/test_config_schema_version.py`, `tests/test_settings_upgrade.py`,

@@ -6,8 +6,8 @@ opencc_keep and the activation key chords added by the user). The final 0.2.0 is
 the user.
 
 ## Items
-1. **Relicense to Apache-2.0** (done on main 67dc235): behavioural specs for `src/main.py`,
-   `run.py`, `src/utils.py` (e20fa66); clean-room rewrites from those specs (3dd6117); the last
+1. **Relicense to Apache-2.0** (done on main 67dc235): behavioural specs for `src/whisperwriter/main.py`,
+   `run.py`, `src/whisperwriter/utils.py` (e20fa66); clean-room rewrites from those specs (3dd6117); the last
    upstream files removed or replaced and `LICENSE` switched to Apache-2.0 (67dc235). The final
    blame scan is in `docs/provenance.md`. Releases before 0.2.0-rc.8 stay GPL-3.0.
 2. **No GUI stall from the OpenCC conversion** (user report 2026-12-06, Windows B, rc.7): the
@@ -154,7 +154,7 @@ the user.
 - The calendar heatmap (user idea, 2026-12-05).
 - Progress bar width animates (user, 2026-12-06, seen in the rc.8 update download): Fomantic's
   `progress.css` has `.ui.progress .bar { transition: width 0.1s ease, background-color 0.1s
-  ease }`; `src/semantic_qt/progress.py` sets the width directly, so it jumps 10 % → 20 %.
+  ease }`; `src/whisperwriter/semantic_qt/progress.py` sets the width directly, so it jumps 10 % → 20 %.
   NOT fixed in semantic_qt (user, 2026-12-06): fomantic-qt's `Progress.set_percent` already
   animates it (harness tier 3); it arrives when WhisperWriter adopts the library.
 - Progress number centred (user, 2026-12-06): today right-aligned inside the filled bar, as
@@ -174,7 +174,7 @@ the user.
   rc.5's C2-mid `#6FA8DA` and C2-high `#4A8CC8`) and upper-wall shadow `#10304F` (was
   `#24598C`): the groove keeps a soft blue but gets a clear dark upper edge. Why: the 96 px
   status-page logo read flat next to the floating label's letterpress. Change `LOGO_FLOOR` /
-  `LOGO_SHADOW` in `src/icons.py` AND `FLOOR` / `SHADOW` in `assets/logo/make_logo.py` together
+  `LOGO_SHADOW` in `src/whisperwriter/icons.py` AND `FLOOR` / `SHADOW` in `assets/logo/make_logo.py` together
   (tests/test_logo_banner.py compares the two pixel by pixel), regenerate the .ico (24 px and
   up) and ww-logo.png; screenshots at 1.0 / 1.25 / 1.5 / 2.0. Sheets kept at
   ~/data/whisperwriter-logo-2c/logo-variants-{,2,3}.png.
@@ -188,9 +188,9 @@ the user.
 - Tray menu polish (user, 2026-12-06): (a) each item's icon sits flush against the menu's left
   edge; give it left padding so the item reads symmetric, taking the value from Fomantic's
   `.ui.dropdown .menu > .item` padding (the icon starts where the item's text would start in a
-  menu without icons) — through the QMenu rules in `src/semantic_qt/stylesheet.py`
+  menu without icons) — through the QMenu rules in `src/whisperwriter/semantic_qt/stylesheet.py`
   (`QMenu::icon` / `QMenu::item`), checked with a screenshot at 1.0 / 1.25 / 1.5 / 2.0 scale;
-  (b) 「修正最近的口述…」 loses the ellipsis (`CORRECT_LABEL` in `src/tray.py`, "Correct recent
+  (b) 「修正最近的口述…」 loses the ellipsis (`CORRECT_LABEL` in `src/whisperwriter/tray.py`, "Correct recent
   dictation…", and its zh-TW translation): it opens the correction view directly, it does not
   ask for more input first.
 - **Design first: model-specific settings** (user, 2026-12-06). `initial_prompt`, `hotwords`

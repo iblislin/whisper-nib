@@ -9,7 +9,7 @@ rc.5 test feedback; the final 0.2.0 is tagged only by the user.
    Today the full MSI installs its model under the install dir as a component, so a manual
    install of the app-only MSI over it (a major upgrade) removes the model; only the in-app
    updater copies it out first. Fix: the full MSIs (q8_0, f16) install the model into the
-   per-user models directory (`src/models.py` models dir, where 「下載模型」 also saves) as a
+   per-user models directory (`src/whisperwriter/models.py` models dir, where 「下載模型」 also saves) as a
    **permanent** component that upgrades and uninstall leave in place; the bundled-model
    resolution falls back to it naturally. Keep reading a model left at the old install-dir
    path (rc.5 installs) until it is gone. CI: the "install the app-only MSI over the full one"
@@ -38,7 +38,7 @@ rc.5 test feedback; the final 0.2.0 is tagged only by the user.
    - Under each of the two fields: 「已用 N / 223 token，剩 M」 (English "N / 223 tokens used,
      M left"), updated live as the user edits, counted with the SAME tokenizer the active
      backend uses (the Whisper tokenizer of the configured model; read how
-     `whisper-vocab.py` in the reading-dictated-zh-input skill and `src/transcription.py`
+     `whisper-vocab.py` in the reading-dictated-zh-input skill and `src/whisperwriter/transcription.py`
      count, and reuse one counting function for app and tool).
    - The 223 cap is `max_length // 2 - 1` with `max_length = 448`; a test pins it.
    - Colour: normal below 80 % of the cap, Fomantic warning (orange) from 80 %, error (red)
@@ -119,7 +119,7 @@ rc.5 test feedback; the final 0.2.0 is tagged only by the user.
     (`packaging/windows/whisperwriter.spec` excludes list) and the Linux requirements omit,
     so `AudioPlayer` is None and every beep is skipped with only a console line; it also
     played with `block=True` on the GUI thread. Fix: play `beep.wav` through the app's own
-    `src/audio_player.py` (sounddevice, already used by the correction view) without
+    `src/whisperwriter/audio_player.py` (sounddevice, already used by the correction view) without
     blocking, resolving the file from the install/app assets dir (not a cwd-relative path);
     drop the `audioplayer` import and dependency. If no output device works, show it once as
     a notice instead of silently skipping. Tests with a fake output: the beep is played on
@@ -141,7 +141,7 @@ rc.5 test feedback; the final 0.2.0 is tagged only by the user.
     `GLAB=>glab, Glab=>glab, GLab=>glab, gLab=>glab` with `~glab=>glab` (and `GLAP=>glab` with
     `~glap=>glab`). The template comment says the plain forms were kept only because a loose
     `glab` would LOG a no-op glab->glab on every correct use; fix that at the source: the
-    replacement engine (`src/transcription.py` apply_replacements / the DSL module) skips a
+    replacement engine (`src/whisperwriter/transcription.py` apply_replacements / the DSL module) skips a
     match whose text already equals the replacement — no substitution, no log line — with a
     test, and the comment is updated. Verify old-vs-new the way the 2026-12-02 DSL v2 change
     did (synthetic inputs; the only differences are other casings of glab). The user's live

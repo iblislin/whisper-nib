@@ -21,7 +21,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget  # noqa
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from semantic_qt import Buttons, Field, Toggle, build_stylesheet, stylesheet, tokens  # noqa: E402
+from whisperwriter.semantic_qt import Buttons, Field, Toggle, build_stylesheet, stylesheet, tokens  # noqa: E402
 
 
 def themed():

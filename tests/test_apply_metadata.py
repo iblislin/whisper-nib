@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-import config_models  # noqa: E402
+from whisperwriter import config_models  # noqa: E402
 
 LIVE, RELOAD, RESTART = 'live', 'reload_backend', 'restart'
 
@@ -220,7 +220,7 @@ import numpy as np  # noqa: E402
 from unittest import mock  # noqa: E402
 
 import test_continuous_recording as tcr  # noqa: E402
-from utils import ConfigManager  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
 
 AUDIO = np.zeros(16000, dtype=np.int16)
 
@@ -247,7 +247,7 @@ class Configured(unittest.TestCase):
 
 class ApiRequest(Configured):
     def request(self):
-        import transcription
+        from whisperwriter import transcription
         with mock.patch.object(transcription, 'OpenAI') as client_class, \
                 mock.patch.object(transcription, '_wav_bytes', return_value=b'wav'):
             create = client_class.return_value.audio.transcriptions.create
@@ -302,7 +302,7 @@ class FakeModel:
 
 class LocalDecode(Configured):
     def test_each_call_reads_the_settings_again(self):
-        import transcription
+        from whisperwriter import transcription
         model = FakeModel()
         transcription.transcribe_local(AUDIO, model)
         self.change('model_options.common.language', 'ja')
@@ -354,12 +354,12 @@ class WhisperCppRequest(Configured):
                     os.path.join(self.vad_dir.name, 'vad.bin'))
 
     def opts(self):
-        import whispercpp_backend
+        from whisperwriter import whispercpp_backend
         return whispercpp_backend.parse_options(ConfigManager.get_config_section('model_options'))
 
     def test_request_options_are_adopted_without_a_restart(self):
-        import transcription
-        import whispercpp_backend as wcpp
+        from whisperwriter import transcription
+        from whisperwriter import whispercpp_backend as wcpp
         backend = FakeWhisperCpp(self.opts())
         before = backend.opts
         self.change('model_options.common.language', 'zh')
@@ -378,7 +378,7 @@ class WhisperCppRequest(Configured):
 
     def test_the_backend_settings_do_change_the_server_command(self):
         # the other half of the audit: these are read when the server starts
-        import whispercpp_backend as wcpp
+        from whisperwriter import whispercpp_backend as wcpp
         base = wcpp.build_server_command(self.opts(), 0)
         for path, value in (('server_path', 'other-server'), ('model_path', 'other.bin'),
                             ('vad_model_path', os.path.join(self.vad_dir.name, 'other-vad.bin')),
@@ -405,7 +405,7 @@ SAMPLES = {
 
 class PostProcessing(Configured):
     def run_text(self, text):
-        import transcription
+        from whisperwriter import transcription
         with mock.patch.object(transcription, '_say'):
             return transcription.post_process_transcription(text)
 
@@ -430,7 +430,7 @@ class PostProcessing(Configured):
 
 class Typing(Configured):
     def test_the_key_delay_is_read_per_paste(self):
-        import input_simulation
+        from whisperwriter import input_simulation
         typist = input_simulation.InputSimulator.__new__(input_simulation.InputSimulator)
         typist.input_method = 'pynput'
         typist.last_paste = mock.Mock()
@@ -443,7 +443,7 @@ class Typing(Configured):
 
 class Listener(Configured):
     def test_the_activation_chord_is_reloaded_in_place(self):
-        import key_listener
+        from whisperwriter import key_listener
         listener = key_listener.KeyListener.__new__(key_listener.KeyListener)
         listener.update_activation_keys()
         before = listener.key_chord.keys
@@ -495,14 +495,14 @@ class Misc(Configured):
         # Recording is always 16 kHz (config_models.SAMPLE_RATE) and the setting is not in the
         # window, so nothing can change it through a save; "live" is the honest label of a
         # value nothing reads.
-        import result_thread
-        import transcription
+        from whisperwriter import result_thread
+        from whisperwriter import transcription
         for module in (result_thread, transcription):
             with open(module.__file__, encoding='utf-8') as f:
                 self.assertNotIn("'sample_rate'", f.read(), module.__name__)
 
     def test_the_recording_mode_picks_the_thread_per_recording(self):
-        import main
+        from whisperwriter import main
 
         class FakeThread:
             def __init__(self, model):
@@ -538,7 +538,7 @@ class Misc(Configured):
         self.assertEqual([c.args[0] for c in printed.call_args_list], ['one', 'three'])
 
     def test_the_status_indicator_follows_the_setting(self):
-        import main
+        from whisperwriter import main
         host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
         host.rec_indicator = None
         with mock.patch.object(main, 'RecIndicator') as label:
@@ -550,7 +550,7 @@ class Misc(Configured):
         self.assertEqual((shown is label.return_value, gone), (True, None))
 
     def test_the_beep_follows_the_setting(self):
-        import main
+        from whisperwriter import main
         host = mock.Mock()
         host._transcribing_since = None      # no transcription was timed
         player = host.chime.play             # rc.6 item 14: the app's own chime, not audioplayer
@@ -562,7 +562,7 @@ class Misc(Configured):
         self.assertEqual((silent, player.call_count), (0, 1))
 
     def test_saving_recordings_follows_the_setting(self):
-        import transcription
+        from whisperwriter import transcription
         saved = []
         with mock.patch.object(transcription, 'save_recording',
                                side_effect=lambda audio, keep: saved.append(keep) or 'a.wav'), \

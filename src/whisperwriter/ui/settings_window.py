@@ -1,0 +1,1582 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+The settings window: a form generated from the configuration schema (rc.5 item 14, a clean-room
+rewrite from docs/rewrite-specs/settings_window.md).
+
+`ConfigManager.get_schema()` lists the settings; the window makes one scrolling tab per top-level
+category and one `Field` per setting. The widget of a field is chosen by rule from the setting's
+type and metadata (`widget_kind`), never by its name. Which settings are shown, greyed out or
+hidden follows the other widgets' current values and the platform (`config_models.applicability`),
+and what the widgets show is validated live; Apply / OK write the form to the configuration file
+(the API key goes to `.env` instead).
+
+`AppWindow` (ui.app_window) subclasses `SettingsWindow` and adds pages around the settings tabs;
+`main.py` talks to that subclass.
+
+Behaviour is specified in docs/rewrite-specs/settings_window.md and pinned by
+tests/rewrite_specs/test_settings_window_spec.py. The module-level names `set_key`,
+`ask_unapplied`, `Modal`, `ConfigManager`, `translate`, `ButtonGroup` and `QGuiApplication` are the
+tests' seam and are looked up at call time, so they stay patchable.
+"""
+import copy
+import html
+import os
+
+from dotenv import load_dotenv, set_key
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import (
+    QAbstractItemView, QAbstractSpinBox, QApplication, QComboBox, QFrame, QHBoxLayout, QLabel,
+    QLineEdit,
+    QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSpacerItem, QTextEdit, QVBoxLayout,
+    QWidget,
+)
+
+from whisperwriter import config_models  # noqa: E402
+from whisperwriter import i18n  # noqa: E402
+from whisperwriter import icons  # noqa: E402
+from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
+from whisperwriter.semantic_qt import (  # noqa: E402
+    AttachedSegment, ButtonGroup, Buttons, ChoiceModal, DecimalInput, DividingHeader, Dropdown,
+    Field, FieldRow, FocusFade, LabeledInput, Message, Modal, NumberInput, TextArea, Toggle, VerticalTabs,
+    number_with_unit,
+)
+from whisperwriter.semantic_qt.form import qcolor  # noqa: E402
+from whisperwriter.semantic_qt.modal import REJECT  # noqa: E402
+from whisperwriter.semantic_qt.stylesheet import BASIC_VARIANT, PRIMARY_VARIANT, ROLE  # noqa: E402
+from whisperwriter.ui import setting_actions  # noqa: E402
+from whisperwriter.ui import settings_widgets  # noqa: E402
+from whisperwriter.ui import theme  # noqa: E402
+from whisperwriter.ui.settings_widgets import (  # noqa: E402
+    HotkeyListEditor, SettingPathField, SoundDeviceInput, WinHotkeyInput, WinHotkeyPanel,
+)
+from whisperwriter.ui.token_budget import TokenBudget  # noqa: E402
+from whisperwriter.ui.window_base import Window  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
+
+load_dotenv()   # a saved API key (.env) reaches os.environ, and so the form
+
+# A fixed-option string setting with up to this many offered options is a button group.
+BUTTON_GROUP_MAX_OPTIONS = 3
+# What the form around a control takes from the window width, in em of the base font.
+CONTROL_WIDTH_OVERHEAD_EM = 4.0
+PREFERRED_SIZE = (700, 820)    # the column of tabs comes on top of the width
+MINIMUM_SIZE = (560, 420)
+FRAME_ALLOWANCE = (40, 90)     # taken out of the screen for the native frame and the taskbar
+TAB_ICONS = {
+    'model_options': 'cpu', 'recording_options': 'microphone', 'post_processing': 'magic-wand',
+    'correction_popup': 'pencil-simple', 'misc': 'dots-three-circle', 'updates': 'arrows-clockwise',
+}
+
+# English source texts, translated where they are shown (context 'settings_window').
+RESTART_BADGE = QT_TRANSLATE_NOOP('settings_window', 'Restart required')
+RESTART_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Restart required')
+RESTART_TEXT = QT_TRANSLATE_NOOP(
+    'settings_window', 'These settings take effect after WhisperWriter restarts: {settings}.')
+UNAPPLIED_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Unapplied changes')
+UNAPPLIED_QUESTION = QT_TRANSLATE_NOOP(
+    'settings_window', 'Some changes have not been applied yet. What should happen to them?')
+# rc.7 item 1: the configuration file's schema version (docs/config-schema.md).
+UPGRADE_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Choices for the configuration update')
+UPGRADE_TEXT = QT_TRANSLATE_NOOP(
+    'settings_window',
+    'WhisperWriter was updated and its configuration file needs a few decisions of yours. The '
+    'recommended answer is selected for each; nothing is saved until you press Apply.')
+RECOMMENDED = QT_TRANSLATE_NOOP('settings_window', '{option} (recommended)')
+SCHEMA_NOTICE_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Configuration file')
+# 0.2.1 #13: where a model-scoped setting's value comes from, and its scope
+SCOPE_DEFAULT = QT_TRANSLATE_NOOP('settings_window', 'Value from: the default')
+SCOPE_GLOBAL = QT_TRANSLATE_NOOP('settings_window', 'Value from: the value for all models')
+SCOPE_MODEL = QT_TRANSLATE_NOOP('settings_window', 'Value from: this model ({model})')
+SCOPE_PROFILE = QT_TRANSLATE_NOOP('settings_window', 'Value from: the profile {profile}')
+SCOPE_TOGGLE = QT_TRANSLATE_NOOP('settings_window', 'Only for the model in use')
+SCOPE_RESET = QT_TRANSLATE_NOOP('settings_window', 'Back to the value for all models')
+SCOPE_NO_MODEL = QT_TRANSLATE_NOOP('settings_window', 'No model is in use')
+SCOPE_PROFILE_TIP = QT_TRANSLATE_NOOP(
+    'settings_window', 'The profile {profile} sets this value; it wins over every other.')
+# 0.2.1 #14: configuration export / import
+TRANSFER_TAB = 'misc'
+TRANSFER_HEADER = QT_TRANSLATE_NOOP('settings_window', 'Configuration file')
+TRANSFER_HINT = QT_TRANSLATE_NOOP(
+    'settings_window',
+    'Export writes your preferences and per-model values to a file, without folders, model '
+    'paths, devices or the API key. Import shows every difference before anything changes.')
+EXPORT_BUTTON = QT_TRANSLATE_NOOP('settings_window', 'Export…')
+IMPORT_BUTTON = QT_TRANSLATE_NOOP('settings_window', 'Import…')
+EXPORT_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Export settings')
+IMPORT_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Import settings')
+FILE_FILTER = QT_TRANSLATE_NOOP('settings_window', 'Configuration (*.yaml *.yml)')
+IMPORT_SAME = QT_TRANSLATE_NOOP(
+    'settings_window', 'The imported file holds the same settings as this computer.')
+IMPORT_FAILED = QT_TRANSLATE_NOOP('settings_window', 'The file cannot be imported: {reason}')
+EXPORT_FAILED = QT_TRANSLATE_NOOP('settings_window', 'The settings could not be exported: {reason}')
+IMPORT_DISCARDS = QT_TRANSLATE_NOOP(
+    'settings_window', 'Importing discards the changes that have not been applied. Continue?')
+READ_ONLY_TIP = QT_TRANSLATE_NOOP(
+    'settings_window',
+    'Cannot apply: the configuration file is newer than this program and is never overwritten.')
+
+# Widgets that use the Enter key themselves: the window does not press OK for it there.
+ENTER_OWNERS = (QLineEdit, QAbstractSpinBox, QTextEdit, QPlainTextEdit, QAbstractItemView,
+                QComboBox, QPushButton)
+
+NO_BUTTON_GROUP_KINDS = ('toggle', 'button_group')   # they keep their natural width
+
+
+# -- pure helpers --------------------------------------------------------------------------------
+
+def widget_kind(meta, offered=None, fits_one_row=None):
+    """The kind of input widget a schema entry gets, or None when it has none.
+
+    `offered` is the list of options this platform offers (counted instead of the schema's);
+    `fits_one_row` is asked, with no argument, only for exactly one option more than a button
+    group takes.
+    """
+    if meta.get('in_window') is False or meta.get('hidden'):
+        return None
+    kind = meta.get('type')
+    if kind == 'bool' and meta.get('mode_switch'):
+        return 'button_group'      # 0.2.1 #59: a mode is chosen with buttons, False then True
+    if meta.get('list') and kind in ('list', 'str'):   # a list of strings (rc.8; `str` before)
+        return 'hotkey_list' if meta['list'] == 'hotkeys' else 'list'
+    if kind == 'bool':
+        return 'toggle'
+    if kind == 'int':
+        return 'number'
+    if kind == 'float':
+        return 'decimal'
+    if kind != 'str':
+        return None
+    if meta.get('hotkey'):
+        return 'hotkey'
+    if meta.get('options_from') == 'sound_devices':
+        return 'sound_device'
+    if meta.get('options_from'):
+        return 'dropdown'
+    if 'options' in meta:
+        count = len(offered if offered is not None else meta['options'])
+        if count <= BUTTON_GROUP_MAX_OPTIONS:
+            return 'button_group'
+        if count == BUTTON_GROUP_MAX_OPTIONS + 1 and fits_one_row is not None and fits_one_row():
+            return 'button_group'
+        return 'dropdown'
+    if meta.get('suggestions'):
+        return 'editable_dropdown'
+    if meta.get('rows'):
+        return 'textarea'
+    if meta.get('path'):
+        return 'path'
+    return 'line_edit'
+
+
+def options_from(name):
+    """[(value, label)] of a computed option list."""
+    if name == 'whisper_languages':
+        from whisperwriter.whisper_languages import language_options
+        return language_options()
+    raise ValueError(f'unknown option provider: {name}')
+
+
+def path_default(meta):
+    """A callable giving the folder a null path setting resolves to, or None."""
+    from whisperwriter import app_paths
+    return {'recordings_dir': app_paths.default_recordings_dir,
+            'log_dir': app_paths.default_log_dir}.get(meta.get('default_from'))
+
+
+def _install_folder(name):
+    from whisperwriter import app_paths
+    return os.path.join(app_paths.install_dir(), name)
+
+
+def _models_dir():
+    from whisperwriter import models
+    return models.ensure_models_dir()
+
+
+# `ui(browse_start=...)` -> the folder a path setting's 「瀏覽…」 opens in when its value does not
+# say (0.2.1 #63; semantic_qt.PathField.start_dir has the rules about the value).
+BROWSE_STARTS = {
+    'models_dir': _models_dir,                                    # created first when missing
+    'install_models': lambda: _install_folder('models'),          # the bundled Silero VAD
+    'install_whispercpp': lambda: _install_folder('whisper.cpp'),  # the bundled whisper-server
+}
+
+
+def browse_start(meta):
+    """A callable giving the start folder a path setting declares, or None."""
+    return BROWSE_STARTS.get(meta.get('browse_start'))
+
+
+def setting_label(key):
+    """A title made from a setting's key: `use_api` reads `Use api`."""
+    return key.replace('_', ' ').capitalize()
+
+
+def setting_text(path, text):
+    """A schema title or description in the interface language (context `config:<path>`)."""
+    return translate(f'config:{path}', text) if text else text
+
+
+def tab_title(category):
+    """The tab's title: the models' `TAB_TITLES` where a tab is not named after its key."""
+    return translate('config:tabs', config_models.TAB_TITLES.get(category)
+                     or setting_label(category))
+
+
+def reason_text(reason):
+    return translate('config_models', reason) if reason else reason
+
+
+def section_title(title):
+    return translate('config_models', title) if title else title
+
+
+def option_label(path, meta, option, language=None):
+    """What an option of a fixed-option setting reads as (its stored value unless the setting
+    gives labels); `language` reads the label in that language whichever one is installed."""
+    labels = meta.get('option_labels') or {}
+    if option not in labels:
+        return str(option)
+    context = f'config:{path}'
+    if language is None:
+        return translate(context, labels[option])
+    return i18n.translate_in(language, context, labels[option])
+
+
+def option_help(path, meta, option):
+    """The one-line description of an option, or ''."""
+    text = (meta.get('option_help') or {}).get(option)
+    return translate(f'config:{path}', text) if text else ''
+
+
+def _arrange(entries, meta_of, names_of):
+    """`entries` in display order: the members of one section gathered at its first member,
+    then each `display_after` entry moved right behind its target. `names_of(entry)` are the
+    names a `display_after` may call the entry by."""
+    placed = []
+    for entry in entries:
+        section = meta_of(entry).get('section')
+        last = max((i for i, other in enumerate(placed)
+                    if section and meta_of(other).get('section') == section), default=None)
+        placed.insert(len(placed) if last is None else last + 1, entry)
+
+    for entry in list(placed):
+        target = meta_of(entry).get('display_after')
+        if not target or all(target not in names_of(other) for other in placed):
+            continue
+        placed.remove(entry)
+        placed.insert(next(i for i, other in enumerate(placed) if target in names_of(other)) + 1,
+                      entry)
+    return placed
+
+
+def _relative_name(sub_category, key):
+    return key if sub_category is None else f'{sub_category}.{key}'
+
+
+def ordered_settings(settings):
+    """[(sub_category, key, meta)] in display order for one schema category.
+
+    Schema order, then the members of one section gathered at its first member, then each
+    `display_after` entry moved behind its target.
+    """
+    entries = []
+    for name, node in settings.items():
+        if isinstance(node, dict) and 'value' in node:
+            entries.append((None, name, node))
+        else:
+            entries += [(name, key, meta) for key, meta in node.items()]
+    return _arrange(entries, lambda entry: entry[2],
+                    lambda entry: (_relative_name(entry[0], entry[1]),))
+
+
+def tab_settings(schema, tab):
+    """[(category, sub_category, key, meta)] in display order for the tab of one category.
+
+    The tab's own settings in schema order, then the settings of other categories that declare
+    `tab` = this one (display placement only: they keep their own category's keys), arranged as
+    `ordered_settings` does; a `display_after` names its target relative to the target's
+    category ("sub.key") or by its full dotted path.
+    """
+    entries = []
+    for category, settings in schema.items():
+        for sub_category, key, meta in ordered_settings(settings):
+            if meta.get('tab', category) == tab:
+                entries.append((category, sub_category, key, meta))
+    entries.sort(key=lambda entry: entry[0] != tab)      # stable: the tab's own come first
+
+    def names_of(entry):
+        relative = _relative_name(entry[1], entry[2])
+        return (relative, f'{entry[0]}.{relative}')
+
+    return _arrange(entries, lambda entry: entry[3], names_of)
+
+
+def mode_container(keys, switches):
+    """The dotted path of the mode switch whose attached segment shows the setting at `keys`,
+    or None (0.2.1 #59). A setting goes into the segment of a switch its mode conditions
+    (`when(..., hide=True)`) name; of two, the inner one: the switch that itself sits in the
+    other's segment, i.e. the one with more mode conditions of its own."""
+    path = '.'.join(keys)
+    named = [c['setting'] for c in config_models.conditions_of(keys)
+             if c.get('hide') and c['setting'] in switches and c['setting'] != path]
+
+    def depth(switch):
+        return sum(1 for c in config_models.conditions_of(switch.split('.'))
+                   if c.get('hide') and c['setting'] in switches)
+
+    return max(named, key=depth) if named else None
+
+
+def model_option_visible(sub_category, key, use_api, backend):
+    """Whether model_options.<sub_category>.<key> belongs to the mode (use_api, backend)."""
+    keys = ('model_options',) + ((sub_category,) if sub_category else ()) + (key,)
+    mode = {'model_options.use_api': use_api, 'model_options.local.backend': backend}
+    return not config_models.applicability(keys, mode.get).hidden
+
+
+def tab_icon(name, base_px):
+    """The column icon of a settings tab or window page (a category name, or a Phosphor name)."""
+    return icons.icon(TAB_ICONS.get(name, name), theme.px(theme.VTAB_ICON_EM, base_px),
+                      qcolor(theme.TEXT))
+
+
+def ask_unapplied(parent):
+    """The themed question 「有尚未套用的修改」: 'apply', 'discard' or 'keep'."""
+    modal = Modal(translate('settings_window', UNAPPLIED_TITLE),
+                  translate('settings_window', UNAPPLIED_QUESTION), parent)
+    modal.add_action(translate('settings_window', 'Discard changes'), 'discard')
+    modal.add_action(translate('settings_window', 'Keep editing'), REJECT)
+    modal.add_action(translate('settings_window', 'Apply and close'), 'apply', primary=True)
+    try:
+        modal.exec()
+        role = modal.clicked_role()
+    finally:
+        modal.deleteLater()
+    return role if role in ('apply', 'discard') else 'keep'
+
+
+def on_off(value, values):
+    """YAML 1.1 reads a bare off / on as a boolean: show it as the word when those are options."""
+    if isinstance(value, bool) and 'on' in values and 'off' in values:
+        return 'on' if value else 'off'
+    return value
+
+
+# -- one setting ---------------------------------------------------------------------------------
+
+class Setting:
+    """One schema entry with its widget and `Field`, behind one read / write / validate interface."""
+
+    def __init__(self, window, category, sub_category, key, meta):
+        self.window = window
+        self.category = category
+        self.sub_category = sub_category
+        self.key = key
+        self.meta = meta
+        self.keys = tuple(part for part in (category, sub_category, key) if part)
+        self.path = '.'.join(self.keys)
+        self.prefix = '_'.join(self.keys)
+        self.extra_option = None
+        self.label = setting_text(self.path, meta.get('title') or setting_label(key))
+
+        stored = window.get_config_value(category, sub_category, key, meta)
+        fixed = meta.get('type') == 'str' and 'options' in meta and not meta.get('options_from')
+        offered, greyed = [], {}
+        if fixed:
+            stored = on_off(stored, meta['options'])
+            offered, greyed = self.offer_options(stored)
+        elif meta.get('type') == 'bool' and meta.get('mode_switch'):
+            offered, stored = [False, True], bool(stored)      # 0.2.1 #59
+        self.kind = widget_kind(meta, offered if fixed else None, self.fits_one_row(offered))
+        self.widget = self.build_widget(stored, offered, greyed)
+        self.widget.setObjectName(f'{self.prefix}_input')
+        if meta.get('prefix_icon'):     # #33: a `ui labeled input` label holding only this icon
+            if not hasattr(self.widget, 'set_prefix_icon'):
+                raise TypeError(f'{self.path}: a {self.kind} widget has no slot for prefix_icon')
+            self.widget.set_prefix_icon(meta['prefix_icon'])
+        self.field = Field(None if self.kind == 'toggle' else self.label, self.widget,
+                           setting_text(self.path, meta.get('description') or ''),
+                           min_control_height=theme.row_min_height(),
+                           stretch_control=(self.kind not in NO_BUTTON_GROUP_KINDS
+                                            or bool(meta.get('mode_switch'))))
+        self.field.setObjectName(f'{self.prefix}_field')
+        if self.field.label is not None:
+            self.field.label.setObjectName(f'{self.prefix}_label')
+        if meta.get('apply') == 'restart':
+            self.field.set_badge(translate('settings_window', RESTART_BADGE))
+        self.build_unlimited(stored)
+        if meta.get('action'):      # rc.6 item 14: a button beside the control, from ui(action=...)
+            setting_actions.attach(meta['action'], self.field)
+        self.panel = None
+        if meta.get('panel'):       # 0.2.1 #65: a block right after the field, from ui(panel=...)
+            from whisperwriter.ui import model_list
+            self.panel = model_list.attach(meta['panel'], self)
+            if self.panel is not None:
+                window.panels.append(self.panel)
+        targets = self.error_targets()
+        if targets:
+            self.field.error_targets = targets
+        if meta.get('option_help'):
+            for signal in self.changed_signals():
+                signal.connect(self.show_option_help)
+            self.show_option_help()
+        self.scope_toggle = None
+        if meta.get('model_scoped'):
+            self.build_scope()
+
+    # the per-model scope (0.2.1 #13) -------------------------------------------------------
+    def build_scope(self):
+        """Under a model-scoped setting: where its value comes from, a toggle 「只用於目前的模型」
+        and 「改回所有模型的值」. Both act at once (and save): the value itself is edited and
+        applied as any other."""
+        line = QWidget()
+        line.setObjectName(f'{self.prefix}_scope')
+        layout = QVBoxLayout(line)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        controls = QHBoxLayout()
+        controls.setContentsMargins(0, 0, 0, 0)
+        self.scope_toggle = Toggle(translate('settings_window', SCOPE_TOGGLE), False)
+        self.scope_toggle.setObjectName(f'{self.prefix}_scope_toggle')
+        self.scope_toggle.toggled.connect(self.scope_toggled)
+        controls.addWidget(self.scope_toggle)
+        self.scope_reset = QPushButton(translate('settings_window', SCOPE_RESET))
+        self.scope_reset.setObjectName(f'{self.prefix}_scope_reset')
+        theme.mark(self.scope_reset, BASIC_VARIANT)
+        self.scope_reset.setAutoDefault(False)
+        self.scope_reset.clicked.connect(lambda: self.window.change_scope(self, 'global'))
+        controls.addWidget(self.scope_reset)
+        controls.addStretch(1)
+        layout.addLayout(controls)
+        self.scope_label = QLabel()
+        self.scope_label.setObjectName(f'{self.prefix}_scope_label')
+        self.scope_label.setProperty(ROLE, 'field-hint')
+        self.scope_label.setTextFormat(Qt.PlainText)     # a model id, a profile name
+        self.scope_label.setWordWrap(True)
+        layout.addWidget(self.scope_label)
+        self.field.add_line(line)
+        self.refresh_scope()
+
+    def refresh_scope(self):
+        if self.scope_toggle is None:
+            return
+        try:
+            source, model, profile = ConfigManager.get_scope(self.keys)
+        except Exception:       # a window over a manager that knows no layers
+            source, model, profile = 'default', None, ''
+        name = model.family if model is not None else ''
+        text = {'default': SCOPE_DEFAULT, 'global': SCOPE_GLOBAL, 'model': SCOPE_MODEL,
+                'profile': SCOPE_PROFILE}.get(source, SCOPE_DEFAULT)
+        self.scope_label.setText(translate('settings_window', text).format(
+            model=name, profile=profile))
+        self.scope_toggle.blockSignals(True)
+        self.scope_toggle.setChecked(source == 'model')
+        self.scope_toggle.blockSignals(False)
+        usable = model is not None and source != 'profile' and not self.window.is_read_only()
+        self.scope_toggle.setEnabled(usable)
+        tip = ''
+        if model is None:
+            tip = translate('settings_window', SCOPE_NO_MODEL)
+        elif source == 'profile':
+            tip = translate('settings_window', SCOPE_PROFILE_TIP).format(profile=profile)
+        self.scope_toggle.setToolTip(tip)
+        self.scope_reset.setVisible(source == 'model')
+        self.scope_reset.setEnabled(usable)
+
+    def scope_toggled(self, on):
+        self.window.change_scope(self, 'model' if on else 'global')
+
+    # construction --------------------------------------------------------------------------
+    def offer_options(self, stored):
+        """(offered options, {option: reason} of the greyed ones) of a fixed-option setting."""
+        availability = config_models.option_availability(self.keys, self.window.environment)
+        offered, greyed = [], {}
+        for option in self.meta['options']:
+            verdict = availability.get(option)
+            if verdict is not None and verdict.hidden and option != stored:
+                continue
+            offered.append(option)
+            if verdict is not None and not verdict.applies:
+                greyed[option] = reason_text(verdict.reason)
+        return offered, greyed
+
+    def build_unlimited(self, stored):
+        """The 「不限」 toggle of an int setting that declares `unlimited` (the stored value that
+        means no limit; 0.2.1 #67, the one way a "no limit" is shown): at the right end of the
+        title row; on, the number is disabled (same width) and reads the setting's
+        `unlimited_text`, and the value is the unlimited one. The number remembers what was in
+        it, for when the toggle goes off; a file that stored the unlimited value gives it the
+        setting's default."""
+        self.unlimited = self.meta.get('unlimited') if self.kind == 'number' else None
+        self.unlimited_toggle = None
+        if self.unlimited is None:
+            return
+        self.unlimited_text = setting_text(self.path, self.meta.get('unlimited_text') or '')
+        self.last_number = self.spin.value()
+        default = self.meta.get('value')
+        if stored == self.unlimited and isinstance(default, int) \
+                and self.spin.minimum() <= default <= self.spin.maximum():
+            self.last_number = default      # not the clamped sentinel (0 -> 1 ms, ...)
+        toggle = Toggle(translate('settings_window', 'Unlimited'), False)
+        toggle.setObjectName(f'{self.prefix}_unlimited')
+        self.unlimited_toggle = self.field.add_title_companion(toggle)
+        self.field.set_control_gate(lambda: not toggle.isChecked())
+        if stored == self.unlimited:
+            toggle.setChecked(True)     # before the connection: last_number stays the default
+            self.show_unlimited(True)
+        toggle.toggled.connect(self.unlimited_changed)
+
+    def unlimited_changed(self, on):
+        if on:
+            self.last_number = self.spin.value()
+        self.show_unlimited(on)
+
+    def show_unlimited(self, on):
+        spin = self.spin
+        if on:
+            spin.setSpecialValueText(self.unlimited_text)
+            spin.setValue(spin.minimum())      # the minimum shows the special text
+        else:
+            spin.setSpecialValueText('')
+            spin.setValue(self.last_number)
+        self.field.refresh_enabled()
+
+    @property
+    def is_unlimited(self):
+        return self.unlimited_toggle is not None and self.unlimited_toggle.isChecked()
+
+    def fits_one_row(self, offered):
+        """Do the offered options' labels fit one row in every interface language?"""
+        def fits():
+            # on the page the call is row_fits(labels), the tests' seam; inside a mode segment
+            # (#59) the depth is passed too
+            depth = self.window.mode_depth(self.keys)
+            extra = (depth,) if depth else ()
+            return all(
+                self.window.row_fits([option_label(self.path, self.meta, o, language)
+                                      for o in offered], *extra)
+                for language in i18n.LANGUAGES)
+        return fits
+
+    def choices(self, stored, offered):
+        """([(value, label)], selected value) of a button group or a dropdown, the stored value
+        added as one more choice (and selected) when it is not an option."""
+        meta = self.meta
+        if meta.get('options_from'):
+            items = list(options_from(meta['options_from']))
+        else:
+            items = [(o, option_label(self.path, meta, o)) for o in offered]
+        values = [value for value, _label in items]
+        stored = on_off(stored, values)
+        if stored is not None and stored not in values:
+            self.extra_option = stored
+            if self.kind == 'dropdown':
+                text = translate('settings_window', '{value} (not an available option)').format(
+                    value=stored)
+            else:
+                text = str(stored)
+            items.append((stored, text))
+        return items, stored
+
+    def build_widget(self, stored, offered, greyed):
+        meta, window, kind = self.meta, self.window, self.kind
+        if kind == 'toggle':
+            return Toggle(self.label, bool(stored))
+        if kind == 'number':
+            low = meta.get('min', 0)
+            if meta.get('unlimited') is not None and low <= meta['unlimited']:
+                low = meta['unlimited'] + 1     # the sentinel is the toggle's, not a number
+            args = (low, meta.get('max', 2 ** 31 - 1), meta.get('step', 1), stored)
+            unit = (meta.get('suffix') or '').strip()
+            widget = number_with_unit(*args, unit) if unit else NumberInput(*args)
+            return widget
+        if kind == 'decimal':
+            args = (meta.get('min', 0.0), meta.get('max', 1.0), meta.get('step', 0.1),
+                    meta.get('decimals', 2), stored)
+            unit = (meta.get('suffix') or '').strip()
+            if unit:
+                return number_with_unit(args[0], args[1], args[2], stored, unit, decimals=args[3])
+            return DecimalInput(*args)
+        if kind in ('button_group', 'dropdown'):
+            items, selected = self.choices(stored, offered)
+            if kind == 'button_group':
+                # a mode switch: Fomantic `top attached buttons` over its segment (#59)
+                group = ButtonGroup(items, selected,
+                                    attached='top' if meta.get('mode_switch') else None)
+                for option, reason in greyed.items():
+                    group.set_option_enabled(option, False, reason)
+                return group
+            dropdown = Dropdown(items, selected)
+            for index, (option, _label) in enumerate(items):
+                if option in greyed:
+                    item = dropdown.model().item(index)
+                    item.setEnabled(False)
+                    item.setToolTip(greyed[option])
+            return dropdown
+        if kind == 'editable_dropdown':
+            return Dropdown(meta['suggestions'], stored, editable=True)
+        if kind == 'textarea':
+            return TextArea(stored or '', meta.get('rows') or 4)
+        if kind == 'list':
+            editor = settings_widgets.make_list_editor(meta['list'])
+            editor.set_value(stored)
+            return editor
+        if kind == 'hotkey_list':
+            editor = HotkeyListEditor(window.capture_source_for_widgets)
+            editor.set_value(stored)
+            return editor
+        if kind == 'hotkey':
+            editor = WinHotkeyInput(window.capture_source_for_widgets)
+            editor.set_text(stored)
+            return editor
+        if kind == 'sound_device':
+            editor = SoundDeviceInput()
+            editor.set_value(stored)
+            return editor
+        if kind == 'path':
+            editor = SettingPathField(
+                meta['path'], default_text=path_default(meta),
+                unset_text=meta.get('unset_text') or None, env=meta.get('env') or None,
+                start_folder=browse_start(meta))
+            editor.set_value(stored)
+            return editor
+        edit = QLineEdit('' if stored is None else str(stored))
+        if meta.get('secret'):
+            edit.setEchoMode(QLineEdit.Password)
+            edit.setText(os.getenv('OPENAI_API_KEY') or edit.text())
+        FocusFade.install(edit)
+        return edit
+
+    def error_targets(self):
+        """The widgets that turn red with the field, when not just the control itself."""
+        widget = self.widget
+        if self.kind in ('path', 'hotkey'):
+            return [widget.display]
+        if self.kind in ('list', 'hotkey_list'):
+            inner = widget if self.kind == 'list' else widget.editor
+            return [inner.view if hasattr(inner, 'view') else inner.area]
+        return None
+
+    @property
+    def spin(self):
+        """The spin box of a number or decimal setting (inside its unit label, if any)."""
+        return self.widget.control if isinstance(self.widget, LabeledInput) else self.widget
+
+    # reading and writing -------------------------------------------------------------------
+    def changed_signals(self):
+        widget, kind = self.widget, self.kind
+        if kind == 'toggle':
+            return [widget.toggled]
+        if kind in ('number', 'decimal'):
+            signals = [self.spin.valueChanged, self.spin.lineEdit().textChanged]
+            if self.unlimited_toggle is not None:
+                signals.append(self.unlimited_toggle.toggled)
+            return signals
+        if kind == 'button_group':
+            return [widget.valueChanged]
+        if kind == 'dropdown':
+            return [widget.currentIndexChanged]
+        if kind == 'editable_dropdown':
+            return [widget.currentIndexChanged, widget.editTextChanged]
+        if kind == 'textarea':
+            return [widget.textChanged]
+        if kind == 'list':
+            return [widget.changed]
+        if kind == 'hotkey_list':
+            return [widget.editor.changed]
+        if kind in ('hotkey', 'sound_device', 'path'):
+            return [widget.changed]
+        return [widget.textChanged]
+
+    def raw(self):
+        """What the widget shows, untyped; never raises on half-typed input."""
+        widget, kind = self.widget, self.kind
+        if kind == 'toggle':
+            return widget.isChecked()
+        if kind in ('number', 'decimal'):
+            if self.is_unlimited:
+                return str(self.unlimited)
+            return self.spin.lineEdit().text()
+        if kind in ('button_group', 'dropdown', 'editable_dropdown', 'sound_device'):
+            return widget.value()
+        if kind == 'textarea':
+            return widget.toPlainText()
+        if kind in ('list', 'hotkey_list'):
+            return config_models.list_items(widget.value())     # always the list of items
+        return widget.text()
+
+    def peek(self):
+        """The typed value now, without committing pending list input (a list setting: its
+        list of items, empty when there are none)."""
+        if self.kind in ('list', 'hotkey_list'):
+            return self.raw()
+        return self.value()
+
+    def flush(self):
+        """Commit what is typed into a list editor but not yet added."""
+        if self.kind == 'list':
+            self.widget.flush()
+        elif self.kind == 'hotkey_list':
+            self.widget.editor.flush()
+
+    def value(self):
+        """The typed value to store."""
+        kind = self.kind
+        if kind == 'toggle':
+            return bool(self.widget.isChecked())
+        if kind == 'number':
+            return self.unlimited if self.is_unlimited else int(self.spin.value())
+        if kind == 'decimal':
+            return float(self.spin.value())
+        if kind in ('button_group', 'dropdown', 'sound_device'):
+            return self.widget.value()
+        self.flush()
+        if kind in ('list', 'hotkey_list'):
+            return self.raw()
+        return self.raw() or None
+
+    def set_value(self, value):
+        kind, widget = self.kind, self.widget
+        if value is None and kind not in ('dropdown', 'button_group', 'sound_device', 'list',
+                                          'hotkey_list', 'hotkey'):
+            value = self.meta.get('value')
+        if kind == 'toggle':
+            widget.setChecked(bool(value))
+        elif kind == 'number':
+            if self.unlimited_toggle is not None:
+                self.unlimited_toggle.setChecked(value == self.unlimited)
+                if self.is_unlimited:
+                    return
+            self.spin.setValue(int(value) if value else 0)
+        elif kind == 'decimal':
+            self.spin.setValue(float(value) if value else 0.0)
+        elif kind == 'button_group':
+            widget.set_value(on_off(value, widget.options()))
+        elif kind in ('dropdown', 'editable_dropdown'):
+            values = [widget.itemData(i) for i in range(widget.count())]
+            widget.set_value(on_off(value, values))
+        elif kind == 'textarea':
+            widget.setPlainText('' if value is None else str(value))
+        elif kind in ('list', 'hotkey_list'):
+            widget.set_value(value)
+        elif kind == 'hotkey':
+            widget.set_text(value)
+        elif kind in ('sound_device', 'path'):
+            widget.set_value(value)
+        elif self.meta.get('secret'):
+            widget.setText(os.getenv('OPENAI_API_KEY') or ('' if value is None else str(value)))
+        else:
+            widget.setText('' if value is None else str(value))
+
+    def validate(self):
+        """A message in the interface language saying what is wrong, or None."""
+        kind, widget = self.kind, self.widget
+        if self.extra_option is not None and self.peek() == self.extra_option:
+            return config_models.option_error(self.extra_option)
+        if kind in ('number', 'decimal') and not self.is_unlimited \
+                and not self.spin.hasAcceptableInput():
+            spin = self.spin
+            if kind == 'number':
+                return translate('settings_window',
+                                 'Enter a whole number from {low} to {high}').format(
+                    low=spin.minimum(), high=spin.maximum())
+            return translate('settings_window', 'Enter a number from {low} to {high}').format(
+                low=f'{spin.minimum():.{spin.decimals()}f}',
+                high=f'{spin.maximum():.{spin.decimals()}f}')
+        if kind == 'list':
+            return widget.error() or None
+        if kind == 'hotkey_list':
+            if not widget.editor.rows():
+                return config_models.no_hotkey_error()
+            return widget.editor.error() or None
+        if kind == 'hotkey':
+            return widget.error() or None
+        check = config_models.FORMAT_CHECKS.get(self.meta.get('format'))
+        if check is not None:
+            return check(self.raw()) or None
+        return None
+
+    def show_option_help(self, *_):
+        """The selected option's sentence as the field's hint (cleared when it has none)."""
+        self.field.set_hint(option_help(self.path, self.meta, self.peek()))
+
+
+# -- the window ----------------------------------------------------------------------------------
+
+class SettingsWindow(Window):
+    FRAMELESS = False
+
+    settings_closed = Signal()
+    settings_applied = Signal(str, list)     # (strongest apply level, the changed paths)
+    restart_requested = Signal()
+
+    def __init__(self, environment=None):
+        super().__init__(translate('settings_window', 'Settings'), *PREFERRED_SIZE)
+        self.environment = environment or config_models.current_environment()
+        self.schema = ConfigManager.get_schema()
+        self.capture_source = None
+        self.hotkey_controller = None
+        self.settings = {}
+        self.sections = []
+        self.rows = []              # the FieldRows (`ui(row=...)`)
+        self.mode_blocks = {}       # mode switch path -> its field + segment (#59)
+        self.mode_segments = {}     # mode switch path -> its AttachedSegment (#59)
+        self.panels = []            # the blocks of `ui(panel=...)` (#65: the model list)
+        self.model_controller = None
+        self.pending_restart = []
+        self.tab_categories = []
+        self.tab_pages = {}
+        self.saved_values = None
+        self.hotkey_connected = False
+        self.category_fields = {}
+        self.upgrade_asked = False
+        self.build_schema_notice()
+        self.build_tabs()
+        self.token_budget = TokenBudget(self)
+        self.build_restart_message()
+        self.build_action_bar()
+        self.wire_conditions()
+        self.wire_validation()
+        self.build_transfer_block()
+        self.fit_to_screen()
+        self.mark_clean()
+        self.refresh_scopes()
+
+    # building ------------------------------------------------------------------------------
+    def build_tabs(self):
+        self.tabs = VerticalTabs()
+        self.main_layout.addWidget(self.tabs, 1)
+        base = max(1, self.fontInfo().pixelSize())
+        for category in self.schema:
+            page = QScrollArea()
+            page.setWidgetResizable(True)
+            page.setFrameShape(QFrame.NoFrame)
+            page.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            body = QWidget()
+            layout = QVBoxLayout(body)
+            layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM * 0.4, base))
+            page.setWidget(body)
+            self.tabs.addTab(page, tab_title(category), tab_icon(category, base))
+            self.tab_categories.append(category)
+            self.tab_pages[category] = page
+            self.fill_tab(category, layout)
+            layout.addItem(QSpacerItem(0, theme.px(theme.FIELD_MARGIN_EM * 2, base),
+                                       QSizePolicy.Minimum, QSizePolicy.Expanding))
+
+    def fill_tab(self, tab, layout):
+        """The fields of one tab (its own category's settings, then those that declare `tab`
+        for it), a dividing header before the first of each section. A setting keeps the keys
+        of its own category whichever tab shows it.
+
+        A mode switch (`ui(mode_switch=True)`, 0.2.1 #59) is followed by its attached segment,
+        and the settings of its modes (mode_container) go into that segment instead of the
+        page; the rest of the rules (sections, rows) apply inside a segment as on the page."""
+        current = None       # the section being built: only an entry with a section changes it
+        row = None           # (container, name, FieldRow) while settings name the same `row`
+        self.category_fields[tab] = []
+        entries = [entry for entry in tab_settings(self.schema, tab)
+                   if widget_kind(entry[3]) is not None]
+        switches = {'.'.join(part for part in entry[:3] if part) for entry in entries
+                    if entry[3].get('mode_switch')}
+        self.building_switches = switches      # mode_depth, while this tab's settings are made
+        # What goes where, in display order: container (a mode switch's path, None for the
+        # page) -> widgets. Collected first and laid out at the end, because a mode's settings
+        # may be declared before their switch (the backend comes after the ctranslate2 ones).
+        items = {None: []}
+        for category, sub_category, key, meta in entries:
+            keys = tuple(part for part in (category, sub_category, key) if part)
+            container = mode_container(keys, switches)
+            target = items.setdefault(container, [])
+            section = meta.get('section')
+            if section and section != current:
+                header = DividingHeader(section_title(section))
+                header.setObjectName(f'{tab}_{section}_header')
+                target.append(header)
+                self.sections.append((header, []))
+                current = section
+                row = None
+            setting = Setting(self, category, sub_category, key, meta)
+            self.settings[setting.path] = setting
+            self.category_fields[tab].append(setting.field)
+            if meta.get('row'):      # 0.2.1 #35: side by side with the neighbour of the same row
+                if row is None or row[:2] != (container, meta['row']):
+                    holder = FieldRow(layout.spacing())
+                    holder.setObjectName(f'{tab}_{meta["row"]}_row')
+                    target.append(holder)
+                    self.rows.append(holder)
+                    row = (container, meta['row'], holder)
+                row[2].add_field(setting.field)
+            elif meta.get('mode_switch'):
+                row = None
+                target.append(self.build_mode_block(setting, layout.spacing())[0])
+            else:
+                row = None
+                target.append(setting.field)
+            if setting.panel is not None:   # #65: a block of its own right after the field
+                setting.panel.hide()        # until refresh_tabs shows it with its field
+                target.append(setting.panel)
+            if section:
+                self.sections[-1][1].append(setting)
+            if setting.kind == 'hotkey':
+                self.win_hotkey_panel = WinHotkeyPanel()
+                self.win_hotkey_setting = setting
+                target.append(self.win_hotkey_panel)
+        for container, widgets in items.items():
+            target = layout if container is None else self.mode_segments[container].content_layout
+            for widget in widgets:
+                target.addWidget(widget)
+
+    def build_mode_block(self, setting, spacing):
+        """A mode switch's field with its bottom attached segment right under the buttons (no
+        gap, as wide as the button group); returns (the block, the segment)."""
+        block = QWidget()
+        block.setObjectName(f'{setting.prefix}_block')
+        block_layout = QVBoxLayout(block)
+        block_layout.setContentsMargins(0, 0, 0, 0)
+        block_layout.setSpacing(0)
+        margins = setting.field.layout().contentsMargins()
+        setting.field.layout().setContentsMargins(margins.left(), margins.top(),
+                                                  margins.right(), 0)
+        block_layout.addWidget(setting.field)
+        segment = AttachedSegment(spacing=spacing)
+        segment.setObjectName(f'{setting.prefix}_segment')
+        holder = QVBoxLayout()
+        holder.setContentsMargins(margins.left(), 0, margins.right(), margins.bottom())
+        holder.addWidget(segment)
+        block_layout.addLayout(holder)
+        self.mode_blocks[setting.path] = block
+        self.mode_segments[setting.path] = segment
+        return block, segment
+
+    def build_schema_notice(self):
+        """The Message above the tabs about the file's schema version (rc.7 item 1): a newer
+        file is read-only; an upgrade whose questions nobody has answered runs on the defaults."""
+        self.schema_notice = Message(translate('settings_window', SCHEMA_NOTICE_TITLE), '',
+                                     parent=self)
+        self.schema_notice.setObjectName('settings_schema_notice')
+        self.schema_notice.hide()
+        self.refresh_schema_notice()
+
+    @staticmethod
+    def schema_state():
+        """ConfigManager's UpgradeState, or None while no configuration is loaded."""
+        try:
+            return ConfigManager.get_upgrade_state()
+        except RuntimeError:
+            return None
+
+    def is_read_only(self):
+        state = self.schema_state()
+        return bool(state and state.read_only)
+
+    def refresh_schema_notice(self):
+        try:
+            notices = ConfigManager.get_notices()
+        except RuntimeError:
+            notices = []
+        notice = self.schema_notice
+        notice.setText('\n'.join(notices))
+        notice.set_variant('warning' if self.is_read_only() else 'info')
+        # In the layout (above the tabs) only while there is something to say, so the window's
+        # structure is the pinned one (tabs, restart message, action bar) the rest of the time.
+        in_layout = self.main_layout.indexOf(notice) >= 0
+        if notices and not in_layout:
+            self.main_layout.insertWidget(0, notice)
+        elif not notices and in_layout:
+            self.main_layout.removeWidget(notice)
+        notice.setVisible(bool(notices))
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        # The upgrade's questions are asked the first time the window is shown, never while
+        # it is only built (a start into the tray has nothing to ask a person about).
+        if not self.upgrade_asked:
+            QTimer.singleShot(0, self.ask_upgrade_questions)
+
+    def ask_upgrade_questions(self):
+        """Show the questions of the configuration upgrade in ONE modal, once per window.
+
+        Apply saves the answers through ConfigManager.answer_upgrade (the file is then in the new
+        version and nobody asks again); dismissing it leaves the recommended answers in use and
+        the notice above the tabs, and the same questions come back at the next start."""
+        if self.upgrade_asked:
+            return
+        state = self.schema_state()
+        if state is None or state.read_only or not state.pending:
+            return
+        self.upgrade_asked = True
+        modal = ChoiceModal(translate('settings_window', UPGRADE_TITLE),
+                            translate('settings_window', UPGRADE_TEXT), self)
+        for question in state.pending:
+            options = []
+            for option in question.options:
+                label = translate('config_upgrade', option.label)
+                if option.value == question.default:
+                    label = translate('settings_window', RECOMMENDED).format(option=label)
+                options.append((option.value, label))
+            modal.add_choice(question.id, translate('config_upgrade', question.title),
+                             translate('config_upgrade', question.explanation), options,
+                             value=question.default)
+        modal.add_action(translate('settings_window', 'Decide later'), REJECT)
+        modal.add_action(translate('settings_window', 'Apply'), 'accept', primary=True)
+        try:
+            modal.exec()
+            role, answers = modal.clicked_role(), modal.choices()
+        finally:
+            modal.deleteLater()
+        if role == 'accept':
+            try:
+                ConfigManager.answer_upgrade(answers)
+            except (OSError, ValueError) as error:
+                Modal.message(self, translate('settings_window', 'Cannot save'), str(error))
+            else:
+                self.update_widgets_from_config()
+                self.mark_clean()
+        self.refresh_schema_notice()
+
+    def build_restart_message(self):
+        self.restart_message = Message(None, '', variant='warning')
+        self.restart_now_button = QPushButton(translate('settings_window', 'Restart now'))
+        self.restart_now_button.setObjectName('settings_restart_now_button')
+        theme.mark(self.restart_now_button, PRIMARY_VARIANT)
+        self.restart_now_button.clicked.connect(self.restart_requested)
+        self.restart_message.add_action(self.restart_now_button)
+        self.restart_message.hide()
+        self.main_layout.addWidget(self.restart_message)
+
+    def build_action_bar(self):
+        self.reset_button = QPushButton(translate('settings_window', 'Reset to saved settings'))
+        self.reset_button.setObjectName('settings_reset_button')
+        theme.mark(self.reset_button, BASIC_VARIANT)
+        self.reset_button.clicked.connect(self.reset_settings)
+        self.apply_button = QPushButton(translate('settings_window', 'Apply'))
+        self.apply_button.setObjectName('settings_apply_button')
+        self.apply_button.clicked.connect(self.apply_settings)
+        self.ok_button = QPushButton(translate('settings_window', 'OK'))
+        self.ok_button.setObjectName('settings_ok_button')
+        theme.mark(self.ok_button, PRIMARY_VARIANT)
+        self.ok_button.clicked.connect(self.ok_clicked)
+        group = Buttons()
+        group.add_button(self.apply_button)
+        group.add_button(self.ok_button)
+        for button in (self.reset_button, self.apply_button, self.ok_button):
+            button.setAutoDefault(True)
+        self.ok_button.setDefault(True)
+        row = QHBoxLayout()
+        row.addWidget(self.reset_button)
+        row.addStretch(1)
+        row.addWidget(group)
+        self.main_layout.addLayout(row)
+
+    def wire_conditions(self):
+        """Settings that other settings' values decide: re-evaluated on every such edit."""
+        self.ruled = [s for s in self.settings.values() if config_models.has_rules(s.keys)]
+        controlling = {c['setting'] for s in self.settings.values()
+                       for c in config_models.conditions_of(s.keys)}
+        for path in controlling:
+            if path in self.settings:
+                for signal in self.settings[path].changed_signals():
+                    signal.connect(self.refresh_conditions)
+        self.refresh_conditions()
+
+    def wire_validation(self):
+        for setting in self.settings.values():
+            for signal in setting.changed_signals():
+                signal.connect(self.refresh_validation)
+        self.refresh_validation()
+
+    # hooks for subclasses --------------------------------------------------------------------
+    def tab_has_extra(self, category):
+        """True when a subclass put more than the settings' fields into this tab."""
+        return False
+
+    # reading the configuration ---------------------------------------------------------------
+    def get_config_value(self, category, sub_category, key, meta):
+        """The stored value, or the schema default only when nothing (None) is stored."""
+        keys = (category, sub_category, key) if sub_category else (category, key)
+        value = ConfigManager.get_config_value(*keys)
+        return meta.get('value') if value is None else value
+
+    def shown_value(self, path):
+        """A setting's value as the widgets show it (the stored value for one with no widget)."""
+        if path in self.settings:
+            return self.settings[path].peek()
+        return ConfigManager.get_config_value(*path.split('.'))
+
+    # applicability ---------------------------------------------------------------------------
+    def refresh_conditions(self, *_):
+        for setting in self.ruled:
+            verdict = config_models.applicability(setting.keys, self.shown_value,
+                                                  self.environment)
+            setting.field.setVisible(not verdict.hidden)
+            setting.field.set_enabled_with_reason(verdict.applies or verdict.hidden,
+                                                  reason_text(verdict.reason))
+        self.refresh_tabs()
+        self.refresh_validation()
+
+    def refresh_tabs(self):
+        """Hide section headers and tabs none of whose settings is shown; show the hotkey panel
+        once a controller is set."""
+        for header, members in self.sections:
+            header.setVisible(any(not s.field.isHidden() for s in members))
+        for path, block in self.mode_blocks.items():   # a hidden switch takes its segment along
+            block.setVisible(not self.settings[path].field.isHidden())
+        for setting in self.settings.values():         # #65: a panel goes with its field
+            if setting.panel is not None:
+                setting.panel.setVisible(not setting.field.isHidden())
+                setting.panel.setEnabled(not setting.field.disabled_reason())
+        panel = getattr(self, 'win_hotkey_panel', None)
+        if panel is not None:
+            panel.setVisible(not self.win_hotkey_setting.field.isHidden()
+                             and self.hotkey_controller is not None)
+        for category in self.tab_categories:
+            fields = self.category_fields[category]
+            visible = (not fields or any(not f.isHidden() for f in fields)
+                       or self.tab_has_extra(category))
+            index = self.tabs.indexOf(self.tab_pages[category])
+            if self.tabs.isTabVisible(index) != visible:
+                self.tabs.setTabVisible(index, visible)
+
+    # validation ------------------------------------------------------------------------------
+    def widget_config(self):
+        """A copy of the whole configuration with the widgets' values in it."""
+        config = copy.deepcopy(ConfigManager.get_config_section())
+        for setting in self.settings.values():
+            node = config
+            for part in setting.keys[:-1]:
+                node = node.setdefault(part, {})
+            node[setting.keys[-1]] = setting.peek()
+        return config
+
+    def model_errors(self):
+        """{dotted path: message} of what the configuration models reject in the widgets' values.
+
+        A finding that does not apply (a clash with a setting that has no effect here) is
+        dropped for a setting that itself applies: it is a warning on the other one only."""
+        config = self.widget_config()
+        errors = {}
+        for path, message, applies in config_models.findings(config, self.environment):
+            if not applies and config_models.applicability(
+                    path.split('.'), config, self.environment).applies:
+                continue
+            errors.setdefault(path, message)
+        return errors
+
+    def invalid_settings(self):
+        """[(Setting, message)] of the shown, enabled settings in error; every setting's field
+        shows its own error, a hidden or greyed one just does not block."""
+        errors = self.model_errors()
+        invalid = []
+        for setting in self.settings.values():
+            message = setting.validate() or errors.get(setting.path)
+            setting.field.set_error(message)
+            if message and not setting.field.isHidden() and setting.field.control.isEnabled():
+                invalid.append((setting, message))
+        return invalid
+
+    def refresh_validation(self, *_):
+        invalid = self.invalid_settings()
+        read_only = self.is_read_only()
+        self.ok_button.setEnabled(not invalid and not read_only)
+        self.apply_button.setEnabled(not invalid and not read_only and self.has_unsaved_changes())
+        tip = ''
+        if read_only:
+            tip = translate('settings_window', READ_ONLY_TIP)
+        elif invalid:
+            setting, message = invalid[0]
+            tip = translate('settings_window', 'Cannot apply: "{setting}" {message}').format(
+                setting=setting.label, message=message)
+        self.apply_button.setToolTip(tip)
+        self.ok_button.setToolTip(tip)
+
+    # what is unapplied -----------------------------------------------------------------------
+    def widget_values(self):
+        return {(s.category, s.sub_category, s.key): s.raw() for s in self.settings.values()}
+
+    def flush_lists(self):
+        for setting in self.settings.values():
+            setting.flush()
+
+    def mark_clean(self):
+        """Take what the widgets show as the applied state."""
+        self.flush_lists()
+        self.saved_values = self.widget_values()
+        self.scoped_baseline = {s.keys: s.value() for s in self.settings.values()
+                                if s.scope_toggle is not None}
+        self.refresh_validation()
+
+    def _mark_setting_clean(self, setting):
+        """Take one setting's widget as applied (its saved form and its baseline)."""
+        if self.saved_values is None:
+            return
+        setting.flush()
+        self.saved_values[(setting.category, setting.sub_category, setting.key)] = setting.raw()
+        if setting.scope_toggle is not None:
+            self.scoped_baseline[setting.keys] = setting.value()
+
+    def has_unsaved_changes(self):
+        return self.saved_values is not None and self.widget_values() != self.saved_values
+
+    def changed_paths(self):
+        self.flush_lists()
+        saved = self.saved_values or {}
+        missing = object()
+        return [s.path for s in self.settings.values()
+                if s.raw() != saved.get((s.category, s.sub_category, s.key), missing)]
+
+    # Apply, OK, Reset ------------------------------------------------------------------------
+    @staticmethod
+    def level_of(path):
+        """When a change of the setting takes effect; a setting the models give no level counts
+        as needing a restart."""
+        return config_models.apply_level(path.split('.')) or 'restart'
+
+    def apply_settings(self):
+        """Write the form. Returns the strongest apply level of what changed, '' when nothing
+        did, None when the form is invalid (nothing written)."""
+        if self.invalid_settings() or self.is_read_only():
+            return None
+        changed = self.changed_paths()
+        if not changed:
+            return ''
+        # the baseline: what the model-scoped settings showed, so a value the user did not touch
+        # is never copied into a layer (utils.set_config_values)
+        ConfigManager.set_config_values([(s.keys, s.value()) for s in self.settings.values()],
+                                        baseline=getattr(self, 'scoped_baseline', None))
+        # the API key lives in .env, not in the configuration file
+        key = ConfigManager.get_config_value('model_options', 'api', 'api_key') or ''
+        set_key('.env', 'OPENAI_API_KEY', key)
+        os.environ['OPENAI_API_KEY'] = key
+        ConfigManager.set_config_value(None, 'model_options', 'api', 'api_key')
+        ConfigManager.save_config()
+        self.show_model_scoped_values()
+        self.mark_clean()
+        level = max((self.level_of(path) for path in changed),
+                    key=config_models.APPLY_LEVELS.index)
+        if level == 'restart':
+            self.show_restart_needed(changed)
+        self.settings_applied.emit(level, changed)
+        return level
+
+    def ok_clicked(self):
+        """Apply, then close, unless the form is invalid or the restart message has to be seen."""
+        result = self.apply_settings()
+        if result is None or result == 'restart':
+            return
+        self.close()
+
+    def show_restart_needed(self, changed):
+        """Name every setting still waiting for a restart; the message stays until it happens."""
+        for path in changed:
+            if (path in self.settings and self.level_of(path) == 'restart'
+                    and path not in self.pending_restart):
+                self.pending_restart.append(path)
+        names = config_models.list_separator().join(
+            self.settings[path].label for path in self.pending_restart)
+        self.restart_message.set_header(translate('settings_window', RESTART_TITLE))
+        self.restart_message.setText(translate('settings_window', RESTART_TEXT).format(
+            settings=names))
+        self.restart_message.show()
+
+    def reset_settings(self):
+        """Back to what was last applied (or loaded)."""
+        ConfigManager.reload_config()
+        self.update_widgets_from_config()
+        self.mark_clean()
+        self.refresh_scopes()
+
+    # the per-model scope (0.2.1 #13) -------------------------------------------------------
+    def refresh_scopes(self):
+        for setting in self.settings.values():
+            setting.refresh_scope()
+
+    def show_model_scoped_values(self):
+        """After an Apply that switched the model, the model-scoped settings show the new
+        model's values (an unchanged value was not copied to it: utils.set_config_values)."""
+        for setting in self.settings.values():
+            if setting.scope_toggle is not None:
+                setting.set_value(ConfigManager.get_config_value(*setting.keys))
+                self._mark_setting_clean(setting)
+        self.refresh_scopes()
+
+    def change_scope(self, setting, scope):
+        """「只用於目前的模型」 on: the model in use gets its own copy of the value; off, or
+        「改回所有模型的值」: its copy is removed and the value for all models is in effect. Saved
+        at once; an edit not applied yet stays in the form."""
+        before = ConfigManager.get_config_value(*setting.keys)
+        self.flush_lists()
+        key = (setting.category, setting.sub_category, setting.key)
+        edited = self.saved_values is not None and setting.raw() != self.saved_values.get(key)
+        try:
+            ConfigManager.set_scope(setting.keys, scope)
+            ConfigManager.save_config()
+        except Exception as e:     # read-only file, or no model: say so, change nothing shown
+            print(f'Scope of {setting.path} not changed: {e}')
+            self.refresh_scopes()
+            return
+        after = ConfigManager.get_config_value(*setting.keys)
+        if after != before:
+            if edited:
+                # the unapplied edit stays in the field; what is applied (and the baseline an
+                # Apply compares against) is now the new layer's value
+                if self.saved_values is not None:
+                    shown = setting.value()
+                    setting.set_value(after)
+                    self._mark_setting_clean(setting)
+                    setting.set_value(shown)
+            else:
+                setting.set_value(after)
+                self._mark_setting_clean(setting)
+            self.settings_applied.emit(self.level_of(setting.path), [setting.path])
+        self.refresh_scopes()
+
+    # export / import (0.2.1 #14) -----------------------------------------------------------
+    def build_transfer_block(self):
+        """「設定檔」 at the top of the 「其他」 tab: 匯出… / 匯入…. Not in the bottom action bar,
+        whose layout is fixed (.claude/rules/ui-design.md)."""
+        page = self.tab_pages.get(TRANSFER_TAB)
+        if page is None:
+            return
+        block = QWidget()
+        block.setObjectName('transfer_block')
+        layout = QVBoxLayout(block)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(DividingHeader(translate('settings_window', TRANSFER_HEADER)))
+        hint = QLabel(translate('settings_window', TRANSFER_HINT))
+        hint.setProperty(ROLE, 'field-hint')
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+        buttons = QHBoxLayout()
+        self.export_button = QPushButton(translate('settings_window', EXPORT_BUTTON))
+        self.export_button.setObjectName('transfer_export_button')
+        self.export_button.setAutoDefault(False)
+        self.export_button.clicked.connect(self.export_settings)
+        self.import_button = QPushButton(translate('settings_window', IMPORT_BUTTON))
+        self.import_button.setObjectName('transfer_import_button')
+        self.import_button.setAutoDefault(False)
+        self.import_button.clicked.connect(lambda: self.import_settings())
+        buttons.addWidget(self.export_button)
+        buttons.addWidget(self.import_button)
+        buttons.addStretch(1)
+        layout.addLayout(buttons)
+        page.widget().layout().insertWidget(0, block)
+
+    def export_settings(self):
+        from whisperwriter import config_transfer
+        from PySide6.QtWidgets import QFileDialog
+        path, _ = QFileDialog.getSaveFileName(
+            self, translate('settings_window', EXPORT_TITLE), 'whisperwriter-settings.yaml',
+            translate('settings_window', FILE_FILTER))
+        if not path:
+            return
+        try:
+            config_transfer.export_to(ConfigManager._require(), path)
+        except OSError as e:
+            Modal.message(self, translate('settings_window', EXPORT_TITLE),
+                          translate('settings_window', EXPORT_FAILED).format(
+                              reason=html.escape(str(e))))
+
+    def import_settings(self, path=None):
+        """Pick a file, review its differences (ui.review_dialog), apply the ticked ones."""
+        from whisperwriter import config_transfer
+        from whisperwriter.ui.review_dialog import IMPORT, ReviewDialog
+        title = translate('settings_window', IMPORT_TITLE)
+        if self.is_read_only():
+            return
+        if self.has_unsaved_changes() and not Modal.confirm(
+                self, title, translate('settings_window', IMPORT_DISCARDS)):
+            return
+        if not path:
+            from PySide6.QtWidgets import QFileDialog
+            path, _ = QFileDialog.getOpenFileName(self, title, '',
+                                                  translate('settings_window', FILE_FILTER))
+        if not path:
+            return
+        manager = ConfigManager._require()
+        try:
+            prepared = config_transfer.read_import(path)
+        except config_transfer.ImportError_ as e:
+            Modal.message(self, title, translate('settings_window', IMPORT_FAILED).format(
+                reason=html.escape(str(e))))     # the reason may quote the file
+            return
+        rows = config_transfer.import_review_rows(manager, prepared)
+        if not rows:
+            Modal.message(self, title, translate('settings_window', IMPORT_SAME))
+            return
+        dialog = ReviewDialog(rows, IMPORT, os.path.basename(path), self)
+        self.review_dialog = dialog
+        if dialog.exec() != ReviewDialog.Accepted:
+            return
+        ticked = [row for row in rows if row.checked]
+        if not ticked:
+            return
+        config_transfer.apply_import(ConfigManager, rows)
+        ConfigManager.save_config()
+        self.update_widgets_from_config()
+        self.mark_clean()
+        self.refresh_scopes()
+        changed = sorted({row.path for row in ticked if row.model is None})
+        if changed:
+            level = max((self.level_of(p) for p in changed), key=config_models.APPLY_LEVELS.index)
+            if level == 'restart':
+                self.show_restart_needed(changed)
+            self.settings_applied.emit(level, changed)
+
+    def update_widgets_from_config(self):
+        for setting in self.settings.values():
+            setting.set_value(ConfigManager.get_config_value(*setting.keys))
+        self.refresh_conditions()
+
+    # keys and closing ------------------------------------------------------------------------
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape:
+            self.close()
+            event.accept()
+        elif event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            if not isinstance(self.focusWidget(), ENTER_OWNERS) and self.ok_button.isEnabled():
+                self.ok_button.click()
+            event.accept()
+        else:
+            super().keyPressEvent(event)
+
+    def closeEvent(self, event):
+        for setting in self.settings.values():
+            capture = getattr(setting.widget, 'capture', None)
+            if capture is not None and capture.is_recording():
+                capture.stop(cancel=True)
+        if self.is_read_only() and self.has_unsaved_changes():
+            # nothing can be saved to a newer file: the edits are dropped, not offered
+            self.update_widgets_from_config()
+            self.mark_clean()
+        if self.has_unsaved_changes():
+            answer = ask_unapplied(self)
+            if answer == 'apply':
+                if self.apply_settings() in (None, 'restart'):
+                    event.ignore()
+                    return
+            elif answer == 'discard':
+                ConfigManager.reload_config()
+                self.update_widgets_from_config()
+                self.mark_clean()
+            else:
+                event.ignore()
+                return
+        self.settings_closed.emit()
+        super().closeEvent(event)
+
+    # size and position -----------------------------------------------------------------------
+    def fit_to_screen(self):
+        """The preferred size, never larger than the screen allows; centred."""
+        available = QGuiApplication.primaryScreen().availableGeometry()
+        column = self.tabs.column_reserve()
+        width = max(1, min(PREFERRED_SIZE[0] + column, available.width() - FRAME_ALLOWANCE[0]))
+        height = max(1, min(PREFERRED_SIZE[1], available.height() - FRAME_ALLOWANCE[1]))
+        self.setMinimumSize(min(MINIMUM_SIZE[0] + column, width), min(MINIMUM_SIZE[1], height))
+        self.resize(width, height)
+        self.center_on_screen()
+
+    def control_width_at_minimum(self):
+        """The width a control gets in a field when the window is at its minimum width."""
+        base = max(1, self.fontInfo().pixelSize())
+        return MINIMUM_SIZE[0] - theme.px(CONTROL_WIDTH_OVERHEAD_EM, base)
+
+    def row_fits(self, labels, depth=0):
+        """Would a button group of these labels fit one row at the minimum width, in a field
+        `depth` mode segments deep (0.2.1 #59: each one takes its padding off the width)?"""
+        group = ButtonGroup(list(labels))
+        try:
+            group.ensurePolished()
+            for button in group.buttons:
+                button.ensurePolished()
+            budget = self.control_width_at_minimum() - depth * self.segment_overhead()
+            return group.sizeHint().width() <= budget
+        finally:
+            group.deleteLater()
+
+    def segment_overhead(self):
+        """The width one mode segment takes from a control inside it: its padding and 1 px
+        border on both sides, plus the field padding of the block that holds it (measured on
+        the real widgets, so it follows the tokens)."""
+        if getattr(self, '_segment_overhead', None) is None:
+            segment = AttachedSegment()
+            field = Field(None, QWidget())
+            try:
+                pad = segment.content_layout.contentsMargins()
+                margins = field.layout().contentsMargins()
+                border = 2      # segment.css: `border: 1px solid`, left and right
+                self._segment_overhead = (pad.left() + pad.right() + border
+                                          + margins.left() + margins.right())
+            finally:
+                segment.deleteLater()
+                field.deleteLater()
+        return self._segment_overhead
+
+    def mode_depth(self, keys):
+        """How many mode segments (#59) the setting at `keys` sits in, on the tab being built."""
+        switches = getattr(self, 'building_switches', set())
+        depth, container = 0, mode_container(keys, switches)
+        while container:
+            depth += 1
+            container = mode_container(tuple(container.split('.')), switches)
+        return depth
+
+    def bring_to_front(self):
+        if self.isMinimized():
+            self.showNormal()
+        else:
+            self.show()
+        self.raise_()
+        self.activateWindow()
+
+    # the model list (0.2.1 #65) --------------------------------------------------------------
+    def set_model_controller(self, controller):
+        """The update_ui.ModelController behind the model list (main.py hands it over)."""
+        self.model_controller = controller
+        for panel in self.panels:
+            if hasattr(panel, 'set_controller'):
+                panel.set_controller(controller)
+
+    def model_list(self):
+        """The model list (ui/model_list.py), or None when no setting declares one."""
+        from whisperwriter.ui.model_list import ModelList
+        return next((p for p in self.panels if isinstance(p, ModelList)), None)
+
+    def show_model_settings(self):
+        """Switch to the model's settings tab, scrolled to the model list when it is shown."""
+        page = self.tab_pages.get('model_options')
+        if page is None:
+            return
+        self.tabs.setCurrentIndex(self.tabs.indexOf(page))
+        panel = self.model_list()
+        if panel is not None and panel.isVisibleTo(page.widget()):
+            page.ensureWidgetVisible(panel)
+
+    # key capture and the popup-hotkey controller ---------------------------------------------
+    def set_capture_source(self, source):
+        self.capture_source = source
+
+    def capture_source_for_widgets(self):
+        """What the key-capture widgets ask when a recording starts (the source may be set
+        after the window was built)."""
+        return self.capture_source
+
+    def set_hotkey_controller(self, controller):
+        self.hotkey_controller = controller
+        panel = getattr(self, 'win_hotkey_panel', None)
+        if panel is None:
+            return
+        panel.set_controller(controller)
+        if not self.hotkey_connected:
+            self.win_hotkey_setting.widget.changed.connect(self.hotkey_edited)
+            self.hotkey_connected = True
+        self.refresh_tabs()
+
+    def hotkey_edited(self):
+        """A valid edit of the popup hotkey registers at once, without Apply."""
+        widget = self.win_hotkey_setting.widget
+        if (self.hotkey_controller is not None and widget.error() is None
+                and not widget.capture.is_recording()):
+            self.hotkey_controller.apply(widget.text())

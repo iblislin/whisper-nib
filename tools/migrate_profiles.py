@@ -36,12 +36,12 @@ import yaml
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-import config_models  # noqa: E402
-import config_upgrade  # noqa: E402
-import model_recommendations  # noqa: E402
-import models  # noqa: E402
-import utils  # noqa: E402
-from utils import ConfigManager  # noqa: E402
+from whisperwriter import config_models  # noqa: E402
+from whisperwriter import config_upgrade  # noqa: E402
+from whisperwriter import model_recommendations  # noqa: E402
+from whisperwriter import models  # noqa: E402
+from whisperwriter import utils  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
 
 
 def effective(config_path, profiles_dir, profile):

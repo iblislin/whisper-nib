@@ -23,8 +23,8 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-import audio_player
-from audio_player import AudioPlayer
+from whisperwriter import audio_player
+from whisperwriter.audio_player import AudioPlayer
 
 APP = QApplication.instance() or QApplication(sys.argv)
 

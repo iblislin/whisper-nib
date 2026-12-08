@@ -19,7 +19,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from semantic_qt.icons import PHOSPHOR_STROKE, line_icon, phosphor_weight  # noqa: E402
+from whisperwriter.semantic_qt.icons import PHOSPHOR_STROKE, line_icon, phosphor_weight  # noqa: E402
 
 
 def ink(image):

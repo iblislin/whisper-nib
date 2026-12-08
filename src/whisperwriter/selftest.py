@@ -1,0 +1,335 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+Headless self-test: config -> local backend -> transcription -> post-processing, no GUI.
+
+    WhisperWriter.exe --selftest <wav> [--report <json>] [--no-gpu] [--load-only] [--hold <seconds>]
+
+Used by the Windows MSI workflow, whose runners have no GPU and no user at the keyboard,
+to prove that the frozen app finds its config, starts the bundled whisper-server, gets
+text back and post-processes it with the bundled OpenCC. It loads the real user config
+(seeded from the bundled default on first run), so it exercises exactly what a first
+launch would, minus the windows.
+
+Prints the character counts (not the text) and writes a JSON report with the details,
+because a windowed executable may have no usable stdout. --hold keeps the backend up
+after the report is written, so CI can kill this process and check that the
+whisper-server child dies with it (the Job Object in win_job.py).
+
+--load-only (CI, #12) stops after the engine is up, with no transcription. whisper.cpp's encoder
+always runs a fixed 30 s window, so a request costs the same on a 1 s clip as on an 11 s one
+(measured on the windows-2022 runner: 46 s for 1 s of silence, 49 s for jfk.wav); skipping the
+requests is the only way to make a smoke step cheap. The engine's start-up prompt-token count used
+to be such a request and the run cleared the hotwords to avoid it; since #49 the count is computed
+from the model file (whispercpp_tokens), so the configured hotwords stay and the run exercises that
+path. The report carries `prompt_tokens` and `prompt_source` ('local', or 'server probe' when the
+model file could not be read, which CI treats as a failure). It says `load_only: true` and CI keeps
+ONE step that runs without it.
+
+Exit status: 0 on success, 1 if the transcription came back empty, 2 on an error.
+
+No model is a case of its own (rc.5 item 22): an app-only install has no ggml model until the
+user downloads one, which is a normal state. When the local whisper.cpp engine has no model
+(models.resolve_model finds none), the run does not read the wav or start a server; it checks
+that the engine really is not started, that no whisper-server child exists, that API mode is
+not counted as missing a model, and that the notice text is there, and passes. The report says
+`no_model: true`; CI runs this on the installed app-only MSI. With a model the report names the
+rule that found it (`model_source`: configured, models_dir or bundled).
+"""
+import argparse
+import json
+import os
+import sys
+import time
+import traceback
+
+# Fixed Simplified-Chinese input for the post-processing check: it covers plain s2tw
+# conversion and opencc_keep shielding (文件 and 參數 are on the shipped keep list), so the
+# expected output is the same for the OpenCC CLI and the PyPI package. CI compares the
+# result with the value tests/test_windows_default_config.py pins.
+OPENCC_PROBE = '我们用软件通过网络发送这个文件的参数'
+# rc.6 item 5: counted with the bundled Whisper tokenizer; the expected number is
+# packaging/windows/smoke-expect.json's token_probe_count (tests/test_bundled_tokenizer.py).
+TOKEN_PROBE = 'Claude Code, glab snippet, MCP'
+
+
+def _read_wav(path):
+    import numpy as np
+    import soundfile as sf
+    audio, rate = sf.read(path, dtype='int16', always_2d=True)
+    audio = audio[:, 0]
+    if rate != 16000:
+        # Linear resampling is plenty for a smoke test; the app records at 16 kHz itself.
+        n = int(round(len(audio) * 16000 / rate))
+        audio = np.interp(np.linspace(0, len(audio) - 1, n), np.arange(len(audio)),
+                          audio.astype(np.float32)).astype(np.int16)
+    return audio
+
+
+def _variant():
+    try:
+        from whisperwriter import app_paths
+        with open(os.path.join(app_paths.install_dir(), 'models', 'variant.txt'), encoding='utf-8') as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def dependency_versions():
+    """Versions of the compiled packages the frozen app must carry (the config models need
+    pydantic-core); importing them here is the check that the bundle really has them."""
+    import pydantic
+    import pydantic_core
+    return {'pydantic': pydantic.VERSION, 'pydantic_core': pydantic_core.__version__}
+
+
+def check_resources(snapshot, server_pid, platform=None):
+    """(summary, problems) of a resources.Snapshot taken while the backend is up.
+
+    The checks of rc.5 item 21: the memory of the app pid plus its children is > 0, the
+    whisper-server child is among them, and -- on Windows -- the PDH query opened and
+    collected without error. A machine with no WDDM GPU may report no GPU instance at all
+    (`unused`) or no GPU counter object (`pdh_no_counters`); both are fine, the window
+    renders them in words. Off Windows the GPU reading is reported, not judged."""
+    platform = platform or sys.platform
+    problems = []
+    ram, gpu = snapshot.ram, snapshot.gpu
+    summary = {'gpu_state': gpu.state, 'gpu_reason': gpu.reason, 'gpu_instances': gpu.instances,
+               'gpu_instances_total': gpu.instances_total, 'gpu_source': gpu.source}
+    if ram is None or ram.total <= 0:
+        why = snapshot.ram_reason or '0 bytes'
+        problems.append(f'memory of the app and its children not measured ({why})')
+        summary.update(ram_bytes=0, ram_pids=[], server_counted=None)
+    else:
+        summary.update(ram_bytes=ram.total, ram_pids=list(ram.pids), server_counted=None)
+        if server_pid is not None:
+            summary['server_counted'] = server_pid in ram.pids
+            if not summary['server_counted']:
+                problems.append(f'whisper-server (pid {server_pid}) not counted in {list(ram.pids)}')
+    if platform == 'win32' and gpu.state == 'unavailable' and gpu.reason != 'pdh_no_counters':
+        problems.append(f'PDH GPU query failed: {gpu.reason} {gpu.detail}'.strip())
+    return summary, problems
+
+
+def resources_line(summary):
+    """One printed line for the CI log: sizes and counts, never text."""
+    mb = round(summary['ram_bytes'] / 2 ** 20)
+    server = {True: ', server counted', False: ', server NOT counted', None: ''}[summary['server_counted']]
+    gpu = {'ok': f"GPU {summary['gpu_instances']} instance(s)", 'unused': 'GPU unused',
+           'unavailable': f"GPU unavailable ({summary['gpu_reason']})"}[summary['gpu_state']]
+    return (f"selftest: resources: {mb} MB over {len(summary['ram_pids'])} processes{server}; "
+            f"{gpu}, {summary['gpu_instances_total']} instance(s) on the machine")
+
+
+def model_state(options):
+    """(source, file name, missing) of the whisper.cpp model for these model_options: source is
+    the rule models.resolve_model used ('configured' / 'models_dir' / 'bundled'), None with
+    no model, and (None, None, False) when this run needs none (API mode, another backend)."""
+    from whisperwriter import models
+    options = options or {}
+    if options.get('use_api') or (options.get('local') or {}).get('backend') != 'whispercpp':
+        return None, None, False
+    choice = models.resolve_model(models.configured_model_path(options))
+    name = os.path.basename(choice.path) if choice.path else None
+    return choice.source, name, choice.path is None
+
+
+def server_children():
+    """Names of the whisper-server processes among this process's children (none expected
+    when no model is loaded)."""
+    try:
+        import psutil
+        return [c.name() for c in psutil.Process().children(recursive=True)
+                if 'whisper-server' in c.name().lower()]
+    except Exception:       # a process vanishing mid-walk, psutil missing: nothing to report
+        return []
+
+
+def add_chime(report):
+    """rc.6 item 14: the completion chime must be found in the bundle (a path from the assets
+    dir, not the working directory); CI fails a build whose selftest says it was not."""
+    from whisperwriter import audio_player
+    info = audio_player.chime_info()
+    report['chime_file'] = info['file']
+    report['chime_found'] = info['found']
+    report['chime_seconds'] = info['seconds']
+    print(f'selftest: completion chime {"found" if info["found"] else "NOT FOUND"}: {info["file"]}',
+          flush=True)
+
+
+def add_tokenizer(report):
+    """rc.6 item 5: the prompt-token counters work in the frozen app. Count a known string with
+    the tokenizer the app would use (the bundled assets/whisper-tokenizer.json) and report the
+    number, or the reason there is none; CI compares it with packaging/windows/smoke-expect.json."""
+    from whisperwriter import prompt_budget
+    report['token_probe'] = TOKEN_PROBE
+    report['token_probe_count'] = None
+    report['token_probe_reason'] = None
+    try:
+        tokenizer = prompt_budget.tokenizer_for(None, None)
+        report['token_probe_count'] = prompt_budget.count_tokens(TOKEN_PROBE, tokenizer)
+    except prompt_budget.TokenizerUnavailable as e:
+        report['token_probe_reason'] = e.reason
+    print(f'selftest: token counting: {report["token_probe_count"]} tokens for the probe'
+          + (f' ({report["token_probe_reason"]})' if report['token_probe_reason'] else ''),
+          flush=True)
+
+
+def run_no_model(report, options):
+    """The no-model case: nothing is started, and the report proves it."""
+    from whisperwriter import models
+    from whisperwriter import resources
+    from whisperwriter import transcription
+    engine = transcription.create_local_model()
+    children = server_children()
+    report.update(no_model=True, engine_started=engine is not None,
+                  missing_local=models.model_missing(options),
+                  missing_with_api=models.model_missing(dict(options, use_api=True)),
+                  notice=models.no_model_notice(), whisper_server_children=children)
+    problems = []
+    if engine is not None:
+        problems.append('the engine was started although there is no model')
+    if children:
+        problems.append(f'whisper-server is running with no model: {children}')
+    if report['missing_local'] is not True:
+        problems.append('models.model_missing() does not report the missing model')
+    if report['missing_with_api'] is not False:
+        problems.append('API mode is counted as missing a model')
+    if not report['notice']:
+        problems.append('the no-model notice is empty')
+    report['no_model_problems'] = problems
+    print(f'selftest: no model: engine not started, {len(children)} whisper-server child(ren), '
+          f'API mode unaffected: {report["missing_with_api"] is False}', flush=True)
+
+    meter = resources.ResourceMeter()
+    try:
+        summary, resource_problems = check_resources(meter.sample(), None)
+    finally:
+        meter.close()
+    report['resources'] = summary
+    report['resource_problems'] = resource_problems
+    print(resources_line(summary), flush=True)
+    for problem in problems + resource_problems:
+        print(f'selftest: PROBLEM: {problem}', flush=True)
+    return engine, report
+
+
+def run(args):
+    from whisperwriter.utils import ConfigManager
+    from whisperwriter import app_paths
+    from whisperwriter import transcription
+
+    from whisperwriter import updater
+    report = {'frozen': app_paths.is_frozen(), 'config_path': app_paths.user_config_path(),
+              'variant': _variant(),
+              # build-info.json and the update token, both written into the bundle by CI;
+              # the token is reported as present/absent only, never its value.
+              'version': updater.load_build_info(app_paths.bundle_dir()).get('version'),
+              'update_token': updater.token_state()}
+    report.update(dependency_versions())
+    add_chime(report)
+    add_tokenizer(report)
+    ConfigManager.initialize()
+    if args.no_gpu:
+        ConfigManager.set_config_value('cpu', 'model_options', 'whispercpp', 'device')
+    load_only = bool(getattr(args, 'load_only', False))
+    if load_only:
+        report['load_only'] = True
+    report['backend'] = transcription.local_backend()
+    report['use_api'] = bool(ConfigManager.get_config_value('model_options', 'use_api'))
+    options = ConfigManager.get_config_section('model_options')
+    source, name, missing = model_state(options)
+    report['model_source'] = source
+    report['model_file'] = name
+    if missing:
+        return run_no_model(report, options)
+
+    audio = None if load_only else _read_wav(args.wav)
+    t0 = time.monotonic()
+    model = transcription.create_local_model()
+    report['load_s'] = round(time.monotonic() - t0, 2)
+    server = getattr(model, 'server', None)
+    if server is not None:
+        from whisperwriter import win_job
+        report['server_pid'] = server.proc.pid
+        report['server_in_job'] = server.in_job
+        report['server_in_job_checked'] = win_job.in_app_job(server.proc)
+        report['server_path'] = model.opts['server_path']
+        report['use_gpu'] = model.opts['use_gpu']
+        report['device_name'] = model.device_name
+        report['vendor'] = model.vendor
+        report['flash_attn'] = model.flash_attn
+        report['prompt_tokens'] = model.prompt_tokens
+        report['prompt_source'] = model.prompt_source
+        report['server_log'] = model.server_log.path
+    report['opencc_probe'] = transcription.post_process_transcription(OPENCC_PROBE)
+    if load_only:
+        print(f'selftest: backend {report["backend"]}, load {report["load_s"]} s, load only '
+              '(no transcription)', flush=True)
+    else:
+        t0 = time.monotonic()
+        raw = transcription.transcribe_local(audio, model)
+        report['transcribe_s'] = round(time.monotonic() - t0, 2)
+        post = transcription.post_process_transcription(raw)
+        report['raw_chars'] = len(raw.strip())
+        report['post_chars'] = len(post.strip())
+        report['raw_text'] = raw
+        report['post_text'] = post
+        print(f'selftest: backend {report["backend"]}, load {report["load_s"]} s, '
+              f'transcribe {report["transcribe_s"]} s, raw {report["raw_chars"]} chars, '
+              f'post-processed {report["post_chars"]} chars', flush=True)
+
+    # rc.5 item 21: the 「狀態」 page's measurements, with the server up and just used
+    from whisperwriter import resources
+    meter = resources.ResourceMeter()
+    try:
+        summary, problems = check_resources(
+            meter.sample(), server.proc.pid if server is not None else None)
+    finally:
+        meter.close()
+    report['resources'] = summary
+    report['resource_problems'] = problems
+    print(resources_line(summary), flush=True)
+    for problem in problems:
+        print(f'selftest: resources: PROBLEM: {problem}', flush=True)
+    return model, report
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog='WhisperWriter --selftest')
+    ap.add_argument('--selftest', dest='wav', required=True, help='16-bit WAV to transcribe')
+    ap.add_argument('--report', help='write a JSON report here')
+    ap.add_argument('--no-gpu', action='store_true', help='run whisper-server on the CPU (-ng)')
+    ap.add_argument('--load-only', action='store_true',
+                    help='start the engine and stop: no hotwords probe, no transcription (CI)')
+    ap.add_argument('--hold', type=float, default=0.0,
+                    help='keep the backend running this many seconds after the report')
+    args = ap.parse_args(argv)
+
+    model = None
+    try:
+        model, report = run(args)
+        status = 0 if (report.get('post_chars', 0) > 0 or report.get('no_model')
+                       or report.get('load_only')) else 1
+        problems = report.get('no_model_problems', []) + report.get('resource_problems', [])
+        if problems:
+            report['error'] = 'selftest: ' + '; '.join(problems)
+            status = 2
+    except Exception as e:  # report every failure, then exit non-zero
+        traceback.print_exc()
+        report = {'error': f'{type(e).__name__}: {e}'}
+        status = 2
+    report['status'] = status
+    if args.report:
+        with open(args.report, 'w', encoding='utf-8') as f:
+            json.dump(report, f, ensure_ascii=False, indent=1)
+    if status == 0 and args.hold > 0:
+        time.sleep(args.hold)
+    close = getattr(model, 'close', None)
+    if callable(close):
+        close()
+    return status
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

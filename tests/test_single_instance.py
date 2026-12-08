@@ -22,9 +22,9 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-import correction_ipc  # noqa: E402
-import single_instance  # noqa: E402
-from single_instance import NOT_RESPONDING, PRIMARY, WOKE  # noqa: E402
+from whisperwriter import correction_ipc  # noqa: E402
+from whisperwriter import single_instance  # noqa: E402
+from whisperwriter.single_instance import NOT_RESPONDING, PRIMARY, WOKE  # noqa: E402
 
 HELPER = os.path.join(REPO, 'tests', 'single_instance_helper.py')
 POSIX = os.name == 'posix'
@@ -270,7 +270,7 @@ class InstancePathSpec(unittest.TestCase):
 
     def test_every_variable_correction_ipc_reads_is_shown_on_the_diagnostics_page(self):
         # Round 4, n5: a seam left set by accident must be visible where users look.
-        import diagnostics
+        from whisperwriter import diagnostics
         for name in (correction_ipc.IPC_NAME_ENV, correction_ipc.TEST_PASSWD_HOME_ENV,
                      correction_ipc.TEST_HOST_ID_ENV):
             self.assertIn(name, diagnostics.ENV_ALLOW)
@@ -616,7 +616,7 @@ class EntryClaimSpec(unittest.TestCase):
             self.assertFalse(single_instance.guarded(argv), argv)
 
     def test_the_guest_flag_is_debug_traces(self):
-        import debug_trace
+        from whisperwriter import debug_trace
         self.assertEqual(single_instance.GUEST_FLAG, debug_trace.REPLAY_FLAG)
 
     def test_an_unguarded_launch_never_claims(self):
@@ -990,23 +990,25 @@ class ProcessSpec(unittest.TestCase):
         self.assertEqual(self.outcome(c)[0], NOT_RESPONDING)       # A holds and never serves
 
 
-# The real entry point, src/main.py run as __main__: a second launch must wake the primary
-# BEFORE the heavy imports (#57; on Windows they took 3.9 s of a 3.9 s wake).
+# The real entry point, `python -m whisperwriter` (#18: whisperwriter/__main__.py runs
+# whisperwriter.main as __main__): a second launch must wake the primary BEFORE the heavy imports
+# (#57; on Windows they took 3.9 s of a 3.9 s wake). run_module(..., alter_sys=True) on the
+# package is what `python -m` itself does, so the package's __init__ is part of what is measured.
 ENTRY_PROBE = r'''
 import json, runpy, sys
 sys.path.insert(0, sys.argv[1])
-sys.argv = [sys.argv[2]]
+sys.argv = ['whisperwriter']
 code = 'returned'
 try:
-    runpy.run_path(sys.argv[0], run_name='__main__')
+    runpy.run_module('whisperwriter', run_name='__main__', alter_sys=True)
 except SystemExit as e:
     code = e.code
 print(json.dumps({'code': code, 'modules': sorted(sys.modules)}))
 '''
 
 # What the wake path must not load: the engine, the UI, the widget toolkit.
-HEAVY_MODULES = ('transcription', 'ui.app_window', 'PySide6.QtWidgets', 'ctranslate2',
-                 'faster_whisper', 'semantic_qt')
+HEAVY_MODULES = ('whisperwriter.transcription', 'whisperwriter.ui.app_window', 'PySide6.QtWidgets',
+                 'ctranslate2', 'faster_whisper', 'whisperwriter.semantic_qt')
 
 
 @unittest.skipUnless(POSIX, 'a POSIX lock directory and a fake primary on a Unix socket')
@@ -1014,7 +1016,7 @@ class EntryWakeSpec(ProcessSpec):
     """Reuses ProcessSpec's fake primary (spawn/env); its own tests are not re-run here."""
 
     def launch_main(self, tag):
-        """src/main.py as __main__ in a fresh interpreter, with a temporary HOME and the test
+        """`python -m whisperwriter` in a fresh interpreter, with a temporary HOME and the test
         socket; prints its exit status and the modules it had loaded."""
         import json
         env = self.env(tag)
@@ -1025,8 +1027,7 @@ class EntryWakeSpec(ProcessSpec):
         env['XDG_CONFIG_HOME'] = os.path.join(env['HOME'], '.config')
         env['WHISPERWRITER_TEST_PASSWD_HOME'] = env['HOME']
         p = subprocess.run(
-            [sys.executable, '-c', ENTRY_PROBE, os.path.join(REPO, 'src'),
-             os.path.join(REPO, 'src', 'main.py')],
+            [sys.executable, '-c', ENTRY_PROBE, os.path.join(REPO, 'src')],
             cwd=REPO, env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(p.returncode, 0, p.stderr[-2000:])
         return json.loads(p.stdout.strip().splitlines()[-1])
@@ -1037,7 +1038,7 @@ class EntryWakeSpec(ProcessSpec):
         result = self.launch_main('entry')
         self.assertEqual(result['code'], 0)                 # WOKE ends the launch with 0
         # control: the probe really ran the claim, so the list below is not empty by accident
-        self.assertIn('single_instance', result['modules'])
+        self.assertIn('whisperwriter.single_instance', result['modules'])
         loaded = [m for m in HEAVY_MODULES if m in result['modules']]
         self.assertEqual(loaded, [])
         self.assertIsNone(primary.poll())
@@ -1052,7 +1053,7 @@ class EntryWakeSpec(ProcessSpec):
         probe = r'''
 import sys
 sys.path.insert(0, sys.argv[1])
-import single_instance
+from whisperwriter import single_instance
 outcome = single_instance.claim(timeout_s=8.0)
 from PySide6.QtCore import QCoreApplication
 left = QCoreApplication.instance()

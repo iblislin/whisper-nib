@@ -21,8 +21,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from semantic_qt import tokens  # noqa: E402
-from semantic_qt.waveform import AudioTimeline, Waveform, format_time, peaks_for_bars  # noqa: E402
+from whisperwriter.semantic_qt import tokens  # noqa: E402
+from whisperwriter.semantic_qt.waveform import AudioTimeline, Waveform, format_time, peaks_for_bars  # noqa: E402
 
 
 def icon(colour):
@@ -41,7 +41,7 @@ class WaveformCase(unittest.TestCase):
         self.wave.seekRequested.connect(self.seeks.append)
 
     def test_self_contained_no_whisperwriter_imports(self):
-        path = os.path.join(REPO, 'src', 'semantic_qt', 'waveform.py')
+        path = os.path.join(REPO, 'src', 'whisperwriter', 'semantic_qt', 'waveform.py')
         with open(path, encoding='utf-8') as f:
             tree = ast.parse(f.read())
         roots = set()

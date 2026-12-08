@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The in-app updater (src/updater.py, src/update_ui.py) and its CI steps (packaging/windows/ci.py).
+The in-app updater (src/whisperwriter/updater.py, src/whisperwriter/update_ui.py) and its CI steps (packaging/windows/ci.py).
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_updater
 
@@ -30,7 +30,7 @@ zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now 
 sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
 sys.dont_write_bytecode = True
 
-import updater  # noqa: E402
+from whisperwriter import updater  # noqa: E402
 
 SENTINEL = 'github_pat_SENTINEL_0123456789abcdef'
 
@@ -60,7 +60,7 @@ class Versions(unittest.TestCase):
     def test_the_models_release_tags_are_never_an_app_release(self):
         # #42: the new models release must be skipped by every updater, on both channels; the
         # regex is the one 0.2.0 ships, so this is also what installed 0.2.0 does
-        import models
+        from whisperwriter import models
         for tag in (models.MODELS_TAG, models.LEGACY_MODELS_TAG, 'models-whisper-turbo-zhtw-r3.2'):
             for channel in ('stable', 'beta'):
                 with self.subTest(tag=tag, channel=channel):
@@ -808,8 +808,8 @@ class Availability(unittest.TestCase):
     def from_env(self, token):
         install, internal = self.make_bundle(token)
         logged = []
-        with mock.patch('app_paths.bundle_dir', return_value=internal), \
-                mock.patch('app_paths.install_dir', return_value=install):
+        with mock.patch('whisperwriter.app_paths.bundle_dir', return_value=internal), \
+                mock.patch('whisperwriter.app_paths.install_dir', return_value=install):
             upd, reason = updater.from_environment(log=logged.append, frozen=True)
             state = updater.token_state(frozen=True)
         return upd, reason, logged, state
@@ -864,8 +864,8 @@ class Availability(unittest.TestCase):
         os.remove(os.path.join(internal, 'build-info.json'))
         os.remove(os.path.join(install, 'models', 'variant.txt'))
         logged = []
-        with mock.patch('app_paths.bundle_dir', return_value=internal), \
-                mock.patch('app_paths.install_dir', return_value=install):
+        with mock.patch('whisperwriter.app_paths.bundle_dir', return_value=internal), \
+                mock.patch('whisperwriter.app_paths.install_dir', return_value=install):
             client, reason = updater.client_from_environment(log=logged.append, frozen=True)
         self.assertIsNotNone(client)
         self.assertEqual(reason, 'enabled')
@@ -874,8 +874,8 @@ class Availability(unittest.TestCase):
     def test_the_model_client_without_a_token_says_why(self):
         install, internal = self.make_bundle(None)
         logged = []
-        with mock.patch('app_paths.bundle_dir', return_value=internal), \
-                mock.patch('app_paths.install_dir', return_value=install):
+        with mock.patch('whisperwriter.app_paths.bundle_dir', return_value=internal), \
+                mock.patch('whisperwriter.app_paths.install_dir', return_value=install):
             self.assertEqual(updater.client_from_environment(log=logged.append, frozen=True),
                              (None, 'update token absent'))
         self.assertEqual(logged, ['models: cannot download (update token absent)'])
@@ -1059,7 +1059,7 @@ class Controller(unittest.TestCase):
 
     def make(self, upd=True, auto_check=True):
         from PySide6.QtWidgets import QMenu
-        import update_ui
+        from whisperwriter import update_ui
         self.notes = []
         self.quits = []
         self.tmp = tempfile.TemporaryDirectory()
@@ -1125,11 +1125,11 @@ class Controller(unittest.TestCase):
         ctl.timer.stop()
 
     def test_declining_downloads_nothing(self):
-        from semantic_qt import Modal
+        from whisperwriter.semantic_qt import Modal
         ctl = self.make()
         ctl.on_check_finished(self.update(), None, False)
         with mock.patch.object(Modal, 'exec', return_value=0), \
-                mock.patch('updater.Worker') as worker, contextlib.redirect_stdout(io.StringIO()):
+                mock.patch('whisperwriter.updater.Worker') as worker, contextlib.redirect_stdout(io.StringIO()):
             ctl.start_update()
         worker.assert_not_called()
         self.assertIsNone(ctl.cancel_event)
@@ -1137,7 +1137,7 @@ class Controller(unittest.TestCase):
     # rc.4 wave E: themed confirmation and download progress (semantic_qt Modal + Progress)
 
     def test_confirmation_is_a_themed_modal(self):
-        from semantic_qt import Modal
+        from whisperwriter.semantic_qt import Modal
         ctl = self.make()
         ctl.on_check_finished(self.update(), None, False)
         shown = []
@@ -1155,18 +1155,18 @@ class Controller(unittest.TestCase):
         self.assertEqual(buttons, ['取消', '更新'])
 
     def start_download(self):
-        from semantic_qt import Modal
+        from whisperwriter.semantic_qt import Modal
         ctl = self.make()
         ctl.on_check_finished(self.update(), None, False)
         self.addCleanup(lambda: ctl.progress_modal is not None and ctl.progress_modal.close())
         with mock.patch.object(Modal, 'exec', return_value=Modal.Accepted), \
-                mock.patch('updater.Worker') as worker, contextlib.redirect_stdout(io.StringIO()):
+                mock.patch('whisperwriter.updater.Worker') as worker, contextlib.redirect_stdout(io.StringIO()):
             ctl.start_update()
         worker.assert_called_once()
         return ctl
 
     def test_download_progress_in_a_modal(self):
-        from semantic_qt import Modal, Progress
+        from whisperwriter.semantic_qt import Modal, Progress
         ctl = self.start_download()
         modal = ctl.progress_modal
         self.assertIsInstance(modal, Modal)
@@ -1189,8 +1189,8 @@ class Controller(unittest.TestCase):
         self.assertIn('已取消更新', self.notes[-1])
 
     def test_failed_download_shows_the_reason_in_red(self):
-        from semantic_qt import Progress
-        from semantic_qt.progress import ERROR
+        from whisperwriter.semantic_qt import Progress
+        from whisperwriter.semantic_qt.progress import ERROR
         ctl = self.start_download()
         modal = ctl.progress_modal
         with contextlib.redirect_stdout(io.StringIO()):
@@ -1214,7 +1214,7 @@ class Controller(unittest.TestCase):
     def test_verified_download_launches_helper_then_quits(self):
         ctl = self.make()
         ctl.on_check_finished(self.update(), None, False)
-        with mock.patch('updater.launch_helper', return_value=SimpleNamespace(pid=9)) as launch, \
+        with mock.patch('whisperwriter.updater.launch_helper', return_value=SimpleNamespace(pid=9)) as launch, \
                 contextlib.redirect_stdout(io.StringIO()):
             ctl.on_download_finished('/x/WhisperWriter-zhTW-0.1.3-q8_0.msi', None)
         launch.assert_called_once_with('/x/WhisperWriter-zhTW-0.1.3-q8_0.msi', '0.1.3')
@@ -1223,7 +1223,7 @@ class Controller(unittest.TestCase):
     def test_helper_launch_failure_does_not_quit(self):
         ctl = self.make()
         ctl.on_check_finished(self.update(), None, False)
-        with mock.patch('updater.launch_helper', side_effect=OSError('no powershell')), \
+        with mock.patch('whisperwriter.updater.launch_helper', side_effect=OSError('no powershell')), \
                 contextlib.redirect_stdout(io.StringIO()):
             ctl.on_download_finished('/x/a.msi', None)
         self.assertEqual(self.quits, [])
@@ -1243,12 +1243,12 @@ class Controller(unittest.TestCase):
 
 class Wiring(unittest.TestCase):
     def test_schema_default_on(self):
-        import config_models
+        from whisperwriter import config_models
         schema = config_models.ui_schema()
         self.assertIs(schema['updates']['auto_check']['value'], True)
 
     def test_schema_channel_defaults_to_stable(self):
-        import config_models
+        from whisperwriter import config_models
         channel = config_models.ui_schema()['updates']['channel']
         self.assertEqual(channel['value'], 'stable')
         self.assertEqual(channel['type'], 'str')
@@ -1262,9 +1262,9 @@ class Wiring(unittest.TestCase):
         # Two options: a Semantic button group (ui-design.md: fewer than 4 options).
         from PySide6.QtWidgets import QApplication
         QApplication.instance() or QApplication([])
-        from semantic_qt import ButtonGroup
-        from ui.settings_window import SettingsWindow
-        from utils import ConfigManager
+        from whisperwriter.semantic_qt import ButtonGroup
+        from whisperwriter.ui.settings_window import SettingsWindow
+        from whisperwriter.utils import ConfigManager
         ConfigManager.initialize()
         win = SettingsWindow()
         group = win.findChild(ButtonGroup, 'updates_channel_input')
@@ -1274,7 +1274,7 @@ class Wiring(unittest.TestCase):
         win.close()
 
     def test_main_passes_the_configured_channel(self):
-        import main
+        from whisperwriter import main
         host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
         host.notify = host.exit_app = lambda *a: None
         seen = {}
@@ -1283,10 +1283,10 @@ class Wiring(unittest.TestCase):
             seen['channel'] = channel
             return None, 'update token absent'
         for configured in ('beta', 'stable', None):
-            with mock.patch('app_paths.is_frozen', return_value=True), \
-                    mock.patch('updater.from_environment', side_effect=fake_env), \
+            with mock.patch('whisperwriter.app_paths.is_frozen', return_value=True), \
+                    mock.patch('whisperwriter.updater.from_environment', side_effect=fake_env), \
                     mock.patch.object(main.ConfigManager, 'get_config_value', return_value=configured), \
-                    mock.patch('update_ui.UpdateController.__init__', return_value=None):
+                    mock.patch('whisperwriter.update_ui.UpdateController.__init__', return_value=None):
                 host.setup_updater()
             self.assertEqual(seen['channel'], configured)
 
@@ -1295,13 +1295,13 @@ class Wiring(unittest.TestCase):
             spec = f.read()
         self.assertIn("os.environ['WW_BUILD_INFO']", spec)
         self.assertIn("os.environ.get('WW_UPDATE_TOKEN_FILE')", spec)
-        self.assertIn("'updater'", spec)
-        self.assertIn("'update_ui'", spec)
+        self.assertIn("'whisperwriter.updater'", spec)
+        self.assertIn("'whisperwriter.update_ui'", spec)
 
     def test_source_run_has_no_updater(self):
-        import main
+        from whisperwriter import main
         host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
-        with mock.patch('app_paths.is_frozen', return_value=False):
+        with mock.patch('whisperwriter.app_paths.is_frozen', return_value=False):
             host.setup_updater()
         self.assertIsNone(host.update_controller)
 

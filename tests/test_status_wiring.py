@@ -25,9 +25,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import main  # noqa: E402
+from whisperwriter import main  # noqa: E402
 from test_window_lifecycle import build_app, patched_config  # noqa: E402
-from utils import ConfigManager  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
 
 
 def pump(until, limit=300):
@@ -90,8 +90,8 @@ class Facts(unittest.TestCase):
         self.host.local_model = None
         self.assertEqual(self.host.status_facts()['model'], 'ggml-small.bin')
         os.remove(path)     # rc.5 item 22: a configured model that is gone is no model
-        with mock.patch('models.downloaded_models', return_value=[]), \
-                mock.patch('models.bundled_model_path', return_value=os.path.join(tmp.name, 'x')):
+        with mock.patch('whisperwriter.models.downloaded_models', return_value=[]), \
+                mock.patch('whisperwriter.models.bundled_model_path', return_value=os.path.join(tmp.name, 'x')):
             facts = self.host.status_facts()
         self.assertIsNone(facts['model'])
         self.assertTrue(facts['model_missing'])

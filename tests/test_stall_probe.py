@@ -38,13 +38,13 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import app_paths  # noqa: E402
-import audio_stats  # noqa: E402
-import diagnostics  # noqa: E402
-import main  # noqa: E402
+from whisperwriter import app_paths  # noqa: E402
+from whisperwriter import audio_stats  # noqa: E402
+from whisperwriter import diagnostics  # noqa: E402
+from whisperwriter import main  # noqa: E402
 import stall_probe  # noqa: E402
-from typing_worker import OrderedWorker  # noqa: E402
-from utils import ConfigManager  # noqa: E402
+from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
 
 
 class OrderedWorkerTests(unittest.TestCase):

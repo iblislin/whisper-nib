@@ -72,7 +72,7 @@ class Walk(unittest.TestCase):
 
     def test_the_source_scan_finds_raw_widgets(self):
         classes = {cls for _path, _line, cls in self.raw}
-        self.assertIn('QPushButton', classes)         # control: known to be created in src/ui
+        self.assertIn('QPushButton', classes)         # control: known to be created in src/whisperwriter/ui
         self.assertTrue(all(not path.startswith('semantic_qt/') for path, _l, _c in self.raw))
 
     # -- the registry against the walk ---------------------------------------------------------
@@ -103,7 +103,7 @@ class Walk(unittest.TestCase):
 
     def test_every_state_loading_the_registry_claims_is_a_real_api(self):
         # `loading: yes` on the buttons is `set_loading`; the other elements do not claim it
-        import semantic_qt
+        from whisperwriter import semantic_qt
         self.assertTrue(callable(semantic_qt.set_loading))
         claimed = [e.name for e in reg.ELEMENTS if e.states.get('loading') == reg.Y]
         self.assertEqual(claimed, ['Button (grey, primary, basic)'])

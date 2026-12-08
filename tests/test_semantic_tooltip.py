@@ -23,7 +23,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QToolTip, QWidget  # noqa: E
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from semantic_qt import build_stylesheet, install_theme_helpers, popup_text, tokens  # noqa: E402
+from whisperwriter.semantic_qt import build_stylesheet, install_theme_helpers, popup_text, tokens  # noqa: E402
 
 
 def tip_label():

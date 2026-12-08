@@ -3,7 +3,7 @@
 """
 rc.5 item 12: continuous recording without gaps.
 
-`ContinuousRecorder` (src/result_thread.py) keeps ONE input stream open for the whole session,
+`ContinuousRecorder` (src/whisperwriter/result_thread.py) keeps ONE input stream open for the whole session,
 cuts it into segments at pauses in speech, and hands every segment to a transcription worker
 while the next one is already being recorded. Faked: sounddevice (a feeder thread pushing
 scripted blocks through the stream callback), webrtcvad, transcribe() and the device resolver.
@@ -37,9 +37,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import result_thread as rt_mod  # noqa: E402
-from result_thread import ContinuousRecorder  # noqa: E402
-from utils import ConfigManager  # noqa: E402
+from whisperwriter import result_thread as rt_mod  # noqa: E402
+from whisperwriter.result_thread import ContinuousRecorder  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
 
 FRAME = 480            # 30 ms at 16 kHz
 SILENCE_FRAMES = 3     # silence_duration 100 ms: the 4th silent frame ends a segment
@@ -544,7 +544,7 @@ class G_The_setting(unittest.TestCase):
     def test_it_is_a_bool_that_defaults_to_on(self):
         # rc.5 (user, 2026-12-06): on by default, so continuous mode reads like one take
         # recorded with press_to_toggle / hold_to_record.
-        import config_models
+        from whisperwriter import config_models
         info = config_models.RecordingOptions.model_fields['use_previous_context']
         self.assertIs(info.annotation, bool)
         self.assertIs(info.default, True)
@@ -552,7 +552,7 @@ class G_The_setting(unittest.TestCase):
         self.assertIn('repeat', info.description)
 
     def test_it_applies_only_in_continuous_mode(self):
-        import config_models
+        from whisperwriter import config_models
         defaults = {'recording_options': {'recording_mode': 'continuous'}}
         self.assertTrue(config_models.applicability(self.PATH, defaults).applies)
         for mode in ('voice_activity_detection', 'press_to_toggle', 'hold_to_record'):
@@ -579,7 +579,7 @@ class G_The_setting(unittest.TestCase):
 # transcription.py: the context reaches the engines
 # --------------------------------------------------------------------------------------------
 
-import transcription as tr  # noqa: E402
+from whisperwriter import transcription as tr  # noqa: E402
 
 
 class H_Context_in_the_prompt(unittest.TestCase):
@@ -644,7 +644,7 @@ class I_Context_per_engine(EngineCase):
             self.assertEqual(record['prompt'], '提示')
 
     def test_whispercpp_gets_it_after_the_hotwords_and_the_options_return_afterwards(self):
-        import whispercpp_backend as wcpp
+        from whisperwriter import whispercpp_backend as wcpp
         mo = self.cm.config['model_options']
         mo['local']['backend'] = 'whispercpp'
         mo['whispercpp'].update(server_path='/opt/whisper-server', model_path='/m/q8.bin')
@@ -676,8 +676,8 @@ class I_Context_per_engine(EngineCase):
 # main.py: which thread class, and what the key does
 # --------------------------------------------------------------------------------------------
 
-import main  # noqa: E402
-from typing_worker import OrderedWorker  # noqa: E402
+from whisperwriter import main  # noqa: E402
+from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
 
 
 class FakeThread:

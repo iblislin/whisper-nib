@@ -46,7 +46,7 @@ Two modes, chosen at start:
    - UI: play / replay / ±3 s seek, a text box, Save, **Skip** (silence, noise,
      someone else talking, can't make it out), Quit. Progress `n / 35`.
 2. **Read-aloud** (target 15)
-   - Sentences from tracked `eval/read_script.txt` (I write them; no private
+   - Sentences from tracked `src/whisperwriter/evalset/read_script.txt` (`eval/read_script.txt` until #18) (I write them; no private
      content; dense in glab, snippet, K8s, MCP, ticket, repo, spec, Avro, etc.).
    - UI: shows the sentence; Space starts/stops recording (16 kHz mono, same device
      as WhisperWriter); replay; Re-record; Save. Reference = the sentence, editable

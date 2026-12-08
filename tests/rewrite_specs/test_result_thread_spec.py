@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Characterization tests for src/result_thread.py (clean-room rewrite, issue #2).
+Characterization tests for src/whisperwriter/result_thread.py (clean-room rewrite, issue #2).
 
 They pin the behaviour described in docs/rewrite-specs/result_thread.md through the public
 interface of ResultThread: the constructor, run(), stop_recording(), stop(), the attributes
@@ -40,9 +40,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import result_thread as rt_mod  # noqa: E402
-from result_thread import ResultThread  # noqa: E402
-from utils import ConfigManager  # noqa: E402
+from whisperwriter import result_thread as rt_mod  # noqa: E402
+from whisperwriter.result_thread import ResultThread  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
 
 FRAME = 480          # 30 ms at 16 kHz
 SPEECH = 1000        # sample value the fake VAD calls speech
@@ -159,8 +159,8 @@ class Base(unittest.TestCase):
         # os.mkdir); the listener is flushed and the folder setting restored afterwards.
         import shutil
         import tempfile
-        import app_paths
-        import audio_stats
+        from whisperwriter import app_paths
+        from whisperwriter import audio_stats
         logs = tempfile.mkdtemp(prefix='result-thread-logs-')
         audio_stats.flush()        # a listener left by another test would keep its old folder
         app_paths.configure(log_dir=logs)

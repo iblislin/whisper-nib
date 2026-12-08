@@ -21,11 +21,11 @@ from PySide6.QtWidgets import QApplication, QPushButton, QWidget, QVBoxLayout  #
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from semantic_qt import stylesheet, tokens  # noqa: E402
-from semantic_qt.stylesheet import (  # noqa: E402
+from whisperwriter.semantic_qt import stylesheet, tokens  # noqa: E402
+from whisperwriter.semantic_qt.stylesheet import (  # noqa: E402
     BASIC_VARIANT, ICON_VARIANT, PRIMARY_VARIANT, SECONDARY_VARIANT, VARIANT,
 )
-from ui import theme  # noqa: E402
+from whisperwriter.ui import theme  # noqa: E402
 
 VARIANTS = (None, PRIMARY_VARIANT, SECONDARY_VARIANT, BASIC_VARIANT, ICON_VARIANT)
 

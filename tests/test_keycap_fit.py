@@ -25,9 +25,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from semantic_qt import build_stylesheet, tokens  # noqa: E402
-from ui import settings_widgets as widgets  # noqa: E402
-from ui import theme  # noqa: E402
+from whisperwriter.semantic_qt import build_stylesheet, tokens  # noqa: E402
+from whisperwriter.ui import settings_widgets as widgets  # noqa: E402
+from whisperwriter.ui import theme  # noqa: E402
 
 SCALES = (1.0, 1.25, 1.5, 2.0)
 LONG_CHORD = 'ctrl+alt+shift+scroll_lock'
@@ -43,13 +43,13 @@ from PySide6.QtWidgets import QApplication
 app = QApplication([])
 from i18n_support import use_language
 use_language('zh_TW')
-from ui import theme
+from whisperwriter.ui import theme
 theme.apply_theme(app)
-import sound_devices
+from whisperwriter import sound_devices
 sound_devices.list_input_devices = lambda *a, **k: (['A'], 'A')
-from ui import settings_window as sw
-from ui import settings_widgets as widgets
-from utils import ConfigManager
+from whisperwriter.ui import settings_window as sw
+from whisperwriter.ui import settings_widgets as widgets
+from whisperwriter.utils import ConfigManager
 cm = ConfigManager(); cm.schema = cm.load_config_schema(); cm.config = cm.load_default_config()
 ConfigManager._instance = cm
 win = sw.SettingsWindow(); win.show()

@@ -27,12 +27,12 @@ from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import update_ui  # noqa: E402
-import updater  # noqa: E402
-from semantic_qt import Message, Table  # noqa: E402
+from whisperwriter import update_ui  # noqa: E402
+from whisperwriter import updater  # noqa: E402
+from whisperwriter.semantic_qt import Message, Table  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
 from test_updater import full_release  # noqa: E402
-from ui import app_window as aw  # noqa: E402
+from whisperwriter.ui import app_window as aw  # noqa: E402
 
 
 def dispose(widget):
@@ -214,20 +214,20 @@ class TheController(unittest.TestCase):
 
     def test_a_check_in_flight_is_a_state_too(self):
         ctl = self.make()
-        with mock.patch('updater.Worker'):
+        with mock.patch('whisperwriter.updater.Worker'):
             ctl.check(manual=True)
         self.assertTrue(ctl.checking)
         self.assertEqual(len(self.changes), 1)
 
     def test_a_download_in_flight_is_a_state(self):
-        from semantic_qt import Modal
+        from whisperwriter.semantic_qt import Modal
         ctl = self.make()
         update = updater.pick_update([full_release('0.1.3')], '0.1.2', 'q8_0')
         ctl.on_check_finished(update, None, False)
         self.changes.clear()
         with mock.patch.object(update_ui, 'confirm_update', return_value=True), \
                 mock.patch.object(update_ui, 'DownloadModal'), \
-                mock.patch('updater.Worker'), contextlib.redirect_stdout(io.StringIO()):
+                mock.patch('whisperwriter.updater.Worker'), contextlib.redirect_stdout(io.StringIO()):
             ctl.start_update()
         self.assertTrue(ctl.downloading)
         self.assertTrue(self.changes)

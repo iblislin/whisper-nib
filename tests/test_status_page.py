@@ -25,10 +25,10 @@ from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import resources  # noqa: E402
+from whisperwriter import resources  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
-from semantic_qt import Progress  # noqa: E402
-from ui import status_page as sp  # noqa: E402
+from whisperwriter.semantic_qt import Progress  # noqa: E402
+from whisperwriter.ui import status_page as sp  # noqa: E402
 
 MB = 2 ** 20
 

@@ -23,10 +23,10 @@ app = QApplication([])
 from i18n_support import use_language  # noqa: E402
 
 use_language('zh_TW')
-from ui import theme  # noqa: E402
+from whisperwriter.ui import theme  # noqa: E402
 
 theme.apply_theme(app)
-from ui.rec_indicator import RecIndicator  # noqa: E402
+from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
 
 badge = RecIndicator()
 badge.updateStatus('transcribing')

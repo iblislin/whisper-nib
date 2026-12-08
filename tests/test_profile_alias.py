@@ -3,7 +3,7 @@
 """
 #42: the profile breeze-turbo-r32 was renamed whisper-turbo-zhtw-r3.2. The old name is a git
 symlink to the new file, so every reader that asks "does profiles/<name>.yaml exist" (the
-service's ConfigManager.apply_profile, bin/whisper-profile, src/evalset/score.py, the iOS
+service's ConfigManager.apply_profile, bin/whisper-profile, src/whisperwriter/evalset/score.py, the iOS
 repo's eval script) keeps working with either name, and the two can never diverge.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_profile_alias
@@ -20,8 +20,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.dont_write_bytecode = True
 
-import utils  # noqa: E402
-from utils import ConfigManager  # noqa: E402
+from whisperwriter import utils  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
 
 OLD = 'breeze-turbo-r32'
 NEW = 'whisper-turbo-zhtw-r3.2'
@@ -122,7 +122,7 @@ class WhisperProfileCommand(unittest.TestCase):
 
 class EvalsetScore(unittest.TestCase):
     def test_both_names_give_the_same_hotwords(self):
-        from evalset import score
+        from whisperwriter.evalset import score
         self.assertEqual(score.profile_hotwords(REPO, OLD), score.profile_hotwords(REPO, NEW))
         for name in (OLD, NEW):
             self.assertTrue(os.path.isfile(os.path.join(REPO, 'profiles', f'{name}.yaml')), name)

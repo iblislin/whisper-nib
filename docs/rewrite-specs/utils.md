@@ -1,4 +1,7 @@
-# Behavioural specification: `src/utils.py`
+# Behavioural specification: `src/whisperwriter/utils.py`
+
+Module names in this document are relative to the `whisperwriter` package since #18 (the
+module `x` is `whisperwriter.x`, and tests patch `whisperwriter.x.<name>`).
 
 Status: written 2026-12-06 for the clean-room rewrite (rc.8). This document describes what the
 module must do, in our own words, so that a new implementation can be written without reading
@@ -52,7 +55,7 @@ Imports (all by module, so a patch on the other module's attribute takes effect)
 
 Module-level names tests patch or read: `utils.PROFILES_DIR` (`'profiles'`, a path relative to the
 working directory, read when a profile is applied), `utils.PROFILE_ENV` (`'WHISPERWRITER_PROFILE'`,
-the name of the environment variable; `src/evalset/score.py` has its own copy of the name).
+the name of the environment variable; `src/whisperwriter/evalset/score.py` has its own copy of the name).
 
 ## 3. Public interface
 
@@ -446,25 +449,25 @@ called from the audio callback's thread; there is no locking anywhere in this mo
 
 ## 16. Dependents (call sites, 2026-12-06)
 
-- `src/main.py`: `ConfigManager.initialize()` at start-up (it also hands the folders to
+- `src/whisperwriter/main.py`: `ConfigManager.initialize()` at start-up (it also hands the folders to
   `app_paths`), `config_file_exists()` to decide a first run, `get_config_value` /
   `get_config_section` everywhere, `console_print` for the terminal log.
-- `src/ui/settings_window.py`: `get_schema()`, `get_upgrade_state()`, `get_notices()`,
+- `src/whisperwriter/ui/settings_window.py`: `get_schema()`, `get_upgrade_state()`, `get_notices()`,
   `answer_upgrade()`, `set_config_values()` for the whole form, `set_config_value(None, …api_key)`,
   `save_config()`, `reload_config()` (reset, discard), catching `RuntimeError` while uninitialised
   and `(OSError, ValueError)` from `answer_upgrade`.
-- `src/diagnostics.py`: `get_upgrade_state()` (the 「診斷」 page).
-- `src/selftest.py`, `src/evalset/score.py`: `initialize()`, `set_config_value`.
-- `src/audio_stats.py`, `src/result_thread.py`, `src/transcription.py`, `src/key_listener.py`,
-  `src/input_simulation.py`, `src/whispercpp_backend.py`, `src/ui/app_window.py`,
-  `src/ui/correction_panel.py`: `get_config_value` / `get_config_section` / `console_print`.
+- `src/whisperwriter/diagnostics.py`: `get_upgrade_state()` (the 「診斷」 page).
+- `src/whisperwriter/selftest.py`, `src/whisperwriter/evalset/score.py`: `initialize()`, `set_config_value`.
+- `src/whisperwriter/audio_stats.py`, `src/whisperwriter/result_thread.py`, `src/whisperwriter/transcription.py`, `src/whisperwriter/key_listener.py`,
+  `src/whisperwriter/input_simulation.py`, `src/whisperwriter/whispercpp_backend.py`, `src/whisperwriter/ui/app_window.py`,
+  `src/whisperwriter/ui/correction_panel.py`: `get_config_value` / `get_config_section` / `console_print`.
 - `bin/whisperwriter` and the MSI spec reference the module/profile variable by name only.
 
 ## 17. Licensing note for the rewrite
 
-`tests/test_licensing.py` lists `src/utils.py` in `UPSTREAM_DERIVED` (such files must carry no
+`tests/test_licensing.py` lists `src/whisperwriter/utils.py` in `UPSTREAM_DERIVED` (such files must carry no
 SPDX header). A clean-room rewrite adds the standard two-line Apache-2.0 header and removes
-`src/utils.py` from that tuple in the same commit. `docs/provenance.md` and the ledger are updated
+`src/whisperwriter/utils.py` from that tuple in the same commit. `docs/provenance.md` and the ledger are updated
 by the rewrite's own ledger, as for the other four files.
 
 ## 18. Not pinned

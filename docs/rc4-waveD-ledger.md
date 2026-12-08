@@ -100,7 +100,7 @@ Baseline on main `1d28a66`: `Ran 830 tests in 197.016s / OK (skipped=1)`.
 
 ## S1–S4 — sample rate fixed at 16 kHz (item 2)
 - tests: `test_settings_rc4d.py::S1NoSampleRate`; `test_config_rc4d.py::S2SampleRateStillLoads`, `S3AlwaysSixteenKilohertz` (the constant; a saved WAV is 16 kHz with 44100 in the file; no reader calls `get('sample_rate')`, control: both files use the constant), `S4LoggedOnce` (one line for 44100, none for 16000 or absent)
-- red: `AttributeError: module 'config_models' has no attribute 'SAMPLE_RATE'`; `'recording_options.sample_rate' unexpectedly found in {…}`; `44100 != 16000`; `'SAMPLE_RATE' not found in 'import time…' : control: src/result_thread.py uses the constant`; `0 != 1 : []` (all predicted; S2 passed at once, it pins existing behaviour)
+- red: `AttributeError: module 'config_models' has no attribute 'SAMPLE_RATE'`; `'recording_options.sample_rate' unexpectedly found in {…}`; `44100 != 16000`; `'SAMPLE_RATE' not found in 'import time…' : control: src/whisperwriter/result_thread.py uses the constant`; `0 != 1 : []` (all predicted; S2 passed at once, it pins existing behaviour)
 - implementation: `config_models.SAMPLE_RATE = 16000`; the field keeps loading (`in_window=False` metadata, `widget_kind` → None); result_thread and transcription (3 places) use the constant; `load_user_config` prints one `Configuration note:` line when the file holds another rate.
 - existing tests changed: H1 / I2 skip sample_rate; the number-field count is 6.
 - related modules: `Ran 111 tests in 7.730s / OK (skipped=1)`

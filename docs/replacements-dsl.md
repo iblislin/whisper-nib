@@ -2,7 +2,7 @@
 
 The `post_processing.replacements` setting repairs words the recogniser reliably mis-hears. It is
 a tiny domain-specific language. **This file is the single source of truth**: the desktop Python
-(`src/transcription.py: apply_replacements`), the iOS Swift package (`ios/TextProcessing`) and the
+(`src/whisperwriter/transcription.py: apply_replacements`), the iOS Swift package (`ios/TextProcessing`) and the
 iOS repo's Python reference port (`scripts/postprocess.py`) must all implement exactly this, and
 must all pass the shared cases in `tests/replacements_dsl_cases.json` (copied byte-identical into
 the iOS repo's `testdata/`).

@@ -14,9 +14,9 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-import model_ids  # noqa: E402
-import models  # noqa: E402
-from model_ids import ModelId  # noqa: E402
+from whisperwriter import model_ids  # noqa: E402
+from whisperwriter import models  # noqa: E402
+from whisperwriter.model_ids import ModelId  # noqa: E402
 
 R32 = 'whisper-turbo-zhtw-r3.2'
 

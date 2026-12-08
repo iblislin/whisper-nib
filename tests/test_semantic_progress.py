@@ -23,7 +23,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from semantic_qt import Progress, tokens  # noqa: E402
+from whisperwriter.semantic_qt import Progress, tokens  # noqa: E402
 
 MB = 1024 * 1024
 

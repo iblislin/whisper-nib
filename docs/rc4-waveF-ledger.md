@@ -8,7 +8,7 @@ the implementation; green = the module, then the full suite
 
 ## Decisions taken in this wave
 
-- **Mechanism**: `src/i18n.py` — `translate(context, text, disambiguation, n)` is
+- **Mechanism**: `src/whisperwriter/i18n.py` — `translate(context, text, disambiguation, n)` is
   `QCoreApplication.translate`; `QT_TRANSLATE_NOOP(context, text)` marks a text defined before a
   translator exists (module constants, the config models' reasons) and the caller translates it
   where it is shown. pyside6-lupdate finds both by name; measured on PySide6 6.12.1 that it reads
@@ -19,7 +19,7 @@ the implementation; green = the module, then the full suite
 - **Contexts**: one per module (`app_window`, `settings_window`, `semantic_qt`, ...); the config
   models' titles and descriptions one per field, `config:<dotted path>`, tabs `config:tabs`. Those
   live in pydantic `Field(...)`, which lupdate cannot read, so `tools/update_translations.py`
-  generates `src/i18n_config_strings.py` (NOOP marks, never imported) from the models.
+  generates `src/whisperwriter/i18n_config_strings.py` (NOOP marks, never imported) from the models.
 - **semantic_qt** stays self-contained: it calls `QCoreApplication.translate('semantic_qt', ...)`
   directly instead of importing `i18n`.
 - **Language choice**: the setting when it is `zh_TW` / `en`; under `auto` the FIRST entry of
@@ -37,7 +37,7 @@ the implementation; green = the module, then the full suite
 - **Tests that pin zh-TW wording** run under the zh_TW catalogue (`tests/i18n_support.py`,
   `zh_tw_module(globals())`, installed per module and removed after it), so they keep checking
   what a zh_TW user sees; English-only behaviour is pinned under no catalogue (the default).
-- **Out of scan**: `src/evalset/ui.py` (the Linux-only eval-set labelling tool, run from
+- **Out of scan**: `src/whisperwriter/evalset/ui.py` (the Linux-only eval-set labelling tool, run from
   `bin/whisper-evalset`, not in the MSI) stays zh-TW only; allow-listed with its reason.
 
 ## Test list
@@ -60,7 +60,7 @@ the implementation; green = the module, then the full suite
 - A2 English plural forms complete (whisperwriter_en.ts)
 - A3 every translation keeps the source's placeholders ({name}, %n)
 - A4 the committed .qm equals lrelease of the committed .ts
-- A5 src/i18n_config_strings.py is current with the models
+- A5 src/whisperwriter/i18n_config_strings.py is current with the models
 - A6 every config field shown in the window has its own context in the catalogue
 
 ### B — no untranslated text (tests/test_i18n_coverage.py)

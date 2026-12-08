@@ -17,7 +17,7 @@
 # values and for the local patches they depend on.
 
 # The shape of this file (docs/config-schema.md). The program upgrades an older or unversioned
-# file one step at a time; raise this only together with a new step in src/config_upgrade.py.
+# file one step at a time; raise this only together with a new step in src/whisperwriter/config_upgrade.py.
 schema_version: 5
 
 model_options:
@@ -330,7 +330,7 @@ misc:
   # WhisperWriterApp.update_tray_status). rc.5 merged hide_status_window and
   # recording_indicator into this one setting.
   status_indicator: true
-  # A short chime once the text is typed (rc.6: played by src/audio_player.py; the third-party
+  # A short chime once the text is typed (rc.6: played by src/whisperwriter/audio_player.py; the third-party
   # audioplayer, which needed GStreamer + PyGObject, is gone). Left off: the user's choice.
   noise_on_completion: false
   # Keep the last N recordings as 16 kHz PCM_16 wav under recordings/ (relative to

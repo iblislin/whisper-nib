@@ -26,6 +26,8 @@ import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(REPO, 'src')
+# the application package (#18): what is walked and what paths are relative to
+PACKAGE = os.path.join(SRC, 'whisperwriter')
 sys.path.insert(0, SRC)
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
@@ -38,7 +40,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_theme import themed  # noqa: E402
 from test_window_lifecycle import patched_config  # noqa: E402
-from ui import theme  # noqa: E402
+from whisperwriter.ui import theme  # noqa: E402
 
 # Containers with no look of their own: they show the page / window background.
 CONTAINERS = {'QWidget', 'QMainWindow', 'QFrame', 'QStackedWidget', 'QScrollArea', 'QSplitter'}
@@ -170,12 +172,12 @@ def unstyled(windows, app_rules):
 def widget_classes_in_code():
     """{QtWidgets QWidget class name: {files}} named in code (not comments or strings)."""
     used = {}
-    for root, _dirs, files in os.walk(SRC):
+    for root, _dirs, files in os.walk(PACKAGE):
         for file_name in files:
             if not file_name.endswith('.py'):
                 continue
             path = os.path.join(root, file_name)
-            rel = os.path.relpath(path, SRC).replace(os.sep, '/')
+            rel = os.path.relpath(path, PACKAGE).replace(os.sep, '/')
             with open(path, encoding='utf-8') as f:
                 tree = ast.parse(f.read())
             for node in ast.walk(tree):
@@ -255,12 +257,12 @@ class Live(unittest.TestCase):
 
     @classmethod
     def build_windows(cls):
-        import semantic_qt as sq
-        import ui.correction_popup as cp
-        from evalset import ui as eval_ui
-        import update_ui
-        from ui.app_window import AppWindow
-        from ui.settings_window import SettingsWindow
+        from whisperwriter import semantic_qt as sq
+        from whisperwriter.ui import correction_popup as cp
+        from whisperwriter.evalset import ui as eval_ui
+        from whisperwriter import update_ui
+        from whisperwriter.ui.app_window import AppWindow
+        from whisperwriter.ui.settings_window import SettingsWindow
         rec_dir = tempfile.mkdtemp(prefix='ww-coverage-')
         script = os.path.join(rec_dir, 'script.txt')
         with open(script, 'w', encoding='utf-8') as f:

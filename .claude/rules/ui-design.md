@@ -1,9 +1,9 @@
 ---
 paths:
-  - "src/ui/**"
-  - "src/main.py"
-  - "src/update_ui.py"
-  - "src/evalset/ui.py"
+  - "src/whisperwriter/ui/**"
+  - "src/whisperwriter/main.py"
+  - "src/whisperwriter/update_ui.py"
+  - "src/whisperwriter/evalset/ui.py"
   - "tests/test_theme.py"
   - "tests/test_settings*.py"
   - "tests/test_window_lifecycle.py"
@@ -11,14 +11,14 @@ paths:
 
 # UI design rules (WhisperWriter, PySide6 / Qt 6)
 
-Every window follows **Semantic UI 2.5.0** through one theme: `src/ui/theme.py` (tokens + QSS,
+Every window follows **Semantic UI 2.5.0** through one theme: `src/whisperwriter/ui/theme.py` (tokens + QSS,
 values and their sources in `docs/ui-theme.md`). Agreed with the user on 2026-12-05; extend this
 file when a new rule is agreed rather than deciding case by case.
 
 ## Look
 
 - **No hard-coded colours, radii, paddings or font sizes in widgets.** Use the tokens in
-  `src/ui/theme.py` (e.g. `PRIMARY`, `BUTTON_BACKGROUND`, `SELECTION_BACKGROUND`) and the single
+  `src/whisperwriter/ui/theme.py` (e.g. `PRIMARY`, `BUTTON_BACKGROUND`, `SELECTION_BACKGROUND`) and the single
   base font `BASE_FONT_PT` (13 pt). A value Semantic UI defines is taken from its CSS, not invented;
   record any new token and its source in `docs/ui-theme.md`.
 - Buttons: Fomantic button: no border, no bottom edge (rc.6 item 10: Fomantic 2.9.4's `.ui.button`
@@ -75,9 +75,9 @@ a pedal's F13 and Ctrl+Shift+Space are all capturable). Suspend the live hotkeys
 Settings that accept several alternatives (comma-separated) use the shared list editor, one
 captured chord per row.
 
-**List editors are ONE shared, reusable component** (`src/semantic_qt/list_editor.py`; generic
-widgets live in the self-contained `src/semantic_qt/` package, which must not import WhisperWriter
-modules — app-specific composition such as key capture or the DSL lives in `src/ui/`), configured per
+**List editors are ONE shared, reusable component** (`src/whisperwriter/semantic_qt/list_editor.py`; generic
+widgets live in the self-contained `src/whisperwriter/semantic_qt/` package, which must not import WhisperWriter
+modules — app-specific composition such as key capture or the DSL lives in `src/whisperwriter/ui/`), configured per
 setting rather than copied: a plain ordered list (hotwords), a plain set-like list (opencc_keep),
 and a **pair list** for `replacements` (columns: wrong → right, plus a toggle for the DSL's loose
 `~` prefix). The component takes a parse/serialise pair (`set_value`/`value()`: the stored list of items, never a delimited string; a legacy comma string is still read) so an untouched value is returned as it was:

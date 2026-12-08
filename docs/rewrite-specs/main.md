@@ -1,10 +1,14 @@
-# Behavioural specification: `src/main.py`
+# Behavioural specification: `src/whisperwriter/main.py`
 
 Status: written 2026-12-06 for the clean-room rewrite (rc.8, GitHub issue #2). This document
 describes what the module must do, in our own words, so that a new implementation can be written
 without reading the current one. The executable form of this document is
 `tests/rewrite_specs/test_main_spec.py`; where the two disagree, the tests win and this text must
 be fixed. (§21 records the removal of the old `run.py` launcher.)
+
+Module names in this document (`main`, `tray`, `ui.theme`, ...) are relative to the
+`whisperwriter` package since #18: `main` is `whisperwriter.main`, and tests patch
+`whisperwriter.<module>.<name>`.
 
 Items marked **[QUIRK]** describe current behaviour that looks unintended or fragile. The rewrite
 must reproduce them unless the user decides otherwise; each is pinned by a test, or, where a test
@@ -17,9 +21,9 @@ start-up). Neither has an observable effect.
 
 ## 1. Purpose
 
-`main.py` is the application's entry point and its glue. Run as a script (`python src/main.py
-[args]`, working directory = the repository root, or the bundle directory in the frozen Windows
-build) it:
+`main.py` is the application's entry point and its glue. Run as the program (`python -m whisperwriter
+[args]` with `src/` on the path, working directory = the repository root, or the bundle directory
+in the frozen Windows build; `whisperwriter/__main__.py` runs this module as `__main__`) it:
 
 - starts the Qt application, the theme, the interface language and the one application window;
 - builds every component (key listener, input simulator, typing worker, recording-label overlay,
@@ -158,8 +162,8 @@ particular the methods that start with an underscore in §3 are part of the cont
 **Callers outside `main.py`:** `tools/stall_probe.py` (builds a host with `__new__`, runs
 `initialize_components`, `start_result_thread`, `on_transcription_complete`, replaces
 `start_ipc_server`, `create_tray_icon`, `setup_updater`, `notify`); `bin/whisperwriter` (execs
-`python src/main.py "$@"` from the repository root); the PyInstaller spec (entry script
-`src/main.py`); `bin/whisper-correct` (the socket client of §10). Other test files:
+`python -m whisperwriter "$@"` from the repository root, `PYTHONPATH` = `src/`); the PyInstaller
+spec (entry script `src/whisperwriter/__main__.py`); `bin/whisper-correct` (the socket client of §10). Other test files:
 `test_window_lifecycle`, `test_apply_dispatch`, `test_activation_grace`, `test_no_model`,
 `test_continuous_recording`, `test_status_wiring`, `test_reload_overlay`, `test_model_download`,
 `test_updater`, `test_chime`, `test_tray`, `test_theme`, `test_status_indicator`,
@@ -607,7 +611,7 @@ untouched (it is cleared only by a result arriving, §17.5).
 
 ## 13. Hotkeys: capture, suspension, the correction hotkey
 
-- `attach_key_capture()`: `from key_capture import ListenerCaptureSource`;
+- `attach_key_capture()`: `from whisperwriter.key_capture import ListenerCaptureSource`;
   `settings_window.set_capture_source(ListenerCaptureSource(key_listener, suspend, resume))`
   with two positional lists: on `sys.platform == 'win32'` `[self.suspend_correction_hotkey]` and
   `[self.resume_correction_hotkey]`, else both empty. So the window's 「錄製」 buttons record with
@@ -634,7 +638,7 @@ untouched (it is cleared only by a result arriving, §17.5).
 ## 14. Updater, model download, engine notices
 
 - `setup_updater()`: `update_controller = None`; if `not app_paths.is_frozen()` return (no
-  `update_reason` is set). Otherwise (`import updater`, `from update_ui import UpdateController`
+  `update_reason` is set). Otherwise (`from whisperwriter import updater`, `from whisperwriter.update_ui import UpdateController`
   inside): `upd, reason = updater.from_environment(channel=<updates.channel>)`; `update_reason =
   reason`; `update_controller = UpdateController(self.notify, self.exit_app, auto_check=<updates.
   auto_check is not False>, upd=upd, reason=reason, parent=self, before_install=
@@ -705,8 +709,10 @@ untouched (it is cleared only by a result arriving, §17.5).
 - `exit_app()`: `cleanup()` then `QApplication.quit()` (the class-level call).
 - `restart_app()`: `cleanup()`, `QApplication.quit()`, then
   `QProcess.startDetached(sys.executable, args)` with `args = sys.argv[1:]` when `sys.frozen` is
-  truthy (a frozen executable is its own interpreter), else the whole `sys.argv` (script path
-  included, as a list).
+  truthy (a frozen executable is its own interpreter), else `['-m', 'whisperwriter']` followed by
+  `sys.argv[1:]` (changed in #18: from source `sys.argv[0]` is the path of
+  `src/whisperwriter/main.py`, which cannot run as a script because it imports the
+  `whisperwriter` package; the child finds the package through the inherited `PYTHONPATH`).
 - `run()`: `sys.exit(app.exec())`.
 
 ## 17. Activation key handling
@@ -831,11 +837,11 @@ nothing (pinned by `tests/test_tls.py`).
 this sets up the per-user config under the user's application-data folder, a log file, and
 cwd = the bundle directory. From the source tree it is a no-op returning a falsy value.
 
-**(2)** If `'--selftest'` is anywhere in `sys.argv`: `import selftest` and
+**(2)** If `'--selftest'` is anywhere in `sys.argv`: `from whisperwriter import selftest` and
 `sys.exit(selftest.main(sys.argv[1:]))`. The list still contains `--selftest` itself. This is a
 headless check of config, backend and post-processing, used by CI.
 
-**(3)** Else if `'--update-check'` is in `sys.argv`: `import updater` and
+**(3)** Else if `'--update-check'` is in `sys.argv`: `from whisperwriter import updater` and
 `sys.exit(updater.cli_main(sys.argv[1:]))`, a CI dry run of the updater with the build's own
 token. `--selftest` wins when both are present.
 
@@ -869,8 +875,9 @@ are pinned; the rest of the wording is free.
 ## 21. (removed) the `run.py` launcher
 
 The root-level `run.py` launcher is gone (issue #18). It only printed a banner, loaded `.env`
-and ran `src/main.py` in a child process; nothing in the repository used it: `bin/whisperwriter`,
-the systemd units and the Windows MSI all start `src/main.py` directly, and the extra process layer
+and ran the main module in a child process; nothing in the repository used it: `bin/whisperwriter`,
+the systemd units and the Windows MSI all start the main module directly (since #18 as
+`python -m whisperwriter`, and the MSI as the frozen `whisperwriter/main.py`), and the extra process layer
 left the real application orphaned when the wrapper was signalled. Its three tests were removed
 together with this section.
 
@@ -880,5 +887,5 @@ together with this section.
   the call structure is tested, with fakes.
 - That the SIGUSR1 handler really dumps stacks (only the registration call is tested).
 - The wording of the console lines and the banner (see §20).
-- Real notifications through a real tray (the `Tray` class is `src/tray.py`'s subject).
+- Real notifications through a real tray (the `Tray` class is `src/whisperwriter/tray.py`'s subject).
 - A running event loop: `run()` is tested with a fake application object.

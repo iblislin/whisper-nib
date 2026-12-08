@@ -1,4 +1,7 @@
-# Behavioural specification: `src/input_simulation.py`
+# Behavioural specification: `src/whisperwriter/input_simulation.py`
+
+Module names in this document are relative to the `whisperwriter` package since #18 (the
+module `x` is `whisperwriter.x`, and tests patch `whisperwriter.x.<name>`).
 
 Status: written 2026-12-06 for the clean-room rewrite (GitHub issue #2). This document describes
 what the module must do, in our own words, so that a new implementation can be written without
@@ -275,14 +278,14 @@ differences:
 
 ## 9. Dependents (call sites, 2026-12-06)
 
-- `src/main.py`: constructs `InputSimulator()` in `initialize_components`; uses `.last_paste`
+- `src/whisperwriter/main.py`: constructs `InputSimulator()` in `initialize_components`; uses `.last_paste`
   (sets `monitor_ok`, `popup_active`, passes `on_activity` to the key listener); calls
   `remember_target_window()` on activation, `typewrite(result)` on transcription complete,
   `cleanup()` on exit.
-- `src/correction_paste.py`: imports `ReplaceRequest`; calls `simulator.typewrite(text)` and
+- `src/whisperwriter/correction_paste.py`: imports `ReplaceRequest`; calls `simulator.typewrite(text)` and
   `simulator.typewrite(text, replace=ReplaceRequest(len(expected), guard))`, reading
   `PasteResult.pasted/replaced/note`.
-- `src/ui/correction_popup.py`: imports `active_window_id`.
+- `src/whisperwriter/ui/correction_popup.py`: imports `active_window_id`.
 - Tests that reach into this module today: `tests/test_clipboard_read.py`,
   `tests/test_replace_paste.py` (patch `_xdotool`, `active_window_id`, `read_clipboard_for_restore`,
   `wait_for_modifiers_released`, `pyperclip`, `subprocess.run`, `time.sleep` on the module, and

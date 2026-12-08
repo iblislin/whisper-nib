@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-A stand-in launch for tests/test_single_instance.py: the real src/single_instance.py, without
+A stand-in launch for tests/test_single_instance.py: the real src/whisperwriter/single_instance.py, without
 the rest of WhisperWriter (no model, no tray, no window).
 
     single_instance_helper.py --start-at <epoch s> --timeout <s> --mode serve|hang|hold
@@ -34,8 +34,8 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 from PySide6.QtCore import QCoreApplication, QTimer  # noqa: E402
 from PySide6.QtNetwork import QLocalServer  # noqa: E402
 
-import single_instance  # noqa: E402
-from correction_ipc import ipc_name  # noqa: E402
+from whisperwriter import single_instance  # noqa: E402
+from whisperwriter.correction_ipc import ipc_name  # noqa: E402
 
 
 def listen():

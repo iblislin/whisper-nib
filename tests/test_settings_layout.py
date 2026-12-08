@@ -20,12 +20,12 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import config_models  # noqa: E402
-import i18n  # noqa: E402
+from whisperwriter import config_models  # noqa: E402
+from whisperwriter import i18n  # noqa: E402
 from i18n_support import back_to_source, use_language  # noqa: E402
-from semantic_qt import ButtonGroup, DividingHeader, FieldRow, Toggle  # noqa: E402
+from whisperwriter.semantic_qt import ButtonGroup, DividingHeader, FieldRow, Toggle  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, themed, width_of  # noqa: E402
-from ui import settings_window as sw  # noqa: E402
+from whisperwriter.ui import settings_window as sw  # noqa: E402
 
 WIN = ENVIRONMENTS['win32']
 LINUX = ENVIRONMENTS['linux (all tools)']
@@ -147,7 +147,7 @@ class SectionMechanism(unittest.TestCase):
                   for meta in entries.values() if 'section' in meta}
         self.assertEqual(titles, {config_models.TEXT_ADJUSTMENTS, config_models.OPENCC_SECTION,
                                   config_models.KEEPING_RECORDINGS, config_models.FEEDBACK})
-        with open(os.path.join(REPO, 'src', 'ui', 'settings_window.py'), encoding='utf-8') as f:
+        with open(os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'settings_window.py'), encoding='utf-8') as f:
             source = f.read()
         for name in ('opencc_keep', 'opencc_config', 'replacements', 'remove_trailing_period'):
             self.assertNotIn(name, source)

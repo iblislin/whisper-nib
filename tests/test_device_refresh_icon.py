@@ -23,10 +23,10 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import icons  # noqa: E402
-import sound_devices  # noqa: E402
-from semantic_qt.stylesheet import VARIANT  # noqa: E402
-from ui import settings_widgets as widgets  # noqa: E402
+from whisperwriter import icons  # noqa: E402
+from whisperwriter import sound_devices  # noqa: E402
+from whisperwriter.semantic_qt.stylesheet import VARIANT  # noqa: E402
+from whisperwriter.ui import settings_widgets as widgets  # noqa: E402
 
 
 def ink(icon, side):
@@ -65,8 +65,8 @@ class RefreshButton(unittest.TestCase):
                          expected.pixmap(QSize(side, side)).toImage())
 
     def colour(self):
-        from semantic_qt.form import qcolor
-        from ui import theme
+        from whisperwriter.semantic_qt.form import qcolor
+        from whisperwriter.ui import theme
         return qcolor(theme.BUTTON_TEXT)
 
     def test_the_weight_follows_the_physical_size(self):

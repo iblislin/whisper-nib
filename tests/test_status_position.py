@@ -30,15 +30,15 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
-import config_models  # noqa: E402
-import i18n  # noqa: E402
-from semantic_qt import ButtonGroup  # noqa: E402
+from whisperwriter import config_models  # noqa: E402
+from whisperwriter import i18n  # noqa: E402
+from whisperwriter.semantic_qt import ButtonGroup  # noqa: E402
 from test_settings_conformance import (  # noqa: E402
     ENVIRONMENTS, env_window, minimum_control_width, option_labels, themed, width_of,
 )
 from test_settings_layout import tab_order  # noqa: E402
-from ui import rec_indicator  # noqa: E402
-from ui.rec_indicator import RecIndicator  # noqa: E402
+from whisperwriter.ui import rec_indicator  # noqa: E402
+from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
 
 PATH = 'misc.status_position'
 SCREEN = QRect(0, 0, 1920, 1080)        # a fake 1920 x 1080 screen, nothing reserved
@@ -71,7 +71,7 @@ class TheSetting(unittest.TestCase):
     def test_a_new_key_with_a_default_needs_no_schema_step(self):
         # rc.8 added the key while version 4 was current, without a step of its own: a
         # version-4 file without it upgrades without gaining it, and the default fills it in
-        import config_upgrade
+        from whisperwriter import config_upgrade
         config = {'schema_version': 4, 'misc': {}}
         config_upgrade.upgrade(config)
         self.assertEqual(config, {'misc': {}})
@@ -181,7 +181,7 @@ class TheLabel(unittest.TestCase):
 
     def test_the_default_reads_the_setting(self):
         from test_settings_widgets import patched_config
-        from utils import ConfigManager
+        from whisperwriter.utils import ConfigManager
         patched_config(self, **{PATH: 'right'})
         badge = RecIndicator()
         self.addCleanup(badge.deleteLater)
@@ -191,7 +191,7 @@ class TheLabel(unittest.TestCase):
         self.assertEqual(badge.position(), 'bottom')
 
     def test_without_a_loaded_configuration_it_is_the_top(self):
-        from utils import ConfigManager
+        from whisperwriter.utils import ConfigManager
         with mock.patch.object(ConfigManager, '_instance', None):
             self.assertEqual(RecIndicator().position(), 'top')
 

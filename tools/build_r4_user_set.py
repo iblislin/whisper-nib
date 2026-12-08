@@ -4,7 +4,7 @@
 """Build the round-4 user training set: the user's own labelled clips as a manifest.
 
 Reads recordings/corrections.jsonl (the LAST row with an action per wav, the same rule
-as src/ui/correction_popup.py), keeps rows whose action is ``accept`` or ``edit``, takes
+as src/whisperwriter/ui/correction_popup.py), keeps rows whose action is ``accept`` or ``edit``, takes
 the reference from ``corrected`` (never ``draft``: the draft is the old model's output),
 normalises it exactly like rounds 3.1/3.2 did on the remote GPU machine, and writes one JSONL row per clip:
 
@@ -22,7 +22,7 @@ The key names match the remote machine's manifests (``audio``/``text``/``duratio
 directory holding the wavs as ``--user-audio-root``.
 
 Excluded, each counted:
-  * clips in the eval set (src/evalset/store.eval_wavs(rec_dir, strict=True)); the
+  * clips in the eval set (whisperwriter.evalset.store.eval_wavs(rec_dir, strict=True)); the
     written set is then asserted disjoint from it;
   * clips whose wav is missing from recordings/labeled/ or whose header cannot be read;
   * clips longer than --max-seconds (Whisper sees 30 s; a longer clip would be trained
@@ -49,7 +49,7 @@ import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
-from evalset import store  # noqa: E402
+from whisperwriter.evalset import store  # noqa: E402
 
 import soundfile as sf  # noqa: E402
 

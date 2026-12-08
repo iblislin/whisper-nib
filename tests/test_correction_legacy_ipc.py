@@ -28,7 +28,7 @@ from PySide6.QtWidgets import QApplication
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import correction_ipc  # noqa: E402
+from whisperwriter import correction_ipc  # noqa: E402
 
 HOST_ID = 'legacy-ipc-test-host'
 

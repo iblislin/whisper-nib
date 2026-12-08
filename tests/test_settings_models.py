@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The settings window against the pydantic config models (src/config_models.py): saving through
+The settings window against the pydantic config models (src/whisperwriter/config_models.py): saving through
 the validating facade, the window generated from the models, and loader/UI consistency.
 Entries G4, H* and I* of docs/config-pydantic-test-list.md.
 
@@ -24,8 +24,8 @@ from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from utils import ConfigManager  # noqa: E402
-from ui import settings_window as sw  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
+from whisperwriter.ui import settings_window as sw  # noqa: E402
 
 
 def window(case, environment=None, **overrides):
@@ -49,7 +49,7 @@ def window(case, environment=None, **overrides):
 
 
 def windows_environment():
-    from config_models import Environment
+    from whisperwriter.config_models import Environment
     return Environment('win32', frozenset({'updater'}))
 
 
@@ -136,7 +136,7 @@ class H1WidgetsByRule(unittest.TestCase):
 
 class H2TooltipsFromDescriptions(unittest.TestCase):
     def test_label_and_input_tooltips_are_the_model_descriptions(self):
-        from semantic_qt.form import popup_text
+        from whisperwriter.semantic_qt.form import popup_text
         # every greying condition holds here, so no tooltip carries a disabled-reason
         w = window(self, **{'model_options.local.vad_filter': True})
         generated = {p: e for p, e in rc3_entries().items()}
@@ -229,7 +229,7 @@ CONTROLLERS = {
 class I1EnabledStateIsApplicability(unittest.TestCase):
     def test_every_field_is_shown_and_enabled_exactly_as_applicability_says(self):
         import itertools
-        from config_models import applicability, conditions_of, setting_paths
+        from whisperwriter.config_models import applicability, conditions_of, setting_paths
         targets = {c['setting'] for k in setting_paths() for c in conditions_of(k)}
         self.assertEqual(targets, set(CONTROLLERS))   # control: every controller is driven
         w = window(self)
@@ -284,7 +284,7 @@ class I2UiAcceptsWhatTheModelAccepts(unittest.TestCase):
         return out
 
     def test_ui_and_model_agree_on_every_sample(self):
-        from config_models import field_error
+        from whisperwriter.config_models import field_error
         w = window(self, **{'model_options.use_api': True})   # keep the api section shown
         checked = 0
         for path, entry in rc3_entries().items():
@@ -341,7 +341,7 @@ class I3UiErrorsAreLoaderErrors(unittest.TestCase):
     def test_blocking_errors_equal_the_loaders_errors_after_every_edit(self):
         # On both platforms (rc.4 wave D): on Linux the popup hotkey does not apply, so its
         # conflict with an activation key is a warning on both sides.
-        from config_models import Environment, problems
+        from whisperwriter.config_models import Environment, problems
         from test_settings_widgets import patched_config
         for environment in (Environment('win32', frozenset({'updater'})),
                             Environment('linux', frozenset({'ctranslate2'}))):

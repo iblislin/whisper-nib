@@ -50,8 +50,14 @@ if [ "${QT_IM_MODULE:-}" = fcitx ]; then
     export PATH
 fi
 
-# src/main.py is exec'd directly, with no wrapper process in between. (The old run.py
-# launcher, removed in #18, started it through subprocess.run(); a signal sent to such a
-# wrapper kills the wrapper and leaves main.py orphaned under init, still holding the
-# GPU and the hotkey.) exec'ing main.py keeps it to one signal-addressable process.
-exec "$VENV/bin/python" src/main.py "$@"
+# The program is the package src/whisperwriter (#18), started as `python -m whisperwriter`
+# with src/ on PYTHONPATH. The variable is exported on purpose: a restart from the settings
+# window starts `python -m whisperwriter` again and finds the package through it.
+PYTHONPATH="$REPO/src${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH
+
+# Python is exec'd directly, with no wrapper process in between. (The old run.py launcher,
+# removed in #18, started the app through subprocess.run(); a signal sent to such a wrapper
+# kills the wrapper and leaves the app orphaned under init, still holding the GPU and the
+# hotkey.) exec keeps it to one signal-addressable process.
+exec "$VENV/bin/python" -m whisperwriter "$@"

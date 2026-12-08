@@ -17,8 +17,8 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-import app_paths  # noqa: E402
-from utils import ConfigManager  # noqa: E402
+from whisperwriter import app_paths  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
 
 
 class Resolution(unittest.TestCase):

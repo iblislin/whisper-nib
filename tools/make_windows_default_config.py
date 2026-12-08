@@ -25,7 +25,7 @@ import yaml
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
-import models  # noqa: E402  (stdlib only: the bundled file names live there, rc.5 item 22)
+from whisperwriter import models  # noqa: E402  (stdlib only: the bundled file names live there, rc.5 item 22)
 
 TEMPLATE = os.path.join(REPO, 'config.zh-TW.windows.yaml')
 

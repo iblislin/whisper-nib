@@ -30,7 +30,7 @@ class T3TitlesInTheWindow(unittest.TestCase):
         self.assertEqual(w.settings['model_options.api.base_url'].field.label.text(), 'API 網址')
         self.assertEqual(w.settings['model_options.local.vad_filter'].widget.text(), 'VAD 過濾')
         self.assertEqual(w.settings['model_options.whispercpp.device'].field.label.text(), '運算裝置')
-        from i18n import uninstall
+        from whisperwriter.i18n import uninstall
         from i18n_support import use_language
         uninstall()
         self.addCleanup(use_language, 'zh_TW')
@@ -47,10 +47,10 @@ class S1NoSampleRate(unittest.TestCase):
         self.assertNotIn('recording_options.sample_rate', w.settings)
 
 
-import config_models  # noqa: E402
-from semantic_qt import ButtonGroup  # noqa: E402
+from whisperwriter import config_models  # noqa: E402
+from whisperwriter.semantic_qt import ButtonGroup  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
-from ui import settings_window as sw  # noqa: E402
+from whisperwriter.ui import settings_window as sw  # noqa: E402
 
 
 def env_window(testcase, environment, **overrides):
@@ -62,7 +62,7 @@ def env_window(testcase, environment, **overrides):
 
 def tab_visible(w, title):
     """`title` is the tab's English source title (shown translated, rc.4 wave F)."""
-    from i18n import translate
+    from whisperwriter.i18n import translate
     titles = [w.tabs.tabText(i) for i in range(w.tabs.count())]
     return w.tabs.isTabVisible(titles.index(translate('config:tabs', title)))
 
@@ -125,8 +125,8 @@ class F3F4F5Folders(unittest.TestCase):
     def test_every_path_setting_is_a_path_field_that_cannot_be_typed_in(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
-        from semantic_qt import PathField
-        from ui import settings_widgets
+        from whisperwriter.semantic_qt import PathField
+        from whisperwriter.ui import settings_widgets
         self.assertFalse(hasattr(settings_widgets, 'PathInput'))
         w = env_window(self, WIN)
         paths = [p for p, s in w.settings.items() if s.kind == 'path']
@@ -143,7 +143,7 @@ class F3F4F5Folders(unittest.TestCase):
         self.assertEqual(w.settings['model_options.whispercpp.model_path'].widget.mode, 'file')
 
     def test_null_shows_the_resolved_default(self):
-        import app_paths
+        from whisperwriter import app_paths
         from unittest import mock
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop('WHISPER_RECORDINGS_DIR', None)
@@ -177,7 +177,7 @@ class F3F4F5Folders(unittest.TestCase):
 
 class C1C2C5ChipEditors(unittest.TestCase):
     def test_hotwords_and_opencc_keep_are_three_column_chip_editors(self):
-        from semantic_qt import ChipEditor, ListEditor
+        from whisperwriter.semantic_qt import ChipEditor, ListEditor
         w = env_window(self, LIN, **{'model_options.common.hotwords': 'Kafka, GitLab'})
         for path in ('model_options.common.hotwords', 'post_processing.opencc_keep'):
             editor = w.settings[path].widget
@@ -188,7 +188,7 @@ class C1C2C5ChipEditors(unittest.TestCase):
         self.assertIsInstance(w.settings['post_processing.replacements'].widget, ListEditor)
 
     def test_activation_keys_are_keycap_chips_added_by_recording(self):
-        from semantic_qt import ChipEditor
+        from whisperwriter.semantic_qt import ChipEditor
         w = env_window(self, LIN, **{'recording_options.activation_key': 'f13, ctrl+shift+space'})
         hotkeys = w.settings['recording_options.activation_key'].widget
         self.assertIsInstance(hotkeys.editor, ChipEditor)
@@ -201,7 +201,7 @@ class C1C2C5ChipEditors(unittest.TestCase):
 
 class C3KeycapsPerKey(unittest.TestCase):
     def test_friendly_names(self):
-        from key_capture import chord_labels, key_label
+        from whisperwriter.key_capture import chord_labels, key_label
         self.assertEqual(chord_labels('ctrl+shift+space', 'linux'), ['Ctrl', 'Shift', 'Space'])
         self.assertEqual(key_label('ctrl_right', 'linux'), '右 Ctrl')
         self.assertEqual(key_label('shift_left', 'linux'), '左 Shift')
@@ -235,7 +235,7 @@ class C3KeycapsPerKey(unittest.TestCase):
 
 class C4UnitFields(unittest.TestCase):
     def test_unit_fields_are_right_labeled_inputs(self):
-        from semantic_qt import LabeledInput
+        from whisperwriter.semantic_qt import LabeledInput
         w = env_window(self, LIN)
         units = {p: s.widget.unit() for p, s in w.settings.items() if isinstance(s.widget, LabeledInput)}
         self.assertEqual(units, {'recording_options.silence_duration': 'ms',

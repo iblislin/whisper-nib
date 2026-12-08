@@ -32,16 +32,16 @@ from PySide6.QtCore import QEvent, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-import input_simulation
-import last_paste as lp
-import ui.correction_popup as cp
-from correction_paste import paste_correction
-from input_simulation import InputSimulator, ReplaceRequest
-from key_listener import AnyKeyChord, KeyChord, KeyCode, KeyListener, PynputBackend
-from last_paste import LastPaste
+from whisperwriter import input_simulation
+from whisperwriter import last_paste as lp
+from whisperwriter.ui import correction_popup as cp
+from whisperwriter.correction_paste import paste_correction
+from whisperwriter.input_simulation import InputSimulator, ReplaceRequest
+from whisperwriter.key_listener import AnyKeyChord, KeyChord, KeyCode, KeyListener, PynputBackend
+from whisperwriter.last_paste import LastPaste
 from test_correction_popup import make_recordings
-from ui.rec_indicator import RecIndicator
-from utils import ConfigManager
+from whisperwriter.ui.rec_indicator import RecIndicator
+from whisperwriter.utils import ConfigManager
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -651,7 +651,7 @@ class BackendTests(unittest.TestCase):
 
     def test_only_pynput_claims_to_report_activity(self):
         self.assertTrue(PynputBackend.reports_activity)
-        from key_listener import EvdevBackend
+        from whisperwriter.key_listener import EvdevBackend
         self.assertFalse(EvdevBackend.reports_activity)
 
     def test_a_restart_stops_the_old_listeners_only_after_the_new_ones_listen(self):

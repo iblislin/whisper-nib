@@ -3,7 +3,7 @@
 """
 rc.6 item 5, the packaging side: the frozen Windows app counts the prompt tokens too.
 
-The counters (src/prompt_budget.py) need the `tokenizers` package and a multilingual Whisper
+The counters (src/whisperwriter/prompt_budget.py) need the `tokenizers` package and a multilingual Whisper
 `tokenizer.json`; the MSI has neither a Hugging Face cache nor a CTranslate2 model folder. So the
 bundle carries `tokenizers` (hash-locked, with the dependencies its metadata makes `pip check`
 demand) and assets/whisper-tokenizer.json, which `find_tokenizer_file` falls back to, and the
@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-import prompt_budget  # noqa: E402
+from whisperwriter import prompt_budget  # noqa: E402
 
 BUNDLED = os.path.join(REPO, 'assets', 'whisper-tokenizer.json')
 PROBE = 'Claude Code, glab snippet, MCP'
@@ -50,7 +50,7 @@ class TheBundledFile(unittest.TestCase):
     def test_the_path_comes_from_the_bundle_dir_not_the_working_directory(self):
         with tempfile.TemporaryDirectory() as bundle:
             os.makedirs(os.path.join(bundle, 'assets'))
-            with mock.patch('app_paths.bundle_dir', return_value=bundle):
+            with mock.patch('whisperwriter.app_paths.bundle_dir', return_value=bundle):
                 self.assertEqual(prompt_budget.bundled_tokenizer_file(), None)      # not there
                 open(os.path.join(bundle, 'assets', 'whisper-tokenizer.json'), 'w').close()
                 self.assertEqual(prompt_budget.bundled_tokenizer_file(),
@@ -87,7 +87,7 @@ class TheLookup(unittest.TestCase):
 
 class TheSelftestReport(unittest.TestCase):
     def test_it_counts_the_known_string_with_the_bundled_file(self):
-        import selftest
+        from whisperwriter import selftest
         report = {}
         with contextlib.redirect_stdout(io.StringIO()):
             selftest.add_tokenizer(report)
@@ -96,7 +96,7 @@ class TheSelftestReport(unittest.TestCase):
         self.assertIsNone(report['token_probe_reason'])
 
     def test_a_missing_package_is_reported_with_its_reason_not_a_number(self):
-        import selftest
+        from whisperwriter import selftest
         report = {}
         with mock.patch.object(prompt_budget, 'tokenizer_for',
                                side_effect=prompt_budget.TokenizerUnavailable(prompt_budget.REASON_NO_PACKAGE)), \
@@ -143,7 +143,7 @@ class ThePackaging(unittest.TestCase):
         self.assertIn("'huggingface_hub'", excludes)
         self.assertIn("os.path.join(ASSETS, 'whisper-tokenizer.json'), 'assets'", spec)
         self.assertIn("'tokenizers'", spec[:spec.index('excludes = [')])          # a hidden import
-        self.assertIn("'prompt_budget'", spec)
+        self.assertIn("'whisperwriter.prompt_budget'", spec)
 
     def test_tokenizers_is_locked_with_hashes_and_so_is_everything_pip_check_wants(self):
         lock = read('packaging', 'windows', 'requirements.txt')

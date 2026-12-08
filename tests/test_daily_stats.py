@@ -19,8 +19,8 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-import app_paths  # noqa: E402
-import daily_stats  # noqa: E402
+from whisperwriter import app_paths  # noqa: E402
+from whisperwriter import daily_stats  # noqa: E402
 
 DAY = datetime.date(2026, 12, 7)
 NEXT_DAY = datetime.date(2026, 12, 8)
@@ -207,7 +207,7 @@ class Recording(Temp):
 
     def test_a_write_failure_never_breaks_a_dictation(self):
         stats = self.stats()
-        with mock.patch('daily_stats.os.replace', side_effect=OSError('read-only')):
+        with mock.patch('whisperwriter.daily_stats.os.replace', side_effect=OSError('read-only')):
             stats.record('你好', None)
         self.assertEqual(stats.snapshot()['2026-12-07']['utterances'], 1)
 

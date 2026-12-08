@@ -22,8 +22,8 @@ from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from semantic_qt import VerticalTabs, tokens  # noqa: E402
-from semantic_qt.stylesheet import ROLE  # noqa: E402
+from whisperwriter.semantic_qt import VerticalTabs, tokens  # noqa: E402
+from whisperwriter.semantic_qt.stylesheet import ROLE  # noqa: E402
 from test_theme import themed  # noqa: E402
 
 
@@ -213,7 +213,7 @@ class Scrolling(unittest.TestCase):
 
 class IconStrip(unittest.TestCase):
     def test_the_glyph_keeps_its_physical_size_on_a_scaled_screen(self):
-        from semantic_qt import vertical_tabs
+        from whisperwriter.semantic_qt import vertical_tabs
         pixmap = QPixmap(40, 40)           # 20 logical px at a device pixel ratio of 2
         pixmap.setDevicePixelRatio(2.0)
         pixmap.fill(Qt.red)

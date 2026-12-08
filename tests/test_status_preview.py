@@ -24,11 +24,11 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import config_models  # noqa: E402
+from whisperwriter import config_models  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window  # noqa: E402
-from ui import preview_wave, rec_indicator, setting_actions  # noqa: E402
-from ui.preview_wave import speech_like_levels  # noqa: E402
-from ui.rec_indicator import RecIndicator  # noqa: E402
+from whisperwriter.ui import preview_wave, rec_indicator, setting_actions  # noqa: E402
+from whisperwriter.ui.preview_wave import speech_like_levels  # noqa: E402
+from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
 
 PATH = 'misc.status_position'
 LINUX = ENVIRONMENTS['linux (all tools)']
@@ -65,7 +65,7 @@ class Preview(unittest.TestCase):
     def test_the_model_declares_the_action_and_the_window_never_names_the_setting(self):
         meta = config_models.Misc.model_fields['status_position'].json_schema_extra
         self.assertEqual(meta['action'], 'preview_status_position')
-        with open(os.path.join(REPO, 'src', 'ui', 'settings_window.py'), encoding='utf-8') as f:
+        with open(os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'settings_window.py'), encoding='utf-8') as f:
             self.assertNotIn('status_position', f.read())
 
     def test_one_preview_button_follows_the_button_group(self):
@@ -129,7 +129,7 @@ class Preview(unittest.TestCase):
             rec_indicator.BADGE_MARGIN_EM * rec_indicator.QFontInfo(APP.font()).pixelSize()))
 
     def test_the_stored_value_is_not_touched(self):
-        from utils import ConfigManager
+        from whisperwriter.utils import ConfigManager
         self.setting.widget.set_value('bottom')
         self.button.click()
         self.assertEqual(ConfigManager.get_config_value('misc', 'status_position'), 'top')
@@ -256,7 +256,7 @@ class RealPathIsUntouched(unittest.TestCase):
     """The simulated wave is the preview's alone: the recorder's real path never refers to it."""
 
     def test_only_the_generator_and_the_preview_refer_to_it(self):
-        src = os.path.join(REPO, 'src')
+        src = os.path.join(REPO, 'src', 'whisperwriter')
         referring = []
         for root, _dirs, files in os.walk(src):
             for name in files:
@@ -271,7 +271,7 @@ class RealPathIsUntouched(unittest.TestCase):
                                              os.path.join('ui', 'setting_actions.py')])
 
     def test_main_and_the_recorder_keep_their_real_path(self):
-        src = os.path.join(REPO, 'src')
+        src = os.path.join(REPO, 'src', 'whisperwriter')
         with open(os.path.join(src, 'main.py'), encoding='utf-8') as f:
             main = f.read()
         with open(os.path.join(src, 'result_thread.py'), encoding='utf-8') as f:

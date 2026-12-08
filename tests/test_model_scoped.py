@@ -14,7 +14,7 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-import config_models  # noqa: E402
+from whisperwriter import config_models  # noqa: E402
 
 THE_SIX = [
     ('model_options', 'common', 'temperature'),

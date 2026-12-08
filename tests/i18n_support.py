@@ -20,7 +20,7 @@ TRANSLATIONS = os.path.join(REPO, 'translations')
 def use_language(language):
     """Install `language`'s translators (from the repo's translations/); needs a Q*Application."""
     from PySide6.QtWidgets import QApplication
-    import i18n
+    from whisperwriter import i18n
     app = QApplication.instance() or QApplication(sys.argv)
     loaded = i18n.install(language, app, [TRANSLATIONS])
     if 'whisperwriter' not in loaded:
@@ -29,7 +29,7 @@ def use_language(language):
 
 
 def back_to_source():
-    import i18n
+    from whisperwriter import i18n
     i18n.uninstall()
 
 

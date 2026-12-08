@@ -7,7 +7,7 @@
      (#4A8CC8), at its own size. assets/logo/make_logo.py enlarges the glyph 1.10 about the
      square's centre and applies the rc.5 engraving (C2-high: carved in, lit from above, raster
      maths on this glyph's mask) for ww-logo.png and the ICO entries of 24 px and up; the
-     Transcribing badge (src/icons.py) tints this glyph as it is, cropped to its bounds. Paths
+     Transcribing badge (src/whisperwriter/icons.py) tints this glyph as it is, cropped to its bounds. Paths
      only: no text, no fonts. Source of truth. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
   <path id="background" fill="#DFF0FF"

@@ -36,7 +36,7 @@ Thin groove would not show, and `logo-small.svg` has the heavier strokes). The w
 the house rule: Thin at 24 px and up, Regular-or-heavier below.
 
 `logo.svg` is also read **at run time**: the recording indicator's Transcribing badge shows its
-glyph without the square, engraved into the grey label (`src/icons.py`
+glyph without the square, engraved into the grey label (`src/whisperwriter/icons.py`
 `engraved_logo_pixmap`, which drops the path with `id="background"` and crops the view to the
 bounds of the group with `id="glyph"`, so keep both ids). The badge uses the glyph at its own
 size (not the 1.10 enlargement) and its own two-pass engraving, in the label's greys.

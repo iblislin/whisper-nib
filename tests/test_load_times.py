@@ -15,8 +15,8 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-import app_paths  # noqa: E402
-import load_times  # noqa: E402
+from whisperwriter import app_paths  # noqa: E402
+from whisperwriter import load_times  # noqa: E402
 
 
 class Store(unittest.TestCase):
@@ -109,7 +109,7 @@ class Key(unittest.TestCase):
             options = {'use_api': False, 'local': {'backend': 'whispercpp'},
                        'whispercpp': {'model_path': os.path.join(t, 'missing.bin')}}
             from unittest import mock
-            import models
+            from whisperwriter import models
             with mock.patch.object(models, 'resolve_model', return_value=models.NO_MODEL):
                 self.assertIsNone(load_times.model_key(options))
 

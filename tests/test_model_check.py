@@ -3,7 +3,7 @@
 """
 #62: a model that fails to load is verified and reported, never replaced.
 
-src/model_check.py answers, on a worker thread, "is the file that just failed to load the
+src/whisperwriter/model_check.py answers, on a worker thread, "is the file that just failed to load the
 release's file?": a catalogue model (by file name, or by the size the release lists) is hashed
 and compared with the release's SHA256SUMS.txt; any other model gets the error text only.
 
@@ -24,9 +24,9 @@ sys.dont_write_bytecode = True
 from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 
-import model_check  # noqa: E402
-import models  # noqa: E402
-import updater  # noqa: E402
+from whisperwriter import model_check  # noqa: E402
+from whisperwriter import models  # noqa: E402
+from whisperwriter import updater  # noqa: E402
 from test_models import F16, Q8, SENTINEL, FakeModelsRelease  # noqa: E402
 
 ERROR = RuntimeError('whisper-server exited with code 3221226505 while loading the model')
