@@ -884,7 +884,7 @@ class Availability(unittest.TestCase):
 
     def test_updates_dir(self):
         self.assertEqual(updater.updates_dir({'LOCALAPPDATA': r'C:\Users\u\AppData\Local'}),
-                         os.path.join(r'C:\Users\u\AppData\Local', 'WhisperWriter', 'updates'))
+                         os.path.join(r'C:\Users\u\AppData\Local', 'WhisperNib', 'updates'))
 
 
 # --- the install helper ----------------------------------------------------------------------
@@ -1072,7 +1072,7 @@ class UpdatesFoldersAcrossTheRename(unittest.TestCase):
         os.utime(path, (mtime, mtime))
         return path
 
-    def test_today_it_is_one_folder_and_the_same_one_as_before(self):
+    def test_with_equal_names_it_is_one_folder(self):
         from whisperwriter import app_paths
         with mock.patch.object(app_paths, 'NEW_APP_DIR_NAME', app_paths.LEGACY_APP_DIR_NAME):
             self.assertEqual(updater.updates_dirs(self.env), [self.old])
