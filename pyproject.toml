@@ -94,6 +94,9 @@ idna = "3.20"
 [tool.poetry.group.test.dependencies]
 # packaging/windows/notices.py evaluates the environment markers of the exported lock
 packaging = "26.4"
+# tools/subset_label_font.py builds the floating label's font subset, and
+# tests/test_label_font.py reads its cmap (dev-only: neither is in the MSI's export)
+fonttools = "4.63.0"
 
 [tool.poetry.group.build.dependencies]
 pyinstaller = "6.22.3"
