@@ -102,7 +102,7 @@ class SubsetCoversTheLabel(unittest.TestCase):
         strings = label_strings()
         joined = ''.join(strings)
         self.assertGreater(len(strings), 60)
-        for expected in ('REC', '轉寫中', '錯誤', '筆走龍蛇中', 'Wordsmithing…', 'Transcribing'):
+        for expected in ('REC', '轉寫中', '錯誤', '筆走龍蛇中', 'Wordsmithing', 'Transcribing'):
             self.assertIn(expected, joined)
 
     def test_the_font_has_a_glyph_for_every_character_of_every_label_string(self):
@@ -114,7 +114,7 @@ class SubsetCoversTheLabel(unittest.TestCase):
         self.assertEqual(missing_characters(FONT, [''.join(sorted(wanted))]), [])
 
     def test_digits_ascii_letters_and_the_marks_are_in_it(self):
-        text = '0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz … · % :'
+        text = '0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz · % :'
         self.assertEqual(missing_characters(FONT, [text]), [])
 
     def test_the_checker_fails_when_one_character_is_dropped(self):
@@ -154,6 +154,72 @@ class SubsetCoversTheLabel(unittest.TestCase):
         for forbidden in ('git-host', 'internal.example'):
             self.assertNotIn(forbidden.encode(), blob)
             self.assertNotIn(forbidden.encode('utf-16-be'), blob)
+
+
+ELLIPSIS_CHARACTERS = '…⋯‥︙⋮'      # horizontal and vertical ellipses, two-dot leader, mid-line ellipsis
+
+
+def has_ellipsis(text):
+    return any(c in text for c in ELLIPSIS_CHARACTERS) or '..' in text
+
+
+class NoEllipsis(unittest.TestCase):
+    """User decision 2026-12-08: the floating label shows no ellipsis of any kind, in either
+    language; the Chinese phrases end in 「中」, the English ones are plain words."""
+
+    def test_the_detector_sees_every_kind(self):
+        # control: a guard that cannot fail proves nothing
+        for text in ('Inking…', 'Inking...', 'Inking..', '載入中⋯', '載入中‥', '載入中︙'):
+            self.assertTrue(has_ellipsis(text), text)
+        for text in ('Inking', '研墨中', 'plain paste (reason: x.y)', 'v1.5'):
+            self.assertFalse(has_ellipsis(text), text)
+
+    def test_no_label_string_has_one(self):
+        strings = label_strings()
+        self.assertGreater(len(strings), 60)
+        self.assertEqual(sorted(s for s in strings if has_ellipsis(s)), [])
+
+    def test_no_phrase_has_one(self):
+        for phrase in status_phrases.ZH_TW + status_phrases.EN:
+            self.assertFalse(has_ellipsis(phrase), phrase)
+
+    def test_neither_does_the_catalogue_text_the_tool_reads(self):
+        strings = tool().label_strings()
+        self.assertGreater(len(strings), 60)
+        self.assertEqual(sorted(s for s in strings if has_ellipsis(s)), [])
+
+    def test_the_tool_does_not_ask_for_the_character(self):
+        characters = ''.join(tool().label_characters())
+        for c in ELLIPSIS_CHARACTERS:
+            self.assertNotIn(c, characters)
+
+    def test_the_label_never_paints_one(self):
+        use_language('en')
+        self.addCleanup(back_to_source)
+        for phrase in status_phrases.EN:
+            badge = RecIndicator(playful_source=lambda: True, phrase_chooser=lambda items, p=phrase: p)
+            self.addCleanup(badge.deleteLater)
+            badge.updateStatus('transcribing')
+            self.assertFalse(has_ellipsis(badge.text()), badge.text())
+            badge.hide()
+
+    def test_the_other_texts_the_label_flashes_have_none_in_their_source(self):
+        # the diagnostics last_paste.py puts in a notice are free text, written in code
+        for name in ('last_paste.py', 'correction_paste.py', os.path.join('ui', 'status_phrases.py')):
+            with open(os.path.join(REPO, 'src', 'whisperwriter', name), encoding='utf-8') as f:
+                source = f.read()
+            self.assertGreater(len(source), 500, name)
+            for line in source.splitlines():
+                if line.lstrip().startswith(('#', '"""')):
+                    continue
+                self.assertFalse(any(c in line for c in ELLIPSIS_CHARACTERS), (name, line))
+
+    @unittest.skipIf(TTFont is None, SKIP_REASON)
+    def test_the_subset_has_no_glyph_for_it(self):
+        cmap = TTFont(FONT, lazy=True).getBestCmap()
+        self.assertIn(ord('研'), cmap)                   # control: the cmap was read
+        for c in ELLIPSIS_CHARACTERS:
+            self.assertNotIn(ord(c), cmap, c)
 
 
 class Licence(unittest.TestCase):
