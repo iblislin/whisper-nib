@@ -30,7 +30,9 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from whisperwriter import sound_devices  # noqa: E402
 from whisperwriter import transcription  # noqa: E402
 from whisperwriter.key_capture import ChordRecorder, ListenerCaptureSource, chord_name, win_hotkey_name  # noqa: E402
-from whisperwriter.key_listener import InputEvent, KeyChord, KeyCode, KeyListener  # noqa: E402
+from whisperwriter.key_listener import (  # noqa: E402
+    InputEvent, KeyChord, KeyCode, KeyListener, parse_key_names,
+)
 from whisperwriter.semantic_qt import (  # noqa: E402
     ButtonGroup, DecimalInput, Dropdown, ListEditor, NumberInput, TextArea, Toggle,
 )
@@ -323,12 +325,12 @@ class KeyCapture(unittest.TestCase):
         r = record([(K.CTRL_LEFT, True), (K.SHIFT_LEFT, True), (K.SPACE, True),
                     (K.SPACE, False), (K.SHIFT_LEFT, False), (K.CTRL_LEFT, False)])
         self.assertTrue(r.done)
-        self.assertEqual(chord_name(r.largest), 'ctrl+shift+space')
+        self.assertEqual(chord_name(r.largest), 'ctrl_left+shift_left+space')
         # released in a different order, and a second smaller chord before letting go
         r = record([(K.CTRL_LEFT, True), (K.SHIFT_LEFT, True), (K.SPACE, True),
                     (K.CTRL_LEFT, False), (K.SPACE, False), (K.SPACE, True), (K.SPACE, False),
                     (K.SHIFT_LEFT, False)])
-        self.assertEqual(chord_name(r.largest), 'ctrl+shift+space')
+        self.assertEqual(chord_name(r.largest), 'ctrl_left+shift_left+space')
 
     def test_lone_right_ctrl_and_f13(self):
         K = KeyCode
@@ -336,6 +338,54 @@ class KeyCapture(unittest.TestCase):
                          'ctrl_right')
         self.assertEqual(chord_name(record([(K.F13, True), (K.F13, False)]).largest), 'f13')
         self.assertEqual(chord_name({K.SCROLL_LOCK}), 'scroll_lock')
+
+    def test_every_modifier_keeps_its_side_in_every_chord(self):
+        """#7: the side actually pressed is recorded, whatever else is held with it."""
+        K = KeyCode
+        self.assertEqual(chord_name({K.CTRL_RIGHT, K.SLASH}), 'ctrl_right+slash')
+        self.assertEqual(chord_name({K.CTRL_LEFT, K.SLASH}), 'ctrl_left+slash')
+        self.assertEqual(chord_name({K.SHIFT_RIGHT, K.CTRL_LEFT, K.SPACE}), 'ctrl_left+shift_right+space')
+        self.assertEqual(chord_name({K.ALT_RIGHT, K.F9}), 'alt_right+f9')
+        self.assertEqual(chord_name({K.META_LEFT, K.Q}), 'meta_left+q')
+        # modifiers keep the stored order whichever side; several plain keys follow in key order
+        self.assertEqual(chord_name({K.META_RIGHT, K.ALT_LEFT, K.SHIFT_LEFT, K.CTRL_RIGHT, K.A}),
+                         'ctrl_right+shift_left+alt_left+meta_right+a')
+        # a lone modifier, or only modifiers, is unchanged
+        self.assertEqual(chord_name({K.CTRL_LEFT}), 'ctrl_left')
+        self.assertEqual(chord_name({K.CTRL_LEFT, K.SHIFT_RIGHT}), 'ctrl_left+shift_right')
+
+    def test_a_captured_sided_chord_fires_only_on_that_side(self):
+        """Capture -> config string -> parse -> KeyChord: ctrl_right+slash ignores the left Ctrl."""
+        K = KeyCode
+        name = chord_name(record([(K.CTRL_RIGHT, True), (K.SLASH, True),
+                                  (K.SLASH, False), (K.CTRL_RIGHT, False)]).largest)
+        self.assertEqual(name, 'ctrl_right+slash')
+        keys, unknown = parse_key_names(name)
+        self.assertEqual((keys, unknown), ({K.CTRL_RIGHT, K.SLASH}, []))
+        right = KeyChord(keys)
+        right.update(K.CTRL_RIGHT, InputEvent.KEY_PRESS)
+        self.assertTrue(right.update(K.SLASH, InputEvent.KEY_PRESS))
+        left = KeyChord(keys)
+        left.update(K.CTRL_LEFT, InputEvent.KEY_PRESS)
+        self.assertFalse(left.update(K.SLASH, InputEvent.KEY_PRESS))
+
+    def test_a_sided_chord_reads_like_the_keycaps(self):
+        """The live line while recording shows readable names, not config names (#7)."""
+        from whisperwriter.key_capture import chord_text
+        self.assertEqual(chord_text('ctrl_right+slash', 'linux'), '右 Ctrl ＋ /')
+        self.assertEqual(chord_text('ctrl_left+shift_left+space', 'linux'), '左 Ctrl ＋ 左 Shift ＋ Space')
+        self.assertEqual(chord_text('f13', 'linux'), 'F13')
+        self.assertEqual(chord_text('meta_right+q', 'win32'), '右 Win ＋ Q')
+
+    def test_a_stored_sideless_chord_still_accepts_either_side(self):
+        """No migration: an old 'ctrl+slash' keeps working on both Ctrl keys."""
+        K = KeyCode
+        keys, unknown = parse_key_names('ctrl+slash')
+        self.assertEqual(unknown, [])
+        for side in (K.CTRL_LEFT, K.CTRL_RIGHT):
+            chord = KeyChord(keys)
+            chord.update(side, InputEvent.KEY_PRESS)
+            self.assertTrue(chord.update(K.SLASH, InputEvent.KEY_PRESS), side)
 
     def test_not_done_while_a_key_is_held_and_stray_releases_ignored(self):
         K = KeyCode
@@ -415,9 +465,9 @@ class KeyCapture(unittest.TestCase):
         self.assertFalse(hotkeys.capture.is_recording())
         self.assertTrue(source.ended)
         hotkeys.editor.flush()
-        self.assertEqual(hotkeys.editor.rows(), before + [('ctrl+f5',)])
+        self.assertEqual(hotkeys.editor.rows(), before + [('ctrl_right+f5',)])   # the side pressed (#7)
         self.assertEqual(w.settings['recording_options.activation_key'].value(),
-                         ['ctrl+shift+space', 'ctrl+f5'])
+                         ['ctrl+shift+space', 'ctrl_right+f5'])
 
     def test_capture_can_be_cancelled(self):
         w = window(self)

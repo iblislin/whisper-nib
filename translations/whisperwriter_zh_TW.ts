@@ -1582,6 +1582,11 @@ The third-party components shipped with the program and the full texts of their 
         <source>Right {key}</source>
         <translation>右 {key}</translation>
     </message>
+    <message>
+        <source> + </source>
+        <comment>between the keys of a key combination</comment>
+        <translation> ＋ </translation>
+    </message>
 </context>
 <context>
     <name>main</name>
