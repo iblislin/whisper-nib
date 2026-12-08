@@ -126,7 +126,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: wcpp-out
-          key: wcpp-${{ env.WHISPER_CPP_TAG }}-vk${{ env.VULKAN_SDK_VERSION }}-${{ hashFiles('packaging/windows/build-whispercpp.ps1') }}
+          key: wcpp-${{ env.WHISPER_CPP_TAG }}-vk${{ env.VULKAN_SDK_VERSION }}-${{ hashFiles('packaging/windows/build-whispercpp.ps1', 'packaging/windows/whisper-server.manifest') }}
 
       - name: Install Vulkan SDK
         if: steps.wcpp.outputs.cache-hit != 'true'
@@ -245,6 +245,11 @@ jobs:
       # ---- q8_0: stage, smoke, MSI, install --------------------------------------------------
       - name: Stage q8_0
         run: python packaging/windows/ci.py stage --app build/dist/WhisperNib --whispercpp wcpp-out --models models --variant q8_0 --out build/stage --notices build/cfg/THIRD_PARTY_NOTICES.txt
+
+      # #79: the staged whisper-server.exe must carry the activeCodePage UTF-8 manifest (a cached
+      # build from before it, or a failed embedding, would otherwise ship without it).
+      - name: Check whisper-server.exe carries the UTF-8 code page manifest
+        run: python packaging/windows/ci.py check-server-manifest build/stage/whisper.cpp/whisper-server.exe
 
       - name: Smoke - bundled whisper-server on the CPU
         run: |

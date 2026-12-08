@@ -29,9 +29,11 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
 sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
 sys.dont_write_bytecode = True
 
 import ci  # noqa: E402
+import pe_fixture  # noqa: E402
 
 
 def quiet(fn, *a, **kw):
@@ -176,14 +178,20 @@ class Flags(unittest.TestCase):
 
 class NonAsciiFolder(unittest.TestCase):
     """#79: the staged app is copied into a folder named with Chinese characters and a space, and
-    the selftest runs from there; it passes only when the backend's workaround line is in the log."""
+    the selftest runs from there; it passes only when whisper-server.exe carries the UTF-8 code
+    page manifest AND the backend's log says it handed the path over as UTF-8."""
 
-    def run_it(self, log_lines, dest_name=None, short=lambda path: 'C:\\NONASC~1\\MODELS\\GGML-T~1.BIN'):
+    UTF8_NOTE = ci.NON_ASCII_NOTE + '; whisper-server is given it as UTF-8 (the server manifest sets its code page) (#79)'
+    SHORT_NOTE = ci.NON_ASCII_NOTE + '; whisper-server is given it as the 8.3 short name GGML-T~1.BIN (#79)'
+
+    def run_it(self, log_lines, dest_name=None, manifest=pe_fixture.UTF8_MANIFEST):
         seen = {}
         with tempfile.TemporaryDirectory() as tmp:
             stage = os.path.join(tmp, 'stage')
-            os.makedirs(stage)
+            os.makedirs(os.path.join(stage, 'whisper.cpp'))
             open(os.path.join(stage, ci.APP_EXE), 'wb').close()
+            with open(os.path.join(stage, 'whisper.cpp', 'whisper-server.exe'), 'wb') as f:
+                f.write(pe_fixture.pe_with_manifest(manifest))
             log = os.path.join(tmp, 'whisper-server.log')
             with open(log, 'w', encoding='utf-8') as f:
                 f.write(''.join(line + '\n' for line in log_lines))
@@ -194,40 +202,90 @@ class NonAsciiFolder(unittest.TestCase):
                 return load_only_report(server_log=log)
             dest = os.path.join(tmp, ci.NON_ASCII_DIR if dest_name is None else dest_name)
             args = argparse.Namespace(stage=stage, dest=dest, wav='x.wav', report='r.json', load_only=True)
-            from whisperwriter import whispercpp_backend as wcpp
+            out = io.StringIO()
             with mock.patch.object(ci, 'run_selftest', fake), mock.patch.object(ci, 'expected_probe', lambda: None), \
-                    mock.patch.object(wcpp, 'windows_short_path', short):
+                    contextlib.redirect_stdout(out):
                 try:
-                    quiet(ci.cmd_smoke_nonascii, args)
+                    ci.cmd_smoke_nonascii(args)
                 finally:
                     seen['left_behind'] = os.path.exists(dest)
+                    seen['printed'] = out.getvalue()
         return seen
 
     def test_the_selftest_runs_from_the_non_ascii_copy_and_the_copy_is_removed(self):
-        seen = self.run_it(['server | ready', 'app    | ' + ci.NON_ASCII_NOTE + '; whisper-server is given m.bin'])
+        seen = self.run_it(['server | ready', 'app    | ' + self.UTF8_NOTE])
         self.assertFalse(seen['exe'].isascii(), seen['exe'])
         self.assertIn(' ', os.path.basename(os.path.dirname(seen['exe'])))
         self.assertTrue(seen['existed'])
         self.assertEqual(seen['extra'], ('--load-only',))
         self.assertFalse(seen['left_behind'])
 
+    def test_the_model_path_the_server_is_given_is_printed(self):
+        seen = self.run_it(['server | ready', 'app    | ' + self.UTF8_NOTE])
+        self.assertIn(os.path.join(ci.NON_ASCII_DIR, 'models', ci.INSTALLED_MODEL_NAME), seen['printed'])
+        self.assertIn(self.UTF8_NOTE, seen['printed'], 'the backend line is printed too')
+
+    def test_no_8_3_names_are_needed(self):
+        # the runner's D: has none; nothing here asks for a short path
+        with mock.patch('whisperwriter.whispercpp_backend.windows_short_path', side_effect=AssertionError):
+            self.run_it(['server | ready', 'app    | ' + self.UTF8_NOTE])
+
     def test_a_load_without_the_workaround_line_does_not_count(self):
         with self.assertRaises(SystemExit):
             self.run_it(['server | ready', 'app    | started'])
 
-    def test_a_volume_without_8_3_names_proves_nothing_and_is_refused(self):
-        for short in (lambda path: None, lambda path: path):     # the call failed / the long name came back
-            with self.subTest(short=short), self.assertRaises(SystemExit):
-                self.run_it([ci.NON_ASCII_NOTE], short=short)
+    def test_the_short_path_fallback_does_not_prove_the_manifest_route(self):
+        with self.assertRaises(SystemExit):
+            self.run_it(['server | ready', 'app    | ' + self.SHORT_NOTE])
+
+    def test_a_server_without_the_manifest_fails_before_the_app_runs(self):
+        with self.assertRaises(SystemExit):
+            self.run_it(['server | ready', 'app    | ' + self.UTF8_NOTE], manifest=pe_fixture.PLAIN_MANIFEST)
 
     def test_an_ascii_folder_proves_nothing_and_is_refused(self):
         for name in ('ascii folder', '非ASCII'):      # no non-ASCII characters / no space
             with self.subTest(name=name), self.assertRaises(SystemExit):
-                self.run_it([ci.NON_ASCII_NOTE], dest_name=name)
+                self.run_it(['server | ready', 'app    | ' + self.UTF8_NOTE], dest_name=name)
 
     def test_the_default_folder_name_qualifies(self):
         self.assertFalse(ci.NON_ASCII_DIR.isascii())
         self.assertIn(' ', ci.NON_ASCII_DIR)
+
+
+class ServerManifestCheck(unittest.TestCase):
+    """check-server-manifest: the staged whisper-server.exe carries activeCodePage UTF-8."""
+
+    def exe(self, data):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = os.path.join(folder.name, 'whisper-server.exe')
+        with open(path, 'wb') as f:
+            f.write(data)
+        return path
+
+    def test_a_manifest_with_utf8_passes(self):
+        quiet(ci.cmd_check_server_manifest, argparse.Namespace(
+            path=self.exe(pe_fixture.pe_with_manifest(pe_fixture.UTF8_MANIFEST))))
+
+    def test_everything_else_fails_the_build(self):
+        for name, data in (('another manifest', pe_fixture.pe_with_manifest(pe_fixture.PLAIN_MANIFEST)),
+                           ('no manifest', pe_fixture.pe_with_resources([(14, b'icon group')])),
+                           ('no resources', bytes(pe_fixture.pe_with_manifest('<a/>')[:0x240])),
+                           ('not an executable', b'PK\x03\x04' + bytes(100)),
+                           ('empty', b'')):
+            with self.subTest(name), self.assertRaises(SystemExit):
+                quiet(ci.cmd_check_server_manifest, argparse.Namespace(path=self.exe(data)))
+
+    def test_a_missing_file_fails_too(self):
+        with self.assertRaises(SystemExit):
+            quiet(ci.cmd_check_server_manifest, argparse.Namespace(
+                path=os.path.join(tempfile.gettempdir(), 'no-such-whisper-server.exe')))
+
+    def test_the_subcommand_is_registered(self):
+        out = io.StringIO()
+        with self.assertRaises(SystemExit), contextlib.redirect_stdout(out):
+            ci.main(['check-server-manifest', '--help'])
+        self.assertIn('path', out.getvalue())
 
 
 class Workflow(unittest.TestCase):
@@ -278,6 +336,21 @@ class Workflow(unittest.TestCase):
             self.assertGreater(
                 [i for i, n in enumerate(names) if n.startswith(later)][0],
                 names.index('Install the q8_0 MSI and run it'))
+
+    def test_the_server_manifest_is_embedded_cached_and_checked(self):
+        # #79: embedded at build time, part of the build's cache key, checked on the staged exe
+        names = [s.get('name', '') for s in self.steps]
+        check = [i for i, s in enumerate(self.steps) if 'ci.py check-server-manifest' in str(s.get('run', ''))]
+        self.assertEqual(len(check), 1)
+        self.assertIn('build/stage/whisper.cpp/whisper-server.exe', self.steps[check[0]]['run'])
+        self.assertLess(names.index('Stage q8_0'), check[0])
+        self.assertLess(check[0], names.index('Smoke - bundled whisper-server on the CPU'))
+        restore = [s for s in self.steps if s.get('id') == 'wcpp'][0]
+        self.assertIn('packaging/windows/whisper-server.manifest', restore['with']['key'])
+        with open(os.path.join(REPO, 'packaging', 'windows', 'build-whispercpp.ps1'), encoding='utf-8') as f:
+            script = f.read()
+        for needle in ('whisper-server.manifest', 'mt.exe', '-outputresource', 'activeCodePage'):
+            self.assertIn(needle, script)
 
     def test_the_other_steps_keep_the_checks_they_had(self):
         by_name = {n: argv for n, _, argv in self.invocations()}

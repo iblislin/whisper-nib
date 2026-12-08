@@ -3,8 +3,9 @@
 """
 #79: whisper-server crashes (0xC0000409) on Windows while loading a model whose path has
 non-ASCII characters, because whisper.cpp opens -m / -vm through the ANSI code page. The
-backend gives it the file's 8.3 short path instead (whispercpp_backend.process_paths), or
-refuses with a clear error when there is none.
+backend passes the full path as UTF-8 when whisper-server's manifest sets activeCodePage UTF-8
+(Windows 10 1903+, server_reads_utf8); else the file's 8.3 short path; else it refuses with a
+clear error (whispercpp_backend.process_paths).
 
 The process's working directory is never the model's folder: ggml's backend loader
 (GGML_BACKEND_DL) also searches the current directory for ggml-*.dll, and a model folder is
@@ -23,6 +24,7 @@ from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from whisperwriter import whispercpp_backend as wcpp  # noqa: E402
@@ -54,6 +56,16 @@ class ProcessPaths(unittest.TestCase):
         for platform in ('linux', 'darwin'):
             self.assertEqual(wcpp.process_paths('/m/中文/a.bin', '/m/中文/v.bin', platform),
                              ('/m/中文/a.bin', '/m/中文/v.bin'))
+
+    def test_a_utf8_server_gets_the_full_path_and_no_lookup(self):
+        short = mock.Mock()
+        self.assertEqual(wcpp.process_paths(MODEL, VAD, WIN, short, utf8=True), (MODEL, VAD))
+        self.assertEqual(wcpp.process_paths(MODEL, None, WIN, short, utf8=True), (MODEL, None))
+        short.assert_not_called()
+
+    def test_a_utf8_server_never_needs_8_3_names(self):
+        # the runner's D: has none: the lookup would fail, and the full path still goes through
+        self.assertEqual(wcpp.process_paths(MODEL, VAD, WIN, lambda path: None, utf8=True), (MODEL, VAD))
 
     def test_a_non_ascii_path_becomes_its_short_path(self):
         self.assertEqual(wcpp.process_paths(MODEL, VAD, WIN, short_of(SHORT)), (SHORT_MODEL, SHORT_VAD))
@@ -111,6 +123,37 @@ class ServerCwd(unittest.TestCase):
         self.assertIsNone(wcpp.server_cwd('whisper-server.exe', WIN))
 
 
+class ServerReadsUtf8(unittest.TestCase):
+    def test_needs_windows_1903_and_the_manifest(self):
+        declares = mock.Mock(return_value=True)
+        for build, expected in ((17763, False), (18361, False), (18362, True), (26100, True)):
+            with self.subTest(build=build):
+                self.assertEqual(wcpp.server_reads_utf8(SERVER, WIN, build=build, declares=declares), expected)
+
+    def test_a_server_without_the_manifest_is_not_relied_on(self):
+        self.assertFalse(wcpp.server_reads_utf8(SERVER, WIN, build=26100, declares=lambda path: False))
+
+    def test_the_question_is_about_the_server_executable(self):
+        declares = mock.Mock(return_value=True)
+        wcpp.server_reads_utf8(SERVER, WIN, build=26100, declares=declares)
+        declares.assert_called_once_with(SERVER)
+
+    def test_never_off_windows(self):
+        declares = mock.Mock(return_value=True)
+        self.assertFalse(wcpp.server_reads_utf8('/opt/whisper-server', 'linux', build=26100, declares=declares))
+        declares.assert_not_called()
+
+    def test_the_real_check_reads_the_manifest_out_of_the_file(self):
+        import tempfile
+        from pe_fixture import PLAIN_MANIFEST, UTF8_MANIFEST, pe_with_manifest
+        with tempfile.TemporaryDirectory() as folder:
+            for text, expected in ((UTF8_MANIFEST, True), (PLAIN_MANIFEST, False)):
+                path = os.path.join(folder, 'whisper-server.exe')
+                with open(path, 'wb') as f:
+                    f.write(pe_with_manifest(text))
+                self.assertEqual(wcpp.server_reads_utf8(path, WIN, build=26100), expected)
+
+
 class ServerStart(unittest.TestCase):
     """What WhisperCppServer.start hands to Popen."""
 
@@ -119,7 +162,7 @@ class ServerStart(unittest.TestCase):
                 'vad_model_path': vad, 'use_gpu': False, 'flash_attn': 'auto', 'threads': 4,
                 'extra_args': []}
 
-    def start(self, opts, platform, short=None):
+    def start(self, opts, platform, short=None, utf8=False):
         spawn = mock.Mock(return_value=mock.Mock())
         logs = []
         self.server_log = mock.Mock()
@@ -127,9 +170,40 @@ class ServerStart(unittest.TestCase):
                                        bind=mock.Mock(return_value=False), log=logs.append)
         with mock.patch.object(wcpp.sys, 'platform', platform), \
                 mock.patch.object(wcpp, 'windows_short_path', short or short_of(SHORT)), \
+                mock.patch.object(wcpp, 'server_reads_utf8', mock.Mock(return_value=utf8)) as asked, \
                 mock.patch.object(server, '_wait_ready'), mock.patch.object(wcpp.threading, 'Thread'):
             server.start()
+        self.asked_about_utf8 = asked.call_args_list
         return spawn.call_args, logs
+
+    def test_a_utf8_server_is_given_the_full_path(self):
+        call, logs = self.start(self.opts(MODEL, VAD), WIN, utf8=True)
+        cmd = call.args[1]
+        self.assertEqual(cmd[cmd.index('-m') + 1], MODEL)
+        self.assertEqual(cmd[cmd.index('-vm') + 1], VAD)
+        self.assertEqual(self.asked_about_utf8, [mock.call(SERVER)])
+        self.assertEqual(call.kwargs['cwd'], 'C:\\app\\whisper.cpp', 'never the model folder')
+        self.assertEqual(len(logs), 1)
+        self.assertIn('as UTF-8', logs[0])
+        self.assertNotIn('中文', logs[0], 'the log line names no path')
+        (event,), _ = self.server_log.event.call_args
+        self.assertIn('as UTF-8', event)
+        self.assertNotIn('中文', event)
+
+    def test_a_utf8_server_does_not_need_the_short_path(self):
+        call, _ = self.start(self.opts(MODEL, VAD), WIN, short=lambda path: None, utf8=True)
+        self.assertEqual(call.args[1][call.args[1].index('-m') + 1], MODEL)
+
+    def test_an_old_windows_or_a_server_without_the_manifest_falls_back_to_the_short_path(self):
+        call, logs = self.start(self.opts(MODEL, VAD), WIN, utf8=False)
+        cmd = call.args[1]
+        self.assertEqual(cmd[cmd.index('-m') + 1], SHORT_MODEL)
+        self.assertIn('8.3 short name', logs[0])
+        self.assertNotIn('as UTF-8', logs[0])
+
+    def test_ascii_paths_do_not_look_at_the_server_executable(self):
+        self.start(self.opts(ASCII_MODEL, ASCII_VAD), WIN, utf8=True)
+        self.assertEqual(self.asked_about_utf8, [])
 
     def test_non_ascii_model_path_is_passed_as_its_short_path(self):
         call, logs = self.start(self.opts(MODEL, VAD), WIN)

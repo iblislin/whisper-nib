@@ -191,15 +191,17 @@ ggml-vulkan 沒有 CPU fallback，device lost 會讓 whisper-server 整個結束
 
 ## 模型路徑含中文（Windows，#79）
 
-whisper.cpp 在 Windows 以 ANSI 字碼頁開啟 `-m`／`-vm` 的檔案，路徑含中文時會被轉壞，server 以 0xC0000409 結束。`whispercpp_backend.process_paths(model, vad)` 決定實際給 server 的參數：
+whisper.cpp 在 Windows 以 ANSI 字碼頁讀 `-m`／`-vm` 的路徑，含中文時會被轉壞，server 以 0xC0000409 結束。解法分三層，由 `whispercpp_backend.process_paths(model, vad, utf8=…)` 決定實際給 server 的參數：
 
-- 路徑全是 ASCII（或不是 Windows）：照舊，不改任何東西。
-- 否則：對該檔案取 8.3 短路徑（`GetShortPathNameW`），且只在結果是純 ASCII 時採用（磁碟機停用 8.3 時 Windows 會原樣回傳長路徑）。
-- 沒有 ASCII 形式：`WhisperCppError`，訊息請使用者把檔案移到純 ASCII 路徑或啟用 8.3 短檔名（有 zh-TW 翻譯，經 `ENGINE_FAILED` 通知顯示）。
-- 用到短路徑時，`whisper-server.log` 與 console 各記一行（只含短檔名，不含路徑）。
+1. **主要作法：manifest。** `whisper-server.exe` 在建置時（`packaging/windows/build-whispercpp.ps1` 以 `mt.exe` 嵌入 `packaging/windows/whisper-server.manifest`）帶有 `<activeCodePage>UTF-8</activeCodePage>`。Windows 10 1903（build 18362）以後，這讓該程序的 argv 與 ANSI 檔案 API 都是 UTF-8，完整的中文路徑原樣傳入即可，**不需要 8.3 短檔名**（資料碟、受管理的電腦常把它停用）。app 啟動 server 前用 `pe_resources.declares_utf8_code_page()` 讀 exe 的 RT_MANIFEST，確認真的有這個設定（使用者自己指定的 server 可能沒有），且 `server_reads_utf8()` 檢查 Windows build ≥ 18362。
+2. **後備：8.3 短路徑**（`GetShortPathNameW`），用在舊版 Windows 或沒有 manifest 的 server，且只在結果是純 ASCII 時採用（停用 8.3 時 Windows 會原樣回傳長路徑）。
+3. **都不行：** `WhisperCppError`，請使用者把檔案移到純 ASCII 路徑或啟用 8.3 短檔名（有 zh-TW 翻譯，經 `ENGINE_FAILED` 通知顯示）。
+
+路徑全是 ASCII（或不是 Windows）時什麼都不改。用到非 ASCII 路徑時，`whisper-server.log` 與 console 各記一行（說明是 UTF-8 還是短檔名，只含檔名、不含路徑）。
+
 - **絕不把工作目錄設成模型所在資料夾**：Windows 版 whisper.cpp 以 `GGML_BACKEND_DL=ON` 建置，ggml 的 backend 載入器除了執行檔所在資料夾，也會搜尋目前工作目錄的 `ggml-*.dll`；模型資料夾（下載、桌面）使用者可寫，等於讓人放一個 DLL 就被載入。因此 Windows 上 `server_cwd()` 明確把工作目錄設為 `whisper-server.exe` 自己的資料夾（原本是繼承 app 的工作目錄，隨啟動方式而異）；其他平台不變。
 - `whisper-server.exe` 本身在中文路徑可以正常啟動，所以呼叫方式不動。提示詞 token 數由 Python 直接讀模型檔計算，不經 whisper.cpp，不受影響。
-- Windows CI 的 `smoke-nonascii` 把整個 staged app 複製到 `build\非 ASCII 路徑\`，印出模型的 8.3 短路徑，再跑 `--selftest --load-only`，並要求 `whisper-server.log` 有上述那一行。
+- CI：`check-server-manifest` 讀 staged `whisper-server.exe` 的 RT_MANIFEST，沒有 `activeCodePage UTF-8` 就讓建置失敗；`smoke-nonascii` 把整個 staged app 複製到 `build\非 ASCII 路徑\`，印出傳給 server 的完整模型路徑，跑 `--selftest --load-only`，並要求 `whisper-server.log` 的那一行是 UTF-8 路線（不是短檔名後備）。whisper.cpp 的建置結果有快取，快取 key 含 `build-whispercpp.ps1` 與 manifest 檔的 hash。
 
 ## Phase 2 需要的東西（未做）
 

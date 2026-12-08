@@ -20,8 +20,9 @@ Subcommands:
     smoke-server                     bundled whisper-server.exe on the CPU answers jfk.wav
     smoke-selftest                   the frozen app's --selftest (config, backend, OpenCC)
     smoke-kill                       killing the app also kills its whisper-server child
+    check-server-manifest PATH       whisper-server.exe carries the activeCodePage UTF-8 manifest (#79)
     smoke-nonascii                   the staged app copied into a folder named with Chinese characters
-                                     and a space still loads its model (#79)
+                                     and a space still loads its model, from its full UTF-8 path (#79)
     build-info                       write build-info.json (version, commit, build date)
     notices                          write THIRD_PARTY_NOTICES.txt; fail on a missing licence
     update-check                     the frozen app's updater check against the real API
@@ -587,6 +588,29 @@ def cmd_smoke_selftest(args):
 
 NON_ASCII_DIR = '非 ASCII 路徑'      # Chinese characters and a space, as in the #79 report
 NON_ASCII_NOTE = 'the model path has non-ASCII characters'    # the backend's whisper-server.log line
+NON_ASCII_UTF8 = 'as UTF-8'      # ... and the part of it that says the manifest route was taken
+
+
+def check_server_manifest(path):
+    """#79: whisper-server.exe carries a manifest with activeCodePage UTF-8, which is what lets
+    it open a model whose path has Chinese characters. Reads the RT_MANIFEST resource (standard
+    library only, src/whisperwriter/pe_resources.py); a build without it fails here instead of
+    shipping."""
+    from whisperwriter import pe_resources
+    try:
+        with open(path, 'rb') as f:
+            texts = pe_resources.manifests(f.read())
+    except (OSError, ValueError, KeyError, IndexError, struct.error) as e:
+        fail(f'{path}: cannot read its manifest: {e}')
+    if not texts:
+        fail(f'{path} has no manifest resource: a model path with Chinese characters would not load')
+    if not any(pe_resources.manifest_utf8_code_page(t) for t in texts):
+        fail(f'{path} has a manifest without activeCodePage UTF-8:\n' + '\n'.join(texts))
+    ok(f'{path}: manifest with activeCodePage UTF-8 ({os.path.getsize(path)} bytes)')
+
+
+def cmd_check_server_manifest(args):
+    check_server_manifest(args.path)
 
 
 def cmd_smoke_nonascii(args):
@@ -602,26 +626,26 @@ def cmd_smoke_nonascii(args):
     print(f'non-ASCII app folder: {dest}  (ascii form {dest!a})', flush=True)
     shutil.copytree(args.stage, dest)
     try:
-        # The app hands whisper-server the 8.3 short path of a non-ASCII model path. Show the
-        # one it will use, and stop here when the volume has no 8.3 names: nothing then proves
-        # the workaround (the app itself would refuse with its own error).
-        from whisperwriter import whispercpp_backend as wcpp
+        # The app hands whisper-server this full UTF-8 path, which its manifest makes readable
+        # (activeCodePage UTF-8); no 8.3 names are needed, and the runner's D: has none.
         model = os.path.join(dest, 'models', INSTALLED_MODEL_NAME)
-        short = wcpp.windows_short_path(model)
-        print(f'model: {model}\nits 8.3 short path: {short}', flush=True)
-        if not short or not short.isascii():
-            fail('this volume has no 8.3 short names; the test needs a folder where they exist '
-                 '(the runner\'s C: normally has them)')
+        print(f'model path given to whisper-server: {model}  (ascii form {model!a})', flush=True)
+        check_server_manifest(os.path.join(dest, 'whisper.cpp', 'whisper-server.exe'))
         rep = run_selftest(os.path.join(dest, APP_EXE), args.wav, args.report,
                            extra=load_only_flag(args.load_only))
         app_log_tail(25)
         check_selftest_report(rep, expect_probe=expected_probe(), model_source='bundled',
                               load_only=args.load_only)
         with open(rep['server_log'], encoding='utf-8', errors='replace') as f:
-            if not any(NON_ASCII_NOTE in line for line in f):
-                fail(f'the engine loaded, but whisper-server.log lacks "{NON_ASCII_NOTE}": '
-                     'the workaround was not what made it work')
-        ok(f'selftest from a non-ASCII folder ({dest!a}): the model loaded through the base-name workaround')
+            notes = [line.rstrip() for line in f if NON_ASCII_NOTE in line]
+        print('\n'.join(notes), flush=True)
+        if not notes:
+            fail(f'the engine loaded, but whisper-server.log lacks "{NON_ASCII_NOTE}": '
+                 'the non-ASCII path was not what it was given')
+        if not any(NON_ASCII_UTF8 in line for line in notes):
+            fail(f'whisper-server was not given the path as UTF-8 (log: {notes[-1]!a}): the manifest '
+                 'route is what this step proves, and the 8.3 short path is only the fallback')
+        ok(f'selftest from a non-ASCII folder ({dest!a}): the model loaded from its full UTF-8 path')
     finally:
         shutil.rmtree(dest, ignore_errors=True)
 
@@ -1917,6 +1941,10 @@ def main(argv=None):
     p.add_argument('--load-only', action='store_true',
                    help='the installed app starts its engine and stops: no transcription (#12)')
     p.set_defaults(func=cmd_smoke_selftest)
+
+    p = sub.add_parser('check-server-manifest')
+    p.add_argument('path')
+    p.set_defaults(func=cmd_check_server_manifest)
 
     p = sub.add_parser('smoke-nonascii')
     for name in ('--stage', '--wav', '--report'):

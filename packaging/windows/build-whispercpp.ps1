@@ -68,6 +68,31 @@ Step 'build'
 cmake --build $build --config Release -j $env:NUMBER_OF_PROCESSORS
 
 $bin = Join-Path $build 'bin\Release'
+
+# #79: whisper.cpp reads -m / -vm from its narrow argv through the ANSI code page, so a model
+# path with Chinese characters is mangled and the load aborts (0xC0000409). An application
+# manifest with activeCodePage UTF-8 (Windows 10 1903+) makes that code page UTF-8, and the full
+# path then works as it is. mt.exe comes with the Windows SDK, which the runner has. It merges
+# with the manifest the linker already embedded; an exe with none gets ours as its first.
+Step 'embed the UTF-8 code page manifest in whisper-server.exe'
+$manifest = Join-Path $PSScriptRoot 'whisper-server.manifest'
+$server = Join-Path $bin 'whisper-server.exe'
+$mt = Get-ChildItem (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin\*\x64\mt.exe') -ErrorAction SilentlyContinue |
+    Sort-Object FullName -Descending | Select-Object -First 1
+if (-not $mt) { throw 'mt.exe (Windows SDK) not found' }
+try {
+    & $mt.FullName -nologo -manifest $manifest "-inputresource:$server;#1" "-outputresource:$server;#1"
+} catch {
+    Write-Host "no manifest to merge with ($_); embedding ours alone"
+    & $mt.FullName -nologo -manifest $manifest "-outputresource:$server;#1"
+}
+$readBack = Join-Path $work 'whisper-server.read-back.manifest'
+& $mt.FullName -nologo "-inputresource:$server;#1" "-out:$readBack"
+if ((Get-Content -Raw $readBack) -notmatch '(?i)<activeCodePage[^>]*>\s*UTF-8\s*</activeCodePage>') {
+    throw 'whisper-server.exe has no activeCodePage UTF-8 manifest after mt.exe'
+}
+Write-Host 'whisper-server.exe carries activeCodePage UTF-8'
+
 Step "collect from $bin"
 if (Test-Path $Out) { Remove-Item -Recurse -Force $Out }
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
