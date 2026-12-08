@@ -447,9 +447,9 @@ class WhisperWriterApp(QObject):
 
         first_run = config_seeded or not ConfigManager.config_file_exists()
 
-        # #69: the settings window and the correction popup are built after the tray, in
-        # _build_deferred() (queued by initialize_components), or earlier by whoever needs
-        # one first (_ensure_settings_window / _ensure_correction_popup).
+        # #69: the settings window and the correction popup are built after the tray and the
+        # first engine, in _build_deferred() (queued by _engine_loaded), or earlier by whoever
+        # needs one first (_ensure_settings_window / _ensure_correction_popup).
         self.settings_window = None
         self.correction_popup = None
         self.load_times = load_times.LoadTimes(app_paths.load_times_path())
@@ -513,7 +513,8 @@ class WhisperWriterApp(QObject):
         return popup
 
     def _build_deferred(self):
-        """What start-up leaves until after the tray: the window and the popup (#69)."""
+        """What start-up leaves until after the tray and the first engine: the window and the
+        popup (#69)."""
         if getattr(self, '_shutting_down', False):
             return
         self._ensure_settings_window()
@@ -644,12 +645,13 @@ class WhisperWriterApp(QObject):
         if sys.platform == 'win32':
             # After the tray, so that a fallback hotkey can be announced as a notice.
             self.setup_correction_hotkey()
-        # #69: the window and the popup come after the tray, one event-loop turn later (a
-        # window handed in beforehand, as the tests do, is wired at once).
+        # #69: the window and the popup come after the tray and the first engine (a window
+        # handed in beforehand, as the tests do, is wired at once).
         self._components_ready = True
         if getattr(self, 'settings_window', None) is not None:
             self._attach_built_window()
-        QTimer.singleShot(0, self._build_deferred)
+        # _engine_loaded() queues the build, so that it never overlaps the engine's load.
+        self._deferred_build_pending = True
         # Last: the engine is built on a worker thread, and everything that needs it (the
         # engine's notices, the first update check) waits for _engine_loaded().
         self.load_engine()
@@ -722,6 +724,17 @@ class WhisperWriterApp(QObject):
         for callback in callbacks:
             _run_logged('a callback waiting for the engine', callback)
         self.reload_backend_if_pending()
+        self._schedule_deferred_build()
+
+    def _schedule_deferred_build(self):
+        """Queue the window and popup build, once, for after the first engine (#69). Never while
+        the engine loads: building them then cost Windows B 5 s of model load (2.7 s -> 8.0 s,
+        the GUI thread's Python work competing with the loader and the log reader for the GIL),
+        and the hand-over waited behind it. A stub host that never ran initialize_components()
+        has nothing pending."""
+        if getattr(self, '_deferred_build_pending', False):
+            self._deferred_build_pending = False
+            QTimer.singleShot(0, self._build_deferred)
 
     def _record_first_load(self, model):
         """Store how long the first load took, as a rebuild does (§11.6), so the overlay of

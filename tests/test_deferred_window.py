@@ -55,8 +55,12 @@ class Base(unittest.TestCase):
         self.window.correction_state = 'not a state object'
         self.popup = mock.MagicMock(name='popup')
 
+        self.host = None                      # set by start()
+        self.engine_loading_at_build = []     # _engine_loading when the window was built
+
         def app_window():
             self.events.append('AppWindow')
+            self.engine_loading_at_build.append(getattr(self.host, '_engine_loading', None))
             return self.window
 
         def popup_cls(state=None):
@@ -132,6 +136,87 @@ class TrayFirst(Base):
                         phases.index('Startup: settings window ready'))
         self.assertLess(phases.index('Startup: settings window ready'),
                         phases.index('Startup: correction popup ready'))
+
+
+class EngineFirst(Base):
+    """The engine's load is never overlapped by the window build, and never waits behind it.
+
+    On Windows B the build (3 s of the GUI thread's Python work) ran while whisper-server loaded
+    the model: the load went from 2.7 s to 8.0 s and the engine came up 3 s later, so the tray
+    gained what dictation lost. Nothing here depends on the wall clock: the engine is held on an
+    Event, and "the window is built while the engine loads" is read off the order of events."""
+
+    def hold_engine(self, error=None):
+        gate = threading.Event()
+
+        def build():
+            gate.wait(10)
+            if error is not None:
+                raise error
+            return mock.MagicMock(name='engine')
+        main.create_local_model.side_effect = build
+        self.addCleanup(gate.set)
+        return gate
+
+    def test_the_window_is_not_built_while_the_engine_loads(self):
+        gate = self.hold_engine()
+        host = self.start(settle=False)
+        for _ in range(50):                      # more event-loop turns than any deferral needs
+            APP.processEvents()
+        self.assertTrue(host._engine_loading)
+        self.assertEqual(self.events, ['tray'])
+        gate.set()
+        self.assertTrue(pump(lambda: not host._engine_loading))
+        self.assertTrue(pump(lambda: host.correction_popup is not None))
+        self.assertEqual(self.events, ['tray', 'AppWindow', 'CorrectionPopup'])
+        self.assertEqual(self.engine_loading_at_build, [False])
+        self.assertIsNotNone(host.local_model)
+
+    def test_a_slow_window_does_not_delay_the_engine_hand_over(self):
+        # The window is slow: it takes a clock-less "2 s" by blocking the GUI thread until the
+        # test lets it go. The engine must already be in place when that build starts, i.e. its
+        # hand-over (a queued job for the GUI thread) is not stuck behind the build.
+        release = threading.Event()
+        built = []
+        host = self.start(settle=False)
+
+        def slow_window():
+            self.events.append('AppWindow')
+            built.append(host.local_model)       # what the GUI thread had adopted by then
+            release.set()
+            return self.window
+        with mock.patch.object(main, 'AppWindow', slow_window):
+            self.assertTrue(pump(lambda: not host._engine_loading))
+            self.assertTrue(pump(lambda: host.settings_window is not None))
+        self.assertTrue(release.is_set())
+        self.assertEqual(len(built), 1)
+        self.assertIsNotNone(built[0], 'the build began before the engine was adopted')
+
+    def test_a_failed_engine_still_gets_the_window_afterwards(self):
+        gate = self.hold_engine(error=RuntimeError('no GPU'))
+        host = self.start(settle=False)
+        self.assertEqual(self.events, ['tray'])
+        gate.set()
+        self.assertTrue(pump(lambda: not host._engine_loading))
+        self.assertTrue(pump(lambda: host.correction_popup is not None))
+        self.assertEqual(self.engine_loading_at_build, [False])
+        self.assertIsNotNone(host._engine_error)
+
+    def test_a_tray_click_while_the_engine_loads_still_builds_the_window_at_once(self):
+        self.hold_engine()
+        host = self.start(settle=False)
+        host.show_window()
+        self.window.bring_to_front.assert_called_once_with()
+        self.assertEqual(self.engine_loading_at_build, [True])    # on demand: not deferred
+        self.assertEqual(self.events, ['tray', 'AppWindow'])
+
+    def test_the_build_is_queued_once(self):
+        host = self.start()
+        self.events.clear()
+        with mock.patch.object(main.QTimer, 'singleShot') as single_shot:
+            host._engine_loaded(mock.MagicMock(), None)    # a rebuild's hand-over would too
+        single_shot.assert_not_called()
+        self.assertEqual(self.events, [])
 
 
 class NeededBeforeTheDeferredBuild(Base):

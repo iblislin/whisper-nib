@@ -548,6 +548,8 @@ class InitializeSpec(Base):
         self.window = mock.MagicMock(name='window')
         self.host_obj = self.host(settings_window=self.window, app=APP)
         host = self.host_obj
+        # a deferred build still queued when a test ends must not run in the next test (#69)
+        self.addCleanup(setattr, host, '_shutting_down', True)
         self.update_controller = None
         self.sim = mock.MagicMock(name='sim')
         self.listener = mock.MagicMock(name='listener')
@@ -616,6 +618,8 @@ class InitializeSpec(Base):
             self.host_obj.initialize_components()
         if wait_for_engine:
             self.assertTrue(pump(lambda: not self.host_obj._engine_loading))
+            # #69: the popup is built once the engine has arrived
+            self.assertTrue(pump(lambda: self.host_obj.correction_popup is not None))
         return self.host_obj
 
     def test_state_fields_start_clean(self):

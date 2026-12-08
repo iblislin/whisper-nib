@@ -325,8 +325,13 @@ On Windows B the tray appeared 3 s after "Qt ready", 2.4 s of it building `AppWi
   `CorrectionPopup(state=<that state if it is a CorrectionState, else None>)`, connects
   `paste_requested` to `paste_correction`, sets `last_paste.popup_active = popup.in_use`, and
   prints `correction popup ready`.
-- `_build_deferred()` (queued by `initialize_components` with `QTimer.singleShot(0, ...)`, so it
-  runs one event-loop turn after the tray): the two `_ensure_*` calls, window first. A launch
+- `_build_deferred()` (queued by `_schedule_deferred_build()` at the end of `_engine_loaded`,
+  once, with `QTimer.singleShot(0, ...)`, when `initialize_components` left
+  `_deferred_build_pending` set): the two `_ensure_*` calls, window first. **After the first
+  engine, never during its load**: built while whisper-server loaded the model, the window cost
+  Windows B 5 s of model load (2.7 s to 8.0 s: the GUI thread's Python work holds the GIL that
+  the loader thread and whisper-server's log reader need) and the engine's hand-over, a queued
+  GUI job, waited behind it. A launch
   that needs the window earlier (first run, a tray click, a wake request) builds it there; the
   deferred call then finds both built and does nothing.
 - Nothing may see `None`: `open_correction_popup`, `toggle_correction_popup` (IPC `toggle` and
@@ -390,7 +395,7 @@ is built last, on a worker thread (§9.1).
     can be announced as a notice; it does not need the engine). Its hotkey calls
     `toggle_correction_popup`, which builds the popup when it is not there yet.
 12. `_components_ready = True`; when a window already exists (handed in), `_attach_built_window()`
-    at once (§8.1); then `QTimer.singleShot(0, self._build_deferred)`.
+    at once (§8.1); `_deferred_build_pending = True` (`_engine_loaded` queues the build).
 13. `self.load_engine()` (§9.1) — last; `initialize_components` returns without waiting for it.
 
 ### 9.1 The first engine: `load_engine()` and `_engine_loaded(model, error)` (#50)

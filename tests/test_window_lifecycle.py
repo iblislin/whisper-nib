@@ -148,6 +148,13 @@ def build_app(testcase, window=None):
         APP.processEvents()
         time.sleep(0.005)
     testcase.assertFalse(host._engine_loading, 'the engine was never handed over')
+    # #69: the popup is built once the engine has arrived; drain it while CorrectionPopup is
+    # still patched, and let nothing queued outlive the test
+    deadline = time.monotonic() + 10
+    while getattr(host, 'correction_popup', None) is None and time.monotonic() < deadline:
+        APP.processEvents()
+        time.sleep(0.005)
+    testcase.addCleanup(setattr, host, '_shutting_down', True)
     return host
 
 
