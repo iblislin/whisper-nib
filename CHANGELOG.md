@@ -14,6 +14,7 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
   - **舊檔名**：每個 Release 另外附一份內容完全相同的 `WhisperWriter-zhTW-<版本>-app.msi`，讓已安裝的 0.1.3 到 0.2.1 更新程式找得到新版（保留到 0.4.0）；`SHA256SUMS.txt` 兩個檔名都列。
   - **Linux**：啟動腳本改名為 `bin/whispernib`（`bin/whisperwriter` 保留為指向它的連結，到 0.4.0）；systemd 服務改名為 `whispernib.service`（`SyslogIdentifier=whispernib`）。`tools/migrate-linux-names.sh` 預設只列出要做的事，`--apply` 才重建 `~/bin` 與 `~/.config/systemd/user` 的連結；`~/.xinitrc` 這類 dotfile 只印出建議的寫法，不會修改。`whisper-review-web` 與 `tools/dictation_stats.py` 同時讀新舊兩個 unit 名稱的 journal。
   - 更新程式的 User-Agent 改為 `WhisperNib-updater`；來源仍只查舊 repo，新的公開 repo 與雙邊上架是之後的步驟。
+- **狀態頁的活動熱度圖移到 Logo 下方（#73）**：熱度圖不再有「口述活動」標題，緊接在問題提示（有問題才出現）之後、狀態表格之前；拿掉「過去一年口述了 N 天…」那句話和指標按鈕組，改成三個等寬、唯讀的後綴框（`N 字`、`N 段`、`N token`，過去 365 天的總數）。點框（或 Tab 到框按 Enter／空白鍵）就切換熱度圖的上色依據，目前使用的框框線是主色；有口述的天數放在框的提示文字裡。
 - **啟動時系統匣圖示更早出現（#69）**：設定視窗與修正視窗不再擋在系統匣圖示前面，改在第一個引擎載入之後（或第一次需要它們時）才建立。
 - **個人的 profile 資料夾（#43）**：使用者自己的 profile 放在使用者資料夾底下的 `profiles\`（Windows 是上述規則選出的資料夾，全新安裝為 `%APPDATA%\WhisperNib\profiles`；Linux 是 `~/.config/whisperwriter/profiles`），`WHISPERWRITER_PROFILES_DIR` 可以指定別的位置；`bin/` 的 Python 指令改用 `$WHISPERWRITER_PYTHON`（預設 `~/venv/whisper-writer`）啟動，不再寫死家目錄。
 

@@ -107,6 +107,14 @@ ELEMENTS = [
             'elements/input: ui right labeled input', STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
             notes='the harness has the left labeled input; the right one is pending',
             fixed='hover (as the text input)', was={'states': {'hover': N}}),
+    element('Read-only labeled value (choice)',
+            ['semantic_qt.ValueBox', 'semantic_qt._ValueControl[value-box-control]'],
+            'elements/input: ui right labeled input (readonly)', STYLED, None,
+            S(Y, NA, Y, NA, NA), 'qss',
+            notes='0.2.1 #73: semantic_qt.ValueBox, a label dressed as the input of a right '
+                  'labeled input (no caret, no selectable text, pointing hand); the chosen one of '
+                  'a few boxes has a PRIMARY border, darker while focused (a dynamic property, not a pseudo-state, '
+                  'so no `active` rule)'),
     element('Left labeled dropdown (icon label)',
             ['semantic_qt.Dropdown[left-labeled-input-control]', 'semantic_qt.IconLabel[left-input-label]',
              'semantic_qt.IconPrefixedInput'],
@@ -248,7 +256,7 @@ ELEMENTS = [
     element('Activity heatmap grid', ['HeatmapGrid'], 'none (Fomantic has no calendar heatmap)',
             STYLED, None, S(Y, NA, NA, NA, NA), 'painted',
             notes='ui/activity_heatmap.py (#16): 53 x 7 cells in 5 levels of PRIMARY, hover ring '
-                  'and a popup tooltip; the metric is chosen by a semantic_qt.ButtonGroup'),
+                  'and a popup tooltip; the metric is chosen by three semantic_qt.ValueBox totals under it'),
     element('Tray menu', ['QMenu'], 'modules/dropdown: ui dropdown .menu', STYLED, None,
             S(Y, NA, NA, Y, NA), 'none',
             notes='item hover is `QMenu::item:selected`'),

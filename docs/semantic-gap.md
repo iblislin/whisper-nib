@@ -8,8 +8,8 @@ Counted per element KIND (containers are not counted); the platform elements del
 
 | | harness | styled | plain | total |
 |---|---|---|---|---|
-| start of rc.5 | 13 | 29 | 7 | 49 |
-| after rc.5 | 13 | 32 | 4 | 49 |
+| start of rc.5 | 13 | 30 | 7 | 50 |
+| after rc.5 | 13 | 33 | 4 | 50 |
 
 The walk covered **22** scenes. Widgets of a `plain` element in them: none. (Widget counts are not in this document: they follow the machine, e.g. how many rows the diagnostics table has; `tools/semantic_gap.py --walk` prints them.)
 
@@ -29,7 +29,7 @@ States still **missing** where Fomantic defines them and the application can rea
 |---|---|---|---|---|---|---|---|---|---|---|
 | Button (grey, primary, basic) | elements/button: ui button, ui primary button, ui basic button | harness | button | yes | yes | yes | yes | yes | seen in 17 scenes | loading: `set_loading` (button.css `.ui.loading.button`) |
 | Icon button | elements/button: ui icon button | styled |  | yes | yes | yes | yes | n/a | seen in 4 scenes |  |
-| Button group (choose a state) | elements/button: ui buttons (the selected member primary) | styled |  | yes | yes | yes | yes | n/a | seen in 6 scenes |  |
+| Button group (choose a state) | elements/button: ui buttons (the selected member primary) | styled |  | yes | yes | yes | yes | n/a | seen in 5 scenes |  |
 | Button group (actions) | elements/button: ui buttons (grey + primary) | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
 | Vertical tab item | collections/menu: ui vertical tabular menu .item | harness | menu | yes | yes | yes | yes | n/a | seen in 1 scene |  |
 | Chip delete icon | elements/label: .delete.icon | styled |  | yes | n/a | n/a | n/a | n/a | seen in 2 scenes |  |
@@ -37,14 +37,15 @@ States still **missing** where Fomantic defines them and the application can rea
 | Text input | elements/input: ui input | harness | input | yes | n/a | yes | yes | n/a | seen in 4 scenes | hover: border rgba(34,36,38,.35) (input.css `input:hover:not(:focus)`) |
 | Action input (path display) | elements/input: ui action input | styled |  | yes | n/a | yes | yes | n/a | seen in 3 scenes | hover (as the text input) |
 | Number input | elements/input: ui input (type=number) | styled |  | yes | n/a | yes | yes | n/a | seen in 3 scenes | hover (as the text input) |
-| Right labeled number input | elements/input: ui right labeled input | styled |  | yes | n/a | yes | yes | n/a | seen in 2 scenes | hover (as the text input) |
+| Right labeled number input | elements/input: ui right labeled input | styled |  | yes | n/a | yes | yes | n/a | seen in 3 scenes | hover (as the text input) |
+| Read-only labeled value (choice) | elements/input: ui right labeled input (readonly) | styled |  | yes | n/a | yes | n/a | n/a | seen in 1 scene |  |
 | Left labeled dropdown (icon label) | elements/input: ui labeled input | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
 | Textarea | collections/form: ui form textarea | styled |  | yes | n/a | yes | yes | n/a | seen in 1 scene | hover (as the text input) |
 | Plain text box | collections/form: ui form textarea | styled |  | yes | n/a | yes | yes | n/a | seen in 4 scenes | hover (as the text input) |
 | Dropdown | modules/dropdown: ui selection dropdown | harness | dropdown | yes | yes | yes | yes | n/a | seen in 2 scenes |  |
 | Dropdown list item | modules/dropdown: .menu > .item, .active.item | harness | dropdown | yes | yes | n/a | n/a | n/a | seen in 2 scenes | active: the current value is bold (dropdown.css `.active.item`) |
 | Field (label above its control) | collections/form: ui form .field | harness | form-field | yes | n/a | n/a | yes | n/a | seen in 9 scenes |  |
-| Field help line | globals/site: muted text colour | styled |  | n/a | n/a | n/a | yes | n/a | seen in 8 scenes |  |
+| Field help line | globals/site: muted text colour | styled |  | n/a | n/a | n/a | yes | n/a | seen in 7 scenes |  |
 | Field note line | elements/header: ui orange / ui red header text colours | styled |  | n/a | n/a | n/a | yes | n/a | seen in 1 scene |  |
 | Error prompt | collections/form: .field .pointing.prompt.label | harness | form-field | n/a | n/a | n/a | n/a | n/a | seen in 7 scenes |  |
 | Restart badge | elements/label: ui small basic orange label | harness | label | n/a | n/a | n/a | yes | n/a | seen in 5 scenes |  |
@@ -83,6 +84,7 @@ Notes per element:
 - **Toggle**: painted by semantic_qt/toggle.py: hover, focus ring, 0.5 opacity when disabled, and the label text .95 black while pressed or on (`Toggle.text_color`)
 - **Text input**: `:active` is overridden by `:focus` (later in input.css) and a pressed input is always focused, so it is never visible; the hover border is input.css:106
 - **Right labeled number input**: the harness has the left labeled input; the right one is pending
+- **Read-only labeled value (choice)**: 0.2.1 #73: semantic_qt.ValueBox, a label dressed as the input of a right labeled input (no caret, no selectable text, pointing hand); the chosen one of a few boxes has a PRIMARY border, darker while focused (a dynamic property, not a pseudo-state, so no `active` rule)
 - **Left labeled dropdown (icon label)**: the sound-device dropdown with a label holding only a Phosphor icon before it (the harness has the left labeled input as a text input, not a dropdown)
 - **Plain text box**: border, radius and focus colour only (no padding rule, so a window may size the box from the font)
 - **Dropdown**: the editable one is `ui search selection dropdown` (search is pending in the harness); `active` is the open look
@@ -106,7 +108,7 @@ Notes per element:
 - **Waveform seek bar**: semantic_qt/waveform.py: focus ring; 0.5 opacity when disabled (slider.css); the pointing cursor is the hover cue (Fomantic's hover is the thumb's background, and there is no thumb)
 - **Recording badge**: drawn by ui/rec_indicator.py, pulses while recording (no Fomantic pulse)
 - **Page logo**: ui/app_window.py (rc.6 item 4): the engraved logo at the top of the 狀態 and 診斷 pages, rendered by icons.logo_pixmap; a picture has no states
-- **Activity heatmap grid**: ui/activity_heatmap.py (#16): 53 x 7 cells in 5 levels of PRIMARY, hover ring and a popup tooltip; the metric is chosen by a semantic_qt.ButtonGroup
+- **Activity heatmap grid**: ui/activity_heatmap.py (#16): 53 x 7 cells in 5 levels of PRIMARY, hover ring and a popup tooltip; the metric is chosen by three semantic_qt.ValueBox totals under it
 - **Tray menu**: item hover is `QMenu::item:selected`
 
 ### Not widgets in the tree
@@ -126,7 +128,7 @@ Notes per element:
 
 Each window, page, modal, popup and open drop-down list is built offscreen at its minimum size in zh-TW with synthetic data (`tools/semantic_gap.py`). The main window's pages are all in its widget tree at once, so each widget is attributed to the page that holds it. Each line lists the element kinds found in that scene.
 
-- **main window / 狀態**: Activity heatmap grid, Button (grey, primary, basic), Button group (choose a state), Dividing header, Field help line, Message, Page logo, Scroll bar, Status dot, Table
+- **main window / 狀態**: Activity heatmap grid, Button (grey, primary, basic), Dividing header, Message, Page logo, Read-only labeled value (choice), Right labeled number input, Scroll bar, Status dot, Table
 - **main window / 修正**: Action input (path display), Button (grey, primary, basic), Dividing header, Error prompt, Field (label above its control), Field help line, History list, Keycap, Message, Number input, Plain text, Plain text box, Restart badge, Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
 - **main window / 診斷**: Button (grey, primary, basic), Field (label above its control), Page logo, Plain text, Scroll bar, Table
 - **main window / 關於**: Button (grey, primary, basic), Field (label above its control), Message, Scroll bar, Table
@@ -156,7 +158,7 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 | Qt class | Calls | Becomes (element) | Where |
 |---|---|---|---|
 | `QCheckBox` | 1 | (a layout widget, no look of its own) | ui/review_dialog.py:119 |
-| `QLabel` | 17 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:178, evalset/ui.py:181, evalset/ui.py:193, evalset/ui.py:542 and 13 more |
+| `QLabel` | 16 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:178, evalset/ui.py:181, evalset/ui.py:193, evalset/ui.py:542 and 12 more |
 | `QLineEdit` | 2 | Text input | ui/settings_widgets.py:353, ui/settings_window.py:646 |
 | `QListWidget` | 1 | History list | ui/correction_panel.py:779 |
 | `QMenu` | 1 | Tray menu | tray.py:97 |

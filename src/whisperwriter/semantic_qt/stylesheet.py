@@ -64,6 +64,10 @@ ERROR = 'semanticError'
 # under a field's control), 'dividing-header', 'textarea', 'list-editor', 'count' (a list
 # editor's item count).
 ROLE = 'semanticRole'
+# A ValueBox (semantic_qt.value_box): chosen (its border turns PRIMARY), and, on its label, the
+# control having keyboard focus.
+VALUE_SELECTED = 'semanticSelected'
+VALUE_FOCUS = 'semanticValueFocus'
 # A field's note line (role 'field-note', Field.add_note): its level, as a dynamic property.
 NOTE_LEVEL = 'semanticLevel'
 NOTE_LEVELS = ('normal', 'warning', 'error')
@@ -461,6 +465,34 @@ QLabel[{ROLE}="left-input-label"] {{
 QLabel[{ROLE}="left-input-label"][{ERROR}="true"] {{
     background: {LABEL_ERROR_BACKGROUND};
     border-color: {LABEL_ERROR_BORDER};
+}}
+
+/* --- ValueBox: a read-only `ui right labeled input` that is also a choice -------------
+   The control is a QLabel (never a caret, never selectable text) dressed as the input above:
+   input.css `.ui.input > input` border / padding, `.ui.right.labeled.input` square right side
+   with a transparent edge against the label. The chosen box has a PRIMARY border all round
+   (its label's top / right / bottom edges included); focus darkens it to PRIMARY_FOCUS. */
+QLabel[{ROLE}="value-box-control"] {{
+    background: {PAGE_BACKGROUND};
+    color: {TEXT};
+    border: 1px solid {BORDER};
+    border-top-right-radius: 0px;
+    border-bottom-right-radius: 0px;
+    border-top-left-radius: {RADIUS_PX}px;
+    border-bottom-left-radius: {RADIUS_PX}px;
+    border-right-color: transparent;
+    padding: {pad(INPUT_PADDING_EM)};
+}}
+QLabel[{ROLE}="value-box-control"]:hover {{ border-color: {BORDER_HOVER}; border-right-color: transparent; }}
+QLabel[{ROLE}="value-box-control"]:focus {{
+    border-color: {FOCUS_INPUT};
+    color: {TEXT_STRONG};
+}}
+QLabel[{ROLE}="value-box-control"][{VALUE_SELECTED}="true"] {{ border-color: {PRIMARY}; }}
+QLabel[{ROLE}="value-box-control"][{VALUE_SELECTED}="true"]:focus {{ border-color: {PRIMARY_FOCUS}; }}
+QLabel[{ROLE}="input-label"][{VALUE_SELECTED}="true"] {{ border-color: {PRIMARY}; }}
+QLabel[{ROLE}="input-label"][{VALUE_SELECTED}="true"][{VALUE_FOCUS}="true"] {{
+    border-color: {PRIMARY_FOCUS};
 }}
 
 /* --- label.css: .ui.label chips and .ui.basic.label keycaps (ChipEditor) ------------- */
