@@ -1,9 +1,9 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 #
-# Dependencies of WhisperWriter zh-TW (#17), locked with hashes in poetry.lock. Not an installed
+# Dependencies of WhisperNib (#17), locked with hashes in poetry.lock. Not an installed
 # package (package-mode = false): the app is the package src/whisperwriter (#18), run in place as
-# `python -m whisperwriter` with src/ on the path (bin/whisperwriter), or the frozen Windows MSI.
+# `python -m whisperwriter` with src/ on the path (bin/whispernib), or the frozen Windows MSI.
 #
 # Groups:
 #   main     shared by the Linux source install and the Windows MSI

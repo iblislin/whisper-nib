@@ -1,4 +1,4 @@
-# WhisperWriter logo
+# WhisperNib logo
 
 A microphone whose stand ends in a pen nib, **carved into a pale blue (`#DFF0FF`) rounded
 square and lit from above** (rc.5 "C2-high", chosen 2026-12-06, issue #3). © 2026 Iblis Lin,

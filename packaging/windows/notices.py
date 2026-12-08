@@ -311,7 +311,7 @@ def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo):
               text('LICENSE.md', os.path.join(css_licences, 'Fomantic-UI-2.9.4-LICENSE.md'))
               + [('copyright', fomantic_copyright)],
               'https://github.com/fomantic/Fomantic-UI'),
-        Entry('WhisperWriter logo', '', 'Apache-2.0',
+        Entry('WhisperNib logo', '', 'Apache-2.0',
               text('LICENSE', os.path.join(repo, 'assets', 'logo', 'LICENSE')), ''),
         Entry('Model: whisper-large-v3-turbo (base of the bundled fine-tuned model)', '',
               'MIT (Copyright (c) 2022 OpenAI; see ' + MODEL_CARD_PATH + ')', openai_mit,
@@ -336,7 +336,7 @@ def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo):
 
 def hand_problems(entries):
     """Hand entries that must carry a text but do not (the CI build fails on these)."""
-    required = ('Python', 'whisper.cpp', 'Phosphor Icons', 'WhisperWriter logo',
+    required = ('Python', 'whisper.cpp', 'Phosphor Icons', 'WhisperNib logo',
                 'Semantic UI (semantic-ui-css)', 'Fomantic-UI (fomantic-ui-css)')
     # Every shipped model and the tokenizer vocabulary too: MIT needs its text with every copy.
     required_prefixes = ('Model: ', 'Whisper tokenizer')
@@ -346,9 +346,9 @@ def hand_problems(entries):
 
 
 def render(entries, hand):
-    out = ['WhisperWriter zh-TW: third-party notices',
+    out = ['WhisperNib: third-party notices',
            '',
-           'WhisperWriter zh-TW is Apache-2.0 (WhisperWriter-LICENSE.txt, with WhisperWriter-NOTICE.txt)',
+           'WhisperNib is Apache-2.0 (WhisperNib-LICENSE.txt, with WhisperNib-NOTICE.txt)',
            'from version 0.2.0-rc.8; earlier releases are GPL-3.0. The components below keep their',
            'own licences; each section names the licence and quotes its full text. The LGPL-3.0',
            'texts build on the GNU GPL version 3, whose text is GPL-3.0.txt in the same folder.',

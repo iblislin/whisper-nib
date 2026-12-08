@@ -92,7 +92,7 @@ class Staging(unittest.TestCase):
         with open(os.path.join(out, 'models', 'variant.txt'), encoding='utf-8') as f:
             self.assertEqual(f.read().strip(), 'f16')
         self.assertTrue(os.path.isfile(os.path.join(out, 'licenses', 'whisper.cpp-LICENSE.txt')))
-        self.assertTrue(os.path.isfile(os.path.join(out, 'licenses', 'WhisperWriter-LICENSE.txt')))
+        self.assertTrue(os.path.isfile(os.path.join(out, 'licenses', 'WhisperNib-LICENSE.txt')))
         self.assertFalse(os.path.exists(os.path.join(out, 'whisper.cpp', 'samples')), 'test audio not shipped')
 
     def test_restaging_replaces_the_previous_variant(self):
@@ -137,10 +137,10 @@ class Licences(unittest.TestCase):
                         '--notices', os.path.join(t, 'NOTICES.txt'))
             ldir = os.path.join(out, 'licenses')
             self.assertEqual(sorted(os.listdir(ldir)), [
-                'GPL-3.0.txt', 'THIRD_PARTY_NOTICES.txt', 'WhisperWriter-LICENSE.txt',
-                'WhisperWriter-NOTICE.txt'])
+                'GPL-3.0.txt', 'THIRD_PARTY_NOTICES.txt', 'WhisperNib-LICENSE.txt',
+                'WhisperNib-NOTICE.txt'])
             # the program's own licence is the repository's LICENSE: Apache-2.0, not the GPL text
-            with open(os.path.join(ldir, 'WhisperWriter-LICENSE.txt'), encoding='utf-8') as f:
+            with open(os.path.join(ldir, 'WhisperNib-LICENSE.txt'), encoding='utf-8') as f:
                 self.assertIn('Apache License', f.read(2000))
             with open(os.path.join(ldir, 'GPL-3.0.txt'), encoding='utf-8') as f:
                 self.assertIn('GNU GENERAL PUBLIC LICENSE', f.read(2000))
