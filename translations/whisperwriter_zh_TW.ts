@@ -2289,6 +2289,10 @@ The third-party components shipped with the program and the full texts of their 
         <translation>改回所有模型共用的值</translation>
     </message>
     <message>
+        <source>Use shared value</source>
+        <translation>改回共用值</translation>
+    </message>
+    <message>
         <source>No model is in use</source>
         <translation>目前沒有使用中的模型</translation>
     </message>

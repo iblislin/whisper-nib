@@ -89,6 +89,10 @@ side-less `ctrl+slash` still parses (either side) and is never migrated. Suspend
 while capturing. Settings that accept several alternatives (comma-separated) use the shared list
 editor, one captured chord per row.
 
+**The per-model scope pair** (「只用於目前的模型」 toggle + its revert button, #8, user 2026-12-09)
+sits at the form's one standard gap (`FIELD_MARGIN_EM`) in every row that has it; the button reads
+the short 「改回共用值」 ("Use shared value") and the full sentence is its tooltip.
+
 **List editors are ONE shared, reusable component** (`src/whisperwriter/semantic_qt/list_editor.py`; generic
 widgets live in the self-contained `src/whisperwriter/semantic_qt/` package, which must not import WhisperNib
 modules — app-specific composition such as key capture or the DSL lives in `src/whisperwriter/ui/`), configured per

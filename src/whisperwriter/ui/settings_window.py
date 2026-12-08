@@ -92,6 +92,7 @@ SCOPE_MODEL = QT_TRANSLATE_NOOP('settings_window', 'Value from: this model ({mod
 SCOPE_PROFILE = QT_TRANSLATE_NOOP('settings_window', 'Value from: the profile {profile}')
 SCOPE_TOGGLE = QT_TRANSLATE_NOOP('settings_window', 'Only for the model in use')
 SCOPE_RESET = QT_TRANSLATE_NOOP('settings_window', 'Back to the value for all models')
+SCOPE_RESET_SHORT = QT_TRANSLATE_NOOP('settings_window', 'Use shared value')   # the button; SCOPE_RESET is its tooltip
 SCOPE_NO_MODEL = QT_TRANSLATE_NOOP('settings_window', 'No model is in use')
 SCOPE_PROFILE_TIP = QT_TRANSLATE_NOOP(
     'settings_window', 'The profile {profile} sets this value; it wins over every other.')
@@ -439,11 +440,15 @@ class Setting:
         layout.setSpacing(0)
         controls = QHBoxLayout()
         controls.setContentsMargins(0, 0, 0, 0)
-        self.scope_toggle = Toggle(translate('settings_window', SCOPE_TOGGLE), False)
+        # the toggle's label and the button are two controls side by side: the form's one
+        # standard gap (.ui.form .field margin, 1em) between them, in every row (#8)
+        controls.setSpacing(theme.px(theme.FIELD_MARGIN_EM, max(1, self.window.fontInfo().pixelSize())))
+        self.scope_toggle =Toggle(translate('settings_window', SCOPE_TOGGLE), False)
         self.scope_toggle.setObjectName(f'{self.prefix}_scope_toggle')
         self.scope_toggle.toggled.connect(self.scope_toggled)
         controls.addWidget(self.scope_toggle)
-        self.scope_reset = QPushButton(translate('settings_window', SCOPE_RESET))
+        self.scope_reset = QPushButton(translate('settings_window', SCOPE_RESET_SHORT))
+        self.scope_reset.setToolTip(translate('settings_window', SCOPE_RESET))
         self.scope_reset.setObjectName(f'{self.prefix}_scope_reset')
         theme.mark(self.scope_reset, BASIC_VARIANT)
         self.scope_reset.setAutoDefault(False)
