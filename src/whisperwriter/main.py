@@ -1468,6 +1468,11 @@ if __name__ == '__main__':
         report_cannot_wake()
         sys.exit(single_instance.EXIT_NOT_RESPONDING)
     frozen_paths = app_paths.prepare_frozen_environment()
+    # #44 Q3: the renamed install keeps the GPU choice Windows had for the old exe paths
+    # (registry only, microseconds; before the selftest branch so CI exercises it too).
+    if frozen_paths is not None and sys.platform == 'win32' and not guest:
+        from whisperwriter import legacy_install
+        legacy_install.carry_over(app_paths.install_dir(), sys.executable)
     # The debug flags (docs/debug-trace.md): without --debug-trace / --replay / the environment
     # variable both calls return at once and the program is exactly what it was.
     debug_trace.install_log_stamps()

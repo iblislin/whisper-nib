@@ -93,6 +93,8 @@ hiddenimports = [
     'whisperwriter.tls', 'truststore',
     # 0.2.1: one WhisperWriter per user (src/whisperwriter/single_instance.py, used from the __main__ path)
     'whisperwriter.single_instance',
+    # 0.2.2 #44: the GPU preferences of the old exe paths (imported in the __main__ path)
+    'whisperwriter.legacy_install',
     # rc.5 item 22: the model folder, resolution and download (imported inside functions)
     'whisperwriter.models',
     'whisperwriter.update_ui', 'whisperwriter.key_capture', 'whisperwriter.sound_devices',
