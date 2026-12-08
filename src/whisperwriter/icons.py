@@ -179,6 +179,12 @@ LOGO_THIN_STROKE = 8.0          # on logo.svg's 256 grid
 LOGO_ENLARGE = 1.10             # the glyph is scaled by this about the square's centre ...
 LOGO_CENTRE_Y = 135.0           # ... taking its vertical centre (x centre is 128) to the middle
 LOGO_SUPERSAMPLE = 4
+# The nib's spin (#75) is a 3D turn about the vertical axis, seen in perspective: the eye is this
+# far from the nib's plane, in logo.svg grid units (the logo is 256 wide), so the look is the same
+# at every logo size and screen ratio. 1024 is Qt's own default distance for QTransform.rotate on
+# a 256 px picture (4 logo widths): the near edge of the ~77 unit wide nib looks at most 4 %
+# larger, a mild depth cue, and its width never grows beyond the resting nib's (0.1 % at most).
+LOGO_SPIN_PERSPECTIVE = 1024.0
 
 
 def _logo_source():
@@ -263,18 +269,22 @@ _logo_images = {}
 
 def _logo_image(physical, nib_angle=0.0):
     """The engraved logo as a physical x physical QImage, the nib turned `nib_angle` degrees
-    (clockwise) about the centre of its bounding box while everything else stays.
+    about the vertical (screen up-down) axis through the centre of its bounding box, in
+    perspective, while everything else stays. The microphone stands upright in the user's
+    picture: its Z axis is that vertical line, so the nib narrows to edge-on at 90 and 270
+    degrees and shows its back, mirrored, from 90 to 270.
 
     The resting logo (angle 0) is cached: it is drawn on every paint. A turned one is
-    rendered each time from the SVG (the nib painted under a rotated QPainter), never kept.
-    The light stays above the screen: the highlight shift is applied after the rotation.
+    rendered each time from the SVG (the nib painted under a QTransform with a Y-axis
+    rotation), never kept. The light stays above the screen: the highlight shift is applied
+    after the turn.
     """
     resting = nib_angle % 360.0 == 0.0
     image = _logo_images.get(physical) if resting else None
     if image is not None:
         return image
     from PySide6.QtCore import QByteArray, QRectF, Qt
-    from PySide6.QtGui import QColor, QImage, QPainter
+    from PySide6.QtGui import QColor, QImage, QPainter, QTransform
     from PySide6.QtSvg import QSvgRenderer
     hi = physical * LOGO_SUPERSAMPLE
 
@@ -312,12 +322,17 @@ def _logo_image(physical, nib_angle=0.0):
 
         def glyph_mask(dy=0.0):
             out = render(mic_svg, dy)       # the nib is painted last, as in the one-piece SVG
+            # A turn about the VERTICAL axis through the nib's centre, in perspective: QTransform
+            # applies the last call first, so this reads (to a point) translate(-c), rotate,
+            # translate(c), then the screen-space shift dy that the engraving needs.
+            turn = QTransform()
+            turn.translate(0, dy)
+            turn.translate(cx * scale, cy * scale)
+            turn.rotate(nib_angle, Qt.YAxis, LOGO_SPIN_PERSPECTIVE * scale)
+            turn.translate(-cx * scale, -cy * scale)
             painter = QPainter(out)
             painter.setRenderHint(QPainter.Antialiasing, True)
-            painter.translate(0, dy)        # screen space: after the rotation below
-            painter.translate(cx * scale, cy * scale)
-            painter.rotate(nib_angle)
-            painter.translate(-cx * scale, -cy * scale)
+            painter.setTransform(turn)
             nib_renderer.render(painter, QRectF(0, 0, hi, hi))
             painter.end()
             return out
@@ -347,8 +362,8 @@ def logo_pixmap(logical_px, dpr=None, nib_angle=0.0):
 
     Rendered from the SVG at round(logical_px * dpr) physical pixels for that ratio, never
     scaled from another one. Meant for 24 physical px and up, where the .ico is engraved too.
-    `nib_angle` turns the pen nib that many degrees clockwise about its own centre (the
-    status page easter egg); 0 is the logo at rest.
+    `nib_angle` turns the pen nib that many degrees about the vertical axis through its own
+    centre (the status page easter egg); 0 is the logo at rest.
     """
     from PySide6.QtGui import QPixmap
     if dpr is None:
