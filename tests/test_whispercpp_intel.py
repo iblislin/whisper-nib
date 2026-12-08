@@ -262,11 +262,53 @@ class CpuFallback(FakeServerCase):
         self.assertFalse(b.cpu_fallback)
 
     def test_notification_text(self):
-        with mock.patch.object(wcpp.sys, 'platform', 'win32'):
-            self.assertEqual(wcpp.cpu_fallback_message('/ignored'),
-                             'GPU 發生錯誤，已改用 CPU（較慢）。請把 %APPDATA%\\WhisperWriter\\logs 傳給開發者')
+        with mock.patch.object(wcpp.sys, 'platform', 'win32'), \
+                mock.patch.dict(os.environ, {'APPDATA': 'C:\\Users\\x\\AppData\\Roaming'}):
+            self.assertEqual(wcpp.cpu_fallback_message('C:\\Users\\x\\AppData\\Roaming\\WhisperNib\\logs'),
+                             'GPU 發生錯誤，已改用 CPU（較慢）。請把 %APPDATA%\\WhisperNib\\logs 傳給開發者')
         with mock.patch.object(wcpp.sys, 'platform', 'linux'):
             self.assertIn('/home/x/.config/WhisperWriter/logs', wcpp.cpu_fallback_message('/home/x/.config/WhisperWriter/logs'))
+
+
+class ShownLogDir(unittest.TestCase):
+    """B10 (#44): the log folder a notification names is the folder in use (app_paths), not text."""
+
+    def setUp(self):
+        # misc.log_dir, if another test configured one, would hide the folder rule under test
+        patch = mock.patch.dict(wcpp.app_paths._configured, {'log_dir': None})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_the_default_is_the_folder_app_paths_chooses_on_a_fresh_install(self):
+        with tempfile.TemporaryDirectory() as appdata:
+            environ = {'APPDATA': appdata}
+            self.assertEqual(wcpp._shown_log_dir(None, 'win32', environ),
+                             '%APPDATA%' + os.sep + 'WhisperNib' + os.sep + 'logs')
+            self.assertEqual(wcpp._shown_log_dir(None, 'linux', environ),
+                             os.path.join(appdata, 'WhisperNib', 'logs'))
+
+    def test_a_machine_that_already_has_the_old_folder_is_pointed_at_the_old_folder(self):
+        with tempfile.TemporaryDirectory() as appdata:
+            os.makedirs(os.path.join(appdata, 'WhisperWriter'))
+            with open(os.path.join(appdata, 'WhisperWriter', 'config.yaml'), 'w') as f:
+                f.write('x: 1\n')
+            self.assertEqual(wcpp._shown_log_dir(None, 'win32', {'APPDATA': appdata}),
+                             '%APPDATA%' + os.sep + 'WhisperWriter' + os.sep + 'logs')
+
+    def test_it_follows_app_paths_and_not_a_constant(self):
+        with mock.patch.object(wcpp.app_paths, 'log_dir', return_value='/elsewhere/logs') as log_dir:
+            self.assertEqual(wcpp._shown_log_dir(None, 'linux', {}), '/elsewhere/logs')
+        log_dir.assert_called_once()
+
+    def test_a_folder_outside_appdata_is_shown_whole(self):
+        with tempfile.TemporaryDirectory() as appdata:
+            self.assertEqual(wcpp._shown_log_dir('D:\\logs', 'win32', {'APPDATA': appdata}), 'D:\\logs')
+
+    def test_the_messages_name_the_same_folder(self):
+        with mock.patch.object(wcpp.app_paths, 'log_dir', return_value='/elsewhere/logs'), \
+                mock.patch.object(wcpp.sys, 'platform', 'linux'):
+            self.assertIn('/elsewhere/logs', wcpp.cpu_fallback_message())
+            self.assertIn('/elsewhere/logs', wcpp.failed_message())
 
 
 class NoQuantRecommendation(FakeServerCase):

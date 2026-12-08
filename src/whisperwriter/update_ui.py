@@ -30,7 +30,7 @@ from whisperwriter.semantic_qt.modal import ACCEPT, REJECT
 
 # English source texts (context 'update_ui'), translated where they are shown.
 CHECK_LABEL = QT_TRANSLATE_NOOP('update_ui', 'Check for updates')
-DIALOG_TITLE = QT_TRANSLATE_NOOP('update_ui', 'WhisperWriter update')
+DIALOG_TITLE = QT_TRANSLATE_NOOP('update_ui', 'WhisperNib update')
 # the title of the model download's notifications
 MODEL_DIALOG_TITLE = QT_TRANSLATE_NOOP('update_ui', 'Download model')
 
@@ -80,7 +80,7 @@ def confirm_text(update, installed):
     return translate(
         'update_ui',
         'Update from {installed} to <b>{version}</b>?<br><br>'
-        'WhisperWriter downloads {file} ({size}), checks its SHA-256, then quits and opens '
+        'WhisperNib downloads {file} ({size}), checks its SHA-256, then quits and opens '
         'again once the installation has finished. Your settings are kept.<br><br>'
         'What is new: <a href="{url}">{url}</a>').format(
             installed=installed, version=update.version, file=update.msi.get('name'),

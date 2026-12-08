@@ -43,14 +43,23 @@ def tr(text):
     return translate('main', text)
 
 
+PRODUCT_NAME = 'WhisperNib'     # the product's name is not translated
+
+
+def message_tooltip(text):
+    """'WhisperNib — <text>' for a text that is already in the interface language. The one place
+    that builds a tooltip, so a tray tooltip never names the product differently from another."""
+    return f'{PRODUCT_NAME} — {text}'
+
+
 def tray_tooltip(state):
-    """'WhisperWriter — <state>' with the state word in the interface language."""
-    return f'WhisperWriter — {tr(TRAY_STATES.get(state, state))}'
+    """'WhisperNib — <state>' with the state word in the interface language."""
+    return message_tooltip(tr(TRAY_STATES.get(state, state)))
 
 
 def loading_tooltip(stage_text):
-    """'WhisperWriter — <stage text>' for a stage the text of which is already translated."""
-    return f'WhisperWriter — {stage_text}'
+    """'WhisperNib — <stage text>' for a stage the text of which is already translated."""
+    return message_tooltip(stage_text)
 
 
 def _asset(name):
@@ -120,7 +129,7 @@ class Tray(QObject):
 
     def set_loading_stage(self, text):
         """While the first engine loads: the stage it is in (load_progress.stage_text) in the
-        tooltip, 'WhisperWriter — <text>' (#51). The picture stays the idle logo."""
+        tooltip, 'WhisperNib — <text>' (#51). The picture stays the idle logo."""
         self.icon.setToolTip(loading_tooltip(text))
 
     def set_tooltip(self, text):

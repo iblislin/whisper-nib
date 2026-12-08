@@ -57,7 +57,7 @@ HEADER_ITEM = QT_TRANSLATE_NOOP('status_page', 'Item')
 HEADER_CONTENT = QT_TRANSLATE_NOOP('status_page', 'Content')
 HEADER_SHARE = QT_TRANSLATE_NOOP('status_page', 'Share')
 HEADING_MEMORY = QT_TRANSLATE_NOOP('status_page', 'Memory')     # the section's heading (#53)
-APP_NAME = 'WhisperWriter'      # the program's own name is not translated
+APP_NAME = 'WhisperNib'    # the program's own name is not translated
 GPU_NOT_USED = QT_TRANSLATE_NOOP('status_page', 'GPU not used')
 RELOADING = QT_TRANSLATE_NOOP('status_page', 'Reloading the engine…')
 # #51: the run's first load is not a reload

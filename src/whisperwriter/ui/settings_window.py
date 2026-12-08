@@ -73,7 +73,7 @@ TAB_ICONS = {
 RESTART_BADGE = QT_TRANSLATE_NOOP('settings_window', 'Restart required')
 RESTART_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Restart required')
 RESTART_TEXT = QT_TRANSLATE_NOOP(
-    'settings_window', 'These settings take effect after WhisperWriter restarts: {settings}.')
+    'settings_window', 'These settings take effect after WhisperNib restarts: {settings}.')
 UNAPPLIED_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Unapplied changes')
 UNAPPLIED_QUESTION = QT_TRANSLATE_NOOP(
     'settings_window', 'Some changes have not been applied yet. What should happen to them?')
@@ -81,7 +81,7 @@ UNAPPLIED_QUESTION = QT_TRANSLATE_NOOP(
 UPGRADE_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Choices for the configuration update')
 UPGRADE_TEXT = QT_TRANSLATE_NOOP(
     'settings_window',
-    'WhisperWriter was updated and its configuration file needs a few decisions of yours. The '
+    'WhisperNib was updated and its configuration file needs a few decisions of yours. The '
     'recommended answer is selected for each; nothing is saved until you press Apply.')
 RECOMMENDED = QT_TRANSLATE_NOOP('settings_window', '{option} (recommended)')
 SCHEMA_NOTICE_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Configuration file')

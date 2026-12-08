@@ -5,7 +5,7 @@
 # Python ($WHISPERWRITER_PYTHON overrides; docs/dev-setup.md); to Python that line is a string
 # that does nothing. So the module docstring is assigned to __doc__ below.
 "exec" "${WHISPERWRITER_PYTHON:-$HOME/venv/whisper-writer/bin/python}" "$0" "$@"
-__doc__ = """Ask the running WhisperWriter to toggle (default) or open its correction popup.
+__doc__ = """Ask the running WhisperNib to toggle (default) or open its correction popup.
 
 usage: whisper-correct [toggle|open]
 
@@ -13,7 +13,7 @@ Meant to be bound to a key in the window manager. The popup records which window
 focus when it opens, so run this from the key binding itself, not from a terminal the
 text is not meant for.
 
-Exit status: 0 if the request was delivered, 1 if WhisperWriter is not running.
+Exit status: 0 if the request was delivered, 1 if WhisperNib is not running.
 """
 import os
 import sys
@@ -64,7 +64,7 @@ def main():
             # correction_ipc already printed why (no passwd entry and no home directory)
             print('whisper-correct: there is no local socket for this user', file=sys.stderr)
         else:
-            print('whisper-correct: WhisperWriter is not running (no socket %s)' % name,
+            print('whisper-correct: WhisperNib is not running (no socket %s)' % name,
                   file=sys.stderr)
         return 1
     # Default `toggle`, so the one window-manager key both opens and dismisses the popup;

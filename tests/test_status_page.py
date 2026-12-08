@@ -37,7 +37,7 @@ FACTS = {'activation_key': 'ctrl_right', 'mode': 'Local (whispercpp)', 'model': 
 
 
 def ram(total=1500 * MB):
-    return resources.RamUsage(total, (resources.ProcessMemory(1, 'WhisperWriter.exe', 300 * MB),
+    return resources.RamUsage(total, (resources.ProcessMemory(1, 'WhisperNib.exe', 300 * MB),
                                       resources.ProcessMemory(2, 'whisper-server.exe', total - 300 * MB)),
                               app_pid=1)
 
@@ -222,7 +222,7 @@ class Numbers(unittest.TestCase):
         self.page.show_snapshot(snapshot(resources.GpuUsage(resources.GPU_UNUSED, 0, 0)))
         self.assertIn('1.46 GB', rows(self.page)['記憶體'])
         self.assertEqual(under(self.page, '記憶體'),
-                         [('WhisperWriter', '300 MB', 20), ('whisper-server', '1.17 GB', 80)])
+                         [('WhisperNib', '300 MB', 20), ('whisper-server', '1.17 GB', 80)])
 
     def test_the_total_row_has_no_bar_and_the_children_are_indented(self):
         self.page.show_snapshot(snapshot(resources.GpuUsage(resources.GPU_UNUSED, 0, 0)))
@@ -242,10 +242,10 @@ class Numbers(unittest.TestCase):
 
     def test_without_the_server_there_is_only_the_app_row(self):
         only_app = resources.RamUsage(
-            300 * MB, (resources.ProcessMemory(1, 'WhisperWriter.exe', 300 * MB),), app_pid=1)
+            300 * MB, (resources.ProcessMemory(1, 'WhisperNib.exe', 300 * MB),), app_pid=1)
         self.page.show_snapshot(snapshot(resources.GpuUsage(resources.GPU_UNUSED, 0, 0),
                                          ram_usage=only_app))
-        self.assertEqual(under(self.page, '記憶體'), [('WhisperWriter', '300 MB', 100)])
+        self.assertEqual(under(self.page, '記憶體'), [('WhisperNib', '300 MB', 100)])
 
     def test_the_keycaps_survive_the_table_being_rebuilt(self):
         self.page.show_snapshot(snapshot(resources.GpuUsage(resources.GPU_UNUSED, 0, 0)))
@@ -264,16 +264,16 @@ class Numbers(unittest.TestCase):
         self.assertEqual(shown['GPU 記憶體（共用）'], '30 MB')
 
     def test_gpu_memory_is_a_tree_per_process_too(self):
-        # the Windows B measurement of the issue: server 1,170 MB, WhisperWriter 8 MB
+        # the Windows B measurement of the issue: server 1,170 MB, WhisperNib 8 MB
         gpu = resources.GpuUsage(resources.GPU_OK, 1178 * MB, 30 * MB, source='pdh', instances=3,
                                  dedicated_by_pid={1: 8 * MB, 2: 1170 * MB},
                                  shared_by_pid={2: 30 * MB})
         self.page.show_snapshot(snapshot(gpu))
         self.assertEqual(under(self.page, 'GPU 記憶體（專用）'),
-                         [('WhisperWriter', '8 MB', 1), ('whisper-server', '1.14 GB', 99)])
-        # WhisperWriter has no shared instance: it holds none, which is 0 MB, not unknown
+                         [('WhisperNib', '8 MB', 1), ('whisper-server', '1.14 GB', 99)])
+        # WhisperNib has no shared instance: it holds none, which is 0 MB, not unknown
         self.assertEqual(under(self.page, 'GPU 記憶體（共用）'),
-                         [('WhisperWriter', '0 MB', 0), ('whisper-server', '30 MB', 100)])
+                         [('WhisperNib', '0 MB', 0), ('whisper-server', '30 MB', 100)])
 
     def test_a_hidden_per_process_figure_says_unavailable_and_has_no_bar(self):
         gpu = resources.GpuUsage(resources.GPU_OK, 700 * MB, None, source='nvml', instances=1,
@@ -397,7 +397,7 @@ class Alignment(unittest.TestCase):
         page.table.cell(0, 0)     # general labels are the short ones: widen via a longer memory label
         page.show_snapshot(snapshot(resources.GpuUsage(resources.GPU_UNUSED, 0, 0),
                                     ram_usage=resources.RamUsage(
-                                        1, (resources.ProcessMemory(1, 'WhisperWriter.exe', 1),
+                                        1, (resources.ProcessMemory(1, 'WhisperNib.exe', 1),
                                             resources.ProcessMemory(
                                                 2, 'a-really-quite-long-helper-process.exe', 0)),
                                         app_pid=1)))

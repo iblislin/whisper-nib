@@ -5,7 +5,7 @@
 # Python ($WHISPERWRITER_PYTHON overrides; docs/dev-setup.md); to Python that line is a string
 # that does nothing. So the module docstring is assigned to __doc__ below.
 "exec" "${WHISPERWRITER_PYTHON:-$HOME/venv/whisper-writer/bin/python}" "$0" "$@"
-__doc__ = """Score WhisperWriter profiles on the eval set and print a table of numbers.
+__doc__ = """Score WhisperNib profiles on the eval set and print a table of numbers.
 
     whisper-evalset-score whisper-turbo-zhtw-r3.2 breeze-turbo-r4   one row group per profile
     whisper-evalset-score none                                       the base config

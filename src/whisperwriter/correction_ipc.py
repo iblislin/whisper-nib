@@ -156,10 +156,10 @@ def _passwd_home(uid):
     except (KeyError, ImportError, OSError) as error:
         home = os.path.expanduser('~')
         if os.path.isabs(home):
-            _note(f'WhisperWriter: no passwd entry for uid {uid} ({error!r}); the '
+            _note(f'WhisperNib: no passwd entry for uid {uid} ({error!r}); the '
                   f'single-instance lock and the local socket use {home} instead.')
             return home
-        _note(f'WhisperWriter: no passwd entry for uid {uid} ({error!r}) and no home '
+        _note(f'WhisperNib: no passwd entry for uid {uid} ({error!r}) and no home '
               'directory; running without the single-instance lock and the local socket.')
         return None
 

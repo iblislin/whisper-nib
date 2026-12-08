@@ -128,9 +128,8 @@ _SEGMENT_LINE = re.compile(r'^\s*\[\d{2}:\d{2}:\d{2}\.\d{3} --> \d{2}:\d{2}:\d{2
 _TEXT_PRINTING_FLAGS = ('-pr', '--print-realtime')
 
 # Tray notifications (English source, translated when raised; zh_TW for the colleague).
-NOTICE_TITLE = 'WhisperWriter'
+NOTICE_TITLE = 'WhisperNib'
 FAILED_TITLE = QT_TRANSLATE_NOOP('whispercpp_backend', 'Transcription failed')
-WINDOWS_LOG_DIR_SHOWN = '%APPDATA%\\WhisperWriter\\logs'
 
 
 class WhisperCppError(RuntimeError):
@@ -281,14 +280,27 @@ def model_is_q8_0(model_path, ftype=None):
     return 'q8_0' in os.path.basename(model_path or '')
 
 
-def _shown_log_dir(log_dir=None):
-    if sys.platform == 'win32':
-        return WINDOWS_LOG_DIR_SHOWN
-    return log_dir or app_paths.log_dir()
+def _shown_log_dir(log_dir=None, platform=None, environ=None):
+    """
+    The log folder as the user is told to find it: the folder actually in use (`log_dir`, else
+    app_paths.log_dir(): WhisperNib on a fresh install, the old WhisperWriter folder on a machine
+    that already had one, or wherever misc.log_dir points). On Windows a folder under %APPDATA%
+    is shortened to the %APPDATA%\\... form the release notes use, which the user can paste into
+    Explorer; any other folder is shown whole.
+    """
+    shown = log_dir or app_paths.log_dir(environ)
+    if (platform or sys.platform) != 'win32':
+        return shown
+    appdata = (os.environ if environ is None else environ).get('APPDATA')
+    if appdata:
+        base = appdata.rstrip('\\/')
+        if shown.replace('/', '\\').lower().startswith(base.replace('/', '\\').lower() + '\\'):
+            return '%APPDATA%' + shown[len(base):]
+    return shown
 
 
 def cpu_fallback_message(log_dir=None):
-    """The CPU-fallback notification; names %APPDATA%\\... on Windows, the real path elsewhere."""
+    """The CPU-fallback notification; names the real log folder (%APPDATA%\\... on Windows)."""
     return translate('whispercpp_backend',
                      'The GPU failed; switched to the CPU (slower). Please send {logs} to the '
                      'developer').format(logs=_shown_log_dir(log_dir))
@@ -302,7 +314,7 @@ def failed_message(log_dir=None):
     """The notification for a dictation that could not be transcribed even after the restart."""
     return translate('whispercpp_backend',
                      'whisper-server still failed after a restart; this dictation has no '
-                     'transcription. Please restart WhisperWriter and send {logs} to the '
+                     'transcription. Please restart WhisperNib and send {logs} to the '
                      'developer').format(logs=_shown_log_dir(log_dir))
 
 

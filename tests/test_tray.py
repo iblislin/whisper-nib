@@ -68,7 +68,7 @@ class Icon(TrayCase):
         self.shown.assert_called_once_with()
         self.assertIsInstance(self.tray.icon, QSystemTrayIcon)
         self.assertEqual(self.tray.icon.toolTip(), tray.tray_tooltip('idle'))
-        self.assertEqual(self.tray.icon.toolTip(), 'WhisperWriter — 待命')
+        self.assertEqual(self.tray.icon.toolTip(), 'WhisperNib — 待命')
 
     def test_a_single_click_opens_the_window_and_the_menu_click_does_not(self):
         # rc.5 (user, 2026-12-06): a single left click opens the window; a double click
@@ -103,25 +103,25 @@ class Icon(TrayCase):
     def test_the_loading_state_reads_loading_the_model(self):
         # #50: the tray is up before the engine; its tooltip says the model is loading.
         self.tray.set_status('loading')
-        self.assertEqual(self.tray.icon.toolTip(), 'WhisperWriter — 載入模型中…')
+        self.assertEqual(self.tray.icon.toolTip(), 'WhisperNib — 載入模型中…')
         i18n.uninstall(APP)
         self.tray.set_status('loading')
-        self.assertEqual(self.tray.icon.toolTip(), 'WhisperWriter — loading the model…')
+        self.assertEqual(self.tray.icon.toolTip(), 'WhisperNib — loading the model…')
 
     def test_set_tooltip(self):
-        self.tray.set_tooltip('WhisperWriter — 已取代')
-        self.assertEqual(self.tray.icon.toolTip(), 'WhisperWriter — 已取代')
+        self.tray.set_tooltip('WhisperNib — 已取代')
+        self.assertEqual(self.tray.icon.toolTip(), 'WhisperNib — 已取代')
 
     def test_show_message_is_information_for_ten_seconds_when_supported(self):
         with mock.patch.object(QSystemTrayIcon, 'supportsMessages', return_value=True), \
                 mock.patch.object(QSystemTrayIcon, 'showMessage') as show:
-            self.tray.show_message('WhisperWriter', '你好')
-        show.assert_called_once_with('WhisperWriter', '你好', QSystemTrayIcon.Information, 10000)
+            self.tray.show_message('WhisperNib', '你好')
+        show.assert_called_once_with('WhisperNib', '你好', QSystemTrayIcon.Information, 10000)
 
     def test_show_message_is_silent_when_the_platform_has_no_messages(self):
         with mock.patch.object(QSystemTrayIcon, 'supportsMessages', return_value=False), \
                 mock.patch.object(QSystemTrayIcon, 'showMessage') as show:
-            self.tray.show_message('WhisperWriter', '你好')
+            self.tray.show_message('WhisperNib', '你好')
         show.assert_not_called()
 
     def test_the_logo_falls_back_to_the_png_when_the_ico_cannot_be_read(self):

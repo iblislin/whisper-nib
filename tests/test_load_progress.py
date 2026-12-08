@@ -413,7 +413,7 @@ class TrayTooltipSpec(unittest.TestCase):
                           on_open_logs=lambda: None, on_exit=lambda: None)
             t.set_status('loading')
             t.set_loading_stage(lp.stage_text(lp.STAGE_READ, 45))
-            self.assertEqual(t.icon.toolTip(), 'WhisperWriter — 載入模型中：讀取模型 45%')
+            self.assertEqual(t.icon.toolTip(), 'WhisperNib — 載入模型中：讀取模型 45%')
             t.set_status('idle')
             self.assertEqual(t.icon.toolTip(), tray.tray_tooltip('idle'))
 

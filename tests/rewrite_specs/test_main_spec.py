@@ -54,7 +54,7 @@ from whisperwriter.utils import ConfigManager  # noqa: E402
 
 MAIN_PATH = os.path.join(REPO, 'src', 'whisperwriter', 'main.py')
 App = main.WhisperWriterApp
-TITLE = 'WhisperWriter'
+TITLE = 'WhisperNib'
 
 
 def setUpModule():  # noqa: N802
@@ -142,16 +142,16 @@ class ModuleSurfaceSpec(Base):
 
     def test_constants(self):
         self.assertEqual(main.ACTIVATION_GRACE_S, 0.5)
-        self.assertEqual(main.TRAY_HINT_TITLE, 'WhisperWriter')
+        self.assertEqual(main.TRAY_HINT_TITLE, 'WhisperNib')
         self.assertEqual(main.NO_UPDATER_REASON, 'not a frozen build')
 
     def test_source_texts_are_the_translation_catalogue_keys(self):
         # These English strings are the lookup keys of translations/whisperwriter_*.ts
         # (context 'main'); a changed word loses its zh-TW translation.
-        self.assertEqual(main.TRAY_HINT_MESSAGE, 'WhisperWriter is still running in the tray; '
+        self.assertEqual(main.TRAY_HINT_MESSAGE, 'WhisperNib is still running in the tray; '
                          'choose Exit in the tray menu to quit')
         self.assertEqual(main.LAUNCH_HINT_MESSAGE,
-                         'WhisperWriter is running in the tray: press the recording hotkey to '
+                         'WhisperNib is running in the tray: press the recording hotkey to '
                          'dictate. Click the tray icon or choose "Settings" to open the window; '
                          'choose Exit to quit.')
         self.assertEqual(main.ENGINE_RELOADED, 'The transcription engine now follows the new settings.')
@@ -666,7 +666,7 @@ class InitializeSpec(Base):
         self.init()
         start.assert_not_called()
         self.create_model.assert_called_once_with()
-        self.assertIn('WhisperWriter: The model is loading; please wait.', self.out.getvalue())
+        self.assertIn('WhisperNib: The model is loading; please wait.', self.out.getvalue())
 
     def test_an_early_chord_on_the_listener_thread_leaves_exactly_one_gui_job_connection(self):
         from PySide6.QtCore import SIGNAL
@@ -2371,7 +2371,7 @@ class CorrectionHelpersSpec(Base):
             self.console.clear()
             host = self.announce('replaced', indicator=indicator)
             self.assertEqual(self.console, ['MESSAGE'])
-            host.tray_icon.setToolTip.assert_called_once_with('WhisperWriter — MESSAGE')
+            host.tray_icon.setToolTip.assert_called_once_with('WhisperNib — MESSAGE')
 
 
 # --------------------------------------------------------------------------------------------
@@ -3165,13 +3165,13 @@ class NotRespondingReportSpec(Base):
             main.report_cannot_wake()
         self.assertEqual(shown, [(main.CANNOT_WAKE_TITLE, main.CANNOT_WAKE_MESSAGE)])
         self.assertEqual(i18n.translate_in('zh_TW', 'main', main.CANNOT_WAKE_TITLE),
-                         'WhisperWriter 已在執行（無法喚醒視窗）')
+                         'WhisperNib 已在執行（無法喚醒視窗）')
         self.assertNotEqual(i18n.translate_in('zh_TW', 'main', main.CANNOT_WAKE_MESSAGE),
                             main.CANNOT_WAKE_MESSAGE)
 
     def test_the_texts_are_in_the_catalogue_in_zh_tw(self):
         self.assertEqual(i18n.translate_in('zh_TW', 'main', main.NOT_RESPONDING_TITLE),
-                         'WhisperWriter 已在執行但沒有回應')
+                         'WhisperNib 已在執行但沒有回應')
         body = i18n.translate_in('zh_TW', 'main', main.NOT_RESPONDING_MESSAGE)
         self.assertNotEqual(body, main.NOT_RESPONDING_MESSAGE)
         self.assertIn('工作管理員', body)

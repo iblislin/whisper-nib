@@ -233,8 +233,8 @@ class NotifyViaTray(unittest.TestCase):
         host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
         main.QObject.__init__(host)
         host.tray = mock.MagicMock()
-        host.notify('WhisperWriter', 'hello')
-        host.tray.show_message.assert_called_once_with('WhisperWriter', 'hello')
+        host.notify('WhisperNib', 'hello')
+        host.tray.show_message.assert_called_once_with('WhisperNib', 'hello')
 
 
 class WindowClose(unittest.TestCase):
@@ -260,7 +260,7 @@ class WindowClose(unittest.TestCase):
             self.window.close()
         self.host.notify_mock.assert_called_once_with(
             # rc.4 wave F: the tray item is 「結束」 in zh_TW, so the hint names it so
-            'WhisperWriter', 'WhisperWriter 仍在系統匣執行，從系統匣選單選「結束」結束')
+            'WhisperNib', 'WhisperNib 仍在系統匣執行，從系統匣選單選「結束」結束')
 
     def test_no_balloon_after_the_launch_notice(self):
         self.host._tray_hint_shown = True     # the launch said it already

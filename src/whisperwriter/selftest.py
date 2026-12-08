@@ -3,7 +3,7 @@
 """
 Headless self-test: config -> local backend -> transcription -> post-processing, no GUI.
 
-    WhisperWriter.exe --selftest <wav> [--report <json>] [--no-gpu] [--load-only] [--hold <seconds>]
+    WhisperNib.exe --selftest <wav> [--report <json>] [--no-gpu] [--load-only] [--hold <seconds>]
 
 Used by the Windows MSI workflow, whose runners have no GPU and no user at the keyboard,
 to prove that the frozen app finds its config, starts the bundled whisper-server, gets
@@ -298,7 +298,7 @@ def run(args):
 
 
 def main(argv):
-    ap = argparse.ArgumentParser(prog='WhisperWriter --selftest')
+    ap = argparse.ArgumentParser(prog='WhisperNib --selftest')
     ap.add_argument('--selftest', dest='wav', required=True, help='16-bit WAV to transcribe')
     ap.add_argument('--report', help='write a JSON report here')
     ap.add_argument('--no-gpu', action='store_true', help='run whisper-server on the CPU (-ng)')

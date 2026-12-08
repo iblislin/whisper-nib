@@ -315,24 +315,24 @@ def claim(timeout_s=WAKE_TIMEOUT_S, lock=None, waker=None, clock=time.monotonic,
                 log(f'Single instance: cannot take the lock ({e!r}); the guard is off for this run.')
                 return PRIMARY
             if clock() >= deadline:
-                log(f'Single instance: another WhisperWriter holds the lock but is not responding '
+                log(f'Single instance: another WhisperNib holds the lock but is not responding '
                     f'(no answer within {timeout_s:g} s).')
                 return NOT_RESPONDING
             try:
                 if waker_made is None:
                     name = instance_name()
                     if name is None:
-                        log('Single instance: another WhisperWriter holds the lock, but it cannot '
+                        log('Single instance: another WhisperNib holds the lock, but it cannot '
                             'be woken: this user has no local socket.')
                         return CANNOT_WAKE
                     waker_made = Waker(name, ensure_app=ensure_app)
                 woke = waker_made.step()
             except Exception as e:  # noqa: BLE001 -- the same fail-open rule as the lock
-                log(f'Single instance: cannot reach the running WhisperWriter ({e!r}); the guard '
+                log(f'Single instance: cannot reach the running WhisperNib ({e!r}); the guard '
                     'is off for this run.')
                 return PRIMARY
             if woke:
-                log('Single instance: WhisperWriter is already running; it was brought to the front.')
+                log('Single instance: WhisperNib is already running; it was brought to the front.')
                 return WOKE
             sleep(RETRY_INTERVAL_S)
     finally:

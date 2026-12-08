@@ -338,7 +338,7 @@ def precedence(sections, label):
 
 def as_text(sections):
     """The sections as plain text (「複製診斷資訊」), the same redacted values as the page."""
-    out = [translate('diagnostics', 'WhisperWriter diagnostics')]
+    out = [translate('diagnostics', 'WhisperNib diagnostics')]
     with_source = translate('diagnostics', '{label}: {value} (source: {source})')
     plain = translate('diagnostics', '{label}: {value}')
     for title, rows in sections:

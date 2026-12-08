@@ -1936,7 +1936,7 @@ class Applying(Case):
         self.assertFalse(w.restart_message.isHidden())
         self.assertEqual(w.restart_message.header_text(), 'Restart required')
         self.assertEqual(w.restart_message.text(),
-                         f'These settings take effect after WhisperWriter restarts: {label}.')
+                         f'These settings take effect after WhisperNib restarts: {label}.')
         self.assertEqual(w.pending_restart, [RESTART])
 
     def test_the_message_accumulates_and_lists_only_restart_settings_of_each_apply(self):
@@ -1949,7 +1949,7 @@ class Applying(Case):
         labels = [w.settings[RESTART].label, w.settings[RESTART_2].label]
         self.assertEqual(w.pending_restart, [RESTART, RESTART_2])
         self.assertEqual(w.restart_message.text(),
-                         'These settings take effect after WhisperWriter restarts: '
+                         'These settings take effect after WhisperNib restarts: '
                          f'{config_models.list_separator().join(labels)}.')
         # a later apply of a live setting leaves the message as it was
         toggle_widget(w.settings[LIVE])
@@ -1996,7 +1996,7 @@ class Applying(Case):
         w.apply_settings()
         self.assertEqual(w.restart_message.header_text(), '需要重新啟動')
         self.assertEqual(w.restart_message.text(),
-                         f'這些設定要等 WhisperWriter 重新啟動後才會生效：{w.settings[RESTART].label}。')
+                         f'這些設定要等 WhisperNib 重新啟動後才會生效：{w.settings[RESTART].label}。')
         w.settings[RESTART_2].set_value('pynput')
         w.apply_settings()
         self.assertIn(f'{w.settings[RESTART].label}、{w.settings[RESTART_2].label}。',
@@ -2545,8 +2545,8 @@ class Contexts(Case):
         'Enter a number from {low} to {high}': '請輸入 {low}～{high} 之間的數字',
         'Enter a whole number from {low} to {high}': '請輸入 {low}～{high} 之間的整數',
         'Cannot apply: "{setting}" {message}': '無法套用：「{setting}」{message}',
-        'These settings take effect after WhisperWriter restarts: {settings}.':
-            '這些設定要等 WhisperWriter 重新啟動後才會生效：{settings}。',
+        'These settings take effect after WhisperNib restarts: {settings}.':
+            '這些設定要等 WhisperNib 重新啟動後才會生效：{settings}。',
         'Some changes have not been applied yet. What should happen to them?':
             '有些修改還沒有套用，要怎麼處理？',
     }

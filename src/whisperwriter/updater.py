@@ -17,8 +17,8 @@ SHA256SUMS.txt -> copy the bundled model to the models folder if it is the one i
 start a detached PowerShell helper -> the app quits (stopping whisper-server) -> the helper
 waits for the app's PID, runs `msiexec /i <msi> /passive`, records the exit code and
 starts the app again, which reports the outcome. The helper is PowerShell rather than a
-second copy of WhisperWriter.exe because msiexec replaces every file of the install dir,
-including a running WhisperWriter.exe and its _internal DLLs.
+second copy of WhisperNib.exe because msiexec replaces every file of the install dir,
+including a running WhisperNib.exe and its _internal DLLs.
 
 A request the token is rejected on (401 or 403) is made once more without it, because the
 releases of a public repository need none (Updater._open, issue #39).
@@ -60,7 +60,7 @@ Source = collections.namedtuple('Source', 'repo send_token')
 SOURCES = (Source(REPO, True),)
 API_BASE = 'https://api.github.com'
 API_HOST = 'api.github.com'
-USER_AGENT = 'WhisperWriter-zhTW-updater'
+USER_AGENT = 'WhisperNib-updater'
 API_VERSION = '2022-11-28'
 
 # TAG_RE must stay exactly this: the released 0.1.3 / 0.1.4 builds carry it, which is what
@@ -705,7 +705,7 @@ def helper_script(msi, pid, exe, version, log_path, msi_log_path, result_path):
         f'$log = {q(log_path)}',
         'function Log($m) { Add-Content -LiteralPath $log -Encoding UTF8 -Value '
         '("{0:yyyy-MM-dd HH:mm:ss} updater | {1}" -f (Get-Date), $m) }',
-        f'Log {q(f"waiting for WhisperWriter pid {pid} to exit")}',
+        f'Log {q(f"waiting for WhisperNib pid {pid} to exit")}',
         f'try {{ Wait-Process -Id {int(pid)} -Timeout 120 -ErrorAction Stop }} '
         'catch { Log ("wait: " + $_.Exception.Message) }',
         f'if (Get-Process -Id {int(pid)} -ErrorAction SilentlyContinue) {{',
@@ -814,7 +814,7 @@ def describe_result(result):
                    'opens.').format(version=version, code=code, log=MSIEXEC_LOG_FILE)
 
 
-# --- CI dry run: WhisperWriter.exe --update-check --report <json> ---------------------------
+# --- CI dry run: WhisperNib.exe --update-check --report <json> ---------------------------
 
 def cli_main(argv):
     """
@@ -823,7 +823,7 @@ def cli_main(argv):
     ran or the updater is disabled, 2 when the check failed.
     """
     import argparse
-    ap = argparse.ArgumentParser(prog='WhisperWriter --update-check')
+    ap = argparse.ArgumentParser(prog='WhisperNib --update-check')
     ap.add_argument('--update-check', action='store_true')
     ap.add_argument('--report')
     ap.add_argument('--channel', choices=CHANNELS, default=DEFAULT_CHANNEL)
