@@ -65,7 +65,7 @@ class Staging(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         t = self.tmp.name
-        write(os.path.join(t, 'app', 'WhisperWriter.exe'))
+        write(os.path.join(t, 'app', 'WhisperNib.exe'))
         write(os.path.join(t, 'app', '_internal', 'default-config.yaml'))
         write(os.path.join(t, 'wcpp', 'whisper-server.exe'))
         write(os.path.join(t, 'wcpp', 'LICENSE'), b'MIT')
@@ -85,7 +85,7 @@ class Staging(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(mdir)), [models.VAD_FILE, 'variant.txt'])
         with open(os.path.join(mdir, 'variant.txt'), encoding='utf-8') as f:
             self.assertEqual(f.read().strip(), 'app')
-        self.assertTrue(os.path.isfile(os.path.join(out, 'WhisperWriter.exe')))
+        self.assertTrue(os.path.isfile(os.path.join(out, 'WhisperNib.exe')))
         self.assertTrue(os.path.isfile(os.path.join(out, 'whisper.cpp', 'whisper-server.exe')))
         self.assertTrue(os.path.isfile(os.path.join(out, 'licenses', 'WhisperWriter-LICENSE.txt')))
 
@@ -486,7 +486,7 @@ class SelftestSteps(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.install = os.path.join(self.tmp.name, 'install')
-        write(os.path.join(self.install, 'WhisperWriter.exe'))
+        write(os.path.join(self.install, ci.APP_EXE))
         self.real = {'LOCALAPPDATA': os.path.join(self.tmp.name, 'real')}
         write(os.path.join(models.models_dir(self.real), Q8), b'permanent')
         self.seen = []
@@ -496,7 +496,7 @@ class SelftestSteps(unittest.TestCase):
             folder = models.models_dir(env)
             self.seen.append((env['LOCALAPPDATA'], sorted(os.listdir(folder)) if os.path.isdir(folder) else []))
             return self.reports.pop(0)
-        patches = [mock.patch.object(ci, 'install_dir', lambda: self.install),
+        patches = [mock.patch.object(ci, 'install_dir', lambda environ=None: self.install),
                    mock.patch.object(ci, 'run_selftest', fake_selftest),
                    mock.patch.object(ci, 'expected_probe', lambda: None)]
         for p in patches:
@@ -579,7 +579,7 @@ class Workflow(unittest.TestCase):
         build = self.run_of('Build the app-only MSI')
         self.assertIn('-d Variant=app', build)
         self.assertIn('-d Version=$env:MSI_VERSION', build)
-        self.assertIn('WhisperWriter-zhTW-$env:VERSION-app.msi', build)
+        self.assertIn('WhisperNib-$env:VERSION-app.msi', build)
         self.assertIn('check-size', build)
         install = self.run_of('Install the app-only MSI')
         self.assertIn('ci.py install-test', install)
@@ -677,20 +677,24 @@ class Workflow(unittest.TestCase):
         self.assertEqual(step['if'], "steps.f16.outputs.build == 'false'")
         run = step['run']
         self.assertIn('ci.py legacy-upgrade-test', run)
-        self.assertIn('--app-msi out/WhisperWriter-zhTW-$env:VERSION-app.msi', run)
-        self.assertIn('--full-msi out/WhisperWriter-zhTW-$env:VERSION-q8_0.msi', run)
+        self.assertIn('--app-msi out/WhisperNib-$env:VERSION-app.msi', run)
+        self.assertIn('--full-msi out/WhisperNib-$env:VERSION-q8_0.msi', run)
         self.assertIn('GH_TOKEN', step['env'])
         self.assertEqual(ci.LEGACY_VERSION, '0.2.0')
         self.assertEqual(ci.legacy_msi_name(), 'WhisperWriter-zhTW-0.2.0-q8_0.msi')
 
     def test_sha256sums_covers_every_asset_and_is_uploaded_last(self):
         publish = self.run_of('Publish the MSIs')
-        self.assertIn('ci.py sums out/SHA256SUMS.txt @msis $src', publish)
+        # #44 Q6: ci.py names every asset (both app names among them); the sums cover them all
+        self.assertIn('ci.py sums out/SHA256SUMS.txt @assets', publish)
+        self.assertIn('ci.py release-assets --version $env:VERSION --f16 $env:F16 --out out', publish)
+        self.assertLess(publish.index('ci.py legacy-app-copy --version $env:VERSION --out out'),
+                        publish.index('ci.py release-assets'))
+        self.assertIn("$msis = @($assets | Where-Object { $_ -like '*.msi' })", publish)
         assets = re.findall(r'gh release upload \$env:TAG -R \$env:GITHUB_REPOSITORY --clobber ([^\n]+)', publish)
         uploaded = ' '.join(assets)
         for var in ('@msis', '$src', 'out/SHA256SUMS.txt'):
             self.assertIn(var, uploaded)
-        self.assertIn('$msis = @($q8, $app)', publish)               # (f16 is added by the version rule)
         self.assertTrue(assets[-1].endswith('out/SHA256SUMS.txt'), assets)
         self.assertEqual(self.step('Publish the MSIs')['if'], "steps.v.outputs.release == 'true'")
         self.assertIn('--size q8_0=$q8 --size app=$app --size f16=$f16', publish)
@@ -732,20 +736,23 @@ class Wix(unittest.TestCase):
                     if d.get('Id') == 'LocalAppDataFolder')
 
     def test_the_models_folder_is_a_directory_of_the_package(self):
-        # rc.6 item 1: %LOCALAPPDATA%\WhisperWriter\models is a Directory of its own, next to
-        # Programs\WhisperWriter-zhTW, and the only thing the package puts there is the model
+        # rc.6 item 1: %LOCALAPPDATA%\<data folder>\models is a Directory of its own, next to
+        # Programs\<install folder>, and the only thing the package puts there is the model.
+        # #44 step 3: the authored names are the new ones (a SetDirectory points MODELSFOLDER at
+        # the old folder on an upgraded machine, test_windows_ci.RenameWix), and the old install
+        # folder is a Directory of its own for the rename shim.
         folder = self.local_app_data()
         tops = [(d.get('Id'), d.get('Name')) for d in folder.findall('{*}Directory')]
-        self.assertEqual(tops, [('UserProgramsFolder', 'Programs'), ('UserDataFolder', 'WhisperWriter')])
+        self.assertEqual(tops, [('UserProgramsFolder', 'Programs'), ('UserDataFolder', 'WhisperNib')])
         data = folder.find("{*}Directory[@Id='UserDataFolder']")
         self.assertEqual([(d.get('Id'), d.get('Name')) for d in data.findall('{*}Directory')],
                          [('MODELSFOLDER', 'models')])
         self.assertEqual([d.get('Name') for d in self.root.findall('.//{*}Directory')],
-                         ['Programs', 'WhisperWriter-zhTW', 'WhisperWriter', 'models'])
+                         ['Programs', 'WhisperNib', 'WhisperWriter-zhTW', 'WhisperNib', 'models'])
 
     def test_the_model_is_a_permanent_component_of_the_models_folder(self):
         components = {c.get('Id'): c for c in self.root.findall('.//{*}Component')}
-        self.assertEqual(sorted(components), ['BundledModel', 'StartMenuShortcut'])
+        self.assertEqual(sorted(components), ['BundledModel', 'LegacyPathShim', 'StartMenuShortcut'])
         model = components['BundledModel']
         self.assertEqual(model.get('Directory'), 'MODELSFOLDER')
         self.assertEqual(model.get('Permanent'), 'yes',
@@ -756,8 +763,13 @@ class Wix(unittest.TestCase):
         self.assertEqual(files[0].get('Source'), '!(bindpath.App)\\models\\' + models.BUNDLED_FILE)
         self.assertEqual(files[0].get('KeyPath'), 'yes')
         self.assertIsNone(components['StartMenuShortcut'].get('Permanent'))
-        # nothing removes the folder or the file on uninstall
-        self.assertFalse(re.search(r'RemoveFolder|RemoveFile', self.text))
+        # nothing removes the models folder or the file on uninstall; the one RemoveFolder is the
+        # rename shim's, for the old install folder it alone occupies (#44)
+        self.assertFalse(re.search(r'RemoveFile', self.text))
+        removers = self.root.findall('.//{*}RemoveFolder')
+        self.assertEqual(len(removers), 1)
+        self.assertIs(removers[0], components['LegacyPathShim'].find('{*}RemoveFolder'))
+        self.assertEqual(components['LegacyPathShim'].get('Directory'), 'LEGACYINSTALLFOLDER')
 
     def test_the_model_component_exists_only_when_the_build_names_a_model_file(self):
         # the app-only MSI is built without -d ModelFile: no component, no reference

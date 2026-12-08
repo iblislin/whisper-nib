@@ -130,9 +130,9 @@ class Flags(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(ci, 'run_selftest', fake), \
                 mock.patch.object(ci, 'expected_probe', lambda: None), \
-                mock.patch.object(ci, 'install_dir', lambda: tmp), \
+                mock.patch.object(ci, 'install_dir', lambda environ=None: tmp), \
                 mock.patch.object(ci.models, 'models_dir', lambda env=None: os.path.join(tmp, 'm')):
-            open(os.path.join(tmp, 'WhisperWriter.exe'), 'wb').close()
+            open(os.path.join(tmp, ci.APP_EXE), 'wb').close()
             src = os.path.join(tmp, 'm.bin')
             open(src, 'wb').close()
             for load_only in (True, False):

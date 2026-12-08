@@ -200,14 +200,30 @@ print(f'whisperwriter.spec: dropped {len(_dropped)} unused Qt files:', *_dropped
 
 pyz = PYZ(a.pure)
 
+# #44 step 3: the program is WhisperNib.exe (the MSI installs it to Programs\WhisperNib and leaves
+# a shim at the old WhisperWriter.exe path, packaging/windows/shim/). Its version resource names
+# it in Task Manager and the file's Properties (packaging/windows/exe_version.py).
+import json  # noqa: E402
+import sys  # noqa: E402
+sys.path.insert(0, SPECPATH)
+import exe_version  # noqa: E402
+with open(build_info, encoding='utf-8') as _f:
+    _version = json.load(_f)['version']
+_version_file = os.path.join(workpath, 'exe-version.txt')
+os.makedirs(workpath, exist_ok=True)
+with open(_version_file, 'w', encoding='utf-8') as _f:
+    _f.write(exe_version.version_text(_version))
+APP_NAME = exe_version.PRODUCT
+
 exe = EXE(
     pyz,
     a.scripts,
     [],
     exclude_binaries=True,
-    name='WhisperWriter',
-    console=False,              # tray app; output goes to %APPDATA%\WhisperWriter\whisperwriter.log
+    name=APP_NAME,
+    console=False,              # tray app; output goes to whisperwriter.log in the user data folder
     icon=os.path.join(ASSETS, 'ww-logo.ico'),
+    version=_version_file,
     upx=False,
 )
 
@@ -215,6 +231,6 @@ coll = COLLECT(
     exe,
     a.binaries,
     a.datas,
-    name='WhisperWriter',
+    name=APP_NAME,
     upx=False,
 )
