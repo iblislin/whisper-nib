@@ -4,8 +4,8 @@ Description=Decode new WhisperNib dictation wavs into recordings/drafts.jsonl
 
 [Service]
 Type=oneshot
-WorkingDirectory=%h/git/whisper-writer
-ExecStart=%h/git/whisper-writer/tools/refresh_drafts.py
+WorkingDirectory=%h/git/whisper-nib
+ExecStart=%h/git/whisper-nib/tools/refresh_drafts.py
 # Incremental and resumable (skips wavs already in drafts.jsonl), and takes its
 # own file lock -- a run that overruns past the next timer tick just makes that
 # tick's run exit immediately rather than racing it. No Restart= on purpose:

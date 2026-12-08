@@ -17,7 +17,8 @@
 # only an example. Linux only (it restarts the systemd user service).
 set -eu
 
-REPO="$HOME/git/whisper-writer"
+# The checkout this script lives in, through any ~/bin symlink, so the clone may sit anywhere.
+REPO=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd -P)
 PROFILE_FILE="$HOME/.config/whisperwriter/profile"
 
 EXTERNAL="${WHISPERWRITER_PROFILES_DIR:-}"

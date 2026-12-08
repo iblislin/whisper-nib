@@ -6,7 +6,8 @@
 # 0.4.0 (#44, docs/project-rename-design.md Q7).
 set -eu
 
-REPO="$HOME/git/whisper-writer"
+# The checkout this script lives in, through any ~/bin symlink, so the clone may sit anywhere.
+REPO=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd -P)
 VENV="$HOME/venv/whisper-writer"
 SITE="$VENV/lib/python3.12/site-packages"
 

@@ -4,5 +4,5 @@ Description=Merge per-day dictation counts from the journal into dictation-stats
 
 [Service]
 Type=oneshot
-ExecStart=%h/git/whisper-writer/tools/dictation_stats.py
+ExecStart=%h/git/whisper-nib/tools/dictation_stats.py
 # Counts only, never text. Idempotent: re-running just re-merges the same days.
