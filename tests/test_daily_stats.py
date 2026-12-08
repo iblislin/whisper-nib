@@ -213,7 +213,8 @@ class Recording(Temp):
 
     def test_the_path_is_in_the_user_data_dir_not_the_recordings_folder(self):
         path = app_paths.daily_stats_path({'APPDATA': '/appdata'})
-        self.assertEqual(path, os.path.join('/appdata', 'WhisperWriter', 'daily-stats.json'))
+        # a machine without the old folder gets the new name (#44 step 3)
+        self.assertEqual(path, os.path.join('/appdata', 'WhisperNib', 'daily-stats.json'))
         self.assertNotIn(app_paths.RECORDINGS_DIR_NAME, path)
 
 
