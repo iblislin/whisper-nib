@@ -9,6 +9,7 @@ Nothing here touches the real src/config.yaml or %APPDATA%: every path is a temp
 passed explicitly (frozen=, executable=, environ=).
 """
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -165,6 +166,119 @@ class ConfigManagerUsesTheResolvedPath(unittest.TestCase):
     def test_schema_has_the_correction_popup_hotkey_default(self):
         ConfigManager.initialize()
         self.assertEqual(ConfigManager.get_config_value('correction_popup', 'hotkey'), 'win+q')
+
+
+class FolderRule(unittest.TestCase):
+    """#44 Q4: the legacy folder when it exists with content, else the new name; decided in one
+    place, looking at the disk and never changing it. Step 2 leaves the new name equal to the
+    legacy one, so the rule is exercised with the name flipped the way step 3 will flip it."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base = self.tmp.name
+        self.old = os.path.join(self.base, 'WhisperWriter')
+        self.new = os.path.join(self.base, 'WhisperNib')
+        patch = mock.patch.object(app_paths, 'NEW_APP_DIR_NAME', 'WhisperNib')
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def put(self, *parts, folder=None):
+        path = os.path.join(folder or self.old, *parts)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w') as f:
+            f.write('x')
+
+    def candidates(self):
+        return app_paths.app_dir_candidates(self.base, app_paths.USER_DATA_MARKERS)
+
+    def test_today_the_new_name_is_the_legacy_name_and_nothing_changes(self):
+        with mock.patch.object(app_paths, 'NEW_APP_DIR_NAME', app_paths.LEGACY_APP_DIR_NAME):
+            env = {'APPDATA': self.base}
+            self.assertEqual(app_paths.user_data_dir(env), self.old)
+            self.assertEqual(app_paths.user_data_dir_candidates(env), [self.old])
+            self.assertEqual(app_paths.local_data_dir_candidates(self.base), [self.old])
+        self.assertEqual(app_paths.NEW_APP_DIR_NAME, 'WhisperNib', 'the patch of this class is back')
+        self.assertEqual(app_paths.LEGACY_APP_DIR_NAME, 'WhisperWriter')
+
+    def test_neither_folder_means_the_new_name_with_the_legacy_one_as_the_other_candidate(self):
+        self.assertEqual(self.candidates(), [self.new, self.old])
+
+    def test_the_legacy_folder_with_a_config_is_used(self):
+        self.put('config.yaml')
+        self.assertEqual(self.candidates(), [self.old, self.new])
+
+    def test_a_legacy_folder_with_only_recordings_or_only_logs_is_used(self):
+        self.put('recordings', 'a.wav')
+        self.assertEqual(self.candidates()[0], self.old)
+        for name in os.listdir(self.old):
+            shutil.rmtree(os.path.join(self.old, name))
+        self.assertEqual(self.candidates()[0], self.new, 'emptied again')
+        self.put('logs', 'whisper-server.log')
+        self.assertEqual(self.candidates()[0], self.old)
+
+    def test_an_empty_or_unrelated_legacy_folder_is_not_content(self):
+        os.makedirs(self.old)
+        self.assertEqual(self.candidates()[0], self.new)
+        self.put('notes.txt')
+        self.assertEqual(self.candidates()[0], self.new, 'a file that is not one of the markers')
+
+    def test_both_with_content_means_the_legacy_one_and_both_are_listed(self):
+        self.put('config.yaml')
+        self.put('config.yaml', folder=self.new)
+        self.assertEqual(self.candidates(), [self.old, self.new])
+
+    def test_only_the_new_folder_with_content_means_the_new_one(self):
+        self.put('config.yaml', folder=self.new)
+        self.assertEqual(self.candidates()[0], self.new)
+
+    def test_asking_again_gives_the_same_answer_and_touches_nothing(self):
+        self.put('config.yaml')
+        before = sorted(os.walk(self.base))
+        refused = AssertionError('the folder rule must only look')
+        with mock.patch('os.makedirs', side_effect=refused), mock.patch('os.mkdir', side_effect=refused), \
+                mock.patch('os.remove', side_effect=refused), mock.patch('os.rename', side_effect=refused), \
+                mock.patch('os.replace', side_effect=refused), mock.patch('shutil.move', side_effect=refused), \
+                mock.patch('shutil.copyfile', side_effect=refused), \
+                mock.patch('builtins.open', side_effect=refused):
+            answers = {tuple(self.candidates()) for _ in range(3)}
+            answers.add(tuple(app_paths.user_data_dir_candidates({'APPDATA': self.base})))
+            self.assertEqual(app_paths.local_data_dir_candidates(self.base), [self.new, self.old],
+                             'no models/updates here, so this side is decided differently')
+            # control: the spies do catch a write, so the silence above means something
+            with self.assertRaises(AssertionError):
+                os.makedirs(os.path.join(self.base, 'probe'))
+            with self.assertRaises(AssertionError):
+                open(os.path.join(self.base, 'probe'), 'w')
+        self.assertEqual(answers, {(self.old, self.new)})
+        self.assertEqual(sorted(os.walk(self.base)), before)
+
+    def test_the_appdata_and_the_local_side_are_decided_separately(self):
+        self.put('config.yaml')                              # content only on the %APPDATA% side
+        local = os.path.join(self.base, 'local')
+        os.makedirs(local)
+        self.assertEqual(app_paths.user_data_dir({'APPDATA': self.base}), self.old)
+        self.assertEqual(app_paths.local_data_dir_candidates(local)[0], os.path.join(local, 'WhisperNib'))
+        self.put('models', 'm.bin', folder=os.path.join(local, 'WhisperWriter'))
+        self.assertEqual(app_paths.local_data_dir_candidates(local)[0], os.path.join(local, 'WhisperWriter'))
+        self.assertEqual(app_paths.user_data_dir({'APPDATA': local}), os.path.join(local, 'WhisperNib'),
+                         'models are not what makes an %APPDATA% folder worth keeping')
+
+    def test_everything_per_user_follows_user_data_dir(self):
+        self.put('config.yaml')
+        env = {'APPDATA': self.base}
+        self.assertEqual(app_paths.user_config_path(frozen=True, environ=env),
+                         os.path.join(self.old, 'config.yaml'))
+        self.assertEqual(app_paths.default_log_dir(env), os.path.join(self.old, 'logs'))
+        self.assertEqual(app_paths.default_recordings_dir(env, frozen=True), os.path.join(self.old, 'recordings'))
+        self.assertEqual(app_paths.load_times_path(env), os.path.join(self.old, 'load-times.json'))
+        self.assertEqual(app_paths.user_profiles_dir(env, platform='win32'), os.path.join(self.old, 'profiles'))
+
+    def test_the_marker_names_are_the_folders_the_app_really_uses(self):
+        self.assertEqual(app_paths.USER_DATA_MARKERS, ('config.yaml', 'recordings', 'logs'))
+        self.assertIn(app_paths.RECORDINGS_DIR_NAME, app_paths.USER_DATA_MARKERS)
+        self.assertIn(app_paths.LOG_DIR_NAME, app_paths.USER_DATA_MARKERS)
+        self.assertIn(app_paths.CONFIG_FILE, app_paths.USER_DATA_MARKERS)
 
 
 if __name__ == '__main__':

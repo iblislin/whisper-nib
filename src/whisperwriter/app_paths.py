@@ -29,10 +29,17 @@ import shutil
 import sys
 
 APP_DIR_NAME = 'WhisperWriter'
+# Folder-name rule of the rename (#44, docs/project-rename-design.md Q4). Every per-user folder
+# the app owns is chosen by app_dir_candidates(): the legacy folder when it exists with content,
+# else the new name. Step 2 only adds the rule, so the new name is still the legacy one and
+# nothing changes for anyone; step 3 flips NEW_APP_DIR_NAME to 'WhisperNib'.
+LEGACY_APP_DIR_NAME = APP_DIR_NAME
+NEW_APP_DIR_NAME = LEGACY_APP_DIR_NAME
 CONFIG_FILE = 'config.yaml'
 DEFAULT_CONFIG_FILE = 'default-config.yaml'
 LOG_FILE = 'whisperwriter.log'
 LOG_DIR_NAME = 'logs'
+RECORDINGS_DIR_NAME = 'recordings'
 RECORDINGS_ENV = 'WHISPER_RECORDINGS_DIR'   # read by transcription and ui.correction_popup
 DEV_CONFIG_PATH = os.path.join('src', 'config.yaml')
 
@@ -59,11 +66,62 @@ def install_dir(frozen=None, executable=None):
     return _REPO_ROOT
 
 
-def user_data_dir(environ=None):
-    """%APPDATA%\\WhisperWriter; ~/.config/WhisperWriter where APPDATA is unset."""
+def _has_content(folder, markers):
+    """Whether `folder` holds any of `markers` (names of files or sub-folders). Only looks."""
+    return any(os.path.exists(os.path.join(folder, name)) for name in markers)
+
+
+def app_dir_candidates(base, markers):
+    """
+    The folders the app may use under `base` (%APPDATA%, %LOCALAPPDATA%, ~/.config, ~/.cache),
+    the one in use FIRST. The single place that decides (#44, Q4):
+
+    - the legacy folder, when it exists and holds any of `markers` -> it, then the new one;
+    - otherwise the new folder, then the legacy one (where the two names differ).
+
+    A pure look at the disk: nothing is created, moved or removed, and the answer is the same
+    however often it is asked. When both folders have content the legacy one wins and the other
+    is still listed, so a reader (the models search, the update result) can look in both.
+    """
+    legacy = os.path.join(base, LEGACY_APP_DIR_NAME)
+    new = os.path.join(base, NEW_APP_DIR_NAME)
+    if legacy == new:
+        return [legacy]
+    return [legacy, new] if _has_content(legacy, markers) else [new, legacy]
+
+
+def app_dir(base, markers):
+    """The folder in use under `base`: app_dir_candidates()[0]."""
+    return app_dir_candidates(base, markers)[0]
+
+
+# What makes a folder "has content" on each side (Q4): config / recordings / logs under
+# %APPDATA%, models / updates under %LOCALAPPDATA%.
+USER_DATA_MARKERS = (CONFIG_FILE, RECORDINGS_DIR_NAME, LOG_DIR_NAME)
+LOCAL_DATA_MARKERS = ('models', 'updates')
+
+
+def _user_data_base(environ):
+    return environ.get('APPDATA') or os.path.join(os.path.expanduser('~'), '.config')
+
+
+def user_data_dir_candidates(environ=None):
+    """The per-user data folders, the one in use first (see app_dir_candidates())."""
     environ = os.environ if environ is None else environ
-    base = environ.get('APPDATA') or os.path.join(os.path.expanduser('~'), '.config')
-    return os.path.join(base, APP_DIR_NAME)
+    return app_dir_candidates(_user_data_base(environ), USER_DATA_MARKERS)
+
+
+def user_data_dir(environ=None):
+    """%APPDATA%\\WhisperWriter; ~/.config/WhisperWriter where APPDATA is unset (the new name
+    instead where only that exists, app_dir_candidates())."""
+    return user_data_dir_candidates(environ)[0]
+
+
+def local_data_dir_candidates(base):
+    """The folders under the machine-local `base` (%LOCALAPPDATA%; on Linux the user data base
+    or ~/.cache), models / updates side, the one in use first. Chosen on its own, apart from
+    the %APPDATA% side (A14)."""
+    return app_dir_candidates(base, LOCAL_DATA_MARKERS)
 
 
 PROFILES_DIR_ENV = 'WHISPERWRITER_PROFILES_DIR'
@@ -85,7 +143,7 @@ def user_profiles_dir(environ=None, platform=None):
         return os.path.expanduser(explicit)
     if platform.startswith('win'):
         base = environ.get('APPDATA') or os.path.join(os.path.expanduser('~'), 'AppData', 'Roaming')
-        return os.path.join(base, APP_DIR_NAME, PROFILES_DIR_NAME)
+        return os.path.join(app_dir(base, USER_DATA_MARKERS), PROFILES_DIR_NAME)
     base = environ.get('XDG_CONFIG_HOME') or os.path.join(os.path.expanduser('~'), '.config')
     return os.path.join(base, 'whisperwriter', PROFILES_DIR_NAME)
 
@@ -108,7 +166,6 @@ def daily_stats_path(environ=None):
     return os.path.join(user_data_dir(environ), DAILY_STATS_FILE)
 
 
-RECORDINGS_DIR_NAME = 'recordings'
 _UNSET = object()
 # Folders the configuration chose (misc.recordings_dir / misc.log_dir), set once at start by
 # configure(); None means the default. A change takes effect at the next start (saving the
