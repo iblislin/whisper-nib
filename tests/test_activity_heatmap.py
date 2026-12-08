@@ -75,6 +75,20 @@ def pump(until, limit=300):
     return until()
 
 
+def painted_texts(widget):
+    """(rectangle, text) of every drawText call a paint of `widget` makes, in paint order."""
+    drawn = []
+
+    class Recording(ah.QPainter):
+        def drawText(self, *args):
+            drawn.append((args[0], args[-1]))
+            return super().drawText(*args)
+
+    with mock.patch.object(ah, 'QPainter', Recording):
+        widget.grab()
+    return [(rect, text) for rect, text in drawn if isinstance(text, str)]
+
+
 class Grid(unittest.TestCase):
     def test_365_days_fill_53_monday_first_columns(self):
         for offset in range(7):                       # every weekday of "today"
@@ -193,6 +207,43 @@ class Widget(unittest.TestCase):
         layout = self.heatmap.layout()
         self.assertEqual([layout.itemAt(i).widget() for i in range(layout.count())],
                          [self.heatmap.grid, self.group()])
+
+    def test_there_is_no_legend_any_more(self):
+        """The 「少 ▢▢▢▢▢ 多」 legend is gone: its strings, its painting and its room in the height."""
+        for gone in ('LESS', 'MORE'):
+            self.assertFalse(hasattr(ah, gone), gone)
+        self.assertFalse(hasattr(ah.HeatmapGrid, '_paint_legend'))
+        self.assertFalse(hasattr(self.heatmap.grid.geometry_for(900), 'legend_top'))
+
+    def test_the_grid_paints_no_legend_text(self):
+        self.heatmap.resize(900, 500)
+        self.heatmap.show()
+        APP.processEvents()
+        texts = [text for _rect, text in painted_texts(self.heatmap.grid)]
+        self.assertIn('一', texts)                  # control: the recorder sees the weekday labels
+        for gone in ('Less', 'More', '少', '多'):
+            self.assertNotIn(gone, texts)
+
+    def test_the_widget_ends_with_its_last_row_and_keeps_no_room_for_a_legend(self):
+        grid = self.heatmap.grid
+        bottom = grid.geometry_for(900).cell_rect(0, ah.ROWS - 1).bottom()
+        self.assertLessEqual(abs(grid.heightForWidth(900) - bottom), 0.5)
+
+    def test_the_row_labels_are_mon_wed_fri_and_sun_on_rows_0_2_4_6(self):
+        self.assertEqual([row for row, _text in ah.ROW_LABELS], [0, 2, 4, 6])
+        self.assertEqual([text for _row, text in ah.ROW_LABELS], ['Mon', 'Wed', 'Fri', 'Sun'])
+        self.assertEqual([ah.tr(text) for _row, text in ah.ROW_LABELS], ['一', '三', '五', '日'])
+        self.heatmap.resize(900, 500)
+        self.heatmap.show()
+        APP.processEvents()
+        grid = self.heatmap.grid
+        geometry = grid.geometry_for(grid.width())
+        drawn = painted_texts(grid)
+        for row, text in ((0, '一'), (2, '三'), (4, '五'), (6, '日')):
+            rects = [rect for rect, painted in drawn if painted == text]
+            self.assertEqual(len(rects), 1, text)
+            centre = geometry.cell_rect(0, row).center().y()
+            self.assertLess(abs(rects[0].center().y() - centre), 1.0, text)     # level with its row
 
     def test_the_buttons_show_the_365_day_totals_with_separators_and_a_unit_label(self):
         group = self.group()

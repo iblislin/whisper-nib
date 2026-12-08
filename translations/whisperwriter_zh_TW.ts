@@ -4,14 +4,6 @@
 <context>
     <name>activity_heatmap</name>
     <message>
-        <source>Less</source>
-        <translation>少</translation>
-    </message>
-    <message>
-        <source>More</source>
-        <translation>多</translation>
-    </message>
-    <message>
         <source>words</source>
         <translation>字</translation>
     </message>
@@ -126,6 +118,10 @@ no dictation</source>
     <message>
         <source>Fri</source>
         <translation>五</translation>
+    </message>
+    <message>
+        <source>Sun</source>
+        <translation>日</translation>
     </message>
 </context>
 <context>
