@@ -9,8 +9,11 @@ Synthetic data only. Run:
   QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_activity_heatmap
 """
 import datetime
+import json
 import os
+import shutil
 import sys
+import tempfile
 import threading
 import unittest
 from unittest import mock
@@ -41,6 +44,20 @@ DAY = datetime.date(2026, 11, 3)            # a Tuesday
 def counters(words=0, utterances=0, tokens=0):
     return {'utterances': utterances, 'han_chars': words, 'latin_words': 0,
             'total_chars': words, 'whisper_tokens': tokens}
+
+
+REAL_UI_STATE_PATH = ah.app_paths.ui_state_path
+
+
+def isolate_state(testcase):
+    """Point the remembered metric at a temp file: a test never touches the user's own."""
+    folder = tempfile.mkdtemp(prefix='wwheatmap')
+    testcase.addCleanup(shutil.rmtree, folder, True)
+    path = os.path.join(folder, 'ui-state.json')
+    patch = mock.patch.object(ah.app_paths, 'ui_state_path', return_value=path)
+    patch.start()
+    testcase.addCleanup(patch.stop)
+    return path
 
 
 def dispose(widget):
@@ -149,6 +166,7 @@ class Levels(unittest.TestCase):
 class Widget(unittest.TestCase):
     def setUp(self):
         patched_config(self)
+        self.state_path = isolate_state(self)
         self.heatmap = ah.ActivityHeatmap()
         self.addCleanup(dispose, self.heatmap)
         self.heatmap.grid.today = lambda: TODAY
@@ -329,9 +347,96 @@ class Widget(unittest.TestCase):
         self.assertNotEqual(before, after)
 
 
+class Remembered(unittest.TestCase):
+    """#73 (user 2026-12-08): the chosen metric survives a restart. UI state in a small JSON in
+    the user data dir (like the correction popup's position), not a setting in config.yaml."""
+
+    def setUp(self):
+        patched_config(self)
+        self.state_path = isolate_state(self)
+
+    def build(self):
+        heatmap = ah.ActivityHeatmap()
+        self.addCleanup(dispose, heatmap)
+        return heatmap
+
+    def state(self):
+        with open(self.state_path, encoding='utf-8') as f:
+            return json.load(f)
+
+    def test_without_a_file_it_starts_with_words(self):
+        self.assertFalse(os.path.exists(self.state_path))
+        heatmap = self.build()
+        self.assertEqual((heatmap.shown_metric(), heatmap.metric_group.value()), ('words', 'words'))
+        self.assertFalse(os.path.exists(self.state_path))         # building writes nothing
+
+    def test_a_choice_is_saved_when_it_changes_and_restored_on_the_next_build(self):
+        heatmap = self.build()
+        QTest.mouseClick(heatmap.metric_group.button('tokens'), Qt.LeftButton)
+        self.assertEqual(self.state(), {'heatmap_metric': 'tokens'})
+        again = self.build()
+        self.assertEqual((again.shown_metric(), again.metric_group.value()), ('tokens', 'tokens'))
+        self.assertEqual(again.grid.shown, 'tokens')
+        self.assertEqual([again.metric_group.button(k).property('semantic') for k in again.metric_group.options()],
+                         [None, None, 'primary'])
+
+    def test_every_change_is_saved_not_only_the_first(self):
+        heatmap = self.build()
+        for key in ('utterances', 'tokens', 'words', 'utterances'):
+            heatmap.metric_group.set_value(key)
+            self.assertEqual(self.state()['heatmap_metric'], key)
+
+    def test_the_keyboard_choice_is_saved_too(self):
+        heatmap = self.build()
+        heatmap.show()
+        heatmap.metric_group.setFocus()
+        QTest.keyClick(heatmap.metric_group, Qt.Key_Right)
+        self.assertEqual(self.state(), {'heatmap_metric': 'utterances'})
+
+    def test_an_invalid_stored_value_falls_back_to_words(self):
+        for stored in ('bytes', '', None, 3, ['tokens'], {'a': 1}):
+            with open(self.state_path, 'w', encoding='utf-8') as f:
+                json.dump({'heatmap_metric': stored}, f)
+            heatmap = self.build()
+            self.assertEqual(heatmap.shown_metric(), 'words', stored)
+            self.assertEqual(heatmap.metric_group.value(), 'words', stored)
+
+    def test_a_broken_or_foreign_file_falls_back_to_words_and_is_overwritten_by_a_choice(self):
+        for text in ('', '{not json', '[1, 2]', '"tokens"', 'null'):
+            with open(self.state_path, 'w', encoding='utf-8') as f:
+                f.write(text)
+            heatmap = self.build()
+            self.assertEqual(heatmap.shown_metric(), 'words', text)
+            heatmap.metric_group.set_value('utterances')
+            self.assertEqual(self.state(), {'heatmap_metric': 'utterances'}, text)
+
+    def test_other_keys_of_the_file_are_kept(self):
+        with open(self.state_path, 'w', encoding='utf-8') as f:
+            json.dump({'other': 5, 'heatmap_metric': 'words'}, f)
+        self.build().metric_group.set_value('tokens')
+        self.assertEqual(self.state(), {'other': 5, 'heatmap_metric': 'tokens'})
+
+    def test_a_folder_that_cannot_be_written_never_breaks_the_page(self):
+        blocked = os.path.join(os.path.dirname(self.state_path), 'file')
+        with open(blocked, 'w', encoding='utf-8') as f:
+            f.write('x')
+        with mock.patch.object(ah.app_paths, 'ui_state_path',
+                               return_value=os.path.join(blocked, 'ui-state.json')):
+            heatmap = self.build()
+            heatmap.metric_group.set_value('tokens')              # the write fails quietly
+            self.assertEqual(heatmap.shown_metric(), 'tokens')
+
+    def test_the_file_lives_in_the_user_data_dir_not_in_the_configuration(self):
+        real = REAL_UI_STATE_PATH({'APPDATA': '/appdata'})     # the function, not the isolated mock
+        self.assertEqual(os.path.basename(real), 'ui-state.json')
+        self.assertTrue(real.startswith(os.path.join('/appdata', 'Whisper')), real)
+        self.assertNotIn('config.yaml', real)
+
+
 class Refresh(unittest.TestCase):
     def setUp(self):
         patched_config(self)
+        self.state_path = isolate_state(self)
         self.heatmap = ah.ActivityHeatmap()
         self.addCleanup(dispose, self.heatmap)
         self.heatmap.grid.today = lambda: TODAY
@@ -401,6 +506,7 @@ class Refresh(unittest.TestCase):
 class OnTheStatusPage(unittest.TestCase):
     def setUp(self):
         patched_config(self)
+        self.state_path = isolate_state(self)
         from whisperwriter.ui import status_page as sp
         self.page = sp.StatusPage()
         self.addCleanup(dispose, self.page)

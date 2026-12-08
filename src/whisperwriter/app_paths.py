@@ -167,6 +167,16 @@ def daily_stats_path(environ=None):
     return os.path.join(user_data_dir(environ), DAILY_STATS_FILE)
 
 
+UI_STATE_FILE = 'ui-state.json'
+
+
+def ui_state_path(environ=None):
+    """What the user last chose in the windows (#73: the status page's heatmap metric): a small
+    JSON in the per-user data dir, like the correction popup's position -- not in config.yaml,
+    which holds settings only (no schema, no export, no upgrade step)."""
+    return os.path.join(user_data_dir(environ), UI_STATE_FILE)
+
+
 _UNSET = object()
 # Folders the configuration chose (misc.recordings_dir / misc.log_dir), set once at start by
 # configure(); None means the default. A change takes effect at the next start (saving the

@@ -22,6 +22,8 @@ status page's memory rows; the GUI thread only paints. The geometry and the leve
 functions (`geometry`, `thresholds`, `level_of`, ...) so the tests need no pixels.
 """
 import datetime
+import json
+import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
@@ -29,6 +31,7 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QSizePolicy, QToolTip, QVBoxLayout, QWidget
 
+from whisperwriter import app_paths
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.semantic_qt import LabeledButtonGroup
 from whisperwriter.semantic_qt.form import popup_text, qcolor
@@ -75,6 +78,45 @@ ROW_LABELS = ((0, QT_TRANSLATE_NOOP('activity_heatmap', 'Mon')),
 
 def tr(text):
     return translate(CONTEXT, text)
+
+
+# -- the remembered choice ---------------------------------------------------------------------
+# The chosen metric survives a restart (#73, user 2026-12-08). It is UI state, not a setting, so
+# it is kept the way the correction popup keeps its position: a key in the small JSON
+# `app_paths.ui_state_path()`, never in config.yaml (no schema bump, not shown in the settings
+# window, not exported).
+STATE_KEY = 'heatmap_metric'
+
+
+def load_metric():
+    """The remembered metric; DEFAULT_METRIC when there is none (no file, unreadable, not a
+    JSON object, or a value that is not one of METRICS)."""
+    try:
+        with open(app_paths.ui_state_path(), encoding='utf-8') as f:
+            value = json.load(f)[STATE_KEY]
+    except (OSError, ValueError, KeyError, TypeError):
+        return DEFAULT_METRIC
+    return value if isinstance(value, str) and value in dict(METRICS) else DEFAULT_METRIC
+
+
+def save_metric(metric):
+    """Remember `metric`, keeping the other keys of the file. Best effort: failing to write
+    must never break the page."""
+    path = app_paths.ui_state_path()
+    try:
+        try:
+            with open(path, encoding='utf-8') as f:
+                state = json.load(f)
+        except (OSError, ValueError):
+            state = {}
+        if not isinstance(state, dict):
+            state = {}
+        state[STATE_KEY] = metric
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8', newline='\n') as f:
+            json.dump(state, f)
+    except OSError as e:
+        print(f'activity heatmap: could not save the chosen metric: {e}')
 
 
 # -- pure logic ------------------------------------------------------------------------------
@@ -418,10 +460,12 @@ class ActivityHeatmap(QWidget):
         self.grid = HeatmapGrid()
         layout.addWidget(self.grid)
         # three `ui labeled button`s, one equal column each, choosing the metric (#73)
+        remembered = load_metric()
         self.metric_group = LabeledButtonGroup(
-            [(key, '0', tr(unit)) for key, unit in METRICS], DEFAULT_METRIC, gap=gap)
+            [(key, '0', tr(unit)) for key, unit in METRICS], remembered, gap=gap)
         self.metric_group.setObjectName('heatmap_metric')
-        self.metric_group.valueChanged.connect(self.grid.set_metric)
+        self.grid.set_metric(remembered)
+        self.metric_group.valueChanged.connect(self._metric_chosen)    # after the first value: no write at build
         layout.addWidget(self.metric_group)
         self.loaded.connect(self.set_days)
         self._days = {}
@@ -439,6 +483,10 @@ class ActivityHeatmap(QWidget):
     def shown_metric(self):
         """words / utterances / tokens (not `metric`: QPaintDevice has a metric())."""
         return self.grid.shown
+
+    def _metric_chosen(self, metric):
+        self.grid.set_metric(metric)
+        save_metric(metric)
 
     def select_metric(self, metric):
         """Colour the grid by `metric` and make its button the chosen one."""
