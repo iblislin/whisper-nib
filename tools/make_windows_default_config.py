@@ -3,8 +3,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Write the default config.yaml shipped inside the Windows MSI (default-config.yaml).
 
-Source: the tracked config.zh-TW.windows.yaml, i.e. the user's own hotwords, replacements,
-OpenCC settings, Windows hotkey and recording mode -- never the gitignored src/config.yaml.
+Source: the tracked config.zh-TW.windows.yaml, i.e. its neutral vocabulary (empty hotwords and
+replacements, issue #43), OpenCC settings, Windows hotkey and recording mode -- never the
+gitignored src/config.yaml.
 On top of it, OVERRIDES switches the app from the user's remote-API setup to the bundled
 whisper.cpp backend, with paths relative to the install dir (resolved by
 app_paths.resolve_install_path), and keeps recordings to a bounded number.

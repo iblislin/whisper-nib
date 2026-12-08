@@ -275,7 +275,10 @@ class TheLoaderAndSaver(Case):
         self.assertEqual(cm.get_config_value('recording_options', 'activation_key'),
                          ['ctrl+shift+space'])
 
-    def test_the_committed_templates_hold_lists_and_the_same_items_as_before(self):
+    def test_the_committed_templates_hold_lists(self):
+        # issue #43: hotwords and replacements are empty (no maintainer's vocabulary is shipped);
+        # activation_key and opencc_keep still hold items
+        neutral = (('model_options', 'common', 'hotwords'), ('post_processing', 'replacements'))
         for name in ('config.zh-TW.yaml', 'config.zh-TW.windows.yaml'):
             with open(os.path.join(REPO, name), encoding='utf-8-sig') as f:
                 data = yaml.safe_load(f)
@@ -283,9 +286,33 @@ class TheLoaderAndSaver(Case):
             for keys in PATHS:
                 value = at(data, keys)
                 self.assertIsInstance(value, list, (name, keys))
-                self.assertTrue(value, (name, keys))
+                if keys in neutral:
+                    self.assertEqual(value, [], (name, keys))
+                else:
+                    self.assertTrue(value, (name, keys))
                 self.assertTrue(all(isinstance(i, str) and i == i.strip() and i for i in value))
             self.assertEqual(config_models.problems(data), [], name)
+
+    def test_the_twin_templates_differ_only_in_the_five_windows_keys(self):
+        with open(os.path.join(REPO, 'config.zh-TW.yaml'), encoding='utf-8-sig') as f:
+            linux = yaml.safe_load(f)
+        with open(os.path.join(REPO, 'config.zh-TW.windows.yaml'), encoding='utf-8-sig') as f:
+            windows = yaml.safe_load(f)
+        windows_keys = {('model_options', 'use_api'), ('model_options', 'api', 'base_url'),
+                        ('model_options', 'local', 'device'), ('recording_options', 'activation_key'),
+                        ('recording_options', 'recording_mode')}
+
+        def leaves(tree, trail=()):
+            for key, value in tree.items():
+                if isinstance(value, dict):
+                    yield from leaves(value, trail + (key,))
+                else:
+                    yield trail + (key,), value
+
+        a, b = dict(leaves(linux)), dict(leaves(windows))
+        self.assertGreater(len(a), 30)   # control: the files were walked (37 leaves at #43)
+        self.assertEqual(set(a), set(b))
+        self.assertEqual({k for k in a if a[k] != b[k]}, windows_keys)
 
 
 class TheConsumers(Case):

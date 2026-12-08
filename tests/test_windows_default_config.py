@@ -120,11 +120,16 @@ class DefaultConfig(unittest.TestCase):
             cls.template = yaml.safe_load(f)
         cls.schema = ConfigManager.load_config_schema()
 
-    def test_vocabulary_and_post_processing_are_the_users_own(self):
+    def test_vocabulary_and_post_processing_come_from_the_template(self):
         self.assertEqual(self.config['model_options']['common'], self.template['model_options']['common'])
-        self.assertTrue(self.config['model_options']['common']['hotwords'])
         self.assertEqual(self.config['post_processing'], self.template['post_processing'])
-        self.assertIn('~cloud code=>Claude Code', self.config['post_processing']['replacements'])
+        self.assertIn('文件', self.config['post_processing']['opencc_keep'])   # control: the template was read
+
+    def test_the_shipped_vocabulary_is_neutral(self):
+        # issue #43: no maintainer's vocabulary in the shipped default; users add their own
+        self.assertEqual(self.config['model_options']['common']['hotwords'], [])
+        self.assertEqual(self.config['post_processing']['replacements'], [])
+        self.assertTrue(self.config['model_options']['common']['initial_prompt'])
 
     def test_switches_to_the_bundled_whisper_cpp(self):
         mo = self.config['model_options']

@@ -125,31 +125,15 @@ class MatchEqualToTheReplacement(unittest.TestCase):
 
 
 class GlabRules(unittest.TestCase):
-    """rc.6 item 15: the templates carry ONE loose rule for glab and one for glap (both twins)."""
+    """rc.6 item 15: ONE loose rule for glab and one for glap replace the old casing list.
+
+    Issue #43 emptied the templates' replacements (no maintainer's vocabulary is shipped), so the
+    rule lists are checked here as data; only the comment check still reads the templates."""
 
     TEMPLATES = ('config.zh-TW.yaml', 'config.zh-TW.windows.yaml')
     # the spec of both templates before rc.6, glab part only (git a86adb1)
     OLD_GLAB = 'GLAB=>glab, Glab=>glab, GLab=>glab, gLab=>glab, GLAP=>glab'
     NEW_GLAB = '~glab=>glab, ~glap=>glab'
-
-    def spec_of(self, name):
-        import yaml
-        with open(os.path.join(REPO, name), encoding='utf-8') as f:
-            return yaml.safe_load(f)['post_processing']['replacements']
-
-    def test_both_templates_use_the_loose_rules_and_no_longer_the_casing_list(self):
-        for name in self.TEMPLATES:
-            with self.subTest(template=name):
-                items = [i.strip() for i in self.spec_of(name)]      # rc.8: a list, one rule per item
-                self.assertIn('~glab=>glab', items)
-                self.assertIn('~glap=>glab', items)
-                for old in ('GLAB=>glab', 'Glab=>glab', 'GLab=>glab', 'gLab=>glab', 'GLAP=>glab'):
-                    self.assertNotIn(old, items)
-
-    def test_the_twins_hold_the_same_glab_rules_in_the_same_place(self):
-        a, b = (self.spec_of(n) for n in self.TEMPLATES)
-        pick = lambda spec: [i.strip() for i in spec if 'glab' in i.lower() or 'glap' in i.lower()]
-        self.assertEqual(pick(a), pick(b))
 
     def test_the_template_comment_no_longer_claims_a_loose_glab_would_log_a_no_op(self):
         for name in self.TEMPLATES:

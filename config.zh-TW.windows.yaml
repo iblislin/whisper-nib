@@ -48,8 +48,8 @@ model_options:
     #
     # Keep this SHORT and keep it a style demo. Vocabulary belongs in `hotwords`
     # below, which is delivered per-window and cannot be evicted; words parked here
-    # are the first thing dropped from a long dictation. Measured 2026-09-14: this
-    # string is 60 tokens of the 223 available.
+    # are the first thing dropped from a long dictation. A sentence like the one
+    # below costs about a third of the 223 tokens available.
     #
     # Budget: 223 tokens. faster-whisper caps the prompt at `max_length // 2 - 1`
     # with max_length = 448 (transcribe.py, get_prompt), and it keeps the TAIL —
@@ -68,7 +68,7 @@ model_options:
     #
     # Do not invent the wrong form. A replacement built from a guessed mis-hearing
     # fires on text that was never wrong.
-    initial_prompt: "以下是繁體中文的口述紀錄,內容中英夾雜。範例:我剛把 Kafka 的 consumer group 重設,然後在 GitLab 開了一個 MR,請幫我看 pipeline 有沒有過。"
+    initial_prompt: "以下是繁體中文的口述紀錄，內容中英夾雜。範例：我把會議資料放在 Google Drive，下午再用 email 寄給大家，順便確認一下 Wi-Fi 密碼。"
 
     # The vocabulary list, as opposed to the style demo above. Local model only —
     # the OpenAI API has no equivalent parameter, so this is ignored under use_api.
@@ -83,68 +83,10 @@ model_options:
     # Budget: 223 tokens, truncated from the END ([:223]) — the opposite of
     # initial_prompt — so the most important terms go FIRST here.
     #
-    # Edit this with the whisper-vocab.py script in the reading-dictated-zh-input
-    # skill rather than by hand: it counts tokens with the model's own tokenizer,
-    # keeps this file and src/config.yaml in sync, and refuses an edit that would
-    # push the list past the cap. `whisper-vocab.py status` prints the live number,
-    # which is why no token count is written here to go stale.
-    hotwords:
-      - Claude Code
-      - glab snippet
-      - snippet
-      - agent
-      - mirror
-      - spec
-      - push
-      - K8s
-      - MCP
-      - ticket
-      - hover
-      - computer science
-      - 私鑰
-      - 公鑰
-      - hotwords
-      - repo
-      - Schema Registry
-      - Avro
-      - parsing
-      - stack trace
-      - error message
-      - error log
-      - error
-      - token
-      - Docker image
-      - Docker Compose
-      - JSON
-      - YAML file
-      - YAML
-      - Claude
-      - CLAUDE.md
-      - session
-      - tmux session
-      - session id
-      - Ubuntu
-      - Debian
-      - Arch Linux
-      - Fedora
-      - Alpine
-      - Rocky Linux
-      - openSUSE
-      - glab
-      - GitLab
-      - merge request
-      - pipeline
-      - Kafka
-      - consumer group
-      - Docker
-      - systemd
-      - pacman
-      - Harbor
-      - MongoDB
-      - Jira
-      - worktree
-      - rebase
-      - commit
+    # The settings window shows how many of the 223 tokens the list uses, counted
+    # with the model's own tokenizer. Empty by default: put the names and terms YOU
+    # dictate here.
+    hotwords: []
 
   api:
     model: whisper-1
@@ -208,87 +150,25 @@ post_processing:
   remove_trailing_period: false
   # Chinese text should not gain a trailing ASCII space.
   add_trailing_space: false
-  # Deterministic repair for a word hotwords cannot hold: "Docker" was already in
-  # the hotword list on 2026-09-14 and still came out as "Darker" (and as 達克).
-  # Only forms actually seen in the log belong here — 達克 is deliberately absent
-  # because it is short enough to appear inside legitimate Chinese, and every other
-  # candidate that day (莫迪 for MongoDB, 兜桿 for token) needs context to judge.
-  # Each substitution is logged, so a false positive is visible rather than silent.
+  # Deterministic repair for a word the recogniser keeps getting wrong even with it in
+  # `hotwords`: one 'wrong=>right' rule per item, applied after decoding, each
+  # substitution logged so a false positive is visible rather than silent. Add only
+  # forms you have actually seen in your own log (see initial_prompt above for how to
+  # grep it): a rule built from a guessed mis-hearing fires on text that was never wrong.
   #
   # This field is for the RECOGNISER's mistakes only. Damage done by the OpenCC
-  # conversion belongs in opencc_keep below, which shields a word before s2twp
-  # rather than repairing it after — 權限 used to be repaired here as 許可權=>權限
-  # and was moved on 2026-09-29 so that one class of problem has one home.
-  # 收按=>提案 (2026-10-07): 4 of 7 logged dictations of 提案 came out as 收按. A short
-  # CJK pattern, accepted knowingly: 收按 is not a word, though 接收按鈕 would be hit.
-  # 錶單=>表單 (2026-10-07): the model itself emits 錶單 (seen in raw drafts), not OpenCC;
-  # 錶單 is not a word, so the pattern is safe.
-  # 公藥/私藥=>公鑰/私鑰 (2026-10-08): the model wrote 藥 every time (0 correct in the
-  # log); OpenCC maps 钥 to 鑰 correctly, so this is the recogniser, not conversion.
-  # Hardword=>hotwords, confiancize=>computer science (2026-10-08): neither is a real
-  # word. "hardware" (also seen for hotwords) is real, so it is left to hotwords.
-  # Tiki/tiki/TIKI=>ticket (2026-10-08): 7 of 23 logged tickets. Lowercase too,
-  # knowingly: this user never means the tiki bar.
-  # Gira=>Jira, ncp/NCP/mcb/MCB=>MCP (2026-10-22): seen in the log; none is a word this
-  # user means (NCP, MCB are acronyms they never use).
-  # KBIS/KBiS/KBS=>K8s (2026-10-23): 8 of 25 logged K8s under r3 came out as these.
-  # repple/Ripple/ripple=>repo (2026-10-23). "report" is ALSO a frequent mis-hearing of
-  # repo (32 in the r3 log) but the user says report too, so it is left alone.
-  # Cloud Code/CLODE=>Claude Code/Claude (2026-12-02): user reports it is frequent; desktop log
-  # since 10-23 shows Cloud Code 1, CLODE 2. Lone "cloud"/"Cloudflare" stay untouched.
+  # conversion belongs in opencc_keep below, which shields a word before conversion
+  # rather than repairing it after.
   #
-  # DSL v2 (2026-12-02; spec docs/replacements-dsl.md, shared cases
+  # Grammar (DSL v2; spec docs/replacements-dsl.md, shared cases
   # tests/replacements_dsl_cases.json). A plain rule is exact and case-sensitive. A `~`
   # prefix makes it loose: ASCII-case-insensitive, and a space inside the pattern matches
-  # zero or more whitespace ("~cloud code" also catches "cloudcode" and "CLOUD   CODE"),
-  # still whole-word. `to` is now literal (v1 read a backslash as a regex template).
-  # 53 rules -> 37: loosened only where the user never says the mis-heard form and the
-  # old list already spelled the case variants out (checked old-vs-new on 1488 synthetic
-  # inputs: the only differences are other casings/spacings of those same words):
-  # ~tiki ~ncp ~mcb ~kbis ~repple ~ripple ~spac ~adrian ~adrain ~snippin ~cloud code ~clode.
-  # rc.6: ~glab and ~glap replace the casing lists GLAB/Glab/GLab/gLab and GLAP. They were plain
-  # only because a loose "glab" used to log a no-op glab->glab on every correct use; the engine
-  # now skips a match that already equals the replacement (no substitution, no log line).
-  # rc.8 (user, 2026-12-06): ~miro replaces Miro/miro/MIRO; the output is always lowercase
-  # "mirror" (as in the hotwords), so a sentence-initial "Miro" no longer becomes "Mirror".
-  # Kept plain on purpose: Darker (lowercase "darker" is a real word), Gira, Hardword,
-  # confiancize, KBS (loose would also rewrite the unit "KBs"), the single-variant snippet
-  # forms, and all CJK rules.
-  replacements:
-    - Darker=>Docker
-    - 收按=>提案
-    - 錶單=>表單
-    - 公藥=>公鑰
-    - 私藥=>私鑰
-    - Hardword=>hotwords
-    - confiancize=>computer science
-    - ~tiki=>ticket
-    - Gira=>Jira
-    - ~ncp=>MCP
-    - ~mcb=>MCP
-    - ~kbis=>K8s
-    - KBS=>K8s
-    - ~repple=>repo
-    - ~ripple=>repo
-    - ~spac=>spec
-    - ~miro=>mirror
-    - ~harnis=>harness   # rc.8 (2026-12-06): Harnis x2, harnis x1, harni x1 in the log
-    - ~harni=>harness
-    - ~adrian=>agent
-    - ~adrain=>agent
-    - glabsnippet=>glab snippet
-    - SNIPP=>snippet
-    - snippee=>snippet
-    - ~snippin=>snippet
-    - Snipeed=>snippet
-    - snipy=>snippet
-    - Snipi=>snippet
-    - snipeee=>snippet
-    - SNIP4E=>snippet
-    - ~glab=>glab
-    - ~glap=>glab
-    - ~cloud code=>Claude Code
-    - ~clode=>Claude
+  # zero or more whitespace ("~foo bar" also catches "foobar" and "FOO   BAR"), still
+  # whole-word. `to` is literal. The engine skips a match that already equals the
+  # replacement (no substitution, no log line). Example items:
+  #   - Darker=>Docker
+  #   - ~cloud code=>Claude Code
+  replacements: []
   # breeze-turbo-r3 repeats punctuation ("，，", "：：一直聽錯：：") and writes "！" at
   # 1.6-3.6x the reference rate (measured 2026-10-01). Both are fixed after decoding,
   # deterministically: a run of marks collapses to one (ellipses untouched), and "！"

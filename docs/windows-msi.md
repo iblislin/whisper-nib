@@ -34,7 +34,7 @@
 
 ### 預設設定怎麼來的
 
-`tools/make_windows_default_config.py` 從追蹤中的 `config.zh-TW.windows.yaml`（不是 gitignore 的 `src/config.yaml`）讀出使用者自己的 hotwords、replacements、OpenCC 設定、右 Ctrl 聽寫鍵與 `press_to_toggle`，再覆寫：`use_api: false`、`local.backend: whispercpp`、whispercpp 的相對路徑、`device: gpu`、`suppress_nst: true`（VAD-C ＋ `-sns`，同 phase 1）、`misc.save_recordings: 500`、`correction_popup.hotkey: win+q`。template 的註解不會帶過去，檔頭改成給同事看的說明。
+`tools/make_windows_default_config.py` 從追蹤中的 `config.zh-TW.windows.yaml`（不是 gitignore 的 `src/config.yaml`）讀出中性的詞彙設定（hotwords 與 replacements 都是空的，#43）、OpenCC 設定、右 Ctrl 聽寫鍵與 `press_to_toggle`，再覆寫：`use_api: false`、`local.backend: whispercpp`、whispercpp 的相對路徑、`device: gpu`、`suppress_nst: true`（VAD-C ＋ `-sns`，同 phase 1）、`misc.save_recordings: 500`、`correction_popup.hotkey: win+q`。template 的註解不會帶過去，檔頭改成給同事看的說明。
 
 ### 為什麼 Windows bundle 裡沒有 faster-whisper
 
