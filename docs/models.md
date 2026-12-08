@@ -53,7 +53,8 @@ each replaces the others (`AllowSameVersionUpgrades`), in every direction.
 
 - `transcription.create_local_model()` returns `None` (no whisper-server is started, nothing is
   raised, the key listener still starts);
-- the 「狀態」 page shows a warning 「尚未下載模型」 and a primary 「下載模型」 button;
+- the 「狀態」 page shows a warning 「尚未下載模型，請到設定 → 模型下載」 with a primary 「前往模型下載」
+  button that opens the Model tab at the model list (0.2.1 #65);
 - an activation shows 「請先下載模型，或在設定改用 API 模式」 instead of recording;
 - **API mode never needs a model** (`models.model_missing` is false for `use_api` and for other
   backends);
@@ -62,38 +63,54 @@ each replaces the others (`AllowSameVersionUpgrades`), in every direction.
   says `no_model: true`. With a model the report names the rule that found it (`model_source`:
   `configured`, `models_dir`, `bundled`).
 
-## 「下載模型」
+## 「可用的模型」 (0.2.1 #65)
 
-`ui/status_page.py` button -> `AppWindow.downloadModelRequested` -> `main.WhisperWriterApp` ->
-`update_ui.ModelController.open_dialog()`:
+Since 0.2.1 the download is a list in the settings' Model tab, in the whisper.cpp segment right
+under 「模型路徑」 (`ui/model_list.py`, declared by the setting's `ui(panel='model_list')`), driven by
+`update_ui.ModelController`; the 「狀態」 page's 「下載模型」 button and its dialogs are gone.
 
-1. a themed Modal lists the models of the release `models.MODELS_TAG` (GitHub API, **the same
-   read-only update token as the updater**; redirects are followed by hand so the token never reaches
-   the storage host; it is never logged, shown or put in an exception message). Only the assets named
-   in `models.MODEL_ASSETS` are offered, in that order, with size and a short description
-   (q8_0: recommended; f16: more accurate, larger). A release without `SHA256SUMS.txt` offers nothing.
-   **What is already there is verified (rc.6).** When the list opens, every local candidate of a
-   listed model (its file name in the models directory, and the model an rc.5 full install keeps under
-   its install dir) is hashed with SHA-256 on a worker thread (`update_ui.ModelController._start_checks`,
-   `models.check_local`) and compared with the release's `SHA256SUMS.txt`; digests are cached by
-   (path, size, modification time) in `models.DIGESTS`, so reopening the dialog does not rehash an
-   unchanged file. Each row shows one of: **absent** (「下載」, primary when recommended), **verifying**
-   (a Fomantic loader ring and 「驗證中…」, the button disabled), **verified** (the disabled button reads
-   「已下載，已驗證」), **mismatch** (「重新下載」 enabled and the warning 「檔案與發布版本不符，建議重新下載」),
-   or **unverified** (the sums could not be read or do not list the file: 「重新下載」, noted as already
-   downloaded, as before rc.6). Closing the dialog stops the hashing. The download buttons carry the
-   Phosphor `download-simple` icon, and the dialog has no 「關閉」 button of its own: the window's close
-   and Escape are the way out.
-2. picking one starts the download in the existing Progress-in-Modal (cancel works) to
-   `<name>.part` in the models directory, checks the free space first, verifies the SHA-256 against
-   the release's `SHA256SUMS.txt` and renames over the final name in one step. A mismatch, a cancel,
-   a network error or a full disk removes the `.part` and leaves an existing model untouched.
-3. after success `main.on_model_installed` calls `reload_backend()` (the item 3 path): the engine is
-   rebuilt on a worker thread with the new file, **no restart**. In API mode (or another backend) the
-   file just waits.
+```
+模型路徑  [E:/models/…r3.2-q8_0.bin   ][瀏覽…]
+可用的模型
+ r3.2 q8_0  874 MB  使用中
+ r3.2 f16  1.6 GB  已下載    [使用]
+下載位置：%LOCALAPPDATA%\WhisperWriter\models  [開啟資料夾]
+```
 
-A build without the token (a source run, a fork) says so in the dialog and names the folder to copy a
-`ggml-*.bin` into by hand.
+1. **One row per `models.MODEL_ASSETS` entry**: its short name (`models.short_name`), size and state,
+   and one action. The size is the release's once the listing is here, else the local file's.
+   The listing (release `models.MODELS_TAG`, GitHub API, **the same read-only update token as the
+   updater**; redirects followed by hand so the token never reaches the storage host; never logged,
+   shown or put in an exception message) is fetched on a worker thread the first time the list is
+   shown, not before; a failed fetch says why under the table and is tried again the next time.
+   A release without `SHA256SUMS.txt` offers nothing.
+2. **States**, strongest first: 下載中 N% (a tiny Progress, 「取消」), 下載失敗 (reason in the tooltip,
+   「下載」), 檢查碼不符 (the file is not the release's: 「下載」 replaces it in place), 使用中 (the
+   model the field's path resolves to through `models.resolve_model`, so with no path set the newest
+   model of the models folder; no button), 檢查中… (「使用」 disabled), 已下載 (「使用」), 未下載
+   (「下載」, primary for the recommended model, Phosphor `download-simple`).
+   **What is already there is verified (rc.6 item 16):** every local candidate (its names in the
+   models directory, and the model an rc.5 full install keeps under its install dir) is hashed with
+   SHA-256 on a worker thread (`ModelController.start_checks`, `models.check_local`) and compared with
+   `SHA256SUMS.txt`; digests are cached by (path, size, modification time) in `models.DIGESTS`, so
+   showing the list again does not rehash an unchanged file. When the sums cannot be read a present
+   file counts as downloaded.
+3. **The download runs in the row**, one at a time: to `<name>.part` in the models directory (or over
+   the mismatching / failing file in place), free space checked first, SHA-256 verified against
+   `SHA256SUMS.txt`, renamed over the final name in one step. A mismatch, a cancel, a network error
+   or a full disk removes the `.part` and leaves an existing model untouched.
+4. **「使用」 puts the file's path into 「模型路徑」**, an edit like 「瀏覽…」: nothing is stored before
+   「套用」, which rebuilds the engine once (the setting's `reload_backend` level); 「還原」 undoes it.
+   The list follows the field, not the stored value.
+5. After a download `main.on_model_installed` rebuilds the engine (`reload_backend()`, no restart)
+   only when the new file is now the model in use: no path set (the newest download wins), or the
+   configured file replaced in place (#62's 「重新下載這個模型」, which opens this list and shows the
+   progress in the row). A model downloaded while another configured model is in use waits for
+   「使用」 and 「套用」. In API mode (or another backend) the file just waits.
+
+Under the table: 「下載位置：<models folder>」 and 「開啟資料夾」 (created first when missing). A build
+without the token (a source run, a fork) says so under the table and names the folder to copy a
+`ggml-*.bin` into by hand; its 「下載」 buttons are disabled.
 
 ## Upgrading from a full install
 
