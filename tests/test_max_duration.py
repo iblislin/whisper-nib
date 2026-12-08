@@ -3,7 +3,7 @@
 """
 0.2.1 #60: the longest recording, `recording_options.max_duration`.
 
-- the setting: an int in ms like min_duration (same number input), default 120 s, 0 = no limit
+- the setting: an int in ms like min_duration (same number input), default 300 s, 0 = no limit
   (the window's 「不限」 toggle, `ui(unlimited=0)`), portable, applied live; a file without the
   key loads as before and gets the default;
 - reaching it: press_to_toggle and hold_to_record (and the other single-take mode,
@@ -49,7 +49,7 @@ class TheSetting(unittest.TestCase):
     def test_an_int_in_ms_like_the_minimum(self):
         info = config_models.RecordingOptions.model_fields['max_duration']
         self.assertIs(info.annotation, int)
-        self.assertEqual(info.default, 120000)
+        self.assertEqual(info.default, 300000)
         entry = config_models.field_entry(info)
         self.assertEqual(entry['min'], 0)
         self.assertEqual(self.meta()['suffix'], config_models.field_meta((RO, 'min_duration'))['suffix'])
@@ -65,7 +65,7 @@ class TheSetting(unittest.TestCase):
         old = {RO: {'min_duration': 100, 'silence_duration': 900}}
         self.assertEqual(config_models.problems(old), [])
         section = config_models.RecordingOptions.model_validate(old[RO])
-        self.assertEqual(section.max_duration, 120000)
+        self.assertEqual(section.max_duration, 300000)
         self.assertEqual(section.min_duration, 100)
 
     def test_zero_is_valid_and_no_conflict(self):

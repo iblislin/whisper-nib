@@ -1166,8 +1166,9 @@ class RecordingOptions(Section):
             'Recordings shorter than this are thrown away instead of being transcribed, so '
             'an accidental tap of the key types nothing.'))
     # 0.2.1 #60. A file without it gets the default (no schema step: the default is valid).
+    # Default 300 s (user, 2026-12-08; was 120 s).
     max_duration: int = Field(
-        120000, ge=0, le=3600000, title='Max duration',
+        300000, ge=0, le=3600000, title='Max duration',
         json_schema_extra=ui(apply='live', portability=PORTABLE, step=1000, suffix=' ms',
                              row='recording_length',
                              min_text=QT_TRANSLATE_NOOP(

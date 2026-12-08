@@ -94,7 +94,7 @@ ADDED_SINCE_RC3 = {'misc.recordings_dir': None, 'misc.log_dir': None,
                    'correction_popup.history_length': 100,            # rc.5 item 25
                    'model_options.whispercpp.device': 'gpu',          # rc.6 item 6
                    'misc.status_position': 'top',                     # rc.8 item 4
-                   'recording_options.max_duration': 120000}          # 0.2.1 #60
+                   'recording_options.max_duration': 300000}          # 0.2.1 #60
 
 
 class K1KeysAndDefaults(unittest.TestCase):
