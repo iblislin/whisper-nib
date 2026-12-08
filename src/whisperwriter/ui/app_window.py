@@ -78,8 +78,10 @@ class LogoBanner(QWidget):
     another monitor re-renders it): never a bitmap scaled from another ratio.
 
     `spin=True` (the 狀態 page only, #75, user 2026-12-08) makes it an easter egg: a left click
-    turns the pen nib one full turn about its own centre while the microphone stays still,
-    LOGO_SPIN_MS long, CSS `ease-in-out`. There is no hover cue (no cursor, no tooltip); a click
+    turns the pen nib one full turn about the vertical axis through its own centre (a turntable
+    seen in perspective: it narrows to edge-on and widens again; the microphone stands upright,
+    its Z axis is that line) while the microphone stays still, LOGO_SPIN_MS long, CSS
+    `ease-in-out`. There is no hover cue (no cursor, no tooltip); a click
     during the turn is ignored; with the system's animations off it does not turn.
     """
 
