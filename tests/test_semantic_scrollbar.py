@@ -9,6 +9,7 @@ Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tes
 """
 import os
 import sys
+import time
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -102,19 +103,28 @@ class Fade(unittest.TestCase):
         self.host.show()
         APP.processEvents()
 
+    def wait_for_fade(self):
+        """Until the fade has finished (5 s ceiling), rather than a fixed FADE_MS + 80 ms: on
+        a loaded machine the animation's timer can start late (#66: a parallel full run once
+        saw the thumb still at its start colour after 280 ms)."""
+        QTest.qWait(tokens.SCROLLBAR_FADE_MS)
+        deadline = time.monotonic() + 5.0
+        while self.fade.is_animating() and time.monotonic() < deadline:
+            QTest.qWait(20)
+
     def test_hovering_the_thumb_fades_to_the_hover_colour(self):
         self.assertEqual(self.fade.animation.duration(), tokens.SCROLLBAR_FADE_MS)
         hover(self.bar, handle_center(self.bar))
         self.assertTrue(self.fade.is_animating())
-        QTest.qWait(tokens.SCROLLBAR_FADE_MS + 80)
+        self.wait_for_fade()
         self.assertEqual(self.fade.current().rgba(), qcolor(tokens.SCROLLBAR_THUMB_HOVER).rgba())
         self.assertIn('::handle', self.bar.styleSheet())
 
     def test_leaving_returns_to_the_app_stylesheet(self):
         hover(self.bar, handle_center(self.bar))
-        QTest.qWait(tokens.SCROLLBAR_FADE_MS + 80)
+        self.wait_for_fade()
         QApplication.sendEvent(self.bar, QEvent(QEvent.Leave))
-        QTest.qWait(tokens.SCROLLBAR_FADE_MS + 80)
+        self.wait_for_fade()
         self.assertEqual(self.bar.styleSheet(), '')
         self.assertEqual(self.fade.current().rgba(), qcolor(tokens.SCROLLBAR_THUMB).rgba())
 
@@ -124,10 +134,10 @@ class Fade(unittest.TestCase):
 
     def test_inactive_window_uses_the_inactive_thumb(self):
         self.fade.set_window_active(False)
-        QTest.qWait(tokens.SCROLLBAR_FADE_MS + 80)
+        self.wait_for_fade()
         self.assertEqual(self.fade.current().rgba(), qcolor(tokens.SCROLLBAR_THUMB_INACTIVE).rgba())
         self.fade.set_window_active(True)
-        QTest.qWait(tokens.SCROLLBAR_FADE_MS + 80)
+        self.wait_for_fade()
         self.assertEqual(self.bar.styleSheet(), '')
 
 
