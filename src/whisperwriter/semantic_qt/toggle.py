@@ -7,11 +7,11 @@ A QCheckBox underneath (checked state, Space to toggle, focus, `toggled`/`stateC
 signals all behave like a check box); only the drawing is Semantic's toggle: a pill-shaped
 track that turns PRIMARY when on and a white knob that slides right over 0.3 s.
 """
-from PySide6.QtCore import QEasingCurve, QRect, QRectF, QSize, Qt, QVariantAnimation
+from PySide6.QtCore import QRect, QRectF, QSize, Qt, QVariantAnimation
 from PySide6.QtGui import QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QCheckBox
 
-from . import tokens
+from . import motion, tokens
 from .form import qcolor
 
 
@@ -61,7 +61,7 @@ class Toggle(QCheckBox):
         self._position = 1.0 if checked else 0.0     # knob: 0 = left (off), 1 = right (on)
         self._slide = QVariantAnimation(self)
         self._slide.setDuration(tokens.TOGGLE_SLIDE_MS)
-        self._slide.setEasingCurve(QEasingCurve.InOutQuad)     # CSS `ease`
+        self._slide.setEasingCurve(motion.cubic_bezier_curve(*tokens.EASE))     # CSS `ease`
         self._slide.valueChanged.connect(self._set_position)
         self.toggled.connect(self._animate)
 

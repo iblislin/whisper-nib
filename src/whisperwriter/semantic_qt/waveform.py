@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout, QLabel, QPushButton, QSizePolicy, QStackedWidget, QWidget,
 )
 
-from . import tokens
+from . import motion, tokens
 from .form import qcolor
 from .stylesheet import PRIMARY_VARIANT, VARIANT
 
@@ -68,6 +68,39 @@ def paint_peak_bars(painter, rect, peaks, bar_px, gap_px, color):
         h = max(bar_px, min(1.0, max(0.0, level)) * rect.height())
         painter.drawRoundedRect(QRectF(x, rect.top() + (rect.height() - h) / 2, bar_px, h),
                                 radius, radius)
+
+
+class LevelEnvelope:
+    """The bar heights of a LIVE level meter: a bar rises at once to a louder level (no
+    animation, so the meter is never half a beat late) and falls by an ease-out curve over
+    `fall_ms` after the loudest bar it follows.
+
+    One value per pushed level; time is counted in `step_ms` per push (the feed's own period,
+    one 30 ms peak), not read from a clock, so the envelope needs no timer of its own, a burst
+    of pushes cannot skip a fall, and the result is the same on every run. A pushed level L
+    shows as max(L, A * (1 - ease_out(age / fall_ms))): A is the last level that was not
+    below the fall, and age the time since that bar. It never shows less than L itself.
+    """
+
+    def __init__(self, fall_ms=tokens.DURATION_FAST_MS, step_ms=30, easing=tokens.EASE_OUT):
+        self._fall_ms = fall_ms
+        self._step_ms = step_ms
+        self._curve = motion.cubic_bezier_curve(*easing)
+        self.reset()
+
+    def reset(self):
+        self._anchor = 0.0      # the level the current fall started from
+        self._age_ms = 0        # time since that level was pushed
+
+    def push(self, level):
+        """The height (0..1) to draw for the next bar of raw height `level` (0..1)."""
+        self._age_ms += self._step_ms
+        progress = min(1.0, self._age_ms / self._fall_ms)
+        fallen = self._anchor * (1.0 - self._curve.valueForProgress(progress))
+        if level >= fallen:             # louder than the fall: rise at once, restart the fall
+            self._anchor, self._age_ms = level, 0
+            return level
+        return fallen
 
 
 class Waveform(QWidget):
