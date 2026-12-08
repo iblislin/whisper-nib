@@ -1,16 +1,25 @@
-#!/home/user/venv/whisper-writer/bin/python
+#!/bin/sh
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
-"""Localhost-only web page for reviewing this user's own dictation drafts.
+# Launcher and program in one file: sh runs the next line, which replaces it with the venv's
+# Python ($WHISPERWRITER_PYTHON overrides; docs/dev-setup.md); to Python that line is a string
+# that does nothing. So the module docstring is assigned to __doc__ below.
+"exec" "${WHISPERWRITER_PYTHON:-$HOME/venv/whisper-writer/bin/python}" "$0" "$@"
+__doc__ = """Localhost-only web page for reviewing this user's own dictation drafts.
 
 Extends bin/whisper-review with a browser UI: for each clip (recordings/drafts.jsonl,
 lowest avg_logprob first) it plays the wav, shows raw / draft / "sent" (what was
 actually submitted to Claude Code, when one can be matched from the journal +
-~/.claude/history.jsonl), and lets the user pick the right text with one click or
+Claude Code's prompt history), and lets the user pick the right text with one click or
 keyboard shortcut. Decisions are appended to recordings/corrections.jsonl exactly
 like the CLI tool does, with one extra field ("source") recording which button
 was used. See docs/NOTES-zh-TW.md's "Draft review" section and bin/whisper-review for
 the file formats this keeps.
+
+The "sent" column is OPTIONAL. It reads Claude Code's own history file, by default
+~/.claude/history.jsonl; set WHISPER_REVIEW_HISTORY to another path to read it from
+elsewhere. Without Claude Code (the file is absent) that column is simply empty and
+everything else works; WHISPER_REVIEW_SKIP_SENT_MATCH=1 turns the matching off.
 
 tools/refresh_drafts.py (run daily by whisper-drafts.timer) rewrites drafts.jsonl
 in place with new clips. Rather than restart this process to pick that up, every
@@ -145,8 +154,9 @@ def load_journal_entries():
 
 
 def load_history_entries():
-    """Return a time-sorted list of (timestamp_ms, display) from
-    ~/.claude/history.jsonl, skipping rows with no usable display text."""
+    """Return a time-sorted list of (timestamp_ms, display) from the history file (HISTORY:
+    $WHISPER_REVIEW_HISTORY, default ~/.claude/history.jsonl), skipping rows with no usable
+    display text. An absent file is an empty list: the "sent" column is optional."""
     entries = []
     if not os.path.exists(HISTORY):
         return entries

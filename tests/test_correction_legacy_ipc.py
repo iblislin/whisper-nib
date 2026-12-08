@@ -149,6 +149,7 @@ class FallbackCase(unittest.TestCase):
     def run_client(self, *args):
         env = {k: v for k, v in os.environ.items() if k != correction_ipc.IPC_NAME_ENV}
         env.update(QT_QPA_PLATFORM='offscreen', TMPDIR=self.tmp,
+                   WHISPERWRITER_PYTHON=sys.executable,    # the launcher line; HOME may be a throwaway one
                    **{correction_ipc.TEST_PASSWD_HOME_ENV: self.home,
                       correction_ipc.TEST_HOST_ID_ENV: HOST_ID})
         proc = subprocess.Popen([os.path.join(REPO, 'bin', 'whisper-correct'), *args], env=env,

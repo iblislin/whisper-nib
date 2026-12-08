@@ -927,5 +927,114 @@ class LegacyNames(unittest.TestCase):
         self.assertEqual(copied, os.path.join(self.lay.dir, Q8))
 
 
+class ModelDirsAcrossTheRename(unittest.TestCase):
+    """#44 A14: `model_dirs()` is the one answer to "where can a model be". With the new folder
+    name flipped on (step 3 will do it for real) a model in either folder is found; downloads and
+    the bundled-model copy write only to the first."""
+
+    def setUp(self):
+        from unittest import mock
+        self.lay = Layout(self)
+        self.old = self.lay.dir                                  # Local\WhisperWriter\models
+        self.new = os.path.join(self.lay.local, 'WhisperNib', 'models')
+        self.q8 = models.RemoteModel(models.MODEL_ASSETS[0], {'name': Q8}, 5)
+        from whisperwriter import app_paths
+        patch = mock.patch.object(app_paths, 'NEW_APP_DIR_NAME', 'WhisperNib')
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def resolve(self):
+        return self.lay.resolve(None)
+
+    def test_today_there_is_one_folder(self):
+        from unittest import mock
+        from whisperwriter import app_paths
+        with mock.patch.object(app_paths, 'NEW_APP_DIR_NAME', app_paths.LEGACY_APP_DIR_NAME):
+            self.assertEqual(models.model_dirs(self.lay.environ), [self.old])
+            self.assertEqual(models.models_dir(self.lay.environ), self.old)
+
+    def test_the_order_is_the_one_in_use_then_the_other(self):
+        self.assertEqual(models.model_dirs(self.lay.environ), [self.new, self.old], 'a fresh computer')
+        touch(os.path.join(self.old, Q8))
+        self.assertEqual(models.model_dirs(self.lay.environ), [self.old, self.new], 'an upgrade')
+        self.assertEqual(models.models_dir(self.lay.environ), self.old)
+
+    def test_without_localappdata_the_folders_are_under_the_data_dir_candidates(self):
+        env = {'APPDATA': self.lay.appdata}
+        self.assertEqual(models.model_dirs(env), [os.path.join(self.lay.appdata, 'WhisperNib', 'models'),
+                                                  os.path.join(self.lay.appdata, 'WhisperWriter', 'models')])
+
+    def test_a_model_in_the_other_folder_is_the_model_in_use(self):
+        touch(os.path.join(self.old, Q8))
+        touch(os.path.join(self.new, 'ggml-zz.bin'), mtime=1)           # older, and in the second folder
+        self.assertEqual((self.resolve().path, self.resolve().source),
+                         (os.path.join(self.old, Q8), 'models_dir'))
+        os.utime(os.path.join(self.new, 'ggml-zz.bin'), (2 ** 31 - 1, 2 ** 31 - 1))
+        self.assertEqual(self.resolve().path, os.path.join(self.new, 'ggml-zz.bin'),
+                         'the newest of both folders wins')
+
+    def test_only_the_new_folder_having_a_model_is_found_too(self):
+        touch(os.path.join(self.new, Q8))
+        self.assertEqual(self.resolve().path, os.path.join(self.new, Q8))
+
+    def test_installed_and_the_local_candidates_look_in_both(self):
+        self.assertFalse(models.is_installed(self.q8, self.lay.environ))
+        touch(os.path.join(self.old, OLD_Q8))                     # legacy file name, legacy folder
+        self.assertTrue(models.is_installed(self.q8, self.lay.environ))
+        touch(os.path.join(self.new, Q8))
+        self.assertEqual(models.local_candidates(self.q8, self.lay.environ, True, self.lay.executable),
+                         [os.path.join(self.old, Q8) if os.path.isfile(os.path.join(self.old, Q8))
+                          else os.path.join(self.old, OLD_Q8), os.path.join(self.new, Q8)])
+
+    def test_a_download_goes_to_the_first_folder_only(self):
+        from unittest import mock
+        touch(os.path.join(self.old, OLD_Q8))                     # the folder in use is the legacy one
+        seen = {}
+
+        def fetch_verified(asset, sums, final, **kw):
+            seen['final'] = final
+            return final
+        client = mock.Mock(fetch_verified=fetch_verified)
+        listing = mock.Mock(sums={'name': 'SHA256SUMS.txt'})
+        with mock.patch.dict(os.environ, self.lay.environ):      # download_model() asks models_dir()
+            models.download_model(client, listing, self.q8, disk_usage=plenty)
+        self.assertEqual(os.path.dirname(seen['final']), self.old)
+        self.assertFalse(os.path.exists(self.new), 'the other folder is not even created')
+
+    def test_the_bundled_copy_is_written_to_the_first_and_found_in_either(self):
+        touch(self.lay.bundled, b'bundled-model')
+        touch(os.path.join(self.lay.install, 'models', 'variant.txt'), b'q8_0\n')
+
+        from unittest import mock
+
+        def preserve():
+            # a copy already in a folder makes resolve_model pick it, so pin "the bundled one is in use"
+            with mock.patch.object(models, 'resolve_model',
+                                   return_value=models.ModelChoice(self.lay.bundled, 'bundled')):
+                return models.preserve_bundled_model(
+                    models.BUNDLED_RELATIVE, environ=self.lay.environ, frozen=True,
+                    executable=self.lay.executable, disk_usage=plenty, log=lambda m: None)
+        self.assertEqual(preserve(), os.path.join(self.new, Q8), 'a fresh computer: the new folder')
+        os.remove(os.path.join(self.new, Q8))
+
+        # the legacy folder is in use and already holds the copy: kept, nothing written elsewhere
+        touch(os.path.join(self.old, Q8), b'bundled-model')
+        self.assertEqual(preserve(), os.path.join(self.old, Q8))
+        self.assertFalse(os.path.exists(os.path.join(self.new, Q8)))
+
+        # the legacy folder is in use, the copy sits in the other one: it counts, no second copy
+        os.remove(os.path.join(self.old, Q8))
+        touch(os.path.join(self.old, 'keep.txt'))                 # the folder stays "in use" (has models/)
+        touch(os.path.join(self.new, Q8), b'bundled-model')
+        self.assertEqual(models.model_dirs(self.lay.environ)[0], self.old)
+        self.assertEqual(preserve(), os.path.join(self.new, Q8))
+        self.assertEqual(os.listdir(self.old), ['keep.txt'])
+
+        # the legacy folder is in use and has no copy: written there, to the first folder only
+        os.remove(os.path.join(self.new, Q8))
+        self.assertEqual(preserve(), os.path.join(self.old, Q8))
+        self.assertFalse(os.path.exists(os.path.join(self.new, Q8)))
+
+
 if __name__ == '__main__':
     unittest.main()

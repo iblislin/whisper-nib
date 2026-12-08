@@ -52,7 +52,7 @@ class Env:
         self.root = tmp.name
         self.models_dir = os.path.join(self.root, 'models')
         self.bundled = os.path.join(self.root, 'install', 'models', models.BUNDLED_FILE)
-        for p in (mock.patch.object(models, 'models_dir', lambda environ=None: self.models_dir),
+        for p in (mock.patch.object(models, 'model_dirs', lambda environ=None: [self.models_dir]),
                   mock.patch.object(models, 'bundled_model_path', lambda frozen=None, executable=None: self.bundled)):
             p.start()
             testcase.addCleanup(p.stop)
