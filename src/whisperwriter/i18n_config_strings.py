@@ -79,7 +79,7 @@ FIELDS = (
     QT_TRANSLATE_NOOP('config:recording_options.silence_duration', 'Silence duration'),
     QT_TRANSLATE_NOOP('config:recording_options.silence_duration', 'How long a pause in speech has to last before the recording ends.'),
     QT_TRANSLATE_NOOP('config:recording_options.min_duration', 'Min duration'),
-    QT_TRANSLATE_NOOP('config:recording_options.min_duration', 'Recordings shorter than this are thrown away instead of being transcribed, so an accidental tap of the key types nothing.'),
+    QT_TRANSLATE_NOOP('config:recording_options.min_duration', 'Recordings shorter than this are thrown away instead of being transcribed, so an accidental tap of the key types nothing. In toggle and continuous modes, a second press within this time (at least half a second) is ignored.'),
     QT_TRANSLATE_NOOP('config:recording_options.max_duration', 'Max duration'),
     QT_TRANSLATE_NOOP('config:recording_options.max_duration', 'The longest a recording may run. When it is reached, Toggle and Hold end the recording there and transcribe it, as if the key had been pressed or let go; Auto stop does the same; Continuous cuts the segment there, transcribes it and keeps recording. Unlimited (0 in the configuration file): no limit. Must be longer than Min duration.'),
     QT_TRANSLATE_NOOP('config:recording_options.use_previous_context', 'Use previous segment as context'),

@@ -919,8 +919,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>最短錄音長度</translation>
     </message>
     <message>
-        <source>Recordings shorter than this are thrown away instead of being transcribed, so an accidental tap of the key types nothing.</source>
-        <translation>比這個短的錄音直接丟掉、不轉寫，所以不小心碰到快捷鍵不會打出任何字。</translation>
+        <source>Recordings shorter than this are thrown away instead of being transcribed, so an accidental tap of the key types nothing. In toggle and continuous modes, a second press within this time (at least half a second) is ignored.</source>
+        <translation>比這個短的錄音直接丟掉、不轉寫，所以不小心碰到快捷鍵不會打出任何字。在按一下切換與連續模式下，這段時間（至少半秒）內的第二次按鍵會被忽略。</translation>
     </message>
 </context>
 <context>

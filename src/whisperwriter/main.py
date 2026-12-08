@@ -165,6 +165,27 @@ def _recording_mode():
     return ConfigManager.get_config_value('recording_options', 'recording_mode')
 
 
+def activation_grace_s(min_duration_ms):
+    """The window after an accepted activation in which a second press is ignored.
+
+    It is never shorter than ACTIVATION_GRACE_S. min_duration is recording_options.min_duration
+    in milliseconds: where a press ends a take, a press sooner than the shortest take that could
+    be kept would only cut the take it has just started short."""
+    return max(ACTIVATION_GRACE_S, min_duration_ms / 1000)
+
+
+def _current_grace_s():
+    """The grace window for the settings as they are at this activation, so a change applies live.
+
+    Only press-to-toggle and continuous recording stretch the window: there a press ends the take.
+    Hold to record ends the take on release, and auto stop ignores a press while it runs, so both
+    keep the bare ACTIVATION_GRACE_S."""
+    if _recording_mode() not in ('press_to_toggle', 'continuous'):
+        return ACTIVATION_GRACE_S
+    min_duration = ConfigManager.get_config_value('recording_options', 'min_duration') or 0
+    return activation_grace_s(min_duration)
+
+
 def log_startup_phase(phase, detail=''):
     """Print one start-up timing line, `Startup: <phase> at +S.SS s<detail>`, the time counted
     from when this module was first imported (#50: read the phases of a launch from the log).
@@ -1353,7 +1374,7 @@ class WhisperWriterApp(QObject):
         xdotool call of remember_target_window() must not run there). What touches Qt, the
         tray balloon and the REC label, is posted to the GUI thread (#52)."""
         now = time.monotonic()
-        if now - self._last_activation < ACTIVATION_GRACE_S:
+        if now - self._last_activation < _current_grace_s():
             ConfigManager.console_print('Activation ignored: it came right after the previous one.')
             return
         # Stored before the checks below, so a refused press still opens a grace window.

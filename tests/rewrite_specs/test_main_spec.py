@@ -2614,6 +2614,28 @@ class ActivationSpec(Base):
         host.on_activation()
         self.assertEqual(host._last_activation, 321.0)
 
+    def test_a_toggle_repeat_inside_the_minimum_length_does_not_stop_the_take(self):
+        # min_duration 1000 ms stretches the window to 1 s in press_to_toggle: the take goes on.
+        self.set('recording_options.min_duration', 1000)
+        host = self.make(mode='press_to_toggle')
+        host.on_activation()                          # starts the take (the stub starts no thread)
+        thread = self.running_thread()
+        host.result_thread = thread
+        self.now += 0.8
+        host.on_activation()
+        thread.stop_recording.assert_not_called()
+        self.now += 0.3                               # t+1.1: past the one-second window
+        host.on_activation()
+        thread.stop_recording.assert_called_once_with()
+
+    def test_hold_to_record_keeps_the_half_second_window_whatever_the_minimum(self):
+        self.set('recording_options.min_duration', 1000)
+        host = self.make(mode='hold_to_record')
+        host.on_activation()
+        self.now += 0.8
+        host.on_activation()
+        self.assertEqual(self.start.call_count, 2)
+
     # -- refusals ---------------------------------------------------------------------------
     def test_while_the_first_engine_loads_a_notice_replaces_the_recording(self):
         # #50: the AttributeError of 0.2.0 (on_activation before `local_model` existed) is gone

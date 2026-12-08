@@ -117,7 +117,8 @@ between calls.
 Everything other modules, tests or tools use (found with `rg` over `src/`, `tests/`, `tools/`,
 `bin/`, 2026-12-06):
 
-**Module level:** `WhisperWriterApp`, `ACTIVATION_GRACE_S`, `keep_running_without_windows(app)`,
+**Module level:** `WhisperWriterApp`, `ACTIVATION_GRACE_S`, `activation_grace_s(min_duration_ms)`,
+`keep_running_without_windows(app)`,
 `tr(text)`, the text constants of §5 (`TRAY_HINT_TITLE`, `TRAY_HINT_MESSAGE`,
 `LAUNCH_HINT_MESSAGE`, `ENGINE_RELOADED`, `ENGINE_FAILED`, `ENGINE_RELOADING`, `CHIME_FAILED`,
 `API_DEVICE`, `NO_UPDATER_REASON`), and the re-exported names of §2.
@@ -765,12 +766,16 @@ untouched (it is cleared only by a result arriving, §17.5).
 
 In this order; the first rule that applies ends the call:
 
-1. **Grace window.** `now = time.monotonic()`; if `now - _last_activation < ACTIVATION_GRACE_S`
+1. **Grace window.** `now = time.monotonic()`; if `now - _last_activation < _current_grace_s()`
    write one console line and return (a pedal switch bounces and in `press_to_toggle` started a
    recording and stopped it again at once). Otherwise `_last_activation = now`. The comparison is
-   strict, so a press exactly 0.5 s later counts; an ignored press does **not** move
-   `_last_activation`. **[QUIRK]** the time is stored before the checks below, so a press that
-   is refused by 2, 3, 4 or 5 still starts a grace window.
+   strict, so a press exactly one window later counts; an ignored press does **not** move
+   `_last_activation`. The window is `activation_grace_s(min_duration_ms)` =
+   `max(ACTIVATION_GRACE_S, recording_options.min_duration / 1000)` (`ACTIVATION_GRACE_S = 0.5`,
+   the floor) in `press_to_toggle` and `continuous` only, read from the configuration at each
+   press; `hold_to_record` and `voice_activity_detection` keep the bare 0.5 s. **[QUIRK]** the
+   time is stored before the checks below, so a press that is refused by 2, 3, 4 or 5 still
+   starts a grace window.
 2. **First engine still loading** (`_engine_loading`, missing → false; #50):
    `self._on_gui(self.announce_engine_loading)` (§9.1: the tray notice and the REC label's
    「模型載入中，請稍候」, delivered on the GUI thread because this method runs on the key
