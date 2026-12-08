@@ -11,7 +11,7 @@ only check done in this repository.
 | `build_train_mix_r4.py` | round-4 copy of the above plus an opt-in extra manifest |
 | `train_lora_r32.py` | LoRA training (single GPU or `torchrun` DDP) |
 | `merge_and_convert.sh` | merges the LoRA into the base model and converts it to CTranslate2 |
-| `pipeline_r4.sh`, `launch_r4.sh` | the round-4 pipeline and its container launcher |
+| `pipeline_r4.sh`, `launch_r4.sh` | the round-4 pipeline and its container launcher; the training directory on the GPU machine is `$GPU_TRAIN_DIR`, else `~/gpu-train` |
 | `clean_labels.py` | removes whitespace between two CJK characters in a label; `--selftest`, `--check-jsonl` |
 | `label_norm_r31.py` | label normalisation (`！` to `。`, U+FFFD removal, collapsing runs of marks) plus its gate; `--selftest`, `--check-jsonl` |
 | `deadline_util.py` | `parse_deadline()`: ISO-8601 deadline that must carry a UTC offset (a naive string is refused) |

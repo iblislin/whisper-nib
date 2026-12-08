@@ -1,7 +1,11 @@
-#!/home/user/venv/whisper-writer/bin/python
+#!/bin/sh
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
-"""Daily incremental decode: find wavs in recordings/ that have no row yet in
+# Launcher and program in one file: sh runs the next line, which replaces it with the venv's
+# Python ($WHISPERWRITER_PYTHON overrides; docs/dev-setup.md); to Python that line is a string
+# that does nothing. So the module docstring is assigned to __doc__ below.
+"exec" "${WHISPERWRITER_PYTHON:-$HOME/venv/whisper-writer/bin/python}" "$0" "$@"
+__doc__ = """Daily incremental decode: find wavs in recordings/ that have no row yet in
 drafts.jsonl, decode only those with the round-3 model, exactly the way
 tools/make_drafts.py does it (same decode settings, same post-processing --
 reused directly from that module, not reimplemented), and rewrite
