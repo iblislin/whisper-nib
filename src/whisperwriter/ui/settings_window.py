@@ -991,6 +991,7 @@ class SettingsWindow(Window):
 
     def showEvent(self, event):
         super().showEvent(event)
+        self.token_budget.window_shown()    # #3: the counters load no tokenizer while hidden
         # The upgrade's questions are asked the first time the window is shown, never while
         # it is only built (a start into the tray has nothing to ask a person about).
         if not self.upgrade_asked:

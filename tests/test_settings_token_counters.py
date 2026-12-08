@@ -282,6 +282,63 @@ class NeverBlocksTyping(CounterCase):
         self.assertTrue(seen)
         self.assertNotIn(threading.main_thread(), seen)
 
+    def test_a_window_that_is_not_shown_loads_no_tokenizer_when_the_timer_fires(self):
+        # #3: Tokenizer.from_file holds the GIL for 0.1-0.35 s. Fired by the window being built
+        # at start-up (into the tray), it stalled the GUI thread and the audio callback while
+        # nobody could see the counters.
+        calls = []
+
+        def spy(model_dir=None, model_name=None, cache_dirs=None):
+            calls.append(1)
+            return WordTokenizer()
+        self.counters(spy)
+        budget = self.w.token_budget
+        self.assertFalse(self.w.isVisible())
+        budget.timer.timeout.emit()
+        self.assertIsNone(budget.thread, 'a hidden window must not start a count')
+        self.assertEqual(calls, [])
+
+    def test_showing_the_window_counts_what_waited(self):
+        calls = []
+
+        def spy(model_dir=None, model_name=None, cache_dirs=None):
+            calls.append(1)
+            return WordTokenizer()
+        self.counters(spy)
+        budget = self.w.token_budget
+        budget.timer.timeout.emit()
+        self.w.show()
+        self.addCleanup(self.w.hide)
+        self.assertIsNotNone(budget.thread, 'showing the window must start the count')
+        budget.thread.join()
+        APP.processEvents()
+        self.assertEqual(calls, [1])
+        self.assertIn('已用', self.note(PROMPT).text())
+
+    def test_showing_again_without_a_change_does_not_count_again(self):
+        self.counters()
+        budget = self.w.token_budget
+        budget.timer.timeout.emit()
+        self.w.show()
+        self.addCleanup(self.w.hide)
+        budget.thread.join()
+        first = budget.sequence
+        self.w.hide()
+        self.w.show()
+        self.assertEqual(budget.sequence, first)
+
+    def test_a_shown_window_counts_when_the_timer_fires(self):
+        self.counters()
+        self.w.show()
+        self.addCleanup(self.w.hide)
+        budget = self.w.token_budget
+        if budget.thread is not None:
+            budget.thread.join()
+        before = budget.sequence
+        budget.timer.timeout.emit()
+        self.assertEqual(budget.sequence, before + 1)
+        budget.thread.join()
+
     def test_a_late_result_of_an_older_edit_does_not_win(self):
         self.counters()
         budget = self.w.token_budget
