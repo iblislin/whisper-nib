@@ -23,7 +23,7 @@ than typed in here --
   - the notices the label flashes: the `correction_paste` context of the catalogues and the
     model-loading message of `main`,
 plus the digits, the whole printable ASCII range (a notice carries a free-text reason from
-last_paste.py) and the typographic marks the lists use. tests/test_label_font.py reads the
+last_paste.py) and a few marks (· % :). tests/test_label_font.py reads the
 resulting cmap and fails when a string of the label has a character the font lacks.
 
 fontTools is a dev dependency (the `test` group of pyproject.toml), not part of the app.
@@ -50,7 +50,7 @@ SUBSET_NOTE = (' Subset for the WhisperNib floating label, 2026: only the glyphs
 LABEL_CONTEXTS = ('rec_indicator', 'correction_paste')
 LABEL_MESSAGES = (('main', 'The model is loading; please wait.'),)
 # Marks the lists and messages use, beyond what the sources contribute by themselves.
-EXTRA_CHARACTERS = '…·%:'
+EXTRA_CHARACTERS = '·%:'      # no ellipsis: the label never shows one (user, 2026-12-08)
 
 # nameIDs that carry the font's identity; rewritten for the subset.
 NAME_ID_COPYRIGHT, NAME_ID_FAMILY, NAME_ID_STYLE, NAME_ID_UNIQUE = 0, 1, 2, 3

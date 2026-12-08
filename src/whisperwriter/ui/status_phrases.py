@@ -15,8 +15,8 @@ every other language the English one. The wording was approved by the user on 20
 (issue #70); a phrase is added or removed only by changing that list.
 
 Rules the lists keep (tests/test_status_phrases.py pins them): a Chinese phrase ends in 「中」 and
-is at most MAX_ZH_CHARS characters long, so the label stays a short pill, and no phrase appears
-twice.
+is at most MAX_ZH_CHARS characters long, so the label stays a short pill, no phrase appears
+twice, and no phrase of either language carries an ellipsis.
 """
 import random
 
@@ -42,10 +42,11 @@ ZH_TW = (
     '撈字中', '熱騰騰出爐中', '行雲流水中',
 )
 
-# English, 12 phrases.
+# English, 12 phrases. No ellipsis of any kind: the user decided on 2026-12-08 that the floating
+# label never shows one (the Chinese phrases end in 「中」 instead; tests/test_label_font.py).
 EN = (
-    'Inking…', 'Penning…', 'Scribbling…', 'Mulling…', 'Wordsmithing…', 'Pondering…',
-    'Drafting…', 'Composing…', 'Simmering…', 'Steeping…', 'Brewing words…', 'Listening closely…',
+    'Inking', 'Penning', 'Scribbling', 'Mulling', 'Wordsmithing', 'Pondering',
+    'Drafting', 'Composing', 'Simmering', 'Steeping', 'Brewing words', 'Listening closely',
 )
 
 
