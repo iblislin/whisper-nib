@@ -174,6 +174,32 @@ def log_startup_phase(phase, detail=''):
     return elapsed
 
 
+class StartupSteps:
+    """The durations of the steps between two start-up phases (#69: on Windows B the tray came
+    3 s after 'Qt ready', and the phases alone could not say which step took them).
+
+    `mark(name)` closes the step that ended now under `name`; `detail()` is the suffix of the
+    next `log_startup_phase` line, listing the steps of at least `min_s` seconds, slowest first:
+    ` (settings window 1.80 s, key listener 0.40 s)`."""
+
+    def __init__(self, clock=time.monotonic, min_s=0.05):
+        self._clock = clock
+        self._min_s = min_s
+        self._last = clock()
+        self.steps = []
+
+    def mark(self, name):
+        now = self._clock()
+        self.steps.append((name, now - self._last))
+        self._last = now
+
+    def detail(self):
+        shown = sorted((s for s in self.steps if s[1] >= self._min_s), key=lambda s: -s[1])
+        if not shown:
+            return ''
+        return ' (' + ', '.join(f'{name} {seconds:.2f} s' for name, seconds in shown) + ')'
+
+
 def _engine_load_detail(model):
     """The model-load share of an engine's build, when the backend measured it (whisper.cpp:
     the server's load time; the rest is the process start)."""
@@ -417,11 +443,15 @@ class WhisperWriterApp(QObject):
         language = i18n.apply(ConfigManager.get_config_value('misc', 'ui_language'), self.app)
         print(f'Interface language: {language}')
         log_startup_phase('Qt ready')
+        self._startup_steps = StartupSteps()
 
         first_run = config_seeded or not ConfigManager.config_file_exists()
 
-        self.settings_window = AppWindow()
-        self.connect_window()
+        # #69: the settings window and the correction popup are built after the tray and the
+        # first engine, in _build_deferred() (queued by _engine_loaded), or earlier by whoever
+        # needs one first (_ensure_settings_window / _ensure_correction_popup).
+        self.settings_window = None
+        self.correction_popup = None
         self.load_times = load_times.LoadTimes(app_paths.load_times_path())
         self.initialize_components()
 
@@ -448,6 +478,64 @@ class WhisperWriterApp(QObject):
         if redownload is not None:
             redownload.connect(self.redownload_failed_model)
 
+    def _ensure_settings_window(self):
+        """The settings window, built now when it does not exist yet (#69: it is built after the
+        tray, so a tray click, a wake request or the first-run notice that comes first builds it
+        on the spot). GUI thread; never returns None."""
+        window = getattr(self, 'settings_window', None)
+        if window is not None:
+            return window
+        steps = StartupSteps(min_s=0)
+        window = self.settings_window = AppWindow()
+        steps.mark('settings window')
+        self.connect_window()
+        if getattr(self, '_components_ready', False):
+            self._attach_built_window()
+        steps.mark('wiring')
+        log_startup_phase('settings window ready', steps.detail())
+        return window
+
+    def _ensure_correction_popup(self):
+        """The correction popup, built now when it does not exist yet (after the settings
+        window, whose correction state it shares). GUI thread; never returns None."""
+        popup = getattr(self, 'correction_popup', None)
+        if popup is not None:
+            return popup
+        window = self._ensure_settings_window()
+        steps = StartupSteps(min_s=0)
+        shared = getattr(window, 'correction_state', None)
+        popup = self.correction_popup = CorrectionPopup(
+            state=shared if isinstance(shared, CorrectionState) else None)
+        popup.paste_requested.connect(self.paste_correction)
+        self.input_simulator.last_paste.popup_active = popup.in_use
+        steps.mark('correction popup')
+        log_startup_phase('correction popup ready', steps.detail())
+        return popup
+
+    def _build_deferred(self):
+        """What start-up leaves until after the tray and the first engine: the window and the
+        popup (#69)."""
+        if getattr(self, '_shutting_down', False):
+            return
+        self._ensure_settings_window()
+        self._ensure_correction_popup()
+
+    def _attach_built_window(self):
+        """Everything the window is given once it and the components both exist: the providers
+        it pulls from, key capture, the hotkey controller, and the state it missed while it was
+        not built (an engine load in progress, the model review notice)."""
+        window = self.settings_window
+        self.attach_key_capture()
+        self.attach_window()
+        controller = getattr(self, 'hotkey_controller', None)
+        if controller is not None:
+            window.set_hotkey_controller(controller)
+        reloading = getattr(self, '_reloading_state', None)
+        if reloading is not None:
+            self._show_reloading(*reloading)
+        if not getattr(self, '_engine_loading', True):
+            _run_logged('the model review notice', self.refresh_model_review)
+
     def attach_window(self):
         """Give the window the providers it pulls its live facts and actions from."""
         window = self.settings_window
@@ -466,7 +554,7 @@ class WhisperWriterApp(QObject):
                                          or NO_UPDATER_REASON)
 
     def show_window(self):
-        self.settings_window.bring_to_front()
+        self._ensure_settings_window().bring_to_front()
 
     def on_window_closed(self):
         if self._tray_hint_shown:
@@ -509,11 +597,15 @@ class WhisperWriterApp(QObject):
         self._engine_lock = threading.Lock()
         self._arriving_engine = None
 
+        # #69: the steps up to the tray are timed; a test double built without __init__ has none
+        steps = getattr(self, '_startup_steps', None) or StartupSteps()
+        steps.mark('window signals')
         self.resource_sampler = ResourceSampler(parent=self)
         # The per-day dictation counters (#16). A guest (--replay) is not the user dictating.
         self.daily_stats = None if self.guest else daily_stats.default()
         self.input_simulator = InputSimulator()
         self.typist = OrderedWorker('typing')
+        steps.mark('workers')
 
         # The listener delivers chords from the moment it exists (an explicitly configured
         # backend is started by KeyListener's own constructor), and on_activation reads all
@@ -528,32 +620,38 @@ class WhisperWriterApp(QObject):
         last_paste = self.input_simulator.last_paste
         last_paste.monitor_ok = lambda: _backend_reports_activity(self.key_listener)
         self.key_listener.add_callback('on_activity', last_paste.on_activity)
-        self.attach_key_capture()
+        # (the window's recording buttons get the listener in _attach_built_window, #69)
         # Listening before the engine exists is deliberate: a chord pressed while it loads gets
         # the "model is loading" notice (on_activation) instead of nothing at all.
         self.key_listener.start()
+        steps.mark('key listener')
 
         self.rec_indicator = None
         self.apply_status_indicator()
-
-        shared = getattr(self.settings_window, 'correction_state', None)
-        self.correction_popup = CorrectionPopup(
-            state=shared if isinstance(shared, CorrectionState) else None)
-        self.correction_popup.paste_requested.connect(self.paste_correction)
-        last_paste.popup_active = self.correction_popup.in_use
+        steps.mark('status indicator')
 
         self.start_ipc_server()
+        steps.mark('IPC server')
 
         self.setup_updater()
+        steps.mark('updater')
         self.setup_model_download()
+        steps.mark('model download')
         self.create_tray_icon()
         _tray_status_if_any(self, 'loading')
-        log_startup_phase('tray shown')
+        steps.mark('tray icon')
+        log_startup_phase('tray shown', steps.detail())
 
         if sys.platform == 'win32':
             # After the tray, so that a fallback hotkey can be announced as a notice.
             self.setup_correction_hotkey()
-        self.attach_window()
+        # #69: the window and the popup come after the tray and the first engine (a window
+        # handed in beforehand, as the tests do, is wired at once).
+        self._components_ready = True
+        if getattr(self, 'settings_window', None) is not None:
+            self._attach_built_window()
+        # _engine_loaded() queues the build, so that it never overlaps the engine's load.
+        self._deferred_build_pending = True
         # Last: the engine is built on a worker thread, and everything that needs it (the
         # engine's notices, the first update check) waits for _engine_loaded().
         self.load_engine()
@@ -626,6 +724,17 @@ class WhisperWriterApp(QObject):
         for callback in callbacks:
             _run_logged('a callback waiting for the engine', callback)
         self.reload_backend_if_pending()
+        self._schedule_deferred_build()
+
+    def _schedule_deferred_build(self):
+        """Queue the window and popup build, once, for after the first engine (#69). Never while
+        the engine loads: building them then cost Windows B 5 s of model load (2.7 s -> 8.0 s,
+        the GUI thread's Python work competing with the loader and the log reader for the GIL),
+        and the hand-over waited behind it. A stub host that never ran initialize_components()
+        has nothing pending."""
+        if getattr(self, '_deferred_build_pending', False):
+            self._deferred_build_pending = False
+            QTimer.singleShot(0, self._build_deferred)
 
     def _record_first_load(self, model):
         """Store how long the first load took, as a rebuild does (§11.6), so the overlay of
@@ -803,6 +912,8 @@ class WhisperWriterApp(QObject):
     def _show_reloading(self, reloading, last_seconds=None, first=False):
         """`first`: the run's first load, worded 'Loading the model', not 'Reloading' (#51)."""
         gui_thread.assert_gui_thread('WhisperWriterApp._show_reloading')
+        # for a window not built yet (#69): _attach_built_window() replays it
+        self._reloading_state = (reloading, last_seconds, first)
         window = getattr(self, 'settings_window', None)
         if window is not None:
             if first:
@@ -947,13 +1058,15 @@ class WhisperWriterApp(QObject):
         """Windows only: register the popup's global hotkey and announce a fallback or failure."""
         from whisperwriter import win_hotkey
         from whisperwriter.ui import correction_popup as popup_module
-        self.win_hotkey = win_hotkey.WinHotkey(self.correction_popup.toggle)
+        self.win_hotkey = win_hotkey.WinHotkey(self.toggle_correction_popup)
         controller = win_hotkey.HotkeyController(self.win_hotkey, app=self.app, parent=self)
         self.hotkey_controller = controller
         set_active = popup_module.set_active_hotkey
         controller.changed.connect(lambda *_: set_active(controller.registered))
         controller.apply(ConfigManager.get_config_value('correction_popup', 'hotkey'))
-        self.settings_window.set_hotkey_controller(controller)
+        window = getattr(self, 'settings_window', None)
+        if window is not None:      # else _attach_built_window() hands it over
+            window.set_hotkey_controller(controller)
         for spec, reason in controller.failures:
             print(f'Correction popup hotkey {spec} could not be registered: {reason}')
         if controller.registered is None:
@@ -1016,7 +1129,7 @@ class WhisperWriterApp(QObject):
         diagnosis = getattr(self, '_engine_diagnosis', None)
         if not model_check.can_redownload(diagnosis):
             return
-        show = getattr(self.settings_window, 'show_model_settings', None)
+        show = getattr(self._ensure_settings_window(), 'show_model_settings', None)
         if callable(show):
             show()
         self.model_controller.redownload(diagnosis.spec.key, diagnosis.path)
@@ -1045,7 +1158,10 @@ class WhisperWriterApp(QObject):
 
     def open_correction_popup(self, prev=None):
         """`prev` is the window the corrected text will be pasted into."""
-        self.correction_popup.open_popup(prev)
+        self._ensure_correction_popup().open_popup(prev)
+
+    def toggle_correction_popup(self):
+        self._ensure_correction_popup().toggle()
 
     def open_correction_popup_from_tray(self):
         # The tray click has just moved the focus, so the target is the last dictation's window.
@@ -1145,7 +1261,7 @@ class WhisperWriterApp(QObject):
         if request == 'open':
             self.open_correction_popup()
         elif request == 'toggle':
-            self.correction_popup.toggle()
+            self.toggle_correction_popup()
         elif request == single_instance.SHOW_REQUEST:
             # A second launch. The answer means "this event loop is alive", so it goes first:
             # a window that fails to come up must not make the primary look hung.
@@ -1326,7 +1442,9 @@ class WhisperWriterApp(QObject):
         self.typist.submit(self.input_simulator.typewrite, result)
         if getattr(self, 'daily_stats', None) is not None:      # none for a guest (--replay)
             self.record_daily_stats(result)
-        self.correction_popup.refresh()
+        popup = getattr(self, 'correction_popup', None)
+        if popup is not None:       # one still to be built reads the history when it is
+            popup.refresh()
         if ConfigManager.get_config_value('misc', 'noise_on_completion'):
             self.chime.play()
         if _recording_mode() != 'continuous':

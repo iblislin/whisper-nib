@@ -357,8 +357,18 @@ class ConstructionSpec(Base):
         names = [c if isinstance(c, str) else c[0] for c in self.calls]
         order = ['QApplication', 'apply_theme', 'quit_policy', 'QIcon', 'initialize',
                  'ensure_models_dir', 'Chime',
-                 'get_config_value', 'whisperwriter.i18n.apply', 'config_file_exists', 'AppWindow',
-                 'connect_window', 'LoadTimes', 'initialize_components']
+                 'get_config_value', 'whisperwriter.i18n.apply', 'config_file_exists',
+                 'LoadTimes', 'initialize_components']
+        positions = [names.index(n) for n in order]
+        self.assertEqual(positions, sorted(positions), names)
+        # #69: the window is built after the tray, not here
+        self.assertNotIn('AppWindow', names)
+        self.assertNotIn('connect_window', names)
+
+    def test_a_first_run_builds_the_window_after_the_components(self):
+        self.launch(config_exists=False)
+        names = [c if isinstance(c, str) else c[0] for c in self.calls]
+        order = ['initialize_components', 'AppWindow', 'connect_window', 'bring_to_front']
         positions = [names.index(n) for n in order]
         self.assertEqual(positions, sorted(positions), names)
 
@@ -410,11 +420,16 @@ class ConstructionSpec(Base):
         self.assertEqual(self.chime_notices, [(
             TITLE, 'The completion sound cannot be played (no output device); this is shown once')])
 
-    def test_the_window_is_the_settings_window_and_is_wired_before_the_components(self):
+    def test_the_window_is_built_after_the_components_not_by_the_constructor(self):
         app = self.launch()
-        self.assertIs(app.settings_window, self.window)
+        self.assertIsNone(app.settings_window)      # #69: built after the tray
+        self.assertIsNone(app.correction_popup)
         self.assertEqual(app.load_times, 'STORE')
         self.assertIn(('LoadTimes', 'LOAD-TIMES-PATH'), self.calls)
+
+    def test_a_first_run_window_is_the_settings_window(self):
+        app = self.launch(config_exists=False)
+        self.assertIs(app.settings_window, self.window)
 
     def test_first_run_opens_the_window_and_keeps_the_close_hint_for_later(self):
         app = self.launch(config_exists=False)
@@ -533,6 +548,8 @@ class InitializeSpec(Base):
         self.window = mock.MagicMock(name='window')
         self.host_obj = self.host(settings_window=self.window, app=APP)
         host = self.host_obj
+        # a deferred build still queued when a test ends must not run in the next test (#69)
+        self.addCleanup(setattr, host, '_shutting_down', True)
         self.update_controller = None
         self.sim = mock.MagicMock(name='sim')
         self.listener = mock.MagicMock(name='listener')
@@ -601,6 +618,8 @@ class InitializeSpec(Base):
             self.host_obj.initialize_components()
         if wait_for_engine:
             self.assertTrue(pump(lambda: not self.host_obj._engine_loading))
+            # #69: the popup is built once the engine has arrived
+            self.assertTrue(pump(lambda: self.host_obj.correction_popup is not None))
         return self.host_obj
 
     def test_state_fields_start_clean(self):
@@ -707,6 +726,7 @@ class InitializeSpec(Base):
         self.init()
         self.assertIn(('CorrectionPopup', (), {'state': None}), self.calls)
         self.calls.clear()
+        self.host_obj.correction_popup = None       # built again, now over a state object
         state = mock.Mock(spec=CorrectionState)
         self.window.correction_state = state
         self.init()
@@ -723,11 +743,17 @@ class InitializeSpec(Base):
         self.update_controller.start.side_effect = lambda: self.calls.append('update_controller.start')
         self.init()
         flat = [c if isinstance(c, str) else c[0] for c in self.calls]
+        # #69: the popup is built one event-loop turn after the tray, so it lands anywhere among
+        # the engine's own steps (the engine is built on a worker thread): only "after the tray"
+        # is pinned, and the rest of the order is exact without it.
+        self.assertGreater(flat.index('CorrectionPopup'), flat.index('tray:loading'))
+        flat.remove('CorrectionPopup')
         expected = ['ResourceSampler', 'InputSimulator', 'OrderedWorker', 'KeyListener',
-                    'attach_key_capture', 'listener.start',
-                    'apply_status_indicator', 'CorrectionPopup', 'start_ipc_server',
+                    'listener.start',
+                    'apply_status_indicator', 'start_ipc_server',
                     'setup_updater', 'setup_model_download', 'create_tray_icon', 'tray:loading',
-                    'attach_window', 'create_local_model', 'attach_backend_notices', 'tray:idle',
+                    'attach_key_capture', 'attach_window',
+                    'create_local_model', 'attach_backend_notices', 'tray:idle',
                     'update_controller.start']
         self.assertEqual(flat, expected)
 
@@ -755,7 +781,10 @@ class InitializeSpec(Base):
             self.init()
         lines = [line for line in self.out.getvalue().splitlines() if line.startswith('Startup:')]
         phases = [line.split(' at ')[0][len('Startup: '):] for line in lines]
-        self.assertEqual(phases, ['tray shown', 'engine ready'])
+        # #69: the popup's line comes after the tray's, and before or after the engine's
+        self.assertEqual([p for p in phases if p != 'correction popup ready'],
+                         ['tray shown', 'engine ready'])
+        self.assertGreater(phases.index('correction popup ready'), phases.index('tray shown'))
         times = [float(line.split('+')[1].split(' ')[0]) for line in lines]
         self.assertEqual(times, sorted(times))
         self.assertLess(times[0], times[1])
@@ -787,7 +816,8 @@ class InitializeSpec(Base):
         self.init(platform='win32')
         flat = [c if isinstance(c, str) else c[0] for c in self.calls]
         self.assertIn('setup_correction_hotkey', flat)
-        self.assertEqual(flat.index('setup_correction_hotkey'), flat.index('attach_window') - 1)
+        self.assertEqual(flat.index('setup_correction_hotkey'),
+                         flat.index('attach_key_capture') - 1)
         self.assertGreater(flat.index('setup_correction_hotkey'), flat.index('create_tray_icon'))
 
 
@@ -1662,7 +1692,7 @@ class CorrectionHotkeySpec(Base):
     def test_objects_are_built_and_the_configured_hotkey_applied(self):
         self.set('correction_popup.hotkey', 'win+x')
         host, controller, notify = self.setup_hotkey()
-        self.win_hotkey_cls.assert_called_once_with(host.correction_popup.toggle)
+        self.win_hotkey_cls.assert_called_once_with(host.toggle_correction_popup)
         self.controller_cls.assert_called_once_with('WINHOTKEY', app='APP', parent=host)
         self.assertIs(host.win_hotkey, self.win_hotkey_cls.return_value)
         self.assertIs(host.hotkey_controller, controller)

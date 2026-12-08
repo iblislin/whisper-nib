@@ -163,6 +163,10 @@ class Base(unittest.TestCase):
         host.app = APP
         host.initialize_components()
         self.assertTrue(pump(lambda: not host._engine_loading), 'the engine was never handed over')
+        # #69: the popup is built once the engine has arrived; drain it while CorrectionPopup is
+        # still patched, and let nothing queued outlive the test
+        self.assertTrue(pump(lambda: getattr(host, 'correction_popup', None) is not None))
+        self.addCleanup(setattr, host, '_shutting_down', True)
         # Everything the guard watches is on the host from here on; the host has its own
         # tray and REC label, which are the entry points that must be reached on the GUI thread.
         host.tray = FakeTray()
