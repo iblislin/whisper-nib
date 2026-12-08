@@ -246,8 +246,9 @@ class Notes(unittest.TestCase):
     def test_template_has_no_unknown_placeholders(self):
         with open(os.path.join(REPO, 'packaging', 'windows', 'release-notes.md'), encoding='utf-8') as f:
             template = f.read()
-        for version, sizes in (('0.1.0', {'q8_0': '1', 'app': '2', 'f16': '3'}),   # below 0.2.1: f16 too
-                               ('0.2.1', {'q8_0': '1', 'app': '2'})):
+        zips = {'portable': '4', 'portable_q8_0': '5'}
+        for version, sizes in (('0.1.0', {'q8_0': '1', 'app': '2', 'f16': '3', **zips}),   # below 0.2.1: f16 too
+                               ('0.2.1', {'q8_0': '1', 'app': '2', **zips})):
             with self.subTest(version=version):
                 text = ci.render_notes(template, version, 'abc', sizes)
                 self.assertNotIn('@', text, 'every @PLACEHOLDER@ is filled')
@@ -441,7 +442,8 @@ class F16Transition(unittest.TestCase):
 
     # -- the release notes follow the rule too ----------------------------------------------
 
-    SIZES = {'q8_0': '0.83 GiB', 'app': '0.11 GiB', 'f16': '1.55 GiB'}
+    SIZES = {'q8_0': '0.83 GiB', 'app': '0.11 GiB', 'f16': '1.55 GiB',
+             'portable': '0.08 GiB', 'portable_q8_0': '0.85 GiB'}
 
     def test_the_template_names_the_f16_msi_only_for_versions_that_have_one(self):
         for version in ('0.2.0-rc.5', '0.2.0'):
@@ -450,7 +452,8 @@ class F16Transition(unittest.TestCase):
                 table = text.split('## 下載哪一個')[1].split('## 系統需求')[0]
                 self.assertIn(f'WhisperWriter-zhTW-{version}-f16.msi', table)
                 self.assertIn('1.55 GiB', table)
-        text = ci.render_notes(self.template, '0.2.1', 'abc', {'q8_0': '1 GiB', 'app': '2 GiB'})
+        text = ci.render_notes(self.template, '0.2.1', 'abc', {'q8_0': '1 GiB', 'app': '2 GiB',
+                                                               'portable': '3 GiB', 'portable_q8_0': '4 GiB'})
         table = text.split('## 下載哪一個')[1].split('## 系統需求')[0]
         self.assertNotIn('-f16.msi', table)
         self.assertIn('| `WhisperNib-0.2.1-app.msi` |', table)
@@ -467,8 +470,8 @@ class F16Transition(unittest.TestCase):
         self.assertGreaterEqual(self.template.count('f16:begin'), 2)
 
     def test_the_table_stays_a_table_with_and_without_the_f16_row(self):
-        # header, rule, q8_0, app, the app MSI under its old name (+ f16)
-        for version, rows in (('0.2.0', 6), ('0.2.1', 5)):
+        # header, rule, q8_0, app, the app MSI under its old name, the two portable zips (+ f16)
+        for version, rows in (('0.2.0', 8), ('0.2.1', 7)):
             with self.subTest(version=version):
                 text = ci.render_notes(self.template, version, 'abc', self.SIZES)
                 body = text.split('## 下載哪一個')[1]
@@ -810,7 +813,9 @@ class RenameRelease(unittest.TestCase):
     def test_the_asset_list(self):
         self.assertEqual(ci.release_assets('0.2.2', False), [
             'out/WhisperNib-0.2.2-q8_0.msi', 'out/WhisperNib-0.2.2-app.msi',
-            'out/WhisperWriter-zhTW-0.2.2-app.msi', 'out/whisper-nib-0.2.2-src.zip'])
+            'out/WhisperWriter-zhTW-0.2.2-app.msi',
+            'out/WhisperNib-0.2.2-portable.zip', 'out/WhisperNib-0.2.2-q8_0-portable.zip',
+            'out/whisper-nib-0.2.2-src.zip'])
         from whisperwriter import updater
         # what an installed 0.2.0 / 0.2.1 updater looks for is in the list
         self.assertIn('out/' + updater.msi_asset_name('0.2.2', 'app'), ci.release_assets('0.2.2', False))
@@ -822,6 +827,8 @@ class RenameRelease(unittest.TestCase):
             write(os.path.join(t, 'WhisperNib-0.2.2-app.msi'), b'msi bytes')
             write(os.path.join(t, 'WhisperNib-0.2.2-q8_0.msi'), b'full')
             write(os.path.join(t, 'whisper-nib-0.2.2-src.zip'), b'zip')
+            write(os.path.join(t, 'WhisperNib-0.2.2-portable.zip'), b'portable')
+            write(os.path.join(t, 'WhisperNib-0.2.2-q8_0-portable.zip'), b'portable with model')
             with contextlib.redirect_stdout(io.StringIO()):
                 ci.main(['legacy-app-copy', '--version', '0.2.2', '--out', t])
                 files = ci.release_assets('0.2.2', False, out=t)
@@ -831,7 +838,7 @@ class RenameRelease(unittest.TestCase):
             with open(sums, encoding='utf-8') as f:
                 listed = ci.parse_sums(f.read())
             self.assertEqual(listed['WhisperWriter-zhTW-0.2.2-app.msi'], listed['WhisperNib-0.2.2-app.msi'])
-            self.assertEqual(len(listed), 4)
+            self.assertEqual(len(listed), 6)
 
     def test_the_subcommand_prints_the_list(self):
         out = io.StringIO()

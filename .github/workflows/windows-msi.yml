@@ -3,6 +3,9 @@
 # Windows MSIs of WhisperNib (formerly WhisperWriter zh-TW): whisper.cpp (Vulkan) + PyInstaller + WiX. See
 # docs/windows-msi.md and docs/models.md.
 #
+# Besides the MSIs every version publishes two portable zips of the same staged packages (#2):
+# the program alone and the program with the q8_0 model (see the "portable zips" steps).
+#
 # Two MSIs per version (rc.5 item 22): the FULL one carries the q8_0 model, the APP-ONLY one
 # carries none (the app downloads a model from the models release, src/whisperwriter/models.py, into the
 # user's models folder; the in-app updater always fetches the app-only MSI). All share one
@@ -375,6 +378,46 @@ jobs:
           VERSION: ${{ steps.v.outputs.version }}
         run: python packaging/windows/ci.py install-test --msi out/WhisperNib-$env:VERSION-q8_0.msi --variant q8_0 --log logs/install-q8_0-again.log
 
+      # ---- portable zips (#2) -------------------------------------------------------------------
+      # The staged packages the MSIs install, as zips for a machine where nothing can be
+      # installed: WhisperNib-<version>-portable.zip (program only; the model is downloaded in
+      # the app, or dropped into %LOCALAPPDATA%\WhisperNib\models) and
+      # WhisperNib-<version>-q8_0-portable.zip (with the q8_0 model, where resolve_model's
+      # "bundled" rule reads it: in models\ beside the program, under the staged name). One
+      # WhisperNib\ folder inside; models\variant.txt says `portable`, which keeps the MSI-based
+      # in-app updater off. The config and logs stay under %APPDATA% (shared with an MSI install
+      # and its single-instance lock). ci.py names both files and checks them below 2 GiB.
+      # Each is unzipped into a folder with Chinese characters and a space in its name and run
+      # with an EMPTY APPDATA / LOCALAPPDATA, which is the only proof it needs nothing from the
+      # machine; both are load-only / no-model runs, so the one full transcription stays the
+      # first MSI install's.
+      - name: Build the portable zips
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $zip = python packaging/windows/ci.py portable-name --version $env:VERSION
+          $zipQ8 = python packaging/windows/ci.py portable-name --version $env:VERSION --with-model
+          python packaging/windows/ci.py portable-zip --stage build/stage-app --out "out/$zip"
+          python packaging/windows/ci.py portable-zip --stage build/stage --with-model --out "out/$zipQ8"
+          python packaging/windows/ci.py check-size "out/$zip" "out/$zipQ8"
+
+      - name: Smoke - the program-only portable zip in a folder with a non-ASCII name, empty APPDATA
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $zip = python packaging/windows/ci.py portable-name --version $env:VERSION
+          python packaging/windows/ci.py smoke-portable --load-only --zip "out/$zip" --version $env:VERSION --wav wcpp-out/samples/jfk.wav --report logs/selftest-portable-app.json
+
+      - name: Smoke - the q8_0 portable zip loads its bundled model (non-ASCII folder, empty APPDATA)
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $zip = python packaging/windows/ci.py portable-name --version $env:VERSION --with-model
+          python packaging/windows/ci.py smoke-portable --load-only --with-model --zip "out/$zip" --version $env:VERSION --wav wcpp-out/samples/jfk.wav --report logs/selftest-portable-q8_0.json
+
       # ---- f16 (versions below 0.2.1 only) -----------------------------------------------------
       # A full MSI like q8_0, carrying the f16 model, so an f16 install on an rc.4-or-earlier
       # updater finds `-f16.msi` + SHA256SUMS.txt. It must replace the full q8_0 install
@@ -477,7 +520,7 @@ jobs:
         run: python packaging/windows/ci.py previous-upgrade-test --load-only --version $env:VERSION --app-msi out/WhisperNib-$env:VERSION-app.msi --full-msi out/WhisperNib-$env:VERSION-q8_0.msi --wav wcpp-out/samples/jfk.wav
 
       # One publishing step, after every test: the release, every MSI (app-only, full q8_0 and,
-      # below 0.2.1, full f16), the source zip, then SHA256SUMS.txt over ALL of them LAST (the
+      # below 0.2.1, full f16), the two portable zips (#2), the source zip, then SHA256SUMS.txt over ALL of them LAST (the
       # updaters need their MSI and the sums; a release without the sums is never offered),
       # then the notes.
       - name: Publish the MSIs, source zip, checksums and notes
@@ -501,13 +544,18 @@ jobs:
           $assets = @(python packaging/windows/ci.py release-assets --version $env:VERSION --f16 $env:F16 --out out)
           if ($assets -notcontains $src) { throw "release-assets does not list $src" }
           $msis = @($assets | Where-Object { $_ -like '*.msi' })
-          python packaging/windows/ci.py notes --template packaging/windows/release-notes.md --version $env:VERSION --commit $env:COMMIT --size q8_0=$q8 --size app=$app --size f16=$f16 --out build/notes.md
+          # #2: the two portable zips (built and smoke-tested above) go up with the MSIs
+          $zips = @($assets | Where-Object { $_ -like '*-portable.zip' })
+          if ($zips.Count -ne 2) { throw "release-assets lists $($zips.Count) portable zips, expected 2" }
+          $zip = $zips | Where-Object { $_ -notlike '*-q8_0-portable.zip' }
+          $zipQ8 = $zips | Where-Object { $_ -like '*-q8_0-portable.zip' }
+          python packaging/windows/ci.py notes --template packaging/windows/release-notes.md --version $env:VERSION --commit $env:COMMIT --size q8_0=$q8 --size app=$app --size f16=$f16 --size portable=$zip --size portable_q8_0=$zipQ8 --out build/notes.md
           # A re-run finds the release already there; only then is a failing `view` expected.
           $existing = gh release list -R $env:GITHUB_REPOSITORY --json tagName --jq '.[].tagName'
           if ($existing -notcontains $env:TAG) {
             gh release create $env:TAG -R $env:GITHUB_REPOSITORY --prerelease --verify-tag --title "WhisperNib $env:VERSION (Windows)" --notes-file build/notes.md
           }
-          gh release upload $env:TAG -R $env:GITHUB_REPOSITORY --clobber @msis
+          gh release upload $env:TAG -R $env:GITHUB_REPOSITORY --clobber @msis @zips
           git archive --format=zip --prefix="whisper-nib-$env:VERSION/" -o $src $env:COMMIT
           python packaging/windows/ci.py sums out/SHA256SUMS.txt @assets
           gh release upload $env:TAG -R $env:GITHUB_REPOSITORY --clobber $src out/SHA256SUMS.txt

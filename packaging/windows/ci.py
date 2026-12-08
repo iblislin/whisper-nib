@@ -39,6 +39,10 @@ Subcommands:
                                      exe, data folders and the model are kept, an uninstall is clean
                                      (#6). No previous release is a failure, except for the first
                                      public release (0.2.2)
+    portable-zip                     zip a staged package as the portable download (#2): one
+                                     WhisperNib folder, models/variant.txt = portable
+    smoke-portable                   unzip a portable zip into a folder with a non-ASCII name, run the
+                                     selftest there with an EMPTY APPDATA / LOCALAPPDATA (#2)
     next-version --version V         print the update test's target version (patch + 1, numeric)
     restage-version                  copy a staged package with another build-info.json version
     update-test                      the in-app update end to end, no network (#77): the
@@ -389,8 +393,8 @@ def cmd_smoke_server(args):
                 print(line)
 
 
-def app_log_tail(n=60):
-    path = os.path.join(app_paths.user_data_dir(), app_paths.LOG_FILE)
+def app_log_tail(n=60, environ=None):
+    path = os.path.join(app_paths.user_data_dir(environ), app_paths.LOG_FILE)
     if os.path.exists(path):
         with open(path, encoding='utf-8', errors='replace') as f:
             lines = f.read().splitlines()[-n:]
@@ -566,7 +570,7 @@ def run_selftest(exe, wav, report, extra=(), timeout=900, env=None):
     r = subprocess.run(cmd, timeout=timeout, env=env)
     print(f'exit code {r.returncode}')
     if not os.path.exists(report):
-        app_log_tail()
+        app_log_tail(environ=env)
         fail('no selftest report written')
     return read_report(report)
 
@@ -639,18 +643,178 @@ def cmd_smoke_nonascii(args):
         app_log_tail(25)
         check_selftest_report(rep, expect_probe=expected_probe(), model_source='bundled',
                               load_only=args.load_only)
-        with open(rep['server_log'], encoding='utf-8', errors='replace') as f:
-            notes = [line.rstrip() for line in f if NON_ASCII_NOTE in line]
-        print('\n'.join(notes), flush=True)
-        if not notes:
-            fail(f'the engine loaded, but whisper-server.log lacks "{NON_ASCII_NOTE}": '
-                 'the non-ASCII path was not what it was given')
-        if not any(NON_ASCII_UTF8 in line for line in notes):
-            fail(f'whisper-server was not given the path as UTF-8 (log: {notes[-1]!a}): the manifest '
-                 'route is what this step proves, and the 8.3 short path is only the fallback')
+        check_non_ascii_log(rep)
         ok(f'selftest from a non-ASCII folder ({dest!a}): the model loaded from its full UTF-8 path')
     finally:
         shutil.rmtree(dest, ignore_errors=True)
+
+
+def check_non_ascii_log(rep):
+    """#79: whisper-server.log says the model path had non-ASCII characters AND that the server
+    was given it as UTF-8 (the manifest route), not as an 8.3 short name."""
+    with open(rep['server_log'], encoding='utf-8', errors='replace') as f:
+        notes = [line.rstrip() for line in f if NON_ASCII_NOTE in line]
+    print('\n'.join(notes), flush=True)
+    if not notes:
+        fail(f'the engine loaded, but whisper-server.log lacks "{NON_ASCII_NOTE}": '
+             'the non-ASCII path was not what it was given')
+    if not any(NON_ASCII_UTF8 in line for line in notes):
+        fail(f'whisper-server was not given the path as UTF-8 (log: {notes[-1]!a}): the manifest '
+             'route is what this step proves, and the 8.3 short path is only the fallback')
+
+
+# --- the portable zip (#2) ------------------------------------------------------------------------
+
+PORTABLE_VARIANT = 'portable'            # what models/variant.txt says in a portable package
+PORTABLE_ROOT = 'WhisperNib'             # the one folder inside the zip
+PORTABLE_DIR = '非 ASCII 可攜版'          # the folder the smoke unzips into: Chinese characters and a space
+
+
+def portable_zip_name(version, with_model):
+    """The asset name: WhisperNib-<version>-portable.zip (program only) or
+    WhisperNib-<version>-q8_0-portable.zip (with the q8_0 model), beside the two MSIs' names."""
+    return f"WhisperNib-{version}-{FULL_VARIANT + '-' if with_model else ''}portable.zip"
+
+
+def portable_entries(stage_dir, with_model):
+    """[(path on disk, name inside the zip)] of a staged package as the portable zip holds it:
+    everything under PORTABLE_ROOT/, the model only when `with_model`. A staged package whose
+    model does not match `with_model` is refused (a full stage for the program-only zip would
+    ship 0.9 GB nobody asked for; an app stage for the full zip would ship no model)."""
+    model = os.path.join(stage_dir, 'models', INSTALLED_MODEL_NAME)
+    if with_model and not _is_file(model):
+        fail(f'{stage_dir} holds no {INSTALLED_MODEL_NAME}: not a full package')
+    if not with_model and os.path.exists(model):
+        fail(f'{stage_dir} holds {INSTALLED_MODEL_NAME}: not the program-only package')
+    for required in (APP_EXE, os.path.join('whisper.cpp', 'whisper-server.exe'),
+                     os.path.join('models', 'variant.txt'), os.path.join('models', VAD_NAME)):
+        if not os.path.isfile(os.path.join(stage_dir, required)):
+            fail(f'{stage_dir} lacks {required}')
+    entries = []
+    for folder, dirs, files in os.walk(stage_dir):
+        dirs.sort()
+        for name in sorted(files):
+            path = os.path.join(folder, name)
+            rel = os.path.relpath(path, stage_dir).replace(os.sep, '/')
+            entries.append((path, f'{PORTABLE_ROOT}/{rel}'))
+    return entries
+
+
+def make_portable_zip(stage_dir, zip_path, with_model):
+    """
+    The portable download (#2): a staged package (the folder the MSI installs) as one zip.
+
+    - One top-level folder, WhisperNib/, so an extractor never spills files into the folder the
+      user happens to be in; an "extract all" gives a folder of that name inside the one it makes.
+    - models/variant.txt says `portable` whatever the stage said: the in-app updater then
+      does not know the install ("installed variant unknown") and stays off, because its MSI
+      step would install a SECOND copy instead of updating this folder.
+    - The model, when there, sits at models/ggml-whisper-turbo-zhtw.bin: the place resolve_model's
+      third rule ('bundled') reads, so the unzipped folder works from where it is.
+    - Written to <zip>.part and renamed, so a failed run leaves no half zip under the real name.
+    Returns the size of the zip in bytes.
+    """
+    import zipfile
+    entries = portable_entries(stage_dir, with_model)
+    os.makedirs(os.path.dirname(os.path.abspath(zip_path)), exist_ok=True)
+    part = zip_path + '.part'
+    variant_entry = f'{PORTABLE_ROOT}/models/variant.txt'
+    with zipfile.ZipFile(part, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+        for path, name in entries:
+            if name == variant_entry:
+                z.writestr(name, PORTABLE_VARIANT + '\n')
+            elif name.endswith('.bin') and os.path.getsize(path) > (1 << 24):
+                z.write(path, name, compress_type=zipfile.ZIP_STORED)    # the model: nothing to squeeze
+            else:
+                z.write(path, name)
+    os.replace(part, zip_path)
+    size = os.path.getsize(zip_path)
+    ok(f'{os.path.basename(zip_path)}: {len(entries)} files, {size} bytes ({size / GIB:.3f} GiB)')
+    return size
+
+
+def cmd_portable_zip(args):
+    make_portable_zip(args.stage, args.out, args.with_model)
+
+
+def check_portable_layout(folder, with_model):
+    """An unzipped portable package: the program, whisper-server, the VAD, variant.txt = portable,
+    the licences, and the model exactly when it is the full one."""
+    for required in (APP_EXE, '_internal', os.path.join('whisper.cpp', 'whisper-server.exe'),
+                     os.path.join('models', VAD_NAME), os.path.join('licenses', 'THIRD_PARTY_NOTICES.txt')):
+        if not os.path.exists(os.path.join(folder, required)):
+            fail(f'the unzipped portable folder lacks {required}')
+    with open(os.path.join(folder, 'models', 'variant.txt'), encoding='utf-8') as f:
+        if f.read().strip() != PORTABLE_VARIANT:
+            fail(f'models/variant.txt of the portable folder is not {PORTABLE_VARIANT!r}')
+    model = os.path.join(folder, 'models', INSTALLED_MODEL_NAME)
+    if with_model != _is_file(model):
+        fail(f"the portable folder {'lacks' if with_model else 'holds'} {INSTALLED_MODEL_NAME}")
+
+
+def isolated_portable_env(folder, base=None):
+    """The environment of a machine that has never run the app: APPDATA and LOCALAPPDATA are
+    EMPTY folders of their own, so nothing found can come from this runner (#2: the portable
+    package must not depend on anything on the machine)."""
+    env = dict(os.environ if base is None else base)
+    env['APPDATA'] = os.path.join(folder, 'Roaming')
+    env['LOCALAPPDATA'] = os.path.join(folder, 'Local')
+    for key in ('APPDATA', 'LOCALAPPDATA'):
+        os.makedirs(env[key])
+    return env
+
+
+def cmd_smoke_portable(args):
+    """
+    #2: a portable zip unzipped into a folder with Chinese characters and a space in its name,
+    run there with an empty APPDATA / LOCALAPPDATA (a machine that has never seen the app).
+
+    With the model (-q8_0-portable.zip): the engine loads the model from the folder
+    (model_source 'bundled', through the non-ASCII path as UTF-8), the config and logs are made
+    under the EMPTY APPDATA (not beside the program), and nothing is written to the models folder.
+    Without it: the selftest's no-model case, so the program-only zip really ships no model and
+    needs none to start.
+    """
+    dest = os.path.abspath(args.dest)
+    if dest.isascii() or ' ' not in os.path.basename(dest):
+        fail(f'the test folder must have non-ASCII characters and a space in its name: {dest!a}')
+    if os.path.exists(dest):
+        shutil.rmtree(dest)
+    import zipfile
+    with zipfile.ZipFile(args.zip) as z:
+        names = z.namelist()
+        if not names or any(not n.startswith(PORTABLE_ROOT + '/') for n in names):
+            fail(f'{args.zip} has entries outside {PORTABLE_ROOT}/: {[n for n in names if not n.startswith(PORTABLE_ROOT + "/")][:5]}')
+        z.extractall(dest)
+    folder = os.path.join(dest, PORTABLE_ROOT)
+    print(f'portable folder: {folder}  (ascii form {folder!a})', flush=True)
+    try:
+        check_portable_layout(folder, args.with_model)
+        check_server_manifest(os.path.join(folder, 'whisper.cpp', 'whisper-server.exe'))
+        exe = os.path.join(folder, APP_EXE)
+        with tempfile.TemporaryDirectory() as tmp:
+            env = isolated_portable_env(tmp)
+            if args.with_model:
+                rep = run_selftest(exe, args.wav, args.report, extra=load_only_flag(args.load_only), env=env)
+                app_log_tail(25, env)
+                check_selftest_report(rep, expect_probe=expected_probe(), variant=PORTABLE_VARIANT,
+                                      version=args.version, model_source='bundled',
+                                      model_file=INSTALLED_MODEL_NAME, load_only=args.load_only)
+                check_non_ascii_log(rep)
+                config = os.path.normcase(os.path.normpath(rep.get('config_path') or ''))
+                if not config.startswith(os.path.normcase(os.path.normpath(env['APPDATA'])) + os.sep):
+                    fail(f"the config is at {rep.get('config_path')!r}, not under the APPDATA {env['APPDATA']}")
+                if os.path.exists(os.path.join(folder, 'config.yaml')):
+                    fail('a config.yaml appeared beside the program: the config belongs under %APPDATA%')
+                if models.downloaded_models(env):
+                    fail(f'the models folder is not empty: {models.downloaded_models(env)}')
+            else:
+                rep = run_selftest(exe, args.wav, args.report, env=env)
+                app_log_tail(25, env)
+                check_no_model_report(rep, variant=PORTABLE_VARIANT, version=args.version)
+    finally:
+        shutil.rmtree(dest, ignore_errors=True)
+    ok(f"{os.path.basename(args.zip)}: unzipped into {dest!a}, ran with an empty APPDATA / LOCALAPPDATA")
 
 
 def pid_alive(pid):
@@ -1106,13 +1270,16 @@ def release_assets(version, f16, out='out'):
     the MSIs under the new name, the app MSI ALSO under the old name (#44 Q6: the 0.1.3-0.2.1
     updaters find a release only by `WhisperWriter-zhTW-<version>-app.msi`, so the same bytes go
     up under both names), the f16 MSI below 0.2.1 under the old name only (it exists for
-    rc.4-and-earlier updaters, which know only that name), and the source zip.
+    rc.4-and-earlier updaters, which know only that name), the two portable zips (#2) and the
+    source zip.
     """
     # '/' on every platform: the workflow compares these with paths it spells with '/'
     names = [msi_name(version, FULL_VARIANT), msi_name(version, APP_VARIANT),
              legacy_msi_name(version, APP_VARIANT)]
     if f16:
         names.append(legacy_msi_name(version, 'f16'))
+    # the portable zips (#2): the program alone, and with the q8_0 model
+    names += [portable_zip_name(version, False), portable_zip_name(version, True)]
     names.append(f'whisper-nib-{version}-src.zip')
     return [f'{out}/{name}' for name in names]
 
@@ -2147,6 +2314,31 @@ def main(argv=None):
     p.add_argument('--load-only', action='store_true',
                    help='the installed app starts its engine and stops: no transcription (#12)')
     p.set_defaults(func=cmd_previous_upgrade_test)
+
+    p = sub.add_parser('portable-zip')
+    for name in ('--stage', '--out'):
+        p.add_argument(name, required=True)
+    p.add_argument('--with-model', action='store_true',
+                   help='the -q8_0-portable.zip: the stage must hold the model')
+    p.set_defaults(func=cmd_portable_zip)
+
+    p = sub.add_parser('portable-name')
+    p.add_argument('--version', required=True)
+    p.add_argument('--with-model', action='store_true')
+    p.set_defaults(func=lambda a: print(portable_zip_name(a.version, a.with_model)))
+
+    p = sub.add_parser('smoke-portable')
+    for name in ('--zip', '--wav', '--report', '--version'):
+        p.add_argument(name, required=True)
+    p.add_argument('--dest', default=os.path.join('build', PORTABLE_DIR),
+                   help='the folder the zip is unzipped into; its name needs non-ASCII characters '
+                        'and a space (default: %(default)s)')
+    p.add_argument('--with-model', action='store_true',
+                   help='the -q8_0-portable.zip: the model must load from the folder; without it the '
+                        'program-only zip must take the selftest\'s no-model case')
+    p.add_argument('--load-only', action='store_true',
+                   help='stop once the engine is up: no transcription (#12)')
+    p.set_defaults(func=cmd_smoke_portable)
 
     p = sub.add_parser('no-model-test')
     for name in ('--wav', '--report', '--variant'):
