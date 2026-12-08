@@ -274,6 +274,26 @@ class FolderRule(unittest.TestCase):
         self.assertEqual(app_paths.load_times_path(env), os.path.join(self.old, 'load-times.json'))
         self.assertEqual(app_paths.user_profiles_dir(env, platform='win32'), os.path.join(self.old, 'profiles'))
 
+    def test_the_single_instance_names_do_not_follow_the_folder_rule(self):
+        """A15 (#44, Q10): the lock, the socket and the mutex / pipe name are how a new program
+        finds a running old one, so they never move, whichever folder the rule picked."""
+        from whisperwriter import correction_ipc
+        uid, home, tag = 1000, '/home/u', correction_ipc.host_tag('machine-1')
+        want_base = f'/home/u/.config/WhisperWriter/whisperwriter-{uid}-{tag}'
+        env = {'APPDATA': self.base}
+        for with_legacy_content in (False, True):
+            with self.subTest(legacy_folder_has_content=with_legacy_content):
+                if with_legacy_content:
+                    self.put('config.yaml')
+                chosen = app_paths.user_data_dir(env)
+                self.assertEqual(chosen, self.old if with_legacy_content else self.new,
+                                 'control: the rule does choose differently in the two cases')
+                self.assertEqual(correction_ipc.posix_paths(uid, home, 'machine-1'),
+                                 (want_base + '.sock', want_base + '.lock'))
+        self.assertEqual(correction_ipc.APP_DIR, os.path.join('.config', 'WhisperWriter'))
+        with mock.patch.object(correction_ipc, 'windows_user', return_value='DOM\\u'):
+            self.assertEqual(correction_ipc.ipc_name({}, 'win32'), 'whisperwriter-DOM_u')
+
     def test_the_marker_names_are_the_folders_the_app_really_uses(self):
         self.assertEqual(app_paths.USER_DATA_MARKERS, ('config.yaml', 'recordings', 'logs'))
         self.assertIn(app_paths.RECORDINGS_DIR_NAME, app_paths.USER_DATA_MARKERS)
