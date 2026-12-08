@@ -14,11 +14,11 @@ Painted, because a stylesheet cannot draw the sheen.
 `tiny=True` is `ui tiny progress`: a thin bar (0.5em of a 12/14 rem font) with no percentage and
 no label, for a share column in a table (the status page's memory tree, 0.2.1 #8).
 """
-from PySide6.QtCore import QCoreApplication, QEasingCurve, QRect, QRectF, QSize, Qt, QVariantAnimation
+from PySide6.QtCore import QCoreApplication, QRect, QRectF, QSize, Qt, QVariantAnimation
 from PySide6.QtGui import QFontMetrics, QPainter, QPainterPath
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
-from . import tokens
+from . import motion, tokens
 from .form import qcolor
 
 MB = 1024 * 1024
@@ -45,7 +45,7 @@ class Progress(QWidget):
         self.sheen.setStartValue(0.0)
         self.sheen.setEndValue(1.0)
         self.sheen.setDuration(tokens.PROGRESS_ACTIVE_MS)
-        self.sheen.setEasingCurve(QEasingCurve.InOutQuad)     # CSS `ease`
+        self.sheen.setEasingCurve(motion.cubic_bezier_curve(*tokens.EASE))     # CSS `ease`
         self.sheen.setLoopCount(-1)
         self.sheen.valueChanged.connect(self._on_sheen)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)

@@ -44,6 +44,16 @@ file when a new rule is agreed rather than deciding case by case.
   step of WhisperNib's own scale in `semantic_qt/tokens.py`: `DURATION_FAST_MS` 300,
   `DURATION_BASE_MS` 600, `DURATION_SLOW_MS` 1200, `DURATION_EXTRA_SLOW_MS` 2400 (rc.5 item 18;
   the recording pulse is one 2400 ms breath). Never a bare millisecond literal in a widget.
+- **Animation easing** (#1, user 2026-12-08): the timing functions are tokens in
+  `semantic_qt/tokens.py`, built with `motion.cubic_bezier_curve(*TOKEN)` (an exact `BezierSpline`).
+  **An animation WhisperNib defines itself defaults to `EASE_IN_OUT`** (CSS `ease-in-out`,
+  `cubic-bezier(0.42, 0, 0.58, 1)`: the floating label's morph, the logo spin) unless one is
+  specified otherwise. **A Fomantic animation copies the CSS easing exactly**: `EASE`
+  (`cubic-bezier(0.25, 0.1, 0.25, 1)`) for every transition that names none (toggle, scrollbar
+  fade, form focus fade, progress sheen), `Linear` where the CSS says `linear`. The live waveform
+  rises at once and falls by `EASE_OUT` over `DURATION_FAST_MS` (`LevelEnvelope`, stepped by the
+  feed, no timer of its own). Never `QEasingCurve.InOutQuad` / `InOutCubic`: they are not CSS
+  curves, and `tests/test_easing.py` scans `src/` for them.
 
 ## Choosing the input widget (by the setting's type and options)
 

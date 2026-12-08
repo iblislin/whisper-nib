@@ -38,6 +38,7 @@ def tearDownModule():  # noqa: N802
 zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 
 from PySide6.QtCore import QEasingCurve, Qt  # noqa: E402
+from easing_support import curve_error, reference_bezier  # noqa: E402
 from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -546,8 +547,11 @@ class Morph(unittest.TestCase):
         self.start()
         self.assertEqual(self.badge.morph.duration(), self.tokens.DURATION_FAST_MS)
         self.assertEqual(self.badge.morph.duration(), 300)
-        self.assertIn(self.badge.morph.easingCurve().type(),
-                      (QEasingCurve.InOutQuad, QEasingCurve.InOutCubic, QEasingCurve.InOutSine))
+        # #1: the default EASE_IN_OUT, CSS cubic-bezier(0.42, 0, 0.58, 1), exactly
+        curve = self.badge.morph.easingCurve()
+        self.assertEqual(curve.type(), QEasingCurve.BezierSpline)
+        self.assertEqual(self.tokens.EASE_IN_OUT, (0.42, 0.0, 0.58, 1.0))
+        self.assertLess(curve_error(curve, self.tokens.EASE_IN_OUT), 1e-3)
 
     def test_the_first_frame_is_the_recording_label_and_the_last_is_transcribing(self):
         from whisperwriter.ui.theme import LABEL_BACKGROUND, RED
@@ -591,14 +595,13 @@ class Morph(unittest.TestCase):
         self.frame(self.badge, 1)
         self.assertEqual(reddish(self.badge), 0)
 
-    def test_the_text_colour_is_the_in_out_cubic_blend_of_the_two_labels_text_colours(self):
+    def test_the_text_colour_is_the_ease_in_out_blend_of_the_two_labels_text_colours(self):
         from whisperwriter.ui.theme import LABEL_TEXT
         self.start()
         white, dark = QColor('#FFFFFF'), rec_indicator._rgba(LABEL_TEXT)
-        curve =QEasingCurve(QEasingCurve.InOutCubic)
         for fraction in (0.0, 0.25, 0.5, 0.75):
             self.frame(self.badge, fraction)
-            eased = curve.valueForProgress(fraction)
+            eased = reference_bezier(*self.tokens.EASE_IN_OUT, fraction)
             got = self.badge.text_color()
             for channel in ('red', 'green', 'blue', 'alpha'):
                 want = getattr(white, channel)() + (getattr(dark, channel)() - getattr(white, channel)()) * eased

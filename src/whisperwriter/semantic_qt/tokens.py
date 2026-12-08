@@ -326,9 +326,17 @@ DURATION_SLOW_MS = 1200
 DURATION_EXTRA_SLOW_MS = 2400
 # CSS easing keywords as the cubic-bezier(x1, y1, x2, y2) control points they stand for (the
 # curve runs from (0, 0) to (1, 1)); motion.cubic_bezier_curve() turns one into a QEasingCurve.
-# `ease-in-out` is the CSS Easing spec's own cubic-bezier(0.42, 0, 0.58, 1), which is NOT Qt's
-# InOutCubic (that is a cubic polynomial in time, steeper in the middle).
+# Qt's built-in polynomial in-out types are NOT these curves (they differ by up to ~0.1 of the
+# range), and a source scan (tests/test_easing.py) forbids them as literals.
+#   EASE_IN_OUT  the CSS `ease-in-out` keyword. The default for an animation WhisperNib defines
+#                itself (the label morph, the logo spin), unless one is specified otherwise.
+#   EASE         the CSS `ease` keyword, which every Fomantic transition without an explicit
+#                timing function uses (toggle, scrollbar, form focus, progress sheen): copied
+#                exactly, never approximated.
+#   EASE_OUT     `cubic-bezier(0, 0, 0.58, 1)`, the CSS `ease-out` shape: the live waveform's fall.
 EASE_IN_OUT = (0.42, 0.0, 0.58, 1.0)
+EASE = (0.25, 0.1, 0.25, 1.0)
+EASE_OUT = (0.0, 0.0, 0.58, 1.0)
 # The status page logo's easter egg (#75): a click spins the pen nib one turn about the
 # vertical axis through its own centre. WhisperWriter's own, Fomantic has no such thing; one step of the duration scale.
 LOGO_SPIN_MS = DURATION_SLOW_MS

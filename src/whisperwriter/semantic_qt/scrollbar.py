@@ -17,11 +17,11 @@ clears it at rest, so the application stylesheet applies unchanged.
 """
 import functools
 
-from PySide6.QtCore import QEasingCurve, QEvent, QObject, Qt, QVariantAnimation
+from PySide6.QtCore import QEvent, QObject, Qt, QVariantAnimation
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QStyle, QStyleOptionSlider
 
-from . import tokens
+from . import motion, tokens
 from .form import css_color, qcolor
 
 
@@ -71,7 +71,7 @@ class ScrollbarFade(QObject):
         self._active = True
         self.animation = QVariantAnimation(self)
         self.animation.setDuration(duration_ms)
-        self.animation.setEasingCurve(QEasingCurve.InOutQuad)      # CSS `ease`
+        self.animation.setEasingCurve(motion.cubic_bezier_curve(*tokens.EASE))      # CSS `ease`
         self.animation.valueChanged.connect(self._apply)
         self.animation.finished.connect(self._finished)
         self._current = qcolor(tokens.SCROLLBAR_THUMB)
