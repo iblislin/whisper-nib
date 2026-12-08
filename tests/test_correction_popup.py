@@ -1011,7 +1011,16 @@ class IpcCase(unittest.TestCase):
         deadline = time.time() + 10
         while proc.poll() is None and time.time() < deadline:
             QTest.qWait(20)  # keep the server's event loop turning while the client runs
-        QTest.qWait(100)
+        # The client exits once its line is written, before the server has read it (#66: on
+        # a loaded machine 100 ms was not enough). A served request ends in an open or a
+        # close; wait for that (5 s ceiling; PySide6's QTest has no qWaitFor), and only 100 ms
+        # where nothing is expected to happen.
+        if proc.returncode == 0:
+            served = time.monotonic() + 5.0
+            while not (self.opened or self.closed) and time.monotonic() < served:
+                QTest.qWait(20)
+        else:
+            QTest.qWait(100)
         out, err = proc.communicate()
         return proc.returncode, err.decode()
 
