@@ -258,7 +258,7 @@ class Appearance(IndicatorCase):
         small = self.badge.size()
         font = self.badge.font()
         font.setPointSize(font.pointSize() * 2)
-        self.badge.setFont(font)
+        self.badge._plain_font = font     # #71: the label picks its font itself on every show
         self.badge.updateStatus('recording')
         big = self.badge.size()
         self.assertAlmostEqual(big.width() / small.width(), 2, delta=0.2)

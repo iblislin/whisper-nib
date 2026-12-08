@@ -151,9 +151,11 @@ class Sizes(unittest.TestCase):
         # rem rule: no literal pixel sizes, so a font twice as large gives a badge ~twice as large
         self.badge.updateStatus('recording')
         small = self.badge.size()
+        # (#71: the label picks its font itself every time it is shown; the plain one is the
+        # label's `_plain_font`, so that is the font to scale)
         font = self.badge.font()
         font.setPointSize(font.pointSize() * 2)
-        self.badge.setFont(font)
+        self.badge._plain_font = font
         self.badge.updateStatus('recording')
         big = self.badge.size()
         self.assertAlmostEqual(big.width() / small.width(), 2, delta=0.15)
