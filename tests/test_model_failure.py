@@ -35,11 +35,11 @@ from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import main  # noqa: E402
-import model_check  # noqa: E402
-import models  # noqa: E402
-import update_ui  # noqa: E402
-import updater  # noqa: E402
+from whisperwriter import main  # noqa: E402
+from whisperwriter import model_check  # noqa: E402
+from whisperwriter import models  # noqa: E402
+from whisperwriter import update_ui  # noqa: E402
+from whisperwriter import updater  # noqa: E402
 from test_models import Q8, SENTINEL, FakeModelsRelease  # noqa: E402
 from test_window_lifecycle import build_app, patched_config  # noqa: E402
 

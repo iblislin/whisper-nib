@@ -7,7 +7,7 @@ rc.5 item 22: NO MODEL is a normal state of the app-only install, never a start-
 - an activation shows the notice instead of recording (main.on_activation);
 - API mode works without any model;
 - the 「狀態」 page says 「尚未下載模型」 and offers 「下載模型」;
-- the frozen app's `--selftest` has a no-model case that passes (src/selftest.py), and a
+- the frozen app's `--selftest` has a no-model case that passes (src/whisperwriter/selftest.py), and a
   model-present case that reports which rule found the model.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_no_model
@@ -31,13 +31,13 @@ from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import main  # noqa: E402
-import models  # noqa: E402
-import selftest  # noqa: E402
-import transcription  # noqa: E402
-import whispercpp_backend as wcpp  # noqa: E402
+from whisperwriter import main  # noqa: E402
+from whisperwriter import models  # noqa: E402
+from whisperwriter import selftest  # noqa: E402
+from whisperwriter import transcription  # noqa: E402
+from whisperwriter import whispercpp_backend as wcpp  # noqa: E402
 from test_window_lifecycle import build_app, patched_config  # noqa: E402
-from utils import ConfigManager  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
 
 NOTICE = '請先下載模型，或在設定改用 API 模式'
 
@@ -223,7 +223,7 @@ class Selftest(unittest.TestCase):
 
     def run_selftest(self):
         wav = os.path.join(self.tmp.name, 'x.wav')
-        with mock.patch('utils.ConfigManager.initialize'), \
+        with mock.patch('whisperwriter.utils.ConfigManager.initialize'), \
                 mock.patch.object(wcpp, 'WhisperCppBackend') as backend:
             status = selftest.main(['--selftest', wav, '--report', self.report_path, '--no-gpu'])
         with open(self.report_path, encoding='utf-8') as f:
@@ -278,7 +278,7 @@ class StatusPage(unittest.TestCase):
     button of its own any more; the notice opens the Model tab's 「可用的模型」)."""
 
     def build(self, **facts):
-        from ui import status_page as sp
+        from whisperwriter.ui import status_page as sp
         patched_config(self)
         page = sp.StatusPage()
         self.addCleanup(page.deleteLater)
@@ -316,7 +316,7 @@ class StatusPage(unittest.TestCase):
         self.assertFalse(any(b.text() == '下載模型' for b in page.findChildren(QPushButton)))
 
     def test_the_window_opens_the_model_list(self):
-        from ui import app_window as aw
+        from whisperwriter.ui import app_window as aw
         patched_config(self)
         window = aw.AppWindow()
         self.addCleanup(window.deleteLater)

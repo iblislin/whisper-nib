@@ -21,7 +21,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-import transcription
+from whisperwriter import transcription
 
 CASES_PATH = os.path.join(REPO, 'tests', 'replacements_dsl_cases.json')
 with open(CASES_PATH, encoding='utf-8') as f:

@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Characterization tests for src/input_simulation.py (clean-room rewrite, issue #2).
+Characterization tests for src/whisperwriter/input_simulation.py (clean-room rewrite, issue #2).
 
 They pin the behaviour described in docs/rewrite-specs/input_simulation.md through the module's
 public names only. Every operating-system effect is faked: subprocess (xdotool, xclip, ydotool,
@@ -34,12 +34,12 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import input_simulation as sim_mod  # noqa: E402
-from input_simulation import (  # noqa: E402
+from whisperwriter import input_simulation as sim_mod  # noqa: E402
+from whisperwriter.input_simulation import (  # noqa: E402
     InputSimulator, PasteResult, ReplaceRequest,
 )
-from last_paste import LastPaste  # noqa: E402
-from utils import ConfigManager  # noqa: E402
+from whisperwriter.last_paste import LastPaste  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
 
 
 # --------------------------------------------------------------------------------------------

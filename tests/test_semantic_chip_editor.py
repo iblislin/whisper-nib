@@ -27,9 +27,9 @@ from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from semantic_qt import ChipEditor, build_stylesheet, has_error_state, tokens  # noqa: E402
-from semantic_qt.chip_editor import CHIP_MIME  # noqa: E402
-from semantic_qt.stylesheet import ERROR, ROLE  # noqa: E402
+from whisperwriter.semantic_qt import ChipEditor, build_stylesheet, has_error_state, tokens  # noqa: E402
+from whisperwriter.semantic_qt.chip_editor import CHIP_MIME  # noqa: E402
+from whisperwriter.semantic_qt.stylesheet import ERROR, ROLE  # noqa: E402
 
 
 class Base(unittest.TestCase):

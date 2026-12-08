@@ -23,8 +23,8 @@ from PySide6.QtWidgets import QApplication, QScrollBar, QStyle, QStyleOptionSlid
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from semantic_qt import ScrollbarFade, build_stylesheet, tokens  # noqa: E402
-from semantic_qt.form import qcolor  # noqa: E402
+from whisperwriter.semantic_qt import ScrollbarFade, build_stylesheet, tokens  # noqa: E402
+from whisperwriter.semantic_qt.form import qcolor  # noqa: E402
 
 
 def hover(bar, pos):
@@ -151,7 +151,7 @@ class QtOwnedScrollBar(unittest.TestCase):
     def setUp(self):
         import gc
         from PySide6.QtWidgets import QLabel, QScrollArea
-        from semantic_qt import install_theme_helpers, remove_theme_helpers
+        from whisperwriter.semantic_qt import install_theme_helpers, remove_theme_helpers
         self.gc = gc
         install_theme_helpers(APP)
         self.addCleanup(remove_theme_helpers, APP)
@@ -194,7 +194,7 @@ class QtOwnedScrollBar(unittest.TestCase):
         self.assertEqual(len(bar.findChildren(ScrollbarFade)), 1)
 
     def test_a_destroyed_bar_leaves_no_entry_behind(self):
-        from semantic_qt import scrollbar
+        from whisperwriter.semantic_qt import scrollbar
         bar = QScrollBar(Qt.Vertical)
         fade = ScrollbarFade.install(bar)
         key = id(fade)

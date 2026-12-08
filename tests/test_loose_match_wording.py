@@ -22,9 +22,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import config_models  # noqa: E402
+from whisperwriter import config_models  # noqa: E402
 from test_settings_widgets import window  # noqa: E402
-from ui import settings_widgets as widgets  # noqa: E402
+from whisperwriter.ui import settings_widgets as widgets  # noqa: E402
 
 REPLACEMENTS = 'post_processing.replacements'
 

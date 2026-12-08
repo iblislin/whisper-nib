@@ -35,12 +35,12 @@ from PySide6.QtWidgets import (  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import semantic_qt as sq  # noqa: E402
-from semantic_qt.waveform import Waveform  # noqa: E402
-from semantic_qt import tokens  # noqa: E402
-from semantic_qt.form import qcolor  # noqa: E402
+from whisperwriter import semantic_qt as sq  # noqa: E402
+from whisperwriter.semantic_qt.waveform import Waveform  # noqa: E402
+from whisperwriter.semantic_qt import tokens  # noqa: E402
+from whisperwriter.semantic_qt.form import qcolor  # noqa: E402
 from test_theme import themed  # noqa: E402
-from ui import theme  # noqa: E402
+from whisperwriter.ui import theme  # noqa: E402
 
 
 def blend(top, bottom='#FFFFFF'):

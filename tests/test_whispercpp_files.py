@@ -31,8 +31,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import diagnostics as dg  # noqa: E402
-from config_models import Environment  # noqa: E402
+from whisperwriter import diagnostics as dg  # noqa: E402
+from whisperwriter.config_models import Environment  # noqa: E402
 
 
 class Install(unittest.TestCase):
@@ -124,7 +124,7 @@ class StatusHint(Install):
 
     def test_the_hint_and_the_backend_agree(self):
         # 0.2.1 #59: the backend runs without VAD exactly when the hint says it is off
-        import whispercpp_backend as wcpp
+        from whisperwriter import whispercpp_backend as wcpp
         from unittest import mock
         os.remove(self.vad)
         config = self.config()
@@ -173,7 +173,7 @@ class StatusPageLine(unittest.TestCase):
 
     def test_main_passes_the_problems_to_the_page(self):
         import inspect
-        import main
+        from whisperwriter import main
         self.assertIn("'path_problems': diagnostics.whispercpp_problems(",
                       inspect.getsource(main.WhisperWriterApp.status_facts))
 

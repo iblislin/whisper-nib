@@ -454,7 +454,7 @@ class ModelCard(unittest.TestCase):
 
 class ThemeLicences(unittest.TestCase):
     """#41: the theme's values come from Semantic UI 2.5.0 and Fomantic-UI 2.9.4 CSS; the notices
-    quote their MIT texts from src/semantic_qt/LICENSES/, not a one-line paraphrase."""
+    quote their MIT texts from src/whisperwriter/semantic_qt/LICENSES/, not a one-line paraphrase."""
 
     SEMANTIC = 'Semantic UI (semantic-ui-css)'
     FOMANTIC = 'Fomantic-UI (fomantic-ui-css)'
@@ -477,7 +477,7 @@ class ThemeLicences(unittest.TestCase):
         self.assertIn(self.FOMANTIC + ' 2.9.4 -- LICENSE.md', text)
 
     def test_a_missing_theme_licence_file_is_a_problem(self):
-        empty_repo = tempfile.mkdtemp()     # no src/semantic_qt/LICENSES/ in it
+        empty_repo = tempfile.mkdtemp()     # no src/whisperwriter/semantic_qt/LICENSES/ in it
         problems = notices.hand_problems(list(self.entries(empty_repo).values()))
         self.assertTrue(any(self.SEMANTIC in p for p in problems), problems)
         self.assertTrue(any(self.FOMANTIC in p for p in problems), problems)    # copyright note alone is not enough

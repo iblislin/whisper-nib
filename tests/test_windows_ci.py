@@ -178,9 +178,9 @@ class Licences(unittest.TestCase):
     def test_spec_imports_the_one_window_modules(self):
         with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'), encoding='utf-8') as f:
             spec = f.read()
-        for name in ("'ui.app_window'", "'ui.window_base'", "'app_info'", "'diagnostics'"):
+        for name in ("'whisperwriter.ui.app_window'", "'whisperwriter.ui.window_base'", "'whisperwriter.app_info'", "'whisperwriter.diagnostics'"):
             self.assertTrue(name in spec, f'{name} missing from the spec')
-        for gone in ("'ui.main_window'", "'ui.base_window'"):
+        for gone in ("'whisperwriter.ui.main_window'", "'whisperwriter.ui.base_window'"):
             self.assertFalse(gone in spec, f'{gone} is still in the spec')
 
     def test_spec_imports_the_rc5_status_modules(self):
@@ -188,8 +188,8 @@ class Licences(unittest.TestCase):
         # measurements and psutil (imported inside functions, so import discovery may miss it)
         with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'), encoding='utf-8') as f:
             spec = f.read()
-        for name in ("'ui.status_page'", "'resources'", "'psutil'", "'semantic_qt.vertical_tabs'",
-                     "'semantic_qt.table'"):
+        for name in ("'whisperwriter.ui.status_page'", "'whisperwriter.resources'", "'psutil'", "'whisperwriter.semantic_qt.vertical_tabs'",
+                     "'whisperwriter.semantic_qt.table'"):
             self.assertTrue(name in spec, f'{name} missing from the spec')
 
     def test_psutil_is_locked_with_hashes_for_the_msi(self):
@@ -205,12 +205,12 @@ class Licences(unittest.TestCase):
 
     def test_spec_bundles_the_translations(self):
         # rc.4 wave F: our .qm files and Qt's own qtbase_zh_TW.qm (standard texts of Qt's
-        # widgets) go to <bundle>/translations, where src/i18n.py looks
+        # widgets) go to <bundle>/translations, where src/whisperwriter/i18n.py looks
         with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'), encoding='utf-8') as f:
             spec = f.read()
         self.assertIn("'whisperwriter_*.qm'", spec)
         self.assertIn("'qtbase_zh_TW.qm'", spec)
-        self.assertIn("'i18n'", spec)
+        self.assertIn("'whisperwriter.i18n'", spec)
         self.assertEqual(spec.count(".qm'), 'translations')"), 2)   # both go to translations/
 
     def test_workflow_compiles_the_translations_before_freezing(self):
@@ -287,7 +287,7 @@ class PydanticInTheFrozenApp(unittest.TestCase):
         sys.path.insert(0, os.path.join(REPO, 'src'))
         import pydantic
         import pydantic_core
-        import selftest
+        from whisperwriter import selftest
         self.assertEqual(selftest.dependency_versions(),
                          {'pydantic': pydantic.VERSION, 'pydantic_core': pydantic_core.__version__})
 
@@ -295,7 +295,7 @@ class PydanticInTheFrozenApp(unittest.TestCase):
         with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'),
                   encoding='utf-8') as f:
             spec = f.read()
-        self.assertIn("'config_models'", spec)
+        self.assertIn("'whisperwriter.config_models'", spec)
         self.assertIn("collect_all('pydantic_core')", spec)
 
 
@@ -399,7 +399,7 @@ class F16Transition(unittest.TestCase):
         self.assertIn('uninstall-test --msi out/WhisperWriter-zhTW-$env:VERSION-$variant.msi', step['run'])
 
     def test_the_f16_asset_name_is_the_one_old_updaters_look_for(self):
-        import updater
+        from whisperwriter import updater
         self.assertEqual(updater.msi_asset_name('$env:VERSION', 'f16'), 'WhisperWriter-zhTW-$env:VERSION-f16.msi')
         # the build, the install test and the publish step spell it; nothing else does
         self.assertEqual(self.text.count('WhisperWriter-zhTW-$env:VERSION-f16.msi'), 3)

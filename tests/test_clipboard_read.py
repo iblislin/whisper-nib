@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-import input_simulation  # noqa: E402
+from whisperwriter import input_simulation  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 

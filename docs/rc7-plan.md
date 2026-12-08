@@ -8,7 +8,7 @@ The final 0.2.0 is tagged only by the user.
 1. **Versioned configuration schema with chained upgrades** (decided 2026-12-06).
    - The config file carries a top-level `schema_version` (int). Version 1 = the shape the
      0.2.0 release writes before this item; a file without the key is version 1. The current
-     version is a constant in `src/config_models.py`.
+     version is a constant in `src/whisperwriter/config_models.py`.
    - Upgrades are ONE function per step, registered in order: `upgrade_1_to_2(config, ask)`,
      `upgrade_2_to_3(config, ask)`, … Loading a file of version N runs every step from N to
      the latest in sequence (a version-1 file opened by a version-4 program runs 1→2, 2→3,

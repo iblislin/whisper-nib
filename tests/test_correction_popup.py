@@ -32,8 +32,8 @@ from PySide6.QtNetwork import QLocalServer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-import ui.correction_popup as cp
-from audio_player import AudioPlayer
+from whisperwriter.ui import correction_popup as cp
+from whisperwriter.audio_player import AudioPlayer
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -418,7 +418,7 @@ class PopupCase(unittest.TestCase):
         self.assertEqual(quits, [])
 
     def test_title_matches_the_awesome_float_rule_and_not_always_on_top(self):
-        from ui.correction_popup import WINDOW_TITLE
+        from whisperwriter.ui.correction_popup import WINDOW_TITLE
         self.assertEqual(self.popup.windowTitle(), WINDOW_TITLE)
         self.assertEqual(WINDOW_TITLE, 'WhisperWriter correction')  # rc.lua matches this
         self.assertFalse(self.popup.windowFlags() & Qt.WindowStaysOnTopHint)
@@ -861,7 +861,7 @@ class PopupCase(unittest.TestCase):
             self.assertEqual(plus.styleSheet(), '')
 
     def test_shortcut_table_shows_the_configured_hotkey(self):
-        from utils import ConfigManager
+        from whisperwriter.utils import ConfigManager
         with mock.patch.object(ConfigManager, 'get_config_value', return_value='ctrl+alt+f9'):
             self.popup.open_popup()
         self.assertEqual(self.popup.shortcuts.rows()[-1][0], ['Ctrl', 'Alt', 'F9'])
@@ -923,7 +923,7 @@ class PopupCase(unittest.TestCase):
         pattern = r"'#[0-9a-fA-F]{6}'"
         hex_lines = [line for line in source.split('\n') if re.search(pattern, line)]
         self.assertEqual(hex_lines, [])
-        from semantic_qt import tokens
+        from whisperwriter.semantic_qt import tokens
         with open(tokens.__file__, encoding='utf-8') as f:
             self.assertRegex(f.read(), r"BODY_BACKGROUND = " + pattern)
 
@@ -961,7 +961,7 @@ class IpcCase(unittest.TestCase):
     """The real server handlers from main.py against the real bin/whisper-correct."""
 
     def setUp(self):
-        import main
+        from whisperwriter import main
         self.name = f'wwtest-{os.getpid()}'
         os.environ['WHISPERWRITER_IPC_NAME'] = self.name
         W = main.WhisperWriterApp

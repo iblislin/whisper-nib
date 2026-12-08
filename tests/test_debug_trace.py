@@ -3,7 +3,7 @@
 """
 rc.8 item 7: debug-only instrumentation for the continuous-mode hitch and the input overflows.
 
-Pins, for src/debug_trace.py and src/replay_input.py:
+Pins, for src/whisperwriter/debug_trace.py and src/whisperwriter/replay_input.py:
 
 - OFF unless `--debug-trace`, `--replay <wav>` or WHISPERWRITER_DEBUG_TRACE=1: no wrapped
   function, no time stamps (the log is byte for byte what it was), no stall file, no timer;
@@ -42,15 +42,15 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import app_paths  # noqa: E402
-import audio_stats  # noqa: E402
-import debug_trace  # noqa: E402
-import replay_input  # noqa: E402
-import result_thread  # noqa: E402
+from whisperwriter import app_paths  # noqa: E402
+from whisperwriter import audio_stats  # noqa: E402
+from whisperwriter import debug_trace  # noqa: E402
+from whisperwriter import replay_input  # noqa: E402
+from whisperwriter import result_thread  # noqa: E402
 import stall_probe  # noqa: E402
-import transcription  # noqa: E402
+from whisperwriter import transcription  # noqa: E402
 from test_window_lifecycle import build_app, patched_config  # noqa: E402
-from utils import ConfigManager  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
 
 STAMP = re.compile(r'^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} ')
 SIMPLIFIED = '我们用软件通过网络发送这个文件'      # what the fake engine "hears"
@@ -300,7 +300,7 @@ class TimingLines(Isolated):
         self.chime_play.assert_not_called()
 
     def test_whispercpp_request_and_server_are_split(self):
-        import whispercpp_backend as backend
+        from whisperwriter import whispercpp_backend as backend
 
         class Reply:
             def __enter__(self):
@@ -589,7 +589,7 @@ os.environ['QT_QPA_PLATFORM'] = 'offscreen'
 from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtWidgets import QApplication
 app = QApplication([])
-import debug_trace
+from whisperwriter import debug_trace
 
 stop = threading.Event()
 
@@ -956,7 +956,7 @@ class ReplayThroughTheApplication(Isolated):
 class MainWiring(unittest.TestCase):
     def test_main_installs_the_stamps_and_attaches_only_through_the_two_entry_points(self):
         import ast
-        with open(os.path.join(REPO, 'src', 'main.py'), encoding='utf-8') as handle:
+        with open(os.path.join(REPO, 'src', 'whisperwriter', 'main.py'), encoding='utf-8') as handle:
             source = handle.read()
         calls = set(re.findall(r'debug_trace\.(\w+)\(', source))
         self.assertEqual(calls, {'install_log_stamps', 'attach'})

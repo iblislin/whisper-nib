@@ -27,8 +27,8 @@ from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget  # noqa
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_settings_widgets import patched_config  # noqa: E402
-from ui import app_window as aw  # noqa: E402
-from ui import settings_window as sw  # noqa: E402
+from whisperwriter.ui import app_window as aw  # noqa: E402
+from whisperwriter.ui import settings_window as sw  # noqa: E402
 
 SENTINEL = 'sk-SENTINEL-4d1e-app-window'
 
@@ -113,7 +113,7 @@ class StatusGroup(unittest.TestCase):
         self.assertLess(first.geometry().top(), header.geometry().top())     # nothing above it
 
     def test_show_activation_keys_follows_the_key_into_the_status_page(self):
-        from utils import ConfigManager
+        from whisperwriter.utils import ConfigManager
         ConfigManager.set_config_value('f14', 'recording_options', 'activation_key')
         self.w.show_activation_keys()
         caps = [c.text() for c in self.w.status_page.keys.findChildren(QLabel)
@@ -148,7 +148,7 @@ class CorrectionPage(unittest.TestCase):
         self.assertFalse(self.w.tabs.tab_button(1).icon().isNull())
 
     def test_it_holds_a_panel_over_the_windows_shared_state(self):
-        from ui.correction_panel import CorrectionPanel
+        from whisperwriter.ui.correction_panel import CorrectionPanel
         panel = self.w.correction_page.panel
         self.assertIsInstance(panel, CorrectionPanel)
         self.assertIs(panel.state, self.w.correction_state)
@@ -165,9 +165,9 @@ class CorrectionPage(unittest.TestCase):
     def test_the_button_carries_the_arrow_square_out_icon_before_its_text(self):
         """rc.6 item 18(d): Phosphor arrow-square-out, weight by PHYSICAL size, 1 em."""
         from PySide6.QtCore import QSize, Qt
-        import icons
-        from semantic_qt.form import qcolor
-        from ui import theme
+        from whisperwriter import icons
+        from whisperwriter.semantic_qt.form import qcolor
+        from whisperwriter.ui import theme
         button = self.w.findChild(QPushButton, 'correction_open_popup_button')
         base = max(1, button.fontInfo().pixelSize())
         self.assertFalse(button.icon().isNull())
@@ -200,12 +200,12 @@ class VerticalColumn(unittest.TestCase):
         self.w = build(self)
 
     def test_the_tabs_are_a_vertical_tabs_column(self):
-        from semantic_qt import VerticalTabs
+        from whisperwriter.semantic_qt import VerticalTabs
         self.assertIsInstance(self.w.tabs, VerticalTabs)
 
     def test_every_item_has_a_phosphor_icon_that_exists_in_both_weights(self):
         from PySide6.QtWidgets import QPushButton as Button
-        import app_paths
+        from whisperwriter import app_paths
         names = []
         for i in range(self.w.tabs.count()):
             button = self.w.tabs.tab_button(i)
@@ -254,7 +254,7 @@ class Sections(unittest.TestCase):
     def test_the_about_facts_are_a_ui_table(self):
         # #9 (ui-design.md: tabular data is a `ui table`, never label lines): the same
         # semantic_qt.Table as the diagnostics and status pages, one row per fact
-        from semantic_qt import Table
+        from whisperwriter.semantic_qt import Table
         about = self.w.about_page
         tables = about.findChildren(Table)
         self.assertEqual(len(tables), 1)
@@ -272,7 +272,7 @@ class Sections(unittest.TestCase):
         self.assertEqual([label.text() for label in outside], [])
 
     def test_the_updates_tab_version_block_is_a_ui_table(self):
-        from semantic_qt import Table
+        from whisperwriter.semantic_qt import Table
         block = self.w.updates_block
         self.assertIsInstance(block.table, Table)
         self.assertEqual(block.table.column_count(), 2)
@@ -325,7 +325,7 @@ class Diagnostics(unittest.TestCase):
 
     def table_rows(self, w):
         """[(title, [(name, value, source)])] of the tables on the page."""
-        from semantic_qt import Table
+        from whisperwriter.semantic_qt import Table
         out = []
         for table in w.diagnostics_page.findChildren(Table):
             rows = []

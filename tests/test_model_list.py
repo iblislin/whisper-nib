@@ -41,9 +41,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import models  # noqa: E402
-import update_ui  # noqa: E402
-import updater  # noqa: E402
+from whisperwriter import models  # noqa: E402
+from whisperwriter import update_ui  # noqa: E402
+from whisperwriter import updater  # noqa: E402
 from test_models import F16, Q8, SENTINEL, FakeModelsRelease  # noqa: E402
 
 MODEL_PATH = ('model_options', 'whispercpp', 'model_path')
@@ -212,7 +212,7 @@ class Checks(ControllerCase):
         bundled = self.put(models.BUNDLED_FILE, self.gh.model, os.path.join(install, 'models'))
         with open(os.path.join(install, 'models', 'variant.txt'), 'w') as f:
             f.write('q8_0\n')
-        with mock.patch('app_paths.install_dir', lambda frozen=None, executable=None: install):
+        with mock.patch('whisperwriter.app_paths.install_dir', lambda frozen=None, executable=None: install):
             self.listed()
             self.assertTrue(self.settled('q8_0'))
         self.assertEqual(self.ctl.check('q8_0'), models.LocalCheck('verified', bundled))
@@ -339,7 +339,7 @@ class ListCase(ControllerCase):
 
 class Placement(ListCase):
     def test_the_list_sits_in_the_model_path_field_with_one_row_per_catalogue_model(self):
-        from ui.model_list import ModelList
+        from whisperwriter.ui.model_list import ModelList
         self.assertIsInstance(self.list, ModelList)
         self.assertEqual(self.list.keys(), [s.key for s in models.MODEL_ASSETS])
         self.assertEqual(self.list.title.text(), '可用的模型')
@@ -376,7 +376,7 @@ class Placement(ListCase):
             self.assertGreaterEqual(grid.columnMinimumWidth(column), unwrapped)
 
     def test_only_the_whispercpp_model_path_declares_the_list(self):
-        import config_models
+        from whisperwriter import config_models
         found = [k for k in config_models.setting_paths()
                  if config_models.field_meta(k).get('panel')]
         self.assertEqual(found, [MODEL_PATH])
@@ -386,14 +386,14 @@ class Placement(ListCase):
         self.assertEqual(label.full_text(), f'下載位置：{self.dir}')
         self.assertEqual(label.toolTip(), self.dir)
         self.assertEqual(self.list.open_button.text(), '開啟資料夾')
-        from ui import model_list
+        from whisperwriter.ui import model_list
         with mock.patch.object(model_list.QDesktopServices, 'openUrl', return_value=True) as open_url:
             self.list.open_button.click()
         self.assertEqual(open_url.call_args.args[0].toLocalFile(), self.dir)
         self.assertTrue(os.path.isdir(self.dir), 'created before it is opened')
 
     def test_a_long_folder_is_elided_in_the_middle_never_wrapped(self):
-        from ui.model_list import MiddleElidedLabel
+        from whisperwriter.ui.model_list import MiddleElidedLabel
         self.assertIsInstance(self.list.folder_label, MiddleElidedLabel)
         self.assertFalse(self.list.folder_label.wordWrap())
         label = MiddleElidedLabel(self.list.folder_label.full_text())
@@ -508,7 +508,7 @@ class Use(ListCase):
         self.list.refresh()
 
     def test_use_fills_the_field_and_writes_nothing_before_apply(self):
-        from utils import ConfigManager
+        from whisperwriter.utils import ConfigManager
         self.list.button('f16').click()
         self.assertEqual(self.setting.value(), self.f16)
         self.assertIsNone(ConfigManager.get_config_value(*MODEL_PATH))
@@ -517,8 +517,8 @@ class Use(ListCase):
         self.assertEqual(self.state('q8_0'), 'downloaded')
 
     def test_apply_stores_it_and_rebuilds_the_engine_once(self):
-        from utils import ConfigManager
-        from ui import settings_window as sw
+        from whisperwriter.utils import ConfigManager
+        from whisperwriter.ui import settings_window as sw
         applied = []
         self.window.settings_applied.connect(lambda level, paths: applied.append((level, paths)))
         self.list.button('f16').click()

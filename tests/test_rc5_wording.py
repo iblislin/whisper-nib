@@ -15,7 +15,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-import i18n  # noqa: E402
+from whisperwriter import i18n  # noqa: E402
 
 OLD, NEW = '熱詞', '自訂詞彙（hotwords）'
 CONTEXT = 'config:model_options.common.hotwords'

@@ -18,7 +18,7 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from evalset.score import main
+from whisperwriter.evalset.score import main
 
 if __name__ == '__main__':
     sys.exit(main())

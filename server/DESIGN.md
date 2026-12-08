@@ -15,10 +15,10 @@ The client speaks only the spec; everything behind the front is replaceable per 
 ```mermaid
 %%{init: {"flowchart": {"defaultRenderer": "elk", "curve": "linear", "padding": 4, "diagramPadding": 4}, "themeVariables": {"fontSize": "14px"}}}%%
 flowchart LR
-    WW["WhisperWriter<br/>src/transcription.py"] -->|"HTTP, docs/api/openapi.yaml"| F["FastAPI front<br/>auth · validation · queue · logging"]
+    WW["WhisperWriter<br/>src/whisperwriter/transcription.py"] -->|"HTTP, docs/api/openapi.yaml"| F["FastAPI front<br/>auth · validation · queue · logging"]
     F -->|"load / transcribe / models"| B{"Backend interface"}
     B -->|"cuda image"| C["faster-whisper<br/>CTranslate2 models"]
-    B -->|"vulkan image"| V["whisper.cpp<br/>ggml models<br/>(reuses src/whispercpp_backend.py)"]
+    B -->|"vulkan image"| V["whisper.cpp<br/>ggml models<br/>(reuses src/whisperwriter/whispercpp_backend.py)"]
     C -->|"runs on"| G1["NVIDIA GPU"]
     V -->|"runs on"| G2["AMD / Intel GPU<br/>/dev/dri + Mesa"]
 ```
@@ -26,7 +26,7 @@ flowchart LR
 - **One front, pluggable backends.** The front owns everything in the spec; a backend only
   implements `load(model)`, `transcribe(wav_bytes, options) -> text` and `models() -> [ids]`.
   The extension fields are mapped to backend options in one place per backend (the whisper.cpp
-  mapping already exists in `src/whispercpp_backend.py`, Apache-2.0, reused).
+  mapping already exists in `src/whisperwriter/whispercpp_backend.py`, Apache-2.0, reused).
 - **Images:** `cuda` = faster-whisper / CTranslate2 models (e.g. whisper-turbo-zhtw r3.2 float16, formerly breeze-turbo-r32);
   `vulkan` = whisper.cpp / ggml models (q8_0, f16), AMD/Intel via `/dev/dri` + Mesa RADV/ANV.
   NVIDIA hosts use the CUDA image. Windows users use the MSI's local mode, not Docker.

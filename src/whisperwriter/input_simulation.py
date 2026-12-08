@@ -1,0 +1,417 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+Deliver a finished transcription to the application the user was working in.
+
+Four delivery methods are supported, chosen by `post_processing.input_method`:
+
+- ``clipboard``: put the text on the clipboard, send the paste shortcut to the window that was
+  focused when recording started, then put the user's previous clipboard back. This is the only
+  method that can replace the previous paste in place (BackSpace burst, X11 only).
+- ``pynput``: synthesise one key press/release per character.
+- ``ydotool`` / ``dotool``: hand the text to the respective uinput tool.
+
+Every OS-facing name (``subprocess``, ``pyperclip``, ``time``, ``sys``, ``os``, ``_xdotool``,
+``_user32``, ``PynputController`` ...) is looked up as a module global at call time, so tests
+can replace any of them with ``mock.patch.object``.
+
+Behavioural contract: docs/rewrite-specs/input_simulation.md.
+"""
+import ctypes
+import os
+import signal
+import subprocess
+import sys
+import threading
+import time
+from typing import Callable, NamedTuple, Optional
+
+import pyperclip
+from pynput.keyboard import Controller as PynputController, Key
+
+from whisperwriter.last_paste import LastPaste
+from whisperwriter.utils import ConfigManager
+
+# Windows API handle; only resolved on Windows so that no Win32 symbol is touched elsewhere.
+_user32 = ctypes.windll.user32 if sys.platform == 'win32' else None
+
+# Held for the whole of one insertion (typewrite); module-level because tests build the
+# simulator with __new__.
+_TYPING_LOCK = threading.RLock()
+
+# --- tunables -------------------------------------------------------------------------------
+
+# Longest we wait (s) for an external clipboard reader before giving up on restoring it.
+CLIPBOARD_READ_TIMEOUT_S = 1.0
+# Longest we wait (s) for the user to let go of Ctrl/Shift/Alt/Super before pasting.
+MODIFIER_RELEASE_TIMEOUT_S = 1.5
+# How often (s) the held-modifier state is sampled while waiting.
+MODIFIER_POLL_S = 0.02
+# Gap (ms) between the BackSpaces of a replace burst.
+BACKSPACE_DELAY_MS = 8
+# Pause (s) between writing the clipboard and sending the paste shortcut.
+CLIPBOARD_SETTLE_DELAY = 0.15
+# Pause (s) between the paste shortcut and putting the old clipboard back.
+CLIPBOARD_RESTORE_DELAY = 0.4
+
+# Paste shortcut in xdotool key syntax, and per-window-class exceptions (lower-case class).
+# urxvt pastes the CLIPBOARD selection on Ctrl+Meta+V; Meta_L is spelled out because on the
+# keyd setup in use 'alt' produces a keycode that is not bound to Mod1, which urxvt ignores.
+DEFAULT_PASTE_KEY = 'ctrl+v'
+PASTE_KEY_BY_WINDOW_CLASS = {'urxvt': 'ctrl+Meta_L+v'}
+
+# Seconds allowed for each short xdotool query/command.
+_XDOTOOL_TIMEOUT_S = 3
+# Pause (s) after raising the target window, before reading focus back or pasting.
+_ACTIVATE_SETTLE_S = 0.05
+# Windows focus wait: number of foreground checks and the pause (s) between them.
+_WIN_FOCUS_POLLS = 20
+_WIN_FOCUS_POLL_S = 0.01
+_SW_RESTORE = 9
+
+
+class PasteResult(NamedTuple):
+    """Outcome of one insertion.
+
+    pasted   -- whether the insertion keystrokes were sent
+    replaced -- number of characters removed by BackSpace before the paste (0 for an insert)
+    note     -- None, or a short reason why a requested replace did not happen
+    """
+    pasted: bool
+    replaced: int
+    note: Optional[str]
+
+
+class ReplaceRequest(NamedTuple):
+    """Ask the clipboard paste to first erase `chars` characters with BackSpace.
+
+    `guard` takes no arguments and returns None to allow the erase or a reason string to
+    refuse it; it is consulted at the last moment, inside LastPaste.synthetic().
+    """
+    chars: int
+    guard: Optional[Callable[[], Optional[str]]]
+
+
+# --- X11 / Windows helpers ------------------------------------------------------------------
+
+def _xdotool(*args):
+    """Run one short xdotool command; return its stripped stdout, or None if it failed."""
+    try:
+        done = subprocess.run(['xdotool', *args], capture_output=True, text=True,
+                              timeout=_XDOTOOL_TIMEOUT_S, check=True)
+    except (subprocess.SubprocessError, OSError):
+        return None
+    return done.stdout.strip()
+
+
+def held_modifier_keycodes():
+    """Keycodes of modifier keys the X server currently reports as pressed.
+
+    Returns an empty set whenever the answer cannot be obtained (python-xlib missing, no X
+    server, Wayland, any read error); never raises.
+    """
+    try:
+        from Xlib.display import Display
+        disp = Display()
+    except Exception:
+        return set()
+    try:
+        keymap = disp.query_keymap()
+        down = set()
+        for group in disp.get_modifier_mapping():
+            for keycode in group:
+                # keycode 0 only pads the modifier table; it is not a key.
+                if keycode and (keymap[keycode // 8] >> (keycode % 8)) & 1:
+                    down.add(keycode)
+        return down
+    except Exception:
+        return set()
+    finally:
+        try:
+            disp.close()
+        except Exception:
+            pass
+
+
+def wait_for_modifiers_released(timeout=MODIFIER_RELEASE_TIMEOUT_S):
+    """Block until no modifier is held; True on success, False if `timeout` ran out first.
+
+    A paste that starts while a modifier is still down is risky: xdotool --clearmodifiers
+    lifts the modifier, sends the key and presses the modifier again, and if the user let go
+    in the meantime the modifier is left logically stuck. Windows has no such step.
+    """
+    if sys.platform == 'win32':
+        return True
+    deadline = time.monotonic() + timeout
+    while held_modifier_keycodes():
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(MODIFIER_POLL_S)
+    return True
+
+
+def _qt_owned_clipboard_text():
+    """The clipboard text if this process's Qt application owns the clipboard, else None.
+
+    Asking an external tool for a clipboard we own would wait on our own (busy) event loop.
+    Only the GUI (main) thread may touch QClipboard; the typing worker (rc.6 item 17) is not
+    it, and its GUI thread is free, so there the external read is served in time.
+    """
+    if threading.current_thread() is not threading.main_thread():
+        return None
+    try:
+        from PySide6.QtWidgets import QApplication
+        if QApplication.instance() is None:
+            return None
+        board = QApplication.clipboard()
+        if board.ownsClipboard():
+            return board.text()
+    except Exception:
+        pass
+    return None
+
+
+def read_clipboard_for_restore():
+    """Current clipboard text to put back after a paste, or None if it cannot or need not be.
+
+    Bounded in time: an external read is cut off after CLIPBOARD_READ_TIMEOUT_S.
+    """
+    owned = _qt_owned_clipboard_text()
+    if owned is not None:
+        return owned
+    if sys.platform == 'win32':
+        try:
+            return pyperclip.paste()
+        except (pyperclip.PyperclipException, UnicodeDecodeError):
+            return None
+    try:
+        done = subprocess.run(['xclip', '-selection', 'clipboard', '-o'],
+                              capture_output=True, timeout=CLIPBOARD_READ_TIMEOUT_S)
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    if done.returncode != 0:
+        return None   # nothing on the clipboard, or nothing offered as text
+    try:
+        return done.stdout.decode('utf-8')
+    except UnicodeDecodeError:
+        return None   # binary content such as an image; leave it alone
+
+
+def active_window_id():
+    """Identifier of the focused window as a string, or None when it cannot be determined."""
+    if sys.platform == 'win32':
+        hwnd = _user32.GetForegroundWindow()
+        return str(hwnd) if hwnd else None
+    return _xdotool('getactivewindow') or None
+
+
+def window_class(window_id):
+    """Lower-case class name of `window_id`, or '' when unknown."""
+    if not window_id:
+        return ''
+    if sys.platform == 'win32':
+        buf = ctypes.create_unicode_buffer(256)
+        _user32.GetClassNameW(int(window_id), buf, 256)
+        return buf.value.lower()
+    return (_xdotool('getwindowclassname', window_id) or '').lower()
+
+
+def activate_window(window_id):
+    """Give `window_id` the keyboard focus and wait for it to arrive; failures are ignored."""
+    if sys.platform == 'win32':
+        hwnd = int(window_id)
+        if _user32.IsIconic(hwnd):
+            _user32.ShowWindow(hwnd, _SW_RESTORE)
+        _user32.SetForegroundWindow(hwnd)
+        for _ in range(_WIN_FOCUS_POLLS):
+            if _user32.GetForegroundWindow() == hwnd:
+                break
+            time.sleep(_WIN_FOCUS_POLL_S)
+        return
+    _xdotool('windowactivate', '--sync', window_id)
+
+
+def paste_key_for_window(window_id):
+    """The xdotool key chord that pastes the clipboard in `window_id`."""
+    return PASTE_KEY_BY_WINDOW_CLASS.get(window_class(window_id), DEFAULT_PASTE_KEY)
+
+
+def run_command_or_exit_on_failure(command):
+    """Run argv `command`; on a non-zero exit report it and end the process with status 1.
+
+    A program that cannot be started at all raises to the caller (spec quirk, kept).
+    """
+    try:
+        subprocess.run(command, check=True)
+    except subprocess.CalledProcessError as err:
+        print(f'Error running command: {err}')
+        sys.exit(1)
+
+
+class InputSimulator:
+    """Inserts transcribed text using the configured `post_processing.input_method`."""
+
+    def __init__(self):
+        self.input_method = ConfigManager.get_config_value('post_processing', 'input_method')
+        # Window focused when the current recording began; see remember_target_window().
+        self.target_window_id = None
+        # Tracks the most recent paste so it can be replaced; main.py wires it up further.
+        self.last_paste = LastPaste()
+        self.dotool_process = None
+        needs_keyboard = (self.input_method == 'pynput'
+                          or (self.input_method == 'clipboard' and sys.platform == 'win32'))
+        if needs_keyboard:
+            self.keyboard = PynputController()
+        elif self.input_method == 'dotool':
+            # One long-lived dotool reading commands from our pipe.
+            self.dotool_process = subprocess.Popen('dotool', stdin=subprocess.PIPE, text=True)
+
+    def remember_target_window(self):
+        """Record the focused window, before our own status window can take the focus.
+
+        Called when recording starts; the value is kept until the next call.
+        """
+        self.target_window_id = active_window_id()
+
+    def typewrite(self, text, replace=None):
+        """Insert `text`; with a ReplaceRequest, first erase the previous paste if allowed.
+
+        Returns a PasteResult. Only the clipboard method on X11 can honour `replace`.
+
+        Callable from any thread (rc.6 item 17: dictation results are typed by a worker, a
+        correction paste comes from the GUI thread). One insertion at a time, so the
+        keystrokes of two never interleave.
+        """
+        with _TYPING_LOCK:
+            return self._typewrite(text, replace)
+
+    def _typewrite(self, text, replace):
+        if not text or not text.strip():
+            ConfigManager.console_print('Nothing to insert; skipping.')
+            return PasteResult(False, 0, None)
+
+        delay = ConfigManager.get_config_value('post_processing', 'writing_key_press_delay')
+        method = self.input_method
+        if method == 'clipboard':
+            return self._typewrite_clipboard(text, replace)
+        if method == 'pynput':
+            self._type_with_pynput(text, delay)
+        elif method == 'ydotool':
+            run_command_or_exit_on_failure(
+                ['ydotool', 'type', '--key-delay', str(delay * 1000), '--', text])
+        elif method == 'dotool':
+            self._type_with_dotool(text, delay)
+        # Any other method value sends nothing yet still reports success (spec quirk, kept).
+
+        self.last_paste.disarm(f'input_method {method} cannot be replaced')
+        note = f'input_method is {method}, not clipboard' if replace is not None else None
+        return PasteResult(True, 0, note)
+
+    def _type_with_pynput(self, text, delay):
+        for char in text:
+            self.keyboard.press(char)
+            self.keyboard.release(char)
+            time.sleep(delay)
+
+    def _type_with_dotool(self, text, delay):
+        # The text is passed through unescaped: an embedded newline starts a new dotool
+        # command (spec quirk, kept).
+        pipe = self.dotool_process.stdin
+        pipe.write(f'typedelay {delay * 1000}\n')
+        pipe.write(f'type {text}\n')
+        pipe.flush()
+
+    def _typewrite_clipboard(self, text, replace=None):
+        """Paste `text` through the clipboard into the target window, then restore it."""
+        if not wait_for_modifiers_released():
+            ConfigManager.console_print(
+                'A modifier key is still held after 1.5 s; pasting anyway.')
+        saved = read_clipboard_for_restore()
+
+        target = self.target_window_id or active_window_id()
+        if target:
+            activate_window(target)
+            time.sleep(_ACTIVATE_SETTLE_S)
+
+        on_windows = sys.platform == 'win32'
+        erase, note = self._replace_plan(replace, target, on_windows)
+
+        paste_key = paste_key_for_window(target)
+        ConfigManager.console_print(
+            f'Pasting into window {target} (class {window_class(target) or "unknown"}) '
+            f'with {paste_key}.')
+
+        pyperclip.copy(text)
+        time.sleep(CLIPBOARD_SETTLE_DELAY)
+
+        if on_windows:
+            # The per-class paste key is only logged here; Windows always gets Ctrl+V
+            # (spec quirk, kept).
+            with self.keyboard.pressed(Key.ctrl):
+                self.keyboard.press('v')
+                self.keyboard.release('v')
+            pasted, replaced = True, 0
+            self.last_paste.disarm('replace is not supported on Windows')
+        else:
+            pasted, replaced, note = self._paste_x11(text, target, paste_key, erase,
+                                                     replace, note)
+
+        if saved is not None:
+            time.sleep(CLIPBOARD_RESTORE_DELAY)
+            pyperclip.copy(saved)
+        return PasteResult(pasted, replaced, note)
+
+    @staticmethod
+    def _replace_plan(replace, target, on_windows):
+        """Decide how many characters to erase first: returns (count, reason-if-refused)."""
+        if replace is None:
+            return 0, None
+        if on_windows:
+            return 0, 'replace needs xdotool, which Windows lacks'
+        if not target:
+            return 0, 'no target window is known'
+        # Focus is read back after activation: erasing in the wrong window destroys text.
+        if active_window_id() != target:
+            return 0, 'the target window did not take focus'
+        return replace.chars, None
+
+    def _paste_x11(self, text, target, paste_key, erase, replace, note):
+        """Optional BackSpace burst, then the paste chord; returns (pasted, replaced, note).
+
+        Both keystroke runs happen inside LastPaste.synthetic() so the tracker does not take
+        our own keys for user activity. Arming also happens inside the bracket, so only a
+        later real keystroke can disarm it.
+        """
+        replaced = 0
+        burst_failed = False
+        if erase:
+            with self.last_paste.synthetic(replace.guard) as refusal:
+                if refusal:
+                    note = f'the guard changed before the first BackSpace: {refusal}'
+                else:
+                    burst = subprocess.run(
+                        ['xdotool', 'key', '--clearmodifiers', '--repeat', str(erase),
+                         '--delay', str(BACKSPACE_DELAY_MS), 'BackSpace'])
+                    if burst.returncode == 0:
+                        replaced = erase
+                    else:
+                        note = 'the BackSpace burst failed part-way'
+                        burst_failed = True
+
+        with self.last_paste.synthetic():
+            chord = subprocess.run(['xdotool', 'key', '--clearmodifiers', paste_key])
+            pasted = chord.returncode == 0
+            if pasted and not burst_failed:
+                self.last_paste.arm(text, target)
+            else:
+                self.last_paste.disarm('the paste did not go out cleanly')
+        return pasted, replaced, note
+
+    def cleanup(self):
+        """Stop the dotool child, if one is running. Safe to call more than once.
+
+        The child is signalled but not waited for (spec quirk, kept).
+        """
+        if self.dotool_process:
+            os.kill(self.dotool_process.pid, signal.SIGINT)
+            self.dotool_process = None

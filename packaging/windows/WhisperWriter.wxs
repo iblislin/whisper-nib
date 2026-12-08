@@ -27,9 +27,9 @@
     #42: up to 0.2.0 the model was named ggml-breeze-turbo-r32-q8_0.bin. That file is the
     permanent component of an older full install and stays where it is; a newer full MSI adds
     the model under the new name beside it (a different component), and the app accepts
-    either (src/models.py LEGACY_FILES). `ci.py legacy-upgrade-test` checks this on Windows.
+    either (src/whisperwriter/models.py LEGACY_FILES). `ci.py legacy-upgrade-test` checks this on Windows.
     A model left in INSTALLFOLDER\models by an rc.5 full install is still read by the app
-    (src/models.py resolve_model) until that install is replaced; the app copies it to the
+    (src/whisperwriter/models.py resolve_model) until that install is replaced; the app copies it to the
     models folder first when the updater runs (preserve_bundled_model).
   - Version is numeric X.Y.Z only. A release candidate (0.2.0-rc.1) is built with 0.2.0 (CI
     passes MSI_VERSION), so rc.1 -> rc.2 -> final are same-version upgrades that replace each

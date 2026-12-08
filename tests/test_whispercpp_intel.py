@@ -31,7 +31,7 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-import whispercpp_backend as wcpp  # noqa: E402
+from whisperwriter import whispercpp_backend as wcpp  # noqa: E402
 from test_whispercpp_backend import FakeServerCase, SILENCE, quiet  # noqa: E402
 
 # Captured from ~/src/whisper.cpp-vulkan (v1.9.6, 96ec4d9) on this machine, 2026-12-03.

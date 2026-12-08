@@ -32,7 +32,7 @@ Deliberately not listed, carried over from the list #17 replaced:
 
 - `audioplayer`: upstream's only use was the completion beep, and it needs GStreamer +
   PyGObject on Linux. 0.2.0-rc.6 dropped it; the chime plays through
-  `src/audio_player.py` (sounddevice).
+  `src/whisperwriter/audio_player.py` (sounddevice).
 - `numba`, `llvmlite`, `Pillow`, `pyautogui` and friends: artefacts of upstream's flat
   pip freeze; nothing in `src/` imports them.
 
@@ -67,17 +67,17 @@ Two consequences worth remembering:
 
 ## Patches
 
-### 1. `src/main.py` — no `audioplayer` (superseded in 0.2.0-rc.6)
+### 1. `src/whisperwriter/main.py` — no `audioplayer` (superseded in 0.2.0-rc.6)
 
 Upstream imports `AudioPlayer` at module scope even though it is only used for the
 `noise_on_completion` beep. On Linux that import pulls in GStreamer through PyGObject, so
 this fork first guarded the import (the beep then never played where it was missing, as on
 the Windows MSI, which excludes it). Since rc.6 the third-party `audioplayer` is gone: the
 completion chime (`assets/chime.wav`, made by `tools/make_chime.py`) plays through the
-app's own `src/audio_player.py` (sounddevice) without blocking, so `noise_on_completion`
+app's own `src/whisperwriter/audio_player.py` (sounddevice) without blocking, so `noise_on_completion`
 needs nothing beyond the packages the app already has.
 
-### 2. `src/transcription.py` — OpenCC variant conversion
+### 2. `src/whisperwriter/transcription.py` — OpenCC variant conversion
 
 Whisper emits Simplified Chinese for `language: zh` no matter what the initial prompt
 says, so `convert_with_opencc()` runs the output through the system `opencc` binary,
@@ -96,7 +96,7 @@ The system binary is used rather than a Python binding because it carries the fu
 better-maintained OpenCC dictionaries. Conversion failures are logged and return the
 raw transcription: the conversion is cosmetic and must never lose a dictation.
 
-### 3. `src/input_simulation.py` — `clipboard` input method
+### 3. `src/whisperwriter/input_simulation.py` — `clipboard` input method
 
 Upstream's `pynput` method presses and releases each character individually, which
 goes through XTest keysym remapping. That is unreliable for CJK and can be intercepted
@@ -216,7 +216,7 @@ keyd itself does not conflict with the hotkey. Its config remaps only `capslock`
 - `opencc_config` added, defaulting to `off` so the schema stays neutral. The active
   value lives in `src/config.yaml`.
 
-### 5. `src/key_listener.py` — an unmapped key must not become SPACE
+### 5. `src/whisperwriter/key_listener.py` — an unmapped key must not become SPACE
 
 `PynputBackend._translate_key_event()` ended with `self.key_map.get(pynput_key,
 KeyCode.SPACE)`, so every key the map did not know became the space bar. With an
@@ -242,7 +242,7 @@ Worth knowing that `verbumeng/whisper-writer` lists this same fix in its changel
 was rejected as a base for good reasons, but its bug list is a useful map of the traps
 still present upstream.
 
-### 6. `src/transcription.py` — restore the temperature fallback ladder
+### 6. `src/whisperwriter/transcription.py` — restore the temperature fallback ladder
 
 faster-whisper defends against two decoding pathologies: `compression_ratio_threshold`
 catches repetition loops, and `log_prob_threshold` catches low-confidence output. Both
@@ -327,7 +327,8 @@ scripts are versioned with the code they launch. On a fresh clone:
   overlaid on `src/config.yaml`) and restart the unit. Branches cannot do this, because
   `src/config.yaml` is gitignored and never changes on checkout.
 
-The launcher execs `src/main.py` directly, with no wrapper process. An earlier
+The launcher execs `python -m whisperwriter` directly (#18: src/ on PYTHONPATH), with no
+wrapper process. An earlier
 `run.py` (removed in #18) started the application through `subprocess.run()`, so a
 signal sent to it killed the wrapper and left `main.py` orphaned under init, still
 holding the GPU and the hotkey.
@@ -366,7 +367,7 @@ tunnel via `jump.example.net`.
 - Config: `config.zh-TW.windows.yaml` → `src\config.yaml`; its header lists the
   exact deltas from `config.zh-TW.yaml`.
 - The Windows install is the MSI (`packaging/windows/`, `docs/windows-msi.md`), which
-  runs `src/main.py` itself. The server and the ssh tunnel
+  runs `whisperwriter/main.py` (frozen) itself. The server and the ssh tunnel
   (`ssh -n -N -L 127.0.0.1:8080:…`) are started outside this repository. The earlier
   PowerShell launchers (`start-whisperwriter.ps1`, `stop-whisperwriter.ps1`,
   `tunnel-watchdog.ps1`) and the `run.py` they used were removed in #18; git history

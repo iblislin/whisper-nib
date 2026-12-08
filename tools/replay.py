@@ -18,8 +18,8 @@ from dotenv import load_dotenv
 load_dotenv(os.path.join(repo, '.env'))
 
 import soundfile as sf
-from utils import ConfigManager
-from transcription import RECORDINGS_DIR, transcribe_api, post_process_transcription
+from whisperwriter.utils import ConfigManager
+from whisperwriter.transcription import RECORDINGS_DIR, transcribe_api, post_process_transcription
 
 ConfigManager.initialize()
 names = sorted(f for f in os.listdir(RECORDINGS_DIR) if f.endswith('.wav'))

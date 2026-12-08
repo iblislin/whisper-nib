@@ -284,7 +284,7 @@ NON_TREE = [
      PLAIN, 'Qt\'s own insertion line; Fomantic defines nothing to copy'),
 ]
 
-# The element a raw Qt class (created outside src/semantic_qt/) becomes, for the source scan
+# The element a raw Qt class (created outside src/whisperwriter/semantic_qt/) becomes, for the source scan
 # table. A class that is only a layout widget maps to None.
 RAW_CLASS_ELEMENT = {
     'QLabel': 'Plain text (a label takes its look from its role: field label, keycap, ...)',

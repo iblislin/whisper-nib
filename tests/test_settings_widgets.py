@@ -27,18 +27,18 @@ from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton, QToolButton 
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import sound_devices  # noqa: E402
-import transcription  # noqa: E402
-from key_capture import ChordRecorder, ListenerCaptureSource, chord_name, win_hotkey_name  # noqa: E402
-from key_listener import InputEvent, KeyChord, KeyCode, KeyListener  # noqa: E402
-from semantic_qt import (  # noqa: E402
+from whisperwriter import sound_devices  # noqa: E402
+from whisperwriter import transcription  # noqa: E402
+from whisperwriter.key_capture import ChordRecorder, ListenerCaptureSource, chord_name, win_hotkey_name  # noqa: E402
+from whisperwriter.key_listener import InputEvent, KeyChord, KeyCode, KeyListener  # noqa: E402
+from whisperwriter.semantic_qt import (  # noqa: E402
     ButtonGroup, DecimalInput, Dropdown, ListEditor, NumberInput, TextArea, Toggle,
 )
-from ui import settings_widgets as widgets  # noqa: E402
-from ui import settings_window as sw  # noqa: E402
-from ui import theme  # noqa: E402
-from utils import ConfigManager  # noqa: E402
-from whisper_languages import language_options  # noqa: E402
+from whisperwriter.ui import settings_widgets as widgets  # noqa: E402
+from whisperwriter.ui import settings_window as sw  # noqa: E402
+from whisperwriter.ui import theme  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
+from whisperwriter.whisper_languages import language_options  # noqa: E402
 
 DEVICES = (['Built-in Mic', 'USB Mic', 'Headset'], 'Built-in Mic')
 
@@ -114,7 +114,7 @@ class WidgetByRule(unittest.TestCase):
             'sound_device': widgets.SoundDeviceInput, 'line_edit': QLineEdit,
         }
         self.assertGreater(len(w.settings), 40, 'control: the schema settings were built')
-        from semantic_qt import ChipEditor, LabeledInput
+        from whisperwriter.semantic_qt import ChipEditor, LabeledInput
         for path, s in w.settings.items():
             want = expected[s.kind]
             # rc.4 wave D: single-value lists are chip grids; a unit field is a labeled input
@@ -485,7 +485,7 @@ class ConditionalDisable(unittest.TestCase):
         for unset in (None, ''):
             w = window(self, **{model: 'small', model_path: unset})
             self.assertTrue(self.state(w, model), repr(unset))
-        from config_models import applicability
+        from whisperwriter.config_models import applicability
         config = {'model_options': {'use_api': False, 'local': {
             'backend': 'ctranslate2', 'model_path': ''}}}
         self.assertTrue(applicability(['model_options', 'local', 'model'], config).applies)
@@ -590,7 +590,7 @@ class SoundDevice(unittest.TestCase):
 class PopupRows(unittest.TestCase):
     def test_exactly_visible_rows_no_partial_eleventh(self):
         import tempfile
-        import ui.correction_popup as cp
+        from whisperwriter.ui import correction_popup as cp
         tmp = tempfile.mkdtemp()
         with open(os.path.join(tmp, 'index.tsv'), 'w', encoding='utf-8') as f:
             for i in range(12):

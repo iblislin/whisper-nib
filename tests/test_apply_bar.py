@@ -31,12 +31,12 @@ from PySide6.QtWidgets import QApplication, QLabel, QPushButton  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import config_models  # noqa: E402
-from semantic_qt import Message  # noqa: E402
-from semantic_qt.stylesheet import BASIC_VARIANT, GROUP_POSITION, PRIMARY_VARIANT, VARIANT  # noqa: E402
+from whisperwriter import config_models  # noqa: E402
+from whisperwriter.semantic_qt import Message  # noqa: E402
+from whisperwriter.semantic_qt.stylesheet import BASIC_VARIANT, GROUP_POSITION, PRIMARY_VARIANT, VARIANT  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
-from ui import settings_window as sw  # noqa: E402
-from utils import ConfigManager  # noqa: E402
+from whisperwriter.ui import settings_window as sw  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
 
 LIVE_KEY = 'misc.print_to_terminal'            # apply: live
 RELOAD_KEY = 'model_options.use_api'           # apply: reload_backend
@@ -393,7 +393,7 @@ class Reset(Base):
 
 class TheAppWindow(Base):
     def test_the_status_page_shows_the_new_activation_keys_after_an_apply(self):
-        from ui.app_window import AppWindow
+        from whisperwriter.ui.app_window import AppWindow
         window = AppWindow()
         self.addCleanup(self.dispose, window)
         caps = lambda: [label.text() for label in window.status_page.keys.findChildren(QLabel)]  # noqa: E731
@@ -405,7 +405,7 @@ class TheAppWindow(Base):
         self.assertEqual(caps(), ['F13'])
 
     def test_it_has_the_same_action_bar(self):
-        from ui.app_window import AppWindow
+        from whisperwriter.ui.app_window import AppWindow
         window = AppWindow()
         self.addCleanup(self.dispose, window)
         self.assertEqual(window.findChild(QPushButton, 'settings_ok_button').text(), '確定')

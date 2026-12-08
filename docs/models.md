@@ -20,7 +20,7 @@ each replaces the others (`AllowSameVersionUpgrades`), in every direction.
 
 ## Where models live
 
-`src/models.py` (standard library only; `packaging/windows/ci.py` imports it too).
+`src/whisperwriter/models.py` (standard library only; `packaging/windows/ci.py` imports it too).
 
 - **Models directory**: `%LOCALAPPDATA%\WhisperWriter\models`, per user, outside the install dir.
   A model downloaded by the app is not part of any MSI component. The model a **full** MSI carries
@@ -58,7 +58,7 @@ each replaces the others (`AllowSameVersionUpgrades`), in every direction.
 - an activation shows 「請先下載模型，或在設定改用 API 模式」 instead of recording;
 - **API mode never needs a model** (`models.model_missing` is false for `use_api` and for other
   backends);
-- `WhisperWriter.exe --selftest` has a no-model case that must pass (`src/selftest.py`): no engine, no
+- `WhisperWriter.exe --selftest` has a no-model case that must pass (`src/whisperwriter/selftest.py`): no engine, no
   `whisper-server` child, API mode not counted as missing a model, the notice present; the report
   says `no_model: true`. With a model the report names the rule that found it (`model_source`:
   `configured`, `models_dir`, `bundled`).
@@ -131,7 +131,7 @@ does not do this copy.
 f16), `models.VAD_FILE`, `models.SUMS_FILE` and `models.BUNDLED_FILE` are the only place the models
 release and its files are named. The workflow runs `ci.py fetch-models` and `ci.py model-file`
 (which read them) and never spells them out; to move to a new models release change
-`src/models.py`, and keep the old release untouched (below).
+`src/whisperwriter/models.py`, and keep the old release untouched (below).
 
 ## Old names (#42)
 

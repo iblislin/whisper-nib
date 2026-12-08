@@ -26,9 +26,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import gui_thread  # noqa: E402
-import main  # noqa: E402
-import tray as tray_module  # noqa: E402
+from whisperwriter import gui_thread  # noqa: E402
+from whisperwriter import main  # noqa: E402
+from whisperwriter import tray as tray_module  # noqa: E402
 from gui_thread_support import GuiThreadGuard  # noqa: E402
 from test_window_lifecycle import patched_config  # noqa: E402
 
@@ -344,14 +344,14 @@ class WorkersReachTheGuiThroughTheSameMechanism(Base):
         self.guard.assert_clean(self)
 
     def test_the_updater_worker_signals_are_queued_to_the_gui_thread(self):
-        import update_ui
+        from whisperwriter import update_ui
         seen = []
         controller = update_ui.UpdateController(
             lambda title, message: seen.append((threading.current_thread().name, title)),
             lambda: None, auto_check=False, upd=None, reason='test')
         self.addCleanup(controller.deleteLater)
         # the worker's done() is an emit; the slot is the controller's own
-        import updater
+        from whisperwriter import updater
         done = threading.Event()
         worker = updater.Worker(lambda: (_ for _ in ()).throw(updater.UpdateError('offline')),
                                 lambda result, error: (

@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Characterization tests for src/key_listener.py (clean-room rewrite, issue #2).
+Characterization tests for src/whisperwriter/key_listener.py (clean-room rewrite, issue #2).
 
 They pin the behaviour described in docs/rewrite-specs/key_listener.md through the public
 interface. No real input device is read:
@@ -31,12 +31,12 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-import key_listener as kl  # noqa: E402
-from key_listener import (  # noqa: E402
+from whisperwriter import key_listener as kl  # noqa: E402
+from whisperwriter.key_listener import (  # noqa: E402
     GENERIC_MODIFIERS, AnyKeyChord, InputBackend, InputEvent, KeyChord, KeyCode, KeyListener,
     parse_key_names,
 )
-from utils import ConfigManager  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
 
 K = KeyCode
 PRESS, RELEASE = InputEvent.KEY_PRESS, InputEvent.KEY_RELEASE
@@ -154,7 +154,7 @@ class DataModelSpec(unittest.TestCase):
     def test_importing_the_module_does_not_import_backends(self):
         # A fresh interpreter: importing key_listener must not pull in evdev or pynput.
         import subprocess
-        code = ('import sys; sys.path.insert(0, %r); import key_listener; '
+        code = ('import sys; sys.path.insert(0, %r); from whisperwriter import key_listener; '
                 'print("evdev" in sys.modules, "pynput" in sys.modules)') % os.path.join(REPO, 'src')
         out = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=60)
         self.assertEqual(out.stdout.split(), ['False', 'False'], out.stderr)

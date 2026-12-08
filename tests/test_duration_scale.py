@@ -15,7 +15,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from semantic_qt import tokens  # noqa: E402
+from whisperwriter.semantic_qt import tokens  # noqa: E402
 
 SCALE = {'DURATION_FAST_MS': 300, 'DURATION_BASE_MS': 600, 'DURATION_SLOW_MS': 1200,
          'DURATION_EXTRA_SLOW_MS': 2400}
@@ -37,11 +37,11 @@ class DurationScale(unittest.TestCase):
 
     def test_the_recording_pulse_uses_the_extra_slow_step(self):
         self.assertEqual(tokens.PULSE_MS, tokens.DURATION_EXTRA_SLOW_MS)
-        from ui import rec_indicator
+        from whisperwriter.ui import rec_indicator
         self.assertEqual(rec_indicator.PULSE_MS, 2400)
 
     def test_the_tokens_say_the_scale_is_ours_not_fomantic_s(self):
-        source = read('src', 'semantic_qt', 'tokens.py')
+        source = read('src', 'whisperwriter', 'semantic_qt', 'tokens.py')
         start = source.index('DURATION_FAST_MS')
         self.assertIn("WhisperWriter's own", source[max(0, start - 600):start])
 

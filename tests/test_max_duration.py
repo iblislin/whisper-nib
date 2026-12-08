@@ -28,7 +28,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import config_models  # noqa: E402
+from whisperwriter import config_models  # noqa: E402
 from rewrite_specs.test_result_thread_spec import (  # noqa: E402
     FRAME, SILENT, SPEECH, Base as TakeBase, frames,
 )
@@ -197,7 +197,7 @@ class TheForm(unittest.TestCase):
         self.assertFalse(setting.widget.isEnabled())
         self.assertEqual(setting.spin.minimum(), 1)     # the sentinel is the toggle's
         self.assertEqual(setting.value(), 0)
-        from ui import settings_window as sw
+        from whisperwriter.ui import settings_window as sw
         self.assertEqual(setting.spin.text(), sw.setting_text(MAX, 'No limit'))
         self.assertIsNone(setting.validate())
         toggle.setChecked(False)

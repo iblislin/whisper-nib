@@ -33,7 +33,7 @@ if QT_TRANSLATIONS is None:
 default_config = os.environ['WW_DEFAULT_CONFIG']
 if os.path.basename(default_config) != 'default-config.yaml':
     raise SystemExit('WW_DEFAULT_CONFIG must point at a file named default-config.yaml')
-# The version the updater compares against (src/updater.py), written by ci.py build-info.
+# The version the updater compares against (src/whisperwriter/updater.py), written by ci.py build-info.
 build_info = os.environ['WW_BUILD_INFO']
 if os.path.basename(build_info) != 'build-info.json':
     raise SystemExit('WW_BUILD_INFO must point at a file named build-info.json')
@@ -44,12 +44,12 @@ if update_token and os.path.basename(update_token) != 'update-token':
     raise SystemExit('WW_UPDATE_TOKEN_FILE must point at a file named update-token')
 
 datas = [
-    # (no config_schema.yaml since 0.2.0-rc.4: the schema is src/config_models.py, code)
+    # (no config_schema.yaml since 0.2.0-rc.4: the schema is src/whisperwriter/config_models.py, code)
     (default_config, '.'),
     (build_info, '.'),
     # the models' recommended settings (0.2.1 #13): model_recommendations.FILE is read next to
-    # the modules, which is the bundle's root in a frozen build
-    (os.path.join(SRC, 'model_recommendations.yaml'), '.'),
+    # the module, which is <bundle>/whisperwriter in a frozen build (#18)
+    (os.path.join(SRC, 'whisperwriter', 'model_recommendations.yaml'), 'whisperwriter'),
     (os.path.join(ASSETS, '*.png'), 'assets'),
     # the completion chime (rc.6 item 14; tools/make_chime.py makes it): audio_player.chime_path
     (os.path.join(ASSETS, 'chime.wav'), 'assets'),
@@ -57,7 +57,7 @@ datas = [
     # use when there is no model cache (rc.6 item 5): prompt_budget.bundled_tokenizer_file
     (os.path.join(ASSETS, 'whisper-tokenizer.json'), 'assets'),
     (os.path.join(ASSETS, 'ww-logo.ico'), 'assets'),
-    # Phosphor Icons (MIT): the SVGs src/icons.py and the correction popup render at run time,
+    # Phosphor Icons (MIT): the SVGs src/whisperwriter/icons.py and the correction popup render at run time,
     # plus the licence notice.
     (os.path.join(ASSETS, 'phosphor', '*.svg'), os.path.join('assets', 'phosphor')),
     (os.path.join(ASSETS, 'phosphor', 'LICENSE'), os.path.join('assets', 'phosphor')),
@@ -65,7 +65,7 @@ datas = [
     # glyph; ship its notice with it.
     (os.path.join(ASSETS, 'logo', 'logo.svg'), os.path.join('assets', 'logo')),
     (os.path.join(ASSETS, 'logo', 'LICENSE'), os.path.join('assets', 'logo')),
-    # The interface translation (rc.4 wave F, src/i18n.py loads <bundle>/translations): our
+    # The interface translation (rc.4 wave F, src/whisperwriter/i18n.py loads <bundle>/translations): our
     # catalogues, compiled by tools/update_translations.py --release in the workflow, and Qt's
     # zh_TW catalogue for its standard texts.
     (os.path.join(TRANSLATIONS, 'whisperwriter_*.qm'), 'translations'),
@@ -76,7 +76,7 @@ if update_token:
 # OpenCC's dictionaries (.ocd2) and config JSON live inside the package.
 datas += collect_data_files('opencc')
 binaries = collect_dynamic_libs('opencc')
-# The config models (src/config_models.py) run on pydantic, whose validator core is the
+# The config models (src/whisperwriter/config_models.py) run on pydantic, whose validator core is the
 # compiled pydantic_core extension: collect it whole rather than trust import discovery.
 # The selftest imports it and CI fails the build if it is missing.
 _pc_datas, _pc_binaries, _pc_hidden = collect_all('pydantic_core')
@@ -85,38 +85,48 @@ binaries += _pc_binaries
 
 hiddenimports = [
     # imported inside functions or under `if __name__ == '__main__'`
-    'app_paths', 'selftest', 'whispercpp_backend', 'win_hotkey', 'win_job', 'updater',
+    'whisperwriter.app_paths', 'whisperwriter.selftest', 'whisperwriter.whispercpp_backend',
+    'whisperwriter.win_hotkey', 'whisperwriter.win_job', 'whisperwriter.updater',
     # rc.8 item 7: the --replay debug flag's microphone stand-in (debug_trace imports it lazily)
-    'replay_input',
-    # 0.2.0: HTTPS verified by the OS (src/tls.py imports truststore inside a function)
-    'tls', 'truststore',
-    # 0.2.1: one WhisperWriter per user (src/single_instance.py, used from the __main__ path)
-    'single_instance',
+    'whisperwriter.replay_input',
+    # 0.2.0: HTTPS verified by the OS (src/whisperwriter/tls.py imports truststore inside a function)
+    'whisperwriter.tls', 'truststore',
+    # 0.2.1: one WhisperWriter per user (src/whisperwriter/single_instance.py, used from the __main__ path)
+    'whisperwriter.single_instance',
     # rc.5 item 22: the model folder, resolution and download (imported inside functions)
-    'models',
-    'update_ui', 'key_capture', 'sound_devices', 'whisper_languages', 'config_models',
+    'whisperwriter.models',
+    'whisperwriter.update_ui', 'whisperwriter.key_capture', 'whisperwriter.sound_devices',
+    'whisperwriter.whisper_languages', 'whisperwriter.config_models',
     'pydantic', *_pc_hidden,
     # the 「關於」 / 「診斷」 sections of the app window (rc.4 wave E)
-    'app_info', 'diagnostics',
+    'whisperwriter.app_info', 'whisperwriter.diagnostics',
     # the interface language and translators (rc.4 wave F)
-    'i18n',
-    # src/ui has no __init__.py (namespace package); rc.4 wave E: ui.app_window and
-    # ui.window_base replace the removed ui.main_window and ui.base_window
-    'ui.app_window', 'ui.window_base', 'ui.correction_popup', 'ui.rec_indicator',
-    'ui.settings_window', 'ui.settings_widgets', 'ui.theme',
+    'whisperwriter.i18n',
+    # rc.4 wave E: ui.app_window and ui.window_base replace the removed ui.main_window and
+    # ui.base_window
+    'whisperwriter.ui.app_window', 'whisperwriter.ui.window_base',
+    'whisperwriter.ui.correction_popup', 'whisperwriter.ui.rec_indicator',
+    'whisperwriter.ui.settings_window', 'whisperwriter.ui.settings_widgets',
+    'whisperwriter.ui.theme',
     # the Semantic UI component package the settings window is built from
-    'semantic_qt', 'semantic_qt.tokens', 'semantic_qt.stylesheet', 'semantic_qt.form',
-    'semantic_qt.inputs', 'semantic_qt.toggle', 'semantic_qt.button_group', 'semantic_qt.buttons',
-    'semantic_qt.list_editor', 'semantic_qt.app', 'semantic_qt.chip_editor',
-    'semantic_qt.icons', 'semantic_qt.labeled_input', 'semantic_qt.message', 'semantic_qt.modal',
-    'semantic_qt.path_field', 'semantic_qt.progress', 'semantic_qt.scrollbar',
-    'semantic_qt.waveform', 'semantic_qt.vertical_tabs', 'semantic_qt.table',
+    'whisperwriter.semantic_qt', 'whisperwriter.semantic_qt.tokens',
+    'whisperwriter.semantic_qt.stylesheet', 'whisperwriter.semantic_qt.form',
+    'whisperwriter.semantic_qt.inputs', 'whisperwriter.semantic_qt.toggle',
+    'whisperwriter.semantic_qt.button_group', 'whisperwriter.semantic_qt.buttons',
+    'whisperwriter.semantic_qt.list_editor', 'whisperwriter.semantic_qt.app',
+    'whisperwriter.semantic_qt.chip_editor',
+    'whisperwriter.semantic_qt.icons', 'whisperwriter.semantic_qt.labeled_input',
+    'whisperwriter.semantic_qt.message', 'whisperwriter.semantic_qt.modal',
+    'whisperwriter.semantic_qt.path_field', 'whisperwriter.semantic_qt.progress',
+    'whisperwriter.semantic_qt.scrollbar',
+    'whisperwriter.semantic_qt.waveform', 'whisperwriter.semantic_qt.vertical_tabs',
+    'whisperwriter.semantic_qt.table',
     # rc.5 item 21: the 「狀態」 page and its measurements; psutil is imported inside functions
-    'ui.status_page', 'resources', 'psutil',
+    'whisperwriter.ui.status_page', 'whisperwriter.resources', 'psutil',
     # rc.6 item 5: the prompt-token counters; `tokenizers` is imported inside a function
-    'prompt_budget', 'tokenizers',
+    'whisperwriter.prompt_budget', 'tokenizers',
     # icons (QtSvg) and the sounddevice wav player for the correction popup
-    'icons', 'audio_player', 'PySide6.QtSvg',
+    'whisperwriter.icons', 'whisperwriter.audio_player', 'PySide6.QtSvg',
     # pynput picks its backend by platform at run time
     'pynput.keyboard._win32', 'pynput.mouse._win32', 'pynput._util.win32',
     'opencc',
@@ -142,7 +152,12 @@ excludes = [
 ]
 
 a = Analysis(
-    [os.path.join(SRC, 'main.py')],
+    # The script is whisperwriter/main.py itself, run as __main__ exactly as main.py was when it
+    # sat at the top of src/ before #18 (sys.argv[0] stays the executable). From source `python -m whisperwriter` runs
+    # the same module as __main__ through whisperwriter/__main__.py; the frozen build does not
+    # go through runpy. main.py imports only the absolute `whisperwriter.*` names, which the
+    # analysis finds through pathex=[SRC].
+    [os.path.join(SRC, 'whisperwriter', 'main.py')],
     pathex=[SRC],
     binaries=binaries,
     datas=datas,

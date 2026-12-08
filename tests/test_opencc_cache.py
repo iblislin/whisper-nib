@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Tests for the OpenCC converter cache in src/transcription.py and its warm-up (rc.8 item 2).
+Tests for the OpenCC converter cache in src/whisperwriter/transcription.py and its warm-up (rc.8 item 2).
 
 One opencc.OpenCC per config name is built on first use under a lock and reused; a failed build
 is not stored, so the next call retries; warm_opencc builds what the settings need and never
@@ -29,8 +29,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-import transcription as tr  # noqa: E402
-from utils import ConfigManager  # noqa: E402
+from whisperwriter import transcription as tr  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
 
 
 def fake_package(constructed, failing=(), delay=0.0):
@@ -221,7 +221,7 @@ class WarmUpWiringSpec(Base):
 
     def setUp(self):
         super().setUp()
-        import main
+        from whisperwriter import main
         self.main = main
         self.cm.config['post_processing']['opencc_config'] = 's2tw'
         threads = mock.patch.object(main.threading, 'Thread')

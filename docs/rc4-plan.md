@@ -8,7 +8,7 @@ conversation; each item below states the decided behaviour.
 
 ### Wave 1 — three parallel tracks
 
-**A. Components and theme** (`src/semantic_qt/*` except `waveform.py`, `src/ui/theme.py`,
+**A. Components and theme** (`src/whisperwriter/semantic_qt/*` except `waveform.py`, `src/whisperwriter/ui/theme.py`,
 `tools/make_theme_icons.py`)
 - Fomantic custom scrollbar for `QScrollBar` (10 px; track rgba(0,0,0,.1) radius 0; thumb
   rgba(0,0,0,.25) radius 5 px; inactive .15; hover rgba(128,135,139,.8); 0.2 s fade).
@@ -35,8 +35,8 @@ conversation; each item below states the decided behaviour.
   scans `src/` for `setFixed*(<number>` / `resize(<number>`; screenshot set at QT_SCALE_FACTOR 1.0,
   1.25, 1.5, 2.0 (fractional scales: check 1 px borders stay crisp, set the rounding policy if not).
 
-**B. Correction popup** (`src/ui/correction_popup.py`, new `src/audio_player.py`, new
-`src/semantic_qt/waveform.py`)
+**B. Correction popup** (`src/whisperwriter/ui/correction_popup.py`, new `src/whisperwriter/audio_player.py`, new
+`src/whisperwriter/semantic_qt/waveform.py`)
 - Playback via `sounddevice` + stdlib `wave` (no pw-play/aplay), background, play/pause toggle,
   stop on row change, visible error if the wav is missing.
 - Player exposes the QMediaPlayer-like interface (play/pause/stop/setPosition, positionChanged,
@@ -49,7 +49,7 @@ conversation; each item below states the decided behaviour.
   (verify they work; add if not), Ctrl+Space, Esc, and the open/close hotkey read from config.
 - Fix the 10-row list layout to make room; Phosphor icons instead of ▶ / ✓.
 
-**C. Assets and indicator** (`assets/**`, `src/ui/rec_indicator.py`, logo generator under
+**C. Assets and indicator** (`assets/**`, `src/whisperwriter/ui/rec_indicator.py`, logo generator under
 `assets/logo/`)
 - Phosphor weight rule: Thin ≥ 24 px, Regular ≤ 20 px, never Fill — re-render mic/pencil and any
   other icon.
@@ -69,8 +69,8 @@ conversation; each item below states the decided behaviour.
 
 ### Wave 2 — settings and config (after A)
 
-**D.** (`src/config_models.py`, `src/ui/settings_window.py`, `src/ui/settings_widgets.py`,
-`src/app_paths.py`, Win+Q code in `src/main.py`)
+**D.** (`src/whisperwriter/config_models.py`, `src/whisperwriter/ui/settings_window.py`, `src/whisperwriter/ui/settings_widgets.py`,
+`src/whisperwriter/app_paths.py`, Win+Q code in `src/whisperwriter/main.py`)
 - Explicit English `title` per field (API, URL, GPU, VAD, OpenCC, CJK–Latin, NST, Flash
   attention); test that acronyms are uppercase; fix the hotwords description (only OpenAI's
   endpoint ignores hotwords).
@@ -91,7 +91,7 @@ conversation; each item below states the decided behaviour.
 
 ### Wave 3 — one window (after D)
 
-**E.** (`src/main.py`, `src/ui/main_window.py`, `src/ui/settings_window.py`, `src/update_ui.py`,
+**E.** (`src/whisperwriter/main.py`, `src/ui/main_window.py`, `src/whisperwriter/ui/settings_window.py`, `src/whisperwriter/update_ui.py`,
 CI notices step)
 - Merge the main window into the settings window: status header 「● 正在監聽：<hotkeys>」 + pause/
   resume toggle; Start removed — the key listener starts at launch (fixes key capture before

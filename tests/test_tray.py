@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-rc.5 item 15: the tray icon and its menu live in src/tray.py (written clean-room from the
+rc.5 item 15: the tray icon and its menu live in src/whisperwriter/tray.py (written clean-room from the
 behaviour spec), every menu item carries a Phosphor icon, and main.py only delegates.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_tray
@@ -22,8 +22,8 @@ from PySide6.QtWidgets import QApplication, QStyle, QSystemTrayIcon  # noqa: E40
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import i18n  # noqa: E402
-import tray  # noqa: E402
+from whisperwriter import i18n  # noqa: E402
+from whisperwriter import tray  # noqa: E402
 
 ASSETS = os.path.join(REPO, 'assets')
 SETTINGS, CORRECT, LOGS, EXIT = '設定', '修正最近的口述', '開啟記錄資料夾', '結束'
@@ -42,7 +42,7 @@ class TrayCase(unittest.TestCase):
         self.updates = mock.Mock()
 
         def add_update_actions(menu):
-            from update_ui import UpdateController
+            from whisperwriter.update_ui import UpdateController
             controller = UpdateController.__new__(UpdateController)
             controller.updater, controller.reason = None, 'test'
             UpdateController.add_actions(controller, menu, APP)
@@ -149,7 +149,7 @@ class Menu(TrayCase):
             self.assertGreater(inked, 10, repr(action.text()))
 
     def test_the_icons_are_the_agreed_phosphor_ones(self):
-        import icons
+        from whisperwriter import icons
         names = dict(zip([SETTINGS, CORRECT, LOGS, CHECK, DOWNLOAD, EXIT],
                          ['gear-six', 'pencil-simple', 'folder-open', 'arrows-clockwise',
                           'download-simple', 'power']))
@@ -206,7 +206,7 @@ class Menu(TrayCase):
 
 class IconSize(unittest.TestCase):
     def test_menu_icons_are_the_style_s_small_icon_size_and_at_most_20_px(self):
-        import icons
+        from whisperwriter import icons
         from PySide6.QtWidgets import QMenu
         menu = QMenu()
         icon = icons.menu_icon('power', menu)
@@ -215,7 +215,7 @@ class IconSize(unittest.TestCase):
         self.assertEqual(icon.pixmap(side, side).width(), round(side * icon.pixmap(side, side).devicePixelRatio()))
 
     def test_regular_weight_at_100_percent(self):
-        import icons
+        from whisperwriter import icons
         from PySide6.QtWidgets import QMenu
         menu = QMenu()
         self.assertEqual(icons.weight_for(menu.style().pixelMetric(QStyle.PM_SmallIconSize, None, menu), 1.0),
@@ -223,11 +223,11 @@ class IconSize(unittest.TestCase):
 
 
 class Delegation(unittest.TestCase):
-    """main.py keeps no tray code of its own: both methods hand over to src/tray.py."""
+    """main.py keeps no tray code of its own: both methods hand over to src/whisperwriter/tray.py."""
 
     @classmethod
     def setUpClass(cls):
-        with open(os.path.join(REPO, 'src', 'main.py'), encoding='utf-8') as f:
+        with open(os.path.join(REPO, 'src', 'whisperwriter', 'main.py'), encoding='utf-8') as f:
             cls.source = f.read()
         cls.tree = ast.parse(cls.source)
 
@@ -246,14 +246,14 @@ class Delegation(unittest.TestCase):
             self.assertFalse(names & {'QMenu', 'QAction', 'QSystemTrayIcon', 'QIcon'}, name)
 
     def test_names_other_code_reads_still_resolve_from_main(self):
-        import main
+        from whisperwriter import main
         for name in ('tray_tooltip', 'TRAY_STATES', 'SETTINGS_LABEL', 'EXIT_LABEL', 'CORRECT_LABEL',
                      'OPEN_LOGS_LABEL'):
             self.assertTrue(hasattr(main, name), name)
         self.assertEqual(main.tray_tooltip('recording'), tray.tray_tooltip('recording'))
 
     def test_a_host_built_without_init_gets_its_tray_attributes(self):
-        import main
+        from whisperwriter import main
         host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
         main.QObject.__init__(host)
         host.app = APP

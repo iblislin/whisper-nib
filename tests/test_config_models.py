@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The pydantic config models (src/config_models.py) against the rc.3 settings (key, default, type
+The pydantic config models (src/whisperwriter/config_models.py) against the rc.3 settings (key, default, type
 and UI metadata), plus loading, validation, applicability, conflicts and persistence. One test
 class per entry of docs/config-pydantic-test-list.md; expected values come from the rc.3
 settings fixture or are written by hand, never from the models themselves.
@@ -99,7 +99,7 @@ ADDED_SINCE_RC3 = {'misc.recordings_dir': None, 'misc.log_dir': None,
 
 class K1KeysAndDefaults(unittest.TestCase):
     def test_every_yaml_key_exists_in_the_models_with_the_same_default(self):
-        from config_models import Config
+        from whisperwriter.config_models import Config
         expected = {path: (e['value'], type(e['value'])) for path, e in rc3_entries().items()}
         # Control: the reference really was read (hand count: 24 + 7 + 11 + 5 + 1 + 2, less the two settings rc.5 merged and use_gpu, which rc.6 made `device`).
         self.assertEqual(len(expected), 47)
@@ -110,7 +110,7 @@ class K1KeysAndDefaults(unittest.TestCase):
 
 def generated_entries():
     """{dotted path: entry} of the schema the models generate, in the YAML's shape."""
-    from config_models import ui_schema
+    from whisperwriter.config_models import ui_schema
     return entries(ui_schema())
 
 
@@ -147,7 +147,7 @@ class K3EnabledWhenBecomesAppliesWhen(unittest.TestCase):
         # Control (hand count): cjk_latin_spacing, opencc_keep, opencc_config.
         self.assertEqual(len(reference), 3)
         generated = generated_entries()
-        from i18n import translate
+        from whisperwriter.i18n import translate
         for path, condition in reference.items():
             # rc.4 wave F: the reason is an English source text now; the rc.3 zh-TW reason is
             # its translation, give or take the field names (Language is 「語言」 in zh_TW)
@@ -244,7 +244,7 @@ class FacadeCase(unittest.TestCase):
     def setUp(self):
         import tempfile
         from unittest import mock
-        from utils import ConfigManager
+        from whisperwriter.utils import ConfigManager
         self.ConfigManager = ConfigManager
         self.saved_instance = ConfigManager._instance
         self.tmp = tempfile.mkdtemp()
@@ -297,7 +297,7 @@ class A1LiveLinuxConfig(FacadeCase):
     def test_loads_with_no_problems_and_no_changed_values(self):
         import hashlib
         import copy
-        import config_upgrade
+        from whisperwriter import config_upgrade
         cm, raw = self.load_copy(LIVE_CONFIG)
         self.assertEqual(cm.get_problems(), [])
         # The file may predate a schema step (e.g. rc.8's lists, version 4): the expected
@@ -357,7 +357,7 @@ class A4UnknownKeysSurvive(FacadeCase):
 class A5ProfileOverlay(FacadeCase):
     def test_a_profile_applies_on_top_and_is_not_saved(self):
         from unittest import mock
-        import utils
+        from whisperwriter import utils
         profiles = os.path.join(self.tmp, 'profiles')
         os.makedirs(profiles)
         self.write({'model_options': {'local': {'model': 'small'},
@@ -408,7 +408,7 @@ class A8UnquotedOnOff(FacadeCase):
 
 class B1Ranges(unittest.TestCase):
     def test_every_number_rejects_values_outside_its_yaml_range(self):
-        from config_models import field_error
+        from whisperwriter.config_models import field_error
         numbers = {p: e for p, e in rc3_entries().items() if e['type'] in ('int', 'float')}
         self.assertEqual(len(numbers), 7)   # control (hand count): 2 float + 5 int
         for path, e in numbers.items():
@@ -427,7 +427,7 @@ class B1Ranges(unittest.TestCase):
 
 class B2Options(unittest.TestCase):
     def test_every_option_field_accepts_its_options_and_nothing_else(self):
-        from config_models import field_error
+        from whisperwriter.config_models import field_error
         fields = {p: e['options'] for p, e in rc3_entries().items() if 'options' in e}
         # control (hand count): local 4, whispercpp 1, recording 2, post 2, updates 1
         self.assertEqual(len(fields), 10)
@@ -441,7 +441,7 @@ class B2Options(unittest.TestCase):
 
 class B3UrlFormat(unittest.TestCase):
     def test_url_fields_accept_only_http_and_https_urls(self):
-        from config_models import field_error
+        from whisperwriter.config_models import field_error
         urls = [p for p, e in rc3_entries().items() if e.get('format') == 'url']
         self.assertEqual(urls, ['model_options.api.base_url'])   # control
         keys = urls[0].split('.')
@@ -455,13 +455,13 @@ class B4ReplacementsDsl(unittest.TestCase):
     KEYS = ['post_processing', 'replacements']
 
     def test_what_the_dsl_parser_accepts_is_valid(self):
-        from config_models import field_error
+        from whisperwriter.config_models import field_error
         for spec in (None, 'Darker=>Docker, 收按=>提案', '~cloud code=>Claude Code',
                      'a=>b,'):   # a trailing comma's empty item carries nothing (as the UI)
             self.assertIsNone(field_error(self.KEYS, spec), spec)
 
     def test_what_the_dsl_parser_reports_as_a_problem_is_rejected(self):
-        from config_models import field_error
+        from whisperwriter.config_models import field_error
         # docs/replacements-dsl.md: no '=>', an empty pattern, '~' with a non-ASCII pattern
         for spec in ('Darker', 'Darker=>Docker, =>x', '~收按=>提案'):
             self.assertIsNotNone(field_error(self.KEYS, spec), spec)
@@ -491,9 +491,9 @@ class B6HotkeyNames(unittest.TestCase):
     POPUP = ['correction_popup', 'hotkey']
 
     def test_activation_key_accepts_every_name_the_key_listener_produces(self):
-        from config_models import field_error
-        from key_capture import chord_name
-        from key_listener import KeyCode
+        from whisperwriter.config_models import field_error
+        from whisperwriter.key_capture import chord_name
+        from whisperwriter.key_listener import KeyCode
         names = [chord_name({k}) for k in KeyCode]
         names = [n for n in names if n]          # mouse buttons have no chord name
         self.assertGreater(len(names), 80)       # control: the enum was really walked
@@ -503,12 +503,12 @@ class B6HotkeyNames(unittest.TestCase):
             self.assertIsNone(field_error(self.ACTIVATION, chord), chord)
 
     def test_activation_key_rejects_unknown_names_and_an_empty_list(self):
-        from config_models import field_error
+        from whisperwriter.config_models import field_error
         for bad in ('ctrl+banana', 'f13, nokey', '', ' , '):
             self.assertIsNotNone(field_error(self.ACTIVATION, bad), repr(bad))
 
     def test_popup_hotkey_accepts_modifier_plus_letter_digit_or_f_key_only(self):
-        from config_models import field_error
+        from whisperwriter.config_models import field_error
         for good in ('win+q', 'ctrl+alt+q', 'shift+win+7', 'ctrl+f13'):
             self.assertIsNone(field_error(self.POPUP, good), good)
         for bad in ('q', 'win', 'win+space', 'win+q+w', ''):
@@ -517,7 +517,7 @@ class B6HotkeyNames(unittest.TestCase):
 
 class B7SoundDevice(unittest.TestCase):
     def test_accepts_a_legacy_index_a_name_and_null(self):
-        from config_models import field_error
+        from whisperwriter.config_models import field_error
         keys = ['recording_options', 'sound_device']
         for value in (3, 0, 'USB Audio Device: Mic (hw:2,0)', None):
             self.assertIsNone(field_error(keys, value), repr(value))
@@ -529,7 +529,7 @@ class B8WhatTheRc3WindowStores(unittest.TestCase):
     def test_an_emptied_api_model_is_stored_as_null_and_accepted(self):
         # rc.3: Setting.value() of an editable dropdown is `w.value() or None`, and the window
         # shows no error for an empty api.model.
-        from config_models import field_error
+        from whisperwriter.config_models import field_error
         self.assertIsNone(field_error(['model_options', 'api', 'model'], None))
         self.assertIsNone(field_error(['model_options', 'api', 'model'], 'my-endpoint-model'))
 
@@ -598,7 +598,7 @@ WHISPERCPP = {'model_options.use_api': False, 'model_options.local.backend': 'wh
 
 class C1FlashAttnNeedsGpu(unittest.TestCase):
     def test_flash_attn_does_not_apply_while_the_device_is_cpu(self):
-        from config_models import applicability
+        from whisperwriter.config_models import applicability
         keys = ('model_options', 'whispercpp', 'flash_attn')
         off = applicability(keys, config_with(**WHISPERCPP, **{'model_options.whispercpp.device': 'cpu'}))
         self.assertFalse(off.applies)
@@ -610,7 +610,7 @@ class C1FlashAttnNeedsGpu(unittest.TestCase):
 
 class C2OpenccNeedsChinese(unittest.TestCase):
     def test_opencc_settings_apply_only_for_zh_yue_or_auto(self):
-        from config_models import applicability
+        from whisperwriter.config_models import applicability
         for key in ('opencc_config', 'opencc_keep'):
             keys = ('post_processing', key)
             for language in ('zh', 'yue', None):
@@ -624,7 +624,7 @@ class C2OpenccNeedsChinese(unittest.TestCase):
 
 class C3CjkSpacingNeedsHan(unittest.TestCase):
     def test_cjk_latin_spacing_applies_only_for_zh_yue_ja_or_auto(self):
-        from config_models import applicability
+        from whisperwriter.config_models import applicability
         keys = ('post_processing', 'cjk_latin_spacing')
         for language in ('zh', 'yue', 'ja', None):
             got = applicability(keys, config_with(**{'model_options.common.language': language}))
@@ -632,7 +632,7 @@ class C3CjkSpacingNeedsHan(unittest.TestCase):
         for language in ('en', 'ko', 'de'):
             got = applicability(keys, config_with(**{'model_options.common.language': language}))
             self.assertEqual((got.applies, got.hidden), (False, False), language)
-            from i18n import translate    # the reason is an English source (rc.4 wave F)
+            from whisperwriter.i18n import translate    # the reason is an English source (rc.4 wave F)
             self.assertIn('漢字', translate('config_models', got.reason))
 
 
@@ -641,7 +641,7 @@ class C4ApiVersusLocal(unittest.TestCase):
         return [tuple(p.split('.')) for p in rc3_entries() if p.startswith(f'model_options.{section}.')]
 
     def test_api_section_applies_only_with_use_api(self):
-        from config_models import applicability
+        from whisperwriter.config_models import applicability
         api = self.section_keys('api')
         self.assertEqual(len(api), 3)   # control
         for keys in api:
@@ -650,7 +650,7 @@ class C4ApiVersusLocal(unittest.TestCase):
             self.assertEqual((got.applies, got.hidden), (False, True), keys)
 
     def test_local_sections_do_not_apply_with_use_api(self):
-        from config_models import applicability
+        from whisperwriter.config_models import applicability
         local = self.section_keys('local') + self.section_keys('whispercpp')
         self.assertEqual(len(local), 15)   # control
         for keys in local:
@@ -658,7 +658,7 @@ class C4ApiVersusLocal(unittest.TestCase):
             self.assertEqual((got.applies, got.hidden), (False, True), keys)
 
     def test_common_settings_apply_in_both_modes(self):
-        from config_models import applicability
+        from whisperwriter.config_models import applicability
         for use_api in (True, False):
             got = applicability(('model_options', 'common', 'temperature'),
                                 config_with(**{'model_options.use_api': use_api}))
@@ -672,7 +672,7 @@ class C5BackendSections(unittest.TestCase):
     BOTH = ('backend', 'vad_filter')
 
     def check(self, keys, backend):
-        from config_models import applicability
+        from whisperwriter.config_models import applicability
         return applicability(keys, config_with(**{'model_options.use_api': False,
                                                   'model_options.local.backend': backend}))
 
@@ -699,7 +699,7 @@ class C5BackendSections(unittest.TestCase):
 
 class C6NotApplicableKeepsValue(FacadeCase):
     def test_values_of_not_applicable_settings_survive_a_save(self):
-        from config_models import applicability
+        from whisperwriter.config_models import applicability
         data = {'model_options': {'use_api': False, 'common': {'language': 'en'},
                                   'api': {'model': 'gpt-4o-transcribe',
                                           'base_url': 'http://127.0.0.1:9000/v1'},
@@ -723,8 +723,8 @@ class C6NotApplicableKeepsValue(FacadeCase):
 
 class C7AppliesWhenSelfCheck(unittest.TestCase):
     def test_every_condition_names_an_existing_setting_and_values_it_can_take(self):
-        from config_models import conditions_of, field_error, section_of, setting_paths
-        from whisper_languages import language_options
+        from whisperwriter.config_models import conditions_of, field_error, section_of, setting_paths
+        from whisperwriter.whisper_languages import language_options
         runtime_options = {'whisper_languages': [v for v, _ in language_options()]}
         checked = 0
         for keys in setting_paths():
@@ -744,7 +744,7 @@ class C7AppliesWhenSelfCheck(unittest.TestCase):
 
 class C9SilenceDurationNeedsVad(unittest.TestCase):
     def test_silence_duration_applies_only_in_the_vad_recording_modes(self):
-        from config_models import applicability
+        from whisperwriter.config_models import applicability
         keys = ('recording_options', 'silence_duration')
         for mode in ('continuous', 'voice_activity_detection'):
             got = applicability(keys, config_with(**{'recording_options.recording_mode': mode}))
@@ -757,7 +757,7 @@ class C9SilenceDurationNeedsVad(unittest.TestCase):
 
 class C10KeyDelayNeedsTyping(unittest.TestCase):
     def test_writing_key_press_delay_does_not_apply_to_the_clipboard_method(self):
-        from config_models import applicability
+        from whisperwriter.config_models import applicability
         keys = ('post_processing', 'writing_key_press_delay')
         for method in ('pynput', 'ydotool', 'dotool'):
             got = applicability(keys, config_with(**{'post_processing.input_method': method}))
@@ -769,7 +769,7 @@ class C10KeyDelayNeedsTyping(unittest.TestCase):
 
 class C11VadModelNeedsVadFilter(unittest.TestCase):
     def test_vad_model_path_applies_only_while_vad_filter_is_on(self):
-        from config_models import applicability
+        from whisperwriter.config_models import applicability
         keys = ('model_options', 'whispercpp', 'vad_model_path')
         on = applicability(keys, config_with(**WHISPERCPP, **{'model_options.local.vad_filter': True}))
         self.assertTrue(on.applies)
@@ -828,7 +828,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
     }
 
     def test_every_setting_has_its_reviewed_dependencies(self):
-        from config_models import conditions_of, setting_paths
+        from whisperwriter.config_models import conditions_of, setting_paths
         got = {'.'.join(k): {c['setting'] for c in conditions_of(k)} for k in setting_paths()}
         self.assertEqual(len(self.REVIEWED), 56)   # control: the review covers all 56
         self.assertEqual(got, self.REVIEWED)
@@ -854,7 +854,7 @@ class D1DuplicateActivationKeys(unittest.TestCase):
     KEYS = ['recording_options', 'activation_key']
 
     def test_the_same_chord_twice_is_rejected_whatever_the_order_of_its_keys(self):
-        from config_models import field_error
+        from whisperwriter.config_models import field_error
         self.assertIsNone(field_error(self.KEYS, 'f13, ctrl+shift+space'))
         for dup in ('f13, f13', 'ctrl+shift+space, shift+ctrl+space', 'F13, f13'):
             self.assertIsNotNone(field_error(self.KEYS, dup), dup)
@@ -866,7 +866,7 @@ class D2ActivationVersusPopupHotkey(unittest.TestCase):
     ACT, POP = 'recording_options.activation_key', 'correction_popup.hotkey'
 
     def paths(self, activation, popup):
-        from config_models import Environment, problems
+        from whisperwriter.config_models import Environment, problems
         # the popup hotkey is Windows-only (rc.4 wave D platforms): judge it on Windows
         windows = Environment('win32', frozenset({'updater'}))
         return sorted(p for p, _ in problems(config_with(**{self.ACT: activation, self.POP: popup}),
@@ -887,7 +887,7 @@ class D3ConflictNotApplicable(unittest.TestCase):
         # No conflicting pair has an applicability rule today, so one is given to the popup
         # section for this test: it applies only while updates.auto_check is on.
         from unittest import mock
-        import config_models as cm
+        from whisperwriter import config_models as cm
         rule = [cm.when('updates.auto_check', [True], 'test-only rule')]
         clash = {'recording_options.activation_key': 'meta+q', 'correction_popup.hotkey': 'win+q'}
         windows = cm.Environment('win32', frozenset({'updater'}))   # the popup's platform
@@ -904,7 +904,7 @@ class ModeSwitchCase(FacadeCase):
         """Flip one mode setting through the facade; return applicability before/after per
         section and whether any value other than the mode setting changed."""
         import copy
-        from config_models import applicability
+        from whisperwriter.config_models import applicability
         cm = self.load(SAMPLE_USER_CONFIG)
         # a setting of each section with no condition of its own besides the section's
         names = {'api': 'model', 'local': 'vad_filter', 'whispercpp': 'model_path'}
@@ -937,7 +937,7 @@ class E2SwitchBackend(ModeSwitchCase):
         self.assertEqual((before, after), ({'whispercpp': True}, {'whispercpp': False}))
         self.assertEqual(changed, {'model_options.local.backend'})
         # the faster-whisper keys of local go the other way
-        from config_models import applicability
+        from whisperwriter.config_models import applicability
         cm = self.load(SAMPLE_USER_CONFIG)
         model = ('model_options', 'local', 'model')
         self.assertFalse(applicability(model, cm.config).applies)
@@ -952,7 +952,7 @@ class A2WindowsTemplate(FacadeCase):
         self.assertEqual(cm.get_problems(), [])
         leaves = flatten(raw)
         self.assertGreater(len(leaves), 30)   # control: the file really was read
-        import config_models
+        from whisperwriter import config_models
         for path, value in leaves.items():
             if path == 'schema_version':    # the file's version, not a setting (rc.7 item 1)
                 self.assertEqual(value, config_models.SCHEMA_VERSION)

@@ -33,10 +33,10 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import load_times  # noqa: E402
-import main  # noqa: E402
-import semantic_qt as sq  # noqa: E402
-from semantic_qt import tokens  # noqa: E402
+from whisperwriter import load_times  # noqa: E402
+from whisperwriter import main  # noqa: E402
+from whisperwriter import semantic_qt as sq  # noqa: E402
+from whisperwriter.semantic_qt import tokens  # noqa: E402
 from test_app_window import build, dispose  # noqa: E402
 from test_window_lifecycle import build_app, patched_config  # noqa: E402
 
@@ -385,7 +385,7 @@ class Wiring(unittest.TestCase):
         self.host.local_model = None            # the app-only install had no engine
         # #65: a download rebuilds only when the file is now the model in use; on an app-only
         # install with no path set that is the newest download, i.e. this very file.
-        import models
+        from whisperwriter import models
         with mock.patch.object(models, 'resolve_model',
                                return_value=models.ModelChoice('/models/ggml-a.bin', 'models_dir')):
             self.host.on_model_installed('/models/ggml-a.bin')

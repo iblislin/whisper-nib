@@ -17,9 +17,9 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-import config_models  # noqa: E402
-import config_upgrade  # noqa: E402
-from config_upgrade import Option, Question  # noqa: E402
+from whisperwriter import config_models  # noqa: E402
+from whisperwriter import config_upgrade  # noqa: E402
+from whisperwriter.config_upgrade import Option, Question  # noqa: E402
 
 
 def fake_asking_step(config, ask):

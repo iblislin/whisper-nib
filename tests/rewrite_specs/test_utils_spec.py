@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Characterization tests for src/utils.py (clean-room rewrite, rc.8 stage 1).
+Characterization tests for src/whisperwriter/utils.py (clean-room rewrite, rc.8 stage 1).
 
 They pin the behaviour described in docs/rewrite-specs/utils.md through the public interface of
 `ConfigManager` (and the names `ConfigReadOnlyError`, `UpgradeState`, `PROFILE_ENV`,
@@ -39,12 +39,12 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QCoreApplication  # noqa: E402
 
-import app_paths  # noqa: E402
-import config_models  # noqa: E402
-import config_upgrade  # noqa: E402
-import utils  # noqa: E402
-from config_upgrade import Option, Question  # noqa: E402
-from utils import ConfigManager, ConfigReadOnlyError, UpgradeState  # noqa: E402
+from whisperwriter import app_paths  # noqa: E402
+from whisperwriter import config_models  # noqa: E402
+from whisperwriter import config_upgrade  # noqa: E402
+from whisperwriter import utils  # noqa: E402
+from whisperwriter.config_upgrade import Option, Question  # noqa: E402
+from whisperwriter.utils import ConfigManager, ConfigReadOnlyError, UpgradeState  # noqa: E402
 
 TRANSLATIONS = os.path.join(REPO, 'translations', 'whisperwriter_zh_TW.ts')
 NOT_READY = 'every state-dependent call refuses to work before initialisation'
@@ -135,7 +135,7 @@ class ModuleSurfaceSpec(Case):
         # the shipped default, checked on a fresh import so the setUp patch is not what we see
         out = subprocess.run(
             [sys.executable, '-I', '-c',
-             f'import sys; sys.path.insert(0, {os.path.join(REPO, "src")!r}); import utils; '
+             f'import sys; sys.path.insert(0, {os.path.join(REPO, "src")!r}); from whisperwriter import utils; '
              f'print(utils.PROFILES_DIR)'],
             capture_output=True, text=True, timeout=120, env={**os.environ, 'QT_QPA_PLATFORM': 'offscreen'})
         self.assertEqual(out.stdout.strip(), 'profiles', out.stderr)
@@ -168,7 +168,7 @@ class ModuleSurfaceSpec(Case):
 
     def test_importing_the_module_pulls_in_no_gui_toolkit(self):
         # app_paths runs before anything imports Qt widgets; utils sits under it
-        code = (f'import sys; sys.path.insert(0, {os.path.join(REPO, "src")!r}); import utils; '
+        code = (f'import sys; sys.path.insert(0, {os.path.join(REPO, "src")!r}); from whisperwriter import utils; '
                 f'print(sorted(m for m in sys.modules if m in '
                 f'("PySide6.QtWidgets", "PySide6.QtGui", "PySide6.QtCore")))')
         out = subprocess.run([sys.executable, '-I', '-c', code], capture_output=True, text=True,

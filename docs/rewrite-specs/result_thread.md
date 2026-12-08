@@ -1,4 +1,7 @@
-# Behavioural specification: `src/result_thread.py`
+# Behavioural specification: `src/whisperwriter/result_thread.py`
+
+Module names in this document are relative to the `whisperwriter` package since #18 (the
+module `x` is `whisperwriter.x`, and tests patch `whisperwriter.x.<name>`).
 
 Status: written 2026-12-06 for the clean-room rewrite (GitHub issue #2). This document describes
 what the module must do, in our own words, so that a new implementation can be written without
@@ -220,14 +223,14 @@ tracebacks go to stderr directly.
 
 ## 9. Dependents (call sites, 2026-12-06)
 
-- `src/main.py`: `start_result_thread()` creates `ResultThread(self.local_model)`, connects
+- `src/whisperwriter/main.py`: `start_result_thread()` creates `ResultThread(self.local_model)`, connects
   `statusSignal` to the tray, the REC indicator and (unless hidden) the status window, connects the
   status window's `closeSignal` to `stop_result_thread`, connects `resultSignal` to
   `on_transcription_complete`, and calls `start()`. `on_activation` calls `stop_recording()` in
   `press_to_toggle` and `stop()` (via `stop_result_thread`) in `continuous`; `on_deactivation`
   calls `stop_recording()` in `hold_to_record`. `isRunning()` is used to decide whether a
   recording is in progress. `on_transcription_complete` starts a new thread in `continuous` mode.
-- `src/config_models.py` documents that VAD settings apply only in the two VAD modes.
-- `src/evalset/ui.py`, `src/audio_player.py` mirror the 16 kHz mono int16 format in comments.
+- `src/whisperwriter/config_models.py` documents that VAD settings apply only in the two VAD modes.
+- `src/whisperwriter/evalset/ui.py`, `src/whisperwriter/audio_player.py` mirror the 16 kHz mono int16 format in comments.
 - Tests: `tests/test_config_rc4d.py` reads this file's source to check the sample rate is not taken
   from the config; `tests/test_licensing.py` lists it.

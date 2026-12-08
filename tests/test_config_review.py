@@ -26,15 +26,15 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
 
-import config_models  # noqa: E402
-import config_review  # noqa: E402
+from whisperwriter import config_models  # noqa: E402
+from whisperwriter import config_review  # noqa: E402
 import make_windows_default_config as mk  # noqa: E402
-import model_recommendations  # noqa: E402
-import models  # noqa: E402
-import utils  # noqa: E402
-from model_ids import ModelId  # noqa: E402
-from model_recommendations import Recommendation  # noqa: E402
-from utils import ConfigManager  # noqa: E402
+from whisperwriter import model_recommendations  # noqa: E402
+from whisperwriter import models  # noqa: E402
+from whisperwriter import utils  # noqa: E402
+from whisperwriter.model_ids import ModelId  # noqa: E402
+from whisperwriter.model_recommendations import Recommendation  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
 
 R32 = 'whisper-turbo-zhtw-r3.2'
 R32_ID = ModelId(R32 + '-q8_0', R32)

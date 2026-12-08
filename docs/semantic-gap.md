@@ -149,7 +149,7 @@ Each window, page, modal, popup and open drop-down list is built offscreen at it
 - **tray menu**: Tray menu
 - **drop-down list (open)**: Dropdown list item, Scroll bar
 
-## Source scan: raw Qt widgets created outside `src/semantic_qt/`
+## Source scan: raw Qt widgets created outside `src/whisperwriter/semantic_qt/`
 
 Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by class. A raw widget is fine when the stylesheet styles its class; the column says which element it becomes.
 
@@ -157,12 +157,12 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 |---|---|---|---|
 | `QCheckBox` | 1 | (a layout widget, no look of its own) | ui/review_dialog.py:119 |
 | `QLabel` | 17 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:178, evalset/ui.py:181, evalset/ui.py:193, evalset/ui.py:542 and 13 more |
-| `QLineEdit` | 2 | Text input | ui/settings_widgets.py:353, ui/settings_window.py:649 |
+| `QLineEdit` | 2 | Text input | ui/settings_widgets.py:353, ui/settings_window.py:646 |
 | `QListWidget` | 1 | History list | ui/correction_panel.py:779 |
 | `QMenu` | 1 | Tray menu | tray.py:88 |
 | `QPlainTextEdit` | 1 | Plain text box | ui/correction_panel.py:805 |
 | `QPushButton` | 28 | Button (grey, primary, basic) | evalset/ui.py:226, ui/app_window.py:149, ui/app_window.py:153, ui/app_window.py:166 and 24 more |
-| `QScrollArea` | 3 | (a layout widget, no look of its own) | ui/app_window.py:116, ui/review_dialog.py:157, ui/settings_window.py:857 |
+| `QScrollArea` | 3 | (a layout widget, no look of its own) | ui/app_window.py:116, ui/review_dialog.py:157, ui/settings_window.py:854 |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
 | `QWidget` | 15 | (a layout widget, no look of its own) | ui/app_window.py:307, ui/app_window.py:329, ui/correction_panel.py:515, ui/correction_popup.py:275 and 11 more |
 

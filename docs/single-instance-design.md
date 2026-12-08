@@ -162,7 +162,7 @@ Qt docs (https://doc.qt.io/qt-6/qlocalserver.html):
      `atexit(self.close)`, so a SIGKILL of a primary started from a shortcut left
      whisper-server running and holding the GPU (under the systemd unit the cgroup stopped
      it), and the next primary started its own server alongside the orphan. Now the child
-     is started with `prctl(PR_SET_PDEATHSIG, SIGTERM)` (`src/pdeathsig.py`), so the kernel
+     is started with `prctl(PR_SET_PDEATHSIG, SIGTERM)` (`src/whisperwriter/pdeathsig.py`), so the kernel
      terminates it when the app dies, by any means. Three prctl(2) caveats decided the shape
      of the fix, and each is covered by a test with real processes (`tests/test_pdeathsig.py`):
      - *The signal follows the forking thread, not the process.* whisper-server is started from
@@ -338,7 +338,7 @@ prevents WhisperWriter from starting at all is worse than the bug it fixes.
 
 ### 6.1 A GUI launch
 
-`single_instance.claim()` is the first thing a GUI launch does in `src/main.py`: since #57 it
+`single_instance.claim()` is the first thing a GUI launch does in `src/whisperwriter/main.py`: since #57 it
 runs at the top of the module, through `single_instance.claim_at_entry(sys.argv[1:])`, before
 the module's heavy imports (PySide6's widgets, the transcription engine, the UI, `semantic_qt`).
 On Windows those imports were the whole of a 3.9 s wake. A `WOKE` launch exits right there,
@@ -518,7 +518,7 @@ committed): the test fails at pair 0 or 1 on 4 of 4 runs.
   - cleanup releases the lock;
   - the entry point claims before `prepare`, gives headless modes no guard, and a WOKE
     launch runs nothing else;
-  - #57: `src/main.py` run as `__main__` against a fake primary exits 0 without having
+  - #57: `src/whisperwriter/main.py` run as `__main__` against a fake primary exits 0 without having
     loaded `transcription`, `ui.app_window`, `PySide6.QtWidgets`, `ctranslate2`,
     `faster_whisper` or `semantic_qt`; a launch that waits and then becomes the primary
     leaves no `QCoreApplication` behind, so a `QApplication` can be created.

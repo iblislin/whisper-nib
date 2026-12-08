@@ -10,7 +10,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 
-import tls  # noqa: E402
+from whisperwriter import tls  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -52,7 +52,7 @@ class WiredBeforeAnyHttps(unittest.TestCase):
     """main.py's entry turns it on before the --selftest / --update-check / app branches."""
 
     def test_entry_calls_it_before_the_branches(self):
-        with open(os.path.join(REPO, 'src', 'main.py'), encoding='utf-8') as f:
+        with open(os.path.join(REPO, 'src', 'whisperwriter', 'main.py'), encoding='utf-8') as f:
             source = f.read()
         entry = source[source.index("if __name__ == '__main__':"):]
         call = entry.index('tls.use_os_trust_store()')
@@ -66,7 +66,7 @@ class WiredBeforeAnyHttps(unittest.TestCase):
         with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'), encoding='utf-8') as f:
             spec = f.read()
         self.assertIn("'truststore'", spec)
-        self.assertIn("'tls'", spec)
+        self.assertIn("'whisperwriter.tls'", spec)
 
 
 if __name__ == '__main__':

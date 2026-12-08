@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 
-import app_info  # noqa: E402
+from whisperwriter import app_info  # noqa: E402
 
 FROZEN_INFO = {'version': '0.2.0-rc.4', 'commit': '6d4f8c2' + '0' * 33, 'build_date': '2026-12-06'}
 

@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The Semantic UI theme (src/ui/theme.py): it applies app-wide, the settings window and the
+The Semantic UI theme (src/whisperwriter/ui/theme.py): it applies app-wide, the settings window and the
 correction popup share one base font size, and the bigger font still fits a small screen.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_theme
@@ -22,9 +22,9 @@ from PySide6.QtWidgets import (  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from ui import theme  # noqa: E402
-from ui import settings_window as sw  # noqa: E402
-import ui.correction_popup as cp  # noqa: E402
+from whisperwriter.ui import theme  # noqa: E402
+from whisperwriter.ui import settings_window as sw  # noqa: E402
+from whisperwriter.ui import correction_popup as cp  # noqa: E402
 from test_window_lifecycle import patched_config  # noqa: E402
 
 
@@ -109,7 +109,7 @@ class Applied(unittest.TestCase):
     def test_tray_menu_uses_the_base_font_or_larger(self):
         # Windows draws a QMenu in its own 9 pt menu font unless the stylesheet says
         # otherwise; the tray icon's menu is the app's own QMenu, built by main.py.
-        import main
+        from whisperwriter import main
         from PySide6.QtGui import QFont
         # What Windows does: a class font for QMenu, set by the platform theme, 9 pt.
         APP.setFont(QFont(APP.font().family(), 9), 'QMenu')
@@ -154,7 +154,7 @@ class Applied(unittest.TestCase):
     def icon_and_text_edges(self, scale_dpr=1.0):
         """(icon left, icon right, text left) of the first tray menu item, in logical pixels,
         found in the rendered menu: the first dark column, the gap after it, the next dark one."""
-        import tray
+        from whisperwriter import tray
         from PySide6.QtGui import QColor
         with mock.patch.object(QSystemTrayIcon, 'show'):
             t = tray.Tray(APP, on_open_window=lambda: None, on_correct=lambda: None,

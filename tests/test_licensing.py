@@ -79,7 +79,7 @@ class Headers(unittest.TestCase):
                    and (rel.endswith(SOURCE_SUFFIXES) or os.path.basename(rel) in SOURCE_NAMES
                         or rel.startswith(SOURCE_FOLDERS))]
         self.assertGreater(len(sources), 150, 'control: the sweep finds the source files')
-        for rel in ('src/main.py', 'src/utils.py', 'tools/keyprobe.py', 'server/server.py', 'bin/whisperwriter'):
+        for rel in ('src/whisperwriter/main.py', 'src/whisperwriter/utils.py', 'tools/keyprobe.py', 'server/server.py', 'bin/whisperwriter'):
             self.assertIn(rel, sources, 'control: ' + rel)
         untagged = []
         for rel in sources:
@@ -92,16 +92,16 @@ class Headers(unittest.TestCase):
         self.assertEqual(UNTAGGED_SOURCE, ())
 
     def test_new_source_files_are_tagged(self):
-        for rel in ('src/updater.py', 'src/whispercpp_backend.py', 'packaging/windows/ci.py',
+        for rel in ('src/whisperwriter/updater.py', 'src/whisperwriter/whispercpp_backend.py', 'packaging/windows/ci.py',
                     '.github/workflows/windows-msi.yml', 'packaging/windows/WhisperWriter.wxs',
                     'tools/replay.py', 'tools/gpu-train/launch_r4.sh', 'bin/whisper-correct',
                     # rc.4 wave E: written from scratch in place of upstream's windows
-                    'src/ui/window_base.py', 'src/ui/app_window.py', 'src/app_info.py',
-                    'src/diagnostics.py', 'packaging/windows/notices.py',
+                    'src/whisperwriter/ui/window_base.py', 'src/whisperwriter/ui/app_window.py', 'src/whisperwriter/app_info.py',
+                    'src/whisperwriter/diagnostics.py', 'packaging/windows/notices.py',
                     # rc.5 item 15: the tray menu, rewritten clean-room out of main.py
-                    'src/tray.py',
+                    'src/whisperwriter/tray.py',
                     # rc.8: rewritten clean-room from the behavioural specifications
-                    'src/main.py',
+                    'src/whisperwriter/main.py',
                     # #17: the dependency manifest that replaced requirements.txt
                     'pyproject.toml',
                     'tools/export_ios_settings.py',

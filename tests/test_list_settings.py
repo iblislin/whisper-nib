@@ -21,10 +21,10 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
 
-import config_models  # noqa: E402
-import config_upgrade  # noqa: E402
-import transcription  # noqa: E402
-from utils import ConfigManager  # noqa: E402
+from whisperwriter import config_models  # noqa: E402
+from whisperwriter import config_upgrade  # noqa: E402
+from whisperwriter import transcription  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
 
 PATHS = (('model_options', 'common', 'hotwords'), ('recording_options', 'activation_key'),
          ('post_processing', 'replacements'), ('post_processing', 'opencc_keep'))
@@ -213,7 +213,7 @@ class Case(unittest.TestCase):
         cm.schema = cm.load_config_schema()
         cm.config = cm.load_default_config()
         ConfigManager._instance = cm
-        patcher = mock.patch('app_paths.user_config_path', return_value=path)
+        patcher = mock.patch('whisperwriter.app_paths.user_config_path', return_value=path)
         patcher.start()
         self.addCleanup(patcher.stop)
         cm.load_user_config(path)
@@ -260,7 +260,7 @@ class TheLoaderAndSaver(Case):
             f.write('model_options:\n  common:\n    hotwords: "Avro, Claude"\n')
         path = self.write({'schema_version': 4, 'model_options': {'common': {'hotwords': ['x']}}})
         with mock.patch.dict(os.environ, {'WHISPERWRITER_PROFILE': 'p'}), \
-                mock.patch('utils.PROFILES_DIR', profiles):
+                mock.patch('whisperwriter.utils.PROFILES_DIR', profiles):
             cm = self.load(path)
         self.assertEqual(cm.get_config_value('model_options', 'common', 'hotwords'),
                          ['Avro', 'Claude'])
@@ -290,7 +290,7 @@ class TheLoaderAndSaver(Case):
 
 class TheConsumers(Case):
     def test_the_key_listener_reads_a_list_of_chords(self):
-        import key_listener
+        from whisperwriter import key_listener
         cm = self.load(self.write({'schema_version': 4,
                                    'recording_options': {'activation_key': ['f13', 'ctrl+shift+space']}}))
         listener = key_listener.KeyListener.__new__(key_listener.KeyListener)
@@ -302,10 +302,10 @@ class TheConsumers(Case):
         self.assertIsInstance(listener.key_chord, key_listener.KeyChord)
 
     def test_the_engines_take_the_hotwords_joined_with_comma_space(self):
-        import whispercpp_backend
+        from whisperwriter import whispercpp_backend
         section = {'common': {'hotwords': ['Claude Code', 'K8s'], 'language': 'zh'},
                    'local': {}, 'whispercpp': {'server_path': 'x', 'model_path': 'y'}}
-        with mock.patch('app_paths.resolve_install_path', side_effect=lambda p: p):
+        with mock.patch('whisperwriter.app_paths.resolve_install_path', side_effect=lambda p: p):
             opts = whispercpp_backend.parse_options(section)
         self.assertEqual(opts['hotwords'], 'Claude Code, K8s')
 

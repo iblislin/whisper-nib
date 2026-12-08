@@ -8,14 +8,14 @@ issue #42 與它的三則留言、#44，以及 `gh release view models-r32` 的�
 **舊的東西一個都不動，新名稱加在旁邊，程式碼同時認得兩種名稱。** 具體來說：
 
 - GitHub release `models-r32` 與它的四個檔案（含 `SHA256SUMS.txt`）**永遠不改、不刪**：已安裝的 0.2.0
-  只認得這個 tag 與這兩個檔名（`src/models.py:44`、`:54-55` 是寫死在已發佈 binary 裡的常數）。
+  只認得這個 tag 與這兩個檔名（`src/whisperwriter/models.py:44`、`:54-55` 是寫死在已發佈 binary 裡的常數）。
 - 新名稱的 ggml 檔放進**另一個新的 release**（Q3），位元組與舊檔完全相同（sha256 逐一核對）。
 - 新版程式把舊檔名當作「同一個模型的別名」：使用者資料夾裡已經下載好的
   `ggml-breeze-turbo-r32-q8_0.bin` 照樣載入、在「下載模型」視窗顯示為「已下載，已驗證」，不會再下載一次。
   **不改檔名、不刪檔、不需要設定檔升級步驟**（Q5）。
 - profile `breeze-turbo-r32` 保留為新 profile 的別名（Q7）。
 - Hugging Face 不在任何 client 的路徑上（全 repo 搜尋 `iblislin/breeze`、`huggingface.co/iblislin`、
-  `-ct2` 皆 0 筆；對照組 `MODELS_TAG` 在 `src/models.py` 有 4 筆），所以 HF 的兩個新 repo 放在最後，
+  `-ct2` 皆 0 筆；對照組 `MODELS_TAG` 在 `src/whisperwriter/models.py` 有 4 筆），所以 HF 的兩個新 repo 放在最後，
   等 model card 經使用者看過再上傳。
 
 ## 決定事項（引自 #42 留言，本文不再討論）
@@ -37,35 +37,35 @@ issue #42 與它的三則留言、#44，以及 `gh release view models-r32` 的�
 ### 已安裝的 0.2.0 MSI（Windows）
 
 1. **程式本身的更新**：`GET /repos/iblislin/whisper-nib/releases?per_page=20`，只看符合
-   `^win-v(\d+)\.(\d+)\.(\d+)$` 的 tag（`src/updater.py:57`，`:123-133`；`models-r32` 被略過，見
-   `tests/test_updater.py:57`）。挑 `WhisperWriter-zhTW-<版本>-<變體>.msi`（`src/updater.py:142-144`、`:193`）。
-   程式內更新一律下載 app-only MSI（`src/updater.py:362-364` 的註解：the app itself always says APP_VARIANT）。
+   `^win-v(\d+)\.(\d+)\.(\d+)$` 的 tag（`src/whisperwriter/updater.py:57`，`:123-133`；`models-r32` 被略過，見
+   `tests/test_updater.py:57`）。挑 `WhisperWriter-zhTW-<版本>-<變體>.msi`（`src/whisperwriter/updater.py:142-144`、`:193`）。
+   程式內更新一律下載 app-only MSI（`src/whisperwriter/updater.py:362-364` 的註解：the app itself always says APP_VARIANT）。
    **MSI 檔名的「變體」是 `q8_0`／`f16`／`app`，不含模型名稱，所以這次改名完全不影響更新流程。**
-2. **更新前的模型保全**：執行 app-only MSI 前呼叫 `preserve_bundled_model()`（`src/main.py:596-599` →
-   `src/models.py:390-429`），只在模型來源是 rc.5 安裝資料夾內的 `bundled` 檔時，用**舊版程式裡的舊名稱**
+2. **更新前的模型保全**：執行 app-only MSI 前呼叫 `preserve_bundled_model()`（`src/whisperwriter/main.py:596-599` →
+   `src/whisperwriter/models.py:390-429`），只在模型來源是 rc.5 安裝資料夾內的 `bundled` 檔時，用**舊版程式裡的舊名稱**
    複製到模型資料夾。這段程式碼在 0.2.0 binary 裡，新版改不到，也不需要改。
-3. **找模型**（`resolve_model()`，`src/models.py:126-149`）：
+3. **找模型**（`resolve_model()`，`src/whisperwriter/models.py:126-149`）：
    1. 設定檔的 `model_options.whispercpp.model_path` 是一個存在的檔案，而且不是「內建檔」路徑 → `configured`；
-   2. 否則取模型資料夾 `%LOCALAPPDATA%\WhisperWriter\models`（`src/models.py:70-78`）裡**最新**的
-      `ggml-*.bin`（排除 VAD 與 `.part`，`src/models.py:100-119`）→ `models_dir`；
-   3. 否則讀 rc.5 安裝資料夾內的 `models\ggml-breeze-turbo-r32.bin`（`src/models.py:81-86`）→ `bundled`。
+   2. 否則取模型資料夾 `%LOCALAPPDATA%\WhisperWriter\models`（`src/whisperwriter/models.py:70-78`）裡**最新**的
+      `ggml-*.bin`（排除 VAD 與 `.part`，`src/whisperwriter/models.py:100-119`）→ `models_dir`；
+   3. 否則讀 rc.5 安裝資料夾內的 `models\ggml-breeze-turbo-r32.bin`（`src/whisperwriter/models.py:81-86`）→ `bundled`。
 
    **重點：第 2 步不看檔名，任何 `ggml-*.bin` 都會被載入。** 這是相容性最有利的事實——舊檔名的檔案在新版裡不需要任何處理就能載入。
 4. **完整版 MSI 放模型的位置**：rc.6 起，完整版把模型以「目錄名稱」裝進模型資料夾
    （`-d ModelFile=ggml-breeze-turbo-r32-q8_0.bin`，來自 `ci.py model-file`；`packaging/windows/WhisperWriter.wxs:17-29`、
    `:81-87`），是 `Permanent="yes"` 的元件，任何升級與解除安裝都不會移除。
 5. **預設設定檔**：MSI 第一次執行時寫入的設定是 `model_path: models/ggml-breeze-turbo-r32.bin`
-   （`tools/make_windows_default_config.py:37`、`:48`，即 `models.BUNDLED_RELATIVE`，`src/models.py:48`）。
-   `resolve_model()` 把這個值當作「未設定」（`src/models.py:130-133`、`:142`）。
-6. **下載模型視窗**：`fetch_listing()` 讀 release `models-r32`（`src/models.py:233-235`，`src/update_ui.py:513`），
-   只列出 `MODEL_ASSETS` 裡**以檔名**比對到的檔案（`src/models.py:206-230`），下載後用
-   `SHA256SUMS.txt` 依**檔名**查 digest（`src/models.py:315-342`、`src/updater.py:204-214`）。
-   「已經在這台電腦上」的判斷也是依檔名：`local_candidates()`（`src/models.py:300-312`，
-   `src/update_ui.py:354`）、`is_installed()`（`src/models.py:238-240`）。
+   （`tools/make_windows_default_config.py:37`、`:48`，即 `models.BUNDLED_RELATIVE`，`src/whisperwriter/models.py:48`）。
+   `resolve_model()` 把這個值當作「未設定」（`src/whisperwriter/models.py:130-133`、`:142`）。
+6. **下載模型視窗**：`fetch_listing()` 讀 release `models-r32`（`src/whisperwriter/models.py:233-235`，`src/whisperwriter/update_ui.py:513`），
+   只列出 `MODEL_ASSETS` 裡**以檔名**比對到的檔案（`src/whisperwriter/models.py:206-230`），下載後用
+   `SHA256SUMS.txt` 依**檔名**查 digest（`src/whisperwriter/models.py:315-342`、`src/whisperwriter/updater.py:204-214`）。
+   「已經在這台電腦上」的判斷也是依檔名：`local_candidates()`（`src/whisperwriter/models.py:300-312`，
+   `src/whisperwriter/update_ui.py:354`）、`is_installed()`（`src/whisperwriter/models.py:238-240`）。
 
 結論：0.2.0 要繼續能「下載模型」，`models-r32` 必須保留 tag 名稱、兩個舊檔名、以及列著那兩個舊檔名的
 `SHA256SUMS.txt`。要替換 `SHA256SUMS.txt`（例如在同一個 release 加新檔名）就得先刪再傳，中間會有一段時間
-0.2.0 拿到「release 沒有 SHA256SUMS.txt」的錯誤（`src/models.py:222-225`）——這就是 Q3 建議另開 release 的原因。
+0.2.0 拿到「release 沒有 SHA256SUMS.txt」的錯誤（`src/whisperwriter/models.py:222-225`）——這就是 Q3 建議另開 release 的原因。
 
 目前 `models-r32` 的內容（`gh release view models-r32 --json assets`，2026-12-07）：
 
@@ -83,15 +83,15 @@ iOS repo 的 `docs/STEP1-NOTES.md` 記錄的 f16／q8_0 sha256 與上表相同�
 1. 沒有程式內更新；使用者 `git pull`。
 2. 後端預設是 faster-whisper（CTranslate2）。模型來自 profile：`~/.config/whisperwriter/profile` 這個檔案的內容
    （本機目前是 `breeze-turbo-r32`）由 `bin/whisperwriter:23-30` 讀進 `WHISPERWRITER_PROFILE`，
-   `ConfigManager.apply_profile()`（`src/utils.py:230-243`）把 `profiles/<名稱>.yaml` 疊在 `src/config.yaml` 上。
-   找不到檔案時只印一行訊息並退回基本設定（`src/utils.py:235-237`）——**也就是說 profile 檔一旦改名而沒有留別名，
+   `ConfigManager.apply_profile()`（`src/whisperwriter/utils.py:230-243`）把 `profiles/<名稱>.yaml` 疊在 `src/config.yaml` 上。
+   找不到檔案時只印一行訊息並退回基本設定（`src/whisperwriter/utils.py:235-237`）——**也就是說 profile 檔一旦改名而沒有留別名，
    服務仍會啟動，但會靜默地換成基底模型**，這是 Linux 側最危險的失敗形狀。
 3. `profiles/breeze-turbo-r32.yaml:13` 的 `model_path` 是本機的 CT2 資料夾
    `~/.local/share/whisper-models/breeze-turbo-r32`。
-4. `bin/whisper-profile:30` 與 `src/evalset/score.py:121`、`:329` 也都是以 `profiles/<名稱>.yaml` 是否存在來判斷。
+4. `bin/whisper-profile:30` 與 `src/whisperwriter/evalset/score.py:121`、`:329` 也都是以 `profiles/<名稱>.yaml` 是否存在來判斷。
 5. iOS repo 的 `scripts/eval.py:41` 以 `WHISPERWRITER_PROFILE=breeze-turbo-r32` 匯入桌面版程式碼——別名同樣要涵蓋它。
 6. Linux 上若改用 whisper.cpp 後端，`model_path` 是使用者自己寫的絕對路徑，或 `resolve_model()` 的模型資料夾
-   （`app_paths.user_data_dir()/models`，`src/models.py:77-78`），規則與 Windows 相同。
+   （`app_paths.user_data_dir()/models`，`src/whisperwriter/models.py:77-78`），規則與 Windows 相同。
 
 ## 清單：舊名稱在哪裡、誰讀它、怎麼相容
 
@@ -101,22 +101,22 @@ iOS repo 的 `docs/STEP1-NOTES.md` 記錄的 f16／q8_0 sha256 與上表相同�
 
 | # | 位置 | 舊 | 新 | 誰讀它 | 相容做法 |
 |---|---|---|---|---|---|
-| A1 | `src/models.py:44` `MODELS_TAG` | `models-r32` | 新 release tag（Q3，建議 `models-whisper-turbo-zhtw-r3.2`） | `fetch_listing()`（`:235`）、`packaging/windows/ci.py:144` `fetch-models` | 舊版 binary 自帶舊常數，繼續讀 `models-r32`；`models-r32` 永不更動。新增 `LEGACY_MODELS_TAG = 'models-r32'` 只給測試與 CI 檢查用 |
-| A2 | `src/models.py:53-56` `MODEL_ASSETS` | `ggml-breeze-turbo-r32-{q8_0,f16}.bin` | `ggml-whisper-turbo-zhtw-r3.2-{q8_0,f16}.bin` | `list_models()`、`is_installed()`、`local_candidates()`、`download_model()`、`preserve_bundled_model()`；`ci.py:56` `MODEL_NAME`；`ci.py model-file` → WiX `ModelFile` | 新增 `LEGACY_FILES = {'q8_0': ('ggml-breeze-turbo-r32-q8_0.bin',), 'f16': (…f16…,)}`；`local_candidates()` 與 `is_installed()` 也找舊檔名，`check_local()` 用新檔名在新 `SHA256SUMS.txt` 的 digest 去比（位元組相同，所以會是 `verified`） |
-| A3 | `src/models.py:47-48` `BUNDLED_FILE`／`BUNDLED_RELATIVE` | `ggml-breeze-turbo-r32.bin` | `ggml-whisper-turbo-zhtw.bin`（不分變體的中性名） | `bundled_model_path()`（`:81-86`）、`resolve_model()` 的「未設定」規則（`:142`）、`tools/make_windows_default_config.py:37`、`ci.py:58` stage、WiX `:73`、`:85` | `resolve_model()` 把**新舊兩個**相對路徑都當「未設定」（0.2.0 寫下的預設設定檔仍是舊值）；`bundled_model_path()` 先找新名、再找舊名（rc.5 安裝資料夾內的檔案）。舊值在設定檔裡留著也無害，**不需要設定檔升級步驟** |
-| A4 | `src/models.py:390-429` `preserve_bundled_model()` | 複製成 `spec.file` | 同左（新名） | 新版程式內更新 | 模型資料夾裡已經有同大小的**舊名**副本時，視為已保全、不再複製（避免 0.8 GB 的重複） |
+| A1 | `src/whisperwriter/models.py:44` `MODELS_TAG` | `models-r32` | 新 release tag（Q3，建議 `models-whisper-turbo-zhtw-r3.2`） | `fetch_listing()`（`:235`）、`packaging/windows/ci.py:144` `fetch-models` | 舊版 binary 自帶舊常數，繼續讀 `models-r32`；`models-r32` 永不更動。新增 `LEGACY_MODELS_TAG = 'models-r32'` 只給測試與 CI 檢查用 |
+| A2 | `src/whisperwriter/models.py:53-56` `MODEL_ASSETS` | `ggml-breeze-turbo-r32-{q8_0,f16}.bin` | `ggml-whisper-turbo-zhtw-r3.2-{q8_0,f16}.bin` | `list_models()`、`is_installed()`、`local_candidates()`、`download_model()`、`preserve_bundled_model()`；`ci.py:56` `MODEL_NAME`；`ci.py model-file` → WiX `ModelFile` | 新增 `LEGACY_FILES = {'q8_0': ('ggml-breeze-turbo-r32-q8_0.bin',), 'f16': (…f16…,)}`；`local_candidates()` 與 `is_installed()` 也找舊檔名，`check_local()` 用新檔名在新 `SHA256SUMS.txt` 的 digest 去比（位元組相同，所以會是 `verified`） |
+| A3 | `src/whisperwriter/models.py:47-48` `BUNDLED_FILE`／`BUNDLED_RELATIVE` | `ggml-breeze-turbo-r32.bin` | `ggml-whisper-turbo-zhtw.bin`（不分變體的中性名） | `bundled_model_path()`（`:81-86`）、`resolve_model()` 的「未設定」規則（`:142`）、`tools/make_windows_default_config.py:37`、`ci.py:58` stage、WiX `:73`、`:85` | `resolve_model()` 把**新舊兩個**相對路徑都當「未設定」（0.2.0 寫下的預設設定檔仍是舊值）；`bundled_model_path()` 先找新名、再找舊名（rc.5 安裝資料夾內的檔案）。舊值在設定檔裡留著也無害，**不需要設定檔升級步驟** |
+| A4 | `src/whisperwriter/models.py:390-429` `preserve_bundled_model()` | 複製成 `spec.file` | 同左（新名） | 新版程式內更新 | 模型資料夾裡已經有同大小的**舊名**副本時，視為已保全、不再複製（避免 0.8 GB 的重複） |
 | A5 | `packaging/windows/WhisperWriter.wxs:73`、`:85` | staged 檔 `models\ggml-breeze-turbo-r32.bin` | `models\ggml-whisper-turbo-zhtw.bin` | WiX 建置 | 只影響建置；使用者電腦上沒有這個檔（rc.6 起被 Exclude） |
 | A6 | WiX `ModelFile`（`ci.py model-file`，workflow `:299`、`:376`） | 完整版裝 `ggml-breeze-turbo-r32-q8_0.bin` | 裝 `ggml-whisper-turbo-zhtw-r3.2-q8_0.bin` | 完整版 MSI 安裝 | 舊檔是永久元件，升級不會移除；手動用新完整版覆蓋舊完整版時，資料夾會有新舊兩份相同的檔案（Q6）。**要在 CI 實測**：新完整版裝在 0.2.0 完整版上之後兩個檔都在、程式載入其中之一、沒有 Windows Installer 錯誤 |
 | A7 | `.github/workflows/windows-msi.yml:234`、`:278`、`:347`、`:372` | 寫死的舊檔名 | 改由 `ci.py model-file`／`MODEL_NAME` 產生，不再在 YAML 裡拼檔名 | CI | 只影響 CI |
-| A8 | `profiles/breeze-turbo-r32.yaml` | 檔名即 profile 名 | `profiles/whisper-turbo-zhtw-r3.2.yaml`（Q2） | `bin/whisperwriter:27-30`、`src/utils.py:230-243`、`bin/whisper-profile:22-31`、`src/evalset/score.py:121`、`:329`、iOS `scripts/eval.py:41`、使用者的 `~/.config/whisperwriter/profile` | 舊檔名保留為 git symlink 指向新檔（Q7）；三個讀取端都用「檔案存在」判斷，symlink 會被跟隨。`whisper-profile` 不帶參數時兩個名稱都會列出 |
+| A8 | `profiles/breeze-turbo-r32.yaml` | 檔名即 profile 名 | `profiles/whisper-turbo-zhtw-r3.2.yaml`（Q2） | `bin/whisperwriter:27-30`、`src/whisperwriter/utils.py:230-243`、`bin/whisper-profile:22-31`、`src/whisperwriter/evalset/score.py:121`、`:329`、iOS `scripts/eval.py:41`、使用者的 `~/.config/whisperwriter/profile` | 舊檔名保留為 git symlink 指向新檔（Q7）；三個讀取端都用「檔案存在」判斷，symlink 會被跟隨。`whisper-profile` 不帶參數時兩個名稱都會列出 |
 | A9 | `profiles/breeze-turbo-r32.yaml:13` `model_path` | `~/.local/share/whisper-models/breeze-turbo-r32` | 維持舊路徑（Q8） | faster-whisper | 不動本機資料夾 |
-| A10 | `src/main.py:482-489` 狀態列顯示模型檔名 | 升級者會看到舊檔名 | — | 使用者 | 外觀問題，不影響功能；不處理（Q5 的取捨） |
+| A10 | `src/whisperwriter/main.py:482-489` 狀態列顯示模型檔名 | 升級者會看到舊檔名 | — | 使用者 | 外觀問題，不影響功能；不處理（Q5 的取捨） |
 
 ### B. 顯示文字（不影響行為）
 
 | # | 位置 | 處理 |
 |---|---|---|
-| B1 | `src/config_models.py:941`、`src/i18n_config_strings.py:58`、`src/whispercpp_backend.py:383`、`translations/whisperwriter_zh_TW.ts:559-560`（及重建 `.qm`） | 範例檔名換成新名；改 source 字串後重跑 `tools/update_translations.py` |
+| B1 | `src/whisperwriter/config_models.py:941`、`src/whisperwriter/i18n_config_strings.py:58`、`src/whisperwriter/whispercpp_backend.py:383`、`translations/whisperwriter_zh_TW.ts:559-560`（及重建 `.qm`） | 範例檔名換成新名；改 source 字串後重跑 `tools/update_translations.py` |
 | B2 | `packaging/windows/notices.py:20`、`:37`、`:289-295` | `MODEL_CARD_PATH` 換新路徑；條目名稱改成 `Model: ggml-whisper-turbo-zhtw-r3.2 (… formerly breeze-turbo r3.2; not derived from MediaTek Breeze-ASR-25)`，版本欄 `r32` → `r3.2`；保留「not derived from Breeze-ASR-25」 |
 | B3 | 0.2.0 binary 裡的 `MODEL_CARD_URL`（`…/blob/main/docs/models/breeze-turbo-r32.md`） | 已發佈、改不到。**舊路徑留一個短檔，只寫「已改名，請見新路徑」**，否則 0.2.0「關於」頁的連結在轉公開後會 404（Q9） |
 | B4 | `docs/models/breeze-turbo-r32.md`（model card） | 移到新路徑（Q9），內容改名、加一節「舊名稱」說明；同一份文字也是 HF 兩個 repo 的 README 底稿 |
@@ -129,11 +129,11 @@ iOS repo 的 `docs/STEP1-NOTES.md` 記錄的 f16／q8_0 sha256 與上表相同�
 
 | 位置 | 理由 |
 |---|---|
-| `src/prompt_budget.py:113`（HF cache 名稱含 `whisper` 或 `breeze`） | 新 repo 名稱已含 `whisper`；`breeze` 仍需涵蓋 Breeze-ASR-25 與舊快取 |
+| `src/whisperwriter/prompt_budget.py:113`（HF cache 名稱含 `whisper` 或 `breeze`） | 新 repo 名稱已含 `whisper`；`breeze` 仍需涵蓋 Breeze-ASR-25 與舊快取 |
 | `config.zh-TW.yaml:280`、`config.zh-TW.windows.yaml:292`、`tests/fixtures/config_win_v0.1.4.windows.yaml:193` 的註解 | 講的是 r3 的歷史行為；r3 不處理；fixture 是已發佈版本的原樣，不能改 |
 | `profiles/breeze.yaml`、`breeze-turbo{,-r2,-r3,-r31}.yaml` | `breeze.yaml` 真的是 Breeze-ASR-25；其餘是歷史輪次，r3 不處理 |
 | `docs/PLAN-breeze-turbo-pilot.md`、`docs/IDEA-breeze-on-large-v3.md`、`docs/r4-prep.md`、`docs/rc*-plan.md`、ledger、`tools/gpu-train/*`、`tools/*` 的路徑常數 | 歷史紀錄與訓練端；r4 的命名另案 |
-| `src/updater.py:128`、`:176` docstring 裡的 `models-r32` | 舉例「被略過的 tag」，仍然正確；新 tag 一併加進測試 |
+| `src/whisperwriter/updater.py:128`、`:176` docstring 裡的 `models-r32` | 舉例「被略過的 tag」，仍然正確；新 tag 一併加進測試 |
 | `assets/whisper-tokenizer.json` | 命中的是詞彙表內容，不是名稱 |
 
 ### D. 外部
@@ -170,7 +170,7 @@ iOS repo 的 `docs/STEP1-NOTES.md` 記錄的 f16／q8_0 sha256 與上表相同�
 ### 條件 1：舊版 client 照常更新、下載、載入
 
 - **單元測試**（`tests/test_updater.py:57`、`:88` 的清單）：新 release tag 對 `tag_version()` 回傳 `None`，
-  stable 與 beta 兩個 channel 都測。`TAG_RE` 本身不能改（`src/updater.py:55-57`），所以這也就是 0.2.0 的行為。
+  stable 與 beta 兩個 channel 都測。`TAG_RE` 本身不能改（`src/whisperwriter/updater.py:55-57`），所以這也就是 0.2.0 的行為。
 - **CI 唯讀檢查**（新增 `ci.py check-legacy-models`，在 workflow 每次執行）：`models-r32` 存在、
   兩個舊檔名與 VAD 都在、`SHA256SUMS.txt` 列著它們、大小與上表相同。任何人不小心動到舊 release，CI 會紅。
 - **CI 升級實測**：在 runner 上安裝 `win-v0.2.0` 的完整版 MSI → 用新版 app-only MSI 升級 → selftest 報告
@@ -181,7 +181,7 @@ iOS repo 的 `docs/STEP1-NOTES.md` 記錄的 f16／q8_0 sha256 與上表相同�
 
 - 模型資料夾只有舊名 q8_0 → `resolve_model()` 回傳它（`models_dir`）。
 - 同上 → 新 listing 的 q8_0 列：`local_candidates()` 含舊路徑、`is_installed()` 為真、`check_local()` 用新
-  `SHA256SUMS.txt` 比對得到 `verified`、視窗按鈕是「已下載，已驗證」且停用（`src/update_ui.py:437-449`）。
+  `SHA256SUMS.txt` 比對得到 `verified`、視窗按鈕是「已下載，已驗證」且停用（`src/whisperwriter/update_ui.py:437-449`）。
 - 設定 `model_path: models/ggml-breeze-turbo-r32.bin`（0.2.0 的預設值）→ 視為未設定，模型資料夾的檔案勝出。
 - 設定 `model_path` 為舊名檔案的絕對路徑 → `configured`。
 - rc.5 安裝資料夾內有舊名 `models\ggml-breeze-turbo-r32.bin` ＋ `variant.txt=q8_0` → `bundled`；
@@ -193,7 +193,7 @@ iOS repo 的 `docs/STEP1-NOTES.md` 記錄的 f16／q8_0 sha256 與上表相同�
 
 - `apply_profile('breeze-turbo-r32')` 與 `apply_profile('whisper-turbo-zhtw-r3.2')` 疊出來的設定完全相同。
 - `bin/whisper-profile breeze-turbo-r32` 不報錯（以暫存 `HOME` 與假的 `systemctl` 執行）。
-- `src/evalset/score.py` 接受兩個名稱。
+- `src/whisperwriter/evalset/score.py` 接受兩個名稱。
 - git 確實把舊檔存成 symlink（`git ls-files -s` 的 mode 為 `120000`），避免有人把它換成一份會分岔的複本。
 
 ### 條件 4：新安裝只看得到新名稱
@@ -212,7 +212,7 @@ iOS repo 的 `docs/STEP1-NOTES.md` 記錄的 f16／q8_0 sha256 與上表相同�
 ## 與 #44（專案改名 WhisperNib）的交互
 
 - **先做 #42，再做 #44。** #42 只動檔名、不動資料夾；#44 動資料夾、不動檔名。兩者分開，每一步都能各自驗證。
-- 模型資料夾 `%LOCALAPPDATA%\WhisperWriter\models`（`src/models.py:76`、WiX `:60-62` 的 `UserDataFolder Name="WhisperWriter"`）
+- 模型資料夾 `%LOCALAPPDATA%\WhisperWriter\models`（`src/whisperwriter/models.py:76`、WiX `:60-62` 的 `UserDataFolder Name="WhisperWriter"`）
   在 #44 若改名，舊資料夾裡的永久元件模型不會被搬走——`models_dir()` 屆時必須同時看新舊資料夾，或做一次性搬移。
   這是 #44 的設計題，本次只在程式碼留一個「模型可能在哪些資料夾」的單一入口，讓 #44 只改一處。
 - `notices.MODEL_CARD_URL` 與 model card 裡的 GitHub 連結：repo 改名後 GitHub 會轉址，所以本次照現在的 repo 名稱寫，不必等 #44。
@@ -223,7 +223,7 @@ iOS repo 的 `docs/STEP1-NOTES.md` 記錄的 f16／q8_0 sha256 與上表相同�
 
 1. **GitHub release 的 ggml 檔名要不要拿掉版本號？** 建議：**保留輪次**，例如 `ggml-whisper-turbo-zhtw-r3.2-q8_0.bin`。
    HF 有 git revision，但使用者的模型資料夾只是一堆檔案：若 r4 用同一個檔名，`download_model()` 會直接覆蓋 r3.2
-   （`src/models.py:372-374`），`check_local()` 也會把舊輪的檔判為 `mismatch`，兩輪無法並存，使用者也看不出自己用的是哪一輪。
+   （`src/whisperwriter/models.py:372-374`），`check_local()` 也會把舊輪的檔判為 `mismatch`，兩輪無法並存，使用者也看不出自己用的是哪一輪。
 2. **輪次寫 `r3.2` 還是 `r32`？** 建議：`r3.2`，與 HF tag 一致；檔名裡的點在 Windows 與 `is_model_name()` 都沒有問題。
 3. **新檔放在另一個 release，還是加進 `models-r32`？** 建議：**另開 release**（tag 建議 `models-whisper-turbo-zhtw-r3.2`，
    刻意不用 `models-r3.2`，以免和 `models-r32` 只差一個點而看錯）。加進舊 release 必須替換 `SHA256SUMS.txt`，

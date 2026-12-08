@@ -1,4 +1,7 @@
-# Behavioural specification: `src/transcription.py`
+# Behavioural specification: `src/whisperwriter/transcription.py`
+
+Module names in this document are relative to the `whisperwriter` package since #18 (the
+module `x` is `whisperwriter.x`, and tests patch `whisperwriter.x.<name>`).
 
 Status: written 2026-12-06 for the clean-room rewrite (GitHub issue #2). This document describes
 what the module must do, in our own words, so that a new implementation can be written without
@@ -304,7 +307,7 @@ logged as `could not update recordings/sessions.tsv (<error>).` and ignored. A W
 sessions.tsv is a single take.
 
 **Added in 0.2.1 (issue #46)**: `recordings/decode.jsonl` and `recordings/prompts.jsonl`
-(`src/decode_log.py`), written after the index line, by `log_decode(name, decoded_with)`.
+(`src/whisperwriter/decode_log.py`), written after the index line, by `log_decode(name, decoded_with)`.
 
 - `decode.jsonl`: one JSON object per saved WAV, UTF-8, `\n` endings, appended open-append-close.
   Keys: `v` (1), `wav`, `backend` (`ctranslate2` | `whispercpp` | `api`), `model` (the model path
@@ -330,7 +333,7 @@ sessions.tsv is a single take.
   the file rewritten through `decode.jsonl.tmp` and an atomic replace, and prompts.jsonl loses the
   texts no row refers to. Nothing is created or touched when there is no decode.jsonl.
 - index.tsv and sessions.tsv are unchanged. Why a new file and not an index.tsv column: see the
-  `src/decode_log.py` docstring (index.tsv readers split a row on tabs into a fixed column set).
+  `src/whisperwriter/decode_log.py` docstring (index.tsv readers split a row on tabs into a fixed column set).
 
 ### 5.10 `transcribe(audio_data, local_model=None) -> str` — the entry point
 
@@ -369,18 +372,18 @@ visible to the user.
 
 ## 9. Dependents (call sites, 2026-12-06)
 
-- `src/result_thread.py`: `transcribe(audio, local_model)`.
-- `src/main.py`: `create_local_model()` at start-up (and on restart).
-- `src/selftest.py`: `local_backend`, `create_local_model`, `transcribe_local`,
+- `src/whisperwriter/result_thread.py`: `transcribe(audio, local_model)`.
+- `src/whisperwriter/main.py`: `create_local_model()` at start-up (and on restart).
+- `src/whisperwriter/selftest.py`: `local_backend`, `create_local_model`, `transcribe_local`,
   `post_process_transcription` (including the OpenCC probe text).
-- `src/evalset/score.py`: `create_local_model`, `transcribe_local`, `post_process_transcription`
+- `src/whisperwriter/evalset/score.py`: `create_local_model`, `transcribe_local`, `post_process_transcription`
   (deliberately never `transcribe`, which would save recordings and append to `index.tsv`).
-- `src/evalset/store.py`: reads `index.tsv` column 1 (the wav name).
-- `src/ui/correction_popup.py`: reads `index.tsv` and the recordings folder (same
+- `src/whisperwriter/evalset/store.py`: reads `index.tsv` column 1 (the wav name).
+- `src/whisperwriter/ui/correction_popup.py`: reads `index.tsv` and the recordings folder (same
   `WHISPER_RECORDINGS_DIR`).
-- `src/config_models.py`: `parse_replacement_rules`, `REPLACEMENT_LOOSE_NON_ASCII` (validation).
-- `src/ui/settings_widgets.py`: lazy `import transcription` for the replacements rule editor.
-- `src/whispercpp_backend.py`: mirrors `TEMPERATURE_FALLBACK_STEP` in a comment/constant.
+- `src/whisperwriter/config_models.py`: `parse_replacement_rules`, `REPLACEMENT_LOOSE_NON_ASCII` (validation).
+- `src/whisperwriter/ui/settings_widgets.py`: lazy `from whisperwriter import transcription` for the replacements rule editor.
+- `src/whisperwriter/whispercpp_backend.py`: mirrors `TEMPERATURE_FALLBACK_STEP` in a comment/constant.
 - `tools/make_drafts.py`: mirrors the post-processing pipeline (a copy, must be kept in step).
 - Tests: `test_replacements_dsl.py`, `test_windows_default_config.py`, `test_whispercpp_backend.py`,
   `test_lazy_import.py`, `test_config_rc4d.py`, `test_settings_widgets.py`,

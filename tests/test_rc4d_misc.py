@@ -20,12 +20,12 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from semantic_qt import tokens  # noqa: E402
+from whisperwriter.semantic_qt import tokens  # noqa: E402
 
 
 class N1PasteNotices(unittest.TestCase):
     def announce(self, kind):
-        import main
+        from whisperwriter import main
         host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
         host.tray_icon = mock.Mock()
         host.rec_indicator = mock.Mock()
@@ -52,7 +52,7 @@ class N1PasteNotices(unittest.TestCase):
 
 class I1I2IndicatorWithoutCompositor(unittest.TestCase):
     def test_the_selection_logic(self):
-        from ui import rec_indicator as ri
+        from whisperwriter.ui import rec_indicator as ri
         self.assertTrue(ri.needs_mask('xcb', compositor=False))
         self.assertFalse(ri.needs_mask('xcb', compositor=True))
         self.assertFalse(ri.needs_mask('wayland', compositor=False))
@@ -60,7 +60,7 @@ class I1I2IndicatorWithoutCompositor(unittest.TestCase):
         self.assertFalse(ri.needs_mask('offscreen', compositor=False))
 
     def badge(self, compositor):
-        from ui import rec_indicator as ri
+        from whisperwriter.ui import rec_indicator as ri
         b = ri.RecIndicator(platform_name='xcb', compositor_probe=lambda: compositor)
         self.addCleanup(b.deleteLater)
         b.updateStatus('recording')
@@ -98,7 +98,7 @@ class I1I2IndicatorWithoutCompositor(unittest.TestCase):
 
 class CP1StatusIconsArePhosphor(unittest.TestCase):
     def test_each_status_has_a_phosphor_icon_and_a_fomantic_colour(self):
-        from ui import correction_popup as cp
+        from whisperwriter.ui import correction_popup as cp
         self.assertEqual(cp.STATUS_ICONS, {
             'edit': ('pencil-simple', tokens.BLUE), 'accept': ('check-circle', tokens.GREEN),
             'exclude': ('x-circle', tokens.RED), 'weak': ('question', tokens.GREY)})
@@ -109,7 +109,7 @@ class CP1StatusIconsArePhosphor(unittest.TestCase):
     def test_the_icon_is_drawn_in_its_colour(self):
         from PySide6.QtCore import QSize
         from PySide6.QtGui import QColor
-        from ui import correction_popup as cp
+        from whisperwriter.ui import correction_popup as cp
         image = cp.status_icon('accept', 20).pixmap(QSize(20, 20)).toImage()
         # fully opaque pixels only: partly covered edge pixels carry premultiply rounding
         opaque = [QColor(image.pixel(x, y)) for x in range(20) for y in range(20)
@@ -121,7 +121,7 @@ class CP1StatusIconsArePhosphor(unittest.TestCase):
                           for x in range(20) for y in range(20)}, {0})
 
     def test_no_emoji_left(self):
-        with open(os.path.join(REPO, 'src', 'ui', 'correction_popup.py'), encoding='utf-8') as f:
+        with open(os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'correction_popup.py'), encoding='utf-8') as f:
             source = f.read()
         self.assertTrue('STATUS_ICONS' in source, 'control')
         for emoji in ('✏', '✅', '❌', '❔', 'EMOJI_FONT'):
@@ -130,11 +130,11 @@ class CP1StatusIconsArePhosphor(unittest.TestCase):
 
 # (module, names) the wave-1 tracks defined locally; item 11 moved them into the tokens.
 MOVED_TOKENS = {
-    'ui.correction_popup': ('BODY_BACKGROUND', 'READONLY_BACKGROUND', 'READONLY_TEXT',
+    'whisperwriter.ui.correction_popup': ('BODY_BACKGROUND', 'READONLY_BACKGROUND', 'READONLY_TEXT',
                             'TABLE_ROW_BORDER', 'LIGHT_TEXT', 'KEYCAP_FONT_EM',
                             'KEYCAP_PADDING_EM', 'CELL_PADDING_EM'),
-    'semantic_qt.waveform': ('WAVE_UNPLAYED', 'WAVE_BAR_PX', 'WAVE_GAP_PX', 'WAVE_PLAYHEAD_PX'),
-    'ui.rec_indicator': ('RED', 'LABEL_BACKGROUND', 'LABEL_TEXT', 'ENGRAVE_INK',
+    'whisperwriter.semantic_qt.waveform': ('WAVE_UNPLAYED', 'WAVE_BAR_PX', 'WAVE_GAP_PX', 'WAVE_PLAYHEAD_PX'),
+    'whisperwriter.ui.rec_indicator': ('RED', 'LABEL_BACKGROUND', 'LABEL_TEXT', 'ENGRAVE_INK',
                          'LABEL_PADDING_EM', 'LABEL_ICON_GAP_EM', 'ABSOLUTE_RADIUS_PX',
                          'BADGE_MARGIN_EM', 'PULSE_MS', 'PULSE_MIN_OPACITY',
                          'BADGE_BACKGROUND_OPACITY'),
@@ -178,10 +178,10 @@ class E1EvalToolIsThemed(unittest.TestCase):
         launcher = importlib.util.module_from_spec(spec)
         loader.exec_module(launcher)
         order = []
-        from ui import theme
+        from whisperwriter.ui import theme
         tmp = tempfile.mkdtemp()
         with mock.patch.object(theme, 'apply_theme', side_effect=lambda app: order.append('theme')), \
-                mock.patch('evalset.ui.ListenWindow', side_effect=lambda d: order.append('window') or d):
+                mock.patch('whisperwriter.evalset.ui.ListenWindow', side_effect=lambda d: order.append('window') or d):
             window = launcher.build(APP, 'listen', tmp, os.path.join(tmp, 'script.txt'))
         self.assertEqual(order, ['theme', 'window'])
         self.assertEqual(window, tmp)

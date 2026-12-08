@@ -52,8 +52,8 @@ def main():
 def build(app, mode, rec_dir, script):
     """Theme the application (every window is themed, ui-design.md), then make the window:
     the theme must come first, so its widgets are created with the theme's font."""
-    from ui import theme
-    from evalset import ui as evalset_ui
+    from whisperwriter.ui import theme
+    from whisperwriter.evalset import ui as evalset_ui
     theme.apply_theme(app)
     if mode == 'listen':
         return evalset_ui.ListenWindow(rec_dir)

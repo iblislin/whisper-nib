@@ -4,7 +4,7 @@
 """Export the desktop dictation settings for the iOS app and publish them to its repo.
 
 Reads the live src/config.yaml (read-only, deep-merged over the defaults of the config
-models in src/config_models.py exactly like ConfigManager does; profiles are NOT applied) and
+models in src/whisperwriter/config_models.py exactly like ConfigManager does; profiles are NOT applied) and
 writes ios-settings.json:
 
     {"schema_version": N, "min_app_build": B, "generated_at": ISO8601,
@@ -47,7 +47,7 @@ import yaml
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_PATH = os.path.join(REPO, 'src', 'config.yaml')
-SCHEMA_PATH = None   # None: the defaults of src/config_models.py; a path: a YAML schema
+SCHEMA_PATH = None   # None: the defaults of src/whisperwriter/config_models.py; a path: a YAML schema
 OUT_PATH = os.path.join(REPO, 'ios-settings.json')
 IOS_REPO = os.path.expanduser('~/git/whisper-dictate-ios')
 IOS_REL_PATH = os.path.join('settings', 'ios-settings.json')
@@ -84,8 +84,8 @@ def load_config(config_path=CONFIG_PATH, schema_path=SCHEMA_PATH):
                 source[key] = value
 
     sys.path.insert(0, os.path.join(REPO, 'src'))
-    import config_models
-    import config_upgrade
+    from whisperwriter import config_models
+    from whisperwriter import config_upgrade
     if schema_path is None:
         config = config_models.Config().model_dump()
     else:

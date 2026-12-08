@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Tests for src/whispercpp_tokens.py (#49): the prompt token count whisper.cpp would report,
+Tests for src/whisperwriter/whispercpp_tokens.py (#49): the prompt token count whisper.cpp would report,
 computed from the ggml model file instead of by a whisper-server request.
 
 Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_whispercpp_tokens
@@ -22,7 +22,7 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-import whispercpp_tokens as wt  # noqa: E402
+from whisperwriter import whispercpp_tokens as wt  # noqa: E402
 
 FIXTURE = os.path.join(REPO, 'tests', 'fixtures', 'whispercpp_token_counts.json')
 BUNDLED = os.path.join(REPO, 'assets', 'whisper-tokenizer.json')
@@ -86,7 +86,7 @@ class GoldenCounts(unittest.TestCase):
             from tokenizers import Tokenizer
         except ImportError:
             self.skipTest('tokenizers is not installed')
-        import prompt_budget
+        from whisperwriter import prompt_budget
         hf = Tokenizer.from_file(BUNDLED)
         differing = [p for p, n in self.cases
                      if p.strip() and prompt_budget.count_tokens(p, hf) != n]

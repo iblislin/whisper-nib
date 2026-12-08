@@ -1,0 +1,159 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+The application-wide look: Semantic UI 2.5.0 through the `semantic_qt` package, plus
+WhisperWriter's own choices on top of it (one base font size, the field label size, the tray
+menu font, the bundled tick and caret images).
+
+Every colour, radius, padding and font weight comes from semantic-ui-css 2.5.0 (MIT) via
+`semantic_qt.tokens`; docs/ui-theme.md says which rule each value comes from. This module
+re-exports those tokens, so `theme.PRIMARY` and friends keep working for every window.
+
+apply_theme(app) is called once, right after the QApplication is created (main.py).
+"""
+import os
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QFontInfo, QFontMetrics, QPalette
+from PySide6.QtWidgets import QApplication, QStyledItemDelegate
+
+from whisperwriter import app_paths
+from whisperwriter.semantic_qt import stylesheet as _sheet
+from whisperwriter.semantic_qt.form import qcolor
+from whisperwriter.semantic_qt.app import (  # noqa: F401  (re-exported)
+    install_theme_helpers, remove_theme_helpers, theme_helpers,
+)
+from whisperwriter.semantic_qt.stylesheet import (  # noqa: F401  (re-exported)
+    ERROR, GROUP_FOCUS, GROUP_POSITION, ICON_VARIANT, PRIMARY_VARIANT, ROLE, SECONDARY_VARIANT,
+    VARIANT,
+)
+from whisperwriter.semantic_qt.tokens import *  # noqa: F401,F403  (re-exported Semantic UI tokens)
+from whisperwriter.semantic_qt.tokens import INPUT_PADDING_EM, px
+
+# One font size for the whole application. 13 pt is what the correction popup has used
+# since 2026-10-23 (the size the user asked for there); the settings window and the other
+# windows now share it. Qt 6 reports logical DPI 96 where Qt 5 reported ~107 on the user's
+# X display, so the same point size renders ~10 % smaller than it did under Qt 5; this is
+# a point size, so Windows display scaling (Qt 6 high-DPI, automatic) still applies on top.
+BASE_FONT_PT = 13
+# Form field labels: a little larger than the base font, bold (user, 2026-12-05). Semantic's
+# own field label is 0.92857143em; this is a deliberate WhisperWriter deviation.
+LABEL_FONT_PT = BASE_FONT_PT + 1
+# The tray menu's font is the base font (13 pt): Windows would otherwise draw menus in its
+# own 9 pt menu font, which the user found too small (2026-12-05).
+MENU_FONT_PT = BASE_FONT_PT
+
+# rc.5 item 26, the correction list's continuous sessions (docs/ui-theme.md): the line on the
+# left of a session's rows is Semantic's coloured edge (`.ui.blue.segment` 2px solid #2185D0, at
+# the 14 px rem: scale it with `scaled()`), here in PRIMARY; the small header above the session
+# is `.ui.sub.header` (0.85714286em, bold) in the muted help colour, not upper-cased.
+SESSION_LINE_PX = 2
+SESSION_HEADER_FONT_EM = 0.85714286
+SESSION_HEADER_TEXT = HINT_TEXT
+SESSION_HEADER_GAP_EM = 0.5      # between the line's edge and the header text (ours)
+
+# #16, the activity heatmap on the 「狀態」 page (docs/ui-theme.md). Fomantic has no calendar
+# heatmap, so these are WhisperWriter's own, derived from Fomantic tokens where possible:
+# levels 1-4 are PRIMARY mixed with white (HEATMAP_LEVEL_SHARES of PRIMARY), "nothing" is a
+# neutral grey close to rgba(0,0,0,.075) on white (the approved mock's #EBEDF0).
+HEATMAP_EMPTY = '#EBEDF0'
+HEATMAP_LEVEL_SHARES = (0.25, 0.5, 0.75, 1.0)
+HEATMAP_STEP_MIN_EM = 0.5        # a week column (cell + gap) is as wide as the page allows,
+HEATMAP_STEP_MAX_EM = 0.9        # between these (about 15 px at 13 pt: the mock's 12 + 3)
+HEATMAP_CELL_SHARE = 0.8         # of a step is the cell; the rest is the gap (the mock's 12 : 3)
+HEATMAP_RADIUS_EM = 0.12         # a cell's corner (the mock's 2 px at 15 px)
+HEATMAP_RING_SHARE = 0.1         # the hovered cell's PRIMARY ring, of a step
+HEATMAP_LABEL_FONT_EM = SESSION_HEADER_FONT_EM       # the month and weekday names, `.ui.sub.header`
+HEATMAP_LABEL_GAP_EM = 0.5       # between the names and the grid
+
+CHECKMARK_IMAGE = 'theme-checkmark.png'     # drawn by tools/make_theme_icons.py
+CARET_IMAGE = 'theme-caret-down.png'
+CARET_UP_IMAGE = 'theme-caret-up.png'
+
+
+def _px(em, base_px):
+    return px(em, base_px)
+
+
+def asset_url(name):
+    """An absolute, forward-slash path for a stylesheet url() (works on Windows too)."""
+    return os.path.join(app_paths.bundle_dir(), 'assets', name).replace('\\', '/')
+
+
+def mark(button, variant):
+    """Give a button one of Semantic's variants and make an already-polished one restyle."""
+    button.setProperty(VARIANT, variant)
+    button.style().unpolish(button)
+    button.style().polish(button)
+    return button
+
+
+def style_combo_items(combo):
+    """Let the stylesheet's dropdown item rules reach combo's list.
+
+    Fusion's combo box draws its list with a private delegate that ignores
+    `QAbstractItemView::item` padding and colours (seen in an offscreen grab, 2026-12-05);
+    a QStyledItemDelegate honours them. semantic_qt.Dropdown does this itself.
+    """
+    combo.setItemDelegate(QStyledItemDelegate(combo))
+    return combo
+
+
+def row_min_height(font=None):
+    """ROW_MIN_HEIGHT: the height of a single-line Semantic input at the given font (default:
+    the application font, i.e. BASE_FONT_PT): its line height + INPUT_PADDING_EM top and
+    bottom + the 1 px borders. Every label + value row in a form is at least this tall in its
+    control area, so a toggle or button-group row is never thinner than an input row."""
+    font = font or QApplication.font()
+    base_px = QFontInfo(font).pixelSize()
+    return QFontMetrics(font).lineSpacing() + 2 * px(INPUT_PADDING_EM[0], base_px) + 2
+
+
+def build_stylesheet(base_px):
+    """The stylesheet for a base font of base_px logical pixels."""
+    menu_font_px = max(base_px, round(base_px * MENU_FONT_PT / BASE_FONT_PT))
+    label_font_px = max(base_px, round(base_px * LABEL_FONT_PT / BASE_FONT_PT))
+    return _sheet.build_stylesheet(
+        base_px, checkmark_url=asset_url(CHECKMARK_IMAGE), caret_url=asset_url(CARET_IMAGE),
+        menu_font_px=menu_font_px, label_font_px=label_font_px,
+        caret_up_url=asset_url(CARET_UP_IMAGE))
+
+
+def apply_theme(app):
+    """Set the base font size, the light colour scheme and the stylesheet on app.
+
+    Fusion is used on every platform: the native Windows 11 and macOS styles draw some
+    controls themselves and ignore parts of a stylesheet (tabs, combo boxes), so the same
+    stylesheet would look different per platform. Semantic UI is a light theme, so the
+    colour scheme is pinned to light; otherwise a dark Windows setting would give the
+    palette's light text on the stylesheet's white inputs.
+    """
+    app.setStyle('Fusion')
+    hints = app.styleHints()
+    if hasattr(hints, 'setColorScheme'):
+        hints.setColorScheme(Qt.ColorScheme.Light)
+    palette = app.palette()
+    palette.setColor(QPalette.Link, QColor(LINK))   # rich-text links, e.g. the updater dialog
+    # site.css `body { color: rgba(0,0,0,.87) }` and `::selection { background: #CCE2FF }` for the
+    # text a stylesheet does not colour (a plain QLabel, selected label text). Only the Active
+    # and Inactive groups: the Disabled group keeps Fusion's own grey (#BEBEBE, within 4 levels
+    # of DISABLED_TEXT over white; tests/test_semantic_states.py measures it).
+    text = qcolor(TEXT)
+    for group in (QPalette.Active, QPalette.Inactive):
+        for role in (QPalette.WindowText, QPalette.Text, QPalette.ButtonText, QPalette.HighlightedText):
+            palette.setColor(group, role, text)
+        palette.setColor(group, QPalette.Highlight, QColor(SELECTION_BACKGROUND))
+    # A stylesheet cannot colour placeholder text; the palette can.
+    palette.setColor(QPalette.PlaceholderText, QColor(*PLACEHOLDER_RGBA))
+    # Tooltips: Semantic's popup colours (the stylesheet sets border and padding).
+    palette.setColor(QPalette.ToolTipBase, QColor(POPUP_BACKGROUND))
+    palette.setColor(QPalette.ToolTipText, QColor(0, 0, 0, round(0.87 * 255)))
+    app.setPalette(palette)
+    font = app.font()
+    font.setPointSize(BASE_FONT_PT)
+    app.setFont(font)
+    base_px = QFontInfo(font).pixelSize()
+    app.setStyleSheet(build_stylesheet(base_px))
+    # Tooltip font, the scroll bars' fade, plain tooltips wrapped (semantic_qt.app).
+    install_theme_helpers(app)
+    return base_px

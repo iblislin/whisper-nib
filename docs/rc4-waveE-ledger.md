@@ -54,7 +54,7 @@ first run before the implementation; green = the full suite
 - U4 settings: save notice and discard question go through Modal
 
 ### T — tokens (item 6)
-- T1 `src/evalset/ui.py` uses theme tokens, no colour literal
+- T1 `src/whisperwriter/evalset/ui.py` uses theme tokens, no colour literal
 - T2 the correction popup's keycaps use the `key` role (no inline QSS)
 
 ## Ledger

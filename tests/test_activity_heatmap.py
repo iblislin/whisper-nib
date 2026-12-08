@@ -29,8 +29,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_settings_widgets import patched_config  # noqa: E402
-from ui import activity_heatmap as ah  # noqa: E402
-from ui import theme  # noqa: E402
+from whisperwriter.ui import activity_heatmap as ah  # noqa: E402
+from whisperwriter.ui import theme  # noqa: E402
 
 TODAY = datetime.date(2026, 12, 7)          # a Monday
 DAY = datetime.date(2026, 11, 3)            # a Tuesday
@@ -303,7 +303,7 @@ class Refresh(unittest.TestCase):
 class OnTheStatusPage(unittest.TestCase):
     def setUp(self):
         patched_config(self)
-        from ui import status_page as sp
+        from whisperwriter.ui import status_page as sp
         self.page = sp.StatusPage()
         self.addCleanup(dispose, self.page)
 

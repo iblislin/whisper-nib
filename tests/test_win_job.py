@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The Job Object that kills whisper-server.exe with the app (src/win_job.py), and its use in
+The Job Object that kills whisper-server.exe with the app (src/whisperwriter/win_job.py), and its use in
 WhisperCppServer.start.
 
 Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_win_job
@@ -18,8 +18,8 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-import win_job  # noqa: E402
-import whispercpp_backend as wcpp  # noqa: E402
+from whisperwriter import win_job  # noqa: E402
+from whisperwriter import whispercpp_backend as wcpp  # noqa: E402
 
 
 class Structures(unittest.TestCase):

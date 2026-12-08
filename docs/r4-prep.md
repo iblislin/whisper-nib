@@ -19,7 +19,7 @@ LoRA 超參數）＋你自己標註過的錄音。公開資料照舊全部放進
 
 `tools/build_r4_user_set.py` 做的事：
 
-- 讀 `recordings/corrections.jsonl`，每個 wav 取**最後一筆**有 action 的紀錄（與 `src/ui/correction_popup.py` 同一規則），
+- 讀 `recordings/corrections.jsonl`，每個 wav 取**最後一筆**有 action 的紀錄（與 `src/whisperwriter/ui/correction_popup.py` 同一規則），
   只留 `accept` / `edit`；參考答案用 `corrected`，**從不使用 `draft`**。
 - 標籤正規化從遠端 GPU 機器的 `clean_labels.py` 與 `label_norm_r31.py` 逐字移植（順序同 `build_train_mix_r31.py`：先清 CJK 間空白，
   再 `normalise_label`），並以兩支原檔自己的 self-test 案例驗證一致。另外先去掉頭尾空白。
@@ -116,4 +116,4 @@ ssh gpu-host 'find ~/gpu-train/private-r4 ~/gpu-train/train/r4data/real ~/gpu-tr
 ```
 
 模型在 `gpu-host:~/gpu-train/models/r4/r4-final-ct2`（CT2 fp16，faster-whisper 可直接載入）。
-個人聲音上的比較請用本機的 eval set 評分工具（`src/evalset/score.py`），不要用舊的 22 段標註集，那份偏向 r3。
+個人聲音上的比較請用本機的 eval set 評分工具（`src/whisperwriter/evalset/score.py`），不要用舊的 22 段標註集，那份偏向 r3。

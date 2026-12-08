@@ -83,7 +83,7 @@ Status: list closed by the user 2026-12-06 (feedback while testing rc.4). Bindin
 
 18. **Duration scale** for WhisperWriter's OWN animations (ones Fomantic does not define):
     `DURATION_FAST_MS = 300`, `DURATION_BASE_MS = 600`, `DURATION_SLOW_MS = 1200`,
-    `DURATION_EXTRA_SLOW_MS = 2400` in `src/semantic_qt/tokens.py`; the recording pulse uses
+    `DURATION_EXTRA_SLOW_MS = 2400` in `src/whisperwriter/semantic_qt/tokens.py`; the recording pulse uses
     EXTRA_SLOW (2400 ms per breath, was 1600 — the user found it too fast). Values copied from
     Fomantic components (toggle 300, popup 200, modal 500 …) stay as they are (one-to-one).
     Record the scale in `.claude/rules/ui-design.md` and `docs/ui-theme.md`.
@@ -99,7 +99,7 @@ Status: list closed by the user 2026-12-06 (feedback while testing rc.4). Bindin
     Screenshots from the rc.5 UI, taken after the UI items land.
 
 20. **No pause** (decided 2026-12-06): remove the main window's 暫停／繼續 button and the whole
-    pause state — `pauseToggled` / `set_paused` / `self.paused` in `src/main.py`, the
+    pause state — `pauseToggled` / `set_paused` / `self.paused` in `src/whisperwriter/main.py`, the
     activation guard that ignores keys while paused, the `paused` tray tooltip state, the
     button's icons and strings, and their tests. Once started, the app always listens for the
     activation key; to stop listening the user exits the program (tray 結束). The header keeps
@@ -146,7 +146,7 @@ Status: list closed by the user 2026-12-06 (feedback while testing rc.4). Bindin
       shows a notice (「請先下載模型，或在設定改用 API 模式」) instead of recording; API mode works
       without any model. The frozen app's `selftest` gets a no-model case that must pass.
     - 「下載模型」: lists the models of the models release through the GitHub API with the same
-      read-only update token as the updater (`src/updater.py`; never log or show it), with size
+      read-only update token as the updater (`src/whisperwriter/updater.py`; never log or show it), with size
       and a short description (q8_0 recommended; f16 more accurate, larger); downloads in the
       existing Progress-in-Modal with cancel, to a temp file, verifies SHA-256 against the
       release's SHA256SUMS.txt, then renames atomically; a failed or cancelled download leaves
@@ -172,7 +172,7 @@ Status: list closed by the user 2026-12-06 (feedback while testing rc.4). Bindin
     remembered per model path). No percentage: neither whisper-server nor faster-whisper reports
     load progress. The left tab column stays usable; the bottom action bar is disabled while
     the overlay is up. Same overlay for the first model load after a model download (item 22).
-    Generic `Dimmer` + `Loader` components go in `src/semantic_qt/`.
+    Generic `Dimmer` + `Loader` components go in `src/whisperwriter/semantic_qt/`.
 
 24. **Live waveform in the REC label** (decided 2026-12-06): while recording, the floating
     label shows a scrolling waveform of the last ~3 s on the SAME line, after the REC text; the
@@ -184,7 +184,7 @@ Status: list closed by the user 2026-12-06 (feedback while testing rc.4). Bindin
     Must not cost the audio path (no work in the PortAudio callback beyond computing a peak).
 
 25. **Correction history length is a setting** (decided 2026-12-06): today `MAX_ENTRIES = 100`
-    and `TAIL_BYTES = 512 KiB` are constants in `src/ui/correction_panel.py`. New int setting
+    and `TAIL_BYTES = 512 KiB` are constants in `src/whisperwriter/ui/correction_panel.py`. New int setting
     on the 修正視窗 settings tab (title "Entries in the list", zh-TW 「清單顯示筆數」; default
     100, 10–1000, step 10, `apply: live`); `read_recent` reads backwards from the end of
     index.tsv until it has that many parsed entries (no fixed byte window). Tooltip: this is

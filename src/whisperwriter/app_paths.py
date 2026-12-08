@@ -1,0 +1,259 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+Where the app's files live: the development checkout, or a frozen (PyInstaller) install.
+
+The development layout is unchanged: the user config is the relative path src/config.yaml
+and the process runs from the repository root, as bin/whisperwriter and the Windows
+launchers arrange. In the frozen Windows build (docs/windows-msi.md):
+
+    <install dir>\\WhisperWriter.exe        sys.executable; read-only by convention
+    <install dir>\\_internal\\              sys._MEIPASS: Python, Qt, assets, schema,
+                                            default-config.yaml
+    <install dir>\\whisper.cpp\\            whisper-server.exe and its DLLs
+    <install dir>\\models\\                 ggml model, Silero VAD model, variant.txt
+    %APPDATA%\\WhisperWriter\\              per-user and writable: config.yaml (seeded
+                                            from default-config.yaml on first run),
+                                            whisperwriter.log, recordings\\,
+                                            logs\\whisper-server.log
+
+Relative paths in model_options.whispercpp are resolved against the install dir, so the
+shipped default config does not depend on where the MSI put the app.
+
+Everything here is a pure function of its arguments or of sys/os.environ, so the
+resolution rules are testable on Linux by passing `frozen`, `executable`, `meipass` and
+`environ` explicitly.
+"""
+import os
+import shutil
+import sys
+
+APP_DIR_NAME = 'WhisperWriter'
+CONFIG_FILE = 'config.yaml'
+DEFAULT_CONFIG_FILE = 'default-config.yaml'
+LOG_FILE = 'whisperwriter.log'
+LOG_DIR_NAME = 'logs'
+RECORDINGS_ENV = 'WHISPER_RECORDINGS_DIR'   # read by transcription and ui.correction_popup
+DEV_CONFIG_PATH = os.path.join('src', 'config.yaml')
+
+# src/whisperwriter/app_paths.py -> the repository root, three levels up
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def is_frozen(frozen=None):
+    """True inside a PyInstaller bundle."""
+    return bool(getattr(sys, 'frozen', False)) if frozen is None else bool(frozen)
+
+
+def bundle_dir(frozen=None, meipass=None):
+    """Read-only resources (assets, schema, default config): _MEIPASS, or the repo root."""
+    if is_frozen(frozen):
+        return meipass or getattr(sys, '_MEIPASS', None) or os.path.dirname(sys.executable)
+    return _REPO_ROOT
+
+
+def install_dir(frozen=None, executable=None):
+    """The directory holding the executable (frozen), or the repo root (development)."""
+    if is_frozen(frozen):
+        return os.path.dirname(os.path.abspath(executable or sys.executable))
+    return _REPO_ROOT
+
+
+def user_data_dir(environ=None):
+    """%APPDATA%\\WhisperWriter; ~/.config/WhisperWriter where APPDATA is unset."""
+    environ = os.environ if environ is None else environ
+    base = environ.get('APPDATA') or os.path.join(os.path.expanduser('~'), '.config')
+    return os.path.join(base, APP_DIR_NAME)
+
+
+LOAD_TIMES_FILE = 'load-times.json'
+
+
+def load_times_path(environ=None):
+    """How long each model took to load last time (load_times.py): a small JSON next to the
+    config, in the per-user data dir -- not in config.yaml, which holds settings only."""
+    return os.path.join(user_data_dir(environ), LOAD_TIMES_FILE)
+
+
+DAILY_STATS_FILE = 'daily-stats.json'
+
+
+def daily_stats_path(environ=None):
+    """The per-day dictation counters (daily_stats.py): counts only, kept for good, in the
+    per-user data dir -- not in the recordings folder, which is rotated."""
+    return os.path.join(user_data_dir(environ), DAILY_STATS_FILE)
+
+
+RECORDINGS_DIR_NAME = 'recordings'
+_UNSET = object()
+# Folders the configuration chose (misc.recordings_dir / misc.log_dir), set once at start by
+# configure(); None means the default. A change takes effect at the next start (saving the
+# settings restarts the app).
+_configured = {'recordings_dir': None, 'log_dir': None}
+
+
+def configure(recordings_dir=None, log_dir=None):
+    """Remember the configured folders (None = default). Called once the config is loaded."""
+    _configured['recordings_dir'] = recordings_dir or None
+    _configured['log_dir'] = log_dir or None
+
+
+def default_log_dir(environ=None):
+    """
+    %APPDATA%\\WhisperWriter\\logs (whisper-server.log and its rotated copies);
+    ~/.config/WhisperWriter/logs where APPDATA is unset, i.e. on Linux, where the app has
+    no other log directory (its console output goes to the systemd journal).
+    """
+    return os.path.join(user_data_dir(environ), LOG_DIR_NAME)
+
+
+def log_dir(environ=None, configured=_UNSET):
+    """The log folder: misc.log_dir when set, else default_log_dir(). `configured` defaults
+    to what configure() was given."""
+    if configured is _UNSET:
+        configured = _configured['log_dir']
+    return configured or default_log_dir(environ)
+
+
+def default_recordings_dir(environ=None, frozen=None):
+    """%APPDATA%\\WhisperWriter\\recordings in the frozen build, <repo>/recordings otherwise."""
+    if is_frozen(frozen):
+        return os.path.join(user_data_dir(environ), RECORDINGS_DIR_NAME)
+    return os.path.join(_REPO_ROOT, RECORDINGS_DIR_NAME)
+
+
+def recordings_dir_source(configured=_UNSET, environ=None):
+    """Which rule decides the recordings folder: 'env' (WHISPER_RECORDINGS_DIR), 'config'
+    (misc.recordings_dir) or 'default'."""
+    environ = os.environ if environ is None else environ
+    if configured is _UNSET:
+        configured = _configured['recordings_dir']
+    if environ.get(RECORDINGS_ENV):
+        return 'env'
+    return 'config' if configured else 'default'
+
+
+def recordings_dir(configured=_UNSET, environ=None, frozen=None):
+    """The recordings folder: WHISPER_RECORDINGS_DIR > misc.recordings_dir > the default.
+    Changing it does not move recordings already saved in the old folder."""
+    environ = os.environ if environ is None else environ
+    if configured is _UNSET:
+        configured = _configured['recordings_dir']
+    source = recordings_dir_source(configured, environ)
+    if source == 'env':
+        return environ[RECORDINGS_ENV]
+    if source == 'config':
+        return configured
+    return default_recordings_dir(environ, frozen)
+
+
+def user_config_path(frozen=None, environ=None):
+    """
+    The config file ConfigManager reads and the settings window writes.
+
+    Development: the relative src/config.yaml, exactly as before (the process runs from the
+    repo root). Frozen: %APPDATA%\\WhisperWriter\\config.yaml, because the install dir is
+    not the place for per-user, writable state.
+    """
+    if is_frozen(frozen):
+        return os.path.join(user_data_dir(environ), CONFIG_FILE)
+    return DEV_CONFIG_PATH
+
+
+def resolve_install_path(path, frozen=None, executable=None):
+    """
+    Resolve a configured file path: ~ and %VAR%/$VAR are expanded, and a relative result
+    is taken relative to install_dir(). None or '' is returned unchanged.
+    """
+    if not path:
+        return path
+    path = os.path.expanduser(os.path.expandvars(path))
+    if os.path.isabs(path):
+        return path
+    return os.path.normpath(os.path.join(install_dir(frozen, executable), path))
+
+
+def folder_problem(path):
+    """Why a configured folder cannot be used (interface language), or None. A folder that does
+    not exist yet is fine when it can be created (it is created on first use)."""
+    if not path:
+        return None
+    from whisperwriter.i18n import translate    # lazily: this module runs before anything imports Qt
+    path = os.path.expanduser(os.path.expandvars(path))
+    if os.path.exists(path):
+        if not os.path.isdir(path):
+            return translate('app_paths', 'This is not a folder')
+        if not os.access(path, os.W_OK):
+            return translate('app_paths', 'No permission to write to this folder')
+        return None
+    parent = os.path.dirname(os.path.abspath(path))
+    while parent and not os.path.exists(parent):
+        up = os.path.dirname(parent)
+        if up == parent:
+            break
+        parent = up
+    if not os.access(parent, os.W_OK):
+        return translate('app_paths',
+                         'The folder does not exist and cannot be created (no write permission)')
+    return None
+
+
+def file_problem(path):
+    """Why a configured file cannot be used (interface language), or None."""
+    if not path:
+        return None
+    from whisperwriter.i18n import translate
+    resolved = resolve_install_path(path)
+    if not os.path.isfile(resolved):
+        return translate('app_paths', 'File not found')
+    return None
+
+
+def seed_user_config(config_path, default_path):
+    """
+    Copy the bundled default config to `config_path` if no config exists there yet.
+
+    Never overwrites: an existing file is the user's, edited or not.
+
+    Returns:
+        bool: True if the file was created now.
+    """
+    if os.path.exists(config_path):
+        return False
+    os.makedirs(os.path.dirname(config_path) or '.', exist_ok=True)
+    shutil.copyfile(default_path, config_path)
+    return True
+
+
+def prepare_frozen_environment():
+    """
+    Set up a frozen run before anything reads config or assets; a no-op in development.
+
+    - stdout/stderr go to %APPDATA%\\WhisperWriter\\whisperwriter.log when the windowed
+      executable has none (print() would otherwise vanish, and a traceback with it);
+    - the working directory becomes the bundle dir, so the relative 'assets/...' paths
+      used throughout the UI resolve;
+    - recordings go to %APPDATA%\\WhisperWriter\\recordings by default (recordings_dir());
+    - the user config is seeded from the bundled default-config.yaml on first run.
+
+    Returns:
+        dict | None: the paths in use (frozen), or None (development).
+    """
+    if not is_frozen():
+        return None
+    data = user_data_dir()
+    os.makedirs(data, exist_ok=True)
+    if sys.stdout is None or sys.stderr is None:
+        log = open(os.path.join(data, LOG_FILE), 'a', encoding='utf-8', buffering=1)
+        if sys.stdout is None:
+            sys.stdout = log
+        if sys.stderr is None:
+            sys.stderr = log
+    os.chdir(bundle_dir())
+    # Recordings: no WHISPER_RECORDINGS_DIR is pre-set any more (rc.4), since it would hide
+    # misc.recordings_dir; recordings_dir() resolves the same %APPDATA% default itself.
+    config = user_config_path()
+    seeded = seed_user_config(config, os.path.join(bundle_dir(), DEFAULT_CONFIG_FILE))
+    if seeded:
+        print(f'First run: wrote the default configuration to {config}')
+    return {'config': config, 'data': data, 'seeded': seeded}

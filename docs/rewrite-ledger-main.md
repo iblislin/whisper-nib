@@ -1,5 +1,9 @@
 # Rewrite ledger: `src/main.py` and `run.py` (clean room, issue #2)
 
+> Paths in this record are the ones the files had at the time and are kept as written, since
+> the record states which paths were or were not examined. Since #18 (2026-12-08) the modules
+> live in the package `src/whisperwriter/` (`src/X.py` is now `src/whisperwriter/X.py`).
+
 The old `src/main.py` and `run.py` were removed with `git rm` without being opened (commit
 `656b295`, which also removed the old `requirements.txt` unread); the new files were written from
 `docs/rewrite-specs/main.md` (run.py is its section 21), `tests/rewrite_specs/test_main_spec.py`,

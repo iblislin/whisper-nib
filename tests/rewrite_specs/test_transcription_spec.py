@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Characterization tests for src/transcription.py (clean-room rewrite, issue #2).
+Characterization tests for src/whisperwriter/transcription.py (clean-room rewrite, issue #2).
 
 They pin the behaviour described in docs/rewrite-specs/transcription.md through the module's
 public names. Faked: the OpenAI client class, faster-whisper (`faster_whisper` in sys.modules),
@@ -35,9 +35,9 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-import app_paths  # noqa: E402
-import transcription as tr  # noqa: E402
-from utils import ConfigManager  # noqa: E402
+from whisperwriter import app_paths  # noqa: E402
+from whisperwriter import transcription as tr  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
 
 AUDIO = (np.arange(3200, dtype=np.int16) - 1600) * 7   # 0.2 s of int16 samples
 
@@ -143,6 +143,18 @@ def fake_whispercpp_module(record):
     module.parse_options = parse_options
     module.WhisperCppBackend = WhisperCppBackend
     return module
+
+
+def install_whispercpp(module):
+    """Make `module` the whisper.cpp backend for the code under test. #18: `from whisperwriter
+    import whispercpp_backend` takes the package's attribute before sys.modules, so a fake has
+    to replace both, and both are put back afterwards."""
+    import contextlib
+    import whisperwriter
+    stack = contextlib.ExitStack()
+    stack.enter_context(mock.patch.dict(sys.modules, {'whisperwriter.whispercpp_backend': module}))
+    stack.enter_context(mock.patch.object(whisperwriter, 'whispercpp_backend', module, create=True))
+    return stack
 
 
 class Base(unittest.TestCase):
@@ -504,7 +516,7 @@ class LocalBackendSpec(Base):
         self.mo['local']['backend'] = 'whispercpp'
         # rc.5 item 22: the model is resolved first; no model, no server (tests/test_no_model.py)
         self.mo['whispercpp']['model_path'] = os.path.join(REPO, 'LICENSE')
-        with mock.patch.dict(sys.modules, {'whispercpp_backend': fake_whispercpp_module(rec)}):
+        with install_whispercpp(fake_whispercpp_module(rec)):
             model = tr.create_local_model()
         self.assertEqual(rec['parse'], [self.mo])
         opts, log = rec['backend'][0]
@@ -582,7 +594,7 @@ class LocalBackendSpec(Base):
         self.mo['local']['backend'] = 'whispercpp'
         self.mo['whispercpp']['model_path'] = os.path.join(REPO, 'LICENSE')   # item 22: must exist
         module = fake_whispercpp_module(rec)
-        with mock.patch.dict(sys.modules, {'whispercpp_backend': module}):
+        with install_whispercpp(module):
             backend = module.WhisperCppBackend(module.parse_options(self.mo))
             self.assertEqual(tr.transcribe_local(AUDIO, backend), ' cpp text')
             self.assertNotIn('update', rec)

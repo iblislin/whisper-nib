@@ -24,8 +24,8 @@ from PySide6.QtWidgets import QApplication, QDialog, QLabel  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from semantic_qt import Modal, Progress, build_stylesheet, tokens  # noqa: E402
-from semantic_qt.stylesheet import PRIMARY_VARIANT, ROLE, VARIANT  # noqa: E402
+from whisperwriter.semantic_qt import Modal, Progress, build_stylesheet, tokens  # noqa: E402
+from whisperwriter.semantic_qt.stylesheet import PRIMARY_VARIANT, ROLE, VARIANT  # noqa: E402
 
 
 class Base(unittest.TestCase):

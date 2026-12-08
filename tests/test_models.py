@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-src/models.py (rc.5 item 22): the models directory, the order a model is resolved in, the listing
+src/whisperwriter/models.py (rc.5 item 22): the models directory, the order a model is resolved in, the listing
 of the models release, the verified download and the copy of the bundled model before an
 upgrade to the app-only MSI.
 
@@ -29,8 +29,8 @@ sys.dont_write_bytecode = True
 from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 
-import models  # noqa: E402
-import updater  # noqa: E402
+from whisperwriter import models  # noqa: E402
+from whisperwriter import updater  # noqa: E402
 
 SENTINEL = 'github_pat_SENTINEL_0123456789abcdef'
 Q8 = 'ggml-whisper-turbo-zhtw-r3.2-q8_0.bin'
@@ -103,7 +103,7 @@ class ModelsDirectory(unittest.TestCase):
         self.assertEqual(d, os.path.join('C:\\Users\\u\\AppData\\Local', 'WhisperWriter', 'models'))
 
     def test_elsewhere_it_is_under_the_apps_data_dir(self):
-        import app_paths
+        from whisperwriter import app_paths
         env = {'APPDATA': '/home/u/.cfg'}
         self.assertEqual(models.models_dir(env), os.path.join(app_paths.user_data_dir(env), 'models'))
         self.assertEqual(os.path.dirname(models.models_dir({'APPDATA': '/x'})),

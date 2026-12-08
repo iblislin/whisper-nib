@@ -21,11 +21,11 @@ from PySide6.QtWidgets import QApplication, QLineEdit, QVBoxLayout, QWidget  # n
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from semantic_qt import (  # noqa: E402
+from whisperwriter.semantic_qt import (  # noqa: E402
     DecimalInput, Field, LabeledInput, NumberInput, build_stylesheet, has_error_state,
     number_with_unit, set_error_state, tokens,
 )
-from semantic_qt.stylesheet import ERROR, ROLE  # noqa: E402
+from whisperwriter.semantic_qt.stylesheet import ERROR, ROLE  # noqa: E402
 
 
 def close(a, b, tolerance=3):
@@ -120,7 +120,7 @@ class IconLabelFirst(Themed):
 
     def make(self):
         from PySide6.QtGui import QColor as Colour, QIcon, QPixmap
-        from semantic_qt import Dropdown, IconPrefixedInput
+        from whisperwriter.semantic_qt import Dropdown, IconPrefixedInput
         pixmap = QPixmap(14, 14)
         pixmap.fill(QColor('#000000'))
         icon = QIcon(pixmap)

@@ -30,7 +30,7 @@ def dispose(widget):
     widget.deleteLater()
     APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
-import i18n  # noqa: E402
+from whisperwriter import i18n  # noqa: E402
 
 
 class LanguageChoice(unittest.TestCase):
@@ -145,7 +145,7 @@ class A_Catalogue(unittest.TestCase):
                              'run tools/update_translations.py')
 
     def test_every_config_field_title_and_description_is_translated(self):
-        import config_models
+        from whisperwriter import config_models
         contexts = {c for c, *_ in ts_messages(ZH_TS)}
         shown = [k for k in config_models.setting_paths()
                  if (config_models.field_meta(k).get('in_window') is not False)]
@@ -164,7 +164,7 @@ class D_RenderedLanguage(unittest.TestCase):
     def build(self, language):
         from i18n_support import use_language
         from test_settings_widgets import patched_config
-        from ui import app_window as aw
+        from whisperwriter.ui import app_window as aw
         use_language(language)
         patched_config(self)
         w = aw.AppWindow()
@@ -228,7 +228,7 @@ class E_Plurals(unittest.TestCase):
 
     def test_a_list_editor_shows_its_count(self):
         from i18n_support import use_language
-        from ui.settings_widgets import make_list_editor
+        from whisperwriter.ui.settings_widgets import make_list_editor
         use_language('en')
         editor = make_list_editor('ordered')
         editor.set_text('alpha')

@@ -1,0 +1,1395 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+The configuration schema as pydantic v2 models: the single typed source of truth for the
+loader (utils.ConfigManager), the settings window and the tests.
+
+Design (docs/config-pydantic-test-list.md):
+- every section is always stored; a mode (use_api, local.backend) only decides which settings
+  apply, so switching modes never drops a value;
+- applicability is data (`applies_when` in a field's json_schema_extra), evaluated by one
+  shared function;
+- unknown keys are kept (extra='allow'), so a config written by a newer release survives.
+"""
+import copy
+import functools
+import sys
+import types
+import typing
+from typing import Annotated, Literal, Optional, Union
+
+import annotated_types
+from urllib.parse import urlsplit
+
+from pydantic import (
+    BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, field_validator,
+    model_validator,
+)
+
+from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+
+
+def ui(**meta):
+    """Settings-window metadata for a field's json_schema_extra.
+
+    The keys are the ones the rc.3 YAML schema documented (the window picks each widget by
+    rule from them, never by the setting's name):
+      options_from   choices computed at run time (whisper_languages, sound_devices)
+      suggestions    suggested values, free text allowed -> editable dropdown
+      rows           long / multi-line text -> textarea of that many lines
+      list           a list of strings (a YAML list since schema version 4; a comma-separated
+                     string is still accepted and split) -> list editor:
+                     ordered | set | replacements (pair list) | hotkeys (recorded chords)
+      hotkey         'windows': one hotkey recorded with the key capture (RegisterHotKey format)
+      step, decimals, suffix   number input; the range itself is the field's ge / le
+      unlimited      an int setting's stored value that means "no limit" (-1 or 0; 0.2.1 #67): the
+                     ONLY way to declare one. The window shows an 「不限」 toggle at the right end
+                     of the field's title row (on: the number is disabled, keeps its width and
+                     reads `unlimited_text`, the value stored is this one) and the number itself
+                     starts above it
+      unlimited_text what the disabled number reads while unlimited is on (English source,
+                     marked with QT_TRANSLATE_NOOP('config:<dotted path>', ...))
+      path           'file' | 'directory': a path field (read-only display + native picker)
+      env            the environment variable that overrides this setting when set
+      default_from   app_paths default the null value resolves to (recordings_dir | log_dir)
+      unset_text     what a null path means when there is no default folder / file
+      browse_start   where a path setting's 「瀏覽…」 opens when its value does not say (0.2.1
+                     #63; ui.settings_window.BROWSE_STARTS): 'models_dir' (models.models_dir(),
+                     created first), 'install_models' (<install dir>/models, the bundled VAD) or
+                     'install_whispercpp' (<install dir>/whisper.cpp, whisper-server)
+      secret         password echo
+      format         'url': validated as an http(s) URL
+      display_after  show this setting right after another of the same tab: "sub.key" within
+                     its own category, or the full dotted path ("category.sub.key") of one that
+                     belongs to another category
+      row            a name: consecutive settings of one tab (and one section) with the same
+                     `row` are shown side by side in one row, an equal column each, the label
+                     above its control as everywhere; where the columns would be narrower than
+                     the widest field's size hint they stack as they would without it. For
+                     short numeric fields that belong together, at most two per row
+                     (.claude/rules/ui-design.md)
+      prefix_icon    a Phosphor icon name: the control gets a Fomantic `ui labeled input` label
+                     before it that holds only this icon (the sound-device dropdown's
+                     `microphone`); only a widget with a prefix slot takes it (SoundDeviceInput
+                     today), any other raises when the window is built
+      tab            the category (config key) of the settings-window tab this setting shows on
+                     when that is not its own (rc.6 items 12, 13): display placement only, the
+                     setting stays where it is in the configuration file and keeps its keys,
+                     migrations and apply level; it comes after the tab's own settings (or
+                     after its `display_after`), under its `section` header
+      section        the settings window's `ui dividing header` this setting sits under: the
+                     settings of one section are shown together (in the order they are
+                     declared), the header once before the first of them. English source
+                     text marked with QT_TRANSLATE_NOOP('config_models', ...)
+      option_labels  {option: label}: what an option of a fixed-option setting reads as, where
+                     its stored value is not a label (short enough to fit one button row);
+                     English source marked with QT_TRANSLATE_NOOP('config:<dotted path>', ...)
+      option_help    {option: sentence}: one line under the setting saying what the selected
+                     option does, updated as the choice changes (same marking as option_labels)
+      action         'preview_sound' | 'preview_status_position': a button beside the control that
+                     does something (ui/setting_actions.py names the actions); it never changes
+                     the value
+      panel          'model_list': a block of its own right after the setting's field (not
+                     inside it: the field's hover highlight stays on the control), shown and
+                     hidden with the field (ui/model_list.py names the panels; 0.2.1 #65: the
+                     catalogue models with
+                     下載／取消／使用, whose 「使用」 fills this path setting like a browse
+                     does -- nothing is stored before 套用)
+      token_budget   'end' | 'start': a text the model reads as a Whisper prompt; the window
+                     shows a live token counter under it (ui/token_budget.py), and the value
+                     says which end of a text over the cap the model keeps ('end': the last
+                     223 tokens; 'start': the first 223)
+      openai_unsupported  True: api.openai.com does not receive this text (the counter says so
+                     in API mode to that address)
+      in_window      False: kept only so older files load; the settings window omits it
+      hidden         True: a real setting the settings window does not show (0.2.1 #59: the
+                     user almost never changes it and seeing it confuses more than it helps,
+                     whispercpp.server_path and vad_model_path, which the Diagnostics page
+                     lists instead); it is loaded, saved, exported and imported
+                     like any other (by its portability)
+      mode_switch    True: the setting chooses a mode (0.2.1 #59). The window shows it as a
+                     Fomantic `top attached` button group (a bool as two buttons, False then
+                     True, named by `option_labels`) with a `bottom attached segment` under
+                     it; the settings whose mode conditions (when(..., hide=True)) name this
+                     setting are shown in that segment, only those of the selected mode
+      applies_when   [when(...), ...]: the conditions under which the setting has an effect
+                     (rc.3's enabled_when); see when() and applicability()
+      portability    REQUIRED (tests/test_config_upgrade.py): what may travel with an exported
+                     configuration (rc.7 item 1): `portable` (an ordinary preference), `machine`
+                     (a folder, model path, device or input backend tied to this computer) or
+                     `secret` (the API key: never exported, never logged)
+      model_scoped   True: the best value depends on the model (0.2.1 #13, docs/model-settings-
+                     design.md section 4): the setting may have a per-model value in the file's
+                     `model_overrides`, and a model may recommend a value for it. Only a
+                     portable setting whose apply level is live or reload_backend may be
+                     model-scoped (tests/test_model_scoped.py)
+      apply          REQUIRED (tests/test_apply_metadata.py): when a changed value takes effect,
+                     one of APPLY_LEVELS --
+                       live            read every time it is used: saving needs nothing more;
+                       reload_backend  read when the transcription backend is built: saving
+                                       rebuilds the backend in place;
+                       restart         read once at start-up: the program has to restart.
+                     The save handler acts on the strongest level among the changed settings
+                     (strongest_apply); a restart setting is marked 「需要重新啟動」.
+    Fixed options are not metadata: they are the field's Literal type.
+    """
+    return meta
+
+
+# `ui(apply=...)`, weakest to strongest.
+APPLY_LEVELS = ('live', 'reload_backend', 'restart')
+
+
+# The version of the configuration file's shape (rc.7 item 1, docs/config-schema.md). 1 is what
+# 0.2.0 wrote before the key existed; every version above it is one upgrade step in
+# config_upgrade.STEPS (a test pins the two together). Raise it only together with a new step.
+SCHEMA_VERSION = 5
+
+# `ui(portability=...)`, on every setting (a test fails for one without it): what may travel
+# with an exported configuration.
+PORTABLE = 'portable'    # an ordinary preference: exported, and imported
+MACHINE = 'machine'      # tied to this computer (folders, model paths, devices, input backend)
+SECRET = 'secret'        # never exported, never logged (the API key)
+PORTABILITY_CLASSES = (PORTABLE, MACHINE, SECRET)
+
+
+# Recording and transcription always run at 16 kHz, the rate Whisper models take
+# (rc.4: recording_options.sample_rate is no longer a setting; the key still loads).
+SAMPLE_RATE = 16000
+
+
+def when(setting, values, reason='', hide=False):
+    """One applicability condition: the field applies only while `setting` is one of `values`.
+
+    `reason` (English source text marked with QT_TRANSLATE_NOOP('config_models', ...); the
+    settings window translates it) is shown in the tooltip of a greyed-out field. `hide` marks a
+    condition that belongs to another mode (api vs local, the local backend): the field is not
+    greyed out but placed in the attached segment of `setting`'s mode switch
+    (`ui(mode_switch=True)`, 0.2.1 #59), shown only while one of `values` is selected; where
+    `setting` is no mode switch the window hides it instead. A field lists its conditions as
+    `applies_when=[...]`; all must hold.
+    """
+    condition = {'setting': setting, 'in': list(values), 'reason': reason}
+    if hide:
+        condition['hide'] = True
+    return condition
+
+
+# Language = auto-detect (None) keeps these enabled: the condition is unknowable in advance.
+OPENCC_LANGUAGES = when(
+    'model_options.common.language', ['zh', 'yue', None],
+    QT_TRANSLATE_NOOP(
+        'config_models',
+        'OpenCC conversion only affects Chinese: it applies when Language is Chinese (zh), '
+        'Cantonese (yue) or auto-detect.'))
+HAN_LANGUAGES = when(
+    'model_options.common.language', ['zh', 'yue', 'ja', None],
+    QT_TRANSLATE_NOOP(
+        'config_models',
+        'Only affects Han characters: it applies when Language is Chinese (zh), Cantonese '
+        '(yue), Japanese (ja) or auto-detect.'))
+# Modes (decision 2): every section stays stored, the mode only decides which ones apply.
+API_MODE = when('model_options.use_api', [True],
+                QT_TRANSLATE_NOOP('config_models', 'Only has an effect with the API (Use API on).'),
+                hide=True)
+LOCAL_MODE = when('model_options.use_api', [False],
+                  QT_TRANSLATE_NOOP('config_models',
+                                    'Only has an effect with the local model (Use API off).'),
+                  hide=True)
+WHISPERCPP_BACKEND = when('model_options.local.backend', ['whispercpp'],
+                          QT_TRANSLATE_NOOP('config_models',
+                                            'Only has an effect when Backend is whispercpp.'),
+                          hide=True)
+# 0.2.1 #59: a setting of the local model that BOTH backends use (VAD filter): it holds for
+# every backend, and places the setting in the backend switch's segment, shown with either one.
+EVERY_LOCAL_BACKEND = when('model_options.local.backend', ['ctranslate2', 'whispercpp'],
+                           QT_TRANSLATE_NOOP('config_models',
+                                             'Only has an effect with the local model.'),
+                           hide=True)
+# faster-whisper / CTranslate2 settings: the whisper.cpp backend ignores them.
+CTRANSLATE2_BACKEND = when('model_options.local.backend', ['ctranslate2'],
+                           QT_TRANSLATE_NOOP('config_models',
+                                             'Only has an effect when Backend is ctranslate2.'),
+                           hide=True)
+# result_thread.py runs the voice activity detector only in these recording modes.
+VAD_RECORDING_MODES = when(
+    'recording_options.recording_mode', ['continuous', 'voice_activity_detection'],
+    QT_TRANSLATE_NOOP(
+        'config_models',
+        'Only has an effect in the recording modes that detect pauses: it applies when '
+        'Recording mode is continuous or voice_activity_detection.'))
+# Only the continuous recorder hands one segment's text to the next transcription.
+CONTINUOUS_MODE = when(
+    'recording_options.recording_mode', ['continuous'],
+    QT_TRANSLATE_NOOP(
+        'config_models',
+        'Only has an effect in the continuous recording mode, where one segment follows the '
+        'other.'))
+# input_simulation.py passes the key-press interval only to the methods that type.
+TYPING_INPUT_METHODS = when(
+    'post_processing.input_method', ['pynput', 'ydotool', 'dotool'],
+    QT_TRANSLATE_NOOP(
+        'config_models',
+        'Only has an effect when the text is typed key by key: with Input method clipboard '
+        'the text is pasted in one go.'))
+# whispercpp_backend.py: VAD runs only when a VAD model is set AND local.vad_filter is on.
+VAD_FILTER_ON = when('model_options.local.vad_filter', [True],
+                     QT_TRANSLATE_NOOP('config_models',
+                                       'Only has an effect while VAD filter (Local) is on.'))
+# rc.8 item 4: where the status window sits only matters while the window is shown.
+STATUS_WINDOW_ON = when('misc.status_indicator', [True],
+                        QT_TRANSLATE_NOOP('config_models',
+                                          'Only has an effect while Show status window is on.'))
+# faster-whisper loads Model path when it is set and only otherwise downloads the size in Model;
+# an empty string counts as unset, like None.
+MODEL_PATH_UNSET = when(
+    'model_options.local.model_path', [None, ''],
+    QT_TRANSLATE_NOOP(
+        'config_models',
+        'Not used while Model path is set: the model in Model path is loaded instead.'))
+USES_GPU = when(
+    'model_options.whispercpp.device', ['gpu'],
+    QT_TRANSLATE_NOOP('config_models',
+                      'Flash attention only has an effect on the GPU: set Device to GPU first.'))
+
+
+# Titles of the settings window's `ui dividing header` sections (`section` metadata).
+TEXT_ADJUSTMENTS = QT_TRANSLATE_NOOP('config_models', 'Text adjustments')
+OPENCC_SECTION = QT_TRANSLATE_NOOP('config_models', 'OpenCC conversion')
+KEEPING_RECORDINGS = QT_TRANSLATE_NOOP('config_models', 'Keeping recordings')    # rc.6 item 12
+FEEDBACK = QT_TRANSLATE_NOOP('config_models', 'Feedback')                          # rc.6 item 13
+
+# The settings window's tab titles where a tab is not named after its category (the title the
+# window makes from the key is 'Correction popup' for `correction_popup`); English source text
+# marked for lupdate in the context 'config:tabs'. rc.6 item 12 named the tab 'Correction and
+# recordings' because it also holds the recordings' settings; rc.8 item 5 shortened it to
+# 'Correction' again (the settings stay where rc.6 put them).
+TAB_TITLES = {
+    'correction_popup': QT_TRANSLATE_NOOP('config:tabs', 'Correction'),
+}
+
+
+def url_error(text):
+    """Why `text` is not an http(s) URL (in the interface language), or None. Shared with the
+    settings window."""
+    text = (text or '').strip()
+    if not text:
+        return translate('config_models', 'Enter an address, e.g. https://api.openai.com/v1')
+    parts = urlsplit(text)
+    if parts.scheme not in ('http', 'https') or not parts.netloc:
+        return translate('config_models',
+                         'The address must start with http:// or https://, '
+                         'e.g. https://api.openai.com/v1')
+    return None
+
+
+def option_error(value):
+    """The message for a stored value that is not one of a setting's options."""
+    return translate('config_models',
+                     'Not an available option: {value}; choose one from the list').format(
+                         value=value)
+
+
+def no_hotkey_error():
+    return translate('config_models', 'At least one hotkey is needed; press "Record"')
+
+
+def list_separator():
+    """', ' joining a list inside a message (「、」 in Chinese)."""
+    return translate('config_models', ', ', 'list separator')
+
+
+def replacements_error(spec):
+    """Why a replacements spec has items the DSL ignores (interface language), or None.
+
+    The check is the DSL's own parser (transcription.parse_replacement_rules, see
+    docs/replacements-dsl.md), never a second grammar. Imported lazily: transcription pulls in
+    numpy, soundfile and the OpenAI client. `spec` is the list of rules (one item each, a comma
+    inside an item is part of the rule); a legacy comma-separated string is split first. An
+    empty item carries nothing and is not a problem, as in the settings window's list editor.
+    """
+    if not spec:
+        return None
+    from whisperwriter import transcription
+    _rules, problems = transcription.parse_replacement_rules(spec)
+    for item, reason in problems:
+        if not item:
+            continue
+        if reason == transcription.REPLACEMENT_LOOSE_NON_ASCII:
+            return translate('config_models',
+                             '"{item}": loose matching only works for Latin letters and '
+                             'digits').format(item=item)
+        return translate('config_models',
+                         '"{item}": wrong format; each rule is "wrong => right"').format(item=item)
+    return None
+
+
+def comma_items(text):
+    """'a, b,,c' -> ['a', 'b', 'c']: the items of a comma-separated list setting (the legacy
+    stored form, and the exchange format of the iOS app)."""
+    return [part.strip() for part in (text or '').split(',') if part.strip()]
+
+
+def list_items(value):
+    """The items of a list setting, whatever form it is in: a list (rc.8: the stored form) gives
+    its non-blank strings, trimmed; a legacy comma-separated string is split with
+    `comma_items`; None or anything else is the empty list."""
+    if isinstance(value, str):
+        return comma_items(value)
+    if isinstance(value, (list, tuple)):
+        return [item.strip() for item in value if isinstance(item, str) and item.strip()]
+    return []
+
+
+def items_text(value, separator=', '):
+    """The items of a list setting as one string ('a, b'): what the engines take as hotwords and
+    what the iOS settings file carries."""
+    return separator.join(list_items(value))
+
+
+def _legacy_list(value):
+    """BeforeValidator of a list setting: None is the empty list and a legacy comma-separated
+    string is split into its items; a list goes on to the type check as it is."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return comma_items(value)
+    return value
+
+
+# A list setting: a list of strings (the saved file always holds one); a model still accepts the
+# old comma-separated string and null, so a hand-edited old-style value keeps working.
+StringList = Annotated[list[str], BeforeValidator(_legacy_list)]
+
+
+def activation_keys_error(spec):
+    """Why an activation_key value is invalid (interface language), or None.
+
+    Names are checked by the key listener's own parser (key_listener.parse_key_names, via
+    key_capture), so every name it produces is accepted. Imported lazily: key_listener
+    imports utils.
+    """
+    from whisperwriter.key_capture import unknown_key_names
+    chords = list_items(spec)
+    if not chords:
+        return no_hotkey_error()
+    seen = set()
+    for chord in chords:
+        unknown = unknown_key_names(chord)
+        if unknown:
+            return translate('config_models', 'Unknown keys: {keys}').format(
+                keys=list_separator().join(u.lower() for u in unknown))
+        keys = chord_keys(chord)   # the same chord in any key order
+        if keys in seen:
+            return translate('config_models', 'This key combination is repeated: {chord}').format(
+                chord=chord)
+        seen.add(keys)
+    return None
+
+
+def win_hotkey_error(spec):
+    """Why a Windows RegisterHotKey spec ('win+q') is invalid (interface language), or None."""
+    from whisperwriter.win_hotkey import parse_hotkey    # lazily: it imports PySide6
+    if not spec:
+        return translate('config_models', 'Press "Record" to set a hotkey')
+    try:
+        parse_hotkey(spec)
+    except ValueError:
+        return translate('config_models',
+                         'Needs at least one of Ctrl / Alt / Shift / Win plus a letter, a digit '
+                         'or F1-F24 (e.g. Win+Q)')
+    return None
+
+
+def language_error(code):
+    """Why `code` is not a language Whisper knows (None = auto-detect), or None."""
+    from whisperwriter.whisper_languages import language_options
+    if code in {value for value, _label in language_options()}:
+        return None
+    return option_error(code)
+
+
+# UI metadata (key, value) -> the value check it stands for: a rule driven by the metadata,
+# never by a setting's name, so the loader and the settings window apply the same function.
+VALUE_CHECKS = {
+    ('format', 'url'): url_error,
+    ('list', 'replacements'): replacements_error,
+    ('list', 'hotkeys'): activation_keys_error,
+    ('hotkey', 'windows'): win_hotkey_error,
+    ('options_from', 'whisper_languages'): language_error,
+}
+FORMAT_CHECKS = {'url': url_error}   # the `format` subset, for the settings window
+
+
+def value_check(meta):
+    """The value check a field's UI metadata calls for, or None."""
+    for (key, value), check in VALUE_CHECKS.items():
+        if meta.get(key) == value:
+            return check
+    return None
+
+
+class Section(BaseModel):
+    model_config = ConfigDict(extra='allow', strict=True, validate_default=True)
+
+    # Conditions that hold for every setting of the section (see when()); a field's own
+    # `applies_when` adds to them.
+    applies_when: typing.ClassVar[list] = []
+
+    @model_validator(mode='after')
+    def _value_checks(self):
+        for name, info in type(self).model_fields.items():
+            check = value_check(info.json_schema_extra or {})
+            message = check(getattr(self, name)) if check else None
+            if message:
+                raise ValueError(message)
+        return self
+
+
+def _ui_type(annotation):
+    """The rc.3 schema's `type` for an annotation: bool / int / float, a list of strings 'list'
+    (rc.8), anything else 'str'."""
+    if typing.get_origin(annotation) is list:
+        return 'list'
+    args = [a for a in typing.get_args(annotation) if a is not type(None)]
+    if typing.get_origin(annotation) in (Union, types.UnionType):
+        if str in args or len(args) != 1:
+            return 'str'
+        return _ui_type(args[0])
+    return {bool: 'bool', int: 'int', float: 'float'}.get(annotation, 'str')
+
+
+def _options(annotation):
+    """The Literal choices of an annotation (Optional[...] unwrapped), or None."""
+    if typing.get_origin(annotation) is Literal:
+        return list(typing.get_args(annotation))
+    for arg in typing.get_args(annotation):
+        if typing.get_origin(arg) is Literal:
+            return list(typing.get_args(arg))
+    return None
+
+
+def field_entry(info):
+    """One setting as an rc.3-schema entry: value, type, range, options and UI metadata."""
+    entry = {'value': copy.deepcopy(info.default), 'type': _ui_type(info.annotation)}
+    if info.title:
+        entry['title'] = info.title
+    if info.description:
+        entry['description'] = info.description
+    for constraint in info.metadata:
+        if isinstance(constraint, annotated_types.Ge):
+            entry['min'] = constraint.ge
+        elif isinstance(constraint, annotated_types.Le):
+            entry['max'] = constraint.le
+    options = _options(info.annotation)
+    if options is not None:
+        entry['options'] = options
+    entry.update(info.json_schema_extra or {})
+    return entry
+
+
+def _section_schema(model):
+    out = {}
+    for name, info in model.model_fields.items():
+        if isinstance(info.annotation, type) and issubclass(info.annotation, Section):
+            out[name] = _section_schema(info.annotation)
+        else:
+            out[name] = field_entry(info)
+    return out
+
+
+def ui_schema():
+    """The whole schema in the shape of the rc.3 config_schema.yaml: {category: {...}}."""
+    return _section_schema(Config)
+
+
+def section_of(keys):
+    """(section model, field name) for a setting's key path, or (None, None) if unknown."""
+    model = Config
+    for key in keys[:-1]:
+        info = model.model_fields.get(key)
+        if info is None or not (isinstance(info.annotation, type)
+                                and issubclass(info.annotation, Section)):
+            return None, None
+        model = info.annotation
+    if keys[-1] not in model.model_fields:
+        return None, None
+    return model, keys[-1]
+
+
+def field_error(keys, value):
+    """Why `value` is not valid for the setting at `keys` (an English message), or None.
+
+    Unknown keys are not the models' business (they are kept as they are): always None.
+    """
+    model, name = section_of(tuple(keys))
+    if model is None:
+        return None
+    try:
+        model.model_validate({name: value})
+    except ValidationError as e:
+        # A ValueError raised by our own checks: its message alone, without pydantic's
+        # "Value error, " prefix (it is shown to the user as it is).
+        return '; '.join(str(err['ctx']['error']) if err['type'] == 'value_error' else err['msg']
+                         for err in e.errors())
+    return None
+
+
+def setting_paths(model=None, trail=()):
+    """The key path of every setting the models define, in schema order."""
+    model = model or Config
+    for name, info in model.model_fields.items():
+        if isinstance(info.annotation, type) and issubclass(info.annotation, Section):
+            yield from setting_paths(info.annotation, trail + (name,))
+        else:
+            yield trail + (name,)
+
+
+def migrate_stored(config):
+    """Bring a stored (file or profile) config dict to this program's schema, in place, taking
+    the default of every question a step asks (rc.7 item 1: the steps are in config_upgrade).
+
+    What used to be implicit here is now the first two steps of the chain: rc.5 merged
+    misc.hide_status_window and misc.recording_indicator into misc.status_indicator; rc.6 item 6
+    turned model_options.whispercpp.use_gpu into `device`. A dict without `schema_version` is
+    version 1, so both run; they are harmless on a file already in the newer shape."""
+    from whisperwriter import config_upgrade
+    config_upgrade.upgrade(config)
+    return config
+
+
+def list_setting_paths():
+    """The key path of every list setting (a list of strings: `ui(list=...)`), in schema order."""
+    return [keys for keys in setting_paths() if field_meta_of(Config, keys).get('list')]
+
+
+def normalise_lists(config):
+    """Make every list setting present in a stored config dict a plain list of items, in place:
+    a legacy comma-separated string is split, null becomes the empty list. What is saved to the
+    file, and what the program reads, always has this form."""
+    for keys in list_setting_paths():
+        node = lookup(config, keys[:-1])
+        if isinstance(node, dict) and keys[-1] in node:
+            node[keys[-1]] = list_items(node[keys[-1]])
+    return config
+
+
+def settings_without_portability(model=None):
+    """The key path of every setting whose `ui(portability=...)` is missing or not one of
+    PORTABILITY_CLASSES (a test requires none)."""
+    model = model or Config
+    return [keys for keys in setting_paths(model)
+            if field_meta_of(model, keys).get('portability') not in PORTABILITY_CLASSES]
+
+
+def field_meta_of(model, keys):
+    """The `ui(...)` metadata of the field at `keys` of `model`."""
+    for key in keys[:-1]:
+        model = model.model_fields[key].annotation
+    return model.model_fields[keys[-1]].json_schema_extra or {}
+
+
+def lookup(config, keys, default=None):
+    """config[k1][k2]... for a plain nested dict, or `default` where a key is missing."""
+    node = config
+    for key in keys:
+        if not isinstance(node, dict) or key not in node:
+            return default
+        node = node[key]
+    return node
+
+
+class Applicability(typing.NamedTuple):
+    applies: bool    # the setting has an effect in this configuration
+    hidden: bool     # it belongs to another mode: the settings window hides it
+    reason: str      # English source text, for the tooltip of a greyed-out setting ('' when
+                     # it applies); the settings window translates it (context config_models)
+
+
+def conditions_of(keys):
+    """The `applies_when` conditions of the setting at `keys` ([] when it always applies)."""
+    model, name = section_of(tuple(keys))
+    if model is None:
+        return []
+    conditions = []
+    section = Config
+    for key in keys[:-1]:               # the enclosing sections' conditions first
+        section = section.model_fields[key].annotation
+        conditions += section.applies_when
+    return conditions + list(
+        (model.model_fields[name].json_schema_extra or {}).get('applies_when', []))
+
+
+# -- the environment: platform and capabilities ---------------------------------------------------
+# A setting (or one option of it) may only exist on some platforms (`platforms`, compared with
+# sys.platform) or need something this installation may lack (`requires`, capability names).
+# Another platform's setting is HIDDEN; an unmet requirement GREYS it, with the reason.
+
+PLATFORMS = {'linux': 'Linux', 'win32': 'Windows', 'darwin': 'macOS'}
+CAPABILITIES = {
+    # name: the reason shown while the capability is missing (English source, translated by
+    # the settings window)
+    'updater': QT_TRANSLATE_NOOP(
+        'config_models',
+        'Only the Windows installer (MSI) has the updater; it has no effect when running from '
+        'source.'),
+    'ctranslate2': QT_TRANSLATE_NOOP(
+        'config_models',
+        'This version has no faster-whisper (CTranslate2); use whispercpp instead.'),
+    'ydotool': QT_TRANSLATE_NOOP(
+        'config_models',
+        'The ydotool program was not found (install it first and make sure it is on PATH).'),
+    'dotool': QT_TRANSLATE_NOOP(
+        'config_models',
+        'The dotool program was not found (install it first and make sure it is on PATH).'),
+}
+
+
+class Environment(typing.NamedTuple):
+    platform: str                          # sys.platform: 'linux', 'win32', 'darwin'
+    capabilities: frozenset = frozenset()  # names from CAPABILITIES that are present
+
+
+def detect_capabilities():
+    """The CAPABILITIES present in this process (cheap checks only: no import, no subprocess)."""
+    import importlib.util
+    import shutil
+    from whisperwriter import app_paths
+    found = set()
+    if app_paths.is_frozen() and sys.platform == 'win32':
+        found.add('updater')
+    if importlib.util.find_spec('ctranslate2') is not None:
+        found.add('ctranslate2')
+    for tool in ('ydotool', 'dotool'):
+        if shutil.which(tool):
+            found.add(tool)
+    return frozenset(found)
+
+
+@functools.lru_cache(maxsize=1)
+def current_environment():
+    """This process's Environment, detected once."""
+    return Environment(sys.platform, detect_capabilities())
+
+
+def platform_reason(platforms):
+    names = list_separator().join(PLATFORMS.get(p, p) for p in platforms)
+    return translate('config_models', 'Only has an effect on {platforms}.').format(platforms=names)
+
+
+def _environment_verdict(meta_platforms, meta_requires, environment):
+    """Applicability from platform / capability rules alone, or None when they hold."""
+    if meta_platforms and environment.platform not in meta_platforms:
+        return Applicability(False, True, platform_reason(meta_platforms))
+    missing = [c for c in (meta_requires or []) if c not in environment.capabilities]
+    if missing:
+        return Applicability(False, False, CAPABILITIES.get(missing[0], missing[0]))
+    return None
+
+
+def field_meta(keys):
+    model, name = section_of(tuple(keys))
+    if model is None:
+        return {}
+    return model.model_fields[name].json_schema_extra or {}
+
+
+def model_scoped_paths():
+    """The key path of every setting marked `ui(model_scoped=True)`, in schema order (#13)."""
+    return [keys for keys in setting_paths() if field_meta_of(Config, keys).get('model_scoped')]
+
+
+def is_model_scoped(path):
+    """Whether the setting at `path` (dotted, or a tuple of keys) is model-scoped."""
+    keys = tuple(path.split('.')) if isinstance(path, str) else tuple(path)
+    return bool(field_meta(keys).get('model_scoped'))
+
+
+def apply_level(keys):
+    """When a change of the setting at `keys` takes effect (one of APPLY_LEVELS); None for a
+    key the models do not know (kept as it is, it needs nothing)."""
+    return field_meta(keys).get('apply')
+
+
+def strongest_apply(paths):
+    """The strongest apply level among the settings at these dotted paths, or None when none
+    needs anything (an empty list, or keys the models do not know)."""
+    levels = [apply_level(path.split('.')) for path in paths]
+    known = [level for level in levels if level in APPLY_LEVELS]
+    return max(known, key=APPLY_LEVELS.index) if known else None
+
+
+def has_rules(keys):
+    """True when applicability() can say anything but 'applies' for this setting."""
+    meta = field_meta(keys)
+    return bool(conditions_of(keys) or meta.get('platforms') or meta.get('requires'))
+
+
+def option_availability(keys, environment=None):
+    """{option: Applicability} for a setting's fixed options under `environment`: an option of
+    another platform is hidden, one whose requirement is missing is greyed with the reason."""
+    environment = environment or current_environment()
+    model, name = section_of(tuple(keys))
+    if model is None:
+        return {}
+    info = model.model_fields[name]
+    meta = info.json_schema_extra or {}
+    out = {}
+    for option in _options(info.annotation) or []:
+        verdict = _environment_verdict(meta.get('option_platforms', {}).get(option),
+                                       meta.get('option_requires', {}).get(option), environment)
+        out[option] = verdict or Applicability(True, False, '')
+    return out
+
+
+def applicability(keys, values, environment=None):
+    """Whether the setting at `keys` has an effect, given the other settings' values and the
+    environment (default: this process's).
+
+    The one function both the loader and the settings window use. `values` is a plain nested
+    config dict, or a callable dotted-path -> value (the window passes its widgets' values).
+    """
+    meta = field_meta(keys)
+    verdict = _environment_verdict(meta.get('platforms'), meta.get('requires'),
+                                   environment or current_environment())
+    if verdict is not None:
+        return verdict
+    get = values if callable(values) else (lambda path: lookup(values, path.split('.')))
+    failing = [c for c in conditions_of(keys) if get(c['setting']) not in c['in']]
+    if not failing:
+        return Applicability(True, False, '')
+    hidden = any(c.get('hide') for c in failing)
+    reason = next((c['reason'] for c in failing if not c.get('hide')), failing[0]['reason'])
+    return Applicability(False, hidden, reason)
+
+
+_WIN_TO_LISTENER = {'win': 'meta', 'super': 'meta', 'windows': 'meta', 'cmd': 'meta',
+                    'control': 'ctrl', '0': 'zero', '1': 'one', '2': 'two', '3': 'three',
+                    '4': 'four', '5': 'five', '6': 'six', '7': 'seven', '8': 'eight',
+                    '9': 'nine'}
+
+
+def chord_keys(chord):
+    """An activation-key chord as a comparable key set (key_listener's own parse)."""
+    from whisperwriter.key_listener import parse_key_names
+    return frozenset(parse_key_names(chord)[0])
+
+
+def win_hotkey_keys(spec):
+    """A valid correction_popup.hotkey ('win+q') as the key set of the same activation-key
+    chord ('meta+q'), so the two formats can be compared; None when it is not valid."""
+    if win_hotkey_error(spec):
+        return None
+    names = [_WIN_TO_LISTENER.get(p.strip().lower(), p.strip().lower()) for p in spec.split('+')]
+    return chord_keys('+'.join(names))
+
+
+ACTIVATION_KEY = ('recording_options', 'activation_key')
+POPUP_HOTKEY = ('correction_popup', 'hotkey')
+MIN_DURATION = ('recording_options', 'min_duration')
+MAX_DURATION = ('recording_options', 'max_duration')
+
+
+def _duration_conflict(config):
+    """0.2.1 #60: a set maximum (0 = no limit) must be longer than the minimum; {} when fine
+    or when either value is invalid on its own (that is reported by itself)."""
+    low, high = lookup(config, MIN_DURATION), lookup(config, MAX_DURATION)
+    if low is None or high is None or field_error(MIN_DURATION, low) \
+            or field_error(MAX_DURATION, high):
+        return {}
+    if high == 0 or high > low:
+        return {}
+    return {
+        '.'.join(MAX_DURATION): translate(
+            'config_models', 'Must be over {low} ms').format(low=low),
+        '.'.join(MIN_DURATION): translate(
+            'config_models', 'Must be under {high} ms').format(high=high)}
+
+
+def conflicts(config):
+    """[{dotted path: message}]: settings that are valid one by one but clash together.
+
+    Each conflict names every setting involved, so it is reported on each of them.
+    """
+    out = []
+    durations = _duration_conflict(config)
+    if durations:
+        out.append(durations)
+    activation = lookup(config, ACTIVATION_KEY)
+    popup = lookup(config, POPUP_HOTKEY)
+    if field_error(ACTIVATION_KEY, activation) or field_error(POPUP_HOTKEY, popup):
+        return out
+    popup_keys = win_hotkey_keys(popup)
+    for chord in list_items(activation):
+        if chord_keys(chord) == popup_keys:
+            out.append({
+                '.'.join(ACTIVATION_KEY): translate(
+                    'config_models',
+                    'Same as the correction popup hotkey ({popup}): {chord}').format(
+                        popup=popup, chord=chord),
+                '.'.join(POPUP_HOTKEY): translate(
+                    'config_models', 'Same as the recording hotkey: {chord}').format(chord=chord)})
+            break
+    return out
+
+
+def findings(config, environment=None):
+    """[(dotted path, message, applies)] for every setting of a config dict the models reject.
+
+    `applies` is the setting's applicability in that config and environment: a finding in a
+    setting that has no effect is a warning, not an error (decision 2: errors in an inactive
+    section never block, and disabling never clears a value).
+    """
+    out = []
+    missing = object()
+    for keys in setting_paths():
+        value = lookup(config, keys, missing)
+        if value is missing:
+            continue
+        error = field_error(keys, value)
+        if error:
+            out.append(('.'.join(keys), error, applicability(keys, config, environment).applies))
+    for conflict in conflicts(config):
+        applies = all(applicability(p.split('.'), config, environment).applies for p in conflict)
+        out += [(path, message, applies) for path, message in conflict.items()]
+    return out
+
+
+def problems(config, environment=None):
+    """[(dotted path, message)]: the errors, i.e. rejected values of applicable settings."""
+    return [(path, message) for path, message, applies in findings(config, environment) if applies]
+
+
+def warnings(config, environment=None):
+    """[(dotted path, message)]: rejected values of settings that do not apply."""
+    return [(path, message) for path, message, applies in findings(config, environment)
+            if not applies]
+
+
+class Common(Section):
+    language: Optional[str] = Field(
+        None, title='Language',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, options_from='whisper_languages'),
+        description=(
+            'What the speech is in, as Whisper names languages (the ISO-639-1 code is stored). '
+            'Auto-detect leaves the choice to Whisper for every recording. There is no separate '
+            'Traditional Chinese entry: choose 中文（zh）; the zh-TW model and the OpenCC '
+            'conversion on the Post processing tab then produce Traditional characters.'))
+    temperature: float = Field(
+        0.0, ge=0.0, le=1.0, title='Temperature',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True, step=0.1,
+                             decimals=1),
+        description=(
+            'Sampling temperature of the decoder. 0 always picks the most likely text; higher '
+            'values allow less likely wording. The local model starts here and only raises it '
+            'for a segment it could not decode cleanly.'))
+    initial_prompt: Optional[str] = Field(
+        None, title='Initial prompt',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True, rows=4,
+                             token_budget='end'),
+        description=(
+            'Text placed in front of every recording as if it had just been said, to steer '
+            'spelling, punctuation and style. OpenAI explains how the model uses it: '
+            'https://platform.openai.com/docs/guides/speech-to-text/prompting'))
+    hotwords: StringList = Field(
+        [], title='Hotwords',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True, list='ordered',
+                             token_budget='start', openai_unsupported=True),
+        description=(
+            'Words the model tends to mis-hear, given to it again for every 30-second window. '
+            'Unlike the initial prompt, this list is never pushed out by text already '
+            'transcribed. If the list is longer than the prompt can hold, the words at the '
+            'start are kept, so put the important ones first. The local model always uses them; '
+            'in API mode they are sent to any server except api.openai.com, whose API has no '
+            'such field and does not receive them.'))
+
+
+class Api(Section):
+    applies_when = [API_MODE]
+    # Optional: the settings window stores an emptied editable dropdown as null.
+    model: Optional[str] = Field(
+        'whisper-1', title='Model', json_schema_extra=ui(apply='live', portability=PORTABLE,
+            suggestions=['whisper-1', 'gpt-4o-transcribe', 'gpt-4o-mini-transcribe']),
+        description=(
+            "The model name sent with each request. Pick one of OpenAI's names, or type the "
+            'name your own server expects.'))
+    base_url: str = Field(
+        'https://api.openai.com/v1', title='Base URL',
+        json_schema_extra=ui(apply='live', portability=MACHINE, format='url'),
+        description=(
+            "Address of an OpenAI-compatible transcription API. Keep OpenAI's address, or "
+            'point it at a server of your own (for example on your network).'))
+    api_key: Optional[str] = Field(
+        None, title='API key', json_schema_extra=ui(apply='live', portability=SECRET, secret=True),
+        description=(
+            'The key the API asks for. Saving stores it in the .env file as OPENAI_API_KEY, '
+            'not in the configuration file. A server of your own may not need one.'))
+
+
+class Local(Section):
+    applies_when = [LOCAL_MODE]
+    model: Literal['base', 'base.en', 'tiny', 'tiny.en', 'small', 'small.en', 'medium',
+                   'medium.en', 'large', 'large-v1', 'large-v2', 'large-v3', 'large-v3-turbo',
+                   'turbo'] = Field(
+        'base', title='Model',
+        json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
+                             applies_when=[CTRANSLATE2_BACKEND, MODEL_PATH_UNSET]),
+        description=(
+            'Which Whisper size faster-whisper downloads and runs when Model path is empty. '
+            'Bigger sizes recognise more accurately and take longer; the .en sizes know only '
+            'English.'))
+    device: Literal['auto', 'cuda', 'cpu'] = Field(
+        'auto', title='Device',
+        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, applies_when=[CTRANSLATE2_BACKEND]),
+        description=(
+            'Where faster-whisper runs: cuda on an NVIDIA graphics card, cpu on the '
+            'processor, auto to use the card when one is usable.'))
+    compute_type: Literal['default', 'float32', 'float16', 'int8'] = Field(
+        'default', title='Compute type',
+        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, applies_when=[CTRANSLATE2_BACKEND]),
+        description=(
+            'Number format faster-whisper computes in. Smaller formats (float16, int8) use '
+            'less memory and are faster, at a small cost in accuracy; default lets '
+            'CTranslate2 choose for the device.'))
+    condition_on_previous_text: bool = Field(
+        True, title='Condition on previous text',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True,
+                             applies_when=[CTRANSLATE2_BACKEND]),
+        description=(
+            'Within one recording, give the text of each 30-second window to the next one as '
+            'context. Helps long dictations stay consistent; off stops a mistake from '
+            'repeating into the following windows.'))
+    vad_filter: bool = Field(
+        False, title='VAD filter',
+        # 0.2.1 #59: in both backends' segments; with whispercpp right above VAD model path
+        json_schema_extra=ui(apply='live', portability=PORTABLE,
+                             applies_when=[EVERY_LOCAL_BACKEND],
+                             display_after='whispercpp.model_path'),
+        description=(
+            'Cut out the parts of a recording in which nobody speaks, with a voice activity '
+            'detector, before transcribing. Long pauses then cannot make the model invent '
+            'text. With whispercpp it uses the VAD model listed on the Diagnostics page.'))
+    without_timestamps: bool = Field(
+        False, title='Without timestamps',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True,
+                             applies_when=[CTRANSLATE2_BACKEND]),
+        description=(
+            'Decode with no timestamp tokens. Turn on for a fine-tuned model that was trained '
+            "only without them; otherwise it may split one character's bytes between segments "
+            'and print U+FFFD (�).'))
+    model_path: Optional[str] = Field(
+        None, title='Model path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
+            path='file', browse_start='models_dir', unset_text=QT_TRANSLATE_NOOP(
+                'config_models', 'Not set: the size chosen in Model is downloaded'),
+            applies_when=[CTRANSLATE2_BACKEND]),
+        description=(
+            'A faster-whisper (CTranslate2) model on this computer. Empty: the size chosen in '
+            'Model is downloaded and used.'))
+    backend: Literal['ctranslate2', 'whispercpp'] = Field(
+        'ctranslate2', title='Backend',
+        description=(
+            'The engine that runs the local model. ctranslate2 is faster-whisper inside this '
+            'program (NVIDIA CUDA or the processor). whispercpp starts a whisper.cpp '
+            'whisper-server that keeps the model loaded and can use any graphics card its '
+            'build supports, such as Vulkan on AMD. The settings under the buttons are those '
+            'of the backend selected.'),
+        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, mode_switch=True,
+                             option_requires={'ctranslate2': ['ctranslate2']}))
+
+
+WHISPERCPP_NEEDS_FILE = QT_TRANSLATE_NOOP('config_models', 'Not set (whispercpp needs this file)')
+
+
+class WhisperCpp(Section):
+    applies_when = [LOCAL_MODE, WHISPERCPP_BACKEND]
+    server_path: Optional[str] = Field(
+        None, title='Server path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
+            path='file', browse_start='install_whispercpp', unset_text=WHISPERCPP_NEEDS_FILE,
+            hidden=True),     # 0.2.1 #59: kept out of the settings window
+        description=(
+            'The whisper-server program of whisper.cpp (whisper-server.exe on Windows). The '
+            'program starts it on 127.0.0.1 at a free port, keeps it running with the model '
+            'loaded, and stops it on exit.'))
+    model_path: Optional[str] = Field(
+        None, title='Model path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
+            path='file', browse_start='models_dir', unset_text=WHISPERCPP_NEEDS_FILE,
+            panel='model_list'),     # 0.2.1 #65: 「可用的模型」 right under the path
+        description='The ggml model file whisper-server loads (such as ggml-whisper-turbo-zhtw-r3.2-q8_0.bin).')
+    vad_model_path: Optional[str] = Field(
+        None, title='VAD model path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
+            path='file', browse_start='install_models', hidden=True,   # 0.2.1 #59: Diagnostics
+            unset_text=QT_TRANSLATE_NOOP('config_models', 'Not set: no VAD'),
+            applies_when=[VAD_FILTER_ON]),
+        description=(
+            'The ggml Silero voice activity model (ggml-silero-v6.2.0.bin). Used only while '
+            'VAD filter is on, with the same thresholds faster-whisper uses: speech kept from '
+            '0 ms, a pause counts from 2000 ms, 400 ms of padding.'))
+    # rc.6 item 6: was the bool `use_gpu` (migrate_stored carries an old file over). An
+    # enumeration so that a further device (an NPU) can be added without another switch.
+    device: Literal['gpu', 'cpu'] = Field(
+        'gpu', title='Device',
+        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, option_labels={
+            'gpu': QT_TRANSLATE_NOOP('config:model_options.whispercpp.device', 'GPU'),
+            'cpu': QT_TRANSLATE_NOOP('config:model_options.whispercpp.device', 'CPU')}),
+        description=(
+            'Where whisper-server runs the model. GPU: the graphics API it was built for (CUDA, '
+            'Vulkan, Metal). CPU: everything runs on the processor (-ng).'))
+    flash_attn: Literal['auto', 'on', 'off'] = Field(
+        'auto', title='Flash attention',
+        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, applies_when=[USES_GPU]),
+        description=(
+            "whisper-server's flash attention. auto switches it off on Intel graphics, where "
+            'it was slower and went with vk::DeviceLostError crashes on Iris Xe, and keeps '
+            "the server's default (on) on other cards. on passes -fa, off passes -nfa. Applying "
+            'the settings restarts the server, which applies it.'))
+    threads: int = Field(
+        4, ge=1, le=64, title='Threads', json_schema_extra=ui(apply='reload_backend', portability=MACHINE, step=1),
+        description=(
+            "How many processor threads whisper-server uses (-t). While Device is GPU, the "
+            'model itself runs on the graphics card and these threads do the work that stays '
+            'on the processor: the voice activity detector (always on the processor in '
+            'whisper.cpp v1.9.6) and preparing the audio (mel spectrogram). With Device CPU '
+            'they run the whole model.'))
+    suppress_nst: bool = Field(
+        True, title='Suppress NST',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True),
+        description=(
+            'Stop the model from writing non-speech tokens (NST) such as sound descriptions '
+            '(whisper-cli -sns). Measured on the q8_0 model with VAD: 0.32 percentage points '
+            'lower character error rate; no change on f16 or q5_0.'))
+    extra_args: Optional[str] = Field(
+        None, title='Extra args',
+        json_schema_extra=ui(apply='reload_backend', portability=MACHINE),
+        description=(
+            "More whisper-server options, written as on a command line ('-dev 1' picks the "
+            "second GPU). Only options read when the server starts belong here; the program "
+            'sets the decoding options of each request itself.'))
+
+    @field_validator('flash_attn', mode='before')
+    @classmethod
+    def _yaml11_on_off(cls, value):
+        # YAML 1.1 reads a bare on / off as a boolean; the file keeps it, the meaning is the
+        # option of that name (rc.3's settings window read it the same way).
+        if isinstance(value, bool):
+            return 'on' if value else 'off'
+        return value
+
+
+class ModelOptions(Section):
+    use_api: bool = Field(
+        False, title='Recognition',     # 0.2.1 #59: the status page's row reads the same
+        # 0.2.1 #59: declared first, so the switch and its segment open the Model tab
+        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, mode_switch=True,
+                             option_labels={
+                                 False: QT_TRANSLATE_NOOP('config:model_options.use_api',
+                                                          'Local model'),
+                                 True: QT_TRANSLATE_NOOP('config:model_options.use_api', 'API')}),
+        description=(
+            'API: recordings are sent to a transcription API (OpenAI API or a compatible '
+            'server). Local model: a Whisper model runs on this computer.'))
+    # default_factory, not an instance: validating a default at import time would import the
+    # key listener, which imports utils, which is still importing this module.
+    common: Common = Field(default_factory=Common)
+    api: Api = Field(default_factory=Api)
+    local: Local = Field(default_factory=Local)
+    whispercpp: WhisperCpp = Field(default_factory=WhisperCpp)
+
+
+class RecordingOptions(Section):
+    activation_key: StringList = Field(
+        ['ctrl+shift+space'], title='Activation key',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, list='hotkeys'),
+        description=(
+            'The key or key combination that starts a recording, and in some recording modes '
+            'also ends it. Press Record and then the keys. Several are allowed, for example a '
+            "foot pedal's F13 next to Ctrl+Shift+Space; any of them works."))
+    input_backend: Literal['auto', 'evdev', 'pynput'] = Field(
+        'auto', title='Input backend', json_schema_extra=ui(apply='restart', portability=MACHINE, platforms=['linux']),
+        description=(
+            'How the program sees key presses. evdev reads the keyboard devices directly and '
+            'works under Wayland too (the user needs read access to /dev/input); pynput goes '
+            'through the X server. auto takes evdev when it can and pynput otherwise.'))
+    recording_mode: Literal['continuous', 'voice_activity_detection', 'press_to_toggle',
+                            'hold_to_record'] = Field(
+        'continuous', title='Recording mode', json_schema_extra=ui(apply='live',
+            portability=PORTABLE,
+            option_labels={
+                'continuous': QT_TRANSLATE_NOOP(
+                    'config:recording_options.recording_mode', 'Continuous'),
+                'voice_activity_detection': QT_TRANSLATE_NOOP(
+                    'config:recording_options.recording_mode', 'Auto stop'),
+                'press_to_toggle': QT_TRANSLATE_NOOP(
+                    'config:recording_options.recording_mode', 'Toggle'),
+                'hold_to_record': QT_TRANSLATE_NOOP(
+                    'config:recording_options.recording_mode', 'Hold')},
+            option_help={
+                'continuous': QT_TRANSLATE_NOOP(
+                    'config:recording_options.recording_mode',
+                    'Records phrase after phrase until the key is pressed again.'),
+                'voice_activity_detection': QT_TRANSLATE_NOOP(
+                    'config:recording_options.recording_mode',
+                    'The key starts a recording; a pause in speech ends it.'),
+                'press_to_toggle': QT_TRANSLATE_NOOP(
+                    'config:recording_options.recording_mode',
+                    'The key starts a recording; pressing it again ends it.'),
+                'hold_to_record': QT_TRANSLATE_NOOP(
+                    'config:recording_options.recording_mode',
+                    'Records while the key is held down; letting go ends it.')}),
+        description=(
+            'When a recording ends. continuous: at a pause in speech, after which a new '
+            'recording starts by itself until the key is pressed again. '
+            'voice_activity_detection: at a pause in speech. press_to_toggle: when the key is '
+            'pressed a second time. hold_to_record: when the key is let go.'))
+    # A device name; an int is the numeric index older releases stored, still accepted.
+    sound_device: Optional[Union[str, int]] = Field(
+        None, title='Sound device',
+        json_schema_extra=ui(apply='live', portability=MACHINE, options_from='sound_devices',
+                             prefix_icon='microphone', display_after='input_backend'),
+        description=(
+            "The microphone to record from; System default uses whatever the system's default input "
+            'is at the moment. The name of the device is stored, so it is still found after '
+            'USB devices come and go; a number stored by an older release is accepted too. '
+            'If the device is missing when a recording starts, the system default is used.'))
+    # Not in the settings window since rc.4: recording always uses SAMPLE_RATE (16 kHz).
+    sample_rate: int = Field(
+        SAMPLE_RATE, ge=8000, le=48000, title='Sample rate',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, step=1000, suffix=' Hz', in_window=False),
+        description=(
+            'Kept only so older configuration files still load: recordings are always made at '
+            '16000 Hz, the rate Whisper models work at.'))
+    silence_duration: int = Field(
+        900, ge=100, le=10000, title='Silence duration', json_schema_extra=ui(apply='live', portability=PORTABLE,
+            step=100, suffix=' ms', applies_when=[VAD_RECORDING_MODES]),
+        description='How long a pause in speech has to last before the recording ends.')
+    # 0.2.1 #60: Min and Max duration side by side, Silence duration in a row of its own.
+    min_duration: int = Field(
+        100, ge=0, le=10000, title='Min duration',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, step=50, suffix=' ms',
+                             row='recording_length'),
+        description=(
+            'Recordings shorter than this are thrown away instead of being transcribed, so '
+            'an accidental tap of the key types nothing.'))
+    # 0.2.1 #60. A file without it gets the default (no schema step: the default is valid).
+    # Default 300 s (user, 2026-12-08; was 120 s).
+    max_duration: int = Field(
+        300000, ge=0, le=3600000, title='Max duration',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, step=1000, suffix=' ms',
+                             row='recording_length',
+                             unlimited=0,
+                             unlimited_text=QT_TRANSLATE_NOOP(
+                                 'config:recording_options.max_duration', 'No limit')),
+        description=(
+            'The longest a recording may run. When it is reached, Toggle and Hold end the '
+            'recording there and transcribe it, as if the key had been pressed or let go; '
+            'Auto stop does the same; Continuous cuts the segment there, transcribes it and '
+            'keeps recording. Unlimited (0 in the configuration file): no limit. Must be longer '
+            'than Min duration.'))
+    # On by default (user, 2026-12-06): continuous mode then reads like one take recorded with
+    # press_to_toggle / hold_to_record, where the model sees the whole utterance.
+    use_previous_context: bool = Field(
+        True, title='Use previous segment as context',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, applies_when=[CONTINUOUS_MODE]),
+        description=(
+            'Give the model the text of the segment before as a hint while it transcribes the '
+            'next one. It may make the wording more consistent from one segment to the next, '
+            'but it can also repeat an error the model made before.'))
+
+
+class PostProcessing(Section):
+    # Declared in the order the settings window shows them (rc.5 item 7): how the text gets
+    # in, then the "Text adjustments" section (every on/off adjustment, then the replacements),
+    # then the "OpenCC conversion" section.
+    input_method: Literal['pynput', 'ydotool', 'dotool', 'clipboard'] = Field(
+        'pynput', title='Input method', json_schema_extra=ui(apply='restart', portability=MACHINE,
+            option_platforms={'ydotool': ['linux'], 'dotool': ['linux']},
+            option_requires={'ydotool': ['ydotool'], 'dotool': ['dotool']}),
+        description=(
+            'How the text gets into the other application. pynput types it key by key; '
+            'ydotool and dotool (Linux) type it through the kernel and also work under '
+            'Wayland; clipboard pastes it in one go.'))
+    writing_key_press_delay: float = Field(
+        0.005, ge=0.0, le=1.0, title='Writing key press delay', json_schema_extra=ui(apply='live', portability=PORTABLE,
+            step=0.001, decimals=3, suffix=' s', applies_when=[TYPING_INPUT_METHODS]),
+        description=(
+            'Pause between two simulated key presses while the text is typed. Raise it if '
+            'an application drops or reorders characters.'))
+    remove_trailing_period: bool = Field(
+        False, title='Remove trailing period',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, section=TEXT_ADJUSTMENTS),
+        description='Drop the full stop at the very end of the text, if there is one.')
+    add_trailing_space: bool = Field(
+        True, title='Add trailing space',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, section=TEXT_ADJUSTMENTS),
+        description='End the text with a space, so the next dictation does not stick to it.')
+    collapse_punctuation: bool = Field(
+        False, title='Collapse punctuation',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, section=TEXT_ADJUSTMENTS),
+        description=(
+            'Where several punctuation marks follow each other (，，  ：：  ：！), keep only the '
+            'last one. Ellipses (…… and ...) stay. For models that repeat marks.'))
+    exclamation_to_period: bool = Field(
+        False, title='Exclamation to period',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, section=TEXT_ADJUSTMENTS),
+        description=(
+            'Turn exclamation marks into periods, for models that add ones nobody said. ！ '
+            'becomes 。. A half-width ! becomes 。 when the character before it (not counting '
+            'spaces) is Chinese or Japanese or a full-width punctuation mark, and . after '
+            'anything else, such as Latin letters and digits. Other exclamation forms (﹗ ︕ ‼) '
+            'are left alone. Exclamation marks that were meant are changed too.'))
+    cjk_latin_spacing: bool = Field(
+        False, title='CJK–Latin spacing', json_schema_extra=ui(apply='live', portability=PORTABLE,
+            section=TEXT_ADJUSTMENTS, applies_when=[HAN_LANGUAGES]),
+        description=(
+            'Put one space between Chinese or Japanese characters and Latin letters or digits '
+            '(固定式IP becomes 固定式 IP, 第3輪 becomes 第 3 輪), and remove spaces next to '
+            'full-width punctuation (IP ， becomes IP，).'))
+    remove_capitalization: bool = Field(
+        False, title='Remove capitalization',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, section=TEXT_ADJUSTMENTS),
+        description='Write the whole text in lower case.')
+    replacements: StringList = Field(
+        [], title='Replacements', json_schema_extra=ui(apply='live', portability=PORTABLE,
+            list='replacements', section=TEXT_ADJUSTMENTS),
+        description=(
+            'Fixed corrections for words the model gets wrong the same way every time: each '
+            "rule replaces the wrong form (left) with the right one. Add only forms you have "
+            'actually seen in the log; a guessed rule also changes text that was right. Latin '
+            "patterns match whole words, case and spacing exactly; with Loose match on for a "
+            'rule, case is ignored and a space may be missing or doubled (for Latin letters '
+            'and digits only, not for Chinese). The right side is inserted as written. All '
+            'rules: docs/replacements-dsl.md.'))
+    opencc_keep: StringList = Field(
+        [], title='OpenCC keep', json_schema_extra=ui(apply='live', portability=PORTABLE,
+            list='set', section=OPENCC_SECTION, applies_when=[OPENCC_LANGUAGES]),
+        description=(
+            "Words OpenCC must not change, written in Traditional characters, for example 文件 "
+            'and 參數, which s2twp would turn into 檔案 and 引數. Both the word and its '
+            'Simplified spelling are protected, whichever script the model writes.'))
+    opencc_config: Literal['off', 's2twp', 's2tw', 'tw2sp', 'tw2s'] = Field(
+        'off', title='OpenCC config', json_schema_extra=ui(apply='live', portability=PORTABLE,
+            section=OPENCC_SECTION, applies_when=[OPENCC_LANGUAGES]),
+        description=(
+            'Convert the text between Simplified and Traditional Chinese with OpenCC. s2twp: '
+            'to Traditional with Taiwan wording (程序 becomes 程式); s2tw: characters only; '
+            'tw2sp / tw2s: the other way round; off: no conversion.'))
+
+
+class Misc(Section):
+    print_to_terminal: bool = Field(
+        True, title='Print to terminal',
+        json_schema_extra=ui(apply='live', portability=PORTABLE),
+        description='Write what the program does and every transcription to its console output.')
+    status_indicator: bool = Field(
+        True, title='Show status window',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
+                             display_after='misc.noise_on_completion'),
+        description=(
+            'Show a small floating label on the screen: Recording while you speak, '
+            'Transcribing while the text is being made, Error when it failed. Mouse and '
+            'keyboard pass through it, so it never takes the focus. The tray icon shows the '
+            'same states either way.'))
+    # rc.8 item 4. Four short labels: they fit one button row in both languages at the window's
+    # minimum width (tests/test_status_position.py measures it), so the window shows a button group.
+    status_position: Literal['top', 'bottom', 'left', 'right'] = Field(
+        'top', title='Status window position',
+        json_schema_extra=ui(
+            apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
+            display_after='misc.status_indicator', applies_when=[STATUS_WINDOW_ON],
+            action='preview_status_position',
+            option_labels={
+                'top': QT_TRANSLATE_NOOP('config:misc.status_position', 'Top'),
+                'bottom': QT_TRANSLATE_NOOP('config:misc.status_position', 'Bottom'),
+                'left': QT_TRANSLATE_NOOP('config:misc.status_position', 'Left'),
+                'right': QT_TRANSLATE_NOOP('config:misc.status_position', 'Right')}),
+        description=(
+            'Which edge of the screen the status window sits at. Top and bottom: horizontally '
+            'centred; left and right: vertically centred. It stays on the screen the pointer is '
+            'on and never covers the taskbar. The next label shown uses the new place.'))
+    noise_on_completion: bool = Field(
+        False, title='Noise on completion',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
+                             action='preview_sound'),
+        description='Play a short chime once the text has been typed.')
+    save_recordings: int = Field(
+        0, ge=-1, le=2147483647, title='Save recordings',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, step=1, unlimited=-1, tab='correction_popup',
+                             section=KEEPING_RECORDINGS,
+                             display_after='correction_popup.history_length',
+                             unlimited_text=QT_TRANSLATE_NOOP(
+                                 'config:misc.save_recordings', 'Keep all')),
+        description=(
+            'Keep this many of the latest recordings as WAV files in the recordings folder, '
+            'listed with their text and timing in index.tsv, so a wrong or slow result can be '
+            'played and transcribed again. 0 keeps none. Unlimited (-1 in the configuration '
+            'file) keeps all and never deletes one; a recording takes about 32 KB per second '
+            'of audio.'))
+    recordings_dir: Optional[str] = Field(
+        None, title='Recordings folder', json_schema_extra=ui(apply='restart', portability=MACHINE,
+            path='directory', env='WHISPER_RECORDINGS_DIR', default_from='recordings_dir',
+            tab='correction_popup', section=KEEPING_RECORDINGS),
+        description=(
+            'Where saved recordings, index.tsv and the correction files go. Empty: the '
+            'default folder shown. Recordings already saved stay in the old folder; move them '
+            'yourself if you want them in the new one. The environment variable '
+            'WHISPER_RECORDINGS_DIR, when set, takes precedence over this setting.'))
+    log_dir: Optional[str] = Field(
+        None, title='Log folder',
+        json_schema_extra=ui(apply='restart', portability=MACHINE, path='directory', default_from='log_dir'),
+        description=(
+            "Where whisper-server's log and the updater's logs are written; 'Open log folder' "
+            'in the tray opens it. Empty: the default folder shown. Takes effect after the '
+            'program restarts.'))
+    ui_language: Literal['auto', 'zh_TW', 'en'] = Field(
+        'auto', title='Interface language',
+        json_schema_extra=ui(apply='restart', portability=PORTABLE),
+        description=(
+            "The language of the program's windows, menus and notifications. auto follows "
+            "the system's display language: Traditional Chinese (Taiwan, Hong Kong) gives "
+            'zh_TW, anything else English. Takes effect after the '
+            'program restarts.'))
+
+
+class CorrectionPopup(Section):
+    hotkey: str = Field(
+        'win+q', title='Hotkey',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, hotkey='windows', platforms=['win32']),
+        description=(
+            'The key combination that opens and closes the correction popup from anywhere. '
+            'Press Record and then the keys: Ctrl, Alt, Shift or Win with one letter, digit or '
+            'F1-F24, such as Win+Q or Ctrl+Alt+Q. If another program already holds it, '
+            'Ctrl+Alt+Q is used and the message below says why.'))
+    # rc.5 item 25: was the constant MAX_ENTRIES (100) in ui/correction_panel.py.
+    history_length: int = Field(
+        100, ge=10, le=1000, title='Entries in the list',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, step=10),
+        description=(
+            'How many of the most recent dictations the correction list shows. This is '
+            "separate from 'Save recordings', which is how many WAV files are kept: an entry "
+            'older than that is still listed, with its text only and no audio.'))
+
+
+class Updates(Section):
+    auto_check: bool = Field(
+        True, title='Auto check',
+        json_schema_extra=ui(apply='restart', portability=PORTABLE, platforms=['win32'], requires=['updater']),
+        description=(
+            'Look for a new version soon after start and then once a day. A new version is '
+            'only announced (a notification and a tray menu item); nothing is downloaded '
+            "until you choose it and confirm. The tray item 'Check for updates' checks at any "
+            'time.'))
+    channel: Literal['stable', 'beta'] = Field(
+        'stable', title='Channel',
+        json_schema_extra=ui(apply='restart', portability=PORTABLE, platforms=['win32'], requires=['updater']),
+        description=(
+            'stable offers released versions only; beta also offers release candidates '
+            '(-rc.N, e.g. 0.2.0-rc.1), and still the release that follows them. Takes effect '
+            'after the program restarts.'))
+
+
+class Config(Section):
+    model_options: ModelOptions = Field(default_factory=ModelOptions)
+    recording_options: RecordingOptions = Field(default_factory=RecordingOptions)
+    post_processing: PostProcessing = Field(default_factory=PostProcessing)
+    misc: Misc = Field(default_factory=Misc)
+    correction_popup: CorrectionPopup = Field(default_factory=CorrectionPopup)
+    updates: Updates = Field(default_factory=Updates)

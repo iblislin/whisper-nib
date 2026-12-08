@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Characterization tests for src/main.py (clean-room rewrite, rc.8 stage 1).
+Characterization tests for src/whisperwriter/main.py (clean-room rewrite, rc.8 stage 1).
 
 They pin the behaviour described in docs/rewrite-specs/main.md through the public interface of
 `main.WhisperWriterApp` (its methods, one by one), the module-level names other code and tests
@@ -45,14 +45,14 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import main  # noqa: E402
-import correction_ipc  # noqa: E402
-import i18n  # noqa: E402
-import single_instance  # noqa: E402
-from semantic_qt import tokens  # noqa: E402
-from utils import ConfigManager  # noqa: E402
+from whisperwriter import main  # noqa: E402
+from whisperwriter import correction_ipc  # noqa: E402
+from whisperwriter import i18n  # noqa: E402
+from whisperwriter import single_instance  # noqa: E402
+from whisperwriter.semantic_qt import tokens  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
 
-MAIN_PATH = os.path.join(REPO, 'src', 'main.py')
+MAIN_PATH = os.path.join(REPO, 'src', 'whisperwriter', 'main.py')
 App = main.WhisperWriterApp
 TITLE = 'WhisperWriter'
 
@@ -180,7 +180,7 @@ class ModuleSurfaceSpec(Base):
             self.assertTrue(hasattr(main, name), name)
 
     def test_tray_names_stay_importable_from_main(self):
-        import tray
+        from whisperwriter import tray
         for name in ('CORRECT_LABEL', 'EXIT_LABEL', 'OPEN_LOGS_LABEL', 'SETTINGS_LABEL',
                      'TRAY_STATES', 'Tray', 'tray_tooltip'):
             self.assertIs(getattr(main, name), getattr(tray, name), name)
@@ -329,7 +329,7 @@ class ConstructionSpec(Base):
                               lambda: calls.append('config_file_exists') or config_exists),
             mock.patch.object(main.ConfigManager, 'get_config_value', get_value),
             mock.patch.object(main, 'Chime', chime_factory),
-            mock.patch.object(main.i18n, 'apply', record('i18n.apply', language)),
+            mock.patch.object(main.i18n, 'apply', record('whisperwriter.i18n.apply', language)),
             mock.patch.object(main, 'AppWindow', appwindow),
             mock.patch.object(main.load_times, 'LoadTimes', record('LoadTimes', 'STORE')),
             mock.patch.object(main.app_paths, 'load_times_path', lambda: 'LOAD-TIMES-PATH'),
@@ -357,7 +357,7 @@ class ConstructionSpec(Base):
         names = [c if isinstance(c, str) else c[0] for c in self.calls]
         order = ['QApplication', 'apply_theme', 'quit_policy', 'QIcon', 'initialize',
                  'ensure_models_dir', 'Chime',
-                 'get_config_value', 'i18n.apply', 'config_file_exists', 'AppWindow',
+                 'get_config_value', 'whisperwriter.i18n.apply', 'config_file_exists', 'AppWindow',
                  'connect_window', 'LoadTimes', 'initialize_components']
         positions = [names.index(n) for n in order]
         self.assertEqual(positions, sorted(positions), names)
@@ -400,7 +400,7 @@ class ConstructionSpec(Base):
     def test_the_interface_language_comes_from_misc_ui_language(self):
         self.launch(language='en')
         self.assertIn(('get_config_value', 'misc', 'ui_language'), self.calls)
-        self.assertIn(('i18n.apply', 'en', self.fake_app), self.calls)
+        self.assertIn(('whisperwriter.i18n.apply', 'en', self.fake_app), self.calls)
         self.assertIn('en', self.out.getvalue())     # the chosen language is printed
 
     def test_the_chime_is_built_on_the_application_object_and_its_failure_is_a_notice(self):
@@ -703,7 +703,7 @@ class InitializeSpec(Base):
         self.create_model.assert_not_called()
 
     def test_correction_popup_shares_the_window_state_only_when_it_is_one(self):
-        from ui.correction_panel import CorrectionState
+        from whisperwriter.ui.correction_panel import CorrectionState
         self.init()
         self.assertIn(('CorrectionPopup', (), {'state': None}), self.calls)
         self.calls.clear()
@@ -1414,7 +1414,7 @@ class StatusFactsSpec(Base):
     def test_activation_key_and_mode(self):
         self.set('recording_options.activation_key', 'f13')
         host = self.host(local_model=None)
-        with mock.patch('app_info.mode_text', return_value='MODE') as mode:
+        with mock.patch('whisperwriter.app_info.mode_text', return_value='MODE') as mode:
             facts = host.status_facts()
         self.assertEqual((facts['activation_key'], facts['mode']), ('f13', 'MODE'))
         mode.assert_called_once_with({'model_options': self.cm.config['model_options']})
@@ -1509,8 +1509,8 @@ class RuntimeFactsSpec(Base):
         if controller is not None:
             attrs['hotkey_controller'] = controller
         host = self.host(**attrs)
-        with mock.patch('sound_devices.list_input_devices', return_value=(['mic A', 'mic B'], 'mic A')), \
-                mock.patch('app_info.mode_text', return_value=mode) as mode_text:
+        with mock.patch('whisperwriter.sound_devices.list_input_devices', return_value=(['mic A', 'mic B'], 'mic A')), \
+                mock.patch('whisperwriter.app_info.mode_text', return_value=mode) as mode_text:
             self.mode_text = mode_text
             return host.runtime_facts()
 
@@ -1531,7 +1531,7 @@ class RuntimeFactsSpec(Base):
 
     def test_a_host_without_a_listener_attribute_is_fine(self):
         host = self.host(local_model=None)
-        with mock.patch('sound_devices.list_input_devices', return_value=([], None)):
+        with mock.patch('whisperwriter.sound_devices.list_input_devices', return_value=([], None)):
             self.assertIsNone(host.runtime_facts()['key_listener_backend'])
 
     def test_activation_keys_are_the_configured_value(self):
@@ -1585,7 +1585,7 @@ class KeyCaptureSpec(Base):
     def attach(self, platform):
         window = mock.Mock()
         host = self.host(settings_window=window, key_listener='LISTENER')
-        with mock.patch('key_capture.ListenerCaptureSource') as source, \
+        with mock.patch('whisperwriter.key_capture.ListenerCaptureSource') as source, \
                 mock.patch.object(sys, 'platform', platform):
             host.attach_key_capture()
         return host, window, source
@@ -1647,8 +1647,8 @@ class CorrectionHotkeySpec(Base):
         controller.in_use_as_configured.return_value = as_configured
         controller.explain.return_value = (header, 'variant')
         notify = self.stub(host, 'notify')
-        import win_hotkey
-        import ui.correction_popup as popup_mod
+        from whisperwriter import win_hotkey
+        from whisperwriter.ui import correction_popup as popup_mod
         self.win_hotkey_cls = mock.Mock(return_value='WINHOTKEY')
         self.controller_cls = mock.Mock(return_value=controller)
         self.set_active = mock.Mock()
@@ -1716,8 +1716,8 @@ class UpdaterSpec(Base):
         self.assertFalse(hasattr(host, 'update_reason'))
 
     def test_a_frozen_build_gets_a_controller_for_the_configured_channel(self):
-        import update_ui
-        import updater
+        from whisperwriter import update_ui
+        from whisperwriter import updater
         self.set('updates.channel', 'beta')
         self.set('updates.auto_check', True)
         host = self.host()
@@ -1733,8 +1733,8 @@ class UpdaterSpec(Base):
         self.assertEqual(host.update_reason, 'why')
 
     def test_auto_check_is_on_unless_explicitly_false(self):
-        import update_ui
-        import updater
+        from whisperwriter import update_ui
+        from whisperwriter import updater
         for value, expected in ((False, False), (True, True), (None, True)):
             self.set('updates.auto_check', value)
             host = self.host()
@@ -1759,8 +1759,8 @@ class UpdaterSpec(Base):
 
 class ModelDownloadSpec(Base):
     def test_the_controller_gets_the_client_factory_uncalled(self):
-        import update_ui
-        import updater
+        from whisperwriter import update_ui
+        from whisperwriter import updater
         host = self.host()
         with mock.patch.object(update_ui, 'ModelController') as cls:
             host.setup_model_download()
@@ -2477,16 +2477,18 @@ class ExitAndRestartSpec(Base):
         with mock.patch.object(main.QApplication, 'quit', lambda: order.append('quit')), \
                 mock.patch.object(main.QProcess, 'startDetached',
                                   lambda exe, args: order.append(('start', exe, args))), \
-                mock.patch.object(sys, 'argv', ['/app/src/main.py', '--flag']), \
+                mock.patch.object(sys, 'argv', ['/app/src/whisperwriter/main.py', '--flag']), \
                 mock.patch.object(sys, 'executable', '/usr/bin/python-x'), \
                 mock.patch.object(sys, 'frozen', frozen, create=True):
             host.restart_app()
         return order
 
     def test_restart_cleans_up_quits_then_starts_the_next_process(self):
+        # #18: from source the package is started again with -m; main.py's own path (argv[0])
+        # cannot run as a script, since it imports the whisperwriter package
         order = self.restart(frozen=False)
         self.assertEqual(order, ['cleanup', 'quit',
-                                 ('start', '/usr/bin/python-x', ['/app/src/main.py', '--flag'])])
+                                 ('start', '/usr/bin/python-x', ['-m', 'whisperwriter', '--flag'])])
 
     def test_a_frozen_executable_is_started_without_its_own_path_as_a_script(self):
         order = self.restart(frozen=True)
@@ -2895,7 +2897,7 @@ class TranscriptionCompleteSpec(Base):
         host.input_simulator.typewrite.assert_not_called()
 
     def test_the_real_worker_types_results_in_arrival_order(self):
-        from typing_worker import OrderedWorker
+        from whisperwriter.typing_worker import OrderedWorker
         typed = []
         worker = OrderedWorker('spec-typing')
         self.addCleanup(worker.close)
@@ -3011,8 +3013,8 @@ class EntryPointSpec(Base):
         namespace = dict(vars(main), WhisperWriterApp=self.fake_cls, __name__='__main__',
                          report_not_responding=lambda: order.append('not-responding dialog'),
                          report_cannot_wake=lambda: order.append('cannot-wake dialog'))
-        import selftest
-        import updater
+        from whisperwriter import selftest
+        from whisperwriter import updater
         patches = [
             mock.patch.object(single_instance, 'claim',
                               lambda: order.append('claim') or claim),

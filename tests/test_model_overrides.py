@@ -25,11 +25,11 @@ import yaml
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-import config_models  # noqa: E402
-import config_upgrade  # noqa: E402
-import models  # noqa: E402
-import utils  # noqa: E402
-from utils import ConfigManager, ConfigReadOnlyError  # noqa: E402
+from whisperwriter import config_models  # noqa: E402
+from whisperwriter import config_upgrade  # noqa: E402
+from whisperwriter import models  # noqa: E402
+from whisperwriter import utils  # noqa: E402
+from whisperwriter.utils import ConfigManager, ConfigReadOnlyError  # noqa: E402
 
 R32 = 'whisper-turbo-zhtw-r3.2'
 PROMPT = ('model_options', 'common', 'initial_prompt')
@@ -83,7 +83,7 @@ class Case(unittest.TestCase):
         cm.schema = cm.load_config_schema()
         cm.config = cm.load_default_config()
         ConfigManager._instance = cm
-        for target in (mock.patch('app_paths.user_config_path', return_value=path),
+        for target in (mock.patch('whisperwriter.app_paths.user_config_path', return_value=path),
                        mock.patch.dict(os.environ, {'WHISPERWRITER_PROFILE': profile})):
             target.start()
             self.addCleanup(target.stop)

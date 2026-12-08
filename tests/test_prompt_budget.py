@@ -15,7 +15,7 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-import prompt_budget  # noqa: E402
+from whisperwriter import prompt_budget  # noqa: E402
 
 
 class FakeTokenizer:

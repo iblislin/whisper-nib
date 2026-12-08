@@ -1,13 +1,13 @@
 # UI theme: Semantic UI on Qt stylesheets
 
-Since 0.2.0 every window uses one application-wide theme, `src/ui/theme.py`, applied by
-`apply_theme(app)` right after the `QApplication` is created in `src/main.py`. It translates
+Since 0.2.0 every window uses one application-wide theme, `src/whisperwriter/ui/theme.py`, applied by
+`apply_theme(app)` right after the `QApplication` is created in `src/whisperwriter/main.py`. It translates
 Semantic UI's button, tabular menu, input, dropdown and checkbox components into one Qt
 stylesheet, and sets one base font size for the whole application.
 
 Since 0.2.0-rc.3 the tokens, the stylesheet and the generic components (toggle, button group,
 list editor, textarea, number inputs, dropdowns, form field, error prompt, focus fade, tooltip
-text) live in the self-contained package **`src/semantic_qt/`** (Apache-2.0, PySide6 + stdlib
+text) live in the self-contained package **`src/whisperwriter/semantic_qt/`** (Apache-2.0, PySide6 + stdlib
 only, see its `README.md`), meant to be extracted later as a Semantic UI component library for
 PySide6. `ui/theme.py` re-exports its tokens and adds WhisperWriter's own choices: the base font,
 the larger field label, the tray menu font, and the bundled images.
@@ -151,9 +151,9 @@ fomantic-ui-css 2.9.4 `dist/components/*.css` (message.css fetched for this wave
 
 | Component | Token(s) | Value | Source |
 |---|---|---|---|
-| frameless window (status window) | `SEGMENT_PADDING_EM` (+ `PAGE_BACKGROUND`, `BORDER_SEGMENT`, `RADIUS_PX`) | `1em`; white, `1px #D4D4D5`, 4 px at 14 px (scaled) | `segment.css .ui.segment`; replaces the upstream base window's own radius / alpha / padding (`src/ui/window_base.py`, written anew) |
+| frameless window (status window) | `SEGMENT_PADDING_EM` (+ `PAGE_BACKGROUND`, `BORDER_SEGMENT`, `RADIUS_PX`) | `1em`; white, `1px #D4D4D5`, 4 px at 14 px (scaled) | `segment.css .ui.segment`; replaces the upstream base window's own radius / alpha / padding (`src/whisperwriter/ui/window_base.py`, written anew) |
 | status header dot | `EMPTY_CIRCLE_EM` (+ `GREEN` / `GREY`) | `.5em` | `label.css .ui.empty.circular.label` (`@emptyCircleSize`); green while listening, grey while paused; painted, not a ● glyph |
-| eval tool | `BODY_BACKGROUND`, `TEXT`, `PAGE_BACKGROUND`, `ERROR_TEXT`, `LABEL_TEXT` | — | `src/evalset/ui.py` (were `#fafafa`, `#212121`, `#ffffff`, `#c62828`, `#37474f`) |
+| eval tool | `BODY_BACKGROUND`, `TEXT`, `PAGE_BACKGROUND`, `ERROR_TEXT`, `LABEL_TEXT` | — | `src/whisperwriter/evalset/ui.py` (were `#fafafa`, `#212121`, `#ffffff`, `#c62828`, `#37474f`) |
 
 The correction popup's keycaps now carry the `key` / `key-plus` QSS roles instead of an inline
 stylesheet each (same total height, so the popup still fits a 150 % 1080p screen).
@@ -180,7 +180,7 @@ stylesheet each (same total height, so the popup still fits a 150 % 1080p screen
 |---|---|---|---|
 | field note line (rc.6 item 5: the token counters) | `QLabel[semanticRole="field-note"]`, level in `semanticLevel` = `normal` / `warning` / `error` (`Field.add_note`, `set_note`) | `HINT_TEXT`; bold `ORANGE` (`#F2711C`) from the warning level; bold `RED` (`#DB2828`) at the error level | `header.css .ui.orange.header` / `.ui.red.header` text colours (site.variables `@orange`, `@red`); the text always says the reason, the colour never carries it alone |
 
-### 0.2.1 additions: the activity heatmap (#16, `src/ui/activity_heatmap.py`)
+### 0.2.1 additions: the activity heatmap (#16, `src/whisperwriter/ui/activity_heatmap.py`)
 
 Fomantic has no calendar heatmap, so these are WhisperWriter's own choices (user 2026-12-07:
 PRIMARY blue, on the 「狀態」 page below the table, the last 365 days). All lengths are em of the

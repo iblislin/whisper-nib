@@ -12,7 +12,7 @@ fail when no longer needed (so the list cannot go stale):
   QT_TRANSLATE_NOOP();
 - B2 Han literals: any string literal holding a Han character outside a translate() /
   QT_TRANSLATE_NOOP() call, a docstring, or a config model's Field(title=, description=)
-  (those are marked for lupdate through src/i18n_config_strings.py). The zh-TW wording lives in
+  (those are marked for lupdate through src/whisperwriter/i18n_config_strings.py). The zh-TW wording lives in
   translations/whisperwriter_zh_TW.ts now, so a Han literal left in the code is almost always
   a string that was missed.
 
@@ -25,6 +25,8 @@ import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(REPO, 'src')
+# the application package (#18): what is walked and what paths are relative to
+PACKAGE = os.path.join(SRC, 'whisperwriter')
 
 # Whole files left out of both scans.
 SKIPPED_FILES = {
@@ -78,11 +80,11 @@ WORD = re.compile(r'[A-Za-z㐀-鿿]')
 
 
 def source_files():
-    for root, _dirs, files in os.walk(SRC):
+    for root, _dirs, files in os.walk(PACKAGE):
         for name in files:
             if name.endswith('.py'):
                 path = os.path.join(root, name)
-                rel = os.path.relpath(path, SRC).replace(os.sep, '/')
+                rel = os.path.relpath(path, PACKAGE).replace(os.sep, '/')
                 if rel not in SKIPPED_FILES:
                     yield rel, path
 
@@ -198,7 +200,7 @@ def han_findings():
 class B1SetterLiterals(unittest.TestCase):
     def test_control_the_scan_sees_a_known_setter_call(self):
         # control: a translated setter call the scan must reach (so a zero below is real)
-        tree = parse(os.path.join(SRC, 'ui', 'settings_window.py'))
+        tree = parse(os.path.join(PACKAGE, 'ui', 'settings_window.py'))
         calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and call_name(n) == 'QPushButton']
         self.assertGreaterEqual(len(calls), 3)
 
@@ -239,7 +241,7 @@ class B2HanLiterals(unittest.TestCase):
 
     def test_skipped_files_exist(self):
         for rel in SKIPPED_FILES:
-            self.assertTrue(os.path.isfile(os.path.join(SRC, rel)), rel)
+            self.assertTrue(os.path.isfile(os.path.join(PACKAGE, rel)), rel)
 
 
 if __name__ == '__main__':

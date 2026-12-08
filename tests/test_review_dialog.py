@@ -27,16 +27,16 @@ from PySide6.QtWidgets import QApplication, QCheckBox, QDialog  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import config_models  # noqa: E402
-import config_review  # noqa: E402
-import sound_devices  # noqa: E402
-from config_review import Row  # noqa: E402
-from semantic_qt import Table  # noqa: E402
-from semantic_qt.table import ZERO_WIDTH_SPACE  # noqa: E402
-from ui import review_dialog  # noqa: E402
-from ui.review_dialog import IMPORT, MODEL, ReviewDialog  # noqa: E402
-from ui.status_page import StatusPage  # noqa: E402
-from utils import ConfigManager  # noqa: E402
+from whisperwriter import config_models  # noqa: E402
+from whisperwriter import config_review  # noqa: E402
+from whisperwriter import sound_devices  # noqa: E402
+from whisperwriter.config_review import Row  # noqa: E402
+from whisperwriter.semantic_qt import Table  # noqa: E402
+from whisperwriter.semantic_qt.table import ZERO_WIDTH_SPACE  # noqa: E402
+from whisperwriter.ui import review_dialog  # noqa: E402
+from whisperwriter.ui.review_dialog import IMPORT, MODEL, ReviewDialog  # noqa: E402
+from whisperwriter.ui.status_page import StatusPage  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
 
 R32 = 'whisper-turbo-zhtw-r3.2'
 PROMPT = ('model_options', 'common', 'initial_prompt')
@@ -221,16 +221,16 @@ class TheSettingsWindow(unittest.TestCase):
         cm.schema = cm.load_config_schema()
         cm.config = cm.load_default_config()
         ConfigManager._instance = cm
-        for patcher in (mock.patch('app_paths.user_config_path', return_value=self.path),
+        for patcher in (mock.patch('whisperwriter.app_paths.user_config_path', return_value=self.path),
                         mock.patch.dict(os.environ, {'WHISPERWRITER_PROFILE': ''}),
                         mock.patch.object(sound_devices, 'list_input_devices',
                                           return_value=(['Mic'], 'Mic')),
-                        mock.patch('ui.settings_window.set_key')):
+                        mock.patch('whisperwriter.ui.settings_window.set_key')):
             patcher.start()
             self.addCleanup(patcher.stop)
         with mock.patch('sys.stdout'):
             cm.load_user_config(self.path)
-        from ui import settings_window as sw
+        from whisperwriter.ui import settings_window as sw
         self.sw = sw
         self.w = sw.SettingsWindow()
         self.addCleanup(self.w.deleteLater)
@@ -303,7 +303,7 @@ class TheSettingsWindow(unittest.TestCase):
         self.assertNotEqual(self.cm.config['misc']['save_recordings'], 77)
 
     def test_an_identical_file_says_so_without_a_review(self):
-        import config_transfer
+        from whisperwriter import config_transfer
         same = os.path.join(self.tmp, 'same.yaml')
         config_transfer.export_to(self.cm, same)
         with mock.patch.object(ReviewDialog, 'exec') as review, \
@@ -365,7 +365,7 @@ class TheAppWiring(TheSettingsWindow):
 
     def app(self, window):
         import types
-        import main
+        from whisperwriter import main
         fake = types.SimpleNamespace(settings_window=window)
         for name in ('model_review_rows', 'refresh_model_review', 'open_model_review'):
             setattr(fake, name, types.MethodType(getattr(main.WhisperWriterApp, name), fake))
@@ -395,7 +395,7 @@ class TheAppWiring(TheSettingsWindow):
         window.set_model_review = mock.Mock()
         self.cm.read_only = True
         with mock.patch.object(ReviewDialog, 'exec', return_value=QDialog.Accepted) as review, \
-                mock.patch('semantic_qt.Modal.message') as message:
+                mock.patch('whisperwriter.semantic_qt.Modal.message') as message:
             self.app(window).open_model_review()
         review.assert_not_called()
         message.assert_called_once()

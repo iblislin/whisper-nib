@@ -2,7 +2,7 @@
 
 ## 繁體中文
 
-- **從 0.2.0-rc.8 起，整個程式以 Apache-2.0 發佈**（全文見 [`LICENSE`](LICENSE)，來源與致謝見 [`NOTICE`](NOTICE)）。這個專案起初是 [savbell/whisper-writer](https://github.com/savbell/whisper-writer)（GPL-3.0）的分支；到 rc.8，上游留下的最後幾個檔案（`src/main.py`、`src/utils.py`、`run.py`、`requirements.txt`、說明文字與測試資料等）都已移除或依行為描述從零重寫，`git blame` 掃描找不到任何仍具著作權保護的上游程式碼或文字（掃描方法與結果見 [`docs/provenance.md`](docs/provenance.md)）。
+- **從 0.2.0-rc.8 起，整個程式以 Apache-2.0 發佈**（全文見 [`LICENSE`](LICENSE)，來源與致謝見 [`NOTICE`](NOTICE)）。這個專案起初是 [savbell/whisper-writer](https://github.com/savbell/whisper-writer)（GPL-3.0）的分支；到 rc.8，上游留下的最後幾個檔案（`src/whisperwriter/main.py`、`src/whisperwriter/utils.py`、`run.py`、`requirements.txt`、說明文字與測試資料等）都已移除或依行為描述從零重寫，`git blame` 掃描找不到任何仍具著作權保護的上游程式碼或文字（掃描方法與結果見 [`docs/provenance.md`](docs/provenance.md)）。
 - **0.2.0-rc.8 之前已經發佈的版本仍然是 GPL-3.0，而且永遠是**：已經取得那些版本的人，依 GPL-3.0 取得的權利不會因為這次改授權而改變；git 歷史裡的舊檔案也仍屬 GPL-3.0。Apache-2.0 只適用於 0.2.0-rc.8 以及之後的版本。
 - 每個原始碼檔案開頭都有下面兩行，著作權人是 Iblis Lin；`tests/test_licensing.py` 會檢查每個程式檔都有這兩行：
 
@@ -24,8 +24,8 @@
 | whisper-large-v3-turbo（模型的基底） | MIT | 微調模型的基底 |
 | Whisper 的 tokenizer 詞彙（`assets/whisper-tokenizer.json`，取自 openai/whisper-large-v3-turbo） | MIT | 計算初始提示詞與自訂詞彙的 token 數（0.2.0-rc.6 起隨 Windows 安裝版附上） |
 | Hugging Face tokenizers | Apache-2.0 | 上述 token 的計算（Windows 安裝版內附） |
-| Semantic UI 2.5.0（semantic-ui-css，© Semantic Org） | MIT（全文：[`src/semantic_qt/LICENSES/Semantic-UI-CSS-2.5.0-LICENSE`](src/semantic_qt/LICENSES/Semantic-UI-CSS-2.5.0-LICENSE)） | 介面主題的顏色、圓角、間距等數值（`src/ui/theme.py`、`src/semantic_qt/tokens.py`，見 `docs/ui-theme.md`） |
-| Fomantic-UI 2.9.4（fomantic-ui-css，© Contributors，見其 CSS 檔頭） | MIT（全文：[`src/semantic_qt/LICENSES/Fomantic-UI-2.9.4-LICENSE.md`](src/semantic_qt/LICENSES/Fomantic-UI-2.9.4-LICENSE.md)） | `src/semantic_qt` 部分元件的設計數值取自它的 CSS（例如 `message`、按鈕的陰影，見 `src/semantic_qt/tokens.py` 與 `docs/ui-theme.md`） |
+| Semantic UI 2.5.0（semantic-ui-css，© Semantic Org） | MIT（全文：[`src/whisperwriter/semantic_qt/LICENSES/Semantic-UI-CSS-2.5.0-LICENSE`](src/whisperwriter/semantic_qt/LICENSES/Semantic-UI-CSS-2.5.0-LICENSE)） | 介面主題的顏色、圓角、間距等數值（`src/whisperwriter/ui/theme.py`、`src/whisperwriter/semantic_qt/tokens.py`，見 `docs/ui-theme.md`） |
+| Fomantic-UI 2.9.4（fomantic-ui-css，© Contributors，見其 CSS 檔頭） | MIT（全文：[`src/whisperwriter/semantic_qt/LICENSES/Fomantic-UI-2.9.4-LICENSE.md`](src/whisperwriter/semantic_qt/LICENSES/Fomantic-UI-2.9.4-LICENSE.md)） | `src/whisperwriter/semantic_qt` 部分元件的設計數值取自它的 CSS（例如 `message`、按鈕的陰影，見 `src/whisperwriter/semantic_qt/tokens.py` 與 `docs/ui-theme.md`） |
 | Phosphor Icons 2.1.1（© Phosphor Icons） | MIT | 介面圖示（`assets/phosphor/`） |
 | pydantic | MIT | 設定 schema 的型別與檢查 |
 
@@ -35,7 +35,7 @@ Windows 安裝版在安裝資料夾的 `licenses\` 附上本程式的 Apache-2.0
 
 ## English
 
-- **From 0.2.0-rc.8 on, the program as a whole is Apache-2.0** (full text in [`LICENSE`](LICENSE); origin and credit in [`NOTICE`](NOTICE)). This repository began as a fork of [savbell/whisper-writer](https://github.com/savbell/whisper-writer) (GPL-3.0). By rc.8 the last files that came from upstream (`src/main.py`, `src/utils.py`, `run.py`, `requirements.txt`, description texts and test data, among others) had been removed or rewritten from behavioural descriptions, and the `git blame` scan finds no copyrightable upstream code or text left (method and result in [`docs/provenance.md`](docs/provenance.md)).
+- **From 0.2.0-rc.8 on, the program as a whole is Apache-2.0** (full text in [`LICENSE`](LICENSE); origin and credit in [`NOTICE`](NOTICE)). This repository began as a fork of [savbell/whisper-writer](https://github.com/savbell/whisper-writer) (GPL-3.0). By rc.8 the last files that came from upstream (`src/whisperwriter/main.py`, `src/whisperwriter/utils.py`, `run.py`, `requirements.txt`, description texts and test data, among others) had been removed or rewritten from behavioural descriptions, and the `git blame` scan finds no copyrightable upstream code or text left (method and result in [`docs/provenance.md`](docs/provenance.md)).
 - **Releases published before 0.2.0-rc.8 stay GPL-3.0, and always will**: the rights anyone obtained under GPL-3.0 with those versions do not change with this relicensing, and the older files in the git history remain GPL-3.0. Apache-2.0 applies to 0.2.0-rc.8 and later only.
 - Every source file starts with these two lines, copyright holder Iblis Lin; `tests/test_licensing.py` checks that every program file carries them:
 
@@ -57,8 +57,8 @@ Windows 安裝版在安裝資料夾的 `licenses\` 附上本程式的 Apache-2.0
 | whisper-large-v3-turbo (base of the fine-tuned model) | MIT | base of the fine-tuned model |
 | Whisper tokenizer vocabulary (`assets/whisper-tokenizer.json`, from openai/whisper-large-v3-turbo) | MIT | counts the tokens of the initial prompt and the hotwords (shipped with the Windows installer from 0.2.0-rc.6) |
 | Hugging Face tokenizers | Apache-2.0 | does that counting (bundled in the Windows installer) |
-| Semantic UI 2.5.0 (semantic-ui-css, © Semantic Org) | MIT (text: [`src/semantic_qt/LICENSES/Semantic-UI-CSS-2.5.0-LICENSE`](src/semantic_qt/LICENSES/Semantic-UI-CSS-2.5.0-LICENSE)) | colours, radii, paddings and other values of the UI theme (`src/ui/theme.py`, `src/semantic_qt/tokens.py`, see `docs/ui-theme.md`) |
-| Fomantic-UI 2.9.4 (fomantic-ui-css, © Contributors per its CSS header) | MIT (text: [`src/semantic_qt/LICENSES/Fomantic-UI-2.9.4-LICENSE.md`](src/semantic_qt/LICENSES/Fomantic-UI-2.9.4-LICENSE.md)) | design values of some `src/semantic_qt` components are taken from its CSS (e.g. `message`, the button shadow; see `src/semantic_qt/tokens.py` and `docs/ui-theme.md`) |
+| Semantic UI 2.5.0 (semantic-ui-css, © Semantic Org) | MIT (text: [`src/whisperwriter/semantic_qt/LICENSES/Semantic-UI-CSS-2.5.0-LICENSE`](src/whisperwriter/semantic_qt/LICENSES/Semantic-UI-CSS-2.5.0-LICENSE)) | colours, radii, paddings and other values of the UI theme (`src/whisperwriter/ui/theme.py`, `src/whisperwriter/semantic_qt/tokens.py`, see `docs/ui-theme.md`) |
+| Fomantic-UI 2.9.4 (fomantic-ui-css, © Contributors per its CSS header) | MIT (text: [`src/whisperwriter/semantic_qt/LICENSES/Fomantic-UI-2.9.4-LICENSE.md`](src/whisperwriter/semantic_qt/LICENSES/Fomantic-UI-2.9.4-LICENSE.md)) | design values of some `src/whisperwriter/semantic_qt` components are taken from its CSS (e.g. `message`, the button shadow; see `src/whisperwriter/semantic_qt/tokens.py` and `docs/ui-theme.md`) |
 | Phosphor Icons 2.1.1 (© Phosphor Icons) | MIT | UI icons (`assets/phosphor/`) |
 | pydantic | MIT | typed config schema and validation |
 

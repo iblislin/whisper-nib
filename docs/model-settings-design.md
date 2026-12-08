@@ -70,7 +70,7 @@ etcupdate，避開 mergemaster 的形狀。
 
 ## 4. 哪些設定依模型而定
 
-依據：實際的欄位（`src/config_models.py`），以及每個 backend 實際讀哪些欄位
+依據：實際的欄位（`src/whisperwriter/config_models.py`），以及每個 backend 實際讀哪些欄位
 （`transcription.py` 的 CT2 與 API 路徑，`whispercpp_backend.py`）。
 
 | 欄位 | 依模型？ | 證據／理由 | 哪些 backend 讀它 |
@@ -110,7 +110,7 @@ sha256 當鍵：重新量化或重新轉檔，hash 就會改變，使用者也�
 
 | 選項 | 優點 | 缺點 |
 |---|---|---|
-| A. 隨 app 出貨的資料檔 `src/model_recommendations.yaml`，以模型 id 為鍵，每列附一句理由 | 跟程式一起做版本控制、能寫測試、理由可以翻譯；`MODELS_TAG` 本來就是 app 裡的常數，所以新模型一定會跟著新版 app 出現 | 要調整建議值就得出新版 |
+| A. 隨 app 出貨的資料檔 `src/whisperwriter/model_recommendations.yaml`，以模型 id 為鍵，每列附一句理由 | 跟程式一起做版本控制、能寫測試、理由可以翻譯；`MODELS_TAG` 本來就是 app 裡的常數，所以新模型一定會跟著新版 app 出現 | 要調整建議值就得出新版 |
 | B. 模型 release 裡的資產（放在 `SHA256SUMS.txt` 旁邊） | 不必發新版 app 就能更新 | 等於讓一個 release 資產能改變程式行為；還要另外做驗證；也沒辦法離線測試 |
 | C. 繼續用 `profiles/` | 已經存在 | 只有 Linux repo 有、MSI 沒有；而且它是會直接生效的疊加層，跟「只建議」的原則相反 |
 
@@ -265,7 +265,7 @@ sha256 當鍵：重新量化或重新轉檔，hash 就會改變，使用者也�
 1. **哪些欄位標成 `model_scoped`？** 建議：§4 表格中「是」的六項；`vad_filter`、`language` 和兩項
    標點後處理先不要，等有量測證據再加。
 2. **模型 id 的粒度？** 建議：以系列為主，變體可以另外覆寫（`suppress_nst` 需要用到變體）。
-3. **建議值放哪裡？** 建議：隨 app 出貨的 `src/model_recommendations.yaml`（選項 A），不放進 release
+3. **建議值放哪裡？** 建議：隨 app 出貨的 `src/whisperwriter/model_recommendations.yaml`（選項 A），不放進 release
    資產。
 4. **接受建議後，值寫到哪裡？** 建議：一律寫進該模型的覆寫值；檢視對話框不提供「套用到所有模型」。
    要改全域值，請到設定視窗改。

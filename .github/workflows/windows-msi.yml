@@ -4,7 +4,7 @@
 # docs/windows-msi.md and docs/models.md.
 #
 # Two MSIs per version (rc.5 item 22): the FULL one carries the q8_0 model, the APP-ONLY one
-# carries none (the app downloads a model from the models release, src/models.py, into the
+# carries none (the app downloads a model from the models release, src/whisperwriter/models.py, into the
 # user's models folder; the in-app updater always fetches the app-only MSI). All share one
 # UpgradeCode, so each upgrades the others, and a downloaded model (outside the install
 # folder) survives either way. So does the full MSIs' own model (rc.6 item 1): it is installed
@@ -228,7 +228,7 @@ jobs:
           Get-ChildItem build/dist/WhisperWriter/_internal -Filter 'build-info.json' | Select-Object Name, Length
           Get-ChildItem build/dist/WhisperWriter/_internal -Filter 'update-token' | Select-Object Name, Length
 
-      # The models release and its file names come from src/models.py, the constant the app
+      # The models release and its file names come from src/whisperwriter/models.py, the constant the app
       # shares (rc.5 item 22); nothing here spells them out.
       - name: Download and verify models
         env:
@@ -315,7 +315,7 @@ jobs:
           $icon = (Resolve-Path assets/ww-logo.ico).Path
           $app = (Resolve-Path build/stage).Path
           # the model is installed into the user's models folder under its catalogue name, as a
-          # permanent component (rc.6 item 1); src/models.py names the file
+          # permanent component (rc.6 item 1); src/whisperwriter/models.py names the file
           $modelFile = python packaging/windows/ci.py model-file --variant q8_0
           wix build packaging/windows/WhisperWriter.wxs -arch x64 -d Version=$env:MSI_VERSION -d Variant=q8_0 `
             -d "ModelFile=$modelFile" -d "IconPath=$icon" -bindpath "App=$app" -intermediatefolder build/wixobj-q8_0 -o $msi

@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-src/transcription_timing.py (0.2.1 #8): the decode time per STARTED 30 s window, not time divided
+src/whisperwriter/transcription_timing.py (0.2.1 #8): the decode time per STARTED 30 s window, not time divided
 by the recording's length.
 
 Run: ~/venv/whisper-writer/bin/python -m unittest tests.test_transcription_timing
@@ -14,7 +14,7 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-import transcription_timing as tt  # noqa: E402
+from whisperwriter import transcription_timing as tt  # noqa: E402
 
 
 class WindowCount(unittest.TestCase):

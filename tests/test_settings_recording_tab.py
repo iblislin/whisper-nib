@@ -23,13 +23,13 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-import config_models  # noqa: E402
-from semantic_qt import Dropdown, IconPrefixedInput  # noqa: E402
-from semantic_qt.stylesheet import ROLE  # noqa: E402
+from whisperwriter import config_models  # noqa: E402
+from whisperwriter.semantic_qt import Dropdown, IconPrefixedInput  # noqa: E402
+from whisperwriter.semantic_qt.stylesheet import ROLE  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: E402
 from test_settings_layout import tab_order  # noqa: E402
-from ui import settings_window as sw  # noqa: E402
-from ui import settings_widgets  # noqa: E402
+from whisperwriter.ui import settings_window as sw  # noqa: E402
+from whisperwriter.ui import settings_widgets  # noqa: E402
 
 LINUX = ENVIRONMENTS['linux (all tools)']
 WIN = ENVIRONMENTS['win32']
@@ -43,7 +43,7 @@ class DevicePrefixLabel(unittest.TestCase):
     def test_the_model_declares_the_icon_and_the_window_never_names_the_setting(self):
         meta = config_models.RecordingOptions.model_fields['sound_device'].json_schema_extra
         self.assertEqual(meta['prefix_icon'], 'microphone')
-        with open(os.path.join(REPO, 'src', 'ui', 'settings_window.py'), encoding='utf-8') as f:
+        with open(os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'settings_window.py'), encoding='utf-8') as f:
             source = f.read()
         self.assertEqual(source.count('microphone'), 1, 'only the tab column icon names it')
         self.assertIn("meta.get('prefix_icon')", source)
@@ -144,7 +144,7 @@ class TimingRow(unittest.TestCase):
             self.assertEqual(meta['row'], 'recording_length')
         silence = config_models.RecordingOptions.model_fields['silence_duration']
         self.assertNotIn('row', silence.json_schema_extra)
-        with open(os.path.join(REPO, 'src', 'ui', 'settings_window.py'), encoding='utf-8') as f:
+        with open(os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'settings_window.py'), encoding='utf-8') as f:
             self.assertNotIn('recording_length', f.read())
 
     def test_the_ui_rule_is_two_short_numeric_fields_at_most(self):
@@ -175,8 +175,8 @@ class TimingRow(unittest.TestCase):
             self.assertLess(y_of(field.label, w), y_of(field.control, w))
 
     def test_they_stack_as_before_when_they_do_not_fit(self):
-        from semantic_qt import FieldRow
-        from semantic_qt import Field, NumberInput
+        from whisperwriter.semantic_qt import FieldRow
+        from whisperwriter.semantic_qt import Field, NumberInput
         themed(self)
         row = FieldRow(8)
         self.addCleanup(row.deleteLater)

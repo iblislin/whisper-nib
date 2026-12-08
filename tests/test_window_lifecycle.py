@@ -38,9 +38,9 @@ def dispose(widget):
     widget.deleteLater()
     APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
-import main  # noqa: E402
-from utils import ConfigManager  # noqa: E402
-from ui import settings_window as sw  # noqa: E402
+from whisperwriter import main  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
+from whisperwriter.ui import settings_window as sw  # noqa: E402
 
 
 def patched_config(testcase):
@@ -164,8 +164,8 @@ class OneWindow(unittest.TestCase):
 
     def test_the_old_main_window_is_gone(self):
         self.assertFalse(hasattr(main, 'MainWindow'))
-        self.assertFalse(os.path.exists(os.path.join(REPO, 'src', 'ui', 'main_window.py')))
-        self.assertFalse(os.path.exists(os.path.join(REPO, 'src', 'ui', 'base_window.py')))
+        self.assertFalse(os.path.exists(os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'main_window.py')))
+        self.assertFalse(os.path.exists(os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'base_window.py')))
 
     def test_window_gets_the_runtime_hooks(self):
         window = mock.MagicMock()
@@ -180,7 +180,7 @@ class OneWindow(unittest.TestCase):
     def test_runtime_facts(self):
         host = build_app(self)
         host.key_listener.active_backend = type('PynputBackend', (), {})()
-        with mock.patch('sound_devices.list_input_devices', return_value=(['Mic'], 'Mic')):
+        with mock.patch('whisperwriter.sound_devices.list_input_devices', return_value=(['Mic'], 'Mic')):
             facts = host.runtime_facts()
         self.assertEqual(facts['key_listener_backend'], 'PynputBackend')
         self.assertEqual(facts['input_devices'], ['Mic'])
@@ -209,7 +209,7 @@ class NoPause(unittest.TestCase):
         self.assertFalse(hasattr(main.WhisperWriterApp, 'on_tray_activated'))
 
     def test_the_window_has_no_pause_signal_or_button(self):
-        from ui.app_window import AppWindow
+        from whisperwriter.ui.app_window import AppWindow
         window = AppWindow()
         self.addCleanup(dispose, window)
         self.assertFalse(hasattr(window, 'pauseToggled'))
@@ -217,7 +217,7 @@ class NoPause(unittest.TestCase):
         self.assertIsNone(window.findChild(QPushButton, 'status_pause_button'))
 
     def test_the_tray_has_no_paused_tooltip_state(self):
-        import tray
+        from whisperwriter import tray
         self.assertNotIn('paused', tray.TRAY_STATES)
 
 
@@ -233,7 +233,7 @@ class NotifyViaTray(unittest.TestCase):
 class WindowClose(unittest.TestCase):
     def setUp(self):
         patched_config(self)
-        from ui.app_window import AppWindow
+        from whisperwriter.ui.app_window import AppWindow
         self.window = AppWindow()
         self.addCleanup(dispose, self.window)
         self.host = build_app(self, self.window)
@@ -434,7 +434,7 @@ class FirstRun(unittest.TestCase):
 
     def test_closing_on_first_run_hides_to_the_tray(self):
         patched_config(self)
-        from ui.app_window import AppWindow
+        from whisperwriter.ui.app_window import AppWindow
         window = AppWindow()
         self.addCleanup(dispose, window)
         host = build_app(self, window)
@@ -459,7 +459,7 @@ class BackendNoticesAndLogs(unittest.TestCase):
         return host
 
     def test_pending_and_later_notices_reach_notify(self):
-        import whispercpp_backend as wcpp
+        from whisperwriter import whispercpp_backend as wcpp
         backend = wcpp.WhisperCppBackend.__new__(wcpp.WhisperCppBackend)
         backend.notify, backend.pending_notices = None, [('t1', 'm1')]
         backend._notice_lock = __import__('threading').Lock()

@@ -19,8 +19,8 @@ from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QWidget  # noqa: 
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from utils import ConfigManager  # noqa: E402
-from ui import settings_window as sw  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
+from whisperwriter.ui import settings_window as sw  # noqa: E402
 
 
 class Rule(unittest.TestCase):

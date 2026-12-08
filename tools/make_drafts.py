@@ -10,9 +10,9 @@ against a private copy of the user's recordings. See docs/NOTES-zh-TW.md for the
 privacy handling around that copy (shred after use).
 
 Decode settings are fixed to match how dictation actually runs right now
-(src/transcription.py:transcribe_local): language="zh", beam_size=5,
+(src/whisperwriter/transcription.py:transcribe_local): language="zh", beam_size=5,
 vad_filter=True, no initial_prompt, hotwords from config.zh-TW.yaml. The post
--processing mirrors src/transcription.py:post_process_transcription exactly
+-processing mirrors src/whisperwriter/transcription.py:post_process_transcription exactly
 for the four steps that are actually live in this user's config -- OpenCC
 (convert_keeping), apply_replacements, exclamation_to_period,
 collapse_punctuation -- read from the SAME config.zh-TW.yaml this repo tracks,
@@ -35,7 +35,7 @@ import yaml
 from faster_whisper import WhisperModel
 
 
-# --- post-processing, mirrored from src/transcription.py -------------------
+# --- post-processing, mirrored from src/whisperwriter/transcription.py -------------------
 
 _COLLAPSIBLE_PUNCT = '，。：；！？、,:;!?'
 _PUNCT_RUN = re.compile(f'[{re.escape(_COLLAPSIBLE_PUNCT)}]{{2,}}')
@@ -88,7 +88,7 @@ def _opencc(config):
 
 
 def convert_keeping(text, opencc_config, keep_spec):
-    """Same shielding trick as src/transcription.py:convert_keeping, using the
+    """Same shielding trick as src/whisperwriter/transcription.py:convert_keeping, using the
     PyPI opencc package directly (the container has no `opencc` CLI binary,
     same fallback path the real app takes on Windows)."""
     words = list_items(keep_spec)

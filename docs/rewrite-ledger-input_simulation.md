@@ -1,5 +1,9 @@
 # Rewrite ledger: `src/input_simulation.py` (clean room, issue #2)
 
+> Paths in this record are the ones the files had at the time and are kept as written, since
+> the record states which paths were or were not examined. Since #18 (2026-12-08) the modules
+> live in the package `src/whisperwriter/` (`src/X.py` is now `src/whisperwriter/X.py`).
+
 The old file was removed with `git rm` without being opened; the new one was written from
 `docs/rewrite-specs/input_simulation.md`, `tests/rewrite_specs/test_input_simulation_spec.py`,
 the existing tests that patch module names (`tests/test_replace_paste.py`,

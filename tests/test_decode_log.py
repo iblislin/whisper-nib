@@ -26,9 +26,9 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-import decode_log  # noqa: E402
-import transcription  # noqa: E402
-from utils import ConfigManager  # noqa: E402
+from whisperwriter import decode_log  # noqa: E402
+from whisperwriter import transcription  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
 
 AUDIO = np.zeros(16000, dtype=np.int16)
 HOTWORDS = ['Kafka', '甲骨文', 'WhisperWriter']
@@ -69,6 +69,18 @@ def fake_whispercpp_module(model_path):
     module.parse_options = parse_options
     module.Backend = Backend
     return module
+
+
+def install_whispercpp(module):
+    """Make `module` the whisper.cpp backend for the code under test. #18: `from whisperwriter
+    import whispercpp_backend` takes the package's attribute before sys.modules, so a fake has
+    to replace both, and both are put back afterwards."""
+    import contextlib
+    import whisperwriter
+    stack = contextlib.ExitStack()
+    stack.enter_context(mock.patch.dict(sys.modules, {'whisperwriter.whispercpp_backend': module}))
+    stack.enter_context(mock.patch.object(whisperwriter, 'whispercpp_backend', module, create=True))
+    return stack
 
 
 class FakeOpenAI:
@@ -300,7 +312,7 @@ class Backends(Env):
         self.mo['local']['backend'] = 'whispercpp'
         self.mo['whispercpp']['model_path'] = os.path.join(REPO, 'LICENSE')
         module = fake_whispercpp_module('/models/ggml-r32.bin')
-        with mock.patch.dict(sys.modules, {'whispercpp_backend': module}):
+        with install_whispercpp(module):
             backend = module.Backend(module.parse_options(self.mo))
             self.dictate(backend)
         row = self.jsonl('decode.jsonl')[0]

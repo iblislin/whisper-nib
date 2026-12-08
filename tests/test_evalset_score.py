@@ -25,7 +25,7 @@ import soundfile as sf
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from evalset import score, store
+from whisperwriter.evalset import score, store
 
 SR = 16000
 MARKER = 'ZQXJ-PRIVATE-MARKER'
@@ -217,7 +217,7 @@ class TermsTest(unittest.TestCase):
 
 class EmptyEvalsetTest(unittest.TestCase):
     def test_empty_evalset_prints_zero_clips_and_loads_no_model(self):
-        import transcription
+        from whisperwriter import transcription
         with tempfile.TemporaryDirectory() as root:
             repo, terms = make_repo(root)
             rec = os.path.join(root, 'rec')
@@ -268,7 +268,7 @@ class EmptyEvalsetTest(unittest.TestCase):
 
 class WorkerTest(unittest.TestCase):
     def test_worker_never_calls_transcribe_and_writes_private_run_file(self):
-        import transcription
+        from whisperwriter import transcription
         with tempfile.TemporaryDirectory() as root:
             rec = os.path.join(root, 'rec')
             d = write_records(rec, [FREE])
@@ -298,7 +298,7 @@ class WorkerTest(unittest.TestCase):
             self.assertEqual(os.listdir(d).count('index.tsv'), 0)
 
     def test_defects_are_scored_on_raw_output_not_post_processed(self):
-        import transcription
+        from whisperwriter import transcription
         with tempfile.TemporaryDirectory() as root:
             rec = os.path.join(root, 'rec')
             d = write_records(rec, [FREE, READ])
@@ -336,8 +336,8 @@ class WorkerTest(unittest.TestCase):
         self.assertNotIn('stderr', kwargs)  # stderr stays inherited for tracebacks
 
     def test_worker_main_prints_nothing_derived_from_a_hypothesis(self):
-        import transcription
-        from utils import ConfigManager
+        from whisperwriter import transcription
+        from whisperwriter.utils import ConfigManager
         with tempfile.TemporaryDirectory() as root:
             repo, _ = make_repo(root)
             with open(os.path.join(repo, 'src', 'config.yaml'), 'w', encoding='utf-8') as f:

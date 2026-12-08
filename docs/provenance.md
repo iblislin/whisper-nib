@@ -1,5 +1,9 @@
 # Upstream provenance inventory
 
+> Paths in this record are the ones the files had at the time and are kept as written, since
+> the record states which paths were or were not examined. Since #18 (2026-12-08) the modules
+> live in the package `src/whisperwriter/` (`src/X.py` is now `src/whisperwriter/X.py`).
+
 Long-term goal (user, 2026-12-06): remove every line of upstream code
 ([savbell/whisper-writer](https://github.com/savbell/whisper-writer), GPL-3.0) file by file, so
 each rewritten file can carry our Apache-2.0 header, and eventually the whole app could be

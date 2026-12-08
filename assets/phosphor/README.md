@@ -6,7 +6,7 @@ Every SVG here comes unmodified from
 
 Weight rule (`.claude/rules/ui-design.md`): **Thin at 24 physical px and above, Regular
 below, never Fill.** Thin strokes are 8/256 of the icon, so at 16 px they fall to 0.5 px and
-render as faint grey. `src/icons.py` (`icon(name, logical_px, color=None)`) picks the weight
+render as faint grey. `src/whisperwriter/icons.py` (`icon(name, logical_px, color=None)`) picks the weight
 from logical size x devicePixelRatio and renders the SVG at that ratio; new code should use it.
 
 | icon | used by |
@@ -25,7 +25,7 @@ from logical size x devicePixelRatio and renders the SVG at that ratio; new code
 | `check-circle` | correction popup list: accepted (green) |
 | `x-circle` | correction popup list: excluded (red) |
 | `question` | correction popup list: weak label (grey) |
-| `x` | close button of a frameless window (status window; `src/ui/window_base.py`) |
+| `x` | close button of a frameless window (status window; `src/whisperwriter/ui/window_base.py`) |
 | `gear-six` | tray menu: 設定 (opens the window) |
 | `folder-open` | tray menu: 開啟記錄資料夾 |
 | `download-simple` | tray menu: 下載並更新 (shown once an update is found) |

@@ -22,10 +22,10 @@ import yaml
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-import config_models  # noqa: E402
-import config_upgrade  # noqa: E402
-from config_upgrade import Option, Question  # noqa: E402
-from utils import ConfigManager, ConfigReadOnlyError  # noqa: E402
+from whisperwriter import config_models  # noqa: E402
+from whisperwriter import config_upgrade  # noqa: E402
+from whisperwriter.config_upgrade import Option, Question  # noqa: E402
+from whisperwriter.utils import ConfigManager, ConfigReadOnlyError  # noqa: E402
 
 FIXTURES = os.path.join(REPO, 'tests', 'fixtures')
 SOURCES = {
@@ -82,7 +82,7 @@ class Case(unittest.TestCase):
         cm.config = cm.load_default_config()
         ConfigManager._instance = cm
         self.config_path = path
-        patcher = mock.patch('app_paths.user_config_path', return_value=path)
+        patcher = mock.patch('whisperwriter.app_paths.user_config_path', return_value=path)
         patcher.start()
         self.addCleanup(patcher.stop)
         cm.load_user_config(path)
@@ -346,7 +346,7 @@ class ProfilesAreUpgradedToo(Case):
         cm.schema = cm.load_config_schema()
         cm.config = cm.load_default_config()
         ConfigManager._instance = cm
-        with mock.patch('utils.PROFILES_DIR', profiles), \
+        with mock.patch('whisperwriter.utils.PROFILES_DIR', profiles), \
                 mock.patch.dict(os.environ, {'WHISPERWRITER_PROFILE': 'p'}):
             cm.load_user_config(base)
         self.assertEqual(cm.get_config_value('model_options', 'whispercpp', 'device'), 'cpu')
