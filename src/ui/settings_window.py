@@ -413,6 +413,12 @@ class Setting:
         self.build_unlimited(stored)
         if meta.get('action'):      # rc.6 item 14: a button beside the control, from ui(action=...)
             setting_actions.attach(meta['action'], self.field)
+        self.panel = None
+        if meta.get('panel'):       # 0.2.1 #65: a block under the control, from ui(panel=...)
+            from ui import model_list
+            self.panel = model_list.attach(meta['panel'], self)
+            if self.panel is not None:
+                window.panels.append(self.panel)
         targets = self.error_targets()
         if targets:
             self.field.error_targets = targets
@@ -813,6 +819,8 @@ class SettingsWindow(Window):
         self.rows = []              # the FieldRows (`ui(row=...)`)
         self.mode_blocks = {}       # mode switch path -> its field + segment (#59)
         self.mode_segments = {}     # mode switch path -> its AttachedSegment (#59)
+        self.panels = []            # the blocks of `ui(panel=...)` (#65: the model list)
+        self.model_controller = None
         self.pending_restart = []
         self.tab_categories = []
         self.tab_pages = {}
@@ -1510,6 +1518,29 @@ class SettingsWindow(Window):
             self.show()
         self.raise_()
         self.activateWindow()
+
+    # the model list (0.2.1 #65) --------------------------------------------------------------
+    def set_model_controller(self, controller):
+        """The update_ui.ModelController behind the model list (main.py hands it over)."""
+        self.model_controller = controller
+        for panel in self.panels:
+            if hasattr(panel, 'set_controller'):
+                panel.set_controller(controller)
+
+    def model_list(self):
+        """The model list (ui/model_list.py), or None when no setting declares one."""
+        from ui.model_list import ModelList
+        return next((p for p in self.panels if isinstance(p, ModelList)), None)
+
+    def show_model_settings(self):
+        """Switch to the model's settings tab, scrolled to the model list when it is shown."""
+        page = self.tab_pages.get('model_options')
+        if page is None:
+            return
+        self.tabs.setCurrentIndex(self.tabs.indexOf(page))
+        panel = self.model_list()
+        if panel is not None and panel.isVisibleTo(page.widget()):
+            page.ensureWidgetVisible(panel)
 
     # key capture and the popup-hotkey controller ---------------------------------------------
     def set_capture_source(self, source):

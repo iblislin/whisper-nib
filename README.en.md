@@ -27,7 +27,7 @@ WhisperWriter zh-TW is a dictation tool for Windows: press a hotkey, speak, and 
 
    | File | Notes |
    |---|---|
-   | `WhisperWriter-zhTW-<version>-app.msi` | **the program only**, the smallest. Afterwards press "Download model" on the Status page; API mode needs no model |
+   | `WhisperWriter-zhTW-<version>-app.msi` | **the program only**, the smallest. Afterwards press "Download" in Settings › Model options, "Available models" (the Status page takes you there); API mode needs no model |
    | `WhisperWriter-zhTW-<version>-q8_0.msi` | the program plus the q8_0 model (about 0.84 GiB), ready to use; for slow or restricted networks |
    | `WhisperWriter-zhTW-<version>-f16.msi` | the program plus the f16 model (about 1.47 GiB). Only in the 0.2.0 series, so older f16 installs still get an update; from 0.2.1 the f16 model is downloaded in the app |
 

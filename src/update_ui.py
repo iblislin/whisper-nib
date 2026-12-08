@@ -8,33 +8,31 @@ confirmation dialog and the download progress. Nothing downloads until the user 
 Both dialogs are themed semantic_qt components (rc.4 wave E): the confirmation is a Modal, the
 download a Modal holding a Progress (「已下載 X / Y MB」, red with the reason on failure).
 
-rc.5 item 22 adds the model download (ModelController, below): the 「下載模型」 button of the
-狀態 page lists the models release (src/models.py), the user picks one, and the same
-Progress-in-Modal downloads it; afterwards the engine is rebuilt without a restart. The updater
-itself now always fetches the app-only MSI, and copies the model in use into the models folder
-first when it is the one the full MSI bundles (UpdateController's `before_install`).
+rc.5 item 22 added the model download; since 0.2.1 #65 it is the settings' model list
+(ui/model_list.py) over ModelController, below: the list fetches the models release
+(src/models.py), each row downloads in place with its own progress and 「取消」, and no dialog
+opens. The updater itself always fetches the app-only MSI, and copies the model in use into the
+models folder first when it is the one the full MSI bundles (UpdateController's
+`before_install`).
 """
 import os
 import threading
 
-from PySide6.QtCore import QObject, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 import icons
 import models
 import updater
 from i18n import QT_TRANSLATE_NOOP, translate
-from semantic_qt import LoaderRing, Message, Modal, Progress
+from semantic_qt import Modal, Progress
 from semantic_qt.modal import ACCEPT, REJECT
-from semantic_qt.stylesheet import PRIMARY_VARIANT, ROLE, VARIANT
 
 # English source texts (context 'update_ui'), translated where they are shown.
 CHECK_LABEL = QT_TRANSLATE_NOOP('update_ui', 'Check for updates')
 DIALOG_TITLE = QT_TRANSLATE_NOOP('update_ui', 'WhisperWriter update')
+# the title of the model download's notifications
 MODEL_DIALOG_TITLE = QT_TRANSLATE_NOOP('update_ui', 'Download model')
-MISMATCH_WARNING = QT_TRANSLATE_NOOP(
-    'update_ui', 'The file does not match the release; downloading it again is recommended')
 
 
 def tr(text):
@@ -311,165 +309,39 @@ class UpdateController(QObject):
         self.quit_app()
 
 
-# --- rc.5 item 22: the model download ------------------------------------------------------------
+# --- rc.5 item 22, 0.2.1 #65: the model download ---------------------------------------------
 
 def tr_models(text):
     return translate('update_ui', text)
 
 
-class ModelListModal(Modal):
-    """The models of the models release, each with its size, a short description and a button;
-    `chosen` carries the RemoteModel picked. While the list is fetched it says so; when it
-    cannot be fetched (no token, no network) it says why, in a warning Message."""
-
-    chosen = Signal(object)
-
-    def __init__(self, parent=None):
-        super().__init__(tr_models(MODEL_DIALOG_TITLE), '', parent)
-        self.setModal(False)          # the app keeps running while the list loads
-        self.message = Message(None, translate('update_ui', 'Loading the model list…'),
-                               variant='info')
-        self.content_layout.addWidget(self.message)
-        self.rows = []                # [(RemoteModel, QPushButton)]
-        self.row_parts = {}           # model key -> ModelRow
-        # No 「關閉」 button (rc.6 item 18b): the window's own close and Escape are the way out,
-        # as in a Fomantic modal, so the actions bar has nothing to hold.
-        self.actions.hide()
-
-    def _say(self, variant, text):
-        self.message.set_variant(variant)
-        self.message.setText(text)
-        self.message.setVisible(bool(text))
-
-    def show_error(self, text):
-        self._say('warning', text)
-
-    def show_models(self, listing, environ=None, local=None):
-        """One row per model. A model with a file on this computer starts as 'verifying' (its
-        button disabled, a loader turning) until `set_check` brings the verdict; `local` is the
-        set of model keys that have one (found from the disk when not given)."""
-        self.message.hide()
-        for remote in listing.models:
-            if local is None:
-                present = bool(models.local_candidates(remote, environ))
-            else:
-                present = remote.key in local
-            row = ModelRow(remote)
-            row.button.clicked.connect(lambda _checked=False, r=remote: self.chosen.emit(r))
-            self.content_layout.addWidget(row)
-            self.rows.append((remote, row.button))
-            self.row_parts[remote.key] = row
-            row.set_state('verifying' if present else 'absent')
-
-    def row_state(self, key):
-        return self.row_parts[key].state
-
-    def set_check(self, remote, check):
-        """The verdict (models.LocalCheck) of one row's local file."""
-        row = self.row_parts.get(remote.key)
-        if row is not None:
-            row.set_state(check.state)
-
-
-def _download_icon(button, inverted):
-    """Phosphor `download-simple` on a download button; the weight follows the physical size."""
-    from semantic_qt import tokens
-    from semantic_qt.form import qcolor
-    side = max(1, button.fontInfo().pixelSize())
-    colour = tokens.BUTTON_TEXT_INVERTED if inverted else tokens.BUTTON_TEXT
-    button.setIcon(icons.icon('download-simple', side, qcolor(colour), button.devicePixelRatioF()))
-    button.setIconSize(QSize(side, side))
-
-
-class ModelRow(QWidget):
-    """One model of the list: title, description, a warning (a file that is not the release's),
-    a loader while the file is hashed, and the button. `set_state` is the only thing that
-    changes what they say (rc.6 item 16):
-
-        absent      「下載」, as before (primary when recommended)
-        verifying   a loader and 「驗證中…」; the button is disabled
-        verified    the button reads 「已下載，已驗證」 and is disabled
-        mismatch    「重新下載」 enabled and a warning 「檔案與發布版本不符，建議重新下載」
-        unverified  the release gave nothing to compare with: 「重新下載」, noted as downloaded
-    """
-
-    def __init__(self, remote, parent=None):
-        super().__init__(parent)
-        self.remote = remote
-        self.state = None
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        text = QVBoxLayout()
-        title = QLabel(translate('update_ui', '{file} ({size})').format(
-            file=remote.file, size=human_size(remote.size)))
-        title.setTextFormat(Qt.PlainText)
-        title.setProperty(ROLE, 'field-label')
-        text.addWidget(title)
-        self.note = QLabel()
-        self.note.setTextFormat(Qt.PlainText)
-        self.note.setWordWrap(True)
-        text.addWidget(self.note)
-        self.warning = Message(None, translate('update_ui', MISMATCH_WARNING), variant='warning')
-        self.warning.hide()
-        text.addWidget(self.warning)
-        layout.addLayout(text, 1)
-        self.ring = LoaderRing(inverted=True)
-        self.ring.hide()
-        layout.addWidget(self.ring, 0, Qt.AlignVCenter)
-        self.button = QPushButton()
-        self.button.setObjectName('model_download_' + remote.key)
-        self.button.setAutoDefault(False)
-        layout.addWidget(self.button, 0, Qt.AlignVCenter)
-
-    def set_state(self, state):
-        remote, button = self.remote, self.button
-        self.state = state
-        description = remote.description
-        verifying = state == 'verifying'
-        if verifying:
-            description = translate('update_ui', '{description} Verifying…').format(
-                description=description)
-            self.ring.show()
-            self.ring.animation.start()
-        else:
-            self.ring.animation.stop()
-            self.ring.hide()
-        if state == 'unverified':
-            description = translate('update_ui', '{description} (already downloaded)').format(
-                description=description)
-        self.note.setText(description)
-        self.warning.setVisible(state == 'mismatch')
-        if state == 'verified':
-            text = translate('update_ui', 'Downloaded and verified')
-        elif state == 'absent':
-            text = translate('update_ui', 'Download')
-        else:
-            text = translate('update_ui', 'Download again')
-        button.setText(text)
-        button.setEnabled(state not in ('verifying', 'verified'))
-        primary = remote.recommended and state in ('absent', 'mismatch')
-        button.setProperty(VARIANT, PRIMARY_VARIANT if primary else None)
-        button.style().unpolish(button)
-        button.style().polish(button)
-        _download_icon(button, primary)
+VERIFYING = 'verifying'     # check(key) while the row's local file is being hashed
 
 
 class ModelController(QObject):
     """
-    The 「下載模型」 flow: list the models release, let the user pick, download with progress
-    and cancel, then hand the new file to `on_installed(path)` (main.py rebuilds the engine, no
-    restart). `client_factory()` returns (updater.Updater-like client or None, reason).
-    Nothing is requested before the user clicks 「下載模型」, and nothing is downloaded before a
-    model is picked. The client's token never appears in anything shown or logged.
+    The state behind the settings' model list (0.2.1 #65, ui/model_list.py): the models release
+    listing, each catalogue model's local check (rc.6 item 16) and the one download in flight.
+    Nothing is requested before the list asks (`ensure_listing`, when it is first shown), and
+    nothing downloads before a row's 「下載」. The client's token never appears in anything
+    shown or logged. Every slow step runs on a worker thread; its result comes back through a
+    queued signal, so the GUI thread only stores it and emits:
 
-    `redownload()` (#62) downloads a catalogue model again over a corrupt file.
+        listingChanged   the listing arrived, or failed (`list_error`)
+        rowChanged(key)  a row's check, progress, download or error changed
+
+    After a verified download `on_installed(path)` gets the file (main.py rebuilds the engine
+    when that model becomes the one in use). `redownload()` (#62) downloads a catalogue model
+    again over a corrupt file, in place. `client_factory()` returns (updater.Updater-like client
+    or None, reason).
     """
-    listFinished = Signal(object, object)           # listing, error
-    relistFinished = Signal(object, object)         # listing, error (a redownload's)
-    downloadProgress = Signal(object, object)       # done bytes, total bytes
-    downloadFinished = Signal(object, object)       # path, error
-    modelChecked = Signal(object, object)           # RemoteModel, models.LocalCheck (rc.6 item 16)
+    listingChanged = Signal()
+    rowChanged = Signal(str)
     stateChanged = Signal()
+    _listFinished = Signal(object, object)          # listing, error
+    _downloadProgress = Signal(str, object, object)  # key, done bytes, total bytes
+    _downloadFinished = Signal(str, object, object)  # key, path, error
+    _modelChecked = Signal(object, object, object)   # cancel event, RemoteModel, LocalCheck
 
     def __init__(self, client_factory, notify, on_installed, parent=None, models_dir=None,
                  digests=None):
@@ -479,73 +351,127 @@ class ModelController(QObject):
         self.on_installed = on_installed
         self.models_dir = models_dir or models.models_dir
         self.digests = digests              # a models.DigestCache; the app-wide one when None
-        self.check_cancel = None            # set to stop the hashing of a closed dialog
-        self.modelChecked.connect(self.on_model_checked)
         self.client = None
+        self.client_reason = None
         self.listing = None
-        self.list_modal = None
-        self.progress_modal = None
+        self.list_error = None
+        self.listing_busy = False
+        self.download_key = None
         self.cancel_event = None
-        self.downloading = False
-        self._redownload = None            # (model key, path) while its listing is fetched
-        self.listFinished.connect(self.on_list_finished)
-        self.relistFinished.connect(self.on_relist_finished)
-        self.downloadProgress.connect(self.on_download_progress)
-        self.downloadFinished.connect(self.on_download_finished)
+        self.check_cancel = None
+        self._checks = {}                   # key -> models.LocalCheck or VERIFYING
+        self._progress = {}                 # key -> (done, total) of the running download
+        self._errors = {}                   # key -> why its last download failed
+        self._queued = None                 # (key, replace) waiting for the listing
+        self._listFinished.connect(self.on_list_finished)
+        self._downloadProgress.connect(self.on_download_progress)
+        self._downloadFinished.connect(self.on_download_finished)
+        self._modelChecked.connect(self.on_model_checked)
 
-    # -- the list ----------------------------------------------------------------------------
+    # -- what the list reads ------------------------------------------------------------------
+    @property
+    def downloading(self):
+        return self.download_key is not None
 
-    def open_dialog(self):
-        if self.downloading:                 # one download at a time: show the one running
-            if self.progress_modal is not None:
-                self.progress_modal.show()
-                self.progress_modal.raise_()
+    def check(self, key):
+        """The row's models.LocalCheck, VERIFYING while it is hashed, None before any check."""
+        return self._checks.get(key)
+
+    def progress(self, key):
+        """(done, total) bytes while `key` downloads, else None."""
+        return self._progress.get(key) if key == self.download_key else None
+
+    def error(self, key):
+        """Why the last download of `key` failed (shown on its row), or None."""
+        return self._errors.get(key)
+
+    def remote(self, key):
+        """The RemoteModel of `key` from the listing, or None before it arrived."""
+        if self.listing is None:
+            return None
+        return next((r for r in self.listing.models if r.key == key), None)
+
+    def can_download(self):
+        """False only for a build with no client (no token): the list says why."""
+        self._ensure_client()
+        return self.client is not None
+
+    # -- the listing ---------------------------------------------------------------------------
+    def _ensure_client(self):
+        if self.client is None and self.client_reason is None:
+            self.client, reason = self.client_factory()
+            self.client_reason = reason if self.client is None else ''
+        return self.client
+
+    def _cannot_download_text(self):
+        return translate(
+            'update_ui', 'This build cannot download models ({reason}). Copy a ggml model file '
+                         'into {folder} instead.').format(reason=self.client_reason,
+                                                          folder=self.models_dir())
+
+    def ensure_listing(self):
+        """Fetch the release's listing on a worker thread, unless it is here or on its way. A
+        failed fetch is tried again on the next call."""
+        if self.listing is not None or self.listing_busy:
             return
-        self._close_list()
-        modal = ModelListModal()
-        modal.chosen.connect(self.start_download)
-        modal.finished.connect(lambda _r, m=modal: self._list_closed(m))
-        self.list_modal = modal
-        modal.show()
-        client, reason = self.client_factory()
-        self.client = client
+        client = self._ensure_client()
         if client is None:
-            modal.show_error(translate(
-                'update_ui', 'This build cannot download models ({reason}). Copy a ggml model '
-                             'file into {folder} instead.').format(
-                    reason=reason, folder=self.models_dir()))
+            self.list_error = self._cannot_download_text()
+            self.listingChanged.emit()
             return
-        updater.Worker(lambda: models.fetch_listing(client), self.listFinished.emit).start()
+        self.listing_busy = True
+        updater.Worker(lambda: models.fetch_listing(client), self._listFinished.emit).start()
 
-    def _list_closed(self, modal):
-        if self.list_modal is modal:
-            self.list_modal = None
-            self._stop_checks()
+    def on_list_finished(self, listing, error):
+        self.listing_busy = False
+        queued, self._queued = self._queued, None
+        if error is not None:
+            print(f'models: listing failed: {error}')
+            self.list_error = translate('update_ui', 'Could not list the models: {error}').format(
+                error=error)
+            self.listingChanged.emit()
+            if queued is not None:
+                self.notify(tr_models(MODEL_DIALOG_TITLE), self.list_error)
+                self._drop_queued(queued[0])
+            return
+        self.listing, self.list_error = listing, None
+        self.listingChanged.emit()
+        if queued is not None:
+            key, replace = queued
+            self.download_key = None
+            if self.remote(key) is None:
+                self.notify(tr_models(MODEL_DIALOG_TITLE), translate(
+                    'update_ui', 'The models release does not list this model.'))
+                self._drop_queued(key)
+                return
+            self._start(key, replace)
+        self.start_checks()
 
-    def _close_list(self):
-        modal, self.list_modal = self.list_modal, None
-        self._stop_checks()
-        if modal is not None:
-            modal.close()
-            modal.deleteLater()
+    def _drop_queued(self, key):
+        self.download_key = None
+        self.stateChanged.emit()
+        self.rowChanged.emit(key)
 
     # -- verifying what is already there (rc.6 item 16) ---------------------------------------
-
-    def _stop_checks(self):
-        event, self.check_cancel = self.check_cancel, None
-        if event is not None:
-            event.set()
-
-    def _start_checks(self, listing, modal):
+    def start_checks(self):
         """Hash every local candidate of every listed model on a worker thread and compare it
-        with the release's SHA256SUMS.txt; each verdict comes back through `modelChecked` (a
-        queued signal), so the GUI thread only updates a row."""
-        pending = [r for r in listing.models if models.local_candidates(r)]
+        with the release's SHA256SUMS.txt; each verdict comes back through a queued signal.
+        A file that did not change is not hashed again (the DigestCache)."""
+        if self.listing is None:
+            return
+        pending = [r for r in self.listing.models
+                   if r.key != self.download_key and models.local_candidates(r)]
+        for remote in self.listing.models:
+            if remote not in pending and remote.key != self.download_key:
+                self._set_check(remote.key, None)
         if not pending:
             return
         self._stop_checks()
         cancel = self.check_cancel = threading.Event()
-        client, cache = self.client, self.digests or models.DIGESTS
+        client, listing = self.client, self.listing
+        cache = self.digests or models.DIGESTS
+        for remote in pending:
+            self._set_check(remote.key, VERIFYING)
 
         def work():
             try:
@@ -559,138 +485,130 @@ class ModelController(QObject):
                     return
                 try:
                     check = models.check_local(remote, expected, cache, cancel=cancel)
-                except Exception as e:      # a file vanishing mid-way must not strand a loader
+                except Exception as e:      # a file vanishing mid-way must not strand a row
                     print(f'models: could not check {remote.file}: {type(e).__name__}')
                     check = models.LocalCheck('unverified', None)
                 if not cancel.is_set():
-                    self.modelChecked.emit(remote, check)
+                    self._modelChecked.emit(cancel, remote, check)
 
         threading.Thread(target=work, daemon=True, name='model-verify').start()
 
-    def on_model_checked(self, remote, check):
-        modal = self.list_modal
-        if modal is not None:
-            modal.set_check(remote, check)
+    def _set_check(self, key, check):
+        if self._checks.get(key) != check:
+            self._checks[key] = check
+            self.rowChanged.emit(key)
 
-    def on_list_finished(self, listing, error):
-        modal = self.list_modal
-        if modal is None:                    # closed meanwhile
-            return
-        if error is not None:
-            print(f'models: listing failed: {error}')
-            modal.show_error(translate('update_ui', 'Could not list the models: {error}').format(
-                error=error))
-            return
-        self.listing = listing
-        modal.show_models(listing)
-        self._start_checks(listing, modal)
+    def _stop_checks(self):
+        event, self.check_cancel = self.check_cancel, None
+        if event is not None:
+            event.set()
+
+    def on_model_checked(self, cancel, remote, check):
+        if cancel is not self.check_cancel or remote.key == self.download_key:
+            return                          # a stale verdict
+        self._set_check(remote.key, check)
 
     # -- the download ------------------------------------------------------------------------
+    def download(self, key, replace=None):
+        """Start downloading the catalogue model `key` (into the models folder, or over the file
+        `replace` in place). A row whose file did not match the release is replaced in place.
+        False when another download runs or this build cannot download."""
+        if self.downloading or self._ensure_client() is None:
+            return False
+        if replace is None:
+            check = self.check(key)
+            if isinstance(check, models.LocalCheck) and check.state == 'mismatch':
+                replace = check.path
+        self._errors.pop(key, None)
+        if self.listing is None:            # the row shows 「下載中」 while the listing comes
+            self.download_key = key
+            self._progress[key] = (0, 0)
+            self._queued = (key, replace)
+            self.stateChanged.emit()
+            self.rowChanged.emit(key)
+            self.ensure_listing()
+            return True
+        if self.remote(key) is None:
+            return False
+        self._start(key, replace)
+        return True
 
-    def redownload(self, key, path):
-        """#62: download the catalogue model `key` again over the file at `path`, a model that
-        failed to load. It is replaced in place -- under its own name, in its own folder, so the
-        configured path stays right -- through <name>.part and a rename once the checksum
-        matched; a failed download leaves the file as it was. Nothing is written to the
-        configuration. The engine is rebuilt afterwards like after any download."""
-        if self.downloading:
-            if self.progress_modal is not None:
-                self.progress_modal.show()
-                self.progress_modal.raise_()
-            return
-        client, reason = self.client_factory()
-        if client is None:
-            self.notify(tr_models(MODEL_DIALOG_TITLE), translate(
-                'update_ui', 'This build cannot download models ({reason}). Copy a ggml model '
-                             'file into {folder} instead.').format(
-                    reason=reason, folder=self.models_dir()))
-            return
-        self.client = client
-        self._redownload = (key, path)
-        updater.Worker(lambda: models.fetch_listing(client), self.relistFinished.emit).start()
-
-    def on_relist_finished(self, listing, error):
-        target, self._redownload = self._redownload, None
-        if target is None:
-            return
-        title = tr_models(MODEL_DIALOG_TITLE)
-        if error is not None:
-            print(f'models: listing failed: {error}')
-            self.notify(title, translate('update_ui', 'Could not list the models: {error}').format(
-                error=error))
-            return
-        key, path = target
-        remote = next((r for r in listing.models if r.key == key), None)
-        if remote is None:
-            self.notify(title, translate('update_ui', 'The models release does not list this '
-                                                      'model.'))
-            return
-        self.listing = listing
-        self.start_download(remote, replace=path)
-
-    def start_download(self, remote, replace=None):
-        if self.downloading or self.client is None or self.listing is None:
-            return
-        self._close_list()
+    def _start(self, key, replace):
+        remote = self.remote(key)
         print(f'models: downloading {remote.file}')
+        self.download_key = key
         self.cancel_event = threading.Event()
-        self.downloading = True
+        self._progress[key] = (0, remote.size)
         self.stateChanged.emit()
-        self._close_progress()
-        modal = DownloadModal(remote.file, title=tr_models(MODEL_DIALOG_TITLE))
-        self.progress_modal = modal
-        modal.progress.set_bytes(0, remote.size)
-        modal.rejected.connect(self.cancel_event.set)
-        modal.show()
+        self.rowChanged.emit(key)
         client, listing, event = self.client, self.listing, self.cancel_event
         if replace:
             folder, name = os.path.split(replace)
         else:
             folder, name = self.models_dir(), None
         updater.Worker(
-            lambda: models.download_model(client, listing, remote, folder,
-                                          progress=self.downloadProgress.emit, cancel=event,
-                                          name=name),
-            self.downloadFinished.emit).start()
+            lambda: models.download_model(
+                client, listing, remote, folder, cancel=event, name=name,
+                progress=lambda done, total: self._downloadProgress.emit(key, done, total)),
+            lambda path, error: self._downloadFinished.emit(key, path, error)).start()
 
-    def on_download_progress(self, done, total):
-        modal = self.progress_modal
-        if modal is not None:
-            modal.progress.set_bytes(done, total)
+    def cancel(self):
+        """「取消」 on the downloading row; the worker stops and removes its partial file."""
+        if self.cancel_event is not None:
+            self.cancel_event.set()
+        elif self._queued is not None:        # still waiting for the listing
+            key = self._queued[0]
+            self._queued = None
+            self._drop_queued(key)
 
-    def _close_progress(self):
-        modal, self.progress_modal = self.progress_modal, None
-        if modal is not None:
-            try:
-                modal.rejected.disconnect()
-            except (RuntimeError, TypeError):
-                pass
-            modal.close()
-            modal.deleteLater()
+    def redownload(self, key, path):
+        """#62: download the catalogue model `key` again over the file at `path`, a model that
+        failed to load. It is replaced in place -- under its own name, in its own folder, so the
+        configured path stays right -- through <name>.part and a rename once the checksum
+        matched; a failed download leaves the file as it was. Nothing is written to the
+        configuration. The row of `key` in the model list shows the progress."""
+        if self.downloading:
+            return
+        if self._ensure_client() is None:
+            self.notify(tr_models(MODEL_DIALOG_TITLE), self._cannot_download_text())
+            return
+        self.download(key, replace=path)
 
-    def on_download_finished(self, path, error):
+    def on_download_progress(self, key, done, total):
+        if key == self.download_key:
+            self._progress[key] = (done, total)
+            self.rowChanged.emit(key)
+
+    def on_download_finished(self, key, path, error):
         cancelled = self.cancel_event is not None and self.cancel_event.is_set()
         self.cancel_event = None
-        self.downloading = False
-        self.stateChanged.emit()
+        self.download_key = None
+        self._progress.pop(key, None)
         title = tr_models(MODEL_DIALOG_TITLE)
         if error is not None and not (isinstance(error, updater.Cancelled) or cancelled):
             print(f'models: download failed: {error}')
-            modal = self.progress_modal
-            if modal is not None:
-                try:
-                    modal.rejected.disconnect()
-                except (RuntimeError, TypeError):
-                    pass
-                modal.show_error(translate('update_ui', 'Download failed: {error}').format(
-                    error=error))
+            self._errors[key] = str(error)
+            self.stateChanged.emit()
+            self.rowChanged.emit(key)
             self.notify(title, translate('update_ui', 'Download failed: {error}').format(
                 error=error))
             return
-        self._close_progress()
         if error is not None:
-            self.notify(title, translate('update_ui', 'Download cancelled; no model was added.'))
+            print('models: download cancelled')
+            self.stateChanged.emit()
+            self.start_checks()             # what is on disk now (nothing new)
+            self.rowChanged.emit(key)
             return
-        self.notify(title, translate('update_ui', '{file} downloaded; loading it now.').format(
+        # fetch_verified checked it against SHA256SUMS.txt before the rename
+        self._checks[key] = models.LocalCheck('verified', path)
+        self.stateChanged.emit()
+        self.rowChanged.emit(key)
+        self.notify(title, translate('update_ui', '{file} downloaded.').format(
             file=os.path.basename(path)))
         self.on_installed(path)
+
+    def shutdown(self):
+        """Stop the hashing and a running download (the app is quitting, a test ends)."""
+        self._stop_checks()
+        if self.cancel_event is not None:
+            self.cancel_event.set()

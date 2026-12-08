@@ -1,0 +1,502 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+0.2.1 #65: the model download lives in the settings' Model tab, as the list 「可用的模型」 right
+under the whisper.cpp model path (ui/model_list.py), driven by update_ui.ModelController.
+
+- one row per catalogue model (models.MODEL_ASSETS): name, size, state (未下載／下載中 %／已下載／
+  使用中／檢查碼不符) and one action (下載／取消／使用);
+- the download runs inside the row, on a worker thread, and can be cancelled there;
+- 「使用」 fills the model path field; nothing is written before 套用, and 套用 rebuilds the
+  engine once (the field's apply level, reload_backend);
+- with no path set, the row 「使用中」 is the model models.resolve_model picks;
+- under the list: the download folder and 「開啟資料夾」;
+- the 狀態 page has no 「下載模型」 button any more; its no-model notice opens this tab.
+
+The GitHub side is test_models.FakeModelsRelease on 127.0.0.1 (a fake token): nothing real is
+ever downloaded, and every folder is a temporary one.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_model_list
+"""
+import contextlib
+import hashlib
+import io
+import os
+import shutil
+import sys
+import tempfile
+import threading
+import unittest
+from unittest import mock
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
+sys.dont_write_bytecode = True
+from i18n_support import zh_tw_module  # noqa: E402
+zh_tw_module(globals())
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+APP = QApplication.instance() or QApplication(sys.argv)
+
+import models  # noqa: E402
+import update_ui  # noqa: E402
+import updater  # noqa: E402
+from test_models import F16, Q8, SENTINEL, FakeModelsRelease  # noqa: E402
+
+MODEL_PATH = ('model_options', 'whispercpp', 'model_path')
+
+
+def pump(until, limit=500):
+    for _ in range(limit):
+        APP.processEvents()
+        if until():
+            return True
+        threading.Event().wait(0.01)
+    return until()
+
+
+class Temp(unittest.TestCase):
+    """A temporary models folder (models.models_dir patched to it) and a fake release."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.dir = os.path.join(self.root, 'models')
+        patch = mock.patch.object(models, 'models_dir', lambda environ=None: self.dir)
+        patch.start()
+        self.addCleanup(patch.stop)
+        # never an rc.5 install's bundled model of the machine running the tests
+        bundled = os.path.join(self.root, 'install', 'models', models.BUNDLED_FILE)
+        for name, value in (('bundled_model_path', lambda frozen=None, executable=None: bundled),
+                            ('bundled_model_paths', lambda frozen=None, executable=None: [bundled])):
+            p = mock.patch.object(models, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.gh = FakeModelsRelease()
+        self.addCleanup(self.gh.close)
+        self.client = updater.Updater(SENTINEL, '0.2.0', 'app', log=lambda m: None,
+                                      api_base=self.gh.base)
+        self.out = io.StringIO()
+        redirect = contextlib.redirect_stdout(self.out)
+        redirect.__enter__()
+        self.addCleanup(redirect.__exit__, None, None, None)
+
+    def put(self, name, data, folder=None):
+        folder = folder or self.dir
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, name)
+        with open(path, 'wb') as f:
+            f.write(data)
+        return path
+
+    def files(self):
+        return sorted(os.listdir(self.dir)) if os.path.isdir(self.dir) else []
+
+    def slow_model(self):
+        """A model big enough that a download is still running when the test looks."""
+        self.gh.model = b'Q' * (3 * updater.CHUNK)
+        self.gh.release['assets'][0]['size'] = len(self.gh.model)
+        self.gh.sums = f'{hashlib.sha256(self.gh.model).hexdigest()}  {Q8}\n'.encode()
+        self.gh.release['assets'][3]['size'] = len(self.gh.sums)
+
+
+class ControllerCase(Temp):
+    def setUp(self):
+        super().setUp()
+        self.notes, self.installed = [], []
+        self.ctl = self.controller()
+
+    def controller(self, factory=None):
+        ctl = update_ui.ModelController(
+            factory or (lambda: (self.client, 'enabled')), lambda t, m: self.notes.append(m),
+            self.installed.append, models_dir=lambda: self.dir,
+            digests=models.DigestCache())
+        self.addCleanup(ctl.shutdown)
+        return ctl
+
+    def listed(self):
+        self.ctl.ensure_listing()
+        self.assertTrue(pump(lambda: self.ctl.listing is not None))
+
+
+class Listing(ControllerCase):
+    def test_nothing_is_requested_until_the_list_asks(self):
+        self.assertEqual(self.gh.seen, [])
+        self.assertIsNone(self.ctl.listing)
+
+    def test_the_listing_is_fetched_once(self):
+        self.listed()
+        self.ctl.ensure_listing()
+        pump(lambda: False, limit=10)
+        tags = [p for p, _a in self.gh.seen if 'tags/' in p]
+        self.assertEqual(len(tags), 1)
+        self.assertEqual([r.key for r in self.ctl.listing.models], ['q8_0', 'f16'])
+
+    def test_a_failed_listing_is_kept_as_its_reason_and_retried_later(self):
+        self.gh.tag_status = 401
+        self.ctl.ensure_listing()
+        self.assertTrue(pump(lambda: self.ctl.list_error))
+        self.assertIn('401', self.ctl.list_error)
+        self.assertNotIn(SENTINEL, self.ctl.list_error)
+        self.gh.tag_status = 200
+        self.ctl.ensure_listing()
+        self.assertTrue(pump(lambda: self.ctl.listing is not None))
+        self.assertIsNone(self.ctl.list_error)
+
+    def test_a_build_without_the_token_says_so_and_where_to_put_a_model(self):
+        ctl = self.controller(lambda: (None, 'update token absent'))
+        ctl.ensure_listing()
+        self.assertIn('update token absent', ctl.list_error)
+        self.assertIn(self.dir, ctl.list_error)
+        self.assertFalse(ctl.can_download())
+        self.assertEqual(self.gh.seen, [])
+
+
+class Checks(ControllerCase):
+    def test_a_local_file_is_verifying_then_verified_off_the_gui_thread(self):
+        self.put(Q8, self.gh.model)
+        seen = []
+        real = models.sha256_file
+
+        def spy(path, cancel=None):
+            seen.append(threading.get_ident())
+            return real(path, cancel)
+        self.ctl.digests = models.DigestCache(hasher=spy)
+        self.listed()
+        self.assertTrue(pump(lambda: getattr(self.ctl.check('q8_0'), 'state', None) == 'verified'))
+        self.assertNotEqual(seen[0], threading.get_ident())
+        self.assertIsNone(self.ctl.check('f16'), 'no file, nothing to check')
+
+    def settled(self, key):
+        return pump(lambda: self.ctl.check(key) not in (None, update_ui.VERIFYING))
+
+    def test_a_file_that_differs_is_a_mismatch(self):
+        self.put(Q8, b'not the release')
+        self.listed()
+        self.assertTrue(pump(lambda: getattr(self.ctl.check('q8_0'), 'state', None) == 'mismatch'))
+
+    def test_the_rows_are_independent(self):
+        self.put(Q8, self.gh.model)
+        self.put(F16, b'wrong')
+        self.listed()
+        self.assertTrue(self.settled('q8_0') and self.settled('f16'))
+        self.assertEqual((self.ctl.check('q8_0').state, self.ctl.check('f16').state),
+                         ('verified', 'mismatch'))
+
+    def test_an_unchanged_file_is_not_hashed_again(self):
+        path = self.put(Q8, self.gh.model)
+        calls = []
+
+        def counting(p, cancel=None):
+            calls.append(p)
+            return models.sha256_file(p, cancel)
+        self.ctl.digests = models.DigestCache(hasher=counting)
+        self.listed()
+        self.assertTrue(self.settled('q8_0'))
+        self.ctl.start_checks()                 # the list is shown again
+        self.assertTrue(self.settled('q8_0'))
+        self.assertEqual(len(calls), 1)
+        self.put(Q8, self.gh.model + b'!')       # changed: hashed again, and no longer the release's
+        st = os.stat(path)
+        os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
+        self.ctl.start_checks()
+        self.assertTrue(self.settled('q8_0'))
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(self.ctl.check('q8_0').state, 'mismatch')
+
+    def test_the_full_msis_bundled_model_is_checked_too(self):
+        install = os.path.join(self.root, 'install')
+        bundled = self.put(models.BUNDLED_FILE, self.gh.model, os.path.join(install, 'models'))
+        with open(os.path.join(install, 'models', 'variant.txt'), 'w') as f:
+            f.write('q8_0\n')
+        with mock.patch('app_paths.install_dir', lambda frozen=None, executable=None: install):
+            self.listed()
+            self.assertTrue(self.settled('q8_0'))
+        self.assertEqual(self.ctl.check('q8_0'), models.LocalCheck('verified', bundled))
+        self.assertIsNone(self.ctl.check('f16'))
+
+    def test_a_release_that_cannot_be_compared_falls_back_to_unverified(self):
+        self.put(Q8, self.gh.model)
+        with mock.patch.object(models, 'fetch_expected',
+                               side_effect=updater.UpdateError('sums unreachable')):
+            self.listed()
+            self.assertTrue(self.settled('q8_0'))
+        self.assertEqual(self.ctl.check('q8_0').state, 'unverified')
+
+    def test_a_mismatching_file_is_replaced_in_place(self):
+        legacy = self.put('ggml-breeze-turbo-r32-q8_0.bin', b'not the release')
+        self.listed()
+        self.assertTrue(self.settled('q8_0'))
+        self.ctl.download('q8_0')
+        self.assertTrue(pump(lambda: self.installed))
+        self.assertEqual(self.installed, [legacy])
+        self.assertEqual(self.files(), ['ggml-breeze-turbo-r32-q8_0.bin'])
+
+
+class Download(ControllerCase):
+    def test_a_download_runs_off_the_gui_thread_and_reports_progress_per_row(self):
+        self.listed()
+        progress, threads = [], []
+        self.ctl.rowChanged.connect(lambda key: progress.append((key, self.ctl.progress(key))))
+        real = models.download_model
+
+        def spy(*a, **kw):
+            threads.append(threading.get_ident())
+            return real(*a, **kw)
+        with mock.patch.object(models, 'download_model', spy):
+            self.assertTrue(self.ctl.download('q8_0'))
+            self.assertEqual(self.ctl.download_key, 'q8_0')
+            self.assertTrue(pump(lambda: self.installed))
+        self.assertNotEqual(threads[0], threading.get_ident())
+        self.assertTrue(any(key == 'q8_0' and p is not None for key, p in progress))
+        final = os.path.join(self.dir, Q8)
+        self.assertEqual(self.installed, [final])
+        self.assertEqual(self.files(), [Q8])
+        self.assertIsNone(self.ctl.download_key)
+        self.assertEqual(self.ctl.check('q8_0'), models.LocalCheck('verified', final))
+
+    def test_one_download_at_a_time(self):
+        self.slow_model()
+        self.listed()
+        self.assertTrue(self.ctl.download('q8_0'))
+        self.assertFalse(self.ctl.download('f16'))
+        self.assertTrue(pump(lambda: self.installed))
+
+    def test_cancel_leaves_no_file_and_does_not_hand_anything_over(self):
+        self.slow_model()
+        self.listed()
+        self.ctl.download('q8_0')
+        self.ctl.cancel()
+        self.assertTrue(pump(lambda: self.ctl.download_key is None))
+        self.assertEqual(self.installed, [])
+        self.assertEqual(self.files(), [])
+        self.assertIsNone(self.ctl.error('q8_0'), 'a cancel is not a failure')
+
+    def test_a_failed_download_keeps_the_reason_on_the_row(self):
+        self.gh.close()
+        self.gh = FakeModelsRelease(sums_ok=False)
+        self.addCleanup(self.gh.close)
+        self.client = updater.Updater(SENTINEL, '0.2.0', 'app', log=lambda m: None,
+                                      api_base=self.gh.base)
+        self.listed()
+        self.ctl.download('q8_0')
+        self.assertTrue(pump(lambda: self.ctl.error('q8_0')))
+        self.assertIn('SHA-256', self.ctl.error('q8_0'))
+        self.assertEqual(self.files(), [])
+        self.assertEqual(self.installed, [])
+        self.assertIn('下載失敗', self.notes[-1])
+        self.assertNotIn(SENTINEL, self.out.getvalue() + ' '.join(self.notes))
+
+    def test_a_download_before_the_listing_waits_for_it(self):
+        self.assertTrue(self.ctl.download('q8_0'))
+        self.assertEqual(self.ctl.download_key, 'q8_0')
+        self.assertTrue(pump(lambda: self.installed))
+        self.assertEqual(self.files(), [Q8])
+
+
+class Names(unittest.TestCase):
+    def test_a_short_name_per_catalogue_model(self):
+        self.assertEqual([models.short_name(s) for s in models.MODEL_ASSETS],
+                         ['r3.2 q8_0', 'r3.2 f16'])
+
+    def test_the_catalogue_key_of_a_path(self):
+        self.assertEqual(models.catalogue_key(os.path.join('x', Q8)), 'q8_0')
+        self.assertEqual(models.catalogue_key('/y/ggml-breeze-turbo-r32-f16.bin'), 'f16')
+        self.assertIsNone(models.catalogue_key('/y/ggml-mine.bin'))
+        self.assertIsNone(models.catalogue_key(None))
+
+
+def whispercpp_window(testcase, model_path=None):
+    """The settings window in local whisper.cpp mode (a patched ConfigManager of the schema
+    defaults; never the user's config) on a big screen."""
+    from test_settings_conformance import ENVIRONMENTS, env_window
+    return env_window(testcase, ENVIRONMENTS['linux (all tools)'], **{
+        'model_options.use_api': False, 'model_options.local.backend': 'whispercpp',
+        'model_options.whispercpp.model_path': model_path})
+
+
+class ListCase(ControllerCase):
+    def setUp(self):
+        super().setUp()
+        self.window = whispercpp_window(self)
+        self.window.set_model_controller(self.ctl)
+        self.setting = self.window.settings['.'.join(MODEL_PATH)]
+        self.list = self.setting.panel
+        self.list.refresh()
+
+    def state(self, key):
+        return self.list.row_state(key)
+
+    def show_list(self):
+        self.window.show()
+        self.addCleanup(self.window.hide)
+        self.window.show_model_settings()
+        self.assertTrue(pump(lambda: self.ctl.listing is not None))
+
+
+class Placement(ListCase):
+    def test_the_list_sits_in_the_model_path_field_with_one_row_per_catalogue_model(self):
+        from ui.model_list import ModelList
+        self.assertIsInstance(self.list, ModelList)
+        self.assertTrue(self.setting.field.isAncestorOf(self.list))
+        self.assertEqual(self.list.keys(), [s.key for s in models.MODEL_ASSETS])
+        self.assertEqual(self.list.title.text(), '可用的模型')
+        self.assertEqual(self.list.table.cell(0, 0).toolTip(), Q8)
+        self.assertIn('r3.2 q8_0', self.list.table.cell(0, 0).text())
+
+    def test_the_name_and_size_columns_never_wrap(self):
+        from PySide6.QtWidgets import QGridLayout
+        grid = self.list.table.findChild(QGridLayout)
+        for column in (0, 1):
+            cell = self.list.table.cell(0, column)
+            cell.setWordWrap(False)
+            unwrapped = cell.sizeHint().width()
+            cell.setWordWrap(True)
+            self.assertGreaterEqual(grid.columnMinimumWidth(column), unwrapped)
+
+    def test_only_the_whispercpp_model_path_declares_the_list(self):
+        import config_models
+        found = [k for k in config_models.setting_paths()
+                 if config_models.field_meta(k).get('panel')]
+        self.assertEqual(found, [MODEL_PATH])
+
+    def test_the_download_folder_and_open_folder(self):
+        self.assertIn(self.dir, self.list.folder_label.text())
+        self.assertIn('下載位置', self.list.folder_label.text())
+        self.assertEqual(self.list.open_button.text(), '開啟資料夾')
+        from ui import model_list
+        with mock.patch.object(model_list.QDesktopServices, 'openUrl', return_value=True) as open_url:
+            self.list.open_button.click()
+        self.assertEqual(open_url.call_args.args[0].toLocalFile(), self.dir)
+        self.assertTrue(os.path.isdir(self.dir), 'created before it is opened')
+
+    def test_showing_the_tab_fetches_the_listing_and_the_sizes(self):
+        self.assertEqual(self.gh.seen, [], 'nothing before the list is shown')
+        self.show_list()
+        self.assertTrue(pump(lambda: self.list.table.cell(1, 1).text() == '1.00 GB'))
+
+
+class States(ListCase):
+    def test_nothing_on_disk_is_not_downloaded_with_download(self):
+        self.assertEqual(self.state('q8_0'), 'absent')
+        self.assertEqual(self.list.status_text('q8_0'), '未下載')
+        self.assertEqual(self.list.button('q8_0').text(), '下載')
+        self.assertTrue(self.list.button('q8_0').isEnabled())
+
+    def test_with_no_path_set_the_newest_model_is_in_use(self):
+        self.put(Q8, self.gh.model)
+        self.list.refresh()
+        self.assertEqual(self.state('q8_0'), 'in_use')
+        self.assertEqual(self.list.status_text('q8_0'), '使用中')
+        self.assertTrue(self.list.button('q8_0').isHidden())
+
+    def test_a_downloaded_model_not_in_use_offers_use(self):
+        self.put(Q8, self.gh.model)
+        self.put(F16, b'f' * 10)
+        os.utime(os.path.join(self.dir, F16), (1, 1))        # q8_0 is the newest
+        self.list.refresh()
+        self.assertEqual(self.state('f16'), 'downloaded')
+        self.assertEqual(self.list.status_text('f16'), '已下載')
+        self.assertEqual(self.list.button('f16').text(), '使用')
+
+    def test_a_file_that_is_not_the_release_says_checksum_mismatch_and_downloads_again(self):
+        self.put(Q8, b'not the release')
+        self.show_list()
+        self.assertTrue(pump(lambda: self.state('q8_0') == 'mismatch'))
+        self.assertEqual(self.list.status_text('q8_0'), '檢查碼不符')
+        self.assertEqual(self.list.button('q8_0').text(), '下載')
+
+    def test_downloading_shows_a_tiny_progress_and_cancel(self):
+        self.slow_model()
+        self.show_list()
+        self.list.button('q8_0').click()
+        self.assertEqual(self.state('q8_0'), 'downloading')
+        self.assertEqual(self.list.button('q8_0').text(), '取消')
+        self.ctl.on_download_progress('q8_0', 42, 100)
+        self.assertEqual(self.list.status_text('q8_0'), '下載中 42%')
+        bar = self.list.bar('q8_0')
+        self.assertTrue(bar.tiny)
+        self.assertFalse(bar.isHidden())
+        self.assertEqual(bar.percent(), 42)
+        self.assertTrue(pump(lambda: self.state('q8_0') != 'downloading'))
+        self.assertTrue(bar.isHidden())
+
+    def test_cancel_in_the_row_stops_it_and_leaves_nothing(self):
+        self.slow_model()
+        self.show_list()
+        self.list.button('q8_0').click()
+        self.list.button('q8_0').click()            # 取消
+        self.assertTrue(pump(lambda: self.ctl.download_key is None))
+        self.assertEqual(self.state('q8_0'), 'absent')
+        self.assertEqual(self.files(), [])
+        self.assertEqual(self.installed, [])
+
+    def test_a_finished_download_reads_downloaded_with_use_when_a_path_is_set(self):
+        other = self.put('ggml-mine.bin', b'm', folder=os.path.join(self.root, 'mine'))
+        self.setting.set_value(other)
+        self.window.mark_clean()
+        self.show_list()
+        self.list.button('q8_0').click()
+        self.assertTrue(pump(lambda: self.installed))
+        self.assertEqual(self.state('q8_0'), 'downloaded')
+        self.assertEqual(self.list.button('q8_0').text(), '使用')
+
+    def test_a_failed_download_says_so_on_the_row(self):
+        self.ctl._errors['q8_0'] = 'SHA-256 不符'
+        self.list.refresh()
+        self.assertEqual(self.list.status_text('q8_0'), '下載失敗')
+        self.assertIn('SHA-256 不符', self.list.status_label('q8_0').toolTip())
+        self.assertEqual(self.list.button('q8_0').text(), '下載')
+
+    def test_a_build_that_cannot_download_says_why(self):
+        ctl = self.controller(lambda: (None, 'update token absent'))
+        self.window.set_model_controller(ctl)
+        self.window.show()
+        self.addCleanup(self.window.hide)
+        self.window.show_model_settings()
+        self.assertFalse(self.list.button('q8_0').isEnabled())
+        self.assertIn('update token absent', self.list.message.text())
+        self.assertFalse(self.list.message.isHidden())
+
+
+class Use(ListCase):
+    def setUp(self):
+        super().setUp()
+        self.q8 = self.put(Q8, self.gh.model)
+        self.f16 = self.put(F16, b'f' * 10)
+        os.utime(self.f16, (1, 1))
+        self.list.refresh()
+
+    def test_use_fills_the_field_and_writes_nothing_before_apply(self):
+        from utils import ConfigManager
+        self.list.button('f16').click()
+        self.assertEqual(self.setting.value(), self.f16)
+        self.assertIsNone(ConfigManager.get_config_value(*MODEL_PATH))
+        self.assertTrue(self.window.has_unsaved_changes())
+        self.assertEqual(self.state('f16'), 'in_use', 'the list follows the field')
+        self.assertEqual(self.state('q8_0'), 'downloaded')
+
+    def test_apply_stores_it_and_rebuilds_the_engine_once(self):
+        from utils import ConfigManager
+        from ui import settings_window as sw
+        applied = []
+        self.window.settings_applied.connect(lambda level, paths: applied.append((level, paths)))
+        self.list.button('f16').click()
+        with mock.patch.object(ConfigManager, 'save_config'), \
+                mock.patch.object(sw, 'set_key'), \
+                mock.patch.dict(os.environ, {}):
+            self.assertEqual(self.window.apply_settings(), 'reload_backend')
+        self.assertEqual(ConfigManager.get_config_value(*MODEL_PATH), self.f16)
+        self.assertEqual(applied, [('reload_backend', ['.'.join(MODEL_PATH)])])
+
+    def test_revert_puts_the_list_back(self):
+        self.list.button('f16').click()
+        self.window.reset_settings()
+        self.assertEqual(self.state('q8_0'), 'in_use')
+
+
+if __name__ == '__main__':
+    unittest.main()

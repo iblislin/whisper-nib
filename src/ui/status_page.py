@@ -64,7 +64,10 @@ RELOADING = QT_TRANSLATE_NOOP('status_page', 'Reloading the engine…')
 LOADING = QT_TRANSLATE_NOOP('status_page', 'Loading the model…')
 # rc.5 item 22: the app-only install has no model until one is downloaded
 NO_MODEL = QT_TRANSLATE_NOOP('status_page', 'No model downloaded yet')
-DOWNLOAD_MODEL = QT_TRANSLATE_NOOP('status_page', 'Download model')
+# 0.2.1 #65: the download is the Model tab's list; the notice says where it is and goes there
+NO_MODEL_HINT = QT_TRANSLATE_NOOP(
+    'status_page', 'No model downloaded yet. Download one in Settings → Model download')
+OPEN_MODEL_DOWNLOAD = QT_TRANSLATE_NOOP('status_page', 'Go to model download')
 # 0.2.1 #13 (design section 7.4): a model's recommendations, never a modal and never at 0 rows
 MODEL_REVIEW_OPEN = QT_TRANSLATE_NOOP('status_page', 'Review')
 # #62: the engine could not load its model; the text says which file and why
@@ -278,12 +281,10 @@ class ResourceSampler(QObject):
 
 
 class StatusPage(QWidget):
-    # the 「下載模型」 button: main.py opens the model list (update_ui.ModelController)
-    downloadModelRequested = Signal()
     # the 「檢視」 button of the recommended-settings notice (#13): main.py opens the review
     modelReviewRequested = Signal()
     # #62: the failed-engine notice's two actions: main.py downloads the model again; the window
-    # itself switches to the model settings
+    # itself switches to the model settings (also the no-model notice's button, #65)
     redownloadModelRequested = Signal()
     openSettingsRequested = Signal()
 
@@ -292,7 +293,6 @@ class StatusPage(QWidget):
         base = _base(self)
         self._facts = lambda: {}
         self._sampler = None
-        self._model_missing = None      # what the download button is currently styled for
         self._model_percent = None      # the model row's bar: the read stage of a first load (#51)
         layout = QVBoxLayout(self)
         layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
@@ -315,8 +315,15 @@ class StatusPage(QWidget):
         self.failure_message.add_action(self.failure_settings_button)
         self.failure_message.hide()
         layout.addWidget(self.failure_message)
-        # No model is a normal state (rc.5 item 22): say so, and offer the way out
-        self.no_model_message = Message(None, tr(NO_MODEL), variant='warning')
+        # No model is a normal state (rc.5 item 22): say so, and offer the way out -- since
+        # #65 the Model tab's 「可用的模型」, one click away
+        self.no_model_message = Message(None, tr(NO_MODEL_HINT), variant='warning')
+        self.no_model_message.setObjectName('status_no_model')
+        self.no_model_button = QPushButton(tr(OPEN_MODEL_DOWNLOAD))
+        self.no_model_button.setObjectName('status_open_model_download_button')
+        theme.mark(self.no_model_button, PRIMARY_VARIANT)
+        self.no_model_button.clicked.connect(self.openSettingsRequested)
+        self.no_model_message.add_action(self.no_model_button)
         self.no_model_message.hide()
         layout.addWidget(self.no_model_message)
         # #13: the model in use recommends settings the user has not reviewed yet
@@ -366,13 +373,6 @@ class StatusPage(QWidget):
         layout.addWidget(self.table)
         layout.addWidget(self.memory_header)
         layout.addWidget(self.memory_table)
-        buttons = QHBoxLayout()
-        self.download_button = QPushButton(tr(DOWNLOAD_MODEL))
-        self.download_button.setObjectName('status_download_model_button')
-        self.download_button.clicked.connect(self.downloadModelRequested)
-        buttons.addWidget(self.download_button)
-        buttons.addStretch(1)
-        layout.addLayout(buttons)
         # #16: the dictation calendar under the table, the last 365 days
         self.heatmap = ActivityHeatmap()
         layout.addWidget(self.heatmap)
@@ -550,11 +550,6 @@ class StatusPage(QWidget):
         self.path_message.setText(' '.join(problems))
         self.path_message.setVisible(bool(problems))
         self.set_engine_failure(facts.get('engine_failure'))
-        # the main action while there is no model; a plain button once there is one (another
-        # model can still be fetched)
-        if missing != self._model_missing:
-            self._model_missing = missing
-            theme.mark(self.download_button, PRIMARY_VARIANT if missing else '')
         self._set('device', facts.get('device') or DASH)
         self._set('last', last_transcription_text(facts.get('last_transcription_s'),
                                                   facts.get('last_audio_s')))

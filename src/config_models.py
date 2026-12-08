@@ -92,6 +92,10 @@ def ui(**meta):
       action         'preview_sound' | 'preview_status_position': a button beside the control that
                      does something (ui/setting_actions.py names the actions); it never changes
                      the value
+      panel          'model_list': a block under the control that belongs to the setting
+                     (ui/model_list.py names the panels; 0.2.1 #65: the catalogue models with
+                     下載／取消／使用, whose 「使用」 fills this path setting like a browse
+                     does -- nothing is stored before 套用)
       token_budget   'end' | 'start': a text the model reads as a Whisper prompt; the window
                      shows a live token counter under it (ui/token_budget.py), and the value
                      says which end of a text over the cap the model keeps ('end': the last
@@ -1009,7 +1013,8 @@ class WhisperCpp(Section):
             'loaded, and stops it on exit.'))
     model_path: Optional[str] = Field(
         None, title='Model path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
-            path='file', browse_start='models_dir', unset_text=WHISPERCPP_NEEDS_FILE),
+            path='file', browse_start='models_dir', unset_text=WHISPERCPP_NEEDS_FILE,
+            panel='model_list'),     # 0.2.1 #65: 「可用的模型」 right under the path
         description='The ggml model file whisper-server loads (such as ggml-whisper-turbo-zhtw-r3.2-q8_0.bin).')
     vad_model_path: Optional[str] = Field(
         None, title='VAD model path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,

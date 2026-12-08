@@ -262,8 +262,8 @@ ELEMENTS = [
     # -- containers (no look of their own) -------------------------------------------------------
     element('Pages, windows and composites',
             ['AboutPage', 'ActivityHeatmap', 'AppWindow', 'CorrectionPage', 'CorrectionPanel', 'CorrectionPopup',
-             'DiagnosticsPage', 'HotkeyListEditor', 'KeyCaps', 'ListenWindow', 'ReadWindow',
-             'SettingPathField', 'SoundDeviceInput', 'StatusPage', 'UpdatesBlock', 'WinHotkeyInput',
+             'DiagnosticsPage', 'HotkeyListEditor', 'KeyCaps', 'ListenWindow', 'ModelList',
+             'ReadWindow', 'SettingPathField', 'SoundDeviceInput', 'StateCell', 'StatusPage', 'UpdatesBlock', 'WinHotkeyInput',
              'WinHotkeyPanel', 'semantic_qt.AudioTimeline', 'semantic_qt.ChipEditor',
              'semantic_qt.FieldRow', 'semantic_qt.ListEditor', 'semantic_qt.VerticalTabs',
              'semantic_qt._ChipArea',

@@ -307,12 +307,11 @@ class OnTheStatusPage(unittest.TestCase):
         self.page = sp.StatusPage()
         self.addCleanup(dispose, self.page)
 
-    def test_it_sits_below_the_table_and_the_download_button(self):
+    def test_it_sits_below_the_tables(self):
         layout = self.page.layout()
         order = [layout.itemAt(i).widget() or layout.itemAt(i).layout() for i in range(layout.count())]
         self.assertLess(order.index(self.page.table), order.index(self.page.heatmap))
-        self.assertTrue(any(i for i in order if i is not None and
-                            getattr(i, 'indexOf', None) and i.indexOf(self.page.download_button) >= 0))
+        self.assertLess(order.index(self.page.memory_table), order.index(self.page.heatmap))
 
     def test_the_page_timer_refreshes_it_only_while_the_page_is_shown(self):
         calls = []

@@ -484,8 +484,6 @@ class ReloadOverlay(QObject):
 class AppWindow(SettingsWindow):
     # the 「修正」 page's button: main.py opens the floating popup
     correctionPopupRequested = Signal()
-    # the 「狀態」 page's 「下載模型」 button: main.py opens the model list
-    downloadModelRequested = Signal()
     # the 「狀態」 page's recommended-settings notice (#13): main.py opens the review
     modelReviewRequested = Signal()
     # the 「狀態」 page's 「重新下載這個模型」 (#62): main.py downloads the failed model again
@@ -500,7 +498,6 @@ class AppWindow(SettingsWindow):
         # 「設定」 between the two groups.
         self.status_page = StatusPage()
         add_logo(self.status_page)
-        self.status_page.downloadModelRequested.connect(self.downloadModelRequested)
         self.status_page.modelReviewRequested.connect(self.modelReviewRequested)
         self.status_page.redownloadModelRequested.connect(self.redownloadModelRequested)
         self.status_page.openSettingsRequested.connect(self.show_model_settings)
@@ -606,11 +603,11 @@ class AppWindow(SettingsWindow):
         self.updates_block.set_controller(controller, reason)
 
     def show_model_settings(self):
-        """Switch to the settings tab of the model (the failed-engine notice's 「開啟設定」)."""
-        page = self.tab_pages.get('model_options')
-        if page is not None:
-            self.tabs.setCurrentIndex(self.tabs.indexOf(page))
+        """Switch to the model's settings tab, at the model list (0.2.1 #65), and bring the
+        window up: the 狀態 page's no-model notice, the failed-engine notice's 「開啟設定」 and
+        「重新下載這個模型」 all come here."""
         self.bring_to_front()
+        super().show_model_settings()
 
     def show_updates(self):
         """Switch to the Updates tab (「關於」's button comes here)."""
