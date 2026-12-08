@@ -8,7 +8,9 @@
 //  -> %LOCALAPPDATA%\Programs\WhisperNib\WhisperNib.exe               (started with our arguments)
 //
 // Things that still start the old path -- the 0.2.0/0.2.1 updater's helper after msiexec, a
-// taskbar pin, a Startup-folder shortcut, a script -- reach the renamed app through it.
+// taskbar pin, a Startup-folder or desktop shortcut the user made by hand, a script -- reach the
+// renamed app through it. Such a shortcut takes its icon from the exe it points at, so the shim
+// embeds the app's .ico with all its sizes (/win32icon; `ci.py check-shim --icon` verifies it).
 //
 // It starts the new exe and exits at once. It never waits (a running shim would hold its own
 // file open, and the next upgrade would have to replace a file in use), and it never touches
@@ -84,9 +86,10 @@ internal static class LegacyPathShim
                 "WhisperNib", 0x10);
             return ExitNotInstalled;
         }
+        // Arguments AND working directory pass through: WorkingDirectory is left unset, so the new
+        // exe starts in the directory the shim was started in (a hand-made shortcut's "Start in").
         ProcessStartInfo info = new ProcessStartInfo(target, ArgumentsOf(Environment.CommandLine));
         info.UseShellExecute = false;
-        info.WorkingDirectory = Path.GetDirectoryName(target);
         try
         {
             Process.Start(info).Dispose();

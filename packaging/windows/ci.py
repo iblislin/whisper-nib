@@ -51,6 +51,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -1073,16 +1074,91 @@ def cmd_legacy_app_copy(args):
     legacy_app_copy(args.version, args.out)
 
 
+def ico_sizes(data):
+    """[(width, height)] of every image in an .ico file (0 means 256)."""
+    import struct
+    reserved, kind, count = struct.unpack_from('<HHH', data, 0)
+    if reserved != 0 or kind != 1:
+        raise ValueError('not an .ico file')
+    return [tuple(v or 256 for v in struct.unpack_from('<BB', data, 6 + 16 * i)) for i in range(count)]
+
+
+RT_ICON, RT_GROUP_ICON = 3, 14
+
+
+def pe_icon_groups(data):
+    """
+    The icon groups in a PE file's resources: [[(width, height), ...], ...], one list per
+    RT_GROUP_ICON (GRPICONDIR), in the order of the resource directory. Standard library only,
+    so the check runs off Windows too. Raises ValueError for a file that is not a PE image.
+    """
+    import struct
+    if data[:2] != b'MZ':
+        raise ValueError('no MZ header')
+    pe = struct.unpack_from('<I', data, 0x3C)[0]
+    if data[pe:pe + 4] != b'PE\0\0':
+        raise ValueError('no PE signature')
+    sections, opt_size = struct.unpack_from('<H', data, pe + 6)[0], struct.unpack_from('<H', data, pe + 20)[0]
+    opt = pe + 24
+    magic = struct.unpack_from('<H', data, opt)[0]
+    dirs = opt + {0x10B: 96, 0x20B: 112}[magic]
+    rsrc_rva = struct.unpack_from('<I', data, dirs + 8 * 2)[0]        # data directory 2: resources
+    if not rsrc_rva:
+        return []
+    table = opt + opt_size
+
+    def offset(rva):
+        for i in range(sections):
+            vsize, vaddr, rawsize, rawptr = struct.unpack_from('<IIII', data, table + 40 * i + 8)
+            if vaddr <= rva < vaddr + max(vsize, rawsize):
+                return rva - vaddr + rawptr
+        raise ValueError(f'RVA {rva:#x} is in no section')
+    base = offset(rsrc_rva)
+
+    def entries(at):
+        named, ids = struct.unpack_from('<HH', data, base + at + 12)
+        for i in range(named + ids):
+            name, target = struct.unpack_from('<II', data, base + at + 16 + 8 * i)
+            yield name, target
+
+    groups = []
+    for type_id, type_target in entries(0):
+        if type_id != RT_GROUP_ICON or not type_target & 0x80000000:
+            continue
+        for _, name_target in entries(type_target & 0x7FFFFFFF):
+            for _, lang_target in entries(name_target & 0x7FFFFFFF):
+                rva, size = struct.unpack_from('<II', data, base + lang_target)
+                g = offset(rva)
+                reserved, kind, count = struct.unpack_from('<HHH', data, g)
+                groups.append([tuple(v or 256 for v in struct.unpack_from('<BB', data, g + 6 + 14 * i))
+                               for i in range(count)])
+    return groups
+
+
 def check_shim_file(path, icon=None):
-    """The built rename shim (#44 Q3): a Windows executable, small. Prints its size."""
+    """The built rename shim (#44 Q3): a Windows executable, small, and -- when `icon` is given --
+    carrying that icon with every one of its sizes, because shortcuts a user made by hand to the
+    old WhisperWriter.exe path take their icon from the exe they point at."""
     with open(path, 'rb') as f:
-        head = f.read(2)
-    size = os.path.getsize(path)
-    if head != b'MZ':
+        data = f.read()
+    size = len(data)
+    if data[:2] != b'MZ':
         fail(f'{path} is not a Windows executable')
     if size > SHIM_MAX_BYTES:
         fail(f'{path} is {size} bytes, more than {SHIM_MAX_BYTES}')
-    extra = f', of which the icon is {os.path.getsize(icon)}' if icon else ''
+    extra = ''
+    if icon:
+        with open(icon, 'rb') as f:
+            want = sorted(ico_sizes(f.read()))
+        try:
+            groups = pe_icon_groups(data)
+        except (ValueError, KeyError, IndexError, struct.error) as e:
+            fail(f'{path}: cannot read its resources: {e}')
+        if not groups:
+            fail(f'{path} has no icon resource: shortcuts to the old path would lose the app icon')
+        if sorted(groups[0]) != want:
+            fail(f'{path} carries an icon of sizes {sorted(groups[0])}, not those of {icon}: {want}')
+        extra = f'; icon of {len(want)} sizes as {os.path.basename(icon)} ({os.path.getsize(icon)} bytes)'
     ok(f'rename shim {path}: {size} bytes{extra}')
 
 

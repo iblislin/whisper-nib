@@ -664,6 +664,16 @@ class RenameShimSource(unittest.TestCase):
         self.assertEqual(self.workflow.count('-d "ShimPath=$shim"'), 3)
         self.assertEqual(self.workflow.count('$shim = (Resolve-Path build/shim/WhisperWriter.exe).Path'), 3)
 
+    def test_it_passes_the_working_directory_through(self):
+        # a hand-made shortcut's "Start in" reaches the new exe: WorkingDirectory is never set
+        code = '\n'.join(l for l in self.text.splitlines() if not l.strip().startswith('//'))
+        self.assertNotIn('WorkingDirectory', code)
+        self.assertIn('UseShellExecute = false', code)
+
+    def test_the_workflow_embeds_the_app_icon_and_checks_it(self):
+        self.assertIn('/win32icon:assets/ww-logo.ico', self.workflow)
+        self.assertIn('ci.py check-shim build/shim/WhisperWriter.exe --icon assets/ww-logo.ico', self.workflow)
+
     def test_check_shim_accepts_a_small_executable_and_refuses_the_rest(self):
         with tempfile.TemporaryDirectory() as t:
             small = os.path.join(t, 'a.exe')
@@ -674,6 +684,73 @@ class RenameShimSource(unittest.TestCase):
                 write(small, data)
                 with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
                     ci.main(['check-shim', small])
+
+
+def fake_ico(sizes):
+    """An .ico file's directory (the image bytes do not matter to the check)."""
+    import struct
+    head = struct.pack('<HHH', 0, 1, len(sizes))
+    return head + b''.join(struct.pack('<BBBBHHII', w % 256, h % 256, 0, 0, 1, 32, 0, 0) for w, h in sizes)
+
+
+def fake_pe(icon_sizes=None, pe32_plus=False):
+    """A minimal PE image whose only resource, when `icon_sizes` is given, is one RT_GROUP_ICON
+    listing those sizes: header, one .rsrc section at RVA 0x1000 / file offset 0x200."""
+    import struct
+    rsrc = b''
+    if icon_sizes is not None:
+        def directory(entry_id, target):
+            return struct.pack('<IIHHHH', 0, 0, 0, 0, 0, 1) + struct.pack('<II', entry_id, target)
+        group = struct.pack('<HHH', 0, 1, len(icon_sizes)) + b''.join(
+            struct.pack('<BBBBHHIH', w % 256, h % 256, 0, 0, 1, 32, 0, i + 1) for i, (w, h) in enumerate(icon_sizes))
+        rsrc = (directory(ci.RT_GROUP_ICON, 0x80000000 | 0x18)      # root -> type
+                + directory(1, 0x80000000 | 0x30)                    # type -> name 1
+                + directory(0x409, 0x48)                             # name -> language -> data entry
+                + struct.pack('<IIII', 0x1000 + 0x58, len(group), 0, 0)
+                + group)
+    opt_size = 240 if pe32_plus else 224
+    dos = b'MZ' + b'\0' * 0x3A + struct.pack('<I', 0x40)
+    coff = b'PE\0\0' + struct.pack('<HHIIIHH', 0x8664, 1, 0, 0, 0, opt_size, 0x22)
+    opt = bytearray(opt_size)
+    struct.pack_into('<H', opt, 0, 0x20B if pe32_plus else 0x10B)
+    if rsrc:
+        struct.pack_into('<II', opt, (112 if pe32_plus else 96) + 16, 0x1000, len(rsrc))
+    section = b'.rsrc\0\0\0' + struct.pack('<IIII', len(rsrc) or 1, 0x1000, max(len(rsrc), 1), 0x200) + b'\0' * 16
+    head = dos + coff + bytes(opt) + section
+    return head + b'\0' * (0x200 - len(head)) + rsrc
+
+
+class ShimIcon(unittest.TestCase):
+    """#44 Q3, user question 2026-12-08: shortcuts made by hand to the old WhisperWriter.exe take
+    their icon from it, so the shim carries the app icon with all its sizes."""
+
+    APP_SIZES = [(16, 16), (20, 20), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
+
+    def test_the_app_icon_has_the_sizes_this_test_assumes(self):
+        with open(os.path.join(REPO, 'assets', 'ww-logo.ico'), 'rb') as f:
+            self.assertEqual(ci.ico_sizes(f.read()), self.APP_SIZES)
+
+    def test_the_resource_reader_finds_the_icon_group(self):
+        for plus in (False, True):
+            with self.subTest(pe32_plus=plus):
+                self.assertEqual(ci.pe_icon_groups(fake_pe(self.APP_SIZES, plus)), [self.APP_SIZES])
+        self.assertEqual(ci.pe_icon_groups(fake_pe(None)), [])
+        with self.assertRaises(ValueError):
+            ci.pe_icon_groups(b'PK' + b'\0' * 100)
+
+    def check(self, exe_bytes, ico_bytes):
+        with tempfile.TemporaryDirectory() as t:
+            exe, ico = os.path.join(t, 'WhisperWriter.exe'), os.path.join(t, 'app.ico')
+            write(exe, exe_bytes)
+            write(ico, ico_bytes)
+            with contextlib.redirect_stdout(io.StringIO()):
+                ci.main(['check-shim', exe, '--icon', ico])
+
+    def test_check_shim_wants_the_same_icon_sizes(self):
+        self.check(fake_pe(self.APP_SIZES), fake_ico(self.APP_SIZES))            # control: passes
+        for label, exe in (('no icon', fake_pe(None)), ('3 of 8 sizes', fake_pe(self.APP_SIZES[:3]))):
+            with self.subTest(label), self.assertRaises(SystemExit):
+                self.check(exe, fake_ico(self.APP_SIZES))
 
 
 class ExeVersion(unittest.TestCase):
