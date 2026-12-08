@@ -8,7 +8,8 @@ tests/test_app_paths.py) -- searched BEFORE profiles/ by ConfigManager.apply_pro
 (tests/rewrite_specs/test_utils_spec.py, section 7), bin/whisper-profile and the eval-set scorer.
 The launcher needs to export nothing for the service to find it.
 
-The commands run with a throwaway HOME (whose ~/git/whisper-writer is this checkout), a fake
+The commands run with a throwaway HOME (a ~/git/whisper-writer link to this checkout stays, so
+a launcher that still looked there would be caught by its path in the output), a fake
 systemctl and a fake venv python: nothing outside the temp dir is touched.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_profile_dirs
@@ -150,7 +151,8 @@ class WhisperProfileCommand(Shell):
         self.assertEqual(r.returncode, 1)
         self.assertIn('no such profile', r.stderr)
         self.assertIn(ext, r.stderr)
-        self.assertIn(os.path.join(self.home, 'git', 'whisper-writer', 'profiles'), r.stderr)
+        # The script finds its checkout from its own path, not from a fixed clone folder.
+        self.assertIn(os.path.join(os.path.realpath(REPO), 'profiles'), r.stderr)
         self.assertFalse(os.path.exists(self.systemctl_log))     # nothing restarted
 
 
