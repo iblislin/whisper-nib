@@ -21,6 +21,7 @@ import time
 
 import yaml
 
+from whisperwriter import app_paths
 from whisperwriter.evalset import metrics, store
 
 DEFAULT_REPO = os.path.expanduser('~/git/whisper-writer')
@@ -118,10 +119,27 @@ def _hotwords_of(cfg):
     return None, False
 
 
+PROFILES_DIR_ENV = app_paths.PROFILES_DIR_ENV
+
+
+def profile_candidates(repo, profile):
+    """Where ConfigManager looks for `profile` (#43): the user's profiles folder
+    (app_paths.user_profiles_dir()), then <repo>/profiles. Same order as utils.profile_dirs(),
+    with the repo folder made absolute."""
+    dirs = [app_paths.user_profiles_dir(), os.path.join(repo, 'profiles')]
+    return [os.path.join(d, f'{profile}.yaml') for d in dirs]
+
+
+def profile_file(repo, profile):
+    """The file `profile` is read from, or None."""
+    return next((p for p in profile_candidates(repo, profile) if os.path.isfile(p)), None)
+
+
 def profile_hotwords(repo, profile):
     """The hotwords (list, or an older file's string) a profile runs with: its overlay if it sets one, else the base config's."""
     if profile and profile != 'none':
-        value, present = _hotwords_of(_load_yaml(os.path.join(repo, 'profiles', f'{profile}.yaml')))
+        path = profile_file(repo, profile)
+        value, present = _hotwords_of(_load_yaml(path) if path else {})
         if present:
             return value
     value, _ = _hotwords_of(_load_yaml(os.path.join(repo, 'src', 'config.yaml')))
@@ -298,7 +316,9 @@ def _build_parser():
     ap = argparse.ArgumentParser(
         description='Score WhisperWriter profiles on the eval set. Prints numbers only.')
     ap.add_argument('profiles', nargs='*', metavar='PROFILE',
-                    help="profile name under <repo>/profiles/, or 'none' for the base config")
+                    help="profile name (looked up in the user's profiles folder -- "
+                         "$WHISPERWRITER_PROFILES_DIR, else ~/.config/whisperwriter/profiles -- "
+                         "then <repo>/profiles/), or 'none' for the base config")
     ap.add_argument('--recordings-dir', default=None,
                     help='default: <repo>/recordings')
     ap.add_argument('--repo', default=DEFAULT_REPO,
@@ -328,9 +348,8 @@ def main(argv=None):
         print(f'{repo}/src/config.yaml does not exist; pass --repo', file=sys.stderr)
         return 1
     for profile in args.profiles:
-        if profile != 'none' and not os.path.isfile(
-                os.path.join(repo, 'profiles', f'{profile}.yaml')):
-            print(f'no such profile: {profile} ({repo}/profiles/{profile}.yaml)',
+        if profile != 'none' and profile_file(repo, profile) is None:
+            print(f'no such profile: {profile} ({" or ".join(profile_candidates(repo, profile))})',
                   file=sys.stderr)
             return 1
 

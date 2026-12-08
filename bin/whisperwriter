@@ -20,7 +20,8 @@ export LD_LIBRARY_PATH
 # schema defaults and opens the settings window instead.
 cd "$REPO"
 
-# The active profile (profiles/<name>.yaml, overlaid on src/config.yaml) is a single
+# The active profile (<name>.yaml from ~/.config/whisperwriter/profiles or profiles/, #43,
+# overlaid on src/config.yaml) is a single
 # word in this file, written by `whisper-profile`. No file, or an empty one, means the
 # base config. An explicit WHISPERWRITER_PROFILE in the environment wins over it.
 PROFILE_FILE="$HOME/.config/whisperwriter/profile"

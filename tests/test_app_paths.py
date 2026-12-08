@@ -59,6 +59,52 @@ class Resolution(unittest.TestCase):
         self.assertEqual(app_paths.resolve_install_path('~/q8.bin'), os.path.expanduser('~/q8.bin'))
 
 
+class UserProfilesDir(unittest.TestCase):
+    """#43: the folder of the user's own profiles, searched before the repository's profiles/."""
+
+    def test_windows_uses_appdata_next_to_the_config(self):
+        env = {'APPDATA': r'C:\Users\u\AppData\Roaming'}
+        self.assertEqual(app_paths.user_profiles_dir(environ=env, platform='win32'),
+                         os.path.join(env['APPDATA'], 'WhisperWriter', 'profiles'))
+        # the same folder as the frozen build's config.yaml
+        self.assertEqual(os.path.dirname(app_paths.user_profiles_dir(environ=env, platform='win32')),
+                         os.path.dirname(app_paths.user_config_path(frozen=True, environ=env)))
+
+    def test_windows_ignores_xdg(self):
+        env = {'APPDATA': r'C:\R', 'XDG_CONFIG_HOME': '/x'}
+        self.assertEqual(app_paths.user_profiles_dir(environ=env, platform='win32'),
+                         os.path.join(r'C:\R', 'WhisperWriter', 'profiles'))
+
+    def test_linux_uses_xdg_config_home(self):
+        self.assertEqual(app_paths.user_profiles_dir(environ={'XDG_CONFIG_HOME': '/x/cfg'}, platform='linux'),
+                         os.path.join('/x/cfg', 'whisperwriter', 'profiles'))
+
+    def test_linux_without_xdg_uses_dot_config_next_to_the_profile_selection_file(self):
+        with mock.patch.dict(os.environ, {'HOME': '/h'}):
+            self.assertEqual(app_paths.user_profiles_dir(environ={}, platform='linux'),
+                             os.path.join('/h', '.config', 'whisperwriter', 'profiles'))
+            self.assertEqual(app_paths.user_profiles_dir(environ={'XDG_CONFIG_HOME': ''}, platform='linux'),
+                             os.path.join('/h', '.config', 'whisperwriter', 'profiles'))
+
+    def test_the_variable_overrides_on_every_platform(self):
+        for platform in ('win32', 'linux', 'darwin'):
+            with self.subTest(platform=platform):
+                env = {'WHISPERWRITER_PROFILES_DIR': ' /mine ', 'APPDATA': r'C:\R',
+                       'XDG_CONFIG_HOME': '/x'}
+                self.assertEqual(app_paths.user_profiles_dir(environ=env, platform=platform), '/mine')
+
+    def test_a_blank_variable_counts_as_unset(self):
+        env = {'WHISPERWRITER_PROFILES_DIR': '  ', 'XDG_CONFIG_HOME': '/x'}
+        self.assertEqual(app_paths.user_profiles_dir(environ=env, platform='linux'),
+                         os.path.join('/x', 'whisperwriter', 'profiles'))
+
+    def test_nothing_is_created(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = app_paths.user_profiles_dir(environ={'XDG_CONFIG_HOME': tmp}, platform='linux')
+            self.assertFalse(os.path.exists(path))
+            self.assertEqual(os.listdir(tmp), [])
+
+
 class Seeding(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

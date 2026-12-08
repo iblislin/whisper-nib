@@ -18,7 +18,7 @@ it the tool prints what it would do and the comparison, and changes nothing.
 --write first copies every file it replaces to <file>.before-profile-migration.bak (a new,
 timestamped name when that exists already: a backup is never replaced).
 
-A profile that is a symlink (profiles/breeze-turbo-r32.yaml -> whisper-turbo-zhtw-r3.2.yaml, #42)
+A profile that is a symlink (e.g. breeze-turbo-r32.yaml -> whisper-turbo-zhtw-r3.2.yaml, #42)
 is compared like the others but written once, through its target. Comments of a rewritten
 profile above its first key are kept; the configuration file is rewritten by the program's own
 saver (ConfigManager.save_config), as the settings window does.
@@ -52,7 +52,8 @@ def effective(config_path, profiles_dir, profile):
     # never resolve a whisper.cpp model from the disk: the configured path is the model
     cm.model_resolver = (lambda configured: models.ModelChoice(configured, 'configured')
                          if configured else models.NO_MODEL)
-    with mock.patch.object(utils, 'PROFILES_DIR', profiles_dir), \
+    # only the folder being migrated: never the user's own profiles folder (#43)
+    with mock.patch.object(utils, 'profile_dirs', lambda: [profiles_dir]), \
             mock.patch.dict(os.environ, {utils.PROFILE_ENV: profile}), \
             contextlib.redirect_stdout(io.StringIO()):
         cm.load_user_config(config_path)

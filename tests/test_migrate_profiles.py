@@ -4,8 +4,9 @@
 #13 answer 9: tools/migrate_profiles.py moves the profiles' model-scoped values into the
 configuration's `model_overrides` and leaves each profile only what picks its model. It writes
 only when the effective configuration of every profile (and of none) is identical before and
-after. Run on temp COPIES of the repo's profiles and a synthetic configuration: never the user's
-src/config.yaml, never the repo's profiles/.
+after. Run on temp COPIES of tests/fixtures/profiles_before_migration (the shapes of the
+pre-#13 profiles; the real ones left the repository in #43) and a synthetic configuration: never
+the user's src/config.yaml, never a profiles folder in use.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_migrate_profiles
 """
@@ -35,7 +36,8 @@ class Migration(unittest.TestCase):
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.profiles = os.path.join(self.tmp, 'profiles')
-        shutil.copytree(os.path.join(REPO, 'profiles'), self.profiles, symlinks=True)
+        shutil.copytree(os.path.join(REPO, 'tests', 'fixtures', 'profiles_before_migration'),
+                        self.profiles, symlinks=True)
         self.config = os.path.join(self.tmp, 'config.yaml')
         shutil.copyfile(os.path.join(REPO, 'config.zh-TW.yaml'), self.config)
         self.out_config = os.path.join(self.tmp, 'out', 'config.yaml')

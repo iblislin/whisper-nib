@@ -1,7 +1,15 @@
-# Profile: whisper-turbo-zhtw r3.2 (2026-10-23), formerly "breeze-turbo r3.2" (#42; not derived
-# from MediaTek Breeze-ASR-25). profiles/breeze-turbo-r32.yaml is a git symlink to this file, so
-# the old profile name keeps working for ever; edit this file only. The local model directory
-# below keeps its old name on purpose (#42 decision 8): no user's files are moved.
+# Example profile: whisper-turbo-zhtw r3.2 (2026-10-23), formerly "breeze-turbo r3.2" (#42; not
+# derived from MediaTek Breeze-ASR-25). A profile holds only the keys that differ from your
+# src/config.yaml; select it with `whisper-profile whisper-turbo-zhtw-r3.2`.
+#
+# This is the only profile the repository ships (#43). Keep your own profiles in your profiles
+# folder outside the repository: ${XDG_CONFIG_HOME:-~/.config}/whisperwriter/profiles on Linux,
+# %APPDATA%\WhisperWriter\profiles on Windows, or wherever WHISPERWRITER_PROFILES_DIR points. The
+# app and bin/whisper-profile look there first, then in this profiles/ folder.
+#
+# model_path below is a placeholder: a CTranslate2 conversion of the model, relative to the
+# working directory (the repository root when started through bin/whisperwriter). Put the
+# model there, or copy this file into your profiles folder and give the real path.
 #
 # r3.1's label fixes (<|zh|><|transcribe|> prefix, ~50 % timestamp labels, no duplicated
 # SOT, normalised punctuation, multi-sentence clips) PLUS prompt conditioning: ~50 % of
@@ -13,6 +21,6 @@
 # Full story: docs/PLAN-breeze-turbo-pilot.md, "Round 3.2". model.bin sha256 587fffee…
 model_options:
   local:
-    model_path: ~/.local/share/whisper-models/breeze-turbo-r32
+    model_path: models/whisper-turbo-zhtw-r3.2-ct2
   common:
     initial_prompt: null

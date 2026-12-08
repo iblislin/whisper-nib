@@ -66,6 +66,30 @@ def user_data_dir(environ=None):
     return os.path.join(base, APP_DIR_NAME)
 
 
+PROFILES_DIR_ENV = 'WHISPERWRITER_PROFILES_DIR'
+PROFILES_DIR_NAME = 'profiles'
+
+
+def user_profiles_dir(environ=None, platform=None):
+    """The folder of the user's own profiles (#43), searched before the repository's profiles/.
+
+    $WHISPERWRITER_PROFILES_DIR (``~`` expanded) on every platform when set and not blank;
+    otherwise %APPDATA%\\WhisperWriter\\profiles on Windows (next to config.yaml there) and
+    ${XDG_CONFIG_HOME:-~/.config}/whisperwriter/profiles elsewhere (next to the
+    ~/.config/whisperwriter/profile selection file). Never created here: a missing folder is
+    simply skipped by the lookup."""
+    environ = os.environ if environ is None else environ
+    platform = sys.platform if platform is None else platform
+    explicit = (environ.get(PROFILES_DIR_ENV) or '').strip()
+    if explicit:
+        return os.path.expanduser(explicit)
+    if platform.startswith('win'):
+        base = environ.get('APPDATA') or os.path.join(os.path.expanduser('~'), 'AppData', 'Roaming')
+        return os.path.join(base, APP_DIR_NAME, PROFILES_DIR_NAME)
+    base = environ.get('XDG_CONFIG_HOME') or os.path.join(os.path.expanduser('~'), '.config')
+    return os.path.join(base, 'whisperwriter', PROFILES_DIR_NAME)
+
+
 LOAD_TIMES_FILE = 'load-times.json'
 
 

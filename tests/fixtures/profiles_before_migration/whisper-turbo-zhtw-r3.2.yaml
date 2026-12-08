@@ -1,0 +1,7 @@
+# Fixture for tests/test_migrate_profiles.py: the r3.2 profile; breeze-turbo-r32.yaml next to it is
+# a symlink to this file (#42), which the migration must write once, through its target.
+model_options:
+  local:
+    model_path: /m/breeze-turbo-r32
+  common:
+    initial_prompt: null

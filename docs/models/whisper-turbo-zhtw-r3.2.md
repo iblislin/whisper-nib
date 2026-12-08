@@ -61,7 +61,7 @@ r3.2 實際使用的三支腳本都在 `tools/gpu-train/`：`build_train_mix_r31
 
 - **方法**：LoRA，rank 32、alpha 64、dropout 0.05（`tools/gpu-train/pipeline_r4.sh` 第 364 行），每一輪都從
   `openai/whisper-large-v3-turbo` 重新開始訓練（PLAN「Round 3.1」：「fresh from `openai/whisper-large-v3-turbo`」），
-  不是接續前一輪的權重；2 張 GPU 的 DDP，1,793 步（`profiles/breeze-turbo-r3.yaml` 檔頭、`pipeline_r4.sh` 第 11 行）。
+  不是接續前一輪的權重；2 張 GPU 的 DDP，1,793 步（PLAN「Round 3 results」、`pipeline_r4.sh` 第 11 行）。
 - **合併與轉換**：訓練完把 LoRA 合併進基底模型（`pipeline_r4.sh` 第 401–418 行的 `merge_and_convert.sh`），
   再用 whisper.cpp v1.9.6 轉成 ggml（release `models-r32` 的說明）。轉成 ggml 所用的確切指令不在本 repo 裡，未能確認；CT2 的轉換在 `tools/gpu-train/merge_and_convert.sh`。
 - **r3.1 起的標籤修正**：標籤明確帶 `<|zh|><|transcribe|>` 前綴；約 50 % 的樣本用含時間戳記的標籤；

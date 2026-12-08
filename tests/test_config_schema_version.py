@@ -42,6 +42,14 @@ SOURCES = {
 ADDED_AFTER_THE_GOLDEN_FILE = {'misc.status_position': 'top',      # rc.8 item 4
                                'recording_options.max_duration': 300000}   # 0.2.1 #60
 
+# Issue #43: the two templates' vocabulary was made neutral after the golden file was generated.
+# For the templates these three values must load exactly as the file states them (checked
+# separately); every other value is still compared with the golden file.
+NEUTRALISED_IN_TEMPLATES = (('model_options', 'common', 'hotwords'),
+                            ('model_options', 'common', 'initial_prompt'),
+                            ('post_processing', 'replacements'))
+TEMPLATES = ('template_zh_tw', 'template_zh_tw_windows')
+
 
 def asking_step(config, ask):
     config['speed_mode'] = ask(Question(
@@ -125,7 +133,17 @@ class NoEffectiveValueChanges(Case):
                 for path in ADDED_AFTER_THE_GOLDEN_FILE:     # settings newer than the golden file
                     section, key = path.split('.')
                     self.assertEqual(now[section].pop(key), ADDED_AFTER_THE_GOLDEN_FILE[path], path)
-                self.assertEqual(now, self.golden[name]['config'])
+                expected = json.loads(json.dumps(self.golden[name]['config']))
+                if name in TEMPLATES:
+                    with open(source, encoding='utf-8-sig') as f:
+                        raw = yaml.safe_load(f)
+                    for *parents, key in NEUTRALISED_IN_TEMPLATES:
+                        stated, loaded, golden = raw, now, expected
+                        for part in parents:
+                            stated, loaded, golden = stated[part], loaded[part], golden[part]
+                        self.assertEqual(loaded[key], stated[key], key)
+                        golden[key] = stated[key]
+                self.assertEqual(now, expected)
                 self.assertEqual([list(p) for p in cm.problems], self.golden[name]['problems'])
 
     def test_the_migrations_really_ran_on_the_old_shapes(self):

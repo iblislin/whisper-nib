@@ -25,6 +25,7 @@
 | `%APPDATA%\WhisperWriter\whisperwriter.log` | stdout／stderr（視窗程式沒有主控台），含轉寫文字 |
 | `%APPDATA%\WhisperWriter\logs\whisper-server.log`（＋`.1`、`.2`） | 0.1.2 起：whisper-server 的輸出與 backend 事件（裝置、flash attention、重啟、每次聽寫的字數），**不含轉寫文字**；約 2 MB 換檔。系統匣「開啟記錄資料夾」開這裡。見 `docs/whispercpp-backend.md`「記錄檔」 |
 | `%APPDATA%\WhisperWriter\recordings\` | 最近 500 段錄音與 `index.tsv`（修正視窗要用） |
+| `%APPDATA%\WhisperWriter\profiles\` | #43：個人 profile 資料夾（不會自動建立；`WHISPERWRITER_PROFILES_DIR` 可改位置）。Windows 沒有 `whisper-profile`，用環境變數 `WHISPERWRITER_PROFILE=<名稱>` 選 profile |
 | `…\_internal\build-info.json` | 0.1.3 起：`{"version", "commit"}`，CI 由 tag／dispatch 的版本號產生；更新程式拿它比對 |
 | `…\_internal\update-token` | 0.1.3 起：唯讀的 fine-grained token（只有 CI 設了 secret `WW_UPDATE_TOKEN` 才有）。見「應用程式內更新」 |
 | `%LOCALAPPDATA%\WhisperWriter\updates\` | 0.1.3 起：下載的更新 MSI（只留最新一個）與 helper 寫的 `last-update.json` |
@@ -34,7 +35,7 @@
 
 ### 預設設定怎麼來的
 
-`tools/make_windows_default_config.py` 從追蹤中的 `config.zh-TW.windows.yaml`（不是 gitignore 的 `src/config.yaml`）讀出使用者自己的 hotwords、replacements、OpenCC 設定、右 Ctrl 聽寫鍵與 `press_to_toggle`，再覆寫：`use_api: false`、`local.backend: whispercpp`、whispercpp 的相對路徑、`device: gpu`、`suppress_nst: true`（VAD-C ＋ `-sns`，同 phase 1）、`misc.save_recordings: 500`、`correction_popup.hotkey: win+q`。template 的註解不會帶過去，檔頭改成給同事看的說明。
+`tools/make_windows_default_config.py` 從追蹤中的 `config.zh-TW.windows.yaml`（不是 gitignore 的 `src/config.yaml`）讀出中性的詞彙設定（hotwords 與 replacements 都是空的，#43）、OpenCC 設定、右 Ctrl 聽寫鍵與 `press_to_toggle`，再覆寫：`use_api: false`、`local.backend: whispercpp`、whispercpp 的相對路徑、`device: gpu`、`suppress_nst: true`（VAD-C ＋ `-sns`，同 phase 1）、`misc.save_recordings: 500`、`correction_popup.hotkey: win+q`。template 的註解不會帶過去，檔頭改成給同事看的說明。
 
 ### 為什麼 Windows bundle 裡沒有 faster-whisper
 

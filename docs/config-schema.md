@@ -54,7 +54,9 @@ already valid.
   in `config.zh-TW.yaml` and `config.zh-TW.windows.yaml`, add the step's tests. Nothing else.
 * The loader (`utils.ConfigManager.load_user_config`) takes `schema_version` out of the file's
   dict, so it is **never a setting**; `save_config` writes the program's version as the file's
-  first line. Profiles (`profiles/<name>.yaml`) go through the same chain, with default answers.
+  first line. Profiles (`<name>.yaml` from the user's profiles folder,
+  `app_paths.user_profiles_dir()`, else `profiles/`; #43) go through the same chain, with default
+  answers.
 * Loading never writes. The file is rewritten by the next save (Apply / OK in the settings
   window), and **before** that rewrite a file of an older version is copied to
   `config.yaml.v<N>.bak` (N = the version it had). A backup that already exists is kept: it is the

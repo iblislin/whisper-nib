@@ -1,0 +1,7 @@
+# Fixture for tests/test_migrate_profiles.py: a pre-#13 profile with its own short hotwords
+# string (the old, pre-list form).
+model_options:
+  local:
+    model_path: /m/breeze-asr-25-ct2
+  common:
+    hotwords: "Avro, Schema Registry, Claude"
