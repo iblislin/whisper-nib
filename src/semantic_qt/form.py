@@ -495,6 +495,17 @@ class Field(QWidget):
         self._apply_tooltips()
         return widget
 
+    def add_title_companion(self, widget):
+        """A small widget at the RIGHT end of the title row (an `Unlimited` toggle). Like a
+        companion it shares the field's tooltip and is greyed with it. A field with no title
+        row of its own (a toggle) gets it as a plain companion."""
+        if self._title_row is None:
+            return self.add_companion(widget)
+        self._title_row.layout().addWidget(widget, 0, Qt.AlignRight | Qt.AlignVCenter)
+        self.companions.append(widget)
+        self._apply_tooltips()
+        return widget
+
     def disabled_reason(self):
         return self._disabled_reason
 

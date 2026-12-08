@@ -195,10 +195,24 @@ class TimingRow(unittest.TestCase):
                 self.assertLess(y_of(a, row) + a.height(), y_of(b, row) + 1)
                 self.assertGreater(row.heightForWidth(width), row.heightForWidth(need + 40))
 
-    def test_at_the_windows_minimum_width_both_still_fit_side_by_side(self):
-        # measured: each column is wider than the widest field's size hint even at the minimum,
-        # so the stacking fall-back is a safeguard (a larger font, another language), not the
-        # normal case at the smallest window
+    def test_a_little_above_the_windows_minimum_width_both_still_fit_side_by_side(self):
+        # measured (#67): Max duration's title row carries the 「不限」 toggle, so its column is
+        # wider than the input alone and the pair needs ~100 px more than the English minimum
+        # (below that the stacking fall-back keeps everything readable); at the minimum plus
+        # that, each column is at least the widest field's size hint
+        w = self.shown()
+        w.resize(w.minimumSize().width() + 120, w.minimumSize().height())
+        APP.processEvents()
+        a, b = w.settings[MIN].field, w.settings[MAX].field
+        holder = a.parentWidget()
+        self.assertTrue(holder.side_by_side())
+        self.assertEqual(y_of(a, w), y_of(b, w))
+        self.assertGreaterEqual(a.width(), a.sizeHint().width())
+        self.assertGreaterEqual(b.width(), b.sizeHint().width())
+        for field in (a, b):        # nothing is cut off at the row's right edge
+            self.assertLessEqual(field.geometry().right(), holder.width())
+
+    def test_at_the_minimum_width_the_pair_stacks_cleanly(self):
         w = self.shown()
         w.resize(w.minimumSize())
         APP.processEvents()
@@ -207,11 +221,10 @@ class TimingRow(unittest.TestCase):
         print(f'\ntiming row at the minimum width {w.width()}: '
               f'{"side by side" if holder.side_by_side() else "stacked"}, columns {a.width()} px, '
               f'need {holder.row_layout.column_width()} px')
-        self.assertTrue(holder.side_by_side())
-        self.assertEqual(y_of(a, w), y_of(b, w))
-        self.assertGreaterEqual(a.width(), a.sizeHint().width())
-        self.assertGreaterEqual(b.width(), b.sizeHint().width())
-        for field in (a, b):        # nothing is cut off at the row's right edge
+        if not holder.side_by_side():
+            self.assertEqual(x_of(a, w), x_of(b, w))
+            self.assertLess(y_of(a, w), y_of(b, w))
+        for field in (a, b):
             self.assertLessEqual(field.geometry().right(), holder.width())
 
     def test_silence_duration_still_greys_out_with_the_recording_mode(self):

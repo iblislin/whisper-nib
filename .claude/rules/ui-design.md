@@ -109,8 +109,17 @@ what the selected option does, updated as the choice changes.
 `display_after`, a full dotted path when the target is in another category) and under its own
 `section` header. It is display placement only: the configuration keys, migrations, apply level and
 the conformance test are the setting's own. Counters, notes and companion widgets of a field
-(`Field.add_note`, `Field.add_companion`; a token counter, an Unlimited toggle `ui(unlimited=-1)`)
+(`Field.add_note`, `Field.add_companion`; a token counter)
 are likewise generic, driven by metadata, never by the setting's name.
+
+**"No limit" has one form** (0.2.1 #67, user 2026-12-08): a number setting that can be unlimited
+declares it only with `ui(unlimited=<the stored value>)` (-1 for Save recordings, 0 for Max
+duration; the stored value is whatever the file already used, so no format change) plus
+`unlimited_text`, and the window shows it only as an 「不限」 toggle at the right end of the
+field's TITLE row (`Field.add_title_companion`): on, the number is disabled, keeps its width and
+reads `unlimited_text`, and the declared value is stored. Never "the minimum value means no
+limit" (the removed `min_text`), a special word typed in the number, or a toggle beside the
+number: every unlimited field reads the same, and side-by-side fields stay aligned.
 
 ## Form layout (decided 2026-12-05)
 

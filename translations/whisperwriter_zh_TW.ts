@@ -909,8 +909,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>最長錄音長度</translation>
     </message>
     <message>
-        <source>The longest a recording may run. When it is reached, Toggle and Hold end the recording there and transcribe it, as if the key had been pressed or let go; Auto stop does the same; Continuous cuts the segment there, transcribes it and keeps recording. 0 (shown as No limit): no limit. Must be longer than Min duration.</source>
-        <translation>一次錄音最長能錄多久。到了這個長度時，「按一下切換」和「按住錄音」會在這裡結束錄音並轉寫，就像再按一次或放開快捷鍵；「語音偵測」也一樣；「連續」會在這裡切段、轉寫這一段，然後繼續錄音。0（顯示為「不限」）：不限制。必須比最短錄音長度長。</translation>
+        <source>The longest a recording may run. When it is reached, Toggle and Hold end the recording there and transcribe it, as if the key had been pressed or let go; Auto stop does the same; Continuous cuts the segment there, transcribes it and keeps recording. Unlimited (0 in the configuration file): no limit. Must be longer than Min duration.</source>
+        <translation>一次錄音最長能錄多久。到了這個長度時，「按一下切換」和「按住錄音」會在這裡結束錄音並轉寫，就像再按一次或放開快捷鍵；「語音偵測」也一樣；「連續」會在這裡切段、轉寫這一段，然後繼續錄音。「不限」（設定檔裡寫成 0）：不限制。必須比最短錄音長度長。</translation>
     </message>
 </context>
 <context>

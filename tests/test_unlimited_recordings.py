@@ -3,8 +3,8 @@
 """
 rc.6 item 9: 「儲存錄音」 can be unlimited. Stored as `misc.save_recordings: -1` (0 still keeps
 none, N > 0 keeps the latest N); nothing is ever pruned for -1. The settings window shows a
-「不限」 toggle next to the number for ANY int setting that declares `ui(unlimited=...)`; it
-must not name the setting.
+「不限」 toggle at the right end of the title row (0.2.1 #67) for ANY int setting that
+declares `ui(unlimited=...)`; it must not name the setting.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_unlimited_recordings.py
 """
@@ -53,9 +53,12 @@ class Schema(unittest.TestCase):
         self.assertEqual(meta['min'], -1)
         self.assertEqual(meta['unlimited_text'], 'Keep all')
 
-    def test_only_this_setting_is_unlimited(self):
-        found = [path for path, meta in schema_entries() if 'unlimited' in meta]
-        self.assertEqual(found, [PATH])
+    def test_the_settings_that_can_be_unlimited(self):
+        found = {path: meta['unlimited'] for path, meta in schema_entries() if 'unlimited' in meta}
+        self.assertEqual(found, {PATH: -1, 'recording_options.max_duration': 0})
+        for path, meta in schema_entries():     # every one has its words for the disabled number
+            if 'unlimited' in meta:
+                self.assertTrue(meta.get('unlimited_text'), path)
 
     def test_the_description_has_the_disk_estimate(self):
         text = config_models.Misc.model_fields['save_recordings'].description
@@ -133,7 +136,7 @@ class Toggle_(unittest.TestCase):
         self.w = window(self, **overrides)
         return self.w.settings[PATH]
 
-    def test_a_toggle_sits_next_to_the_number(self):
+    def test_a_toggle_sits_at_the_right_end_of_the_title_row(self):
         setting = self.setting()
         self.assertIsInstance(setting.widget, NumberInput)       # the rules table still holds
         toggle = setting.unlimited_toggle
@@ -141,6 +144,9 @@ class Toggle_(unittest.TestCase):
         self.assertEqual(toggle.text(), '不限')
         self.assertTrue(setting.field.isAncestorOf(toggle))
         self.assertFalse(toggle.isChecked())
+        title_row = setting.field._title_row
+        self.assertIs(toggle.parentWidget(), title_row)
+        self.assertIs(title_row.layout().itemAt(title_row.layout().count() - 1).widget(), toggle)
 
     def test_stored_minus_one_is_toggled_on_the_number_disabled_and_saying_keep_all(self):
         setting = self.setting(**{PATH: -1})
@@ -148,6 +154,18 @@ class Toggle_(unittest.TestCase):
         self.assertFalse(setting.widget.isEnabled())
         self.assertEqual(setting.widget.lineEdit().text(), '保留全部')
         self.assertEqual(setting.value(), -1)
+
+    def test_every_declared_unlimited_value_shows_as_the_toggle_on(self):
+        for path, value in (('misc.save_recordings', -1), ('recording_options.max_duration', 0)):
+            with self.subTest(path=path):
+                setting = window(self, **{path: value}).settings[path]
+                self.assertTrue(setting.unlimited_toggle.isChecked())
+                self.assertEqual(setting.value(), value)
+                self.assertEqual(setting.value(), setting.meta['unlimited'])
+
+    def test_the_convention_is_declared_only_by_unlimited(self):
+        for path, meta in schema_entries():
+            self.assertNotIn('min_text', meta, path)
 
     def test_a_number_is_a_number(self):
         setting = self.setting(**{PATH: 25})
@@ -206,7 +224,7 @@ class Toggle_(unittest.TestCase):
 
     def test_a_setting_that_does_not_declare_it_has_no_toggle(self):
         w = window(self)
-        others = [s for s in w.settings.values() if s.kind == 'number' and s.path != PATH]
+        others = [s for s in w.settings.values() if s.kind == 'number' and 'unlimited' not in s.meta]
         self.assertTrue(others)     # control: there are other numbers
         for s in others:
             self.assertIsNone(s.unlimited_toggle, s.path)
