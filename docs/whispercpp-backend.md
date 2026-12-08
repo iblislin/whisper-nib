@@ -167,7 +167,7 @@ cd ~/git/whisper-dictate-ios && ~/venv/whisper-dictate-ios/bin/python scripts/ev
 
 ### 在 GPU 上掛掉時改用 CPU
 
-ggml-vulkan 沒有 CPU fallback，device lost 會讓 whisper-server 整個結束。所以：server 在 GPU 上啟動完成之後，如果在某次聽寫時發現它已經不在、或請求中途連線斷掉，就**重啟一次並帶 `-ng`**，重送同一段錄音，跳通知「GPU 發生錯誤，已改用 CPU（較慢）。請把 %APPDATA%\WhisperWriter\logs 傳給開發者」，之後這次執行都留在 CPU（設定改了要重啟 server 也一樣），重新開 app 才會再試 GPU。原本就在 CPU 上的 server 掛掉時，照舊用同樣旗標重啟一次，不通知。CPU 也失敗時丟出 `WhisperCppError`（`failed again after a restart on the CPU` 或 `could not be restarted`），並跳「轉寫失敗」通知；錄音在轉寫前就已依 `misc.save_recordings` 存檔，不會因此不見。
+ggml-vulkan 沒有 CPU fallback，device lost 會讓 whisper-server 整個結束。所以：server 在 GPU 上啟動完成之後，如果在某次聽寫時發現它已經不在、或請求中途連線斷掉，就**重啟一次並帶 `-ng`**，重送同一段錄音，跳通知「GPU 發生錯誤，已改用 CPU（較慢）。請把 %APPDATA%\WhisperNib\logs 傳給開發者」，之後這次執行都留在 CPU（設定改了要重啟 server 也一樣），重新開 app 才會再試 GPU。原本就在 CPU 上的 server 掛掉時，照舊用同樣旗標重啟一次，不通知。CPU 也失敗時丟出 `WhisperCppError`（`failed again after a restart on the CPU` 或 `could not be restarted`），並跳「轉寫失敗」通知；錄音在轉寫前就已依 `misc.save_recordings` 存檔，不會因此不見。
 
 沒有做的：**模型載入期間**在 GPU 上就 crash（server 根本沒啟動成功）不會改用 CPU，app 會像以前一樣啟動失敗；這時要手動把 `device` 改成 `cpu`。
 
@@ -184,10 +184,10 @@ ggml-vulkan 沒有 CPU fallback，device lost 會讓 whisper-server 整個結束
 
 ### 記錄檔
 
-- `app_paths.log_dir()`：Windows 是 `%APPDATA%\WhisperWriter\logs`；Linux 是 `~/.config/WhisperWriter/logs`（Linux 版原本沒有記錄檔目錄，console 輸出進 systemd journal）。檔名 `whisper-server.log`，約 2 MB 換一個檔，保留兩個舊檔（`.1`、`.2`）。
+- `app_paths.log_dir()`：Windows 是 `%APPDATA%\WhisperNib\logs`；Linux 是 `~/.config/WhisperNib/logs`（Linux 版原本沒有記錄檔目錄，console 輸出進 systemd journal）。檔名 `whisper-server.log`，約 2 MB 換一個檔，保留兩個舊檔（`.1`、`.2`）。
 - 內容：server 的每一行輸出（`server | …`），以及 backend 的事件（`app    | …`：啟動旗標、裝置與廠牌、flash attention、ftype、載入時間、每次請求的音訊秒數、**字數**、耗時、重啟與 fallback 的原因）。**不寫聽寫文字**：測試用含特殊字串的回覆＋ segment 格式的 stdout 驗證過檔案與 console 都沒有它；實際的 v1.9.6 server 轉寫 jfk.wav 後，記錄檔裡也找不到 "country"（同一個檔裡有 `Running whisper.cpp inference` 這種 stdout 行，代表 stdout 確實有被記錄）。
 - 系統匣選單「**開啟記錄資料夾**」開啟這個資料夾（不存在就先建立）。
-- 注意 `%APPDATA%\WhisperWriter\whisperwriter.log`（app 的 stdout）照舊**含轉寫文字**；要請同事回傳的是 `logs` 資料夾。
+- 注意 `%APPDATA%\WhisperNib\whisperwriter.log`（app 的 stdout）照舊**含轉寫文字**；要請同事回傳的是 `logs` 資料夾。
 
 ## Phase 2 需要的東西（未做）
 

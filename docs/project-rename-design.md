@@ -1,6 +1,6 @@
 # 專案改名設計筆記：WhisperWriter → WhisperNib（#44）
 
-狀態：設計筆記。**步驟 2（只加相容碼、不改任何顯示名稱）已合併（`2713a28`）；步驟 3（切換名稱）實作於分支 `rename-switch-044`**（實作細節見〈步驟順序〉），Windows 端的行為要等 Windows CI 跑過才算驗證；步驟 4 之後尚未動。
+狀態：設計筆記。**步驟 2（只加相容碼、不改任何顯示名稱）已合併（`2713a28`）；步驟 3（切換名稱）已合併**（實作細節見〈步驟順序〉），Windows 端的行為要等 Windows CI 跑過才算驗證；**步驟 4（顯示文字與文件）實作於分支 `rename-text-044`**；步驟 5 之後尚未動。
 **(2026-12-08 決定) Q1、Q3、Q5、Q7 已定案**，與下文原本的建議不同的地方（Q3 改用 shim、Q7 這次就改 unit 名稱）都在該題標註。
 **(2026-12-08 決定) 舊 repo 不改名**：另建新的公開 repo `iblislin/whisper-nib`（dash；顯示名稱維持 CamelCase 的 WhisperNib），推入 filter-repo 清理過的歷史；
 過渡期 CI 把每個 release 同時發佈到新舊兩個 repo；舊版安裝繼續用內建 token 查舊 repo，新版查新的公開 repo、**不帶 token**。
@@ -375,6 +375,12 @@ Python 模組、設定鍵、`WHISPERWRITER_*` 環境變數、翻譯目錄檔名�
      全新安裝的實際行為）只由 Windows CI 的步驟驗證，尚未跑過**。手動從 Windows CI 觸發時版本要 ≥ 0.2.1（例如 `0.2.2-rc.1`），
      `legacy-upgrade-test` 才會執行。
 4. **顯示文字與文件**：B 類全部、翻譯、README、release notes 的改名說明。
+   - 實作狀態（分支 `rename-text-044`）：B1–B18 與 A11、A23 完成；B19 的現況文件（`docs/windows-msi.md`、`docs/models.md`、`docs/debug-trace.md`、`docs/whispercpp-backend.md`、
+     `docs/ui-theme.md`、`server/*.md`、`assets/logo/`）已改名，歷史紀錄不改；B20 的 model card 沒有提到舊名稱，不用動。系統匣提示集中在 `tray.message_tooltip()`（B3 的兩處
+     字串合併）；B10 的 GPU 失敗通知顯示的是 `app_paths.log_dir()` 實際使用的資料夾（Windows 縮寫成 `%APPDATA%\…`），不再寫死。`tests/test_product_name.py`
+     掃描原始碼字串與翻譯目錄（舊名稱只能出現在列出理由的識別字、舊路徑與上游致謝）並檢查 README／release notes。
+     **使用者本機要跟著改的一件事**：修正視窗的標題從 `WhisperWriter correction` 變成 `WhisperNib correction`，視窗管理員（awesome 的 `rc.lua`）若有依標題比對的備用規則，要改成新標題；
+     視窗本身是固定大小的 Dialog，不靠這條規則也會浮動。
 5. **發佈第一個 WhisperNib 版本**（仍只在舊 repo 上架），在 Windows B 做手動檢查（條件 1、2 的手動項目）。
 6. **新的公開 repo 與雙邊上架，最後一步**（使用者執行）。**(2026-12-08 決定) 不改名、不預演 301 轉址**；順序如下，前一項完成才做下一項：
    1. 把 filter-repo 清理過的歷史推進 `iblislin/whisper-nib`（原本是空的 private repo），在轉公開之前不推別的東西；

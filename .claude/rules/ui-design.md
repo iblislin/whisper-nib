@@ -9,7 +9,7 @@ paths:
   - "tests/test_window_lifecycle.py"
 ---
 
-# UI design rules (WhisperWriter, PySide6 / Qt 6)
+# UI design rules (WhisperNib, PySide6 / Qt 6)
 
 Every window follows **Semantic UI 2.5.0** through one theme: `src/whisperwriter/ui/theme.py` (tokens + QSS,
 values and their sources in `docs/ui-theme.md`). Agreed with the user on 2026-12-05; extend this
@@ -41,7 +41,7 @@ file when a new rule is agreed rather than deciding case by case.
 
 - **Animation durations**: one that a Fomantic CSS rule defines is copied from that rule
   (toggle 300 ms, popup 200 ms, modal 500 ms …). An animation Fomantic does not define takes a
-  step of WhisperWriter's own scale in `semantic_qt/tokens.py`: `DURATION_FAST_MS` 300,
+  step of WhisperNib's own scale in `semantic_qt/tokens.py`: `DURATION_FAST_MS` 300,
   `DURATION_BASE_MS` 600, `DURATION_SLOW_MS` 1200, `DURATION_EXTRA_SLOW_MS` 2400 (rc.5 item 18;
   the recording pulse is one 2400 ms breath). Never a bare millisecond literal in a widget.
 
@@ -76,7 +76,7 @@ Settings that accept several alternatives (comma-separated) use the shared list 
 captured chord per row.
 
 **List editors are ONE shared, reusable component** (`src/whisperwriter/semantic_qt/list_editor.py`; generic
-widgets live in the self-contained `src/whisperwriter/semantic_qt/` package, which must not import WhisperWriter
+widgets live in the self-contained `src/whisperwriter/semantic_qt/` package, which must not import WhisperNib
 modules — app-specific composition such as key capture or the DSL lives in `src/whisperwriter/ui/`), configured per
 setting rather than copied: a plain ordered list (hotwords), a plain set-like list (opencc_keep),
 and a **pair list** for `replacements` (columns: wrong → right, plus a toggle for the DSL's loose

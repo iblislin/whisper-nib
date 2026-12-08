@@ -1,10 +1,10 @@
-# WhisperWriter API server — design (draft for 0.3.0)
+# WhisperNib API server — design (draft for 0.3.0)
 
 Status: draft, 2026-12-05. Agreed in discussion; nothing beyond the snapshot is implemented.
 
 ## What the OpenAPI spec covers, and what this document covers
 
-The **contract** — endpoints, fields, types, status codes, which fields are WhisperWriter
+The **contract** — endpoints, fields, types, status codes, which fields are WhisperNib
 extensions — lives only in `docs/api/openapi.yaml` (0.2.1). This document does not restate it.
 It covers what a contract cannot express: how the server is built, deployed and operated.
 
@@ -15,7 +15,7 @@ The client speaks only the spec; everything behind the front is replaceable per 
 ```mermaid
 %%{init: {"flowchart": {"defaultRenderer": "elk", "curve": "linear", "padding": 4, "diagramPadding": 4}, "themeVariables": {"fontSize": "14px"}}}%%
 flowchart LR
-    WW["WhisperWriter<br/>src/whisperwriter/transcription.py"] -->|"HTTP, docs/api/openapi.yaml"| F["FastAPI front<br/>auth · validation · queue · logging"]
+    WW["WhisperNib<br/>src/whisperwriter/transcription.py"] -->|"HTTP, docs/api/openapi.yaml"| F["FastAPI front<br/>auth · validation · queue · logging"]
     F -->|"load / transcribe / models"| B{"Backend interface"}
     B -->|"cuda image"| C["faster-whisper<br/>CTranslate2 models"]
     B -->|"vulkan image"| V["whisper.cpp<br/>ggml models<br/>(reuses src/whisperwriter/whispercpp_backend.py)"]
@@ -75,7 +75,7 @@ Both chosen upstreams already speak OTLP, so this is mostly configuration plus a
 
 What we add:
 
-1. **End-to-end response-time trace.** The WhisperWriter app starts a trace per dictation and
+1. **End-to-end response-time trace.** The WhisperNib app starts a trace per dictation and
    sends `traceparent` (W3C Trace Context) with the request, so one trace shows: record end →
    upload → auth → queue wait → decode → response → post-processing → paste. Spans carry durations,
    byte sizes, audio seconds, model id, status — the "where did the time go" view.

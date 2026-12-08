@@ -19,7 +19,7 @@ artefact; Kustomize users get the rendered manifests.
 
 ## Versioning — one version for app and server (decided 2026-12-05)
 
-- The WhisperWriter app and the server (images, Compose, chart, auth component) **always carry
+- The WhisperNib app and the server (images, Compose, chart, auth component) **always carry
   the same version number**. `<ver>` above is that number: release 0.3.0 = MSI `win-v0.3.0` +
   images `whisper-server:0.3.0-cuda` / `-vulkan` + chart `appVersion: 0.3.0`.
 - Every release ships both sides, even when one side has no code change (it is rebuilt and
@@ -58,7 +58,7 @@ Same names in both, mirroring the server's configuration:
 ## Setup skill shipped with the app (0.3.0, user idea 2026-12-05)
 
 An agent skill (a `SKILL.md` folder in the Agent Skills format, usable by Claude Code and other
-agents that load skills) that lets a user hand "set up my WhisperWriter server" to their coding
+agents that load skills) that lets a user hand "set up my WhisperNib server" to their coding
 agent.
 
 - **Where it lives:** `server/skill/whisper-server-setup/` (`SKILL.md` + helper scripts +
@@ -70,7 +70,7 @@ agent.
 - **What it covers, in order:** detect the host (GPU vendor, driver, Docker / Kubernetes, NVIDIA
   toolkit or `/dev/dri`) → choose image variant and Compose vs Helm → identity provider setup
   (Entra ID app registration, GitLab application) → issue the first admin and API key → optional
-  OTel Collector → verify (`/health` version, contract smoke test, WhisperWriter 「測試連線」) →
+  OTel Collector → verify (`/health` version, contract smoke test, WhisperNib 「測試連線」) →
   the upgrade rule (server first) → troubleshooting (old nvidia-container-cli, port clashes).
 - **Safety rules inside the skill:** never print or echo secrets (keys, client secrets) — write
   them to files with 600 permissions and confirm by length; bind to localhost unless the user asks

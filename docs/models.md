@@ -4,8 +4,9 @@ Since 0.2.0-rc.5 a release has an app-only and a full MSI, and the model is a se
 
 | Asset | Contains | Used for |
 |---|---|---|
-| `WhisperWriter-zhTW-<v>-q8_0.msi` | the app, whisper.cpp, the q8_0 model, the Silero VAD | first install without a download |
-| `WhisperWriter-zhTW-<v>-app.msi` | the same, **without** the ggml model (the VAD stays: it is small) | the in-app updater always fetches this one |
+| `WhisperNib-<v>-q8_0.msi` | the app, whisper.cpp, the q8_0 model, the Silero VAD | first install without a download |
+| `WhisperNib-<v>-app.msi` | the same, **without** the ggml model (the VAD stays: it is small) | the in-app updater always fetches this one |
+| `WhisperWriter-zhTW-<v>-app.msi` | byte-identical copy of the app-only MSI under the pre-0.2.2 name (#44) | installed 0.1.3-0.2.1 updaters look for this exact name |
 | `WhisperWriter-zhTW-<v>-f16.msi` | the same as the q8_0 one with the f16 model; **only for versions below 0.2.1** | an f16 install on an rc.4-or-earlier updater, which only looks for its own variant |
 
 **The f16 transition.** rc.4-and-earlier updaters (and their fixed `msi_asset_name(version, 'f16')`
@@ -22,7 +23,9 @@ each replaces the others (`AllowSameVersionUpgrades`), in every direction.
 
 `src/whisperwriter/models.py` (standard library only; `packaging/windows/ci.py` imports it too).
 
-- **Models directory**: `%LOCALAPPDATA%\WhisperWriter\models`, per user, outside the install dir.
+- **Models directory**: `%LOCALAPPDATA%\WhisperNib\models`, per user, outside the install dir
+  (`%LOCALAPPDATA%\WhisperWriter\models` on a machine that already had one, #44; `models.model_dirs()`
+  is the single entry for both).
   A model downloaded by the app is not part of any MSI component. The model a **full** MSI carries
   (rc.6) is installed here too, under its catalogue name (`ggml-whisper-turbo-zhtw-r3.2-q8_0.bin` /
   `-f16.bin`; up to 0.2.0 `ggml-breeze-turbo-r32-q8_0.bin`, see "Old names" below), as a
@@ -58,7 +61,7 @@ each replaces the others (`AllowSameVersionUpgrades`), in every direction.
 - an activation shows 「請先下載模型，或在設定改用 API 模式」 instead of recording;
 - **API mode never needs a model** (`models.model_missing` is false for `use_api` and for other
   backends);
-- `WhisperWriter.exe --selftest` has a no-model case that must pass (`src/whisperwriter/selftest.py`): no engine, no
+- `WhisperNib.exe --selftest` has a no-model case that must pass (`src/whisperwriter/selftest.py`): no engine, no
   `whisper-server` child, API mode not counted as missing a model, the notice present; the report
   says `no_model: true`. With a model the report names the rule that found it (`model_source`:
   `configured`, `models_dir`, `bundled`).
@@ -74,7 +77,7 @@ under 「模型路徑」 (`ui/model_list.py`, declared by the setting's `ui(pane
 可用的模型
  r3.2 q8_0  874 MB  使用中
  r3.2 f16  1.6 GB  已下載    [使用]
-下載位置：%LOCALAPPDATA%\WhisperWriter\models  [開啟資料夾]
+下載位置：%LOCALAPPDATA%\WhisperNib\models  [開啟資料夾]
 ```
 
 1. **One row per `models.MODEL_ASSETS` entry**: its short name (`models.short_name`), size and state,

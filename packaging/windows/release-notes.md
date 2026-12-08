@@ -1,8 +1,26 @@
-**WhisperWriter zh-TW @VERSION@（Windows 測試版）**：按一下快捷鍵說話，轉寫好的繁體中文（中英夾雜）會直接貼進目前的視窗。模型與語音辨識都在本機執行（whisper.cpp + Vulkan），不需要網路。
+**WhisperNib @VERSION@（Windows 測試版）**：繁體中文（台灣）口述輸入，按一下快捷鍵說話，轉寫好的文字（中英夾雜）會直接貼進目前的視窗。模型與語音辨識都在本機執行（whisper.cpp + Vulkan），不需要網路。WhisperNib 就是原本的 WhisperWriter zh-TW，見下方 0.2.2 的改名說明。
 
-> 這是**未簽章的測試版**，也**還沒有在實際的 AMD 或 Intel 顯示晶片上測試過**（CI 只驗證了 CPU 路徑）。遇到問題請從系統匣選單選「**開啟記錄資料夾**」，把裡面的檔案（`%APPDATA%\WhisperWriter\logs`）傳回來。
+> 這是**未簽章的測試版**，也**還沒有在實際的 AMD 或 Intel 顯示晶片上測試過**（CI 只驗證了 CPU 路徑）。遇到問題請從系統匣選單選「**開啟記錄資料夾**」，把裡面的檔案傳回來（資料夾是 `%APPDATA%\WhisperNib\logs`；從舊版升級的電腦是 `%APPDATA%\WhisperWriter\logs`，系統匣選單開的是實際使用的那一個）。
+
+## 0.2.2 更新內容：改名為 WhisperNib
+
+- **WhisperWriter zh-TW 改名為 WhisperNib**（Nib 是鋼筆的筆尖，對應圖示上的筆尖）。視窗標題、系統匣提示、通知、「關於」頁、開始功能表、「已安裝的應用程式」、安裝檔名稱都跟著改；不再帶 zh-TW，繁體中文（台灣）是功能描述，不是名字的一部分。
+- **從 WhisperWriter zh-TW 升級是一般的更新**：直接安裝新的 MSI（或用程式內更新）就會把舊的換掉，不會裝成兩份。
+  - **新的安裝資料夾**：`%LOCALAPPDATA%\Programs\WhisperNib`，程式是 `WhisperNib.exe`。
+  - **舊的捷徑照常能開**：舊的安裝資料夾 `Programs\WhisperWriter-zhTW` 裡會留一個很小的轉接程式 `WhisperWriter.exe`，它只負責啟動新程式然後結束。你自己在桌面、工作列或「啟動」資料夾建的捷徑，圖示與「開始位置」都不變，點下去會開新程式。開始功能表的舊項目「WhisperWriter zh-TW」會被「WhisperNib」取代。
+  - **設定、錄音、記錄檔與已下載的模型都留在原處**：升級的電腦繼續使用 `%APPDATA%\WhisperWriter` 與 `%LOCALAPPDATA%\WhisperWriter`，不搬移也不複製；全新安裝才使用 `WhisperNib` 資料夾。系統匣的「開啟記錄資料夾」與「診斷」頁顯示的是實際使用的資料夾。
+  - **程式內更新照常運作**：舊版的更新程式只認得舊的檔名，所以這個 Release 另外附一份內容完全相同的 `WhisperWriter-zhTW-@VERSION@-app.msi`（見下方〈下載哪一個〉）；第一次安裝請用 `WhisperNib-` 開頭的檔案。
+- **升級後你可能要補做兩件事**：
+  1. **防毒軟體與 Windows 防火牆的例外**是依程式的路徑記的，舊路徑 `Programs\WhisperWriter-zhTW\…` 的例外不會跟到新路徑 `Programs\WhisperNib\…`；如果你加過例外，請把 `WhisperNib.exe` 與 `whisper.cpp\whisper-server.exe` 的新路徑補進去（第一次執行時 Windows 可能也會再問一次網路存取）。Windows「設定 › 顯示器 › 圖形」裡你替程式指定的 GPU 偏好，新版第一次啟動時會自動複製到新路徑。
+  2. **釘選在工作列的舊捷徑**仍然能開新程式，但新程式的視窗在工作列上會是**另一個按鈕**（Windows 以 exe 路徑分組，新舊路徑不同）。請從開始功能表找到「WhisperNib」，重新釘選，再取消舊的釘選。
+- **沒有改的**：模型名稱 whisper-turbo-zhtw、設定檔的格式與鍵、環境變數（`WHISPERWRITER_*`）、記錄檔名稱 `whisperwriter.log`、單一執行個體的機制（升級後新舊版不會同時開兩個）。
+- **Linux（從原始碼執行）**：啟動腳本改名為 `bin/whispernib`（`bin/whisperwriter` 保留為指向它的連結）、systemd 服務改名為 `whispernib.service`；`tools/migrate-linux-names.sh` 會列出（`--apply` 才動手）需要重建的連結與服務。
+- **啟動時系統匣圖示更早出現（#69）**：設定視窗與修正視窗不再擋在系統匣圖示前面，改在第一個引擎載入之後才建立（或在你第一次需要它們時）。
+- **個人的 profile 資料夾（#43）**：放在使用者資料夾底下的 `profiles\`（全新安裝是 `%APPDATA%\WhisperNib\profiles`，升級的電腦沿用 `%APPDATA%\WhisperWriter\profiles`；Linux 是 `~/.config/whisperwriter/profiles`），也可以用環境變數 `WHISPERWRITER_PROFILES_DIR` 指定。
 
 ## 0.2.1 更新內容
+
+> 以下 0.2.1 以前各版的說明照當時的原文保留，裡面的程式名稱與資料夾名稱（WhisperWriter）是那個版本的名稱；現在的名稱與資料夾見上方 0.2.2 與下方的安裝說明。
 
 - **啟動更快、不會卡住**：系統匣圖示先出現，模型在背景載入，狀態頁顯示載入階段與實際的讀取百分比；有自訂詞彙時，只有 CPU 的電腦啟動不再多等 35～47 秒。啟動途中按快捷鍵不再出錯；模型載入失敗時程式照常開著，可以進主視窗處理。
 - **不會再開出第二個 WhisperWriter**：程式已在執行時再點捷徑，會直接把原本的視窗帶到前面。**升級後請重新啟動一次 WhisperWriter。**
@@ -75,13 +93,14 @@
 
 | 檔案 | 內含模型 | 大小 | 說明 |
 |---|---|---|---|
-| `WhisperWriter-zhTW-@VERSION@-q8_0.msi` | whisper-turbo-zhtw r3.2 q8_0（舊名 breeze-turbo r3.2） | @SIZE_q8_0@ | 完整版：裝好就能用，不需要再下載模型；AMD／NVIDIA 獨立顯示卡**第一次安裝建議用這個** |
-| `WhisperWriter-zhTW-@VERSION@-app.msi` | 無 | @SIZE_app@ | 純程式：安裝後在程式裡下載模型（q8_0 或準確度略好的 f16，在作者自己的 295 段聽寫上 CER 4.49% 對 5.01%，需要多約 0.7 GB 顯示記憶體）；程式內更新也是下載這一個 |
+| `WhisperNib-@VERSION@-q8_0.msi` | whisper-turbo-zhtw r3.2 q8_0（舊名 breeze-turbo r3.2） | @SIZE_q8_0@ | 完整版：裝好就能用，不需要再下載模型；AMD／NVIDIA 獨立顯示卡**第一次安裝建議用這個** |
+| `WhisperNib-@VERSION@-app.msi` | 無 | @SIZE_app@ | 純程式：安裝後在程式裡下載模型（q8_0 或準確度略好的 f16，在作者自己的 295 段聽寫上 CER 4.49% 對 5.01%，需要多約 0.7 GB 顯示記憶體）；新版程式的程式內更新下載這一個 |
+| `WhisperWriter-zhTW-@VERSION@-app.msi` | 無 | 與上一列相同 | **內容與 `WhisperNib-@VERSION@-app.msi` 逐位元組相同**，只是檔名是舊的：已安裝的舊版程式（0.1.3 到 0.2.1）只認得這個檔名，沒有它就會誤以為已是最新版。第一次安裝請用上一列，這一列保留到 0.4.0 |
 <!-- f16:begin -->
 | `WhisperWriter-zhTW-@VERSION@-f16.msi` | whisper-turbo-zhtw r3.2 f16（舊名 breeze-turbo r3.2） | @SIZE_f16@ | 完整版（較大）：給已經在用 f16 版的人更新用；新安裝請用上面兩個，要用 f16 就在程式裡下載模型 |
 <!-- f16:end -->
 
-**這些檔案只能擇一安裝**：它們是同一個產品，安裝其中一個會自動取代另一個（設定和已下載的模型都會保留）。**0.2.0-rc.6 起**，完整版把內建的模型裝在 `%LOCALAPPDATA%\WhisperWriter\models`（和程式內下載的模型同一個資料夾，是永久元件），所以從完整版換成純程式版（手動安裝也一樣）或解除安裝都不會刪掉模型；解除安裝後模型檔（0.8–1.5 GB）要自己刪。從 **rc.5 以前的完整版**換成純程式版時，內建在安裝資料夾裡的模型會被移除；**手動安裝**前請先在程式裡下載一份模型（程式內更新會自動先複製一份）。
+**這些檔案只能擇一安裝**：它們是同一個產品，安裝其中一個會自動取代另一個（設定和已下載的模型都會保留）。**0.2.0-rc.6 起**，完整版把內建的模型裝在 `%LOCALAPPDATA%\WhisperNib\models`（升級的電腦是 `%LOCALAPPDATA%\WhisperWriter\models`；和程式內下載的模型同一個資料夾，是永久元件），所以從完整版換成純程式版（手動安裝也一樣）或解除安裝都不會刪掉模型；解除安裝後模型檔（0.8–1.5 GB）要自己刪。從 **rc.5 以前的完整版**換成純程式版時，內建在安裝資料夾裡的模型會被移除；**手動安裝**前請先在程式裡下載一份模型（程式內更新會自動先複製一份）。
 
 **模型改名**：內附模型 breeze-turbo r3.2 改名為 whisper-turbo-zhtw r3.2，權重完全相同（#42）。模型資料夾裡舊檔名的 `ggml-breeze-turbo-r32-q8_0.bin`／`-f16.bin` 照常使用，不會重新下載，也不需要改設定。若手動把新的完整版裝在 0.2.0 以前的完整版上，模型資料夾會同時有新舊檔名的兩份相同模型（約 0.8 GB），可以自己刪掉舊檔名那一份；程式內更新走純程式版，不會發生這種情況。
 <!-- f16:begin -->
@@ -101,13 +120,13 @@
 ## 安裝
 
 1. 按兩下 MSI。如果出現「Windows 已保護您的電腦」（SmartScreen，因為安裝檔沒有數位簽章），請按「**其他資訊**」，再按「**仍要執行**」。
-2. 不需要系統管理員權限：程式裝在 `%LOCALAPPDATA%\Programs\WhisperWriter-zhTW`，開始功能表會出現「**WhisperWriter zh-TW**」。
-3. 安裝程式不會修改登錄檔或其他程式的設定。
+2. 不需要系統管理員權限：程式裝在 `%LOCALAPPDATA%\Programs\WhisperNib`，開始功能表會出現「**WhisperNib**」。
+3. 安裝程式不會修改其他程式的設定。（從舊版升級時，舊的 `Programs\WhisperWriter-zhTW` 裡會留一個轉接程式，見上方 0.2.2。）
 
 ## 第一次執行
 
-- 從開始功能表開啟「WhisperWriter zh-TW」。第一次啟動會建立設定檔 `%APPDATA%\WhisperWriter\config.yaml`，然後載入模型（幾秒到幾十秒）。
-- 模型載入後就開始監聽快捷鍵（0.2.0 起不用再按 Start）。第一次啟動會開啟 WhisperWriter 視窗：最上面顯示「正在監聽：<快捷鍵>」和「暫停」按鈕，下面是各項設定，最後是「關於」（版本、檢查更新、授權）與「診斷」（設定值的來源、路徑、環境；可複製）。之後的啟動直接留在系統匣（工作列右下角的圖示，可能要先點「顯示隱藏的圖示」那個 ^ 箭頭），並跳一次通知。按視窗的關閉鈕**不會結束程式**，要結束請從系統匣選單選「結束」（英文介面是 Exit）。系統匣圖示會顯示目前狀態：麥克風＝錄音中、鉛筆＝轉寫中；連按兩下圖示可以開啟視窗。
+- 從開始功能表開啟「WhisperNib」。第一次啟動會建立設定檔 `%APPDATA%\WhisperNib\config.yaml`（升級的電腦沿用 `%APPDATA%\WhisperWriter\config.yaml`，下同），然後載入模型（幾秒到幾十秒）。
+- 模型載入後就開始監聽快捷鍵（0.2.0 起不用再按 Start）。第一次啟動會開啟 WhisperNib 視窗：最上面顯示「正在監聽：<快捷鍵>」和「暫停」按鈕，下面是各項設定，最後是「關於」（版本、檢查更新、授權）與「診斷」（設定值的來源、路徑、環境；可複製）。之後的啟動直接留在系統匣（工作列右下角的圖示，可能要先點「顯示隱藏的圖示」那個 ^ 箭頭），並跳一次通知。按視窗的關閉鈕**不會結束程式**，要結束請從系統匣選單選「結束」（英文介面是 Exit）。系統匣圖示會顯示目前狀態：麥克風＝錄音中、鉛筆＝轉寫中；連按兩下圖示可以開啟視窗。
 - 系統匣圖示的選單有：設定（開啟視窗）、修正最近的聽寫、「開啟記錄資料夾」、「檢查更新」（有新版本時還有「更新到 X.Y.Z…」）、結束（Exit）。
 
 ## 快捷鍵
@@ -119,7 +138,7 @@
 
 ## 設定、熱詞與自動替換
 
-- 設定檔：`%APPDATA%\WhisperWriter\config.yaml`（用記事本開啟即可，存檔用 UTF-8）。改完後從系統匣選「結束」再重新開啟程式。也可以用系統匣的「設定」視窗修改（存檔後程式會自動重新啟動，但設定檔裡的註解會被清掉）。
+- 設定檔：`%APPDATA%\WhisperNib\config.yaml`（升級的電腦是 `%APPDATA%\WhisperWriter`；用記事本開啟即可，存檔用 UTF-8）。改完後從系統匣選「結束」再重新開啟程式。也可以用系統匣的「設定」視窗修改（存檔後程式會自動重新啟動，但設定檔裡的註解會被清掉）。
 - **熱詞**：`model_options.common.hotwords`，是一份清單（每行 `- 詞`），最重要的放最前面。舊版寫成逗號分隔的字串，第一次載入時會自動轉成清單。辨識器會偏向這些詞；whisper.cpp 最多只用 223 個 token，太長時後面的詞會被忽略。
 - **自動替換**：`post_processing.replacements`，是一份清單，每個項目一條規則 `- 錯的=>對的`（規則裡可以有逗號），用來修正辨識器固定聽錯的詞。完整規則見原始碼 zip 裡的 `docs/replacements-dsl.md`（例如 `~cloud code=>Claude Code` 前面的 `~` 表示不分大小寫、空白可有可無）。
 - 預設內容是作者自己使用的熱詞與替換規則，請依自己的用語增刪。
@@ -128,14 +147,14 @@
 
 ## 錄音與紀錄檔
 
-- 為了讓修正視窗能列出最近的聽寫，程式會把最近 500 段錄音（每段約 0.4 MB）存在 `%APPDATA%\WhisperWriter\recordings`，只存在這台電腦上。不需要的話把 `misc.save_recordings` 改成 `0`（修正視窗就不會有內容）。
-- `%APPDATA%\WhisperWriter\whisperwriter.log` 是程式的紀錄檔，**包含轉寫出來的文字**。
-- `%APPDATA%\WhisperWriter\logs\` 是語音辨識程式（whisper-server）的紀錄檔，**不含轉寫文字**，回報問題時傳這個資料夾。
+- 為了讓修正視窗能列出最近的聽寫，程式會把最近 500 段錄音（每段約 0.4 MB）存在 `%APPDATA%\WhisperNib\recordings`（升級的電腦是 `%APPDATA%\WhisperWriter\recordings`），只存在這台電腦上。不需要的話把 `misc.save_recordings` 改成 `0`（修正視窗就不會有內容）。
+- `%APPDATA%\WhisperNib\whisperwriter.log` 是程式的紀錄檔（檔名沿用舊名），**包含轉寫出來的文字**。
+- `%APPDATA%\WhisperNib\logs\` 是語音辨識程式（whisper-server）的紀錄檔，**不含轉寫文字**，回報問題時傳這個資料夾。
 
 ## 解除安裝
 
-- 「設定」→「應用程式」→「已安裝的應用程式」→「WhisperWriter zh-TW (q8_0)」、「(app)」或「(f16)」→「解除安裝」。
-- 設定、錄音與紀錄檔留在 `%APPDATA%\WhisperWriter`，要完全清除請手動刪除這個資料夾。已下載的模型留在 `%LOCALAPPDATA%\WhisperWriter\models`，同樣要手動刪除。
+- 「設定」→「應用程式」→「已安裝的應用程式」→「WhisperNib (q8_0)」、「(app)」或「(f16)」→「解除安裝」。
+- 設定、錄音與紀錄檔留在 `%APPDATA%\WhisperNib`（升級的電腦是 `%APPDATA%\WhisperWriter`），要完全清除請手動刪除這個資料夾。已下載的模型留在 `%LOCALAPPDATA%\WhisperNib\models`（升級的電腦是 `%LOCALAPPDATA%\WhisperWriter\models`），同樣要手動刪除。解除安裝會一併移除舊安裝資料夾裡的轉接程式。
 - 如果用過「讓 Win+Q 可以使用…」（或舊版的「啟用 Win+Q」）而想把 Win+Q 還給 Windows 搜尋：解除安裝前先在 **設定 → 修正視窗** 按「還原」；已經解除安裝的話，在上面那個登錄檔位置把 `DisabledHotkeys` 裡的 `Q` 刪掉（其他字母保留；只有 `Q` 的話可以刪掉整個值），再重新啟動檔案總管。
 
 ## 已知限制
@@ -144,4 +163,4 @@
 - 尚未在實際的 AMD 顯示卡上測試（Intel Iris Xe 只有同事的一台真機確認 q8_0 可用）；Vulkan 路徑的速度與記憶體用量都還沒量過。Intel 上關閉 flash attention 是否真的避免當機，要等實際使用回報（q8_0 已在真的 Iris Xe 筆電上確認轉寫正確）。
 - 如果在載入模型的階段（程式剛開啟時）顯示晶片就出錯，程式不會自動改用 CPU，會無法啟動；這時請用記事本把 `model_options.whispercpp.device` 改成 `cpu`（rc.6 以前是 `use_gpu: false`），並傳回 `logs` 資料夾。CI 只在沒有顯示卡的雲端 Windows 上驗證了：安裝、CPU 轉寫、繁體轉換、程式結束時一併關閉 whisper-server。
 - CPU 模式很慢。
-- 介面多數是英文（沿用上游 WhisperWriter）。
+- 介面多數是英文（沿用上游 savbell/whisper-writer）。

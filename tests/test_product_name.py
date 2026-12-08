@@ -111,6 +111,55 @@ class Catalogue(unittest.TestCase):
             self.assertTrue('savbell/whisper-writer' in line or 'Sav Bell' in line, line[:80])
 
 
+# A README line may name the old product only to explain the rename, a folder or file that the
+# old name still has, or the upstream credit; these words mark such a line.
+EXPLAINS_THE_OLD_NAME = ('改名', '升級', '舊', '以前', '原本', '原名', '沿用', 'upgrade', 'formerly',
+                         'was called', 'older', 'old ', 'before', 'Sav Bell', 'savbell', 'keeps')
+
+
+class Documents(unittest.TestCase):
+    def read(self, *parts):
+        with open(os.path.join(REPO, *parts), encoding='utf-8') as f:
+            return f.read()
+
+    def test_the_readmes_are_titled_with_the_new_name(self):
+        for name in ('README.md', 'README.en.md'):
+            with self.subTest(readme=name):
+                title = next(line for line in self.read(name).splitlines() if line.startswith('# '))
+                self.assertTrue(title.endswith(' WhisperNib'), title)
+
+    def test_a_readme_names_the_old_product_only_to_explain_it(self):
+        mentions = 0
+        for name in ('README.md', 'README.en.md', os.path.join('packaging', 'windows', 'release-notes.md')):
+            history = False         # the notes of releases up to 0.2.1 keep their original wording
+            for number, line in enumerate(self.read(name).splitlines(), 1):
+                if line.startswith('## '):
+                    history = line.startswith('## 0.2.1 ') or (history and not line.startswith('## 下載'))
+                if OLD in line and not history:
+                    mentions += 1
+                    with self.subTest(file=name, line=number):
+                        self.assertTrue(any(word in line for word in EXPLAINS_THE_OLD_NAME), line[:100])
+        self.assertGreater(mentions, 20, 'the scan read the rename explanations (control)')
+
+    def test_every_uploaded_msi_is_named_in_the_release_notes_and_the_readmes(self):
+        sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
+        try:
+            import ci
+        finally:
+            sys.path.pop(0)
+        notes = self.read('packaging', 'windows', 'release-notes.md')
+        readme = self.read('README.md') + self.read('README.en.md')
+        for asset in ci.release_assets('0.2.2', True):
+            if asset.endswith('.zip'):
+                continue
+            base = os.path.basename(asset)
+            with self.subTest(asset=base):
+                self.assertIn(base.replace('0.2.2', '@VERSION@'), notes)
+                self.assertIn(base.replace('0.2.2', '<版本>'), self.read('README.md'))
+                self.assertIn(base.replace('0.2.2', '<version>'), self.read('README.en.md'))
+        self.assertIn('WhisperNib-', readme)
+
+
 class Names(unittest.TestCase):
     """What a person reads: the title of every window and dialog, the tray, the About page."""
 

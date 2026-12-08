@@ -199,7 +199,7 @@ Selecting it here fails twice:
   the devices raises `PermissionError`.
 - `keyd` (installed 2026-08-03, `/etc/keyd/default.conf`) holds an exclusive
   `EVIOCGRAB` on the matched keyboard, so even with permission the events would go
-  to keyd rather than to WhisperWriter.
+  to keyd rather than to WhisperNib.
 
 `pynput` reads X11 events instead, which is both permitted and correct: keyd sits
 below X, so its remapping is already applied by the time the events arrive.

@@ -19,9 +19,9 @@
 
 | 檔案（安裝版） | 內容 |
 |---|---|
-| `%APPDATA%\WhisperWriter\whisperwriter.log` | 開啟追蹤後每一行前面都有 `YYYY-MM-DD HH:MM:SS,mmm` 時間（和 `audio-input.log` 同格式）；每次聽寫一行 `timing:`；重播時另有 `replay:` 行 |
-| `%APPDATA%\WhisperWriter\logs\stall-traces.log` | GUI 執行緒每次超過 100 ms 沒有回應的記錄（起點與長度），以及停頓超過門檻時所有執行緒的 Python 堆疊 |
-| `%APPDATA%\WhisperWriter\logs\audio-input.log` | 原本就有：每一次 input overflow（重播時也一樣會記） |
+| `%APPDATA%\WhisperNib\whisperwriter.log` | 開啟追蹤後每一行前面都有 `YYYY-MM-DD HH:MM:SS,mmm` 時間（和 `audio-input.log` 同格式）；每次聽寫一行 `timing:`；重播時另有 `replay:` 行 |
+| `%APPDATA%\WhisperNib\logs\stall-traces.log` | GUI 執行緒每次超過 100 ms 沒有回應的記錄（起點與長度），以及停頓超過門檻時所有執行緒的 Python 堆疊 |
+| `%APPDATA%\WhisperNib\logs\audio-input.log` | 原本就有：每一次 input overflow（重播時也一樣會記） |
 
 （若在「設定」改過「記錄資料夾」，`logs\` 那兩個檔在你指定的資料夾。）
 
@@ -62,14 +62,14 @@
 
 ## 在 Windows 上跑
 
-先從系統匣選單「結束」離開正在跑的 WhisperWriter（兩個執行個體會搶快捷鍵與本機 socket）。安裝版的執行檔是 `%LOCALAPPDATA%\Programs\WhisperWriter-zhTW\WhisperWriter.exe`，它是視窗程式，從命令列啟動後不會等它結束。
+先從系統匣選單「結束」離開正在跑的 WhisperNib（兩個執行個體會搶快捷鍵與本機 socket）。安裝版的執行檔是 `%LOCALAPPDATA%\Programs\WhisperNib\WhisperNib.exe`，它是視窗程式，從命令列啟動後不會等它結束。
 
 ### 只開追蹤（正常使用，找真正聽寫時的卡頓）
 
 PowerShell：
 
 ```powershell
-Start-Process "$env:LOCALAPPDATA\Programs\WhisperWriter-zhTW\WhisperWriter.exe" -ArgumentList '--debug-trace'
+Start-Process "$env:LOCALAPPDATA\Programs\WhisperNib\WhisperNib.exe" -ArgumentList '--debug-trace'
 ```
 
 照平常的方式用連續模式聽寫一陣子（要重現卡頓和 overflow，講幾段話、中間停頓），然後從系統匣「結束」，把上面三個檔案拿回來。想讓停頓更靈敏：`-ArgumentList '--debug-trace','--debug-stall-ms','100'`。
@@ -87,7 +87,7 @@ reg delete HKCU\Environment /v WHISPERWRITER_DEBUG_TRACE /f
 準備一個含幾段語音、段與段之間有停頓的 WAV（16 kHz 單聲道最理想；其他取樣率與聲道會自動轉換，只取第一個聲道），例如 `C:\Temp\sample.wav`：
 
 ```powershell
-Start-Process -Wait "$env:LOCALAPPDATA\Programs\WhisperWriter-zhTW\WhisperWriter.exe" -ArgumentList '--replay','C:\Temp\sample.wav','--replay-exit'
+Start-Process -Wait "$env:LOCALAPPDATA\Programs\WhisperNib\WhisperNib.exe" -ArgumentList '--replay','C:\Temp\sample.wav','--replay-exit'
 ```
 
 - 程式啟動後約 1 秒開始錄音；錄音流程、語音偵測與分段就是設定裡 `recording_mode` 選的那一種（要重現連續模式的問題，先把錄音模式設成「連續」）。WAV 播完就結束錄音，等最後一段轉寫完後（加了 `--replay-exit`）程式自己離開；沒加 `--replay-exit` 則留在系統匣，自己結束。
@@ -104,7 +104,7 @@ Start-Process -Wait "$env:LOCALAPPDATA\Programs\WhisperWriter-zhTW\WhisperWriter
 PYTHONPATH=src ~/venv/whisper-writer/bin/python -m whisperwriter --replay path/to/speech.wav --replay-exit
 ```
 
-預設的記錄資料夾在 `~/.config/WhisperWriter/logs`（`misc.log_dir` 可改）；開發環境沒有重新導向的 `whisperwriter.log`，`timing:` 與 `replay:` 行直接印在終端機上。沒有麥克風的情境下 `tools/stall_probe.py` 仍可用，它與 `--replay` 共用 `src/whisperwriter/replay_input.py` 的送音訊模型。
+預設的記錄資料夾在 `~/.config/WhisperNib/logs`（`misc.log_dir` 可改）；開發環境沒有重新導向的 `whisperwriter.log`，`timing:` 與 `replay:` 行直接印在終端機上。沒有麥克風的情境下 `tools/stall_probe.py` 仍可用，它與 `--replay` 共用 `src/whisperwriter/replay_input.py` 的送音訊模型。
 
 ## 實作位置
 

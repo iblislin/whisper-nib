@@ -3,7 +3,19 @@
 
 # 更新記錄
 
-WhisperWriter zh-TW 這個分支自己的版本歷史，新的在上面，依 Windows 版的 `win-v*` release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
+WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依 Windows 版的 `win-v*` release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
+
+## 0.2.2（未發布）
+
+- **改名為 WhisperNib（#44）**：使用者看得到的名字全部改成 WhisperNib（不再帶 zh-TW）：視窗與對話框標題、系統匣提示與通知、「關於」頁、診斷、更新對話框、翻譯、開始功能表捷徑、「已安裝的應用程式」、安裝檔與 Release 名稱、README 與 release notes。內部識別字**不改**：Python 套件 `whisperwriter`、設定檔的鍵、`WHISPERWRITER_*` 環境變數、記錄檔 `whisperwriter.log`、單一執行個體的 mutex／鎖／socket 名稱、模型名稱 whisper-turbo-zhtw。
+  - **Windows 安裝檔**：安裝資料夾 `%LOCALAPPDATA%\Programs\WhisperNib`、程式 `WhisperNib.exe`（工作管理員顯示 WhisperNib）；檔名 `WhisperNib-<版本>-<變體>.msi`。MSI 的 UpgradeCode 不變，從舊版是升級不是裝兩份。
+  - **舊路徑的轉接程式（shim）**：從舊版升級的電腦，舊路徑 `Programs\WhisperWriter-zhTW\WhisperWriter.exe` 留一個只負責啟動新程式的小程式（帶著與程式相同的圖示，命令列參數與工作目錄原樣傳給新程式），所以舊版更新程式在更新後重新開啟程式、使用者自己建的舊捷徑都照常運作；新版第一次啟動會把舊 exe 的 GPU 偏好（Windows「圖形設定」）複製到新路徑。防毒／防火牆的例外與工作列釘選無法跟過來，見 release notes。
+  - **使用者資料沿用、不搬移**：已經有資料的電腦繼續用 `%APPDATA%\WhisperWriter`、`%LOCALAPPDATA%\WhisperWriter`；全新安裝才用 `WhisperNib` 資料夾。「診斷」頁、系統匣的「開啟記錄資料夾」與 GPU 失敗通知（原本寫死 `%APPDATA%\WhisperWriter\logs`）顯示的是實際使用的資料夾。完整版 MSI 的模型資料夾跟著同一個規則。
+  - **舊檔名**：每個 Release 另外附一份內容完全相同的 `WhisperWriter-zhTW-<版本>-app.msi`，讓已安裝的 0.1.3 到 0.2.1 更新程式找得到新版（保留到 0.4.0）；`SHA256SUMS.txt` 兩個檔名都列。
+  - **Linux**：啟動腳本改名為 `bin/whispernib`（`bin/whisperwriter` 保留為指向它的連結，到 0.4.0）；systemd 服務改名為 `whispernib.service`（`SyslogIdentifier=whispernib`）。`tools/migrate-linux-names.sh` 預設只列出要做的事，`--apply` 才重建 `~/bin` 與 `~/.config/systemd/user` 的連結；`~/.xinitrc` 這類 dotfile 只印出建議的寫法，不會修改。`whisper-review-web` 與 `tools/dictation_stats.py` 同時讀新舊兩個 unit 名稱的 journal。
+  - 更新程式的 User-Agent 改為 `WhisperNib-updater`；來源仍只查舊 repo，新的公開 repo 與雙邊上架是之後的步驟。
+- **啟動時系統匣圖示更早出現（#69）**：設定視窗與修正視窗不再擋在系統匣圖示前面，改在第一個引擎載入之後（或第一次需要它們時）才建立。
+- **個人的 profile 資料夾（#43）**：使用者自己的 profile 放在使用者資料夾底下的 `profiles\`（Windows 是上述規則選出的資料夾，全新安裝為 `%APPDATA%\WhisperNib\profiles`；Linux 是 `~/.config/whisperwriter/profiles`），`WHISPERWRITER_PROFILES_DIR` 可以指定別的位置；`bin/` 的 Python 指令改用 `$WHISPERWRITER_PYTHON`（預設 `~/venv/whisper-writer`）啟動，不再寫死家目錄。
 
 ## 0.2.1-rc.3
 
