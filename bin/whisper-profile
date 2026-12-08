@@ -10,22 +10,22 @@
 # A profile holds only the keys that differ from src/config.yaml. Git branches cannot
 # do this job, because src/config.yaml is gitignored and never changes on checkout.
 #
-# Profiles are looked up the way the app looks them up (#43): first in the directory named by
-# $WHISPERWRITER_PROFILES_DIR -- or, when that is unset, ~/.config/whisperwriter/profiles if it
-# exists, the same default bin/whisperwriter exports -- then in the repository's profiles/.
-# Keep your own profiles in the external directory; the repository ships only an example.
+# Profiles are looked up the way the app looks them up (#43, app_paths.user_profiles_dir on
+# Linux): first in $WHISPERWRITER_PROFILES_DIR, or when that is unset in
+# ${XDG_CONFIG_HOME:-~/.config}/whisperwriter/profiles, then in the repository's profiles/.
+# A missing folder is skipped. Keep your own profiles in the first one; the repository ships
+# only an example. Linux only (it restarts the systemd user service).
 set -eu
 
 REPO="$HOME/git/whisper-writer"
 PROFILE_FILE="$HOME/.config/whisperwriter/profile"
-DEFAULT_PROFILES_DIR="$HOME/.config/whisperwriter/profiles"
 
 EXTERNAL="${WHISPERWRITER_PROFILES_DIR:-}"
-if [ -z "$EXTERNAL" ] && [ -d "$DEFAULT_PROFILES_DIR" ]; then
-    EXTERNAL=$DEFAULT_PROFILES_DIR
+if [ -z "$EXTERNAL" ]; then
+    EXTERNAL="${XDG_CONFIG_HOME:-$HOME/.config}/whisperwriter/profiles"
 fi
 # the search order, one directory per line (a directory name with a newline is not supported)
-DIRS=$( [ -n "$EXTERNAL" ] && printf '%s\n' "$EXTERNAL"; printf '%s\n' "$REPO/profiles" )
+DIRS=$(printf '%s\n%s\n' "$EXTERNAL" "$REPO/profiles")
 
 current=$( [ -r "$PROFILE_FILE" ] && tr -d '[:space:]' < "$PROFILE_FILE" || true )
 

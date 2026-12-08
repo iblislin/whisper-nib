@@ -33,16 +33,16 @@ from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 
 PROFILE_ENV = 'WHISPERWRITER_PROFILE'
 PROFILES_DIR = 'profiles'
-# A directory of the user's own profiles outside the repository (#43), searched BEFORE
-# PROFILES_DIR. Unset, empty or missing: only PROFILES_DIR is searched.
-PROFILES_DIR_ENV = 'WHISPERWRITER_PROFILES_DIR'
+# The user's own profiles live outside the repository (#43), in app_paths.user_profiles_dir()
+# ($WHISPERWRITER_PROFILES_DIR, else the platform's per-user folder), searched BEFORE PROFILES_DIR.
+PROFILES_DIR_ENV = app_paths.PROFILES_DIR_ENV
 
 
 def profile_dirs():
-    """The directories a profile name is looked up in, first match wins: the directory named by
-    $WHISPERWRITER_PROFILES_DIR (when set), then PROFILES_DIR (relative to the cwd)."""
-    external = os.path.expanduser(os.environ.get(PROFILES_DIR_ENV, '').strip())
-    return ([external] if external else []) + [PROFILES_DIR]
+    """The directories a profile name is looked up in, first match wins: the user's profiles
+    folder (app_paths.user_profiles_dir(); a missing one finds nothing), then PROFILES_DIR
+    (relative to the cwd)."""
+    return [app_paths.user_profiles_dir(), PROFILES_DIR]
 
 
 def profile_path(name):

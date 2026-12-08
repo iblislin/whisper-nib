@@ -25,6 +25,7 @@
 | `%APPDATA%\WhisperWriter\whisperwriter.log` | stdout／stderr（視窗程式沒有主控台），含轉寫文字 |
 | `%APPDATA%\WhisperWriter\logs\whisper-server.log`（＋`.1`、`.2`） | 0.1.2 起：whisper-server 的輸出與 backend 事件（裝置、flash attention、重啟、每次聽寫的字數），**不含轉寫文字**；約 2 MB 換檔。系統匣「開啟記錄資料夾」開這裡。見 `docs/whispercpp-backend.md`「記錄檔」 |
 | `%APPDATA%\WhisperWriter\recordings\` | 最近 500 段錄音與 `index.tsv`（修正視窗要用） |
+| `%APPDATA%\WhisperWriter\profiles\` | #43：個人 profile 資料夾（不會自動建立；`WHISPERWRITER_PROFILES_DIR` 可改位置）。Windows 沒有 `whisper-profile`，用環境變數 `WHISPERWRITER_PROFILE=<名稱>` 選 profile |
 | `…\_internal\build-info.json` | 0.1.3 起：`{"version", "commit"}`，CI 由 tag／dispatch 的版本號產生；更新程式拿它比對 |
 | `…\_internal\update-token` | 0.1.3 起：唯讀的 fine-grained token（只有 CI 設了 secret `WW_UPDATE_TOKEN` 才有）。見「應用程式內更新」 |
 | `%LOCALAPPDATA%\WhisperWriter\updates\` | 0.1.3 起：下載的更新 MSI（只留最新一個）與 helper 寫的 `last-update.json` |

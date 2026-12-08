@@ -67,7 +67,10 @@ class Case(unittest.TestCase):
         self.profiles = os.path.join(self.tmp, 'profiles')
         os.makedirs(self.profiles)
         self.configure = mock.Mock()
-        for patcher in (mock.patch.dict(os.environ, {utils.PROFILE_ENV: '', utils.PROFILES_DIR_ENV: ''}),
+        # the user's profiles folder points at a folder that does not exist: never the real one
+        no_user_profiles = os.path.join(self.tmp, 'no-user-profiles')
+        for patcher in (mock.patch.dict(os.environ, {utils.PROFILE_ENV: '',
+                                                     utils.PROFILES_DIR_ENV: no_user_profiles}),
                         mock.patch.object(utils, 'PROFILES_DIR', self.profiles),
                         mock.patch.object(app_paths, 'user_config_path', return_value=self.cfg),
                         mock.patch.object(app_paths, 'configure', self.configure)):

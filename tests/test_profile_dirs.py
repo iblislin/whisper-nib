@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 #43: the maintainer's research profiles left the repository. profiles/ ships one neutral example,
-and the user's own profiles live in the folder named by WHISPERWRITER_PROFILES_DIR, searched
-BEFORE profiles/ by ConfigManager.apply_profile (tests/rewrite_specs/test_utils_spec.py, section 7),
-bin/whisper-profile and the eval-set scorer. bin/whisperwriter exports
-~/.config/whisperwriter/profiles when the variable is unset and that folder exists, so the
-systemd service picks it up with no unit change.
+and the user's own profiles live in app_paths.user_profiles_dir() -- WHISPERWRITER_PROFILES_DIR,
+else ${XDG_CONFIG_HOME:-~/.config}/whisperwriter/profiles on Linux (resolution on both platforms:
+tests/test_app_paths.py) -- searched BEFORE profiles/ by ConfigManager.apply_profile
+(tests/rewrite_specs/test_utils_spec.py, section 7), bin/whisper-profile and the eval-set scorer.
+The launcher needs to export nothing for the service to find it.
 
 The commands run with a throwaway HOME (whose ~/git/whisper-writer is this checkout), a fake
 systemctl and a fake venv python: nothing outside the temp dir is touched.
@@ -113,6 +113,19 @@ class WhisperProfileCommand(Shell):
             f.write('{}\n')
         self.assertIn('mine', self.available(self.run_cmd()))
 
+    def test_xdg_config_home_moves_the_default_folder(self):
+        xdg = self.folder('xdg', 'whisperwriter', 'profiles', names=('mine-xdg',))
+        names = self.available(self.run_cmd(XDG_CONFIG_HOME=os.path.dirname(os.path.dirname(xdg))))
+        self.assertIn('mine-xdg', names)
+
+    def test_the_variable_wins_over_the_default_folder(self):
+        self.folder('xdg', 'whisperwriter', 'profiles', names=('in-default',))
+        ext = self.folder('ext', names=('in-variable',))
+        names = self.available(self.run_cmd(XDG_CONFIG_HOME=os.path.join(self.tmp.name, 'xdg'),
+                                            WHISPERWRITER_PROFILES_DIR=ext))
+        self.assertIn('in-variable', names)
+        self.assertNotIn('in-default', names)
+
     def test_a_missing_external_folder_falls_back_to_the_repository(self):
         r = self.run_cmd(WHISPERWRITER_PROFILES_DIR=os.path.join(self.tmp.name, 'nope'))
         self.assertEqual(self.available(r), ['none', EXAMPLE])
@@ -141,8 +154,9 @@ class WhisperProfileCommand(Shell):
         self.assertFalse(os.path.exists(self.systemctl_log))     # nothing restarted
 
 
-class LauncherExport(Shell):
-    """bin/whisperwriter execs $HOME/venv/whisper-writer/bin/python; a fake one prints the variable."""
+class LauncherExportsNothing(Shell):
+    """bin/whisperwriter execs $HOME/venv/whisper-writer/bin/python; a fake one prints the variable.
+    The default folder comes from app_paths, so the launcher leaves the variable alone."""
 
     def setUp(self):
         super().setUp()
@@ -157,17 +171,28 @@ class LauncherExport(Shell):
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout.strip()
 
-    def test_the_default_folder_is_exported_when_it_exists(self):
-        default = os.path.join(self.home, '.config', 'whisperwriter', 'profiles')
-        os.makedirs(default)
-        self.assertEqual(self.launch(), f'dir=[{default}]')
-
-    def test_nothing_is_exported_when_the_default_folder_is_absent(self):
+    def test_nothing_is_exported_even_when_the_default_folder_exists(self):
+        os.makedirs(os.path.join(self.home, '.config', 'whisperwriter', 'profiles'))
         self.assertEqual(self.launch(), 'dir=[UNSET]')
 
-    def test_an_explicit_variable_wins(self):
-        os.makedirs(os.path.join(self.home, '.config', 'whisperwriter', 'profiles'))
+    def test_an_explicit_variable_passes_through(self):
         self.assertEqual(self.launch(WHISPERWRITER_PROFILES_DIR='/elsewhere'), 'dir=[/elsewhere]')
+
+
+class ConfigManagerFindsTheDefaultFolder(Shell):
+    """End to end on Linux: with only XDG_CONFIG_HOME set, a profile in its whisperwriter/profiles
+    folder is applied (no launcher, no variable)."""
+
+    def test_a_profile_in_the_xdg_folder_is_applied(self):
+        xdg = os.path.join(self.tmp.name, 'xdg')
+        self.folder('xdg', 'whisperwriter', 'profiles', names=('mine',))
+        code = ('import sys; sys.path.insert(0, "src"); '
+                'from whisperwriter import utils; print(utils.profile_path("mine"))')
+        env = {**self.env, 'XDG_CONFIG_HOME': xdg}
+        r = subprocess.run([sys.executable, '-c', code], cwd=REPO, env=env,
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), os.path.join(xdg, 'whisperwriter', 'profiles', 'mine.yaml'))
 
 
 if __name__ == '__main__':

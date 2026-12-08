@@ -228,6 +228,17 @@ class TermsTest(unittest.TestCase):
             with mock.patch.dict(os.environ, {score.PROFILES_DIR_ENV: os.path.join(root, 'nope')}):
                 self.assertEqual(score.profile_file(repo, 'p1'), os.path.join(repo, 'profiles', 'p1.yaml'))
                 self.assertIsNone(score.profile_file(repo, 'absent'))
+            # unset variable: the platform's default folder (XDG on Linux)
+            xdg = os.path.join(root, 'cfg')
+            os.makedirs(os.path.join(xdg, 'whisperwriter', 'profiles'))
+            with open(os.path.join(xdg, 'whisperwriter', 'profiles', 'p1.yaml'), 'w') as f:
+                f.write('{}\n')
+            env = {k: v for k, v in os.environ.items() if k != score.PROFILES_DIR_ENV}
+            env['XDG_CONFIG_HOME'] = xdg
+            with mock.patch.dict(os.environ, env, clear=True), \
+                    mock.patch.object(sys, 'platform', 'linux'):
+                self.assertEqual(score.profile_file(repo, 'p1'),
+                                 os.path.join(xdg, 'whisperwriter', 'profiles', 'p1.yaml'))
 
 
 class EmptyEvalsetTest(unittest.TestCase):

@@ -322,17 +322,17 @@ scripts are versioned with the code they launch. On a fresh clone:
     ln -s ~/git/whisper-writer/bin/whisper-profile ~/bin/whisper-profile
 
 - `bin/whisperwriter` — the launcher. It also reads the active profile name from
-  `~/.config/whisperwriter/profile` and exports it as `WHISPERWRITER_PROFILE`, and exports
-  `WHISPERWRITER_PROFILES_DIR=~/.config/whisperwriter/profiles` when that variable is unset and
-  the folder exists.
+  `~/.config/whisperwriter/profile` and exports it as `WHISPERWRITER_PROFILE`.
 - `bin/whisper-profile [name|none]` — switch the config profile (`<name>.yaml`, overlaid on
   `src/config.yaml`) and restart the unit; with no argument it lists the profiles it finds.
   Branches cannot do this, because `src/config.yaml` is gitignored and never changes on checkout.
-- Where profiles live (#43): your own profiles go in a folder outside the repository, named by
-  `WHISPERWRITER_PROFILES_DIR` (default `~/.config/whisperwriter/profiles`, which may be a
-  symlink). The app (`ConfigManager.apply_profile`), `bin/whisper-profile` and the eval-set scorer
-  look there first, then in the repository's `profiles/`, which ships only the example
-  `whisper-turbo-zhtw-r3.2.yaml`. A name in both folders comes from the external one.
+- Where profiles live (#43): your own profiles go in your profiles folder outside the repository,
+  `${XDG_CONFIG_HOME:-~/.config}/whisperwriter/profiles` (next to the `profile` selection file;
+  it may be a symlink), or wherever `WHISPERWRITER_PROFILES_DIR` points
+  (`app_paths.user_profiles_dir`). The app (`ConfigManager.apply_profile`), `bin/whisper-profile`
+  and the eval-set scorer look there first, then in the repository's `profiles/`, which ships
+  only the example `whisper-turbo-zhtw-r3.2.yaml`. A name in both folders comes from yours; a
+  missing folder is skipped. The launcher exports nothing for this.
 
 The launcher execs `python -m whisperwriter` directly (#18: src/ on PYTHONPATH), with no
 wrapper process. An earlier

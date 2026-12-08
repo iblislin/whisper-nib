@@ -20,7 +20,8 @@ export LD_LIBRARY_PATH
 # schema defaults and opens the settings window instead.
 cd "$REPO"
 
-# The active profile (<name>.yaml, overlaid on src/config.yaml) is a single
+# The active profile (<name>.yaml from ~/.config/whisperwriter/profiles or profiles/, #43,
+# overlaid on src/config.yaml) is a single
 # word in this file, written by `whisper-profile`. No file, or an empty one, means the
 # base config. An explicit WHISPERWRITER_PROFILE in the environment wins over it.
 PROFILE_FILE="$HOME/.config/whisperwriter/profile"
@@ -28,15 +29,6 @@ if [ -z "${WHISPERWRITER_PROFILE:-}" ] && [ -r "$PROFILE_FILE" ]; then
     WHISPERWRITER_PROFILE=$(tr -d '[:space:]' < "$PROFILE_FILE")
 fi
 export WHISPERWRITER_PROFILE="${WHISPERWRITER_PROFILE:-}"
-
-# The user's own profiles live outside the repository (#43): ConfigManager looks in
-# $WHISPERWRITER_PROFILES_DIR first, then in profiles/. When the variable is unset and the
-# default folder exists, export it, so the systemd service picks it up with no unit change.
-DEFAULT_PROFILES_DIR="$HOME/.config/whisperwriter/profiles"
-if [ -z "${WHISPERWRITER_PROFILES_DIR:-}" ] && [ -d "$DEFAULT_PROFILES_DIR" ]; then
-    WHISPERWRITER_PROFILES_DIR=$DEFAULT_PROFILES_DIR
-    export WHISPERWRITER_PROFILES_DIR
-fi
 
 # The pip PySide6 wheel bundles its own Qt whose only input-method plugins are compose,
 # ibus and qtvirtualkeyboard -- there is no fcitx one, so the session's QT_IM_MODULE=fcitx

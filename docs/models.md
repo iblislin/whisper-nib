@@ -143,7 +143,7 @@ and every old name is recognised for ever (`models.LEGACY_*`):
 | models release | `models-r32` | `models-whisper-turbo-zhtw-r3.2` | never changed or deleted: installed 0.2.0 binaries read it. CI checks it read-only on every run (`ci.py check-legacy-models`), and `ci.py fetch-models` checks that the new release carries the same digests |
 | model files | `ggml-breeze-turbo-r32-{q8_0,f16}.bin` | `ggml-whisper-turbo-zhtw-r3.2-{q8_0,f16}.bin` | `local_candidates`, `is_installed`, `check_local` and `preserve_bundled_model` accept both names (`models.asset_names`), so an old-name file shows as downloaded and verified and is never downloaded again; a release listing only the old names still lists both models (saved under the new name) |
 | neutral bundled name / default config | `models/ggml-breeze-turbo-r32.bin` | `models/ggml-whisper-turbo-zhtw.bin` | both mean "not set"; an rc.5 install dir with the old file is still `bundled` |
-| profile (Linux) | `breeze-turbo-r32` | `whisper-turbo-zhtw-r3.2` | `profiles/breeze-turbo-r32.yaml` was a git symlink to the new file; since #43 the maintainer's research profiles (this alias included) live outside the repository, in `$WHISPERWRITER_PROFILES_DIR` |
+| profile (Linux) | `breeze-turbo-r32` | `whisper-turbo-zhtw-r3.2` | `profiles/breeze-turbo-r32.yaml` was a git symlink to the new file; since #43 the maintainer's research profiles (this alias included) live outside the repository, in the user's profiles folder (`app_paths.user_profiles_dir`) |
 
 No user file is renamed and no config is rewritten. A manual install of a new full MSI over a
 0.2.0 full install leaves both files (the old one is a permanent component of the old product);

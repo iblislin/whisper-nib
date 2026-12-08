@@ -21,6 +21,7 @@ import time
 
 import yaml
 
+from whisperwriter import app_paths
 from whisperwriter.evalset import metrics, store
 
 DEFAULT_REPO = os.path.expanduser('~/git/whisper-writer')
@@ -118,14 +119,14 @@ def _hotwords_of(cfg):
     return None, False
 
 
-PROFILES_DIR_ENV = 'WHISPERWRITER_PROFILES_DIR'
+PROFILES_DIR_ENV = app_paths.PROFILES_DIR_ENV
 
 
 def profile_candidates(repo, profile):
-    """Where ConfigManager looks for `profile` (#43): $WHISPERWRITER_PROFILES_DIR first, then
-    <repo>/profiles. Same order as utils.profile_dirs(), with the repo folder made absolute."""
-    external = os.path.expanduser(os.environ.get(PROFILES_DIR_ENV, '').strip())
-    dirs = ([external] if external else []) + [os.path.join(repo, 'profiles')]
+    """Where ConfigManager looks for `profile` (#43): the user's profiles folder
+    (app_paths.user_profiles_dir()), then <repo>/profiles. Same order as utils.profile_dirs(),
+    with the repo folder made absolute."""
+    dirs = [app_paths.user_profiles_dir(), os.path.join(repo, 'profiles')]
     return [os.path.join(d, f'{profile}.yaml') for d in dirs]
 
 
@@ -315,8 +316,9 @@ def _build_parser():
     ap = argparse.ArgumentParser(
         description='Score WhisperWriter profiles on the eval set. Prints numbers only.')
     ap.add_argument('profiles', nargs='*', metavar='PROFILE',
-                    help="profile name (looked up in $WHISPERWRITER_PROFILES_DIR, then "
-                         "<repo>/profiles/), or 'none' for the base config")
+                    help="profile name (looked up in the user's profiles folder -- "
+                         "$WHISPERWRITER_PROFILES_DIR, else ~/.config/whisperwriter/profiles -- "
+                         "then <repo>/profiles/), or 'none' for the base config")
     ap.add_argument('--recordings-dir', default=None,
                     help='default: <repo>/recordings')
     ap.add_argument('--repo', default=DEFAULT_REPO,

@@ -52,7 +52,8 @@ def effective(config_path, profiles_dir, profile):
     # never resolve a whisper.cpp model from the disk: the configured path is the model
     cm.model_resolver = (lambda configured: models.ModelChoice(configured, 'configured')
                          if configured else models.NO_MODEL)
-    with mock.patch.object(utils, 'PROFILES_DIR', profiles_dir), \
+    # only the folder being migrated: never the user's own profiles folder (#43)
+    with mock.patch.object(utils, 'profile_dirs', lambda: [profiles_dir]), \
             mock.patch.dict(os.environ, {utils.PROFILE_ENV: profile}), \
             contextlib.redirect_stdout(io.StringIO()):
         cm.load_user_config(config_path)
