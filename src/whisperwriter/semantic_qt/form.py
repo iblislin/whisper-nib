@@ -7,14 +7,14 @@ Semantic UI form pieces: a stacked field (`.ui.form .field`), its error prompt
 """
 import html
 
-from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPointF, QRectF, QSize, Qt, QVariantAnimation
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt, QVariantAnimation
 from PySide6.QtGui import QColor, QFontInfo, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QSpacerItem,
     QToolTip, QVBoxLayout, QWidget,
 )
 
-from . import tokens
+from . import motion, tokens
 from .stylesheet import ERROR, NOTE_LEVEL, NOTE_LEVELS, ROLE
 
 
@@ -94,7 +94,7 @@ class FocusFade(QObject):
         self.widget = widget
         self.animation = QVariantAnimation(self)
         self.animation.setDuration(duration_ms)
-        self.animation.setEasingCurve(QEasingCurve.InOutQuad)   # CSS `ease`
+        self.animation.setEasingCurve(motion.cubic_bezier_curve(*tokens.EASE))   # CSS `ease`
         self.animation.valueChanged.connect(self._apply)
         self.animation.finished.connect(self._finished)
         self._current = self._target()

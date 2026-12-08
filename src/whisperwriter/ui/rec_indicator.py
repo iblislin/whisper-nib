@@ -58,8 +58,9 @@ from whisperwriter import app_paths
 from whisperwriter import gui_thread
 from whisperwriter import icons
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt.tokens import DURATION_FAST_MS, px
-from whisperwriter.semantic_qt.waveform import paint_peak_bars
+from whisperwriter.semantic_qt import motion
+from whisperwriter.semantic_qt.tokens import DURATION_FAST_MS, EASE_IN_OUT, px
+from whisperwriter.semantic_qt.waveform import LevelEnvelope, paint_peak_bars
 from whisperwriter.ui import status_phrases
 from whisperwriter.ui.theme import (
     ABSOLUTE_RADIUS_PX, BADGE_BACKGROUND_OPACITY, BADGE_MARGIN_EM, BASE_FONT_PT,
@@ -151,15 +152,17 @@ def playful_label_font():
 # The live waveform (rc.5 item 24): one bar per 30 ms peak from the recorder's `levelSignal`,
 # the last 3 s (100 peaks), newest at the right. Repaints are coalesced to WAVE_FPS however fast
 # the levels arrive. Mic peaks of speech sit low on the 0..1 scale, so the bar height is the
-# square root of the level (a display curve only; the buffer keeps the raw peaks).
+# square root of the level (a display curve only; the buffer keeps the raw peaks). A bar rises
+# at once to a louder level and falls by an ease-out curve over DURATION_FAST_MS (#1,
+# semantic_qt.waveform.LevelEnvelope, stepped by the feed itself: no timer of its own).
 WAVE_PEAK_MS = 30
 WAVE_PEAKS = 100
 WAVE_FPS = 30
 ERROR_HIDE_MS = 3000  # an error is not always followed by 'idle', so hide it ourselves
 NOTICE_HIDE_MS = 3500  # long enough to read why a correction was only pasted
 # REC -> Transcribing: width, background and text colour, DURATION_FAST_MS (Fomantic has no such
-# animation, so WhisperWriter's own step), eased in and out.
-MORPH_EASING = QEasingCurve.InOutCubic
+# animation, so WhisperWriter's own step), eased in and out: the default EASE_IN_OUT.
+MORPH_EASING = motion.cubic_bezier_curve(*EASE_IN_OUT)
 # Where the label sits (rc.8 item 4, `misc.status_position`): an edge of the screen's available
 # area, centred along it.
 POSITIONS = ('top', 'bottom', 'left', 'right')
@@ -284,6 +287,8 @@ class RecIndicator(QWidget):
         self._last_phrase = None                     # the one before it: never picked twice in a row
         self._wave = False                           # the waveform is part of the label
         self._levels = deque([0.0] * WAVE_PEAKS, maxlen=WAVE_PEAKS)
+        self._shown = deque([0.0] * WAVE_PEAKS, maxlen=WAVE_PEAKS)     # the bar heights drawn
+        self._envelope = LevelEnvelope(DURATION_FAST_MS, WAVE_PEAK_MS)
         self._levels_dirty = False
         self._level_timer = QTimer(self)             # the one repaint a tick, however many levels
         self._level_timer.setInterval(round(1000 / WAVE_FPS))
@@ -372,13 +377,20 @@ class RecIndicator(QWidget):
         """The buffered peaks (0..1), oldest first: always the last WAVE_PEAKS of them."""
         return list(self._levels)
 
+    def shown_levels(self):
+        """The bar heights (0..1) drawn, oldest first: the square-root display curve through
+        the rise-at-once / ease-out-fall envelope; one per buffered peak."""
+        return list(self._shown)
+
     @Slot(float)
     def push_level(self, level):
         """One 30 ms peak from the recorder's `levelSignal`. Only buffered here; the repaint
         is the timer's, so a fast feed costs one paint per tick. Ignored unless recording."""
         if not self._wave:
             return
-        self._levels.append(min(1.0, max(0.0, float(level))))
+        level = min(1.0, max(0.0, float(level)))
+        self._levels.append(level)
+        self._shown.append(self._envelope.push(level ** 0.5))
         self._levels_dirty = True
 
     def _repaint_levels(self):
@@ -525,8 +537,7 @@ class RecIndicator(QWidget):
             inset = px(REC_WAVE_INSET_EM, em)
             rect = QRectF(x + text_w + round(LABEL_ICON_GAP_EM * em), inset, wave_w,
                           self.height() - 2 * inset)
-            shown = [level ** 0.5 for level in self._levels]
-            paint_peak_bars(painter, rect, shown, bar, gap, text_color)
+            paint_peak_bars(painter, rect, list(self._shown), bar, gap, text_color)
         painter.end()
 
     def label_region(self):
@@ -630,6 +641,8 @@ class RecIndicator(QWidget):
         self._apply_font()
         self._wave = wave
         self._levels.extend([0.0] * WAVE_PEAKS)     # every label starts from silence
+        self._shown.extend([0.0] * WAVE_PEAKS)
+        self._envelope.reset()
         self._levels_dirty = False
         self._background = background
         self._text = text
