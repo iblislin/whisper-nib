@@ -175,7 +175,8 @@ spec (entry script `src/whisperwriter/__main__.py`); `bin/whisper-correct` (the 
 | attribute | set by | meaning / default when a method reads it from a bare object |
 |---|---|---|
 | `app` | constructor | the `QApplication` |
-| `settings_window` | constructor | the one window; used by many methods (read directly, except `_show_reloading`, which treats a missing one as "no window") |
+| `settings_window` | constructor (`None`), then `_ensure_settings_window()` | the one window; **`None` until it is built** (#69: after the tray, §8.1). Methods that need it call `_ensure_settings_window()`; those that only push state to it (`_show_reloading`, `refresh_model_review`, …) read it with a default and skip a window that is not there yet |
+| `correction_popup` | constructor (`None`), then `_ensure_correction_popup()` | the floating popup; `None` until built, like the window (§8.1) |
 | `chime` | constructor | the completion sound player |
 | `load_times` | constructor | store of how long each model took to load; **optional**: code reads it with a default of "none" |
 | `result_thread` | initialize | the current recording thread or `None`; read directly |
@@ -282,11 +283,11 @@ Steps, in this order (the test records the order):
    Then the timing line `Qt ready` (§9.2).
 8. `first_run = config_seeded or not ConfigManager.config_file_exists()`. With `config_seeded`
    true the file lookup is **not** made.
-9. `settings_window = AppWindow()` (no arguments), then `self.connect_window()`.
+9. `settings_window = None` and `correction_popup = None` (#69: both are built after the tray, §8.1).
 10. `load_times = load_times.LoadTimes(app_paths.load_times_path())`.
 11. `self.initialize_components()`.
 12. If `first_run`: print one console line saying that no configuration file was found and the
-    defaults are in use, then `self.show_window()`; `_tray_hint_shown` stays false (so the
+    defaults are in use, then `self.show_window()` (which builds the window on the spot); `_tray_hint_shown` stays false (so the
     first window close will give the hint, §8). Otherwise: `_tray_hint_shown = True` and
     `self.notify(TRAY_HINT_TITLE, tr(LAUNCH_HINT_MESSAGE))` — the program starts in the tray and
     says so once.
@@ -304,7 +305,34 @@ Steps, in this order (the test records the order):
   `update_controller` (default none) is not none, else
   `set_update_controller(None, <update_reason or NO_UPDATER_REASON>)` where a missing or empty
   `update_reason` falls back to the constant.
-- `show_window()` calls `settings_window.bring_to_front()`.
+- `show_window()` calls `_ensure_settings_window().bring_to_front()`.
+
+### 8.1 Building the window after the tray (#69)
+
+On Windows B the tray appeared 3 s after "Qt ready", 2.4 s of it building `AppWindow()` and
+0.44 s `CorrectionPopup`. Neither is needed to show the tray, so:
+
+- `_ensure_settings_window()`: returns `settings_window` when there is one; else builds
+  `AppWindow()`, runs `connect_window()` and, when the components exist
+  (`_components_ready`, set by `initialize_components`), `_attach_built_window()`; prints the
+  timing line `settings window ready` (§9.2).
+- `_attach_built_window()`: `attach_key_capture()`, `attach_window()`, the hotkey controller
+  (`window.set_hotkey_controller`, when `setup_correction_hotkey` made one), the load state the
+  window missed (`_show_reloading` is remembered in `_reloading_state` and replayed), and
+  `refresh_model_review()` once the first engine has arrived.
+- `_ensure_correction_popup()`: returns `correction_popup` when there is one; else makes sure
+  the window exists (the popup shares its `correction_state`), builds
+  `CorrectionPopup(state=<that state if it is a CorrectionState, else None>)`, connects
+  `paste_requested` to `paste_correction`, sets `last_paste.popup_active = popup.in_use`, and
+  prints `correction popup ready`.
+- `_build_deferred()` (queued by `initialize_components` with `QTimer.singleShot(0, ...)`, so it
+  runs one event-loop turn after the tray): the two `_ensure_*` calls, window first. A launch
+  that needs the window earlier (first run, a tray click, a wake request) builds it there; the
+  deferred call then finds both built and does nothing.
+- Nothing may see `None`: `open_correction_popup`, `toggle_correction_popup` (IPC `toggle` and
+  the Windows hotkey) and `redownload_failed_model` go through the `_ensure_*` methods;
+  `on_transcription_complete` skips `popup.refresh()` for a popup not built yet (it reads the
+  history when it is).
 - `on_window_closed()`: if `_tray_hint_shown` is false, set it true on the object (not on the
   class) and `notify(TRAY_HINT_TITLE, tr(TRAY_HINT_MESSAGE))`; otherwise do nothing. So the hint
   is given at most once per session and never after a launch that already said it.
@@ -343,22 +371,26 @@ is built last, on a worker thread (§9.1).
    whether the listener's current backend (`key_listener.active_backend`, may be none) has a
    truthy `reports_activity` attribute (missing attribute or no backend → `False`, always a
    real `bool`); register `last_paste.on_activity` as callback `"on_activity"`.
-5. `self.attach_key_capture()`.
+5. (until #69 `self.attach_key_capture()`; it now runs in `_attach_built_window()`, §8.1, since
+   it needs the window.)
 6. `key_listener.start()` (once). Before the engine exists, deliberately: a chord pressed while
    it loads gets the "model is loading" notice (§17.1 rule 2) instead of nothing.
 7. `rec_indicator = None`, then `self.apply_status_indicator()`.
-8. `CorrectionPopup(state=<settings_window.correction_state if it is a CorrectionState
-   instance, else None>)` — the window's 「修正」 page and the popup share one state when the
-   window has one. Connect its `paste_requested` to `self.paste_correction`; set
-   `last_paste.popup_active = correction_popup.in_use` (the attribute itself, not its value).
+8. (until #69 the `CorrectionPopup` was built here, sharing the window's 「修正」 state; it is now
+   `_ensure_correction_popup()`'s, §8.1: `CorrectionPopup(state=<settings_window.correction_state
+   if it is a CorrectionState instance, else None>)`, `paste_requested` connected to
+   `self.paste_correction`, `last_paste.popup_active = correction_popup.in_use` — the
+   attribute itself, not its value.)
 9. `self.start_ipc_server()` — so a second launch is answered (and wakes this one) while the
    model still loads.
 10. In this order: `setup_updater()`, `setup_model_download()`, `create_tray_icon()`,
     `update_tray_status('loading')` (tooltip 「WhisperWriter — 載入模型中…」, the idle logo),
     then the timing line `tray shown` (§9.2).
 11. On `sys.platform == 'win32'` only: `setup_correction_hotkey()` (after the tray, so a fallback
-    can be announced as a notice; it does not need the engine).
-12. `self.attach_window()`.
+    can be announced as a notice; it does not need the engine). Its hotkey calls
+    `toggle_correction_popup`, which builds the popup when it is not there yet.
+12. `_components_ready = True`; when a window already exists (handed in), `_attach_built_window()`
+    at once (§8.1); then `QTimer.singleShot(0, self._build_deferred)`.
 13. `self.load_engine()` (§9.1) — last; `initialize_components` returns without waiting for it.
 
 ### 9.1 The first engine: `load_engine()` and `_engine_loaded(model, error)` (#50)
@@ -416,7 +448,10 @@ is built last, on a worker thread (§9.1).
 time taken when `main` was first imported (before Qt and the rest of the program). The phases,
 in the order they appear: `app start` (constructor entry: the time before it is the imports,
 the single-instance claim and the log set-up), `Qt ready` (§7 step 7), `tray shown` (§9 step
-10), then `engine ready` or `engine failed` (§9.1). They are always on: four lines per launch.
+10), then `settings window ready` and `correction popup ready` (§8.1; each carries its own step
+durations, and a first run or an early tray click puts them before or among the others),
+then `engine ready` or `engine failed` (§9.1). They are always on: six lines per launch.
+`tray shown` lists the steps of at least 0.05 s that came before it (`StartupSteps`, #69).
 
 ## 10. The correction popup's local socket
 

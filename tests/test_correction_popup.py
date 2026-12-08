@@ -994,6 +994,9 @@ class IpcCase(unittest.TestCase):
             def open_correction_popup(self, prev=None):
                 opened.append(prev)
 
+            def toggle_correction_popup(self):
+                self.correction_popup.toggle()
+
         self.host = Host()
         self.host.correction_popup = Popup()
         self.host.start_ipc_server()
