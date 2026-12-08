@@ -1712,6 +1712,93 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
+    <name>model_list</name>
+    <message>
+        <source>Available models</source>
+        <translation>可用的模型</translation>
+    </message>
+    <message>
+        <source>Model</source>
+        <translation>模型</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>大小</translation>
+    </message>
+    <message>
+        <source>State</source>
+        <translation>狀態</translation>
+    </message>
+    <message>
+        <source>Action</source>
+        <translation>動作</translation>
+    </message>
+    <message>
+        <source>Not downloaded</source>
+        <translation>未下載</translation>
+    </message>
+    <message>
+        <source>Downloaded</source>
+        <translation>已下載</translation>
+    </message>
+    <message>
+        <source>In use</source>
+        <translation>使用中</translation>
+    </message>
+    <message>
+        <source>Checksum mismatch</source>
+        <translation>檢查碼不符</translation>
+    </message>
+    <message>
+        <source>Checking…</source>
+        <translation>檢查中…</translation>
+    </message>
+    <message>
+        <source>Download failed</source>
+        <translation>下載失敗</translation>
+    </message>
+    <message>
+        <source>Downloading {percent}%</source>
+        <translation>下載中 {percent}%</translation>
+    </message>
+    <message>
+        <source>Downloading…</source>
+        <translation>下載中…</translation>
+    </message>
+    <message>
+        <source>The file does not match the release; downloading it again is recommended</source>
+        <translation>檔案與發布版本不符，建議重新下載</translation>
+    </message>
+    <message>
+        <source>Download</source>
+        <translation>下載</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Use</source>
+        <translation>使用</translation>
+    </message>
+    <message>
+        <source>Put this model into Model path; it is used once you apply the settings</source>
+        <translation>把這個模型填入「模型路徑」；按「套用」後才會使用</translation>
+    </message>
+    <message>
+        <source>Download location: {folder}</source>
+        <translation>下載位置：{folder}</translation>
+    </message>
+    <message>
+        <source>Open folder</source>
+        <translation>開啟資料夾</translation>
+    </message>
+    <message>
+        <source>Models cannot be downloaded from here</source>
+        <translation>無法從這裡下載模型</translation>
+    </message>
+</context>
+<context>
     <name>models</name>
     <message>
         <source>Please download a model first, or switch to API mode in Settings</source>
@@ -2366,10 +2453,6 @@ The third-party components shipped with the program and the full texts of their 
         <translation>尚未下載模型</translation>
     </message>
     <message>
-        <source>Download model</source>
-        <translation>下載模型</translation>
-    </message>
-    <message>
         <source>Download this model again</source>
         <translation>重新下載這個模型</translation>
     </message>
@@ -2386,6 +2469,14 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Review</source>
         <translation>檢視</translation>
+    </message>
+    <message>
+        <source>No model downloaded yet. Download one in Settings → Model download</source>
+        <translation>尚未下載模型，請到設定 → 模型下載</translation>
+    </message>
+    <message>
+        <source>Go to model download</source>
+        <translation>前往模型下載</translation>
     </message>
     <message>
         <source>the psutil package is not installed</source>
@@ -2498,10 +2589,6 @@ The third-party components shipped with the program and the full texts of their 
         <translation>下載模型</translation>
     </message>
     <message>
-        <source>The file does not match the release; downloading it again is recommended</source>
-        <translation>檔案與發布版本不符，建議重新下載</translation>
-    </message>
-    <message>
         <source>Cancel</source>
         <translation>取消</translation>
     </message>
@@ -2562,32 +2649,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>無法啟動安裝程式（{error}），仍使用目前的版本。</translation>
     </message>
     <message>
-        <source>Loading the model list…</source>
-        <translation>正在載入模型清單…</translation>
-    </message>
-    <message>
-        <source>{file} ({size})</source>
-        <translation>{file}（{size}）</translation>
-    </message>
-    <message>
-        <source>{description} Verifying…</source>
-        <translation>{description} 驗證中…</translation>
-    </message>
-    <message>
-        <source>{description} (already downloaded)</source>
-        <translation>{description}（已下載）</translation>
-    </message>
-    <message>
-        <source>Downloaded and verified</source>
-        <translation>已下載，已驗證</translation>
-    </message>
-    <message>
-        <source>Download again</source>
-        <translation>重新下載</translation>
-    </message>
-    <message>
-        <source>Download</source>
-        <translation>下載</translation>
+        <source>{file} downloaded.</source>
+        <translation>{file} 已下載完成。</translation>
     </message>
     <message>
         <source>This build cannot download models ({reason}). Copy a ggml model file into {folder} instead.</source>
@@ -2604,14 +2667,6 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Download failed: {error}</source>
         <translation>下載失敗：{error}</translation>
-    </message>
-    <message>
-        <source>Download cancelled; no model was added.</source>
-        <translation>已取消下載，沒有新增模型。</translation>
-    </message>
-    <message>
-        <source>{file} downloaded; loading it now.</source>
-        <translation>{file} 已下載完成，正在載入。</translation>
     </message>
 </context>
 <context>

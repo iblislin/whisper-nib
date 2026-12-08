@@ -275,8 +275,11 @@ class FailedLoad(Scene):
         self.configure(path)
         self.load_fails()
         self.host.model_controller = mock.Mock()
+        self.host.settings_window = mock.Mock()
         self.host.redownload_failed_model()
         self.host.model_controller.redownload.assert_called_once_with('q8_0', path)
+        # 0.2.1 #65: the progress is the model list's row, so the window opens there
+        self.host.settings_window.show_model_settings.assert_called_once_with()
 
     def test_the_redownload_action_without_a_diagnosis_does_nothing(self):
         self.host.model_controller = mock.Mock()
@@ -293,8 +296,7 @@ class Redownload(Scene):
         self.ctl = update_ui.ModelController(
             lambda: (self.client, 'enabled'), lambda t, m: self.notes.append(m),
             self.installed.append, models_dir=lambda: self.dir)
-        self.addCleanup(self.ctl._close_progress)
-        self.addCleanup(self.ctl._close_list)
+        self.addCleanup(self.ctl.shutdown)
 
     def test_the_failing_file_is_replaced_under_its_own_name_and_folder(self):
         elsewhere = os.path.join(self.root, 'my models')

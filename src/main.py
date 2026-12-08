@@ -457,7 +457,7 @@ class WhisperWriterApp(QObject):
         window.set_resource_sampler(self.resource_sampler)
         if getattr(self, 'daily_stats', None) is not None:
             window.set_activity_source(self.daily_stats.snapshot)
-        window.downloadModelRequested.connect(self.model_controller.open_dialog)
+        window.set_model_controller(self.model_controller)
         controller = getattr(self, 'update_controller', None)
         if controller is not None:
             window.set_update_controller(controller, '')
@@ -994,18 +994,31 @@ class WhisperWriterApp(QObject):
             updater.client_from_environment, self.notify, self.on_model_installed, parent=self)
 
     def on_model_installed(self, path):
+        """A verified download arrived. The engine is rebuilt only when that file is now the
+        model in use (models.resolve_model of the saved path: the newest download when no path
+        is set, or the configured file replaced in place, #62); a model downloaded while
+        another one is configured just waits for 「使用」 and 套用 (0.2.1 #65)."""
         if ConfigManager.get_config_value('model_options', 'use_api'):
             return
         if ConfigManager.get_config_value('model_options', 'local', 'backend') != 'whispercpp':
+            return
+        configured = ConfigManager.get_config_value('model_options', 'whispercpp', 'model_path')
+        in_use = models.resolve_model(configured).path
+        if in_use is None or os.path.normcase(os.path.abspath(in_use)) != \
+                os.path.normcase(os.path.abspath(path)):
             return
         self.reload_backend()
 
     def redownload_failed_model(self):
         """「重新下載這個模型」 (#62): download the model that failed to load again, over the same
-        file. Needs a catalogue model that is not known to be intact (model_check)."""
+        file. Needs a catalogue model that is not known to be intact (model_check). The
+        window opens at the Model tab's list, whose row shows the progress (0.2.1 #65)."""
         diagnosis = getattr(self, '_engine_diagnosis', None)
         if not model_check.can_redownload(diagnosis):
             return
+        show = getattr(self.settings_window, 'show_model_settings', None)
+        if callable(show):
+            show()
         self.model_controller.redownload(diagnosis.spec.key, diagnosis.path)
 
     def attach_backend_notices(self):

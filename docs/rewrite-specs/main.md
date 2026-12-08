@@ -295,8 +295,8 @@ Steps, in this order (the test records the order):
   methods, looked up when `connect_window` runs.)
 - `attach_window()` hands the window its providers: `set_runtime_provider(self.runtime_facts)`,
   `set_log_folder_opener(self.open_log_folder)`, `set_status_provider(self.status_facts)`,
-  `set_resource_sampler(self.resource_sampler)`; connects `downloadModelRequested` to
-  `model_controller.open_dialog`; and calls `set_update_controller(controller, '')` when
+  `set_resource_sampler(self.resource_sampler)`; `set_model_controller(model_controller)` (the
+  Model tab's model list reads and drives it, 0.2.1 #65); and calls `set_update_controller(controller, '')` when
   `update_controller` (default none) is not none, else
   `set_update_controller(None, <update_reason or NO_UPDATER_REASON>)` where a missing or empty
   `update_reason` falls back to the constant.
@@ -646,8 +646,12 @@ untouched (it is cleared only by a result arriving, §17.5).
 - `setup_model_download()`: `model_controller = ModelController(updater.client_from_environment,
   self.notify, self.on_model_installed, parent=self)` — the client factory is passed **uncalled**.
 - `on_model_installed(path)`: if `use_api` is truthy or `model_options.local.backend` is not
-  `'whispercpp'`, do nothing (the file waits in the models folder); else `self.reload_backend()`.
-  `path` is unused.
+  `'whispercpp'`, do nothing (the file waits in the models folder). Otherwise
+  `self.reload_backend()` only when `path` is the model now in use:
+  `models.resolve_model(<model_options.whispercpp.model_path>).path` names the same file
+  (compared as normcase(abspath)). A model downloaded while another configured model is in use
+  waits for the model list's 「使用」 and 套用 (0.2.1 #65: the download no longer rebuilds an
+  engine that would load the same model again).
 - `attach_backend_notices()`: if the engine (missing → none) has a callable `set_notifier`:
   `self.backendNotice.connect(self.notify)` and `engine.set_notifier(self.backendNotice.emit)` —
   the queued signal brings notices raised on the engine's threads back to the GUI thread.

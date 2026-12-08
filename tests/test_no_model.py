@@ -274,7 +274,8 @@ class Selftest(unittest.TestCase):
 
 
 class StatusPage(unittest.TestCase):
-    """「尚未下載模型」 and the 「下載模型」 button."""
+    """「尚未下載模型」 and the way to the model list (0.2.1 #65: the page has no download
+    button of its own any more; the notice opens the Model tab's 「可用的模型」)."""
 
     def build(self, **facts):
         from ui import status_page as sp
@@ -287,18 +288,18 @@ class StatusPage(unittest.TestCase):
         page.refresh_facts()
         return page
 
-    def test_it_says_there_is_no_model_and_offers_the_download(self):
+    def test_it_says_there_is_no_model_and_where_to_download_one(self):
         page = self.build()
         self.assertFalse(page.no_model_message.isHidden())
-        self.assertEqual(page.no_model_message.text(), '尚未下載模型')
-        self.assertEqual(page.download_button.text(), '下載模型')
+        self.assertEqual(page.no_model_message.text(), '尚未下載模型，請到設定 → 模型下載')
+        self.assertEqual(page.no_model_button.text(), '前往模型下載')
         self.assertEqual(page.table.cell(2, 1).text(), '尚未下載模型', 'the model row says so too')
 
-    def test_the_button_asks_for_the_download(self):
+    def test_the_button_asks_for_the_model_settings(self):
         page = self.build()
         asked = []
-        page.downloadModelRequested.connect(lambda: asked.append(1))
-        page.download_button.click()
+        page.openSettingsRequested.connect(lambda: asked.append(1))
+        page.no_model_button.click()
         self.assertEqual(asked, [1])
 
     def test_with_a_model_the_message_goes_and_the_name_shows(self):
@@ -307,27 +308,22 @@ class StatusPage(unittest.TestCase):
         # the table lets a long file name break at its hyphens (zero-width spaces)
         self.assertEqual(page.table.cell(2, 1).text().replace('​', ''),
                          'ggml-breeze-turbo-r32-q8_0.bin')
-        self.assertFalse(page.download_button.isHidden(), 'another model can still be fetched')
 
-    def test_the_download_is_the_primary_action_only_while_there_is_no_model(self):
-        from semantic_qt.stylesheet import PRIMARY_VARIANT, VARIANT
+    def test_the_page_has_no_download_button(self):
         page = self.build()
-        self.assertEqual(page.download_button.property(VARIANT), PRIMARY_VARIANT)
-        page.set_facts_provider(lambda: {'model': 'x.bin', 'model_missing': False})
-        page.refresh_facts()
-        self.assertNotEqual(page.download_button.property(VARIANT), PRIMARY_VARIANT)
+        self.assertFalse(hasattr(page, 'download_button'))
+        self.assertFalse(hasattr(page, 'downloadModelRequested'))
+        self.assertFalse(any(b.text() == '下載模型' for b in page.findChildren(QPushButton)))
 
-    def test_the_window_forwards_the_request(self):
+    def test_the_window_opens_the_model_list(self):
         from ui import app_window as aw
         patched_config(self)
         window = aw.AppWindow()
         self.addCleanup(window.deleteLater)
-        asked = []
-        window.downloadModelRequested.connect(lambda: asked.append(1))
-        window.status_page.download_button.click()
-        self.assertEqual(asked, [1])
-        self.assertTrue(any(isinstance(b, QPushButton) and b.text() == '下載模型'
-                            for b in window.status_page.findChildren(QPushButton)))
+        self.assertFalse(hasattr(window, 'downloadModelRequested'))
+        with mock.patch.object(window, 'bring_to_front'):
+            window.status_page.no_model_button.click()
+        self.assertIs(window.tabs.currentWidget(), window.tab_pages['model_options'])
 
 
 if __name__ == '__main__':

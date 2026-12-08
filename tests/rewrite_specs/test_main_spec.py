@@ -467,8 +467,7 @@ class WindowSpec(Base):
         window.set_log_folder_opener.assert_called_once_with(host.open_log_folder)
         window.set_status_provider.assert_called_once_with(host.status_facts)
         window.set_resource_sampler.assert_called_once_with('SAMPLER')
-        window.downloadModelRequested.connect.assert_called_once_with(
-            host.model_controller.open_dialog)
+        window.set_model_controller.assert_called_once_with(host.model_controller)
         window.set_update_controller.assert_called_once_with(controller, '')
 
     def test_attach_window_without_controller_passes_the_reason(self):
@@ -1769,13 +1768,33 @@ class ModelDownloadSpec(Base):
                                     host.on_model_installed, parent=host)
         self.assertIs(host.model_controller, cls.return_value)
 
-    def test_an_installed_model_rebuilds_the_whispercpp_engine(self):
+    def test_an_installed_model_rebuilds_the_whispercpp_engine_when_it_is_the_one_in_use(self):
         self.set('model_options.use_api', False)
         self.set('model_options.local.backend', 'whispercpp')
-        host = self.host()
-        reload = self.stub(host, 'reload_backend')
-        host.on_model_installed('/some/path')
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'ggml-x.bin')
+            with open(path, 'wb') as f:
+                f.write(b'm')
+            self.set('model_options.whispercpp.model_path', path)
+            host = self.host()
+            reload = self.stub(host, 'reload_backend')
+            host.on_model_installed(path)
         reload.assert_called_once_with()
+
+    def test_a_model_downloaded_while_another_is_configured_rebuilds_nothing(self):
+        # 0.2.1 #65: it waits for the model list's 「使用」 and 套用
+        self.set('model_options.use_api', False)
+        self.set('model_options.local.backend', 'whispercpp')
+        with tempfile.TemporaryDirectory() as tmp:
+            configured, other = (os.path.join(tmp, n) for n in ('ggml-a.bin', 'ggml-b.bin'))
+            for p in (configured, other):
+                with open(p, 'wb') as f:
+                    f.write(b'm')
+            self.set('model_options.whispercpp.model_path', configured)
+            host = self.host()
+            reload = self.stub(host, 'reload_backend')
+            host.on_model_installed(other)
+        reload.assert_not_called()
 
     def test_api_mode_or_another_engine_leaves_the_file_alone(self):
         host = self.host()

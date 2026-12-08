@@ -75,6 +75,27 @@ def asset_names(spec):
     """Every file name the model of `spec` (a ModelAsset) has had: the current one first."""
     return (spec.file,) + LEGACY_FILES.get(spec.key, ())
 
+
+def short_name(spec):
+    """The name the settings' model list shows (0.2.1 #65): the release and the variant of the
+    file name, 'r3.2 q8_0' for ggml-whisper-turbo-zhtw-r3.2-q8_0.bin."""
+    stem = spec.file[:-len('.bin')] if spec.file.endswith('.bin') else spec.file
+    return ' '.join(stem.split('-')[-2:])
+
+
+def catalogue_key(path, frozen=None, executable=None):
+    """The MODEL_ASSETS key of the model file at `path` by its name (current or legacy), or
+    the variant of an rc.5 full install's bundled model; None for any other file."""
+    if not path:
+        return None
+    name = os.path.basename(path)
+    for spec in MODEL_ASSETS:
+        if name in asset_names(spec):
+            return spec.key
+    if any(_same_path(path, b) for b in bundled_model_paths(frozen, executable)):
+        return _bundled_variant(frozen, executable)
+    return None
+
 # Free space kept beyond the model itself while downloading or copying one.
 DISK_SLACK = 256 * 1024 * 1024
 PART_SUFFIX = '.part'
