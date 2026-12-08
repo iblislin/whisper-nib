@@ -32,10 +32,13 @@ Subcommands:
     no-model-test                    the installed app-only app with no model: the no-model selftest
     models-dir-test                  the installed app finds and uses a model in a models folder
     install-test --fresh             ... and the models folder holds no legacy model name (#42)
-    legacy-upgrade-test              the win-v0.2.0 full MSI, then this build's app-only and full
-                                     MSIs over it: the old-name model is kept and used (#42); the
-                                     rename (#44): new exe path, shim at the old path, shortcuts,
-                                     data folders, GPU preferences
+    previous-upgrade-test            the previous PUBLIC release of this repository (its app-only and
+                                     full MSIs, verified), then this build's MSIs over it: an
+                                     upgrade and not a second install, the shim at the old path
+                                     (when the previous release installed one) still starts the new
+                                     exe, data folders and the model are kept, an uninstall is clean
+                                     (#6). No previous release is a failure, except for the first
+                                     public release (0.2.2)
     next-version --version V         print the update test's target version (patch + 1, numeric)
     restage-version                  copy a staged package with another build-info.json version
     update-test                      the in-app update end to end, no network (#77): the
@@ -1086,10 +1089,7 @@ def cmd_models_dir_test(args):
     ok(f'the app-only install transcribes with a model from a models folder of its own ({folder})')
 
 
-LEGACY_VERSION = '0.2.0'           # the release whose full MSI installed the model under its old name
-
-
-def legacy_msi_name(version=LEGACY_VERSION, variant=FULL_VARIANT):
+def legacy_msi_name(version, variant=FULL_VARIANT):
     """The asset name of an older release's MSI (src/whisperwriter/updater.py msi_asset_name);
     also the name 0.1.3-0.2.1 updaters look for, hence the copy of the app MSI (#44 Q6)."""
     return f'WhisperWriter-zhTW-{version}-{variant}.msi'
@@ -1236,51 +1236,6 @@ def only_product(variant):
     return products[0][1]
 
 
-# The GPU preferences seeded before the upgrade (#44 Q3): the old exe and the old server have
-# one, the new server already has a DIFFERENT one that must survive, the new exe has none.
-GPU_PREFS_KEY = r'Software\Microsoft\DirectX\UserGpuPreferences'
-GPU_HIGH = 'GpuPreference=2;'
-GPU_SAVING = 'GpuPreference=1;'
-
-
-def gpu_pref_paths(environ=None):
-    """(old exe, old server, new exe, new server): the value names Windows keys them by."""
-    server = os.path.join('whisper.cpp', 'whisper-server.exe')
-    return (shim_path(environ), os.path.join(legacy_install_dir(environ), server),
-            installed_exe(environ), os.path.join(install_dir(environ), server))
-
-
-def seed_gpu_preferences():
-    import winreg
-    old_exe, old_server, new_exe, new_server = gpu_pref_paths()
-    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, GPU_PREFS_KEY, 0, winreg.KEY_ALL_ACCESS) as k:
-        winreg.SetValueEx(k, old_exe, 0, winreg.REG_SZ, GPU_HIGH)
-        winreg.SetValueEx(k, old_server, 0, winreg.REG_SZ, GPU_HIGH)
-        winreg.SetValueEx(k, new_server, 0, winreg.REG_SZ, GPU_SAVING)
-        try:
-            winreg.DeleteValue(k, new_exe)
-        except FileNotFoundError:
-            pass
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, APP_REG_KEY + r'\App', 0, winreg.KEY_ALL_ACCESS) as k:
-            winreg.DeleteValue(k, 'GpuPreferencesCopied')
-    except FileNotFoundError:
-        pass
-    ok(f'seeded GPU preferences: {old_exe}, {old_server} = {GPU_HIGH}; {new_server} = {GPU_SAVING}')
-
-
-def check_gpu_preferences():
-    """After the new exe ran: the old exe's value was copied to the new exe; the new server's own
-    value was NOT overwritten; the old values are still there."""
-    old_exe, old_server, new_exe, new_server = gpu_pref_paths()
-    got = {p: read_hkcu(GPU_PREFS_KEY, p) for p in (old_exe, old_server, new_exe, new_server)}
-    print(f'GPU preferences: {got}')
-    want = {old_exe: GPU_HIGH, old_server: GPU_HIGH, new_exe: GPU_HIGH, new_server: GPU_SAVING}
-    if got != want:
-        fail(f'GPU preferences {got}, expected {want}')
-    ok('GPU preference copied to the new exe; the new server kept its own; the old values stay')
-
-
 def check_runs_new_exe(rep):
     """The selftest report came from the NEW exe (sys.executable), whatever path was started."""
     got = os.path.normcase(os.path.normpath(rep.get('executable') or ''))
@@ -1315,8 +1270,8 @@ def run_through_shim(wav, report, load_only, timeout=600):
 
 def clean_rename_state(environ=None):
     """CI runner only: forget what earlier steps of this run left (the fresh install's WhisperNib
-    data folders), so the folder rule (#44 Q4/Q5) can only see what the 0.2.0 MSI and this test put
-    there."""
+    data folders), so the folder rule (#44 Q4/Q5) can only see what the previous release's MSI
+    and this test put there."""
     environ = os.environ if environ is None else environ
     for base in (environ['APPDATA'], environ['LOCALAPPDATA']):
         for name in (app_paths.NEW_APP_DIR_NAME, app_paths.LEGACY_APP_DIR_NAME):
@@ -1326,129 +1281,313 @@ def clean_rename_state(environ=None):
                 print(f'removed {path} (left by an earlier step of this run)')
 
 
-def cmd_legacy_upgrade_test(args):
-    """
-    #42 and #44, what only a real Windows Installer can show: a machine that had the win-v0.2.0
-    full MSI (WhisperWriter.exe in Programs\\WhisperWriter-zhTW; its model in
-    %LOCALAPPDATA%\\WhisperWriter\\models under the OLD name, a permanent component) upgrades to
-    this build (WhisperNib).
+def _is_file(path):
+    return os.path.isfile(path) and os.path.getsize(path) > 0
 
-    1. Starts from no product and none of the app's data folders (CI runner only, see
-       clean_rename_state), so every old name can only come from the 0.2.0 MSI. GPU preferences
-       are seeded for the old paths.
-    2. The 0.2.0 full MSI; a recording marker in %APPDATA%\\WhisperWriter (a used install).
-    3. This build's app-only MSI over it (what the in-app updater runs): one product, named
-       WhisperNib; WhisperNib.exe at the new path; the rename shim alone at the old path with its
-       marker; the old shortcut and key gone, the new shortcut there; the old-name model kept and
-       used; config in %APPDATA%\\WhisperWriter and no WhisperNib data folder created (Q4); the
-       GPU preference carried over without overwriting; and starting the OLD path runs the NEW
-       exe.
-    4. This build's full MSI over that: the shim stays (its marker), BOTH model files are in
-       %LOCALAPPDATA%\\WhisperWriter\\models (Q5: the MSI follows the app's folder rule), same
-       size, and the app transcribes.
-    5. Uninstall: both model files stay; shim, old folder and marker are gone.
+
+# --- the upgrade from the previous public release (#6) ------------------------------------------
+
+# The first release this repository published (win-v0.2.2). It has no earlier release to upgrade
+# from; every later build must find one, and the step fails when it does not.
+FIRST_PUBLIC_VERSION = (0, 2, 2)
+# A final release only: an -rc tag, a draft and a pre-release are never "the previous public
+# release" (a release candidate is what the beta channel sees, not what a user upgrades from).
+PREVIOUS_TAG_RE = re.compile(r'win-v(\d+\.\d+\.\d+)')
+
+Previous = collections.namedtuple('Previous', 'version tag assets')
+
+
+def version_order(version):
+    """Sort key of x.y.z / x.y.z-rc.N with semver precedence: an rc sorts below its final release."""
+    m = VERSION_RE.fullmatch(version or '')
+    if not m:
+        fail(f'version {version!r} is not x.y.z or x.y.z-rc.N')
+    x, y, z, rc = m.groups()
+    return (int(x), int(y), int(z), 0 if rc else 1, int(rc[len('-rc.'):]) if rc else 0)
+
+
+def numeric_version(version):
+    """The MSI ProductVersion of a build version: x.y.z (a release candidate gets its final's)."""
+    return '.'.join(str(n) for n in version_order(version)[:3])
+
+
+def pick_previous(version, releases):
     """
+    (Previous, None) for the release a build of `version` must upgrade from, or (None, note) when
+    no such release is expected; fails when one is missing.
+
+    The previous release is the highest FINAL win-vX.Y.Z release (not a draft, not a pre-release)
+    that is older than `version` with semver precedence, so 0.2.3-rc.1 and 0.2.3 both upgrade from
+    0.2.2, and a build of 0.2.2 itself finds nothing older.
+
+    No such release:
+      - a build below the first public release (the default 0.0.<run> of a manual run) is not
+        what this step is about: (None, note);
+      - the first public release itself (0.2.2, release candidates included) has nothing to
+        upgrade from: (None, note);
+      - anything else FAILS (#6): a missing previous release must never look like a pass.
+    """
+    this = version_order(version)
+    core = this[:3]
+    if core < FIRST_PUBLIC_VERSION:
+        return None, (f'{version} is below the first public release '
+                      f'{".".join(map(str, FIRST_PUBLIC_VERSION))}: no public release can be older')
+    best = None
+    held_back = []
+    for rel in releases or []:
+        m = PREVIOUS_TAG_RE.fullmatch(rel.get('tag_name') or '')
+        if not m or version_order(m.group(1)) >= this:
+            continue
+        if rel.get('draft') or rel.get('prerelease'):
+            held_back.append(rel['tag_name'])
+            continue
+        order = version_order(m.group(1))
+        if best is None or order > best[0]:
+            best = (order, m.group(1), rel)
+    if best is not None:
+        _, found, rel = best
+        return Previous(found, rel['tag_name'], list(rel.get('assets') or [])), None
+    if core == FIRST_PUBLIC_VERSION:
+        return None, f'{version} is the first public release: there is no earlier one to upgrade from'
+    hint = (f'; {", ".join(held_back)} exist but are a draft or still marked pre-release: '
+            'publish it as a regular release') if held_back else ''
+    fail(f'no final win-v* release older than {version} among {len(releases or [])} release(s)'
+         f'{hint}. Only the first public release may be built without one')
+
+
+def parse_json_pages(text):
+    """The releases of `gh api --paginate`: one JSON array per page, back to back, flattened."""
+    decoder = json.JSONDecoder()
+    found, at = [], 0
+    while True:
+        while at < len(text) and text[at].isspace():
+            at += 1
+        if at >= len(text):
+            return found
+        page, at = decoder.raw_decode(text, at)
+        found.extend(page if isinstance(page, list) else [page])
+
+
+def list_releases(repo, runner=subprocess.run):
+    cmd = ['gh', 'api', f'repos/{repo}/releases?per_page=100', '--paginate']
+    print('$', ' '.join(cmd), flush=True)
+    r = runner(cmd, check=True, capture_output=True, text=True)
+    return parse_json_pages(r.stdout)
+
+
+def previous_asset_names(version):
+    """{variant: file name} of the previous release's two MSIs: the app-only and the full one."""
+    return {variant: msi_name(version, variant) for variant in (APP_VARIANT, FULL_VARIANT)}
+
+
+def check_previous_assets(previous):
+    """The previous release carries both MSIs and the checksums, uploaded. A release without them
+    is a broken release and fails the step: it never makes the step fall back to an older one."""
+    have = {a.get('name') for a in previous.assets if a.get('state', 'uploaded') == 'uploaded'}
+    missing = [n for n in (*previous_asset_names(previous.version).values(), models.SUMS_FILE)
+               if n not in have]
+    if missing:
+        fail(f'{previous.tag} lacks {missing}: it cannot be the release to upgrade from')
+
+
+def download_previous(previous, repo, out, runner=subprocess.run):
+    """Download the previous release's MSIs and checksums into `out`, verified; {variant: path}."""
+    names = previous_asset_names(previous.version)
+    cmd = ['gh', 'release', 'download', previous.tag, '-R', repo, '-D', out, '--clobber',
+           '-p', models.SUMS_FILE] + [arg for n in names.values() for arg in ('-p', n)]
+    print('$', ' '.join(cmd), flush=True)
+    runner(cmd, check=True)
+    paths = {variant: os.path.join(out, name) for variant, name in names.items()}
+    verify_files(os.path.join(out, models.SUMS_FILE), list(paths.values()))
+    return paths
+
+
+def product_version_of(variant, version):
+    """Exactly one product is installed, it is the `variant` one, named WhisperNib, and Windows
+    Installer says its version is `version`. Returns its name."""
+    name = only_product(variant)
+    if not name.startswith(APP_DISPLAY_PREFIX):
+        fail(f'the installed product is named {name!r}, not {APP_DISPLAY_PREFIX} ...')
+    got = installed_version(installed_products()[0][0])
+    if got != version:
+        fail(f'{name} is version {got!r}, expected {version!r}')
+    return name
+
+
+def shim_installed(environ=None):
+    """Whether an older install's rename shim is on this machine (the folder or the marker)."""
+    return shim_expected(False, os.path.isdir(legacy_install_dir(environ)),
+                         read_hkcu(APP_REG_KEY, SHIM_MARKER_VALUE) is not None)
+
+
+def data_folders(environ=None):
+    """(the %APPDATA% folder in use, the %LOCALAPPDATA% folder in use, the other candidates of
+    both): what the folder rule (#44 Q4) picked now, and the folders it did not pick."""
+    environ = os.environ if environ is None else environ
+    roaming = app_paths.user_data_dir(environ)
+    local = os.path.dirname(models.models_dir(environ))
+    others = list(app_paths.user_data_dir_candidates(environ)[1:])
+    others += [os.path.dirname(d) for d in models.model_dirs(environ)[1:]]
+    return roaming, local, others
+
+
+def data_marker(environ=None):
+    """A file the upgrade must leave in the user-data folder (a stand-in for a recording)."""
+    return os.path.join(data_folders(environ)[0], app_paths.RECORDINGS_DIR_NAME, MARKER_NAME)
+
+
+def write_upgrade_markers(environ=None):
+    """Mark the machine as a used one: a recording-like file beside the config, and the models
+    folder's marker. Returns the paths an upgrade and an uninstall must both leave."""
+    path = data_marker(environ)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write('left by ci.py previous-upgrade-test; an upgrade must keep using this folder\n')
+    return [path, write_models_marker(environ)]
+
+
+Prior = collections.namedtuple('Prior', 'shim model model_size folders markers')
+
+
+def snapshot_prior(variant, version, environ=None):
+    """The machine right after the previous release's `variant` MSI went on: one product of that
+    version, a model in the models folder (any name: the previous release's own), whether it
+    installed a rename shim, and the data folders in use. Markers are written here, so everything
+    after this point is an upgrade of a used machine."""
+    product_version_of(variant, version)
+    found = models.downloaded_models(environ)
+    if not found:
+        fail('the previous release left no model in the models folder: nothing to keep')
+    model = found[0][0]
+    markers = write_upgrade_markers(environ)
+    shim = shim_installed(environ)
+    print(f"previous release: {os.path.basename(model)} ({os.path.getsize(model)} bytes), "
+          f"rename shim {'installed' if shim else 'not installed'}, data folders {data_folders(environ)[:2]}")
+    return Prior(shim, model, os.path.getsize(model), data_folders(environ), markers)
+
+
+def check_kept(prior):
+    """After an upgrade or an uninstall: the model of the previous release, the markers and the
+    data folders are as they were (#6: data folders reused, model kept)."""
+    if not _is_file(prior.model) or os.path.getsize(prior.model) != prior.model_size:
+        fail(f'{prior.model} is gone or changed: an upgrade or an uninstall must keep the model')
+    for marker in prior.markers:
+        if not os.path.isfile(marker):
+            fail(f'{marker} is gone: an upgrade or an uninstall touched the user data')
+    now = data_folders()
+    if now[:2] != prior.folders[:2]:
+        fail(f'the data folders in use changed from {prior.folders[:2]} to {now[:2]}')
+    for other in now[2]:
+        if os.path.exists(other) and other not in prior.folders[2]:
+            fail(f'{other} appeared: the upgrade must keep using {prior.folders[:2]}')
+    ok(f'model {os.path.basename(prior.model)}, markers and data folders kept')
+
+
+def check_upgraded(label, variant, prior, args):
+    """This build's `variant` MSI went over the previous release: ONE product (a replacement, not
+    a second install) of this build's version; the new exe; the shim at the old path when the
+    previous release had one, and it starts the new exe; the model and the user data kept; and the
+    installed app loads the model it found."""
+    product_version_of(variant, numeric_version(args.version))
+    exe = installed_exe()
+    if not _is_file(exe):
+        fail(f'{exe} missing after the upgrade')
+    check_variant_layout(variant, install_dir())
+    check_shortcuts()
+    check_kept(prior)
+    if prior.shim:
+        check_shim()
+    else:
+        check_no_shim()
+        print('::notice::the previous release installed no rename shim, so the shim-starts-the-new-exe '
+              'check has nothing to run on this machine', flush=True)
+    expect_models = {os.path.basename(prior.model), MODEL_NAME[FULL_VARIANT]} if variant == FULL_VARIANT \
+        else {os.path.basename(prior.model)}
+    rep = run_selftest(exe, args.wav, os.path.join(args.report_dir, f'selftest-previous-{label}.json'),
+                       extra=load_only_flag(args.load_only))
+    check_selftest_report(rep, expect_probe=expected_probe(), variant=variant, version=args.version,
+                          model_source='models_dir', load_only=args.load_only)
+    if rep.get('model_file') not in expect_models:
+        fail(f"the model in use is {rep.get('model_file')!r}, expected one of {sorted(expect_models)}")
+    check_runs_new_exe(rep)
+    if os.path.normcase(os.path.dirname(rep.get('config_path') or '')) != os.path.normcase(prior.folders[0]):
+        fail(f"the upgraded app uses {rep.get('config_path')!r}, not a config in {prior.folders[0]}")
+    if prior.shim:
+        rep = run_through_shim(args.wav, os.path.join(args.report_dir, f'selftest-previous-{label}-shim.json'),
+                               load_only=True)
+        check_selftest_report(rep, expect_probe=expected_probe(), variant=variant, version=args.version,
+                              model_source='models_dir', load_only=True)
+        check_runs_new_exe(rep)
+        ok(f'starting the old path {shim_path()} runs {installed_exe()}')
+    ok(f'{label}: upgraded to {args.version} as one product; the previous release\'s data is in use')
+
+
+def check_uninstalled(prior):
+    """Nothing is registered, the program and the shim are gone; the model and the user data stay
+    (the full MSI's model is a permanent component, and settings are never the MSI's)."""
+    if installed_products():
+        fail(f'still registered after the uninstall: {installed_products()}')
+    if os.path.exists(installed_exe()):
+        fail(f'{installed_exe()} still present after the uninstall')
+    left = [os.path.join(d, f) for d, _, fs in os.walk(install_dir()) for f in fs] \
+        if os.path.isdir(install_dir()) else []
+    print(f'leftover files in the install dir: {left}')
+    check_no_shim()
+    check_kept(prior)
+    ok('uninstalled cleanly; model and user data stay')
+
+
+def run_previous_upgrade(args, previous, old):
+    """The two upgrade paths, each ending in an uninstall (so the second starts on a clean machine
+    that still has the first one's model and data):
+      1. previous FULL -> this APP (what the in-app updater leaves a full install with) -> this
+         FULL (a manual install) -> uninstall;
+      2. previous APP -> this APP (the in-app update itself) -> uninstall."""
+    new = {APP_VARIANT: os.path.abspath(args.app_msi), FULL_VARIANT: os.path.abspath(args.full_msi)}
+
+    def log(name):
+        return os.path.join(args.log_dir, f'previous-{name}.log')
+
+    msiexec('/i', old[FULL_VARIANT], log=log('1-prev-full'))
+    prior = snapshot_prior(FULL_VARIANT, previous.version)
+    msiexec('/i', new[APP_VARIANT], log=log('1-this-app'))
+    check_upgraded('full-to-app', APP_VARIANT, prior, args)
+    msiexec('/i', new[FULL_VARIANT], log=log('1-this-full'))
+    check_upgraded('app-to-full', FULL_VARIANT, prior, args)
+    msiexec('/x', new[FULL_VARIANT], log=log('1-uninstall'))
+    check_uninstalled(prior)
+
+    msiexec('/i', old[APP_VARIANT], log=log('2-prev-app'))
+    prior = snapshot_prior(APP_VARIANT, previous.version)
+    msiexec('/i', new[APP_VARIANT], log=log('2-this-app'))
+    check_upgraded('app-to-app', APP_VARIANT, prior, args)
+    msiexec('/x', new[APP_VARIANT], log=log('2-uninstall'))
+    check_uninstalled(prior)
+    for marker in prior.markers[1:]:
+        remove_models_marker(marker)
+
+
+def cmd_previous_upgrade_test(args):
+    """
+    #6, what only Windows Installer can show: the previous PUBLIC release (the newest final
+    win-vX.Y.Z release of this repository older than this build) is installed from its own
+    verified MSIs, then this build's. See pick_previous for the rule when there is none, and
+    run_previous_upgrade / check_upgraded for what is asserted.
+    """
+    repo = args.repo or os.environ.get('GITHUB_REPOSITORY')
+    if not repo:
+        fail('GITHUB_REPOSITORY is not set and no --repo was given')
+    previous, note = pick_previous(args.version, list_releases(repo))
+    if previous is None:
+        print(f'::notice::previous-release upgrade test not run: {note}', flush=True)
+        return
+    ok(f'upgrading from {previous.tag} to {args.version}')
+    check_previous_assets(previous)
     if installed_products():
         fail(f'a product is still installed: {installed_products()}; run this after the uninstall')
     clean_rename_state()
-    old_q8 = models.LEGACY_FILES[FULL_VARIANT][0]
-    legacy_models = os.path.join(os.environ['LOCALAPPDATA'], app_paths.LEGACY_APP_DIR_NAME, 'models')
-    new_models = os.path.join(os.environ['LOCALAPPDATA'], app_paths.NEW_APP_DIR_NAME, 'models')
-    old_path = os.path.join(legacy_models, old_q8)
-    new_path = os.path.join(legacy_models, MODEL_NAME[FULL_VARIANT])
-    seed_gpu_preferences()
     with tempfile.TemporaryDirectory() as tmp:
-        repo = args.repo or os.environ.get('GITHUB_REPOSITORY')
-        if not repo:
-            fail('GITHUB_REPOSITORY is not set and no --repo was given')
-        name = legacy_msi_name(args.version)
-        cmd = ['gh', 'release', 'download', 'win-v' + args.version, '-R', repo, '-D', tmp,
-               '-p', name, '-p', models.SUMS_FILE]
-        print('$', ' '.join(cmd), flush=True)
-        subprocess.run(cmd, check=True)
-        old_msi = os.path.join(tmp, name)
-        verify_files(os.path.join(tmp, models.SUMS_FILE), [old_msi])
-
-        msiexec('/i', old_msi, log=os.path.join(args.log_dir, 'legacy-0-old-full.log'))
-        only_product(FULL_VARIANT)
-        if not _is_file(old_path):
-            fail(f'the {args.version} full MSI did not install {old_path}')
-        if not _is_file(shim_path()) or os.path.getsize(shim_path()) <= SHIM_MAX_BYTES:
-            fail(f'the {args.version} MSI did not install its WhisperWriter.exe at {shim_path()}')
-        if not os.path.isfile(start_menu(LEGACY_SHORTCUT_NAME)):
-            fail(f'the {args.version} MSI left no {LEGACY_SHORTCUT_NAME}')
-        ok(f'the {args.version} full MSI installed {old_q8} ({os.path.getsize(old_path)} bytes), '
-           f'{shim_path()} and {LEGACY_SHORTCUT_NAME}')
-    old_appdata = os.path.join(os.environ['APPDATA'], app_paths.LEGACY_APP_DIR_NAME)
-    os.makedirs(os.path.join(old_appdata, app_paths.RECORDINGS_DIR_NAME), exist_ok=True)
-    with open(os.path.join(old_appdata, app_paths.RECORDINGS_DIR_NAME, MARKER_NAME), 'w', encoding='utf-8') as f:
-        f.write('a recording of the old install; the upgrade must keep using this folder\n')
-    exe = installed_exe()
-
-    msiexec('/i', os.path.abspath(args.app_msi), log=os.path.join(args.log_dir, 'legacy-1-app.log'))
-    name = only_product(APP_VARIANT)
-    if not name.startswith(APP_DISPLAY_PREFIX):
-        fail(f'the upgraded product is named {name!r}, not {APP_DISPLAY_PREFIX} ...')
-    if not _is_file(exe):
-        fail(f'{exe} missing after the upgrade')
-    check_shim()
-    check_shortcuts()
-    if not _is_file(old_path):
-        fail(f'{old_path} is gone after the app-only upgrade')
-    os.utime(old_path, None)
-    rep = run_selftest(exe, args.wav, os.path.join(args.report_dir, 'selftest-legacy-app.json'),
-                       extra=load_only_flag(args.load_only))
-    check_selftest_report(rep, expect_probe=expected_probe(), variant=APP_VARIANT,
-                          model_source='models_dir', model_file=old_q8, load_only=args.load_only)
-    check_runs_new_exe(rep)
-    if os.path.normcase(os.path.dirname(rep.get('config_path') or '')) != os.path.normcase(old_appdata):
-        fail(f"the upgraded app uses {rep.get('config_path')!r}, not a config in {old_appdata} (Q4)")
-    for base in (os.environ['APPDATA'], os.environ['LOCALAPPDATA']):
-        made = os.path.join(base, app_paths.NEW_APP_DIR_NAME)
-        if os.path.exists(made):
-            fail(f'the upgraded app created {made}: it must keep using the old folders (Q4)')
-    check_gpu_preferences()
-    ok(f'the app-only upgrade keeps and uses {old_q8} and the old data folders')
-
-    rep = run_through_shim(args.wav, os.path.join(args.report_dir, 'selftest-legacy-shim.json'),
-                           load_only=True)
-    check_selftest_report(rep, expect_probe=expected_probe(), variant=APP_VARIANT,
-                          model_source='models_dir', model_file=old_q8, load_only=True)
-    check_runs_new_exe(rep)
-    ok(f'starting the old path {shim_path()} runs {installed_exe()}')
-
-    msiexec('/i', os.path.abspath(args.full_msi), log=os.path.join(args.log_dir, 'legacy-2-full.log'))
-    only_product(FULL_VARIANT)
-    check_shim()            # kept on a later upgrade: the marker / the old folder
-    for path in (old_path, new_path):
-        if not _is_file(path):
-            fail(f'{path} is missing after the new full MSI went over the old model '
-                 '(Q5: the full MSI must use the old models folder on an upgraded machine)')
-    if os.path.exists(os.path.join(new_models, MODEL_NAME[FULL_VARIANT])):
-        fail(f'the full MSI also put its model in {new_models} (Q5)')
-    if os.path.getsize(old_path) != os.path.getsize(new_path):
-        fail(f'{old_path} and {new_path} differ in size: not the same model')
-    rep = run_selftest(exe, args.wav, os.path.join(args.report_dir, 'selftest-legacy-full.json'),
-                       extra=load_only_flag(args.load_only))
-    check_selftest_report(rep, expect_probe=expected_probe(), variant=FULL_VARIANT,
-                          model_source='models_dir', load_only=args.load_only)
-    if rep.get('model_file') not in (old_q8, MODEL_NAME[FULL_VARIANT]):
-        fail(f"the model in use is {rep.get('model_file')!r}, neither name of the q8_0 model")
-    ok(f"the new full MSI over the old model: both files kept in {legacy_models}, "
-       f"the app uses {rep.get('model_file')}")
-
-    msiexec('/x', os.path.abspath(args.full_msi), log=os.path.join(args.log_dir, 'legacy-3-uninstall.log'))
-    if installed_products():
-        fail(f'still registered after uninstall: {installed_products()}')
-    for path in (old_path, new_path):
-        if not _is_file(path):
-            fail(f'{path} is gone after the uninstall: both are permanent')
-    check_no_shim()
-    ok('uninstalled; both model files stay; the shim and its marker are gone')
-
-
-def _is_file(path):
-    return os.path.isfile(path) and os.path.getsize(path) > 0
+        run_previous_upgrade(args, previous, download_previous(previous, repo, tmp))
 
 
 # --- the in-app update, end to end (#77) -------------------------------------------------------
@@ -1999,16 +2138,15 @@ def main(argv=None):
     p.add_argument('--repo', help='owner/name (default: $GITHUB_REPOSITORY)')
     p.set_defaults(func=cmd_check_legacy_models)
 
-    p = sub.add_parser('legacy-upgrade-test')
-    for name in ('--app-msi', '--full-msi', '--wav'):
+    p = sub.add_parser('previous-upgrade-test')
+    for name in ('--app-msi', '--full-msi', '--wav', '--version'):
         p.add_argument(name, required=True)
-    p.add_argument('--version', default=LEGACY_VERSION, help='the older release (win-v<version>)')
     p.add_argument('--repo', help='owner/name (default: $GITHUB_REPOSITORY)')
     p.add_argument('--log-dir', default='logs')
     p.add_argument('--report-dir', default='logs')
     p.add_argument('--load-only', action='store_true',
                    help='the installed app starts its engine and stops: no transcription (#12)')
-    p.set_defaults(func=cmd_legacy_upgrade_test)
+    p.set_defaults(func=cmd_previous_upgrade_test)
 
     p = sub.add_parser('no-model-test')
     for name in ('--wav', '--report', '--variant'):

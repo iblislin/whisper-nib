@@ -456,30 +456,25 @@ jobs:
           NEXT_MSI: ${{ steps.next.outputs.msi }}
         run: python packaging/windows/ci.py update-test --old-msi out/WhisperNib-$env:VERSION-app.msi --new-msi $env:NEXT_MSI --new-version $env:NEXT_VERSION --log-dir logs
 
-      # #42, what only Windows Installer can show: a machine with the win-v0.2.0 full MSI (its
-      # model in the models folder under the OLD name, a permanent component) takes this build's
-      # app-only MSI (the in-app update) and then its full MSI (a manual install): no installer
-      # error, the old-name file is kept and used, and the new full MSI adds the new name beside
-      # it. #44 (the rename): WhisperNib.exe at the new path, the shim alone at the old path and
-      # starting the new exe, shortcuts, the old data folders kept, the GPU preference carried
-      # over, the full MSI's model in the old models folder. Versions from 0.2.1 only (the f16
-      # rule's other side): an older version is a downgrade that MajorUpgrade refuses. A test
-      # build (workflow_dispatch) runs it when given such a version, e.g. 0.2.2-rc.1.
-      - name: Upgrade from the win-v0.2.0 full MSI (legacy model name, rename shim)
-        if: steps.f16.outputs.build == 'false'
+      # #6, what only Windows Installer can show: the PREVIOUS PUBLIC release of this repository
+      # (the newest final win-vX.Y.Z release older than this build; its app-only and full MSIs,
+      # downloaded and checked against its SHA256SUMS.txt) goes on first, then this build's MSIs
+      # over it, twice: previous full -> this app-only -> this full -> uninstall, and previous
+      # app-only -> this app-only (the in-app update) -> uninstall. Asserted by ci.py: one
+      # product of the new version each time (an upgrade, not a second install), the new
+      # exe, the rename shim at the old path starting the new exe when the previous release had
+      # installed one, the data folders and the model kept and used, and an uninstall that leaves
+      # nothing but the model and the user's data. There is deliberately no condition on this
+      # step and no "skip when missing" in it: with no previous public release it FAILS, except
+      # for the first public release (0.2.2), a release candidate of it, and a build below it
+      # (a manual run's default 0.0.<run>); ci.py pick_previous decides, and tests pin it. A test
+      # build (workflow_dispatch) therefore needs a version above the newest release, e.g. the
+      # next patch version with -rc.1.
+      - name: Upgrade from the previous public release (app-only and full MSI)
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.v.outputs.version }}
-        # The win-v0.2.0 MSIs carry the old build's embedded update token, so they are never
-        # republished in this public repository; without that release here the arm is skipped
-        # (it ran green in the previous repository's CI on the same upgrade code).
-        run: |
-          gh release view win-v0.2.0 -R $env:GITHUB_REPOSITORY *> $null
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host "::notice::legacy upgrade test skipped: win-v0.2.0 is not a release of this repository"
-            exit 0
-          }
-          python packaging/windows/ci.py legacy-upgrade-test --load-only --app-msi out/WhisperNib-$env:VERSION-app.msi --full-msi out/WhisperNib-$env:VERSION-q8_0.msi --wav wcpp-out/samples/jfk.wav
+        run: python packaging/windows/ci.py previous-upgrade-test --load-only --version $env:VERSION --app-msi out/WhisperNib-$env:VERSION-app.msi --full-msi out/WhisperNib-$env:VERSION-q8_0.msi --wav wcpp-out/samples/jfk.wav
 
       # One publishing step, after every test: the release, every MSI (app-only, full q8_0 and,
       # below 0.2.1, full f16), the source zip, then SHA256SUMS.txt over ALL of them LAST (the

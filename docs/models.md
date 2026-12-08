@@ -150,8 +150,10 @@ and every old name is recognised for ever (`models.LEGACY_*`):
 
 No user file is renamed and no config is rewritten. A manual install of a new full MSI over a
 0.2.0 full install leaves both files (the old one is a permanent component of the old product);
-the release notes say the old one may be deleted. CI exercises that upgrade on Windows from
-0.2.1 on (`ci.py legacy-upgrade-test`).
+the release notes say the old one may be deleted. CI exercised that upgrade on Windows from
+0.2.1 on (`ci.py legacy-upgrade-test`) until the move to the public repository, whose releases do
+not include 0.2.0 (it embedded an update token); since #6 CI upgrades from the previous public
+release instead (`ci.py previous-upgrade-test`, `docs/windows-msi.md`).
 
 ## CI (`.github/workflows/windows-msi.yml`)
 

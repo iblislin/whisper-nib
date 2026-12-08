@@ -588,7 +588,7 @@ class RenameWix(unittest.TestCase):
         self.assertEqual(row.get('IncludeMaximum'), 'no')
         from whisperwriter import updater
         key = lambda v: updater.version_key(updater.parse_version(v))   # noqa: E731
-        self.assertLess(key(ci.LEGACY_VERSION), key(ci.FIRST_NIB_VERSION))
+        self.assertLess(key('0.2.0'), key(ci.FIRST_NIB_VERSION))
         self.assertLess(key('0.2.1'), key(ci.FIRST_NIB_VERSION), 'the last old-name release is below it')
 
     def test_the_old_folder_and_the_marker_are_searched_where_the_shim_puts_them(self):
@@ -905,17 +905,6 @@ class RenameChecks(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.run_check(lambda: ci.check_runs_new_exe({}))
 
-    def test_the_gpu_preference_paths_are_the_ones_the_app_copies(self):
-        sys.path.insert(0, os.path.join(REPO, 'src'))
-        from whisperwriter import legacy_install
-        old_exe, old_server, new_exe, new_server = ci.gpu_pref_paths()
-        self.assertEqual(ci.GPU_PREFS_KEY, legacy_install.GPU_PREFS_KEY)
-        import ntpath
-        norm = ntpath.normpath          # legacy_install builds Windows paths, also on Linux
-        pairs = legacy_install.path_pairs(ci.install_dir(), new_exe)
-        self.assertEqual([tuple(norm(p) for p in pair) for pair in pairs],
-                         [(norm(old_exe), norm(new_exe)), (norm(old_server), norm(new_server))])
-
 
 # --- #77: the in-app update arm (update-test); its platform-neutral parts --------------------
 
@@ -1050,10 +1039,10 @@ class UpdateArm(unittest.TestCase):
         self.assertNotIn('if:', step, 'runs on tag and workflow_dispatch builds alike')
         self.assertIn('ci.py next-version', text)
         self.assertIn('ci.py restage-version', text)
-        # after the Uninstall step, so the machine is clean, and before the legacy upgrade
+        # after the Uninstall step, so the machine is clean, and before the previous-release upgrade
         self.assertLess(text.index('- name: Uninstall'), text.index('- name: In-app update from a local MSI'))
         self.assertLess(text.index('- name: In-app update from a local MSI'),
-                        text.index('- name: Upgrade from the win-v0.2.0 full MSI'))
+                        text.index('- name: Upgrade from the previous public release'))
 
 
 if __name__ == '__main__':
