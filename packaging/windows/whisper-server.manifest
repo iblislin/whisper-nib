@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!--
+  Embedded into whisper-server.exe by build-whispercpp.ps1 (mt.exe), #79.
+
+  activeCodePage UTF-8 (Windows 10 1903 and later) makes the process's ANSI code page UTF-8:
+  its narrow argv and the ANSI file APIs then carry a path with Chinese characters intact,
+  which whisper.cpp's -m / -vm need. Older Windows ignores the element; the app then falls
+  back to the 8.3 short path (whispercpp_backend.process_paths).
+-->
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <!-- Windows 10 and 11 -->
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+    </application>
+  </compatibility>
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
+    </windowsSettings>
+  </application>
+</assembly>

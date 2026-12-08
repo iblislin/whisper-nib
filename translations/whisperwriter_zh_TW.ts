@@ -2775,6 +2775,10 @@ The third-party components shipped with the program and the full texts of their 
         <source>whisper-server still failed after a restart; this dictation has no transcription. Please restart WhisperNib and send {logs} to the developer</source>
         <translation>whisper-server 重新啟動後仍然失敗，這次的聽寫沒有轉寫結果。請重新啟動 WhisperNib，並把 {logs} 傳給開發者</translation>
     </message>
+    <message>
+        <source>The model file {name} is in a folder whose path has non-ASCII characters, which this whisper-server cannot open here and which has no short ASCII name either. Move the file to a folder whose path has only ASCII characters, or turn on 8.3 short names for the drive.</source>
+        <translation>模型檔 {name} 所在資料夾的路徑含有非 ASCII 字元，這個 whisper-server 在此無法開啟，而且該路徑也沒有 ASCII 短檔名。請把檔案移到路徑只含 ASCII 字元的資料夾，或為該磁碟機啟用 8.3 短檔名</translation>
+    </message>
 </context>
 <context>
     <name>win_hotkey</name>

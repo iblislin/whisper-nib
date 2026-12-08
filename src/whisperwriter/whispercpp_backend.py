@@ -49,6 +49,7 @@ import collections
 import io
 import logging
 import logging.handlers
+import ntpath
 import os
 import re
 import shlex
@@ -68,6 +69,7 @@ from whisperwriter import app_paths
 from whisperwriter import config_models
 from whisperwriter import load_progress
 from whisperwriter import pdeathsig
+from whisperwriter import pe_resources
 from whisperwriter import whispercpp_tokens
 from whisperwriter import win_job
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
@@ -454,7 +456,128 @@ def parse_options(model_options):
     }
 
 
-def build_server_command(opts, port):
+def windows_short_path(path):
+    """
+    The 8.3 short form of an existing file's path (GetShortPathNameW), or None when it cannot
+    be had. With 8.3 name creation disabled on the volume the call succeeds and returns the
+    long name unchanged, so the caller must check the result for non-ASCII characters.
+    """
+    import ctypes
+    from ctypes import wintypes
+    get = ctypes.windll.kernel32.GetShortPathNameW
+    get.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD]
+    get.restype = wintypes.DWORD
+    size = get(path, None, 0)
+    if not size:
+        return None
+    buf = ctypes.create_unicode_buffer(size)
+    n = get(path, buf, size)
+    return buf.value if 0 < n < size else None
+
+
+def _non_ascii_path_error(path):
+    return WhisperCppError(translate(
+        'whispercpp_backend',
+        'The model file {name} is in a folder whose path has non-ASCII characters, which this '
+        'whisper-server cannot open here and which has no short ASCII name either. Move the file to '
+        'a folder whose path has only ASCII characters, or turn on 8.3 short names for the drive.'
+    ).format(name=ntpath.basename(path)))
+
+
+# Windows 10 1903: the first build that honours <activeCodePage>UTF-8</activeCodePage>.
+UTF8_CODE_PAGE_BUILD = 18362
+
+
+def windows_build():
+    """The real Windows build number (not the compatibility-shimmed one), 0 when unknown."""
+    try:
+        return int(sys.getwindowsversion().platform_version[2])
+    except (AttributeError, IndexError, TypeError, ValueError):
+        return 0
+
+
+def server_reads_utf8(server_path, platform=None, build=None, declares=None):
+    """
+    Whether whisper-server at `server_path` will read its -m / -vm arguments as UTF-8: Windows
+    10 1903 or later AND the executable carries a manifest with activeCodePage UTF-8 (every
+    build of ours does, packaging/windows/whisper-server.manifest; a server the user pointed
+    the app at may not). Always False off Windows, where the question does not arise.
+    """
+    if (platform or sys.platform) != 'win32':
+        return False
+    if (windows_build() if build is None else build) < UTF8_CODE_PAGE_BUILD:
+        return False
+    return (declares or pe_resources.declares_utf8_code_page)(server_path)
+
+
+def process_paths(model, vad=None, platform=None, short_path=None, utf8=False):
+    """
+    How a whisper.cpp process is given the model and VAD files: (model_arg, vad_arg).
+
+    On Windows whisper.cpp reads `-m` / `-vm` through the ANSI code page, so a path with
+    characters outside ASCII (a Chinese folder name, a Chinese user name under %LOCALAPPDATA%)
+    is mangled and the load aborts with 0xC0000409 (#79). Linux, macOS and a path that is
+    pure ASCII on Windows are returned unchanged. For a Windows path that is not ASCII:
+
+    1. `utf8` (server_reads_utf8: the server's manifest makes its ANSI code page UTF-8): the
+       full path as it is;
+    2. else its 8.3 short path (GetShortPathNameW), accepted only when that is pure ASCII --
+       with 8.3 names disabled on the volume (a data drive, a managed PC) Windows hands back the
+       long name, which is no help;
+    3. else WhisperCppError telling the user to move the file.
+
+    The process's working directory is deliberately NOT part of this: starting whisper-server
+    in the model's folder (so that a bare file name would do) would make ggml's backend loader,
+    which also looks in the current directory for ggml-*.dll, load a DLL planted in a folder
+    the user can write to. See server_cwd.
+
+    Args:
+        model (str): the model file (absolute, as parse_options resolves it).
+        vad (str | None): the VAD model file, or None.
+        platform (str | None): sys.platform by default; injectable for tests.
+        short_path (callable | None): path -> 8.3 path or None; windows_short_path by default.
+        utf8 (bool): the server reads its arguments as UTF-8.
+
+    Returns:
+        tuple: (model_arg, vad_arg); vad_arg is None when `vad` is.
+
+    Raises:
+        WhisperCppError: when a file's path is not ASCII and the server cannot take it as it is
+            and it has no ASCII short path.
+    """
+    if (platform or sys.platform) != 'win32' or utf8:
+        return model, vad
+    short_path = short_path or windows_short_path
+    args = []
+    for path in (model, vad):
+        if not path or path.isascii():
+            args.append(path)
+            continue
+        short = short_path(path)
+        if not short or not short.isascii():
+            raise _non_ascii_path_error(path)
+        args.append(short)
+    return args[0], args[1]
+
+
+def server_cwd(server_path, platform=None):
+    """
+    The working directory whisper-server is started in: its own folder on Windows, the app's
+    (None) elsewhere.
+
+    ggml's backend loader (GGML_BACKEND_DL, the Windows build) searches the executable's
+    folder AND the current directory for ggml-*.dll. The app's own working directory depends
+    on how it was launched, and a user-writable model folder must never be the one searched
+    (#79), so the folder that holds the bundled DLLs anyway is made explicit. Never derived
+    from a model or VAD path.
+    """
+    if (platform or sys.platform) != 'win32':
+        return None
+    folder = ntpath.dirname(server_path or '')
+    return folder if ntpath.isabs(folder) else None
+
+
+def build_server_command(opts, port, file_args=None):
     """
     The whisper-server argv: model, loopback address, threads, GPU switch, flash attention,
     VAD model, extras.
@@ -462,8 +585,12 @@ def build_server_command(opts, port):
     flash_attn 'on' passes -fa, 'off' passes -nfa (server.cpp v1.9.6: --flash-attn /
     --no-flash-attn), 'auto' passes neither, leaving the server's default (on). The
     backend resolves 'auto' per vendor before it gets here (resolve_flash_attn).
+
+    `file_args` is (model_arg, vad_arg) as process_paths gives them; by default the opts' own
+    paths are used (what update_options compares to decide on a restart).
     """
-    cmd = [opts['server_path'], '-m', opts['model_path'],
+    model_arg, vad_arg = file_args or (opts['model_path'], opts['vad_model_path'])
+    cmd = [opts['server_path'], '-m', model_arg,
            '--host', '127.0.0.1', '--port', str(port),
            '-t', str(opts['threads'])]
     if not opts['use_gpu']:
@@ -474,7 +601,7 @@ def build_server_command(opts, port):
     elif flash_attn == 'off':
         cmd.append('-nfa')
     if opts['vad_model_path']:
-        cmd += ['-vm', opts['vad_model_path']]
+        cmd += ['-vm', vad_arg]
     return cmd + list(opts['extra_args'])
 
 
@@ -672,9 +799,25 @@ class WhisperCppServer:
                 with other flags as soon as the device lines show, before the model load.
         """
         last_error = None
+        # #79: on Windows a non-ASCII model path goes to the server as UTF-8 when its manifest
+        # makes it read UTF-8 (and this Windows honours that), else as its 8.3 short path; the
+        # working directory is the server's own folder, never the model's (server_cwd)
+        model, vad = self.opts['model_path'], self.opts['vad_model_path']
+        utf8 = False
+        if sys.platform == 'win32' and not all(p.isascii() for p in (model, vad) if p):
+            utf8 = server_reads_utf8(self.opts['server_path'])
+        model_arg, vad_arg = process_paths(model, vad, utf8=utf8)
+        cwd = server_cwd(self.opts['server_path'])
+        if sys.platform == 'win32' and not all(p.isascii() for p in (model, vad) if p):
+            how = ('as UTF-8 (the server manifest sets its code page)' if utf8 else
+                   f'as the 8.3 short name {ntpath.basename(model_arg)}')
+            note = f'the model path has non-ASCII characters; whisper-server is given it {how} (#79)'
+            self._log(f'whisper.cpp: {note}')
+            if self._server_log is not None:
+                self._server_log.event(note)
         for _ in range(BIND_ATTEMPTS):
             self.port = free_port()
-            cmd = build_server_command(self.opts, self.port)
+            cmd = build_server_command(self.opts, self.port, (model_arg, vad_arg))
             mark = self.logs.mark()
             self.device_log = DeviceLog()
             t0 = time.monotonic()
@@ -685,7 +828,8 @@ class WhisperCppServer:
                     self._popen, cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
                     # no console window flashing up on Windows; 0 elsewhere
-                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+                    **({'cwd': cwd} if cwd else {}))   # Windows: the server's own folder
             except OSError as e:
                 raise WhisperCppError(f"cannot start whisper-server '{self.opts['server_path']}': {e}") from e
             # Windows: kill the server with the app even on a crash or a forced kill
