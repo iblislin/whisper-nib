@@ -33,18 +33,28 @@ random phrase of ui/status_phrases.py, picked on entering the state and kept unt
 and the width morph runs to that phrase's width; the text and icon switch at once (the engraved logo's ink is
 recomputed from the blended background on every frame), and the window mask (without a compositor) is re-cut on every frame because every frame is a resize. The
 label has no border (a solid Fomantic label draws none), so there is no border colour to fade.
+
+While `misc.playful_status_text` is on the label is set in the WhisperNib Label font (#71): a
+subset of the Iansui-derived Light font (SIL OFL 1.1, assets/fonts/, built by
+tools/subset_label_font.py) at normal weight; with it off the label is exactly what it always was,
+the system font in bold 700. The font is chosen every time a label is shown, so a changed setting
+applies to the next label without a restart. The label's height always comes from the plain
+font's metrics, so it is the same in both modes (the subset's line is shorter).
 """
+import logging
+import os
 from collections import deque
 
 from PySide6.QtCore import (
     QAbstractAnimation, QEasingCurve, QPointF, QRectF, QSize, Qt, QTimer, QVariantAnimation, Slot,
 )
 from PySide6.QtGui import (
-    QColor, QCursor, QFont, QFontInfo, QFontMetrics, QFontMetricsF, QGuiApplication, QPainter,
+    QColor, QCursor, QFont, QFontDatabase, QFontInfo, QFontMetrics, QFontMetricsF, QGuiApplication, QPainter,
     QPainterPath, QRegion,
 )
 from PySide6.QtWidgets import QApplication, QWidget
 
+from whisperwriter import app_paths
 from whisperwriter import gui_thread
 from whisperwriter import icons
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
@@ -92,6 +102,52 @@ STYLES = {
 }
 # Twice the base font: the badge was doubled from 13 pt at the user's request, 2026-10-08.
 FONT_SCALE = 2
+# The playful mode's font (#71): the subset's file under assets/fonts/ and the family name it
+# carries (tools/subset_label_font.py sets both; tests/test_label_font.py pins them).
+LABEL_FONT_FILE = 'WhisperNibLabel-Light.ttf'
+LABEL_FONT_FAMILY = 'WhisperNib Label'
+log = logging.getLogger('rec_indicator')
+_label_font_state = {'tried': False, 'family': None}
+
+
+def label_font_path():
+    return os.path.join(app_paths.bundle_dir(), 'assets', 'fonts', LABEL_FONT_FILE)
+
+
+def label_font_family():
+    """The family of the bundled label font, loaded into Qt on the first call; None when it cannot
+    be loaded (one log line, then the plain font is used for good: the answer is kept)."""
+    state = _label_font_state
+    if not state['tried']:
+        state['tried'] = True
+        path = label_font_path()
+        font_id = QFontDatabase.addApplicationFont(path)
+        families = QFontDatabase.applicationFontFamilies(font_id) if font_id >= 0 else []
+        if LABEL_FONT_FAMILY in families:
+            state['family'] = LABEL_FONT_FAMILY
+        else:
+            log.warning('the label font %s could not be loaded; using the system font', path)
+    return state['family']
+
+
+def plain_label_font():
+    """Today's label font: the system font at twice the base size, bold (label.css: 700)."""
+    font = QFont()
+    font.setPointSize(BASE_FONT_PT * FONT_SCALE)
+    font.setBold(True)
+    return font
+
+
+def playful_label_font():
+    """The playful mode's font: WhisperNib Label at the same size, normal weight; the plain font
+    when the bundled one is unavailable."""
+    family = label_font_family()
+    if family is None:
+        return plain_label_font()
+    font = QFont(family)
+    font.setPointSize(BASE_FONT_PT * FONT_SCALE)
+    font.setBold(False)
+    return font
 # The live waveform (rc.5 item 24): one bar per 30 ms peak from the recorder's `levelSignal`,
 # the last 3 s (100 peaks), newest at the right. Repaints are coalesced to WAVE_FPS however fast
 # the levels arrive. Mic peaks of speech sit low on the 0..1 scale, so the bar height is the
@@ -197,10 +253,8 @@ class RecIndicator(QWidget):
         # one (masked) it is opaque and cut to the label's rounded shape (resizeEvent).
         self.setAttribute(Qt.WA_TranslucentBackground, not self.masked)
         self.setFocusPolicy(Qt.NoFocus)
-        font = QFont()
-        font.setPointSize(BASE_FONT_PT * FONT_SCALE)
-        font.setBold(True)    # label.css: font-weight 700
-        self.setFont(font)
+        self._plain_font = plain_label_font()
+        self.setFont(self._plain_font)
         self._hide_timer = QTimer(self)
         self._hide_timer.setSingleShot(True)
         self._hide_timer.timeout.connect(self.hide)
@@ -272,6 +326,14 @@ class RecIndicator(QWidget):
             self._level_timer.start()
         if status == 'error':
             self._hide_timer.start(ERROR_HIDE_MS)
+
+    def _apply_font(self):
+        """The label's font for the label about to be shown: the playful font while
+        `misc.playful_status_text` is on, else the plain one (#71). Read at every presentation,
+        so the setting applies live."""
+        wanted = playful_label_font() if self._playful_source() else self._plain_font
+        if wanted != self.font():
+            self.setFont(wanted)
 
     def _status_text(self, status, source_text):
         """What the label says for `status`: the translated plain text, except that Transcribing
@@ -389,7 +451,8 @@ class RecIndicator(QWidget):
             width += round(icon_w) + round(LABEL_ICON_GAP_EM * em)
         if self._wave:      # wider only: the bars use the height the label already has
             width += round(LABEL_ICON_GAP_EM * em + self._wave_metrics()[2])
-        height = 2 * pad_v + max(metrics.height(), round(icon_h))
+        # the height is the plain font's line, whatever font the text is set in (#71)
+        height = 2 * pad_v + max(QFontMetrics(self._plain_font).height(), round(icon_h))
         return QSize(width, height)
 
     def _text_baseline(self):
@@ -564,6 +627,7 @@ class RecIndicator(QWidget):
         if morph:
             self._morph_from = (self.width(), self.background_color(), self.text_color())
         self._stop_motion()
+        self._apply_font()
         self._wave = wave
         self._levels.extend([0.0] * WAVE_PEAKS)     # every label starts from silence
         self._levels_dirty = False

@@ -15,7 +15,8 @@ Two parts:
    harmless. A package without a text in its metadata needs an entry in FALLBACKS (a licence
    text kept in packaging/windows/licenses/), else generation fails.
 2. A hand list of what pip does not install: the Python runtime, whisper.cpp, the Phosphor
-   icons, the Semantic UI / Fomantic-UI values of the theme, the logo, and the model weights.
+   icons, the Semantic UI / Fomantic-UI values of the theme, the logo, the floating label's
+   font subset (SIL OFL 1.1), and the model weights.
    A model's licence is written only when it was verified at its source or a file in this
    repository states it; what is not settled (the fine-tuned weights' own licence) is said to
    be not settled, pointing at the model card docs/models/whisper-turbo-zhtw-r3.2.md -- never a
@@ -261,7 +262,8 @@ def gpl_problems(entries):
 
 def _read(path):
     if path and os.path.isfile(path):
-        with open(path, encoding='utf-8', errors='replace') as f:
+        # utf-8-sig: the OFL.txt of the label font (#71) starts with a byte order mark
+        with open(path, encoding='utf-8-sig', errors='replace') as f:
             return f.read()
     return None
 
@@ -313,6 +315,14 @@ def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo):
               'https://github.com/fomantic/Fomantic-UI'),
         Entry('WhisperNib logo', '', 'Apache-2.0',
               text('LICENSE', os.path.join(repo, 'assets', 'logo', 'LICENSE')), ''),
+        # #71: the floating label's font, a subset of Iansui (But Ko / Fontworks; the DTTO
+        # modification of it is named in the OFL.txt). SIL OFL 1.1 without a Reserved Font Name;
+        # the OFL.txt is the upstream licence file with the subset's line added.
+        Entry('WhisperNib Label font (subset of Iansui DTTO Light, assets/fonts/)', '1.012',
+              'OFL-1.1 (Copyright 2025 The Iansui Project Authors; modifications Copyright 2026 '
+              'DTTO, CMUH)',
+              text('OFL.txt', os.path.join(repo, 'assets', 'fonts', 'OFL.txt')),
+              'https://github.com/ButTaiwan/iansui'),
         Entry('Model: whisper-large-v3-turbo (base of the bundled fine-tuned model)', '',
               'MIT (Copyright (c) 2022 OpenAI; see ' + MODEL_CARD_PATH + ')', openai_mit,
               'https://huggingface.co/openai/whisper-large-v3-turbo'),
@@ -338,11 +348,12 @@ def hand_problems(entries):
     """Hand entries that must carry a text but do not (the CI build fails on these)."""
     required = ('Python', 'whisper.cpp', 'Phosphor Icons', 'WhisperNib logo',
                 'Semantic UI (semantic-ui-css)', 'Fomantic-UI (fomantic-ui-css)')
-    # Every shipped model and the tokenizer vocabulary too: MIT needs its text with every copy.
-    required_prefixes = ('Model: ', 'Whisper tokenizer')
+    # Every shipped model and the tokenizer vocabulary too: MIT needs its text with every copy;
+    # the label font (#71): the OFL must travel with every copy of the font.
+    required_prefixes = ('Model: ', 'Whisper tokenizer', 'WhisperNib Label font')
     return [f'{e.name}: licence text not found' for e in entries
             if (e.name in required or e.name.startswith(required_prefixes))
-            and not any(n.startswith('LICENSE') for n, _t in e.texts)]
+            and not any(n.startswith(('LICENSE', 'OFL')) for n, _t in e.texts)]
 
 
 def render(entries, hand):
