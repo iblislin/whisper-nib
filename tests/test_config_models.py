@@ -94,6 +94,7 @@ ADDED_SINCE_RC3 = {'misc.recordings_dir': None, 'misc.log_dir': None,
                    'correction_popup.history_length': 100,            # rc.5 item 25
                    'model_options.whispercpp.device': 'gpu',          # rc.6 item 6
                    'misc.status_position': 'top',                     # rc.8 item 4
+                   'misc.playful_status_text': True,                  # 0.2.2 #70
                    'recording_options.max_duration': 300000}          # 0.2.1 #60
 
 
@@ -543,7 +544,7 @@ class F1RoundTrip(FacadeCase):
         with open(out, encoding='utf-8') as f:
             second = self.load(f.read())
         after = flatten(second.config)
-        self.assertEqual(len(before), 57)   # control: 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + the unknown key
+        self.assertEqual(len(before), 58)   # control: 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + the unknown key
         self.assertEqual({p: (v, type(v)) for p, v in after.items()},
                          {p: (v, type(v)) for p, v in before.items()})
 
@@ -822,6 +823,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
             'noise_on_completion', 'save_recordings', 'recordings_dir', 'log_dir',
             'ui_language')},
         'misc.status_position': {'misc.status_indicator'},    # rc.8 item 4: greyed while it is off
+        'misc.playful_status_text': {'misc.status_indicator'},    # 0.2.2 #70: the same
         'correction_popup.hotkey': set(),        # C12: Windows only is the platform
         'correction_popup.history_length': set(),   # rc.5 item 25: always applies
         'updates.auto_check': set(), 'updates.channel': set(),
@@ -830,7 +832,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
     def test_every_setting_has_its_reviewed_dependencies(self):
         from whisperwriter.config_models import conditions_of, setting_paths
         got = {'.'.join(k): {c['setting'] for c in conditions_of(k)} for k in setting_paths()}
-        self.assertEqual(len(self.REVIEWED), 56)   # control: the review covers all 56
+        self.assertEqual(len(self.REVIEWED), 57)   # control: the review covers all 57
         self.assertEqual(got, self.REVIEWED)
 
 
@@ -966,7 +968,7 @@ class G1GetConfigValue(FacadeCase):
         expected = with_lists(deep_merged(current_defaults(), SAMPLE_USER_CONFIG))
         self.load(SAMPLE_USER_CONFIG)
         leaves = flatten(expected)
-        self.assertEqual(len(leaves), 57)   # control: 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + the unknown key
+        self.assertEqual(len(leaves), 58)   # control: 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + the unknown key
         for path, value in leaves.items():
             got = self.ConfigManager.get_config_value(*path.split('.'))
             self.assertEqual((got, type(got)), (value, type(value)), path)

@@ -28,7 +28,9 @@ height. The peaks arrive through `push_level` (the recorder's `levelSignal`).
 When Recording turns into Transcribing the label does not jump (rc.6 item 3): its width shrinks to
 the new width and its background fades from the REC red to the label grey, both from one progress
 value over DURATION_FAST_MS with an in-out easing, and so does the text colour (white to the
-label's dark grey, #38); the text and icon switch at once (the engraved logo's ink is
+label's dark grey, #38); with `misc.playful_status_text` on (default) the Transcribing text is one
+random phrase of ui/status_phrases.py, picked on entering the state and kept until it ends (#70),
+and the width morph runs to that phrase's width; the text and icon switch at once (the engraved logo's ink is
 recomputed from the blended background on every frame), and the window mask (without a compositor) is re-cut on every frame because every frame is a resize. The
 label has no border (a solid Fomantic label draws none), so there is no border colour to fade.
 """
@@ -48,6 +50,7 @@ from whisperwriter import icons
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.semantic_qt.tokens import DURATION_FAST_MS, px
 from whisperwriter.semantic_qt.waveform import paint_peak_bars
+from whisperwriter.ui import status_phrases
 from whisperwriter.ui.theme import (
     ABSOLUTE_RADIUS_PX, BADGE_BACKGROUND_OPACITY, BADGE_MARGIN_EM, BASE_FONT_PT,
     BUTTON_TEXT_INVERTED, ENGRAVE_INK, LABEL_BACKGROUND, LABEL_ICON_GAP_EM, LABEL_PADDING_EM,
@@ -170,10 +173,13 @@ def x11_compositor_running():
 
 class RecIndicator(QWidget):
     def __init__(self, platform_name=None, compositor_probe=x11_compositor_running,
-                 position_source=None):
+                 position_source=None, playful_source=None, phrase_chooser=None):
         """platform_name: Qt's platform plugin (default: the running one); compositor_probe:
         asked once, only on xcb (tests pass fakes for both); position_source: a callable
-        returning the wanted POSITIONS value (default: the `misc.status_position` setting)."""
+        returning the wanted POSITIONS value (default: the `misc.status_position` setting);
+        playful_source: a callable returning whether Transcribing shows a playful phrase
+        (default: the `misc.playful_status_text` setting); phrase_chooser: picks one item of a
+        list (default: random.choice; tests pass a deterministic one)."""
         super().__init__(None)
         platform_name = platform_name or QGuiApplication.platformName()
         self.masked = needs_mask(platform_name, compositor_probe() if platform_name == 'xcb' else True)
@@ -217,6 +223,10 @@ class RecIndicator(QWidget):
         self._morph_progress = 0.0
         self._anchor = ('top', 0, 0)                 # (position, x, y) the label is laid out around
         self._position_source = position_source or self._configured_position
+        self._playful_source = playful_source or self._configured_playful
+        self._phrase_chooser = phrase_chooser
+        self._phrase = None                          # the playful phrase of the current Transcribing
+        self._last_phrase = None                     # the one before it: never picked twice in a row
         self._wave = False                           # the waveform is part of the label
         self._levels = deque([0.0] * WAVE_PEAKS, maxlen=WAVE_PEAKS)
         self._levels_dirty = False
@@ -251,15 +261,33 @@ class RecIndicator(QWidget):
             return
         text, *style = STYLES[status]
         recording = status == 'recording'
+        text = self._status_text(status, text)
         # only the visible label turning from REC into Transcribing is animated
         morph = status == 'transcribing' and self._status == 'recording' and self.isVisible()
         self._status = status
-        self._present(translate('rec_indicator', text), *style, wave=recording, morph=morph)
+        self._present(text, *style, wave=recording, morph=morph)
         if recording:
             self.pulse.start()
             self._level_timer.start()
         if status == 'error':
             self._hide_timer.start(ERROR_HIDE_MS)
+
+    def _status_text(self, status, source_text):
+        """What the label says for `status`: the translated plain text, except that Transcribing
+        shows one playful phrase (issue #70) while `misc.playful_status_text` is on.
+
+        The phrase is picked when the label ENTERS Transcribing and kept for as long as it stays
+        there (a repeated 'transcribing' update does not change it: no flicker); the next
+        transcription never repeats it."""
+        if status != 'transcribing' or not self._playful_source():
+            self._phrase = None
+            return translate('rec_indicator', source_text)
+        if self._status == 'transcribing' and self.isVisible() and self._phrase is not None:
+            return self._phrase
+        self._phrase = status_phrases.pick(previous=self._last_phrase,
+                                           chooser=self._phrase_chooser)
+        self._last_phrase = self._phrase
+        return self._phrase
 
     def show_notice(self, text, color, hide_ms=NOTICE_HIDE_MS, icon=None):
         """Flash a one-off message in the badge (what a correction paste just did).
@@ -497,6 +525,14 @@ class RecIndicator(QWidget):
             return ConfigManager.get_config_value('misc', 'status_position')
         except RuntimeError:        # no configuration loaded (a bare widget in a test)
             return DEFAULT_POSITION
+
+    @staticmethod
+    def _configured_playful():
+        from whisperwriter.utils import ConfigManager     # not at import time: the model layer is heavy
+        try:
+            return bool(ConfigManager.get_config_value('misc', 'playful_status_text'))
+        except RuntimeError:        # no configuration loaded (a bare widget in a test): plain text
+            return False
 
     def _anchor_for(self, position, screen, margin):
         """(position, x, y) the label is laid out around, on `screen` (its available area):
