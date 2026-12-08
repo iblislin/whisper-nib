@@ -1006,7 +1006,8 @@ class IpcCase(unittest.TestCase):
         os.environ.pop('WHISPERWRITER_IPC_NAME', None)
 
     def run_client(self, name=None, args=()):
-        env = dict(os.environ, QT_QPA_PLATFORM='offscreen')
+        # WHISPERWRITER_PYTHON: the launcher line of bin/whisper-correct; HOME may be a throwaway one
+        env = dict(os.environ, QT_QPA_PLATFORM='offscreen', WHISPERWRITER_PYTHON=sys.executable)
         if name:
             env['WHISPERWRITER_IPC_NAME'] = name
         proc = subprocess.Popen([os.path.join(REPO, 'bin', 'whisper-correct'), *args], env=env,

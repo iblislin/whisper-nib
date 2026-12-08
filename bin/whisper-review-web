@@ -1,7 +1,11 @@
-#!/home/user/venv/whisper-writer/bin/python
+#!/bin/sh
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
-"""Localhost-only web page for reviewing this user's own dictation drafts.
+# Launcher and program in one file: sh runs the next line, which replaces it with the venv's
+# Python ($WHISPERWRITER_PYTHON overrides; docs/dev-setup.md); to Python that line is a string
+# that does nothing. So the module docstring is assigned to __doc__ below.
+"exec" "${WHISPERWRITER_PYTHON:-$HOME/venv/whisper-writer/bin/python}" "$0" "$@"
+__doc__ = """Localhost-only web page for reviewing this user's own dictation drafts.
 
 Extends bin/whisper-review with a browser UI: for each clip (recordings/drafts.jsonl,
 lowest avg_logprob first) it plays the wav, shows raw / draft / "sent" (what was

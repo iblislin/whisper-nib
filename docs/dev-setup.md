@@ -81,6 +81,18 @@ whisper-profile                                # 列出找得到的 profile 與�
 whisper-profile mine
 ```
 
+## `bin/` 指令用哪個 Python
+
+`bin/whisperwriter` 與 `bin/whisper-profile` 是 shell 腳本。其餘的 `bin/whisper-correct`、`bin/whisper-evalset`、`bin/whisper-evalset-score`、`bin/whisper-review`、`bin/whisper-review-web` 是 Python 程式，第一行是 `#!/bin/sh`，接著一行用 venv 的 Python 重新執行自己（對 Python 來說那一行只是一個不做事的字串），所以檔案裡不寫任何人的家目錄。預設用 `$HOME/venv/whisper-writer/bin/python`；venv 在別處時，設環境變數 `WHISPERWRITER_PYTHON` 指向那個 `python`：
+
+```sh
+WHISPERWRITER_PYTHON=/opt/ww/venv/bin/python bin/whisper-review --stats
+```
+
+視窗管理員的 Meta+Q 綁定、`~/bin` 裡指向這些檔案的 symlink 都不用改（程式以 `realpath` 找 `src/`）。找不到 Python 時 shell 會直接報錯，不會改用系統的 Python。
+
+`bin/whisper-review-web` 的「sent」欄讀 Claude Code 的提示紀錄（預設 `~/.claude/history.jsonl`），**是選用的**：用別的路徑時設 `WHISPER_REVIEW_HISTORY`；沒有那個檔案時這一欄是空的，其他功能照常。
+
 ## 跑測試
 
 完整測試（`tests/` 與 `tests/rewrite_specs/`）可以平行跑（#66），預設分成 12 份：
