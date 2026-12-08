@@ -20,6 +20,8 @@ Subcommands:
     smoke-server                     bundled whisper-server.exe on the CPU answers jfk.wav
     smoke-selftest                   the frozen app's --selftest (config, backend, OpenCC)
     smoke-kill                       killing the app also kills its whisper-server child
+    smoke-nonascii                   the staged app copied into a folder named with Chinese characters
+                                     and a space still loads its model (#79)
     build-info                       write build-info.json (version, commit, build date)
     notices                          write THIRD_PARTY_NOTICES.txt; fail on a missing licence
     update-check                     the frozen app's updater check against the real API
@@ -581,6 +583,37 @@ def cmd_smoke_selftest(args):
     check_selftest_report(rep, expect_probe=expected_probe(), variant=args.variant,
                           version=args.version, update_token=args.update_token,
                           model_source=args.model_source, load_only=args.load_only)
+
+
+NON_ASCII_DIR = '非 ASCII 路徑'      # Chinese characters and a space, as in the #79 report
+NON_ASCII_NOTE = 'the model path has non-ASCII characters'    # the backend's whisper-server.log line
+
+
+def cmd_smoke_nonascii(args):
+    """#79: the whole staged app, with its model, in a folder whose name has Chinese characters
+    and a space; the frozen app's selftest must still load the model (whisper.cpp opens its -m /
+    -vm file through the ANSI code page, which broke the load with 0xC0000409 before). The
+    load is the part that failed, so by default no transcription is requested (#12)."""
+    dest = os.path.abspath(args.dest)
+    if dest.isascii() or ' ' not in os.path.basename(dest):
+        fail(f'the test folder must have non-ASCII characters and a space in its name: {dest!a}')
+    if os.path.exists(dest):
+        shutil.rmtree(dest)
+    print(f'non-ASCII app folder: {dest}  (ascii form {dest!a})', flush=True)
+    shutil.copytree(args.stage, dest)
+    try:
+        rep = run_selftest(os.path.join(dest, APP_EXE), args.wav, args.report,
+                           extra=load_only_flag(args.load_only))
+        app_log_tail(25)
+        check_selftest_report(rep, expect_probe=expected_probe(), model_source='bundled',
+                              load_only=args.load_only)
+        with open(rep['server_log'], encoding='utf-8', errors='replace') as f:
+            if not any(NON_ASCII_NOTE in line for line in f):
+                fail(f'the engine loaded, but whisper-server.log lacks "{NON_ASCII_NOTE}": '
+                     'the workaround was not what made it work')
+        ok(f'selftest from a non-ASCII folder ({dest!a}): the model loaded through the base-name workaround')
+    finally:
+        shutil.rmtree(dest, ignore_errors=True)
 
 
 def pid_alive(pid):
@@ -1874,6 +1907,16 @@ def main(argv=None):
     p.add_argument('--load-only', action='store_true',
                    help='the installed app starts its engine and stops: no transcription (#12)')
     p.set_defaults(func=cmd_smoke_selftest)
+
+    p = sub.add_parser('smoke-nonascii')
+    for name in ('--stage', '--wav', '--report'):
+        p.add_argument(name, required=True)
+    p.add_argument('--dest', default=os.path.join('build', NON_ASCII_DIR),
+                   help='the folder the staged app is copied to; its name needs non-ASCII characters '
+                        'and a space (default: %(default)s)')
+    p.add_argument('--load-only', action='store_true',
+                   help='stop once the engine is up: no transcription (#12)')
+    p.set_defaults(func=cmd_smoke_nonascii)
 
     p = sub.add_parser('build-info')
     for name in ('--version', '--commit', '--out'):

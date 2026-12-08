@@ -166,12 +166,61 @@ class Flags(unittest.TestCase):
 
     def test_the_subcommands_take_the_flags(self):
         for argv in (['smoke-server', '--help'], ['smoke-selftest', '--help'], ['smoke-kill', '--help'],
-                     ['install-test', '--help'], ['models-dir-test', '--help'],
+                     ['smoke-nonascii', '--help'], ['install-test', '--help'], ['models-dir-test', '--help'],
                      ['legacy-upgrade-test', '--help']):
             out = io.StringIO()
             with self.subTest(argv=argv), self.assertRaises(SystemExit), contextlib.redirect_stdout(out):
                 ci.main(argv)
             self.assertRegex(out.getvalue(), r'--(load-only|health-only)')
+
+
+class NonAsciiFolder(unittest.TestCase):
+    """#79: the staged app is copied into a folder named with Chinese characters and a space, and
+    the selftest runs from there; it passes only when the backend's workaround line is in the log."""
+
+    def run_it(self, log_lines, dest_name=None):
+        seen = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = os.path.join(tmp, 'stage')
+            os.makedirs(stage)
+            open(os.path.join(stage, ci.APP_EXE), 'wb').close()
+            log = os.path.join(tmp, 'whisper-server.log')
+            with open(log, 'w', encoding='utf-8') as f:
+                f.write(''.join(line + '\n' for line in log_lines))
+
+            def fake(exe, wav, rep, extra=(), timeout=900, env=None):
+                seen['exe'], seen['extra'] = exe, tuple(extra)
+                seen['existed'] = os.path.isfile(exe)
+                return load_only_report(server_log=log)
+            dest = os.path.join(tmp, ci.NON_ASCII_DIR if dest_name is None else dest_name)
+            args = argparse.Namespace(stage=stage, dest=dest, wav='x.wav', report='r.json', load_only=True)
+            with mock.patch.object(ci, 'run_selftest', fake), mock.patch.object(ci, 'expected_probe', lambda: None):
+                try:
+                    quiet(ci.cmd_smoke_nonascii, args)
+                finally:
+                    seen['left_behind'] = os.path.exists(dest)
+        return seen
+
+    def test_the_selftest_runs_from_the_non_ascii_copy_and_the_copy_is_removed(self):
+        seen = self.run_it(['server | ready', 'app    | ' + ci.NON_ASCII_NOTE + '; whisper-server is given m.bin'])
+        self.assertFalse(seen['exe'].isascii(), seen['exe'])
+        self.assertIn(' ', os.path.basename(os.path.dirname(seen['exe'])))
+        self.assertTrue(seen['existed'])
+        self.assertEqual(seen['extra'], ('--load-only',))
+        self.assertFalse(seen['left_behind'])
+
+    def test_a_load_without_the_workaround_line_does_not_count(self):
+        with self.assertRaises(SystemExit):
+            self.run_it(['server | ready', 'app    | started'])
+
+    def test_an_ascii_folder_proves_nothing_and_is_refused(self):
+        for name in ('ascii folder', '非ASCII'):      # no non-ASCII characters / no space
+            with self.subTest(name=name), self.assertRaises(SystemExit):
+                self.run_it([ci.NON_ASCII_NOTE], dest_name=name)
+
+    def test_the_default_folder_name_qualifies(self):
+        self.assertFalse(ci.NON_ASCII_DIR.isascii())
+        self.assertIn(' ', ci.NON_ASCII_DIR)
 
 
 class Workflow(unittest.TestCase):
@@ -182,8 +231,8 @@ class Workflow(unittest.TestCase):
         with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
             cls.steps = yaml.safe_load(f)['jobs']['msi']['steps']
 
-    CHECKS = ('smoke-server', 'smoke-selftest', 'smoke-kill', 'install-test', 'models-dir-test',
-              'legacy-upgrade-test')
+    CHECKS = ('smoke-server', 'smoke-selftest', 'smoke-kill', 'smoke-nonascii', 'install-test',
+              'models-dir-test', 'legacy-upgrade-test')
 
     def invocations(self):
         """(step name, subcommand, argv) of every ci.py command that runs the app or the server,

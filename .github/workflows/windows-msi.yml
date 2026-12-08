@@ -271,6 +271,12 @@ jobs:
       - name: Smoke - killing the app kills whisper-server
         run: python packaging/windows/ci.py smoke-kill --load-only --exe build/stage/WhisperNib.exe --wav wcpp-out/samples/jfk.wav --report logs/selftest-kill.json
 
+      # #79: whisper.cpp opens its model through the ANSI code page, so a Chinese folder name
+      # used to abort the load (0xC0000409). The whole staged app and its model, copied into
+      # "build/非 ASCII 路徑" (Chinese characters and a space), must still load the engine.
+      - name: Smoke - the app in a folder with a non-ASCII name loads its model (#79)
+        run: python packaging/windows/ci.py smoke-nonascii --load-only --stage build/stage --wav wcpp-out/samples/jfk.wav --report logs/selftest-nonascii.json
+
       - name: Software Vulkan runtime (lavapipe)
         if: steps.v.outputs.swrast == 'true'
         id: lvp
