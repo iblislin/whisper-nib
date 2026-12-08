@@ -246,8 +246,9 @@ class Notes(unittest.TestCase):
     def test_template_has_no_unknown_placeholders(self):
         with open(os.path.join(REPO, 'packaging', 'windows', 'release-notes.md'), encoding='utf-8') as f:
             template = f.read()
-        for version, sizes in (('0.1.0', {'q8_0': '1', 'app': '2', 'f16': '3'}),   # below 0.2.1: f16 too
-                               ('0.2.1', {'q8_0': '1', 'app': '2'})):
+        zips = {'portable': '4', 'portable_q8_0': '5'}
+        for version, sizes in (('0.1.0', {'q8_0': '1', 'app': '2', 'f16': '3', **zips}),   # below 0.2.1: f16 too
+                               ('0.2.1', {'q8_0': '1', 'app': '2', **zips})):
             with self.subTest(version=version):
                 text = ci.render_notes(template, version, 'abc', sizes)
                 self.assertNotIn('@', text, 'every @PLACEHOLDER@ is filled')
@@ -441,7 +442,8 @@ class F16Transition(unittest.TestCase):
 
     # -- the release notes follow the rule too ----------------------------------------------
 
-    SIZES = {'q8_0': '0.83 GiB', 'app': '0.11 GiB', 'f16': '1.55 GiB'}
+    SIZES = {'q8_0': '0.83 GiB', 'app': '0.11 GiB', 'f16': '1.55 GiB',
+             'portable': '0.08 GiB', 'portable_q8_0': '0.85 GiB'}
 
     def test_the_template_names_the_f16_msi_only_for_versions_that_have_one(self):
         for version in ('0.2.0-rc.5', '0.2.0'):
@@ -450,7 +452,8 @@ class F16Transition(unittest.TestCase):
                 table = text.split('## 下載哪一個')[1].split('## 系統需求')[0]
                 self.assertIn(f'WhisperWriter-zhTW-{version}-f16.msi', table)
                 self.assertIn('1.55 GiB', table)
-        text = ci.render_notes(self.template, '0.2.1', 'abc', {'q8_0': '1 GiB', 'app': '2 GiB'})
+        text = ci.render_notes(self.template, '0.2.1', 'abc', {'q8_0': '1 GiB', 'app': '2 GiB',
+                                                               'portable': '3 GiB', 'portable_q8_0': '4 GiB'})
         table = text.split('## 下載哪一個')[1].split('## 系統需求')[0]
         self.assertNotIn('-f16.msi', table)
         self.assertIn('| `WhisperNib-0.2.1-app.msi` |', table)
@@ -467,8 +470,8 @@ class F16Transition(unittest.TestCase):
         self.assertGreaterEqual(self.template.count('f16:begin'), 2)
 
     def test_the_table_stays_a_table_with_and_without_the_f16_row(self):
-        # header, rule, q8_0, app, the app MSI under its old name (+ f16)
-        for version, rows in (('0.2.0', 6), ('0.2.1', 5)):
+        # header, rule, q8_0, app, the app MSI under its old name, the two portable zips (+ f16)
+        for version, rows in (('0.2.0', 8), ('0.2.1', 7)):
             with self.subTest(version=version):
                 text = ci.render_notes(self.template, version, 'abc', self.SIZES)
                 body = text.split('## 下載哪一個')[1]
@@ -588,7 +591,7 @@ class RenameWix(unittest.TestCase):
         self.assertEqual(row.get('IncludeMaximum'), 'no')
         from whisperwriter import updater
         key = lambda v: updater.version_key(updater.parse_version(v))   # noqa: E731
-        self.assertLess(key(ci.LEGACY_VERSION), key(ci.FIRST_NIB_VERSION))
+        self.assertLess(key('0.2.0'), key(ci.FIRST_NIB_VERSION))
         self.assertLess(key('0.2.1'), key(ci.FIRST_NIB_VERSION), 'the last old-name release is below it')
 
     def test_the_old_folder_and_the_marker_are_searched_where_the_shim_puts_them(self):
@@ -810,7 +813,9 @@ class RenameRelease(unittest.TestCase):
     def test_the_asset_list(self):
         self.assertEqual(ci.release_assets('0.2.2', False), [
             'out/WhisperNib-0.2.2-q8_0.msi', 'out/WhisperNib-0.2.2-app.msi',
-            'out/WhisperWriter-zhTW-0.2.2-app.msi', 'out/whisper-nib-0.2.2-src.zip'])
+            'out/WhisperWriter-zhTW-0.2.2-app.msi',
+            'out/WhisperNib-0.2.2-portable.zip', 'out/WhisperNib-0.2.2-q8_0-portable.zip',
+            'out/whisper-nib-0.2.2-src.zip'])
         from whisperwriter import updater
         # what an installed 0.2.0 / 0.2.1 updater looks for is in the list
         self.assertIn('out/' + updater.msi_asset_name('0.2.2', 'app'), ci.release_assets('0.2.2', False))
@@ -822,6 +827,8 @@ class RenameRelease(unittest.TestCase):
             write(os.path.join(t, 'WhisperNib-0.2.2-app.msi'), b'msi bytes')
             write(os.path.join(t, 'WhisperNib-0.2.2-q8_0.msi'), b'full')
             write(os.path.join(t, 'whisper-nib-0.2.2-src.zip'), b'zip')
+            write(os.path.join(t, 'WhisperNib-0.2.2-portable.zip'), b'portable')
+            write(os.path.join(t, 'WhisperNib-0.2.2-q8_0-portable.zip'), b'portable with model')
             with contextlib.redirect_stdout(io.StringIO()):
                 ci.main(['legacy-app-copy', '--version', '0.2.2', '--out', t])
                 files = ci.release_assets('0.2.2', False, out=t)
@@ -831,7 +838,7 @@ class RenameRelease(unittest.TestCase):
             with open(sums, encoding='utf-8') as f:
                 listed = ci.parse_sums(f.read())
             self.assertEqual(listed['WhisperWriter-zhTW-0.2.2-app.msi'], listed['WhisperNib-0.2.2-app.msi'])
-            self.assertEqual(len(listed), 4)
+            self.assertEqual(len(listed), 6)
 
     def test_the_subcommand_prints_the_list(self):
         out = io.StringIO()
@@ -904,17 +911,6 @@ class RenameChecks(unittest.TestCase):
             self.run_check(lambda: ci.check_runs_new_exe({'executable': ci.shim_path()}))
         with self.assertRaises(SystemExit):
             self.run_check(lambda: ci.check_runs_new_exe({}))
-
-    def test_the_gpu_preference_paths_are_the_ones_the_app_copies(self):
-        sys.path.insert(0, os.path.join(REPO, 'src'))
-        from whisperwriter import legacy_install
-        old_exe, old_server, new_exe, new_server = ci.gpu_pref_paths()
-        self.assertEqual(ci.GPU_PREFS_KEY, legacy_install.GPU_PREFS_KEY)
-        import ntpath
-        norm = ntpath.normpath          # legacy_install builds Windows paths, also on Linux
-        pairs = legacy_install.path_pairs(ci.install_dir(), new_exe)
-        self.assertEqual([tuple(norm(p) for p in pair) for pair in pairs],
-                         [(norm(old_exe), norm(new_exe)), (norm(old_server), norm(new_server))])
 
 
 # --- #77: the in-app update arm (update-test); its platform-neutral parts --------------------
@@ -1050,10 +1046,10 @@ class UpdateArm(unittest.TestCase):
         self.assertNotIn('if:', step, 'runs on tag and workflow_dispatch builds alike')
         self.assertIn('ci.py next-version', text)
         self.assertIn('ci.py restage-version', text)
-        # after the Uninstall step, so the machine is clean, and before the legacy upgrade
+        # after the Uninstall step, so the machine is clean, and before the previous-release upgrade
         self.assertLess(text.index('- name: Uninstall'), text.index('- name: In-app update from a local MSI'))
         self.assertLess(text.index('- name: In-app update from a local MSI'),
-                        text.index('- name: Upgrade from the win-v0.2.0 full MSI'))
+                        text.index('- name: Upgrade from the previous public release'))
 
 
 if __name__ == '__main__':

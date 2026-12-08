@@ -18,9 +18,9 @@
 | `…\_internal\PySide6\plugins\` | 只留 `platforms`（`qwindows.dll`）、`styles`、`imageformats`、`iconengines`、`tls` 等 Widgets 用得到的；`whisperwriter.spec` 刪掉 `opengl32sw.dll`（約 20 MB）、Qt Quick／Qml／Pdf 與 `platforminputcontexts`。Windows 的中文輸入法（IME）由 `qwindows.dll` 本身處理，不需要任何 input-context plugin |
 | `…\_internal\assets\whisper-tokenizer.json`、`…\_internal\tokenizers\` | 0.2.0-rc.6 起：設定視窗的 token 計數器（初始提示詞、自訂詞彙；`src/whisperwriter/prompt_budget.py`）用的多語系 Whisper tokenizer（MIT，取自 openai/whisper-large-v3-turbo）與 Hugging Face `tokenizers` 套件（Apache-2.0）。Windows 安裝版沒有 Hugging Face 模型快取，所以計數器靠這兩樣；`huggingface_hub` 仍不放進 bundle（`tokenizers` 只在 `from_pretrained` 才用到它），但鎖定檔為了 `pip check` 還是列了它和它的相依套件。凍結後的 `--selftest` 會數 `TOKEN_PROBE`（`Claude Code, glab snippet, MCP`）並回報 token 數，CI 與 `smoke-expect.json` 的 `token_probe_count`（11）比對 |
 | `…\whisper.cpp\` | `whisper-server.exe`、`whisper.dll`、`ggml*.dll`（每種 CPU 指令集一個 `ggml-cpu-*.dll`、`ggml-vulkan.dll`）、MSVC runtime DLL |
-| `%LOCALAPPDATA%\WhisperNib\models\ggml-whisper-turbo-zhtw-r3.2-q8_0.bin`（f16 版是 `-f16.bin`；0.2.0 以前的完整版裝的是舊檔名 `ggml-breeze-turbo-r32-q8_0.bin`，程式照樣認得，#42） | 0.2.0-rc.6 起，完整版把內建的模型裝在**使用者的模型資料夾**（和程式內「下載模型」存放的地方相同），檔名與下載的相同；它是 WiX 的**永久元件**（`Permanent="yes"`），所以升級（兩個方向都一樣：手動把純程式版裝在完整版上也不會刪掉它）與解除安裝都不動它，解除安裝後要自己刪（0.8–1.5 GB）。CI 的「裝純程式版在完整版上」步驟斷言模型還在、而且程式選中它，解除安裝步驟斷言它還在；0.2.1 起的版本另外實測「先裝 `win-v0.2.0` 完整版，再裝新的純程式版與完整版」（`ci.py legacy-upgrade-test`）：舊檔名的模型留著並被使用，新完整版在旁邊加上新檔名的一份。**純程式版沒有這個元件**；解析順序見 `docs/models.md` |
+| `%LOCALAPPDATA%\WhisperNib\models\ggml-whisper-turbo-zhtw-r3.2-q8_0.bin`（f16 版是 `-f16.bin`；0.2.0 以前的完整版裝的是舊檔名 `ggml-breeze-turbo-r32-q8_0.bin`，程式照樣認得，#42） | 0.2.0-rc.6 起，完整版把內建的模型裝在**使用者的模型資料夾**（和程式內「下載模型」存放的地方相同），檔名與下載的相同；它是 WiX 的**永久元件**（`Permanent="yes"`），所以升級（兩個方向都一樣：手動把純程式版裝在完整版上也不會刪掉它）與解除安裝都不動它，解除安裝後要自己刪（0.8–1.5 GB）。CI 的「裝純程式版在完整版上」步驟斷言模型還在、而且程式選中它，解除安裝步驟斷言它還在；0.2.2 起另外實測「先裝上一個公開版本的完整版／純程式版，再裝這次建置的 MSI」（`ci.py previous-upgrade-test`，#6，見下方建置流程）：模型留著並被使用。（原本從 `win-v0.2.0` 完整版升級的 `legacy-upgrade-test` 已移除：0.2.0 的安裝檔內嵌舊的更新權杖，不放在這個公開 repo。）**純程式版沒有這個元件**；解析順序見 `docs/models.md` |
 | `…\models\ggml-breeze-turbo-r32.bin` | **rc.5 的完整版**才把模型放在安裝資料夾（rc.6 起的 MSI 不再有這個檔案，但程式仍會讀到它，直到那個安裝被取代）。CI 的 staged 資料夾用不分變體的 `models\ggml-whisper-turbo-zhtw.bin`（#42 以前是上面的舊名），MSI 從那裡取檔、換成上面的名稱裝進模型資料夾。檔名不帶 q8_0／f16，換版本時設定檔不用改 |
-| `…\models\ggml-silero-v6.2.0.bin`、`variant.txt` | VAD 模型（兩種 MSI 都有）；`variant.txt` 寫 `q8_0`、`f16`（低於 0.2.1 的版本才有 f16 MSI）或 `app` |
+| `…\models\ggml-silero-v6.2.0.bin`、`variant.txt` | VAD 模型（兩種 MSI 都有）；`variant.txt` 寫 `q8_0`、`f16`（低於 0.2.1 的版本才有 f16 MSI）或 `app`；免安裝版 zip 裡寫 `portable`（見「免安裝版 zip」） |
 | `%APPDATA%\WhisperNib\config.yaml` | 使用者設定；第一次啟動時從 `default-config.yaml` 複製，之後不再覆蓋 |
 | `%APPDATA%\WhisperNib\whisperwriter.log` | stdout／stderr（視窗程式沒有主控台），含轉寫文字 |
 | `%APPDATA%\WhisperNib\logs\whisper-server.log`（＋`.1`、`.2`） | 0.1.2 起：whisper-server 的輸出與 backend 事件（裝置、flash attention、重啟、每次聽寫的字數），**不含轉寫文字**；約 2 MB 換檔。系統匣「開啟記錄資料夾」開這裡。見 `docs/whispercpp-backend.md`「記錄檔」 |
@@ -118,7 +118,20 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 | 煙霧測試 | `ci.py smoke-server --health-only`（`-ng`，模型載得起來、`/health` 回 200）、`smoke-selftest --load-only`（`WhisperNib.exe --selftest --load-only`，含版本與 `update_token`）、`update-check`（更新程式的 dry run，見「應用程式內更新」）、`smoke-kill --load-only`；整個流程只有「安裝 q8_0 MSI」那一步真的轉寫 jfk.wav 並檢查文字含 "country"（見下方「CI 時間」）；選用：`vulkan_swrast` 裝 Mesa lavapipe 後不加 `-ng` 再跑一次（實測只驗證到「有 Vulkan loader、沒有可用裝置時退回 CPU」，見「已知限制」） |
 | MSI | WiX 5.0.2（dotnet tool，MS-RL 授權，不需要 v6+ 的 EULA），`packaging/windows/WhisperWriter.wxs`；`check-size` 確認 < 2 GiB |
 | 安裝測試 | `ci.py install-test`：`msiexec /qn` 安裝、只有一個產品、`variant.txt` 正確、開始功能表捷徑存在、從安裝目錄跑 selftest（第一次安裝是唯一的完整轉寫，其餘用 `--load-only`）；純程式版裝在完整版之上驗證「取代」，並跑 `--selftest` 的無模型案例（`check_no_model_report`）；`models-dir-test` 驗證放進模型資料夾的模型找得到、轉寫得出來；再把完整版裝回純程式版之上（另一個方向）；每次安裝前後模型資料夾裡的標記檔都必須還在；低於 0.2.1 的版本再下載 f16 模型、建 f16 MSI、裝在完整版 q8_0 之上驗證「取代」並轉寫（`install-test --variant f16`）；最後 `uninstall-test`（移除當時裝著的那一個） |
-| 發佈 | 只在 tag：建 prerelease、上傳所有 MSI（`-app`、`-q8_0`，低於 0.2.1 還有 `-f16`）→ 原始碼 zip（`git archive`）→ `SHA256SUMS.txt`（涵蓋全部，最後上傳），release notes 來自 `packaging/windows/release-notes.md`（f16 的部分依版本決定） |
+| 從上一個公開版本升級（#6） | `ci.py previous-upgrade-test`，緊接在程式內更新測試之後。上一個版本 = 本 repo 最新的**正式** `win-vX.Y.Z` release（不是草稿、不是 pre-release、不是 `-rc` tag）中比這次建置**更舊**的那一個（`pick_previous`，semver 比較，`0.2.3-rc.1` 與 `0.2.3` 都從 `0.2.2` 升級）；下載它的 `-app.msi`、`-q8_0.msi` 與 `SHA256SUMS.txt`（逐一核對）。流程兩段，各以解除安裝收尾：① 上一版完整版 → 這次的純程式版（程式內更新留給完整版使用者的狀態）→ 這次的完整版 → 解除安裝；② 上一版純程式版 → 這次的純程式版（程式內更新本身）→ 解除安裝。每次升級都斷言：只有**一個**產品（取代，不是並存）且 Windows Installer 報的版本是這次的；新的 `WhisperNib.exe`、開始功能表捷徑；上一版若裝了轉接程式（舊路徑的 `WhisperWriter.exe`）則它仍在、只有它、並且啟動的是新 exe（上一版沒裝就只確認這次也沒憑空多出一個，並在 log 留一行 notice）；使用者資料夾沿用（放在 `%APPDATA%` 與模型資料夾的標記檔還在、selftest 報告的設定檔仍在同一個資料夾、沒有另一個資料夾冒出來）；模型（大小不變）留著並被 selftest 選中；解除安裝後程式與轉接程式消失、模型與使用者資料留下。**找不到上一個公開版本時步驟失敗**（沒有條件式、沒有「略過」），只有兩種情況例外並在 log 留 notice：這次就是第一個公開版本 `0.2.2`（含它的 `-rc`），或版本低於 0.2.2（手動觸發的預設 `0.0.<run>`，不可能有更舊的公開版本）。因此手動測試建置要填一個**高於最新 release** 的版本，例如下一個 patch 版本加 `-rc.1`；而且上一個 release 要先從 pre-release 改成正式 release（workflow 一律以 pre-release 建立，維護者確認後再改），否則下一版的這個步驟會失敗並指出是哪個 release 被擋。規則與步驟順序由 `tests/test_ci_previous_upgrade.py` 與 `tests/test_ci_app_only.py` 釘住（含「少了上一版就失敗」的變異測試）。**只有 CI 看得到**：真正的 msiexec、登錄檔、實際的程式。 |
+| 免安裝版 zip（#2） | 見下節「免安裝版 zip」：`ci.py portable-zip` 把 `build/stage-app` 與 `build/stage` 各打成一個 zip，`smoke-portable` 在含中文與空白的資料夾、空的 APPDATA／LOCALAPPDATA 下解壓縮並跑 selftest |
+| 發佈 | 只在 tag：建 prerelease、上傳所有 MSI（`-app`、`-q8_0`，低於 0.2.1 還有 `-f16`）與兩個免安裝版 zip → 原始碼 zip（`git archive`）→ `SHA256SUMS.txt`（涵蓋全部，最後上傳），release notes 來自 `packaging/windows/release-notes.md`（f16 的部分依版本決定） |
+
+### 免安裝版 zip（#2）
+
+每個版本發佈兩個 zip（檔名由 `ci.py portable-name` 決定，和 MSI 並列）：`WhisperNib-<版本>-portable.zip`（純程式）與 `WhisperNib-<版本>-q8_0-portable.zip`（附 q8_0 模型，約 0.9 GB；使用者要求目標機器上什麼都沒有也要能用）。內容就是 MSI 用的那個 staged 資料夾（`build/stage-app`、`build/stage`），差別只有：
+
+- **只有一個最上層資料夾 `WhisperNib\`**（解壓縮不會把檔案撒在目前的資料夾裡；用「解壓縮全部」會多一層同名資料夾，無害）。
+- **`models\variant.txt` 寫 `portable`**（stage 原本寫 `app` 或 `q8_0`，MSI 照舊）。`updater.installed_variant()` 不認得它，所以程式內更新**維持關閉**（`installed variant unknown`）：它的安裝步驟是 MSI，對 zip 版會另外裝一份。issue #2 寫的「只通知、附下載連結」的更新程式**尚未實作**（那是應用程式的改動，不是 CI）；在那之前 zip 版沒有任何更新提示，release notes 如實寫了。
+- **附模型版的模型放在 `models\ggml-whisper-turbo-zhtw.bin`**，也就是 `resolve_model` 第三條規則（`bundled`）讀的位置，所以不需要特別的 portable 規則；模型資料夾（`%LOCALAPPDATA%\WhisperNib\models`）裡有模型時那個優先。純程式版第一次啟動沒有模型，用程式內下載（`updater.client_from_environment` 對不認得的 variant 仍可下載模型）或手動放進模型資料夾。
+- **設定與記錄檔照舊在 `%APPDATA%\WhisperNib`**（與 MSI 版共用，也共用單一執行個體鎖）；不做「設定放在程式旁」的真 portable（issue 說另議）。
+- **CI**：`Build the portable zips`（`check-size` 確認 < 2 GiB）→ 兩個煙霧測試：把 zip 解壓縮到 `build\非 ASCII 可攜版`（中文與空白，#79 的條件），用**空的** `APPDATA`／`LOCALAPPDATA`（一台從沒跑過這個程式的機器）跑 `--selftest`。附模型版 `--load-only`：模型要從資料夾載入（`model_source: bundled`，經非 ASCII 路徑以 UTF-8 交給 whisper-server）、設定檔建在空的 APPDATA 底下而不是程式旁邊、模型資料夾仍是空的；純程式版走 selftest 的無模型案例。唯一的完整轉寫仍是第一次 MSI 安裝那一步。
+- **SmartScreen／解除封鎖**：未簽章，下載的 zip 帶有「來自網際網路」標記；release notes 的「免安裝版」一節第一步就是「先對 zip 按右鍵 → 內容 → 解除封鎖，再解壓縮」，並說明群組原則與 Windows 11 智慧型應用程式控制的情形。
 
 ### `--selftest`
 
@@ -143,7 +156,7 @@ whisper.cpp 的 encoder 固定處理 30 秒視窗，所以一次請求的成本�
 3. 想先試建：Actions → windows-msi → Run workflow。
 4. 不需要任何 secret：更新程式不帶 token（0.2.2 起）。
 5. 發佈：`git tag -a win-v0.2.0 -m 'WhisperNib 0.2.0 (Windows)' && git push github win-v0.2.0`。版本號取自 tag，必須是 `x.y.z`，或 `x.y.z-rc.N`（測試版：只有 `beta` 頻道的使用者會收到；一樣是 prerelease）。**rc 的 MSI `ProductVersion` 只能是數字，所以 `0.2.0-rc.1` 的 MSI 內部版本是 `0.2.0`**（CI 的 `MSI_VERSION`）；完整字串仍在 `build-info.json`、資產檔名（`WhisperWriter-zhTW-0.2.0-rc.1-q8_0.msi`）與 release 標題。`AllowSameVersionUpgrades="yes"` 讓 rc.1 → rc.2 → 正式版 0.2.0 都是同版本升級，直接就地取代。手動觸發的 `version` 也可填 `0.2.0-rc.1`。
-6. 檢查 release 的資產與 notes。需要改 notes 時改 `packaging/windows/release-notes.md`（`@VERSION@`、`@COMMIT@`、`@SIZE_q8_0@`、`@SIZE_app@` 會被填入）。
+6. 檢查 release 的資產與 notes。需要改 notes 時改 `packaging/windows/release-notes.md`（`@VERSION@`、`@COMMIT@`、`@SIZE_q8_0@`、`@SIZE_app@`、`@SIZE_portable@`、`@SIZE_portable_q8_0@` 會被填入）。
 7. 換 whisper.cpp 版本：改 workflow 的 `WHISPER_CPP_TAG`／`WHISPER_CPP_SHA`，並在 `build-whispercpp.ps1` 任意改一行註解（快取 key 含腳本 hash 與 tag，tag 變了其實就會重建）。換模型：建新的 `models-*` release，改 `src/whisperwriter/models.py` 的 `MODELS_TAG` 與 `MODEL_ASSETS`（CI 與程式都讀它）。舊的 release 不要刪也不要改：已安裝的舊版只認得它（#42 的 `models-r32` 就是這樣保留下來的，CI 的「Check the legacy models release is untouched」每次都檢查）。
 
 ## 已知限制

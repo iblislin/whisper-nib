@@ -43,7 +43,8 @@
     excludes it. The app-only MSI is built without ModelFile: no component.
     #42: up to 0.2.0 the model was named ggml-breeze-turbo-r32-q8_0.bin; that permanent
     component of an older full install stays where it is and the app accepts either name
-    (src/whisperwriter/models.py LEGACY_FILES). `ci.py legacy-upgrade-test` checks this on Windows.
+    (src/whisperwriter/models.py LEGACY_FILES). The unit tests pin this; the Windows upgrade
+    check against the previous public release is `ci.py previous-upgrade-test` (#6).
   - Version is numeric X.Y.Z only. A release candidate (0.2.2-rc.1) is built with 0.2.2 (CI
     passes MSI_VERSION), so rc.1 -> rc.2 -> final are same-version upgrades that replace each
     other in place; the full string lives in build-info.json and the asset name.

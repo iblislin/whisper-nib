@@ -267,7 +267,7 @@ class LegacyModels(unittest.TestCase):
             ci.main(['model-file', '--staged'])
             ci.main(['model-file', '--variant', 'q8_0'])
         self.assertEqual(out.getvalue().split(), [models.BUNDLED_FILE, Q8])
-        for argv in (['check-legacy-models', '--help'], ['legacy-upgrade-test', '--help']):
+        for argv in (['check-legacy-models', '--help'], ['previous-upgrade-test', '--help']):
             with self.subTest(argv=argv), self.assertRaises(SystemExit) as cm:
                 quiet(ci.main, argv)
             self.assertEqual(cm.exception.code, 0)
@@ -669,19 +669,32 @@ class Workflow(unittest.TestCase):
         self.assertIn('--fresh', self.run_of('Install the q8_0 MSI and run it'))
         self.assertEqual(self.text.count('--fresh'), 1)
 
-    def test_the_upgrade_from_win_v0_2_0_runs_after_the_uninstall(self):
-        step = self.step('Upgrade from the win-v0.2.0 full MSI')
-        self.assertGreater(self.index('Upgrade from the win-v0.2.0'), self.index('Uninstall'))
-        self.assertLess(self.index('Upgrade from the win-v0.2.0'), self.index('Publish the MSIs'))
-        # from 0.2.1 only: the other side of the f16 rule (an older version is a downgrade)
-        self.assertEqual(step['if'], "steps.f16.outputs.build == 'false'")
+    def test_the_legacy_upgrade_arm_is_gone(self):
+        # #6: win-v0.2.0 is not a release of this repository; its arm and everything only it used
+        # were removed, and a step that skips when a release is missing must not come back
+        self.assertNotIn('win-v0.2.0', self.text)
+        self.assertNotIn('legacy-upgrade-test', self.text)
+        for name in ('cmd_legacy_upgrade_test', 'LEGACY_VERSION', 'seed_gpu_preferences',
+                     'check_gpu_preferences', 'gpu_pref_paths', 'GPU_PREFS_KEY'):
+            self.assertFalse(hasattr(ci, name), name)
+        with self.assertRaises(SystemExit):
+            quiet(ci.main, ['legacy-upgrade-test', '--help'])
+
+    def test_the_upgrade_from_the_previous_release_runs_after_the_uninstall(self):
+        step = self.step('Upgrade from the previous public release')
+        self.assertGreater(self.index('Upgrade from the previous public release'), self.index('Uninstall'))
+        self.assertLess(self.index('Upgrade from the previous public release'), self.index('Publish the MSIs'))
+        # no `if`: with no previous release the step must FAIL (ci.py decides when none is expected)
+        self.assertNotIn('if', step)
+        self.assertNotIn('continue-on-error', step)
         run = step['run']
-        self.assertIn('ci.py legacy-upgrade-test', run)
+        self.assertIn('ci.py previous-upgrade-test', run)
+        self.assertIn('--version $env:VERSION', run)
         self.assertIn('--app-msi out/WhisperNib-$env:VERSION-app.msi', run)
         self.assertIn('--full-msi out/WhisperNib-$env:VERSION-q8_0.msi', run)
         self.assertIn('GH_TOKEN', step['env'])
-        self.assertEqual(ci.LEGACY_VERSION, '0.2.0')
-        self.assertEqual(ci.legacy_msi_name(), 'WhisperWriter-zhTW-0.2.0-q8_0.msi')
+        self.assertNotIn('exit 0', run)
+        self.assertNotIn('skipped', run)
 
     def test_sha256sums_covers_every_asset_and_is_uploaded_last(self):
         publish = self.run_of('Publish the MSIs')

@@ -169,7 +169,7 @@ class Flags(unittest.TestCase):
     def test_the_subcommands_take_the_flags(self):
         for argv in (['smoke-server', '--help'], ['smoke-selftest', '--help'], ['smoke-kill', '--help'],
                      ['smoke-nonascii', '--help'], ['install-test', '--help'], ['models-dir-test', '--help'],
-                     ['legacy-upgrade-test', '--help']):
+                     ['previous-upgrade-test', '--help'], ['smoke-portable', '--help']):
             out = io.StringIO()
             with self.subTest(argv=argv), self.assertRaises(SystemExit), contextlib.redirect_stdout(out):
                 ci.main(argv)
@@ -297,7 +297,7 @@ class Workflow(unittest.TestCase):
             cls.steps = yaml.safe_load(f)['jobs']['msi']['steps']
 
     CHECKS = ('smoke-server', 'smoke-selftest', 'smoke-kill', 'smoke-nonascii', 'install-test',
-              'models-dir-test', 'legacy-upgrade-test')
+              'models-dir-test', 'previous-upgrade-test', 'smoke-portable')
 
     def invocations(self):
         """(step name, subcommand, argv) of every ci.py command that runs the app or the server,
@@ -316,10 +316,11 @@ class Workflow(unittest.TestCase):
     def test_the_smoke_steps_are_found(self):
         # the control for everything below: the scan sees the commands it is about to judge
         found = {(name.split(' (')[0], cmd) for name, cmd, _ in self.invocations()}
-        self.assertGreaterEqual(len(found), 7, found)
+        self.assertGreaterEqual(len(found), 8, found)
         self.assertIn(('Install the q8_0 MSI and run it', 'install-test'), found)
-        self.assertIn(('Upgrade from the win-v0.2.0 full MSI', 'legacy-upgrade-test'),
-                      {(n[:len('Upgrade from the win-v0.2.0 full MSI')], c) for n, c, _ in self.invocations()})
+        self.assertIn(('Upgrade from the previous public release', 'previous-upgrade-test'),
+                      {(n[:len('Upgrade from the previous public release')], c) for n, c, _ in self.invocations()})
+        self.assertEqual(sum(c == 'smoke-portable' for _, c, _ in self.invocations()), 2)
 
     def test_exactly_one_step_makes_a_request(self):
         full = [(name, cmd) for name, cmd, argv in self.invocations()
@@ -332,7 +333,7 @@ class Workflow(unittest.TestCase):
         self.assertIn('--fresh', argv)
         names = [s.get('name', '') for s in self.steps]
         for later in ('Install the app-only MSI', 'Smoke - the app-only install uses a model',
-                      'Upgrade from the win-v0.2.0'):
+                      'Upgrade from the previous public release'):
             self.assertGreater(
                 [i for i, n in enumerate(names) if n.startswith(later)][0],
                 names.index('Install the q8_0 MSI and run it'))
