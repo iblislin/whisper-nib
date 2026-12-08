@@ -1320,7 +1320,7 @@ class Controller(unittest.TestCase):
         with mock.patch.object(Modal, 'exec', fake_exec), contextlib.redirect_stdout(io.StringIO()):
             ctl.start_update()
         title, text, primary, buttons = shown[0]
-        self.assertEqual(title, 'WhisperWriter 更新')
+        self.assertEqual(title, 'WhisperNib 更新')
         self.assertIn('0.1.3', text)
         self.assertEqual(primary, '更新')
         self.assertEqual(buttons, ['取消', '更新'])

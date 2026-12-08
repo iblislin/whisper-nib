@@ -9,8 +9,8 @@ and no window for it, and without the flag nothing in this module runs: `enabled
 `install_log_stamps()` and `attach()` return at once, no file is created, and no function of the
 application is replaced. `main.py` calls those two entry points and nothing else.
 
-    WhisperWriter.exe --debug-trace [--debug-stall-ms N]
-    WhisperWriter.exe --replay <wav> [--replay-ring-ms N] [--replay-exit]
+    WhisperNib.exe --debug-trace [--debug-stall-ms N]
+    WhisperNib.exe --replay <wav> [--replay-ring-ms N] [--replay-exit]
 
 With the flag on:
 

@@ -1,6 +1,6 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
-"""Replay a saved recording through the same API path WhisperWriter uses, and time it.
+"""Replay a saved recording through the same API path WhisperNib uses, and time it.
 
     python tools/replay.py              # newest file in recordings/
     python tools/replay.py NAME.wav     # a specific one

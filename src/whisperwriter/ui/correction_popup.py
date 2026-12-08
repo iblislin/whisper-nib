@@ -60,8 +60,9 @@ from whisperwriter.ui.correction_panel import (  # noqa: F401
 
 # English source texts (context 'correction_popup'), translated where they are shown.
 # Matched verbatim by an awesome rule (env-config awesome4/rc.lua) that floats the
-# window under the mouse; change both together.
-WINDOW_TITLE = 'WhisperWriter correction'
+# window under the mouse; change both together. (The title was 'WhisperWriter correction'
+# until the 0.2.2 rename, #44: a rule still matching that needs the new title.)
+WINDOW_TITLE = 'WhisperNib correction'
 # Fixed, so the window manager floats it at this size instead of tiling it. Lengths are in em
 # of the popup's base font (ui-design.md: sizes are relative, like CSS rem) and converted with
 # theme.px(); the window is never fixed smaller than its content needs (see __init__).

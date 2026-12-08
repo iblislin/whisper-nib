@@ -31,7 +31,7 @@ see who uses how much, without ever seeing what anyone said.
   login is OAuth2. Use **Dex** in front to present GitHub as OIDC — Dex can also restrict sign-in
   to members of a GitHub organization.
 - Other providers by configuration only: Microsoft Entra ID, Google, Keycloak.
-- After sign-in a user issues **API keys** for WhisperWriter: random, shown once, stored only as
+- After sign-in a user issues **API keys** for WhisperNib: random, shown once, stored only as
   a hash (with a short visible prefix for identification), revocable, optional expiry, named.
 
 **Authorization.**
@@ -47,7 +47,7 @@ see who uses how much, without ever seeing what anyone said.
 
 ## Architecture
 
-People sign in to the account service once; WhisperWriter only ever presents an API key to the
+People sign in to the account service once; WhisperNib only ever presents an API key to the
 transcription server, which checks it and records usage.
 
 ```mermaid
@@ -57,7 +57,7 @@ flowchart LR
     A -->|"redirect / ID token"| IDP["Identity provider<br/>Entra ID · self-hosted GitLab"]
     A -->|"issue key (shown once)"| U
     A -->|"read / write"| DB[("SQLite<br/>users · key hashes · limits · usage · audit")]
-    WW["WhisperWriter"] -->|"API key + audio"| T["Transcription server<br/>(0.3.0)"]
+    WW["WhisperNib"] -->|"API key + audio"| T["Transcription server<br/>(0.3.0)"]
     T -->|"key check (cached)"| DB
     T -. "usage record (after decode)" .-> DB
 
@@ -85,5 +85,5 @@ transcription. Blue outline: the external identity provider (not ours).
 2. Quotas: fixed per group, or requested and approved by an admin?
 3. Retention of usage and audit records (proposal: usage 13 months aggregated daily, audit 2
    years).
-4. Is a WhisperWriter-side "sign in to get a key" flow wanted, or is copying a key from the web
+4. Is a WhisperNib-side "sign in to get a key" flow wanted, or is copying a key from the web
    page enough?

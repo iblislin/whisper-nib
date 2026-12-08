@@ -59,10 +59,10 @@ def read_import(path, answers=None):
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
         raise ImportError_(f'The file could not be read as a configuration: {e}') from e
     if not isinstance(data, dict):
-        raise ImportError_('The file is not a WhisperWriter configuration.')
+        raise ImportError_('The file is not a WhisperNib configuration.')
     prepared = config_review.prepare_import(data, answers)
     if prepared.newer:
-        raise ImportError_('The file was written by a newer WhisperWriter; update this one '
+        raise ImportError_('The file was written by a newer WhisperNib; update this one '
                            'before importing it.')
     return prepared
 

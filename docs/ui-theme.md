@@ -9,7 +9,7 @@ Since 0.2.0-rc.3 the tokens, the stylesheet and the generic components (toggle, 
 list editor, textarea, number inputs, dropdowns, form field, error prompt, focus fade, tooltip
 text) live in the self-contained package **`src/whisperwriter/semantic_qt/`** (Apache-2.0, PySide6 + stdlib
 only, see its `README.md`), meant to be extracted later as a Semantic UI component library for
-PySide6. `ui/theme.py` re-exports its tokens and adds WhisperWriter's own choices: the base font,
+PySide6. `ui/theme.py` re-exports its tokens and adds WhisperNib's own choices: the base font,
 the larger field label, the tray menu font, and the bundled images.
 
 All values come from **semantic-ui-css 2.5.0** (MIT, see `LICENSING.md`):
@@ -50,7 +50,7 @@ listed below.
 | primary | `PRIMARY` / hover / focus / active | `#2185D0` / `#1678c2` / `#0d71bb` / `#1a69a4`, text `#FFFFFF` | `.ui.primary.button` |
 | secondary | `SECONDARY` / hover / focus / active | `#1B1C1D` / `#27292a` / `#2e3032` / `#343637`, text `#FFFFFF` | `.ui.secondary.button` |
 | button bottom edge | none (rc.6 item 10 removed the edge colour and height tokens) | — | `.ui.button`'s inset `box-shadow` has a 0 offset in Fomantic 2.9.4: no edge, and a disabled button keeps its size (see below) |
-| keycap bottom edge | `KEYCAP_EDGE_PX` | 2 px | WhisperWriter's own thicker bottom of a key (a `.ui.basic.label` drawn as a keycap), formerly borrowed from the button edge |
+| keycap bottom edge | `KEYCAP_EDGE_PX` | 2 px | WhisperNib's own thicker bottom of a key (a `.ui.basic.label` drawn as a keycap), formerly borrowed from the button edge |
 | button padding | `BUTTON_PADDING_EM` | `.78571429em 1.5em` | `.ui.button` |
 | icon button padding | `ICON_BUTTON_PADDING_EM` | `.78571429em` | `.ui.icon.button` (the popup's ▶) |
 | button weight, radius | | bold, 4 px | `.ui.button` (`0.28571429rem`) |
@@ -110,12 +110,12 @@ Values read from the pinned Fomantic-UI 2.9.4 (MIT) sources,
 | labeled input (label first, icon only) | `LABELED_INPUT_LABEL_PADDING_EM`, `LABEL_TEXT` for the icon (`semantic_qt.IconPrefixedInput`, 0.2.1 #33) | the same padding; input LEFT corners square, left edge transparent (focus colour when focused); icon 1em | `input.css .ui.labeled.input > .label:first-child`, `label.css .ui.label > .icon` |
 | labeled input error | `LABEL_ERROR_BACKGROUND`, `LABEL_ERROR_TEXT`, `LABEL_ERROR_BORDER` | `#ECD1D1`, `#9F3A38`, `#E0B4B4` | `form.css .field.error .ui.label`; `input.css .right.labeled.input.error > input + .ui.label` |
 | chips | `LABELS_GAP_EM`, `LABEL_DELETE_FONT_EM`, `LABEL_DELETE_OPACITY`, `LABEL_DELETE_GAP_EM` | `.5em`, `.92857143em`, `.5` (1 on hover), `.5em` | `.ui.labels > .label`, `.ui.label > .delete.icon` |
-| keycap chip | `BASIC_LABEL_BACKGROUND` / `_BORDER` / `_TEXT` | white, `1px rgba(34,36,38,.15)`, `rgba(0,0,0,.87)`; bottom edge `KEYCAP_EDGE_PX` | `.ui.basic.label`; the thicker bottom edge (a key) is WhisperWriter's own |
+| keycap chip | `BASIC_LABEL_BACKGROUND` / `_BORDER` / `_TEXT` | white, `1px rgba(34,36,38,.15)`, `rgba(0,0,0,.87)`; bottom edge `KEYCAP_EDGE_PX` | `.ui.basic.label`; the thicker bottom edge (a key) is WhisperNib's own |
 | progress | `PROGRESS_TRACK`, `PROGRESS_RADIUS_PX`, `PROGRESS_BAR_HEIGHT_EM`, `PROGRESS_BAR_MIN_WIDTH_EM`, `PROGRESS_BAR` | `rgba(0,0,0,.1)`, 4 px, `1.75em`, `2.5em`, `#2185D0` | `progress.css .ui.progress`, `.bar`, `.ui.primary.progress .bar` |
 | progress text | `PROGRESS_LABEL_TEXT`, `PROGRESS_LABEL_GAP_EM` | `rgba(0,0,0,.87)` bold 1em, `.2em` under the track, centred on the whole track; carries the percentage then the caller's text; nothing is drawn inside the bar (0.2.1 #10) | `progress.css:95-108 .ui.progress > .label` (`@labelColor`, `@labelFontWeight`, `@labelOffset`, `@labelTextAlign`) |
 | progress states | `PROGRESS_SUCCESS` / `_TEXT`, `PROGRESS_ERROR` / `_TEXT` | `#21BA45` / `#1A531B`, `#DB2828` / `#912D2B` | `.ui.progress.success`, `.ui.progress.error` |
-| progress tiny | `PROGRESS_TINY_FONT_EM`, `PROGRESS_TINY_BAR_HEIGHT_EM`, `PROGRESS_TINY_WIDTH_EM` | `.857em` (12/14 rem), `.5em`, 9 em (WhisperWriter's own: a table cell hands a widget only its size hint) | `.ui.tiny.progress`, `progress.variables @tinyBarHeight` |
-| table indent | `TABLE_INDENT_EM` | 1.5 em per level (WhisperWriter's own: Fomantic's table has no tree) | none |
+| progress tiny | `PROGRESS_TINY_FONT_EM`, `PROGRESS_TINY_BAR_HEIGHT_EM`, `PROGRESS_TINY_WIDTH_EM` | `.857em` (12/14 rem), `.5em`, 9 em (WhisperNib's own: a table cell hands a widget only its size hint) | `.ui.tiny.progress`, `progress.variables @tinyBarHeight` |
+| table indent | `TABLE_INDENT_EM` | 1.5 em per level (WhisperNib's own: Fomantic's table has no tree) | none |
 | progress sheen | `PROGRESS_ACTIVE_MS`, `PROGRESS_SHEEN`, `PROGRESS_SHEEN_OPACITY`, `PROGRESS_FILL_MS` | 2 s, white, `.3` → 0 while growing from the left, `.1s` | `.ui.active.progress .bar::after`, `@keyframes progress-active` |
 | modal | `MODAL_WIDTH_PX`, `MODAL_BACKGROUND`, `MODAL_DIVIDER` | 510 px at 14 px (scaled), white, `rgba(34,36,38,.15)` | `modal.css .ui.tiny.modal` (>= 992 px) |
 | modal header | `MODAL_HEADER_TEXT`, `MODAL_HEADER_PADDING_REM`, `MODAL_HEADER_FONT_EM` | `rgba(0,0,0,.85)` bold, `1.25rem 1.5rem`, `1.3em` | `.ui.modal > .header`, `.ui.tiny.modal > .header:not(.ui)` |
@@ -136,13 +136,13 @@ fomantic-ui-css 2.9.4 `dist/components/*.css` (message.css fetched for this wave
 | table | `TABLE_ROW_BORDER`, `CELL_PADDING_EM` | `rgba(34,36,38,.1)`, `.5em .7em` | `table.css .ui.table tr td` border-top; `.ui.compact.table td` |
 | light text | `LIGHT_TEXT` | `rgba(0,0,0,.4)` | `site.variables` `@lightTextColor`; the "+" between keycaps |
 | keycap (one key) | `KEYCAP_FONT_EM`, `KEYCAP_PADDING_EM`, `KEYCAP_GAP_EM` | `.78571429em`, `.5833em .833em`, `.25em` | `.ui.small.basic.label` (`small` = `.78571429rem`); the gap is ours; QSS roles `key` / `key-plus` (settings activation keys, correction popup shortcut table) |
-| waveform | `WAVE_UNPLAYED`, `WAVE_BAR_PX`, `WAVE_GAP_PX`, `WAVE_PLAYHEAD_PX` | `= SCROLLBAR_THUMB` `rgba(0,0,0,.25)`; 2, 1, 1 px at 14 px (scaled) | `@thumbBackground`; the widths are WhisperWriter's |
+| waveform | `WAVE_UNPLAYED`, `WAVE_BAR_PX`, `WAVE_GAP_PX`, `WAVE_PLAYHEAD_PX` | `= SCROLLBAR_THUMB` `rgba(0,0,0,.25)`; 2, 1, 1 px at 14 px (scaled) | `@thumbBackground`; the widths are WhisperNib's |
 | indicator label | `LABEL_BACKGROUND`, `LABEL_TEXT`, `LABEL_PADDING_EM`, `LABEL_ICON_GAP_EM` | `#E8E8E8`, `rgba(0,0,0,.6)`, `.5833em .833em`, `.75em` | `label.css .ui.label`, `.ui.label > .icon { margin: 0 .75em 0 0 }` |
 | indicator shape | `ABSOLUTE_RADIUS_PX`, `BADGE_MARGIN_EM` | 4 px at 14 px (scaled with the base font), `12/14em` below the top edge | `site.variables @absoluteBorderRadius`; the margin is ours (the old 12 px) |
 | indicator logo | `ENGRAVE_INK` | `= LIGHT_TEXT` | the engraved logo glyph's ink (`#8B8B8B` over `#E8E8E8`) |
-| page logo | `LOGO_SIZE_EM` (`96 / LOGO_REFERENCE_BASE_PX`, 17 = 13 pt at 96 dpi) | 5.647 em = 96 logical px at the base font | WhisperWriter's: the C2-high engraved logo centred at the top of the 狀態 and 診斷 pages (rc.6 item 4); `icons.logo_pixmap` renders `assets/logo/logo.svg` with the .ico's engraving at the widget's physical size (never a scaled bitmap) |
-| indicator motion / fill | `PULSE_MS` (= `DURATION_EXTRA_SLOW_MS`), `PULSE_MIN_OPACITY`, `BADGE_BACKGROUND_OPACITY` | 2400 ms (rc.5; was 1600), `.35`, `.8` | WhisperWriter's: Fomantic has no label pulse or see-through label. Without an X11 compositor the fill is opaque and the window is masked to the rounded label instead. REC → Transcribing (rc.6 item 3) animates width and background colour in parallel over `DURATION_FAST_MS` with `MORPH_EASING` (InOutCubic); the mask is re-cut on every frame |
-| duration scale | `DURATION_FAST_MS`, `DURATION_BASE_MS`, `DURATION_SLOW_MS`, `DURATION_EXTRA_SLOW_MS` | 300, 600, 1200, 2400 ms | WhisperWriter's own scale (rc.5 item 18) for animations Fomantic does not define. A duration a Fomantic CSS rule defines (`TOGGLE_SLIDE_MS` 300, `FOCUS_FADE_MS` 100, `SCROLLBAR_FADE_MS` 200, `PROGRESS_FILL_MS` 100, `PROGRESS_ACTIVE_MS` 2000) is copied from that rule and is not on the scale. Timer delays that are not animations (`ERROR_HIDE_MS`, `NOTICE_HIDE_MS`, debounces) are not on it either |
+| page logo | `LOGO_SIZE_EM` (`96 / LOGO_REFERENCE_BASE_PX`, 17 = 13 pt at 96 dpi) | 5.647 em = 96 logical px at the base font | WhisperNib's: the C2-high engraved logo centred at the top of the 狀態 and 診斷 pages (rc.6 item 4); `icons.logo_pixmap` renders `assets/logo/logo.svg` with the .ico's engraving at the widget's physical size (never a scaled bitmap) |
+| indicator motion / fill | `PULSE_MS` (= `DURATION_EXTRA_SLOW_MS`), `PULSE_MIN_OPACITY`, `BADGE_BACKGROUND_OPACITY` | 2400 ms (rc.5; was 1600), `.35`, `.8` | WhisperNib's: Fomantic has no label pulse or see-through label. Without an X11 compositor the fill is opaque and the window is masked to the rounded label instead. REC → Transcribing (rc.6 item 3) animates width and background colour in parallel over `DURATION_FAST_MS` with `MORPH_EASING` (InOutCubic); the mask is re-cut on every frame |
+| duration scale | `DURATION_FAST_MS`, `DURATION_BASE_MS`, `DURATION_SLOW_MS`, `DURATION_EXTRA_SLOW_MS` | 300, 600, 1200, 2400 ms | WhisperNib's own scale (rc.5 item 18) for animations Fomantic does not define. A duration a Fomantic CSS rule defines (`TOGGLE_SLIDE_MS` 300, `FOCUS_FADE_MS` 100, `SCROLLBAR_FADE_MS` 200, `PROGRESS_FILL_MS` 100, `PROGRESS_ACTIVE_MS` 2000) is copied from that rule and is not on the scale. Timer delays that are not animations (`ERROR_HIDE_MS`, `NOTICE_HIDE_MS`, debounces) are not on it either |
 | disabled primary | `PRIMARY_DISABLED`, `PRIMARY_DISABLED_TEXT`, `DISABLED_BUTTON_OPACITY` | `#9BC8EA`, `#FFFFFF`, `.45` | `button.css .ui.button:disabled { opacity: .45 }`: PRIMARY at .45 over white, precomputed (QSS has no opacity) |
 | message | `MESSAGE_BACKGROUND`, `MESSAGE_TEXT`, `MESSAGE_BORDER`, `MESSAGE_PADDING_EM`, `MESSAGE_RADIUS_PX`, `MESSAGE_HEADER_FONT_EM`, `MESSAGE_HEADER_GAP_EM` | `#F8F8F9`, `rgba(0,0,0,.87)`, `1px rgba(34,36,38,.22)`, `1em 1.5em`, 4 px, `1.14285714em` bold, `.25em` | `message.css .ui.message` (its inset box-shadow drawn as a border), `.header:not(.ui)`, `.header + p` |
 | message variants | `MESSAGE_VARIANTS`, `MESSAGE_HEADER_TEXT` | info `#F8FFFF`/`#276F86`/`#A9D5DE` (header `#0E566C`); warning `#FFFAF3`/`#573A08`/`#C9BA9B` (`#794B02`); positive `#FCFFF5`/`#2C662D`/`#A3C293` (`#1A531B`) | `.ui.info.message`, `.ui.warning.message`, `.ui.positive.message` and their `.header` |
@@ -182,7 +182,7 @@ stylesheet each (same total height, so the popup still fits a 150 % 1080p screen
 
 ### 0.2.1 additions: the activity heatmap (#16, `src/whisperwriter/ui/activity_heatmap.py`)
 
-Fomantic has no calendar heatmap, so these are WhisperWriter's own choices (user 2026-12-07:
+Fomantic has no calendar heatmap, so these are WhisperNib's own choices (user 2026-12-07:
 PRIMARY blue, on the 「狀態」 page below the table, the last 365 days). All lengths are em of the
 base font, converted by `px()`; the grid takes the page's width: a week column (cell + gap) is
 `width / 53` between `HEATMAP_STEP_MIN_EM` and `HEATMAP_STEP_MAX_EM`.

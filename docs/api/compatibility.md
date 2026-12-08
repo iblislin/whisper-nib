@@ -1,6 +1,6 @@
 # API schema compatibility rules
 
-Decided 2026-12-05. Applies to `docs/api/openapi.yaml` (the contract between the WhisperWriter app
+Decided 2026-12-05. Applies to `docs/api/openapi.yaml` (the contract between the WhisperNib app
 and its server) and, by the same logic, to the stored config schema.
 
 **Only backward compatibility is promised**: a newer server keeps serving older apps, and a newer

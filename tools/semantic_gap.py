@@ -2,7 +2,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The Semantic gap inventory (rc.5 item 2): what every window of WhisperWriter is made of, and how
+The Semantic gap inventory (rc.5 item 2): what every window of WhisperNib is made of, and how
 close each element is to the Fomantic UI component it stands for.
 
 Two independent passes find the elements:
@@ -328,7 +328,7 @@ class Scenes:
         # walked ONCE and each widget is attributed to the page that holds it.
         window = AppWindow()
         self.keep.append(window)
-        window.setWindowTitle('WhisperWriter')
+        window.setWindowTitle('WhisperNib')
         window.diagnostics_page.refresh()
         window.status_page.set_reloading(True)
         window.status_page.set_reloading(False)
@@ -350,11 +350,11 @@ class Scenes:
         modal.add_action('確定', 'accept', primary=True)
         self.keep.append(modal)
         yield 'modal / confirm', modal, (), ()
-        download = update_ui.DownloadModal('WhisperWriter-zhTW-0.2.0-q8_0.msi')
+        download = update_ui.DownloadModal('WhisperNib-0.2.2-app.msi')
         download.progress.set_bytes(10, 100)
         self.keep.append(download)
         yield 'modal / update download', download, (), ()
-        failed = update_ui.DownloadModal('WhisperWriter-zhTW-0.2.0-q8_0.msi')
+        failed = update_ui.DownloadModal('WhisperNib-0.2.2-app.msi')
         failed.progress.set_bytes(10, 100)
         failed.show_error('connection reset')
         self.keep.append(failed)

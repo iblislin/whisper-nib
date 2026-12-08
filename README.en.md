@@ -1,11 +1,13 @@
 <!-- Copyright 2026 Iblis Lin <iblis@apache.org> -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 
-# <img src="assets/ww-logo.png" alt="" width="32" height="32"> WhisperWriter zh-TW
+# <img src="assets/ww-logo.png" alt="" width="32" height="32"> WhisperNib
 
 [繁體中文](README.md) | **English**
 
-WhisperWriter zh-TW is a dictation tool for Windows: press a hotkey, speak, and the recognised text (Traditional Chinese, mixed Chinese and English is fine) is pasted into the window you are working in. Recognition runs on your own computer by default (whisper.cpp, on the graphics card through Vulkan or else on the processor) with whisper-turbo-zhtw r3.2, a fine-tune of Whisper large-v3-turbo that is bundled in the installer: no network is needed and recordings never leave the machine. You can also point it at OpenAI or a compatible transcription API.
+> **About the new name**: this project was called WhisperWriter zh-TW (it began as a fork of [savbell/whisper-writer](https://github.com/savbell/whisper-writer) and was later rewritten); from 0.2.2 it is **WhisperNib**. Upgrading from an older version needs **nothing from you**: your settings, recordings, logs and downloaded models stay in the folders they are in (`%APPDATA%\WhisperWriter`, `%LOCALAPPDATA%\WhisperWriter`; nothing is moved or copied), old shortcuts keep working (they start the new program), and in-app updates keep working. A fresh install uses `WhisperNib` folders. Details, and the small things you may want to redo after an upgrade (antivirus exceptions, re-pinning the taskbar), are under [Install](#install) and in the [release notes](packaging/windows/release-notes.md) (Traditional Chinese). Internal names (the `whisperwriter` Python package, configuration keys, the `WHISPERWRITER_*` environment variables, the `whisperwriter.log` file) are unchanged, so existing configuration files and scripts keep working.
+
+WhisperNib is a dictation tool for Windows: press a hotkey, speak, and the recognised text (Traditional Chinese, mixed Chinese and English is fine) is pasted into the window you are working in. Recognition runs on your own computer by default (whisper.cpp, on the graphics card through Vulkan or else on the processor) with whisper-turbo-zhtw r3.2, a fine-tune of Whisper large-v3-turbo that is bundled in the installer: no network is needed and recordings never leave the machine. You can also point it at OpenAI or a compatible transcription API.
 
 - [Install](#install)
 - [First run](#first-run)
@@ -27,21 +29,23 @@ WhisperWriter zh-TW is a dictation tool for Windows: press a hotkey, speak, and 
 
    | File | Notes |
    |---|---|
-   | `WhisperWriter-zhTW-<version>-app.msi` | **the program only**, the smallest. Afterwards press "Download" in Settings › Model options, "Available models" (the Status page takes you there); API mode needs no model |
-   | `WhisperWriter-zhTW-<version>-q8_0.msi` | the program plus the q8_0 model (about 0.84 GiB), ready to use; for slow or restricted networks |
-   | `WhisperWriter-zhTW-<version>-f16.msi` | the program plus the f16 model (about 1.47 GiB). Only in the 0.2.0 series, so older f16 installs still get an update; from 0.2.1 the f16 model is downloaded in the app |
+   | `WhisperNib-<version>-app.msi` | **the program only**, the smallest. Afterwards press "Download" in Settings › Model options, "Available models" (the Status page takes you there); API mode needs no model |
+   | `WhisperNib-<version>-q8_0.msi` | the program plus the q8_0 model (about 0.84 GiB), ready to use; for slow or restricted networks |
+   | `WhisperWriter-zhTW-<version>-f16.msi` | the program plus the f16 model (about 1.47 GiB). Only in the 0.2.0 series, so older f16 installs still get an update (it keeps its old file name); from 0.2.1 the f16 model is downloaded in the app |
+
+   From 0.2.2 the file names changed from `WhisperWriter-zhTW-<version>-…` to `WhisperNib-<version>-…`. So that installed older versions still find the update, a release also carries a byte-identical copy named `WhisperWriter-zhTW-<version>-app.msi` (`SHA256SUMS.txt` lists both names); for a first install use the file that starts with `WhisperNib-`.
 
    The two models: f16 is slightly more accurate (character error rate 4.49% vs 5.01% on the author's own 295 dictations) and uses about 0.7 GB more video memory; start with q8_0. In-app updates always fetch the small program-only MSI and keep any downloaded or bundled model. `SHA256SUMS.txt` can be checked with `Get-FileHash .\file.msi` in PowerShell.
 3. Double-click the MSI. It is **not code-signed**, so Windows may say "Windows protected your PC": choose "More info", then "Run anyway".
-4. No administrator rights are needed. The program goes to `%LOCALAPPDATA%\Programs\WhisperWriter-zhTW` and the Start menu gets "WhisperWriter zh-TW". The installer does not touch the registry.
+4. No administrator rights are needed. The program goes to `%LOCALAPPDATA%\Programs\WhisperNib` and the Start menu gets "WhisperNib". The installer does not touch the registry. **Upgrading from an older version (before 0.2.2)** is one install that replaces WhisperWriter zh-TW; it never leaves two copies. The old folder `Programs\WhisperWriter-zhTW` keeps one tiny forwarding program, `WhisperWriter.exe`, so shortcuts you made yourself (desktop, taskbar, Startup folder) still work; it only starts the new program. Exceptions you added to antivirus software or the Windows firewall for the old path do not follow: add the new path. A taskbar pin of the old shortcut still works, but the new program's window then gets a second taskbar button; pin "WhisperNib" again from the Start menu.
 
 **Beta and stable**: a version with `-rc.N` (for example `0.2.0-rc.5`) is a beta, marked Pre-release on the Releases page; one without is a stable release. The in-app updater follows the `stable` channel by default and offers released versions only; to receive betas, set the channel to `beta` on the Updates page (see [Updates](#updates)). 0.1.x has no such setting, so the first 0.2.0 beta has to be installed by hand; later versions can update from inside the program.
 
-**Uninstall**: Windows Settings, Apps, Installed apps, "WhisperWriter zh-TW", Uninstall. Your settings, recordings and logs stay in `%APPDATA%\WhisperWriter`; delete that folder yourself for a full clean-up. **The model files stay too**: the model the full installer carries and any model you downloaded in the app both live in `%LOCALAPPDATA%\WhisperWriter\models` (0.8-1.5 GB); uninstalling does not delete them, so delete that folder by hand like the settings and recordings.
+**Uninstall**: Windows Settings, Apps, Installed apps, "WhisperNib", Uninstall. Your settings, recordings and logs stay in `%APPDATA%\WhisperNib` (`%APPDATA%\WhisperWriter` on a computer upgraded from an older version, see "Folder names" below); delete that folder yourself for a full clean-up. **The model files stay too**: the model the full installer carries and any model you downloaded in the app both live in `%LOCALAPPDATA%\WhisperNib\models` (`%LOCALAPPDATA%\WhisperWriter\models` on an upgraded computer; 0.8-1.5 GB); uninstalling does not delete them, so delete that folder by hand like the settings and recordings.
 
 ## First run
 
-Start "WhisperWriter zh-TW" from the Start menu. The first launch creates `%APPDATA%\WhisperWriter\config.yaml` from the defaults, loads the model (seconds to tens of seconds) and opens the main window. Later launches stay in the tray (bottom right of the taskbar, maybe behind the ^ arrow) and show one notification saying so.
+Start "WhisperNib" from the Start menu. The first launch creates `%APPDATA%\WhisperNib\config.yaml` from the defaults, loads the model (seconds to tens of seconds) and opens the main window. Later launches stay in the tray (bottom right of the taskbar, maybe behind the ^ arrow) and show one notification saying so.
 
 The program listens for the recording hotkey from the moment it starts; there is no Start or Pause button. The default hotkey is the **right Ctrl key** and the default mode is "Toggle": press once to start, press again when you are done, and the text is pasted into the current window (through the clipboard).
 
@@ -87,7 +91,7 @@ With "Show status window" (Recording page, under "Feedback") on, a small label a
 
 - **Language**: Whisper has no zh-TW; choose "中文 (zh)" and the fine-tuned model plus OpenCC produce Traditional characters. "Auto-detect" lets Whisper decide for every recording.
 - **Device**: CPU runs everything on the processor. Flash attention is `auto` (off on Intel integrated graphics, on elsewhere); Threads, VAD filter (cuts the parts where nobody speaks so long pauses cannot make the model invent text) and Suppress NST rarely need changing.
-- **Model path**: left at its default, the program finds a model itself: first in `%LOCALAPPDATA%\WhisperWriter\models` (where the full installer's model and models downloaded in the app live), then in the `models\` folder of an rc.5 full install; change it only to use a ggml model of your own.
+- **Model path**: left at its default, the program finds a model itself: first in `%LOCALAPPDATA%\WhisperNib\models` (`%LOCALAPPDATA%\WhisperWriter\models` on an upgraded computer; where the full installer's model and models downloaded in the app live), then in the `models\` folder of an rc.5 full install; change it only to use a ggml model of your own.
 
 **API mode** ("Use API" on): recordings are **sent to the server you configure** and no longer stay on the machine. "Base URL" defaults to OpenAI (`https://api.openai.com/v1`) and can be your own compatible server; "Model" is one of OpenAI's names or the name your server expects; "API key" is saved to the `.env` file as `OPENAI_API_KEY`, not to the configuration file. Hotwords are sent to any server except `api.openai.com`, whose API has no such field. Settings for the other mode are hidden but kept, so switching back and forth loses nothing.
 
@@ -126,7 +130,7 @@ Only the Windows installer can update itself. The Updates page shows the install
 
 ## Where recordings and logs live
 
-All user data is in `%APPDATA%\WhisperWriter` and is **never uploaded**:
+**Folder names**: all user data is in `%APPDATA%\WhisperNib` and is **never uploaded**. A computer that used WhisperWriter zh-TW before keeps using its existing `%APPDATA%\WhisperWriter` (and `%LOCALAPPDATA%\WhisperWriter` for models and update files); nothing is moved or copied, so the folder name does not change on upgrade. Wherever this text says `%APPDATA%\WhisperNib`, read `%APPDATA%\WhisperWriter` on such a computer. The Diagnostics page and the tray's "Open log folder" show and open the one actually in use.
 
 | Location | What it holds |
 |---|---|
@@ -146,7 +150,7 @@ When you report a problem, attach "Copy diagnostics" from the Diagnostics page a
 2. **The program vanished after closing the window**: it is still in the tray listening (maybe behind the ^ arrow). Click the icon to reopen the window; to quit, choose Exit in the tray menu.
 3. **Win+Q opens Windows Search**: Explorer holds Win+Q and the popup uses Ctrl+Alt+Q instead. To get Win+Q, use "Make Win+Q available…" as described [above](#the-correction-page-and-the-winq-popup).
 4. **Nothing happens when I press the hotkey**: check that "Listening" on the Status page names the key you mean; a recording shorter than "Min duration" is thrown away; if the Status page says "Reloading the engine…", wait for it; the recording hotkey and the popup hotkey cannot be the same combination (the settings window marks both in red).
-5. **"The GPU failed; switched to the CPU (slower)", or the program fails while loading the model at start**: when the recogniser fails on the graphics card, the program re-transcribes the dictation on the processor and stays on it until restarted (slower); if the processor fails too you get "Transcription failed". To use the processor on purpose, set "Device" to CPU on the Model page. If the card fails while the model loads at start, the program does not fall back and cannot start; open `%APPDATA%\WhisperWriter\config.yaml` in Notepad, set `device` under `model_options`, `whispercpp:` to `cpu`, and send back the `logs` folder.
+5. **"The GPU failed; switched to the CPU (slower)", or the program fails while loading the model at start**: when the recogniser fails on the graphics card, the program re-transcribes the dictation on the processor and stays on it until restarted (slower); if the processor fails too you get "Transcription failed". To use the processor on purpose, set "Device" to CPU on the Model page. If the card fails while the model loads at start, the program does not fall back and cannot start; open `%APPDATA%\WhisperNib\config.yaml` (`%APPDATA%\WhisperWriter\config.yaml` on an upgraded computer) in Notepad, set `device` under `model_options`, `whispercpp:` to `cpu`, and send back the `logs` folder.
 6. **Garbled text on some graphics card**: note whether you run q8_0 or f16, try the environment variable `GGML_VK_DISABLE_INTEGER_DOT_PRODUCT=1`, and send back `logs`. On Intel integrated graphics Flash attention is switched off automatically (the main suspect for crashes there, and slower), so no manual change is needed.
 7. **Simplified characters, or the same wrong word every time**: make sure Language is "中文 (zh)"; set "OpenCC config" on the Post processing page to `s2tw` (characters only) or `s2twp` (wording too); put words that are always mis-heard into Replacements and proper nouns into Custom vocabulary (hotwords).
 8. **The update fails, or "Check for updates" is greyed out**: on failure the current version stays, the reason is in the notification, and the steps are in `logs\updater.log` and `logs\msiexec-update.log`. A greyed button with the message that this version has no updater means you are running from source, or not the Windows installer.

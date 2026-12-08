@@ -235,7 +235,7 @@ class Sections(unittest.TestCase):
         self.assertEqual(tab_titles(self.w)[2:4], ['診斷', '關於'])
         self.assertNotIn('關於', tab_titles(self.w)[4:])
         self.assertNotIn('診斷', tab_titles(self.w)[4:])
-        self.assertEqual(self.w.windowTitle(), 'WhisperWriter')
+        self.assertEqual(self.w.windowTitle(), 'WhisperNib')
 
     def test_settings_still_work(self):
         self.assertGreater(len(self.w.settings), 20)
@@ -249,7 +249,7 @@ class Sections(unittest.TestCase):
         self.assertIn('Sav Bell', shown)
         about.findChild(QPushButton, 'about_copy_button').click()
         copied = QApplication.clipboard().text()
-        self.assertTrue(copied.startswith('WhisperWriter zh-TW\n版本：'), copied[:40])
+        self.assertTrue(copied.startswith('WhisperNib\n版本：'), copied[:40])
 
     def test_the_about_facts_are_a_ui_table(self):
         # #9 (ui-design.md: tabular data is a `ui table`, never label lines): the same

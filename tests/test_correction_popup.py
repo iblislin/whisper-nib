@@ -420,7 +420,7 @@ class PopupCase(unittest.TestCase):
     def test_title_matches_the_awesome_float_rule_and_not_always_on_top(self):
         from whisperwriter.ui.correction_popup import WINDOW_TITLE
         self.assertEqual(self.popup.windowTitle(), WINDOW_TITLE)
-        self.assertEqual(WINDOW_TITLE, 'WhisperWriter correction')  # rc.lua matches this
+        self.assertEqual(WINDOW_TITLE, 'WhisperNib correction')  # rc.lua matches this
         self.assertFalse(self.popup.windowFlags() & Qt.WindowStaysOnTopHint)
 
     def test_fixed_size_dialog_so_a_tiling_wm_floats_it(self):

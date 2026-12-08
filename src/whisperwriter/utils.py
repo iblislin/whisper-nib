@@ -67,7 +67,7 @@ SOURCE_DEFAULT, SOURCE_GLOBAL, SOURCE_MODEL, SOURCE_PROFILE = 'default', 'global
 # and keep them as literals inside the marker call, which is what lupdate scans for.
 NEWER_FILE_TEXT = QT_TRANSLATE_NOOP(
     'config_upgrade',
-    'The configuration file was written by a newer WhisperWriter (schema version {file}; this '
+    'The configuration file was written by a newer WhisperNib (schema version {file}; this '
     'program understands up to {program}). It is read-only here: what is understood is used, '
     'changes are not saved and the file is never overwritten.')
 PENDING_QUESTIONS_TEXT = QT_TRANSLATE_NOOP(

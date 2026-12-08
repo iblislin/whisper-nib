@@ -17,7 +17,7 @@ from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 # English source texts (context 'app_info'), translated where they are shown.
 UNKNOWN = QT_TRANSLATE_NOOP('app_info', 'Unknown')
 FROM_SOURCE = QT_TRANSLATE_NOOP('app_info', '— (running from source)')
-TITLE = 'WhisperWriter zh-TW'
+TITLE = 'WhisperNib'       # the product's name is not translated; zh-TW is a description, not a name
 
 # The licence, the disclaimer (Apache-2.0 sections 7 and 8) and where the project came from;
 # LICENSING.md and NOTICE say the same at more length.
@@ -127,7 +127,7 @@ def current_facts(config, frozen=None):
 # The MSI installs these under <install dir>\licenses\ (packaging/windows/ci.py stage); a source
 # checkout has the program's licence at the repository root and no notices file.
 LICENCE_FILES = {
-    'apache': ('WhisperWriter-LICENSE.txt', 'LICENSE'),
+    'apache': ('WhisperNib-LICENSE.txt', 'LICENSE'),
     'notices': ('THIRD_PARTY_NOTICES.txt', None),
 }
 

@@ -308,7 +308,7 @@ class ListenWindow(_EvalWindow):
     """Blind listening: hear a past recording, type what was said."""
 
     def __init__(self, rec_dir):
-        super().__init__(rec_dir, 'WhisperWriter evalset - listen')
+        super().__init__(rec_dir, 'WhisperNib evalset - listen')
         self.current_wav = None
         self._duration = 0.0
         self._queue = []
@@ -529,7 +529,7 @@ class ReadWindow(_EvalWindow):
     """Read-aloud: record the user reading a script sentence."""
 
     def __init__(self, rec_dir, script_path):
-        super().__init__(rec_dir, 'WhisperWriter evalset - read')
+        super().__init__(rec_dir, 'WhisperNib evalset - read')
         self._script_total = 0
         self._pending = []
         self._line = None

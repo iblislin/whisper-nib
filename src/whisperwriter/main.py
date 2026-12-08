@@ -82,7 +82,7 @@ from whisperwriter.result_thread import ContinuousRecorder, ResultThread  # noqa
 from whisperwriter.semantic_qt import Modal  # noqa: E402
 from whisperwriter.transcription import create_local_model, opencc_uses_package, warm_opencc  # noqa: E402
 from whisperwriter.tray import (CORRECT_LABEL, EXIT_LABEL, OPEN_LOGS_LABEL, SETTINGS_LABEL,  # noqa: E402, F401
-                  TRAY_STATES, Tray, tray_tooltip)
+                  TRAY_STATES, Tray, message_tooltip, tray_tooltip)
 from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
 from whisperwriter.ui.app_window import AppWindow  # noqa: E402
@@ -102,14 +102,14 @@ IPC_MAX_PENDING_BYTES = 64
 
 NO_UPDATER_REASON = 'not a frozen build'
 
-TRAY_HINT_TITLE = 'WhisperWriter'
+TRAY_HINT_TITLE = 'WhisperNib'
 
 # English source texts; they are the lookup keys of the translation catalogue (context 'main'),
 # so the wording must not drift, and each is translated where it is shown.
 TRAY_HINT_MESSAGE = QT_TRANSLATE_NOOP(
-    'main', 'WhisperWriter is still running in the tray; choose Exit in the tray menu to quit')
+    'main', 'WhisperNib is still running in the tray; choose Exit in the tray menu to quit')
 LAUNCH_HINT_MESSAGE = QT_TRANSLATE_NOOP(
-    'main', 'WhisperWriter is running in the tray: press the recording hotkey to dictate. '
+    'main', 'WhisperNib is running in the tray: press the recording hotkey to dictate. '
             'Click the tray icon or choose "Settings" to open the window; choose Exit to quit.')
 ENGINE_RELOADED = QT_TRANSLATE_NOOP('main', 'The transcription engine now follows the new settings.')
 ENGINE_FAILED = QT_TRANSLATE_NOOP('main', 'The transcription engine could not be loaded: {error}')
@@ -133,17 +133,17 @@ HOTKEY_FALLBACK_MESSAGE = QT_TRANSLATE_NOOP(
 # A second launch found a WhisperWriter that holds the single-instance lock but did not answer
 # (docs/single-instance-design.md §6.1). The other process is never killed.
 NOT_RESPONDING_TITLE = QT_TRANSLATE_NOOP(
-    'main', 'WhisperWriter is already running but not responding')
+    'main', 'WhisperNib is already running but not responding')
 NOT_RESPONDING_MESSAGE = QT_TRANSLATE_NOOP(
     'main', 'It may still be starting (loading the model): wait a moment and try again. If it '
-            'stays like this, end WhisperWriter in Task Manager (on Linux with kill), then '
+            'stays like this, end WhisperNib in Task Manager (on Linux with kill), then '
             'start it again.')
 # A second launch found a running WhisperWriter it has no way to wake: this user has no local
 # socket (its path is too long, and there is no private /run/user directory).
 CANNOT_WAKE_TITLE = QT_TRANSLATE_NOOP(
-    'main', 'WhisperWriter is already running (its window cannot be brought up)')
+    'main', 'WhisperNib is already running (its window cannot be brought up)')
 CANNOT_WAKE_MESSAGE = QT_TRANSLATE_NOOP(
-    'main', 'The running WhisperWriter cannot be asked to show its window, because there is '
+    'main', 'The running WhisperNib cannot be asked to show its window, because there is '
             'no local socket for this user. Open it from its tray icon.')
 
 
@@ -1175,7 +1175,7 @@ class WhisperWriterApp(QObject):
     def announce_paste(self, kind, message):
         gui_thread.assert_gui_thread('WhisperWriterApp.announce_paste')
         ConfigManager.console_print(message)
-        self.tray_icon.setToolTip('WhisperWriter — ' + message)
+        self.tray_icon.setToolTip(message_tooltip(message))
         indicator = getattr(self, 'rec_indicator', None)
         if indicator:
             if kind == 'replaced':
@@ -1206,7 +1206,7 @@ class WhisperWriterApp(QObject):
         if getattr(self, 'guest', False):
             self.ipc_server = None
             print(f'Running as a guest (--replay): the local socket {name} is left to the '
-                  'running WhisperWriter, if any.')
+                  'running WhisperNib, if any.')
             return
         if name is None:
             # No safe place for it (no passwd entry and no home; correction_ipc said why).

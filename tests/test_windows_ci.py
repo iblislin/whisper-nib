@@ -92,7 +92,7 @@ class Staging(unittest.TestCase):
         with open(os.path.join(out, 'models', 'variant.txt'), encoding='utf-8') as f:
             self.assertEqual(f.read().strip(), 'f16')
         self.assertTrue(os.path.isfile(os.path.join(out, 'licenses', 'whisper.cpp-LICENSE.txt')))
-        self.assertTrue(os.path.isfile(os.path.join(out, 'licenses', 'WhisperWriter-LICENSE.txt')))
+        self.assertTrue(os.path.isfile(os.path.join(out, 'licenses', 'WhisperNib-LICENSE.txt')))
         self.assertFalse(os.path.exists(os.path.join(out, 'whisper.cpp', 'samples')), 'test audio not shipped')
 
     def test_restaging_replaces_the_previous_variant(self):
@@ -137,10 +137,10 @@ class Licences(unittest.TestCase):
                         '--notices', os.path.join(t, 'NOTICES.txt'))
             ldir = os.path.join(out, 'licenses')
             self.assertEqual(sorted(os.listdir(ldir)), [
-                'GPL-3.0.txt', 'THIRD_PARTY_NOTICES.txt', 'WhisperWriter-LICENSE.txt',
-                'WhisperWriter-NOTICE.txt'])
+                'GPL-3.0.txt', 'THIRD_PARTY_NOTICES.txt', 'WhisperNib-LICENSE.txt',
+                'WhisperNib-NOTICE.txt'])
             # the program's own licence is the repository's LICENSE: Apache-2.0, not the GPL text
-            with open(os.path.join(ldir, 'WhisperWriter-LICENSE.txt'), encoding='utf-8') as f:
+            with open(os.path.join(ldir, 'WhisperNib-LICENSE.txt'), encoding='utf-8') as f:
                 self.assertIn('Apache License', f.read(2000))
             with open(os.path.join(ldir, 'GPL-3.0.txt'), encoding='utf-8') as f:
                 self.assertIn('GNU GENERAL PUBLIC LICENSE', f.read(2000))
@@ -251,8 +251,15 @@ class Notes(unittest.TestCase):
             with self.subTest(version=version):
                 text = ci.render_notes(template, version, 'abc', sizes)
                 self.assertNotIn('@', text, 'every @PLACEHOLDER@ is filled')
-                self.assertIn(f'WhisperWriter-zhTW-{version}-q8_0.msi', text)
-                self.assertIn(f'WhisperWriter-zhTW-{version}-app.msi', text)
+                # the names the release really uploads (ci.release_assets), not the pre-rename ones
+                self.assertIn(f'| `WhisperNib-{version}-q8_0.msi` |', text)
+                self.assertIn(f'| `WhisperNib-{version}-app.msi` |', text)
+                # ... and the app MSI under the old name, which the installed updaters need (Q6)
+                self.assertIn(f'| `WhisperWriter-zhTW-{version}-app.msi` |', text)
+                self.assertNotIn(f'WhisperWriter-zhTW-{version}-q8_0.msi', text,
+                                 'no such file exists since the rename')
+                self.assertEqual(('f16' in sizes), (f'WhisperWriter-zhTW-{version}-f16.msi' in text),
+                                 'the f16 row is the one below 0.2.1 and keeps its old name')
 
 
 class PydanticInTheFrozenApp(unittest.TestCase):
@@ -446,7 +453,8 @@ class F16Transition(unittest.TestCase):
         text = ci.render_notes(self.template, '0.2.1', 'abc', {'q8_0': '1 GiB', 'app': '2 GiB'})
         table = text.split('## 下載哪一個')[1].split('## 系統需求')[0]
         self.assertNotIn('-f16.msi', table)
-        self.assertIn('WhisperWriter-zhTW-0.2.1-app.msi', table)
+        self.assertIn('| `WhisperNib-0.2.1-app.msi` |', table)
+        self.assertIn('| `WhisperWriter-zhTW-0.2.1-app.msi` |', table, 'the copy the old updaters need')
         self.assertNotIn('@', text)
 
     def test_the_markers_never_reach_the_published_notes(self):
@@ -459,7 +467,8 @@ class F16Transition(unittest.TestCase):
         self.assertGreaterEqual(self.template.count('f16:begin'), 2)
 
     def test_the_table_stays_a_table_with_and_without_the_f16_row(self):
-        for version, rows in (('0.2.0', 5), ('0.2.1', 4)):          # header, rule, q8_0, app (+ f16)
+        # header, rule, q8_0, app, the app MSI under its old name (+ f16)
+        for version, rows in (('0.2.0', 6), ('0.2.1', 5)):
             with self.subTest(version=version):
                 text = ci.render_notes(self.template, version, 'abc', self.SIZES)
                 body = text.split('## 下載哪一個')[1]

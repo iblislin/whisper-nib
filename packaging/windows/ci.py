@@ -297,8 +297,8 @@ def stage(app, whispercpp, models_src, variant, out, notices=None):
     os.makedirs(ldir)
     # the program's own licence (Apache-2.0 since 0.2.0-rc.8) and NOTICE, and the GPL-3.0 text
     # that the LGPL-3.0 texts of PySide6 and pynput (THIRD_PARTY_NOTICES.txt) build on
-    shutil.copyfile(os.path.join(REPO, 'LICENSE'), os.path.join(ldir, 'WhisperWriter-LICENSE.txt'))
-    shutil.copyfile(os.path.join(REPO, 'NOTICE'), os.path.join(ldir, 'WhisperWriter-NOTICE.txt'))
+    shutil.copyfile(os.path.join(REPO, 'LICENSE'), os.path.join(ldir, 'WhisperNib-LICENSE.txt'))
+    shutil.copyfile(os.path.join(REPO, 'NOTICE'), os.path.join(ldir, 'WhisperNib-NOTICE.txt'))
     shutil.copyfile(os.path.join(HERE, 'licenses', 'GPL-3.0.txt'), os.path.join(ldir, 'GPL-3.0.txt'))
     if notices:
         shutil.copyfile(notices, os.path.join(ldir, 'THIRD_PARTY_NOTICES.txt'))

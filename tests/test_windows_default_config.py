@@ -168,7 +168,7 @@ class DefaultConfig(unittest.TestCase):
 
     def test_render_round_trips_and_explains_itself(self):
         text = mk.render(self.config, commit='abc1234', date='2026-12-02')
-        self.assertTrue(text.startswith('# WhisperWriter zh-TW'))
+        self.assertTrue(text.startswith('# WhisperNib'))
         self.assertIn('docs/replacements-dsl.md', text)
         self.assertEqual(yaml.safe_load(text), self.config)
 

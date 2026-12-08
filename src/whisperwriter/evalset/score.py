@@ -314,7 +314,7 @@ def read_run(path):
 
 def _build_parser():
     ap = argparse.ArgumentParser(
-        description='Score WhisperWriter profiles on the eval set. Prints numbers only.')
+        description='Score WhisperNib profiles on the eval set. Prints numbers only.')
     ap.add_argument('profiles', nargs='*', metavar='PROFILE',
                     help="profile name (looked up in the user's profiles folder -- "
                          "$WHISPERWRITER_PROFILES_DIR, else ~/.config/whisperwriter/profiles -- "

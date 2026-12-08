@@ -36,7 +36,7 @@ from whisperwriter.ui.status_page import StatusPage, TITLE as STATUS_TITLE
 from whisperwriter.utils import ConfigManager
 
 # English source texts (context 'app_window'); shown through tr().
-WINDOW_TITLE = 'WhisperWriter'
+WINDOW_TITLE = 'WhisperNib'
 ABOUT_TAB = QT_TRANSLATE_NOOP('app_window', 'About')
 DIAGNOSTICS_TAB = QT_TRANSLATE_NOOP('app_window', 'Diagnostics')
 NAME_HEADER = QT_TRANSLATE_NOOP('app_window', 'Name')

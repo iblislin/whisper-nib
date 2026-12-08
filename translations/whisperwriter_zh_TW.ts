@@ -1231,8 +1231,8 @@ The third-party components shipped with the program and the full texts of their 
 <context>
     <name>config_upgrade</name>
     <message>
-        <source>The configuration file was written by a newer WhisperWriter (schema version {file}; this program understands up to {program}). It is read-only here: what is understood is used, changes are not saved and the file is never overwritten.</source>
-        <translation>設定檔是由較新的 WhisperWriter 寫成的（結構版本 {file}；本程式最高支援 {program}）。這裡只能唯讀：看得懂的部分會照用，修改不會儲存，檔案也絕不會被覆寫。</translation>
+        <source>The configuration file was written by a newer WhisperNib (schema version {file}; this program understands up to {program}). It is read-only here: what is understood is used, changes are not saved and the file is never overwritten.</source>
+        <translation>設定檔是由較新的 WhisperNib 寫成的（結構版本 {file}；本程式最高支援 {program}）。這裡只能唯讀：看得懂的部分會照用，修改不會儲存，檔案也絕不會被覆寫。</translation>
     </message>
     <message>
         <source>Updating the configuration file needs a few choices of yours. The recommended answers are in use for now; open Settings to review them.</source>
@@ -1561,8 +1561,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>預設值已更新</translation>
     </message>
     <message>
-        <source>WhisperWriter diagnostics</source>
-        <translation>WhisperWriter 診斷資訊</translation>
+        <source>WhisperNib diagnostics</source>
+        <translation>WhisperNib 診斷資訊</translation>
     </message>
     <message>
         <source>{label}: {value} (source: {source})</source>
@@ -1591,8 +1591,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>開啟記錄資料夾</translation>
     </message>
     <message>
-        <source>WhisperWriter is still running in the tray; choose Exit in the tray menu to quit</source>
-        <translation>WhisperWriter 仍在系統匣執行，從系統匣選單選「結束」結束</translation>
+        <source>WhisperNib is still running in the tray; choose Exit in the tray menu to quit</source>
+        <translation>WhisperNib 仍在系統匣執行，從系統匣選單選「結束」結束</translation>
     </message>
     <message>
         <source>Settings</source>
@@ -1635,8 +1635,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>載入模型中…</translation>
     </message>
     <message>
-        <source>WhisperWriter is running in the tray: press the recording hotkey to dictate. Click the tray icon or choose &quot;Settings&quot; to open the window; choose Exit to quit.</source>
-        <translation>WhisperWriter 已在系統匣執行，按錄音快捷鍵就能口述。按一下系統匣圖示或選「設定」開啟視窗，選「結束」結束。</translation>
+        <source>WhisperNib is running in the tray: press the recording hotkey to dictate. Click the tray icon or choose &quot;Settings&quot; to open the window; choose Exit to quit.</source>
+        <translation>WhisperNib 已在系統匣執行，按錄音快捷鍵就能口述。按一下系統匣圖示或選「設定」開啟視窗，選「結束」結束。</translation>
     </message>
     <message>
         <source>The transcription engine is reloading; try again in a moment.</source>
@@ -1679,20 +1679,20 @@ The third-party components shipped with the program and the full texts of their 
         <translation>{explanation}。可在「設定 → 修正視窗」查看原因或讓它可以使用。</translation>
     </message>
     <message>
-        <source>WhisperWriter is already running but not responding</source>
-        <translation>WhisperWriter 已在執行但沒有回應</translation>
+        <source>WhisperNib is already running but not responding</source>
+        <translation>WhisperNib 已在執行但沒有回應</translation>
     </message>
     <message>
-        <source>It may still be starting (loading the model): wait a moment and try again. If it stays like this, end WhisperWriter in Task Manager (on Linux with kill), then start it again.</source>
-        <translation>它可能還在啟動（正在載入模型），請稍候再試一次。如果一直如此，請在工作管理員（Linux 上用 kill）結束 WhisperWriter，再重新開啟。</translation>
+        <source>It may still be starting (loading the model): wait a moment and try again. If it stays like this, end WhisperNib in Task Manager (on Linux with kill), then start it again.</source>
+        <translation>它可能還在啟動（正在載入模型），請稍候再試一次。如果一直如此，請在工作管理員（Linux 上用 kill）結束 WhisperNib，再重新開啟。</translation>
     </message>
     <message>
-        <source>WhisperWriter is already running (its window cannot be brought up)</source>
-        <translation>WhisperWriter 已在執行（無法喚醒視窗）</translation>
+        <source>WhisperNib is already running (its window cannot be brought up)</source>
+        <translation>WhisperNib 已在執行（無法喚醒視窗）</translation>
     </message>
     <message>
-        <source>The running WhisperWriter cannot be asked to show its window, because there is no local socket for this user. Open it from its tray icon.</source>
-        <translation>這個使用者沒有可用的本機通訊端，所以無法請已在執行的 WhisperWriter 顯示視窗。請從它的系統匣圖示開啟。</translation>
+        <source>The running WhisperNib cannot be asked to show its window, because there is no local socket for this user. Open it from its tray icon.</source>
+        <translation>這個使用者沒有可用的本機通訊端，所以無法請已在執行的 WhisperNib 顯示視窗。請從它的系統匣圖示開啟。</translation>
     </message>
     <message>
         <source>Loading the model: reading the file {percent}%</source>
@@ -2249,8 +2249,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>設定檔更新的選擇</translation>
     </message>
     <message>
-        <source>WhisperWriter was updated and its configuration file needs a few decisions of yours. The recommended answer is selected for each; nothing is saved until you press Apply.</source>
-        <translation>WhisperWriter 已更新，設定檔需要你做幾個決定。每一項都已先選好建議的答案；按下「套用」之前不會儲存任何東西。</translation>
+        <source>WhisperNib was updated and its configuration file needs a few decisions of yours. The recommended answer is selected for each; nothing is saved until you press Apply.</source>
+        <translation>WhisperNib 已更新，設定檔需要你做幾個決定。每一項都已先選好建議的答案；按下「套用」之前不會儲存任何東西。</translation>
     </message>
     <message>
         <source>{option} (recommended)</source>
@@ -2377,8 +2377,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>需要重新啟動</translation>
     </message>
     <message>
-        <source>These settings take effect after WhisperWriter restarts: {settings}.</source>
-        <translation>這些設定要等 WhisperWriter 重新啟動後才會生效：{settings}。</translation>
+        <source>These settings take effect after WhisperNib restarts: {settings}.</source>
+        <translation>這些設定要等 WhisperNib 重新啟動後才會生效：{settings}。</translation>
     </message>
     <message>
         <source>Unapplied changes</source>
@@ -2596,8 +2596,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>檢查更新</translation>
     </message>
     <message>
-        <source>WhisperWriter update</source>
-        <translation>WhisperWriter 更新</translation>
+        <source>WhisperNib update</source>
+        <translation>WhisperNib 更新</translation>
     </message>
     <message>
         <source>Download model</source>
@@ -2624,8 +2624,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>更新到 {version}…</translation>
     </message>
     <message>
-        <source>Update from {installed} to &lt;b&gt;{version}&lt;/b&gt;?&lt;br&gt;&lt;br&gt;WhisperWriter downloads {file} ({size}), checks its SHA-256, then quits and opens again once the installation has finished. Your settings are kept.&lt;br&gt;&lt;br&gt;What is new: &lt;a href=&quot;{url}&quot;&gt;{url}&lt;/a&gt;</source>
-        <translation>要從 {installed} 更新到 &lt;b&gt;{version}&lt;/b&gt; 嗎？&lt;br&gt;&lt;br&gt;下載 {file}（{size}），核對 SHA-256 後，WhisperWriter 會先結束，安裝完成後自動重新開啟。設定會保留。&lt;br&gt;&lt;br&gt;更新內容：&lt;a href=&quot;{url}&quot;&gt;{url}&lt;/a&gt;</translation>
+        <source>Update from {installed} to &lt;b&gt;{version}&lt;/b&gt;?&lt;br&gt;&lt;br&gt;WhisperNib downloads {file} ({size}), checks its SHA-256, then quits and opens again once the installation has finished. Your settings are kept.&lt;br&gt;&lt;br&gt;What is new: &lt;a href=&quot;{url}&quot;&gt;{url}&lt;/a&gt;</source>
+        <translation>要從 {installed} 更新到 &lt;b&gt;{version}&lt;/b&gt; 嗎？&lt;br&gt;&lt;br&gt;下載 {file}（{size}），核對 SHA-256 後，WhisperNib 會先結束，安裝完成後自動重新開啟。設定會保留。&lt;br&gt;&lt;br&gt;更新內容：&lt;a href=&quot;{url}&quot;&gt;{url}&lt;/a&gt;</translation>
     </message>
     <message>
         <source>This version cannot update itself ({reason})</source>
@@ -2773,8 +2773,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>GPU 發生錯誤，已改用 CPU（較慢）。請把 {logs} 傳給開發者</translation>
     </message>
     <message>
-        <source>whisper-server still failed after a restart; this dictation has no transcription. Please restart WhisperWriter and send {logs} to the developer</source>
-        <translation>whisper-server 重新啟動後仍然失敗，這次的聽寫沒有轉寫結果。請重新啟動 WhisperWriter，並把 {logs} 傳給開發者</translation>
+        <source>whisper-server still failed after a restart; this dictation has no transcription. Please restart WhisperNib and send {logs} to the developer</source>
+        <translation>whisper-server 重新啟動後仍然失敗，這次的聽寫沒有轉寫結果。請重新啟動 WhisperNib，並把 {logs} 傳給開發者</translation>
     </message>
 </context>
 <context>

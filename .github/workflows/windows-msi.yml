@@ -1,6 +1,6 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
-# Windows MSIs of WhisperWriter zh-TW: whisper.cpp (Vulkan) + PyInstaller + WiX. See
+# Windows MSIs of WhisperNib (formerly WhisperWriter zh-TW): whisper.cpp (Vulkan) + PyInstaller + WiX. See
 # docs/windows-msi.md and docs/models.md.
 #
 # Two MSIs per version (rc.5 item 22): the FULL one carries the q8_0 model, the APP-ONLY one
@@ -483,7 +483,7 @@ jobs:
           # A re-run finds the release already there; only then is a failing `view` expected.
           $existing = gh release list -R $env:GITHUB_REPOSITORY --json tagName --jq '.[].tagName'
           if ($existing -notcontains $env:TAG) {
-            gh release create $env:TAG -R $env:GITHUB_REPOSITORY --prerelease --verify-tag --title "WhisperWriter zh-TW $env:VERSION (Windows)" --notes-file build/notes.md
+            gh release create $env:TAG -R $env:GITHUB_REPOSITORY --prerelease --verify-tag --title "WhisperNib $env:VERSION (Windows)" --notes-file build/notes.md
           }
           gh release upload $env:TAG -R $env:GITHUB_REPOSITORY --clobber @msis
           git archive --format=zip --prefix="whisper-nib-$env:VERSION/" -o $src $env:COMMIT

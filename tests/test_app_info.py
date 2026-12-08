@@ -95,7 +95,7 @@ class Facts(unittest.TestCase):
 
     def test_text_is_one_line_per_fact(self):
         text = app_info.facts_text([('版本', '1'), ('Commit', 'abc')])
-        self.assertEqual(text, 'WhisperWriter zh-TW\n版本：1\nCommit：abc\n')
+        self.assertEqual(text, 'WhisperNib\n版本：1\nCommit：abc\n')
 
     def test_live_facts_run_here(self):
         # control on the real process: a source checkout with git
@@ -114,15 +114,15 @@ class LicenceFiles(unittest.TestCase):
         from unittest import mock
         with tempfile.TemporaryDirectory() as install:
             os.makedirs(os.path.join(install, 'licenses'))
-            for name in ('THIRD_PARTY_NOTICES.txt', 'WhisperWriter-LICENSE.txt'):
+            for name in ('THIRD_PARTY_NOTICES.txt', 'WhisperNib-LICENSE.txt'):
                 with open(os.path.join(install, 'licenses', name), 'w') as f:
                     f.write('x')
             with mock.patch.object(app_info.app_paths, 'install_dir', return_value=install):
                 self.assertEqual(app_info.licence_path('notices', frozen=True),
                                  os.path.join(install, 'licenses', 'THIRD_PARTY_NOTICES.txt'))
                 self.assertEqual(app_info.licence_path('apache', frozen=True),
-                                 os.path.join(install, 'licenses', 'WhisperWriter-LICENSE.txt'))
-                os.remove(os.path.join(install, 'licenses', 'WhisperWriter-LICENSE.txt'))
+                                 os.path.join(install, 'licenses', 'WhisperNib-LICENSE.txt'))
+                os.remove(os.path.join(install, 'licenses', 'WhisperNib-LICENSE.txt'))
                 self.assertIsNone(app_info.licence_path('apache', frozen=True))   # not staged
 
 

@@ -50,7 +50,7 @@ def render(rows, scenes, raw_widgets, entries=ELEMENTS):
     out = []
     w = out.append
     w('# Semantic gap inventory (rc.5 item 2)\n')
-    w('Every element of every WhisperWriter window and state, found two independent ways, mapped '
+    w('Every element of every WhisperNib window and state, found two independent ways, mapped '
       'to the Fomantic UI component and variation it stands for, with its status and its '
       'hover / active / focus / disabled / loading states. **Generated** by '
       '`tools/semantic_gap.py --doc docs/semantic-gap.md` from the live widget-tree walk, the '

@@ -87,7 +87,7 @@ class Staging(unittest.TestCase):
             self.assertEqual(f.read().strip(), 'app')
         self.assertTrue(os.path.isfile(os.path.join(out, 'WhisperNib.exe')))
         self.assertTrue(os.path.isfile(os.path.join(out, 'whisper.cpp', 'whisper-server.exe')))
-        self.assertTrue(os.path.isfile(os.path.join(out, 'licenses', 'WhisperWriter-LICENSE.txt')))
+        self.assertTrue(os.path.isfile(os.path.join(out, 'licenses', 'WhisperNib-LICENSE.txt')))
 
     def test_the_full_package_is_as_before(self):
         out = self.stage('q8_0')

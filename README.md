@@ -1,11 +1,13 @@
 <!-- Copyright 2026 Iblis Lin <iblis@apache.org> -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 
-# <img src="assets/ww-logo.png" alt="" width="32" height="32"> WhisperWriter zh-TW
+# <img src="assets/ww-logo.png" alt="" width="32" height="32"> WhisperNib
 
 **繁體中文** | [English](README.en.md)
 
-WhisperWriter zh-TW 是一個 Windows 上的口述輸入工具：按一下快捷鍵，對著麥克風說話，辨識好的文字（繁體中文，可以中英夾雜）就會貼進你目前正在使用的視窗。辨識預設在你自己的電腦上進行（whisper.cpp，有顯示卡就走 Vulkan，沒有就用處理器），模型是以 Whisper large-v3-turbo 微調的 whisper-turbo-zhtw r3.2，已經包在安裝檔裡，不需要網路，錄音也不會離開這台電腦。你也可以改接 OpenAI 或相容的轉寫 API。
+> **改名說明**：本專案原名 WhisperWriter zh-TW（起初是 [savbell/whisper-writer](https://github.com/savbell/whisper-writer) 的分支，後來整個重寫），從 0.2.2 起改名為 **WhisperNib**。從舊版升級**不需要做任何事**：設定、錄音、記錄檔與已下載的模型都留在原來的資料夾（`%APPDATA%\WhisperWriter`、`%LOCALAPPDATA%\WhisperWriter`，不搬移、不複製），舊的捷徑照常能開（它們會轉去啟動新程式），程式內更新照常運作。全新安裝則使用 `WhisperNib` 資料夾。細節與升級後可能要補做的小事（防毒軟體例外、重新釘選工作列）見[安裝](#安裝)與 [Release 說明](packaging/windows/release-notes.md)。內部的名稱（程式套件 `whisperwriter`、設定檔的鍵、環境變數 `WHISPERWRITER_*`、記錄檔 `whisperwriter.log`）沒有改，所以設定檔與腳本不受影響。
+
+WhisperNib 是一個 Windows 上的口述輸入工具：按一下快捷鍵，對著麥克風說話，辨識好的文字（繁體中文，可以中英夾雜）就會貼進你目前正在使用的視窗。辨識預設在你自己的電腦上進行（whisper.cpp，有顯示卡就走 Vulkan，沒有就用處理器），模型是以 Whisper large-v3-turbo 微調的 whisper-turbo-zhtw r3.2，已經包在安裝檔裡，不需要網路，錄音也不會離開這台電腦。你也可以改接 OpenAI 或相容的轉寫 API。
 
 - [安裝](#安裝)
 - [第一次執行](#第一次執行)
@@ -27,21 +29,23 @@ WhisperWriter zh-TW 是一個 Windows 上的口述輸入工具：按一下快捷
 
    | 檔案 | 說明 |
    |---|---|
-   | `WhisperWriter-zhTW-<版本>-app.msi` | **只有程式本體**，檔案最小。裝好後到「設定 › 模型」的「可用的模型」按「下載」取得辨識模型（「狀態」頁會帶你過去）；只用 API 模式的話不需要模型 |
-   | `WhisperWriter-zhTW-<版本>-q8_0.msi` | 程式加上 q8_0 模型（約 0.84 GiB），裝好就能用，適合網路慢或不方便下載的情況 |
-   | `WhisperWriter-zhTW-<版本>-f16.msi` | 程式加上 f16 模型（約 1.47 GiB）。只在 0.2.0 系列提供，讓舊版 f16 安裝收得到更新；0.2.1 起改成在程式裡下載 f16 模型 |
+   | `WhisperNib-<版本>-app.msi` | **只有程式本體**，檔案最小。裝好後到「設定 › 模型」的「可用的模型」按「下載」取得辨識模型（「狀態」頁會帶你過去）；只用 API 模式的話不需要模型 |
+   | `WhisperNib-<版本>-q8_0.msi` | 程式加上 q8_0 模型（約 0.84 GiB），裝好就能用，適合網路慢或不方便下載的情況 |
+   | `WhisperWriter-zhTW-<版本>-f16.msi` | 程式加上 f16 模型（約 1.47 GiB）。只在 0.2.0 系列提供，讓舊版 f16 安裝收得到更新（沿用舊檔名）；0.2.1 起改成在程式裡下載 f16 模型 |
+
+   0.2.2 起的檔名從 `WhisperWriter-zhTW-<版本>-…` 改成 `WhisperNib-<版本>-…`。為了讓已安裝的舊版程式還找得到更新，Release 裡另外附一份**內容完全相同**的 `WhisperWriter-zhTW-<版本>-app.msi`（`SHA256SUMS.txt` 兩個檔名都列），第一次安裝請用 `WhisperNib-` 開頭的檔案。
 
    兩種模型的差別：f16 準確度略好（作者自己的 295 段聽寫上，字元錯誤率 4.49% 對 5.01%），但多用約 0.7 GB 顯示記憶體；一般先用 q8_0。程式內的更新一律只下載小的程式本體版，已經下載或內附的模型會保留。`SHA256SUMS.txt` 可以在 PowerShell 用 `Get-FileHash .\檔名.msi` 核對。
 3. 按兩下 MSI。安裝檔**沒有數位簽章**，Windows 可能跳出「Windows 已保護您的電腦」：按「其他資訊」，再按「仍要執行」。
-4. 不需要系統管理員權限。程式裝在 `%LOCALAPPDATA%\Programs\WhisperWriter-zhTW`，開始功能表會有「WhisperWriter zh-TW」。安裝程式不會改登錄檔。
+4. 不需要系統管理員權限。程式裝在 `%LOCALAPPDATA%\Programs\WhisperNib`，開始功能表會有「WhisperNib」。安裝程式不會改登錄檔。**從舊版（0.2.1 以前）升級時**，同一個安裝動作會把舊的 WhisperWriter zh-TW 換掉，不會裝成兩份；舊安裝資料夾 `Programs\WhisperWriter-zhTW` 裡會留一個很小的轉接程式 `WhisperWriter.exe`，讓你自己在桌面、工作列或「啟動」資料夾建的舊捷徑仍然能開，它只負責啟動新程式。已經加進防毒軟體或 Windows 防火牆例外的舊路徑不會跟過來，請把新路徑補進去；釘選在工作列的舊捷徑能用，但新程式的視窗會多出一個工作列按鈕，從開始功能表的「WhisperNib」重新釘選一次即可。
 
 **測試版與正式版**：版本號帶 `-rc.N` 的（例如 `0.2.0-rc.5`）是測試版，在 Releases 頁標為 Pre-release；沒有 `-rc` 的是正式版。程式內的更新預設走 `stable` 管道，只會提供正式版；想收到測試版，到「更新」頁把更新管道改成 `beta`（見[更新](#更新)）。舊版（0.1.x）沒有這個設定，所以第一次試用 0.2.0 的測試版要手動安裝 MSI；之後的版本可以從程式內更新。
 
-**解除安裝**：Windows「設定」→「應用程式」→「已安裝的應用程式」→「WhisperWriter zh-TW」→「解除安裝」。你的設定、錄音與記錄檔留在 `%APPDATA%\WhisperWriter`，要完全清除請自己刪掉這個資料夾。**模型檔也會留下**：完整版內附的模型與你在程式裡下載的模型都在 `%LOCALAPPDATA%\WhisperWriter\models`（0.8–1.5 GB），解除安裝不會刪，和設定、錄音一樣要手動刪除。
+**解除安裝**：Windows「設定」→「應用程式」→「已安裝的應用程式」→「WhisperNib」→「解除安裝」。你的設定、錄音與記錄檔留在 `%APPDATA%\WhisperNib`（從舊版升級的電腦是 `%APPDATA%\WhisperWriter`，見下方〈資料夾的名稱〉），要完全清除請自己刪掉這個資料夾。**模型檔也會留下**：完整版內附的模型與你在程式裡下載的模型都在 `%LOCALAPPDATA%\WhisperNib\models`（升級的電腦是 `%LOCALAPPDATA%\WhisperWriter\models`；0.8–1.5 GB），解除安裝不會刪，和設定、錄音一樣要手動刪除。
 
 ## 第一次執行
 
-從開始功能表開啟「WhisperWriter zh-TW」。第一次啟動會從預設值建立 `%APPDATA%\WhisperWriter\config.yaml`，載入模型（幾秒到幾十秒）後，主視窗會自動開啟。之後再啟動時視窗不會跳出來，程式直接留在系統匣（工作列右下角，可能要先點「顯示隱藏的圖示」的 ^ 箭頭），並跳一則通知說明這件事。
+從開始功能表開啟「WhisperNib」。第一次啟動會從預設值建立 `%APPDATA%\WhisperNib\config.yaml`，載入模型（幾秒到幾十秒）後，主視窗會自動開啟。之後再啟動時視窗不會跳出來，程式直接留在系統匣（工作列右下角，可能要先點「顯示隱藏的圖示」的 ^ 箭頭），並跳一則通知說明這件事。
 
 程式一啟動就會監聽錄音快捷鍵，沒有「開始」或「暫停」的按鈕。預設的錄音快捷鍵是**右邊的 Ctrl**，錄音模式是「按一下切換」：按一下開始錄音，說完再按一下，文字就貼進目前的視窗（程式透過剪貼簿貼上）。
 
@@ -87,7 +91,7 @@ WhisperWriter zh-TW 是一個 Windows 上的口述輸入工具：按一下快捷
 
 - **語言**：Whisper 沒有 zh-TW 這個選項，繁體中文請選「中文（zh）」，由微調模型加上 OpenCC 產生繁體字。第一項「自動偵測」會讓 Whisper 每段錄音自己判斷。
 - **運算裝置**：選 CPU 就完全用處理器。Flash attention 預設 `auto`（在 Intel 內顯上關閉，其他開啟）；執行緒數、VAD 過濾（把沒人說話的部分切掉，避免長停頓讓模型編出字）、抑制非語音標記，通常不用動。
-- **模型路徑**：預設（留空或維持預設值）時程式自己找模型：先找 `%LOCALAPPDATA%\WhisperWriter\models`（完整版內附的模型與程式內下載的模型都在這裡），再找 rc.5 完整版留在安裝資料夾 `models\` 的檔案；想換自己的 ggml 模型才需要改。
+- **模型路徑**：預設（留空或維持預設值）時程式自己找模型：先找 `%LOCALAPPDATA%\WhisperNib\models`（升級的電腦是 `%LOCALAPPDATA%\WhisperWriter\models`；完整版內附的模型與程式內下載的模型都在這裡），再找 rc.5 完整版留在安裝資料夾 `models\` 的檔案；想換自己的 ggml 模型才需要改。
 
 **API 模式**（開啟「使用 API」）：錄音會**送到你設定的伺服器**，不再留在本機。「API 網址」預設是 OpenAI（`https://api.openai.com/v1`），也可以填自己的相容伺服器；「模型」可以選 OpenAI 的名稱，或輸入你的伺服器要的名稱；「API 金鑰」存檔時寫進 `.env` 檔的 `OPENAI_API_KEY`，不寫進設定檔。自訂詞彙（hotwords）會送給 `api.openai.com` 以外的伺服器，OpenAI 的 API 沒有這個欄位，不會收到。本機專用的設定在 API 模式下不會顯示；兩邊的設定都會保留，來回切換不會遺失。
 
@@ -128,7 +132,7 @@ WhisperWriter zh-TW 是一個 Windows 上的口述輸入工具：按一下快捷
 
 ## 錄音與記錄檔放在哪裡
 
-所有使用者資料都在 `%APPDATA%\WhisperWriter`，**不會上傳**：
+**資料夾的名稱**：所有使用者資料都在 `%APPDATA%\WhisperNib`，**不會上傳**。如果這台電腦以前用過 WhisperWriter zh-TW，程式會繼續使用原本的 `%APPDATA%\WhisperWriter`（以及模型、更新檔的 `%LOCALAPPDATA%\WhisperWriter`），不搬移也不複製，所以升級後資料夾名稱不變；本文其他地方寫 `%APPDATA%\WhisperNib` 的，在這種電腦上請讀成 `%APPDATA%\WhisperWriter`。「診斷」頁與系統匣的「開啟記錄資料夾」顯示、開啟的是實際使用的那一個。
 
 | 位置 | 內容 |
 |---|---|
@@ -148,7 +152,7 @@ WhisperWriter zh-TW 是一個 Windows 上的口述輸入工具：按一下快捷
 2. **關掉視窗後程式不見了**：它還在系統匣聽你的快捷鍵（可能收在「顯示隱藏的圖示」裡）。按一下圖示開啟視窗；真的要結束，從系統匣選「結束」。
 3. **按 Win+Q 開的是 Windows 搜尋**：Explorer 佔著 Win+Q，修正視窗改用了 Ctrl+Alt+Q。要用回 Win+Q，見[上面](#修正頁面與-winq-修正視窗)的「讓 Win+Q 可以使用…」。
 4. **按了快捷鍵沒反應**：先看「狀態」頁「正在監聽」是不是你要的那個鍵；錄音短於「最短錄音長度」會被丟掉；「狀態」頁若寫著「正在重新載入引擎…」，等它載完再試；錄音快捷鍵與修正視窗的快捷鍵不能是同一組，設定時會標紅提醒。
-5. **跳出「GPU 發生錯誤，已改用 CPU（較慢）」，或啟動時載入模型就失敗**：語音辨識程式在顯示卡上出錯時，程式會改用處理器重轉剛才那段，之後到程式重新開啟前都用處理器（比較慢）；處理器也失敗就會顯示「轉寫失敗」。想直接用處理器：「模型」頁把「運算裝置」選成 CPU。如果在剛開啟、載入模型時顯示卡就出錯，程式不會自動退回處理器，會開不起來，這時請用記事本打開 `%APPDATA%\WhisperWriter\config.yaml`，把 `model_options` 底下 `whispercpp:` 的 `device` 改成 `cpu`，並把 `logs` 資料夾傳回來。
+5. **跳出「GPU 發生錯誤，已改用 CPU（較慢）」，或啟動時載入模型就失敗**：語音辨識程式在顯示卡上出錯時，程式會改用處理器重轉剛才那段，之後到程式重新開啟前都用處理器（比較慢）；處理器也失敗就會顯示「轉寫失敗」。想直接用處理器：「模型」頁把「運算裝置」選成 CPU。如果在剛開啟、載入模型時顯示卡就出錯，程式不會自動退回處理器，會開不起來，這時請用記事本打開 `%APPDATA%\WhisperNib\config.yaml`（升級的電腦是 `%APPDATA%\WhisperWriter\config.yaml`），把 `model_options` 底下 `whispercpp:` 的 `device` 改成 `cpu`，並把 `logs` 資料夾傳回來。
 6. **某張顯示卡上轉寫出亂碼**：先確認是用 q8_0 還是 f16；可以試著設定環境變數 `GGML_VK_DISABLE_INTEGER_DOT_PRODUCT=1`，並把 `logs` 傳回來。Intel 內建顯示晶片上，Flash attention 預設自動關閉（它是這類晶片上當機的主要嫌疑，而且比較慢），不必手動調整。
 7. **輸出有簡體字，或固定出現同一個錯字**：確認「語言」是「中文（zh）」；到「後處理」頁把「OpenCC 轉換」設成 `s2tw`（只轉字）或 `s2twp`（連用語一起換）；固定聽錯的詞放進「固定替換」，專有名詞放進「自訂詞彙（hotwords）」。
 8. **更新失敗，或「檢查更新」是灰的**：失敗時程式會維持目前的版本，原因寫在通知裡，詳細步驟在 `logs\updater.log` 與 `logs\msiexec-update.log`。「檢查更新」變灰、並寫著這個版本沒有更新程式，表示你是從原始碼執行，或不是 Windows 安裝版。
