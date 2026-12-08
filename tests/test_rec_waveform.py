@@ -177,7 +177,10 @@ class TheCallbackStaysCheap(unittest.TestCase):
 
 class IndicatorCase(unittest.TestCase):
     def setUp(self):
-        self.badge = RecIndicator()
+        # the plain look: a bare RecIndicator reads `misc.playful_status_text` from the loaded
+        # configuration, which another test of this process may have loaded (default: on), and the
+        # playful font's line is shorter than the plain one the sizes below are computed from
+        self.badge = RecIndicator(playful_source=lambda: False)
         self.addCleanup(self.badge.deleteLater)
         self.addCleanup(self.badge.hide)
 

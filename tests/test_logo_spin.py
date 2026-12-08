@@ -1,17 +1,21 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#75: clicking the 狀態 page's logo spins the pen nib one turn about its own centre (an easter egg).
+#75: clicking the 狀態 page's logo spins the pen nib one turn (an easter egg) about the VERTICAL
+axis through its own centre -- the microphone stands upright, its Z axis is the screen's up-down
+line -- so the nib narrows to edge-on and widens again, like a turntable, in perspective.
 
 The logo is split at render time into the microphone and the nib group of assets/logo/logo.svg;
-the nib is painted under a rotated QPainter, the engraving (light from above) is applied to the
-union. Pinned here: the SVG change draws the same, the logo at rest is untouched, the nib's
-centre comes from the artwork, 1200 ms with CSS ease-in-out, the microphone stays while the nib
-turns, the turn ends exactly at rest, a click during a turn is ignored, only the 狀態 page
-spins, and the system's reduced-motion setting wins.
+the nib is painted under a QTransform Y-axis rotation, the engraving (light from above) is
+applied to the union. Pinned here: the SVG change draws the same, the logo at rest is untouched,
+the nib's centre comes from the artwork, 1200 ms with CSS ease-in-out, the nib's width follows
+the turn (full at 0 and 180, nothing at 90 and 270) and never leaves its own horizontal extent,
+the microphone stays, the turn ends exactly at rest, a click during a turn is ignored, only the
+狀態 page spins, and the system's reduced-motion setting wins.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_logo_spin
 """
+import math
 import os
 import re
 import sys
@@ -119,7 +123,7 @@ class LogoSource(unittest.TestCase):
                              for y in range(190, 256) for x in range(256)))
 
     def test_the_logo_at_rest_is_the_one_piece_render_to_the_pixel(self):
-        # a turn of ~0 takes the split path (mic, then the rotated nib, the same paint order)
+        # a turn of ~0 takes the split path (mic, then the turned nib, the same paint order)
         for px in (96, 192):
             rest = argb(icons._logo_image(px))
             split = argb(icons._logo_image(px, 1e-9))
@@ -219,29 +223,87 @@ class Spin(unittest.TestCase):
         self.assertEqual(argb(self.status.logo_pixmap(1.0).toImage()),
                          argb(icons.logo_pixmap(self.side, 1.0).toImage()))
 
+    def nib_extent(self, dpr, angle):
+        """(left, right) pixel columns the nib occupies, measured under the stem (grid rows
+        187..245, columns 60..196, clear of the square's rounded corners), or None when the
+        surface colour is all there is."""
+        image = argb(self.status.logo_pixmap(dpr, angle).toImage())
+        unit = image.width() / 256
+        xs = [x for y in range(int(187 * unit), int(245 * unit))
+              for x in range(int(60 * unit), int(196 * unit))
+              if image.pixelColor(x, y).name() != '#dff0ff']
+        return (min(xs), max(xs)) if xs else None
+
+    def test_the_nib_turns_about_the_vertical_axis_its_width_follows_the_angle(self):
+        for dpr in (1.0, 2.0):
+            unit = round(96 * dpr) / 256
+            left, right = self.nib_extent(dpr, 0.0)
+            full = right - left + 1
+            self.assertGreater(full, 50 * unit, 'control: the nib at rest is as wide as the nib')
+            self.assertLess(full, 80 * unit)
+            widths = {}
+            for angle in (30.0, 60.0, 80.0, 89.0, 100.0, 120.0, 150.0, 180.0, 210.0, 240.0, 300.0):
+                extent = self.nib_extent(dpr, angle)
+                widths[angle] = 0 if extent is None else extent[1] - extent[0] + 1
+            for angle in (30.0, 60.0):          # cos() of the angle, within the fringe pixels
+                self.assertAlmostEqual(widths[angle] / full, math.cos(math.radians(angle)),
+                                       delta=0.08, msg=(dpr, angle))
+            self.assertLess(widths[89.0], 0.2 * full, 'edge-on: a line of stroke width')
+            self.assertLess(widths[89.0], widths[80.0])
+            self.assertGreater(widths[60.0], widths[80.0])
+            self.assertGreater(widths[30.0], widths[60.0])
+            for angle in (90.0, 270.0):         # exactly edge-on: nothing is left of the nib
+                extent = self.nib_extent(dpr, angle)
+                self.assertTrue(extent is None or extent[1] - extent[0] + 1 <= 2, (dpr, angle))
+            # the back, from 90 to 270, grows again: 180 is as wide as the front, 120 as 60
+            self.assertAlmostEqual(widths[180.0], full, delta=2)
+            self.assertAlmostEqual(widths[120.0], widths[60.0], delta=0.06 * full)
+            self.assertAlmostEqual(widths[240.0], widths[120.0], delta=0.06 * full)
+            self.assertAlmostEqual(widths[300.0], widths[60.0], delta=0.06 * full)
+
+    def test_the_nib_never_leaves_its_own_horizontal_extent(self):
+        # no sweep through the stem and the yoke as an in-plane rotation had: the perspective
+        # growth of the near edge is below 0.1 %, so one fringe pixel of room is all it gets
+        for dpr in (1.0, 2.0):
+            left, right = self.nib_extent(dpr, 0.0)
+            for angle in range(5, 360, 5):
+                extent = self.nib_extent(dpr, float(angle))
+                if extent is None:
+                    continue
+                self.assertGreaterEqual(extent[0], left - 1, (dpr, angle))
+                self.assertLessEqual(extent[1], right + 1, (dpr, angle))
+            self.assertIsNotNone(self.nib_extent(dpr, 45.0), 'control: the nib is measured')
+
     def test_the_microphone_stays_while_the_nib_turns(self):
         for dpr in (1.0, 2.0):
             rest = self.status.logo_pixmap(dpr, 0.0).toImage()
             unit = rest.width() / 256
-            mic_rows = (0, int(150 * unit))      # the capsule and the yoke's upper part
+            # everything above the nib: the capsule, the whole yoke and the stem's upper end
+            # (the yoke's lower edge and rim end at 170.7 on the grid, the nib starts below)
+            mic_rows = (0, int(170 * unit))
             nib_rows = (int(176 * unit), rest.height())
-            for angle in (45.0, 90.0, 180.0, 270.0):
-                turned = self.status.logo_pixmap(dpr, angle).toImage()
+            for angle in range(10, 360, 10):
+                turned = self.status.logo_pixmap(dpr, float(angle)).toImage()
                 self.assertFalse(rows_differ(rest, turned, *mic_rows), (dpr, angle, 'mic'))
-            quarter = self.status.logo_pixmap(dpr, 90.0).toImage()
+            quarter = self.status.logo_pixmap(dpr, 60.0).toImage()
             self.assertTrue(rows_differ(rest, quarter, *nib_rows), (dpr, 'nib'))
             self.assertFalse(rows_differ(rest, rest, *nib_rows), 'control: equal images agree')
+            self.assertTrue(rows_differ(rest, quarter, 0, rest.height()))
 
     def test_the_light_stays_above_the_screen(self):
-        # the white rim sits under the strokes at every angle, as it does at rest
-        turned = argb(self.status.logo_pixmap(2.0, 90.0).toImage())
-        rim = sum(1 for y in range(turned.height()) for x in range(turned.width())
-                  if turned.pixelColor(x, y).name() == '#ffffff')
+        # the nib turned by 180 degrees is its own mirror image (it is symmetric), and the
+        # highlight is shifted down on the screen, not with the nib: so it matches the rest
+        # image to within the anti-aliasing of two separate renders
         rest = argb(self.status.logo_pixmap(2.0, 0.0).toImage())
-        rest_rim = sum(1 for y in range(rest.height()) for x in range(rest.width())
-                       if rest.pixelColor(x, y).name() == '#ffffff')
-        self.assertGreater(rest_rim, 0)
-        self.assertGreater(rim, 0.8 * rest_rim)
+        back = argb(self.status.logo_pixmap(2.0, 180.0).toImage())
+        worst = max(abs(getattr(rest.pixelColor(x, y), channel)() - getattr(back.pixelColor(x, y), channel)())
+                    for y in range(rest.height()) for x in range(rest.width())
+                    for channel in ('red', 'green', 'blue'))
+        self.assertLessEqual(worst, 16)
+        # control: a highlight that moved with the turn (up instead of down) would differ a lot
+        flipped = rest.flipped(Qt.Vertical)
+        self.assertGreater(max(abs(rest.pixelColor(x, y).red() - flipped.pixelColor(x, y).red())
+                               for y in range(rest.height()) for x in range(rest.width())), 100)
 
     def test_a_click_during_the_turn_is_ignored(self):
         starts = []

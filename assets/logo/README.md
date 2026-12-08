@@ -45,7 +45,12 @@ The status page logo's easter egg (#75) spins the pen nib: `logo.svg` holds the 
 breather hole and slit in a group with `id="nib"` (no attributes, so it draws exactly as the bare
 paths did; keep the id). `icons._logo_split` cuts the glyph into the microphone and that group at
 run time, takes the rotation centre from QtSvg's `boundsOnElement("nib")` (centre of the group's
-bounding box, then the 1.10 enlargement applied), and paints the nib under a rotated `QPainter`.
+bounding box, then the 1.10 enlargement applied), and paints the nib under a `QTransform` that
+turns it about the VERTICAL axis through that centre (the microphone stands upright, so its Z
+axis is the screen's up-down line; the nib narrows to edge-on and widens again, mirrored from
+behind), in perspective: `icons.LOGO_SPIN_PERSPECTIVE` = 1024 grid units of eye distance (4 logo
+widths, Qt's own default for a 256 px picture), scaled with the logo so every size and screen
+ratio looks the same.
 Nested groups: both `make_logo.py` and `icons.py` find the glyph group's closing tag by nesting,
 not by the first `</g>`.
 

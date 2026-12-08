@@ -70,9 +70,9 @@ class TheLists(unittest.TestCase):
                        '捻鬚沉吟中', '咕嚕咕嚕中', '待墨乾中'):
             self.assertNotIn(unused, status_phrases.ZH_TW)
         self.assertEqual(status_phrases.EN, (
-            'Inking…', 'Penning…', 'Scribbling…', 'Mulling…', 'Wordsmithing…', 'Pondering…',
-            'Drafting…', 'Composing…', 'Simmering…', 'Steeping…', 'Brewing words…',
-            'Listening closely…'))
+            'Inking', 'Penning', 'Scribbling', 'Mulling', 'Wordsmithing', 'Pondering',
+            'Drafting', 'Composing', 'Simmering', 'Steeping', 'Brewing words',
+            'Listening closely'))
 
 
 class Picking(unittest.TestCase):
@@ -109,8 +109,8 @@ class Picking(unittest.TestCase):
             previous = current
 
     def test_a_one_entry_list_may_repeat(self):
-        with mock.patch.object(status_phrases, 'EN', ('Inking…',)):
-            self.assertEqual(status_phrases.pick('en', previous='Inking…', chooser=first), 'Inking…')
+        with mock.patch.object(status_phrases, 'EN', ('Inking',)):
+            self.assertEqual(status_phrases.pick('en', previous='Inking', chooser=first), 'Inking')
 
     def test_every_phrase_can_be_picked(self):
         rng = random.Random(3)

@@ -15,6 +15,26 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from i18n_support import zh_tw_module  # noqa: E402
+
+_PLAIN = []
+
+
+def setUpModule():  # noqa: N802
+    """These tests pin the plain look (system font, bold, fixed text). A bare RecIndicator reads
+    `misc.playful_status_text` from the loaded configuration, which another module of the same
+    process may have loaded (default: on); pin it off here. The playful look is tested in
+    test_status_phrases.py and test_label_font.py."""
+    from whisperwriter.ui.rec_indicator import RecIndicator
+    patcher = mock.patch.object(RecIndicator, '_configured_playful', staticmethod(lambda: False))
+    patcher.start()
+    _PLAIN.append(patcher)
+
+
+def tearDownModule():  # noqa: N802
+    while _PLAIN:
+        _PLAIN.pop().stop()
+
+
 zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 
 from PySide6.QtCore import QEasingCurve, Qt  # noqa: E402
