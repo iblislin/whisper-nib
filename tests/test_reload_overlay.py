@@ -383,7 +383,12 @@ class Wiring(unittest.TestCase):
         self.cm.config['model_options']['use_api'] = False
         self.cm.config['model_options']['local']['backend'] = 'whispercpp'
         self.host.local_model = None            # the app-only install had no engine
-        self.host.on_model_installed('/models/ggml-a.bin')
+        # #65: a download rebuilds only when the file is now the model in use; on an app-only
+        # install with no path set that is the newest download, i.e. this very file.
+        import models
+        with mock.patch.object(models, 'resolve_model',
+                               return_value=models.ModelChoice('/models/ggml-a.bin', 'models_dir')):
+            self.host.on_model_installed('/models/ggml-a.bin')
         self.assertEqual(len(dimmers(self.window)), 1)
         self.assertIn('正在重新載入引擎…', self.window.reload_overlay.text())
         self.assertNotIn('上次約', self.window.reload_overlay.text())   # never loaded: unknown
