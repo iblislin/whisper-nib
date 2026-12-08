@@ -658,7 +658,9 @@ class RenameShimSource(unittest.TestCase):
         build = self.workflow.index('- name: Build the rename shim')
         self.assertLess(build, self.workflow.index('- name: Build the q8_0 MSI'))
         self.assertIn(r"Microsoft.NET\Framework64\v4.0.30319\csc.exe", self.workflow)
-        self.assertIn('/out:build/shim/WhisperWriter.exe packaging/windows/shim/LegacyPathShim.cs', self.workflow)
+        # backslashes: the .NET Framework csc reads a forward-slashed path as options (CS1504)
+        self.assertIn(r'/out:build\shim\WhisperWriter.exe packaging\windows\shim\LegacyPathShim.cs',
+                      self.workflow)
         self.assertIn('ci.py check-shim build/shim/WhisperWriter.exe', self.workflow)
         self.assertEqual(self.workflow.count('wix build '), 3)
         self.assertEqual(self.workflow.count('-d "ShimPath=$shim"'), 3)
@@ -671,7 +673,7 @@ class RenameShimSource(unittest.TestCase):
         self.assertIn('UseShellExecute = false', code)
 
     def test_the_workflow_embeds_the_app_icon_and_checks_it(self):
-        self.assertIn('/win32icon:assets/ww-logo.ico', self.workflow)
+        self.assertIn(r'/win32icon:assets\ww-logo.ico', self.workflow)
         self.assertIn('ci.py check-shim build/shim/WhisperWriter.exe --icon assets/ww-logo.ico', self.workflow)
 
     def test_check_shim_accepts_a_small_executable_and_refuses_the_rest(self):
