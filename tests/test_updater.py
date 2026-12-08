@@ -957,6 +957,96 @@ class Helper(unittest.TestCase):
             self.assertIsNone(updater.take_last_result(tmp))
 
 
+class ReleaseSources(unittest.TestCase):
+    """#44 (decision 2026-12-08): releases are looked up in an ordered list of sources, each with
+    whether the build's token goes to it. Today there is one, the old repository, with the token;
+    the new public repository joins in a later step and never gets a token."""
+
+    REPOSITORY = 'iblislin/whisper-nib'
+
+    def start(self, **kw):
+        self.gh = RejectingGitHub(**kw)
+        self.addCleanup(self.gh.close)
+        self.logged = []
+
+    def updater_for(self, *sources):
+        return updater.Updater(SENTINEL, '0.1.2', 'q8_0', log=self.logged.append,
+                               api_base=self.gh.base, sources=sources)
+
+    def auths(self):
+        return [auth for _, path, auth in self.gh.seen if path.startswith('/repos/')]
+
+    def test_today_it_is_the_old_repository_with_the_token_and_nothing_else(self):
+        self.assertEqual(updater.SOURCES, (updater.Source(updater.REPO, True),))
+        self.assertEqual(updater.REPO, self.REPOSITORY)
+        self.assertEqual(updater.NEW_PUBLIC_REPO, 'iblislin/whisper-nib')
+        self.assertNotIn(updater.NEW_PUBLIC_REPO, [s.repo for s in updater.SOURCES],
+                         'the new repository is added by a later step, not by the compat step')
+        upd = updater.Updater(SENTINEL, '0.2.0', 'app')
+        self.assertEqual((upd.sources, upd.repo), ([updater.Source(self.REPOSITORY, True)], self.REPOSITORY))
+        self.assertEqual(updater.Updater(SENTINEL, '0.2.0', 'app', repo='a/b').sources, [updater.Source('a/b', True)])
+
+    def test_a_source_with_the_token_sends_it(self):
+        self.start()
+        update, _ = self.updater_for(updater.Source(self.REPOSITORY, True)).check()
+        self.assertEqual(update.version, '0.1.3')
+        self.assertEqual(self.auths(), [f'Bearer {SENTINEL}'], 'control: the token does go where it is meant to')
+
+    def test_a_tokenless_source_never_receives_an_authorization_header(self):
+        self.start()
+        upd = self.updater_for(updater.Source(self.REPOSITORY, False))
+        update, _ = upd.check()
+        self.assertEqual(update.version, '0.1.3')
+        upd.download(update, os.path.join(self.start_dir(), 'updates'),
+                     disk_usage=lambda _: SimpleNamespace(free=10 ** 12))
+        self.assertGreaterEqual(len(self.gh.seen), 5, 'the list, two assets and their redirects were all asked')
+        self.assertEqual([auth for _, _, auth in self.gh.seen], [None] * len(self.gh.seen))
+
+    def start_dir(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        return tmp.name
+
+    def test_a_tokenless_source_is_not_retried_when_it_answers_401(self):
+        self.start(anon_status=401)
+        with self.assertRaises(updater.UpdateError):
+            self.updater_for(updater.Source(self.REPOSITORY, False)).check()
+        self.assertEqual(self.auths(), [None], 'one request: there is no token to drop')
+        self.assertEqual([m for m in self.logged if 'token rejected' in m], [])
+
+    def test_the_first_source_that_answers_wins_and_the_assets_come_from_it(self):
+        self.start()
+        upd = self.updater_for(updater.Source('someone/else', False), updater.Source(self.REPOSITORY, True))
+        update, _ = upd.check()                                  # 'someone/else' is a 404 on the fake
+        self.assertEqual(update.version, '0.1.3')
+        self.assertEqual(upd.source, updater.Source(self.REPOSITORY, True))
+        self.assertEqual(self.auths(), [None, f'Bearer {SENTINEL}'],
+                         'each request carried what its own source says')
+        self.assertTrue([m for m in self.logged if 'someone/else did not answer' in m])
+        self.gh.seen.clear()
+        upd.open_asset(update.sums).close()
+        self.assertEqual([p for _, p, _ in self.gh.seen][0], f'/repos/{self.REPOSITORY}/releases/assets/13')
+
+    def test_when_every_source_fails_the_first_ones_error_is_raised(self):
+        self.start()
+        upd = self.updater_for(updater.Source('a/one', False), updater.Source('b/two', False))
+        with self.assertRaises(updater.UpdateError) as cm:
+            upd.check()
+        self.assertIn('404', str(cm.exception))
+        self.assertEqual(self.auths(), [None, None])
+
+    def test_a_models_release_lookup_follows_the_same_rule(self):
+        self.start()
+        upd = self.updater_for(updater.Source(self.REPOSITORY, False))
+        with self.assertRaises(updater.UpdateError):             # the fake serves no /releases/tags/
+            upd.release_by_tag('models-x')
+        self.assertEqual(self.auths(), [None])
+
+    def test_an_updater_without_a_source_is_refused(self):
+        with self.assertRaises(ValueError):
+            updater.Updater(SENTINEL, '0.2.0', 'app', sources=[])
+
+
 class UpdatesFoldersAcrossTheRename(unittest.TestCase):
     """#44 A12: an installed program's helper writes last-update.json into ITS updates folder,
     which after the rename may be the other one. The folder rule is app_paths', exercised with the

@@ -33,6 +33,7 @@ Everything but the HTTP calls and the process launch is a pure function, testabl
 Linux (tests/test_updater.py).
 """
 import base64
+import collections
 import hashlib
 import json
 import os
@@ -47,6 +48,16 @@ import urllib.request
 from whisperwriter.i18n import translate
 
 REPO = 'iblislin/whisper-nib'
+# The new PUBLIC repository (#44, decision 2026-12-08; there is no rename and no redirect). During
+# the transition CI publishes every release to both repositories. It is NOT in SOURCES yet: a later
+# step makes the first version that queries it (a tokenless source, below). Nothing reads this now.
+NEW_PUBLIC_REPO = 'iblislin/whisper-nib'
+
+# Where releases are looked up, in order: (repository, send the build's token to it). The first
+# source that answers wins (Updater._first_answer). A public repository needs no token, so it is
+# listed with send_token False and never receives an Authorization header.
+Source = collections.namedtuple('Source', 'repo send_token')
+SOURCES = (Source(REPO, True),)
 API_BASE = 'https://api.github.com'
 API_HOST = 'api.github.com'
 USER_AGENT = 'WhisperWriter-zhTW-updater'
@@ -400,7 +411,8 @@ def availability(frozen, token, build_info, variant):
 
 class Updater:
     def __init__(self, token, installed, variant, opener=None, log=print,
-                 api_base=API_BASE, repo=REPO, channel=DEFAULT_CHANNEL, fetch_variant=None):
+                 api_base=API_BASE, repo=None, channel=DEFAULT_CHANNEL, fetch_variant=None,
+                 sources=None):
         self._token = token
         self.installed = installed
         self.variant = variant              # what is installed (models/variant.txt)
@@ -411,24 +423,42 @@ class Updater:
         self.opener = opener or default_opener()
         self.log = log
         self.api_base = api_base.rstrip('/')
-        self.repo = repo
+        # `repo` is one source that gets the token (what every caller used before #44); `sources`
+        # is the ordered list; neither given means SOURCES
+        if sources is not None:
+            self.sources = [Source(*s) for s in sources]
+        elif repo is not None:
+            self.sources = [Source(repo, True)]
+        else:
+            self.sources = list(SOURCES)
+        if not self.sources:
+            raise ValueError('an Updater needs at least one source')
+        # the source that answered last: assets are fetched from it (a release lookup comes first)
+        self.source = self.sources[0]
+
+    @property
+    def repo(self):
+        return self.source.repo
 
     def __repr__(self):   # never show the token, even in a debugger or traceback
         return f'Updater(installed={self.installed!r}, variant={self.variant!r}, channel={self.channel!r})'
 
-    def _headers(self, accept):
-        return {'Authorization': f'Bearer {self._token}', 'Accept': accept,
-                'X-GitHub-Api-Version': API_VERSION, 'User-Agent': USER_AGENT}
+    def _headers(self, accept, source):
+        headers = {'Accept': accept, 'X-GitHub-Api-Version': API_VERSION, 'User-Agent': USER_AGENT}
+        if source.send_token and self._token:
+            headers['Authorization'] = f'Bearer {self._token}'     # only a source that is to get it
+        return headers
 
-    def _open(self, url, accept, timeout=30):
+    def _open(self, url, accept, timeout=30, source=None):
         """
-        open_url() with the token; when GitHub rejects the token itself (401 or 403 on a
+        open_url() with the token (when `source` -- default, the one that answered last -- takes
+        it); when GitHub rejects the token itself (401 or 403 on a
         request that carried it) the request is made once more WITHOUT the Authorization
         header and that answer is used as if it were the first (issue #39: the token in a
         build expires, and the releases of a public repository need none). One log line, never
         the token. If the token-less request fails too, its error is the one raised.
         """
-        headers = self._headers(accept)
+        headers = self._headers(accept, source or self.source)
         try:
             return open_url(url, headers, self.opener, timeout=timeout)
         except HttpStatusError as e:
@@ -438,12 +468,34 @@ class Updater:
         anonymous = {k: v for k, v in headers.items() if k.lower() != 'authorization'}
         return open_url(url, anonymous, self.opener, timeout=timeout)
 
-    def _get_json(self, path):
-        with self._open(f'{self.api_base}{path}', 'application/vnd.github+json') as r:
+    def _get_json(self, path, source=None):
+        with self._open(f'{self.api_base}{path}', 'application/vnd.github+json',
+                        source=source) as r:
             return json.loads(r.read().decode('utf-8'))
 
+    def _first_answer(self, path_of):
+        """
+        The JSON that the first source able to answer gives; `path_of(source)` is the API path
+        asked of each. That source becomes `self.source`, the one the assets are fetched from.
+        A source that fails is skipped (logged when there is another to try); when every one
+        fails, the FIRST source's error is raised, so a single-source Updater behaves exactly as
+        before (#44).
+        """
+        first_error = None
+        for i, source in enumerate(self.sources):
+            try:
+                data = self._get_json(path_of(source), source)
+            except UpdateError as e:
+                first_error = first_error or e
+                if i + 1 < len(self.sources):
+                    self.log(f'updater: {source.repo} did not answer; trying the next source')
+                continue
+            self.source = source
+            return data
+        raise first_error
+
     def list_releases(self):
-        releases = self._get_json(f'/repos/{self.repo}/releases?per_page=20')
+        releases = self._first_answer(lambda s: f'/repos/{s.repo}/releases?per_page=20')
         if not isinstance(releases, list):
             raise UpdateError(translate('updater', 'GitHub returned a release list of the wrong '
                                                   'shape'))
@@ -451,7 +503,7 @@ class Updater:
 
     def check(self):
         """(Update or None, [win-v tags this channel sees]). Raises UpdateError."""
-        self.log(f'updater: checking {self.repo} releases (installed {self.installed}, '
+        self.log(f'updater: checking {", ".join(s.repo for s in self.sources)} releases (installed {self.installed}, '
                  f'{self.variant}, fetching {self.fetch_variant}, channel {self.channel})')
         releases = self.list_releases()
         tags = [r.get('tag_name') for r in releases if tag_version(r.get('tag_name'), self.channel)]
@@ -463,7 +515,8 @@ class Updater:
 
     def release_by_tag(self, tag):
         """The GitHub release JSON of `tag` (the models release, src/whisperwriter/models.py)."""
-        release = self._get_json(f'/repos/{self.repo}/releases/tags/{urllib.parse.quote(tag)}')
+        release = self._first_answer(
+            lambda s: f'/repos/{s.repo}/releases/tags/{urllib.parse.quote(tag)}')
         if not isinstance(release, dict):
             raise UpdateError(translate('updater', 'GitHub returned a release of the wrong shape'))
         return release
@@ -474,7 +527,8 @@ class Updater:
     def open_asset(self, asset):
         """The open response of a release asset's bytes (redirects followed by hand, so the
         token never reaches the storage host). Callers use it as a context manager."""
-        return self._open(self._asset_url(asset), 'application/octet-stream', timeout=60)
+        return self._open(self._asset_url(asset), 'application/octet-stream', timeout=60,
+                          source=self.source)
 
     def _open_asset(self, asset):
         return self.open_asset(asset)
