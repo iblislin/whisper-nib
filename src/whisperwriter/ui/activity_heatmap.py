@@ -42,8 +42,6 @@ WEEKS = 53                  # 365 days always span 53 Monday-first week columns
 DAYS = 365
 ROWS = 7
 
-LESS = QT_TRANSLATE_NOOP('activity_heatmap', 'Less')
-MORE = QT_TRANSLATE_NOOP('activity_heatmap', 'More')
 # the three boxes, left to right: (metric, the unit in the box's label)
 METRICS = (
     ('words', QT_TRANSLATE_NOOP('activity_heatmap', 'words')),
@@ -70,10 +68,11 @@ WEEKDAYS = (
     QT_TRANSLATE_NOOP('activity_heatmap', 'Friday'), QT_TRANSLATE_NOOP('activity_heatmap', 'Saturday'),
     QT_TRANSLATE_NOOP('activity_heatmap', 'Sunday'),
 )
-# the row labels: Monday, Wednesday, Friday (rows 0, 2, 4)
+# the row labels: Monday, Wednesday, Friday, Sunday (rows 0, 2, 4, 6)
 ROW_LABELS = ((0, QT_TRANSLATE_NOOP('activity_heatmap', 'Mon')),
               (2, QT_TRANSLATE_NOOP('activity_heatmap', 'Wed')),
-              (4, QT_TRANSLATE_NOOP('activity_heatmap', 'Fri')))
+              (4, QT_TRANSLATE_NOOP('activity_heatmap', 'Fri')),
+              (6, QT_TRANSLATE_NOOP('activity_heatmap', 'Sun')))
 
 
 def tr(text):
@@ -217,8 +216,8 @@ class Geometry:
         self.step = max(smallest, min(largest, free / WEEKS))
         self.cell = self.step * theme.HEATMAP_CELL_SHARE
         self.top = text_height + self.gap
-        self.legend_top = self.top + ROWS * self.step + self.gap
-        self.height = int(self.legend_top + max(text_height, self.cell) + 0.5)
+        # the grid ends with the last row's cell; the layout's spacing separates it from the buttons
+        self.height = int(self.top + (ROWS - 1) * self.step + self.cell + 0.5)
 
     def cell_rect(self, column, row):
         return QRectF(self.left + column * self.step, self.top + row * self.step,
@@ -248,7 +247,7 @@ def level_colours():
 # -- the grid --------------------------------------------------------------------------------
 
 class HeatmapGrid(QWidget):
-    """The painted part: month names, the grid, weekday names and the legend."""
+    """The painted part: month names, the grid and the weekday names."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -396,7 +395,6 @@ class HeatmapGrid(QWidget):
             painter.drawText(QRectF(0, rect.top() - (metrics.height() - rect.height()) / 2,
                                     geometry.left - geometry.gap, metrics.height()),
                              Qt.AlignRight | Qt.AlignVCenter, tr(text))
-        self._paint_legend(painter, geometry, colours, metrics, radius)
         if self._hover is not None and day_of(*self._hover, self._today) is not None:
             ring = max(1.0, geometry.step * theme.HEATMAP_RING_SHARE)
             painter.setPen(QPen(qcolor(theme.PRIMARY), ring))
@@ -412,28 +410,6 @@ class HeatmapGrid(QWidget):
             painter.drawText(QRectF(geometry.left + column * geometry.step, 0,
                                     metrics.horizontalAdvance(text) + 1, geometry.text_height),
                              Qt.AlignLeft | Qt.AlignVCenter, text)
-
-    def _paint_legend(self, painter, geometry, colours, metrics, radius):
-        """「少 ▢▢▢▢▢ 多」, right-aligned with the grid."""
-        less, more = tr(LESS), tr(MORE)
-        right = geometry.left + WEEKS * geometry.step - (geometry.step - geometry.cell)
-        mid = geometry.legend_top + max(geometry.text_height, geometry.cell) / 2
-        x = right - metrics.horizontalAdvance(more)
-        painter.drawText(QRectF(x, mid - geometry.text_height / 2, metrics.horizontalAdvance(more) + 1,
-                                geometry.text_height), Qt.AlignLeft | Qt.AlignVCenter, more)
-        x -= geometry.gap
-        painter.setPen(Qt.NoPen)
-        for level in range(len(colours) - 1, -1, -1):
-            x -= geometry.cell
-            painter.setBrush(colours[level])
-            painter.drawRoundedRect(QRectF(x, mid - geometry.cell / 2, geometry.cell, geometry.cell),
-                                    radius, radius)
-            x -= geometry.step - geometry.cell
-        x += geometry.step - geometry.cell - geometry.gap
-        painter.setPen(qcolor(theme.HINT_TEXT))
-        width = metrics.horizontalAdvance(less)
-        painter.drawText(QRectF(x - width, mid - geometry.text_height / 2, width + 1,
-                                geometry.text_height), Qt.AlignRight | Qt.AlignVCenter, less)
 
 
 # -- the widget ------------------------------------------------------------------------------

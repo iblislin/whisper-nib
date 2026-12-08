@@ -196,7 +196,7 @@ base font, converted by `px()`; the grid takes the page's width: a week column (
 | thresholds | (code: `thresholds`, `level_of`) | quartiles of the ACTIVE days of the shown metric | the mock; a little dictation still shows a difference |
 | cell, gap, corner | `HEATMAP_CELL_SHARE`, `HEATMAP_RADIUS_EM` | 0.8 of a step; corner 0.12 em | the mock's 12 px cell + 3 px gap, 2 px corner at about 15 px |
 | hover ring | `HEATMAP_RING_SHARE`, `PRIMARY` | 0.1 of a step | the mock |
-| month / weekday names, legend | `HEATMAP_LABEL_FONT_EM`, `HEATMAP_LABEL_GAP_EM`, `HINT_TEXT` | `.85714286em`, 0.5 em | `.ui.sub.header` size, as the correction list's session header |
+| month / weekday names | `HEATMAP_LABEL_FONT_EM`, `HEATMAP_LABEL_GAP_EM`, `HINT_TEXT` | `.85714286em`, 0.5 em | `.ui.sub.header` size, as the correction list's session header |
 | metric choice + totals (#73, user 2026-12-08) | `semantic_qt.LabeledButtonGroup`, three pairs in equal columns, `FIELD_MARGIN_EM` apart | the 365-day totals with thousands separators on the buttons, units 字 / 段 / token (words / dictations / tokens) in the labels; no title, no summary sentence, no old button group; the chosen button `primary` (`PRIMARY`, `PRIMARY_FOCUS` while the group has focus), the others the default grey | `button.css` `.ui.labeled.button` (see the table below) |
 | tooltip | the theme's `QToolTip` (`popup_text`) | date, weekday and all three numbers | `popup.css` |
 
