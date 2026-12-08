@@ -53,6 +53,7 @@ Subcommands:
 Every check prints what it measured and exits non-zero on failure.
 """
 import argparse
+import collections
 import hashlib
 import json
 import os
@@ -1502,12 +1503,31 @@ def enable_process_audit():
         fail(f'cannot enable process-creation auditing ({r.returncode}): {r.stdout} {r.stderr}')
 
 
-def process_creations(since_ms):
-    """[(new image, parent image, new pid, creator pid)] of the 4688 events of the last
-    `since_ms` milliseconds, oldest first."""
+# One Security event 4688: the new image, its parent image, the new pid, the creator's pid, and
+# TimeCreated (the event's SystemTime, UTC ISO text).
+ProcEvent = collections.namedtuple('ProcEvent', 'new parent pid creator time')
+
+
+def utc_now():
+    """The current time as the event log's @SystemTime spells it (UTC, ISO 8601, 'Z')."""
+    import datetime
+    now = datetime.datetime.now(datetime.timezone.utc)
+    return now.strftime('%Y-%m-%dT%H:%M:%S.') + f'{now.microsecond // 1000:03d}Z'
+
+
+def events_query(since):
+    """The XPath of the 4688 events created at or after `since` (utc_now() text). An absolute
+    lower bound taken right before the action measured: a window reaching back from "now"
+    also holds the processes of earlier workflow steps (run 48080957259 counted the three
+    --selftest launches of the steps before as a manual install's)."""
+    return f"*[System[(EventID=4688) and TimeCreated[@SystemTime>='{since}']]]"
+
+
+def process_creations(since):
+    """[ProcEvent] of the 4688 events created at or after `since`, oldest first."""
     import xml.etree.ElementTree as ET
-    query = (f'*[System[(EventID=4688) and TimeCreated[timediff(@SystemTime) <= {int(since_ms)}]]]')
-    r = subprocess.run(['wevtutil', 'qe', 'Security', f'/q:{query}', '/f:xml', '/e:Events'],
+    r = subprocess.run(['wevtutil', 'qe', 'Security', f'/q:{events_query(since)}', '/f:xml',
+                        '/e:Events'],
                        capture_output=True, text=True, encoding='utf-8', errors='replace')
     if r.returncode != 0:
         fail(f'wevtutil failed ({r.returncode}): {r.stderr.strip()}')
@@ -1515,14 +1535,25 @@ def process_creations(since_ms):
 
 
 def parse_process_creations(xml_text, ET=None):
+    # The input is the local Security log as wevtutil prints it, not data from elsewhere.
     if ET is None:
         import xml.etree.ElementTree as ET
     found = []
     for event in ET.fromstring(xml_text).iter(f'{EVENT_NS}Event'):
         data = {d.get('Name'): (d.text or '') for d in event.iter(f'{EVENT_NS}Data')}
-        found.append((data.get('NewProcessName', ''), data.get('ParentProcessName', ''),
-                      int(data.get('NewProcessId', '0'), 16), int(data.get('ProcessId', '0'), 16)))
+        created = next(event.iter(f'{EVENT_NS}TimeCreated'), None)
+        found.append(ProcEvent(data.get('NewProcessName', ''), data.get('ParentProcessName', ''),
+                               int(data.get('NewProcessId', '0'), 16),
+                               int(data.get('ProcessId', '0'), 16),
+                               created.get('SystemTime', '') if created is not None else ''))
     return found
+
+
+def print_events(label, events):
+    """Every 4688 event a check looked at, so a failure explains itself in the step's output."""
+    print(f'--- {label}: {len(events)} process-creation events (4688) ---')
+    for e in events:
+        print(f'  {e.time}  pid {e.pid} <- creator {e.creator}  {e.new}  (parent {e.parent})')
 
 
 def _base(path):
@@ -1536,24 +1567,39 @@ def check_process_tree(events, app_pid, exe):
     installed exe started again by msiexec (the relaunch), and no PowerShell started by the app,
     by msiexec, or by anything they started. Returns the relaunched pid.
     """
-    if not any(_base(new) == 'msiexec.exe' and creator == app_pid for new, _, _, creator in events):
+    if not any(_base(e.new) == 'msiexec.exe' and e.creator == app_pid for e in events):
         fail(f'no 4688 event of msiexec.exe started by the app (pid {app_pid}): the audit saw '
              'nothing, so this run proves nothing')
     tree = {app_pid}
-    for new, parent, pid, creator in events:
-        if creator in tree or _base(parent) in ('msiexec.exe', _base(exe)):
-            tree.add(pid)
-            if _base(new) in FORBIDDEN_CHILDREN:
-                fail(f'{new} was started by {parent} (pid {creator}) during the update')
-    for new, parent, pid, creator in events:
-        if _base(new) in FORBIDDEN_CHILDREN:
-            print(f'note: {new} pid {pid} started by {parent}, outside the update tree')
-    relaunched = [pid for new, parent, pid, _ in events
-                  if os.path.normcase(new) == os.path.normcase(exe) and _base(parent) == 'msiexec.exe'
-                  and pid != app_pid]
+    for e in events:
+        if e.creator in tree or _base(e.parent) in ('msiexec.exe', _base(exe)):
+            tree.add(e.pid)
+            if _base(e.new) in FORBIDDEN_CHILDREN:
+                fail(f'{e.new} was started by {e.parent} (pid {e.creator}) during the update')
+    for e in events:
+        if _base(e.new) in FORBIDDEN_CHILDREN:
+            print(f'note: {e.new} pid {e.pid} started by {e.parent}, outside the update tree')
+    relaunched = [e.pid for e in events if is_relaunch(e, exe, app_pid)]
     if not relaunched:
         fail(f'msiexec did not start {exe} again (no 4688 event)')
     return relaunched[-1]
+
+
+def is_relaunch(event, exe, app_pid=None):
+    """The installed exe started by msiexec (RelaunchApp), not by the app itself."""
+    return (os.path.normcase(event.new) == os.path.normcase(exe)
+            and _base(event.parent) == 'msiexec.exe' and event.pid != app_pid)
+
+
+def check_manual_install(events, exe):
+    """A manual install (no WWRELAUNCH) must start the program in no way: no event of the
+    installed exe at all in its window, and above all none whose parent is msiexec."""
+    by_msiexec = [e for e in events if is_relaunch(e, exe)]
+    if by_msiexec:
+        fail(f'the manual install relaunched the program: {[tuple(e) for e in by_msiexec]}')
+    started = [e for e in events if os.path.normcase(e.new) == os.path.normcase(exe)]
+    if started:
+        fail(f'the program was started during the manual install: {[tuple(e) for e in started]}')
 
 
 def installed_version(product_code):
@@ -1592,24 +1638,24 @@ def cmd_update_test(args):
     """
     from whisperwriter import updater
     import datetime
-    t0 = time.monotonic()
-
-    def since_ms():
-        return (time.monotonic() - t0) * 1000 + 60_000
 
     os.makedirs(args.log_dir, exist_ok=True)
     enable_process_audit()
     exe = installed_exe()
-    # 1. a manual install of the older build: the relaunch property is unset, nothing starts
-    msiexec('/i', os.path.abspath(args.old_msi), log=os.path.join(args.log_dir, 'update-0-old.log'))
+    # 1. a manual install of the older build: the relaunch property is unset, nothing starts.
+    # Its own window: from right before msiexec to right after it (earlier steps' launches of
+    # the same exe are outside it).
+    manual_since = utc_now()
+    old_log = os.path.join(args.log_dir, 'update-0-old.log')
+    msiexec('/i', os.path.abspath(args.old_msi), log=old_log)
+    manual_events = process_creations(manual_since)
+    print_events(f'manual install, since {manual_since}', manual_events)
+    print_relaunch_lines(old_log)
     products = installed_products()
     if len(products) != 1:
         fail(f'expected one installed product, found {products}')
     old_version = bundle_version(install_dir())
-    started = [new for new, _, _, _ in process_creations(since_ms())
-               if os.path.normcase(new) == os.path.normcase(exe)]
-    if started:
-        fail(f'a manual install started {started}: the MSI must start the program only for an update')
+    check_manual_install(manual_events, exe)
     ok(f'installed {products[0][1]} {old_version}; the manual install started no program')
     # 2. the newer MSI in the updates folder, as a download leaves it, with its checksum
     dest = updater.updates_dir()
@@ -1626,6 +1672,7 @@ def cmd_update_test(args):
     cmd = [exe, updater.CLI_INSTALL_FLAG, msi, '--sums', sums, '--version', args.new_version,
            '--report', report]
     print('$', ' '.join(cmd), flush=True)
+    update_since = utc_now()
     app = subprocess.Popen(cmd)
     try:
         code = app.wait(timeout=120)
@@ -1658,17 +1705,21 @@ def cmd_update_test(args):
         return text if updater.msiexec_log_status_text(text) is not None else None
     text = wait_for('the final status in the msiexec log', finished_log, UPDATE_TIMEOUT_S)
     shutil.copyfile(msi_log, os.path.join(args.log_dir, 'update-1-msiexec.log'))
+    print_relaunch_lines(msi_log)
     margin = check_update_log(text, clock_of(exited))
     ok(f'msiexec reached InstallValidate {margin:.3f} s after the app had ended; no file in use; '
        'status 0')
     if bundle_version(install_dir()) != args.new_version:
         fail(f'the install dir holds {bundle_version(install_dir())}, not {args.new_version}')
     # 5. the relaunch and the process tree
-    relaunched = wait_for('the relaunched program',
-                          lambda: [p for p in [_relaunched_pid(exe, app.pid, since_ms())] if p],
-                          120)[0]
+    def relaunch_seen():
+        return [e.pid for e in process_creations(update_since) if is_relaunch(e, exe, app.pid)]
     try:
-        events = process_creations(since_ms())
+        relaunched = wait_for('the relaunched program', relaunch_seen, 120)[-1]
+    finally:
+        print_events(f'update, since {update_since}', process_creations(update_since))
+    try:
+        events = process_creations(update_since)
         pid = check_process_tree(events, app.pid, exe)
         ok(f'msiexec started {exe} again (pid {pid}); no PowerShell anywhere in the update')
         # 6. the relaunched program reports the outcome
@@ -1693,12 +1744,22 @@ def cmd_update_test(args):
     ok('uninstalled')
 
 
-def _relaunched_pid(exe, app_pid, since_ms):
-    for new, parent, pid, _ in reversed(process_creations(since_ms)):
-        if (os.path.normcase(new) == os.path.normcase(exe) and _base(parent) == 'msiexec.exe'
-                and pid != app_pid):
-            return pid
-    return None
+def relaunch_lines(text):
+    """The lines of a verbose MSI log about RelaunchApp: 'Doing action' / 'Skipping action
+    (condition is false)', and the WWRELAUNCH property as the install saw it."""
+    return [line.strip() for line in text.splitlines()
+            if 'RelaunchApp' in line or 'WWRELAUNCH' in line]
+
+
+def print_relaunch_lines(log):
+    if not os.path.exists(log):
+        print(f'--- {log}: not there ---')
+        return
+    with open(log, 'rb') as f:
+        lines = relaunch_lines(decode_msi_log(f.read()))
+    print(f'--- RelaunchApp in {os.path.basename(log)} ---')
+    for line in lines:
+        print('  ' + line[:300])
 
 
 def cmd_model_file(args):

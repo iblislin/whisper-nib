@@ -922,11 +922,16 @@ class RenameChecks(unittest.TestCase):
 def event_xml(*events):
     ns = 'http://schemas.microsoft.com/win/2004/08/events/event'
     body = ''.join(
-        f'<Event xmlns="{ns}"><System><EventID>4688</EventID></System><EventData>'
+        f'<Event xmlns="{ns}"><System><EventID>4688</EventID>'
+        f'<TimeCreated SystemTime="{when}"/></System><EventData>'
         f'<Data Name="ProcessId">{hex(creator)}</Data><Data Name="NewProcessId">{hex(pid)}</Data>'
         f'<Data Name="NewProcessName">{new}</Data><Data Name="ParentProcessName">{parent}</Data>'
-        '</EventData></Event>' for new, parent, pid, creator in events)
+        '</EventData></Event>' for new, parent, pid, creator, when in events)
     return f'<Events>{body}</Events>'
+
+
+def ev(new, parent, pid, creator, when='2026-12-08T14:30:18.000Z'):
+    return ci.ProcEvent(new, parent, pid, creator, when)
 
 
 EXE = r'C:\Users\runneradmin\AppData\Local\Programs\WhisperNib\WhisperNib.exe'
@@ -985,25 +990,55 @@ class UpdateArm(unittest.TestCase):
         raw = self.LOG.encode('utf-16')
         self.assertEqual(ci.action_clock(ci.decode_msi_log(raw), 'InstallValidate'), 12 * 3600 + 5.25)
 
-    def test_process_events_are_parsed(self):
-        events = ci.parse_process_creations(event_xml((MSIEXEC, EXE, 0x200, 0x100)))
-        self.assertEqual(events, [(MSIEXEC, EXE, 0x200, 0x100)])
+    def test_process_events_are_parsed_with_their_time(self):
+        events = ci.parse_process_creations(event_xml((MSIEXEC, EXE, 0x200, 0x100, '2026-12-08T14:30:18.5Z')))
+        self.assertEqual(events, [ci.ProcEvent(MSIEXEC, EXE, 0x200, 0x100, '2026-12-08T14:30:18.5Z')])
+
+    def test_the_query_has_an_absolute_lower_bound(self):
+        # run 48080957259: a window reaching 60 s back from "now" held the three --selftest
+        # launches of the steps before, and the manual install was blamed for them
+        q = ci.events_query('2026-12-08T14:30:17.862Z')
+        self.assertEqual(q, "*[System[(EventID=4688) and TimeCreated[@SystemTime>='2026-12-08T14:30:17.862Z']]]")
+        self.assertNotIn('timediff', q)
+        self.assertRegex(ci.utc_now(), r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$')
+
+    def test_the_manual_install_check(self):
+        python = r'C:\hostedtoolcache\windows\Python\3.12.10\x64\python.exe'
+        self.quiet(lambda: ci.check_manual_install([], EXE))
+        self.quiet(lambda: ci.check_manual_install([ev(MSIEXEC, python, 300, 200)], EXE))
+        for events, why in (([ev(EXE, MSIEXEC, 400, 300)], 'relaunched by msiexec'),
+                            ([ev(EXE, python, 400, 200)], 'any start of the exe in its window')):
+            with self.subTest(why=why), self.assertRaises(SystemExit):
+                self.quiet(lambda: ci.check_manual_install(events, EXE))
+
+    def test_events_are_printed_in_full(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ci.print_events('manual install', [ev(EXE, MSIEXEC, 400, 300)])
+        self.assertIn('2026-12-08T14:30:18.000Z  pid 400 <- creator 300  ' + EXE + '  (parent ' + MSIEXEC + ')',
+                      out.getvalue())
+
+    def test_relaunch_lines(self):
+        text = ('MSI (s) (90:BC) [14:30:20:097]: Skipping action: RelaunchApp (condition is false)\n'
+                'Property(S): SecureCustomProperties = OLDNAMEPRODUCT;WWRELAUNCH\n'
+                'MSI (s) (90:BC) [14:30:20:112]: other\n')
+        self.assertEqual(len(ci.relaunch_lines(text)), 2)
 
     def test_the_process_tree(self):
-        good = [(MSIEXEC, EXE, 200, 100),                                     # the app starts msiexec
-                (MSIEXEC, r'C:\Windows\System32\services.exe', 300, 4),      # the installer service
-                (EXE, MSIEXEC, 400, 300)]                                     # the relaunch
+        good = [ev(MSIEXEC, EXE, 200, 100),                                   # the app starts msiexec
+                ev(MSIEXEC, r'C:\Windows\System32\services.exe', 300, 4),    # the installer service
+                ev(EXE, MSIEXEC, 400, 300)]                                   # the relaunch
         self.assertEqual(self.quiet(lambda: ci.check_process_tree(good, 100, EXE)), 400)
         ps = r'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
         for events, why in (
                 (good[1:], 'no msiexec from the app: the audit is void'),
-                (good + [(ps, EXE, 500, 100)], 'the app started PowerShell'),
-                (good + [(ps, MSIEXEC, 500, 300)], 'msiexec started PowerShell'),
+                (good + [ev(ps, EXE, 500, 100)], 'the app started PowerShell'),
+                (good + [ev(ps, MSIEXEC, 500, 300)], 'msiexec started PowerShell'),
                 (good[:2], 'no relaunch')):
             with self.subTest(why=why), self.assertRaises(SystemExit):
                 self.quiet(lambda: ci.check_process_tree(events, 100, EXE))
         # a PowerShell of the runner itself, outside the update's tree, is only noted
-        other = good + [(ps, r'C:\actions\Runner.Worker.exe', 600, 50)]
+        other = good + [ev(ps, r'C:\actions\Runner.Worker.exe', 600, 50)]
         self.assertEqual(self.quiet(lambda: ci.check_process_tree(other, 100, EXE)), 400)
 
     def test_the_workflow_runs_the_arm_on_every_build(self):
