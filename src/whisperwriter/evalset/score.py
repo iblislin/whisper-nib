@@ -33,7 +33,8 @@ KINDS = ('free', 'read', 'all')
 _CODE_REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.realpath(__file__)))))
 _WORKER_SCRIPT = os.path.join(_CODE_REPO, 'bin', 'whisper-evalset-score')
-DEFAULT_TERMS = os.path.join(_CODE_REPO, 'eval', 'terms.txt')
+# the term list ships with this package (#18; it was eval/terms.txt)
+DEFAULT_TERMS = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'terms.txt')
 
 
 # --- records and terms ---------------------------------------------------------------

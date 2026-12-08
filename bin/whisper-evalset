@@ -23,7 +23,9 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--mode', choices=('listen', 'read'), required=True)
     ap.add_argument('--recordings-dir', default=os.path.join(REPO, 'recordings'))
-    ap.add_argument('--script', default=os.path.join(REPO, 'eval', 'read_script.txt'),
+    # the script ships with the evalset package (#18; it was eval/read_script.txt)
+    ap.add_argument('--script', default=os.path.join(REPO, 'src', 'whisperwriter', 'evalset',
+                                                     'read_script.txt'),
                     help='read mode: one sentence per line')
     args = ap.parse_args()
 

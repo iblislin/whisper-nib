@@ -26,13 +26,16 @@ SOURCE_FOLDERS = ('bin/', 'libexec/')
 # tuple is empty now and the test below keeps it that way.
 UNTAGGED_SOURCE = ()
 
+# The eval set's sentence script and term list: the user's own text data, not source.
+EVAL_SET_DATA = ('src/whisperwriter/evalset/read_script.txt', 'src/whisperwriter/evalset/terms.txt')
+
 APACHE_2_0_SHA256 = 'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30'
 
 
 def tracked_text_files():
     out = subprocess.run(['git', '-C', REPO, 'ls-files'], capture_output=True, text=True, check=True).stdout
     for rel in out.split('\n'):
-        if not rel or rel.startswith(('recordings/', 'eval/')):
+        if not rel or rel.startswith('recordings/') or rel in EVAL_SET_DATA:
             continue
         try:
             with open(os.path.join(REPO, rel), encoding='utf-8') as f:
