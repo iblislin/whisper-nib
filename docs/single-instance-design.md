@@ -432,9 +432,11 @@ next to the real app neither blocks nor is blocked, and does not steal its socke
   next process. The new process either gets the lock at once or keeps retrying it inside its
   20 s window while the old one finishes exiting. That works even without the explicit
   release, because the kernel drops the lock when the old process ends.
-- **Update** (Windows, `updater.launch_helper`): the PowerShell helper waits for the old PID
-  to exit before msiexec runs and the new exe is started. By then the mutex is gone, closed in
-  `cleanup()` or destroyed with the process. The new launch is primary on its first try.
+- **Update** (Windows, `updater.install_and_exit`, #77): `cleanup()` releases the lock before
+  the app starts msiexec and ends with `os._exit`; the MSI starts the new exe only after its
+  install finished. By then the mutex is gone, closed in `cleanup()` or destroyed with the
+  process. The new launch is primary on its first try. (Until 0.2.1 a helper script waited for
+  the old PID instead.) The CI-only `--update-from-file` mode is headless and never claims it.
 - **Exit** (`exit_app`) releases through the same `cleanup()`.
 
 ## 8. No deadlock, by construction

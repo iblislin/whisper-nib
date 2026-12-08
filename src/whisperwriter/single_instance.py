@@ -345,7 +345,7 @@ def claim(timeout_s=WAKE_TIMEOUT_S, lock=None, waker=None, clock=time.monotonic,
 
 # The launches that never take part in the guard (design note §6.2, §6.3): the headless CI
 # modes, and a --replay run, a guest next to the real app (debug_trace.REPLAY_FLAG).
-HEADLESS_FLAGS = ('--selftest', '--update-check')
+HEADLESS_FLAGS = ('--selftest', '--update-check', '--update-from-file')
 GUEST_FLAG = '--replay'
 
 

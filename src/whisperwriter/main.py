@@ -1092,7 +1092,18 @@ class WhisperWriterApp(QObject):
         self.update_controller = update_ui.UpdateController(
             self.notify, self.exit_app,
             auto_check=ConfigManager.get_config_value('updates', 'auto_check') is not False,
-            upd=upd, reason=reason, parent=self, before_install=self.preserve_model)
+            upd=upd, reason=reason, parent=self, before_install=self.preserve_model,
+            prepare_exit=self.prepare_update_exit, exit_now=updater.hard_exit,
+            installed=updater.load_build_info(app_paths.bundle_dir()).get('version'))
+
+    def prepare_update_exit(self):
+        """#77: right before msiexec starts, release everything that holds a file of the install
+        dir (whisper-server is stopped and waited for) and take the tray icon away; the process
+        then ends with updater.hard_exit, which runs no Qt teardown."""
+        self.cleanup()
+        tray_icon = getattr(self, 'tray_icon', None)
+        if tray_icon is not None:
+            tray_icon.hide()
 
     def preserve_model(self):
         """Copy a bundled model out of the install folder before an update replaces it."""
@@ -1482,6 +1493,9 @@ if __name__ == '__main__':
     elif '--update-check' in sys.argv:
         from whisperwriter import updater
         sys.exit(updater.cli_main(sys.argv[1:]))
+    elif '--update-from-file' in sys.argv:      # CI only (#77): updater.cli_install_main
+        from whisperwriter import updater
+        sys.exit(updater.cli_install_main(sys.argv[1:]))
     else:
         application = WhisperWriterApp(
             config_seeded=bool(frozen_paths and frozen_paths.get('seeded')), guest=guest)

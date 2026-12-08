@@ -14,11 +14,41 @@ build) has the updater switched off and says "update token absent" in its log.
 Flow, all user-confirmed: check -> tray notification and 「更新到 X.Y.Z…」 -> confirmation
 dialog -> download the APP-ONLY MSI (whichever MSI is installed) -> verify it against
 SHA256SUMS.txt -> copy the bundled model to the models folder if it is the one in use ->
-start a detached PowerShell helper -> the app quits (stopping whisper-server) -> the helper
-waits for the app's PID, runs `msiexec /i <msi> /passive`, records the exit code and
-starts the app again, which reports the outcome. The helper is PowerShell rather than a
-second copy of WhisperNib.exe because msiexec replaces every file of the install dir,
-including a running WhisperNib.exe and its _internal DLLs.
+install_and_exit(): record pending-update.json -> release everything (whisper-server stopped,
+hotkeys, the single-instance lock, the tray icon) -> start
+`%WINDIR%\\System32\\msiexec.exe /i <msi> /passive /norestart /l*v <log> WWRELAUNCH=1` ->
+the process ends at once (os._exit). The MSI starts the installed WhisperNib.exe after a
+successful install when WWRELAUNCH=1 (WhisperWriter.wxs RelaunchApp), and that next start
+reports the outcome (take_outcome).
+
+Issue #77: until 0.2.1 a detached helper did the waiting and the relaunch; it was a hidden,
+policy-bypassing, encoded script, which a behaviour-based antivirus flagged as a trojan
+downloader ("download a file, run a hidden encoded script, exit"). Nothing in the update path
+now starts anything but msiexec.exe (Microsoft-signed, its progress window visible), named by
+its absolute System32 path; tests/test_updater.py scans src/ for the old switches.
+
+Why msiexec cannot replace a file that is still in use, without a helper that waits:
+  - msiexec replaces every file of the install dir: WhisperNib.exe, its _internal DLLs and
+    whisper.cpp/whisper-server.exe. Windows Installer looks for files in use at InstallValidate
+    (Restart Manager); MajorUpgrade then removes the older product right after InstallValidate.
+    A file still held there is not replaced in place: in basic UI (/passive) Windows Installer
+    asks the user to close the program, and if it cannot be closed the file is replaced at the
+    next reboot (exit code 3010). So everything of ours must be gone BEFORE InstallValidate.
+  - The order is therefore: everything that holds a file of the install dir is released first,
+    synchronously, while the app is still fully alive (cleanup(): whisper-server is stopped and
+    waited for); then msiexec is started; then the process ends with os._exit, which runs no
+    Python finalisation, no thread joins and no Qt teardown that could hang. What is left after
+    the launch is ExitProcess itself (milliseconds), while msiexec first has to start, reach the
+    Windows Installer service, open the package and run AppSearch, FindRelatedProducts and
+    costing (whole seconds) before it reaches InstallValidate.
+  - Not chosen: letting Restart Manager shut the app down (MSIRMSHUTDOWN). In basic UI that is a
+    question to the user, and a forced shutdown skips stopping whisper-server. Not chosen
+    either: WiX's util:CloseApplication, which sends WM_CLOSE to top-level windows; a tray app's
+    windows are hidden Qt windows that do not end the program on WM_CLOSE, so it would fall
+    back to TerminateProcess after its timeout -- slower and harsher than exiting ourselves.
+  - The ordering is measured, not assumed: packaging/windows/ci.py update-test runs this path on
+    Windows and asserts the app process had ended before the msiexec log's InstallValidate,
+    that the log reports no file in use, and that the install did not end with 3010.
 
 A request the token is rejected on (401 or 403) is made once more without it, because the
 releases of a public repository need none (Updater._open, issue #39).
@@ -32,7 +62,6 @@ redirect_headers()).
 Everything but the HTTP calls and the process launch is a pure function, testable on
 Linux (tests/test_updater.py).
 """
-import base64
 import collections
 import hashlib
 import json
@@ -41,6 +70,7 @@ import re
 import shutil
 import sys
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -87,9 +117,19 @@ CHUNK = 1 << 20
 # Downloaded MSI + what msiexec unpacks into the install dir + slack.
 DISK_SLACK = 256 * 1024 * 1024
 
-RESULT_FILE = 'last-update.json'        # written by the helper, read by the next start
-HELPER_LOG_FILE = 'updater.log'
+# Written by the helper of 0.1.3-0.2.1 (and of any older installed program that updates to this
+# one); still read by the next start (#44 A12), never written any more (#77).
+RESULT_FILE = 'last-update.json'
+# Written by install_and_exit() before msiexec starts, read (and removed) by the next start (#77).
+PENDING_FILE = 'pending-update.json'
 MSIEXEC_LOG_FILE = 'msiexec-update.log'
+# The public MSI property that asks the MSI to start the installed program after a successful
+# install (packaging/windows/WhisperWriter.wxs RelaunchApp); only install_and_exit() sets it.
+RELAUNCH_PROPERTY = 'WWRELAUNCH'
+# A pending update whose msiexec log has no final status yet is left alone this long (msiexec may
+# still be running when the user starts the program by hand); after that it counts as failed.
+PENDING_STALE_S = 30 * 60
+CLI_INSTALL_FLAG = '--update-from-file'
 
 
 class UpdateError(Exception):
@@ -684,83 +724,199 @@ def token_state(frozen=None):
     return 'present' if load_token(app_paths.bundle_dir(frozen)) else 'absent'
 
 
-# --- the helper that installs after the app has quit ----------------------------------------
+# --- installing: msiexec, started by the app itself, which then ends (#77) ------------------
 
-def ps_quote(text):
-    """A PowerShell single-quoted string literal."""
-    return "'" + str(text).replace("'", "''") + "'"
-
-
-def helper_script(msi, pid, exe, version, log_path, msi_log_path, result_path):
+def system32_dir(environ=None, platform=None):
     """
-    The PowerShell the detached helper runs: wait for the app (pid) to exit, install the MSI
-    with msiexec /passive (per-user, no UAC), write the exit code to result_path, and start
-    the app again -- unless the app never exited, in which case nothing is installed.
+    The Windows system folder msiexec.exe is taken from, never a PATH lookup. On Windows it is
+    asked of the kernel (GetSystemDirectoryW), so an altered environment cannot redirect it;
+    elsewhere (the unit tests) it is %SystemRoot%\\System32 from `environ`.
     """
-    q = ps_quote
-    # msiexec gets its arguments as one string; PowerShell 5.1 does not quote array items.
-    msi_args = f'/i "{msi}" /passive /norestart /l*v "{msi_log_path}"'
-    return '\n'.join([
-        "$ErrorActionPreference = 'Continue'",
-        f'$log = {q(log_path)}',
-        'function Log($m) { Add-Content -LiteralPath $log -Encoding UTF8 -Value '
-        '("{0:yyyy-MM-dd HH:mm:ss} updater | {1}" -f (Get-Date), $m) }',
-        f'Log {q(f"waiting for WhisperNib pid {pid} to exit")}',
-        f'try {{ Wait-Process -Id {int(pid)} -Timeout 120 -ErrorAction Stop }} '
-        'catch { Log ("wait: " + $_.Exception.Message) }',
-        f'if (Get-Process -Id {int(pid)} -ErrorAction SilentlyContinue) {{',
-        "  Log 'the app did not exit; not installing'",
-        '  $code = -1',
-        '} else {',
-        f'  Log {q("running msiexec " + msi_args)}',
-        '  try {',
-        f'    $p = Start-Process -FilePath msiexec.exe -ArgumentList {q(msi_args)} -Wait -PassThru',
-        '    $code = $p.ExitCode',
-        '  } catch { Log ("msiexec: " + $_.Exception.Message); $code = -2 }',
-        '  Log ("msiexec exit " + $code)',
-        '}',
-        f'$result = @{{ version = {q(version)}; msi = {q(msi)}; exit_code = $code }}',
-        f'Set-Content -LiteralPath {q(result_path)} -Encoding UTF8 -Value ($result | ConvertTo-Json)',
-        'if ($code -ne -1) {',
-        f'  Start-Process -FilePath {q(exe)} -WorkingDirectory {q(os.path.dirname(exe) or ".")}',
-        f'  Log {q("started " + exe)}',
-        '}',
-    ])
+    platform = sys.platform if platform is None else platform
+    if platform == 'win32' and environ is None:
+        import ctypes
+        buf = ctypes.create_unicode_buffer(260)
+        n = ctypes.windll.kernel32.GetSystemDirectoryW(buf, len(buf))
+        if 0 < n < len(buf):
+            return buf.value
+    environ = os.environ if environ is None else environ
+    root = environ.get('SystemRoot') or environ.get('WINDIR') or 'C:\\Windows'
+    return root.rstrip('\\/') + '\\System32'
 
 
-def helper_command(script, powershell='powershell.exe'):
-    """argv for the helper; -EncodedCommand (UTF-16LE base64) avoids every quoting layer."""
-    encoded = base64.b64encode(script.encode('utf-16-le')).decode('ascii')
-    return [powershell, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-            '-WindowStyle', 'Hidden', '-EncodedCommand', encoded]
+def install_command(msi, log_path, system_dir=None):
+    """
+    The msiexec argv of an in-app update: a per-user install (no UAC) with the passive UI (its
+    progress window is visible, it asks nothing), no reboot, a verbose log, and the public
+    property that makes the MSI start the installed program once it succeeded. Each item is one
+    argument; subprocess quotes a path with spaces.
+    """
+    msiexec = (system_dir or system32_dir()).rstrip('\\/') + '\\msiexec.exe'
+    return [msiexec, '/i', msi, '/passive', '/norestart', '/l*v', log_path,
+            f'{RELAUNCH_PROPERTY}=1']
 
 
-def launch_helper(msi, version, pid=None, exe=None, log_dir=None, popen=None):
-    """Start the detached helper; the caller quits right after. Returns the Popen."""
+def installer_present(argv):
+    """Whether argv[0] (msiexec.exe) exists: checked before anything is released."""
+    return os.path.isfile(argv[0])
+
+
+def launch_installer(argv, popen=None):
+    """Start msiexec detached from this process (which ends right after). Returns the Popen."""
     import subprocess
-    from whisperwriter import app_paths
-    pid = os.getpid() if pid is None else pid
-    exe = exe or os.path.abspath(sys.executable)
-    log_dir = log_dir or app_paths.log_dir()
-    os.makedirs(log_dir, exist_ok=True)
-    script = helper_script(
-        msi, pid, exe, version,
-        log_path=os.path.join(log_dir, HELPER_LOG_FILE),
-        msi_log_path=os.path.join(log_dir, MSIEXEC_LOG_FILE),
-        result_path=os.path.join(os.path.dirname(msi), RESULT_FILE))
-    cmd = helper_command(script)
-    base = (getattr(subprocess, 'CREATE_NO_WINDOW', 0)
-            | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0))
+    base = getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
     breakaway = 0x01000000   # CREATE_BREAKAWAY_FROM_JOB: survive a job the app may sit in
     popen = popen or subprocess.Popen
     kwargs = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                   stderr=subprocess.DEVNULL, close_fds=True)
     try:
-        return popen(cmd, creationflags=base | breakaway, **kwargs)
+        return popen(argv, creationflags=base | breakaway, **kwargs)
     except OSError:
+        if not os.path.isfile(argv[0]):
+            raise
         # The job (if any) forbids breakaway; the app is not in a kill-on-close job of
         # its own (win_job assigns only whisper-server), so plain detaching is enough.
-        return popen(cmd, creationflags=base, **kwargs)
+        return popen(argv, creationflags=base, **kwargs)
+
+
+def hard_exit(code=0):
+    """
+    End this process now: flush what was printed and logged, then os._exit -- no Python
+    finalisation, no thread joins, no Qt teardown, so nothing can keep a file of the install
+    dir open while msiexec starts (see the module docstring).
+    """
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if stream is not None:
+                stream.flush()
+        except (OSError, ValueError):
+            pass
+    try:
+        import logging
+        logging.shutdown()
+    except Exception:   # noqa: BLE001 -- nothing may stop the exit
+        pass
+    os._exit(code)
+
+
+def pending_path(dest_dir):
+    return os.path.join(dest_dir, PENDING_FILE)
+
+
+def write_pending(dest_dir, version, installed, msi, msi_log, now=None):
+    """
+    Record the update about to start, BEFORE msiexec runs: the version being installed, the
+    one running now, the MSI and msiexec's log. The next start decides the outcome from it
+    (pending_outcome). Written to a temporary name and renamed, so it is never half there.
+    """
+    os.makedirs(dest_dir, exist_ok=True)
+    data = {'version': version, 'from_version': installed, 'msi': msi, 'msi_log': msi_log,
+            'started': time.time() if now is None else now}
+    path = pending_path(dest_dir)
+    with open(path + '.tmp', 'w', encoding='utf-8') as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+    os.replace(path + '.tmp', path)
+    return path
+
+
+def drop_pending(dest_dir):
+    _remove(pending_path(dest_dir))
+
+
+# The final status lines of a verbose msiexec log, the later one wins: the MsiInstaller event
+# text ("... Installation success or error status: 1603.") and the engine's own return code.
+_LOG_STATUS_RES = (re.compile(r'Installation success or error status:\s*(\d+)'),
+                   re.compile(r'MainEngineThread is returning (\d+)'))
+
+
+def msiexec_log_status(path):
+    """msiexec's final status from its verbose log (UTF-16 with a BOM on current Windows, ANSI
+    before), or None when there is no log or it has no final status yet."""
+    try:
+        with open(path, 'rb') as f:
+            raw = f.read()
+    except (OSError, TypeError):
+        return None
+    if raw[:2] in (b'\xff\xfe', b'\xfe\xff'):
+        text = raw.decode('utf-16', 'replace')
+    else:
+        text = raw.decode('utf-8', 'replace')
+    return msiexec_log_status_text(text)
+
+
+def msiexec_log_status_text(text):
+    """The last final status in a decoded msiexec log, or None."""
+    found = [(m.start(), int(m.group(1))) for rx in _LOG_STATUS_RES for m in rx.finditer(text)]
+    return max(found)[1] if found else None
+
+
+def pending_outcome(pending, installed, now=None, log_status=msiexec_log_status):
+    """
+    A result like the old helper's ({'version', 'exit_code'}) for a pending update, or None
+    while it cannot be decided yet (keep the file):
+
+      the running program is the version being installed  -> success (exit_code 0)
+      msiexec's log has a final status                     -> that status
+      neither, and the update started PENDING_STALE_S ago  -> failure, status unknown ('?')
+      neither, and it started less long ago                -> None (msiexec may still run)
+
+    The installed version decides first: the MSI starts the new program before msiexec writes
+    its last log lines, so a successful update is often read before its log is complete.
+    """
+    version = pending.get('version') or '?'
+    if installed and installed == pending.get('version'):
+        return {'version': version, 'exit_code': 0}
+    code = log_status(pending.get('msi_log'))
+    if code is not None:
+        return {'version': version, 'exit_code': code}
+    now = time.time() if now is None else now
+    try:
+        started = float(pending.get('started'))
+    except (TypeError, ValueError):
+        started = 0.0
+    if now - started < PENDING_STALE_S:
+        return None
+    return {'version': version, 'exit_code': '?'}
+
+
+def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_exit=None,
+                     on_launch_failed=None, popen=None, exit_=hard_exit, log=print):
+    """
+    The in-app update's last step, shared by the tray (update_ui.UpdateController.install) and
+    the CI arm (cli_install_main): record pending-update.json, release everything that holds a
+    file of the install dir (`prepare_exit`), start msiexec, end the process (`exit_`).
+
+    Raises UpdateError, with nothing released, when msiexec.exe is missing or the pending file
+    cannot be written: the program keeps running. When starting msiexec fails AFTER the
+    release, the pending file is removed and `on_launch_failed(error)` decides (the program is
+    already half shut down; the tray quits normally). Never returns otherwise.
+    """
+    from whisperwriter import app_paths
+    log_dir = log_dir or app_paths.log_dir()
+    msi_log = os.path.join(log_dir, MSIEXEC_LOG_FILE)
+    argv = install_command(msi, msi_log)
+    if not installer_present(argv):
+        # the caller words it ("Could not start the installer (<this>)")
+        raise UpdateError(f'{argv[0]} not found')
+    try:
+        os.makedirs(log_dir, exist_ok=True)
+        write_pending(dest_dir, version, installed, msi, msi_log)
+    except OSError as e:
+        raise UpdateError(_safe_reason(e)) from None
+    if prepare_exit is not None:
+        prepare_exit()
+    try:
+        proc = launch_installer(argv, popen=popen)
+    except OSError as e:
+        drop_pending(dest_dir)
+        log(f'updater: could not start msiexec: {e}')
+        if on_launch_failed is not None:
+            on_launch_failed(e)
+        return None
+    log(f'updater: msiexec pid {getattr(proc, "pid", "?")} installs {msi} '
+        f'({installed} -> {version}); this process ends now')
+    exit_(0)
+    return proc
 
 
 def _take_result_file(dest_dir):
@@ -794,8 +950,51 @@ def take_last_result(dest_dirs):
     return max(found, key=lambda item: item[1])[0] if found else None
 
 
+def _take_pending_file(dest_dir, installed, now, log_status):
+    """(result, modification time) of dest_dir's pending-update.json once it can be decided
+    (the file is then removed); (None, 0) when there is none, or it must wait (kept). An
+    unreadable file is removed."""
+    path = pending_path(dest_dir)
+    try:
+        mtime = os.path.getmtime(path)
+        with open(path, encoding='utf-8-sig') as f:
+            pending = json.load(f)
+    except FileNotFoundError:
+        return None, 0
+    except (OSError, ValueError):
+        _remove(path)
+        return None, 0
+    if not isinstance(pending, dict):
+        _remove(path)
+        return None, 0
+    result = pending_outcome(pending, installed, now=now, log_status=log_status)
+    if result is not None:
+        _remove(path)
+    return result, mtime
+
+
+def take_outcome(dest_dirs, installed, now=None, log_status=msiexec_log_status):
+    """
+    The previous update's outcome for the next start, in the old helper's shape
+    ({'version', 'exit_code'}, describe_result), or None.
+
+    Both kinds of record are read in every updates folder (#44 A12): pending-update.json,
+    which this program writes before msiexec (#77; decided by pending_outcome, kept while
+    undecidable), and last-update.json, which the helper of an older installed program wrote.
+    Every record read is removed; when several were there, the newest is reported.
+    """
+    if isinstance(dest_dirs, (str, bytes, os.PathLike)):
+        dest_dirs = [dest_dirs]
+    found = []
+    for folder in dest_dirs:
+        found.append(_take_pending_file(folder, installed, now, log_status))
+        found.append(_take_result_file(folder))
+    found = [item for item in found if item[0] is not None]
+    return max(found, key=lambda item: item[1])[0] if found else None
+
+
 def describe_result(result):
-    """(succeeded, message in the interface language) for a helper result."""
+    """(succeeded, message in the interface language) for an update outcome."""
     code = result.get('exit_code')
     version = result.get('version') or '?'
     if code in (0, 3010):
@@ -858,6 +1057,55 @@ def cli_main(argv):
         with open(args.report, 'w', encoding='utf-8') as f:
             json.dump(report, f, ensure_ascii=False, indent=1)
     return status
+
+
+def cli_install_main(argv, exit_=hard_exit, popen=None):
+    """
+    CI only (packaging/windows/ci.py update-test, #77): the installed program's real install
+    step on an MSI that is already on disk, so the update can be tested on Windows without the
+    network.
+
+        WhisperNib.exe --update-from-file <msi> --sums <SHA256SUMS.txt> --version <x.y.z>
+                       --report <json>
+
+    The MSI is verified against the sums file exactly as a download is (verify_sha256), then
+    install_and_exit() runs as it does from the tray: pending-update.json, msiexec with the
+    relaunch property, the process ends. Nothing here is a privilege: the same user can start
+    msiexec on any MSI directly. The report (the windowed exe has no stdout) is written before
+    msiexec starts; exit 2 when verification or the launch failed.
+    """
+    import argparse
+    from whisperwriter import app_paths
+    ap = argparse.ArgumentParser(prog=f'WhisperNib {CLI_INSTALL_FLAG}')
+    ap.add_argument(CLI_INSTALL_FLAG, dest='msi', required=True)
+    ap.add_argument('--sums', required=True)
+    ap.add_argument('--version', required=True)
+    ap.add_argument('--report', required=True)
+    args = ap.parse_args(argv)
+    msi = os.path.abspath(args.msi)
+    installed = load_build_info(app_paths.bundle_dir()).get('version')
+    report = {'pid': os.getpid(), 'msi': msi, 'version': args.version, 'installed': installed}
+
+    def write_report(**extra):
+        report.update(extra)
+        with open(args.report, 'w', encoding='utf-8') as f:
+            json.dump(report, f, ensure_ascii=False, indent=1)
+
+    def failed(error):
+        write_report(result='error', error=str(error))
+
+    try:
+        if parse_version(args.version) is None:
+            raise UpdateError(f'not a version: {args.version!r}')
+        with open(args.sums, encoding='utf-8-sig') as f:
+            verify_sha256(msi, f.read(), os.path.basename(msi))
+        write_report(result='starting msiexec', pending=pending_path(os.path.dirname(msi)),
+                     argv=install_command(msi, os.path.join(app_paths.log_dir(), MSIEXEC_LOG_FILE)))
+        install_and_exit(msi, args.version, installed, os.path.dirname(msi),
+                         on_launch_failed=failed, popen=popen, exit_=exit_)
+    except (UpdateError, OSError) as e:
+        failed(e)
+    return 2
 
 
 class Worker(threading.Thread):

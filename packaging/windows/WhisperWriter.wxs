@@ -93,6 +93,22 @@
          mszip: model weights barely compress, and LZX would only cost build time. -->
     <MediaTemplate EmbedCab="yes" MaximumUncompressedMediaSize="512" CompressionLevel="mszip" />
 
+    <!-- #77: the in-app update starts msiexec itself and ends at once (src/whisperwriter/updater.py
+         install_and_exit), passing WWRELAUNCH=1; nothing else sets it. After a SUCCESSFUL install
+         of this product (not a repair, not an uninstall, not a manual install) the installed
+         program is started again: a type 34 EXE action (Directory + ExeCommand), immediate, after
+         InstallFinalize, asyncNoWait so msiexec finishes without waiting for it. Per-user package,
+         no elevation: it runs as the user who ran msiexec. A failed install rolls back and never
+         reaches it. No default value on purpose: unset means no relaunch. -->
+    <Property Id="WWRELAUNCH" Secure="yes" />
+    <CustomAction Id="RelaunchApp" Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[INSTALLFOLDER]WhisperNib.exe&quot;"
+                  Execute="immediate" Return="asyncNoWait" />
+    <InstallExecuteSequence>
+      <Custom Action="RelaunchApp" After="InstallFinalize"
+              Condition="WWRELAUNCH = &quot;1&quot; AND NOT Installed AND NOT REMOVE" />
+    </InstallExecuteSequence>
+
     <Icon Id="AppIcon" SourceFile="$(var.IconPath)" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon" />
     <Property Id="ARPNOMODIFY" Value="1" />

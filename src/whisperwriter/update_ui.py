@@ -90,7 +90,8 @@ def confirm_text(update, installed):
 class UpdateController(QObject):
     """
     Owns the updater for one app run. `notify(title, message)` shows a tray notification;
-    `quit_app()` ends the app cleanly (stopping whisper-server) once the helper is running.
+    `quit_app()` ends the app cleanly (stopping whisper-server); an update ends it through
+    `prepare_exit()` and `exit_now(code)` once msiexec is running (#77).
     """
     checkFinished = Signal(object, object, bool)    # update, error, manual
     downloadProgress = Signal(object, object)       # done bytes, total bytes
@@ -99,8 +100,17 @@ class UpdateController(QObject):
     stateChanged = Signal()
 
     def __init__(self, notify, quit_app, auto_check=True, upd=None, reason='', parent=None,
-                 updates_dir=None, before_install=None):
+                 updates_dir=None, before_install=None, prepare_exit=None, exit_now=None,
+                 installed=None):
         super().__init__(parent)
+        # #77: called on the GUI thread right before msiexec starts, to release everything that
+        # holds a file of the install dir (main.py: cleanup() and the tray icon); then
+        # exit_now(code) ends the process (main.py: updater.hard_exit). Without them (tests)
+        # the update ends with quit_app().
+        self.prepare_exit = prepare_exit
+        self.exit_now = exit_now
+        # the running version, for the previous update's outcome; the updater's when there is one
+        self.installed = installed
         # called on the download's worker thread once the MSI is verified and BEFORE the helper
         # runs it; it may raise updater.UpdateError to stop the update (rc.5 item 22: the copy
         # of the bundled model into the models folder)
@@ -111,8 +121,8 @@ class UpdateController(QObject):
         self.updater = upd
         self.reason = reason
         self.updates_dir = updates_dir or updater.updates_dir()
-        # where a previous run's helper may have left last-update.json: both updates folders
-        # (#44), unless the caller pinned one folder
+        # where the previous update's record may be (pending-update.json, or an older
+        # program's last-update.json): both updates folders (#44), unless the caller pinned one
         self.updates_dirs = [updates_dir] if updates_dir else updater.updates_dirs()
         self.pending = None          # the Update on offer
         self.announced = set()       # versions already notified this run
@@ -162,7 +172,8 @@ class UpdateController(QObject):
         self.timer.start()
 
     def report_last_result(self):
-        result = updater.take_last_result(self.updates_dirs)
+        installed = getattr(self.updater, 'installed', None) or self.installed
+        result = updater.take_outcome(self.updates_dirs, installed)
         if result is None:
             return
         ok, message = updater.describe_result(result)
@@ -299,18 +310,36 @@ class UpdateController(QObject):
             return
         self.install(path)
 
+    def _installer_failed(self, error):
+        print(f'updater: could not start the installer: {error}')
+        self.notify(tr(DIALOG_TITLE), translate(
+            'update_ui', 'Could not start the installer ({error}); the current version '
+                         'stays in use.').format(error=error))
+
     def install(self, path):
+        """
+        #77: msiexec is started by this process, which then ends at once
+        (updater.install_and_exit; why, in updater's docstring). `prepare_exit` releases
+        everything that holds a file of the install dir first; `exit_now` ends the process.
+        """
         version = self.pending.version
+        installed = getattr(self.updater, 'installed', None)
+
+        def launch_failed(error):
+            # everything was already released: say why, then quit normally
+            self._installer_failed(error)
+            self.quit_app()
+
         try:
-            proc = updater.launch_helper(path, version)
-        except OSError as e:
-            print(f'updater: could not start the install helper: {e}')
-            self.notify(tr(DIALOG_TITLE), translate(
-                'update_ui', 'Could not start the installer ({error}); the current version '
-                             'stays in use.').format(error=e))
-            return
-        print(f'updater: install helper pid {getattr(proc, "pid", "?")} will install {path}; quitting')
-        self.quit_app()
+            updater.install_and_exit(path, version, installed, self.updates_dir,
+                                     prepare_exit=self.prepare_exit,
+                                     on_launch_failed=launch_failed, exit_=self._exit_now)
+        except updater.UpdateError as e:
+            self._installer_failed(e)       # nothing was released: the program keeps running
+
+    def _exit_now(self, code=0):
+        print('updater: msiexec started; quitting')
+        (self.exit_now or (lambda _code: self.quit_app()))(code)
 
 
 # --- rc.5 item 22, 0.2.1 #65: the model download ---------------------------------------------
