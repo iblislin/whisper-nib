@@ -97,8 +97,9 @@ def _timed(start, end, text, edges):
         a, b = edges[i], edges[i + 1]
         cue_start = start if i == 0 else start + span * a / length
         cue_end = end if i == last else start + span * b / length
-        cues.append(Cue(cue_start, cue_end, text[a:b]))
-    return cues
+        # A cut after "a," leaves the next piece starting with the space; CJK has none to strip.
+        cues.append(Cue(cue_start, cue_end, text[a:b].strip()))
+    return [cue for cue in cues if cue.text] or cues    # a piece of only spaces is no cue
 
 
 def shape_cue(start, end, text):
