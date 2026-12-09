@@ -204,6 +204,56 @@ class Menu(TrayCase):
         self.assertEqual(texts, ['Settings', 'Correct recent dictation', 'Open log folder', 'Exit'])
 
 
+class Transcripts(TrayCase):
+    """#14 (plan Task 11): the 「逐字稿」 item and the progress line under the status tooltip."""
+
+    def build(self, **kwargs):
+        with mock.patch.object(QSystemTrayIcon, 'show'):
+            return tray.Tray(APP, on_open_window=lambda: None, on_correct=lambda: None,
+                             on_open_logs=lambda: None, on_exit=lambda: None, **kwargs)
+
+    def test_tray_has_transcripts_item(self):
+        from whisperwriter import icons
+        built = self.build(on_transcripts=lambda: self.calls.append('transcripts'))
+        actions = [a for a in built.icon.contextMenu().actions() if not a.isSeparator()]
+        self.assertEqual([a.text() for a in actions], [SETTINGS, CORRECT, '逐字稿', LOGS, EXIT])
+        item = actions[2]
+        self.assertTrue(same_picture(item.icon(), icons.menu_icon('subtitles', built.menu), 16))
+        item.trigger()
+        self.assertEqual(self.calls, ['transcripts'])
+
+    def test_the_item_is_absent_without_a_callback(self):
+        built = self.build()
+        texts = [a.text() for a in built.icon.contextMenu().actions()]
+        self.assertNotIn('逐字稿', texts)
+
+    def test_english_source_text(self):
+        i18n.uninstall(APP)
+        built = self.build(on_transcripts=lambda: None)
+        texts = [a.text() for a in built.icon.contextMenu().actions()]
+        self.assertEqual(texts[2], 'Transcripts')
+        self.assertEqual(tray.TRANSCRIPTS_LABEL, 'Transcripts')
+
+    def test_extra_line_survives_status_change(self):
+        base = tray.tray_tooltip('idle')
+        self.tray.set_extra_line('逐字稿：會議.mp4 42%')
+        self.assertEqual(self.tray.icon.toolTip(), base + '\n逐字稿：會議.mp4 42%')
+        self.tray.set_status('recording')
+        self.assertEqual(self.tray.icon.toolTip(),
+                         tray.tray_tooltip('recording') + '\n逐字稿：會議.mp4 42%')
+        self.tray.set_loading_stage('載入中')
+        self.assertEqual(self.tray.icon.toolTip(), tray.loading_tooltip('載入中') + '\n逐字稿：會議.mp4 42%')
+        self.tray.set_tooltip('WhisperNib — 已取代')
+        self.assertEqual(self.tray.icon.toolTip(), 'WhisperNib — 已取代\n逐字稿：會議.mp4 42%')
+
+    def test_clearing_the_extra_line_restores_the_plain_tooltip(self):
+        self.tray.set_extra_line('x')
+        self.tray.set_extra_line(None)
+        self.assertEqual(self.tray.icon.toolTip(), tray.tray_tooltip('idle'))
+        self.tray.set_extra_line('')
+        self.assertEqual(self.tray.icon.toolTip(), tray.tray_tooltip('idle'))
+
+
 class IconSize(unittest.TestCase):
     def test_menu_icons_are_the_style_s_small_icon_size_and_at_most_20_px(self):
         from whisperwriter import icons

@@ -241,6 +241,14 @@ The third-party components shipped with the program and the full texts of their 
         <translation>修正</translation>
     </message>
     <message>
+        <source>Transcripts</source>
+        <translation>逐字稿</translation>
+    </message>
+    <message>
+        <source>No transcription is running.</source>
+        <translation>沒有進行中的轉寫</translation>
+    </message>
+    <message>
         <source>Reloading the engine…</source>
         <translation>正在重新載入引擎…</translation>
     </message>
@@ -327,6 +335,10 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>The floating window pastes the corrected text into the window you were dictating into; this page only records the label.</source>
         <translation>浮動視窗會把修正後的文字貼到你原本口述的視窗；這個頁面只記錄標註。</translation>
+    </message>
+    <message>
+        <source>Open the Transcripts window</source>
+        <translation>開啟逐字稿視窗</translation>
     </message>
 </context>
 <context>
@@ -1626,6 +1638,10 @@ The third-party components shipped with the program and the full texts of their 
         <translation>修正最近的口述</translation>
     </message>
     <message>
+        <source>Transcripts</source>
+        <translation>逐字稿</translation>
+    </message>
+    <message>
         <source>idle</source>
         <translation>待命</translation>
     </message>
@@ -1664,6 +1680,42 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>API (a remote server)</source>
         <translation>API（遠端伺服器）</translation>
+    </message>
+    <message>
+        <source>Transcript: {name} {percent}%</source>
+        <translation>逐字稿：{name} {percent}%</translation>
+    </message>
+    <message>
+        <source>Transcript finished: {name}</source>
+        <translation>逐字稿完成：{name}</translation>
+    </message>
+    <message>
+        <source>Transcript failed: {name} ({reason})</source>
+        <translation>逐字稿失敗：{name}（{reason}）</translation>
+    </message>
+    <message>
+        <source>Transcribing {name} ({percent}%).</source>
+        <translation>正在轉寫 {name}（{percent}%）。</translation>
+    </message>
+    <message>
+        <source>Transcribing {name} ({percent}%); {count} more waiting.</source>
+        <translation>正在轉寫 {name}（{percent}%），另有 {count} 個檔案在等候。</translation>
+    </message>
+    <message>
+        <source>Transcript in progress</source>
+        <translation>逐字稿轉寫中</translation>
+    </message>
+    <message>
+        <source>A transcript is still being made. Cancel it and exit?</source>
+        <translation>逐字稿還在轉寫，要取消並結束嗎？</translation>
+    </message>
+    <message>
+        <source>Cancel transcribing and exit</source>
+        <translation>取消轉寫並結束</translation>
+    </message>
+    <message>
+        <source>Keep transcribing</source>
+        <translation>繼續轉寫</translation>
     </message>
     <message>
         <source>Cannot create {path}: {error}</source>

@@ -11,7 +11,7 @@ Counted per element KIND (containers are not counted); the platform elements del
 | start of rc.5 | 13 | 31 | 7 | 51 |
 | after rc.5 | 13 | 34 | 4 | 51 |
 
-The walk covered **22** scenes. Widgets of a `plain` element in them: none. (Widget counts are not in this document: they follow the machine, e.g. how many rows the diagnostics table has; `tools/semantic_gap.py --walk` prints them.)
+The walk covered **23** scenes. Widgets of a `plain` element in them: none. (Widget counts are not in this document: they follow the machine, e.g. how many rows the diagnostics table has; `tools/semantic_gap.py --walk` prints them.)
 
 States still **missing** where Fomantic defines them and the application can reach them: 0.
 
@@ -27,7 +27,7 @@ States still **missing** where Fomantic defines them and the application can rea
 
 | Element | Fomantic component: variation | Status | Harness row | hover | active | focus | disabled | loading | In the walk | Fixed in rc.5 |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Button (grey, primary, basic) | elements/button: ui button, ui primary button, ui basic button | harness | button | yes | yes | yes | yes | yes | seen in 17 scenes | loading: `set_loading` (button.css `.ui.loading.button`) |
+| Button (grey, primary, basic) | elements/button: ui button, ui primary button, ui basic button | harness | button | yes | yes | yes | yes | yes | seen in 18 scenes | loading: `set_loading` (button.css `.ui.loading.button`) |
 | Icon button | elements/button: ui icon button | styled |  | yes | yes | yes | yes | n/a | seen in 4 scenes |  |
 | Button group (choose a state) | elements/button: ui buttons (the selected member primary) | styled |  | yes | yes | yes | yes | n/a | seen in 5 scenes |  |
 | Labeled button group (choose a state) | elements/button: ui labeled button (a basic label joined to a button), as a choice | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
@@ -63,8 +63,8 @@ States still **missing** where Fomantic defines them and the application can rea
 | Dividing header | elements/header: ui dividing header | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 6 scenes |  |
 | Vertical tabs pane | elements/segment: ui attached segment | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Mode segment | elements/segment: ui bottom attached segment (under top attached buttons) | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
-| Scroll bar | globals/site: custom scrollbar | styled |  | yes | n/a | n/a | n/a | n/a | seen in 14 scenes |  |
-| Plain text | globals/site: body text | styled |  | n/a | n/a | n/a | yes | n/a | seen in 9 scenes | was plain; the palette text colour is Semantic's rgba(0,0,0,.87), not pure black |
+| Scroll bar | globals/site: custom scrollbar | styled |  | yes | n/a | n/a | n/a | n/a | seen in 15 scenes |  |
+| Plain text | globals/site: body text | styled |  | n/a | n/a | n/a | yes | n/a | seen in 10 scenes | was plain; the palette text colour is Semantic's rgba(0,0,0,.87), not pure black |
 | Waveform seek bar | modules/slider: ui slider | styled |  | n/a | n/a | yes | yes | n/a | seen in 2 scenes | disabled: painted at 0.5 opacity (slider.css `.ui.disabled.slider`) |
 | Slider (with value read-out) | modules/slider: ui slider | styled |  | yes | n/a | yes | yes | n/a | seen in 1 scene |  |
 | Status dot | elements/label: ui empty circular green label | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
@@ -124,7 +124,7 @@ Notes per element:
 
 ### Containers (no look of their own, not counted)
 
-- `AboutPage`, `ActivityHeatmap`, `AppWindow`, `CorrectionPage`, `CorrectionPanel`, `CorrectionPopup`, `DiagnosticsPage`, `HotkeyListEditor`, `KeyCaps`, `ListenWindow`, `ModelList`, `ReadWindow`, `SettingPathField`, `SoundDeviceInput`, `StateCell`, `StatusPage`, `UpdatesBlock`, `WinHotkeyInput`, `WinHotkeyPanel`, `semantic_qt.AudioTimeline`, `semantic_qt.ChipEditor`, `semantic_qt.FieldRow`, `semantic_qt.ListEditor`, `semantic_qt.VerticalTabs`, `semantic_qt._ChipArea`, `semantic_qt._Column[vtabs-column]`, `QScrollArea`, `QScrollArea[vtabs-scroll]`, `QStackedWidget`, `QWidget`
+- `AboutPage`, `ActivityHeatmap`, `AppWindow`, `CorrectionPage`, `CorrectionPanel`, `CorrectionPopup`, `DiagnosticsPage`, `HotkeyListEditor`, `KeyCaps`, `ListenWindow`, `ModelList`, `ReadWindow`, `SettingPathField`, `SoundDeviceInput`, `StateCell`, `StatusPage`, `TranscriptsPage`, `UpdatesBlock`, `WinHotkeyInput`, `WinHotkeyPanel`, `semantic_qt.AudioTimeline`, `semantic_qt.ChipEditor`, `semantic_qt.FieldRow`, `semantic_qt.ListEditor`, `semantic_qt.VerticalTabs`, `semantic_qt._ChipArea`, `semantic_qt._Column[vtabs-column]`, `QScrollArea`, `QScrollArea[vtabs-scroll]`, `QStackedWidget`, `QWidget`
 
 ## Live walk, by scene
 
@@ -132,6 +132,7 @@ Each window, page, modal, popup and open drop-down list is built offscreen at it
 
 - **main window / 狀態**: Activity heatmap grid, Button (grey, primary, basic), Dividing header, Labeled button group (choose a state), Message, Page logo, Scroll bar, Status dot, Table
 - **main window / 修正**: Action input (path display), Button (grey, primary, basic), Dividing header, Error prompt, Field (label above its control), Field help line, History list, Keycap, Message, Number input, Plain text, Plain text box, Restart badge, Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
+- **main window / 逐字稿**: Button (grey, primary, basic), Plain text, Scroll bar
 - **main window / 診斷**: Button (grey, primary, basic), Field (label above its control), Page logo, Plain text, Scroll bar, Table
 - **main window / 關於**: Button (grey, primary, basic), Field (label above its control), Message, Scroll bar, Table
 - **main window / 模型**: Action input (path display), Button (grey, primary, basic), Button group (choose a state), Dropdown, Error prompt, Field (label above its control), Field help line, Field note line, Icon button, Message, Mode segment, Number input, Plain text, Progress, Scroll bar, Table, Text input, Textarea, Toggle
@@ -163,12 +164,12 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 | `QLabel` | 20 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:178, evalset/ui.py:181, evalset/ui.py:193, evalset/ui.py:542 and 16 more |
 | `QLineEdit` | 2 | Text input | ui/settings_widgets.py:353, ui/settings_window.py:656 |
 | `QListWidget` | 1 | History list | ui/correction_panel.py:868 |
-| `QMenu` | 1 | Tray menu | tray.py:97 |
+| `QMenu` | 1 | Tray menu | tray.py:105 |
 | `QPlainTextEdit` | 1 | Plain text box | ui/correction_panel.py:896 |
-| `QPushButton` | 35 | Button (grey, primary, basic) | evalset/ui.py:226, ui/app_window.py:208, ui/app_window.py:212, ui/app_window.py:225 and 31 more |
-| `QScrollArea` | 4 | (a layout widget, no look of its own) | ui/app_window.py:175, ui/review_dialog.py:157, ui/settings_window.py:868, ui/transcripts_window.py:166 |
+| `QPushButton` | 36 | Button (grey, primary, basic) | evalset/ui.py:226, ui/app_window.py:211, ui/app_window.py:215, ui/app_window.py:228 and 32 more |
+| `QScrollArea` | 4 | (a layout widget, no look of its own) | ui/app_window.py:178, ui/review_dialog.py:157, ui/settings_window.py:868, ui/transcripts_window.py:166 |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
-| `QWidget` | 20 | (a layout widget, no look of its own) | ui/app_window.py:366, ui/app_window.py:388, ui/correction_panel.py:519, ui/correction_popup.py:276 and 16 more |
+| `QWidget` | 20 | (a layout widget, no look of its own) | ui/app_window.py:369, ui/app_window.py:391, ui/correction_panel.py:519, ui/correction_popup.py:276 and 16 more |
 
 ## Deferred: needs a change outside the rc.5 item 2 fence
 
