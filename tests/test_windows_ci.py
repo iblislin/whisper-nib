@@ -163,13 +163,33 @@ class BundlePrune(unittest.TestCase):
         for dest in ('libssl-3.dll', 'libcrypto-3.dll', '_ssl.pyd', '_hashlib.pyd'):
             self.assertTrue(self.keep(dest), dest)
 
+    def test_the_opencc_build_and_cli_files_are_dropped_the_converter_is_kept(self):
+        for dest in ('opencc/clib/lib/opencc.lib', 'opencc\\clib\\lib\\marisa.lib',
+                     'opencc/clib/bin/opencc.exe', 'opencc/clib/include/opencc/opencc.h',
+                     'opencc/clib/lib/cmake/opencc/OpenCCConfig.cmake'):
+            self.assertFalse(self.keep(dest), dest)
+        kept = [p for p in self.entries if p.startswith('opencc') and self.keep(p)]
+        # the extension module, its C++ runtime and every dictionary and config stay
+        for dest in ('opencc/__init__.py', 'opencc/clib/opencc_clib.cp312-win_amd64.pyd',
+                     'opencc/clib/share/opencc/s2twp.json',
+                     'opencc/clib/share/opencc/TWPhrases.ocd2'):
+            self.assertTrue(self.keep(dest), dest)
+        self.assertTrue(any(p.startswith('opencc.libs/msvcp140') for p in kept), kept)
+        shared = [p for p in self.entries if p.startswith('opencc/clib/share/')]
+        self.assertGreater(len(shared), 30)
+        self.assertTrue(all(self.keep(p) for p in shared))
+
     def test_against_the_0_2_3_bundle(self):
         # what the rules take out of the 0.2.3 bundle, file by file
+        opencc_build = sorted(p for p in self.entries
+                              if re.match(r'opencc/clib/(bin|include|lib)/', p))
+        self.assertEqual(len(opencc_build), 34)
         self.assertEqual(self.dropped(), sorted([
             'libcrypto-3-x64.dll', 'libssl-3-x64.dll',
             'PySide6/plugins/tls/qcertonlybackend.dll',
             'PySide6/plugins/tls/qopensslbackend.dll',
             'PySide6/plugins/tls/qschannelbackend.dll',
+            *opencc_build,
         ]))
 
 

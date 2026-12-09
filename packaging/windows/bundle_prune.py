@@ -38,6 +38,15 @@ DROP_PLUGIN_DIRS = (
     'tls',
 )
 
+# #15: build and command line artefacts of the opencc wheel, dropped by path prefix. The app
+# converts through the opencc_clib extension module and the dictionaries in clib/share (a
+# frozen build always uses the package, transcription.convert_with_opencc, never the opencc
+# command), so the CLI executables, the C++ headers and the static libraries with their cmake
+# and pkg-config files are never read. The static opencc.lib alone is 5.7 MB.
+DROP_TREES = (
+    'opencc/clib/bin/', 'opencc/clib/include/', 'opencc/clib/lib/',
+)
+
 
 def keep(dest):
     """False for a bundle entry the app never loads."""
@@ -46,4 +55,6 @@ def keep(dest):
     if any(name.startswith(p) for p in DROP_BINARIES):
         return False
     parts = dest.split('/')
-    return not ('plugins' in parts and any(d in parts for d in DROP_PLUGIN_DIRS))
+    if 'plugins' in parts and any(d in parts for d in DROP_PLUGIN_DIRS):
+        return False
+    return not any(dest.startswith(t) for t in DROP_TREES)

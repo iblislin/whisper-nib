@@ -54,6 +54,7 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 | 刪掉的 | 0.2.3 解開後的大小 | 為什麼可以刪 |
 |---|---|---|
 | Qt 的 OpenSSL（`libssl-3-x64.dll`、`libcrypto-3-x64.dll`）與 `PySide6\plugins\tls\` 三個 TLS backend | 8.49 MiB | 只有 Qt 的 `qopensslbackend.dll` 會用 `LoadLibrary` 載入 `-x64` 那份（沒有任何檔案靜態 import 它，除了 `libssl-3-x64` 自己 import `libcrypto-3-x64`）。程式的 QtNetwork 只用 `QLocalServer`／`QLocalSocket`（單一執行個體與修正視窗的 IPC），從不建立 `QSslSocket`。Python 自己那份 `libssl-3.dll`／`libcrypto-3.dll`（`_ssl.pyd`、`_hashlib.pyd` import 它；更新程式與模型下載走 `urllib` ＋ `truststore` 的 HTTPS）**保留** |
+| `opencc` wheel 的 `clib\bin\`、`clib\include\`、`clib\lib\`（命令列工具、C++ 標頭、靜態程式庫 `opencc.lib` 5.7 MB 與 `marisa.lib`、cmake／pkg-config 檔），34 個檔案 | 7.55 MiB | 凍結的程式一律走套件（`opencc_clib` 擴充模組 ＋ `clib\share` 的字典），從不執行 `opencc` 指令（見上方「OpenCC」）；`.lib` 只在連結時用。`opencc_clib*.pyd`、`opencc.libs\msvcp140-*.dll` 與 `clib\share\` 全部保留，CI 的 selftest 照樣比對 `smoke-expect.json` 的轉換結果 |
 
 ## 修正視窗的快捷鍵（Windows）
 
