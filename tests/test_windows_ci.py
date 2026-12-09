@@ -281,14 +281,25 @@ class Licences(unittest.TestCase):
             wlic = os.path.join(t, 'LICENSE')
             write(wlic, b'MIT License whisper.cpp text')
             out = os.path.join(t, 'N.txt')
+            # #14: without the FFmpeg build the notices would lack its LGPL text: refused
+            with self.assertRaises(SystemExit):
+                self.run_ci('notices', '--requirements', lock, '--whispercpp-licence', wlic,
+                            '--whispercpp-version', 'v1.9.6', '--out', out)
+            self.assertFalse(os.path.exists(out))
+            ff = os.path.join(t, 'ffmpeg-out')
+            write(os.path.join(ff, 'COPYING.LGPLv2.1'), b'GNU LESSER GENERAL PUBLIC LICENSE text')
+            write(os.path.join(ff, 'CONFIGURE.txt'), b'--disable-gpl --disable-nonfree\n')
+            write(os.path.join(ff, 'SOURCE.txt'), b'FFmpeg 9.1\nsource: https://ffmpeg.org/releases/'
+                  b'ffmpeg-9.1.tar.xz\nsha256: ' + b'0' * 64 + b'\n')
             self.run_ci('notices', '--requirements', lock, '--whispercpp-licence', wlic,
-                        '--whispercpp-version', 'v1.9.6', '--out', out)
+                        '--whispercpp-version', 'v1.9.6', '--ffmpeg-dir', ff, '--out', out)
             with open(out, encoding='utf-8') as f:
                 text = f.read()
         for n, v in versions.items():
             self.assertIn(f'{n} {v}', text)
         self.assertIn('MIT License whisper.cpp text', text)
         self.assertIn('Phosphor Icons', text)
+        self.assertIn('GNU LESSER GENERAL PUBLIC LICENSE text', text)
 
     def test_spec_imports_the_one_window_modules(self):
         with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'), encoding='utf-8') as f:
@@ -1165,6 +1176,272 @@ class UpdateArm(unittest.TestCase):
         self.assertLess(text.index('- name: Uninstall'), text.index('- name: In-app update from a local MSI'))
         self.assertLess(text.index('- name: In-app update from a local MSI'),
                         text.index('- name: Upgrade from the previous public release'))
+
+
+def fake_pe_imports(imports=(), delay_imports=()):
+    """A minimal PE32+ image whose import table (and delay-load table) names `imports`: enough
+    for ci.pe_imports, which reads nothing else."""
+    import struct
+    section_rva, section_raw = 0x1000, 0x200
+    body = bytearray()
+    names = {}
+    for name in list(imports) + list(delay_imports):
+        names[name] = len(body)
+        body += name.encode('ascii') + b'\0'
+    while len(body) % 4:
+        body += b'\0'
+    import_at = len(body)
+    for name in imports:
+        body += struct.pack('<IIIII', 0, 0, 0, section_rva + names[name], 0)
+    body += b'\0' * 20
+    delay_at = len(body)
+    for name in delay_imports:
+        body += struct.pack('<IIIIIIII', 1, section_rva + names[name], 0, 0, 0, 0, 0, 0)
+    body += b'\0' * 32
+    opt_size = 240
+    data = bytearray(section_raw)
+    data[0:2] = b'MZ'
+    struct.pack_into('<I', data, 0x3C, 0x40)
+    data[0x40:0x44] = b'PE\0\0'
+    struct.pack_into('<HHIIIHH', data, 0x44, 0x8664, 1, 0, 0, 0, opt_size, 0x22)
+    opt = 0x58
+    struct.pack_into('<H', data, opt, 0x20B)
+    struct.pack_into('<I', data, opt + 108, 16)
+    dirs = opt + 112
+    struct.pack_into('<II', data, dirs + 8 * 1, section_rva + import_at, len(imports) * 20)
+    if delay_imports:
+        struct.pack_into('<II', data, dirs + 8 * 13, section_rva + delay_at, len(delay_imports) * 32)
+    table = opt + opt_size
+    data[table:table + 8] = b'.idata\0\0'
+    struct.pack_into('<IIII', data, table + 8, len(body), section_rva, len(body), section_raw)
+    return bytes(data + body)
+
+
+FFMPEG_LIBS = ('avcodec-63.dll', 'avformat-63.dll', 'avutil-61.dll', 'swresample-7.dll', 'avfilter-12.dll')
+
+
+def fake_ffmpeg_dir(root, exe_imports=None, extra=None):
+    """What build-ffmpeg.sh leaves, with fake PE files importing only what a clean build does."""
+    exe_imports = exe_imports or ('KERNEL32.dll', 'msvcrt.dll', 'SHELL32.dll') + FFMPEG_LIBS
+    write(os.path.join(root, 'ffmpeg.exe'), fake_pe_imports(exe_imports))
+    for name in FFMPEG_LIBS:
+        write(os.path.join(root, name), fake_pe_imports(('KERNEL32.dll', 'msvcrt.dll', 'avutil-61.dll')))
+    write(os.path.join(root, 'CONFIGURE.txt'), b'--disable-gpl --disable-nonfree\n')
+    write(os.path.join(root, 'COPYING.LGPLv2.1'), b'GNU LESSER GENERAL PUBLIC LICENSE\n')
+    write(os.path.join(root, 'SOURCE.txt'), b'FFmpeg 9.1\n')
+    for name, data in (extra or {}).items():
+        write(os.path.join(root, name), data)
+    return root
+
+
+LGPL_BUILDCONF = """configuration:
+    --target-os=mingw32
+    --enable-shared
+    --disable-gpl
+    --disable-nonfree
+    --disable-everything
+"""
+LGPL_L = """ffmpeg is free software; you can redistribute it and/or
+modify it under the terms of the GNU Lesser General Public
+License as published by the Free Software Foundation; either
+version 2.1 of the License, or (at your option) any later version.
+"""
+
+
+class StubRunner:
+    """Answers `ffmpeg.exe -buildconf` and `ffmpeg.exe -L` like a real build would."""
+
+    def __init__(self, buildconf=LGPL_BUILDCONF, licence=LGPL_L):
+        self.answers = {'-buildconf': buildconf, '-L': licence}
+        self.calls = []
+
+    def __call__(self, cmd, **kwargs):
+        import subprocess
+        self.calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout=self.answers[cmd[-1]], stderr='')
+
+
+class FFmpegInTheBuild(unittest.TestCase):
+    """#14 (plan Task P1): the decode-only LGPL FFmpeg, staged where the frozen app looks for it
+    and checked by `ci.py check-ffmpeg` before anything ships it."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def check(self, folder, runner=None, samples=96000):
+        return ci.ffmpeg_problems(folder, runner=runner or StubRunner(), decode=lambda exe: samples)
+
+    def test_the_folder_is_where_media_looks(self):
+        from whisperwriter.transcripts import media
+        self.assertEqual((ci.FFMPEG_DIR, ci.FFMPEG_EXE), media.BUNDLED_FFMPEG)
+
+    def test_stage_copies_ffmpeg_folder(self):
+        t = self.tmp.name
+        write(os.path.join(t, 'app', 'WhisperNib.exe'))
+        write(os.path.join(t, 'wcpp', 'whisper-server.exe'))
+        write(os.path.join(t, 'models', 'ggml-silero-v6.2.0.bin'))
+        ff = fake_ffmpeg_dir(os.path.join(t, 'ffmpeg-out'))
+        out = os.path.join(t, 'stage')
+        with contextlib.redirect_stdout(io.StringIO()):
+            ci.main(['stage', '--app', os.path.join(t, 'app'), '--whispercpp', os.path.join(t, 'wcpp'),
+                     '--models', os.path.join(t, 'models'), '--variant', 'app', '--out', out,
+                     '--ffmpeg', ff])
+        self.assertEqual(sorted(os.listdir(os.path.join(out, 'ffmpeg'))), sorted(os.listdir(ff)))
+        with open(os.path.join(out, 'ffmpeg', 'ffmpeg.exe'), 'rb') as f:
+            self.assertEqual(f.read()[:2], b'MZ')
+        # a folder without ffmpeg.exe is refused
+        os.remove(os.path.join(ff, 'ffmpeg.exe'))
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+            ci.main(['stage', '--app', os.path.join(t, 'app'), '--whispercpp', os.path.join(t, 'wcpp'),
+                     '--models', os.path.join(t, 'models'), '--variant', 'app', '--out', out,
+                     '--ffmpeg', ff])
+
+    def test_pe_imports_reads_the_import_and_delay_load_tables(self):
+        data = fake_pe_imports(('KERNEL32.dll', 'avutil-61.dll'), delay_imports=('bcrypt.dll',))
+        self.assertEqual(ci.pe_imports(data), ['KERNEL32.dll', 'avutil-61.dll', 'bcrypt.dll'])
+        self.assertEqual(ci.pe_imports(fake_pe_imports(())), [])
+        with self.assertRaises(ValueError):
+            ci.pe_imports(b'not a PE file' * 10)
+
+    def test_a_clean_lgpl_build_passes(self):
+        runner = StubRunner()
+        problems, measured = self.check(fake_ffmpeg_dir(os.path.join(self.tmp.name, 'ff')), runner)
+        self.assertEqual(problems, [])
+        self.assertEqual(sorted(c[-1] for c in runner.calls), ['-L', '-buildconf'])
+        self.assertEqual(measured['samples'], 96000)
+        self.assertIn('SHELL32.dll', measured['imports']['ffmpeg.exe'])
+
+    def test_check_ffmpeg_rejects_gpl_buildconf(self):
+        folder = fake_ffmpeg_dir(os.path.join(self.tmp.name, 'ff'))
+        for flag in ('--enable-gpl', '--enable-nonfree', '--enable-libx264', '--enable-libx265'):
+            with self.subTest(flag=flag):
+                problems, _ = self.check(folder, StubRunner(buildconf=LGPL_BUILDCONF + f'    {flag}\n'))
+                self.assertTrue(any(flag in p for p in problems), problems)
+
+    def test_a_buildconf_that_prints_no_configuration_is_a_problem(self):
+        # an ffmpeg.exe that printed nothing must not pass as "no forbidden flag found"
+        problems, _ = self.check(fake_ffmpeg_dir(os.path.join(self.tmp.name, 'ff')), StubRunner(buildconf=''))
+        self.assertTrue(problems)
+
+    def test_the_licence_must_be_the_lesser_gpl(self):
+        gpl = LGPL_L.replace('Lesser ', '').replace('version 2.1', 'version 2')
+        problems, _ = self.check(fake_ffmpeg_dir(os.path.join(self.tmp.name, 'ff')), StubRunner(licence=gpl))
+        self.assertTrue(any('Lesser' in p for p in problems), problems)
+
+    def test_check_ffmpeg_rejects_mingw_runtime_import(self):
+        for runtime in ('libwinpthread-1.dll', 'libgcc_s_seh-1.dll', 'libstdc++-6.dll', 'zlib1.dll'):
+            with self.subTest(runtime=runtime):
+                folder = fake_ffmpeg_dir(os.path.join(self.tmp.name, runtime),
+                                         exe_imports=('KERNEL32.dll', 'msvcrt.dll', runtime))
+                problems, _ = self.check(folder)
+                self.assertTrue(any(runtime in p for p in problems), problems)
+
+    def test_an_oversized_folder_is_a_problem(self):
+        folder = fake_ffmpeg_dir(os.path.join(self.tmp.name, 'ff'),
+                                 extra={'pad.bin': b'\0' * ci.FFMPEG_MAX_BYTES})
+        problems, measured = self.check(folder)
+        self.assertGreaterEqual(measured['bytes'], ci.FFMPEG_MAX_BYTES)
+        self.assertTrue(any('MiB' in p for p in problems), problems)
+
+    def test_a_missing_library_or_text_is_a_problem(self):
+        for gone in ('avcodec-63.dll', 'swresample-7.dll', 'COPYING.LGPLv2.1', 'SOURCE.txt', 'CONFIGURE.txt'):
+            with self.subTest(gone=gone):
+                folder = fake_ffmpeg_dir(os.path.join(self.tmp.name, gone))
+                os.remove(os.path.join(folder, gone))
+                problems, _ = self.check(folder)
+                self.assertTrue(problems, gone)
+
+    def test_the_fixture_must_decode_to_its_length(self):
+        folder = fake_ffmpeg_dir(os.path.join(self.tmp.name, 'ff'))
+        self.assertEqual(self.check(folder, samples=96000 + 700)[0], [])
+        problems, _ = self.check(folder, samples=48000)
+        self.assertTrue(any('samples' in p for p in problems), problems)
+        self.assertTrue(os.path.isfile(ci.FFMPEG_FIXTURE), 'the fixture the check decodes is committed')
+
+    def test_no_run_checks_only_the_files(self):
+        runner = StubRunner()
+        problems, measured = ci.ffmpeg_problems(fake_ffmpeg_dir(os.path.join(self.tmp.name, 'ff')),
+                                                runner=runner, decode=None, run_it=False)
+        self.assertEqual((problems, runner.calls), ([], []))
+        self.assertNotIn('samples', measured)
+
+
+class FFmpegBuildScript(unittest.TestCase):
+    """packaging/windows/build-ffmpeg.sh: the configure line is the licence's single source."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(REPO, 'packaging', 'windows', 'build-ffmpeg.sh'), encoding='utf-8') as f:
+            cls.text = f.read()
+        cls.configure = cls.text.split('configure_args=(', 1)[1].split('\n)', 1)[0].split()
+
+    def test_lgpl_decode_only_shared(self):
+        for flag in ('--disable-gpl', '--disable-nonfree', '--enable-shared', '--disable-static',
+                     '--disable-everything', '--disable-autodetect', '--disable-network',
+                     '--enable-muxer=pcm_s16le', '--enable-encoder=pcm_s16le'):
+            self.assertIn(flag, self.configure)
+        for flag in self.configure:
+            self.assertFalse(flag.startswith(('--enable-gpl', '--enable-nonfree', '--enable-version3',
+                                              '--enable-lib')), flag)
+
+    def test_the_tarball_is_checked_before_it_is_unpacked(self):
+        self.assertLess(self.text.index('sha256sum -c'), self.text.index('tar -C'))
+
+    def test_an_option_configure_ignores_fails_the_build(self):
+        self.assertIn("grep -n 'did not match anything'", self.text)
+
+
+class FFmpegWorkflow(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import yaml
+        with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
+            cls.workflow = yaml.safe_load(f)
+        cls.jobs = cls.workflow['jobs']
+        cls.msi_steps = cls.jobs['msi']['steps']
+
+    def msi_step(self, prefix):
+        found = [s for s in self.msi_steps if s.get('name', '').startswith(prefix)]
+        self.assertEqual(len(found), 1, prefix)
+        return found[0]
+
+    def msi_index(self, prefix):
+        return next(i for i, s in enumerate(self.msi_steps) if s.get('name', '').startswith(prefix))
+
+    def test_the_version_and_tarball_hash_are_pinned(self):
+        env = self.workflow['env']
+        self.assertRegex(str(env['FFMPEG_VERSION']), r'^\d+\.\d+(\.\d+)?$')
+        self.assertRegex(env['FFMPEG_SHA256'], r'^[0-9a-f]{64}$')
+
+    def test_the_ffmpeg_job_cross_builds_on_ubuntu_cached_and_uploads(self):
+        job = self.jobs['ffmpeg']
+        self.assertTrue(job['runs-on'].startswith('ubuntu-'))
+        steps = job['steps']
+        text = '\n'.join(str(s.get('run', '')) + str(s.get('with', '')) + str(s.get('uses', '')) for s in steps)
+        self.assertIn('mingw-w64', text)
+        self.assertIn('build-ffmpeg.sh --version "$FFMPEG_VERSION" --sha256 "$FFMPEG_SHA256" --out ffmpeg-out', text)
+        self.assertIn("ffmpeg-${{ env.FFMPEG_VERSION }}-${{ hashFiles('packaging/windows/build-ffmpeg.sh') }}", text)
+        self.assertIn('ci.py check-ffmpeg --no-run ffmpeg-out', text)
+        for s in steps:
+            if 'uses' in s:
+                self.assertRegex(s['uses'], r'@[0-9a-f]{40}$', 'actions pinned by commit')
+
+    def test_the_msi_job_gets_the_build_and_checks_it_before_staging(self):
+        self.assertEqual(self.jobs['msi']['needs'], 'ffmpeg')
+        get = self.msi_step('Download the FFmpeg build')
+        self.assertRegex(get['uses'], r'^actions/download-artifact@[0-9a-f]{40}$')
+        self.assertIn('ci.py check-ffmpeg ffmpeg-out', self.msi_step('Check the bundled FFmpeg')['run'])
+        self.assertLess(self.msi_index('Download the FFmpeg build'), self.msi_index('Third-party notices'))
+        self.assertLess(self.msi_index('Check the bundled FFmpeg'), self.msi_index('Stage q8_0'))
+        self.assertIn('--ffmpeg-dir ffmpeg-out', self.msi_step('Third-party notices')['run'])
+
+    def test_every_stage_carries_the_ffmpeg_build(self):
+        stages = [line for s in self.msi_steps for line in str(s.get('run', '')).splitlines()
+                  if 'ci.py stage ' in line]
+        self.assertEqual(len(stages), 3, 'control: q8_0, app-only, f16')
+        for line in stages:
+            self.assertIn('--ffmpeg ffmpeg-out', line)
 
 
 if __name__ == '__main__':

@@ -16,11 +16,15 @@ Subcommands:
     check-legacy-models              read-only: the legacy models release 0.2.0 reads (models-r32)
                                      still has its files, sizes and checksums (#42)
     stage                            assemble app + whisper.cpp (+ the variant's model) into one
-                                     folder; --variant app is the app-only package (no ggml model)
+                                     folder; --variant app is the app-only package (no ggml model);
+                                     --ffmpeg adds the decode-only FFmpeg as ffmpeg\\ (#14)
     smoke-server                     bundled whisper-server.exe on the CPU answers jfk.wav
     smoke-selftest                   the frozen app's --selftest (config, backend, OpenCC)
     smoke-kill                       killing the app also kills its whisper-server child
     check-server-manifest PATH       whisper-server.exe carries the activeCodePage UTF-8 manifest (#79)
+    check-ffmpeg DIR                 the decode-only FFmpeg (#14): LGPL build configuration, imports only
+                                     system DLLs and its own, under 20 MiB, decodes a fixture
+                                     (--no-run: the file checks only, on any OS)
     smoke-nonascii                   the staged app copied into a folder named with Chinese characters
                                      and a space still loads its model, from its full UTF-8 path (#79)
     build-info                       write build-info.json (version, commit, build date)
@@ -295,8 +299,27 @@ def cmd_sums(args):
 STAGE_DROPPED_CPU_VARIANTS = ('ggml-cpu-cannonlake.dll', 'ggml-cpu-cascadelake.dll')
 CPU_BASELINE = 'ggml-cpu-x64.dll'
 
+# #14: the decode-only LGPL FFmpeg (packaging/windows/build-ffmpeg.sh), staged as <install>\ffmpeg\,
+# the folder src/whisperwriter/transcripts/media.py (BUNDLED_FFMPEG) opens in the frozen app.
+FFMPEG_DIR = 'ffmpeg'
+FFMPEG_EXE = 'ffmpeg.exe'
+FFMPEG_LIBS = ('avcodec', 'avformat', 'avutil', 'swresample', 'avfilter')   # <name>-<major>.dll
+FFMPEG_TEXTS = ('CONFIGURE.txt', 'SOURCE.txt', 'COPYING.LGPLv2.1')
+FFMPEG_MAX_BYTES = 20 * 1024 * 1024          # the MSI must not double in size (spec estimate ~10 MB)
+FFMPEG_FORBIDDEN = ('--enable-gpl', '--enable-nonfree', '--enable-libx264', '--enable-libx265')
+# What the bundled FFmpeg may import besides its own DLLs: DLLs every supported Windows has in
+# System32. msvcrt.dll is the C runtime mingw-w64 links against by default; bcrypt (avutil's
+# random seed), shell32 (ffmpeg.exe's wide argv), ole32 / psapi (ffmpeg_suggest) are system DLLs.
+# Anything else, above all libwinpthread-1.dll / libgcc_s_*.dll of the cross toolchain, would be
+# missing on the user's PC.
+WINDOWS_SYSTEM_DLLS = frozenset(('kernel32.dll', 'msvcrt.dll', 'bcrypt.dll', 'shell32.dll', 'ole32.dll',
+                                 'psapi.dll', 'user32.dll', 'advapi32.dll'))
+FFMPEG_FIXTURE = os.path.join(REPO, 'tests', 'fixtures', 'transcripts', 'tones.mp4')
+FFMPEG_FIXTURE_SAMPLES = 6 * 16000           # 6 s at 16 kHz (tools/make_transcript_fixtures.py)
+FFMPEG_SAMPLE_TOLERANCE = 800                # 0.05 s, as tests/test_transcript_media.py
 
-def stage(app, whispercpp, models_src, variant, out, notices=None):
+
+def stage(app, whispercpp, models_src, variant, out, notices=None, ffmpeg=None):
     """
     The folder the MSI installs:
 
@@ -306,6 +329,9 @@ def stage(app, whispercpp, models_src, variant, out, notices=None):
                                                 (NOT in the app-only package, variant 'app')
         models\\ggml-silero-v6.2.0.bin
         models\\variant.txt                     'q8_0', 'f16' or 'app'
+        ffmpeg\\                               the decode-only LGPL FFmpeg (#14): ffmpeg.exe, its
+                                                libav* DLLs, CONFIGURE.txt, SOURCE.txt and
+                                                COPYING.LGPLv2.1 (build-ffmpeg.sh; `--ffmpeg`)
         licenses\\                              Apache text and NOTICE of this app, the GPL-3.0 text
                                                 the LGPL texts build on, whisper.cpp's MIT,
                                                 THIRD_PARTY_NOTICES.txt
@@ -331,6 +357,9 @@ def stage(app, whispercpp, models_src, variant, out, notices=None):
     shutil.copyfile(os.path.join(models_src, VAD_NAME), os.path.join(mdir, VAD_NAME))
     with open(os.path.join(mdir, 'variant.txt'), 'w', encoding='utf-8', newline='\n') as f:
         f.write(variant + '\n')
+    if ffmpeg:
+        # where src/whisperwriter/transcripts/media.py looks in the frozen app (BUNDLED_FFMPEG)
+        shutil.copytree(ffmpeg, os.path.join(out, FFMPEG_DIR))
     ldir = os.path.join(out, 'licenses')
     os.makedirs(ldir)
     # the program's own licence (Apache-2.0 since 0.2.0-rc.8) and NOTICE, and the GPL-3.0 text
@@ -343,16 +372,175 @@ def stage(app, whispercpp, models_src, variant, out, notices=None):
     wlic = os.path.join(whispercpp, 'LICENSE')
     if os.path.exists(wlic):
         shutil.copyfile(wlic, os.path.join(ldir, 'whisper.cpp-LICENSE.txt'))
-    for required in (APP_EXE, os.path.join('whisper.cpp', 'whisper-server.exe')):
-        if not os.path.isfile(os.path.join(out, required)):
-            fail(f'staged folder lacks {required}')
+    required = [APP_EXE, os.path.join('whisper.cpp', 'whisper-server.exe')]
+    if ffmpeg:
+        required.append(os.path.join(FFMPEG_DIR, FFMPEG_EXE))
+    for name in required:
+        if not os.path.isfile(os.path.join(out, name)):
+            fail(f'staged folder lacks {name}')
     total = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(out) for f in fs)
     ok(f'staged {variant} into {out}: {total / GIB:.2f} GiB')
     return total
 
 
+def pe_imports(data):
+    """
+    The DLL names a PE image (`data`, bytes) imports, from its import table and its delay-load
+    table, in file order. Standard library only, like src/whisperwriter/pe_resources.py.
+
+    Raises ValueError when `data` is not a PE image or a table points outside it.
+    """
+    try:
+        if data[:2] != b'MZ':
+            raise ValueError('no MZ header')
+        pe = struct.unpack_from('<I', data, 0x3C)[0]
+        if data[pe:pe + 4] != b'PE\0\0':
+            raise ValueError('no PE signature')
+        sections = struct.unpack_from('<H', data, pe + 6)[0]
+        opt_size = struct.unpack_from('<H', data, pe + 20)[0]
+        opt = pe + 24
+        magic = struct.unpack_from('<H', data, opt)[0]
+        if magic not in (0x10B, 0x20B):
+            raise ValueError(f'unknown optional header magic {magic:#x}')
+        dirs = opt + {0x10B: 96, 0x20B: 112}[magic]
+        count = struct.unpack_from('<I', data, dirs - 4)[0]           # NumberOfRvaAndSizes
+        table = opt + opt_size
+
+        def offset(rva):
+            for i in range(sections):
+                vsize, vaddr, rawsize, rawptr = struct.unpack_from('<IIII', data, table + 40 * i + 8)
+                if vaddr <= rva < vaddr + max(vsize, rawsize):
+                    return rva - vaddr + rawptr
+            raise ValueError(f'RVA {rva:#x} is in no section')
+
+        def c_string(rva):
+            start = offset(rva)
+            end = data.index(b'\0', start)
+            return data[start:end].decode('ascii')
+
+        names = []
+        # (data directory, descriptor size, offset of the name RVA): 1 = IMAGE_IMPORT_DESCRIPTOR,
+        # 13 = the delay-load descriptor
+        for index, size, name_at in ((1, 20, 12), (13, 32, 4)):
+            if index >= count:
+                continue
+            rva = struct.unpack_from('<I', data, dirs + 8 * index)[0]
+            if not rva:
+                continue
+            at = offset(rva)
+            while True:
+                entry = data[at:at + size]
+                if len(entry) < size:
+                    raise ValueError('an import table runs past the end of the file')
+                if not any(entry):
+                    break
+                names.append(c_string(struct.unpack_from('<I', data, at + name_at)[0]))
+                at += size
+        return names
+    except (struct.error, IndexError) as e:
+        raise ValueError(f'truncated PE image: {e}') from None
+
+
+def _run_text(runner, cmd):
+    proc = runner(cmd, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=120)
+    return (proc.stdout or '') + (proc.stderr or '')
+
+
+def decode_fixture(exe):
+    """Decode FFMPEG_FIXTURE with `exe` through the app's own code path; the sample count."""
+    from whisperwriter.transcripts import media
+    with tempfile.TemporaryDirectory() as tmp:
+        return media.decode_to_pcm(FFMPEG_FIXTURE, exe, os.path.join(tmp, 'fixture.pcm'),
+                                   lambda _s: None, lambda: False)
+
+
+def ffmpeg_problems(folder, runner=subprocess.run, decode=None, run_it=True):
+    """
+    (problems, measured) of a decode-only FFmpeg folder (build-ffmpeg.sh's output, or the staged
+    <install>\\ffmpeg\\). The files: ffmpeg.exe, one DLL of each FFMPEG_LIBS, the three texts, under
+    FFMPEG_MAX_BYTES, every import a Windows system DLL or a DLL of the folder. With `run_it`
+    (Windows only, it executes ffmpeg.exe): `-buildconf` printed a configuration without any of
+    FFMPEG_FORBIDDEN, `-L` names the GNU Lesser General Public License, and the fixture decodes
+    to its length (`decode(exe)` -> samples; default: the app's media.decode_to_pcm).
+    """
+    problems = []
+    measured = {'files': {}, 'imports': {}}
+    exe = os.path.join(folder, FFMPEG_EXE)
+    if not os.path.isfile(exe):
+        return [f'{folder} lacks {FFMPEG_EXE}'], measured
+    names = sorted(os.listdir(folder))
+    for lib in FFMPEG_LIBS:
+        if not any(re.fullmatch(rf'{lib}-\d+\.dll', n, re.I) for n in names):
+            problems.append(f'{folder} lacks {lib}-<major>.dll')
+    for text in FFMPEG_TEXTS:
+        if not os.path.isfile(os.path.join(folder, text)):
+            problems.append(f'{folder} lacks {text}')
+    total = 0
+    for d, _dirs, files in os.walk(folder):
+        for f in files:
+            size = os.path.getsize(os.path.join(d, f))
+            total += size
+            measured['files'][os.path.relpath(os.path.join(d, f), folder)] = size
+    measured['bytes'] = total
+    if total >= FFMPEG_MAX_BYTES:
+        problems.append(f'{folder} is {total / 2 ** 20:.1f} MiB, not under {FFMPEG_MAX_BYTES / 2 ** 20:.0f} MiB')
+    bundled = {n.lower() for n in names if n.lower().endswith('.dll')}
+    for name in names:
+        if not name.lower().endswith(('.exe', '.dll')):
+            continue
+        with open(os.path.join(folder, name), 'rb') as f:
+            try:
+                imports = pe_imports(f.read())
+            except ValueError as e:
+                problems.append(f'{name}: {e}')
+                continue
+        measured['imports'][name] = imports
+        for dll in imports:
+            low = dll.lower()
+            if low not in bundled and low not in WINDOWS_SYSTEM_DLLS and not low.startswith('api-ms-win-'):
+                problems.append(f'{name} imports {dll}: neither a Windows system DLL nor a bundled FFmpeg DLL')
+    if not run_it:
+        return problems, measured
+    buildconf = _run_text(runner, [exe, '-hide_banner', '-buildconf'])
+    measured['buildconf'] = buildconf
+    flags = re.findall(r'--[A-Za-z0-9_-]+', buildconf)
+    if 'configuration:' not in buildconf or not flags:
+        problems.append(f'{FFMPEG_EXE} -buildconf printed no configuration')
+    for flag in FFMPEG_FORBIDDEN:
+        if flag in flags:
+            problems.append(f'{FFMPEG_EXE} was configured with {flag}')
+    licence = ' '.join(_run_text(runner, [exe, '-hide_banner', '-L']).split())
+    measured['licence'] = licence
+    if 'GNU Lesser General Public License' not in licence:
+        problems.append(f'{FFMPEG_EXE} -L does not name the GNU Lesser General Public License: {licence[:200]!r}')
+    samples = (decode or decode_fixture)(exe)
+    measured['samples'] = samples
+    if abs(samples - FFMPEG_FIXTURE_SAMPLES) > FFMPEG_SAMPLE_TOLERANCE:
+        problems.append(f'{os.path.basename(FFMPEG_FIXTURE)} decoded to {samples} samples, '
+                        f'expected {FFMPEG_FIXTURE_SAMPLES} +- {FFMPEG_SAMPLE_TOLERANCE}')
+    return problems, measured
+
+
+def cmd_check_ffmpeg(args):
+    problems, measured = ffmpeg_problems(args.folder, run_it=not args.no_run)
+    for name, size in sorted(measured['files'].items()):
+        print(f'  {size:>10}  {name}', flush=True)
+    for name, imports in sorted(measured['imports'].items()):
+        print(f'  {name} imports {", ".join(imports)}', flush=True)
+    if 'buildconf' in measured:
+        print(measured['buildconf'].rstrip(), flush=True)
+        print(f'  -L: {measured["licence"][:160]}', flush=True)
+        print(f'  {os.path.basename(FFMPEG_FIXTURE)}: {measured["samples"]} samples', flush=True)
+    for problem in problems:
+        print(f'  {problem}', flush=True)
+    if problems:
+        fail(f'{args.folder}: {len(problems)} problem(s) with the bundled FFmpeg')
+    ok(f'{args.folder}: LGPL decode-only FFmpeg, {measured["bytes"] / 2 ** 20:.2f} MiB'
+       + ('' if args.no_run else f', fixture decoded to {measured["samples"]} samples'))
+
+
 def cmd_stage(args):
-    stage(args.app, args.whispercpp, args.models, args.variant, args.out, args.notices)
+    stage(args.app, args.whispercpp, args.models, args.variant, args.out, args.notices, args.ffmpeg)
 
 
 # --- smoke tests --------------------------------------------------------------------------
@@ -707,7 +895,8 @@ def portable_entries(stage_dir, with_model):
     if not with_model and os.path.exists(model):
         fail(f'{stage_dir} holds {INSTALLED_MODEL_NAME}: not the program-only package')
     for required in (APP_EXE, os.path.join('whisper.cpp', 'whisper-server.exe'),
-                     os.path.join('models', 'variant.txt'), os.path.join('models', VAD_NAME)):
+                     os.path.join('models', 'variant.txt'), os.path.join('models', VAD_NAME),
+                     os.path.join(FFMPEG_DIR, FFMPEG_EXE)):
         if not os.path.isfile(os.path.join(stage_dir, required)):
             fail(f'{stage_dir} lacks {required}')
     entries = []
@@ -761,7 +950,8 @@ def check_portable_layout(folder, with_model):
     """An unzipped portable package: the program, whisper-server, the VAD, variant.txt = portable,
     the licences, and the model exactly when it is the full one."""
     for required in (APP_EXE, '_internal', os.path.join('whisper.cpp', 'whisper-server.exe'),
-                     os.path.join('models', VAD_NAME), os.path.join('licenses', 'THIRD_PARTY_NOTICES.txt')):
+                     os.path.join('models', VAD_NAME), os.path.join('licenses', 'THIRD_PARTY_NOTICES.txt'),
+                     os.path.join(FFMPEG_DIR, FFMPEG_EXE)):
         if not os.path.exists(os.path.join(folder, required)):
             fail(f'the unzipped portable folder lacks {required}')
     with open(os.path.join(folder, 'models', 'variant.txt'), encoding='utf-8') as f:
@@ -908,7 +1098,7 @@ def cmd_notices(args):
         fail(f'{args.requirements}: no `name==version` lines')
     entries, problems = notices.collect(packages)
     hand = notices.hand_entries(args.whispercpp_licence, args.whispercpp_version,
-                                notices.python_licence_path(), REPO)
+                                notices.python_licence_path(), REPO, ffmpeg_dir=args.ffmpeg_dir)
     problems += notices.hand_problems(hand)
     text = notices.render(entries, hand)
     problems += [f'{m}: not in the notices file' for m in notices.missing_from(text, packages)]
@@ -2232,7 +2422,14 @@ def main(argv=None):
         p.add_argument(name, required=True)
     p.add_argument('--variant', required=True, choices=sorted(MODEL_NAME) + [APP_VARIANT])
     p.add_argument('--notices', help='THIRD_PARTY_NOTICES.txt to install under licenses\\')
+    p.add_argument('--ffmpeg', help='the decode-only FFmpeg (build-ffmpeg.sh --out) to install as ffmpeg\\ (#14)')
     p.set_defaults(func=cmd_stage)
+
+    p = sub.add_parser('check-ffmpeg')
+    p.add_argument('folder')
+    p.add_argument('--no-run', action='store_true',
+                   help='check the files only (any OS); without it ffmpeg.exe is run (Windows)')
+    p.set_defaults(func=cmd_check_ffmpeg)
 
     p = sub.add_parser('smoke-server')
     for name in ('--server', '--model', '--wav'):
@@ -2278,6 +2475,8 @@ def main(argv=None):
     p = sub.add_parser('notices')
     for name in ('--requirements', '--whispercpp-licence', '--whispercpp-version', '--out'):
         p.add_argument(name, required=True)
+    p.add_argument('--ffmpeg-dir', help='the FFmpeg build (build-ffmpeg.sh --out): its licence, '
+                                         'configure line and source (#14); required by the check')
     p.set_defaults(func=cmd_notices)
 
     p = sub.add_parser('update-check')

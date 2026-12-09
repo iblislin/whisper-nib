@@ -18,6 +18,7 @@
 | `…\_internal\PySide6\plugins\` | 只留 `platforms`（`qwindows.dll`）、`styles`、`imageformats`、`iconengines` 等 Widgets 用得到的；`whisperwriter.spec` 依 `packaging/windows/bundle_prune.py` 刪掉 `opengl32sw.dll`（約 20 MB）、Qt Quick／Qml／Pdf、`platforminputcontexts` 與 `tls`（#15，見下方「bundle 瘦身」）。Windows 的中文輸入法（IME）由 `qwindows.dll` 本身處理，不需要任何 input-context plugin |
 | `…\_internal\assets\whisper-tokenizer.json`、`…\_internal\tokenizers\` | 0.2.0-rc.6 起：設定視窗的 token 計數器（初始提示詞、自訂詞彙；`src/whisperwriter/prompt_budget.py`）用的多語系 Whisper tokenizer（MIT，取自 openai/whisper-large-v3-turbo）與 Hugging Face `tokenizers` 套件（Apache-2.0）。Windows 安裝版沒有 Hugging Face 模型快取，所以計數器靠這兩樣；`huggingface_hub` 仍不放進 bundle（`tokenizers` 只在 `from_pretrained` 才用到它），但鎖定檔為了 `pip check` 還是列了它和它的相依套件。凍結後的 `--selftest` 會數 `TOKEN_PROBE`（`Claude Code, glab snippet, MCP`）並回報 token 數，CI 與 `smoke-expect.json` 的 `token_probe_count`（11）比對 |
 | `…\whisper.cpp\` | `whisper-server.exe`、`whisper.dll`、`ggml*.dll`（CPU 指令集變體 `ggml-cpu-*.dll` 七個：x64、sse42、sandybridge、haswell、skylakex、icelake、alderlake，#15 起不帶 cannonlake 與 cascadelake；`ggml-vulkan.dll`）、MSVC runtime DLL |
+| `…\ffmpeg\` | 0.3.0 起（#14，「逐字稿」視窗）：只能解碼的 LGPL FFmpeg：`ffmpeg.exe`、`avcodec-*.dll`、`avformat-*.dll`、`avutil-*.dll`、`swresample-*.dll`、`avfilter-*.dll`（動態連結，可自行替換），以及 `CONFIGURE.txt`（configure 參數）、`SOURCE.txt`（版本、原始碼 tarball 的網址與 SHA-256）、`COPYING.LGPLv2.1`。程式只在這裡找（`src/whisperwriter/transcripts/media.py` 的 `BUNDLED_FFMPEG`）。見下方「FFmpeg（#14）」 |
 | `%LOCALAPPDATA%\WhisperNib\models\ggml-whisper-turbo-zhtw-r3.2-q8_0.bin`（f16 版是 `-f16.bin`；0.2.0 以前的完整版裝的是舊檔名 `ggml-breeze-turbo-r32-q8_0.bin`，程式照樣認得，#42） | 0.2.0-rc.6 起，完整版把內建的模型裝在**使用者的模型資料夾**（和程式內「下載模型」存放的地方相同），檔名與下載的相同；它是 WiX 的**永久元件**（`Permanent="yes"`），所以升級（兩個方向都一樣：手動把純程式版裝在完整版上也不會刪掉它）與解除安裝都不動它，解除安裝後要自己刪（0.8–1.5 GB）。CI 的「裝純程式版在完整版上」步驟斷言模型還在、而且程式選中它，解除安裝步驟斷言它還在；0.2.2 起另外實測「先裝上一個公開版本的完整版／純程式版，再裝這次建置的 MSI」（`ci.py previous-upgrade-test`，#6，見下方建置流程）：模型留著並被使用。（原本從 `win-v0.2.0` 完整版升級的 `legacy-upgrade-test` 已移除：0.2.0 的安裝檔內嵌舊的更新權杖，不放在這個公開 repo。）**純程式版沒有這個元件**；解析順序見 `docs/models.md` |
 | `…\models\ggml-breeze-turbo-r32.bin` | **rc.5 的完整版**才把模型放在安裝資料夾（rc.6 起的 MSI 不再有這個檔案，但程式仍會讀到它，直到那個安裝被取代）。CI 的 staged 資料夾用不分變體的 `models\ggml-whisper-turbo-zhtw.bin`（#42 以前是上面的舊名），MSI 從那裡取檔、換成上面的名稱裝進模型資料夾。檔名不帶 q8_0／f16，換版本時設定檔不用改 |
 | `…\models\ggml-silero-v6.2.0.bin`、`variant.txt` | VAD 模型（兩種 MSI 都有）；`variant.txt` 寫 `q8_0`、`f16`（低於 0.2.1 的版本才有 f16 MSI）或 `app`；免安裝版 zip 裡寫 `portable`（見「免安裝版 zip」） |
@@ -134,11 +135,12 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 | 步驟 | 內容 |
 |---|---|
 | whisper.cpp | `packaging/windows/build-whispercpp.ps1`：clone v1.9.6 並核對 commit `96ec4d9`；SPIRV-Headers 取與 SDK 相同的 Khronos tag；`-DGGML_VULKAN=ON -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_NATIVE=OFF -DBUILD_SHARED_LIBS=ON`（同 whisper.cpp 官方 Windows x64 release 的作法）；附上 app-local 的 MSVC runtime 與 OpenMP DLL；用 `mt.exe` 把 `whisper-server.manifest`（`activeCodePage` UTF-8，讓含中文的模型路徑可用，#79）嵌進 `whisper-server.exe`；用 `dumpbin /dependents` 確認每個 import 都有著落。結果以「tag ＋ Vulkan SDK 版本 ＋ 腳本與 manifest 的 hash」快取 |
+| FFmpeg（#14） | 另一個 job `ffmpeg`（`ubuntu-24.04`）：apt 裝 `mingw-w64`、`nasm`（GitHub 的 runner，用它預設的 Ubuntu 套件來源），`packaging/windows/build-ffmpeg.sh` 交叉編譯；以「`FFMPEG_VERSION` ＋ 腳本 hash」快取，結果當 artifact 交給 `msi` job。`ci.py check-ffmpeg --no-run` 在 Linux 先查檔案，`msi` job 的「Check the bundled FFmpeg」再實際執行一次。見下方「FFmpeg（#14）」 |
 | Vulkan SDK | `jakoch/install-vulkan-sdk-action` v1.8.1（釘 commit），SDK 1.4.341.1 |
 | Python | 3.12.10；`pip install --require-hashes --no-deps -r packaging/windows/requirements.txt`（由 `poetry.lock` 用 `poetry export --only main,windows,build` 匯出，#17；每一行帶環境 marker，pip 只裝在 Windows 成立的那些） |
 | PyInstaller | 6.22.3，`packaging/windows/whisperwriter.spec`，one-folder、無主控台 |
 | 模型 | `ci.py fetch-models`：`gh release download`，release 名稱與檔名取自 `src/whisperwriter/models.py`（CI 與程式共用的常數），對 `SHA256SUMS.txt` 核對 |
-| 組裝 | `packaging/windows/ci.py stage`：app ＋ `whisper.cpp\` ＋ `models\` ＋ `licenses\`；`--variant app` 不放 ggml 模型 |
+| 組裝 | `packaging/windows/ci.py stage`：app ＋ `whisper.cpp\` ＋ `models\` ＋ `ffmpeg\`（`--ffmpeg`，三個 stage 都有，所以兩種 MSI 與兩個免安裝版 zip 都有；`portable-zip` 缺 `ffmpeg\ffmpeg.exe` 就失敗）＋ `licenses\`；`--variant app` 不放 ggml 模型 |
 | 煙霧測試 | `ci.py smoke-server --health-only`（`-ng`，模型載得起來、`/health` 回 200）、`smoke-selftest --load-only`（`WhisperNib.exe --selftest --load-only`，含版本與 `update_token`）、`update-check`（更新程式的 dry run，見「應用程式內更新」）、`smoke-kill --load-only`；整個流程只有「安裝 q8_0 MSI」那一步真的轉寫 jfk.wav 並檢查文字含 "country"（見下方「CI 時間」）；選用：`vulkan_swrast` 裝 Mesa lavapipe 後不加 `-ng` 再跑一次（實測只驗證到「有 Vulkan loader、沒有可用裝置時退回 CPU」，見「已知限制」） |
 | MSI | WiX 5.0.2（dotnet tool，MS-RL 授權，不需要 v6+ 的 EULA），`packaging/windows/WhisperWriter.wxs`；`check-size` 確認 < 2 GiB |
 | 安裝測試 | `ci.py install-test`：`msiexec /qn` 安裝、只有一個產品、`variant.txt` 正確、開始功能表捷徑存在、從安裝目錄跑 selftest（第一次安裝是唯一的完整轉寫，其餘用 `--load-only`）；純程式版裝在完整版之上驗證「取代」，並跑 `--selftest` 的無模型案例（`check_no_model_report`）；`models-dir-test` 驗證放進模型資料夾的模型找得到、轉寫得出來；再把完整版裝回純程式版之上（另一個方向）；每次安裝前後模型資料夾裡的標記檔都必須還在；低於 0.2.1 的版本再下載 f16 模型、建 f16 MSI、裝在完整版 q8_0 之上驗證「取代」並轉寫（`install-test --variant f16`）；最後 `uninstall-test`（移除當時裝著的那一個） |
@@ -156,6 +158,17 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 - **設定與記錄檔照舊在 `%APPDATA%\WhisperNib`**（與 MSI 版共用，也共用單一執行個體鎖）；不做「設定放在程式旁」的真 portable（issue 說另議）。
 - **CI**：`Build the portable zips`（`check-size` 確認 < 2 GiB）→ 兩個煙霧測試：把 zip 解壓縮到 `build\非 ASCII 可攜版`（中文與空白，#79 的條件），用**空的** `APPDATA`／`LOCALAPPDATA`（一台從沒跑過這個程式的機器）跑 `--selftest`。附模型版 `--load-only`：模型要從資料夾載入（`model_source: bundled`，經非 ASCII 路徑以 UTF-8 交給 whisper-server）、設定檔建在空的 APPDATA 底下而不是程式旁邊、模型資料夾仍是空的；純程式版走 selftest 的無模型案例。唯一的完整轉寫仍是第一次 MSI 安裝那一步。
 - **SmartScreen／解除封鎖**：未簽章，下載的 zip 帶有「來自網際網路」標記；release notes 的「免安裝版」一節第一步就是「先對 zip 按右鍵 → 內容 → 解除封鎖，再解壓縮」，並說明群組原則與 Windows 11 智慧型應用程式控制的情形。
+
+### FFmpeg（#14）
+
+「逐字稿」視窗用 FFmpeg 把影音檔解碼成 16 kHz 單聲道 PCM。Windows 版自帶一份**只能解碼**、**LGPL** 的 FFmpeg（規格 §5.6；計畫 Task P1）。
+
+- **來源**：`ffmpeg.org/releases/ffmpeg-<FFMPEG_VERSION>.tar.xz`，workflow 釘 `FFMPEG_VERSION` 與 `FFMPEG_SHA256`；`build-ffmpeg.sh` 先核對 SHA-256 才解壓縮。目前是 9.1（`1a4d394a…2433`）。
+- **編法**：mingw-w64 在 Ubuntu 上交叉編譯，`--enable-shared --disable-static`（DLL 放在 `ffmpeg.exe` 旁邊，使用者可以換掉，LGPL 第 6 條）；`--disable-gpl --disable-nonfree --disable-everything --disable-autodetect`，只開常見錄音檔的 demuxer（mov、matroska、mp3、wav、flac、ogg、aac）與音訊 decoder、`aresample`／`aformat`／`anull` filter、`file`／`pipe` protocol，以及 `media.py` 寫出用的 `pcm_s16le` muxer 與 encoder。`--disable-autodetect` 也關掉 threads，所以另外 `--enable-w32threads`（`ffmpeg` 程式需要 threads；pthreads 會多帶 `libwinpthread-1.dll`）；`--extra-ldflags=-static-libgcc`。configure 對不認得的元件名稱只會警告，腳本把這個警告當成錯誤（`--enable-muxer=s16le` 曾因此默默少了 muxer）。完整參數寫進 `CONFIGURE.txt`，就是 `THIRD_PARTY_NOTICES.txt` 引用的那一份。
+- **檢查**（`ci.py check-ffmpeg`）：`ffmpeg.exe -buildconf` 必須印出設定，且不含 `--enable-gpl`、`--enable-nonfree`、`--enable-libx264`、`--enable-libx265`；`-L` 必須寫 GNU Lesser General Public License；每個 `.exe`／`.dll` 的 import（含 delay-load）只能是 Windows 系統 DLL（`WINDOWS_SYSTEM_DLLS`）或資料夾裡的 FFmpeg DLL，`libwinpthread-1.dll`、`libgcc_s_*.dll` 之類的 mingw runtime 一律失敗；整個資料夾小於 20 MiB；用程式自己的 `media.decode_to_pcm` 解碼 `tests/fixtures/transcripts/tones.mp4`，樣本數要在 6 秒 ±0.05 秒內。
+- **授權聲明**：`ci.py notices --ffmpeg-dir` 加上 `FFmpeg (decode-only build: ffmpeg.exe and its libav* DLLs)` 一項：LGPL-2.1-or-later 全文、configure 參數、tarball 網址與 SHA-256；三者缺一建置就失敗（`notices.hand_problems`）。原始碼沒有修改，所以「對應的原始碼」就是那個 tarball 加上 `CONFIGURE.txt`。
+- **把 tarball 一起放進 release（目前不做）**：要讓原始碼和 MSI 放在同一個地方（ffmpeg.org 搬檔也不受影響），在「Publish the MSIs, source zip, checksums and notes」步驟的 `gh release upload … $src out/SHA256SUMS.txt` 之前，下載 `https://ffmpeg.org/releases/ffmpeg-$env:FFMPEG_VERSION.tar.xz` 到 `out/`、核對 `FFMPEG_SHA256`，再把它加進同一個 `gh release upload` 與 `ci.py sums` 的檔案清單（`ci.py release-assets` 也要列出它，否則 `SHA256SUMS.txt` 不涵蓋它）。每個 release 多約 12 MB。
+- **換版本**：改 workflow 的 `FFMPEG_VERSION`／`FFMPEG_SHA256`（快取 key 含版本，會重建）；SHA-256 自己下載 tarball 後用 `sha256sum` 算。
 
 ### `--selftest`
 

@@ -384,6 +384,61 @@ class HandList(unittest.TestCase):
         self.assertTrue(any('Python' in p for p in problems), problems)
 
 
+class FFmpegEntry(unittest.TestCase):
+    """#14: the decode-only FFmpeg the MSI ships (packaging/windows/build-ffmpeg.sh). LGPL-2.1
+    asks for its text with every copy and for the source; the entry quotes the licence and the
+    configure line, and names the exact tarball by URL and SHA-256."""
+
+    SHA = 'ab' * 32
+
+    def ffmpeg_dir(self, root, drop=()):
+        files = {
+            'COPYING.LGPLv2.1': 'GNU LESSER GENERAL PUBLIC LICENSE\nVersion 2.1, February 1999\n',
+            'CONFIGURE.txt': '--disable-gpl --disable-nonfree --enable-shared\n',
+            'SOURCE.txt': ('FFmpeg 9.1\nsource: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz\n'
+                           f'sha256: {self.SHA}\n'),
+        }
+        os.makedirs(root, exist_ok=True)
+        for name, body in files.items():
+            if name not in drop:
+                with open(os.path.join(root, name), 'w', encoding='utf-8') as f:
+                    f.write(body)
+        return root
+
+    def ffmpeg(self, entries):
+        found = [e for e in entries if e.name.startswith('FFmpeg')]
+        self.assertEqual(len(found), 1, [e.name for e in entries])
+        return found[0]
+
+    def test_notices_require_ffmpeg_entry(self):
+        # no FFmpeg build at hand: the entry is there, empty, and it is a problem
+        hand = notices.hand_entries(None, 'v1.9.6', None, REPO)
+        self.assertEqual(self.ffmpeg(hand).texts, [])
+        problems = notices.hand_problems(hand)
+        self.assertTrue(any(p.startswith('FFmpeg') for p in problems), problems)
+
+    def test_the_entry_quotes_the_licence_the_configure_line_and_the_pinned_source(self):
+        with tempfile.TemporaryDirectory() as t:
+            hand = notices.hand_entries(None, 'v1.9.6', None, REPO, ffmpeg_dir=self.ffmpeg_dir(t))
+        e = self.ffmpeg(hand)
+        self.assertEqual(e.version, '9.1')
+        self.assertEqual(e.licence, 'LGPL-2.1-or-later')
+        self.assertEqual(e.source, f'https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz (SHA-256 {self.SHA})')
+        self.assertEqual([n for n, _ in e.texts], ['COPYING.LGPLv2.1', 'configure'])
+        self.assertIn('--disable-gpl', dict(e.texts)['configure'])
+        self.assertFalse([p for p in notices.hand_problems(hand) if p.startswith('FFmpeg')])
+        text = notices.render([], hand)
+        self.assertIn('FFmpeg (decode-only build: ffmpeg.exe and its libav* DLLs) 9.1 -- COPYING.LGPLv2.1', text)
+        self.assertIn(f'  source: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz (SHA-256 {self.SHA})', text)
+
+    def test_each_missing_part_of_the_build_is_a_problem(self):
+        for drop in ('COPYING.LGPLv2.1', 'CONFIGURE.txt', 'SOURCE.txt'):
+            with self.subTest(drop=drop), tempfile.TemporaryDirectory() as t:
+                hand = notices.hand_entries(None, 'v1.9.6', None, REPO,
+                                            ffmpeg_dir=self.ffmpeg_dir(t, drop=(drop,)))
+                self.assertTrue([p for p in notices.hand_problems(hand) if p.startswith('FFmpeg')], drop)
+
+
 class ModelCard(unittest.TestCase):
     """#41: the bundled model's entry points at a model card that exists in the repository, and
     no entry presents Breeze-ASR-25 as part of what the MSI ships or derives from."""

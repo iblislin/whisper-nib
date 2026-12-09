@@ -50,6 +50,7 @@ def fake_stage(root, with_model, variant=None):
     write(os.path.join(root, '_internal', 'build-info.json'), b'{"version": "0.2.2"}')
     write(os.path.join(root, '_internal', 'default-config.yaml'), b'a: 1\n')
     write(os.path.join(root, 'whisper.cpp', 'whisper-server.exe'), b'MZ server')
+    write(os.path.join(root, 'ffmpeg', 'ffmpeg.exe'), b'MZ ffmpeg')
     write(os.path.join(root, 'models', ci.VAD_NAME), b'vad')
     write(os.path.join(root, 'models', 'variant.txt'), ((variant or ('q8_0' if with_model else 'app')) + '\n').encode())
     write(os.path.join(root, 'licenses', 'THIRD_PARTY_NOTICES.txt'), b'notices')
@@ -143,6 +144,16 @@ class BuildTheZip(unittest.TestCase):
             os.remove(os.path.join(stage, gone))
             with self.subTest(gone=gone), self.assertRaises(SystemExit):
                 quiet(ci.make_portable_zip, stage, os.path.join(self.tmp.name, 'o.zip'), False)
+
+    def test_portable_requires_ffmpeg(self):
+        # #14: the 「逐字稿」 window decodes with the bundled FFmpeg; a zip without it would open the
+        # window with 「開始」 disabled on every machine
+        stage = fake_stage(os.path.join(self.tmp.name, 'stage'), False)
+        entries = [name for _path, name in quiet(ci.portable_entries, stage, False)]
+        self.assertIn('WhisperNib/ffmpeg/ffmpeg.exe', entries)
+        os.remove(os.path.join(stage, 'ffmpeg', 'ffmpeg.exe'))
+        with self.assertRaises(SystemExit):
+            quiet(ci.make_portable_zip, stage, os.path.join(self.tmp.name, 'o.zip'), False)
 
     def test_a_failed_build_leaves_nothing_under_the_real_name(self):
         stage = fake_stage(os.path.join(self.tmp.name, 'stage'), False)
