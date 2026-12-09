@@ -155,5 +155,73 @@ class Scan(unittest.TestCase):
         self.assertEqual(gap.parse_compound('QComboBox:on')[3], {'checked'})
 
 
+def fake_row(module, cls, props=None):
+    """A walked widget as `describe()` records it, without building the widget (a fomantic_qt
+    widget freezes the process-wide fomantic-qt configuration, which a shared test process must
+    not do; what the registry sees is only the class's module and name)."""
+    row = gap.Row()
+    row.scene, row.cls, row.module, row.props = 'a scene', cls, module, props or {}
+    row.path, row.states, row.sub_states = 'a window', set(), set()
+    return row
+
+
+class FomanticClaims(unittest.TestCase):
+    """#16 (Task A3): `harness` means the widget IS a fomantic_qt class."""
+
+    def harness_entry(self, keys, row='button'):
+        return reg.element('A harness element', keys, status=reg.HARNESS, harness=row)
+
+    def test_a_fomantic_widget_is_reported_with_its_own_class(self):
+        row = fake_row('fomantic_qt.button', 'Button')
+        self.assertEqual(row.key(), 'fomantic_qt.button.Button')
+        # control: the same class name from the old package keeps its old key
+        self.assertEqual(fake_row('whisperwriter.semantic_qt.toggle', 'Toggle').key(), 'semantic_qt.Toggle')
+
+    def test_a_fomantic_widget_is_claimed(self):
+        row = fake_row('fomantic_qt.button', 'Button')
+        entry = self.harness_entry(['fomantic_qt.button.Button'])
+        self.assertEqual(gap.problems([row], [entry]), [])
+        # control: without an entry naming it the same walk reports it as unclaimed
+        found = gap.problems([row], [])
+        self.assertTrue(any('fomantic_qt.button.Button' in line and 'no element' in line
+                            for line in found), found)
+
+    def test_a_harness_row_must_be_a_fomantic_widget(self):
+        for module, cls, key in (('whisperwriter.semantic_qt.toggle', 'Toggle', 'semantic_qt.Toggle'),
+                                 ('PySide6.QtWidgets', 'QLineEdit', 'QLineEdit')):
+            found = gap.problems([fake_row(module, cls)], [self.harness_entry([key])])
+            self.assertTrue(any(key in line and 'fomantic_qt' in line for line in found), (key, found))
+
+    def test_a_harness_row_that_names_no_fomantic_class_is_reported(self):
+        found = gap.problems([], [self.harness_entry([])])
+        self.assertTrue(any('A harness element' in line and 'fomantic_qt' in line for line in found), found)
+
+    def test_a_harness_row_mixing_both_libraries_is_reported(self):
+        rows = [fake_row('fomantic_qt.button', 'Button'),
+                fake_row('whisperwriter.semantic_qt.buttons', 'Buttons')]
+        entry = self.harness_entry(['fomantic_qt.button.Button', 'semantic_qt.Buttons'])
+        found = gap.problems(rows, [entry])
+        self.assertTrue(any('semantic_qt.Buttons' in line for line in found), found)
+
+    def test_a_fomantic_constructor_is_not_a_raw_qt_widget(self):
+        import tempfile
+        source = ('from fomantic_qt.label import Label as QLabel\n'
+                  'import fomantic_qt.button as fb\n'
+                  'from PySide6.QtWidgets import QPushButton\n'
+                  'def build():\n'
+                  '    QLabel("x")\n'              # a fomantic class that shares a Qt name
+                  '    fb.QPushButton("y")\n'      # through a fomantic module alias
+                  '    return QPushButton("z")\n')   # the raw one: the only hit
+        with tempfile.TemporaryDirectory() as package:
+            with open(os.path.join(package, 'planted.py'), 'w', encoding='utf-8') as f:
+                f.write(source)
+            found = gap.raw_widgets_in_source(package)
+        self.assertEqual([(path, cls) for path, _line, cls in found], [('planted.py', 'QPushButton')])
+
+    def test_the_source_scan_still_counts_the_real_tree(self):
+        # control for the test above: the default package is scanned and has raw widgets
+        self.assertTrue(gap.raw_widgets_in_source())
+
+
 if __name__ == '__main__':
     unittest.main()
