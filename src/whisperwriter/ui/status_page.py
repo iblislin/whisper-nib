@@ -38,6 +38,7 @@ from whisperwriter.semantic_qt import DividingHeader, Message, Progress, Table
 from whisperwriter.semantic_qt.stylesheet import PRIMARY_VARIANT, ROLE
 from whisperwriter.ui import theme
 from whisperwriter.ui.activity_heatmap import ActivityHeatmap
+from whisperwriter.ui.token_rate_chart import TokenRateChart
 
 # The refresh interval: decided with the user (rc.5 item 21), not a Fomantic animation.
 REFRESH_MS = 2000
@@ -404,6 +405,9 @@ class StatusPage(QWidget):
         self.heatmap = ActivityHeatmap()
         layout.addWidget(self.heatmap)
         layout.addWidget(self.table)
+        # #27: the output token rate chart, between the facts table and the memory section
+        self.token_rate_chart = TokenRateChart()
+        layout.addWidget(self.token_rate_chart)
         layout.addWidget(self.memory_header)
         layout.addWidget(self.memory_table)
         layout.addStretch(1)
@@ -435,6 +439,12 @@ class StatusPage(QWidget):
         """`source()` -> {iso date: counters} (daily_stats.DailyStats.snapshot), called on the
         heatmap's worker thread."""
         self.heatmap.set_source(source)
+
+    def set_token_rate_source(self, source):
+        """`source(n)` gives the last `n` output token rates (token_rate.TokenRateStore.rates)
+        for the chart (#27); it is read on the GUI thread, only while the page is visible."""
+        self.token_rate_chart.set_source(source)
+        self.token_rate_chart.refresh()
 
     def set_listening_keys(self, activation_key):
         self.keys.set_chords(activation_key)
@@ -648,11 +658,13 @@ class StatusPage(QWidget):
         if self._sampler is not None:
             self._sampler.request()
         self.heatmap.refresh()
+        self.token_rate_chart.refresh()
 
     def showEvent(self, event):
         super().showEvent(event)
         self._align_item_columns()
         self.refresh_facts()
+        self.token_rate_chart.refresh()
         if self._sampler is not None:
             self._sampler.request()
         self.timer.start()

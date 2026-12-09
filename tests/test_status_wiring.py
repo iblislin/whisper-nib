@@ -142,6 +142,45 @@ class LastTranscription(unittest.TestCase):
         self.assertEqual((facts['last_transcription_s'], facts['last_audio_s']), (3.0, 12.0))
 
 
+class TokenRateWiring(unittest.TestCase):
+    """#27: each take's timing feeds the token rate ring; a take with no token count (API mode)
+    is not recorded; a host without the store (a guest --replay run, a test host) records
+    nothing."""
+
+    def setUp(self):
+        patched_config(self)
+        self.host = build_app(self)
+        self.store = mock.Mock()
+        self.host.token_rates = self.store
+
+    def test_a_timing_goes_to_the_store(self):
+        timing = {'seconds': 2.0, 'audio_s': 7.5, 'tokens': 42}
+        self.host.note_transcription_timing(timing)
+        self.store.record_timing_async.assert_called_once_with(timing)
+
+    def test_the_store_skips_a_take_without_tokens_so_the_ring_is_unchanged(self):
+        import tempfile
+        from whisperwriter import token_rate
+        folder = tempfile.mkdtemp(prefix='wwwiring')
+        self.addCleanup(__import__('shutil').rmtree, folder, True)
+        real = token_rate.TokenRateStore(os.path.join(folder, 'token-rate.bin'))
+        self.host.token_rates = real
+        self.host.note_transcription_timing({'seconds': 1.0, 'audio_s': 5.0, 'tokens': None})
+        self.host.note_transcription_timing({'seconds': 2.0, 'audio_s': 5.0, 'tokens': 40})
+        real.wait()
+        self.assertEqual(real.rates(), [20.0])
+
+    def test_a_host_without_the_store_records_nothing(self):
+        self.host.token_rates = None
+        self.host.note_transcription_timing({'seconds': 2.0, 'audio_s': 7.5, 'tokens': 42})
+
+    def test_the_window_gets_the_store_as_the_charts_source(self):
+        window = mock.MagicMock()
+        self.host.settings_window = window
+        self.host.attach_window()
+        window.set_token_rate_source.assert_called_once_with(self.store.rates)
+
+
 class DailyStatsWiring(unittest.TestCase):
     """#16: a finished dictation is counted once; nothing is counted without the app's counter
     (a guest --replay run, a test host)."""

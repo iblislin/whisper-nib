@@ -66,6 +66,17 @@ HEATMAP_RING_SHARE = 0.1         # the hovered cell's PRIMARY ring, of a step
 HEATMAP_LABEL_FONT_EM = SESSION_HEADER_FONT_EM       # the month and weekday names, `.ui.sub.header`
 HEATMAP_LABEL_GAP_EM = 0.5       # between the names and the grid
 
+# #27, the output token rate chart on the 「狀態」 page (docs/ui-theme.md): a line chart with
+# area fill in PRIMARY, grid lines in the table's row border, axis names like the heatmap's.
+CHART_HEIGHT_EM = 12             # the painted plot area, with its axis names
+CHART_AREA_ALPHA = 0.2           # of PRIMARY under the line
+CHART_LINE_EM = 0.16             # the line's width (about 2 px at 13 pt)
+CHART_POINT_EM = 0.3             # the hovered point's radius (a lone point's too)
+CHART_GRID = TABLE_ROW_BORDER    # the horizontal grid lines
+CHART_AXIS = BORDER_SEGMENT      # the two axis lines
+CHART_LABEL_FONT_EM = SESSION_HEADER_FONT_EM         # tick names, `.ui.sub.header`
+CHART_LABEL_GAP_EM = 0.5         # between the tick names and the plot
+
 CHECKMARK_IMAGE = 'theme-checkmark.png'     # drawn by tools/make_theme_icons.py
 CARET_IMAGE = 'theme-caret-down.png'
 CARET_UP_IMAGE = 'theme-caret-up.png'

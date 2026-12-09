@@ -64,6 +64,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from whisperwriter import app_paths  # noqa: E402
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter import daily_stats  # noqa: E402
+from whisperwriter import token_rate  # noqa: E402
 from whisperwriter import debug_trace  # noqa: E402
 from whisperwriter import gui_thread  # noqa: E402
 from whisperwriter import tls  # noqa: E402
@@ -626,6 +627,8 @@ class WhisperWriterApp(QObject):
         window.set_resource_sampler(self.resource_sampler)
         if getattr(self, 'daily_stats', None) is not None:
             window.set_activity_source(self.daily_stats.snapshot)
+        if getattr(self, 'token_rates', None) is not None:
+            window.set_token_rate_source(self.token_rates.rates)
         window.set_model_controller(self.model_controller)
         window.set_transcripts_summary_provider(self._transcripts_summary)
         controller = getattr(self, 'update_controller', None)
@@ -687,6 +690,9 @@ class WhisperWriterApp(QObject):
         self.resource_sampler = ResourceSampler(parent=self)
         # The per-day dictation counters (#16). A guest (--replay) is not the user dictating.
         self.daily_stats = None if self.guest else daily_stats.default()
+        # The ring of output token rates behind the status page's chart (#27); a guest's
+        # takes are not the user's.
+        self.token_rates = None if self.guest else token_rate.default()
         self.input_simulator = InputSimulator()
         self.typist = OrderedWorker('typing')
         steps.mark('workers')
@@ -1138,6 +1144,11 @@ class WhisperWriterApp(QObject):
         self.last_transcription_s = timing.get('seconds')
         self.last_audio_s = timing.get('audio_s')
         self.last_output_tokens = timing.get('tokens')
+        # #27: the chart's ring. A take with no token count is not a data point (the store
+        # decides); the file is written on its worker, never here.
+        rates = getattr(self, 'token_rates', None)
+        if rates is not None:
+            rates.record_timing_async(timing)
 
     def note_status(self, status):
         # A transcript sentence starts no new request while a dictation records or transcribes;
