@@ -1,0 +1,473 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+The Transcripts window wired into the application (#14, plan Task 11): built lazily, fed the
+engine's state, progress on the tray, a notice when a job ends, and a question before an exit
+that would stop one.
+
+The host is a `WhisperWriterApp` made without `__init__` (as test_deferred_window does), with a
+real TranscriptStore over a temp folder and the real window under the zh_TW translation; the
+queue's jobs are never run (the queue itself is tested in test_transcripts_queue.py).
+
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_transcripts_wiring -v
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import textwrap
+import threading
+import unittest
+from unittest import mock
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
+from i18n_support import zh_tw_module  # noqa: E402
+zh_tw_module(globals())
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from PySide6.QtCore import QEventLoop, QObject, QTimer, Signal  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+APP = QApplication.instance() or QApplication(sys.argv)
+
+from test_theme import themed  # noqa: E402
+from whisperwriter import main  # noqa: E402
+from whisperwriter import models  # noqa: E402
+from whisperwriter.transcripts import store as tstore  # noqa: E402
+
+
+class FakeEngine:
+    vendor = 'nvidia'
+
+
+class HostCase(unittest.TestCase):
+    """A host with the attributes the transcript wiring reads, a temp transcripts folder, and the
+    theme the window needs."""
+
+    def setUp(self):
+        themed(self)
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        patch = mock.patch.object(tstore, 'transcripts_dir',
+                                  return_value=os.path.join(self.dir.name, 'transcripts'))
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.options = {'use_api': False, 'local': {'backend': 'whispercpp', 'device': 'auto'}}
+        patch = mock.patch.object(main, '_model_options', lambda: self.options)
+        patch.start()
+        self.addCleanup(patch.stop)
+        # a model is present unless a test says otherwise (the real check looks at the disk)
+        patch = mock.patch.object(models, 'model_missing', return_value=False)
+        patch.start()
+        self.addCleanup(patch.stop)
+        host = self.host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
+        main.QObject.__init__(host)
+        host.app = APP
+        host.local_model = FakeEngine()
+        host._engine_loading = False
+        host._backend_reloading = False
+        host._engine_error = None
+        host.tray = mock.MagicMock(name='tray')
+        host.settings_window = None
+        host.notify = mock.Mock(name='notify')
+        self.addCleanup(self.close_window)
+
+    def close_window(self):
+        window = getattr(self.host, 'transcripts_window', None)
+        if window is not None:
+            window.hide()
+            window.deleteLater()
+
+    def media_file(self, name='會議 錄影.mp4'):
+        path = os.path.join(self.dir.name, name)
+        with open(path, 'wb') as f:
+            f.write(b'x' * 100)
+        return path
+
+    def new_transcript(self, name='會議 錄影.mp4'):
+        self.host._ensure_transcripts_window()
+        return self.host.transcripts_store.create(self.media_file(name), None, 'model.bin', 'whisper.cpp')
+
+
+PROBE = textwrap.dedent('''
+    import json, os, sys
+    sys.path.insert(0, {tests!r})
+    sys.path.insert(0, {src!r})
+    import test_deferred_window as t
+
+    def transcript_modules():
+        return sorted(m for m in sys.modules
+                      if m.startswith('whisperwriter.transcripts')
+                      or m in ('whisperwriter.ui.transcripts_window',
+                               'whisperwriter.ui.transcript_source',
+                               'whisperwriter.ui.export_dialog'))
+
+    class Probe(t.Base):
+        def test_probe(self):
+            host = self.start(settle=False)
+            at_init = transcript_modules()
+            t.pump(lambda: not host._engine_loading)
+            t.pump(lambda: host.correction_popup is not None)
+            t.pump(lambda: 'whisperwriter.transcripts.media' in sys.modules)
+            print('PROBE ' + json.dumps({{'at_init': at_init, 'settled': transcript_modules()}}))
+
+    import unittest
+    unittest.main(argv=['x'], exit=False, verbosity=0)
+''')
+
+
+class Lazy(unittest.TestCase):
+    """Nothing of the transcriber is imported until the user opens it (startup-fast-paths.md)."""
+
+    @classmethod
+    def setUpClass(cls):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = subprocess.run(
+                [sys.executable, '-I', '-c', PROBE.format(tests=os.path.join(REPO, 'tests'),
+                                                          src=os.path.join(REPO, 'src'))],
+                capture_output=True, text=True, timeout=300,
+                env={**os.environ, 'QT_QPA_PLATFORM': 'offscreen', 'TMPDIR': tmp})
+        line = next((ln for ln in result.stdout.splitlines() if ln.startswith('PROBE ')), None)
+        cls.report = json.loads(line[len('PROBE '):]) if line else None
+        cls.output = result.stdout + result.stderr
+
+    def test_window_built_lazily_not_at_startup(self):
+        self.assertIsNotNone(self.report, self.output)
+        self.assertEqual(self.report['at_init'], [])
+
+    def test_after_the_engine_is_ready_only_the_temp_sweep_has_been_loaded(self):
+        # the sweep of leftover temp PCM files needs `media`, and nothing else of the package
+        self.assertIsNotNone(self.report, self.output)
+        self.assertEqual(self.report['settled'], ['whisperwriter.transcripts',
+                                                  'whisperwriter.transcripts.media'])
+
+
+class Building(HostCase):
+    def test_the_window_is_built_on_first_use_and_only_once(self):
+        self.assertFalse(hasattr(self.host, 'transcripts_window') and self.host.transcripts_window)
+        window = self.host._ensure_transcripts_window()
+        self.assertIs(self.host._ensure_transcripts_window(), window)
+        self.assertIs(window.queue, self.host.transcripts_queue)
+        self.assertIs(window.store, self.host.transcripts_store)
+
+    def test_the_queue_is_given_the_running_engine(self):
+        self.host._ensure_transcripts_window()
+        self.assertIs(self.host.transcripts_queue._engine(), self.host.local_model)
+        self.host.local_model = None
+        self.assertIsNone(self.host.transcripts_queue._engine())
+
+    def test_opening_shows_the_window(self):
+        self.host.open_transcripts_window()
+        self.addCleanup(self.close_window)
+        self.assertTrue(self.host.transcripts_window.isVisible())
+
+    def test_new_transcripts_record_the_model_and_backend(self):
+        with mock.patch.object(self.host, 'status_facts', return_value={'model': 'm.bin'}):
+            self.assertEqual(self.host._transcripts_engine_info(), ('m.bin', 'whisper.cpp'))
+            self.options['local']['backend'] = 'ctranslate2'
+            self.assertEqual(self.host._transcripts_engine_info(), ('m.bin', 'faster-whisper'))
+        with mock.patch.object(self.host, 'status_facts', return_value={'model': None}):
+            self.assertEqual(self.host._transcripts_engine_info()[0], '')
+
+
+class Unavailable(HostCase):
+    def test_unavailable_reasons(self):
+        host = self.host
+        self.assertIsNone(host._transcripts_unavailable())      # a running engine: nothing to say
+        host.local_model = None
+        self.assertEqual(host._transcripts_unavailable(), 'no_model')
+        host._engine_error = RuntimeError('boom')
+        self.assertEqual(host._transcripts_unavailable(), 'error')
+        host._backend_reloading = True
+        self.assertEqual(host._transcripts_unavailable(), 'reloading')
+        host._backend_reloading, host._engine_error = False, None
+        host._engine_loading = True
+        self.assertEqual(host._transcripts_unavailable(), 'reloading')
+        self.options['use_api'] = True
+        self.assertEqual(host._transcripts_unavailable(), 'api')
+
+    def test_api_mode_beats_every_other_reason(self):
+        self.options['use_api'] = True
+        self.host.local_model = None
+        self.host._engine_error = RuntimeError('x')
+        self.host._backend_reloading = True
+        self.assertEqual(self.host._transcripts_unavailable(), 'api')
+
+
+class EngineStatus(HostCase):
+    def test_a_usable_engine_is_none(self):
+        self.assertIsNone(self.host._transcripts_engine_status())
+
+    def test_api_mode(self):
+        self.options['use_api'] = True
+        self.assertEqual(self.host._transcripts_engine_status(), 'api')
+
+    def test_no_model(self):
+        with mock.patch.object(models, 'model_missing', return_value=True):
+            self.assertEqual(self.host._transcripts_engine_status(), 'no_model')
+
+    def test_a_cpu_engine_is_ready_but_slow(self):
+        self.host.local_model.vendor = 'cpu'
+        self.assertEqual(self.host._transcripts_engine_status(), 'cpu')
+
+    def test_a_ctranslate2_engine_on_the_cpu(self):
+        self.host.local_model = object()
+        self.options['local'] = {'backend': 'ctranslate2', 'device': 'cpu'}
+        self.assertEqual(self.host._transcripts_engine_status(), 'cpu')
+
+    def test_an_engine_that_is_loading_is_not_a_blocker(self):
+        self.host.local_model = None
+        self.host._engine_loading = True
+        self.assertIsNone(self.host._transcripts_engine_status())
+
+    def test_refresh_follows_the_engine_without_building_the_window(self):
+        main._refresh_transcripts_engine(self.host)     # no window yet: nothing to do, no error
+        self.assertIsNone(getattr(self.host, 'transcripts_window', None))
+        window = self.host._ensure_transcripts_window()
+        with mock.patch.object(window, 'refresh_engine') as refresh:
+            main._refresh_transcripts_engine(self.host)
+        refresh.assert_called_once_with()
+
+    def test_an_engine_rebuild_or_a_model_download_refreshes_the_window(self):
+        window = self.host._ensure_transcripts_window()
+        self.host._show_reloading = mock.Mock()
+        self.host.reload_backend_if_pending = mock.Mock()
+        self.host.attach_backend_notices = mock.Mock()
+        self.host.refresh_model_review = mock.Mock()
+        with mock.patch.object(window, 'refresh_engine') as refresh:
+            self.host._engine_rebuilt(FakeEngine(), None)
+            self.assertEqual(refresh.call_count, 1)
+            with mock.patch.object(main.ConfigManager, 'get_config_value', return_value=True):
+                self.host.on_model_installed('/nowhere/model.bin')      # API mode: no rebuild
+            self.assertEqual(refresh.call_count, 2)
+
+
+class Progress(HostCase):
+    def test_tray_progress_follows_the_job(self):
+        tid = self.new_transcript().id
+        self.host.transcripts_queue.jobProgress.emit(tid, 30.0, 120.0)
+        self.host.tray.set_extra_line.assert_called_with('逐字稿：會議 錄影.mp4 25%')
+
+    def test_the_percent_is_clamped_and_a_zero_length_is_zero(self):
+        tid = self.new_transcript().id
+        self.host.transcripts_queue.jobProgress.emit(tid, 500.0, 120.0)
+        self.host.tray.set_extra_line.assert_called_with('逐字稿：會議 錄影.mp4 100%')
+        self.host.transcripts_queue.jobProgress.emit(tid, 0.0, 0.0)
+        self.host.tray.set_extra_line.assert_called_with('逐字稿：會議 錄影.mp4 0%')
+
+    def test_finish_takes_the_progress_line_away(self):
+        tid = self.new_transcript().id
+        self.host.transcripts_queue.jobProgress.emit(tid, 30.0, 120.0)
+        self.host.transcripts_queue.jobFinished.emit(tid, 'done')
+        self.host.tray.set_extra_line.assert_called_with(None)
+
+    def test_the_main_windows_line_names_the_running_file(self):
+        self.assertIsNone(self.host._transcripts_summary())     # not built: the page's own text
+        tid = self.new_transcript().id
+        self.host.transcripts_queue.current_id = lambda: tid
+        self.host.transcripts_queue.queued_ids = lambda: []
+        self.host.transcripts_queue.jobProgress.emit(tid, 60.0, 120.0)
+        self.assertEqual(self.host._transcripts_summary(), '正在轉寫 會議 錄影.mp4（50%）。')
+        self.host.transcripts_queue.queued_ids = lambda: ['a', 'b']
+        self.assertEqual(self.host._transcripts_summary(), '正在轉寫 會議 錄影.mp4（50%），另有 2 個檔案在等候。')
+        self.host.transcripts_queue.current_id = lambda: None
+        self.assertIsNone(self.host._transcripts_summary())
+
+
+class Finished(HostCase):
+    def test_finish_notifies(self):
+        tid = self.new_transcript().id
+        self.host.transcripts_queue.jobFinished.emit(tid, 'done')
+        self.host.notify.assert_called_once_with(main.TRAY_HINT_TITLE, '逐字稿完成：會議 錄影.mp4')
+
+    def test_a_failure_says_why(self):
+        tid = self.new_transcript().id
+        self.host.transcripts_store.set_status(tid, 'failed', 'FFmpeg exited with 1')
+        self.host.transcripts_queue.jobFinished.emit(tid, 'failed')
+        self.host.notify.assert_called_once_with(
+            main.TRAY_HINT_TITLE, '逐字稿失敗：會議 錄影.mp4（FFmpeg exited with 1）')
+
+    def test_a_cancel_or_an_exit_says_nothing(self):
+        tid = self.new_transcript().id
+        for status in ('cancelled', 'interrupted'):
+            self.host.transcripts_queue.jobFinished.emit(tid, status)
+        self.host.notify.assert_not_called()
+
+    def test_a_deleted_transcript_does_not_break_the_slot(self):
+        tid = self.new_transcript().id
+        self.host.transcripts_store.delete([tid])
+        self.host.transcripts_queue.jobFinished.emit(tid, 'done')
+        self.host.notify.assert_not_called()
+
+
+class FakeQueue(QObject):
+    """What exit_app asks of the queue: active(), cancel_all(), and a signal when it moves."""
+    queueChanged = Signal()
+
+    def __init__(self, active, stops=True):
+        super().__init__()
+        self._active = active
+        self._stops = stops
+        self.cancel_all_calls = 0
+
+    def active(self):
+        return self._active
+
+    def cancel_all(self):
+        self.cancel_all_calls += 1
+        if self._stops:
+            def stopped():
+                self._active = False
+                self.queueChanged.emit()
+            QTimer.singleShot(0, stopped)
+
+
+class Exit(HostCase):
+    def setUp(self):
+        super().setUp()
+        self.host.cleanup = mock.Mock(name='cleanup')
+        patches = [mock.patch.object(main.QApplication, 'quit'),
+                   mock.patch.object(main.QProcess, 'startDetached'),
+                   mock.patch.object(main, 'Modal')]
+        self.quit, self.start_detached, self.modal = [p.start() for p in patches]
+        for p in patches:
+            self.addCleanup(p.stop)
+        self.queue = FakeQueue(active=True)
+        self.host.transcripts_queue = self.queue
+        self.host.transcripts_store = mock.Mock(name='store')
+
+    def test_exit_with_active_queue_asks(self):
+        self.modal.confirm.return_value = True
+        self.host.exit_app()
+        self.modal.confirm.assert_called_once()
+        args, kwargs = self.modal.confirm.call_args
+        self.assertEqual(args[2], '逐字稿還在轉寫，要取消並結束嗎？')
+        self.assertEqual((kwargs['yes'], kwargs['no']), ('取消轉寫並結束', '繼續轉寫'))
+        self.assertEqual(self.queue.cancel_all_calls, 1)
+        self.host.cleanup.assert_called_once_with()
+        self.quit.assert_called_once_with()
+
+    def test_choosing_to_continue_changes_nothing(self):
+        self.modal.confirm.return_value = False
+        self.host.exit_app()
+        self.assertEqual(self.queue.cancel_all_calls, 0)
+        self.host.cleanup.assert_not_called()
+        self.quit.assert_not_called()
+
+    def test_an_idle_queue_exits_without_asking(self):
+        self.queue._active = False
+        self.host.exit_app()
+        self.modal.confirm.assert_not_called()
+        self.assertEqual(self.queue.cancel_all_calls, 0)
+        self.host.cleanup.assert_called_once_with()
+        self.quit.assert_called_once_with()
+
+    def test_no_queue_built_exits_without_asking(self):
+        del self.host.transcripts_queue
+        self.host.exit_app()
+        self.modal.confirm.assert_not_called()
+        self.quit.assert_called_once_with()
+
+    def test_restart_asks_the_same_question(self):
+        self.modal.confirm.return_value = False
+        self.host.restart_app()
+        self.modal.confirm.assert_called_once()
+        self.start_detached.assert_not_called()
+        self.modal.confirm.return_value = True
+        self.host.restart_app()
+        self.assertEqual(self.queue.cancel_all_calls, 1)
+        self.start_detached.assert_called_once()
+
+    def test_the_job_is_waited_for_so_the_transcript_is_written_as_interrupted(self):
+        order = []
+        self.modal.confirm.return_value = True
+        self.host.cleanup.side_effect = lambda: order.append(('cleanup', self.queue.active()))
+        self.host.transcripts_store.flush.side_effect = lambda: order.append(('flush',))
+        self.host.exit_app()
+        self.assertEqual(order, [('flush',), ('cleanup', False)])
+
+    def test_a_job_that_will_not_stop_does_not_hold_the_exit_forever(self):
+        self.queue._stops = False
+        self.modal.confirm.return_value = True
+        with mock.patch.object(main, 'TRANSCRIPT_STOP_WAIT_S', 0.05):
+            self.host.exit_app()
+        self.host.cleanup.assert_called_once_with()
+        self.quit.assert_called_once_with()
+
+    def test_cleanup_writes_what_the_store_still_holds(self):
+        # the real cleanup, on a host that has only the store
+        host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
+        main.QObject.__init__(host)
+        host.transcripts_store = mock.Mock(name='store')
+        host.key_listener = None
+        host.input_simulator = None
+        with mock.patch.object(main.single_instance, 'release'):
+            host.cleanup()
+        host.transcripts_store.flush.assert_called_once_with()
+
+
+class TempSweep(HostCase):
+    def test_the_stale_temp_files_are_swept_once_the_first_engine_is_ready(self):
+        from whisperwriter.transcripts import media
+        done = threading.Event()
+        calls = []
+
+        def sweep(*args, **kwargs):
+            calls.append(threading.current_thread() is threading.main_thread())
+            done.set()
+            return 0
+
+        host = self.host
+        host._engine_lock = threading.Lock()
+        host._engine_ready_callbacks = []
+        host._arriving_engine = None
+        host._show_reloading = mock.Mock()
+        host.refresh_model_review = mock.Mock()
+        host.attach_backend_notices = mock.Mock()
+        host.reload_backend_if_pending = mock.Mock()
+        with mock.patch.object(media, 'sweep_stale_temp', sweep):
+            host._engine_loaded(FakeEngine(), None)
+            self.assertTrue(done.wait(5.0), 'the sweep never ran')
+        self.assertEqual(calls, [False], 'ran once, on a worker thread')
+
+    def test_a_failing_sweep_never_reaches_the_user(self):
+        from whisperwriter.transcripts import media
+        with mock.patch.object(media, 'sweep_stale_temp', side_effect=OSError('denied')):
+            main._sweep_transcript_temp()      # logged, not raised
+
+
+class Actions(HostCase):
+    def test_the_two_messages_open_the_model_settings(self):
+        window = mock.Mock(name='settings window')
+        self.host.settings_window = window
+        self.host._components_ready = False
+        self.host._switch_transcripts_to_local()
+        self.host._download_transcripts_model()
+        self.assertEqual(window.show_model_settings.call_count, 2)
+
+
+class Entry(HostCase):
+    def test_the_tray_and_the_main_window_open_the_transcripts_window(self):
+        calls = []
+        with mock.patch.object(main, 'Tray') as tray_class:
+            self.host.update_controller = None
+            self.host.create_tray_icon()
+        kwargs = tray_class.call_args.kwargs
+        self.assertEqual(kwargs['on_transcripts'], self.host.open_transcripts_window)
+        window = mock.MagicMock(name='settings window')
+        self.host.settings_window = window
+        self.host.connect_window()
+        window.transcriptsRequested.connect.assert_called_once_with(self.host.open_transcripts_window)
+        window.reset_mock()
+        self.host.resource_sampler = mock.Mock()
+        self.host.model_controller = mock.Mock()
+        self.host.attach_window()
+        window.set_transcripts_summary_provider.assert_called_once_with(self.host._transcripts_summary)
+        self.assertEqual(calls, [])
+
+
+if __name__ == '__main__':
+    unittest.main()

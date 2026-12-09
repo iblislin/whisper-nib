@@ -56,7 +56,7 @@ if os.name == 'nt':
     except ImportError:
         pass
 
-from PySide6.QtCore import QObject, QProcess, QTimer, QUrl, Signal, Slot  # noqa: E402
+from PySide6.QtCore import QEventLoop, QObject, QProcess, QTimer, QUrl, Signal, Slot  # noqa: E402
 from PySide6.QtGui import QDesktopServices, QIcon  # noqa: E402
 from PySide6.QtNetwork import QLocalServer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -100,6 +100,11 @@ IPC_CLIENT_DEADLINE_MS = 2000
 # The longest unfinished request line tolerated from such a client.
 IPC_MAX_PENDING_BYTES = 64
 
+# How long Exit waits for a cancelled transcript job to report (the sentence in flight has to
+# finish first), so that its transcript is written as interrupted; after this the exit goes on
+# and the store reads such a transcript as interrupted at the next start anyway.
+TRANSCRIPT_STOP_WAIT_S = 10.0
+
 NO_UPDATER_REASON = 'not a frozen build'
 
 TRAY_HINT_TITLE = 'WhisperNib'
@@ -122,6 +127,19 @@ ENGINE_LOADING_ICON = 'dots-three-circle'
 CHIME_FAILED = QT_TRANSLATE_NOOP(
     'main', 'The completion sound cannot be played ({reason}); this is shown once')
 API_DEVICE = QT_TRANSLATE_NOOP('main', 'API (a remote server)')
+# The offline transcriber (#14): the tray's progress line, the notice when a job ends, the line
+# on the main window's page, and the question when an exit would stop a job.
+TRANSCRIPT_PROGRESS = QT_TRANSLATE_NOOP('main', 'Transcript: {name} {percent}%')
+TRANSCRIPT_DONE = QT_TRANSLATE_NOOP('main', 'Transcript finished: {name}')
+TRANSCRIPT_FAILED = QT_TRANSLATE_NOOP('main', 'Transcript failed: {name} ({reason})')
+TRANSCRIPT_SUMMARY = QT_TRANSLATE_NOOP('main', 'Transcribing {name} ({percent}%).')
+TRANSCRIPT_SUMMARY_WAITING = QT_TRANSLATE_NOOP(
+    'main', 'Transcribing {name} ({percent}%); {count} more waiting.')
+TRANSCRIPT_EXIT_TITLE = QT_TRANSLATE_NOOP('main', 'Transcript in progress')
+TRANSCRIPT_EXIT_TEXT = QT_TRANSLATE_NOOP(
+    'main', 'A transcript is still being made. Cancel it and exit?')
+TRANSCRIPT_EXIT_CANCEL = QT_TRANSLATE_NOOP('main', 'Cancel transcribing and exit')
+TRANSCRIPT_EXIT_KEEP = QT_TRANSLATE_NOOP('main', 'Keep transcribing')
 LOG_DIR_FAILED = QT_TRANSLATE_NOOP('main', 'Cannot create {path}: {error}')
 LOG_DIR_NOT_OPENED = QT_TRANSLATE_NOOP('main', 'Cannot open {path}')
 HOTKEY_NONE_TITLE = QT_TRANSLATE_NOOP('main', 'The correction popup has no hotkey')
@@ -255,6 +273,33 @@ def _tray_status_if_any(host, status):
     a method, so the stub hosts that borrow _engine_rebuilt need nothing new."""
     if getattr(host, 'tray', None) is not None:
         host.update_tray_status(status)
+
+
+def _refresh_transcripts_engine(host):
+    """The Transcripts window re-asks what stops it from starting (an engine switch, a model
+    download); a window that is not built has nothing to refresh. A module function rather than
+    a method, so the stub hosts that borrow on_settings_applied need nothing new."""
+    window = getattr(host, 'transcripts_window', None)
+    if window is not None:
+        _run_logged('the transcripts window', window.refresh_engine)
+
+
+def _sweep_transcript_temp():
+    """Delete the temp PCM files an earlier run left behind (it died mid-job; one a live
+    process still uses is kept). Imported here so that start-up pays for `transcripts.media`
+    only, and only on this worker. Never raises: housekeeping must not reach the user."""
+    try:
+        from whisperwriter.transcripts import media
+        media.sweep_stale_temp()
+    except Exception as error:  # noqa: BLE001
+        print(f'Startup: the transcript temp sweep failed: {error!r}')
+
+
+def _start_transcript_sweep():
+    """Once per run, after the first engine is ready: the sweep on a thread of its own (not
+    `_run_off_gui`, which has no result to deliver here)."""
+    threading.Thread(target=_sweep_transcript_temp, name='transcript-temp-sweep',
+                     daemon=True).start()
 
 
 def _model_client():
@@ -492,6 +537,7 @@ class WhisperWriterApp(QObject):
         window.settings_applied.connect(self.on_settings_applied)
         window.restart_requested.connect(self.restart_app)
         window.correctionPopupRequested.connect(self.open_correction_popup_from_tray)
+        window.transcriptsRequested.connect(self.open_transcripts_window)
         model_review = getattr(window, 'modelReviewRequested', None)
         if model_review is not None:
             model_review.connect(self.open_model_review)
@@ -567,6 +613,7 @@ class WhisperWriterApp(QObject):
         if getattr(self, 'daily_stats', None) is not None:
             window.set_activity_source(self.daily_stats.snapshot)
         window.set_model_controller(self.model_controller)
+        window.set_transcripts_summary_provider(self._transcripts_summary)
         controller = getattr(self, 'update_controller', None)
         if controller is not None:
             window.set_update_controller(controller, '')
@@ -744,6 +791,8 @@ class WhisperWriterApp(QObject):
         callbacks, self._engine_ready_callbacks = getattr(self, '_engine_ready_callbacks', []), []
         for callback in callbacks:
             _run_logged('a callback waiting for the engine', callback)
+        _refresh_transcripts_engine(self)
+        _start_transcript_sweep()
         self.reload_backend_if_pending()
         self._schedule_deferred_build()
 
@@ -795,6 +844,8 @@ class WhisperWriterApp(QObject):
             self.apply_status_indicator()
         if level == 'reload_backend':
             self.reload_backend()
+        # API mode or the device may have changed before the engine is rebuilt
+        _refresh_transcripts_engine(self)
 
     def apply_status_indicator(self):
         gui_thread.assert_gui_thread('WhisperWriterApp.apply_status_indicator')
@@ -878,6 +929,7 @@ class WhisperWriterApp(QObject):
             _tray_status_if_any(self, 'idle')
             self.notify(TRAY_HINT_TITLE, tr(ENGINE_RELOADED))
         _run_logged('the model review notice', self.refresh_model_review)
+        _refresh_transcripts_engine(self)
         self.reload_backend_if_pending()
 
     # ----------------------------------------------------------------------------------
@@ -1151,6 +1203,8 @@ class WhisperWriterApp(QObject):
         model in use (models.resolve_model of the saved path: the newest download when no path
         is set, or the configured file replaced in place, #62); a model downloaded while
         another one is configured just waits for 「使用」 and 套用 (0.2.1 #65)."""
+        # the Transcripts window may have been waiting for a model (「下載模型」)
+        _refresh_transcripts_engine(self)
         if ConfigManager.get_config_value('model_options', 'use_api'):
             return
         if ConfigManager.get_config_value('model_options', 'local', 'backend') != 'whispercpp':
@@ -1229,7 +1283,8 @@ class WhisperWriterApp(QObject):
         self.tray = Tray(self.app, on_open_window=self.show_window,
                          on_correct=self.open_correction_popup_from_tray,
                          on_open_logs=self.open_log_folder, on_exit=self.exit_app,
-                         add_update_actions=adder, log_dir_text=app_paths.log_dir())
+                         add_update_actions=adder, log_dir_text=app_paths.log_dir(),
+                         on_transcripts=self.open_transcripts_window)
         self.tray_icon, self.tray_icons = self.tray.icon, self.tray.icons
         self.tray.show()
 
@@ -1314,6 +1369,192 @@ class WhisperWriterApp(QObject):
         sock.disconnectFromServer()
 
     # ----------------------------------------------------------------------------------
+    # the offline transcriber (#14)
+    #
+    # Nothing of it is imported or built before the user opens it: the imports below are local
+    # to the methods that need them (startup-fast-paths.md). The one exception is the sweep of
+    # leftover temp files, which needs only `transcripts.media` and runs on a worker after the
+    # first engine is ready.
+    # ----------------------------------------------------------------------------------
+    def _ensure_transcripts_window(self):
+        """The Transcripts window, with its store and queue, built now when it does not exist
+        yet. GUI thread; never returns None. Never called while the first engine loads (only a
+        user action reaches it)."""
+        window = getattr(self, 'transcripts_window', None)
+        if window is not None:
+            return window
+        from whisperwriter.transcripts import media
+        from whisperwriter.transcripts import queue as transcript_queue
+        from whisperwriter.transcripts import store as transcript_store
+        from whisperwriter.ui.transcripts_window import TranscriptsWindow
+        steps = StartupSteps(min_s=0)
+        self.transcripts_store = transcript_store.TranscriptStore(parent=self)
+        self.transcripts_queue = transcript_queue.TranscriptQueue(
+            self.transcripts_store, ffmpeg=media.ffmpeg_path, engine=lambda: self.local_model,
+            unavailable=self._transcripts_unavailable, engine_info=self._transcripts_engine_info,
+            parent=self)
+        queue = self.transcripts_queue
+        queue.jobProgress.connect(self._on_transcript_progress)
+        queue.jobFinished.connect(self._on_transcript_finished)
+        queue.queueChanged.connect(self._refresh_transcripts_summary)
+        window = self.transcripts_window = TranscriptsWindow(
+            queue, self.transcripts_store, self._transcripts_engine_status,
+            self._switch_transcripts_to_local, self._download_transcripts_model,
+            ffmpeg=media.ffmpeg_path)
+        steps.mark('transcripts window')
+        log_startup_phase('transcripts window ready', steps.detail())
+        return window
+
+    def open_transcripts_window(self):
+        """The tray's and the main window's 「逐字稿」: build the window on first use and bring
+        it up."""
+        window = self._ensure_transcripts_window()
+        window.show()
+        window.raise_()
+        window.activateWindow()
+
+    def _transcripts_unavailable(self):
+        """Why the queue's job has no engine right now (the codes of transcripts.job), None
+        while there is one. API mode comes first: it needs the user to switch, an engine that is
+        loading or failed only needs time or a retry."""
+        if (_model_options() or {}).get('use_api'):
+            return 'api'
+        if getattr(self, '_backend_reloading', False) or getattr(self, '_engine_loading', False):
+            return 'reloading'
+        if getattr(self, '_engine_error', None) is not None:
+            return 'error'
+        if getattr(self, 'local_model', None) is None:
+            return 'no_model'
+        return None
+
+    def _transcripts_engine_status(self):
+        """What the window needs to know before 「加入檔案…」: 'api', 'no_model', 'cpu' (ready,
+        but slow: a hint, no block) or None. An engine that is loading or failed is None: the
+        job waits for it by itself."""
+        options = _model_options() or {}
+        if options.get('use_api'):
+            return 'api'
+        if models.model_missing(options):
+            return 'no_model'
+        engine = getattr(self, 'local_model', None)
+        local = options.get('local') or {}
+        if engine is not None and getattr(engine, 'vendor', None) == 'cpu':
+            return 'cpu'
+        if local.get('backend') != 'whispercpp' and local.get('device') == 'cpu':
+            return 'cpu'
+        return None
+
+    def _transcripts_engine_info(self):
+        """(model, backend) labels a new transcript records."""
+        local = (_model_options() or {}).get('local') or {}
+        backend = 'whisper.cpp' if local.get('backend') == 'whispercpp' else 'faster-whisper'
+        return (self.status_facts().get('model') or '', backend)
+
+    def _switch_transcripts_to_local(self):
+        """「切換到本機模式」: the Model tab has the 「本機模型｜API」 switch; applying it there
+        rebuilds the engine, after which the window follows (_engine_rebuilt)."""
+        self._ensure_settings_window().show_model_settings()
+
+    def _download_transcripts_model(self):
+        """「下載模型」: the Model tab's model list, whose rows download."""
+        self._ensure_settings_window().show_model_settings()
+
+    def _transcript_name(self, tid):
+        """The file name of a transcript, None when it is gone."""
+        try:
+            return self.transcripts_store.load(tid).source_name
+        except (AttributeError, KeyError, OSError, ValueError):
+            return None
+
+    @Slot(str, float, float)
+    def _on_transcript_progress(self, tid, processed_s, total_s):
+        percent = 0 if total_s <= 0 else max(0, min(100, int(processed_s / total_s * 100)))
+        self._transcript_percent = (tid, percent)
+        name = self._transcript_name(tid)
+        if name is not None:
+            self.tray.set_extra_line(tr(TRANSCRIPT_PROGRESS).format(name=name, percent=percent))
+        self._refresh_transcripts_summary()
+
+    @Slot(str, str)
+    def _on_transcript_finished(self, tid, status):
+        if getattr(self, '_transcript_percent', (None,))[0] == tid:
+            self._transcript_percent = None
+        if self.transcripts_queue.current_id() is None:
+            self.tray.set_extra_line(None)      # a file cancelled while waiting leaves a running one's line
+        name = self._transcript_name(tid)
+        if name is None:
+            return
+        if status == 'done':
+            self.notify(TRAY_HINT_TITLE, tr(TRANSCRIPT_DONE).format(name=name))
+        elif status == 'failed':
+            reason = self.transcripts_store.load(tid).error or ''
+            self.notify(TRAY_HINT_TITLE, tr(TRANSCRIPT_FAILED).format(name=name, reason=reason))
+        self._refresh_transcripts_summary()
+
+    def _transcripts_summary(self):
+        """The line of the main window's 「逐字稿」 page: what runs and how many wait; None when
+        nothing does (the page then says so itself)."""
+        queue = getattr(self, 'transcripts_queue', None)
+        current = queue.current_id() if queue is not None else None
+        if current is None:
+            return None
+        name = self._transcript_name(current) or ''
+        seen, percent = getattr(self, '_transcript_percent', None) or (None, 0)
+        percent = percent if seen == current else 0
+        waiting = len(queue.queued_ids())
+        if waiting:
+            return tr(TRANSCRIPT_SUMMARY_WAITING).format(name=name, percent=percent, count=waiting)
+        return tr(TRANSCRIPT_SUMMARY).format(name=name, percent=percent)
+
+    def _refresh_transcripts_summary(self):
+        refresh = getattr(getattr(self, 'settings_window', None),
+                          'refresh_transcripts_summary', None)
+        if callable(refresh):
+            refresh()
+
+    def _confirm_transcripts_exit(self):
+        """True to go on with an exit or restart. With a transcript running or waiting it asks
+        first; cancelling stops the queue (the finished cues stay, the transcript becomes
+        interrupted) before the engine is closed."""
+        queue = getattr(self, 'transcripts_queue', None)
+        if queue is None or not queue.active():
+            return True
+        window = getattr(self, 'transcripts_window', None)
+        parent = window if window is not None and window.isVisible() else None
+        if not Modal.confirm(parent, tr(TRANSCRIPT_EXIT_TITLE), tr(TRANSCRIPT_EXIT_TEXT),
+                             yes=tr(TRANSCRIPT_EXIT_CANCEL), no=tr(TRANSCRIPT_EXIT_KEEP)):
+            return False
+        self._stop_transcripts(queue)
+        return True
+
+    def _stop_transcripts(self, queue):
+        """Cancel every job and wait (at most TRANSCRIPT_STOP_WAIT_S, the event loop running so
+        the job's last events reach the queue) until the running one has reported, then write
+        the store out."""
+        queue.cancel_all()
+        if queue.active():
+            loop = QEventLoop()
+            timer = QTimer()
+            timer.setSingleShot(True)
+            timer.timeout.connect(loop.quit)
+
+            def moved():
+                if not queue.active():
+                    loop.quit()
+
+            queue.queueChanged.connect(moved)
+            timer.start(int(TRANSCRIPT_STOP_WAIT_S * 1000))
+            try:
+                if queue.active():
+                    loop.exec()
+            finally:
+                timer.stop()
+                queue.queueChanged.disconnect(moved)
+        store = getattr(self, 'transcripts_store', None)
+        if store is not None:
+            _run_logged('the transcript store', store.flush)
+
+    # ----------------------------------------------------------------------------------
     # shutdown and restart
     # ----------------------------------------------------------------------------------
     def cleanup(self):
@@ -1327,6 +1568,11 @@ class WhisperWriterApp(QObject):
             self._shutting_down = True
             arriving, self._arriving_engine = getattr(self, '_arriving_engine', None), None
         _close_engine(arriving)
+        # transcript edits and cues the store still holds back are written before anything else
+        # can fail (an update exits through here too, without the question of exit_app)
+        transcripts = getattr(self, 'transcripts_store', None)
+        if transcripts is not None:
+            _run_logged('the transcript store', transcripts.flush)
         ipc = getattr(self, 'ipc_server', None)
         if ipc:
             ipc.close()
@@ -1352,10 +1598,14 @@ class WhisperWriterApp(QObject):
         single_instance.release()
 
     def exit_app(self):
+        if not self._confirm_transcripts_exit():
+            return
         self.cleanup()
         QApplication.quit()
 
     def restart_app(self):
+        if not self._confirm_transcripts_exit():
+            return
         self.cleanup()
         QApplication.quit()
         # A frozen executable is its own interpreter; from source the package is started again

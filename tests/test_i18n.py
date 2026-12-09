@@ -179,13 +179,14 @@ class D_RenderedLanguage(unittest.TestCase):
 
     def test_zh_tw(self):
         tabs, buttons, state = self.texts(self.build('zh_TW'))
-        self.assertEqual(tabs[:5], ['狀態', '修正', '診斷', '關於', '模型'])      # rc.8 item 9
+        self.assertEqual(tabs[:6], ['狀態', '修正', '逐字稿', '診斷', '關於', '模型'])      # rc.8 item 9, #14
         self.assertEqual(buttons['settings_ok_button'], '確定')
         self.assertEqual(state, '設定')       # the dividing header over the settings tabs
 
     def test_en(self):
         tabs, buttons, state = self.texts(self.build('en'))
-        self.assertEqual(tabs[:5], ['Status', 'Correction', 'Diagnostics', 'About', 'Model options'])
+        self.assertEqual(tabs[:6], ['Status', 'Correction', 'Transcripts', 'Diagnostics', 'About',
+                                    'Model options'])
         self.assertEqual(buttons['settings_ok_button'], 'OK')
         self.assertEqual(state, 'Settings')
 

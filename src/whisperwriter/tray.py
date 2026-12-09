@@ -25,6 +25,7 @@ OPEN_LOGS_LABEL = QT_TRANSLATE_NOOP('main', 'Open log folder')
 SETTINGS_LABEL = QT_TRANSLATE_NOOP('main', 'Settings')
 EXIT_LABEL = QT_TRANSLATE_NOOP('main', 'Exit')
 CORRECT_LABEL = QT_TRANSLATE_NOOP('main', 'Correct recent dictation')
+TRANSCRIPTS_LABEL = QT_TRANSLATE_NOOP('main', 'Transcripts')
 # The tooltip's state words (the status names ResultThread emits).
 TRAY_STATES = {
     'idle': QT_TRANSLATE_NOOP('main', 'idle'),
@@ -79,24 +80,33 @@ class Tray(QObject):
 
     Callbacks take no arguments. `add_update_actions(menu)`, if given, appends the update
     controller's items to the menu. `log_dir_text` is shown as the log item's tooltip.
+    `on_transcripts`, if given, adds the 「逐字稿」 item after the correction item (#14).
+
+    The tooltip is the status line plus, when `set_extra_line` gave one, a second line (the
+    transcript progress). Every setter below goes through `_apply_tooltip`, so a status change
+    never drops that line.
     """
 
     def __init__(self, app, *, on_open_window, on_correct, on_open_logs, on_exit,
-                 add_update_actions=None, log_dir_text=''):
+                 add_update_actions=None, log_dir_text='', on_transcripts=None):
         super().__init__(app)
         self._on_open_window = on_open_window
+        self._tooltip = ''
+        self._extra_line = None
         self.icons = {
             'idle': logo_icon(),
             'recording': QIcon(_asset('microphone.png')),
             'transcribing': QIcon(_asset('pencil.png')),
         }
         self.icon = QSystemTrayIcon(self.icons['idle'], app)
-        self.icon.setToolTip(tray_tooltip('idle'))
+        self._apply_tooltip(tray_tooltip('idle'))
         self.icon.activated.connect(self._activated)
 
         self.menu = QMenu()
         self._add_item(SETTINGS_LABEL, 'gear-six', on_open_window, app)
         self._add_item(CORRECT_LABEL, 'pencil-simple', on_correct, app)
+        if on_transcripts is not None:
+            self._add_item(TRANSCRIPTS_LABEL, 'subtitles', on_transcripts, app)
         logs = self._add_item(OPEN_LOGS_LABEL, 'folder-open', on_open_logs, app)
         if log_dir_text:
             logs.setToolTip(log_dir_text)
@@ -125,16 +135,31 @@ class Tray(QObject):
         their own (loading and error show the idle logo); an unknown status reads as idle."""
         gui_thread.assert_gui_thread('Tray.set_status')
         self.icon.setIcon(self.icons.get(status, self.icons['idle']))
-        self.icon.setToolTip(tray_tooltip(status if status in TOOLTIP_STATUSES else 'idle'))
+        self._apply_tooltip(tray_tooltip(status if status in TOOLTIP_STATUSES else 'idle'))
 
     def set_loading_stage(self, text):
         """While the first engine loads: the stage it is in (load_progress.stage_text) in the
         tooltip, 'WhisperNib — <text>' (#51). The picture stays the idle logo."""
-        self.icon.setToolTip(loading_tooltip(text))
+        self._apply_tooltip(loading_tooltip(text))
 
     def set_tooltip(self, text):
         gui_thread.assert_gui_thread('Tray.set_tooltip')
-        self.icon.setToolTip(text)
+        self._apply_tooltip(text)
+
+    def set_extra_line(self, text):
+        """One more line under the status tooltip (the transcript progress, #14); None or ''
+        takes it away. Status changes keep it."""
+        gui_thread.assert_gui_thread('Tray.set_extra_line')
+        text = text or None
+        if text == self._extra_line:
+            return
+        self._extra_line = text
+        self._apply_tooltip(self._tooltip)
+
+    def _apply_tooltip(self, status_text):
+        self._tooltip = status_text
+        self.icon.setToolTip(status_text if not self._extra_line
+                             else f'{status_text}\n{self._extra_line}')
 
     def show_message(self, title, message):
         gui_thread.assert_gui_thread('Tray.show_message')

@@ -91,12 +91,12 @@ class StatusGroup(unittest.TestCase):
         self.assertLess(header.geometry().bottom(), model.geometry().top())
 
     def test_about_and_diagnostics_close_the_first_group_before_the_settings_tabs(self):
-        # rc.8 item 9: 狀態, 修正, 診斷, 關於, then 「設定」 and the settings tabs
-        self.assertEqual(tab_titles(self.w)[:4], ['狀態', '修正', '診斷', '關於'])
-        self.assertEqual((self.w.status_index, self.w.correction_index, self.w.diagnostics_index,
-                          self.w.about_index), (0, 1, 2, 3))
-        self.assertEqual(self.w.tabs.indexOf(self.w.tab_pages['model_options']), 4)
-        self.assertEqual(tab_titles(self.w)[4:], [
+        # rc.8 item 9 and #14: 狀態, 修正, 逐字稿, 診斷, 關於, then 「設定」 and the settings tabs
+        self.assertEqual(tab_titles(self.w)[:5], ['狀態', '修正', '逐字稿', '診斷', '關於'])
+        self.assertEqual((self.w.status_index, self.w.correction_index, self.w.transcripts_index,
+                          self.w.diagnostics_index, self.w.about_index), (0, 1, 2, 3, 4))
+        self.assertEqual(self.w.tabs.indexOf(self.w.tab_pages['model_options']), 5)
+        self.assertEqual(tab_titles(self.w)[5:], [
             sw.tab_title(category) for category in self.w.tab_categories])
         self.assertEqual(tab_titles(self.w)[-1], '更新')      # nothing after the settings tabs
 
@@ -193,6 +193,54 @@ class CorrectionPage(unittest.TestCase):
         reload_.assert_called()
 
 
+class TranscriptsPage(unittest.TestCase):
+    """#14 (plan Task 11): the 「逐字稿」 page in the first group, after 「修正」."""
+
+    def setUp(self):
+        self.w = build(self)
+
+    def test_it_is_the_third_page_with_a_subtitles_icon_in_the_first_group(self):
+        self.assertEqual(tab_titles(self.w)[2], '逐字稿')
+        self.assertEqual(self.w.transcripts_index, 2)
+        self.assertLess(self.w.transcripts_index, self.w.tabs.indexOf(self.w.tab_pages['model_options']))
+        self.assertFalse(self.w.tabs.tab_button(2).icon().isNull())
+
+    def test_the_button_asks_main_to_open_the_window(self):
+        seen = []
+        self.w.transcriptsRequested.connect(lambda: seen.append(1))
+        button = self.w.findChild(QPushButton, 'transcripts_open_window_button')
+        self.assertEqual(button.text(), '開啟逐字稿視窗')
+        button.click()
+        self.assertEqual(seen, [1])
+
+    def test_the_summary_line_follows_the_provider_when_the_page_is_shown(self):
+        self.w.set_transcripts_summary_provider(lambda: '正在轉寫 1 個檔案')
+        self.w.tabs.setCurrentIndex(self.w.transcripts_index)
+        self.w.show()
+        APP.processEvents()
+        self.addCleanup(self.w.hide)
+        self.assertEqual(self.w.transcripts_page.summary.text(), '正在轉寫 1 個檔案')
+
+    def test_without_a_provider_the_line_says_nothing_is_running(self):
+        self.assertEqual(self.w.transcripts_page.summary.text(), '沒有進行中的轉寫')
+
+    def test_refresh_summary_re_reads_the_provider(self):
+        line = ['a']
+        self.w.set_transcripts_summary_provider(lambda: line[0])
+        self.w.tabs.setCurrentIndex(self.w.transcripts_index)
+        self.w.show()
+        APP.processEvents()
+        self.addCleanup(self.w.hide)
+        line[0] = 'b'
+        self.assertEqual(self.w.transcripts_page.summary.text(), 'a')
+        self.w.refresh_transcripts_summary()
+        self.assertEqual(self.w.transcripts_page.summary.text(), 'b')
+
+    def test_the_button_carries_the_subtitles_icon(self):
+        button = self.w.findChild(QPushButton, 'transcripts_open_window_button')
+        self.assertFalse(button.icon().isNull())
+
+
 class VerticalColumn(unittest.TestCase):
     """rc.5 item 16: the tabs are a vertical tabular menu with an icon on every item."""
 
@@ -232,9 +280,9 @@ class Sections(unittest.TestCase):
         self.w = build(self)
 
     def test_about_and_diagnostics_are_not_settings_tabs(self):     # rc.8 item 9
-        self.assertEqual(tab_titles(self.w)[2:4], ['診斷', '關於'])
-        self.assertNotIn('關於', tab_titles(self.w)[4:])
-        self.assertNotIn('診斷', tab_titles(self.w)[4:])
+        self.assertEqual(tab_titles(self.w)[3:5], ['診斷', '關於'])
+        self.assertNotIn('關於', tab_titles(self.w)[5:])
+        self.assertNotIn('診斷', tab_titles(self.w)[5:])
         self.assertEqual(self.w.windowTitle(), 'WhisperNib')
 
     def test_settings_still_work(self):

@@ -2417,8 +2417,10 @@ class TraySpec(Base):
         self.assertEqual(kw['on_open_logs'], host.open_log_folder)
         self.assertEqual(kw['on_exit'], host.exit_app)
         self.assertEqual(kw['log_dir_text'], '/the/logs')
+        # #14 (plan Task 11): the 「逐字稿」 item is the one addition to the rc.5 menu
+        self.assertEqual(kw['on_transcripts'], host.open_transcripts_window)
         self.assertEqual(set(kw), {'on_open_window', 'on_correct', 'on_open_logs', 'on_exit',
-                                   'add_update_actions', 'log_dir_text'})
+                                   'add_update_actions', 'log_dir_text', 'on_transcripts'})
 
     def test_the_attributes_other_code_reads_are_kept_and_the_tray_is_shown(self):
         host, cls = self.create(None)
