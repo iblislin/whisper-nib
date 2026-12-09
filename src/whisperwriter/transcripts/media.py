@@ -1,0 +1,324 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+FFmpeg as the offline transcriber's decoder (#14).
+
+A media file (MP4, MKV, M4A, ...) goes in, 16 kHz mono signed 16-bit little-endian PCM comes
+out: into a temp file for the whole recording (decode_to_pcm, with progress and cancel), or into
+memory for a short clip (decode_clip, what the correction panel plays). FFmpeg runs as a child
+process, never linked in: the Windows build ships a decode-only LGPL FFmpeg next to the app
+(`<install dir>/ffmpeg/ffmpeg.exe`), Linux uses the `ffmpeg` on PATH.
+
+Everything that goes wrong is a MediaError whose `kind` the window turns into a sentence:
+
+    no_ffmpeg       no usable FFmpeg (not found, or it would not start)
+    no_audio        the file has no audio stream
+    decode_failed   FFmpeg refused the file; `detail` is its last stderr line
+    cancelled       the caller's `cancelled()` returned True
+
+The decoder is the first audio stream (`-map 0:a:0`); a recording with several audio tracks
+is transcribed from track 0.
+"""
+import collections
+import os
+import queue
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import uuid
+
+from whisperwriter import app_paths
+from whisperwriter import pdeathsig
+from whisperwriter import win_job
+
+FFMPEG_ENV = 'WHISPERNIB_FFMPEG'
+BUNDLED_FFMPEG = ('ffmpeg', 'ffmpeg.exe')   # relative to the install dir, frozen build only
+
+SAMPLE_RATE = 16000
+POLL_S = 0.1                # how often decode_to_pcm looks at `cancelled()`
+KILL_AFTER_S = 2.0          # SIGTERM / TerminateProcess first, a kill after this long
+PROBE_TIMEOUT_S = 60.0
+CLIP_TIMEOUT_S = 120.0
+STDERR_LINES = 200          # kept of FFmpeg's stderr, for the error message
+
+TEMP_PREFIX = 'whispernib-transcript-'
+_TEMP_NAME = re.compile(r'^' + re.escape(TEMP_PREFIX) + r'(\d+)-[0-9a-f]+\.pcm$')
+
+_DURATION = re.compile(r'^\s*Duration:\s*(\d+):(\d{2}):(\d{2}(?:\.\d+)?)', re.MULTILINE)
+_AUDIO_STREAM = re.compile(r'^\s*Stream #\d+:\d+.*?: Audio:', re.MULTILINE)
+_NO_STREAM = re.compile(r"^.*Stream map '[^']*' matches no streams.*$", re.MULTILINE)
+_OUT_TIME_US = re.compile(r'^out_time_us=(\d+)$')
+
+
+class MediaError(Exception):
+    """`kind` is one of 'no_ffmpeg', 'no_audio', 'decode_failed', 'cancelled'."""
+
+    def __init__(self, kind, detail=''):
+        super().__init__(f'{kind}: {detail}' if detail else kind)
+        self.kind = kind
+        self.detail = detail
+
+
+def ffmpeg_path(frozen=None, executable=None, environ=None):
+    """
+    The FFmpeg to use, or None.
+
+    The bundled one (frozen build, when the file is there), then the file `$WHISPERNIB_FFMPEG`
+    names, then `ffmpeg` on PATH.
+    """
+    environ = os.environ if environ is None else environ
+    if app_paths.is_frozen(frozen):
+        bundled = os.path.join(app_paths.install_dir(frozen, executable), *BUNDLED_FFMPEG)
+        if os.path.isfile(bundled):
+            return bundled
+    override = environ.get(FFMPEG_ENV)
+    if override and os.path.isfile(override):
+        return override
+    return shutil.which('ffmpeg', path=environ.get('PATH', ''))
+
+
+def _last_line(text):
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return lines[-1] if lines else ''
+
+
+def _failure(stderr_text):
+    """The MediaError for an FFmpeg run that exited non-zero with `stderr_text`."""
+    m = _NO_STREAM.search(stderr_text)
+    if m:
+        return MediaError('no_audio', m.group(0).strip())
+    return MediaError('decode_failed', _last_line(stderr_text) or 'ffmpeg failed')
+
+
+def _spawn(cmd, **kwargs):
+    """
+    Start FFmpeg the way whisper-server is started: no console window on Windows, and gone
+    with the app on Linux (pdeathsig) and on Windows (the app's kill-on-close job).
+    """
+    if not cmd[0]:
+        raise MediaError('no_ffmpeg', 'ffmpeg was not found')
+    kwargs.setdefault('stdin', subprocess.DEVNULL)
+    kwargs['creationflags'] = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+    try:
+        proc = pdeathsig.spawn(subprocess.Popen, cmd, **kwargs)
+    except OSError as e:
+        raise MediaError('no_ffmpeg', f'cannot start ffmpeg: {e}') from e
+    try:
+        win_job.bind_to_app(proc)
+    except OSError:
+        pass        # only the "app crashed" case stays uncovered; the decode itself is fine
+    return proc
+
+
+def _stop(proc):
+    """Ask FFmpeg to stop, and kill it when it has not after KILL_AFTER_S."""
+    if proc.poll() is not None:
+        return
+    proc.terminate()
+    try:
+        proc.wait(KILL_AFTER_S)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+
+
+def _remove(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def probe_duration(path, ffmpeg):
+    """
+    Length of the recording in seconds, or None when FFmpeg does not know (`Duration: N/A`).
+
+    Raises MediaError('no_audio') when the file has no audio stream, ('decode_failed') when
+    it cannot be read at all.
+    """
+    proc = _spawn([ffmpeg, '-nostdin', '-hide_banner', '-i', path],
+                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    try:
+        _, err = proc.communicate(timeout=PROBE_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.communicate()
+        raise MediaError('decode_failed', 'ffmpeg did not answer') from None
+    text = err.decode('utf-8', errors='replace')
+    if not _AUDIO_STREAM.search(text):
+        if 'Input #' in text:           # it read the container and found no audio in it
+            raise MediaError('no_audio', 'the file has no audio stream')
+        raise MediaError('decode_failed', _last_line(text) or 'ffmpeg could not read the file')
+    m = _DURATION.search(text)
+    if not m:
+        return None
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+
+
+def decode_to_pcm(path, ffmpeg, out_path, on_progress, cancelled):
+    """
+    Decode the first audio stream of `path` to raw 16 kHz mono s16le in `out_path`.
+
+    `on_progress(seconds)` gets the decoded position as FFmpeg reports it; `cancelled()` is
+    polled every POLL_S, also while FFmpeg is silent, and a True stops FFmpeg (killed after
+    KILL_AFTER_S) and raises MediaError('cancelled'). Returns the number of samples written.
+    On any failure the partial `out_path` is removed.
+    """
+    cmd = [ffmpeg, '-nostdin', '-hide_banner', '-v', 'error', '-i', path, '-map', '0:a:0', '-vn',
+           '-ac', '1', '-ar', str(SAMPLE_RATE), '-f', 's16le', '-progress', 'pipe:1', '-nostats',
+           out_path]
+    proc = _spawn(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    progress = queue.Queue()
+    stderr_lines = collections.deque(maxlen=STDERR_LINES)
+
+    def read_progress():
+        for line in proc.stdout:
+            progress.put(line.decode('utf-8', errors='replace').strip())
+        progress.put(None)
+
+    def read_stderr():
+        for line in proc.stderr:
+            stderr_lines.append(line.decode('utf-8', errors='replace'))
+
+    readers = [threading.Thread(target=read_progress, daemon=True),
+               threading.Thread(target=read_stderr, daemon=True)]
+    for reader in readers:
+        reader.start()
+    done = False
+    try:
+        eof = False
+        while not eof:
+            if cancelled():
+                _stop(proc)
+                raise MediaError('cancelled')
+            try:
+                line = progress.get(timeout=POLL_S)
+            except queue.Empty:
+                continue
+            if line is None:
+                eof = True
+                continue
+            m = _OUT_TIME_US.match(line)
+            if m:       # "N/A" (or a negative stand-in) is not a position
+                on_progress(int(m.group(1)) / 1e6)
+        while proc.poll() is None:      # stdout is closed: FFmpeg is about to exit
+            if cancelled():
+                _stop(proc)
+                raise MediaError('cancelled')
+            try:
+                proc.wait(POLL_S)
+            except subprocess.TimeoutExpired:
+                pass
+        for reader in readers:
+            reader.join(KILL_AFTER_S)
+        if proc.returncode != 0:
+            raise _failure(''.join(stderr_lines))
+        try:
+            samples = os.path.getsize(out_path) // 2
+        except OSError as e:
+            raise MediaError('decode_failed', f'no output was written: {e}') from e
+        done = True
+        return samples
+    finally:
+        _stop(proc)
+        for reader in readers:
+            reader.join(KILL_AFTER_S)
+        proc.stdout.close()
+        proc.stderr.close()
+        if not done:
+            _remove(out_path)
+
+
+def decode_clip(path, ffmpeg, start_s, duration_s):
+    """
+    `duration_s` seconds of the first audio stream from `start_s`, as 16 kHz mono s16le bytes.
+
+    `-ss` goes before `-i`, so FFmpeg seeks instead of decoding up to the start.
+    """
+    cmd = [ffmpeg, '-nostdin', '-hide_banner', '-v', 'error', '-ss', f'{start_s:g}', '-i', path,
+           '-t', f'{duration_s:g}', '-map', '0:a:0', '-vn', '-ac', '1', '-ar', str(SAMPLE_RATE),
+           '-f', 's16le', 'pipe:1']
+    proc = _spawn(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        data, err = proc.communicate(timeout=CLIP_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.communicate()
+        raise MediaError('decode_failed', 'ffmpeg did not answer') from None
+    if proc.returncode != 0:
+        raise _failure(err.decode('utf-8', errors='replace'))
+    return data
+
+
+def temp_pcm_path():
+    """A new temp file name for decode_to_pcm; the pid in it lets sweep_stale_temp find leftovers."""
+    return os.path.join(tempfile.gettempdir(), f'{TEMP_PREFIX}{os.getpid()}-{uuid.uuid4().hex}.pcm')
+
+
+def pid_alive(pid):
+    """Whether a process with this id exists."""
+    if pid <= 0:
+        return False
+    if sys.platform == 'win32':
+        return _pid_alive_windows(pid)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True             # it exists, it is somebody else's
+    except (OverflowError, ValueError, OSError):
+        return False
+    return True
+
+
+def _pid_alive_windows(pid):
+    import ctypes
+    from ctypes import wintypes
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    ERROR_ACCESS_DENIED = 5
+    STILL_ACTIVE = 259
+    k = ctypes.WinDLL('kernel32', use_last_error=True)
+    k.OpenProcess.restype = wintypes.HANDLE
+    k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    try:
+        handle = k.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    except (OverflowError, ctypes.ArgumentError):
+        return False
+    if not handle:
+        return ctypes.get_last_error() == ERROR_ACCESS_DENIED
+    try:
+        code = wintypes.DWORD()
+        return bool(k.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == STILL_ACTIVE
+    finally:
+        k.CloseHandle(handle)
+
+
+def sweep_stale_temp(alive=pid_alive, directory=None):
+    """
+    Delete the temp PCM files an earlier run left behind (it crashed or was killed mid-job).
+
+    Only `whispernib-transcript-<pid>-<hex>.pcm` in the temp folder, and only when that pid is
+    not alive. Returns how many files were removed.
+    """
+    folder = directory or tempfile.gettempdir()
+    removed = 0
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return 0
+    for name in names:
+        m = _TEMP_NAME.match(name)
+        if not m or alive(int(m.group(1))):
+            continue
+        try:
+            os.remove(os.path.join(folder, name))
+        except OSError:
+            continue
+        removed += 1
+    return removed
