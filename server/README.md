@@ -13,6 +13,13 @@ This snapshot exists so the code has history; the redesign is planned for 0.3.0 
 | `Dockerfile` | python:3.11-slim + faster-whisper 1.0.2 / CTranslate2 4.2.1 + cuBLAS/cuDNN 8 wheels |
 | `serve.sh` | start / stop / status on the shared host: binds 127.0.0.1 only, GPU 1 by default, key kept out of argv; `ensure-key` creates the key file (0600) and announces its path |
 
+**Deployment (0.3.0): Compose replaces `serve.sh`.** The gateway, a backend image and the key store
+run as the Compose project in [`deploy/compose/`](../deploy/compose/README.md): one published
+port on `127.0.0.1`, the backend on an internal network, keys as files, one named GPU
+(`GPU_ID`) on a shared host, `docker compose down -v` to remove everything. `serve.sh` and the
+snapshot `Dockerfile` stay until 0.3.x so the running server can be moved over without a gap, then
+they are deleted (the repository-layout rule: an obsolete script is removed, not parked).
+
 **Authentication.** The key file holds one key per line. The server refuses to start when the file
 is missing or has no key, unless the environment variable `ALLOW_NO_AUTH=1` is set — then it runs
 without authentication and logs a warning at start-up. `serve.sh` always provisions a key, so this

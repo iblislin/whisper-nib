@@ -1,0 +1,122 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+#
+# The WhisperNib transcription server as a Compose project (#21, server plan Task 18): the
+# gateway (API keys, limits, the contract's /health, server-side post-processing) in front of one
+# decoding backend. This is the base file; add one overlay for the hardware:
+#
+#   docker compose -f compose.yaml -f compose.cuda.yaml   up -d   # NVIDIA GPU (one named GPU)
+#   docker compose -f compose.yaml -f compose.vulkan.yaml up -d   # AMD / Intel GPU (preview)
+#   docker compose -f compose.yaml -f compose.cpu-ci.yaml up -d   # CPU only: CI and local checks
+#
+# Copy .env.example to .env first, and read README.md (secrets, first key, model download).
+#
+# Parameter names mirror server/DESIGN-deploy.md ("Chart / Compose parameters"). Nothing here is
+# a secret: the backend key is a `secrets:` file, client keys live in the gateway's key store on a
+# named volume, weights are downloaded into a named volume at run time.
+
+name: whisper-server
+
+services:
+  gateway:
+    image: ${IMAGE_PREFIX:-}whisper-server-gateway:${WHISPERNIB_VERSION:?set WHISPERNIB_VERSION, see .env.example}
+    restart: unless-stopped
+    depends_on:
+      - backend
+    # The only published port of the project, on loopback unless the operator sets BIND_ADDRESS.
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-18180}:8000"
+    environment:
+      WHISPERNIB_BACKEND: speaches
+      WHISPERNIB_BACKEND_URL: http://backend:8000
+      WHISPERNIB_BACKEND_KEY_FILE: /run/secrets/backend_key
+      WHISPERNIB_DEFAULT_MODEL: ${MODEL_ID:?set MODEL_ID, see .env.example}
+      # Client keys: the SQLite key store on a named volume. Create it, and the first key, with
+      # `docker compose run --rm --no-deps gateway python -m gateway.keyctl issue ...`
+      # (README.md); the gateway refuses to start without it.
+      WHISPERNIB_KEY_DB: /var/lib/whisper-nib/keys.db
+      WHISPERNIB_MAX_CONCURRENT: ${MAX_CONCURRENT_DECODES:-1}
+      WHISPERNIB_QUEUE_MAX: ${QUEUE_MAX:-8}
+      WHISPERNIB_QUEUE_TIMEOUT_S: ${QUEUE_TIMEOUT_S:-60}
+      WHISPERNIB_MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-26214400}
+      WHISPERNIB_RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-0}
+      WHISPERNIB_DAILY_AUDIO_SECONDS: ${DAILY_AUDIO_SECONDS:-0}
+    secrets:
+      - backend_key
+    volumes:
+      - keydb:/var/lib/whisper-nib
+    networks:
+      - default
+      - private
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  # The decoder. Never published: only the gateway, on the internal `private` network, reaches it.
+  backend:
+    image: ${IMAGE_PREFIX:-}whisper-server:${WHISPERNIB_VERSION:?set WHISPERNIB_VERSION, see .env.example}-${IMAGE_VARIANT:-cuda}
+    restart: unless-stopped
+    environment:
+      WHISPERNIB_BACKEND_KEY_FILE: /run/secrets/backend_key
+      # Weights are fetched on purpose (`model-fetch`, below), never silently at request time.
+      HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-1}
+    secrets:
+      - backend_key
+    volumes:
+      - models:/models
+    networks:
+      - private
+    security_opt:
+      - no-new-privileges:true
+
+  # One-shot: download the model into the `models` volume (the only step that needs the
+  # internet). Not part of `up`; run it with
+  #   docker compose --profile setup run --rm model-fetch
+  # faster-whisper resolves a model by the `main` ref, so the pinned revision is written as that
+  # ref and the backend then runs offline on exactly those bytes.
+  model-fetch:
+    image: ${IMAGE_PREFIX:-}whisper-server:${WHISPERNIB_VERSION:?set WHISPERNIB_VERSION, see .env.example}-${IMAGE_VARIANT:-cuda}
+    profiles:
+      - setup
+    entrypoint:
+      - python
+      - -c
+    command:
+      - |
+        import os, pathlib
+        from huggingface_hub import snapshot_download
+        model, revision = os.environ['MODEL_ID'], os.environ['MODEL_REVISION']
+        snapshot_download(model, revision=revision)
+        ref = pathlib.Path('/models/hf/models--' + model.replace('/', '--') + '/refs/main')
+        ref.parent.mkdir(parents=True, exist_ok=True)
+        ref.write_text(revision)
+        print('model ready:', model)
+    environment:
+      MODEL_ID: ${MODEL_ID:?set MODEL_ID, see .env.example}
+      MODEL_REVISION: ${MODEL_REVISION:?set MODEL_REVISION, see .env.example}
+      HF_HUB_OFFLINE: "0"
+    volumes:
+      - models:/models
+    networks:
+      - default
+
+networks:
+  # `default` has the internet (model-fetch) and carries the published port; `private` is
+  # internal: the backend on it cannot be reached from, or reach, anything outside the project.
+  default: {}
+  private:
+    internal: true
+
+volumes:
+  keydb: {}
+  models: {}
+
+secrets:
+  # One random key shared by the gateway and the backend; a file you create (README.md), mode
+  # readable by UID 10001. Compose mounts it at /run/secrets/backend_key.
+  backend_key:
+    file: ${BACKEND_KEY_FILE:-./secrets/backend-key}

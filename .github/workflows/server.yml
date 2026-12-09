@@ -239,3 +239,125 @@ jobs:
       - name: Remove the test containers
         if: always()
         run: docker rm -f gw be >/dev/null 2>&1 || true
+
+  # compose-smoke: the Compose project (deploy/compose/, #21) as an operator runs it, on the CPU:
+  # the gateway and the CUDA image's backend built from this checkout, a small public model, a key
+  # issued inside the gateway image, and the black-box contract suite against the published port.
+  # Nothing is pushed and no registry login happens; it proves the wiring (secrets as files, the
+  # key store on a volume, the internal backend network, loopback binding), not GPU decoding.
+  compose-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      COMPOSE_PROJECT_NAME: whisper-ci
+      COMPOSE_FILE: deploy/compose/compose.yaml:deploy/compose/compose.cpu-ci.yaml
+      COMPOSE_ENV_FILES: deploy/compose/.env.example
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Install the contract suite's dependencies
+        run: |
+          python -m pip install "poetry==$POETRY_VERSION"
+          poetry install --no-root --only main,test
+
+      # The CUDA base is several GB; the runner's disk is tight.
+      - name: Free disk space
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+
+      # The release version comes from pyproject.toml, the same source the images job tags with
+      # (tests/test_compose_static.py keeps .env.example equal to it). The backend key is a
+      # random file the runner writes; UID 10001 inside the containers must be able to read it.
+      - name: Prepare the version and the backend key
+        run: |
+          set -euo pipefail
+          version="$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")"
+          echo "WHISPERNIB_VERSION=$version" >> "$GITHUB_ENV"
+          echo "BACKEND_KEY_FILE=$RUNNER_TEMP/backend-key" >> "$GITHUB_ENV"
+          ( umask 022; head -c 32 /dev/urandom | base64 | tr -d '=+/\n' > "$RUNNER_TEMP/backend-key" )
+          echo "backend key: $(wc -c < "$RUNNER_TEMP/backend-key") bytes"
+
+      - name: Validate the project
+        run: docker compose -f deploy/compose/compose.yaml -f deploy/compose/compose.cpu-ci.yaml config -q
+
+      - name: Build the images
+        run: docker compose build
+
+      # The only step that needs the model hub: the pinned revision of a small MIT-licensed model
+      # goes into the `models` volume; the backend then runs offline.
+      - name: Download the model
+        run: docker compose --profile setup run --rm model-fetch
+
+      # The key store does not exist yet and the gateway refuses to start without it; keyctl
+      # creates it on the named volume and prints the key once on stdout, into a private file.
+      - name: Issue a client key inside the gateway image
+        run: |
+          set -euo pipefail
+          umask 077
+          docker compose run --rm --no-deps -T gateway \
+            python -m gateway.keyctl issue --owner ci:smoke --name ci-smoke > "$RUNNER_TEMP/key"
+          grep -Eq '^wn_[A-Za-z0-9_-]{43}$' "$RUNNER_TEMP/key"
+          echo "client key: $(wc -c < "$RUNNER_TEMP/key") bytes, mode $(stat -c %a "$RUNNER_TEMP/key")"
+
+      - name: Fetch the test audio (pinned URL and sha256)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/jfk.wav" \
+            https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.9.6/samples/jfk.wav
+          echo "59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e  $RUNNER_TEMP/jfk.wav" \
+            | sha256sum -c -
+
+      - name: Start the project
+        run: |
+          set -euo pipefail
+          docker compose up -d
+          for _ in $(seq 1 150); do
+            curl -fsS http://127.0.0.1:18180/health 2>/dev/null | grep -q '"ready":true' && break
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:18180/health; echo
+          curl -fsS http://127.0.0.1:18180/health | grep -q '"ready":true'
+
+      - name: Exposure checks (loopback only, backend not published, non-root)
+        run: |
+          set -euo pipefail
+          gateway_port="$(docker compose port gateway 8000)"
+          echo "gateway published on: $gateway_port"
+          test "$gateway_port" = 127.0.0.1:18180
+          # An unpublished port prints ":0" (or nothing) here; anything else is a published one.
+          backend_port="$(docker compose port backend 8000 2>/dev/null || true)"
+          case "$backend_port" in
+            ''|:0) echo "backend published: no" ;;
+            *) echo "the backend is published on $backend_port" >&2; exit 1 ;;
+          esac
+          test "$(docker compose exec -T gateway id -u)" = 10001
+          test "$(docker compose exec -T backend id -u)" = 10001
+          # The backend is on an internal network: it has no route out.
+          if docker compose exec -T backend python -c \
+              "import socket; socket.create_connection(('1.1.1.1', 53), 3)" 2>/dev/null; then
+            echo "the backend reached the internet" >&2
+            exit 1
+          fi
+          echo "backend egress: none"
+
+      - name: Contract suite against the published port
+        run: |
+          poetry run python tools/contract_check.py --url http://127.0.0.1:18180 \
+            --key-file "$RUNNER_TEMP/key" --audio "$RUNNER_TEMP/jfk.wav" \
+            --expect-capability post_processing --max-upload-bytes 26214400
+
+      - name: Container logs on failure
+        if: failure()
+        run: |
+          # Startup and access lines of the throwaway test project; no real traffic ran.
+          docker compose ps -a || true
+          docker compose logs --no-color --tail 60 gateway backend || true
+
+      - name: Tear the project down (containers, network, volumes)
+        if: always()
+        run: docker compose down -v
