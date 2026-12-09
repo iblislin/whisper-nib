@@ -47,10 +47,15 @@ model unless the gateway has a default one. The database is created with mode `0
 
 `/health` is never limited. The rate limit and the quota are counted in memory per gateway process
 (a restart resets them) and per key id; every key of the static key file shares one bucket, as does
-a server run with `ALLOW_NO_AUTH=1`. The quota prices an upload by the duration its WAV header
-declares (never more than the samples present); any other format is priced at its size over 32000
-bytes a second, so a compressed upload counts for less than it lasts. A request that is refused or
-fails before a transcript comes back is not charged.
+a server run with `ALLOW_NO_AUTH=1`. The quota never trusts a header: a WAV with a plausible
+format (8-192 kHz, 1-8 channels, 8/16/24/32-bit PCM or 32-bit float) is priced from that format
+and every byte after its `data` header, whatever the header's own byte rate or data size claim,
+and never below its size over the densest accepted format; any other upload is priced at its size
+over 32000 bytes a second, so a compressed upload counts for less than it lasts. A request is
+refunded only when the work provably never reached the decoder: the queue refused it, it was
+cancelled while waiting, or the upstream failed in a way that shows nothing started (connection
+never made, the gateway's key, the model or the upload size refused). A timeout, a dropped
+connection, a 5xx or a malformed reply stays charged, because the decode may have finished.
 
 Not in the repository (see `.gitignore`):
 

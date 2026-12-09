@@ -26,6 +26,8 @@ import httpx
 log = logging.getLogger('whispernib.gateway')
 
 READY_TIMEOUT_S = 2.0
+# httpx failures that prove the request body never reached the upstream.
+_NOT_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 
 
 class BackendError(Exception):
@@ -35,12 +37,20 @@ class BackendError(Exception):
     rejected     422 (the upstream refused the request's values)
     no_model     422 naming `model` (the upstream does not have the requested model)
     too_large    413
+
+    `processed` says whether the upstream may have done the work. It is False only when the
+    failure proves it never started (the connection was never made, the upstream refused the
+    gateway's key or the model or the upload size before decoding, or the gateway never sent
+    the request): the daily quota is refunded for those and for nothing else. A timeout, a
+    dropped connection, a 5xx or a malformed reply can all follow a finished decode, so the
+    default is True and the seconds stay charged.
     """
 
-    def __init__(self, kind, status=None):
+    def __init__(self, kind, status=None, processed=True):
         super().__init__(kind)
         self.kind = kind
         self.status = status
+        self.processed = processed
 
 
 class Backend(Protocol):
@@ -109,11 +119,11 @@ class _HttpBackend:
         if status in (401, 403):
             log.error("%s upstream refused the gateway's key (HTTP %d): check "
                       'WHISPERNIB_BACKEND_KEY_FILE', self.name, status)
-            return BackendError('unavailable', status)
+            return BackendError('unavailable', status, processed=False)
         if status == 404:
-            return BackendError('no_model', status)
+            return BackendError('no_model', status, processed=False)
         if status == 413:
-            return BackendError('too_large', status)
+            return BackendError('too_large', status, processed=False)
         if status in (400, 422):
             log.info('%s upstream rejected a request (HTTP %d)', self.name, status)
             return BackendError('rejected', status)
@@ -128,7 +138,11 @@ class _HttpBackend:
 
     async def transcribe(self, audio, filename, fields):
         form = self._upstream_fields(fields)
-        model = await self._model_for(fields)
+        try:
+            model = await self._model_for(fields)
+        except BackendError as err:
+            err.processed = False       # nothing was sent yet
+            raise
         if model:
             form['model'] = model
         form['response_format'] = 'json'
@@ -139,7 +153,7 @@ class _HttpBackend:
                     files={'file': (filename or 'audio.wav', audio, 'application/octet-stream')})
         except httpx.HTTPError as err:
             log.warning('%s upstream unreachable (%s)', self.name, type(err).__name__)
-            raise BackendError('unavailable')
+            raise BackendError('unavailable', processed=not isinstance(err, _NOT_SENT))
         if reply.status_code != 200:
             raise self._error(reply.status_code)
         try:

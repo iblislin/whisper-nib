@@ -21,6 +21,7 @@ Run: REQUIRE_GATEWAY_DEPS=1 PYTHONPATH=src:server ~/venv/whisper-nib-gateway/bin
 import asyncio
 import io
 import os
+import struct
 import sys
 import tempfile
 import threading
@@ -35,6 +36,7 @@ for _p in (os.path.join(REPO, 'server'), os.path.join(REPO, 'src'), REPO):
 MISSING = None
 try:
     import fastapi  # noqa: F401
+    import httpx
     import keyauth
     from fastapi.testclient import TestClient
 
@@ -60,6 +62,19 @@ def tiny_wav(seconds=0.2, rate=16000):
         w.setframerate(rate)
         w.writeframes(b'\0\0' * int(rate * seconds))
     return buf.getvalue()
+
+
+def raw_wav(data, rate=16000, channels=1, bits=16, byte_rate=None, tag=1, data_size=None):
+    """A WAV the test controls byte for byte: the header fields may lie. `byte_rate` and
+    `data_size` default to the true values."""
+    if byte_rate is None:
+        byte_rate = rate * channels * bits // 8
+    fmt = struct.pack('<HHIIHH', tag, channels, rate, byte_rate, max(1, channels * bits // 8),
+                      bits)
+    size = len(data) if data_size is None else data_size
+    body = b'WAVE' + b'fmt ' + struct.pack('<I', len(fmt)) + fmt + b'data' + \
+        struct.pack('<I', size) + data
+    return b'RIFF' + struct.pack('<I', len(body)) + body
 
 
 class Clock:
@@ -367,6 +382,50 @@ class AudioSecondsTest(unittest.TestCase):
         self.assertEqual(limits.audio_seconds(b'RIFF-not-really-a-wave-file'),
                          len(b'RIFF-not-really-a-wave-file') / 32000)
 
+    # The header is the client's: nothing in it may make an upload cheaper than its bytes say.
+    def test_a_huge_byte_rate_in_the_header_is_not_trusted(self):
+        for byte_rate in (0xFFFFFFFF, 0x7FFFFFFF, 10**6):
+            with self.subTest(byte_rate=byte_rate):
+                audio = raw_wav(b'\0' * 64000, byte_rate=byte_rate)
+                self.assertGreaterEqual(limits.audio_seconds(audio), 64000 / 32000)
+
+    def test_a_zero_byte_rate_does_not_change_the_charge(self):
+        self.assertAlmostEqual(limits.audio_seconds(raw_wav(b'\0' * 64000, byte_rate=0)), 2.0,
+                               places=3)
+
+    def test_an_implausible_format_is_charged_by_its_bytes(self):
+        data = b'\0' * 64000
+        for name, kwargs in (('sample_rate 1', {'rate': 1}), ('sample_rate 0', {'rate': 0}),
+                             ('sample_rate 10 MHz', {'rate': 10_000_000}),
+                             ('0 channels', {'channels': 0}), ('200 channels', {'channels': 200}),
+                             ('12 bits', {'bits': 12}), ('0 bits', {'bits': 0}),
+                             ('unknown format tag', {'tag': 85})):
+            with self.subTest(name):
+                audio = raw_wav(data, **kwargs)
+                self.assertGreaterEqual(limits.audio_seconds(audio), len(audio) / 32000)
+
+    def test_a_lying_data_chunk_size_does_not_hide_the_samples_present(self):
+        for declared in (0, 1, 1000, 0xFFFFFFFF):
+            with self.subTest(declared=declared):
+                audio = raw_wav(b'\0' * 64000, data_size=declared)
+                self.assertAlmostEqual(limits.audio_seconds(audio), 2.0, places=3)
+
+    def test_every_plausible_format_is_priced_from_its_own_parameters(self):
+        for rate, channels, bits, tag in ((8000, 1, 8, 1), (44100, 2, 16, 1), (48000, 1, 24, 1),
+                                          (16000, 1, 32, 1), (16000, 1, 32, 3),
+                                          (16000, 1, 16, 0xFFFE)):
+            with self.subTest(rate=rate, channels=channels, bits=bits, tag=tag):
+                per_second = rate * channels * bits // 8
+                audio = raw_wav(b'\0' * (per_second * 3), rate=rate, channels=channels,
+                                bits=bits, tag=tag)
+                self.assertAlmostEqual(limits.audio_seconds(audio), 3.0, places=3)
+
+    def test_nothing_costs_less_than_the_fastest_plausible_format_implies(self):
+        data = b'\0' * (25 * 1024 * 1024)
+        audio = raw_wav(data, rate=192000, channels=8, bits=32)   # the densest header we accept
+        self.assertGreaterEqual(limits.audio_seconds(audio), len(audio) / limits.MAX_BYTE_RATE)
+        self.assertGreater(limits.audio_seconds(audio), 4.0)
+
 
 # ---- through the HTTP endpoint ---------------------------------------------------------------
 
@@ -622,14 +681,41 @@ class QuotaEndpointTest(LimitsCase):
         self.clock.now += 12 * 3600                          # 00:00 UTC: a new day
         self.assertEqual(post(client, audio=tiny_wav(0.4)).status_code, 200)
 
-    def test_a_failed_decode_does_not_use_up_the_quota(self):
+    def failing(self, error):
         class Failing(backends.FakeBackend):
             async def transcribe(self, audio, filename, fields):
-                raise backends.BackendError('unavailable')
+                raise error
+        return Failing()
 
-        client = self.client(Failing(), daily_audio_seconds=1)
-        for _ in range(4):      # each would exhaust a 1 s quota if a failure were charged
-            self.assertEqual(post(client, audio=tiny_wav(0.9)).status_code, 503)
+    def test_work_the_upstream_never_took_is_refunded(self):
+        for name, error, status in (
+                ('not reachable', backends.BackendError('unavailable', processed=False), 503),
+                ('unknown model', backends.BackendError('no_model', 404, processed=False), 422),
+                ('gateway key refused',
+                 backends.BackendError('unavailable', 403, processed=False), 503),
+                ('too large', backends.BackendError('too_large', 413, processed=False), 413)):
+            with self.subTest(name):
+                client = self.client(self.failing(error), daily_audio_seconds=1)
+                for _ in range(4):   # each would exhaust a 1 s quota if the failure were charged
+                    self.assertEqual(post(client, audio=tiny_wav(0.9)).status_code, status)
+
+    def test_work_the_upstream_may_have_done_is_charged(self):
+        # A client must not be able to make the upstream decode and get the charge back by
+        # inducing a timeout or a malformed reply.
+        for name, error in (
+                ('timeout or malformed reply', backends.BackendError('unavailable')),
+                ('upstream 5xx', backends.BackendError('unavailable', 500)),
+                ('upstream rejected after reading', backends.BackendError('rejected', 422))):
+            with self.subTest(name):
+                client = self.client(self.failing(error), daily_audio_seconds=1)
+                self.assertEqual(post(client, audio=tiny_wav(0.9)).status_code in (422, 503), True)
+                reply = post(client, audio=tiny_wav(0.9))       # 1.8 s of a 1 s day
+                self.assertEqual(reply.status_code, 429, name)
+                self.assertEqual(reply.json()['error']['code'], 'quota_exceeded')
+
+    def test_a_backend_error_defaults_to_work_done(self):
+        self.assertTrue(backends.BackendError('unavailable').processed)
+        self.assertFalse(backends.BackendError('unavailable', processed=False).processed)
 
     def test_a_refused_request_is_not_charged(self):
         gate, started = threading.Event(), threading.Event()
@@ -650,6 +736,79 @@ class QuotaEndpointTest(LimitsCase):
         client = self.client(backends.FakeBackend(), daily_audio_seconds=1)
         self.assertEqual(post(client, audio=b'ID3' + b'\0' * 20000).status_code, 200)   # 0.63 s
         self.assertEqual(post(client, audio=b'ID3' + b'\0' * 20000).status_code, 429)
+
+
+@unittest.skipIf(MISSING, MISSING)
+class BackendProcessedTest(unittest.TestCase):
+    """Which upstream failures prove the work was never started (`processed` False, so the
+    quota is refunded) and which leave it possibly done (True, so it stays charged)."""
+
+    def error_for(self, handler, **kwargs):
+        backend = backends.SpeachesBackend(
+            'http://upstream.invalid', api_key='k', default_model='m',
+            transport=httpx.MockTransport(handler), **kwargs)
+        with self.assertRaises(backends.BackendError) as caught:
+            asyncio.run(backend.transcribe(b'\0' * 100, 'a.wav', {}))
+        return caught.exception
+
+    def status(self, code, **kw):
+        return self.error_for(lambda request: httpx.Response(code, json={'detail': 'x'}, **kw))
+
+    def raising(self, exc):
+        def handler(request):
+            raise exc('simulated', request=request)
+        return self.error_for(handler)
+
+    def test_statuses_that_mean_not_processed(self):
+        for code, kind in ((401, 'unavailable'), (403, 'unavailable'), (404, 'no_model'),
+                           (413, 'too_large')):
+            with self.subTest(code):
+                err = self.status(code)
+                self.assertEqual(err.kind, kind)
+                self.assertFalse(err.processed)
+
+    def test_statuses_that_may_follow_work(self):
+        for code in (400, 422, 500, 502, 503):
+            with self.subTest(code):
+                self.assertTrue(self.status(code).processed)
+
+    def test_a_reply_without_text_is_processed(self):
+        err = self.error_for(lambda request: httpx.Response(200, json={'nope': 1}))
+        self.assertTrue(err.processed)
+        err = self.error_for(lambda request: httpx.Response(200, text='not json'))
+        self.assertTrue(err.processed)
+
+    def test_connection_failures_before_the_request_was_sent_are_not_processed(self):
+        for exc in (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
+            with self.subTest(exc.__name__):
+                self.assertFalse(self.raising(exc).processed)
+
+    def test_failures_after_the_request_was_sent_are_processed(self):
+        for exc in (httpx.ReadTimeout, httpx.ReadError, httpx.WriteTimeout,
+                    httpx.RemoteProtocolError):
+            with self.subTest(exc.__name__):
+                self.assertTrue(self.raising(exc).processed)
+
+    def test_a_model_lookup_that_fails_means_nothing_was_sent(self):
+        sent = []
+
+        def handler(request):
+            sent.append(request.url.path)
+            return httpx.Response(500)     # /v1/models fails; no model is configured
+        backend = backends.SpeachesBackend('http://upstream.invalid', api_key='k',
+                                           transport=httpx.MockTransport(handler))
+        with self.assertRaises(backends.BackendError) as caught:
+            asyncio.run(backend.transcribe(b'\0' * 100, 'a.wav', {}))
+        self.assertEqual(sent, ['/v1/models'])
+        self.assertFalse(caught.exception.processed)
+
+    def test_localai_follows_the_same_rules(self):
+        backend = backends.LocalAIBackend(
+            'http://upstream.invalid', api_key='k',
+            transport=httpx.MockTransport(lambda request: httpx.Response(401, json={})))
+        with self.assertRaises(backends.BackendError) as caught:
+            asyncio.run(backend.transcribe(b'\0' * 100, 'a.wav', {}))
+        self.assertFalse(caught.exception.processed)
 
 
 class UploadLimitEndpointTest(LimitsCase):

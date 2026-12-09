@@ -303,9 +303,13 @@ def create_app(settings, backend, clock=None):
             if name not in backend.capabilities:
                 fields.pop(name, None)
 
-        # The daily quota is charged on admission and refunded unless a transcript came back,
-        # so a refused or failed request costs the key nothing.
+        # The daily quota is charged on admission and refunded only for work that provably never
+        # reached the decoder: a refusal by the queue, a request cancelled while it waited, or an
+        # upstream failure that says nothing was started (BackendError.processed False). A
+        # timeout, a dropped connection or a malformed reply may follow a finished decode, so
+        # those stay charged: a client must not be able to get audio decoded and the seconds back.
         charge = None
+        forwarded = False
         if quota is not None:
             seconds = limits.audio_seconds(audio)
             wait = quota.reserve(key, seconds)
@@ -317,11 +321,13 @@ def create_app(settings, backend, clock=None):
         try:
             try:
                 async with queue:    # only the decode holds a slot; post-processing does not
+                    forwarded = True
                     raw = await backend.transcribe(audio, filename, fields)
             except limits.QueueFull as full:
                 status = 503
                 return queue_full(full)
             except backends_mod.BackendError as err:
+                forwarded = err.processed
                 if err.kind == 'no_model':
                     status = 422
                     return field_error('model')
@@ -334,7 +340,6 @@ def create_app(settings, backend, clock=None):
                     return upload_too_large()
                 status = 503
                 return unavailable()
-            charge = None      # a transcript came back: the audio was used
             if options is None:
                 text, body = raw, {'text': raw}
             else:
@@ -344,7 +349,7 @@ def create_app(settings, backend, clock=None):
                 return PlainTextResponse(text)
             return JSONResponse(body)
         finally:
-            if charge is not None:
+            if charge is not None and not forwarded:
                 quota.refund(key, *charge)
             log.info('transcribe status=%d bytes=%d backend=%s model=%s post_processing=%s '
                      'seconds=%.2f', status, len(audio), backend.name,

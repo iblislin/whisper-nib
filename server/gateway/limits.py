@@ -25,6 +25,7 @@ PRIVACY: nothing here sees or logs anything but counts, sizes and durations.
 """
 import asyncio
 import math
+import struct
 import time
 
 __all__ = ['BodyTooLarge', 'DecodeQueue', 'QueueFull', 'Quota', 'RateLimiter', 'audio_seconds',
@@ -165,10 +166,23 @@ class Quota:
             self._used[key] = (day, max(0.0, used - seconds))
 
 
+_PCM, _FLOAT, _EXTENSIBLE = 1, 3, 0xFFFE
+_SAMPLE_RATES = range(8000, 192001)
+_CHANNELS = range(1, 9)
+_BITS = (8, 16, 24, 32)
+# The densest format the header check accepts: 192 kHz, 8 channels, 32 bits. No accepted WAV
+# carries more bytes per second, so nothing is priced below len(audio) / MAX_BYTE_RATE.
+MAX_BYTE_RATE = 192000 * 8 * 4
+
+
 def _wav_seconds(audio):
-    """The duration a RIFF/WAVE header declares, bounded by the samples actually present (a
-    header must not buy a long upload a short price), or None when this is not a WAV we can
-    read."""
+    """The seconds of audio a RIFF/WAVE upload holds, or None when it is not a WAV with a
+    plausible format (the caller then prices it by size).
+
+    The header is the client's. The byte rate it states is never read: the rate is derived from
+    the sample rate, channel count and sample width, which are validated first. The data chunk's
+    declared size is never trusted either (a client can declare 1, or 0xFFFFFFFF): every byte
+    after the data chunk's header counts as samples."""
     if len(audio) < 12 or audio[:4] != b'RIFF' or audio[8:12] != b'WAVE':
         return None
     byte_rate = 0
@@ -176,27 +190,34 @@ def _wav_seconds(audio):
     while pos + 8 <= len(audio):
         chunk, size = audio[pos:pos + 4], int.from_bytes(audio[pos + 4:pos + 8], 'little')
         body = pos + 8
-        if chunk == b'fmt ' and size >= 16 and body + 12 <= len(audio):
-            byte_rate = int.from_bytes(audio[body + 8:body + 12], 'little')
+        if chunk == b'fmt ' and size >= 16 and body + 16 <= len(audio):
+            tag, channels, rate, _stated_rate, _align, bits = struct.unpack_from(
+                '<HHIIHH', audio, body)
+            plausible = (tag in (_PCM, _FLOAT, _EXTENSIBLE) and channels in _CHANNELS
+                         and rate in _SAMPLE_RATES and bits in _BITS
+                         and (tag != _FLOAT or bits == 32))
+            byte_rate = rate * channels * bits // 8 if plausible else 0
         elif chunk == b'data':
             if byte_rate <= 0:
                 return None
-            present = len(audio) - body
-            # A streamed WAV declares 0 or 0xFFFFFFFF for "until the end".
-            declared = size if 0 < size < present else present
-            return declared / byte_rate
+            return (len(audio) - body) / byte_rate
         pos = body + size + (size & 1)
     return None
 
 
 def audio_seconds(audio):
-    """What the daily quota charges an upload: the duration its WAV header declares, else its
-    size over 32000 bytes a second (the app's 16 kHz 16-bit mono). The upstreams decode any
-    format ffmpeg reads, so a non-WAV upload is not refused; but a compressed one lasts longer
-    than this estimate says (an MP3 at 128 kbit/s is priced at half its length). The estimate
-    is documented in server/README.md ("Gateway limits")."""
+    """What the daily quota charges an upload, never less than its bytes imply.
+
+    A WAV with a plausible format is priced from the format it declares (see _wav_seconds) and
+    never below len(audio) / MAX_BYTE_RATE. Anything else (another container, or a WAV header
+    that does not make sense) is priced at its size over 32000 bytes a second, the app's 16 kHz
+    16-bit mono. The upstreams decode any format ffmpeg reads, so a non-WAV upload is not
+    refused; but a compressed one lasts longer than this estimate says (an MP3 at 128 kbit/s is
+    priced at half its length). Documented in server/README.md ("Gateway limits")."""
     seconds = _wav_seconds(audio)
-    return len(audio) / WAV_BYTES_PER_SECOND if seconds is None else seconds
+    if seconds is None:
+        return len(audio) / WAV_BYTES_PER_SECOND
+    return max(seconds, len(audio) / MAX_BYTE_RATE)
 
 
 def limit_key(principal):
