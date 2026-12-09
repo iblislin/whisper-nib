@@ -5,6 +5,14 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依 Windows 版的 `win-v*` release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 0.3.0（未發佈）
+
+- **逐字稿（#14）：把會議錄影、錄音檔轉成帶時間軸的文字**：系統匣選單與主視窗多了「逐字稿」，開啟「逐字稿」視窗；按「加入檔案…」或把檔案拖進去，MP4、MKV、MOV、WebM、M4A、MP3、WAV、FLAC、OGG、Opus 都可以（凡是 FFmpeg 解得開的），可以一次排好幾個檔案。每一句在說話的停頓處切開，一句一個請求、一條字幕，每條字幕最長 7 秒、最多兩行。轉寫完成的逐字稿會一直保留到你刪除；沒有存音訊，播放某一句時才從原始檔解碼那一段，原始檔被搬走時只看得到文字，可以「重新指定位置…」。
+- **逐字稿可以檢視、修改、匯出**：每一列是一條字幕，點一列可以改字、看波形、播放那一段，Shift+點選取一個範圍；「匯出…」寫成 SRT、WebVTT、ASS 或 TXT（全部或選取的範圍），時間軸維持原檔的絕對時間，字幕可以直接配原影片；TXT 沒有時間，停頓超過 2 秒時換段。在逐字稿裡改的字**不會**寫進 `corrections.jsonl`，會議裡別人的聲音不會混進你的訓練資料。轉寫還在進行時就能開啟已完成的部分；系統匣的提示顯示進度（先是「讀取音訊中」，轉寫開始後才是百分比），完成時通知。
+- **只用本機引擎，口述優先**：逐字稿只用你本機的模型（whisper.cpp 或 faster-whisper），錄音與文字都不離開這台電腦；「使用 API」開著或還沒有模型時，視窗開得起來，但「開始」停用並說明原因。口述與逐字稿共用同一個引擎，口述一律排在逐字稿的下一句之前，正在算的那一句不中斷，所以口述最多多等一句。轉寫途中套用設定而重建引擎時，等這一句算完再換，之後的句子用新設定。
+- **中斷後可以繼續**：程式結束或當掉時，進行中的逐字稿下次啟動會列為「已中斷」，已完成的字幕照常可看，按「繼續」從最後完成的句子之後接著做。結束程式時若還有逐字稿在做，會先問你要取消轉寫並結束，還是繼續轉寫。
+- **FFmpeg（解碼用，LGPL）**：Windows 版隨附一個只能解碼的 FFmpeg（`ffmpeg\`，以 `--disable-gpl --disable-nonfree` 從固定版本與 SHA-256 的官方原始碼在 CI 編譯，動態連結），授權全文、版本、configure 參數與原始碼位置都在「關於」頁的第三方授權清單裡；Linux 用系統的 `ffmpeg`（或 `WHISPERNIB_FFMPEG` 指定的檔案）。這個版本沒有新增設定項目；各項數字與待做的實測見 [`docs/transcriber-report.md`](docs/transcriber-report.md)。
+
 ## 0.2.3
 
 - **免安裝（portable）zip 版（#2）**：每個 Release 多兩個 zip：`WhisperNib-<版本>-portable.zip`（只有程式）與 `WhisperNib-<版本>-q8_0-portable.zip`（附 q8_0 模型，放在 `WhisperNib\models\`）。解壓縮到任何資料夾（含中文路徑）即可執行；設定與記錄檔仍放在 `%APPDATA%`。zip 版沒有程式內更新（`variant.txt` 為 `portable`）。Windows CI 會把兩個 zip 各自解壓到非 ASCII 資料夾、用空的 APPDATA 跑自我測試。
