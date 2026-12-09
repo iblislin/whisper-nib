@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QAbstractAnimation, QPoint, QRect, Qt, QTimer, QVariantAnimation  # noqa: E402
+from PySide6.QtGui import QFont, QFontMetricsF, QImage  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
@@ -68,6 +69,20 @@ class Fade(unittest.TestCase):
         return self.tick(FADE_S)
 
     # the behaviour -------------------------------------------------------------------------
+    def test_the_hover_layer_has_the_windows_dpi_so_text_keeps_its_size(self):
+        # A screen of 107 dpi (a real one, where the text shrank under the pointer): the layer
+        # must resolve point sizes exactly as the window does.
+        self.badge.logicalDpiX = lambda: 107
+        self.badge.logicalDpiY = lambda: 107
+        layer = self.badge._hover_layer()
+        self.assertEqual((layer.logicalDpiX(), layer.logicalDpiY()), (107, 107))
+        font = QFont(self.badge.font())
+        font.setPointSizeF(20)
+        plain = QImage(layer.size(), QImage.Format_ARGB32_Premultiplied)   # Qt's default dpi
+        self.assertGreater(QFontMetricsF(font, layer).height(), QFontMetricsF(font, plain).height(),
+                           'control: a 107 dpi layer draws 20 pt text taller than a default image')
+        self.assertEqual(layer.devicePixelRatio(), self.badge.devicePixelRatioF())
+
     def test_at_rest_the_label_is_as_shown(self):
         self.assertEqual(self.tick(), 1.0)
         self.assertEqual(self.tick(5.0), 1.0)

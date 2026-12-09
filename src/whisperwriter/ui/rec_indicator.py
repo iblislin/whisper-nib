@@ -165,6 +165,7 @@ NOTICE_HIDE_MS = 3500  # long enough to read why a correction was only pasted
 # REC -> Transcribing: width, background and text colour, DURATION_FAST_MS (Fomantic has no such
 # animation, so WhisperWriter's own step), eased in and out: the default EASE_IN_OUT.
 MORPH_EASING = motion.cubic_bezier_curve(*EASE_IN_OUT)
+METERS_PER_INCH = 0.0254  # QImage stores its resolution in dots per metre
 # Where the label sits (rc.8 item 4, `misc.status_position`): an edge of the screen's available
 # area, centred along it.
 POSITIONS = ('top', 'bottom', 'left', 'right')
@@ -567,10 +568,7 @@ class RecIndicator(QWidget):
         # Under the pointer (#11) the WHOLE label fades as one group, like CSS `opacity`: drawn
         # into a layer first, so the text over the fill is not faded twice (each at 25 % would
         # add up to 44 % where they overlap), then laid over the translucent window.
-        dpr = self.devicePixelRatioF()
-        layer = QImage(self.size() * dpr, QImage.Format_ARGB32_Premultiplied)
-        layer.setDevicePixelRatio(dpr)
-        layer.fill(Qt.transparent)
+        layer = self._hover_layer()
         group = QPainter(layer)
         self._paint_label(group)
         group.end()
@@ -578,6 +576,19 @@ class RecIndicator(QWidget):
         painter.setOpacity(self.hover_opacity())
         painter.drawImage(0, 0, layer)
         painter.end()
+
+    def _hover_layer(self):
+        """A transparent image to paint the whole label into, matching this window pixel for
+        pixel: its size and device pixel ratio, and its logical DPI. A QImage is 96 dpi by
+        default and fonts are sized in points, so on a screen of any other DPI the text drawn
+        into it came out a different size from the text drawn straight onto the window."""
+        dpr = self.devicePixelRatioF()
+        layer = QImage(self.size() * dpr, QImage.Format_ARGB32_Premultiplied)
+        layer.setDevicePixelRatio(dpr)
+        layer.setDotsPerMeterX(round(self.logicalDpiX() / METERS_PER_INCH))
+        layer.setDotsPerMeterY(round(self.logicalDpiY() / METERS_PER_INCH))
+        layer.fill(Qt.transparent)
+        return layer
 
     def _paint_label(self, painter):
         """The label: fill, icon, text and waveform, at their own opacities (not the fade)."""
