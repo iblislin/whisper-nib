@@ -1,9 +1,11 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 # CI of the transcription server and of the API contract between it and the app (#19).
-# Linux only, CPU only: no job here needs a GPU, an identity provider or registry credentials
-# (docs/superpowers/plans/2026-12-09-server-0.3.0.md). Later tasks of the plan add jobs to this
-# file (black-box suite, compatibility gate, image builds, chart lint).
+# Linux only, CPU only: no test job here needs a GPU or an identity provider. Only the last two
+# jobs, `publish` and `release-assets`, touch a registry or a release, and only for a `win-v*`
+# tag push (docs/server-release.md); every other run, a manual one included, builds against a
+# throw-away registry on the runner and publishes nothing.
+# (docs/superpowers/plans/2026-12-09-server-0.3.0.md)
 #
 # contract-unit: the validator in tests/contract/ checks hand-built requests and responses
 # against docs/api/openapi.yaml, so a broken validator or a broken spec fails here first.
@@ -16,9 +18,18 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: >-
+          Run the release jobs without publishing: build and tag the release images against a
+          throw-away registry on the runner, write the SBOMs, render the Compose archive. A manual
+          run never pushes to GHCR or touches a release; unchecked, the release jobs are skipped.
+        type: boolean
+        default: true
 
+# A manual run and a push of the same ref are different runs: one must not cancel the other.
 concurrency:
-  group: server-${{ github.ref }}
+  group: server-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -361,3 +372,201 @@ jobs:
       - name: Tear the project down (containers, network, volumes)
         if: always()
         run: docker compose down -v
+
+  # publish: the release images (server plan Task 23, #21, #22), only after every gate above is
+  # green and only for a `win-v*` tag push. Two images ship: the gateway and the CUDA backend; the
+  # Vulkan image is built and smoke-tested by `images` and is never pushed (deploy/images/README.md).
+  # Names and tags: <owner>/whisper-server-gateway:<version> and <owner>/whisper-server:<version>-cuda,
+  # <version> being the tag without its `win-v` prefix (win-v0.3.0-rc.1 -> 0.3.0-rc.1). Each build
+  # carries an SPDX SBOM attestation, which is also written out as a file for the release.
+  #
+  # A dry run (a manual run with `dry_run` checked; a branch push or a pull request never reaches
+  # this job) uses the same steps against a throw-away registry on the runner: nothing leaves it,
+  # there is no login, and the plan step below is the only place that decides which registry is
+  # used, so even a mistake in the condition above could not push to GHCR from a branch.
+  # GITHUB_TOKEN with `packages: write` is the only credential; this is the only job that has it.
+  publish:
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'win-v'))
+      || (github.event_name == 'workflow_dispatch' && inputs.dry_run)
+    needs: [contract-unit, gateway-unit, api-compat, images, compose-smoke]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      push: ${{ steps.plan.outputs.push }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [gateway, cuda]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Version, whether anything is pushed, and where. Only a tag push publishes, to GHCR under
+      # the lower-cased repository owner; everything else gets the version of pyproject.toml and
+      # a registry on the runner's loopback.
+      - name: Plan the release
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = push ] && [ "$REF_TYPE" = tag ]; then
+            version="${REF_NAME#win-v}"
+            push=true
+            registry="ghcr.io/${OWNER,,}"
+          else
+            version="$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")"
+            push=false
+            registry="localhost:5000/${OWNER,,}"
+          fi
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'; then
+            echo "version '$version' is not X.Y.Z or X.Y.Z-rc.N" >&2
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "push=$push"
+            echo "registry=$registry"
+          } >> "$GITHUB_OUTPUT"
+          echo "release $version, push=$push, registry=$registry"
+
+      # The CUDA base is several GB; the runner's disk is tight.
+      - name: Free disk space
+        if: matrix.image == 'cuda'
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+
+      - name: Log in to GHCR
+        if: steps.plan.outputs.push == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Start the throw-away registry (dry run)
+        if: steps.plan.outputs.push != 'true'
+        run: docker run -d --name dry-run-registry -p 127.0.0.1:5000:5000 registry:3@sha256:29172d09b5bc18e830ee72cb587f969766f6305b479daacab52575e1bbc27469
+
+      # The docker-container driver is what can attest; network=host lets it reach the registry
+      # on the runner's loopback.
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: network=host
+
+      - name: Build, push and take the SBOM
+        id: build
+        env:
+          IMAGE: ${{ matrix.image }}
+          VERSION: ${{ steps.plan.outputs.version }}
+          REGISTRY: ${{ steps.plan.outputs.registry }}
+        run: |
+          set -euo pipefail
+          case "$IMAGE" in
+            gateway) ref="$REGISTRY/whisper-server-gateway:$VERSION"; asset="whisper-server-gateway-$VERSION" ;;
+            cuda)    ref="$REGISTRY/whisper-server:$VERSION-cuda";    asset="whisper-server-$VERSION-cuda" ;;
+            *) echo "no such release image: $IMAGE" >&2; exit 1 ;;
+          esac
+          docker buildx build -f "deploy/images/$IMAGE/Dockerfile" \
+            --build-arg "WHISPERNIB_VERSION=$VERSION" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --sbom=true --provenance=true --tag "$ref" --push .
+          mkdir -p sbom
+          docker buildx imagetools inspect "$ref" --format '{{ json .SBOM }}' | jq -e '.SPDX' > "sbom/$asset.spdx.json"
+          jq -e '.spdxVersion != null and (.packages | length) > 0' "sbom/$asset.spdx.json" > /dev/null
+          label="$(docker buildx imagetools inspect "$ref" --format '{{ json .Image }}' | jq -r '.config.Labels["org.opencontainers.image.version"]')"
+          echo "pushed $ref (version label $label)"
+          test "$label" = "$VERSION"
+
+      - name: Upload the SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ matrix.image }}
+          path: sbom/*.spdx.json
+          if-no-files-found: error
+          retention-days: 7
+
+  # release-assets: attach the Compose files, rendered for this release, and the SBOMs to the
+  # GitHub release of the tag. The Windows workflow (windows-msi.yml) publishes the MSIs to the
+  # same release, whichever finishes first: this job creates the release (as a prerelease, like
+  # that workflow) only if it is absent, never twice, and uploads with --clobber. It does not
+  # edit the release afterwards. A dry run renders and validates the archive and stops there.
+  release-assets:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the SBOMs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: sbom-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/release
+
+      # deploy/compose/ as shipped, plus .env.example with this release's version and registry:
+      # an operator unpacks it, adds the key files and runs `docker compose up -d`.
+      - name: Render the Compose archive
+        id: render
+        env:
+          VERSION: ${{ needs.publish.outputs.version }}
+          OWNER: ${{ github.repository_owner }}
+          BACKEND_KEY_FILE: /dev/null
+        run: |
+          set -euo pipefail
+          owner="${OWNER,,}"
+          name="whisper-server-compose-${VERSION}"
+          stage="$RUNNER_TEMP/stage/$name"
+          mkdir -p "$stage" "$RUNNER_TEMP/release"
+          cp deploy/compose/*.yaml deploy/compose/README.md "$stage/"
+          sed -E -e "s|^WHISPERNIB_VERSION=.*$|WHISPERNIB_VERSION=${VERSION}|" \
+                 -e "s|^IMAGE_PREFIX=.*$|IMAGE_PREFIX=ghcr.io/${owner}/|" \
+                 deploy/compose/.env.example > "$stage/.env.example"
+          grep -qxF "WHISPERNIB_VERSION=${VERSION}" "$stage/.env.example"
+          grep -qxF "IMAGE_PREFIX=ghcr.io/${owner}/" "$stage/.env.example"
+          (cd "$stage" && docker compose --env-file .env.example -f compose.yaml -f compose.cuda.yaml config -q)
+          tar --sort=name --owner=0 --group=0 --numeric-owner -C "$RUNNER_TEMP/stage" \
+            -czf "$RUNNER_TEMP/release/$name.tar.gz" "$name"
+          ls -l "$RUNNER_TEMP/release"
+
+      - name: Attach to the release
+        id: upload
+        if: needs.publish.outputs.push == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.publish.outputs.version }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=("$RUNNER_TEMP"/release/*.tar.gz "$RUNNER_TEMP"/release/*.spdx.json)
+          if [ "${#files[@]}" -lt 3 ]; then
+            echo "expected the Compose archive and two SBOMs, found ${#files[@]} files" >&2
+            exit 1
+          fi
+          # The Windows workflow may have created the release already, or may do so a moment from
+          # now: create only when absent, and if another run won the race, carry on.
+          if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --prerelease --verify-tag \
+              --title "WhisperNib $VERSION" \
+              --notes "WhisperNib $VERSION: server Compose files and SBOMs (see docs/server-release.md)." \
+              || gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null
+          fi
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber "${files[@]}"
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | [.name, .size] | @tsv'
