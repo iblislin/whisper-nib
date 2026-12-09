@@ -35,6 +35,7 @@ from openai import OpenAI
 
 from whisperwriter import config_models
 from whisperwriter import decode_log
+from whisperwriter import engine_gate
 from whisperwriter import transcribe_progress
 from whisperwriter.config_models import SAMPLE_RATE
 from whisperwriter.utils import ConfigManager
@@ -927,12 +928,16 @@ def transcribe(audio_data, local_model=None, context=None, session=None):
     extra = {'context': context} if context else {}
     decode_log.take_note()          # drop a note a failed earlier call on this thread left
     progress = transcribe_progress.current()
-    if progress is not None:        # a long take's bar (0.3.0): its estimate runs from here
-        progress.start(engine_key())
-    if ConfigManager.get_config_value('model_options', 'use_api'):
-        raw = transcribe_api(audio_data, **extra)
-    else:
-        raw = transcribe_local(audio_data, local_model, **extra)
+    # The whole engine call sits inside the gate: transcribe_local rewrites the shared
+    # backend's options (hotwords, context) per call, so a transcript sentence must never
+    # interleave with any part of it. An idle gate is entered without waiting.
+    with engine_gate.GATE.dictation():
+        if progress is not None:    # a long take's bar (0.3.0): its estimate runs from here
+            progress.start(engine_key())
+        if ConfigManager.get_config_value('model_options', 'use_api'):
+            raw = transcribe_api(audio_data, **extra)
+        else:
+            raw = transcribe_local(audio_data, local_model, **extra)
     result = post_process_transcription(raw)
     decoded_with = decode_log.take_note()
 
