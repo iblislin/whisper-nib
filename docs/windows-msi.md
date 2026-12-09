@@ -66,6 +66,11 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 
 保留 x64（基線）、sse42（沒有 AVX 的 Celeron／Pentium／Atom 筆電）、sandybridge（只有 AVX：GTX 1650 測試機目前載入的就是它）、haswell（AVX2：Zen 1–3 與大部分 Intel 桌機）、skylakex、icelake（Ice Lake／Tiger Lake／Rocket Lake 與 Zen 4／5）、alderlake（AVX-VNNI：12 代以後的 Intel 消費級）。
 
+**看過但沒刪的。**
+
+- `tokenizers`（`tokenizers.pyd` 7.2 MB）：設定視窗的計數器要的是 Hugging Face 的 BPE 計數。程式裡另有不靠它的 `whispercpp_tokens`（whisper.cpp `tokenize()` 的移植，貪婪最長比對，不是 BPE），但兩者用同一份 `whisper-tokenizer.json` 詞彙比對 repo 內 `docs/` 的 9091 行文字，有 1836 行（約 20%）計數不同（例：同一行 65 對 70、130 對 127）。換掉就會改變使用者看到的數字，所以不換。要換只能是逐條規則重現 HF 的純 Python BPE（pre-tokenizer 的 `\p{L}` 類別要 `regex` 套件），並以同一批文字證明計數完全相同。
+- `numpy.libs\libscipy_openblas64_-*.dll`（19.5 MB，0.2.3 最大的 Python 端檔案；#15 原本推測的「19 MB whisper.cpp CPU 變體」其實是它）：numpy 的 `_multiarray_umath` 連結它，拿掉 numpy 就無法 import。
+
 ## 修正視窗的快捷鍵（Windows）
 
 - 設定鍵 `correction_popup.hotkey`，預設 `win+q`。註冊失敗（Windows 搜尋佔著 Win+Q 是常態）就自動改用 **Ctrl+Alt+Q**，並用系統匣通知說出目前的快捷鍵。邏輯是 `src/whisperwriter/win_hotkey.py` 的 `choose_hotkey()`。
