@@ -1,0 +1,62 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+#
+# Server spike, CPU arm (#18, server plan Task 7): LocalAI on CPU with whisper.cpp's tiny ggml
+# model, so tools/contract_check.py can be pointed straight at it. A spike harness, not a
+# deployment: see tools/server-spike/README.md for how to run it and docs/server-spike-report.md
+# for what it found. Server plan Task 14 reuses this file for the LocalAI auth evaluation.
+#
+#   SPIKE_CACHE=<cache-dir> \
+#     docker compose -p wn-spike-localai -f tools/server-spike/compose.localai-cpu.yaml up -d
+#
+# Pinned by digest:
+# - LocalAI v5.2.0 (git tag v5.2.0 = 238b1cbdb5d3c60cb33e62f3afef347c520a6921), multi-arch index.
+# - LocalAI's whisper.cpp backend, a separate OCI image since LocalAI 3.x; tag v5.2.0-cpu-whisper,
+#   installed into ${SPIKE_CACHE}/localai/backends by the one-shot `backend-install` service, so
+#   the server never fetches a backend from the moving gallery.
+# Images come from the public registries; to pull through a mirror, set LOCALAI_REGISTRY (prefix
+# for docker.io) and LOCALAI_BACKEND_REGISTRY (prefix for quay.io). The digests still pin the bytes.
+#
+# The API key is read from ${SPIKE_CACHE}/localai/configuration/api_keys.json (a JSON list of
+# keys, LocalAI's dynamic config file), not from the environment.
+#
+# Every service runs as the invoking user (SPIKE_UID/SPIKE_GID): the image's entrypoint
+# otherwise starts as root and `chown -R`s /models, /backends, /configuration and /data, which
+# here are bind mounts of the host's cache.
+
+x-localai-image: &localai-image
+  image: ${LOCALAI_REGISTRY:-docker.io}/localai/localai@sha256:a1d7e168f81f4da1ebaf065933c862b0a4377a16cfa5c3e8642c46cafea28a2c
+  user: "${SPIKE_UID:-1000}:${SPIKE_GID:-1000}"
+  environment:
+    HOME: /data/home
+    LOCALAI_BACKENDS_PATH: /backends
+    LOCALAI_MODELS_PATH: /models
+    LOCALAI_CONFIG_DIR: /configuration
+    LOCALAI_DATA_PATH: /data
+  volumes:
+    - ${SPIKE_CACHE:?set SPIKE_CACHE to a model cache directory}/localai/backends:/backends
+    - ${SPIKE_CACHE}/localai/data:/data
+    - ${SPIKE_CACHE}/localai/configuration:/configuration
+    - ./localai-models/whisper-tiny.yaml:/models/whisper-tiny.yaml:ro
+    - ${SPIKE_CACHE}/ggml/ggml-tiny.bin:/models/ggml-tiny.bin:ro
+
+services:
+  backend-install:
+    <<: *localai-image
+    command:
+      - backends
+      - install
+      - oci://${LOCALAI_BACKEND_REGISTRY:-quay.io}/go-skynet/local-ai-backends@sha256:2fbed6975b56abba258afc1b7dfd54502699f1ca60f8b9a5bfe06e626c40a241
+      - whisper
+
+  localai:
+    <<: *localai-image
+    depends_on:
+      backend-install:
+        condition: service_completed_successfully
+    command: ["run"]
+    # Loopback only: this machine may be shared.
+    ports:
+      - "127.0.0.1:${LOCALAI_PORT:-18002}:8080"
+    cpus: 8
+    mem_limit: 4g

@@ -1,0 +1,9 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+#
+# LocalAI model config for the server spike (CPU arm): whisper.cpp's ggml-tiny.bin (MIT, as
+# OpenAI's Whisper weights), mounted read-only next to this file by compose.localai-cpu.yaml.
+name: whisper-tiny
+backend: whisper
+parameters:
+  model: ggml-tiny.bin
