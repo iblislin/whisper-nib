@@ -15,10 +15,10 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
-from PySide6.QtGui import QKeyEvent, QWheelEvent  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt  # noqa: E402
+from PySide6.QtGui import QEnterEvent, QKeyEvent, QWheelEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLineEdit  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLineEdit, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -28,9 +28,17 @@ from whisperwriter.semantic_qt import slider  # noqa: E402
 LEFT, MIDDLE = Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
 
 
+def _delete_now(widget):
+    """Delete a widget at once. `deleteLater` alone never runs without an event loop, so the
+    widget lived on, hidden, and could still be sent an enter that made it hold the
+    application-wide key filter for every test after it."""
+    widget.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
 def make(testcase, **kw):
     w = Slider(0, 10, 3, 1, **kw)
-    testcase.addCleanup(w.deleteLater)
+    testcase.addCleanup(_delete_now, w)
     w.resize(368, w.sizeHint().height())
     w.show()
     testcase.addCleanup(w.hide)
@@ -186,6 +194,23 @@ class Input(unittest.TestCase):
                 self.assertFalse(w.eventFilter(w, home))
             with mock.patch.object(Slider, 'underMouse', return_value=False):
                 self.assertFalse(w.eventFilter(w, right))
+        self.assertEqual(w.value(), 3)
+
+    def test_a_hidden_slider_never_takes_a_key_even_after_an_enter(self):
+        # Qt can send an enter to a slider that is hidden (a stale under-mouse widget). It must
+        # not then hold the application-wide key filter and swallow arrows meant for others.
+        w = make(self)
+        w.hide()
+        self.addCleanup(w._stop_listening)
+        other = QWidget()
+        self.addCleanup(other.deleteLater)
+        enter = QEnterEvent(QPointF(5, 5), QPointF(5, 5), QPointF(5, 5))
+        QApplication.sendEvent(w, enter)
+        right = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Right, Qt.KeyboardModifier.NoModifier)
+        with mock.patch.object(Slider, 'underMouse', return_value=True), \
+                mock.patch.object(slider.QApplication, 'focusWidget', return_value=None):
+            QApplication.sendEvent(other, right)
+            self.assertFalse(w.eventFilter(w, right))
         self.assertEqual(w.value(), 3)
 
     def test_a_text_box_keeps_its_arrow_keys(self):
