@@ -1,6 +1,6 @@
 # WhisperNib API server — design (draft for 0.3.0)
 
-Status: draft, 2026-12-05. Agreed in discussion; nothing beyond the snapshot is implemented.
+Status: draft, 2026-12-05. Agreed in discussion; beyond the snapshot only the security fixes below are implemented.
 
 ## What the OpenAPI spec covers, and what this document covers
 
@@ -38,7 +38,7 @@ flowchart LR
 - **Concurrency:** one decode at a time per GPU (the snapshot's lock); requests queue, with a
   bounded queue and a 503 + `Retry-After` when full; `/health` stays responsive during a decode.
 - **Limits:** maximum upload size and audio duration; request timeout.
-- **Auth:** bearer key read from a mounted file (never argv or image layers); `/health` public.
+- **Auth:** bearer key(s) read from a mounted file (never argv or image layers); no key means no start unless `ALLOW_NO_AUTH=1`; `/health` public.
 - **Privacy:** logs carry timing and sizes only, never transcript text or audio; uploads are
   deleted after decoding.
 - **Shared GPU hosts:** bind 127.0.0.1 by default, choose the GPU explicitly (the rule used on the remote GPU machine:
@@ -90,20 +90,27 @@ What we add:
    API keys; scrub with a Collector processor if an upstream does. A test asserts it on a sample
    trace.
 
-## Known issues in the snapshot (fix first in 0.3.0)
+## Fixed: the snapshot's security issues (2026-12-09, Refs #17)
 
-Flagged by an automated security review of the snapshot commit (2026-12-05); the snapshot is kept
-unchanged on purpose. Relevant because 127.0.0.1 on a shared host is reachable by every local user.
+Flagged by an automated security review of the snapshot commit (2026-12-05) and fixed first in
+0.3.0, because 127.0.0.1 on a shared host is reachable by every local user. Tests:
+`tests/test_server_security.py`.
 
-1. **Fail-open auth** (`server.py`): a missing or empty key file disables auth. Refuse to start
-   without a key unless an explicit `ALLOW_NO_AUTH=1` is set.
-2. **Non-constant-time key comparison** (`server.py`): use `hmac.compare_digest`.
-3. **Key file permission race** (`serve.sh`): created world-readable, then `chmod 600`. Create
-   under `umask 077` into a temp file and `mv`; `mkdir -p -m 700 "$W"` first.
-4. **Key provisioning can fail silently** (`serve.sh`): no `set -e`, directory not ensured before
-   `ensure_key`; abort the start if the key file is still empty.
+1. **Fail-open auth** (`server.py`, `keyauth.py`): a missing or empty key file used to disable
+   auth. The server now refuses to start without a key, unless `ALLOW_NO_AUTH=1` is set exactly;
+   then it starts open and logs a loud "authentication is OFF" warning. A key file with a real
+   key keeps auth on whatever `ALLOW_NO_AUTH` says.
+2. **Non-constant-time key comparison** (`keyauth.py`): `hmac.compare_digest` on bytes, against
+   every configured key (one per line in the key file) without exiting early, so neither the key
+   nor its position leaks through timing.
+3. **Key file permission race** (`serve.sh`): the file used to be created world-readable and then
+   `chmod 600`. It is now created by `mktemp` (0600 from the first byte, any umask) in a `0700`
+   directory (`mkdir -p -m 700`), filled and checked, then renamed into place.
+4. **Key provisioning could fail silently** (`serve.sh`): every step now aborts the start on
+   failure (a key of the wrong length counts), and a generated key is announced with the key
+   FILE's path and how to read it. The key value is never printed or logged.
 
-The live deployment has a non-empty 600 key file, so issue 1 is not open there today.
+The live deployment has a non-empty 600 key file, so issue 1 was not open there.
 
 ## Verification
 
