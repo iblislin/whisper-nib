@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QAbstractAnimation, QPoint, QRect, Qt, QTimer, QVariantAnimation  # noqa: E402
-from PySide6.QtGui import QFont, QFontMetricsF, QImage  # noqa: E402
+from PySide6.QtGui import QFont, QFontInfo, QFontMetricsF, QImage  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
@@ -82,6 +82,33 @@ class Fade(unittest.TestCase):
         self.assertGreater(QFontMetricsF(font, layer).height(), QFontMetricsF(font, plain).height(),
                            'control: a 107 dpi layer draws 20 pt text taller than a default image')
         self.assertEqual(layer.devicePixelRatio(), self.badge.devicePixelRatioF())
+
+    def test_the_text_on_the_hover_layer_uses_the_labels_font(self):
+        # The real bug behind "REC shrinks under the pointer": a painter on an image starts with
+        # the application's font, not the label's (twice the size), and _paint_label drew text
+        # with whatever font the painter had. Record the font in use at every drawText.
+        from PySide6.QtGui import QPainter
+        used = []
+        real = QPainter.drawText
+
+        def spy(painter, *args):
+            used.append(QFont(painter.font()))
+            return real(painter, *args)
+        layer = self.badge._hover_layer()
+        painter = QPainter(layer)
+        try:
+            QPainter.drawText = spy
+            self.badge._paint_label(painter)
+        finally:
+            QPainter.drawText = real
+            painter.end()
+        self.assertTrue(used, 'control: the label drew its text')
+        label_px = QFontInfo(self.badge.font()).pixelSize()
+        self.assertGreater(label_px, QFontInfo(QApplication.font()).pixelSize(),
+                           'control: the label font is larger than the application font')
+        for font in used:
+            self.assertEqual(font.family(), self.badge.font().family())
+            self.assertEqual(QFontInfo(font).pixelSize(), label_px)
 
     def test_at_rest_the_label_is_as_shown(self):
         self.assertEqual(self.tick(), 1.0)
