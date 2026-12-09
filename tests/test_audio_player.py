@@ -145,6 +145,47 @@ class PlayerCase(unittest.TestCase):
         self.assertTrue(self.player.setSource(self.wav))
         self.assertEqual(self.player.errorString(), '')
 
+    def test_set_pcm_duration_and_samples(self):
+        self.player.setPcm(self.pcm(0, 8000), RATE, label='clip-1')
+        self.assertEqual(self.player.duration(), 500)
+        self.assertEqual(self.player.position(), 0)
+        self.assertEqual(self.player.source(), 'clip-1')
+        self.assertEqual(list(self.player.samples()[:5]), self.samples[:5])
+        self.assertEqual(len(self.player.samples()), 8000)
+        self.assertIn(('duration', 500), self.events)
+        self.assertEqual(self.player.errorString(), '')
+        self.assertEqual(self.streams, [])   # loading opens no device
+
+    def test_set_pcm_without_a_label_has_no_source_and_plays_the_same_bytes(self):
+        self.player.setPcm(self.pcm(0, 8000), RATE)
+        self.assertIsNone(self.player.source())
+        self.player.play()
+        self.assertEqual(self.streams[0].pump(100), self.pcm(0, 100))
+
+    def test_set_pcm_stereo_keeps_the_first_channel_for_the_waveform(self):
+        frames = [value for sample in self.samples[:100] for value in (sample, 0)]
+        self.player.setPcm(struct.pack(f'<{len(frames)}h', *frames), RATE, channels=2)
+        self.assertEqual(self.player.duration(), 100 * 1000 // RATE)
+        self.assertEqual(list(self.player.samples()), self.samples[:100])
+
+    def test_set_pcm_drops_a_trailing_partial_frame(self):
+        self.player.setPcm(self.pcm(0, 10) + b'\x01', RATE)
+        self.assertEqual(len(self.player.samples()), 10)
+
+    def test_set_pcm_replaces_a_loaded_wav_and_stops_playback(self):
+        self.player.setSource(self.wav)
+        self.player.play()
+        self.player.setPcm(self.pcm(0, 160), RATE, label='x')
+        self.assertEqual(self.player.playbackState(), AudioPlayer.StoppedState)
+        self.assertEqual(self.player.duration(), 10)
+        self.assertEqual(self.player.source(), 'x')
+
+    def test_set_pcm_rejects_a_rate_or_channel_count_that_cannot_play(self):
+        with self.assertRaises(ValueError):
+            self.player.setPcm(b'\x00\x00', 0)
+        with self.assertRaises(ValueError):
+            self.player.setPcm(b'\x00\x00', RATE, channels=0)
+
     # -- playing ---------------------------------------------------------------------
 
     def test_play_opens_an_int16_stream_at_the_file_rate_and_plays_its_frames(self):

@@ -94,6 +94,18 @@ class AudioPlayer(QObject):
         self._load(path, pcm, rate, channels)
         return True
 
+    def setPcm(self, pcm, rate, channels=1, label=None):
+        """Load in-memory interleaved 16-bit PCM, like setSource loads a wav. `source()` then
+        returns `label` (None when none is given). A trailing partial frame is dropped.
+
+        Raises ValueError for a rate or channel count that cannot play: that is a caller's bug,
+        not a file the user can fix, so it is not an errorOccurred message."""
+        if rate <= 0 or channels < 1:
+            raise ValueError(f'cannot play PCM at {rate} Hz with {channels} channels')
+        self.stop()
+        self._error = ''
+        self._load(label, bytes(pcm), rate, channels)
+
     def clearSource(self):
         self.stop()
         self._error = ''

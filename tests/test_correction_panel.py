@@ -9,6 +9,7 @@ Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest test
 """
 import json
 import os
+import struct
 import sys
 import tempfile
 import unittest
@@ -384,6 +385,196 @@ class LabeledClipFallback(Case):
         self.panel.play_button.click()
         self.assertEqual(self.panel.player.playbackState(), AudioPlayer.PlayingState)
         self.assertEqual(self.panel.player.source(), os.path.join(self.tmp, 'labeled', self.top))
+
+
+class StubSource(cpn.CorrectionSource):
+    """A data source that is not the dictation history: six keyed rows, audio served on demand,
+    every submission remembered. Used to pin that the panel talks to the interface only."""
+
+    can_verify = True
+    multi_select = False
+    pastes = False
+
+    def __init__(self, count=6, parent=None):
+        super().__init__(parent)
+        self.entries = [(f'k{i}', f'line {i}') for i in range(count)]
+        self.records = []
+        self.audio_requests = []        # (key, done): answered by the test, possibly late
+        self.audio_now = {}             # key -> (data, message) answered at once
+
+    def reload(self):
+        self.historyChanged.emit()
+
+    def row_label(self, key, text):
+        return f'[{key}] {text}'
+
+    def load_audio(self, key, done):
+        if key in self.audio_now:
+            data, message = self.audio_now[key]
+            done(key, data, message)
+        else:
+            self.audio_requests.append((key, done))
+
+    def record(self, key, original, new, verified, strong):
+        self.records.append((key, original, new, verified, strong))
+        return 'edit' if new != original.strip() else 'accept'
+
+
+class DataSourceInterface(unittest.TestCase):
+    """#14 plan Task 7: the panel reads and writes through CorrectionSource."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        os.environ[cpn.RECORDINGS_DIR_ENV] = self._tmp.name
+        self.addCleanup(os.environ.pop, cpn.RECORDINGS_DIR_ENV, None)
+        self.source = StubSource()
+        factory = lambda samplerate, channels, callback: FakeStream(samplerate, channels, callback)  # noqa: E731
+        self.panel = cpn.CorrectionPanel(state=self.source, shortcuts=False,
+                                         player=AudioPlayer(stream_factory=factory))
+        self.addCleanup(self.panel.close)
+
+    def show(self):
+        self.panel.show()
+        self.source.reload()
+        APP.processEvents()
+
+    def test_panel_with_custom_source_never_calls_record_functions(self):
+        from unittest import mock
+        boom = mock.Mock(side_effect=AssertionError('the panel wrote a corrections file'))
+        with mock.patch.object(cpn, 'record_edit', boom), \
+                mock.patch.object(cpn, 'record_verified', boom), \
+                mock.patch.object(cpn, 'record_weak', boom), \
+                mock.patch.object(cpn, 'append_jsonl', boom):
+            self.show()
+            self.panel.edit.setPlainText('line 0, fixed')
+            self.panel.submit()
+        self.assertEqual(self.source.records, [('k0', 'line 0', 'line 0, fixed', False, False)])
+        self.assertEqual(self.source.statuses['k0'], 'edit')
+        self.assertEqual(self.source.committed['k0'], 'line 0, fixed')
+        self.assertEqual(os.listdir(self._tmp.name), [], 'nothing was written to the recordings')
+
+    def test_label_only_goes_through_the_source_as_a_strong_verified_label(self):
+        self.show()
+        self.panel.label_only()
+        self.assertEqual(self.source.records, [('k0', 'line 0', 'line 0', True, True)])
+        self.assertEqual(self.source.statuses['k0'], 'accept')
+
+    def test_the_rows_are_labelled_by_the_source(self):
+        self.show()
+        self.assertEqual(self.panel.list.item(1).text(), '[k1] line 1')
+
+    def test_panel_plays_pcm_from_source(self):
+        pcm = struct.pack('<16000h', *([1000, -1000] * 8000))     # 1 s at 16 kHz
+        self.source.audio_now['k0'] = (pcm, '')
+        self.show()
+        self.assertEqual(self.panel.player.source(), 'k0')
+        self.assertEqual(self.panel.player.duration(), 1000)
+        self.assertEqual(self.panel.timeline.message(), '')
+        self.assertTrue(self.panel.play_button.isEnabled())
+
+    def test_a_source_with_no_audio_shows_its_message(self):
+        self.source.audio_now['k0'] = (None, 'no clip for this line')
+        self.show()
+        self.assertIsNone(self.panel.player.source())
+        self.assertEqual(self.panel.timeline.message(), 'no clip for this line')
+
+    def test_panel_ignores_stale_audio_callback(self):
+        self.show()
+        first_key, first_done = self.source.audio_requests[-1]
+        self.assertEqual(first_key, 'k0')
+        self.panel.list.setCurrentRow(2)            # the user moved on before k0's audio arrived
+        self.assertEqual(self.source.audio_requests[-1][0], 'k2')
+        first_done('k0', struct.pack('<160h', *range(160)), '')
+        self.assertIsNone(self.panel.player.source(), 'a late callback must not load the old row')
+        second_key, second_done = self.source.audio_requests[-1]
+        second_done(second_key, struct.pack('<320h', *range(320)), '')
+        self.assertEqual(self.panel.player.source(), 'k2')
+        self.assertEqual(self.panel.player.duration(), 20)
+
+    def test_the_same_row_asked_twice_takes_the_latest_answer_only(self):
+        self.show()
+        _key, older = self.source.audio_requests[-1]
+        self.panel.list.setCurrentRow(1)
+        self.panel.list.setCurrentRow(0)
+        _key, newer = self.source.audio_requests[-1]
+        newer('k0', struct.pack('<320h', *range(320)), '')
+        older('k0', struct.pack('<160h', *range(160)), '')
+        self.assertEqual(self.panel.player.duration(), 20)
+
+    def click(self, row, modifier=Qt.NoModifier):
+        rect = self.panel.list.visualItemRect(self.panel.list.item(row))
+        QTest.mouseClick(self.panel.list.viewport(), Qt.LeftButton, modifier, rect.center())
+
+    def test_shift_click_selects_range_when_multi_select(self):
+        self.source.multi_select = True
+        panel = cpn.CorrectionPanel(state=self.source, shortcuts=False,
+                                    player=AudioPlayer(stream_factory=lambda *a: FakeStream(*a)))
+        self.addCleanup(panel.close)
+        self.panel = panel
+        self.show()
+        self.assertEqual(panel.list.selectionMode(), cpn.QAbstractItemView.ExtendedSelection)
+        self.click(1)
+        self.click(4, Qt.ShiftModifier)
+        self.assertEqual(panel.selected_keys(), ['k1', 'k2', 'k3', 'k4'])
+        self.click(2)       # a plain click starts over
+        self.assertEqual(panel.selected_keys(), ['k2'])
+
+    def test_single_select_source_keeps_one_selected_row(self):
+        self.show()
+        self.assertEqual(self.panel.list.selectionMode(), cpn.QAbstractItemView.SingleSelection)
+        self.click(1)
+        self.click(4, Qt.ShiftModifier)
+        self.assertEqual(self.panel.selected_keys(), ['k4'])
+
+    def test_verify_button_hidden_without_can_verify(self):
+        self.source.can_verify = False
+        panel = cpn.CorrectionPanel(state=self.source, shortcuts=False,
+                                    player=AudioPlayer(stream_factory=lambda *a: FakeStream(*a)))
+        self.addCleanup(panel.close)
+        panel.show()
+        self.source.reload()
+        APP.processEvents()
+        self.assertTrue(panel.verify_button.isHidden())
+        panel.label_only()
+        self.assertEqual(self.source.records, [], 'no label without the capability')
+        # a dictation panel keeps its button
+        dictation = cpn.CorrectionPanel(state=cpn.CorrectionState(), shortcuts=False)
+        self.addCleanup(dictation.close)
+        dictation.show()
+        dictation.state.entries = [('a.wav', 'x')]
+        dictation.state.historyChanged.emit()
+        APP.processEvents()
+        self.assertFalse(dictation.verify_button.isHidden())
+
+    def test_pastes_defaults_to_the_source(self):
+        self.assertFalse(self.panel.pastes)
+        self.assertTrue(cpn.CorrectionPanel(state=cpn.CorrectionState()).pastes)
+        self.assertFalse(cpn.CorrectionPanel(state=cpn.CorrectionState(), pastes=False).pastes)
+
+
+class DictationSourceFlags(unittest.TestCase):
+    def test_the_dictation_state_is_a_source_with_the_old_behaviour_flags(self):
+        state = cpn.CorrectionState()
+        self.assertIsInstance(state, cpn.CorrectionSource)
+        self.assertTrue(state.can_verify)
+        self.assertFalse(state.multi_select)
+        self.assertTrue(state.pastes)
+
+    def test_record_picks_edit_accept_or_weak_like_the_panel_used_to(self):
+        from unittest import mock
+        state = cpn.CorrectionState()
+        with mock.patch.object(cpn, 'record_edit') as edit, \
+                mock.patch.object(cpn, 'record_verified') as ok, \
+                mock.patch.object(cpn, 'record_weak') as weak:
+            self.assertEqual(state.record('a.wav', 'x', 'y', False, False), 'edit')
+            self.assertEqual(state.record('a.wav', 'x', 'x', True, False), 'accept')
+            self.assertEqual(state.record('a.wav', 'x', 'x', True, True), 'accept')
+            self.assertEqual(state.record('a.wav', 'x', 'x', False, True), 'accept')
+            self.assertEqual(state.record('a.wav', 'x', 'x', False, False), 'weak')
+        edit.assert_called_once_with('a.wav', 'x', 'y')
+        self.assertEqual(ok.call_count, 3)
+        weak.assert_called_once_with('a.wav', 'x')
 
 
 if __name__ == '__main__':
