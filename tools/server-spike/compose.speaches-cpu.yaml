@@ -1,0 +1,70 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+#
+# Server spike, CPU arm (#18, server plan Task 7): speaches on CPU with a tiny CT2 Whisper model,
+# so tools/contract_check.py can be pointed straight at it. A spike harness, not a deployment:
+# see tools/server-spike/README.md for how to run it and docs/server-spike-report.md for what it
+# found.
+#
+#   SPIKE_API_KEY="$(cat <key-file>)" SPIKE_CACHE=<cache-dir> \
+#     docker compose -p wn-spike-speaches -f tools/server-spike/compose.speaches-cpu.yaml up -d
+#
+# Pinned by digest: speaches v0.8.3 CPU image (git tag v0.8.3 = c78b77d5ce56f8c1042f6bc11209697cca2b2445).
+# The image comes from the public registry; to pull through a mirror, set SPEACHES_REGISTRY to the
+# mirror's prefix for ghcr.io (the digest still pins the bytes).
+#
+# The model is Systran/faster-whisper-tiny (MIT, as OpenAI's Whisper weights) at a pinned Hugging
+# Face revision, fetched once by the `model-fetch` service into ${SPIKE_CACHE}/hf and then served
+# offline (HF_HUB_OFFLINE=1), so a moving `main` on the Hub never changes what is measured.
+
+x-speaches-image: &speaches-image
+  image: ${SPEACHES_REGISTRY:-ghcr.io}/speaches-ai/speaches@sha256:21e3df06d842fb7802ab470dd77c25f0e8c0d22950e8d8c6ae886e851af53ef8
+
+services:
+  model-fetch:
+    <<: *speaches-image
+    user: "${SPIKE_UID:-1000}:${SPIKE_GID:-1000}"
+    entrypoint: ["python", "-c"]
+    command:
+      - |
+        import pathlib
+        from huggingface_hub import snapshot_download
+        rev = 'd90ca5fe260221311c53c58e660288d3deb8d356'
+        snapshot_download('Systran/faster-whisper-tiny', revision=rev)
+        # faster-whisper resolves the model by the `main` ref; offline, that ref must exist in
+        # the cache, so point it at the pinned revision (the Hub cache's own ref format).
+        ref = pathlib.Path('/models/hf/models--Systran--faster-whisper-tiny/refs/main')
+        ref.parent.mkdir(parents=True, exist_ok=True)
+        ref.write_text(rev)
+    environment:
+      HF_HUB_CACHE: /models/hf
+      HF_HUB_DISABLE_TELEMETRY: "1"
+    volumes:
+      - ${SPIKE_CACHE:?set SPIKE_CACHE to a model cache directory}:/models
+
+  speaches:
+    <<: *speaches-image
+    user: "${SPIKE_UID:-1000}:${SPIKE_GID:-1000}"
+    depends_on:
+      model-fetch:
+        condition: service_completed_successfully
+    # Loopback only: this machine may be shared.
+    ports:
+      - "127.0.0.1:${SPEACHES_PORT:-18001}:8000"
+    environment:
+      # speaches reads its single static key from the environment (config.py `api_key`); there is
+      # no file option in v0.8.3. Spike only: the gateway (server plan Task 11) reads keys from a
+      # file or its key store, never from the environment.
+      API_KEY: ${SPIKE_API_KEY:?set SPIKE_API_KEY}
+      LOG_LEVEL: info
+      ENABLE_UI: "false"
+      HF_HUB_CACHE: /models/hf
+      HF_HUB_OFFLINE: "1"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      WHISPER__INFERENCE_DEVICE: cpu
+      WHISPER__COMPUTE_TYPE: int8
+      WHISPER__CPU_THREADS: "4"
+    volumes:
+      - ${SPIKE_CACHE}:/models:ro
+    cpus: 8
+    mem_limit: 4g
