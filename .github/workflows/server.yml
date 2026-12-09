@@ -1,0 +1,51 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+# CI of the transcription server and of the API contract between it and the app (#19).
+# Linux only, CPU only: no job here needs a GPU, an identity provider or registry credentials
+# (docs/superpowers/plans/2026-12-09-server-0.3.0.md). Later tasks of the plan add jobs to this
+# file (black-box suite, compatibility gate, image builds, chart lint).
+#
+# contract-unit: the validator in tests/contract/ checks hand-built requests and responses
+# against docs/api/openapi.yaml, so a broken validator or a broken spec fails here first.
+name: server
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: server-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  POETRY_VERSION: '2.3.2'
+
+jobs:
+  contract-unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Install Poetry
+        run: python -m pip install "poetry==$POETRY_VERSION"
+
+      # pyproject.toml / poetry.lock are the one lock (#17); the contract tests need PyYAML
+      # (main group) and jsonschema (test group).
+      - name: Install the main and test groups
+        run: poetry install --no-root --only main,test
+
+      - name: Contract unit tests
+        run: poetry run python -m unittest discover -s tests/contract -t . -v
