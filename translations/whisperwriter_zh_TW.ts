@@ -2383,6 +2383,10 @@ The third-party components shipped with the program and the full texts of their 
         <translation>立即重新啟動</translation>
     </message>
     <message>
+        <source>Revert</source>
+        <translation>還原</translation>
+    </message>
+    <message>
         <source>Reset to saved settings</source>
         <translation>還原成已儲存的設定</translation>
     </message>

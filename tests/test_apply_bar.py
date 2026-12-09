@@ -3,7 +3,7 @@
 """
 rc.5 items 3 + 4: the settings window's bottom action bar and what Apply does.
 
-  [還原成已儲存的設定]                         [套用 | 確定]
+  [還原]                                        [套用 | 確定]
 
 Apply (grey) saves and stays open; OK (primary, Enter) applies and closes; there is no Cancel.
 What a change needs afterwards follows its `apply` metadata (config_models.strongest_apply):
@@ -33,7 +33,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter.semantic_qt import Message  # noqa: E402
-from whisperwriter.semantic_qt.stylesheet import BASIC_VARIANT, GROUP_POSITION, PRIMARY_VARIANT, VARIANT  # noqa: E402
+from whisperwriter.semantic_qt.stylesheet import GROUP_POSITION, PRIMARY_VARIANT, VARIANT  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
@@ -96,14 +96,18 @@ class TheBar(Base):
                  and b.objectName() != 'settings_restart_now_button']
         self.assertEqual(names, ['settings_reset_button', 'settings_apply_button',
                                  'settings_ok_button'])
-        self.assertEqual(self.button('reset').text(), '還原成已儲存的設定')
+        self.assertEqual(self.button('reset').text(), '還原')
+        self.assertEqual(self.button('reset').toolTip(), '還原成已儲存的設定')
         self.assertEqual(self.button('apply').text(), '套用')
         self.assertEqual(self.button('ok').text(), '確定')
 
-    def test_apply_is_grey_ok_is_primary_reset_is_basic(self):
+    def test_apply_and_reset_are_grey_ok_is_primary(self):
         self.assertIsNone(self.button('apply').property(VARIANT))
         self.assertEqual(self.button('ok').property(VARIANT), PRIMARY_VARIANT)
-        self.assertEqual(self.button('reset').property(VARIANT), BASIC_VARIANT)
+        # Revert is a plain grey ui button like Apply: no variant, so no basic (bordered) look
+        self.assertIsNone(self.button('reset').property(VARIANT))
+        self.assertEqual(self.button('reset').property(VARIANT),
+                         self.button('apply').property(VARIANT))
 
     def test_apply_and_ok_are_one_ui_buttons_group(self):
         self.assertEqual(self.button('apply').property(GROUP_POSITION), 'first')
