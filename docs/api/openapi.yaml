@@ -1,0 +1,370 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+openapi: 3.1.0
+info:
+  title: WhisperNib transcription API
+  version: 0.2.1
+  summary: The contract between the WhisperNib app and its transcription server.
+  description: |
+    A subset of OpenAI's audio transcription API, plus a few optional WhisperNib extension
+    fields (marked `x-whispernib-extension: true`). An unmodified OpenAI client keeps working
+    against a WhisperNib server, and the WhisperNib app keeps working against any server that
+    implements the three operations below.
+
+    **Compatibility** (`docs/api/compatibility.md`): only backward compatibility is promised,
+    so a newer server keeps serving older apps. Adding an optional request field is allowed in a
+    patch release because the server must behave exactly as before when the field is absent.
+    Both sides are tolerant readers: a server ignores request fields it does not know, a client
+    ignores response fields it does not know. Server version >= app version (same minor while
+    0.x) is the supported pairing; always upgrade the server first.
+
+    **Versioning**: `info.version` is the release version, the same `X.Y.Z` the app and the
+    server images carry. `GET /health` reports the running server's version.
+
+    **Privacy**: no operation stores or logs the audio, the recognised text, the prompt, the
+    hotwords or the post-processing rules; error bodies never echo request field values.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: "{baseUrl}"
+    description: Where the server runs; operators choose the address.
+    variables:
+      baseUrl:
+        default: http://127.0.0.1:8000
+        description: Scheme, host and port of the server, without a trailing slash or `/v1`.
+security:
+  - bearerAuth: []
+tags:
+  - name: health
+    description: Liveness, version and capabilities. Public.
+  - name: models
+    description: The models the server offers.
+  - name: audio
+    description: Speech to text.
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      tags: [health]
+      summary: Server status, version and capabilities
+      description: |
+        Public (no API key), so a start-up poll or a version check never needs a credential.
+        Stays responsive while a decode is running. `ready` is false while the model loads;
+        transcription requests sent before then may be answered with `503`.
+
+        A server that predates version reporting answers only `{"status": "ok", ...}`: no
+        `version` and no `capabilities`. Clients treat that as an older server and use the
+        local fall-backs.
+      security: []
+      responses:
+        "200":
+          description: The server is up.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+  /v1/models:
+    get:
+      operationId: listModels
+      tags: [models]
+      summary: List the models the server offers
+      description: Required by this contract; the shape is OpenAI's model list.
+      responses:
+        "200":
+          description: The models, one entry per model id a request may name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/audio/transcriptions:
+    post:
+      operationId: createTranscription
+      tags: [audio]
+      summary: Transcribe an audio file
+      description: |
+        Decodes one audio file and returns its text. At most one decode runs per GPU at a
+        time; further requests wait in a bounded queue and are refused with `503` and
+        `Retry-After` when it is full.
+
+        Every field except `file` is optional. A field this server does not know is ignored.
+        **An absent optional field behaves exactly as it did before the field existed**: with no
+        `post_processing` the server returns the raw recognised text in `text` and omits
+        `raw_text`; with no `hotwords` no hotwords are applied; and so on.
+
+        Uploaded audio is deleted after decoding. Error bodies never repeat a request field's
+        value.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/TranscriptionRequest"
+            encoding:
+              post_processing:
+                contentType: application/json
+      responses:
+        "200":
+          description: |
+            The recognised text. With `response_format=json` (the default) and
+            `response_format=verbose_json` the body is JSON; with `response_format=text` it is
+            the text alone.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TranscriptionResponse"
+            text/plain:
+              schema:
+                type: string
+                description: The text only (`response_format=text`).
+        "400":
+          description: The request is malformed (for example not multipart, or a part cannot be read).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The API key is valid but is not allowed to use the requested `model`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: The uploaded file is larger than the server accepts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: |
+            A field has an invalid value (wrong type, a value outside its enum, an audio file
+            that cannot be decoded). The body names the field, never its value.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: The API key exceeded its rate or quota limit. Retry after the delay.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: |
+            The server cannot take the request now: the model is still loading, or the queue is
+            full. Retry after the delay.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: |
+        `Authorization: Bearer <api-key>`. Required everywhere except `GET /health`. The key is
+        never sent in a URL or logged.
+  headers:
+    RetryAfter:
+      description: Seconds to wait before sending the request again.
+      schema:
+        type: integer
+        minimum: 0
+  responses:
+    Unauthorized:
+      description: The API key is missing, wrong, revoked or expired.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    Health:
+      type: object
+      description: |
+        Tolerant reader: clients ignore members they do not know, so new members may appear in
+        a patch release.
+      required: [status, version, capabilities, ready]
+      additionalProperties: true
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        version:
+          type: string
+          description: The server's WhisperNib release version (semver, e.g. `0.3.0`). Upstream component versions are never reported here.
+          examples: ["0.3.0"]
+        capabilities:
+          type: array
+          description: |
+            The optional request fields and behaviours this server implements. Known values:
+            `hotwords`, `vad_filter`, `condition_on_previous_text`, `temperature_fallback`,
+            `post_processing`. Clients ignore values they do not know and must not send an
+            extension field the server does not list when that field changes the result.
+          items:
+            type: string
+            description: One of `hotwords`, `vad_filter`, `condition_on_previous_text`, `temperature_fallback`, `post_processing`, or a value added later.
+          examples:
+            - [hotwords, vad_filter, condition_on_previous_text, temperature_fallback, post_processing]
+        ready:
+          type: boolean
+          description: False while the model is loading.
+        model:
+          type: string
+          description: The default model id, if the server has one.
+    ModelList:
+      type: object
+      required: [object, data]
+      properties:
+        object:
+          type: string
+          enum: [list]
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Model"
+    Model:
+      type: object
+      required: [id, object]
+      additionalProperties: true
+      properties:
+        id:
+          type: string
+          description: The value to send as `model`.
+        object:
+          type: string
+          enum: [model]
+        owned_by:
+          type: string
+    TranscriptionRequest:
+      type: object
+      required: [file]
+      properties:
+        file:
+          type: string
+          format: binary
+          description: The audio (the app sends a 16 kHz mono WAV).
+        model:
+          type: string
+          description: A model id from `GET /v1/models`; the server's default when absent.
+        language:
+          type: string
+          description: ISO 639-1 code of the spoken language; detected when absent.
+        prompt:
+          type: string
+          description: Text that steers the decoding (its style and vocabulary). Never logged.
+        temperature:
+          type: number
+          default: 0
+          description: Sampling temperature.
+        response_format:
+          type: string
+          enum: [json, text, verbose_json]
+          default: json
+        hotwords:
+          x-whispernib-extension: true
+          type: string
+          description: Words the decoder should favour, separated by commas or spaces. Never logged.
+        vad_filter:
+          x-whispernib-extension: true
+          type: boolean
+          default: false
+          description: Skip the silent parts of the audio before decoding.
+        condition_on_previous_text:
+          x-whispernib-extension: true
+          type: boolean
+          default: true
+          description: Feed the text decoded so far back in as context for the next window.
+        temperature_fallback:
+          x-whispernib-extension: true
+          type: string
+          pattern: '^\s*\d+(\.\d+)?(\s*,\s*\d+(\.\d+)?)*\s*$'
+          description: |
+            Comma-separated temperatures (for example `0.0,0.2,0.4`) the decoder retries with
+            when a window looks repetitive or low-confidence. When present it takes the place of
+            `temperature`.
+        post_processing:
+          x-whispernib-extension: true
+          description: |
+            Text adjustments the server applies to the recognised text, sent as a JSON object
+            (the part's content type is `application/json`). **When absent the server returns
+            the raw recognised text** and does not send `raw_text`. When present, `text` is
+            the processed text and `raw_text` carries the text as recognised. The settings are
+            never logged.
+          $ref: "#/components/schemas/PostProcessing"
+    PostProcessing:
+      type: object
+      description: |
+        The content steps of the app's post-processing, with the same names and types as the
+        app's `post_processing` settings section. The typing steps (`remove_trailing_period`,
+        `add_trailing_space`, `remove_capitalization`) are not part of this contract: they depend
+        on how the text is inserted and stay in the app. Tolerant reader: unknown members are
+        ignored, and every member is optional (absent means the step is off).
+      additionalProperties: true
+      properties:
+        opencc_config:
+          type: string
+          description: |
+            OpenCC conversion applied to the text, for example `s2twp`, `s2tw`, `tw2sp`,
+            `tw2s`; `off` or absent means no conversion.
+          examples: [s2twp]
+        opencc_keep:
+          type: array
+          description: Terms the OpenCC conversion must leave unchanged.
+          items:
+            type: string
+        replacements:
+          type: array
+          description: |
+            Replacement rules in the list form of the replacements DSL (version 2); see
+            `docs/replacements-dsl.md`.
+          items:
+            type: string
+        exclamation_to_period:
+          type: boolean
+          description: Turn an exclamation mark into a full stop.
+        collapse_punctuation:
+          type: boolean
+          description: Collapse a run of the same punctuation mark into one.
+        cjk_latin_spacing:
+          type: boolean
+          description: Put a space between Chinese characters and adjacent Latin letters or digits.
+    TranscriptionResponse:
+      type: object
+      required: [text]
+      additionalProperties: true
+      properties:
+        text:
+          type: string
+          description: The recognised text; post-processed when the request carried `post_processing`.
+        raw_text:
+          type: string
+          description: The text as recognised, before post-processing. Present only when the request carried `post_processing`.
+    Error:
+      type: object
+      description: OpenAI's error shape. The message never contains a request field's value.
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [message, type]
+          additionalProperties: true
+          properties:
+            message:
+              type: string
+            type:
+              type: string
+              description: A short class such as `invalid_request_error` or `authentication_error`.
+            code:
+              type: string
+              description: A machine-readable code, when there is one.
