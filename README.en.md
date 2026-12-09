@@ -1,7 +1,9 @@
 <!-- Copyright 2026 Iblis Lin <iblis@apache.org> -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 
-# <img src="assets/ww-logo.png" alt="" width="32" height="32"> WhisperNib
+<p align="center"><img src="assets/logo/logo.svg" alt="WhisperNib logo" width="160" height="160"></p>
+
+# WhisperNib
 
 [繁體中文](README.md) | **English**
 
