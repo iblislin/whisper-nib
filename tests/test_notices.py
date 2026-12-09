@@ -542,5 +542,31 @@ class ThemeLicences(unittest.TestCase):
         self.assertFalse([p for p in problems if 'UI' in p], problems)
 
 
+class FomanticQtEntry(unittest.TestCase):
+    """#16 Task A1: the notices list fomantic-qt from its wheel's own metadata. Its NOTICE names
+    the Fomantic-UI, Lato, Phosphor and Noto works the wheel carries, so no hand entry is needed;
+    these tests read the REAL installed wheel and the real lock."""
+
+    def locked(self):
+        with open(os.path.join(REPO, 'packaging', 'windows', 'requirements.txt'), encoding='utf-8') as f:
+            return [p for p in notices.lock_packages(f.read()) if p[0] == 'fomantic-qt']
+
+    def test_the_real_lock_lists_it_for_the_msi(self):
+        self.assertEqual(len(self.locked()), 1)
+
+    def test_entry_carries_its_notice(self):
+        entries, problems = notices.collect(self.locked())
+        self.assertEqual(problems, [])
+        text = notices.render(entries, [])
+        self.assertIn('fomantic-qt ' + self.locked()[0][1], text)
+        self.assertIn('Apache License', text)               # its LICENSE
+        self.assertIn('SIL Open Font License', text)        # its NOTICE: Lato and the Noto fonts
+        self.assertIn('Lato', text)
+        self.assertIn('Phosphor', text)
+        self.assertIn('Fomantic-UI 2.9.4', text)
+        names = [name for e in entries for name, _body in e.texts]
+        self.assertTrue(any('NOTICE' in n for n in names), names)
+
+
 if __name__ == '__main__':
     unittest.main()

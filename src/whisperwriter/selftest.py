@@ -157,6 +157,30 @@ def add_chime(report):
           flush=True)
 
 
+def fomantic_files():
+    """#16 Task A1: how many data files of each kind fomantic-qt finds next to its modules, or
+    {'error': ...} when the package cannot be imported. In the frozen app the package lives in
+    _internal/fomantic_qt; a freezer that collected only the .py files finds none of these."""
+    try:
+        import fomantic_qt
+        from fomantic_qt import fonts
+    except ImportError as e:
+        return {'error': str(e)}
+    from pathlib import Path
+    root = Path(fomantic_qt.__file__).resolve().parent
+    return {'fonts': len(list(Path(fonts.FONT_DIR).glob('*.woff2'))),
+            'checkbox_font': (root / 'assets' / 'fonts' / 'fomantic' / 'Checkbox.woff').is_file(),
+            'divider_image': (root / 'assets' / 'images' / 'fomantic' / 'divider-horizontal.png').is_file(),
+            'icons': len(list((root / 'icons' / 'phosphor').rglob('*.svg'))),
+            'noto_flags': len(list((root / 'noto' / 'flags').glob('*.png')))}
+
+
+def add_fomantic(report):
+    """Put `fomantic_files()` in the report; CI fails a build whose bundle lacks a kind."""
+    report['fomantic_qt'] = fomantic_files()
+    print(f'selftest: fomantic-qt data files: {report["fomantic_qt"]}', flush=True)
+
+
 def add_tokenizer(report):
     """rc.6 item 5: the prompt-token counters work in the frozen app. Count a known string with
     the tokenizer the app would use (the bundled assets/whisper-tokenizer.json) and report the
@@ -231,6 +255,7 @@ def run(args):
     report.update(dependency_versions())
     add_chime(report)
     add_tokenizer(report)
+    add_fomantic(report)
     ConfigManager.initialize()
     if args.no_gpu:
         ConfigManager.set_config_value('cpu', 'model_options', 'whispercpp', 'device')

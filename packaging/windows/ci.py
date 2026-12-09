@@ -684,6 +684,28 @@ def check_chime(rep):
         fail(f"the completion chime was not found in the bundle: {rep.get('chime_file')!r}")
 
 
+def check_fomantic(rep):
+    """#16 Task A1: the frozen app found every kind of data file fomantic-qt reads at run time
+    (its three Lato faces, the check-mark font, the divider image, Phosphor icons, flag images)
+    next to its modules, so the freezer collected the package whole."""
+    found = rep.get('fomantic_qt')
+    if not isinstance(found, dict) or 'error' in found:
+        fail(f'the frozen app could not use fomantic-qt: {found!r}')
+    problems = []
+    if found.get('fonts', 0) < 3:
+        problems.append(f"fonts {found.get('fonts')!r} (3 Lato faces expected)")
+    for key in ('checkbox_font', 'divider_image'):
+        if found.get(key) is not True:
+            problems.append(f'{key} {found.get(key)!r}')
+    for key in ('icons', 'noto_flags'):
+        if not found.get(key):
+            problems.append(f'{key} {found.get(key)!r}')
+    if problems:
+        fail('fomantic-qt data files missing from the bundle: ' + '; '.join(problems))
+    ok(f"fomantic-qt data files: {found['fonts']} fonts, {found['icons']} icons, "
+       f"{found['noto_flags']} flags")
+
+
 def check_tokenizer(rep):
     """rc.6 item 5: the frozen app counted the known string with the bundled Whisper tokenizer
     and got the number smoke-expect.json says (the prompt-token counters work in the MSI)."""
@@ -721,6 +743,7 @@ def check_selftest_report(rep, expect_probe=None, variant=None, version=None, up
         fail(f"the model in use is {rep.get('model_file')!r}, expected {model_file!r}")
     check_chime(rep)
     check_tokenizer(rep)
+    check_fomantic(rep)
     if rep.get('backend') != 'whispercpp' or rep.get('use_api'):
         fail('selftest did not run the whisper.cpp backend')
     if load_only:
@@ -790,6 +813,7 @@ def check_no_model_report(rep, expect_probe=None, variant=None, version=None, up
         fail('selftest did not run frozen')
     check_chime(rep)
     check_tokenizer(rep)
+    check_fomantic(rep)
     if rep.get('no_model') is not True:
         fail(f"the selftest did not take the no-model case (model_source {rep.get('model_source')!r}, "
              f"model_file {rep.get('model_file')!r}): a model is on this machine")

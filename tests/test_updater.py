@@ -1398,7 +1398,9 @@ class CiSteps(unittest.TestCase):
                 'version': '0.0.9', 'update_token': 'absent',
                 'pydantic': '2.14.4', 'pydantic_core': '2.50.5',   # required since rc.4 (J1)
                 'chime_found': True,                               # required since rc.6 (item 14)
-                'token_probe': 'Claude Code, glab snippet, MCP', 'token_probe_count': 11}   # (item 5)
+                'token_probe': 'Claude Code, glab snippet, MCP', 'token_probe_count': 11,   # (item 5)
+                'fomantic_qt': {'fonts': 3, 'checkbox_font': True, 'divider_image': True,
+                                'icons': 37, 'noto_flags': 10}}                  # #16 Task A1
         with open(base['server_log'], 'w', encoding='utf-8') as f:
             f.write('server | x\napp    | y\n')
         with contextlib.redirect_stdout(io.StringIO()):

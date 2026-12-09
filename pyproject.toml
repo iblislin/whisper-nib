@@ -32,6 +32,11 @@ dependencies = [
     # GUI: the app uses QtCore, QtGui, QtWidgets, QtNetwork and QtTest only, so the Essentials
     # wheel is enough (the PySide6 meta package adds ~600 MB of Addons: WebEngine, 3D, ...).
     "PySide6-Essentials==6.12.1",
+    # The widget library (#16): an exact release from PyPI, locked with its hash like every other
+    # dependency (the MSI installs with pip --require-hashes). Its fonts, icons and flags are
+    # data files next to its modules; whisperwriter.spec collects them for the frozen build.
+    # Bumped by a commit of its own (`#16 bump fomantic-qt to X`), never mixed with a widget change.
+    "fomantic-qt==0.1.0",
     # Audio capture, playback and voice-activity detection (module: webrtcvad)
     "numpy==2.5.1",
     "sounddevice==0.5.5",
