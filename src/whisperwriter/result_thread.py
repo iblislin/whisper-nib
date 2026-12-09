@@ -32,6 +32,7 @@ import webrtcvad
 from PySide6.QtCore import QMutex, QThread, Signal
 
 from whisperwriter import audio_stats
+from whisperwriter import transcription_timing
 from whisperwriter.config_models import SAMPLE_RATE
 from whisperwriter.sound_devices import resolve_input_device
 from whisperwriter.transcribe_progress import Progress
@@ -74,6 +75,9 @@ class ResultThread(QThread):
     # How far a long transcription has got, a float 0..1, and None when the bar goes away; only a
     # take longer than one Whisper window emits it (0.3.0, transcribe_progress.py)
     progressSignal = Signal(object)
+    # #26: one finished transcription's {'seconds', 'audio_s', 'tokens'}
+    # (transcription_timing.report_async), emitted from that module's worker after the result
+    timingSignal = Signal(object)
 
     def __init__(self, local_model=None):
         super().__init__()
@@ -143,6 +147,11 @@ class ResultThread(QThread):
                 return
             self.statusSignal.emit('idle')
             self.resultSignal.emit(text)
+            # #26: the time, this take's own length and (counted on a worker, after the text
+            # is out) the output tokens, for the status page
+            transcription_timing.report_async(
+                self.timingSignal.emit, elapsed, self.audio_seconds, text,
+                ConfigManager.get_config_section('model_options'))
         except Exception:
             traceback.print_exc()
             self.statusSignal.emit('error')
@@ -328,6 +337,7 @@ class ContinuousRecorder(QThread):
     statusSignal = Signal(str)
     resultSignal = Signal(str)
     levelSignal = Signal(float)      # peak of each 30 ms block, 0..1, for the REC label's waveform
+    timingSignal = Signal(object)    # #26: one segment's timing, as ResultThread.timingSignal
 
     LISTEN_TIMEOUT_S = 0.25      # how often a silent device is checked for a stop request
     ERROR_SHOWN_S = 2.0          # a mid-session segment error is shown this long, then REC again
@@ -475,11 +485,17 @@ class ContinuousRecorder(QThread):
                 text = transcribe(audio, self.local_model,
                                   context=previous if use_context else None,
                                   session=SessionSegment(self.session_id, sequence + 1))
+                elapsed = time.time() - started
                 ConfigManager.console_print(
-                    f'Transcription completed in {time.time() - started:.2f} seconds. '
+                    f'Transcription completed in {elapsed:.2f} seconds. '
                     f'Post-processed line: {text}')
                 if text:
                     previous = text
+                # #26: this segment's own time and length for the status page, in the order
+                # the segments finish (the most recent one is the last transcription)
+                transcription_timing.report_async(
+                    self.timingSignal.emit, elapsed, audio.size / self.sample_rate, text,
+                    ConfigManager.get_config_section('model_options'))
             except Exception:
                 traceback.print_exc()
                 self.statusSignal.emit('error')

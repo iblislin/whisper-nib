@@ -48,6 +48,7 @@ Signals (class attributes):
 |---|---|---|
 | `statusSignal` | one `str` | `'recording'`, `'transcribing'`, `'idle'`, `'error'` |
 | `resultSignal` | one `str` | the transcription (possibly empty), or `''` after an error |
+| `timingSignal` | one `dict` | #26: `{'seconds', 'audio_s', 'tokens'}` of a successful transcription (step 10); never after a discarded take or an error |
 
 Constructor `ResultThread(local_model=None)`; after construction:
 
@@ -57,7 +58,7 @@ Constructor `ResultThread(local_model=None)`; after construction:
 | `is_recording` | `False` |
 | `is_running` | `True` |
 | `sample_rate` | `None` (set to 16000 once a recording starts) |
-| `audio_seconds` | `None`; the length in seconds of the take kept for transcription (0.2.1 #8: the status page's time per 30 s window). A discarded (too short) take leaves it `None`. `ContinuousRecorder` does not set it |
+| `audio_seconds` | `None`; the length in seconds of the take kept for transcription (0.2.1 #8: the status page's time per 30 s window). A discarded (too short) take leaves it `None`. `ContinuousRecorder` does not set it (each of its segments carries its own length in `timingSignal`) |
 | `mutex` | a `QMutex` guarding the two flags |
 
 ### 3.2 `stop_recording() -> None`
@@ -90,6 +91,13 @@ window, both call it. A stopped object is not reused.
    a bug this caused when the status window's close routed to `stop()`).
 9. Emit `'idle'`, then `resultSignal(result)` — in that order. The result is emitted exactly as
    `transcribe()` returned it, including an empty string.
+10. #26: `transcription_timing.report_async(timingSignal.emit, <the step 7 seconds>,
+    audio_seconds, result, <the model_options section>)`: on that module's single worker, after
+    the result is out, the output tokens are counted with the active model's vocabulary
+    (`transcription_timing.output_tokens`; none in API mode or without a tokenizer) and
+    `timingSignal({'seconds', 'audio_s', 'tokens'})` is emitted. Counting never delays the
+    result nor runs on the GUI thread. `ContinuousRecorder` does the same per segment, right
+    after that segment's `transcribe()` returned, with the segment's own length.
 
 Errors: any exception raised in steps 2–9 (opening the stream, the audio code, `transcribe()`) is
 caught; its traceback is printed to stderr (`traceback.print_exc`), then `'error'` is emitted

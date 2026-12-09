@@ -128,22 +128,18 @@ class LastTranscription(unittest.TestCase):
         self.host.correction_popup = mock.Mock()
         self.host.key_listener = mock.Mock()
 
-    def test_it_runs_from_the_transcribing_status_to_the_text_arriving(self):
-        with mock.patch.object(main.time, 'monotonic', side_effect=[100.0, 101.84]):
-            self.host.note_status('recording')
-            self.host.note_status('transcribing')
-            self.host.on_transcription_complete('hello')
-        self.assertAlmostEqual(self.host.status_facts()['last_transcription_s'], 1.84)
+    def test_the_recorders_timing_reaches_the_facts(self):
+        # #26: delivered from the recorder's timing worker, queued to the GUI thread
+        self.host.note_transcription_timing({'seconds': 1.84, 'audio_s': 7.5, 'tokens': 42})
+        facts = self.host.status_facts()
+        self.assertEqual((facts['last_transcription_s'], facts['last_audio_s'],
+                          facts['last_output_tokens']), (1.84, 7.5, 42))
 
-    def test_a_result_without_a_transcribing_status_keeps_the_old_figure(self):
-        self.host.last_transcription_s = 3.0
+    def test_the_text_arriving_keeps_the_figures_of_its_timing(self):
+        self.host.note_transcription_timing({'seconds': 3.0, 'audio_s': 12.0, 'tokens': 30})
         self.host.on_transcription_complete('hello')
-        self.assertEqual(self.host.status_facts()['last_transcription_s'], 3.0)
-
-    def test_the_status_feeds_the_note_and_the_tray(self):
-        self.host.update_tray_status = mock.Mock()
-        self.host.note_status('transcribing')
-        self.assertIsNotNone(self.host._transcribing_since)
+        facts = self.host.status_facts()
+        self.assertEqual((facts['last_transcription_s'], facts['last_audio_s']), (3.0, 12.0))
 
 
 class DailyStatsWiring(unittest.TestCase):

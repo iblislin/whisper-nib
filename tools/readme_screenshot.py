@@ -46,6 +46,7 @@ DEVICE_NAME = 'GPU (Vulkan)'
 ACTIVATION_KEY = 'right ctrl'
 LAST_TRANSCRIPTION_S = 0.8
 LAST_AUDIO_S = 6.2
+LAST_OUTPUT_TOKENS = 34          # #26: the row's token rate (42 tokens/s at 0.8 s)
 SOUND_DEVICES = (['Built-in Mic', 'USB Mic'], 'Built-in Mic')
 
 _GIB = 1024 ** 3
@@ -131,6 +132,7 @@ def status_facts():
         'device': DEVICE_NAME,
         'last_transcription_s': LAST_TRANSCRIPTION_S,
         'last_audio_s': LAST_AUDIO_S,
+        'last_output_tokens': LAST_OUTPUT_TOKENS,
         'reloading': False,
     }
 

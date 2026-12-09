@@ -158,12 +158,6 @@ class StatusPausesTranscripts(GateTestCase):
                 with self.gate.transcript(lambda: False) as entered:
                     self.assertTrue(entered)
 
-    def test_the_stopwatch_still_starts_on_transcribing(self):
-        host = SimpleNamespace()
-        main.WhisperWriterApp.note_status(host, 'transcribing')
-        self.assertTrue(hasattr(host, '_transcribing_since'))
-
-
 class RebuildClosesInsideExclusive(GateTestCase):
     def setUp(self):
         super().setUp()

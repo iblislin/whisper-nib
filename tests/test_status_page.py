@@ -16,7 +16,7 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
-from i18n_support import zh_tw_module  # noqa: E402
+from i18n_support import back_to_source, use_language, zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
@@ -88,6 +88,14 @@ def rows(page):
             out[table.cell(r, 0).text()] = (' '.join(l.text() for l in value.findChildren(QLabel))
                                             if value is not None else table.cell(r, 1).text())
     return out
+
+
+def last_cell(page):
+    """The value cell of 「最近一次轉寫」."""
+    for r in range(page.table.row_count()):
+        if page.table.cell(r, 0).text() == '最近一次轉寫':
+            return page.table.cell(r, 1)
+    raise AssertionError('no 最近一次轉寫 row')
 
 
 def bar_of(table, r):
@@ -190,27 +198,75 @@ class Rows(unittest.TestCase):
         for label in ('記憶體', 'GPU 記憶體（專用）', 'GPU 記憶體（共用）', '最近一次轉寫'):
             self.assertEqual(shown[label], '—', label)
 
-    def test_the_last_transcription_is_shown_in_seconds(self):
-        page = build(self, {'last_transcription_s': 1.84})
-        page.refresh_facts()
-        self.assertEqual(rows(page)['最近一次轉寫'], '1.8 秒')
 
-    def test_the_last_transcription_is_given_per_30_second_window(self):
-        page = build(self, {'last_transcription_s': 1.84, 'last_audio_s': 7.5})
+class LastTranscriptionRate(unittest.TestCase):
+    """#26: 「最近一次轉寫」 is a RATE -- the time per started 30 s window and the output tokens
+    per second -- never a bare absolute time; the full detail is the cell's tooltip."""
+
+    def shown(self, **facts):
+        page = build(self, facts)
         page.refresh_facts()
-        self.assertEqual(rows(page)['最近一次轉寫'],
-                         '1.8 秒（錄音 7.5 秒，1 個 30 秒視窗 → 每視窗 1.8 秒）')
+        return rows(page)['最近一次轉寫'], last_cell(page).toolTip()
+
+    def test_time_per_window_and_token_rate(self):
+        text, _tip = self.shown(last_transcription_s=1.84, last_audio_s=7.5, last_output_tokens=77)
+        self.assertEqual(text, '每視窗 1.8 秒 · 42 token/秒')
 
     def test_a_recording_over_two_windows_divides_by_two(self):
-        page = build(self, {'last_transcription_s': 6.0, 'last_audio_s': 45.0})
-        page.refresh_facts()
-        self.assertEqual(rows(page)['最近一次轉寫'],
-                         '6.0 秒（錄音 45.0 秒，2 個 30 秒視窗 → 每視窗 3.0 秒）')
+        text, _tip = self.shown(last_transcription_s=6.0, last_audio_s=45.0, last_output_tokens=90)
+        self.assertEqual(text, '每視窗 3.0 秒 · 15 token/秒')
 
-    def test_without_a_recording_length_only_the_time_is_shown(self):
-        page = build(self, {'last_transcription_s': 1.84, 'last_audio_s': None})
+    def test_without_a_tokenizer_only_the_time_per_window(self):
+        text, _tip = self.shown(last_transcription_s=1.84, last_audio_s=7.5,
+                                last_output_tokens=None)
+        self.assertEqual(text, '每視窗 1.8 秒')
+
+    def test_without_a_recording_length_only_the_token_rate(self):
+        text, _tip = self.shown(last_transcription_s=1.84, last_audio_s=None,
+                                last_output_tokens=77)
+        self.assertEqual(text, '42 token/秒')
+
+    def test_never_bare_absolute_seconds_when_the_length_is_unknown(self):
+        # the 0.2.3 symptom: '1.8 秒' for every dictation of the default (continuous) mode
+        text, _tip = self.shown(last_transcription_s=1.84, last_audio_s=None,
+                                last_output_tokens=None)
+        self.assertEqual(text, '—')
+
+    def test_the_tooltip_carries_the_full_detail(self):
+        _text, tip = self.shown(last_transcription_s=6.0, last_audio_s=45.0,
+                                last_output_tokens=90)
+        self.assertEqual(tip.splitlines(), ['處理時間 6.00 秒', '錄音長度 45.0 秒',
+                                            '30 秒視窗 2 個', '輸出 token 90 個'])
+
+    def test_the_tooltip_says_what_is_unknown(self):
+        _text, tip = self.shown(last_transcription_s=1.84, last_audio_s=None,
+                                last_output_tokens=None)
+        self.assertEqual(tip.splitlines(), ['處理時間 1.84 秒', '錄音長度不明',
+                                            '輸出 token 數無法計算（沒有這個模型的 tokenizer）'])
+
+    def test_nothing_measured_yet_is_a_dash_with_no_detail(self):
+        text, tip = self.shown(last_transcription_s=None)
+        self.assertEqual(text, '—')
+        self.assertEqual(tip, '—')
+
+    def test_the_tooltip_survives_a_refresh(self):
+        page = build(self, {'last_transcription_s': 1.84, 'last_audio_s': 7.5,
+                            'last_output_tokens': 77})
         page.refresh_facts()
-        self.assertEqual(rows(page)['最近一次轉寫'], '1.8 秒')
+        page.refresh_facts()
+        self.assertEqual(last_cell(page).toolTip().splitlines()[0], '處理時間 1.84 秒')
+
+    def test_english(self):
+        back_to_source()
+        self.addCleanup(use_language, 'zh_TW')
+        self.assertEqual(sp.last_transcription_text(1.84, 7.5, 77),
+                         '1.8 s per window · 42 tokens/s')
+        self.assertEqual(sp.last_transcription_tooltip(6.0, 45.0, 90).splitlines(),
+                         ['Processing time 6.00 s', 'Recording 45.0 s', 'Windows of 30 s: 2',
+                          'Output tokens: 90'])
+        self.assertEqual(sp.last_transcription_tooltip(1.84, None, None).splitlines(),
+                         ['Processing time 1.84 s', 'Recording length unknown',
+                          'Output tokens not counted (no tokenizer for this model)'])
 
 
 class Numbers(unittest.TestCase):

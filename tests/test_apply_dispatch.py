@@ -64,6 +64,7 @@ class Host:
         self.rec_indicator = None
         self.update_tray_status = mock.Mock()
         self.note_status = mock.Mock()
+        self.note_transcription_timing = mock.Mock()
         self.on_transcription_complete = mock.Mock()
         # #13: the recommended-settings notice and review (tests/test_review_dialog.py)
         self.refresh_model_review = mock.Mock()
@@ -231,6 +232,7 @@ class Reloading(Base):
             def __init__(self, model):
                 self.model = model
                 self.statusSignal = self.resultSignal = self.finished = mock.MagicMock()
+                self.timingSignal = mock.MagicMock()
                 FakeThread.instances.append(self)
 
             def isRunning(self):

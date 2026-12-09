@@ -38,6 +38,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import result_thread as rt_mod  # noqa: E402
+from whisperwriter import transcription_timing  # noqa: E402
 from whisperwriter.result_thread import ContinuousRecorder  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 
@@ -680,6 +681,51 @@ from whisperwriter import main  # noqa: E402
 from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
 
 
+class K_Every_segment_reports_its_own_timing(Base):
+    """#26 regression: the default recording mode had no recording length at all
+    (main.py read `audio_seconds`, which only ResultThread sets), so the status page fell back
+    to bare absolute seconds. Every segment now reports its own length and processing time."""
+
+    def test_each_segment_reports_its_length_and_time(self):
+        s = Stream()
+        seg1, seg2 = s.segment(), s.segment(speech=20)
+        timings = []
+        with mock.patch.object(transcription_timing, 'output_tokens', return_value=3):
+            recorder = self.start(seg1 + seg2)
+            recorder.timingSignal.connect(timings.append)
+            wait_until(lambda: recorder.segments_cut == 2, 'two segments')
+            recorder.stop_recording()
+            self.finish(recorder)
+            transcription_timing.wait()
+        APP.processEvents()
+        lengths = [audio.size / 16000 for audio, _model, _context in self.transcriber.calls]
+        self.assertEqual(len(lengths), 2)
+        self.assertNotEqual(lengths[0], lengths[1])      # the control: two different lengths
+        self.assertEqual([t['audio_s'] for t in timings], lengths)
+        self.assertEqual([t['tokens'] for t in timings], [3, 3])
+        for timing in timings:
+            self.assertIsInstance(timing['seconds'], float)
+            self.assertGreaterEqual(timing['seconds'], 0.0)
+
+    def test_a_segment_that_fails_reports_nothing(self):
+        s = Stream()
+        seg1 = s.segment()
+        timings = []
+
+        def boom(*args, **kwargs):
+            raise RuntimeError('engine')
+        with mock.patch.object(rt_mod, 'transcribe', boom), \
+                mock.patch('traceback.print_exc'):
+            recorder = self.start(seg1)
+            recorder.timingSignal.connect(timings.append)
+            wait_until(lambda: recorder.segments_cut == 1, 'one segment')
+            recorder.stop_recording()
+            self.finish(recorder)
+            transcription_timing.wait()
+        APP.processEvents()
+        self.assertEqual(timings, [])
+
+
 class FakeThread:
     """Stands in for either thread class; remembers how it was driven."""
     instances = []
@@ -690,6 +736,7 @@ class FakeThread:
         self.running = False
         self.statusSignal = mock.MagicMock()
         self.resultSignal = mock.MagicMock()
+        self.timingSignal = mock.MagicMock()
         self.finished = mock.MagicMock()
         FakeThread.instances.append(self)
 
@@ -724,6 +771,7 @@ class Host:
         self.key_listener = mock.Mock()
         self.update_tray_status = mock.Mock()
         self.note_status = mock.Mock()
+        self.note_transcription_timing = mock.Mock()
         self.reload_backend_if_pending = mock.Mock()
 
 

@@ -513,6 +513,7 @@ class Misc(Configured):
         class FakeThread:
             def __init__(self, model):
                 self.statusSignal = self.resultSignal = self.finished = mock.Mock()
+                self.timingSignal = mock.Mock()
 
             def isRunning(self):
                 return False
@@ -558,7 +559,6 @@ class Misc(Configured):
     def test_the_beep_follows_the_setting(self):
         from whisperwriter import main
         host = mock.Mock()
-        host._transcribing_since = None      # no transcription was timed
         player = host.chime.play             # rc.6 item 14: the app's own chime, not audioplayer
         with mock.patch.object(ConfigManager, 'console_print'):
             main.WhisperWriterApp.on_transcription_complete(host, 'text')

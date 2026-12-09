@@ -41,6 +41,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import result_thread as rt_mod  # noqa: E402
+from whisperwriter import transcription_timing  # noqa: E402
 from whisperwriter.result_thread import ResultThread  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 
@@ -482,6 +483,41 @@ class MinDurationSpec(Base):
 # --------------------------------------------------------------------------------------------
 # Status / result signals, logs, stop() and errors
 # --------------------------------------------------------------------------------------------
+
+class TimingSpec(Base):
+    """#26: the status page's 「最近一次轉寫」 comes from the thread that transcribed, with the
+    length of the very take it timed (never read back later from whichever thread is current)."""
+
+    recording = {'recording_mode': 'press_to_toggle'}
+
+    def timings_of(self, n_frames):
+        t = self.make()
+        timings = []
+        t.timingSignal.connect(timings.append)
+        with mock.patch.object(transcription_timing, 'output_tokens', return_value=9) as count:
+            self.run_with(t, frames(SPEECH, n_frames))
+            transcription_timing.wait()
+        QApplication.processEvents()        # emitted on the worker: delivered queued
+        return timings, count
+
+    def test_a_kept_take_reports_its_processing_time_length_and_tokens(self):
+        self.transcribe_result = '你好 world'
+        timings, count = self.timings_of(4)
+        self.assertEqual(timings, [{'seconds': 1.25, 'audio_s': 4 * FRAME / 16000, 'tokens': 9}])
+        self.assertEqual(count.call_args.args[0], '你好 world')
+        self.assertEqual(count.call_args.args[1], self.cm.config['model_options'])
+
+    def test_a_discarded_take_reports_nothing(self):
+        timings, _count = self.timings_of(3)
+        self.assertEqual(timings, [])
+
+    def test_a_failed_transcription_reports_nothing(self):
+        def boom():
+            raise RuntimeError('engine')
+        self.transcribe_side_effect = boom
+        timings, _count = self.timings_of(4)
+        self.assertEqual(timings, [])
+
 
 class LifecycleSpec(Base):
     recording = {'recording_mode': 'press_to_toggle'}
