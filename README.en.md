@@ -123,6 +123,20 @@ Every time you fix a mis-recognised word by hand you produce an (audio, right te
 
 **Win+Q and Windows Search**: Windows reserves Win+Q for Search, so on most computers registering it fails at first and the program falls back to **Ctrl+Alt+Q**, telling you which one is in use. To use Win+Q, open Settings, Correction, and press "Make Win+Q available…". It adds `Q` to `DisabledHotkeys` under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` (existing letters are kept; no administrator rights) and then reloads Explorer, the Windows desktop and taskbar. **This is not a reboot**: the taskbar and desktop icons vanish for a second or two and only open Explorer folder windows are closed; other programs are unaffected. Afterwards use Win+S for Windows Search. "Restore" in the same place gives Win+Q back to Windows. Uninstalling the program leaves this registry value alone.
 
+## Transcripts: turning a meeting recording into timed text
+
+From 0.3.0 the 「逐字稿」 (Transcripts) entry in the tray menu and the main window turns a video or audio file (MP4, MKV, MOV, WebM, M4A, MP3, WAV, FLAC, OGG, Opus: anything FFmpeg can decode) into text. A transcript is a list of subtitles, each with a start and an end time.
+
+- **Adding files**: press "Add files…" or drop files on the window; several can be queued. The window shows each file's progress and the time left, and a file can be cancelled. Closing the window does not stop the queue; the tray tooltip shows the progress and a notification says when a file is done.
+- **Local model only**: it uses the local engine set on the Model page, so neither the file nor the text leaves the computer. With "Use API" on, or before a model is installed, the window still opens but "Start" is disabled and says how to switch back to local mode or download a model.
+- **Dictation first**: transcripts and dictation share one engine. When you press the dictation hotkey the transcript steps aside and the dictation is transcribed before the transcript's next sentence; the sentence in progress is never interrupted, so a dictation waits for one sentence at most.
+- **Review and edit**: click a subtitle to fix the text, see the waveform and play that stretch (decoded from the original file on demand; the program stores no audio); Shift+click selects a range. When the original file has moved only the text can be seen, and "Choose the file again…" points to the new place. Text edited in a transcript never goes into the correction records (`corrections.jsonl`).
+- **Export**: a file is written only when you press "Export…", where the save dialog says. Formats are SRT, WebVTT, ASS and TXT, for everything or the selected range; times are absolute times in the source file, so the subtitles fit the original video, and TXT has none. A subtitle lasts at most 7 seconds and has at most two lines.
+- **Resume**: when the program exits or crashes in the middle, the transcript is listed as 「已中斷」 (interrupted) at the next start, its finished part can be read, and "Resume" carries on after the last finished sentence.
+- **FFmpeg**: the Windows build ships a decode-only FFmpeg (LGPL; licence and source location in the About page); Linux uses the system `ffmpeg`, or the file named by the `WHISPERNIB_FFMPEG` environment variable.
+
+The timing measurements and the checks still to be made are in [`docs/transcriber-report.md`](docs/transcriber-report.md).
+
 ## Updates
 
 Only the Windows installer can update itself. The Updates page shows the installed version and channel; "Check for updates" tells you the result right there, and "Download and update" installs a newer version.

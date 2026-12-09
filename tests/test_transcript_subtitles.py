@@ -54,6 +54,15 @@ class SubtitleTests(unittest.TestCase):
         cues = subtitles.shape_cue(0.0, 9.0, '前半段說完了，後半段接著說')
         self.assertTrue(cues[0].text.endswith('，'))
 
+    def test_shape_cue_pieces_carry_no_leading_or_trailing_space(self):
+        text = 'And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country.'
+        cues = subtitles.shape_cue(0.0, 12.0, text)
+        self.assertGreater(len(cues), 1)
+        for cue in cues:
+            self.assertEqual(cue.text, cue.text.strip())
+        self.assertEqual(' '.join(c.text for c in cues), text)
+        self.assertEqual((cues[0].start, cues[-1].end), (0.0, 12.0))
+
     def test_shape_cue_splits_text_wider_than_two_lines(self):
         text = '字' * 50 + '。' + '字' * 20                  # 71 full-width units, but only 3 s long
         cues = subtitles.shape_cue(0.0, 3.0, text)

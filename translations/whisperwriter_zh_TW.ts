@@ -1686,6 +1686,10 @@ The third-party components shipped with the program and the full texts of their 
         <translation>逐字稿：{name} {percent}%</translation>
     </message>
     <message>
+        <source>Transcript: {name} (reading audio)</source>
+        <translation>逐字稿：{name}（讀取音訊中）</translation>
+    </message>
+    <message>
         <source>Transcript finished: {name}</source>
         <translation>逐字稿完成：{name}</translation>
     </message>

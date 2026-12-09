@@ -130,6 +130,8 @@ API_DEVICE = QT_TRANSLATE_NOOP('main', 'API (a remote server)')
 # The offline transcriber (#14): the tray's progress line, the notice when a job ends, the line
 # on the main window's page, and the question when an exit would stop a job.
 TRANSCRIPT_PROGRESS = QT_TRANSLATE_NOOP('main', 'Transcript: {name} {percent}%')
+# While FFmpeg decodes: no percentage, or the tray would count to 100 % twice (decode, then transcribe)
+TRANSCRIPT_DECODING = QT_TRANSLATE_NOOP('main', 'Transcript: {name} (reading audio)')
 TRANSCRIPT_DONE = QT_TRANSLATE_NOOP('main', 'Transcript finished: {name}')
 TRANSCRIPT_FAILED = QT_TRANSLATE_NOOP('main', 'Transcript failed: {name} ({reason})')
 TRANSCRIPT_SUMMARY = QT_TRANSLATE_NOOP('main', 'Transcribing {name} ({percent}%).')
@@ -1469,10 +1471,13 @@ class WhisperWriterApp(QObject):
     @Slot(str, float, float)
     def _on_transcript_progress(self, tid, processed_s, total_s):
         percent = 0 if total_s <= 0 else max(0, min(100, int(processed_s / total_s * 100)))
-        self._transcript_percent = (tid, percent)
+        decoding = self.transcripts_queue.phase() == 'decoding'
+        # only the transcription's own progress is the percentage anyone sees (tray, main window)
+        self._transcript_percent = (tid, 0 if decoding else percent)
         name = self._transcript_name(tid)
         if name is not None:
-            self.tray.set_extra_line(tr(TRANSCRIPT_PROGRESS).format(name=name, percent=percent))
+            text = TRANSCRIPT_DECODING if decoding else TRANSCRIPT_PROGRESS
+            self.tray.set_extra_line(tr(text).format(name=name, percent=percent))
         self._refresh_transcripts_summary()
 
     @Slot(str, str)

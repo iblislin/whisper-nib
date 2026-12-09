@@ -76,6 +76,29 @@ class SplitSentences(unittest.TestCase):
     def test_all_silence_gives_no_spans(self):
         self.assertEqual(segmenter.split_sentences(silence(5.0)), [])
 
+    def test_exact_zero_input_gives_no_spans(self):
+        self.assertEqual(segmenter.split_sentences(np.zeros(5 * RATE, dtype=np.int16)), [])
+
+    def test_exact_zero_gaps_do_not_hide_the_pauses_of_the_speech(self):
+        # more than 10 % of the file is digital silence (a muted stretch, a silent gap): the
+        # noise floor must still come from the audible frames, so the -45 dBFS room tone between
+        # the phrases counts as a pause and the file is cut there, not at the 10 s cap
+        gap = np.zeros(3 * RATE, dtype=np.int16)
+        room = silence(1.0, dbfs=-45.0)
+        sig = concat(tone(3.0), room, tone(3.0), gap, tone(3.0), room, tone(3.0), gap)
+        self.assertGreater(2 * len(gap) / len(sig), 0.10)
+        spans = segmenter.split_sentences(sig)
+        self.assertEqual(len(spans), 4)
+        self.assertTrue(all((s.end - s.start) / RATE < 4.0 for s in spans))
+
+    def test_digital_silence_is_never_speech_whatever_the_rest(self):
+        # a file that is mostly zeros with one quiet sentence: the sentence is found, the zeros are not
+        sig = concat(np.zeros(8 * RATE, dtype=np.int16), tone(2.0, dbfs=-50.0),
+                     np.zeros(8 * RATE, dtype=np.int16))
+        spans = segmenter.split_sentences(sig)
+        self.assertEqual(len(spans), 1)
+        self.assertAlmostEqual(spans[0].start / RATE, 8.0 - 0.2, delta=0.04)
+
     def test_very_short_file(self):
         self.assertEqual(len(segmenter.split_sentences(tone(0.4))), 1)
 
