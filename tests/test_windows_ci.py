@@ -425,6 +425,25 @@ class Notes(unittest.TestCase):
         self.assertIn('## 下載哪一個', text)
         self.assertEqual(text.rstrip('\n').splitlines()[-1], self.CHANGELOG)
 
+    @staticmethod
+    def points_at_another_version(line):
+        """A 見上方／見下方 followed on the same line by a version number: it sends the reader to
+        a version section that a release page may no longer carry."""
+        return re.search(r'見[上下]方[^\n]*?\d+\.\d+\.\d+', line) is not None
+
+    def test_no_rendered_page_points_at_a_version_section(self):
+        template = self.real_template()
+        versions = re.findall(r'^## (\d+\.\d+\.\d+) 更新內容', template, re.MULTILINE) + ['0.0.123', '0.2.3-rc.1']
+        self.assertGreater(len(versions), 5)                  # control: the real version sections
+        # control: the detector flags the old wording and not a pointer to a general section
+        self.assertTrue(self.points_at_another_version('（見上方 0.2.2。）'))
+        self.assertFalse(self.points_at_another_version('（見下方〈下載哪一個〉）'))
+        for version in versions:
+            with self.subTest(version=version):
+                text = ci.render_notes(template, version, 'abc', self.SIZES)
+                for line in text.splitlines():
+                    self.assertFalse(self.points_at_another_version(line), line[:120])
+
     def test_template_has_no_unknown_placeholders(self):
         with open(os.path.join(REPO, 'packaging', 'windows', 'release-notes.md'), encoding='utf-8') as f:
             template = f.read()
