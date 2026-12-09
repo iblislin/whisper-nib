@@ -21,12 +21,25 @@ GPUS="${GPUS:-1}"          # GPU 0 留給別人，預設只用第 1 張卡
 # 當普通模型下載（faster-whisper 的 download_model 對表外字串就是這樣處理）。
 MODEL="${WHISPER_MODEL:-deepdml/faster-whisper-large-v3-turbo-ct2}"
 
+# The key file is created by mktemp (mode 0600 from the first byte, whatever the umask)
+# inside a 0700 directory, filled, checked, then renamed into place -- it is never
+# readable by others, not even for an instant, and a half-written key never lands
+# under the final name. Any failure aborts; the key value is never printed.
 ensure_key() {
-    if [ ! -s "$W/.api_key" ]; then
-        head -c 32 /dev/urandom | od -An -tx1 | tr -d " \n" > "$W/.api_key"
-        chmod 600 "$W/.api_key"
-        echo "已產生新的 API key（600 權限）：$W/.api_key"
+    [ -s "$W/.api_key" ] && return 0
+    mkdir -p -m 700 "$W" || { echo "無法建立 $W，中止"; return 1; }
+    local tmp key
+    tmp=$(mktemp "$W/.api_key.XXXXXX") || { echo "無法在 $W 建立 key 檔，中止"; return 1; }
+    if ! (set -o pipefail; head -c 32 /dev/urandom | od -An -tx1 | tr -d " \n" > "$tmp"); then
+        rm -f "$tmp"; echo "產生 API key 失敗，中止"; return 1
     fi
+    key=$(cat "$tmp")
+    if [ "${#key}" -ne 64 ]; then
+        rm -f "$tmp"; echo "產生的 API key 長度不對，中止"; return 1
+    fi
+    mv -f "$tmp" "$W/.api_key" || { rm -f "$tmp"; echo "無法寫入 $W/.api_key，中止"; return 1; }
+    echo "已產生新的 API key（權限 600），key 檔：$W/.api_key"
+    echo "讀取方式：cat \"$W/.api_key\"（key 本身不會顯示在這裡，也不會進 log）"
 }
 
 find_port() {
@@ -43,7 +56,7 @@ start)
         echo "已在執行中（port $(cat "$PORTFILE" 2>/dev/null)，模型 $MODEL）"
         exit 0
     fi
-    ensure_key
+    ensure_key || exit 1
     mkdir -p "$W/logs" "$W/hf-cache"
     chmod 700 "$W/logs"
     PORT=$(find_port)
@@ -82,6 +95,9 @@ start)
 stop)
     docker rm -f "$CTR" >/dev/null 2>&1 && echo "已停止" || echo "本來就沒在跑"
     rm -f "$PORTFILE"
+    ;;
+ensure-key)
+    ensure_key
     ;;
 status)
     if docker ps --format '{{.Names}}' | grep -q "^$CTR$"; then

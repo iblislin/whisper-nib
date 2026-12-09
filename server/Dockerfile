@@ -36,7 +36,7 @@ ENV HF_HOME=/root/.cache/huggingface
 COPY nvlibs/ /usr/lib/x86_64-linux-gnu/
 RUN ldconfig && ldconfig -p | grep -cE "libnvidia-gpucomp|libnvidia-nvvm"
 
-COPY server.py /app/server.py
+COPY server.py keyauth.py /app/
 WORKDIR /app
 
 CMD ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8000"]

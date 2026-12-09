@@ -9,14 +9,18 @@ from fastapi import FastAPI, Form, Header, HTTPException, UploadFile
 from fastapi.responses import PlainTextResponse
 from faster_whisper import WhisperModel
 
+import keyauth
+
 MODEL_SIZE = os.environ.get("WHISPER_MODEL", "medium")
 COMPUTE_TYPE = os.environ.get("WHISPER_COMPUTE_TYPE", "float16")
-API_KEY_FILE = "/work/.api_key"
+API_KEY_FILE = os.environ.get("API_KEY_FILE", "/work/.api_key")
 
-_api_key = None
-if os.path.exists(API_KEY_FILE):
-    with open(API_KEY_FILE) as f:
-        _api_key = f.read().strip() or None
+# Fail closed: no key (missing or empty file) means no start, unless the operator
+# asks for an open server explicitly. Checked before the model loads.
+try:
+    _api_keys = keyauth.load_keys(API_KEY_FILE, allow_no_auth=os.environ.get("ALLOW_NO_AUTH") == "1")
+except keyauth.KeyConfigError as exc:
+    raise SystemExit(str(exc))  # the message is written to stderr, exit status 1
 
 app = FastAPI()
 _decode_lock = threading.Lock()
@@ -24,9 +28,9 @@ _model = WhisperModel(MODEL_SIZE, device="cuda", compute_type=COMPUTE_TYPE)
 
 
 def _check_auth(authorization):
-    if _api_key is None:
+    if not _api_keys:  # only reachable with ALLOW_NO_AUTH=1
         return
-    if authorization != f"Bearer {_api_key}":
+    if not keyauth.key_matches(authorization, _api_keys):
         raise HTTPException(status_code=401, detail="invalid api key")
 
 

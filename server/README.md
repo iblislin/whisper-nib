@@ -1,16 +1,22 @@
 # WhisperNib API server (snapshot)
 
 The self-hosted, OpenAI-compatible transcription server that WhisperNib's API mode talks to.
-These files were copied **unchanged** on 2026-12-05 from `~/whisper-server/` on the remote GPU machine, where the
+These files were copied on 2026-12-05 (unchanged until the 2026-12-09 security fixes, #17) from `~/whisper-server/` on the remote GPU machine, where the
 server has run since 2026-09-23 (Docker image `whisper-server:cuda12.4`, managed by `serve.sh`).
 This snapshot exists so the code has history; the redesign is planned for 0.3.0 — see
 [`DESIGN.md`](DESIGN.md).
 
 | File | Role |
 |---|---|
-| `server.py` | FastAPI app: `GET /health`, `POST /v1/audio/transcriptions` (OpenAI fields + WhisperNib extension fields `hotwords`, `vad_filter`, `condition_on_previous_text`, `temperature_fallback`), optional bearer key read from `/work/.api_key` |
+| `server.py` | FastAPI app: `GET /health`, `POST /v1/audio/transcriptions` (OpenAI fields + WhisperNib extension fields `hotwords`, `vad_filter`, `condition_on_previous_text`, `temperature_fallback`), bearer key read from `/work/.api_key` |
+| `keyauth.py` | Key-file loading (fail closed) and constant-time key check, imported by `server.py` |
 | `Dockerfile` | python:3.11-slim + faster-whisper 1.0.2 / CTranslate2 4.2.1 + cuBLAS/cuDNN 8 wheels |
-| `serve.sh` | start / stop / status on the shared host: binds 127.0.0.1 only, GPU 1 by default, key kept out of argv |
+| `serve.sh` | start / stop / status on the shared host: binds 127.0.0.1 only, GPU 1 by default, key kept out of argv; `ensure-key` creates the key file (0600) and announces its path |
+
+**Authentication.** The key file holds one key per line. The server refuses to start when the file
+is missing or has no key, unless the environment variable `ALLOW_NO_AUTH=1` is set — then it runs
+without authentication and logs a warning at start-up. `serve.sh` always provisions a key, so this
+only matters when running the image by hand.
 
 Not in the repository (see `.gitignore`):
 
