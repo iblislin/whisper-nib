@@ -2620,6 +2620,293 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
+    <name>transcripts</name>
+    <message>
+        <source>Export</source>
+        <translation>匯出</translation>
+    </message>
+    <message>
+        <source>Format</source>
+        <translation>格式</translation>
+    </message>
+    <message>
+        <source>Range</source>
+        <translation>範圍</translation>
+    </message>
+    <message>
+        <source>All</source>
+        <translation>全部</translation>
+    </message>
+    <message>
+        <source>Selected ({count})</source>
+        <translation>選取的 {count} 條</translation>
+    </message>
+    <message>
+        <source>Select rows in the list first</source>
+        <translation>請先在清單中選取要匯出的列</translation>
+    </message>
+    <message>
+        <source>The times are those of the source file; TXT has no times.</source>
+        <translation>時間與原始檔相同；TXT 不含時間。</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Export…</source>
+        <translation>匯出…</translation>
+    </message>
+    <message>
+        <source>Save as</source>
+        <translation>另存新檔</translation>
+    </message>
+    <message>
+        <source>Could not save the file</source>
+        <translation>無法儲存檔案</translation>
+    </message>
+    <message>
+        <source>SRT subtitles (*.srt)</source>
+        <translation>SRT 字幕 (*.srt)</translation>
+    </message>
+    <message>
+        <source>WebVTT subtitles (*.vtt)</source>
+        <translation>WebVTT 字幕 (*.vtt)</translation>
+    </message>
+    <message>
+        <source>ASS subtitles (*.ass)</source>
+        <translation>ASS 字幕 (*.ass)</translation>
+    </message>
+    <message>
+        <source>Text (*.txt)</source>
+        <translation>純文字 (*.txt)</translation>
+    </message>
+    <message>
+        <source>Source file not found</source>
+        <translation>找不到原始檔</translation>
+    </message>
+    <message>
+        <source>Cannot read this part of the source file</source>
+        <translation>無法讀取原始檔的這一段</translation>
+    </message>
+    <message>
+        <source>Transcripts</source>
+        <translation>逐字稿</translation>
+    </message>
+    <message>
+        <source>Add files…</source>
+        <translation>加入檔案…</translation>
+    </message>
+    <message>
+        <source>Add files</source>
+        <translation>加入檔案</translation>
+    </message>
+    <message>
+        <source>Audio and video files</source>
+        <translation>音訊與影片檔</translation>
+    </message>
+    <message>
+        <source>All files</source>
+        <translation>所有檔案</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>開啟</translation>
+    </message>
+    <message>
+        <source>Resume</source>
+        <translation>繼續</translation>
+    </message>
+    <message>
+        <source>Delete selected</source>
+        <translation>刪除選取的逐字稿</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>刪除</translation>
+    </message>
+    <message>
+        <source>Delete transcripts</source>
+        <translation>刪除逐字稿</translation>
+    </message>
+    <message>
+        <source>Delete the {count} selected transcript(s)? This cannot be undone.</source>
+        <translation>要刪除選取的 {count} 份逐字稿嗎？刪除後無法復原。</translation>
+    </message>
+    <message>
+        <source>Queue</source>
+        <translation>佇列</translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation>檔案</translation>
+    </message>
+    <message>
+        <source>Progress</source>
+        <translation>進度</translation>
+    </message>
+    <message>
+        <source>Time left</source>
+        <translation>剩餘時間</translation>
+    </message>
+    <message>
+        <source>Date</source>
+        <translation>日期</translation>
+    </message>
+    <message>
+        <source>Length</source>
+        <translation>長度</translation>
+    </message>
+    <message>
+        <source>Lines</source>
+        <translation>條數</translation>
+    </message>
+    <message>
+        <source>Waiting</source>
+        <translation>排隊中</translation>
+    </message>
+    <message>
+        <source>Reading audio</source>
+        <translation>讀取音訊中</translation>
+    </message>
+    <message>
+        <source>No transcripts yet. Add a recording, or drop it on this window.</source>
+        <translation>還沒有逐字稿。請加入錄音檔，或把檔案拖到這個視窗。</translation>
+    </message>
+    <message>
+        <source>Open a transcript on the left to read and correct it.</source>
+        <translation>在左邊開啟一份逐字稿，就能閱讀並修正。</translation>
+    </message>
+    <message>
+        <source>No subtitles yet</source>
+        <translation>還沒有字幕</translation>
+    </message>
+    <message>
+        <source>Choose one or more recordings to transcribe</source>
+        <translation>選擇一個或多個要轉寫的錄音檔</translation>
+    </message>
+    <message>
+        <source>Transcribing needs the local model</source>
+        <translation>轉檔需要本機模型</translation>
+    </message>
+    <message>
+        <source>API mode sends audio to a server, so recordings are transcribed only by the local engine.</source>
+        <translation>API 模式會把音訊傳到伺服器，所以錄音檔只由本機引擎轉寫。</translation>
+    </message>
+    <message>
+        <source>Switch to local mode</source>
+        <translation>切換到本機模式</translation>
+    </message>
+    <message>
+        <source>No local model yet</source>
+        <translation>還沒有本機模型</translation>
+    </message>
+    <message>
+        <source>Recordings are transcribed by the local model, which has to be downloaded first.</source>
+        <translation>錄音檔由本機模型轉寫，請先下載模型。</translation>
+    </message>
+    <message>
+        <source>Download model</source>
+        <translation>下載模型</translation>
+    </message>
+    <message>
+        <source>FFmpeg not found</source>
+        <translation>找不到 FFmpeg</translation>
+    </message>
+    <message>
+        <source>Reading recordings needs FFmpeg. Install the ffmpeg package of your distribution, then reopen this window.</source>
+        <translation>讀取錄音檔需要 FFmpeg。請安裝發行版的 ffmpeg 套件，再重新開啟這個視窗。</translation>
+    </message>
+    <message>
+        <source>Reading recordings needs FFmpeg, which the installer includes. Reinstall the program to restore it.</source>
+        <translation>讀取錄音檔需要 FFmpeg，安裝程式已內附。請重新安裝程式以還原它。</translation>
+    </message>
+    <message>
+        <source>Running on the CPU: transcribing is slow, and dictation still goes first.</source>
+        <translation>正在用 CPU 轉寫，速度較慢；口述仍然優先。</translation>
+    </message>
+    <message>
+        <source>About {time} left.</source>
+        <translation>預估還需 {time}。</translation>
+    </message>
+    <message>
+        <source>Settings changed; later sentences use the new settings.</source>
+        <translation>設定已變更，後續段落使用新設定</translation>
+    </message>
+    <message>
+        <source>Paused: API mode is on. It continues in local mode.</source>
+        <translation>已暫停：目前是 API 模式，切回本機模式後會繼續。</translation>
+    </message>
+    <message>
+        <source>Paused: there is no local model. It continues once one is loaded.</source>
+        <translation>已暫停：沒有本機模型，載入模型後會繼續。</translation>
+    </message>
+    <message>
+        <source>Paused: the engine is reloading. It continues by itself.</source>
+        <translation>已暫停：引擎正在重新載入，完成後會自動繼續。</translation>
+    </message>
+    <message>
+        <source>Paused: the engine failed. It tries again in a moment.</source>
+        <translation>已暫停：引擎發生錯誤，稍後會再試一次。</translation>
+    </message>
+    <message>
+        <source>interrupted</source>
+        <translation>已中斷</translation>
+    </message>
+    <message>
+        <source>failed</source>
+        <translation>失敗</translation>
+    </message>
+    <message>
+        <source>cancelled</source>
+        <translation>已取消</translation>
+    </message>
+    <message>
+        <source>Transcribing failed</source>
+        <translation>轉寫失敗</translation>
+    </message>
+    <message>
+        <source>Transcribing was interrupted</source>
+        <translation>轉寫已中斷</translation>
+    </message>
+    <message>
+        <source>The finished subtitles are kept. Use Resume in the list to continue.</source>
+        <translation>已完成的字幕都還在，在清單按「繼續」即可接著轉寫。</translation>
+    </message>
+    <message>
+        <source>Transcribing was cancelled</source>
+        <translation>轉寫已取消</translation>
+    </message>
+    <message>
+        <source>Still transcribing; new subtitles appear here.</source>
+        <translation>還在轉寫中，新的字幕會陸續出現在這裡。</translation>
+    </message>
+    <message>
+        <source>The text is kept, but there is no audio to play until you point to the recording again.</source>
+        <translation>文字都還在，但在重新指定錄音檔之前無法播放聲音。</translation>
+    </message>
+    <message>
+        <source>Choose the file again…</source>
+        <translation>重新指定位置…</translation>
+    </message>
+    <message>
+        <source>Choose the recording</source>
+        <translation>選擇錄音檔</translation>
+    </message>
+    <message>
+        <source>This is not the same recording</source>
+        <translation>這不是原來的錄音檔</translation>
+    </message>
+    <message>
+        <source>Its size or length differs from the file that was transcribed.</source>
+        <translation>它的大小或長度和當初轉寫的檔案不同。</translation>
+    </message>
+    <message>
+        <source>Cannot read this file</source>
+        <translation>無法讀取這個檔案</translation>
+    </message>
+</context>
+<context>
     <name>update_ui</name>
     <message>
         <source>Check for updates</source>

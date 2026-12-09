@@ -159,16 +159,16 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 
 | Qt class | Calls | Becomes (element) | Where |
 |---|---|---|---|
-| `QCheckBox` | 1 | (a layout widget, no look of its own) | ui/review_dialog.py:119 |
-| `QLabel` | 16 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:178, evalset/ui.py:181, evalset/ui.py:193, evalset/ui.py:542 and 12 more |
+| `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py:119, ui/transcripts_window.py:529 |
+| `QLabel` | 20 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:178, evalset/ui.py:181, evalset/ui.py:193, evalset/ui.py:542 and 16 more |
 | `QLineEdit` | 2 | Text input | ui/settings_widgets.py:353, ui/settings_window.py:656 |
 | `QListWidget` | 1 | History list | ui/correction_panel.py:868 |
 | `QMenu` | 1 | Tray menu | tray.py:97 |
 | `QPlainTextEdit` | 1 | Plain text box | ui/correction_panel.py:896 |
-| `QPushButton` | 28 | Button (grey, primary, basic) | evalset/ui.py:226, ui/app_window.py:208, ui/app_window.py:212, ui/app_window.py:225 and 24 more |
-| `QScrollArea` | 3 | (a layout widget, no look of its own) | ui/app_window.py:175, ui/review_dialog.py:157, ui/settings_window.py:868 |
+| `QPushButton` | 35 | Button (grey, primary, basic) | evalset/ui.py:226, ui/app_window.py:208, ui/app_window.py:212, ui/app_window.py:225 and 31 more |
+| `QScrollArea` | 4 | (a layout widget, no look of its own) | ui/app_window.py:175, ui/review_dialog.py:157, ui/settings_window.py:868, ui/transcripts_window.py:166 |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
-| `QWidget` | 15 | (a layout widget, no look of its own) | ui/app_window.py:366, ui/app_window.py:388, ui/correction_panel.py:519, ui/correction_popup.py:276 and 11 more |
+| `QWidget` | 20 | (a layout widget, no look of its own) | ui/app_window.py:366, ui/app_window.py:388, ui/correction_panel.py:519, ui/correction_popup.py:276 and 16 more |
 
 ## Deferred: needs a change outside the rc.5 item 2 fence
 
