@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+Render a picture of every scene of the app, for before/after comparisons (#16, Task A0).
+
+    QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python tools/window_screenshots.py \
+        --scale 1.5 --out build/screens/baseline [--scene 'modal / confirm' ...]
+
+writes `<out>/<scene>@<scale>.png`, one per scene of tools/semantic_gap.py `Scenes` and, for a
+scene that has pages (the main window's tabs), one per page: `main-window--<page>@1.5.png`.
+The scenes are the ones the semantic-gap walk builds, in zh-TW, from synthetic data in a
+temporary directory (nothing of the machine's configuration or recordings is read).
+
+The window is shown at its natural size at device-pixel-ratio `--scale` (QT_SCALE_FACTOR; the
+offscreen plugin's windows do not follow a screen's own ratio), so a PNG is `scale` times the
+window's logical size. QT_SCALE_FACTOR is read when the QApplication is created, so one run is
+one process is one scale. A top-level dialog that a scene shows over another window (the modal
+over a dimmed host) is not part of its host's picture; the modal has a scene of its own.
+
+`--scene` takes a scene name as the semantic-gap walk calls it (`modal / confirm`), a page
+(`main window / 狀態`) or a stem (`modal-confirm`); an unknown name is an error.
+"""
+import argparse
+import os
+import re
+import shutil
+import sys
+import tempfile
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import readme_screenshot as shared  # noqa: E402  (isolate_environment, offscreen_platform)
+
+SCALES = (1.0, 1.25, 1.5, 2.0)
+
+
+def slug(text):
+    """A file-name part: lower case, runs of anything but letters / digits / Chinese -> '-'."""
+    return re.sub(r'[^\w]+', '-', text.lower()).strip('-')
+
+
+def stem(scene, page=None):
+    """The file stem (without `@scale.png`) of a scene, or of one page of a scene."""
+    return slug(scene) if page is None else f'{slug(scene)}--{slug(page)}'
+
+
+def page_stems(scene, titles):
+    """The stems of the pages of one scene. Two tabs may share a title (the main window has two
+    called 修正): the later ones get `-2`, `-3`, ..., the first keeps the plain stem."""
+    stems, counts = [], {}
+    for title in titles:
+        base = stem(scene, title)
+        counts[base] = counts.get(base, 0) + 1
+        stems.append(base if counts[base] == 1 else f'{base}-{counts[base]}')
+    return stems
+
+
+def render(scale, out, scenes=None):
+    """Write the pictures of `scenes` (None: all; else names as the module docstring says) at
+    pixel ratio `scale` into the folder `out`. Returns the paths written. Must run in a process
+    that has no QApplication yet (the command line does)."""
+    root = tempfile.mkdtemp(prefix='window-shots-')
+    try:
+        # The scenes import the correction popup, so pynput, which connects to $DISPLAY when it
+        # is imported; with the fresh HOME below Xlib would no longer find ~/.Xauthority
+        # (the same arrangement as tools/run_tests_parallel.py `isolated_env`; the file is
+        # only read).
+        xauthority = os.path.join(os.path.expanduser('~'), '.Xauthority')
+        if 'XAUTHORITY' not in os.environ and os.path.isfile(xauthority):
+            os.environ['XAUTHORITY'] = xauthority
+        shared.isolate_environment(root)
+        os.environ['QT_QPA_PLATFORM'] = shared.offscreen_platform(scale, root)
+        os.environ['QT_SCALE_FACTOR'] = str(scale)
+        sys.path.insert(0, os.path.join(REPO, 'src'))
+        return _render(scale, out, scenes)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def _settle(app, widgets):
+    """Let the animations of `widgets` reach their end: a finite one is set to its last frame,
+    an endless one (a spinner, the recording pulse) to its first, so the picture is the same
+    every time."""
+    from PySide6.QtCore import QAbstractAnimation
+    app.processEvents()
+    for top in widgets:
+        for animation in top.findChildren(QAbstractAnimation):
+            if animation.state() == QAbstractAnimation.State.Stopped:
+                continue
+            total = animation.totalDuration()
+            if total < 0:
+                animation.setCurrentTime(0)
+                animation.pause()
+            else:
+                animation.setCurrentTime(total)
+    app.processEvents()
+
+
+def _render(scale, out, scenes):
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication(sys.argv)
+
+    from whisperwriter import i18n
+    from whisperwriter.ui import theme
+    import semantic_gap as gap
+
+    loaded = i18n.install('zh_TW', app, [os.path.join(REPO, 'translations')])
+    if 'whisperwriter' not in loaded:
+        raise RuntimeError('translations/whisperwriter_zh_TW.qm did not load')
+    theme.apply_theme(app)
+
+    wanted = None if scenes is None else {slug(name) for name in scenes}
+    seen, written = set(), []
+    os.makedirs(out, exist_ok=True)
+    holder = gap.Scenes()
+    patches = holder.patches()
+    for patch in patches:
+        patch.start()
+    try:
+        for name, window, extra, pages in holder.build():
+            if pages:
+                targets = [(file_stem, name + ' / ' + title, index) for index, (file_stem, (title, _page))
+                           in enumerate(zip(page_stems(name, [t for t, _p in pages]), pages))]
+            else:
+                targets = [(stem(name), name, None)]
+            for file_stem, full_name, index in targets:
+                seen.update({file_stem, slug(full_name)} | ({slug(name)} if pages else set()))
+                if wanted is not None and not wanted & {file_stem, slug(full_name), slug(name)}:
+                    continue
+                if index is not None:
+                    window.tabs.setCurrentIndex(index)
+                window.show()
+                _settle(app, [window, *extra])
+                path = os.path.join(out, f'{file_stem}@{scale}.png')
+                if not window.grab().save(path, 'PNG'):
+                    raise RuntimeError(f'could not write {path}')
+                written.append(path)
+    finally:
+        for patch in patches:
+            patch.stop()
+        holder.close()
+        theme.remove_theme_helpers(app)
+        i18n.uninstall(app)
+    unknown = [name for name in scenes or () if slug(name) not in seen]
+    if unknown:
+        raise SystemExit('no such scene: ' + ', '.join(unknown))
+    return written
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    parser.add_argument('--scale', type=float, required=True,
+                        help='device pixel ratio, for example 1.0 or 1.5')
+    parser.add_argument('--out', required=True, help='the folder the PNGs go to')
+    parser.add_argument('--scene', action='append', metavar='NAME',
+                        help='render only this scene or page (repeatable)')
+    args = parser.parse_args(argv)
+    for path in render(args.scale, args.out, args.scene):
+        print(path)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
