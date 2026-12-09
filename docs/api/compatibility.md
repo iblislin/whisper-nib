@@ -44,7 +44,71 @@ stable channel, so users are never offered an app newer than the server they use
 
 - CI diffs `openapi.yaml` against the previous release tag with
   [oasdiff](https://github.com/oasdiff/oasdiff) (`oasdiff breaking`) and fails a patch release
-  that contains a breaking change.
+  that contains a breaking change. The gate is `tools/api_compat_gate.py` (see below).
 - The contract tests run against both sides at the release version.
 - Config schema: a new setting needs a default; a stored key never changes type; a rename or
   removal ships with a migration that keeps old files loading (pydantic parity tests guard this).
+
+### The oasdiff gate (`tools/api_compat_gate.py`)
+
+```
+python tools/api_compat_gate.py [--release-version X.Y.Z] [--base-ref REF] [--head-spec PATH]
+```
+
+1. The base is the spec of the **previous release**: the highest `win-vX.Y.Z` tag strictly below
+   the release version among the tags reachable from `--base-ref` (default `HEAD`). `-rc.N` tags
+   never count. The release version defaults to `info.version` of the head spec; a `-rc.N`
+   suffix on it is ignored.
+2. It runs `oasdiff breaking <old> <head> --fail-on ERR` on the base spec taken from
+   `git show <tag>:docs/api/openapi.yaml`.
+3. Breaking changes fail a **patch** release (exit 1). They pass, with the list printed, in a
+   **minor** bump while 0.x and in a **major** bump (the rule from 1.0 on). With no previous
+   release tag, or no spec at that tag (the first release that has one), the gate prints
+   `no base spec at <tag>` and passes.
+4. Exit 2 means the gate itself could not run (oasdiff missing or failing, bad arguments); it
+   never passes silently.
+
+What oasdiff does **not** flag (measured with v1.42.0): removing an *optional* response
+property is not reported at any severity, although the rules above call removal breaking.
+Review such a diff by hand.
+
+**CI** (`.github/workflows/server.yml`, job `api-compat`, on pull requests and `win-v*` tags).
+oasdiff is pinned by version and by the sha256 of its release tarball, not installed from a
+moving tag; the unit tests need no binary, the integration test must run in CI
+(`REQUIRE_OASDIFF=1` turns "binary absent" from a skip into a failure):
+
+```yaml
+  api-compat:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the gate reads release tags and their history
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned oasdiff
+        run: |
+          set -euo pipefail
+          version=1.42.0
+          sha256=38e86350eac8a1cb6e0dfe2e87b0fee04ebb44f552e2db693ce7284cbaed9462
+          curl -fsSL -o "$RUNNER_TEMP/oasdiff.tar.gz" \
+            "https://github.com/oasdiff/oasdiff/releases/download/v${version}/oasdiff_${version}_linux_amd64.tar.gz"
+          echo "${sha256}  $RUNNER_TEMP/oasdiff.tar.gz" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/oasdiff-bin"
+          tar -xzf "$RUNNER_TEMP/oasdiff.tar.gz" -C "$RUNNER_TEMP/oasdiff-bin" oasdiff
+          echo "$RUNNER_TEMP/oasdiff-bin" >> "$GITHUB_PATH"
+      - name: oasdiff is present (the integration test must not be skipped)
+        run: oasdiff --version
+      - name: Gate tests
+        run: REQUIRE_OASDIFF=1 python -m unittest tests.test_api_compat_gate -v
+      - name: Breaking-change gate (pull request)
+        if: github.ref_type != 'tag'
+        run: python tools/api_compat_gate.py
+      - name: Breaking-change gate (release tag)
+        if: github.ref_type == 'tag'
+        run: python tools/api_compat_gate.py --release-version "${GITHUB_REF_NAME#win-v}"
+```
+
+Bumping oasdiff: change `version` and `sha256` together (the digest is in the release's
+`checksums.txt`, line `oasdiff_<version>_linux_amd64.tar.gz`).
