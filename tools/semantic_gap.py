@@ -205,13 +205,21 @@ def describe(widget, scene, app_rules, path):
     return row
 
 
+FOMANTIC_PREFIX = 'fomantic_qt.'
+
+
 def element_key(row):
     """The registry key of a widget: '<class>' or '<class>[role]' (semantic_qt classes keep
     their own name; a plain Qt class is told apart by its semanticRole / variant)."""
     role = row.props.get('semanticRole')
     variant = row.props.get('semantic')
+    if row.module.startswith(FOMANTIC_PREFIX):
+        # #16 (Task A3): a fomantic-qt widget is reported with its own class, module-qualified
+        # (`fomantic_qt.button.Button`): the registry can then say which one a row is
+        return f'{row.module}.{row.cls}'
     key = row.cls
-    if row.module.startswith('whisperwriter.semantic_qt'):
+    # #16 (Task A2): the widgets that moved to ui/widgets keep their registry names
+    if row.module.startswith(('whisperwriter.semantic_qt', 'whisperwriter.ui.widgets')):
         key = f'semantic_qt.{row.cls}'
     if role:
         key += f'[{role}]'
@@ -468,26 +476,54 @@ def walk_everything():
 
 # -- the source scan -----------------------------------------------------------------------------
 
-def raw_widgets_in_source():
+def fomantic_names(tree):
+    """The names a module binds to fomantic_qt: `from fomantic_qt.button import Button as B`
+    binds B, `import fomantic_qt.button as b` binds b, `import fomantic_qt` binds fomantic_qt."""
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module \
+                and (node.module == 'fomantic_qt' or node.module.startswith(FOMANTIC_PREFIX)):
+            names |= {a.asname or a.name for a in node.names}
+        elif isinstance(node, ast.Import):
+            for a in node.names:
+                if a.name == 'fomantic_qt' or a.name.startswith(FOMANTIC_PREFIX):
+                    names.add(a.asname or a.name.split('.')[0])
+    return names
+
+
+def _root_name(func):
+    """The leftmost name of a call target: `b.Button` -> 'b', `Button` -> 'Button'."""
+    while isinstance(func, ast.Attribute):
+        func = func.value
+    return func.id if isinstance(func, ast.Name) else None
+
+
+def raw_widgets_in_source(package=PACKAGE):
     """[(file, line, class)] of every QtWidgets widget class CALLED outside src/whisperwriter/semantic_qt/
-    (a call is a creation; an isinstance check or an import is not)."""
+    and src/whisperwriter/ui/widgets/ (a call is a creation; an isinstance check or an import is not).
+
+    A constructor of a fomantic_qt class is not a raw Qt widget even when its name is one Qt also
+    has (#16, Task A3): calls through a name or module alias imported from fomantic_qt are skipped."""
     from PySide6 import QtWidgets
     from PySide6.QtWidgets import QWidget
     found = []
-    for root, _dirs, files in os.walk(PACKAGE):
+    for root, _dirs, files in os.walk(package):
         for name in sorted(files):
             if not name.endswith('.py'):
                 continue
             path = os.path.join(root, name)
-            rel = os.path.relpath(path, PACKAGE).replace(os.sep, '/')
-            if rel.startswith('semantic_qt/'):
+            rel = os.path.relpath(path, package).replace(os.sep, '/')
+            if rel.startswith(('semantic_qt/', 'ui/widgets/')):
                 continue
             with open(path, encoding='utf-8') as f:
                 tree = ast.parse(f.read())
+            fomantic = fomantic_names(tree)
             for node in ast.walk(tree):
                 if not isinstance(node, ast.Call):
                     continue
                 fn = node.func
+                if _root_name(fn) in fomantic:
+                    continue
                 cls_name = fn.id if isinstance(fn, ast.Name) else fn.attr if isinstance(fn, ast.Attribute) else None
                 cls = getattr(QtWidgets, cls_name or '', None)
                 if isinstance(cls, type) and issubclass(cls, QWidget):
@@ -562,6 +598,13 @@ def problems(rows, entries=None):
             claimed[key] = entry
         if (entry.status == HARNESS) != bool(entry.harness):
             out.append(f'{entry.name}: status {entry.status} and harness row {entry.harness!r} disagree')
+        if entry.status == HARNESS:
+            # #16 (Task A3): `harness` means the widget IS a fomantic_qt class, named in the row
+            if not any(key.startswith(FOMANTIC_PREFIX) for key in entry.keys):
+                out.append(f'{entry.name}: status harness, but none of its keys names a '
+                           f'fomantic_qt class ({list(entry.keys)})')
+            out += [f'{entry.name}: status harness, but its key {key} is not a fomantic_qt class'
+                    for key in entry.keys if not key.startswith(FOMANTIC_PREFIX)]
         if entry.was and not entry.fixed:
             out.append(f'{entry.name}: has `was` but no `fixed` text saying what changed')
         for state, before in (entry.was or {}).get('states', {}).items():

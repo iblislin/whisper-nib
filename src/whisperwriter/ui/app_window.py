@@ -28,9 +28,10 @@ from whisperwriter import app_info
 from whisperwriter import diagnostics
 from whisperwriter import icons
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Dimmer, Loader, Message, Table, motion
-from whisperwriter.semantic_qt.form import qcolor
-from whisperwriter.semantic_qt.stylesheet import PRIMARY_VARIANT, ROLE, VARIANT
+from whisperwriter.semantic_qt import Dimmer, Loader, Message, Table
+from whisperwriter.ui import motion
+from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE, VARIANT
+from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui import theme
 from whisperwriter.ui.settings_window import SettingsWindow, tab_icon
 from whisperwriter.ui.correction_panel import CorrectionPanel, CorrectionState

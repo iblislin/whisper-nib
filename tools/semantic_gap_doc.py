@@ -67,6 +67,11 @@ def render(rows, scenes, raw_widgets, entries=ELEMENTS):
     w('|---|---|---|---|---|')
     w(f'| start of rc.5 | {before[0]} | {before[1]} | {before[2]} | {sum(before)} |')
     w(f'| after rc.5 | {after[0]} | {after[1]} | {after[2]} | {sum(after)} |\n')
+    w('Both rows are computed from the registry as it is now. Since #16 (Task A3) `harness` means '
+      'the widget IS a `fomantic_qt` class, so the 13 elements that were `harness` (verified '
+      'against a fomantic-qt harness, still drawn by `semantic_qt`) at the end of rc.5 count as '
+      '`styled` in both rows until their family task of the adoption plan lands; the rc.5 figures '
+      'were 13 harness / 35 styled / 4 plain.\n')
     in_plain = sorted({claimed[row.key()].name for row in rows if claimed[row.key()].status == PLAIN})
     w(f'The walk covered **{len(scenes)}** scenes. Widgets of a `plain` element in them: '
       + (', '.join(in_plain) if in_plain else 'none') + '. (Widget counts are not in this '
@@ -78,8 +83,10 @@ def render(rows, scenes, raw_widgets, entries=ELEMENTS):
       + (' (' + '; '.join(f'{n}: {s}' for n, s in missing) + ').\n' if missing else '.\n'))
 
     w('## Legend\n')
-    w('- **harness**: fomantic-qt (`coverage.yaml`) has a component with a harness for this '
-      'component AND variation; the row names it.')
+    w('- **harness**: the widget IS a `fomantic_qt` class (the walk reports it as '
+      '`fomantic_qt.<module>.<Class>`, #16) and fomantic-qt (`coverage.yaml`) has a component with '
+      'a harness for this component AND variation; the row names it. An element still drawn by '
+      '`semantic_qt` is `styled`, with `harness after #16 F<n>` in its notes.')
     w('- **styled**: approximated by our theme (values from the Fomantic CSS, '
       '`docs/ui-theme.md`), no harness verifies this variation, or the element is app-specific.')
     w('- **plain**: the plain Qt look, or absent where Fomantic has the element.')

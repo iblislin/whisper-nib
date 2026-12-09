@@ -1,15 +1,16 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The application-wide look: Semantic UI 2.5.0 through the `semantic_qt` package, plus
-WhisperWriter's own choices on top of it (one base font size, the field label size, the tray
-menu font, the bundled tick and caret images).
+The application-wide look: Semantic UI 2.5.0 (tokens in `ui/tokens.py`, one stylesheet in
+`ui/stylesheet.py`), plus WhisperWriter's own choices on top of it (one base font size, the
+field label size, the tray menu font, the bundled tick and caret images).
 
 Every colour, radius, padding and font weight comes from semantic-ui-css 2.5.0 (MIT) via
-`semantic_qt.tokens`; docs/ui-theme.md says which rule each value comes from. This module
+`ui.tokens`; docs/ui-theme.md says which rule each value comes from. This module
 re-exports those tokens, so `theme.PRIMARY` and friends keep working for every window.
 
-apply_theme(app) is called once, right after the QApplication is created (main.py).
+apply_theme(app) is called once, right after the QApplication is created (main.py). It also
+hands the app's em size and font family to fomantic-qt (`configure_fomantic`, #16).
 """
 import os
 
@@ -18,17 +19,17 @@ from PySide6.QtGui import QColor, QFontInfo, QFontMetrics, QPalette
 from PySide6.QtWidgets import QApplication, QStyledItemDelegate
 
 from whisperwriter import app_paths
-from whisperwriter.semantic_qt import stylesheet as _sheet
-from whisperwriter.semantic_qt.form import qcolor
-from whisperwriter.semantic_qt.app import (  # noqa: F401  (re-exported)
+from whisperwriter.ui import stylesheet as _sheet
+from whisperwriter.ui.widgets.colour import qcolor
+from whisperwriter.ui.widgets.theme_helpers import (  # noqa: F401  (re-exported)
     install_theme_helpers, remove_theme_helpers, theme_helpers,
 )
-from whisperwriter.semantic_qt.stylesheet import (  # noqa: F401  (re-exported)
+from whisperwriter.ui.stylesheet import (  # noqa: F401  (re-exported)
     ERROR, GROUP_FOCUS, GROUP_POSITION, ICON_VARIANT, PRIMARY_VARIANT, ROLE, SECONDARY_VARIANT,
     VARIANT,
 )
-from whisperwriter.semantic_qt.tokens import *  # noqa: F401,F403  (re-exported Semantic UI tokens)
-from whisperwriter.semantic_qt.tokens import INPUT_PADDING_EM, px
+from whisperwriter.ui.tokens import *  # noqa: F401,F403  (re-exported Semantic UI tokens)
+from whisperwriter.ui.tokens import INPUT_PADDING_EM, px
 
 # One font size for the whole application. 13 pt is what the correction popup has used
 # since 2026-10-23 (the size the user asked for there); the settings window and the other
@@ -130,6 +131,20 @@ def build_stylesheet(base_px):
         caret_up_url=asset_url(CARET_UP_IMAGE))
 
 
+def configure_fomantic(app):
+    """Give fomantic-qt the application's em size and font family (#16, Task A2).
+
+    fomantic-qt resolves every em/rem length against one process-wide root (14 px by default)
+    and draws its text in its bundled Lato; the app's text is 13 pt (17 px at 96 dpi) and zh-TW,
+    so the root is the app font's pixel size and the family is the app font's. The call has to
+    come before the first fomantic_qt widget exists (the configuration is frozen by it);
+    apply_theme calls it right after the font is set, and no widget is built here.
+    """
+    import fomantic_qt
+    font = app.font()
+    fomantic_qt.configure(em_px=QFontInfo(font).pixelSize(), family=font.family())
+
+
 def apply_theme(app):
     """Set the base font size, the light colour scheme and the stylesheet on app.
 
@@ -164,7 +179,8 @@ def apply_theme(app):
     font.setPointSize(BASE_FONT_PT)
     app.setFont(font)
     base_px = QFontInfo(font).pixelSize()
+    configure_fomantic(app)
     app.setStyleSheet(build_stylesheet(base_px))
-    # Tooltip font, the scroll bars' fade, plain tooltips wrapped (semantic_qt.app).
+    # Tooltip font, the scroll bars' fade, plain tooltips wrapped (ui/widgets/theme_helpers.py).
     install_theme_helpers(app)
     return base_px

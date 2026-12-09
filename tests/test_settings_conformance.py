@@ -319,7 +319,14 @@ class NoHardCodedLiterals(unittest.TestCase):
     FILES = ['whisperwriter/ui/settings_window.py', 'whisperwriter/ui/settings_widgets.py'] + [
         f'whisperwriter/semantic_qt/{name}'
         for name in sorted(os.listdir(os.path.join(SRC, 'whisperwriter', 'semantic_qt')))
-        if name.endswith('.py') and name != 'tokens.py']
+        if name.endswith('.py') and name != 'tokens.py'
+    ] + [
+        # #16 (Task A2): the modules that moved out of semantic_qt keep being scanned
+        'whisperwriter/ui/stylesheet.py', 'whisperwriter/ui/motion.py',
+    ] + [
+        f'whisperwriter/ui/widgets/{name}'
+        for name in sorted(os.listdir(os.path.join(SRC, 'whisperwriter', 'ui', 'widgets')))
+        if name.endswith('.py')]
 
     @staticmethod
     def call_name(node):

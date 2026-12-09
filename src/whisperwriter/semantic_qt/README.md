@@ -2,6 +2,14 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # semantic_qt — Semantic UI 2.5.0 components for PySide6
 
+> **#16 (Task A2).** `tokens.py`, `stylesheet.py`, `motion.py`, `LICENSES/` and the app-owned
+> widgets (`list_editor`, `chip_editor`, `flow_layout`, `path_field`, `waveform`, `scrollbar`,
+> `fonts`, `icons`, the theme helpers `app`) moved to `src/whisperwriter/ui/` (`ui/tokens.py`,
+> `ui/stylesheet.py`, `ui/motion.py`, `ui/LICENSES/`, `ui/widgets/`). The old module names here
+> are aliases of the moved modules, and this package is deleted when fomantic-qt has replaced
+> the rest of it (see `docs/superpowers/plans/2026-12-09-adopt-fomantic-qt.md`). The text
+> below describes the package as it was before the move.
+
 A small, self-contained component set that reproduces [Semantic UI](https://semantic-ui.com/)
 2.5.0's look and behaviour one to one in Qt 6 widgets. It imports nothing but PySide6 and the
 Python standard library, so it can be lifted out of WhisperWriter as its own library.

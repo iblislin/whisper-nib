@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-semantic_qt.waveform: a waveform that is its own scrubber, and the audio timeline around it.
+ui.widgets.waveform: a waveform that is its own scrubber, and the audio timeline around it.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_waveform
 """
@@ -22,7 +22,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter.semantic_qt import tokens  # noqa: E402
-from whisperwriter.semantic_qt.waveform import AudioTimeline, Waveform, format_time, peaks_for_bars  # noqa: E402
+from whisperwriter.ui.widgets.waveform import AudioTimeline, Waveform, format_time, peaks_for_bars  # noqa: E402
 
 
 def icon(colour):
@@ -40,18 +40,23 @@ class WaveformCase(unittest.TestCase):
         self.seeks = []
         self.wave.seekRequested.connect(self.seeks.append)
 
-    def test_self_contained_no_whisperwriter_imports(self):
-        path = os.path.join(REPO, 'src', 'whisperwriter', 'semantic_qt', 'waveform.py')
+    def test_depends_only_on_pyside6_and_the_app_theme(self):
+        """The waveform is the app's own widget (#16, Task A2 moved it to ui/widgets): it may use
+        the app's tokens, stylesheet and motion, and must not lean on semantic_qt, which is
+        being replaced."""
+        path = os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'widgets', 'waveform.py')
         with open(path, encoding='utf-8') as f:
             tree = ast.parse(f.read())
-        roots = set()
+        modules = set()
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
-                roots |= {a.name.split('.')[0] for a in node.names}
+                modules |= {a.name for a in node.names}
             elif isinstance(node, ast.ImportFrom) and node.level == 0:
-                roots.add(node.module.split('.')[0])
-        self.assertTrue(roots, 'control: imports were found')
-        self.assertEqual(roots, {'PySide6'})
+                modules.add(node.module)
+        self.assertTrue(modules, 'control: imports were found')
+        self.assertIn('PySide6.QtCore', modules)
+        self.assertEqual({m for m in modules if m.startswith('whisperwriter')},
+                         {'whisperwriter.ui', 'whisperwriter.ui.stylesheet', 'whisperwriter.ui.tokens'})
 
     def test_click_seeks_to_the_time_under_the_pointer(self):
         QTest.mouseClick(self.wave, Qt.LeftButton, Qt.NoModifier, QPoint(100, 20))

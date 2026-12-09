@@ -5,33 +5,21 @@ Semantic UI form pieces: a stacked field (`.ui.form .field`), its error prompt
 (`.field .prompt.label`), the error state, the focus fade and tooltip text in the
 `.ui.popup` look.
 """
-import html
-
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt, QVariantAnimation
-from PySide6.QtGui import QColor, QFontInfo, QFontMetrics, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QSpacerItem,
-    QToolTip, QVBoxLayout, QWidget,
+    QVBoxLayout, QWidget,
 )
 
 from . import motion, tokens
-from .stylesheet import ERROR, NOTE_LEVEL, NOTE_LEVELS, ROLE
+from .stylesheet import ERROR, NOTE_LEVEL, ROLE
+# #16 (Task A2): the colour and popup helpers moved to the app; the names stay importable here
+# for the widgets that are not migrated yet, and go with this package in Task Z.
+from whisperwriter.ui.widgets.colour import css_color, popup_text, qcolor, set_note  # noqa: F401
 
 
 # -- colours -----------------------------------------------------------------------------------
-
-def qcolor(css):
-    """A QColor from '#RRGGBB' or 'rgba(r, g, b, a)' (a in 0..1), as the tokens are written."""
-    css = css.strip()
-    if css.startswith('rgba('):
-        r, g, b, a = (part.strip() for part in css[5:-1].split(','))
-        return QColor(int(r), int(g), int(b), round(float(a) * 255))
-    return QColor(css)
-
-
-def css_color(color):
-    return f'rgba({color.red()}, {color.green()}, {color.blue()}, {color.alphaF():.3f})'
-
 
 def _mix(a, b, t):
     return QColor(*(round(x + (y - x) * t) for x, y in zip(a.getRgb(), b.getRgb())))
@@ -244,39 +232,7 @@ class PromptLabel(QWidget):
                          self._text)
 
 
-# -- tooltips ----------------------------------------------------------------------------------
-
-def popup_text(text, font=None, max_px=None):
-    """Tooltip text that wraps at Semantic's popup max-width (250px at 14 px, scaled).
-
-    Qt only word-wraps rich-text tooltips and picks its own width; a one-cell table of a
-    fixed width is the rich-text way to cap it. Short text stays one line. `font` defaults to
-    the tooltip's own font (QToolTip.font()), so the wrap decision is measured in the font the
-    tooltip is drawn in. No `<p>`: a paragraph would bring its block margins into the popup.
-    """
-    if not text:
-        return ''
-    font = font or QToolTip.font()
-    fm = QFontMetrics(font)
-    max_px = max_px or tokens.scaled(tokens.POPUP_MAX_WIDTH_PX, max(1, QFontInfo(font).pixelSize()))
-    body = html.escape(text).replace('\n', '<br>')
-    if fm.horizontalAdvance(text) <= max_px and '\n' not in text:
-        return f'<span style="white-space:pre">{body}</span>'
-    return f'<table width="{max_px}" cellpadding="0" cellspacing="0"><tr><td>{body}</td></tr></table>'
-
-
 # -- field -------------------------------------------------------------------------------------
-
-def set_note(label, text, level='normal'):
-    """Set a note line's text and its level: 'normal' (hint grey), 'warning' (Fomantic orange)
-    or 'error' (Fomantic red). The level never carries the meaning alone: the text says it."""
-    if level not in NOTE_LEVELS:
-        raise ValueError(f'unknown note level: {level}')
-    label.setText(text or '')
-    if label.property(NOTE_LEVEL) != level:
-        label.setProperty(NOTE_LEVEL, level)
-        label.style().unpolish(label)
-        label.style().polish(label)
 
 class Field(QWidget):
     """A stacked Semantic form field: bold label above, full-width control, error prompt below.

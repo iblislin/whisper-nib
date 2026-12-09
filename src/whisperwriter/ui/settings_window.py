@@ -42,9 +42,9 @@ from whisperwriter.semantic_qt import (  # noqa: E402
     Field, FieldRow, FocusFade, LabeledInput, LabeledSlider, Message, Modal, NumberInput, TextArea, Toggle, VerticalTabs,
     number_with_unit,
 )
-from whisperwriter.semantic_qt.form import qcolor  # noqa: E402
+from whisperwriter.ui.widgets.colour import qcolor  # noqa: E402
 from whisperwriter.semantic_qt.modal import REJECT  # noqa: E402
-from whisperwriter.semantic_qt.stylesheet import BASIC_VARIANT, PRIMARY_VARIANT, ROLE  # noqa: E402
+from whisperwriter.ui.stylesheet import BASIC_VARIANT, PRIMARY_VARIANT, ROLE  # noqa: E402
 from whisperwriter.ui import setting_actions  # noqa: E402
 from whisperwriter.ui import settings_widgets  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402

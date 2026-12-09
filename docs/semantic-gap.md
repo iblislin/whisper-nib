@@ -8,8 +8,10 @@ Counted per element KIND (containers are not counted); the platform elements del
 
 | | harness | styled | plain | total |
 |---|---|---|---|---|
-| start of rc.5 | 13 | 32 | 7 | 52 |
-| after rc.5 | 13 | 35 | 4 | 52 |
+| start of rc.5 | 0 | 45 | 7 | 52 |
+| after rc.5 | 0 | 48 | 4 | 52 |
+
+Both rows are computed from the registry as it is now. Since #16 (Task A3) `harness` means the widget IS a `fomantic_qt` class, so the 13 elements that were `harness` (verified against a fomantic-qt harness, still drawn by `semantic_qt`) at the end of rc.5 count as `styled` in both rows until their family task of the adoption plan lands; the rc.5 figures were 13 harness / 35 styled / 4 plain.
 
 The walk covered **23** scenes. Widgets of a `plain` element in them: none. (Widget counts are not in this document: they follow the machine, e.g. how many rows the diagnostics table has; `tools/semantic_gap.py --walk` prints them.)
 
@@ -17,7 +19,7 @@ States still **missing** where Fomantic defines them and the application can rea
 
 ## Legend
 
-- **harness**: fomantic-qt (`coverage.yaml`) has a component with a harness for this component AND variation; the row names it.
+- **harness**: the widget IS a `fomantic_qt` class (the walk reports it as `fomantic_qt.<module>.<Class>`, #16) and fomantic-qt (`coverage.yaml`) has a component with a harness for this component AND variation; the row names it. An element still drawn by `semantic_qt` is `styled`, with `harness after #16 F<n>` in its notes.
 - **styled**: approximated by our theme (values from the Fomantic CSS, `docs/ui-theme.md`), no harness verifies this variation, or the element is app-specific.
 - **plain**: the plain Qt look, or absent where Fomantic has the element.
 - states: `yes` present; **no** missing (Fomantic defines it and the application can reach it); `n/a` Fomantic has none for this component or the application never shows it. `active` is the pressed look, or the selected / on look Fomantic calls `.active`.
@@ -27,39 +29,39 @@ States still **missing** where Fomantic defines them and the application can rea
 
 | Element | Fomantic component: variation | Status | Harness row | hover | active | focus | disabled | loading | In the walk | Fixed in rc.5 |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Button (grey, primary, basic) | elements/button: ui button, ui primary button, ui basic button | harness | button | yes | yes | yes | yes | yes | seen in 18 scenes | loading: `set_loading` (button.css `.ui.loading.button`) |
+| Button (grey, primary, basic) | elements/button: ui button, ui primary button, ui basic button | styled |  | yes | yes | yes | yes | yes | seen in 18 scenes | loading: `set_loading` (button.css `.ui.loading.button`) |
 | Icon button | elements/button: ui icon button | styled |  | yes | yes | yes | yes | n/a | seen in 4 scenes |  |
 | Button group (choose a state) | elements/button: ui buttons (the selected member primary) | styled |  | yes | yes | yes | yes | n/a | seen in 6 scenes |  |
 | Labeled button group (choose a state) | elements/button: ui labeled button (a basic label joined to a button), as a choice | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
 | Button group (actions) | elements/button: ui buttons (grey + primary) | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
-| Vertical tab item | collections/menu: ui vertical tabular menu .item | harness | menu | yes | yes | yes | yes | n/a | seen in 1 scene |  |
+| Vertical tab item | collections/menu: ui vertical tabular menu .item | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
 | Chip delete icon | elements/label: .delete.icon | styled |  | yes | n/a | n/a | n/a | n/a | seen in 2 scenes |  |
-| Toggle | modules/checkbox: ui toggle checkbox | harness | checkbox | yes | yes | yes | yes | n/a | seen in 6 scenes | active: the pressed label text (checkbox.css `input:active ~ label`) |
-| Text input | elements/input: ui input | harness | input | yes | n/a | yes | yes | n/a | seen in 4 scenes | hover: border rgba(34,36,38,.35) (input.css `input:hover:not(:focus)`) |
+| Toggle | modules/checkbox: ui toggle checkbox | styled |  | yes | yes | yes | yes | n/a | seen in 6 scenes | active: the pressed label text (checkbox.css `input:active ~ label`) |
+| Text input | elements/input: ui input | styled |  | yes | n/a | yes | yes | n/a | seen in 4 scenes | hover: border rgba(34,36,38,.35) (input.css `input:hover:not(:focus)`) |
 | Action input (path display) | elements/input: ui action input | styled |  | yes | n/a | yes | yes | n/a | seen in 3 scenes | hover (as the text input) |
 | Number input | elements/input: ui input (type=number) | styled |  | yes | n/a | yes | yes | n/a | seen in 3 scenes | hover (as the text input) |
 | Right labeled number input | elements/input: ui right labeled input | styled |  | yes | n/a | yes | yes | n/a | seen in 2 scenes | hover (as the text input) |
 | Left labeled dropdown (icon label) | elements/input: ui labeled input | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
 | Textarea | collections/form: ui form textarea | styled |  | yes | n/a | yes | yes | n/a | seen in 1 scene | hover (as the text input) |
 | Plain text box | collections/form: ui form textarea | styled |  | yes | n/a | yes | yes | n/a | seen in 4 scenes | hover (as the text input) |
-| Dropdown | modules/dropdown: ui selection dropdown | harness | dropdown | yes | yes | yes | yes | n/a | seen in 2 scenes |  |
-| Dropdown list item | modules/dropdown: .menu > .item, .active.item | harness | dropdown | yes | yes | n/a | n/a | n/a | seen in 2 scenes | active: the current value is bold (dropdown.css `.active.item`) |
-| Field (label above its control) | collections/form: ui form .field | harness | form-field | yes | n/a | n/a | yes | n/a | seen in 9 scenes |  |
+| Dropdown | modules/dropdown: ui selection dropdown | styled |  | yes | yes | yes | yes | n/a | seen in 2 scenes |  |
+| Dropdown list item | modules/dropdown: .menu > .item, .active.item | styled |  | yes | yes | n/a | n/a | n/a | seen in 2 scenes | active: the current value is bold (dropdown.css `.active.item`) |
+| Field (label above its control) | collections/form: ui form .field | styled |  | yes | n/a | n/a | yes | n/a | seen in 9 scenes |  |
 | Field help line | globals/site: muted text colour | styled |  | n/a | n/a | n/a | yes | n/a | seen in 8 scenes |  |
 | Field note line | elements/header: ui orange / ui red header text colours | styled |  | n/a | n/a | n/a | yes | n/a | seen in 1 scene |  |
-| Error prompt | collections/form: .field .pointing.prompt.label | harness | form-field | n/a | n/a | n/a | n/a | n/a | seen in 7 scenes |  |
-| Restart badge | elements/label: ui small basic orange label | harness | label | n/a | n/a | n/a | yes | n/a | seen in 5 scenes |  |
-| Keycap | elements/label: ui small basic label | harness | label | n/a | n/a | n/a | yes | n/a | seen in 3 scenes |  |
+| Error prompt | collections/form: .field .pointing.prompt.label | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 7 scenes |  |
+| Restart badge | elements/label: ui small basic orange label | styled |  | n/a | n/a | n/a | yes | n/a | seen in 5 scenes |  |
+| Keycap | elements/label: ui small basic label | styled |  | n/a | n/a | n/a | yes | n/a | seen in 3 scenes |  |
 | Chip | elements/label: ui label with a delete icon (a keycap chip: ui basic label) | styled |  | n/a | n/a | yes | n/a | n/a | seen in 2 scenes |  |
 | Table | collections/table: ui compact celled striped selectable table | styled |  | yes | n/a | n/a | n/a | n/a | seen in 5 scenes |  |
 | List editor rows | collections/table: ui selectable table rows | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
 | History list | collections/table: ui selectable table rows | styled |  | yes | yes | yes | yes | n/a | seen in 2 scenes | the generic `QListWidget::item` rules exist, so a list needs no local sheet |
 | Message | collections/message: ui info / warning / positive message | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 7 scenes |  |
-| Modal | modules/modal: ui tiny modal | harness | modal | n/a | n/a | n/a | n/a | n/a | seen in 4 scenes |  |
+| Modal | modules/modal: ui tiny modal | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 4 scenes |  |
 | Modal dimmer | modules/dimmer: ui page dimmer | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene | was plain; the element did not exist: a modal was a bare window over the app |
 | Text loader | elements/loader: ui text loader (in a ui active inverted dimmer) | styled |  | n/a | n/a | n/a | n/a | n/a | not a widget in the tree | was plain; the element did not exist: a reload showed only a message on the 狀態 page |
-| Progress | modules/progress: ui primary progress | harness | progress | n/a | n/a | n/a | n/a | n/a | seen in 4 scenes |  |
-| Tooltip | modules/popup: ui popup | harness | popup | n/a | n/a | n/a | n/a | n/a | not a widget in the tree |  |
+| Progress | modules/progress: ui primary progress | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 4 scenes |  |
+| Tooltip | modules/popup: ui popup | styled |  | n/a | n/a | n/a | n/a | n/a | not a widget in the tree |  |
 | Dividing header | elements/header: ui dividing header | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 6 scenes |  |
 | Vertical tabs pane | elements/segment: ui attached segment | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Mode segment | elements/segment: ui bottom attached segment (under top attached buttons) | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
@@ -78,36 +80,40 @@ States still **missing** where Fomantic defines them and the application can rea
 
 Notes per element:
 
-- **Button (grey, primary, basic)**: KeyCaptureButton is a grey button that shows the pressed look while it records. Loading is `semantic_qt.set_loading(button, True)`: the text goes transparent (stylesheet) and a ring with a rotating arc is painted over it.
+- **Button (grey, primary, basic)**: harness after #16 F2 (fomantic-qt row `button`). KeyCaptureButton is a grey button that shows the pressed look while it records. Loading is `semantic_qt.set_loading(button, True)`: the text goes transparent (stylesheet) and a ring with a rotating arc is painted over it.
 - **Icon button**: the harness has no icon button yet
 - **Button group (choose a state)**: the harness group has a default `.active` member; a primary one is pending
 - **Labeled button group (choose a state)**: 0.2.2 #73: semantic_qt.LabeledButtonGroup, a ButtonGroup whose options are buttons with a basic label (the unit) joined to their right; the chosen one is primary; the buttons are the Button group states, the label has none
 - **Button group (actions)**: coloured members are pending in the harness
+- **Vertical tab item**: harness after #16 F7 (fomantic-qt row `menu`)
 - **Chip delete icon**: opacity .5, 1 under the pointer (ChipEditor._DeleteButton.paintEvent); the chip is the keyboard stop
-- **Toggle**: painted by semantic_qt/toggle.py: hover, focus ring, 0.5 opacity when disabled, and the label text .95 black while pressed or on (`Toggle.text_color`)
-- **Text input**: `:active` is overridden by `:focus` (later in input.css) and a pressed input is always focused, so it is never visible; the hover border is input.css:106
+- **Toggle**: harness after #16 F1 (fomantic-qt row `checkbox`). painted by semantic_qt/toggle.py: hover, focus ring, 0.5 opacity when disabled, and the label text .95 black while pressed or on (`Toggle.text_color`)
+- **Text input**: harness after #16 F3 (fomantic-qt row `input`). `:active` is overridden by `:focus` (later in input.css) and a pressed input is always focused, so it is never visible; the hover border is input.css:106
 - **Right labeled number input**: the harness has the left labeled input; the right one is pending
 - **Left labeled dropdown (icon label)**: the sound-device dropdown with a label holding only a Phosphor icon before it (the harness has the left labeled input as a text input, not a dropdown)
 - **Plain text box**: border, radius and focus colour only (no padding rule, so a window may size the box from the font)
-- **Dropdown**: the editable one is `ui search selection dropdown` (search is pending in the harness); `active` is the open look
-- **Dropdown list item**: item hover from the stylesheet (`QComboBox QAbstractItemView::item:hover`); the current value is bold and .95 black (`.active.item`), set through the model because a stylesheet cannot pick one item (`Dropdown._mark_current`)
-- **Field (label above its control)**: hover is the whole-row selectable-table highlight; a disabled field dims its label
+- **Dropdown**: harness after #16 F3 (fomantic-qt row `dropdown`). the editable one is `ui search selection dropdown` (search is pending in the harness); `active` is the open look
+- **Dropdown list item**: harness after #16 F3 (fomantic-qt row `dropdown`). item hover from the stylesheet (`QComboBox QAbstractItemView::item:hover`); the current value is bold and .95 black (`.active.item`), set through the model because a stylesheet cannot pick one item (`Dropdown._mark_current`)
+- **Field (label above its control)**: harness after #16 F4 (fomantic-qt row `form-field`). hover is the whole-row selectable-table highlight; a disabled field dims its label
 - **Field note line**: a live line under a control (the token counters): hint grey, bold orange from the warning level, bold red at the error level; the text always says why
+- **Error prompt**: harness after #16 F4 (fomantic-qt row `form-field`)
+- **Restart badge**: harness after #16 (fomantic-qt row `label`; no family task yet in the plan)
+- **Keycap**: harness after #16 (fomantic-qt row `label`; no family task yet in the plan)
 - **Chip**: the harness has no delete icon yet; a chip has no hover look in Fomantic (only a link label has)
 - **Table**: row hover is the `semanticHover` property set on every cell of the row (semantic_qt/table.py)
 - **History list**: row hover and selection are now also in the application stylesheet (`QListWidget::item:hover` / `:selected`), the same values as the panel's own
 - **Message**: collections/message is pending in the harness
-- **Modal**: the actions are Buttons
+- **Modal**: harness after #16 F6 (fomantic-qt row `modal`). the actions are Buttons
 - **Modal dimmer**: semantic_qt/dimmer.py: rgba(0,0,0,.85), faded in over 0.5 s linear behind a modal that has a visible parent window (dimmer.css; `dimmer` is pending in the harness)
 - **Text loader**: semantic_qt/loader.py: the 0.6 s linear ring and its text, centred in an inverted dimmer (Dimmer(inverted=True), rgba(255,255,255,.85)) over the main window's content area while the engine reloads (rc.5 item 23); it exists only while the reload runs, so the walk does not see it
-- **Progress**: active (sheen), success and error are the set_* methods
-- **Tooltip**: QToolTip, created on demand (no widget in the tree); popup_text wraps it
+- **Progress**: harness after #16 F5 (fomantic-qt row `progress`). active (sheen), success and error are the set_* methods
+- **Tooltip**: harness only if #16 F10 is taken up (fomantic-qt row `popup`). QToolTip, created on demand (no widget in the tree); popup_text wraps it
 - **Dividing header**: elements/header is pending in the harness
 - **Vertical tabs pane**: the harness has default, basic, raised, stacked and padded segments
 - **Mode segment**: 0.2.1 #59: the settings of the mode a semantic_qt.ButtonGroup(attached='top') selects; segment.css values, no bottom shadow (QSS has none); the harness has no attached variation
 - **Scroll bar**: the thumb fades 0.2 s on hover (ScrollbarFade)
 - **Plain text**: text colour is the palette's WindowText
-- **Waveform seek bar**: semantic_qt/waveform.py: focus ring; 0.5 opacity when disabled (slider.css); the pointing cursor is the hover cue (Fomantic's hover is the thumb's background, and there is no thumb)
+- **Waveform seek bar**: ui/widgets/waveform.py: focus ring; 0.5 opacity when disabled (slider.css); the pointing cursor is the hover cue (Fomantic's hover is the thumb's background, and there is no thumb)
 - **Slider (with value read-out)**: semantic_qt/slider.py (#10): the thumb lights (#F2F2F2, 0.3 s `ease`) under the pointer and while the slider has focus; disabled paints the whole slider at 0.5 opacity as one group (slider.css `.ui.disabled.slider`); no harness verifies this variation
 - **Recording badge**: drawn by ui/rec_indicator.py, pulses while recording (no Fomantic pulse)
 - **Page logo**: ui/app_window.py (rc.6 item 4): the engraved logo at the top of the 狀態 and 診斷 pages, rendered by icons.logo_pixmap; a picture has no states
@@ -168,10 +174,10 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 | `QListWidget` | 1 | History list | ui/correction_panel.py:868 |
 | `QMenu` | 1 | Tray menu | tray.py:105 |
 | `QPlainTextEdit` | 1 | Plain text box | ui/correction_panel.py:896 |
-| `QPushButton` | 36 | Button (grey, primary, basic) | evalset/ui.py:226, ui/app_window.py:211, ui/app_window.py:215, ui/app_window.py:228 and 32 more |
-| `QScrollArea` | 4 | (a layout widget, no look of its own) | ui/app_window.py:178, ui/review_dialog.py:157, ui/settings_window.py:868, ui/transcripts_window.py:166 |
+| `QPushButton` | 36 | Button (grey, primary, basic) | evalset/ui.py:226, ui/app_window.py:212, ui/app_window.py:216, ui/app_window.py:229 and 32 more |
+| `QScrollArea` | 4 | (a layout widget, no look of its own) | ui/app_window.py:179, ui/review_dialog.py:157, ui/settings_window.py:868, ui/transcripts_window.py:166 |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
-| `QWidget` | 20 | (a layout widget, no look of its own) | ui/app_window.py:369, ui/app_window.py:391, ui/correction_panel.py:519, ui/correction_popup.py:276 and 16 more |
+| `QWidget` | 20 | (a layout widget, no look of its own) | ui/app_window.py:370, ui/app_window.py:392, ui/correction_panel.py:519, ui/correction_popup.py:276 and 16 more |
 
 ## Deferred: needs a change outside the rc.5 item 2 fence
 

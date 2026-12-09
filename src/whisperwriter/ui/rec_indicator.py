@@ -68,9 +68,9 @@ from whisperwriter import app_paths
 from whisperwriter import gui_thread
 from whisperwriter import icons
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import motion
-from whisperwriter.semantic_qt.tokens import DURATION_FAST_MS, EASE, EASE_IN_OUT, px, scaled
-from whisperwriter.semantic_qt.waveform import LevelEnvelope, paint_peak_bars
+from whisperwriter.ui import motion
+from whisperwriter.ui.tokens import DURATION_FAST_MS, EASE, EASE_IN_OUT, px, scaled
+from whisperwriter.ui.widgets.waveform import LevelEnvelope, paint_peak_bars
 from whisperwriter.ui import status_phrases
 from whisperwriter.ui.theme import (
     ABSOLUTE_RADIUS_PX, BADGE_BACKGROUND_OPACITY_DEFAULT_PCT, BADGE_MARGIN_EM, BASE_FONT_PT,
@@ -80,7 +80,7 @@ from whisperwriter.ui.theme import (
     RED, REC_WAVE_BAR_EM, REC_WAVE_GAP_EM, REC_WAVE_INSET_EM, SEMANTIC_REM_PX,
 )
 
-# Colours and lengths are theme tokens (semantic_qt/tokens.py, docs/ui-theme.md): RED is
+# Colours and lengths are theme tokens (ui/tokens.py, docs/ui-theme.md): RED is
 # Fomantic's `.ui.red.label`; LABEL_BACKGROUND / LABEL_TEXT the default `.ui.label`;
 # LABEL_PADDING_EM and LABEL_ICON_GAP_EM label.css' padding and icon margin, in em of the
 # label's own font; ABSOLUTE_RADIUS_PX @absoluteBorderRadius at the 14 px rem, scaled with the
@@ -166,7 +166,7 @@ def playful_label_font():
 # the levels arrive. Mic peaks of speech sit low on the 0..1 scale, so the bar height is the
 # square root of the level (a display curve only; the buffer keeps the raw peaks). A bar rises
 # at once to a louder level and falls by an ease-out curve over DURATION_FAST_MS (#1,
-# semantic_qt.waveform.LevelEnvelope, stepped by the feed itself: no timer of its own).
+# ui.widgets.waveform.LevelEnvelope, stepped by the feed itself: no timer of its own).
 WAVE_PEAK_MS = 30
 WAVE_PEAKS = 100
 WAVE_FPS = 30

@@ -5,11 +5,18 @@ semantic_qt: Semantic UI 2.5.0 components for PySide6 (Qt 6).
 
 Self-contained: imports nothing but PySide6 and the standard library. See README.md for the
 component list and their Semantic UI counterparts.
+
+#16 (Task A2): the app-owned modules (tokens, stylesheet, motion, fonts, scrollbar, theme
+helpers, icons, flow layout, waveform, list editor, chip editor, path field) moved to
+whisperwriter.ui; the old module names are aliases of the moved modules and go with this
+package in Task Z. The list editor, chip editor and path field build on this package's form
+and toggle modules, so their names are resolved on first use (`__getattr__`) instead of
+being imported here: importing them eagerly would make this package and theirs wait for each
+other when the moved module is the first one imported.
 """
 from .app import ThemeHelpers, install_theme_helpers, remove_theme_helpers, theme_helpers
 from .button_group import ButtonGroup
 from .buttons import Buttons
-from .chip_editor import Chip, ChipEditor
 from .choice_modal import ChoiceModal
 from .dimmer import Dimmer
 from .field_row import FieldRow, RowLayout
@@ -22,11 +29,9 @@ from .inputs import DecimalInput, Dropdown, NumberInput, TextArea
 from .labeled_buttons import LabeledButtonGroup
 from .labeled_input import IconLabel, IconPrefixedInput, LabeledInput, number_with_unit
 from .loader import Loader, LoaderRing
-from .list_editor import Column, ListEditor, TEXT, TOGGLE
 from .loading import LoadingSpinner, is_loading, set_loading
 from .message import Message
 from .modal import Modal
-from .path_field import PathField
 from .progress import Progress
 from .scrollbar import ScrollbarFade
 from .segment import AttachedSegment
@@ -44,3 +49,19 @@ __all__ = [
     'is_loading', 'popup_text', 'remove_theme_helpers', 'set_error_state', 'set_loading', 'set_note',
     'theme_helpers',
 ]
+
+
+_MOVED_LAZY = {
+    'Chip': 'chip_editor', 'ChipEditor': 'chip_editor',
+    'Column': 'list_editor', 'ListEditor': 'list_editor', 'TEXT': 'list_editor',
+    'TOGGLE': 'list_editor',
+    'PathField': 'path_field',
+}
+
+
+def __getattr__(name):
+    module = _MOVED_LAZY.get(name)
+    if module is None:
+        raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
+    import importlib
+    return getattr(importlib.import_module(f'{__name__}.{module}'), name)

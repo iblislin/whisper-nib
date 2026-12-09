@@ -11,8 +11,11 @@ in either direction: a new widget needs an entry, and a style rule that gains or
 needs the entry updated.
 
 Status
-  harness    fomantic-qt ($FOMANTIC_QT_DIR, else ~/git/fomantic-qt; coverage.yaml) has a component with a
-             harness for this component AND variation; `harness` names its coverage row.
+  harness    the widget IS a fomantic_qt class (#16): the walk reports it as
+             `fomantic_qt.<module>.<Class>`, every key of the row is such a class, and fomantic-qt
+             ($FOMANTIC_QT_DIR, else ~/git/fomantic-qt; coverage.yaml) has a component with a
+             harness for this component AND variation; `harness` names its coverage row. A row
+             still on semantic_qt widgets is `styled` and says `harness after #16 F<n>` in its notes.
   styled     approximated by our theme: the look comes from Fomantic's values, no harness
              verifies this variation (or the element is app-specific).
   plain      the plain Qt look, or absent where Fomantic has the element.
@@ -56,9 +59,10 @@ ELEMENTS = [
     # -- buttons ---------------------------------------------------------------------------------
     element('Button (grey, primary, basic)',
             ['QPushButton', 'QPushButton[primary]', 'QPushButton[basic]', 'KeyCaptureButton'],
-            'elements/button: ui button, ui primary button, ui basic button', HARNESS, 'button',
+            'elements/button: ui button, ui primary button, ui basic button', STYLED, None,
             S(Y, Y, Y, Y, Y), 'qss',
-            notes='KeyCaptureButton is a grey button that shows the pressed look while it records. '
+            notes='harness after #16 F2 (fomantic-qt row `button`). '
+                  'KeyCaptureButton is a grey button that shows the pressed look while it records. '
                   'Loading is `semantic_qt.set_loading(button, True)`: the text goes transparent '
                   '(stylesheet) and a ring with a rotating arc is painted over it.',
             fixed='loading: `set_loading` (button.css `.ui.loading.button`)',
@@ -83,22 +87,25 @@ ELEMENTS = [
             'elements/button: ui buttons (grey + primary)', STYLED, None,
             S(Y, Y, Y, Y, NA), 'composite', notes='coloured members are pending in the harness'),
     element('Vertical tab item', ['semantic_qt._TabButton[vtab]'],
-            'collections/menu: ui vertical tabular menu .item', HARNESS, 'menu',
-            S(Y, Y, Y, Y, NA), 'qss'),
+            'collections/menu: ui vertical tabular menu .item', STYLED, None,
+            S(Y, Y, Y, Y, NA), 'qss',
+            notes='harness after #16 F7 (fomantic-qt row `menu`)'),
     element('Chip delete icon', ['semantic_qt._DeleteButton[chip-delete]'],
             'elements/label: .delete.icon', STYLED, None, S(Y, NA, NA, NA, NA), 'painted',
             notes='opacity .5, 1 under the pointer (ChipEditor._DeleteButton.paintEvent); the chip '
                   'is the keyboard stop'),
     # -- toggles and inputs ----------------------------------------------------------------------
-    element('Toggle', ['semantic_qt.Toggle'], 'modules/checkbox: ui toggle checkbox', HARNESS,
-            'checkbox', S(Y, Y, Y, Y, NA), 'painted',
-            notes='painted by semantic_qt/toggle.py: hover, focus ring, 0.5 opacity when disabled, '
+    element('Toggle', ['semantic_qt.Toggle'], 'modules/checkbox: ui toggle checkbox', STYLED,
+            None, S(Y, Y, Y, Y, NA), 'painted',
+            notes='harness after #16 F1 (fomantic-qt row `checkbox`). '
+                  'painted by semantic_qt/toggle.py: hover, focus ring, 0.5 opacity when disabled, '
                   'and the label text .95 black while pressed or on (`Toggle.text_color`)',
             fixed='active: the pressed label text (checkbox.css `input:active ~ label`)',
             was={'states': {'active': N}}),
-    element('Text input', ['QLineEdit'], 'elements/input: ui input', HARNESS, 'input',
+    element('Text input', ['QLineEdit'], 'elements/input: ui input', STYLED, None,
             S(Y, NA, Y, Y, NA), 'qss',
-            notes='`:active` is overridden by `:focus` (later in input.css) and a pressed input is '
+            notes='harness after #16 F3 (fomantic-qt row `input`). '
+                  '`:active` is overridden by `:focus` (later in input.css) and a pressed input is '
                   'always focused, so it is never visible; the hover border is input.css:106',
             fixed='hover: border rgba(34,36,38,.35) (input.css `input:hover:not(:focus)`)',
             was={'states': {'hover': N}}),
@@ -133,21 +140,21 @@ ELEMENTS = [
                                 'levels of DISABLED_TEXT over white (tests/test_semantic_states.py '
                                 'measures it)'}),
     element('Dropdown', ['semantic_qt.Dropdown'], 'modules/dropdown: ui selection dropdown',
-            HARNESS, 'dropdown', S(Y, Y, Y, Y, NA), 'qss',
-            notes='the editable one is `ui search selection dropdown` (search is pending in the '
+            STYLED, None, S(Y, Y, Y, Y, NA), 'qss',
+            notes='harness after #16 F3 (fomantic-qt row `dropdown`). the editable one is `ui search selection dropdown` (search is pending in the '
                   'harness); `active` is the open look'),
     element('Dropdown list item', ['QListView', 'QFrame'],
-            'modules/dropdown: .menu > .item, .active.item', HARNESS, 'dropdown',
+            'modules/dropdown: .menu > .item, .active.item', STYLED, None,
             S(Y, Y, NA, NA, NA), 'none',
-            notes='item hover from the stylesheet (`QComboBox QAbstractItemView::item:hover`); the '
+            notes='harness after #16 F3 (fomantic-qt row `dropdown`). item hover from the stylesheet (`QComboBox QAbstractItemView::item:hover`); the '
                   'current value is bold and .95 black (`.active.item`), set through the model '
                   'because a stylesheet cannot pick one item (`Dropdown._mark_current`)',
             fixed='active: the current value is bold (dropdown.css `.active.item`)',
             was={'states': {'active': N}}),
     # -- form pieces -----------------------------------------------------------------------------
     element('Field (label above its control)', ['semantic_qt.Field[field]', 'QLabel[field-label]'],
-            'collections/form: ui form .field', HARNESS, 'form-field', S(Y, NA, NA, Y, NA), 'qss',
-            notes='hover is the whole-row selectable-table highlight; a disabled field dims its label'),
+            'collections/form: ui form .field', STYLED, None, S(Y, NA, NA, Y, NA), 'qss',
+            notes='harness after #16 F4 (fomantic-qt row `form-field`). hover is the whole-row selectable-table highlight; a disabled field dims its label'),
     element('Field help line', ['QLabel[field-hint]', 'MiddleElidedLabel[field-hint]'],'globals/site: muted text colour', STYLED,
             None, S(NA, NA, NA, Y, NA), 'qss'),
     element('Field note line', ['QLabel[field-note]'],
@@ -156,11 +163,14 @@ ELEMENTS = [
             notes='a live line under a control (the token counters): hint grey, bold orange from '
                   'the warning level, bold red at the error level; the text always says why'),
     element('Error prompt', ['semantic_qt.PromptLabel'],
-            'collections/form: .field .pointing.prompt.label', HARNESS, 'form-field', S(), 'none'),
+            'collections/form: .field .pointing.prompt.label', STYLED, None, S(), 'none',
+            notes='harness after #16 F4 (fomantic-qt row `form-field`)'),
     element('Restart badge', ['QLabel[field-badge]'], 'elements/label: ui small basic orange label',
-            HARNESS, 'label', S(NA, NA, NA, Y, NA), 'qss'),
-    element('Keycap', ['QLabel[key]'], 'elements/label: ui small basic label', HARNESS, 'label',
-            S(NA, NA, NA, Y, NA), 'qss'),
+            STYLED, None, S(NA, NA, NA, Y, NA), 'qss',
+            notes='harness after #16 (fomantic-qt row `label`; no family task yet in the plan)'),
+    element('Keycap', ['QLabel[key]'], 'elements/label: ui small basic label', STYLED, None,
+            S(NA, NA, NA, Y, NA), 'qss',
+            notes='harness after #16 (fomantic-qt row `label`; no family task yet in the plan)'),
     element('Chip', ['semantic_qt.Chip[chip]', 'semantic_qt.Chip[keycap]', 'semantic_qt._ElidedLabel[chip-text]'],
             'elements/label: ui label with a delete icon (a keycap chip: ui basic label)', STYLED, None, S(NA, NA, Y, NA, NA), 'qss',
             notes='the harness has no delete icon yet; a chip has no hover look in Fomantic (only a '
@@ -190,8 +200,8 @@ ELEMENTS = [
             notes='collections/message is pending in the harness'),
     element('Modal', ['semantic_qt.Modal[modal]', 'DownloadModal[modal]', 'QLabel[modal-header]',
                       'QLabel[modal-text]', 'QWidget[modal-actions]', 'QWidget[modal-content]'],
-            'modules/modal: ui tiny modal', HARNESS, 'modal', S(), 'none',
-            notes='the actions are Buttons'),
+            'modules/modal: ui tiny modal', STYLED, None, S(), 'none',
+            notes='harness after #16 F6 (fomantic-qt row `modal`). the actions are Buttons'),
     element('Modal dimmer', ['semantic_qt.Dimmer'], 'modules/dimmer: ui page dimmer', STYLED, None,
             S(), 'painted',
             notes='semantic_qt/dimmer.py: rgba(0,0,0,.85), faded in over 0.5 s linear behind a modal '
@@ -208,10 +218,12 @@ ELEMENTS = [
             fixed='the element did not exist: a reload showed only a message on the 狀態 page',
             was={'status': PLAIN}),
     element('Progress', ['semantic_qt.Progress'], 'modules/progress: ui primary progress',
-            HARNESS, 'progress', S(), 'none',
-            notes='active (sheen), success and error are the set_* methods'),
-    element('Tooltip', [], 'modules/popup: ui popup', HARNESS, 'popup', S(), 'none',
-            notes='QToolTip, created on demand (no widget in the tree); popup_text wraps it'),
+            STYLED, None, S(), 'none',
+            notes='harness after #16 F5 (fomantic-qt row `progress`). active (sheen), success and '
+                  'error are the set_* methods'),
+    element('Tooltip', [], 'modules/popup: ui popup', STYLED, None, S(), 'none',
+            notes='harness only if #16 F10 is taken up (fomantic-qt row `popup`). QToolTip, created '
+                  'on demand (no widget in the tree); popup_text wraps it'),
     # -- structure -------------------------------------------------------------------------------
     element('Dividing header', ['QLabel[dividing-header]', 'semantic_qt.DividingHeader',
                                 'semantic_qt._Header'],
@@ -239,7 +251,7 @@ ELEMENTS = [
     # -- painted elements ------------------------------------------------------------------------
     element('Waveform seek bar', ['semantic_qt.Waveform'], 'modules/slider: ui slider', STYLED,
             None, S(NA, NA, Y, Y, NA), 'painted',
-            notes='semantic_qt/waveform.py: focus ring; 0.5 opacity when disabled (slider.css); '
+            notes='ui/widgets/waveform.py: focus ring; 0.5 opacity when disabled (slider.css); '
                   'the pointing cursor is the hover cue (Fomantic\'s hover is the thumb\'s '
                   'background, and there is no thumb)',
             fixed='disabled: painted at 0.5 opacity (slider.css `.ui.disabled.slider`)',
