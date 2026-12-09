@@ -478,7 +478,10 @@ class AudioSecondsTest(unittest.TestCase):
         slow = fmt_payload(rate=8000, channels=1, bits=8)
         for name, chunks in (('dense first', [(b'fmt ', dense), (b'fmt ', honest)]),
                              ('dense last', [(b'fmt ', honest), (b'fmt ', dense)]),
-                             ('slow first', [(b'fmt ', slow), (b'fmt ', dense)])):
+                             ('slow first', [(b'fmt ', slow), (b'fmt ', dense)]),
+                             # the last chunk alone would price this at 8 kHz 8-bit: 8 s
+                             ('slow last', [(b'fmt ', dense), (b'fmt ', slow)]),
+                             ('same twice', [(b'fmt ', slow), (b'fmt ', slow)])):
             with self.subTest(name):
                 audio = riff(*chunks, (b'data', data))
                 self.assertEqual(limits.audio_seconds(audio), len(audio) / 32000)
