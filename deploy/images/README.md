@@ -30,8 +30,9 @@ docker build -f deploy/images/vulkan/Dockerfile  --build-arg WHISPERNIB_VERSION=
 ```
 
 `WHISPERNIB_VERSION=X.Y.Z` is required; the build fails without it. Building needs no GPU. CI
-builds all three on every push (`server.yml`, job `images`) and publishes none of them; publishing
-is a separate release step.
+builds all three on every push (`server.yml`, job `images`) and publishes none of them. Publishing
+is the `publish` job of the same workflow, for a `win-v*` tag only, and releases the gateway and
+CUDA images (never Vulkan): see [`docs/server-release.md`](../../docs/server-release.md).
 
 ### Pulling the base images through a mirror
 
