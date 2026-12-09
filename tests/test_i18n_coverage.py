@@ -71,7 +71,7 @@ ALLOWED_HAN = {
     ('whisper_languages.py', '中文'): 'endonym: the language list names zh in Chinese',
     ('whisper_languages.py', '日本語'): 'endonym of ja',
     ('whisper_languages.py', '粵語'): 'endonym of yue',
-    ('transcription.py', '㐀-䶿一-鿿豈-﫿'):
+    ('postprocess.py', '㐀-䶿一-鿿豈-﫿'):
         'a regex character class of Han ranges',
     ('selftest.py', '我们用软件通过网络发送这个文件的参数'): 'the OpenCC probe input (Simplified on purpose)',
 }

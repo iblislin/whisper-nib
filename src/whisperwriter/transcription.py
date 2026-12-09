@@ -17,14 +17,11 @@ Heavy or optional dependencies (faster_whisper, whispercpp_backend, the opencc p
 app_paths) are imported inside the functions that need them, so that importing this module
 never requires faster-whisper (the Windows MSI does not ship it).
 """
-import functools
 import io
 import os
-import re
-import shutil
-import subprocess
-import sys
-import threading
+import shutil       # shutil, subprocess and sys stay imported: tests patch them through
+import subprocess   # transcription.shutil / .subprocess / .sys (the same stdlib modules the
+import sys          # OpenCC code in postprocess uses)
 import time
 from collections import namedtuple
 from datetime import datetime
@@ -36,22 +33,25 @@ from openai import OpenAI
 from whisperwriter import config_models
 from whisperwriter import decode_log
 from whisperwriter import engine_gate
+from whisperwriter import postprocess
 from whisperwriter import transcribe_progress
 from whisperwriter.config_models import SAMPLE_RATE
+from whisperwriter.postprocess import (  # noqa: F401
+    OPENCC_CLI_TIMEOUT_SECONDS, REPLACEMENT_LOOSE_NON_ASCII, REPLACEMENT_MALFORMED,
+    _clear_opencc_converters, _convert_with_opencc_package, _opencc_converter,
+    _simplified_form, apply_replacements, cjk_latin_spacing, collapse_punctuation,
+    convert_keeping, convert_with_opencc, drop_unmatched_close_paren, exclamation_to_period,
+    opencc_uses_package, parse_replacement_rules, replacement_items)
 from whisperwriter.utils import ConfigManager
 
 TEMPERATURE_FALLBACK_STEP = 0.2
 TEMPERATURE_FALLBACK_MAX = 1.0
-
-REPLACEMENT_MALFORMED = 'malformed'
-REPLACEMENT_LOOSE_NON_ASCII = 'loose_non_ascii'
 
 RECORDINGS_DIR_ENV = 'WHISPER_RECORDINGS_DIR'
 
 OPENAI_DEFAULT_BASE_URL = 'https://api.openai.com/v1'
 API_TIMEOUT_SECONDS = 15.0
 API_MAX_RETRIES = 3
-OPENCC_CLI_TIMEOUT_SECONDS = 10
 # How much of the previous segment's text goes into the next prompt: Whisper reads at most
 # about 224 prompt tokens and keeps the END of a longer one, so the tail is what matters.
 CONTEXT_MAX_CHARS = 200
@@ -85,131 +85,21 @@ def temperature_ladder(base_temperature):
 
 
 # ---------------------------------------------------------------------------------------------
-# Punctuation and spacing passes
+# Content steps (moved to postprocess.py, which the server shares)
 # ---------------------------------------------------------------------------------------------
 
-_COLLAPSIBLE = '，。：；！？、,:;!?'
-_COLLAPSIBLE_RUN = re.compile('[' + re.escape(_COLLAPSIBLE) + ']{2,}')
-
-_HAN = '㐀-䶿一-鿿豈-﫿'
-_LATIN_OR_DIGIT = 'A-Za-z0-9'
-_FULLWIDTH_MARKS = '，。、；：？！（）「」『』【】〈〉《》…'
-_HAN_THEN_LATIN = re.compile(f'([{_HAN}])([{_LATIN_OR_DIGIT}])')
-_LATIN_THEN_HAN = re.compile(f'([{_LATIN_OR_DIGIT}])([{_HAN}])')
-_SPACES_BEFORE_MARK = re.compile(' +(?=[' + re.escape(_FULLWIDTH_MARKS) + '])')
-_SPACES_AFTER_MARK = re.compile('(?<=[' + re.escape(_FULLWIDTH_MARKS) + ']) +')
+# The passes live in whisperwriter.postprocess, a module with no application imports. They are
+# re-exported by the import at the top because selftest, evalset, config validation and the
+# tests call them as transcription.<name>.
 
 
-def drop_unmatched_close_paren(text):
-    """Remove every full-width '）' that closes nothing; unclosed '（' and ASCII parens stay."""
-    depth = 0
-    kept = []
-    for ch in text:
-        if ch == '（':
-            depth += 1
-        elif ch == '）':
-            if depth == 0:
-                continue
-            depth -= 1
-        kept.append(ch)
-    return ''.join(kept)
+def _log_content_step(message):
+    """The postprocess log sink: ConfigManager.console_print through _say, so a test that
+    patches either one sees the message."""
+    _say(message)
 
 
-def collapse_punctuation(text):
-    """Reduce each run of two or more marks from _COLLAPSIBLE to its last mark.
-
-    Ellipses are not collapsible and a space breaks a run. Unmatched full-width closing
-    parentheses are dropped afterwards.
-    """
-    collapsed = _COLLAPSIBLE_RUN.sub(lambda m: m.group(0)[-1], text)
-    return drop_unmatched_close_paren(collapsed)
-
-
-# What counts as CJK context for a half-width '!' (rc.6 item 7): Han, kana, and full-width
-# punctuation (the marks above, CJK Symbols and Punctuation, the full-width forms of ASCII
-# punctuation; full-width letters and digits are not punctuation).
-_CJK_CONTEXT = re.compile(
-    f'[{_HAN}぀-ヿㇰ-ㇿｦ-ﾟ　-〿'
-    '＀-／：-＠［-｀｛-･'
-    + re.escape(_FULLWIDTH_MARKS) + ']')
-
-
-def exclamation_to_period(text):
-    """Turn every exclamation mark into the period that fits its context.
-
-    '！' -> '。'. A half-width '!' is '。' when the nearest non-space character before it (in
-    the text as converted so far, so '好!!' is '好。。') is CJK (_CJK_CONTEXT), and '.' after
-    anything else or at the start. Other exclamation forms (﹗ ︕ ‼) are not touched.
-    """
-    out = []
-    for ch in text:
-        if ch == '！':
-            out.append('。')
-        elif ch == '!':
-            before = next((c for c in reversed(out) if not c.isspace()), '')
-            out.append('。' if before and _CJK_CONTEXT.match(before) else '.')
-        else:
-            out.append(ch)
-    return ''.join(out)
-
-
-def cjk_latin_spacing(text):
-    """Space Han characters from adjacent ASCII letters/digits, unspace full-width marks.
-
-    Only U+0020 spaces are removed around the marks. Spaces that already separate Han and
-    Latin text are left alone.
-    """
-    text = _HAN_THEN_LATIN.sub(r'\1 \2', text)
-    text = _LATIN_THEN_HAN.sub(r'\1 \2', text)
-    text = _SPACES_BEFORE_MARK.sub('', text)
-    return _SPACES_AFTER_MARK.sub('', text)
-
-
-# ---------------------------------------------------------------------------------------------
-# OpenCC script conversion
-# ---------------------------------------------------------------------------------------------
-
-# One opencc.OpenCC per config name (rc.8 item 2). Building one loads its dictionaries inside
-# C++ while holding the GIL (about 90 ms cold, 6 ms warm for s2tw), which freezes any thread
-# that needs the GIL meanwhile, the GUI animation included. So each converter is built once,
-# under this lock, and reused. A failed build raises and is not stored, so the next call retries.
-_OPENCC_CONVERTERS = {}
-_OPENCC_LOCK = threading.Lock()
-
-
-def _opencc_converter(opencc_config):
-    """The shared converter for opencc_config, built on first use. Raises if it cannot be built."""
-    with _OPENCC_LOCK:
-        converter = _OPENCC_CONVERTERS.get(opencc_config)
-        if converter is None:
-            import opencc
-            converter = opencc.OpenCC(opencc_config)
-            _OPENCC_CONVERTERS[opencc_config] = converter
-        return converter
-
-
-def _clear_opencc_converters():
-    """Forget every built converter so the next conversion builds again (the tests use this)."""
-    with _OPENCC_LOCK:
-        _OPENCC_CONVERTERS.clear()
-
-
-def _convert_with_opencc_package(text, opencc_config):
-    """Convert through the PyPI opencc package; on any failure log and return text."""
-    try:
-        return _opencc_converter(opencc_config).convert(text)
-    except Exception as error:   # missing package, unknown config, broken dictionaries
-        _say(f"opencc_config is '{opencc_config}' but neither the opencc binary nor the opencc "
-             f'Python package is usable ({error}); leaving the transcription unconverted.')
-        return text
-
-
-def opencc_uses_package():
-    """True when OpenCC conversions go through the Python package, not the command line.
-
-    That is the case in frozen builds and on machines without an `opencc` executable on PATH.
-    """
-    return bool(getattr(sys, 'frozen', False) or not shutil.which('opencc'))
+postprocess.set_logger(_log_content_step)
 
 
 def warm_opencc(opencc_config):
@@ -222,200 +112,16 @@ def warm_opencc(opencc_config):
     try:
         if not opencc_config or opencc_config == 'off':
             return
-        _opencc_converter(opencc_config)
+        postprocess._opencc_converter(opencc_config)
         if ConfigManager.get_config_value('post_processing', 'opencc_keep'):
-            _opencc_converter('t2s')
+            postprocess._opencc_converter('t2s')
     except Exception:   # warm-up is an optimisation; the conversion reports any failure
         pass
-
-
-def convert_with_opencc(text, opencc_config):
-    """Convert text between Chinese scripts with OpenCC. Never raises, never loses the text.
-
-    Frozen builds, and machines without an `opencc` executable on PATH, use the Python
-    package; otherwise the command line tool is run with explicit UTF-8 (the Windows console
-    code page cannot carry Chinese).
-    (spec quirk, kept) The command line result is stripped, the package result is not.
-    """
-    if opencc_uses_package():
-        return _convert_with_opencc_package(text, opencc_config)
-    try:
-        completed = subprocess.run(
-            ['opencc', '-c', opencc_config], input=text, capture_output=True, text=True,
-            encoding='utf-8', timeout=OPENCC_CLI_TIMEOUT_SECONDS, check=True)
-    except (subprocess.SubprocessError, OSError, UnicodeError) as error:
-        _say(f'OpenCC conversion failed ({error}); using the raw transcription.')
-        return text
-    return completed.stdout.strip()
-
-
-@functools.lru_cache(maxsize=256)
-def _simplified_form(word):
-    """The Simplified spelling of a kept word, converted once per process."""
-    return convert_with_opencc(word, 't2s')
-
-
-_PLACEHOLDER_BASE = 0xE000   # start of the Unicode private use area
-
-
-def convert_keeping(text, opencc_config, keep_spec):
-    """OpenCC conversion that leaves the words listed in keep_spec exactly as written.
-
-    keep_spec is the list of words (or None; a legacy comma-separated string is split first).
-    Every occurrence of a kept word, in its
-    listed spelling or its Simplified spelling, is swapped for a private-use placeholder
-    before the conversion and swapped back for the listed spelling afterwards. Longer forms
-    are shielded first; a form shared by two words belongs to the first one listed.
-    (spec quirk, kept) Private-use characters already present in the text are taken for
-    placeholders and come back as kept words.
-    """
-    words = config_models.list_items(keep_spec)
-    owner = {}
-    for index, word in enumerate(words):
-        for form in (word, _simplified_form(word)):
-            owner.setdefault(form, index)
-    for form in sorted(owner, key=len, reverse=True):
-        text = text.replace(form, chr(_PLACEHOLDER_BASE + owner[form]))
-    text = convert_with_opencc(text, opencc_config)
-    for index, word in enumerate(words):
-        text = text.replace(chr(_PLACEHOLDER_BASE + index), word)
-    return text
-
-
-# ---------------------------------------------------------------------------------------------
-# Replacements DSL (docs/replacements-dsl.md, v2)
-# ---------------------------------------------------------------------------------------------
-
-_RULE_ARROW = '=>'
-_LOOSE_MARK = '~'
-_LATIN_EDGE_BEFORE = '(?<![A-Za-z0-9_])'
-_LATIN_EDGE_AFTER = '(?![A-Za-z0-9_])'
-
-
-def replacement_items(spec):
-    """The items of a replacements spec, one DSL rule each.
-
-    A list (rc.8, the stored form) is its items as they are: a comma inside an item is part of
-    the rule, and a blank item carries nothing. A string is the exchange form of docs/
-    replacements-dsl.md (the iOS file, a legacy value): split on every comma.
-    """
-    if not spec:
-        return []
-    if isinstance(spec, str):
-        return spec.split(',')
-    return [item for item in spec if isinstance(item, str) and item.strip()]
-
-
-def parse_replacement_rules(spec):
-    """Parse a replacements spec (a list of items, or the comma-separated string) into
-    (rules, problems).
-
-    rules: [(wrong, right, loose), ...] in spec order. problems: [(item, code), ...] for
-    items the DSL ignores, code being REPLACEMENT_MALFORMED or REPLACEMENT_LOOSE_NON_ASCII.
-    Never raises.
-    """
-    rules, problems = [], []
-    for item in replacement_items(spec):
-        if _RULE_ARROW not in item:
-            problems.append((item.strip(), REPLACEMENT_MALFORMED))
-            continue
-        left, right = item.split(_RULE_ARROW, 1)
-        left, right = left.strip(), right.strip()
-        loose = left.startswith(_LOOSE_MARK)
-        if loose:
-            left = left[len(_LOOSE_MARK):].lstrip()
-        if not left:
-            problems.append((item.strip(), REPLACEMENT_MALFORMED))
-        elif loose and not left.isascii():
-            problems.append((item.strip(), REPLACEMENT_LOOSE_NON_ASCII))
-        else:
-            rules.append((left, right, loose))
-    return rules, problems
-
-
-def _ascii_case_class(ch):
-    """A regex fragment matching ch in either ASCII case, and nothing else.
-
-    Built by hand instead of re.IGNORECASE, which would also fold the Kelvin sign into 'k'
-    and the long s into 's'.
-    """
-    if ch.isascii() and ch.isalpha():
-        return f'[{ch.lower()}{ch.upper()}]'
-    return re.escape(ch)
-
-
-def _rule_pattern(wrong, loose):
-    """Compiled matcher for an ASCII rule (plain or loose), or None for a plain non-ASCII one."""
-    if not wrong.isascii():
-        return None
-    if loose:
-        words = wrong.split()
-        body = r'\s*'.join(''.join(_ascii_case_class(ch) for ch in word) for word in words)
-    else:
-        body = re.escape(wrong)
-    return re.compile(_LATIN_EDGE_BEFORE + body + _LATIN_EDGE_AFTER)
-
-
-def apply_replacements(text, spec):
-    """Apply the replacements spec (a list of items, or the comma-separated string) to text,
-    rule after rule, and log what happened.
-
-    The right-hand side is inserted literally. Ignored items are logged before any rule
-    runs; every rule that substituted something is logged with its match count. A match
-    whose text already equals the replacement is not a substitution (rc.6 item 15): it is
-    left as it is, not counted and not logged, so one loose rule such as ~glab=>glab fixes
-    every other casing without logging glab -> glab on each correct use. (The output is
-    the same either way; the shared cases do not change.)
-    """
-    if not spec:
-        return text
-    rules, problems = parse_replacement_rules(spec)
-    for item, code in problems:
-        if code == REPLACEMENT_LOOSE_NON_ASCII:
-            _say(f"ignoring invalid loose replacement {item!r}: '~' needs an ASCII pattern")
-        else:
-            _say(f'ignoring malformed replacement {item!r}')
-    for wrong, right, loose in rules:
-        pattern = _rule_pattern(wrong, loose)
-        if pattern is None:
-            count = 0 if wrong == right else text.count(wrong)
-            if count:
-                text = text.replace(wrong, right)
-        else:
-            changed = []
-
-            def substitute(match, right=right, changed=changed):
-                if match.group(0) == right:
-                    return right                # already the replacement: not a substitution
-                changed.append(match)
-                return right
-            text = pattern.sub(substitute, text)
-            count = len(changed)
-        if count:
-            _say(f'replaced {wrong!r} -> {right!r} x{count}')
-    return text
 
 
 # ---------------------------------------------------------------------------------------------
 # Post-processing pipeline
 # ---------------------------------------------------------------------------------------------
-
-def _content_steps(transcription, options):
-    """The content steps of the pipeline, given the post_processing section."""
-    text = transcription.replace('�', '').strip()
-
-    opencc_config = options.get('opencc_config', 'off')
-    if opencc_config and opencc_config != 'off':
-        text = convert_keeping(text, opencc_config, options.get('opencc_keep'))
-    text = apply_replacements(text, options.get('replacements'))
-    if options.get('exclamation_to_period'):
-        text = exclamation_to_period(text)
-    if options.get('collapse_punctuation'):
-        text = collapse_punctuation(text)
-    if options.get('cjk_latin_spacing'):
-        text = cjk_latin_spacing(text)
-    return text
-
 
 def post_process_content(text):
     """The content steps of the post_processing pipeline, without the typing steps.
@@ -424,7 +130,7 @@ def post_process_content(text):
     collapse, CJK-Latin spacing. What a transcript (a file, not typed text) wants: it never
     gets the trailing period removed, a trailing space added or the case lowered.
     """
-    return _content_steps(text, ConfigManager.get_config_section('post_processing'))
+    return postprocess.content_steps(text, ConfigManager.get_config_section('post_processing'))
 
 
 def post_process_transcription(transcription):
@@ -439,7 +145,7 @@ def post_process_transcription(transcription):
     produced by a replacement survives because the strip came first.
     """
     options = ConfigManager.get_config_section('post_processing')
-    text = _content_steps(transcription, options)
+    text = postprocess.content_steps(transcription, options)
 
     if options['remove_trailing_period'] and text.endswith('.'):
         text = text[:-1]
