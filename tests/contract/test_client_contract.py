@@ -10,6 +10,7 @@ sends an undeclared field or a wrong type fails here before any server sees it.
 Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest \
          discover -s tests/contract -t . -p 'test_client_contract.py' -v
 """
+import json
 import os
 import sys
 import unittest
@@ -29,6 +30,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from tests.contract.openapi_contract import load_spec, validate_request  # noqa: E402
+from whisperwriter import server_version  # noqa: E402
 from whisperwriter import transcription as tr  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 
@@ -52,6 +54,8 @@ class ClientContract(unittest.TestCase):
         cls.spec = load_spec()
 
     def setUp(self):
+        server_version.reset()
+        self.addCleanup(server_version.reset)
         cm = ConfigManager()
         cm.schema = cm.load_config_schema()
         cm.config = cm.load_default_config()
@@ -104,9 +108,53 @@ class ClientContract(unittest.TestCase):
             self.assertNotIn(name, names)
         self.assertIn('file', names)
 
-    # TODO(Task 22): test_post_processing_part_is_json_and_conforms, once the app sends the
-    # `post_processing` multipart part (Task 22 has not landed in this branch).
+    def part(self, request, name):
+        head = b'Content-Type: ' + request.headers['content-type'].encode() + b'\r\n\r\n'
+        message = BytesParser(policy=HTTP).parsebytes(head + request.content)
+        for item in message.iter_parts():
+            if item.get_param('name', header='content-disposition') == name:
+                return item.get_payload(decode=True)
+        return None
 
+    def test_post_processing_part_is_json_and_conforms(self):
+        # the server listed the capability (its /health, read off the dictation path)
+        base = 'http://127.0.0.1:9/v1'
+        server_version.record(base, {'status': 'ok', 'version': '0.3.0', 'ready': True,
+                                     'capabilities': ['post_processing']})
+        pp = ConfigManager.get_config_section('post_processing')
+        pp.update(opencc_config='s2twp', opencc_keep=['软件'], replacements=['a=>b', '~c=>d'],
+                  exclamation_to_period=True, collapse_punctuation=False,
+                  cjk_latin_spacing=True)
+        request = self.capture(base, hotwords='Kafka')
+        self.assertEqual(self.errors(request), [])
+        payload = self.part(request, 'post_processing')
+        self.assertIsNotNone(payload, 'the app did not send post_processing')
+        sent = json.loads(payload.decode('utf-8'))
+        self.assertEqual(sent, {
+            'opencc_config': 's2twp', 'opencc_keep': ['软件'], 'replacements': ['a=>b', '~c=>d'],
+            'exclamation_to_period': True, 'collapse_punctuation': False,
+            'cjk_latin_spacing': True})
+        # the typing steps never go to the server
+        for name in ('remove_trailing_period', 'add_trailing_space', 'remove_capitalization'):
+            self.assertNotIn(name, sent)
+
+    def test_no_post_processing_part_without_the_capability(self):
+        for health in (None, {'status': 'ok'},
+                       {'status': 'ok', 'version': '0.3.0', 'capabilities': ['hotwords']}):
+            server_version.reset()
+            base = 'http://127.0.0.1:9/v1'
+            server_version.record(base, health)
+            request = self.capture(base)
+            self.assertEqual(self.errors(request), [])
+            self.assertNotIn('post_processing',
+                             field_names(request.headers['content-type'], request.content))
+
+    def test_openai_never_gets_post_processing(self):
+        server_version.record('https://api.openai.com/v1',
+                              {'version': '0.3.0', 'capabilities': ['post_processing']})
+        request = self.capture('https://api.openai.com/v1')
+        self.assertNotIn('post_processing',
+                         field_names(request.headers['content-type'], request.content))
 
 if __name__ == '__main__':
     unittest.main()

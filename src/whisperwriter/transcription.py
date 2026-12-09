@@ -18,6 +18,7 @@ app_paths) are imported inside the functions that need them, so that importing t
 never requires faster-whisper (the Windows MSI does not ship it).
 """
 import io
+import json
 import os
 import shutil       # shutil, subprocess and sys stay imported: tests patch them through
 import subprocess   # transcription.shutil / .subprocess / .sys (the same stdlib modules the
@@ -34,6 +35,7 @@ from whisperwriter import config_models
 from whisperwriter import decode_log
 from whisperwriter import engine_gate
 from whisperwriter import postprocess
+from whisperwriter import server_version
 from whisperwriter import transcribe_progress
 from whisperwriter.config_models import SAMPLE_RATE
 from whisperwriter.postprocess import (  # noqa: F401
@@ -133,6 +135,21 @@ def post_process_content(text):
     return postprocess.content_steps(text, ConfigManager.get_config_section('post_processing'))
 
 
+class ServerProcessedText(str):
+    """Text a server has already post-processed (its content steps), as a str.
+
+    It is what transcribe_api() returns when the server ran the content steps, so that
+    post_process_transcription() runs only the typing steps over it and a step that is not
+    idempotent (a replacement such as a=>ab) is never applied twice. `raw_text` is the text as
+    the server recognised it, before its post-processing.
+    """
+
+    def __new__(cls, text, raw_text):
+        instance = super().__new__(cls, text)
+        instance.raw_text = raw_text
+        return instance
+
+
 def post_process_transcription(transcription):
     """Run the post_processing pipeline over a raw transcription.
 
@@ -143,9 +160,15 @@ def post_process_transcription(transcription):
     (spec quirk, kept) Spacing runs after collapse and can recreate a run collapse already
     passed; '.' is not collapsible, so 'Wow!!' with steps 4 and 5 ends as 'Wow..'; whitespace
     produced by a replacement survives because the strip came first.
+
+    A ServerProcessedText has had the content steps applied by the server: only the three typing
+    steps run over it (they depend on how the text is inserted, so the server never does them).
     """
     options = ConfigManager.get_config_section('post_processing')
-    text = postprocess.content_steps(transcription, options)
+    if isinstance(transcription, ServerProcessedText):
+        text = str(transcription)
+    else:
+        text = postprocess.content_steps(transcription, options)
 
     if options['remove_trailing_period'] and text.endswith('.'):
         text = text[:-1]
@@ -448,7 +471,7 @@ def _extension_fields(base_url, model_options):
 
     (spec quirk, kept) OpenAI is recognised by a case-sensitive substring test on the URL.
     """
-    if not base_url or 'api.openai.com' in base_url:
+    if server_version.is_openai(base_url):
         return None
     local = model_options['local']
     common = model_options['common']
@@ -464,10 +487,31 @@ def _extension_fields(base_url, model_options):
     return fields
 
 
+def _post_processing_part(section):
+    """The `post_processing` request field (docs/api/openapi.yaml, schema PostProcessing): the
+    content steps' settings as a JSON object. The typing steps are not part of it: they stay in
+    the app."""
+    return json.dumps({
+        'opencc_config': section.get('opencc_config') or 'off',
+        'opencc_keep': config_models.list_items(section.get('opencc_keep')),
+        'replacements': config_models.list_items(section.get('replacements')),
+        'exclamation_to_period': bool(section.get('exclamation_to_period')),
+        'collapse_punctuation': bool(section.get('collapse_punctuation')),
+        'cjk_latin_spacing': bool(section.get('cjk_latin_spacing')),
+    }, ensure_ascii=False)
+
+
 def transcribe_api(audio_data, context=None):
-    """Raw text of int16 audio from an OpenAI-compatible transcription endpoint.
+    """Text of int16 audio from an OpenAI-compatible transcription endpoint: raw, or a
+    ServerProcessedText when the server ran the content steps.
 
     `context` (the text of the segment before, opt-in) is appended to the request's prompt.
+
+    A server that listed `post_processing` among its /health capabilities (server_version,
+    learned off the dictation path) is sent the content steps' settings and answers with the
+    processed `text` and the unprocessed `raw_text`. Without that capability (the OpenAI API, a
+    snapshot server, /health not answered yet or at all) nothing is sent and the raw text comes
+    back, exactly as before. A reply without `raw_text` is raw whatever was asked.
 
     A new client per call, with a short timeout and a few retries, so a request stuck in a
     stalled tunnel is resent rather than waiting out the SDK's long default. SDK errors
@@ -479,6 +523,8 @@ def transcribe_api(audio_data, context=None):
     common = model_options['common']
     base_url = api.get('base_url')
     extension = _extension_fields(base_url, model_options)
+    ask_server = (extension is not None
+                  and 'post_processing' in server_version.capabilities(base_url))
     decode_log.note_decode(
         backend='api', model=api.get('model'), language=common.get('language'),
         temperature=common.get('temperature'),
@@ -489,6 +535,9 @@ def transcribe_api(audio_data, context=None):
         **_context_note(context),
         _initial_prompt=common.get('initial_prompt'),
         _hotwords=(extension or {}).get('hotwords'))
+    if ask_server:
+        extension['post_processing'] = _post_processing_part(
+            ConfigManager.get_config_section('post_processing'))
     client = OpenAI(api_key=os.environ.get('OPENAI_API_KEY') or None,
                     base_url=base_url or OPENAI_DEFAULT_BASE_URL,
                     timeout=API_TIMEOUT_SECONDS, max_retries=API_MAX_RETRIES)
@@ -500,6 +549,9 @@ def transcribe_api(audio_data, context=None):
         temperature=common.get('temperature'),
         extra_body=extension,
     )
+    raw_text = getattr(response, 'raw_text', None)
+    if ask_server and isinstance(raw_text, str):
+        return ServerProcessedText(response.text, raw_text)
     return response.text
 
 

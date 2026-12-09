@@ -1,0 +1,260 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+What the app knows about the transcription server it is pointed at (#22, #19): its version and
+its capabilities, read from `GET /health` (docs/api/openapi.yaml), and the one warning shown when
+the server is older than this app (docs/api/compatibility.md).
+
+The probe must never hold up a dictation, so it is a cache and a background thread:
+
+* `prefetch(base_url)` starts the probe on a daemon thread (the app calls it when it starts, when
+  the engine is rebuilt and when the API settings change) and returns at once;
+* `capabilities(base_url)` only reads what a probe already found, so the dictation path sees
+  either the server's capabilities or an empty set -- "unknown", which means the behaviour the
+  app had before this module existed (post-processing done locally, no extension sent);
+* `probe(base_url)` is the synchronous form (what the thread runs); nothing on the dictation
+  path calls it.
+
+A probe that worked is kept for the life of the process. A probe that failed is tried again
+after RETRY_AFTER_S, so a server that was down at start-up is picked up later, but a dead URL
+is not hammered once per dictation. The OpenAI API is never probed, and the request never
+carries the API key (`/health` is public).
+"""
+import re
+import threading
+import time
+from urllib.parse import urlsplit, urlunsplit
+
+import httpx
+
+from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+
+SUPPORTED = 'supported'
+SERVER_OLDER = 'server_older'
+UNKNOWN = 'unknown'
+
+PROBE_TIMEOUT_S = 2.0
+RETRY_AFTER_S = 60.0
+
+TITLE = 'WhisperNib'      # the product's name is not translated
+OLDER_SERVER = QT_TRANSLATE_NOOP(
+    'server_version', 'The server is older than this app; please update the server.')
+
+_VERSION = re.compile(r'^(?:win-)?v?(\d+)\.(\d+)\.(\d+)')
+
+_lock = threading.Lock()
+_cache = {}          # base_url -> (health dict or None, time it was recorded)
+_inflight = set()    # base URLs a prefetch thread is working on
+_warned = set()      # base URLs the warning was already raised for
+_pending = []        # warnings raised while no notifier was set
+_notifier = None
+_clock = time.monotonic
+
+
+# ---------------------------------------------------------------------------------------------
+# Classifying a server against this app
+# ---------------------------------------------------------------------------------------------
+
+def _parse(version):
+    """(major, minor, patch) of '0.3.0', 'v0.3.0', 'win-v0.3.0-rc.2'; None when unreadable."""
+    if not isinstance(version, str):
+        return None
+    found = _VERSION.match(version.strip())
+    return tuple(int(part) for part in found.groups()) if found else None
+
+
+def _series(version):
+    """The part of a version that decides compatibility: (0, minor) while 0.x, (major,) from 1.0.
+
+    A patch release only adds optional fields (compatibility.md), so it is never a mismatch.
+    """
+    return (0, version[1]) if version[0] == 0 else (version[0],)
+
+
+def classify(app_version, health):
+    """'supported', 'server_older' or 'unknown' for the server whose /health is `health`.
+
+    No `version` key is the snapshot server, older than any version-reporting app. `health` None
+    (unreachable, not JSON) and a dev build of the app are 'unknown': never a warning.
+    """
+    if not isinstance(health, dict):
+        return UNKNOWN
+    app = _parse(app_version)
+    if app is None:
+        return UNKNOWN
+    if 'version' not in health:
+        return SERVER_OLDER
+    server = _parse(health['version'])
+    if server is None:
+        return UNKNOWN
+    return SERVER_OLDER if _series(server) < _series(app) else SUPPORTED
+
+
+# ---------------------------------------------------------------------------------------------
+# Reading /health
+# ---------------------------------------------------------------------------------------------
+
+def is_openai(base_url):
+    """True for the OpenAI API itself (or no URL, which means it). A case-sensitive substring
+    test, as transcription has always recognised it."""
+    return not base_url or 'api.openai.com' in base_url
+
+
+def health_url(base_url):
+    """The /health URL of a server whose API base URL is `base_url` (the /v1 is dropped).
+
+    Credentials in the URL are dropped too: the request carries nothing that identifies the user.
+    """
+    parts = urlsplit(base_url.strip())
+    path = parts.path.rstrip('/')
+    if path.endswith('/v1'):
+        path = path[:-3]
+    netloc = parts.netloc.rpartition('@')[2]
+    return urlunsplit((parts.scheme, netloc, path + '/health', '', ''))
+
+
+def health_from_response(response):
+    """The health object of an httpx response, or None (not 200, not JSON, not an object)."""
+    if response.status_code != 200:
+        return None
+    try:
+        health = response.json()
+    except ValueError:
+        return None
+    return health if isinstance(health, dict) else None
+
+
+def _fetch(url, timeout_s):
+    """GET `url` without credentials; the health object or None. Never raises."""
+    try:
+        response = httpx.get(url, timeout=timeout_s, follow_redirects=False)
+    except (httpx.HTTPError, OSError, ValueError):
+        return None
+    return health_from_response(response)
+
+
+def app_version():
+    """This build's version (build-info.json, or git for a source tree); None when unknown.
+    May run git, so only the probe thread calls it."""
+    try:
+        from whisperwriter import app_info
+        return app_info.current_build().get('version') or None
+    except Exception:        # a missing build-info or git is not a reason to fail a probe
+        return None
+
+
+# ---------------------------------------------------------------------------------------------
+# The cache and the warning
+# ---------------------------------------------------------------------------------------------
+
+def set_notifier(notify):
+    """Deliver the warning through notify(title, message), pending ones first. The app passes a
+    callable that hops to the GUI thread; the probe thread calls it."""
+    global _notifier
+    with _lock:
+        _notifier = notify
+        pending, _pending[:] = list(_pending), []
+    for title, message in pending:
+        _deliver(notify, title, message)
+
+
+def _deliver(notify, title, message):
+    try:
+        notify(title, message)
+    except Exception:        # a notice that cannot be shown must not break a probe
+        pass
+
+
+def _warn_once(base_url):
+    with _lock:
+        if base_url in _warned:
+            return
+        _warned.add(base_url)
+        notify = _notifier
+        message = translate('server_version', OLDER_SERVER)
+        if notify is None:
+            _pending.append((TITLE, message))
+            return
+    _deliver(notify, TITLE, message)
+
+
+def record(base_url, health):
+    """Remember what /health said (None: nothing usable) and warn when the server is older."""
+    with _lock:
+        _cache[base_url] = (health, _clock())
+    if classify(app_version(), health) == SERVER_OLDER:
+        _warn_once(base_url)
+
+
+def _fresh(base_url):
+    """(known, health): known is False when there is no entry or a failed one has aged out."""
+    entry = _cache.get(base_url)
+    if entry is None:
+        return False, None
+    health, when = entry
+    if health is None and _clock() - when >= RETRY_AFTER_S:
+        return False, None
+    return True, health
+
+
+def probe(base_url, timeout_s=PROBE_TIMEOUT_S):
+    """GET /health of the server at `base_url`, cached; the health dict or None (unreachable,
+    or the OpenAI API). Blocks for up to `timeout_s`: never call it on the dictation path."""
+    if is_openai(base_url):
+        return None
+    with _lock:
+        known, health = _fresh(base_url)
+    if known:
+        return health
+    health = _fetch(health_url(base_url), timeout_s)
+    record(base_url, health)
+    return health
+
+
+def capabilities(base_url):
+    """The capabilities the server reported, read from the cache only: an empty set when the
+    server is unknown, unreachable, a snapshot without the list, or the OpenAI API."""
+    if is_openai(base_url):
+        return frozenset()
+    with _lock:
+        known, health = _fresh(base_url)
+    listed = health.get('capabilities') if known and health else None
+    if not isinstance(listed, list):
+        return frozenset()
+    return frozenset(item for item in listed if isinstance(item, str))
+
+
+def in_flight(base_url):
+    with _lock:
+        return base_url in _inflight
+
+
+def prefetch(base_url):
+    """Start probing `base_url` on a daemon thread unless it is known, being probed already, or
+    the OpenAI API. Returns at once."""
+    if is_openai(base_url):
+        return
+    with _lock:
+        if base_url in _inflight or _fresh(base_url)[0]:
+            return
+        _inflight.add(base_url)
+
+    def run():
+        try:
+            probe(base_url)
+        finally:
+            with _lock:
+                _inflight.discard(base_url)
+
+    threading.Thread(target=run, name='server-health', daemon=True).start()
+
+
+def reset():
+    """Forget everything, notifier included (the tests' clean slate)."""
+    global _notifier
+    with _lock:
+        _cache.clear()
+        _inflight.clear()
+        _warned.clear()
+        _pending.clear()
+        _notifier = None

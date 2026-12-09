@@ -2110,6 +2110,13 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
+    <name>server_version</name>
+    <message>
+        <source>The server is older than this app; please update the server.</source>
+        <translation>伺服器版本較舊，請更新伺服器</translation>
+    </message>
+</context>
+<context>
     <name>setting_actions</name>
     <message>
         <source>The sound cannot be played: {reason}</source>
