@@ -403,7 +403,8 @@ class Field(QWidget):
 
     def _apply_tooltips(self):
         parts = [p for p in (self._disabled_reason, self._description) if p]
-        text = popup_text('\n\n'.join(parts), self.font()) if parts else ''
+        # Plain text: the tooltip popup (ui/widgets/tooltip_popup.py) wraps it at its max width.
+        text = '\n\n'.join(parts)
         targets = [self.control, *self.companions] + ([self.label] if self.label else [])
         for widget in targets:
             widget.setToolTip(text)

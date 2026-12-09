@@ -291,7 +291,7 @@ Upstream: U2, U3, U4.
 
 ### Task F10 (optional, not required for Z): tooltips as fomantic popups
 
-`fomantic_qt.popup.Popup(target, text, …)` per hovered widget would replace `QToolTip` + `popup_text`. Every `setToolTip` call site would change; recommend deferring past 0.3.0 and keeping QSS tooltips. Listed so the decision is explicit.
+**Decided 2026-12-09 (maintainer, #25): done in 0.3.0.** One application-wide event filter shows a `fomantic_qt.popup.Popup` for every `QEvent.ToolTip`, so no `setToolTip` call site changes (`ui/widgets/tooltip_popup.py`, owned by `ThemeHelpers`). `popup_text` stays only for what keeps QToolTip (rich text, pop-up windows, a tooltip no position fits). The earlier recommendation to defer is superseded.
 
 ### Task Z: Delete semantic_qt
 

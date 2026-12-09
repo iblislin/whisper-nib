@@ -94,7 +94,8 @@ agree. `tokens.py` marks where the Fomantic groups start.
 - No `opacity` in QSS: disabled text uses the colour the opacity would leave; painted widgets
   (`Toggle`, toggle cells) paint at Semantic's 0.5 opacity.
 - No transitions in QSS: `FocusFade` and the toggle's knob animate with `QVariantAnimation`.
-- Tooltips: Qt only wraps rich-text tooltips, so `popup_text` emits a fixed-width table cell
+- Tooltips are Fomantic popups since #25 (`ui/widgets/tooltip_popup.py`); what is left on QToolTip
+  (rich text, pop-up windows) follows. Qt only wraps rich-text tooltips, so `popup_text` emits a fixed-width table cell
   when the text is longer than the popup's max width. Qt's tooltip label adds a margin of
   `1 + PM_ToolTipLabelFrameWidth`, which under a stylesheet repeats the padding; the stylesheet
   sets `qproperty-margin: 0`.

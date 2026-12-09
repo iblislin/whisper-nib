@@ -222,8 +222,8 @@ ELEMENTS = [
             notes='harness after #16 F5 (fomantic-qt row `progress`). active (sheen), success and '
                   'error are the set_* methods'),
     element('Tooltip', [], 'modules/popup: ui popup', STYLED, None, S(), 'none',
-            notes='harness only if #16 F10 is taken up (fomantic-qt row `popup`). QToolTip, created '
-                  'on demand (no widget in the tree); popup_text wraps it'),
+            notes='a fomantic-qt `Popup` since #25 (F10), created on demand by '
+                  'ui/widgets/tooltip_popup.py (no widget in the tree); rich text keeps QToolTip'),
     # -- structure -------------------------------------------------------------------------------
     element('Dividing header', ['QLabel[dividing-header]', 'semantic_qt.DividingHeader',
                                 'semantic_qt._Header'],

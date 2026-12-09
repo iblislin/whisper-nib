@@ -8,26 +8,28 @@ Application-wide helpers for what a stylesheet cannot reach on its own.
 - the tooltip font is the application font (`QToolTip.setFont`): a platform may give tooltips
   their own smaller class font, as Windows does for menus;
 - every scroll bar gets a `ScrollbarFade` (the thumb's 0.2 s fade and window-inactive colour);
-- a plain-text tooltip is shown through `popup_text`, so it wraps at the popup's max width
-  like a rich one instead of running across the screen on one line.
+- every tooltip is a Fomantic `ui popup` (#25, `tooltip_popup.TooltipPopups`): a plain-text
+  tooltip of any widget or item-view row, with no change at the `setToolTip` call site; rich
+  text and pop-up windows keep the themed `QToolTip`, wrapped through `popup_text`.
 
-One event filter on the application does this; it looks at two event types and returns at
-once for every other.
+One event filter on the application does this; it looks at the tooltip event, and at the
+events that dismiss a popup only while one is up, and returns at once for every other.
 """
-from PySide6.QtCore import QEvent, QObject, QRect
-from PySide6.QtGui import Qt
-from PySide6.QtWidgets import QScrollBar, QToolTip, QWidget
+from PySide6.QtCore import QEvent, QObject
+from PySide6.QtWidgets import QScrollBar, QToolTip
 
-from .colour import popup_text
 from .scrollbar import ScrollbarFade
+from .tooltip_popup import DISMISS, TooltipPopups
 
 
 class ThemeHelpers(QObject):
     def __init__(self, app):
         super().__init__(app)
         self.app = app
+        self.tooltips = TooltipPopups(self)
 
     def uninstall(self):
+        self.tooltips.hide(now=True)
         self.app.removeEventFilter(self)
         if getattr(self.app, _ATTR, None) is self:
             setattr(self.app, _ATTR, None)
@@ -38,12 +40,9 @@ class ThemeHelpers(QObject):
             if isinstance(obj, QScrollBar):
                 ScrollbarFade.install(obj)
         elif kind == QEvent.ToolTip:
-            if isinstance(obj, QWidget):
-                text = obj.toolTip()
-                if text and not Qt.mightBeRichText(text):
-                    QToolTip.showText(event.globalPos(), popup_text(text), obj, QRect(),
-                                      obj.toolTipDuration())
-                    return True
+            return self.tooltips.on_tooltip(obj, event)
+        elif self.tooltips.active and (kind in DISMISS or kind == QEvent.Leave):
+            self.tooltips.on_event(obj, event)
         return False
 
 

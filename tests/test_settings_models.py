@@ -138,7 +138,6 @@ class H1WidgetsByRule(unittest.TestCase):
 
 class H2TooltipsFromDescriptions(unittest.TestCase):
     def test_label_and_input_tooltips_are_the_model_descriptions(self):
-        from whisperwriter.semantic_qt.form import popup_text
         # every greying condition holds here, so no tooltip carries a disabled-reason
         w = window(self, **{'model_options.local.vad_filter': True})
         generated = {p: e for p, e in rc3_entries().items()}
@@ -151,8 +150,7 @@ class H2TooltipsFromDescriptions(unittest.TestCase):
                 continue    # another platform's setting (rc.4 wave D)
             self.assertTrue(field.control.isEnabled(), path)
             # the description in the field's own translation context (rc.4 wave F)
-            expected = popup_text(sw.setting_text(path, w.settings[path].meta['description']),
-                                  field.font())
+            expected = sw.setting_text(path, w.settings[path].meta['description'])
             self.assertNotEqual(sw.setting_text(path, w.settings[path].meta['description']),
                                 w.settings[path].meta['description'], path)   # translated
             self.assertEqual(field.control.toolTip(), expected, path)

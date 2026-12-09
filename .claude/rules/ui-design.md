@@ -227,8 +227,13 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 ## Help text
 
 - **No "?" / info buttons and no modal help dialogs.** Show the schema `description` as a tooltip
-  (styled like Semantic popup: white, thin border, radius, max width, word-wrapped) on **both the
-  label and the input**; labels that have help get the WhatsThis cursor.
+  on **both the label and the input**; labels that have help get the WhatsThis cursor.
+- **Every tooltip is a Fomantic `ui popup`** (#25, user 2026-12-09): `setToolTip(plain text)` is
+  all a widget does; the application event filter (`ui/widgets/tooltip_popup.py`) shows it as a
+  fomantic-qt `Popup` (shadow, arrow, fade/scale in), above the widget and flipped when there is
+  no room. Tooltip text is plain text (rich text falls back to the old `QToolTip`); a widget that
+  answers `QEvent.ToolTip` itself (a chart point) calls `show_tip(widget, text, anchor_rect)`
+  rather than `QToolTip.showText`.
 - Help must be true for every mode the field is visible in (e.g. a CPU-thread setting explains
   what it still affects when the GPU is on).
 
