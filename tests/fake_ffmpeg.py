@@ -11,6 +11,8 @@ tests/fake_whisper_server.py). The JSON object picks the behaviour:
     stderr          str: written to stderr first (a probe's "Duration: ..." lines, an error)
     write_bytes     int: write this many bytes of a fixed pattern (byte i is i % 251) to the
                     output, which is the last argument; "pipe:1" means stdout
+    write_from      path: copy this file's bytes to the output (the last argument; "pipe:1" is
+                    stdout), for tests that need real-looking audio (the job pipeline's)
     progress_us     list: one `out_time_us=<value>` block per entry on stdout, in the format
                     of `-progress pipe:1` (the entry may be a string such as "N/A")
     progress_delay_s  float: sleep this long before each progress block
@@ -61,6 +63,17 @@ def main():
         elif argv:
             with open(argv[-1], 'wb') as f:
                 f.write(pattern(count))
+
+    source = control.get('write_from')
+    if source:
+        with open(source, 'rb') as f:
+            data = f.read()
+        if argv and argv[-1] == 'pipe:1':
+            sys.stdout.buffer.write(data)
+            sys.stdout.buffer.flush()
+        elif argv:
+            with open(argv[-1], 'wb') as f:
+                f.write(data)
 
     values = control.get('progress_us', [])
     for value in values:

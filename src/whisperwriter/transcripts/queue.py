@@ -1,0 +1,271 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+The offline transcriber's file queue (#14, plan Task 8): the GUI-thread owner of the jobs.
+
+Files are transcribed one at a time, first in first out, each by `job.run_job` on its own
+thread. This object lives on the GUI thread and is the ONLY caller of the store's writes for a
+job: the worker reports through `JobEvents`, whose signals arrive here queued, and every
+`append_cues` / `set_status` happens in those slots. A user's edit of cue 3 (GUI thread, through
+the store) and the arrival of cue 40 are therefore two mutations of one in-memory transcript,
+never two writers.
+
+What a finished job becomes in the store:
+
+    done            the whole file was transcribed
+    failed          the decode or the engine failed; `error` says why, the finished cues stay
+    cancelled       the user cancelled this file (`cancel`)
+    interrupted     the app is exiting (`cancel_all`), or the app died: `resume` continues it
+                    after the last finished sentence (`processed_s`)
+
+`engineNotice(str)` carries what the status line should say, as a code (the window translates):
+a `job.JobEvents.waiting` reason (`api`, `no_model`, `reloading`, `error`), `'changed'` when a
+later sentence is using another engine than the earlier ones, and `''` to clear.
+"""
+import collections
+import threading
+import time
+
+from PySide6.QtCore import QObject, Signal, Slot
+
+from whisperwriter.transcripts import job as job_module
+from whisperwriter.transcripts import store
+
+CHANGED = 'changed'
+ETA_WINDOW_S = 60.0         # the remaining time is estimated from the last minute of transcribing
+
+
+class _Entry:
+    def __init__(self, tid, resume_after_s=0.0):
+        self.tid = tid
+        self.resume_after_s = resume_after_s
+
+
+class _Running:
+    """The job on its thread: what the slots need to know about it."""
+
+    def __init__(self, entry, events):
+        self.entry = entry
+        self.events = events
+        self.cancel = threading.Event()
+        self.stop_kind = None           # store.CANCELLED or store.INTERRUPTED, once asked to stop
+        self.phase = ''
+        self.processed_s = 0.0
+        self.total_s = 0.0
+        self.samples = collections.deque()      # (monotonic time, processed_s) while transcribing
+
+
+class TranscriptQueue(QObject):
+    """GUI thread only. `engine()` / `unavailable()` are the callables run_job takes;
+    `engine_info()` gives the (model, backend) labels recorded on a new transcript; `ffmpeg` is
+    a path or a callable returning one (looked up when a job starts); `transcribe`, `gate` and
+    `runner` default to transcription.transcribe_timed, engine_gate.GATE and job.run_job."""
+
+    queueChanged = Signal()
+    jobProgress = Signal(str, float, float)     # transcript id, processed_s, total_s
+    jobFinished = Signal(str, str)              # transcript id, the store status it ended as
+    engineNotice = Signal(str)
+
+    def __init__(self, transcript_store, *, ffmpeg, engine, unavailable, engine_info=None,
+                 transcribe=None, gate=None, runner=None, monotonic=time.monotonic, parent=None):
+        super().__init__(parent)
+        self._store = transcript_store
+        self._ffmpeg = ffmpeg
+        self._engine = engine
+        self._unavailable = unavailable
+        self._engine_info = engine_info or (lambda: ('', 'whisper.cpp'))
+        self._transcribe = transcribe
+        self._gate = gate
+        self._runner = runner or job_module.run_job
+        self._monotonic = monotonic
+        self._pending = collections.deque()
+        self._current = None
+
+    # -- the queue ------------------------------------------------------------------------
+
+    def add(self, paths):
+        """Queue each file as a new transcript. Returns the new ids (a path that cannot be
+        read is skipped: there is nothing to transcribe)."""
+        ids = []
+        for path in paths:
+            model, backend = self._engine_info()
+            try:
+                transcript = self._store.create(path, None, model, backend)
+            except OSError as e:
+                print(f'transcripts: cannot queue {path!r}: {e}')
+                continue
+            self._pending.append(_Entry(transcript.id))
+            ids.append(transcript.id)
+        if ids:
+            self.queueChanged.emit()
+            self._pump()
+        return ids
+
+    def resume(self, tid):
+        """Queue an INTERRUPTED transcript again, after the last sentence it finished.
+        Returns False for anything else."""
+        try:
+            transcript = self._store.load(tid)
+        except (KeyError, OSError, ValueError):
+            return False
+        if transcript.status != store.INTERRUPTED or self._known(tid):
+            return False
+        self._store.set_status(tid, store.QUEUED)
+        self._pending.append(_Entry(tid, resume_after_s=transcript.processed_s))
+        self.queueChanged.emit()
+        self._pump()
+        return True
+
+    def cancel(self, tid):
+        """Stop transcribing this file; the cues it has stay. Returns False when it is not
+        queued or running."""
+        if self._current is not None and self._current.entry.tid == tid:
+            self._current.stop_kind = self._current.stop_kind or store.CANCELLED
+            self._current.cancel.set()
+            return True
+        for entry in self._pending:
+            if entry.tid == tid:
+                self._pending.remove(entry)
+                self._store.set_status(tid, store.CANCELLED)
+                self.jobFinished.emit(tid, store.CANCELLED)
+                self.queueChanged.emit()
+                return True
+        return False
+
+    def cancel_all(self):
+        """The app is exiting: every queued file and the running one become INTERRUPTED (their
+        finished cues stay, `resume` continues them). The running job stops asynchronously:
+        `active()` is False once its thread has reported."""
+        waiting = list(self._pending)
+        self._pending.clear()
+        for entry in waiting:
+            self._store.set_status(entry.tid, store.INTERRUPTED)
+            self.jobFinished.emit(entry.tid, store.INTERRUPTED)
+        if self._current is not None:
+            self._current.stop_kind = store.INTERRUPTED
+            self._current.cancel.set()
+        if waiting:
+            self.queueChanged.emit()
+
+    def active(self):
+        return self._current is not None or bool(self._pending)
+
+    def queued_ids(self):
+        return [entry.tid for entry in self._pending]
+
+    def current_id(self):
+        return self._current.entry.tid if self._current is not None else None
+
+    def phase(self):
+        """'decoding', 'transcribing' or '' (nothing is running)."""
+        return self._current.phase if self._current is not None else ''
+
+    def remaining_s(self):
+        """Seconds left of the running job, from the audio seconds transcribed per wall second
+        over the last ETA_WINDOW_S of the transcribing phase; None while there is no estimate."""
+        running = self._current
+        if running is None or running.phase != job_module.PHASE_TRANSCRIBING:
+            return None
+        if len(running.samples) < 2 or running.total_s <= 0:
+            return None
+        (t0, p0), (t1, p1) = running.samples[0], running.samples[-1]
+        if t1 <= t0 or p1 <= p0:
+            return None
+        return max(0.0, (running.total_s - p1) / ((p1 - p0) / (t1 - t0)))
+
+    # -- running a job --------------------------------------------------------------------
+
+    def _known(self, tid):
+        return (self._current is not None and self._current.entry.tid == tid
+                or any(entry.tid == tid for entry in self._pending))
+
+    def _pump(self):
+        if self._current is None and self._pending:
+            self._start(self._pending.popleft())
+
+    def _start(self, entry):
+        transcript = self._store.load(entry.tid)
+        self._store.set_status(entry.tid, store.RUNNING)
+        events = job_module.JobEvents(self)
+        events.phase.connect(self._on_phase)
+        events.progress.connect(self._on_progress)
+        events.waiting.connect(self._on_waiting)
+        events.engineChanged.connect(self._on_engine_changed)
+        events.cues.connect(self._on_cues)
+        events.finished.connect(self._on_finished)
+        running = _Running(entry, events)
+        self._current = running
+        ffmpeg = self._ffmpeg() if callable(self._ffmpeg) else self._ffmpeg
+        kwargs = dict(ffmpeg=ffmpeg, engine=self._engine, unavailable=self._unavailable,
+                      transcribe=self._transcribe, gate=self._gate, events=events,
+                      cancelled=running.cancel.is_set, resume_after_s=entry.resume_after_s)
+        threading.Thread(target=self._thread_main, args=(transcript.source_path, kwargs, events),
+                         name='transcript-job', daemon=True).start()
+        self.queueChanged.emit()
+
+    def _thread_main(self, source_path, kwargs, events):
+        try:
+            self._runner(source_path, **kwargs)
+        except BaseException as e:      # run_job reports its own failures; this is a bug net
+            events.finished.emit(store.FAILED, f'{type(e).__name__}: {e}')
+
+    # -- the job's events, on the GUI thread -----------------------------------------------
+
+    @Slot(str)
+    def _on_phase(self, phase):
+        if self._current is not None:
+            self._current.phase = phase
+            self._current.samples.clear()
+
+    @Slot(float, float)
+    def _on_progress(self, processed_s, total_s):
+        running = self._current
+        if running is None:
+            return
+        running.processed_s, running.total_s = processed_s, total_s
+        if running.phase == job_module.PHASE_DECODING:
+            self._record_duration(running.entry.tid, total_s)
+        if running.phase == job_module.PHASE_TRANSCRIBING:
+            now = self._monotonic()
+            running.samples.append((now, processed_s))
+            while len(running.samples) > 2 and running.samples[0][0] < now - ETA_WINDOW_S:
+                running.samples.popleft()
+        self.jobProgress.emit(running.entry.tid, processed_s, total_s)
+
+    def _record_duration(self, tid, total_s):
+        """The length of the file, known once the job has probed it (a transcript is created
+        before that, so the GUI thread never waits for FFmpeg). `relocate` needs it."""
+        transcript = self._store.load(tid)
+        if transcript.duration_s is None and total_s > 0:
+            transcript.duration_s = total_s
+            self._store.set_status(tid, store.RUNNING, transcript.error)   # writes it out
+
+    @Slot(str)
+    def _on_waiting(self, reason):
+        self.engineNotice.emit(reason)
+
+    @Slot()
+    def _on_engine_changed(self):
+        self.engineNotice.emit(CHANGED)
+
+    @Slot(object, float)
+    def _on_cues(self, cues, processed_s):
+        if self._current is not None:
+            self._store.append_cues(self._current.entry.tid, cues, processed_s)
+
+    @Slot(str, object)
+    def _on_finished(self, status, error):
+        running = self._current
+        if running is None:
+            return
+        tid = running.entry.tid
+        final = status
+        if status == store.CANCELLED and running.stop_kind is not None:
+            final = running.stop_kind
+        self._store.set_status(tid, final, error)
+        running.events.deleteLater()
+        self._current = None
+        self.engineNotice.emit('')
+        self.jobFinished.emit(tid, final)
+        self.queueChanged.emit()
+        self._pump()

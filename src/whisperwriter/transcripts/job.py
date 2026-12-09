@@ -1,0 +1,206 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+The offline transcriber's job pipeline (#14, plan Task 8): one media file in, timed cues out.
+
+`run_job` is the body of the worker thread. It decodes the file to a temp PCM file, cuts it into
+sentences (segmenter), sends each sentence to the engine through the engine gate, shapes the
+answer into cues (subtitles.shape_cue) and reports everything through `JobEvents`. It never
+touches the transcript store, recordings/index.tsv or the correction files: the queue
+(queue.TranscriptQueue, on the GUI thread) is the only writer, which is the single-writer rule
+(plan Review Focus 1).
+
+A job survives the engine going away: when `engine()` has nothing to give (API mode, no model,
+a rebuild in flight) the job waits and retries the same sentence, telling the window why
+(`waiting`), instead of failing (spec 5.3.1, plan open question 9).
+
+Reasons `waiting` carries, as the `unavailable()` callable names them:
+
+    api         the settings use the API, a transcript needs the local engine
+    no_model    no model file yet
+    reloading   the engine is being rebuilt (also what a bare None without a reason means)
+    error       the engine failed to start
+    ''          the engine is back: clears the notice
+"""
+import os
+import time
+
+import numpy as np
+from PySide6.QtCore import QObject, Signal
+
+from whisperwriter import engine_gate
+from whisperwriter.transcripts import media, segmenter, store, subtitles
+
+SAMPLE_RATE = media.SAMPLE_RATE
+WAIT_RETRY_S = 0.5          # how long a job waits for the engine before asking again
+WAIT_POLL_S = 0.05          # how often that wait looks at `cancelled()`
+
+PHASE_DECODING = 'decoding'
+PHASE_TRANSCRIBING = 'transcribing'
+
+
+class JobEvents(QObject):
+    """What a job reports. Emitted from the worker thread; a slot that is a method of a
+    QObject on the GUI thread is therefore called queued, on the GUI thread."""
+
+    phase = Signal(str)                 # PHASE_DECODING, PHASE_TRANSCRIBING
+    progress = Signal(float, float)     # processed_s, total_s (0.0 when the length is unknown)
+    waiting = Signal(str)               # a reason from the module docstring; '' = engine is back
+    engineChanged = Signal()            # the engine in use is not the one of the last sentence
+    cues = Signal(object, float)        # list[TranscriptCue] of one sentence, processed_s
+    finished = Signal(str, object)      # store.DONE / FAILED / CANCELLED, error text or None
+
+
+class _Cancelled(Exception):
+    pass
+
+
+def _wait(seconds, cancelled):
+    """Sleep `seconds`, looking at `cancelled()` often; raises _Cancelled when it turns true."""
+    deadline = time.monotonic() + seconds
+    while True:
+        if cancelled():
+            raise _Cancelled()
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return
+        time.sleep(min(WAIT_POLL_S, left))
+
+
+def _remove(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def shape_pieces(pieces, span, last_end):
+    """Absolute, monotonic, at-most-seven-second cues of one sentence's engine answer.
+
+    `pieces` are TimedText relative to the start of the sentence's audio. Each is moved by the
+    span start, clamped to the span and to `last_end` (the end of the previous cue), and cut by
+    subtitles.shape_cue. Returns (list[TranscriptCue], new last_end).
+    """
+    lo = span.start / SAMPLE_RATE
+    hi = span.end / SAMPLE_RATE
+    out = []
+    for piece in pieces:
+        text = piece.text.strip()
+        if not text:
+            continue
+        start = min(max(piece.start + lo, lo, last_end), hi)
+        end = min(max(piece.end + lo, start), hi)
+        for cue in subtitles.shape_cue(start, end, text):
+            out.append(store.TranscriptCue(cue.start, cue.end, cue.text))
+        last_end = end
+    return out, last_end
+
+
+def _attempt(audio, engine, unavailable, transcribe, context):
+    """One try at a sentence, with the gate held. Returns (pieces, model, None) when it
+    worked and (None, None, reason) when the engine is not there."""
+    from whisperwriter import models
+    model = engine()
+    if model is None:
+        return None, None, unavailable() or 'reloading'
+    try:
+        return transcribe(audio, model, context=context or None), model, None
+    except models.NoModel:
+        return None, None, unavailable() or 'no_model'
+    except Exception:
+        # The engine changed under the call (API mode switched on, a rebuild): that is a pause,
+        # like any other loss of the engine. Anything else is a real failure of the sentence.
+        reason = unavailable()
+        if reason is None and engine() is model:
+            raise
+        return None, None, reason or 'reloading'
+
+
+def run_job(source_path, *, ffmpeg, engine, unavailable, transcribe=None, gate=None, events,
+            cancelled, resume_after_s=0.0):
+    """Transcribe `source_path`, reporting through `events`; always ends with `finished`.
+
+    `engine()` returns the running engine or None, `unavailable()` says why it is None (see the
+    module docstring). `transcribe(audio, model, context=...)` defaults to
+    transcription.transcribe_timed, `gate` to engine_gate.GATE. `cancelled()` is polled
+    everywhere the job waits. `resume_after_s` skips the sentences that end at or before it
+    (a resumed, interrupted job): the whole file is still decoded and cut, so the sentences
+    are exactly those of the first run.
+
+    The error in `finished` is a MediaError's text (`no_audio`, `decode_failed: <ffmpeg's last
+    line>`, `no_ffmpeg: ...`) or `<ExceptionName>: <message>`.
+    """
+    if transcribe is None:
+        from whisperwriter import transcription
+        transcribe = transcription.transcribe_timed
+    if gate is None:
+        gate = engine_gate.GATE
+    status, error = store.DONE, None
+    pcm_path = None
+    samples = None
+    try:
+        events.phase.emit(PHASE_DECODING)
+        total = media.probe_duration(source_path, ffmpeg) or 0.0
+        events.progress.emit(0.0, total)
+        pcm_path = media.temp_pcm_path()
+        count = media.decode_to_pcm(
+            source_path, ffmpeg, pcm_path,
+            lambda seconds: events.progress.emit(min(seconds, total) if total else seconds, total),
+            cancelled)
+        if count > 0:
+            samples = np.memmap(pcm_path, dtype=np.int16, mode='r')
+            _transcribe(samples, engine, unavailable, transcribe, gate, events, cancelled,
+                        resume_after_s)
+    except (_Cancelled, media.MediaError) as e:
+        if isinstance(e, _Cancelled) or e.kind == 'cancelled':
+            status = store.CANCELLED
+        else:
+            status, error = store.FAILED, str(e)
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        status, error = store.FAILED, f'{type(e).__name__}: {e}'
+    finally:
+        samples = None              # release the mapping first: Windows cannot delete a mapped file
+        if pcm_path:
+            _remove(pcm_path)
+        events.finished.emit(status, error)
+
+
+def _transcribe(samples, engine, unavailable, transcribe, gate, events, cancelled,
+                resume_after_s):
+    total = len(samples) / SAMPLE_RATE
+    events.phase.emit(PHASE_TRANSCRIBING)
+    events.progress.emit(resume_after_s, total)
+    spans = segmenter.split_sentences(samples, start_at=int(resume_after_s * SAMPLE_RATE))
+    context = ''
+    last_end = 0.0
+    model_in_use = None
+    reason_shown = ''
+    for span in spans:
+        audio = np.array(samples[span.start:span.end])      # a copy: no view of the mapping lives on
+        while True:
+            if cancelled():
+                raise _Cancelled()
+            with gate.transcript(cancelled) as entered:
+                if not entered:
+                    raise _Cancelled()
+                pieces, model, reason = _attempt(audio, engine, unavailable, transcribe, context)
+            if pieces is not None:
+                break
+            if reason != reason_shown:
+                reason_shown = reason
+                events.waiting.emit(reason)
+            _wait(WAIT_RETRY_S, cancelled)
+        if reason_shown:
+            reason_shown = ''
+            events.waiting.emit('')
+        if model_in_use is not None and model is not model_in_use:
+            events.engineChanged.emit()
+        model_in_use = model
+        cues, last_end = shape_pieces(pieces, span, last_end)
+        if cues:
+            context = cues[-1].text
+        processed_s = span.end / SAMPLE_RATE
+        events.cues.emit(cues, processed_s)
+        events.progress.emit(processed_s, total)
