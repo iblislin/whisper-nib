@@ -95,6 +95,30 @@ class Staging(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(out, 'licenses', 'WhisperNib-LICENSE.txt')))
         self.assertFalse(os.path.exists(os.path.join(out, 'whisper.cpp', 'samples')), 'test audio not shipped')
 
+    def test_the_cpu_variants_of_the_0_2_3_msi_less_the_two_dropped(self):
+        # #15: the ggml-cpu-*.dll 0.2.3 shipped, from its file list
+        shipped = sorted(p.split('/', 1)[1] for p in msi_023_files()
+                         if p.startswith('whisper.cpp/ggml-cpu-'))
+        self.assertEqual(len(shipped), 9)            # control: the fixture was read
+        for name in shipped:
+            write(os.path.join(self.tmp.name, 'wcpp', name))
+        out = self.stage('app')
+        staged = sorted(n for n in os.listdir(os.path.join(out, 'whisper.cpp'))
+                        if n.startswith('ggml-cpu-'))
+        self.assertEqual(staged, sorted(set(shipped) - {'ggml-cpu-cannonlake.dll',
+                                                        'ggml-cpu-cascadelake.dll'}))
+        # the baseline every x86-64 CPU can load, and what the GTX 1650 test PC loads today
+        for kept in ('ggml-cpu-x64.dll', 'ggml-cpu-sse42.dll', 'ggml-cpu-sandybridge.dll',
+                     'ggml-cpu-haswell.dll', 'ggml-cpu-skylakex.dll', 'ggml-cpu-icelake.dll',
+                     'ggml-cpu-alderlake.dll'):
+            self.assertIn(kept, staged)
+        self.assertTrue(os.path.isfile(os.path.join(out, 'whisper.cpp', 'ggml-vulkan.dll')))
+
+    def test_cpu_variants_without_the_baseline_fail_the_stage(self):
+        write(os.path.join(self.tmp.name, 'wcpp', 'ggml-cpu-haswell.dll'))
+        with self.assertRaises(SystemExit):
+            self.stage('app')
+
     def test_restaging_replaces_the_previous_variant(self):
         self.stage('f16')
         out = self.stage('q8_0')

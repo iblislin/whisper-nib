@@ -17,7 +17,7 @@
 | `…\_internal\` | Python、PySide6（Qt 6）、pydantic／pydantic-core（設定的 schema，`src/whisperwriter/config_models.py`）、assets、`default-config.yaml`、OpenCC 字典 |
 | `…\_internal\PySide6\plugins\` | 只留 `platforms`（`qwindows.dll`）、`styles`、`imageformats`、`iconengines` 等 Widgets 用得到的；`whisperwriter.spec` 依 `packaging/windows/bundle_prune.py` 刪掉 `opengl32sw.dll`（約 20 MB）、Qt Quick／Qml／Pdf、`platforminputcontexts` 與 `tls`（#15，見下方「bundle 瘦身」）。Windows 的中文輸入法（IME）由 `qwindows.dll` 本身處理，不需要任何 input-context plugin |
 | `…\_internal\assets\whisper-tokenizer.json`、`…\_internal\tokenizers\` | 0.2.0-rc.6 起：設定視窗的 token 計數器（初始提示詞、自訂詞彙；`src/whisperwriter/prompt_budget.py`）用的多語系 Whisper tokenizer（MIT，取自 openai/whisper-large-v3-turbo）與 Hugging Face `tokenizers` 套件（Apache-2.0）。Windows 安裝版沒有 Hugging Face 模型快取，所以計數器靠這兩樣；`huggingface_hub` 仍不放進 bundle（`tokenizers` 只在 `from_pretrained` 才用到它），但鎖定檔為了 `pip check` 還是列了它和它的相依套件。凍結後的 `--selftest` 會數 `TOKEN_PROBE`（`Claude Code, glab snippet, MCP`）並回報 token 數，CI 與 `smoke-expect.json` 的 `token_probe_count`（11）比對 |
-| `…\whisper.cpp\` | `whisper-server.exe`、`whisper.dll`、`ggml*.dll`（每種 CPU 指令集一個 `ggml-cpu-*.dll`、`ggml-vulkan.dll`）、MSVC runtime DLL |
+| `…\whisper.cpp\` | `whisper-server.exe`、`whisper.dll`、`ggml*.dll`（CPU 指令集變體 `ggml-cpu-*.dll` 七個：x64、sse42、sandybridge、haswell、skylakex、icelake、alderlake，#15 起不帶 cannonlake 與 cascadelake；`ggml-vulkan.dll`）、MSVC runtime DLL |
 | `%LOCALAPPDATA%\WhisperNib\models\ggml-whisper-turbo-zhtw-r3.2-q8_0.bin`（f16 版是 `-f16.bin`；0.2.0 以前的完整版裝的是舊檔名 `ggml-breeze-turbo-r32-q8_0.bin`，程式照樣認得，#42） | 0.2.0-rc.6 起，完整版把內建的模型裝在**使用者的模型資料夾**（和程式內「下載模型」存放的地方相同），檔名與下載的相同；它是 WiX 的**永久元件**（`Permanent="yes"`），所以升級（兩個方向都一樣：手動把純程式版裝在完整版上也不會刪掉它）與解除安裝都不動它，解除安裝後要自己刪（0.8–1.5 GB）。CI 的「裝純程式版在完整版上」步驟斷言模型還在、而且程式選中它，解除安裝步驟斷言它還在；0.2.2 起另外實測「先裝上一個公開版本的完整版／純程式版，再裝這次建置的 MSI」（`ci.py previous-upgrade-test`，#6，見下方建置流程）：模型留著並被使用。（原本從 `win-v0.2.0` 完整版升級的 `legacy-upgrade-test` 已移除：0.2.0 的安裝檔內嵌舊的更新權杖，不放在這個公開 repo。）**純程式版沒有這個元件**；解析順序見 `docs/models.md` |
 | `…\models\ggml-breeze-turbo-r32.bin` | **rc.5 的完整版**才把模型放在安裝資料夾（rc.6 起的 MSI 不再有這個檔案，但程式仍會讀到它，直到那個安裝被取代）。CI 的 staged 資料夾用不分變體的 `models\ggml-whisper-turbo-zhtw.bin`（#42 以前是上面的舊名），MSI 從那裡取檔、換成上面的名稱裝進模型資料夾。檔名不帶 q8_0／f16，換版本時設定檔不用改 |
 | `…\models\ggml-silero-v6.2.0.bin`、`variant.txt` | VAD 模型（兩種 MSI 都有）；`variant.txt` 寫 `q8_0`、`f16`（低於 0.2.1 的版本才有 f16 MSI）或 `app`；免安裝版 zip 裡寫 `portable`（見「免安裝版 zip」） |
@@ -55,6 +55,16 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 |---|---|---|
 | Qt 的 OpenSSL（`libssl-3-x64.dll`、`libcrypto-3-x64.dll`）與 `PySide6\plugins\tls\` 三個 TLS backend | 8.49 MiB | 只有 Qt 的 `qopensslbackend.dll` 會用 `LoadLibrary` 載入 `-x64` 那份（沒有任何檔案靜態 import 它，除了 `libssl-3-x64` 自己 import `libcrypto-3-x64`）。程式的 QtNetwork 只用 `QLocalServer`／`QLocalSocket`（單一執行個體與修正視窗的 IPC），從不建立 `QSslSocket`。Python 自己那份 `libssl-3.dll`／`libcrypto-3.dll`（`_ssl.pyd`、`_hashlib.pyd` import 它；更新程式與模型下載走 `urllib` ＋ `truststore` 的 HTTPS）**保留** |
 | `opencc` wheel 的 `clib\bin\`、`clib\include\`、`clib\lib\`（命令列工具、C++ 標頭、靜態程式庫 `opencc.lib` 5.7 MB 與 `marisa.lib`、cmake／pkg-config 檔），34 個檔案 | 7.55 MiB | 凍結的程式一律走套件（`opencc_clib` 擴充模組 ＋ `clib\share` 的字典），從不執行 `opencc` 指令（見上方「OpenCC」）；`.lib` 只在連結時用。`opencc_clib*.pyd`、`opencc.libs\msvcp140-*.dll` 與 `clib\share\` 全部保留，CI 的 selftest 照樣比對 `smoke-expect.json` 的轉換結果 |
+| whisper.cpp 的 `ggml-cpu-cannonlake.dll`、`ggml-cpu-cascadelake.dll`（`ci.py stage` 不複製，`STAGE_DROPPED_CPU_VARIANTS`） | 1.96 MiB | 見下方「CPU 變體的取捨」 |
+
+**CPU 變體的取捨。** `whisper-server` 啟動時 `ggml_backend_load_best()` 載入同資料夾的每個 `ggml-cpu-*.dll`，問每個的分數、留最高分的；CPU 缺任何一個該變體編譯時要求的指令集，分數就是 0，而基線 `ggml-cpu-x64.dll` 什麼都不要求，在任何 x86-64 CPU 上至少 1 分（whisper.cpp v1.9.6 的 `ggml/src/ggml-backend-reg.cpp`、`ggml/src/ggml-cpu/arch/x86/cpu-feats.cpp`）。所以少帶一個變體，原本用它的 CPU 只會改用次佳的變體：**變慢，不會出錯**；`ci.py stage` 在有任何 CPU 變體時斷言基線一定在。MSVC 建置本來就只產生九個（ivybridge、piledriver、cooperlake、zen4、sapphirerapids 只有非 MSVC 才編）。
+
+| 拿掉的 | 用它的 CPU | 改用 | 代價 |
+|---|---|---|---|
+| cannonlake（AVX-512 ＋ VBMI） | Cannon Lake 只出過兩顆低階筆電 CPU；Ice Lake 以後與 Zen 4／5 同時有 VNNI，本來就選 icelake | skylakex | 幾乎沒有人用到 |
+| cascadelake（AVX-512 ＋ VNNI） | 第二代 Xeon Scalable、Xeon W-2200／3200、Core X（10 代 HEDT）伺服器與工作站 | skylakex | 量化模型的內積少了 AVX-512 VNNI，CPU 推論變慢；這類機器多半有獨立顯卡走 Vulkan |
+
+保留 x64（基線）、sse42（沒有 AVX 的 Celeron／Pentium／Atom 筆電）、sandybridge（只有 AVX：GTX 1650 測試機目前載入的就是它）、haswell（AVX2：Zen 1–3 與大部分 Intel 桌機）、skylakex、icelake（Ice Lake／Tiger Lake／Rocket Lake 與 Zen 4／5）、alderlake（AVX-VNNI：12 代以後的 Intel 消費級）。
 
 ## 修正視窗的快捷鍵（Windows）
 
