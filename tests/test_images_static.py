@@ -1,0 +1,276 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+Static checks of the server images' definitions (#21, server plan Task 17): they parse the
+Dockerfiles under deploy/images/ and need no Docker. What they pin:
+
+  - every FROM names its base by digest, through the BASE_REGISTRY-style build argument, whose
+    default is a public registry (a mirror is a build-time choice, never a committed host name);
+  - the image ends as a non-root numeric user, and says which release it is;
+  - nothing a published image must never hold is copied in (host driver libraries, key files,
+    weights), and /licenses is populated;
+  - no internal host name, private address or home path appears in any file of deploy/images/;
+  - each Dockerfile's COPY sources are all allowed by its Dockerfile.dockerignore allow-list;
+  - the CUDA image's entrypoint wrapper turns a key file into the backend's API_KEY and never
+    prints it.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_images_static
+"""
+import os
+import re
+import stat
+import subprocess
+import tempfile
+import unittest
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+IMAGES = os.path.join(REPO, 'deploy', 'images')
+NAMES = ('gateway', 'cuda', 'vulkan')
+PUBLIC_REGISTRIES = ('docker.io', 'ghcr.io', 'quay.io')
+
+# Never copied into an image: the host's driver libraries (server/README.md: proprietary, tied to
+# one driver version), key files, secrets, model weights.
+FORBIDDEN_COPY = re.compile(
+    r'nvlibs|\.api_key|\.env\b|\.key\b|\.pem\b|\.p12\b|id_rsa|\.bin\b|\.gguf\b|\.ggml\b|'
+    r'\.safetensors\b|\.onnx\b|\.pt\b|\.pth\b|hf-cache|/models/', re.I)
+
+# What must not be in a public repository's image definitions. A home path is a host user's;
+# the two container users' homes (the upstream image's `ubuntu`, our `whispernib`) are fine.
+INTERNAL = re.compile(
+    r'harbor|cmuh|dtto|/home/(?!(?:ubuntu|whispernib)\b)[a-z]|\b10\.\d{1,3}\.\d{1,3}\.\d{1,3}\b|\b192\.168\.\d+\.\d+\b|'
+    r'\b172\.(1[6-9]|2\d|3[01])\.\d+\.\d+\b', re.I)
+
+
+def dockerfile(name):
+    return os.path.join(IMAGES, name, 'Dockerfile')
+
+
+def instructions(path):
+    """The Dockerfile's instructions as (KEYWORD, rest) with continuation lines joined and
+    comments dropped."""
+    with open(path, encoding='utf-8') as f:
+        raw = f.read().splitlines()
+    out, buf = [], ''
+    for line in raw:
+        if not buf and (not line.strip() or line.lstrip().startswith('#')):
+            continue
+        if buf and line.lstrip().startswith('#'):
+            continue
+        if line.rstrip().endswith('\\'):
+            buf += line.rstrip()[:-1] + ' '
+            continue
+        buf += line
+        keyword, _, rest = buf.strip().partition(' ')
+        out.append((keyword.upper(), rest.strip()))
+        buf = ''
+    return out
+
+
+def allow_list(path):
+    with open(path, encoding='utf-8') as f:
+        lines = [x.strip() for x in f if x.strip() and not x.strip().startswith('#')]
+    return lines
+
+
+class DockerfileStaticTests(unittest.TestCase):
+
+    def test_all_three_definitions_exist(self):
+        for name in NAMES:
+            self.assertTrue(os.path.isfile(dockerfile(name)), name)
+
+    def test_every_from_is_digest_pinned_and_prefixed_by_a_registry_argument(self):
+        for name in NAMES:
+            froms = [rest for kw, rest in instructions(dockerfile(name)) if kw == 'FROM']
+            self.assertTrue(froms, name)
+            for rest in froms:
+                image = rest.split()[0]
+                self.assertRegex(image, r'^\$\{[A-Z_]*REGISTRY\}/[^@\s]+@sha256:[0-9a-f]{64}$',
+                                 f'{name}: {rest}')
+
+    def test_registry_arguments_default_to_public_registries(self):
+        for name in NAMES:
+            ins = instructions(dockerfile(name))
+            args = {}
+            for kw, rest in ins:
+                if kw == 'ARG' and '=' in rest:
+                    k, _, v = rest.partition('=')
+                    args[k] = v
+            self.assertIn('BASE_REGISTRY', args, name)
+            for k, v in args.items():
+                if k.endswith('REGISTRY'):
+                    self.assertIn(v, PUBLIC_REGISTRIES, f'{name}: {k}={v}')
+
+    def test_base_registry_argument_is_declared_before_the_first_from(self):
+        for name in NAMES:
+            ins = instructions(dockerfile(name))
+            first_from = next(i for i, (kw, _) in enumerate(ins) if kw == 'FROM')
+            self.assertTrue(any(kw == 'ARG' and rest.startswith('BASE_REGISTRY=')
+                                for kw, rest in ins[:first_from]), name)
+
+    def test_the_last_user_is_a_non_root_numeric_uid(self):
+        for name in NAMES:
+            users = [rest for kw, rest in instructions(dockerfile(name)) if kw == 'USER']
+            self.assertTrue(users, name)
+            uid = users[-1].split(':')[0]
+            self.assertRegex(uid, r'^\d+$', f'{name}: USER {users[-1]} is not numeric')
+            self.assertNotEqual(int(uid), 0, name)
+
+    def test_the_release_version_is_required_and_labelled(self):
+        for name in NAMES:
+            ins = instructions(dockerfile(name))
+            self.assertTrue(any(kw == 'ARG' and rest == 'WHISPERNIB_VERSION' for kw, rest in ins),
+                            f'{name}: ARG WHISPERNIB_VERSION without a default is missing')
+            labels = ' '.join(rest for kw, rest in ins if kw == 'LABEL')
+            self.assertIn('org.opencontainers.image.version="${WHISPERNIB_VERSION}"', labels, name)
+
+    def test_nothing_forbidden_is_copied_in(self):
+        for name in NAMES:
+            for kw, rest in instructions(dockerfile(name)):
+                if kw in ('COPY', 'ADD'):
+                    self.assertIsNone(FORBIDDEN_COPY.search(rest), f'{name}: {kw} {rest}')
+
+    def test_licenses_folder_is_populated(self):
+        for name in NAMES:
+            body = ' '.join(rest for _, rest in instructions(dockerfile(name)))
+            self.assertIn('/licenses', body, name)
+            copied = [rest for kw, rest in instructions(dockerfile(name))
+                      if kw == 'COPY' and rest.split()[-1].startswith('/licenses')]
+            self.assertTrue(copied, f'{name}: no COPY into /licenses')
+
+    def test_nvidia_runtime_notice_is_collected_for_the_cuda_image(self):
+        body = ' '.join(rest for _, rest in instructions(dockerfile('cuda')))
+        self.assertIn('/usr/share/doc/', body)     # the base's per-package copyright files
+        notices = os.path.join(IMAGES, 'cuda', 'licenses')
+        names = os.listdir(notices)
+        self.assertIn('THIRD-PARTY.md', names)
+        with open(os.path.join(notices, 'THIRD-PARTY.md'), encoding='utf-8') as f:
+            text = f.read()
+        self.assertIn('NVIDIA', text)
+        self.assertIn('ffmpeg', text)
+
+    def test_no_internal_host_name_private_address_or_home_path_in_any_image_file(self):
+        checked = 0
+        for root, _dirs, files in os.walk(IMAGES):
+            for fname in files:
+                path = os.path.join(root, fname)
+                with open(path, encoding='utf-8') as f:
+                    for n, line in enumerate(f, 1):
+                        self.assertIsNone(INTERNAL.search(line),
+                                          f'{os.path.relpath(path, REPO)}:{n}: {line.strip()}')
+                checked += 1
+        self.assertGreaterEqual(checked, 9)   # the control: the walk really read the files
+
+    def test_the_internal_pattern_does_catch_what_it_is_meant_to(self):
+        for sample in ('FROM harbor.example.org/proxy/x', 'COPY /home/user/x /x',
+                       'host 10.1.2.3', 'ARG R=registry.cmuh.example'):
+            self.assertIsNotNone(INTERNAL.search(sample), sample)
+        self.assertIsNone(INTERNAL.search('FROM ${BASE_REGISTRY}/library/python:3.12-slim'))
+
+    def test_every_copy_source_is_allowed_by_the_dockerignore_allow_list(self):
+        for name in NAMES:
+            ignore = dockerfile(name) + '.dockerignore'
+            self.assertTrue(os.path.isfile(ignore), name)
+            rules = allow_list(ignore)
+            self.assertEqual(rules[0], '*', f'{name}: the allow-list must start by excluding all')
+            allowed = [r[1:].rstrip('/') for r in rules if r.startswith('!')]
+            for kw, rest in instructions(dockerfile(name)):
+                if kw != 'COPY' or '--from=' in rest:
+                    continue
+                words = [w for w in rest.split() if not w.startswith('--')]
+                for src in words[:-1]:
+                    src = src.rstrip('/')
+                    self.assertTrue(
+                        any(src == a or src.startswith(a + '/') for a in allowed),
+                        f'{name}: COPY source {src} is not in {os.path.basename(ignore)}')
+                    self.assertTrue(os.path.exists(os.path.join(REPO, src)), f'{name}: {src}')
+
+    def test_cuda_image_repeats_the_upstream_command_after_replacing_the_entrypoint(self):
+        # Setting ENTRYPOINT clears the base image's CMD; without this line the container would
+        # start the wrapper with no command and exit.
+        ins = instructions(dockerfile('cuda'))
+        cmds = [rest for kw, rest in ins if kw == 'CMD']
+        self.assertEqual(len(cmds), 1)
+        self.assertIn('speaches.main:create_app', cmds[0])
+
+    def test_gateway_runs_the_gateway_module_and_listens_on_all_interfaces_in_the_container(self):
+        ins = instructions(dockerfile('gateway'))
+        self.assertIn('gateway.app', [rest for kw, rest in ins if kw == 'CMD'][0])
+        env = ' '.join(rest for kw, rest in ins if kw == 'ENV')
+        self.assertIn('WHISPERNIB_HOST=0.0.0.0', env)
+        self.assertIn('WHISPERNIB_VERSION=${WHISPERNIB_VERSION}', env)
+
+
+class CudaEntrypointTests(unittest.TestCase):
+    """deploy/images/cuda/entrypoint.sh, run with a stand-in for the upstream entrypoint."""
+
+    SCRIPT = os.path.join(IMAGES, 'cuda', 'entrypoint.sh')
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.upstream = os.path.join(self.tmp.name, 'upstream.sh')
+        with open(self.upstream, 'w', encoding='utf-8') as f:
+            # Reports the key's LENGTH only, so a failing assertion cannot print a key.
+            f.write('#!/bin/sh\nprintf "keylen=%s args=%s\\n" "${#API_KEY}" "$*"\n')
+        os.chmod(self.upstream, 0o755)
+
+    def run_wrapper(self, *args, env=None):
+        full = {'PATH': os.environ.get('PATH', '/usr/bin:/bin'),
+                'WHISPERNIB_UPSTREAM_ENTRYPOINT': self.upstream}
+        full.update(env or {})
+        return subprocess.run(['sh', self.SCRIPT, *args], env=full, capture_output=True,
+                              text=True, timeout=30)
+
+    def write_key(self, text, mode=0o600):
+        path = os.path.join(self.tmp.name, 'key')
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(text)
+        os.chmod(path, mode)
+        return path
+
+    def test_the_script_is_executable_and_has_the_header(self):
+        self.assertTrue(os.stat(self.SCRIPT).st_mode & stat.S_IXUSR)
+        with open(self.SCRIPT, encoding='utf-8') as f:
+            self.assertEqual(f.readline(), '#!/bin/sh\n')
+
+    def test_key_file_becomes_api_key_for_the_server_and_arguments_pass_through(self):
+        key = 'wn_backend_0123456789abcdef'
+        path = self.write_key(key + '\n')
+        r = self.run_wrapper('uvicorn', '--factory', 'x:y', env={'WHISPERNIB_BACKEND_KEY_FILE': path})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), f'keylen={len(key)} args=uvicorn --factory x:y')
+
+    def test_the_key_is_never_printed(self):
+        key = 'wn_backend_sentinel_key_value'
+        path = self.write_key(key)
+        r = self.run_wrapper('go', env={'WHISPERNIB_BACKEND_KEY_FILE': path})
+        self.assertNotIn(key, r.stdout + r.stderr)
+        r = self.run_wrapper('go', env={'WHISPERNIB_BACKEND_KEY_FILE': path + '.missing'})
+        self.assertNotIn(key, r.stdout + r.stderr)
+
+    def test_a_missing_key_file_fails_closed(self):
+        r = self.run_wrapper('go', env={'WHISPERNIB_BACKEND_KEY_FILE': '/nonexistent/key'})
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn('keylen', r.stdout)      # the server never started
+        self.assertIn('not readable', r.stderr)
+
+    def test_an_empty_key_file_fails_closed(self):
+        r = self.run_wrapper('go', env={'WHISPERNIB_BACKEND_KEY_FILE': self.write_key('\n')})
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn('keylen', r.stdout)
+        self.assertIn('empty', r.stderr)
+
+    def test_no_key_configured_starts_with_a_private_network_warning(self):
+        r = self.run_wrapper('go')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), 'keylen=0 args=go')
+        self.assertIn('private', r.stderr)
+
+    def test_an_api_key_in_the_environment_is_left_alone_without_a_warning(self):
+        r = self.run_wrapper('go', env={'API_KEY': 'abc'})
+        self.assertEqual(r.stdout.strip(), 'keylen=3 args=go')
+        self.assertEqual(r.stderr, '')
+
+
+if __name__ == '__main__':
+    unittest.main()
