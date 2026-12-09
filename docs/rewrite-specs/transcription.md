@@ -26,11 +26,25 @@ Turns one recording (16 kHz mono int16 samples) into the text that gets typed. I
 
 It also exports the individual passes, which other modules call directly.
 
+Since the server plan (#19, Task 3) the *content* steps (everything in the pipeline except the
+trailing period, trailing space and lower-casing) live in `postprocess`, a module with no
+application imports that the server shares. This module re-exports every name that moved
+(`apply_replacements`, `convert_keeping`, `convert_with_opencc`, the other passes, the
+`REPLACEMENT_*` codes, `OPENCC_CLI_TIMEOUT_SECONDS`, the private OpenCC helpers the tests use), so
+callers and tests keep using `transcription.<name>`. Two things follow from the move. A test
+that replaces an internal the passes call (for example `convert_with_opencc` inside
+`convert_keeping`) patches `postprocess.<name>`, because the call is looked up there. The passes
+log through a sink that `postprocess.set_logger` installs, and this module installs one that
+calls `_say`, so a patched `_say` or `ConfigManager.console_print` still sees every message.
+Standalone, `postprocess` logs nothing.
+
 ## 2. Dependencies and environment
 
 - Imported at module load: `numpy`, `soundfile` (as `sf`), `openai.OpenAI` (imported by name),
-  `config_models.SAMPLE_RATE` (16000), `utils.ConfigManager`, and the standard library modules
-  `functools io os re shutil subprocess sys time` plus `datetime.datetime` (imported by name).
+  `config_models.SAMPLE_RATE` (16000), `utils.ConfigManager`, `postprocess`, and the standard
+  library modules `io os shutil subprocess sys time` plus `datetime.datetime` (imported by name;
+  `shutil`, `subprocess` and `sys` are used by `postprocess` now, and stay imported here because
+  the tests reach them as `transcription.shutil` and so on).
 - Imported lazily, inside functions only:
   - `faster_whisper.WhisperModel` — only when a faster-whisper model is created. The Windows MSI
     build does not ship faster-whisper at all, so importing this module must never require it

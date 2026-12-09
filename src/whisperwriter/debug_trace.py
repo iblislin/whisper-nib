@@ -377,6 +377,7 @@ def _take(text):
 
 def install_timing():
     """Wrap the transcription pipeline so each dictation fills a `Timing`. Idempotent."""
+    from whisperwriter import postprocess
     from whisperwriter import result_thread
     from whisperwriter import transcription
     # result_thread keeps its own reference to transcribe() (its test seam), so that is the one
@@ -384,12 +385,15 @@ def install_timing():
     _wrap_transcribe(result_thread)
     for name, key in (
             ('save_recording', 'save'), ('transcribe_local', 'engine'),
-            ('transcribe_api', 'engine'), ('post_process_transcription', 'postprocess'),
+            ('transcribe_api', 'engine'), ('post_process_transcription', 'postprocess')):
+        _wrap(transcription, name, key)
+    # the content steps live in postprocess, and content_steps() calls them there
+    for name, key in (
             ('convert_keeping', 'opencc'), ('convert_with_opencc', 'opencc_convert'),
             ('_opencc_converter', 'opencc_build'), ('apply_replacements', 'replacements'),
             ('exclamation_to_period', 'exclamation'), ('collapse_punctuation', 'collapse'),
             ('cjk_latin_spacing', 'spacing')):
-        _wrap(transcription, name, key)
+        _wrap(postprocess, name, key)
     try:
         from whisperwriter import whispercpp_backend
     except ImportError:

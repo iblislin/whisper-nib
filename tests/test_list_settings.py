@@ -337,9 +337,12 @@ class TheConsumers(Case):
         self.assertEqual(opts['hotwords'], 'Claude Code, K8s')
 
     def test_the_opencc_keep_list_shields_each_item(self):
-        with mock.patch.object(transcription, 'convert_with_opencc', side_effect=lambda t, c: t):
+        # convert_keeping lives in postprocess (re-exported by transcription), so the converter
+        # it calls is looked up there
+        postprocess = transcription.postprocess
+        with mock.patch.object(postprocess, 'convert_with_opencc', side_effect=lambda t, c: t):
             self.assertEqual(transcription.convert_keeping('文件 參數', 's2twp', ['文件']), '文件 參數')
-        with mock.patch.object(transcription, 'convert_with_opencc',
+        with mock.patch.object(postprocess, 'convert_with_opencc',
                                side_effect=lambda t, c: t.replace('文件', '檔案').replace('參數', '引數')):
             self.assertEqual(transcription.convert_keeping('文件 參數', 's2twp', ['文件']),
                              '文件 引數')
