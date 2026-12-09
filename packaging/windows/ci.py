@@ -2156,18 +2156,50 @@ def cmd_check_size(args):
 # --- release notes --------------------------------------------------------------------------
 
 F16_BLOCK = re.compile(r'^<!-- f16:begin -->\n(.*?)^<!-- f16:end -->\n', re.DOTALL | re.MULTILINE)
+# a version section of the template: `## X.Y.Z 更新內容`, optionally followed by `：<subtitle>`
+VERSION_SECTION = re.compile(r'^## (\d+\.\d+\.\d+) 更新內容(?:：.*)?$', re.MULTILINE)
+# the last line of every release page: the full history lives in the CHANGELOG
+CHANGELOG_LINE = '完整的歷史更新內容見 [CHANGELOG](https://github.com/iblislin/whisper-nib/blob/main/CHANGELOG.md)。'
+
+
+def keep_version_section(text, version):
+    """Drop every version section but the one of `version`'s base version (x.y.z, any -rc.N
+    dropped); the intro and the general sections stay. A release whose template has no such
+    section is refused, because a release without notes is a mistake. A 0.0.<run> CI build is
+    not a release: it keeps no version section and is not refused."""
+    m = VERSION_RE.fullmatch(version)
+    if not m:
+        fail(f'version {version!r} is not x.y.z or x.y.z-rc.N')
+    x, y, z = m.groups()[:3]
+    base = f'{x}.{y}.{z}'
+    ci_build = (x, y) == ('0', '0')
+    parts = re.split(r'(?m)^(?=## )', text)       # each part: one `## ` section, the intro first
+    kept, found = [parts[0]], False
+    for part in parts[1:]:
+        section = VERSION_SECTION.match(part)
+        if section is None:                        # a general section
+            kept.append(part)
+        elif section.group(1) == base:
+            kept.append(part)
+            found = True
+    if not found and not ci_build:
+        fail(f'{version}: the release notes template has no "## {base} 更新內容" section; '
+             'add it before tagging')
+    return ''.join(kept)
 
 
 def render_notes(template_text, version, commit, sizes):
-    """The release notes: placeholders filled, and the lines between `<!-- f16:begin -->` and
-    `<!-- f16:end -->` (the f16 MSI's table row, the f16 upgrade note) kept only for a version
-    that has an f16 MSI (f16_wanted). The marker lines themselves never reach the notes."""
+    """The release notes for `version`: the lines between `<!-- f16:begin -->` and `<!-- f16:end -->`
+    (the f16 MSI's table row, the f16 upgrade note) kept only for a version that has an f16 MSI
+    (f16_wanted); every version section but this release's (keep_version_section); placeholders
+    filled; and CHANGELOG_LINE appended. The marker lines themselves never reach the notes."""
     keep = f16_wanted(version)
     text = F16_BLOCK.sub(lambda m: m.group(1) if keep else '', template_text)
+    text = keep_version_section(text, version)
     text = text.replace('@VERSION@', version).replace('@COMMIT@', commit)
     for key, value in sizes.items():
         text = text.replace(f'@SIZE_{key}@', value)
-    return text
+    return text + ('' if text.endswith('\n') else '\n') + '\n' + CHANGELOG_LINE + '\n'
 
 
 def cmd_notes(args):
