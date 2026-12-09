@@ -1,0 +1,44 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+#
+# AMD / Intel overlay (#21, server plan Task 18): swaps the backend for the Vulkan image (LocalAI
+# with its whisper.cpp backend) and passes it the render node. PREVIEW and NOT VERIFIED on a
+# GPU: the Vulkan image is not released (deploy/images/README.md) until it is measured on a real
+# AMD or Intel GPU. Use with the base file:
+#
+#   docker compose -f compose.yaml -f compose.vulkan.yaml up -d
+#
+# Differences from the CUDA backend, all handled here:
+#   - the gateway talks to LocalAI (port 8080, `localai` mapping) instead of speaches;
+#   - LocalAI reads its key from a JSON list at /configuration/api_keys.json, a second secret file
+#     holding the same key as backend_key (README.md says how to write it);
+#   - LocalAI takes its models as files in /models plus a YAML each, mounted read-only from
+#     LOCALAI_MODELS_DIR (a host directory you prepare); MODEL_ID is the model's `name:` there.
+# `docker compose --profile setup run model-fetch` is for the CUDA backend only.
+services:
+  gateway:
+    environment:
+      WHISPERNIB_BACKEND: localai
+      WHISPERNIB_BACKEND_URL: http://backend:8080
+
+  backend:
+    image: ${IMAGE_PREFIX:-}whisper-server:${WHISPERNIB_VERSION:?set WHISPERNIB_VERSION, see .env.example}-vulkan
+    environment:
+      LOCALAI_BACKENDS_PATH: /backends
+      LOCALAI_MODELS_PATH: /models
+      LOCALAI_CONFIG_DIR: /configuration
+      LOCALAI_DATA_PATH: /data
+    # The render node of the host GPU; the container user needs the host's `render` group.
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      - render
+    secrets:
+      - source: backend_keys_json
+        target: /configuration/api_keys.json
+    volumes:
+      - ${LOCALAI_MODELS_DIR:-./localai-models}:/models:ro
+
+secrets:
+  backend_keys_json:
+    file: ${BACKEND_KEYS_JSON_FILE:-./secrets/backend-keys.json}

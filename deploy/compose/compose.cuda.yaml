@@ -1,0 +1,19 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+#
+# NVIDIA overlay (#21, server plan Task 18): reserves exactly one GPU for the backend. Use with
+# the base file:  docker compose -f compose.yaml -f compose.cuda.yaml up -d
+#
+# GPU_ID is the device index (or UUID) from `nvidia-smi -L`; the default is 0. On a shared host
+# set it explicitly to the GPU that is yours. There is no `count: all` on purpose: it would take
+# every GPU of the host. Needs the NVIDIA Container Toolkit on the host. The old host-driver
+# workaround (`nvlibs/`) is never part of this project.
+services:
+  backend:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${GPU_ID:-0}"]
+              capabilities: [gpu]

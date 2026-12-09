@@ -1,0 +1,34 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+#
+# CPU overlay (#21, server plan Task 18): the same two images, built from this checkout, with the
+# backend decoding on the CPU in int8. It is what CI runs (the `compose-smoke` job of
+# .github/workflows/server.yml) and what anyone can run to check the project without a GPU. It
+# reserves no device. Use with the base file:
+#
+#   docker compose -f compose.yaml -f compose.cpu-ci.yaml up -d --build
+#
+# The build context is the repository root (this file is at deploy/compose/); each image's own
+# Dockerfile.dockerignore decides what it receives. WHISPERNIB_VERSION is both the tag and the
+# build argument, so the images the project runs are the ones this checkout builds.
+services:
+  gateway:
+    build:
+      context: ../..
+      dockerfile: deploy/images/gateway/Dockerfile
+      args:
+        WHISPERNIB_VERSION: ${WHISPERNIB_VERSION:?set WHISPERNIB_VERSION, see .env.example}
+
+  backend:
+    build:
+      context: ../..
+      dockerfile: deploy/images/cuda/Dockerfile
+      args:
+        WHISPERNIB_VERSION: ${WHISPERNIB_VERSION:?set WHISPERNIB_VERSION, see .env.example}
+    environment:
+      WHISPER__INFERENCE_DEVICE: cpu
+      WHISPER__COMPUTE_TYPE: int8
+
+  # The setup service uses the same image; building it here too would build it twice.
+  model-fetch:
+    pull_policy: never

@@ -20,10 +20,14 @@ import os
 import re
 import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
+import public_safety_support as safety  # noqa: E402
+
 IMAGES = os.path.join(REPO, 'deploy', 'images')
 NAMES = ('gateway', 'cuda', 'vulkan')
 PUBLIC_REGISTRIES = ('docker.io', 'ghcr.io', 'quay.io')
@@ -34,11 +38,12 @@ FORBIDDEN_COPY = re.compile(
     r'nvlibs|\.api_key|\.env\b|\.key\b|\.pem\b|\.p12\b|id_rsa|\.bin\b|\.gguf\b|\.ggml\b|'
     r'\.safetensors\b|\.onnx\b|\.pt\b|\.pth\b|hf-cache|/models/', re.I)
 
-# What must not be in a public repository's image definitions. A home path is a host user's;
-# the two container users' homes (the upstream image's `ubuntu`, our `whispernib`) are fine.
-INTERNAL = re.compile(
-    r'harbor|cmuh|dtto|/home/(?!(?:ubuntu|whispernib)\b)[a-z]|\b10\.\d{1,3}\.\d{1,3}\.\d{1,3}\b|\b192\.168\.\d+\.\d+\b|'
-    r'\b172\.(1[6-9]|2\d|3[01])\.\d+\.\d+\b', re.I)
+# Public-safety is an ALLOW-list (tests/public_safety_support.py): registries, mount and COPY sources,
+# IP literals, URL hosts and home paths may only be what that module lists. No deny-list of
+# internal names lives here, because spelling them out would publish them.
+# The licence notices under licenses/ are third-party texts with their own links; they are held to
+# the address and home-path rules but not to the URL-host list.
+NOTICE_DIR = 'licenses'
 
 
 def dockerfile(name):
@@ -148,23 +153,69 @@ class DockerfileStaticTests(unittest.TestCase):
         self.assertIn('NVIDIA', text)
         self.assertIn('ffmpeg', text)
 
-    def test_no_internal_host_name_private_address_or_home_path_in_any_image_file(self):
+    def test_only_allowed_addresses_hosts_and_home_paths_in_any_image_file(self):
         checked = 0
         for root, _dirs, files in os.walk(IMAGES):
             for fname in files:
                 path = os.path.join(root, fname)
                 with open(path, encoding='utf-8') as f:
-                    for n, line in enumerate(f, 1):
-                        self.assertIsNone(INTERNAL.search(line),
-                                          f'{os.path.relpath(path, REPO)}:{n}: {line.strip()}')
+                    text = f.read()
+                where = os.path.relpath(path, REPO)
+                if NOTICE_DIR in os.path.relpath(path, IMAGES).split(os.sep):
+                    problems = safety.address_problems(text) + [
+                        p for p in safety.host_problems(text) if p.startswith('home path')]
+                else:
+                    problems = safety.exposure_problems(text)
+                self.assertEqual(problems, [], where)
                 checked += 1
         self.assertGreaterEqual(checked, 9)   # the control: the walk really read the files
 
-    def test_the_internal_pattern_does_catch_what_it_is_meant_to(self):
-        for sample in ('FROM harbor.example.org/proxy/x', 'COPY /home/user/x /x',
-                       'host 10.1.2.3', 'ARG R=registry.cmuh.example'):
-            self.assertIsNotNone(INTERNAL.search(sample), sample)
-        self.assertIsNone(INTERNAL.search('FROM ${BASE_REGISTRY}/library/python:3.12-slim'))
+    def test_every_registry_a_dockerfile_names_is_a_public_one(self):
+        seen = 0
+        for name in NAMES:
+            for kw, rest in instructions(dockerfile(name)):
+                if kw == 'FROM':
+                    image = rest.split()[0]
+                    self.assertEqual(safety.image_problems(image), [], f'{name}: {image}')
+                    seen += 1
+                if kw == 'ARG' and '=' in rest and rest.split('=')[0].endswith('REGISTRY'):
+                    value = rest.partition('=')[2]
+                    self.assertEqual(safety.registry_problems(value), [], f'{name}: {rest}')
+                    seen += 1
+        self.assertGreaterEqual(seen, 5)      # the control: FROM and ARG lines were read
+
+    def test_every_copy_source_is_a_relative_path(self):
+        seen = 0
+        for name in NAMES:
+            for kw, rest in instructions(dockerfile(name)):
+                if kw != 'COPY' or '--from=' in rest:
+                    continue
+                words = [w for w in rest.split() if not w.startswith('--')]
+                for src in words[:-1]:
+                    seen += 1
+                    self.assertEqual(safety.copy_source_problems(src), [], f'{name}: {src}')
+        self.assertGreaterEqual(seen, 5)
+
+    def test_the_checkers_flag_what_they_are_meant_to_and_pass_what_ships(self):
+        private = '.'.join(['10', '0', '0', '5'])
+        # a registry default that is not public, as an ARG, a FROM and a mirror prefix
+        self.assertTrue(safety.registry_problems('registry.example.internal'))
+        self.assertTrue(safety.image_problems(
+            '${BASE_REGISTRY:-registry.example.internal}/library/python:3.12-slim'))
+        self.assertTrue(safety.image_problems('registry.example.internal/library/x@sha256:abc'))
+        self.assertEqual(safety.image_problems('${BASE_REGISTRY}/library/python:3.12-slim'), [])
+        self.assertEqual(safety.registry_problems('ghcr.io'), [])
+        # an absolute host path as a COPY source
+        self.assertTrue(safety.copy_source_problems('/srv/example/data'))
+        self.assertTrue(safety.copy_source_problems('~/data'))
+        self.assertTrue(safety.copy_source_problems('../outside'))
+        self.assertEqual(safety.copy_source_problems('server/gateway/'), [])
+        # a private address and a foreign home path and URL host
+        self.assertTrue(safety.exposure_problems('host ' + private))
+        self.assertTrue(safety.exposure_problems('COPY /home/someone/x /x'))
+        self.assertTrue(safety.exposure_problems('curl https://git.corp.invalid/x'))
+        self.assertEqual(safety.exposure_problems('https://github.com/a /home/ubuntu/b 127.0.0.1'),
+                         [])
 
     def test_every_copy_source_is_allowed_by_the_dockerignore_allow_list(self):
         for name in NAMES:
