@@ -29,6 +29,9 @@ How it works:
 - A module that asserts real wall-clock timing declares `PARALLEL_SAFE = False` at module
   level. Those run after the parallel shards have finished, one at a time, each alone in its
   own isolated shard, so no other shard competes for the CPU while they measure.
+- A module that raises `unittest.SkipTest` while it is imported is a skipped module: it counts
+  once in `skipped`, its name and reason are printed in the summary, and the shard goes on.
+  Any other import error is still an error.
 - The exit status is 0 only when every shard finished and no test failed or errored.
 
 Wrap it the way every test run on the workstation is wrapped (docs/dev-setup.md).
@@ -162,6 +165,13 @@ def _test_ids(pairs):
     return [{'id': test.id(), 'traceback': text} for test, text in pairs]
 
 
+def _module_skip(seconds, reason):
+    """The report entry of a module that raised SkipTest at import: one skip, no test run."""
+    return {'seconds': round(seconds, 3), 'run': 0, 'failures': [], 'errors': [], 'skipped': 1,
+            'expected_failures': 0, 'unexpected_successes': [],
+            'skip_reason': reason or 'no reason given'}
+
+
 def run_worker(modules, result_path, tests_dir=TESTS_DIR):
     """Run `modules` one after another in this process and write the JSON result."""
     sys.path.insert(0, tests_dir)          # what discover does with its top-level dir
@@ -175,18 +185,28 @@ def run_worker(modules, result_path, tests_dir=TESTS_DIR):
     report = {'modules': {}}
     for index, name in enumerate(modules, 1):
         started = time.monotonic()
-        suite = loader.loadTestsFromName(name)
-        result = runner.run(suite)
-        seconds = time.monotonic() - started
-        entry = {'seconds': round(seconds, 3), 'run': result.testsRun,
-                 'failures': _test_ids(result.failures), 'errors': _test_ids(result.errors),
-                 'skipped': len(result.skipped),
-                 'expected_failures': len(result.expectedFailures),
-                 'unexpected_successes': [t.id() for t in result.unexpectedSuccesses]}
+        try:
+            suite = loader.loadTestsFromName(name)
+        except unittest.SkipTest as skip:
+            # Raised while the module is imported. It used to escape from here and kill the
+            # whole shard (issue #24); now the module is one skip and the shard goes on.
+            seconds = time.monotonic() - started
+            entry = _module_skip(seconds, str(skip))
+            status, run = 'SKIP', 0
+        else:
+            result = runner.run(suite)
+            seconds = time.monotonic() - started
+            entry = {'seconds': round(seconds, 3), 'run': result.testsRun,
+                     'failures': _test_ids(result.failures), 'errors': _test_ids(result.errors),
+                     'skipped': len(result.skipped),
+                     'expected_failures': len(result.expectedFailures),
+                     'unexpected_successes': [t.id() for t in result.unexpectedSuccesses]}
+            bad = (len(entry['failures']) + len(entry['errors'])
+                   + len(entry['unexpected_successes']))
+            status, run = ('FAIL' if bad else 'ok'), result.testsRun
         report['modules'][name] = entry
-        bad = len(entry['failures']) + len(entry['errors']) + len(entry['unexpected_successes'])
-        print(f'{PROGRESS_PREFIX}{index}/{len(modules)} {name} {result.testsRun} '
-              f'{"FAIL" if bad else "ok"} {seconds:.1f}', file=progress, flush=True)
+        print(f'{PROGRESS_PREFIX}{index}/{len(modules)} {name} {run} {status} {seconds:.1f}',
+              file=progress, flush=True)
         # Written after every module, so a crash later in the shard keeps what finished.
         with open(result_path + '.tmp', 'w', encoding='utf-8') as handle:
             json.dump(report, handle)
@@ -232,7 +252,7 @@ def summarize(shard_results):
     reported (a crashed or killed shard) and `ok`."""
     totals = {'run': 0, 'failures': 0, 'errors': 0, 'skipped': 0, 'expected_failures': 0,
               'unexpected_successes': 0}
-    problems, missing, shards = [], [], []
+    problems, missing, shards, module_skips = [], [], [], []
     for res in shard_results:
         report = res.get('report') or {}
         done = report.get('modules', {})
@@ -243,6 +263,9 @@ def summarize(shard_results):
                 continue
             totals['run'] += entry['run']
             totals['skipped'] += entry['skipped']
+            if 'skip_reason' in entry:
+                module_skips.append({'module': module, 'shard': res['index'],
+                                     'reason': entry['skip_reason']})
             totals['expected_failures'] += entry['expected_failures']
             for kind in ('failures', 'errors'):
                 totals[kind] += len(entry[kind])
@@ -261,7 +284,7 @@ def summarize(shard_results):
         p['shard'] == s['index'] for p in problems)]
     ok = not problems and not missing and not bad_exit
     return {'totals': totals, 'problems': problems, 'missing': missing, 'shards': shards,
-            'bad_exit': bad_exit, 'ok': ok}
+            'bad_exit': bad_exit, 'module_skips': module_skips, 'ok': ok}
 
 
 def format_summary(summary, wall):
@@ -275,6 +298,9 @@ def format_summary(summary, wall):
                      f"shard {p['shard']})")
         if p['traceback']:
             lines.append(p['traceback'].rstrip())
+    for k in summary['module_skips']:
+        lines.append('')
+        lines.append(f"SKIPPED MODULE: {k['module']}  (shard {k['shard']}): {k['reason']}")
     for m in summary['missing']:
         lines.append(f"NO RESULT: module {m['module']} (shard {m['shard']} crashed or was "
                      f"killed; log {m['log']})")

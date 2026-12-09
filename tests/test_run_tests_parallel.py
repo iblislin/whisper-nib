@@ -177,6 +177,18 @@ class SummaryTest(unittest.TestCase):
                             'log': 'l', 'report': {'modules': {'m1': entry(1)}}}])
         self.assertFalse(s['ok'])
 
+    def test_a_module_level_skip_is_counted_and_reported_with_its_reason(self):
+        skipped = dict(entry(0, skipped=1), skip_reason='needs numpy')
+        s = rtp.summarize([{'index': 2, 'modules': ['m1', 'm2'], 'seconds': 1.0,
+                            'returncode': 0, 'log': 'l',
+                            'report': {'modules': {'m1': entry(2), 'm2': skipped}}}])
+        self.assertTrue(s['ok'])
+        self.assertEqual(s['totals']['skipped'], 1)
+        self.assertEqual(s['module_skips'],
+                         [{'module': 'm2', 'shard': 2, 'reason': 'needs numpy'}])
+        self.assertIn('SKIPPED MODULE: m2  (shard 2): needs numpy',
+                      rtp.format_summary(s, 1.0))
+
 
 class EndToEndTest(unittest.TestCase):
     """Two shards over a synthetic tree: isolation, the exit status, the durations file."""
@@ -278,6 +290,57 @@ class EndToEndTest(unittest.TestCase):
             self.assertEqual(len({os.path.dirname(s[0]) for s in seen}), 2)
             with open(os.path.join(logs, 'shard-01.json'), encoding='utf-8') as handle:
                 self.assertTrue(json.load(handle)['complete'])
+
+
+class ModuleImportTest(unittest.TestCase):
+    """A module that raises while it is imported (issue #24): SkipTest skips the module and
+    the shard keeps running; any other exception is still an error, never a skip."""
+
+    OK_MODULE = '''
+        import unittest
+        class T(unittest.TestCase):
+            def test_x(self):
+                pass
+    '''
+
+    def run_tree(self, d, **modules):
+        tests = os.path.join(d, 'tests')
+        for name, text in modules.items():
+            write(os.path.join(tests, name + '.py'), text)
+        write(os.path.join(tests, 'test_after.py'), self.OK_MODULE)
+        return subprocess.run(
+            [sys.executable, os.path.join(REPO, 'tools', 'run_tests_parallel.py'),
+             '--jobs', '1', '--tests-dir', tests, '--log-dir', os.path.join(d, 'logs'),
+             '--durations-file', os.path.join(d, 'durations.json')],
+            capture_output=True, text=True, timeout=120)
+
+    def test_a_module_level_skiptest_skips_the_module_and_the_shard_goes_on(self):
+        with tempfile.TemporaryDirectory() as d:
+            proc = self.run_tree(d, test_needs_dep='''
+                import unittest
+                raise unittest.SkipTest('optional dependency not installed')
+            ''')
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertIn('Ran 1 tests', proc.stdout)
+            self.assertIn('failures=0 errors=0 skipped=1 expected_failures=0', proc.stdout)
+            self.assertIn('no_result_modules=0', proc.stdout)
+            self.assertIn('SKIPPED MODULE: test_needs_dep', proc.stdout)
+            self.assertIn('optional dependency not installed', proc.stdout)
+            self.assertNotIn('NO RESULT', proc.stdout)
+            self.assertTrue(proc.stdout.rstrip().endswith('OK'), proc.stdout)
+            with open(os.path.join(d, 'logs', 'shard-01.json'), encoding='utf-8') as handle:
+                modules = json.load(handle)['modules']
+            self.assertEqual(modules['test_needs_dep']['skipped'], 1)
+            self.assertEqual(modules['test_after']['run'], 1)
+
+    def test_a_genuine_import_error_is_still_an_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            proc = self.run_tree(d, test_broken='import no_such_module_for_issue_24\n')
+            self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+            self.assertIn('failures=0 errors=1 skipped=0 expected_failures=0', proc.stdout)
+            self.assertIn('no_result_modules=0', proc.stdout)
+            self.assertNotIn('SKIPPED MODULE', proc.stdout)
+            self.assertIn('no_such_module_for_issue_24', proc.stdout)
 
 
 if __name__ == '__main__':
