@@ -12,6 +12,7 @@ name: server
 on:
   push:
     branches: ['**']
+    tags: ['win-v*']   # the compatibility gate checks a release against the previous one
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -49,3 +50,45 @@ jobs:
 
       - name: Contract unit tests
         run: poetry run python -m unittest discover -s tests/contract -t . -v
+
+  # api-compat: oasdiff compares docs/api/openapi.yaml with the spec of the last release tag and
+  # fails a patch or minor release that breaks the API (#22, docs/api/compatibility.md).
+  api-compat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # the gate reads release tags and their history
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Install pinned oasdiff
+        run: |
+          set -euo pipefail
+          version=1.42.0
+          sha256=38e86350eac8a1cb6e0dfe2e87b0fee04ebb44f552e2db693ce7284cbaed9462
+          curl -fsSL -o "$RUNNER_TEMP/oasdiff.tar.gz" \
+            "https://github.com/oasdiff/oasdiff/releases/download/v${version}/oasdiff_${version}_linux_amd64.tar.gz"
+          echo "${sha256}  $RUNNER_TEMP/oasdiff.tar.gz" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/oasdiff-bin"
+          tar -xzf "$RUNNER_TEMP/oasdiff.tar.gz" -C "$RUNNER_TEMP/oasdiff-bin" oasdiff
+          echo "$RUNNER_TEMP/oasdiff-bin" >> "$GITHUB_PATH"
+
+      - name: oasdiff is present (the integration test must not be skipped)
+        run: oasdiff --version
+
+      - name: Gate tests
+        run: REQUIRE_OASDIFF=1 python -m unittest tests.test_api_compat_gate -v
+
+      - name: Breaking-change gate (pull request or branch)
+        if: github.ref_type != 'tag'
+        run: python tools/api_compat_gate.py
+
+      - name: Breaking-change gate (release tag)
+        if: github.ref_type == 'tag'
+        run: python tools/api_compat_gate.py --release-version "${GITHUB_REF_NAME#win-v}"
