@@ -33,6 +33,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import keyauth
 from gateway import backends as backends_mod
+from gateway import keys as keys_mod
 from gateway.version import VERSION
 from whisperwriter import postprocess
 
@@ -162,21 +163,31 @@ def parse_fields(form):
     return fields, options, response_format
 
 
-def create_app(settings, backend):
+def create_app(settings, backend, clock=None):
     """The FastAPI app for `settings` in front of `backend`. Raises KeyConfigError when there
-    is no API key and authentication was not explicitly switched off (ALLOW_NO_AUTH=1)."""
-    keys = keyauth.load_keys(settings.key_file, allow_no_auth=settings.no_auth)
+    is no API key and authentication was not explicitly switched off (ALLOW_NO_AUTH=1), or when
+    the configured key database does not exist. `clock` replaces time.time for the key store
+    (tests)."""
+    authenticator = keys_mod.Authenticator.from_settings(settings, clock=clock)
     capabilities = sorted(set(backend.capabilities) | {'post_processing'})
 
     app = FastAPI(title='WhisperNib gateway', version=VERSION, docs_url=None, redoc_url=None,
                   openapi_url=None)
 
-    def authorised(request):
-        return not keys or keyauth.key_matches(request.headers.get('authorization'), keys)
+    async def authenticate(request):
+        """The request's Principal, or None for a missing, wrong, revoked or expired key. The
+        store is SQLite: a cache miss blocks, so the lookup runs off the event loop."""
+        return await asyncio.to_thread(authenticator.authenticate,
+                                       request.headers.get('authorization'))
 
     def unauthorised():
         return error(401, _STATUS_MESSAGES[401], type_='authentication_error',
                      code='invalid_api_key', headers={'WWW-Authenticate': 'Bearer'})
+
+    def model_not_allowed():
+        # Never names the model: an error body does not echo field values.
+        return error(403, 'this API key may not use the requested model',
+                     type_='permission_error', code='model_not_allowed')
 
     @app.exception_handler(StarletteHTTPException)
     async def http_exception(request, exc):
@@ -198,19 +209,22 @@ def create_app(settings, backend):
 
     @app.get('/v1/models')
     async def models(request: Request):
-        if not authorised(request):
+        principal = await authenticate(request)
+        if principal is None:
             return unauthorised()
         try:
             ids = await backend.models()
         except backends_mod.BackendError:
             return unavailable()
+        ids = [i for i in ids if principal.allows_model(i)]
         return {'object': 'list',
                 'data': [{'id': i, 'object': 'model', 'owned_by': 'whispernib'} for i in ids]}
 
     @app.post('/v1/audio/transcriptions')
     async def transcriptions(request: Request):
         started = time.monotonic()
-        if not authorised(request):
+        principal = await authenticate(request)
+        if principal is None:
             return unauthorised()
         if not request.headers.get('content-type', '').lower().startswith('multipart/form-data'):
             return error(400, 'the request must be multipart/form-data', code='not_multipart')
@@ -221,6 +235,10 @@ def create_app(settings, backend):
                 fields, options, response_format = parse_fields(form)
             except FieldError as err:
                 return field_error(err.name)
+            # The model this request would use: the one it names, else the gateway's default
+            # (a restricted key must therefore name a model unless a default is configured).
+            if not principal.allows_model(fields.get('model') or settings.default_model):
+                return model_not_allowed()
             upload = form.get('file')
             if not isinstance(upload, UploadFile):
                 return field_error('file')
