@@ -4,6 +4,12 @@ Status: draft, 2026-12-05. **Folded into 0.3.0 by the user**: the server is not 
 AAA. Per the prior-art decision in `DESIGN.md`, this is the list of requirements to check
 LocalAI's built-in auth (and speaches / a gateway) against — build only what they lack.
 
+Implementation status: the account service (`server/accounts/`, OIDC sign-in, gate on claims,
+self-service keys, admin page, audit) and the gateway's key store, limits and accounting are
+built and tested against an in-process provider; see `server/README.md`. Not built yet: per-key
+limit overrides an admin can set (the gateway's limits are global settings), and the live check
+against a real tenant (server plan Task 16).
+
 ## Goal
 
 Let a defined group of people use a shared GPU transcription server safely: they sign in with an

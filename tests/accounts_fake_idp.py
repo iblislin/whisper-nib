@@ -43,27 +43,30 @@ class FakeIdP:
         self.requests = []          # (method, path) of everything the provider was asked
         self.secrets_seen = []      # client secrets presented at the token endpoint
         self._codes = {}
+        self._issued = 0
 
     # ---- the browser's side ----------------------------------------------------------------
 
     def authorize(self, location, claims, nonce=None, key=KEY, aud=None, iss=None, expires_in=600,
-                  state=None):
+                  state=None, omit=()):
         """The callback URL the provider sends the browser to, given the redirect `location`
         the service answered /login with. `claims` is what the provider vouches for (sub, tid,
-        groups, ...); every keyword after it deliberately breaks something."""
+        groups, ...); every keyword after it deliberately breaks something (`omit` leaves
+        the named claims out of the token)."""
         url = urllib.parse.urlsplit(location)
         assert url.netloc == self.origin, 'the service redirected to the wrong provider'
         query = dict(urllib.parse.parse_qsl(url.query, keep_blank_values=True))
         assert query['response_type'] == 'code'
         assert query['client_id'] == self.client_id
         assert query['code_challenge_method'] == 'S256'
-        code = 'code-%d' % (len(self._codes) + 1)
+        self._issued += 1
+        code = 'code-%d' % self._issued          # never reused, even after a code is spent
+        token_claims = {'iss': iss or self.issuer, 'aud': aud or self.client_id,
+                        'iat': int(self.clock()), 'exp': int(self.clock()) + expires_in,
+                        'nonce': query['nonce'] if nonce is None else nonce, **claims}
         self._codes[code] = {
             'challenge': query['code_challenge'], 'redirect_uri': query['redirect_uri'],
-            'claims': {'iss': iss or self.issuer, 'aud': aud or self.client_id,
-                       'iat': int(self.clock()), 'exp': int(self.clock()) + expires_in,
-                       'nonce': query['nonce'] if nonce is None else nonce, **claims},
-            'key': key}
+            'claims': {k: v for k, v in token_claims.items() if k not in omit}, 'key': key}
         back = {'code': code, 'state': query['state'] if state is None else state}
         return query['redirect_uri'] + '?' + urllib.parse.urlencode(back)
 

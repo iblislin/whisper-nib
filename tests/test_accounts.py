@@ -299,6 +299,21 @@ class SignInTest(AccountsCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(self.client.get('/keys').status_code, 303)
 
+    def test_id_token_missing_required_claims_rejected(self):
+        for omitted in ('exp', 'nonce', 'sub', 'iss', 'aud'):
+            client = self.browser()
+            response = self.callback('entra', client=client, omit=(omitted,))
+            self.assertEqual(response.status_code, 400, omitted)
+            self.assertEqual(client.get('/keys').status_code, 303, omitted)
+
+    def test_expiry_leeway_is_small(self):
+        # a token that expired 10 minutes ago is refused; one that expired seconds ago is the
+        # clock-skew allowance (60 s) and is not
+        self.assertEqual(self.callback('entra', client=self.browser(),
+                                       expires_in=-600).status_code, 400)
+        self.assertEqual(self.callback('entra', client=self.browser(),
+                                       expires_in=-30).status_code, 303)
+
     def test_wrong_audience_and_issuer_rejected(self):
         for tamper in ({'aud': 'some-other-client'}, {'iss': 'https://evil.idp.test/x'}):
             client = self.browser()
@@ -320,6 +335,15 @@ class SignInTest(AccountsCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(len(idp.token_requests()), 1)      # control: that one DID get that far
         self.assertEqual(client.get('/keys').status_code, 303)
+
+    def test_a_failed_callback_spends_the_login(self):
+        # whoever answers a login with a wrong state does not leave it open for a second try
+        start = self.client.get('/login/entra')
+        good = self.idps['entra'].authorize(start.headers['location'],
+                                            {'sub': 'alice', 'tid': TENANT})
+        self.assertEqual(self.client.get(good.replace('state=', 'state=x')).status_code, 400)
+        self.assertEqual(self.client.get(good).status_code, 400)
+        self.assertEqual(self.client.get('/keys').status_code, 303)
 
     def test_callback_without_a_login_is_rejected(self):
         start = self.client.get('/login/entra')

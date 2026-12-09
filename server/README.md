@@ -69,9 +69,60 @@ in the key database, or in `WHISPERNIB_ACCOUNTING_DB` (created `0600`); the stat
 open server have no key id and are not recorded. This table is the durable record; the in-memory
 quota above is what enforces the limit and still resets on restart. An `audit` table (`sign_in`,
 `key_issued`, `key_revoked`, `key_expired`, `limit_changed`, `admin_action`) is written by the
-account service; its detail keys are an allow-list and a value that looks like a whole API key is
-refused. Neither table ever holds transcript text, audio, prompts, hotwords, post-processing rules
-or a key.
+account service and by `keyctl` (`key_issued` / `key_revoked`, actor `keyctl`, target `key:<id>`,
+detail the visible prefix; into the key database, or `--accounting-db` /
+`WHISPERNIB_ACCOUNTING_DB`); its detail keys are an allow-list and a value that looks like a whole
+API key is refused. Neither table ever holds transcript text, audio, prompts, hotwords,
+post-processing rules or a key.
+
+**Account service (0.3.0).** `accounts/` is a small separate web app (not part of the gateway's
+process or image) where people sign in with an existing identity and manage their own keys:
+OpenID Connect authorization-code flow with PKCE, `state` and `nonce`, ID tokens verified (RS256,
+the provider's JWKS, issuer, audience, expiry) and then gated on their claims. An account is
+(provider id, `sub`); several providers can be configured at once. A signed-in user lists, issues
+and revokes their own keys; the full key appears in the one response that creates it and never
+again (the database keeps its hash and the visible prefix). An admin (named with
+`python -m accounts.bootstrap_admin`; there is no default admin) also sees every key, per-key
+usage and the recent audit events, and can revoke any key. The session cookie is `Secure`,
+`HttpOnly`, `SameSite=Lax`; every POST needs the session's CSRF token; TLS terminates at a reverse
+proxy in front of it. Run it with `PYTHONPATH=src:server python -m accounts.app` in a venv from
+`requirements.txt` plus `requirements-accounts.txt` (joserfc, PyYAML: kept out of the gateway's
+lock).
+
+| Setting (`WHISPERNIB_ACCOUNTS_` prefix) | Default | Meaning |
+|---|---|---|
+| `PUBLIC_URL` | required | `https://` address people reach it at; the redirect URI is `<PUBLIC_URL>/callback/<provider id>` |
+| `PROVIDERS_FILE` | `/etc/whispernib/accounts-providers.yaml` | the provider list (below) |
+| `KEY_DB` | required | the key database shared with the gateway (created if absent) |
+| `ACCOUNTING_DB` | the key database | where audit events go |
+| `SESSION_SECRET_FILE` | unset | file holding the cookie-signing secret (32 bytes or more); unset means a random one per process, so a restart signs everybody out |
+| `SESSION_HOURS`, `MAX_KEYS_PER_USER`, `MAX_KEY_DAYS` | `8`, `20`, `0` (no cap) | session length, most active keys per person, longest expiry a person may pick |
+| `HOST`, `PORT` | `127.0.0.1`, `8002` | bind address |
+
+The provider list is a mounted YAML list; a provider without a `gate` is refused at start-up, and
+the client secret is a file, never a value:
+
+```yaml
+- id: entra                   # [a-z0-9_-], appears in URLs
+  issuer_url: https://<issuer-host>/<tenant-id>/v2.0
+  client_id: <client-id>
+  client_secret_file: /run/secrets/entra-client-secret
+  gate:                        # every entry must hold
+    - {claim: tid, equals: <tenant-id>}
+    - {claim: groups, contains_any: [<group-object-id>]}     # optional
+- id: gitlab
+  issuer_url: https://<gitlab-host>
+  client_id: <client-id>
+  client_secret_file: /run/secrets/gitlab-client-secret
+  gate: {claim: groups_direct, contains_any: [<group-path>]}
+```
+
+A gate that cannot be evaluated denies: a missing claim, or a `groups` claim that the provider
+replaced with an overage pointer (Entra does that for users in very many groups), is "not a
+member". Sessions are stateless cookies, so signing out clears the browser's cookie but a copy of
+the cookie stays valid until it expires (`SESSION_HOURS`); a revoked key, by contrast, stops
+working at the gateway within 30 seconds. Not in this version: per-key limits an admin can set
+(the gateway's limits are global settings today).
 
 Not in the repository (see `.gitignore`):
 
