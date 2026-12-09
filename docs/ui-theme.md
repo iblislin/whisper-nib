@@ -205,7 +205,7 @@ base font, converted by `px()`; the grid takes the page's width: a week column (
 | hover ring | `HEATMAP_RING_SHARE`, `PRIMARY` | 0.1 of a step | the mock |
 | month / weekday names | `HEATMAP_LABEL_FONT_EM`, `HEATMAP_LABEL_GAP_EM`, `HINT_TEXT` | `.85714286em`, 0.5 em | `.ui.sub.header` size, as the correction list's session header |
 | metric choice + totals (#73, user 2026-12-08) | `semantic_qt.LabeledButtonGroup`, three pairs in equal columns, `FIELD_MARGIN_EM` apart | the 365-day totals with thousands separators on the buttons, units 字 / 段 / token (words / dictations / tokens) in the labels; no title, no summary sentence, no old button group; the chosen button `primary` (`PRIMARY`, `PRIMARY_FOCUS` while the group has focus), the others the default grey | `button.css` `.ui.labeled.button` (see the table below) |
-| tooltip | the theme's `QToolTip` (`popup_text`) | date, weekday and all three numbers | `popup.css` |
+| tooltip | a fomantic-qt `Popup` at the cell (`ui/widgets/tooltip_popup.show_tip`, #25) | date, weekday and all three numbers | `popup.css` |
 
 ### 0.3.0 additions: the output token rate chart (#27, `src/whisperwriter/ui/token_rate_chart.py`)
 
@@ -223,7 +223,7 @@ four short labels fit one row in both languages) is remembered in `ui-state.json
 | axis lines | `CHART_AXIS` (= `BORDER_SEGMENT`) | `#D4D4D5` | `segment.css` border |
 | tick names | `CHART_LABEL_FONT_EM`, `CHART_LABEL_GAP_EM`, `HINT_TEXT` | `.85714286em`, 0.5 em | `.ui.sub.header` size, as the heatmap's names |
 | plot height | `CHART_HEIGHT_EM` | 12 em | ours |
-| hovered point | `CHART_POINT_EM`, `PRIMARY` | radius 0.3 em; the tooltip is the theme's `QToolTip` (`popup_text`) | `popup.css` |
+| hovered point | `CHART_POINT_EM`, `PRIMARY` | radius 0.3 em; the tooltip is a fomantic-qt `Popup` at the point (`show_tip`, #25) | `popup.css` |
 
 ### 0.2.2 additions: the labeled button (#73, `src/whisperwriter/semantic_qt/labeled_buttons.py`)
 
@@ -290,11 +290,21 @@ value is a token already recorded above; nothing new is added.
 - **Toggle and error prompt are painted.** QSS cannot draw a pill track with a sliding knob or
   a label with a pointing arrow, so `Toggle` (a `QCheckBox`) and `PromptLabel` paint
   themselves from the tokens; a disabled toggle paints at Semantic's `.5` opacity.
-- **Tooltips wrap only as rich text.** `popup_text()` puts long help in a fixed-width table cell
-  (the popup's max-width), since Qt picks its own width for a rich-text tooltip; the wrap
-  decision is measured in `QToolTip.font()`, and short text is a `<span>`, not a `<p>` (block
-  margins). `install_theme_helpers` (from `apply_theme`) shows a plain-text tooltip through
-  `popup_text` too, and sets the tooltip font to the application font.
+- **Tooltips are Fomantic popups** (#25, user 2026-12-09). The one application event filter of
+  `install_theme_helpers` (from `apply_theme`) turns `QEvent.ToolTip` of any widget, and of an
+  item-view row, into a fomantic-qt `Popup` (`ui/widgets/tooltip_popup.py`): above the widget,
+  centred; Fomantic's position search flips it below or to a side, cut to the window and the
+  screen; fade and scale in 200 ms; hidden 70 ms after the pointer leaves and at once on Esc, a
+  key, a click, the wheel or a deactivation; a child widget of the window, so it never takes
+  focus. Setting descriptions are therefore plain text (no `popup_text`). The text is laid out by
+  the module itself (fomantic-qt's wrap breaks at spaces only and folds newlines): a break
+  between CJK characters, none before a closing mark, a newline is a line break; the max width
+  is the popup's 250 px at 14 px rem, scaled.
+- **What keeps `QToolTip`**: a rich-text tooltip, a target in a pop-up window (combo list, menu),
+  a tooltip no position fits, a QTabBar / QMenu action tooltip. For those `popup_text()` still
+  puts long help in a fixed-width table cell (the popup's max-width), since Qt picks its own
+  width for a rich-text tooltip; the wrap decision is measured in `QToolTip.font()`, and short
+  text is a `<span>`, not a `<p>` (block margins). The tooltip font is the application font.
 - **Tooltip padding counted once.** Qt's tooltip label sets its margin to
   `1 + PM_ToolTipLabelFrameWidth`, and under a stylesheet that metric is the border + padding
   again: a one-line tooltip was 92 px tall instead of 54 (measured). The stylesheet sets

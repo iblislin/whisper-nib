@@ -107,7 +107,7 @@ Notes per element:
 - **Modal dimmer**: semantic_qt/dimmer.py: rgba(0,0,0,.85), faded in over 0.5 s linear behind a modal that has a visible parent window (dimmer.css; `dimmer` is pending in the harness)
 - **Text loader**: semantic_qt/loader.py: the 0.6 s linear ring and its text, centred in an inverted dimmer (Dimmer(inverted=True), rgba(255,255,255,.85)) over the main window's content area while the engine reloads (rc.5 item 23); it exists only while the reload runs, so the walk does not see it
 - **Progress**: harness after #16 F5 (fomantic-qt row `progress`). active (sheen), success and error are the set_* methods
-- **Tooltip**: harness only if #16 F10 is taken up (fomantic-qt row `popup`). QToolTip, created on demand (no widget in the tree); popup_text wraps it
+- **Tooltip**: a fomantic-qt `Popup` since #25 (F10), created on demand by ui/widgets/tooltip_popup.py (no widget in the tree); rich text keeps QToolTip
 - **Dividing header**: elements/header is pending in the harness
 - **Vertical tabs pane**: the harness has default, basic, raised, stacked and padded segments
 - **Mode segment**: 0.2.1 #59: the settings of the mode a semantic_qt.ButtonGroup(attached='top') selects; segment.css values, no bottom shadow (QSS has none); the harness has no attached variation

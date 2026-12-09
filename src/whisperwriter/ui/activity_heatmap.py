@@ -36,6 +36,7 @@ from whisperwriter import app_paths
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.semantic_qt import LabeledButtonGroup
 from whisperwriter.ui.widgets.colour import popup_text, qcolor
+from whisperwriter.ui.widgets.tooltip_popup import hide_tip, show_tip
 from whisperwriter.ui import theme
 
 CONTEXT = 'activity_heatmap'
@@ -355,9 +356,13 @@ class HeatmapGrid(QWidget):
             cell = geometry.cell_at(event.pos().x(), event.pos().y())
             text = self.tooltip_for(*cell) if cell else None
             if text:
-                QToolTip.showText(event.globalPos(), popup_text(text, QToolTip.font()), self,
-                                  geometry.cell_rect(*cell).toRect())
+                anchor = geometry.cell_rect(*cell).toRect()
+                # the Fomantic popup anchored at the cell (#25); QToolTip when none is installed
+                if not show_tip(self, text, anchor):
+                    QToolTip.showText(event.globalPos(), popup_text(text, QToolTip.font()), self,
+                                      anchor)
             else:
+                hide_tip()
                 QToolTip.hideText()
             return True
         return super().event(event)

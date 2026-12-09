@@ -29,6 +29,7 @@ from whisperwriter import token_rate
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.semantic_qt import ButtonGroup, DividingHeader
 from whisperwriter.ui.widgets.colour import popup_text, qcolor
+from whisperwriter.ui.widgets.tooltip_popup import hide_tip, show_tip
 from whisperwriter.ui import theme
 
 CONTEXT = 'token_rate_chart'
@@ -226,9 +227,13 @@ class TokenRateCanvas(QWidget):
             index = self._nearest(event.pos().x())
             if index is not None and self.plot_rect().adjusted(
                     -4, -4, 4, 4).contains(QPointF(event.pos())):
-                QToolTip.showText(event.globalPos(),
-                                  popup_text(self.tooltip_for(index), QToolTip.font()), self)
+                text = self.tooltip_for(index)
+                x, y = plot_points(self._rates, self.plot_rect(), self.axis())[index]
+                anchor = QRectF(x - 4, y - 4, 8, 8).toRect()    # the point under the pointer
+                if not show_tip(self, text, anchor):    # the Fomantic popup (#25)
+                    QToolTip.showText(event.globalPos(), popup_text(text, QToolTip.font()), self)
             else:
+                hide_tip()
                 QToolTip.hideText()
             return True
         return super().event(event)
