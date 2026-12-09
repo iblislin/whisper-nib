@@ -337,6 +337,26 @@ class Coalescing(IndicatorCase):
         self.assertGreater(len(painted), 10, 'control: the waveform does repaint')
         self.assertLessEqual(rate, 32, f'{len(painted)} repaints in {seconds:.2f} s')
 
+    def test_a_screen_that_went_away_does_not_stop_the_repaints(self):
+        """The label remembers the screen it appeared on. When that QScreen's C++ object is gone (a
+        monitor unplugged; in the suite a screen another module's tests deleted) the repaint
+        timer's slot used to raise at the pointer check on every tick, so a recording label never
+        repainted again (the `0 repaints` of test_a_100_per_second_feed_... in a shard that had
+        run test_settings_models). It must forget the dead screen and go on."""
+        import shiboken6
+        from PySide6.QtWidgets import QWidget
+        self.badge.updateStatus('recording')
+        self.badge.pulse.stop()
+        gone = QWidget()                                   # stands in for a deleted QScreen:
+        shiboken6.delete(gone)                             # it has geometry(), and raises once deleted
+        self.badge._screen = gone
+        calls = []
+        with mock.patch.object(RecIndicator, 'update', lambda widget, *a: calls.append(1)):
+            self.badge.push_level(0.7)
+            self.badge._repaint_levels()                   # the timer's slot: must not raise
+        self.assertEqual(calls, [1], 'the level that arrived is repainted')
+        self.assertIsNone(self.badge._screen, 'the dead screen is forgotten')
+
     def test_levels_without_an_event_loop_turn_cause_no_repaint(self):
         self.badge.updateStatus('recording')
         self.badge.pulse.stop()

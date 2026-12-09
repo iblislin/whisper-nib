@@ -378,9 +378,12 @@ class ResultThreadSignal(unittest.TestCase):
     """The recorder's signal carries the bar's numbers, and nothing at all for a short take."""
 
     def run_take(self, seconds, fail=False):
-        from PySide6.QtCore import QCoreApplication, Qt
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QApplication
         from whisperwriter import result_thread
-        QCoreApplication.instance() or QCoreApplication([])
+        # a QApplication, never a QCoreApplication: the process keeps whichever is made first,
+        # and every widget test that runs later in the same shard needs the QApplication
+        QApplication.instance() or QApplication([])
         thread = result_thread.ResultThread()
         seen = []
         thread.progressSignal.connect(seen.append, Qt.DirectConnection)
@@ -404,6 +407,14 @@ class ResultThreadSignal(unittest.TestCase):
                 mock.patch('traceback.print_exc'):
             thread.run()
         return seen
+
+    def test_the_application_it_leaves_in_the_process_can_make_widgets(self):
+        """A QCoreApplication made here would be the process's only application: every later
+        module of the same shard takes `QApplication.instance()` for a QApplication, and the
+        first widget it makes aborts the shard (exit -6; the 0 repaints of test_rec_waveform)."""
+        from PySide6.QtWidgets import QApplication
+        self.run_take(45.0)
+        self.assertIsInstance(QApplication.instance(), QApplication)
 
     def test_a_long_take_emits_numbers_then_none(self):
         self.assertEqual(self.run_take(45.0)[-2:], [0.5, None])

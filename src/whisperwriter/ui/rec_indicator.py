@@ -62,6 +62,7 @@ from PySide6.QtGui import (
     QImage, QPainter, QPainterPath, QRegion,
 )
 from PySide6.QtWidgets import QApplication, QWidget
+import shiboken6
 
 from whisperwriter import app_paths
 from whisperwriter import gui_thread
@@ -448,9 +449,10 @@ class RecIndicator(QWidget):
         Nothing is computed here (the worker side does that); a value that arrives when the label is
         not transcribing (a late one after the result) is dropped."""
         if value is None or self._status != 'transcribing':
-            self._progress = None
-            self._progress_started = None
-            self.update()
+            if self._progress is not None:      # nothing to take away: nothing to repaint
+                self._progress = None
+                self._progress_started = None
+                self.update()
             return
         value = min(1.0, max(0.0, float(value)))
         if self._progress is None:
@@ -524,11 +526,21 @@ class RecIndicator(QWidget):
         compositor (the window is opaque and masked there, so nothing shows through)."""
         return not self.masked and self.opacity_percent() / 100 >= LABEL_HOVER_OPACITY
 
+    def _live_screen(self):
+        """The screen chosen for this label, or None once it is gone (a monitor unplugged while
+        the label is up): the cached QScreen's C++ object is deleted and touching it raises, which
+        in the repaint timer's slot meant no repaint at all, every tick, until the label hid. The
+        next presentation picks a screen again (_screen_for_label)."""
+        screen = self._screen
+        if screen is not None and not shiboken6.isValid(screen):
+            self._screen = screen = None
+        return screen
+
     def _pointer_over_label(self):
         """Whether the pointer is inside the label's rectangle, on the screen the label sits on
         (#72: the global position is checked against that screen's geometry too)."""
         pos = self._cursor_source()
-        screen = self._screen
+        screen = self._live_screen()
         if screen is not None and not screen.geometry().contains(pos):
             return False
         return self.isVisible() and self.geometry().contains(pos)
@@ -834,7 +846,7 @@ class RecIndicator(QWidget):
         the label hides, so moving the pointer to another monitor before stopping does not make
         the label jump. A screen that was removed meanwhile is dropped: the pointer's screen is
         asked again, else the primary one."""
-        if self._screen is None or self._screen not in QGuiApplication.screens():
+        if self._live_screen() is None or self._screen not in QGuiApplication.screens():
             self._screen = QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()
         return self._screen
 

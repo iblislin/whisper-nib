@@ -174,6 +174,28 @@ class WhenItShows(Base):
             badge.set_progress(0.5)
             self.assertIsNone(badge.progress(), status)
 
+    def test_a_label_that_is_not_transcribing_repaints_nothing_when_asked_for_a_bar(self):
+        """REC repaints at WAVE_FPS and no faster: a stray value, or a stray 'no bar', that
+        changes nothing must not request a repaint of its own."""
+        for status in ('recording', 'error'):
+            badge = self.label(status=status)
+            calls = []
+            with mock.patch.object(RecIndicator, 'update', lambda widget, *a: calls.append(1)):
+                for value in (0.5, None, None, 0.9):
+                    badge.set_progress(value)
+                for _ in range(5):
+                    badge._repaint_levels()
+            self.assertEqual(calls, [], status)
+
+    def test_a_transcribing_label_with_no_bar_repaints_nothing_on_the_tick(self):
+        badge = self.label()
+        calls = []
+        with mock.patch.object(RecIndicator, 'update', lambda widget, *a: calls.append(1)):
+            badge.set_progress(None)
+            for _ in range(5):
+                badge._repaint_levels()
+        self.assertEqual(calls, [])
+
     def test_a_late_value_after_the_label_went_is_dropped(self):
         badge = self.label()
         badge.set_progress(0.5)
