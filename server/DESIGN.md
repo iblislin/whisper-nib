@@ -51,15 +51,15 @@ flowchart LR
 
 | Project | Licence | Engine / GPU | Our extension fields | Multi-user | Fit |
 |---|---|---|---|---|---|
-| [speaches](https://github.com/speaches-ai/speaches) (ex faster-whisper-server) | MIT | faster-whisper; CUDA, CPU | `hotwords` per request ✅; `vad_filter` server config only; no `condition_on_previous_text` / temperature-ladder fields | single API key | closest to the CUDA image; has `/v1/models`, OpenAPI `/docs`, Compose |
+| [speaches](https://github.com/speaches-ai/speaches) (ex faster-whisper-server) | MIT | faster-whisper; CUDA, CPU | `hotwords` per request ✅; `vad_filter` per request ✅, but ON when the request has none (server-config default; corrected 2026-12-09 by the spike, `docs/server-spike-report.md`: the gateway sends `vad_filter=false` for an absent field); no `condition_on_previous_text` / temperature-ladder fields | single API key | closest to the CUDA image; has `/v1/models`, OpenAPI `/docs`, Compose |
 | [LocalAI](https://github.com/mudler/LocalAI) | MIT | whisper.cpp (CUDA, ROCm, SYCL, **Vulkan**) + faster-whisper backend | faster-whisper backend passes only language/prompt/temperature and forces `condition_on_previous_text=False` | `LOCALAI_AUTH`: OIDC + GitHub OAuth, per-user keys, roles, usage tracking | covers the Vulkan image AND most of the account design (AAA, part of 0.3.0) |
 | [vLLM](https://github.com/vllm-project/vllm) | Apache-2.0 | HF-format Whisper; CUDA, ROCm; batching | none | API key; production metrics | best throughput for many users; no Vulkan; no hotwords |
 | [LiteLLM proxy](https://github.com/BerriAI/litellm) | MIT core | gateway only | passes through | virtual keys, budgets, rate limits; SSO free only ≤ 5 users | an AAA layer in front of any of the above |
 
 Verdict (**decided by the user 2026-12-05**; nothing of the from-scratch plan had been built, so
 nothing is discarded): **hybrid instead of a from-scratch front** — CUDA: speaches
-(upstream a PR for per-request `vad_filter`, `condition_on_previous_text`,
-`temperature_fallback`); Vulkan: LocalAI's whisper.cpp image; accounts: evaluate LocalAI's
+(upstream a PR for per-request `condition_on_previous_text` and `temperature_fallback`;
+`vad_filter` is already per request in v0.8.3); Vulkan: LocalAI's whisper.cpp image; accounts: evaluate LocalAI's
 built-in auth before writing `DESIGN-accounts.md`'s service. What stays ours regardless: the
 OpenAPI spec + contract tests (they validate whichever server runs). Next-week spike: speaches
 with the CT2 Breeze model and LocalAI-Vulkan with ggml q8_0, both through the contract tests and

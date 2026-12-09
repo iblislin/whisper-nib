@@ -1,0 +1,12 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+# The gateway's tests: its run-time lock plus what tools/contract_check.py needs (the contract
+# validator reads docs/api/openapi.yaml with PyYAML and checks it with jsonschema; both pinned to
+# the app's poetry.lock versions). requirements-dev.txt is compiled from this file; after
+# editing, run (from the repository root):
+#   uv pip compile --python-version 3.12 --generate-hashes \
+#       -o server/requirements-dev.txt server/requirements-dev.in
+-c requirements.txt
+-r requirements.in
+pyyaml==6.0.3
+jsonschema==4.26.0
