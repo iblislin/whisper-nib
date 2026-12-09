@@ -176,7 +176,7 @@ the user.
   status-page logo read flat next to the floating label's letterpress. Change `LOGO_FLOOR` /
   `LOGO_SHADOW` in `src/whisperwriter/icons.py` AND `FLOOR` / `SHADOW` in `assets/logo/make_logo.py` together
   (tests/test_logo_banner.py compares the two pixel by pixel), regenerate the .ico (24 px and
-  up) and ww-logo.png; screenshots at 1.0 / 1.25 / 1.5 / 2.0. Sheets kept at
+  up) and whispernib-logo.png; screenshots at 1.0 / 1.25 / 1.5 / 2.0. Sheets kept at
   ~/data/whisperwriter-logo-2c/logo-variants-{,2,3}.png.
 - About page facts as a `ui table` (user, 2026-12-06): `AboutPage` lays out version, channel
   and the other facts as a `QGridLayout` of labels, while `.claude/rules/ui-design.md` already

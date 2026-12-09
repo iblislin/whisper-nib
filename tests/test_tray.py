@@ -83,7 +83,7 @@ class Icon(TrayCase):
         self.assertEqual(self.calls, ['window', 'window'])
 
     def test_set_status_maps_every_status_to_its_icon_and_tooltip(self):
-        idle = QIcon(os.path.join(ASSETS, 'ww-logo.ico'))
+        idle = QIcon(os.path.join(ASSETS, 'whispernib-logo.ico'))
         microphone = QIcon(os.path.join(ASSETS, 'microphone.png'))
         pencil = QIcon(os.path.join(ASSETS, 'pencil.png'))
         self.assertTrue(same_picture(self.tray.icon.icon(), idle), 'idle is the logo')
@@ -127,13 +127,13 @@ class Icon(TrayCase):
     def test_the_logo_falls_back_to_the_png_when_the_ico_cannot_be_read(self):
         with tempfile.TemporaryDirectory() as bundle:
             os.makedirs(os.path.join(bundle, 'assets'))
-            with open(os.path.join(ASSETS, 'ww-logo.png'), 'rb') as f:
+            with open(os.path.join(ASSETS, 'whispernib-logo.png'), 'rb') as f:
                 data = f.read()
-            with open(os.path.join(bundle, 'assets', 'ww-logo.png'), 'wb') as f:
+            with open(os.path.join(bundle, 'assets', 'whispernib-logo.png'), 'wb') as f:
                 f.write(data)
             with mock.patch.object(tray.app_paths, 'bundle_dir', return_value=bundle):
                 icon = tray.logo_icon()
-                self.assertTrue(same_picture(icon, QIcon(os.path.join(ASSETS, 'ww-logo.png'))))
+                self.assertTrue(same_picture(icon, QIcon(os.path.join(ASSETS, 'whispernib-logo.png'))))
 
 
 class Menu(TrayCase):

@@ -17,7 +17,7 @@
 // the single-instance mutex or pipe: the new exe makes that decision itself.
 //
 // Built on the Windows runner with the .NET Framework's own csc.exe (C# 5, no SDK, no NuGet):
-//   csc /nologo /target:winexe /optimize+ /win32icon:assets\ww-logo.ico
+//   csc /nologo /target:winexe /optimize+ /win32icon:assets\whispernib-logo.ico
 //       /out:build\shim\WhisperWriter.exe packaging\windows\shim\LegacyPathShim.cs
 // Keep the source C# 5: no string interpolation, no expression-bodied members, no nameof.
 using System;

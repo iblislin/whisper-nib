@@ -304,8 +304,8 @@ jobs:
           New-Item -ItemType Directory -Force build/shim | Out-Null
           # Backslashes: the .NET Framework csc reads a forward-slashed source path as options and
           # keeps only the file name (CS1504 on the first CI run).
-          & $csc /nologo /target:winexe /optimize+ /win32icon:assets\ww-logo.ico /out:build\shim\WhisperWriter.exe packaging\windows\shim\LegacyPathShim.cs
-          python packaging/windows/ci.py check-shim build/shim/WhisperWriter.exe --icon assets/ww-logo.ico
+          & $csc /nologo /target:winexe /optimize+ /win32icon:assets\whispernib-logo.ico /out:build\shim\WhisperWriter.exe packaging\windows\shim\LegacyPathShim.cs
+          python packaging/windows/ci.py check-shim build/shim/WhisperWriter.exe --icon assets/whispernib-logo.ico
 
       - name: Build the q8_0 MSI
         env:
@@ -314,7 +314,7 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $msi = "out/WhisperNib-$env:VERSION-q8_0.msi"
-          $icon = (Resolve-Path assets/ww-logo.ico).Path
+          $icon = (Resolve-Path assets/whispernib-logo.ico).Path
           $shim = (Resolve-Path build/shim/WhisperWriter.exe).Path
           $app = (Resolve-Path build/stage).Path
           # the model is installed into the user's models folder under its catalogue name, as a
@@ -348,7 +348,7 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $msi = "out/WhisperNib-$env:VERSION-app.msi"
-          $icon = (Resolve-Path assets/ww-logo.ico).Path
+          $icon = (Resolve-Path assets/whispernib-logo.ico).Path
           $shim = (Resolve-Path build/shim/WhisperWriter.exe).Path
           $app = (Resolve-Path build/stage-app).Path
           wix build packaging/windows/WhisperWriter.wxs -arch x64 -d Version=$env:MSI_VERSION -d Variant=app `
@@ -438,7 +438,7 @@ jobs:
           python packaging/windows/ci.py stage --app build/dist/WhisperNib --whispercpp wcpp-out --models models --variant f16 --out build/stage-f16 --notices build/cfg/THIRD_PARTY_NOTICES.txt
           Remove-Item "models/$(python packaging/windows/ci.py model-file --variant f16)"
           $msi = "out/WhisperWriter-zhTW-$env:VERSION-f16.msi"
-          $icon = (Resolve-Path assets/ww-logo.ico).Path
+          $icon = (Resolve-Path assets/whispernib-logo.ico).Path
           $shim = (Resolve-Path build/shim/WhisperWriter.exe).Path
           $app = (Resolve-Path build/stage-f16).Path
           $modelFile = python packaging/windows/ci.py model-file --variant f16
@@ -483,7 +483,7 @@ jobs:
           python packaging/windows/ci.py restage-version --stage build/stage-app --version $next --out build/stage-next
           New-Item -ItemType Directory -Force build/update-test | Out-Null
           $msi = "build/update-test/WhisperNib-$next-app.msi"
-          $icon = (Resolve-Path assets/ww-logo.ico).Path
+          $icon = (Resolve-Path assets/whispernib-logo.ico).Path
           $shim = (Resolve-Path build/shim/WhisperWriter.exe).Path
           $app = (Resolve-Path build/stage-next).Path
           wix build packaging/windows/WhisperWriter.wxs -arch x64 -d Version=$next -d Variant=app `

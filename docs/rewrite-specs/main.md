@@ -270,7 +270,7 @@ Steps, in this order (the test records the order):
 2. `apply_theme(app)` — before any window exists, so widgets are created with the theme font.
 3. `keep_running_without_windows(app)` (module function: `app.setQuitOnLastWindowClosed(False)`;
    closing a window never ends the program, only the tray's Exit does).
-4. `app.setWindowIcon(QIcon(<relative path 'assets/ww-logo.png'>))`, built with `os.path.join`.
+4. `app.setWindowIcon(QIcon(<relative path 'assets/whispernib-logo.png'>))`, built with `os.path.join`.
    **[QUIRK]** the path is relative to the working directory, unlike the tray's icons, which
    resolve against the bundle directory; the program relies on being started from the repository
    (or bundle) root.

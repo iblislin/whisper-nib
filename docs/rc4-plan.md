@@ -56,8 +56,8 @@ conversation; each item below states the decided behaviour.
 - New logo: concept 3 (mic + pen nib), Thin line art for large sizes, simplified heavier artwork
   at 16/32 px in the `.ico`, all paths, © 2026 Iblis Lin, Apache-2.0 (notice in `assets/logo/`).
   **Source of truth = SVG** in `assets/logo/` (`logo.svg` large Thin artwork, `logo-small.svg`
-  simplified 16/32 px artwork); a generator script renders `ww-logo.png` and a multi-size
-  `ww-logo.ico` (16, 20, 24, 32, 48, 64, 128, 256 — small sizes from `logo-small.svg`). The app
+  simplified 16/32 px artwork); a generator script renders `whispernib-logo.png` and a multi-size
+  `whispernib-logo.ico` (16, 20, 24, 32, 48, 64, 128, 256 — small sizes from `logo-small.svg`). The app
   window/tray load the SVG where possible (HiDPI rule); PNG/ICO are generated artifacts.
 - Recording indicator: Fomantic label look + Phosphor `record` (red, gentle pulse) "Recording",
   `circle-notch` spinning "Transcribing", `warning-circle` "Error"; theme tokens only.

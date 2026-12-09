@@ -6,7 +6,7 @@
   product was WhisperWriter zh-TW until the 0.2.2 rename (#44, docs/project-rename-design.md).
 
     wix build packaging/windows/WhisperWriter.wxs -arch x64
-        -d Version=0.2.2 -d Variant=app -d IconPath=assets/ww-logo.ico
+        -d Version=0.2.2 -d Variant=app -d IconPath=assets/whispernib-logo.ico
         -d ShimPath=build/shim/WhisperWriter.exe
         -bindpath App=<staged app folder> -o WhisperNib-0.2.2-app.msi
 
