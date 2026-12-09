@@ -21,6 +21,7 @@ asks `docker compose config` when it is installed). What they pin:
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_compose_static
 """
+import ipaddress
 import os
 import re
 import shutil
@@ -35,10 +36,19 @@ COMPOSE = os.path.join(REPO, 'deploy', 'compose')
 WORKFLOW = os.path.join(REPO, '.github', 'workflows', 'server.yml')
 FILES = ('compose.yaml', 'compose.cuda.yaml', 'compose.vulkan.yaml', 'compose.cpu-ci.yaml')
 
-# Same patterns as tests/test_images_static.py: what a public repository must not name.
-INTERNAL = re.compile(
-    r'harbor|cmuh|dtto|/home/(?!(?:ubuntu|whispernib)\b)[a-z]|\b10\.\d{1,3}\.\d{1,3}\.\d{1,3}\b|'
-    r'\b192\.168\.\d+\.\d+\b|\b172\.(1[6-9]|2\d|3[01])\.\d+\.\d+\b', re.I)
+# Public-safety is an ALLOW-list: what the project may name is listed here, everything else
+# fails. A deny-list of internal names would publish those names in this public repository, which
+# is the leak it would guard against, so no internal name, address or host appears in this file.
+ALLOWED_REGISTRIES = frozenset({'ghcr.io', 'docker.io', 'quay.io'})
+ALLOWED_URL_HOSTS = frozenset({'127.0.0.1', 'localhost', 'backend', 'gateway', 'github.com',
+                               'raw.githubusercontent.com', 'huggingface.co'})
+EXAMPLE_HOST = re.compile(r'(^|\.)example(\.(com|org|net))?$')   # reserved for documentation
+CONTAINER_HOME_USERS = frozenset({'ubuntu', 'whispernib'})
+DEFAULT_EXPANSION = re.compile(r'\$\{[A-Za-z_][A-Za-z0-9_]*:-([^}]*)\}')
+REQUIRED_EXPANSION = re.compile(r'\$\{[A-Za-z_][A-Za-z0-9_]*:\?[^}]*\}')
+IP_SHAPED = re.compile(r'(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])')
+URL_HOST = re.compile(r'https?://([A-Za-z0-9.\-]+)')
+HOME_PATH = re.compile(r'/home/([A-Za-z0-9_.\-]+)')
 # A key file inside the repository, or the host-driver workaround, never belongs in the project.
 FORBIDDEN = re.compile(r'nvlibs|\.api_key|\.pem\b|\.p12\b|id_rsa|\.key\b', re.I)
 # In the YAML files only (the prose may link to server/): a mount or secret out of server/.
@@ -82,6 +92,72 @@ def gateway_settings():
     return names - {'model_config'}
 
 
+def resolve_defaults(text):
+    """`${VAR:-default}` becomes `default`; a required `${VAR:?...}` becomes a placeholder."""
+    return REQUIRED_EXPANSION.sub('VERSION', DEFAULT_EXPANSION.sub(r'\1', text))
+
+
+def image_problems(ref):
+    """Problems with an image reference once its defaults are expanded: a registry host that is
+    not one of the three public ones."""
+    resolved = resolve_defaults(ref)
+    parts = resolved.split('/')
+    if len(parts) > 1 and ('.' in parts[0] or ':' in parts[0] or parts[0] == 'localhost'):
+        if parts[0] not in ALLOWED_REGISTRIES:
+            return ['registry host not in the allow-list: ' + parts[0]]
+    return []
+
+
+def mount_source_problems(source):
+    """A bind-mount or secret source must be a named volume or a relative path."""
+    resolved = resolve_defaults(source)
+    if '/' not in resolved and not resolved.startswith('.'):
+        return []                          # a named volume
+    if resolved.startswith(('./', '../')):
+        return []
+    return ['host path is not relative: ' + resolved]
+
+
+def address_problems(text):
+    """Private, link-local or reserved IP literals (loopback and the unspecified address are
+    fine: they name this host)."""
+    found = []
+    for token in IP_SHAPED.findall(text):
+        try:
+            ip = ipaddress.ip_address(token)
+        except ValueError:
+            continue
+        if (ip.is_private or ip.is_link_local or ip.is_reserved) and not (
+                ip.is_loopback or ip.is_unspecified):
+            found.append('private address ' + token)
+    return found
+
+
+def host_problems(text):
+    """URL hosts outside the allow-list, and home paths of anyone but the container users."""
+    found = []
+    for host in URL_HOST.findall(text):
+        if host not in ALLOWED_URL_HOSTS and not EXAMPLE_HOST.search(host):
+            found.append('URL host not in the allow-list: ' + host)
+    for user in HOME_PATH.findall(text):
+        if user not in CONTAINER_HOME_USERS:
+            found.append('home path of a host user: /home/' + user)
+    return found
+
+
+def exposure_problems(text):
+    return address_problems(text) + host_problems(text)
+
+
+def volume_sources(service):
+    for entry in service.get('volumes') or []:
+        if isinstance(entry, dict):
+            if entry.get('type') == 'bind' or '/' in str(entry.get('source', '')):
+                yield str(entry.get('source', ''))
+        else:
+            yield str(entry).split(':')[0]
+
+
 class ProjectFilesTests(unittest.TestCase):
 
     def test_every_file_of_the_project_exists_and_is_yaml(self):
@@ -94,15 +170,6 @@ class ProjectFilesTests(unittest.TestCase):
     def test_base_file_has_the_gateway_and_the_backend(self):
         services = load('compose.yaml')['services']
         self.assertTrue({'gateway', 'backend'} <= set(services))
-
-    def test_no_internal_host_name_private_address_or_home_path_in_any_file(self):
-        checked = 0
-        for fname in sorted(os.listdir(COMPOSE)):
-            full = os.path.join(COMPOSE, fname)
-            for n, line in enumerate(read(full).splitlines(), 1):
-                self.assertIsNone(INTERNAL.search(line), f'{fname}:{n}: {line.strip()}')
-            checked += 1
-        self.assertGreaterEqual(checked, 6)    # the control: the walk really read the files
 
     def test_no_file_names_a_key_file_in_the_repository_or_the_driver_workaround(self):
         for fname in FILES + ('.env.example', 'README.md'):
@@ -119,6 +186,91 @@ class ProjectFilesTests(unittest.TestCase):
             self.assertIsNotNone(FORBIDDEN.search(sample), sample)
         self.assertIsNotNone(FORBIDDEN_SOURCE.search('file: ../../server/keys.db'))
         self.assertIsNone(FORBIDDEN.search('file: ${BACKEND_KEY_FILE:-./secrets/backend-key}'))
+
+
+class PublicSafetyTests(unittest.TestCase):
+    """An allow-list: the project may name only the public registries, relative mount paths,
+    loopback publishing, reserved example hosts and the listed URL hosts."""
+
+    def project_texts(self):
+        out = {}
+        for fname in sorted(os.listdir(COMPOSE)):
+            out['deploy/compose/' + fname] = read(os.path.join(COMPOSE, fname))
+        job = yaml.safe_load(read(WORKFLOW))['jobs']['compose-smoke']
+        out['server.yml compose-smoke'] = '\n'.join(
+            [str(job.get('env', ''))] + [str(s.get('run', '')) for s in job['steps']])
+        return out
+
+    def test_every_image_registry_is_one_of_the_public_ones_or_absent(self):
+        checked = 0
+        for name in FILES:
+            for svc, body in (load(name).get('services') or {}).items():
+                if 'image' in body:
+                    checked += 1
+                    self.assertEqual(image_problems(body['image']), [], f'{name} {svc}')
+        self.assertGreaterEqual(checked, 4)     # the control: images were really read
+
+    def test_the_registry_prefix_in_the_env_example_is_public_or_empty(self):
+        for line in read(path('.env.example')).splitlines():
+            if line.startswith('IMAGE_PREFIX='):
+                value = line.partition('=')[2].strip()
+                self.assertEqual(image_problems(value + 'whisper-server:1.0.0'), [], value)
+                break
+        else:
+            self.fail('IMAGE_PREFIX is not in .env.example')
+
+    def test_every_bind_mount_and_secret_source_is_a_named_volume_or_a_relative_path(self):
+        seen = 0
+        for name in FILES:
+            doc = load(name)
+            for svc, body in (doc.get('services') or {}).items():
+                for source in volume_sources(body):
+                    seen += 1
+                    self.assertEqual(mount_source_problems(source), [], f'{name} {svc}')
+            for secret, body in (doc.get('secrets') or {}).items():
+                seen += 1
+                self.assertEqual(mount_source_problems(str(body['file'])), [], f'{name} {secret}')
+        self.assertGreaterEqual(seen, 5)        # the control
+
+    def test_every_published_host_ip_is_loopback_after_defaults(self):
+        seen = 0
+        for name in FILES:
+            for svc, body in (load(name).get('services') or {}).items():
+                for port in body.get('ports') or []:
+                    seen += 1
+                    self.assertEqual(resolve_defaults(str(port)).split(':')[0], '127.0.0.1',
+                                     f'{name} {svc}')
+        self.assertGreaterEqual(seen, 1)
+
+    def test_no_private_address_url_host_or_foreign_home_path_in_the_project(self):
+        texts = self.project_texts()
+        self.assertGreaterEqual(len(texts), 8)
+        self.assertTrue(any('127.0.0.1' in t for t in texts.values()))   # the walk read content
+        for where, text in texts.items():
+            self.assertEqual(exposure_problems(text), [], where)
+
+    def test_the_checkers_do_flag_what_they_are_meant_to(self):
+        private = '.'.join(['10', '0', '0', '5'])
+        private_b = '.'.join(['192', '168', '1', '9'])
+        link_local = '.'.join(['169', '254', '1', '1'])
+        self.assertTrue(image_problems('${IMAGE_PREFIX:-registry.example.internal/team/}whisper-server:1'))
+        self.assertTrue(image_problems('registry.example.internal/team/whisper-server:1'))
+        self.assertTrue(image_problems('registry.example.internal:5000/whisper-server:1'))
+        self.assertEqual(image_problems('${IMAGE_PREFIX:-}whisper-server:${V:?x}'), [])
+        self.assertEqual(image_problems('${IMAGE_PREFIX:-ghcr.io/example-org/}whisper-server:1'), [])
+        self.assertTrue(mount_source_problems('/srv/example/models'))
+        self.assertTrue(mount_source_problems('${DIR:-/srv/example}'))
+        self.assertTrue(mount_source_problems('~/models'))
+        self.assertEqual(mount_source_problems('${DIR:-./models}'), [])
+        self.assertEqual(mount_source_problems('keydb'), [])
+        for ip in (private, private_b, link_local):
+            self.assertTrue(address_problems('host ' + ip + ' x'), ip)
+        self.assertEqual(address_problems('127.0.0.1 and 0.0.0.0 and 1.1.1.1 and 0.2.1'), [])
+        self.assertTrue(host_problems('http://registry.example.internal/x'))
+        self.assertTrue(host_problems('curl https://git.corp.invalid/a'))
+        self.assertEqual(host_problems('http://registry.example.org/x http://127.0.0.1:1/'), [])
+        self.assertTrue(host_problems('/home/someone/models'))
+        self.assertEqual(host_problems('/home/ubuntu/speaches'), [])
 
 
 class ImageTests(unittest.TestCase):
