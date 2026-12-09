@@ -47,6 +47,7 @@ has no CPU fallback of its own after device init.
 import atexit
 import collections
 import io
+import json
 import logging
 import logging.handlers
 import ntpath
@@ -631,20 +632,29 @@ def max_context_for(prompt, prompt_tokens):
     return min(prompt_tokens, WHISPER_MAX_PROMPT_TOKENS) + 1
 
 
-def build_request_fields(opts, prompt_tokens):
+RESPONSE_TEXT = 'text'
+RESPONSE_VERBOSE_JSON = 'verbose_json'
+
+
+def build_request_fields(opts, prompt_tokens, response_format=RESPONSE_TEXT):
     """
     The multipart fields of one /inference request, as (name, value) string pairs.
 
     Args:
         opts (dict): parse_options() output.
         prompt_tokens (int | None): whisper.cpp's token count for opts['hotwords'].
+        response_format (str): 'text' (dictation) or 'verbose_json' (segments with times).
+            verbose_json also sends no_language_probabilities=true: without it server.cpp
+            v1.9.6 runs a language auto-detect pass for every request (the field is read per
+            request, server.cpp line 627).
 
     Returns:
-        list[tuple[str, str]]: every decoding option the server would otherwise default.
+        list[tuple[str, str]]: every decoding option the server would otherwise default. A
+            fresh list on every call, so a request never shares fields with the next one.
     """
     prompt = opts['hotwords']
     fields = [
-        ('response_format', 'text'),
+        ('response_format', response_format),
         ('language', opts['language']),
         ('temperature', f"{opts['temperature']:.2f}"),
         ('temperature_inc', f'{TEMPERATURE_INC:.2f}'),
@@ -661,6 +671,8 @@ def build_request_fields(opts, prompt_tokens):
     fields.append(('vad', 'true' if opts['vad'] else 'false'))
     if opts['vad']:
         fields += list(VAD_FIELDS)
+    if response_format == RESPONSE_VERBOSE_JSON:
+        fields.append(('no_language_probabilities', 'true'))
     return fields
 
 
@@ -708,6 +720,39 @@ def text_from_response(body):
     faster-whisper's segments are in transcribe_local and as the iOS app does.
     """
     return body.replace('\r\n', '\n').replace('\n', '')
+
+
+def segments_from_verbose_json(body):
+    """
+    The timed segments of a response_format=verbose_json reply.
+
+    Args:
+        body (str): the reply body (server.cpp v1.9.6 lines 1074-1110: segments[].text, and
+            segments[].start / .end in seconds, written as centiseconds * 0.01).
+
+    Returns:
+        list[tuple[float, float, str]]: (start, end, text) per segment; the text unchanged
+            (it carries its own leading space, as in text_from_response).
+
+    Raises:
+        WhisperCppError: the body is not a verbose_json object, or a segment has no times
+            (the server leaves them out when the request says no_timestamps).
+    """
+    try:
+        data = json.loads(body)
+    except ValueError as e:
+        raise WhisperCppError(f'whisper-server did not answer verbose_json: {e}') from e
+    rows = data.get('segments') if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        raise WhisperCppError('whisper-server did not answer verbose_json: no segments list')
+    segments = []
+    for row in rows:
+        try:
+            segments.append((float(row['start']), float(row['end']), str(row['text'])))
+        except (KeyError, TypeError, ValueError) as e:
+            raise WhisperCppError('whisper-server reply has a segment without a timestamp '
+                                  f'({type(e).__name__}); timestamps must be on') from e
+    return segments
 
 
 def free_port():
@@ -1186,6 +1231,23 @@ class WhisperCppBackend:
         An HTTP error reply (the server is alive but refused or failed the request) is
         raised at once, without a restart.
         """
+        return self._request(audio, sample_rate, RESPONSE_TEXT)
+
+    def transcribe_segments(self, audio, sample_rate=16000):
+        """
+        Timed transcription of int16 mono audio: (start, end, text) per segment, in seconds
+        from the start of `audio`, raw (before post-processing).
+
+        The same request path as transcribe(): one restart and retry when the server is gone,
+        the GPU-to-CPU fallback, the same logging. Only the reply format differs.
+
+        Raises:
+            WhisperCppError: as transcribe(), or when the reply is not verbose_json with times.
+        """
+        return self._request(audio, sample_rate, RESPONSE_VERBOSE_JSON)
+
+    def _request(self, audio, sample_rate, response_format):
+        """One transcription request with the restart-once logic; the reply parsed per format."""
         wav = wav_bytes(audio, sample_rate)
         seconds = len(audio) / float(sample_rate or 16000)
         with self._lock:
@@ -1196,20 +1258,27 @@ class WhisperCppBackend:
                     if not self.server.alive():
                         raise ConnectionError(f'whisper-server is not running (exit code '
                                               f'{getattr(self.server.proc, "returncode", None)})')
-                    fields = build_request_fields(self.opts, self.prompt_tokens)
+                    fields = build_request_fields(self.opts, self.prompt_tokens, response_format)
                     t0 = time.monotonic()
                     progress = transcribe_progress.current()
                     reporting = progress is not None and progress.active
                     if reporting:
                         self.server.progress_hook = progress.report     # 0.3.0: the bar's real value
                     try:
-                        text = text_from_response(self.server.infer(fields, wav))
+                        body = self.server.infer(fields, wav)
                     finally:
                         if reporting:
                             self.server.progress_hook = None
-                    self.server_log.event(f'request {n}: {seconds:.1f} s audio -> {len(text.strip())} chars '
+                    if response_format == RESPONSE_VERBOSE_JSON:
+                        result = segments_from_verbose_json(body)
+                        size = (f'{len(result)} segments, '
+                                f'{sum(len(text.strip()) for _, _, text in result)} chars')
+                    else:
+                        result = text_from_response(body)
+                        size = f'{len(result.strip())} chars'
+                    self.server_log.event(f'request {n}: {seconds:.1f} s audio -> {size} '
                                           f'in {time.monotonic() - t0:.2f} s on {self.vendor}')
-                    return text
+                    return result
                 except urllib.error.HTTPError as e:
                     self.server_log.event(f'request {n}: HTTP {e.code}')
                     raise WhisperCppError(f'whisper-server answered HTTP {e.code} '
