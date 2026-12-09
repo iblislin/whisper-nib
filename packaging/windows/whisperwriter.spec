@@ -11,7 +11,8 @@
 # bundle; packaging/windows/stage.ps1 copies them next to the executable afterwards.
 import os
 
-from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_dynamic_libs
+from PyInstaller.utils.hooks import (collect_all, collect_data_files, collect_dynamic_libs,
+                                     collect_submodules)
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, '..', '..'))
 SRC = os.path.join(ROOT, 'src')
@@ -80,6 +81,12 @@ binaries = collect_dynamic_libs('opencc')
 _pc_datas, _pc_binaries, _pc_hidden = collect_all('pydantic_core')
 datas += _pc_datas
 binaries += _pc_binaries
+# fomantic-qt (#16) reads its Lato fonts, Phosphor icons, check-mark font, divider image and flag
+# images from files next to its modules (assets/, icons/, noto/): collect them all, and list every
+# module as a hidden import (each family imports its own submodule, so none is found by analysis
+# until it is adopted). The selftest counts these files in the frozen app and CI fails the build
+# if any kind is missing (selftest.add_fomantic, ci.check_fomantic).
+datas += collect_data_files('fomantic_qt')
 
 hiddenimports = [
     # imported inside functions or under `if __name__ == '__main__'`
@@ -130,6 +137,8 @@ hiddenimports = [
     # pynput picks its backend by platform at run time
     'pynput.keyboard._win32', 'pynput.mouse._win32', 'pynput._util.win32',
     'opencc',
+    # #16: the widget library, every module (see the comment at collect_data_files above)
+    *collect_submodules('fomantic_qt'),
 ]
 
 excludes = [

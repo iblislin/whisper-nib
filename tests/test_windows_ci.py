@@ -478,7 +478,9 @@ class PydanticInTheFrozenApp(unittest.TestCase):
                 'server_log': log, 'vendor': 'cpu', 'update_token': 'absent',
                 'load_s': 1.0, 'transcribe_s': 2.0,
                 'pydantic': '2.14.4', 'pydantic_core': '2.50.5', 'chime_found': True,
-                'token_probe': 'Claude Code, glab snippet, MCP', 'token_probe_count': 11}
+                'token_probe': 'Claude Code, glab snippet, MCP', 'token_probe_count': 11,
+                'fomantic_qt': {'fonts': 3, 'checkbox_font': True, 'divider_image': True,
+                                'icons': 37, 'noto_flags': 10}}
 
     def check(self, rep):
         with contextlib.redirect_stdout(io.StringIO()):
@@ -506,6 +508,61 @@ class PydanticInTheFrozenApp(unittest.TestCase):
             spec = f.read()
         self.assertIn("'whisperwriter.config_models'", spec)
         self.assertIn("collect_all('pydantic_core')", spec)
+
+
+class FomanticQtInTheFrozenApp(unittest.TestCase):
+    """#16 Task A1: fomantic-qt reads its fonts, icons and flags from files next to its modules,
+    so the frozen app must carry them. The selftest counts the files it finds where the package
+    lives (inside the MSI that is _internal/fomantic_qt); CI fails a report that lacks any."""
+
+    def good_report(self, tmp):
+        return PydanticInTheFrozenApp('good_report').good_report(tmp)
+
+    def check(self, rep):
+        with contextlib.redirect_stdout(io.StringIO()):
+            ci.check_selftest_report(rep)
+
+    def test_the_selftest_counts_what_the_installed_package_has(self):
+        sys.path.insert(0, os.path.join(REPO, 'src'))
+        from whisperwriter import selftest
+        report = {}
+        with contextlib.redirect_stdout(io.StringIO()):
+            selftest.add_fomantic(report)
+        found = report['fomantic_qt']
+        self.assertGreaterEqual(found['fonts'], 3)              # Regular, Bold, Italic
+        self.assertTrue(found['checkbox_font'])
+        self.assertTrue(found['divider_image'])
+        self.assertGreater(found['icons'], 0)
+        self.assertGreater(found['noto_flags'], 0)
+
+    def test_a_report_with_every_file_passes_and_each_missing_kind_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.check(self.good_report(tmp))                    # control: the full report passes
+            for spoil in ({'fonts': 0}, {'fonts': 2}, {'checkbox_font': False},
+                          {'divider_image': False}, {'icons': 0}, {'noto_flags': 0}):
+                rep = self.good_report(tmp)
+                rep['fomantic_qt'] = dict(rep['fomantic_qt'], **spoil)
+                with self.assertRaises(SystemExit, msg=str(spoil)):
+                    self.check(rep)
+
+    def test_a_report_that_could_not_import_the_package_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for bad in (None, {'error': 'No module named fomantic_qt'}):
+                rep = self.good_report(tmp)
+                if bad is None:
+                    del rep['fomantic_qt']
+                else:
+                    rep['fomantic_qt'] = bad
+                with self.assertRaises(SystemExit, msg=str(bad)):
+                    self.check(rep)
+
+    def test_the_no_model_report_is_checked_too(self):
+        sys.path.insert(0, os.path.join(REPO, 'tests'))
+        from test_ci_app_only import no_model_report
+        with contextlib.redirect_stdout(io.StringIO()):
+            ci.check_no_model_report(no_model_report())          # control
+            with self.assertRaises(SystemExit):
+                ci.check_no_model_report(no_model_report(fomantic_qt={'fonts': 0}))
 
 
 class F16Transition(unittest.TestCase):
