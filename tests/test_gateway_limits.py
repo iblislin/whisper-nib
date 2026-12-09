@@ -377,6 +377,7 @@ class LimitsCase(unittest.TestCase):
         self.tmp = self._tmp.name
         self.addCleanup(self._tmp.cleanup)
         self.clock = Clock()
+        self.threads = []
 
     def build(self, backend, **settings):
         key_file = os.path.join(self.tmp, 'keys')
@@ -394,6 +395,25 @@ class LimitsCase(unittest.TestCase):
         self.addCleanup(client.__exit__, None, None, None)
         return client
 
+    def start(self, client, outcome, name, audio=None):
+        """POST in a thread; the reply lands in outcome[name]."""
+        thread = threading.Thread(target=lambda: outcome.__setitem__(name, post(client, audio)),
+                                  daemon=True)
+        self.threads.append(thread)
+        thread.start()
+        return thread
+
+    def hold(self, gate):
+        """Call right after client(). Cleanups run last-in first, so even after a failed
+        assertion the gate opens, then every start()ed thread is joined, and only then does the
+        client shut down: a TestClient closed with requests in flight can hang."""
+        self.addCleanup(self.join_threads)
+        self.addCleanup(gate.set)
+
+    def join_threads(self):
+        for thread in self.threads:
+            thread.join(WAIT)
+
 
 class QueueEndpointTest(LimitsCase):
     def parked(self, client):
@@ -402,17 +422,11 @@ class QueueEndpointTest(LimitsCase):
         client.app.state.decode_queue.on_wait = event.set
         return event
 
-    def start(self, client, outcome, name):
-        thread = threading.Thread(target=lambda: outcome.__setitem__(name, post(client)),
-                                  daemon=True)
-        thread.start()
-        return thread
-
     def test_queue_full_is_503_with_retry_after(self):
         gate, started = threading.Event(), threading.Event()
         backend = backends.FakeBackend(gate=gate, started=started)
         client = self.client(backend, queue_max=1, queue_timeout_s=60)
-        self.addCleanup(gate.set)
+        self.hold(gate)
         parked = self.parked(client)
         outcome = {}
         first = self.start(client, outcome, 'first')
@@ -437,7 +451,7 @@ class QueueEndpointTest(LimitsCase):
         gate, started = threading.Event(), threading.Event()
         backend = backends.FakeBackend(gate=gate, started=started)
         client = self.client(backend, queue_max=4, queue_timeout_s=0.1)
-        self.addCleanup(gate.set)
+        self.hold(gate)
         outcome = {}
         first = self.start(client, outcome, 'first')
         self.assertTrue(started.wait(WAIT))
@@ -456,7 +470,7 @@ class QueueEndpointTest(LimitsCase):
         gate, started = threading.Event(), threading.Event()
         backend = backends.FakeBackend(gate=gate, started=started)
         client = self.client(backend, queue_max=1, queue_timeout_s=60)
-        self.addCleanup(gate.set)
+        self.hold(gate)
         parked = self.parked(client)
         outcome = {}
         threads = [self.start(client, outcome, 'decoding')]
@@ -482,7 +496,7 @@ class QueueEndpointTest(LimitsCase):
         gate, started = threading.Event(), threading.Event()
         backend = backends.FakeBackend(gate=gate, started=started)
         client = self.client(backend, max_concurrent=2, queue_max=0)
-        self.addCleanup(gate.set)
+        self.hold(gate)
         outcome = {}
         first = self.start(client, outcome, 'first')
         self.assertTrue(started.wait(WAIT))
@@ -499,7 +513,7 @@ class QueueEndpointTest(LimitsCase):
         gate, started = threading.Event(), threading.Event()
         backend = backends.FakeBackend(gate=gate, started=started)
         client = self.client(backend, queue_max=0)
-        self.addCleanup(gate.set)
+        self.hold(gate)
         outcome = {}
         first = self.start(client, outcome, 'first')
         self.assertTrue(started.wait(WAIT))
@@ -621,12 +635,9 @@ class QuotaEndpointTest(LimitsCase):
         gate, started = threading.Event(), threading.Event()
         backend = backends.FakeBackend(gate=gate, started=started)
         client = self.client(backend, queue_max=0, daily_audio_seconds=1)
-        self.addCleanup(gate.set)
+        self.hold(gate)
         outcome = {}
-        thread = threading.Thread(
-            target=lambda: outcome.__setitem__('first', post(client, audio=tiny_wav(0.3))),
-            daemon=True)
-        thread.start()
+        thread = self.start(client, outcome, 'first', audio=tiny_wav(0.3))
         self.assertTrue(started.wait(WAIT))
         for _ in range(5):      # 503 from the full queue; five charged 0.3 s would be 1.5 s
             self.assertEqual(post(client, audio=tiny_wav(0.3)).status_code, 503)
