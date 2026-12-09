@@ -3,10 +3,10 @@
 """
 Render the logo's generated files from its SVG sources (the source of truth):
 
-    assets/ww-logo.png   256 px, engraved, from logo.svg (window icon)
-    assets/ww-logo.ico   16, 20, 24, 32, 48, 64, 128, 256 px (the executable and MSI icon, and
-                         the tray icon while idle): 16 and 20 px flat from logo-small.svg,
-                         24 px and up engraved from logo.svg
+    assets/whispernib-logo.png   256 px, engraved, from logo.svg (window icon)
+    assets/whispernib-logo.ico   16, 20, 24, 32, 48, 64, 128, 256 px (the executable and
+                                 MSI icon, and the tray icon while idle): 16 and 20 px flat
+                                 from logo-small.svg, 24 px and up engraved from logo.svg
 
     python assets/logo/make_logo.py [--sheet DIR]
 
@@ -338,10 +338,11 @@ def main(argv=None):
         print(f'shift control {px} px: measured {measured:.3f}, expected {expected:.3f}')
     with tempfile.TemporaryDirectory() as workdir:
         entries = render_entries(workdir)
-        write_ico(entries, os.path.join(ASSETS, 'ww-logo.ico'), workdir)
-        if not entry_image(PNG_PX).save(os.path.join(ASSETS, 'ww-logo.png'), 'PNG'):
-            sys.exit('make_logo.py: cannot write ww-logo.png')
-        print('wrote', os.path.join(ASSETS, 'ww-logo.ico'), 'and', os.path.join(ASSETS, 'ww-logo.png'))
+        write_ico(entries, os.path.join(ASSETS, 'whispernib-logo.ico'), workdir)
+        if not entry_image(PNG_PX).save(os.path.join(ASSETS, 'whispernib-logo.png'), 'PNG'):
+            sys.exit('make_logo.py: cannot write whispernib-logo.png')
+        print('wrote', os.path.join(ASSETS, 'whispernib-logo.ico'), 'and',
+              os.path.join(ASSETS, 'whispernib-logo.png'))
         if args.sheet:
             print('wrote', write_sheet(entries, args.sheet, workdir))
 

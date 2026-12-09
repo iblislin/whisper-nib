@@ -174,20 +174,20 @@ class LogoColours(unittest.TestCase):
 
 class Logo(unittest.TestCase):
     def test_ww_logo_png_is_256_px(self):
-        self.assertEqual(load(os.path.join(ASSETS, 'ww-logo.png')).size().toTuple(), (256, 256))
+        self.assertEqual(load(os.path.join(ASSETS, 'whispernib-logo.png')).size().toTuple(), (256, 256))
 
     def test_ico_holds_every_size_from_16_to_256(self):
-        entries = ico_entries(os.path.join(ASSETS, 'ww-logo.ico'))
+        entries = ico_entries(os.path.join(ASSETS, 'whispernib-logo.ico'))
         self.assertEqual(sorted(entries), list(ICO_SIZES))
         for px, image in entries.items():
             self.assertEqual(image.height(), px)
 
     def test_the_png_is_the_engraved_artwork(self):
-        png = load(os.path.join(ASSETS, 'ww-logo.png'))
+        png = load(os.path.join(ASSETS, 'whispernib-logo.png'))
         self.assertLess(mean_abs_diff(png, make_logo.entry_image(256)), 1.0)
 
     def test_entries_of_24_px_and_up_are_engraved_and_16_and_20_are_flat(self):
-        entries = ico_entries(os.path.join(ASSETS, 'ww-logo.ico'))
+        entries = ico_entries(os.path.join(ASSETS, 'whispernib-logo.ico'))
         self.assertEqual(sorted(entries), list(ICO_SIZES), 'control: the ico was read')
         for px, image in entries.items():
             expected = make_logo.entry_image(px)

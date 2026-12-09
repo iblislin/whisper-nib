@@ -450,7 +450,7 @@ class WhisperWriterApp(QObject):
         apply_theme(self.app)
         keep_running_without_windows(self.app)
         # Relative to the working directory, unlike the tray's icons (bundle-relative).
-        self.app.setWindowIcon(QIcon(os.path.join('assets', 'ww-logo.png')))
+        self.app.setWindowIcon(QIcon(os.path.join('assets', 'whispernib-logo.png')))
 
         ConfigManager.initialize()
         # 0.2.1 #63: the folder downloads go to and the model path's picker opens in; a

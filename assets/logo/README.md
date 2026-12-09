@@ -3,16 +3,16 @@
 A microphone whose stand ends in a pen nib, **carved into a pale blue (`#DFF0FF`) rounded
 square and lit from above** (rc.5 "C2-high", chosen 2026-12-06, issue #3). © 2026 Iblis Lin,
 Apache-2.0 (see `LICENSE`). **This logo replaces upstream WhisperWriter's**
-(savbell/whisper-writer), whose `ww-logo.png` / `ww-logo.ico` it overwrites under the same
-file names.
+(savbell/whisper-writer). Upstream's logo files used the old `ww-` prefix; this repository's
+are `whispernib-logo.png` and `whispernib-logo.ico` (renamed on 2026-12-09).
 
 | file | what | edit? |
 |---|---|---|
 | `logo.svg` | large artwork, Phosphor-Thin strokes (8 on a 256 grid), for 24 px and up; the FLAT view (glyph in the floor colour `#4A8CC8`) | **source** |
 | `logo-small.svg` | simplified artwork for 16 and 20 px: strokes 24, solid nib, no breather hole or slit; flat | **source** |
 | `make_logo.py` | enlarges the glyph 1.10, applies the engraving, writes the two files below | script |
-| `../ww-logo.png` | 256 px, engraved, from `logo.svg` (window icon) | generated |
-| `../ww-logo.ico` | 16 and 20 px flat from `logo-small.svg`; 24, 32, 48, 64, 128, 256 px engraved from `logo.svg` (executable and MSI icon; tray icon while idle) | generated |
+| `../whispernib-logo.png` | 256 px, engraved, from `logo.svg` (window icon) | generated |
+| `../whispernib-logo.ico` | 16 and 20 px flat from `logo-small.svg`; 24, 32, 48, 64, 128, 256 px engraved from `logo.svg` (executable and MSI icon; tray icon while idle) | generated |
 
 Both SVGs are paths only (no text, no fonts), so they render the same everywhere.
 

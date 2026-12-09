@@ -69,7 +69,7 @@ files with upstream-attributed lines: 14; lines: 375
      9 / 202    LICENSE  {'Sav Bell': 9}
      5 / 29     .gitignore  {'Sav Bell': 5}
      2 / 333    src/ui/status_page.py  {'Sav Bell': 2}
-     2 / 77     assets/ww-logo.png  {'Sav Bell': 2}
+     2 / 77     assets/whispernib-logo.png  {'Sav Bell': 2}
      2 / 5      assets/pencil.png  {'Sav Bell': 2}
      2 / 3      assets/microphone.png  {'Sav Bell': 2}
      1 / 1016   tests/test_updater.py  {'Sav Bell': 1}
@@ -93,7 +93,7 @@ fixes.
 | `.gitignore` | 5 | the patterns `__pycache__/`, `*.py[cod]`, `.pytest_cache/`, `config.yaml` (cache and file names that Python, pytest and the application fix) and one blank line |
 | `src/ui/status_page.py`, `src/semantic_qt/form.py`, `src/semantic_qt/toggle.py` | 2, 1, 1 | `painter = QPainter(self)` and `painter.setRenderHint(QPainter.Antialiasing)`: the one way to ask Qt for antialiasing |
 | `tests/test_updater.py` | 1 | `from ui.settings_window import SettingsWindow` (an import) |
-| `assets/ww-logo.png`, `assets/pencil.png`, `assets/microphone.png` | 2, 2, 2 | binary files: the scan splits a PNG at its newline bytes, and the `\x89PNG` signature line is the same in every PNG. The images themselves are ours (blob ids differ from upstream's at `370333b`: `ww-logo.png` b77d381 vs 539e5ce, `pencil.png` 854ed0e vs 9a6e740, `microphone.png` 0eb968d vs 0041b9b) |
+| `assets/whispernib-logo.png`, `assets/pencil.png`, `assets/microphone.png` | 2, 2, 2 | binary files: the scan splits a PNG at its newline bytes, and the `\x89PNG` signature line is the same in every PNG. The images themselves are ours (blob ids differ from upstream's at `370333b`: `whispernib-logo.png` (then named with the old `ww-` prefix) b77d381 vs 539e5ce, `pencil.png` 854ed0e vs 9a6e740, `microphone.png` 0eb968d vs 0041b9b) |
 
 ## Inventory 2026-12-06 (HEAD = rc.4 wave 1 merged; kept as the history of the rewrite)
 

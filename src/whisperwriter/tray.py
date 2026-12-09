@@ -68,10 +68,10 @@ def _asset(name):
 
 def logo_icon():
     """The app logo: the .ico, which carries artwork per size, else the 256 px PNG."""
-    ico = QIcon(_asset('ww-logo.ico'))
+    ico = QIcon(_asset('whispernib-logo.ico'))
     if ico.availableSizes():
         return ico
-    return QIcon(_asset('ww-logo.png'))
+    return QIcon(_asset('whispernib-logo.png'))
 
 
 class Tray(QObject):

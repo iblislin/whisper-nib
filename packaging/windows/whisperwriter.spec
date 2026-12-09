@@ -51,7 +51,7 @@ datas = [
     # the multilingual Whisper tokenizer (MIT, openai/whisper-large-v3-turbo) the token counters
     # use when there is no model cache (rc.6 item 5): prompt_budget.bundled_tokenizer_file
     (os.path.join(ASSETS, 'whisper-tokenizer.json'), 'assets'),
-    (os.path.join(ASSETS, 'ww-logo.ico'), 'assets'),
+    (os.path.join(ASSETS, 'whispernib-logo.ico'), 'assets'),
     # Phosphor Icons (MIT): the SVGs src/whisperwriter/icons.py and the correction popup render at run time,
     # plus the licence notice.
     (os.path.join(ASSETS, 'phosphor', '*.svg'), os.path.join('assets', 'phosphor')),
@@ -220,7 +220,7 @@ exe = EXE(
     exclude_binaries=True,
     name=APP_NAME,
     console=False,              # tray app; output goes to whisperwriter.log in the user data folder
-    icon=os.path.join(ASSETS, 'ww-logo.ico'),
+    icon=os.path.join(ASSETS, 'whispernib-logo.ico'),
     version=_version_file,
     upx=False,
 )

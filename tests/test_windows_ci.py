@@ -686,8 +686,8 @@ class RenameShimSource(unittest.TestCase):
         self.assertIn('UseShellExecute = false', code)
 
     def test_the_workflow_embeds_the_app_icon_and_checks_it(self):
-        self.assertIn(r'/win32icon:assets\ww-logo.ico', self.workflow)
-        self.assertIn('ci.py check-shim build/shim/WhisperWriter.exe --icon assets/ww-logo.ico', self.workflow)
+        self.assertIn(r'/win32icon:assets\whispernib-logo.ico', self.workflow)
+        self.assertIn('ci.py check-shim build/shim/WhisperWriter.exe --icon assets/whispernib-logo.ico', self.workflow)
 
     def test_check_shim_accepts_a_small_executable_and_refuses_the_rest(self):
         with tempfile.TemporaryDirectory() as t:
@@ -742,7 +742,7 @@ class ShimIcon(unittest.TestCase):
     APP_SIZES = [(16, 16), (20, 20), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
 
     def test_the_app_icon_has_the_sizes_this_test_assumes(self):
-        with open(os.path.join(REPO, 'assets', 'ww-logo.ico'), 'rb') as f:
+        with open(os.path.join(REPO, 'assets', 'whispernib-logo.ico'), 'rb') as f:
             self.assertEqual(ci.ico_sizes(f.read()), self.APP_SIZES)
 
     def test_the_resource_reader_finds_the_icon_group(self):

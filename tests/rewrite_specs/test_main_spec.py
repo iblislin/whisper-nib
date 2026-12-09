@@ -404,7 +404,7 @@ class ConstructionSpec(Base):
         self.launch()
         self.assertIn(('apply_theme', self.fake_app), self.calls)
         self.assertIn(('quit_policy', False), self.calls)
-        self.assertIn(('QIcon', os.path.join('assets', 'ww-logo.png')), self.calls)
+        self.assertIn(('QIcon', os.path.join('assets', 'whispernib-logo.png')), self.calls)
         self.fake_app.setWindowIcon.assert_called_once_with('ICON')
 
     def test_the_interface_language_comes_from_misc_ui_language(self):

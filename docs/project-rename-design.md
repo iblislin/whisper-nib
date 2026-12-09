@@ -264,7 +264,7 @@ Python 模組、設定鍵、`WHISPERWRITER_*` 環境變數、翻譯目錄檔名�
      mutex／pipe**——新 exe 自己決定要成為 primary 還是叫醒已在執行的那一個。新 exe 不存在時跳出錯誤對話框並回傳 2。
      原始碼 `packaging/windows/shim/LegacyPathShim.cs`。
    - **使用者自己建的捷徑**（使用者提問，2026-12-08）：MSI 只建開始功能表捷徑，但使用者可能自己在桌面、工作列或「啟動」資料夾建了
-     指向舊 `WhisperWriter.exe` 的捷徑，這些捷徑的**圖示取自它指向的 exe**。所以 shim 以 `/win32icon:assets/ww-logo.ico` 內嵌與
+     指向舊 `WhisperWriter.exe` 的捷徑，這些捷徑的**圖示取自它指向的 exe**。所以 shim 以 `/win32icon:assets/whispernib-logo.ico` 內嵌與
      app **相同的圖示、全部 8 種尺寸**（16、20、24、32、48、64、128、256）；**命令列參數與工作目錄都原樣傳給新 exe**（shim 不設定
      `WorkingDirectory`，新 exe 就在捷徑「開始位置」指定的目錄啟動）。檢查：`ci.py check-shim --icon` 讀 shim 的 PE 資源，
      要有 `RT_GROUP_ICON` 且尺寸與 `.ico` 完全相同，否則 CI 失敗；讀取器在 Linux 上以手工組成的 PE 做單元測試
