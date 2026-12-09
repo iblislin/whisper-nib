@@ -255,6 +255,9 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   `success` green when done, `error` red with the reason.
 - Message/confirm dialogs use a themed `semantic_qt` dialog (Semantic `ui modal` look: header,
   content, actions with the primary action as the primary button) instead of raw `QMessageBox`.
+- On Linux the native file picker comes from the XDG desktop portal: `bin/whispernib` sets
+  `QT_QPA_PLATFORMTHEME=xdgdesktopportal` unless one is set (user 2026-12-09), because without a
+  desktop environment Qt otherwise falls back to its own unthemed dialog.
 - Allowed native exceptions, listed explicitly: the OS file picker (`QFileDialog` native — users
   expect it) and the tray icon itself (not stylable; its menu is themed).
 - **Enforced by a test** (`tests/test_theme_coverage.py`): it scans `src/` for every Qt widget

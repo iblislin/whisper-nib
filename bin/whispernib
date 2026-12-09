@@ -18,6 +18,13 @@ SITE="$VENV/lib/python3.12/site-packages"
 LD_LIBRARY_PATH="$SITE/nvidia/cublas/lib:$SITE/nvidia/cudnn/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export LD_LIBRARY_PATH
 
+# File pickers (import/export, 「瀏覽…」) are meant to be the desktop's own dialog. Without a
+# desktop environment Qt finds no native one and falls back to its unthemed built-in dialog;
+# the XDG desktop portal gives the system file chooser instead, and Qt falls back by itself
+# when no portal answers. A theme the user already chose wins.
+QT_QPA_PLATFORMTHEME="${QT_QPA_PLATFORMTHEME:-xdgdesktopportal}"
+export QT_QPA_PLATFORMTHEME
+
 # ConfigManager resolves the config as the relative path src/config.yaml, so the
 # working directory has to be the repository root or the app silently falls back to
 # schema defaults and opens the settings window instead.
