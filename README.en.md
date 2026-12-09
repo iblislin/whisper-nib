@@ -61,7 +61,7 @@ The program listens for the recording hotkey from the moment it starts; there is
 | About | version, commit, build date, licences and third-party licences |
 | Diagnostics | where each setting got its value (default, config file or environment variable), paths, the runtime; copy the diagnostics, open the log folder |
 
-The bottom bar is fixed: "Reset to saved settings" on the left, "Apply" (the window stays open) and "OK" (apply and close) on the right. A setting marked with the orange "Restart required" badge only takes effect after a restart: after applying one, a "Restart now" button appears, and the program never restarts by itself; every other setting takes effect when applied. Closing the window with the title-bar X while changes are unapplied asks whether to apply and close, discard, or keep editing.
+The bottom bar is fixed: "Revert" on the left (its tooltip reads "Reset to saved settings"), "Apply" (the window stays open) and "OK" (apply and close) on the right. A setting marked with the orange "Restart required" badge only takes effect after a restart: after applying one, a "Restart now" button appears, and the program never restarts by itself; every other setting takes effect when applied. Closing the window with the title-bar X while changes are unapplied asks whether to apply and close, discard, or keep editing.
 
 **Closing the window does not quit the program**; it keeps listening from the tray. A click on the tray icon reopens the window; its menu has Settings, Correct recent dictation, Open log folder, Check for updates (plus "Update to X.Y.Z…" when there is one) and Exit. **To stop listening, choose Exit in the tray menu.** The tray icon is the program's logo at rest, a microphone while recording and a pencil while transcribing.
 

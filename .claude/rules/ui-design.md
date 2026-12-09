@@ -269,7 +269,8 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   Fomantic basic label 「需要重新啟動」 (role `field-badge`) next to its title — after the switch
   for a toggle — and no other setting carries one. Applying a changed `restart` setting shows a
   Message with 「立即重新啟動」; the program never restarts by itself.
-- The window's bottom action bar is fixed: a `ui basic button` 「還原成已儲存的設定」 on the left;
+- The window's bottom action bar is fixed: a plain `ui button` 「還原」 on the left (grey, no
+  border, the same look as 「套用」; its tooltip is the full sentence 「還原成已儲存的設定」);
   on the right one `ui buttons` group, 「套用」 (grey, stays open) then 「確定」 (PRIMARY, Enter, closes).
   **No Cancel**: the title-bar X closes, and when something edited since the last Apply is unapplied
   it asks 「有尚未套用的修改」 (套用並關閉 primary / 放棄修改 / 繼續編輯). Edits already applied stay.

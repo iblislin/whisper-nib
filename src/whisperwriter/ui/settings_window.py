@@ -1063,9 +1063,11 @@ class SettingsWindow(Window):
         self.main_layout.addWidget(self.restart_message)
 
     def build_action_bar(self):
-        self.reset_button = QPushButton(translate('settings_window', 'Reset to saved settings'))
+        # A plain button like Apply: the default grey ui button, no variant. The label is the
+        # short word; the full sentence is the tooltip.
+        self.reset_button = QPushButton(translate('settings_window', 'Revert'))
         self.reset_button.setObjectName('settings_reset_button')
-        theme.mark(self.reset_button, BASIC_VARIANT)
+        self.reset_button.setToolTip(translate('settings_window', 'Reset to saved settings'))
         self.reset_button.clicked.connect(self.reset_settings)
         self.apply_button = QPushButton(translate('settings_window', 'Apply'))
         self.apply_button.setObjectName('settings_apply_button')
