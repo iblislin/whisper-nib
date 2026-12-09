@@ -845,7 +845,11 @@ class WhisperWriterApp(QObject):
         """Worker thread: release the old engine's resources, then make the new engine."""
         close = getattr(old, 'close', None)
         if callable(close):
-            close()
+            # Same priority as a dictation, but never in the middle of a sentence: the gate
+            # hands this thread the engine only after the holder in flight has let go (#14).
+            from whisperwriter import engine_gate
+            with engine_gate.GATE.exclusive():
+                close()
         _warm_opencc_in_background()
         if ConfigManager.get_config_value('model_options', 'use_api'):
             return None
@@ -1048,6 +1052,10 @@ class WhisperWriterApp(QObject):
     def note_status(self, status):
         if status == 'transcribing':
             self._transcribing_since = time.monotonic()
+        # A transcript sentence starts no new request while a dictation records or transcribes;
+        # 'idle' and 'error' (and anything else) release it (#14).
+        from whisperwriter import engine_gate
+        engine_gate.GATE.set_paused('dictation', status in ('recording', 'transcribing'))
 
     # ----------------------------------------------------------------------------------
     # hotkeys
