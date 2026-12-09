@@ -428,8 +428,8 @@ Apply is needed for a setting to hide, grey out or turn red.
 
 A horizontal row below the restart message:
 
-- left: `Reset to saved settings` (object name `settings_reset_button`, a *basic* button:
-  `theme.mark(button, BASIC_VARIANT)`), which runs `reset_settings`;
+- left: `Revert` (object name `settings_reset_button`, a plain grey button like Apply: no
+  variant, no `theme.mark`; its tooltip is `Reset to saved settings`), which runs `reset_settings`;
 - a stretch;
 - right: one `semantic_qt.Buttons` group (a Semantic `ui buttons`: the buttons look like one
   segmented control) with `Apply` (`settings_apply_button`, grey / no variant; runs
@@ -725,7 +725,8 @@ Context `settings_window` (all are looked up with `translate('settings_window', 
 |---|---|
 | `Settings` | 設定 |
 | `Restart now` | 立即重新啟動 |
-| `Reset to saved settings` | 還原成已儲存的設定 |
+| `Revert` | 還原 |
+| `Reset to saved settings` (tooltip) | 還原成已儲存的設定 |
 | `Apply` | 套用 |
 | `OK` | 確定 |
 | `Restart required` (badge and message header) | 需要重新啟動 |

@@ -54,7 +54,7 @@ from whisperwriter.semantic_qt import (  # noqa: E402
     ButtonGroup, ChipEditor, DecimalInput, DividingHeader, Dropdown, Field, FieldRow, FocusFade,
     LabeledInput, ListEditor, Message, NumberInput, TextArea, Toggle, has_error_state,
 )
-from whisperwriter.semantic_qt.stylesheet import BASIC_VARIANT, GROUP_POSITION, PRIMARY_VARIANT, VARIANT  # noqa: E402
+from whisperwriter.semantic_qt.stylesheet import GROUP_POSITION, PRIMARY_VARIANT, VARIANT  # noqa: E402
 from whisperwriter.ui import settings_widgets as widgets  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
@@ -1248,11 +1248,12 @@ class Structure(Case):
         self.assertIs(self.button(w, 'apply'), w.apply_button)
         self.assertIs(self.button(w, 'ok'), w.ok_button)
         self.assertIs(self.button(w, 'restart_now'), w.restart_now_button)
-        self.assertEqual(w.reset_button.text(), 'Reset to saved settings')
+        self.assertEqual(w.reset_button.text(), 'Revert')
+        self.assertEqual(w.reset_button.toolTip(), 'Reset to saved settings')
         self.assertEqual(w.apply_button.text(), 'Apply')
         self.assertEqual(w.ok_button.text(), 'OK')
         self.assertEqual(w.restart_now_button.text(), 'Restart now')
-        self.assertEqual(w.reset_button.property(VARIANT), BASIC_VARIANT)
+        self.assertIsNone(w.reset_button.property(VARIANT))     # plain grey, like Apply (not basic)
         self.assertIsNone(w.apply_button.property(VARIANT))
         self.assertEqual(w.ok_button.property(VARIANT), PRIMARY_VARIANT)
         self.assertEqual(w.restart_now_button.property(VARIANT), PRIMARY_VARIANT)
@@ -1285,7 +1286,8 @@ class Structure(Case):
         self.addCleanup(back_to_source)
         w = self.make()
         self.assertEqual(w.windowTitle(), '設定')
-        self.assertEqual(w.reset_button.text(), '還原成已儲存的設定')
+        self.assertEqual(w.reset_button.text(), '還原')
+        self.assertEqual(w.reset_button.toolTip(), '還原成已儲存的設定')
         self.assertEqual(w.apply_button.text(), '套用')
         self.assertEqual(w.ok_button.text(), '確定')
         self.assertEqual(w.restart_now_button.text(), '立即重新啟動')
@@ -2537,7 +2539,8 @@ class AskUnapplied(Case):
 
 class Contexts(Case):
     CATALOGUE = {
-        'Settings': '設定', 'Restart now': '立即重新啟動', 'Reset to saved settings': '還原成已儲存的設定',
+        'Settings': '設定', 'Restart now': '立即重新啟動', 'Revert': '還原',
+        'Reset to saved settings': '還原成已儲存的設定',
         'Apply': '套用', 'OK': '確定', 'Restart required': '需要重新啟動',
         'Unapplied changes': '有尚未套用的修改', 'Apply and close': '套用並關閉',
         'Discard changes': '放棄修改', 'Keep editing': '繼續編輯',
