@@ -72,6 +72,7 @@ from whisperwriter import load_progress  # noqa: E402
 from whisperwriter import load_times  # noqa: E402
 from whisperwriter import model_check  # noqa: E402
 from whisperwriter import models  # noqa: E402
+from whisperwriter import server_version  # noqa: E402
 from whisperwriter.audio_player import Chime  # noqa: E402
 from whisperwriter.correction_ipc import ipc_name  # noqa: E402
 from whisperwriter.correction_paste import paste_correction  # noqa: E402
@@ -124,6 +125,8 @@ ENGINE_RELOADING = QT_TRANSLATE_NOOP(
 ENGINE_LOADING = QT_TRANSLATE_NOOP('main', 'The model is loading; please wait.')
 # The REC label's icon for that notice (assets/phosphor).
 ENGINE_LOADING_ICON = 'dots-three-circle'
+# The REC label's icon for the "the server is older than this app" notice (assets/phosphor).
+SERVER_OLDER_ICON = 'warning-circle'
 CHIME_FAILED = QT_TRANSLATE_NOOP(
     'main', 'The completion sound cannot be played ({reason}); this is shown once')
 API_DEVICE = QT_TRANSLATE_NOOP('main', 'API (a remote server)')
@@ -419,6 +422,15 @@ def _warm_opencc_in_background():
     threading.Thread(target=warm_opencc, args=(config,), name='opencc-warm', daemon=True).start()
 
 
+def _prefetch_server_version():
+    """Start the /health probe of the configured API server (#22) on a daemon thread, so that
+    the dictation path finds the server's capabilities in the cache and never waits for them.
+    Nothing for a local engine or for the OpenAI API (server_version skips it). A module
+    function, so the stub hosts that borrow _engine_loaded need nothing new."""
+    if ConfigManager.get_config_value('model_options', 'use_api'):
+        server_version.prefetch(ConfigManager.get_config_value('model_options', 'api', 'base_url'))
+
+
 def _backend_reports_activity(listener):
     backend = getattr(listener, 'active_backend', None)
     return bool(getattr(backend, 'reports_activity', False))
@@ -654,6 +666,9 @@ class WhisperWriterApp(QObject):
         # from the listener's thread and must never make the connection itself (two threads
         # racing the check would connect twice and run every job twice).
         self._connect_gui_jobs()
+        # The "server is older" warning comes from the probe's thread; show it on the GUI thread.
+        server_version.set_notifier(
+            lambda title, message: self._on_gui(lambda: self.announce_server_notice(title, message)))
         # True until _engine_loaded(): this run's first engine does not exist yet (#50). Set
         # before the listener exists, which delivers chords from its constructor on: a chord
         # pressed before load_engine() must get the loading notice too, not a recording that
@@ -783,6 +798,7 @@ class WhisperWriterApp(QObject):
             self._engine_diagnosis = None
             self._record_first_load(model)
             self.attach_backend_notices()
+            _run_logged('the server version probe', _prefetch_server_version)
             _tray_status_if_any(self, 'idle')
             log_startup_phase('engine ready', _engine_load_detail(model))
         _run_logged('the model review notice', self.refresh_model_review)
@@ -834,11 +850,21 @@ class WhisperWriterApp(QObject):
         if indicator:
             indicator.show_notice(message, theme.ORANGE, icon=ENGINE_LOADING_ICON)
 
+    def announce_server_notice(self, title, message):
+        """GUI thread: the server this app dictates to is older than the app. A tray balloon (it
+        can be missed) and a notice on the REC label; dictation goes on."""
+        gui_thread.assert_gui_thread('WhisperWriterApp.announce_server_notice')
+        self.notify(title, message)
+        indicator = getattr(self, 'rec_indicator', None)
+        if indicator:
+            indicator.show_notice(message, theme.ORANGE, icon=SERVER_OLDER_ICON)
+
     # ----------------------------------------------------------------------------------
     # settings applied
     # ----------------------------------------------------------------------------------
     def on_settings_applied(self, level, paths):
         changed = set(paths)
+        _run_logged('the server version probe', _prefetch_server_version)
         if 'recording_options.activation_key' in changed:
             self.key_listener.update_activation_keys()
             self.settings_window.show_activation_keys()
@@ -927,6 +953,7 @@ class WhisperWriterApp(QObject):
             self._engine_diagnosis = None
             self.local_model = model
             self.attach_backend_notices()
+            _run_logged('the server version probe', _prefetch_server_version)
             # Clears the error state a failed first load or rebuild left on the tray (#50).
             _tray_status_if_any(self, 'idle')
             self.notify(TRAY_HINT_TITLE, tr(ENGINE_RELOADED))
