@@ -399,18 +399,8 @@ def apply_replacements(text, spec):
 # Post-processing pipeline
 # ---------------------------------------------------------------------------------------------
 
-def post_process_transcription(transcription):
-    """Run the post_processing pipeline over a raw transcription.
-
-    Order: drop U+FFFD and strip (the only strip), OpenCC with the keep list, replacements,
-    exclamation-to-period, collapse, CJK-Latin spacing, trailing period, trailing space,
-    lower case. remove_trailing_period, add_trailing_space and remove_capitalization are
-    required keys (KeyError when missing); the rest default to off.
-    (spec quirk, kept) Spacing runs after collapse and can recreate a run collapse already
-    passed; '.' is not collapsible, so 'Wow!!' with steps 4 and 5 ends as 'Wow..'; whitespace
-    produced by a replacement survives because the strip came first.
-    """
-    options = ConfigManager.get_config_section('post_processing')
+def _content_steps(transcription, options):
+    """The content steps of the pipeline, given the post_processing section."""
     text = transcription.replace('�', '').strip()
 
     opencc_config = options.get('opencc_config', 'off')
@@ -423,6 +413,32 @@ def post_process_transcription(transcription):
         text = collapse_punctuation(text)
     if options.get('cjk_latin_spacing'):
         text = cjk_latin_spacing(text)
+    return text
+
+
+def post_process_content(text):
+    """The content steps of the post_processing pipeline, without the typing steps.
+
+    Drop U+FFFD and strip, OpenCC with the keep list, replacements, exclamation-to-period,
+    collapse, CJK-Latin spacing. What a transcript (a file, not typed text) wants: it never
+    gets the trailing period removed, a trailing space added or the case lowered.
+    """
+    return _content_steps(text, ConfigManager.get_config_section('post_processing'))
+
+
+def post_process_transcription(transcription):
+    """Run the post_processing pipeline over a raw transcription.
+
+    Order: drop U+FFFD and strip (the only strip), OpenCC with the keep list, replacements,
+    exclamation-to-period, collapse, CJK-Latin spacing (post_process_content), then trailing
+    period, trailing space, lower case. remove_trailing_period, add_trailing_space and
+    remove_capitalization are required keys (KeyError when missing); the rest default to off.
+    (spec quirk, kept) Spacing runs after collapse and can recreate a run collapse already
+    passed; '.' is not collapsible, so 'Wow!!' with steps 4 and 5 ends as 'Wow..'; whitespace
+    produced by a replacement survives because the strip came first.
+    """
+    options = ConfigManager.get_config_section('post_processing')
+    text = _content_steps(transcription, options)
 
     if options['remove_trailing_period'] and text.endswith('.'):
         text = text[:-1]
@@ -569,22 +585,63 @@ def transcribe_local(audio_data, local_model=None, context=None):
     model_options = ConfigManager.get_config_section('model_options')
 
     if local_backend() == BACKEND_WHISPERCPP:
-        running = getattr(local_model, 'opts', None)
-        opts = whispercpp_options(
-            model_options, running.get('model_path') if isinstance(running, dict) else None)
-        # whisper.cpp has one prompt, the hotwords string: no separate initial_prompt, and no
-        # condition_on_previous_text switch (its max_context follows the prompt instead)
-        decode_log.note_decode(
-            backend=BACKEND_WHISPERCPP, model=opts.get('model_path'),
-            language=opts.get('language'), temperature=opts.get('temperature'),
-            condition_on_previous_text=None, vad=opts.get('vad'), **_context_note(context),
-            _initial_prompt=None, _hotwords=opts.get('hotwords') or None)
-        if context:
-            opts['hotwords'] = prompt_with_context(opts['hotwords'], context)
-        if opts != local_model.opts:
-            local_model.update_options(opts)
+        _adopt_whispercpp_options(local_model, model_options, context)
         return local_model.transcribe(audio_data, SAMPLE_RATE)
 
+    segments = _faster_whisper_segments(
+        audio_data, local_model, model_options, context,
+        without_timestamps=bool(model_options['local'].get('without_timestamps')))
+    # Segment texts carry their own leading spaces; post-processing strips the ends. The segments
+    # arrive one by one as the decoder gets through the recording: each one's end is the progress
+    # a long take's bar shows (0.3.0).
+    progress = transcribe_progress.current()
+    reporting = progress is not None and progress.active     # only a take longer than one window
+    texts = []
+    for segment in segments:
+        texts.append(segment.text)
+        if reporting:
+            progress.report_position(segment.end)
+    return ''.join(texts)
+
+
+def _adopt_whispercpp_options(local_model, model_options, context, drop_costly_context=False):
+    """Give the running whisper.cpp backend the options of this request (shared by dictation and
+    transcripts).
+
+    The decode note is set from the configured options, then `context` is appended to the
+    hotwords string, the engine's only prompt. `drop_costly_context` (transcripts): leave the
+    context out when the backend cannot count the prompt tokens itself, because every distinct
+    prompt would then cost one extra full-window server request per sentence.
+    """
+    running = getattr(local_model, 'opts', None)
+    opts = whispercpp_options(
+        model_options, running.get('model_path') if isinstance(running, dict) else None)
+    if context and drop_costly_context and _prompt_needs_the_server(local_model, opts):
+        context = None
+    # whisper.cpp has one prompt, the hotwords string: no separate initial_prompt, and no
+    # condition_on_previous_text switch (its max_context follows the prompt instead)
+    decode_log.note_decode(
+        backend=BACKEND_WHISPERCPP, model=opts.get('model_path'),
+        language=opts.get('language'), temperature=opts.get('temperature'),
+        condition_on_previous_text=None, vad=opts.get('vad'), **_context_note(context),
+        _initial_prompt=None, _hotwords=opts.get('hotwords') or None)
+    if context:
+        opts['hotwords'] = prompt_with_context(opts['hotwords'], context)
+    if opts != local_model.opts:
+        local_model.update_options(opts)
+
+
+def _prompt_needs_the_server(local_model, opts):
+    """True when the backend counts prompt tokens by asking the server (the model file's
+    vocabulary is unreadable): the backend says so, or the file itself cannot be read (which
+    covers a backend that has no prompt yet and so still reports 'none')."""
+    from whisperwriter import whispercpp_tokens
+    return (getattr(local_model, 'prompt_source', None) == 'server probe'
+            or whispercpp_tokens.vocabulary_for(opts.get('model_path')) is None)
+
+
+def _faster_whisper_segments(audio_data, local_model, model_options, context, without_timestamps):
+    """Start one faster-whisper decode of int16 audio; the (lazy) segment iterator."""
     common = model_options['common']
     local = model_options['local']
     samples = audio_data.astype(np.float32) / 32768.0
@@ -604,19 +661,63 @@ def transcribe_local(audio_data, local_model=None, context=None):
         condition_on_previous_text=local.get('condition_on_previous_text'),
         temperature=temperature_ladder(common.get('temperature')),
         vad_filter=local.get('vad_filter'),
-        without_timestamps=bool(local.get('without_timestamps')),
+        without_timestamps=without_timestamps,
     )
-    # Segment texts carry their own leading spaces; post-processing strips the ends. The segments
-    # arrive one by one as the decoder gets through the recording: each one's end is the progress
-    # a long take's bar shows (0.3.0).
-    progress = transcribe_progress.current()
-    reporting = progress is not None and progress.active     # only a take longer than one window
-    texts = []
-    for segment in segments:
-        texts.append(segment.text)
-        if reporting:
-            progress.report_position(segment.end)
-    return ''.join(texts)
+    return segments
+
+
+TimedText = namedtuple('TimedText', 'start end text')
+
+
+def transcribe_timed(audio_data, local_model, context=None):
+    """Timed, post-processed sentences of int16 audio from the local engine (the transcriber's
+    entry point, issue #14).
+
+    Unlike transcribe() this saves no recording, writes no index.tsv / decode log / daily
+    statistics and takes no progress bar: it returns data and nothing else.
+
+    Args:
+        audio_data (np.ndarray): int16 mono audio at SAMPLE_RATE.
+        local_model: the running engine (WhisperCppBackend or a faster-whisper model); never
+            created here, so a transcript cannot start a second engine beside the dictation one.
+        context (str | None): the text before, as a prompt. whisper.cpp drops it when the
+            backend cannot count prompt tokens itself (see _adopt_whispercpp_options).
+
+    Returns:
+        list[TimedText]: start / end in seconds from the start of `audio_data`; the text through
+            post_process_content (no typing steps); segments whose text ends up empty are dropped.
+
+    Raises:
+        RuntimeError: API mode ('transcripts need the local engine').
+        models.NoModel: no engine.
+    """
+    if ConfigManager.get_config_value('model_options', 'use_api'):
+        raise RuntimeError('transcripts need the local engine')
+    if local_model is None:
+        from whisperwriter import models
+        raise models.NoModel(models.no_model_notice())
+    if audio_data is None or len(audio_data) == 0:
+        return []
+    model_options = ConfigManager.get_config_section('model_options')
+    decode_log.take_note()            # a note a failed earlier call on this thread left
+    try:
+        if local_backend() == BACKEND_WHISPERCPP:
+            _adopt_whispercpp_options(local_model, model_options, context,
+                                      drop_costly_context=True)
+            raw = [(start, end, text) for start, end, text in
+                   local_model.transcribe_segments(audio_data, SAMPLE_RATE)]
+        else:
+            segments = _faster_whisper_segments(audio_data, local_model, model_options, context,
+                                                without_timestamps=False)
+            raw = [(segment.start, segment.end, segment.text) for segment in segments]
+    finally:
+        decode_log.take_note()        # this decode is not a dictation: nothing may log it
+    sentences = []
+    for start, end, text in raw:
+        text = post_process_content(text)
+        if text:
+            sentences.append(TimedText(start, end, text))
+    return sentences
 
 
 # ---------------------------------------------------------------------------------------------

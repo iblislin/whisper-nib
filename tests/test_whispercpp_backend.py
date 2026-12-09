@@ -515,6 +515,90 @@ class ServerDeath(FakeServerCase):
         self.assertTrue(b.server.alive())
 
 
+# The body of whisper-server v1.9.6 for response_format=verbose_json (server.cpp lines 1074-1110),
+# trimmed to the keys the app reads plus a few it must ignore. Times are centiseconds * 0.01.
+VERBOSE_BODY = json.dumps({
+    'task': 'transcribe', 'language': 'chinese', 'duration': 6.72, 'text': ' 今天開會。 好的',
+    'segments': [
+        {'id': 0, 'text': ' 今天開會。', 'start': 0.0, 'end': 3.12, 'tokens': [50364, 1],
+         'temperature': 0.0, 'avg_logprob': -0.21, 'no_speech_prob': 0.02},
+        {'id': 1, 'text': ' 好的', 'start': 3.12, 'end': 6.72, 'tokens': [2],
+         'temperature': 0.0, 'avg_logprob': -0.4, 'no_speech_prob': 0.03},
+    ]}, ensure_ascii=False)
+
+
+class VerboseJson(unittest.TestCase):
+    def fields(self, response_format):
+        o = wcpp.parse_options(model_options(vad_model_path=SILERO))
+        return dict(wcpp.build_request_fields(o, 9, response_format))
+
+    def test_verbose_json_request_fields(self):
+        verbose = self.fields('verbose_json')
+        self.assertEqual(verbose['response_format'], 'verbose_json')
+        self.assertEqual(verbose['no_language_probabilities'], 'true',
+                         'otherwise the server runs a language auto-detect per request')
+        text = self.fields('text')
+        self.assertEqual(text['response_format'], 'text')
+        self.assertNotIn('no_language_probabilities', text)
+        self.assertEqual({k: v for k, v in verbose.items()
+                          if k not in ('response_format', 'no_language_probabilities')},
+                         {k: v for k, v in text.items() if k != 'response_format'})
+        default = dict(wcpp.build_request_fields(
+            wcpp.parse_options(model_options(vad_model_path=SILERO)), 9))
+        self.assertEqual(default, text, 'the default format is still text')
+
+    def test_segments_from_verbose_json(self):
+        self.assertEqual(wcpp.segments_from_verbose_json(VERBOSE_BODY),
+                         [(0.0, 3.12, ' 今天開會。'), (3.12, 6.72, ' 好的')])
+        self.assertEqual(wcpp.segments_from_verbose_json(json.dumps({'segments': []})), [])
+
+    def test_a_segment_without_times_is_refused(self):
+        body = json.dumps({'segments': [{'id': 0, 'text': ' 沒有時間'}]}, ensure_ascii=False)
+        with self.assertRaisesRegex(wcpp.WhisperCppError, 'timestamp'):
+            wcpp.segments_from_verbose_json(body)
+
+    def test_a_body_that_is_not_verbose_json_is_refused(self):
+        for body in ('not json', '[]', json.dumps({'text': 'no segments key'})):
+            with self.assertRaises(wcpp.WhisperCppError, msg=body):
+                wcpp.segments_from_verbose_json(body)
+
+
+class TimedRequests(FakeServerCase):
+    def test_transcribe_segments_against_fake_server(self):
+        b = self.backend(prompt_tokens=7, segments=[[0.0, 2.5, ' 甲'], [2.5, 4.0, ' 乙']])
+        self.assertEqual(b.transcribe_segments(SILENCE), [(0.0, 2.5, ' 甲'), (2.5, 4.0, ' 乙')])
+        sent = self.requests()[-1]['fields']
+        self.assertEqual(sent['response_format'], 'verbose_json')
+        self.assertEqual(sent['no_language_probabilities'], 'true')
+        self.assertEqual(sent['prompt'], 'Kafka, Docker')
+        self.assertEqual(sent['max_context'], '8')
+
+    def test_transcribe_still_asks_for_text(self):
+        b = self.backend(prompt_tokens=7)
+        self.assertEqual(b.transcribe(SILENCE), ' 第一段 第二段')
+        sent = self.requests()[-1]['fields']
+        self.assertEqual(sent['response_format'], 'text')
+        self.assertNotIn('no_language_probabilities', sent)
+
+    def test_transcribe_segments_restarts_once_on_dead_server(self):
+        b = self.backend(prompt_tokens=7, die_times=1, segments=[[0.0, 1.0, ' 甲']])
+        self.assertEqual(b.transcribe_segments(SILENCE), [(0.0, 1.0, ' 甲')])
+        self.assertEqual(b.restarts, 1)
+        self.assertEqual(sum(1 for e in self.events() if 'argv' in e), 2)
+
+    def test_transcribe_segments_second_death_is_a_clear_error(self):
+        b = self.backend(prompt_tokens=7, die_times=2)
+        with self.assertRaisesRegex(wcpp.WhisperCppError, 'failed again after a restart'):
+            b.transcribe_segments(SILENCE)
+        self.assertEqual(b.restarts, 1)
+
+    def test_transcribe_segments_http_error_is_not_a_restart(self):
+        b = self.backend(prompt_tokens=7, http_500=True)
+        with self.assertRaisesRegex(wcpp.WhisperCppError, 'HTTP 500'):
+            b.transcribe_segments(SILENCE)
+        self.assertEqual(b.restarts, 0)
+
+
 class TranscriptionWiring(unittest.TestCase):
     """transcribe_local / create_local_model dispatch on model_options.local.backend."""
 

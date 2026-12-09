@@ -17,6 +17,10 @@ Accepts the real server's start flags (-m, --host, --port, -t, -ng, -vm, ...) pl
     state         path: counter file for die_times
     http_500      bool: answer non-probe /inference requests with 500
     reply         str: body for response_format=text (default two segment lines)
+    segments      list[[start, end, text]]: the segments of a response_format=verbose_json reply,
+                  in the shape of whisper-server v1.9.6 (seconds; no start/end when the request
+                  says no_timestamps=true; language probabilities unless the request carries
+                  no_language_probabilities=true)
     device_lines  list[str]: start-up lines printed to stderr first, before anything else,
                   as ggml prints its device list (e.g. a real "ggml_vulkan: 0 = ..." line)
     using         str: backend named in "whisper_backend_init_gpu: using <X> backend"
@@ -48,6 +52,33 @@ def arg(argv, *names, default=None):
         if a in names and i + 1 < len(argv):
             return argv[i + 1]
     return default
+
+
+DEFAULT_SEGMENTS = [[0.0, 1.5, ' 第一段'], [1.5, 3.25, ' 第二段']]
+
+
+def verbose_json(fields, control):
+    """The body whisper-server v1.9.6 writes for response_format=verbose_json (server.cpp
+    lines 1074-1110): segment times are centiseconds * 0.01, so they are multiples of 0.01."""
+    rows = control.get('segments', DEFAULT_SEGMENTS)
+    segments = []
+    for i, (start, end, text) in enumerate(rows):
+        segment = {'id': i, 'text': text}
+        if fields.get('no_timestamps') != 'true':
+            segment['start'] = start
+            segment['end'] = end
+        segment.update({'tokens': [], 'temperature': 0.0, 'avg_logprob': -0.2,
+                        'no_speech_prob': 0.01})
+        segments.append(segment)
+    body = {'task': 'transcribe', 'language': 'chinese',
+            'duration': rows[-1][1] if rows else 0.0,
+            'text': ''.join(r[2] for r in rows), 'segments': segments}
+    if fields.get('no_language_probabilities') != 'true':
+        # what the server computes with a full extra language-detection pass
+        body['detected_language'] = 'chinese'
+        body['detected_language_probability'] = 0.9
+        body['language_probabilities'] = {'zh': 0.9}
+    return body
 
 
 def main():
@@ -152,6 +183,10 @@ def main():
                     sys.stderr.write(f'whisper_print_progress_callback: progress = {percent:3d}%\n')
                     sys.stderr.flush()
                     time.sleep(control.get('progress_gap_s', 0.05))
+            if fields.get('response_format') == 'verbose_json':
+                self._send(200, json.dumps(verbose_json(fields, control), ensure_ascii=False),
+                           'application/json')
+                return
             reply = control.get('reply', ' 第一段\n 第二段\n')
             if control.get('print_segments'):
                 sys.stdout.write(f'[00:00:00.000 --> 00:00:01.000]  {reply.strip()}\n')
