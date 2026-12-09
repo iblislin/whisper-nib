@@ -1,4 +1,4 @@
-**WhisperNib @VERSION@（Windows 測試版）**：繁體中文（台灣）口述輸入，按一下快捷鍵說話，轉寫好的文字（中英夾雜）會直接貼進目前的視窗。模型與語音辨識都在本機執行（whisper.cpp + Vulkan），不需要網路。WhisperNib 就是原本的 WhisperWriter zh-TW，見下方 0.2.2 的改名說明。
+**WhisperNib @VERSION@（Windows 測試版）**：繁體中文（台灣）口述輸入，按一下快捷鍵說話，轉寫好的文字（中英夾雜）會直接貼進目前的視窗。模型與語音辨識都在本機執行（whisper.cpp + Vulkan），不需要網路。WhisperNib 就是原本的 WhisperWriter zh-TW，改名的說明見 [CHANGELOG 的 0.2.2 條目](https://github.com/iblislin/whisper-nib/blob/main/CHANGELOG.md#022)。
 
 > 這是**未簽章的測試版**，也**還沒有在實際的 AMD 或 Intel 顯示晶片上測試過**（CI 只驗證了 CPU 路徑）。遇到問題請從系統匣選單選「**開啟記錄資料夾**」，把裡面的檔案傳回來（資料夾是 `%APPDATA%\WhisperNib\logs`；從舊版升級的電腦是 `%APPDATA%\WhisperWriter\logs`，系統匣選單開的是實際使用的那一個）。
 
@@ -44,7 +44,7 @@
 
 ## 0.2.1 更新內容
 
-> 以下 0.2.1 以前各版的說明照當時的原文保留，裡面的程式名稱與資料夾名稱（WhisperWriter）是那個版本的名稱；現在的名稱與資料夾見上方 0.2.2 與下方的安裝說明。
+> 以下 0.2.1 以前各版的說明照當時的原文保留，裡面的程式名稱與資料夾名稱（WhisperWriter）是那個版本的名稱；現在的名稱與資料夾見 [CHANGELOG 的 0.2.2 條目](https://github.com/iblislin/whisper-nib/blob/main/CHANGELOG.md#022) 與下方的安裝說明。
 
 - **啟動更快、不會卡住**：系統匣圖示先出現，模型在背景載入，狀態頁顯示載入階段與實際的讀取百分比；有自訂詞彙時，只有 CPU 的電腦啟動不再多等 35～47 秒。啟動途中按快捷鍵不再出錯；模型載入失敗時程式照常開著，可以進主視窗處理。
 - **不會再開出第二個 WhisperWriter**：程式已在執行時再點捷徑，會直接把原本的視窗帶到前面。**升級後請重新啟動一次 WhisperWriter。**
@@ -99,7 +99,7 @@
 
 ## 0.1.2 更新內容：Intel 內建顯示晶片（Iris Xe 等）
 
-- ~~用 Intel 內建顯示晶片的人請裝 f16 版本、並在 Intel ＋ q8_0 時跳通知~~：**0.1.4 已更正並移除**，q8_0 與 f16 在 Iris Xe 上都可以用（見上方 0.1.4）。
+- ~~用 Intel 內建顯示晶片的人請裝 f16 版本、並在 Intel ＋ q8_0 時跳通知~~：**0.1.4 已更正並移除**，q8_0 與 f16 在 Iris Xe 上都可以用（見 [CHANGELOG](https://github.com/iblislin/whisper-nib/blob/main/CHANGELOG.md) 的 0.1.4 條目）。
 - **Intel 顯示晶片上自動關閉 flash attention**：它是 Intel 顯示晶片上程式當掉（`vk::DeviceLostError`）的主要嫌疑，而且在這類晶片上反而比較慢（whisper.cpp #3537）。這個行為由設定 `model_options.whispercpp.flash_attn` 控制：`auto`（預設，Intel 關、其他開）、`on`、`off`；設定視窗的 whispercpp 區段也可以改。
 - **顯示晶片出錯時自動改用 CPU**：如果語音辨識程式在顯示晶片上當掉，程式會改用 CPU 重新轉寫剛才那段聽寫，並跳出通知「GPU 發生錯誤，已改用 CPU（較慢）。請把 %APPDATA%\WhisperWriter\logs 傳給開發者」。之後到程式重新開啟前都會用 CPU（比較慢）。CPU 也失敗的話會跳「轉寫失敗」通知。
 - **新的記錄檔**：`%APPDATA%\WhisperWriter\logs\whisper-server.log`（約 2 MB 換一個檔，最多保留三個），記錄用了哪一張顯示晶片、各種設定、每次轉寫的**字數**與時間，**不含轉寫出來的文字**。系統匣選單新增「**開啟記錄資料夾**」。
@@ -149,7 +149,7 @@
 
 1. 按兩下 MSI。如果出現「Windows 已保護您的電腦」（SmartScreen，因為安裝檔沒有數位簽章），請按「**其他資訊**」，再按「**仍要執行**」。
 2. 不需要系統管理員權限：程式裝在 `%LOCALAPPDATA%\Programs\WhisperNib`，開始功能表會出現「**WhisperNib**」。
-3. 安裝程式不會修改其他程式的設定。（從舊版升級時，舊的 `Programs\WhisperWriter-zhTW` 裡會留一個轉接程式，見上方 0.2.2。）
+3. 安裝程式不會修改其他程式的設定。（從舊版升級時，舊的 `Programs\WhisperWriter-zhTW` 裡會留一個轉接程式，見 [CHANGELOG 的 0.2.2 條目](https://github.com/iblislin/whisper-nib/blob/main/CHANGELOG.md#022)。）
 
 ## 免安裝版（zip）
 
