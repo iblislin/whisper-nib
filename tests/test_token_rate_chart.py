@@ -101,6 +101,24 @@ class Axes(unittest.TestCase):
         self.assertEqual(trc.x_ticks(1), [1])
         self.assertEqual(trc.y_ticks(50)[0], 0)
 
+    def test_few_dictations_still_get_whole_number_ticks_from_1(self):
+        # 2 dictations once gave a fractional step and crashed paintEvent (range() step 0)
+        for count in range(1, 60):
+            ticks = trc.x_ticks(count)
+            self.assertEqual(ticks[0], 1, count)
+            self.assertTrue(all(isinstance(t, int) and 1 <= t <= max(count, 1) for t in ticks), count)
+            self.assertEqual(ticks, sorted(set(ticks)), count)
+
+    def test_a_chart_of_any_small_length_paints(self):
+        patched_config(self)
+        isolate_state(self)
+        chart = trc.TokenRateCanvas()
+        self.addCleanup(dispose, chart)
+        chart.resize(600, 220)
+        for n in (0, 1, 2, 3, 4, 7, 12, 31):
+            chart.set_rates(synthetic(n))
+            chart.grab()                    # raises through paintEvent on a bad tick
+
     def test_the_painted_labels_have_a_1_and_a_0_on_the_right_axes(self):
         patched_config(self)
         isolate_state(self)

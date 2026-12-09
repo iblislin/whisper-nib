@@ -263,6 +263,11 @@ ELEMENTS = [
             STYLED, None, S(Y, NA, NA, NA, NA), 'painted',
             notes='ui/activity_heatmap.py (#16): 53 x 7 cells in 5 levels of PRIMARY, hover ring '
                   'and a popup tooltip; the metric is chosen by three semantic_qt.LabeledButtonGroup totals under it'),
+    element('Token rate chart', ['TokenRateCanvas'], 'none (Fomantic has no chart)',
+            STYLED, None, S(Y, NA, NA, NA, NA), 'painted',
+            notes='ui/token_rate_chart.py (#27): a QPainter line chart with PRIMARY area fill, Y '
+                  'from 0, X from dictation 1; the hovered point is ringed and named in a popup '
+                  'tooltip; the length is chosen by a semantic_qt.ButtonGroup above it'),
     element('Tray menu', ['QMenu'], 'modules/dropdown: ui dropdown .menu', STYLED, None,
             S(Y, NA, NA, Y, NA), 'none',
             notes='item hover is `QMenu::item:selected`'),
@@ -277,7 +282,7 @@ ELEMENTS = [
     element('Pages, windows and composites',
             ['AboutPage', 'ActivityHeatmap', 'AppWindow', 'CorrectionPage', 'CorrectionPanel', 'CorrectionPopup',
              'DiagnosticsPage', 'HotkeyListEditor', 'KeyCaps', 'ListenWindow', 'ModelList',
-             'ReadWindow', 'SettingPathField', 'SoundDeviceInput', 'StateCell', 'StatusPage', 'TranscriptsPage', 'UpdatesBlock', 'WinHotkeyInput',
+             'ReadWindow', 'SettingPathField', 'SoundDeviceInput', 'StateCell', 'StatusPage', 'TokenRateChart', 'TranscriptsPage', 'UpdatesBlock', 'WinHotkeyInput',
              'WinHotkeyPanel', 'semantic_qt.AudioTimeline', 'semantic_qt.ChipEditor',
              'semantic_qt.FieldRow', 'semantic_qt.ListEditor', 'semantic_qt.VerticalTabs',
              'semantic_qt._ChipArea',

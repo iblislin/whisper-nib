@@ -137,8 +137,8 @@ def x_ticks(count):
     """Dictation numbers to name under the X axis: 1, then round multiples. Never 0."""
     if count <= 1:
         return [1]
-    step = tick_step(count)
-    return [1] + [m for m in range(int(step), count + 1, int(step)) if m - 1 >= step / 2]
+    step = max(1, math.ceil(tick_step(count)))       # whole dictations: never a fractional step
+    return [1] + [m for m in range(step, count + 1, step) if m - 1 >= step / 2]
 
 
 def format_tick(value):
