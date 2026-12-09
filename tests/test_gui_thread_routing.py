@@ -112,6 +112,7 @@ class FakeResultThread(QThread):
     statusSignal = Signal(str)
     resultSignal = Signal(str)
     levelSignal = Signal(float)
+    timingSignal = Signal(object)      # #26
 
     def __init__(self, local_model=None):
         super().__init__()
