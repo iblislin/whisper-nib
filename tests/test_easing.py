@@ -33,12 +33,12 @@ from PySide6.QtWidgets import QApplication, QLineEdit, QScrollBar  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from easing_support import curve_error, reference_bezier  # noqa: E402
-from whisperwriter.semantic_qt import motion, tokens  # noqa: E402
+from whisperwriter.ui import motion, tokens  # noqa: E402
 from whisperwriter.semantic_qt.form import FocusFade  # noqa: E402
 from whisperwriter.semantic_qt.progress import Progress  # noqa: E402
-from whisperwriter.semantic_qt.scrollbar import ScrollbarFade  # noqa: E402
+from whisperwriter.ui.widgets.scrollbar import ScrollbarFade  # noqa: E402
 from whisperwriter.semantic_qt.toggle import Toggle  # noqa: E402
-from whisperwriter.semantic_qt.waveform import LevelEnvelope  # noqa: E402
+from whisperwriter.ui.widgets.waveform import LevelEnvelope  # noqa: E402
 from whisperwriter.ui import rec_indicator  # noqa: E402
 from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
 
@@ -216,7 +216,7 @@ class IndicatorWaveform(unittest.TestCase):
         self.assertEqual(self.badge._level_timer.interval(), round(1000 / rec_indicator.WAVE_FPS))
 
     def test_the_envelope_owns_no_timer(self):
-        with open(os.path.join(REPO, 'src', 'whisperwriter', 'semantic_qt', 'waveform.py'),
+        with open(os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'widgets', 'waveform.py'),
                   encoding='utf-8') as source:
             text = source.read()
         body = text[text.index('class LevelEnvelope'):text.index('class Waveform')]

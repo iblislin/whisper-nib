@@ -28,7 +28,7 @@ class EvalToolColours(unittest.TestCase):
         # control: the scan sees a literal where there is one
         self.assertTrue(COLOUR.search("ERROR_STYLE = 'color: #c62828;'"))
         self.assertTrue(COLOUR.search("x = 'rgba(0, 0, 0, 0.6)'"))
-        self.assertGreater(len(colour_literals(os.path.join(REPO, 'src', 'whisperwriter', 'semantic_qt', 'tokens.py'))), 10)
+        self.assertGreater(len(colour_literals(os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'tokens.py'))), 10)
 
     def test_no_colour_literal_in_the_eval_ui(self):
         self.assertEqual(colour_literals(os.path.join(REPO, 'src', 'whisperwriter', 'evalset', 'ui.py')), [])

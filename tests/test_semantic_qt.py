@@ -48,9 +48,20 @@ class SelfContained(unittest.TestCase):
 
     def test_imports_only_pyside6_stdlib_and_itself(self):
         allowed_roots = {'PySide6', 'html', 'math', 're', 'os', 'sys', 'enum', 'typing', 'functools',
-                         'shutil', 'subprocess', 'ctypes'}      # motion.py: the OS motion setting
+                         'shutil', 'subprocess', 'ctypes',      # motion.py: the OS motion setting
+                         'importlib'}                           # __init__: the lazy moved names
+        # #16 (Task A2): the modules that moved to whisperwriter.ui leave an alias behind, and
+        # form.py takes the colour helpers from their new home. These are the ONLY files that
+        # may name whisperwriter.ui, until Task Z deletes the package; any other file doing so
+        # is a new dependency on the app and fails here.
+        temporary_ui_imports = {
+            'app.py', 'chip_editor.py', 'flow_layout.py', 'fonts.py', 'form.py', 'icons.py',
+            'list_editor.py', 'motion.py', 'path_field.py', 'scrollbar.py', 'stylesheet.py',
+            'tokens.py', 'waveform.py',
+        }
         files = [f for f in os.listdir(PACKAGE) if f.endswith('.py')]
         self.assertGreaterEqual(len(files), 7, 'control: the package files are found')
+        names_ui = set()
         for name in files:
             with open(os.path.join(PACKAGE, name), encoding='utf-8') as f:
                 tree = ast.parse(f.read())
@@ -60,10 +71,14 @@ class SelfContained(unittest.TestCase):
                 elif isinstance(node, ast.ImportFrom):
                     if node.level:      # relative: inside the package
                         continue
+                    if node.module.startswith('whisperwriter.ui'):
+                        names_ui.add(name)
+                        continue
                     roots = {node.module.split('.')[0]}
                 else:
                     continue
                 self.assertLessEqual(roots, allowed_roots, f'{name}: {roots}')
+        self.assertEqual(names_ui, temporary_ui_imports)
 
     def test_every_file_carries_the_apache_header(self):
         for name in sorted(os.listdir(PACKAGE)):

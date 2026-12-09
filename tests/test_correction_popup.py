@@ -919,7 +919,7 @@ class PopupCase(unittest.TestCase):
         self.assertEqual(
             re.findall(r'(?:setFixed\w*|resize|setContentsMargins|setSpacing)\(\s*[1-9]', source), [])
         # Colours: no hex literal at all since rc.4 wave D moved the local tokens into the theme
-        # (semantic_qt/tokens.py); control: the same pattern finds the tokens there.
+        # (ui/tokens.py); control: the same pattern finds the tokens there.
         pattern = r"'#[0-9a-fA-F]{6}'"
         hex_lines = [line for line in source.split('\n') if re.search(pattern, line)]
         self.assertEqual(hex_lines, [])

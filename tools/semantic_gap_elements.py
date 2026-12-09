@@ -239,7 +239,7 @@ ELEMENTS = [
     # -- painted elements ------------------------------------------------------------------------
     element('Waveform seek bar', ['semantic_qt.Waveform'], 'modules/slider: ui slider', STYLED,
             None, S(NA, NA, Y, Y, NA), 'painted',
-            notes='semantic_qt/waveform.py: focus ring; 0.5 opacity when disabled (slider.css); '
+            notes='ui/widgets/waveform.py: focus ring; 0.5 opacity when disabled (slider.css); '
                   'the pointing cursor is the hover cue (Fomantic\'s hover is the thumb\'s '
                   'background, and there is no thumb)',
             fixed='disabled: painted at 0.5 opacity (slider.css `.ui.disabled.slider`)',

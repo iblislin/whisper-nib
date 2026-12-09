@@ -67,7 +67,7 @@ class LiteralSizes(unittest.TestCase):
 
     def test_no_literal_pixel_sizes_outside_the_allow_list(self):
         offenders = [h for h in literal_sizes() if h[0] not in ALLOWED]
-        self.assertEqual(offenders, [], 'size with rem tokens (semantic_qt.tokens.px) instead')
+        self.assertEqual(offenders, [], 'size with rem tokens (ui.tokens.px) instead')
 
 
 if __name__ == '__main__':

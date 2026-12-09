@@ -35,7 +35,7 @@ from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.key_capture import chord_labels
 from whisperwriter import transcription_timing
 from whisperwriter.semantic_qt import DividingHeader, Message, Progress, Table
-from whisperwriter.semantic_qt.stylesheet import PRIMARY_VARIANT, ROLE
+from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE
 from whisperwriter.ui import theme
 from whisperwriter.ui.activity_heatmap import ActivityHeatmap
 from whisperwriter.ui.token_rate_chart import TokenRateChart

@@ -44,8 +44,8 @@ from whisperwriter import icons
 from whisperwriter import models
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.semantic_qt import Message, Progress, Table
-from whisperwriter.semantic_qt.form import qcolor
-from whisperwriter.semantic_qt.stylesheet import PRIMARY_VARIANT, ROLE
+from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE
+from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui import theme
 
 CONTEXT = 'model_list'

@@ -26,7 +26,7 @@ file when a new rule is agreed rather than deciding case by case.
   state has one box size. The main action of a dialog is **primary**; neutral actions use the
   default grey.
 - **Sizes are relative, like CSS rem** (decided 2026-12-05): every length is an em/rem token
-  converted by `semantic_qt.tokens.px(em, base_px)` / `scaled()` from the one base font — never a
+  converted by `ui.tokens.px(em, base_px)` / `scaled()` from the one base font — never a
   literal like `setFixedSize(120, 60)` or `setFixedHeight(96)`. Qt 6 already treats these as
   logical (device-independent) pixels and multiplies by the screen's devicePixelRatio, per monitor,
   so Windows 125 %/150 % scaling and Linux `QT_SCALE_FACTOR` need no media queries. Raster images
@@ -41,11 +41,11 @@ file when a new rule is agreed rather than deciding case by case.
 
 - **Animation durations**: one that a Fomantic CSS rule defines is copied from that rule
   (toggle 300 ms, popup 200 ms, modal 500 ms …). An animation Fomantic does not define takes a
-  step of WhisperNib's own scale in `semantic_qt/tokens.py`: `DURATION_FAST_MS` 300,
+  step of WhisperNib's own scale in `ui/tokens.py`: `DURATION_FAST_MS` 300,
   `DURATION_BASE_MS` 600, `DURATION_SLOW_MS` 1200, `DURATION_EXTRA_SLOW_MS` 2400 (rc.5 item 18;
   the recording pulse is one 2400 ms breath). Never a bare millisecond literal in a widget.
 - **Animation easing** (#1, user 2026-12-08): the timing functions are tokens in
-  `semantic_qt/tokens.py`, built with `motion.cubic_bezier_curve(*TOKEN)` (an exact `BezierSpline`).
+  `ui/tokens.py`, built with `motion.cubic_bezier_curve(*TOKEN)` (an exact `BezierSpline`).
   **An animation WhisperNib defines itself defaults to `EASE_IN_OUT`** (CSS `ease-in-out`,
   `cubic-bezier(0.42, 0, 0.58, 1)`: the floating label's morph, the logo spin) unless one is
   specified otherwise. **A Fomantic animation copies the CSS easing exactly**: `EASE`
@@ -94,9 +94,9 @@ editor, one captured chord per row.
 sits at the form's one standard gap (`FIELD_MARGIN_EM`) in every row that has it; the button reads
 the short 「改回共用值」 ("Use shared value") and the full sentence is its tooltip.
 
-**List editors are ONE shared, reusable component** (`src/whisperwriter/semantic_qt/list_editor.py`; generic
-widgets live in the self-contained `src/whisperwriter/semantic_qt/` package, which must not import WhisperNib
-modules — app-specific composition such as key capture or the DSL lives in `src/whisperwriter/ui/`), configured per
+**List editors are ONE shared, reusable component** (`src/whisperwriter/ui/widgets/list_editor.py`, moved there from
+`semantic_qt/` in #16; the widgets of `src/whisperwriter/semantic_qt/` that fomantic-qt replaces are being migrated out of
+it — app-specific composition such as key capture or the DSL lives in `src/whisperwriter/ui/`), configured per
 setting rather than copied: a plain ordered list (hotwords), a plain set-like list (opencc_keep),
 and a **pair list** for `replacements` (columns: wrong → right, plus a toggle for the DSL's loose
 `~` prefix). The component takes a parse/serialise pair (`set_value`/`value()`: the stored list of items, never a delimited string; a legacy comma string is still read) so an untouched value is returned as it was:

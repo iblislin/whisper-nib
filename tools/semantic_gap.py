@@ -211,7 +211,8 @@ def element_key(row):
     role = row.props.get('semanticRole')
     variant = row.props.get('semantic')
     key = row.cls
-    if row.module.startswith('whisperwriter.semantic_qt'):
+    # #16 (Task A2): the widgets that moved to ui/widgets keep their registry names
+    if row.module.startswith(('whisperwriter.semantic_qt', 'whisperwriter.ui.widgets')):
         key = f'semantic_qt.{row.cls}'
     if role:
         key += f'[{role}]'
@@ -470,7 +471,7 @@ def walk_everything():
 
 def raw_widgets_in_source():
     """[(file, line, class)] of every QtWidgets widget class CALLED outside src/whisperwriter/semantic_qt/
-    (a call is a creation; an isinstance check or an import is not)."""
+    and src/whisperwriter/ui/widgets/ (a call is a creation; an isinstance check or an import is not)."""
     from PySide6 import QtWidgets
     from PySide6.QtWidgets import QWidget
     found = []
@@ -480,7 +481,7 @@ def raw_widgets_in_source():
                 continue
             path = os.path.join(root, name)
             rel = os.path.relpath(path, PACKAGE).replace(os.sep, '/')
-            if rel.startswith('semantic_qt/'):
+            if rel.startswith(('semantic_qt/', 'ui/widgets/')):
                 continue
             with open(path, encoding='utf-8') as f:
                 tree = ast.parse(f.read())

@@ -23,12 +23,12 @@ from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.key_capture import (
     ChordRecorder, chord_labels, chord_name, chord_text, unknown_key_names, win_hotkey_name,
 )
-from whisperwriter.semantic_qt import (
-    ChipEditor, Column, Dropdown, FocusFade, IconPrefixedInput, ListEditor, Message, PathField,
-    TOGGLE,
-)
-from whisperwriter.semantic_qt.form import qcolor
-from whisperwriter.semantic_qt.stylesheet import ICON_VARIANT, PRIMARY_VARIANT, VARIANT
+from whisperwriter.semantic_qt import Dropdown, FocusFade, IconPrefixedInput, Message
+from whisperwriter.ui.stylesheet import ICON_VARIANT, PRIMARY_VARIANT, VARIANT
+from whisperwriter.ui.widgets.chip_editor import ChipEditor
+from whisperwriter.ui.widgets.colour import qcolor
+from whisperwriter.ui.widgets.list_editor import Column, ListEditor, TOGGLE
+from whisperwriter.ui.widgets.path_field import PathField
 from whisperwriter.ui import theme
 
 # -- plain comma lists (hotwords, opencc_keep) ---------------------------------------------------

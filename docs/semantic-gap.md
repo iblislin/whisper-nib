@@ -107,7 +107,7 @@ Notes per element:
 - **Mode segment**: 0.2.1 #59: the settings of the mode a semantic_qt.ButtonGroup(attached='top') selects; segment.css values, no bottom shadow (QSS has none); the harness has no attached variation
 - **Scroll bar**: the thumb fades 0.2 s on hover (ScrollbarFade)
 - **Plain text**: text colour is the palette's WindowText
-- **Waveform seek bar**: semantic_qt/waveform.py: focus ring; 0.5 opacity when disabled (slider.css); the pointing cursor is the hover cue (Fomantic's hover is the thumb's background, and there is no thumb)
+- **Waveform seek bar**: ui/widgets/waveform.py: focus ring; 0.5 opacity when disabled (slider.css); the pointing cursor is the hover cue (Fomantic's hover is the thumb's background, and there is no thumb)
 - **Slider (with value read-out)**: semantic_qt/slider.py (#10): the thumb lights (#F2F2F2, 0.3 s `ease`) under the pointer and while the slider has focus; disabled paints the whole slider at 0.5 opacity as one group (slider.css `.ui.disabled.slider`); no harness verifies this variation
 - **Recording badge**: drawn by ui/rec_indicator.py, pulses while recording (no Fomantic pulse)
 - **Page logo**: ui/app_window.py (rc.6 item 4): the engraved logo at the top of the 狀態 and 診斷 pages, rendered by icons.logo_pixmap; a picture has no states
@@ -168,10 +168,10 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 | `QListWidget` | 1 | History list | ui/correction_panel.py:868 |
 | `QMenu` | 1 | Tray menu | tray.py:105 |
 | `QPlainTextEdit` | 1 | Plain text box | ui/correction_panel.py:896 |
-| `QPushButton` | 36 | Button (grey, primary, basic) | evalset/ui.py:226, ui/app_window.py:211, ui/app_window.py:215, ui/app_window.py:228 and 32 more |
-| `QScrollArea` | 4 | (a layout widget, no look of its own) | ui/app_window.py:178, ui/review_dialog.py:157, ui/settings_window.py:868, ui/transcripts_window.py:166 |
+| `QPushButton` | 36 | Button (grey, primary, basic) | evalset/ui.py:226, ui/app_window.py:212, ui/app_window.py:216, ui/app_window.py:229 and 32 more |
+| `QScrollArea` | 4 | (a layout widget, no look of its own) | ui/app_window.py:179, ui/review_dialog.py:157, ui/settings_window.py:868, ui/transcripts_window.py:166 |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
-| `QWidget` | 20 | (a layout widget, no look of its own) | ui/app_window.py:369, ui/app_window.py:391, ui/correction_panel.py:519, ui/correction_popup.py:276 and 16 more |
+| `QWidget` | 20 | (a layout widget, no look of its own) | ui/app_window.py:370, ui/app_window.py:392, ui/correction_panel.py:519, ui/correction_popup.py:276 and 16 more |
 
 ## Deferred: needs a change outside the rc.5 item 2 fence
 

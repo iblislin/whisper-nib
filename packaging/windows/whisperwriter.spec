@@ -128,6 +128,15 @@ hiddenimports = [
     'whisperwriter.semantic_qt.scrollbar',
     'whisperwriter.semantic_qt.waveform', 'whisperwriter.semantic_qt.vertical_tabs',
     'whisperwriter.semantic_qt.table',
+    # #16 A2: the app-owned widgets and helpers that moved out of semantic_qt (the old module
+    # names above are aliases of these)
+    'whisperwriter.ui.tokens', 'whisperwriter.ui.stylesheet', 'whisperwriter.ui.motion',
+    'whisperwriter.ui.widgets', 'whisperwriter.ui.widgets.colour',
+    'whisperwriter.ui.widgets.fonts', 'whisperwriter.ui.widgets.theme_helpers',
+    'whisperwriter.ui.widgets.scrollbar', 'whisperwriter.ui.widgets.icons',
+    'whisperwriter.ui.widgets.flow_layout', 'whisperwriter.ui.widgets.waveform',
+    'whisperwriter.ui.widgets.list_editor', 'whisperwriter.ui.widgets.chip_editor',
+    'whisperwriter.ui.widgets.path_field',
     # rc.5 item 21: the 「狀態」 page and its measurements; psutil is imported inside functions
     'whisperwriter.ui.status_page', 'whisperwriter.resources', 'psutil',
     # rc.6 item 5: the prompt-token counters; `tokenizers` is imported inside a function

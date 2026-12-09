@@ -68,8 +68,8 @@ def menu_icon(name, menu):
     every other icon (Regular at 100 % scaling).
     """
     from PySide6.QtWidgets import QStyle
-    from whisperwriter.semantic_qt import tokens
-    from whisperwriter.semantic_qt.form import qcolor
+    from whisperwriter.ui import tokens
+    from whisperwriter.ui.widgets.colour import qcolor
     side = max(1, menu.style().pixelMetric(QStyle.PM_SmallIconSize, None, menu))
     return icon(name, side, qcolor(tokens.TEXT))
 

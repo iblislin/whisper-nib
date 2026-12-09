@@ -28,7 +28,7 @@ from whisperwriter import app_paths
 from whisperwriter import token_rate
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.semantic_qt import ButtonGroup, DividingHeader
-from whisperwriter.semantic_qt.form import popup_text, qcolor
+from whisperwriter.ui.widgets.colour import popup_text, qcolor
 from whisperwriter.ui import theme
 
 CONTEXT = 'token_rate_chart'

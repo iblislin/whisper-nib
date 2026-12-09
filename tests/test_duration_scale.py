@@ -41,7 +41,7 @@ class DurationScale(unittest.TestCase):
         self.assertEqual(rec_indicator.PULSE_MS, 2400)
 
     def test_the_tokens_say_the_scale_is_ours_not_fomantic_s(self):
-        source = read('src', 'whisperwriter', 'semantic_qt', 'tokens.py')
+        source = read('src', 'whisperwriter', 'ui', 'tokens.py')
         start = source.index('DURATION_FAST_MS')
         self.assertIn("WhisperWriter's own", source[max(0, start - 600):start])
 

@@ -221,10 +221,10 @@ class Static(unittest.TestCase):
         for name, files in sorted(self.used.items()):
             if name in CONTAINERS or name in NATIVE or name in PENDING or self.styled(name):
                 continue
-            if name in REPLACED and files <= REPLACED[name] | {'semantic_qt/stylesheet.py'}:
+            if name in REPLACED and files <= REPLACED[name] | {'ui/stylesheet.py'}:
                 continue
             problems.append(f'{name} in {sorted(files)}')
-        self.assertEqual(problems, [], 'style it in semantic_qt/stylesheet.py, replace it with a '
+        self.assertEqual(problems, [], 'style it in ui/stylesheet.py, replace it with a '
                                        'semantic_qt component, or list it with a reason')
 
     def test_pending_entries_are_still_needed(self):

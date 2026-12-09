@@ -19,7 +19,7 @@ from PySide6.QtCore import QCoreApplication, QObject, QTimer, Signal
 from whisperwriter import config_models
 from whisperwriter import prompt_budget
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import set_note
+from whisperwriter.ui.widgets.colour import set_note
 
 COUNT_DEBOUNCE_MS = 250       # how long after the last keystroke the counters are recomputed
 

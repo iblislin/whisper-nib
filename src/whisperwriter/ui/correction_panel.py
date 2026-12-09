@@ -42,9 +42,9 @@ from PySide6.QtWidgets import (
 from whisperwriter import app_paths
 from whisperwriter.audio_player import AudioPlayer
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt.fonts import base_font
-from whisperwriter.semantic_qt.form import qcolor
-from whisperwriter.semantic_qt.waveform import AudioTimeline
+from whisperwriter.ui.widgets.colour import qcolor
+from whisperwriter.ui.widgets.fonts import base_font
+from whisperwriter.ui.widgets.waveform import AudioTimeline
 from whisperwriter.ui import theme
 
 BODY_SPACING_EM = 0.3
@@ -61,7 +61,7 @@ BOX_EXTRA_EM = 0.7
 COMMITTED_LINES = 2
 EDIT_LINES = 3
 
-# Colours and lengths are theme tokens (sources in semantic_qt/tokens.py, docs/ui-theme.md):
+# Colours and lengths are theme tokens (sources in ui/tokens.py, docs/ui-theme.md):
 # the body behind the white boxes (BODY_BACKGROUND, `.ui.table thead th`), the read-only "last
 # submitted" box (READONLY_*, `.ui.secondary.segment`), the shortcut table's row divider
 # (TABLE_ROW_BORDER) and cell padding (CELL_PADDING_EM, `.ui.compact.table td`; `very basic`

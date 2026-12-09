@@ -33,8 +33,8 @@ from PySide6.QtWidgets import QPushButton
 
 from whisperwriter import icons
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt.form import qcolor
-from whisperwriter.semantic_qt.tokens import BADGE_BACKGROUND_OPACITY_DEFAULT_PCT
+from whisperwriter.ui.tokens import BADGE_BACKGROUND_OPACITY_DEFAULT_PCT
+from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui import theme
 from whisperwriter.ui.preview_wave import speech_like_stream
 from whisperwriter.ui.rec_indicator import WAVE_PEAK_MS, WAVE_PEAKS, RecIndicator

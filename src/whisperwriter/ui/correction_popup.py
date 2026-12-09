@@ -22,7 +22,7 @@ Two files are written, and the split matters:
   stand in for a reviewed label.
 
 Listening back (rc.4): the selected row's wav plays in-process (audio_player.AudioPlayer,
-sounddevice), drawn as a waveform that is also the scrubber (semantic_qt.waveform). Only the
+sounddevice), drawn as a waveform that is also the scrubber (ui.widgets.waveform). Only the
 button plays / pauses: no key does, because Ctrl+Space toggles the input method (user,
 2026-12-05). Playback stops when the selected row changes or the popup hides. Alt+Up /
 Alt+Down in the text box select the row above / below; an unsubmitted edit is kept as that
