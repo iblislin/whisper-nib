@@ -23,6 +23,7 @@ functions (`geometry`, `thresholds`, `level_of`, ...) so the tests need no pixel
 """
 import datetime
 import json
+import math
 import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -216,8 +217,14 @@ class Geometry:
         self.step = max(smallest, min(largest, free / WEEKS))
         self.cell = self.step * theme.HEATMAP_CELL_SHARE
         self.top = text_height + self.gap
-        # the grid ends with the last row's cell; the layout's spacing separates it from the buttons
-        self.height = int(self.top + (ROWS - 1) * self.step + self.cell + 0.5)
+        # the grid ends with the last row's cell, or with the last row label's text box where
+        # that is taller (it is centred on its row, like the paint does): a label is never cut
+        # off. The layout's spacing separates the grid from the buttons.
+        last_label_row = max(row for row, _text in ROW_LABELS)
+        label_bottom = (self.top + last_label_row * self.step + self.cell / 2
+                        + self.text_height / 2)
+        cells_bottom = self.top + (ROWS - 1) * self.step + self.cell
+        self.height = max(int(cells_bottom + 0.5), math.ceil(label_bottom))
 
     def cell_rect(self, column, row):
         return QRectF(self.left + column * self.step, self.top + row * self.step,
