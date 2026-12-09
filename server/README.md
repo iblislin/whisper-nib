@@ -47,11 +47,14 @@ model unless the gateway has a default one. The database is created with mode `0
 
 `/health` is never limited. The rate limit and the quota are counted in memory per gateway process
 (a restart resets them) and per key id; every key of the static key file shares one bucket, as does
-a server run with `ALLOW_NO_AUTH=1`. The quota never trusts a header: a WAV with a plausible
-format (8-192 kHz, 1-8 channels, 8/16/24/32-bit PCM or 32-bit float) is priced from that format
-and every byte after its `data` header, whatever the header's own byte rate or data size claim,
-and never below its size over the densest accepted format; any other upload is priced at its size
-over 32000 bytes a second, so a compressed upload counts for less than it lasts. A request is
+a server run with `ALLOW_NO_AUTH=1`. The quota never trusts a header. An upload costs its size over
+32000 bytes a second (the app's 16 kHz 16-bit mono) or, for a WAV with a plain, plausible format
+(8-192 kHz, 1-8 channels, 8/16/24/32-bit PCM or 32-bit float, one `fmt ` chunk; for
+`WAVE_FORMAT_EXTENSIBLE` a well-formed header with a PCM or float SubFormat), the longer of that
+and the duration the format gives for every byte after the `data` header, whatever the header's
+own byte rate or data size claim. So no header makes audio cheaper than its size implies, a denser
+format (stereo, 44.1 kHz, 24-bit) costs more than it lasts, and a compressed non-WAV upload counts
+for less than it lasts (an MP3 at 128 kbit/s at half). A request is
 refunded only when the work provably never reached the decoder: the queue refused it, it was
 cancelled while waiting, or the upstream failed in a way that shows nothing started (connection
 never made, the gateway's key, the model or the upload size refused). A timeout, a dropped

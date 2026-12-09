@@ -77,6 +77,33 @@ def raw_wav(data, rate=16000, channels=1, bits=16, byte_rate=None, tag=1, data_s
     return b'RIFF' + struct.pack('<I', len(body)) + body
 
 
+def riff(*chunks):
+    """A RIFF/WAVE file from (id, payload) chunks, in the order given."""
+    body = b'WAVE'
+    for chunk_id, payload in chunks:
+        body += chunk_id + struct.pack('<I', len(payload)) + payload + b'\0' * (len(payload) & 1)
+    return b'RIFF' + struct.pack('<I', len(body)) + body
+
+
+def fmt_payload(rate=16000, channels=1, bits=16, tag=1):
+    return struct.pack('<HHIIHH', tag, channels, rate, rate * channels * bits // 8,
+                       max(1, channels * bits // 8), bits)
+
+
+# The SubFormat GUIDs of WAVE_FORMAT_EXTENSIBLE: format code, then the Microsoft base GUID.
+_GUID_BASE = bytes.fromhex('000000001000800000aa00389b71')[2:]
+GUID_PCM = struct.pack('<I', 1) + _GUID_BASE
+GUID_FLOAT = struct.pack('<I', 3) + _GUID_BASE
+
+
+def extensible_payload(rate=16000, channels=1, bits=16, subformat=GUID_PCM, cb=22):
+    """A WAVE_FORMAT_EXTENSIBLE fmt chunk: the 18-byte header with cbSize, then (when cbSize is
+    22) valid bits, channel mask and the 16-byte SubFormat GUID."""
+    head = struct.pack('<HHIIHH', 0xFFFE, channels, rate, rate * channels * bits // 8,
+                       max(1, channels * bits // 8), bits)
+    return head + struct.pack('<HHI', cb, bits, 0) + subformat
+
+
 class Clock:
     def __init__(self, now=float(NOON)):
         self.now = now
@@ -367,14 +394,21 @@ class QuotaTest(unittest.TestCase):
 
 @unittest.skipIf(MISSING, MISSING)
 class AudioSecondsTest(unittest.TestCase):
-    def test_wav_duration_comes_from_the_header(self):
-        self.assertAlmostEqual(limits.audio_seconds(tiny_wav(2.0)), 2.0, places=3)
-        self.assertAlmostEqual(limits.audio_seconds(tiny_wav(1.5, rate=8000)), 1.5, places=3)
+    # The price is max(what the header's format says, size / 32000): the second term is the
+    # app's own format (16 kHz 16-bit mono), so no header can make audio cheaper than that.
+    def test_a_wav_is_priced_by_its_format_or_by_its_size_whichever_is_more(self):
+        wav = tiny_wav(2.0)             # the app's format: the size term is the larger by 44 bytes
+        self.assertAlmostEqual(limits.audio_seconds(wav), len(wav) / 32000, places=6)
+        slow = tiny_wav(1.5, rate=8000)  # 8 kHz: 1.5 s lasts longer than 32000 B/s would say
+        self.assertAlmostEqual(limits.audio_seconds(slow), 1.5, places=3)
+        self.assertGreater(limits.audio_seconds(slow), len(slow) / 32000)
 
     def test_a_header_claiming_more_than_the_body_holds_is_capped_by_the_body(self):
         wav = tiny_wav(2.0)
         cut = wav[:44 + 16000]          # header says 2 s, one half-second of samples present
-        self.assertAlmostEqual(limits.audio_seconds(cut), 0.5, places=3)
+        self.assertAlmostEqual(limits.audio_seconds(cut), len(cut) / 32000, places=6)
+        slow = tiny_wav(2.0, rate=8000)[:44 + 16000]    # one second present of a claimed two
+        self.assertAlmostEqual(limits.audio_seconds(slow), 1.0, places=3)
 
     def test_other_formats_are_counted_by_bytes_over_32000(self):
         self.assertEqual(limits.audio_seconds(b'ID3' + b'\0' * 63997), 2.0)
@@ -390,8 +424,9 @@ class AudioSecondsTest(unittest.TestCase):
                 self.assertGreaterEqual(limits.audio_seconds(audio), 64000 / 32000)
 
     def test_a_zero_byte_rate_does_not_change_the_charge(self):
-        self.assertAlmostEqual(limits.audio_seconds(raw_wav(b'\0' * 64000, byte_rate=0)), 2.0,
-                               places=3)
+        honest = raw_wav(b'\0' * 64000)
+        lying = raw_wav(b'\0' * 64000, byte_rate=0)
+        self.assertEqual(limits.audio_seconds(lying), limits.audio_seconds(honest))
 
     def test_an_implausible_format_is_charged_by_its_bytes(self):
         data = b'\0' * 64000
@@ -408,23 +443,83 @@ class AudioSecondsTest(unittest.TestCase):
         for declared in (0, 1, 1000, 0xFFFFFFFF):
             with self.subTest(declared=declared):
                 audio = raw_wav(b'\0' * 64000, data_size=declared)
-                self.assertAlmostEqual(limits.audio_seconds(audio), 2.0, places=3)
+                self.assertEqual(limits.audio_seconds(audio),
+                                 limits.audio_seconds(raw_wav(b'\0' * 64000)))
+                self.assertGreaterEqual(limits.audio_seconds(audio), len(audio) / 32000)
 
-    def test_every_plausible_format_is_priced_from_its_own_parameters(self):
+    def test_every_plausible_format_is_priced_by_its_format_or_its_size(self):
         for rate, channels, bits, tag in ((8000, 1, 8, 1), (44100, 2, 16, 1), (48000, 1, 24, 1),
                                           (16000, 1, 32, 1), (16000, 1, 32, 3),
-                                          (16000, 1, 16, 0xFFFE)):
+                                          (192000, 8, 32, 1)):
             with self.subTest(rate=rate, channels=channels, bits=bits, tag=tag):
                 per_second = rate * channels * bits // 8
                 audio = raw_wav(b'\0' * (per_second * 3), rate=rate, channels=channels,
                                 bits=bits, tag=tag)
-                self.assertAlmostEqual(limits.audio_seconds(audio), 3.0, places=3)
+                self.assertAlmostEqual(limits.audio_seconds(audio),
+                                       max(3.0, len(audio) / 32000), places=6)
 
-    def test_nothing_costs_less_than_the_fastest_plausible_format_implies(self):
+    def test_no_header_makes_a_wav_cheaper_than_its_size_over_32000(self):
         data = b'\0' * (25 * 1024 * 1024)
-        audio = raw_wav(data, rate=192000, channels=8, bits=32)   # the densest header we accept
-        self.assertGreaterEqual(limits.audio_seconds(audio), len(audio) / limits.MAX_BYTE_RATE)
-        self.assertGreater(limits.audio_seconds(audio), 4.0)
+        for name, audio in (
+                ('densest format', raw_wav(data, rate=192000, channels=8, bits=32)),
+                ('huge byte rate', raw_wav(data, byte_rate=0xFFFFFFFF)),
+                ('tiny data size', raw_wav(data, data_size=1)),
+                ('float32 stereo', raw_wav(data, rate=96000, channels=2, bits=32, tag=3))):
+            with self.subTest(name):
+                self.assertGreaterEqual(limits.audio_seconds(audio), len(audio) / 32000)
+                self.assertGreater(limits.audio_seconds(audio), 800)    # 25 MiB is ~819 s
+
+    # The decoder (ffmpeg) reads the FIRST fmt chunk; a second one must not be able to
+    # re-describe the audio to the pricing code only.
+    def test_more_than_one_fmt_chunk_is_priced_by_size(self):
+        data = b'\0' * 64000
+        dense = fmt_payload(rate=192000, channels=8, bits=32)
+        honest = fmt_payload()
+        slow = fmt_payload(rate=8000, channels=1, bits=8)
+        for name, chunks in (('dense first', [(b'fmt ', dense), (b'fmt ', honest)]),
+                             ('dense last', [(b'fmt ', honest), (b'fmt ', dense)]),
+                             ('slow first', [(b'fmt ', slow), (b'fmt ', dense)])):
+            with self.subTest(name):
+                audio = riff(*chunks, (b'data', data))
+                self.assertEqual(limits.audio_seconds(audio), len(audio) / 32000)
+
+    def test_one_fmt_chunk_among_other_chunks_still_parses(self):
+        audio = riff((b'LIST', b'INFOxxxxx'), (b'fmt ', fmt_payload(rate=8000, bits=8)),
+                     (b'fact', b'\0\0\0\0'), (b'data', b'\0' * 16000))
+        self.assertAlmostEqual(limits.audio_seconds(audio), 2.0, places=3)
+
+    # WAVE_FORMAT_EXTENSIBLE: only a well-formed header with a PCM or IEEE-float SubFormat.
+    def test_a_valid_extensible_header_is_priced_by_its_format(self):
+        for subformat in (GUID_PCM, GUID_FLOAT):
+            with self.subTest(subformat[:2]):
+                bits = 32 if subformat == GUID_FLOAT else 8
+                audio = riff((b'fmt ', extensible_payload(rate=8000, bits=bits,
+                                                          subformat=subformat)),
+                             (b'data', b'\0' * (8000 * bits // 8 * 2)))
+                self.assertAlmostEqual(limits._wav_seconds(audio), 2.0, places=3)
+
+    def test_a_malformed_extensible_header_is_priced_by_size(self):
+        data = b'\0' * 16000       # 2 s if read as 8 kHz 8-bit, 0.5 s by size
+        good = extensible_payload(rate=8000, bits=8)
+        for name, payload in (
+                ('cbSize too small', extensible_payload(rate=8000, bits=8, cb=0)),
+                ('cbSize 21', extensible_payload(rate=8000, bits=8, cb=21)),
+                ('chunk too short for the GUID', good[:30]),
+                ('no SubFormat GUID', good[:24]),
+                ('compressed SubFormat', extensible_payload(rate=8000, bits=8,
+                                                            subformat=GUID_PCM[:2] + b'\x55'
+                                                            + GUID_PCM[3:])),
+                ('MP3 format code', extensible_payload(rate=8000, bits=8,
+                                                       subformat=b'\x55\x00' + GUID_PCM[2:])),
+                ('GUID tail is not the Microsoft base',
+                 extensible_payload(rate=8000, bits=8, subformat=GUID_PCM[:4] + b'\xff' * 12)),
+                ('float with 16 bits', extensible_payload(rate=8000, bits=16,
+                                                          subformat=GUID_FLOAT))):
+            with self.subTest(name):
+                audio = riff((b'fmt ', payload), (b'data', data))
+                self.assertEqual(limits.audio_seconds(audio), len(audio) / 32000)
+        self.assertAlmostEqual(limits.audio_seconds(riff((b'fmt ', good), (b'data', data))),
+                               2.0, places=3)    # control: the unspoiled header is accepted
 
 
 # ---- through the HTTP endpoint ---------------------------------------------------------------

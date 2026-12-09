@@ -170,33 +170,62 @@ _PCM, _FLOAT, _EXTENSIBLE = 1, 3, 0xFFFE
 _SAMPLE_RATES = range(8000, 192001)
 _CHANNELS = range(1, 9)
 _BITS = (8, 16, 24, 32)
-# The densest format the header check accepts: 192 kHz, 8 channels, 32 bits. No accepted WAV
-# carries more bytes per second, so nothing is priced below len(audio) / MAX_BYTE_RATE.
-MAX_BYTE_RATE = 192000 * 8 * 4
+# The tail of the SubFormat GUID that WAVE_FORMAT_EXTENSIBLE uses for a plain format code: the
+# GUID is {<code>-0000-0010-8000-00aa00389b71}, the code being its first four bytes.
+_GUID_TAIL = bytes.fromhex('00001000800000aa00389b71')
+
+
+def _format_code(audio, body, size):
+    """The format code of the fmt chunk at `body` (`size` bytes): its own tag, or for
+    WAVE_FORMAT_EXTENSIBLE the code inside the SubFormat GUID. None when an extensible header is
+    malformed (cbSize under 22, a chunk too short to hold the GUID, a GUID that is not a plain
+    format code)."""
+    tag = int.from_bytes(audio[body:body + 2], 'little')
+    if tag != _EXTENSIBLE:
+        return tag
+    if size < 40 or body + 40 > len(audio):
+        return None
+    if int.from_bytes(audio[body + 16:body + 18], 'little') < 22:      # cbSize
+        return None
+    guid = audio[body + 24:body + 40]
+    if guid[4:] != _GUID_TAIL:
+        return None
+    return int.from_bytes(guid[:4], 'little')
 
 
 def _wav_seconds(audio):
-    """The seconds of audio a RIFF/WAVE upload holds, or None when it is not a WAV with a
-    plausible format (the caller then prices it by size).
+    """The seconds of audio a RIFF/WAVE upload holds by its own format, or None when it is not
+    a WAV whose format is plain and plausible (the caller then prices it by size).
 
-    The header is the client's. The byte rate it states is never read: the rate is derived from
-    the sample rate, channel count and sample width, which are validated first. The data chunk's
-    declared size is never trusted either (a client can declare 1, or 0xFFFFFFFF): every byte
-    after the data chunk's header counts as samples."""
+    The header is the client's, and the decoder may read it differently from a parser that is
+    too forgiving, so this is deliberately strict:
+    - the byte rate it states is never read: the rate is derived from the sample rate, channel
+      count and sample width, which are validated first;
+    - the data chunk's declared size is never trusted (a client can declare 1, or 0xFFFFFFFF):
+      every byte after the data chunk's header counts as samples;
+    - a second fmt chunk makes the file unparseable here (ffmpeg uses the first; which one a
+      given decoder honours is not something to price on);
+    - WAVE_FORMAT_EXTENSIBLE counts only with cbSize >= 22 and a PCM or IEEE-float SubFormat."""
     if len(audio) < 12 or audio[:4] != b'RIFF' or audio[8:12] != b'WAVE':
         return None
     byte_rate = 0
+    seen_fmt = False
     pos = 12
     while pos + 8 <= len(audio):
         chunk, size = audio[pos:pos + 4], int.from_bytes(audio[pos + 4:pos + 8], 'little')
         body = pos + 8
-        if chunk == b'fmt ' and size >= 16 and body + 16 <= len(audio):
-            tag, channels, rate, _stated_rate, _align, bits = struct.unpack_from(
-                '<HHIIHH', audio, body)
-            plausible = (tag in (_PCM, _FLOAT, _EXTENSIBLE) and channels in _CHANNELS
-                         and rate in _SAMPLE_RATES and bits in _BITS
-                         and (tag != _FLOAT or bits == 32))
-            byte_rate = rate * channels * bits // 8 if plausible else 0
+        if chunk == b'fmt ':
+            if seen_fmt:
+                return None
+            seen_fmt = True
+            if size >= 16 and body + 16 <= len(audio):
+                code = _format_code(audio, body, size)
+                _tag, channels, rate, _stated_rate, _align, bits = struct.unpack_from(
+                    '<HHIIHH', audio, body)
+                plausible = (code in (_PCM, _FLOAT) and channels in _CHANNELS
+                             and rate in _SAMPLE_RATES and bits in _BITS
+                             and (code != _FLOAT or bits == 32))
+                byte_rate = rate * channels * bits // 8 if plausible else 0
         elif chunk == b'data':
             if byte_rate <= 0:
                 return None
@@ -206,18 +235,18 @@ def _wav_seconds(audio):
 
 
 def audio_seconds(audio):
-    """What the daily quota charges an upload, never less than its bytes imply.
+    """What the daily quota charges an upload: its size over 32000 bytes a second (the app's
+    16 kHz 16-bit mono), or, for a WAV whose format is plain and plausible (see _wav_seconds),
+    the longer of that and the duration the format gives. So no header can make audio cheaper
+    than its size implies; a denser format (stereo, 44.1 kHz, 24-bit) costs more than it lasts,
+    a slower one (8 kHz, 8-bit) costs what it lasts.
 
-    A WAV with a plausible format is priced from the format it declares (see _wav_seconds) and
-    never below len(audio) / MAX_BYTE_RATE. Anything else (another container, or a WAV header
-    that does not make sense) is priced at its size over 32000 bytes a second, the app's 16 kHz
-    16-bit mono. The upstreams decode any format ffmpeg reads, so a non-WAV upload is not
-    refused; but a compressed one lasts longer than this estimate says (an MP3 at 128 kbit/s is
-    priced at half its length). Documented in server/README.md ("Gateway limits")."""
+    The upstreams decode any format ffmpeg reads, so a non-WAV upload is not refused; but a
+    compressed one lasts longer than the size estimate says (an MP3 at 128 kbit/s is priced at
+    half its length). Documented in server/README.md ("Gateway limits")."""
+    by_size = len(audio) / WAV_BYTES_PER_SECOND
     seconds = _wav_seconds(audio)
-    if seconds is None:
-        return len(audio) / WAV_BYTES_PER_SECOND
-    return max(seconds, len(audio) / MAX_BYTE_RATE)
+    return by_size if seconds is None else max(seconds, by_size)
 
 
 def limit_key(principal):
