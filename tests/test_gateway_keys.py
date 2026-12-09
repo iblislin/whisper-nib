@@ -39,7 +39,7 @@ try:
     from fastapi.testclient import TestClient
 
     from gateway import app as gateway_app
-    from gateway import backends, config, keyctl, keys
+    from gateway import accounting, backends, config, keyctl, keys
 except ImportError as _missing:
     if os.environ.get('REQUIRE_GATEWAY_DEPS') == '1':
         raise
@@ -444,6 +444,40 @@ class KeyctlTest(KeysCase):
         code, out, err, _ = self.run_keyctl('revoke', '9999')
         self.assertNotEqual(code, 0)
         self.assertEqual(out, '')
+
+    def audit_rows(self, action=None, path=None):
+        return accounting.Accounting(path or self.db).audit_rows(action)
+
+    def test_issue_and_revoke_are_audited_by_id_and_prefix_only(self):
+        key = self.run_keyctl('issue', '--owner', 'github:s', '--name', 'laptop')[1].strip()
+        record = self.store().lookup(key)
+        self.assertEqual([(r.actor, r.target, r.detail) for r in self.audit_rows('key_issued')],
+                         [('keyctl', 'key:%d' % record.id, {'prefix': 'wn_' + key[3:11]})])
+        self.assertEqual(self.audit_rows('key_revoked'), [])
+        self.assertEqual(self.run_keyctl('revoke', str(record.id))[0], 0)
+        self.assertEqual([(r.actor, r.target, r.detail) for r in self.audit_rows('key_revoked')],
+                         [('keyctl', 'key:%d' % record.id, {'prefix': 'wn_' + key[3:11]})])
+        with open(self.db, 'rb') as f:
+            self.assertNotIn(key.encode(), f.read())
+
+    def test_revoking_twice_or_an_unknown_id_audits_nothing_more(self):
+        self.run_keyctl('issue', '--owner', 'github:s', '--name', 'a')
+        key_id = self.store().list()[0].id
+        self.run_keyctl('revoke', str(key_id))
+        self.run_keyctl('revoke', str(key_id))
+        self.assertEqual(self.run_keyctl('revoke', '9999')[0], 1)
+        self.assertEqual(len(self.audit_rows('key_revoked')), 1)
+
+    def test_audit_goes_to_the_accounting_database_when_one_is_named(self):
+        other = os.path.join(self.tmp, 'accounting.db')
+        self.run_keyctl('--accounting-db', other, 'issue', '--owner', 'github:s', '--name', 'a')
+        self.assertEqual(len(self.audit_rows('key_issued', other)), 1)
+        self.assertFalse(os.path.exists(other) and os.stat(other).st_mode & 0o077,
+                         'a database of its own is private')
+        with mock.patch.dict(os.environ, {'WHISPERNIB_ACCOUNTING_DB': other}):
+            self.run_keyctl('issue', '--owner', 'github:s', '--name', 'b')
+        self.assertEqual(len(self.audit_rows('key_issued', other)), 2)
+        self.assertEqual(self.audit_rows('key_issued'), [])
 
     def test_bad_arguments_exit_2_and_create_nothing(self):
         for argv in (('issue', '--owner', 'nocolon', '--name', 'a'),

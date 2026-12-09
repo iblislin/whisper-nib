@@ -1,0 +1,17 @@
+<h1>Your API keys</h1>
+<p>Signed in as <code>$identity</code>.</p>
+$notice
+<table>
+<thead><tr><th>Name</th><th>Key</th><th>Created</th><th>Expires</th><th>Status</th><th></th></tr></thead>
+<tbody>
+$rows
+</tbody>
+</table>
+<h2>Create a key</h2>
+<p>The full key is shown once, right after you create it. Only a hash is kept, so it cannot be shown again.</p>
+<form method="post" action="/keys">
+<input type="hidden" name="csrf" value="$csrf">
+<label>Name <input name="name" maxlength="100" required></label>
+<label>Expires after (days, empty for never) <input name="expires_days" inputmode="decimal"></label>
+<button type="submit">Create key</button>
+</form>

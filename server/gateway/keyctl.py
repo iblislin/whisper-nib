@@ -11,6 +11,12 @@ Manage the gateway's API keys from the shell (server plan Task 11; #20).
 PATH defaults to $WHISPERNIB_KEY_DB (the gateway's own setting), so on the server host it is
 usually just `python -m gateway.keyctl issue ...`.
 
+Every key issued or revoked here is also written to the audit log (`key_issued`, `key_revoked`,
+actor `keyctl`, target `key:<id>`, detail the visible prefix; never the key), the same log the
+account service writes. It lives in the key database, or in --accounting-db / $WHISPERNIB_ACCOUNTING_DB
+(the gateway's accounting_db setting) when the gateway keeps its records in a file of its own.
+A revocation of a key that is already revoked, or of an unknown id, writes nothing.
+
 `issue` prints the key on stdout, alone on one line, and a notice on stderr that it will not be
 shown again: `key=$(python -m gateway.keyctl issue ...)` captures only the key. The key is
 printed once and exists nowhere else afterwards (the database holds a hash). `list` shows ids,
@@ -21,10 +27,12 @@ A revocation is seen by a running gateway within the lookup cache's TTL (keys.CA
 """
 import argparse
 import os
+import sqlite3
 import sys
 import time
+import types
 
-from gateway import keys
+from gateway import accounting, keys
 
 DAY = 86400
 
@@ -44,6 +52,9 @@ def _parser():
     p = argparse.ArgumentParser(prog='python -m gateway.keyctl', description=__doc__.split('\n\n')[0])
     p.add_argument('--db', default=os.environ.get('WHISPERNIB_KEY_DB'),
                    help='the key database (default: $WHISPERNIB_KEY_DB)')
+    p.add_argument('--accounting-db',
+                   help='where the audit log is written (default: $WHISPERNIB_ACCOUNTING_DB, '
+                        'else the key database)')
     sub = p.add_subparsers(dest='command', required=True)
     issue = sub.add_parser('issue', help='create a key and print it once')
     issue.add_argument('--owner', required=True, help='PROVIDER:SUBJECT')
@@ -64,6 +75,20 @@ def _table(rows):
 
 def _when(epoch):
     return '-' if epoch is None else time.strftime('%Y-%m-%d', time.gmtime(epoch))
+
+
+def _audit(args, action, record):
+    """Write `action` for `record` to the audit log: id and visible prefix, never the key. A
+    failure is reported on stderr and does not undo the key operation (an issued key must still
+    be shown: it exists nowhere else)."""
+    try:
+        path = args.accounting_db or os.environ.get('WHISPERNIB_ACCOUNTING_DB')
+        ledger = accounting.Accounting.from_settings(
+            types.SimpleNamespace(accounting_db=path, key_db=args.db))
+        ledger.audit('keyctl', action, 'key:%d' % record.id, prefix=record.display_prefix)
+    except (ValueError, sqlite3.Error, OSError, keys.KeyConfigError) as err:
+        sys.stderr.write('keyctl: WARNING: the audit record for key %d was not written (%s)\n'
+                         % (record.id, type(err).__name__))
 
 
 def main(argv=None):
@@ -92,6 +117,7 @@ def main(argv=None):
             store = keys.KeyStore(args.db)
             key = store.issue(owner, name, expires=expires, allowed_models=models)
             record = store.lookup(key)
+            _audit(args, 'key_issued', record)
             sys.stderr.write('key %d (%s, %s) created. This is the only time the key is shown; '
                              'it will not be shown again, store it now.\n'
                              % (record.id, record.display_prefix, name))
@@ -99,9 +125,12 @@ def main(argv=None):
             return 0
         if args.command == 'revoke':
             store = keys.KeyStore(args.db, create=False)
-            if not store.revoke(args.id):
+            record = next((r for r in store.list() if r.id == args.id), None)
+            if record is None or not store.revoke(args.id):
                 sys.stderr.write('no key with id %d\n' % args.id)
                 return 1
+            if record.revoked is None:      # revoking twice keeps the first time, one audit row
+                _audit(args, 'key_revoked', record)
             sys.stdout.write('revoked %d\n' % args.id)
             return 0
         owner = _owner(args.owner) if args.owner else None
