@@ -166,35 +166,17 @@ a = Analysis(
     noarchive=False,
 )
 
-# PyInstaller's PySide6 hooks also collect files the app never loads. A Widgets app paints
-# with the raster engine, so the ~20 MB software OpenGL fallback is dead weight, and the
-# Quick/Qml/Pdf/Svg/... DLLs can only arrive as dependencies of plugins we do not need.
-# Matched case-insensitively on the bundle path's file name.
-_DROP_BINARIES = (
-    'opengl32sw.dll', 'd3dcompiler_47.dll',
-    'qt6quick', 'qt6qml', 'qt6pdf', 'qt6opengl', 'qt6virtualkeyboard', 'qt6designer',
-    'qt6sql', 'qt6help', 'qt6uitools',
-)
-_DROP_PLUGIN_DIRS = ('qmltooling', 'sqldrivers', 'designer', 'virtualkeyboard',
-                     'platforminputcontexts', 'generic', 'networkinformation')
-
-
-def _keep(entry):
-    dest = entry[0].replace('\\', '/').lower()
-    name = dest.rsplit('/', 1)[-1]
-    if any(name.startswith(p) for p in _DROP_BINARIES):
-        return False
-    parts = dest.split('/')
-    if 'plugins' in parts and any(d in parts for d in _DROP_PLUGIN_DIRS):
-        return False
-    return True
-
+# PyInstaller's hooks also collect files the app never loads (unused Qt DLLs and plugins, ...).
+# The rules are packaging/windows/bundle_prune.py, tested off Windows in tests/test_windows_ci.py.
+import sys  # noqa: E402
+sys.path.insert(0, SPECPATH)
+import bundle_prune  # noqa: E402
 
 _before = {e[0] for e in a.binaries} | {e[0] for e in a.datas}
-a.binaries = [e for e in a.binaries if _keep(e)]
-a.datas = [e for e in a.datas if _keep(e)]
+a.binaries = [e for e in a.binaries if bundle_prune.keep(e[0])]
+a.datas = [e for e in a.datas if bundle_prune.keep(e[0])]
 _dropped = sorted(_before - {e[0] for e in a.binaries} - {e[0] for e in a.datas})
-print(f'whisperwriter.spec: dropped {len(_dropped)} unused Qt files:', *_dropped, sep='\n  ')
+print(f'whisperwriter.spec: dropped {len(_dropped)} unused files:', *_dropped, sep='\n  ')
 
 pyz = PYZ(a.pure)
 
@@ -202,9 +184,7 @@ pyz = PYZ(a.pure)
 # a shim at the old WhisperWriter.exe path, packaging/windows/shim/). Its version resource names
 # it in Task Manager and the file's Properties (packaging/windows/exe_version.py).
 import json  # noqa: E402
-import sys  # noqa: E402
-sys.path.insert(0, SPECPATH)
-import exe_version  # noqa: E402
+import exe_version  # noqa: E402   (SPECPATH is on sys.path, above)
 with open(build_info, encoding='utf-8') as _f:
     _version = json.load(_f)['version']
 _version_file = os.path.join(workpath, 'exe-version.txt')

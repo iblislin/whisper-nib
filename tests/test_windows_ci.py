@@ -102,6 +102,61 @@ class Staging(unittest.TestCase):
             self.assertEqual(f.read().strip(), 'q8_0')
 
 
+MSI_023_FILES = os.path.join(REPO, 'tests', 'fixtures', 'msi-0.2.3-app-files.tsv')
+
+
+def msi_023_files():
+    """{path below the install folder: size} of the 0.2.3 app MSI (#15)."""
+    files = {}
+    with open(MSI_023_FILES, encoding='utf-8') as f:
+        for line in f:
+            if line.startswith('#') or not line.strip():
+                continue
+            size, path = line.rstrip('\n').split('\t')
+            files[path] = int(size)
+    return files
+
+
+def bundle_entries(files):
+    """{PyInstaller destination (below _internal/): size}, as whisperwriter.spec filters them."""
+    return {p[len('_internal/'):]: s for p, s in files.items() if p.startswith('_internal/')}
+
+
+class BundlePrune(unittest.TestCase):
+    """#15: the files whisperwriter.spec drops from the PyInstaller bundle (bundle_prune.keep)."""
+
+    def setUp(self):
+        import bundle_prune
+        self.keep = bundle_prune.keep
+        self.entries = bundle_entries(msi_023_files())
+        # control: the fixture was read, and holds files we know are in every build
+        self.assertGreater(len(self.entries), 400)
+        for known in ('python312.dll', 'PySide6/Qt6Core.dll', '_ssl.pyd'):
+            self.assertIn(known, self.entries)
+
+    def dropped(self):
+        return sorted(p for p in self.entries if not self.keep(p))
+
+    def test_the_unused_qt_files_are_dropped(self):
+        for dest in ('opengl32sw.dll', 'PySide6\\opengl32sw.dll', 'PySide6/Qt6Quick.dll',
+                     'PySide6/Qt6Pdf.dll', 'PySide6/plugins/generic/qtuiotouchplugin.dll',
+                     'PySide6/plugins/networkinformation/qnetworklistmanager.dll',
+                     'PySide6/plugins/platforminputcontexts/qtvirtualkeyboardplugin.dll'):
+            self.assertFalse(self.keep(dest), dest)
+
+    def test_what_the_app_loads_is_kept(self):
+        for dest in ('python312.dll', 'PySide6/Qt6Core.dll', 'PySide6/Qt6Gui.dll',
+                     'PySide6/Qt6Widgets.dll', 'PySide6/Qt6Network.dll', 'PySide6/QtNetwork.pyd',
+                     'PySide6/Qt6Svg.dll', 'PySide6/plugins/platforms/qwindows.dll',
+                     'PySide6/plugins/imageformats/qsvg.dll', 'PySide6/plugins/iconengines/qsvgicon.dll',
+                     'PySide6/plugins/styles/qmodernwindowsstyle.dll'):
+            self.assertTrue(self.keep(dest), dest)
+
+    def test_against_the_0_2_3_bundle(self):
+        # 0.2.3 was built with these rules already applied, so nothing in it matches them
+        self.assertEqual(self.dropped(), [])
+
+
 class Licences(unittest.TestCase):
     """rc.4 wave E: build date, both licence texts and THIRD_PARTY_NOTICES in the install."""
 
