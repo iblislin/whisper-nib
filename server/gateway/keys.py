@@ -1,0 +1,300 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+The gateway's API keys (server plan Task 11; #20, server/DESIGN-accounts.md).
+
+A key is `wn_` + 43 URL-safe base64 characters (32 random bytes). The store keeps only:
+
+    prefix   the first 8 characters after `wn_`, visible, so a person can tell keys apart
+    hash     hex SHA-256 of the whole key
+
+A fast hash is enough because the key is 256 random bits: there is nothing to guess, so a
+slow, salted hash (bcrypt, Argon2) would add latency to every request and no strength. The
+plaintext key is returned by KeyStore.issue() once and never stored, logged or listed.
+
+KeyStore is the SQLite layer (shared by the gateway, tools like keyctl and the account service of
+Task 15, each in its own process, hence a short-lived connection per operation). A lookup cache
+keeps a valid key's record for CACHE_TTL_S seconds: a revocation made by ANOTHER process shows up
+at most that late; a revocation through the same KeyStore object is immediate; EXPIRY is checked
+on every lookup, cached or not.
+
+Authenticator combines the store with the snapshot server's static key file (keyauth.py,
+fail-closed, ALLOW_NO_AUTH exactly "1") and is what the gateway asks "who is this?".
+
+PRIVACY: nothing here logs. A key never appears in a message, exception or log record.
+"""
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import sqlite3
+import time
+from contextlib import closing
+from dataclasses import dataclass
+
+import keyauth
+
+KeyConfigError = keyauth.KeyConfigError
+
+CACHE_TTL_S = 30
+KEY_PREFIX = 'wn_'
+_KEY_RE = re.compile(r'^wn_[A-Za-z0-9_-]{43}$')
+ROLES = ('user', 'admin')
+SCHEMA_VERSION = 1
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS keys (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    prefix         TEXT    NOT NULL,
+    hash           TEXT    NOT NULL UNIQUE,
+    owner_provider TEXT    NOT NULL,
+    owner_subject  TEXT    NOT NULL,
+    name           TEXT    NOT NULL,
+    created        INTEGER NOT NULL,
+    expires        INTEGER,
+    revoked        INTEGER,
+    allowed_models TEXT,
+    role           TEXT    NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin'))
+);
+CREATE INDEX IF NOT EXISTS keys_prefix ON keys (prefix);
+CREATE INDEX IF NOT EXISTS keys_owner ON keys (owner_provider, owner_subject);
+"""
+_COLUMNS = ('id, prefix, owner_provider, owner_subject, name, created, expires, revoked, '
+            'allowed_models, role')
+
+
+@dataclass(frozen=True)
+class KeyRecord:
+    """A key's metadata. Never the key and never its hash."""
+    id: int
+    prefix: str
+    owner_provider: str
+    owner_subject: str
+    name: str
+    created: int
+    expires: int | None
+    revoked: int | None
+    allowed_models: tuple | None
+    role: str
+
+    @property
+    def display_prefix(self):
+        return KEY_PREFIX + self.prefix
+
+    def allows_model(self, model):
+        """True when `model` may be used. A restricted key needs a named model that is on its
+        list; an unrestricted key may use anything (including the gateway's default)."""
+        if self.allowed_models is None:
+            return True
+        return model is not None and model in self.allowed_models
+
+    def status(self, now):
+        if self.revoked is not None:
+            return 'revoked'
+        if self.expires is not None and self.expires <= now:
+            return 'expired'
+        return 'active'
+
+
+def _hash(key):
+    return hashlib.sha256(key.encode('ascii')).hexdigest()
+
+
+def _record(row):
+    models = None if row[8] is None else tuple(json.loads(row[8]))
+    return KeyRecord(id=row[0], prefix=row[1], owner_provider=row[2], owner_subject=row[3],
+                     name=row[4], created=row[5], expires=row[6], revoked=row[7],
+                     allowed_models=models, role=row[9])
+
+
+def _create_private(path):
+    """Create `path` empty with mode 0600 in one step (O_EXCL: never follows a symlink, never
+    widens an existing file). Already there is fine."""
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        return
+    os.close(fd)
+
+
+class KeyStore:
+    """The SQLite key store at `path`. `create=False` (the gateway) refuses a path that does
+    not exist instead of silently creating an empty store at a mistyped location."""
+
+    def __init__(self, path, clock=time.time, cache_ttl=CACHE_TTL_S, create=True):
+        self.path = os.fspath(path)
+        self._clock = clock
+        self._ttl = cache_ttl
+        self._cache = {}     # sha256 hex of a valid key -> (KeyRecord, fetched_at)
+        if create:
+            _create_private(self.path)
+        elif not os.path.isfile(self.path):
+            raise KeyConfigError('refusing to start: the key database %s does not exist. '
+                                 'Create it with `python -m gateway.keyctl issue`.' % self.path)
+        try:
+            with closing(self._connect()) as db, db:
+                if create:
+                    version = db.execute('PRAGMA user_version').fetchone()[0]
+                    if version > SCHEMA_VERSION:
+                        raise KeyConfigError('the key database %s is from a newer version'
+                                             % self.path)
+                    db.executescript(_SCHEMA)
+                    db.execute('PRAGMA user_version = %d' % SCHEMA_VERSION)
+                db.execute('SELECT %s FROM keys LIMIT 1' % _COLUMNS).fetchall()
+        except sqlite3.DatabaseError:
+            raise KeyConfigError('refusing to start: %s is not a usable key database' % self.path)
+
+    def _connect(self):
+        return sqlite3.connect(self.path, timeout=5)
+
+    # ---- writing ---------------------------------------------------------------------------
+
+    def issue(self, owner, name, expires=None, allowed_models=None, role='user'):
+        """Create a key and return its plaintext, the only time it exists outside the caller.
+        `owner` is (provider, subject); `expires` an absolute time (epoch seconds) or None;
+        `allowed_models` a list of model ids or None for every model."""
+        provider, subject = owner
+        if not provider or not subject or not isinstance(provider, str) \
+                or not isinstance(subject, str):
+            raise ValueError('owner must be (provider, subject), both non-empty')
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError('a key needs a name')
+        now = int(self._clock())
+        if expires is not None and expires <= now:
+            raise ValueError('expires must be in the future')
+        if allowed_models is not None:
+            if isinstance(allowed_models, (str, bytes)) or \
+                    not all(isinstance(m, str) and m for m in allowed_models):
+                raise ValueError('allowed_models must be a list of model ids')
+            allowed_models = json.dumps(list(allowed_models))
+        if role not in ROLES:
+            raise ValueError('role must be one of %s' % ', '.join(ROLES))
+        key = KEY_PREFIX + secrets.token_urlsafe(32)
+        with closing(self._connect()) as db, db:
+            db.execute('INSERT INTO keys (prefix, hash, owner_provider, owner_subject, name, '
+                       'created, expires, revoked, allowed_models, role) '
+                       'VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)',
+                       (key[len(KEY_PREFIX):len(KEY_PREFIX) + 8], _hash(key), provider, subject,
+                        name.strip(), now, None if expires is None else int(expires),
+                        allowed_models, role))
+        return key
+
+    def revoke(self, key_id):
+        """Revoke a key. True when the id exists (revoking twice keeps the first time)."""
+        with closing(self._connect()) as db, db:
+            exists = db.execute('SELECT 1 FROM keys WHERE id = ?', (key_id,)).fetchone()
+            db.execute('UPDATE keys SET revoked = ? WHERE id = ? AND revoked IS NULL',
+                       (int(self._clock()), key_id))
+        self._cache.clear()    # this process stops accepting it at once; others after the TTL
+        return exists is not None
+
+    # ---- reading ---------------------------------------------------------------------------
+
+    def list(self, owner=None):
+        """The keys' records, oldest first, optionally only `owner`'s (provider, subject)."""
+        sql, args = 'SELECT %s FROM keys' % _COLUMNS, ()
+        if owner is not None:
+            sql += ' WHERE owner_provider = ? AND owner_subject = ?'
+            args = tuple(owner)
+        with closing(self._connect()) as db:
+            return [_record(row) for row in db.execute(sql + ' ORDER BY id', args)]
+
+    def lookup(self, presented):
+        """The KeyRecord of a valid, unrevoked, unexpired key, else None.
+
+        The candidate rows are found by prefix and the stored hash is compared with
+        hmac.compare_digest. The cache is keyed by the hash, never the key."""
+        if not isinstance(presented, str) or not _KEY_RE.match(presented):
+            return None
+        digest = _hash(presented)
+        now = self._clock()
+        hit = self._cache.get(digest)
+        if hit is not None and now - hit[1] < self._ttl:
+            record = hit[0]
+        else:
+            record = self._fetch(presented, digest)
+            if record is None or record.revoked is not None:
+                self._cache.pop(digest, None)
+                return None
+            self._cache[digest] = (record, now)
+        if record.expires is not None and record.expires <= now:   # every call, cached or not
+            return None
+        return record
+
+    def _fetch(self, presented, digest):
+        prefix = presented[len(KEY_PREFIX):len(KEY_PREFIX) + 8]
+        with closing(self._connect()) as db:
+            rows = db.execute('SELECT %s, hash FROM keys WHERE prefix = ?' % _COLUMNS,
+                              (prefix,)).fetchall()
+        found = None
+        for row in rows:     # no early exit: the work does not depend on which row matched
+            if hmac.compare_digest(row[10], digest) and found is None:
+                found = _record(row[:10])
+        return found
+
+
+@dataclass(frozen=True)
+class Principal:
+    """Who a request authenticated as. `key_id` is None for the static key file and for an
+    open (ALLOW_NO_AUTH=1) server."""
+    key_id: int | None
+    name: str
+    role: str
+    allowed_models: tuple | None
+    source: str      # 'store', 'file' or 'open'
+
+    def allows_model(self, model):
+        if self.allowed_models is None:
+            return True
+        return model is not None and model in self.allowed_models
+
+
+OPEN = Principal(None, 'open', 'user', None, 'open')
+_FILE = Principal(None, 'static-key-file', 'user', None, 'file')
+
+
+class Authenticator:
+    """The key store plus the static key file. `enabled` is False only for a server started
+    with ALLOW_NO_AUTH=1 and no key anywhere."""
+
+    def __init__(self, store=None, file_keys=()):
+        self.store = store
+        self.file_keys = list(file_keys)
+
+    @classmethod
+    def from_settings(cls, settings, clock=None):
+        """Raises KeyConfigError when there is no key source and authentication was not
+        explicitly switched off. A configured `key_db` that does not exist is an error even
+        with ALLOW_NO_AUTH=1: that is a mistyped path, not a request to run open."""
+        store = None
+        if settings.key_db:
+            store = KeyStore(settings.key_db, create=False, **({'clock': clock} if clock else {}))
+        if store is None:
+            file_keys = keyauth.load_keys(settings.key_file, allow_no_auth=settings.no_auth)
+        else:
+            try:    # the store is the source; the file is only an extra
+                file_keys = keyauth.load_keys(settings.key_file, allow_no_auth=False)
+            except KeyConfigError:
+                file_keys = []
+        return cls(store, file_keys)
+
+    @property
+    def enabled(self):
+        return self.store is not None or bool(self.file_keys)
+
+    def authenticate(self, authorization):
+        """A Principal for `Authorization: Bearer <key>`, OPEN when authentication is off,
+        else None. Blocking (SQLite) on a cache miss: call it off the event loop."""
+        if not self.enabled:
+            return OPEN
+        if self.store is not None and isinstance(authorization, str) \
+                and authorization.startswith('Bearer '):
+            record = self.store.lookup(authorization[len('Bearer '):])
+            if record is not None:
+                return Principal(record.id, record.name, record.role, record.allowed_models,
+                                 'store')
+        if self.file_keys and keyauth.key_matches(authorization, self.file_keys):
+            return _FILE
+        return None

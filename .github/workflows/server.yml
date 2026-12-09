@@ -74,7 +74,7 @@ jobs:
             -r server/requirements-dev.txt
 
       - name: Gateway tests
-        run: REQUIRE_GATEWAY_DEPS=1 "$RUNNER_TEMP/gateway-venv/bin/python" -m unittest tests.test_gateway_core -v
+        run: REQUIRE_GATEWAY_DEPS=1 "$RUNNER_TEMP/gateway-venv/bin/python" -m unittest tests.test_gateway_core tests.test_gateway_keys -v
 
   # api-compat: oasdiff compares docs/api/openapi.yaml with the spec of the last release tag and
   # fails a patch or minor release that breaks the API (#22, docs/api/compatibility.md).

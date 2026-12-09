@@ -18,6 +18,22 @@ is missing or has no key, unless the environment variable `ALLOW_NO_AUTH=1` is s
 without authentication and logs a warning at start-up. `serve.sh` always provisions a key, so this
 only matters when running the image by hand.
 
+**Gateway API keys (0.3.0).** The gateway (`gateway/`) also reads a SQLite key store
+(`WHISPERNIB_KEY_DB`) next to, or instead of, the key file. A key is `wn_` plus 43 random
+characters; the store keeps only its SHA-256 hash and an 8-character visible prefix, so a key is
+shown once, when it is created:
+
+```
+python -m gateway.keyctl --db keys.db issue --owner github:12345 --name laptop \
+    --expires-days 90 --models whisper-tiny > key.txt   # key on stdout, a notice on stderr
+python -m gateway.keyctl --db keys.db list              # ids and prefixes, never keys
+python -m gateway.keyctl --db keys.db revoke 3
+```
+
+A revocation reaches a running gateway within 30 seconds (its lookup cache); an expiry is checked
+on every request. A key limited with `--models` gets `403` for any other model, and must name a
+model unless the gateway has a default one. The database is created with mode `0600`.
+
 Not in the repository (see `.gitignore`):
 
 - `.api_key`, `.port`, `hf-cache/`, `logs/` — runtime state and the secret.

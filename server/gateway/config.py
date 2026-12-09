@@ -26,7 +26,10 @@ class Settings(BaseSettings):
     # the first model the upstream lists is used.
     default_model: str | None = None
 
-    # Clients' API keys: one per line (server/keyauth.py, fail-closed). Task 11 adds key_db.
+    # Clients' API keys. key_db: the SQLite key store (gateway/keys.py; manage it with
+    # `python -m gateway.keyctl`); it must already exist. key_file: static keys, one per line
+    # (server/keyauth.py, fail-closed), still accepted next to the store. With neither, the
+    # gateway refuses to start unless allow_no_auth is exactly "1".
     key_file: str = '/run/secrets/whisper-api-keys'
     key_db: str | None = None
     # Authentication off only for exactly "1" (the snapshot server's ALLOW_NO_AUTH, accepted

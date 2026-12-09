@@ -1,0 +1,126 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+Manage the gateway's API keys from the shell (server plan Task 11; #20).
+
+    python -m gateway.keyctl [--db PATH] issue --owner PROVIDER:SUBJECT --name NAME
+                             [--expires-days N] [--models ID,ID]
+    python -m gateway.keyctl [--db PATH] revoke ID
+    python -m gateway.keyctl [--db PATH] list [--owner PROVIDER:SUBJECT]
+
+PATH defaults to $WHISPERNIB_KEY_DB (the gateway's own setting), so on the server host it is
+usually just `python -m gateway.keyctl issue ...`.
+
+`issue` prints the key on stdout, alone on one line, and a notice on stderr that it will not be
+shown again: `key=$(python -m gateway.keyctl issue ...)` captures only the key. The key is
+printed once and exists nowhere else afterwards (the database holds a hash). `list` shows ids,
+visible prefixes, owners, names and status, never a key. Exit status: 0 ok, 1 unknown key id,
+2 bad arguments.
+
+A revocation is seen by a running gateway within the lookup cache's TTL (keys.CACHE_TTL_S).
+"""
+import argparse
+import os
+import sys
+import time
+
+from gateway import keys
+
+DAY = 86400
+
+
+class UsageError(Exception):
+    pass
+
+
+def _owner(text):
+    provider, sep, subject = text.partition(':')
+    if not sep or not provider or not subject:
+        raise UsageError('--owner must be PROVIDER:SUBJECT, for example github:12345')
+    return provider, subject
+
+
+def _parser():
+    p = argparse.ArgumentParser(prog='python -m gateway.keyctl', description=__doc__.split('\n\n')[0])
+    p.add_argument('--db', default=os.environ.get('WHISPERNIB_KEY_DB'),
+                   help='the key database (default: $WHISPERNIB_KEY_DB)')
+    sub = p.add_subparsers(dest='command', required=True)
+    issue = sub.add_parser('issue', help='create a key and print it once')
+    issue.add_argument('--owner', required=True, help='PROVIDER:SUBJECT')
+    issue.add_argument('--name', required=True, help='a label to recognise the key by')
+    issue.add_argument('--expires-days', type=float, help='the key stops working after N days')
+    issue.add_argument('--models', help='comma-separated model ids the key may use (default: all)')
+    revoke = sub.add_parser('revoke', help='revoke a key by id')
+    revoke.add_argument('id', type=int)
+    lst = sub.add_parser('list', help='list keys (prefixes only)')
+    lst.add_argument('--owner', help='only this owner, PROVIDER:SUBJECT')
+    return p
+
+
+def _table(rows):
+    widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
+    return '\n'.join('  '.join(c.ljust(w) for c, w in zip(r, widths)).rstrip() for r in rows)
+
+
+def _when(epoch):
+    return '-' if epoch is None else time.strftime('%Y-%m-%d', time.gmtime(epoch))
+
+
+def main(argv=None):
+    try:
+        args = _parser().parse_args(argv)
+    except SystemExit as exit_:
+        return 2 if exit_.code not in (0, None) else 0
+    try:
+        if not args.db:
+            raise UsageError('no key database: pass --db or set WHISPERNIB_KEY_DB')
+        if args.command == 'issue':
+            owner = _owner(args.owner)
+            name = args.name.strip()
+            if not name:
+                raise UsageError('--name must not be empty')
+            expires = None
+            if args.expires_days is not None:
+                if args.expires_days <= 0:
+                    raise UsageError('--expires-days must be positive')
+                expires = time.time() + args.expires_days * DAY
+            models = None
+            if args.models is not None:
+                models = [m.strip() for m in args.models.split(',') if m.strip()]
+                if not models:
+                    raise UsageError('--models needs at least one model id')
+            store = keys.KeyStore(args.db)
+            key = store.issue(owner, name, expires=expires, allowed_models=models)
+            record = store.lookup(key)
+            sys.stderr.write('key %d (%s, %s) created. This is the only time the key is shown; '
+                             'it will not be shown again, store it now.\n'
+                             % (record.id, record.display_prefix, name))
+            sys.stdout.write(key + '\n')
+            return 0
+        if args.command == 'revoke':
+            store = keys.KeyStore(args.db, create=False)
+            if not store.revoke(args.id):
+                sys.stderr.write('no key with id %d\n' % args.id)
+                return 1
+            sys.stdout.write('revoked %d\n' % args.id)
+            return 0
+        owner = _owner(args.owner) if args.owner else None
+        store = keys.KeyStore(args.db, create=False)
+        now = time.time()
+        rows = [('ID', 'PREFIX', 'OWNER', 'NAME', 'CREATED', 'EXPIRES', 'STATUS')]
+        for r in store.list(owner=owner):
+            rows.append((str(r.id), r.display_prefix + '...', '%s:%s' % (r.owner_provider,
+                         r.owner_subject), r.name, _when(r.created), _when(r.expires),
+                         r.status(now)))
+        sys.stdout.write(_table(rows) + '\n')
+        return 0
+    except UsageError as err:
+        sys.stderr.write('keyctl: %s\n' % err)
+        return 2
+    except (ValueError, keys.KeyConfigError) as err:
+        sys.stderr.write('keyctl: %s\n' % err)
+        return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main())
