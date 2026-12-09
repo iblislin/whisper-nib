@@ -41,6 +41,7 @@ model_options:
 - App 啟動時（`create_local_model()`）在 `127.0.0.1` 的隨機空閒 port 上啟動一個常駐的 `whisper-server` 子行程，模型只載入一次；用 `/health` 等到 200 才算就緒。App 結束（`cleanup()`，含設定存檔後的重啟）以及 Python `atexit` 時會停掉它。
 - 每次聽寫把 16 kHz 錄音包成 WAV，POST 到 `/inference`，回應用 `response_format=text`，每行一個 segment，原樣串接（與 faster-whisper 路徑和 iOS app 相同），再交給既有的 `post_process_transcription()`。
 - server 的 stdout 與 stderr 合成一條 pipe：每一行進記憶體裡最後 200 行的 ring（prompt 探測與啟動失敗訊息用），也寫進 `whisper-server.log`（見「記錄檔」）。`print_realtime` 關著時兩者都不含聽寫文字；`extra_args` 帶 `-pr`／`--print-realtime` 會直接拒絕，segment 格式（`[00:00:00.000 --> …]`）的行也一律丟掉。
+- server 一律帶 `-pp`（`--print-progress`，0.3.0 浮動標籤的進度條）：每個請求每個解碼窗格在 stderr 印一行 `whisper_print_progress_callback: progress =  28%`，不含文字。實測（v1.9.6，77 秒錄音、`-ng`）印出 28、56、71、100 四行。這幾行只交給進度條，不進 ring、也不寫進 `whisper-server.log`；沒有任何進度條在等的時候直接丟掉。
 - server 掛掉（行程不在，或連線層錯誤）時會**重啟一次**並重送；若掛掉時是在 GPU 上，重啟改用 CPU（`-ng`），而且這次執行期間都留在 CPU（見「Intel 內建顯示晶片」）。第二次還失敗就丟出 `WhisperCppError`，訊息寫明原因，並跳系統匣通知。server 回 HTTP 錯誤（它還活著，只是這個請求失敗）不重啟，直接報錯。
 
 ### 解碼旗標（對應 STEP1-EVAL「建議的 iOS 解碼設定」）

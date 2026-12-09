@@ -34,6 +34,14 @@ and the width morph runs to that phrase's width; the text and icon switch at onc
 recomputed from the blended background on every frame), and the window mask (without a compositor) is re-cut on every frame because every frame is a resize. The
 label has no border (a solid Fomantic label draws none), so there is no border colour to fade.
 
+A transcription of a recording longer than one Whisper window (30 s) shows a Fomantic `ui tiny
+progress` along the label's bottom edge (0.3.0): the track and bar are painted INSIDE the bottom
+padding, so the label's height is the same with and without it. The value (0..1, or None for no
+bar) is computed off the GUI thread (transcribe_progress.py) and only stored by `set_progress`; the
+fill eases to it on the repaint timer's tick like the fade under the pointer, with no timer of its
+own, and the bar is part of the label's paint, so the background opacity setting and the fade
+under the pointer apply to it as to everything else.
+
 While `misc.playful_status_text` is on the label is set in the WhisperNib Label font (#71): a
 subset of the Iansui-derived Light font (SIL OFL 1.1, assets/fonts/, built by
 tools/subset_label_font.py) at normal weight; with it off the label is exactly what it always was,
@@ -60,14 +68,15 @@ from whisperwriter import gui_thread
 from whisperwriter import icons
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.semantic_qt import motion
-from whisperwriter.semantic_qt.tokens import DURATION_FAST_MS, EASE_IN_OUT, px
+from whisperwriter.semantic_qt.tokens import DURATION_FAST_MS, EASE, EASE_IN_OUT, px, scaled
 from whisperwriter.semantic_qt.waveform import LevelEnvelope, paint_peak_bars
 from whisperwriter.ui import status_phrases
 from whisperwriter.ui.theme import (
     ABSOLUTE_RADIUS_PX, BADGE_BACKGROUND_OPACITY_DEFAULT_PCT, BADGE_MARGIN_EM, BASE_FONT_PT,
     BUTTON_TEXT_INVERTED, ENGRAVE_INK, LABEL_BACKGROUND, LABEL_HOVER_OPACITY, LABEL_ICON_GAP_EM,
-    LABEL_PADDING_EM, LABEL_TEXT, PULSE_MIN_OPACITY, PULSE_MS, RED, REC_WAVE_BAR_EM, REC_WAVE_GAP_EM,
-    REC_WAVE_INSET_EM, SEMANTIC_REM_PX,
+    LABEL_PADDING_EM, LABEL_TEXT, PROGRESS_BAR, PROGRESS_FILL_MS, PROGRESS_RADIUS_PX,
+    PROGRESS_TINY_BAR_HEIGHT_EM, PROGRESS_TINY_FONT_EM, PROGRESS_TRACK, PULSE_MIN_OPACITY, PULSE_MS,
+    RED, REC_WAVE_BAR_EM, REC_WAVE_GAP_EM, REC_WAVE_INSET_EM, SEMANTIC_REM_PX,
 )
 
 # Colours and lengths are theme tokens (semantic_qt/tokens.py, docs/ui-theme.md): RED is
@@ -165,6 +174,8 @@ NOTICE_HIDE_MS = 3500  # long enough to read why a correction was only pasted
 # REC -> Transcribing: width, background and text colour, DURATION_FAST_MS (Fomantic has no such
 # animation, so WhisperWriter's own step), eased in and out: the default EASE_IN_OUT.
 MORPH_EASING = motion.cubic_bezier_curve(*EASE_IN_OUT)
+# The progress bar's fill follows the value like Fomantic's `.bar { transition: width .1s ease }`.
+PROGRESS_EASING = motion.cubic_bezier_curve(*EASE)
 # Where the label sits (rc.8 item 4, `misc.status_position`): an edge of the screen's available
 # area, centred along it.
 POSITIONS = ('top', 'bottom', 'left', 'right')
@@ -297,6 +308,10 @@ class RecIndicator(QWidget):
         self._hover_from = 0.0                       # where the running fade started ...
         self._hover_to = 0.0                         # ... where it is going ...
         self._hover_started = None                   # ... and when (clock seconds); None: at rest
+        self._progress = None                        # a long transcription's progress 0..1; None: no bar
+        self._progress_shown = 0.0                   # where the fill is drawn: it eases towards _progress
+        self._progress_from = 0.0
+        self._progress_started = None                # clock seconds the running fill transition began
         self._phrase_chooser = phrase_chooser
         self._phrase = None                          # the playful phrase of the current Transcribing
         self._last_phrase = None                     # the one before it: never picked twice in a row
@@ -409,11 +424,92 @@ class RecIndicator(QWidget):
 
     def _repaint_levels(self):
         """The one repaint timer's tick: a repaint when levels arrived, and the pointer check of
-        the fade under it (#11), which needs no timer of its own."""
+        the fade under it (#11) and the progress fill's step (0.3.0), which need no timer of
+        their own."""
         self._tick_hover()
+        self._tick_progress()
         if self._levels_dirty:
             self._levels_dirty = False
             self.update()
+
+    # -- transcription progress bar (0.3.0) ------------------------------------------------
+
+    def progress(self):
+        """The progress the bar is heading for (0..1), None when there is no bar."""
+        return self._progress
+
+    def progress_shown(self):
+        """The progress the bar is drawn at now: the value, or on its way to it."""
+        return self._progress_shown
+
+    @Slot(object)
+    def set_progress(self, value):
+        """Store the transcription's progress: a number 0..1 shows the bar, None takes it away.
+        Nothing is computed here (the worker side does that); a value that arrives when the label is
+        not transcribing (a late one after the result) is dropped."""
+        if value is None or self._status != 'transcribing':
+            self._progress = None
+            self._progress_started = None
+            self.update()
+            return
+        value = min(1.0, max(0.0, float(value)))
+        if self._progress is None:
+            self._progress_shown = self._progress_from = 0.0
+        self._progress_from = self._progress_shown
+        self._progress = value
+        self._progress_started = self._clock()
+        self.update()
+
+    def _tick_progress(self):
+        """Advance the fill one step towards the value: PROGRESS_FILL_MS, CSS `ease`."""
+        if self._progress is None or self._progress_started is None:
+            return
+        elapsed_ms = round((self._clock() - self._progress_started) * 1000, 6)
+        progress = min(1.0, max(0.0, elapsed_ms / PROGRESS_FILL_MS))
+        before = self._progress_shown
+        self._progress_shown = self._progress_from + (self._progress - self._progress_from) * \
+            PROGRESS_EASING.valueForProgress(progress)
+        if progress >= 1.0:
+            self._progress_shown = self._progress
+            self._progress_started = None
+        if self._progress_shown != before:
+            self.update()
+
+    def progress_rect(self):
+        """The bar's track as a QRectF in logical px, or None when there is no bar: a `ui tiny
+        progress` (0.5em of its 12/14 font, both of the BASE font like the corner radius) as wide as
+        the label's inside, centred in the bottom padding so the label's height does not change."""
+        if self._progress is None:
+            return None
+        base = QFont()
+        base.setPointSize(BASE_FONT_PT)
+        tiny_em = max(1, round(QFontInfo(base).pixelSize() * PROGRESS_TINY_FONT_EM))
+        pad_v, pad_h = (round(e * self._em()) for e in LABEL_PADDING_EM)
+        bar_h = min(px(PROGRESS_TINY_BAR_HEIGHT_EM, tiny_em), pad_v)
+        dpr = self.devicePixelRatioF()
+        top = round((self.height() - pad_v + (pad_v - bar_h) / 2) * dpr) / dpr
+        return QRectF(pad_h, top, max(0, self.width() - 2 * pad_h), bar_h)
+
+    def _paint_progress(self, painter):
+        track = self.progress_rect()
+        if track is None or track.width() <= 0:
+            return
+        radius = min(scaled(PROGRESS_RADIUS_PX, QFontInfo(self._base_font()).pixelSize()),
+                     track.height() / 2)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(_rgba(PROGRESS_TRACK))
+        painter.drawRoundedRect(track, radius, radius)
+        width = track.width() * self._progress_shown
+        if width > 0:
+            painter.setBrush(_rgba(PROGRESS_BAR))
+            painter.drawRoundedRect(QRectF(track.left(), track.top(), width, track.height()),
+                                    radius, radius)
+
+    @staticmethod
+    def _base_font():
+        base = QFont()
+        base.setPointSize(BASE_FONT_PT)
+        return base
 
     # -- fade under the pointer (#11) ------------------------------------------------------
 
@@ -622,6 +718,7 @@ class RecIndicator(QWidget):
             rect = QRectF(x + text_w + round(LABEL_ICON_GAP_EM * em), inset, wave_w,
                           self.height() - 2 * inset)
             paint_peak_bars(painter, rect, list(self._shown), bar, gap, text_color)
+        self._paint_progress(painter)
 
     def label_region(self):
         """The rounded label's shape as a QRegion (the mask when there is no compositor)."""
@@ -646,6 +743,8 @@ class RecIndicator(QWidget):
         self._stop_motion()     # nothing keeps repainting a badge nobody can see
         self._wave = False      # and levels arriving for it are dropped
         self._reset_hover()     # the next label starts unfaded, wherever the pointer is
+        self._progress = None   # and without the last transcription's bar
+        self._progress_started = None
         self._screen = None     # the next dictation picks its screen again (#72)
         super().hideEvent(event)
 
@@ -745,6 +844,8 @@ class RecIndicator(QWidget):
         self._stop_motion()
         self._apply_font()
         self._wave = wave
+        self._progress = None       # a bar belongs to one transcription; the next value shows it again
+        self._progress_started = None
         self._levels.extend([0.0] * WAVE_PEAKS)     # every label starts from silence
         self._shown.extend([0.0] * WAVE_PEAKS)
         self._envelope.reset()

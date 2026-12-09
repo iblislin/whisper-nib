@@ -25,6 +25,9 @@ Accepts the real server's start flags (-m, --host, --port, -t, -ng, -vm, ...) pl
     ftype         int: printed as "whisper_model_load: ftype = N"
     slow_load_with_fa_s  float: sleep this long "loading the model" unless -nfa was given
     print_segments  bool: echo each reply to stdout in the --print-realtime segment format
+    progress      list[int]: percentages printed to stderr, one per decoding window of a non-probe
+                  request, in the format of whisper-server -pp (v1.9.6 measured): the app must
+                  have started it with -pp for them to appear (the fake checks argv)
 
 The fake always prints "whisper_init_with_params_no_state: use gpu / flash attn" lines
 from its argv (-ng, -nfa) in the real v1.9.6 format.
@@ -144,6 +147,11 @@ def main():
             if control.get('http_500'):
                 self._send(500, '{"error":"failed to process audio"}', 'application/json')
                 return
+            if '-pp' in argv:
+                for percent in control.get('progress', []):
+                    sys.stderr.write(f'whisper_print_progress_callback: progress = {percent:3d}%\n')
+                    sys.stderr.flush()
+                    time.sleep(control.get('progress_gap_s', 0.05))
             reply = control.get('reply', ' 第一段\n 第二段\n')
             if control.get('print_segments'):
                 sys.stdout.write(f'[00:00:00.000 --> 00:00:01.000]  {reply.strip()}\n')

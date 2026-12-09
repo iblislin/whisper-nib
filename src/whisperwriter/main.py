@@ -1438,6 +1438,10 @@ class WhisperWriterApp(QObject):
         if self.rec_indicator:
             thread.statusSignal.connect(self.rec_indicator.updateStatus)
             thread.levelSignal.connect(self.rec_indicator.push_level)
+            # a long take's progress bar (0.3.0); the continuous recorder transcribes segments
+            # side by side and has no single progress to show
+            if hasattr(thread, 'progressSignal'):
+                thread.progressSignal.connect(self.rec_indicator.set_progress)
         thread.resultSignal.connect(self.on_transcription_complete)
         # A rebuild asked for during the recording happens once it is over.
         thread.finished.connect(self.reload_backend_if_pending)

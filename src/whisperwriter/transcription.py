@@ -35,6 +35,7 @@ from openai import OpenAI
 
 from whisperwriter import config_models
 from whisperwriter import decode_log
+from whisperwriter import transcribe_progress
 from whisperwriter.config_models import SAMPLE_RATE
 from whisperwriter.utils import ConfigManager
 
@@ -446,6 +447,14 @@ def local_backend():
         BACKEND_CTRANSLATE2
 
 
+def engine_key():
+    """Which engine transcribes now: 'api', or the local backend's name. What the progress bar's
+    estimate remembers a window's cost by."""
+    if ConfigManager.get_config_value('model_options', 'use_api'):
+        return 'api'
+    return local_backend()
+
+
 def whispercpp_options(model_options=None, running_path=None):
     """whispercpp_backend.parse_options() with the model resolved the way rc.5 item 22 says:
     the configured path, else the models directory, else the model the full MSI bundles
@@ -597,8 +606,17 @@ def transcribe_local(audio_data, local_model=None, context=None):
         vad_filter=local.get('vad_filter'),
         without_timestamps=bool(local.get('without_timestamps')),
     )
-    # Segment texts carry their own leading spaces; post-processing strips the ends.
-    return ''.join(segment.text for segment in segments)
+    # Segment texts carry their own leading spaces; post-processing strips the ends. The segments
+    # arrive one by one as the decoder gets through the recording: each one's end is the progress
+    # a long take's bar shows (0.3.0).
+    progress = transcribe_progress.current()
+    reporting = progress is not None and progress.active     # only a take longer than one window
+    texts = []
+    for segment in segments:
+        texts.append(segment.text)
+        if reporting:
+            progress.report_position(segment.end)
+    return ''.join(texts)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -807,6 +825,9 @@ def transcribe(audio_data, local_model=None, context=None, session=None):
     started = time.monotonic()
     extra = {'context': context} if context else {}
     decode_log.take_note()          # drop a note a failed earlier call on this thread left
+    progress = transcribe_progress.current()
+    if progress is not None:        # a long take's bar (0.3.0): its estimate runs from here
+        progress.start(engine_key())
     if ConfigManager.get_config_value('model_options', 'use_api'):
         raw = transcribe_api(audio_data, **extra)
     else:
