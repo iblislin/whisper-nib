@@ -1,0 +1,15 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+# What the gateway (server/gateway/) needs at run time. Not the app's dependencies: the gateway
+# runs in its own venv or image and imports only src/whisperwriter/postprocess.py of the app.
+# requirements.txt is the hash-pinned lock compiled from this file; after editing, run (from
+# the repository root):
+#   uv pip compile --python-version 3.12 --generate-hashes \
+#       -o server/requirements.txt server/requirements.in
+fastapi
+uvicorn
+httpx
+python-multipart
+pydantic-settings
+# The post-processing's OpenCC conversion, the same pin as the app's pyproject.toml.
+opencc==1.4.2

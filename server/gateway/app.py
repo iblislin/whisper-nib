@@ -1,0 +1,285 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+The gateway's HTTP application: docs/api/openapi.yaml in front of a decoding upstream.
+
+    GET  /health                    public: status, our version, capabilities, ready
+    GET  /v1/models                 the upstream's models (key required)
+    POST /v1/audio/transcriptions   validate, drop what the upstream cannot honour, decode
+                                    upstream, post-process when asked (#19)
+
+Request fields are parsed and validated here, not by FastAPI's typed Form parameters: FastAPI's
+default 422 body repeats the rejected input, and the contract says an error names the field,
+never its value. Every error body is the contract's `Error` shape and is built here; an
+upstream's error body is never passed on (gateway/backends.py).
+
+PRIVACY: the log carries timing, sizes, status, the backend and the model id; never the audio,
+the text, the prompt, the hotwords, the post-processing rules or a key. postprocess.py's log
+sink is left silent (it would name replacement rules).
+
+Run: PYTHONPATH=src:server python -m gateway.app (settings: gateway/config.py).
+"""
+import asyncio
+import json
+import logging
+import re
+import time
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, PlainTextResponse
+from starlette.datastructures import UploadFile
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+import keyauth
+from gateway import backends as backends_mod
+from gateway.version import VERSION
+from whisperwriter import postprocess
+
+KeyConfigError = keyauth.KeyConfigError
+
+log = logging.getLogger('whispernib.gateway')
+
+RETRY_AFTER_S = 5
+EXTENSIONS = ('hotwords', 'vad_filter', 'condition_on_previous_text', 'temperature_fallback')
+RESPONSE_FORMATS = ('json', 'text', 'verbose_json')
+_TRUE = frozenset({'true', '1', 'yes', 'on'})
+_FALSE = frozenset({'false', '0', 'no', 'off'})
+# The contract's pattern for temperature_fallback.
+_TEMPERATURES = re.compile(r'^\s*\d+(\.\d+)?(\s*,\s*\d+(\.\d+)?)*\s*$')
+# An OpenCC configuration is a name (s2twp, tw2sp, ...), never a path.
+_OPENCC_NAME = re.compile(r'^[A-Za-z0-9_]{1,32}$')
+_PP_BOOLS = ('exclamation_to_period', 'collapse_punctuation', 'cjk_latin_spacing')
+_PP_LISTS = ('opencc_keep', 'replacements')
+_STATUS_MESSAGES = {400: 'the request is malformed', 401: 'invalid or missing API key',
+                    404: 'not found', 405: 'method not allowed',
+                    413: 'the upload is larger than this server accepts',
+                    422: 'a field has an invalid value'}
+
+
+class FieldError(Exception):
+    """A request field is invalid. Carries the field NAME only."""
+
+    def __init__(self, name, status=422):
+        super().__init__(name)
+        self.name = name
+        self.status = status
+
+
+def error(status, message, type_='invalid_request_error', code=None, headers=None):
+    body = {'error': {'message': message, 'type': type_}}
+    if code:
+        body['error']['code'] = code
+    return JSONResponse(body, status_code=status, headers=headers)
+
+
+def field_error(name):
+    return error(422, 'invalid value for the field %s' % name, code='invalid_field')
+
+
+def unavailable():
+    return error(503, 'the transcription backend is unavailable; retry later',
+                 type_='server_error', code='backend_unavailable',
+                 headers={'Retry-After': str(RETRY_AFTER_S)})
+
+
+def _bool(name, value):
+    lowered = value.strip().lower()
+    if lowered in _TRUE:
+        return True
+    if lowered in _FALSE:
+        return False
+    raise FieldError(name)
+
+
+def _post_processing(value):
+    """The validated options for postprocess.content_steps, from the part's JSON text."""
+    if not isinstance(value, str):
+        raise FieldError('post_processing')
+    try:
+        options = json.loads(value)
+    except ValueError:
+        raise FieldError('post_processing')
+    if not isinstance(options, dict):
+        raise FieldError('post_processing')
+    out = {}
+    config = options.get('opencc_config')
+    if config is not None:
+        if not isinstance(config, str) or not _OPENCC_NAME.match(config):
+            raise FieldError('post_processing.opencc_config')
+        out['opencc_config'] = config
+    for name in _PP_LISTS:
+        items = options.get(name)
+        if items is not None:
+            if not isinstance(items, list) or not all(isinstance(i, str) for i in items):
+                raise FieldError('post_processing.' + name)
+            out[name] = items
+    for name in _PP_BOOLS:
+        flag = options.get(name)
+        if flag is not None:
+            if not isinstance(flag, bool):
+                raise FieldError('post_processing.' + name)
+            out[name] = flag
+    return out   # members the contract does not name are ignored (tolerant reader)
+
+
+def parse_fields(form):
+    """(fields, post_processing options or None, response_format) from the form, validated.
+    Unknown fields are ignored. Raises FieldError naming the first bad field."""
+    def text(name):
+        value = form.get(name)
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise FieldError(name)
+        return value
+
+    fields = {}
+    for name in ('model', 'language', 'prompt', 'hotwords'):
+        value = text(name)
+        if value is not None and value != '':
+            fields[name] = value
+    temperature = text('temperature')
+    if temperature is not None:
+        try:
+            fields['temperature'] = float(temperature)
+        except ValueError:
+            raise FieldError('temperature')
+    for name in ('vad_filter', 'condition_on_previous_text'):
+        value = text(name)
+        if value is not None:
+            fields[name] = _bool(name, value)
+    fallback = text('temperature_fallback')
+    if fallback is not None:
+        if not _TEMPERATURES.match(fallback):
+            raise FieldError('temperature_fallback')
+        fields['temperature_fallback'] = fallback
+    response_format = text('response_format') or 'json'
+    if response_format not in RESPONSE_FORMATS:
+        raise FieldError('response_format')
+    pp = form.get('post_processing')
+    options = None if pp is None else _post_processing(pp)
+    return fields, options, response_format
+
+
+def create_app(settings, backend):
+    """The FastAPI app for `settings` in front of `backend`. Raises KeyConfigError when there
+    is no API key and authentication was not explicitly switched off (ALLOW_NO_AUTH=1)."""
+    keys = keyauth.load_keys(settings.key_file, allow_no_auth=settings.no_auth)
+    capabilities = sorted(set(backend.capabilities) | {'post_processing'})
+
+    app = FastAPI(title='WhisperNib gateway', version=VERSION, docs_url=None, redoc_url=None,
+                  openapi_url=None)
+
+    def authorised(request):
+        return not keys or keyauth.key_matches(request.headers.get('authorization'), keys)
+
+    def unauthorised():
+        return error(401, _STATUS_MESSAGES[401], type_='authentication_error',
+                     code='invalid_api_key', headers={'WWW-Authenticate': 'Bearer'})
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_exception(request, exc):
+        # Starlette's detail may quote what it could not parse; answer with a fixed message.
+        return error(exc.status_code, _STATUS_MESSAGES.get(exc.status_code, 'request failed'),
+                     headers=getattr(exc, 'headers', None))
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_exception(request, exc):
+        return error(422, _STATUS_MESSAGES[422], code='invalid_field')
+
+    @app.get('/health')
+    async def health():
+        body = {'status': 'ok', 'version': VERSION, 'ready': await backend.ready(),
+                'capabilities': capabilities}
+        if settings.default_model:
+            body['model'] = settings.default_model
+        return body
+
+    @app.get('/v1/models')
+    async def models(request: Request):
+        if not authorised(request):
+            return unauthorised()
+        try:
+            ids = await backend.models()
+        except backends_mod.BackendError:
+            return unavailable()
+        return {'object': 'list',
+                'data': [{'id': i, 'object': 'model', 'owned_by': 'whispernib'} for i in ids]}
+
+    @app.post('/v1/audio/transcriptions')
+    async def transcriptions(request: Request):
+        started = time.monotonic()
+        if not authorised(request):
+            return unauthorised()
+        if not request.headers.get('content-type', '').lower().startswith('multipart/form-data'):
+            return error(400, 'the request must be multipart/form-data', code='not_multipart')
+
+        # The spooled upload is closed (and so deleted) when this block ends, before decoding.
+        async with request.form(max_files=1, max_fields=64) as form:
+            try:
+                fields, options, response_format = parse_fields(form)
+            except FieldError as err:
+                return field_error(err.name)
+            upload = form.get('file')
+            if not isinstance(upload, UploadFile):
+                return field_error('file')
+            audio = await upload.read(settings.max_upload_bytes + 1)
+            filename = upload.filename or 'audio.wav'
+        if len(audio) > settings.max_upload_bytes:
+            return error(413, _STATUS_MESSAGES[413], code='upload_too_large')
+
+        for name in EXTENSIONS:   # never claim what the upstream cannot honour
+            if name not in backend.capabilities:
+                fields.pop(name, None)
+
+        status = 200
+        try:
+            try:
+                raw = await backend.transcribe(audio, filename, fields)
+            except backends_mod.BackendError as err:
+                if err.kind == 'no_model':
+                    status = 422
+                    return field_error('model')
+                if err.kind == 'rejected':
+                    status = 422
+                    return error(422, 'the transcription backend rejected the request',
+                                 code='backend_rejected')
+                if err.kind == 'too_large':
+                    status = 413
+                    return error(413, _STATUS_MESSAGES[413], code='upload_too_large')
+                status = 503
+                return unavailable()
+            if options is None:
+                text, body = raw, {'text': raw}
+            else:
+                text = await asyncio.to_thread(postprocess.content_steps, raw, options)
+                body = {'text': text, 'raw_text': raw}
+            if response_format == 'text':
+                return PlainTextResponse(text)
+            return JSONResponse(body)
+        finally:
+            log.info('transcribe status=%d bytes=%d backend=%s model=%s post_processing=%s '
+                     'seconds=%.2f', status, len(audio), backend.name,
+                     'default' if 'model' not in fields else 'named',
+                     'yes' if options is not None else 'no', time.monotonic() - started)
+
+    return app
+
+
+def main():
+    import uvicorn
+
+    from gateway.config import Settings
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(name)s %(message)s')
+    logging.getLogger('httpx').setLevel(logging.WARNING)   # one line per upstream call is noise
+    settings = Settings()
+    backend = backends_mod.from_settings(settings)
+    app = create_app(settings, backend)
+    log.info('WhisperNib gateway %s, backend %s, listening on %s:%d', VERSION, backend.name,
+             settings.host, settings.port)
+    uvicorn.run(app, host=settings.host, port=settings.port, log_level='info')
+
+
+if __name__ == '__main__':
+    main()
