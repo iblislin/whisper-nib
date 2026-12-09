@@ -1,0 +1,724 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+The 「逐字稿」 window and its correction-panel source (#14, plan Task 10).
+
+A real TranscriptStore over a temp folder, a fake queue (its signals and the few methods the
+window calls), the real CorrectionPanel and, for audio, tests/transcript_job_support.py's fake
+FFmpeg launcher. The window is shown offscreen, with the application theme and the zh_TW
+translation, so what is asserted is what a user reads.
+
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_transcripts_window -v
+"""
+import os
+import sys
+import tempfile
+import time
+import unittest
+import warnings
+from unittest import mock
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
+from i18n_support import zh_tw_module  # noqa: E402
+zh_tw_module(globals())
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from PySide6.QtCore import QMimeData, QObject, QPoint, QPointF, Qt, QUrl, Signal  # noqa: E402
+from PySide6.QtGui import QDragEnterEvent, QDropEvent  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton  # noqa: E402
+
+APP = QApplication.instance() or QApplication(sys.argv)
+
+import transcript_job_support as support  # noqa: E402
+from test_correction_popup import FakeStream  # noqa: E402
+from test_theme import themed  # noqa: E402
+from whisperwriter import gui_thread  # noqa: E402
+from whisperwriter.audio_player import AudioPlayer  # noqa: E402
+from whisperwriter.transcripts import store as tstore  # noqa: E402
+from whisperwriter.transcripts.store import TranscriptCue, TranscriptStore  # noqa: E402
+from whisperwriter.ui import correction_panel as cpn  # noqa: E402
+from whisperwriter.ui import transcript_source as tsource  # noqa: E402
+from whisperwriter.ui import transcripts_window as tw  # noqa: E402
+from whisperwriter.ui.transcript_source import TranscriptSource  # noqa: E402
+
+gui_thread.strict = True
+SOURCE_NAME = '會議 錄影 第 3 次.mp4'       # Chinese and spaces (plan Review Focus 2)
+
+
+def wait_until(condition, timeout=20.0, what='the condition'):
+    deadline = time.monotonic() + timeout
+    while not condition():
+        if time.monotonic() > deadline:
+            raise AssertionError(f'timed out waiting for {what}')
+        APP.processEvents()
+        time.sleep(0.005)
+
+
+def cues(n, first=0, base=3725.0):
+    """Cues of absolute times: 5 s apart, 2 s long, from 01:02:05."""
+    return [TranscriptCue(base + 5 * i, base + 5 * i + 2, f'第{i}句 text{i}')
+            for i in range(first, first + n)]
+
+
+class FakeQueue(QObject):
+    """What the window uses of a TranscriptQueue."""
+    queueChanged = Signal()
+    jobProgress = Signal(str, float, float)
+    jobFinished = Signal(str, str)
+    engineNotice = Signal(str)
+
+    def __init__(self):
+        super().__init__()
+        self.added, self.cancelled, self.resumed = [], [], []
+        self.cancel_all_calls = 0
+        self.current = None
+        self.queued = []
+        self.phase_name = ''
+        self.remaining = None
+
+    def add(self, paths):
+        self.added.append(list(paths))
+        return [f'new{len(self.added)}']
+
+    def cancel(self, tid):
+        self.cancelled.append(tid)
+        return True
+
+    def resume(self, tid):
+        self.resumed.append(tid)
+        return True
+
+    def cancel_all(self):
+        self.cancel_all_calls += 1
+
+    def active(self):
+        return self.current is not None or bool(self.queued)
+
+    def queued_ids(self):
+        return list(self.queued)
+
+    def current_id(self):
+        return self.current
+
+    def phase(self):
+        return self.phase_name
+
+    def remaining_s(self):
+        return self.remaining
+
+
+class Case(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.addCleanup = cls.addClassCleanup        # themed() registers its undo on the class
+        themed(cls)
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = self._tmp.name
+        self.recordings = os.path.join(self.tmp, 'recordings')
+        os.makedirs(self.recordings)
+        os.environ[cpn.RECORDINGS_DIR_ENV] = self.recordings
+        self.store = TranscriptStore(root=os.path.join(self.tmp, 'transcripts'))
+        self.queue = FakeQueue()
+        self.engine = {'status': None}
+        self.ffmpeg_dir = support.FakeFfmpegDir(self.tmp)
+        self.ffmpeg = self.ffmpeg_dir.make(pcm=support.tone_pcm(), duration_s=10.0)
+        self.switched, self.downloaded = [], []
+        self.windows = []
+
+    def tearDown(self):
+        for window in self.windows:
+            window.close()
+            if window.source is not None:
+                window.source.wait_for_clips()
+            APP.processEvents()
+            window.deleteLater()
+        APP.sendPostedEvents(None, 0)
+        os.environ.pop(cpn.RECORDINGS_DIR_ENV, None)
+        self._tmp.cleanup()
+
+    def media_file(self, name=SOURCE_NAME, size=1000):
+        path = os.path.join(self.tmp, name)
+        with open(path, 'wb') as f:
+            f.write(b'x' * size)
+        return path
+
+    def transcript(self, name=SOURCE_NAME, n=3, status=tstore.DONE, duration=10.0, first=0):
+        """A transcript in the store with `n` cues; its source file exists."""
+        path = self.media_file(name)
+        transcript = self.store.create(path, duration, 'model.bin', 'whisper.cpp')
+        self.store.append_cues(transcript.id, cues(n, first), 3725.0)
+        self.store.set_status(transcript.id, status)
+        return transcript
+
+    def window(self, status=None, show=True):
+        self.engine['status'] = status
+        window = tw.TranscriptsWindow(
+            self.queue, self.store, lambda: self.engine['status'],
+            lambda: self.switched.append(1), lambda: self.downloaded.append(1),
+            ffmpeg=lambda: self.ffmpeg,
+            player_factory=lambda: AudioPlayer(
+                stream_factory=lambda rate, channels, callback: FakeStream(rate, channels,
+                                                                           callback)))
+        self.windows.append(window)
+        if show:
+            window.show()
+            APP.processEvents()
+        return window
+
+    def edit_row(self, window, index, text):
+        panel = window.panel
+        panel.list.setCurrentRow(index)
+        panel.edit.setPlainText(text)
+        panel._last_submit = 0.0
+        panel.submit()
+
+    def click_row(self, window, index, modifier=Qt.NoModifier):
+        view = window.panel.list
+        QTest.mouseClick(view.viewport(), Qt.LeftButton, modifier,
+                         view.visualItemRect(view.item(index)).center())
+
+    @staticmethod
+    def buttons(widget):
+        """The icon buttons of a table cell by their word (the tooltip)."""
+        return {b.toolTip(): b for b in widget.findChildren(QPushButton)}
+
+
+class EngineRequirement(Case):
+    def test_api_mode_disables_start_with_reason(self):
+        window = self.window('api')
+        self.assertFalse(window.add_button.isEnabled())
+        self.assertFalse(window.can_start())
+        self.assertTrue(window.requirement.isVisible())
+        self.assertEqual(window.requirement_text(), '轉檔需要本機模型')
+        self.assertTrue(window.switch_button.isVisible())
+        self.assertFalse(window.download_button.isVisible())
+        self.assertIn('本機', window.add_button.toolTip())
+        self.assertEqual(window.add_files([self.media_file()]), [])
+        self.assertEqual(self.queue.added, [])
+        window.switch_button.click()
+        self.assertEqual(self.switched, [1])
+
+    def test_no_model_offers_download(self):
+        window = self.window('no_model')
+        self.assertFalse(window.add_button.isEnabled())
+        self.assertTrue(window.download_button.isVisible())
+        self.assertFalse(window.switch_button.isVisible())
+        self.assertEqual(window.download_button.text(), '下載模型')
+        window.download_button.click()
+        self.assertEqual(self.downloaded, [1])
+
+    def test_a_ready_engine_enables_start(self):
+        window = self.window(None)
+        self.assertTrue(window.add_button.isEnabled())
+        self.assertFalse(window.requirement.isVisible())
+        self.engine['status'] = 'api'
+        window.refresh_engine()
+        self.assertFalse(window.add_button.isEnabled(), 'refresh_engine follows a switch')
+        self.engine['status'] = None
+        window.refresh_engine()
+        self.assertTrue(window.add_button.isEnabled())
+
+    def test_missing_ffmpeg_names_what_to_install(self):
+        self.ffmpeg = None
+        with mock.patch.object(tw.sys, 'platform', 'linux'):
+            window = self.window(None)
+        self.assertFalse(window.add_button.isEnabled())
+        self.assertEqual(window.requirement_text(), '找不到 FFmpeg')
+        self.assertIn('ffmpeg 套件', window.requirement.text())
+        self.assertFalse(window.switch_button.isVisible())
+        with mock.patch.object(tw.sys, 'platform', 'win32'):
+            window.refresh_engine()
+        self.assertIn('重新安裝', window.requirement.text())
+
+    def test_cpu_mode_shows_the_hint_with_the_estimate(self):
+        record = self.transcript(status=tstore.RUNNING)
+        self.queue.current, self.queue.remaining = record.id, 125.0
+        window = self.window('cpu')
+        self.assertTrue(window.add_button.isEnabled(), 'slow is not blocked')
+        self.assertIn('CPU', window.status_text())
+        self.assertIn('0:02:05', window.status_text())
+
+    def test_add_button_uses_the_native_dialog_and_queues(self):
+        window = self.window(None)
+        first, second = self.media_file('a.mp4'), self.media_file('b.mkv')
+        with mock.patch.object(QFileDialog, 'getOpenFileNames',
+                               return_value=([first, second], '')) as picker:
+            window.add_button.click()
+        picker.assert_called_once()
+        self.assertEqual(self.queue.added, [[first, second]])
+        self.assertIn('*.mkv', picker.call_args.args[3])
+        self.assertIn('*.opus', picker.call_args.args[3])
+
+
+class Dropping(Case):
+    def drop(self, window, urls):
+        mime = QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(u) for u in urls])
+        with warnings.catch_warnings():     # Qt marks the QPoint constructor as deprecated
+            warnings.simplefilter('ignore', DeprecationWarning)
+            enter = QDragEnterEvent(QPoint(5, 5), Qt.CopyAction, mime, Qt.LeftButton,
+                                    Qt.NoModifier)
+        window.dragEnterEvent(enter)
+        event = QDropEvent(QPointF(5, 5), Qt.CopyAction, mime, Qt.LeftButton, Qt.NoModifier)
+        window.dropEvent(event)
+        return enter.isAccepted(), event.isAccepted()
+
+    def test_drop_files_adds_to_queue(self):
+        window = self.window(None)
+        first, second = self.media_file('a.mp4'), self.media_file('b.m4a')
+        folder = os.path.join(self.tmp, 'a folder')
+        os.makedirs(folder)
+        self.assertEqual(self.drop(window, [first, folder, second]), (True, True))
+        self.assertEqual(self.queue.added, [[first, second]], 'files only, in order')
+
+    def test_drop_is_refused_while_start_is_blocked(self):
+        window = self.window('api')
+        self.assertEqual(self.drop(window, [self.media_file('a.mp4')]), (False, False))
+        self.assertEqual(self.queue.added, [])
+
+
+class Lists(Case):
+    def test_past_transcripts_are_listed_with_name_date_length_and_count(self):
+        record = self.transcript(n=4, duration=3725.0)
+        window = self.window(None)
+        table = window.past_table
+        self.assertEqual(table.row_count(), 1)
+        self.assertEqual(table.cell(0, 1).toolTip(), SOURCE_NAME)
+        self.assertEqual(table.cell(0, 3).toolTip(), '1:02:05')
+        self.assertEqual(table.cell(0, 4).toolTip(), '4')
+        self.assertEqual(table.cell(0, 2).toolTip()[:4], time.strftime('%Y', time.localtime(
+            record.created)))
+        self.assertFalse(window.empty_hint.isVisible())
+
+    def test_empty_window_says_what_to_do(self):
+        window = self.window(None)
+        self.assertTrue(window.empty_hint.isVisible())
+        self.assertFalse(window.past_table.isVisible())
+        self.assertFalse(window.queue_table.isVisible())
+
+    def test_queue_rows_show_progress_and_time_left_of_the_running_file(self):
+        running = self.transcript(name='run.mp4', status=tstore.RUNNING, duration=60.0)
+        waiting = self.transcript(name='wait.mp4', status=tstore.QUEUED, n=0)
+        self.queue.current, self.queue.queued = running.id, [waiting.id]
+        self.queue.phase_name = 'transcribing'
+        window = self.window(None)
+        self.assertEqual(window.queue_table.row_count(), 2)
+        self.assertEqual(window.past_table.row_count(), 0, 'queued files are not in the list')
+        self.queue.remaining = 30.0
+        self.queue.jobProgress.emit(running.id, 30.0, 60.0)
+        bar = window.queue_table.cell_widget(0, 1)
+        self.assertEqual(bar.percent(), 50)
+        self.assertEqual(window.queue_table.cell(0, 2).toolTip(), '0:00:30')
+        self.assertEqual(window.queue_table.cell(1, 1).toolTip(), '排隊中')
+        self.buttons(window.queue_table.cell_widget(1, 3))['取消'].click()
+        self.assertEqual(self.queue.cancelled, [waiting.id])
+
+    def test_interrupted_row_offers_resume_when_start_is_possible(self):
+        record = self.transcript(status=tstore.INTERRUPTED)
+        window = self.window(None)
+        self.assertIn('已中斷', window.past_table.cell(0, 1).toolTip())
+        resume = self.buttons(window.past_table.cell_widget(0, 5))['繼續']
+        self.assertTrue(resume.isEnabled())
+        resume.click()
+        self.assertEqual(self.queue.resumed, [record.id])
+        self.engine['status'] = 'api'
+        window.refresh_engine()
+        resume = self.buttons(window.past_table.cell_widget(0, 5))['繼續']
+        self.assertFalse(resume.isEnabled(), 'resuming needs the local engine too')
+
+    def test_delete_multiple_transcripts_asks_first(self):
+        keep = self.transcript(name='keep.mp4')
+        drop_a = self.transcript(name='a.mp4')
+        drop_b = self.transcript(name='b.mp4')
+        window = self.window(None)
+        self.assertFalse(window.delete_button.isEnabled())
+        window.set_checked(drop_a.id)
+        window.set_checked(drop_b.id)
+        self.assertTrue(window.delete_button.isEnabled())
+        with mock.patch.object(tw.Modal, 'confirm', return_value=False) as ask:
+            self.assertFalse(window.delete_selected())
+        ask.assert_called_once()
+        self.assertIn('2', ask.call_args.args[2])
+        self.assertEqual(len(self.store.list()), 3, 'declining deletes nothing')
+        with mock.patch.object(tw.Modal, 'confirm', return_value=True) as ask:
+            self.assertTrue(window.delete_selected())
+        ask.assert_called_once()
+        self.assertEqual([t.id for t in self.store.list()], [keep.id])
+        self.assertEqual(window.past_table.row_count(), 1)
+        self.assertFalse(os.path.exists(os.path.join(self.store.root, drop_a.id)))
+
+    def test_deleting_the_open_transcript_closes_the_review_without_rewriting_it(self):
+        record = self.transcript()
+        window = self.window(None)
+        window.open_transcript(record.id)
+        window.panel.edit.setPlainText('a draft that must not resurrect the folder')
+        window.set_checked(record.id)
+        with mock.patch.object(tw.Modal, 'confirm', return_value=True):
+            window.delete_selected()
+        self.assertIsNone(window.panel)
+        self.assertFalse(os.path.exists(os.path.join(self.store.root, record.id)))
+        window.close()
+        self.assertFalse(os.path.exists(os.path.join(self.store.root, record.id)))
+
+
+class Review(Case):
+    def test_rows_are_cues_with_their_time_range(self):
+        record = self.transcript(n=3)
+        window = self.window(None)
+        self.assertTrue(window.open_transcript(record.id))
+        labels = [window.panel.list.item(i).text() for i in range(window.panel.list.count())]
+        self.assertEqual(labels[0], '01:02:05–01:02:07  第0句 text0')
+        self.assertEqual(len(labels), 3)
+        self.assertEqual(window.title_label.text(), SOURCE_NAME)
+        self.assertTrue(window.export_button.isEnabled())
+        self.assertFalse(window.panel.verify_button.isVisible(), 'a transcript has no 標註')
+
+    def test_open_running_transcript_shows_live_cues(self):
+        record = self.transcript(n=2, status=tstore.RUNNING)
+        self.queue.current = record.id
+        window = self.window(None)
+        window.open_transcript(record.id)
+        self.assertEqual(window.panel.list.count(), 2)
+        self.assertTrue(window.review_status.isVisible())
+        self.store.append_cues(record.id, cues(2, first=2), 3745.0)
+        self.assertEqual(window.panel.list.count(), 4)
+        self.assertEqual(window.panel.entries[3][1], '第3句 text3')
+
+    def test_a_transcript_with_no_cues_yet_says_so(self):
+        record = self.transcript(n=0, status=tstore.RUNNING)
+        window = self.window(None)
+        window.open_transcript(record.id)
+        self.assertTrue(window.panel.empty_label.isVisible())
+        self.assertEqual(window.panel.empty_label.text(), '還沒有字幕')
+        self.assertFalse(window.export_button.isEnabled())
+        self.store.append_cues(record.id, cues(1), 3727.0)
+        self.assertFalse(window.panel.empty_label.isVisible())
+        self.assertEqual(window.panel.list.count(), 1)
+
+    def test_a_failed_transcript_shows_why(self):
+        record = self.transcript(n=1)
+        self.store.set_status(record.id, tstore.FAILED, 'the decoder said no')
+        window = self.window(None)
+        window.open_transcript(record.id)
+        self.assertTrue(window.review_status.isVisible())
+        self.assertEqual(window.review_status.header_text(), '轉寫失敗')
+        self.assertIn('the decoder said no', window.review_status.text())
+
+    def test_edit_in_window_never_writes_corrections_files(self):
+        record = self.transcript(n=3)
+        window = self.window(None)
+        window.open_transcript(record.id)
+        with mock.patch.object(cpn, 'record_edit', side_effect=AssertionError('dictation label')), \
+                mock.patch.object(cpn, 'record_verified', side_effect=AssertionError('label')), \
+                mock.patch.object(cpn, 'record_weak', side_effect=AssertionError('weak label')):
+            self.edit_row(window, 1, '改過的第一句')
+            self.edit_row(window, 2, window.panel.entries[2][1])     # unchanged text: no label
+        self.assertEqual(self.store.load(record.id).cues[1].edited, '改過的第一句')
+        self.assertIsNone(self.store.load(record.id).cues[2].edited)
+        self.assertEqual(os.listdir(self.recordings), [], 'no corrections*.jsonl, no index.tsv')
+        item = window.panel.list.item(1)
+        self.assertEqual(item.data(cpn.Qt.UserRole), 'edit')
+        self.assertIn('改過的第一句', item.text())
+        self.assertFalse(window.source.refresh(), 'our own edit is not news: no list rebuild')
+
+    def test_editing_back_to_the_recognised_text_removes_the_edit(self):
+        record = self.transcript(n=2)
+        window = self.window(None)
+        window.open_transcript(record.id)
+        self.edit_row(window, 0, 'changed')
+        self.assertIsNotNone(self.store.load(record.id).cues[0].edited)
+        self.edit_row(window, 0, '第0句 text0')
+        self.assertIsNone(self.store.load(record.id).cues[0].edited)
+        self.assertIsNone(window.panel.list.item(0).data(cpn.Qt.UserRole))
+        self.assertNotIn(0, window.source.statuses)
+
+    def test_edit_during_running_job_survives(self):
+        record = self.transcript(n=3, status=tstore.RUNNING)
+        self.queue.current = record.id
+        window = self.window(None)
+        window.open_transcript(record.id)
+        self.edit_row(window, 0, '使用者改的')
+        self.store.append_cues(record.id, cues(2, first=3), 3745.0)       # the job goes on
+        self.edit_row(window, 4, '新來的一條也改')
+        self.store.flush()
+        on_disk = TranscriptStore(root=self.store.root).load(record.id)
+        self.assertEqual(len(on_disk.cues), 5)
+        self.assertEqual(on_disk.cues[0].edited, '使用者改的')
+        self.assertEqual(on_disk.cues[4].edited, '新來的一條也改')
+        self.assertEqual(window.panel.entries[0][1], '使用者改的')
+        self.assertEqual(window.panel.list.count(), 5)
+
+    def test_range_selection_survives_a_live_append(self):
+        record = self.transcript(n=6, status=tstore.RUNNING)
+        self.queue.current = record.id
+        window = self.window(None)
+        window.open_transcript(record.id)
+        self.click_row(window, 1)
+        self.click_row(window, 3, Qt.ShiftModifier)
+        self.assertEqual(window.panel.selected_keys(), ['1', '2', '3'])
+        self.store.append_cues(record.id, cues(1, first=6), 3760.0)
+        self.assertEqual(window.panel.list.count(), 7)
+        self.assertEqual(window.panel.selected_keys(), ['1', '2', '3'])
+
+    def test_a_typed_draft_comes_back_and_is_saved_after_the_pause(self):
+        record = self.transcript(n=2)
+        window = self.window(None)
+        window.open_transcript(record.id)
+        window.panel.list.setCurrentRow(1)
+        window.panel.edit.setPlainText('還沒送出的字')
+        self.assertTrue(window.source._draft_timer.isActive())
+        self.assertEqual(self.store.load(record.id).drafts, {})
+        window.source.flush_drafts()
+        self.assertEqual(self.store.load(record.id).drafts, {1: '還沒送出的字'})
+        reopened = self.window(None)
+        reopened.open_transcript(record.id)
+        reopened.panel.list.setCurrentRow(0)
+        reopened.panel.list.setCurrentRow(1)
+        self.assertEqual(reopened.panel.edit.toPlainText(), '還沒送出的字')
+
+    def test_the_row_audio_is_the_cues_clip(self):
+        record = self.transcript(n=2)
+        window = self.window(None)
+        window.open_transcript(record.id)
+        wait_until(lambda: window.panel.player.source() == '0', what='the first clip')
+        self.assertGreater(len(window.panel.player.samples()), 0)
+        window.panel.list.setCurrentRow(1)
+        wait_until(lambda: window.panel.player.source() == '1', what='the second clip')
+        self.assertEqual(window.panel.timeline.message(), '')
+
+    def test_missing_source_shows_text_only_and_relocate(self):
+        record = self.transcript(n=2)
+        os.remove(record.source_path)
+        window = self.window(None)
+        window.open_transcript(record.id)
+        self.assertEqual(window.panel.list.count(), 2, 'the text is still there')
+        self.assertTrue(window.missing_message.isVisible())
+        self.assertEqual(window.missing_message.header_text(), '找不到原始檔')
+        self.assertEqual(window.panel.timeline.message(), '找不到原始檔')
+        self.assertIsNone(window.panel.player.source())
+        # a different file of the same name is refused, the right file is accepted
+        wrong = os.path.join(self.tmp, 'wrong.mp4')
+        with open(wrong, 'wb') as f:
+            f.write(b'x' * 7)
+        with mock.patch.object(QFileDialog, 'getOpenFileName', return_value=(wrong, '')), \
+                mock.patch.object(tw.Modal, 'message') as refused:
+            self.assertFalse(window.relocate())
+        refused.assert_called_once()
+        self.assertTrue(window.missing_message.isVisible())
+        moved = os.path.join(self.tmp, 'moved 會議.mp4')
+        with open(moved, 'wb') as f:
+            f.write(b'x' * 1000)
+        with mock.patch.object(QFileDialog, 'getOpenFileName', return_value=(moved, '')):
+            self.assertTrue(window.relocate())
+        self.assertFalse(window.missing_message.isVisible())
+        self.assertEqual(self.store.load(record.id).source_path, moved)
+        wait_until(lambda: window.panel.player.source() == '0', what='audio after relocating')
+
+    def test_a_changed_file_of_the_same_name_is_treated_as_missing(self):
+        record = self.transcript(n=1)
+        with open(record.source_path, 'wb') as f:
+            f.write(b'y' * 3)
+        window = self.window(None)
+        window.open_transcript(record.id)
+        self.assertTrue(window.missing_message.isVisible())
+        self.assertIsNone(window.panel.player.source())
+
+
+class Exporting(Case):
+    def test_shift_range_export_uses_absolute_times_and_range_name(self):
+        record = self.transcript(n=6)
+        window = self.window(None)
+        window.open_transcript(record.id)
+        self.click_row(window, 1)
+        self.click_row(window, 3, Qt.ShiftModifier)
+        dialog = window.make_export_dialog()
+        self.addCleanup(dialog.deleteLater)
+        self.assertFalse(dialog.whole(), 'a Shift range defaults to the range')
+        self.assertEqual(dialog.suggested_name(), f'{os.path.splitext(SOURCE_NAME)[0]}'
+                                                  '_010210-010222.srt')
+        target = os.path.join(self.tmp, 'range.srt')
+        dialog.write(target)
+        with open(target, 'rb') as f:
+            text = f.read().decode('utf-8-sig')
+        self.assertIn('01:02:10,000 --> 01:02:12,000', text)
+        self.assertIn('01:02:20,000 --> 01:02:22,000', text)
+        self.assertIn('第1句', text)
+        self.assertIn('第3句', text)
+        for outside in ('第0句', '第4句', '第5句'):
+            self.assertNotIn(outside, text)
+        dialog.set_whole(True)
+        self.assertEqual(len(dialog.chosen_cues()), 6)
+
+    def test_export_carries_the_edited_text(self):
+        record = self.transcript(n=2)
+        window = self.window(None)
+        window.open_transcript(record.id)
+        self.edit_row(window, 0, '改好的字')
+        dialog = window.make_export_dialog()
+        self.addCleanup(dialog.deleteLater)
+        dialog.set_whole(True)
+        dialog.set_format('txt')
+        self.assertIn('改好的字', dialog.encoded().decode('utf-8'))
+        self.assertNotIn('第0句', dialog.encoded().decode('utf-8'))
+
+    def test_export_button_runs_the_dialog(self):
+        record = self.transcript(n=2)
+        window = self.window(None)
+        window.open_transcript(record.id)
+        with mock.patch.object(tw.ExportDialog, 'run', return_value='/x/y.srt') as run:
+            window.export_button.click()
+        run.assert_called_once()
+
+
+class Themed(Case):
+    def test_every_widget_of_the_window_and_the_export_dialog_is_themed(self):
+        from test_theme_coverage import parse_rules, unstyled
+        record = self.transcript(n=3)
+        self.queue.current = self.transcript(name='run.mp4', status=tstore.RUNNING).id
+        self.queue.queued = [self.transcript(name='wait.mp4', status=tstore.QUEUED, n=0).id]
+        window = self.window('api')
+        window.open_transcript(record.id)
+        window.set_checked(record.id)
+        dialog = window.make_export_dialog()
+        self.addCleanup(dialog.deleteLater)
+        dialog.show()
+        APP.processEvents()
+        rules = parse_rules(APP.styleSheet())
+        self.assertGreater(len(rules), 50, 'control: the application stylesheet is parsed')
+        self.assertGreater(len(window.findChildren(QPushButton)), 6, 'control: widgets exist')
+        self.assertEqual(unstyled({'transcripts': window, 'export': dialog}, rules), {})
+
+
+class Closing(Case):
+    def test_close_does_not_cancel_queue(self):
+        record = self.transcript(status=tstore.RUNNING)
+        self.queue.current = record.id
+        window = self.window(None)
+        window.close()
+        self.assertTrue(window.isHidden())
+        self.assertEqual(self.queue.cancel_all_calls, 0)
+        self.assertEqual(self.queue.cancelled, [])
+        window.show()
+        self.assertTrue(window.isVisible(), 'it can be opened again')
+
+    def test_closing_saves_a_pending_draft(self):
+        record = self.transcript(n=2)
+        window = self.window(None)
+        window.open_transcript(record.id)
+        window.panel.list.setCurrentRow(1)
+        window.panel.edit.setPlainText('離開前還在打的字')
+        window.close()
+        self.assertEqual(self.store.load(record.id).drafts, {1: '離開前還在打的字'})
+
+
+class Notices(Case):
+    def test_engine_changed_notice_line(self):
+        window = self.window(None)
+        self.assertEqual(window.status_text(), '')
+        self.queue.engineNotice.emit('changed')
+        self.assertEqual(window.status_text(), '設定已變更，後續段落使用新設定')
+        self.assertTrue(window.status_line.isVisible())
+        self.queue.engineNotice.emit('')
+        self.assertEqual(window.status_text(), '')
+
+    def test_every_engine_notice_code_is_translated(self):
+        window = self.window(None)
+        for code in tw.NOTICES:
+            with self.subTest(code=code):
+                self.queue.engineNotice.emit(code)
+                text = window.status_text()
+                self.assertNotEqual(text, code)
+                self.assertNotEqual(text, tw.NOTICES[code], 'the English source is not shown')
+                self.assertRegex(text, r'[一-鿿]')
+        self.queue.engineNotice.emit('some-new-code')
+        self.assertNotIn('some-new-code', window.status_text())
+        self.assertRegex(window.status_text(), r'[一-鿿]')
+
+
+class Source(Case):
+    def source(self, record, **kwargs):
+        source = TranscriptSource(self.store, record.id, ffmpeg=self.ffmpeg, **kwargs)
+        self.addCleanup(source.deleteLater)
+        return source
+
+    def test_it_is_a_multi_select_source_without_labelling_or_pasting(self):
+        source = self.source(self.transcript())
+        self.assertTrue(source.multi_select)
+        self.assertFalse(source.can_verify)
+        self.assertFalse(source.pastes)
+        self.assertEqual(source.entries[0], ('0', '第0句 text0'))
+        self.assertEqual([item[0] for item in source.layout()], ['entry'] * 3, 'flat, no headers')
+
+    def test_row_label_is_the_time_range_and_the_first_characters(self):
+        source = self.source(self.transcript(n=1))
+        self.assertEqual(source.row_label('0', 'x' * 40),
+                         '01:02:05–01:02:07  ' + 'x' * cpn.LABEL_CHARS + '…')
+        self.assertEqual(source.row_label('99', 'x'), '--:--:--–--:--:--  x')
+
+    def test_record_writes_the_store_only(self):
+        record = self.transcript()
+        source = self.source(record)
+        with mock.patch.object(cpn, 'record_edit', side_effect=AssertionError('no')), \
+                mock.patch.object(cpn, 'record_verified', side_effect=AssertionError('no')), \
+                mock.patch.object(cpn, 'record_weak', side_effect=AssertionError('no')):
+            self.assertEqual(source.record('1', source.entries[1][1], '新字', False, False), 'edit')
+            self.assertIsNone(source.record('1', '新字', '第1句 text1', True, True))
+        self.assertIsNone(self.store.load(record.id).cues[1].edited)
+        self.assertEqual(os.listdir(self.recordings), [])
+
+    def test_the_audio_of_a_missing_source_is_a_message_at_once(self):
+        record = self.transcript()
+        os.remove(record.source_path)
+        source = self.source(record)
+        answers = []
+        source.load_audio('0', lambda key, data, message: answers.append((key, data, message)))
+        self.assertEqual(answers, [('0', None, '找不到原始檔')])
+
+    def test_the_audio_of_a_row_is_decoded_off_the_gui_thread(self):
+        source = self.source(self.transcript(), clip_loader=None)
+        answers = []
+        source.load_audio('1', lambda key, data, message: answers.append((key, data, message)))
+        self.assertEqual(answers, [], 'not answered on the calling thread')
+        wait_until(lambda: answers, what='the clip')
+        key, data, message = answers[0]
+        self.assertEqual((key, message), ('1', ''))
+        self.assertGreater(len(data), 0)
+
+    def test_a_failed_decode_answers_with_the_reason(self):
+        def broken(path, start_s, duration_s):
+            raise tsource.media.MediaError('decode_failed', 'broken')
+
+        source = self.source(self.transcript(), clip_loader=broken)
+        answers = []
+        source.load_audio('0', lambda key, data, message: answers.append((data, message)))
+        wait_until(lambda: answers, what='the failure')
+        self.assertIsNone(answers[0][0])
+        self.assertIn('decode_failed', answers[0][1])
+
+    def test_a_request_the_user_has_left_is_not_decoded(self):
+        record = self.transcript()
+        calls = []
+        source = self.source(record, clip_loader=lambda *a: calls.append(a) or b'')
+        source._request = 5
+        job = tsource._ClipJob(source, 4, '0', record.source_path, self.ffmpeg, 0.0, 1.0,
+                               lambda *a: None, source._relay)
+        job.run()
+        self.assertEqual(calls, [])
+
+    def test_a_closed_source_answers_nothing(self):
+        source = self.source(self.transcript(), clip_loader=lambda *a: b'\0\0' * 10)
+        answers = []
+        source.load_audio('0', lambda *args: answers.append(args))
+        source.close()
+        source.wait_for_clips()
+        APP.processEvents()
+        self.assertEqual(answers, [])
+
+
+if __name__ == '__main__':
+    unittest.main()
