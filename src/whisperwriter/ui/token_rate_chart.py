@@ -4,8 +4,8 @@
 The output token rate chart of the 「狀態」 page (#27): a line chart with area fill of tokens per
 second for each of the last N dictations, below the facts table and above the memory section.
 
-The Y axis starts at exactly 0; the X axis counts the dictations shown from 1 (the oldest of
-the chosen N is dictation 1, the newest is N, or the count so far while fewer exist). N is one of
+The Y axis starts at exactly 0; the X axis always runs from dictation 1 to the chosen N, so with
+fewer dictations than N the line is shorter and the rest of the axis stays empty. N is one of
 50 / 100 / 200 / 500 (`token_rate.LENGTHS`, 100 by default), chosen with a button group and
 remembered in `ui-state.json` like the heatmap's metric, not in config.yaml. The data are the
 ring of `token_rate.TokenRateStore`, handed over through `set_source(callable(n) -> rates)`; a
@@ -118,12 +118,12 @@ def tick_step(top):
     return top
 
 
-def axis_for(rates):
-    """The frame of `rates`: X from dictation 1 to the count (at least 2, so a lone point is on
-    the left edge of a frame that has a width), Y from exactly 0 to a round number above the
-    largest rate."""
+def axis_for(rates, length):
+    """The frame of `rates` on a chart of `length` dictations: X from dictation 1 to `length`
+    whatever the count (fewer dictations leave the rest of the axis empty), Y from exactly 0 to
+    a round number above the largest rate."""
     top = max(rates) if rates else 0
-    return Axis(1, max(len(rates), 2), 0, nice_ceiling(top) if rates else 10)
+    return Axis(1, length, 0, nice_ceiling(top) if rates else 10)
 
 
 def y_ticks(top):
@@ -163,15 +163,17 @@ class TokenRateCanvas(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._rates = []
+        self._length = DEFAULT_LENGTH  # the chosen N: the X axis always runs to it
         self._hover = None            # index of the point under the pointer
         self.setMouseTracking(True)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
     # -- data ------------------------------------------------------------------------------
-    def set_rates(self, rates):
+    def set_rates(self, rates, length):
         rates = list(rates or [])
-        if rates != self._rates:
+        if rates != self._rates or length != self._length:
             self._rates = rates
+            self._length = length
             self._hover = None
             self.update()
 
@@ -179,7 +181,7 @@ class TokenRateCanvas(QWidget):
         return list(self._rates)
 
     def axis(self):
-        return axis_for(self._rates)
+        return axis_for(self._rates, self._length)
 
     # -- geometry --------------------------------------------------------------------------
     def _base(self):
@@ -367,4 +369,4 @@ class TokenRateChart(QWidget):
             rates = self._source(self._length)
         except Exception:
             return
-        self.canvas.set_rates(rates)
+        self.canvas.set_rates(rates, self._length)

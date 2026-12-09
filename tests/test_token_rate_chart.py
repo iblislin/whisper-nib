@@ -71,25 +71,25 @@ def synthetic(n):
 
 class Axes(unittest.TestCase):
     def test_x_starts_at_1_and_y_starts_at_exactly_0(self):
-        axis = trc.axis_for([40.0, 45.0, 50.0])         # nothing near zero: still from 0
+        axis = trc.axis_for([40.0, 45.0, 50.0], 100)    # nothing near zero: still from 0
         self.assertEqual((axis.x_min, axis.y_min), (1, 0))
-        self.assertEqual(axis.x_max, 3)
+        self.assertEqual(axis.x_max, 100)               # the chosen length, not the 3 records
 
     def test_y_top_is_a_round_number_above_the_largest_rate(self):
         for values, top in (([3.2], 4), ([47.0], 50), ([51.0], 60), ([0.0], 1), ([120.0], 150)):
-            axis = trc.axis_for(values)
+            axis = trc.axis_for(values, 100)
             self.assertGreaterEqual(axis.y_max, max(values), values)
             self.assertEqual(axis.y_max, top, values)
 
     def test_an_empty_chart_still_has_a_zero_based_frame(self):
-        axis = trc.axis_for([])
+        axis = trc.axis_for([], 100)
         self.assertEqual((axis.x_min, axis.y_min), (1, 0))
-        self.assertGreater(axis.x_max, axis.x_min)
+        self.assertEqual(axis.x_max, 100)
         self.assertGreater(axis.y_max, 0)
 
     def test_the_first_point_sits_on_the_left_edge_and_zero_on_the_bottom(self):
         plot = QRectF(10, 5, 200, 100)
-        points = trc.plot_points([0.0, 25.0, 50.0], plot, trc.axis_for([0.0, 25.0, 50.0]))
+        points = trc.plot_points([0.0, 25.0, 50.0], plot, trc.axis_for([0.0, 25.0, 50.0], 3))   # length 3: a full axis
         self.assertEqual(points[0], (10.0, 105.0))          # dictation 1 at x = left, rate 0 at y = bottom
         self.assertEqual(points[-1][0], 210.0)              # the last dictation at the right edge
         self.assertEqual(points[-1][1], 5.0)                # the top tick is the largest rate (50)
@@ -116,7 +116,7 @@ class Axes(unittest.TestCase):
         self.addCleanup(dispose, chart)
         chart.resize(600, 220)
         for n in (0, 1, 2, 3, 4, 7, 12, 31):
-            chart.set_rates(synthetic(n))
+            chart.set_rates(synthetic(n), 100)
             chart.grab()                    # raises through paintEvent on a bad tick
 
     def test_the_painted_labels_have_a_1_and_a_0_on_the_right_axes(self):
@@ -125,7 +125,7 @@ class Axes(unittest.TestCase):
         chart = trc.TokenRateCanvas()
         self.addCleanup(dispose, chart)
         chart.resize(600, 220)
-        chart.set_rates(synthetic(80))
+        chart.set_rates(synthetic(80), 100)
         drawn = painted_texts(chart)
         bottom = max(rect.top() for rect, _t in drawn)
         x_labels = [t for rect, t in drawn if rect.top() == bottom]
@@ -192,7 +192,41 @@ class Length(unittest.TestCase):
         chart = self.build(synthetic(7))
         chart.refresh()
         self.assertEqual(len(chart.canvas.rates()), 7)
-        self.assertEqual(chart.canvas.axis().x_max, 7)
+        self.assertEqual(chart.canvas.axis().x_max, 100)    # the chosen length; the line has 7 points
+
+    def test_the_x_axis_spans_the_chosen_length_not_the_number_of_dictations(self):
+        chart = self.build(synthetic(30))
+        chart.length_group.set_value(100)
+        chart.refresh()
+        axis = chart.canvas.axis()
+        self.assertEqual((axis.x_min, axis.x_max), (1, 100))
+        plot = QRectF(10, 5, 200, 100)
+        points = trc.plot_points(chart.canvas.rates(), plot, axis)
+        self.assertEqual(len(points), 30)
+        self.assertAlmostEqual(points[-1][0], 10 + (30 - 1) / (100 - 1) * 200)   # dictation 30 of 100
+        self.assertLess(points[-1][0], plot.right())                            # not on the right edge
+
+    def test_the_x_ticks_are_derived_from_the_chosen_length(self):
+        chart = self.build(synthetic(30))
+        chart.canvas.resize(600, 220)
+        chart.refresh()
+        drawn = painted_texts(chart.canvas)
+        bottom = max(rect.top() for rect, _t in drawn)
+        x_labels = [t for rect, t in drawn if rect.top() == bottom]
+        self.assertEqual(x_labels, [trc.format_tick(t) for t in trc.x_ticks(100)])
+
+    def test_choosing_another_length_rescales_the_x_axis(self):
+        chart = self.build(synthetic(30))
+        chart.length_group.set_value(50)
+        self.assertEqual(chart.canvas.axis().x_max, 50)
+
+    def test_no_dictations_still_gives_the_chosen_length_as_the_x_axis(self):
+        chart = self.build([])
+        chart.refresh()
+        axis = chart.canvas.axis()
+        self.assertEqual((axis.x_min, axis.x_max), (1, 100))
+        chart.canvas.resize(600, 220)
+        chart.canvas.grab()                     # no line to draw, no crash
 
     def test_a_folder_that_cannot_be_written_never_breaks_the_page(self):
         blocked = os.path.join(os.path.dirname(self.state_path), 'file')
