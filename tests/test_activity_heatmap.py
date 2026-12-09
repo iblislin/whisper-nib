@@ -25,7 +25,7 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QEvent, QPoint, Qt  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, QRect, Qt  # noqa: E402
 from PySide6.QtGui import QHelpEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
@@ -225,9 +225,49 @@ class Widget(unittest.TestCase):
             self.assertNotIn(gone, texts)
 
     def test_the_widget_ends_with_its_last_row_and_keeps_no_room_for_a_legend(self):
+        """It ends with the last cell, or with the last row's label where that is taller
+        (the label text box is centred on its row): never more than the two."""
         grid = self.heatmap.grid
-        bottom = grid.geometry_for(900).cell_rect(0, ah.ROWS - 1).bottom()
-        self.assertLessEqual(abs(grid.heightForWidth(900) - bottom), 0.5)
+        geometry = grid.geometry_for(900)
+        last = max(row for row, _text in ah.ROW_LABELS)
+        centre = geometry.cell_rect(0, last).center().y()
+        ends = (geometry.cell_rect(0, ah.ROWS - 1).bottom(), centre + geometry.text_height / 2)
+        height = grid.heightForWidth(900)
+        self.assertGreaterEqual(height, max(ends) - 0.5)     # the cell may round down, the label not
+        self.assertLess(height, max(ends) + 1)
+
+    def test_every_row_label_is_painted_inside_the_widget_at_any_scale_and_language(self):
+        """The 'Sun' label (English) was cut off at the bottom: its text box is taller than a
+        cell and is centred on the last labelled row, which is the last row of the grid."""
+        from i18n_support import back_to_source, use_language
+        grid = self.heatmap.grid
+        base_px = grid.fontInfo().pixelSize()
+        try:
+            for language in ('en', 'zh_TW'):
+                if language == 'en':
+                    back_to_source()
+                else:
+                    use_language('zh_TW')
+                for scale in (1.0, 1.5):
+                    with self.subTest(language=language, scale=scale):
+                        font = self.heatmap.font()
+                        font.setPixelSize(round(base_px * scale))
+                        self.heatmap.setFont(font)          # the grid inherits it
+                        self.heatmap.resize(900, 500)
+                        self.heatmap.show()
+                        APP.processEvents()
+                        # the room the grid asks for at its width: a window taller than that
+                        # only adds space below it
+                        inside = QRect(0, 0, grid.width(), grid.heightForWidth(grid.width()))
+                        drawn = painted_texts(grid)
+                        for row, text in ah.ROW_LABELS:
+                            shown = ah.tr(text)
+                            rects = [rect for rect, painted in drawn if painted == shown]
+                            self.assertEqual(len(rects), 1, shown)     # control: it was painted
+                            self.assertGreaterEqual(rects[0].top(), inside.top(), shown)
+                            self.assertLessEqual(rects[0].bottom(), inside.bottom() + 1, shown)
+        finally:
+            use_language('zh_TW')
 
     def test_the_row_labels_are_mon_wed_fri_and_sun_on_rows_0_2_4_6(self):
         self.assertEqual([row for row, _text in ah.ROW_LABELS], [0, 2, 4, 6])
