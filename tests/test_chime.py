@@ -246,7 +246,6 @@ class OnCompletion(unittest.TestCase):
 
     def finish(self, host):
         from whisperwriter import main
-        host._transcribing_since = None
         main.WhisperWriterApp.on_transcription_complete(host, 'text')
 
     def test_it_plays_when_the_setting_is_on_and_not_when_it_is_off(self):

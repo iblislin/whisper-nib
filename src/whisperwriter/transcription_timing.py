@@ -7,9 +7,13 @@ Whisper encodes every 30 s window in full: a recording shorter than 30 s is padd
 window, so "seconds per second of audio" would call a 2 s clip fifteen times slower than a 30 s
 one although both cost one encoder pass. The comparable figure across recording lengths,
 engines and devices is the decode time of ONE started window, which is what this module
-computes. Nothing here touches Qt.
+computes. Beside it the page shows the output token rate (#26): tokens of the transcribed text
+per second of processing, counted on a worker of this module. Nothing here touches Qt.
 """
 import math
+import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 WINDOW_S = 30.0
 
@@ -34,3 +38,86 @@ def per_window(seconds, audio_s):
     if math.isnan(seconds) or seconds < 0:
         return None
     return seconds / windows
+
+
+def _usable_number(value):
+    return (not isinstance(value, bool) and isinstance(value, (int, float))
+            and not math.isnan(value) and not math.isinf(value))
+
+
+def token_rate(tokens, seconds):
+    """Output tokens per second of processing time (#26), or None when either is unknown or
+    unusable (no token count, a time that is not positive)."""
+    if not _usable_number(tokens) or not _usable_number(seconds) or tokens < 0 or seconds <= 0:
+        return None
+    return tokens / seconds
+
+
+def output_tokens(text, model_options):
+    """How many tokens the transcribed `text` is in the active model's vocabulary (#26), or
+    None when there is no tokenizer for it.
+
+    The tokenizer is the one the app counts its prompts with: the whisper.cpp backend reads the
+    vocabulary of its own model file (whispercpp_tokens), faster-whisper uses the model's
+    tokenizer.json (prompt_budget.tokenizer_for, as the settings counter does). Text is counted
+    the way Whisper writes it, ' ' + text.strip(). In API mode the server's model and its
+    vocabulary are unknown, so nothing is counted rather than guessed. Both lookups are cached
+    by their modules; the first one may take a few hundred ms, so this runs on a worker
+    (`report_async`), never on the GUI thread.
+    """
+    options = model_options or {}
+    if options.get('use_api'):
+        return None
+    stripped = (text or '').strip()
+    local = options.get('local') or {}
+    try:
+        if local.get('backend') == 'whispercpp':
+            from whisperwriter import whispercpp_tokens
+            vocabulary = whispercpp_tokens.vocabulary_for(
+                (options.get('whispercpp') or {}).get('model_path'))
+            if vocabulary is None:
+                return None
+            return whispercpp_tokens.count_tokens(vocabulary, ' ' + stripped) if stripped else 0
+        from whisperwriter import prompt_budget
+        model_path = local.get('model_path')
+        tokenizer = prompt_budget.tokenizer_for(
+            os.path.dirname(model_path) if model_path else None, local.get('model'))
+        return prompt_budget.count_tokens(stripped, tokenizer)
+    except Exception:       # TokenizerUnavailable, or a tokenizer that fails: no count
+        return None
+
+
+_executor = None
+_executor_lock = threading.Lock()
+
+
+def _worker():
+    global _executor
+    with _executor_lock:
+        if _executor is None:
+            _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='transcription-timing')
+        return _executor
+
+
+def report_async(emit, seconds, audio_s, text, model_options):
+    """Count the output tokens on this module's worker, then `emit` the timing of one
+    transcription: {'seconds': processing time, 'audio_s': recording length or None,
+    'tokens': output token count or None}. The caller (the recorder that produced the text)
+    is not held up, and a receiver deleted meanwhile is not an error."""
+    _worker().submit(_report, emit, seconds, audio_s, text, model_options)
+
+
+def _report(emit, seconds, audio_s, text, model_options):
+    try:
+        tokens = output_tokens(text, model_options)
+    except Exception:
+        tokens = None
+    try:
+        emit({'seconds': seconds, 'audio_s': audio_s, 'tokens': tokens})
+    except RuntimeError:
+        pass        # the recorder object was deleted before its timing arrived
+
+
+def wait():
+    """Block until every queued report has been emitted (tests)."""
+    _worker().submit(lambda: None).result()

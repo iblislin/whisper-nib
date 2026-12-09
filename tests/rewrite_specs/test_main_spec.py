@@ -627,7 +627,7 @@ class InitializeSpec(Base):
         self.assertIs(host._backend_reload_pending, False)
         self.assertIs(host._backend_reloading, False)
         self.assertIsNone(host.last_transcription_s)
-        self.assertIsNone(host._transcribing_since)
+        self.assertFalse(hasattr(host, '_transcribing_since'))     # #26: no GUI-side stopwatch
         # #50: connected on the GUI thread before the listener exists (_on_gui never connects).
         self.assertIs(host._gui_job_connected, True)
         self.assertIsNone(host._engine_error)
@@ -1435,7 +1435,8 @@ class StatusFactsSpec(Base):
         # load_stage_text / load_percent: where the first load is (#51); None unless loading.
         # path_problems: the Status page's whisper.cpp file hint (0.2.1 #59)
         self.assertEqual(set(facts), {'activation_key', 'mode', 'model', 'model_missing', 'device',
-                                      'last_transcription_s', 'last_audio_s', 'reloading',
+                                      'last_transcription_s', 'last_audio_s',
+                                      'last_output_tokens', 'reloading',
                                       'load_stage_text', 'load_percent', 'first_load',
                                       'engine_failure', 'path_problems'})
         self.assertEqual((facts['load_stage_text'], facts['load_percent']), (None, None))
@@ -1594,17 +1595,13 @@ class RuntimeFactsSpec(Base):
 
 
 class NoteStatusSpec(Base):
-    def test_transcribing_starts_the_stopwatch(self):
+    def test_no_status_starts_a_stopwatch_any_more(self):
+        # #26: the recorder times its own transcription (TranscriptionTimingSpec)
         host = self.host()
-        self.now = 55.5
-        host.note_status('transcribing')
-        self.assertEqual(host._transcribing_since, 55.5)
-
-    def test_other_statuses_leave_it_alone(self):
-        host = self.host(_transcribing_since=3.0)
-        for status in ('recording', 'idle', 'error', ''):
+        for status in ('recording', 'transcribing', 'idle', 'error', ''):
             host.note_status(status)
-        self.assertEqual(host._transcribing_since, 3.0)
+        self.assertFalse(hasattr(host, '_transcribing_since'))
+        self.assertFalse(hasattr(host, 'last_transcription_s'))
 
 
 # --------------------------------------------------------------------------------------------
@@ -2842,6 +2839,7 @@ class FakeThread:
         self.statusSignal = mock_signal()
         self.resultSignal = mock_signal()
         self.levelSignal = mock_signal()
+        self.timingSignal = mock_signal()
         self.finished = mock_signal()
         FakeThread.instances.append(self)
 
@@ -2916,6 +2914,15 @@ class RecordingThreadSpec(Base):
         t.resultSignal.connect.assert_called_once_with(host.on_transcription_complete)
         t.finished.connect.assert_called_once_with(host.reload_backend_if_pending)
         t.levelSignal.connect.assert_not_called()
+
+    def test_every_recorder_reports_its_timing_to_the_app(self):
+        # #26: both recorders, with or without the REC label (the continuous one is the default)
+        for mode in ('continuous', 'press_to_toggle', 'hold_to_record', 'voice_activity_detection'):
+            for indicator in (None, mock.Mock()):
+                host = self.make(mode, indicator=indicator)
+                host.start_result_thread()
+                host.result_thread.timingSignal.connect.assert_called_once_with(
+                    host.note_transcription_timing)
 
     def test_signals_with_an_indicator(self):
         indicator = mock.Mock()
@@ -3023,36 +3030,44 @@ class TranscriptionCompleteSpec(Base):
         host.on_transcription_complete('x')
         host.key_listener.start.assert_not_called()
 
-    def test_transcription_time_runs_from_the_transcribing_status_to_the_text(self):
-        host = self.make()
+    def test_the_text_leaves_the_last_transcription_figures_alone(self):
+        # #26: the figures come with the recorder's own timing (note_transcription_timing). A
+        # result used to read `audio_seconds` back from whatever `result_thread` was current:
+        # None for the continuous recorder (the default mode), or a newer take's None.
+        host = self.make(last_transcription_s=1.84, last_audio_s=7.5, last_output_tokens=42)
+        host.result_thread = mock.Mock(audio_seconds=None)
         self.now = 100.0
         host.note_status('transcribing')
-        self.now = 101.84
+        self.now = 130.0
         host.on_transcription_complete('x')
-        self.assertAlmostEqual(host.last_transcription_s, 1.84)
-        self.assertIsNone(host._transcribing_since)
+        self.assertEqual((host.last_transcription_s, host.last_audio_s, host.last_output_tokens),
+                         (1.84, 7.5, 42))
 
-    def test_the_take_length_is_kept_with_the_transcription_time(self):
-        # 0.2.1 #8: the status page divides the time by the 30 s windows the take started
-        host = self.make()
-        host.result_thread = mock.Mock(audio_seconds=7.5)
-        self.now = 100.0
-        host.note_status('transcribing')
-        self.now = 101.84
-        host.on_transcription_complete('x')
-        self.assertEqual(host.last_audio_s, 7.5)
-        self.assertEqual(host.status_facts()['last_audio_s'], 7.5)
 
-    def test_a_result_without_a_transcribing_status_keeps_the_old_figure(self):
-        host = self.make(_transcribing_since=None, last_transcription_s=3.0)
-        host.on_transcription_complete('x')
-        self.assertEqual(host.last_transcription_s, 3.0)
+class TranscriptionTimingSpec(Base):
+    """#26: one recorder's timing of one transcription, as the status page shows it."""
 
-    def test_a_host_without_the_stopwatch_attribute_is_fine(self):
-        host = self.make()
-        host.on_transcription_complete('x')
-        self.assertFalse(hasattr(host, 'last_transcription_s'))
-        self.assertIsNone(host._transcribing_since)
+    def test_the_timing_is_kept_for_the_status_page(self):
+        host = self.host()
+        host.note_transcription_timing({'seconds': 1.84, 'audio_s': 7.5, 'tokens': 42})
+        self.assertEqual((host.last_transcription_s, host.last_audio_s, host.last_output_tokens),
+                         (1.84, 7.5, 42))
+        facts = host.status_facts()
+        self.assertEqual((facts['last_transcription_s'], facts['last_audio_s'],
+                          facts['last_output_tokens']), (1.84, 7.5, 42))
+
+    def test_each_timing_replaces_the_previous_one_whole(self):
+        host = self.host()
+        host.note_transcription_timing({'seconds': 1.84, 'audio_s': 7.5, 'tokens': 42})
+        host.note_transcription_timing({'seconds': 0.9, 'audio_s': None, 'tokens': None})
+        self.assertEqual((host.last_transcription_s, host.last_audio_s, host.last_output_tokens),
+                         (0.9, None, None))
+
+    def test_a_timing_missing_a_key_reads_as_unknown(self):
+        host = self.host()
+        host.note_transcription_timing({'seconds': 2.0})
+        self.assertEqual((host.last_transcription_s, host.last_audio_s, host.last_output_tokens),
+                         (2.0, None, None))
 
 
 # --------------------------------------------------------------------------------------------

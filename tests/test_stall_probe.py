@@ -92,7 +92,6 @@ class OrderedWorkerTests(unittest.TestCase):
 class MainDispatchesTypingToTheWorker(unittest.TestCase):
     def test_a_result_is_typed_by_the_worker_not_inline(self):
         host = mock.Mock()
-        host._transcribing_since = None
         with mock.patch.object(ConfigManager, 'get_config_value', return_value=False), \
                 mock.patch.object(ConfigManager, 'console_print'):
             main.WhisperWriterApp.on_transcription_complete(host, 'hello')

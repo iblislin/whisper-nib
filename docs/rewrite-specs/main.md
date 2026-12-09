@@ -139,7 +139,8 @@ Methods (all take only `self` unless a parameter is shown), grouped as the secti
   functions `log_startup_phase(phase, detail='')`, `_engine_load_detail(model)`,
   `_close_engine(model)`, `_run_logged(what, function)` and `_tray_status_if_any(host, status)`
   (module functions, so stub hosts that borrow `_engine_rebuilt` need nothing new);
-- facts: `runtime_facts`, `status_facts`, `note_status(status)`;
+- facts: `runtime_facts`, `status_facts`, `note_status(status)`,
+  `note_transcription_timing(timing)`;
 - hotkeys: `attach_key_capture`, `suspend_correction_hotkey`, `resume_correction_hotkey`,
   `setup_correction_hotkey`;
 - updater/models: `setup_updater`, `preserve_model`, `setup_model_download`,
@@ -193,9 +194,9 @@ spec (entry script `src/whisperwriter/__main__.py`); `bin/whisper-correct` (the 
 | `ipc_server`, `tray`, `tray_icon`, `tray_icons`, `update_controller`, `update_reason`, `model_controller`, `win_hotkey`, `hotkey_controller` | their setup methods | see the sections; `tray` and `update_controller` are read with a default of none |
 | `_backend_reloading` | initialize / rebuild | True while a rebuild runs; **read with default False** by `on_activation`, `status_facts`; read directly by `reload_backend` |
 | `_backend_reload_pending` | initialize / reload / rebuild | a rebuild was asked for while busy; read with default False by `reload_backend_if_pending` |
-| `last_transcription_s` | initialize / completion | seconds the last transcription took, or `None`; default `None` where read |
-| `last_audio_s` | completion | length in seconds of that take (`ResultThread.audio_seconds`, `None` in continuous mode); the status page divides the time by the 30 s windows the take started (0.2.1 #8); default `None` where read |
-| `_transcribing_since` | initialize / `note_status` / completion | start time of the running transcription, or `None`; default `None` where read |
+| `last_transcription_s` | initialize / `note_transcription_timing` | seconds the last transcription took (measured by the recorder around its `transcribe()` call), or `None`; default `None` where read |
+| `last_audio_s` | `note_transcription_timing` | length in seconds of the audio that transcription was given (the take, or one continuous-mode segment); the status page divides the time by the 30 s windows it started (0.2.1 #8, #26); default `None` where read |
+| `last_output_tokens` | `note_transcription_timing` | how many tokens the transcribed text is in the active model's vocabulary, `None` when there is no tokenizer for it (API mode included); the status page's token rate (#26); default `None` where read |
 | `_gui_job_connected` | initialize / `_run_off_gui` | the worker-to-GUI signal is connected; default False |
 | `_tray_hint_shown` | constructor / `on_window_closed` | the "still in the tray" hint was given this session (instance flag shadowing the class default) |
 | `_suspended_hotkey` | `suspend_correction_hotkey` | the hotkey spec to restore; default none |
@@ -355,7 +356,7 @@ program was starting at all. Now the tray comes up first, in a `loading` state, 
 is built last, on a worker thread (§9.1).
 
 1. State fields get their initial values: `_backend_reload_pending = False`,
-   `_backend_reloading = False`, `last_transcription_s = None`, `_transcribing_since = None`,
+   `_backend_reloading = False`, `last_transcription_s = None`,
    `_gui_job_connected = False`, then `self._connect_gui_jobs()` (the `guiJob` connection is
    made here, on the GUI thread and before the listener exists: `_on_gui` runs on the listener
    thread and never connects, since a check-then-connect from two threads could connect twice
@@ -612,7 +613,7 @@ successive jobs run once each). Only `Exception` is caught; other `BaseException
 
 Keys exactly: `activation_key` (the configured value: the list of chords), `mode` (`app_info.mode_text({'model_options':
 <options>})`), `model`, `model_missing`, `device`, `last_transcription_s` (default none),
-`last_audio_s` (default none), `reloading` (`bool(_backend_reloading or _engine_loading)`, each
+`last_audio_s` (default none), `last_output_tokens` (default none, #26), `reloading` (`bool(_backend_reloading or _engine_loading)`, each
 default false — the first load counts, #50), `engine_failure` (#62: none while the engine is
 fine, loading or rebuilding; after a failed build `{'text', 'redownload'}` — the engine's own
 error text until the failing model has been checked, then `model_check.failure_text()` of the
@@ -647,8 +648,18 @@ itself passed through** (**[QUIRK]**: `mode_text` then receives `{}`/`None`, not
 
 ### 12.3 `note_status(status)`
 
-On `'transcribing'`, store `_transcribing_since = time.monotonic()`. Any other status leaves it
-untouched (it is cleared only by a result arriving, §17.5).
+Pauses the engine gate's `dictation` reason for `'recording'` / `'transcribing'` and releases it
+for anything else (#14). It starts no stopwatch (#26: until 0.2.3 a `'transcribing'` status
+started `_transcribing_since`, which the result then read; the continuous recorder emits
+`'transcribing'` only once its session has ended, so that clock never timed a segment).
+
+### 12.4 `note_transcription_timing(timing)` (#26)
+
+The slot of both recorders' `timingSignal`: `timing` is `{'seconds', 'audio_s', 'tokens'}`
+(`transcription_timing.report_async`, emitted after the result from that module's worker).
+Stores `last_transcription_s = timing.get('seconds')`, `last_audio_s = timing.get('audio_s')`,
+`last_output_tokens = timing.get('tokens')` — all three replaced together, a missing key read as
+none.
 
 ## 13. Hotkeys: capture, suspension, the correction hotkey
 
@@ -813,7 +824,8 @@ the first engine is still loading (`_engine_loading`, default False; #50).
 - Connections, in this order, all to attributes looked up on `self` now: `statusSignal` →
   `update_tray_status`, then `note_status`; if `rec_indicator` is truthy: `statusSignal` →
   `rec_indicator.updateStatus` and `levelSignal` → `rec_indicator.push_level`; `resultSignal` →
-  `on_transcription_complete`; `finished` → `reload_backend_if_pending` (a rebuild asked for
+  `on_transcription_complete`; `timingSignal` → `note_transcription_timing` (#26, both
+  recorders, with or without the label); `finished` → `reload_backend_if_pending` (a rebuild asked for
   during the recording happens when it is over). The tray connection is unconditional: with the
   label off the tray icon is the only status feedback.
 - Then `result_thread.start()` — after all connections.
@@ -827,8 +839,11 @@ calls it any more; the continuous-mode tests use it.)
 
 In this order:
 
-1. Stopwatch: take `_transcribing_since` (missing → none) and reset it to none; if it was set,
-   `last_transcription_s = time.monotonic() - since`; otherwise leave the old figure.
+1. The 「最近一次轉寫」 figures are left alone: they arrive with the recorder's own timing
+   (§12.4). (#26: this step used to time the result on the GUI thread and read
+   `result_thread.audio_seconds` here, which is none for the continuous recorder — the default
+   mode — and for a newer take started before this queued result was handled; the status page
+   then fell back to bare absolute seconds.)
 2. `typist.submit(input_simulator.typewrite, result)` — typing happens on the worker, in arrival
    order, never on the GUI thread (a long text takes about a second per 200 characters).
    **[QUIRK]** an empty string is submitted too (the thread emits `''` after an error), and the

@@ -648,7 +648,6 @@ class WhisperWriterApp(QObject):
         self._backend_reload_pending = False
         self._backend_reloading = False
         self.last_transcription_s = None
-        self._transcribing_since = None
         self._gui_job_connected = False
         # Connected here, on the GUI thread and before the listener exists: _on_gui() is called
         # from the listener's thread and must never make the connection itself (two threads
@@ -1073,6 +1072,7 @@ class WhisperWriterApp(QObject):
             'device': device,
             'last_transcription_s': getattr(self, 'last_transcription_s', None),
             'last_audio_s': getattr(self, 'last_audio_s', None),
+            'last_output_tokens': getattr(self, 'last_output_tokens', None),     # #26
             # The first load counts as reloading too, so the status page shows it (#50).
             'reloading': bool(getattr(self, '_backend_reloading', False)
                               or getattr(self, '_engine_loading', False)),
@@ -1103,9 +1103,16 @@ class WhisperWriterApp(QObject):
             'mode': app_info.mode_text({'model_options': options} if options else options),
         }
 
+    def note_transcription_timing(self, timing):
+        """#26: one recorder's timing of one transcription (transcription_timing.report_async),
+        for the status page's 「最近一次轉寫」. The recorder measures its own transcribe() call
+        and the length of the very audio it timed, so every recording mode and engine carries
+        the length; a missing key is unknown."""
+        self.last_transcription_s = timing.get('seconds')
+        self.last_audio_s = timing.get('audio_s')
+        self.last_output_tokens = timing.get('tokens')
+
     def note_status(self, status):
-        if status == 'transcribing':
-            self._transcribing_since = time.monotonic()
         # A transcript sentence starts no new request while a dictation records or transcribes;
         # 'idle' and 'error' (and anything else) release it (#14).
         from whisperwriter import engine_gate
@@ -1706,6 +1713,8 @@ class WhisperWriterApp(QObject):
             if hasattr(thread, 'progressSignal'):
                 thread.progressSignal.connect(self.rec_indicator.set_progress)
         thread.resultSignal.connect(self.on_transcription_complete)
+        # #26: both recorders time each transcription with the length of the audio it was given
+        thread.timingSignal.connect(self.note_transcription_timing)
         # A rebuild asked for during the recording happens once it is over.
         thread.finished.connect(self.reload_backend_if_pending)
         thread.start()
@@ -1729,13 +1738,7 @@ class WhisperWriterApp(QObject):
             None if local.get('backend') == 'whispercpp' else local.get('model')))
 
     def on_transcription_complete(self, result):
-        since = getattr(self, '_transcribing_since', None)
-        self._transcribing_since = None
-        if since is not None:
-            self.last_transcription_s = time.monotonic() - since
-            # the take's length (ResultThread.audio_seconds; None in continuous mode)
-            self.last_audio_s = getattr(getattr(self, 'result_thread', None), 'audio_seconds', None)
-
+        # The 「最近一次轉寫」 figures arrive separately, through note_transcription_timing (#26).
         # Typing runs on a worker, in arrival order; an empty string is submitted as well
         # (the thread emits one after an error) and the chime below still plays.
         self.typist.submit(self.input_simulator.typewrite, result)
