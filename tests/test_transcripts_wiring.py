@@ -251,6 +251,27 @@ class Progress(HostCase):
         self.host.transcripts_queue.jobProgress.emit(tid, 30.0, 120.0)
         self.host.tray.set_extra_line.assert_called_with('逐字稿：會議 錄影.mp4 25%')
 
+    def test_decoding_shows_a_phase_label_not_a_percentage(self):
+        # the decode sweep 0..100 % is not the transcription's: the line names the phase instead
+        # of counting to 100 twice
+        tid = self.new_transcript().id
+        self.host.transcripts_queue.phase = lambda: 'decoding'
+        self.host.transcripts_queue.jobProgress.emit(tid, 90.0, 120.0)
+        self.host.tray.set_extra_line.assert_called_with('逐字稿：會議 錄影.mp4（讀取音訊中）')
+        self.host.transcripts_queue.phase = lambda: 'transcribing'
+        self.host.transcripts_queue.jobProgress.emit(tid, 0.0, 120.0)
+        self.host.tray.set_extra_line.assert_called_with('逐字稿：會議 錄影.mp4 0%')
+        self.host.transcripts_queue.jobProgress.emit(tid, 30.0, 120.0)
+        self.host.tray.set_extra_line.assert_called_with('逐字稿：會議 錄影.mp4 25%')
+
+    def test_the_main_windows_percent_is_the_transcription_not_the_decode(self):
+        tid = self.new_transcript().id
+        self.host.transcripts_queue.current_id = lambda: tid
+        self.host.transcripts_queue.queued_ids = lambda: []
+        self.host.transcripts_queue.phase = lambda: 'decoding'
+        self.host.transcripts_queue.jobProgress.emit(tid, 90.0, 120.0)
+        self.assertEqual(self.host._transcripts_summary(), '正在轉寫 會議 錄影.mp4（0%）。')
+
     def test_the_percent_is_clamped_and_a_zero_length_is_zero(self):
         tid = self.new_transcript().id
         self.host.transcripts_queue.jobProgress.emit(tid, 500.0, 120.0)
