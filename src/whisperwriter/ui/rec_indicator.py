@@ -593,6 +593,10 @@ class RecIndicator(QWidget):
     def _paint_label(self, painter):
         """The label: fill, icon, text and waveform, at their own opacities (not the fade)."""
         em = self._em()
+        # A painter on the window starts with the window's font, but one on the hover layer (an
+        # image) starts with the application's default font, half the label's size: set it here
+        # so the text is the same size in both.
+        painter.setFont(self.font())
         painter.setRenderHint(QPainter.Antialiasing)
         # The label shape is all that is painted (solid labels have no border); outside its
         # rounded corners the translucent window stays fully transparent.
