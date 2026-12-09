@@ -34,6 +34,24 @@ A revocation reaches a running gateway within 30 seconds (its lookup cache); an 
 on every request. A key limited with `--models` gets `403` for any other model, and must name a
 model unless the gateway has a default one. The database is created with mode `0600`.
 
+**Gateway limits (0.3.0).** Settings are environment variables with the prefix `WHISPERNIB_`:
+
+| Setting | Default | Effect |
+|---|---|---|
+| `MAX_CONCURRENT` | `1` | decodes running at once (one per GPU) |
+| `QUEUE_MAX` | `8` | requests allowed to wait for a slot; the next one gets `503` + `Retry-After` at once |
+| `QUEUE_TIMEOUT_S` | `60` | longest a request waits for a slot; then `503` + `Retry-After` |
+| `MAX_UPLOAD_BYTES` | 25 MiB | upload cap; a body past it (plus 1 MiB for the other form parts) is cut off while it streams in, `413` |
+| `RATE_LIMIT_PER_MINUTE` | `0` (off) | per key: a burst of this many requests, refilled evenly over the minute; then `429` + `Retry-After` |
+| `DAILY_AUDIO_SECONDS` | `0` (off) | per key: audio seconds per UTC day; then `429` + `Retry-After` until 00:00 UTC |
+
+`/health` is never limited. The rate limit and the quota are counted in memory per gateway process
+(a restart resets them) and per key id; every key of the static key file shares one bucket, as does
+a server run with `ALLOW_NO_AUTH=1`. The quota prices an upload by the duration its WAV header
+declares (never more than the samples present); any other format is priced at its size over 32000
+bytes a second, so a compressed upload counts for less than it lasts. A request that is refused or
+fails before a transcript comes back is not charged.
+
 Not in the repository (see `.gitignore`):
 
 - `.api_key`, `.port`, `hf-cache/`, `logs/` — runtime state and the secret.

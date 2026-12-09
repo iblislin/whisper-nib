@@ -1,0 +1,688 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+The gateway's limits (server/gateway/limits.py, server plan Task 12; #20): at most
+`max_concurrent` decodes at a time, a bounded wait queue that answers 503 + Retry-After instead of
+timing out, a per-key rate limit (token bucket) and a per-key daily audio quota (429 +
+Retry-After), and an upload cap that is enforced while the body streams in.
+
+Determinism: nothing here sleeps to order events. Concurrent requests are sequenced with
+threading/asyncio events (the fake backend's `started`/`gate`, the queue's `on_wait` hook),
+every wait has a bounded timeout, and the rate limiter and the quota run on an injected clock.
+The only real-time delay is the queue-timeout test's tens of milliseconds, whose outcome (a
+waiter that is never admitted must time out) does not depend on timing.
+
+The gateway's dependencies live in server/requirements-dev.txt, not in the app's venv; without
+them this module skips at class level (a module-level SkipTest would crash
+tools/run_tests_parallel.py). CI's gateway-unit job sets REQUIRE_GATEWAY_DEPS=1.
+
+Run: REQUIRE_GATEWAY_DEPS=1 PYTHONPATH=src:server ~/venv/whisper-nib-gateway/bin/python -m unittest tests.test_gateway_limits -v
+"""
+import asyncio
+import io
+import os
+import sys
+import tempfile
+import threading
+import unittest
+import wave
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+for _p in (os.path.join(REPO, 'server'), os.path.join(REPO, 'src'), REPO):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+MISSING = None
+try:
+    import fastapi  # noqa: F401
+    import keyauth
+    from fastapi.testclient import TestClient
+
+    from gateway import app as gateway_app
+    from gateway import backends, config, keys, limits
+except ImportError as _missing:
+    if os.environ.get('REQUIRE_GATEWAY_DEPS') == '1':
+        raise
+    MISSING = ('gateway dependencies missing (%s); install server/requirements-dev.txt, see the '
+               'module docstring' % _missing.name)
+
+KEY = 'test-gateway-key-0123456789'
+DAY = 86400
+NOON = 1_800_000_000 - (1_800_000_000 % DAY) + 12 * 3600   # 12:00 UTC on some day
+WAIT = 5     # the bound on every wait for another thread or task, seconds
+
+
+def tiny_wav(seconds=0.2, rate=16000):
+    buf = io.BytesIO()
+    with wave.open(buf, 'wb') as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(b'\0\0' * int(rate * seconds))
+    return buf.getvalue()
+
+
+class Clock:
+    def __init__(self, now=float(NOON)):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+
+def auth(key=KEY):
+    return {'Authorization': 'Bearer ' + key}
+
+
+def post(client, audio=None, key=KEY, **fields):
+    files = {'file': ('a.wav', tiny_wav() if audio is None else audio, 'audio/wav')}
+    return client.post('/v1/audio/transcriptions', data=fields, files=files,
+                       headers=auth(key) if key is not None else {})
+
+
+async def asgi_post(app, headers, chunks):
+    """Drive the ASGI app directly with a scripted request body. Returns (status, headers,
+    body, chunks_the_app_asked_for): the count is how a test proves the app stopped reading."""
+    state = {'asked': 0}
+    sent = []
+
+    async def receive():
+        i = state['asked']
+        if i < len(chunks):
+            state['asked'] = i + 1
+            return {'type': 'http.request', 'body': chunks[i], 'more_body': i + 1 < len(chunks)}
+        return {'type': 'http.disconnect'}
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {'type': 'http', 'asgi': {'version': '3.0'}, 'http_version': '1.1', 'method': 'POST',
+             'path': '/v1/audio/transcriptions', 'raw_path': b'/v1/audio/transcriptions',
+             'query_string': b'', 'root_path': '', 'scheme': 'http', 'server': ('test', 80),
+             'client': ('127.0.0.1', 1),
+             'headers': [(k.lower().encode(), v.encode()) for k, v in headers.items()]}
+    await app(scope, receive, send)
+    start = next(m for m in sent if m['type'] == 'http.response.start')
+    body = b''.join(m.get('body', b'') for m in sent if m['type'] == 'http.response.body')
+    return (start['status'], {k.decode(): v.decode() for k, v in start['headers']}, body,
+            state['asked'])
+
+
+def multipart_chunks(file_chunks, boundary='XB'):
+    head = ('--%s\r\nContent-Disposition: form-data; name="file"; filename="a.wav"\r\n'
+            'Content-Type: audio/wav\r\n\r\n' % boundary).encode()
+    return [head] + list(file_chunks) + [('\r\n--%s--\r\n' % boundary).encode()]
+
+
+# ---- DecodeQueue -----------------------------------------------------------------------------
+
+@unittest.skipIf(MISSING, MISSING)
+class DecodeQueueTest(unittest.IsolatedAsyncioTestCase):
+    async def holder(self, queue):
+        """A task that takes a slot and keeps it until `release` is set."""
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def hold():
+            async with queue:
+                entered.set()
+                await release.wait()
+        task = asyncio.create_task(hold())
+        await asyncio.wait_for(entered.wait(), WAIT)
+        self.addCleanup(release.set)
+        return task, release
+
+    async def test_admits_up_to_max_concurrent_at_once(self):
+        queue = limits.DecodeQueue(max_concurrent=2, queue_max=0, queue_timeout_s=WAIT)
+        first, release_first = await self.holder(queue)
+        second, release_second = await self.holder(queue)
+        self.assertEqual((queue.running, queue.waiting), (2, 0))
+        with self.assertRaises(limits.QueueFull):   # a third finds both slots taken, no queue
+            async with queue:
+                self.fail('a third decode was admitted')
+        release_first.set()
+        release_second.set()
+        await asyncio.gather(first, second)
+        self.assertEqual((queue.running, queue.waiting), (0, 0))
+
+    async def test_waiter_runs_after_the_slot_is_released(self):
+        queue = limits.DecodeQueue(max_concurrent=1, queue_max=1, queue_timeout_s=WAIT)
+        parked = asyncio.Event()
+        queue.on_wait = parked.set
+        first, release = await self.holder(queue)
+
+        async def waiter():
+            async with queue:
+                return 'ran'
+        task = asyncio.create_task(waiter())
+        await asyncio.wait_for(parked.wait(), WAIT)
+        self.assertEqual((queue.running, queue.waiting), (1, 1))
+        self.assertFalse(task.done())
+        release.set()
+        self.assertEqual(await asyncio.wait_for(task, WAIT), 'ran')
+        await first
+        self.assertEqual((queue.running, queue.waiting), (0, 0))
+
+    async def test_full_queue_raises_queue_full_with_retry_after(self):
+        queue = limits.DecodeQueue(max_concurrent=1, queue_max=1, queue_timeout_s=WAIT,
+                                   retry_after_s=7)
+        parked = asyncio.Event()
+        queue.on_wait = parked.set
+        first, release = await self.holder(queue)
+
+        async def waiter():
+            async with queue:
+                pass
+        task = asyncio.create_task(waiter())
+        await asyncio.wait_for(parked.wait(), WAIT)
+        with self.assertRaises(limits.QueueFull) as caught:
+            async with queue:
+                self.fail('admitted past a full queue')
+        self.assertEqual(caught.exception.retry_after_s, 7)
+        self.assertEqual(caught.exception.reason, 'full')
+        self.assertEqual(queue.waiting, 1)    # the refused request never counted as waiting
+        release.set()
+        await asyncio.gather(first, task)
+
+    async def test_zero_queue_max_refuses_whenever_busy(self):
+        queue = limits.DecodeQueue(max_concurrent=1, queue_max=0, queue_timeout_s=WAIT)
+        async with queue:       # free: admitted at once
+            pass
+        first, release = await self.holder(queue)
+        with self.assertRaises(limits.QueueFull):
+            async with queue:
+                self.fail('admitted past a zero-length queue')
+        release.set()
+        await first
+
+    async def test_waiter_times_out_as_queue_full_and_leaks_nothing(self):
+        queue = limits.DecodeQueue(max_concurrent=1, queue_max=4, queue_timeout_s=0.05)
+        first, release = await self.holder(queue)
+        with self.assertRaises(limits.QueueFull) as caught:
+            async with queue:
+                self.fail('the holder never released, yet a waiter was admitted')
+        self.assertEqual(caught.exception.reason, 'timeout')
+        self.assertEqual((queue.running, queue.waiting), (1, 0))
+        release.set()
+        await first
+        async with queue:       # the slot is usable: the timed-out waiter took nothing
+            self.assertEqual(queue.running, 1)
+        self.assertEqual(queue.running, 0)
+
+    async def test_cancelled_waiter_leaks_nothing(self):
+        queue = limits.DecodeQueue(max_concurrent=1, queue_max=4, queue_timeout_s=WAIT)
+        parked = asyncio.Event()
+        queue.on_wait = parked.set
+        first, release = await self.holder(queue)
+
+        async def waiter():
+            async with queue:
+                pass
+        task = asyncio.create_task(waiter())
+        await asyncio.wait_for(parked.wait(), WAIT)
+        task.cancel()       # a client that hung up while queued
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertEqual((queue.running, queue.waiting), (1, 0))
+        release.set()
+        await first
+        async with queue:
+            pass
+        self.assertEqual((queue.running, queue.waiting), (0, 0))
+
+    async def test_slot_released_when_the_decode_raises(self):
+        queue = limits.DecodeQueue(max_concurrent=1, queue_max=0, queue_timeout_s=WAIT)
+        with self.assertRaises(RuntimeError):
+            async with queue:
+                raise RuntimeError('decode failed')
+        async with queue:       # not stuck: a failed decode gave its slot back
+            pass
+
+    async def test_waiters_are_served_in_arrival_order(self):
+        queue = limits.DecodeQueue(max_concurrent=1, queue_max=3, queue_timeout_s=WAIT)
+        order = []
+        first, release = await self.holder(queue)
+
+        async def waiter(name):
+            async with queue:
+                order.append(name)
+
+        tasks = []
+        for name in ('a', 'b', 'c'):
+            parked = asyncio.Event()
+            queue.on_wait = parked.set
+            tasks.append(asyncio.create_task(waiter(name)))
+            await asyncio.wait_for(parked.wait(), WAIT)
+        release.set()
+        await asyncio.gather(first, *tasks)
+        self.assertEqual(order, ['a', 'b', 'c'])
+
+    def test_invalid_sizes_are_refused(self):
+        for kwargs in ({'max_concurrent': 0}, {'queue_max': -1}, {'queue_timeout_s': -1}):
+            with self.subTest(kwargs):
+                with self.assertRaises(ValueError):
+                    limits.DecodeQueue(**{'max_concurrent': 1, 'queue_max': 1,
+                                          'queue_timeout_s': 1.0, **kwargs})
+
+
+# ---- RateLimiter, Quota, audio_seconds -------------------------------------------------------
+
+@unittest.skipIf(MISSING, MISSING)
+class RateLimiterTest(unittest.TestCase):
+    def test_burst_up_to_the_rate_then_refused_with_the_wait(self):
+        clock = Clock(1000.0)
+        limiter = limits.RateLimiter(4, clock=clock)    # 4 a minute: one token every 15 s
+        for _ in range(4):
+            self.assertEqual(limiter.acquire('k'), 0.0)
+        wait = limiter.acquire('k')
+        self.assertAlmostEqual(wait, 15.0)
+        clock.now += 14.0
+        self.assertAlmostEqual(limiter.acquire('k'), 1.0)   # refused again, 1 s to go
+        clock.now += 1.0
+        self.assertEqual(limiter.acquire('k'), 0.0)
+        self.assertGreater(limiter.acquire('k'), 0.0)       # the token is spent
+
+    def test_idle_time_never_banks_more_than_a_burst(self):
+        clock = Clock(1000.0)
+        limiter = limits.RateLimiter(2, clock=clock)
+        clock.now += 3600
+        self.assertEqual([limiter.acquire('k') for _ in range(2)], [0.0, 0.0])
+        self.assertGreater(limiter.acquire('k'), 0.0)
+
+    def test_keys_are_independent(self):
+        limiter = limits.RateLimiter(1, clock=Clock())
+        self.assertEqual(limiter.acquire(1), 0.0)
+        self.assertGreater(limiter.acquire(1), 0.0)
+        self.assertEqual(limiter.acquire(2), 0.0)
+
+    def test_a_refused_request_does_not_deepen_the_debt(self):
+        clock = Clock()
+        limiter = limits.RateLimiter(1, clock=clock)
+        limiter.acquire('k')
+        for _ in range(50):
+            limiter.acquire('k')
+        clock.now += 60.0       # one full interval later the key is admitted again
+        self.assertEqual(limiter.acquire('k'), 0.0)
+
+    def test_rate_must_be_positive(self):
+        for bad in (0, -1):
+            with self.assertRaises(ValueError):
+                limits.RateLimiter(bad)
+
+
+@unittest.skipIf(MISSING, MISSING)
+class QuotaTest(unittest.TestCase):
+    def test_reserve_until_the_day_is_used_up(self):
+        clock = Clock()
+        quota = limits.Quota(10, clock=clock)
+        self.assertEqual(quota.reserve('k', 4.0), 0.0)
+        self.assertEqual(quota.reserve('k', 6.0), 0.0)      # exactly the limit is allowed
+        wait = quota.reserve('k', 0.5)
+        self.assertEqual(wait, 12 * 3600)                    # NOON: twelve hours to 00:00 UTC
+        self.assertEqual(quota.reserve('other', 10.0), 0.0)  # per key
+
+    def test_resets_at_midnight_utc(self):
+        clock = Clock(float(NOON))
+        quota = limits.Quota(10, clock=clock)
+        self.assertEqual(quota.reserve('k', 10.0), 0.0)
+        self.assertGreater(quota.reserve('k', 1.0), 0.0)
+        clock.now = float(NOON + 12 * 3600 - 1)             # one second before midnight
+        self.assertEqual(quota.reserve('k', 1.0), 1.0)
+        clock.now = float(NOON + 12 * 3600)                 # 00:00 UTC
+        self.assertEqual(quota.reserve('k', 10.0), 0.0)
+
+    def test_refund_gives_the_seconds_back(self):
+        quota = limits.Quota(10, clock=Clock())
+        quota.reserve('k', 8.0)
+        self.assertGreater(quota.reserve('k', 5.0), 0.0)
+        quota.refund('k', 8.0)
+        self.assertEqual(quota.reserve('k', 10.0), 0.0)
+        quota.refund('k', 999.0)        # never below zero
+        self.assertEqual(quota.reserve('k', 10.0), 0.0)
+
+    def test_a_refund_from_yesterday_does_not_touch_today(self):
+        clock = Clock()
+        quota = limits.Quota(10, clock=clock)
+        quota.reserve('k', 10.0)
+        day = quota.day_of(clock.now)
+        clock.now += DAY
+        quota.reserve('k', 10.0)
+        quota.refund('k', 10.0, day=day)
+        self.assertGreater(quota.reserve('k', 1.0), 0.0)
+
+
+@unittest.skipIf(MISSING, MISSING)
+class AudioSecondsTest(unittest.TestCase):
+    def test_wav_duration_comes_from_the_header(self):
+        self.assertAlmostEqual(limits.audio_seconds(tiny_wav(2.0)), 2.0, places=3)
+        self.assertAlmostEqual(limits.audio_seconds(tiny_wav(1.5, rate=8000)), 1.5, places=3)
+
+    def test_a_header_claiming_more_than_the_body_holds_is_capped_by_the_body(self):
+        wav = tiny_wav(2.0)
+        cut = wav[:44 + 16000]          # header says 2 s, one half-second of samples present
+        self.assertAlmostEqual(limits.audio_seconds(cut), 0.5, places=3)
+
+    def test_other_formats_are_counted_by_bytes_over_32000(self):
+        self.assertEqual(limits.audio_seconds(b'ID3' + b'\0' * 63997), 2.0)
+        self.assertEqual(limits.audio_seconds(b''), 0.0)
+        self.assertEqual(limits.audio_seconds(b'RIFF-not-really-a-wave-file'),
+                         len(b'RIFF-not-really-a-wave-file') / 32000)
+
+
+# ---- through the HTTP endpoint ---------------------------------------------------------------
+
+@unittest.skipIf(MISSING, MISSING)
+class LimitsCase(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = self._tmp.name
+        self.addCleanup(self._tmp.cleanup)
+        self.clock = Clock()
+
+    def build(self, backend, **settings):
+        key_file = os.path.join(self.tmp, 'keys')
+        with open(key_file, 'w', encoding='utf-8') as f:
+            f.write(KEY + '\n')
+        values = {'backend': 'fake', 'key_file': key_file}
+        values.update(settings)
+        app = gateway_app.create_app(config.Settings(_env_file=None, **values), backend,
+                                     clock=self.clock)
+        return app
+
+    def client(self, backend, **settings):
+        client = TestClient(self.build(backend, **settings))
+        client.__enter__()
+        self.addCleanup(client.__exit__, None, None, None)
+        return client
+
+
+class QueueEndpointTest(LimitsCase):
+    def parked(self, client):
+        """An Event set when a request starts waiting in the decode queue."""
+        event = threading.Event()
+        client.app.state.decode_queue.on_wait = event.set
+        return event
+
+    def start(self, client, outcome, name):
+        thread = threading.Thread(target=lambda: outcome.__setitem__(name, post(client)),
+                                  daemon=True)
+        thread.start()
+        return thread
+
+    def test_queue_full_is_503_with_retry_after(self):
+        gate, started = threading.Event(), threading.Event()
+        backend = backends.FakeBackend(gate=gate, started=started)
+        client = self.client(backend, queue_max=1, queue_timeout_s=60)
+        self.addCleanup(gate.set)
+        parked = self.parked(client)
+        outcome = {}
+        first = self.start(client, outcome, 'first')
+        self.assertTrue(started.wait(WAIT), 'the first decode never started')
+        second = self.start(client, outcome, 'second')
+        self.assertTrue(parked.wait(WAIT), 'the second request never queued')
+
+        reply = post(client)        # decode busy, queue full
+        self.assertEqual(reply.status_code, 503)
+        self.assertEqual(reply.headers['Retry-After'], str(gateway_app.RETRY_AFTER_S))
+        error = reply.json()['error']
+        self.assertEqual((error['type'], error['code']), ('server_error', 'queue_full'))
+        self.assertEqual(len(backend.calls), 1, 'a refused request reached the backend')
+
+        gate.set()
+        first.join(WAIT)
+        second.join(WAIT)
+        self.assertEqual((outcome['first'].status_code, outcome['second'].status_code), (200, 200))
+        self.assertEqual(post(client).status_code, 200)     # drained: admitted again
+
+    def test_queue_timeout_is_503(self):
+        gate, started = threading.Event(), threading.Event()
+        backend = backends.FakeBackend(gate=gate, started=started)
+        client = self.client(backend, queue_max=4, queue_timeout_s=0.1)
+        self.addCleanup(gate.set)
+        outcome = {}
+        first = self.start(client, outcome, 'first')
+        self.assertTrue(started.wait(WAIT))
+        reply = post(client)        # the holder never releases: this waiter must time out
+        self.assertEqual(reply.status_code, 503)
+        self.assertEqual(reply.headers['Retry-After'], str(gateway_app.RETRY_AFTER_S))
+        self.assertEqual(reply.json()['error']['code'], 'queue_timeout')
+        self.assertEqual(len(backend.calls), 1)
+        gate.set()
+        first.join(WAIT)
+        self.assertEqual(outcome['first'].status_code, 200)
+
+    def test_four_concurrent_requests_get_503_never_a_timeout(self):
+        # Success criterion S4 of the server plan: at concurrency 4 the bounded queue refuses
+        # with 503 + Retry-After instead of letting requests hang until a client timeout.
+        gate, started = threading.Event(), threading.Event()
+        backend = backends.FakeBackend(gate=gate, started=started)
+        client = self.client(backend, queue_max=1, queue_timeout_s=60)
+        self.addCleanup(gate.set)
+        parked = self.parked(client)
+        outcome = {}
+        threads = [self.start(client, outcome, 'decoding')]
+        self.assertTrue(started.wait(WAIT))
+        threads.append(self.start(client, outcome, 'queued'))
+        self.assertTrue(parked.wait(WAIT))
+        refused = [self.start(client, outcome, 'refused-%d' % i) for i in (1, 2)]
+        for thread in refused:
+            thread.join(WAIT)
+            self.assertFalse(thread.is_alive(),
+                             'a request beyond the queue is still waiting: a timeout, not a 503')
+        for name in ('refused-1', 'refused-2'):
+            self.assertEqual(outcome[name].status_code, 503)
+            self.assertIn('Retry-After', outcome[name].headers)
+        gate.set()
+        for thread in threads:
+            thread.join(WAIT)
+        self.assertEqual((outcome['decoding'].status_code, outcome['queued'].status_code),
+                         (200, 200))
+        self.assertEqual(len(backend.calls), 2)
+
+    def test_max_concurrent_setting_allows_that_many_decodes(self):
+        gate, started = threading.Event(), threading.Event()
+        backend = backends.FakeBackend(gate=gate, started=started)
+        client = self.client(backend, max_concurrent=2, queue_max=0)
+        self.addCleanup(gate.set)
+        outcome = {}
+        first = self.start(client, outcome, 'first')
+        self.assertTrue(started.wait(WAIT))
+        started.clear()
+        second = self.start(client, outcome, 'second')
+        self.assertTrue(started.wait(WAIT), 'the second decode was not admitted')
+        self.assertEqual(post(client).status_code, 503)     # a third finds no slot, no queue
+        gate.set()
+        first.join(WAIT)
+        second.join(WAIT)
+        self.assertEqual((outcome['first'].status_code, outcome['second'].status_code), (200, 200))
+
+    def test_health_answers_while_the_queue_is_full(self):
+        gate, started = threading.Event(), threading.Event()
+        backend = backends.FakeBackend(gate=gate, started=started)
+        client = self.client(backend, queue_max=0)
+        self.addCleanup(gate.set)
+        outcome = {}
+        first = self.start(client, outcome, 'first')
+        self.assertTrue(started.wait(WAIT))
+        self.assertEqual(post(client).status_code, 503)     # control: the queue is full
+        self.assertEqual(client.get('/health').status_code, 200)
+        gate.set()
+        first.join(WAIT)
+
+    def test_backend_failure_gives_the_slot_back(self):
+        class Failing(backends.FakeBackend):
+            async def transcribe(self, audio, filename, fields):
+                raise backends.BackendError('unavailable')
+
+        client = self.client(Failing(), queue_max=0)
+        for _ in range(3):      # each answers 503 from the backend, none from a stuck queue
+            reply = post(client)
+            self.assertEqual(reply.status_code, 503)
+            self.assertEqual(reply.json()['error']['code'], 'backend_unavailable')
+
+
+class RateLimitEndpointTest(LimitsCase):
+    def test_rate_limit_is_429_with_retry_after(self):
+        backend = backends.FakeBackend()
+        client = self.client(backend, rate_limit_per_minute=2)
+        self.assertEqual(post(client).status_code, 200)
+        self.assertEqual(post(client).status_code, 200)
+        reply = post(client)
+        self.assertEqual(reply.status_code, 429)
+        self.assertEqual(reply.headers['Retry-After'], '30')
+        error = reply.json()['error']
+        self.assertEqual((error['type'], error['code']), ('rate_limit_error', 'rate_limited'))
+        self.assertEqual(len(backend.calls), 2)
+        self.clock.now += 30
+        self.assertEqual(post(client).status_code, 200)
+
+    def test_rate_limit_is_per_key(self):
+        db = os.path.join(self.tmp, 'keys.db')
+        store = keys.KeyStore(db, clock=self.clock)
+        first, second = store.issue(('github', 'a'), 'one'), store.issue(('github', 'b'), 'two')
+        app = gateway_app.create_app(
+            config.Settings(_env_file=None, backend='fake', key_db=db,
+                            key_file=os.path.join(self.tmp, 'absent'), rate_limit_per_minute=1),
+            backends.FakeBackend(), clock=self.clock)
+        client = TestClient(app)
+        client.__enter__()
+        self.addCleanup(client.__exit__, None, None, None)
+        self.assertEqual(post(client, key=first).status_code, 200)
+        self.assertEqual(post(client, key=first).status_code, 429)
+        self.assertEqual(post(client, key=second).status_code, 200)    # another key, own bucket
+
+    def test_unauthenticated_requests_do_not_spend_a_keys_budget(self):
+        client = self.client(backends.FakeBackend(), rate_limit_per_minute=1)
+        for _ in range(3):
+            self.assertEqual(post(client, key='wrong-key').status_code, 401)
+        self.assertEqual(post(client).status_code, 200)
+
+    def test_a_rate_limited_request_is_refused_before_its_body_is_read(self):
+        client = self.client(backends.FakeBackend(), rate_limit_per_minute=1)
+        self.assertEqual(post(client).status_code, 200)
+        chunks = multipart_chunks([b'\0' * 1024] * 10)
+        status, headers, _, asked = asyncio.run(asgi_post(client.app, {
+            'authorization': 'Bearer ' + KEY,
+            'content-type': 'multipart/form-data; boundary=XB'}, chunks))
+        self.assertEqual(status, 429)
+        self.assertIn('retry-after', headers)
+        self.assertEqual(asked, 0)
+
+    def test_health_not_rate_limited(self):
+        client = self.client(backends.FakeBackend(), rate_limit_per_minute=1)
+        self.assertEqual(post(client).status_code, 200)
+        self.assertEqual(post(client).status_code, 429)      # control: the limit is live
+        for _ in range(30):
+            self.assertEqual(client.get('/health').status_code, 200)
+
+    def test_defaults_set_no_rate_limit_and_no_quota(self):
+        client = self.client(backends.FakeBackend())
+        for _ in range(30):
+            self.assertEqual(post(client).status_code, 200)
+
+    def test_every_principal_has_a_bucket_even_the_static_file_and_open(self):
+        key_file = os.path.join(self.tmp, 'keys')
+        with open(key_file, 'w', encoding='utf-8') as f:
+            f.write(KEY + '\n')
+        file_keys = keyauth.load_keys(key_file, allow_no_auth=False)
+        file_principal = keys.Authenticator(file_keys=file_keys).authenticate('Bearer ' + KEY)
+        self.assertIsNone(file_principal.key_id)
+        self.assertEqual(limits.limit_key(file_principal), 'file')
+        self.assertEqual(limits.limit_key(keys.OPEN), 'open')
+        stored = keys.Principal(7, 'laptop', 'user', None, 'store')
+        self.assertEqual(limits.limit_key(stored), 7)
+        self.assertNotEqual(limits.limit_key(stored), limits.limit_key(file_principal))
+
+
+class QuotaEndpointTest(LimitsCase):
+    def test_daily_quota_is_429(self):
+        backend = backends.FakeBackend()
+        client = self.client(backend, daily_audio_seconds=1)
+        self.assertEqual(post(client, audio=tiny_wav(0.4)).status_code, 200)
+        self.assertEqual(post(client, audio=tiny_wav(0.4)).status_code, 200)
+        reply = post(client, audio=tiny_wav(0.4))           # 1.2 s would exceed 1 s
+        self.assertEqual(reply.status_code, 429)
+        self.assertEqual(reply.headers['Retry-After'], str(12 * 3600))
+        error = reply.json()['error']
+        self.assertEqual((error['type'], error['code']), ('rate_limit_error', 'quota_exceeded'))
+        self.assertEqual(len(backend.calls), 2)
+        self.clock.now += 12 * 3600                          # 00:00 UTC: a new day
+        self.assertEqual(post(client, audio=tiny_wav(0.4)).status_code, 200)
+
+    def test_a_failed_decode_does_not_use_up_the_quota(self):
+        class Failing(backends.FakeBackend):
+            async def transcribe(self, audio, filename, fields):
+                raise backends.BackendError('unavailable')
+
+        client = self.client(Failing(), daily_audio_seconds=1)
+        for _ in range(4):      # each would exhaust a 1 s quota if a failure were charged
+            self.assertEqual(post(client, audio=tiny_wav(0.9)).status_code, 503)
+
+    def test_a_refused_request_is_not_charged(self):
+        gate, started = threading.Event(), threading.Event()
+        backend = backends.FakeBackend(gate=gate, started=started)
+        client = self.client(backend, queue_max=0, daily_audio_seconds=1)
+        self.addCleanup(gate.set)
+        outcome = {}
+        thread = threading.Thread(
+            target=lambda: outcome.__setitem__('first', post(client, audio=tiny_wav(0.3))),
+            daemon=True)
+        thread.start()
+        self.assertTrue(started.wait(WAIT))
+        for _ in range(5):      # 503 from the full queue; five charged 0.3 s would be 1.5 s
+            self.assertEqual(post(client, audio=tiny_wav(0.3)).status_code, 503)
+        gate.set()
+        thread.join(WAIT)
+        self.assertEqual(outcome['first'].status_code, 200)
+        self.assertEqual(post(client, audio=tiny_wav(0.3)).status_code, 200)   # 0.6 s so far
+
+    def test_non_wav_audio_is_counted_by_bytes(self):
+        client = self.client(backends.FakeBackend(), daily_audio_seconds=1)
+        self.assertEqual(post(client, audio=b'ID3' + b'\0' * 20000).status_code, 200)   # 0.63 s
+        self.assertEqual(post(client, audio=b'ID3' + b'\0' * 20000).status_code, 429)
+
+
+class UploadLimitEndpointTest(LimitsCase):
+    def test_upload_over_limit_is_413_before_reading_all(self):
+        backend = backends.FakeBackend()
+        client = self.client(backend, max_upload_bytes=100_000)
+        chunk = b'\0' * 65536
+        total = 200
+        chunks = multipart_chunks([chunk] * total)
+        status, _, body, asked = asyncio.run(asgi_post(client.app, {
+            'authorization': 'Bearer ' + KEY,
+            'content-type': 'multipart/form-data; boundary=XB'}, chunks))
+        self.assertEqual(status, 413)
+        self.assertIn(b'upload_too_large', body)
+        # It stopped reading once the cap (plus the allowance for the other parts) was passed.
+        allowance = 100_000 + gateway_app.BODY_ALLOWANCE_BYTES
+        self.assertLessEqual(asked, allowance // len(chunk) + 3)
+        self.assertLess(asked, len(chunks) // 4)
+        self.assertEqual(backend.calls, [], 'the backend was called for an oversized upload')
+
+    def test_declared_length_over_limit_is_413_without_reading_the_body(self):
+        backend = backends.FakeBackend()
+        client = self.client(backend, max_upload_bytes=100_000)
+        status, _, _, asked = asyncio.run(asgi_post(client.app, {
+            'authorization': 'Bearer ' + KEY, 'content-length': str(10**9),
+            'content-type': 'multipart/form-data; boundary=XB'}, multipart_chunks([b'\0'])))
+        self.assertEqual(status, 413)
+        self.assertEqual(asked, 0)
+        self.assertEqual(backend.calls, [])
+
+    def test_unauthenticated_oversized_upload_is_401_not_read(self):
+        client = self.client(backends.FakeBackend(), max_upload_bytes=100_000)
+        status, _, _, asked = asyncio.run(asgi_post(client.app, {
+            'content-length': str(10**9),
+            'content-type': 'multipart/form-data; boundary=XB'}, multipart_chunks([b'\0'])))
+        self.assertEqual((status, asked), (401, 0))
+
+    def test_a_file_at_the_limit_still_passes_and_one_byte_over_does_not(self):
+        backend = backends.FakeBackend()
+        client = self.client(backend, max_upload_bytes=1000)
+        self.assertEqual(post(client, audio=b'\0' * 1000).status_code, 200)
+        self.assertEqual(post(client, audio=b'\0' * 1001).status_code, 413)
+        self.assertEqual(len(backend.calls), 1)
+
+
+if __name__ == '__main__':
+    unittest.main()

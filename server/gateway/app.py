@@ -29,11 +29,13 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse
 from starlette.datastructures import UploadFile
+from starlette.requests import Request as StarletteRequest
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import keyauth
 from gateway import backends as backends_mod
 from gateway import keys as keys_mod
+from gateway import limits
 from gateway.version import VERSION
 from whisperwriter import postprocess
 
@@ -42,6 +44,10 @@ KeyConfigError = keyauth.KeyConfigError
 log = logging.getLogger('whispernib.gateway')
 
 RETRY_AFTER_S = 5
+# The multipart framing and the form's other parts (hotwords, post_processing rules, ...) ride in
+# the same body as the file; this is what a body may exceed max_upload_bytes by before the
+# stream is cut off. The file's own size is still checked against max_upload_bytes exactly.
+BODY_ALLOWANCE_BYTES = 1024 * 1024
 EXTENSIONS = ('hotwords', 'vad_filter', 'condition_on_previous_text', 'temperature_fallback')
 RESPONSE_FORMATS = ('json', 'text', 'verbose_json')
 _TRUE = frozenset({'true', '1', 'yes', 'on'})
@@ -55,6 +61,7 @@ _PP_LISTS = ('opencc_keep', 'replacements')
 _STATUS_MESSAGES = {400: 'the request is malformed', 401: 'invalid or missing API key',
                     404: 'not found', 405: 'method not allowed',
                     413: 'the upload is larger than this server accepts',
+                    429: 'too many requests',
                     422: 'a field has an invalid value'}
 
 
@@ -82,6 +89,29 @@ def unavailable():
     return error(503, 'the transcription backend is unavailable; retry later',
                  type_='server_error', code='backend_unavailable',
                  headers={'Retry-After': str(RETRY_AFTER_S)})
+
+
+def rate_limited(wait_s):
+    return error(429, 'too many requests for this API key; retry later',
+                 type_='rate_limit_error', code='rate_limited',
+                 headers={'Retry-After': limits.retry_after_header(wait_s)})
+
+
+def quota_exceeded(wait_s):
+    return error(429, "this API key's daily audio quota is used up; it resets at 00:00 UTC",
+                 type_='rate_limit_error', code='quota_exceeded',
+                 headers={'Retry-After': limits.retry_after_header(wait_s)})
+
+
+def queue_full(full):
+    timed_out = full.reason == 'timeout'
+    return error(503, 'the server is busy; retry later', type_='server_error',
+                 code='queue_timeout' if timed_out else 'queue_full',
+                 headers={'Retry-After': limits.retry_after_header(full.retry_after_s)})
+
+
+def upload_too_large():
+    return error(413, _STATUS_MESSAGES[413], code='upload_too_large')
 
 
 def _bool(name, value):
@@ -170,9 +200,17 @@ def create_app(settings, backend, clock=None):
     (tests)."""
     authenticator = keys_mod.Authenticator.from_settings(settings, clock=clock)
     capabilities = sorted(set(backend.capabilities) | {'post_processing'})
+    queue = limits.DecodeQueue(settings.max_concurrent, settings.queue_max,
+                               settings.queue_timeout_s, retry_after_s=RETRY_AFTER_S)
+    limiter = (limits.RateLimiter(settings.rate_limit_per_minute, clock=clock or time.monotonic)
+               if settings.rate_limit_per_minute else None)
+    quota = (limits.Quota(settings.daily_audio_seconds, clock=clock or time.time)
+             if settings.daily_audio_seconds else None)
+    max_body = settings.max_upload_bytes + BODY_ALLOWANCE_BYTES
 
     app = FastAPI(title='WhisperNib gateway', version=VERSION, docs_url=None, redoc_url=None,
                   openapi_url=None)
+    app.state.decode_queue = queue     # tests watch it; nothing else reads it
 
     async def authenticate(request):
         """The request's Principal, or None for a missing, wrong, revoked or expired key. The
@@ -226,35 +264,63 @@ def create_app(settings, backend, clock=None):
         principal = await authenticate(request)
         if principal is None:
             return unauthorised()
+        # Refused before the body is touched: a key over its rate costs the server nothing.
+        key = limits.limit_key(principal)
+        if limiter is not None:
+            wait = limiter.acquire(key)
+            if wait:
+                return rate_limited(wait)
         if not request.headers.get('content-type', '').lower().startswith('multipart/form-data'):
             return error(400, 'the request must be multipart/form-data', code='not_multipart')
+        declared = request.headers.get('content-length', '')
+        if declared.isdigit() and int(declared) > max_body:
+            return upload_too_large()
 
-        # The spooled upload is closed (and so deleted) when this block ends, before decoding.
-        async with request.form(max_files=1, max_fields=64) as form:
-            try:
-                fields, options, response_format = parse_fields(form)
-            except FieldError as err:
-                return field_error(err.name)
-            # The model this request would use: the one it names, else the gateway's default
-            # (a restricted key must therefore name a model unless a default is configured).
-            if not principal.allows_model(fields.get('model') or settings.default_model):
-                return model_not_allowed()
-            upload = form.get('file')
-            if not isinstance(upload, UploadFile):
-                return field_error('file')
-            audio = await upload.read(settings.max_upload_bytes + 1)
-            filename = upload.filename or 'audio.wav'
+        # The body is cut off as soon as it passes max_body, not after it has been spooled.
+        capped = StarletteRequest(request.scope, limits.capped_receive(request.receive, max_body))
+        try:
+            # The spooled upload is closed (and so deleted) when this block ends, before decoding.
+            async with capped.form(max_files=1, max_fields=64) as form:
+                try:
+                    fields, options, response_format = parse_fields(form)
+                except FieldError as err:
+                    return field_error(err.name)
+                # The model this request would use: the one it names, else the gateway's default
+                # (a restricted key must therefore name a model unless a default is configured).
+                if not principal.allows_model(fields.get('model') or settings.default_model):
+                    return model_not_allowed()
+                upload = form.get('file')
+                if not isinstance(upload, UploadFile):
+                    return field_error('file')
+                audio = await upload.read(settings.max_upload_bytes + 1)
+                filename = upload.filename or 'audio.wav'
+        except limits.BodyTooLarge:
+            return upload_too_large()
         if len(audio) > settings.max_upload_bytes:
-            return error(413, _STATUS_MESSAGES[413], code='upload_too_large')
+            return upload_too_large()
 
         for name in EXTENSIONS:   # never claim what the upstream cannot honour
             if name not in backend.capabilities:
                 fields.pop(name, None)
 
+        # The daily quota is charged on admission and refunded unless a transcript came back,
+        # so a refused or failed request costs the key nothing.
+        charge = None
+        if quota is not None:
+            seconds = limits.audio_seconds(audio)
+            wait = quota.reserve(key, seconds)
+            if wait:
+                return quota_exceeded(wait)
+            charge = (seconds, quota.today())
+
         status = 200
         try:
             try:
-                raw = await backend.transcribe(audio, filename, fields)
+                async with queue:    # only the decode holds a slot; post-processing does not
+                    raw = await backend.transcribe(audio, filename, fields)
+            except limits.QueueFull as full:
+                status = 503
+                return queue_full(full)
             except backends_mod.BackendError as err:
                 if err.kind == 'no_model':
                     status = 422
@@ -265,9 +331,10 @@ def create_app(settings, backend, clock=None):
                                  code='backend_rejected')
                 if err.kind == 'too_large':
                     status = 413
-                    return error(413, _STATUS_MESSAGES[413], code='upload_too_large')
+                    return upload_too_large()
                 status = 503
                 return unavailable()
+            charge = None      # a transcript came back: the audio was used
             if options is None:
                 text, body = raw, {'text': raw}
             else:
@@ -277,6 +344,8 @@ def create_app(settings, backend, clock=None):
                 return PlainTextResponse(text)
             return JSONResponse(body)
         finally:
+            if charge is not None:
+                quota.refund(key, *charge)
             log.info('transcribe status=%d bytes=%d backend=%s model=%s post_processing=%s '
                      'seconds=%.2f', status, len(audio), backend.name,
                      'default' if 'model' not in fields else 'named',

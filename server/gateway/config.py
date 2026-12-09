@@ -37,10 +37,23 @@ class Settings(BaseSettings):
     allow_no_auth: str = Field('', validation_alias=AliasChoices(
         'WHISPERNIB_ALLOW_NO_AUTH', 'ALLOW_NO_AUTH', 'allow_no_auth'))
 
+    # Upload cap. Enforced while the body streams in: a body past this plus a small allowance
+    # for the other form parts is refused with 413 without being read to the end.
     max_upload_bytes: int = 25 * 1024 * 1024
-    queue_max: int = 8               # Task 12
-    queue_timeout_s: float = 60.0    # Task 12
+
+    # Decoding limits (gateway/limits.py). At most max_concurrent decodes run at once (one per
+    # GPU); queue_max more requests wait, each for at most queue_timeout_s; the rest get
+    # 503 + Retry-After at once.
+    max_concurrent: int = Field(1, ge=1)
+    queue_max: int = Field(8, ge=0)
+    queue_timeout_s: float = Field(60.0, ge=0)
     request_timeout_s: float = 300.0
+
+    # Per-key limits, 0 = off. A key may send rate_limit_per_minute requests in a burst, refilled
+    # evenly over the minute (429 + Retry-After beyond that); daily_audio_seconds is the audio a
+    # key may have transcribed per UTC day (429 + Retry-After until 00:00 UTC).
+    rate_limit_per_minute: int = Field(0, ge=0)
+    daily_audio_seconds: int = Field(0, ge=0)
 
     # Shared GPU hosts: loopback unless the operator says otherwise.
     host: str = '127.0.0.1'
