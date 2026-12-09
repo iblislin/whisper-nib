@@ -54,9 +54,11 @@ class Settings(BaseSettings):
     # process, so a restart signs everybody out and several workers cannot share a session.
     session_secret_file: str | None = None
     session_hours: float = 8.0
-    # Most active keys one person may hold, and the longest expiry they may pick (0 = no cap).
+    # Most active keys one person may hold, and the longest expiry they may pick. The sign-in
+    # gate is checked only at sign-in, so a key lives at most this long after somebody leaves
+    # the group: the default is finite. 0 allows keys that never expire.
     max_keys_per_user: int = 20
-    max_key_days: int = 0
+    max_key_days: int = 90
 
     host: str = '127.0.0.1'
     port: int = 8002

@@ -6,6 +6,7 @@ Manage the gateway's API keys from the shell (server plan Task 11; #20).
     python -m gateway.keyctl [--db PATH] issue --owner PROVIDER:SUBJECT --name NAME
                              [--expires-days N] [--models ID,ID]
     python -m gateway.keyctl [--db PATH] revoke ID
+    python -m gateway.keyctl [--db PATH] revoke --owner PROVIDER:SUBJECT
     python -m gateway.keyctl [--db PATH] list [--owner PROVIDER:SUBJECT]
 
 PATH defaults to $WHISPERNIB_KEY_DB (the gateway's own setting), so on the server host it is
@@ -16,6 +17,9 @@ actor `keyctl`, target `key:<id>`, detail the visible prefix; never the key), th
 account service writes. It lives in the key database, or in --accounting-db / $WHISPERNIB_ACCOUNTING_DB
 (the gateway's accounting_db setting) when the gateway keeps its records in a file of its own.
 A revocation of a key that is already revoked, or of an unknown id, writes nothing.
+`revoke --owner` revokes every active key of that owner (one audit row per key): the way to cut
+off somebody who has left the group a sign-in gate checks, since the gate is evaluated only when
+they sign in.
 
 `issue` prints the key on stdout, alone on one line, and a notice on stderr that it will not be
 shown again: `key=$(python -m gateway.keyctl issue ...)` captures only the key. The key is
@@ -61,8 +65,11 @@ def _parser():
     issue.add_argument('--name', required=True, help='a label to recognise the key by')
     issue.add_argument('--expires-days', type=float, help='the key stops working after N days')
     issue.add_argument('--models', help='comma-separated model ids the key may use (default: all)')
-    revoke = sub.add_parser('revoke', help='revoke a key by id')
-    revoke.add_argument('id', type=int)
+    revoke = sub.add_parser('revoke', help='revoke a key by id, or every active key of an owner')
+    revoke.add_argument('id', type=int, nargs='?')
+    revoke.add_argument('--owner', help='revoke all active keys of PROVIDER:SUBJECT instead '
+                                        '(for example when they leave the group a sign-in gate '
+                                        'checks)')
     lst = sub.add_parser('list', help='list keys (prefixes only)')
     lst.add_argument('--owner', help='only this owner, PROVIDER:SUBJECT')
     return p
@@ -124,8 +131,22 @@ def main(argv=None):
             sys.stdout.write(key + '\n')
             return 0
         if args.command == 'revoke':
+            if (args.id is None) == (args.owner is None):
+                raise UsageError('give either a key id or --owner PROVIDER:SUBJECT')
+            owner = _owner(args.owner) if args.owner else None
             store = keys.KeyStore(args.db, create=False)
-            record = next((r for r in store.list() if r.id == args.id), None)
+            if owner is not None:
+                now = time.time()
+                active = [r for r in store.list(owner=owner) if r.status(now) == 'active']
+                if not active:
+                    sys.stderr.write('no active key for %s:%s\n' % owner)
+                    return 1
+                for record in active:
+                    store.revoke(record.id)
+                    _audit(args, 'key_revoked', record)
+                sys.stdout.write('revoked %d keys of %s:%s\n' % ((len(active),) + owner))
+                return 0
+            record = store.get(args.id)
             if record is None or not store.revoke(args.id):
                 sys.stderr.write('no key with id %d\n' % args.id)
                 return 1

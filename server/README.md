@@ -96,7 +96,7 @@ lock).
 | `KEY_DB` | required | the key database shared with the gateway (created if absent) |
 | `ACCOUNTING_DB` | the key database | where audit events go |
 | `SESSION_SECRET_FILE` | unset | file holding the cookie-signing secret (32 bytes or more); unset means a random one per process, so a restart signs everybody out |
-| `SESSION_HOURS`, `MAX_KEYS_PER_USER`, `MAX_KEY_DAYS` | `8`, `20`, `0` (no cap) | session length, most active keys per person, longest expiry a person may pick |
+| `SESSION_HOURS`, `MAX_KEYS_PER_USER`, `MAX_KEY_DAYS` | `8`, `20`, `90` | session length, most active keys per person (counted and inserted in one transaction), longest expiry a person may pick; the form must name an expiry within it, and `0` allows keys that never expire |
 | `HOST`, `PORT` | `127.0.0.1`, `8002` | bind address |
 
 The provider list is a mounted YAML list; a provider without a `gate` is refused at start-up, and
@@ -121,8 +121,14 @@ A gate that cannot be evaluated denies: a missing claim, or a `groups` claim tha
 replaced with an overage pointer (Entra does that for users in very many groups), is "not a
 member". Sessions are stateless cookies, so signing out clears the browser's cookie but a copy of
 the cookie stays valid until it expires (`SESSION_HOURS`); a revoked key, by contrast, stops
-working at the gateway within 30 seconds. Not in this version: per-key limits an admin can set
-(the gateway's limits are global settings today).
+working at the gateway within 30 seconds. The gate is checked only at sign-in: to cut off someone
+who has left the group, run `python -m gateway.keyctl revoke --owner PROVIDER:SUBJECT` (every
+active key, one audit row each); otherwise their keys live out their expiry (`MAX_KEY_DAYS`).
+`python -m accounts.app` turns uvicorn's access log off, because the callback's query string
+carries the authorization code and state. Repeated refused sign-ins are audited once per person
+(once per provider for unverifiable tokens) per ten minutes, and the admin page shows the newest
+50 audit events and the newest 200 keys. Not in this version: per-key limits an admin can set (the
+gateway's limits are global settings today).
 
 Not in the repository (see `.gitignore`):
 

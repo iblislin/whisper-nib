@@ -29,6 +29,7 @@ import math
 import os
 import secrets
 import string
+import threading
 import time
 from urllib.parse import urlsplit
 
@@ -47,11 +48,16 @@ KeyConfigError = keys_mod.KeyConfigError
 
 log = logging.getLogger('whispernib.accounts')
 
-SESSION_COOKIE = 'wn_session'
+# The `__Host-` prefix makes the browser accept the cookie only when it is Secure, has Path=/ and
+# no Domain attribute, so a sibling subdomain cannot plant or overwrite it.
+SESSION_COOKIE = '__Host-wn_session'
 LOGIN_TTL_S = 600
 MAX_NAME = 100
 MAX_EXPIRY_DAYS = 3650
-AUDIT_ROWS_SHOWN = 50
+AUDIT_ROWS_SHOWN = 50           # the admin page's recent events
+KEYS_SHOWN = 200                # the most keys either page lists (newest first)
+COALESCE_S = 600                # a repeated refused sign-in is audited once per this long
+COALESCE_MAX = 4096             # and at most this many are remembered
 TEMPLATES = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'templates')
 _STATUS_TEXT = {
     400: ('Sign-in did not complete', 'Something was wrong with the request. Please start again.'),
@@ -65,6 +71,7 @@ SECURITY_HEADERS = {
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'no-referrer',
+    'Strict-Transport-Security': 'max-age=31536000',
     'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; "
                                "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}
 
@@ -134,6 +141,35 @@ def create_app(settings, http_client=None, clock=None, providers=None):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
     # ---- plumbing --------------------------------------------------------------------------
+
+    def audit(actor, action, target, **detail):
+        """Write an audit row. A failure is logged by exception type and never fails the
+        request: the key or the sign-in it records has already happened, and an error page
+        over a live key the user cannot see would be worse than a gap in the log."""
+        try:
+            ledger.audit(actor, action, target, **detail)
+        except Exception as err:      # noqa: BLE001 - sqlite3.Error, OSError, ValueError, ...
+            log.error('audit write failed (%s): action=%s', type(err).__name__, action)
+
+    recent = {}                       # what was audited lately: (kind, provider, subject) -> time
+    recent_lock = threading.Lock()
+
+    def first_in_window(kind, provider_id, subject=''):
+        """True the first time, and again after COALESCE_S. Refused sign-ins repeat by the
+        thousand under attack and would fill the audit table; one row per person (or per
+        provider, for unverifiable tokens) per window says as much."""
+        now = clock()
+        with recent_lock:
+            if len(recent) >= COALESCE_MAX:
+                for old in [k for k, t in recent.items() if now - t >= COALESCE_S]:
+                    del recent[old]
+                if len(recent) >= COALESCE_MAX:
+                    recent.clear()
+            last = recent.get((kind, provider_id, subject))
+            if last is not None and now - last < COALESCE_S:
+                return False
+            recent[(kind, provider_id, subject)] = now
+            return True
 
     @app.middleware('http')
     async def security_headers(request, call_next):
@@ -266,15 +302,17 @@ def create_app(settings, http_client=None, clock=None, providers=None):
         except oidc_mod.OidcError as err:
             log.warning('callback provider=%s failed: %s', provider.id, err.code)
             if err.code == 'invalid_token':
-                ledger.audit('unknown', 'sign_in', provider.id, result='invalid_token')
+                if first_in_window('invalid_token', provider.id):
+                    audit('unknown', 'sign_in', provider.id, result='invalid_token')
                 return refuse(400)
             return refuse(502)
         actor = _label(provider.id, claims['sub'])
         if not provider.admits(claims):
-            ledger.audit(actor, 'sign_in', provider.id, result='denied')
+            if first_in_window('denied', provider.id, claims['sub']):
+                audit(actor, 'sign_in', provider.id, result='denied')
             log.info('sign-in provider=%s result=denied', provider.id)
             return refuse(403)
-        ledger.audit(actor, 'sign_in', provider.id, result='ok')
+        audit(actor, 'sign_in', provider.id, result='ok')
         log.info('sign-in provider=%s result=ok', provider.id)
         fresh = {'user': {'p': provider.id, 's': claims['sub']},
                  'csrf': secrets.token_urlsafe(32), 'exp': clock() + session_s}
@@ -294,7 +332,7 @@ def create_app(settings, http_client=None, clock=None, providers=None):
     def keys_page(session, user, notice=Raw(''), status=200):
         now = clock()
         rows = []
-        for record in store.list(owner=user):
+        for record in store.list(owner=user, limit=KEYS_SHOWN, newest_first=True):
             action = Raw('')
             if record.status(now) == 'active':
                 action = render('post_button.html', action='/keys/%d/revoke' % record.id,
@@ -302,8 +340,10 @@ def create_app(settings, http_client=None, clock=None, providers=None):
             rows.append(render('key_row.html', name=record.name, prefix=record.display_prefix,
                                created=_when(record.created), expires=_when(record.expires),
                                status=record.status(now), action=action))
+        cap = settings.max_key_days
         body = render('keys.html', identity=_label(*user), notice=notice, csrf=session['csrf'],
-                      rows=Raw(''.join(rows)))
+                      rows=Raw(''.join(rows)),
+                      limit_note='Keys last at most %d days.' % cap if cap else '')
         return page('Your keys', body, session, status)
 
     def error_notice(text):
@@ -341,31 +381,36 @@ def create_app(settings, http_client=None, clock=None, providers=None):
         expires, problem = parse_expiry(expires_days)
         if problem:
             return keys_page(session, user, error_notice(problem), 400)
-        now = clock()
-        active = [r for r in store.list(owner=user) if r.status(now) == 'active']
-        if len(active) >= settings.max_keys_per_user:
+        try:      # the count and the insert are one transaction: concurrent posts cannot all pass
+            key = store.issue(user, name, expires=expires, max_active=settings.max_keys_per_user)
+        except keys_mod.KeyLimitError:
             return keys_page(session, user, error_notice(
-                'You already have %d active keys; revoke one first.' % len(active)), 400)
-        key = store.issue(user, name, expires=expires)
+                'You already hold the most active keys allowed (%d); revoke one first.'
+                % settings.max_keys_per_user), 400)
         record = store.lookup(key)
-        ledger.audit(_label(*user), 'key_issued', 'key:%d' % record.id,
-                     prefix=record.display_prefix)
+        audit(_label(*user), 'key_issued', 'key:%d' % record.id, prefix=record.display_prefix)
         notice = render('new_key.html', name=name, key=key)
         return keys_page(session, user, notice)
 
     def revoke(actor, record):
         if record.revoked is None:      # revoking twice keeps the first time, and one audit row
             store.revoke(record.id)
-            ledger.audit(actor, 'key_revoked', 'key:%d' % record.id, prefix=record.display_prefix)
+            audit(actor, 'key_revoked', 'key:%d' % record.id, prefix=record.display_prefix)
+
+    def key_by_id(text):
+        """The record whose id is `text`, or None (also for anything that is not an id)."""
+        if not text.isascii() or not text.isdigit() or len(text) > 18:
+            return None
+        return store.get(int(text))
 
     @app.post('/keys/{key_id}/revoke')
     def revoke_own_key(key_id: str, request: Request, csrf: str = Form('')):
         session, user = need_user(request)
         need_csrf(session, csrf)
-        mine = {str(r.id): r for r in store.list(owner=user)}
-        if key_id not in mine:             # someone else's key looks exactly like no key
-            raise HTTPException(status_code=404)
-        revoke(_label(*user), mine[key_id])
+        record = key_by_id(key_id)
+        if record is None or (record.owner_provider, record.owner_subject) != user:
+            raise HTTPException(status_code=404)    # someone else's key looks like no key
+        revoke(_label(*user), record)
         return RedirectResponse('/keys', status_code=303)
 
     # ---- administration --------------------------------------------------------------------
@@ -375,13 +420,9 @@ def create_app(settings, http_client=None, clock=None, providers=None):
         session, user = need_user(request)
         need_admin(user)
         now = clock()
-        usage = {}
-        for row in ledger.usage_rows():
-            total = usage.setdefault(row.key_id, [0, 0.0])
-            total[0] += row.requests
-            total[1] += row.audio_s
+        usage = ledger.usage_totals()
         rows = []
-        for record in store.list():
+        for record in store.list(limit=KEYS_SHOWN, newest_first=True):
             requests, audio = usage.get(record.id, (0, 0.0))
             action = Raw('')
             if record.status(now) == 'active':
@@ -393,25 +434,37 @@ def create_app(settings, http_client=None, clock=None, providers=None):
                                name=record.name, prefix=record.display_prefix,
                                status=record.status(now), requests=requests,
                                audio='%.1f' % audio, action=action))
-        events = ledger.audit_rows()[-AUDIT_ROWS_SHOWN:][::-1]
-        audit = ''.join(render('audit_row.html', time=_when(e.ts), actor=e.actor,
+        total = store.count()
+        events = ledger.audit_rows(limit=AUDIT_ROWS_SHOWN, newest_first=True)
+        trail = ''.join(render('audit_row.html', time=_when(e.ts), actor=e.actor,
                                action=e.action, target=e.target,
                                detail=json.dumps(e.detail, sort_keys=True)) for e in events)
+        note = 'Showing the newest %d of %d keys.' % (KEYS_SHOWN, total) \
+            if total > KEYS_SHOWN else ''
         return page('Administration', render('admin.html', rows=Raw(''.join(rows)),
-                                             audit=Raw(audit)), session)
+                                             audit=Raw(trail), keys_note=note), session)
 
     @app.post('/admin/keys/{key_id}/revoke')
     def admin_revoke(key_id: str, request: Request, csrf: str = Form('')):
         session, user = need_user(request)
         need_admin(user)
         need_csrf(session, csrf)
-        everything = {str(r.id): r for r in store.list()}
-        if key_id not in everything:
+        record = key_by_id(key_id)
+        if record is None:
             raise HTTPException(status_code=404)
-        revoke(_label(*user), everything[key_id])
+        revoke(_label(*user), record)
         return RedirectResponse('/admin', status_code=303)
 
     return app
+
+
+def uvicorn_config(settings, app):
+    """uvicorn's configuration for the service. The access log is OFF: it would record every
+    request line, and the callback's query string carries the authorization code and state."""
+    import uvicorn
+
+    return uvicorn.Config(app, host=settings.host, port=settings.port, log_level='info',
+                          access_log=False)
 
 
 def main():
@@ -423,7 +476,7 @@ def main():
     settings = config_mod.Settings()
     app = create_app(settings)
     log.info('WhisperNib account service listening on %s:%d', settings.host, settings.port)
-    uvicorn.run(app, host=settings.host, port=settings.port, log_level='info')
+    uvicorn.Server(uvicorn_config(settings, app)).run()
 
 
 if __name__ == '__main__':

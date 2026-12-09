@@ -189,11 +189,22 @@ class Accounting:
         with closing(self._connect()) as db:
             return [UsageRow(*row) for row in db.execute(sql + ' ORDER BY day, key_id', args)]
 
-    def audit_rows(self, action=None):
-        """Audit rows in the order they were written, optionally only one action."""
+    def usage_totals(self):
+        """{key_id: (requests, audio_s)} summed over every day, one row per key read from the
+        database (not one per key per day)."""
+        with closing(self._connect()) as db:
+            return {row[0]: (row[1], row[2]) for row in db.execute(
+                'SELECT key_id, SUM(requests), SUM(audio_s) FROM usage_daily GROUP BY key_id')}
+
+    def audit_rows(self, action=None, limit=None, newest_first=False):
+        """Audit rows in the order they were written (or newest first), optionally only one
+        action and at most `limit` of them."""
         sql, args = 'SELECT id, ts, actor, action, target, detail_json FROM audit', ()
         if action is not None:
             sql, args = sql + ' WHERE action = ?', (action,)
+        sql += ' ORDER BY id DESC' if newest_first else ' ORDER BY id'
+        if limit is not None:
+            sql, args = sql + ' LIMIT ?', args + (int(limit),)
         with closing(self._connect()) as db:
             return [AuditRow(r[0], r[1], r[2], r[3], r[4], json.loads(r[5]))
-                    for r in db.execute(sql + ' ORDER BY id', args)]
+                    for r in db.execute(sql, args)]

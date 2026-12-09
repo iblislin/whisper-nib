@@ -25,6 +25,7 @@ from joserfc.jwk import RSAKey
 
 KEY = RSAKey.generate_key(2048, parameters={'kid': 'fake-key-1', 'use': 'sig'})
 OTHER_KEY = RSAKey.generate_key(2048, parameters={'kid': 'fake-key-1', 'use': 'sig'})
+ROTATED_KEY = RSAKey.generate_key(2048, parameters={'kid': 'fake-key-2', 'use': 'sig'})
 
 
 def _s256(verifier):
@@ -44,11 +45,16 @@ class FakeIdP:
         self.secrets_seen = []      # client secrets presented at the token endpoint
         self._codes = {}
         self._issued = 0
+        self.signing_key = self.published = KEY
 
     # ---- the browser's side ----------------------------------------------------------------
 
-    def authorize(self, location, claims, nonce=None, key=KEY, aud=None, iss=None, expires_in=600,
-                  state=None, omit=()):
+    def rotate(self, new_key=ROTATED_KEY):
+        """The provider starts signing with, and publishing, a different key."""
+        self.signing_key = self.published = new_key
+
+    def authorize(self, location, claims, nonce=None, key=None, aud=None, iss=None,
+                  expires_in=600, state=None, omit=()):
         """The callback URL the provider sends the browser to, given the redirect `location`
         the service answered /login with. `claims` is what the provider vouches for (sub, tid,
         groups, ...); every keyword after it deliberately breaks something (`omit` leaves
@@ -66,7 +72,8 @@ class FakeIdP:
                         'nonce': query['nonce'] if nonce is None else nonce, **claims}
         self._codes[code] = {
             'challenge': query['code_challenge'], 'redirect_uri': query['redirect_uri'],
-            'claims': {k: v for k, v in token_claims.items() if k not in omit}, 'key': key}
+            'claims': {k: v for k, v in token_claims.items() if k not in omit},
+            'key': key or self.signing_key}
         back = {'code': code, 'state': query['state'] if state is None else state}
         return query['redirect_uri'] + '?' + urllib.parse.urlencode(back)
 
@@ -82,7 +89,7 @@ class FakeIdP:
                 'issuer': self.claimed_issuer, 'authorization_endpoint': root + '/authorize',
                 'token_endpoint': root + '/token', 'jwks_uri': root + '/jwks'})
         if request.method == 'GET' and path == base + '/jwks':
-            return httpx.Response(200, json={'keys': [KEY.as_dict(private=False)]})
+            return httpx.Response(200, json={'keys': [self.published.as_dict(private=False)]})
         if request.method == 'POST' and path == base + '/token':
             return self._token(request)
         return httpx.Response(404)
@@ -102,6 +109,9 @@ class FakeIdP:
                            grant['key'])
         return httpx.Response(200, json={'id_token': token, 'access_token': 'unused',
                                          'token_type': 'Bearer'})
+
+    def jwks_requests(self):
+        return [r for r in self.requests if r[1].endswith('/jwks')]
 
     def token_requests(self):
         return [r for r in self.requests if r[1].endswith('/token')]

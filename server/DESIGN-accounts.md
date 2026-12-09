@@ -80,6 +80,23 @@ transcription. Blue outline: the external identity provider (not ours).
   little security surface as possible.
 - TLS terminates at a reverse proxy; both services bind to localhost or a private network.
 
+## What the sign-in gate does and does not guarantee
+
+The gate (tenant, group, ...) is evaluated **once, when a person signs in**. Nothing re-asks the
+identity provider afterwards, so removing someone from the gated group does not by itself end
+their access. The windows that remain, from the moment of removal:
+
+| What they still hold | For how long | How to close it sooner |
+|---|---|---|
+| a signed-in browser session | up to `SESSION_HOURS` (8 h by default); it can issue and revoke keys but has no other power | none needed beyond waiting; sessions are stateless cookies |
+| keys they already issued | up to `MAX_KEY_DAYS` (90 days by default; the form refuses an empty or longer expiry unless the operator sets `0`) | `python -m gateway.keyctl revoke --owner PROVIDER:SUBJECT` revokes every active key of that account, audited per key; the gateway honours it within its 30 s lookup cache |
+| a new key | none: signing in again re-evaluates the gate, and they are refused | n/a |
+
+So the worst case for an ordinary removal is 90 days of key use plus 8 hours of session, unless the
+operator runs the `revoke --owner` command, which makes it about 30 seconds for keys and the
+remaining session hours for the session. Choosing a shorter `MAX_KEY_DAYS` trades that window
+against how often people have to re-issue.
+
 ## Open questions
 
 1. ~~Who are the users?~~ **Decided 2026-12-05:** first provider **Microsoft Entra ID** (the

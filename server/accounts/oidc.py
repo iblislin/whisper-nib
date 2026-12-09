@@ -30,7 +30,8 @@ from joserfc.jwt import JWTClaimsRegistry
 
 ALGORITHMS = ('RS256',)
 METADATA_TTL_S = 3600
-JWKS_REFRESH_MIN_S = 10
+JWKS_TTL_S = 3600               # a key the provider has withdrawn is trusted for at most this long
+JWKS_REFRESH_MIN_S = 10         # an unknown `kid` refreshes early, but not more often than this
 CLOCK_LEEWAY_S = 60
 HTTP_TIMEOUT_S = 10
 
@@ -169,7 +170,7 @@ class OidcClient:
     def _keyset(self, provider, refresh=False):
         now = self._clock()
         cached = self._jwks.get(provider.id)
-        if cached is not None and not refresh:
+        if cached is not None and not refresh and now - cached[1] < JWKS_TTL_S:
             return cached[0]
         if cached is not None and now - cached[1] < JWKS_REFRESH_MIN_S:
             return cached[0]       # an unknown kid must not make us hammer the provider
@@ -206,5 +207,13 @@ class OidcClient:
             raise OidcError('invalid_token')
         subject = token.claims.get('sub')
         if not isinstance(subject, str) or not subject:
+            raise OidcError('invalid_token')
+        # OIDC Core 3.1.3.7: with several audiences the token must say it was issued to US
+        # (`azp`); and an `azp` that names somebody else is never acceptable.
+        audience = token.claims.get('aud')
+        authorized_party = token.claims.get('azp')
+        if authorized_party is not None and authorized_party != provider.client_id:
+            raise OidcError('invalid_token')
+        if isinstance(audience, list) and len(audience) > 1 and authorized_party is None:
             raise OidcError('invalid_token')
         return token.claims

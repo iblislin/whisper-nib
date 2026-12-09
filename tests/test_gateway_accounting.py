@@ -255,6 +255,30 @@ class AuditStoreTest(AccountingCase):
             book.audit('system', 'admin_action', 'x')
         self.assertEqual([r.id for r in book.audit_rows()], [1, 2, 3])
 
+    def test_audit_rows_can_be_limited_newest_first(self):
+        book = self.book()
+        for i in range(10):
+            book.audit('system', 'admin_action', 'x', new='n%d' % i)
+        newest = book.audit_rows(limit=3, newest_first=True)
+        self.assertEqual([r.detail['new'] for r in newest], ['n9', 'n8', 'n7'])
+        oldest = book.audit_rows(limit=3)
+        self.assertEqual([r.detail['new'] for r in oldest], ['n0', 'n1', 'n2'])
+        self.assertEqual(len(book.audit_rows()), 10)            # no limit: everything, as before
+        book.audit('system', 'sign_in', 'x', result='ok')
+        self.assertEqual([r.action for r in book.audit_rows('sign_in', limit=5,
+                                                            newest_first=True)], ['sign_in'])
+
+    def test_usage_totals_sum_per_key_without_reading_every_row(self):
+        book = self.book()
+        book.record_usage(self.key_id, 10.0, 1.0, 200)
+        book.record_usage(self.key_id, 5.5, 1.0, 500)
+        self.clock.now += DAY
+        book.record_usage(self.key_id, 4.5, 1.0, 200)
+        book.record_usage(self.key_id + 1, 1.0, 1.0, 200)
+        self.assertEqual(book.usage_totals(), {self.key_id: (3, 20.0), self.key_id + 1: (1, 1.0)})
+        self.assertEqual(accounting.Accounting(self.db, clock=self.clock).usage_totals()
+                         [self.key_id], (3, 20.0))
+
 
 # ---- through the HTTP endpoint ---------------------------------------------------------------
 

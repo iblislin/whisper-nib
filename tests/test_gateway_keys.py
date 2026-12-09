@@ -25,6 +25,8 @@ import sqlite3
 import stat
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -210,6 +212,70 @@ class KeyStoreTest(KeysCase):
         self.assertEqual({r.name for r in store.list()}, {'a', 'b'})
         self.assertEqual([r.name for r in store.list(owner=OTHER)], ['b'])
         self.assertFalse(hasattr(store.list()[0], 'hash'))
+
+    def test_list_can_be_limited_newest_first_and_counted(self):
+        store = self.store()
+        for i in range(6):
+            store.issue(OWNER, 'k%d' % i)
+        store.issue(OTHER, 'other')
+        self.assertEqual([r.name for r in store.list(limit=3, newest_first=True)],
+                         ['other', 'k5', 'k4'])
+        self.assertEqual([r.name for r in store.list(owner=OWNER, limit=2)], ['k0', 'k1'])
+        self.assertEqual(len(store.list()), 7)
+        self.assertEqual(store.count(), 7)
+
+    def test_get_returns_one_record_or_none(self):
+        store = self.store()
+        store.issue(OWNER, 'a')
+        record = store.list()[0]
+        self.assertEqual(store.get(record.id), record)
+        self.assertIsNone(store.get(record.id + 100))
+
+    def test_issue_with_max_active_counts_only_active_keys(self):
+        store = self.store()
+        store.issue(OWNER, 'a', max_active=2)
+        store.issue(OWNER, 'b', max_active=2)
+        with self.assertRaises(keys.KeyLimitError):
+            store.issue(OWNER, 'c', max_active=2)
+        self.assertEqual([r.name for r in store.list()], ['a', 'b'])      # nothing was written
+        store.issue(OTHER, 'someone-else', max_active=2)          # the cap is per owner
+        store.revoke(store.list(owner=OWNER)[0].id)                # revoked keys free a place
+        store.issue(OWNER, 'd', max_active=2)
+        store.issue(OTHER, 'short', expires=self.clock.now + DAY, max_active=2)   # OTHER: 2 held
+        with self.assertRaises(keys.KeyLimitError):
+            store.issue(OTHER, 'third', max_active=2)
+        self.clock.now += 2 * DAY                                  # expired keys free a place
+        store.issue(OTHER, 'fourth', max_active=2)
+
+    def test_issue_with_max_active_is_atomic_under_concurrency(self):
+        # the window between "count" and "insert" is widened on purpose: a store that counts
+        # first and inserts later lets every thread through
+        store = self.store()
+        real_hash = keys._hash
+
+        def slow_hash(key):
+            time.sleep(0.05)
+            return real_hash(key)
+
+        outcomes = []
+        barrier = threading.Barrier(8)
+
+        def attempt(i):
+            barrier.wait()
+            try:
+                store.issue(OWNER, 'k%d' % i, max_active=3)
+                outcomes.append('ok')
+            except keys.KeyLimitError:
+                outcomes.append('limit')
+
+        with mock.patch.object(keys, '_hash', slow_hash):
+            threads = [threading.Thread(target=attempt, args=(i,)) for i in range(8)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(30)
+        self.assertEqual(sorted(outcomes), ['limit'] * 5 + ['ok'] * 3)
+        self.assertEqual(len(store.list()), 3)
 
     def test_ids_are_not_reused_after_revocation(self):
         store = self.store()
@@ -467,6 +533,46 @@ class KeyctlTest(KeysCase):
         self.run_keyctl('revoke', str(key_id))
         self.assertEqual(self.run_keyctl('revoke', '9999')[0], 1)
         self.assertEqual(len(self.audit_rows('key_revoked')), 1)
+
+    def test_revoke_owner_revokes_every_active_key_of_that_owner_and_audits_each(self):
+        gone = self.run_keyctl('issue', '--owner', 'github:s1', '--name', 'old')[1].strip()
+        self.run_keyctl('revoke', str(self.store().list()[0].id))     # already revoked before
+        keys_s1 = [self.run_keyctl('issue', '--owner', 'github:s1', '--name', n)[1].strip()
+                   for n in ('a', 'b')]
+        keep = self.run_keyctl('issue', '--owner', 'github:s2', '--name', 'other')[1].strip()
+        real = self.store()
+        wanted = sorted('key:%d' % r.id for r in real.list(owner=('github', 's1'))
+                        if r.name in ('a', 'b'))
+        before = len(self.audit_rows('key_revoked'))
+        code, out, err, _ = self.run_keyctl('revoke', '--owner', 'github:s1')
+        self.assertEqual(code, 0, err)
+        self.assertIn('revoked 2', out)
+        real = self.store()
+        for key in keys_s1 + [gone]:
+            self.assertIsNone(real.lookup(key))
+        self.assertIsNotNone(real.lookup(keep))                      # another owner: untouched
+        rows = self.audit_rows('key_revoked')[before:]
+        self.assertEqual(sorted(r.target for r in rows), wanted)     # one row per key, no more
+        self.assertEqual({r.actor for r in rows}, {'keyctl'})
+        with open(self.db, 'rb') as f:
+            blob = f.read()
+        for key in keys_s1:
+            self.assertNotIn(key.encode(), blob)
+
+    def test_revoke_owner_with_nothing_to_revoke_fails_and_audits_nothing(self):
+        self.run_keyctl('issue', '--owner', 'github:s1', '--name', 'a')
+        before = len(self.audit_rows())
+        code, out, err, _ = self.run_keyctl('revoke', '--owner', 'github:nobody')
+        self.assertEqual((code, out), (1, ''))
+        self.assertEqual(len(self.audit_rows()), before)
+
+    def test_revoke_needs_exactly_one_of_id_and_owner(self):
+        self.run_keyctl('issue', '--owner', 'github:s1', '--name', 'a')
+        key_id = str(self.store().list()[0].id)
+        for argv in (('revoke',), ('revoke', key_id, '--owner', 'github:s1'),
+                     ('revoke', '--owner', 'nocolon')):
+            self.assertEqual(self.run_keyctl(*argv)[0], 2, argv)
+        self.assertEqual(self.store().list()[0].status(time.time()), 'active')
 
     def test_audit_goes_to_the_accounting_database_when_one_is_named(self):
         other = os.path.join(self.tmp, 'accounting.db')
