@@ -553,7 +553,10 @@ class Workflow(unittest.TestCase):
         return self.names.index(self.step(prefix)['name'])
 
     def test_the_yaml_parses_with_one_job(self):
-        self.assertEqual(list(self.doc['jobs']), ['msi'])
+        # one Windows job builds and tests every MSI; #14 added the Linux job that cross-builds
+        # FFmpeg for it (tests/test_windows_ci.py FFmpegWorkflow)
+        self.assertEqual(list(self.doc['jobs']), ['ffmpeg', 'msi'])
+        self.assertEqual([n for n, j in self.doc['jobs'].items() if j['runs-on'].startswith('windows')], ['msi'])
         # PyYAML reads the bare key `on` as True
         self.assertIn('workflow_dispatch', self.doc.get('on', self.doc.get(True)))
 

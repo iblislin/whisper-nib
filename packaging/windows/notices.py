@@ -14,7 +14,8 @@ Two parts:
    listing build-only packages too (PyInstaller, setuptools, ...) over-attributes, which is
    harmless. A package without a text in its metadata needs an entry in FALLBACKS (a licence
    text kept in packaging/windows/licenses/), else generation fails.
-2. A hand list of what pip does not install: the Python runtime, whisper.cpp, the Phosphor
+2. A hand list of what pip does not install: the Python runtime, whisper.cpp, the decode-only
+   FFmpeg (#14; LGPL-2.1-or-later, its configure line and the exact source tarball), the Phosphor
    icons, the Semantic UI / Fomantic-UI values of the theme, the logo, the floating label's
    font subset (SIL OFL 1.1), and the model weights.
    A model's licence is written only when it was verified at its source or a file in this
@@ -278,7 +279,39 @@ def python_licence_path():
     return None
 
 
-def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo):
+FFMPEG_ENTRY = 'FFmpeg (decode-only build: ffmpeg.exe and its libav* DLLs)'
+
+
+def ffmpeg_entry(folder):
+    """
+    #14: the FFmpeg packaging/windows/build-ffmpeg.sh builds (`folder` is its --out; None when
+    there is none). LGPL-2.1 section 4/6: its text goes with every copy, and the source of exactly
+    this build can be had: SOURCE.txt names the release tarball by URL and SHA-256, CONFIGURE.txt
+    is the configure line (no modification of the source). Empty texts when a file is missing;
+    hand_problems() then fails the build.
+    """
+    def read(name):
+        return _read(os.path.join(folder, name)) if folder else None
+
+    version = url = sha = ''
+    for line in (read('SOURCE.txt') or '').splitlines():
+        if line.startswith('FFmpeg '):
+            version = line.split(' ', 1)[1].strip()
+        elif line.startswith('source: '):
+            url = line.split(': ', 1)[1].strip()
+        elif line.startswith('sha256: '):
+            sha = line.split(': ', 1)[1].strip()
+    texts = []
+    lgpl, configure = read('COPYING.LGPLv2.1'), read('CONFIGURE.txt')
+    if lgpl:
+        texts.append(('COPYING.LGPLv2.1', lgpl))
+    if configure:
+        texts.append(('configure', configure))
+    source = f'{url} (SHA-256 {sha})' if url and sha else ''
+    return Entry(FFMPEG_ENTRY, version, 'LGPL-2.1-or-later', texts, source)
+
+
+def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo, ffmpeg_dir=None):
     """What pip does not install. Texts come from files; None means the file was not found."""
     import platform
 
@@ -303,6 +336,7 @@ def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo):
               text('LICENSE.txt', python_licence), 'https://www.python.org/'),
         Entry('whisper.cpp', whispercpp_version, 'MIT', text('LICENSE', whispercpp_licence),
               'https://github.com/ggml-org/whisper.cpp'),
+        ffmpeg_entry(ffmpeg_dir),
         Entry('Phosphor Icons', '2.1.1', 'MIT',
               text('LICENSE', os.path.join(repo, 'assets', 'phosphor', 'LICENSE')),
               'https://github.com/phosphor-icons/core'),
@@ -351,9 +385,21 @@ def hand_problems(entries):
     # Every shipped model and the tokenizer vocabulary too: MIT needs its text with every copy;
     # the label font (#71): the OFL must travel with every copy of the font.
     required_prefixes = ('Model: ', 'Whisper tokenizer', 'WhisperNib Label font')
-    return [f'{e.name}: licence text not found' for e in entries
-            if (e.name in required or e.name.startswith(required_prefixes))
-            and not any(n.startswith(('LICENSE', 'OFL')) for n, _t in e.texts)]
+    problems = [f'{e.name}: licence text not found' for e in entries
+                if (e.name in required or e.name.startswith(required_prefixes))
+                and not any(n.startswith(('LICENSE', 'OFL')) for n, _t in e.texts)]
+    # #14: the FFmpeg the MSI ships needs its LGPL text, its configure line and its source
+    # (hand_entries() always lists it, empty when no build was given, so a build without
+    # --ffmpeg-dir fails here)
+    for e in (e for e in entries if e.name == FFMPEG_ENTRY):
+        names = [n for n, _t in e.texts]
+        if 'COPYING.LGPLv2.1' not in names:
+            problems.append(f'{e.name}: licence text (COPYING.LGPLv2.1) not found')
+        if 'configure' not in names:
+            problems.append(f'{e.name}: configure line (CONFIGURE.txt) not found')
+        if not e.source or not e.version:
+            problems.append(f'{e.name}: version and source tarball (SOURCE.txt) not found')
+    return problems
 
 
 def render(entries, hand):
