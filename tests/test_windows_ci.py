@@ -1367,6 +1367,57 @@ class FFmpegInTheBuild(unittest.TestCase):
         self.assertNotIn('samples', measured)
 
 
+class DecodeFixtures(unittest.TestCase):
+    """`ci.py decode-fixtures`: the staged ffmpeg.exe, on the real Windows runner, decodes every
+    media fixture through media.decode_to_pcm, also from a folder named with Chinese characters
+    and spaces (Review Focus 2), and reports a file without audio as no_audio."""
+
+    def fake_decode(self, answers):
+        from whisperwriter.transcripts import media
+        seen = []
+
+        def decode(path, exe):
+            seen.append(path)
+            answer = answers.get(os.path.basename(path), ci.FFMPEG_FIXTURE_SAMPLES)
+            if isinstance(answer, str):
+                raise media.MediaError(answer, 'stub')
+            return answer
+        return decode, seen
+
+    def test_every_fixture_is_decoded_and_a_clean_run_passes(self):
+        decode, seen = self.fake_decode({'video-no-audio.mp4': 'no_audio'})
+        problems, results = ci.fixture_decode_problems('ffmpeg.exe', decode=decode)
+        self.assertEqual(problems, [])
+        names = sorted(os.path.basename(p) for p in seen)
+        on_disk = sorted(n for n in os.listdir(ci.FIXTURES_DIR) if not n.startswith('.'))
+        self.assertGreaterEqual(len(on_disk), 9, 'control: the fixtures were listed')
+        for name in on_disk:
+            self.assertIn(name, names)
+        non_ascii = [p for p in seen if re.search('[^\x00-\x7f]', p) and ' ' in os.path.basename(os.path.dirname(p))]
+        self.assertEqual(len(non_ascii), 1, seen)
+        self.assertEqual(len(results), len(seen))
+
+    def test_a_wrong_count_a_failure_or_audio_where_there_is_none_is_a_problem(self):
+        for answers in ({'tones.ogg': 1000}, {'tones.mkv': 'decode_failed'},
+                        {'video-no-audio.mp4': ci.FFMPEG_FIXTURE_SAMPLES}):
+            with self.subTest(answers=answers):
+                if 'video-no-audio.mp4' not in answers:
+                    answers = dict(answers, **{'video-no-audio.mp4': 'no_audio'})
+                decode, _ = self.fake_decode(answers)
+                problems, _ = ci.fixture_decode_problems('ffmpeg.exe', decode=decode)
+                self.assertEqual(len(problems), 1, problems)
+
+    def test_the_workflow_decodes_with_the_staged_ffmpeg_on_windows(self):
+        import yaml
+        with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
+            steps = yaml.safe_load(f)['jobs']['msi']['steps']
+        names = [s.get('name', '') for s in steps]
+        i = next(i for i, n in enumerate(names) if n.startswith('Smoke - the staged FFmpeg decodes'))
+        self.assertIn('ci.py decode-fixtures build/stage/ffmpeg/ffmpeg.exe', steps[i]['run'])
+        self.assertGreater(i, names.index('Stage q8_0'))
+        self.assertNotIn('if', steps[i])
+
+
 class FFmpegBuildScript(unittest.TestCase):
     """packaging/windows/build-ffmpeg.sh: the configure line is the licence's single source."""
 

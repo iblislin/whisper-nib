@@ -25,6 +25,9 @@ Subcommands:
     check-ffmpeg DIR                 the decode-only FFmpeg (#14): LGPL build configuration, imports only
                                      system DLLs and its own, under 20 MiB, decodes a fixture
                                      (--no-run: the file checks only, on any OS)
+    decode-fixtures EXE              every file of tests/fixtures/transcripts/ (and one copied into a
+                                     folder named with Chinese characters and spaces) decodes with
+                                     EXE through media.decode_to_pcm; the one without audio is no_audio
     smoke-nonascii                   the staged app copied into a folder named with Chinese characters
                                      and a space still loads its model, from its full UTF-8 path (#79)
     build-info                       write build-info.json (version, commit, build date)
@@ -446,12 +449,72 @@ def _run_text(runner, cmd):
     return (proc.stdout or '') + (proc.stderr or '')
 
 
-def decode_fixture(exe):
-    """Decode FFMPEG_FIXTURE with `exe` through the app's own code path; the sample count."""
+def decode_file(path, exe):
+    """Decode `path` with `exe` through the app's own code path (media.decode_to_pcm); the
+    sample count. Raises media.MediaError as the app would see it."""
     from whisperwriter.transcripts import media
     with tempfile.TemporaryDirectory() as tmp:
-        return media.decode_to_pcm(FFMPEG_FIXTURE, exe, os.path.join(tmp, 'fixture.pcm'),
+        return media.decode_to_pcm(path, exe, os.path.join(tmp, 'out.pcm'),
                                    lambda _s: None, lambda: False)
+
+
+def decode_fixture(exe):
+    """Decode FFMPEG_FIXTURE with `exe`; the sample count."""
+    return decode_file(FFMPEG_FIXTURE, exe)
+
+
+FIXTURES_DIR = os.path.dirname(FFMPEG_FIXTURE)
+NO_AUDIO_FIXTURES = ('video-no-audio.mp4',)
+# Review Focus 2 of the plan: a source path with Chinese characters and spaces
+NON_ASCII_FIXTURE = os.path.join('會議 錄影', '第 3 次.mp4')
+
+
+def fixture_decode_problems(exe, decode=None):
+    """
+    (problems, [(fixture, outcome)]) of decoding every file of tests/fixtures/transcripts/ with
+    `exe`, plus tones.mp4 copied under NON_ASCII_FIXTURE: each decodes to
+    FFMPEG_FIXTURE_SAMPLES +- FFMPEG_SAMPLE_TOLERANCE, and the NO_AUDIO_FIXTURES fail with
+    MediaError('no_audio'). `decode(path, exe)` -> samples (default: decode_file).
+    """
+    from whisperwriter.transcripts import media
+    decode = decode or decode_file
+    problems, results = [], []
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = os.path.join(tmp, NON_ASCII_FIXTURE)
+        os.makedirs(os.path.dirname(copy))
+        shutil.copyfile(FFMPEG_FIXTURE, copy)
+        paths = [os.path.join(FIXTURES_DIR, n) for n in sorted(os.listdir(FIXTURES_DIR))
+                 if not n.startswith('.')] + [copy]
+        for path in paths:
+            name = os.path.relpath(path, tmp) if path == copy else os.path.basename(path)
+            try:
+                outcome = decode(path, exe)
+            except media.MediaError as e:
+                outcome = f'{e.kind}: {e.detail}'
+                if os.path.basename(path) in NO_AUDIO_FIXTURES and e.kind == 'no_audio':
+                    results.append((name, outcome))
+                    continue
+                problems.append(f'{name}: {outcome}')
+                results.append((name, outcome))
+                continue
+            results.append((name, outcome))
+            if os.path.basename(path) in NO_AUDIO_FIXTURES:
+                problems.append(f'{name}: decoded {outcome} samples, expected no_audio')
+            elif abs(outcome - FFMPEG_FIXTURE_SAMPLES) > FFMPEG_SAMPLE_TOLERANCE:
+                problems.append(f'{name}: {outcome} samples, expected '
+                                f'{FFMPEG_FIXTURE_SAMPLES} +- {FFMPEG_SAMPLE_TOLERANCE}')
+    return problems, results
+
+
+def cmd_decode_fixtures(args):
+    problems, results = fixture_decode_problems(args.exe)
+    for name, outcome in results:
+        print(f'  {name}: {outcome}', flush=True)
+    for problem in problems:
+        print(f'  {problem}', flush=True)
+    if problems:
+        fail(f'{args.exe}: {len(problems)} fixture(s) did not decode as expected')
+    ok(f'{args.exe}: {len(results)} files decoded as expected')
 
 
 def ffmpeg_problems(folder, runner=subprocess.run, decode=None, run_it=True):
@@ -2430,6 +2493,10 @@ def main(argv=None):
     p.add_argument('--no-run', action='store_true',
                    help='check the files only (any OS); without it ffmpeg.exe is run (Windows)')
     p.set_defaults(func=cmd_check_ffmpeg)
+
+    p = sub.add_parser('decode-fixtures')
+    p.add_argument('exe', help='the ffmpeg.exe to decode tests/fixtures/transcripts/ with')
+    p.set_defaults(func=cmd_decode_fixtures)
 
     p = sub.add_parser('smoke-server')
     for name in ('--server', '--model', '--wav'):

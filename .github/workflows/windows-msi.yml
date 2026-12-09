@@ -301,6 +301,12 @@ jobs:
       - name: Stage q8_0
         run: python packaging/windows/ci.py stage --app build/dist/WhisperNib --whispercpp wcpp-out --models models --variant q8_0 --out build/stage --notices build/cfg/THIRD_PARTY_NOTICES.txt --ffmpeg ffmpeg-out
 
+      # #14: the staged ffmpeg.exe (what the MSI and the zips ship) decodes every media fixture
+      # through the app's media.decode_to_pcm on real Windows, also from a folder named with
+      # Chinese characters and spaces; the video without audio is reported as no_audio
+      - name: Smoke - the staged FFmpeg decodes every media fixture
+        run: python packaging/windows/ci.py decode-fixtures build/stage/ffmpeg/ffmpeg.exe
+
       # #79: the staged whisper-server.exe must carry the activeCodePage UTF-8 manifest (a cached
       # build from before it, or a failed embedding, would otherwise ship without it).
       - name: Check whisper-server.exe carries the UTF-8 code page manifest
