@@ -42,6 +42,7 @@ from whisperwriter.ui.activity_heatmap import ActivityHeatmap
 # The refresh interval: decided with the user (rc.5 item 21), not a Fomantic animation.
 REFRESH_MS = 2000
 DASH = '—'
+RATE_SEPARATOR = ' \N{MIDDLE DOT} '     # between the two rates of 「最近一次轉寫」 (#26)
 
 # English source texts (context 'status_page'), shown through tr().
 TITLE = QT_TRANSLATE_NOOP('status_page', 'Status')
@@ -126,18 +127,43 @@ def process_label(process, app_pid):
     return name[:-4] if name.lower().endswith('.exe') else name
 
 
-def last_transcription_text(seconds, audio_s):
-    """「最近一次轉寫」: the wall time, and when the recording's length is known the time of one
-    started 30 s window (transcription_timing: a 5 s clip is one window)."""
+def last_transcription_text(seconds, audio_s, tokens=None):
+    """「最近一次轉寫」 as RATES (#26): the time of one started 30 s window (transcription_timing:
+    a 5 s clip is one window) and the output tokens per second. Either is left out when it
+    cannot be told (no recording length, no tokenizer for the model); with neither, a dash --
+    never the bare processing time, which reads as "slow" for a long recording."""
     if seconds is None:
         return DASH
+    parts = []
     per_window = transcription_timing.per_window(seconds, audio_s)
-    if per_window is None:
-        return translate('status_page', '{seconds:.1f} s').format(seconds=seconds)
-    return translate('status_page', '{seconds:.1f} s (recording {audio:.1f} s, '
-                                    '{windows} × 30 s → {per_window:.1f} s per window)').format(
-        seconds=seconds, audio=audio_s, windows=transcription_timing.window_count(audio_s),
-        per_window=per_window)
+    if per_window is not None:
+        parts.append(translate('status_page', '{per_window:.1f} s per window').format(
+            per_window=per_window))
+    rate = transcription_timing.token_rate(tokens, seconds)
+    if rate is not None:
+        parts.append(translate('status_page', '{rate:.0f} tokens/s').format(rate=rate))
+    return RATE_SEPARATOR.join(parts) or DASH
+
+
+def last_transcription_tooltip(seconds, audio_s, tokens=None):
+    """The detail behind the rates (#26), one fact per line: processing time, recording length,
+    windows, output tokens; what is unknown is said, not left out."""
+    if seconds is None:
+        return DASH
+    lines = [translate('status_page', 'Processing time {seconds:.2f} s').format(seconds=seconds)]
+    windows = transcription_timing.window_count(audio_s)
+    if windows is None:
+        lines.append(translate('status_page', 'Recording length unknown'))
+    else:
+        lines.append(translate('status_page', 'Recording {audio:.1f} s').format(audio=audio_s))
+        lines.append(translate('status_page', 'Windows of 30 s: {windows}').format(
+            windows=windows))
+    if transcription_timing.token_rate(tokens, 1.0) is None:
+        lines.append(translate('status_page',
+                               'Output tokens not counted (no tokenizer for this model)'))
+    else:
+        lines.append(translate('status_page', 'Output tokens: {tokens}').format(tokens=tokens))
+    return '\n'.join(lines)
 
 
 def _base(widget):
@@ -364,6 +390,8 @@ class StatusPage(QWidget):
         # What the rows say, by key; the rows under a total (a process) are added by
         # show_snapshot as (key, label, text, share) in `_children[total key]`.
         self._texts = {}
+        # A value cell's tooltip where it is not just its text (#26: the detail behind the rates)
+        self._tips = {}
         self._children = {'memory': [], 'gpu_dedicated': [], 'gpu_shared': []}
         self._built = {}            # table -> [(key, label, indent, has_bar)] it was built from
         self._where = {}            # key -> (table, row)
@@ -500,6 +528,7 @@ class StatusPage(QWidget):
         self._built[table] = wanted
         for r, (key, *_rest) in enumerate(wanted):
             self._where[key] = (table, r)
+            self._apply_tip(key)
 
     def _put(self, key, text):
         """Show `text` in the value cell of the row `key`, in place."""
@@ -508,6 +537,13 @@ class StatusPage(QWidget):
         elif key in self._where:
             table, row = self._where[key]
             table.set_text(row, 1, text)
+            self._apply_tip(key)
+
+    def _apply_tip(self, key):
+        """Put `_tips[key]` on the row's value cell (Table.set_text makes the text its tooltip)."""
+        if key in self._tips and key in self._where:
+            table, row = self._where[key]
+            table.cell(row, 1).setToolTip(self._tips[key])
 
     def _set(self, key, text):
         self._texts[key] = text
@@ -553,8 +589,10 @@ class StatusPage(QWidget):
         self.path_message.setVisible(bool(problems))
         self.set_engine_failure(facts.get('engine_failure'))
         self._set('device', facts.get('device') or DASH)
-        self._set('last', last_transcription_text(facts.get('last_transcription_s'),
-                                                  facts.get('last_audio_s')))
+        timing = (facts.get('last_transcription_s'), facts.get('last_audio_s'),
+                  facts.get('last_output_tokens'))
+        self._tips['last'] = last_transcription_tooltip(*timing)
+        self._set('last', last_transcription_text(*timing))
         self.set_reloading(facts.get('reloading'), first=bool(facts.get('first_load')))
 
     def show_snapshot(self, snapshot):

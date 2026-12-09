@@ -2561,6 +2561,38 @@ The third-party components shipped with the program and the full texts of their 
         <source>Open settings</source>
         <translation>開啟設定</translation>
     </message>
+    <message>
+        <source>{per_window:.1f} s per window</source>
+        <translation>每視窗 {per_window:.1f} 秒</translation>
+    </message>
+    <message>
+        <source>{rate:.0f} tokens/s</source>
+        <translation>{rate:.0f} token/秒</translation>
+    </message>
+    <message>
+        <source>Processing time {seconds:.2f} s</source>
+        <translation>處理時間 {seconds:.2f} 秒</translation>
+    </message>
+    <message>
+        <source>Recording length unknown</source>
+        <translation>錄音長度不明</translation>
+    </message>
+    <message>
+        <source>Recording {audio:.1f} s</source>
+        <translation>錄音長度 {audio:.1f} 秒</translation>
+    </message>
+    <message>
+        <source>Windows of 30 s: {windows}</source>
+        <translation>30 秒視窗 {windows} 個</translation>
+    </message>
+    <message>
+        <source>Output tokens not counted (no tokenizer for this model)</source>
+        <translation>輸出 token 數無法計算（沒有這個模型的 tokenizer）</translation>
+    </message>
+    <message>
+        <source>Output tokens: {tokens}</source>
+        <translation>輸出 token {tokens} 個</translation>
+    </message>
     <message numerus="yes">
         <source>%n recommended setting(s) for {model}</source>
         <translation>
@@ -2624,20 +2656,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>無法取得：{reason}</translation>
     </message>
     <message>
-        <source>{seconds:.1f} s (recording {audio:.1f} s, {windows} × 30 s → {per_window:.1f} s per window)</source>
-        <translation>{seconds:.1f} 秒（錄音 {audio:.1f} 秒，{windows} 個 30 秒視窗 → 每視窗 {per_window:.1f} 秒）</translation>
-    </message>
-    <message>
         <source>or</source>
         <translation>或</translation>
     </message>
     <message>
         <source>Press the recording hotkey to start dictating.</source>
         <translation>按下錄音快捷鍵就會開始口述。</translation>
-    </message>
-    <message>
-        <source>{seconds:.1f} s</source>
-        <translation>{seconds:.1f} 秒</translation>
     </message>
 </context>
 <context>
