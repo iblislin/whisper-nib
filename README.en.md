@@ -1,7 +1,7 @@
 <!-- Copyright 2026 Iblis Lin <iblis@apache.org> -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 
-<p align="center"><img src="assets/logo/logo.svg" alt="WhisperNib logo" width="160" height="160"></p>
+<p align="center"><img src="assets/ww-logo.png" alt="WhisperNib logo" width="160" height="160"></p>
 
 # WhisperNib
 
