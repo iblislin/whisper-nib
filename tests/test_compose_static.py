@@ -21,34 +21,26 @@ asks `docker compose config` when it is installed). What they pin:
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_compose_static
 """
-import ipaddress
 import os
 import re
 import shutil
 import subprocess
+import sys
 import tomllib
 import unittest
 
 import yaml
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
+from public_safety_support import (  # noqa: E402
+    address_problems, exposure_problems, host_problems, image_problems, mount_source_problems,
+    resolve_defaults)
+
 COMPOSE = os.path.join(REPO, 'deploy', 'compose')
 WORKFLOW = os.path.join(REPO, '.github', 'workflows', 'server.yml')
 FILES = ('compose.yaml', 'compose.cuda.yaml', 'compose.vulkan.yaml', 'compose.cpu-ci.yaml')
 
-# Public-safety is an ALLOW-list: what the project may name is listed here, everything else
-# fails. A deny-list of internal names would publish those names in this public repository, which
-# is the leak it would guard against, so no internal name, address or host appears in this file.
-ALLOWED_REGISTRIES = frozenset({'ghcr.io', 'docker.io', 'quay.io'})
-ALLOWED_URL_HOSTS = frozenset({'127.0.0.1', 'localhost', 'backend', 'gateway', 'github.com',
-                               'raw.githubusercontent.com', 'huggingface.co'})
-EXAMPLE_HOST = re.compile(r'(^|\.)example(\.(com|org|net))?$')   # reserved for documentation
-CONTAINER_HOME_USERS = frozenset({'ubuntu', 'whispernib'})
-DEFAULT_EXPANSION = re.compile(r'\$\{[A-Za-z_][A-Za-z0-9_]*:-([^}]*)\}')
-REQUIRED_EXPANSION = re.compile(r'\$\{[A-Za-z_][A-Za-z0-9_]*:\?[^}]*\}')
-IP_SHAPED = re.compile(r'(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])')
-URL_HOST = re.compile(r'https?://([A-Za-z0-9.\-]+)')
-HOME_PATH = re.compile(r'/home/([A-Za-z0-9_.\-]+)')
 # A key file inside the repository, or the host-driver workaround, never belongs in the project.
 FORBIDDEN = re.compile(r'nvlibs|\.api_key|\.pem\b|\.p12\b|id_rsa|\.key\b', re.I)
 # In the YAML files only (the prose may link to server/): a mount or secret out of server/.
@@ -90,63 +82,6 @@ def gateway_settings():
     names = set(re.findall(r'^    ([a-z_]+)\s*:', read(os.path.join(REPO, 'server', 'gateway',
                                                                    'config.py')), re.M))
     return names - {'model_config'}
-
-
-def resolve_defaults(text):
-    """`${VAR:-default}` becomes `default`; a required `${VAR:?...}` becomes a placeholder."""
-    return REQUIRED_EXPANSION.sub('VERSION', DEFAULT_EXPANSION.sub(r'\1', text))
-
-
-def image_problems(ref):
-    """Problems with an image reference once its defaults are expanded: a registry host that is
-    not one of the three public ones."""
-    resolved = resolve_defaults(ref)
-    parts = resolved.split('/')
-    if len(parts) > 1 and ('.' in parts[0] or ':' in parts[0] or parts[0] == 'localhost'):
-        if parts[0] not in ALLOWED_REGISTRIES:
-            return ['registry host not in the allow-list: ' + parts[0]]
-    return []
-
-
-def mount_source_problems(source):
-    """A bind-mount or secret source must be a named volume or a relative path."""
-    resolved = resolve_defaults(source)
-    if '/' not in resolved and not resolved.startswith('.'):
-        return []                          # a named volume
-    if resolved.startswith(('./', '../')):
-        return []
-    return ['host path is not relative: ' + resolved]
-
-
-def address_problems(text):
-    """Private, link-local or reserved IP literals (loopback and the unspecified address are
-    fine: they name this host)."""
-    found = []
-    for token in IP_SHAPED.findall(text):
-        try:
-            ip = ipaddress.ip_address(token)
-        except ValueError:
-            continue
-        if (ip.is_private or ip.is_link_local or ip.is_reserved) and not (
-                ip.is_loopback or ip.is_unspecified):
-            found.append('private address ' + token)
-    return found
-
-
-def host_problems(text):
-    """URL hosts outside the allow-list, and home paths of anyone but the container users."""
-    found = []
-    for host in URL_HOST.findall(text):
-        if host not in ALLOWED_URL_HOSTS and not EXAMPLE_HOST.search(host):
-            found.append('URL host not in the allow-list: ' + host)
-    for user in HOME_PATH.findall(text):
-        if user not in CONTAINER_HOME_USERS:
-            found.append('home path of a host user: /home/' + user)
-    return found
-
-
-def exposure_problems(text):
-    return address_problems(text) + host_problems(text)
 
 
 def volume_sources(service):
