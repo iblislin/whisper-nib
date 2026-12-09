@@ -5,9 +5,11 @@ The correction view (rc.5 item 5), extracted from the floating popup so the same
 sits in the main window: the recent dictations, what was last submitted for the selected one,
 a text box that keeps a draft per row, the recording's waveform and the key table.
 
-`CorrectionState` is the one history / label / draft state both views render and write to
-(live sync: a label set in one view is in the other at once, an edit typed in one shows in
-the other, a new dictation lands in both). `CorrectionPanel` is the widget; the popup
+`CorrectionSource` is the interface the panel reads and writes through (rows, labels, audio,
+persisting a submission); `CorrectionState` is its dictation implementation, and the only code
+here that writes the two files below. `CorrectionState` is the one history / label / draft
+state both views render and write to (live sync: a label set in one view is in the other at
+once, an edit typed in one shows in the other, a new dictation lands in both). `CorrectionPanel` is the widget; the popup
 (ui/correction_popup.py) adds the frameless window, its position and its hotkey, and pastes
 what the panel submits.
 
@@ -33,7 +35,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
-    QGridLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPlainTextEdit,
+    QAbstractItemView, QGridLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPlainTextEdit,
     QPushButton, QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
@@ -101,6 +103,8 @@ LABEL_CHARS = 30
 # Enter on the list fires submit twice (itemActivated + the propagated key); a second
 # submit inside this window is that echo, not a new request.
 SUBMIT_DEBOUNCE_S = 0.4
+# A source hands the panel raw audio at this rate (16-bit mono), the engines' input format.
+PCM_RATE = 16000
 # What the owner needs to know about a submission beyond the text: `verified` is
 # Shift+Enter, `row` the selected row, `original` the selected entry's text as listed.
 Submission = namedtuple('Submission', 'verified row original')
@@ -686,26 +690,88 @@ class _RowDelegate(QStyledItemDelegate):
         painter.restore()
 
 
-class CorrectionState(QObject):
-    """The one history / label / draft state both views of the correction UI show.
+class CorrectionSource(QObject):
+    """What CorrectionPanel talks to: the rows it lists, their labels and drafts, where a row's
+    audio comes from, and where a submission goes (#14, spec 5.5).
+
+    The panel never reads or writes a file of its own: the dictation history is one source
+    (CorrectionState, below) and a transcript is another. Only a source decides what persisting
+    a submission means, which is why the corrections*.jsonl writers are called from
+    CorrectionState alone. A "key" is the source's id of a row (a wav name for dictation).
+    This base class holds the shared state and the defaults; `reload`, `load_audio` and `record`
+    are what a subclass must provide.
+    """
+    historyChanged = Signal()           # `entries` (and statuses / committed texts) were re-read
+    labelChanged = Signal(str)          # a key's label status / submitted text changed
+    draftTyped = Signal(str, str, object)   # (key, text, the panel it was typed in)
+
+    # What the panel offers for this source.
+    can_verify = True       # the 標註 button (label without pasting)
+    multi_select = False    # Shift+click range selection (ExtendedSelection)
+    pastes = True           # the panel's default for handing a submitted text on
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.entries = []       # [(key, original text)], in list order
+        self.statuses = {}      # key -> label action ('edit', 'accept', 'weak', 'exclude')
+        self.committed = {}     # key -> the text last submitted for it
+        # key -> unsubmitted text of that row, kept while other rows are looked at and across a
+        # close (an edit is never lost; it is still never recorded until submitted).
+        self.drafts = {}
+
+    def reload(self):
+        """Re-read the rows and labels, then emit historyChanged."""
+        raise NotImplementedError
+
+    def layout(self):
+        """The list's rows: [('entry', entry index, grouped)] and, in front of a group,
+        [('header', group id, count)] (what session_layout returns). Plain rows by default."""
+        return [('entry', index, False) for index in range(len(self.entries))]
+
+    def display_text(self, key, original):
+        """The text the box starts with for a row whose listed text is `original`."""
+        return original
+
+    def row_label(self, key, text):
+        """The list row's text; `text` is already the display_text."""
+        return text[:LABEL_CHARS] + ('…' if len(text) > LABEL_CHARS else '')
+
+    def load_audio(self, key, done):
+        """Hand the row's audio to `done(key, data, message)`: `data` is a WAV path (str), raw
+        16 kHz mono 16-bit PCM (bytes), or None with `message` saying why there is none. May call
+        back later; doing the work off the GUI thread is the source's job. The panel ignores a
+        callback for a row it no longer shows."""
+        raise NotImplementedError
+
+    def record(self, key, original, new, verified, strong):
+        """Persist a submission of `new` for the row whose text was `original`. `verified`: the
+        user confirmed an unchanged text on purpose (Shift+Enter, the 標註 button). `strong`: a
+        deliberate label request with no paste (the 標註 button), so unchanged text is never
+        recorded as merely weak. Returns the label action ('edit', 'accept', 'weak') for the
+        panel to show, or None when nothing was recorded. May raise OSError."""
+        raise NotImplementedError
+
+    def set_label(self, key, action=None, committed=None):
+        """A label was recorded for `key`: its status (when given) and the submitted text."""
+        if action is not None:
+            self.statuses[key] = action
+        if committed is not None:
+            self.committed[key] = committed
+        self.labelChanged.emit(key)
+
+
+class CorrectionState(CorrectionSource):
+    """The dictation history: the one history / label / draft state both views of the correction
+    UI show, and the only code that writes corrections.jsonl / corrections-weak.jsonl.
 
     The floating popup and the panel embedded in the main window each render this object and
     write back into it, so a label set in one is in the other at once, an edit typed in one
     appears in the other, and a new dictation lands in both. Nothing here touches widgets.
     """
-    historyChanged = Signal()           # `entries` (and statuses / committed texts) were re-read
-    labelChanged = Signal(str)          # a wav's label status / submitted text changed
-    draftTyped = Signal(str, str, object)   # (wav, text, the panel it was typed in)
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.entries = []       # [(wav, indexed text)], newest first
-        self.statuses = {}      # wav -> label action ('edit', 'accept', 'weak', 'exclude')
-        self.committed = {}     # wav -> the text last submitted for it
         self.sessions = {}      # wav -> SessionInfo, for the segments of continuous sessions
-        # wav -> unsubmitted text of that row, kept while other rows are looked at and across a
-        # close (an edit is never lost; it is still never recorded until submitted).
-        self.drafts = {}
 
     def reload(self):
         """Re-read the recent dictations and their labels from the recordings folder."""
@@ -716,13 +782,33 @@ class CorrectionState(QObject):
         self.sessions = read_sessions(wavs)
         self.historyChanged.emit()
 
-    def set_label(self, wav, action=None, committed=None):
-        """A label was recorded for `wav`: its status (when given) and the submitted text."""
-        if action is not None:
-            self.statuses[wav] = action
-        if committed is not None:
-            self.committed[wav] = committed
-        self.labelChanged.emit(wav)
+    def layout(self):
+        return session_layout(self.entries, self.sessions)
+
+    def display_text(self, key, original):
+        return display_text(original)
+
+    def row_label(self, key, text):
+        return row_label(key, text)
+
+    def load_audio(self, key, done):
+        """The file is the top-level wav, else its hard link in labeled/ (the 「儲存錄音」 cap
+        prunes only the top level, rc.6 item 11). Answered at once, on the GUI thread."""
+        path = audio_path(key)
+        if path is None:
+            done(key, None, tr(MISSING_AUDIO))
+        else:
+            done(key, path, '')
+
+    def record(self, key, original, new, verified, strong):
+        if new != original.strip():
+            record_edit(key, original, new)     # an edit outranks "verified"
+            return 'edit'
+        if verified or strong:
+            record_verified(key, original)
+            return 'accept'
+        record_weak(key, original)
+        return 'weak'
 
 
 class CorrectionPanel(QWidget):
@@ -740,18 +826,21 @@ class CorrectionPanel(QWidget):
     # does not connect this)
     closeRequested = Signal()
 
-    def __init__(self, state=None, player=None, font=None, pastes=True, shortcuts=True,
+    def __init__(self, state=None, player=None, font=None, pastes=None, shortcuts=True,
                  parent=None):
-        """`player`: an AudioPlayer (tests pass one with a fake output stream)."""
+        """`state`: the CorrectionSource to show (the dictation history when none is given).
+        `pastes`: whether Enter hands the text on; None takes the source's default.
+        `player`: an AudioPlayer (tests pass one with a fake output stream)."""
         super().__init__(parent)
         self.state = state if state is not None else CorrectionState(self)
-        self.pastes = pastes
+        self.pastes = self.state.pastes if pastes is None else pastes
         font = font if font is not None else panel_font()
         self._font = font
         self._base_px = base = QFontInfo(font).pixelSize()
         self._last_submit = 0.0
         self._empty = False
-        self._shown_wav = None      # the row whose text the box holds
+        self._shown_wav = None      # the key of the row whose text the box holds
+        self._audio_token = 0       # which load_audio request may still answer (see _load_audio)
         self._loading = False       # the box is being filled by code, not typed in
         self._stale = False         # the state changed while this view was hidden
         # The list's rows: session_layout(); a continuous session adds a header row, so a list
@@ -788,6 +877,8 @@ class CorrectionPanel(QWidget):
         self._row_px = line + theme.px(ROW_EXTRA_EM, base)
         self.list.setUniformItemSizes(True)
         self.list.setSpacing(0)
+        if self.state.multi_select:     # click, then Shift+click for a range
+            self.list.setSelectionMode(QAbstractItemView.ExtendedSelection)
         # Semantic's selectable row: the row under the pointer is highlighted (ui-design.md).
         self.list.setMouseTracking(True)
         self.list.setStyleSheet(
@@ -839,6 +930,7 @@ class CorrectionPanel(QWidget):
         # A Semantic button is 1em (its line-height) + 2 x .78571429em tall, the same as the
         # circular play button; Qt would size it from the font's taller line spacing.
         self.verify_button.setFixedHeight(self.timeline.diameter())
+        self.verify_button.setVisible(self.state.can_verify)
         recording = QHBoxLayout()
         recording.setSpacing(theme.px(0.5, base))
         recording.addWidget(self.timeline, 1)
@@ -959,7 +1051,7 @@ class CorrectionPanel(QWidget):
             widget.setVisible(not self._empty)
         self.list.blockSignals(True)     # do not let a row change reset the text box
         self.list.clear()
-        self._layout_rows = session_layout(entries, self.state.sessions)
+        self._layout_rows = self.state.layout()
         self._entry_rows = {}
         for row, (kind, value, extra) in enumerate(self._layout_rows):
             if kind == 'header':
@@ -967,7 +1059,8 @@ class CorrectionPanel(QWidget):
             else:
                 self._entry_rows[value] = row
                 wav, text = entries[value]
-                self._add_row(wav, display_text(text), self.state.statuses.get(wav), grouped=extra)
+                self._add_row(wav, self.state.display_text(wav, text), self.state.statuses.get(wav),
+                              grouped=extra)
         wavs = [wav for wav, _ in entries]
         keep = selected in wavs and not select_newest and not was_empty
         if keep:
@@ -985,7 +1078,9 @@ class CorrectionPanel(QWidget):
 
     def _content_widgets(self):
         """Everything but the empty-state message."""
-        widgets = [self.list, self.committed, self.edit, self.timeline, self.verify_button]
+        widgets = [self.list, self.committed, self.edit, self.timeline]
+        if self.state.can_verify:
+            widgets.append(self.verify_button)
         if self._has_shortcuts:
             widgets.append(self.shortcuts)
         return widgets
@@ -1038,7 +1133,7 @@ class CorrectionPanel(QWidget):
             wav, indexed = entries[row]
             self._loading = True
             try:
-                self.edit.setPlainText(self.state.drafts.get(wav, display_text(indexed)))
+                self.edit.setPlainText(self.state.drafts.get(wav, self.state.display_text(wav, indexed)))
             finally:
                 self._loading = False
             self._shown_wav = wav
@@ -1053,7 +1148,8 @@ class CorrectionPanel(QWidget):
         if wav is None:
             return
         text = self.edit.toPlainText()
-        original = next((display_text(t) for w, t in self.state.entries if w == wav), None)
+        original = next((self.state.display_text(w, t) for w, t in self.state.entries if w == wav),
+                        None)
         unchanged = {(original or '').strip(), (self.state.committed.get(wav) or '').strip(), ''}
         if text.strip() in unchanged:
             self.state.drafts.pop(wav, None)
@@ -1087,18 +1183,29 @@ class CorrectionPanel(QWidget):
             self.edit.setFocus()
 
     def _load_audio(self, row):
-        """Point the player at row's wav (stopping whatever played) and draw its waveform; a
-        missing or unreadable file shows a message in the timeline instead. The file is the
-        top-level wav, else its hard link in labeled/ (the 「儲存錄音」 cap prunes only the top
-        level, rc.6 item 11)."""
-        path = audio_path(self.state.entries[row][0])
-        if path is None:
+        """Ask the source for row's audio; what it hands back (now or later) is pointed at by
+        the player (stopping whatever played) and drawn as the waveform. No audio, or an
+        unreadable file, shows a message in the timeline instead.
+
+        Only the latest request may answer: a source can call back after the user has moved to
+        another row (or back to this one), and that answer is dropped."""
+        self._audio_token += 1
+        token = self._audio_token
+        self.state.load_audio(
+            self.state.entries[row][0],
+            lambda key, data, message: self._audio_ready(token, key, data, message))
+
+    def _audio_ready(self, token, key, data, message):
+        """A source's answer for `key`: a WAV path, raw 16 kHz PCM bytes, or None + message."""
+        if token != self._audio_token or key != self._shown_wav:
+            return
+        if data is None:
             self.player.clearSource()
-            message = tr(MISSING_AUDIO)
-        elif not self.player.setSource(path):
-            message = tr(UNREADABLE_AUDIO)
+        elif isinstance(data, str):
+            message = '' if self.player.setSource(data) else tr(UNREADABLE_AUDIO)
         else:
-            message = ''
+            self.player.setPcm(bytes(data), PCM_RATE, 1, label=key)
+            message = message or ''
         self.timeline.setPeaks(waveform_peaks(self.player.samples()))
         self.timeline.setMessage(message)
 
@@ -1129,28 +1236,36 @@ class CorrectionPanel(QWidget):
         close — the user may be going through several rows (user, 2026-10-23). Changed
         text is an edit; unchanged text is verified. An emptied box records nothing."""
         row = self._current_entry()
-        if self._empty or not (0 <= row < len(self.state.entries)):
+        if self._empty or not self.state.can_verify or not (0 <= row < len(self.state.entries)):
             return
         wav, indexed = self.state.entries[row]
-        original = display_text(indexed)
+        original = self.state.display_text(wav, indexed)
         new = self.edit.toPlainText().strip()
         if not new:
             return
         try:
-            if new != original.strip():
-                record_edit(wav, original, new)
-                action = 'edit'
-            else:
-                record_verified(wav, original)
-                action = 'accept'
+            action = self.state.record(wav, original, new, True, True)
         except OSError as e:
             print(f'correction popup: could not record the label: {e}')
+            return
+        if action is None:
             return
         self.state.set_label(wav, action, new if action == 'edit' else original)
         self.edit.setFocus()
 
+    def selected_keys(self):
+        """The keys of the selected rows, in list order (headers are never selected). One key
+        for a single-select source; empty when nothing is selected."""
+        keys = []
+        for row in range(self.list.count()):
+            if self.list.item(row).isSelected():
+                key = self._entries_wav(row)
+                if key is not None:
+                    keys.append(key)
+        return keys
+
     def _add_row(self, wav, text, action, grouped=False):
-        item = QListWidgetItem(row_label(wav, text))
+        item = QListWidgetItem(self.state.row_label(wav, text))
         item.setSizeHint(QSize(0, self._row_px))
         item.setData(GROUP_ROLE, bool(grouped))
         self._set_status(item, action)
@@ -1186,7 +1301,7 @@ class CorrectionPanel(QWidget):
             self.closeRequested.emit()
             return
         wav, indexed = self.state.entries[row]
-        original = display_text(indexed)
+        original = self.state.display_text(wav, indexed)
         new = self.edit.toPlainText().strip()
         if not new:
             # An emptied box is a cancel, not a label: corrected="" would teach a trainer
@@ -1194,21 +1309,14 @@ class CorrectionPanel(QWidget):
             self.closeRequested.emit()
             return
         try:
-            if new != original.strip():
-                record_edit(wav, original, new)  # an edit outranks "verified"
-                action = 'edit'
-            elif verified:
-                record_verified(wav, original)
-                action = 'accept'
-            else:
-                record_weak(wav, original)
-                action = 'weak'
-            # Stays open (user, 2026-10-23): show the new label at once. A weak Enter never
-            # downgrades a strong label already shown for this row.
-            shown = self.state.statuses.get(wav)
-            # What was pasted is what was submitted, whichever label it carries.
-            self.state.set_label(wav, action if action != 'weak' or shown in (None, 'weak') else None,
-                                 new)
+            action = self.state.record(wav, original, new, verified, False)
+            if action is not None:
+                # Stays open (user, 2026-10-23): show the new label at once. A weak Enter never
+                # downgrades a strong label already shown for this row.
+                shown = self.state.statuses.get(wav)
+                # What was pasted is what was submitted, whichever label it carries.
+                self.state.set_label(
+                    wav, action if action != 'weak' or shown in (None, 'weak') else None, new)
         except OSError as e:
             # A label that could not be saved must not also lose the paste.
             print(f'correction popup: could not record the label: {e}')
