@@ -365,15 +365,90 @@ class UpgradeCode(unittest.TestCase):
 
 
 class Notes(unittest.TestCase):
+    """A release page keeps the intro, the general sections and only its own version section
+    (`## X.Y.Z 更新內容`); a 0.0.<run> CI build keeps no version section at all."""
+
+    CHANGELOG = ('完整的歷史更新內容見 [CHANGELOG]'
+                 '(https://github.com/iblislin/whisper-nib/blob/main/CHANGELOG.md)。')
+    SIZES = {'q8_0': '1 GiB', 'app': '2 GiB', 'f16': '3 GiB', 'portable': '4 GiB', 'portable_q8_0': '5 GiB'}
+    SYNTHETIC = ('intro v@VERSION@\n\n'
+                 '## 0.2.3 更新內容\n\n- old change\n\n'
+                 '## 0.2.4 更新內容：a subtitle\n\n- new change @COMMIT@\n\n'
+                 '## 下載哪一個\n\n| 檔案 | 大小 |\n|---|---|\n| `x.msi` | @SIZE_q8_0@ |\n')
+
+    @staticmethod
+    def version_headings(text):
+        """The X.Y.Z of every version section left in a rendered text."""
+        return re.findall(r'^## (\d+\.\d+\.\d+) 更新內容', text, re.MULTILINE)
+
+    @staticmethod
+    def real_template():
+        with open(os.path.join(REPO, 'packaging', 'windows', 'release-notes.md'), encoding='utf-8') as f:
+            return f.read()
+
     def test_placeholders(self):
-        text = ci.render_notes('v@VERSION@ @COMMIT@ @SIZE_q8_0@', '0.1.0', 'abc123', {'q8_0': '0.82 GiB'})
-        self.assertEqual(text, 'v0.1.0 abc123 0.82 GiB')
+        template = '## 0.1.0 更新內容\n\nv@VERSION@ @COMMIT@ @SIZE_q8_0@\n\n## 下載哪一個\n\n@SIZE_q8_0@\n'
+        text = ci.render_notes(template, '0.1.0', 'abc123', {'q8_0': '0.82 GiB'})
+        self.assertIn('\nv0.1.0 abc123 0.82 GiB\n', text)
+        self.assertIn('\n0.82 GiB\n', text)
+        self.assertNotIn('@', text)
+
+    def test_a_release_keeps_only_its_own_version_section(self):
+        text = ci.render_notes(self.real_template(), '0.2.3', 'abc', self.SIZES)
+        self.assertEqual(self.version_headings(text), ['0.2.3'])
+        self.assertIn('新增免安裝的 zip 版', text)            # the 0.2.3 section itself
+        self.assertIn('## 下載哪一個', text)                  # general sections stay
+        self.assertIn('## 系統需求', text)
+        self.assertEqual(text.rstrip('\n').splitlines()[-1], self.CHANGELOG)
+        self.assertNotIn('@', text)
+
+    def test_a_prerelease_keeps_the_section_of_its_base_version(self):
+        text = ci.render_notes(self.SYNTHETIC, '0.2.4-rc.1', 'abc', self.SIZES)
+        self.assertEqual(self.version_headings(text), ['0.2.4'])
+        self.assertIn('- new change abc', text)
+        self.assertNotIn('- old change', text)
+        self.assertIn('intro v0.2.4-rc.1', text)
+        self.assertEqual(text.rstrip('\n').splitlines()[-1], self.CHANGELOG)
+
+    def test_a_release_without_a_section_is_refused(self):
+        for version in ('0.2.5', '0.2.5-rc.1'):
+            with self.subTest(version=version):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+                    ci.render_notes(self.SYNTHETIC, version, 'abc', self.SIZES)
+                self.assertIn('FAIL', out.getvalue())
+                self.assertIn('0.2.5', out.getvalue())
+
+    def test_a_ci_build_keeps_no_version_section_and_is_not_refused(self):
+        text = ci.render_notes(self.real_template(), '0.0.123', 'abc', self.SIZES)
+        self.assertEqual(self.version_headings(text), [])
+        self.assertIn('## 下載哪一個', text)
+        self.assertEqual(text.rstrip('\n').splitlines()[-1], self.CHANGELOG)
+
+    @staticmethod
+    def points_at_another_version(line):
+        """A 見上方／見下方 followed on the same line by a version number: it sends the reader to
+        a version section that a release page may no longer carry."""
+        return re.search(r'見[上下]方[^\n]*?\d+\.\d+\.\d+', line) is not None
+
+    def test_no_rendered_page_points_at_a_version_section(self):
+        template = self.real_template()
+        versions = re.findall(r'^## (\d+\.\d+\.\d+) 更新內容', template, re.MULTILINE) + ['0.0.123', '0.2.3-rc.1']
+        self.assertGreater(len(versions), 5)                  # control: the real version sections
+        # control: the detector flags the old wording and not a pointer to a general section
+        self.assertTrue(self.points_at_another_version('（見上方 0.2.2。）'))
+        self.assertFalse(self.points_at_another_version('（見下方〈下載哪一個〉）'))
+        for version in versions:
+            with self.subTest(version=version):
+                text = ci.render_notes(template, version, 'abc', self.SIZES)
+                for line in text.splitlines():
+                    self.assertFalse(self.points_at_another_version(line), line[:120])
 
     def test_template_has_no_unknown_placeholders(self):
         with open(os.path.join(REPO, 'packaging', 'windows', 'release-notes.md'), encoding='utf-8') as f:
             template = f.read()
         zips = {'portable': '4', 'portable_q8_0': '5'}
-        for version, sizes in (('0.1.0', {'q8_0': '1', 'app': '2', 'f16': '3', **zips}),   # below 0.2.1: f16 too
+        for version, sizes in (('0.1.4', {'q8_0': '1', 'app': '2', 'f16': '3', **zips}),   # below 0.2.1: f16 too
                                ('0.2.1', {'q8_0': '1', 'app': '2', **zips})):
             with self.subTest(version=version):
                 text = ci.render_notes(template, version, 'abc', sizes)
