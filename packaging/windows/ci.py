@@ -282,6 +282,20 @@ def cmd_sums(args):
 
 # --- staging ------------------------------------------------------------------------------
 
+# #15: the ggml CPU variants (GGML_CPU_ALL_VARIANTS) the MSI does not ship. whisper-server's
+# ggml_backend_load_best() loads every ggml-cpu-*.dll next to it, asks each for its score and
+# keeps the highest; a variant scores 0 on a CPU lacking any feature it was built for, and the
+# baseline ggml-cpu-x64.dll requires nothing, so it scores at least 1 on every x86-64 CPU
+# (ggml v1.9.6: ggml-backend-reg.cpp, ggml-cpu/arch/x86/cpu-feats.cpp). Leaving a variant out
+# therefore only moves the CPUs it served to the next-best variant: slower, never wrong.
+#   cannonlake  (AVX-512 + VBMI): Cannon Lake shipped as two low-end laptop chips; Ice Lake and
+#               later, and Zen 4/5, have VNNI too and score higher on icelake -> skylakex
+#   cascadelake (AVX-512 + VNNI): Xeon Scalable 2nd gen / Xeon W / Core X servers and
+#               workstations -> skylakex (loses AVX-512 VNNI for the quantised dot products)
+STAGE_DROPPED_CPU_VARIANTS = ('ggml-cpu-cannonlake.dll', 'ggml-cpu-cascadelake.dll')
+CPU_BASELINE = 'ggml-cpu-x64.dll'
+
+
 def stage(app, whispercpp, models_src, variant, out, notices=None):
     """
     The folder the MSI installs:
@@ -302,7 +316,13 @@ def stage(app, whispercpp, models_src, variant, out, notices=None):
         shutil.rmtree(out)
     shutil.copytree(app, out)
     shutil.copytree(whispercpp, os.path.join(out, 'whisper.cpp'),
-                    ignore=shutil.ignore_patterns('samples', 'LICENSE*'))
+                    ignore=shutil.ignore_patterns('samples', 'LICENSE*',
+                                                  *STAGE_DROPPED_CPU_VARIANTS))
+    # the fallback every CPU can run must be there whenever any CPU variant is
+    wdir = os.path.join(out, 'whisper.cpp')
+    if (any(n.lower().startswith('ggml-cpu-') for n in os.listdir(wdir))
+            and not os.path.isfile(os.path.join(wdir, CPU_BASELINE))):
+        fail(f'staged whisper.cpp has CPU variants but not the baseline {CPU_BASELINE}')
     mdir = os.path.join(out, 'models')
     os.makedirs(mdir)
     if variant != APP_VARIANT:

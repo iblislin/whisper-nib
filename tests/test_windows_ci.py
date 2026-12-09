@@ -95,11 +95,126 @@ class Staging(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(out, 'licenses', 'WhisperNib-LICENSE.txt')))
         self.assertFalse(os.path.exists(os.path.join(out, 'whisper.cpp', 'samples')), 'test audio not shipped')
 
+    def test_the_cpu_variants_of_the_0_2_3_msi_less_the_two_dropped(self):
+        # #15: the ggml-cpu-*.dll 0.2.3 shipped, from its file list
+        shipped = sorted(p.split('/', 1)[1] for p in msi_023_files()
+                         if p.startswith('whisper.cpp/ggml-cpu-'))
+        self.assertEqual(len(shipped), 9)            # control: the fixture was read
+        for name in shipped:
+            write(os.path.join(self.tmp.name, 'wcpp', name))
+        out = self.stage('app')
+        staged = sorted(n for n in os.listdir(os.path.join(out, 'whisper.cpp'))
+                        if n.startswith('ggml-cpu-'))
+        self.assertEqual(staged, sorted(set(shipped) - {'ggml-cpu-cannonlake.dll',
+                                                        'ggml-cpu-cascadelake.dll'}))
+        # the baseline every x86-64 CPU can load, and what the GTX 1650 test PC loads today
+        for kept in ('ggml-cpu-x64.dll', 'ggml-cpu-sse42.dll', 'ggml-cpu-sandybridge.dll',
+                     'ggml-cpu-haswell.dll', 'ggml-cpu-skylakex.dll', 'ggml-cpu-icelake.dll',
+                     'ggml-cpu-alderlake.dll'):
+            self.assertIn(kept, staged)
+        self.assertTrue(os.path.isfile(os.path.join(out, 'whisper.cpp', 'ggml-vulkan.dll')))
+
+    def test_cpu_variants_without_the_baseline_fail_the_stage(self):
+        write(os.path.join(self.tmp.name, 'wcpp', 'ggml-cpu-haswell.dll'))
+        with self.assertRaises(SystemExit):
+            self.stage('app')
+
     def test_restaging_replaces_the_previous_variant(self):
         self.stage('f16')
         out = self.stage('q8_0')
         with open(os.path.join(out, 'models', 'variant.txt'), encoding='utf-8') as f:
             self.assertEqual(f.read().strip(), 'q8_0')
+
+
+MSI_023_FILES = os.path.join(REPO, 'tests', 'fixtures', 'msi-0.2.3-app-files.tsv')
+
+
+def msi_023_files():
+    """{path below the install folder: size} of the 0.2.3 app MSI (#15)."""
+    files = {}
+    with open(MSI_023_FILES, encoding='utf-8') as f:
+        for line in f:
+            if line.startswith('#') or not line.strip():
+                continue
+            size, path = line.rstrip('\n').split('\t')
+            files[path] = int(size)
+    return files
+
+
+def bundle_entries(files):
+    """{PyInstaller destination (below _internal/): size}, as whisperwriter.spec filters them."""
+    return {p[len('_internal/'):]: s for p, s in files.items() if p.startswith('_internal/')}
+
+
+class BundlePrune(unittest.TestCase):
+    """#15: the files whisperwriter.spec drops from the PyInstaller bundle (bundle_prune.keep)."""
+
+    def setUp(self):
+        import bundle_prune
+        self.keep = bundle_prune.keep
+        self.entries = bundle_entries(msi_023_files())
+        # control: the fixture was read, and holds files we know are in every build
+        self.assertGreater(len(self.entries), 400)
+        for known in ('python312.dll', 'PySide6/Qt6Core.dll', '_ssl.pyd'):
+            self.assertIn(known, self.entries)
+
+    def dropped(self):
+        return sorted(p for p in self.entries if not self.keep(p))
+
+    def test_the_unused_qt_files_are_dropped(self):
+        for dest in ('opengl32sw.dll', 'PySide6\\opengl32sw.dll', 'PySide6/Qt6Quick.dll',
+                     'PySide6/Qt6Pdf.dll', 'PySide6/plugins/generic/qtuiotouchplugin.dll',
+                     'PySide6/plugins/networkinformation/qnetworklistmanager.dll',
+                     'PySide6/plugins/platforminputcontexts/qtvirtualkeyboardplugin.dll'):
+            self.assertFalse(self.keep(dest), dest)
+
+    def test_what_the_app_loads_is_kept(self):
+        for dest in ('python312.dll', 'PySide6/Qt6Core.dll', 'PySide6/Qt6Gui.dll',
+                     'PySide6/Qt6Widgets.dll', 'PySide6/Qt6Network.dll', 'PySide6/QtNetwork.pyd',
+                     'PySide6/Qt6Svg.dll', 'PySide6/plugins/platforms/qwindows.dll',
+                     'PySide6/plugins/imageformats/qsvg.dll', 'PySide6/plugins/iconengines/qsvgicon.dll',
+                     'PySide6/plugins/styles/qmodernwindowsstyle.dll'):
+            self.assertTrue(self.keep(dest), dest)
+
+    def test_qts_openssl_and_tls_plugins_are_dropped_pythons_are_kept(self):
+        for dest in ('libssl-3-x64.dll', 'libcrypto-3-x64.dll', 'LIBCRYPTO-3-X64.DLL',
+                     'PySide6\\plugins\\tls\\qopensslbackend.dll',
+                     'PySide6/plugins/tls/qschannelbackend.dll',
+                     'PySide6/plugins/tls/qcertonlybackend.dll'):
+            self.assertFalse(self.keep(dest), dest)
+        # Python's OpenSSL: _ssl.pyd and _hashlib.pyd import these (HTTPS of the updater and
+        # the model download, sha256 of downloads)
+        for dest in ('libssl-3.dll', 'libcrypto-3.dll', '_ssl.pyd', '_hashlib.pyd'):
+            self.assertTrue(self.keep(dest), dest)
+
+    def test_the_opencc_build_and_cli_files_are_dropped_the_converter_is_kept(self):
+        for dest in ('opencc/clib/lib/opencc.lib', 'opencc\\clib\\lib\\marisa.lib',
+                     'opencc/clib/bin/opencc.exe', 'opencc/clib/include/opencc/opencc.h',
+                     'opencc/clib/lib/cmake/opencc/OpenCCConfig.cmake'):
+            self.assertFalse(self.keep(dest), dest)
+        kept = [p for p in self.entries if p.startswith('opencc') and self.keep(p)]
+        # the extension module, its C++ runtime and every dictionary and config stay
+        for dest in ('opencc/__init__.py', 'opencc/clib/opencc_clib.cp312-win_amd64.pyd',
+                     'opencc/clib/share/opencc/s2twp.json',
+                     'opencc/clib/share/opencc/TWPhrases.ocd2'):
+            self.assertTrue(self.keep(dest), dest)
+        self.assertTrue(any(p.startswith('opencc.libs/msvcp140') for p in kept), kept)
+        shared = [p for p in self.entries if p.startswith('opencc/clib/share/')]
+        self.assertGreater(len(shared), 30)
+        self.assertTrue(all(self.keep(p) for p in shared))
+
+    def test_against_the_0_2_3_bundle(self):
+        # what the rules take out of the 0.2.3 bundle, file by file
+        opencc_build = sorted(p for p in self.entries
+                              if re.match(r'opencc/clib/(bin|include|lib)/', p))
+        self.assertEqual(len(opencc_build), 34)
+        self.assertEqual(self.dropped(), sorted([
+            'libcrypto-3-x64.dll', 'libssl-3-x64.dll',
+            'PySide6/plugins/tls/qcertonlybackend.dll',
+            'PySide6/plugins/tls/qopensslbackend.dll',
+            'PySide6/plugins/tls/qschannelbackend.dll',
+            *opencc_build,
+        ]))
 
 
 class Licences(unittest.TestCase):
