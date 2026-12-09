@@ -23,6 +23,13 @@ MIN_SPEECH_MS = 250          # shorter islands (clicks, coughs) are dropped
 FLOOR_PERCENTILE = 10
 ABOVE_FLOOR_DB = 10.0        # speech is this far above the noise floor ...
 ABSOLUTE_FLOOR_DBFS = -55.0  # ... but never below this level
+# Frames quieter than this are digital silence (exact zeros, a muted stretch, a gap a recorder
+# left empty, at most dither noise of about -96 dBFS RMS): no room or microphone is that quiet
+# (the room tone in docs/transcriber-report.md is about -41 dBFS). They carry no information
+# about the noise floor, so the floor and the peak are estimated from the frames above this level only; without
+# that, more than FLOOR_PERCENTILE percent of zeros pull the floor to -120 dBFS, the threshold
+# drops to ABSOLUTE_FLOOR_DBFS and every pause of the real recording counts as speech.
+DIGITAL_SILENCE_DBFS = -80.0
 PEAK_PERCENTILE = 95
 
 Span = namedtuple('Span', 'start end')   # sample indices, end exclusive
@@ -65,8 +72,12 @@ def _runs(flags):
 
 
 def _speech_threshold(levels):
-    floor = float(np.percentile(levels, FLOOR_PERCENTILE))
-    peak = float(np.percentile(levels, PEAK_PERCENTILE))
+    """dBFS above which a frame is speech; +inf when the stream is all digital silence."""
+    audible = levels[levels > DIGITAL_SILENCE_DBFS]
+    if not len(audible):
+        return float('inf')
+    floor = float(np.percentile(audible, FLOOR_PERCENTILE))
+    peak = float(np.percentile(audible, PEAK_PERCENTILE))
     # Capping at "peak - ABOVE_FLOOR_DB" keeps a stream with no silence at all (floor == peak)
     # from being judged entirely non-speech.
     return max(min(floor + ABOVE_FLOOR_DB, peak - ABOVE_FLOOR_DB), ABSOLUTE_FLOOR_DBFS)
