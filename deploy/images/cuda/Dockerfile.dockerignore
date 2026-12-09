@@ -1,0 +1,6 @@
+# Allow-list: the CUDA image gets exactly these files from the repository root context.
+*
+!LICENSE
+!NOTICE
+!deploy/images/cuda/entrypoint.sh
+!deploy/images/cuda/licenses

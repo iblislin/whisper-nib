@@ -1,0 +1,5 @@
+# Allow-list: the Vulkan image gets exactly these files from the repository root context.
+*
+!LICENSE
+!NOTICE
+!deploy/images/vulkan/licenses

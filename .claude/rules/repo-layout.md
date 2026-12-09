@@ -16,7 +16,8 @@ No `paths:` on purpose: this applies whenever a file is created, moved or delete
 | Tests and fixtures | `tests/` (fixtures under `tests/fixtures/`) | next to the code |
 | Images, icons, fonts, sounds the app ships | `assets/` | |
 | Translations | `translations/` | |
-| The remote transcription server | `server/` | |
+| The remote transcription server's own code (gateway, key store) | `server/` | |
+| How the server is deployed: container image definitions (`deploy/images/<name>/Dockerfile`, each with its `Dockerfile.dockerignore` allow-list and `licenses/` notices); later the Compose project (`deploy/compose/`) and the Helm chart (`deploy/helm/`) (server plan Tasks 17-19, #21) | `deploy/` | `server/` (that is code the images run, not how they are built or run) |
 | Config overlays selected with `bin/whisper-profile` (`profiles/<name>.yaml`, read by ConfigManager by that relative path, after the user's profiles folder `app_paths.user_profiles_dir()`). Only the neutral example ships (#43); personal profiles live outside the repository | `profiles/` | `src/` (user-selectable data, not code) |
 
 **The root holds only:** `README.md`, `README.en.md`, `LICENSE`, `NOTICE`, `LICENSING.md`,

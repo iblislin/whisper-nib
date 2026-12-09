@@ -1,0 +1,12 @@
+# Allow-list: the gateway image gets exactly these files from the repository root context.
+# BuildKit reads this file because it sits next to the Dockerfile and is named after it.
+*
+!LICENSE
+!NOTICE
+!server/requirements.txt
+!server/keyauth.py
+!server/gateway
+!src/whisperwriter/__init__.py
+!src/whisperwriter/postprocess.py
+**/__pycache__
+**/*.pyc
