@@ -202,6 +202,24 @@ base font, converted by `px()`; the grid takes the page's width: a week column (
 | metric choice + totals (#73, user 2026-12-08) | `semantic_qt.LabeledButtonGroup`, three pairs in equal columns, `FIELD_MARGIN_EM` apart | the 365-day totals with thousands separators on the buttons, units 字 / 段 / token (words / dictations / tokens) in the labels; no title, no summary sentence, no old button group; the chosen button `primary` (`PRIMARY`, `PRIMARY_FOCUS` while the group has focus), the others the default grey | `button.css` `.ui.labeled.button` (see the table below) |
 | tooltip | the theme's `QToolTip` (`popup_text`) | date, weekday and all three numbers | `popup.css` |
 
+### 0.3.0 additions: the output token rate chart (#27, `src/whisperwriter/ui/token_rate_chart.py`)
+
+A line chart with area fill of tokens per second for each dictation, painted with `QPainter`
+(no QtCharts), on the 「狀態」 page between the facts table and the memory section, under its own
+`DividingHeader`. Fomantic has no chart, so these are WhisperNib's own, taken from tokens above
+where possible. Lengths are em of the base font. The Y axis starts at exactly 0, the X axis
+counts dictations from 1 (maintainer, #27). The length (50 / 100 / 200 / 500, a `ButtonGroup`:
+four short labels fit one row in both languages) is remembered in `ui-state.json`.
+
+| Part | Token(s) | Value | Source |
+|---|---|---|---|
+| line, area | `PRIMARY`, `CHART_LINE_EM`, `CHART_AREA_ALPHA` | `PRIMARY` line 0.16 em wide; the area under it `PRIMARY` at 20 % | the heatmap's blue; the alpha is ours |
+| grid lines | `CHART_GRID` (= `TABLE_ROW_BORDER`) | `rgba(34,36,38,.1)` | `table.css` row border |
+| axis lines | `CHART_AXIS` (= `BORDER_SEGMENT`) | `#D4D4D5` | `segment.css` border |
+| tick names | `CHART_LABEL_FONT_EM`, `CHART_LABEL_GAP_EM`, `HINT_TEXT` | `.85714286em`, 0.5 em | `.ui.sub.header` size, as the heatmap's names |
+| plot height | `CHART_HEIGHT_EM` | 12 em | ours |
+| hovered point | `CHART_POINT_EM`, `PRIMARY` | radius 0.3 em; the tooltip is the theme's `QToolTip` (`popup_text`) | `popup.css` |
+
 ### 0.2.2 additions: the labeled button (#73, `src/whisperwriter/semantic_qt/labeled_buttons.py`)
 
 A `ui labeled button` (a button joined to a `ui basic label`) used as one choice of a group. Every

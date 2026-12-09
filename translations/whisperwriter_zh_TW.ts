@@ -2707,6 +2707,29 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
+    <name>token_rate_chart</name>
+    <message>
+        <source>Output token rate</source>
+        <translation>輸出 token 速率</translation>
+    </message>
+    <message>
+        <source>Tokens per second, last {n} dictations</source>
+        <translation>每秒 token 數，最近 {n} 次口述</translation>
+    </message>
+    <message>
+        <source>How many recent dictations the chart shows</source>
+        <translation>圖表顯示最近幾次口述</translation>
+    </message>
+    <message>
+        <source>No dictation with a token count yet</source>
+        <translation>尚無含 token 數的口述紀錄</translation>
+    </message>
+    <message>
+        <source>Dictation {index}: {rate} tokens/s</source>
+        <translation>第 {index} 次口述：{rate} token/秒</translation>
+    </message>
+</context>
+<context>
     <name>transcripts</name>
     <message>
         <source>Export</source>

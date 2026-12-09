@@ -167,6 +167,16 @@ def daily_stats_path(environ=None):
     return os.path.join(user_data_dir(environ), DAILY_STATS_FILE)
 
 
+TOKEN_RATE_FILE = 'token-rate.bin'
+
+
+def token_rate_path(environ=None):
+    """The ring of output token rates behind the status page's chart (token_rate.py, #27): a
+    small binary file in the per-user data dir -- not in config.yaml, not in the rotated
+    recordings folder."""
+    return os.path.join(user_data_dir(environ), TOKEN_RATE_FILE)
+
+
 UI_STATE_FILE = 'ui-state.json'
 
 

@@ -691,6 +691,10 @@ class AppWindow(SettingsWindow):
         """The per-day dictation counters for the 「狀態」 page's heatmap (#16)."""
         self.status_page.set_activity_source(source)
 
+    def set_token_rate_source(self, source):
+        """`source(n)`: the last n output token rates, for the 「狀態」 page's chart (#27)."""
+        self.status_page.set_token_rate_source(source)
+
     def set_resource_sampler(self, sampler):
         """The ResourceSampler (ui.status_page) that measures memory off the GUI thread."""
         self.status_page.set_sampler(sampler)
