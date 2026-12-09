@@ -20,12 +20,22 @@ DROP_BINARIES = (
     'opengl32sw.dll', 'd3dcompiler_47.dll',
     'qt6quick', 'qt6qml', 'qt6pdf', 'qt6opengl', 'qt6virtualkeyboard', 'qt6designer',
     'qt6sql', 'qt6help', 'qt6uitools',
+    # #15: Qt's own OpenSSL. The PySide6 wheel ships libssl-3-x64.dll / libcrypto-3-x64.dll
+    # for Qt's TLS backend plugin, which loads them with LoadLibrary; nothing imports them
+    # (in 0.2.3 the only static importer of libcrypto-3-x64 is libssl-3-x64). The app uses
+    # QtNetwork only for QLocalServer/QLocalSocket, which never touch TLS. Python's own
+    # libssl-3.dll / libcrypto-3.dll (imported by _ssl.pyd and _hashlib.pyd; the updater and
+    # the model download are HTTPS through urllib + truststore) do not match these prefixes.
+    'libssl-3-x64', 'libcrypto-3-x64',
 )
 
 # Qt plugin folders dropped whole (only below a 'plugins' folder).
 DROP_PLUGIN_DIRS = (
     'qmltooling', 'sqldrivers', 'designer', 'virtualkeyboard', 'platforminputcontexts',
     'generic', 'networkinformation',
+    # #15: the TLS backends (openssl, schannel, cert-only) behind QSslSocket, which the app
+    # never creates; qopensslbackend.dll is what would load the -x64 OpenSSL above.
+    'tls',
 )
 
 

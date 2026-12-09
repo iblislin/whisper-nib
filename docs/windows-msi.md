@@ -15,7 +15,7 @@
 |---|---|
 | `%LOCALAPPDATA%\Programs\WhisperNib\WhisperNib.exe` | PyInstaller 的執行檔（視窗程式，沒有主控台） |
 | `…\_internal\` | Python、PySide6（Qt 6）、pydantic／pydantic-core（設定的 schema，`src/whisperwriter/config_models.py`）、assets、`default-config.yaml`、OpenCC 字典 |
-| `…\_internal\PySide6\plugins\` | 只留 `platforms`（`qwindows.dll`）、`styles`、`imageformats`、`iconengines`、`tls` 等 Widgets 用得到的；`whisperwriter.spec` 刪掉 `opengl32sw.dll`（約 20 MB）、Qt Quick／Qml／Pdf 與 `platforminputcontexts`。Windows 的中文輸入法（IME）由 `qwindows.dll` 本身處理，不需要任何 input-context plugin |
+| `…\_internal\PySide6\plugins\` | 只留 `platforms`（`qwindows.dll`）、`styles`、`imageformats`、`iconengines` 等 Widgets 用得到的；`whisperwriter.spec` 依 `packaging/windows/bundle_prune.py` 刪掉 `opengl32sw.dll`（約 20 MB）、Qt Quick／Qml／Pdf、`platforminputcontexts` 與 `tls`（#15，見下方「bundle 瘦身」）。Windows 的中文輸入法（IME）由 `qwindows.dll` 本身處理，不需要任何 input-context plugin |
 | `…\_internal\assets\whisper-tokenizer.json`、`…\_internal\tokenizers\` | 0.2.0-rc.6 起：設定視窗的 token 計數器（初始提示詞、自訂詞彙；`src/whisperwriter/prompt_budget.py`）用的多語系 Whisper tokenizer（MIT，取自 openai/whisper-large-v3-turbo）與 Hugging Face `tokenizers` 套件（Apache-2.0）。Windows 安裝版沒有 Hugging Face 模型快取，所以計數器靠這兩樣；`huggingface_hub` 仍不放進 bundle（`tokenizers` 只在 `from_pretrained` 才用到它），但鎖定檔為了 `pip check` 還是列了它和它的相依套件。凍結後的 `--selftest` 會數 `TOKEN_PROBE`（`Claude Code, glab snippet, MCP`）並回報 token 數，CI 與 `smoke-expect.json` 的 `token_probe_count`（11）比對 |
 | `…\whisper.cpp\` | `whisper-server.exe`、`whisper.dll`、`ggml*.dll`（每種 CPU 指令集一個 `ggml-cpu-*.dll`、`ggml-vulkan.dll`）、MSVC runtime DLL |
 | `%LOCALAPPDATA%\WhisperNib\models\ggml-whisper-turbo-zhtw-r3.2-q8_0.bin`（f16 版是 `-f16.bin`；0.2.0 以前的完整版裝的是舊檔名 `ggml-breeze-turbo-r32-q8_0.bin`，程式照樣認得，#42） | 0.2.0-rc.6 起，完整版把內建的模型裝在**使用者的模型資料夾**（和程式內「下載模型」存放的地方相同），檔名與下載的相同；它是 WiX 的**永久元件**（`Permanent="yes"`），所以升級（兩個方向都一樣：手動把純程式版裝在完整版上也不會刪掉它）與解除安裝都不動它，解除安裝後要自己刪（0.8–1.5 GB）。CI 的「裝純程式版在完整版上」步驟斷言模型還在、而且程式選中它，解除安裝步驟斷言它還在；0.2.2 起另外實測「先裝上一個公開版本的完整版／純程式版，再裝這次建置的 MSI」（`ci.py previous-upgrade-test`，#6，見下方建置流程）：模型留著並被使用。（原本從 `win-v0.2.0` 完整版升級的 `legacy-upgrade-test` 已移除：0.2.0 的安裝檔內嵌舊的更新權杖，不放在這個公開 repo。）**純程式版沒有這個元件**；解析順序見 `docs/models.md` |
@@ -46,6 +46,14 @@
 ### OpenCC
 
 Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會退回 PyPI 的 `opencc` 套件（PR #1 那時加的）。bundle 用 `collect_data_files('opencc')` 帶上字典。`tests/test_windows_default_config.py` 在這台 Linux 上把同一批文字分別送進 CLI 與 PyPI 套件，s2tw／s2twp／t2s 與完整後處理結果都相同；CI 的 selftest 再在 Windows 上比對 `packaging/windows/smoke-expect.json` 的固定字串。
+
+### bundle 瘦身（#15）
+
+規則在 `packaging/windows/bundle_prune.py`（spec 只呼叫 `keep()`），`tests/test_windows_ci.py` 的 `BundlePrune` 拿 0.2.3 純程式版 MSI 的實際檔案清單（`tests/fixtures/msi-0.2.3-app-files.tsv`，從 MSI 的 File／Component／Directory 表讀出）逐檔核對刪掉哪些。`upx=False` 與不 strip 維持不變（防毒誤判、Qt DLL 相容性；MSVC 編的 DLL 除錯資訊本來就在不隨包的 `.pdb`）。
+
+| 刪掉的 | 0.2.3 解開後的大小 | 為什麼可以刪 |
+|---|---|---|
+| Qt 的 OpenSSL（`libssl-3-x64.dll`、`libcrypto-3-x64.dll`）與 `PySide6\plugins\tls\` 三個 TLS backend | 8.49 MiB | 只有 Qt 的 `qopensslbackend.dll` 會用 `LoadLibrary` 載入 `-x64` 那份（沒有任何檔案靜態 import 它，除了 `libssl-3-x64` 自己 import `libcrypto-3-x64`）。程式的 QtNetwork 只用 `QLocalServer`／`QLocalSocket`（單一執行個體與修正視窗的 IPC），從不建立 `QSslSocket`。Python 自己那份 `libssl-3.dll`／`libcrypto-3.dll`（`_ssl.pyd`、`_hashlib.pyd` import 它；更新程式與模型下載走 `urllib` ＋ `truststore` 的 HTTPS）**保留** |
 
 ## 修正視窗的快捷鍵（Windows）
 

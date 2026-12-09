@@ -152,9 +152,25 @@ class BundlePrune(unittest.TestCase):
                      'PySide6/plugins/styles/qmodernwindowsstyle.dll'):
             self.assertTrue(self.keep(dest), dest)
 
+    def test_qts_openssl_and_tls_plugins_are_dropped_pythons_are_kept(self):
+        for dest in ('libssl-3-x64.dll', 'libcrypto-3-x64.dll', 'LIBCRYPTO-3-X64.DLL',
+                     'PySide6\\plugins\\tls\\qopensslbackend.dll',
+                     'PySide6/plugins/tls/qschannelbackend.dll',
+                     'PySide6/plugins/tls/qcertonlybackend.dll'):
+            self.assertFalse(self.keep(dest), dest)
+        # Python's OpenSSL: _ssl.pyd and _hashlib.pyd import these (HTTPS of the updater and
+        # the model download, sha256 of downloads)
+        for dest in ('libssl-3.dll', 'libcrypto-3.dll', '_ssl.pyd', '_hashlib.pyd'):
+            self.assertTrue(self.keep(dest), dest)
+
     def test_against_the_0_2_3_bundle(self):
-        # 0.2.3 was built with these rules already applied, so nothing in it matches them
-        self.assertEqual(self.dropped(), [])
+        # what the rules take out of the 0.2.3 bundle, file by file
+        self.assertEqual(self.dropped(), sorted([
+            'libcrypto-3-x64.dll', 'libssl-3-x64.dll',
+            'PySide6/plugins/tls/qcertonlybackend.dll',
+            'PySide6/plugins/tls/qopensslbackend.dll',
+            'PySide6/plugins/tls/qschannelbackend.dll',
+        ]))
 
 
 class Licences(unittest.TestCase):
