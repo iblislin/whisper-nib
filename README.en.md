@@ -11,6 +11,8 @@
 
 WhisperNib is a dictation tool for Windows: press a hotkey, speak, and the recognised text (Traditional Chinese, mixed Chinese and English is fine) is pasted into the window you are working in. Recognition runs on your own computer by default (whisper.cpp, on the graphics card through Vulkan or else on the processor) with whisper-turbo-zhtw r3.2, a fine-tune of Whisper large-v3-turbo that is bundled in the installer: no network is needed and recordings never leave the machine. You can also point it at OpenAI or a compatible transcription API.
 
+<p align="center"><img src="docs/images/main-window.en.png" alt="WhisperNib main window: the Status page" width="720"></p>
+
 - [Install](#install)
 - [First run](#first-run)
 - [Recording and recording modes](#recording-and-recording-modes)
