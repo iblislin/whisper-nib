@@ -173,7 +173,7 @@ class LogoColours(unittest.TestCase):
 
 
 class Logo(unittest.TestCase):
-    def test_ww_logo_png_is_256_px(self):
+    def test_whispernib_logo_png_is_256_px(self):
         self.assertEqual(load(os.path.join(ASSETS, 'whispernib-logo.png')).size().toTuple(), (256, 256))
 
     def test_ico_holds_every_size_from_16_to_256(self):
