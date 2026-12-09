@@ -218,8 +218,13 @@ class ProbeRuns(unittest.TestCase):
         self.assertEqual(result['blocks_dropped_by_ring'], 0, result)
 
     def test_an_overflow_the_device_reports_is_counted_by_the_recorder(self):
+        # The fake device is real-time: on a loaded machine its thread can come late, and a
+        # block older than the ring (100 ms by default) is "overwritten", which sends one more
+        # input_overflow flag of its own. A ring far longer than the whole run (a few seconds)
+        # makes that impossible, so the only flags sent are the two injected ones.
         result = stall_probe.run_probe(latency=0.0, chars=10, typing='worker', bursts=1,
-                                       inject_overflow_at=(10, 20), app=APP)
+                                       inject_overflow_at=(10, 20), ring_ms=600_000, app=APP)
+        self.assertEqual(result['blocks_dropped_by_ring'], 0, result)
         self.assertEqual(result['overflow_flags_sent'], 2)
         self.assertEqual(result['overflow_flags_counted'], 2)
         audio_stats.flush()

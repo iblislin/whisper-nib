@@ -693,7 +693,14 @@ class NoticeBadgeTests(unittest.TestCase):
         badge.show_notice('↻ replaced 5 chars', '#2e7d32', hide_ms=50)
         self.assertEqual(badge.text(), '↻ replaced 5 chars')
         self.assertTrue(badge.isVisible())
-        QTest.qWait(200)
+        # The hide is armed for the requested delay (what a fixed sleep used to infer) ...
+        self.assertTrue(badge._hide_timer.isActive())
+        self.assertEqual(badge._hide_timer.interval(), 50)
+        # ... and then happens. Wait on the state with a generous deadline instead of a fixed
+        # 200 ms: a starved process may run a 50 ms timer much later than 150 ms after it is due.
+        deadline = time.monotonic() + 10
+        while badge.isVisible() and time.monotonic() < deadline:
+            QTest.qWait(10)
         self.assertFalse(badge.isVisible())
 
 
