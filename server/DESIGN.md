@@ -5,7 +5,8 @@ Status: draft, 2026-12-05. Agreed in discussion; beyond the snapshot only the se
 ## What the OpenAPI spec covers, and what this document covers
 
 The **contract** — endpoints, fields, types, status codes, which fields are WhisperNib
-extensions — lives only in `docs/api/openapi.yaml` (0.2.1). This document does not restate it.
+extensions — will live only in `docs/api/openapi.yaml`, which #19 (0.3.0) creates. This document
+does not restate it.
 It covers what a contract cannot express: how the server is built, deployed and operated.
 
 ## Architecture

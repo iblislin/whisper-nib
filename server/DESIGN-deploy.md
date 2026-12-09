@@ -80,10 +80,9 @@ agent.
 
 ## Registry and supply chain
 
-- Base images and packages pulled through the internal mirrors (Harbor proxy, pip mirror), which
-  a Dockerfile, CI config or dependency manifest prefers over the upstream defaults (the
-  maintainer's own mirror policy); published images go to the internal Harbor (and
-  optionally GHCR, private).
+- Base images and packages can be pulled through a pull-through mirror or a private registry
+  (configurable, e.g. a `BASE_REGISTRY` build argument) instead of the upstream defaults;
+  published images go to a container registry chosen by the operator.
 - Pin base images by digest; images built in CI only; SBOM + licence notices (NVIDIA runtime
   wheels, ffmpeg if still present) inside the image under `/licenses`.
 

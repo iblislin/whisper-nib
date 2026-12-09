@@ -77,8 +77,8 @@ transcription. Blue outline: the external identity provider (not ours).
 ## Open questions
 
 1. ~~Who are the users?~~ **Decided 2026-12-05:** first provider **Microsoft Entra ID** (the
-   hospital tenant): standard OIDC; gate on the tenant id (`tid`) and, for finer control, group
-   claims. Second provider for other users: the **self-hosted GitLab** (git-host), which is a
+   operator's tenant): standard OIDC; gate on the tenant id (`tid`) and, for finer control, group
+   claims. Second provider for other users: a **self-hosted GitLab**, which is a
    native OIDC provider — gate on its `groups_direct` claim. Both are native OIDC, so **Dex is
    not needed**; it would only come back if GitHub sign-in is ever wanted. Multiple providers at
    once, one account per (provider, subject).
