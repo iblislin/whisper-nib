@@ -70,6 +70,7 @@ from whisperwriter import config_models
 from whisperwriter import load_progress
 from whisperwriter import pdeathsig
 from whisperwriter import pe_resources
+from whisperwriter import transcribe_progress
 from whisperwriter import whispercpp_tokens
 from whisperwriter import win_job
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
@@ -128,6 +129,11 @@ _FTYPE_LINE = re.compile(r'whisper_model_load: ftype\s*=\s*(\d+)')
 # shape in which v1.9.6 would put transcribed text on its stdout. Never written anywhere.
 _SEGMENT_LINE = re.compile(r'^\s*\[\d{2}:\d{2}:\d{2}\.\d{3} --> \d{2}:\d{2}:\d{2}\.\d{3}\]')
 _TEXT_PRINTING_FLAGS = ('-pr', '--print-realtime')
+# `-pp` / --print-progress (server.cpp whisper_print_progress_callback, measured with v1.9.6 on a
+# 77 s recording): one line "whisper_print_progress_callback: progress =  28%" per decoding window
+# of a request, on stderr, carrying no text. The app turns it on (build_server_command) and reads
+# the number for the floating label's bar (0.3.0); the lines are not written to the log.
+_PROGRESS_LINE = re.compile(r'whisper_print_progress_callback: progress =\s*(\d+)%')
 
 # Tray notifications (English source, translated when raised; zh_TW for the colleague).
 NOTICE_TITLE = 'WhisperNib'
@@ -592,7 +598,7 @@ def build_server_command(opts, port, file_args=None):
     model_arg, vad_arg = file_args or (opts['model_path'], opts['vad_model_path'])
     cmd = [opts['server_path'], '-m', model_arg,
            '--host', '127.0.0.1', '--port', str(port),
-           '-t', str(opts['threads'])]
+           '-t', str(opts['threads']), '-pp']
     if not opts['use_gpu']:
         cmd.append('-ng')
     flash_attn = opts.get('flash_attn', 'auto')
@@ -783,6 +789,9 @@ class WhisperCppServer:
         self.load_s = None
         # Called with every log line (on the log reader thread): the first load's progress (#51).
         self.line_hook = None
+        # Called with the server's decoding progress (0..1) while a request runs, on the log
+        # reader thread; set by the backend for one request at a time (0.3.0).
+        self.progress_hook = None
 
     # lifecycle
 
@@ -863,6 +872,15 @@ class WhisperCppServer:
                 line = raw.decode('utf-8', errors='replace').rstrip('\r\n')
                 if not line.strip() or _SEGMENT_LINE.match(line):
                     continue   # blank, or a transcribed segment: kept nowhere
+                progress = _PROGRESS_LINE.search(line)
+                if progress:
+                    hook = self.progress_hook
+                    if hook is not None:
+                        try:
+                            hook(int(progress.group(1)) / 100.0)
+                        except Exception:  # noqa: BLE001 -- a progress display never stops the log
+                            pass
+                    continue   # a counter, not log material: three or four of them per request
                 device_log.feed(line)
                 hook = self.line_hook
                 if hook is not None:
@@ -1180,7 +1198,15 @@ class WhisperCppBackend:
                                               f'{getattr(self.server.proc, "returncode", None)})')
                     fields = build_request_fields(self.opts, self.prompt_tokens)
                     t0 = time.monotonic()
-                    text = text_from_response(self.server.infer(fields, wav))
+                    progress = transcribe_progress.current()
+                    reporting = progress is not None and progress.active
+                    if reporting:
+                        self.server.progress_hook = progress.report     # 0.3.0: the bar's real value
+                    try:
+                        text = text_from_response(self.server.infer(fields, wav))
+                    finally:
+                        if reporting:
+                            self.server.progress_hook = None
                     self.server_log.event(f'request {n}: {seconds:.1f} s audio -> {len(text.strip())} chars '
                                           f'in {time.monotonic() - t0:.2f} s on {self.vendor}')
                     return text

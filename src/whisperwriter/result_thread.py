@@ -34,6 +34,7 @@ from PySide6.QtCore import QMutex, QThread, Signal
 from whisperwriter import audio_stats
 from whisperwriter.config_models import SAMPLE_RATE
 from whisperwriter.sound_devices import resolve_input_device
+from whisperwriter.transcribe_progress import Progress
 from whisperwriter.transcription import SessionSegment, transcribe
 from whisperwriter.utils import ConfigManager
 
@@ -70,6 +71,9 @@ class ResultThread(QThread):
     statusSignal = Signal(str)
     resultSignal = Signal(str)
     levelSignal = Signal(float)      # peak of each 30 ms block, 0..1, for the REC label's waveform
+    # How far a long transcription has got, a float 0..1, and None when the bar goes away; only a
+    # take longer than one Whisper window emits it (0.3.0, transcribe_progress.py)
+    progressSignal = Signal(object)
 
     def __init__(self, local_model=None):
         super().__init__()
@@ -128,7 +132,8 @@ class ResultThread(QThread):
             self.statusSignal.emit('transcribing')
             ConfigManager.console_print('Transcribing...')
             started = time.time()
-            text = transcribe(audio, self.local_model)
+            with Progress(self.audio_seconds, self.progressSignal.emit):
+                text = transcribe(audio, self.local_model)
             elapsed = time.time() - started
             ConfigManager.console_print(
                 f'Transcription completed in {elapsed:.2f} seconds. Post-processed line: {text}')
