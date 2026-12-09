@@ -38,6 +38,10 @@ import keyauth
 
 KeyConfigError = keyauth.KeyConfigError
 
+
+class KeyLimitError(ValueError):
+    """The owner already holds as many active keys as issue(max_active=...) allows."""
+
 CACHE_TTL_S = 30
 KEY_PREFIX = 'wn_'
 _KEY_RE = re.compile(r'^wn_[A-Za-z0-9_-]{43}$')
@@ -151,10 +155,16 @@ class KeyStore:
 
     # ---- writing ---------------------------------------------------------------------------
 
-    def issue(self, owner, name, expires=None, allowed_models=None, role='user'):
+    def issue(self, owner, name, expires=None, allowed_models=None, role='user',
+              max_active=None):
         """Create a key and return its plaintext, the only time it exists outside the caller.
         `owner` is (provider, subject); `expires` an absolute time (epoch seconds) or None;
-        `allowed_models` a list of model ids or None for every model."""
+        `allowed_models` a list of model ids or None for every model.
+
+        `max_active`: raise KeyLimitError, writing nothing, when the owner already holds that
+        many active (unrevoked, unexpired) keys. The count and the insert happen in one
+        BEGIN IMMEDIATE transaction, so concurrent callers (threads, or other processes on the
+        same file) cannot all pass the check and exceed the limit together."""
         provider, subject = owner
         if not provider or not subject or not isinstance(provider, str) \
                 or not isinstance(subject, str):
@@ -173,6 +183,14 @@ class KeyStore:
             raise ValueError('role must be one of %s' % ', '.join(ROLES))
         key = KEY_PREFIX + secrets.token_urlsafe(32)
         with closing(self._connect()) as db, db:
+            db.execute('BEGIN IMMEDIATE')       # the write lock before the count is read
+            if max_active is not None:
+                held = db.execute('SELECT COUNT(*) FROM keys WHERE owner_provider = ? AND '
+                                  'owner_subject = ? AND revoked IS NULL AND '
+                                  '(expires IS NULL OR expires > ?)',
+                                  (provider, subject, now)).fetchone()[0]
+                if held >= max_active:
+                    raise KeyLimitError('the owner already holds %d active keys' % held)
             db.execute('INSERT INTO keys (prefix, hash, owner_provider, owner_subject, name, '
                        'created, expires, revoked, allowed_models, role) '
                        'VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)',
@@ -192,14 +210,31 @@ class KeyStore:
 
     # ---- reading ---------------------------------------------------------------------------
 
-    def list(self, owner=None):
-        """The keys' records, oldest first, optionally only `owner`'s (provider, subject)."""
+    def list(self, owner=None, limit=None, newest_first=False):
+        """The keys' records, oldest first (or newest first), optionally only `owner`'s
+        (provider, subject) and at most `limit` of them."""
         sql, args = 'SELECT %s FROM keys' % _COLUMNS, ()
         if owner is not None:
             sql += ' WHERE owner_provider = ? AND owner_subject = ?'
             args = tuple(owner)
+        sql += ' ORDER BY id DESC' if newest_first else ' ORDER BY id'
+        if limit is not None:
+            sql += ' LIMIT ?'
+            args += (int(limit),)
         with closing(self._connect()) as db:
-            return [_record(row) for row in db.execute(sql + ' ORDER BY id', args)]
+            return [_record(row) for row in db.execute(sql, args)]
+
+    def get(self, key_id):
+        """The record with this id, or None."""
+        with closing(self._connect()) as db:
+            row = db.execute('SELECT %s FROM keys WHERE id = ?' % _COLUMNS,
+                             (key_id,)).fetchone()
+        return None if row is None else _record(row)
+
+    def count(self):
+        """How many keys there are, revoked and expired ones included."""
+        with closing(self._connect()) as db:
+            return db.execute('SELECT COUNT(*) FROM keys').fetchone()[0]
 
     def lookup(self, presented):
         """The KeyRecord of a valid, unrevoked, unexpired key, else None.

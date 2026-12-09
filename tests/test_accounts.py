@@ -1,0 +1,1008 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+The account service (server/accounts/, server plan Task 15; #20, server/DESIGN-accounts.md):
+OpenID Connect sign-in, gated on ID-token claims, and self-service API keys.
+
+The identity provider is tests/accounts_fake_idp.py, in process, with a throwaway RSA key; no
+tenant, client id, secret or host here is real. The browser is a TestClient on an https base URL
+(the session cookie is `Secure`, so an http client would never send it back).
+
+Without the account service's dependencies (server/requirements-dev.txt) this module skips at
+class level (a module-level SkipTest would crash tools/run_tests_parallel.py); CI's gateway-unit
+job sets REQUIRE_GATEWAY_DEPS=1.
+
+Run: REQUIRE_GATEWAY_DEPS=1 PYTHONPATH=src:server ~/venv/whisper-nib-gateway/bin/python -m unittest tests.test_accounts -v
+"""
+import contextlib
+import io
+import logging
+import os
+import re
+import socket
+import sqlite3
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.parse
+from unittest import mock
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+for _p in (os.path.join(REPO, 'server'), os.path.join(REPO, 'src'), REPO):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+MISSING = None
+try:
+    import fastapi  # noqa: F401
+    import httpx
+    import joserfc  # noqa: F401
+    import uvicorn
+    import yaml
+    from fastapi.testclient import TestClient
+
+    from accounts import admins as admins_mod
+    from accounts import app as accounts_app
+    from accounts import bootstrap_admin, config, oidc
+    from gateway import accounting, keys
+
+    from tests import accounts_fake_idp as fake
+except ImportError as _missing:
+    if os.environ.get('REQUIRE_GATEWAY_DEPS') == '1':
+        raise
+    MISSING = ('account service dependencies missing (%s); install server/requirements-dev.txt, '
+               'see the module docstring' % _missing.name)
+
+NOON = 1_800_000_000 - (1_800_000_000 % 86400) + 12 * 3600
+PUBLIC = 'https://accounts.example.test'
+TENANT = 'tenant-a'
+OTHER_TENANT = 'tenant-b'
+GROUP_OK = 'group-ok'
+GITLAB_GROUP = 'team/whisper'
+SECRET = 'SECRET-VALUE-0123456789-abcdef'
+COOKIE = '__Host-wn_session'
+KEY_RE = re.compile(r'wn_[A-Za-z0-9_-]{43}')
+
+
+class Clock:
+    def __init__(self, now=float(NOON)):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+
+@contextlib.contextmanager
+def captured_logs():
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    root = logging.getLogger()
+    old = root.level
+    root.addHandler(handler)
+    root.setLevel(logging.DEBUG)
+    try:
+        yield stream
+    finally:
+        root.removeHandler(handler)
+        root.setLevel(old)
+
+
+def csrf_of(page):
+    return re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+
+
+@unittest.skipIf(MISSING, MISSING)
+class AccountsCase(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = self._tmp.name
+        self.addCleanup(self._tmp.cleanup)
+        self.clock = Clock()
+        self.db = os.path.join(self.tmp, 'keys.db')
+        self.idps = {
+            'entra': fake.FakeIdP('https://entra.idp.test/%s/v2.0' % TENANT, 'client-entra',
+                                  SECRET, self.clock),
+            'corp': fake.FakeIdP('https://corp.idp.test/%s/v2.0' % TENANT, 'client-corp',
+                                 SECRET + '-corp', self.clock),
+            'gitlab': fake.FakeIdP('https://gitlab.idp.test', 'client-gitlab',
+                                   SECRET + '-gitlab', self.clock)}
+        self.write_providers()
+        self.client = self.browser()
+
+    # ---- fixtures --------------------------------------------------------------------------
+
+    def secret_file(self, name, value):
+        path = os.path.join(self.tmp, name)
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(value + '\n')       # a trailing newline, as an editor or `echo` leaves one
+        return path
+
+    def write_providers(self, mutate=None):
+        entries = [
+            {'id': 'entra', 'issuer_url': self.idps['entra'].issuer,
+             'client_id': 'client-entra', 'client_secret_file':
+             self.secret_file('entra.secret', self.idps['entra'].client_secret),
+             'scopes': ['openid', 'profile'], 'gate': [{'claim': 'tid', 'equals': TENANT}]},
+            {'id': 'corp', 'issuer_url': self.idps['corp'].issuer, 'client_id': 'client-corp',
+             'client_secret_file': self.secret_file('corp.secret', self.idps['corp'].client_secret),
+             'gate': [{'claim': 'tid', 'equals': TENANT},
+                      {'claim': 'groups', 'contains_any': [GROUP_OK, 'group-also']}]},
+            {'id': 'gitlab', 'issuer_url': self.idps['gitlab'].issuer, 'client_id': 'client-gitlab',
+             'client_secret_file': self.secret_file('gitlab.secret',
+                                                    self.idps['gitlab'].client_secret),
+             'gate': {'claim': 'groups_direct', 'contains_any': [GITLAB_GROUP]}}]
+        if mutate:
+            mutate(entries)
+        self.providers_file = os.path.join(self.tmp, 'providers.yaml')
+        with open(self.providers_file, 'w', encoding='utf-8') as f:
+            yaml.safe_dump(entries, f)
+
+    def settings(self, **over):
+        values = {'providers_file': self.providers_file, 'public_url': PUBLIC,
+                  'key_db': self.db, 'session_secret_file': self.secret_file('session', 'k' * 40)}
+        values.update(over)
+        return config.Settings(_env_file=None, **values)
+
+    def make_app(self, **settings):
+        return accounts_app.create_app(self.settings(**settings),
+                                       http_client=fake.http_client(*self.idps.values()),
+                                       clock=self.clock)
+
+    def browser(self, **settings):
+        client = TestClient(self.make_app(**settings), base_url=PUBLIC, follow_redirects=False)
+        client.__enter__()
+        self.addCleanup(client.__exit__, None, None, None)
+        return client
+
+    @property
+    def store(self):
+        return keys.KeyStore(self.db, clock=self.clock)
+
+    @property
+    def accounting(self):
+        return accounting.Accounting(self.db, clock=self.clock)
+
+    # ---- the browser's moves ---------------------------------------------------------------
+
+    def claims(self, provider, sub):
+        if provider == 'gitlab':
+            return {'sub': sub, 'groups_direct': [GITLAB_GROUP]}
+        base = {'sub': sub, 'tid': TENANT}
+        return {**base, 'groups': [GROUP_OK]} if provider == 'corp' else base
+
+    def callback(self, provider='entra', sub='alice', client=None, claims=None, **tamper):
+        """Drive /login then the provider then /callback; the callback's response."""
+        client = client or self.client
+        start = client.get('/login/%s' % provider)
+        self.assertEqual(start.status_code, 302, start.text)
+        url = self.idps[provider].authorize(
+            start.headers['location'], claims if claims is not None else self.claims(provider, sub),
+            **tamper)
+        return client.get(url)
+
+    def sign_in(self, provider='entra', sub='alice', client=None, **kw):
+        client = client or self.client
+        response = self.callback(provider, sub, client, **kw)
+        self.assertEqual(response.status_code, 303, response.text)
+        self.assertEqual(response.headers['location'], '/keys')
+        return client
+
+    def other_browser(self, provider='entra', sub='bob'):
+        client = self.browser()
+        return self.sign_in(provider, sub, client)
+
+    def csrf(self, client):
+        return csrf_of(client.get('/keys').text)
+
+    def issue(self, client, name='laptop', expires_days='30', **form):
+        return client.post('/keys', data={'csrf': self.csrf(client), 'name': name,
+                                          'expires_days': expires_days, **form})
+
+    def audit(self, action):
+        return self.accounting.audit_rows(action)
+
+
+# ---- sign-in ------------------------------------------------------------------------------
+
+class SignInTest(AccountsCase):
+    def test_login_with_gate_claim_ok(self):
+        start = self.client.get('/login/entra')
+        self.assertEqual(start.status_code, 302)
+        parts = urllib.parse.urlsplit(start.headers['location'])
+        query = dict(urllib.parse.parse_qsl(parts.query))
+        self.assertEqual((parts.scheme, parts.netloc, parts.path),
+                         ('https', 'entra.idp.test', '/%s/v2.0/authorize' % TENANT))
+        self.assertEqual(query['redirect_uri'], PUBLIC + '/callback/entra')
+        self.assertEqual(query['client_id'], 'client-entra')
+        self.assertEqual(set(query['scope'].split()), {'openid', 'profile'})
+        self.assertEqual(query['code_challenge_method'], 'S256')
+        self.assertGreaterEqual(len(query['state']), 32)
+        self.assertGreaterEqual(len(query['nonce']), 32)
+        self.assertNotEqual(query['state'], query['nonce'])
+        callback = self.idps['entra'].authorize(start.headers['location'],
+                                                {'sub': 'alice', 'tid': TENANT})
+        done = self.client.get(callback)
+        self.assertEqual((done.status_code, done.headers['location']), (303, '/keys'))
+        self.assertEqual(self.client.get('/keys').status_code, 200)
+        self.assertEqual([(r.actor, r.target, r.detail) for r in self.audit('sign_in')],
+                         [('entra:alice', 'entra', {'result': 'ok'})])
+
+    def test_state_and_nonce_differ_between_logins(self):
+        first = urllib.parse.parse_qs(urllib.parse.urlsplit(
+            self.client.get('/login/entra').headers['location']).query)
+        second = urllib.parse.parse_qs(urllib.parse.urlsplit(
+            self.client.get('/login/entra').headers['location']).query)
+        self.assertNotEqual(first['state'], second['state'])
+        self.assertNotEqual(first['nonce'], second['nonce'])
+        self.assertNotEqual(first['code_challenge'], second['code_challenge'])
+
+    def test_session_cookie_is_secure_httponly_samesite_lax(self):
+        response = self.callback()
+        cookie = response.headers['set-cookie'].lower()
+        self.assertIn('secure', cookie)
+        self.assertIn('httponly', cookie)
+        self.assertIn('samesite=lax', cookie)
+        login = self.client.get('/login/entra')
+        for header in login.headers.get_list('set-cookie'):
+            self.assertTrue(all(attr in header.lower() for attr in
+                                ('secure', 'httponly', 'samesite=lax')), header)
+
+    def test_session_cookie_uses_the_host_prefix(self):
+        # __Host-: the browser refuses it unless it is Secure, Path=/ and has no Domain, so a
+        # sibling subdomain cannot plant or overwrite it
+        for response in (self.client.get('/login/entra'), self.callback()):
+            headers = response.headers.get_list('set-cookie')
+            self.assertEqual(len(headers), 1)
+            parts = [p.strip().lower() for p in headers[0].split(';')]
+            self.assertTrue(parts[0].startswith('__host-wn_session='), parts[0])
+            self.assertIn('secure', parts)
+            self.assertIn('path=/', parts)
+            self.assertFalse([p for p in parts if p.startswith('domain')], parts)
+        out = self.client.post('/logout', data={'csrf': self.csrf(self.client)})
+        parts = [p.strip().lower() for p in out.headers['set-cookie'].split(';')]
+        self.assertTrue(parts[0].startswith('__host-wn_session='), parts[0])
+        self.assertTrue('secure' in parts and 'path=/' in parts, parts)   # else it cannot delete
+        self.assertEqual(self.client.get('/keys').status_code, 303)
+
+    def test_unknown_provider_is_404(self):
+        self.assertEqual(self.client.get('/login/nope').status_code, 404)
+        self.assertEqual(self.client.get('/callback/nope?code=x&state=y').status_code, 404)
+
+    def test_wrong_tenant_rejected(self):
+        response = self.callback('entra', claims={'sub': 'mallory', 'tid': OTHER_TENANT})
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.client.get('/keys').status_code, 303)    # not signed in
+        rows = self.audit('sign_in')
+        self.assertEqual([(r.actor, r.detail) for r in rows],
+                         [('entra:mallory', {'result': 'denied'})])
+        self.assertNotIn(OTHER_TENANT, response.text)       # the page never echoes claims
+
+    def test_missing_gate_claim_rejected(self):
+        response = self.callback('entra', claims={'sub': 'mallory'})
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.audit('sign_in')[0].detail, {'result': 'denied'})
+
+    def test_group_gate(self):
+        self.sign_in('corp', 'alice')                                    # tid and group both fit
+        denied = (
+            {'sub': 'x', 'tid': TENANT, 'groups': ['some-other-group']},
+            {'sub': 'x', 'tid': TENANT},                                 # no groups claim at all
+            {'sub': 'x', 'tid': OTHER_TENANT, 'groups': [GROUP_OK]},     # group fits, tenant not
+            {'sub': 'x', 'tid': TENANT, 'groups': 'group-ok-and-more'})  # a string is not a member
+        for claims in denied:
+            client = self.browser()
+            self.assertEqual(self.callback('corp', client=client, claims=claims).status_code, 403,
+                             claims)
+        self.sign_in('corp', 'carol', client=self.browser(),
+                     claims={'sub': 'carol', 'tid': TENANT, 'groups': ['x', 'group-also']})
+
+    def test_gitlab_groups_direct_gate(self):
+        self.sign_in('gitlab', 'alice')
+        outsider = self.callback('gitlab', client=self.browser(),
+                                 claims={'sub': 'eve', 'groups_direct': ['other/group']})
+        self.assertEqual(outsider.status_code, 403)
+
+    def test_same_subject_at_two_providers_is_two_accounts(self):
+        a = self.sign_in('entra', 'same-sub', client=self.browser())
+        b = self.sign_in('gitlab', 'same-sub', client=self.browser())
+        self.issue(a, 'from-entra')
+        self.assertIn('from-entra', a.get('/keys').text)
+        self.assertNotIn('from-entra', b.get('/keys').text)
+        self.assertEqual({(r.owner_provider, r.owner_subject) for r in self.store.list()},
+                         {('entra', 'same-sub')})
+
+    def test_id_token_bad_signature_rejected(self):
+        response = self.callback('entra', key=fake.OTHER_KEY)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.client.get('/keys').status_code, 303)
+        self.assertEqual([r.detail for r in self.audit('sign_in')], [{'result': 'invalid_token'}])
+
+    def test_expired_id_token_rejected(self):
+        response = self.callback('entra', expires_in=-3600)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.client.get('/keys').status_code, 303)
+
+    def test_id_token_missing_required_claims_rejected(self):
+        for omitted in ('exp', 'nonce', 'sub', 'iss', 'aud'):
+            client = self.browser()
+            response = self.callback('entra', client=client, omit=(omitted,))
+            self.assertEqual(response.status_code, 400, omitted)
+            self.assertEqual(client.get('/keys').status_code, 303, omitted)
+
+    def test_expiry_leeway_is_small(self):
+        # a token that expired 10 minutes ago is refused; one that expired seconds ago is the
+        # clock-skew allowance (60 s) and is not
+        self.assertEqual(self.callback('entra', client=self.browser(),
+                                       expires_in=-600).status_code, 400)
+        self.assertEqual(self.callback('entra', client=self.browser(),
+                                       expires_in=-30).status_code, 303)
+
+    def test_wrong_audience_and_issuer_rejected(self):
+        for tamper in ({'aud': 'some-other-client'}, {'iss': 'https://evil.idp.test/x'}):
+            client = self.browser()
+            self.assertEqual(self.callback('entra', client=client, **tamper).status_code, 400,
+                             tamper)
+            self.assertEqual(client.get('/keys').status_code, 303)
+
+    def test_nonce_and_state_checked(self):
+        # state: a callback whose state is not the one this browser was given never reaches the
+        # provider's token endpoint, and signs nobody in
+        idp = self.idps['entra']
+        response = self.callback('entra', state='forged-state')
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(idp.token_requests(), [])
+        self.assertEqual(self.client.get('/keys').status_code, 303)
+        # nonce: a token answering a different nonce is refused even though it is signed
+        client = self.browser()
+        response = self.callback('entra', client=client, nonce='some-other-nonce')
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(len(idp.token_requests()), 1)      # control: that one DID get that far
+        self.assertEqual(client.get('/keys').status_code, 303)
+
+    def test_a_failed_callback_spends_the_login(self):
+        # whoever answers a login with a wrong state does not leave it open for a second try
+        start = self.client.get('/login/entra')
+        good = self.idps['entra'].authorize(start.headers['location'],
+                                            {'sub': 'alice', 'tid': TENANT})
+        self.assertEqual(self.client.get(good.replace('state=', 'state=x')).status_code, 400)
+        self.assertEqual(self.client.get(good).status_code, 400)
+        self.assertEqual(self.client.get('/keys').status_code, 303)
+
+    def test_callback_without_a_login_is_rejected(self):
+        start = self.client.get('/login/entra')
+        url = self.idps['entra'].authorize(start.headers['location'],
+                                           {'sub': 'alice', 'tid': TENANT})
+        fresh = self.browser()                   # a browser that never started the login
+        self.assertEqual(fresh.get(url).status_code, 400)
+        self.assertEqual(self.idps['entra'].token_requests(), [])
+
+    def test_callback_for_another_provider_is_rejected(self):
+        start = self.client.get('/login/entra')
+        url = self.idps['entra'].authorize(start.headers['location'],
+                                           {'sub': 'alice', 'tid': TENANT})
+        swapped = url.replace('/callback/entra', '/callback/gitlab')
+        self.assertEqual(self.client.get(swapped).status_code, 400)
+        self.assertEqual(self.client.get('/keys').status_code, 303)
+
+    def test_callback_cannot_be_replayed(self):
+        start = self.client.get('/login/entra')
+        url = self.idps['entra'].authorize(start.headers['location'],
+                                           {'sub': 'alice', 'tid': TENANT})
+        before = self.client.cookies[COOKIE]             # the cookie as the login left it
+        self.assertEqual(self.client.get(url).status_code, 303)
+        # the same URL again, in the signed-in browser: the login transaction is spent
+        self.assertEqual(self.client.get(url).status_code, 400)
+        # the same URL with the ORIGINAL cookie (an attacker who captured both): the provider's
+        # one-time code is spent too
+        thief = self.browser()
+        thief.cookies.set(COOKIE, before, domain='accounts.example.test')
+        self.assertGreaterEqual(thief.get(url).status_code, 400)
+        self.assertEqual(thief.get('/keys').status_code, 303)
+
+    def test_login_transaction_expires(self):
+        start = self.client.get('/login/entra')
+        url = self.idps['entra'].authorize(start.headers['location'],
+                                           {'sub': 'alice', 'tid': TENANT})
+        self.clock.now += 3600
+        self.assertEqual(self.client.get(url).status_code, 400)
+
+    def test_provider_error_is_not_a_sign_in(self):
+        self.client.get('/login/entra')
+        response = self.client.get('/callback/entra?error=access_denied&state=whatever')
+        self.assertEqual(response.status_code, 400)
+        self.assertNotIn('access_denied', response.text)
+        self.assertEqual(self.client.get('/keys').status_code, 303)
+
+    def test_forged_or_tampered_session_cookie_is_signed_out(self):
+        self.sign_in()
+        cookie = self.client.cookies[COOKIE]
+        body, _, mac = cookie.partition('.')
+        for forged in (body + '.' + 'A' * len(mac), 'garbage', body, body + '.' + mac + 'x'):
+            self.client.cookies.set(COOKIE, forged, domain='accounts.example.test')
+            self.assertEqual(self.client.get('/keys').status_code, 303, forged)
+
+    def test_session_expires(self):
+        self.sign_in()
+        self.clock.now += 8 * 3600 + 60
+        self.assertEqual(self.client.get('/keys').status_code, 303)
+
+    def test_logout_signs_out(self):
+        self.sign_in()
+        response = self.client.post('/logout', data={'csrf': self.csrf(self.client)})
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(self.client.get('/keys').status_code, 303)
+
+    # ---- audience and key set --------------------------------------------------------------
+
+    def test_several_audiences_need_azp_naming_this_client(self):
+        client_id = self.idps['entra'].client_id
+        good = {'sub': 'a', 'tid': TENANT}
+        cases = ((['client-entra', 'other-api'], good, 400),                 # no azp
+                 (['client-entra', 'other-api'], {**good, 'azp': 'other-api'}, 400),
+                 (['client-entra', 'other-api'], {**good, 'azp': client_id}, 303),
+                 ([client_id], good, 303),                                   # one audience
+                 (client_id, {**good, 'azp': 'someone-else'}, 400))          # azp, if there
+        for aud, claims, status in cases:
+            response = self.callback('entra', client=self.browser(), claims=claims, aud=aud)
+            self.assertEqual(response.status_code, status, (aud, claims))
+
+    def test_jwks_is_cached_for_an_hour_and_then_fetched_again(self):
+        idp = self.idps['entra']          # one browser throughout: the cache is per app instance
+        self.sign_in('entra', 'a')
+        self.assertEqual(len(idp.jwks_requests()), 1)
+        self.clock.now += 1800
+        self.sign_in('entra', 'b')
+        self.assertEqual(len(idp.jwks_requests()), 1)       # still cached half an hour later
+        self.clock.now += 1900
+        self.sign_in('entra', 'c')
+        self.assertEqual(len(idp.jwks_requests()), 2)
+
+    def test_a_rotated_signing_key_is_picked_up(self):
+        idp = self.idps['entra']
+        self.sign_in('entra', 'a')
+        idp.rotate()
+        self.clock.now += 30
+        self.sign_in('entra', 'b')
+        self.assertEqual(len(idp.jwks_requests()), 2)
+
+    # ---- audit volume ----------------------------------------------------------------------
+
+    def test_repeated_denied_sign_ins_are_audited_once_per_ten_minutes(self):
+        def deny(sub):        # one browser, hence one app: the coalescing is per process
+            response = self.callback('entra', claims={'sub': sub, 'tid': OTHER_TENANT})
+            self.assertEqual(response.status_code, 403)
+
+        for _ in range(5):
+            deny('mallory')
+        self.assertEqual([r.actor for r in self.audit('sign_in')], ['entra:mallory'])
+        deny('eve')                                              # someone else: their own row
+        self.assertEqual([r.actor for r in self.audit('sign_in')],
+                         ['entra:mallory', 'entra:eve'])
+        self.clock.now += 599
+        deny('mallory')
+        self.assertEqual(len(self.audit('sign_in')), 2)
+        self.clock.now += 2
+        deny('mallory')
+        self.assertEqual(len(self.audit('sign_in')), 3)
+
+    def test_repeated_invalid_tokens_are_audited_once_per_ten_minutes(self):
+        for _ in range(4):
+            response = self.callback('entra', key=fake.OTHER_KEY)
+            self.assertEqual(response.status_code, 400)
+        self.assertEqual([r.detail for r in self.audit('sign_in')], [{'result': 'invalid_token'}])
+        self.clock.now += 601
+        self.callback('entra', key=fake.OTHER_KEY)
+        self.assertEqual(len(self.audit('sign_in')), 2)
+
+    def test_a_successful_sign_in_is_always_audited(self):
+        for _ in range(3):
+            self.sign_in('entra', 'alice', client=self.browser())
+        self.assertEqual(len(self.audit('sign_in')), 3)
+
+    def test_audit_failure_does_not_turn_a_sign_in_into_an_error(self):
+        broken = mock.patch.object(accounting.Accounting, 'audit',
+                                   side_effect=sqlite3.OperationalError('disk I/O error'))
+        with broken, captured_logs() as logged:
+            ok = self.callback('entra', client=self.browser())
+            denied = self.callback('entra', client=self.browser(),
+                                   claims={'sub': 'm', 'tid': OTHER_TENANT})
+        self.assertEqual((ok.status_code, denied.status_code), (303, 403))    # not 500
+        self.assertIn('OperationalError', logged.getvalue())
+        self.assertNotIn('disk I/O', logged.getvalue())
+
+    def test_client_secret_read_from_file_never_logged(self):
+        idp = self.idps['entra']
+        with captured_logs() as logged:
+            client = self.sign_in()
+            page = client.get('/keys').text
+            self.issue(client)
+            denied = self.callback('entra', client=self.browser(), claims={'sub': 'm'})
+            self.assertEqual(denied.status_code, 403)
+        # control: the secret really was read from the file (newline stripped) and used
+        self.assertEqual(idp.secrets_seen, [idp.client_secret, idp.client_secret])
+        for where, text in (('logs', logged.getvalue()), ('page', page), ('denied', denied.text),
+                            ('cookie', str(dict(client.cookies)))):
+            self.assertNotIn(idp.client_secret, text, where)
+        with open(self.db, 'rb') as f:
+            self.assertNotIn(idp.client_secret.encode(), f.read())
+        for provider in config.load_providers(self.providers_file).values():
+            self.assertNotIn(provider.client_secret, repr(provider))
+
+
+class HeadersTest(AccountsCase):
+    def test_security_headers_on_every_response(self):
+        self.sign_in()
+        for path in ('/', '/health', '/nope', '/login/entra', '/login/nope', '/keys'):
+            response = self.client.get(path)
+            headers = response.headers
+            self.assertEqual(headers['x-content-type-options'], 'nosniff', path)
+            self.assertEqual(headers['x-frame-options'], 'DENY', path)
+            self.assertIn('no-store', headers['cache-control'], path)
+            self.assertIn("frame-ancestors 'none'", headers['content-security-policy'], path)
+            self.assertEqual(headers['referrer-policy'], 'no-referrer', path)
+            self.assertEqual(headers['strict-transport-security'], 'max-age=31536000', path)
+
+    def test_health_carries_no_data(self):
+        response = self.browser().get('/health')
+        self.assertEqual((response.status_code, response.json()), (200, {'status': 'ok'}))
+
+    def test_callback_query_never_reaches_the_access_log(self):
+        # a real uvicorn on loopback: the authorization code and state ride in the query string
+        probe = '/callback/entra?code=SENTINEL-CODE&state=SENTINEL-STATE'
+
+        def served_log(make_config, watch):
+            """What the loggers named in `watch` heard while one request for `probe` was served.
+            (uvicorn logs accesses only while the access logger has a handler, so the quiet
+            run listens on the root logger alone and leaves uvicorn.access untouched.)"""
+            sock = socket.socket()
+            sock.bind(('127.0.0.1', 0))
+            port = sock.getsockname()[1]
+            sock.close()
+            server = uvicorn.Server(make_config(self.make_app(), port))
+            stream = io.StringIO()
+            handler = logging.StreamHandler(stream)
+            loggers = [logging.getLogger(name) for name in watch]
+            thread = threading.Thread(target=server.run, daemon=True)
+            thread.start()
+            try:
+                deadline = time.monotonic() + 15
+                while not server.started and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                self.assertTrue(server.started, 'the test server did not start')
+                for logger in loggers:
+                    logger.addHandler(handler)
+                reply = httpx.get('http://127.0.0.1:%d%s' % (port, probe), trust_env=False)
+                self.assertEqual(reply.status_code, 400)
+            finally:
+                server.should_exit = True
+                thread.join(15)
+                for logger in loggers:
+                    logger.removeHandler(handler)
+            return stream.getvalue()
+
+        # control: a server that does log accesses shows the query, so the instrument can see it
+        loud = served_log(lambda app, port: uvicorn.Config(
+            app, host='127.0.0.1', port=port, log_level='info', access_log=True),
+            ('uvicorn.access', ''))
+        self.assertIn('SENTINEL-CODE', loud)
+        quiet = served_log(lambda app, port: accounts_app.uvicorn_config(
+            self.settings(host='127.0.0.1', port=port), app), ('',))
+        self.assertNotIn('SENTINEL', quiet)
+        self.assertFalse(logging.getLogger('uvicorn.access').hasHandlers())
+        self.assertFalse(accounts_app.uvicorn_config(self.settings(), self.make_app()).access_log)
+
+    def test_docs_and_openapi_are_not_served(self):
+        for path in ('/docs', '/redoc', '/openapi.json'):
+            self.assertEqual(self.client.get(path).status_code, 404, path)
+
+    def test_error_pages_do_not_echo_the_request(self):
+        response = self.client.get('/callback/entra?code=SENTINEL-CODE&state=SENTINEL-STATE')
+        self.assertEqual(response.status_code, 400)
+        self.assertNotIn('SENTINEL', response.text)
+        response = self.client.get('/keys/SENTINEL-ID/revoke')
+        self.assertEqual(response.status_code, 405)
+        self.assertNotIn('SENTINEL', response.text)
+
+
+# ---- self-service keys --------------------------------------------------------------------
+
+class KeysTest(AccountsCase):
+    def setUp(self):
+        super().setUp()
+        self.alice = self.sign_in('entra', 'alice')
+
+    def test_signed_out_users_get_nothing(self):
+        out = self.browser()
+        self.assertEqual((out.get('/keys').status_code, out.get('/keys').headers['location']),
+                         (303, '/'))
+        response = out.post('/keys', data={'csrf': 'x', 'name': 'sneaky'})
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(self.store.list(), [])
+
+    def test_landing_page_lists_the_providers(self):
+        page = self.browser().get('/').text
+        for provider in ('entra', 'corp', 'gitlab'):
+            self.assertIn('/login/%s' % provider, page)
+
+    def test_issued_key_shown_once(self):
+        response = self.issue(self.alice, 'laptop')
+        self.assertEqual(response.status_code, 200)
+        found = KEY_RE.findall(response.text)
+        self.assertEqual(len(found), 1)
+        key = found[0]
+        self.assertIn('no-store', response.headers['cache-control'])
+        again = self.alice.get('/keys')
+        self.assertNotIn(key, again.text)                          # not the key ...
+        self.assertEqual(KEY_RE.findall(again.text), [])
+        self.assertIn(key[:11], again.text)                        # ... only wn_ + 8 characters
+        self.assertNotIn(key[:12], again.text)
+        self.assertIn('laptop', again.text)
+
+    def test_issued_key_works_and_is_stored_hashed_for_the_signed_in_owner(self):
+        key = KEY_RE.search(self.issue(self.alice, 'laptop').text).group(0)
+        record = self.store.lookup(key)
+        self.assertEqual((record.owner_provider, record.owner_subject, record.name, record.role),
+                         ('entra', 'alice', 'laptop', 'user'))
+        self.assertEqual(record.expires, NOON + 30 * 86400)
+        with open(self.db, 'rb') as f:
+            self.assertNotIn(key.encode(), f.read())
+        row = sqlite3.connect(self.db).execute('SELECT prefix, hash FROM keys').fetchone()
+        self.assertEqual(row[0], key[3:11])
+
+    def test_expiry_is_applied(self):
+        key = KEY_RE.search(self.issue(self.alice, 'short', expires_days='30').text).group(0)
+        self.assertEqual(self.store.lookup(key).expires, NOON + 30 * 86400)
+
+    def test_bad_form_values_issue_nothing(self):
+        for form in ({'name': ''}, {'name': '   '}, {'name': 'x' * 101},
+                     {'name': 'ok', 'expires_days': '0'}, {'name': 'ok', 'expires_days': '-3'},
+                     {'name': 'ok', 'expires_days': 'soon'}, {'name': 'ok', 'expires_days': 'nan'},
+                     {'name': 'ok', 'expires_days': '99999'}):
+            response = self.alice.post('/keys', data={'csrf': self.csrf(self.alice), **form})
+            self.assertEqual(response.status_code, 400, form)
+            self.assertEqual(KEY_RE.findall(response.text), [])
+        self.assertEqual(self.store.list(), [])
+
+    def test_expiry_cap_from_settings(self):
+        client = self.sign_in(client=self.browser(max_key_days=90), sub='cap')
+        self.assertEqual(self.issue(client, 'a', expires_days='90').status_code, 200)
+        self.assertEqual(self.issue(client, 'b', expires_days='91').status_code, 400)
+        self.assertEqual(self.issue(client, 'c', expires_days='').status_code, 400)  # "never"
+        self.assertEqual(self.issue(client, 'd', expires_days='0').status_code, 400)
+        self.assertEqual(self.store.list(owner=('entra', 'cap'))[0].expires, NOON + 90 * 86400)
+
+    def test_default_settings_cap_key_lifetime_at_90_days(self):
+        # the gate is checked at sign-in only, so a key must not outlive it forever by default
+        self.assertEqual(config.Settings(_env_file=None, public_url=PUBLIC,
+                                         key_db=self.db).max_key_days, 90)
+        for days in ('', '   ', '0', '91', '365'):
+            response = self.issue(self.alice, 'x', expires_days=days)
+            self.assertEqual(response.status_code, 400, days)
+            self.assertEqual(KEY_RE.findall(response.text), [], days)
+        self.assertEqual(self.store.list(), [])
+        self.assertEqual(self.issue(self.alice, 'ok', expires_days='90').status_code, 200)
+        self.assertIn('at most 90 days', self.alice.get('/keys').text)   # the form says so
+
+    def test_cap_zero_allows_a_key_that_never_expires(self):
+        client = self.sign_in(client=self.browser(max_key_days=0), sub='free')
+        key = KEY_RE.search(self.issue(client, 'forever', expires_days='').text).group(0)
+        self.assertIsNone(self.store.lookup(key).expires)
+
+    def test_key_count_cap(self):
+        client = self.sign_in(client=self.browser(max_keys_per_user=2), sub='cap')
+        self.assertEqual(self.issue(client, 'a').status_code, 200)
+        self.assertEqual(self.issue(client, 'b').status_code, 200)
+        self.assertEqual(self.issue(client, 'c').status_code, 400)
+        record = self.store.list(owner=('entra', 'cap'))[0]
+        self.store.revoke(record.id)                      # a revoked key frees its place
+        self.assertEqual(self.issue(client, 'd').status_code, 200)
+
+    def test_concurrent_issue_requests_cannot_exceed_the_key_cap(self):
+        # eight browsers (eight app instances on one database, as eight workers would be) post
+        # at the same moment; the window between counting and inserting is widened on purpose
+        racers = [self.sign_in(client=self.browser(max_keys_per_user=3), sub='racer')
+                  for _ in range(8)]
+        tokens = [self.csrf(c) for c in racers]
+        real_hash, statuses = keys._hash, []
+        barrier = threading.Barrier(len(racers))
+
+        def slow_hash(key):
+            time.sleep(0.05)
+            return real_hash(key)
+
+        def post(client, token):
+            barrier.wait()
+            statuses.append(client.post('/keys', data={'csrf': token, 'name': 'r',
+                                                       'expires_days': '30'}).status_code)
+
+        with mock.patch.object(keys, '_hash', slow_hash):
+            threads = [threading.Thread(target=post, args=pair) for pair in zip(racers, tokens)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(60)
+        self.assertEqual(sorted(statuses), [200] * 3 + [400] * 5)
+        self.assertEqual(len(self.store.list(owner=('entra', 'racer'))), 3)
+        self.assertEqual(len(self.audit('key_issued')), 3)
+
+    def test_audit_failure_after_issue_still_shows_the_key(self):
+        broken = mock.patch.object(accounting.Accounting, 'audit',
+                                   side_effect=sqlite3.OperationalError('disk I/O error'))
+        with broken, captured_logs() as logged:
+            response = self.issue(self.alice, 'laptop')
+        self.assertEqual(response.status_code, 200)            # not a bare 500 and a hidden key
+        key = KEY_RE.search(response.text).group(0)
+        self.assertIsNotNone(self.store.lookup(key))
+        self.assertIn('OperationalError', logged.getvalue())
+        self.assertNotIn('disk I/O', logged.getvalue())
+        self.assertNotIn(key, logged.getvalue())
+
+    def test_audit_failure_after_revoke_still_revokes(self):
+        key = KEY_RE.search(self.issue(self.alice, 'laptop').text).group(0)
+        record = self.store.lookup(key)
+        token = self.csrf(self.alice)
+        broken = mock.patch.object(accounting.Accounting, 'audit',
+                                   side_effect=sqlite3.OperationalError('disk I/O error'))
+        with broken, captured_logs() as logged:
+            response = self.alice.post('/keys/%d/revoke' % record.id, data={'csrf': token})
+        self.assertEqual((response.status_code, response.headers['location']), (303, '/keys'))
+        self.assertIsNone(self.store.lookup(key))
+        self.assertIn('OperationalError', logged.getvalue())
+
+    def test_user_supplied_name_is_escaped(self):
+        self.issue(self.alice, '<script>alert(1)</script>')
+        page = self.alice.get('/keys').text
+        self.assertNotIn('<script>alert(1)', page)
+        self.assertIn('&lt;script&gt;', page)
+
+    def test_user_sees_only_own_keys(self):
+        bob = self.other_browser('entra', 'bob')
+        self.issue(self.alice, 'alices-laptop')
+        self.issue(bob, 'bobs-phone')
+        self.assertIn('alices-laptop', self.alice.get('/keys').text)
+        self.assertNotIn('bobs-phone', self.alice.get('/keys').text)
+        self.assertIn('bobs-phone', bob.get('/keys').text)
+        self.assertNotIn('alices-laptop', bob.get('/keys').text)
+
+    def test_user_revokes_own_key(self):
+        key = KEY_RE.search(self.issue(self.alice, 'laptop').text).group(0)
+        record = self.store.lookup(key)
+        response = self.alice.post('/keys/%d/revoke' % record.id,
+                                   data={'csrf': self.csrf(self.alice)})
+        self.assertEqual((response.status_code, response.headers['location']), (303, '/keys'))
+        self.assertIsNone(self.store.lookup(key))
+        self.assertIn('revoked', self.alice.get('/keys').text)
+
+    def test_user_cannot_revoke_others_key(self):
+        bob = self.other_browser('entra', 'bob')
+        bobs_key = KEY_RE.search(self.issue(bob, 'bobs-phone').text).group(0)
+        bobs = self.store.lookup(bobs_key)
+        response = self.alice.post('/keys/%d/revoke' % bobs.id,
+                                   data={'csrf': self.csrf(self.alice)})
+        self.assertEqual(response.status_code, 404)           # not "forbidden": no existence leak
+        self.assertIsNotNone(self.store.lookup(bobs_key))
+        self.assertEqual(self.audit('key_revoked'), [])
+        self.assertEqual(self.alice.post('/keys/9999/revoke',
+                                         data={'csrf': self.csrf(self.alice)}).status_code, 404)
+        self.assertEqual(self.alice.post('/admin/keys/%d/revoke' % bobs.id,
+                                         data={'csrf': self.csrf(self.alice)}).status_code, 403)
+        self.assertIsNotNone(self.store.lookup(bobs_key))
+
+    def test_post_without_csrf_rejected(self):
+        key = KEY_RE.search(self.issue(self.alice, 'laptop').text).group(0)
+        record = self.store.lookup(key)
+        good = self.csrf(self.alice)
+        attempts = (('/keys', {'name': 'forged'}), ('/keys', {'name': 'forged', 'csrf': ''}),
+                    ('/keys', {'name': 'forged', 'csrf': 'not-the-token'}),
+                    ('/keys', {'name': 'forged', 'csrf': good[:-1] + 'x'}),
+                    ('/keys/%d/revoke' % record.id, {}),
+                    ('/keys/%d/revoke' % record.id, {'csrf': 'not-the-token'}),
+                    ('/logout', {}), ('/logout', {'csrf': 'not-the-token'}))
+        for path, form in attempts:
+            self.assertEqual(self.alice.post(path, data=form).status_code, 403, (path, form))
+        self.assertEqual([r.name for r in self.store.list()], ['laptop'])
+        self.assertIsNotNone(self.store.lookup(key))
+        self.assertEqual(self.alice.get('/keys').status_code, 200)         # still signed in
+        control = self.alice.post('/keys', data={'name': 'x', 'csrf': good, 'expires_days': '30'})
+        self.assertEqual(control.status_code, 200)                         # it does work
+
+    def test_csrf_token_is_per_session(self):
+        bob = self.other_browser('entra', 'bob')
+        self.assertNotEqual(self.csrf(self.alice), self.csrf(bob))
+        response = self.alice.post('/keys', data={'name': 'x', 'csrf': self.csrf(bob)})
+        self.assertEqual(response.status_code, 403)
+
+    def test_audit_records_key_ids_and_prefixes_only(self):
+        with captured_logs() as logged:
+            key = KEY_RE.search(self.issue(self.alice, 'laptop').text).group(0)
+            record = self.store.lookup(key)
+            self.alice.post('/keys/%d/revoke' % record.id, data={'csrf': self.csrf(self.alice)})
+        issued, revoked = self.audit('key_issued'), self.audit('key_revoked')
+        self.assertEqual([(r.actor, r.target, r.detail) for r in issued],
+                         [('entra:alice', 'key:%d' % record.id, {'prefix': 'wn_' + key[3:11]})])
+        self.assertEqual([(r.actor, r.target, r.detail) for r in revoked],
+                         [('entra:alice', 'key:%d' % record.id, {'prefix': 'wn_' + key[3:11]})])
+        self.assertNotIn(key, logged.getvalue())
+        with open(self.db, 'rb') as f:
+            self.assertNotIn(key.encode(), f.read())
+
+    def test_revoking_twice_audits_once(self):
+        key = KEY_RE.search(self.issue(self.alice, 'laptop').text).group(0)
+        record = self.store.lookup(key)
+        for _ in range(2):
+            self.alice.post('/keys/%d/revoke' % record.id, data={'csrf': self.csrf(self.alice)})
+        self.assertEqual(len(self.audit('key_revoked')), 1)
+
+
+# ---- administrators -----------------------------------------------------------------------
+
+class AdminTest(AccountsCase):
+    def setUp(self):
+        super().setUp()
+        self.alice = self.sign_in('entra', 'alice')
+        self.bob = self.other_browser('entra', 'bob')
+        self.bobs_key = KEY_RE.search(self.issue(self.bob, 'bobs-phone').text).group(0)
+        admins_mod.Admins(self.db).grant('entra', 'alice')
+
+    def test_admin_can(self):
+        page = self.alice.get('/admin')
+        self.assertEqual(page.status_code, 200)
+        self.assertIn('bobs-phone', page.text)
+        self.assertIn('entra:bob', page.text)
+        bobs = self.store.lookup(self.bobs_key)
+        response = self.alice.post('/admin/keys/%d/revoke' % bobs.id,
+                                   data={'csrf': self.csrf(self.alice)})
+        self.assertEqual((response.status_code, response.headers['location']), (303, '/admin'))
+        self.assertIsNone(self.store.lookup(self.bobs_key))
+        self.assertEqual([(r.actor, r.target) for r in self.audit('key_revoked')],
+                         [('entra:alice', 'key:%d' % bobs.id)])
+
+    def test_admin_page_shows_usage_and_recent_audit(self):
+        bobs = self.store.lookup(self.bobs_key)
+        self.accounting.record_usage(bobs.id, 12.5, 1.0, 200)
+        self.accounting.record_usage(bobs.id, 7.5, 1.0, 500)
+        page = self.alice.get('/admin').text
+        self.assertRegex(page, r'<td class="num">2</td>\s*<td class="num">20\.0</td>')
+        self.assertIn('sign_in', page)
+        self.assertIn('key_issued', page)
+
+    def test_admin_page_is_bounded(self):
+        book = self.accounting
+        for i in range(60):
+            book.audit('system', 'admin_action', 'x', new='row-%03d' % i)
+        for i in range(205):
+            self.store.issue(('entra', 'bulk'), 'bulk-%03d' % i, expires=NOON + 86400)
+        page = self.alice.get('/admin').text
+        self.assertIn('row-059', page)                  # the newest audit events ...
+        self.assertNotIn('row-000', page)               # ... and only 50 of them
+        self.assertEqual(page.count('<code>{'), 50)
+        self.assertIn('bulk-204', page)                 # the newest keys ...
+        self.assertNotIn('bulk-000', page)              # ... up to 200
+        self.assertIn('newest 200 of 206', page)        # and it says so
+
+    def test_non_admin_forbidden(self):
+        self.assertEqual(self.bob.get('/admin').status_code, 403)
+        alices_key = KEY_RE.search(self.issue(self.alice, 'a').text).group(0)
+        record = self.store.lookup(alices_key)
+        response = self.bob.post('/admin/keys/%d/revoke' % record.id,
+                                 data={'csrf': self.csrf(self.bob)})
+        self.assertEqual(response.status_code, 403)
+        self.assertIsNotNone(self.store.lookup(alices_key))
+        self.assertNotIn('/admin', self.bob.get('/keys').text)     # no link either
+        self.assertIn('/admin', self.alice.get('/keys').text)
+
+    def test_signed_out_gets_redirected_from_admin(self):
+        self.assertEqual(self.browser().get('/admin').status_code, 303)
+
+    def test_admin_post_needs_csrf(self):
+        bobs = self.store.lookup(self.bobs_key)
+        response = self.alice.post('/admin/keys/%d/revoke' % bobs.id, data={'csrf': 'nope'})
+        self.assertEqual(response.status_code, 403)
+        self.assertIsNotNone(self.store.lookup(self.bobs_key))
+
+    def test_admin_of_one_provider_is_not_admin_of_another(self):
+        other = self.sign_in('gitlab', 'alice', client=self.browser())      # same sub, other idp
+        self.assertEqual(other.get('/admin').status_code, 403)
+
+    def test_removed_admin_loses_the_role_at_once(self):
+        with sqlite3.connect(self.db) as db:
+            db.execute('DELETE FROM account_admins')
+        self.assertEqual(self.alice.get('/admin').status_code, 403)
+
+    def test_bootstrap_admin_command(self):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = bootstrap_admin.main(['--db', self.db, '--provider', 'gitlab',
+                                         '--subject', 'root-user'])
+            again = bootstrap_admin.main(['--db', self.db, '--provider', 'gitlab',
+                                          '--subject', 'root-user'])
+        self.assertEqual((code, again), (0, 0))
+        self.assertTrue(admins_mod.Admins(self.db).is_admin('gitlab', 'root-user'))
+        self.assertFalse(admins_mod.Admins(self.db).is_admin('entra', 'root-user'))
+        rows = self.audit('admin_action')
+        self.assertEqual([(r.actor, r.target, r.detail) for r in rows][:1],
+                         [('bootstrap_admin', 'gitlab:root-user', {'new': 'admin'})])
+        signed = self.sign_in('gitlab', 'root-user', client=self.browser())
+        self.assertEqual(signed.get('/admin').status_code, 200)
+
+    def test_bootstrap_admin_refuses_bad_arguments(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(bootstrap_admin.main(['--db', self.db, '--provider', 'Bad Id!',
+                                                   '--subject', 'x']), 2)
+            self.assertEqual(bootstrap_admin.main(['--db', self.db, '--provider', 'entra',
+                                                   '--subject', '']), 2)
+            self.assertEqual(bootstrap_admin.main(['--provider', 'entra', '--subject', 'x']), 2)
+
+
+# ---- configuration ------------------------------------------------------------------------
+
+class ConfigTest(AccountsCase):
+    def refused(self, mutate, fragment):
+        self.write_providers(mutate)
+        with self.assertRaises(config.KeyConfigError) as ctx:
+            config.load_providers(self.providers_file)
+        self.assertIn(fragment, str(ctx.exception))
+        self.assertNotIn(SECRET, str(ctx.exception))
+
+    def test_providers_load(self):
+        providers = config.load_providers(self.providers_file)
+        self.assertEqual(set(providers), {'entra', 'corp', 'gitlab'})
+        self.assertEqual(providers['entra'].scopes, ('openid', 'profile'))
+        self.assertEqual(providers['corp'].scopes, ('openid',))
+        self.assertEqual(len(providers['corp'].gates), 2)
+        self.assertEqual(len(providers['gitlab'].gates), 1)
+        self.assertEqual(providers['entra'].client_secret, self.idps['entra'].client_secret)
+
+    def test_provider_without_gate_refused(self):
+        self.refused(lambda e: e[0].pop('gate'), 'gate')
+        self.refused(lambda e: e[0].update(gate=[]), 'gate')
+
+    def test_bad_gate_refused(self):
+        self.refused(lambda e: e[0].update(gate=[{'claim': 'tid'}]), 'exactly one')
+        self.refused(lambda e: e[0].update(gate=[{'claim': 'tid', 'equals': 'a',
+                                                  'contains_any': ['b']}]), 'exactly one')
+        self.refused(lambda e: e[0].update(gate=[{'claim': 'g', 'contains_any': []}]),
+                     'contains_any')
+        self.refused(lambda e: e[0].update(gate=[{'equals': 'a'}]), 'claim')
+        self.refused(lambda e: e[0].update(gate=[{'claim': 'tid', 'equals': 'a', 'typo': 1}]),
+                     'unknown')
+
+    def test_missing_or_empty_secret_file_refused(self):
+        self.refused(lambda e: e[0].update(client_secret_file=os.path.join(self.tmp, 'absent')),
+                     'cannot read')
+        empty = os.path.join(self.tmp, 'empty')
+        open(empty, 'w').close()
+        self.refused(lambda e: e[0].update(client_secret_file=empty), 'empty')
+
+    def test_http_issuer_and_bad_ids_refused(self):
+        self.refused(lambda e: e[0].update(issuer_url='http://insecure.idp.test'), 'https')
+        self.refused(lambda e: e[0].update(id='Has Space'), 'id')
+        self.refused(lambda e: e[1].update(id='entra'), 'twice')
+        self.refused(lambda e: e[0].pop('client_id'), 'client_id')
+
+    def test_empty_or_unreadable_list_refused(self):
+        with open(self.providers_file, 'w') as f:
+            f.write('[]\n')
+        with self.assertRaises(config.KeyConfigError):
+            config.load_providers(self.providers_file)
+        with self.assertRaises(config.KeyConfigError):
+            config.load_providers(os.path.join(self.tmp, 'absent.yaml'))
+
+    def test_public_url_must_be_https(self):
+        for bad in ('http://accounts.example.test', 'accounts.example.test'):
+            with self.assertRaises(config.KeyConfigError):
+                self.make_app(public_url=bad)
+
+    def test_short_session_secret_refused(self):
+        with self.assertRaises(config.KeyConfigError):
+            self.make_app(session_secret_file=self.secret_file('short', 'tiny'))
+
+    def test_discovery_issuer_must_match_configuration(self):
+        idp = self.idps['entra']
+        idp.claimed_issuer = 'https://entra.idp.test/%s/v2.0' % OTHER_TENANT
+        response = self.client.get('/login/entra')
+        self.assertEqual(response.status_code, 502)            # never sent anyone to that provider
+        self.assertNotIn('location', response.headers)

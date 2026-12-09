@@ -1,0 +1,14 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+# What the account service (server/accounts/) needs ON TOP of requirements.in: the OIDC client's
+# ID-token verification: joserfc (JWS/JWK/JWT; the JOSE library Authlib itself builds on, used
+# directly because the OIDC flow here is hand-written over httpx and needs nothing else of
+# Authlib), with its cryptography dependency; PyYAML for the provider file. The gateway does
+# not install this file, so the process on the GPU host carries none of it. The lock
+# requirements-accounts.txt holds only these additions and is constrained by requirements.txt;
+# after editing, run (from the repository root):
+#   uv pip compile --python-version 3.12 --generate-hashes -c server/requirements.txt \
+#       -o server/requirements-accounts.txt server/requirements-accounts.in
+joserfc
+# The provider list (a mounted YAML file), the same pin as the app's pyproject.toml.
+pyyaml==6.0.3

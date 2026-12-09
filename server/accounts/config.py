@@ -1,0 +1,140 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+The account service's settings (environment, prefix WHISPERNIB_ACCOUNTS_) and its provider list.
+
+The provider list is a mounted YAML file, a list of mappings:
+
+    - id: entra                       # appears in URLs and in key ownership: [a-z0-9_-]
+      issuer_url: https://<issuer-host>/<tenant-id>/v2.0
+      client_id: <client-id>
+      client_secret_file: /run/secrets/entra-client-secret      # the secret is a FILE
+      scopes: [openid, profile]       # `openid` is always requested
+      gate:                           # EVERY entry must hold; at least one is required
+        - {claim: tid, equals: <tenant-id>}
+        - {claim: groups, contains_any: [<group-object-id>]}      # optional
+
+    - id: gitlab
+      issuer_url: https://<gitlab-host>
+      client_id: <client-id>
+      client_secret_file: /run/secrets/gitlab-client-secret
+      gate: {claim: groups_direct, contains_any: [<group-path>]}  # one gate may be a mapping
+
+A provider without a gate is refused at load time: an identity provider that anybody can sign in
+to must not silently mean "anybody may issue a key". The secret is read once here, into memory,
+and never logged or shown (Provider.client_secret is excluded from repr).
+"""
+import os
+import re
+
+import yaml
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from accounts.oidc import Gate, Provider
+from gateway import keys
+
+KeyConfigError = keys.KeyConfigError
+
+PROVIDER_ID = re.compile(r'^[a-z0-9][a-z0-9_-]{0,31}$')
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix='WHISPERNIB_ACCOUNTS_', extra='ignore')
+
+    # The YAML provider list (see the module docstring).
+    providers_file: str = '/etc/whispernib/accounts-providers.yaml'
+    # The address people reach this service at, https, no path: the redirect URI sent to a
+    # provider is `<public_url>/callback/<provider id>` and must be registered there.
+    public_url: str
+    # The SQLite key store shared with the gateway (created when absent), and where the audit
+    # log goes (default: the same file, like the gateway's).
+    key_db: str
+    accounting_db: str | None = None
+    # A file holding the cookie-signing secret (at least 32 bytes). Unset: a random secret per
+    # process, so a restart signs everybody out and several workers cannot share a session.
+    session_secret_file: str | None = None
+    session_hours: float = 8.0
+    # Most active keys one person may hold, and the longest expiry they may pick. The sign-in
+    # gate is checked only at sign-in, so a key lives at most this long after somebody leaves
+    # the group: the default is finite. 0 allows keys that never expire.
+    max_keys_per_user: int = 20
+    max_key_days: int = 90
+
+    host: str = '127.0.0.1'
+    port: int = 8002
+
+
+def _read_secret(path, what):
+    try:
+        with open(path, encoding='utf-8') as f:
+            value = f.read().strip()
+    except OSError:
+        raise KeyConfigError('refusing to start: cannot read %s %s' % (what, path))
+    if not value:
+        raise KeyConfigError('refusing to start: %s %s is empty' % (what, path))
+    return value
+
+
+def _gate(entry, where):
+    if not isinstance(entry, dict) or not isinstance(entry.get('claim'), str) \
+            or not entry['claim']:
+        raise KeyConfigError('%s: a gate needs a `claim`' % where)
+    extra = set(entry) - {'claim', 'equals', 'contains_any'}
+    if extra:
+        raise KeyConfigError('%s: unknown gate key %s' % (where, ', '.join(sorted(extra))))
+    has_equals, has_any = 'equals' in entry, 'contains_any' in entry
+    if has_equals == has_any:
+        raise KeyConfigError('%s: a gate needs exactly one of `equals` or `contains_any`' % where)
+    if has_equals:
+        if not isinstance(entry['equals'], str) or not entry['equals']:
+            raise KeyConfigError('%s: `equals` must be a non-empty string' % where)
+        return Gate(entry['claim'], equals=entry['equals'])
+    values = entry['contains_any']
+    if not isinstance(values, list) or not values \
+            or not all(isinstance(v, str) and v for v in values):
+        raise KeyConfigError('%s: `contains_any` must be a non-empty list of strings' % where)
+    return Gate(entry['claim'], contains_any=tuple(values))
+
+
+def load_providers(path):
+    """The providers in the YAML file at `path`, as {id: Provider}. Raises KeyConfigError (the
+    service's refuse-to-start error) for anything missing or malformed."""
+    try:
+        with open(path, encoding='utf-8') as f:
+            entries = yaml.safe_load(f)
+    except (OSError, yaml.YAMLError):
+        raise KeyConfigError('refusing to start: cannot read the provider list %s' % path)
+    if not isinstance(entries, list) or not entries:
+        raise KeyConfigError('refusing to start: %s must be a non-empty list of providers' % path)
+    providers = {}
+    for index, entry in enumerate(entries):
+        where = 'provider #%d' % (index + 1)
+        if not isinstance(entry, dict):
+            raise KeyConfigError('%s must be a mapping' % where)
+        ident = entry.get('id')
+        if not isinstance(ident, str) or not PROVIDER_ID.match(ident):
+            raise KeyConfigError('%s: `id` must match %s' % (where, PROVIDER_ID.pattern))
+        where = 'provider %s' % ident
+        if ident in providers:
+            raise KeyConfigError('%s is listed twice' % where)
+        for name in ('issuer_url', 'client_id', 'client_secret_file'):
+            if not isinstance(entry.get(name), str) or not entry[name]:
+                raise KeyConfigError('%s: `%s` is required' % (where, name))
+        if not entry['issuer_url'].startswith('https://'):
+            raise KeyConfigError('%s: `issuer_url` must be https' % where)
+        scopes = entry.get('scopes') or ['openid']
+        if not isinstance(scopes, list) or not all(isinstance(s, str) and s for s in scopes):
+            raise KeyConfigError('%s: `scopes` must be a list of strings' % where)
+        scopes = tuple(dict.fromkeys(['openid', *scopes]))
+        raw_gates = entry.get('gate')
+        if isinstance(raw_gates, dict):
+            raw_gates = [raw_gates]
+        if not isinstance(raw_gates, list) or not raw_gates:
+            raise KeyConfigError('%s: `gate` is required (who may sign in?)' % where)
+        gates = tuple(_gate(g, where) for g in raw_gates)
+        secret = _read_secret(os.path.join(os.path.dirname(os.path.abspath(path)),
+                                           entry['client_secret_file']),
+                              '%s client secret file' % where)
+        providers[ident] = Provider(ident, entry['issuer_url'], entry['client_id'], secret,
+                                    scopes, gates)
+    return providers

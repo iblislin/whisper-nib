@@ -4,6 +4,12 @@ Status: draft, 2026-12-05. **Folded into 0.3.0 by the user**: the server is not 
 AAA. Per the prior-art decision in `DESIGN.md`, this is the list of requirements to check
 LocalAI's built-in auth (and speaches / a gateway) against — build only what they lack.
 
+Implementation status: the account service (`server/accounts/`, OIDC sign-in, gate on claims,
+self-service keys, admin page, audit) and the gateway's key store, limits and accounting are
+built and tested against an in-process provider; see `server/README.md`. Not built yet: per-key
+limit overrides an admin can set (the gateway's limits are global settings), and the live check
+against a real tenant (server plan Task 16).
+
 ## Goal
 
 Let a defined group of people use a shared GPU transcription server safely: they sign in with an
@@ -73,6 +79,23 @@ transcription. Blue outline: the external identity provider (not ours).
 - The account service is a small separate app (FastAPI + SQLite), so the GPU process carries as
   little security surface as possible.
 - TLS terminates at a reverse proxy; both services bind to localhost or a private network.
+
+## What the sign-in gate does and does not guarantee
+
+The gate (tenant, group, ...) is evaluated **once, when a person signs in**. Nothing re-asks the
+identity provider afterwards, so removing someone from the gated group does not by itself end
+their access. The windows that remain, from the moment of removal:
+
+| What they still hold | For how long | How to close it sooner |
+|---|---|---|
+| a signed-in browser session | up to `SESSION_HOURS` (8 h by default); it can issue and revoke keys but has no other power | none needed beyond waiting; sessions are stateless cookies |
+| keys they already issued | up to `MAX_KEY_DAYS` (90 days by default; the form refuses an empty or longer expiry unless the operator sets `0`) | `python -m gateway.keyctl revoke --owner PROVIDER:SUBJECT` revokes every active key of that account, audited per key; the gateway honours it within its 30 s lookup cache |
+| a new key | none: signing in again re-evaluates the gate, and they are refused | n/a |
+
+So the worst case for an ordinary removal is 90 days of key use plus 8 hours of session, unless the
+operator runs the `revoke --owner` command, which makes it about 30 seconds for keys and the
+remaining session hours for the session. Choosing a shorter `MAX_KEY_DAYS` trades that window
+against how often people have to re-issue.
 
 ## Open questions
 
