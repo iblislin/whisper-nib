@@ -81,8 +81,10 @@ Actions → **server** → *Run workflow* on any branch, `dry_run` checked (the 
 `gh workflow run server.yml --ref <branch> -f dry_run=true`. The release jobs then run every step
 against a throw-away registry on the runner's loopback: the same builds and tags, the SBOMs, the
 rendered and validated Compose archive. Nothing is pushed to GHCR, nothing logs in, no release is
-touched. A branch push also reaches these jobs and behaves the same way. Only a `win-v*` **tag
-push** publishes; a manual run never does, even when started on a tag.
+touched. A branch push or a pull request skips these jobs altogether (and, should one ever reach
+them, the plan step would still pick the throw-away registry). Only a `win-v*` **tag push**
+publishes; a manual run never does, even when started on a tag. The dry run waits for the same
+gates as a release (the whole CI, about an hour), because it exercises the real `needs:` chain.
 
 ## One-time steps for the maintainer
 

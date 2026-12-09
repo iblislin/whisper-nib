@@ -380,9 +380,10 @@ jobs:
   # <version> being the tag without its `win-v` prefix (win-v0.3.0-rc.1 -> 0.3.0-rc.1). Each build
   # carries an SPDX SBOM attestation, which is also written out as a file for the release.
   #
-  # A dry run (a manual run with `dry_run` checked, or any branch push that reaches this job) uses
-  # the same steps against a throw-away registry on the runner: nothing leaves it, there is no
-  # login, and the plan step below is the only place that decides which registry is used.
+  # A dry run (a manual run with `dry_run` checked; a branch push or a pull request never reaches
+  # this job) uses the same steps against a throw-away registry on the runner: nothing leaves it,
+  # there is no login, and the plan step below is the only place that decides which registry is
+  # used, so even a mistake in the condition above could not push to GHCR from a branch.
   # GITHUB_TOKEN with `packages: write` is the only credential; this is the only job that has it.
   publish:
     if: >-

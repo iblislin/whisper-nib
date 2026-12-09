@@ -16,8 +16,9 @@ What they pin:
     reference;
   - the image tags derive from the tag (`win-v0.3.0-rc.1` -> `0.3.0-rc.1`), the registry owner
     from `github.repository_owner` (lower-cased), never from a literal;
-  - a dry run (workflow_dispatch, or any branch) builds, tags and writes SBOMs against a
-    throw-away registry on the runner and never logs in to or pushes to GHCR;
+  - a dry run (workflow_dispatch) builds, tags and writes SBOMs against a throw-away registry on
+    the runner and never logs in to or pushes to GHCR; the plan step picks that registry for
+    anything but a tag push, so even a branch that reached the job could not push to GHCR;
   - the release job attaches the rendered Compose files and the SBOMs to the release the Windows
     workflow also uses, creating it only if it is absent and tolerating either workflow being
     first.
