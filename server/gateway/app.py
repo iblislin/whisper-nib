@@ -24,15 +24,18 @@ import json
 import logging
 import re
 import time
+from dataclasses import dataclass
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse
+from starlette.background import BackgroundTask
 from starlette.datastructures import UploadFile
 from starlette.requests import Request as StarletteRequest
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import keyauth
+from gateway import accounting as accounting_mod
 from gateway import backends as backends_mod
 from gateway import keys as keys_mod
 from gateway import limits
@@ -193,11 +196,21 @@ def parse_fields(form):
     return fields, options, response_format
 
 
-def create_app(settings, backend, clock=None):
+@dataclass
+class Usage:
+    """What a transcription request cost, filled in as it runs and booked once it is answered.
+    `key_id` stays None for a request with no store key (unauthenticated, the static key file,
+    an open server): there is nothing to book it under."""
+    key_id: int | None = None
+    audio_s: float = 0.0     # the audio that was decoded (0 for a request that was not)
+    decode_s: float = 0.0    # the time the decoder spent, including a decode that failed
+
+
+def create_app(settings, backend, clock=None, accounting_obj=None):
     """The FastAPI app for `settings` in front of `backend`. Raises KeyConfigError when there
     is no API key and authentication was not explicitly switched off (ALLOW_NO_AUTH=1), or when
     the configured key database does not exist. `clock` replaces time.time for the key store
-    (tests)."""
+    and the accounting (tests); `accounting_obj` replaces the Accounting the settings name."""
     authenticator = keys_mod.Authenticator.from_settings(settings, clock=clock)
     capabilities = sorted(set(backend.capabilities) | {'post_processing'})
     queue = limits.DecodeQueue(settings.max_concurrent, settings.queue_max,
@@ -207,6 +220,7 @@ def create_app(settings, backend, clock=None):
     quota = (limits.Quota(settings.daily_audio_seconds, clock=clock or time.time)
              if settings.daily_audio_seconds else None)
     max_body = settings.max_upload_bytes + BODY_ALLOWANCE_BYTES
+    accounting = accounting_obj or accounting_mod.Accounting.from_settings(settings, clock=clock)
 
     app = FastAPI(title='WhisperNib gateway', version=VERSION, docs_url=None, redoc_url=None,
                   openapi_url=None)
@@ -260,10 +274,26 @@ def create_app(settings, backend, clock=None):
 
     @app.post('/v1/audio/transcriptions')
     async def transcriptions(request: Request):
+        usage = Usage()
+        response = await transcribe(request, usage)
+        if accounting is not None and usage.key_id is not None:
+            # Booked after the response has been sent: a slow database never slows a request.
+            response.background = BackgroundTask(record_usage, usage.key_id, usage.audio_s,
+                                                 usage.decode_s, response.status_code)
+        return response
+
+    def record_usage(key_id, audio_s, decode_s, status):
+        try:
+            accounting.record_usage(key_id, audio_s, decode_s, status)
+        except Exception as err:   # best effort: never fails the request, never logs a message
+            log.warning('usage record failed: %s', type(err).__name__)
+
+    async def transcribe(request, usage):
         started = time.monotonic()
         principal = await authenticate(request)
         if principal is None:
             return unauthorised()
+        usage.key_id = principal.key_id
         # Refused before the body is touched: a key over its rate costs the server nothing.
         key = limits.limit_key(principal)
         if limiter is not None:
@@ -322,7 +352,11 @@ def create_app(settings, backend, clock=None):
             try:
                 async with queue:    # only the decode holds a slot; post-processing does not
                     forwarded = True
-                    raw = await backend.transcribe(audio, filename, fields)
+                    decode_started = time.monotonic()
+                    try:
+                        raw = await backend.transcribe(audio, filename, fields)
+                    finally:
+                        usage.decode_s = time.monotonic() - decode_started
             except limits.QueueFull as full:
                 status = 503
                 return queue_full(full)
@@ -340,6 +374,7 @@ def create_app(settings, backend, clock=None):
                     return upload_too_large()
                 status = 503
                 return unavailable()
+            usage.audio_s = limits.audio_seconds(audio)   # decoded: the clip counts
             if options is None:
                 text, body = raw, {'text': raw}
             else:

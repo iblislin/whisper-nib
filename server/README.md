@@ -60,6 +60,19 @@ cancelled while waiting, or the upstream failed in a way that shows nothing star
 never made, the gateway's key, the model or the upload size refused). A timeout, a dropped
 connection, a 5xx or a malformed reply stays charged, because the decode may have finished.
 
+**Gateway accounting (0.3.0).** For every request made with a key from the key store the gateway
+adds one row-increment to `usage_daily(key_id, day, requests, audio_s, decode_s, errors)` (UTC day;
+`errors` counts statuses of 400 and above, `audio_s` only audio that was decoded, `decode_s` the
+time the decoder spent). The write happens after the response is sent, so a slow database never
+slows a transcription; a write that fails is logged by exception class and lost. The table lives
+in the key database, or in `WHISPERNIB_ACCOUNTING_DB` (created `0600`); the static key file and an
+open server have no key id and are not recorded. This table is the durable record; the in-memory
+quota above is what enforces the limit and still resets on restart. An `audit` table (`sign_in`,
+`key_issued`, `key_revoked`, `key_expired`, `limit_changed`, `admin_action`) is written by the
+account service; its detail keys are an allow-list and a value that looks like a whole API key is
+refused. Neither table ever holds transcript text, audio, prompts, hotwords, post-processing rules
+or a key.
+
 Not in the repository (see `.gitignore`):
 
 - `.api_key`, `.port`, `hf-cache/`, `logs/` — runtime state and the secret.

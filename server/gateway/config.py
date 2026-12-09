@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     # gateway refuses to start unless allow_no_auth is exactly "1".
     key_file: str = '/run/secrets/whisper-api-keys'
     key_db: str | None = None
+    # Where per-key usage and the audit log are written (gateway/accounting.py). Unset: the key
+    # database; with no key database either, nothing is recorded (a static key has no key id).
+    accounting_db: str | None = None
     # Authentication off only for exactly "1" (the snapshot server's ALLOW_NO_AUTH, accepted
     # under both names); any other value, "true" included, keeps it on.
     allow_no_auth: str = Field('', validation_alias=AliasChoices(
