@@ -77,7 +77,7 @@ SECURITY_HEADERS = {
                                "img-src 'self'; form-action 'self'; frame-ancestors 'none'; "
                                "base-uri 'none'"}
 FOMANTIC_VERSION = '2.9.4'      # the vendored CSS; the link's ?v= changes with it (cache is safe)
-SHELL_VERSION = '1'             # static/app/app.css; bump it with every change (cache is immutable)
+SHELL_VERSION = '2'           # static/app/app.css; bump it with every change (cache is immutable)
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static')
 STATIC_TYPES = {'.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2',
                 '.svg': 'image/svg+xml', '.png': 'image/png',

@@ -1,17 +1,50 @@
 /*
  * The account pages' shell: a light vertical menu on the left and the page in a white pane on the
  * right, the same arrangement as the desktop app's main window (ui.stylesheet "ui vertical tabular
- * menu"). Every value is the app's own, in em so it follows the page's font size:
+ * menu"). Every value is the app's own.
+ *
+ * SIZES. Every length in this file is rem (or em, relative to the same root): the one exception
+ * is the root font size itself, set in px in the table below, plus the 1px hairline borders (a
+ * border never gets thinner than a device pixel, so it is not scaled). Fomantic's components size
+ * in em/rem as well, so changing the root rescales the whole page, text, tables, buttons, inputs
+ * and the menu together. The root is the app's own base font (13 pt = 17.33 px, the size
+ * fomantic_qt.configure(em_px=...) gets) on normal screens, smaller on a phone and larger on a
+ * very wide viewport, whose pixels are physically smaller (a 2K or 4K monitor at 100 % scaling).
+ * The breakpoints are Fomantic's own (mobile max 767 px, tablet 768-991, computer 992-1199,
+ * large 1200-1919, widescreen 1920 and up); the two wider tiers split the widescreen range.
+ *
+ *   viewport (CSS px)   root      why
+ *   --------------------------------------------------------------------------------------
+ *   up to 767 (phone)   16 px     the smallest size a phone reads comfortably, and the one iOS
+ *                                 does not zoom into when a field is focused (below 16 px it does)
+ *   768 to 1919         17.33 px  the desktop app's own size (13 pt): a tablet, a laptop and a
+ *                                 1080p monitor, where the page and the app show the same text
+ *   1920 to 2559        18.67 px  14 pt: a 1080p-and-up widescreen reads from a little further
+ *   2560 to 3199        22.67 px  17 pt: a 2K monitor at 100 % scaling has ~1.15x the pixel
+ *                                 density of the reference screen, and the page is wider
+ *   3200 and up         28 px     21 pt: a 4K monitor at 100 % scaling, ~1.5x to 1.7x the density
+ *
+ * The page is at most 78 rem wide (1352 px at the app size), so a table never stretches across an
+ * ultra-wide screen; the width grows with the root, so the line length stays the same in letters.
+ *
  *   window and menu background  #EFEFEF   (the app window)
  *   active item and pane        #FFFFFF   (tokens.PAGE_BACKGROUND)
  *   active item border          #D4D4D5   (tokens.BORDER_SEGMENT)
  *   text                        rgba(0, 0, 0, .87), the active item rgba(0, 0, 0, .95) bold
  *   item padding                .4em 1.14285714em, icon 1.15em, icon-to-text gap .75em
- *   active item left corners    4px
+ *   active item left corners    .28571429rem (the app's 4 px at Fomantic's 14 px root)
  * No script, no inline style: the icons are masks of the Phosphor SVGs in ../icons/, so they take
- * the text colour of the item.
+ * the text colour of the item. The logo is one 256 px PNG, shown at most 80 px wide (2.86 rem at the 28 px root), so it is
+ * sharp up to devicePixelRatio 3 at every root above.
  */
+html { font-size: 17.33px; }
+@media (max-width: 767px) { html { font-size: 16px; } }
+@media (min-width: 1920px) { html { font-size: 18.67px; } }
+@media (min-width: 2560px) { html { font-size: 22.67px; } }
+@media (min-width: 3200px) { html { font-size: 28px; } }
+/* Fomantic sets the body to 14px as well; it follows the root instead */
 html, body { height: 100%; }
+body { font-size: 1rem; }
 body { background: #EFEFEF; }
 
 .app-shell {
@@ -78,8 +111,8 @@ body { background: #EFEFEF; }
 }
 .ui.vertical.menu.app-menu > .item:focus-visible,
 .ui.vertical.menu.app-menu > form > .item:focus-visible {
-  outline: 2px solid #85B7D9;
-  outline-offset: -2px;
+  outline: 0.125rem solid #85B7D9;
+  outline-offset: -0.125rem;
 }
 .ui.vertical.menu.app-menu > .active.item {
   background: #FFFFFF;
@@ -87,8 +120,8 @@ body { background: #EFEFEF; }
   font-weight: bold;
   border: 1px solid #D4D4D5;
   border-right-color: #FFFFFF;
-  border-top-left-radius: 4px;
-  border-bottom-left-radius: 4px;
+  border-top-left-radius: 0.28571429rem;
+  border-bottom-left-radius: 0.28571429rem;
 }
 /* Sign out sits at the bottom of the column, like the app's buttons under its tabs */
 .app-menu > .app-signout { margin: auto 0 0; }
@@ -154,7 +187,7 @@ body { background: #EFEFEF; }
   .ui.vertical.menu.app-menu > .active.item {
     border: 1px solid #D4D4D5;
     border-bottom-color: #FFFFFF;
-    border-radius: 4px 4px 0 0;
+    border-radius: 0.28571429rem 0.28571429rem 0 0;
   }
   .app-menu > .app-signout { margin: 0 0 0 auto; }
   .app-pane { border: 1px solid #D4D4D5; border-radius: 0 0 0.28571429rem 0.28571429rem; }

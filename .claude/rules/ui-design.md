@@ -40,6 +40,36 @@ extend this section rather than styling a page by hand.
   rule of its own. Icons are the unmodified Phosphor Regular SVGs in
   `server/accounts/static/icons/` (MIT, licence beside them), drawn as CSS masks so they take
   the text colour; a wide table sits in an `app-scroll` box and is `unstackable`.
+- **Sizes: the root is the app's, everything else is rem** (user, 2026-12-10). The page's root
+  font size equals the desktop app's base font (`BASE_FONT_PT` 13 pt = 17.33 px, the size
+  `fomantic_qt.configure(em_px=...)` gets), so the same text is the same size in the app and on
+  the page. **Every length in our own CSS (`app.css`) is rem or em**; the vendored Fomantic is em/rem
+  too, so setting the root rescales its tables, buttons, inputs, labels and menu with it. Our
+  `app.css` also sets `body { font-size: 1rem }` (Fomantic's own is 14px). The only `px` allowed
+  in `app.css` are the root `font-size` declarations in the table below, the `@media` conditions
+  and 1px hairline borders (`border*` only; a border never gets thinner than a device pixel).
+  `tests/test_accounts.py` fails on any other `px` length. The root follows media queries, on
+  Fomantic's own breakpoints (mobile max 767, tablet 768-991, computer 992-1199, large 1200-1919,
+  widescreen from 1920):
+
+  | Viewport (CSS px) | Root | Why |
+  |---|---|---|
+  | up to 767 (phone) | 16 px | smallest comfortable phone size; iOS zooms into a focused field below 16 px |
+  | 768 to 1919 | **17.33 px** | the app's own size: tablet, laptop, 1080p monitor |
+  | 1920 to 2559 | 18.67 px (14 pt) | widescreen read from a little further |
+  | 2560 to 3199 | 22.67 px (17 pt) | 2K monitor at 100 % scaling (~1.15x the reference pixel density) |
+  | 3200 and up | 28 px (21 pt) | 4K monitor at 100 % scaling (~1.5x to 1.7x the density) |
+
+  The wide tiers exist because a CSS pixel is physically smaller on such a monitor when the OS
+  does not scale; OS scaling and browser zoom already change the viewport width in CSS px, so
+  they land in the right tier by themselves. **The page is at most 78 rem wide** (`.app-shell`),
+  centred, so a table never stretches across an ultra-wide screen, and the limit grows with
+  the root. **HiDPI**: no raster is sized in device pixels. The logo is one 256 px PNG
+  (`assets/whispernib-logo.png`) displayed at 2.86 rem or less (80 px at the 28 px root), so it
+  is at least one source pixel per device pixel up to devicePixelRatio 3 at every root (a test
+  checks the arithmetic); a larger logo or an `img` bigger than 256 / 3 CSS px needs a bigger
+  source or a `srcset`. Icons are SVG masks. An `img` carries no `width`/`height` attribute (they
+  would be px); its size is a rem rule in `app.css`.
 - **Nothing is loaded from outside.** The Fomantic CSS and the Lato fonts it names are vendored in
   `server/accounts/static/fomantic/` and served by the service itself at `/static/fomantic/`: no
   CDN, no Google Fonts, no `@import`. Update them with `tools/vendor_fomantic_css.py` (it refuses
