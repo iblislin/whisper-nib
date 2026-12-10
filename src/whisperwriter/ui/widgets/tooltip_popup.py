@@ -31,7 +31,8 @@ Text layout, `max-width` and the position of a right-aligned popup over a narrow
 fomantic-qt's own (0.2.1): CJK line breaking with kinsoku, a newline as a line break, a maximum
 width that follows the configured root em, and `place()` pointing the arrow at the target's
 centre. What `TipPopup` adds is only what a tooltip needs and the library's `Popup` does not
-know: an anchor rectangle inside the target, a boundary cut to the screen, and no focus.
+know: an anchor rectangle inside the target, a boundary cut to the screen, no focus, and a break
+inside a word wider than the popup (`fit_text`).
 """
 import shiboken6
 from fomantic_qt import popup as fomantic_popup
@@ -51,12 +52,70 @@ LIFETIME_BASE_MS = 10000
 LIFETIME_PER_CHAR_MS = 40
 
 
+# Where `fit_text` prefers to break a word wider than a line: after the last path separator, hyphen
+# or underscore that fits (a path's and a file name's own parts), and only when there is none, or
+# it would leave a stub, between any two characters.
+BREAK_AFTER = '/\\-_'
+
+
+def _longest_prefix(word, width, fits):
+    """The number of leading characters of `word` that `fits` in `width` (at least one)."""
+    low, high = 1, len(word)
+    while low < high:
+        mid = (low + high + 1) // 2
+        if fits(word[:mid], width):
+            low = mid
+        else:
+            high = mid - 1
+    return low
+
+
+def _break_word(word, width, fits):
+    """`word` as pieces that each fit `width` (a lone character wider than it stays whole)."""
+    pieces = []
+    while not fits(word, width):
+        count = _longest_prefix(word, width, fits)
+        cut = max(word.rfind(mark, 0, count) for mark in BREAK_AFTER) + 1
+        if cut * 3 < count:     # a separator so early that the piece would be a stub
+            cut = count
+        pieces.append(word[:cut])
+        word = word[cut:]
+    return pieces + [word]
+
+
+def fit_text(text):
+    """`text` with every word wider than the popup's text column broken into pieces on separate
+    lines; the text itself when no word is that wide.
+
+    fomantic-qt keeps a word whole on a line of its own however wide it is (CSS min-content) and
+    draws it past the box, where the popup widget cuts it off. A tooltip's words are file names
+    and paths, which have no spaces, so a long one ran out of the popup. The popup keeps Fomantic's
+    `max-width` and padding: the column's width is the lib's own, `max-width` less the padding and
+    border, and every other line is the lib's own wrapping."""
+    style = fomantic_popup.resolve()
+    box = style.box
+    width = style.max_width - (box.border_width[3] + box.padding[3] + box.padding[1]
+                               + box.border_width[1])
+
+    def fits(piece, limit):
+        return fomantic_popup.max_content(piece, box.font_px, box.font_weight) <= limit + 1e-6
+
+    lines, changed = [], False
+    for line in fomantic_popup.layout(style, text).content_lines:
+        if fits(line, width):
+            lines.append(line)
+            continue
+        changed = True      # a line of more than one word fits, so this is one word
+        lines.extend(_break_word(line, width, fits))
+    return '\n'.join(lines) if changed else text
+
+
 class TipPopup(fomantic_popup.Popup):
     """A `Popup` for one tooltip: anchored at a widget or at a rectangle of it, bounded by the
     window and the screen, never focused."""
 
     def __init__(self, target, text, anchor=None):
-        super().__init__(target, text, hover=False)
+        super().__init__(target, fit_text(text), hover=False)
         self._anchor = QRect(anchor) if anchor is not None else None
         self.setFocusPolicy(Qt.NoFocus)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)

@@ -5,6 +5,10 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依 Windows 版的 `win-v*` release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 尚未發佈（Unreleased）
+
+- **提示泡泡裡很長的檔名與路徑不再超出泡泡**：模型路徑的「瀏覽…」與唯讀路徑欄的提示，過長又沒有空白的檔名或路徑先前會超出泡泡右側而被截掉；現在會在 `/`、`\`、`-`、`_` 之後換行（沒有這些字元就在任意兩字之間換行），泡泡的最大寬度與內距仍是 Fomantic 的。
+
 ## 0.3.0-rc.3
 
 第三個 0.3.0 候選版（測試版），只改發佈方式（#32）：
