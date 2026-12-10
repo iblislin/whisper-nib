@@ -75,8 +75,39 @@ class PickPrevious(unittest.TestCase):
 
     def test_other_tags_are_ignored(self):
         previous, _ = self.pick('0.3.0', [release('0.2.2'), release('0.2.9', tag='models-r32'),
-                                          release('0.2.9', tag='v0.2.9'), release('0.2.9', tag='win-v0.2.9-beta')])
+                                          release('0.2.9', tag='v0.2.9-beta'), release('0.2.9', tag='v1.0'),
+                                          release('0.2.9', tag='win-v0.2.9-beta')])
         self.assertEqual(previous.version, '0.2.2')
+
+    def test_a_v_release_is_a_release_too_and_is_ordered_with_the_win_v_ones(self):
+        # #32: win-v0.2.4 < v0.3.0 < v0.3.1, whatever the prefix
+        releases = [release('0.2.4'), release('0.3.0', tag='v0.3.0'), release('0.3.1', tag='v0.3.1')]
+        for version, want, tag in (('0.3.0', '0.2.4', 'win-v0.2.4'), ('0.3.1', '0.3.0', 'v0.3.0'),
+                                   ('0.3.2', '0.3.1', 'v0.3.1'), ('0.3.1-rc.1', '0.3.0', 'v0.3.0')):
+            with self.subTest(version=version):
+                previous, note = self.pick(version, releases)
+                self.assertEqual((previous.version, previous.tag), (want, tag))
+                self.assertIsNone(note)
+
+    def test_a_v_rc_is_never_the_previous_release(self):
+        previous, _ = self.pick('0.3.0', [release('0.2.4'), release('0.3.0-rc.2', tag='v0.3.0-rc.2'),
+                                          release('0.3.0-rc.1', tag='win-v0.3.0-rc.1')])
+        self.assertEqual(previous.version, '0.2.4')
+
+    def test_with_both_tags_of_a_version_the_v_release_is_the_previous_one(self):
+        # the win-v mirror holds only what the old updaters fetch (no full MSI): taking it would
+        # fail the step for a reason that is not an upgrade problem
+        mirror = release('0.3.0')
+        mirror['assets'] = [a for a in mirror['assets'] if 'q8_0' not in a['name']]
+        v = release('0.3.0', tag='v0.3.0')
+        for listing in ([v, mirror], [mirror, v]):
+            previous, _ = self.pick('0.3.1', listing)
+            self.assertEqual(previous.tag, 'v0.3.0')
+            self.assertIn('WhisperNib-0.3.0-q8_0.msi', {a['name'] for a in previous.assets})
+
+    def test_a_version_with_only_its_mirror_still_works(self):
+        previous, _ = self.pick('0.3.1', [release('0.3.0')])
+        self.assertEqual(previous.tag, 'win-v0.3.0')
 
     def test_the_assets_of_the_release_come_with_it(self):
         previous, _ = self.pick('0.3.0', [release('0.2.2')])

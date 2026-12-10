@@ -10,9 +10,9 @@ docs/api/openapi.yaml for existing apps unless its version number says so.
 
 What it does (rules: docs/api/compatibility.md):
 
-1. Finds the previous release: the highest `win-vX.Y.Z` tag strictly below `--release-version`
-   among the tags reachable from `--base-ref` (default HEAD). Pre-release tags (`-rc.N`) never
-   count. `--release-version` defaults to `info.version` of the head spec.
+1. Finds the previous release: the highest `vX.Y.Z` or `win-vX.Y.Z` tag strictly below
+   `--release-version` among the tags reachable from `--base-ref` (default HEAD). Pre-release
+   tags (`-rc.N`) never count. `--release-version` defaults to `info.version` of the head spec.
 2. Extracts that tag's `docs/api/openapi.yaml` with `git show` and runs
    `oasdiff breaking <old> <head-spec> --fail-on ERR` (oasdiff exit 1 = breaking changes).
 3. Decides with `decide()`:
@@ -43,7 +43,8 @@ import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SPEC_PATH = 'docs/api/openapi.yaml'
-TAG_PREFIX = 'win-v'
+NEUTRAL_PREFIX = 'v'
+TAG_PREFIXES = ('win-v', NEUTRAL_PREFIX)    # #32: vX.Y.Z from 0.3.0, win-vX.Y.Z before (and as a mirror)
 
 _VERSION = re.compile(r'^(\d+)\.(\d+)\.(\d+)(-.+)?$')
 _LEVEL_NAMES = {1: 'INFO', 2: 'WARN', 3: 'ERR'}
@@ -75,25 +76,38 @@ def decide(prev, new, breaking):
     return n[0] == p[0] == 0 and n[1] > p[1]
 
 
+def tag_version(tag):
+    """The version text of a `vX.Y.Z...` or `win-vX.Y.Z...` tag, None for any other tag."""
+    # the longer prefix first: 'win-v0.3.0' does not start with 'v', but keep the order explicit
+    for prefix in TAG_PREFIXES:
+        if tag.startswith(prefix):
+            return tag[len(prefix):]
+    return None
+
+
 def previous_tag(tags, release_version):
     """The highest release tag strictly below `release_version`, or None.
 
-    Only `win-vX.Y.Z` tags count; any tag with a pre-release suffix (`-rc.N`) is skipped, and a
-    suffix on `release_version` itself is ignored (an rc is compared as its final version).
+    `vX.Y.Z` (from 0.3.0) and `win-vX.Y.Z` (the old name, and CI's mirror of every v release until
+    0.4.0, #32) both count; with both tags of one version the v tag is returned, whatever the
+    order of `tags`. Any tag with a pre-release suffix (`-rc.N`) is skipped, and a suffix on
+    `release_version` itself is ignored (an rc is compared as its final version).
     """
     limit = parse_version(release_version)[:3]
     best, best_key = None, None
     for tag in tags:
-        if not tag.startswith(TAG_PREFIX):
+        text = tag_version(tag)
+        if text is None:
             continue
         try:
-            major, minor, patch, prerelease = parse_version(tag[len(TAG_PREFIX):])
+            major, minor, patch, prerelease = parse_version(text)
         except ValueError:
             continue
         key = (major, minor, patch)
         if prerelease or key >= limit:
             continue
-        if best_key is None or key > best_key:
+        if (best_key is None or key > best_key
+                or (key == best_key and tag.startswith(NEUTRAL_PREFIX) and not best.startswith(NEUTRAL_PREFIX))):
             best, best_key = tag, key
     return best
 
@@ -157,7 +171,7 @@ def _git(repo, *args):
 def run_gate(repo, base_ref, head_spec, release_version, runner, spec_path=SPEC_PATH,
              fail_on='ERR'):
     """The decision flow. Prints a report on stdout and returns the exit code."""
-    listed = _git(repo, 'tag', '--list', TAG_PREFIX + '*', '--merged', base_ref)
+    listed = _git(repo, 'tag', '--list', *[p + '*' for p in TAG_PREFIXES], '--merged', base_ref)
     if listed.returncode != 0:
         raise GateError('git could not list tags from %s: %s' % (base_ref, listed.stderr.strip()))
     tag = previous_tag(listed.stdout.split(), release_version)
@@ -168,7 +182,7 @@ def run_gate(repo, base_ref, head_spec, release_version, runner, spec_path=SPEC_
     if shown.returncode != 0:
         print('no base spec at %s (%s did not exist yet); nothing to compare' % (tag, spec_path))
         return 0
-    prev_version = tag[len(TAG_PREFIX):]
+    prev_version = tag_version(tag)
     with tempfile.TemporaryDirectory() as tmp:
         base_path = os.path.join(tmp, 'base-openapi.yaml')
         with open(base_path, 'w', encoding='utf-8') as f:

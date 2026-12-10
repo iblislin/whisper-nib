@@ -1756,7 +1756,10 @@ def _is_file(path):
 FIRST_PUBLIC_VERSION = (0, 2, 2)
 # A final release only: an -rc tag, a draft and a pre-release are never "the previous public
 # release" (a release candidate is what the beta channel sees, not what a user upgrades from).
-PREVIOUS_TAG_RE = re.compile(r'win-v(\d+\.\d+\.\d+)')
+# #32: from 0.3.0 a release is vX.Y.Z; win-vX.Y.Z is the old name, and a mirror of every v release
+# until 0.4.0 (it holds only what the old updaters fetch, so a version with both tags is taken
+# from the v release: the mirror has no full MSI).
+PREVIOUS_TAG_RE = re.compile(r'(win-)?v(\d+\.\d+\.\d+)')
 
 Previous = collections.namedtuple('Previous', 'version tag assets')
 
@@ -1780,9 +1783,10 @@ def pick_previous(version, releases):
     (Previous, None) for the release a build of `version` must upgrade from, or (None, note) when
     no such release is expected; fails when one is missing.
 
-    The previous release is the highest FINAL win-vX.Y.Z release (not a draft, not a pre-release)
-    that is older than `version` with semver precedence, so 0.2.3-rc.1 and 0.2.3 both upgrade from
-    0.2.2, and a build of 0.2.2 itself finds nothing older.
+    The previous release is the highest FINAL vX.Y.Z or win-vX.Y.Z release (not a draft, not a
+    pre-release) that is older than `version` with semver precedence, so 0.2.3-rc.1 and 0.2.3
+    both upgrade from 0.2.2, and a build of 0.2.2 itself finds nothing older. A version that has
+    both tags is taken from its v release (#32).
 
     No such release:
       - a build below the first public release (the default 0.0.<run> of a manual run) is not
@@ -1800,22 +1804,24 @@ def pick_previous(version, releases):
     held_back = []
     for rel in releases or []:
         m = PREVIOUS_TAG_RE.fullmatch(rel.get('tag_name') or '')
-        if not m or version_order(m.group(1)) >= this:
+        if not m or version_order(m.group(2)) >= this:
             continue
         if rel.get('draft') or rel.get('prerelease'):
             held_back.append(rel['tag_name'])
             continue
-        order = version_order(m.group(1))
-        if best is None or order > best[0]:
-            best = (order, m.group(1), rel)
+        order = version_order(m.group(2))
+        neutral = m.group(1) is None
+        # one version, two tags (#32): the v release wins whatever the list order is
+        if best is None or order > best[0] or (order == best[0] and neutral and not best[3]):
+            best = (order, m.group(2), rel, neutral)
     if best is not None:
-        _, found, rel = best
+        _, found, rel, _ = best
         return Previous(found, rel['tag_name'], list(rel.get('assets') or [])), None
     if core == FIRST_PUBLIC_VERSION:
         return None, f'{version} is the first public release: there is no earlier one to upgrade from'
     hint = (f'; {", ".join(held_back)} exist but are a draft or still marked pre-release: '
             'publish it as a regular release') if held_back else ''
-    fail(f'no final win-v* release older than {version} among {len(releases or [])} release(s)'
+    fail(f'no final v* / win-v* release older than {version} among {len(releases or [])} release(s)'
          f'{hint}. Only the first public release may be built without one')
 
 
@@ -2034,7 +2040,7 @@ def run_previous_upgrade(args, previous, old):
 def cmd_previous_upgrade_test(args):
     """
     #6, what only Windows Installer can show: the previous PUBLIC release (the newest final
-    win-vX.Y.Z release of this repository older than this build) is installed from its own
+    vX.Y.Z or win-vX.Y.Z release of this repository older than this build) is installed from its own
     verified MSIs, then this build's. See pick_previous for the rule when there is none, and
     run_previous_upgrade / check_upgraded for what is asserted.
     """
