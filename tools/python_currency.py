@@ -7,6 +7,7 @@ of a branch that still gets Windows installers.
 
     python tools/python_currency.py windows --pinned 3.14.2 [--mode release|warn]
     python tools/python_currency.py image --base python:3.14-slim [--mode release|warn]
+    python tools/python_currency.py image --dockerfile deploy/images/gateway/Dockerfile ...
 
 Why: the Windows MSI bundled Python 3.12.10, the last 3.12 release with a Windows installer
 (3.12.11 and later are source-only), so every build after that shipped a Python without the
@@ -111,6 +112,66 @@ def image_minor(ref):
     if not m:
         raise ValueError('not a python image reference with a version tag: %r' % ref)
     return int(m.group(1)), int(m.group(2))
+
+
+_ARG_DEFAULT = re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)(?:=(.*))?$')
+_VARIABLE = re.compile(r'\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}|\$([A-Za-z_][A-Za-z0-9_]*)')
+
+
+def _instructions(text):
+    """A Dockerfile as (KEYWORD, rest): continuation lines joined, comments and blanks dropped
+    (a comment line inside a continued instruction too)."""
+    out, buf = [], ''
+    for line in text.splitlines():
+        if line.lstrip().startswith('#') or (not buf and not line.strip()):
+            continue
+        if line.rstrip().endswith('\\'):
+            buf += line.rstrip()[:-1] + ' '
+            continue
+        keyword, _, rest = (buf + line).strip().partition(' ')
+        out.append((keyword.upper(), rest.strip()))
+        buf = ''
+    if buf.strip():
+        keyword, _, rest = buf.strip().partition(' ')
+        out.append((keyword.upper(), rest.strip()))
+    return out
+
+
+def dockerfile_bases(text):
+    """The python base image of every `FROM` in a Dockerfile, with the global `ARG` defaults
+    (the registry prefix, a version) expanded, in file order. Stages that build on another stage
+    or on a non-python image are skipped. ValueError when a variable has no default, which would
+    otherwise be guessed, and when the file has no python base at all (a check that found nothing
+    to check is not a pass)."""
+    args, bases, seen_from = {}, [], False
+    for keyword, rest in _instructions(text):
+        if keyword == 'ARG' and not seen_from:
+            m = _ARG_DEFAULT.match(rest)
+            if m:
+                args[m.group(1)] = m.group(2)
+            continue
+        if keyword != 'FROM':
+            continue
+        seen_from = True
+        words = [w for w in rest.split() if not w.startswith('--')]
+        if not words:
+            continue
+
+        def expand(m):
+            name = m.group(1) or m.group(3)
+            value = args.get(name)
+            if value is None:
+                value = m.group(2)
+            if value is None:
+                raise ValueError('FROM uses ${%s}, which has no default in the Dockerfile'
+                                 % name)
+            return value
+        ref = _VARIABLE.sub(expand, words[0])
+        if ref.split('@')[0].rsplit('/', 1)[-1].split(':')[0] == 'python':
+            bases.append(ref)
+    if not bases:
+        raise ValueError('no python base image in the Dockerfile')
+    return bases
 
 
 def installer_url(version):
@@ -320,18 +381,42 @@ def _run_windows(args, fetch_cycle, head, today, out):
     return code
 
 
+def _image_targets(args):
+    """[(label, image reference)]: the one --base, or every python FROM of each --dockerfile.
+    ValueError for anything unreadable, before any network is touched."""
+    if args.base is not None:
+        return [(None, args.base)]
+    targets = []
+    for path in args.dockerfile:
+        try:
+            with open(path, encoding='utf-8') as f:
+                refs = dockerfile_bases(f.read())
+        except OSError as exc:
+            raise ValueError('cannot read %s: %s' % (path, exc.strerror or exc))
+        except ValueError as exc:
+            raise ValueError('%s: %s' % (path, exc))
+        targets += [(path, ref) for ref in refs]
+    return targets
+
+
 def _run_image(args, fetch_cycle, today, out):
     try:
-        minor_tuple = image_minor(args.base)
+        targets = [(label, image_minor(ref)) for label, ref in _image_targets(args)]
     except ValueError as exc:
         return _usage_error(out, str(exc))
     try:
         records = fetch_cycle()
     except CheckError as exc:
         return _could_not_check(out, args.mode, exc)
-    verdict = image_verdict(minor_tuple, records.get('%d.%d' % minor_tuple), today=today)
-    # Security-only does not stop a release: warn, whatever the mode.
-    return _report(out, args.mode, verdict, fails_release=verdict.kind != NOT_BUGFIX)
+    code = EXIT_OK
+    for label, minor_tuple in targets:
+        verdict = image_verdict(minor_tuple, records.get('%d.%d' % minor_tuple), today=today)
+        if label:
+            verdict = Verdict(verdict.kind, '%s: %s' % (label, verdict.message), verdict.newest)
+        # Security-only does not stop a release: warn, whatever the mode.
+        code = max(code, _report(out, args.mode, verdict,
+                                 fails_release=verdict.kind != NOT_BUGFIX))
+    return code
 
 
 def build_parser():
@@ -348,8 +433,12 @@ def build_parser():
             p.add_argument('--pinned', required=True, metavar='X.Y.Z',
                            help="the workflow's PYTHON_VERSION")
         else:
-            p.add_argument('--base', required=True, metavar='IMAGE',
-                           help='e.g. python:3.14-slim (a digest pin is fine)')
+            what = p.add_mutually_exclusive_group(required=True)
+            what.add_argument('--base', metavar='IMAGE',
+                              help='e.g. python:3.14-slim (a digest pin is fine)')
+            what.add_argument('--dockerfile', metavar='PATH', action='append',
+                              help='check every python FROM of this Dockerfile, its ARG '
+                                   'defaults expanded (repeatable)')
     return parser
 
 

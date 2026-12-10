@@ -135,7 +135,28 @@ jobs:
           version="${GITHUB_REF_NAME#win-}"    # win-v0.3.1 -> v0.3.1
           python tools/api_compat_gate.py --release-version "${version#v}"
 
-  # images: build the three server images (deploy/images/, #21) and smoke-test what a CPU runner
+  # python-currency (#38): the Python minor of the server images' base must still be supported by python.org: a release tag fails on an end-of-life or
+  # not-yet-released branch (security-only only warns); every other run only annotates. The
+  # `FROM` lines are read from the Dockerfiles themselves, with the registry argument expanded,
+  # so a digest pin and a mirror prefix both work. Standard library only; needs the network.
+  python-currency:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check the images' Python base
+        run: |
+          set -euo pipefail
+          mode=warn
+          case "$GITHUB_REF" in
+            refs/tags/v*|refs/tags/win-v*) mode=release ;;
+          esac
+          python3 tools/python_currency.py image --mode "$mode" \
+            --dockerfile deploy/images/gateway/Dockerfile
+
+  # images: build the server images (deploy/images/, #21, #43) and smoke-test what a CPU runner
   # can. Nothing is pushed and no registry login happens here: publishing is a release step. The
   # CUDA and Vulkan backends are started on CPU only to prove they start, run as UID 10001 and
   # honour their key; that they decode on a GPU is the maintainer's smoke test (server plan Task 20).
@@ -433,7 +454,7 @@ jobs:
       (github.event_name == 'push' && github.ref_type == 'tag'
         && (startsWith(github.ref_name, 'v') || startsWith(github.ref_name, 'win-v')))
       || (github.event_name == 'workflow_dispatch' && inputs.dry_run)
-    needs: [contract-unit, gateway-unit, api-compat, images, compose-smoke]
+    needs: [contract-unit, gateway-unit, api-compat, python-currency, images, compose-smoke]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
