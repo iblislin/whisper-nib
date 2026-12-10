@@ -470,6 +470,13 @@ class WorkflowTests(unittest.TestCase):
         self.workflow = yaml.safe_load(self.text)
         self.job = self.workflow['jobs'].get('compose-smoke')
 
+    def test_the_images_job_cpu_smoke_of_the_cuda_image_opts_out_of_the_gpu_check(self):
+        # #30: it runs the CUDA image with `docker run` on a CPU runner, which the image now
+        # refuses unless a CPU run is declared intended.
+        steps = self.workflow['jobs']['images']['steps']
+        smoke = next(s for s in steps if 'Smoke test (CUDA backend' in s.get('name', ''))
+        self.assertIn('-e WHISPERNIB_ALLOW_CPU=1', smoke['run'])
+
     def steps_text(self):
         return '\n'.join(str(s.get('run', '')) for s in self.job['steps'])
 
