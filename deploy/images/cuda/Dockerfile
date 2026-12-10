@@ -26,7 +26,10 @@
 #   - key: mount a file and set WHISPERNIB_BACKEND_KEY_FILE to its path (speaches reads one key,
 #     entrypoint.sh turns the file into the API_KEY variable for the server process only)
 #   - GPU: one explicit device (Compose `device_ids`, Kubernetes `nvidia.com/gpu: 1`); the image
-#     never carries host driver libraries (the old `nvlibs/` workaround is not part of it)
+#     never carries host driver libraries (the old `nvlibs/` workaround is not part of it).
+#     entrypoint.sh logs the effective device and refuses to start when the container sees no
+#     CUDA device, unless WHISPERNIB_ALLOW_CPU=1 (#30; deploy/compose/README.md, "The GPU is
+#     not used")
 
 ARG BASE_REGISTRY=ghcr.io
 

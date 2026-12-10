@@ -71,11 +71,70 @@ seconds. More keyctl options: [`server/README.md`](../../server/README.md).
 set `GPU_ID` to the GPU that is yours and leave the others alone; the overlay reserves that one
 device and no other.
 
+## The GPU is not used
+
+Without a CUDA device in the container, faster-whisper does not fail: it decodes on the CPU and
+logs only a float16 to float32 warning, so `/health` and the contract suite still pass and the
+server is just slow. The CUDA backend image therefore checks at start and says what it found.
+
+**Verify the GPU is used.**
+
+1. The first lines of the backend's log name the effective device, the number of CUDA devices the
+   container sees, and the configured compute type (`default` lets CTranslate2 choose the best
+   one the GPU supports):
+
+   ```bash
+   docker compose $FILES logs backend | grep whispernib-backend
+   # whispernib-backend: device=cuda cuda_devices=1 compute_type=default
+   ```
+
+   `device=cuda cuda_devices=1` is what a single reserved GPU looks like.
+2. While a request decodes, `nvidia-smi` on the host lists the backend's Python process under the
+   GPU you chose with `GPU_ID`, and the GPU's memory use rises by the model's size.
+
+**It refuses to start.** With no CUDA device visible the backend exits at once with
+`whispernib-backend: no CUDA device is visible in the container; refusing to decode on the CPU ...`
+(the container restarts and fails again; `docker compose logs backend` shows the line). That is
+deliberate. Check, in this order: the NVIDIA Container Toolkit is installed and Docker was
+restarted after it; `GPU_ID` is an index or UUID that `nvidia-smi -L` lists; a throwaway
+`docker run --rm --gpus device=<GPU_ID> <any CUDA base image> nvidia-smi` sees the GPU (if it does
+not, the cause is the host's container GPU setup, not this project). If the project's backend
+sees no device but the throwaway container does, or neither does, see the next point.
+
+**Some hosts need a device cgroup rule.** On such a host `device_ids` alone gives the container no
+usable GPU (`cuInit` returns 100, no device) even though the toolkit is installed; adding the rules
+below made exactly the named GPU visible. It is a host-dependent fix, so it is not in
+`compose.cuda.yaml` and not on by default: put it in a local overlay of your own, for example
+`compose.local.yaml`, and add `-f compose.local.yaml` to `$FILES`:
+
+```yaml
+services:
+  backend:
+    device_cgroup_rules:
+      - "c 195:* rmw"     # NVIDIA GPU character devices: /dev/nvidia0, /dev/nvidiactl, ...
+      - "c 505:* rmw"     # nvidia-uvm; this major number is assigned per host
+```
+
+The numbers are Linux device major numbers (`c` is a character device; `rmw` is read, mknod and
+write). 195 is the fixed major of the NVIDIA GPU devices. The major of `nvidia-uvm` is allocated
+dynamically at module load, so 505 is only an example: read yours with
+`grep nvidia /proc/devices` and use that number. The rule widens what the container's device
+cgroup may open; it does not add device nodes. `device_ids` still decides which nodes are created
+in the container, so only the named GPU's node is exposed (the backend runs as an unprivileged
+user and cannot create the others). Verify with the log line above, and check `nvidia-smi` inside
+the container lists one GPU.
+
+**Decoding on the CPU on purpose.** Set `WHISPERNIB_ALLOW_CPU=1` in the backend's `environment:`
+(`compose.cpu-ci.yaml` does, for CI). The start log then says `device=cpu cuda_devices=0`. It is
+not a Compose parameter in `.env.example` and no GPU overlay sets it: on a GPU host it would hide
+exactly the failure this section is about.
+
 ## Check the project without a GPU
 
 `compose.cpu-ci.yaml` builds both images from this checkout and decodes on the CPU (int8, the small
 default model). It is the same project, so it proves the wiring, the secrets, the key store and the
-contract; it says nothing about GPU speed.
+contract; it says nothing about GPU speed. It sets `WHISPERNIB_ALLOW_CPU=1` on the backend, the
+explicit "a CPU run is intended" switch described under "The GPU is not used" above.
 
 ```bash
 export WHISPERNIB_VERSION="$(python -c "import tomllib; print(tomllib.load(open('../../pyproject.toml','rb'))['project']['version'])")"
