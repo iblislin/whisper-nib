@@ -215,6 +215,7 @@ class _EvalWindow(QWidget):
         self._editing = None         # latest row of the saved clip being edited, else None
         self._stash = None           # the clip that was being labelled while one is edited
         self._done_ids = []
+        self._done_shown = None      # (rows, ids) the 「已完成」 table was last built from
         # A plain Dialog window, as the correction popup: a tiling window manager floats it
         # at its own size. Unlike the popup this is the application's only window, so the
         # default WA_QuitOnClose stays on: closing it ends the program.
@@ -330,6 +331,10 @@ class _EvalWindow(QWidget):
                          f"{float(clip.get('duration') or 0.0):.1f} 秒", ref])
             self._done_ids.append(clip.get('id'))
         self.done_title.setText(f'已完成（{len(clips)} 段）')
+        shown = (rows, list(self._done_ids))
+        if shown == self._done_shown:
+            return           # Table.set_rows reparents every old cell: do not pay for no change
+        self._done_shown = shown
         self.done_table.set_rows(rows)
         for r in range(self.done_table.row_count()):
             for c in range(self.done_table.column_count()):

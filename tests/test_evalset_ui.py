@@ -631,6 +631,24 @@ class DoneListTests(UiTestCase):
         self.assertEqual(table_rows(win.done_table)[0][3], '新存的')
         self.assertEqual(win.done_title.text(), '已完成（1 段）')
 
+    def test_an_unchanged_list_is_not_rebuilt(self):
+        # Table.set_rows reparents every old cell (a native window each on Windows); a skip
+        # or a visit that changes nothing must not pay for that.
+        self.saved(ROWS[0][0], 'A')
+        self.saved(ROWS[1][0], 'B')
+        win = self.listen_window()
+        cell = win.done_table.cell(0, 0)
+        win.skip_button.click()                               # the list is the same afterwards
+        self.assertIs(win.done_table.cell(0, 0), cell)
+        win.open_done('free-001')
+        win.cancel_edit()
+        self.assertIs(win.done_table.cell(0, 0), cell)
+        win.open_done('free-001')
+        win.ref_edit.setPlainText('A2')
+        win.save_button.click()                               # the text changed: rebuilt
+        self.assertIsNot(win.done_table.cell(0, 0), cell)
+        self.assertEqual(table_rows(win.done_table)[0][3], 'A2')
+
     def test_clicking_a_row_opens_the_clip(self):
         clip = self.saved()
         win = self.listen_window()
