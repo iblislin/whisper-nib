@@ -65,7 +65,7 @@ OpenAPI spec + contract tests (they validate whichever server runs). Next-week s
 with the CT2 Breeze model and LocalAI-Vulkan with ggml q8_0, both through the contract tests and
 the eval set.
 
-## Observability: OpenTelemetry (planned for 0.3.0, user 2026-12-05)
+## Observability: OpenTelemetry (planned for 0.3.x, #44; user 2026-12-05, rescheduled 2026-12-10)
 
 Both chosen upstreams already speak OTLP, so this is mostly configuration plus a privacy audit:
 
