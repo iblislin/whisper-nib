@@ -120,15 +120,17 @@ class TokenBudget(QObject):
         sends = prompt_budget.hotwords_sent(bool(shown(paths['use_api'])), shown(paths['base_url']))
         if shown(paths['backend']) == 'whispercpp':
             model_path, model_name = shown(paths['whispercpp_model_path']), None
+            model_dir = os.path.dirname(model_path) if model_path else None
         else:
             model_path, model_name = shown(paths['model_path']), shown(paths['model'])
+            model_dir = prompt_budget.ctranslate2_model_dir(model_path)
         return {
             # a list setting (the hotwords) is counted as the string the model is given
             'texts': {s.path: (config_models.items_text(s.peek()) if s.meta.get('list')
                                else s.peek()) for s in self.items},
             'unsent': {s.path for s in self.items if s.meta.get('openai_unsupported')
                        and not sends},
-            'model_dir': os.path.dirname(model_path) if model_path else None,
+            'model_dir': model_dir,
             'model_name': model_name,
         }
 

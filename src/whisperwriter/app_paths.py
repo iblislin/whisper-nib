@@ -311,6 +311,26 @@ def file_problem(path):
     return None
 
 
+CT2_WEIGHTS_FILE = 'model.bin'
+
+
+def model_dir_problem(path):
+    """Why a configured CTranslate2 (faster-whisper) model folder cannot be used (interface
+    language), or None. The folder is only read, so unlike `folder_problem` it is never
+    created and needs no write permission; what makes it a model is `model.bin` inside."""
+    if not path:
+        return None
+    from whisperwriter.i18n import translate
+    resolved = resolve_install_path(path)
+    if not os.path.exists(resolved):
+        return translate('app_paths', 'Folder not found')
+    if not os.path.isdir(resolved):
+        return translate('app_paths', 'This is not a folder')
+    if not os.path.isfile(os.path.join(resolved, CT2_WEIGHTS_FILE)):
+        return translate('app_paths', 'No model.bin in this folder')
+    return None
+
+
 def seed_user_config(config_path, default_path):
     """
     Copy the bundled default config to `config_path` if no config exists there yet.

@@ -5,6 +5,10 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依 Windows 版的 `win-v*` release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 尚未發佈（Unreleased）
+
+- **設定裡 faster-whisper 的「模型路徑」不再對存在的模型說「找不到這個檔案」**：CTranslate2 模型是一個資料夾（內有 `model.bin`、`config.json`、`tokenizer.json` 等），這個欄位原本被當成檔案檢查。現在「瀏覽…」開的是資料夾選擇器，檢查會說明問題：「找不到這個資料夾」或「這個資料夾裡沒有 model.bin」。設定檔的值不變，舊設定照常載入；whisper.cpp 的模型路徑仍是檔案。提示字數與聽寫統計也改在模型資料夾裡找 `tokenizer.json`（原本找的是上一層）。
+
 ## 0.3.0-rc.3
 
 第三個 0.3.0 候選版（測試版），只改發佈方式（#32）：

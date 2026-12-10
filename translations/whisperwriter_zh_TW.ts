@@ -205,6 +205,14 @@ The third-party components shipped with the program and the full texts of their 
         <source>File not found</source>
         <translation>找不到這個檔案</translation>
     </message>
+    <message>
+        <source>Folder not found</source>
+        <translation>找不到這個資料夾</translation>
+    </message>
+    <message>
+        <source>No model.bin in this folder</source>
+        <translation>這個資料夾裡沒有 model.bin</translation>
+    </message>
 </context>
 <context>
     <name>app_window</name>
@@ -632,8 +640,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>模型路徑</translation>
     </message>
     <message>
-        <source>A faster-whisper (CTranslate2) model on this computer. Empty: the size chosen in Model is downloaded and used.</source>
-        <translation>這台電腦上的 faster-whisper（CTranslate2）模型。空白：下載並使用「模型」選的大小。</translation>
+        <source>The folder of a faster-whisper (CTranslate2) model on this computer, the one that holds model.bin. Empty: the size chosen in Model is downloaded and used.</source>
+        <translation>這台電腦上 faster-whisper（CTranslate2）模型的資料夾，也就是放著 model.bin 的那個。留空：下載並使用「模型」所選的大小。</translation>
     </message>
 </context>
 <context>

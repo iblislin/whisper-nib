@@ -1770,9 +1770,10 @@ class WhisperWriterApp(QObject):
             return
         options = _model_options() or {}
         local = options.get('local') or {}
+        from whisperwriter import prompt_budget
         model_path = None if local.get('backend') == 'whispercpp' else local.get('model_path')
         stats.record_async(text, daily_stats.tokenizer_source(
-            os.path.dirname(model_path) if model_path else None,
+            prompt_budget.ctranslate2_model_dir(model_path),
             None if local.get('backend') == 'whispercpp' else local.get('model')))
 
     def on_transcription_complete(self, result):

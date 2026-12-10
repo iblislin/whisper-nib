@@ -52,7 +52,9 @@ def ui(**meta):
                      starts above it
       unlimited_text what the disabled number reads while unlimited is on (English source,
                      marked with QT_TRANSLATE_NOOP('config:<dotted path>', ...))
-      path           'file' | 'directory': a path field (read-only display + native picker)
+      path           'file' | 'directory' | 'model_dir': a path field (read-only display + native
+                     picker). 'model_dir' is a folder that is only read, never created, and
+                     must hold model.bin (a CTranslate2 model; app_paths.model_dir_problem)
       env            the environment variable that overrides this setting when set
       default_from   app_paths default the null value resolves to (recordings_dir | log_dir)
       unset_text     what a null path means when there is no default folder / file
@@ -983,12 +985,12 @@ class Local(Section):
             'and print U+FFFD (�).'))
     model_path: Optional[str] = Field(
         None, title='Model path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
-            path='file', browse_start='models_dir', unset_text=QT_TRANSLATE_NOOP(
+            path='model_dir', browse_start='models_dir', unset_text=QT_TRANSLATE_NOOP(
                 'config_models', 'Not set: the size chosen in Model is downloaded'),
             applies_when=[CTRANSLATE2_BACKEND]),
         description=(
-            'A faster-whisper (CTranslate2) model on this computer. Empty: the size chosen in '
-            'Model is downloaded and used.'))
+            'The folder of a faster-whisper (CTranslate2) model on this computer, the one '
+            'that holds model.bin. Empty: the size chosen in Model is downloaded and used.'))
     backend: Literal['ctranslate2', 'whispercpp'] = Field(
         'ctranslate2', title='Backend',
         description=(

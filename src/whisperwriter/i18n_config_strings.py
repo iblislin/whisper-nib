@@ -49,7 +49,7 @@ FIELDS = (
     QT_TRANSLATE_NOOP('config:model_options.local.without_timestamps', 'Without timestamps'),
     QT_TRANSLATE_NOOP('config:model_options.local.without_timestamps', "Decode with no timestamp tokens. Turn on for a fine-tuned model that was trained only without them; otherwise it may split one character's bytes between segments and print U+FFFD (�)."),
     QT_TRANSLATE_NOOP('config:model_options.local.model_path', 'Model path'),
-    QT_TRANSLATE_NOOP('config:model_options.local.model_path', 'A faster-whisper (CTranslate2) model on this computer. Empty: the size chosen in Model is downloaded and used.'),
+    QT_TRANSLATE_NOOP('config:model_options.local.model_path', 'The folder of a faster-whisper (CTranslate2) model on this computer, the one that holds model.bin. Empty: the size chosen in Model is downloaded and used.'),
     QT_TRANSLATE_NOOP('config:model_options.local.backend', 'Backend'),
     QT_TRANSLATE_NOOP('config:model_options.local.backend', 'The engine that runs the local model. ctranslate2 is faster-whisper inside this program (NVIDIA CUDA or the processor). whispercpp starts a whisper.cpp whisper-server that keeps the model loaded and can use any graphics card its build supports, such as Vulkan on AMD. The settings under the buttons are those of the backend selected.'),
     QT_TRANSLATE_NOOP('config:model_options.whispercpp.server_path', 'Server path'),

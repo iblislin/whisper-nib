@@ -577,7 +577,13 @@ class SettingPathField(PathField):
     def __init__(self, mode, default_text=None, unset_text=None, env=None, environ=None,
                  start_folder=None, parent=None):
         from whisperwriter import app_paths
-        check = app_paths.folder_problem if mode == 'directory' else app_paths.file_problem
+        # `mode` is the setting's `path` metadata: what its picker chooses and how the value
+        # is checked. 'model_dir' is a folder that is only read (a CTranslate2 model).
+        picker_mode, check = {
+            'directory': ('directory', app_paths.folder_problem),
+            'model_dir': ('directory', app_paths.model_dir_problem),
+        }.get(mode, ('file', app_paths.file_problem))
+        mode = picker_mode
         # unset_text comes from the config models' metadata (English source, context
         # 'config_models'), translated here where it is shown.
         shown_unset = translate('config_models', unset_text) if unset_text else unset_text

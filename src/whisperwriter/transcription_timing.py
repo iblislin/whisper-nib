@@ -81,7 +81,7 @@ def output_tokens(text, model_options):
         from whisperwriter import prompt_budget
         model_path = local.get('model_path')
         tokenizer = prompt_budget.tokenizer_for(
-            os.path.dirname(model_path) if model_path else None, local.get('model'))
+            prompt_budget.ctranslate2_model_dir(model_path), local.get('model'))
         return prompt_budget.count_tokens(stripped, tokenizer)
     except Exception:       # TokenizerUnavailable, or a tokenizer that fails: no count
         return None
