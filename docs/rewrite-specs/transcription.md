@@ -82,7 +82,7 @@ rewrite should keep these names and the lazy imports patchable in the same way.
 | `model_options.common.{language, initial_prompt, temperature, hotwords}` | `transcribe_local`, `transcribe_api` |
 | `model_options.api.{model, base_url}` | `transcribe_api` |
 | the whole `model_options` section | handed to `whispercpp_backend.parse_options` |
-| `post_processing.{opencc_config, opencc_keep, replacements, exclamation_to_period, collapse_punctuation, cjk_latin_spacing, remove_trailing_period, add_trailing_space, remove_capitalization}` | `post_process_transcription` |
+| `post_processing.{opencc_config, opencc_keep, replacements, fullwidth_comma, exclamation_to_period, collapse_punctuation, cjk_latin_spacing, remove_trailing_period, add_trailing_space, remove_capitalization}` | `post_process_transcription` |
 
 `model_options.api.api_key` is **not** read here: the settings window stores the key in `.env` and
 in the process environment as `OPENAI_API_KEY`, which is what this module reads.
@@ -192,8 +192,22 @@ ASCII parentheses are not touched.
 4. remove all spaces immediately after a full-width mark.
 
 "Han" means U+3400–U+4DBF, U+4E00–U+9FFF and U+F900–U+FAFF (kana, Hangul and full-width punctuation
-are not Han). The full-width marks are `，。、；：？！（）「」『』【】〈〉《》…`. Existing spaces between
-Han and Latin are left as they are; underscore is not Latin here.
+are not Han). The full-width marks (changed 2026-12-10, postproc: every full-width punctuation
+mark, not only the first eighteen below) are U+3001–U+3003 (`、。〃`), U+3008–U+3011 (`〈〉《》「」『』【】`),
+U+3014–U+301F, U+3030, U+303D, the full-width forms of ASCII punctuation U+FF01–U+FF0F, U+FF1A–U+FF20,
+U+FF3B–U+FF40 and U+FF5B–U+FF60 (`，；：？！（）＋～／％` and the like; full-width digits and letters are
+not punctuation) and `…` (U+2026); the original set `，。、；：？！（）「」『』【】〈〉《》…` is inside it.
+Existing spaces between Han and Latin are left as they are; underscore is not Latin here. Digits
+count as Latin (`第3輪` is `第 3 輪`); no space is ever added next to any punctuation mark, ASCII
+included (`10%以上`, `中文,abc` stay).
+
+`fullwidth_comma(text)` (new 2026-12-10, setting `post_processing.fullwidth_comma`, default on) —
+every ASCII `,` whose nearest non-whitespace neighbour before it (in the text converted so far) or
+after it (in the input) is CJK context (Han, kana, full-width punctuation: the class of
+`exclamation_to_period`) becomes `，`, and the U+0020 spaces directly before and after that comma are
+removed (a newline stays). A comma with no CJK neighbour on either side stays: `a, b`, `1,000`,
+`Docker, Kubernetes` inside a Chinese sentence, `OK,` at the end. `Docker, 然後` is `Docker，然後`;
+`然後,Docker` is `然後，Docker`; `好,,然` is `好，，然` (collapse then reduces the run).
 
 ### 5.6 `post_process_transcription(transcription) -> str`
 
@@ -204,6 +218,8 @@ Reads the `post_processing` section, then applies, **in this order**:
 2. OpenCC: if `opencc_config` (missing → `'off'`) is truthy and not `'off'`,
    `convert_keeping(text, opencc_config, opencc_keep)`;
 3. `apply_replacements(text, replacements)` — so rules see the converted (e.g. Traditional) text;
+3b. if `fullwidth_comma`: that pass (after 3 so a rule sees the model's own `,`, before 4 and 5 so a
+   run it makes, `，,`, is collapsed);
 4. if `exclamation_to_period`: that pass;
 5. if `collapse_punctuation`: that pass (after 4, so `！。` ends as a single `。`);
 6. if `cjk_latin_spacing`: that pass;
@@ -220,6 +236,15 @@ off when missing.
 - **[QUIRK]** `.` is not collapsible, so with steps 4 and 5 on, `Wow!!` becomes `Wow..`.
 - **[QUIRK]** a replacement that produces leading/trailing whitespace keeps it (step 1 has
   already run).
+- **Built-in OpenCC keep list** (2026-12-10): in step 2, when `opencc_config` starts with `s2`
+  (a conversion into Traditional), the words of `src/whisperwriter/opencc_builtin_keep.json` are
+  shielded exactly like the user's `opencc_keep` words, listed after them, with placeholders
+  U+F000 and up (the user's start at U+E000). The list is data shipped with the program, never
+  part of the stored settings. It holds words OpenCC damages although they are right (`是只有` is
+  turned into `是隻有`, `說明了` into `說明瞭`, `別名表` into `別名錶`); each entry carries its Simplified
+  spelling and a short example, and `tests/test_postprocess.py` re-proves every entry against the
+  installed OpenCC. Known price: a Simplified measure word directly followed by a listed word
+  (`一只有趣的猫`) keeps its `只`.
 
 ### 5.7 Local engines
 

@@ -59,7 +59,8 @@ _FALSE = frozenset({'false', '0', 'no', 'off'})
 _TEMPERATURES = re.compile(r'^\s*\d+(\.\d+)?(\s*,\s*\d+(\.\d+)?)*\s*$')
 # An OpenCC configuration is a name (s2twp, tw2sp, ...), never a path.
 _OPENCC_NAME = re.compile(r'^[A-Za-z0-9_]{1,32}$')
-_PP_BOOLS = ('exclamation_to_period', 'collapse_punctuation', 'cjk_latin_spacing')
+_PP_BOOLS = ('fullwidth_comma', 'exclamation_to_period', 'collapse_punctuation',
+             'cjk_latin_spacing')
 _PP_LISTS = ('opencc_keep', 'replacements')
 _STATUS_MESSAGES = {400: 'the request is malformed', 401: 'invalid or missing API key',
                     404: 'not found', 405: 'method not allowed',

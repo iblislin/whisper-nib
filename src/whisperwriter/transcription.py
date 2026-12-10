@@ -43,7 +43,7 @@ from whisperwriter.postprocess import (  # noqa: F401
     _clear_opencc_converters, _convert_with_opencc_package, _opencc_converter,
     _simplified_form, apply_replacements, cjk_latin_spacing, collapse_punctuation,
     convert_keeping, convert_with_opencc, drop_unmatched_close_paren, exclamation_to_period,
-    opencc_uses_package, parse_replacement_rules, replacement_items)
+    fullwidth_comma, opencc_uses_package, parse_replacement_rules, replacement_items)
 from whisperwriter.utils import ConfigManager
 
 TEMPERATURE_FALLBACK_STEP = 0.2
@@ -128,8 +128,8 @@ def warm_opencc(opencc_config):
 def post_process_content(text):
     """The content steps of the post_processing pipeline, without the typing steps.
 
-    Drop U+FFFD and strip, OpenCC with the keep list, replacements, exclamation-to-period,
-    collapse, CJK-Latin spacing. What a transcript (a file, not typed text) wants: it never
+    Drop U+FFFD and strip, OpenCC with the keep list, replacements, full-width comma,
+    exclamation-to-period, collapse, CJK-Latin spacing. What a transcript (a file, not typed text) wants: it never
     gets the trailing period removed, a trailing space added or the case lowered.
     """
     return postprocess.content_steps(text, ConfigManager.get_config_section('post_processing'))
@@ -154,7 +154,8 @@ def post_process_transcription(transcription):
     """Run the post_processing pipeline over a raw transcription.
 
     Order: drop U+FFFD and strip (the only strip), OpenCC with the keep list, replacements,
-    exclamation-to-period, collapse, CJK-Latin spacing (post_process_content), then trailing
+    full-width comma, exclamation-to-period, collapse, CJK-Latin spacing (post_process_content),
+    then trailing
     period, trailing space, lower case. remove_trailing_period, add_trailing_space and
     remove_capitalization are required keys (KeyError when missing); the rest default to off.
     (spec quirk, kept) Spacing runs after collapse and can recreate a run collapse already
@@ -602,6 +603,7 @@ def _post_processing_part(section):
         'opencc_config': section.get('opencc_config') or 'off',
         'opencc_keep': config_models.list_items(section.get('opencc_keep')),
         'replacements': config_models.list_items(section.get('replacements')),
+        'fullwidth_comma': bool(section.get('fullwidth_comma')),
         'exclamation_to_period': bool(section.get('exclamation_to_period')),
         'collapse_punctuation': bool(section.get('collapse_punctuation')),
         'cjk_latin_spacing': bool(section.get('cjk_latin_spacing')),

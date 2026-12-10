@@ -8,5 +8,6 @@
 !server/gateway
 !src/whisperwriter/__init__.py
 !src/whisperwriter/postprocess.py
+!src/whisperwriter/opencc_builtin_keep.json
 **/__pycache__
 **/*.pyc

@@ -356,6 +356,16 @@ class TranscriptionTest(GatewayCase):
         self.assertEqual(body['raw_text'], raw)
         self.assertEqual(body['text'], '你的COUNTRY。')
 
+    def test_the_gateway_runs_the_comma_and_the_builtin_opencc_keep_list(self):
+        # both come from postprocess.py (and its JSON file in the image), nothing else
+        raw = 'Docker, 設定是只有三個'
+        client = self.client(backends.FakeBackend(text=raw))
+        reply = post(client, {'post_processing': {'fullwidth_comma': True, 'opencc_config': 's2tw'}})
+        self.assertEqual(reply.status_code, 200)
+        self.assertEqual(reply.json()['text'], 'Docker，設定是只有三個')
+        reply = post(client, {'post_processing': {'opencc_config': 's2tw'}})
+        self.assertEqual(reply.json()['text'], raw)    # the comma is off unless asked for
+
     def test_post_processing_with_text_format(self):
         client = self.client(backends.FakeBackend(text=JFK))
         reply = post(client, {'response_format': 'text',

@@ -320,7 +320,10 @@ components:
           examples: [s2twp]
         opencc_keep:
           type: array
-          description: Terms the OpenCC conversion must leave unchanged.
+          description: |
+            Terms the OpenCC conversion must leave unchanged. The server also keeps its own
+            built-in list of words OpenCC is known to damage (for example 是只有), always, for
+            the conversions into Traditional characters.
           items:
             type: string
         replacements:
@@ -330,6 +333,11 @@ components:
             `docs/replacements-dsl.md`.
           items:
             type: string
+        fullwidth_comma:
+          type: boolean
+          description: |
+            Turn a half-width comma next to Chinese or Japanese text (the nearest character before
+            or after it, not counting spaces, is CJK or a full-width punctuation mark) into `，`.
         exclamation_to_period:
           type: boolean
           description: Turn an exclamation mark into a full stop.

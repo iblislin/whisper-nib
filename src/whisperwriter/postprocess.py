@@ -23,6 +23,8 @@ The opencc package is imported inside the function that needs it, so that import
 module never requires it (the command line tool is used when it is on PATH).
 """
 import functools
+import json
+import os
 import re
 import shutil
 import subprocess
@@ -79,8 +81,16 @@ _LATIN_OR_DIGIT = 'A-Za-z0-9'
 _FULLWIDTH_MARKS = '，。、；：？！（）「」『』【】〈〉《》…'
 _HAN_THEN_LATIN = re.compile(f'([{_HAN}])([{_LATIN_OR_DIGIT}])')
 _LATIN_THEN_HAN = re.compile(f'([{_LATIN_OR_DIGIT}])([{_HAN}])')
-_SPACES_BEFORE_MARK = re.compile(' +(?=[' + re.escape(_FULLWIDTH_MARKS) + '])')
-_SPACES_AFTER_MARK = re.compile('(?<=[' + re.escape(_FULLWIDTH_MARKS) + ']) +')
+# The marks cjk_latin_spacing keeps spaces away from: every full-width punctuation mark, not
+# only the ones Chinese text uses most. CJK Symbols and Punctuation without the letters
+# (U+3004-3007, the 々 〆 〇 among them) and the Hangzhou numerals, then the full-width forms of the
+# ASCII punctuation (U+FF01-FF0F ！＂＃＄％＆＇（）＊＋，－．／, U+FF1A-FF20, U+FF3B-FF40,
+# U+FF5B-FF60 ～ among them; the full-width digits and letters are not punctuation), then the
+# ellipsis.
+_SPACING_MARKS = ('、-〃' '〈-】' '〔-〟' '〰' '〽'
+                  '！-／' '：-＠' '［-｀' '｛-｠' '…')
+_SPACES_BEFORE_MARK = re.compile(f' +(?=[{_SPACING_MARKS}])')
+_SPACES_AFTER_MARK = re.compile(f'(?<=[{_SPACING_MARKS}]) +')
 
 
 def drop_unmatched_close_paren(text):
@@ -136,11 +146,50 @@ def exclamation_to_period(text):
     return ''.join(out)
 
 
+def fullwidth_comma(text):
+    """Turn a half-width ',' that sits in Chinese or Japanese text into the full-width '，'.
+
+    A comma is in CJK text when the nearest character before it or the nearest one after it,
+    not counting whitespace, is CJK (_CJK_CONTEXT: Han, kana, full-width punctuation). Before
+    is read in the text as converted so far, so '好,,然' is '好，，然'; after is read in the
+    text as it came. So 'Docker, 然後' and '然後,Docker' convert, while 'a, b', '1,000' and
+    'Docker, Kubernetes' do not, wherever else the sentence has Chinese, and neither does a
+    comma with nothing CJK on either side ('OK,' at the end). The U+0020 spaces around a
+    converted comma are dropped ('好 , 然' is '好，然'); a newline is kept.
+    """
+    out = []
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch != ',':
+            out.append(ch)
+            i += 1
+            continue
+        before = next((c for c in reversed(out) if not c.isspace()), '')
+        after = next((c for c in text[i + 1:] if not c.isspace()), '')
+        if (before and _CJK_CONTEXT.match(before)) or (after and _CJK_CONTEXT.match(after)):
+            while out and out[-1] == ' ':
+                out.pop()
+            out.append('，')
+            i += 1
+            while i < len(text) and text[i] == ' ':
+                i += 1
+        else:
+            out.append(ch)
+            i += 1
+    return ''.join(out)
+
+
 def cjk_latin_spacing(text):
     """Space Han characters from adjacent ASCII letters/digits, unspace full-width marks.
 
-    Only U+0020 spaces are removed around the marks. Spaces that already separate Han and
-    Latin text are left alone.
+    The rule of the maintainer's writing (2026-12-10): between Chinese and English there is
+    one space, and digits count as English (CJK-digit gets a space too: 第 3 輪, 等 30 秒); but
+    there is never a space between English or digits and a full-width punctuation mark
+    (IP，  3。  A＋B; _SPACING_MARKS), and no space is added next to any punctuation (ASCII
+    ones included: 10%以上, 中文,abc). Only U+0020 spaces are removed around the marks. Spaces
+    that already separate Han and Latin text are left alone. Full-width digits and letters
+    are neither, and kana are not Han, so they get no spaces.
     """
     text = _HAN_THEN_LATIN.sub(r'\1 \2', text)
     text = _LATIN_THEN_HAN.sub(r'\1 \2', text)
@@ -222,6 +271,31 @@ def _simplified_form(word):
 
 
 _PLACEHOLDER_BASE = 0xE000   # start of the Unicode private use area
+# The built-in words get their own placeholders, 0x1000 above the user's, so that private-use
+# characters already in the text (an icon font's, say) are not turned into built-in words.
+_BUILTIN_PLACEHOLDER_BASE = _PLACEHOLDER_BASE + 0x1000
+
+# Words OpenCC is known to mis-convert, as data: opencc_builtin_keep.json next to this module
+# (the PyInstaller spec and the gateway image carry it too). Shipped with the program and applied
+# on top of the user's opencc_keep, never stored in the configuration, so an upgrade brings
+# a new word to everybody. Loaded at import: a missing or damaged file fails at start-up, where
+# CI sees it, not in the middle of a dictation. Each item is (Traditional word, Simplified word).
+OPENCC_BUILTIN_KEEP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                        'opencc_builtin_keep.json')
+
+
+def _load_builtin_keep(path):
+    with open(path, encoding='utf-8') as f:
+        data = json.load(f)
+    return tuple((item['word'], item['simplified']) for item in data['words'])
+
+
+OPENCC_BUILTIN_KEEP = _load_builtin_keep(OPENCC_BUILTIN_KEEP_FILE)
+
+
+def _converts_to_traditional(opencc_config):
+    """True for the OpenCC configs that write Traditional characters (s2t, s2tw, s2twp, s2hk)."""
+    return (opencc_config or '').startswith('s2')
 
 
 def convert_keeping(text, opencc_config, keep_spec):
@@ -232,19 +306,26 @@ def convert_keeping(text, opencc_config, keep_spec):
     listed spelling or its Simplified spelling, is swapped for a private-use placeholder
     before the conversion and swapped back for the listed spelling afterwards. Longer forms
     are shielded first; a form shared by two words belongs to the first one listed.
+    The built-in list (OPENCC_BUILTIN_KEEP) is shielded the same way, in addition to keep_spec,
+    whenever the conversion writes Traditional characters; its words are listed after the
+    user's, so a form both lists contain belongs to the user's word.
     (spec quirk, kept) Private-use characters already present in the text are taken for
     placeholders and come back as kept words.
     """
-    words = _list_items(keep_spec)
+    users = [(word, _simplified_form(word)) for word in _list_items(keep_spec)]
+    builtin = OPENCC_BUILTIN_KEEP if _converts_to_traditional(opencc_config) else ()
+    entries = [(_PLACEHOLDER_BASE + i, word, simplified) for i, (word, simplified) in enumerate(users)]
+    entries += [(_BUILTIN_PLACEHOLDER_BASE + i, word, simplified)
+                for i, (word, simplified) in enumerate(builtin)]
     owner = {}
-    for index, word in enumerate(words):
-        for form in (word, _simplified_form(word)):
-            owner.setdefault(form, index)
+    for number, word, simplified in entries:
+        for form in (word, simplified):
+            owner.setdefault(form, number)
     for form in sorted(owner, key=len, reverse=True):
-        text = text.replace(form, chr(_PLACEHOLDER_BASE + owner[form]))
+        text = text.replace(form, chr(owner[form]))
     text = convert_with_opencc(text, opencc_config)
-    for index, word in enumerate(words):
-        text = text.replace(chr(_PLACEHOLDER_BASE + index), word)
+    for number, word, _ in entries:
+        text = text.replace(chr(number), word)
     return text
 
 
@@ -369,8 +450,11 @@ def apply_replacements(text, spec):
 def content_steps(text, options):
     """The content steps of the pipeline over a raw transcription, given the options mapping.
 
-    Order: drop U+FFFD and strip (the only strip), OpenCC with the keep list, replacements,
-    exclamation-to-period, collapse, CJK-Latin spacing. A missing option leaves its step off.
+    Order: drop U+FFFD and strip (the only strip), OpenCC with the keep list (the user's and
+    the built-in one), replacements, full-width comma, exclamation-to-period, collapse,
+    CJK-Latin spacing. The comma comes after the replacements so a rule sees the model's own
+    ',' and before collapse so a run of marks it makes is reduced to one; spacing is last so
+    it finds the final marks. A missing option leaves its step off.
     """
     text = text.replace('�', '').strip()
 
@@ -378,6 +462,8 @@ def content_steps(text, options):
     if opencc_config and opencc_config != 'off':
         text = convert_keeping(text, opencc_config, options.get('opencc_keep'))
     text = apply_replacements(text, options.get('replacements'))
+    if options.get('fullwidth_comma'):
+        text = fullwidth_comma(text)
     if options.get('exclamation_to_period'):
         text = exclamation_to_period(text)
     if options.get('collapse_punctuation'):
