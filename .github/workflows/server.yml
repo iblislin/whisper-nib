@@ -202,6 +202,42 @@ jobs:
             --expect-capability post_processing --max-upload-bytes 26214400
           test "$(docker exec gw id -u)" = 10001
 
+      # A release image is built from a win-vX.Y.Z-rc.N tag with WHISPERNIB_VERSION=X.Y.Z-rc.N
+      # (job `publish`), which no branch run builds: pyproject.toml carries X.Y.Z. So build the
+      # same image once more with an -rc.N version, start it and read the version back from
+      # /health; a gateway that refuses its own candidate version crash-loops at start (found
+      # on the published 0.3.0-rc.1). A version that is neither form must keep the gateway from
+      # starting at all.
+      - name: Smoke test (gateway, release-candidate version)
+        if: matrix.image == 'gateway'
+        run: |
+          set -euo pipefail
+          base="$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")"
+          base="${base%%-*}"
+          rc="${base}-rc.7"
+          docker build -f deploy/images/gateway/Dockerfile \
+            --build-arg "WHISPERNIB_VERSION=${rc}" -t "whisper-server-gateway:${rc}" .
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "whisper-server-gateway:${rc}")" = "$rc"
+          umask 022
+          (printf 'wn_'; head -c 32 /dev/urandom | base64 | tr -d '=+/\n') > "$RUNNER_TEMP/key-rc"
+          docker run -d --name gw-rc -p 127.0.0.1:18196:8000 -e WHISPERNIB_BACKEND=fake \
+            -v "$RUNNER_TEMP/key-rc:/run/secrets/whisper-api-keys:ro" "whisper-server-gateway:${rc}"
+          for _ in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:18196/health >/dev/null 2>&1 && break
+            sleep 1
+          done
+          reported="$(curl -fsS http://127.0.0.1:18196/health | python -c "import json, sys; print(json.load(sys.stdin)['version'])")"
+          echo "health reports version $reported (built as $rc)"
+          test "$reported" = "$rc"
+          # Not X.Y.Z and not X.Y.Z-rc.N: the gateway must exit instead of serving.
+          if docker run --rm -e WHISPERNIB_BACKEND=fake -e "WHISPERNIB_VERSION=${base}-beta" \
+              -v "$RUNNER_TEMP/key-rc:/run/secrets/whisper-api-keys:ro" \
+              "whisper-server-gateway:${rc}" >"$RUNNER_TEMP/beta.log" 2>&1; then
+            echo "a gateway with version ${base}-beta started" >&2
+            exit 1
+          fi
+          grep -q 'WHISPERNIB_VERSION must be X.Y.Z or X.Y.Z-rc.N' "$RUNNER_TEMP/beta.log"
+
       - name: Smoke test (CUDA backend, on CPU)
         if: matrix.image == 'cuda'
         run: |
@@ -245,11 +281,11 @@ jobs:
         if: failure()
         run: |
           # Only startup and access lines of the throwaway test containers; no real traffic ran.
-          for c in gw be; do docker logs "$c" 2>&1 | tail -40 || true; done
+          for c in gw gw-rc be; do docker logs "$c" 2>&1 | tail -40 || true; done
 
       - name: Remove the test containers
         if: always()
-        run: docker rm -f gw be >/dev/null 2>&1 || true
+        run: docker rm -f gw gw-rc be >/dev/null 2>&1 || true
 
   # compose-smoke: the Compose project (deploy/compose/, #21) as an operator runs it, on the CPU:
   # the gateway and the CUDA image's backend built from this checkout, a small public model, a key

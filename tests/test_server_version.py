@@ -79,6 +79,26 @@ class Classify(unittest.TestCase):
         self.assertEqual(sv.classify('win-v0.3.0', {'version': '0.3.0-rc.1'}), 'supported')
         self.assertEqual(sv.classify('0.3.0', {'version': '0.2.1-rc.4'}), 'server_older')
 
+    def test_release_candidates_of_one_release_never_warn_each_other(self):
+        # compatibility.md compares the series (0.minor while 0.x), not the prerelease: an app on
+        # rc.2 talking to a server still on rc.1 (or the reverse) is the same API, so no
+        # "server is older" notice, although SemVer orders rc.1 before rc.2 before 0.3.0.
+        for app, server in (('0.3.0-rc.2', '0.3.0-rc.1'), ('0.3.0-rc.1', '0.3.0-rc.2'),
+                            ('0.3.0', '0.3.0-rc.1'), ('0.3.0-rc.1', '0.3.0'),
+                            ('win-v0.3.0-rc.2', '0.3.0-rc.1'), ('0.3.1', '0.3.0-rc.2')):
+            self.assertEqual(sv.classify(app, {'version': server}), 'supported', (app, server))
+
+    def test_a_server_of_an_earlier_series_is_older_whatever_its_candidate_number(self):
+        # 0.2.4 < 0.3.0-rc.1 < 0.3.0-rc.2 < 0.3.0 under SemVer; the first is a real mismatch.
+        for app in ('0.3.0-rc.1', '0.3.0-rc.2', '0.3.0'):
+            for server in ('0.2.4', '0.2.9-rc.3', '0.2.0'):
+                self.assertEqual(sv.classify(app, {'version': server}), 'server_older', (app, server))
+
+    def test_a_later_series_candidate_is_not_older(self):
+        self.assertEqual(sv.classify('0.3.0', {'version': '0.4.0-rc.1'}), 'supported')
+        self.assertEqual(sv.classify('0.3.0-rc.1', {'version': '1.0.0-rc.1'}), 'supported')
+        self.assertEqual(sv.classify('1.0.0-rc.1', {'version': '0.9.0'}), 'server_older')
+
     def test_unreadable_server_version_is_unknown_not_a_warning(self):
         for version in ('banana', '', 3, None, ['0.3.0']):
             self.assertEqual(sv.classify('0.3.0', {'version': version}), 'unknown', version)

@@ -220,7 +220,7 @@ class HealthTest(GatewayCase):
         body = reply.json()
         self.assertEqual(body['status'], 'ok')
         self.assertEqual(body['version'], version.VERSION)
-        self.assertRegex(body['version'], r'^\d+\.\d+\.\d+$')
+        self.assertRegex(body['version'], r'^\d+\.\d+\.\d+(-rc\.\d+)?$')
         self.assertNotIn('0.8.3', json.dumps(body))
         self.assertTrue(body['ready'])
         self.assertEqual(sorted(body['capabilities']), ['hotwords', 'post_processing', 'vad_filter'])
@@ -237,6 +237,26 @@ class HealthTest(GatewayCase):
     def test_version_env_must_be_semver(self):
         with self.assertRaises(ValueError):
             version.resolve_version({'WHISPERNIB_VERSION': 'v5.2.0 (238b1cbd)'})
+
+    def test_version_env_accepts_a_release_candidate(self):
+        # The publish job derives the image's version from a win-vX.Y.Z-rc.N tag and bakes it in
+        # as WHISPERNIB_VERSION; a gateway that refused it would crash-loop at start.
+        for value in ('0.3.0-rc.1', '0.3.0-rc.12', '10.20.30-rc.0'):
+            self.assertEqual(version.resolve_version({'WHISPERNIB_VERSION': value}), value)
+
+    def test_version_env_accepts_exactly_the_release_tag_forms(self):
+        # server.yml `Plan the release` allows X.Y.Z and X.Y.Z-rc.N and nothing else.
+        for value in ('0.3.0-beta', '0.3.0-rc', '0.3.0-rc.', '0.3.0-rc.1.2', '0.3.0-rc.x',
+                      '0.3.0-RC.1', '0.3.0+build', '0.3', '0.3.', 'v0.3.0', 'win-v0.3.0',
+                      '0.3.0\n', ' 0.3.0', '0.3.0 ', '', '1.2.3.4'):
+            with self.assertRaises(ValueError, msg=repr(value)):
+                version.resolve_version({'WHISPERNIB_VERSION': value})
+
+    def test_health_reports_the_full_release_candidate_string(self):
+        _, backend = self.speaches()
+        with mock.patch.object(gateway_app, 'VERSION', '0.3.0-rc.1'):
+            body = self.client(backend).get('/health').json()
+        self.assertEqual(body['version'], '0.3.0-rc.1')
 
     def test_localai_capabilities_list_no_extension_field(self):
         _, backend = self.localai()
