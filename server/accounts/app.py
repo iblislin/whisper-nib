@@ -74,10 +74,13 @@ SECURITY_HEADERS = {
     'Referrer-Policy': 'no-referrer',
     'Strict-Transport-Security': 'max-age=31536000',
     'Content-Security-Policy': "default-src 'none'; style-src 'self'; font-src 'self'; "
-                               "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}
+                               "img-src 'self'; form-action 'self'; frame-ancestors 'none'; "
+                               "base-uri 'none'"}
 FOMANTIC_VERSION = '2.9.4'      # the vendored CSS; the link's ?v= changes with it (cache is safe)
+SHELL_VERSION = '1'             # static/app/app.css; bump it with every change (cache is immutable)
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static')
 STATIC_TYPES = {'.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2',
+                '.svg': 'image/svg+xml', '.png': 'image/png',
                 '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8'}
 STATIC_CACHE = 'public, max-age=31536000, immutable'
 
@@ -225,17 +228,26 @@ def create_app(settings, http_client=None, clock=None, providers=None):
             response.headers.setdefault(name, value)
         return response
 
-    def page(title, body, session=None, status=200):
-        nav = Raw('')
+    def _menu_item(href, icon, label, active):
+        return render('nav_item.html', classes='active item' if active else 'item', href=href,
+                      icon=icon, label=label,
+                      current=Raw(' aria-current="page"' if active else ''))
+
+    def page(title, body, session=None, status=200, active=None):
+        """`active` names the menu item of this page ('keys' or 'admin'); a message has none."""
         user = _user_of(session or {})
         if user is not None:
-            admin = Raw('<a class="item" href="/admin">Admin</a>') \
-                if admins.is_admin(*user) else Raw('')
-            nav = Raw('<a class="item" href="/keys">Keys</a>%s'
-                      '<div class="right menu"><div class="item">%s</div></div>'
-                      % (admin, _logout_form(session)))
-        response = HTMLResponse(render('base.html', title=title, body=body, nav=nav,
-                                       fomantic=FOMANTIC_VERSION), status_code=status)
+            items = [_menu_item('/keys', 'key', 'Keys', active == 'keys')]
+            if admins.is_admin(*user):
+                items.append(_menu_item('/admin', 'admin', 'Admin', active == 'admin'))
+            items.append(_logout_form(session))
+        else:
+            # signed out: the menu offers only the ways to sign in
+            items = [_menu_item('/login/' + pid, 'sign-in', 'Sign in with ' + pid, False)
+                     for pid in providers]
+        response = HTMLResponse(render('base.html', title=title, body=body,
+                                       nav=Raw(''.join(items)), fomantic=FOMANTIC_VERSION,
+                                       shell=SHELL_VERSION), status_code=status)
         return response
 
     def message(status, session=None):
@@ -244,8 +256,7 @@ def create_app(settings, http_client=None, clock=None, providers=None):
                     status)
 
     def _logout_form(session):
-        return render('post_button.html', action='/logout', csrf=session['csrf'],
-                      label='Sign out', style='ui inverted basic compact button')
+        return render('sign_out.html', csrf=session['csrf'])
 
     def load_session(request):
         data = signer.loads(request.cookies.get(SESSION_COOKIE))
@@ -408,7 +419,7 @@ def create_app(settings, http_client=None, clock=None, providers=None):
                       expiry_label='Expires after (days, 1–%d)' % limit if limit
                       else 'Expires after (days, empty for never)',
                       expiry_required=Raw(' required' if limit else ''))
-        return page('Your keys', body, session, status)
+        return page('Your keys', body, session, status, active='keys')
 
     def error_notice(text):
         return Raw('<div class="ui negative message"><p>%s</p></div>' % html.escape(text))
@@ -506,7 +517,8 @@ def create_app(settings, http_client=None, clock=None, providers=None):
         note = 'Showing the newest %d of %d keys.' % (KEYS_SHOWN, total) \
             if total > KEYS_SHOWN else ''
         return page('Administration', render('admin.html', rows=Raw(''.join(rows)),
-                                             audit=Raw(trail), keys_note=note), session)
+                                             audit=Raw(trail), keys_note=note), session,
+                    active='admin')
 
     @app.post('/admin/keys/{key_id}/revoke')
     def admin_revoke(key_id: str, request: Request, csrf: str = Form('')):

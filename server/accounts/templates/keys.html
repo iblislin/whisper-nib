@@ -1,12 +1,14 @@
 <h1 class="ui dividing header">Your API keys</h1>
 <p>Signed in as <code>$identity</code>.</p>
 $notice
-<table class="ui compact celled striped table">
+<div class="app-scroll">
+<table class="ui compact celled striped unstackable table">
 <thead><tr><th>Name</th><th>Key</th><th>Created</th><th>Expires</th><th>Status</th><th></th></tr></thead>
 <tbody>
 $rows
 </tbody>
 </table>
+</div>
 <h2 class="ui dividing header">Create a key</h2>
 <p>The full key is shown once, right after you create it. Only a hash is kept, so it cannot be shown again. $limit_note</p>
 <form class="ui form initial" method="post" action="/keys">
