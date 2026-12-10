@@ -89,8 +89,16 @@ server is just slow. The CUDA backend image therefore checks at start and says w
    ```
 
    `device=cuda cuda_devices=1` is what a single reserved GPU looks like.
-2. While a request decodes, `nvidia-smi` on the host lists the backend's Python process under the
-   GPU you chose with `GPU_ID`, and the GPU's memory use rises by the model's size.
+2. While a request decodes, `nvidia-smi` on the host lists one compute process under the GPU you
+   chose with `GPU_ID`, and that GPU's memory use rises by the model's size. The model loads on the
+   first request, so the GPU stays at 0 MiB until then. Because the process lives in the
+   container's PID namespace, the host may show a PID it cannot resolve and a process name of
+   `[Not Found]`; compare the GPU with the backend stopped and running instead of looking for a
+   recognisable process name.
+3. Inside the container, `docker compose $FILES exec backend ls /dev | grep nvidia` should list
+   one `nvidia<N>` (the GPU you chose; `<N>` is its index even when `GPU_ID` is a UUID),
+   `nvidiactl` and `nvidia-uvm`, and no other `nvidia<N>`. The backend image
+   does not ship `nvidia-smi`, so do not expect to run it there.
 
 **It refuses to start.** With no CUDA device visible the backend exits at once with
 `whispernib-backend: no CUDA device is visible in the container; refusing to decode on the CPU ...`
