@@ -958,7 +958,7 @@ class Local(Section):
             'less memory and are faster, at a small cost in accuracy; default lets '
             'CTranslate2 choose for the device.'))
     condition_on_previous_text: bool = Field(
-        True, title='Condition on previous text',
+        True, title='Use previous text as context (in a take)',
         # both backends (whisper.cpp: max_context 224 on, the hotwords' N + 1 off)
         json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True,
                              applies_when=[EVERY_LOCAL_BACKEND]),
@@ -967,7 +967,10 @@ class Local(Section):
             'context. Helps long dictations stay consistent; off stops a mistake from '
             'repeating into the following windows. With whispercpp the hotwords always come '
             'first and the previous text only fills the room they leave, so it never pushes '
-            'them out; a hotword list near the limit leaves little or no room.'))
+            'them out; a hotword list near the limit leaves little or no room. The same idea '
+            'from one segment to the next in continuous mode is "Use previous text as context '
+            '(previous segment)" on the Recording options tab; the two work independently of '
+            'each other.'))
     vad_filter: bool = Field(
         False, title='VAD filter',
         # 0.2.1 #59: in both backends' segments; with whispercpp right above VAD model path
@@ -1197,12 +1200,16 @@ class RecordingOptions(Section):
     # On by default (user, 2026-12-06): continuous mode then reads like one take recorded with
     # press_to_toggle / hold_to_record, where the model sees the whole utterance.
     use_previous_context: bool = Field(
-        True, title='Use previous segment as context',
+        True, title='Use previous text as context (previous segment)',
         json_schema_extra=ui(apply='live', portability=PORTABLE, applies_when=[CONTINUOUS_MODE]),
         description=(
-            'Give the model the text of the segment before as a hint while it transcribes the '
-            'next one. It may make the wording more consistent from one segment to the next, '
-            'but it can also repeat an error the model made before.'))
+            'In continuous mode, give the model the text of the segment before as a hint while '
+            'it transcribes the next one. It may make the wording more consistent from one '
+            'segment to the next, but it can also repeat an error the model made before. This '
+            'covers the step from one segment to the next only; the same idea inside one '
+            'recording (one take), from one 30-second window to the next, is "Use previous text '
+            'as context (in a take)" on the Model options tab. The two work independently of '
+            'each other.'))
 
 
 class PostProcessing(Section):
