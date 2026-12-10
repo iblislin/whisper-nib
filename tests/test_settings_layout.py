@@ -15,8 +15,9 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QFontInfo  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -246,6 +247,74 @@ class RecordingMode(unittest.TestCase):
         self.assertEqual(sw.widget_kind(meta, self.MODES, lambda: True), 'button_group')
         self.assertEqual(sw.widget_kind(meta, self.MODES[:3]), 'button_group')
         self.assertEqual(sw.widget_kind(meta, self.MODES + ['more']), 'dropdown')
+
+
+class EveryPageFitsTheMinimumWidth(unittest.TestCase):
+    """#56: at the window's minimum width no page of the form is wider than its viewport, in
+    zh-TW and in English. A page wider than its viewport has no horizontal scroll bar (the
+    pages switch it off), so its right edge is clipped. The 4-option and the button-group
+    checks above measure one control against the width it gets; this one measures what the
+    whole page asks for, so a row made of several widgets (a control and its action button,
+    the add bar of a list editor) is caught too."""
+
+    @staticmethod
+    def widest_children(page, count=3):
+        """The widest direct children of the page's body (the fields, rows and headers), widest
+        first, for the failure message."""
+        children = page.widget().findChildren(QWidget, options=Qt.FindDirectChildrenOnly)
+        by_path = {}
+        for window_ in (page.window(),):
+            by_path = {s.field: p for p, s in getattr(window_, 'settings', {}).items()}
+        ranked = sorted(((c.minimumSizeHint().width(), by_path.get(c, type(c).__name__))
+                         for c in children if not c.isHidden()), reverse=True)
+        return ranked[:count]
+
+    def test_every_page_fits_in_both_languages(self):
+        themed(self)
+        measured = 0
+        for language in ('en', 'zh_TW'):
+            if language == 'zh_TW':
+                use_language('zh_TW')
+                self.addCleanup(back_to_source)
+            for name, environment in ENVIRONMENTS.items():
+                w = env_window(self, environment)
+                w.resize(w.minimumSize())
+                w.show()
+                self.addCleanup(w.hide)
+                APP.processEvents()
+                for index, category in enumerate(w.tab_categories):
+                    w.tabs.setCurrentIndex(index)
+                    APP.processEvents()
+                    page = w.tab_pages[category]
+                    viewport = page.viewport().width()
+                    body = page.widget()
+                    measured += 1
+                    where = f'{language}/{name}/{category}'
+                    self.assertGreater(viewport, 0, where)      # control: the page is laid out
+                    ask = max(body.width(), body.minimumSizeHint().width())
+                    with self.subTest(page=where):      # every page is reported, not the first
+                        self.assertLessEqual(
+                            ask, viewport,
+                            f'{where}: the page asks for {ask} px of a {viewport} px viewport; '
+                            f'widest rows {self.widest_children(page)}')
+                        self.assertFalse(page.horizontalScrollBar().isVisible(), where)
+        # control: every tab of every environment in both languages was looked at
+        self.assertGreaterEqual(measured, 2 * len(ENVIRONMENTS) * 6)
+
+    def test_the_measure_sees_a_page_that_is_too_wide(self):
+        # control: the same measure reports a page that does overflow (a zero must be able to
+        # be a miss): a plain label wider than the viewport makes the page ask for more
+        themed(self)
+        w = env_window(self, WIN)
+        w.resize(w.minimumSize())
+        w.show()
+        self.addCleanup(w.hide)
+        page = w.tab_pages[w.tab_categories[0]]
+        wide = QLabel('x' * 400)
+        wide.setWordWrap(False)
+        page.widget().layout().insertWidget(0, wide)
+        APP.processEvents()
+        self.assertGreater(page.widget().minimumSizeHint().width(), page.viewport().width())
 
 
 class ControlWidthEstimate(unittest.TestCase):

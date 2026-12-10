@@ -187,14 +187,17 @@ class ListEditor(QWidget):
         self.view.itemChanged.connect(self._on_item_changed)
         self.view.installEventFilter(self)
 
-        # Bottom bar: the adder inputs (or a caller's tools) on the left, the count right.
-        bar = QHBoxLayout()
+        # Bottom bar: the adder inputs (or a caller's tools) in one row, the count right-aligned
+        # in a row of its own below them. Beside them the count made the add row of the pair
+        # list (two inputs, the loose-match toggle, the button) wider than a page at the
+        # settings window's minimum width (#56).
+        bar = QVBoxLayout()
         bar.setContentsMargins(0, 0, 0, 0)
         bar.setSpacing(tokens.px(0.4, base))
         self.tools = QHBoxLayout()
         self.tools.setContentsMargins(0, 0, 0, 0)
         self.tools.setSpacing(tokens.px(0.4, base))
-        bar.addLayout(self.tools, 1)
+        bar.addLayout(self.tools)
         self.count_label = QLabel()
         self.count_label.setProperty(ROLE, 'count')
         bar.addWidget(self.count_label, 0, Qt.AlignRight | Qt.AlignVCenter)

@@ -20,6 +20,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 
+from PySide6.QtCore import QPoint, QRect  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
@@ -32,6 +33,11 @@ from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
 
 PATH = 'misc.status_position'
 LINUX = ENVIRONMENTS['linux (all tools)']
+
+
+def within(field, widget):
+    """The widget's rectangle in the field's own coordinates."""
+    return QRect(widget.mapTo(field, QPoint(0, 0)), widget.size())
 
 
 def wait_until(condition, seconds=2.0):
@@ -73,9 +79,7 @@ class Preview(unittest.TestCase):
         self.assertEqual(len(self.setting.field.action_buttons), 1)
         self.assertEqual(self.button.text(), '預覽')                 # not 「試聽」
         self.assertFalse(self.button.icon().isNull())                # Phosphor `eye`
-        body = self.setting.field.body.layout()
-        order = [body.itemAt(i).widget() for i in range(body.count()) if body.itemAt(i).widget()]
-        self.assertEqual(order[:2], [self.setting.widget, self.button])
+        self.assertTrue(self.setting.field.isAncestorOf(self.button))     # in the field's row
 
     def test_the_sound_preview_keeps_its_own_word(self):
         sound = self.window.settings['misc.noise_on_completion'].field.action_buttons[0]
@@ -87,13 +91,31 @@ class Preview(unittest.TestCase):
         field = w.settings[PATH].field
         self.assertFalse(field.action_buttons[0].isEnabled())
 
-    def test_the_group_and_the_button_still_fit_one_row_at_the_minimum_width(self):
-        # ui-design.md: four labels are a button group only while they fit ONE row; the new
-        # button takes room from that row, so measure the real layout in both languages
+    def test_the_button_follows_the_group_in_a_wide_window(self):
+        from test_settings_conformance import themed
+        themed(self)
+        w = env_window(self, LINUX)
+        w.resize(w.width() + 400, w.height())
+        w.show()
+        self.addCleanup(w.hide)
+        w.tabs.setCurrentIndex(w.tab_categories.index('recording_options'))
+        APP.processEvents()
+        setting = w.settings[PATH]
+        group, button = within(setting.field, setting.widget), within(
+            setting.field, setting.field.action_buttons[0])
+        self.assertLess(group.right(), button.left())                  # right of the group ...
+        self.assertLess(button.top(), group.bottom())                  # ... in the same row
+
+    def test_at_the_minimum_width_the_button_wraps_under_the_group_when_it_does_not_fit(self):
+        # #56: the group (never a dropdown for this: the 4-option rule measures the group
+        # alone) and the button share one row while both fit; otherwise the button goes on a
+        # line of its own under the group, left-aligned, and is never clipped. Measured at the
+        # minimum width: English (382 + 157 px) wraps, zh-TW (344 + 124 px) stays on one row.
         from i18n_support import use_language
         from test_settings_conformance import minimum_control_width, themed
         themed(self)
         self.addCleanup(use_language, 'zh_TW')      # this module runs under zh_TW (zh_tw_module)
+        wrapped = {}
         for language in ('en', 'zh_TW'):
             use_language(language)
             w = env_window(self, LINUX)
@@ -101,12 +123,20 @@ class Preview(unittest.TestCase):
             w.tabs.setCurrentIndex(w.tab_categories.index('recording_options'))
             APP.processEvents()
             setting = w.settings[PATH]
-            group, button = setting.widget, setting.field.action_buttons[0]
-            body = setting.field.body
-            self.assertGreaterEqual(group.width(), group.sizeHint().width(), language)
-            self.assertLess(group.geometry().right(), button.geometry().left(), language)
-            self.assertLessEqual(button.geometry().right(), body.width(), language)
-            self.assertGreaterEqual(button.width(), button.sizeHint().width(), language)
+            self.assertEqual(setting.kind, 'button_group', language)
+            field = setting.field
+            group, button = within(field, setting.widget), within(field, field.action_buttons[0])
+            self.assertGreaterEqual(group.width(), setting.widget.sizeHint().width(), language)
+            self.assertGreaterEqual(button.width(), field.action_buttons[0].sizeHint().width(),
+                                    language)
+            self.assertGreaterEqual(button.left(), 0, language)
+            self.assertLessEqual(button.right(), field.width(), language)    # never clipped
+            wrapped[language] = button.top() >= group.bottom()
+            if wrapped[language]:
+                self.assertEqual(button.left(), group.left(), language)      # left-aligned under it
+            else:
+                self.assertLess(group.right(), button.left(), language)
+        self.assertEqual(wrapped, {'en': True, 'zh_TW': False})
 
     # nothing happens without a click -------------------------------------------------------
     def test_changing_the_selection_alone_shows_nothing(self):

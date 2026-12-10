@@ -16,6 +16,7 @@ from . import motion, tokens
 from .stylesheet import ERROR, NOTE_LEVEL, ROLE
 # #16 (Task A2): the colour and popup helpers moved to the app; the names stay importable here
 # for the widgets that are not migrated yet, and go with this package in Task Z.
+from whisperwriter.ui.widgets.action_row import ActionRowLayout
 from whisperwriter.ui.widgets.colour import css_color, popup_text, qcolor, set_note  # noqa: F401
 
 
@@ -252,6 +253,8 @@ class Field(QWidget):
         self.control = control
         self.min_control_height = min_control_height
         self.action_buttons = []        # add_action_button
+        self._actions_box = None        # the holder of the action buttons, made with the first
+        self._action_row = None         # ... and the widget laying the control and it out
         self._stretch_control = stretch_control
         self._description = description or ''
         self._disabled_reason = ''
@@ -315,18 +318,36 @@ class Field(QWidget):
         self._apply_tooltips()
 
     # action button ---------------------------------------------------------------------------
-    def add_action_button(self, button):
-        """A button of its own after the control, in the same row (「試聽」 beside a toggle):
-        before the row's trailing stretch and strut, so it follows the control (and a badge)
-        and keeps its natural width. Like a companion (add_companion, which this one is, but
-        placed beside a control that does not stretch) it shares the field's tooltip and is
-        greyed with it."""
-        layout = self.body.layout()
-        tail = 1 if self._stretch_control else 2           # the strut (and the stretch)
+    def _wrap_in_action_row(self):
+        """Put the control's row in an `ActionRowLayout` with a holder for the buttons: the
+        buttons follow the control in the same row while both fit the width, and sit on a line
+        of their own under it, left-aligned, when they do not (#56)."""
         base_px = max(1, self.fontInfo().pixelSize())
-        index = layout.count() - tail
-        layout.insertSpacing(index, tokens.px(tokens.LABELS_GAP_EM * 2, base_px))
-        layout.insertWidget(index + 1, button, 0, Qt.AlignVCenter)
+        gap = tokens.px(tokens.ACTION_GAP_EM, base_px)
+        row = QWidget()
+        row.setAttribute(Qt.WA_TranslucentBackground, True)
+        row_layout = ActionRowLayout(row, gap=gap, line_gap=tokens.px(tokens.LABELS_GAP_EM, base_px),
+                                     stretch=self._stretch_control)
+        outer = self.layout()
+        outer.replaceWidget(self.body, row)
+        row_layout.addWidget(self.body)
+        self._actions_box = QWidget()
+        self._actions_box.setAttribute(Qt.WA_TranslucentBackground, True)
+        box_layout = QHBoxLayout(self._actions_box)
+        box_layout.setContentsMargins(0, 0, 0, 0)
+        box_layout.setSpacing(gap)
+        row_layout.addWidget(self._actions_box)
+        self._action_row = row
+
+    def add_action_button(self, button):
+        """A button of its own after the control (「試聽」 beside a toggle): in the control's
+        row while the control and the buttons fit it, else on a line of their own under the
+        control, left-aligned (`ActionRowLayout`), at the button's natural width either way.
+        Like a companion (add_companion, which this one is, but placed beside a control that
+        does not stretch) it shares the field's tooltip and is greyed with it."""
+        if self._actions_box is None:
+            self._wrap_in_action_row()
+        self._actions_box.layout().addWidget(button, 0, Qt.AlignVCenter)
         self.action_buttons.append(button)
         self.companions.append(button)
         self._apply_tooltips()

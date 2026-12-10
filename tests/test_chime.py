@@ -32,6 +32,7 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+from PySide6.QtCore import QPoint, QRect  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
@@ -324,10 +325,18 @@ class TheSetting(unittest.TestCase):
         self.assertFalse(buttons[0].icon().isNull())             # Phosphor `play`
         with open(os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'settings_window.py'), encoding='utf-8') as f:
             self.assertNotIn('noise_on_completion', f.read())
-        # the button sits right of the switch in the field's row
-        body = setting.field.body.layout()
-        order = [body.itemAt(i).widget() for i in range(body.count()) if body.itemAt(i).widget()]
-        self.assertEqual(order[:2], [setting.widget, buttons[0]])
+        # the button sits right of the switch in the field's row (a wide window: at the minimum
+        # width a button that does not fit wraps under the control, #56)
+        w.resize(w.width() + 400, w.height())
+        w.show()
+        self.addCleanup(w.hide)
+        w.tabs.setCurrentIndex(w.tab_categories.index('recording_options'))
+        APP.processEvents()
+        field = setting.field
+        switch = QRect(setting.widget.mapTo(field, QPoint(0, 0)), setting.widget.size())
+        button = QRect(buttons[0].mapTo(field, QPoint(0, 0)), buttons[0].size())
+        self.assertLess(switch.right(), button.left())
+        self.assertLess(button.top(), switch.bottom())
 
     def test_only_a_setting_that_declares_an_action_gets_a_button(self):
         w = window(self)
