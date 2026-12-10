@@ -7,20 +7,25 @@ are in [`docs/api/compatibility.md`](api/compatibility.md) and
 
 ## What a release is
 
-One tag, `win-vX.Y.Z` (or `win-vX.Y.Z-rc.N`), is one release of **both** sides, with one version
-number:
+One tag, `vX.Y.Z` (or `vX.Y.Z-rc.N`), is one release of **both** sides, with one version
+number. From 0.3.0 the tag is `v…`, not `win-v…` (#32): a release covers Windows, Linux and the
+server, so the Windows prefix no longer fits. Push `vX.Y.Z[-rc.N]` and nothing else; the `win-v…`
+twin that older installed apps still look for is made by CI (see "The `win-v` mirror" below). A
+`win-v…` tag pushed by hand still triggers both workflows exactly as it did, and gives the same
+image tags.
 
 | Artefact | Where | Made by |
 |---|---|---|
-| Windows MSIs, portable zips, `SHA256SUMS.txt` | the GitHub release `win-vX.Y.Z` | `windows-msi.yml` |
+| Windows MSIs, portable zips, `SHA256SUMS.txt` | the GitHub release `vX.Y.Z` | `windows-msi.yml` |
 | Gateway image `ghcr.io/<owner>/whisper-server-gateway:X.Y.Z` | GHCR | `server.yml` job `publish` |
 | CUDA backend image `ghcr.io/<owner>/whisper-server:X.Y.Z-cuda` | GHCR | `server.yml` job `publish` |
 | `whisper-server-compose-X.Y.Z.tar.gz`: the files of `deploy/compose/`, with `.env.example` already carrying `WHISPERNIB_VERSION=X.Y.Z` and `IMAGE_PREFIX=ghcr.io/<owner>/` | the same GitHub release | `server.yml` job `release-assets` |
 | One SPDX SBOM per image, `whisper-server-gateway-X.Y.Z.spdx.json` and `whisper-server-X.Y.Z-cuda.spdx.json` (also attached to the image in the registry as an attestation) | the same GitHub release | `server.yml` jobs `publish` and `release-assets` |
 
 `<owner>` is the lower-cased owner of the repository the workflow runs in; it is never written
-into the workflow. A tag `win-v0.3.0-rc.1` gives the image tag `0.3.0-rc.1`; there are no floating
-tags (`latest`, `0.3`).
+into the workflow. A tag `v0.3.0-rc.1` (or `win-v0.3.0-rc.1`) gives the image tag `0.3.0-rc.1`: the
+version is the tag without its prefix, the same form as before; there are no floating tags
+(`latest`, `0.3`).
 
 **Not released:** the Vulkan image. CI builds it on every push (job `images`) and the Compose
 overlay `compose.vulkan.yaml` ships in the archive as a preview, but nothing pushes the image until
@@ -49,14 +54,14 @@ next `-rc.N`).
 `docs/api/compatibility.md` promises only that a newer server serves older apps, so users must
 never be offered an app newer than the server they use:
 
-1. **Cut a release candidate**, `win-vX.Y.Z-rc.1`. Both workflows run: images and Compose archive
+1. **Cut a release candidate**, `vX.Y.Z-rc.1`. Both workflows run: images and Compose archive
    appear on GHCR and on the (pre)release; the MSIs reach only the `beta` update channel.
 2. **Upgrade the shared servers** to the new images (`WHISPERNIB_VERSION=X.Y.Z-rc.1` in the
    `.env`, `docker compose pull && docker compose up -d`) and confirm `GET /health` reports the new
    `version`. Run `tools/contract_check.py` against each server if you like.
 3. **Try the app** of the rc against that server: one dictation; 「關於」 shows no version
    warning.
-4. **Cut the final tag**, `win-vX.Y.Z`, only once steps 2 and 3 are good; then repeat step 2 with
+4. **Cut the final tag**, `vX.Y.Z`, only once steps 2 and 3 are good; then repeat step 2 with
    the final version. Stable-channel users are offered the MSI only when `windows-msi.yml` has
    finished the release (`SHA256SUMS.txt` is uploaded last), which takes far longer than the image
    job; check `gh run list -w server -L 3` that `publish` is green before the Windows run is.
@@ -75,6 +80,31 @@ assets. `windows-msi.yml` creates the release only if absent too, and edits only
 either order works. Consequences to know about: whichever workflow creates the release names it,
 and `windows-msi.yml` rewrites the release notes when it finishes.
 
+## The `win-v` mirror (until 0.4.0)
+
+Every build older than 0.3.0 only looks at `win-vX.Y.Z` releases, so an installed 0.2.x would never
+be offered a release tagged `v…`. Until 0.4.0, after the `windows-msi.yml` build of a `v…` tag,
+the job `win-v-mirror` creates the tag `win-vX.Y.Z` on the **same commit** and a release for it that
+holds exactly what those updaters fetch: the app MSI under both of its names and a
+`SHA256SUMS.txt` listing them, copied from the `v…` release with every digest checked and read
+back. Its notes are one line pointing at the `v…` release. Notes for the maintainer:
+
+- It is automatic. Never push or edit the `win-v…` tag or release by hand, except to flip it
+  to a regular release together with the `v…` one when you make a release final (the workflow
+  creates both as prereleases; the mirror follows the flag of the `v…` release when the job is
+  re-run).
+- The mirror's tag is created with the run's `GITHUB_TOKEN`, and GitHub starts no workflow for an
+  event made with that token, so the new `win-v…` tag does not start `windows-msi.yml` or
+  `server.yml`. The job must therefore never be given a personal access token: with one, the tag
+  would rebuild and republish the release.
+- A job re-run updates the mirror in place; an existing `win-v…` tag on another commit stops the
+  job, nothing is moved.
+- The current updater reads both tags as one version and offers it once, from the `v…` release.
+- **The mirror ends at 0.4.0.** Then delete the job `win-v-mirror`, `ci.py win-mirror-*`
+  (`WIN_MIRROR_ENDS_AT`) and `tests/test_win_v_mirror.py`; `tests/test_win_v_mirror.py` fails once
+  `pyproject.toml` reaches 0.4.0 with the job still there, and `ci.py win-mirror-assets` refuses
+  such a version.
+
 ## Dry run
 
 Actions → **server** → *Run workflow* on any branch, `dry_run` checked (the default), or
@@ -82,8 +112,8 @@ Actions → **server** → *Run workflow* on any branch, `dry_run` checked (the 
 against a throw-away registry on the runner's loopback: the same builds and tags, the SBOMs, the
 rendered and validated Compose archive. Nothing is pushed to GHCR, nothing logs in, no release is
 touched. A branch push or a pull request skips these jobs altogether (and, should one ever reach
-them, the plan step would still pick the throw-away registry). Only a `win-v*` **tag push**
-publishes; a manual run never does, even when started on a tag. The dry run waits for the same
+them, the plan step would still pick the throw-away registry). Only a `v*` (or a hand-pushed
+`win-v*`) **tag push** publishes; a manual run never does, even when started on a tag. The dry run waits for the same
 gates as a release (the whole CI, about an hour), because it exercises the real `needs:` chain.
 
 ## One-time steps for the maintainer
@@ -101,7 +131,7 @@ No secret is needed: the job pushes with the run's own `GITHUB_TOKEN` (`packages
 3. Under *Manage Actions access* of each package, keep this repository with **Write** role, so
    later tag runs can push with `GITHUB_TOKEN`.
 
-Then cut `win-vX.Y.Z-rc.1` and confirm `docker pull ghcr.io/<owner>/whisper-server-gateway:X.Y.Z-rc.1`
+Then cut `vX.Y.Z-rc.1` and confirm `docker pull ghcr.io/<owner>/whisper-server-gateway:X.Y.Z-rc.1`
 works without logging in, `docker buildx imagetools inspect` shows an SBOM attestation, and
 `docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}'` prints
 `X.Y.Z-rc.1`.
