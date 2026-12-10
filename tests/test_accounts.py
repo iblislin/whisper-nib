@@ -1062,8 +1062,9 @@ class LoopbackHttpTest(AccountsCase):
 
 STATIC_DIR = os.path.join(REPO, 'server', 'accounts', 'static', 'fomantic')
 CSS_URL = '/static/fomantic/fomantic.css'
-CSP = ("default-src 'none'; style-src 'self'; font-src 'self'; form-action 'self'; "
-       "frame-ancestors 'none'; base-uri 'none'")
+CSP = ("default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; "
+       "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+APP_CSS_URL = '/static/app/app.css'
 
 
 def css_without_comments(text):
@@ -1220,16 +1221,19 @@ class FomanticPagesTest(AccountsCase):
                          [200, 200, 200, 200, 400, 404, 403])
         self.assertEqual(len(KEY_RE.findall(self.created.text)), 1)
 
-    def test_csp_allows_only_own_styles_and_fonts(self):
+    def test_csp_allows_only_own_styles_fonts_and_images(self):
         for name, response in self.pages().items():
             self.assertEqual(response.headers['content-security-policy'], CSP, name)
         self.assertEqual(self.client.get(CSS_URL).headers['content-security-policy'], CSP)
 
-    def test_pages_load_only_the_self_hosted_stylesheet(self):
+    def test_pages_load_only_the_self_hosted_stylesheets(self):
         for name, response in self.pages().items():
             page = Page(response.text)
             links = [attrs for tag, attrs in page.tags if tag == 'link']
-            self.assertEqual(links, [{'rel': 'stylesheet', 'href': CSS_URL + '?v=2.9.4'}], name)
+            self.assertEqual(links, [{'rel': 'stylesheet', 'href': CSS_URL + '?v=2.9.4'},
+                                     {'rel': 'stylesheet',
+                                      'href': APP_CSS_URL + '?v=' + accounts_app.SHELL_VERSION}],
+                             name)
             for ref in page.references():
                 self.assertTrue(ref.startswith('/') and not ref.startswith('//'), (name, ref))
             self.assertNotIn('http://', response.text, name)
@@ -1245,24 +1249,86 @@ class FomanticPagesTest(AccountsCase):
                              [], name)
             self.assertNotIn('googleapis', response.text, name)
 
-    def test_every_page_has_the_fomantic_top_bar_and_container(self):
+    def active_items(self, response):
+        """The menu items marked active, as (href, label text) of the page's vertical menu."""
+        text = response.text
+        found = re.findall(r'<a class="active item" href="([^"]*)" aria-current="page">'
+                           r'<span class="app-icon [^"]*" aria-hidden="true"></span>'
+                           r'<span>([^<]*)</span></a>', text)
+        self.assertEqual(len(Page(text).with_classes('active', 'item')), len(found), text)
+        return found
+
+    def test_every_page_has_the_light_vertical_menu_and_a_header(self):
         for name, response in self.pages().items():
             page = Page(response.text)
-            self.assertTrue(page.with_classes('ui', 'inverted', 'menu'), name)
-            self.assertTrue(page.with_classes('ui', 'container'), name)
+            menus = page.with_classes('ui', 'vertical', 'menu', tag='nav')
+            self.assertEqual(len(menus), 1, name)
+            self.assertNotIn('inverted', menus[0][1]['class'].split(), name)
+            self.assertTrue(page.with_classes('app-pane', tag='main'), name)
             self.assertTrue(page.with_classes('ui', 'header'), name)
+            # no top bar any more
+            self.assertEqual(page.with_classes('ui', 'inverted', 'menu'), [], name)
+            self.assertEqual(page.with_classes('ui', 'container'), [], name)
 
-    def test_signed_in_top_bar_has_sign_out_and_admin_only_for_admins(self):
+    def test_the_menu_marks_the_active_item_of_each_page(self):
+        self.assertEqual(self.active_items(self.keys), [('/keys', 'Keys')])
+        self.assertEqual(self.active_items(self.created), [('/keys', 'Keys')])
+        self.assertEqual(self.active_items(self.bad_name), [('/keys', 'Keys')])
+        self.assertEqual(self.active_items(self.admin), [('/admin', 'Admin')])
+        # a message and the signed-out landing page belong to no menu item
+        for response in (self.signed_out, self.not_found, self.forbidden):
+            self.assertEqual(self.active_items(response), [])
+        self.assertEqual(self.active_items(self.bob.get('/keys')), [('/keys', 'Keys')])
+
+    def test_signed_in_menu_has_sign_out_last_and_admin_only_for_admins(self):
         for name, response in (('keys', self.keys), ('admin', self.admin)):
             self.assertIn('action="/logout"', response.text, name)
             self.assertIn('href="/admin"', response.text, name)
-        self.assertNotIn('href="/admin"', self.bob.get('/keys').text)
+            # Keys, Admin, then Sign out, the last thing in the menu
+            order = [response.text.index(m) for m in ('href="/keys"', 'href="/admin"',
+                                                      'action="/logout"')]
+            self.assertEqual(order, sorted(order), name)
+            menu = response.text.split('<nav', 1)[1].split('</nav>', 1)[0]
+            self.assertTrue(menu.rstrip().endswith('</form>'), name)
+        bob_keys = self.bob.get('/keys').text
+        self.assertNotIn('href="/admin"', bob_keys)
+        self.assertIn('action="/logout"', bob_keys)
         self.assertNotIn('action="/logout"', self.signed_out.text)
 
-    def test_landing_offers_a_button_per_provider(self):
-        buttons = Page(self.signed_out.text).with_classes('ui', 'button', tag='a')
-        self.assertEqual(sorted(a['href'] for _, a in buttons),
+    def test_sign_out_is_a_post_form_button_styled_as_a_menu_item_with_csrf(self):
+        page = Page(self.keys.text)
+        forms = page.with_classes('app-signout', tag='form')
+        self.assertEqual([f['method'] for _, f in forms], ['post'])
+        self.assertEqual(forms[0][1]['action'], '/logout')
+        self.assertEqual(len(page.with_classes('item', tag='button')), 1)
+        self.assertIn('name="csrf" value="%s"' % self.csrf(self.alice), self.keys.text)
+
+    def test_landing_menu_offers_only_the_sign_in_providers(self):
+        page = Page(self.signed_out.text)
+        links = page.with_classes('item', tag='a')
+        self.assertEqual(sorted(a['href'] for _, a in links),
                          ['/login/corp', '/login/entra', '/login/gitlab'])
+        self.assertEqual(page.with_classes('item', tag='button'), [])
+        self.assertEqual(page.with_classes('item', tag='form'), [])
+
+    def test_icons_and_logo_are_served_images_of_this_service(self):
+        for url, kind in (('/static/icons/key.svg', 'image/svg+xml'),
+                          ('/static/icons/shield-check.svg', 'image/svg+xml'),
+                          ('/static/icons/sign-in.svg', 'image/svg+xml'),
+                          ('/static/icons/sign-out.svg', 'image/svg+xml'),
+                          ('/static/app/whispernib-logo.png', 'image/png')):
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200, url)
+            self.assertEqual(response.headers['content-type'], kind, url)
+        css = css_without_comments(self.client.get(APP_CSS_URL).text)
+        urls = re.findall(r'url\(([^)]*)\)', css)
+        self.assertGreaterEqual(len(urls), 4, 'control: the shell css names its icons')
+        for ref in urls:
+            self.assertRegex(ref, r'^\.\./icons/[a-z-]+\.svg$')
+            self.assertEqual(self.client.get('/static/app/' + ref).status_code, 200, ref)
+        self.assertNotRegex(css, r'@import|https?://|//[a-z]')
+        self.assertTrue(os.path.isfile(os.path.join(STATIC_DIR, '..', 'icons',
+                                                    'LICENSE-Phosphor-MIT.txt')))
 
     def test_keys_page_is_a_fomantic_table_and_form(self):
         page = Page(self.keys.text)

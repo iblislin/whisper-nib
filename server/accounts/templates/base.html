@@ -5,18 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>$title - WhisperNib</title>
 <link rel="stylesheet" href="/static/fomantic/fomantic.css?v=$fomantic">
+<link rel="stylesheet" href="/static/app/app.css?v=$shell">
 </head>
 <body>
-<nav class="ui inverted attached menu">
-<div class="ui container">
-<div class="header item">WhisperNib</div>
+<div class="app-shell">
+<nav class="ui vertical menu app-menu" aria-label="Main">
+<div class="app-brand"><img src="/static/app/whispernib-logo.png" width="40" height="40" alt=""><span>WhisperNib</span></div>
 $nav
-</div>
 </nav>
-<main class="ui container">
-<div class="ui hidden divider"></div>
+<main class="app-pane">
+<div class="app-content">
 $body
-<div class="ui hidden divider"></div>
+</div>
 </main>
+</div>
 </body>
 </html>

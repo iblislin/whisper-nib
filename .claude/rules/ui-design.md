@@ -27,17 +27,27 @@ extend this section rather than styling a page by hand.
 - **Markup is Fomantic `ui` components**: `ui table compact celled striped` for any list of
   records, `ui form` with `field`s for input, `ui button` (the one main action `primary`, a
   destructive one `negative`), `ui message positive` / `negative` for results and errors,
-  `ui dividing header` for the page and section titles, `ui segment` / `ui container` for layout,
-  and a `ui inverted menu` for the top bar. A new page takes its look from these classes, never
-  from a hand-written rule, a `<style>` block or a `style=` attribute.
+  `ui dividing header` for the page and section titles, and `ui segment` for a boxed block.
+  A new page takes its look from these classes, never from a hand-written rule, a `<style>` block
+  or a `style=` attribute.
+- **Navigation is a light `ui vertical menu` on the left, like the desktop app's main window**
+  (user, 2026-12-10; not an inverted top bar): the logo and name, then one item per page with a
+  Phosphor icon (Keys, Admin for admins only), the selected one `active`, and Sign out last (a
+  POST form button styled as an item, CSRF kept). Below 768 px the menu becomes a horizontal bar
+  above the page. A signed-out page has only the sign-in providers in the menu. The only
+  hand-written CSS is `server/accounts/static/app/app.css`, which lays this shell out with the
+  app's own measured values (colours, paddings, 4 px corners; see its header); a page adds no
+  rule of its own. Icons are the unmodified Phosphor Regular SVGs in
+  `server/accounts/static/icons/` (MIT, licence beside them), drawn as CSS masks so they take
+  the text colour; a wide table sits in an `app-scroll` box and is `unstackable`.
 - **Nothing is loaded from outside.** The Fomantic CSS and the Lato fonts it names are vendored in
   `server/accounts/static/fomantic/` and served by the service itself at `/static/fomantic/`: no
   CDN, no Google Fonts, no `@import`. Update them with `tools/vendor_fomantic_css.py` (it refuses
   a result that fetches from outside); the licences (MIT, SIL OFL) sit next to them and in
   `LICENSING.md` and `NOTICE`.
 - **No JavaScript**, Fomantic's included: every page works without it and the Content Security
-  Policy stays strict (`default-src 'none'`; only `style-src 'self'` and `font-src 'self'` are
-  opened; no `'unsafe-inline'`). A component that needs script (dropdown, modal, accordion) is
+  Policy stays strict (`default-src 'none'`; only `style-src 'self'`, `font-src 'self'` and
+  `img-src 'self'` (the logo and the menu icons) are opened; no `'unsafe-inline'`). A component that needs script (dropdown, modal, accordion) is
   not used; use its no-script form (a plain `select`, a separate page).
 - **Wording follows the app's**: the same words for the same things as in the desktop app's
   windows, in Traditional Chinese (Taiwan) and English; the service's text is English today and a

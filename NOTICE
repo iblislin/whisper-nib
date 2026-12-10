@@ -19,4 +19,8 @@ Vendored web assets. server/accounts/static/fomantic/ holds, unmodified apart fr
 concatenation and font-path rewrite described in its README.md, the CSS of Fomantic-UI 2.9.4
 (MIT, Copyright Fomantic-UI contributors) and four Lato font files (SIL OFL 1.1, Copyright (c)
 2010-2015 Lukasz Dziedzic, Reserved Font Name Lato). Their licence texts sit next to them
-(LICENSE-Fomantic-UI.md, LICENSE-Lato-OFL.txt).
+(LICENSE-Fomantic-UI.md, LICENSE-Lato-OFL.txt). server/accounts/static/icons/ holds four
+Phosphor Icons 2.1.1 SVG files, unmodified (MIT, Copyright (c) 2023 Phosphor Icons; the licence
+text is LICENSE-Phosphor-MIT.txt beside them), and server/accounts/static/app/ holds the
+WhisperNib logo (the repository's own, see assets/whispernib-logo.png) and the pages' small
+stylesheet.
