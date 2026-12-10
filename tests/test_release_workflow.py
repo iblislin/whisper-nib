@@ -8,13 +8,13 @@ every input from environment variables, never from `${{ }}`, so they can be run 
 What they pin:
 
   - `publish` needs the four gates (api-compat, contract-unit, gateway-unit, compose-smoke) and
-    the image build job, and runs only for a `win-v*` tag push (or a manual dry run): a push to a
-    branch can never publish;
+    the image build job, and runs only for a `v*` or `win-v*` tag push (or a manual dry run): a
+    push to a branch can never publish;
   - only the gateway and the CUDA image are released, the Vulkan image is built in CI and never
     pushed;
   - `packages: write` belongs to the `publish` job alone, and every credential is a `secrets.*`
     reference;
-  - the image tags derive from the tag (`win-v0.3.0-rc.1` -> `0.3.0-rc.1`), the registry owner
+  - the image tags derive from the tag (`v0.3.0-rc.1` or `win-v0.3.0-rc.1` -> `0.3.0-rc.1`), the registry owner
     from `github.repository_owner` (lower-cased), never from a literal;
   - a dry run (workflow_dispatch) builds, tags and writes SBOMs against a throw-away registry on
     the runner and never logs in to or pushes to GHCR; the plan step picks that registry for
@@ -76,6 +76,22 @@ def strings(node):
     elif isinstance(node, list):
         for v in node:
             yield from strings(v)
+
+
+def top_level_alternatives(condition):
+    """The parts of an expression joined by `||` outside any parentheses (an inner group such as
+    `(startsWith(a, 'v') || startsWith(a, 'win-v'))` stays whole)."""
+    parts, depth, start = [], 0, 0
+    for i, ch in enumerate(condition):
+        if ch == '(':
+            depth += 1
+        elif ch == ')':
+            depth -= 1
+        elif condition.startswith('||', i) and depth == 0:
+            parts.append(condition[start:i].strip())
+            start = i + 2
+    parts.append(condition[start:].strip())
+    return parts
 
 
 def write_executable(directory, name, text):
@@ -162,20 +178,23 @@ class PublishJobTests(Base):
 
     def test_it_runs_only_for_a_release_tag_push_or_a_manual_dry_run(self):
         condition = str(self.publish['if'])
-        alternatives = [a.strip() for a in re.split(r'\|\|', condition)]
+        alternatives = top_level_alternatives(condition)
         self.assertEqual(len(alternatives), 2, condition)
         tag, manual = sorted(alternatives, key=lambda a: 'workflow_dispatch' in a)
         for needle in ("github.event_name == 'push'", "github.ref_type == 'tag'",
-                       "startsWith(github.ref_name, 'win-v')"):
+                       "startsWith(github.ref_name, 'v')", "startsWith(github.ref_name, 'win-v')"):
             self.assertIn(needle, tag)
         for needle in ("github.event_name == 'workflow_dispatch'", 'inputs.dry_run'):
             self.assertIn(needle, manual)
         # Nothing about a branch may widen the condition.
         self.assertNotRegex(condition, r'refs/heads|ref_type == .branch|github\.ref ==|ref_name ==')
 
-    def test_the_workflow_triggers_tags_only_as_win_v_and_has_a_dry_run_input(self):
+    def test_the_workflow_triggers_tags_as_v_and_win_v_and_has_a_dry_run_input(self):
+        # #32: v* is the release tag; win-v* stays for the transition (a hand-pushed rc, and the
+        # old name until 0.4.0). The CI-made win-v mirror tag never triggers this: it is pushed
+        # with GITHUB_TOKEN (tests/test_win_v_mirror.py).
         on = triggers(self.workflow)
-        self.assertEqual(on['push']['tags'], ['win-v*'])
+        self.assertEqual(on['push']['tags'], ['v*', 'win-v*'])
         dry = on['workflow_dispatch']['inputs']['dry_run']
         self.assertEqual(dry['type'], 'boolean')
         self.assertIs(dry['default'], True)
@@ -281,6 +300,26 @@ class PublishJobTests(Base):
         self.assertTrue(up[0]['with']['name'].startswith('sbom-'))
 
 
+class ApiCompatTagStepTests(Base):
+    """#32: the gate of a tag run is given the version without either prefix."""
+
+    API_GATE_PYTHON = '#!/bin/bash\necho "$*" >> "$SHIM_LOG"\n'
+
+    def gate_args(self, ref_name):
+        steps = [s for s in self.jobs['api-compat']['steps'] if s.get('if') == "github.ref_type == 'tag'"]
+        self.assertEqual(len(steps), 1)
+        done = self.run_script(steps[0]['run'], {'GITHUB_REF_NAME': ref_name}, REPO,
+                               [('python', self.API_GATE_PYTHON)])
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return self.shim_calls()[-1]
+
+    def test_both_prefixes_are_stripped(self):
+        for ref, version in (('v0.3.1', '0.3.1'), ('win-v0.3.1', '0.3.1'), ('v0.3.1-rc.2', '0.3.1-rc.2'),
+                             ('win-v0.3.1-rc.2', '0.3.1-rc.2')):
+            with self.subTest(ref=ref):
+                self.assertEqual(self.gate_args(ref), f'tools/api_compat_gate.py --release-version {version}')
+
+
 class PlanStepTests(Base):
     """The step that decides the version, whether anything is pushed, and where."""
 
@@ -308,8 +347,19 @@ class PlanStepTests(Base):
         done, v = self.plan('push', 'tag', 'win-v1.12.3')
         self.assertEqual((v['version'], v['push']), ('1.12.3', 'true'))
 
+    def test_a_neutral_v_tag_gives_the_same_versions_and_image_tags(self):
+        # #32: vX.Y.Z[-rc.N] and win-vX.Y.Z[-rc.N] are the same release, the image tag is the
+        # version without a prefix (unchanged form)
+        for tag, version in (('v0.3.0-rc.1', '0.3.0-rc.1'), ('v1.12.3', '1.12.3'),
+                             ('win-v0.3.0-rc.1', '0.3.0-rc.1'), ('win-v1.12.3', '1.12.3')):
+            with self.subTest(tag=tag):
+                done, v = self.plan('push', 'tag', tag)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(v, {'version': version, 'push': 'true',
+                                     'registry': 'ghcr.io/exampleowner'})
+
     def test_a_branch_push_never_publishes(self):
-        for name in ('main', 'srv-s23', 'win-v0.3.0'):    # even a branch that is named like a tag
+        for name in ('main', 'srv-s23', 'win-v0.3.0', 'v0.3.0'):    # even a branch named like a tag
             done, v = self.plan('push', 'branch', name)
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertEqual(v['push'], 'false', name)
@@ -326,7 +376,9 @@ class PlanStepTests(Base):
         self.assertEqual(v['push'], 'false')
 
     def test_a_tag_that_is_not_a_version_stops_the_job(self):
-        for name in ('win-v0.3', 'win-v0.3.0-beta.1', 'win-vlatest', 'win-v0.3.0-rc.', 'v0.3.0'):
+        for name in ('win-v0.3', 'win-v0.3.0-beta.1', 'win-vlatest', 'win-v0.3.0-rc.',
+                     'v0.3', 'v1.0', 'v0.3.0-beta.1', 'vlatest', 'v0.3.0-rc.', 'v.1.0.1', 'vv0.3.0',
+                     'win-win-v0.3.0'):
             done, v = self.plan('push', 'tag', name)
             self.assertNotEqual(done.returncode, 0, name)
             self.assertNotIn('push', v, name)

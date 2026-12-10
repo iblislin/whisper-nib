@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # CI of the transcription server and of the API contract between it and the app (#19).
 # Linux only, CPU only: no test job here needs a GPU or an identity provider. Only the last two
-# jobs, `publish` and `release-assets`, touch a registry or a release, and only for a `win-v*`
-# tag push (docs/server-release.md); every other run, a manual one included, builds against a
+# jobs, `publish` and `release-assets`, touch a registry or a release, and only for a `v*` (or,
+# until 0.4.0, a hand-pushed `win-v*`) tag push (docs/server-release.md); every other run, a manual one included, builds against a
 # throw-away registry on the runner and publishes nothing.
 # (docs/superpowers/plans/2026-12-09-server-0.3.0.md)
 #
@@ -14,7 +14,11 @@ name: server
 on:
   push:
     branches: ['**']
-    tags: ['win-v*']   # the compatibility gate checks a release against the previous one
+    # v* is the release tag (#32); win-v* stays for the transition to 0.4.0: a hand-pushed one
+    # still builds and publishes, and the win-v mirror CI makes of every v release never starts
+    # this workflow (it is created with GITHUB_TOKEN, see windows-msi.yml). The compatibility
+    # gate checks a release against the previous one.
+    tags: ['v*', 'win-v*']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -127,7 +131,9 @@ jobs:
 
       - name: Breaking-change gate (release tag)
         if: github.ref_type == 'tag'
-        run: python tools/api_compat_gate.py --release-version "${GITHUB_REF_NAME#win-v}"
+        run: |
+          version="${GITHUB_REF_NAME#win-}"    # win-v0.3.1 -> v0.3.1
+          python tools/api_compat_gate.py --release-version "${version#v}"
 
   # images: build the three server images (deploy/images/, #21) and smoke-test what a CPU runner
   # can. Nothing is pushed and no registry login happens here: publishing is a release step. The
@@ -202,7 +208,7 @@ jobs:
             --expect-capability post_processing --max-upload-bytes 26214400
           test "$(docker exec gw id -u)" = 10001
 
-      # A release image is built from a win-vX.Y.Z-rc.N tag with WHISPERNIB_VERSION=X.Y.Z-rc.N
+      # A release image is built from a vX.Y.Z-rc.N tag with WHISPERNIB_VERSION=X.Y.Z-rc.N
       # (job `publish`), which no branch run builds: pyproject.toml carries X.Y.Z. So build the
       # same image once more with an -rc.N version, start it and read the version back from
       # /health; a gateway that refuses its own candidate version crash-loops at start (found
@@ -411,10 +417,10 @@ jobs:
         run: docker compose down -v
 
   # publish: the release images (server plan Task 23, #21, #22), only after every gate above is
-  # green and only for a `win-v*` tag push. Two images ship: the gateway and the CUDA backend; the
+  # green and only for a `v*` (or a hand-pushed `win-v*`) tag push. Two images ship: the gateway and the CUDA backend; the
   # Vulkan image is built and smoke-tested by `images` and is never pushed (deploy/images/README.md).
   # Names and tags: <owner>/whisper-server-gateway:<version> and <owner>/whisper-server:<version>-cuda,
-  # <version> being the tag without its `win-v` prefix (win-v0.3.0-rc.1 -> 0.3.0-rc.1). Each build
+  # <version> being the tag without its `v` (or `win-v`) prefix (v0.3.0-rc.1 -> 0.3.0-rc.1). Each build
   # carries an SPDX SBOM attestation, which is also written out as a file for the release.
   #
   # A dry run (a manual run with `dry_run` checked; a branch push or a pull request never reaches
@@ -424,7 +430,8 @@ jobs:
   # GITHUB_TOKEN with `packages: write` is the only credential; this is the only job that has it.
   publish:
     if: >-
-      (github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'win-v'))
+      (github.event_name == 'push' && github.ref_type == 'tag'
+        && (startsWith(github.ref_name, 'v') || startsWith(github.ref_name, 'win-v')))
       || (github.event_name == 'workflow_dispatch' && inputs.dry_run)
     needs: [contract-unit, gateway-unit, api-compat, images, compose-smoke]
     runs-on: ubuntu-24.04
@@ -458,7 +465,8 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$EVENT" = push ] && [ "$REF_TYPE" = tag ]; then
-            version="${REF_NAME#win-v}"
+            version="${REF_NAME#win-}"      # win-v0.3.0 -> v0.3.0
+            version="${version#v}"          # v0.3.0 -> 0.3.0 (the same for both tag names, #32)
             push=true
             registry="ghcr.io/${OWNER,,}"
           else
