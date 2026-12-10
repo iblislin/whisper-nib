@@ -157,15 +157,19 @@ class WhisperProfileCommand(Shell):
 
 
 class LauncherExportsNothing(Shell):
-    """bin/whisperwriter execs $HOME/venv/whisper-writer/bin/python; a fake one prints the variable.
-    The default folder comes from app_paths, so the launcher leaves the variable alone."""
+    """bin/whisperwriter execs $HOME/venv/whisper-nib-314/bin/python (#35); a fake one prints the
+    variable (and answers the launcher's isolated site-packages question with a path inside the
+    venv). The default folder comes from app_paths, so the launcher leaves the variable alone."""
 
     def setUp(self):
         super().setUp()
-        venv_bin = os.path.join(self.home, 'venv', 'whisper-writer', 'bin')
+        venv = os.path.join(self.home, 'venv', 'whisper-nib-314')
+        venv_bin = os.path.join(venv, 'bin')
         os.makedirs(venv_bin)
         self.executable(os.path.join(venv_bin, 'python'),
-                        '#!/bin/sh\nprintf "dir=[%s]\\n" "${WHISPERWRITER_PROFILES_DIR-UNSET}"\n')
+                        '#!/bin/sh\n'
+                        f'if [ "$1" = -I ] && [ "$2" = -c ]; then echo "{venv}/lib/python3.99/site-packages"; exit 0; fi\n'
+                        'printf "dir=[%s]\\n" "${WHISPERWRITER_PROFILES_DIR-UNSET}"\n')
 
     def launch(self, **env):
         r = subprocess.run([os.path.join(REPO, 'bin', 'whisperwriter')], env={**self.env, **env},
