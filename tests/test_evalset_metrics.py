@@ -40,6 +40,72 @@ class CerTest(unittest.TestCase):
         self.assertEqual(metrics.cer('。 ', 'ab c'), (3, 0))
 
 
+class StripFillersTest(unittest.TestCase):
+    """References are typed without filler words (maintainer, 2026-12-11), so scoring drops
+    the same fillers from both sides."""
+
+    def test_interjections_go_anywhere(self):
+        self.assertEqual(metrics.strip_fillers('嗯，我覺得呃可以欸'), '，我覺得可以')
+        self.assertEqual(metrics.strip_fillers('喔，好啊'), '，好')
+
+    def test_every_listed_interjection_goes(self):
+        for ch in metrics.INTERJECTIONS:
+            self.assertEqual(metrics.strip_fillers(f'a{ch}b'), 'ab', ch)
+
+    def test_hedge_before_a_pause_goes(self):
+        self.assertEqual(metrics.strip_fillers('那個，我們開始'), '，我們開始')
+        self.assertEqual(metrics.strip_fillers('我們就是，要改'), '我們，要改')
+        self.assertEqual(metrics.strip_fillers('然後、再來'), '、再來')
+
+    def test_every_pause_mark_counts_and_survives(self):
+        # the fullwidth comma the recogniser writes, ASCII ones, the ellipsis; the mark itself
+        # is left alone (normalise() drops punctuation later)
+        for mark in ('，', ',', '、', ';', '；', '…', '...'):
+            self.assertEqual(metrics.strip_fillers(f'就是{mark}好'), f'{mark}好', mark)
+
+    def test_repeated_hedge_goes(self):
+        self.assertEqual(metrics.strip_fillers('那個那個我要說'), '我要說')
+        self.assertEqual(metrics.strip_fillers('就是就是這樣'), '這樣')
+
+    def test_hedge_as_a_real_word_stays(self):
+        for text in ('那個人是誰', '就是這樣', '然後我們走', '這個月', '我要那個杯子'):
+            self.assertEqual(metrics.strip_fillers(text), text)
+
+    def test_empty_and_plain_text_unchanged(self):
+        self.assertEqual(metrics.strip_fillers(''), '')
+        self.assertEqual(metrics.strip_fillers('今天天氣很好'), '今天天氣很好')
+
+    def test_lists_can_be_overridden(self):
+        self.assertEqual(metrics.strip_fillers('嗯那個，好', interjections='', hedges=()),
+                         '嗯那個，好')
+        self.assertEqual(metrics.strip_fillers('嗯那個，好', interjections='嗯', hedges=()),
+                         '那個，好')
+
+
+class CerFillersTest(unittest.TestCase):
+    def test_fillers_in_hyp_only_cost_nothing(self):
+        self.assertEqual(metrics.cer_without_fillers('今天天氣很好', '嗯，今天天氣呃很好'), (0, 6))
+
+    def test_fillers_in_both_are_dropped_from_both(self):
+        self.assertEqual(metrics.cer_without_fillers('嗯今天好', '嗯今天好'), (0, 3))
+
+    def test_plain_cer_still_counts_them(self):
+        self.assertEqual(metrics.cer('今天天氣很好', '嗯，今天天氣呃很好'), (2, 6))
+
+    def test_empty_reference_after_stripping(self):
+        self.assertEqual(metrics.cer_without_fillers('嗯', '啊哦'), (0, 0))
+
+    def test_real_errors_still_count(self):
+        self.assertEqual(metrics.cer_without_fillers('今天天氣很好', '嗯今天天汽很好'), (1, 6))
+
+
+class EditDistanceTest(unittest.TestCase):
+    def test_distance_on_raw_strings(self):
+        self.assertEqual(metrics.edit_distance('abc', 'abd'), 1)
+        self.assertEqual(metrics.edit_distance('今天好。', '今天好'), 1)
+        self.assertEqual(metrics.edit_distance('', 'ab'), 2)
+
+
 class TermHitsTest(unittest.TestCase):
     def test_term_hits(self):
         self.assertEqual(

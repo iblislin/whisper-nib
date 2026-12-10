@@ -108,6 +108,52 @@ class ScoreRecordsTest(unittest.TestCase):
         self.assertIsNone(res['all']['term_recall'])
 
 
+class FillerScoreTest(unittest.TestCase):
+    """2026-12-11: references are typed without filler words, so the primary CER removes the
+    same fillers from both sides; the CER with fillers kept is reported beside it."""
+    REC = dict(FREE, ref='今天天氣很好')
+    HYP = {'free-001': '嗯，今天天氣呃很好'}
+
+    def test_primary_cer_ignores_fillers_the_model_added(self):
+        res = score.score_records([self.REC], self.HYP, [])
+        self.assertEqual(res['free']['cer'], 0.0)
+        self.assertAlmostEqual(res['free']['cer_kept'], 2 / 6)
+
+    def test_both_sides_are_stripped(self):
+        rec = dict(self.REC, ref='嗯今天天氣很好')
+        res = score.score_records([rec], {'free-001': '今天天氣呃很好'}, [])
+        self.assertEqual(res['free']['cer'], 0.0)
+        # kept: ref 7 chars, hyp has 1 filler added and the ref one dropped = 2 edits
+        self.assertAlmostEqual(res['free']['cer_kept'], 2 / 7)
+
+    def test_without_fillers_both_numbers_agree(self):
+        res = score.score_records([FREE, READ], HYPS, [])
+        for kind in ('free', 'read', 'all'):
+            self.assertEqual(res[kind]['cer'], res[kind]['cer_kept'])
+
+    def test_kept_is_summed_not_averaged(self):
+        recs = [self.REC, dict(READ, ref='abcd')]
+        res = score.score_records(recs, dict(self.HYP, **{'read-001': 'abxd'}), [])
+        self.assertAlmostEqual(res['all']['cer'], 1 / 10)
+        self.assertAlmostEqual(res['all']['cer_kept'], 3 / 10)
+
+    def test_a_reference_of_only_fillers_has_no_cer(self):
+        res = score.score_records([dict(self.REC, ref='嗯')], {'free-001': '嗯呃'}, [])
+        self.assertIsNone(res['free']['cer'])
+        self.assertIsNotNone(res['free']['cer_kept'])
+
+    def test_table_prints_both_columns(self):
+        res = score.score_records([self.REC], self.HYP, [])
+        buf = io.StringIO()
+        score.print_table({'p1': res}, file=buf)
+        lines = buf.getvalue().splitlines()
+        self.assertIn('CER', lines[0])
+        self.assertIn('CER(kept)', lines[0])
+        free = [l for l in lines if l.split()[1] == 'free'][0]
+        self.assertIn('0.00%', free)
+        self.assertIn('33.33%', free)
+
+
 ASSISTED = dict(FREE, id='free-002', wav='free-002.wav', source_wav='b.wav', ref='早安台灣',
                 assisted=True, draft='早安臺灣', draft_model='m@1')
 

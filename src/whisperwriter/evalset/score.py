@@ -162,19 +162,25 @@ def score_records(records, hyps, terms, raws=None):
     None when its denominator is 0 (``term_hit`` / ``term_total`` carry the counts). A record
     with no hypothesis in ``hyps`` is not counted.
 
+    ``cer`` is the primary number: filler words are removed from the reference AND the
+    hypothesis first (``metrics.strip_fillers``), because references are typed without them.
+    ``cer_kept`` is the same sum with fillers left in, reported beside it.
+
     CER and term recall use ``hyps`` (post-processed text). Defects use ``raws`` (the model's
     output before post-processing, which strips U+FFFD and collapses punctuation runs), and
     fall back to the hypothesis for a clip with no raw text.
     """
     raws = raws or {}
-    acc = {k: {'clips': 0, 'dist': 0, 'reflen': 0, 'hit': 0, 'total': 0, 'fffd': 0, 'loops': 0}
+    acc = {k: {'clips': 0, 'dist': 0, 'reflen': 0, 'dist_kept': 0, 'reflen_kept': 0,
+               'hit': 0, 'total': 0, 'fffd': 0, 'loops': 0}
            for k in ROWS}
     for rec in records:
         hyp = hyps.get(rec.get('id'))
         if hyp is None:
             continue
         ref = rec.get('ref') or ''
-        dist, reflen = metrics.cer(ref, hyp)
+        dist, reflen = metrics.cer_without_fillers(ref, hyp)
+        dist_kept, reflen_kept = metrics.cer(ref, hyp)
         hit, total = metrics.term_hits(ref, hyp, terms)
         d = metrics.defects(raws.get(rec.get('id'), hyp))
         subset = 'assisted' if store.is_assisted(rec) else 'blind'
@@ -185,6 +191,8 @@ def score_records(records, hyps, terms, raws=None):
             a['clips'] += 1
             a['dist'] += dist
             a['reflen'] += reflen
+            a['dist_kept'] += dist_kept
+            a['reflen_kept'] += reflen_kept
             a['hit'] += hit
             a['total'] += total
             a['fffd'] += d['fffd']
@@ -193,6 +201,7 @@ def score_records(records, hyps, terms, raws=None):
         kind: {
             'clips': a['clips'],
             'cer': a['dist'] / a['reflen'] if a['reflen'] else None,
+            'cer_kept': a['dist_kept'] / a['reflen_kept'] if a['reflen_kept'] else None,
             'term_recall': a['hit'] / a['total'] if a['total'] else None,
             'term_hit': a['hit'],
             'term_total': a['total'],
@@ -218,13 +227,15 @@ def print_table(results, file=None):
     file = file or sys.stdout
     names = list(results)
     width = max([len('profile')] + [len(n) for n in names])
-    print(f"{'profile':<{width}}  {'kind':<8} {'clips':>5} {'CER':>8} {'term-recall':>20} "
-          f"{'U+FFFD':>6} {'loops':>5}", file=file)
+    # CER: fillers removed from both sides (primary); CER(kept): fillers left in.
+    print(f"{'profile':<{width}}  {'kind':<8} {'clips':>5} {'CER':>8} {'CER(kept)':>9} "
+          f"{'term-recall':>20} {'U+FFFD':>6} {'loops':>5}", file=file)
     for name in names:
         for kind in ROWS:
             r = results[name][kind]
             print(f"{name:<{width}}  {kind:<8} {r['clips']:>5} {_pct(r['cer']):>8} "
-                  f"{_recall(r):>20} {r['fffd']:>6} {r['loops']:>5}", file=file)
+                  f"{_pct(r['cer_kept']):>9} {_recall(r):>20} {r['fffd']:>6} {r['loops']:>5}",
+                  file=file)
 
 
 # --- worker side ---------------------------------------------------------------------
