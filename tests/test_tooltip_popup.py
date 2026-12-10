@@ -463,6 +463,39 @@ class NeverStuck(Base):
         self.assertIsNot(new, old)
         self.assertEqual(new._text, 'second')
 
+    def test_the_two_paths_share_one_popup_across_the_whole_application(self):
+        """The status page: a button group's own setToolTip (the event-filter path) and the
+        chart's points (show_tip) never put more than one popup up, in any order."""
+        from fomantic_qt.popup import Popup as Base_
+        other = QWidget()               # a second top-level window with its own tooltip
+        other.resize(200, 100)
+        self.addCleanup(dispose, other)
+        other_button = QPushButton('o', other)
+        other_button.setGeometry(20, 20, 100, 30)
+        other_button.setToolTip('another window')
+        other.show()
+        group = self.button(tip='圖表顯示最近幾次口述', x=20, y=20)
+        canvas, points = self.chart()
+
+        def everywhere():
+            return [w for w in APP.allWidgets() if isinstance(w, Base_)]
+
+        def visible():
+            return [w for w in everywhere() if w.isVisible()]
+
+        steps = [(group, None), (canvas, points[0]), (canvas, points[1]), (group, None),
+                 (canvas, points[2]), (canvas, points[3]), (other_button, None),
+                 (canvas, points[1]), (group, None), (canvas, points[0]), (canvas, points[1])]
+        for widget, pos in steps:
+            hover(widget, pos)
+            self.settle()
+            self.assertLessEqual(len(visible()), 1, (widget, pos))
+            self.assertLessEqual(len(everywhere()), 1, (widget, pos))
+        self.assertEqual(len(visible()), 1, 'control: a popup is up')
+        self.leave(canvas)
+        self.assertEqual(visible(), [])
+        self.assertEqual(everywhere(), [])
+
     def test_chart_leaving_after_moving_between_points_leaves_no_popup(self):
         canvas, points = self.chart()
         self.rest_on(canvas, points[0], points[1], points[2])
