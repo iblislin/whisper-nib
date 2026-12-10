@@ -28,6 +28,9 @@
 # Other flags:
 #   --single-gpu        one GPU; --grad-accum 2 keeps round 3.2's effective
 #                       batch of 32 (2 ranks x 16 under DDP).
+#   --user-copies N     how many times the user rows go into the mix (default 1;
+#                       build_train_mix_r4.py's flag). The first real run used
+#                       4 (about 6 % of the mix), 2026-12-11.
 #   --deadline-hours H  training safety deadline, H hours after this script
 #                       starts (default 10; trial: 0.5). --max-steps is the
 #                       intended stop.
@@ -46,6 +49,7 @@ NPROC=2
 DEADLINE_HOURS=""
 USER_MANIFEST=""
 USER_AUDIO_ROOT=""
+USER_COPIES=1
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --trial) TRIAL=1 ;;
@@ -54,6 +58,7 @@ while [[ $# -gt 0 ]]; do
     --deadline-hours) DEADLINE_HOURS="${2:?--deadline-hours needs a value}"; shift ;;
     --user-manifest) USER_MANIFEST="${2:?--user-manifest needs a path}"; shift ;;
     --user-audio-root) USER_AUDIO_ROOT="${2:?--user-audio-root needs a path}"; shift ;;
+    --user-copies) USER_COPIES="${2:?--user-copies needs a number}"; shift ;;
     *) echo "pipeline_r4.sh: unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
@@ -226,7 +231,8 @@ if [[ "$TRIAL" == "1" ]]; then
 fi
 USER_ARGS=()
 if [[ -n "$USER_MANIFEST" ]]; then
-  USER_ARGS=(--user-manifest "$USER_MANIFEST" --user-audio-root "$USER_AUDIO_ROOT")
+  USER_ARGS=(--user-manifest "$USER_MANIFEST" --user-audio-root "$USER_AUDIO_ROOT"
+             --user-copies "$USER_COPIES")
 fi
 
 python3 /work/train/build_train_mix_r4.py \
