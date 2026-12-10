@@ -585,7 +585,10 @@ class ReloadOverlay(QObject):
         self.started = self.clock()
         area = self.window.content_area()
         self.loader = Loader(self.text(), inverted=True)
-        self.dimmer = Dimmer(area, inverted=True)
+        # BESIDE the pages, not inside the stack that shows them: the stack raises the page it
+        # switches to above all its other children, which put the dimmer and its loader under
+        # the page after a tab change while the reload ran
+        self.dimmer = Dimmer(area.parentWidget(), inverted=True, region=area)
         self.dimmer.set_content(self.loader)
         self.dimmer.fade_in()
         self.window.set_content_enabled(False)
@@ -718,7 +721,8 @@ class AppWindow(SettingsWindow):
             self.reload_overlay.stop()
 
     def content_area(self):
-        """The widget the tab column's pages sit in: what the reload overlay covers."""
+        """The widget the tab column's pages sit in: what the reload overlay covers (the overlay
+        itself is a child of this widget's parent, see ReloadOverlay.start)."""
         return self.tabs.currentWidget().parentWidget()
 
     def set_content_enabled(self, enabled):

@@ -24,10 +24,15 @@ from .form import qcolor
 
 
 class Dimmer(QWidget):
-    def __init__(self, window, inverted=False):
+    def __init__(self, window, inverted=False, region=None):
+        """`region`: a child widget of `window` to cover instead of all of it. Put the dimmer
+        beside what it covers, never inside it: a QStackedWidget raises the page it shows above
+        every other child of its own, so a dimmer that is a child of the stack ends up under the
+        next page (and the loader in it with it)."""
         super().__init__(window)
         self.setAttribute(Qt.WA_NoSystemBackground, True)
         self.setObjectName('semantic_dimmer')
+        self.region = region
         self.inverted = bool(inverted)
         self._alpha = 0.0
         self._target = qcolor(self.background()).alphaF()
@@ -39,6 +44,8 @@ class Dimmer(QWidget):
         self.animation.valueChanged.connect(self._set_alpha)
         self._follow = _Follow(self)
         window.installEventFilter(self._follow)
+        if region is not None:
+            region.installEventFilter(self._follow)
         self.cover()
 
     def background(self):
@@ -54,7 +61,8 @@ class Dimmer(QWidget):
         layout.addWidget(widget, 0, Qt.AlignCenter)
 
     def cover(self):
-        self.setGeometry(self.parentWidget().rect())
+        self.setGeometry(self.parentWidget().rect() if self.region is None
+                         else self.region.geometry())
         self.raise_()
 
     def alpha(self):
@@ -78,6 +86,8 @@ class Dimmer(QWidget):
         window = self.parentWidget()
         if window is not None:
             window.removeEventFilter(self._follow)
+        if self.region is not None:
+            self.region.removeEventFilter(self._follow)
         self.hide()
         self.setParent(None)
         self.deleteLater()
@@ -102,7 +112,7 @@ class _Follow(QObject):
 
     def eventFilter(self, obj, event):
         kind = event.type()
-        if kind == QEvent.Resize:
+        if kind == QEvent.Resize or (kind == QEvent.Move and obj is self.dimmer.region):
             self.dimmer.cover()
         elif kind == QEvent.ChildAdded:
             self.dimmer.raise_()

@@ -36,6 +36,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from whisperwriter import load_times  # noqa: E402
 from whisperwriter import main  # noqa: E402
 from whisperwriter import semantic_qt as sq  # noqa: E402
+from whisperwriter.ui import settings_window as sw  # noqa: E402
 from whisperwriter.semantic_qt import tokens  # noqa: E402
 from test_app_window import build, dispose  # noqa: E402
 from test_window_lifecycle import build_app, patched_config  # noqa: E402
@@ -94,7 +95,7 @@ class Overlay(unittest.TestCase):
         self.w.set_reloading(True)
         [dimmer] = dimmers(self.w)
         page = self.w.tabs.currentWidget()
-        page_rect = page.parentWidget().rect()
+        page_rect = page.parentWidget().geometry()
         self.assertEqual(dimmer.geometry(), page_rect)
         top_left = dimmer.mapTo(self.w, dimmer.rect().topLeft())
         column_right = self.w.tabs.column_scroll().mapTo(
@@ -233,7 +234,7 @@ class TabColumn(unittest.TestCase):
         # the overlay is still there over the new page, same size
         [dimmer] = dimmers(self.w)
         self.assertTrue(dimmer.isVisibleTo(self.w))
-        self.assertEqual(dimmer.geometry(), self.w.tabs.currentWidget().parentWidget().rect())
+        self.assertEqual(dimmer.geometry(), self.w.tabs.currentWidget().parentWidget().geometry())
 
     def test_keyboard_navigation_of_the_column_still_works(self):
         self.w.set_reloading(True)
@@ -258,7 +259,7 @@ class WindowHiddenWhileItRuns(unittest.TestCase):
         APP.processEvents()
         [dimmer] = dimmers(w)
         self.assertTrue(dimmer.isVisibleTo(w))
-        self.assertEqual(dimmer.geometry(), w.tabs.currentWidget().parentWidget().rect())
+        self.assertEqual(dimmer.geometry(), w.tabs.currentWidget().parentWidget().geometry())
         [loader] = w.findChildren(sq.Loader)
         self.assertTrue(loader.isVisible())
         self.assertTrue(loader.is_running())
@@ -273,8 +274,9 @@ class WindowHiddenWhileItRuns(unittest.TestCase):
         self.assertEqual(dimmers(w), [])
 
 
-class Wiring(unittest.TestCase):
-    """main.WhisperWriterApp drives the overlay from the reload it already runs."""
+class WiringBase(unittest.TestCase):
+    """A real window and a real host whose engine build blocks until the test releases it:
+    never a real model, never the user's configuration."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -316,6 +318,10 @@ class Wiring(unittest.TestCase):
     def finish(self):
         self.release.set()
         self.assertTrue(self.pump(lambda: not self.host._backend_reloading))
+
+
+class Wiring(WiringBase):
+    """main.WhisperWriterApp drives the overlay from the reload it already runs."""
 
     def test_the_overlay_is_up_for_a_reload_and_gone_after(self):
         self.host.rebuild_backend()
@@ -405,6 +411,96 @@ class Wiring(unittest.TestCase):
         self.assertTrue(self.pump(lambda: not self.host._backend_reloading and
                                   not getattr(self.host, '_backend_reload_pending', False)))
         self.assertTrue(self.pump(lambda: dimmers(self.window) == []))
+
+
+class TabSwitchWhileReloading(WiringBase):
+    """Maintainer report 2026-12-10: Apply a setting that rebuilds the engine, click another tab
+    and back while it runs, and the spinner was gone while the backdrop stayed. The stack of
+    pages raises the page it shows above everything else in it, the dimmer included, so a page
+    shown after the overlay came up sat on top of the loader. The overlay must be what the
+    user sees, on every page, whenever it is up."""
+
+    def apply_a_reload_setting(self):
+        w = self.window
+        w.settings_applied.connect(self.host.on_settings_applied)   # what connect_window does
+        w.tabs.setCurrentIndex(w.tabs.indexOf(w.tab_pages['model_options']))
+        APP.processEvents()
+        setting = w.settings['model_options.local.compute_type']
+        self.assertEqual(w.level_of(setting.path), 'reload_backend')
+        setting.set_value('int8' if setting.value() != 'int8' else 'float16')
+        w.refresh_validation()
+        # nothing may be written: not the .env of the working directory, not a configuration file
+        with mock.patch.object(sw, 'set_key'), mock.patch.object(sw.ConfigManager, 'save_config'):
+            QTest.mouseClick(w.apply_button, Qt.LeftButton)
+        APP.processEvents()
+        self.assertTrue(self.host._backend_reloading)       # the synthetic build is blocked
+
+    def switch_to(self, index):
+        QTest.mouseClick(self.window.tabs.tab_button(index), Qt.LeftButton)
+        APP.processEvents()
+
+    def assert_overlay_whole(self, where):
+        """The backdrop is up, and with it a loader the user can see and that turns."""
+        w = self.window
+        [dimmer] = dimmers(w)
+        [loader] = w.findChildren(sq.Loader)
+        self.assertTrue(dimmer.isVisible(), where)
+        self.assertTrue(loader.isVisible(), where)
+        self.assertTrue(loader.is_running(), where)
+        # on top: what the user would hit at the loader's text is the loader, not a page
+        point = w.mapFromGlobal(loader.label.mapToGlobal(loader.label.rect().center()))
+        self.assertIs(w.childAt(point), loader.label, where)
+        # and it really turns: the arc moves between two frames
+        before = loader.ring.phase()
+        QTest.qWait(120)
+        self.assertNotEqual(loader.ring.phase(), before, where)
+        # the backdrop covers the whole content area, whichever page is shown
+        self.assertEqual(dimmer.geometry(), w.tabs.currentWidget().parentWidget().geometry(), where)
+
+    def test_the_spinner_stays_over_every_page_it_is_switched_to(self):
+        self.apply_a_reload_setting()
+        model = self.window.tabs.currentIndex()
+        self.assert_overlay_whole('after apply')
+        for index in (0, model, 1, model, self.window.tabs.count() - 1, model):
+            self.switch_to(index)
+            self.assert_overlay_whole('on tab %d' % index)
+        self.finish()       # the build thread ends before the window is torn down
+
+    def test_it_goes_away_whole_when_the_reload_ends_on_another_tab(self):
+        self.apply_a_reload_setting()
+        model = self.window.tabs.currentIndex()
+        self.switch_to(0)
+        self.switch_to(model)
+        self.switch_to(0)
+        self.finish()
+        self.assertEqual(dimmers(self.window), [])
+        self.assertEqual(self.window.findChildren(sq.Loader), [])
+        self.assertTrue(all(self.window.tabs.widget(i).isEnabled()
+                            for i in range(self.window.tabs.count())))
+        self.assertEqual(enabled_state(self.window), [True, False, True])
+        # the page shown is plainly on top again and takes the mouse
+        page = self.window.tabs.currentWidget()
+        self.assertTrue(page.isVisible())
+        point = self.window.mapFromGlobal(page.mapToGlobal(page.rect().center()))
+        child = self.window.childAt(point)
+        self.assertTrue(child is page or page.isAncestorOf(child))
+
+    def test_the_backdrop_follows_the_window_when_it_is_resized(self):
+        self.apply_a_reload_setting()
+        self.window.resize(1000, 760)
+        APP.processEvents()
+        self.assert_overlay_whole('after a resize')
+        self.finish()
+
+    def test_a_second_reload_after_the_first_is_whole_too(self):
+        self.apply_a_reload_setting()
+        self.switch_to(0)
+        self.finish()
+        self.release.clear()
+        self.host.rebuild_backend()
+        self.switch_to(self.window.tabs.indexOf(self.window.tab_pages['model_options']))
+        self.assert_overlay_whole('second reload')
+        self.finish()
 
 
 class Strings(unittest.TestCase):
