@@ -235,6 +235,10 @@ off when missing.
   (#51 removed the upstream rule that forced `'cpu'` for `int8`). Compute type: `local.compute_type`,
   except that on CUDA (`cuda`, or `auto` while CTranslate2 sees a CUDA device) a plain `int8` is
   passed as `int8_float16` (`config_models.CUDA_COMPUTE_TYPES`); on the CPU it is unchanged.
+  The class built is `capped_prompt_model(WhisperModel)` (#51): its `get_prompt` keeps the hotwords
+  whole and passes faster-whisper at most `223 - N` tokens of previous text (N = the hotwords'
+  tokens; none once N >= 223), so hotwords and previous text share one 223-token budget as in
+  whisper.cpp. A stand-in that is not a class is used as it is.
   - with `model_path` set: log `Loading model from: <path>`; `WhisperModel(model_path,
     device=…, compute_type=…, download_root=None)`;
   - otherwise `WhisperModel(local.model, device=…, compute_type=…)`.
@@ -335,6 +339,9 @@ sessions.tsv is a single take.
   was given: the fallback ladder as a list for ctranslate2, a number otherwise),
   `condition_on_previous_text` (null where the engine has no such switch: OpenAI; whisper.cpp
   records the setting since 0.3.0, where it chooses the request's `max_context`),
+  ctranslate2 only: `previous_text_budget_tokens` (#51: how many tokens of previous text a window
+  may carry next to the hotwords, 223 minus the hotwords' tokens and never below 0; 0 while
+  `condition_on_previous_text` is off; null when the model's tokenizer cannot say),
   `vad`, `previous_context` / `previous_context_chars` (the previous segment's text really passed
   in continuous mode, as the end of it that fits `CONTEXT_MAX_CHARS`; the text itself is in
   sessions.tsv), `initial_prompt_sha`, `hotwords_sha` (null when the engine was given none;

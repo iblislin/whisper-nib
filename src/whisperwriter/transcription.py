@@ -273,8 +273,68 @@ def _engine_line(model, configured_device, configured_type, device, compute_type
     return f"{line} (configured: {' '.join(configured)})" if configured else line
 
 
+# A window's prompt budget, the same in both engines: Whisper's 448-token context over two,
+# less one (faster-whisper's max_length // 2 - 1; whisper.cpp's n_text_ctx / 2 - 1).
+PROMPT_TOKEN_CAP = 223
+
+
+def previous_text_budget(hotword_tokens):
+    """How many tokens of previous text a faster-whisper window may carry next to hotwords of
+    `hotword_tokens` tokens (#51): what the hotwords leave of the 223, none once they fill it."""
+    return max(0, PROMPT_TOKEN_CAP - min(hotword_tokens, PROMPT_TOKEN_CAP))
+
+
+_CAPPED_MODELS = {}
+
+
+def capped_prompt_model(base):
+    """`base` (faster_whisper.WhisperModel) with hotwords + previous text capped at 223 tokens
+    together, as whisper.cpp does (#51, maintainer 2026-12-10).
+
+    faster-whisper 1.2.1 prepends the hotwords (at most 223 tokens) and then up to 223 tokens of
+    previous text, so a long hotword list plus a dense previous window can take most of the
+    448-token context and truncate the output (temperature fallback, up to 2x slower). The
+    override keeps the hotwords whole and gives the previous text what is left. Everything
+    else is faster-whisper's own get_prompt; tests/test_ct2_prompt_cap.py pins its shape.
+    """
+    if not isinstance(base, type):
+        return base         # a stand-in that is no class (a test double) is used as it is
+    if base not in _CAPPED_MODELS:
+        class CappedPromptWhisperModel(base):
+            def get_prompt(self, tokenizer, previous_tokens, without_timestamps=False,
+                           prefix=None, hotwords=None):
+                if previous_tokens and hotwords and not prefix:
+                    used = len(tokenizer.encode(' ' + hotwords.strip()))
+                    budget = previous_text_budget(used)
+                    previous_tokens = previous_tokens[-budget:] if budget else []
+                return super().get_prompt(tokenizer, previous_tokens,
+                                          without_timestamps=without_timestamps, prefix=prefix,
+                                          hotwords=hotwords)
+
+        _CAPPED_MODELS[base] = CappedPromptWhisperModel
+    return _CAPPED_MODELS[base]
+
+
+def _previous_text_budget_of(local_model, hotwords, condition_on_previous_text):
+    """The decode note's previous-text budget (tokens): 0 while previous text is off; with the
+    model's own tokenizer when it has one, else None (unknown)."""
+    if not condition_on_previous_text:
+        return 0
+    if not hotwords:
+        return PROMPT_TOKEN_CAP
+    tokenizer = getattr(local_model, 'hf_tokenizer', None)
+    if tokenizer is None:
+        return None
+    try:
+        ids = tokenizer.encode(' ' + hotwords.strip(), add_special_tokens=False).ids
+        return previous_text_budget(len(ids))
+    except (AttributeError, TypeError):     # not a `tokenizers` tokenizer: unknown
+        return None
+
+
 def _load_faster_whisper_model():
     from faster_whisper import WhisperModel
+    WhisperModel = capped_prompt_model(WhisperModel)     # #51: hotwords + previous text <= 223
     local = ConfigManager.get_config_section('model_options', 'local')
     _say('Creating local model...')
     configured_type = local.get('compute_type')
@@ -425,6 +485,9 @@ def _faster_whisper_segments(audio_data, local_model, model_options, context, wi
         language=common.get('language'),
         temperature=list(temperature_ladder(common.get('temperature'))),
         condition_on_previous_text=local.get('condition_on_previous_text'),
+        # #51: tokens of previous text a window may carry next to the hotwords (capped model)
+        previous_text_budget_tokens=_previous_text_budget_of(
+            local_model, hotwords, local.get('condition_on_previous_text')),
         vad=bool(local.get('vad_filter')), **_context_note(context),
         _initial_prompt=common.get('initial_prompt'), _hotwords=hotwords)
     segments, _info = local_model.transcribe(
