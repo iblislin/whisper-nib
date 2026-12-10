@@ -98,7 +98,7 @@ lock).
 
 | Setting (`WHISPERNIB_ACCOUNTS_` prefix) | Default | Meaning |
 |---|---|---|
-| `PUBLIC_URL` | required | `https://` address people reach it at; the redirect URI is `<PUBLIC_URL>/callback/<provider id>` |
+| `PUBLIC_URL` | required | `https://` address people reach it at, no path; the redirect URI is `<PUBLIC_URL>/callback/<provider id>`. Loopback exception for a local sign-in test: `http://localhost[:port]`, `http://127.0.0.1[:port]` or `http://[::1][:port]` is accepted (any other `http://` address is refused). The session cookie stays `Secure` on it too: browsers treat `http://localhost` as a secure context and accept `Secure` and `__Host-` cookies there, so nothing downgrades it |
 | `PROVIDERS_FILE` | `/etc/whispernib/accounts-providers.yaml` | the provider list (below) |
 | `KEY_DB` | required | the key database shared with the gateway (created if absent) |
 | `ACCOUNTING_DB` | the key database | where audit events go |
