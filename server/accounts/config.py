@@ -44,7 +44,9 @@ class Settings(BaseSettings):
     # The YAML provider list (see the module docstring).
     providers_file: str = '/etc/whispernib/accounts-providers.yaml'
     # The address people reach this service at, https, no path: the redirect URI sent to a
-    # provider is `<public_url>/callback/<provider id>` and must be registered there.
+    # provider is `<public_url>/callback/<provider id>` and must be registered there. http is
+    # accepted only for a loopback host (localhost, 127.0.0.1, [::1]) for a local sign-in test;
+    # the rule is in accounts/app.py (_public_url_allowed).
     public_url: str
     # The SQLite key store shared with the gateway (created when absent), and where the audit
     # log goes (default: the same file, like the gateway's).

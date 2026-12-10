@@ -996,6 +996,25 @@ class ConfigTest(AccountsCase):
             with self.assertRaises(config.KeyConfigError):
                 self.make_app(public_url=bad)
 
+    def test_public_url_https_accepted(self):
+        for good in ('https://accounts.example.test', 'https://accounts.example.test:8443/'):
+            with self.subTest(public_url=good):
+                self.assertIsNotNone(self.make_app(public_url=good))
+
+    def test_public_url_http_accepted_for_loopback_hosts(self):
+        for good in ('http://localhost:8080', 'http://127.0.0.1', 'http://[::1]:9000',
+                     'http://localhost/'):
+            with self.subTest(public_url=good):
+                self.assertIsNotNone(self.make_app(public_url=good))
+
+    def test_public_url_http_refused_for_other_hosts_and_shapes(self):
+        for bad in ('http://localhost.example.com', 'http://127.0.0.1.nip.io',
+                    'http://example.com', 'http://127.0.0.2', 'http://localhost/path',
+                    'http://localhost@example.com', 'http://localhost:8080@example.com',
+                    'ftp://localhost:8080'):
+            with self.subTest(public_url=bad), self.assertRaises(config.KeyConfigError):
+                self.make_app(public_url=bad)
+
     def test_short_session_secret_refused(self):
         with self.assertRaises(config.KeyConfigError):
             self.make_app(session_secret_file=self.secret_file('short', 'tiny'))
@@ -1006,3 +1025,34 @@ class ConfigTest(AccountsCase):
         response = self.client.get('/login/entra')
         self.assertEqual(response.status_code, 502)            # never sent anyone to that provider
         self.assertNotIn('location', response.headers)
+
+
+# ---- loopback http (a local sign-in test) -------------------------------------------------
+
+class LoopbackHttpTest(AccountsCase):
+    """An http public_url on a loopback host. The redirect URI keeps the loopback address, and the
+    session cookie stays Secure: browsers treat http://localhost as a secure context and accept
+    Secure and __Host- cookies there, so nothing downgrades the cookie for this case."""
+
+    def test_loopback_redirect_uri_and_secure_session_cookie(self):
+        # httpx, like http.cookiejar, never sends a Secure cookie back over http. A browser that
+        # treats http://localhost as a secure context does, so the test sends the cookies by hand.
+        client = TestClient(self.make_app(public_url='http://localhost:8080'),
+                            base_url='http://localhost:8080', follow_redirects=False)
+        client.__enter__()
+        self.addCleanup(client.__exit__, None, None, None)
+        start = client.get('/login/entra')
+        self.assertEqual(start.status_code, 302)
+        query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(start.headers['location']).query))
+        self.assertEqual(query['redirect_uri'], 'http://localhost:8080/callback/entra')
+        login_cookie = start.headers['set-cookie'].split(';')[0]
+        callback = self.idps['entra'].authorize(start.headers['location'],
+                                                {'sub': 'alice', 'tid': TENANT})
+        done = client.get(callback, headers={'Cookie': login_cookie})
+        self.assertEqual((done.status_code, done.headers['location']), (303, '/keys'))
+        cookie = done.headers['set-cookie']
+        self.assertTrue(cookie.startswith(COOKIE + '='), cookie)
+        self.assertIn('Secure', cookie.split('; '))
+        self.assertIn('HttpOnly', cookie.split('; '))
+        session_cookie = cookie.split(';')[0]
+        self.assertEqual(client.get('/keys', headers={'Cookie': session_cookie}).status_code, 200)

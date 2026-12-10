@@ -49,7 +49,8 @@ KeyConfigError = keys_mod.KeyConfigError
 log = logging.getLogger('whispernib.accounts')
 
 # The `__Host-` prefix makes the browser accept the cookie only when it is Secure, has Path=/ and
-# no Domain attribute, so a sibling subdomain cannot plant or overwrite it.
+# no Domain attribute, so a sibling subdomain cannot plant or overwrite it. Secure stays on for a
+# loopback http public_url too: see _public_url_allowed().
 SESSION_COOKIE = '__Host-wn_session'
 LOGIN_TTL_S = 600
 MAX_NAME = 100
@@ -120,14 +121,31 @@ def _signer(settings):
         raise KeyConfigError('refusing to start: %s' % err)
 
 
+# An http public_url is accepted only for these exact hosts, so a live OIDC sign-in can be tested on
+# this machine (Entra accepts http://localhost redirect URIs). Matched on the parsed hostname, never
+# as a substring: localhost.example.com and 127.0.0.1.nip.io are refused.
+LOOPBACK_HOSTS = ('localhost', '127.0.0.1', '::1')
+
+
+def _public_url_allowed(parts):
+    """https or http, with a host and no path (or only `/`). http is allowed only for a loopback
+    host. The session cookie stays Secure in that case too: modern browsers treat
+    http://localhost as a secure context and accept Secure and __Host- cookies there, so no code
+    path drops Secure."""
+    if not parts.netloc or parts.path not in ('', '/'):
+        return False
+    return parts.scheme == 'https' or (parts.scheme == 'http' and parts.hostname in LOOPBACK_HOSTS)
+
+
 def create_app(settings, http_client=None, clock=None, providers=None):
     """The account service. `http_client` (an httpx.Client) and `clock` are for the tests;
     `providers` replaces the provider file."""
     clock = clock or time.time
     parts = urlsplit(settings.public_url)
-    if parts.scheme != 'https' or not parts.netloc or parts.path not in ('', '/'):
+    if not _public_url_allowed(parts):
         raise KeyConfigError('refusing to start: public_url must be an https address without '
-                             'a path, for example https://accounts.<your-domain>')
+                             'a path (http only for a loopback host: localhost, 127.0.0.1 or '
+                             '[::1]), for example https://accounts.<your-domain>')
     public = '%s://%s' % (parts.scheme, parts.netloc)
     providers = providers if providers is not None else \
         config_mod.load_providers(settings.providers_file)
