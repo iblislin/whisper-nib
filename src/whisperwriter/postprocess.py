@@ -89,7 +89,9 @@ _LATIN_THEN_HAN = re.compile(f'([{_LATIN_OR_DIGIT}])([{_HAN}])')
 # ellipsis.
 _SPACING_MARKS = ('、-〃' '〈-】' '〔-〟' '〰' '〽'
                   '！-／' '：-＠' '［-｀' '｛-｠' '…')
-_SPACES_BEFORE_MARK = re.compile(f' +(?=[{_SPACING_MARKS}])')
+# (?<! ): a run of spaces is tried from its first space only. Without it the engine tried every
+# start inside the run and re-scanned the rest each time: 50k spaces took 15 s (quadratic).
+_SPACES_BEFORE_MARK = re.compile(f'(?<! ) +(?=[{_SPACING_MARKS}])')
 _SPACES_AFTER_MARK = re.compile(f'(?<=[{_SPACING_MARKS}]) +')
 
 
@@ -156,26 +158,39 @@ def fullwidth_comma(text):
     'Docker, Kubernetes' do not, wherever else the sentence has Chinese, and neither does a
     comma with nothing CJK on either side ('OK,' at the end). The U+0020 spaces around a
     converted comma are dropped ('好 , 然' is '好，然'); a newline is kept.
+
+    One pass, linear in the text (the gateway runs it on a request's settings): `before` is the
+    last non-space character written, kept as the pass goes; `ahead` is the index of the next
+    non-space character, which only ever moves forward.
     """
     out = []
+    n = len(text)
     i = 0
-    while i < len(text):
+    before = ''     # the nearest non-whitespace character already in `out`
+    ahead = 0       # index of the first non-whitespace character after position i (moves forward)
+    while i < n:
         ch = text[i]
         if ch != ',':
             out.append(ch)
+            if not ch.isspace():
+                before = ch
             i += 1
             continue
-        before = next((c for c in reversed(out) if not c.isspace()), '')
-        after = next((c for c in text[i + 1:] if not c.isspace()), '')
-        if (before and _CJK_CONTEXT.match(before)) or (after and _CJK_CONTEXT.match(after)):
+        if ahead <= i:
+            ahead = i + 1
+        while ahead < n and text[ahead].isspace():
+            ahead += 1
+        if (before and _CJK_CONTEXT.match(before)) or (ahead < n and _CJK_CONTEXT.match(text[ahead])):
             while out and out[-1] == ' ':
                 out.pop()
             out.append('，')
+            before = '，'
             i += 1
-            while i < len(text) and text[i] == ' ':
+            while i < n and text[i] == ' ':
                 i += 1
         else:
             out.append(ch)
+            before = ch
             i += 1
     return ''.join(out)
 
@@ -312,7 +327,9 @@ def convert_keeping(text, opencc_config, keep_spec):
     (spec quirk, kept) Private-use characters already present in the text are taken for
     placeholders and come back as kept words.
     """
-    users = [(word, _simplified_form(word)) for word in _list_items(keep_spec)]
+    # At most 4096 user words: their placeholders must stay below the built-in ones (U+F000).
+    users = [(word, _simplified_form(word))
+             for word in _list_items(keep_spec)[:_BUILTIN_PLACEHOLDER_BASE - _PLACEHOLDER_BASE]]
     builtin = OPENCC_BUILTIN_KEEP if _converts_to_traditional(opencc_config) else ()
     entries = [(_PLACEHOLDER_BASE + i, word, simplified) for i, (word, simplified) in enumerate(users)]
     entries += [(_BUILTIN_PLACEHOLDER_BASE + i, word, simplified)
@@ -403,9 +420,19 @@ def _rule_pattern(wrong, loose):
     return re.compile(_LATIN_EDGE_BEFORE + body + _LATIN_EDGE_AFTER)
 
 
-def apply_replacements(text, spec):
+class PostProcessTooLong(ValueError):
+    """A replacement rule would grow the text past the limit given to apply_replacements."""
+
+
+def apply_replacements(text, spec, max_chars=None):
     """Apply the replacements spec (a list of items, or the comma-separated string) to text,
     rule after rule, and log what happened.
+
+    max_chars (None: no limit) is for a caller that takes the rules from a stranger (the
+    gateway): before a rule runs that makes the text longer, its matches are counted, and if
+    the result would pass max_chars PostProcessTooLong is raised and the text is untouched by
+    that rule. Without it a rule 'a=>aaaa...' (a long right side) times a long text, then a
+    second such rule on the result, would build a text of gigabytes.
 
     The right-hand side is inserted literally. Ignored items are logged before any rule
     runs; every rule that substituted something is logged with its match count. A match
@@ -424,6 +451,12 @@ def apply_replacements(text, spec):
             _say(f'ignoring malformed replacement {item!r}')
     for wrong, right, loose in rules:
         pattern = _rule_pattern(wrong, loose)
+        shortest_match = len(wrong.replace(' ', '')) if loose else len(wrong)
+        if max_chars is not None and len(right) > shortest_match:
+            matches = (text.count(wrong) if pattern is None
+                       else sum(1 for _ in pattern.finditer(text)))
+            if len(text) + matches * (len(right) - shortest_match) > max_chars:
+                raise PostProcessTooLong(f'a replacement rule would make the text longer than {max_chars}')
         if pattern is None:
             count = 0 if wrong == right else text.count(wrong)
             if count:
@@ -447,8 +480,11 @@ def apply_replacements(text, spec):
 # The content steps together
 # ---------------------------------------------------------------------------------------------
 
-def content_steps(text, options):
+def content_steps(text, options, max_chars=None):
     """The content steps of the pipeline over a raw transcription, given the options mapping.
+
+    max_chars (None: no limit; the gateway passes one) bounds the text the replacements may
+    grow to: a rule that would take it past the limit raises PostProcessTooLong before it runs.
 
     Order: drop U+FFFD and strip (the only strip), OpenCC with the keep list (the user's and
     the built-in one), replacements, full-width comma, exclamation-to-period, collapse,
@@ -461,7 +497,7 @@ def content_steps(text, options):
     opencc_config = options.get('opencc_config', 'off')
     if opencc_config and opencc_config != 'off':
         text = convert_keeping(text, opencc_config, options.get('opencc_keep'))
-    text = apply_replacements(text, options.get('replacements'))
+    text = apply_replacements(text, options.get('replacements'), max_chars=max_chars)
     if options.get('fullwidth_comma'):
         text = fullwidth_comma(text)
     if options.get('exclamation_to_period'):

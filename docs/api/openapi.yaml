@@ -323,16 +323,23 @@ components:
           description: |
             Terms the OpenCC conversion must leave unchanged. The server also keeps its own
             built-in list of words OpenCC is known to damage (for example 是只有), always, for
-            the conversions into Traditional characters.
+            the conversions into Traditional characters. At most 500 items of at most 256
+            characters; more is refused with 422 `invalid_field`.
+          maxItems: 500
           items:
             type: string
+            maxLength: 256
         replacements:
           type: array
           description: |
             Replacement rules in the list form of the replacements DSL (version 2); see
-            `docs/replacements-dsl.md`.
+            `docs/replacements-dsl.md`. At most 500 items of at most 256 characters, and no
+            rule may make the text longer than 1,000,000 characters; a request past either
+            limit is refused with 422 `invalid_field`.
+          maxItems: 500
           items:
             type: string
+            maxLength: 256
         fullwidth_comma:
           type: boolean
           description: |

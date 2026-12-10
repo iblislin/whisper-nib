@@ -366,6 +366,39 @@ class TranscriptionTest(GatewayCase):
         reply = post(client, {'post_processing': {'opencc_config': 's2tw'}})
         self.assertEqual(reply.json()['text'], raw)    # the comma is off unless asked for
 
+    def test_the_post_processing_lists_are_capped_in_count_and_item_length(self):
+        from gateway import app as gateway_app
+        client = self.client(backends.FakeBackend(text='abc'))
+        for name in ('replacements', 'opencc_keep'):
+            with self.subTest(name):
+                ok = ['x=>y'] * gateway_app.PP_MAX_ITEMS
+                self.assertEqual(post(client, {'post_processing': {name: ok}}).status_code, 200)
+                too_many = post(client, {'post_processing': {name: ok + ['x=>y']}})
+                self.assertEqual(too_many.status_code, 422)
+                self.assertIn('post_processing.' + name, too_many.json()['error']['message'])
+                at_limit = 'a=>' + 'b' * (gateway_app.PP_MAX_ITEM_CHARS - 3)
+                self.assertEqual(len(at_limit), gateway_app.PP_MAX_ITEM_CHARS)
+                self.assertEqual(post(client, {'post_processing': {name: [at_limit]}}).status_code, 200)
+                self.assertEqual(post(client, {'post_processing': {name: [at_limit + 'b']}}).status_code, 422)
+
+    def test_a_rule_that_would_grow_the_text_past_the_limit_is_refused_not_built(self):
+        from gateway import app as gateway_app
+        # Each 'a' (a whole word) becomes 120 whole-word 'a's: 100 words, then 12,000, then
+        # 1,440,000, ... so the second rule alone would build 2.9 million characters and a
+        # chain of four a few hundred gigabytes.
+        client = self.client(backends.FakeBackend(text=' '.join(['a'] * 100)))
+        rule = 'a=>' + 'a ' * 120
+        started = time.monotonic()
+        reply = post(client, {'post_processing': {'replacements': [rule] * 4}})
+        self.assertEqual(reply.status_code, 422)
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertIn('post_processing.replacements', reply.json()['error']['message'])
+        self.assertLess(gateway_app.PP_MAX_TEXT_CHARS, 10 ** 7)       # the limit is a sane size
+        # one rule inside the limit still works
+        ok = post(client, {'post_processing': {'replacements': [rule]}})
+        self.assertEqual(ok.status_code, 200)
+        self.assertEqual(len(ok.json()['text']), 100 * 239 + 99)   # the DSL trims the rule's end
+
     def test_post_processing_with_text_format(self):
         client = self.client(backends.FakeBackend(text=JFK))
         reply = post(client, {'response_format': 'text',

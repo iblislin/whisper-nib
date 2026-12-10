@@ -15,6 +15,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -209,6 +210,84 @@ class ContentSteps(unittest.TestCase):
     def test_a_response_style_mapping_with_unknown_keys_is_tolerated(self):
         options = {'cjk_latin_spacing': True, 'a_future_step': True}
         self.assertEqual(postprocess.content_steps('用Python', options), '用 Python')
+
+
+class LinearTime(unittest.TestCase):
+    """The gateway runs these steps on a request's settings, so none may be quadratic in the
+    text (an automated review, 2026-12-10: fullwidth_comma copied the rest of the text per
+    comma, and the spacing regex re-scanned a long run of spaces from every start). Each case
+    is 400k characters and must finish in a time a linear pass beats by a wide margin
+    (about 0.1 s here) and a quadratic one misses by a lot (seconds to minutes)."""
+    BOUND_S = 3.0
+
+    def assert_fast(self, step, text):
+        started = time.monotonic()
+        out = step(text)
+        took = time.monotonic() - started
+        self.assertLess(took, self.BOUND_S, f'{step.__name__} took {took:.1f} s')
+        return out
+
+    def test_fullwidth_comma_on_a_comma_in_every_other_character(self):
+        out = self.assert_fast(postprocess.fullwidth_comma, '好,' * 200000)
+        self.assertEqual(out, '好，' * 200000)          # control: it really converted
+
+    def test_fullwidth_comma_on_only_commas_and_on_commas_between_latin_letters(self):
+        self.assert_fast(postprocess.fullwidth_comma, ',' * 400000)
+        out = self.assert_fast(postprocess.fullwidth_comma, 'a,' * 200000)
+        self.assertEqual(out, 'a,' * 200000)
+
+    def test_fullwidth_comma_on_long_runs_of_spaces_around_commas(self):
+        text = 'a' + ' ' * 200000 + ',' + ' ' * 200000 + 'b'
+        self.assertEqual(self.assert_fast(postprocess.fullwidth_comma, text), text)
+        text = '好' + ' ' * 200000 + ',' + ' ' * 200000 + 'b'
+        self.assertEqual(self.assert_fast(postprocess.fullwidth_comma, text), '好，b')
+
+    def test_cjk_latin_spacing_on_a_long_run_of_spaces(self):
+        for text in (' ' * 400000 + 'x', 'a' + ' ' * 400000 + 'b', '好' + ' ' * 400000 + '好',
+                     ' ' * 400000 + '，'):
+            with self.subTest(text[:3]):
+                out = self.assert_fast(postprocess.cjk_latin_spacing, text)
+                self.assertEqual(out, text if text.endswith('b') or text.endswith('x')
+                                 or text.endswith('好') else '，')
+
+    def test_the_other_steps_on_the_same_inputs(self):
+        for step in (postprocess.exclamation_to_period, postprocess.collapse_punctuation):
+            for text in ('!' * 400000, ' ' * 200000 + '!' + ' ' * 200000, '，' * 400000,
+                         '好, ' * 100000):
+                with self.subTest(step=step.__name__, text=text[:4]):
+                    self.assert_fast(step, text)
+
+
+class GrowthLimit(unittest.TestCase):
+    def test_a_rule_that_would_pass_max_chars_raises_before_it_runs(self):
+        text = ' '.join(['a'] * 10)                       # 19 characters
+        rule = ['a=>' + 'b' * 50]
+        self.assertEqual(len(postprocess.apply_replacements(text, rule)), 10 * 50 + 9)   # no limit
+        with self.assertRaises(postprocess.PostProcessTooLong):
+            postprocess.apply_replacements(text, rule, max_chars=100)
+        self.assertEqual(len(postprocess.apply_replacements(text, rule, max_chars=509)), 509)
+        with self.assertRaises(postprocess.PostProcessTooLong):
+            postprocess.apply_replacements(text, rule, max_chars=508)
+
+    def test_the_limit_counts_loose_and_non_ascii_rules_too(self):
+        with self.assertRaises(postprocess.PostProcessTooLong):
+            postprocess.apply_replacements('收案 ' * 100, ['收案=>' + 'x' * 40], max_chars=1000)
+        with self.assertRaises(postprocess.PostProcessTooLong):
+            postprocess.apply_replacements(' '.join(['foo bar'] * 100),
+                                           ['~foo bar=>' + 'x' * 40], max_chars=1000)
+
+    def test_content_steps_passes_the_limit_to_the_replacements(self):
+        with self.assertRaises(postprocess.PostProcessTooLong):
+            postprocess.content_steps(' '.join(['a'] * 10), {'replacements': ['a=>' + 'b' * 50]},
+                                      max_chars=100)
+
+    def test_more_user_keep_words_than_placeholders_do_not_collide_with_the_builtin_ones(self):
+        if not _have_opencc():
+            self.skipTest('the opencc package is not installed')
+        many = [f'詞{n}' for n in range(5000)]
+        # (the Simplified spelling is not what is tested: skip 5000 conversions of it)
+        with mock.patch.object(postprocess, '_simplified_form', lambda word: word):
+            self.assertEqual(postprocess.convert_keeping('是只有三個', 's2tw', many), '是只有三個')
 
 
 class Isolation(unittest.TestCase):

@@ -62,6 +62,15 @@ _OPENCC_NAME = re.compile(r'^[A-Za-z0-9_]{1,32}$')
 _PP_BOOLS = ('fullwidth_comma', 'exclamation_to_period', 'collapse_punctuation',
              'cjk_latin_spacing')
 _PP_LISTS = ('opencc_keep', 'replacements')
+# Limits on the post-processing settings a request may carry (docs/api/openapi.yaml, schema
+# PostProcessing): each list has at most PP_MAX_ITEMS items of at most PP_MAX_ITEM_CHARS
+# characters (the shipped settings use a few dozen items of under 40), and no replacement may
+# take the text past PP_MAX_TEXT_CHARS (a clip of the 25 MiB upload limit transcribes to far
+# less). Past any of them: 422 invalid_field. Without these a rule 'a=>aaaa...' chained a few
+# times builds a text of gigabytes, and thousands of rules multiply the work per request.
+PP_MAX_ITEMS = 500
+PP_MAX_ITEM_CHARS = 256
+PP_MAX_TEXT_CHARS = 1_000_000
 _STATUS_MESSAGES = {400: 'the request is malformed', 401: 'invalid or missing API key',
                     404: 'not found', 405: 'method not allowed',
                     413: 'the upload is larger than this server accepts',
@@ -147,6 +156,8 @@ def _post_processing(value):
         items = options.get(name)
         if items is not None:
             if not isinstance(items, list) or not all(isinstance(i, str) for i in items):
+                raise FieldError('post_processing.' + name)
+            if len(items) > PP_MAX_ITEMS or any(len(i) > PP_MAX_ITEM_CHARS for i in items):
                 raise FieldError('post_processing.' + name)
             out[name] = items
     for name in _PP_BOOLS:
@@ -379,7 +390,12 @@ def create_app(settings, backend, clock=None, accounting_obj=None):
             if options is None:
                 text, body = raw, {'text': raw}
             else:
-                text = await asyncio.to_thread(postprocess.content_steps, raw, options)
+                try:
+                    text = await asyncio.to_thread(
+                        postprocess.content_steps, raw, options, PP_MAX_TEXT_CHARS)
+                except postprocess.PostProcessTooLong:
+                    status = 422
+                    return field_error('post_processing.replacements')
                 body = {'text': text, 'raw_text': raw}
             if response_format == 'text':
                 return PlainTextResponse(text)
