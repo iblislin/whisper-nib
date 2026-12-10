@@ -576,13 +576,13 @@ class DockerfileCli(unittest.TestCase):
     def test_the_repositorys_own_dockerfiles_are_all_readable(self):
         # Control against the real files: the parser must find a python base in each of them.
         found = 0
-        for name in ('gateway',):
+        for name in ('gateway', 'accounts'):
             path = os.path.join(REPO, 'deploy', 'images', name, 'Dockerfile')
             with open(path, encoding='utf-8') as f:
                 bases = pc.dockerfile_bases(f.read())
             self.assertTrue(bases, name)
             found += len(bases)
-        self.assertGreaterEqual(found, 2)
+        self.assertGreaterEqual(found, 4)
 
 
 if __name__ == '__main__':

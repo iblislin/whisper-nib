@@ -6,6 +6,7 @@ backend per GPU family, as in [`server/DESIGN.md`](../../server/DESIGN.md):
 | Image | Directory | What it is | Status |
 |---|---|---|---|
 | `whisper-server-gateway:<ver>` | [`gateway/`](gateway/Dockerfile) | The gateway (`server/gateway/`): API keys, limits, the contract's `/health`, server-side post-processing. No GPU, no decoding. `python:3.14-slim`, 185 MB | 0.3.0 |
+| `whisper-server-accounts:<ver>` | [`accounts/`](accounts/Dockerfile) | The account service (`server/accounts/`, #43): sign in with an OpenID Connect provider, issue your own API keys. It shares the gateway's key store file (a volume) and carries its templates and the vendored Fomantic-UI assets. Optional: `deploy/compose/compose.accounts.yaml`. `python:3.14-slim` (the same pinned base as the gateway), ~210 MB | 0.3.0 |
 | `whisper-server:<ver>-cuda` | [`cuda/`](cuda/Dockerfile) | The decoding backend for NVIDIA GPUs: upstream [speaches](https://github.com/speaches-ai/speaches) v0.8.3 (faster-whisper) with our defaults, a non-root user, a key-from-file entrypoint and `/licenses`. 6.9 GB | 0.3.0; **provisional** until the GPU arm of the spike (server plan Task 9) decides "as-is, patched or our own backend" |
 | `whisper-server:<ver>-vulkan` | [`vulkan/`](vulkan/Dockerfile) | The decoding backend for AMD and Intel GPUs: upstream [LocalAI](https://github.com/mudler/LocalAI) v5.2.0 (Vulkan) with its whisper.cpp backend installed by digest. 4.9 GB | **not yet released**: ships only if it is measured on a real AMD or Intel GPU, otherwise 0.3.1 |
 
@@ -23,6 +24,8 @@ From the repository root (the context is the whole checkout; each image's
 ```
 docker build -f deploy/images/gateway/Dockerfile --build-arg WHISPERNIB_VERSION=0.3.0 \
     -t whisper-server-gateway:0.3.0 .
+docker build -f deploy/images/accounts/Dockerfile --build-arg WHISPERNIB_VERSION=0.3.0 \
+    -t whisper-server-accounts:0.3.0 .
 docker build -f deploy/images/cuda/Dockerfile    --build-arg WHISPERNIB_VERSION=0.3.0 \
     -t whisper-server:0.3.0-cuda .
 docker build -f deploy/images/vulkan/Dockerfile  --build-arg WHISPERNIB_VERSION=0.3.0 \

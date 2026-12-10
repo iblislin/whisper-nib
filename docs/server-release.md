@@ -18,9 +18,10 @@ image tags.
 |---|---|---|
 | Windows MSIs, portable zips, `SHA256SUMS.txt` | the GitHub release `vX.Y.Z` | `windows-msi.yml` |
 | Gateway image `ghcr.io/<owner>/whisper-server-gateway:X.Y.Z` | GHCR | `server.yml` job `publish` |
+| Account service image `ghcr.io/<owner>/whisper-server-accounts:X.Y.Z` (web sign-in and self-service keys, `deploy/compose/compose.accounts.yaml`) | GHCR | `server.yml` job `publish` |
 | CUDA backend image `ghcr.io/<owner>/whisper-server:X.Y.Z-cuda` | GHCR | `server.yml` job `publish` |
 | `whisper-server-compose-X.Y.Z.tar.gz`: the files of `deploy/compose/`, with `.env.example` already carrying `WHISPERNIB_VERSION=X.Y.Z` and `IMAGE_PREFIX=ghcr.io/<owner>/` | the same GitHub release | `server.yml` job `release-assets` |
-| One SPDX SBOM per image, `whisper-server-gateway-X.Y.Z.spdx.json` and `whisper-server-X.Y.Z-cuda.spdx.json` (also attached to the image in the registry as an attestation) | the same GitHub release | `server.yml` jobs `publish` and `release-assets` |
+| One SPDX SBOM per image, `whisper-server-gateway-X.Y.Z.spdx.json`, `whisper-server-accounts-X.Y.Z.spdx.json` and `whisper-server-X.Y.Z-cuda.spdx.json` (also attached to the image in the registry as an attestation) | the same GitHub release | `server.yml` jobs `publish` and `release-assets` |
 
 `<owner>` is the lower-cased owner of the repository the workflow runs in; it is never written
 into the workflow. A tag `v0.3.0-rc.1` (or `win-v0.3.0-rc.1`) gives the image tag `0.3.0-rc.1`: the
@@ -42,8 +43,9 @@ out with a side that fails the contract:
 | `contract-unit` | the contract validator, the app's requests against `docs/api/openapi.yaml` (the **app side** of the contract suite) |
 | `gateway-unit` | the gateway, and the black-box server suite (`tools/contract_check.py`) against it (the **server side**) |
 | `api-compat` | `oasdiff` against the spec of the previous release tag: no breaking change in a patch release |
-| `images` | all three images build, start, run as UID 10001 and honour their key |
-| `compose-smoke` | the Compose project as an operator runs it, with the contract suite against the published port |
+| `python-currency` | the Python minor of the images' base is still supported by python.org (a release tag fails on end of life; `tools/python_currency.py`, #38) |
+| `images` | all four images build, start, run as UID 10001 and honour their key |
+| `compose-smoke` | the Compose project as an operator runs it, with the contract suite against the published port; then the account service signing a person in against a fake identity provider, a key issued on its page and used at the gateway, and Traefik in front (routes, redirect, body limits) |
 
 The tag run executes them against the tagged commit, i.e. at the release version. If any fails,
 nothing is pushed and no release asset is added; fix, delete the tag and tag again (or cut the
@@ -121,8 +123,8 @@ gates as a release (the whole CI, about an hour), because it exercises the real 
 No secret is needed: the job pushes with the run's own `GITHUB_TOKEN` (`packages: write` on the
 `publish` job only). After the **first** push of each package:
 
-1. GitHub → your profile or organisation → **Packages** → `whisper-server-gateway` and
-   `whisper-server` → *Package settings* → **Change visibility → Public**. New packages are
+1. GitHub → your profile or organisation → **Packages** → `whisper-server-gateway`,
+   `whisper-server-accounts` and `whisper-server` → *Package settings* → **Change visibility → Public**. New packages are
    private until you do this, and a private package cannot be pulled anonymously; Compose users
    need the public ones.
 2. Check each package is **linked to this repository** (the package page shows it under

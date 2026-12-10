@@ -9,6 +9,12 @@
 #   docker compose -f compose.yaml -f compose.vulkan.yaml up -d   # AMD / Intel GPU (preview)
 #   docker compose -f compose.yaml -f compose.cpu-ci.yaml up -d   # CPU only: CI and local checks
 #
+# Optional overlays, added after the hardware one (README.md is the step-by-step install guide):
+#
+#   -f compose.accounts.yaml                        web sign-in and self-service keys
+#   -f compose.traefik.yaml                         HTTPS in front (Let's Encrypt)
+#   -f compose.traefik-certs.yaml                   ... with a certificate you already have
+#
 # Copy .env.example to .env first, and read README.md (secrets, first key, model download).
 #
 # Parameter names mirror server/DESIGN-deploy.md ("Chart / Compose parameters"). Nothing here is
@@ -38,6 +44,7 @@ services:
       WHISPERNIB_MAX_CONCURRENT: ${MAX_CONCURRENT_DECODES:-1}
       WHISPERNIB_QUEUE_MAX: ${QUEUE_MAX:-8}
       WHISPERNIB_QUEUE_TIMEOUT_S: ${QUEUE_TIMEOUT_S:-60}
+      WHISPERNIB_REQUEST_TIMEOUT_S: ${REQUEST_TIMEOUT_S:-300}
       WHISPERNIB_MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-26214400}
       WHISPERNIB_RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-0}
       WHISPERNIB_DAILY_AUDIO_SECONDS: ${DAILY_AUDIO_SECONDS:-0}

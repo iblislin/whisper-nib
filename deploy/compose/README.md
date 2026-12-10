@@ -1,8 +1,12 @@
-# WhisperNib server: Compose project
+# WhisperNib server: install with Compose
 
-Runs the transcription server (#21) on one host: the gateway ([`server/gateway/`](../../server/DESIGN.md):
-API keys, limits, `/health`, server-side post-processing) in front of one decoding backend. It
-replaces `server/serve.sh`.
+This installs the WhisperNib transcription server (#21, #43) on one host with Docker Compose: the
+gateway ([`server/gateway/`](../../server/DESIGN.md): API keys, limits, `/health`, server-side
+post-processing) in front of one decoding backend, and, if you want them, a web page where people
+sign in and issue their own keys (the account service) and an HTTPS front (Traefik). It replaces
+`server/serve.sh`.
+
+Read it top to bottom once; every step says whether it is optional.
 
 | File | What it is |
 |---|---|
@@ -10,6 +14,9 @@ replaces `server/serve.sh`.
 | `compose.cuda.yaml` | overlay: reserve one named NVIDIA GPU for the backend |
 | `compose.vulkan.yaml` | overlay: AMD / Intel GPU through `/dev/dri` with the Vulkan image. **Preview, not verified on a GPU**; the image is not released yet |
 | `compose.cpu-ci.yaml` | overlay: build the images from this checkout and decode on the CPU. What CI runs |
+| `compose.accounts.yaml` | optional overlay: the account service (sign in with an OpenID Connect provider, issue your own keys) |
+| `compose.traefik.yaml` | optional overlay: Traefik Proxy in front of the gateway and the account service, HTTPS with Let's Encrypt |
+| `compose.traefik-certs.yaml` | optional overlay, with the one above: serve a certificate you already have instead |
 | `.env.example` | every parameter with its default; copy to `.env` |
 
 Parameter names are the ones of [`server/DESIGN-deploy.md`](../../server/DESIGN-deploy.md): `IMAGE_VARIANT`,
@@ -18,58 +25,249 @@ Parameter names are the ones of [`server/DESIGN-deploy.md`](../../server/DESIGN-
 ## What you get
 
 ```
-host 127.0.0.1:18180 --> gateway :8000 --(internal network `private`)--> backend :8000
+                          +-- /v1/*, /health --> gateway :8000 --(internal network `private`)--> backend :8000
+browser / app --> Traefik +
+ (HTTPS, :443)            +-- everything else -> accounts :8002 --- both open keys.db on the `keydb` volume
 ```
 
-- Only the gateway publishes a port, on `127.0.0.1` unless you set `BIND_ADDRESS`. The backend is on an
-  internal network: nothing outside the project can reach it, and it cannot reach out.
-- Keys are never values: the backend key is a `secrets:` file, client keys are in the gateway's
-  key store (a named volume), weights are in a named volume. Nothing secret is in an image, an
-  environment value, `docker inspect` or the process list.
-- The gateway runs read-only, as UID 10001, without capabilities.
-- `docker compose down -v` removes the containers, the network **and the volumes** (key store and
-  downloaded models). Use plain `down` to keep them.
+- Without the optional overlays only the gateway publishes a port, on `127.0.0.1` unless you set
+  `BIND_ADDRESS`. The backend is on an internal network: nothing outside the project can reach
+  it, and it cannot reach out.
+- Keys are never values: the backend key and the account service's cookie-signing secret are
+  `secrets:` files, the identity provider's client secrets are files in a directory mounted
+  read-only, client keys are in the key store (a named volume), weights are in a named volume.
+  Nothing secret is in an image, an environment value, `docker inspect` or the process list.
+- The gateway and the account service run read-only, as UID 10001, without capabilities.
+- `docker compose down -v` removes the containers, the networks **and the volumes** (key store,
+  audit log and downloaded models). Use plain `down` to keep them.
 
-## First start (NVIDIA)
+## 1. Prerequisites
+
+**The host.**
+
+- Linux with Docker Engine and the Compose plugin (`docker compose version` works; use a recent
+  release: the files rely on interpolation features of Compose v2).
+- For NVIDIA: the NVIDIA driver and the NVIDIA Container Toolkit, with Docker restarted after the
+  toolkit was installed. Check both before anything else:
+
+  ```bash
+  nvidia-smi -L                                              # lists your GPUs, with index and UUID
+  docker run --rm --gpus device=0 ubuntu:24.04 nvidia-smi -L # a container sees the GPU
+  ```
+
+  If the second command fails, or the project's backend later logs that it sees no CUDA device,
+  read [The GPU is not used](#the-gpu-is-not-used) below: some hosts also need a **device cgroup
+  rule**, which is a host fix and not part of this project.
+- On a shared GPU host decide which GPU is yours (`GPU_ID`); the overlay reserves that one device
+  and no other.
+
+**For HTTPS (optional).** A DNS name pointing at this host (`whisper.example.com` below), and, for
+Let's Encrypt, port 443 reachable from the internet. For your own certificate, the certificate
+files.
+
+**For sign-in (optional).** An OpenID Connect provider you can register an application at
+(Microsoft Entra ID, a self-hosted GitLab, Keycloak, ...) and a way to say who may sign in (a
+tenant, a group). Without it, keys are issued by an administrator with `keyctl` (step 5, option A).
+
+## 2. Configure
 
 All commands run in `deploy/compose/`. Use the project's own name (`-p`) if other stacks run on
 the host; `docker compose down -v` below only touches this project's volumes.
 
 ```bash
-cp .env.example .env            # then edit: WHISPERNIB_VERSION, IMAGE_PREFIX, MODEL_ID, GPU_ID, ...
+cp .env.example .env     # then edit: WHISPERNIB_VERSION, IMAGE_PREFIX, MODEL_ID, GPU_ID, ...
 
-# 1. The backend key: one random value shared by the gateway and the backend, in a file that
-#    UID 10001 can read (the mount carries the host file's mode; keep the directory private).
+# The backend key: one random value shared by the gateway and the backend, in a file that
+# UID 10001 can read (the mount carries the host file's mode; keep the directory private).
 mkdir -p -m 0700 secrets
 ( umask 022; head -c 32 /dev/urandom | base64 | tr -d '=+/\n' > secrets/backend-key )
-
-# 2. The images: pull them (IMAGE_PREFIX), or build them (deploy/images/README.md), or use the
-#    CPU overlay below, which builds them.
-FILES="-f compose.yaml -f compose.cuda.yaml"
-
-# 3. The model, once. This is the only step that needs the internet; it asks for the commit
-#    pinned in MODEL_REVISION and the server then runs offline on exactly those bytes.
-docker compose $FILES --profile setup run --rm model-fetch
-
-# 4. The first client key. It creates the key store and prints the key ONCE, alone on stdout
-#    (a notice goes to stderr): capture it into a file only you can read, never into a shell
-#    history or a log. The gateway refuses to start without a key store.
-( umask 077; docker compose $FILES run --rm --no-deps -T gateway \
-    python -m gateway.keyctl issue --owner local:admin --name first-key > my-key )
-
-# 5. Start.
-docker compose $FILES up -d
-curl -fsS http://127.0.0.1:18180/health          # status, version, ready, capabilities
 ```
 
-Point WhisperNib's API mode at `http://127.0.0.1:18180/v1` with the key in `my-key` (Settings →
-API, then 「測試連線」). `docker compose $FILES run --rm --no-deps gateway python -m
-gateway.keyctl list` shows ids and prefixes (never keys); `revoke ID` stops a key within 30
-seconds. More keyctl options: [`server/README.md`](../../server/README.md).
+Pick the overlays you want and keep them in one shell variable for every command below
+(`up`, `logs`, `exec` and `down` must all see the same files):
 
-`/health` is public and reports `ready: false` while the backend is still loading. A shared host:
-set `GPU_ID` to the GPU that is yours and leave the others alone; the overlay reserves that one
-device and no other.
+```bash
+FILES="-f compose.yaml -f compose.cuda.yaml"                                    # keys with keyctl, no HTTPS
+FILES="-f compose.yaml -f compose.cuda.yaml -f compose.accounts.yaml"           # + sign-in
+FILES="-f compose.yaml -f compose.cuda.yaml -f compose.accounts.yaml -f compose.traefik.yaml"   # + HTTPS
+```
+
+The images are pulled from `IMAGE_PREFIX` (the release's `.env.example` names the registry), or
+built from a checkout ([`deploy/images/README.md`](../images/README.md)), or built by the CPU
+overlay.
+
+## 3. The model
+
+Once. This is the only step that needs the internet; it asks for the commit pinned in
+`MODEL_REVISION` and the server then runs offline on exactly those bytes. Check a model's licence
+before you choose one.
+
+```bash
+docker compose $FILES --profile setup run --rm model-fetch
+```
+
+## 4. HTTPS with Traefik (optional)
+
+Skip this step if the server is only used on a private network, or you terminate TLS elsewhere
+(then put your proxy in front of `127.0.0.1:18180` for the gateway and `127.0.0.1:18182` for the
+account service; the same host-and-path split below applies).
+
+Traefik routes **one host name**: `/v1/*` and `/health` go to the gateway (so the API address
+is `https://whisper.example.com/v1`), everything else to the account service (the sign-in and key
+pages). Routing is by Docker labels, set in the overlays; there is no proxy configuration file.
+
+In `.env`:
+
+```
+PUBLIC_HOST=whisper.example.com
+PUBLIC_URL=https://whisper.example.com      # what the account service tells browsers; same host
+ACME_EMAIL=you@example.com                  # optional contact for expiry notices
+PROXY_BIND_ADDRESS=0.0.0.0                  # or the host's public address
+```
+
+`PROXY_BIND_ADDRESS` is `127.0.0.1` by default on purpose: nothing here listens on the network
+until you say so. Setting it to the public address publishes ports 80 (redirects to HTTPS) and 443;
+the certificate comes from Let's Encrypt (the TLS-ALPN-01 challenge, port 443) and its account is
+kept on the `acme` volume. While you are trying things out, set `ACME_CA_SERVER` to Let's
+Encrypt's staging server (the line is in `.env.example`) so a mistake does not use up the
+production rate limits.
+
+**A certificate you already have.** Add `compose.traefik-certs.yaml` to `FILES` and turn the ACME
+resolver off by setting it to nothing in `.env`:
+
+```
+PROXY_CERT_RESOLVER=
+PROXY_CERTS_DIR=./secrets/proxy-certs
+```
+
+`PROXY_CERTS_DIR` holds your chain, your private key, and a file `tls.yaml` that names them as the
+proxy sees them (it watches the directory, so a renewal needs no restart); keep the directory
+readable by root only:
+
+```yaml
+tls:
+  certificates:
+    - certFile: /certs/fullchain.pem
+      keyFile: /certs/privkey.pem
+```
+
+**The limits, and where the numbers come from.** The proxy must not cut off anything the gateway
+still wants to answer:
+
+| Setting | Default | Why |
+|---|---|---|
+| `PROXY_MAX_BODY_BYTES` | `28311552` (27 MiB) | `MAX_UPLOAD_BYTES` (25 MiB = 26214400) + the gateway's 1 MiB allowance for the other multipart parts + 1 MiB headroom. An upload over the gateway's cap but under this limit reaches the gateway, which answers with its own `413` and error body; one over this limit is refused by the proxy. The account service's pages get a fixed 64 KiB limit |
+| `PROXY_TIMEOUT_S` | `420` | `QUEUE_TIMEOUT_S` (60 s: the longest a request waits for a decode slot) + `REQUEST_TIMEOUT_S` (300 s: the longest a decode may run) = 360 s, plus 60 s for the upload and the connection. The proxy's **read**, **write** and **response-header** timeouts are all this long. Its idle timeout is 180 s |
+
+If you raise `MAX_UPLOAD_BYTES`, set `PROXY_MAX_BODY_BYTES` to the new value + 2 MiB; if you raise
+`QUEUE_TIMEOUT_S` or `REQUEST_TIMEOUT_S`, set `PROXY_TIMEOUT_S` to their sum + 60. Uploads are
+buffered by the proxy before they are forwarded (the part above 4 MiB waits in a 512 MiB `tmpfs`
+of the proxy container), so the gateway sees whole requests; the access log is off, because a
+sign-in callback URL carries a one-time code.
+
+**The Docker socket.** Traefik discovers the labels through the Docker API, so the overlay
+mounts `/var/run/docker.sock` **read-only into the proxy container**. Read-only does not limit
+what the API can do: whoever controls the proxy process can start containers on this host. That
+is the price of label routing on a single host; the proxy runs read-only, with every capability
+dropped but the one for low ports, `no-new-privileges`, no dashboard and no API (they are off, and
+`8080` is not published). If the host also runs things you cannot afford to expose that way, put
+a Docker socket proxy that allows only the read calls in front of the socket, or terminate TLS
+with a proxy that does not need the socket. On Kubernetes none of this applies: the cluster's own
+ingress is used (`deploy/helm/`). Traefik's documentation:
+<https://doc.traefik.io/>.
+
+## 5. Keys: pick how people get them
+
+### Option A: an administrator issues keys with `keyctl`
+
+```bash
+# The first client key. It creates the key store and prints the key ONCE, alone on stdout
+# (a notice goes to stderr): capture it into a file only you can read, never into a shell
+# history or a log. The gateway refuses to start without a key store.
+( umask 077; docker compose $FILES run --rm --no-deps -T gateway \
+    python -m gateway.keyctl issue --owner local:admin --name first-key > my-key )
+```
+
+Once the stack runs, `docker compose $FILES exec gateway python -m gateway.keyctl list` shows ids
+and prefixes (never keys); `revoke ID` stops a key within 30 seconds. More keyctl options:
+[`server/README.md`](../../server/README.md). (Use `exec` on a running stack, or `run` with
+`--label traefik.enable=false`: a plain `run` container carries the gateway's proxy labels, and
+the proxy would route to it while it lives.)
+
+### Option B: people sign in and issue their own keys (the account service)
+
+1. **Register the application at your identity provider.** The redirect URI is
+   `<PUBLIC_URL>/callback/<provider id>`, for example
+   `https://whisper.example.com/callback/entra`. Note the client id and create a client secret.
+2. **Make the directory** the service reads, and put the provider list and every client secret in
+   it as files. The directory is mounted read-only; its files must be readable by UID 10001 (the
+   private `secrets/` above keeps other users of the host out):
+
+   ```bash
+   mkdir -p secrets/accounts && chmod 0755 secrets/accounts
+   ( umask 022; printf '%s' 'the-client-secret' > secrets/accounts/entra-client-secret )
+   ```
+
+   `secrets/accounts/providers.yaml` (a provider without a `gate`, the claims a person must have,
+   is refused at start-up; `client_secret_file` is a file name inside this directory):
+
+   ```yaml
+   - id: entra                          # [a-z0-9_-]; appears in URLs
+     issuer_url: https://login.example.com/<tenant-id>/v2.0
+     client_id: <client-id>
+     client_secret_file: entra-client-secret
+     gate:                              # every entry must hold
+       - {claim: tid, equals: <tenant-id>}
+       - {claim: groups, contains_any: [<group-object-id>]}   # optional
+   ```
+
+   The full format, the gate rules and what the gate does and does not guarantee are in
+   [`server/README.md`](../../server/README.md) and
+   [`server/DESIGN-accounts.md`](../../server/DESIGN-accounts.md). A provider you run yourself
+   behind a **private certificate authority**: put the CA's PEM file in the same directory and set
+   `ACCOUNTS_CA_FILE=/etc/whispernib/accounts/<file name>` in `.env`.
+3. **The cookie-signing secret**, 32 bytes or more, in a file:
+
+   ```bash
+   ( umask 022; head -c 48 /dev/urandom | base64 | tr -d '=+/\n' > secrets/accounts-session-secret )
+   ```
+
+4. **Start** (step 6). The service creates the key store if it does not exist yet, so Option A's
+   `keyctl issue` is not needed first.
+5. **Name an administrator** (optional; there is no default one). Sign in once: the keys page
+   says `Signed in as entra:<subject>`, and the part after the colon is your `sub`. Then, with
+   the stack running:
+
+   ```bash
+   docker compose $FILES exec accounts \
+       python -m accounts.bootstrap_admin --provider entra --subject <your sub>
+   ```
+
+   The administrator sees every key and its usage and can revoke any of them at `/admin`.
+
+People then open `PUBLIC_URL`, sign in, press "Create key" (the key is shown once) and put it into
+WhisperNib. The gate is checked at sign-in only; to cut someone off at once run
+`python -m gateway.keyctl revoke --owner PROVIDER:SUBJECT`. `ACCOUNTS_MAX_KEY_DAYS` (90) bounds how
+long any key lives otherwise.
+
+The service and the gateway open the **same SQLite file** (`keys.db` on the `keydb` volume):
+SQLite's file locking serialises them, and the gateway honours a key the page issued, or a
+revocation, within its 30 second lookup cache.
+
+## 6. Start
+
+```bash
+docker compose $FILES up -d
+docker compose $FILES ps                                # every service "healthy" after a minute
+curl -fsS http://127.0.0.1:18180/health                 # status, version, ready, capabilities
+curl -fsS http://127.0.0.1:18182/health                 # the account service, if you added it
+curl -fsS https://whisper.example.com/health            # through the proxy, if you added it
+```
+
+`/health` is public and reports `ready: false` while the backend is still loading.
+
+Point WhisperNib's API mode at `https://whisper.example.com/v1` (or `http://127.0.0.1:18180/v1`
+without the proxy) with a key (Settings → API, then 「測試連線」).
 
 ## The GPU is not used
 
@@ -137,9 +335,62 @@ the container lists one GPU.
 not a Compose parameter in `.env.example` and no GPU overlay sets it: on a GPU host it would hide
 exactly the failure this section is about.
 
+## Upgrading
+
+Server first (`docs/api/compatibility.md`): set the new `WHISPERNIB_VERSION` in `.env`, then
+
+```bash
+docker compose $FILES pull          # or build the images, deploy/images/README.md
+docker compose $FILES up -d
+```
+
+The key store, the audit log, the proxy's certificate account and the model cache are on volumes
+and survive it. The images of one release belong together: the gateway, the account service and
+the backend all take `WHISPERNIB_VERSION`, and a mix of releases is not supported. Check `/health`
+shows the new version before updating the apps. The proxy is pinned by digest; changing it is a
+reviewed change of `compose.traefik.yaml` (or `TRAEFIK_IMAGE` in `.env`).
+
+## Backups
+
+What is worth keeping, and what is not:
+
+| What | Where | Back it up? |
+|---|---|---|
+| The key store: key hashes, accounts, administrators, usage, and the audit log | `keys.db` on the `keydb` volume (these files configure no separate accounting database, so the usage and audit tables are in the same file; if you add `WHISPERNIB_ACCOUNTING_DB` to both services, back that file up too) | **Yes** |
+| Your secrets: `secrets/` (the backend key, the account service's directory, certificates) | the host | **Yes**, like any credential store: encrypted |
+| The ACME account and certificates | `acme` volume | Optional: they are issued again |
+| The model cache | `models` volume | No: `model-fetch` downloads it again |
+
+Take a consistent copy of the key store while the server runs, with SQLite's own backup call,
+streamed out of the running gateway container (the file is not touched, and the backup never
+contains a half-written page):
+
+```bash
+( umask 077
+  docker compose $FILES exec -T gateway sh -c '
+    python -c "
+import sqlite3
+src = sqlite3.connect(\"file:/var/lib/whisper-nib/keys.db?mode=ro\", uri=True)
+dst = sqlite3.connect(\"/tmp/keys-backup.db\")
+src.backup(dst); dst.close(); src.close()" && cat /tmp/keys-backup.db && rm -f /tmp/keys-backup.db' \
+    > "keys-$(date +%F).db" )
+```
+
+The copy is keyed hashes and audit rows, never a key and never what anyone said; still keep it
+private. To restore, stop the services that use the file, copy the backup over it, start again:
+
+```bash
+docker compose $FILES stop gateway accounts
+chmod 0644 keys-2026-01-01.db            # UID 10001 must be able to read the copy
+docker compose $FILES run --rm --no-deps -T --label traefik.enable=false \
+    -v "$PWD/keys-2026-01-01.db:/restore/keys.db:ro" gateway \
+    python -c "import shutil; shutil.copyfile('/restore/keys.db', '/var/lib/whisper-nib/keys.db')"
+docker compose $FILES up -d
+```
+
 ## Check the project without a GPU
 
-`compose.cpu-ci.yaml` builds both images from this checkout and decodes on the CPU (int8, the small
+`compose.cpu-ci.yaml` builds the images from this checkout and decodes on the CPU (int8, the small
 default model). It is the same project, so it proves the wiring, the secrets, the key store and the
 contract; it says nothing about GPU speed. It sets `WHISPERNIB_ALLOW_CPU=1` on the backend, the
 explicit "a CPU run is intended" switch described under "The GPU is not used" above.
@@ -148,7 +399,7 @@ explicit "a CPU run is intended" switch described under "The GPU is not used" ab
 export WHISPERNIB_VERSION="$(python -c "import tomllib; print(tomllib.load(open('../../pyproject.toml','rb'))['project']['version'])")"
 FILES="-f compose.yaml -f compose.cpu-ci.yaml"
 docker compose -p whisper-check --env-file .env.example $FILES build
-# ...then steps 1, 3, 4, 5 above with `-p whisper-check --env-file .env.example`, and
+# ...then the steps above with `-p whisper-check --env-file .env.example`, and
 python ../../tools/contract_check.py --url http://127.0.0.1:18180 --key-file my-key \
     --audio jfk.wav --expect-capability post_processing
 docker compose -p whisper-check --env-file .env.example $FILES down -v
@@ -156,7 +407,12 @@ docker compose -p whisper-check --env-file .env.example $FILES down -v
 
 `jfk.wav` is whisper.cpp's public-domain sample (`samples/jfk.wav`, tag `v1.9.6`, sha256
 `59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e`); the CI job fetches it by that
-URL and checks the hash. The `compose-smoke` job of `.github/workflows/server.yml` does exactly this.
+URL and checks the hash. The `compose-smoke` job of `.github/workflows/server.yml` does exactly
+this, and then also: builds the account service image, signs a person in against a fake identity
+provider (`tests/accounts_fake_idp_server.py`, over HTTPS with a throw-away certificate
+authority), issues a key on the page and runs the contract suite with it against the gateway, and
+puts Traefik with a generated certificate in front to check the routes, the redirect, the missing
+dashboard and the body limits.
 
 ## AMD / Intel (preview)
 
@@ -171,15 +427,7 @@ python -c 'import json,sys; print(json.dumps([open(sys.argv[1]).read().strip()])
     > secrets/backend-keys.json
 ```
 
-## Upgrading
+## Not in this project
 
-Server first (`docs/api/compatibility.md`): set the new `WHISPERNIB_VERSION`, pull or build the
-images, `docker compose $FILES up -d`. The key store and the model cache are on volumes and survive
-it. Check `/health` shows the new version before updating the apps.
-
-## Not in this project (yet)
-
-- The account service (OIDC login, self-service keys; server plan Tasks 15-16) is not part of the
-  0.3.0 floor; keys are issued with `keyctl` as above. It joins this project as an optional
-  service when it ships.
-- The Helm chart (Kubernetes) is a separate artefact (`deploy/helm/`, server plan Task 19).
+- The Helm chart (Kubernetes) is a separate artefact (`deploy/helm/`, server plan Task 19); a
+  cluster uses its own ingress, not the Traefik overlay.

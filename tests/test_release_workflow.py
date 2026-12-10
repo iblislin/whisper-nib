@@ -199,9 +199,9 @@ class PublishJobTests(Base):
         self.assertEqual(dry['type'], 'boolean')
         self.assertIs(dry['default'], True)
 
-    def test_only_the_gateway_and_the_cuda_image_are_released(self):
+    def test_only_the_gateway_the_account_service_and_the_cuda_image_are_released(self):
         matrix = self.publish['strategy']['matrix']
-        self.assertEqual(sorted(matrix['image']), ['cuda', 'gateway'])
+        self.assertEqual(sorted(matrix['image']), ['accounts', 'cuda', 'gateway'])
         self.assertNotIn('include', matrix)
         self.assertNotIn('vulkan', json.dumps(self.publish).lower())
 
@@ -415,6 +415,19 @@ class BuildStepTests(Base):
         self.assertTrue(os.path.isfile(os.path.join(work, 'sbom',
                                                     'whisper-server-gateway-0.3.0-rc.1.spdx.json')))
 
+    def test_the_account_service_is_tagged_like_the_gateway_with_its_own_name(self):
+        done, work = self.build('accounts')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        built = [c for c in self.shim_calls() if c.startswith('buildx build')]
+        self.assertEqual(len(built), 1, built)
+        self.assertIn('--tag ghcr.io/exampleowner/whisper-server-accounts:0.3.0-rc.1', built[0])
+        self.assertIn('-f deploy/images/accounts/Dockerfile', built[0])
+        self.assertIn('--build-arg WHISPERNIB_VERSION=0.3.0-rc.1', built[0])
+        self.assertIn('--sbom=true', built[0])
+        self.assertIn('--push', built[0])
+        self.assertTrue(os.path.isfile(os.path.join(work, 'sbom',
+                                                    'whisper-server-accounts-0.3.0-rc.1.spdx.json')))
+
     def test_the_cuda_image_is_tagged_version_then_variant(self):
         done, work = self.build('cuda', version='0.3.0')
         self.assertEqual(done.returncode, 0, done.stderr)
@@ -469,7 +482,7 @@ class ReleaseAssetsTests(Base):
         self.assertIn('version', self.jobs['publish']['outputs'])
         self.assertIn('push', self.jobs['publish']['outputs'])
 
-    def test_it_downloads_the_sbom_artifacts_of_both_images(self):
+    def test_it_downloads_the_sbom_artifacts_of_every_released_image(self):
         down = [s for s in self.job['steps'] if 'download-artifact' in str(s.get('uses', ''))]
         self.assertEqual(len(down), 1)
         self.assertEqual(down[0]['with']['pattern'], 'sbom-*')
@@ -486,6 +499,7 @@ class ReleaseAssetsTests(Base):
         release = os.path.join(runner_temp, 'release')
         os.makedirs(release)
         for name in ('whisper-server-gateway-%s.spdx.json' % version,
+                     'whisper-server-accounts-%s.spdx.json' % version,
                      'whisper-server-%s-cuda.spdx.json' % version):
             with open(os.path.join(release, name), 'w') as f:
                 f.write('{}')
@@ -534,6 +548,7 @@ class ReleaseAssetsTests(Base):
         os.makedirs(release, exist_ok=True)
         if files:
             for name in ('whisper-server-compose-0.3.0.tar.gz', 'whisper-server-gateway-0.3.0.spdx.json',
+                         'whisper-server-accounts-0.3.0.spdx.json',
                          'whisper-server-0.3.0-cuda.spdx.json'):
                 with open(os.path.join(release, name), 'w') as f:
                     f.write('x')
@@ -562,6 +577,7 @@ class ReleaseAssetsTests(Base):
         self.assertEqual(len(uploaded), 1)
         self.assertIn('--clobber', uploaded[0])
         for name in ('whisper-server-compose-0.3.0.tar.gz', 'whisper-server-gateway-0.3.0.spdx.json',
+                     'whisper-server-accounts-0.3.0.spdx.json',
                      'whisper-server-0.3.0-cuda.spdx.json'):
             self.assertIn(name, uploaded[0])
         self.assertLess(calls.index(created[0]), calls.index(uploaded[0]))
@@ -583,6 +599,18 @@ class ReleaseAssetsTests(Base):
         self.assertEqual([c for c in self.shim_calls() if c.startswith('release upload')], [])
 
     def test_missing_assets_stop_the_job_before_any_release_call(self):
+        done = self.upload(files=False)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual([c for c in self.shim_calls() if c.startswith('release ')], [])
+
+    def test_a_missing_sbom_of_one_image_stops_the_job_before_any_release_call(self):
+        # the archive and two of the three SBOMs: one image's artifact never arrived
+        release = os.path.join(self.tmp, 'runner', 'release')
+        os.makedirs(release, exist_ok=True)
+        for name in ('whisper-server-compose-0.3.0.tar.gz', 'whisper-server-gateway-0.3.0.spdx.json',
+                     'whisper-server-0.3.0-cuda.spdx.json'):
+            with open(os.path.join(release, name), 'w') as f:
+                f.write('x')
         done = self.upload(files=False)
         self.assertNotEqual(done.returncode, 0)
         self.assertEqual([c for c in self.shim_calls() if c.startswith('release ')], [])

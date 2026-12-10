@@ -1,0 +1,29 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+#
+# Provided-certificate overlay (#43): serve the TLS certificate you already have instead of asking
+# Let's Encrypt for one. Use it in addition to compose.traefik.yaml, and set PROXY_CERT_RESOLVER
+# to the empty string in .env so the routers do not ask for an ACME certificate:
+#
+#   PROXY_CERT_RESOLVER=
+#   docker compose ... -f compose.traefik.yaml -f compose.traefik-certs.yaml up -d
+#
+# PROXY_CERTS_DIR (default ./secrets/proxy-certs) is a directory on the host with your certificate
+# chain, its private key and a Traefik file-provider document, mounted read-only as /certs:
+#
+#   # tls.yaml
+#   tls:
+#     certificates:
+#       - certFile: /certs/fullchain.pem
+#         keyFile: /certs/privkey.pem
+#
+# The proxy watches the directory, so renewing the files needs no restart. The private key is a
+# file on the host, never in the image or in an environment value; keep the directory readable by
+# root only.
+services:
+  traefik:
+    environment:
+      TRAEFIK_PROVIDERS_FILE_DIRECTORY: /certs
+      TRAEFIK_PROVIDERS_FILE_WATCH: "true"
+    volumes:
+      - ${PROXY_CERTS_DIR:-./secrets/proxy-certs}:/certs:ro

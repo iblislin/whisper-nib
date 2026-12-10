@@ -29,7 +29,7 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 import public_safety_support as safety  # noqa: E402
 
 IMAGES = os.path.join(REPO, 'deploy', 'images')
-NAMES = ('gateway', 'cuda', 'vulkan')
+NAMES = ('gateway', 'accounts', 'cuda', 'vulkan')
 PUBLIC_REGISTRIES = ('docker.io', 'ghcr.io', 'quay.io')
 
 # Never copied into an image: the host's driver libraries (server/README.md: proprietary, tied to
@@ -79,7 +79,7 @@ def allow_list(path):
 
 class DockerfileStaticTests(unittest.TestCase):
 
-    def test_all_three_definitions_exist(self):
+    def test_all_definitions_exist(self):
         for name in NAMES:
             self.assertTrue(os.path.isfile(dockerfile(name)), name)
 
@@ -249,6 +249,110 @@ class DockerfileStaticTests(unittest.TestCase):
         env = ' '.join(rest for kw, rest in ins if kw == 'ENV')
         self.assertIn('WHISPERNIB_HOST=0.0.0.0', env)
         self.assertIn('WHISPERNIB_VERSION=${WHISPERNIB_VERSION}', env)
+
+
+class AccountsImageTests(unittest.TestCase):
+    """The account service image (#43): the gateway image's rules, plus what is its own."""
+
+    def ins(self):
+        return instructions(dockerfile('accounts'))
+
+    def copied(self):
+        """Every COPY source (not --from) of the Dockerfile, as repository-relative paths."""
+        out = []
+        for kw, rest in self.ins():
+            if kw == 'COPY' and '--from=' not in rest:
+                words = [w for w in rest.split() if not w.startswith('--')]
+                out += [w.rstrip('/') for w in words[:-1]]
+        return out
+
+    def test_it_runs_the_account_service_on_all_interfaces_of_the_container(self):
+        ins = self.ins()
+        self.assertEqual([rest for kw, rest in ins if kw == 'CMD'],
+                         ['["python", "-m", "accounts.app"]'])
+        env = ' '.join(rest for kw, rest in ins if kw == 'ENV')
+        self.assertIn('WHISPERNIB_ACCOUNTS_HOST=0.0.0.0', env)
+        self.assertIn('WHISPERNIB_ACCOUNTS_PORT=8002', env)
+        self.assertIn('8002', [rest for kw, rest in ins if kw == 'EXPOSE'][0])
+        health = [rest for kw, rest in ins if kw == 'HEALTHCHECK'][0]
+        self.assertIn('http://127.0.0.1:8002/health', health)
+
+    def test_the_package_with_its_templates_and_static_files_is_copied_whole(self):
+        # the Fomantic CSS, the fonts, the icons, the logo and the licences beside them are files
+        # of server/accounts/static, so copying the directory carries them
+        self.assertIn('server/accounts', self.copied())
+        static = os.path.join(REPO, 'server', 'accounts', 'static')
+        for name in ('fomantic/fomantic.css', 'fomantic/LICENSE-Fomantic-UI.md',
+                     'fomantic/LICENSE-Lato-OFL.txt', 'icons/LICENSE-Phosphor-MIT.txt',
+                     'app/app.css', 'app/whispernib-logo.png'):
+            self.assertTrue(os.path.isfile(os.path.join(static, name)), name)
+        self.assertTrue(os.path.isdir(os.path.join(REPO, 'server', 'accounts', 'templates')))
+
+    def test_it_installs_both_locks_hash_checked_and_without_resolving(self):
+        text = ' '.join(rest for kw, rest in self.ins() if kw == 'RUN')
+        self.assertIn('--require-hashes', text)
+        self.assertIn('--no-deps', text)
+        self.assertIn('-r requirements.txt -r requirements-accounts.txt', text)
+        self.assertIn('server/requirements.txt', self.copied())
+        self.assertIn('server/requirements-accounts.txt', self.copied())
+
+    def test_every_module_the_service_takes_from_the_gateway_is_in_the_image(self):
+        # a module the service imports and the image does not carry would fail at the first
+        # request, not at the build: read the imports of server/accounts/*.py
+        folder = os.path.join(REPO, 'server', 'accounts')
+        wanted, seen = set(), 0
+        for name in sorted(os.listdir(folder)):
+            if not name.endswith('.py'):
+                continue
+            with open(os.path.join(folder, name), encoding='utf-8') as f:
+                text = f.read()
+            seen += 1
+            for m in re.finditer(r'^\s*from gateway import ([A-Za-z_, ]+)', text, re.M):
+                wanted |= {'server/gateway/%s.py' % n.strip().split(' as ')[0]
+                           for n in m.group(1).split(',')}
+            for m in re.finditer(r'^\s*from gateway\.([a-z_]+) import', text, re.M):
+                wanted.add('server/gateway/%s.py' % m.group(1))
+            for m in re.finditer(r'^\s*import (keyauth)\b', text, re.M):
+                wanted.add('server/%s.py' % m.group(1))
+        self.assertGreaterEqual(seen, 6)
+        self.assertTrue({'server/gateway/keys.py', 'server/gateway/accounting.py'} <= wanted, wanted)
+        # keys.py itself imports keyauth
+        wanted.add('server/keyauth.py')
+        carried = set(self.copied()) | {'server/gateway/__init__.py'}
+        self.assertLessEqual(wanted, carried)
+
+    def test_the_gateway_application_and_the_apps_source_stay_out_of_it(self):
+        rules = allow_list(dockerfile('accounts') + '.dockerignore')
+        allowed = [r[1:].rstrip('/') for r in rules if r.startswith('!')]
+        self.assertNotIn('server/gateway', allowed)
+        self.assertFalse([a for a in allowed if a.startswith('src')], allowed)
+        self.assertNotIn('server/gateway/app.py', allowed)
+        self.assertNotIn('server/gateway/backends.py', allowed)
+
+    def test_it_uses_the_same_pinned_base_as_the_gateway_image(self):
+        def digests(name):
+            return {rest.split()[0].split('@')[1] for kw, rest in instructions(dockerfile(name))
+                    if kw == 'FROM'}
+        self.assertEqual(len(digests('accounts')), 1)
+        self.assertEqual(digests('accounts'), digests('gateway'))
+
+    def test_no_secret_is_baked_in_as_an_environment_value(self):
+        # the client secrets, the session secret and the provider list are mounted at run time
+        for kw, rest in self.ins():
+            if kw in ('ENV', 'ARG'):
+                for name in re.findall(r'(?:^|\s)([A-Z][A-Z0-9_]*)=', rest + ' '):
+                    self.assertIsNone(re.search(r'SECRET|TOKEN|PASSWORD|KEY', name), f'{kw} {rest}')
+        text = ' '.join(rest for _, rest in self.ins())
+        self.assertNotIn('providers.yaml', text)
+
+    def test_it_creates_the_state_directory_for_the_shared_key_store_as_the_gateway_does(self):
+        def state_dir(name):
+            return [rest for kw, rest in instructions(dockerfile(name))
+                    if kw == 'RUN' and '/var/lib/whisper-nib' in rest]
+        self.assertTrue(state_dir('accounts'))
+        self.assertIn('install -d -o 10001 -g 10001 -m 0700 /var/lib/whisper-nib',
+                      state_dir('accounts')[0])
+        self.assertIn('--uid 10001', state_dir('accounts')[0])
 
 
 class CudaEntrypointTests(unittest.TestCase):
