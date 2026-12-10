@@ -24,7 +24,15 @@ import re
 
 ALLOWED_REGISTRIES = frozenset({'ghcr.io', 'docker.io', 'quay.io'})
 ALLOWED_URL_HOSTS = frozenset({'127.0.0.1', 'localhost', 'backend', 'gateway', 'github.com',
-                               'raw.githubusercontent.com', 'huggingface.co'})
+                               'raw.githubusercontent.com', 'huggingface.co',
+                               # the account service and the HTTPS overlay (#43): a service of the
+                               # project, the CI's throw-away identity provider, Let's Encrypt's
+                               # public ACME endpoints, the proxy's documentation
+                               'accounts', 'fake-idp', 'acme-v02.api.letsencrypt.org',
+                               'acme-staging-v02.api.letsencrypt.org', 'doc.traefik.io'})
+# The one host path a Compose file may mount besides a relative one: the Docker API socket at its
+# standard location, which the HTTPS proxy reads its routing labels from (#43).
+ALLOWED_HOST_PATHS = frozenset({'/var/run/docker.sock'})
 EXAMPLE_HOST = re.compile(r'(^|\.)example(\.(com|org|net))?$')   # reserved for documentation
 CONTAINER_HOME_USERS = frozenset({'ubuntu', 'whispernib'})
 DEFAULT_EXPANSION = re.compile(r'\$\{[A-Za-z_][A-Za-z0-9_]*:-([^}]*)\}')
@@ -59,7 +67,7 @@ def mount_source_problems(source):
     resolved = resolve_defaults(source)
     if '/' not in resolved and not resolved.startswith(('.', '~')):
         return []                          # a named volume (or a bare file name in a COPY)
-    if resolved.startswith(('./', '../')):
+    if resolved.startswith(('./', '../')) or resolved in ALLOWED_HOST_PATHS:
         return []
     return ['host path is not relative: ' + resolved]
 

@@ -39,15 +39,25 @@ from public_safety_support import (  # noqa: E402
 
 COMPOSE = os.path.join(REPO, 'deploy', 'compose')
 WORKFLOW = os.path.join(REPO, '.github', 'workflows', 'server.yml')
-FILES = ('compose.yaml', 'compose.cuda.yaml', 'compose.vulkan.yaml', 'compose.cpu-ci.yaml')
+FILES = ('compose.yaml', 'compose.cuda.yaml', 'compose.vulkan.yaml', 'compose.cpu-ci.yaml',
+         'compose.accounts.yaml', 'compose.traefik.yaml', 'compose.traefik-certs.yaml')
+# The overlays an operator adds on purpose (#43), and the one service each of them publishes.
+OPTIONAL = ('compose.accounts.yaml', 'compose.traefik.yaml', 'compose.traefik-certs.yaml')
+PUBLISHERS = {('compose.yaml', 'gateway'), ('compose.accounts.yaml', 'accounts'),
+              ('compose.traefik.yaml', 'traefik')}
 
 # A key file inside the repository, or the host-driver workaround, never belongs in the project.
-FORBIDDEN = re.compile(r'nvlibs|\.api_key|\.pem\b|\.p12\b|id_rsa|\.key\b', re.I)
+FORBIDDEN = re.compile(r'nvlibs|\.api_key|id_rsa', re.I)
+# In the YAML files only, where a mount or a secret would name one: a certificate or key file.
+# (The README tells the operator what to put in their own certificate directory.)
+FORBIDDEN_CERT = re.compile(r'\.pem\b|\.p12\b|\.key\b', re.I)
 # In the YAML files only (the prose may link to server/): a mount or secret out of server/.
 FORBIDDEN_SOURCE = re.compile(r'server/', re.I)
 CREDENTIAL_NAME = re.compile(r'KEY|SECRET|TOKEN|PASSWORD|PASSPHRASE', re.I)
-CREDENTIAL_NAME_OK = re.compile(r'_(FILE|DB|PATH)$|_PER_MINUTE$')
-LOOPBACK_PUBLISH = re.compile(r'^(127\.0\.0\.1|\$\{BIND_ADDRESS:-127\.0\.0\.1\}):')
+# Names that count or limit keys, not hold one.
+CREDENTIAL_NAME_OK = re.compile(r'_(FILE|DB|PATH)$|_PER_MINUTE$|_KEYS_PER_USER$|_KEY_DAYS$')
+LOOPBACK_PUBLISH = re.compile(
+    r'^(127\.0\.0\.1|\$\{(BIND_ADDRESS|PROXY_BIND_ADDRESS):-127\.0\.0\.1\}):')
 
 
 def path(name):
@@ -113,14 +123,18 @@ class ProjectFilesTests(unittest.TestCase):
                     continue
                 self.assertIsNone(FORBIDDEN.search(line), f'{fname}:{n}: {line.strip()}')
                 if fname.endswith('.yaml'):
+                    self.assertIsNone(FORBIDDEN_CERT.search(line), f'{fname}:{n}: {line.strip()}')
                     self.assertIsNone(FORBIDDEN_SOURCE.search(line),
                                       f'{fname}:{n}: {line.strip()}')
 
     def test_the_forbidden_pattern_does_catch_what_it_is_meant_to(self):
-        for sample in ('- ./server/.api_key:/work/.api_key', '- ./nvlibs:/nvlibs', 'file: ./a.pem'):
+        for sample in ('- ./server/.api_key:/work/.api_key', '- ./nvlibs:/nvlibs'):
             self.assertIsNotNone(FORBIDDEN.search(sample), sample)
+        for sample in ('file: ./a.pem', '- ./tls/site.key:/k:ro', 'file: x.p12'):
+            self.assertIsNotNone(FORBIDDEN_CERT.search(sample), sample)
         self.assertIsNotNone(FORBIDDEN_SOURCE.search('file: ../../server/keys.db'))
         self.assertIsNone(FORBIDDEN.search('file: ${BACKEND_KEY_FILE:-./secrets/backend-key}'))
+        self.assertIsNone(FORBIDDEN_CERT.search('file: ${BACKEND_KEY_FILE:-./secrets/backend-key}'))
 
 
 class PublicSafetyTests(unittest.TestCase):
@@ -210,7 +224,7 @@ class PublicSafetyTests(unittest.TestCase):
 
 class ImageTests(unittest.TestCase):
 
-    def images(self):
+    def all_images(self):
         found = []
         for name in FILES:
             for svc, body in (load(name).get('services') or {}).items():
@@ -218,9 +232,23 @@ class ImageTests(unittest.TestCase):
                     found.append((name, svc, body['image']))
         return found
 
+    def images(self):
+        """Our own images: the third-party one (the HTTPS proxy) has its own tests."""
+        return [i for i in self.all_images() if i[2].startswith('${IMAGE_PREFIX:-}')]
+
+    def test_the_only_image_that_is_not_ours_is_the_proxy(self):
+        others = [(n, s) for n, s, i in self.all_images() if not i.startswith('${IMAGE_PREFIX:-}')]
+        self.assertEqual(others, [('compose.traefik.yaml', 'traefik')])
+
+    def test_the_account_service_image_is_one_of_ours_at_the_release_version(self):
+        images = {s: i for _n, s, i in self.images()}
+        self.assertEqual(images['accounts'],
+                         '${IMAGE_PREFIX:-}whisper-server-accounts:'
+                         '${WHISPERNIB_VERSION:?set WHISPERNIB_VERSION, see .env.example}')
+
     def test_every_image_has_an_explicit_tag_that_is_not_latest(self):
         found = self.images()
-        self.assertGreaterEqual(len(found), 2)
+        self.assertGreaterEqual(len(found), 3)
         for name, svc, image in found:
             ref = image.replace('${IMAGE_PREFIX:-}', '')
             self.assertNotIn('${', ref.split(':', 1)[0], f'{name} {svc}: {image}')
@@ -235,6 +263,7 @@ class ImageTests(unittest.TestCase):
         for name, svc, image in self.images():
             self.assertTrue(image.startswith('${IMAGE_PREFIX:-}whisper-server'),
                             f'{name} {svc}: {image}')
+        self.assertGreaterEqual(len(self.images()), 3)      # the control: images were read
 
     def test_the_version_is_required_not_defaulted_to_something_that_drifts(self):
         for name, svc, image in self.images():
@@ -259,11 +288,29 @@ class NetworkTests(unittest.TestCase):
 
     def test_the_bind_address_defaults_to_loopback(self):
         text = read(path('.env.example'))
-        self.assertNotRegex(text, r'(?m)^BIND_ADDRESS=(?!127\.0\.0\.1$)')
+        self.assertNotRegex(text, r'(?m)^(PROXY_)?BIND_ADDRESS=(?!127\.0\.0\.1$)')
+        self.assertRegex(text, r'(?m)^BIND_ADDRESS=127\.0\.0\.1$')          # the control
+        self.assertRegex(text, r'(?m)^PROXY_BIND_ADDRESS=127\.0\.0\.1$')
 
-    def test_only_the_gateway_publishes_a_port(self):
+    def test_only_the_gateway_the_account_service_and_the_proxy_publish_a_port(self):
+        seen = set()
         for name, svc, port in self.published():
-            self.assertEqual(svc, 'gateway', f'{name}: {svc} publishes {port}')
+            self.assertIn((name, svc), PUBLISHERS, f'{name}: {svc} publishes {port}')
+            seen.add((name, svc))
+        self.assertEqual(seen, PUBLISHERS)
+
+    def test_each_service_has_its_own_bind_address_variable(self):
+        # one variable for both would make the plain-HTTP gateway public the moment the operator
+        # opens the proxy to the world
+        by_service = {}
+        for name, svc, port in self.published():
+            by_service.setdefault(svc, set()).add(re.match(r'^\$\{([A-Z_]+):', port).group(1))
+        self.assertEqual(by_service, {'gateway': {'BIND_ADDRESS'}, 'accounts': {'BIND_ADDRESS'},
+                                      'traefik': {'PROXY_BIND_ADDRESS'}})
+
+    def test_the_proxy_publishes_exactly_the_two_standard_ports(self):
+        ports = [p for n, s, p in self.published() if s == 'traefik']
+        self.assertEqual(sorted(p.rsplit(':', 1)[1] for p in ports), ['443', '80'])
 
     def test_the_backend_sits_on_an_internal_network_only(self):
         base = load('compose.yaml')
@@ -463,6 +510,291 @@ class OverlayTests(unittest.TestCase):
                 self.assertNotIn('network_mode', body, f'{name} {svc}')
 
 
+def accounts_settings():
+    """The setting names of the account service's Settings class (server/accounts/config.py)."""
+    text = read(os.path.join(REPO, 'server', 'accounts', 'config.py'))
+    body = text[text.index('class Settings'):text.index('\ndef ')]
+    return set(re.findall(r'^    ([a-z_]+)\s*:', body, re.M)) - {'model_config'}
+
+
+def default_of(expression):
+    """`${NAME:-default}` -> default (the whole text when it has none)."""
+    m = re.fullmatch(r'\$\{[A-Z_]+:-([^}]*)\}(.*)', expression)
+    return (m.group(1) + m.group(2)) if m else expression
+
+
+class AccountsOverlayTests(unittest.TestCase):
+    """compose.accounts.yaml (#43): the account service beside the gateway."""
+
+    def setUp(self):
+        self.doc = load('compose.accounts.yaml')
+        self.svc = self.doc['services']['accounts']
+        self.gateway = load('compose.yaml')['services']['gateway']
+
+    def test_the_overlay_adds_exactly_the_account_service(self):
+        self.assertEqual(list(self.doc['services']), ['accounts'])
+
+    def test_it_shares_the_gateways_key_store_file_on_the_same_named_volume(self):
+        env = env_pairs(self.svc)
+        self.assertEqual(env['WHISPERNIB_ACCOUNTS_KEY_DB'],
+                         env_pairs(self.gateway)['WHISPERNIB_KEY_DB'])
+        mount = lambda svc: [v for v in svc['volumes'] if str(v).split(':')[1] == '/var/lib/whisper-nib']
+        self.assertEqual(mount(self.svc), mount(self.gateway))
+        self.assertEqual(mount(self.svc), ['keydb:/var/lib/whisper-nib'])
+        self.assertIn('keydb', self.doc['volumes'])
+
+    def test_every_account_setting_it_sets_is_a_real_setting(self):
+        names = accounts_settings()
+        self.assertTrue({'public_url', 'providers_file', 'key_db', 'session_secret_file',
+                         'max_key_days'} <= names, names)
+        given = [k for k in env_pairs(self.svc) if k.startswith('WHISPERNIB_ACCOUNTS_')]
+        self.assertGreaterEqual(len(given), 6)
+        for key in given:
+            self.assertIn(key[len('WHISPERNIB_ACCOUNTS_'):].lower(), names, key)
+
+    def test_the_public_address_comes_from_the_environment_and_is_required(self):
+        value = env_pairs(self.svc)['WHISPERNIB_ACCOUNTS_PUBLIC_URL']
+        self.assertTrue(value.startswith('${PUBLIC_URL:?'), value)
+
+    def test_the_provider_list_and_client_secrets_are_files_in_one_read_only_directory(self):
+        env = env_pairs(self.svc)
+        directory = [v for v in self.svc['volumes'] if str(v).split(':')[0].startswith('${ACCOUNTS_CONFIG_DIR')]
+        self.assertEqual(len(directory), 1)
+        source, target, mode = directory[0].rsplit(':', 2)
+        self.assertEqual((target, mode), ('/etc/whispernib/accounts', 'ro'))
+        self.assertEqual(mount_source_problems(source), [])
+        self.assertTrue(env['WHISPERNIB_ACCOUNTS_PROVIDERS_FILE'].startswith(target + '/'))
+        # no client secret as a value: the provider list names files, never holds a secret
+        self.assertFalse([k for k in env if re.search(r'CLIENT|SECRET', k) and not k.endswith('_FILE')])
+
+    def test_the_session_secret_is_a_compose_secret_file(self):
+        secret = self.doc['secrets']['accounts_session_secret']
+        self.assertEqual(list(secret), ['file'])
+        self.assertEqual(self.svc['secrets'], ['accounts_session_secret'])
+        self.assertEqual(env_pairs(self.svc)['WHISPERNIB_ACCOUNTS_SESSION_SECRET_FILE'],
+                         '/run/secrets/accounts_session_secret')
+        self.assertEqual(mount_source_problems(secret['file']), [])
+
+    def test_it_is_hardened_like_the_gateway_and_reaches_the_internet_for_its_provider(self):
+        for key in ('read_only', 'cap_drop', 'security_opt', 'tmpfs'):
+            self.assertEqual(self.svc.get(key), self.gateway.get(key), key)
+        # the identity provider is outside: the service sits on `default`, never on `private`
+        self.assertEqual(self.svc['networks'], ['default'])
+
+    def test_it_publishes_on_loopback_unless_told_otherwise(self):
+        self.assertEqual(self.svc['ports'], ['${BIND_ADDRESS:-127.0.0.1}:${ACCOUNTS_PORT:-18182}:8002'])
+        self.assertRegex(read(path('.env.example')), r'(?m)^ACCOUNTS_PORT=18182$')
+
+    def test_a_private_certificate_authority_is_an_empty_default_not_a_required_setting(self):
+        self.assertEqual(env_pairs(self.svc)['SSL_CERT_FILE'], '${ACCOUNTS_CA_FILE:-}')
+        self.assertRegex(read(path('.env.example')), r'(?m)^ACCOUNTS_CA_FILE=$')
+
+    def test_its_proxy_labels_name_the_host_and_do_not_depend_on_another_containers_labels(self):
+        labels = self.svc['labels']
+        self.assertEqual(labels['traefik.http.routers.whisper-accounts.entrypoints'], 'websecure')
+        self.assertEqual(labels['traefik.http.routers.whisper-accounts.tls'], 'true')
+        self.assertIn('Host(`${PUBLIC_HOST', labels['traefik.http.routers.whisper-accounts.rule'])
+        # a middleware named by a router is defined in the same container's labels (a router that
+        # names one from another container is briefly "does not exist" while the proxy starts)
+        used = labels['traefik.http.routers.whisper-accounts.middlewares']
+        self.assertNotIn('@', used)
+        self.assertTrue([k for k in labels if k.startswith('traefik.http.middlewares.%s.' % used)])
+        # without the proxy overlay these labels must not make the project need its variables
+        self.assertNotIn(':?', ' '.join(str(v) for v in labels.values()))
+
+
+class TraefikTests(unittest.TestCase):
+    """compose.traefik.yaml and compose.traefik-certs.yaml (#43): HTTPS in front of both."""
+
+    def setUp(self):
+        self.doc = load('compose.traefik.yaml')
+        self.svc = self.doc['services']['traefik']
+        self.env = env_pairs(self.svc)
+        self.gw_labels = self.doc['services']['gateway']['labels']
+        self.acc_labels = load('compose.accounts.yaml')['services']['accounts']['labels']
+
+    # ---- the image and what it may do ------------------------------------------------------
+
+    def test_the_proxy_image_is_pinned_by_version_and_digest_and_can_be_replaced(self):
+        image = self.svc['image']
+        m = re.fullmatch(r'\$\{TRAEFIK_IMAGE:-(docker\.io/library/traefik:v3\.\d+\.\d+@sha256:[0-9a-f]{64})\}',
+                         image)
+        self.assertIsNotNone(m, image)
+        self.assertEqual(image_problems(image), [])
+        self.assertNotIn('latest', image)
+
+    def test_the_dashboard_and_the_api_are_off_and_nothing_publishes_their_port(self):
+        self.assertEqual(self.env['TRAEFIK_API'], 'false')
+        self.assertEqual(self.env['TRAEFIK_API_DASHBOARD'], 'false')
+        text = read(path('compose.traefik.yaml'))
+        self.assertNotRegex(text, r'(?i)insecure|--api\b|8080:|accesslog')
+        self.assertFalse([p for p in self.svc['ports'] if '8080' in p])
+
+    def test_it_reads_routes_only_from_labels_of_containers_that_ask_for_it(self):
+        self.assertEqual(self.env['TRAEFIK_PROVIDERS_DOCKER'], 'true')
+        self.assertEqual(self.env['TRAEFIK_PROVIDERS_DOCKER_EXPOSEDBYDEFAULT'], 'false')
+        for labels in (self.gw_labels, self.acc_labels):
+            self.assertEqual(labels['traefik.enable'], 'true')
+
+    def test_the_docker_socket_is_the_only_host_path_and_it_is_read_only(self):
+        sockets = [v for v in self.svc['volumes'] if str(v).startswith('/')]
+        self.assertEqual(sockets, ['/var/run/docker.sock:/var/run/docker.sock:ro'])
+        for v in self.svc['volumes']:
+            self.assertEqual(mount_source_problems(str(v).split(':')[0]), [], v)
+
+    def test_it_is_hardened_and_keeps_only_the_capability_to_bind_low_ports(self):
+        self.assertTrue(self.svc['read_only'])
+        self.assertEqual(self.svc['cap_drop'], ['ALL'])
+        self.assertEqual(self.svc['cap_add'], ['NET_BIND_SERVICE'])
+        self.assertIn('no-new-privileges:true', self.svc['security_opt'])
+        self.assertNotIn('privileged', self.svc)
+
+    def test_it_is_on_the_default_network_only_so_the_backend_stays_unreachable_by_it(self):
+        self.assertEqual(self.svc['networks'], ['default'])
+        # and the overlay does not move the gateway or the backend onto another network
+        self.assertNotIn('networks', self.doc['services']['gateway'])
+        self.assertNotIn('backend', self.doc['services'])
+
+    def test_telemetry_is_off(self):
+        self.assertEqual(self.env['TRAEFIK_GLOBAL_CHECKNEWVERSION'], 'false')
+        self.assertEqual(self.env['TRAEFIK_GLOBAL_SENDANONYMOUSUSAGE'], 'false')
+
+    def test_headers_that_alias_another_header_are_dropped(self):
+        self.assertEqual(self.env['TRAEFIK_GLOBAL_ALIASHEADERSSTRATEGY'], 'delete')
+
+    # ---- certificates ----------------------------------------------------------------------
+
+    def test_http_is_redirected_to_https(self):
+        self.assertEqual(self.env['TRAEFIK_ENTRYPOINTS_WEB_HTTP_REDIRECTIONS_ENTRYPOINT_TO'],
+                         'websecure')
+        self.assertEqual(self.env['TRAEFIK_ENTRYPOINTS_WEB_HTTP_REDIRECTIONS_ENTRYPOINT_SCHEME'],
+                         'https')
+
+    def test_acme_is_the_default_with_its_account_on_a_volume(self):
+        prefix = 'TRAEFIK_CERTIFICATESRESOLVERS_LETSENCRYPT_ACME_'
+        self.assertEqual(self.env[prefix + 'TLSCHALLENGE'], 'true')
+        self.assertTrue(self.env[prefix + 'STORAGE'].startswith('/acme/'))
+        self.assertIn('acme:/acme', self.svc['volumes'])
+        self.assertIn('acme', self.doc['volumes'])
+        self.assertEqual(self.env[prefix + 'EMAIL'], '${ACME_EMAIL:-}')
+        self.assertEqual(exposure_problems(self.env[prefix + 'CASERVER']), [])
+        self.assertEqual(default_of(self.env[prefix + 'CASERVER']),
+                         'https://acme-v02.api.letsencrypt.org/directory')
+
+    def test_both_routers_use_the_resolver_variable_and_an_empty_value_means_none(self):
+        # `${NAME-default}` (no colon): the default applies only when the variable is unset, so
+        # setting it to nothing in .env switches ACME off (compose.traefik-certs.yaml)
+        for labels, router in ((self.gw_labels, 'whisper-gateway'),
+                               (self.acc_labels, 'whisper-accounts')):
+            self.assertEqual(labels['traefik.http.routers.%s.tls.certresolver' % router],
+                             '${PROXY_CERT_RESOLVER-letsencrypt}')
+        self.assertNotRegex(read(path('.env.example')), r'(?m)^PROXY_CERT_RESOLVER=')   # ACME by default
+        self.assertIn('# PROXY_CERT_RESOLVER=letsencrypt', read(path('.env.example')))
+
+    def test_the_provided_certificate_overlay_adds_a_read_only_directory_and_nothing_else(self):
+        doc = load('compose.traefik-certs.yaml')
+        self.assertEqual(list(doc), ['services'])
+        self.assertEqual(list(doc['services']), ['traefik'])
+        svc = doc['services']['traefik']
+        self.assertEqual(set(svc), {'environment', 'volumes'})
+        self.assertEqual(svc['volumes'], ['${PROXY_CERTS_DIR:-./secrets/proxy-certs}:/certs:ro'])
+        self.assertEqual(env_pairs(svc)['TRAEFIK_PROVIDERS_FILE_DIRECTORY'], '/certs')
+        self.assertEqual(mount_source_problems(svc['volumes'][0].rsplit(':', 2)[0]), [])
+        self.assertRegex(read(path('.env.example')), r'PROXY_CERTS_DIR|compose\.traefik-certs')
+        # the proxy has no capability to read other users' files: both places that tell the
+        # operator about the files say they must belong to root
+        self.assertIn('owned by root', read(path('README.md')).replace('**', ''))
+        self.assertIn('own the files by root', read(path('compose.traefik-certs.yaml')))
+
+    # ---- routing ---------------------------------------------------------------------------
+
+    def test_the_gateway_answers_the_api_paths_and_the_account_service_the_rest(self):
+        rule = self.gw_labels['traefik.http.routers.whisper-gateway.rule']
+        for needle in ('Host(`${PUBLIC_HOST:?', 'PathPrefix(`/v1`)', 'Path(`/health`)'):
+            self.assertIn(needle, rule)
+        self.assertEqual(self.acc_labels['traefik.http.routers.whisper-accounts.rule'][:5], 'Host(')
+        self.assertNotIn('PathPrefix', self.acc_labels['traefik.http.routers.whisper-accounts.rule'])
+        self.assertGreater(int(self.gw_labels['traefik.http.routers.whisper-gateway.priority']),
+                           int(self.acc_labels['traefik.http.routers.whisper-accounts.priority']))
+
+    def test_routes_use_the_tls_entry_point_only_and_reach_the_container_port(self):
+        for labels, router, port in ((self.gw_labels, 'whisper-gateway', '8000'),
+                                     (self.acc_labels, 'whisper-accounts', '8002')):
+            self.assertEqual(labels['traefik.http.routers.%s.entrypoints' % router], 'websecure')
+            self.assertEqual(labels['traefik.http.routers.%s.tls' % router], 'true')
+            self.assertEqual(labels['traefik.http.services.%s.loadbalancer.server.port' % router], port)
+            self.assertEqual(labels['traefik.docker.network'], '${COMPOSE_PROJECT_NAME}_default')
+
+    def test_the_gateway_container_port_is_the_one_the_gateway_listens_on(self):
+        self.assertIn('8000', load('compose.yaml')['services']['gateway']['ports'][0].rsplit(':', 1)[1])
+
+    # ---- the numbers ---------------------------------------------------------------------
+
+    def env_defaults(self):
+        out = {}
+        for line in read(path('.env.example')).splitlines():
+            if line.strip() and not line.lstrip().startswith('#'):
+                key, _, value = line.partition('=')
+                out[key.strip()] = value.strip()
+        return out
+
+    def test_the_body_limit_is_above_the_gateways_upload_cap_plus_its_form_allowance(self):
+        text = read(os.path.join(REPO, 'server', 'gateway', 'app.py'))
+        m = re.search(r'^BODY_ALLOWANCE_BYTES = (\d+) \* (\d+)', text, re.M)
+        allowance = int(m.group(1)) * int(m.group(2))
+        cap = int(self.env_defaults()['MAX_UPLOAD_BYTES'])
+        self.assertEqual(cap, 25 * 1024 * 1024)
+        label = self.gw_labels['traefik.http.middlewares.whisper-upload-limit.buffering.maxrequestbodybytes']
+        limit = int(default_of(label))
+        self.assertGreater(limit, cap + allowance)        # the gateway, not the proxy, refuses
+        self.assertEqual(limit, cap + allowance + 1024 * 1024)
+        self.assertEqual(int(self.env_defaults()['PROXY_MAX_BODY_BYTES']), limit)
+        self.assertIn('${PROXY_MAX_BODY_BYTES:-', label)
+        self.assertEqual(self.gw_labels['traefik.http.routers.whisper-gateway.middlewares'],
+                         'whisper-upload-limit')
+
+    def test_the_timeouts_are_above_the_queue_wait_plus_the_decode_bound(self):
+        defaults = self.env_defaults()
+        gateway_text = read(os.path.join(REPO, 'server', 'gateway', 'config.py'))
+        queue = float(re.search(r'queue_timeout_s: float = Field\(([\d.]+)', gateway_text).group(1))
+        decode = float(re.search(r'request_timeout_s: float = ([\d.]+)', gateway_text).group(1))
+        self.assertEqual((queue, decode), (60.0, 300.0))
+        # what the project actually hands the gateway agrees with those defaults
+        gw = env_pairs(load('compose.yaml')['services']['gateway'])
+        self.assertEqual(default_of(gw['WHISPERNIB_QUEUE_TIMEOUT_S']), '60')
+        self.assertEqual(default_of(gw['WHISPERNIB_REQUEST_TIMEOUT_S']), '300')
+        self.assertEqual(defaults['REQUEST_TIMEOUT_S'], '300')
+        timeout = int(defaults['PROXY_TIMEOUT_S'])
+        self.assertGreater(timeout, queue + decode)
+        self.assertEqual(timeout, queue + decode + 60)
+        names = ('TRAEFIK_ENTRYPOINTS_WEBSECURE_TRANSPORT_RESPONDINGTIMEOUTS_READTIMEOUT',
+                 'TRAEFIK_ENTRYPOINTS_WEBSECURE_TRANSPORT_RESPONDINGTIMEOUTS_WRITETIMEOUT',
+                 'TRAEFIK_SERVERSTRANSPORT_FORWARDINGTIMEOUTS_RESPONSEHEADERTIMEOUT')
+        for name in names:
+            self.assertEqual(self.env[name], '${PROXY_TIMEOUT_S:-%d}s' % timeout, name)
+
+    def test_the_readme_documents_the_numbers(self):
+        text = read(path('README.md'))
+        for needle in ('PROXY_MAX_BODY_BYTES', '28311552', 'PROXY_TIMEOUT_S', '420', '360',
+                       'MAX_UPLOAD_BYTES', 'QUEUE_TIMEOUT_S', 'REQUEST_TIMEOUT_S'):
+            self.assertIn(needle, text, needle)
+
+    def test_every_variable_the_optional_overlays_read_is_in_the_env_example(self):
+        text = read(path('.env.example'))
+        names = set()
+        for name in OPTIONAL:
+            names |= set(re.findall(r'\$\{([A-Z_]+)(?::?[-?])', read(path(name))))
+        names -= {'COMPOSE_PROJECT_NAME', 'TRAEFIK_IMAGE', 'IMAGE_PREFIX', 'WHISPERNIB_VERSION'}
+        self.assertGreaterEqual(len(names), 12)           # the control: variables were read
+        for name in sorted(names):
+            self.assertRegex(text, r'(?m)^(# )?%s=' % name, name)
+
+    def test_the_example_host_and_public_url_agree_and_are_reserved_names(self):
+        values = self.env_defaults()
+        self.assertEqual(values['PUBLIC_URL'], 'https://' + values['PUBLIC_HOST'])
+        self.assertRegex(values['PUBLIC_HOST'], r'\.example\.com$')
+
+
 class WorkflowTests(unittest.TestCase):
 
     def setUp(self):
@@ -525,6 +857,114 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(len(steps), 1)
         self.assertEqual(steps[0].get('if'), 'always()')
 
+    # ---- the account service and the proxy (#43) -------------------------------------------
+
+    def step_named(self, needle):
+        found = [s for s in self.job['steps'] if needle in s.get('name', '')]
+        self.assertEqual(len(found), 1, needle)
+        return found[0]['run']
+
+    def test_the_images_job_builds_and_smoke_tests_the_account_service_image(self):
+        images = self.workflow['jobs']['images']
+        self.assertEqual(sorted(images['strategy']['matrix']['image']),
+                         ['accounts', 'cuda', 'gateway', 'vulkan'])
+        build = next(s for s in images['steps'] if s.get('name') == 'Build')['run']
+        self.assertIn('accounts) tag="whisper-server-accounts:${version}"', build)
+        smoke = next(s for s in images['steps'] if 'Smoke test (account service)' in s.get('name', ''))
+        self.assertEqual(smoke['if'], "matrix.image == 'accounts'")
+        for needle in ('id -u', '10001', 'import accounts.app', 'fomantic.css', '/licenses/NOTICE',
+                       'public_url'):
+            self.assertIn(needle, smoke['run'], needle)
+        # the big GPU bases need the disk cleanup, the small images do not
+        free = next(s for s in images['steps'] if s.get('name') == 'Free disk space')
+        self.assertEqual(free['if'], "matrix.image == 'cuda' || matrix.image == 'vulkan'")
+
+    def test_it_validates_every_optional_overlay_combination(self):
+        text = self.step_named('Validate the optional overlays')
+        for combo in ('compose.accounts.yaml config -q',
+                      'compose.traefik.yaml config -q',
+                      'compose.traefik.yaml -f deploy/compose/compose.traefik-certs.yaml config -q'):
+            self.assertIn(combo, text, combo)
+
+    def test_it_builds_the_account_image_and_puts_the_fake_provider_on_the_project_network(self):
+        text = self.step_named('Build the account service image') \
+            + self.step_named('Start the fake identity provider')
+        self.assertIn('deploy/images/accounts/Dockerfile', text)
+        self.assertIn('whisper-server-accounts:$WHISPERNIB_VERSION', text)
+        self.assertIn('/tests/accounts_fake_idp_server.py', text)
+        self.assertIn('--network whisper-ci_default', text)
+        self.assertIn('--network-alias fake-idp', text)
+        # published on loopback only: the provider approves every sign-in
+        self.assertIn('-p 127.0.0.1:18443:8443', text)
+        self.assertIn('compose.accounts.yaml', text)
+        self.assertIn('ACCOUNTS_CA_FILE', text)
+        self.assertIn('PUBLIC_URL=http://127.0.0.1:18182', text)
+
+    def test_the_provider_list_gates_on_a_claim_and_names_its_secret_as_a_file(self):
+        text = self.step_named('Build the account service image')
+        self.assertIn('client_secret_file: idp-client-secret', text)
+        self.assertRegex(text, r'gate:\s*\n\s*- \{claim: tid, equals: ci-tenant\}')
+
+    def test_it_signs_in_issues_a_key_on_the_page_and_uses_it_at_the_gateway(self):
+        text = self.step_named('Sign in, issue a key')
+        for needle in ('/login/fake', '/callback/fake', 'name="csrf"', '-X POST "$site/keys"',
+                       'wn_[A-Za-z0-9_-]{43}', 'portal-key', 'tools/contract_check.py',
+                       '--key-file "$RUNNER_TEMP/portal-key"', 'umask 077'):
+            self.assertIn(needle, text, needle)
+        # the same gateway refuses no key and a made-up key
+        self.assertIn('"$none" = 401', text)
+        self.assertIn('"$fake" = 401', text)
+        self.assertIn('"$real" = 200', text)
+
+    def test_the_issued_key_is_never_printed(self):
+        text = self.step_named('Sign in, issue a key')
+        for line in text.splitlines():
+            if 'portal-key' in line and ('echo' in line or 'printf' in line):
+                self.assertIn('wc -c', line, line)         # only its length may be echoed
+        self.assertNotRegex(text, r'cat "\$RUNNER_TEMP/portal-key"\s*$', 'the key is cat-ed alone')
+        self.assertNotIn('set -x', text)
+
+    def test_it_checks_the_proxy_routes_redirect_no_dashboard_and_both_body_limits(self):
+        text = self.step_named('HTTPS front (Traefik')
+        for needle in ('compose.traefik.yaml', 'compose.traefik-certs.yaml', 'PROXY_CERT_RESOLVER=',
+                       '/dashboard/', '/api/rawdata', '= 301', 'upload_too_large',
+                       'over-gateway.bin', 'over-proxy.bin', '/v1/audio/transcriptions',
+                       '/static/fomantic/fomantic.css', 'healthy'):
+            self.assertIn(needle, text, needle)
+
+    def test_the_test_data_for_the_body_limits_straddles_the_documented_numbers(self):
+        text = self.step_named('HTTPS front (Traefik')
+        sizes = {m.group(2): int(m.group(1)) for m in
+                 re.finditer(r'head -c (\d+) /dev/zero > "\$RUNNER_TEMP/(over-[a-z]+)\.bin"', text)}
+        env = {}
+        for line in read(path('.env.example')).splitlines():
+            if re.match(r'^[A-Z_]+=', line):
+                k, _, v = line.partition('=')
+                env[k] = v
+        # over the gateway's cap, under the proxy's limit; and over the proxy's limit
+        self.assertGreater(sizes['over-gateway'], int(env['MAX_UPLOAD_BYTES']))
+        self.assertLess(sizes['over-gateway'], int(env['PROXY_MAX_BODY_BYTES']))
+        self.assertGreater(sizes['over-proxy'], int(env['PROXY_MAX_BODY_BYTES']))
+
+    def test_the_throwaway_provider_is_removed_before_the_network_goes(self):
+        steps = [s for s in self.job['steps'] if 'down -v' in str(s.get('run', ''))]
+        run = steps[0]['run']
+        self.assertLess(run.index('docker rm -f fake-idp'), run.index('docker compose down -v'))
+
+    def test_the_failure_logs_include_the_new_services(self):
+        step = next(s for s in self.job['steps'] if s.get('name') == 'Container logs on failure')
+        for needle in ('accounts', 'traefik', 'fake-idp'):
+            self.assertIn(needle, step['run'], needle)
+
+    def test_the_fake_provider_server_is_a_real_file_and_never_listens_in_production_files(self):
+        self.assertTrue(os.path.isfile(os.path.join(REPO, 'tests', 'accounts_fake_idp_server.py')))
+        checked = 0
+        for name in sorted(os.listdir(COMPOSE)):
+            if name.endswith('.yaml') or name == '.env.example':     # the README may describe it
+                self.assertNotIn('accounts_fake_idp', read(os.path.join(COMPOSE, name)), name)
+                checked += 1
+        self.assertGreaterEqual(checked, 8)
+
 
 @unittest.skipUnless(shutil.which('docker'), 'docker is not installed: compose config not run')
 class ComposeConfigTests(unittest.TestCase):
@@ -543,6 +983,32 @@ class ComposeConfigTests(unittest.TestCase):
         for overlay in ('compose.cuda.yaml', 'compose.vulkan.yaml', 'compose.cpu-ci.yaml'):
             done = self.run_config(['compose.yaml', overlay])
             self.assertEqual(done.returncode, 0, f'{overlay}: {done.stderr}')
+
+    def test_docker_compose_accepts_the_optional_overlays_in_every_combination(self):
+        probe = subprocess.run(['docker', 'compose', 'version'], capture_output=True, timeout=30)
+        if probe.returncode != 0:
+            self.skipTest('the docker compose plugin is not installed: config not run')
+        combos = (['compose.accounts.yaml'], ['compose.traefik.yaml'],
+                  ['compose.accounts.yaml', 'compose.traefik.yaml'],
+                  ['compose.accounts.yaml', 'compose.traefik.yaml', 'compose.traefik-certs.yaml'])
+        for combo in combos:
+            done = self.run_config(['compose.yaml', 'compose.cuda.yaml'] + combo)
+            self.assertEqual(done.returncode, 0, f'{combo}: {done.stderr}')
+        # the proxy overlay needs the host name it routes; without it the project is refused
+        env = dict(os.environ, BACKEND_KEY_FILE='/dev/null')
+        env_file = os.path.join(os.path.dirname(path('.env.example')), '.env.example')
+        text = ''.join(l for l in read(env_file).splitlines(True) if not l.startswith('PUBLIC_HOST='))
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            without = os.path.join(tmp, 'env')
+            with open(without, 'w', encoding='utf-8') as f:
+                f.write(text)
+            done = subprocess.run(['docker', 'compose', '--env-file', without,
+                                   '-f', path('compose.yaml'), '-f', path('compose.traefik.yaml'),
+                                   'config', '-q'], capture_output=True, text=True, timeout=60,
+                                  env=env)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn('PUBLIC_HOST', done.stderr)
 
     def test_the_base_file_alone_is_a_valid_project(self):
         probe = subprocess.run(['docker', 'compose', 'version'], capture_output=True, timeout=30)

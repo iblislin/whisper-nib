@@ -1,0 +1,107 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+#
+# HTTPS overlay (#43): Traefik Proxy (MIT licence) in front of the gateway and, when
+# compose.accounts.yaml is also used, the account service. Both are reached on ONE host name,
+# PUBLIC_HOST: the gateway answers /v1/* and /health (the app's API address is
+# https://<PUBLIC_HOST>/v1), the account service answers everything else (the sign-in and key pages).
+# Certificates come from ACME (Let's Encrypt, the TLS-ALPN-01 challenge on port 443); to use
+# certificates you already have, add compose.traefik-certs.yaml as well (README.md).
+#
+#   docker compose -f compose.yaml -f compose.cuda.yaml -f compose.accounts.yaml \
+#                  -f compose.traefik.yaml up -d
+#
+# Routing is by Docker labels (here for the gateway, in compose.accounts.yaml for the account
+# service). The same proxy is the one k3s ships as its ingress, so the single-host and the
+# Kubernetes setups share its vocabulary; a cluster keeps using its own ingress (deploy/helm/).
+#
+# The numbers (README.md, "HTTPS with Traefik", derives them):
+#   body limit   PROXY_MAX_BODY_BYTES = MAX_UPLOAD_BYTES + the gateway's 1 MiB multipart
+#                allowance + 1 MiB of headroom, so the gateway, not the proxy, answers an
+#                over-size upload with its own 413 and error body.
+#   timeouts     PROXY_TIMEOUT_S = QUEUE_TIMEOUT_S + REQUEST_TIMEOUT_S + 60 s: the longest a request
+#                can legitimately wait for a decode slot and then decode, plus a minute for the
+#                upload and the connection. The proxy's read, write and response-header timeouts
+#                are all that long, so it never cuts a request the gateway is still working on.
+#
+# Dashboard and API are off. The Docker socket is mounted read-only into the proxy so it can read
+# the labels (it is the way Traefik discovers containers); a process that can talk to the Docker
+# API can start containers, so read README.md's note before using this on a host that holds
+# anything else.
+services:
+  traefik:
+    image: ${TRAEFIK_IMAGE:-docker.io/library/traefik:v3.8.1@sha256:e7db1d52872c35deece0a5094549bd49ff8f63f940b88b92b9fc6a48a80c729a}
+    restart: unless-stopped
+    # The proxy is the one thing meant to be reached from outside, so it publishes the standard
+    # ports; like everything here, only on loopback until the operator names the address.
+    ports:
+      - "${PROXY_BIND_ADDRESS:-127.0.0.1}:${PROXY_HTTP_PORT:-80}:80"
+      - "${PROXY_BIND_ADDRESS:-127.0.0.1}:${PROXY_HTTPS_PORT:-443}:443"
+    environment:
+      TRAEFIK_GLOBAL_CHECKNEWVERSION: "false"
+      TRAEFIK_GLOBAL_SENDANONYMOUSUSAGE: "false"
+      # Request headers whose names alias another one (X_Auth_User for X-Auth-User) are dropped:
+      # backends that normalise header names would read them as the real one.
+      TRAEFIK_GLOBAL_ALIASHEADERSSTRATEGY: delete
+      TRAEFIK_LOG_LEVEL: INFO
+      # No dashboard, no API, no access log (a callback URL carries a one-time sign-in code).
+      TRAEFIK_API: "false"
+      TRAEFIK_API_DASHBOARD: "false"
+      # /ping on the internal :8080 entry point (never published) for the container health check.
+      TRAEFIK_PING: "true"
+      TRAEFIK_PROVIDERS_DOCKER: "true"
+      TRAEFIK_PROVIDERS_DOCKER_EXPOSEDBYDEFAULT: "false"
+      TRAEFIK_ENTRYPOINTS_WEB_ADDRESS: ":80"
+      TRAEFIK_ENTRYPOINTS_WEB_HTTP_REDIRECTIONS_ENTRYPOINT_TO: websecure
+      TRAEFIK_ENTRYPOINTS_WEB_HTTP_REDIRECTIONS_ENTRYPOINT_SCHEME: https
+      TRAEFIK_ENTRYPOINTS_WEBSECURE_ADDRESS: ":443"
+      TRAEFIK_ENTRYPOINTS_WEBSECURE_TRANSPORT_RESPONDINGTIMEOUTS_READTIMEOUT: ${PROXY_TIMEOUT_S:-420}s
+      TRAEFIK_ENTRYPOINTS_WEBSECURE_TRANSPORT_RESPONDINGTIMEOUTS_WRITETIMEOUT: ${PROXY_TIMEOUT_S:-420}s
+      TRAEFIK_ENTRYPOINTS_WEBSECURE_TRANSPORT_RESPONDINGTIMEOUTS_IDLETIMEOUT: 180s
+      TRAEFIK_SERVERSTRANSPORT_FORWARDINGTIMEOUTS_RESPONSEHEADERTIMEOUT: ${PROXY_TIMEOUT_S:-420}s
+      # ACME: certificates for the host names the routers name; the account is kept on a volume.
+      TRAEFIK_CERTIFICATESRESOLVERS_LETSENCRYPT_ACME_EMAIL: ${ACME_EMAIL:-}
+      TRAEFIK_CERTIFICATESRESOLVERS_LETSENCRYPT_ACME_STORAGE: /acme/acme.json
+      TRAEFIK_CERTIFICATESRESOLVERS_LETSENCRYPT_ACME_CASERVER: ${ACME_CA_SERVER:-https://acme-v02.api.letsencrypt.org/directory}
+      TRAEFIK_CERTIFICATESRESOLVERS_LETSENCRYPT_ACME_TLSCHALLENGE: "true"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - acme:/acme
+    networks:
+      - default
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    read_only: true
+    # Request bodies above the buffering middleware's in-memory threshold spill here.
+    tmpfs:
+      - /tmp:size=512m
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+
+  gateway:
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: ${COMPOSE_PROJECT_NAME}_default
+      traefik.http.routers.whisper-gateway.rule: Host(`${PUBLIC_HOST:?set PUBLIC_HOST, see .env.example}`) && (PathPrefix(`/v1`) || Path(`/health`))
+      # Higher than the account service's router: the API paths are never the sign-in pages'.
+      traefik.http.routers.whisper-gateway.priority: "200"
+      traefik.http.routers.whisper-gateway.entrypoints: websecure
+      traefik.http.routers.whisper-gateway.tls: "true"
+      traefik.http.routers.whisper-gateway.tls.certresolver: ${PROXY_CERT_RESOLVER-letsencrypt}
+      traefik.http.routers.whisper-gateway.middlewares: whisper-upload-limit
+      traefik.http.services.whisper-gateway.loadbalancer.server.port: "8000"
+      # The request-body limits. A request is read in full before it is forwarded: the gateway
+      # then sees a complete upload, and the body above the threshold waits in the proxy's /tmp.
+      traefik.http.middlewares.whisper-upload-limit.buffering.maxrequestbodybytes: ${PROXY_MAX_BODY_BYTES:-28311552}
+      traefik.http.middlewares.whisper-upload-limit.buffering.memrequestbodybytes: "4194304"
+      traefik.http.middlewares.whisper-upload-limit.buffering.disableresponsebuffer: "true"
+
+volumes:
+  acme: {}

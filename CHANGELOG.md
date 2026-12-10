@@ -11,6 +11,8 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 - **設定裡 faster-whisper 的「模型路徑」不再對存在的模型說「找不到這個檔案」**：CTranslate2 模型是一個資料夾（內有 `model.bin`、`config.json`、`tokenizer.json` 等），這個欄位原本被當成檔案檢查。現在「瀏覽…」開的是資料夾選擇器，檢查會說明問題：「找不到這個資料夾」或「這個資料夾裡沒有 model.bin」。設定檔的值不變，舊設定照常載入；whisper.cpp 的模型路徑仍是檔案。提示字數與聽寫統計也改在模型資料夾裡找 `tokenizer.json`（原本找的是上一層）。
 - **whisper.cpp 也能「參考前文」**：「參考前文」設定（`condition_on_previous_text`，預設開）現在也用於 whispercpp backend，開的時候每個 30 秒片段除了自訂詞彙，也帶上一個片段的文字，長的口述比較一致。自訂詞彙一律放在最前面、完整保留，前文只填入剩下的空間，所以不會把自訂詞彙擠掉（依 whisper.cpp v1.9.6 原始碼確認，並在實際的 whisper-server 上逐窗格驗證）；自訂詞彙接近上限時前文的空間就很少或沒有。關掉則與之前相同。`decode.jsonl` 也記下 whispercpp 實際用的這個值。
 - **提示泡泡裡很長的檔名與路徑不再超出泡泡**：模型路徑的「瀏覽…」與唯讀路徑欄的提示，過長又沒有空白的檔名或路徑先前會超出泡泡右側而被截掉；現在會在 `/`、`\`、`-`、`_` 之後換行（沒有這些字元就在任意兩字之間換行），泡泡的最大寬度與內距仍是 Fomantic 的。
+- **伺服器多了帳號服務的映像與 HTTPS 入口**（#43）：帳號服務（OIDC 登入、自己發 API key）有自己的映像，與 gateway、CUDA 映像一起發佈到 GHCR 並附 SBOM。Compose 多了 `compose.accounts.yaml`（與 gateway 共用同一個 key 資料庫）與 `compose.traefik.yaml`（Traefik 以 ACME 或自備憑證提供 HTTPS，dashboard 關閉；上傳上限與逾時依 gateway 的設定推算）。`deploy/compose/README.md` 改寫成逐步安裝指南，含備份與還原。
+- **內附的 Python 一過時就會被發現**（#38）：Windows 安裝檔與伺服器映像打 release tag 時，若 Python 不是該分支最新的修補版就擋下；另外每週一自動檢查一次，有新版時這次執行會失敗並通知維護者。
 
 ## 0.3.0-rc.3
 

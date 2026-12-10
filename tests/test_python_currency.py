@@ -461,5 +461,129 @@ class ImageCli(unittest.TestCase):
         self.assertEqual(code, 1)
 
 
+DIGEST = '@sha256:' + 'd' * 64
+
+# The shape of deploy/images/gateway/Dockerfile: a global ARG, a registry-prefixed FROM pinned
+# by digest, a stage name, a second FROM, comments and a continued line between them.
+GATEWAY_LIKE = '''\
+# comment FROM python:2.7
+ARG BASE_REGISTRY=docker.io
+
+# Multi-arch index digest of python:3.14-slim
+FROM ${BASE_REGISTRY}/library/python:3.14-slim%(d)s AS build
+RUN echo hi \\
+    && true
+FROM ${BASE_REGISTRY}/library/python:3.14-slim%(d)s
+COPY --from=build /opt /opt
+''' % {'d': DIGEST}
+
+
+class DockerfileBases(unittest.TestCase):
+    def test_reads_every_python_from_with_the_registry_argument_expanded(self):
+        self.assertEqual(pc.dockerfile_bases(GATEWAY_LIKE),
+                         ['docker.io/library/python:3.14-slim' + DIGEST] * 2)
+
+    def test_the_expanded_reference_is_one_image_minor_can_read(self):
+        for ref in pc.dockerfile_bases(GATEWAY_LIKE):
+            self.assertEqual(pc.image_minor(ref), (3, 14))
+
+    def test_only_python_stages_are_returned(self):
+        text = ('ARG R=docker.io\nFROM ${R}/library/python:3.14-slim AS a\n'
+                'FROM ghcr.io/example/other:1 AS b\nFROM a\nFROM scratch\n')
+        self.assertEqual(pc.dockerfile_bases(text), ['docker.io/library/python:3.14-slim'])
+
+    def test_platform_flag_default_value_and_plain_variable_forms(self):
+        text = ('ARG V=3.14\nARG R\nFROM --platform=linux/amd64 python:$V-slim\n'
+                'FROM ${R:-quay.io}/library/python:${V}\n')
+        self.assertEqual(pc.dockerfile_bases(text),
+                         ['python:3.14-slim', 'quay.io/library/python:3.14'])
+
+    def test_keyword_case_and_a_comment_between_continued_lines(self):
+        text = 'from python:3.14-slim \\\n  # note\n  as base\n'
+        self.assertEqual(pc.dockerfile_bases(text), ['python:3.14-slim'])
+
+    def test_an_unresolvable_variable_is_refused_not_guessed(self):
+        with self.assertRaises(ValueError):
+            pc.dockerfile_bases('FROM ${MIRROR}/library/python:3.14-slim\n')
+
+    def test_a_dockerfile_with_no_python_base_is_refused(self):
+        with self.assertRaises(ValueError):
+            pc.dockerfile_bases('FROM debian:13\nRUN true\n')
+
+    def test_a_run_line_that_mentions_from_is_not_a_base(self):
+        text = 'FROM python:3.14-slim\nRUN echo FROM python:2.7\n'
+        self.assertEqual(pc.dockerfile_bases(text), ['python:3.14-slim'])
+
+
+class DockerfileCli(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def write(self, name, text):
+        path = os.path.join(self.tmp.name, name)
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(text)
+        return path
+
+    def test_a_current_dockerfile_passes_and_names_the_file(self):
+        path = self.write('Dockerfile', GATEWAY_LIKE)
+        code, out, _ = run(['image', '--dockerfile', path])
+        self.assertEqual(code, 0)
+        self.assertIn(path, out)
+        self.assertNotIn('::', out)
+
+    def test_an_end_of_life_base_fails_release_and_names_the_file(self):
+        path = self.write('Dockerfile', GATEWAY_LIKE.replace('3.14', '3.8'))
+        code, out, _ = run(['image', '--dockerfile', path, '--mode', 'release'])
+        self.assertEqual(code, 1)
+        self.assertRegex(out, r'(?m)^::error[^\n]*Dockerfile')
+
+    def test_the_same_in_warn_mode_only_warns(self):
+        path = self.write('Dockerfile', GATEWAY_LIKE.replace('3.14', '3.8'))
+        code, out, _ = run(['image', '--dockerfile', path, '--mode', 'warn'])
+        self.assertEqual(code, 0)
+        self.assertIn('::warning', out)
+
+    def test_several_dockerfiles_one_bad_one_fails_all_are_reported(self):
+        good = self.write('good', GATEWAY_LIKE)
+        bad = self.write('bad', GATEWAY_LIKE.replace('3.14', '3.8'))
+        code, out, _ = run(['image', '--dockerfile', good, '--dockerfile', bad])
+        self.assertEqual(code, 1)
+        self.assertIn(good, out)
+        self.assertIn(bad, out)
+
+    def test_an_unreadable_file_or_one_without_a_python_base_is_a_usage_error(self):
+        code, out, _ = run(['image', '--dockerfile', os.path.join(self.tmp.name, 'missing')])
+        self.assertEqual(code, 2)
+        self.assertIn('::error', out)
+        code, out, _ = run(['image', '--dockerfile', self.write('d', 'FROM debian:13\n')])
+        self.assertEqual(code, 2)
+
+    def test_base_and_dockerfile_are_alternatives_and_one_is_required(self):
+        for argv in (['image'], ['image', '--base', 'python:3.14-slim', '--dockerfile', 'x']):
+            with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()), \
+                    self.assertRaises(SystemExit):
+                run(argv)
+
+    def test_a_network_failure_is_could_not_check_for_a_dockerfile_too(self):
+        path = self.write('Dockerfile', GATEWAY_LIKE)
+        code, out, _ = run(['image', '--dockerfile', path], cycle_error=pc.CheckError('x'))
+        self.assertEqual(code, 2)
+        self.assertIn('could not check', out)
+
+    def test_the_repositorys_own_dockerfiles_are_all_readable(self):
+        # Control against the real files: the parser must find a python base in each of them.
+        found = 0
+        for name in ('gateway', 'accounts'):
+            path = os.path.join(REPO, 'deploy', 'images', name, 'Dockerfile')
+            with open(path, encoding='utf-8') as f:
+                bases = pc.dockerfile_bases(f.read())
+            self.assertTrue(bases, name)
+            found += len(bases)
+        self.assertGreaterEqual(found, 4)
+
+
 if __name__ == '__main__':
     unittest.main()

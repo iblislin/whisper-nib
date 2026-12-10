@@ -135,7 +135,29 @@ jobs:
           version="${GITHUB_REF_NAME#win-}"    # win-v0.3.1 -> v0.3.1
           python tools/api_compat_gate.py --release-version "${version#v}"
 
-  # images: build the three server images (deploy/images/, #21) and smoke-test what a CPU runner
+  # python-currency (#38): the Python minor of the server images' base must still be supported by python.org: a release tag fails on an end-of-life or
+  # not-yet-released branch (security-only only warns); every other run only annotates. The
+  # `FROM` lines are read from the Dockerfiles themselves, with the registry argument expanded,
+  # so a digest pin and a mirror prefix both work. Standard library only; needs the network.
+  python-currency:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check the images' Python base
+        run: |
+          set -euo pipefail
+          mode=warn
+          case "$GITHUB_REF" in
+            refs/tags/v*|refs/tags/win-v*) mode=release ;;
+          esac
+          python3 tools/python_currency.py image --mode "$mode" \
+            --dockerfile deploy/images/gateway/Dockerfile \
+            --dockerfile deploy/images/accounts/Dockerfile
+
+  # images: build the server images (deploy/images/, #21, #43) and smoke-test what a CPU runner
   # can. Nothing is pushed and no registry login happens here: publishing is a release step. The
   # CUDA and Vulkan backends are started on CPU only to prove they start, run as UID 10001 and
   # honour their key; that they decode on a GPU is the maintainer's smoke test (server plan Task 20).
@@ -145,7 +167,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [gateway, cuda, vulkan]
+        image: [gateway, accounts, cuda, vulkan]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -160,7 +182,7 @@ jobs:
 
       # The CUDA and Vulkan bases are several GB each; the runner's disk is tight.
       - name: Free disk space
-        if: matrix.image != 'gateway'
+        if: matrix.image == 'cuda' || matrix.image == 'vulkan'
         run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
 
       - name: Build
@@ -168,8 +190,9 @@ jobs:
           set -euo pipefail
           version="$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")"
           case "${{ matrix.image }}" in
-            gateway) tag="whisper-server-gateway:${version}" ;;
-            *)       tag="whisper-server:${version}-${{ matrix.image }}" ;;
+            gateway)  tag="whisper-server-gateway:${version}" ;;
+            accounts) tag="whisper-server-accounts:${version}" ;;
+            *)        tag="whisper-server:${version}-${{ matrix.image }}" ;;
           esac
           docker build -f "deploy/images/${{ matrix.image }}/Dockerfile" \
             --build-arg "WHISPERNIB_VERSION=${version}" -t "$tag" .
@@ -243,6 +266,22 @@ jobs:
             exit 1
           fi
           grep -q 'WHISPERNIB_VERSION must be X.Y.Z or X.Y.Z-rc.N' "$RUNNER_TEMP/beta.log"
+
+      # The account service's real sign-in flow runs in compose-smoke; here: it is the right user,
+      # it imports, its templates, static files and licences are inside, and without configuration
+      # it refuses to start instead of serving.
+      - name: Smoke test (account service)
+        if: matrix.image == 'accounts'
+        run: |
+          set -euo pipefail
+          test "$(docker run --rm "$IMAGE_TAG" id -u)" = 10001
+          docker run --rm "$IMAGE_TAG" python -c "import accounts.app, joserfc, yaml; print('imports ok')"
+          docker run --rm "$IMAGE_TAG" sh -c 'test -s /app/accounts/templates/base.html && test -s /app/accounts/static/fomantic/fomantic.css && test -s /app/accounts/static/app/app.css && test -s /licenses/NOTICE && ls /licenses | head -20'
+          if docker run --rm "$IMAGE_TAG" >"$RUNNER_TEMP/no-config.log" 2>&1; then
+            echo "the account service started without any configuration" >&2
+            exit 1
+          fi
+          grep -qi 'public_url' "$RUNNER_TEMP/no-config.log"
 
       - name: Smoke test (CUDA backend, on CPU)
         if: matrix.image == 'cuda'
@@ -405,19 +444,201 @@ jobs:
             --key-file "$RUNNER_TEMP/key" --audio "$RUNNER_TEMP/jfk.wav" \
             --expect-capability post_processing --max-upload-bytes 26214400
 
+      # ---- the optional overlays (#43) -----------------------------------------------------------
+      - name: Validate the optional overlays
+        run: |
+          set -euo pipefail
+          base="-f deploy/compose/compose.yaml -f deploy/compose/compose.cpu-ci.yaml"
+          docker compose $base -f deploy/compose/compose.accounts.yaml config -q
+          docker compose $base -f deploy/compose/compose.traefik.yaml config -q
+          docker compose $base -f deploy/compose/compose.accounts.yaml \
+            -f deploy/compose/compose.traefik.yaml config -q
+          docker compose $base -f deploy/compose/compose.accounts.yaml \
+            -f deploy/compose/compose.traefik.yaml -f deploy/compose/compose.traefik-certs.yaml config -q
+
+      # The account service in its image, signing a person in against a fake identity provider over
+      # HTTPS: tests/accounts_fake_idp_server.py (the in-process fake of tests/accounts_fake_idp.py
+      # as a server, run from the same image) with a throw-away certificate authority that the
+      # service is told to trust (ACCOUNTS_CA_FILE). Everything lives under RUNNER_TEMP.
+      - name: Build the account service image and prepare its files
+        run: |
+          set -euo pipefail
+          umask 022
+          docker build -f deploy/images/accounts/Dockerfile \
+            --build-arg "WHISPERNIB_VERSION=$WHISPERNIB_VERSION" \
+            -t "whisper-server-accounts:$WHISPERNIB_VERSION" .
+          conf="$RUNNER_TEMP/accounts" idp="$RUNNER_TEMP/idp"
+          mkdir -p "$conf" "$idp"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=fake-idp' \
+            -addext 'subjectAltName=DNS:fake-idp' -keyout "$idp/key.pem" -out "$idp/cert.pem"
+          chmod 644 "$idp/key.pem"      # openssl writes a key 0600; the provider runs as UID 10001
+          cp "$idp/cert.pem" "$conf/ca.pem"
+          head -c 32 /dev/urandom | base64 | tr -d '=+/\n' > "$conf/idp-client-secret"
+          cp "$conf/idp-client-secret" "$idp/client-secret"
+          head -c 48 /dev/urandom | base64 | tr -d '=+/\n' > "$RUNNER_TEMP/accounts-session-secret"
+          cat > "$conf/providers.yaml" <<'YAML'
+          - id: fake
+            issuer_url: https://fake-idp:8443
+            client_id: ci-client
+            client_secret_file: idp-client-secret
+            gate:
+              - {claim: tid, equals: ci-tenant}
+          YAML
+          {
+            echo "COMPOSE_FILE=$COMPOSE_FILE:deploy/compose/compose.accounts.yaml"
+            echo "ACCOUNTS_CONFIG_DIR=$conf"
+            echo "ACCOUNTS_SESSION_SECRET_FILE=$RUNNER_TEMP/accounts-session-secret"
+            echo "ACCOUNTS_CA_FILE=/etc/whispernib/accounts/ca.pem"
+            echo "PUBLIC_URL=http://127.0.0.1:18182"
+          } >> "$GITHUB_ENV"
+
+      - name: Start the fake identity provider and the account service
+        run: |
+          set -euo pipefail
+          docker run -d --name fake-idp --network whisper-ci_default --network-alias fake-idp \
+            -p 127.0.0.1:18443:8443 --user 10001:10001 \
+            -v "$PWD/tests:/tests:ro" -v "$RUNNER_TEMP/idp:/idp:ro" \
+            --entrypoint python "whisper-server-accounts:$WHISPERNIB_VERSION" \
+            /tests/accounts_fake_idp_server.py --issuer https://fake-idp:8443 \
+            --client-id ci-client --client-secret-file /idp/client-secret \
+            --cert /idp/cert.pem --key /idp/key.pem \
+            --claims '{"sub": "ci-user", "tid": "ci-tenant"}'
+          for _ in $(seq 1 30); do
+            docker logs fake-idp 2>&1 | grep -q 'fake-idp listening' && break
+            test "$(docker inspect --format '{{.State.Running}}' fake-idp)" = true
+            sleep 1
+          done
+          docker logs fake-idp 2>&1 | grep -q 'fake-idp listening'
+          docker compose up -d accounts
+          for _ in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:18182/health >/dev/null 2>&1 && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18182/health; echo
+          test "$(docker compose port accounts 8002)" = 127.0.0.1:18182
+          test "$(docker compose exec -T accounts id -u)" = 10001
+          # one SQLite file, shared: the account service and the gateway mount the same volume
+          docker compose exec -T accounts test -s /var/lib/whisper-nib/keys.db
+          docker compose exec -T gateway test -s /var/lib/whisper-nib/keys.db
+
+      # The browser's part, played by curl with a cookie jar: sign-in link, the provider (which
+      # approves at once), the callback, the key page, a key. The key is read out of the page into
+      # a private file and never printed.
+      - name: Sign in, issue a key on the page, use it at the gateway
+        run: |
+          set -euo pipefail
+          umask 077
+          jar="$RUNNER_TEMP/jar" page="$RUNNER_TEMP/page.html"
+          site=http://127.0.0.1:18182
+          login="$(curl -sS -c "$jar" -o /dev/null -w '%{http_code} %{redirect_url}' "$site/login/fake")"
+          loc="${login#* }"
+          echo "sign-in link answered: ${login%% *}"
+          case "$loc" in https://fake-idp:8443/authorize\?*) ;; *) echo "unexpected sign-in redirect: ${loc%%\?*}" >&2; exit 1 ;; esac
+          callback="$(curl -sS -b "$jar" -c "$jar" --cacert "$RUNNER_TEMP/idp/cert.pem" \
+            --connect-to fake-idp:8443:127.0.0.1:18443 -o /dev/null -w '%{redirect_url}' "$loc")"
+          case "$callback" in "$site"/callback/fake\?*) ;; *) echo "unexpected callback: ${callback%%\?*}" >&2; exit 1 ;; esac
+          code="$(curl -sS -b "$jar" -c "$jar" -o /dev/null -w '%{http_code} %{redirect_url}' "$callback")"
+          echo "callback answered: $code"
+          test "$code" = "303 $site/keys"
+          curl -fsS -b "$jar" -c "$jar" -o "$page" "$site/keys"
+          csrf="$(grep -oE 'name="csrf" value="[^"]+"' "$page" | head -1 | sed -E 's/.*value="([^"]+)"/\1/')"
+          test -n "$csrf"
+          curl -fsS -b "$jar" -c "$jar" -o "$page" -X POST "$site/keys" \
+            --data-urlencode "csrf=$csrf" --data-urlencode name=ci-portal --data-urlencode expires_days=1
+          grep -oE 'wn_[A-Za-z0-9_-]{43}' "$page" | head -1 > "$RUNNER_TEMP/portal-key"
+          grep -Eq '^wn_[A-Za-z0-9_-]{43}$' "$RUNNER_TEMP/portal-key"
+          echo "portal key: $(wc -c < "$RUNNER_TEMP/portal-key") bytes"
+          rm -f "$page"
+          # The same key store, read by the other process: this key works at the gateway, and a
+          # missing or made-up key does not.
+          none="$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:18180/v1/models)"
+          fake="$(curl -sS -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer wn_0000000000000000000000000000000000000000000' http://127.0.0.1:18180/v1/models)"
+          real="$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $(cat "$RUNNER_TEMP/portal-key")" http://127.0.0.1:18180/v1/models)"
+          echo "models: no key $none, made-up key $fake, portal key $real"
+          test "$none" = 401 && test "$fake" = 401 && test "$real" = 200
+          poetry run python tools/contract_check.py --url http://127.0.0.1:18180 \
+            --key-file "$RUNNER_TEMP/portal-key" --audio "$RUNNER_TEMP/jfk.wav" \
+            --expect-capability post_processing --max-upload-bytes 26214400
+
+      # Traefik in front of both, with a certificate the job makes (no ACME, no outside host): the
+      # routing by host and path, the HTTP to HTTPS redirect, no dashboard, and the body limit
+      # (the gateway answers an over-size upload that the proxy lets through; the proxy refuses
+      # one past its own limit).
+      - name: HTTPS front (Traefik with a provided certificate)
+        run: |
+          set -euo pipefail
+          umask 022
+          certs="$RUNNER_TEMP/proxy-certs"
+          mkdir -p "$certs"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=whisper.example.com' \
+            -addext 'subjectAltName=DNS:whisper.example.com' \
+            -keyout "$certs/privkey.pem" -out "$certs/fullchain.pem"
+          printf 'tls:\n  certificates:\n    - certFile: /certs/fullchain.pem\n      keyFile: /certs/privkey.pem\n' > "$certs/tls.yaml"
+          # openssl writes the key 0600 and the runner user owns it; the proxy (root without
+          # CAP_DAC_OVERRIDE) could not read it. A real host owns the files by root instead.
+          chmod 644 "$certs/privkey.pem"
+          export COMPOSE_FILE="$COMPOSE_FILE:deploy/compose/compose.traefik.yaml:deploy/compose/compose.traefik-certs.yaml"
+          echo "COMPOSE_FILE=$COMPOSE_FILE" >> "$GITHUB_ENV"
+          export PROXY_CERTS_DIR="$certs" PROXY_CERT_RESOLVER= PROXY_HTTP_PORT=18081 PROXY_HTTPS_PORT=18444
+          echo "PROXY_CERTS_DIR=$certs" >> "$GITHUB_ENV"
+          echo "PROXY_CERT_RESOLVER=" >> "$GITHUB_ENV"
+          echo "PROXY_HTTP_PORT=18081" >> "$GITHUB_ENV"
+          echo "PROXY_HTTPS_PORT=18444" >> "$GITHUB_ENV"
+          docker compose up -d --no-deps gateway accounts traefik
+          for _ in $(seq 1 60); do
+            [ "$(docker compose ps --format '{{.Health}}' traefik)" = healthy ] && break
+            sleep 2
+          done
+          test "$(docker compose ps --format '{{.Health}}' traefik)" = healthy
+          resolve="--resolve whisper.example.com:18444:127.0.0.1 --cacert $certs/fullchain.pem"
+          base=https://whisper.example.com:18444
+          key="Authorization: Bearer $(cat "$RUNNER_TEMP/portal-key")"
+          for _ in $(seq 1 30); do
+            curl -fsS $resolve "$base/health" 2>/dev/null | grep -q '"ready":true' && break
+            sleep 2
+          done
+          curl -fsS $resolve "$base/health" | grep -q '"ready":true'
+          test "$(curl -sS $resolve -o /dev/null -w '%{http_code}' -H "$key" "$base/v1/models")" = 200
+          test "$(curl -sS $resolve -o /dev/null -w '%{http_code}' "$base/")" = 200
+          test "$(curl -sS $resolve -o /dev/null -w '%{http_code}' "$base/static/fomantic/fomantic.css")" = 200
+          # plain HTTP is sent to HTTPS; there is no dashboard and no API
+          test "$(curl -sS --resolve whisper.example.com:18081:127.0.0.1 -o /dev/null -w '%{http_code}' http://whisper.example.com:18081/keys)" = 301
+          test "$(curl -sS $resolve -o /dev/null -w '%{http_code}' "$base/dashboard/")" = 404
+          test "$(curl -sS $resolve -o /dev/null -w '%{http_code}' "$base/api/rawdata")" = 404
+          # the body limits: 26.5 MB is over the gateway's cap (25 MiB) but inside the proxy's, so the
+          # gateway answers; 30 MB is over the proxy's own limit
+          head -c 26500000 /dev/zero > "$RUNNER_TEMP/over-gateway.bin"
+          head -c 30000000 /dev/zero > "$RUNNER_TEMP/over-proxy.bin"
+          curl -sS $resolve -H "$key" -F model=x -F "file=@$RUNNER_TEMP/over-gateway.bin" \
+            -o "$RUNNER_TEMP/answer.json" -w '%{http_code}\n' "$base/v1/audio/transcriptions" | grep -qx 413
+          grep -q upload_too_large "$RUNNER_TEMP/answer.json"
+          test "$(curl -sS $resolve -H "$key" -F model=x -F "file=@$RUNNER_TEMP/over-proxy.bin" \
+            -o "$RUNNER_TEMP/answer.txt" -w '%{http_code}' "$base/v1/audio/transcriptions")" = 413
+          if grep -q upload_too_large "$RUNNER_TEMP/answer.txt"; then
+            echo "the proxy's 413 carried the gateway's error body" >&2
+            exit 1
+          fi
+          # a transcription through the proxy
+          model="$(sed -n 's/^MODEL_ID=//p' deploy/compose/.env.example)"
+          curl -fsS $resolve -H "$key" -F model="$model" -F "file=@$RUNNER_TEMP/jfk.wav" \
+            "$base/v1/audio/transcriptions" | grep -qi 'country'
+
       - name: Container logs on failure
         if: failure()
         run: |
           # Startup and access lines of the throwaway test project; no real traffic ran.
           docker compose ps -a || true
-          docker compose logs --no-color --tail 60 gateway backend || true
+          docker compose logs --no-color --tail 60 gateway backend accounts traefik || true
+          docker logs fake-idp 2>&1 | tail -20 || true
 
       - name: Tear the project down (containers, network, volumes)
         if: always()
-        run: docker compose down -v
+        run: |
+          docker rm -f fake-idp >/dev/null 2>&1 || true
+          docker compose down -v
 
-  # publish: the release images (server plan Task 23, #21, #22), only after every gate above is
-  # green and only for a `v*` (or a hand-pushed `win-v*`) tag push. Two images ship: the gateway and the CUDA backend; the
+  # publish: the release images (server plan Task 23, #21, #22, #43), only after every gate above is
+  # green and only for a `v*` (or a hand-pushed `win-v*`) tag push. Three images ship: the gateway, the account service and the CUDA backend; the
   # Vulkan image is built and smoke-tested by `images` and is never pushed (deploy/images/README.md).
   # Names and tags: <owner>/whisper-server-gateway:<version> and <owner>/whisper-server:<version>-cuda,
   # <version> being the tag without its `v` (or `win-v`) prefix (v0.3.0-rc.1 -> 0.3.0-rc.1). Each build
@@ -433,7 +654,7 @@ jobs:
       (github.event_name == 'push' && github.ref_type == 'tag'
         && (startsWith(github.ref_name, 'v') || startsWith(github.ref_name, 'win-v')))
       || (github.event_name == 'workflow_dispatch' && inputs.dry_run)
-    needs: [contract-unit, gateway-unit, api-compat, images, compose-smoke]
+    needs: [contract-unit, gateway-unit, api-compat, python-currency, images, compose-smoke]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
@@ -445,7 +666,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [gateway, cuda]
+        image: [gateway, accounts, cuda]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -518,8 +739,9 @@ jobs:
         run: |
           set -euo pipefail
           case "$IMAGE" in
-            gateway) ref="$REGISTRY/whisper-server-gateway:$VERSION"; asset="whisper-server-gateway-$VERSION" ;;
-            cuda)    ref="$REGISTRY/whisper-server:$VERSION-cuda";    asset="whisper-server-$VERSION-cuda" ;;
+            gateway)  ref="$REGISTRY/whisper-server-gateway:$VERSION";  asset="whisper-server-gateway-$VERSION" ;;
+            accounts) ref="$REGISTRY/whisper-server-accounts:$VERSION"; asset="whisper-server-accounts-$VERSION" ;;
+            cuda)     ref="$REGISTRY/whisper-server:$VERSION-cuda";     asset="whisper-server-$VERSION-cuda" ;;
             *) echo "no such release image: $IMAGE" >&2; exit 1 ;;
           esac
           docker buildx build -f "deploy/images/$IMAGE/Dockerfile" \
@@ -586,6 +808,10 @@ jobs:
           grep -qxF "WHISPERNIB_VERSION=${VERSION}" "$stage/.env.example"
           grep -qxF "IMAGE_PREFIX=ghcr.io/${owner}/" "$stage/.env.example"
           (cd "$stage" && docker compose --env-file .env.example -f compose.yaml -f compose.cuda.yaml config -q)
+          (cd "$stage" && docker compose --env-file .env.example -f compose.yaml -f compose.cuda.yaml \
+            -f compose.accounts.yaml -f compose.traefik.yaml config -q)
+          (cd "$stage" && docker compose --env-file .env.example -f compose.yaml -f compose.cuda.yaml \
+            -f compose.accounts.yaml -f compose.traefik.yaml -f compose.traefik-certs.yaml config -q)
           tar --sort=name --owner=0 --group=0 --numeric-owner -C "$RUNNER_TEMP/stage" \
             -czf "$RUNNER_TEMP/release/$name.tar.gz" "$name"
           ls -l "$RUNNER_TEMP/release"
@@ -601,8 +827,8 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
           files=("$RUNNER_TEMP"/release/*.tar.gz "$RUNNER_TEMP"/release/*.spdx.json)
-          if [ "${#files[@]}" -lt 3 ]; then
-            echo "expected the Compose archive and two SBOMs, found ${#files[@]} files" >&2
+          if [ "${#files[@]}" -lt 4 ]; then
+            echo "expected the Compose archive and three SBOMs, found ${#files[@]} files" >&2
             exit 1
           fi
           # The Windows workflow may have created the release already, or may do so a moment from

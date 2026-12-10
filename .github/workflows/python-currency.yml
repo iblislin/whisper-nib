@@ -1,0 +1,48 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+# Weekly Python currency check (#38), so a superseded Python is noticed between releases and not
+# only when a tag is pushed: the Python bundled in the Windows MSI (the PYTHON_VERSION of
+# windows-msi.yml) and the Python base of the server images. A release tag runs the same checks
+# in release mode inside its own workflows (windows-msi.yml, server.yml). The weekly run is in
+# release mode too, so a finding FAILS it and GitHub notifies the maintainer (a green run with
+# only ::warning:: lines would go unseen; maintainer decision 2026-12-10). A manual run may pick
+# `warn` to just look.
+# Standard library only; it needs the network (python.org).
+name: python-currency
+
+on:
+  schedule:
+    - cron: '17 5 * * 1'      # Mondays 05:17 UTC
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'warn: annotate only; release: fail on a finding'
+        type: choice
+        options: [release, warn]
+        default: release
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check the Windows bundle and the server images
+        env:
+          MODE: ${{ inputs.mode || 'release' }}
+        run: |
+          set -euo pipefail
+          pinned="$(sed -nE 's/^  PYTHON_VERSION: *([0-9]+\.[0-9]+\.[0-9]+) *$/\1/p' .github/workflows/windows-msi.yml)"
+          test -n "$pinned"
+          echo "windows-msi.yml pins Python $pinned"
+          status=0
+          python3 tools/python_currency.py windows --pinned "$pinned" --mode "$MODE" || status=$?
+          python3 tools/python_currency.py image --mode "$MODE" \
+            --dockerfile deploy/images/gateway/Dockerfile \
+            --dockerfile deploy/images/accounts/Dockerfile || status=$?
+          exit "$status"

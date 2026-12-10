@@ -1,0 +1,83 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+#
+# Account service overlay (#43): people sign in with an OpenID Connect identity provider and issue
+# their own API keys on a web page, instead of an administrator running `keyctl issue` for each.
+# Add it to any hardware overlay:
+#
+#   docker compose -f compose.yaml -f compose.cuda.yaml -f compose.accounts.yaml up -d
+#
+# It shares the gateway's key store: ONE SQLite file (keys.db) on the `keydb` volume, opened by
+# two processes (the gateway reads it, the account service writes keys and audit rows; SQLite's
+# file locking serialises them, and a key issued here is honoured by the gateway within its 30 s
+# lookup cache). The provider list and the client secrets are FILES in one directory mounted
+# read-only (ACCOUNTS_CONFIG_DIR, README.md says what goes in it); the cookie-signing secret is a
+# `secrets:` file. Nothing secret is an environment value.
+#
+# PUBLIC_URL is the address people reach the service at; the redirect URI to register at the
+# identity provider is `<PUBLIC_URL>/callback/<provider id>`. Without the Traefik overlay the
+# service is published on loopback only (BIND_ADDRESS:ACCOUNTS_PORT); with it, the labels below
+# route PUBLIC_HOST to the service (they do nothing without the overlay, so this file also works
+# behind any other proxy).
+services:
+  accounts:
+    image: ${IMAGE_PREFIX:-}whisper-server-accounts:${WHISPERNIB_VERSION:?set WHISPERNIB_VERSION, see .env.example}
+    restart: unless-stopped
+    # Loopback unless the operator sets BIND_ADDRESS, like the gateway.
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${ACCOUNTS_PORT:-18182}:8002"
+    environment:
+      WHISPERNIB_ACCOUNTS_PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL, see .env.example}
+      WHISPERNIB_ACCOUNTS_PROVIDERS_FILE: /etc/whispernib/accounts/providers.yaml
+      WHISPERNIB_ACCOUNTS_SESSION_SECRET_FILE: /run/secrets/accounts_session_secret
+      # The same file as the gateway's WHISPERNIB_KEY_DB.
+      WHISPERNIB_ACCOUNTS_KEY_DB: /var/lib/whisper-nib/keys.db
+      WHISPERNIB_ACCOUNTS_SESSION_HOURS: ${ACCOUNTS_SESSION_HOURS:-8}
+      WHISPERNIB_ACCOUNTS_MAX_KEYS_PER_USER: ${ACCOUNTS_MAX_KEYS_PER_USER:-20}
+      WHISPERNIB_ACCOUNTS_MAX_KEY_DAYS: ${ACCOUNTS_MAX_KEY_DAYS:-90}
+      # A private certificate authority for an identity provider you run yourself (a PEM file
+      # inside ACCOUNTS_CONFIG_DIR, as /etc/whispernib/accounts/<name>); empty uses the
+      # image's public roots.
+      SSL_CERT_FILE: ${ACCOUNTS_CA_FILE:-}
+    secrets:
+      - accounts_session_secret
+    volumes:
+      - keydb:/var/lib/whisper-nib
+      - ${ACCOUNTS_CONFIG_DIR:-./secrets/accounts}:/etc/whispernib/accounts:ro
+    networks:
+      - default
+    # Route PUBLIC_HOST to this service when the Traefik overlay is present (compose.traefik.yaml
+    # defines the entry point and the certificate resolver these name). Everything else a router
+    # needs is defined here, in this container's own labels: a router that names a middleware
+    # defined by another container is briefly "does not exist" while the proxy starts.
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: ${COMPOSE_PROJECT_NAME}_default
+      traefik.http.routers.whisper-accounts.rule: Host(`${PUBLIC_HOST:-}`)
+      # Lower than the gateway's router, so the gateway's /v1/* and /health win on the same host.
+      traefik.http.routers.whisper-accounts.priority: "100"
+      traefik.http.routers.whisper-accounts.entrypoints: websecure
+      traefik.http.routers.whisper-accounts.tls: "true"
+      traefik.http.routers.whisper-accounts.tls.certresolver: ${PROXY_CERT_RESOLVER-letsencrypt}
+      traefik.http.routers.whisper-accounts.middlewares: whisper-form-limit
+      traefik.http.services.whisper-accounts.loadbalancer.server.port: "8002"
+      # The sign-in and key pages carry small forms only: 64 KiB is far above any of them.
+      traefik.http.middlewares.whisper-form-limit.buffering.maxrequestbodybytes: "65536"
+      traefik.http.middlewares.whisper-form-limit.buffering.disableresponsebuffer: "true"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  keydb: {}
+
+secrets:
+  # A random value of at least 32 bytes that signs the session cookies; a file you create
+  # (README.md). Without one the service would use a random secret per process and every restart
+  # would sign everybody out, so the overlay always supplies one.
+  accounts_session_secret:
+    file: ${ACCOUNTS_SESSION_SECRET_FILE:-./secrets/accounts-session-secret}

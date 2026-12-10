@@ -231,6 +231,19 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
+      # #38: a release must not bundle a Python that python.org has since superseded (3.12.11 and
+      # later never got a Windows installer, so a 3.12 bundle silently stopped getting security
+      # fixes). Release tags fail on it; every other run only annotates. Standard library only.
+      - name: Check the bundled Python is the newest with a Windows installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          mode=warn
+          case "$GITHUB_REF" in
+            refs/tags/v*|refs/tags/win-v*) mode=release ;;
+          esac
+          python tools/python_currency.py windows --pinned "$PYTHON_VERSION" --mode "$mode"
+
       - name: Install Python dependencies (hash-locked)
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
