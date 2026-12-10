@@ -153,6 +153,13 @@ class TokenRateWiring(unittest.TestCase):
         self.store = mock.Mock()
         self.host.token_rates = self.store
 
+    def test_a_test_host_never_owns_a_real_store(self):
+        # build_app() once left token_rate.default() unpatched, so every test that fed the host a
+        # timing appended a synthetic rate to the user's real token-rate.bin
+        from whisperwriter import token_rate
+        host = build_app(self)
+        self.assertNotIsInstance(host.token_rates, token_rate.TokenRateStore)
+
     def test_a_timing_goes_to_the_store(self):
         timing = {'seconds': 2.0, 'audio_s': 7.5, 'tokens': 42}
         self.host.note_transcription_timing(timing)

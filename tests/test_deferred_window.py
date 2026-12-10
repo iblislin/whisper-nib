@@ -78,6 +78,7 @@ class Base(unittest.TestCase):
                    mock.patch.object(main, 'RecIndicator'),
                    mock.patch.object(main, 'create_local_model'),
                    mock.patch.object(main.daily_stats, 'default'),
+                   mock.patch.object(main.token_rate, 'default'),
                    mock.patch.object(main.WhisperWriterApp, 'start_ipc_server'),
                    mock.patch.object(main.WhisperWriterApp, 'create_tray_icon', create_tray),
                    mock.patch.object(main.WhisperWriterApp, 'exit_app'),
@@ -337,6 +338,11 @@ class WhatTheWindowMissed(Base):
 
 
 class Wiring(Base):
+    def test_the_host_never_owns_a_real_token_rate_store(self):
+        from whisperwriter import token_rate
+        self.start()
+        self.assertNotIsInstance(self.host.token_rates, token_rate.TokenRateStore)
+
     def test_a_stub_host_that_never_ran_initialize_components_gets_a_window_unwired(self):
         # main.WhisperWriterApp.launch tests mock initialize_components: the window is then
         # only connected, and wired by initialize_components if that ever runs.

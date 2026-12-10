@@ -217,6 +217,15 @@ class ProbeRuns(unittest.TestCase):
         self.assertEqual(result['blocks_lost'], 0, result)
         self.assertEqual(result['blocks_dropped_by_ring'], 0, result)
 
+    def test_the_probe_never_opens_the_users_token_rate_ring(self):
+        # the probe's host once came up with token_rate.default(): its synthetic timings
+        # (tens of thousands of tokens/s) went into the real token-rate.bin
+        from whisperwriter import token_rate
+        with mock.patch.object(token_rate, '_default', None):
+            stall_probe.run_probe(latency=0.0, chars=10, typing='worker', bursts=1,
+                                  ring_ms=600_000, app=APP)
+            self.assertIsNone(token_rate._default)
+
     def test_an_overflow_the_device_reports_is_counted_by_the_recorder(self):
         # The fake device is real-time: on a loaded machine its thread can come late, and a
         # block older than the ring (100 ms by default) is "overwritten", which sends one more
