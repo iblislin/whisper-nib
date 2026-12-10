@@ -1,4 +1,4 @@
-**WhisperNib @VERSION@（Windows 測試版）**：繁體中文（台灣）口述輸入，按一下快捷鍵說話，轉寫好的文字（中英夾雜）會直接貼進目前的視窗。模型與語音辨識都在本機執行（whisper.cpp + Vulkan），不需要網路。WhisperNib 就是原本的 WhisperWriter zh-TW，改名的說明見 [CHANGELOG 的 0.2.2 條目](https://github.com/iblislin/whisper-nib/blob/main/CHANGELOG.md#022)。
+**WhisperNib @VERSION@（測試版）**：繁體中文（台灣）口述輸入，按一下快捷鍵說話，轉寫好的文字（中英夾雜）會直接貼進目前的視窗。模型與語音辨識都在本機執行（whisper.cpp + Vulkan），不需要網路。這裡的下載檔是 Windows 版（Linux 目前從原始碼安裝）；自架轉寫伺服器的映像與 Compose 檔見 [docs/server-release.md](https://github.com/iblislin/whisper-nib/blob/main/docs/server-release.md)。WhisperNib 就是原本的 WhisperWriter zh-TW，改名的說明見 [CHANGELOG 的 0.2.2 條目](https://github.com/iblislin/whisper-nib/blob/main/CHANGELOG.md#022)。
 
 > 這是**未簽章的測試版**，也**還沒有在實際的 AMD 或 Intel 顯示晶片上測試過**（CI 只驗證了 CPU 路徑）。遇到問題請從系統匣選單選「**開啟記錄資料夾**」，把裡面的檔案傳回來（資料夾是 `%APPDATA%\WhisperNib\logs`；從舊版升級的電腦是 `%APPDATA%\WhisperWriter\logs`，系統匣選單開的是實際使用的那一個）。
 
