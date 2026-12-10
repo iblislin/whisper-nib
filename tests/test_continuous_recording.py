@@ -557,7 +557,7 @@ class G_The_setting(unittest.TestCase):
         info = config_models.RecordingOptions.model_fields['use_previous_context']
         self.assertIs(info.annotation, bool)
         self.assertIs(info.default, True)
-        self.assertEqual(info.title, 'Use previous segment as context')
+        self.assertEqual(info.title, 'Use previous text as context (previous segment)')
         self.assertIn('repeat', info.description)
 
     def test_it_applies_only_in_continuous_mode(self):
@@ -577,8 +577,8 @@ class G_The_setting(unittest.TestCase):
         context = next(c for c in tree.getroot().iter('context')
                        if c.findtext('name') == 'config:recording_options.use_previous_context')
         by_source = {m.findtext('source'): m.find('translation') for m in context.iter('message')}
-        title = by_source['Use previous segment as context']
-        self.assertEqual(title.text, '以前一段文字作為上下文')
+        title = by_source['Use previous text as context (previous segment)']
+        self.assertEqual(title.text, '以前文作為上下文（連續模式的前一段）')
         for source, translation in by_source.items():
             self.assertTrue(translation.text, source)
             self.assertIsNone(translation.get('type'), source)       # not "unfinished"

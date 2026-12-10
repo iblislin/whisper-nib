@@ -7,6 +7,7 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 
 ## 尚未發佈（Unreleased）
 
+- **兩個「前文」設定改用同一個名稱，只差範圍**（#52）：「參考前文」（`model_options.local.condition_on_previous_text`，同一段錄音內每個 30 秒片段帶上前一個片段的文字）現在叫「以前文作為上下文（同一段錄音內）」，英文 "Use previous text as context (in a take)"（英文標題刻意用較短的 "in a take"：設定視窗在最小寬度時，較長的標題會把「模型」頁撐出捲軸）；連續模式的「以前一段文字作為上下文」（`recording_options.use_previous_context`，每一段帶上前一段的文字）現在叫「以前文作為上下文（連續模式的前一段）」，英文 "Use previous text as context (previous segment)"。兩邊的提示都說明另一個設定管什麼，以及兩者各自獨立運作。只改名稱與說明文字，設定的鍵、預設值與行為都不變。
 - **重新載入引擎時，切換分頁不再讓轉圈圖示消失**：按「套用」後引擎重新載入的期間，若點別的分頁再點回來，轉圈圖示與文字會不見，只剩半透明的遮罩（或只剩變灰、不能操作的頁面）。原因是頁面堆疊把切換到的頁面抬到最上層，蓋住了放在同一個容器裡的遮罩；現在遮罩改放在頁面堆疊旁邊，不論切到哪一頁都會蓋在最上面，重新載入結束後一併消失。
 - **設定裡 faster-whisper 的「模型路徑」不再對存在的模型說「找不到這個檔案」**：CTranslate2 模型是一個資料夾（內有 `model.bin`、`config.json`、`tokenizer.json` 等），這個欄位原本被當成檔案檢查。現在「瀏覽…」開的是資料夾選擇器，檢查會說明問題：「找不到這個資料夾」或「這個資料夾裡沒有 model.bin」。設定檔的值不變，舊設定照常載入；whisper.cpp 的模型路徑仍是檔案。提示字數與聽寫統計也改在模型資料夾裡找 `tokenizer.json`（原本找的是上一層）。
 - **whisper.cpp 也能「參考前文」**：「參考前文」設定（`condition_on_previous_text`，預設開）現在也用於 whispercpp backend，開的時候每個 30 秒片段除了自訂詞彙，也帶上一個片段的文字，長的口述比較一致。自訂詞彙一律放在最前面、完整保留，前文只填入剩下的空間，所以不會把自訂詞彙擠掉（依 whisper.cpp v1.9.6 原始碼確認，並在實際的 whisper-server 上逐窗格驗證）；自訂詞彙接近上限時前文的空間就很少或沒有。關掉則與之前相同。`decode.jsonl` 也記下 whispercpp 實際用的這個值。

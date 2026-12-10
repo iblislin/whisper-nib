@@ -144,6 +144,29 @@ class A_Catalogue(unittest.TestCase):
             self.assertEqual(f.read(), update_translations.config_strings(),
                              'run tools/update_translations.py')
 
+    def test_the_two_previous_text_settings_share_one_phrase_and_differ_in_scope(self):
+        # #52: model_options.local.condition_on_previous_text (in a take) and
+        # recording_options.use_previous_context (continuous mode, previous segment) are one
+        # idea at two scopes, so their titles differ only in the parenthesised scope.
+        from whisperwriter import config_models
+        paths = (('model_options', 'local', 'condition_on_previous_text'),
+                 ('recording_options', 'use_previous_context'))
+        catalogue = {(c, s): forms for c, s, forms, _a in ts_messages(ZH_TS)}
+        self.assertGreater(len(catalogue), 300)           # control: the catalogue was read
+        en_titles, zh_titles = [], []
+        for path in paths:
+            model, name = config_models.section_of(path)
+            title = model.model_fields[name].title
+            en_titles.append(title)
+            zh_titles.append(catalogue[('config:' + '.'.join(path), title)][0])
+        for titles, prefix, scopes in (
+                (en_titles, 'Use previous text as context (',
+                 ('in a take)', 'previous segment)')),
+                (zh_titles, '以前文作為上下文（', ('同一段錄音內）', '連續模式的前一段）'))):
+            self.assertEqual(titles[0], prefix + scopes[0])
+            self.assertEqual(titles[1], prefix + scopes[1])
+            self.assertNotEqual(titles[0], titles[1])
+
     def test_every_config_field_title_and_description_is_translated(self):
         from whisperwriter import config_models
         contexts = {c for c, *_ in ts_messages(ZH_TS)}

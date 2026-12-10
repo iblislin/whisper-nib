@@ -603,12 +603,12 @@ The third-party components shipped with the program and the full texts of their 
 <context>
     <name>config:model_options.local.condition_on_previous_text</name>
     <message>
-        <source>Condition on previous text</source>
-        <translation>參考前文</translation>
+        <source>Use previous text as context (in a take)</source>
+        <translation>以前文作為上下文（同一段錄音內）</translation>
     </message>
     <message>
-        <source>Within one recording, give the text of each 30-second window to the next one as context. Helps long dictations stay consistent; off stops a mistake from repeating into the following windows. With whispercpp the hotwords always come first and the previous text only fills the room they leave, so it never pushes them out; a hotword list near the limit leaves little or no room.</source>
-        <translation>同一段錄音中，把每個 30 秒片段的文字當作下一段的上下文。長的口述比較一致；關閉可避免一個錯誤延續到後面的片段。使用 whispercpp 時，自訂詞彙一律放在最前面，前文只填入它們剩下的空間，所以永遠不會把自訂詞彙擠掉；自訂詞彙接近上限時，前文的空間就很少或沒有。</translation>
+        <source>Within one recording, give the text of each 30-second window to the next one as context. Helps long dictations stay consistent; off stops a mistake from repeating into the following windows. With whispercpp the hotwords always come first and the previous text only fills the room they leave, so it never pushes them out; a hotword list near the limit leaves little or no room. The same idea from one segment to the next in continuous mode is &quot;Use previous text as context (previous segment)&quot; on the Recording options tab; the two work independently of each other.</source>
+        <translation>同一段錄音中，把每個 30 秒片段的文字當作下一段的上下文。長的口述比較一致；關閉可避免一個錯誤延續到後面的片段。使用 whispercpp 時，自訂詞彙一律放在最前面，前文只填入它們剩下的空間，所以永遠不會把自訂詞彙擠掉；自訂詞彙接近上限時，前文的空間就很少或沒有。連續模式下段與段之間的同一個概念，是「錄音」分頁的「以前文作為上下文（連續模式的前一段）」；兩個設定各自獨立運作。</translation>
     </message>
 </context>
 <context>
@@ -1018,12 +1018,12 @@ The third-party components shipped with the program and the full texts of their 
 <context>
     <name>config:recording_options.use_previous_context</name>
     <message>
-        <source>Use previous segment as context</source>
-        <translation>以前一段文字作為上下文</translation>
+        <source>Use previous text as context (previous segment)</source>
+        <translation>以前文作為上下文（連續模式的前一段）</translation>
     </message>
     <message>
-        <source>Give the model the text of the segment before as a hint while it transcribes the next one. It may make the wording more consistent from one segment to the next, but it can also repeat an error the model made before.</source>
-        <translation>轉寫下一段時，把前一段的文字交給模型當提示。可能讓前後段的用字更一致，但前一段的錯誤也可能被沿用、重複出現。</translation>
+        <source>In continuous mode, give the model the text of the segment before as a hint while it transcribes the next one. It may make the wording more consistent from one segment to the next, but it can also repeat an error the model made before. This covers the step from one segment to the next only; the same idea inside one recording (one take), from one 30-second window to the next, is &quot;Use previous text as context (in a take)&quot; on the Model options tab. The two work independently of each other.</source>
+        <translation>連續模式下，轉寫下一段時，把前一段的文字交給模型當提示。可能讓前後段的用字更一致，但前一段的錯誤也可能被沿用、重複出現。這個設定只管段與段之間；同一段錄音內、從一個 30 秒片段到下一個片段，則由「模型」分頁的「以前文作為上下文（同一段錄音內）」管。兩個設定各自獨立運作。</translation>
     </message>
 </context>
 <context>
