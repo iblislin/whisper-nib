@@ -318,6 +318,115 @@ class ListenTests(UiTestCase):
         self.assertEqual(len(records(self.rec)), 1)
 
 
+DRAFT_LINE = '草稿：原版 large-v3-turbo（請改到正確）'
+MODEL = 'mobiuslabsgmbh/faster-whisper-large-v3-turbo@0123abcd'
+
+
+class DraftTests(UiTestCase):
+    """2026-12-10: a third-party model's draft prefills the box; the saved row says so."""
+
+    def write_drafts(self, drafts):
+        """drafts: {wav: text}; one drafts.jsonl line each."""
+        d = store.ensure_dir(self.rec)
+        with open(os.path.join(d, 'drafts.jsonl'), 'w', encoding='utf-8') as f:
+            for wav, text in drafts.items():
+                f.write(json.dumps({'wav': wav, 'draft': text, 'draft_model': MODEL,
+                                    'revision': '0123abcd'}, ensure_ascii=False) + '\n')
+
+    def queue(self):
+        return [w for w, _ in store.listen_queue(self.rec)]
+
+    def test_no_drafts_file_means_a_blank_box_and_no_draft_line(self):
+        win = self.listen_window()
+        self.assertEqual(win.ref_edit.toPlainText(), '')
+        self.assertTrue(win.draft_label.isHidden())
+        self.assertFalse([s for s in all_visible_strings(win) if '草稿' in s])
+
+    def test_draft_prefills_the_box_with_the_cursor_at_the_start(self):
+        q = self.queue()
+        self.write_drafts({q[0]: '你好世介'})
+        win = self.listen_window()
+        self.assertEqual(win.current_wav, q[0])
+        self.assertEqual(win.ref_edit.toPlainText(), '你好世介')
+        self.assertEqual(win.ref_edit.textCursor().position(), 0)
+        self.assertFalse(win.draft_label.isHidden())
+        self.assertEqual(win.draft_label.text(), DRAFT_LINE)
+        self.assertTrue(win.save_button.isEnabled())
+        win.ref_edit.insertPlainText('X')           # still editable, typed at the cursor
+        self.assertEqual(win.ref_edit.toPlainText(), 'X你好世介')
+
+    def test_saved_row_is_assisted_and_keeps_the_draft(self):
+        q = self.queue()
+        self.write_drafts({q[0]: '你好世介'})
+        win = self.listen_window()
+        win.ref_edit.setPlainText('你好世界')
+        win.save_button.click()
+        row = records(self.rec)[0]
+        self.assertIs(row['assisted'], True)
+        self.assertEqual(row['draft'], '你好世介')
+        self.assertEqual(row['draft_model'], MODEL)
+        self.assertEqual(row['ref'], '你好世界')
+
+    def test_clearing_the_box_and_retyping_is_still_assisted(self):
+        q = self.queue()
+        self.write_drafts({q[0]: '舊草稿'})
+        win = self.listen_window()
+        win.ref_edit.clear()
+        win.ref_edit.setPlainText('全部重打')
+        win.save_button.click()
+        row = records(self.rec)[0]
+        self.assertIs(row['assisted'], True)
+        self.assertEqual(row['draft'], '舊草稿')
+
+    def test_a_clip_without_a_draft_is_blank_blind_and_hides_the_line(self):
+        q = self.queue()
+        self.write_drafts({q[0]: '第一段草稿'})       # only the first clip has one
+        win = self.listen_window()
+        win.ref_edit.setPlainText('第一段')
+        win.save_button.click()
+        self.assertEqual(win.current_wav, q[1])
+        self.assertEqual(win.ref_edit.toPlainText(), '')      # not the previous clip's draft
+        self.assertTrue(win.draft_label.isHidden())
+        self.assertFalse(win.save_button.isEnabled())
+        win.ref_edit.setPlainText('第二段')
+        win.save_button.click()
+        first, second = records(self.rec)
+        self.assertIs(first['assisted'], True)
+        for key in ('assisted', 'draft', 'draft_model'):
+            self.assertNotIn(key, second)
+
+    def test_a_draft_does_not_leak_to_the_next_clip_after_a_skip(self):
+        q = self.queue()
+        self.write_drafts({q[0]: '第一段草稿', q[1]: '第二段草稿'})
+        win = self.listen_window()
+        win.skip_button.click()
+        self.assertEqual(win.current_wav, q[1])
+        self.assertEqual(win.ref_edit.toPlainText(), '第二段草稿')
+        win.skip_button.click()
+        self.assertEqual(win.current_wav, q[2])
+        self.assertEqual(win.ref_edit.toPlainText(), '')
+        self.assertTrue(win.draft_label.isHidden())
+
+    def test_a_draft_for_an_already_saved_clip_is_never_shown(self):
+        q = self.queue()
+        store.save_clip(self.rec, kind='free', ref='先前存的', source_wav=q[0])
+        before = records(self.rec)
+        self.write_drafts({q[0]: '不該出現', q[1]: '第二段草稿'})
+        win = self.listen_window()
+        self.assertNotEqual(win.current_wav, q[0])
+        self.assertFalse([s for s in all_visible_strings(win) if '不該出現' in s])
+        self.assertEqual(records(self.rec), before)           # existing rows untouched
+
+    def test_the_draft_line_hides_on_the_done_screen(self):
+        q = self.queue()
+        self.write_drafts({q[0]: '草稿'})
+        win = self.listen_window()
+        for _ in range(len(ROWS)):
+            win.skip_button.click()
+        self.assertIsNone(win.current_wav)
+        self.assertTrue(win.draft_label.isHidden())
+
+
 class ReadTests(UiTestCase):
     def test_read_save_uses_recorded_audio(self):
         win = self.read_window()

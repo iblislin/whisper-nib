@@ -29,6 +29,11 @@ MIN_FREE_VRAM_MIB = 2500
 PROFILE_ENV = 'WHISPERWRITER_PROFILE'
 RUNS_SUBDIR = 'runs'
 KINDS = ('free', 'read', 'all')
+# Draft-assisted clips (typed over a third-party model's draft, 2026-12-10) are scored apart
+# from fully blind ones: 'blind' is every clip without a draft (read-aloud included),
+# 'assisted' every clip with one, and 'all' stays their union.
+SUBSETS = ('blind', 'assisted')
+ROWS = KINDS + SUBSETS
 
 # src/whisperwriter/evalset/score.py -> the repository root, four levels up
 _CODE_REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
@@ -149,7 +154,9 @@ def profile_hotwords(repo, profile):
 # --- scoring and printing ------------------------------------------------------------
 
 def score_records(records, hyps, terms, raws=None):
-    """Aggregate metrics per kind (``free``, ``read``, ``all``).
+    """Aggregate metrics per kind (``free``, ``read``), per subset (``blind``, ``assisted``:
+    whether a third-party draft was shown, see ``store.is_assisted``) and ``all``.
+    A clip counts in its kind, its subset and ``all``.
 
     ``cer = sum(dist) / sum(reflen)`` and ``term_recall = sum(hit) / sum(total)``; either is
     None when its denominator is 0 (``term_hit`` / ``term_total`` carry the counts). A record
@@ -161,7 +168,7 @@ def score_records(records, hyps, terms, raws=None):
     """
     raws = raws or {}
     acc = {k: {'clips': 0, 'dist': 0, 'reflen': 0, 'hit': 0, 'total': 0, 'fffd': 0, 'loops': 0}
-           for k in KINDS}
+           for k in ROWS}
     for rec in records:
         hyp = hyps.get(rec.get('id'))
         if hyp is None:
@@ -170,7 +177,8 @@ def score_records(records, hyps, terms, raws=None):
         dist, reflen = metrics.cer(ref, hyp)
         hit, total = metrics.term_hits(ref, hyp, terms)
         d = metrics.defects(raws.get(rec.get('id'), hyp))
-        for kind in (rec.get('kind'), 'all'):
+        subset = 'assisted' if store.is_assisted(rec) else 'blind'
+        for kind in (rec.get('kind'), subset, 'all'):
             if kind not in acc:
                 continue
             a = acc[kind]
@@ -210,12 +218,12 @@ def print_table(results, file=None):
     file = file or sys.stdout
     names = list(results)
     width = max([len('profile')] + [len(n) for n in names])
-    print(f"{'profile':<{width}}  {'kind':<5} {'clips':>5} {'CER':>8} {'term-recall':>20} "
+    print(f"{'profile':<{width}}  {'kind':<8} {'clips':>5} {'CER':>8} {'term-recall':>20} "
           f"{'U+FFFD':>6} {'loops':>5}", file=file)
     for name in names:
-        for kind in KINDS:
+        for kind in ROWS:
             r = results[name][kind]
-            print(f"{name:<{width}}  {kind:<5} {r['clips']:>5} {_pct(r['cer']):>8} "
+            print(f"{name:<{width}}  {kind:<8} {r['clips']:>5} {_pct(r['cer']):>8} "
                   f"{_recall(r):>20} {r['fffd']:>6} {r['loops']:>5}", file=file)
 
 

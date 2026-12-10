@@ -11,7 +11,9 @@ __doc__ = """Build the eval set: blind-listen to past recordings, or record read
     whisper-evalset --mode read       read script sentences aloud and record them
 
 Clips and their references are written to <recordings>/evalset/ (mode 700). This tool runs
-no model and never reads the recognised text in index.tsv.
+no model and never reads the recognised text in index.tsv. If <recordings>/evalset/drafts.jsonl
+exists (tools/evalset_drafts.py, the stock large-v3-turbo), listen mode prefills the box with
+that draft for the clips that have one; those clips are saved flagged "assisted".
 """
 import argparse
 import os

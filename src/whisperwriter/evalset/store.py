@@ -26,6 +26,9 @@ import soundfile as sf
 EVAL_SUBDIR = 'evalset'
 QUOTA = {'short': 15, 'mid': 12, 'long': 8}
 
+DRAFTS_FILE = 'drafts.jsonl'
+DRAFT_SPARES = 6
+
 _JSONL = 'evalset.jsonl'
 _MIN_SECONDS = 3.0
 _SHORT_MAX = 10.0
@@ -218,6 +221,56 @@ def listen_queue(rec_dir, seed=20261126):
     return out
 
 
+def is_assisted(row):
+    """True for a saved clip typed over a third-party model's draft.
+
+    A row written before drafts existed has no ``assisted`` key and is blind. Only a literal
+    ``true`` counts, so a malformed value can never move a clip into the assisted subset.
+    """
+    return row.get('assisted') is True
+
+
+def load_drafts(rec_dir):
+    """``{wav: {'draft', 'draft_model'}}`` from ``<rec>/evalset/drafts.jsonl``.
+
+    One JSON object per line ``{wav, draft, draft_model, ...}`` (tools/evalset_drafts.py
+    writes it; the extra fields record model revision and post-processing). A line is
+    ignored unless ``wav`` is a bare file name and ``draft`` and ``draft_model`` are
+    non-blank text, so a clip without a usable draft is simply blind. The last line for
+    a wav wins. A missing file gives ``{}``.
+    """
+    out = {}
+    for obj in _read_jsonl(os.path.join(rec_dir, EVAL_SUBDIR, DRAFTS_FILE)):
+        wav, draft, model = obj.get('wav'), obj.get('draft'), obj.get('draft_model')
+        if not (isinstance(wav, str) and wav and os.path.basename(wav) == wav):
+            continue
+        if not (isinstance(draft, str) and draft.strip()
+                and isinstance(model, str) and model.strip()):
+            continue
+        out[wav] = {'draft': draft, 'draft_model': model}
+    return out
+
+
+def draft_plan(rec_dir, spares=DRAFT_SPARES, queue=None):
+    """The ``(wav, duration)`` pairs worth drafting, in queue order.
+
+    The listen window walks ``listen_queue`` and offers a clip while its bucket's saved count
+    is under ``QUOTA``, so with no skips it shows the first ``QUOTA - saved`` clips of each
+    bucket. This returns exactly those plus ``spares`` more per bucket, to cover skips: a
+    clip past the plan simply has no draft and is shown blank.
+    """
+    done = progress(rec_dir)
+    need = {b: max(0, QUOTA[b] - done[b]) + spares for b in _BUCKETS}
+    taken = {b: 0 for b in _BUCKETS}
+    out = []
+    for wav, duration in (listen_queue(rec_dir) if queue is None else queue):
+        bucket = _bucket(duration)
+        if bucket is not None and taken[bucket] < need[bucket]:
+            taken[bucket] += 1
+            out.append((wav, duration))
+    return out
+
+
 def ensure_dir(rec_dir):
     """Create ``<rec_dir>/evalset`` with mode 700 and return its path."""
     path = os.path.join(rec_dir, EVAL_SUBDIR)
@@ -261,7 +314,7 @@ def _next_number(rec_dir, kind):
 
 
 def save_clip(rec_dir, *, kind, ref, source_wav, audio=None, sample_rate=16000,
-              script_line=None):
+              script_line=None, draft=None, draft_model=None):
     """Save one labelled clip into the eval set and append its record.
 
     kind ``free``: hard-link ``source_wav`` (a name in ``rec_dir``) into evalset/. The
@@ -269,6 +322,10 @@ def save_clip(rec_dir, *, kind, ref, source_wav, audio=None, sample_rate=16000,
     the inode, so a failing link raises instead of falling back to a copy.
     kind ``read``: write ``audio`` (int16 ndarray) as a new wav.
     ``script_line`` (read-aloud mode) is stored as-is; null for free clips.
+    ``draft`` / ``draft_model`` (free clips only, both or neither): the third-party model's
+    draft the person was shown and the model that made it. The record then carries
+    ``assisted: true``, ``draft`` and ``draft_model``; without them it has none of the three
+    keys, which is how every row written before drafts existed reads (blind).
 
     The id is allocated by exclusive create, so an existing file in evalset/ is never
     overwritten; if anything fails after the file appears, it is removed again.
@@ -277,6 +334,13 @@ def save_clip(rec_dir, *, kind, ref, source_wav, audio=None, sample_rate=16000,
         raise ValueError(f'unknown kind: {kind!r}')
     if not isinstance(ref, str) or not ref.strip():
         raise ValueError('ref must be non-empty text')
+    assisted = draft is not None or draft_model is not None
+    if assisted:
+        if kind != 'free':
+            raise ValueError('only a free clip can carry a draft')
+        if not (isinstance(draft, str) and draft.strip()
+                and isinstance(draft_model, str) and draft_model.strip()):
+            raise ValueError('draft and draft_model must both be non-empty text')
 
     if kind == 'free':
         if not source_wav or os.path.basename(source_wav) != source_wav:
@@ -330,6 +394,8 @@ def save_clip(rec_dir, *, kind, ref, source_wav, audio=None, sample_rate=16000,
             'script_line': script_line,
             'created': time.strftime('%Y-%m-%dT%H:%M:%S%z'),
         }
+        if assisted:
+            record.update(assisted=True, draft_model=draft_model, draft=draft)
         _append(rec_dir, record)
     except BaseException:
         os.unlink(dst)

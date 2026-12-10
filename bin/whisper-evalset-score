@@ -14,6 +14,8 @@ Each profile runs in its own subprocess so its model is freed afterwards. Needs 
 free VRAM: with the live service holding its model, stop it first
 (systemctl --user stop whispernib.service); this tool never does. Output is numbers
 only, never a transcript or a reference. Hypotheses go to <recordings>/evalset/runs/.
+Per profile the table has rows free, read, all, blind and assisted: "assisted" are the clips
+typed over a third-party draft, "blind" every other clip, "all" their union.
 """
 import os
 import sys

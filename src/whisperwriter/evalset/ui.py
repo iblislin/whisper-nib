@@ -6,9 +6,12 @@ Qt front end for building the eval set: blind listening and read-aloud.
 Two windows, one store (``evalset.store``):
 
 - ``ListenWindow``: plays one of the user's own past recordings and asks what was said.
-  Nothing a model heard is ever shown; this module never reads index.tsv itself (only the
-  store does, and it returns file names and durations, never text), so the typed reference
-  cannot be anchored by a transcript.
+  Nothing the app's own models heard is ever shown; this module never reads index.tsv itself
+  (only the store does, and it returns file names and durations, never text), so the typed
+  reference cannot be anchored by their transcripts. The one exception is a DRAFT from a
+  third-party model (the stock large-v3-turbo, in no comparison) that tools/evalset_drafts.py
+  may have left in ``<recordings>/evalset/drafts.jsonl``: it prefills the box, a line says so,
+  and the saved row is flagged ``assisted`` so scoring can split it from the blind clips.
 - ``ReadWindow``: shows a script sentence, records the user reading it, and saves the take
   with an editable reference (the user may read something other than what was printed).
 
@@ -28,7 +31,7 @@ import numpy as np
 import sounddevice as sd
 import soundfile as sf
 from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtGui import QCursor, QFont, QGuiApplication, QShortcut
+from PySide6.QtGui import QCursor, QFont, QGuiApplication, QShortcut, QTextCursor
 from PySide6.QtWidgets import (
     QApplication, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
@@ -42,6 +45,8 @@ from whisperwriter.ui.tokens import (
 FONT_POINT_SIZE = 13
 SEEK_SECONDS = 3.0
 PAUSE_SHORTCUT = 'Ctrl+P'
+DRAFT_TEXT = '草稿：原版 large-v3-turbo（請改到正確）'
+DRAFT_FONT_EM = 0.85
 PAUSE_TEXT = '暫停 (Ctrl+P)'
 RESUME_TEXT = '繼續 (Ctrl+P)'
 SAMPLE_RATE = 16000  # what src/whisperwriter/result_thread.py records at
@@ -320,6 +325,8 @@ class ListenWindow(_EvalWindow):
         self._play_offset = 0.0
         self._play_started = None
         self._paused_at = None       # seconds into the clip while paused, else None
+        self._drafts = {}            # wav -> {'draft', 'draft_model'} from evalset/drafts.jsonl
+        self._draft = None           # the draft shown with the current clip, else None
 
         row = QHBoxLayout()
         self.play_button = self._make_button('▶ 播放', self.replay)
@@ -331,6 +338,12 @@ class ListenWindow(_EvalWindow):
             row.addWidget(button)
         row.addStretch(1)
         self.layout_.insertLayout(self.layout_.indexOf(self.ref_edit), row)
+
+        # Says that the box holds a third-party model's draft; shown only with one.
+        self.draft_label = QLabel('')
+        self.draft_label.setStyleSheet(INFO_STYLE + f'font-size: {self.em(DRAFT_FONT_EM)}px;')
+        self.draft_label.hide()
+        self.layout_.insertWidget(self.layout_.indexOf(self.ref_edit), self.draft_label)
 
         bottom = QHBoxLayout()
         self.save_button = self._make_button('儲存 (Ctrl+Enter)', self.save)
@@ -379,6 +392,7 @@ class ListenWindow(_EvalWindow):
     def _on_loaded(self, queue):
         self._queue = list(queue)
         self._initial_candidates = len(self._queue)
+        self._drafts = store.load_drafts(self._rec_dir)
         self.is_ready = True
         self.ref_edit.setEnabled(True)
         self._load_next()
@@ -441,14 +455,34 @@ class ListenWindow(_EvalWindow):
         clip = self._next_clip(done)
         if clip is None:
             self.current_wav = None
+            self._show_draft(None)
             self._show_done(self._done_message(done))
             return
         self.current_wav, self._duration = clip
-        self.ref_edit.clear()
+        self._show_draft(self._drafts.get(self.current_wav))
         self._set_controls_enabled(True)
         self._set_status('')
         self.ref_edit.setFocus()
         self._start_playback(0.0)
+
+    def _show_draft(self, draft):
+        """Fill the box for the clip that is about to be shown.
+
+        ``draft`` is the clip's ``{'draft', 'draft_model'}`` or None. With one the box holds
+        the draft (cursor at the start, still editable) under a line saying what it is;
+        without one the box is empty and the line hidden, so a draft never carries over from
+        the previous clip. Only the clip's own draft is ever looked up, by its wav name.
+        """
+        self._draft = draft
+        if draft is None:
+            self.ref_edit.clear()
+            self.draft_label.setText('')
+            self.draft_label.hide()
+            return
+        self.ref_edit.setPlainText(draft['draft'])
+        self.ref_edit.moveCursor(QTextCursor.Start)
+        self.draft_label.setText(DRAFT_TEXT)
+        self.draft_label.show()
 
     # -- playback ----------------------------------------------------------------
 
@@ -529,7 +563,12 @@ class ListenWindow(_EvalWindow):
         if self.current_wav is None or not ref:
             return
         try:
-            store.save_clip(self._rec_dir, kind='free', ref=ref, source_wav=self.current_wav)
+            # A shown draft makes the clip assisted even if the box was cleared and retyped:
+            # the person saw it either way.
+            extra = ({} if self._draft is None else
+                     {'draft': self._draft['draft'], 'draft_model': self._draft['draft_model']})
+            store.save_clip(self._rec_dir, kind='free', ref=ref, source_wav=self.current_wav,
+                            **extra)
         except (ValueError, OSError, RuntimeError) as exc:
             self._set_status(f'儲存失敗：{exc}', error=True)
             return

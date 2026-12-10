@@ -381,5 +381,129 @@ class StoreTest(unittest.TestCase):
             self.assertEqual(store.saved_script_lines(t), set())
 
 
+def write_drafts(rec, rows):
+    d = store.ensure_dir(rec)
+    with open(os.path.join(d, 'drafts.jsonl'), 'w', encoding='utf-8') as f:
+        for r in rows:
+            f.write((r if isinstance(r, str) else json.dumps(r, ensure_ascii=False)) + '\n')
+
+
+def evalset_rows(rec):
+    with open(os.path.join(rec, 'evalset', 'evalset.jsonl'), encoding='utf-8') as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+class DraftStoreTest(unittest.TestCase):
+    """Third-party-model drafts (2026-12-10): a clip saved with one is flagged assisted."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.rec = make_rec_dir(self._tmp.name)
+
+    def test_blind_row_has_no_assisted_fields(self):
+        r = store.save_clip(self.rec, kind='free', ref='你好', source_wav=ROWS[2][0])
+        for key in ('assisted', 'draft', 'draft_model'):
+            self.assertNotIn(key, r)
+            self.assertNotIn(key, evalset_rows(self.rec)[-1])
+
+    def test_draft_marks_the_row_assisted_and_keeps_the_draft(self):
+        r = store.save_clip(self.rec, kind='free', ref='你好世界', source_wav=ROWS[2][0],
+                            draft='你好世介', draft_model='repo/x@abc')
+        self.assertIs(r['assisted'], True)
+        row = evalset_rows(self.rec)[-1]
+        self.assertIs(row['assisted'], True)
+        self.assertEqual(row['draft'], '你好世介')
+        self.assertEqual(row['draft_model'], 'repo/x@abc')
+        self.assertEqual(row['ref'], '你好世界')
+
+    def test_a_draft_identical_to_the_ref_is_still_assisted(self):
+        r = store.save_clip(self.rec, kind='free', ref='一樣', source_wav=ROWS[2][0],
+                            draft='一樣', draft_model='m')
+        self.assertIs(r['assisted'], True)
+
+    def test_draft_without_model_or_with_empty_draft_is_refused(self):
+        for kwargs in ({'draft': 'x'}, {'draft': 'x', 'draft_model': ''},
+                       {'draft': '', 'draft_model': 'm'}, {'draft_model': 'm'}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                store.save_clip(self.rec, kind='free', ref='你好', source_wav=ROWS[2][0],
+                                **kwargs)
+        self.assertEqual(store.eval_wavs(self.rec), set())
+
+    def test_read_clips_never_take_a_draft(self):
+        with self.assertRaises(ValueError):
+            store.save_clip(self.rec, kind='read', ref='a', source_wav=None,
+                            audio=np.zeros(1600, dtype=np.int16), draft='x', draft_model='m')
+
+    def test_old_rows_without_the_fields_still_load(self):
+        d = store.ensure_dir(self.rec)
+        old = {'id': 'free-001', 'kind': 'free', 'wav': 'free-001.wav',
+               'source_wav': ROWS[2][0], 'duration': 6.0, 'ref': 'x', 'script_line': None,
+               'created': 't'}
+        with open(os.path.join(d, 'evalset.jsonl'), 'w', encoding='utf-8') as f:
+            f.write(json.dumps(old) + '\n')
+        self.assertEqual(store.eval_wavs(self.rec), {'free-001.wav', ROWS[2][0]})
+        self.assertEqual(store.progress(self.rec)['free'], 1)
+        self.assertFalse(store.is_assisted(old))
+
+    def test_is_assisted_needs_a_literal_true(self):
+        self.assertTrue(store.is_assisted({'assisted': True}))
+        for row in ({}, {'assisted': False}, {'assisted': 'true'}, {'assisted': 1},
+                    {'assisted': None}):
+            self.assertFalse(store.is_assisted(row), row)
+
+    def test_assisted_clips_stay_in_eval_wavs_and_leave_the_queue(self):
+        store.save_clip(self.rec, kind='free', ref='你好', source_wav=ROWS[2][0],
+                        draft='你', draft_model='m')
+        self.assertIn(ROWS[2][0], store.eval_wavs(self.rec, strict=True))
+        self.assertNotIn(ROWS[2][0], [w for w, _ in store.listen_queue(self.rec)])
+
+    def test_load_drafts(self):
+        write_drafts(self.rec, [
+            {'wav': ROWS[2][0], 'draft': '第一', 'draft_model': 'm@1', 'revision': 'r'},
+            {'wav': ROWS[3][0], 'draft': '   ', 'draft_model': 'm@1'},      # blank: no draft
+            {'wav': ROWS[4][0], 'draft': '無模型'},                          # no model id
+            {'wav': '../evil.wav', 'draft': 'x', 'draft_model': 'm'},        # not a bare name
+            '{not json',
+            {'wav': ROWS[2][0], 'draft': '第二', 'draft_model': 'm@2'},      # last line wins
+        ])
+        self.assertEqual(store.load_drafts(self.rec),
+                         {ROWS[2][0]: {'draft': '第二', 'draft_model': 'm@2'}})
+
+    def test_load_drafts_missing_file_is_empty(self):
+        self.assertEqual(store.load_drafts(self.rec), {})
+
+    def test_plan_matches_the_walk_the_window_makes(self):
+        # 20 extra short clips; the window offers each bucket up to its remaining quota, so the
+        # plan with no spares must be exactly that prefix of the queue, in queue order.
+        lines = []
+        for i in range(20):
+            wav = f'20261102-000000-{i:03d}.wav'
+            write_wav(os.path.join(self.rec, wav), 4.0)
+            lines.append(f'{wav}\t0.4\tx')
+        for i in range(12):
+            wav = f'20261103-000000-{i:03d}.wav'
+            write_wav(os.path.join(self.rec, wav), 15.0)
+            lines.append(f'{wav}\t0.4\tx')
+        with open(os.path.join(self.rec, 'index.tsv'), 'a', encoding='utf-8') as f:
+            f.write('\n'.join(lines) + '\n')
+        store.save_clip(self.rec, kind='free', ref='a', source_wav=ROWS[3][0])    # mid done
+        done = store.progress(self.rec)
+        walk = []
+        for wav, dur in store.listen_queue(self.rec):
+            b = store.bucket_of(dur)
+            if sum(1 for w, d in walk if store.bucket_of(d) == b) < store.QUOTA[b] - done[b]:
+                walk.append((wav, dur))
+        self.assertEqual(store.draft_plan(self.rec, spares=0), walk)
+        self.assertEqual(len([1 for _, d in walk if store.bucket_of(d) == 'short']), 15)
+        # one of the 12 mid quota places is already taken, so 11 of the 12 candidates remain
+        self.assertEqual(len([1 for _, d in walk if store.bucket_of(d) == 'mid']), 11)
+        # spares add to every bucket, still in queue order, and the plan is a queue subsequence
+        plan = store.draft_plan(self.rec, spares=3)
+        self.assertEqual(len([1 for _, d in plan if store.bucket_of(d) == 'short']), 18)
+        queue = store.listen_queue(self.rec)
+        self.assertEqual(plan, [c for c in queue if c in set(plan)])
+
+
 if __name__ == '__main__':
     unittest.main()
