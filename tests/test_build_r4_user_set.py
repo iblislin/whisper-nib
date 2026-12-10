@@ -251,6 +251,33 @@ class BuildWithEvalSet(unittest.TestCase):
             self.assertNotIn(text, self.err)
 
 
+class NormalizedLabels(unittest.TestCase):
+    """tools/normalize_labels.py writes corrected_normalized next to corrected; the builder
+    takes the normalised text when the row has it and the human text otherwise."""
+
+    def test_the_normalised_text_wins_and_rows_without_it_are_unchanged(self):
+        with tempfile.TemporaryDirectory() as t:
+            rec = make_rec_dir(t, eval_lines=EVAL_LINES)
+            path = os.path.join(rec, 'corrections.jsonl')
+            with open(path, encoding='utf-8') as f:
+                lines = f.read().split('\n')
+            rows = [json.loads(line) if line.startswith('{"') else line for line in lines]
+            for row in rows:
+                if isinstance(row, dict) and row.get('wav') == '20261101-000002-002.wav':
+                    row['corrected_normalized'] = '這是測試用 Docker 跑 NORMALIZED'
+                    row['normalized_rules'] = 'v1:test'
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write('\n'.join(json.dumps(r, ensure_ascii=False) if isinstance(r, dict) else r
+                                  for r in rows))
+            out_dir = os.path.join(t, 'out')
+            code, _, err = run_main(['--recordings', rec, '--out-dir', out_dir])
+            self.assertEqual(code, 0, err)
+            kept = {r['audio']: r['text'] for r in read_manifest(os.path.join(out_dir, 'user_set.jsonl'))}
+            self.assertEqual(kept['20261101-000002-002.wav'], '這是測試用 Docker 跑 NORMALIZED')
+            for wav in ('20261101-000001-001.wav', '20261101-000009-009.wav'):
+                self.assertEqual(kept[wav], EXPECTED_KEPT[wav])
+
+
 class DisjointnessAssertion(unittest.TestCase):
     def test_assert_disjoint_fires(self):
         with self.assertRaises(AssertionError):
