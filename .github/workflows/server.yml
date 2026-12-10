@@ -574,6 +574,9 @@ jobs:
             -addext 'subjectAltName=DNS:whisper.example.com' \
             -keyout "$certs/privkey.pem" -out "$certs/fullchain.pem"
           printf 'tls:\n  certificates:\n    - certFile: /certs/fullchain.pem\n      keyFile: /certs/privkey.pem\n' > "$certs/tls.yaml"
+          # openssl writes the key 0600 and the runner user owns it; the proxy (root without
+          # CAP_DAC_OVERRIDE) could not read it. A real host owns the files by root instead.
+          chmod 644 "$certs/privkey.pem"
           export COMPOSE_FILE="$COMPOSE_FILE:deploy/compose/compose.traefik.yaml:deploy/compose/compose.traefik-certs.yaml"
           echo "COMPOSE_FILE=$COMPOSE_FILE" >> "$GITHUB_ENV"
           export PROXY_CERTS_DIR="$certs" PROXY_CERT_RESOLVER= PROXY_HTTP_PORT=18081 PROXY_HTTPS_PORT=18444

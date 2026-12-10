@@ -18,8 +18,9 @@
 #         keyFile: /certs/privkey.pem
 #
 # The proxy watches the directory, so renewing the files needs no restart. The private key is a
-# file on the host, never in the image or in an environment value; keep the directory readable by
-# root only.
+# file on the host, never in the image or in an environment value. The proxy runs as root without
+# the capability to read other users' files: own the files by root (key mode 0600), or it cannot
+# read the key and serves its built-in self-signed certificate.
 services:
   traefik:
     environment:

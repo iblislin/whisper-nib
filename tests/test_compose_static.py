@@ -701,6 +701,10 @@ class TraefikTests(unittest.TestCase):
         self.assertEqual(env_pairs(svc)['TRAEFIK_PROVIDERS_FILE_DIRECTORY'], '/certs')
         self.assertEqual(mount_source_problems(svc['volumes'][0].rsplit(':', 2)[0]), [])
         self.assertRegex(read(path('.env.example')), r'PROXY_CERTS_DIR|compose\.traefik-certs')
+        # the proxy has no capability to read other users' files: both places that tell the
+        # operator about the files say they must belong to root
+        self.assertIn('owned by root', read(path('README.md')).replace('**', ''))
+        self.assertIn('own the files by root', read(path('compose.traefik-certs.yaml')))
 
     # ---- routing ---------------------------------------------------------------------------
 

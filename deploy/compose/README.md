@@ -141,8 +141,11 @@ PROXY_CERTS_DIR=./secrets/proxy-certs
 ```
 
 `PROXY_CERTS_DIR` holds your chain, your private key, and a file `tls.yaml` that names them as the
-proxy sees them (it watches the directory, so a renewal needs no restart); keep the directory
-readable by root only:
+proxy sees them (it watches the directory, so a renewal needs no restart). The proxy runs as root
+**without** the capability to read other users' files, so the files must be **owned by root**
+(`sudo chown root:root ...`, key mode `0600`); a key owned by your own user with mode `0600` is
+not readable to it, and the proxy then silently serves its built-in self-signed certificate.
+Keep the directory closed to everyone else:
 
 ```yaml
 tls:
