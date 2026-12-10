@@ -132,6 +132,7 @@ class ClientContract(unittest.TestCase):
         sent = json.loads(payload.decode('utf-8'))
         self.assertEqual(sent, {
             'opencc_config': 's2twp', 'opencc_keep': ['软件'], 'replacements': ['a=>b', '~c=>d'],
+            'fullwidth_comma': True,     # on by default
             'exclamation_to_period': True, 'collapse_punctuation': False,
             'cjk_latin_spacing': True})
         # the typing steps never go to the server

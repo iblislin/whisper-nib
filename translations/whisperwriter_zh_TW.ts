@@ -866,6 +866,17 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
+    <name>config:post_processing.fullwidth_comma</name>
+    <message>
+        <source>Full-width comma</source>
+        <translation>全形逗號</translation>
+    </message>
+    <message>
+        <source>Write a comma next to Chinese or Japanese text as ，: Docker, 然後 becomes Docker，然後 and 然後,Docker becomes 然後，Docker. A comma counts as next to such text when the character before it or the one after it (not counting spaces) is Chinese, Japanese or a full-width punctuation mark. Commas between Latin letters and digits stay (a, b and 1,000), also inside a Chinese sentence. The spaces around a changed comma are removed. For models that write ASCII commas in Chinese text.</source>
+        <translation>緊鄰中文或日文的逗號寫成「，」：Docker, 然後 會變成 Docker，然後；然後,Docker 會變成 然後，Docker。逗號前面或後面的字元（不算空格）是中文、日文或全形標點時，才算緊鄰。英文字母與數字之間的逗號不動（a, b 與 1,000），在中文句子裡也一樣。改過的逗號兩旁的空格會一併移除。給會在中文裡寫半形逗號的模型用。</translation>
+    </message>
+</context>
+<context>
     <name>config:post_processing.input_method</name>
     <message>
         <source>Input method</source>
@@ -894,8 +905,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>OpenCC 保留詞</translation>
     </message>
     <message>
-        <source>Words OpenCC must not change, written in Traditional characters, for example 文件 and 參數, which s2twp would turn into 檔案 and 引數. Both the word and its Simplified spelling are protected, whichever script the model writes.</source>
-        <translation>OpenCC 不能改的詞，用繁體字寫，例如 文件 和 參數（s2twp 會把它們換成 檔案 和 引數）。不論模型寫出的是哪種字體，這個詞和它的簡體寫法都會受到保護。</translation>
+        <source>Words OpenCC must not change, written in Traditional characters, for example 文件 and 參數, which s2twp would turn into 檔案 and 引數. Both the word and its Simplified spelling are protected, whichever script the model writes. A built-in list of words OpenCC is known to damage even when they are right (是只有 becomes 是隻有, 說明了 becomes 說明瞭, 別名表 becomes 別名錶) is always kept as well, together with this list: it ships with the program, is not shown or saved here, and grows with updates.</source>
+        <translation>OpenCC 不能改的詞，用繁體字寫，例如 文件 和 參數（s2twp 會把它們換成 檔案 和 引數）。不論模型寫出的是哪種字體，這個詞和它的簡體寫法都會受到保護。另外有一份內建的詞表，收錄 OpenCC 即使在原文正確時也會改壞的詞（是只有 會變成 是隻有、說明了 會變成 說明瞭、別名表 會變成 別名錶），會與這份清單一併保留：它隨程式發佈，不會顯示或存在這裡，並隨更新增加。</translation>
     </message>
 </context>
 <context>

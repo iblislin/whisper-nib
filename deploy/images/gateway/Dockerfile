@@ -70,8 +70,9 @@ COPY --from=build /licenses /licenses
 COPY LICENSE NOTICE /licenses/
 COPY server/keyauth.py /app/keyauth.py
 COPY server/gateway/ /app/gateway/
-# The gateway imports only the pure content steps of the app, never the app's other modules.
-COPY src/whisperwriter/__init__.py src/whisperwriter/postprocess.py /app/whisperwriter/
+# The gateway imports only the pure content steps of the app, never the app's other modules;
+# postprocess.py reads the built-in OpenCC keep list (a JSON file) when it is imported.
+COPY src/whisperwriter/__init__.py src/whisperwriter/postprocess.py src/whisperwriter/opencc_builtin_keep.json /app/whisperwriter/
 
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONPATH=/app \

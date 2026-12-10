@@ -9,7 +9,8 @@ __doc__ = """Build the round-4 user training set: the user's own labelled clips 
 
 Reads recordings/corrections.jsonl (the LAST row with an action per wav, the same rule
 as src/whisperwriter/ui/correction_popup.py), keeps rows whose action is ``accept`` or ``edit``, takes
-the reference from ``corrected`` (never ``draft``: the draft is the old model's output),
+the reference from ``corrected_normalized`` when the row has it (tools/normalize_labels.py) and
+from ``corrected`` otherwise (never ``draft``: the draft is the old model's output),
 normalises it exactly like rounds 3.1/3.2 did on the remote GPU machine, and writes one JSONL row per clip:
 
     {"audio": "<wav name>", "duration": <seconds from the wav header>, "text": "<label>"}
@@ -53,6 +54,7 @@ import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
+from whisperwriter import label_rules  # noqa: E402
 from whisperwriter.evalset import store  # noqa: E402
 
 import soundfile as sf  # noqa: E402
@@ -221,7 +223,8 @@ def select(rows, rec_dir, eval_set, max_seconds=MAX_SECONDS, sessions=None):
         if dur > max_seconds:
             counts['too_long'] += 1
             continue
-        corrected = row.get('corrected')
+        # corrected_normalized (tools/normalize_labels.py) when the row has it, else corrected
+        corrected = label_rules.label_text(row)
         label = normalise(corrected) if isinstance(corrected, str) else ''
         if not label.strip():
             counts['empty_label'] += 1

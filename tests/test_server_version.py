@@ -346,8 +346,8 @@ class CapabilityRules(Isolated):
 
 HEALTH_WITH_PP = {'status': 'ok', 'version': '0.3.0', 'ready': True,
                   'capabilities': ['hotwords', 'post_processing']}
-CONTENT_KEYS = {'opencc_config', 'opencc_keep', 'replacements', 'exclamation_to_period',
-                'collapse_punctuation', 'cjk_latin_spacing'}
+CONTENT_KEYS = {'opencc_config', 'opencc_keep', 'replacements', 'fullwidth_comma',
+                'exclamation_to_period', 'collapse_punctuation', 'cjk_latin_spacing'}
 TYPING_KEYS = {'remove_trailing_period', 'add_trailing_space', 'remove_capitalization'}
 CONTENT_STEPS = tr.postprocess.content_steps      # what the fake server runs: the real thing
 
@@ -507,6 +507,7 @@ class ServerPostProcessing(Dictation):
         self.assertEqual(set(server.options), CONTENT_KEYS)
         self.assertEqual(server.options, {
             'opencc_config': 's2twp', 'opencc_keep': ['软件'], 'replacements': ['a=>b'],
+            'fullwidth_comma': True,     # on by default
             'exclamation_to_period': True, 'collapse_punctuation': True,
             'cjk_latin_spacing': True})
 

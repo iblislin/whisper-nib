@@ -1357,6 +1357,18 @@ class PostProcessing(Section):
         description=(
             'Where several punctuation marks follow each other (，，  ：：  ：！), keep only the '
             'last one. Ellipses (…… and ...) stay. For models that repeat marks.'))
+    fullwidth_comma: bool = Field(
+        True, title='Full-width comma',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, section=TEXT_ADJUSTMENTS,
+                             applies_when=[HAN_LANGUAGES]),
+        description=(
+            'Write a comma next to Chinese or Japanese text as ，: Docker, 然後 becomes '
+            'Docker，然後 and 然後,Docker becomes 然後，Docker. A comma counts as next to such '
+            'text when the character before it or the one after it (not counting spaces) is '
+            'Chinese, Japanese or a full-width punctuation mark. Commas between Latin letters '
+            'and digits stay (a, b and 1,000), also inside a Chinese sentence. The spaces '
+            'around a changed comma are removed. For models that write ASCII commas in '
+            'Chinese text.'))
     exclamation_to_period: bool = Field(
         False, title='Exclamation to period',
         json_schema_extra=ui(apply='live', portability=PORTABLE, section=TEXT_ADJUSTMENTS),
@@ -1394,7 +1406,11 @@ class PostProcessing(Section):
         description=(
             "Words OpenCC must not change, written in Traditional characters, for example 文件 "
             'and 參數, which s2twp would turn into 檔案 and 引數. Both the word and its '
-            'Simplified spelling are protected, whichever script the model writes.'))
+            'Simplified spelling are protected, whichever script the model writes. A built-in '
+            'list of words OpenCC is known to damage even when they are right (是只有 becomes '
+            '是隻有, 說明了 becomes 說明瞭, 別名表 becomes 別名錶) is always kept as well, '
+            'together with this list: it ships with the program, is not shown or saved here, '
+            'and grows with updates.'))
     opencc_config: Literal['off', 's2twp', 's2tw', 'tw2sp', 'tw2s'] = Field(
         'off', title='OpenCC config', json_schema_extra=ui(apply='live', portability=PORTABLE,
             section=OPENCC_SECTION, applies_when=[OPENCC_LANGUAGES]),

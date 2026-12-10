@@ -13,7 +13,8 @@ writes ios-settings.json:
 
     {"schema_version": N, "min_app_build": B, "generated_at": ISO8601,
      "source_commit": <whisper-writer HEAD short sha>, "hotwords": "...",   (strings!)
-     "post_processing": {opencc_config, opencc_keep, replacements, exclamation_to_period,
+     "post_processing": {opencc_config, opencc_keep, replacements, fullwidth_comma,
+                         exclamation_to_period,
                          collapse_punctuation, cjk_latin_spacing, add_trailing_space,
                          remove_trailing_period, remove_capitalization}}
 
@@ -66,7 +67,7 @@ MIN_APP_BUILD = {
 
 POST_PROCESSING_STR_KEYS = ('opencc_config', 'opencc_keep', 'replacements')
 POST_PROCESSING_LIST_KEYS = ('opencc_keep', 'replacements')   # lists on the desktop (schema 4)
-POST_PROCESSING_BOOL_KEYS = ('exclamation_to_period', 'collapse_punctuation', 'cjk_latin_spacing',
+POST_PROCESSING_BOOL_KEYS = ('fullwidth_comma', 'exclamation_to_period', 'collapse_punctuation', 'cjk_latin_spacing',
                              'add_trailing_space', 'remove_trailing_period', 'remove_capitalization')
 METADATA_KEYS = ('generated_at', 'source_commit')
 

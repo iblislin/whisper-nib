@@ -21,7 +21,7 @@ import time
 
 import yaml
 
-from whisperwriter import app_paths
+from whisperwriter import app_paths, label_rules
 from whisperwriter.evalset import metrics, store
 
 DEFAULT_REPO = os.path.expanduser('~/git/whisper-writer')
@@ -166,7 +166,8 @@ def score_records(records, hyps, terms, raws=None):
         hyp = hyps.get(rec.get('id'))
         if hyp is None:
             continue
-        ref = rec.get('ref') or ''
+        # ref_normalized (tools/normalize_labels.py) when the clip has it, else the typed ref
+        ref = label_rules.label_text(rec, 'ref') or ''
         dist, reflen = metrics.cer(ref, hyp)
         hit, total = metrics.term_hits(ref, hyp, terms)
         d = metrics.defects(raws.get(rec.get('id'), hyp))
