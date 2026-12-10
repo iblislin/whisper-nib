@@ -8,6 +8,12 @@ The eval set lives in ``<recordings>/evalset/`` (mode 700): audio files (mode 60
 ``{id, kind, wav, source_wav, duration, ref, script_line, created}`` or a skip marker
 ``{"skipped": <source wav>}``.
 
+The file is append-only. A saved clip can be edited or withdrawn later; that appends a new
+version of its row (same ``id``, ``rev`` one higher, ``edited_from`` the ``<id>#<rev>`` of the
+version it replaces, a new ``created``, and ``withdrawn: true`` for a withdrawal) and never
+touches the old one. Every reader sees only the LATEST version of each clip, and a row written
+before versions existed (no ``rev``) is revision 1.
+
 The sampler is *blind*: it uses only column 1 of ``index.tsv`` (the wav name); durations come
 from the wav headers. Column 2 of index.tsv is transcription latency and column 3 is the
 recognised text, which is split off and discarded unread, so the person labelling a clip
@@ -76,6 +82,59 @@ def _eval_rows(rec_dir):
     return list(_read_jsonl(_jsonl_path(rec_dir)))
 
 
+def _rev(row):
+    rev = row.get('rev')
+    return rev if isinstance(rev, int) and not isinstance(rev, bool) else 1
+
+
+def row_key(row):
+    """Names one version of a clip: ``<id>#<rev>``. A row written before versions existed has
+    no ``rev`` and is revision 1."""
+    return f"{row.get('id')}#{_rev(row)}"
+
+
+def is_withdrawn(row):
+    """True for a clip version that took the clip back out of the eval set. Only a literal
+    ``true`` counts, as for ``is_assisted``."""
+    return row.get('withdrawn') is True
+
+
+def _latest_rows(rec_dir):
+    """The latest version of every clip, withdrawn ones included.
+
+    evalset.jsonl is append-only: editing or withdrawing a clip appends a new row with the
+    same ``id`` and never touches the old one, so for each id the LAST row in the file is the
+    current version. Clips come out in the order their id first appeared. A row with no id
+    (never written by this tool, but older hand-made files have them) is its own clip; skip
+    markers are not clips.
+    """
+    latest, order, loose = {}, [], []
+    for obj in _eval_rows(rec_dir):
+        cid = obj.get('id')
+        if isinstance(cid, str) and cid:
+            if cid not in latest:
+                order.append(cid)
+            latest[cid] = obj
+        elif 'skipped' not in obj:
+            loose.append(obj)
+    return [latest[cid] for cid in order] + loose
+
+
+def saved_clips(rec_dir, kind=None):
+    """Latest version of every clip that is in the eval set (withdrawn clips left out), in
+    the order they were first saved; ``kind`` ('free' or 'read') narrows it."""
+    return [r for r in _latest_rows(rec_dir)
+            if not is_withdrawn(r) and (kind is None or r.get('kind') == kind)]
+
+
+def get_clip(rec_dir, clip_id):
+    """The latest version of ``clip_id``, or None if it is unknown or withdrawn."""
+    for row in saved_clips(rec_dir):
+        if row.get('id') == clip_id:
+            return row
+    return None
+
+
 def labelled_wavs(rec_dir):
     """Wav names that appear in corrections.jsonl (any action) or corrections-weak.jsonl.
 
@@ -91,7 +150,7 @@ def labelled_wavs(rec_dir):
     return out
 
 
-def eval_wavs(rec_dir, strict=False):
+def eval_wavs(rec_dir, strict=False, active_only=False):
     """Every ``wav`` and ``source_wav`` of the saved clips (skip markers excluded).
 
     With ``strict=False`` a missing or empty evalset.jsonl gives an empty set, which suits
@@ -99,11 +158,15 @@ def eval_wavs(rec_dir, strict=False):
     builder) must pass ``strict=True``: an empty set would make its assertion pass
     vacuously, so it raises ``FileNotFoundError`` when evalset.jsonl is missing and
     ``ValueError`` when it holds no saved clips.
+
+    A withdrawn clip is still counted unless ``active_only``: a recording that has ever been
+    in the eval set must stay out of training, even while it waits to be labelled again. Only
+    the sampler asks for ``active_only=True``, to offer a withdrawn clip once more.
     """
     if strict and not os.path.isfile(_jsonl_path(rec_dir)):
         raise FileNotFoundError(_jsonl_path(rec_dir))
     out = set()
-    for obj in _eval_rows(rec_dir):
+    for obj in (saved_clips(rec_dir) if active_only else _latest_rows(rec_dir)):
         for key in ('wav', 'source_wav'):
             val = obj.get(key)
             if isinstance(val, str) and val:
@@ -151,7 +214,7 @@ def _wav_duration(path):
 def saved_script_lines(rec_dir):
     """Script line numbers already recorded in read-aloud mode."""
     out = set()
-    for obj in _eval_rows(rec_dir):
+    for obj in saved_clips(rec_dir):
         line = obj.get('script_line')
         if isinstance(line, int) and not isinstance(line, bool):
             out.add(line)
@@ -161,7 +224,7 @@ def saved_script_lines(rec_dir):
 def progress(rec_dir):
     """Counts of saved clips: per kind, and per duration bucket for free clips."""
     out = {'free': 0, 'read': 0, 'short': 0, 'mid': 0, 'long': 0}
-    for obj in _eval_rows(rec_dir):
+    for obj in saved_clips(rec_dir):
         kind = obj.get('kind')
         if kind not in ('free', 'read'):
             continue
@@ -190,7 +253,8 @@ def listen_queue(rec_dir, seed=20261126):
     it, so the caller keeps going past skips and stops a bucket itself once
     ``progress()[bucket] >= QUOTA[bucket]``.
     """
-    excluded = labelled_wavs(rec_dir) | eval_wavs(rec_dir) | _skipped_wavs(rec_dir)
+    excluded = (labelled_wavs(rec_dir) | eval_wavs(rec_dir, active_only=True)
+                | _skipped_wavs(rec_dir))
     cands = {b: [] for b in _BUCKETS}
     seen = set()
     for wav in _index_wavs(rec_dir):
@@ -401,6 +465,52 @@ def save_clip(rec_dir, *, kind, ref, source_wav, audio=None, sample_rate=16000,
         os.unlink(dst)
         raise
     return record
+
+
+def _next_version(row, **changes):
+    """``row`` with ``changes`` as the version that replaces it: same id, ``rev`` one higher,
+    ``edited_from`` naming the version it replaces and ``created`` set to now."""
+    new = dict(row)
+    new.update(changes)
+    new.update(rev=_rev(row) + 1, edited_from=row_key(row),
+               created=time.strftime('%Y-%m-%dT%H:%M:%S%z'))
+    return new
+
+
+def update_clip(rec_dir, clip_id, ref):
+    """Give a saved clip a new reference text and return its (new) latest row.
+
+    Nothing is rewritten: a new version of the row is appended (see ``_latest_rows``) and
+    the old one stays in the file. The audio and the assisted/draft fields carry over. The
+    same text again appends nothing. ValueError for an unknown or withdrawn clip or a blank
+    text.
+    """
+    if not isinstance(ref, str) or not ref.strip():
+        raise ValueError('ref must be non-empty text')
+    row = get_clip(rec_dir, clip_id)
+    if row is None:
+        raise ValueError(f'no saved clip {clip_id!r}')
+    if row.get('ref') == ref:
+        return row
+    new = _next_version(row, ref=ref)
+    _append(rec_dir, new)
+    return new
+
+
+def withdraw_clip(rec_dir, clip_id):
+    """Take a saved clip back out of the eval set and return the row that says so.
+
+    Appends a new version marked ``withdrawn: true``; the clip, its text and its audio file
+    stay on disk. It no longer counts anywhere, its recording is offered for labelling again
+    (a new label is a new clip with a new id) and it stays out of the training set
+    (``eval_wavs``). ValueError for an unknown or already withdrawn clip.
+    """
+    row = get_clip(rec_dir, clip_id)
+    if row is None:
+        raise ValueError(f'no saved clip {clip_id!r}')
+    new = _next_version(row, withdrawn=True)
+    _append(rec_dir, new)
+    return new
 
 
 def skip_clip(rec_dir, source_wav):

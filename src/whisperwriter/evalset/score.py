@@ -69,9 +69,13 @@ def _read_jsonl(path):
 
 
 def load_records(rec_dir):
-    """Saved clips of ``<rec_dir>/evalset/evalset.jsonl``; skip markers and junk dropped."""
+    """Saved clips of ``<rec_dir>/evalset/evalset.jsonl``; skip markers and junk dropped.
+
+    Only the latest version of each clip (an edited clip carries its newest text) and no
+    withdrawn clip: ``store.saved_clips`` decides, as for every other reader.
+    """
     out = []
-    for obj in _read_jsonl(os.path.join(rec_dir, store.EVAL_SUBDIR, 'evalset.jsonl')):
+    for obj in store.saved_clips(rec_dir):
         wav = obj.get('wav')
         if (isinstance(obj.get('id'), str) and obj.get('kind') in ('free', 'read')
                 and isinstance(wav, str) and wav and os.path.basename(wav) == wav

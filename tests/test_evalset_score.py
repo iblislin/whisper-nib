@@ -108,6 +108,33 @@ class ScoreRecordsTest(unittest.TestCase):
         self.assertIsNone(res['all']['term_recall'])
 
 
+class LatestVersionTest(unittest.TestCase):
+    """2026-12-11: an edited clip is scored with its latest text, a withdrawn one not at all."""
+
+    def test_load_records_uses_only_the_latest_version_of_a_clip(self):
+        edited = dict(FREE, ref='改過的字', rev=2, edited_from='free-001#1', created='t2')
+        with tempfile.TemporaryDirectory() as root:
+            write_records(root, [FREE, READ, edited])
+            recs = score.load_records(root)
+        self.assertEqual([(r['id'], r['ref']) for r in recs],
+                         [('free-001', '改過的字'), ('read-001', READ['ref'])])
+
+    def test_load_records_drops_a_withdrawn_clip(self):
+        gone = dict(FREE, rev=2, edited_from='free-001#1', withdrawn=True)
+        with tempfile.TemporaryDirectory() as root:
+            write_records(root, [FREE, READ, gone])
+            recs = score.load_records(root)
+        self.assertEqual([r['id'] for r in recs], ['read-001'])
+
+    def test_scores_follow_the_edit(self):
+        edited = dict(FREE, ref='你好世', rev=2)
+        with tempfile.TemporaryDirectory() as root:
+            write_records(root, [FREE, edited])
+            res = score.score_records(score.load_records(root), {'free-001': '你好世'}, [])
+        self.assertEqual(res['free']['clips'], 1)
+        self.assertEqual(res['free']['cer'], 0.0)
+
+
 class FillerScoreTest(unittest.TestCase):
     """2026-12-11: references are typed without filler words, so the primary CER removes the
     same fillers from both sides; the CER with fillers kept is reported beside it."""
