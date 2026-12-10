@@ -53,7 +53,7 @@ States still **missing** where Fomantic defines them and the application can rea
 | Restart badge | elements/label: ui small basic orange label | styled |  | n/a | n/a | n/a | yes | n/a | seen in 5 scenes |  |
 | Keycap | elements/label: ui small basic label | styled |  | n/a | n/a | n/a | yes | n/a | seen in 3 scenes |  |
 | Chip | elements/label: ui label with a delete icon (a keycap chip: ui basic label) | styled |  | n/a | n/a | yes | n/a | n/a | seen in 2 scenes |  |
-| Table | collections/table: ui compact celled striped selectable table | styled |  | yes | n/a | n/a | n/a | n/a | seen in 5 scenes |  |
+| Table | collections/table: ui compact celled striped selectable table | styled |  | yes | n/a | n/a | n/a | n/a | seen in 7 scenes |  |
 | List editor rows | collections/table: ui selectable table rows | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
 | History list | collections/table: ui selectable table rows | styled |  | yes | yes | yes | yes | n/a | seen in 2 scenes | the generic `QListWidget::item` rules exist, so a list needs no local sheet |
 | Message | collections/message: ui info / warning / positive message | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 7 scenes |  |
@@ -156,8 +156,8 @@ Each window, page, modal, popup and open drop-down list is built offscreen at it
 - **modal / update download failed**: Button (grey, primary, basic), Modal, Progress
 - **modal over a window (dimmer)**: Button (grey, primary, basic), Modal, Modal dimmer
 - **form field and progress states**: Chip, Chip delete icon, Error prompt, Field (label above its control), Field help line, Icon button, Number input, Plain text, Progress, Text input
-- **eval tool / listen**: Button (grey, primary, basic), Plain text, Plain text box, Scroll bar
-- **eval tool / read**: Button (grey, primary, basic), Plain text, Plain text box, Scroll bar
+- **eval tool / listen**: Button (grey, primary, basic), Plain text, Plain text box, Scroll bar, Table
+- **eval tool / read**: Button (grey, primary, basic), Plain text, Plain text box, Scroll bar, Table
 - **recording badge**: Recording badge
 - **tray menu**: Tray menu
 - **drop-down list (open)**: Dropdown list item, Scroll bar
@@ -169,13 +169,13 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 | Qt class | Calls | Becomes (element) | Where |
 |---|---|---|---|
 | `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py:119, ui/transcripts_window.py:529 |
-| `QLabel` | 21 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:178, evalset/ui.py:181, evalset/ui.py:193, evalset/ui.py:542 and 17 more |
+| `QLabel` | 18 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:277, ui/app_window.py:168, ui/correction_panel.py:523, ui/correction_panel.py:541 and 14 more |
 | `QLineEdit` | 2 | Text input | ui/settings_widgets.py:353, ui/settings_window.py:742 |
 | `QListWidget` | 1 | History list | ui/correction_panel.py:868 |
 | `QMenu` | 1 | Tray menu | tray.py:105 |
 | `QPlainTextEdit` | 1 | Plain text box | ui/correction_panel.py:896 |
-| `QPushButton` | 36 | Button (grey, primary, basic) | evalset/ui.py:226, ui/app_window.py:212, ui/app_window.py:216, ui/app_window.py:229 and 32 more |
-| `QScrollArea` | 4 | (a layout widget, no look of its own) | ui/app_window.py:179, ui/review_dialog.py:157, ui/settings_window.py:959, ui/transcripts_window.py:166 |
+| `QPushButton` | 36 | Button (grey, primary, basic) | evalset/ui.py:476, ui/app_window.py:212, ui/app_window.py:216, ui/app_window.py:229 and 32 more |
+| `QScrollArea` | 5 | (a layout widget, no look of its own) | evalset/ui.py:302, ui/app_window.py:179, ui/review_dialog.py:157, ui/settings_window.py:959 and 1 more |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
 | `QWidget` | 20 | (a layout widget, no look of its own) | ui/app_window.py:370, ui/app_window.py:392, ui/correction_panel.py:519, ui/correction_popup.py:276 and 16 more |
 
