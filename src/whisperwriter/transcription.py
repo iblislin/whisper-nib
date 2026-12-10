@@ -348,12 +348,13 @@ def _adopt_whispercpp_options(local_model, model_options, context, drop_costly_c
         model_options, running.get('model_path') if isinstance(running, dict) else None)
     if context and drop_costly_context and _prompt_needs_the_server(local_model, opts):
         context = None
-    # whisper.cpp has one prompt, the hotwords string: no separate initial_prompt, and no
-    # condition_on_previous_text switch (its max_context follows the prompt instead)
+    # whisper.cpp has one prompt, the hotwords string: no separate initial_prompt.
+    # condition_on_previous_text chooses its max_context (whispercpp_backend.max_context_for)
     decode_log.note_decode(
         backend=BACKEND_WHISPERCPP, model=opts.get('model_path'),
         language=opts.get('language'), temperature=opts.get('temperature'),
-        condition_on_previous_text=None, vad=opts.get('vad'), **_context_note(context),
+        condition_on_previous_text=opts.get('condition_on_previous_text'),
+        vad=opts.get('vad'), **_context_note(context),
         _initial_prompt=None, _hotwords=opts.get('hotwords') or None)
     if context:
         opts['hotwords'] = prompt_with_context(opts['hotwords'], context)

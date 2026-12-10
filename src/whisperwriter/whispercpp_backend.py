@@ -9,9 +9,9 @@ for Vulkan (AMD, Intel), Metal and CUDA from one source tree.
 
 Decoding follows the settings measured on 249 labelled clips
 (whisper-dictate-ios docs/STEP1-EVAL.md, "建議的 iOS 解碼設定") and mirrors the iOS app's
-WhisperEngine.swift field for field:
+WhisperEngine.swift field for field, except -mc while condition_on_previous_text is on:
 
-    -l <language> -bs 5 -bo 5 --prompt <hotwords> --carry-initial-prompt -mc <N+1>
+    -l <language> -bs 5 -bo 5 --prompt <hotwords> --carry-initial-prompt -mc <N+1 | 224>
     --vad -vm <silero> -vt 0.5 -vspd 0 -vsd 2000 -vp 400 [-sns]
 
 All of these are per-request multipart fields of whisper-server v1.9.6
@@ -26,9 +26,12 @@ and the vocabulary read from the model file (whispercpp_tokens; no request, #49)
 that file cannot be read is N read from the server's own log line
 `initial prompt is too long (N tokens)` provoked by one probe request with max_context=2
 (see PromptTokenProbe; every request costs a full 30 s encoder window, ~46 s on a CPU).
-`-mc N+1` then leaves room for exactly the prompt and zero
-previous-window tokens, i.e. condition_on_previous_text: false with the hotwords kept on
-every 30 s window. max_context=0 would drop the prompt as well, and max_context=1 makes
+With model_options.local.condition_on_previous_text off, `-mc N+1` leaves room for
+exactly the prompt and zero previous-window tokens, the hotwords kept on every 30 s window
+(the iOS app's setting). On (the default), `-mc 224`, whisper.cpp's whole prompt budget:
+the carried prompt still comes first in every window and the previous window's text only
+fills the 223 - N tokens left after it, so it never pushes the hotwords out (see
+max_context_for). max_context=0 would drop the prompt as well, and max_context=1 makes
 v1.9.6 throw (n_take1 becomes -1 in whisper_full_with_state).
 
 The server's stdout and stderr are merged into one pipe. Each line goes to a bounded
@@ -87,6 +90,7 @@ BEAM_SIZE = 5
 BEST_OF = 5
 TEMPERATURE_INC = 0.2          # same step as transcription.TEMPERATURE_FALLBACK_STEP
 WHISPER_MAX_PROMPT_TOKENS = 223  # whisper_n_text_ctx / 2 - 1 for every Whisper model
+WHISPER_PROMPT_CONTEXT = WHISPER_MAX_PROMPT_TOKENS + 1  # n_text_ctx / 2: a window's whole prompt budget
 
 START_TIMEOUT_S = 180.0        # model load; a cold CPU load of f16 is the slow case
 REQUEST_TIMEOUT_S = 900.0      # a long dictation on the CPU can take minutes
@@ -388,7 +392,8 @@ def parse_options(model_options):
               `device` setting is 'cpu'), flash_attn
               ('auto' | 'on' | 'off'), threads,
               suppress_nst, extra_args (list of str), vad (bool), language, temperature,
-              hotwords (the hotword items joined with ', ', '' when unset). The three paths have ~ and
+              hotwords (the hotword items joined with ', ', '' when unset),
+              condition_on_previous_text (local's, on unless set to false). The three paths have ~ and
               environment variables expanded, and a relative path is resolved against the
               install dir (app_paths.install_dir: the repo root, or the directory of the
               frozen executable), which is what lets the MSI's default config say
@@ -460,6 +465,8 @@ def parse_options(model_options):
         'language': common.get('language') or 'auto',
         'temperature': 0.0 if temperature is None else float(temperature),
         'hotwords': config_models.items_text(common.get('hotwords')),
+        # the schema default is on; off keeps the -mc N + 1 of the iOS app (max_context_for)
+        'condition_on_previous_text': local.get('condition_on_previous_text', True) is not False,
     }
 
 
@@ -612,19 +619,32 @@ def build_server_command(opts, port, file_args=None):
     return cmd + list(opts['extra_args'])
 
 
-def max_context_for(prompt, prompt_tokens):
+def max_context_for(prompt, prompt_tokens, condition_on_previous_text=False):
     """
-    The max_context (-mc) that keeps the whole prompt and no previous-window text.
+    The max_context (-mc) of one request: the whole prompt, plus previous-window text when
+    condition_on_previous_text is on.
+
+    whisper.cpp v1.9.6 (src/whisper.cpp, whisper_full_with_state) budgets a window's prompt as
+    min(-mc, n_text_ctx / 2) = min(-mc, 224) tokens. With carry_initial_prompt the prompt's
+    last min(N, budget - 1) tokens are fixed once per request and put into EVERY window first;
+    previous-window text only fills what is left after them (the most recent tokens of the
+    window before). Previous text therefore never pushes the hotwords out, whatever -mc is.
 
     Args:
         prompt (str): The prompt that will be sent ('' for none).
         prompt_tokens (int | None): whisper.cpp's token count for it.
+        condition_on_previous_text (bool): give each 30 s window the text of the one before.
 
     Returns:
-        int: 0 without a prompt (no prompt, no previous text either), otherwise N + 1.
-             whisper.cpp keeps only the last 223 prompt tokens whatever -mc says, so N is
-             capped there; -mc 224 still leaves zero room for previous text.
+        int: on: 224, the whole budget: the prompt (at most 223 tokens) and 223 - N tokens of
+             previous text (none once the prompt fills the budget). Off: 0 without a prompt
+             (no prompt, no previous text either), otherwise N + 1, which leaves no room for
+             previous text; N is capped at 223 because whisper.cpp keeps only the last 223
+             prompt tokens whatever -mc says. Never 1: v1.9.6 throws there with a carried
+             prompt (n_take1 = -1), and -mc 0 drops the prompt as well.
     """
+    if condition_on_previous_text:
+        return WHISPER_PROMPT_CONTEXT
     if not prompt:
         return 0
     if prompt_tokens is None or prompt_tokens < 1:
@@ -662,7 +682,8 @@ def build_request_fields(opts, prompt_tokens, response_format=RESPONSE_TEXT):
         ('best_of', str(BEST_OF)),
         ('no_timestamps', 'false'),          # timestamp-mode decoding, as evaluated
         ('suppress_nst', 'true' if opts['suppress_nst'] else 'false'),
-        ('max_context', str(max_context_for(prompt, prompt_tokens))),
+        ('max_context', str(max_context_for(prompt, prompt_tokens,
+                                            opts.get('condition_on_previous_text', False)))),
     ]
     if prompt:
         fields += [('prompt', prompt), ('carry_initial_prompt', 'true')]
@@ -1181,8 +1202,10 @@ class WhisperCppBackend:
         if self.prompt_tokens > WHISPER_MAX_PROMPT_TOKENS:
             self._log(f'whisper.cpp: hotwords are {self.prompt_tokens} tokens > {WHISPER_MAX_PROMPT_TOKENS}; '
                       'whisper.cpp keeps only the LAST tokens.')
+        max_context = max_context_for(self.opts['hotwords'], self.prompt_tokens,
+                                      self.opts.get('condition_on_previous_text', False))
         self._event(f'server ready on port {server.port}; prompt {self.prompt_tokens} tokens ({self.prompt_source}), '
-                    f"max_context {max_context_for(self.opts['hotwords'], self.prompt_tokens)}, "
+                    f'max_context {max_context}, '
                     f"vad {self.opts['vad']}")
 
     def _count_prompt(self, opts):

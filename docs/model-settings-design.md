@@ -78,7 +78,7 @@ etcupdate，避開 mergemaster 的形狀。
 | `model_options.common.initial_prompt` | **是** | r3 量測結果、r3.1/r3.2 的 profile 都是 `null` | CT2、API（whisper.cpp **不讀**，它的 prompt 只有 hotwords） |
 | `model_options.common.hotwords` | **是** | Breeze 用短清單；turbo 系列用完整清單 | CT2、whisper.cpp、API（api.openai.com 除外） |
 | `model_options.common.temperature` | **是** | 屬於解碼參數，Ollama／LM Studio 都把它列為每模型參數；本 repo 目前還沒有量測 | 三者都讀 |
-| `model_options.local.condition_on_previous_text` | **是** | 微調模型容易重複迴圈（r3 的重複標點），這個值決定錯誤會不會傳到下一個視窗 | CT2 |
+| `model_options.local.condition_on_previous_text` | **是** | 微調模型容易重複迴圈（r3 的重複標點），這個值決定錯誤會不會傳到下一個視窗 | CT2、whisper.cpp（0.3.0 起，決定 `max_context`） |
 | `model_options.local.without_timestamps` | **是** | 欄位說明本身就寫「只用無時間戳記訓練的微調模型要打開」 | CT2 |
 | `model_options.whispercpp.suppress_nst` | **是**（到變體層級） | q8_0 有效、f16／q5_0 沒有差別 | whisper.cpp |
 | `model_options.local.vad_filter` | 待決 | 主要跟錄音環境有關，跟模型關係不大 | CT2、whisper.cpp |

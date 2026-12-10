@@ -5,6 +5,10 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依 Windows 版的 `win-v*` release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 尚未發佈（Unreleased）
+
+- **whisper.cpp 也能「參考前文」**：「參考前文」設定（`condition_on_previous_text`，預設開）現在也用於 whispercpp backend，開的時候每個 30 秒片段除了自訂詞彙，也帶上一個片段的文字，長的口述比較一致。自訂詞彙一律放在最前面、完整保留，前文只填入剩下的空間，所以不會把自訂詞彙擠掉（依 whisper.cpp v1.9.6 原始碼確認，並在實際的 whisper-server 上逐窗格驗證）；自訂詞彙接近上限時前文的空間就很少或沒有。關掉則與之前相同。`decode.jsonl` 也記下 whispercpp 實際用的這個值。
+
 ## 0.3.0-rc.3
 
 第三個 0.3.0 候選版（測試版），只改發佈方式（#32）：

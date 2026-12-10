@@ -54,7 +54,10 @@ def fake_whispercpp_module(model_path):
         common = model_options['common']
         return {'model_path': model_path, 'language': common.get('language') or 'auto',
                 'temperature': float(common.get('temperature') or 0.0),
-                'hotwords': ', '.join(common.get('hotwords') or []), 'vad': False}
+                'hotwords': ', '.join(common.get('hotwords') or []), 'vad': False,
+                # as whispercpp_backend.parse_options: it chooses the request's max_context
+                'condition_on_previous_text':
+                    model_options['local'].get('condition_on_previous_text', True) is not False}
 
     class Backend:
         def __init__(self, opts):
@@ -319,9 +322,19 @@ class Backends(Env):
         self.assertEqual((row['backend'], row['model'], row['language']),
                          ('whispercpp', '/models/ggml-r32.bin', 'zh'))
         self.assertIsNone(row['initial_prompt_sha'])        # whisper.cpp never gets one
-        self.assertIsNone(row['condition_on_previous_text'])
+        self.assertIs(row['condition_on_previous_text'], False)     # the setting, as decoded
         self.assertEqual(self.prompt_text(row['hotwords_sha']), HOTWORDS_TEXT)
         self.assertEqual(row['temperature'], 0.0)
+
+    def test_whispercpp_records_condition_on_previous_text_on(self):
+        # it chooses whisper.cpp's max_context (224 on, the prompt only off), so it is recorded
+        self.mo['local'].update(backend='whispercpp', condition_on_previous_text=True)
+        self.mo['whispercpp']['model_path'] = os.path.join(REPO, 'LICENSE')
+        module = fake_whispercpp_module('/models/ggml-r32.bin')
+        with install_whispercpp(module):
+            backend = module.Backend(module.parse_options(self.mo))
+            self.dictate(backend)
+        self.assertIs(self.jsonl('decode.jsonl')[0]['condition_on_previous_text'], True)
 
     def test_api_records_the_model_and_the_prompt(self):
         self.cm.config['model_options']['use_api'] = True

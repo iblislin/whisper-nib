@@ -957,12 +957,15 @@ class Local(Section):
             'CTranslate2 choose for the device.'))
     condition_on_previous_text: bool = Field(
         True, title='Condition on previous text',
+        # both backends (whisper.cpp: max_context 224 on, the hotwords' N + 1 off)
         json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True,
-                             applies_when=[CTRANSLATE2_BACKEND]),
+                             applies_when=[EVERY_LOCAL_BACKEND]),
         description=(
             'Within one recording, give the text of each 30-second window to the next one as '
             'context. Helps long dictations stay consistent; off stops a mistake from '
-            'repeating into the following windows.'))
+            'repeating into the following windows. With whispercpp the hotwords always come '
+            'first and the previous text only fills the room they leave, so it never pushes '
+            'them out; a hotword list near the limit leaves little or no room.'))
     vad_filter: bool = Field(
         False, title='VAD filter',
         # 0.2.1 #59: in both backends' segments; with whispercpp right above VAD model path

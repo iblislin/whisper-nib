@@ -46,10 +46,13 @@ open(SILERO, 'wb').close()
 
 
 def model_options(**whispercpp):
+    # condition_on_previous_text off: these tests pin the prompt-only -mc (N + 1), which is
+    # where the token count matters; the on case has tests of its own (MaxContext)
     section = {'server_path': '/opt/whisper-server', 'model_path': '/m/ggml-q8_0.bin'}
     section.update(whispercpp)
     return {'whispercpp': section,
-            'local': {'vad_filter': True, 'backend': 'whispercpp'},
+            'local': {'vad_filter': True, 'backend': 'whispercpp',
+                      'condition_on_previous_text': False},
             'common': {'language': 'zh', 'temperature': 0.0, 'hotwords': ' Kafka, Docker '}}
 
 
@@ -213,6 +216,22 @@ class RequestBuilding(unittest.TestCase):
             for flag in absent:
                 self.assertNotIn(flag, cmd, setting)
 
+    def test_condition_on_previous_text_is_read_and_defaults_on(self):
+        mo = model_options()
+        self.assertIs(wcpp.parse_options(mo)['condition_on_previous_text'], False)
+        mo['local']['condition_on_previous_text'] = True
+        self.assertIs(wcpp.parse_options(mo)['condition_on_previous_text'], True)
+        del mo['local']['condition_on_previous_text']      # the schema default is on
+        self.assertIs(wcpp.parse_options(mo)['condition_on_previous_text'], True)
+
+    def test_request_fields_follow_condition_on_previous_text(self):
+        mo = model_options()
+        self.assertEqual(dict(wcpp.build_request_fields(wcpp.parse_options(mo), 9))['max_context'], '10')
+        mo['local']['condition_on_previous_text'] = True
+        f = dict(wcpp.build_request_fields(wcpp.parse_options(mo), 9))
+        self.assertEqual((f['max_context'], f['carry_initial_prompt'], f['prompt']),
+                         ('224', 'true', 'Kafka, Docker'))
+
     def test_max_context_is_prompt_tokens_plus_one(self):
         self.assertEqual(wcpp.max_context_for('Kafka', 177), 178)
         self.assertEqual(wcpp.max_context_for('Kafka', 1), 2)
@@ -281,6 +300,85 @@ class RequestBuilding(unittest.TestCase):
         self.assertEqual(wcpp.text_from_response(''), '')
 
 
+def whispercpp_window_prompt(max_context, carry_initial_prompt, prompt_n, past_n,
+                             n_text_ctx=448):
+    """
+    How many hotword and previous-text tokens whisper.cpp v1.9.6 puts in one window's prompt,
+    transcribed from src/whisper.cpp whisper_full_with_state (tag v1.9.6):
+
+      7114        max_prompt_ctx = min(n_max_text_ctx, n_text_ctx / 2)
+      7135-7143   carry: prompt_past0 = the LAST min(prompt_n, max(1, max_prompt_ctx - 1))
+                  prompt tokens, set once per request
+      7298-7315   per window (t < 0.5): [prev] + all of prompt_past0
+                  + the last min(max_prompt_ctx - n_take0 - 1, len(prompt_past1)) previous tokens
+      7799-7807   with carry, prompt_past1 is only the previous window's decoded tokens
+
+    Returns (hotword tokens, previous-text tokens) of a later window, or raises ValueError where
+    v1.9.6 inserts a negative count (std::vector range insert with end() + 1: the 500 at -mc 1).
+    """
+    max_prompt_ctx = min(max_context, n_text_ctx // 2)
+    if max_context <= 0 or max_prompt_ctx <= 0:
+        return 0, 0
+    n_take0 = min(prompt_n, max(1, max_prompt_ctx - 1)) if carry_initial_prompt and prompt_n else 0
+    n_take1 = min(max_prompt_ctx - n_take0 - 1, past_n)
+    if n_take1 < 0:
+        raise ValueError(f'n_take1 = {n_take1}')
+    return n_take0, n_take1
+
+
+class MaxContext(unittest.TestCase):
+    """max_context (-mc) with condition_on_previous_text on and off, checked against a transcript
+    of whisper.cpp v1.9.6's own prompt assembly (whispercpp_window_prompt)."""
+
+    def test_the_simulation_reproduces_the_measured_v1_9_6_behaviour(self):
+        # control for the helper itself: the -mc 1 failure and the over-long warning
+        with self.assertRaises(ValueError):
+            whispercpp_window_prompt(1, True, 5, 0)
+        self.assertEqual(whispercpp_window_prompt(224, True, 300, 0), (223, 0))
+        self.assertEqual(whispercpp_window_prompt(1000, True, 300, 0), (223, 0))
+        # carry off with a short -mc: the previous text alone (the hotwords are pushed out)
+        self.assertEqual(whispercpp_window_prompt(8, False, 0, 400), (0, 7))
+
+    def test_on_is_the_whole_prompt_budget(self):
+        for n in (1, 7, 72, 178, 216, 222, 223, 224, 300):
+            self.assertEqual(wcpp.max_context_for('Kafka', n, condition_on_previous_text=True), 224, n)
+
+    def test_on_without_a_prompt_keeps_previous_text(self):
+        self.assertEqual(wcpp.max_context_for('', None, condition_on_previous_text=True), 224)
+        self.assertEqual(wcpp.max_context_for('', 0, condition_on_previous_text=True), 224)
+
+    def test_off_is_unchanged(self):
+        self.assertEqual(wcpp.max_context_for('Kafka', 177, condition_on_previous_text=False), 178)
+        self.assertEqual(wcpp.max_context_for('', None, condition_on_previous_text=False), 0)
+        self.assertEqual(wcpp.max_context_for('Kafka', 177), 178, 'off is the default argument')
+
+    def test_hotwords_are_never_pushed_out_by_previous_text(self):
+        # every hotword token whisper.cpp keeps at all (the last 223) is in every window's prompt,
+        # however much text the previous window produced; previous text only fills what is left
+        for on in (True, False):
+            for n in list(range(1, 230)) + [300, 448]:
+                mc = wcpp.max_context_for('x', n, condition_on_previous_text=on)
+                for past in (0, 1, 50, 223, 224, 10000):
+                    take0, take1 = whispercpp_window_prompt(mc, True, n, past)
+                    self.assertEqual(take0, min(n, 223), (on, n, past))
+                    room = 223 - min(n, 223) if on else 0
+                    self.assertEqual(take1, min(room, past), (on, n, past))
+
+    def test_never_the_crashing_value(self):
+        for on in (True, False):
+            for n in range(1, 500):
+                mc = wcpp.max_context_for('x', n, condition_on_previous_text=on)
+                self.assertNotEqual(mc, 1, (on, n))
+                self.assertLessEqual(mc, 224, (on, n))
+                whispercpp_window_prompt(mc, True, n, 10000)      # does not raise
+
+    def test_a_long_list_near_the_cap_leaves_what_is_left(self):
+        mc = wcpp.max_context_for('x', 216, condition_on_previous_text=True)
+        self.assertEqual(whispercpp_window_prompt(mc, True, 216, 400), (216, 7))
+        mc = wcpp.max_context_for('x', 223, condition_on_previous_text=True)
+        self.assertEqual(whispercpp_window_prompt(mc, True, 223, 400), (223, 0))
+
+
 class FakeServerCase(unittest.TestCase):
     """Runs tests/fake_whisper_server.py as the server binary."""
 
@@ -347,6 +445,19 @@ class Lifecycle(FakeServerCase):
         proc = b.server.proc
         b.close()
         self.assertIsNotNone(proc.poll(), 'close() must stop the server process')
+
+    def test_condition_on_previous_text_switches_max_context_live(self):
+        b = self.backend(prompt_tokens=7)
+        port = b.server.port
+        b.update_options(dict(b.opts, condition_on_previous_text=True))
+        self.assertEqual(b.server.port, port, 'a per-request option must not restart the server')
+        b.transcribe(SILENCE)
+        sent = self.requests()[-1]['fields']
+        self.assertEqual((sent['max_context'], sent['carry_initial_prompt'], sent['prompt']),
+                         ('224', 'true', 'Kafka, Docker'))
+        b.update_options(dict(b.opts, condition_on_previous_text=False))
+        b.transcribe(SILENCE)
+        self.assertEqual(self.requests()[-1]['fields']['max_context'], '8')
 
     def test_model_loaded_once_for_many_requests(self):
         b = self.backend(prompt_tokens=7)
