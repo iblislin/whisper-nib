@@ -196,6 +196,21 @@ whisper.cpp 的 encoder 固定處理 30 秒視窗，所以一次請求的成本�
 5. 發佈：`git tag -a v0.3.0 -m 'WhisperNib 0.3.0' && git push github v0.3.0`（0.3.0 起推 `vX.Y.Z[-rc.N]`，**不要再推 `win-v…`**：`win-v…` 鏡像由 CI 自動做，見下節）。版本號取自 tag 去掉 `v`（或手動推的 `win-v`），必須是 `x.y.z`，或 `x.y.z-rc.N`（測試版：只有 `beta` 頻道的使用者會收到；一樣是 prerelease）。**rc 的 MSI `ProductVersion` 只能是數字，所以 `0.2.0-rc.1` 的 MSI 內部版本是 `0.2.0`**（CI 的 `MSI_VERSION`）；完整字串仍在 `build-info.json`、資產檔名（`WhisperWriter-zhTW-0.2.0-rc.1-q8_0.msi`）與 release 標題。`AllowSameVersionUpgrades="yes"` 讓 rc.1 → rc.2 → 正式版 0.2.0 都是同版本升級，直接就地取代。手動觸發的 `version` 也可填 `0.2.0-rc.1`。
 6. 檢查 release 的資產與 notes。需要改 notes 時改 `packaging/windows/release-notes.md`（`@VERSION@`、`@COMMIT@`、`@SIZE_q8_0@`、`@SIZE_app@`、`@SIZE_portable@`、`@SIZE_portable_q8_0@` 會被填入）。發版前模板裡要有本版的 `## X.Y.Z 更新內容` 段，否則 `ci.py notes` 失敗（release 不會沒有 notes）；`render_notes` 只保留本版（`-rc.N` 取 X.Y.Z）的版本段，其他版本段不進 release 頁，所以舊版的說明只留在 CHANGELOG。0.0.<run> 的 CI 建置不是 release，不留版本段也不會失敗。規則由 `tests/test_windows_ci.py::Notes` 釘住。
 7. 換 whisper.cpp 版本：改 workflow 的 `WHISPER_CPP_TAG`／`WHISPER_CPP_SHA`，並在 `build-whispercpp.ps1` 任意改一行註解（快取 key 含腳本 hash 與 tag，tag 變了其實就會重建）。換模型：建新的 `models-*` release，改 `src/whisperwriter/models.py` 的 `MODELS_TAG` 與 `MODEL_ASSETS`（CI 與程式都讀它）。舊的 release 不要刪也不要改：已安裝的舊版只認得它（#42 的 `models-r32` 就是這樣保留下來的，CI 的「Check the legacy models release is untouched」每次都檢查）。
+8. 換 Python 版本：改 workflow 的 `PYTHON_VERSION`。發版前要確認它是**該 minor 在 python.org 上最新、而且有 Windows 安裝檔的 patch**，而且該 minor 還在 bugfix 階段（見下節）。
+
+### Python 版本檢查（#38）
+
+Python 3.12 在 3.12.10 之後只出原始碼、不再有 Windows 安裝檔，所以 MSI 曾經一路附著一個沒有後續安全修補的 Python，卻沒有任何東西警告。`tools/python_currency.py` 就是為了讓這件事不能再默默發生（只用標準函式庫，測試在 `tests/test_python_currency.py`，不連網）：
+
+```
+python tools/python_currency.py windows --pinned 3.14.11 [--mode release|warn]
+python tools/python_currency.py image --base python:3.14-slim [--mode release|warn]
+```
+
+- `windows`：讀 <https://peps.python.org/api/release-cycle.json> 取得該 minor 的階段，並用 HEAD 逐一探測 `https://www.python.org/ftp/python/<v>/python-<v>-amd64.exe`（從釘住的版本開始，往上加 patch，到第一個 404 為止），再順便看下一個 minor 的 `.0` 有沒有安裝檔（只是資訊，用 `info:` 印出）。判定依序是：`end-of-life`、`branch-not-stable`（還在 feature／prerelease）、`branch-not-in-bugfix`（security-only，之後不會再有安裝檔，必須換 minor）、`no-installer`、`newer-patch`（有更新的 patch）、`ok`。
+- `image`：從 base image 的 tag 取出 minor（`python:3.14-slim`、`…/python:3.14-slim@sha256:…`，digest 釘住沒問題），bugfix 通過；security-only 只警告（不擋 release，但下一個 minor 該排了）；end-of-life、prerelease、查不到都失敗。
+- `--mode release`（預設）：任何非 `ok` 的判定印 `::error::` 並以 1 結束；查不到資料（網路失敗，已重試 3 次、每次 20 秒 timeout）印「could not check」並以 2 結束，**絕不當成 ok**。`--mode warn`：同樣的發現只印 `::warning::`，以 0 結束（用在 branch push 與排程）。參數錯誤兩種模式都是 2。
+- 本機先試：`python tools/python_currency.py windows --pinned <workflow 裡的 PYTHON_VERSION>`。
 
 ## Release tag 與 `win-v` 鏡像（#32，到 0.4.0 為止）
 
