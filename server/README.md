@@ -92,7 +92,9 @@ again (the database keeps its hash and the visible prefix). An admin (named with
 `python -m accounts.bootstrap_admin`; there is no default admin) also sees every key, per-key
 usage and the recent audit events, and can revoke any key. The session cookie is `Secure`,
 `HttpOnly`, `SameSite=Lax`; every POST needs the session's CSRF token; TLS terminates at a reverse
-proxy in front of it. Run it with `PYTHONPATH=src:server python -m accounts.app` in a venv from
+proxy in front of it. Its pages are Fomantic-UI 2.9.4 markup styled by a CSS file and fonts the
+service serves itself (`accounts/static/fomantic/`, nothing from a CDN, no JavaScript, a Content
+Security Policy that allows only its own styles and fonts). Run it with `PYTHONPATH=src:server python -m accounts.app` in a venv from
 `requirements.txt` plus `requirements-accounts.txt` (joserfc, PyYAML: kept out of the gateway's
 lock).
 

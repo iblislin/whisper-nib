@@ -34,7 +34,7 @@ import time
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from accounts import config as config_mod
@@ -73,8 +73,27 @@ SECURITY_HEADERS = {
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'no-referrer',
     'Strict-Transport-Security': 'max-age=31536000',
-    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; "
+    'Content-Security-Policy': "default-src 'none'; style-src 'self'; font-src 'self'; "
                                "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}
+FOMANTIC_VERSION = '2.9.4'      # the vendored CSS; the link's ?v= changes with it (cache is safe)
+STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static')
+STATIC_TYPES = {'.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2',
+                '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8'}
+STATIC_CACHE = 'public, max-age=31536000, immutable'
+
+
+def static_files(root=STATIC):
+    """{'fomantic/fomantic.css': (path, content type)}: every regular file of a known type under
+    `root`, found once at start. Only a name in this table is ever served, so there is no path to
+    traverse and no directory to list."""
+    found = {}
+    for folder, _, names in os.walk(root):
+        for name in names:
+            path = os.path.join(folder, name)
+            kind = STATIC_TYPES.get(os.path.splitext(name)[1])
+            if kind and os.path.isfile(path) and not os.path.islink(path):
+                found[os.path.relpath(path, root).replace(os.sep, '/')] = (path, kind)
+    return found
 
 
 class Raw(str):
@@ -92,6 +111,15 @@ def render(template, /, **values):
     return Raw(_templates[template].substitute(
         {k: v if isinstance(v, Raw) else html.escape(str(v), quote=True)
          for k, v in values.items()}))
+
+
+REVOKE_BUTTON = 'ui compact negative button'
+_STATUS_COLOUR = {'active': 'green', 'revoked': 'red', 'expired': 'grey'}
+
+
+def _status_label(status):
+    """A key's status as a Fomantic label (the colour comes from a fixed table, never input)."""
+    return render('status_label.html', colour=_STATUS_COLOUR.get(status, 'grey'), status=status)
 
 
 def _when(epoch):
@@ -155,6 +183,7 @@ def create_app(settings, http_client=None, clock=None, providers=None):
     admins = Admins(settings.key_db, clock=clock)
     client = oidc_mod.OidcClient(http_client, clock=clock)
     session_s = int(settings.session_hours * 3600)
+    static = static_files()
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -200,10 +229,13 @@ def create_app(settings, http_client=None, clock=None, providers=None):
         nav = Raw('')
         user = _user_of(session or {})
         if user is not None:
-            admin = Raw('<a href="/admin">Admin</a>') if admins.is_admin(*user) else Raw('')
-            nav = Raw('<a href="/keys">Keys</a>%s%s' % (admin, _logout_form(session)))
-        response = HTMLResponse(render('base.html', title=title, body=body, nav=nav),
-                                status_code=status)
+            admin = Raw('<a class="item" href="/admin">Admin</a>') \
+                if admins.is_admin(*user) else Raw('')
+            nav = Raw('<a class="item" href="/keys">Keys</a>%s'
+                      '<div class="right menu"><div class="item">%s</div></div>'
+                      % (admin, _logout_form(session)))
+        response = HTMLResponse(render('base.html', title=title, body=body, nav=nav,
+                                       fomantic=FOMANTIC_VERSION), status_code=status)
         return response
 
     def message(status, session=None):
@@ -213,7 +245,7 @@ def create_app(settings, http_client=None, clock=None, providers=None):
 
     def _logout_form(session):
         return render('post_button.html', action='/logout', csrf=session['csrf'],
-                      label='Sign out')
+                      label='Sign out', style='ui inverted basic compact button')
 
     def load_session(request):
         data = signer.loads(request.cookies.get(SESSION_COOKIE))
@@ -263,14 +295,22 @@ def create_app(settings, http_client=None, clock=None, providers=None):
     def health():
         return {'status': 'ok'}
 
+    @app.get('/static/{name:path}')
+    def static_file(name: str):
+        entry = static.get(name)
+        if entry is None:
+            raise HTTPException(status_code=404)
+        return FileResponse(entry[0], media_type=entry[1],
+                            headers={'Cache-Control': STATIC_CACHE})
+
     @app.get('/')
     def landing(request: Request):
         session = load_session(request)
         if _user_of(session) is not None:
             return RedirectResponse('/keys', status_code=303)
-        links = Raw(''.join('<li><a href="/login/%s">Sign in with %s</a></li>\n'
-                            % (html.escape(pid, quote=True), html.escape(pid))
-                            for pid in providers))
+        links = Raw(''.join(
+            '<p><a class="ui primary button" href="/login/%s">Sign in with %s</a></p>\n'
+            % (html.escape(pid, quote=True), html.escape(pid)) for pid in providers))
         return page('Sign in', render('landing.html', providers=links))
 
     @app.get('/login/{provider_id}')
@@ -354,18 +394,24 @@ def create_app(settings, http_client=None, clock=None, providers=None):
             action = Raw('')
             if record.status(now) == 'active':
                 action = render('post_button.html', action='/keys/%d/revoke' % record.id,
-                                csrf=session['csrf'], label='Revoke')
+                                csrf=session['csrf'], label='Revoke', style=REVOKE_BUTTON)
             rows.append(render('key_row.html', name=record.name, prefix=record.display_prefix,
                                created=_when(record.created), expires=_when(record.expires),
-                               status=record.status(now), action=action))
+                               status=_status_label(record.status(now)), action=action))
         cap = settings.max_key_days
+        limit = min(MAX_EXPIRY_DAYS, cap) if cap else None
+        # with a limit the server refuses an empty expiry (parse_expiry), so the field is required
         body = render('keys.html', identity=_label(*user), notice=notice, csrf=session['csrf'],
                       rows=Raw(''.join(rows)),
-                      limit_note='Keys last at most %d days.' % cap if cap else '')
+                      limit_note='Keys last at most %d days.' % cap if cap else '',
+                      expiry_field='required field' if limit else 'field',
+                      expiry_label='Expires after (days, 1–%d)' % limit if limit
+                      else 'Expires after (days, empty for never)',
+                      expiry_required=Raw(' required' if limit else ''))
         return page('Your keys', body, session, status)
 
     def error_notice(text):
-        return Raw('<div class="notice error"><p>%s</p></div>' % html.escape(text))
+        return Raw('<div class="ui negative message"><p>%s</p></div>' % html.escape(text))
 
     def parse_expiry(text):
         """(expires, problem): the absolute expiry time or None for never, or a reason."""
@@ -446,11 +492,11 @@ def create_app(settings, http_client=None, clock=None, providers=None):
             if record.status(now) == 'active':
                 action = render('post_button.html',
                                 action='/admin/keys/%d/revoke' % record.id,
-                                csrf=session['csrf'], label='Revoke')
+                                csrf=session['csrf'], label='Revoke', style=REVOKE_BUTTON)
             rows.append(render('admin_row.html', owner=_label(record.owner_provider,
                                                               record.owner_subject),
                                name=record.name, prefix=record.display_prefix,
-                               status=record.status(now), requests=requests,
+                               status=_status_label(record.status(now)), requests=requests,
                                audio='%.1f' % audio, action=action))
         total = store.count()
         events = ledger.audit_rows(limit=AUDIT_ROWS_SHOWN, newest_first=True)

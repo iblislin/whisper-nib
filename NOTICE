@@ -14,3 +14,9 @@ earlier files.
 This section is a statement of origin, not a licence condition: the Apache License asks no more
 of you than its own text does. Third-party components keep their own licences; see LICENSING.md
 and, in the Windows installer, THIRD_PARTY_NOTICES.txt.
+
+Vendored web assets. server/accounts/static/fomantic/ holds, unmodified apart from the
+concatenation and font-path rewrite described in its README.md, the CSS of Fomantic-UI 2.9.4
+(MIT, Copyright Fomantic-UI contributors) and four Lato font files (SIL OFL 1.1, Copyright (c)
+2010-2015 Lukasz Dziedzic, Reserved Font Name Lato). Their licence texts sit next to them
+(LICENSE-Fomantic-UI.md, LICENSE-Lato-OFL.txt).
