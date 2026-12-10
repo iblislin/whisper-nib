@@ -278,6 +278,39 @@ class NormalizedLabels(unittest.TestCase):
                 self.assertEqual(kept[wav], EXPECTED_KEPT[wav])
 
 
+class AssistedEvalRows(unittest.TestCase):
+    """2026-12-10: a clip saved over a third-party draft is still an eval clip. The builder
+    must keep excluding it (by its source wav and its own wav), and the draft text it carries
+    must reach neither the manifest nor the output."""
+    DRAFT = 'ASSISTED-DRAFT-TEXT-私密'
+    ASSISTED_LINES = [
+        {'id': 'free-001', 'kind': 'free', 'wav': 'free-001.wav',
+         'source_wav': '20261101-000003-003.wav', 'duration': 5.0, 'ref': 'x',
+         'script_line': None, 'created': 'c', 'assisted': True, 'draft_model': 'm@1',
+         'draft': DRAFT},
+        {'id': 'free-002', 'kind': 'free', 'wav': 'free-002.wav',
+         'source_wav': '20261101-000008-008.wav', 'duration': 3.0, 'ref': 'y',
+         'script_line': None, 'created': 'c'},     # an old, blind row beside it
+    ]
+
+    def test_an_assisted_clip_is_excluded_like_a_blind_one(self):
+        with tempfile.TemporaryDirectory() as t:
+            rec = make_rec_dir(t, eval_lines=self.ASSISTED_LINES)
+            names = b.store.eval_wavs(rec, strict=True)
+            self.assertEqual(names, {'free-001.wav', '20261101-000003-003.wav',
+                                     'free-002.wav', '20261101-000008-008.wav'})
+            out_dir = os.path.join(t, 'out')
+            code, out, err = run_main(['--recordings', rec, '--out-dir', out_dir])
+            self.assertEqual(code, 0, err)
+            kept = {r['audio'] for r in read_manifest(os.path.join(out_dir, 'user_set.jsonl'))}
+            self.assertFalse(kept & names)
+            self.assertNotIn('20261101-000003-003.wav', kept)     # the assisted clip's source
+            self.assertIn('20261101-000002-002.wav', kept)        # positive control: not empty
+            with open(os.path.join(out_dir, 'user_set.jsonl'), encoding='utf-8') as f:
+                self.assertNotIn(self.DRAFT, f.read())
+            self.assertNotIn(self.DRAFT, out + err)
+
+
 class DisjointnessAssertion(unittest.TestCase):
     def test_assert_disjoint_fires(self):
         with self.assertRaises(AssertionError):

@@ -29,6 +29,11 @@ MIN_FREE_VRAM_MIB = 2500
 PROFILE_ENV = 'WHISPERWRITER_PROFILE'
 RUNS_SUBDIR = 'runs'
 KINDS = ('free', 'read', 'all')
+# Draft-assisted clips (typed over a third-party model's draft, 2026-12-10) are scored apart
+# from fully blind ones: 'blind' is every clip without a draft (read-aloud included),
+# 'assisted' every clip with one, and 'all' stays their union.
+SUBSETS = ('blind', 'assisted')
+ROWS = KINDS + SUBSETS
 
 # src/whisperwriter/evalset/score.py -> the repository root, four levels up
 _CODE_REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
@@ -64,9 +69,13 @@ def _read_jsonl(path):
 
 
 def load_records(rec_dir):
-    """Saved clips of ``<rec_dir>/evalset/evalset.jsonl``; skip markers and junk dropped."""
+    """Saved clips of ``<rec_dir>/evalset/evalset.jsonl``; skip markers and junk dropped.
+
+    Only the latest version of each clip (an edited clip carries its newest text) and no
+    withdrawn clip: ``store.saved_clips`` decides, as for every other reader.
+    """
     out = []
-    for obj in _read_jsonl(os.path.join(rec_dir, store.EVAL_SUBDIR, 'evalset.jsonl')):
+    for obj in store.saved_clips(rec_dir):
         wav = obj.get('wav')
         if (isinstance(obj.get('id'), str) and obj.get('kind') in ('free', 'read')
                 and isinstance(wav, str) and wav and os.path.basename(wav) == wav
@@ -149,35 +158,47 @@ def profile_hotwords(repo, profile):
 # --- scoring and printing ------------------------------------------------------------
 
 def score_records(records, hyps, terms, raws=None):
-    """Aggregate metrics per kind (``free``, ``read``, ``all``).
+    """Aggregate metrics per kind (``free``, ``read``), per subset (``blind``, ``assisted``:
+    whether a third-party draft was shown, see ``store.is_assisted``) and ``all``.
+    A clip counts in its kind, its subset and ``all``.
 
     ``cer = sum(dist) / sum(reflen)`` and ``term_recall = sum(hit) / sum(total)``; either is
     None when its denominator is 0 (``term_hit`` / ``term_total`` carry the counts). A record
     with no hypothesis in ``hyps`` is not counted.
+
+    ``cer`` is the primary number: filler words are removed from the reference AND the
+    hypothesis first (``metrics.strip_fillers``), because references are typed without them.
+    ``cer_kept`` is the same sum with fillers left in, reported beside it.
 
     CER and term recall use ``hyps`` (post-processed text). Defects use ``raws`` (the model's
     output before post-processing, which strips U+FFFD and collapses punctuation runs), and
     fall back to the hypothesis for a clip with no raw text.
     """
     raws = raws or {}
-    acc = {k: {'clips': 0, 'dist': 0, 'reflen': 0, 'hit': 0, 'total': 0, 'fffd': 0, 'loops': 0}
-           for k in KINDS}
+    acc = {k: {'clips': 0, 'dist': 0, 'reflen': 0, 'dist_kept': 0, 'reflen_kept': 0,
+               'hit': 0, 'total': 0, 'fffd': 0, 'loops': 0}
+           for k in ROWS}
     for rec in records:
         hyp = hyps.get(rec.get('id'))
         if hyp is None:
             continue
-        # ref_normalized (tools/normalize_labels.py) when the clip has it, else the typed ref
+        # ref_normalized (tools/normalize_labels.py) when the clip has it, else the typed ref;
+        # the primary CER then strips fillers on both sides, cer_kept keeps them
         ref = label_rules.label_text(rec, 'ref') or ''
-        dist, reflen = metrics.cer(ref, hyp)
+        dist, reflen = metrics.cer_without_fillers(ref, hyp)
+        dist_kept, reflen_kept = metrics.cer(ref, hyp)
         hit, total = metrics.term_hits(ref, hyp, terms)
         d = metrics.defects(raws.get(rec.get('id'), hyp))
-        for kind in (rec.get('kind'), 'all'):
+        subset = 'assisted' if store.is_assisted(rec) else 'blind'
+        for kind in (rec.get('kind'), subset, 'all'):
             if kind not in acc:
                 continue
             a = acc[kind]
             a['clips'] += 1
             a['dist'] += dist
             a['reflen'] += reflen
+            a['dist_kept'] += dist_kept
+            a['reflen_kept'] += reflen_kept
             a['hit'] += hit
             a['total'] += total
             a['fffd'] += d['fffd']
@@ -186,6 +207,7 @@ def score_records(records, hyps, terms, raws=None):
         kind: {
             'clips': a['clips'],
             'cer': a['dist'] / a['reflen'] if a['reflen'] else None,
+            'cer_kept': a['dist_kept'] / a['reflen_kept'] if a['reflen_kept'] else None,
             'term_recall': a['hit'] / a['total'] if a['total'] else None,
             'term_hit': a['hit'],
             'term_total': a['total'],
@@ -211,13 +233,15 @@ def print_table(results, file=None):
     file = file or sys.stdout
     names = list(results)
     width = max([len('profile')] + [len(n) for n in names])
-    print(f"{'profile':<{width}}  {'kind':<5} {'clips':>5} {'CER':>8} {'term-recall':>20} "
-          f"{'U+FFFD':>6} {'loops':>5}", file=file)
+    # CER: fillers removed from both sides (primary); CER(kept): fillers left in.
+    print(f"{'profile':<{width}}  {'kind':<8} {'clips':>5} {'CER':>8} {'CER(kept)':>9} "
+          f"{'term-recall':>20} {'U+FFFD':>6} {'loops':>5}", file=file)
     for name in names:
-        for kind in KINDS:
+        for kind in ROWS:
             r = results[name][kind]
-            print(f"{name:<{width}}  {kind:<5} {r['clips']:>5} {_pct(r['cer']):>8} "
-                  f"{_recall(r):>20} {r['fffd']:>6} {r['loops']:>5}", file=file)
+            print(f"{name:<{width}}  {kind:<8} {r['clips']:>5} {_pct(r['cer']):>8} "
+                  f"{_pct(r['cer_kept']):>9} {_recall(r):>20} {r['fffd']:>6} {r['loops']:>5}",
+                  file=file)
 
 
 # --- worker side ---------------------------------------------------------------------

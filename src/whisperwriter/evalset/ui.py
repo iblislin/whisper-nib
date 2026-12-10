@@ -6,11 +6,26 @@ Qt front end for building the eval set: blind listening and read-aloud.
 Two windows, one store (``evalset.store``):
 
 - ``ListenWindow``: plays one of the user's own past recordings and asks what was said.
-  Nothing a model heard is ever shown; this module never reads index.tsv itself (only the
-  store does, and it returns file names and durations, never text), so the typed reference
-  cannot be anchored by a transcript.
+  Nothing the app's own models heard is ever shown; this module never reads index.tsv itself
+  (only the store does, and it returns file names and durations, never text), so the typed
+  reference cannot be anchored by their transcripts. The one exception is a DRAFT from a
+  third-party model (the stock large-v3-turbo, in no comparison) that tools/evalset_drafts.py
+  may have left in ``<recordings>/evalset/drafts.jsonl``: it prefills the box, a line says so,
+  and the saved row is flagged ``assisted`` so scoring can split it from the blind clips.
 - ``ReadWindow``: shows a script sentence, records the user reading it, and saves the take
   with an editable reference (the user may read something other than what was printed).
+
+Both windows end with a 「已完成」 list of the clips saved so far. Opening one (a click) plays
+its saved audio, puts its text in the box and turns Save into 「更新」: an update appends a new
+version of the row (``store.update_clip``), and 「退回待標清單」 withdraws the clip back to the
+to-do queue (``store.withdraw_clip``) after a confirmation. History is never rewritten. The
+clip that was being labelled is parked meanwhile and comes back, with its typed text, when
+the edit is over.
+
+References are typed WITHOUT filler words (a hint under the box says so); scoring drops the
+same fillers from both sides (``metrics.strip_fillers``). Saving a long clip with (nearly)
+the draft as it was asks first, because a draft shown but not really checked is the one way
+a blind-ish label goes wrong.
 
 Audio playback and recording sit behind ``play`` and ``Recorder`` so tests can swap them.
 Every temporary wav (a ±3 s seek slice, a replay of a fresh take) lives in
@@ -19,6 +34,7 @@ longer playing.
 """
 import glob
 import os
+import re
 import subprocess
 import tempfile
 import threading
@@ -27,13 +43,15 @@ import time
 import numpy as np
 import sounddevice as sd
 import soundfile as sf
-from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtGui import QCursor, QFont, QGuiApplication, QShortcut
+from PySide6.QtCore import QEvent, QObject, Qt, Signal
+from PySide6.QtGui import QCursor, QFont, QGuiApplication, QShortcut, QTextCursor
 from PySide6.QtWidgets import (
-    QApplication, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
+    QApplication, QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea,
+    QVBoxLayout, QWidget,
 )
 
-from whisperwriter.evalset import store
+from whisperwriter.evalset import metrics, store
+from whisperwriter.semantic_qt import Modal, Table
 from whisperwriter.ui.tokens import (
     BODY_BACKGROUND, ERROR_TEXT, LABEL_TEXT, PAGE_BACKGROUND, TEXT, px,
 )
@@ -41,8 +59,25 @@ from whisperwriter.ui.tokens import (
 # Same size as the correction popup (src/whisperwriter/ui/correction_popup.py).
 FONT_POINT_SIZE = 13
 SEEK_SECONDS = 3.0
+PAUSE_SHORTCUT = 'Ctrl+P'
+DRAFT_TEXT = '草稿：原版 large-v3-turbo（請改到正確）'
+DRAFT_FONT_EM = 0.85
+PAUSE_TEXT = '暫停 (Ctrl+P)'
+RESUME_TEXT = '繼續 (Ctrl+P)'
 SAMPLE_RATE = 16000  # what src/whisperwriter/result_thread.py records at
 TMP_PREFIX = '.tmp-'
+FILLER_HINT = '贅詞（嗯、呃…）不用打'
+# Saving a clip longer than this with the draft left within this many edits of itself asks
+# first (2026-12-11: a 48 s clip was saved with one character changed, 16 s after the last).
+LONG_CLIP_SECONDS = 20.0
+NEAR_DRAFT_EDITS = 2
+SAVE_TEXT = '儲存'
+UPDATE_TEXT = '更新'
+DONE_COLUMNS = ('編號', '類型', '長度', '內容')
+DONE_STRETCH = (2, 3, 3, 10)
+DONE_SNIPPET_CHARS = 20
+KIND_BLIND = '盲聽'
+KIND_ASSISTED = '有草稿'
 # Lengths in em of the window's 13 pt font (ui-design.md: sizes are relative, like CSS rem);
 # at 13 pt / 96 DPI (17 px) they are the earlier 640 px width, 120 px reference box,
 # 10/10/10/8 px margins, 8 px spacing and 24 px pointer inset.
@@ -51,6 +86,8 @@ REF_EDIT_HEIGHT_EM = 7.0
 MARGINS_EM = (0.6, 0.6, 0.6, 0.47)
 SPACING_EM = 0.47
 POINTER_INSET_EM = 1.4
+DONE_LIST_MIN_HEIGHT_EM = 12.0
+DONE_LIST_MAX_HEIGHT_EM = 16.0
 
 BUCKET_LABELS = (('short', '短'), ('mid', '中'), ('long', '長'))
 BUCKET_RANGES = {'short': '短（3–10 秒）', 'mid': '中（10–30 秒）', 'long': '長（超過 30 秒）'}
@@ -79,6 +116,14 @@ def stop_playback():
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.wait()
+
+
+def confirm(parent, title, text, yes=None, no=None):
+    """Ask a yes/no question in the themed modal; True when ``yes`` was chosen.
+
+    The windows reach the modal only through this function, so a test can replace it.
+    """
+    return Modal.confirm(parent, title, text, yes=yes, no=no)
 
 
 def play(wav_path):
@@ -147,13 +192,30 @@ class _RefEdit(QPlainTextEdit):
         super().keyPressEvent(event)
 
 
+def _clip_number(row):
+    """The number in a clip id ('free-007' -> '7'), or '' for a row without one."""
+    found = re.search(r'(\d+)$', str(row.get('id') or ''))
+    return str(int(found.group(1))) if found else ''
+
+
 class _EvalWindow(QWidget):
-    """What both windows share: look, status line, playback and temp-file hygiene."""
+    """What both windows share: look, status line, playback and temp-file hygiene, and the
+    「已完成」 list with the edit mode that opens a saved clip again."""
+
+    # what the subclass's clips are, and what its buttons say while editing
+    _done_kind = None
+    _save_text = SAVE_TEXT
+    _update_text = UPDATE_TEXT
+    _withdraw_text = '退回待標清單'
 
     def __init__(self, rec_dir, title):
         super().__init__(None)
         self._rec_dir = rec_dir
         self._tmp = None
+        self._editing = None         # latest row of the saved clip being edited, else None
+        self._stash = None           # the clip that was being labelled while one is edited
+        self._done_ids = []
+        self._done_shown = None      # (rows, ids) the 「已完成」 table was last built from
         # A plain Dialog window, as the correction popup: a tiling window manager floats it
         # at its own size. Unlike the popup this is the application's only window, so the
         # default WA_QuitOnClose stays on: closing it ends the program.
@@ -162,10 +224,12 @@ class _EvalWindow(QWidget):
         self.setObjectName('evalWindow')
         # BODY_BACKGROUND behind white boxes, as in the correction popup (were #fafafa,
         # #212121, #ffffff)
+        # Only the labels marked evalPlain are restyled here: the 「已完成」 table's cells are
+        # labels too, and a window rule on every QLabel would paint over the table's stripes.
         self.setStyleSheet(
             f'#evalWindow {{ background: {BODY_BACKGROUND}; }}'
-            f'QLabel, QPlainTextEdit {{ color: {TEXT}; background: {PAGE_BACKGROUND}; }}'
-            'QLabel { background: transparent; }')
+            f'QPlainTextEdit {{ color: {TEXT}; background: {PAGE_BACKGROUND}; }}'
+            f'QLabel[evalPlain="true"] {{ color: {TEXT}; background: transparent; }}')
         font = QFont()
         font.setPointSize(FONT_POINT_SIZE)
         self.setFont(font)
@@ -175,10 +239,10 @@ class _EvalWindow(QWidget):
         self.layout_.setContentsMargins(*(self.em(m) for m in MARGINS_EM))
         self.layout_.setSpacing(self.em(SPACING_EM))
 
-        self.progress_label = QLabel('')
+        self.progress_label = self._plain_label('')
         self.layout_.addWidget(self.progress_label)
 
-        self.done_label = QLabel('')
+        self.done_label = self._plain_label('')
         self.done_label.setAlignment(Qt.AlignCenter)
         self.done_label.setWordWrap(True)
         self.done_label.hide()
@@ -189,16 +253,206 @@ class _EvalWindow(QWidget):
         self.ref_edit.setTabChangesFocus(True)
         self.layout_.addWidget(self.ref_edit)
 
+        # Right under the box: references are typed without filler words.
+        self.filler_hint_label = self._plain_label(FILLER_HINT)
+        self.filler_hint_label.setStyleSheet(
+            INFO_STYLE + f'font-size: {self.em(DRAFT_FONT_EM)}px;')
+        self.layout_.insertWidget(self.layout_.indexOf(self.ref_edit) + 1,
+                                  self.filler_hint_label)
+
         # Appended by the subclass between the editor and the status line.
-        self.status_label = QLabel('')
+        self.status_label = self._plain_label('')
         self.status_label.setWordWrap(True)
         self.status_label.setStyleSheet(INFO_STYLE)
+
+        self._build_edit_widgets()
+        self._build_done_list()
 
         self._drop_stale_tmp()
 
     def em(self, value):
         """An em length in logical pixels of this window's font."""
         return px(value, max(1, self.fontInfo().pixelSize()))
+
+    def _plain_label(self, text):
+        label = QLabel(text)
+        label.setProperty('evalPlain', True)
+        return label
+
+    # -- the 「已完成」 list and edit mode ------------------------------------------------
+
+    def _build_edit_widgets(self):
+        """The parts that only show while a saved clip is open: a line saying so, 「返回」 and
+        the withdraw button. The subclass puts ``edit_label`` near the box and ``edit_bar``
+        under its own buttons."""
+        self.edit_label = self._plain_label('')
+        self.edit_label.setStyleSheet(INFO_STYLE + f'font-size: {self.em(DRAFT_FONT_EM)}px;')
+        self.edit_label.hide()
+        self.cancel_edit_button = self._make_button('返回', self.cancel_edit)
+        self.withdraw_button = self._make_button(self._withdraw_text, self.withdraw)
+        self.edit_bar = QHBoxLayout()
+        self.edit_bar.addWidget(self.cancel_edit_button)
+        self.edit_bar.addWidget(self.withdraw_button)
+        self.edit_bar.addStretch(1)
+        self.cancel_edit_button.hide()
+        self.withdraw_button.hide()
+
+    def _build_done_list(self):
+        self.done_title = self._plain_label('')
+        self.done_table = Table(list(DONE_COLUMNS), stretch=DONE_STRETCH)
+        self._done_scroll = QScrollArea()
+        self._done_scroll.setWidgetResizable(True)
+        self._done_scroll.setFrameShape(QFrame.NoFrame)
+        self._done_scroll.setWidget(self.done_table)
+        self._done_scroll.setMinimumHeight(self.em(DONE_LIST_MIN_HEIGHT_EM))
+        self._done_scroll.setMaximumHeight(self.em(DONE_LIST_MAX_HEIGHT_EM))
+
+    def _finish_layout(self):
+        """Called by the subclass once its own rows are in: the edit buttons, then the list."""
+        self.layout_.addLayout(self.edit_bar)
+        self.layout_.addWidget(self.status_label)
+        self.layout_.addWidget(self.done_title)
+        self.layout_.addWidget(self._done_scroll)
+        self._refresh_done_list()
+
+    @property
+    def editing_id(self):
+        return None if self._editing is None else self._editing.get('id')
+
+    def _refresh_done_list(self):
+        clips = store.saved_clips(self._rec_dir, self._done_kind)
+        rows, self._done_ids = [], []
+        for clip in clips:
+            ref = ' '.join(str(clip.get('ref') or '').split())
+            if len(ref) > DONE_SNIPPET_CHARS:
+                ref = ref[:DONE_SNIPPET_CHARS] + '…'
+            rows.append([_clip_number(clip),
+                         KIND_ASSISTED if store.is_assisted(clip) else KIND_BLIND,
+                         f"{float(clip.get('duration') or 0.0):.1f} 秒", ref])
+            self._done_ids.append(clip.get('id'))
+        self.done_title.setText(f'已完成（{len(clips)} 段）')
+        shown = (rows, list(self._done_ids))
+        if shown == self._done_shown:
+            return           # Table.set_rows reparents every old cell: do not pay for no change
+        self._done_shown = shown
+        self.done_table.set_rows(rows)
+        for r in range(self.done_table.row_count()):
+            for c in range(self.done_table.column_count()):
+                cell = self.done_table.cell(r, c)
+                cell.setProperty('evalRow', r)
+                cell.installEventFilter(self)
+                if self._done_ids[r]:
+                    cell.setCursor(Qt.PointingHandCursor)
+        self._done_scroll.setVisible(bool(rows))
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
+            row = obj.property('evalRow')
+            if isinstance(row, int) and 0 <= row < len(self._done_ids) and self._done_ids[row]:
+                self.open_done(self._done_ids[row])
+                return True
+        return super().eventFilter(obj, event)
+
+    def _can_open(self):
+        """Whether a saved clip may be opened right now (the subclass says no while it is
+        loading or recording)."""
+        return True
+
+    def open_done(self, clip_id):
+        """Open the saved clip ``clip_id``: play it, load its text, turn Save into 「更新」."""
+        if not self._can_open():
+            return
+        row = store.get_clip(self._rec_dir, clip_id)
+        if row is None or row.get('kind') != self._done_kind:
+            return
+        if self._editing is None:
+            self._stash = self._stash_pending()
+        self._editing = row
+        self._hide_done_screen()
+        self._begin_edit(row)
+        self.ref_edit.setPlainText(row.get('ref') or '')
+        self.ref_edit.moveCursor(QTextCursor.End)
+        self.edit_label.setText(f'編輯已儲存的第 {_clip_number(row)} 段（改完按「{UPDATE_TEXT}」）')
+        self.edit_label.show()
+        self.cancel_edit_button.show()
+        self.withdraw_button.show()
+        self.cancel_edit_button.setEnabled(True)
+        self.withdraw_button.setEnabled(True)
+        self.save_button.setText(self._update_text)
+        self._after_edit_state()
+        self.ref_edit.setFocus()
+        self._set_status('')
+
+    def _hide_done_screen(self):
+        self.done_label.hide()
+        self.ref_edit.show()
+        self.ref_edit.setEnabled(True)
+        self.filler_hint_label.show()
+
+    def _leave_edit(self):
+        """Back to what was being labelled before the clip was opened."""
+        self._editing = None
+        self.edit_label.hide()
+        self.cancel_edit_button.hide()
+        self.withdraw_button.hide()
+        self.save_button.setText(self._save_text)
+        stash, self._stash = self._stash, None
+        self._restore_pending(stash)
+        self._refresh_done_list()
+
+    def cancel_edit(self):
+        if self._editing is not None:
+            self._leave_edit()
+
+    def _update(self):
+        """Save the edited text of the open clip as a new version of its row."""
+        row = self._editing
+        ref = self._reference_text()
+        if row is None or not ref or ref == (row.get('ref') or '').strip():
+            return
+        try:
+            store.update_clip(self._rec_dir, row['id'], ref)
+        except (ValueError, OSError) as exc:
+            self._set_status(f'更新失敗：{exc}', error=True)
+            return
+        self._leave_edit()
+        self._set_status(f'已更新第 {_clip_number(row)} 段')
+
+    def withdraw(self):
+        """Take the open clip back out of the eval set, after asking."""
+        row = self._editing
+        if row is None:
+            return
+        number = _clip_number(row)
+        if not confirm(self, '退回待標清單',
+                       f'把第 {number} 段退回待標清單？它會從「已完成」拿掉，錄音之後可以重新標。\n'
+                       '已存的文字和這次的修改都還留在紀錄檔裡，不會被刪掉。',
+                       yes='退回', no='不要'):
+            return
+        try:
+            store.withdraw_clip(self._rec_dir, row['id'])
+        except (ValueError, OSError) as exc:
+            self._set_status(f'退回失敗：{exc}', error=True)
+            return
+        self._after_withdraw(row)
+        self._leave_edit()
+        self._set_status(f'已把第 {number} 段退回待標清單')
+
+    # Hooks the two windows fill in.
+    def _stash_pending(self):
+        return None
+
+    def _begin_edit(self, row):
+        """Start playing the clip and park whatever the window was doing."""
+
+    def _after_edit_state(self):
+        """Refresh buttons after the edit widgets changed."""
+
+    def _restore_pending(self, stash):
+        """Put back what ``_stash_pending`` returned."""
+
+    def _after_withdraw(self, row):
+        """Make the withdrawn clip available to this window's queue again."""
 
     # -- status ----------------------------------------------------------------
 
@@ -210,6 +464,7 @@ class _EvalWindow(QWidget):
         self.done_label.setText(message)
         self.done_label.show()
         self.ref_edit.hide()
+        self.filler_hint_label.hide()
         for button in self._action_buttons():
             button.setEnabled(False)
 
@@ -307,6 +562,10 @@ class _EvalWindow(QWidget):
 class ListenWindow(_EvalWindow):
     """Blind listening: hear a past recording, type what was said."""
 
+    _done_kind = 'free'
+    _save_text = '儲存 (Ctrl+Enter)'
+    _update_text = '更新 (Ctrl+Enter)'
+
     def __init__(self, rec_dir):
         super().__init__(rec_dir, 'WhisperNib evalset - listen')
         self.current_wav = None
@@ -316,29 +575,45 @@ class ListenWindow(_EvalWindow):
         self.is_ready = False
         self._play_offset = 0.0
         self._play_started = None
+        self._paused_at = None       # seconds into the clip while paused, else None
+        self._drafts = {}            # wav -> {'draft', 'draft_model'} from evalset/drafts.jsonl
+        self._draft = None           # the draft shown with the current clip, else None
 
         row = QHBoxLayout()
         self.play_button = self._make_button('▶ 播放', self.replay)
+        self.pause_button = self._make_button(PAUSE_TEXT, self.toggle_pause)
         self.back_button = self._make_button('−3 秒', lambda: self.seek(-SEEK_SECONDS))
         self.forward_button = self._make_button('+3 秒', lambda: self.seek(SEEK_SECONDS))
-        for button in (self.play_button, self.back_button, self.forward_button):
+        for button in (self.play_button, self.pause_button, self.back_button,
+                       self.forward_button):
             row.addWidget(button)
         row.addStretch(1)
         self.layout_.insertLayout(self.layout_.indexOf(self.ref_edit), row)
 
+        # Says that the box holds a third-party model's draft; shown only with one.
+        self.draft_label = self._plain_label('')
+        self.draft_label.setStyleSheet(INFO_STYLE + f'font-size: {self.em(DRAFT_FONT_EM)}px;')
+        self.draft_label.hide()
+        self.layout_.insertWidget(self.layout_.indexOf(self.ref_edit), self.draft_label)
+        # Same place, same look: says that the box holds a saved clip, not a new one.
+        self.layout_.insertWidget(self.layout_.indexOf(self.ref_edit), self.edit_label)
+
         bottom = QHBoxLayout()
-        self.save_button = self._make_button('儲存 (Ctrl+Enter)', self.save)
+        self.save_button = self._make_button(self._save_text, self.save)
         self.skip_button = self._make_button('略過', self.skip)
         bottom.addWidget(self.save_button)
         bottom.addWidget(self.skip_button)
         bottom.addStretch(1)
         bottom.addWidget(self._make_quit_button())
         self.layout_.addLayout(bottom)
-        self.layout_.addWidget(self.status_label)
+        self._finish_layout()
 
         self.ref_edit.textChanged.connect(self._update_save_enabled)
         QShortcut('Ctrl+Return', self, activated=self.save)
         QShortcut('Ctrl+Enter', self, activated=self.save)
+        # Pause while typing without leaving the text box. Not Ctrl+Space: Chinese input
+        # methods use it to switch modes.
+        QShortcut(PAUSE_SHORTCUT, self, activated=self.toggle_pause)
 
         self._set_controls_enabled(False)
         self.ref_edit.setEnabled(False)
@@ -370,6 +645,7 @@ class ListenWindow(_EvalWindow):
     def _on_loaded(self, queue):
         self._queue = list(queue)
         self._initial_candidates = len(self._queue)
+        self._drafts = store.load_drafts(self._rec_dir)
         self.is_ready = True
         self.ref_edit.setEnabled(True)
         self._load_next()
@@ -396,8 +672,12 @@ class ListenWindow(_EvalWindow):
         self._update_save_enabled()
 
     def _update_save_enabled(self):
-        self.save_button.setEnabled(
-            self.current_wav is not None and bool(self.ref_edit.toPlainText().strip()))
+        text = self.ref_edit.toPlainText().strip()
+        enabled = self.current_wav is not None and bool(text)
+        if self._editing is not None:
+            # 「更新」 has nothing to do until the text differs from the saved one
+            enabled = enabled and text != (self._editing.get('ref') or '').strip()
+        self.save_button.setEnabled(enabled)
 
     def _next_clip(self, done):
         """Pop the next queued clip whose bucket still has quota left, or None.
@@ -427,23 +707,46 @@ class ListenWindow(_EvalWindow):
 
     def _load_next(self):
         self._refresh_progress()
+        self._refresh_done_list()
         self._release()
         done = store.progress(self._rec_dir)
         clip = self._next_clip(done)
         if clip is None:
             self.current_wav = None
+            self._show_draft(None)
             self._show_done(self._done_message(done))
             return
         self.current_wav, self._duration = clip
-        self.ref_edit.clear()
+        self._show_draft(self._drafts.get(self.current_wav))
         self._set_controls_enabled(True)
         self._set_status('')
         self.ref_edit.setFocus()
         self._start_playback(0.0)
 
+    def _show_draft(self, draft):
+        """Fill the box for the clip that is about to be shown.
+
+        ``draft`` is the clip's ``{'draft', 'draft_model'}`` or None. With one the box holds
+        the draft (cursor at the start, still editable) under a line saying what it is;
+        without one the box is empty and the line hidden, so a draft never carries over from
+        the previous clip. Only the clip's own draft is ever looked up, by its wav name.
+        """
+        self._draft = draft
+        if draft is None:
+            self.ref_edit.clear()
+            self.draft_label.setText('')
+            self.draft_label.hide()
+            return
+        self.ref_edit.setPlainText(draft['draft'])
+        self.ref_edit.moveCursor(QTextCursor.Start)
+        self.draft_label.setText(DRAFT_TEXT)
+        self.draft_label.show()
+
     # -- playback ----------------------------------------------------------------
 
     def _clip_path(self):
+        if self._editing is not None:      # a saved clip lives in evalset/, not in rec_dir
+            return os.path.join(self._rec_dir, store.EVAL_SUBDIR, self.current_wav)
         return os.path.join(self._rec_dir, self.current_wav)
 
     def _start_playback(self, offset):
@@ -470,8 +773,32 @@ class ListenWindow(_EvalWindow):
         if self._play(path):
             self._play_offset = offset
             self._play_started = time.monotonic()
+            self._set_paused(None)
+
+    def _set_paused(self, at):
+        self._paused_at = at
+        if hasattr(self, 'pause_button'):
+            self.pause_button.setText(RESUME_TEXT if at is not None else PAUSE_TEXT)
+
+    def toggle_pause(self):
+        """Pause where the clip is now, or resume from there (the seek path, so it works with
+        players that cannot pause)."""
+        if self.current_wav is None:
+            return
+        if self._paused_at is not None:
+            self._start_playback(self._paused_at)
+            return
+        if self._play_started is None:
+            return
+        at = self._position()
+        stop_playback()
+        self._drop_tmp()
+        self._play_started = None
+        self._set_paused(at)
 
     def _position(self):
+        if self._paused_at is not None:
+            return self._paused_at
         if self._play_started is None:
             return 0.0
         pos = self._play_offset + (time.monotonic() - self._play_started)
@@ -491,12 +818,36 @@ class ListenWindow(_EvalWindow):
 
     # -- decisions ---------------------------------------------------------------
 
+    def _near_draft(self, ref):
+        """Whether ``ref`` is the draft shown for a long clip, give or take a character or two.
+
+        A clip over ``LONG_CLIP_SECONDS`` with a draft whose text was left (nearly) as it came
+        is the mis-click this guards against: nobody checks 48 s of speech in 16 s.
+        """
+        if self._draft is None or self._duration <= LONG_CLIP_SECONDS:
+            return False
+        return metrics.edit_distance(ref, self._draft['draft'].strip()) <= NEAR_DRAFT_EDITS
+
     def save(self):
+        if self._editing is not None:
+            self._update()
+            return
         ref = self._reference_text()
         if self.current_wav is None or not ref:
             return
+        if self._near_draft(ref) and not confirm(
+                self, '確認儲存',
+                f'這段錄音有 {self._duration:.0f} 秒，你打的字和草稿幾乎一樣'
+                f'（最多差 {NEAR_DRAFT_EDITS} 個字）。\n整段都聽過、確定草稿是對的嗎？',
+                yes='確定，儲存', no='再聽一次'):
+            return
         try:
-            store.save_clip(self._rec_dir, kind='free', ref=ref, source_wav=self.current_wav)
+            # A shown draft makes the clip assisted even if the box was cleared and retyped:
+            # the person saw it either way.
+            extra = ({} if self._draft is None else
+                     {'draft': self._draft['draft'], 'draft_model': self._draft['draft_model']})
+            store.save_clip(self._rec_dir, kind='free', ref=ref, source_wav=self.current_wav,
+                            **extra)
         except (ValueError, OSError, RuntimeError) as exc:
             self._set_status(f'儲存失敗：{exc}', error=True)
             return
@@ -511,6 +862,41 @@ class ListenWindow(_EvalWindow):
             self._set_status(f'略過失敗：{exc}', error=True)
             return
         self._load_next()
+
+    # -- editing a saved clip ----------------------------------------------------------
+
+    def _can_open(self):
+        return self.is_ready
+
+    def _stash_pending(self):
+        """Park the clip being labelled, with the text typed so far. It was already popped
+        off the queue, so it goes back on the queue's head when the edit is over."""
+        clip = None if self.current_wav is None else (self.current_wav, self._duration)
+        return {'clip': clip, 'text': self.ref_edit.toPlainText()}
+
+    def _begin_edit(self, row):
+        self._release()
+        self.current_wav = row['wav']
+        self._duration = float(row.get('duration') or 0.0)
+        self._show_draft(None)
+        self._set_controls_enabled(True)
+        self.skip_button.setEnabled(False)
+        self._start_playback(0.0)
+
+    def _after_edit_state(self):
+        self._update_save_enabled()
+
+    def _restore_pending(self, stash):
+        if stash is not None and stash['clip'] is not None:
+            self._queue.insert(0, stash['clip'])
+        self._load_next()
+        if stash is not None and stash['clip'] is not None \
+                and self.current_wav == stash['clip'][0]:
+            self.ref_edit.setPlainText(stash['text'])
+
+    def _after_withdraw(self, row):
+        # Behind the clip that was being labelled (put back at the head by _restore_pending).
+        self._queue.insert(0, (row['source_wav'], float(row.get('duration') or 0.0)))
 
 
 def load_script(path):
@@ -528,10 +914,14 @@ def load_script(path):
 class ReadWindow(_EvalWindow):
     """Read-aloud: record the user reading a script sentence."""
 
+    _done_kind = 'read'
+    _withdraw_text = '退回待念'
+
     def __init__(self, rec_dir, script_path):
         super().__init__(rec_dir, 'WhisperNib evalset - read')
         self._script_total = 0
         self._pending = []
+        self._script_text = {}       # script line -> sentence, to put a withdrawn line back
         self._line = None
         self._audio = None
         self._recorder = None
@@ -539,23 +929,24 @@ class ReadWindow(_EvalWindow):
         # Space starts the recording instead of typing a space into the reference.
         self.setFocusPolicy(Qt.StrongFocus)
 
-        hint = QLabel('Space 開始／停止錄音　Esc 離開文字框　Ctrl+Enter 儲存')
+        hint = self._plain_label('Space 開始／停止錄音　Esc 離開文字框　Ctrl+Enter 儲存')
         hint.setWordWrap(True)
         self.layout_.insertWidget(self.layout_.indexOf(self.ref_edit), hint)
         self.hint_label = hint
+        self.layout_.insertWidget(self.layout_.indexOf(self.ref_edit), self.edit_label)
 
         row = QHBoxLayout()
         self.record_button = self._make_button('● 錄音', self.toggle_record)
         self.replay_button = self._make_button('▶ 重播', self.replay)
         self.rerecord_button = self._make_button('重錄', self.rerecord)
-        self.save_button = self._make_button('儲存', self.save)
+        self.save_button = self._make_button(self._save_text, self.save)
         for button in (self.record_button, self.replay_button, self.rerecord_button,
                        self.save_button):
             row.addWidget(button)
         row.addStretch(1)
         row.addWidget(self._make_quit_button())
         self.layout_.addLayout(row)
-        self.layout_.addWidget(self.status_label)
+        self._finish_layout()
 
         self.ref_edit.textChanged.connect(self._refresh_buttons)
         QShortcut('Ctrl+Return', self, activated=self.save)
@@ -569,6 +960,7 @@ class ReadWindow(_EvalWindow):
             self._show_done('沒有句子可念')
             return
         self._script_total = len(script)
+        self._script_text = dict(script)
         saved = store.saved_script_lines(rec_dir)
         self._pending = [(i, s) for i, s in script if i not in saved]
         self._load_next()
@@ -589,9 +981,18 @@ class ReadWindow(_EvalWindow):
         self.rerecord_button.setEnabled(idle and has_audio)
         self.save_button.setEnabled(
             idle and has_audio and bool(self.ref_edit.toPlainText().strip()))
+        if self._editing is not None:
+            # An open saved clip has no line and no take: replay plays the saved audio and
+            # 「更新」 waits for a changed text. (_begin_edit clears the line, so the
+            # recording buttons above are already off.)
+            text = self.ref_edit.toPlainText().strip()
+            self.replay_button.setEnabled(True)
+            self.save_button.setEnabled(
+                bool(text) and text != (self._editing.get('ref') or '').strip())
 
     def _load_next(self):
         self._release()
+        self._refresh_done_list()
         self._audio = None
         if not self._pending:
             self._line = None
@@ -662,6 +1063,9 @@ class ReadWindow(_EvalWindow):
         self._refresh_buttons()
 
     def replay(self):
+        if self._editing is not None:      # the saved take, straight from evalset/
+            self._play(os.path.join(self._rec_dir, store.EVAL_SUBDIR, self._editing['wav']))
+            return
         if self._audio is None or self.recording:
             return
         try:
@@ -680,6 +1084,9 @@ class ReadWindow(_EvalWindow):
     # -- decision ----------------------------------------------------------------
 
     def save(self):
+        if self._editing is not None:
+            self._update()
+            return
         ref = self._reference_text()
         if self._line is None or self._audio is None or self.recording or not ref:
             return
@@ -691,6 +1098,44 @@ class ReadWindow(_EvalWindow):
             self._set_status(f'儲存失敗：{exc}', error=True)
             return
         self._load_next()
+
+    # -- editing a saved clip ----------------------------------------------------------
+
+    def _can_open(self):
+        return not self.recording
+
+    def _stash_pending(self):
+        """Park the line being read with its take and the text typed so far."""
+        return {'line': self._line, 'audio': self._audio, 'text': self.ref_edit.toPlainText()}
+
+    def _begin_edit(self, row):
+        # No line and no take while a saved clip is open: nothing can be recorded over it.
+        self._release()
+        self._line = None
+        self._audio = None
+        self._play(os.path.join(self._rec_dir, store.EVAL_SUBDIR, row['wav']))
+
+    def _after_edit_state(self):
+        self._refresh_buttons()
+
+    def _restore_pending(self, stash):
+        if stash is None or stash['line'] is None:
+            self._load_next()
+            return
+        self._release()
+        self._line, self._audio = stash['line'], stash['audio']
+        self.progress_label.setText(
+            f'第 {self._script_total - len(self._pending)} / {self._script_total} 句')
+        self.ref_edit.setPlainText(stash['text'])
+        self.ref_edit.clearFocus()
+        self.setFocus()
+        self._set_status('')
+        self._refresh_buttons()
+
+    def _after_withdraw(self, row):
+        line = row.get('script_line')
+        if line in self._script_text:
+            self._pending.insert(0, (line, self._script_text[line]))
 
     def _release(self):
         super()._release()
