@@ -27,26 +27,17 @@ What stays QToolTip (the same theme-styled `QToolTip` as before; `popup_text` st
 - A tooltip no position fits (a tiny window).
 - A tooltip answered by something other than a widget (a QTabBar tab, a QMenu action).
 
-Text layout: fomantic-qt 0.1.0 / 0.2.0 `Popup` wraps at spaces only and folds newlines into
-spaces, which would run a Chinese sentence out of the popup and lose a paragraph break. The
-`TipPopup` here lays the text out itself (`wrap_paragraph`): a break between any two CJK
-characters, none before a closing punctuation mark or after an opening one, a newline is a line
-break. The measuring and painting calls are fomantic-qt's own, so the box is exactly its box.
-That wrapper belongs upstream (`fomantic_qt._textflow.wrap`); when it lands there, this module's
-layout shrinks to a call.
+Text layout, `max-width` and the position of a right-aligned popup over a narrow target are
+fomantic-qt's own (0.2.1): CJK line breaking with kinsoku, a newline as a line break, a maximum
+width that follows the configured root em, and `place()` pointing the arrow at the target's
+centre. What `TipPopup` adds is only what a tooltip needs and the library's `Popup` does not
+know: an anchor rectangle inside the target, a boundary cut to the screen, and no focus.
 """
-import dataclasses
-
 import shiboken6
 from fomantic_qt import popup as fomantic_popup
-from fomantic_qt._box import text_width
-from fomantic_qt._textflow import lu_floor, lu_round, max_content
-from fomantic_qt.config import root_px
 from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, QTimer
 from PySide6.QtGui import Qt     # the QtGui flavour of Qt carries Qt.mightBeRichText
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QToolTip, QWidget
-
-from whisperwriter.ui import tokens
 
 from .colour import popup_text
 
@@ -59,117 +50,16 @@ DISMISS = frozenset({
 LIFETIME_BASE_MS = 10000
 LIFETIME_PER_CHAR_MS = 40
 
-_CJK_RANGES = ((0x2E80, 0x303F), (0x3040, 0x30FF), (0x3100, 0x312F), (0x3400, 0x4DBF),
-               (0x4E00, 0x9FFF), (0xAC00, 0xD7AF), (0xF900, 0xFAFF), (0xFE30, 0xFE4F),
-               (0xFF00, 0xFFEF), (0x20000, 0x2FFFF))
-_CLOSING = set('，。、；：？！．）〕］｝」』】〉》…‧～ー')   # never the first character of a line
-_OPENING = set('（〔［｛「『【〈《')                     # never the last character of a line
-
-
-def _is_cjk(char):
-    code = ord(char)
-    return any(low <= code <= high for low, high in _CJK_RANGES)
-
-
-def break_units(paragraph):
-    """A paragraph as (space_before, text) units that may be separated by a line break.
-
-    A Latin word is one unit; every CJK character is one; a closing mark is glued to the
-    unit before it and an opening mark to the unit after it, so neither can be left alone at
-    the wrong end of a line."""
-    units = []
-    pending_space, pending_open, in_word = False, '', False
-    for char in paragraph:
-        if char.isspace():
-            pending_space, in_word = True, False
-        elif _is_cjk(char):
-            in_word = False
-            if char in _CLOSING and units and not pending_space:
-                units[-1][1] += char
-            elif char in _OPENING:
-                pending_open += char
-            else:
-                units.append([pending_space, pending_open + char])
-                pending_space, pending_open = False, ''
-        elif in_word and not pending_space:
-            units[-1][1] += char
-        else:
-            units.append([pending_space, pending_open + char])
-            pending_space, pending_open, in_word = False, '', True
-    if pending_open:
-        units.append([pending_space, pending_open])
-    return [(space, text) for space, text in units]
-
-
-def wrap_paragraph(paragraph, width, px_size, weight):
-    """Greedy wrap of one paragraph (no newline in it) into lines no wider than `width`; a
-    unit wider than the line stays whole on a line of its own."""
-    units = break_units(paragraph)
-    if not units:
-        return ['']
-    lines, current = [], ''
-    for space, text in units:
-        candidate = current + (' ' if space and current else '') + text
-        if not current or text_width(candidate, px_size, weight) <= width + 1e-6:
-            current = candidate
-        else:
-            lines.append(current)
-            current = text
-    lines.append(current)
-    return lines
-
-
-def tip_layout(style, text):
-    """fomantic_qt.popup.layout for a tooltip: the same chrome and line box arithmetic, with the
-    CJK-aware wrap and newlines as line breaks."""
-    box = style.box
-    top, right, bottom, left = box.padding
-    border = box.border_width
-    chrome_w = border[3] + left + right + border[1]
-    paragraphs = text.splitlines() or ['']
-    widest = max(max_content(p, box.font_px, box.font_weight) for p in paragraphs)
-    inner = min(widest, style.max_width - chrome_w)
-    lines = [line for p in paragraphs
-             for line in wrap_paragraph(p, inner, box.font_px, box.font_weight)]
-    height = border[0] + lu_floor(top) + lu_floor(bottom) + border[2]
-    height += len(lines) * lu_round(style.line_height)
-    return fomantic_popup.Layout(inner + chrome_w, height, [], lines)
-
-
-def _right_arrow_offset(position, target):
-    """The offset that makes `fomantic_popup.place` point a right-aligned popup at a narrow target.
-
-    For a target no wider than twice `arrow_pixels_from_edge` (a heatmap cell, a chart point)
-    `place` shifts the popup so that the arrow, that many px from the popup's edge, is over the
-    target's centre. For the `left` positions it does; for `top right` / `bottom right` it shifts
-    the popup the other way (the box ends up 2 x (20 - w/2) px too far left, the arrow beside the
-    target, not over it: measured on a 8 px cell, #25). Passing the doubled correction as the
-    initial offset gives x = right - width + (20 - w/2). To go when fomantic-qt fixes `place`."""
-    edge = fomantic_popup.SETTINGS['arrow_pixels_from_edge']
-    if position in ('top right', 'bottom right') and target.width() <= edge * 2:
-        return -2 * (edge - target.width() / 2)
-    return 0.0
-
 
 class TipPopup(fomantic_popup.Popup):
-    """A `Popup` for one tooltip: anchored at a widget or at a rectangle of it, laid out by
-    `tip_layout`, bounded by the window and the screen, never focused."""
+    """A `Popup` for one tooltip: anchored at a widget or at a rectangle of it, bounded by the
+    window and the screen, never focused."""
 
     def __init__(self, target, text, anchor=None):
         super().__init__(target, text, hover=False)
         self._anchor = QRect(anchor) if anchor is not None else None
         self.setFocusPolicy(Qt.NoFocus)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
-
-    def style_now(self):
-        # Fomantic states max-width in px at its 14 px rem; the program's lengths scale with its
-        # one base font (ui-design.md), as `popup_text` did for QToolTip.
-        style = super().style_now()
-        max_width = tokens.scaled(tokens.POPUP_MAX_WIDTH_PX, round(root_px()))
-        return dataclasses.replace(style, max_width=max_width)
-
-    def layout(self):
-        return tip_layout(self.style_now(), self._text)
 
     def target_rect(self):
         if self._anchor is None:
@@ -187,21 +77,6 @@ class TipPopup(fomantic_popup.Popup):
         available = screen.availableGeometry()
         top_left = parent.mapFromGlobal(available.topLeft())
         return rect.intersected(QRectF(QPointF(top_left), available.size()))
-
-    def _find_position(self):
-        """popup.js `set.position` with this class's layout and boundary."""
-        position, tried = self._requested, set()
-        target, boundary = self.target_rect(), self._boundary()
-        for _ in range(fomantic_popup.SETTINGS['max_search_depth'] + 1):
-            style = fomantic_popup.resolve(position, self._size, self._inverted)
-            style = dataclasses.replace(style, max_width=self.style_now().max_width)
-            lay = tip_layout(style, self._text)
-            rect = fomantic_popup.place(position, target, lay.width, lay.height, style.distance,
-                                        _right_arrow_offset(position, target))
-            if not fomantic_popup.offstage(rect, boundary):
-                return position, rect
-            position = fomantic_popup.next_position(position, tried)
-        return None
 
 
 def _alive(obj):
