@@ -16,7 +16,18 @@ if [ ! -x "$VENV/bin/python" ]; then
     echo "whispernib: no Python at $VENV/bin/python; create the venv (docs/dev-setup.md) or point WHISPERNIB_VENV at one" >&2
     exit 1
 fi
-SITE=$("$VENV/bin/python" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')
+# -I (isolated): the caller's directory is not put on sys.path and PYTHON* variables are
+# ignored, so a sysconfig.py or encodings/ planted in the directory the launcher is started
+# from is never imported. The answer must be an absolute path inside the venv before it goes
+# on LD_LIBRARY_PATH.
+SITE=$("$VENV/bin/python" -I -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')
+case "$SITE" in
+    "$VENV"/*) ;;
+    *)
+        echo "whispernib: $VENV/bin/python reports site-packages '$SITE', which is not inside $VENV (WHISPERNIB_VENV must be an absolute path to a venv)" >&2
+        exit 1
+        ;;
+esac
 
 # CTranslate2 dlopen()s libcublas.so.12 and libcudnn.so.9 at inference time, and the
 # pip nvidia wheels drop them inside site-packages where the dynamic loader will not
