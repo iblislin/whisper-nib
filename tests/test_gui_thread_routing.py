@@ -153,6 +153,7 @@ class Base(unittest.TestCase):
                     mock.patch.object(main.WhisperWriterApp, 'create_tray_icon'),
                     mock.patch.object(main.WhisperWriterApp, 'exit_app'),
                     mock.patch.object(main.daily_stats, 'default'),
+                    mock.patch.object(main.token_rate, 'default'),
                     mock.patch.object(main, 'ResultThread', FakeResultThread),
                     mock.patch.object(main.ConfigManager, 'console_print', lambda m: None)]
         for p in patches:
@@ -202,6 +203,12 @@ class Base(unittest.TestCase):
             APP.processEvents()
             return True
         return pump(until)
+
+
+class TheHostHasNoRealStore(Base):
+    def test_the_token_rate_ring_is_not_the_users(self):
+        from whisperwriter import token_rate
+        self.assertNotIsInstance(self.host.token_rates, token_rate.TokenRateStore)
 
 
 class ActivationFromTheListenerThread(Base):

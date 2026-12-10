@@ -126,7 +126,9 @@ systemd-run --user --scope --slice=background.slice --nice=19 -p CPUWeight=20 -p
 
 ```sh
 systemd-run --user --scope --slice=background.slice --nice=19 -p CPUWeight=20 -p MemoryMax=8G -- \
-  taskset -c 4-19 env QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests
+  taskset -c 4-19 env QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -t .
 ```
+
+測試不得寫到使用者真正的資料夾（曾有測試把合成的 token 速率寫進真正的 `~/.config/WhisperWriter/token-rate.bin`，狀態頁的圖表因此失真）。平行執行器替每份設好沙盒（`WW_TEST_SANDBOX`）；`python -m unittest tests.test_x` 與 `discover -s tests -t .` 會因為匯入 `tests/__init__.py` 而自動把 `HOME`／`XDG_*` 換成暫存目錄。**不帶 `-t .` 的 `discover -s tests`（以及 `-p test_x.py` 單一模組）沒有沙盒**：`tests/test_user_dirs_guard.py` 會在整套測試裡失敗並指出這點，單一模組請改用 `-m unittest tests.test_x`。測試裡建出整個 `WhisperWriterApp`（`initialize_components()`）時，要像 `daily_stats.default` 一樣把 `token_rate.default` 換掉。
 
 會起真正的程序或 socket 的測試（單一執行個體、修正視窗的 IPC）一律用 `WHISPERWRITER_IPC_NAME`／`WHISPERWRITER_TEST_PASSWD_HOME`／`WHISPERWRITER_TEST_HOST_ID` 指到自己的暫存目錄，不用固定名稱，平行跑時才不會互相撞到；新寫這類測試請照做。

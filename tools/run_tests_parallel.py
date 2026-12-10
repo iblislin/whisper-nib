@@ -10,7 +10,10 @@ Run the whole test suite in N parallel shards (issue #66).
 
 The serial command keeps working and runs the same tests:
 
-    QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests
+    QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -t .
+
+(`-t .` imports tests/__init__.py, which gives the process a throwaway HOME; see
+tests/test_user_dirs_guard.py.)
 
 How it works:
 
@@ -63,6 +66,8 @@ PATTERN = 'test*.py'
 # The isolated directories each shard gets, as (environment variable, sub-directory).
 ISOLATED_DIRS = (('HOME', 'home'), ('XDG_CONFIG_HOME', 'config'), ('XDG_DATA_HOME', 'data'),
                  ('XDG_CACHE_HOME', 'cache'), ('TMPDIR', 'tmp'))
+
+SANDBOX_ENV = 'WW_TEST_SANDBOX'     # tests/user_dirs_sandbox.py; read by tests/test_user_dirs_guard.py
 
 PROGRESS_PREFIX = '@@ww-progress '
 
@@ -240,6 +245,8 @@ def isolated_env(base_env, shard_root):
         env[variable] = path
     env['QT_QPA_PLATFORM'] = 'offscreen'
     env['PYTHONDONTWRITEBYTECODE'] = '1'
+    # tests/test_user_dirs_guard.py: this is the sandbox the shard's HOME lives in
+    env[SANDBOX_ENV] = shard_root
     return env
 
 

@@ -1,0 +1,44 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+A throwaway home for a test process, so nothing a test writes through the app's own paths
+(app_paths.user_data_dir(): config, token-rate.bin, daily-stats.json ...) can reach the real
+per-user folders.
+
+tools/run_tests_parallel.py gives each shard such a home itself (tools.run_tests_parallel.
+isolated_env, and says so in WW_TEST_SANDBOX). A run that does not go through it --
+`python -m unittest tests.test_x` -- gets one here, from tests/__init__.py, before any test
+module is imported. tests/test_user_dirs_guard.py checks that one of the two applied.
+"""
+import atexit
+import os
+import shutil
+import tempfile
+
+SANDBOX_ENV = 'WW_TEST_SANDBOX'
+# (environment variable, sub-directory), the same set as run_tests_parallel.ISOLATED_DIRS
+HOMES = (('HOME', 'home'), ('XDG_CONFIG_HOME', 'config'), ('XDG_DATA_HOME', 'data'),
+         ('XDG_CACHE_HOME', 'cache'))
+WINDOWS_HOMES = (('USERPROFILE', 'home'), ('APPDATA', 'appdata'), ('LOCALAPPDATA', 'localappdata'))
+
+
+def install(environ=None):
+    """Point the per-user folders at a fresh temp directory, unless a sandbox is already in
+    place. Returns its path. Only HOME-like variables change; the X authority file stays the
+    real one (pynput connects to $DISPLAY at import and would not find it under the new HOME)."""
+    environ = os.environ if environ is None else environ
+    existing = environ.get(SANDBOX_ENV)
+    if existing and os.path.isdir(existing):
+        return existing
+    if 'XAUTHORITY' not in environ and 'HOME' in environ:
+        xauthority = os.path.join(environ['HOME'], '.Xauthority')
+        if os.path.isfile(xauthority):
+            environ['XAUTHORITY'] = xauthority
+    root = tempfile.mkdtemp(prefix='wwt-')
+    for variable, sub in HOMES + (WINDOWS_HOMES if os.name == 'nt' else ()):
+        path = os.path.join(root, sub)
+        os.makedirs(path, mode=0o700, exist_ok=True)
+        environ[variable] = path
+    environ[SANDBOX_ENV] = root
+    atexit.register(shutil.rmtree, root, True)
+    return root

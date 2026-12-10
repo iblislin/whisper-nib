@@ -1,0 +1,92 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+Tests never touch the user's real data: every per-user folder the app resolves
+(app_paths.user_data_dir() and the files in it, ~) lies inside a throwaway sandbox for the
+whole test process. tools/run_tests_parallel.py gives each shard one (WW_TEST_SANDBOX), and
+tests/__init__.py gives one to `python -m unittest tests.test_x` -- the run that once appended
+tens of thousands of tokens/s to the real token-rate.bin.
+
+This module fails when it runs with no sandbox, i.e. under a bare `unittest discover -s tests`:
+use `discover -s tests -t .` (docs/dev-setup.md) or the parallel runner.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_user_dirs_guard
+"""
+import os
+import sys
+import unittest
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+
+from whisperwriter import app_paths  # noqa: E402
+
+HOW = ('no test sandbox: run the suite with tools/run_tests_parallel.py, or '
+       '`python -m unittest discover -s tests -t .`, or `python -m unittest tests.test_x`')
+
+
+def inside(path, root):
+    path, root = os.path.realpath(path), os.path.realpath(root)
+    return os.path.commonpath([path, root]) == root
+
+
+class UserDirsAreASandbox(unittest.TestCase):
+    def setUp(self):
+        self.root = os.environ.get('WW_TEST_SANDBOX')
+        self.assertTrue(self.root, HOW)
+        self.assertTrue(os.path.isdir(self.root), f'{self.root} is not a directory')
+
+    @unittest.skipUnless(os.name == 'posix', 'the account database is POSIX')
+    def test_the_sandbox_is_not_the_accounts_real_home(self):
+        import pwd
+        real_home = pwd.getpwuid(os.getuid()).pw_dir
+        self.assertFalse(inside(self.root, real_home), f'{self.root} is inside {real_home}')
+        self.assertFalse(inside(real_home, self.root), f'{real_home} is inside {self.root}')
+
+    def test_home_and_xdg_homes_are_inside_it(self):
+        for name in ('HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME'):
+            self.assertTrue(inside(os.environ[name], self.root), f'{name}={os.environ[name]}')
+        self.assertTrue(inside(os.path.expanduser('~'), self.root))
+
+    def test_every_per_user_file_of_the_app_is_inside_it(self):
+        for name in ('user_data_dir', 'load_times_path', 'daily_stats_path', 'token_rate_path',
+                     'ui_state_path', 'default_log_dir', 'user_profiles_dir'):
+            path = getattr(app_paths, name)()
+            self.assertTrue(inside(path, self.root), f'app_paths.{name}() = {path}')
+
+
+class TheSandboxMakers(unittest.TestCase):
+    """The two things that produce the sandbox, on a private environment (never os.environ)."""
+
+    def test_install_moves_the_homes_into_a_fresh_directory(self):
+        import shutil
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import user_dirs_sandbox
+        environ = {'HOME': '/nonexistent-real-home'}
+        root = user_dirs_sandbox.install(environ)
+        self.addCleanup(shutil.rmtree, root, True)
+        self.assertEqual(environ['WW_TEST_SANDBOX'], root)
+        for name in ('HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME'):
+            self.assertTrue(inside(environ[name], root), name)
+            self.assertTrue(os.path.isdir(environ[name]), name)
+
+    def test_install_keeps_a_sandbox_that_is_already_there(self):
+        import tempfile
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import user_dirs_sandbox
+        with tempfile.TemporaryDirectory() as root:
+            environ = {'HOME': root, 'WW_TEST_SANDBOX': root}
+            self.assertEqual(user_dirs_sandbox.install(environ), root)
+            self.assertEqual(environ, {'HOME': root, 'WW_TEST_SANDBOX': root})
+
+    def test_the_parallel_runner_names_each_shards_sandbox(self):
+        sys.path.insert(0, os.path.join(REPO, 'tools'))
+        import run_tests_parallel
+        with __import__('tempfile').TemporaryDirectory() as root:
+            env = run_tests_parallel.isolated_env({'HOME': '/nonexistent-real-home'}, root)
+            self.assertEqual(env['WW_TEST_SANDBOX'], root)
+            self.assertTrue(inside(env['HOME'], root))
+
+
+if __name__ == '__main__':
+    unittest.main()
