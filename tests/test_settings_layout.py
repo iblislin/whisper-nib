@@ -232,7 +232,11 @@ class RecordingMode(unittest.TestCase):
     def test_only_settings_with_option_help_have_a_description(self):
         w = env_window(self, WIN)
         with_hint = [p for p, s in w.settings.items() if s.field.hint()]
-        self.assertEqual(with_hint, [self.PATH])
+        with_option_help = [p for p, s in w.settings.items() if s.meta.get('option_help')]
+        # control: recording_mode and (#51) compute_type declare option_help
+        self.assertEqual(sorted(with_option_help),
+                         ['model_options.local.compute_type', self.PATH])
+        self.assertEqual(sorted(with_hint), sorted(with_option_help))
 
     def test_a_too_long_row_falls_back_to_a_dropdown(self):
         # The exception is conditional: labels that do not fit one row at the minimum width make

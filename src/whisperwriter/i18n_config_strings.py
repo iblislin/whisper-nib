@@ -41,7 +41,7 @@ FIELDS = (
     QT_TRANSLATE_NOOP('config:model_options.local.device', 'Device'),
     QT_TRANSLATE_NOOP('config:model_options.local.device', 'Where faster-whisper runs: cuda on an NVIDIA graphics card, cpu on the processor, auto to use the card when one is usable.'),
     QT_TRANSLATE_NOOP('config:model_options.local.compute_type', 'Compute type'),
-    QT_TRANSLATE_NOOP('config:model_options.local.compute_type', 'Number format faster-whisper computes in. Smaller formats (float16, int8) use less memory and are faster, at a small cost in accuracy; default lets CTranslate2 choose for the device.'),
+    QT_TRANSLATE_NOOP('config:model_options.local.compute_type', 'Number format faster-whisper computes in. The options follow Device: on an NVIDIA card FP16 or INT8+FP16, on the processor INT8; FP32 everywhere is the slowest. Default keeps the format the model was saved in.'),
     QT_TRANSLATE_NOOP('config:model_options.local.condition_on_previous_text', 'Condition on previous text'),
     QT_TRANSLATE_NOOP('config:model_options.local.condition_on_previous_text', 'Within one recording, give the text of each 30-second window to the next one as context. Helps long dictations stay consistent; off stops a mistake from repeating into the following windows. With whispercpp the hotwords always come first and the previous text only fills the room they leave, so it never pushes them out; a hotword list near the limit leaves little or no room.'),
     QT_TRANSLATE_NOOP('config:model_options.local.vad_filter', 'VAD filter'),

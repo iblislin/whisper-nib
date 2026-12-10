@@ -232,16 +232,56 @@ def _start_whispercpp_server():
     return whispercpp_backend.WhisperCppBackend(opts, log=ConfigManager.console_print)
 
 
+def _cuda_device_count():
+    """How many CUDA devices CTranslate2 sees (0 when it cannot be asked)."""
+    try:
+        import ctranslate2
+        return int(ctranslate2.get_cuda_device_count())
+    except Exception:
+        return 0
+
+
+def faster_whisper_device(device):
+    """Where CTranslate2 runs a configured device: 'cuda' or 'cpu' ('auto' takes the card when
+    one is visible, as CTranslate2 itself does)."""
+    if device in ('cuda', 'cpu'):
+        return device
+    return 'cuda' if _cuda_device_count() > 0 else 'cpu'
+
+
+def effective_compute_type(compute_type, device):
+    """The compute type passed to CTranslate2 for `device` ('cuda' or 'cpu'): on CUDA an old
+    configuration's plain int8 is int8_float16 (#51, config_models.CUDA_COMPUTE_TYPES); every
+    other value, and every value on the CPU, is passed through unchanged."""
+    if device == 'cuda':
+        return config_models.CUDA_COMPUTE_TYPES.get(compute_type, compute_type)
+    return compute_type
+
+
+def _engine_line(model, configured_device, configured_type, device, compute_type):
+    """One startup line naming the device and compute type the engine really runs with (as the
+    server's backend logs, #30), and what was configured when that differs."""
+    engine = getattr(model, 'model', None)
+    device = getattr(engine, 'device', None) or device
+    compute_type = getattr(engine, 'compute_type', None) or compute_type
+    configured = []
+    if configured_device not in (None, device):
+        configured.append(f'device={configured_device}')
+    if configured_type not in (None, compute_type):
+        configured.append(f'compute_type={configured_type}')
+    line = f'Local model: device={device} compute_type={compute_type}'
+    return f"{line} (configured: {' '.join(configured)})" if configured else line
+
+
 def _load_faster_whisper_model():
     from faster_whisper import WhisperModel
     local = ConfigManager.get_config_section('model_options', 'local')
     _say('Creating local model...')
-    compute_type = local.get('compute_type')
-    if compute_type == 'int8':
-        device = 'cpu'
-        _say('Using int8 quantization, forcing CPU usage.')
-    else:
-        device = local.get('device')
+    configured_type = local.get('compute_type')
+    device = local.get('device')
+    # #51: int8 no longer forces the CPU (legacy upstream logic); on CUDA it is int8_float16
+    runs_on = faster_whisper_device(device)
+    compute_type = effective_compute_type(configured_type, runs_on)
     model_path = local.get('model_path')
     # The first load only (a reporter is set): read the model into the OS cache first (#51).
     from whisperwriter import load_progress
@@ -257,8 +297,11 @@ def _load_faster_whisper_model():
     except Exception as error:
         _say(f'Error initializing WhisperModel: {error}')
         _say('Falling back to CPU.')
+        runs_on = 'cpu'
+        compute_type = effective_compute_type(configured_type, runs_on)
         model = WhisperModel(model_path or local.get('model'), device='cpu',
                              compute_type=compute_type, download_root=None)
+    _say(_engine_line(model, device, configured_type, runs_on, compute_type))
     _say('Local model created.')
     return model
 

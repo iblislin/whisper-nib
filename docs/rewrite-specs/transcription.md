@@ -231,14 +231,20 @@ off when missing.
   model_options section>)`; return `whispercpp_backend.WhisperCppBackend(opts,
   log=ConfigManager.console_print)`. (Starting and supervising the server is that module's job;
   see `docs/whispercpp-backend.md`.)
-- faster-whisper: log `Creating local model...`. Device: `'cpu'` if `compute_type == 'int8'`
-  (logging `Using int8 quantization, forcing CPU usage.`), else `local.device`.
+- faster-whisper: log `Creating local model...`. Device: `local.device`, passed through
+  (#51 removed the upstream rule that forced `'cpu'` for `int8`). Compute type: `local.compute_type`,
+  except that on CUDA (`cuda`, or `auto` while CTranslate2 sees a CUDA device) a plain `int8` is
+  passed as `int8_float16` (`config_models.CUDA_COMPUTE_TYPES`); on the CPU it is unchanged.
   - with `model_path` set: log `Loading model from: <path>`; `WhisperModel(model_path,
     device=…, compute_type=…, download_root=None)`;
   - otherwise `WhisperModel(local.model, device=…, compute_type=…)`.
   - If construction raises: log `Error initializing WhisperModel: <error>` and `Falling back to
     CPU.`, then `WhisperModel(model_path or model, device='cpu', compute_type=…,
-    download_root=None)` — exceptions from this second attempt propagate.
+    download_root=None)` — exceptions from this second attempt propagate (the compute type is
+    then the CPU one: an `int8` stays `int8`).
+  - log `Local model: device=<d> compute_type=<t>` — what the engine reports it runs with
+    (`model.model.device` / `.compute_type`, else the values passed), followed by
+    ` (configured: device=… compute_type=…)` naming each configured value that differs.
   - log `Local model created.` and return the model.
 
 `transcribe_local(audio_data, local_model=None) -> str`

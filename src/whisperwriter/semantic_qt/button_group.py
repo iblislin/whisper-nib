@@ -40,15 +40,10 @@ class ButtonGroup(QWidget):
         self._values = []
         self.buttons = []
         options = [o if isinstance(o, tuple) else (o, str(o)) for o in options]
-        for i, (option_value, label) in enumerate(options):
+        for option_value, label in options:
             button = QPushButton(label)
             button.setFocusPolicy(Qt.NoFocus)      # the group is the keyboard stop
             button.setCheckable(True)
-            if len(options) == 1:
-                position = 'only'
-            else:
-                position = 'first' if i == 0 else 'last' if i == len(options) - 1 else 'middle'
-            button.setProperty(GROUP_POSITION, position)
             if attached:
                 button.setProperty(ATTACHED, attached)
             button.clicked.connect(lambda _checked=False, v=option_value: self._select(v, user=True))
@@ -57,6 +52,8 @@ class ButtonGroup(QWidget):
             self.buttons.append(button)
         self._index = -1
         self._disabled = set()       # options that cannot be chosen (set_option_enabled)
+        self._hidden = set()         # options not offered now (set_option_visible)
+        self._refresh_positions()
         self.set_value(value if value in self._values else (self._values[0] if self._values else None))
 
     def options(self):
@@ -75,11 +72,40 @@ class ButtonGroup(QWidget):
         button.setEnabled(enabled and self.isEnabled())
         button.setToolTip(tooltip)
 
+    def set_option_visible(self, value, visible):
+        """Show or hide one option's button (an option not offered now, #51). The visible
+        buttons keep the group's rounded outer corners; arrow keys skip a hidden option. The
+        selection is left alone."""
+        if value not in self._values:
+            return
+        if visible:
+            self._hidden.discard(value)
+        else:
+            self._hidden.add(value)
+        self.buttons[self._values.index(value)].setVisible(visible)
+        self._refresh_positions()
+        self.updateGeometry()
+
+    def visible_options(self):
+        return [v for v in self._values if v not in self._hidden]
+
+    def _refresh_positions(self):
+        """`first` / `middle` / `last` (or `only`) among the visible buttons."""
+        shown = [b for v, b in zip(self._values, self.buttons) if v not in self._hidden]
+        for i, button in enumerate(shown):
+            if len(shown) == 1:
+                position = 'only'
+            else:
+                position = 'first' if i == 0 else 'last' if i == len(shown) - 1 else 'middle'
+            if button.property(GROUP_POSITION) != position:
+                button.setProperty(GROUP_POSITION, position)
+                _repolish(button)
+
     def _step(self, start, direction):
         """The nearest choosable option from `start` in `direction` (or the current one)."""
         i = start
         while 0 <= i < len(self._values):
-            if self._values[i] not in self._disabled:
+            if self._values[i] not in self._disabled and self._values[i] not in self._hidden:
                 return self._values[i]
             i += direction
         return self.value()

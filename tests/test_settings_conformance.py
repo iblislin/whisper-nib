@@ -165,10 +165,16 @@ class WidgetKindRules(unittest.TestCase):
         if meta.get('options_from'):
             return (Dropdown,)
         if 'options' in meta:
-            options = offered_options(keys, meta, environment)
-            if len(options) < 4:
+            # #51: options that follow another setting (`option_when`) are counted per value
+            # of it; one kind must hold for every value (one list without option_when)
+            states = config_models.option_states(keys, environment)
+            if len(states) == 1:     # cross-check: the same count as the platform rule alone
+                self.assertEqual(states[0], offered_options(keys, meta, environment))
+            largest = max(len(state) for state in states)
+            if largest < 4:
                 return (ButtonGroup,)
-            if len(options) == 4 and self.fits_one_row(setting, options):
+            if largest == 4 and all(self.fits_one_row(setting, state)
+                                    for state in states if len(state) == 4):
                 return (ButtonGroup,)
             return (Dropdown,)
         if meta.get('suggestions'):
@@ -222,6 +228,25 @@ class WidgetKindRules(unittest.TestCase):
         self.assertIsInstance(w.settings['post_processing.input_method'].widget, ButtonGroup)
         self.assertEqual(w.settings['post_processing.input_method'].widget.options(),
                          ['pynput', 'clipboard'])
+
+    def test_compute_type_is_one_kind_in_both_languages_for_every_device(self):
+        # #51: four options while Device can be CUDA (預設｜FP16｜INT8+FP16｜FP32), three on the
+        # CPU. The four do NOT fit one row two mode segments deep at the minimum width
+        # (measured 2026-12-10: 440 px English, 411 px zh-TW, budget 396 px), so the setting
+        # is a dropdown, the same in both languages and for every Device value.
+        themed(self)
+        for language in ('en', 'zh_TW'):
+            if language == 'zh_TW':
+                use_language('zh_TW')
+                self.addCleanup(back_to_source)
+            for name, environment in ENVIRONMENTS.items():
+                for device, count in (('cuda', 4), ('auto', 4), ('cpu', 3)):
+                    with self.subTest(language=language, environment=name, device=device):
+                        w = env_window(self, environment,
+                                       **{'model_options.local.device': device})
+                        setting = w.settings['model_options.local.compute_type']
+                        self.assertIsInstance(setting.widget, Dropdown)
+                        self.assertEqual(len(setting.shown_options()), count)
 
     def test_a_group_never_overflows_its_row(self):
         """Every button group fits the width the control gets at the minimum window width, in

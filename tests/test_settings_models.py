@@ -130,8 +130,10 @@ class H1WidgetsByRule(unittest.TestCase):
         # spelled out for a few, by hand from the rules table
         self.assertEqual(w.settings['model_options.local.device'].kind, 'button_group')
         self.assertEqual(w.settings['model_options.local.model'].kind, 'dropdown')
-        # four short options ('default', 'float32', 'float16', 'int8') fit one row (rc.5)
-        self.assertEqual(w.settings['model_options.local.compute_type'].kind, 'button_group')
+        # #51: compute_type's options follow Device (4 on CUDA, 3 on the CPU); whether the four
+        # fit one row depends on the theme's fonts, measured themed in test_settings_conformance
+        self.assertIn(w.settings['model_options.local.compute_type'].kind,
+                      ('button_group', 'dropdown'))
         self.assertEqual(w.settings['model_options.api.model'].kind, 'editable_dropdown')
         self.assertEqual(w.settings['recording_options.activation_key'].kind, 'hotkey_list')
 

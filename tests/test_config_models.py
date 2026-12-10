@@ -141,6 +141,11 @@ class K2TypesAndMetadata(unittest.TestCase):
         expected['model_options.local.model_path']['path'] = 'model_dir'
         # 0.2.1 #59: use_api opens the Model tab (declaration order, no display_after)
         del expected['model_options.use_api']['display_after']
+        # #51: every compute type CTranslate2 accepts is valid (older files keep loading); the
+        # ones offered follow Device (option_when), the rest are never offered
+        expected['model_options.local.compute_type']['options'] = [
+            'default', 'float16', 'int8_float16', 'int8', 'float32', 'bfloat16',
+            'int8_bfloat16', 'int8_float32', 'int16', 'auto']
         got = {p: {k: e[k] for k in K2_KEYS if k in e} for p, e in generated_entries().items()
                if p not in ADDED_SINCE_RC3}
         self.assertEqual(got, expected)
