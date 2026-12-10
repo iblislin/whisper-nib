@@ -471,6 +471,7 @@ jobs:
           mkdir -p "$conf" "$idp"
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=fake-idp' \
             -addext 'subjectAltName=DNS:fake-idp' -keyout "$idp/key.pem" -out "$idp/cert.pem"
+          chmod 644 "$idp/key.pem"      # openssl writes a key 0600; the provider runs as UID 10001
           cp "$idp/cert.pem" "$conf/ca.pem"
           head -c 32 /dev/urandom | base64 | tr -d '=+/\n' > "$conf/idp-client-secret"
           cp "$conf/idp-client-secret" "$idp/client-secret"
@@ -502,6 +503,12 @@ jobs:
             --client-id ci-client --client-secret-file /idp/client-secret \
             --cert /idp/cert.pem --key /idp/key.pem \
             --claims '{"sub": "ci-user", "tid": "ci-tenant"}'
+          for _ in $(seq 1 30); do
+            docker logs fake-idp 2>&1 | grep -q 'fake-idp listening' && break
+            test "$(docker inspect --format '{{.State.Running}}' fake-idp)" = true
+            sleep 1
+          done
+          docker logs fake-idp 2>&1 | grep -q 'fake-idp listening'
           docker compose up -d accounts
           for _ in $(seq 1 60); do
             curl -fsS http://127.0.0.1:18182/health >/dev/null 2>&1 && break
@@ -523,7 +530,9 @@ jobs:
           umask 077
           jar="$RUNNER_TEMP/jar" page="$RUNNER_TEMP/page.html"
           site=http://127.0.0.1:18182
-          loc="$(curl -sS -c "$jar" -o /dev/null -w '%{redirect_url}' "$site/login/fake")"
+          login="$(curl -sS -c "$jar" -o /dev/null -w '%{http_code} %{redirect_url}' "$site/login/fake")"
+          loc="${login#* }"
+          echo "sign-in link answered: ${login%% *}"
           case "$loc" in https://fake-idp:8443/authorize\?*) ;; *) echo "unexpected sign-in redirect: ${loc%%\?*}" >&2; exit 1 ;; esac
           callback="$(curl -sS -b "$jar" -c "$jar" --cacert "$RUNNER_TEMP/idp/cert.pem" \
             --connect-to fake-idp:8443:127.0.0.1:18443 -o /dev/null -w '%{redirect_url}' "$loc")"
