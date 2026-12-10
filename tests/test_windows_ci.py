@@ -1257,7 +1257,7 @@ class UpdateArm(unittest.TestCase):
         self.assertRegex(ci.utc_now(), r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$')
 
     def test_the_manual_install_check(self):
-        python = r'C:\hostedtoolcache\windows\Python\3.12.10\x64\python.exe'
+        python = r'C:\hostedtoolcache\windows\Python\3.14.11\x64\python.exe'
         self.quiet(lambda: ci.check_manual_install([], EXE))
         self.quiet(lambda: ci.check_manual_install([ev(MSIEXEC, python, 300, 200)], EXE))
         for events, why in (([ev(EXE, MSIEXEC, 400, 300)], 'relaunched by msiexec'),

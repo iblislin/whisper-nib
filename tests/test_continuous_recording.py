@@ -311,13 +311,21 @@ class C_Results_are_emitted_in_recording_order(Base):
         self.cm.config['recording_options']['use_previous_context'] = False
         s = Stream()
         seg1, seg2, seg3 = s.segment(), s.segment(), s.segment()
-        self.transcriber.gate(seg1)
+        # All three are gated so the order in which 2 and 3 finish is the test's, not the thread
+        # scheduler's: with only segment 1 gated, workers running 2 and 3 at once finished in
+        # either order (consistently 3 before 2 on CPython 3.14, 2 before 3 on 3.12).
+        for frames in (seg1, seg2, seg3):
+            self.transcriber.gate(frames)
         seen = {}
 
         def later_ones_finish_first():
             wait_until(lambda: self.recorders[-1].segments_cut == 3, 'three segments')
-            wait_until(lambda: self.transcriber.has_finished(seg2)
-                       and self.transcriber.has_finished(seg3), 'segments 2 and 3 to finish')
+            for frames in (seg1, seg2, seg3):
+                wait_until(lambda f=frames: self.transcriber.event(key(f)).is_set(), 'a worker to start it')
+            self.transcriber.release(seg2)
+            wait_until(lambda: self.transcriber.has_finished(seg2), 'segment 2 to finish')
+            self.transcriber.release(seg3)
+            wait_until(lambda: self.transcriber.has_finished(seg3), 'segment 3 to finish')
             APP.processEvents()
             seen['emitted_before_release'] = list(self.results)
             seen['completion_order'] = list(self.transcriber.finished)

@@ -2,6 +2,8 @@
 
 從 #17 起，Python 依賴寫在根目錄的 `pyproject.toml`，版本與雜湊鎖在 `poetry.lock`。這個專案不是可安裝的套件（`package-mode = false`），程式直接從 `src/` 執行。
 
+**需要 Python 3.14**（0.3.0 起，#35；`requires-python = ">=3.14,<3.15"`）。3.15 要等 onnxruntime、opencc、webrtcvad-wheels 出 cp315 的 wheel。
+
 ## 依賴分組
 
 | 群組 | 內容 | 誰用 |
@@ -19,9 +21,11 @@ pydantic 依平台分成兩個版本（Linux 2.13.4、Windows 2.14.4），是 #1
 需要 Poetry 2.x；Windows 的依賴清單要用 `poetry export`，所以還要 poetry-plugin-export。建議裝在自己的 venv，不要裝進專案的 venv：
 
 ```sh
-python3.12 -m venv ~/venv/poetry
+python3 -m venv ~/venv/poetry
 ~/venv/poetry/bin/pip install 'poetry>=2,<3' poetry-plugin-export
 ```
+
+Poetry 自己跑在哪一版 Python 都可以，但**重新鎖定**（`poetry lock`）時它要看得到一個 3.14 的直譯器，否則會回 `Current Python version … is not allowed by the project`。在專案目錄先 `~/venv/poetry/bin/poetry env use python3.14`（會在 Poetry 的 cache 目錄建一個 venv），再 `poetry lock`。
 
 ## Linux：裝進既有的 venv
 
@@ -37,7 +41,7 @@ POETRY_VIRTUALENVS_CREATE=false ~/venv/poetry/bin/poetry install --only main,lin
 全新的 venv：
 
 ```sh
-python3.12 -m venv ~/venv/whisper-writer
+python3.14 -m venv ~/venv/whisper-writer
 source ~/venv/whisper-writer/bin/activate
 POETRY_VIRTUALENVS_CREATE=false ~/venv/poetry/bin/poetry install --only main,linux,test
 ```
