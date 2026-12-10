@@ -62,7 +62,8 @@ def full_release(version, aid=100, variants=('q8_0', 'f16')):
 class Versions(unittest.TestCase):
     def test_tags(self):
         self.assertEqual(updater.tag_version('win-v0.1.3'), (0, 1, 3))
-        for tag in ('models-r32', 'v0.1.3', 'win-v0.1', 'win-v0.1.3-rc1', 'win-v0.1.3 ', None, ''):
+        # 'v0.1.3' is a release tag since #32 (NeutralTags below); it is no longer in this list
+        for tag in ('models-r32', 'v0.1', 'win-v0.1', 'win-v0.1.3-rc1', 'win-v0.1.3 ', None, ''):
             self.assertIsNone(updater.tag_version(tag), tag)
 
     def test_the_models_release_tags_are_never_an_app_release(self):
@@ -106,7 +107,7 @@ class Channels(unittest.TestCase):
             self.assertIsNone(updater.tag_version(tag), 'the default channel is stable')
             self.assertIsNone(updater.tag_version(tag, 'stable'), tag)
         for tag in ('win-v0.2.0-rc', 'win-v0.2.0-rc.x', 'win-v0.2.0-rc.1.2', 'win-v0.2.0-beta.1',
-                    'win-v0.2.0-rc.1 ', 'win-v0.2-rc.1', 'v0.2.0-rc.1', 'models-r32', '', None):
+                    'win-v0.2.0-rc.1 ', 'win-v0.2-rc.1', 'v0.2-rc.1', 'models-r32', '', None):
             self.assertIsNone(updater.tag_version(tag, 'beta'), tag)
 
     def test_unknown_channel_is_stable(self):
@@ -242,7 +243,7 @@ class PickUpdate(unittest.TestCase):
     def test_ignores_models_release_drafts_and_other_tags(self):
         rels = [release('models-r32', asset(1, 'ggml-breeze-turbo-r32-f16.bin'), asset(2, 'SHA256SUMS.txt')),
                 dict(full_release('0.9.0', 40), draft=True),
-                dict(full_release('0.8.0', 50), tag_name='v0.8.0'),
+                dict(full_release('0.8.0', 50), tag_name='v0.8.0-beta'),    # a v tag, but not a release one (#32)
                 full_release('0.1.3', 60)]
         self.assertEqual(updater.pick_update(rels, '0.1.2', 'q8_0').version, '0.1.3')
 
@@ -363,6 +364,194 @@ class RenamedAsset(unittest.TestCase):
         self.assertIsNone(updater.pick_update([], '0.2.0', 'app'))
         broken_but_old = app_release('0.1.9', [OLD('0.1.9', 'q8_0')])
         self.assertIsNone(updater.pick_update([broken_but_old], '0.2.0', 'app'))
+
+
+def tagged(tag, version, names, aid=100, sums=True):
+    """A release under any tag name, with the given MSI names and (by default) SHA256SUMS.txt."""
+    items = [asset(aid + i, n) for i, n in enumerate(names)]
+    if sums:
+        items.append(asset(aid + 9, 'SHA256SUMS.txt'))
+    return release(tag, *items)
+
+
+def both_app_names(version):
+    return [NEW(version, 'app'), OLD(version, 'app')]
+
+
+class NeutralTags(unittest.TestCase):
+    """#32: vX.Y.Z / vX.Y.Z-rc.N are release tags too, next to win-vX.Y.Z (same rules, same assets)."""
+
+    def test_a_v_tag_is_a_version_and_an_rc_only_on_beta(self):
+        self.assertEqual(updater.tag_version('v0.3.0'), (0, 3, 0))
+        self.assertEqual(updater.tag_version('v0.3.0', 'beta'), (0, 3, 0))
+        self.assertEqual(updater.tag_version('v10.20.30'), (10, 20, 30))
+        self.assertEqual(updater.tag_version('v0.3.0-rc.1', 'beta'), (0, 3, 0, 1))
+        self.assertEqual(updater.tag_version('v10.20.30-rc.12', 'beta'), (10, 20, 30, 12))
+        self.assertIsNone(updater.tag_version('v0.3.0-rc.1'))
+        self.assertIsNone(updater.tag_version('v0.3.0-rc.1', 'stable'))
+        self.assertIsNone(updater.tag_version('v0.3.0-rc.1', 'nonsense'))
+
+    def test_other_tags_are_still_ignored_on_both_channels(self):
+        # models-r32, a v tag without a patch number, a -beta suffix, and the odd tags this
+        # repository already carries (v.1.0.1, v1.0.0 is a real vX.Y.Z and is not in this list)
+        for tag in ('models-r32', 'models-whisper-turbo-zhtw-r3.2', 'v1.0', 'v0.3', 'v1', 'v0.3.0-beta',
+                    'v0.3.0-beta.1', 'v0.3.0-rc', 'v0.3.0-rc.', 'v0.3.0-rc.x', 'v0.3.0-rc.1.2',
+                    'v0.3.0.1', 'v.1.0.1', 'V0.3.0', 'vv0.3.0', 'v0.3.0 ', ' v0.3.0', 'xv0.3.0',
+                    'win-v0.3', 'win-win-v0.3.0', 'win-0.3.0', '0.3.0', 'v-0.3.0', 'v0.3.0-rc.1-x'):
+            for channel in ('stable', 'beta'):
+                with self.subTest(tag=tag, channel=channel):
+                    self.assertIsNone(updater.tag_version(tag, channel))
+
+    def test_the_regexes_of_the_released_builds_are_still_there_untouched(self):
+        # 0.1.3 / 0.1.4 carry TAG_RE and 0.2.0+ carry both (test_the_released_stable_regex_...):
+        # the new accept-rule is separate constants, never an edit of these two
+        self.assertEqual(updater.TAG_RE.pattern, r'^win-v(\d+)\.(\d+)\.(\d+)$')
+        self.assertEqual(updater.RC_TAG_RE.pattern, r'^win-v(\d+)\.(\d+)\.(\d+)-rc\.(\d+)$')
+
+    def test_a_final_v_release_is_offered_with_the_usual_asset_names(self):
+        rels = [tagged('v0.3.0', '0.3.0', both_app_names('0.3.0'))]
+        up = updater.pick_update(rels, '0.2.4', 'app')
+        self.assertEqual((up.version, up.tag), ('0.3.0', 'v0.3.0'))
+        self.assertEqual(up.msi['name'], 'WhisperNib-0.3.0-app.msi')
+        self.assertEqual(up.sums['name'], 'SHA256SUMS.txt')
+        # the old asset name alone is still found (the rule of #48 is unchanged)
+        only_old = [tagged('v0.3.0', '0.3.0', [OLD('0.3.0', 'app')])]
+        self.assertEqual(updater.pick_update(only_old, '0.2.4', 'app').msi['name'],
+                         'WhisperWriter-zhTW-0.3.0-app.msi')
+
+    def test_a_v_rc_is_offered_on_beta_and_never_on_stable(self):
+        rels = [tagged('v0.3.0-rc.1', '0.3.0-rc.1', both_app_names('0.3.0-rc.1'))]
+        up = updater.pick_update(rels, '0.2.4', 'app', 'beta')
+        self.assertEqual((up.version, up.tag), ('0.3.0-rc.1', 'v0.3.0-rc.1'))
+        self.assertEqual(up.msi['name'], 'WhisperNib-0.3.0-rc.1-app.msi')
+        self.assertIsNone(updater.pick_update(rels, '0.2.4', 'app'))
+        self.assertIsNone(updater.pick_update(rels, '0.2.4', 'app', 'stable'))
+
+    def test_an_installed_rc_gets_the_v_final_and_the_final_beats_its_rcs(self):
+        rels = [tagged('v0.3.0-rc.2', '0.3.0-rc.2', both_app_names('0.3.0-rc.2'), 10),
+                tagged('v0.3.0', '0.3.0', both_app_names('0.3.0'), 40),
+                tagged('v0.3.0-rc.1', '0.3.0-rc.1', both_app_names('0.3.0-rc.1'), 70)]
+        self.assertEqual(updater.pick_update(rels, '0.3.0-rc.1', 'app').version, '0.3.0')
+        self.assertEqual(updater.pick_update(rels, '0.2.4', 'app', 'beta').version, '0.3.0')
+        self.assertIsNone(updater.pick_update(rels, '0.3.0', 'app', 'beta'))
+
+    def test_a_v_release_with_the_other_variants_only_is_an_error_like_a_win_v_one(self):
+        rels = [tagged('v0.3.0', '0.3.0', [NEW('0.3.0', 'q8_0')])]
+        with self.assertRaises(updater.UpdateError) as cm:
+            updater.pick_update(rels, '0.2.4', 'app')
+        self.assertIn('v0.3.0', str(cm.exception))
+
+    def test_ordering_across_the_two_prefixes(self):
+        order = ['win-v0.2.4', 'v0.3.0-rc.1', 'v0.3.0']
+        versions = [updater.tag_version(t, 'beta') for t in order]
+        self.assertEqual(updater.version_key(versions[0]) < updater.version_key(versions[1])
+                         < updater.version_key(versions[2]), True)
+        by_tag = {t: tagged(t, updater.version_str(updater.tag_version(t, 'beta')),
+                            both_app_names(updater.version_str(updater.tag_version(t, 'beta'))), 10 * i)
+                  for i, t in enumerate(order)}
+        rels = list(by_tag.values())
+        # on beta from the oldest, the newest wins, whatever the order of the list
+        for listing in (rels, rels[::-1], [rels[1], rels[0], rels[2]]):
+            self.assertEqual(updater.pick_update(listing, '0.2.3', 'app', 'beta').tag, 'v0.3.0')
+        # stable skips the rc and still offers the final
+        self.assertEqual(updater.pick_update(rels, '0.2.3', 'app').tag, 'v0.3.0')
+        # without the final, beta is offered the v rc above the win-v final, stable nothing
+        no_final = [by_tag['win-v0.2.4'], by_tag['v0.3.0-rc.1']]
+        self.assertEqual(updater.pick_update(no_final, '0.2.3', 'app', 'beta').tag, 'v0.3.0-rc.1')
+        self.assertEqual(updater.pick_update(no_final, '0.2.3', 'app').tag, 'win-v0.2.4')
+        self.assertIsNone(updater.pick_update(no_final, '0.2.4', 'app'))
+        self.assertEqual(updater.pick_update(no_final, '0.2.4', 'app', 'beta').tag, 'v0.3.0-rc.1')
+
+    def test_a_win_v_rc_and_a_v_rc_of_different_numbers_order_by_number_not_by_prefix(self):
+        rels = [tagged('win-v0.3.0-rc.2', '0.3.0-rc.2', both_app_names('0.3.0-rc.2'), 10),
+                tagged('v0.3.0-rc.1', '0.3.0-rc.1', both_app_names('0.3.0-rc.1'), 40)]
+        for listing in (rels, rels[::-1]):
+            self.assertEqual(updater.pick_update(listing, '0.2.4', 'app', 'beta').tag, 'win-v0.3.0-rc.2')
+        rels = [tagged('win-v0.3.0-rc.1', '0.3.0-rc.1', both_app_names('0.3.0-rc.1'), 10),
+                tagged('v0.3.0-rc.2', '0.3.0-rc.2', both_app_names('0.3.0-rc.2'), 40)]
+        for listing in (rels, rels[::-1]):
+            self.assertEqual(updater.pick_update(listing, '0.2.4', 'app', 'beta').tag, 'v0.3.0-rc.2')
+
+    def pair(self, version='0.3.0', v_names=None, mirror_names=None, v_sums=True, mirror_sums=True):
+        v_names = both_app_names(version) if v_names is None else v_names
+        mirror_names = both_app_names(version) if mirror_names is None else mirror_names
+        return (tagged(f'v{version}', version, v_names, 10, v_sums),
+                tagged(f'win-v{version}', version, mirror_names, 40, mirror_sums))
+
+    def test_both_tags_of_one_version_are_one_offer_from_the_v_release(self):
+        v, mirror = self.pair()
+        for listing in ([v, mirror], [mirror, v]):
+            with self.subTest(first=listing[0]['tag_name']):
+                up = updater.pick_update(listing, '0.2.4', 'app')
+                self.assertEqual((up.version, up.tag), ('0.3.0', 'v0.3.0'))
+                self.assertEqual(up.msi['id'], 10)       # the v release's own asset, not the mirror's
+                self.assertEqual(up.sums['id'], 19)
+                self.assertEqual(up.html_url, 'https://github.com/x/y/releases/tag/v0.3.0')
+
+    def test_a_version_that_has_both_tags_is_not_offered_to_the_installed_version(self):
+        v, mirror = self.pair()
+        for listing in ([v, mirror], [mirror, v]):
+            for channel in ('stable', 'beta'):
+                self.assertIsNone(updater.pick_update(listing, '0.3.0', 'app', channel))
+                self.assertIsNone(updater.pick_update(listing, '0.3.1', 'app', channel))
+
+    def test_the_answer_does_not_flip_with_the_order_the_api_lists_the_releases(self):
+        v, mirror = self.pair()
+        older = tagged('win-v0.2.4', '0.2.4', both_app_names('0.2.4'), 70)
+        seen = set()
+        for listing in ([v, mirror, older], [mirror, v, older], [older, mirror, v], [older, v, mirror],
+                        [mirror, older, v], [v, older, mirror]):
+            up = updater.pick_update(listing, '0.2.3', 'app')
+            seen.add((up.version, up.tag, up.msi['id']))
+        self.assertEqual(seen, {('0.3.0', 'v0.3.0', 10)})
+
+    def test_both_tags_of_an_rc_are_one_offer_on_beta(self):
+        v, mirror = self.pair('0.3.0-rc.1')
+        for listing in ([v, mirror], [mirror, v]):
+            up = updater.pick_update(listing, '0.2.4', 'app', 'beta')
+            self.assertEqual((up.version, up.tag), ('0.3.0-rc.1', 'v0.3.0-rc.1'))
+            self.assertIsNone(updater.pick_update(listing, '0.3.0-rc.1', 'app', 'beta'))
+            self.assertIsNone(updater.pick_update(listing, '0.2.4', 'app', 'stable'))
+
+    def test_the_mirror_is_taken_when_the_v_release_cannot_be_used(self):
+        # the v release is still being published (no sums yet), a draft, or holds no app MSI
+        # for this install: the mirror carries what the old updaters need, which is enough
+        for label, v_kwargs in (('no sums', dict(v_sums=False)),
+                                ('no app msi', dict(v_names=[NEW('0.3.0', 'q8_0')]))):
+            v, mirror = self.pair(**v_kwargs)
+            for listing in ([v, mirror], [mirror, v]):
+                with self.subTest(label, first=listing[0]['tag_name']):
+                    up = updater.pick_update(listing, '0.2.4', 'app')
+                    self.assertEqual((up.tag, up.msi['id']), ('win-v0.3.0', 40))
+        v, mirror = self.pair()
+        v['draft'] = True
+        self.assertEqual(updater.pick_update([v, mirror], '0.2.4', 'app').tag, 'win-v0.3.0')
+
+    def test_a_broken_v_release_does_not_raise_while_the_mirror_is_good(self):
+        v, mirror = self.pair(v_names=[NEW('0.3.0', 'q8_0')])
+        self.assertEqual(updater.pick_update([v, mirror], '0.2.4', 'app').tag, 'win-v0.3.0')
+
+    def test_two_broken_releases_of_one_version_name_the_v_release_whatever_the_order(self):
+        v, mirror = self.pair(v_names=[NEW('0.3.0', 'q8_0')], mirror_names=[OLD('0.3.0', 'q8_0')])
+        for listing in ([v, mirror], [mirror, v]):
+            with self.assertRaises(updater.UpdateError) as cm:
+                updater.pick_update(listing, '0.2.4', 'app')
+            self.assertIn('v0.3.0', str(cm.exception))
+            self.assertNotIn('win-v0.3.0', str(cm.exception))
+
+    def test_a_newer_mirror_only_version_beats_an_older_pair(self):
+        v, mirror = self.pair('0.3.0')
+        newer = tagged('win-v0.3.1', '0.3.1', both_app_names('0.3.1'), 70)
+        for listing in ([v, mirror, newer], [newer, mirror, v]):
+            self.assertEqual(updater.pick_update(listing, '0.2.4', 'app').tag, 'win-v0.3.1')
+
+    def test_check_lists_the_tags_it_sees_on_both_prefixes(self):
+        v, mirror = self.pair()
+        upd = updater.Updater(SENTINEL, '0.2.4', 'app', log=lambda m: None)
+        upd.list_releases = lambda: [mirror, v, release('models-r32')]
+        update, seen = upd.check()
+        self.assertEqual(update.tag, 'v0.3.0')
+        self.assertEqual(sorted(seen), ['v0.3.0', 'win-v0.3.0'])
 
     def test_checksum_lookup_is_by_the_chosen_name(self):
         data = b'msi bytes'
