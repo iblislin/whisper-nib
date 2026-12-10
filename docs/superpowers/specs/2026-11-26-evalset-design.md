@@ -77,3 +77,20 @@ Two modes, chosen at start:
 
 - Audio playback library (reuse whatever the correction popup / WhisperWriter use).
 - Exact CER normalisation, as long as it is identical for every profile.
+
+## Amendments, 2026-12-11
+
+- **Saved clips can be corrected.** Both windows list the clips saved so far (「已完成」);
+  opening one plays it and loads its text, and 「更新」 re-saves it. `evalset.jsonl` stays
+  append-only: an update or a withdrawal appends a new version of the row (same `id`, `rev`
+  one higher, `edited_from` = the `<id>#<rev>` it replaces, a new `created`; a withdrawal adds
+  `withdrawn: true`). Every reader sees only the latest version of each clip; a row without
+  `rev` is revision 1. A withdrawn clip returns to the listen queue (a new label is a new
+  clip with a new id) but its recording stays in `store.eval_wavs()`, so the r4 training set
+  stays disjoint from it.
+- **Mis-click guard.** Saving a clip longer than 20 s with the draft left within 2 characters
+  of itself asks for confirmation first.
+- **No filler words.** References are typed without them (a hint under the box says so).
+  `metrics.strip_fillers` removes the interjections 嗯 呃 欸 誒 喔 哦 噢 唉 啊 anywhere, and
+  the hedge words 那個 這個 就是 然後 only before a pause mark or when repeated; the scorer's
+  primary `CER` strips both sides, `CER(kept)` leaves them in.

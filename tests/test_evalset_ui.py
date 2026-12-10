@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import sounddevice as sd
+from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPlainTextEdit, QWidget
 
@@ -116,16 +117,24 @@ class UiTestCase(unittest.TestCase):
         make_recordings(self.rec)
 
         self.played = []
-        self._orig = (ui.play, ui.Recorder)
+        # confirm() is the one modal the windows open; the fake answers without a dialog
+        self.confirms = []
+        self.confirm_answer = True
+        self._orig = (ui.play, ui.Recorder, ui.confirm)
         ui.play = lambda path: self.played.append(path)
         ui.Recorder = FakeRecorder
+        ui.confirm = self._fake_confirm
         FakeRecorder.audio = np.zeros(16000, dtype=np.int16)
         FakeRecorder.start_error = None
         FakeRecorder.instances = []
         self.addCleanup(self._restore)
 
+    def _fake_confirm(self, parent, title, text, yes=None, no=None):
+        self.confirms.append((title, text, yes, no))
+        return self.confirm_answer
+
     def _restore(self):
-        ui.play, ui.Recorder = self._orig
+        ui.play, ui.Recorder, ui.confirm = self._orig
 
     def listen_window(self):
         win = ui.ListenWindow(self.rec)
@@ -538,6 +547,463 @@ class ReadTests(UiTestCase):
         win.show()
         self.assertNotEqual(win.status_label.text(), '')
         self.assertTrue(win.isVisible())
+
+
+def table_rows(table):
+    """The text of every body cell of a semantic_qt Table, zero-width breaks removed."""
+    return [[table.cell(r, c).text().replace('​', '') for c in range(table.column_count())]
+            for r in range(table.row_count())]
+
+
+HINT = '贅詞（嗯、呃…）不用打'
+
+
+class HintTests(UiTestCase):
+    """2026-12-11: references are typed without filler words, and the window says so."""
+
+    def test_listen_shows_the_hint_right_under_the_box(self):
+        win = self.listen_window()
+        self.assertEqual(win.filler_hint_label.text(), HINT)
+        self.assertFalse(win.filler_hint_label.isHidden())
+        lay = win.layout_
+        self.assertEqual(lay.indexOf(win.filler_hint_label), lay.indexOf(win.ref_edit) + 1)
+
+    def test_read_shows_the_hint_right_under_the_box(self):
+        win = self.read_window()
+        self.assertEqual(win.filler_hint_label.text(), HINT)
+        lay = win.layout_
+        self.assertEqual(lay.indexOf(win.filler_hint_label), lay.indexOf(win.ref_edit) + 1)
+
+    def test_the_hint_is_not_read_modes_key_hint(self):
+        # read mode already has a key-hint line above the box; it must stay a different label
+        win = self.read_window()
+        self.assertIsNot(win.filler_hint_label, win.hint_label)
+        self.assertNotIn('贅詞', win.hint_label.text())
+
+
+class DoneListTests(UiTestCase):
+    """2026-12-11: saved clips are listed (「已完成」) and can be opened again to be corrected."""
+
+    def saved(self, wav=ROWS[0][0], ref='原本的字'):
+        return store.save_clip(self.rec, kind='free', ref=ref, source_wav=wav)
+
+    def test_the_list_has_a_row_per_saved_clip(self):
+        self.saved(ROWS[0][0], '第一段的字')
+        store.save_clip(self.rec, kind='free', ref='有草稿的', source_wav=ROWS[1][0],
+                        draft='草稿', draft_model='m@1')
+        win = self.listen_window()
+        self.assertEqual(win.done_title.text(), '已完成（2 段）')
+        self.assertEqual(table_rows(win.done_table),
+                         [['1', '盲聽', '5.0 秒', '第一段的字'],
+                          ['2', '有草稿', '15.0 秒', '有草稿的']])
+
+    def test_headers_name_the_columns(self):
+        win = self.listen_window()
+        self.assertEqual([win.done_table.header_cell(c).text() for c in range(4)],
+                         ['編號', '類型', '長度', '內容'])
+
+    def test_long_text_is_cut_to_20_characters(self):
+        self.saved(ref='一二三四五六七八九十' * 3)
+        win = self.listen_window()
+        self.assertEqual(table_rows(win.done_table)[0][3], '一二三四五六七八九十' * 2 + '…')
+        self.saved(ROWS[1][0], '一二三四五六七八九十' * 2)         # exactly 20: not cut
+        win2 = self.listen_window()
+        self.assertEqual(table_rows(win2.done_table)[1][3], '一二三四五六七八九十' * 2)
+
+    def test_newlines_do_not_break_a_row(self):
+        self.saved(ref='上\n下')
+        win = self.listen_window()
+        self.assertEqual(table_rows(win.done_table)[0][3], '上 下')
+
+    def test_the_list_shows_only_this_windows_kind(self):
+        self.saved()
+        store.save_clip(self.rec, kind='read', ref='念的', source_wav=None,
+                        audio=np.zeros(16000, dtype=np.int16), script_line=0)
+        self.assertEqual(len(table_rows(self.listen_window().done_table)), 1)
+        read = self.read_window()
+        self.assertEqual(table_rows(read.done_table), [['1', '盲聽', '1.0 秒', '念的']])
+
+    def test_the_list_grows_when_a_clip_is_saved_and_keeps_the_latest_text(self):
+        win = self.listen_window()
+        self.assertEqual(table_rows(win.done_table), [])
+        win.ref_edit.setPlainText('新存的')
+        win.save_button.click()
+        self.assertEqual(table_rows(win.done_table)[0][3], '新存的')
+        self.assertEqual(win.done_title.text(), '已完成（1 段）')
+
+    def test_clicking_a_row_opens_the_clip(self):
+        clip = self.saved()
+        win = self.listen_window()
+        QTest.mouseClick(win.done_table.cell(0, 3), Qt.LeftButton)
+        self.assertEqual(win.editing_id, clip['id'])
+
+    def test_opening_plays_the_saved_audio_and_loads_the_text(self):
+        clip = self.saved(ref='存好的字')
+        win = self.listen_window()
+        pending = win.current_wav
+        win.open_done(clip['id'])
+        self.assertEqual(self.played[-1], os.path.join(self.rec, 'evalset', clip['wav']))
+        self.assertEqual(win.ref_edit.toPlainText(), '存好的字')
+        self.assertEqual(win.editing_id, clip['id'])
+        self.assertFalse(win.edit_label.isHidden())
+        self.assertIn('第 1 段', win.edit_label.text())
+        self.assertTrue(win.save_button.text().startswith('更新'))
+        self.assertFalse(win.withdraw_button.isHidden())
+        self.assertFalse(win.cancel_edit_button.isHidden())
+        self.assertFalse(win.skip_button.isEnabled())
+        self.assertNotEqual(win.current_wav, pending)        # the pending clip is parked
+
+    def test_edit_mode_has_the_play_pause_and_seek_controls(self):
+        clip = self.saved()
+        win = self.listen_window()
+        win.open_done(clip['id'])
+        for button in (win.play_button, win.pause_button, win.back_button, win.forward_button):
+            self.assertTrue(button.isEnabled())
+        win.seek(+3)
+        tmp = self.played[-1]
+        self.assertEqual(os.path.dirname(tmp), os.path.join(self.rec, 'evalset'))
+        self.assertAlmostEqual(sf.info(tmp).duration, 5.0 - 3, delta=0.5)
+        win.toggle_pause()
+        self.assertEqual(win.pause_button.text(), ui.RESUME_TEXT)
+        win.toggle_pause()
+        self.assertEqual(win.pause_button.text(), ui.PAUSE_TEXT)
+        win.replay()
+        self.assertEqual(self.played[-1], os.path.join(self.rec, 'evalset', clip['wav']))
+
+    def test_update_saves_a_new_version_and_returns_to_the_pending_clip(self):
+        clip = self.saved(ref='原本的字')
+        win = self.listen_window()
+        pending = win.current_wav
+        win.open_done(clip['id'])
+        win.ref_edit.setPlainText('改好的字')
+        win.save_button.click()
+        rows = records(self.rec)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual((rows[-1]['id'], rows[-1]['ref'], rows[-1]['rev']),
+                         (clip['id'], '改好的字', 2))
+        self.assertEqual(rows[0], clip)                       # the old row is as it was
+        self.assertIsNone(win.editing_id)
+        self.assertEqual(win.current_wav, pending)
+        self.assertEqual(self.played[-1], os.path.join(self.rec, pending))
+        self.assertEqual(table_rows(win.done_table)[0][3], '改好的字')
+        self.assertTrue(win.edit_label.isHidden())
+        self.assertTrue(win.withdraw_button.isHidden())
+        self.assertTrue(win.save_button.text().startswith('儲存'))
+        self.assertTrue(win.skip_button.isEnabled())
+        self.assertEqual(store.progress(self.rec)['free'], 1)
+
+    def test_update_is_only_enabled_for_a_changed_text(self):
+        clip = self.saved(ref='原本的字')
+        win = self.listen_window()
+        win.open_done(clip['id'])
+        self.assertFalse(win.save_button.isEnabled())
+        win.ref_edit.setPlainText('原本的字。')
+        self.assertTrue(win.save_button.isEnabled())
+        win.ref_edit.setPlainText('  ')
+        self.assertFalse(win.save_button.isEnabled())
+        win.ref_edit.setPlainText('原本的字')
+        self.assertFalse(win.save_button.isEnabled())
+
+    def test_going_back_restores_the_text_typed_for_the_pending_clip(self):
+        clip = self.saved()
+        win = self.listen_window()
+        pending = win.current_wav
+        win.ref_edit.setPlainText('寫到一半')
+        win.open_done(clip['id'])
+        self.assertEqual(win.ref_edit.toPlainText(), '原本的字')
+        win.cancel_edit_button.click()
+        self.assertIsNone(win.editing_id)
+        self.assertEqual(win.current_wav, pending)
+        self.assertEqual(win.ref_edit.toPlainText(), '寫到一半')
+        self.assertEqual(len(records(self.rec)), 1)           # nothing was saved
+
+    def test_opening_another_clip_keeps_the_first_pending_clip(self):
+        a = self.saved(ROWS[0][0], 'A')
+        b = self.saved(ROWS[1][0], 'B')
+        win = self.listen_window()
+        pending = win.current_wav
+        win.open_done(a['id'])
+        win.open_done(b['id'])
+        self.assertEqual(win.ref_edit.toPlainText(), 'B')
+        win.cancel_edit_button.click()
+        self.assertEqual(win.current_wav, pending)
+
+    def test_a_clip_can_be_opened_from_the_done_screen(self):
+        clip = self.saved(ref='存好的字')
+        win = self.listen_window()
+        for _ in range(2):
+            win.skip_button.click()
+        self.assertIsNone(win.current_wav)
+        self.assertFalse(win.done_label.isHidden())
+        win.open_done(clip['id'])
+        self.assertTrue(win.done_label.isHidden())
+        self.assertFalse(win.ref_edit.isHidden())
+        self.assertEqual(win.ref_edit.toPlainText(), '存好的字')
+        win.ref_edit.setPlainText('改了')
+        win.save_button.click()
+        self.assertIsNone(win.current_wav)                    # back on the done screen
+        self.assertFalse(win.done_label.isHidden())
+        self.assertTrue(win.ref_edit.isHidden())
+        self.assertEqual(records(self.rec)[-1]['ref'], '改了')
+
+    def test_a_click_before_the_queue_has_loaded_is_ignored(self):
+        clip = self.saved()
+        win = ui.ListenWindow(self.rec)
+        self.addCleanup(win.close)
+        win.is_ready = False
+        win.open_done(clip['id'])
+        self.assertIsNone(win.editing_id)
+
+    def test_an_unknown_or_withdrawn_clip_does_not_open(self):
+        clip = self.saved()
+        win = self.listen_window()
+        win.open_done('free-099')
+        self.assertIsNone(win.editing_id)
+        store.withdraw_clip(self.rec, clip['id'])
+        win.open_done(clip['id'])
+        self.assertIsNone(win.editing_id)
+
+    # -- withdrawing --------------------------------------------------------------------
+
+    def test_withdraw_asks_first_and_does_nothing_when_declined(self):
+        clip = self.saved()
+        win = self.listen_window()
+        win.open_done(clip['id'])
+        self.confirm_answer = False
+        win.withdraw_button.click()
+        self.assertEqual(len(self.confirms), 1)
+        self.assertEqual(len(records(self.rec)), 1)
+        self.assertEqual(win.editing_id, clip['id'])         # still editing it
+
+    def test_withdraw_confirmed_appends_a_version_and_requeues_the_recording(self):
+        clip = self.saved(ref='存好的字')
+        win = self.listen_window()
+        pending = win.current_wav
+        win.open_done(clip['id'])
+        win.withdraw_button.click()
+        title, text, yes, no = self.confirms[0]
+        self.assertIn('退回', title + text + str(yes))
+        rows = records(self.rec)
+        self.assertEqual(len(rows), 2)
+        self.assertIs(rows[-1]['withdrawn'], True)
+        self.assertEqual(rows[0], clip)
+        self.assertEqual(store.saved_clips(self.rec), [])
+        self.assertEqual(table_rows(win.done_table), [])
+        self.assertEqual(win.done_title.text(), '已完成（0 段）')
+        self.assertIsNone(win.editing_id)
+        self.assertEqual(win.current_wav, pending)           # back where it was
+        # the withdrawn recording is next in line, without reloading the window
+        win.skip_button.click()
+        self.assertEqual(win.current_wav, clip['source_wav'])
+        self.assertEqual(win.ref_edit.toPlainText(), '')
+
+    def test_withdraw_from_the_done_screen_offers_the_clip_at_once(self):
+        clip = self.saved()
+        win = self.listen_window()
+        for _ in range(2):
+            win.skip_button.click()
+        win.open_done(clip['id'])
+        win.withdraw_button.click()
+        self.assertEqual(win.current_wav, clip['source_wav'])
+        self.assertTrue(win.done_label.isHidden())
+
+    def test_a_withdrawn_clip_comes_back_in_a_new_window_too(self):
+        clip = self.saved()
+        win = self.listen_window()
+        win.open_done(clip['id'])
+        win.withdraw_button.click()
+        win.close()
+        again = self.listen_window()
+        self.assertIn(clip['source_wav'],
+                      [again.current_wav] + [w for w, _ in again._queue])
+
+    def test_progress_label_follows_a_withdrawal(self):
+        clip = self.saved()
+        win = self.listen_window()
+        self.assertTrue(win.progress_label.text().startswith('1 / 35'))
+        win.open_done(clip['id'])
+        win.withdraw_button.click()
+        self.assertTrue(win.progress_label.text().startswith('0 / 35'))
+
+    # -- read mode ----------------------------------------------------------------------
+
+    def save_take(self, win, ref=None):
+        win.toggle_record()
+        win.toggle_record()
+        if ref is not None:
+            win.ref_edit.setPlainText(ref)
+        win.save_button.click()
+
+    def test_read_mode_opens_edits_and_returns(self):
+        win = self.read_window()
+        self.save_take(win)
+        self.assertEqual(win.ref_edit.toPlainText(), '第二句。')
+        win.open_done('read-001')
+        self.assertEqual(self.played[-1], os.path.join(self.rec, 'evalset', 'read-001.wav'))
+        self.assertEqual(win.ref_edit.toPlainText(), '第一句。')
+        self.assertFalse(win.record_button.isEnabled())
+        self.assertFalse(win.rerecord_button.isEnabled())
+        self.assertTrue(win.replay_button.isEnabled())
+        self.assertTrue(win.save_button.text().startswith('更新'))
+        self.assertFalse(win.save_button.isEnabled())         # unchanged
+        win.ref_edit.setPlainText('我念的其實是這個')
+        win.save_button.click()
+        self.assertEqual(records(self.rec)[-1]['ref'], '我念的其實是這個')
+        self.assertEqual(records(self.rec)[-1]['rev'], 2)
+        self.assertIsNone(win.editing_id)
+        self.assertEqual(win.ref_edit.toPlainText(), '第二句。')   # back at the pending line
+        self.assertTrue(win.record_button.isEnabled())
+        self.assertTrue(win.save_button.text().startswith('儲存'))
+
+    def test_read_mode_replay_plays_the_saved_clip_while_editing(self):
+        win = self.read_window()
+        self.save_take(win)
+        win.open_done('read-001')
+        win.replay_button.click()
+        self.assertEqual(self.played[-1], os.path.join(self.rec, 'evalset', 'read-001.wav'))
+
+    def test_read_mode_keeps_an_unsaved_take_across_a_visit(self):
+        win = self.read_window()
+        self.save_take(win)
+        win.toggle_record()
+        win.toggle_record()                                   # a take for line 2, not saved
+        win.ref_edit.setPlainText('第二句，改了')
+        win.open_done('read-001')
+        win.cancel_edit_button.click()
+        self.assertEqual(win.ref_edit.toPlainText(), '第二句，改了')
+        self.assertTrue(win.save_button.isEnabled())          # the take is still there
+        win.save_button.click()
+        self.assertEqual([r['script_line'] for r in records(self.rec)], [0, 1])
+
+    def test_read_mode_withdraw_gives_the_line_back(self):
+        win = self.read_window()
+        self.save_take(win)
+        win.open_done('read-001')
+        win.withdraw_button.click()
+        self.assertEqual(store.saved_script_lines(self.rec), set())
+        self.assertEqual(win.ref_edit.toPlainText(), '第二句。')
+        self.save_take(win)                                   # line 2 saved...
+        self.assertEqual(win.ref_edit.toPlainText(), '第一句。')   # ...and line 1 is next again
+        self.assertEqual(table_rows(win.done_table)[0][0], '2')
+
+    def test_read_mode_cannot_open_a_clip_while_recording(self):
+        win = self.read_window()
+        self.save_take(win)
+        win.toggle_record()                                   # recording now
+        win.open_done('read-001')
+        self.assertIsNone(win.editing_id)
+        win.toggle_record()
+
+
+class NearDraftGuardTests(UiTestCase):
+    """2026-12-11: a long clip saved with (nearly) the draft's text asks first. A 48 s clip was
+    once saved 16 s after the previous one with one character changed."""
+    DRAFT = '這是一段很長的草稿文字內容'
+
+    def setUp(self):
+        super().setUp()
+        self.long_wav = '20261105-000000-001.wav'
+        write_wav(os.path.join(self.rec, self.long_wav), 48.0)
+        self.edge_wav = '20261105-000000-002.wav'
+        write_wav(os.path.join(self.rec, self.edge_wav), 20.0)
+        self.over_wav = '20261105-000000-003.wav'
+        write_wav(os.path.join(self.rec, self.over_wav), 20.5)
+        with open(os.path.join(self.rec, 'index.tsv'), 'a', encoding='utf-8') as f:
+            for wav in (self.long_wav, self.edge_wav, self.over_wav):
+                f.write(f'{wav}\t0.4\tx\n')
+
+    def window_on(self, wav, draft=DRAFT):
+        if draft is not None:
+            d = store.ensure_dir(self.rec)
+            with open(os.path.join(d, 'drafts.jsonl'), 'w', encoding='utf-8') as f:
+                f.write(json.dumps({'wav': wav, 'draft': draft, 'draft_model': MODEL},
+                                   ensure_ascii=False) + '\n')
+        win = self.listen_window()
+        while win.current_wav != wav:
+            win.skip_button.click()
+            self.assertIsNotNone(win.current_wav)
+        return win
+
+    def test_the_draft_as_it_is_asks_first(self):
+        win = self.window_on(self.long_wav)
+        win.save_button.click()
+        self.assertEqual(len(self.confirms), 1)
+
+    def test_one_or_two_changed_characters_ask(self):
+        self.confirm_answer = False          # decline, so the clip stays unsaved for the next try
+        for text in ('這是一段很長的草稿文字內', '這是一段很長的草稿文字內容。', '那是一段很長的草稿文字內容。'):
+            self.confirms.clear()
+            win = self.window_on(self.long_wav)
+            win.ref_edit.setPlainText(text)
+            win.save_button.click()
+            self.assertEqual(len(self.confirms), 1, text)
+
+    def test_declining_saves_nothing_and_stays_on_the_clip(self):
+        win = self.window_on(self.long_wav)
+        before = records(self.rec)
+        self.confirm_answer = False
+        win.save_button.click()
+        self.assertEqual(records(self.rec), before)
+        self.assertEqual(win.current_wav, self.long_wav)
+        self.assertEqual(win.ref_edit.toPlainText(), self.DRAFT)
+
+    def test_accepting_saves_as_usual(self):
+        win = self.window_on(self.long_wav)
+        win.save_button.click()
+        rows = records(self.rec)
+        self.assertEqual(rows[-1]['source_wav'], self.long_wav)
+        self.assertIs(rows[-1]['assisted'], True)
+
+    def test_three_changed_characters_do_not_ask(self):
+        win = self.window_on(self.long_wav)
+        win.ref_edit.setPlainText('這是一段很長的草稿文字內容，加三字')
+        self.assertGreater(len('，加三字'), ui.NEAR_DRAFT_EDITS)
+        win.save_button.click()
+        self.assertEqual(self.confirms, [])
+        self.assertEqual(records(self.rec)[-1]['source_wav'], self.long_wav)
+
+    def test_a_clip_of_20_seconds_or_less_does_not_ask(self):
+        win = self.window_on(self.edge_wav)
+        win.save_button.click()
+        self.assertEqual(self.confirms, [])
+        self.assertEqual(records(self.rec)[-1]['source_wav'], self.edge_wav)
+
+    def test_just_over_20_seconds_asks(self):
+        win = self.window_on(self.over_wav)
+        win.save_button.click()
+        self.assertEqual(len(self.confirms), 1)
+
+    def test_a_clip_without_a_draft_never_asks(self):
+        win = self.window_on(self.long_wav, draft=None)
+        win.ref_edit.setPlainText('隨便打的')
+        win.save_button.click()
+        self.assertEqual(self.confirms, [])
+        self.assertEqual(records(self.rec)[-1]['source_wav'], self.long_wav)
+
+    def test_updating_a_saved_clip_never_asks(self):
+        win = self.window_on(self.long_wav)
+        self.confirm_answer = True
+        win.save_button.click()                               # saved after one confirmation
+        self.confirms.clear()
+        win.open_done('free-001')
+        win.ref_edit.setPlainText(self.DRAFT + '。')           # one character off the draft
+        win.save_button.click()
+        self.assertEqual(self.confirms, [])
+        self.assertEqual(records(self.rec)[-1]['rev'], 2)
+
+    def test_the_question_names_the_reason_in_plain_words(self):
+        win = self.window_on(self.long_wav)
+        win.save_button.click()
+        title, text, yes, no = self.confirms[0]
+        self.assertIn('草稿', text)
+        self.assertTrue(yes and no)
+
+    def test_ordinary_saves_never_ask(self):
+        win = self.listen_window()
+        for _ in range(2):
+            win.ref_edit.setPlainText('聽到的')
+            win.save_button.click()
+        self.assertEqual(self.confirms, [])
 
 
 class RecorderTests(unittest.TestCase):
