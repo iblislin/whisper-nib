@@ -1276,6 +1276,30 @@ class FomanticPagesTest(AccountsCase):
         # the create form, one revoke form per key and the sign-out form
         self.assertEqual(self.keys.text.count('name="csrf"'), 4)
 
+    def expiry_input(self, text):
+        """(the field's class set, its label, the input's attributes) on a keys page."""
+        field = re.search(r'<div class="([^"]*)">\s*<label>([^<]*)</label>\s*'
+                          r'<input name="expires_days"([^>]*)>', text)
+        self.assertIsNotNone(field, text)
+        return set(field.group(1).split()), field.group(2), field.group(3)
+
+    def test_expiry_field_follows_the_configured_limit(self):
+        classes, label, attrs = self.expiry_input(self.keys.text)       # the default limit, 90 days
+        self.assertEqual((classes, label), ({'required', 'field'}, 'Expires after (days, 1–90)'))
+        self.assertIn(' required', attrs)
+        self.assertNotIn('never', self.keys.text.split('Create a key')[1].split('<button')[0])
+        # a limit above the service's own 3650-day ceiling shows the ceiling
+        client = self.sign_in('entra', 'carol', client=self.browser(max_key_days=9999))
+        self.assertEqual(self.expiry_input(client.get('/keys').text)[1],
+                         'Expires after (days, 1–3650)')
+
+    def test_expiry_field_without_a_limit_may_be_empty(self):
+        client = self.sign_in('entra', 'dave', client=self.browser(max_key_days=0))
+        classes, label, attrs = self.expiry_input(client.get('/keys').text)
+        self.assertEqual((classes, label), ({'field'}, 'Expires after (days, empty for never)'))
+        self.assertNotIn('required', attrs)
+        self.assertEqual(self.issue(client, 'forever', expires_days='').status_code, 200)
+
     def test_new_key_is_one_positive_message_shown_once(self):
         page = Page(self.created.text)
         self.assertEqual(len(page.with_classes('ui', 'positive', 'message')), 1)

@@ -15,9 +15,9 @@ $rows
 <label>Name</label>
 <input name="name" maxlength="100" required>
 </div>
-<div class="field">
-<label>Expires after (days, empty for never)</label>
-<input name="expires_days" inputmode="decimal">
+<div class="$expiry_field">
+<label>$expiry_label</label>
+<input name="expires_days" inputmode="decimal"$expiry_required>
 </div>
 <button class="ui primary button" type="submit">Create key</button>
 </form>

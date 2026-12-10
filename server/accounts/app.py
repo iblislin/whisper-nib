@@ -399,9 +399,15 @@ def create_app(settings, http_client=None, clock=None, providers=None):
                                created=_when(record.created), expires=_when(record.expires),
                                status=_status_label(record.status(now)), action=action))
         cap = settings.max_key_days
+        limit = min(MAX_EXPIRY_DAYS, cap) if cap else None
+        # with a limit the server refuses an empty expiry (parse_expiry), so the field is required
         body = render('keys.html', identity=_label(*user), notice=notice, csrf=session['csrf'],
                       rows=Raw(''.join(rows)),
-                      limit_note='Keys last at most %d days.' % cap if cap else '')
+                      limit_note='Keys last at most %d days.' % cap if cap else '',
+                      expiry_field='required field' if limit else 'field',
+                      expiry_label='Expires after (days, 1–%d)' % limit if limit
+                      else 'Expires after (days, empty for never)',
+                      expiry_required=Raw(' required' if limit else ''))
         return page('Your keys', body, session, status)
 
     def error_notice(text):
