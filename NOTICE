@@ -24,3 +24,9 @@ Phosphor Icons 2.1.1 SVG files, unmodified (MIT, Copyright (c) 2023 Phosphor Ico
 text is LICENSE-Phosphor-MIT.txt beside them), and server/accounts/static/app/ holds the
 WhisperNib logo (the repository's own, see assets/whispernib-logo.png) and the pages' small
 stylesheet.
+
+Desktop font. From 0.3.0-rc.5 the desktop app draws its Latin text and digits in Lato (SIL OFL
+1.1, same copyright and Reserved Font Name as above): the unmodified LatoLatin faces that the
+fomantic-qt package carries, loaded through that package. Their licence text travels with
+fomantic-qt (and in the Windows installer's THIRD_PARTY_NOTICES.txt). Chinese text is drawn in
+a font the operating system provides; none is shipped for it.

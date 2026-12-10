@@ -33,7 +33,16 @@ listed below.
   display scaling (Qt 6 high-DPI, automatic) still applies on top.
 - The correction popup keeps setting its own fonts, but its `FONT_POINT_SIZE` is now
   `theme.BASE_FONT_PT`: the same absolute size, so nothing is scaled twice.
-- Semantic uses Lato; we keep the system font (Lato has no CJK glyphs).
+- **Lato for Latin text and digits, a CJK fallback stack for Chinese** (#50, maintainer
+  2026-12-10; this replaces "we keep the system font"). The application font's families are
+  `app_font_families()`: fomantic-qt's bundled `LatoLatin` (registered by
+  `fomantic_qt.load_fonts()`, the same files the account pages serve), then
+  `CJK_FALLBACK_FAMILIES` = Noto Sans CJK TC, Noto Sans TC, Microsoft JhengHei, PingFang TC (the
+  order of the web pages' stack, #39), set with `QFont.setFamilies`. Lato has no CJK glyphs, so
+  Qt draws each Han glyph in the first installed family of the stack. The names are written only
+  in `ui/theme.py`. `fomantic_qt.configure` gets the first family; fomantic-qt takes a single
+  family name, so its own widgets (buttons, button groups) leave Chinese to Qt's system
+  fallback. The floating label's playful font (WhisperNib Label) is unchanged.
 - Semantic sizes everything against `html { font-size: 14px }`. Its `em` and `rem`
   lengths (paddings, the 17 px checkbox) are converted against our base font's pixel size
   (`QFontInfo(font).pixelSize()`, 17 px at 13 pt / 96 DPI), so the proportions stay

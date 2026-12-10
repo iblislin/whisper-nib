@@ -96,12 +96,14 @@ class Tabs(unittest.TestCase):
             self.assertEqual(button.property(ROLE), 'vtab')
 
     def test_an_item_is_about_forty_pixels_tall(self):
-        # decided 2026-12-06: compact items, so eight fit at the 420 px minimum height
+        # decided 2026-12-06: compact items, so eight fit at the 420 px minimum height. The height
+        # is the font's line height plus Fomantic's padding, so it follows the font: 38 with the
+        # platform's default font, 37 with Lato (#50, a shorter line), hence 36 as the floor.
         self.tabs.resize(400, 300)
         self.tabs.show()
         APP.processEvents()
         for i in range(3):
-            self.assertGreaterEqual(self.tabs.tab_button(i).height(), 38)
+            self.assertGreaterEqual(self.tabs.tab_button(i).height(), 36)
             self.assertLessEqual(self.tabs.tab_button(i).height(), 44)
 
     def test_the_column_keeps_its_width_when_the_selection_turns_bold(self):
