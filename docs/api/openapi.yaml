@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: WhisperNib transcription API
-  version: 0.2.1
+  version: 0.3.0
   summary: The contract between the WhisperNib app and its transcription server.
   description: |
     A subset of OpenAI's audio transcription API, plus a few optional WhisperNib extension
