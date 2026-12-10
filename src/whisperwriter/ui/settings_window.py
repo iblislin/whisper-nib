@@ -387,14 +387,28 @@ class Setting:
 
         stored = window.get_config_value(category, sub_category, key, meta)
         fixed = meta.get('type') == 'str' and 'options' in meta and not meta.get('options_from')
+        # #51: options that follow another setting (`option_when`): one widget kind for every
+        # value of it, the options shown updated live (refresh_options)
+        self.option_controller = config_models.option_controller(self.keys) if fixed else None
+        self.kept = None            # the stored value, while it is shown as another option
+        self._shown_kept = None
         offered, greyed = [], {}
+        states = None
         if fixed:
             stored = on_off(stored, meta['options'])
             offered, greyed = self.offer_options(stored)
+            if self.option_controller is not None:
+                states = config_models.option_states(self.keys, window.environment)
         elif meta.get('type') == 'bool' and meta.get('mode_switch'):
             offered, stored = [False, True], bool(stored)      # 0.2.1 #59
-        self.kind = widget_kind(meta, offered if fixed else None, self.fits_one_row(offered))
+        if states is None:
+            self.kind = widget_kind(meta, offered if fixed else None, self.fits_one_row(offered))
+        else:
+            self.kind = widget_kind(meta, max(states, key=len), self.fits_every_state(states))
+        self.greyed = greyed
         self.widget = self.build_widget(stored, offered, greyed)
+        if self.option_controller is not None and self.kind in ('button_group', 'dropdown'):
+            self.keep(stored)
         self.widget.setObjectName(f'{self.prefix}_input')
         if meta.get('prefix_icon'):     # #33: a `ui labeled input` label holding only this icon
             if not hasattr(self.widget, 'set_prefix_icon'):
@@ -498,12 +512,21 @@ class Setting:
 
     # construction --------------------------------------------------------------------------
     def offer_options(self, stored):
-        """(offered options, {option: reason} of the greyed ones) of a fixed-option setting."""
+        """(offered options, {option: reason} of the greyed ones) of a fixed-option setting.
+
+        With `option_when` (#51) the options of every state of the controlling setting are
+        built (refresh_options shows those of the current one)."""
         availability = config_models.option_availability(self.keys, self.window.environment)
+        in_some_state = None
+        if self.option_controller is not None:
+            in_some_state = {o for state in config_models.option_states(
+                self.keys, self.window.environment) for o in state}
         offered, greyed = [], {}
         for option in self.meta['options']:
             verdict = availability.get(option)
             if verdict is not None and verdict.hidden and option != stored:
+                continue
+            if in_some_state is not None and option not in in_some_state and option != stored:
                 continue
             offered.append(option)
             if verdict is not None and not verdict.applies:
@@ -567,6 +590,69 @@ class Setting:
                                       for o in offered], *extra)
                 for language in i18n.LANGUAGES)
         return fits
+
+    def fits_every_state(self, states):
+        """fits_one_row for options that follow another setting: every state's options fit."""
+        def fits():
+            return all(self.fits_one_row(state)() for state in states)
+        return fits
+
+    # options that follow another setting (#51, `option_when` / `option_same_as`) -----------
+    def keep(self, value):
+        """Show a stored value: as the option it runs as (`option_same_as`), kept unchanged
+        until another option is chosen."""
+        self.kept = value
+        self._shown_kept = None
+        self.refresh_options()
+
+    def _widget_options(self):
+        if self.kind == 'button_group':
+            return self.widget.options()
+        return [self.widget.itemData(i) for i in range(self.widget.count())]
+
+    def _show_option(self, option, visible):
+        if self.kind == 'button_group':
+            self.widget.set_option_visible(option, visible)
+            return
+        # a dropdown: the row leaves the list, and is disabled so the arrow keys and the wheel
+        # of a closed dropdown skip it too (an option greyed for its requirement stays greyed)
+        index = self._widget_options().index(option)
+        self.widget.view().setRowHidden(index, not visible)
+        item = self.widget.model().item(index)
+        if item is not None:
+            item.setEnabled(visible and option not in self.greyed)
+
+    def shown_options(self):
+        """The options in view now, in order (a button group's or a dropdown's)."""
+        if self.kind == 'button_group':
+            return self.widget.visible_options()
+        return [o for i, o in enumerate(self._widget_options())
+                if not self.widget.view().isRowHidden(i)]
+
+    def refresh_options(self):
+        """Offer the options of the controlling setting's current value; the option selected
+        stays in view. A kept stored value follows to the option it runs as now."""
+        if self.option_controller is None or self.kind not in ('button_group', 'dropdown'):
+            return
+        values = self.window.shown_value
+        current = self.widget.value()
+        selected = current
+        if self.kept is not None:
+            if self._shown_kept is None or current == self._shown_kept:
+                selected = config_models.option_shown_as(self.keys, self.kept, values)
+                if selected not in self._widget_options():
+                    selected = self.kept
+                self._shown_kept = selected
+            else:
+                self.kept = None            # another option was chosen since
+        availability = config_models.option_availability(self.keys, self.window.environment,
+                                                         values)
+        for option in self._widget_options():
+            verdict = availability.get(option)
+            self._show_option(option, option == selected or verdict is None
+                              or not verdict.hidden)
+        if selected != current:
+            self.widget.set_value(selected)
 
     def choices(self, stored, offered):
         """([(value, label)], selected value) of a button group or a dropdown, the stored value
@@ -744,7 +830,10 @@ class Setting:
         if kind == 'slider':
             return int(self.widget.value())
         if kind in ('button_group', 'dropdown', 'sound_device'):
-            return self.widget.value()
+            shown = self.widget.value()
+            if self.kept is not None and shown == self._shown_kept:
+                return self.kept        # #51: a stored value shown as the option it runs as
+            return shown
         self.flush()
         if kind in ('list', 'hotkey_list'):
             return self.raw()
@@ -784,6 +873,8 @@ class Setting:
             widget.setText(os.getenv('OPENAI_API_KEY') or ('' if value is None else str(value)))
         else:
             widget.setText('' if value is None else str(value))
+        if self.option_controller is not None and kind in ('button_group', 'dropdown'):
+            self.keep(widget.value())       # #51: shown as the option it runs as
 
     def validate(self):
         """A message in the interface language saying what is wrong, or None."""
@@ -1093,6 +1184,10 @@ class SettingsWindow(Window):
         self.ruled = [s for s in self.settings.values() if config_models.has_rules(s.keys)]
         controlling = {c['setting'] for s in self.settings.values()
                        for c in config_models.conditions_of(s.keys)}
+        # #51: settings whose options follow another one
+        self.option_ruled = [s for s in self.settings.values()
+                             if s.option_controller is not None]
+        controlling |= {s.option_controller for s in self.option_ruled}
         for path in controlling:
             if path in self.settings:
                 for signal in self.settings[path].changed_signals():
@@ -1125,6 +1220,8 @@ class SettingsWindow(Window):
 
     # applicability ---------------------------------------------------------------------------
     def refresh_conditions(self, *_):
+        for setting in getattr(self, 'option_ruled', ()):
+            setting.refresh_options()
         for setting in self.ruled:
             verdict = config_models.applicability(setting.keys, self.shown_value,
                                                   self.environment)

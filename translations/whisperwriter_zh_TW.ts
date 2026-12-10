@@ -596,8 +596,48 @@ The third-party components shipped with the program and the full texts of their 
         <translation>運算精度</translation>
     </message>
     <message>
-        <source>Number format faster-whisper computes in. Smaller formats (float16, int8) use less memory and are faster, at a small cost in accuracy; default lets CTranslate2 choose for the device.</source>
-        <translation>faster-whisper 運算用的數字格式。較小的格式（float16、int8）用較少記憶體、較快，準確度略低；default 讓 CTranslate2 依裝置決定。</translation>
+        <source>Number format faster-whisper computes in. The options follow Device: on an NVIDIA card FP16 or INT8+FP16, on the processor INT8; FP32 everywhere is the slowest. Default keeps the format the model was saved in.</source>
+        <translation>faster-whisper 運算用的數字格式。選項依運算裝置而定：NVIDIA 顯示卡上是 FP16 或 INT8+FP16，處理器上是 INT8；FP32 在哪裡都最慢。「預設」沿用模型儲存時的格式。</translation>
+    </message>
+    <message>
+        <source>Default</source>
+        <translation>預設</translation>
+    </message>
+    <message>
+        <source>FP16</source>
+        <translation>FP16</translation>
+    </message>
+    <message>
+        <source>INT8+FP16</source>
+        <translation>INT8+FP16</translation>
+    </message>
+    <message>
+        <source>INT8</source>
+        <translation>INT8</translation>
+    </message>
+    <message>
+        <source>FP32</source>
+        <translation>FP32</translation>
+    </message>
+    <message>
+        <source>The number format the model was saved in (converted when the device cannot run it).</source>
+        <translation>模型儲存時的數字格式（裝置無法執行時會自動轉換）。</translation>
+    </message>
+    <message>
+        <source>16-bit floating point on the graphics card: the usual choice for an NVIDIA card.</source>
+        <translation>在顯示卡上用 16 位元浮點數運算：NVIDIA 顯示卡的一般選擇。</translation>
+    </message>
+    <message>
+        <source>8-bit integer weights, computed in 16-bit floating point on the graphics card: less graphics memory than FP16.</source>
+        <translation>8 位元整數權重，在顯示卡上以 16 位元浮點數運算：比 FP16 用更少顯示記憶體。</translation>
+    </message>
+    <message>
+        <source>8-bit integers on the processor: the fastest and smallest there.</source>
+        <translation>在處理器上用 8 位元整數運算：在處理器上最快、最省記憶體。</translation>
+    </message>
+    <message>
+        <source>32-bit floating point: the most memory and the slowest.</source>
+        <translation>32 位元浮點數：最耗記憶體，也最慢。</translation>
     </message>
 </context>
 <context>
