@@ -99,6 +99,28 @@ class PreviousTagTests(unittest.TestCase):
     def test_release_version_may_carry_an_rc_suffix(self):
         self.assertEqual(gate.previous_tag(self.TAGS, '0.3.0-rc.2'), 'win-v0.2.3')
 
+    def test_v_tags_count_next_to_win_v_ones(self):
+        # #32: releases are vX.Y.Z from 0.3.0; win-vX.Y.Z is the old name and the 0.3.x mirror
+        tags = ['win-v0.2.4', 'v0.3.0', 'v0.3.1-rc.1', 'v0.3.1', 'v1.0', 'v0.3.2-beta', 'models-r32',
+                'vbanana', 'v.1.0.1']
+        self.assertEqual(gate.previous_tag(tags, '0.3.1'), 'v0.3.0')
+        self.assertEqual(gate.previous_tag(tags, '0.3.2'), 'v0.3.1')
+        self.assertEqual(gate.previous_tag(tags, '0.3.0'), 'win-v0.2.4')
+        self.assertEqual(gate.previous_tag(tags, '0.3.2-rc.1'), 'v0.3.1')
+        self.assertIsNone(gate.previous_tag(tags, '0.2.0'))
+
+    def test_a_version_with_both_tags_gives_the_v_tag_whatever_the_order(self):
+        for tags in (['win-v0.3.0', 'v0.3.0'], ['v0.3.0', 'win-v0.3.0']):
+            self.assertEqual(gate.previous_tag(tags, '0.3.1'), 'v0.3.0')
+        # a mirror-only version (the old name) is still found, and a newer one beats an older pair
+        self.assertEqual(gate.previous_tag(['v0.3.0', 'win-v0.3.0', 'win-v0.3.1'], '0.3.2'), 'win-v0.3.1')
+
+    def test_the_prefix_of_a_tag_is_stripped_to_read_its_version(self):
+        self.assertEqual(gate.tag_version('v0.3.0'), '0.3.0')
+        self.assertEqual(gate.tag_version('win-v0.3.0'), '0.3.0')
+        self.assertIsNone(gate.tag_version('0.3.0'))
+        self.assertIsNone(gate.tag_version('models-r32'))
+
 
 class ParseFindingsTests(unittest.TestCase):
     def test_json_list_becomes_readable_lines(self):
@@ -214,6 +236,15 @@ class GateFlowTests(unittest.TestCase):
         runner = FakeRunner()
         self.run_gate(runner, release='0.3.2')
         self.assertEqual(runner.calls[0]['base_text'], 'RELEASED')
+
+    def test_a_v_tag_is_the_base_and_the_mirror_on_the_same_commit_changes_nothing(self):
+        self.commit('a', spec='OLD', tag='win-v0.2.4')
+        self.commit('b', spec='RELEASED', tag='v0.3.0')
+        self.git('tag', 'win-v0.3.0')                 # the CI mirror: same commit, old name
+        runner = FakeRunner()
+        code, out = self.run_gate(runner, release='0.3.1')
+        self.assertEqual((code, runner.calls[0]['base_text']), (0, 'RELEASED'))
+        self.assertIn('against v0.3.0', out)
 
     def test_oasdiff_failing_to_run_is_an_error_not_a_pass(self):
         self.commit('a', spec='S', tag='win-v0.3.0')

@@ -1600,6 +1600,57 @@ def cmd_legacy_app_copy(args):
     legacy_app_copy(args.version, args.out)
 
 
+# --- the win-v mirror (#32) ----------------------------------------------------------------------
+#
+# From 0.3.0 a release is tagged vX.Y.Z. Every build older than that only looks at win-vX.Y.Z
+# releases, so until the mirror ends CI also keeps a win-vX.Y.Z twin of each v release, on the same
+# commit, holding exactly what those updaters fetch: the app MSI under both of its names, and a
+# SHA256SUMS.txt that lists them (.github/workflows/windows-msi.yml, job `win-v-mirror`; the
+# assets and the builds that fetch them are pinned by tests/test_win_v_mirror.py). The mirror ends
+# at 0.4.0: the job and this section are removed with it, and the tests fail until they are.
+WIN_MIRROR_ENDS_AT = (0, 4, 0)
+
+
+def win_mirror_assets(version):
+    """
+    The file names of the win-v mirror release, SHA256SUMS.txt excluded: the app MSI under its
+    new name (the 0.2.1-0.2.4 updaters look for it first) and its old one (the 0.2.0 updater
+    knows only that). Fails for a version the mirror has ended for.
+    """
+    if version_order(version)[:3] >= WIN_MIRROR_ENDS_AT:
+        fail(f'the win-v mirror ends at {".".join(map(str, WIN_MIRROR_ENDS_AT))} (#32): '
+             f'no mirror for {version}; remove the job')
+    return [msi_name(version, APP_VARIANT), legacy_msi_name(version, APP_VARIANT)]
+
+
+def win_mirror_sums(sums_text, version):
+    """
+    The SHA256SUMS.txt of the mirror release: the lines of the v release's own sums for the
+    mirror's files, nothing else, in the order of win_mirror_assets. Fails when one is not listed
+    or when the two names of the app MSI carry different digests (they are one file).
+    """
+    names = win_mirror_assets(version)
+    listed = parse_sums(sums_text)
+    missing = [n for n in names if n not in listed]
+    if missing:
+        fail(f'the release sums do not list {", ".join(missing)}')
+    if len({listed[n] for n in names}) != 1:
+        fail(f'{" and ".join(names)} are one file but the sums give them different digests')
+    return ''.join(f'{listed[n]}  {n}\n' for n in names)
+
+
+def cmd_win_mirror_assets(args):
+    print('\n'.join(win_mirror_assets(args.version)))
+
+
+def cmd_win_mirror_sums(args):
+    with open(args.sums, encoding='utf-8') as f:
+        text = win_mirror_sums(f.read(), args.version)
+    with open(args.out, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(text)
+    print(text, end='')
+
+
 def ico_sizes(data):
     """[(width, height)] of every image in an .ico file (0 means 256)."""
     import struct
@@ -1756,7 +1807,10 @@ def _is_file(path):
 FIRST_PUBLIC_VERSION = (0, 2, 2)
 # A final release only: an -rc tag, a draft and a pre-release are never "the previous public
 # release" (a release candidate is what the beta channel sees, not what a user upgrades from).
-PREVIOUS_TAG_RE = re.compile(r'win-v(\d+\.\d+\.\d+)')
+# #32: from 0.3.0 a release is vX.Y.Z; win-vX.Y.Z is the old name, and a mirror of every v release
+# until 0.4.0 (it holds only what the old updaters fetch, so a version with both tags is taken
+# from the v release: the mirror has no full MSI).
+PREVIOUS_TAG_RE = re.compile(r'(win-)?v(\d+\.\d+\.\d+)')
 
 Previous = collections.namedtuple('Previous', 'version tag assets')
 
@@ -1780,9 +1834,10 @@ def pick_previous(version, releases):
     (Previous, None) for the release a build of `version` must upgrade from, or (None, note) when
     no such release is expected; fails when one is missing.
 
-    The previous release is the highest FINAL win-vX.Y.Z release (not a draft, not a pre-release)
-    that is older than `version` with semver precedence, so 0.2.3-rc.1 and 0.2.3 both upgrade from
-    0.2.2, and a build of 0.2.2 itself finds nothing older.
+    The previous release is the highest FINAL vX.Y.Z or win-vX.Y.Z release (not a draft, not a
+    pre-release) that is older than `version` with semver precedence, so 0.2.3-rc.1 and 0.2.3
+    both upgrade from 0.2.2, and a build of 0.2.2 itself finds nothing older. A version that has
+    both tags is taken from its v release (#32).
 
     No such release:
       - a build below the first public release (the default 0.0.<run> of a manual run) is not
@@ -1800,22 +1855,24 @@ def pick_previous(version, releases):
     held_back = []
     for rel in releases or []:
         m = PREVIOUS_TAG_RE.fullmatch(rel.get('tag_name') or '')
-        if not m or version_order(m.group(1)) >= this:
+        if not m or version_order(m.group(2)) >= this:
             continue
         if rel.get('draft') or rel.get('prerelease'):
             held_back.append(rel['tag_name'])
             continue
-        order = version_order(m.group(1))
-        if best is None or order > best[0]:
-            best = (order, m.group(1), rel)
+        order = version_order(m.group(2))
+        neutral = m.group(1) is None
+        # one version, two tags (#32): the v release wins whatever the list order is
+        if best is None or order > best[0] or (order == best[0] and neutral and not best[3]):
+            best = (order, m.group(2), rel, neutral)
     if best is not None:
-        _, found, rel = best
+        _, found, rel, _ = best
         return Previous(found, rel['tag_name'], list(rel.get('assets') or [])), None
     if core == FIRST_PUBLIC_VERSION:
         return None, f'{version} is the first public release: there is no earlier one to upgrade from'
     hint = (f'; {", ".join(held_back)} exist but are a draft or still marked pre-release: '
             'publish it as a regular release') if held_back else ''
-    fail(f'no final win-v* release older than {version} among {len(releases or [])} release(s)'
+    fail(f'no final v* / win-v* release older than {version} among {len(releases or [])} release(s)'
          f'{hint}. Only the first public release may be built without one')
 
 
@@ -2034,7 +2091,7 @@ def run_previous_upgrade(args, previous, old):
 def cmd_previous_upgrade_test(args):
     """
     #6, what only Windows Installer can show: the previous PUBLIC release (the newest final
-    win-vX.Y.Z release of this repository older than this build) is installed from its own
+    vX.Y.Z or win-vX.Y.Z release of this repository older than this build) is installed from its own
     verified MSIs, then this build's. See pick_previous for the rule when there is none, and
     run_previous_upgrade / check_upgraded for what is asserted.
     """
@@ -2718,6 +2775,16 @@ def main(argv=None):
     p.add_argument('--version', required=True)
     p.add_argument('--out', default='out')
     p.set_defaults(func=cmd_legacy_app_copy)
+
+    p = sub.add_parser('win-mirror-assets', help='the files of the win-v mirror release (#32)')
+    p.add_argument('--version', required=True)
+    p.set_defaults(func=cmd_win_mirror_assets)
+
+    p = sub.add_parser('win-mirror-sums', help="the mirror release's SHA256SUMS.txt, from the v release's (#32)")
+    p.add_argument('--sums', required=True)
+    p.add_argument('--version', required=True)
+    p.add_argument('--out', required=True)
+    p.set_defaults(func=cmd_win_mirror_sums)
 
     p = sub.add_parser('check-shim')
     p.add_argument('path')

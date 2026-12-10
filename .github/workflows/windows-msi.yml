@@ -23,10 +23,19 @@
 #
 # - workflow_dispatch: a test build. Builds and smoke-tests every MSI of its version. Nothing
 #   is published.
-# - tag win-vX.Y.Z (or win-vX.Y.Z-rc.N): the same, then publishes the MSIs to a prerelease,
-#   with a source zip of the tagged commit and SHA256SUMS.txt over every asset (uploaded
-#   last, so the updater never sees a half-published release). Only the beta update channel
-#   sees an -rc release.
+# - tag vX.Y.Z (or vX.Y.Z-rc.N): the same, then publishes the MSIs to a prerelease titled
+#   "WhisperNib X.Y.Z" (#32: a release covers Windows, Linux and the server, so the title
+#   no longer says Windows), with a source zip of the tagged commit and SHA256SUMS.txt over every asset
+#   (uploaded last, so the updater never sees a half-published release). Only the beta update
+#   channel sees an -rc release. A hand-pushed win-vX.Y.Z tag still does exactly the same.
+# - The win-v mirror (#32), until 0.4.0: the builds older than 0.3.0 only look at win-v tags, so
+#   after a v release the job `win-v-mirror` makes a win-vX.Y.Z release on the same commit holding
+#   what those updaters fetch (the app MSI under both names and its SHA256SUMS.txt), copied from the
+#   v release with its digests checked. It uses the job's GITHUB_TOKEN, and GitHub starts no
+#   workflow for an event made with that token: the win-v tag it creates does not run this
+#   workflow or server.yml again. A personal access token would (and loop); never use one there.
+#   The mirror ends at 0.4.0 (packaging/windows/ci.py WIN_MIRROR_ENDS_AT;
+#   tests/test_win_v_mirror.py fails once pyproject.toml reaches it).
 #
 # Versions: the full string (0.2.0-rc.1) goes into build-info.json and the asset names; the
 # MSI ProductVersion must be numeric, so an rc build gets X.Y.Z. MajorUpgrade
@@ -67,7 +76,8 @@ on:
         default: ''
   push:
     tags:
-      - 'win-v*'
+      - 'v*'
+      - 'win-v*'      # hand-pushed ones keep working; the mirror's own tag never starts this (see above)
 
 concurrency:
   group: windows-msi-${{ github.ref }}
@@ -168,7 +178,7 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           if ($env:REF_TYPE -eq 'tag') {
-            $version = $env:REF_NAME -replace '^win-v', ''
+            $version = $env:REF_NAME -replace '^(win-)?v', ''
             $release = 'true'; $swrast = 'false'
           } else {
             $version = $env:IN_VERSION
@@ -578,7 +588,8 @@ jobs:
         run: python packaging/windows/ci.py update-test --old-msi out/WhisperNib-$env:VERSION-app.msi --new-msi $env:NEXT_MSI --new-version $env:NEXT_VERSION --log-dir logs
 
       # #6, what only Windows Installer can show: the PREVIOUS PUBLIC release of this repository
-      # (the newest final win-vX.Y.Z release older than this build; its app-only and full MSIs,
+      # (the newest final vX.Y.Z or win-vX.Y.Z release older than this build, the v one when a
+      # version has both (#32); its app-only and full MSIs,
       # downloaded and checked against its SHA256SUMS.txt) goes on first, then this build's MSIs
       # over it, twice: previous full -> this app-only -> this full -> uninstall, and previous
       # app-only -> this app-only (the in-app update) -> uninstall. Asserted by ci.py: one
@@ -631,7 +642,7 @@ jobs:
           # A re-run finds the release already there; only then is a failing `view` expected.
           $existing = gh release list -R $env:GITHUB_REPOSITORY --json tagName --jq '.[].tagName'
           if ($existing -notcontains $env:TAG) {
-            gh release create $env:TAG -R $env:GITHUB_REPOSITORY --prerelease --verify-tag --title "WhisperNib $env:VERSION (Windows)" --notes-file build/notes.md
+            gh release create $env:TAG -R $env:GITHUB_REPOSITORY --prerelease --verify-tag --title "WhisperNib $env:VERSION" --notes-file build/notes.md
           }
           gh release upload $env:TAG -R $env:GITHUB_REPOSITORY --clobber @msis @zips
           git archive --format=zip --prefix="whisper-nib-$env:VERSION/" -o $src $env:COMMIT
@@ -661,3 +672,88 @@ jobs:
             build/cfg/default-config.yaml
           retention-days: 7
           if-no-files-found: ignore
+
+  # The win-v mirror (#32), until 0.4.0 (packaging/windows/ci.py WIN_MIRROR_ENDS_AT): see the header.
+  # After a v release is published, copy to a win-vX.Y.Z release, on the same commit, exactly what
+  # the builds older than 0.3.0 fetch (ci.py win-mirror-assets: the app MSI under both names) plus a
+  # SHA256SUMS.txt of those two lines. Runs for a v tag only: a hand-pushed win-v tag has no mirror
+  # to make, and the mirror's own tag is made with GITHUB_TOKEN, which starts no workflow. The tag
+  # comes from `gh release create --target`, never from a git push, and an existing win-v tag on
+  # another commit stops the job instead of being moved. A rerun updates the mirror in place.
+  win-v-mirror:
+    needs: msi
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Mirror the release for the updaters that only know win-v tags
+        id: mirror
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          mirror="win-v${version}"
+          repo="$GITHUB_REPOSITORY"
+          url="$GITHUB_SERVER_URL/$repo/releases/tag/$TAG"
+          commit="$(git rev-parse HEAD)"
+          work="$RUNNER_TEMP/mirror"
+          rm -rf "$work"
+          mkdir -p "$work/src" "$work/back"
+
+          # The file names come from ci.py (it refuses a version the mirror has ended for);
+          # a plain assignment, so a failure stops the job.
+          listing="$(python3 packaging/windows/ci.py win-mirror-assets --version "$version")"
+          mapfile -t names <<< "$listing"
+          patterns=()
+          for name in "${names[@]}"; do patterns+=(-p "$name"); done
+
+          # 1. The files and sums of the v release, and every digest checked before anything is made.
+          gh release download "$TAG" -R "$repo" -D "$work/src" --clobber -p SHA256SUMS.txt "${patterns[@]}"
+          files=()
+          for name in "${names[@]}"; do files+=("$work/src/$name"); done
+          python3 packaging/windows/ci.py verify-sha256 "$work/src/SHA256SUMS.txt" "${files[@]}"
+          python3 packaging/windows/ci.py win-mirror-sums --sums "$work/src/SHA256SUMS.txt" \
+            --version "$version" --out "$work/SHA256SUMS.txt"
+
+          # 2. The tag, if there is one, must already be on this commit (an annotated tag counts by
+          # the commit it points at). Nothing is ever moved.
+          refs="$(git ls-remote --tags origin "refs/tags/$mirror" "refs/tags/$mirror^{}")"
+          existing="$(printf '%s\n' "$refs" | awk -v r="refs/tags/$mirror" \
+            '$2 == r "^{}" { peeled = $1 } $2 == r { plain = $1 } END { print (peeled != "" ? peeled : plain) }')"
+          if [ -n "$existing" ] && [ "$existing" != "$commit" ]; then
+            echo "tag $mirror is at $existing, not at $commit: not moving it" >&2
+            exit 1
+          fi
+
+          # 3. The release: flagged like the v one, never the latest, notes of one line.
+          prerelease="$(gh release view "$TAG" -R "$repo" --json isPrerelease --jq .isPrerelease)"
+          title="WhisperNib $version (mirror of $TAG)"
+          notes="WhisperNib $version 的說明與所有下載檔在 $url（這個 release 只讓 0.3.0 以前的舊版程式內更新找得到新版，到 0.4.0 為止）。 See $url for the notes and every download; this release exists only for apps older than 0.3.0 and ends at 0.4.0."
+          if gh release view "$mirror" -R "$repo" > /dev/null 2>&1; then
+            gh release edit "$mirror" -R "$repo" --title "$title" --notes "$notes" --prerelease="$prerelease"
+          else
+            args=(--title "$title" --notes "$notes" --target "$commit" --latest=false)
+            if [ "$prerelease" = true ]; then args+=(--prerelease); fi
+            gh release create "$mirror" -R "$repo" "${args[@]}"
+          fi
+
+          # 4. The files, then SHA256SUMS.txt last: an old updater only offers a release that has it.
+          gh release upload "$mirror" -R "$repo" --clobber "${files[@]}"
+          gh release upload "$mirror" -R "$repo" --clobber "$work/SHA256SUMS.txt"
+
+          # 5. Read the mirror back: every file must hash to the line of the v release's own sums.
+          gh release download "$mirror" -R "$repo" -D "$work/back" --clobber -p SHA256SUMS.txt "${patterns[@]}"
+          cmp "$work/SHA256SUMS.txt" "$work/back/SHA256SUMS.txt"
+          back=()
+          for name in "${names[@]}"; do back+=("$work/back/$name"); done
+          python3 packaging/windows/ci.py verify-sha256 "$work/back/SHA256SUMS.txt" "${back[@]}"
+          gh release view "$mirror" -R "$repo" --json assets --jq '.assets[] | [.name, .size] | @tsv'

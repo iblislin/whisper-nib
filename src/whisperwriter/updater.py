@@ -4,8 +4,8 @@
 In-app updater of the frozen Windows build (docs/windows-msi.md, "應用程式內更新").
 
 Releases are prereleases of the public repository iblislin/whisper-nib, tagged
-win-vX.Y.Z (or win-vX.Y.Z-rc.N, offered only on the `beta` channel, setting updates.channel),
-each with the full q8_0 MSI, the app-only MSI (rc.5 item 22: no ggml model; models are
+vX.Y.Z from 0.3.0 and win-vX.Y.Z before (an -rc.N form of either is offered only on the `beta`
+channel, setting updates.channel; #32), each with the full q8_0 MSI, the app-only MSI (rc.5 item 22: no ggml model; models are
 downloaded through src/whisperwriter/models.py by the same client) and SHA256SUMS.txt. The
 repository is public, so no request carries credentials: since 0.2.2 a build embeds no token
 and SOURCES lists the one repository with send_token False (#44).
@@ -90,6 +90,12 @@ API_VERSION = '2022-11-28'
 # makes them ignore -rc tags (tests/test_updater.py pins it).
 TAG_RE = re.compile(r'^win-v(\d+)\.(\d+)\.(\d+)$')
 RC_TAG_RE = re.compile(r'^win-v(\d+)\.(\d+)\.(\d+)-rc\.(\d+)$')
+# #32: from 0.3.0 a release is tagged vX.Y.Z / vX.Y.Z-rc.N (it covers Windows, Linux and the
+# server, so "win" no longer fits). Own constants: the two above stay exactly as the released
+# builds carry them. Until 0.4.0 CI also keeps a win-v mirror of every v release, which only the
+# builds older than 0.3.0 look at (docs/windows-msi.md, "Release tags").
+V_TAG_RE = re.compile(r'^v(\d+)\.(\d+)\.(\d+)$')
+V_RC_TAG_RE = re.compile(r'^v(\d+)\.(\d+)\.(\d+)-rc\.(\d+)$')
 VERSION_RE = re.compile(r'^(\d+)\.(\d+)\.(\d+)$')
 RC_VERSION_RE = re.compile(r'^(\d+)\.(\d+)\.(\d+)-rc\.(\d+)$')
 CHANNELS = ('stable', 'beta')
@@ -168,14 +174,20 @@ def normalize_channel(value):
 
 def tag_version(tag, channel=DEFAULT_CHANNEL):
     """
-    The version of a 'win-vx.y.z' tag as (x, y, z). On the beta channel also of
-    'win-vx.y.z-rc.n', as (x, y, z, n). None for any other tag (models-r32, v1.0, ...), and
-    for an -rc tag on the stable channel.
+    The version of a 'vx.y.z' or 'win-vx.y.z' tag as (x, y, z). On the beta channel also of
+    'vx.y.z-rc.n' / 'win-vx.y.z-rc.n', as (x, y, z, n). None for any other tag (models-r32,
+    v1.0, v1.0.0-beta, ...), and for an -rc tag on the stable channel.
     """
-    m = TAG_RE.match(tag or '')
+    tag = tag or ''
+    m = TAG_RE.match(tag) or V_TAG_RE.match(tag)
     if not m and normalize_channel(channel) == 'beta':
-        m = RC_TAG_RE.match(tag or '')
+        m = RC_TAG_RE.match(tag) or V_RC_TAG_RE.match(tag)
     return tuple(int(g) for g in m.groups()) if m else None
+
+
+def is_neutral_tag(tag):
+    """True for a vX.Y.Z[-rc.N] tag, False for a win-vX.Y.Z[-rc.N] one (#32)."""
+    return bool(V_TAG_RE.match(tag or '') or V_RC_TAG_RE.match(tag or ''))
 
 
 def version_str(v):
@@ -227,9 +239,14 @@ def _uploaded(asset):
 def pick_update(releases, installed, variant, channel=DEFAULT_CHANNEL):
     """
     The highest release above `installed` that has both the MSI of `variant` and
-    SHA256SUMS.txt, or None. Candidates are win-vX.Y.Z tags, plus win-vX.Y.Z-rc.N tags on the
-    beta channel; versions compare with semver precedence (version_key), so an installed
-    0.2.0-rc.1 on the stable channel is offered 0.2.0 and nothing older.
+    SHA256SUMS.txt, or None. Candidates are vX.Y.Z and win-vX.Y.Z tags, plus the -rc.N forms of
+    both on the beta channel; versions compare with semver precedence (version_key), so an
+    installed 0.2.0-rc.1 on the stable channel is offered 0.2.0 and nothing older.
+
+    #32: a version that has both a v and a win-v release (CI keeps a win-v mirror of every v
+    release until 0.4.0, for the builds that only know win-v) is ONE version, offered once, from
+    the v release when that one is usable and from the mirror otherwise, whatever order the
+    releases are listed in.
 
     Drafts and other tags (models-r32, ...) are ignored. A release missing either asset is
     skipped rather than chosen: the workflow uploads SHA256SUMS.txt last, so a release that
@@ -249,11 +266,19 @@ def pick_update(releases, installed, variant, channel=DEFAULT_CHANNEL):
     best_key = version_key(current)
     broken = None     # (tag, names) of the newest complete release that has no MSI at all
     broken_key = None
+    best_neutral = broken_neutral = False
     for rel in releases or []:
         if rel.get('draft'):
             continue
         v = tag_version(rel.get('tag_name'), channel)
-        if v is None or version_key(v) <= best_key:
+        if v is None:
+            continue
+        neutral = is_neutral_tag(rel.get('tag_name'))
+        # #32: vX.Y.Z and win-vX.Y.Z are ONE version. A usable v release replaces a usable
+        # win-v one found earlier in the list (the API's order must not decide), but never the
+        # other way round, and neither is offered when it is the installed version.
+        if version_key(v) < best_key or (
+                version_key(v) == best_key and not (best is not None and neutral and not best_neutral)):
             continue
         listed = list(rel.get('assets') or [])
         assets = {a.get('name'): a for a in listed if _uploaded(a)}
@@ -262,13 +287,14 @@ def pick_update(releases, installed, variant, channel=DEFAULT_CHANNEL):
         sums = assets.get(SUMS_NAME)
         if msi is None and sums is not None and not any(a.get('name') in names for a in listed):
             # complete, yet no MSI under either name (an MSI still uploading is in `listed`)
-            if broken_key is None or version_key(v) > broken_key:
-                broken, broken_key = (rel['tag_name'], names), version_key(v)
+            if (broken_key is None or version_key(v) > broken_key
+                    or (version_key(v) == broken_key and neutral and not broken_neutral)):
+                broken, broken_key, broken_neutral = (rel['tag_name'], names), version_key(v), neutral
             continue
         if msi is None or sums is None:
             continue
         best = Update(version_str(v), rel['tag_name'], rel.get('html_url', ''), msi, sums)
-        best_key = version_key(v)
+        best_key, best_neutral = version_key(v), neutral
     if best is None and broken is not None:
         tag, names = broken
         raise UpdateError(translate(
@@ -534,13 +560,13 @@ class Updater:
         return releases
 
     def check(self):
-        """(Update or None, [win-v tags this channel sees]). Raises UpdateError."""
+        """(Update or None, [v / win-v release tags this channel sees]). Raises UpdateError."""
         self.log(f'updater: checking {", ".join(s.repo for s in self.sources)} releases (installed {self.installed}, '
                  f'{self.variant}, fetching {self.fetch_variant}, channel {self.channel})')
         releases = self.list_releases()
         tags = [r.get('tag_name') for r in releases if tag_version(r.get('tag_name'), self.channel)]
         update = pick_update(releases, self.installed, self.fetch_variant, self.channel)
-        self.log(f'updater: {len(releases)} releases, win-v tags {tags}; '
+        self.log(f'updater: {len(releases)} releases, release tags {tags}; '
                  + (f'newer: {update.version} ({update.msi.get("name")}, {update.size} bytes)'
                     if update else 'up to date'))
         return update, tags
