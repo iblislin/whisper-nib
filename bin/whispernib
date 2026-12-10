@@ -8,10 +8,15 @@ set -eu
 
 # The checkout this script lives in, through any ~/bin symlink, so the clone may sit anywhere.
 REPO=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd -P)
-VENV="$HOME/venv/whisper-writer"
-# The venv's Python minor version is not hard-coded (3.14 since 0.3.0; a venv made before the
-# upgrade is still 3.12 until it is rebuilt): a venv holds exactly one lib/python3.N.
-SITE=$(printf '%s\n' "$VENV"/lib/python3.*/site-packages | head -n 1)
+# The venv the program runs in: Python 3.14 since 0.3.0 (#35, docs/dev-setup.md), or the one
+# WHISPERNIB_VENV names. Its site-packages is asked of its own Python, so the launcher names no
+# Python minor version.
+VENV="${WHISPERNIB_VENV:-$HOME/venv/whisper-nib-314}"
+if [ ! -x "$VENV/bin/python" ]; then
+    echo "whispernib: no Python at $VENV/bin/python; create the venv (docs/dev-setup.md) or point WHISPERNIB_VENV at one" >&2
+    exit 1
+fi
+SITE=$("$VENV/bin/python" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')
 
 # CTranslate2 dlopen()s libcublas.so.12 and libcudnn.so.9 at inference time, and the
 # pip nvidia wheels drop them inside site-packages where the dynamic loader will not
