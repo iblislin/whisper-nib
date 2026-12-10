@@ -672,9 +672,9 @@ class C4ApiVersusLocal(unittest.TestCase):
 
 class C5BackendSections(unittest.TestCase):
     # By hand, from rc.3's settings_window.model_option_visible.
-    CTRANSLATE2_ONLY = ('model', 'device', 'compute_type', 'condition_on_previous_text',
-                        'without_timestamps', 'model_path')
-    BOTH = ('backend', 'vad_filter')
+    CTRANSLATE2_ONLY = ('model', 'device', 'compute_type', 'without_timestamps', 'model_path')
+    # condition_on_previous_text: whisper.cpp too since 0.3.0 (it chooses -mc, 224 or N + 1)
+    BOTH = ('backend', 'vad_filter', 'condition_on_previous_text')
 
     def check(self, keys, backend):
         from whisperwriter.config_models import applicability

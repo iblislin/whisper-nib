@@ -43,7 +43,7 @@ FIELDS = (
     QT_TRANSLATE_NOOP('config:model_options.local.compute_type', 'Compute type'),
     QT_TRANSLATE_NOOP('config:model_options.local.compute_type', 'Number format faster-whisper computes in. Smaller formats (float16, int8) use less memory and are faster, at a small cost in accuracy; default lets CTranslate2 choose for the device.'),
     QT_TRANSLATE_NOOP('config:model_options.local.condition_on_previous_text', 'Condition on previous text'),
-    QT_TRANSLATE_NOOP('config:model_options.local.condition_on_previous_text', 'Within one recording, give the text of each 30-second window to the next one as context. Helps long dictations stay consistent; off stops a mistake from repeating into the following windows.'),
+    QT_TRANSLATE_NOOP('config:model_options.local.condition_on_previous_text', 'Within one recording, give the text of each 30-second window to the next one as context. Helps long dictations stay consistent; off stops a mistake from repeating into the following windows. With whispercpp the hotwords always come first and the previous text only fills the room they leave, so it never pushes them out; a hotword list near the limit leaves little or no room.'),
     QT_TRANSLATE_NOOP('config:model_options.local.vad_filter', 'VAD filter'),
     QT_TRANSLATE_NOOP('config:model_options.local.vad_filter', 'Cut out the parts of a recording in which nobody speaks, with a voice activity detector, before transcribing. Long pauses then cannot make the model invent text. With whispercpp it uses the VAD model listed on the Diagnostics page.'),
     QT_TRANSLATE_NOOP('config:model_options.local.without_timestamps', 'Without timestamps'),

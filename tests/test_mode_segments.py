@@ -52,8 +52,9 @@ BACKEND = f'{MO}.local.backend'
 VAD_FILTER = f'{MO}.local.vad_filter'
 VAD_PATH = f'{MO}.whispercpp.vad_model_path'
 SERVER = f'{MO}.whispercpp.server_path'
-CT2 = [f'{MO}.local.{k}' for k in ('model', 'device', 'compute_type',
-                                   'condition_on_previous_text', 'without_timestamps',
+# condition_on_previous_text is in both backends' segments (it chooses whisper.cpp's -mc, 0.3.0)
+CONDITION = f'{MO}.local.condition_on_previous_text'
+CT2 = [f'{MO}.local.{k}' for k in ('model', 'device', 'compute_type', 'without_timestamps',
                                    'model_path')]
 WCPP = [f'{MO}.whispercpp.{k}' for k in ('model_path', 'device', 'flash_attn',
                                          'threads', 'suppress_nst', 'extra_args')]
@@ -128,7 +129,7 @@ class Declarations(unittest.TestCase):
                  if k[0] == MO}
         for path in API + [BACKEND]:
             self.assertEqual(where[path], USE_API, path)
-        for path in CT2 + WCPP + [VAD_FILTER, SERVER, VAD_PATH]:
+        for path in CT2 + WCPP + [CONDITION, VAD_FILTER, SERVER, VAD_PATH]:
             self.assertEqual(where[path], BACKEND, path)
         for path in (USE_API, f'{MO}.common.language', f'{MO}.common.hotwords'):
             self.assertIsNone(where[path], path)
@@ -189,7 +190,7 @@ class TheWindow(unittest.TestCase):
         w = self.shown()
         for path in API + [BACKEND]:
             self.assertTrue(self.in_segment_of(w, USE_API, path), path)
-        for path in CT2 + WCPP + [VAD_FILTER]:
+        for path in CT2 + WCPP + [CONDITION, VAD_FILTER]:
             self.assertTrue(self.in_segment_of(w, BACKEND, path), path)
         self.assertTrue(w.mode_segments[USE_API].isAncestorOf(w.mode_segments[BACKEND]))
         self.assertFalse(w.mode_segments[USE_API].isAncestorOf(
@@ -197,14 +198,17 @@ class TheWindow(unittest.TestCase):
 
     def test_ctranslate2_shows_its_settings_and_vad_filter(self):
         w = self.shown(**{USE_API: False, BACKEND: 'ctranslate2'})
-        self.assertEqual(self.visible(w, CT2 + WCPP + API + [VAD_FILTER]), CT2 + [VAD_FILTER])
+        self.assertEqual(self.visible(w, CT2 + WCPP + API + [CONDITION, VAD_FILTER]),
+                         CT2 + [CONDITION, VAD_FILTER])
         self.assertTrue(w.mode_segments[BACKEND].isVisibleTo(w))
 
     def test_whispercpp_shows_its_settings_and_vad_filter(self):
         w = self.shown(**{USE_API: False, BACKEND: 'whispercpp'})
         self.assertEqual(self.visible(w, CT2 + API), [])
-        self.assertEqual(set(self.visible(w, WCPP + [VAD_FILTER])), set(WCPP + [VAD_FILTER]))
+        self.assertEqual(set(self.visible(w, WCPP + [CONDITION, VAD_FILTER])),
+                         set(WCPP + [CONDITION, VAD_FILTER]))
         self.assertTrue(self.in_segment_of(w, BACKEND, VAD_FILTER))
+        self.assertTrue(self.in_segment_of(w, BACKEND, CONDITION))
 
     def test_the_api_switch_is_the_first_item_of_the_model_tab(self):
         w = self.shown()
@@ -219,7 +223,7 @@ class TheWindow(unittest.TestCase):
 
     def test_api_shows_only_the_api_settings_and_no_backend(self):
         w = self.shown(**{USE_API: True})
-        self.assertEqual(self.visible(w, CT2 + WCPP + API + [VAD_FILTER, BACKEND]), API)
+        self.assertEqual(self.visible(w, CT2 + WCPP + API + [CONDITION, VAD_FILTER, BACKEND]), API)
         self.assertFalse(w.mode_segments[BACKEND].isVisibleTo(w))
 
     def test_switching_updates_the_segment_live_and_keeps_the_switch_in_place(self):

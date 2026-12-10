@@ -327,7 +327,8 @@ sessions.tsv is a single take.
   Keys: `v` (1), `wav`, `backend` (`ctranslate2` | `whispercpp` | `api`), `model` (the model path
   or name the engine used; the API model for `api`), `language`, `temperature` (what the decoder
   was given: the fallback ladder as a list for ctranslate2, a number otherwise),
-  `condition_on_previous_text` (null where the engine has no such switch: whisper.cpp, OpenAI),
+  `condition_on_previous_text` (null where the engine has no such switch: OpenAI; whisper.cpp
+  records the setting since 0.3.0, where it chooses the request's `max_context`),
   `vad`, `previous_context` / `previous_context_chars` (the previous segment's text really passed
   in continuous mode, as the end of it that fits `CONTEXT_MAX_CHARS`; the text itself is in
   sessions.tsv), `initial_prompt_sha`, `hotwords_sha` (null when the engine was given none;

@@ -38,8 +38,9 @@ class Rule(unittest.TestCase):
         self.assertTrue(v('whispercpp', 'model_path', False, 'whispercpp'))
         self.assertTrue(v('local', 'backend', False, 'whispercpp'))
         self.assertTrue(v('local', 'vad_filter', False, 'whispercpp'))
-        for key in ('model', 'device', 'compute_type', 'condition_on_previous_text',
-                    'without_timestamps', 'model_path'):
+        # it chooses whisper.cpp's max_context (0.3.0)
+        self.assertTrue(v('local', 'condition_on_previous_text', False, 'whispercpp'))
+        for key in ('model', 'device', 'compute_type', 'without_timestamps', 'model_path'):
             self.assertFalse(v('local', key, False, 'whispercpp'), key)
         self.assertTrue(v('common', 'hotwords', False, 'whispercpp'))
 

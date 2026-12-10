@@ -34,7 +34,7 @@ model_options:
     extra_args: null            # 額外的 server 啟動旗標，例如 "-nfa" 或 "-dev 1"
 ```
 
-`model_options.common` 的 `language`、`temperature`、`hotwords` 照常使用；`initial_prompt` 這個 backend 不用（與 iOS app 相同，prompt 只放 hotwords）。`local` 底下除了 `backend` 和 `vad_filter`，其他鍵（`model`、`device`、`compute_type`、`condition_on_previous_text`、`without_timestamps`、`model_path`）都只屬於 faster-whisper。
+`model_options.common` 的 `language`、`temperature`、`hotwords` 照常使用；`initial_prompt` 這個 backend 不用（與 iOS app 相同，prompt 只放 hotwords）。`local` 底下的 `backend`、`vad_filter`、`condition_on_previous_text`（0.3.0 起，見「參考前文」）兩個 backend 都用；其他鍵（`model`、`device`、`compute_type`、`without_timestamps`、`model_path`）只屬於 faster-whisper。
 
 ## 運作方式
 
@@ -56,7 +56,7 @@ model_options:
 | 不加 `-nt` | `no_timestamps` | false |
 | `--prompt <hotwords>` | `prompt` | `common.hotwords`（前後空白去掉） |
 | `--carry-initial-prompt` | `carry_initial_prompt` | true（沒有 hotwords 時 false） |
-| `-mc <N+1>` | `max_context` | hotwords 的 whisper.cpp token 數 + 1（上限 224）；沒有 hotwords 時 0 |
+| `-mc <N+1>` | `max_context` | `local.condition_on_previous_text` 開（預設）：224；關：hotwords 的 whisper.cpp token 數 + 1（上限 224），沒有 hotwords 時 0。見下方「參考前文」 |
 | `--vad -vm …` | `vad` ＋ 啟動旗標 `-vm` | `vad_model_path` 有設**且** `local.vad_filter` 為 true |
 | `-vt 0.5 -vspd 0 -vsd 2000 -vp 400` | `vad_threshold` 等四個欄位 | 0.5、0、2000、400 |
 | `-sns` | `suppress_nst` | `whispercpp.suppress_nst` |
@@ -64,6 +64,41 @@ model_options:
 - **`-mc` 的 N 怎麼算**（#49 起不送請求）：server 沒有 tokenize 的 endpoint，而 whisper.cpp 不論音檔多短都跑完整的 30 秒 encoder 視窗，所以舊做法（啟動時送 1 秒靜音、`carry_initial_prompt=true`、`max_context=2`，從 stderr 的 `initial prompt is too long (N tokens)` 讀 N）在只有 CPU 的機器上要 35～47 秒。現在 `src/whisperwriter/whispercpp_tokens.py` 直接算：詞彙表讀自 ggml 模型檔本身（`whisper_model_load` 的 vocab 區塊，所以 English-only、large-v3 等任何模型都對），演算法是 whisper.cpp `tokenize()` 的移植——**不是 BPE**：先用 GPT-2 風格的 regex（C locale，非 ASCII 位元組都算「非字母非數字」）切字，再對每個字貪婪取最長的詞彙表前綴。因此不能拿設定視窗用的 Hugging Face `tokenizers` 計數代替（兩者在這批測資上常不同）。驗證：5509 筆 prompt 對真正的 `whisper_tokenize()`（v1.9.6）零差異；41 筆對真正 server 的 log 行零差異；`tests/fixtures/whispercpp_token_counts.json` 收 314 筆黃金值。模型檔讀不出來時才退回舊的探測請求（`PromptTokenProbe`，載入階段「準備中」，依 hotwords 快取），`prompt_source` 會是 `server probe`，CI 的 `--load-only` 會因此失敗。改了 hotwords 時重新計算，不重啟 server。
 - **不能用 `max_context=1` 探測**：v1.9.6 在 `n_max_text_ctx = 1` 時 `n_take1` 變成 −1，server 回 500（`vector::_M_range_insert`，實測）。`max_context=0` 則會連 prompt 一起丟掉（STEP1-EVAL 已記錄）。
 - server 與 CLI 的預設 `no_context` 都是 true，每次請求不會帶到上一次聽寫的內容。
+
+### 參考前文（`condition_on_previous_text`，0.3.0）
+
+與 faster-whisper 共用同一個設定 `model_options.local.condition_on_previous_text`，預設開。它只決定 `max_context`：**開 = 224，關 = N + 1**（N 是 hotwords 的 token 數，上限 223；沒有 hotwords 時 0）。`carry_initial_prompt` 照舊有 hotwords 就是 true。
+
+開之前先確認了前文**永遠擠不掉 hotwords**。依據是 v1.9.6（`96ec4d9`）`src/whisper.cpp` 的 `whisper_full_with_state`：
+
+| 行 | 行為 |
+|---|---|
+| 7114 | 每個窗格的 prompt 預算 `max_prompt_ctx = min(max_context, n_text_ctx / 2)`；Whisper 的 `n_text_ctx` 是 448，所以硬上限 224 |
+| 7133～7144 | `carry_initial_prompt` 時，hotwords 在**每次請求開始時**放進 `prompt_past0`，取最後 `min(N, max(1, max_prompt_ctx − 1))` 個 token（超過 223 時印 `initial prompt is too long` 並丟掉**開頭**），之後整個請求不再改 |
+| 7298～7316 | 每個窗格（溫度 < 0.5 時）組 prompt：`[sot_prev]` ＋ **整份 `prompt_past0`** ＋ 前文的**最後** `min(max_prompt_ctx − n_take0 − 1, 前文長度)` 個 token，再接 `sot`、語言、task。hotwords 不受前文長度影響；前文從舊的那頭被截 |
+| 7798～7808 | `carry_initial_prompt` 時，前文（`prompt_past1`）每個窗格都先清空，只放**上一個窗格**解出的 token（判定為無語音的窗格不放） |
+
+所以開的時候，一個窗格的 prompt 是：hotwords 全部（最多 223），加上一個窗格的前文最多 223 − N 個 token。N 接近 223 時前文就很少或沒有，但 hotwords 不會少。`max_context` 再大也沒用（224 是硬上限），所以開的值固定是 224，不需要 N。`max_context = 1` 仍然不能用（`n_take1 = −1`，server 回 500）；兩種模式都不會產生 1（有 hotwords 時最小是 2）。
+
+實測（2026-12-10，`~/src/whisper.cpp` v1.9.6 現成的 `whisper-server`、`-ng`、q8_0，jfk.wav 重複 7 次約 81 秒，合成的英文 hotwords，在 gdb 裡攔 `whisper_decode_internal` 印出每個窗格 prompt 的 token）：見下表。
+
+| arm | `carry_initial_prompt` | `max_context` | hotwords N | 窗格 1～4 的 prompt：hotwords 在最前面且完整？ | 窗格 2～4 的前文 token 數 |
+|---|---|---:|---:|---|---|
+| 開（新的預設） | true | 224 | 72 | 4/4 是 | 57、57、57 |
+| 開，清單接近上限 | true | 224 | 216 | 4/4 是 | 7、7、7（223 − 216） |
+| 開，清單超過上限 | true | 224 | 288 | 4/4 是（log：`initial prompt is too long (288 tokens), will use only the last 223 tokens`，每個窗格都是同樣的 223 個） | 0、0、0 |
+| 關（舊的行為） | true | 73 | 72 | 4/4 是 | 0、0、0 |
+| 對照：不 carry | false | 224 | 72 | 4/4 是，但前文累積（57、114、143），再長就會從 hotwords 那頭截 | 57、114、143 |
+| **反向對照**：不 carry、`max_context` 100 | false | 100 | 72 | **只有窗格 1 是**；窗格 2～4 的 99 個 token 開頭已不是 hotwords | — |
+| `max_context` 1 | true | 1 | 72 | — | HTTP 500 `vector::_M_range_insert` |
+| `max_context` 2 | true | 2 | 72 | 只留 1 個 hotwords token（log 有 too long 警告），HTTP 200 | 0 |
+
+反向對照證明這個量法看得出 hotwords 被擠掉；`carry_initial_prompt=true` 的各組不論 `max_context` 多大都沒有發生。每個窗格的前文只有上一個窗格的 57 個 token（不會累積），與 7798～7808 行一致。單元測試 `tests/test_whispercpp_backend.py` 的 `whispercpp_window_prompt` 把上面這幾行原始碼抄成 Python，對 N = 1～229、300、448 與各種前文長度檢查兩種模式都滿足「hotwords 全保留、前文只用剩下的」。
+
+和 faster-whisper 不同的地方（都不影響 hotwords）：
+
+- **溫度 fallback 不重設前文。** 溫度 ≥ 0.5 的那次解碼整個 prompt（含 hotwords）都不用（7298 行，faster-whisper 也一樣不放 prompt）；但 whisper.cpp 不像 faster-whisper 的 `prompt_reset_on_temperature`（0.5）會把前文清掉：用高溫解出的文字照樣成為下一個窗格的前文。關掉這個設定可以避免。
+- **最後不到 5 秒的窗格** prompt 全部清空，hotwords 也一樣（7234～7238 行）；這與 `max_context` 無關，開或關都一樣，從 v1.9.6 起就是如此。
 
 ## 準確度與速度（249 個標註 clip，這台 RTX 5060 Ti）
 
