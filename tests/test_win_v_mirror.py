@@ -323,7 +323,8 @@ class StopAt040(unittest.TestCase):
             self.assertFalse(mirror_on,
                              f'pyproject.toml is at {project_version()}: the win-v mirror ends at '
                              f'{".".join(map(str, ci.WIN_MIRROR_ENDS_AT))} (#32). Remove the `{JOB}` job '
-                             'from .github/workflows/windows-msi.yml, ci.py win-mirror-*, and this file.')
+                             'from .github/workflows/windows-msi.yml (and from the job list in '
+                             'tests/test_ci_app_only.py), ci.py win-mirror-*, and this file.')
         else:
             self.assertTrue(mirror_on, 'the mirror job is missing before 0.4.0')
 
