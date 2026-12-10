@@ -57,7 +57,8 @@ import time
 # -- so if it is missing, re-exec this same interpreter once with it set,
 # exactly like bin/whisperwriter's `export` + `exec` does for the shell case.
 _SITE = os.path.join(os.path.expanduser('~'), 'venv', 'whisper-writer',
-                      'lib', 'python3.12', 'site-packages')
+                      'lib', f'python{sys.version_info.major}.{sys.version_info.minor}',
+                      'site-packages')
 _CUDA_LIBS = f"{_SITE}/nvidia/cublas/lib:{_SITE}/nvidia/cudnn/lib"
 if _CUDA_LIBS not in os.environ.get('LD_LIBRARY_PATH', ''):
     _ld = os.environ.get('LD_LIBRARY_PATH', '')

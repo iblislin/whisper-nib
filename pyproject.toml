@@ -19,7 +19,7 @@
 #          (poetry-plugin-export; it writes the hashes by default) and installed in CI with pip --require-hashes --no-deps (docs/windows-msi.md).
 #          tests/test_poetry_lock.py fails when that file is out of date.
 #
-# Versions are those of the development venv (CPython 3.12, Linux) and of the MSI's previous
+# Versions are those of the development venv (CPython 3.14, Linux) and of the MSI's previous
 # uv lock; no index other than PyPI is named here (see docs/dev-setup.md for a local mirror).
 
 [project]
@@ -27,7 +27,7 @@ name = "whisperwriter-zhtw"
 version = "0.3.0"
 description = "Speech-to-text dictation for Traditional Chinese (Taiwan)"
 license = "Apache-2.0"
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.14,<3.15"
 dependencies = [
     # GUI: the app uses QtCore, QtGui, QtWidgets, QtNetwork and QtTest only, so the Essentials
     # wheel is enough (the PySide6 meta package adds ~600 MB of Addons: WebEngine, 3D, ...).
@@ -41,7 +41,7 @@ dependencies = [
     "numpy==2.5.1",
     "sounddevice==0.5.5",
     "soundfile==0.14.0",
-    "webrtcvad-wheels==2.0.14",
+    "webrtcvad-wheels==2.0.14.post1",
     # Hotkeys and clipboard-based text insertion
     "pynput==1.8.2",
     "pyperclip==1.11.0",

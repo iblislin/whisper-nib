@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # The WhisperNib gateway image (#21, server plan Task 17): server/gateway/ plus the app's
-# src/whisperwriter/postprocess.py, on python:3.12-slim. It does no decoding; it talks to a
+# src/whisperwriter/postprocess.py, on python:3.14-slim. It does no decoding; it talks to a
 # backend container (the CUDA or Vulkan image) over HTTP. Image name: whisper-server-gateway:<ver>.
 #
 # Build from the repository root (the build context is the whole checkout; the allow-list in
@@ -14,15 +14,15 @@
 # BASE_REGISTRY is the registry prefix of the base image (docker.io for the public Docker Hub);
 # set it to a pull-through mirror's prefix to pull through that mirror. The digest below pins the
 # bytes either way. Refresh the digest deliberately (a base-image update is a reviewed change):
-#   docker buildx imagetools inspect docker.io/library/python:3.12-slim
+#   docker buildx imagetools inspect docker.io/library/python:3.14-slim
 #
 # No key, weight or secret goes into the image: keys come from a mounted file or key store at run
 # time (WHISPERNIB_KEY_FILE / WHISPERNIB_KEY_DB), see server/README.md.
 
 ARG BASE_REGISTRY=docker.io
 
-# Multi-arch index digest of python:3.12-slim (Debian 13 "trixie"), resolved 2026-12-09.
-FROM ${BASE_REGISTRY}/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS build
+# Multi-arch index digest of python:3.14-slim (Debian 13 "trixie"), resolved 2026-12-10.
+FROM ${BASE_REGISTRY}/library/python:3.14-slim@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58 AS build
 
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1
 WORKDIR /build
@@ -37,13 +37,13 @@ RUN python -m venv /opt/venv \
 # build knows what was installed, so it cannot drift from requirements.txt).
 RUN mkdir -p /licenses/python-packages \
     && /opt/venv/bin/python -m pip list --format=freeze > /licenses/python-packages.txt \
-    && for d in /opt/venv/lib/python3.12/site-packages/*.dist-info; do \
+    && for d in /opt/venv/lib/python3.14/site-packages/*.dist-info; do \
          name="$(basename "$d" .dist-info)"; \
          find "$d" -type f \( -iname 'LICEN[CS]E*' -o -iname 'COPYING*' -o -iname 'NOTICE*' \) \
            -exec sh -c 'mkdir -p "/licenses/python-packages/$0" && cp "$@" "/licenses/python-packages/$0/"' "$name" {} +; \
        done
 
-FROM ${BASE_REGISTRY}/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+FROM ${BASE_REGISTRY}/library/python:3.14-slim@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58
 
 # The release version the gateway reports on /health. Required: a gateway that cannot say which
 # release it is refuses to start (server/gateway/version.py), so fail the build instead.

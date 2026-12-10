@@ -5,7 +5,7 @@ backend per GPU family, as in [`server/DESIGN.md`](../../server/DESIGN.md):
 
 | Image | Directory | What it is | Status |
 |---|---|---|---|
-| `whisper-server-gateway:<ver>` | [`gateway/`](gateway/Dockerfile) | The gateway (`server/gateway/`): API keys, limits, the contract's `/health`, server-side post-processing. No GPU, no decoding. `python:3.12-slim`, 157 MB | 0.3.0 |
+| `whisper-server-gateway:<ver>` | [`gateway/`](gateway/Dockerfile) | The gateway (`server/gateway/`): API keys, limits, the contract's `/health`, server-side post-processing. No GPU, no decoding. `python:3.14-slim`, 185 MB | 0.3.0 |
 | `whisper-server:<ver>-cuda` | [`cuda/`](cuda/Dockerfile) | The decoding backend for NVIDIA GPUs: upstream [speaches](https://github.com/speaches-ai/speaches) v0.8.3 (faster-whisper) with our defaults, a non-root user, a key-from-file entrypoint and `/licenses`. 6.9 GB | 0.3.0; **provisional** until the GPU arm of the spike (server plan Task 9) decides "as-is, patched or our own backend" |
 | `whisper-server:<ver>-vulkan` | [`vulkan/`](vulkan/Dockerfile) | The decoding backend for AMD and Intel GPUs: upstream [LocalAI](https://github.com/mudler/LocalAI) v5.2.0 (Vulkan) with its whisper.cpp backend installed by digest. 4.9 GB | **not yet released**: ships only if it is measured on a real AMD or Intel GPU, otherwise 0.3.1 |
 
@@ -54,7 +54,7 @@ A base-image update is a reviewed change, not a rebuild side effect. Resolve the
 digest and replace it in the Dockerfile together with the version in its comment:
 
 ```
-docker buildx imagetools inspect docker.io/library/python:3.12-slim
+docker buildx imagetools inspect docker.io/library/python:3.14-slim
 docker buildx imagetools inspect ghcr.io/speaches-ai/speaches:0.8.3-cuda
 ```
 

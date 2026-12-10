@@ -135,9 +135,9 @@ TARGET_ENVIRONMENT = {
     'platform_release': '10',
     'implementation_name': 'cpython',
     'platform_python_implementation': 'CPython',
-    'python_version': '3.12',
-    'python_full_version': '3.12.10',
-    'implementation_version': '3.12.10',
+    'python_version': '3.14',
+    'python_full_version': '3.14.11',
+    'implementation_version': '3.14.11',
 }
 
 

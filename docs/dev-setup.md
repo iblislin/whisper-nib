@@ -2,6 +2,8 @@
 
 從 #17 起，Python 依賴寫在根目錄的 `pyproject.toml`，版本與雜湊鎖在 `poetry.lock`。這個專案不是可安裝的套件（`package-mode = false`），程式直接從 `src/` 執行。
 
+**需要 Python 3.14**（0.3.0 起，#35；`requires-python = ">=3.14,<3.15"`）。3.15 要等 onnxruntime、opencc、webrtcvad-wheels 出 cp315 的 wheel。
+
 ## 依賴分組
 
 | 群組 | 內容 | 誰用 |
@@ -19,16 +21,20 @@ pydantic 依平台分成兩個版本（Linux 2.13.4、Windows 2.14.4），是 #1
 需要 Poetry 2.x；Windows 的依賴清單要用 `poetry export`，所以還要 poetry-plugin-export。建議裝在自己的 venv，不要裝進專案的 venv：
 
 ```sh
-python3.12 -m venv ~/venv/poetry
+python3 -m venv ~/venv/poetry
 ~/venv/poetry/bin/pip install 'poetry>=2,<3' poetry-plugin-export
 ```
 
+Poetry 自己跑在哪一版 Python 都可以，但**重新鎖定**（`poetry lock`）時它要看得到一個 3.14 的直譯器，否則會回 `Current Python version … is not allowed by the project`。在專案目錄先 `~/venv/poetry/bin/poetry env use python3.14`（會在 Poetry 的 cache 目錄建一個 venv），再 `poetry lock`。
+
 ## Linux：裝進既有的 venv
 
-`~/venv/whisper-writer` 已經存在時，啟用它，再叫 Poetry 不要另建 venv：
+從 0.3.0 起 `bin/whispernib` 預設用 `~/venv/whisper-nib-314`（Python 3.14，#35）；要用別的 venv，設環境變數 `WHISPERNIB_VENV` 指向它。啟動器不寫死 Python 的小版本：CUDA 函式庫在 venv 的 site-packages 裡，路徑是問那個 venv 自己的 Python 得來的（`sysconfig` 的 `purelib`）；找不到 `$VENV/bin/python` 時直接報錯結束。舊的 `~/venv/whisper-writer`（3.12）不能直接升級成 3.14，要另建新的 venv，舊的留到確認新的沒問題再刪。
+
+venv 已經存在時，啟用它，再叫 Poetry 不要另建 venv：
 
 ```sh
-source ~/venv/whisper-writer/bin/activate
+source ~/venv/whisper-nib-314/bin/activate
 POETRY_VIRTUALENVS_CREATE=false ~/venv/poetry/bin/poetry install --only main,linux,test
 ```
 
@@ -37,12 +43,12 @@ POETRY_VIRTUALENVS_CREATE=false ~/venv/poetry/bin/poetry install --only main,lin
 全新的 venv：
 
 ```sh
-python3.12 -m venv ~/venv/whisper-writer
-source ~/venv/whisper-writer/bin/activate
+python3.14 -m venv ~/venv/whisper-nib-314
+source ~/venv/whisper-nib-314/bin/activate
 POETRY_VIRTUALENVS_CREATE=false ~/venv/poetry/bin/poetry install --only main,linux,test
 ```
 
-`linux` 群組含 CUDA 的 wheel（cuBLAS 與 cuDNN 合計超過 1 GB）。CTranslate2 執行時需要 `LD_LIBRARY_PATH` 指到它們，`bin/whisperwriter` 會設好，細節見 [`NOTES-zh-TW.md`](NOTES-zh-TW.md)。
+`linux` 群組含 CUDA 的 wheel（cuBLAS 與 cuDNN 合計超過 1 GB）。CTranslate2 執行時需要 `LD_LIBRARY_PATH` 指到它們，`bin/whispernib`（`bin/whisperwriter` 是它的 symlink）會設好，細節見 [`NOTES-zh-TW.md`](NOTES-zh-TW.md)。
 
 ## Windows MSI 的依賴清單
 
@@ -83,7 +89,7 @@ whisper-profile mine
 
 ## `bin/` 指令用哪個 Python
 
-`bin/whisperwriter` 與 `bin/whisper-profile` 是 shell 腳本。其餘的 `bin/whisper-correct`、`bin/whisper-evalset`、`bin/whisper-evalset-score`、`bin/whisper-review`、`bin/whisper-review-web`，以及 `tools/` 裡可以直接執行的 `build_r4_user_set.py`、`dictation_stats.py`、`export_ios_settings.py`、`refresh_drafts.py`（其中 `dictation_stats.py` 與 `refresh_drafts.py` 由 systemd timer 啟動）是 Python 程式，第一行是 `#!/bin/sh`，接著一行用 venv 的 Python 重新執行自己（對 Python 來說那一行只是一個不做事的字串），所以檔案裡不寫任何人的家目錄。預設用 `$HOME/venv/whisper-writer/bin/python`；venv 在別處時，設環境變數 `WHISPERWRITER_PYTHON` 指向那個 `python`：
+`bin/whisperwriter` 與 `bin/whisper-profile` 是 shell 腳本。其餘的 `bin/whisper-correct`、`bin/whisper-evalset`、`bin/whisper-evalset-score`、`bin/whisper-review`、`bin/whisper-review-web`，以及 `tools/` 裡可以直接執行的 `build_r4_user_set.py`、`dictation_stats.py`、`export_ios_settings.py`、`refresh_drafts.py`（其中 `dictation_stats.py` 與 `refresh_drafts.py` 由 systemd timer 啟動）是 Python 程式，第一行是 `#!/bin/sh`，接著一行用 venv 的 Python 重新執行自己（對 Python 來說那一行只是一個不做事的字串），所以檔案裡不寫任何人的家目錄。預設用 `$HOME/venv/whisper-writer/bin/python`（這幾支還沒跟著改成 3.14 的 venv，要用新 venv 就設 `WHISPERWRITER_PYTHON`）；venv 在別處時，設環境變數 `WHISPERWRITER_PYTHON` 指向那個 `python`：
 
 ```sh
 WHISPERWRITER_PYTHON=/opt/ww/venv/bin/python bin/whisper-review --stats
@@ -112,7 +118,7 @@ sudo apt install ffmpeg        # Debian / Ubuntu
 
 ```sh
 systemd-run --user --scope --slice=background.slice --nice=19 -p CPUWeight=20 -p MemoryMax=8G -- \
-  taskset -c 4-19 ~/venv/whisper-writer/bin/python tools/run_tests_parallel.py
+  taskset -c 4-19 ~/venv/whisper-nib-314/bin/python tools/run_tests_parallel.py
 ```
 
 - `--jobs N`：分幾份（每份一個子程序；這台工作站上不超過 12）。
@@ -126,7 +132,7 @@ systemd-run --user --scope --slice=background.slice --nice=19 -p CPUWeight=20 -p
 
 ```sh
 systemd-run --user --scope --slice=background.slice --nice=19 -p CPUWeight=20 -p MemoryMax=8G -- \
-  taskset -c 4-19 env QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -t .
+  taskset -c 4-19 env QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -t .
 ```
 
 測試不得寫到使用者真正的資料夾（曾有測試把合成的 token 速率寫進真正的 `~/.config/WhisperWriter/token-rate.bin`，狀態頁的圖表因此失真）。平行執行器替每份設好沙盒（`WW_TEST_SANDBOX`）；`python -m unittest tests.test_x` 與 `discover -s tests -t .` 會因為匯入 `tests/__init__.py` 而自動把 `HOME`／`XDG_*` 換成暫存目錄。**不帶 `-t .` 的 `discover -s tests`（以及 `-p test_x.py` 單一模組）沒有沙盒**：`tests/test_user_dirs_guard.py` 會在整套測試裡失敗並指出這點，單一模組請改用 `-m unittest tests.test_x`。測試裡建出整個 `WhisperWriterApp`（`initialize_components()`）時，要像 `daily_stats.default` 一樣把 `token_rate.default` 換掉。

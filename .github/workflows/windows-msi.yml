@@ -91,7 +91,7 @@ env:
   WHISPER_CPP_SHA: 96ec4d9823e9d0211944172da35f9f29134af990
   VULKAN_SDK_VERSION: 1.4.341.1
   SPIRV_HEADERS_TAG: vulkan-sdk-1.4.341.0
-  PYTHON_VERSION: 3.12.10
+  PYTHON_VERSION: 3.14.11
   WIX_VERSION: 5.0.2
   # https://ffmpeg.org/releases/ffmpeg-<version>.tar.xz and its SHA-256 (docs/windows-msi.md)
   FFMPEG_VERSION: '9.1'

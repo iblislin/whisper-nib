@@ -123,14 +123,14 @@ files = [{file = "evdev.tar.gz", hash = "sha256:''' + 'b' * 64 + '''"}]
 
     def test_a_stale_version_is_seen(self):
         lock = lock_entries(self.LOCK_TEXT)
-        export = export_entries('six==1.16.0 ; python_version == "3.12" \\\n    --hash=sha256:' + 'a' * 64 + '\n')
+        export = export_entries('six==1.16.0 ; python_version == "3.14" \\\n    --hash=sha256:' + 'a' * 64 + '\n')
         self.assertEqual(list(lock), [('six', '1.17.0')])     # evdev: not an exported group
         self.assertNotEqual(set(lock), set(export))
 
     def test_a_stale_hash_is_seen(self):
         lock = on_target(lock_entries(self.LOCK_TEXT))
         export = on_target(export_entries(
-            'six==1.17.0 ; python_version == "3.12" \\\n    --hash=sha256:' + 'c' * 64 + '\n'))
+            'six==1.17.0 ; python_version == "3.14" \\\n    --hash=sha256:' + 'c' * 64 + '\n'))
         self.assertEqual(set(lock), set(export))
         self.assertNotEqual(lock, export)
 
