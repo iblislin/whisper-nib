@@ -264,9 +264,19 @@ class CudaEntrypointTests(unittest.TestCase):
             # Reports the key's LENGTH only, so a failing assertion cannot print a key.
             f.write('#!/bin/sh\nprintf "keylen=%s args=%s\\n" "${#API_KEY}" "$*"\n')
         os.chmod(self.upstream, 0o755)
+        # A stand-in `python` first on PATH answers the device probe (#30): it prints
+        # $FAKE_CUDA_COUNT (default 1) like ctranslate2.get_cuda_device_count(), or fails when
+        # $FAKE_PROBE_FAIL=1. No GPU and no ctranslate2 are needed.
+        self.fakebin = os.path.join(self.tmp.name, 'fakebin')
+        os.mkdir(self.fakebin)
+        fake = os.path.join(self.fakebin, 'python')
+        with open(fake, 'w', encoding='utf-8') as f:
+            f.write('#!/bin/sh\n[ "${FAKE_PROBE_FAIL:-}" = 1 ] && exit 1\n'
+                    'echo "${FAKE_CUDA_COUNT:-1}"\n')
+        os.chmod(fake, 0o755)
 
     def run_wrapper(self, *args, env=None):
-        full = {'PATH': os.environ.get('PATH', '/usr/bin:/bin'),
+        full = {'PATH': self.fakebin + os.pathsep + os.environ.get('PATH', '/usr/bin:/bin'),
                 'WHISPERNIB_UPSTREAM_ENTRYPOINT': self.upstream}
         full.update(env or {})
         return subprocess.run(['sh', self.SCRIPT, *args], env=full, capture_output=True,
@@ -320,7 +330,69 @@ class CudaEntrypointTests(unittest.TestCase):
     def test_an_api_key_in_the_environment_is_left_alone_without_a_warning(self):
         r = self.run_wrapper('go', env={'API_KEY': 'abc'})
         self.assertEqual(r.stdout.strip(), 'keylen=3 args=go')
-        self.assertEqual(r.stderr, '')
+        self.assertNotIn('private', r.stderr)
+
+    # --- #30: the backend must not silently decode on the CPU -------------------------------
+
+    def test_a_visible_gpu_is_logged_and_the_server_starts(self):
+        r = self.run_wrapper('go', env={'FAKE_CUDA_COUNT': '2'})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('keylen=0 args=go', r.stdout)       # the upstream entrypoint was reached
+        self.assertIn('whispernib-backend: device=cuda cuda_devices=2 compute_type=default',
+                      r.stderr)
+
+    def test_the_configured_compute_type_is_reported(self):
+        r = self.run_wrapper('go', env={'WHISPER__COMPUTE_TYPE': 'float16'})
+        self.assertIn('device=cuda cuda_devices=1 compute_type=float16', r.stderr)
+
+    def test_an_explicit_cpu_device_with_a_gpu_visible_is_reported_as_cpu(self):
+        r = self.run_wrapper('go', env={'WHISPER__INFERENCE_DEVICE': 'cpu',
+                                        'WHISPER__COMPUTE_TYPE': 'int8'})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('device=cpu cuda_devices=1 compute_type=int8', r.stderr)
+
+    def test_no_cuda_device_refuses_to_start_and_points_at_the_troubleshooting_section(self):
+        # API_KEY set so the no-key warning does not add a line of its own.
+        r = self.run_wrapper('go', env={'FAKE_CUDA_COUNT': '0', 'API_KEY': 'abc'})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertNotIn('keylen', r.stdout)              # the server never started
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)   # one clear line
+        self.assertIn('no CUDA device', r.stderr)
+        self.assertIn('WHISPERNIB_ALLOW_CPU=1', r.stderr)
+        self.assertIn('deploy/compose/README.md', r.stderr)
+        self.assertIn('The GPU is not used', r.stderr)
+
+    def test_the_opt_out_lets_a_cpu_run_start_and_says_so(self):
+        r = self.run_wrapper('go', env={'FAKE_CUDA_COUNT': '0', 'WHISPERNIB_ALLOW_CPU': '1',
+                                        'WHISPER__COMPUTE_TYPE': 'int8'})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('keylen=0 args=go', r.stdout)
+        self.assertIn('whispernib-backend: device=cpu cuda_devices=0 compute_type=int8', r.stderr)
+
+    def test_only_the_value_one_opts_out(self):
+        for value in ('', '0', 'true', 'yes'):
+            r = self.run_wrapper('go', env={'FAKE_CUDA_COUNT': '0', 'WHISPERNIB_ALLOW_CPU': value})
+            self.assertNotEqual(r.returncode, 0, repr(value))
+            self.assertNotIn('keylen', r.stdout, repr(value))
+
+    def test_a_probe_that_fails_counts_as_no_device(self):
+        r = self.run_wrapper('go', env={'FAKE_PROBE_FAIL': '1'})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertNotIn('keylen', r.stdout)
+        self.assertIn('no CUDA device', r.stderr)
+        r = self.run_wrapper('go', env={'FAKE_PROBE_FAIL': '1', 'WHISPERNIB_ALLOW_CPU': '1'})
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_the_probe_is_the_ctranslate2_device_count(self):
+        # The stand-in cannot prove WHAT is asked; this pins the real call.
+        with open(self.SCRIPT, encoding='utf-8') as f:
+            self.assertIn('ctranslate2.get_cuda_device_count()', f.read())
+
+    def test_the_log_line_carries_no_host_detail(self):
+        r = self.run_wrapper('go')
+        line = next(x for x in r.stderr.splitlines() if x.startswith('whispernib-backend:'))
+        self.assertRegex(line, r'^whispernib-backend: device=(cuda|cpu) cuda_devices=\d+ '
+                               r'compute_type=[A-Za-z0-9_]+$')
 
 
 if __name__ == '__main__':

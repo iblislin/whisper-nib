@@ -26,6 +26,9 @@ services:
       args:
         WHISPERNIB_VERSION: ${WHISPERNIB_VERSION:?set WHISPERNIB_VERSION, see .env.example}
     environment:
+      # The CUDA image refuses to start without a CUDA device (#30); a CPU run is intended here.
+      # Never set this in a GPU overlay: it would bring the silent CPU fallback back.
+      WHISPERNIB_ALLOW_CPU: "1"
       WHISPER__INFERENCE_DEVICE: cpu
       WHISPER__COMPUTE_TYPE: int8
 

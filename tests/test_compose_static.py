@@ -426,6 +426,27 @@ class OverlayTests(unittest.TestCase):
         self.assertEqual(env['WHISPER__INFERENCE_DEVICE'], 'cpu')
         self.assertEqual(env['WHISPER__COMPUTE_TYPE'], 'int8')
 
+    def test_the_cpu_overlay_opts_out_of_the_cuda_image_gpu_check_explicitly(self):
+        # #30: the CUDA image refuses to start without a CUDA device unless told a CPU run is
+        # intended; CI decodes on a CPU runner, so it must say so.
+        env = env_pairs(load('compose.cpu-ci.yaml')['services']['backend'])
+        self.assertEqual(env.get('WHISPERNIB_ALLOW_CPU'), '1')
+
+    def test_no_gpu_overlay_and_not_the_base_opts_out_of_the_gpu_check(self):
+        # The opt-out is for intentional CPU runs only: on a GPU host it would bring the silent
+        # CPU fallback back.
+        for name in ('compose.yaml', 'compose.cuda.yaml', 'compose.vulkan.yaml'):
+            for svc, body in (load(name).get('services') or {}).items():
+                self.assertNotIn('WHISPERNIB_ALLOW_CPU', env_pairs(body), f'{name} {svc}')
+            self.assertNotIn('WHISPERNIB_ALLOW_CPU', read(path(name)), name)   # not in a comment
+
+    def test_the_readme_documents_the_opt_out_and_the_gpu_check(self):
+        text = read(path('README.md'))
+        self.assertRegex(text, r'(?m)^## The GPU is not used$')     # entrypoint.sh points here
+        for needle in ('WHISPERNIB_ALLOW_CPU', 'whispernib-backend: device=cuda', 'nvidia-smi',
+                       'device_cgroup_rules', 'c 195:* rmw', '/proc/devices'):
+            self.assertIn(needle, text)
+
     def test_the_cpu_overlay_builds_the_images_from_the_checkout(self):
         services = load('compose.cpu-ci.yaml')['services']
         for svc, dockerfile in (('gateway', 'deploy/images/gateway/Dockerfile'),
@@ -448,6 +469,13 @@ class WorkflowTests(unittest.TestCase):
         self.text = read(WORKFLOW)
         self.workflow = yaml.safe_load(self.text)
         self.job = self.workflow['jobs'].get('compose-smoke')
+
+    def test_the_images_job_cpu_smoke_of_the_cuda_image_opts_out_of_the_gpu_check(self):
+        # #30: it runs the CUDA image with `docker run` on a CPU runner, which the image now
+        # refuses unless a CPU run is declared intended.
+        steps = self.workflow['jobs']['images']['steps']
+        smoke = next(s for s in steps if 'Smoke test (CUDA backend' in s.get('name', ''))
+        self.assertIn('-e WHISPERNIB_ALLOW_CPU=1', smoke['run'])
 
     def steps_text(self):
         return '\n'.join(str(s.get('run', '')) for s in self.job['steps'])

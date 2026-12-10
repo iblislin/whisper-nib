@@ -73,6 +73,11 @@ docker buildx imagetools inspect ghcr.io/speaches-ai/speaches:0.8.3-cuda
   - Vulkan backend: a JSON list with the one shared key at `/configuration/api_keys.json`
     ([`docs/server-auth-evaluation.md`](../../docs/server-auth-evaluation.md)); LocalAI's account
     system stays off.
+- **GPU check (CUDA backend).** At start `entrypoint.sh` logs one line
+  (`whispernib-backend: device=cuda cuda_devices=1 compute_type=default`) and exits non-zero when
+  the container sees no CUDA device, instead of silently decoding on the CPU. `WHISPERNIB_ALLOW_CPU=1`
+  opts out for an intentional CPU run (the CI overlay). Troubleshooting:
+  [`deploy/compose/README.md`](../compose/README.md#the-gpu-is-not-used).
 - **No host driver libraries.** The old `nvlibs/` workaround for hosts with a very old
   `nvidia-container-cli` is never part of an image.
 - **`/licenses`.** The Debian copyright file of every installed package (NVIDIA CUDA runtime,

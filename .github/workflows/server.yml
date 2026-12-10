@@ -247,6 +247,7 @@ jobs:
           docker run -d --name be -p 127.0.0.1:18198:8000 \
             -e WHISPERNIB_BACKEND_KEY_FILE=/run/secrets/key \
             -e WHISPER__INFERENCE_DEVICE=cpu -e WHISPER__COMPUTE_TYPE=int8 \
+            -e WHISPERNIB_ALLOW_CPU=1 \
             -v "$RUNNER_TEMP/key:/run/secrets/key:ro" "$IMAGE_TAG"
           for _ in $(seq 1 60); do
             code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18198/health || true)"
