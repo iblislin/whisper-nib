@@ -167,17 +167,20 @@ class WorkflowStepsRun(unittest.TestCase):
         self.assertNotIn('push', on)
         self.assertNotIn('pull_request', on)
 
-    def test_the_weekly_run_warns_by_default_and_checks_both_things(self):
+    def test_the_weekly_run_fails_by_default_and_checks_both_things(self):
+        # Release mode on the schedule (maintainer, 2026-12-10): a finding fails the run, so
+        # GitHub notifies; a green run with warnings only would go unseen.
         doc, step = self.weekly()
         pinned = str(load('windows-msi.yml')['env']['PYTHON_VERSION'])
-        calls = self.run_step(step, MODE='warn', GITHUB_REF='refs/heads/main')
+        calls = self.run_step(step, MODE='release', GITHUB_REF='refs/heads/main')
         self.assertEqual(len(calls), 2, calls)
-        self.assertIn('windows --pinned %s --mode warn' % pinned, calls[0])
-        self.assertIn('image --mode warn --dockerfile deploy/images/gateway/Dockerfile',
-                      calls[1])
-        # the mode comes from the manual input, defaulting to warn on a schedule
-        self.assertIn("inputs.mode || 'warn'", step['env']['MODE'])
-        self.assertEqual(triggers(doc)['workflow_dispatch']['inputs']['mode']['default'], 'warn')
+        self.assertIn('windows --pinned %s --mode release' % pinned, calls[0])
+        self.assertIn('image --mode release --dockerfile deploy/images/gateway/Dockerfile '
+                      '--dockerfile deploy/images/accounts/Dockerfile', calls[1])
+        # the mode comes from the manual input, defaulting to release on a schedule
+        self.assertIn("inputs.mode || 'release'", step['env']['MODE'])
+        self.assertEqual(triggers(doc)['workflow_dispatch']['inputs']['mode']['default'],
+                         'release')
 
     def test_the_weekly_run_passes_a_release_request_through(self):
         _doc, step = self.weekly()

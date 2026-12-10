@@ -3,9 +3,10 @@
 # Weekly Python currency check (#38), so a superseded Python is noticed between releases and not
 # only when a tag is pushed: the Python bundled in the Windows MSI (the PYTHON_VERSION of
 # windows-msi.yml) and the Python base of the server images. A release tag runs the same checks
-# in release mode inside its own workflows (windows-msi.yml, server.yml); this one only
-# annotates (warn mode: the run is green and the findings are ::warning:: lines on its summary)
-# unless a manual run asks for `release`, which fails on a finding.
+# in release mode inside its own workflows (windows-msi.yml, server.yml). The weekly run is in
+# release mode too, so a finding FAILS it and GitHub notifies the maintainer (a green run with
+# only ::warning:: lines would go unseen; maintainer decision 2026-12-10). A manual run may pick
+# `warn` to just look.
 # Standard library only; it needs the network (python.org).
 name: python-currency
 
@@ -17,8 +18,8 @@ on:
       mode:
         description: 'warn: annotate only; release: fail on a finding'
         type: choice
-        options: [warn, release]
-        default: warn
+        options: [release, warn]
+        default: release
 
 permissions:
   contents: read
@@ -33,7 +34,7 @@ jobs:
 
       - name: Check the Windows bundle and the server images
         env:
-          MODE: ${{ inputs.mode || 'warn' }}
+          MODE: ${{ inputs.mode || 'release' }}
         run: |
           set -euo pipefail
           pinned="$(sed -nE 's/^  PYTHON_VERSION: *([0-9]+\.[0-9]+\.[0-9]+) *$/\1/p' .github/workflows/windows-msi.yml)"
@@ -42,5 +43,6 @@ jobs:
           status=0
           python3 tools/python_currency.py windows --pinned "$pinned" --mode "$MODE" || status=$?
           python3 tools/python_currency.py image --mode "$MODE" \
-            --dockerfile deploy/images/gateway/Dockerfile || status=$?
+            --dockerfile deploy/images/gateway/Dockerfile \
+            --dockerfile deploy/images/accounts/Dockerfile || status=$?
           exit "$status"
