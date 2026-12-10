@@ -136,6 +136,9 @@ class K2TypesAndMetadata(unittest.TestCase):
         expected['recording_options.sound_device']['display_after'] = 'input_backend'
         # 0.2.1 #59: with whispercpp, VAD filter sits right above VAD model path
         expected['model_options.local.vad_filter']['display_after'] = 'whispercpp.model_path'
+        # a CTranslate2 model is a folder, not a file: it is checked as a model folder
+        # (app_paths.model_dir_problem), where rc.3 declared it a file
+        expected['model_options.local.model_path']['path'] = 'model_dir'
         # 0.2.1 #59: use_api opens the Model tab (declaration order, no display_after)
         del expected['model_options.use_api']['display_after']
         got = {p: {k: e[k] for k in K2_KEYS if k in e} for p, e in generated_entries().items()

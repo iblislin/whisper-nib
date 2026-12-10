@@ -128,6 +128,18 @@ def bundled_tokenizer_file():
     return path if os.path.isfile(path) else None
 
 
+def ctranslate2_model_dir(model_path):
+    """The folder a configured CTranslate2 `model_path` keeps its tokenizer in, or None.
+
+    `model_path` is the model's folder, so that is where `tokenizer.json` is. A stale value
+    that names a file inside it (an old config) still means that file's folder."""
+    if not model_path:
+        return None
+    if os.path.isdir(model_path):
+        return model_path
+    return os.path.dirname(model_path)
+
+
 _UNSET = object()
 
 
