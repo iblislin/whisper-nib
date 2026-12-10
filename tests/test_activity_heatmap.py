@@ -399,7 +399,12 @@ class Widget(unittest.TestCase):
         grid = self.heatmap.grid
         geometry = grid.geometry_for(grid.width())
         centre = geometry.cell_rect(*ah.cell_of(DAY, TODAY)).center().toPoint()
-        with mock.patch.object(ah.QToolTip, 'showText') as show, \
+        # This pins the QToolTip fallback. Whether the Fomantic popup takes the tip depends on
+        # whether an earlier test in the same process installed the app-wide popup controller,
+        # so the popup path is switched off here to keep the test independent of test order
+        # (it failed in a full-suite shard once that controller existed).
+        with mock.patch.object(ah, 'show_tip', return_value=False), \
+                mock.patch.object(ah.QToolTip, 'showText') as show, \
                 mock.patch.object(ah.QToolTip, 'hideText') as hide:
             grid.event(QHelpEvent(QEvent.ToolTip, centre, grid.mapToGlobal(centre)))
             self.assertEqual(show.call_count, 1)
