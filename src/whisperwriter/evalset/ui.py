@@ -41,6 +41,9 @@ from whisperwriter.ui.tokens import (
 # Same size as the correction popup (src/whisperwriter/ui/correction_popup.py).
 FONT_POINT_SIZE = 13
 SEEK_SECONDS = 3.0
+PAUSE_SHORTCUT = 'Ctrl+P'
+PAUSE_TEXT = '暫停 (Ctrl+P)'
+RESUME_TEXT = '繼續 (Ctrl+P)'
 SAMPLE_RATE = 16000  # what src/whisperwriter/result_thread.py records at
 TMP_PREFIX = '.tmp-'
 # Lengths in em of the window's 13 pt font (ui-design.md: sizes are relative, like CSS rem);
@@ -316,12 +319,15 @@ class ListenWindow(_EvalWindow):
         self.is_ready = False
         self._play_offset = 0.0
         self._play_started = None
+        self._paused_at = None       # seconds into the clip while paused, else None
 
         row = QHBoxLayout()
         self.play_button = self._make_button('▶ 播放', self.replay)
+        self.pause_button = self._make_button(PAUSE_TEXT, self.toggle_pause)
         self.back_button = self._make_button('−3 秒', lambda: self.seek(-SEEK_SECONDS))
         self.forward_button = self._make_button('+3 秒', lambda: self.seek(SEEK_SECONDS))
-        for button in (self.play_button, self.back_button, self.forward_button):
+        for button in (self.play_button, self.pause_button, self.back_button,
+                       self.forward_button):
             row.addWidget(button)
         row.addStretch(1)
         self.layout_.insertLayout(self.layout_.indexOf(self.ref_edit), row)
@@ -339,6 +345,9 @@ class ListenWindow(_EvalWindow):
         self.ref_edit.textChanged.connect(self._update_save_enabled)
         QShortcut('Ctrl+Return', self, activated=self.save)
         QShortcut('Ctrl+Enter', self, activated=self.save)
+        # Pause while typing without leaving the text box. Not Ctrl+Space: Chinese input
+        # methods use it to switch modes.
+        QShortcut(PAUSE_SHORTCUT, self, activated=self.toggle_pause)
 
         self._set_controls_enabled(False)
         self.ref_edit.setEnabled(False)
@@ -470,8 +479,32 @@ class ListenWindow(_EvalWindow):
         if self._play(path):
             self._play_offset = offset
             self._play_started = time.monotonic()
+            self._set_paused(None)
+
+    def _set_paused(self, at):
+        self._paused_at = at
+        if hasattr(self, 'pause_button'):
+            self.pause_button.setText(RESUME_TEXT if at is not None else PAUSE_TEXT)
+
+    def toggle_pause(self):
+        """Pause where the clip is now, or resume from there (the seek path, so it works with
+        players that cannot pause)."""
+        if self.current_wav is None:
+            return
+        if self._paused_at is not None:
+            self._start_playback(self._paused_at)
+            return
+        if self._play_started is None:
+            return
+        at = self._position()
+        stop_playback()
+        self._drop_tmp()
+        self._play_started = None
+        self._set_paused(at)
 
     def _position(self):
+        if self._paused_at is not None:
+            return self._paused_at
         if self._play_started is None:
             return 0.0
         pos = self._play_offset + (time.monotonic() - self._play_started)
