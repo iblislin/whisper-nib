@@ -7,6 +7,8 @@ paths:
   - "tests/test_theme.py"
   - "tests/test_settings*.py"
   - "tests/test_window_lifecycle.py"
+  - "server/accounts/templates/**"
+  - "server/accounts/static/**"
 ---
 
 # UI design rules (WhisperNib, PySide6 / Qt 6)
@@ -14,6 +16,34 @@ paths:
 Every window follows **Semantic UI 2.5.0** through one theme: `src/whisperwriter/ui/theme.py` (tokens + QSS,
 values and their sources in `docs/ui-theme.md`). Agreed with the user on 2026-12-05; extend this
 file when a new rule is agreed rather than deciding case by case.
+
+## Web pages (the server's account service; the user's decision, 2026-12-10)
+
+Every web page the server serves (`server/accounts/templates/`: landing and sign-in, my keys, new
+key, admin, messages and errors) follows **Fomantic-UI 2.9.4**, the same pinned version
+fomantic-qt ports, exactly as the desktop windows do. This is the user's decision of 2026-12-10;
+extend this section rather than styling a page by hand.
+
+- **Markup is Fomantic `ui` components**: `ui table compact celled striped` for any list of
+  records, `ui form` with `field`s for input, `ui button` (the one main action `primary`, a
+  destructive one `negative`), `ui message positive` / `negative` for results and errors,
+  `ui dividing header` for the page and section titles, `ui segment` / `ui container` for layout,
+  and a `ui inverted menu` for the top bar. A new page takes its look from these classes, never
+  from a hand-written rule, a `<style>` block or a `style=` attribute.
+- **Nothing is loaded from outside.** The Fomantic CSS and the Lato fonts it names are vendored in
+  `server/accounts/static/fomantic/` and served by the service itself at `/static/fomantic/`: no
+  CDN, no Google Fonts, no `@import`. Update them with `tools/vendor_fomantic_css.py` (it refuses
+  a result that fetches from outside); the licences (MIT, SIL OFL) sit next to them and in
+  `LICENSING.md` and `NOTICE`.
+- **No JavaScript**, Fomantic's included: every page works without it and the Content Security
+  Policy stays strict (`default-src 'none'`; only `style-src 'self'` and `font-src 'self'` are
+  opened; no `'unsafe-inline'`). A component that needs script (dropdown, modal, accordion) is
+  not used; use its no-script form (a plain `select`, a separate page).
+- **Wording follows the app's**: the same words for the same things as in the desktop app's
+  windows, in Traditional Chinese (Taiwan) and English; the service's text is English today and a
+  zh-TW rendering uses the app's terms.
+- `tests/test_accounts.py` pins this: the CSP, a self-hosted stylesheet only, no script or inline
+  style, the Fomantic classes on each page, and a vendored CSS with no `@import` or outside URL.
 
 ## Look
 

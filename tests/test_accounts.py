@@ -864,7 +864,7 @@ class AdminTest(AccountsCase):
         self.accounting.record_usage(bobs.id, 12.5, 1.0, 200)
         self.accounting.record_usage(bobs.id, 7.5, 1.0, 500)
         page = self.alice.get('/admin').text
-        self.assertRegex(page, r'<td class="num">2</td>\s*<td class="num">20\.0</td>')
+        self.assertRegex(page, r'<td class="right aligned">2</td>\s*<td class="right aligned">20\.0</td>')
         self.assertIn('sign_in', page)
         self.assertIn('key_issued', page)
 
@@ -1056,3 +1056,246 @@ class LoopbackHttpTest(AccountsCase):
         self.assertIn('HttpOnly', cookie.split('; '))
         session_cookie = cookie.split(';')[0]
         self.assertEqual(client.get('/keys', headers={'Cookie': session_cookie}).status_code, 200)
+
+
+# ---- Fomantic UI web pages (0.3.0; .claude/rules/ui-design.md, "Web pages") -----------------
+
+STATIC_DIR = os.path.join(REPO, 'server', 'accounts', 'static', 'fomantic')
+CSS_URL = '/static/fomantic/fomantic.css'
+CSP = ("default-src 'none'; style-src 'self'; font-src 'self'; form-action 'self'; "
+       "frame-ancestors 'none'; base-uri 'none'")
+
+
+def css_without_comments(text):
+    return re.sub(r'/\*.*?\*/', '', text, flags=re.S)
+
+
+class Page:
+    """The tags of one HTML page: what it loads and which Fomantic classes it uses."""
+
+    def __init__(self, text):
+        from html.parser import HTMLParser
+        self.tags = []
+        page = self
+
+        class Collect(HTMLParser):
+            def handle_starttag(self, tag, attrs):
+                page.tags.append((tag, dict(attrs)))
+        Collect().feed(text)
+
+    def with_classes(self, *wanted, tag=None):
+        return [t for t in self.tags if (tag is None or t[0] == tag)
+                and set(wanted) <= set((t[1].get('class') or '').split())]
+
+    def references(self):
+        """Every URL the page would fetch or post to."""
+        return [attrs[name] for _, attrs in self.tags for name in ('href', 'src', 'action')
+                if name in attrs]
+
+
+@unittest.skipIf(MISSING, MISSING)
+class StaticFilesTest(AccountsCase):
+    def test_css_is_served_with_its_type_and_a_long_cache(self):
+        response = self.client.get(CSS_URL)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.headers['content-type'].startswith('text/css'),
+                        response.headers['content-type'])
+        self.assertRegex(response.headers['cache-control'], r'max-age=\d{7,}')
+        self.assertIn('immutable', response.headers['cache-control'])
+        self.assertNotIn('no-store', response.headers['cache-control'])
+        self.assertEqual(response.headers['x-content-type-options'], 'nosniff')
+        self.assertIn('.ui.table', response.text)
+
+    def test_fonts_are_served_as_fonts(self):
+        fonts = sorted(os.listdir(os.path.join(STATIC_DIR, 'fonts')))
+        self.assertGreaterEqual(len(fonts), 4, 'control: the vendored fonts are found')
+        for name in fonts:
+            response = self.client.get('/static/fomantic/fonts/' + name)
+            self.assertEqual(response.status_code, 200, name)
+            self.assertEqual(response.headers['content-type'], 'font/woff2', name)
+            self.assertEqual(response.content[:4], b'wOF2', name)
+            self.assertIn('immutable', response.headers['cache-control'], name)
+
+    def test_every_url_in_the_css_is_served_by_this_service(self):
+        css = css_without_comments(self.client.get(CSS_URL).text)
+        urls = re.findall(r'url\(([^)]*)\)', css)
+        self.assertGreaterEqual(len(urls), 4, 'control: the css names its fonts')
+        for ref in urls:
+            ref = ref.strip('\'"')
+            self.assertFalse(ref.startswith(('http:', 'https:', '//', 'data:')), ref)
+            response = self.client.get('/static/fomantic/' + ref)
+            self.assertEqual(response.status_code, 200, ref)
+
+    def test_path_traversal_is_refused(self):
+        secret_marker = 'Copyright 2026 Iblis Lin'      # the header of server/accounts/app.py
+        with open(os.path.join(REPO, 'server', 'accounts', 'app.py'), encoding='utf-8') as f:
+            self.assertIn(secret_marker, f.read(), 'control: the marker is in the file')
+        for path in ('/static/fomantic/../../app.py', '/static/fomantic/%2e%2e/%2e%2e/app.py',
+                     '/static/fomantic/..%2f..%2fapp.py', '/static/%2e%2e/app.py',
+                     '/static/fomantic/fonts/../../../app.py',
+                     '/static/fomantic/%2e%2e%2f%2e%2e%2fapp.py', '/static//etc/passwd',
+                     '/static/fomantic/%00', '/static/fomantic/..\\..\\app.py'):
+            response = self.client.get(path)
+            self.assertIn(response.status_code, (400, 404), path)
+            self.assertNotIn(secret_marker, response.text, path)
+
+    def test_a_directory_is_never_listed(self):
+        for path in ('/static', '/static/', '/static/fomantic', '/static/fomantic/',
+                     '/static/fomantic/fonts', '/static/fomantic/fonts/'):
+            # a missing trailing slash is redirected by the framework; the end of it is a 404
+            response = self.client.get(path, follow_redirects=True)
+            self.assertEqual(response.status_code, 404, path)
+            self.assertNotIn('LICENSE-Lato', response.text, path)     # a file no page names
+            self.assertNotIn('LatoLatin', response.text, path)
+
+    def test_only_files_that_exist_are_served(self):
+        self.assertEqual(self.client.get('/static/fomantic/nothing.css').status_code, 404)
+        self.assertEqual(self.client.get('/static/nothing').status_code, 404)
+
+    def test_static_needs_no_sign_in_and_sets_no_cookie(self):
+        response = self.browser().get(CSS_URL)
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn('set-cookie', response.headers)
+
+
+class VendoredCssTest(unittest.TestCase):
+    """The vendored Fomantic CSS must fetch nothing from outside (no CDN, no Google Fonts)."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(STATIC_DIR, 'fomantic.css'), encoding='utf-8') as f:
+            cls.css = f.read()
+
+    def test_no_import_and_no_google_fonts(self):
+        code = css_without_comments(self.css)
+        self.assertIn('.ui.table', code, 'control: the sweep reads the real css')
+        self.assertNotIn('@import', code)
+        self.assertNotIn('googleapis', self.css.lower())
+        self.assertNotIn('gstatic', self.css.lower())
+
+    def test_every_url_is_a_relative_file_that_ships(self):
+        code = css_without_comments(self.css)
+        urls = [u.strip('\'"') for u in re.findall(r'url\(([^)]*)\)', code)]
+        self.assertGreaterEqual(len(urls), 4, 'control: the css names its fonts')
+        for ref in urls:
+            self.assertTrue(re.fullmatch(r'fonts/[A-Za-z-]+\.woff2', ref), ref)
+            self.assertTrue(os.path.isfile(os.path.join(STATIC_DIR, ref)), ref)
+
+    def test_no_absolute_url_outside_comments(self):
+        self.assertNotRegex(css_without_comments(self.css), r'https?://|//[a-z]')
+
+    def test_the_licences_ship_with_it(self):
+        for name in ('LICENSE-Fomantic-UI.md', 'LICENSE-Lato-OFL.txt'):
+            self.assertTrue(os.path.isfile(os.path.join(STATIC_DIR, name)), name)
+        with open(os.path.join(REPO, 'LICENSING.md'), encoding='utf-8') as f:
+            licensing = f.read()
+        # two components (the CSS, the Lato font) in two languages
+        self.assertGreaterEqual(licensing.count('server/accounts/static/fomantic/'), 4)
+
+
+@unittest.skipIf(MISSING, MISSING)
+class FomanticPagesTest(AccountsCase):
+    def setUp(self):
+        super().setUp()
+        self.signed_out = self.browser().get('/')
+        self.alice = self.sign_in('entra', 'alice')
+        self.bob = self.other_browser('entra', 'bob')
+        admins_mod.Admins(self.db).grant('entra', 'alice')
+        self.created = self.issue(self.alice, 'laptop')
+        self.issue(self.alice, 'phone')
+        self.keys = self.alice.get('/keys')
+        self.admin = self.alice.get('/admin')
+        self.bad_name = self.alice.post('/keys', data={'csrf': self.csrf(self.alice), 'name': ' ',
+                                                       'expires_days': ''})
+        self.not_found = self.alice.get('/nope')
+        self.forbidden = self.bob.get('/admin')
+
+    def pages(self):
+        return {'landing': self.signed_out, 'keys': self.keys, 'new key': self.created,
+                'admin': self.admin, 'error': self.bad_name, 'not found': self.not_found,
+                'forbidden': self.forbidden}
+
+    def test_the_pages_are_the_ones_expected(self):
+        self.assertEqual([r.status_code for r in self.pages().values()],
+                         [200, 200, 200, 200, 400, 404, 403])
+        self.assertEqual(len(KEY_RE.findall(self.created.text)), 1)
+
+    def test_csp_allows_only_own_styles_and_fonts(self):
+        for name, response in self.pages().items():
+            self.assertEqual(response.headers['content-security-policy'], CSP, name)
+        self.assertEqual(self.client.get(CSS_URL).headers['content-security-policy'], CSP)
+
+    def test_pages_load_only_the_self_hosted_stylesheet(self):
+        for name, response in self.pages().items():
+            page = Page(response.text)
+            links = [attrs for tag, attrs in page.tags if tag == 'link']
+            self.assertEqual(links, [{'rel': 'stylesheet', 'href': CSS_URL + '?v=2.9.4'}], name)
+            for ref in page.references():
+                self.assertTrue(ref.startswith('/') and not ref.startswith('//'), (name, ref))
+            self.assertNotIn('http://', response.text, name)
+            self.assertNotIn('https://', response.text, name)
+
+    def test_pages_have_no_script_no_inline_style_no_font_cdn(self):
+        for name, response in self.pages().items():
+            page = Page(response.text)
+            self.assertEqual([t for t, _ in page.tags if t in ('script', 'style', 'iframe',
+                                                                 'object', 'embed')], [], name)
+            self.assertEqual([a for _, a in page.tags if 'style' in a], [], name)
+            self.assertEqual([a for _, a in page.tags if any(k.startswith('on') for k in a)],
+                             [], name)
+            self.assertNotIn('googleapis', response.text, name)
+
+    def test_every_page_has_the_fomantic_top_bar_and_container(self):
+        for name, response in self.pages().items():
+            page = Page(response.text)
+            self.assertTrue(page.with_classes('ui', 'inverted', 'menu'), name)
+            self.assertTrue(page.with_classes('ui', 'container'), name)
+            self.assertTrue(page.with_classes('ui', 'header'), name)
+
+    def test_signed_in_top_bar_has_sign_out_and_admin_only_for_admins(self):
+        for name, response in (('keys', self.keys), ('admin', self.admin)):
+            self.assertIn('action="/logout"', response.text, name)
+            self.assertIn('href="/admin"', response.text, name)
+        self.assertNotIn('href="/admin"', self.bob.get('/keys').text)
+        self.assertNotIn('action="/logout"', self.signed_out.text)
+
+    def test_landing_offers_a_button_per_provider(self):
+        buttons = Page(self.signed_out.text).with_classes('ui', 'button', tag='a')
+        self.assertEqual(sorted(a['href'] for _, a in buttons),
+                         ['/login/corp', '/login/entra', '/login/gitlab'])
+
+    def test_keys_page_is_a_fomantic_table_and_form(self):
+        page = Page(self.keys.text)
+        self.assertTrue(page.with_classes('ui', 'table', 'compact', 'celled', 'striped',
+                                          tag='table'))
+        self.assertTrue(page.with_classes('ui', 'form', tag='form'))
+        self.assertTrue(page.with_classes('ui', 'primary', 'button'))
+        self.assertTrue(page.with_classes('ui', 'dividing', 'header'))
+        for name in ('laptop', 'phone'):
+            self.assertIn(name, self.keys.text)
+        # the create form, one revoke form per key and the sign-out form
+        self.assertEqual(self.keys.text.count('name="csrf"'), 4)
+
+    def test_new_key_is_one_positive_message_shown_once(self):
+        page = Page(self.created.text)
+        self.assertEqual(len(page.with_classes('ui', 'positive', 'message')), 1)
+        key = KEY_RE.search(self.created.text).group(0)
+        self.assertEqual(self.created.text.count(key), 1)
+        self.assertEqual(KEY_RE.findall(self.alice.get('/keys').text), [])
+
+    def test_errors_are_a_negative_message(self):
+        self.assertEqual(len(Page(self.bad_name.text).with_classes('ui', 'negative',
+                                                                   'message')), 1)
+        self.assertEqual(Page(self.keys.text).with_classes('ui', 'negative', 'message'), [])
+
+    def test_admin_page_has_two_fomantic_tables(self):
+        tables = Page(self.admin.text).with_classes('ui', 'table', 'compact', 'celled',
+                                                    'striped', tag='table')
+        self.assertEqual(len(tables), 2)
+
+    def test_the_hand_written_style_block_is_gone(self):
+        with open(os.path.join(REPO, 'server', 'accounts', 'templates', 'base.html'),
+                  encoding='utf-8') as f:
+            base = f.read()
+        self.assertNotIn('<style', base)
+        self.assertNotIn('unsafe-inline', accounts_app.SECURITY_HEADERS['Content-Security-Policy'])
