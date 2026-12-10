@@ -5,6 +5,16 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依 Windows 版的 `win-v*` release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 0.3.0-rc.2
+
+第二個 0.3.0 候選版（測試版），修正 rc.1 的問題：
+
+- **伺服器 gateway 的 rc 版映像無法啟動**：rc.1 的 gateway 只接受 `X.Y.Z` 形式的版本號，帶 `-rc.N` 的映像一啟動就結束。現在接受 `X.Y.Z` 與 `X.Y.Z-rc.N`，CI 每次都會實際用 rc 版本號啟動 gateway 映像並檢查 `/health`。
+- **CUDA 後端看不到 GPU 時不再悄悄改用 CPU**（#30）：啟動時記錄實際使用的裝置與運算精度；看不到 CUDA 裝置就拒絕啟動並指向排錯說明，只有明確設定 `WHISPERNIB_ALLOW_CPU=1` 才允許用 CPU。
+- **狀態頁圖表與熱力圖的提示泡泡不再卡住不消失**（連續滑過兩個點時，舊泡泡的清理誤把新泡泡丟掉）。
+- **帳號服務的網頁改用 Fomantic UI**（2.9.4，樣式與字型由服務自己提供，不連外部）；到期天數欄位依設定的上限顯示並設為必填；本機測試可用 `http://localhost` 作為 `PUBLIC_URL`。
+- 開發：測試一律在沙箱的使用者資料夾執行，不再寫入使用者真正的設定資料夾（先前會把假的 token 速率寫進 `token-rate.bin`）。
+
 ## 0.3.0-rc.1
 
 第一個 0.3.0 候選版（測試版，只有更新頻道設為 beta 的人會收到）。程式與伺服器共用同一個版本號，`pyproject.toml`、`docs/api/openapi.yaml` 的 `info.version` 與 `deploy/compose/.env.example` 的 `WHISPERNIB_VERSION` 都是 0.3.0；Windows 版實際的版本號仍取自 tag（`win-v0.3.0-rc.1`）。
