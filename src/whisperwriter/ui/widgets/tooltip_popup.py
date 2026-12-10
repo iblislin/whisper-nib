@@ -156,9 +156,13 @@ class TooltipPopups(QObject):
         if not popup.show_popup():
             popup.deleteLater()
             return False
-        popup.destroyed.connect(self._forget)
+        # Each signal says WHICH popup it is about: the old popup of a replaced tooltip is
+        # destroyed (deleteLater) only after its successor is already `self._popup`, and a
+        # handler that forgot "the current popup" would then drop the live one and leave it up
+        # for good, out of reach of Leave, Esc and the timers.
+        popup.destroyed.connect(lambda *_, gone=popup: self._forget(gone))
         self._popup, self._target, self._text, self._anchor = popup, target, text, anchor
-        popup.phaseChanged.connect(self._phase_changed)
+        popup.phaseChanged.connect(lambda phase, p=popup: self._phase_changed(p, phase))
         life = duration if duration > 0 else LIFETIME_BASE_MS + LIFETIME_PER_CHAR_MS * len(text)
         self._life.start(life)
         return True
@@ -179,13 +183,16 @@ class TooltipPopups(QObject):
         else:
             popup.hide_popup()
 
-    def _phase_changed(self, phase):
-        if phase == 'hidden' and _alive(self._popup):
-            popup, self._popup = self._popup, None
-            popup.deleteLater()
+    def _phase_changed(self, popup, phase):
+        if phase != 'hidden' or not _alive(popup):
+            return
+        if popup is self._popup:
+            self._popup = None
+        popup.deleteLater()
 
-    def _forget(self, *_):
-        self._popup = None
+    def _forget(self, popup):
+        if popup is self._popup:
+            self._popup = None
 
     def on_event(self, obj, event):
         """An event that may dismiss the popup that is up (the filter calls this only then)."""

@@ -34,6 +34,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from fomantic_qt.popup import Popup  # noqa: E402
 
 from test_theme import dispose, themed  # noqa: E402
+from whisperwriter.ui.widgets.tooltip_popup import controller  # noqa: E402
 
 LONG = 'word ' * 25
 CHINESE = '這是一段很長的中文說明，句子之間沒有任何空白，所以只能在字與字之間換行，而且標點不可以出現在行首。' * 2
@@ -405,6 +406,146 @@ class HeatmapAndChart(Base):
         self.assertFalse(QToolTip.isVisible())
         anchor_x = canvas.mapTo(self.window, QPoint(round(x), 0)).x()
         self.assertAlmostEqual(arrow_x(popups[0]), anchor_x, delta=5)
+
+
+class NeverStuck(Base):
+    """A popup never outlives the pointer (the maintainer's live report: the bubbles of the
+    status chart's points sometimes stayed up for good).
+
+    The app's event loop runs deferred deletes between two tooltip events, a test's
+    `processEvents` does not, so `settle()` does what the loop does: the replaced popup is really
+    destroyed, and `destroyed` reaches the controller."""
+
+    def settle(self):
+        APP.processEvents()
+        APP.sendPostedEvents(None, QEvent.DeferredDelete)
+        APP.processEvents()
+
+    def everything(self):
+        """Every popup widget that exists, visible or not."""
+        return self.window.findChildren(Popup)
+
+    def leave(self, widget):
+        QApplication.sendEvent(widget, QEvent(QEvent.Leave))
+        QTest.qWait(70 + 260)       # the hide delay plus the whole fade out
+
+    def assert_none_left(self, why):
+        self.assertEqual(shown(self.window), [], why)
+        self.assertEqual(self.everything(), [], why + ' (an orphan popup is hidden or alive)')
+
+    def rest_on(self, widget, *positions):
+        for pos in positions:
+            hover(widget, pos)
+            self.settle()
+            self.assertLessEqual(len(self.everything()), 1, 'at most one popup widget exists')
+            self.assertLessEqual(len(shown(self.window)), 1)
+
+    def chart(self):
+        from whisperwriter.ui import token_rate_chart as trc
+        canvas = trc.TokenRateCanvas(self.window)
+        canvas.setGeometry(20, 150, 400, 200)
+        canvas.set_rates([20.0, 30.0, 25.0, 10.0], 100)
+        self.show_window()
+        points = [QPoint(round(x), round(y)) for x, y in
+                  trc.plot_points(canvas.rates(), canvas.plot_rect(), canvas.axis())]
+        return canvas, points
+
+    def test_the_controller_keeps_hold_of_the_popup_that_replaced_another(self):
+        a, b = self.button(tip='first', x=20), self.button(tip='second', x=400)
+        self.show_window()
+        popups = controller()
+        self.rest_on(a, None)
+        old = popups.popup()
+        self.assertIsNotNone(old, 'control: the first popup is up')
+        self.rest_on(b, None)
+        new = popups.popup()
+        self.assertIsNotNone(new, 'the second popup is still the controller\'s')
+        self.assertIsNot(new, old)
+        self.assertEqual(new._text, 'second')
+
+    def test_chart_leaving_after_moving_between_points_leaves_no_popup(self):
+        canvas, points = self.chart()
+        self.rest_on(canvas, points[0], points[1], points[2])
+        self.assertEqual(len(shown(self.window)), 1, 'control: a popup is up')
+        self.leave(canvas)
+        self.assert_none_left('after leaving the chart')
+
+    def test_chart_moving_between_two_points_never_leaves_the_first_visible(self):
+        canvas, points = self.chart()
+        self.rest_on(canvas, points[0])
+        first = shown(self.window)[0]
+        self.rest_on(canvas, points[3])
+        self.assertNotIn(first, [p for p in shown(self.window)], 'the first is not visible')
+        self.assertEqual([p._text for p in shown(self.window)], [canvas.tooltip_for(3)])
+
+    def test_chart_resting_on_the_gap_after_a_point_hides_it(self):
+        canvas, points = self.chart()
+        self.rest_on(canvas, points[1])
+        self.assertEqual(len(shown(self.window)), 1, 'control: a popup is up')
+        hover(canvas, QPoint(1, 1))     # outside the plot: nothing to say
+        self.settle()
+        QTest.qWait(260)
+        self.assertEqual(shown(self.window), [])
+
+    def test_chart_a_leave_during_the_fade_in_still_hides_it(self):
+        canvas, points = self.chart()
+        self.rest_on(canvas, points[0], points[2])
+        QTest.qWait(50)                 # still fading in
+        self.leave(canvas)
+        self.assert_none_left('after a leave in the middle of the fade in')
+
+    def test_chart_deactivating_the_window_in_the_middle_of_the_fade_hides_it(self):
+        canvas, points = self.chart()
+        self.rest_on(canvas, points[0], points[2])
+        QTest.qWait(50)
+        QApplication.sendEvent(self.window, QEvent(QEvent.WindowDeactivate))
+        QTest.qWait(260)
+        self.assert_none_left('after the window lost activation')
+
+    def test_chart_pointer_back_on_the_chart_within_the_hide_delay_then_away(self):
+        canvas, points = self.chart()
+        self.rest_on(canvas, points[0])
+        QApplication.sendEvent(canvas, QEvent(QEvent.Leave))
+        QTest.qWait(30)
+        self.rest_on(canvas, points[2])
+        QTest.qWait(150)
+        self.assertEqual(len(shown(self.window)), 1, 'control: the new popup is up')
+        self.leave(canvas)
+        self.assert_none_left('after leaving a second time')
+
+    def test_chart_the_popup_and_its_children_are_transparent_for_the_mouse(self):
+        canvas, points = self.chart()
+        self.rest_on(canvas, points[2])
+        popup = shown(self.window)[0]
+        self.assertTrue(popup.testAttribute(Qt.WA_TransparentForMouseEvents))
+        for child in popup.findChildren(QWidget):
+            self.assertTrue(child.testAttribute(Qt.WA_TransparentForMouseEvents), child)
+        self.leave(canvas)
+        self.assert_none_left('after leaving')
+
+    def test_heatmap_leaving_after_moving_between_cells_leaves_no_popup(self):
+        from test_activity_heatmap import DAY, TODAY, counters, isolate_state
+        from test_settings_widgets import patched_config
+        from whisperwriter.ui import activity_heatmap as ah
+        patched_config(self)
+        isolate_state(self)
+        heatmap = ah.ActivityHeatmap(self.window)
+        heatmap.grid.today = lambda: TODAY
+        heatmap.set_days({DAY.isoformat(): counters(words=4677, utterances=167, tokens=5100)},
+                         TODAY)
+        heatmap.setGeometry(20, 150, 560, 220)
+        self.show_window()
+        grid = heatmap.grid
+        geometry = grid.geometry_for(grid.width())
+        cells = [geometry.cell_rect(*ah.cell_of(DAY, TODAY)).center().toPoint(),
+                 geometry.cell_rect(*ah.cell_of(DAY, TODAY)).center().toPoint() + QPoint(
+                     round(geometry.step), 0),
+                 geometry.cell_rect(*ah.cell_of(DAY, TODAY)).center().toPoint() + QPoint(
+                     round(geometry.step) * 2, 0)]
+        self.rest_on(grid, *cells)
+        self.assertEqual(len(shown(self.window)), 1, 'control: a popup is up')
+        self.leave(grid)
+        self.assert_none_left('after leaving the heatmap')
 
 
 class Form(Base):
