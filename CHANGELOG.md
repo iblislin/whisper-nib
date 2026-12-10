@@ -5,6 +5,13 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依 Windows 版的 `win-v*` release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 0.3.0-rc.3
+
+第三個 0.3.0 候選版（測試版），只改發佈方式（#32）：
+
+- **release 改用中性的 `vX.Y.Z` tag**，標題不再標「(Windows)」，因為同一個 release 也帶伺服器的映像與 Compose 檔。程式內更新同時認得 `v` 與舊的 `win-v` tag。
+- **已安裝的舊版程式照常收得到更新**：到 0.4.0 為止，每個 `v` release 都會自動附一個同一 commit 的 `win-v` release，裡面只有舊版 updater 需要的 app MSI（新舊兩個檔名）與 `SHA256SUMS.txt`。
+
 ## 0.3.0-rc.2
 
 第二個 0.3.0 候選版（測試版），修正 rc.1 的問題：
