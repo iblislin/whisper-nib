@@ -1600,6 +1600,57 @@ def cmd_legacy_app_copy(args):
     legacy_app_copy(args.version, args.out)
 
 
+# --- the win-v mirror (#32) ----------------------------------------------------------------------
+#
+# From 0.3.0 a release is tagged vX.Y.Z. Every build older than that only looks at win-vX.Y.Z
+# releases, so until the mirror ends CI also keeps a win-vX.Y.Z twin of each v release, on the same
+# commit, holding exactly what those updaters fetch: the app MSI under both of its names, and a
+# SHA256SUMS.txt that lists them (.github/workflows/windows-msi.yml, job `win-v-mirror`; the
+# assets and the builds that fetch them are pinned by tests/test_win_v_mirror.py). The mirror ends
+# at 0.4.0: the job and this section are removed with it, and the tests fail until they are.
+WIN_MIRROR_ENDS_AT = (0, 4, 0)
+
+
+def win_mirror_assets(version):
+    """
+    The file names of the win-v mirror release, SHA256SUMS.txt excluded: the app MSI under its
+    new name (the 0.2.1-0.2.4 updaters look for it first) and its old one (the 0.2.0 updater
+    knows only that). Fails for a version the mirror has ended for.
+    """
+    if version_order(version)[:3] >= WIN_MIRROR_ENDS_AT:
+        fail(f'the win-v mirror ends at {".".join(map(str, WIN_MIRROR_ENDS_AT))} (#32): '
+             f'no mirror for {version}; remove the job')
+    return [msi_name(version, APP_VARIANT), legacy_msi_name(version, APP_VARIANT)]
+
+
+def win_mirror_sums(sums_text, version):
+    """
+    The SHA256SUMS.txt of the mirror release: the lines of the v release's own sums for the
+    mirror's files, nothing else, in the order of win_mirror_assets. Fails when one is not listed
+    or when the two names of the app MSI carry different digests (they are one file).
+    """
+    names = win_mirror_assets(version)
+    listed = parse_sums(sums_text)
+    missing = [n for n in names if n not in listed]
+    if missing:
+        fail(f'the release sums do not list {", ".join(missing)}')
+    if len({listed[n] for n in names}) != 1:
+        fail(f'{" and ".join(names)} are one file but the sums give them different digests')
+    return ''.join(f'{listed[n]}  {n}\n' for n in names)
+
+
+def cmd_win_mirror_assets(args):
+    print('\n'.join(win_mirror_assets(args.version)))
+
+
+def cmd_win_mirror_sums(args):
+    with open(args.sums, encoding='utf-8') as f:
+        text = win_mirror_sums(f.read(), args.version)
+    with open(args.out, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(text)
+    print(text, end='')
+
+
 def ico_sizes(data):
     """[(width, height)] of every image in an .ico file (0 means 256)."""
     import struct
@@ -2724,6 +2775,16 @@ def main(argv=None):
     p.add_argument('--version', required=True)
     p.add_argument('--out', default='out')
     p.set_defaults(func=cmd_legacy_app_copy)
+
+    p = sub.add_parser('win-mirror-assets', help='the files of the win-v mirror release (#32)')
+    p.add_argument('--version', required=True)
+    p.set_defaults(func=cmd_win_mirror_assets)
+
+    p = sub.add_parser('win-mirror-sums', help="the mirror release's SHA256SUMS.txt, from the v release's (#32)")
+    p.add_argument('--sums', required=True)
+    p.add_argument('--version', required=True)
+    p.add_argument('--out', required=True)
+    p.set_defaults(func=cmd_win_mirror_sums)
 
     p = sub.add_parser('check-shim')
     p.add_argument('path')
