@@ -1330,6 +1330,58 @@ class FomanticPagesTest(AccountsCase):
         self.assertTrue(os.path.isfile(os.path.join(STATIC_DIR, '..', 'icons',
                                                     'LICENSE-Phosphor-MIT.txt')))
 
+    # The root font size per viewport width (CSS px), as app.css states it in its header table.
+    ROOT_SIZES = {None: 17.33, ('max', 767): 16, ('min', 1920): 18.67, ('min', 2560): 22.67,
+                  ('min', 3200): 28}
+
+    def shell_css(self):
+        return css_without_comments(self.client.get(APP_CSS_URL).text)
+
+    def test_shell_css_sizes_are_rem_except_the_root_and_hairline_borders(self):
+        css = self.shell_css()
+        # the root declarations, bare and inside the @media blocks that change them
+        roots = re.findall(r'(?:@media \((m(?:ax|in))-width: (\d+)px\) \{ )?html \{ font-size: '
+                           r'([\d.]+)px; \}', css)
+        found = {((kind, int(width)) if kind else None): float(size)
+                 for kind, width, size in roots}
+        self.assertEqual(found, self.ROOT_SIZES)
+        rest = re.sub(r'(?:@media \(m(?:ax|in)-width: \d+px\) \{ )?html \{ font-size: [\d.]+px; \}'
+                      r'(?: \})?', '', css)
+        rest = re.sub(r'@media \([^)]*\)', '@media', rest)      # the conditions are not lengths
+        self.assertIn('rem', rest, 'control: the stylesheet still has rem lengths left to scan')
+        declarations = re.findall(r'([a-z-]+)\s*:\s*([^;{}]*\d\s*px[^;{}]*)', rest)
+        self.assertGreaterEqual(len(declarations), 5, 'control: the hairline borders are found')
+        for prop, value in declarations:
+            # the only px left: a 1px hairline border (never thinner than a device pixel)
+            self.assertTrue(prop.startswith('border') and re.search(r'(?<![\d.])1px\b', value)
+                            and not re.search(r'(?<![\d.])(?!1px)[\d.]+px', value),
+                            '%s: %s' % (prop, value))
+
+    def test_shell_root_follows_media_queries_and_has_a_max_page_width(self):
+        css = self.shell_css()
+        for kind, width in (k for k in self.ROOT_SIZES if k):
+            self.assertIn('@media (%s-width: %dpx) { html { font-size:' % (kind, width), css)
+        self.assertRegex(css, r'\.app-shell \{[^}]*max-width: 78rem;')
+        self.assertRegex(css, r'body \{ font-size: 1rem; \}')    # Fomantic's body is 14px
+
+    def test_logo_is_sharp_up_to_device_pixel_ratio_3(self):
+        css = self.shell_css()
+        brand = re.search(r'\.app-brand \{[^}]*font-size: ([\d.]+)em', css)
+        logo = re.search(r'\.app-brand img \{ width: ([\d.]+)em; height: ([\d.]+)em;', css)
+        self.assertTrue(brand and logo, 'control: both rules are found')
+        self.assertEqual(logo.group(1), logo.group(2))
+        biggest = float(brand.group(1)) * float(logo.group(1)) * max(self.ROOT_SIZES.values())
+        png = self.client.get('/static/app/whispernib-logo.png').content
+        side = int.from_bytes(png[16:20], 'big')                 # the PNG header's width
+        self.assertEqual(side, int.from_bytes(png[20:24], 'big'))
+        self.assertGreaterEqual(side, 256)
+        self.assertLessEqual(biggest * 3, side, 'a device pixel per source pixel at DPR 3')
+        for name, response in self.pages().items():
+            img = Page(response.text).with_classes(tag='img')
+            self.assertTrue(img, name)
+            for _, attrs in img:                                  # the size is the CSS's, in rem
+                self.assertFalse({'width', 'height'} & set(attrs), name)
+
     def test_keys_page_is_a_fomantic_table_and_form(self):
         page = Page(self.keys.text)
         self.assertTrue(page.with_classes('ui', 'table', 'compact', 'celled', 'striped',
