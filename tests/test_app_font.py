@@ -124,6 +124,28 @@ class FontFilesInTheFrozenApp(unittest.TestCase):
         for name in (*fqt_fonts.FONT_FILES, fqt_fonts.ITALIC_FILE, 'LICENSE_Lato.txt'):
             self.assertTrue(os.path.isfile(os.path.join(folder, name)), name)
 
+    def test_the_windows_licence_notices_carry_the_lato_licence_text(self):
+        # The OFL asks for its text and the copyright line to go with every copy of the font.
+        # fomantic-qt's own dist-info has no Lato licence, so the generic package walk would
+        # leave it out of THIRD_PARTY_NOTICES.txt: a hand entry has to supply it.
+        sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
+        self.addCleanup(sys.path.remove, os.path.join(REPO, 'packaging', 'windows'))
+        import notices
+        entries = notices.hand_entries(None, '', None, REPO)
+        lato = [e for e in entries if e.name.startswith('Lato')]
+        self.assertEqual(len(lato), 1, [e.name for e in entries])
+        self.assertIn('OFL-1.1', lato[0].licence)
+        body = lato[0].texts[0][1]
+        self.assertIn('SIL OPEN FONT LICENSE Version 1.1', body)
+        self.assertIn('Łukasz Dziedzic', body)
+        # the text is the one that ships with the font files, byte for byte
+        with open(os.path.join(fqt_fonts.FONT_DIR, 'LICENSE_Lato.txt'), encoding='utf-8') as f:
+            self.assertEqual(body, f.read())
+        self.assertEqual(notices.hand_problems(lato), [])
+        # control: an entry without its text is a build failure
+        bare = notices.Entry(lato[0].name, '', lato[0].licence, [], '')
+        self.assertTrue(notices.hand_problems([bare]))
+
     def test_the_notices_cover_the_desktop_apps_use_of_lato(self):
         for name in ('NOTICE', 'LICENSING.md'):
             with open(os.path.join(REPO, name), encoding='utf-8') as f:

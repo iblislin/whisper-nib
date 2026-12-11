@@ -7,7 +7,7 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 
 ## 尚未發佈（Unreleased）
 
-- **程式介面改用 Lato 字型，與 Fomantic 和帳號服務網頁一致**（#50）：英文字母與數字用 fomantic-qt 內附的 LatoLatin（經 fomantic-qt 自己的載入程式註冊，不另附一份），中文依序退回 Noto Sans CJK TC、Noto Sans TC、微軟正黑體、PingFang TC（與網頁的字型順序相同，`QFont.setFamilies`）。字級不變（13 pt），字型名稱只寫在 `ui/theme.py` 一處；浮動標籤的「趣味狀態文字」仍用自己的 WhisperNib Label 字型。Lato 比原本的預設字型窄，各頁的內容比以前更不容易超出可視範圍，視窗的自然寬度與浮動標籤的高度因此略小（約 2 %與 5 px）。fomantic-qt 的元件（按鈕、按鈕群組等）一次只收一個字型名稱，它們的中文字由系統挑字型，不照上面的順序。
+- **程式介面改用 Lato 字型，與 Fomantic 和帳號服務網頁一致**（#50）：英文字母與數字用 fomantic-qt 內附的 LatoLatin（經 fomantic-qt 自己的載入程式註冊，不另附一份），中文依序退回 Noto Sans CJK TC、Noto Sans TC、微軟正黑體、PingFang TC（與網頁的字型順序相同，`QFont.setFamilies`）。字級不變（13 pt），字型名稱只寫在 `ui/theme.py` 一處；浮動標籤的「趣味狀態文字」仍用自己的 WhisperNib Label 字型。Lato 比原本的預設字型窄，各頁的內容比以前更不容易超出可視範圍，視窗的自然寬度與浮動標籤的高度因此略小（約 2 %與 5 px）。fomantic-qt 的元件（按鈕、按鈕群組等）一次只收一個字型名稱，它們的中文字由系統挑字型，不照上面的順序。Windows 安裝版的 `THIRD_PARTY_NOTICES.txt` 補上 Lato 的 SIL OFL 1.1 全文與著作權行（fomantic-qt 套件自己的授權資料夾沒有它，所以原本不會出現），缺這段文字時建置會失敗。
 
 - **OpenCC 會改壞的詞，程式內建一份保留清單**：OpenCC 把已經寫對的繁體字改壞，例如「是只有」變成「是隻有」、「說明了」變成「說明瞭」、「別名表」變成「別名錶」。現在 `src/whisperwriter/opencc_builtin_keep.json` 收了 31 個這類詞（副詞「只」開頭的 17 個、「…明了」9 個、「…名表」5 個），每一筆都附簡體寫法、一個例子，以及 OpenCC 實際會改成什麼，測試會對照安裝的 OpenCC 重新驗證。轉成繁體的設定（`s2tw`、`s2twp`）一律先保護這些詞，與你自己的「OpenCC 保留詞」合併使用；清單隨程式發佈、不存進設定檔，所以更新後每個人立刻拿到，不必搬移設定。已知的代價：簡體的量詞「只」後面緊接清單上的詞（例如「一只有趣的猫」）會保留「只」。
 - **新設定「全形逗號」**（`post_processing.fullwidth_comma`，預設開）：緊鄰中文的半形逗號寫成「，」，例如 `Docker, 然後` 變成 `Docker，然後`、`然後,Docker` 變成 `然後，Docker`。判斷方式是逗號前面或後面第一個非空白字元是中文、日文或全形標點；英文字母與數字之間的逗號不動（`a, b`、`1,000`，在中文句子裡的 `Docker, Kubernetes` 也是），改過的逗號兩旁的空格一併移除。順序在「固定替換」之後、「驚嘆號改句號」與「合併連續標點」之前。伺服器的 `post_processing` 契約多了同名成員，iOS 設定匯出也帶這個鍵。
