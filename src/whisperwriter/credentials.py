@@ -294,6 +294,18 @@ def backend():
     return Backend(found[1], None) if found else Backend('file', file_path())
 
 
+def known_backend():
+    """backend() without probing: None until something has asked the store (the start-up
+    prefetch does), so a page that only reports where the key is never waits for it."""
+    with _lock:
+        if time.monotonic() < _blocked_until:
+            return Backend('file', file_path())
+        if not _probed:
+            return None
+        found = _probe
+    return Backend(found[1], None) if found else Backend('file', file_path())
+
+
 def store(base_url, key):
     """Keep `key` for the server at `base_url`; returns the Backend that holds it. Raises
     CredentialWriteError when it could not be stored or did not read back the same."""

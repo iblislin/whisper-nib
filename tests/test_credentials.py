@@ -542,6 +542,30 @@ class StartupTest(CredentialsCase):
         self.assertEqual(self.fake.data[('WhisperNib', 'api:https://whisper.example.com')], SENTINEL)
 
 
+class KnownBackendTest(CredentialsCase):
+    """known_backend(): where a key would go, WITHOUT probing the store (for pages that must not
+    wait); None until something has probed it."""
+
+    def test_nothing_is_probed_by_asking(self):
+        self.assertIsNone(credentials.known_backend())
+        self.assertEqual(self.fake.reads, 0)
+
+    def test_after_a_probe_it_answers_like_backend(self):
+        credentials.backend()
+        self.assertEqual(credentials.known_backend(), credentials.backend())
+
+    def test_a_store_that_is_known_missing_is_the_file(self):
+        self.use_no_keyring()
+        credentials.backend()
+        self.assertEqual(credentials.known_backend(), credentials.Backend('file', self.file))
+
+    def test_a_store_that_timed_out_is_the_file_while_it_is_left_alone(self):
+        self.fake.read_delay = 3.0
+        with mock.patch.object(credentials, 'KEYRING_TIMEOUT_S', 0.2):
+            credentials.store(SERVER, SENTINEL)
+        self.assertEqual(credentials.known_backend().name, 'file')
+
+
 class BackendLabelTest(unittest.TestCase):
     def test_every_backend_has_a_label_that_is_not_its_code(self):
         for name in ('windows', 'secret_service', 'file', 'other'):

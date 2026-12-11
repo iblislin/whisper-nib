@@ -105,14 +105,16 @@ def ui(**meta):
                      button beside the control that
                      does something (ui/setting_actions.py names the actions); it never changes
                      the value
-      panel          'model_list' | 'ct2_model_list': a block of its own right after the setting's
+      panel          'model_list' | 'ct2_model_list' | 'api_account': a block of its own right after the setting's
                      field (not inside it: the field's hover highlight stays on the control),
                      shown and hidden with the field (ui/model_list.py names the panels; 0.2.1
                      #65: the catalogue models with
                      下載／取消／使用, whose 「使用」 fills this path setting like a browse
                      does -- nothing is stored before 套用; 'ct2_model_list' (#54) is the same
-                     for the CT2 model FOLDER, ct2_models)
-      token_budget   'end' | 'start': a text the model reads as a Whisper prompt; the window
+                     for the CT2 model FOLDER, ct2_models; 'api_account' (#48,
+                     ui/api_account.py) is the sign-in / sign-out / where-is-the-key block under
+                     the API key)
+      token_budget  'end' | 'start': a text the model reads as a Whisper prompt; the window
                      shows a live token counter under it (ui/token_budget.py), and the value
                      says which end of a text over the cap the model keeps ('end': the last
                      223 tokens; 'start': the first 223)
@@ -1023,7 +1025,9 @@ class Api(Section):
             "Address of an OpenAI-compatible transcription API. Keep OpenAI's address, or "
             'point it at a server of your own (for example on your network).'))
     api_key: Optional[str] = Field(
-        None, title='API key', json_schema_extra=ui(apply='live', portability=SECRET, secret=True),
+        None, title='API key',
+        # #48: the account block (sign in / out, where the key is stored) right under the field
+        json_schema_extra=ui(apply='live', portability=SECRET, secret=True, panel='api_account'),
         description=(
             "The key the API asks for. It is kept in the system's credential store (Windows "
             'Credential Manager or the Secret Service), never in the configuration file, and is '

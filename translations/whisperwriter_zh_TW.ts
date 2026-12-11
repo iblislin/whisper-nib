@@ -125,6 +125,101 @@ no dictation</source>
     </message>
 </context>
 <context>
+    <name>api_account</name>
+    <message>
+        <source>Account</source>
+        <translation>帳號</translation>
+    </message>
+    <message>
+        <source>Not signed in.</source>
+        <translation>尚未登入。</translation>
+    </message>
+    <message>
+        <source>Or enter an API key by hand above.</source>
+        <translation>或在上方手動輸入 API key。</translation>
+    </message>
+    <message>
+        <source>The sign-in page of {host} is open in your browser; when you finish there you are brought back here.</source>
+        <translation>已在瀏覽器開啟 {host} 的登入頁面，完成後會自動回到這裡。</translation>
+    </message>
+    <message>
+        <source>Signed in: key {prefix}… ({device}), expires {date}</source>
+        <translation>已登入：金鑰 {prefix}…（{device}），{date} 到期</translation>
+    </message>
+    <message>
+        <source>Signed in: key {prefix}…, expires {date}</source>
+        <translation>已登入：金鑰 {prefix}…，{date} 到期</translation>
+    </message>
+    <message>
+        <source>An API key is saved.</source>
+        <translation>已儲存 API key。</translation>
+    </message>
+    <message>
+        <source>Stored in: {where}</source>
+        <translation>存放在：{where}</translation>
+    </message>
+    <message>
+        <source>The value of the environment variable OPENAI_API_KEY is in use; a key on this page has no effect.</source>
+        <translation>目前使用環境變數 OPENAI_API_KEY 的值，這頁的金鑰不會生效。</translation>
+    </message>
+    <message>
+        <source>This computer has no usable system keyring (Secret Service). The key is kept in {path}, readable only by your account.</source>
+        <translation>這台電腦沒有可用的系統金鑰圈（Secret Service），金鑰存在 {path}，只有你的帳號能讀取。</translation>
+    </message>
+    <message>
+        <source>The key of an earlier version could not be moved to the credential store yet: {reason}</source>
+        <translation>先前版本留下的金鑰還沒能搬進認證儲存區：{reason}</translation>
+    </message>
+    <message>
+        <source>The browser could not be opened. Press &quot;Copy sign-in link&quot; and open it yourself.</source>
+        <translation>無法開啟瀏覽器。請按「複製登入連結」，再自己貼到瀏覽器開啟。</translation>
+    </message>
+    <message>
+        <source>The key was removed from this computer, but the server could not be reached, so it was not revoked there. Revoke it on the web page.</source>
+        <translation>已從這台電腦移除金鑰，但連不上伺服器，沒能在伺服器撤銷。請到網頁撤銷這把金鑰。</translation>
+    </message>
+    <message>
+        <source>The key could not be removed from the credential store.</source>
+        <translation>無法從認證儲存區移除金鑰。</translation>
+    </message>
+    <message>
+        <source>Sign in…</source>
+        <translation>登入…</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Copy sign-in link</source>
+        <translation>複製登入連結</translation>
+    </message>
+    <message>
+        <source>Sign out…</source>
+        <translation>登出…</translation>
+    </message>
+    <message>
+        <source>Manage my keys on the web</source>
+        <translation>在網頁管理我的金鑰</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>清除</translation>
+    </message>
+    <message>
+        <source>Sign out</source>
+        <translation>登出</translation>
+    </message>
+    <message>
+        <source>Sign out?</source>
+        <translation>要登出嗎？</translation>
+    </message>
+    <message>
+        <source>Also revoke this key on the server (recommended)</source>
+        <translation>同時在伺服器撤銷這把金鑰（建議）</translation>
+    </message>
+</context>
+<context>
     <name>app_info</name>
     <message>
         <source>Unknown</source>
