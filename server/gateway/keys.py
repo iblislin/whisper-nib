@@ -27,6 +27,7 @@ import hashlib
 import hmac
 import json
 import os
+import random
 import re
 import secrets
 import sqlite3
@@ -131,10 +132,23 @@ def connect(path):
     WAL needs the database's directory to be writable (it keeps `<file>-wal` and `<file>-shm`
     beside it) and a local file system on one host (not NFS): both hold for the Compose `keydb`
     volume. If the file system cannot do WAL, SQLite keeps the old journal mode and nothing here
-    fails."""
+    fails.
+
+    Switching a file to WAL while another connection is switching it too can answer 'database is
+    locked' at once, without waiting for the busy timeout (measured: about 1 in 70 when six
+    processes open an old file together), so that one statement is retried until the same
+    deadline."""
     db = sqlite3.connect(path, timeout=BUSY_TIMEOUT_S)
-    db.execute('PRAGMA journal_mode=WAL')
-    return db
+    deadline = time.monotonic() + BUSY_TIMEOUT_S
+    while True:
+        try:
+            db.execute('PRAGMA journal_mode=WAL')
+            return db
+        except sqlite3.OperationalError as err:
+            if 'locked' not in str(err) or time.monotonic() >= deadline:
+                db.close()
+                raise
+            time.sleep(0.005 + random.random() * 0.02)
 
 
 def _create_private(path):

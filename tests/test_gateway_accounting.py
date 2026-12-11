@@ -19,6 +19,7 @@ import io
 import json
 import logging
 import os
+import shutil
 import socket
 import sqlite3
 import sys
@@ -618,22 +619,28 @@ class MigrationTest(AccountingCase):
         self.assertEqual(book.usage_by_key(day_string(NOON))[1].requests, 6)
 
     def test_two_openers_at_once_leave_one_consistent_schema(self):
-        path = self.old_database()
-        errors = []
+        # A fresh old-format file each round: the race (switching to WAL and migrating at the
+        # same moment) failed about 1 opener in 70 before connect() retried 'database is
+        # locked', so one round proved nothing; 40 rounds of 6 openers fail reliably without it.
+        source = self.old_database()
+        for round_number in range(40):
+            path = os.path.join(self.tmp, 'race-%d.db' % round_number)
+            shutil.copyfile(source, path)
+            errors = []
 
-        def open_it():
-            try:
-                accounting.Accounting(path, clock=self.clock)
-            except Exception as err:     # noqa: BLE001
-                errors.append(err)
-        threads = [threading.Thread(target=open_it) for _ in range(6)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join(WAIT)
-        self.assertEqual(errors, [])
-        book = accounting.Accounting(path, clock=self.clock)
-        self.assertEqual(book.window(30).requests, 9)       # seeded exactly once
+            def open_it():
+                try:
+                    accounting.Accounting(path, clock=self.clock)
+                except Exception as err:     # noqa: BLE001
+                    errors.append(err)
+            threads = [threading.Thread(target=open_it) for _ in range(6)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(WAIT)
+            self.assertEqual(errors, [], 'round %d' % round_number)
+            book = accounting.Accounting(path, clock=self.clock)
+            self.assertEqual(book.window(30).requests, 9, 'round %d' % round_number)  # once
 
     def test_a_fresh_database_has_the_same_columns_as_a_migrated_one(self):
         fresh = accounting.Accounting(os.path.join(self.tmp, 'fresh.db'), clock=self.clock)
