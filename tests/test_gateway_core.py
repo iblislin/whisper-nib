@@ -507,6 +507,77 @@ class TranscriptionTest(GatewayCase):
         self.assertEqual(os.listdir(spool_dir), [])
 
 
+# ---- Server-Timing and traceparent (#47) -----------------------------------------------------
+
+class ServerTimingTest(GatewayCase):
+    """#47 (and #46): a decoded transcription's reply carries a standard `Server-Timing` header
+    (`queue;dur=…, decode;dur=…`, milliseconds) so a client can derive its network time without
+    any clock agreement; the gateway accepts a W3C `traceparent` from the app."""
+
+    def test_the_header_names_queue_and_decode_in_milliseconds(self):
+        self.assertEqual(gateway_app.server_timing_header(0.0123, 1.8407),
+                         'queue;dur=12.3, decode;dur=1840.7')
+        self.assertEqual(gateway_app.server_timing_header(0, 0), 'queue;dur=0.0, decode;dur=0.0')
+
+    def test_a_decoded_reply_has_it_in_both_response_formats(self):
+        client = self.client(backends.FakeBackend(text=JFK))
+        for fmt in ('json', 'text', 'verbose_json'):
+            reply = post(client, {'response_format': fmt})
+            self.assertEqual(reply.status_code, 200, fmt)
+            self.assertRegex(reply.headers['server-timing'],
+                             r'^queue;dur=\d+\.\d, decode;dur=\d+\.\d$', fmt)
+
+    def test_the_header_parses_the_way_the_app_reads_it(self):
+        from whisperwriter import api_timing
+        client = self.client(backends.FakeBackend(text=JFK))
+        parsed = api_timing.parse_server_timing(post(client).headers['server-timing'])
+        self.assertEqual(sorted(parsed), ['decode', 'queue'])
+        self.assertTrue(all(value is not None and value >= 0 for value in parsed.values()))
+
+    def test_a_refused_request_has_none(self):
+        client = self.client(backends.FakeBackend())
+        for reply in (post(client, key='wrong'),                       # 401
+                      post(client, {'response_format': 'nope'}),       # 422
+                      post(client, {'temperature': 'abc'})):           # 422
+            self.assertNotIn('server-timing', reply.headers, reply.status_code)
+
+    def test_a_traceparent_is_accepted_and_changes_nothing(self):
+        client = self.client(backends.FakeBackend(text=JFK))
+        header = '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01'
+        files = {'file': ('a.wav', tiny_wav(), 'audio/wav')}
+        for value in (header, 'garbage', ''):
+            reply = client.post('/v1/audio/transcriptions', files=files,
+                                headers=dict(auth(KEY), traceparent=value))
+            self.assertEqual(reply.status_code, 200, value)
+            self.assertEqual(reply.json(), {'text': JFK})
+            self.assertNotIn('traceparent', reply.headers)    # nothing echoed back
+
+    def test_the_decode_time_is_the_backends_and_the_queue_wait_is_not_in_it(self):
+        class FakeClock:
+            """The `time` module as the gateway app sees it: monotonic time that only a fake
+            backend moves."""
+            now = 100.0
+
+            def monotonic(self):
+                return self.now
+
+            def time(self):
+                return 1_700_000_000.0 + self.now
+
+        clock = FakeClock()
+
+        class SlowBackend(backends.FakeBackend):
+            async def transcribe(self, audio, filename, fields):
+                text = await super().transcribe(audio, filename, fields)
+                clock.now += 1.9
+                return text
+
+        client = self.client(SlowBackend())
+        with mock.patch.object(gateway_app, 'time', clock):
+            reply = post(client)
+        self.assertEqual(reply.headers['server-timing'], 'queue;dur=0.0, decode;dur=1900.0')
+
+
 # ---- per-backend mapping (docs/server-spike-report.md) -------------------------------------
 
 class BackendMappingTest(GatewayCase):

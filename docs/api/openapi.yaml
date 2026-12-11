@@ -96,6 +96,22 @@ paths:
 
         Uploaded audio is deleted after decoding. Error bodies never repeat a request field's
         value.
+
+        **Timing and tracing** (WhisperNib extension, optional both ways). A client may send a W3C
+        Trace Context `traceparent` header; a server that does not use it ignores it, and a
+        malformed one never fails the request. A decoded reply carries a standard
+        `Server-Timing` header with `queue` (the wait for a decode slot) and `decode` (the time
+        the decoder took), in milliseconds, so a client can subtract them from its own total
+        and learn its network time without any clock agreement.
+      parameters:
+        - name: traceparent
+          in: header
+          required: false
+          description: |
+            W3C Trace Context `traceparent` (`00-<trace id>-<parent id>-<flags>`). A server that
+            traces joins its spans to this trace id; one that does not ignores the header.
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -111,6 +127,9 @@ paths:
             The recognised text. With `response_format=json` (the default) and
             `response_format=verbose_json` the body is JSON; with `response_format=text` it is
             the text alone.
+          headers:
+            Server-Timing:
+              $ref: "#/components/headers/ServerTiming"
           content:
             application/json:
               schema:
@@ -176,6 +195,15 @@ components:
         `Authorization: Bearer <api-key>`. Required everywhere except `GET /health`. The key is
         never sent in a URL or logged.
   headers:
+    ServerTiming:
+      description: |
+        W3C Server Timing of a decoded reply: `queue;dur=<ms>, decode;dur=<ms>`. `queue` is the
+        time the request waited for a decode slot, `decode` the time the decoder took; both are
+        durations measured by the server alone. Absent on an error reply and from a server that
+        does not report it (a client then cannot split its network time and says so).
+      schema:
+        type: string
+        example: "queue;dur=12.3, decode;dur=1840.7"
     RetryAfter:
       description: Seconds to wait before sending the request again.
       schema:

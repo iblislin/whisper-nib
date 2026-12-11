@@ -216,6 +216,15 @@ class Usage:
     key_id: int | None = None
     audio_s: float = 0.0     # the audio that was decoded (0 for a request that was not)
     decode_s: float = 0.0    # the time the decoder spent, including a decode that failed
+    queue_s: float | None = None   # the wait for a decode slot; None until a slot was taken
+
+
+def server_timing_header(queue_s, decode_s):
+    """The `Server-Timing` header value (W3C Server Timing; `dur` is milliseconds): how long
+    the request waited for a decode slot and how long the decoder then took. Durations only:
+    the client subtracts them from its own total to get its network time, so no clock has to
+    agree (docs/api/openapi.yaml, #47)."""
+    return 'queue;dur=%.1f, decode;dur=%.1f' % (queue_s * 1000.0, decode_s * 1000.0)
 
 
 def create_app(settings, backend, clock=None, accounting_obj=None):
@@ -288,6 +297,12 @@ def create_app(settings, backend, clock=None, accounting_obj=None):
     async def transcriptions(request: Request):
         usage = Usage()
         response = await transcribe(request, usage)
+        if response.status_code == 200 and usage.queue_s is not None:
+            # A decoded reply says where the server's time went; an error reply has no decode
+            # to report. The request's `traceparent`, if any, is not read here: it is accepted
+            # and ignored until the tracing of #44 gives it a use.
+            response.headers['Server-Timing'] = server_timing_header(usage.queue_s,
+                                                                      usage.decode_s)
         if accounting is not None and usage.key_id is not None:
             # Booked after the response has been sent: a slow database never slows a request.
             response.background = BackgroundTask(record_usage, usage.key_id, usage.audio_s,
@@ -362,9 +377,11 @@ def create_app(settings, backend, clock=None, accounting_obj=None):
         status = 200
         try:
             try:
+                queued = time.monotonic()
                 async with queue:    # only the decode holds a slot; post-processing does not
                     forwarded = True
                     decode_started = time.monotonic()
+                    usage.queue_s = decode_started - queued
                     try:
                         raw = await backend.transcribe(audio, filename, fields)
                     finally:

@@ -199,6 +199,19 @@ class Transcriptions(unittest.TestCase):
             header = response(op, code)['headers']['Retry-After']
             self.assertIn('schema', resolve(header))
 
+    def test_timing_and_tracing_are_optional_and_additive(self):
+        # #47: an optional request header and an optional response header; nothing required
+        op = transcription_op()
+        trace = [p for p in op['parameters'] if p['name'] == 'traceparent']
+        self.assertEqual(len(trace), 1)
+        self.assertEqual((trace[0]['in'], trace[0]['required']), ('header', False))
+        timing = resolve(response(op, 200)['headers']['Server-Timing'])
+        self.assertEqual(timing['schema']['type'], 'string')
+        for name in ('queue', 'decode'):
+            self.assertIn(name + ';dur=', timing['schema']['example'])
+        for code in ('400', '401', '422', '429', '503'):
+            self.assertNotIn('Server-Timing', response(op, code).get('headers', {}), code)
+
     def test_error_body_is_the_openai_shape(self):
         error = resolve(SPEC['components']['schemas']['Error'])
         self.assertEqual(error['required'], ['error'])
