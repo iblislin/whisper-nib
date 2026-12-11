@@ -45,6 +45,7 @@ from accounts import session as session_mod
 from accounts.admins import Admins
 from gateway import accounting as accounting_mod
 from gateway import keys as keys_mod
+from gateway import publicurl as publicurl_mod
 
 KeyConfigError = keys_mod.KeyConfigError
 
@@ -175,20 +176,11 @@ def _signer(settings):
         raise KeyConfigError('refusing to start: %s' % err)
 
 
-# An http public_url is accepted only for these exact hosts, so a live OIDC sign-in can be tested on
-# this machine (Entra accepts http://localhost redirect URIs). Matched on the parsed hostname, never
-# as a substring: localhost.example.com and 127.0.0.1.nip.io are refused.
-LOOPBACK_HOSTS = ('localhost', '127.0.0.1', '::1')
-
-
-def _public_url_allowed(parts):
-    """https or http, with a host and no path (or only `/`). http is allowed only for a loopback
-    host. The session cookie stays Secure in that case too: modern browsers treat
-    http://localhost as a secure context and accept Secure and __Host- cookies there, so no code
-    path drops Secure."""
-    if not parts.netloc or parts.path not in ('', '/'):
-        return False
-    return parts.scheme == 'https' or (parts.scheme == 'http' and parts.hostname in LOOPBACK_HOSTS)
+# The rule for public_url (https, or http for a loopback host only) is shared with the gateway:
+# gateway/publicurl.py. The session cookie stays Secure for a loopback http address too: modern
+# browsers treat http://localhost as a secure context and accept Secure and __Host- cookies
+# there, so no code path drops Secure.
+_public_url_allowed = publicurl_mod.public_url_allowed
 
 
 def create_app(settings, http_client=None, clock=None, providers=None):

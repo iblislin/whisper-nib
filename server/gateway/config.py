@@ -39,6 +39,11 @@ class Settings(BaseSettings):
     # recorded with the usage totals (#46). The gateway cannot see the backend's own device;
     # the CUDA image logs it at start (#30).
     backend_device: Literal['cuda', 'cpu', 'vulkan', 'unknown'] = 'unknown'
+    # The address of the account service (https, no path; http only for a loopback host), when
+    # one runs beside this gateway. Set, /health advertises it so the app can offer "sign in"
+    # (#48). The account service must be reachable on the SAME origin as the API: the app
+    # refuses to sign in otherwise. Unset or empty: nothing is advertised.
+    accounts_url: str | None = None
     # Authentication off only for exactly "1" (the snapshot server's ALLOW_NO_AUTH, accepted
     # under both names); any other value, "true" included, keeps it on.
     allow_no_auth: str = Field('', validation_alias=AliasChoices(

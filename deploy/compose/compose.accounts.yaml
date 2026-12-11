@@ -20,6 +20,13 @@
 # route PUBLIC_HOST to the service (they do nothing without the overlay, so this file also works
 # behind any other proxy).
 services:
+  # The gateway tells clients where to sign in: /health carries accounts.url (the same address, so
+  # nobody sets a second value). The app signs in through it only when it is on the API's origin,
+  # which is the case behind the Traefik overlay (README.md).
+  gateway:
+    environment:
+      WHISPERNIB_ACCOUNTS_URL: ${PUBLIC_URL:?set PUBLIC_URL, see .env.example}
+
   accounts:
     image: ${IMAGE_PREFIX:-}whisper-server-accounts:${WHISPERNIB_VERSION:?set WHISPERNIB_VERSION, see .env.example}
     restart: unless-stopped

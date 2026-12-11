@@ -552,8 +552,19 @@ class AccountsOverlayTests(unittest.TestCase):
         self.svc = self.doc['services']['accounts']
         self.gateway = load('compose.yaml')['services']['gateway']
 
-    def test_the_overlay_adds_exactly_the_account_service(self):
-        self.assertEqual(list(self.doc['services']), ['accounts'])
+    def test_the_overlay_adds_the_account_service_and_touches_the_gateway_only_by_one_variable(self):
+        self.assertEqual(sorted(self.doc['services']), ['accounts', 'gateway'])
+        # #48: the gateway advertises the account service on /health, from the same PUBLIC_URL;
+        # that is all this overlay changes about it (and without the overlay nothing is advertised)
+        self.assertEqual(self.doc['services']['gateway'], {
+            'environment': {'WHISPERNIB_ACCOUNTS_URL': '${PUBLIC_URL:?set PUBLIC_URL, see .env.example}'}})
+        self.assertEqual(env_pairs(self.doc['services']['gateway']),
+                         {'WHISPERNIB_ACCOUNTS_URL': env_pairs(self.svc)['WHISPERNIB_ACCOUNTS_PUBLIC_URL']})
+        self.assertNotIn('WHISPERNIB_ACCOUNTS_URL', env_pairs(self.gateway))
+
+    def test_the_gateway_setting_the_overlay_sets_is_a_real_gateway_setting(self):
+        for key in env_pairs(self.doc['services']['gateway']):
+            self.assertIn(key[len('WHISPERNIB_'):].lower(), gateway_settings(), key)
 
     def test_it_shares_the_gateways_key_store_file_on_the_same_named_volume(self):
         env = env_pairs(self.svc)
