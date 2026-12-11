@@ -303,6 +303,78 @@ class KeyStoreTest(KeysCase):
             keys.KeyStore(self.db, create=False)
 
 
+class WalTest(KeysCase):
+    """#43: the key store, the usage/audit tables and the administrators table are one shared
+    SQLite file written by the gateway, the account service and keyctl (separate processes, in
+    Compose separate containers on one volume). Write-ahead logging lets readers and the one
+    writer work at the same time instead of excluding each other, and a busy timeout makes a
+    writer wait for another's commit instead of failing."""
+
+    def mode(self, path):
+        with contextlib.closing(sqlite3.connect(path)) as db:
+            return db.execute('PRAGMA journal_mode').fetchone()[0]
+
+    def test_a_new_key_store_is_in_wal_mode(self):
+        self.store()
+        self.assertEqual(self.mode(self.db), 'wal')
+
+    def test_every_connection_is_wal_with_a_busy_timeout(self):
+        self.store()
+        with contextlib.closing(keys.connect(self.db)) as db:
+            self.assertEqual(db.execute('PRAGMA journal_mode').fetchone()[0], 'wal')
+            self.assertGreaterEqual(db.execute('PRAGMA busy_timeout').fetchone()[0], 5000)
+
+    def test_a_store_made_before_this_version_is_converted_on_open(self):
+        with contextlib.closing(sqlite3.connect(self.db)) as db, db:
+            db.execute('PRAGMA journal_mode=DELETE')
+            db.execute('CREATE TABLE unrelated (x)')
+        self.assertEqual(self.mode(self.db), 'delete')
+        self.store()
+        self.assertEqual(self.mode(self.db), 'wal')
+
+    def test_the_accounting_and_admin_tables_open_in_wal_too(self):
+        from accounts import admins
+        separate = os.path.join(self.tmp, 'accounting.db')
+        accounting.Accounting(separate)
+        self.assertEqual(self.mode(separate), 'wal')
+        shared = os.path.join(self.tmp, 'shared.db')
+        admins.Admins(shared)
+        self.assertEqual(self.mode(shared), 'wal')
+
+    def test_a_writer_waits_for_another_writers_commit(self):
+        store = self.store()
+        locked, release = threading.Event(), threading.Event()
+
+        def hold():
+            with contextlib.closing(keys.connect(self.db)) as db:
+                db.execute('BEGIN IMMEDIATE')
+                locked.set()
+                release.wait(5)
+                db.rollback()
+
+        holder = threading.Thread(target=hold, daemon=True)
+        holder.start()
+        self.assertTrue(locked.wait(5))
+        threading.Timer(0.3, release.set).start()
+        started = time.monotonic()
+        key = store.issue(OWNER, 'laptop')        # blocks on the lock, then succeeds
+        self.assertGreaterEqual(time.monotonic() - started, 0.25)
+        self.assertTrue(key)
+        holder.join(5)
+
+    def test_a_reader_is_not_blocked_by_a_writer(self):
+        store = self.store()
+        store.issue(OWNER, 'laptop')
+        with contextlib.closing(keys.connect(self.db)) as writer:
+            writer.execute('BEGIN IMMEDIATE')
+            writer.execute("INSERT INTO keys (prefix, hash, owner_provider, owner_subject, name,"
+                           " created, role) VALUES ('p', 'h', 'x', 'y', 'n', 1, 'user')")
+            with contextlib.closing(sqlite3.connect(self.db, timeout=0)) as reader:
+                # an uncommitted write is invisible, and does not block the read
+                self.assertEqual(reader.execute('SELECT COUNT(*) FROM keys').fetchone()[0], 1)
+            writer.rollback()
+
+
 class GatewayAuthTest(KeysCase):
     def test_issued_key_authenticates(self):
         key = self.store().issue(OWNER, 'laptop')

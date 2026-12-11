@@ -253,9 +253,15 @@ WhisperNib. The gate is checked at sign-in only; to cut someone off at once run
 `python -m gateway.keyctl revoke --owner PROVIDER:SUBJECT`. `ACCOUNTS_MAX_KEY_DAYS` (90) bounds how
 long any key lives otherwise.
 
-The service and the gateway open the **same SQLite file** (`keys.db` on the `keydb` volume):
-SQLite's file locking serialises them, and the gateway honours a key the page issued, or a
-revocation, within its 30 second lookup cache.
+The service and the gateway open the **same SQLite file** (`keys.db` on the `keydb` volume), in
+**WAL (write-ahead log) mode**: a reader never waits for a writer, only two writers exclude each
+other, and the second waits up to 5 seconds (the busy timeout) for the first's commit. Both
+services set the mode on every connection they open; it is stored in the file, so an existing
+`keys.db` is converted the first time the new version opens it. Beside `keys.db` SQLite then keeps
+`keys.db-wal` and `keys.db-shm` on the same volume: they are part of the database (never copy,
+move or delete `keys.db` alone while a service runs; see the restore steps below). WAL needs a
+local file system on one host, which a named Docker volume is; do not put `keydb` on NFS. The
+gateway honours a key the page issued, or a revocation, within its 30 second lookup cache.
 
 ## 6. Start
 
@@ -387,7 +393,10 @@ docker compose $FILES stop gateway accounts
 chmod 0644 keys-2026-01-01.db            # UID 10001 must be able to read the copy
 docker compose $FILES run --rm --no-deps -T --label traefik.enable=false \
     -v "$PWD/keys-2026-01-01.db:/restore/keys.db:ro" gateway \
-    python -c "import shutil; shutil.copyfile('/restore/keys.db', '/var/lib/whisper-nib/keys.db')"
+    python -c "import os, shutil
+d = '/var/lib/whisper-nib/'
+[os.path.exists(d + 'keys.db' + s) and os.remove(d + 'keys.db' + s) for s in ('-wal', '-shm')]
+shutil.copyfile('/restore/keys.db', d + 'keys.db')"
 docker compose $FILES up -d
 ```
 

@@ -113,6 +113,30 @@ def _record(row):
                      allowed_models=models, role=row[9])
 
 
+BUSY_TIMEOUT_S = 5.0
+
+
+def connect(path):
+    """A connection to the shared SQLite file at `path` (key store, usage and audit tables,
+    administrators): write-ahead logging, and a busy timeout.
+
+    The file is written by the gateway, the account service and keyctl, separate processes (in
+    Compose, separate containers on one volume). In WAL mode a reader never waits for the writer
+    and the one writer never waits for readers; only two writers exclude each other, and the
+    second waits up to BUSY_TIMEOUT_S for the first's commit before failing ('database is
+    locked'). The mode is a property of the file and persists, so setting it on every open is
+    free once set, and a file made by an older version is converted the first time a current
+    process opens it (a brief exclusive lock, covered by the same timeout).
+
+    WAL needs the database's directory to be writable (it keeps `<file>-wal` and `<file>-shm`
+    beside it) and a local file system on one host (not NFS): both hold for the Compose `keydb`
+    volume. If the file system cannot do WAL, SQLite keeps the old journal mode and nothing here
+    fails."""
+    db = sqlite3.connect(path, timeout=BUSY_TIMEOUT_S)
+    db.execute('PRAGMA journal_mode=WAL')
+    return db
+
+
 def _create_private(path):
     """Create `path` empty with mode 0600 in one step (O_EXCL: never follows a symlink, never
     widens an existing file). Already there is fine."""
@@ -151,7 +175,7 @@ class KeyStore:
             raise KeyConfigError('refusing to start: %s is not a usable key database' % self.path)
 
     def _connect(self):
-        return sqlite3.connect(self.path, timeout=5)
+        return connect(self.path)
 
     # ---- writing ---------------------------------------------------------------------------
 

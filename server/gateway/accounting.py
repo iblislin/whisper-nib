@@ -140,7 +140,7 @@ class Accounting:
         return cls(path, **({'clock': clock} if clock else {}))
 
     def _connect(self):
-        return sqlite3.connect(self.path, timeout=5)
+        return keys.connect(self.path)
 
     # ---- writing ---------------------------------------------------------------------------
 

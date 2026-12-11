@@ -6,9 +6,10 @@ store's SQLite file. There is no default admin: the first one is named on the co
 (`python -m accounts.bootstrap_admin`), later ones by running that same command. The role is
 looked up on every request, so removing a row takes effect at once.
 """
-import sqlite3
 import time
 from contextlib import closing
+
+from gateway import keys
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS account_admins (
@@ -28,7 +29,7 @@ class Admins:
             db.executescript(_SCHEMA)
 
     def _connect(self):
-        return sqlite3.connect(self.path, timeout=5)
+        return keys.connect(self.path)
 
     def grant(self, provider, subject):
         """Make (provider, subject) an admin. True when that is new, False when it already was."""
