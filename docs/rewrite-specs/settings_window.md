@@ -79,7 +79,6 @@ parent to keep in step with the rewrite, not behaviours of the window.
 | name | value | meaning |
 |---|---|---|
 | `BUTTON_GROUP_MAX_OPTIONS` | `3` | a fixed-option string setting with up to this many offered options is a button group; with exactly one more it is a button group only if its labels fit one row (§4.1) |
-| `CONTROL_WIDTH_OVERHEAD_EM` | `4.0` | what the form around a control takes from the window width, in em of the base font (margins, the tab pane's frame, the scroll bar, a field's padding) |
 | `PREFERRED_SIZE` | `(700, 820)` | the form's preferred width and height (the column of tabs comes on top of the width) |
 | `MINIMUM_SIZE` | `(560, 420)` | the form's minimum size (same convention) |
 | `FRAME_ALLOWANCE` | `(40, 90)` | room taken out of the screen's available area for the native frame and taskbar margin |
@@ -677,9 +676,15 @@ height = `max(1, min(PREFERRED_SIZE[1], available.height() - FRAME_ALLOWANCE[1])
 `(min(MINIMUM_SIZE[0] + column, width), min(MINIMUM_SIZE[1], height))`; resize; then
 `center_on_screen()`. `AppWindow` calls it again after adding tabs.
 
-`control_width_at_minimum()`: `MINIMUM_SIZE[0] - theme.px(CONTROL_WIDTH_OVERHEAD_EM, base)` with
-`base = max(1, fontInfo().pixelSize())`: the width a control gets in a field when the window is at
-its minimum width.
+`control_width_at_minimum()`: `MINIMUM_SIZE[0] - form_overhead()`: the width a control gets in a
+field on the page when the window is at its minimum width. #58 replaced the old constant
+`CONTROL_WIDTH_OVERHEAD_EM` (4 em, which was 15 px too much) with `form_overhead()`, each part
+measured on the real widgets (cached per window): the window layout's left + right margins, minus
+the scroll-bar room the column of tabs reserves but does not show (`column_reserve() -
+column_width()`), plus the tab pane's frame (`VerticalTabs.pane_frame_width()`), the vertical scroll
+bar of a page (`new_page()`, the one function that makes a page, so the probe and the real pages
+agree), the page body layout's left + right margins and a field's own left + right margins. It
+equals the width the layout gives a field's control on the page (a test measures a real window).
 
 `row_fits(labels, depth=0) -> bool`: builds a throw-away `ButtonGroup(labels)`, polishes it and its
 buttons, and says whether its `sizeHint().width()` is at most `control_width_at_minimum()` less

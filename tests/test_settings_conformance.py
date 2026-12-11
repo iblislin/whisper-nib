@@ -204,6 +204,17 @@ class WidgetKindRules(unittest.TestCase):
                     and s.field.body.width() > 0:
                 self.budgets[segment] = min(self.budgets.get(segment, 10 ** 6),
                                             s.field.body.width())
+        # #58: the rule is ONE exact one. The width the window's own decision reads before
+        # layout (control_width_at_minimum, less one segment_overhead per enclosing mode segment)
+        # is the width the real layout gives, so the widget kind chosen from the estimate is the
+        # kind the measurement here asks for
+        self.assertEqual(self.budget, w.control_width_at_minimum(), name)
+        # the local model's segment sits two mode segments deep (a hidden mode's fields were
+        # never laid out, so only a segment whose control is shown is compared)
+        local = nearest_segment(w.settings['model_options.local.model'].field)
+        self.assertIn(local, self.budgets, name)          # control: it was measured
+        self.assertEqual(self.budgets[local],
+                         w.control_width_at_minimum() - 2 * w.segment_overhead(), name)
         self.assertGreater(len(w.settings), 40, name)     # control: the walk is not empty
         for path, setting in w.settings.items():
             expected = self.expected(setting, environment)

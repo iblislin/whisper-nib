@@ -384,7 +384,7 @@ class TextHelpers(unittest.TestCase):
         self.assertEqual(sw.PREFERRED_SIZE, (700, 820))
         self.assertEqual(sw.MINIMUM_SIZE, (560, 420))
         self.assertEqual(sw.FRAME_ALLOWANCE, (40, 90))
-        self.assertEqual(sw.CONTROL_WIDTH_OVERHEAD_EM, 4.0)
+        self.assertFalse(hasattr(sw, 'CONTROL_WIDTH_OVERHEAD_EM'))   # #58: measured, not 4 em
         self.assertEqual(sw.RESTART_BADGE, 'Restart required')
 
 
@@ -1365,9 +1365,9 @@ class Sizing(Case):
 
     def test_control_width_at_minimum_is_the_minimum_less_the_forms_overhead(self):
         w = self.make()
-        base = max(1, w.fontInfo().pixelSize())
+        # #58: the overhead is measured (SettingsWindow.form_overhead), no longer 4 em
         self.assertEqual(w.control_width_at_minimum(),
-                         sw.MINIMUM_SIZE[0] - theme.px(sw.CONTROL_WIDTH_OVERHEAD_EM, base))
+                         sw.MINIMUM_SIZE[0] - w.form_overhead())
         self.assertGreater(w.control_width_at_minimum(), 0)
         self.assertLess(w.control_width_at_minimum(), sw.MINIMUM_SIZE[0])
 

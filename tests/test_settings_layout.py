@@ -331,21 +331,48 @@ class EveryPageFitsTheMinimumWidth(unittest.TestCase):
 
 
 class ControlWidthEstimate(unittest.TestCase):
-    """The width the form leaves a control at the minimum window width is estimated from the
-    window's own metrics; it must stay a little under what a real window gives."""
+    """The width the form leaves a control at the minimum window width, as the 4-option rule
+    reads it before anything is laid out, is the width a real window gives (#58: it used to be
+    4 em, 15 px under, so a label set that fit was turned into a dropdown)."""
 
-    def test_the_estimate_is_just_under_the_real_width(self):
+    def shown(self):
         themed(self)
         w = env_window(self, WIN)     # on a screen big enough not to cap it
-        estimate = w.control_width_at_minimum()
         w.resize(w.minimumSize())
         w.show()
         self.addCleanup(w.hide)
         APP.processEvents()
+        return w
+
+    def test_the_estimate_is_the_real_width_on_the_page(self):
+        w = self.shown()
         real = w.settings['model_options.common.language'].field.body.width()
-        base = QFontInfo(APP.font()).pixelSize()
-        self.assertLessEqual(estimate, real)
-        self.assertLess(real - estimate, base)       # and not by more than an em
+        self.assertEqual(w.control_width_at_minimum(), real)
+
+    def test_inside_the_two_mode_segments_it_is_the_real_width_too(self):
+        w = self.shown()
+        field = w.settings['model_options.local.compute_type'].field
+        self.assertEqual(field.body.width(),
+                         w.control_width_at_minimum() - 2 * w.segment_overhead())
+
+    def test_a_label_set_decides_by_the_width_the_layout_gives(self):
+        # the widest set of labels that fits the real width is one row, one pixel step wider
+        # is not (before #58 sets 15 px wider than the estimate were refused though they fit)
+        w = self.shown()
+        real = w.settings['model_options.local.compute_type'].field.body.width()
+
+        def labels(n):
+            return ['l' * n, 'l', 'l']
+
+        n = 1
+        while width_of(labels(n + 1)) <= real:
+            n += 1
+        self.assertLessEqual(width_of(labels(n)), real)
+        self.assertGreater(width_of(labels(n + 1)), real)
+        self.assertTrue(w.row_fits(labels(n), depth=2))
+        self.assertFalse(w.row_fits(labels(n + 1), depth=2))
+        # control: it is the segment depth that matters, not the page
+        self.assertTrue(w.row_fits(labels(n + 1), depth=0))
 
 
 if __name__ == '__main__':

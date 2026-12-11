@@ -59,8 +59,6 @@ load_dotenv()   # a saved API key (.env) reaches os.environ, and so the form
 
 # A fixed-option string setting with up to this many offered options is a button group.
 BUTTON_GROUP_MAX_OPTIONS = 3
-# What the form around a control takes from the window width, in em of the base font.
-CONTROL_WIDTH_OVERHEAD_EM = 4.0
 PREFERRED_SIZE = (700, 820)    # the column of tabs comes on top of the width
 MINIMUM_SIZE = (560, 420)
 FRAME_ALLOWANCE = (40, 90)     # taken out of the screen for the native frame and the taskbar
@@ -338,6 +336,21 @@ def model_option_visible(sub_category, key, use_api, backend):
     keys = ('model_options',) + ((sub_category,) if sub_category else ()) + (key,)
     mode = {'model_options.use_api': use_api, 'model_options.local.backend': backend}
     return not config_models.applicability(keys, mode.get).hidden
+
+
+def new_page():
+    """A settings page: a scroll area (no horizontal scroll bar, no frame) holding a body with a
+    vertical layout. Returns (the scroll area, the layout). The one place a page is made: the
+    real tabs and the probe that measures what a page takes from a control's width
+    (`SettingsWindow.control_width_at_minimum`) both use it."""
+    page = QScrollArea()
+    page.setWidgetResizable(True)
+    page.setFrameShape(QFrame.NoFrame)
+    page.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    body = QWidget()
+    layout = QVBoxLayout(body)
+    page.setWidget(body)
+    return page, layout
 
 
 def tab_icon(name, base_px):
@@ -956,14 +969,8 @@ class SettingsWindow(Window):
         self.main_layout.addWidget(self.tabs, 1)
         base = max(1, self.fontInfo().pixelSize())
         for category in self.schema:
-            page = QScrollArea()
-            page.setWidgetResizable(True)
-            page.setFrameShape(QFrame.NoFrame)
-            page.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-            body = QWidget()
-            layout = QVBoxLayout(body)
+            page, layout = new_page()
             layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM * 0.4, base))
-            page.setWidget(body)
             self.tabs.addTab(page, tab_title(category), tab_icon(category, base))
             self.tab_categories.append(category)
             self.tab_pages[category] = page
@@ -1593,9 +1600,34 @@ class SettingsWindow(Window):
         self.center_on_screen()
 
     def control_width_at_minimum(self):
-        """The width a control gets in a field when the window is at its minimum width."""
-        base = max(1, self.fontInfo().pixelSize())
-        return MINIMUM_SIZE[0] - theme.px(CONTROL_WIDTH_OVERHEAD_EM, base)
+        """The width a control gets in a field on the page itself when the window is at its
+        minimum width: exactly what the layout gives (#58), not an estimate."""
+        return MINIMUM_SIZE[0] - self.form_overhead()
+
+    def form_overhead(self):
+        """What the window takes from the form's minimum width before a control gets its width,
+        each part measured on the real widgets (so it follows the theme, the font and the
+        scale, and nothing is guessed in em): the window's own margins, less the room the
+        column of tabs reserves for a scroll bar it does not show (`column_reserve` counts
+        it, the page does not lose it), the tab pane's frame, the page's vertical scroll bar,
+        the margins of the page's body layout and a field's own padding. Before #58 this was
+        4 em, 15 px too much (a label set that fit was turned into a dropdown)."""
+        if getattr(self, '_form_overhead', None) is None:
+            page, layout = new_page()
+            field = Field(None, QWidget())
+            try:
+                outer = self.main_layout.contentsMargins()
+                body = layout.contentsMargins()
+                pad = field.layout().contentsMargins()
+                column_bar = self.tabs.column_reserve() - self.tabs.column_width()
+                page_bar = page.verticalScrollBar().sizeHint().width()
+                self._form_overhead = (outer.left() + outer.right() - column_bar
+                                       + self.tabs.pane_frame_width() + page_bar
+                                       + body.left() + body.right() + pad.left() + pad.right())
+            finally:
+                page.deleteLater()
+                field.deleteLater()
+        return self._form_overhead
 
     def row_fits(self, labels, depth=0):
         """Would a button group of these labels fit one row at the minimum width, in a field
