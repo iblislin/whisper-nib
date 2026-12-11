@@ -332,6 +332,39 @@ class TheLabel(unittest.TestCase):
         playful_height = QFontMetrics(rec_indicator.playful_label_font()).height()
         self.assertNotEqual(plain, playful_height)
 
+    def test_the_height_is_the_same_in_both_modes_under_the_application_theme(self):
+        # #50: the plain label font is the application font, which the theme sets to Lato with
+        # the CJK fallbacks. Lato's line is shorter than the logo (43 px in plain mode at the
+        # base size), so the logo, not the line, set the height of the plain label and the
+        # playful one was a pixel shorter. The test above ran on whatever font the process had,
+        # so it passed or failed with the order of the modules (after test_keycap_fit, which
+        # applies the theme at import, it failed): this one applies the theme itself.
+        from whisperwriter.ui import theme
+        font, palette, sheet = APP.font(), APP.palette(), APP.styleSheet()
+
+        def restore():
+            theme.remove_theme_helpers(APP)
+            APP.setStyleSheet(sheet)
+            APP.setPalette(palette)
+            APP.setFont(font)
+
+        self.addCleanup(restore)
+        theme.apply_theme(APP)
+        self.assertIn('LatoLatin', APP.font().families())       # control: the theme is on
+        heights = {}
+        for playful in (True, False):
+            self.playful = playful
+            badge = RecIndicator(playful_source=lambda: self.playful,
+                                 phrase_chooser=lambda items: items[0])
+            self.addCleanup(badge.deleteLater)
+            for status in ('recording', 'transcribing', 'error'):
+                badge.updateStatus(status)
+                heights[(playful, status)] = badge.sizeHint().height()
+            badge.show_notice('plain paste', rec_indicator.RED, icon='copy')
+            heights[(playful, 'notice')] = badge.sizeHint().height()
+        for state in ('recording', 'transcribing', 'error', 'notice'):
+            self.assertEqual(heights[(True, state)], heights[(False, state)], state)
+
     def test_a_phrase_is_set_in_the_subset_and_fits_the_label(self):
         self.badge.updateStatus('transcribing')
         self.assertIn(self.badge.text(), status_phrases.ZH_TW)

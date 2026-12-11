@@ -37,7 +37,7 @@ from whisperwriter import config_models  # noqa: E402
 from whisperwriter import i18n  # noqa: E402
 from i18n_support import back_to_source, use_language  # noqa: E402
 from whisperwriter.semantic_qt import (  # noqa: E402
-    ButtonGroup, ChipEditor, DecimalInput, Dropdown, LabeledInput, LabeledSlider, ListEditor,
+    AttachedSegment, ButtonGroup, ChipEditor, DecimalInput, Dropdown, LabeledInput, LabeledSlider, ListEditor,
     NumberInput, PathField, TextArea, Toggle,
 )
 from test_settings_widgets import patched_config  # noqa: E402
@@ -173,9 +173,15 @@ class WidgetKindRules(unittest.TestCase):
             largest = max(len(state) for state in states)
             if largest < 4:
                 return (ButtonGroup,)
-            if largest == 4 and all(self.fits_one_row(setting, state)
-                                    for state in states if len(state) == 4):
-                return (ButtonGroup,)
+            if largest == 4:
+                # one kind must hold for every value of the other setting: the intersection of
+                # what each four-option state allows
+                allowed = set((ButtonGroup, Dropdown))
+                for state in states:
+                    if len(state) == 4:
+                        allowed &= set(self.four_option_kinds(setting, state))
+                self.assertTrue(allowed, 'no one widget kind fits every state')
+                return tuple(kind for kind in (ButtonGroup, Dropdown) if kind in allowed)
             return (Dropdown,)
         if meta.get('suggestions'):
             return (Dropdown,)
@@ -185,15 +191,36 @@ class WidgetKindRules(unittest.TestCase):
             return (PathField,)
         return (QLineEdit,)
 
-    def fits_one_row(self, setting, options):
-        """The 4-option exception: the labels fit one row at the minimum window width in every
-        language (the budget is measured on a real window at that width)."""
-        budget = self.budgets.get(nearest_segment(setting.field), self.budget)
-        return all(width_of(labels) <= budget for labels in option_labels(setting, options).values())
+    def four_option_kinds(self, setting, options):
+        """The 4-option exception: a button group when the labels fit one row at the minimum
+        window width in every language, else a dropdown. Two budgets bound the answer. The one
+        measured on a real window at that width (`self.budget`, per segment) is what the control
+        truly gets: wider than that must be a dropdown. The window decides BEFORE it is laid out,
+        from `control_width_at_minimum()` less its segments' padding, which is a deliberate
+        estimate and is smaller than the measured width (15 px on this form, with the platform's
+        font and with Lato alike): narrower than THAT must be a button group, and a label set
+        between the two may go either way, since both answers fit (#50: Lato puts the compute
+        type's labels, 403 px, into that band, 396 < 403 <= 411, where the platform's font gave
+        424 and a plain dropdown)."""
+        measured = self.budgets.get(nearest_segment(setting.field), self.budget)
+        window = self.window
+        depth = 0
+        parent = setting.field.parentWidget()
+        while parent is not None:
+            depth += isinstance(parent, AttachedSegment)
+            parent = parent.parentWidget()
+        estimate = window.control_width_at_minimum() - depth * window.segment_overhead()
+        widest = max(width_of(labels) for labels in option_labels(setting, options).values())
+        if widest <= estimate:
+            return (ButtonGroup,)
+        if widest <= measured:
+            return (ButtonGroup, Dropdown)
+        return (Dropdown,)
 
     def check_window(self, name, environment):
         themed(self)
         w = env_window(self, environment)
+        self.window = w
         self.budget = minimum_control_width(self, w)
         # 0.2.1 #59: inside a mode segment a control gets less; measured there the same way
         # (the narrowest stretched control in the same segment, window at its minimum width)

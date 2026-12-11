@@ -1750,6 +1750,8 @@ class WhisperWriterApp(QObject):
         if self.rec_indicator:
             thread.statusSignal.connect(self.rec_indicator.updateStatus)
             thread.levelSignal.connect(self.rec_indicator.push_level)
+            # #66 option B (M0): grey partial text; emitted only with misc.streaming_partials on
+            thread.partialSignal.connect(self.rec_indicator.set_partial)
             # a long take's progress bar (0.3.0); the continuous recorder transcribes segments
             # side by side and has no single progress to show
             if hasattr(thread, 'progressSignal'):

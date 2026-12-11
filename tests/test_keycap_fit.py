@@ -85,15 +85,21 @@ def cap_padding():
 
 class KeycapFit(unittest.TestCase):
     def setUp(self):
-        self.font = APP.font()
-        self.sheet = APP.styleSheet()
+        # what the process had before the theme, to put back afterwards: the font read here is
+        # the old one, `self.font` below the themed one. Restoring the themed font (as this did
+        # until #50) left the application in Lato for every later module of the shard, which made
+        # test_label_font and test_rec_indicator pass or fail with the order of the modules.
+        self.before = (APP.font(), APP.palette(), APP.styleSheet())
         self.addCleanup(self.restore)
         theme.apply_theme(APP)        # the real base font and stylesheet
         self.font = APP.font()
 
     def restore(self):
-        APP.setFont(self.font)
-        APP.setStyleSheet(self.sheet)
+        font, palette, sheet = self.before
+        theme.remove_theme_helpers(APP)
+        APP.setStyleSheet(sheet)
+        APP.setPalette(palette)
+        APP.setFont(font)
 
     def scale_to(self, scale):
         """The stylesheet and font of a screen at `scale` times the base size."""

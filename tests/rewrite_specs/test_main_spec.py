@@ -2840,6 +2840,7 @@ class FakeThread:
         self.statusSignal = mock_signal()
         self.resultSignal = mock_signal()
         self.levelSignal = mock_signal()
+        self.partialSignal = mock_signal()      # #66 (M0): both real recorders have it
         self.timingSignal = mock_signal()
         self.finished = mock_signal()
         FakeThread.instances.append(self)
@@ -2915,6 +2916,7 @@ class RecordingThreadSpec(Base):
         t.resultSignal.connect.assert_called_once_with(host.on_transcription_complete)
         t.finished.connect.assert_called_once_with(host.reload_backend_if_pending)
         t.levelSignal.connect.assert_not_called()
+        t.partialSignal.connect.assert_not_called()
 
     def test_every_recorder_reports_its_timing_to_the_app(self):
         # #26: both recorders, with or without the REC label (the continuous one is the default)
@@ -2933,6 +2935,7 @@ class RecordingThreadSpec(Base):
         self.assertEqual([c.args[0] for c in t.statusSignal.connect.call_args_list],
                          [host.update_tray_status, host.note_status, indicator.updateStatus])
         t.levelSignal.connect.assert_called_once_with(indicator.push_level)
+        t.partialSignal.connect.assert_called_once_with(indicator.set_partial)   # #66 (M0)
 
     def test_everything_is_connected_before_the_thread_starts(self):
         host = self.make(indicator=mock.Mock())

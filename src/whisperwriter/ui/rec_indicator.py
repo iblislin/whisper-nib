@@ -67,6 +67,7 @@ import shiboken6
 from whisperwriter import app_paths
 from whisperwriter import gui_thread
 from whisperwriter import icons
+from whisperwriter import streaming_partials
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import motion
 from whisperwriter.ui.tokens import DURATION_FAST_MS, EASE, EASE_IN_OUT, px, scaled
@@ -75,7 +76,7 @@ from whisperwriter.ui import status_phrases
 from whisperwriter.ui.theme import (
     ABSOLUTE_RADIUS_PX, BADGE_BACKGROUND_OPACITY_DEFAULT_PCT, BADGE_MARGIN_EM, BASE_FONT_PT,
     BUTTON_TEXT_INVERTED, ENGRAVE_INK, LABEL_BACKGROUND, LABEL_HOVER_OPACITY, LABEL_ICON_GAP_EM,
-    LABEL_PADDING_EM, LABEL_TEXT, PROGRESS_BAR, PROGRESS_FILL_MS, PROGRESS_RADIUS_PX,
+    LABEL_PADDING_EM, LABEL_TEXT, PARTIAL_MAX_CHARS, PARTIAL_TEXT_OPACITY, PROGRESS_BAR, PROGRESS_FILL_MS, PROGRESS_RADIUS_PX,
     PROGRESS_TINY_BAR_HEIGHT_EM, PROGRESS_TINY_FONT_EM, PROGRESS_TRACK, PULSE_MIN_OPACITY, PULSE_MS,
     RED, REC_WAVE_BAR_EM, REC_WAVE_GAP_EM, REC_WAVE_INSET_EM, SEMANTIC_REM_PX,
 )
@@ -318,6 +319,7 @@ class RecIndicator(QWidget):
         self._phrase = None                          # the playful phrase of the current Transcribing
         self._last_phrase = None                     # the one before it: never picked twice in a row
         self._wave = False                           # the waveform is part of the label
+        self._partial = ''                           # streaming partial text after the wave (#66)
         self._levels = deque([0.0] * WAVE_PEAKS, maxlen=WAVE_PEAKS)
         self._shown = deque([0.0] * WAVE_PEAKS, maxlen=WAVE_PEAKS)     # the bar heights drawn
         self._envelope = LevelEnvelope(DURATION_FAST_MS, WAVE_PEAK_MS)
@@ -423,6 +425,36 @@ class RecIndicator(QWidget):
         self._levels.append(level)
         self._shown.append(self._envelope.push(level ** 0.5))
         self._levels_dirty = True
+
+    # -- streaming partial text (#66 option B, M0) -----------------------------------------
+
+    def partial_text(self):
+        """The partial text drawn after the waveform ('' when none): the newest
+        PARTIAL_MAX_CHARS characters of what the recorder's `partialSignal` last said."""
+        return self._partial
+
+    @Slot(int, str)
+    def set_partial(self, take, text):
+        """What the streaming model has heard so far (the recorder's `partialSignal`), drawn after
+        the waveform in the label's text colour at PARTIAL_TEXT_OPACITY. Ignored unless recording,
+        and ignored when `take` is not the newest take's id (a late emit of an older take's
+        worker, queued before the next take began); every new label (any status) starts without
+        it. The label widens, never grows taller."""
+        if not self._wave or take != streaming_partials.current_take():
+            return
+        text = ' '.join((text or '').split())[-PARTIAL_MAX_CHARS:]
+        if text == self._partial:
+            return
+        self._partial = text
+        if self.morph.state() == QAbstractAnimation.Stopped:
+            self._place(self.sizeHint().width())
+        self.update()
+
+    def _partial_x(self, x_after_icon, em):
+        """Where the partial text starts: after the text and the waveform."""
+        text_w = QFontMetrics(self.font()).horizontalAdvance(self._text)
+        gap = round(LABEL_ICON_GAP_EM * em)
+        return x_after_icon + text_w + gap + self._wave_metrics()[2] + gap
 
     def _repaint_levels(self):
         """The one repaint timer's tick: a repaint when levels arrived, and the pointer check of
@@ -607,21 +639,22 @@ class RecIndicator(QWidget):
     def _icon_px(self):
         return self._em()    # label.css: an icon inside a label is 1em
 
-    def _text_ink_height(self):
-        """Height of the text's ink box (the ideographs'), logical px."""
-        return QFontMetricsF(self.font()).tightBoundingRect(self._text).height()
+    def _text_ink_height(self, font=None):
+        """Height of the text's ink box (the ideographs'), logical px, in `font` (the label's
+        current one by default)."""
+        return QFontMetricsF(font or self.font()).tightBoundingRect(self._text).height()
 
-    def _logo_size(self):
+    def _logo_size(self, font=None):
         """(width, height) of the engraved logo's pixmap in logical px: the glyph is
         LOGO_HEIGHT_FACTOR times the text's ink height, plus the highlight row under it."""
         width, height, offset = icons.engraved_logo_size(
-            LOGO_HEIGHT_FACTOR * self._text_ink_height(), self.devicePixelRatioF())
+            LOGO_HEIGHT_FACTOR * self._text_ink_height(font), self.devicePixelRatioF())
         return width, height + offset
 
-    def _icon_slot(self):
+    def _icon_slot(self, font=None):
         """(width, height) of what the icon takes before the text."""
         if self._icon_name == LOGO:
-            return self._logo_size()
+            return self._logo_size(font)
         return self._icon_px(), self._icon_px()
 
     def sizeHint(self):
@@ -635,8 +668,13 @@ class RecIndicator(QWidget):
             width += round(icon_w) + round(LABEL_ICON_GAP_EM * em)
         if self._wave:      # wider only: the bars use the height the label already has
             width += round(LABEL_ICON_GAP_EM * em + self._wave_metrics()[2])
-        # the height is the plain font's line, whatever font the text is set in (#71)
-        height = 2 * pad_v + max(QFontMetrics(self._plain_font).height(), round(icon_h))
+            if self._partial:   # and the partial text after them (#66), on the same line
+                width += round(LABEL_ICON_GAP_EM * em) + metrics.horizontalAdvance(self._partial)
+        # the height is the plain font's line, whatever font the text is set in (#71); the logo
+        # counts at the size it has in the plain font too (#50: with Lato the logo is taller than
+        # the plain line, so a logo sized from the playful font's ink made that mode shorter)
+        height_icon = self._icon_slot(self._plain_font)[1] if self._icon_name else 0
+        height = 2 * pad_v + max(QFontMetrics(self._plain_font).height(), round(height_icon))
         return QSize(width, height)
 
     def _text_baseline(self):
@@ -745,6 +783,12 @@ class RecIndicator(QWidget):
             rect = QRectF(x + text_w + round(LABEL_ICON_GAP_EM * em), inset, wave_w,
                           self.height() - 2 * inset)
             paint_peak_bars(painter, rect, list(self._shown), bar, gap, text_color)
+            if self._partial:
+                muted = QColor(text_color)
+                muted.setAlphaF(muted.alphaF() * PARTIAL_TEXT_OPACITY)
+                painter.setPen(muted)
+                painter.drawText(QPointF(self._partial_x(x, em), self._text_baseline()),
+                                 self._partial)
         self._paint_progress(painter)
 
     def label_region(self):
@@ -769,6 +813,7 @@ class RecIndicator(QWidget):
     def hideEvent(self, event):
         self._stop_motion()     # nothing keeps repainting a badge nobody can see
         self._wave = False      # and levels arriving for it are dropped
+        self._partial = ''      # and so is its partial text (#66)
         self._reset_hover()     # the next label starts unfaded, wherever the pointer is
         self._progress = None   # and without the last transcription's bar
         self._progress_started = None
@@ -871,6 +916,7 @@ class RecIndicator(QWidget):
         self._stop_motion()
         self._apply_font()
         self._wave = wave
+        self._partial = ''          # partial text belongs to one recording (#66)
         self._progress = None       # a bar belongs to one transcription; the next value shows it again
         self._progress_started = None
         self._levels.extend([0.0] * WAVE_PEAKS)     # every label starts from silence

@@ -40,7 +40,8 @@ LINUX = ENVIRONMENTS['linux (all tools)']
 KEEPING = ('misc.save_recordings', 'misc.recordings_dir')
 FEEDBACK = ('misc.noise_on_completion', 'misc.status_indicator', 'misc.status_position',   # rc.8 item 4
             'misc.status_opacity',    # 0.2.2 #10
-            'misc.playful_status_text')    # 0.2.2 #70
+            'misc.playful_status_text',    # 0.2.2 #70
+            'misc.streaming_partials')    # #66 M0
 
 
 def schema_meta(path):
@@ -144,11 +145,12 @@ class RecordingTab(unittest.TestCase):
 
     def test_the_feedback_section_ends_the_tab_in_the_order_beep_then_status_window(self):
         order = tab_order(self.w, 'recording_options')
-        tail = order[-6:]
+        tail = order[-7:]
         self.assertEqual(tail, [('header', '提示'), ('field', 'misc.noise_on_completion'),
                                 ('field', 'misc.status_indicator'), ('field', 'misc.status_position'),
                                 ('field', 'misc.status_opacity'),
-                                ('field', 'misc.playful_status_text')])
+                                ('field', 'misc.playful_status_text'),
+                                ('field', 'misc.streaming_partials')])      # #66 M0
 
     def test_the_tab_keeps_its_own_settings_before_it(self):
         order = tab_order(self.w, 'recording_options')
@@ -160,7 +162,7 @@ class RecordingTab(unittest.TestCase):
 
     def test_on_linux_too(self):
         w = env_window(self, LINUX)
-        self.assertEqual(tab_order(w, 'recording_options')[-6:][0], ('header', '提示'))
+        self.assertEqual(tab_order(w, 'recording_options')[-7:][0], ('header', '提示'))
         self.assertEqual(
             [p for k, p in tab_order(w, 'correction_popup') if k == 'field'][-2:],
             ['misc.save_recordings', 'misc.recordings_dir'])
