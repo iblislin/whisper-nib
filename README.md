@@ -7,9 +7,14 @@
 
 **繁體中文** | [English](README.en.md)
 
-> **改名說明**：本專案原名 WhisperWriter zh-TW（起初是 [savbell/whisper-writer](https://github.com/savbell/whisper-writer) 的分支，後來整個重寫），從 0.2.2 起改名為 **WhisperNib**。從舊版升級**不需要做任何事**：設定、錄音、記錄檔與已下載的模型都留在原來的資料夾（`%APPDATA%\WhisperWriter`、`%LOCALAPPDATA%\WhisperWriter`，不搬移、不複製），舊的捷徑照常能開（它們會轉去啟動新程式），程式內更新照常運作。全新安裝則使用 `WhisperNib` 資料夾。細節與升級後可能要補做的小事（防毒軟體例外、重新釘選工作列）見[安裝](#安裝)與 [Release 說明](packaging/windows/release-notes.md)。內部的名稱（程式套件 `whisperwriter`、設定檔的鍵、環境變數 `WHISPERWRITER_*`、記錄檔 `whisperwriter.log`）沒有改，所以設定檔與腳本不受影響。
+[![Release](https://img.shields.io/github/v/release/iblislin/whisper-nib?filter=v*&include_prereleases&label=release)](https://github.com/iblislin/whisper-nib/releases)
+[![License](https://img.shields.io/github/license/iblislin/whisper-nib)](LICENSE)
+[![HF: CTranslate2](https://img.shields.io/badge/%F0%9F%A4%97%20HF-whisper--turbo--zhtw--ct2-yellow)](https://huggingface.co/iblislin/whisper-turbo-zhtw-ct2)
+[![HF: ggml](https://img.shields.io/badge/%F0%9F%A4%97%20HF-whisper--turbo--zhtw--ggml-yellow)](https://huggingface.co/iblislin/whisper-turbo-zhtw-ggml)
 
-WhisperNib 是一個 Windows 上的口述輸入工具：按一下快捷鍵，對著麥克風說話，辨識好的文字（繁體中文，可以中英夾雜）就會貼進你目前正在使用的視窗。辨識預設在你自己的電腦上進行（whisper.cpp，有顯示卡就走 Vulkan，沒有就用處理器），模型是以 Whisper large-v3-turbo 微調的 whisper-turbo-zhtw r3.2，已經包在安裝檔裡，不需要網路，錄音也不會離開這台電腦。你也可以改接 OpenAI 或相容的轉寫 API。
+WhisperNib 是**繁體中文（台灣）的語音輸入與口述聽寫工具**，支援 Windows 與 Linux：按下快捷鍵、對著麥克風說話，辨識好的文字（可以中英夾雜）就會貼進你正在使用的視窗。辨識預設在你自己的電腦上執行（Whisper，透過 whisper.cpp 或 faster-whisper／CTranslate2；Windows 安裝版用 whisper.cpp，有顯示卡就走 Vulkan，沒有就用處理器），模型是以 Whisper large-v3-turbo 針對台灣華語微調的 whisper-turbo-zhtw，已經包在安裝檔裡，不需要網路，錄音也不會離開這台電腦。你也可以改接 OpenAI 或相容的轉寫 API。
+
+本專案原名 WhisperWriter zh-TW，從舊版升級不需要做任何事，詳見[改名說明](#改名說明)。
 
 <p align="center"><img src="docs/images/main-window.zh-TW.png" alt="WhisperNib 主視窗：狀態頁" width="720"></p>
 
@@ -22,6 +27,7 @@ WhisperNib 是一個 Windows 上的口述輸入工具：按一下快捷鍵，對
 - [更新](#更新)
 - [錄音與記錄檔放在哪裡](#錄音與記錄檔放在哪裡)
 - [疑難排解](#疑難排解)
+- [改名說明](#改名說明)
 - [授權與致謝](#授權與致謝)
 
 ## 安裝
@@ -178,6 +184,10 @@ WhisperNib 是一個 Windows 上的口述輸入工具：按一下快捷鍵，對
 ## 開發
 
 從原始碼執行的環境設定，以及怎麼跑測試（含平行執行的 `tools/run_tests_parallel.py`），見 [`docs/dev-setup.md`](docs/dev-setup.md)。
+
+## 改名說明
+
+本專案原名 WhisperWriter zh-TW（起初是 [savbell/whisper-writer](https://github.com/savbell/whisper-writer) 的分支，後來整個重寫），從 0.2.2 起改名為 **WhisperNib**。從舊版升級**不需要做任何事**：設定、錄音、記錄檔與已下載的模型都留在原來的資料夾（`%APPDATA%\WhisperWriter`、`%LOCALAPPDATA%\WhisperWriter`，不搬移、不複製），舊的捷徑照常能開（它們會轉去啟動新程式），程式內更新照常運作。全新安裝則使用 `WhisperNib` 資料夾。細節與升級後可能要補做的小事（防毒軟體例外、重新釘選工作列）見[安裝](#安裝)與 [Release 說明](packaging/windows/release-notes.md)。內部的名稱（程式套件 `whisperwriter`、設定檔的鍵、環境變數 `WHISPERWRITER_*`、記錄檔 `whisperwriter.log`）沒有改，所以設定檔與腳本不受影響。
 
 ## 授權與致謝
 

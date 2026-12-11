@@ -7,9 +7,14 @@
 
 [繁體中文](README.md) | **English**
 
-> **About the new name**: this project was called WhisperWriter zh-TW (it began as a fork of [savbell/whisper-writer](https://github.com/savbell/whisper-writer) and was later rewritten); from 0.2.2 it is **WhisperNib**. Upgrading from an older version needs **nothing from you**: your settings, recordings, logs and downloaded models stay in the folders they are in (`%APPDATA%\WhisperWriter`, `%LOCALAPPDATA%\WhisperWriter`; nothing is moved or copied), old shortcuts keep working (they start the new program), and in-app updates keep working. A fresh install uses `WhisperNib` folders. Details, and the small things you may want to redo after an upgrade (antivirus exceptions, re-pinning the taskbar), are under [Install](#install) and in the [release notes](packaging/windows/release-notes.md) (Traditional Chinese). Internal names (the `whisperwriter` Python package, configuration keys, the `WHISPERWRITER_*` environment variables, the `whisperwriter.log` file) are unchanged, so existing configuration files and scripts keep working.
+[![Release](https://img.shields.io/github/v/release/iblislin/whisper-nib?filter=v*&include_prereleases&label=release)](https://github.com/iblislin/whisper-nib/releases)
+[![License](https://img.shields.io/github/license/iblislin/whisper-nib)](LICENSE)
+[![HF: CTranslate2](https://img.shields.io/badge/%F0%9F%A4%97%20HF-whisper--turbo--zhtw--ct2-yellow)](https://huggingface.co/iblislin/whisper-turbo-zhtw-ct2)
+[![HF: ggml](https://img.shields.io/badge/%F0%9F%A4%97%20HF-whisper--turbo--zhtw--ggml-yellow)](https://huggingface.co/iblislin/whisper-turbo-zhtw-ggml)
 
-WhisperNib is a dictation tool for Windows: press a hotkey, speak, and the recognised text (Traditional Chinese, mixed Chinese and English is fine) is pasted into the window you are working in. Recognition runs on your own computer by default (whisper.cpp, on the graphics card through Vulkan or else on the processor) with whisper-turbo-zhtw r3.2, a fine-tune of Whisper large-v3-turbo that is bundled in the installer: no network is needed and recordings never leave the machine. You can also point it at OpenAI or a compatible transcription API.
+WhisperNib is **offline voice typing and dictation for Traditional Chinese (Taiwan, zh-TW)**, on Windows and Linux: press a hotkey, speak, and the recognised text (mixed Chinese and English is fine) is pasted into the window you are working in. Recognition runs on your own computer by default (Whisper, through whisper.cpp or faster-whisper / CTranslate2; the Windows installer uses whisper.cpp, on the graphics card through Vulkan or else on the processor) with whisper-turbo-zhtw, a fine-tune of Whisper large-v3-turbo for Taiwanese Mandarin that is bundled in the installer: no network is needed and recordings never leave the machine. You can also point it at OpenAI or a compatible transcription API.
+
+This project used to be called WhisperWriter zh-TW; upgrading from an older version needs nothing from you, see [About the new name](#about-the-new-name).
 
 <p align="center"><img src="docs/images/main-window.en.png" alt="WhisperNib main window: the Status page" width="720"></p>
 
@@ -22,6 +27,7 @@ WhisperNib is a dictation tool for Windows: press a hotkey, speak, and the recog
 - [Updates](#updates)
 - [Where recordings and logs live](#where-recordings-and-logs-live)
 - [Troubleshooting](#troubleshooting)
+- [About the new name](#about-the-new-name)
 - [Licence and credit](#licence-and-credit)
 
 ## Install
@@ -176,6 +182,10 @@ When you report a problem, attach "Copy diagnostics" from the Diagnostics page a
 ## Development
 
 Setting up a development environment from source, and running the tests (including the parallel runner `tools/run_tests_parallel.py`): see [`docs/dev-setup.md`](docs/dev-setup.md) (in Chinese).
+
+## About the new name
+
+This project was called WhisperWriter zh-TW (it began as a fork of [savbell/whisper-writer](https://github.com/savbell/whisper-writer) and was later rewritten); from 0.2.2 it is **WhisperNib**. Upgrading from an older version needs **nothing from you**: your settings, recordings, logs and downloaded models stay in the folders they are in (`%APPDATA%\WhisperWriter`, `%LOCALAPPDATA%\WhisperWriter`; nothing is moved or copied), old shortcuts keep working (they start the new program), and in-app updates keep working. A fresh install uses `WhisperNib` folders. Details, and the small things you may want to redo after an upgrade (antivirus exceptions, re-pinning the taskbar), are under [Install](#install) and in the [release notes](packaging/windows/release-notes.md) (Traditional Chinese). Internal names (the `whisperwriter` Python package, configuration keys, the `WHISPERWRITER_*` environment variables, the `whisperwriter.log` file) are unchanged, so existing configuration files and scripts keep working.
 
 ## Licence and credit
 

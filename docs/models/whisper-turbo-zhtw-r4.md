@@ -1,5 +1,8 @@
-> **草稿，待維護者審閱。** 以下 model card 尚未經維護者確認，不可當作定稿發佈。數字的來源與完整脈絡見
-> [`../r4-results.md`](../r4-results.md)。
+> 維護者 2026-12-11 審閱後公開。檔案：GitHub release
+> [`models-whisper-turbo-zhtw-r4`](https://github.com/iblislin/whisper-nib/releases/tag/models-whisper-turbo-zhtw-r4)、
+> Hugging Face [`iblislin/whisper-turbo-zhtw-ct2`](https://huggingface.co/iblislin/whisper-turbo-zhtw-ct2) 與
+> [`iblislin/whisper-turbo-zhtw-ggml`](https://huggingface.co/iblislin/whisper-turbo-zhtw-ggml)（tag `r4`）。
+> 數字的來源與完整脈絡見 [`../r4-results.md`](../r4-results.md)。
 
 # Model card：whisper-turbo-zhtw r4（`ggml-whisper-turbo-zhtw-r4-*.bin`）
 
