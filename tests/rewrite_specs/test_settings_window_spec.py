@@ -1177,21 +1177,28 @@ class Structure(Case):
     def test_sections_get_a_dividing_header_before_their_first_setting(self):
         w = self.make(WIN)
         # rc.6 items 12, 13 added two sections to other tabs: 'Feedback' (the recording tab,
-        # built before post processing) and 'Keeping recordings' (the correction tab, after)
+        # built before post processing) and 'Keeping recordings' (the correction tab, after);
+        # #53 put the local model's four sections first (the Model tab is built first, and its
+        # headers sit in the backend's attached segment, not on the page)
         self.assertEqual([h.text() for h, _ in w.sections],
-                         ['Feedback', 'Text adjustments', 'OpenCC conversion', 'Keeping recordings'])
+                         ['Model', 'Run', 'Decoding', 'Advanced', 'Feedback', 'Text adjustments',
+                          'OpenCC conversion', 'Keeping recordings'])
         tabs = {'Feedback': 'recording_options', 'Keeping recordings': 'correction_popup',
-                'Text adjustments': 'post_processing', 'OpenCC conversion': 'post_processing'}
+                'Text adjustments': 'post_processing', 'OpenCC conversion': 'post_processing',
+                'Model': 'model_options', 'Run': 'model_options', 'Decoding': 'model_options',
+                'Advanced': 'model_options'}
         for header, members in w.sections:
             self.assertIsInstance(header, DividingHeader)
             self.assertTrue(members)
             tab = tabs[header.text()]
-            layout = w.tab_pages[tab].widget().layout()
+            layout = (w.mode_segments['model_options.local.backend'].content_layout
+                      if tab == 'model_options' else w.tab_pages[tab].widget().layout())
             index = layout.indexOf(header)
             self.assertGreaterEqual(index, 0)
             self.assertIs(layout.itemAt(index + 1).widget(), members[0].field)
             self.assertEqual(header.objectName(), f'{tab}_{header.text()}_header')
-        self.assertEqual([s.path for s in w.sections[2][1]],
+        opencc = next(members for h, members in w.sections if h.text() == 'OpenCC conversion')
+        self.assertEqual([s.path for s in opencc],
                          ['post_processing.opencc_keep', 'post_processing.opencc_config'])
 
     def test_a_section_title_is_translated_in_the_models_context(self):
@@ -1199,7 +1206,8 @@ class Structure(Case):
         self.addCleanup(back_to_source)
         w = self.make(WIN)
         self.assertEqual([h.text() for h, _ in w.sections],
-                         ['提示', '文字調整', 'OpenCC 繁簡轉換', '錄音保存'])
+                         ['模型', '運算', '解碼', '進階', '提示', '文字調整', 'OpenCC 繁簡轉換',
+                          '錄音保存'])
 
     def test_a_section_header_is_placed_once_even_for_a_setting_in_between(self):
         entries = {'a': {**KINDS['flag'], 'section': 'Group', 'title': 'A'},

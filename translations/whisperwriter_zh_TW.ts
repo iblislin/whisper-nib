@@ -1212,6 +1212,22 @@ The third-party components shipped with the program and the full texts of their 
         <translation>提示</translation>
     </message>
     <message>
+        <source>Model</source>
+        <translation>模型</translation>
+    </message>
+    <message>
+        <source>Run</source>
+        <translation>運算</translation>
+    </message>
+    <message>
+        <source>Decoding</source>
+        <translation>解碼</translation>
+    </message>
+    <message>
+        <source>Advanced</source>
+        <translation>進階</translation>
+    </message>
+    <message>
         <source>Enter an address, e.g. https://api.openai.com/v1</source>
         <translation>請輸入網址，例如 https://api.openai.com/v1</translation>
     </message>

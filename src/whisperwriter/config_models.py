@@ -284,6 +284,15 @@ TEXT_ADJUSTMENTS = QT_TRANSLATE_NOOP('config_models', 'Text adjustments')
 OPENCC_SECTION = QT_TRANSLATE_NOOP('config_models', 'OpenCC conversion')
 KEEPING_RECORDINGS = QT_TRANSLATE_NOOP('config_models', 'Keeping recordings')    # rc.6 item 12
 FEEDBACK = QT_TRANSLATE_NOOP('config_models', 'Feedback')                          # rc.6 item 13
+# The local model's two backend segments (ctranslate2, whispercpp) use these four sections in
+# this order (#53, maintainer 2026-12-10): the same function sits at the same position in both,
+# and a setting one backend lacks is skipped. The order of first appearance in the models below
+# is the order shown (tests/test_settings_local_sections.py pins it).
+LOCAL_MODEL = QT_TRANSLATE_NOOP('config_models', 'Model')
+LOCAL_RUN = QT_TRANSLATE_NOOP('config_models', 'Run')
+LOCAL_DECODING = QT_TRANSLATE_NOOP('config_models', 'Decoding')
+LOCAL_ADVANCED = QT_TRANSLATE_NOOP('config_models', 'Advanced')
+LOCAL_SECTIONS = (LOCAL_MODEL, LOCAL_RUN, LOCAL_DECODING, LOCAL_ADVANCED)
 
 # The settings window's tab titles where a tab is not named after its category (the title the
 # window makes from the key is 'Correction popup' for `correction_popup`); English source text
@@ -1011,7 +1020,7 @@ class Local(Section):
                    'medium.en', 'large', 'large-v1', 'large-v2', 'large-v3', 'large-v3-turbo',
                    'turbo'] = Field(
         'base', title='Model',
-        json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
+        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, section=LOCAL_MODEL,
                              applies_when=[CTRANSLATE2_BACKEND, MODEL_PATH_UNSET]),
         description=(
             'Which Whisper size faster-whisper downloads and runs when Model path is empty. '
@@ -1019,7 +1028,8 @@ class Local(Section):
             'English.'))
     device: Literal['auto', 'cuda', 'cpu'] = Field(
         'auto', title='Device',
-        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, applies_when=[CTRANSLATE2_BACKEND]),
+        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, section=LOCAL_RUN,
+                             applies_when=[CTRANSLATE2_BACKEND]),
         description=(
             'Where faster-whisper runs: cuda on an NVIDIA graphics card, cpu on the '
             'processor, auto to use the card when one is usable.'))
@@ -1032,7 +1042,8 @@ class Local(Section):
                           'auto'] = Field(
         'default', title='Compute type',
         json_schema_extra=ui(
-            apply='reload_backend', portability=MACHINE, applies_when=[CTRANSLATE2_BACKEND],
+            apply='reload_backend', portability=MACHINE, section=LOCAL_RUN,
+            applies_when=[CTRANSLATE2_BACKEND],
             option_when={
                 'float16': [CAN_BE_CUDA], 'int8_float16': [CAN_BE_CUDA], 'int8': [ON_CPU],
                 **{other: [NOT_OFFERED] for other in (
@@ -1074,7 +1085,7 @@ class Local(Section):
         True, title='Use previous text as context (in a take)',
         # both backends (whisper.cpp: max_context 224 on, the hotwords' N + 1 off)
         json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True,
-                             applies_when=[EVERY_LOCAL_BACKEND]),
+                             section=LOCAL_DECODING, applies_when=[EVERY_LOCAL_BACKEND]),
         description=(
             'Within one recording, give the text of each 30-second window to the next one as '
             'context. Helps long dictations stay consistent; off stops a mistake from '
@@ -1086,10 +1097,9 @@ class Local(Section):
             'each other.'))
     vad_filter: bool = Field(
         False, title='VAD filter',
-        # 0.2.1 #59: in both backends' segments; with whispercpp right above VAD model path
-        json_schema_extra=ui(apply='live', portability=PORTABLE,
-                             applies_when=[EVERY_LOCAL_BACKEND],
-                             display_after='whispercpp.model_path'),
+        # 0.2.1 #59: in both backends' segments, in the same section and position (#53)
+        json_schema_extra=ui(apply='live', portability=PORTABLE, section=LOCAL_DECODING,
+                             applies_when=[EVERY_LOCAL_BACKEND]),
         description=(
             'Cut out the parts of a recording in which nobody speaks, with a voice activity '
             'detector, before transcribing. Long pauses then cannot make the model invent '
@@ -1097,14 +1107,15 @@ class Local(Section):
     without_timestamps: bool = Field(
         False, title='Without timestamps',
         json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True,
-                             applies_when=[CTRANSLATE2_BACKEND]),
+                             section=LOCAL_DECODING, applies_when=[CTRANSLATE2_BACKEND]),
         description=(
             'Decode with no timestamp tokens. Turn on for a fine-tuned model that was trained '
             "only without them; otherwise it may split one character's bytes between segments "
             'and print U+FFFD (�).'))
     model_path: Optional[str] = Field(
         None, title='Model path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
-            path='model_dir', browse_start='models_dir', unset_text=QT_TRANSLATE_NOOP(
+            path='model_dir', browse_start='models_dir', section=LOCAL_MODEL,
+            unset_text=QT_TRANSLATE_NOOP(
                 'config_models', 'Not set: the size chosen in Model is downloaded'),
             applies_when=[CTRANSLATE2_BACKEND]),
         description=(
@@ -1138,7 +1149,7 @@ class WhisperCpp(Section):
     model_path: Optional[str] = Field(
         None, title='Model path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
             path='file', browse_start='models_dir', unset_text=WHISPERCPP_NEEDS_FILE,
-            panel='model_list'),     # 0.2.1 #65: 「可用的模型」 right under the path
+            section=LOCAL_MODEL, panel='model_list'),     # 0.2.1 #65: 「可用的模型」 right under the path
         description='The ggml model file whisper-server loads (such as ggml-whisper-turbo-zhtw-r3.2-q8_0.bin).')
     vad_model_path: Optional[str] = Field(
         None, title='VAD model path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
@@ -1153,22 +1164,26 @@ class WhisperCpp(Section):
     # enumeration so that a further device (an NPU) can be added without another switch.
     device: Literal['gpu', 'cpu'] = Field(
         'gpu', title='Device',
-        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, option_labels={
-            'gpu': QT_TRANSLATE_NOOP('config:model_options.whispercpp.device', 'GPU'),
+        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, section=LOCAL_RUN,
+                             option_labels={
+            'gpu':QT_TRANSLATE_NOOP('config:model_options.whispercpp.device', 'GPU'),
             'cpu': QT_TRANSLATE_NOOP('config:model_options.whispercpp.device', 'CPU')}),
         description=(
             'Where whisper-server runs the model. GPU: the graphics API it was built for (CUDA, '
             'Vulkan, Metal). CPU: everything runs on the processor (-ng).'))
     flash_attn: Literal['auto', 'on', 'off'] = Field(
         'auto', title='Flash attention',
-        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, applies_when=[USES_GPU]),
+        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, section=LOCAL_RUN,
+                             applies_when=[USES_GPU]),
         description=(
             "whisper-server's flash attention. auto switches it off on Intel graphics, where "
             'it was slower and went with vk::DeviceLostError crashes on Iris Xe, and keeps '
             "the server's default (on) on other cards. on passes -fa, off passes -nfa. Applying "
             'the settings restarts the server, which applies it.'))
     threads: int = Field(
-        4, ge=1, le=64, title='Threads', json_schema_extra=ui(apply='reload_backend', portability=MACHINE, step=1),
+        4, ge=1, le=64, title='Threads',
+        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, step=1,
+                             section=LOCAL_RUN),
         description=(
             "How many processor threads whisper-server uses (-t). While Device is GPU, the "
             'model itself runs on the graphics card and these threads do the work that stays '
@@ -1177,14 +1192,15 @@ class WhisperCpp(Section):
             'they run the whole model.'))
     suppress_nst: bool = Field(
         True, title='Suppress NST',
-        json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True),
+        json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True,
+                             section=LOCAL_DECODING),
         description=(
             'Stop the model from writing non-speech tokens (NST) such as sound descriptions '
             '(whisper-cli -sns). Measured on the q8_0 model with VAD: 0.32 percentage points '
             'lower character error rate; no change on f16 or q5_0.'))
     extra_args: Optional[str] = Field(
         None, title='Extra args',
-        json_schema_extra=ui(apply='reload_backend', portability=MACHINE),
+        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, section=LOCAL_ADVANCED),
         description=(
             "More whisper-server options, written as on a command line ('-dev 1' picks the "
             "second GPU). Only options read when the server starts belong here; the program "

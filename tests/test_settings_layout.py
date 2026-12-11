@@ -90,7 +90,9 @@ class PostProcessingOrder(unittest.TestCase):
         themed(self)
         w = env_window(self, WIN)
         headers = [h for h, _ in w.sections]
-        self.assertEqual(len(headers), 4)     # rc.6 items 12, 13 added 'Feedback', 'Keeping recordings'
+        # rc.6 items 12, 13 added 'Feedback', 'Keeping recordings', the Post processing tab has
+        # two, and #53 added the four sections of the local model (Model, Run, Decoding, Advanced)
+        self.assertEqual(len(headers), 8)
         for header in headers:
             self.assertEqual(header.label.property('semanticRole'), 'dividing-header')
         sheet = APP.styleSheet()
@@ -102,7 +104,8 @@ class PostProcessingOrder(unittest.TestCase):
 
     def test_a_header_with_no_visible_setting_is_hidden(self):
         w = env_window(self, WIN)
-        header, settings = w.sections[1]
+        header, settings = next((h, members) for h, members in w.sections
+                                if h.objectName().startswith('post_processing_'))
         w.show()
         self.addCleanup(w.hide)
         w.tabs.setCurrentIndex(w.tab_categories.index('post_processing'))
@@ -144,10 +147,16 @@ class SectionMechanism(unittest.TestCase):
 
     def test_the_models_declare_sections_not_the_window(self):
         # the window knows no setting's name: the two sections come from the models' metadata
-        titles = {meta['section'] for entries in config_models.ui_schema().values()
-                  for meta in entries.values() if 'section' in meta}
+        titles = set()
+        for entries in config_models.ui_schema().values():
+            for meta in entries.values():
+                # a category holds settings directly or in sub-categories (model_options.local)
+                for one in ([meta] if 'value' in meta else meta.values()):
+                    if 'section' in one:
+                        titles.add(one['section'])
         self.assertEqual(titles, {config_models.TEXT_ADJUSTMENTS, config_models.OPENCC_SECTION,
-                                  config_models.KEEPING_RECORDINGS, config_models.FEEDBACK})
+                                  config_models.KEEPING_RECORDINGS, config_models.FEEDBACK,
+                                  *config_models.LOCAL_SECTIONS})
         with open(os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'settings_window.py'), encoding='utf-8') as f:
             source = f.read()
         for name in ('opencc_keep', 'opencc_config', 'replacements', 'remove_trailing_period'):
