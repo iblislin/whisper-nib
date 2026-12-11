@@ -596,6 +596,18 @@ class AccountsOverlayTests(unittest.TestCase):
         self.assertRegex(text, r'(?m)^# ACCOUNTS_MAX_KEY_DAYS=90\b')
         self.assertRegex(text, r'(?m)^ACCOUNTS_APP_KEY_DAYS=180$')
 
+    def test_the_account_service_trusts_the_proxy_service_by_name_and_never_everything(self):
+        # #48: the per-client rate limit of the app endpoints must see the real client, so the
+        # service believes X-Forwarded-For from the Traefik service (looked up by name: a
+        # recreated container gets a new address) and from nothing else. `${NAME-default}` (no
+        # colon): unset means the proxy, and setting it to nothing switches the trust off.
+        trusted = env_pairs(self.svc)['WHISPERNIB_ACCOUNTS_TRUSTED_PROXIES']
+        self.assertEqual(trusted, '${ACCOUNTS_TRUSTED_PROXIES-traefik}')
+        self.assertIn('traefik', load('compose.traefik.yaml')['services'])     # the name is real
+        for name in ('compose.accounts.yaml', 'compose.traefik.yaml', '.env.example'):
+            self.assertNotRegex(read(path(name)), r'(?i)TRUSTED_PROXIES\S*\s*[:=]\s*["\']?[^#\n]*\*')
+        self.assertRegex(read(path('.env.example')), r'(?m)^# ACCOUNTS_TRUSTED_PROXIES=traefik$')
+
     def test_the_public_address_comes_from_the_environment_and_is_required(self):
         value = env_pairs(self.svc)['WHISPERNIB_ACCOUNTS_PUBLIC_URL']
         self.assertTrue(value.startswith('${PUBLIC_URL:?'), value)

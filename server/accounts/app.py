@@ -31,12 +31,14 @@ A page never echoes a claim, a query parameter or an error body from the provide
 """
 import hmac
 import html
+import ipaddress
 import json
 import logging
 import math
 import os
 import re
 import secrets
+import socket
 import string
 import threading
 import time
@@ -224,13 +226,48 @@ def _device_name(text):
     return text if len(text) <= MAX_NAME and text.isprintable() else None
 
 
+PROXY_RESOLVE_TTL_S = 30        # how long the answer for a proxy's host name is kept
+_PROXY_NAME = re.compile(r'[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?')
+
+
+def _norm(text):
+    """The canonical text of an IP address (an IPv4-mapped IPv6 one as IPv4), or None."""
+    try:
+        ip = ipaddress.ip_address(text)
+    except ValueError:
+        return None
+    return str(getattr(ip, 'ipv4_mapped', None) or ip)
+
+
+def _resolve(name):
+    return {info[4][0] for info in socket.getaddrinfo(name, None)}
+
+
+def _proxy_entries(text):
+    """(addresses, names) from the trusted_proxies setting; KeyConfigError for anything else
+    (a wildcard, a network, a URL)."""
+    addresses, names = set(), []
+    for entry in (item.strip() for item in text.split(',')):
+        if not entry:
+            continue
+        if _norm(entry) is not None:
+            addresses.add(_norm(entry))
+        elif _PROXY_NAME.fullmatch(entry) and not re.fullmatch(r'[0-9.]+', entry):
+            names.append(entry)
+        else:
+            raise KeyConfigError('refusing to start: trusted_proxies takes IP addresses and host '
+                                 'names separated by commas (no wildcard, no network)')
+    return addresses, names
+
+
 def _lifetime_text(days):
     return '%d day%s' % (days, '' if days == 1 else 's')
 
 
-def create_app(settings, http_client=None, clock=None, providers=None):
-    """The account service. `http_client` (an httpx.Client) and `clock` are for the tests;
-    `providers` replaces the provider file."""
+def create_app(settings, http_client=None, clock=None, providers=None, resolver=None):
+    """The account service. `http_client` (an httpx.Client), `clock` and `resolver` (host name
+    -> set of IP address texts, replacing a DNS lookup) are for the tests; `providers` replaces
+    the provider file."""
     clock = clock or time.time
     parts = urlsplit(settings.public_url)
     if not _public_url_allowed(parts):
@@ -240,6 +277,8 @@ def create_app(settings, http_client=None, clock=None, providers=None):
     public = '%s://%s' % (parts.scheme, parts.netloc)
     if settings.app_key_days < 1:
         raise KeyConfigError('refusing to start: app_key_days must be at least 1')
+    proxy_addresses, proxy_names = _proxy_entries(settings.trusted_proxies)
+    resolver = resolver or _resolve
     providers =providers if providers is not None else \
         config_mod.load_providers(settings.providers_file)
     signer = _signer(settings)
@@ -349,7 +388,7 @@ def create_app(settings, http_client=None, clock=None, providers=None):
         if isinstance(txn, dict) and isinstance(txn.get('exp'), (int, float)) \
                 and txn['exp'] > clock() \
                 and all(isinstance(txn.get(k), str)
-                        for k in ('redirect_uri', 'state', 'challenge', 'device')) \
+                        for k in ('id', 'redirect_uri', 'state', 'challenge', 'device')) \
                 and loopback_redirect_ok(txn['redirect_uri']):
             return txn
         return None
@@ -483,13 +522,54 @@ def create_app(settings, http_client=None, clock=None, providers=None):
     rate_lock = threading.Lock()
     app.state.rate_table = rate_table     # tests watch its size; nothing else reads it
 
+    proxy_known = {}                  # host name -> (addresses, when they were looked up)
+    proxy_lock = threading.Lock()
+
+    def trusted_proxies():
+        """The addresses of the configured proxies: the literals, and each host name's addresses
+        as of the last lookup, repeated after PROXY_RESOLVE_TTL_S. A lookup that fails keeps what
+        the last good one said (and nothing at all before there was one): never everyone."""
+        now = clock()
+        trusted = set(proxy_addresses)
+        with proxy_lock:
+            for name in proxy_names:
+                found, when = proxy_known.get(name, (set(), None))
+                if when is None or now - when >= PROXY_RESOLVE_TTL_S:
+                    try:
+                        found = {a for a in map(_norm, resolver(name)) if a}
+                    except OSError:
+                        log.warning('trusted proxy %s: lookup failed', name)
+                    proxy_known[name] = (found, now)
+                trusted |= found
+        return trusted
+
+    def client_address(request):
+        """The address a request is counted under: its peer, unless the peer is a trusted proxy,
+        and then the rightmost X-Forwarded-For entry that is not itself a proxy (what the
+        proxy appended is the last thing in the header; what a client sent comes before it). A
+        malformed entry makes the whole header worthless."""
+        peer = request.client.host if request.client else ''
+        if not (proxy_addresses or proxy_names):
+            return peer
+        trusted = trusted_proxies()
+        if _norm(peer) not in trusted:
+            return peer
+        header = ','.join(request.headers.getlist('x-forwarded-for'))
+        for entry in reversed(header.split(',')):
+            address = _norm(entry.strip())
+            if address is None:
+                return peer
+            if address not in trusted:
+                return address
+        return peer
+
     def over_limit(kind, request, limit):
         """Count one request of `kind` from this client address in a fixed window of
         RATE_WINDOW_S seconds and say whether it is past `limit`. In memory, like
         first_in_window: per process, gone on restart. The table is bounded: when it is full the
         windows that ended go first, then the oldest entries, so a flood of addresses cannot
         grow it and cannot reset the count of the address that just arrived."""
-        key = (kind, request.client.host if request.client else '')
+        key = (kind, client_address(request))
         now = clock()
         with rate_lock:
             entry = rate_table.get(key)
@@ -530,8 +610,14 @@ def create_app(settings, http_client=None, clock=None, providers=None):
                 or state is None or not _STATE.fullmatch(state) or device is None:
             raise HTTPException(status_code=400)
         session = load_session(request) or {'exp': clock() + LOGIN_TTL_S}
-        session['app'] = {'redirect_uri': redirect_uri, 'state': state, 'challenge': challenge,
-                          'device': device or DEFAULT_DEVICE, 'exp': clock() + LOGIN_TTL_S}
+        # A new request replaces a pending one (a retry from the app must work), but never
+        # silently: it gets a new id, which the consent form carries and /app/authorize/confirm
+        # insists on, so a page that showed the OLD request cannot approve this one, and the
+        # page for this one says it replaced another.
+        session['app'] = {'id': secrets.token_urlsafe(16), 'redirect_uri': redirect_uri,
+                          'state': state, 'challenge': challenge,
+                          'device': device or DEFAULT_DEVICE, 'exp': clock() + LOGIN_TTL_S,
+                          'replaced': app_txn(session) is not None}
         if _user_of(session) is not None:
             return send(RedirectResponse('/app/consent', status_code=303), session)
         body = render('app_sign_in.html', device=session['app']['device'],
@@ -540,8 +626,12 @@ def create_app(settings, http_client=None, clock=None, providers=None):
 
     def consent_page(session, user, txn, notice=Raw(''), status=200):
         origin = txn['redirect_uri'][:-len('/callback')]
+        if txn.get('replaced') is True:
+            notice = Raw('<div class="ui warning message"><p>This request replaced an earlier '
+                         'request from the WhisperNib app that was still waiting. Check the '
+                         'device name and address below.</p></div>' + notice)
         body = render('app_consent.html', device=txn['device'], identity=_label(*user),
-                      notice=notice, origin=origin, csrf=session['csrf'],
+                      notice=notice, origin=origin, csrf=session['csrf'], txn=txn['id'],
                       lifetime=_lifetime_text(config_mod.app_key_lifetime_days(settings)))
         response = page('Connect the WhisperNib app', body, session, status)
         # The browser checks `form-action` against the redirect a form POST is answered with
@@ -567,13 +657,18 @@ def create_app(settings, http_client=None, clock=None, providers=None):
                                 status_code=303)
 
     @app.post('/app/authorize/confirm')
-    def app_confirm(request: Request, csrf: str = Form(''), decision: str = Form(''),
-                    device_name: str | None = Form(None)):
+    def app_confirm(request: Request, csrf: str = Form(''), txn: str = Form(''),
+                    decision: str = Form(''), device_name: str | None = Form(None)):
         session, user = need_user(request)
         need_csrf(session, csrf)
-        txn = app_txn(session)
-        if txn is None or decision not in ('allow', 'cancel'):
+        pending = app_txn(session)
+        # The decision is about the request the person was SHOWN: its id travels in the form,
+        # and the one now in the cookie may be a different one (a second /app/authorize in
+        # this browser). Nothing is issued, and nothing is cancelled, on a mismatch.
+        if pending is None or not _same(pending['id'], txn) \
+                or decision not in ('allow', 'cancel'):
             return message(400, session)
+        txn = pending
         if decision == 'cancel':
             session.pop('app')
             return send(app_redirect(txn, error='access_denied'), session)
@@ -839,11 +934,14 @@ def create_app(settings, http_client=None, clock=None, providers=None):
 
 def uvicorn_config(settings, app):
     """uvicorn's configuration for the service. The access log is OFF: it would record every
-    request line, and the callback's query string carries the authorization code and state."""
+    request line, and the callback's query string carries the authorization code and state.
+    uvicorn's own X-Forwarded-For handling is OFF too: the service decides whose header it
+    believes (settings.trusted_proxies, client_address in create_app), in one place that is
+    tested, and a proxy host name is looked up again while uvicorn's list is fixed at start."""
     import uvicorn
 
     return uvicorn.Config(app, host=settings.host, port=settings.port, log_level='info',
-                          access_log=False)
+                          access_log=False, proxy_headers=False)
 
 
 def main():

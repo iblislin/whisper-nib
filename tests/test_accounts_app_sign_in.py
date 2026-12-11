@@ -14,6 +14,7 @@ Run: REQUIRE_GATEWAY_DEPS=1 PYTHONPATH=src:server ~/venv/whisper-nib-gateway/bin
 import json
 import logging
 import os
+import re
 import secrets
 import sqlite3
 import sys
@@ -34,6 +35,11 @@ if not MISSING:
     from accounts import app as accounts_app
     from accounts import app_codes, oidc
     from accounts import session as session_mod
+
+def txn_of(page):
+    """The transaction id the consent form carries (see ConsentSwapTest)."""
+    return re.search(r'name="txn" value="([^"]+)"', page).group(1)
+
 
 REDIRECT = 'http://127.0.0.1:49152/callback'
 STATE = 'S' * 32
@@ -101,10 +107,16 @@ class AppCase(base.AccountsCase):
     def consent_page(self, client=None):
         return (client or self.client).get('/app/consent')
 
+    def consent_form(self, client=None):
+        """The hidden fields of the consent form as the page the browser shows carries them."""
+        page = self.consent_page(client).text
+        return {'csrf': base.csrf_of(page), 'txn': txn_of(page)}
+
     def confirm(self, client=None, decision='allow', csrf=None, **form):
         client = client or self.client
-        data = {'csrf': base.csrf_of(self.consent_page(client).text) if csrf is None else csrf,
-                'decision': decision, **form}
+        data = {**self.consent_form(client), 'decision': decision, **form}
+        if csrf is not None:
+            data['csrf'] = csrf
         return client.post('/app/authorize/confirm', data=data)
 
     def cookie_session(self, client=None):
@@ -326,10 +338,9 @@ class ConfirmTest(AppCase):
 
     def test_a_transaction_older_than_the_login_window_is_400(self):
         self.app_sign_in()
-        token = base.csrf_of(self.consent_page().text)
+        form = self.consent_form()
         self.clock.now += accounts_app.LOGIN_TTL_S + 1
-        response = self.client.post('/app/authorize/confirm', data={
-            'csrf': token, 'decision': 'allow'})
+        response = self.client.post('/app/authorize/confirm', data={**form, 'decision': 'allow'})
         self.assertEqual(response.status_code, 400)
         self.assertEqual(self.codes_in_db(), 0)
 
@@ -350,12 +361,11 @@ class ConfirmTest(AppCase):
 
     def test_the_transaction_is_used_up(self):
         self.app_sign_in()
-        token = base.csrf_of(self.consent_page().text)
-        self.assertEqual(self.confirm(csrf=token).status_code, 303)
+        form = self.consent_form()
+        self.assertEqual(self.confirm().status_code, 303)
         self.assertNotIn('app', self.cookie_session())               # gone from the cookie
         self.assertEqual(self.consent_page().status_code, 400)
-        again = self.client.post('/app/authorize/confirm', data={'csrf': token,
-                                                                  'decision': 'allow'})
+        again = self.client.post('/app/authorize/confirm', data={**form, 'decision': 'allow'})
         self.assertEqual(again.status_code, 400)
         self.assertEqual(self.codes_in_db(), 1)                      # still only the first
 
@@ -373,7 +383,7 @@ class ConfirmTest(AppCase):
     def test_an_unknown_decision_issues_nothing(self):
         self.app_sign_in()
         for decision in ('', 'ALLOW', 'yes', None):
-            data = {'csrf': base.csrf_of(self.consent_page().text)}
+            data = self.consent_form()
             if decision is not None:
                 data['decision'] = decision
             response = self.client.post('/app/authorize/confirm', data=data)
@@ -418,6 +428,95 @@ class ConfirmTest(AppCase):
         self.app_sign_in(client=client, sub='bob')
         self.confirm(client)
         self.assertEqual(self.codes_in_db(), 1)
+
+
+class ConsentSwapTest(AppCase):
+    """What the person approves is what the page showed them. A second /app/authorize in the
+    same browser (another tab, a page that opens the link) replaces the transaction in the
+    session cookie; a click on the page that was already open must not approve the replacement."""
+
+    EVIL = {'redirect_uri': 'http://127.0.0.1:50000/callback', 'state': 'E' * 32,
+            'device_name': 'Evil laptop',
+            'code_challenge': oidc.pkce_challenge('e' * 64)}
+
+    def test_the_form_carries_a_transaction_id_that_differs_between_requests(self):
+        self.app_sign_in()
+        first = txn_of(self.consent_page().text)
+        self.assertGreaterEqual(len(first), 16)
+        self.assertEqual(txn_of(self.consent_page().text), first)       # stable for one request
+        self.authorize()
+        self.assertNotEqual(txn_of(self.consent_page().text), first)
+
+    def test_a_second_authorize_between_the_page_and_the_click_cannot_swap_the_transaction(self):
+        self.app_sign_in(device_name='DESKTOP-01')
+        shown = self.consent_form()                                 # what the person was shown
+        self.authorize(**self.EVIL)                                 # then another request lands
+        response = self.client.post('/app/authorize/confirm', data={**shown, 'decision': 'allow'})
+        self.assertEqual(response.status_code, 400)
+        self.assertNotIn('location', response.headers)
+        self.assertEqual(self.codes_in_db(), 0)
+        self.assertEqual(self.audit('app_code_issued'), [])
+
+    def test_cancel_is_held_to_the_same_rule(self):
+        self.app_sign_in()
+        shown = self.consent_form()
+        self.authorize(**self.EVIL)
+        response = self.client.post('/app/authorize/confirm', data={**shown, 'decision': 'cancel'})
+        self.assertEqual(response.status_code, 400)
+        self.assertNotIn('location', response.headers)
+        self.assertEqual(self.consent_page().status_code, 200)       # the new request is untouched
+
+    def test_what_the_person_sees_next_is_the_new_request_and_only_that_one_is_approved(self):
+        self.app_sign_in()
+        self.authorize(**self.EVIL)
+        page = self.consent_page().text
+        self.assertIn('Evil laptop', page)
+        self.assertIn('50000', page)
+        response = self.confirm()
+        location = response.headers['location']
+        self.assertTrue(location.startswith('http://127.0.0.1:50000/callback?'), location)
+
+    def test_a_replacement_is_announced_on_the_page(self):
+        self.app_sign_in()
+        self.assertNotIn('replaced', self.consent_page().text)          # nothing was replaced
+        self.authorize(**self.EVIL)
+        page = self.consent_page().text
+        self.assertIn('replaced an earlier request', page)
+        self.assertIn('ui warning message', page)
+
+    def test_a_request_after_the_earlier_one_expired_replaces_nothing(self):
+        self.app_sign_in()
+        self.clock.now += accounts_app.LOGIN_TTL_S + 1
+        self.sign_in()                                              # a fresh sign-in
+        self.authorize(**self.EVIL)
+        self.assertNotIn('replaced', self.consent_page().text)
+
+    def test_a_missing_or_wrong_transaction_id_is_refused(self):
+        self.app_sign_in()
+        good = self.consent_form()
+        for txn in (None, '', 'wrong', good['txn'] + 'x', good['txn'][:-1], good['txn'].upper()):
+            data = {'csrf': good['csrf'], 'decision': 'allow'}
+            if txn is not None:
+                data['txn'] = txn
+            with self.subTest(txn=txn):
+                self.assertEqual(self.client.post('/app/authorize/confirm', data=data).status_code,
+                                 400)
+        self.assertEqual(self.codes_in_db(), 0)
+        self.assertEqual(self.confirm().status_code, 303)           # the right one still works
+
+    def test_the_id_is_not_the_csrf_token_or_anything_a_url_carries(self):
+        self.app_sign_in()
+        page = self.consent_page().text
+        self.assertNotEqual(txn_of(page), base.csrf_of(page))
+        self.assertNotIn(txn_of(page), self.authorize().headers.get('location', ''))
+
+    def test_a_rejected_new_device_name_keeps_the_same_id_on_the_page_shown_again(self):
+        self.app_sign_in()
+        shown = self.consent_form()
+        response = self.client.post('/app/authorize/confirm', data={
+            **shown, 'decision': 'allow', 'device_name': 'x' * 101})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(txn_of(response.text), shown['txn'])
 
 
 # ---- S5: /app/token and /app/revoke -----------------------------------------------------------
@@ -708,6 +807,106 @@ class RateLimitTest(TokenCase):
         self.assertEqual(first.post('/app/token', data={}).status_code, 429)
         self.assertEqual(second.post('/app/token', data={}).status_code, 400)
 
+    # ---- who may say which address a request came from (behind Traefik) ----------------------
+
+    PEER = '192.0.2.1'                  # documentation addresses (RFC 5737)
+    REAL = '203.0.113.7'
+
+    def proxied_app(self, resolver=None, **settings):
+        return accounts_app.create_app(
+            self.settings(**settings), http_client=base.fake.http_client(*self.idps.values()),
+            clock=self.clock, resolver=resolver)
+
+    def counted_as(self, app, peer, forwarded=None):
+        """The address the service counted one /app/token request under, when it came from
+        `peer` carrying `forwarded` as X-Forwarded-For."""
+        client = self.from_address(app, peer)
+        headers = {} if forwarded is None else {'X-Forwarded-For': forwarded}
+        self.assertEqual(client.post('/app/token', data={}, headers=headers).status_code, 400)
+        (kind, address), = app.state.rate_table
+        self.assertEqual(kind, 'token')
+        return address
+
+    def test_behind_a_trusted_proxy_the_limit_counts_the_real_client(self):
+        app = self.proxied_app(trusted_proxies=self.PEER)
+        self.assertEqual(self.counted_as(app, self.PEER, self.REAL), self.REAL)
+
+    def test_a_client_that_is_not_a_trusted_proxy_cannot_choose_its_address(self):
+        app = self.proxied_app(trusted_proxies=self.PEER)
+        self.assertEqual(self.counted_as(app, '198.51.100.9', self.REAL), '198.51.100.9')
+
+    def test_by_default_no_one_is_trusted(self):
+        app = self.proxied_app()
+        self.assertEqual(self.counted_as(app, self.PEER, self.REAL), self.PEER)
+
+    def test_the_rightmost_address_that_is_not_a_proxy_is_the_client(self):
+        # Traefik appends the address it saw; whatever the client sent comes before it
+        app = self.proxied_app(trusted_proxies=self.PEER)
+        for header, expected in ((self.REAL, self.REAL),
+                                 ('198.51.100.66, ' + self.REAL, self.REAL),
+                                 (self.REAL + ', ' + self.PEER, self.REAL),
+                                 ('2001:db8::5', '2001:db8::5'),
+                                 ('garbage', self.PEER), ('', self.PEER),
+                                 (self.REAL + ', not-an-address', self.PEER),
+                                 (self.PEER, self.PEER)):
+            with self.subTest(header=header):
+                app.state.rate_table.clear()
+                self.assertEqual(self.counted_as(app, self.PEER, header), expected)
+
+    def test_a_trusted_proxy_that_sends_no_header_is_counted_as_itself(self):
+        app = self.proxied_app(trusted_proxies=self.PEER)
+        self.assertEqual(self.counted_as(app, self.PEER), self.PEER)
+
+    def test_a_proxy_named_by_host_is_looked_up_again_so_a_new_container_address_works(self):
+        answers = {'traefik': {'192.0.2.10'}}
+        asked = []
+
+        def resolver(name):
+            asked.append(name)
+            return answers[name]
+        app = self.proxied_app(resolver=resolver, trusted_proxies='traefik')
+        self.assertEqual(self.counted_as(app, '192.0.2.10', self.REAL), self.REAL)
+        app.state.rate_table.clear()
+        answers['traefik'] = {'192.0.2.20'}                  # the proxy was recreated
+        self.assertEqual(self.counted_as(app, '192.0.2.20', self.REAL), '192.0.2.20')   # not yet
+        app.state.rate_table.clear()
+        self.clock.now += accounts_app.PROXY_RESOLVE_TTL_S + 1
+        self.assertEqual(self.counted_as(app, '192.0.2.20', self.REAL), self.REAL)
+        app.state.rate_table.clear()
+        self.assertEqual(self.counted_as(app, '192.0.2.10', self.REAL), '192.0.2.10')   # not any more
+        self.assertEqual(set(asked), {'traefik'})
+
+    def test_a_failed_lookup_keeps_the_last_good_answer_and_never_trusts_everyone(self):
+        calls = []
+
+        def resolver(name):
+            calls.append(name)
+            if len(calls) > 1:
+                raise OSError('no such host')
+            return {'192.0.2.10'}
+        app = self.proxied_app(resolver=resolver, trusted_proxies='traefik')
+        self.assertEqual(self.counted_as(app, '192.0.2.10', self.REAL), self.REAL)
+        self.clock.now += accounts_app.PROXY_RESOLVE_TTL_S + 1
+        app.state.rate_table.clear()
+        self.assertEqual(self.counted_as(app, '192.0.2.10', self.REAL), self.REAL)      # kept
+        app.state.rate_table.clear()
+        self.assertEqual(self.counted_as(app, '198.51.100.9', self.REAL), '198.51.100.9')
+
+    def test_a_host_that_does_not_resolve_trusts_nobody(self):
+        def resolver(name):
+            raise OSError('no such host')
+        app = self.proxied_app(resolver=resolver, trusted_proxies='traefik')
+        self.assertEqual(self.counted_as(app, self.PEER, self.REAL), self.PEER)
+
+    def test_a_wildcard_or_a_malformed_entry_is_refused_at_start(self):
+        for bad in ('*', '192.0.2.1, *', '0.0.0.0/0', 'host with space', 'a' * 300, 'http://x'):
+            with self.subTest(trusted_proxies=bad), self.assertRaises(accounts_app.KeyConfigError):
+                self.proxied_app(trusted_proxies=bad)
+
+    def test_uvicorn_does_not_rewrite_the_address_on_its_own(self):
+        # one place decides who is trusted: the service, from its own setting
+        config = accounts_app.uvicorn_config(self.settings(), self.make_app())
+        self.assertFalse(config.proxy_headers)
     def test_the_table_stays_bounded_under_a_flood_from_many_addresses(self):
         with mock.patch.object(accounts_app, 'RATE_TABLE_MAX', 4):
             app = self.make_app()

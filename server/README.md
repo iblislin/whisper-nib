@@ -128,6 +128,7 @@ lock).
 | `ACCOUNTING_DB` | the key database | where audit events go |
 | `SESSION_SECRET_FILE` | unset | file holding the cookie-signing secret (32 bytes or more); unset means a random one per process, so a restart signs everybody out |
 | `SESSION_HOURS`, `MAX_KEYS_PER_USER`, `MAX_KEY_DAYS` | `8`, `20`, unset (web form: 90) | session length, most active keys per person (counted and inserted in one transaction), longest expiry a person may pick on the web page; the form must name an expiry within it, and `0` allows keys that never expire. Unset (or empty) is not the same as writing `90`: only an explicitly set, non-zero value also caps the app keys below |
+| `TRUSTED_PROXIES` | empty | proxies (host names or addresses, comma-separated, no `*`) whose `X-Forwarded-For` the per-client rate limit of the app endpoints believes; see below |
 | `APP_KEY_DAYS` | `180` | lifetime of a key the app obtains through its browser sign-in (at least 1); the smaller of this and an explicit non-zero `MAX_KEY_DAYS` applies, and `MAX_KEY_DAYS=0` leaves it at this value |
 | `HOST`, `PORT` | `127.0.0.1`, `8002` | bind address |
 
@@ -174,8 +175,15 @@ that one HTTPS reply (`{key, key_id, prefix, expires}`, `Cache-Control: no-store
 redemption made. `POST /app/revoke` with `Authorization: Bearer <key>` revokes exactly that key
 (204; 401 for a key that is not valid). None of these answers carries CORS headers, so a web page
 cannot read them. Rates, per client address and minute: 10 for `/app/token`, 30 for
-`/app/authorize` (429 beyond, with `Retry-After`). Behind a reverse proxy the address is the
-proxy's unless uvicorn is told to trust its forwarding header (`FORWARDED_ALLOW_IPS`). The audit
+`/app/authorize` (429 beyond, with `Retry-After`). Behind a reverse proxy the peer address is the
+proxy's, so `TRUSTED_PROXIES` (comma-separated host names or addresses, never `*`; Compose sets the
+`traefik` service) names the proxies whose `X-Forwarded-For` is believed: the rightmost entry that
+is not a proxy is the client. A host name is looked up again every 30 seconds, so a recreated
+proxy container is still recognised; a failed lookup keeps the last good answer, and with no
+setting nobody is trusted (uvicorn's own forwarded-header handling is off). A second
+`/app/authorize` in the same browser replaces a pending request, but the consent form carries the
+id of the request it shows and `/app/authorize/confirm` refuses another one, so a page that was
+already open cannot approve the replacement; the new page says it replaced an earlier request. The audit
 log records `app_code_issued` (device, port), `key_issued` and `key_revoked` with `via: app`, and
 `app_code_reused` (the key that was revoked); never a key or a code. The gateway side is in
 `/health`: with `WHISPERNIB_ACCOUNTS_URL` set it adds `accounts: {url, app_sign_in}` so the app

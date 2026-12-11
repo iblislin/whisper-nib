@@ -71,6 +71,15 @@ class Settings(BaseSettings):
     # The smaller of this and an explicitly set, non-zero max_key_days applies.
     app_key_days: int = APP_KEY_DAYS
 
+    # Whose X-Forwarded-For header is believed (#48): reverse proxies in front of this service, as
+    # a comma-separated list of IP addresses and host names (a Compose service name such as
+    # `traefik`, looked up again every PROXY_RESOLVE_TTL_S seconds, so a recreated proxy
+    # container works). A request from one of them is counted, by the per-client rate limit of
+    # the app endpoints, under the address the proxy saw; from anyone else, under its own address.
+    # Empty: nobody is trusted. `*` and networks are refused: any container that can reach this
+    # port could then choose the address it is counted under.
+    trusted_proxies: str = ''
+
     host: str = '127.0.0.1'
     port: int = 8002
 
