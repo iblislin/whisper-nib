@@ -44,6 +44,11 @@ STOCK = {
     'large-v3-turbo': 'mobiuslabsgmbh/faster-whisper-large-v3-turbo',
 }
 SKIP = {'README.md', '.gitattributes'}      # not part of the model
+# Our own model: the GitHub release it is read from and the name its files carry there
+# (`<prefix><file name>`, listed in that release's SHA256SUMS.txt). Edit the written file to point
+# at another release (r4, ...): the app reads these four values and nothing else names the model.
+OWN = {'key': 'whisper-turbo-zhtw-r4', 'name': 'zhtw r4',
+       'tag': 'models-whisper-turbo-zhtw-r4', 'prefix': 'ct2-whisper-turbo-zhtw-r4-'}
 
 
 def get(url):
@@ -76,11 +81,14 @@ def entry(name, repo, pinned):
 
 
 def build(update):
-    pinned = {}
-    if not update and os.path.exists(OUT):
+    pinned, own = {}, OWN
+    if os.path.exists(OUT):
         with open(OUT, encoding='utf-8') as f:
-            pinned = {m['key']: m['revision'] for m in json.load(f)['models']}
-    return {'models': [entry(name, repo, pinned) for name, repo in STOCK.items()]}
+            old = json.load(f)
+        own = old.get('own', OWN)           # hand-edited: the release our own model comes from
+        if not update:
+            pinned = {m['key']: m['revision'] for m in old['models']}
+    return {'own': own, 'models': [entry(name, repo, pinned) for name, repo in STOCK.items()]}
 
 
 def main():

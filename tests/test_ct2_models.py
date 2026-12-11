@@ -41,7 +41,7 @@ class Catalogue(unittest.TestCase):
     def test_our_own_model_is_the_first_row_then_the_original_sizes(self):
         rows = ct2_models.catalogue()
         self.assertEqual(rows[0].origin, ct2_models.WHISPERNIB)
-        self.assertEqual(rows[0].key, ct2_models.OWN_KEY)
+        self.assertEqual(rows[0].key, ct2_models.own_model().key)
         stock = rows[1:]
         self.assertEqual([s.origin for s in stock], [ct2_models.OPENAI] * len(stock))
         self.assertEqual([s.key for s in stock][:2], ['tiny', 'tiny.en'])
@@ -161,7 +161,7 @@ class Check(Temp):
         own = ct2_models.own_model()
         self.assertIsNone(ct2_models.expected_digest(own))
         self.assertEqual(ct2_models.expected_digest(
-            own, {ct2_models.OWN_PREFIX + 'model.bin': 'ab' * 32}), 'ab' * 32)
+            own, {own.prefix + 'model.bin': 'ab' * 32}), 'ab' * 32)
 
 
 class Download(Temp):
@@ -240,8 +240,30 @@ class OurOwnModel(unittest.TestCase):
     def release(self, names):
         return {'assets': [{'name': n, 'size': 10, 'state': 'uploaded'} for n in names]}
 
+    def test_which_release_and_which_assets_is_data_in_the_catalogue_file(self):
+        own = ct2_models.own_model()
+        self.assertEqual(ct2_models.catalogue()[0], own)
+        self.assertEqual((own.origin, own.source), (ct2_models.WHISPERNIB, 'release'))
+        data = ct2_models._read_catalogue()['own']
+        self.assertEqual((own.key, own.name, own.tag, own.prefix),
+                         (data['key'], data['name'], data['tag'], data['prefix']))
+        self.assertTrue(own.prefix.startswith('ct2-') and own.prefix.endswith('-'))
+        self.assertIn(own.key.split('-')[-1], own.tag)        # the release of the same round
+
+    def test_pointing_it_at_another_round_changes_the_release_the_assets_and_the_folder(self):
+        r5 = ct2_models.Ct2Spec('whisper-turbo-zhtw-r5', 'zhtw r5', ct2_models.WHISPERNIB,
+                                'release', None, None, (), True, 'models-r5', 'ct2-r5-')
+        with mock.patch.object(ct2_models, '_OWN', r5):
+            self.assertIs(ct2_models.own_model(), r5)
+            self.assertEqual(ct2_models.catalogue()[0].key, 'whisper-turbo-zhtw-r5')
+            found = ct2_models.own_assets(self.release(['ct2-r5-model.bin', 'ct2-r5-config.json',
+                                                        'ct2-whisper-turbo-zhtw-r4-model.bin']))
+            self.assertEqual(sorted(found), ['config.json', 'model.bin'])
+            self.assertEqual(ct2_models.expected_digest(r5, {'ct2-r5-model.bin': 'cd' * 32}),
+                             'cd' * 32)
+
     def test_its_files_are_the_release_assets_with_the_prefix_and_model_bin_is_required(self):
-        p = ct2_models.OWN_PREFIX
+        p = ct2_models.own_model().prefix
         found = ct2_models.own_assets(self.release(
             [p + 'model.bin', p + 'config.json', 'ggml-x.bin', 'SHA256SUMS.txt']))
         self.assertEqual(sorted(found), ['config.json', 'model.bin'])
@@ -269,11 +291,12 @@ class OurOwnModel(unittest.TestCase):
         seen = []
         folder = ct2_models.download_own(Client(), assets, {'name': 'SHA256SUMS.txt'}, root,
                                          progress=lambda d, t: seen.append((d, t)))
-        self.assertEqual(folder, os.path.join(root, ct2_models.OWN_KEY))
+        key = ct2_models.own_model().key
+        self.assertEqual(folder, os.path.join(root, key))
         self.assertEqual(calls[0], 'model.bin')                  # the weights first
         self.assertEqual(sorted(os.listdir(folder)), ['config.json', 'model.bin'])
         self.assertEqual(seen[-1], (20, 20))
-        self.assertEqual(os.listdir(root), [ct2_models.OWN_KEY])      # no .part
+        self.assertEqual(os.listdir(root), [key])      # no .part
 
 
 if __name__ == '__main__':

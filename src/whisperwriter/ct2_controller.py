@@ -109,17 +109,15 @@ class Ct2ModelController(QObject):
         return (self.listing is not None and bool(self.listing.assets)
                 and self._ensure_client() is not None)
 
-    def own_unavailable_reason(self):
-        """Why our own model cannot be downloaded (one sentence), or ''."""
-        if self.listing is None:
-            return self.list_error or ''
-        if self._ensure_client() is None:
-            return translate(
-                'ct2_controller', 'This build cannot read the models release ({reason}).'
-            ).format(reason=self.client_reason)
-        if not self.listing.assets:
-            return translate('ct2_controller', 'The models release does not carry this model yet.')
-        return ''
+    def published(self, key):
+        """Whether the release carries the row's files (a stock model is always `published`):
+        the list shows our own model's row only then, or when a copy is on this computer."""
+        spec = ct2_models.spec_of(key)
+        if spec is None:
+            return False
+        if spec.source == 'hf':
+            return True
+        return self.listing is not None and bool(self.listing.assets)
 
     # -- the listing (our own model) -----------------------------------------------------------
     def _ensure_client(self):
@@ -143,9 +141,16 @@ class Ct2ModelController(QObject):
         self.listing_busy = True
         self.start_checks()
 
+        own = ct2_models.own_model()
+
         def read():
-            release = client.release_by_tag(models.MODELS_TAG)
-            assets = ct2_models.own_assets(release)
+            try:
+                release = client.release_by_tag(own.tag)
+            except updater.HttpStatusError as e:
+                if e.code == 404:           # no such release yet: the model is not published
+                    return Ct2Listing({}, None, {})
+                raise
+            assets = ct2_models.own_assets(release, own)
             sums = next((a for a in release.get('assets', [])
                          if a.get('name') == models.SUMS_FILE), None)
             if not assets or sums is None:
@@ -247,7 +252,7 @@ class Ct2ModelController(QObject):
 
             def run():
                 return ct2_models.download_own(client, listing.assets, listing.sums_asset,
-                                               self.dest_root(), progress, event)
+                                               self.dest_root(), progress, event, spec=spec)
         updater.Worker(run, lambda path, error: self._downloadFinished.emit(key, path, error)
                        ).start()
         return True

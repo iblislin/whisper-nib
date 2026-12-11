@@ -10,11 +10,12 @@ A CT2 model is a FOLDER (model.bin, config.json, tokenizer.json, ...). The catal
   to one commit of their Hugging Face repository with every file's size and SHA-256 written
   down in ct2_catalogue.json (tools/ct2_catalogue.py regenerates it): the app downloads exactly
   those bytes and checks each file before the folder is put in place;
-- our own whisper-turbo-zhtw model (origin `whispernib`), read from the models release
-  (models.MODELS_TAG) like the whisper.cpp ones: its files are release assets named
-  `ct2-whisper-turbo-zhtw-r3.2-<file name>` (model.bin, config.json, ...), listed with their
-  SHA-256 in the release's SHA256SUMS.txt. Until the assets are uploaded the row says so and
-  offers no download.
+- our own whisper-turbo-zhtw model (origin `whispernib`), read from a GitHub release like the
+  whisper.cpp ones: its files are release assets named `<prefix><file name>` (model.bin,
+  config.json, ...), listed with their SHA-256 in that release's SHA256SUMS.txt. Which release
+  (`tag`), which prefix and the model's key and name are DATA, the `own` entry of
+  ct2_catalogue.json, so a new round of the model (r4, ...) is a one-line edit there. Until the
+  assets are uploaded the row is not shown (a copy already on this computer still is).
 
 Every model lives in the app's models folder, in `<models dir>/ct2/<key>/` (models.models_dir();
 whisper.cpp's files stay where they are), is written to `<key>.part` first and renamed in one
@@ -47,14 +48,12 @@ CHUNK = 1 << 20
 # faster-whisper's own aliases (faster_whisper.utils._MODELS): the same model under two names
 ALIASES = {'large': 'large-v3', 'turbo': 'large-v3-turbo'}
 
-# our own model: release assets `<prefix><file name>` of the models release
-OWN_KEY = 'whisper-turbo-zhtw-r3.2'
-OWN_NAME = 'zhtw r3.2'          # whisper-turbo-zhtw r3.2: the list's group says it is ours
-OWN_PREFIX = 'ct2-whisper-turbo-zhtw-r3.2-'
-
 Ct2File = collections.namedtuple('Ct2File', 'path size sha256')
-Ct2Spec = collections.namedtuple('Ct2Spec', 'key name origin source repo revision files recommended')
-# source: 'hf' (a pinned Hugging Face revision, files known) or 'release' (the models release)
+Ct2Spec = collections.namedtuple(
+    'Ct2Spec', 'key name origin source repo revision files recommended tag prefix',
+    defaults=(None, None))
+# source: 'hf' (a pinned Hugging Face revision, files known) or 'release' (a GitHub release: its
+# `tag`, and `prefix` the assets' names start with)
 
 
 def stock_key(name):
@@ -62,17 +61,27 @@ def stock_key(name):
     return ALIASES.get(name, name)
 
 
-def _load_stock():
+def _read_catalogue():
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), CATALOGUE_FILE)
     with open(path, encoding='utf-8') as f:
-        data = json.load(f)
+        return json.load(f)
+
+
+def _load_stock():
     return [Ct2Spec(m['key'], m['key'], OPENAI, 'hf', m['repo'], m['revision'],
                     tuple(Ct2File(x['path'], x['size'], x['sha256']) for x in m['files']),
                     m['key'] == 'large-v3-turbo')
-            for m in data['models']]
+            for m in _read_catalogue()['models']]
+
+
+def _load_own():
+    own = _read_catalogue()['own']
+    return Ct2Spec(own['key'], own['name'], WHISPERNIB, 'release', None, None, (), True,
+                   own['tag'], own['prefix'])
 
 
 _STOCK = None
+_OWN = None
 
 
 def stock_models():
@@ -83,7 +92,12 @@ def stock_models():
 
 
 def own_model():
-    return Ct2Spec(OWN_KEY, OWN_NAME, WHISPERNIB, 'release', None, None, (), True)
+    """Our own model's row: its key, name, release tag and asset prefix are the `own` entry of
+    ct2_catalogue.json."""
+    global _OWN
+    if _OWN is None:
+        _OWN = _load_own()
+    return _OWN
 
 
 def catalogue():
@@ -159,7 +173,7 @@ def expected_digest(spec, sums=None):
     release's SHA256SUMS.txt ({asset name: digest}) for ours; None when unknown."""
     if spec.source == 'hf':
         return next((f.sha256 for f in spec.files if f.path == WEIGHTS), None)
-    return (sums or {}).get(OWN_PREFIX + WEIGHTS)
+    return (sums or {}).get((spec.prefix or '') + WEIGHTS)
 
 
 def check_local(spec, expected, cache=None, environ=None, cancel=None):
@@ -185,15 +199,16 @@ def check_local(spec, expected, cache=None, environ=None, cancel=None):
 
 # --- the models release (our own model) ---------------------------------------------------------
 
-def own_assets(release):
-    """{file name: asset} of our model in a models release JSON (`ct2-whisper-turbo-zhtw-r3.2-<name>`
-    assets that are uploaded), or {} unless model.bin is among them."""
+def own_assets(release, spec=None):
+    """{file name: asset} of our model (`spec`, default `own_model()`) in a release JSON: the
+    uploaded assets named `<spec.prefix><file name>`; {} unless model.bin is among them."""
+    prefix = (spec or own_model()).prefix
     found = {}
     for asset in (release or {}).get('assets') or []:
         name = asset.get('name') or ''
-        if (isinstance(asset, dict) and name.startswith(OWN_PREFIX) and name != OWN_PREFIX
+        if (isinstance(asset, dict) and name.startswith(prefix) and name != prefix
                 and asset.get('state', 'uploaded') == 'uploaded'):
-            found[name[len(OWN_PREFIX):]] = asset
+            found[name[len(prefix):]] = asset
     return found if WEIGHTS in found else {}
 
 
@@ -287,14 +302,15 @@ def download_stock(spec, dest_root=None, progress=None, cancel=None, opener=None
 
 
 def download_own(client, assets, sums_asset, dest_root=None, progress=None, cancel=None,
-                 disk_usage=shutil.disk_usage):
-    """Download our model's release assets into `<dest_root>/<OWN_KEY>` through the release
-    client (`fetch_verified`: each file against SHA256SUMS.txt) and return that folder; the same
-    all-or-nothing rules as `download_stock`. `assets` is {file name: asset}."""
+                 disk_usage=shutil.disk_usage, spec=None):
+    """Download our model's (`spec`, default `own_model()`) release assets into
+    `<dest_root>/<key>` through the release client (`fetch_verified`: each file against
+    SHA256SUMS.txt) and return that folder; the same all-or-nothing rules as `download_stock`.
+    `assets` is {file name: asset}."""
     updater = _updater()
     dest_root = dest_root or ct2_root()
     os.makedirs(dest_root, exist_ok=True)
-    final = os.path.join(dest_root, OWN_KEY)
+    final = os.path.join(dest_root, (spec or own_model()).key)
     part = final + '.part'
     total = sum(int(a.get('size') or 0) for a in assets.values())
     updater.check_disk_space(dest_root, total + models.DISK_SLACK, disk_usage)

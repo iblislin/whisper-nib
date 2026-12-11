@@ -63,7 +63,6 @@ STATE_TEXT = {
     'mismatch': QT_TRANSLATE_NOOP('model_list', 'Checksum mismatch'),
     'verifying': QT_TRANSLATE_NOOP('model_list', 'Checking…'),
     'failed': QT_TRANSLATE_NOOP('model_list', 'Download failed'),
-    'unavailable': QT_TRANSLATE_NOOP('model_list', 'Not published yet'),
 }
 DOWNLOADING = QT_TRANSLATE_NOOP('model_list', 'Downloading {percent}%')
 DOWNLOADING_START = QT_TRANSLATE_NOOP('model_list', 'Downloading…')
@@ -175,9 +174,11 @@ class ModelList(QWidget):
         rows = []
         self.row_of = {}            # key -> its row of the table (a group's title takes a row)
         self.group_rows = []        # the rows that only name a group
+        self.group_members = {}     # a group's title row -> the keys under it
         for title, group in self.groups():
             if title:
                 self.group_rows.append(len(rows))
+                self.group_members[len(rows)] = [s.key for s in group]
                 rows.append([title, '', '', ''])
             for spec in group:
                 cell = StateCell(wrap=self.compact)
@@ -259,10 +260,10 @@ class ModelList(QWidget):
         controller = self.controller
         return controller is not None and controller.can_download()
 
-    def unavailable_reason(self, spec):
-        """Why a row cannot be downloaded at all (one sentence), or ''; such a row is in the
-        state 'unavailable'."""
-        return ''
+    def row_hidden(self, spec):
+        """Whether the row is left out for now (our own CT2 model while its release does not
+        carry it); a group whose rows are all hidden hides its title too."""
+        return False
 
     def row_size(self, path):
         """The size of a local file (a folder: its weights) in bytes."""
@@ -360,6 +361,7 @@ class ModelList(QWidget):
             self.table.set_text(self.row_of[spec.key], 1, self.size_text(spec))
             self._show_state(spec, state)
             self._show_button(spec, state, self.can_download_row(spec))
+        self._show_rows()
         reason = None
         if controller is None:
             reason = tr(NO_CONTROLLER)
@@ -371,6 +373,18 @@ class ModelList(QWidget):
         self.folder_label.set_full_text(tr(FOLDER).format(folder=folder))
         self.folder_label.setToolTip(folder)
         self._fit_columns()
+
+    def _show_rows(self):
+        """Leave out the rows `row_hidden` names, and a group none of whose rows is shown."""
+        hidden = {spec.key: self.row_hidden(spec) for spec in self.specs}
+        self.hidden_keys = {key for key, gone in hidden.items() if gone}
+        for key, gone in hidden.items():
+            for column in range(self.table.column_count()):
+                self.table.cell(self.row_of[key], column).setVisible(not gone)
+        for row, keys in self.group_members.items():
+            shown = any(not hidden[key] for key in keys)
+            for column in range(self.table.column_count()):
+                self.table.cell(row, column).setVisible(shown)
 
     def _fit_columns(self):
         """The name and size columns as wide as their widest cell unwrapped (as the 狀態 page's
@@ -402,7 +416,7 @@ class ModelList(QWidget):
                 cell = self.table.cell(r, column)
                 wrapped = cell.wordWrap()
                 cell.setWordWrap(False)
-                text = cell.text().replace('​', '')
+                text = cell.text().replace(chr(0x200b), '')
                 padding = cell.sizeHint().width() - cell.fontMetrics().horizontalAdvance(text)
                 cell.setWordWrap(wrapped)
                 piece = max((cell.fontMetrics().horizontalAdvance(p)
@@ -443,8 +457,6 @@ class ModelList(QWidget):
                 tip = self.controller.error(spec.key)
             elif state == 'mismatch':
                 tip = tr(MISMATCH_TIP)
-            elif state == 'unavailable':
-                tip = self.unavailable_reason(spec)
         cell.label.setText(text)
         cell.label.setToolTip(tip)
 
@@ -468,10 +480,9 @@ class ModelList(QWidget):
             button.setText('' if self.compact else tr(DOWNLOAD))
             button.setAccessibleName(tr(DOWNLOAD))
             busy = self.controller is not None and self.controller.downloading
-            button.setEnabled(can_download and not busy and state != 'unavailable')
-            usable = can_download and state != 'unavailable'
-            button.setToolTip((tr(DOWNLOAD) if self.compact else '') if usable
-                              else self.unavailable_reason(spec) or self.message.text())
+            button.setEnabled(can_download and not busy)
+            button.setToolTip((tr(DOWNLOAD) if self.compact else '') if can_download
+                              else self.message.text())
             self._style(button, primary=spec.recommended and state == 'absent', download=True)
 
     @staticmethod
@@ -552,7 +563,7 @@ class Ct2ModelList(ModelList):
     def row_name(self, spec):
         # a size such as medium.en may break after its dot in the narrowest window (a zero-width
         # space; the text a person reads is spec.name)
-        return re.sub(r'\.(?=[a-z])', '.​', spec.name)
+        return re.sub(r'\.(?=[a-z])', lambda m: '.' + chr(0x200b), spec.name)
 
     def row_tip(self, spec):
         return tr(STOCK_TIP).format(repo=spec.repo) if spec.repo else tr(OWN_TIP)
@@ -570,17 +581,16 @@ class Ct2ModelList(ModelList):
         controller = self.controller
         return controller is not None and controller.can_download_key(spec.key)
 
-    def unavailable_reason(self, spec):
+    def row_hidden(self, spec):
+        """Our own model's row is shown once the release carries it, or while a copy is on this
+        computer or a download of it runs; a stock row always is."""
         controller = self.controller
-        if spec.source != 'release' or controller is None:
-            return ''
-        return controller.own_unavailable_reason()
-
-    def state_of(self, spec, in_use):
-        state = super().state_of(spec, in_use)
-        if state == 'absent' and self.unavailable_reason(spec):
-            return 'unavailable'
-        return state
+        if spec.source != 'release':
+            return False
+        if self.local_files(spec):
+            return False
+        return controller is None or not (controller.published(spec.key)
+                                          or controller.download_key == spec.key)
 
     def folder(self):
         controller = self.controller

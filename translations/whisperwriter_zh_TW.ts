@@ -1433,14 +1433,6 @@ The third-party components shipped with the program and the full texts of their 
 <context>
     <name>ct2_controller</name>
     <message>
-        <source>This build cannot read the models release ({reason}).</source>
-        <translation>這個版本無法讀取模型 release（{reason}）。</translation>
-    </message>
-    <message>
-        <source>The models release does not carry this model yet.</source>
-        <translation>模型 release 還沒有這個模型。</translation>
-    </message>
-    <message>
         <source>Could not read the models release: {error}</source>
         <translation>無法讀取模型 release：{error}</translation>
     </message>
@@ -1943,10 +1935,6 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Download failed</source>
         <translation>下載失敗</translation>
-    </message>
-    <message>
-        <source>Not published yet</source>
-        <translation>尚未發佈</translation>
     </message>
     <message>
         <source>Downloading {percent}%</source>

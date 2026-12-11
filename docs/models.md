@@ -133,12 +133,18 @@ of stock sizes. Same states, actions and screen logic as the whisper.cpp list; w
    `tools/ct2_catalogue.py`; a large file's digest is Hugging Face's `lfs.oid`, a small file is
    hashed after its git blob id was checked). No token and no GitHub are needed for them. A list
    refuses a file whose size or digest differs, so a changed upstream file cannot slip in.
-3. **Our own model comes from the models release** (`models.MODELS_TAG`), like the whisper.cpp ones:
-   its files are the assets `ct2-whisper-turbo-zhtw-r3.2-<file name>` (`model.bin`, `config.json`,
+3. **Our own model comes from a GitHub release, named by DATA**: the `own` entry of
+   `ct2_catalogue.json` gives the model's `key` (its folder `<models dir>/ct2/<key>/`), its `name`
+   (what the row reads), the release `tag` and the asset name `prefix`; moving to the next round of
+   the model (r4 now, r5 later) is a one-line edit of that file (`tools/ct2_catalogue.py` keeps
+   it). Its files are the assets `<prefix><file name>` (`model.bin`, `config.json`,
    `tokenizer.json`, `vocabulary.json`, `preprocessor_config.json`, the output of
-   `tools/gpu-train/merge_and_convert.sh`), each listed with its SHA-256 in `SHA256SUMS.txt`.
-   **Until the maintainer uploads them the row says 尚未發佈** and offers no download; a folder
-   put under `<models dir>/ct2/whisper-turbo-zhtw-r3.2/` by hand is found and used.
+   `tools/gpu-train/merge_and_convert.sh`) of that release, each listed with its SHA-256 in the
+   release's `SHA256SUMS.txt`, read through the same client as the whisper.cpp listing. **Until the
+   maintainer uploads them the row, and its group title, are not shown** (a release that does not
+   exist yet, HTTP 404, is not an error); a folder put under `<models dir>/ct2/<key>/` by hand is
+   found and its row shown. Today: tag `models-whisper-turbo-zhtw-r4`, prefix
+   `ct2-whisper-turbo-zhtw-r4-` (the tag is the planned one: confirm it when the release exists).
 4. **Old configurations keep working**: `local.model` (the old dropdown's stored size, `large` and
    `turbo` are aliases) is still read and saved but not shown; with no model path the row 「使用中」
    is the size it names (faster-whisper downloads it into its own cache when first used), and a

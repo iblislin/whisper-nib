@@ -1,4 +1,10 @@
 {
+ "own": {
+  "key": "whisper-turbo-zhtw-r4",
+  "name": "zhtw r4",
+  "tag": "models-whisper-turbo-zhtw-r4",
+  "prefix": "ct2-whisper-turbo-zhtw-r4-"
+ },
  "models": [
   {
    "key": "tiny",

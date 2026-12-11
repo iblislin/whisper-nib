@@ -19,6 +19,7 @@ The Hugging Face side is tests/ct2_support.FakeHuggingFace on 127.0.0.1; every f
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_ct2_model_list
 """
 import contextlib
+import hashlib
 import io
 import os
 import shutil
@@ -92,13 +93,45 @@ class Case(unittest.TestCase):
         self.addCleanup(redirect.__exit__, None, None, None)
         self.notes, self.installed = [], []
         self.release = {'assets': []}
+        self.asked_tags, self.release_error = [], None
+        self.own_files = {'model.bin': b'O' * 40000, 'config.json': b'{"own": 1}'}
 
         class Client:
+            """The GitHub side: the models release of the tag asked for, its SHA256SUMS.txt and
+            a download that writes the asset's bytes (the real one is updater.Updater)."""
+
             def release_by_tag(inner, tag):
+                self.asked_tags.append(tag)
+                if self.release_error is not None:
+                    raise self.release_error
                 return self.release
 
+            def open_asset(inner, asset):
+                body = self.sums_text.encode()
+                return contextlib.closing(io.BytesIO(body))
+
+            def fetch_verified(inner, asset, sums, final, need, progress=None, cancel=None,
+                               disk_usage=None):
+                data = self.own_files[asset['name'][len(self.own.prefix):]]
+                with open(final, 'wb') as f:
+                    f.write(data)
+                if progress:
+                    progress(len(data), len(data))
+                return final
+
         self.client = Client()
+        self.own = ct2_models.own_model()
+        self.sums_text = ''
         self.ctl = self.controller()
+
+    def publish(self):
+        """The release now carries our model: its assets and a SHA256SUMS.txt naming them."""
+        self.sums_text = ''.join(f'{hashlib.sha256(data).hexdigest()}  {self.own.prefix}{name}\n'
+                                 for name, data in self.own_files.items())
+        self.release = {'assets': [
+            {'name': self.own.prefix + name, 'size': len(data), 'state': 'uploaded'}
+            for name, data in self.own_files.items()
+        ] + [{'name': models.SUMS_FILE, 'size': len(self.sums_text), 'state': 'uploaded'}]}
 
     def controller(self, client='default'):
         client = self.client if client == 'default' else client
@@ -148,7 +181,7 @@ class Placement(Case):
         _w, _setting, panel = self.window()
         table = panel.table
         keys = panel.keys()
-        self.assertEqual(keys, [ct2_models.OWN_KEY, 'tiny', 'base'])
+        self.assertEqual(keys, [self.own.key, 'tiny', 'base'])
         titles = [table.cell(r, 0).text() for r in panel.group_rows]
         self.assertEqual(titles, ['WhisperNib', 'OpenAI 原版'])
         self.assertEqual(panel.group_rows, [0, 2])
@@ -163,7 +196,6 @@ class Placement(Case):
         _w, _setting, panel = self.window()
         self.assertEqual(panel.status_text('tiny'), '未下載')
         self.assertEqual(model_list.GROUP_OPENAI, 'OpenAI original')
-        self.assertEqual(model_list.STATE_TEXT['unavailable'], 'Not published yet')
 
 
 class WhatIsInUse(Case):
@@ -192,7 +224,7 @@ class WhatIsInUse(Case):
         os.makedirs(mine)
         _w, _setting, panel = self.window(**{MODEL_PATH: mine})
         self.assertEqual({k: panel.row_state(k) for k in panel.keys()},
-                         {ct2_models.OWN_KEY: 'absent', 'tiny': 'absent', 'base': 'absent'})
+                         {self.own.key: 'absent', 'tiny': 'absent', 'base': 'absent'})
 
     def test_the_old_name_is_still_stored_and_saved_untouched(self):
         w, _setting, _panel = self.window(**{'model_options.local.model': 'small'})
@@ -305,37 +337,105 @@ class Downloading(Case):
 
 
 class OurOwnModelRow(Case):
-    def test_until_the_release_carries_it_the_row_says_so_and_offers_no_download(self):
-        w, _setting, panel = self.window()
+    """Our own model is read from the release `own.tag` (the `own` entry of ct2_catalogue.json)
+    and its row is hidden until the release carries its files."""
+
+    def shown(self):
+        w, setting, panel = self.window()
         w.show()
         self.addCleanup(w.hide)
         self.assertTrue(pump(lambda: self.ctl.listing is not None))
-        self.assertEqual(panel.row_state(ct2_models.OWN_KEY), 'unavailable')
-        self.assertEqual(panel.status_text(ct2_models.OWN_KEY), '尚未發佈')
-        button = panel.button(ct2_models.OWN_KEY)
-        self.assertFalse(button.isEnabled())
-        self.assertEqual(button.toolTip(), '模型 release 還沒有這個模型。')
-        # the download is the icon alone, its text the accessible name and the tooltip when usable
-        self.assertEqual(button.text(), '')
-        self.assertEqual(button.accessibleName(), '下載')
+        APP.processEvents()
+        return w, setting, panel
 
-    def test_without_a_release_client_it_says_why(self):
+    def hidden(self, panel, key):
+        return all(panel.table.cell(panel.row_of[key], c).isHidden()
+                   for c in range(panel.table.column_count()))
+
+    def title_hidden(self, panel):
+        return panel.table.cell(panel.group_rows[0], 0).isHidden()
+
+    def test_it_asks_for_the_release_the_catalogue_names(self):
+        self.shown()
+        self.assertEqual(self.asked_tags, [self.own.tag])
+
+    def test_until_the_release_carries_it_its_row_and_group_title_are_not_shown(self):
+        _w, _setting, panel = self.shown()
+        self.assertTrue(self.hidden(panel, self.own.key))
+        self.assertTrue(self.title_hidden(panel))
+        self.assertFalse(self.hidden(panel, 'tiny'))                  # the originals stay
+        self.assertFalse(panel.table.cell(panel.group_rows[1], 0).isHidden())
+
+    def test_a_release_that_does_not_exist_yet_is_not_an_error(self):
+        from whisperwriter import updater
+        self.release_error = updater.HttpStatusError('GitHub answered HTTP 404', 404, True)
+        _w, _setting, panel = self.shown()
+        self.assertTrue(self.hidden(panel, self.own.key))
+        self.assertTrue(panel.message.isHidden())                     # no warning line
+        self.assertIsNone(self.ctl.list_error)
+
+    def test_any_other_failure_reading_the_release_is_shown_and_the_row_stays_hidden(self):
+        from whisperwriter import updater
+        self.release_error = updater.HttpStatusError('GitHub answered HTTP 500', 500, True)
+        w, _setting, panel = self.window()
+        w.show()
+        self.addCleanup(w.hide)
+        self.assertTrue(pump(lambda: self.ctl.list_error))
+        APP.processEvents()
+        self.assertFalse(panel.message.isHidden())
+        self.assertTrue(self.hidden(panel, self.own.key))
+
+    def test_without_a_release_client_the_row_stays_hidden_and_the_originals_work(self):
         self.ctl = self.controller(client=None)
-        w, _setting, panel = self.window()
-        w.show()
-        self.addCleanup(w.hide)
-        self.assertTrue(pump(lambda: self.ctl.listing is not None))
-        self.assertEqual(panel.row_state(ct2_models.OWN_KEY), 'unavailable')
-        self.assertIn('no token', panel.button(ct2_models.OWN_KEY).toolTip())
+        _w, _setting, panel = self.shown()
+        self.assertTrue(self.hidden(panel, self.own.key))
+        self.assertTrue(panel.button('tiny').isEnabled())
 
-    def test_a_local_copy_of_it_is_used_whatever_the_release_says(self):
-        folder = self.put_model(ct2_models.OWN_KEY, b'mine')
-        w, _setting, panel = self.window()
-        w.show()
-        self.addCleanup(w.hide)
-        self.assertTrue(pump(lambda: self.ctl.listing is not None))
-        self.assertTrue(pump(lambda: panel.row_state(ct2_models.OWN_KEY) == 'downloaded'))
-        self.assertEqual(ct2_models.local_folders(ct2_models.own_model()), [folder])
+    def test_once_the_release_carries_it_the_row_shows_with_its_size_and_a_download(self):
+        self.publish()
+        _w, _setting, panel = self.shown()
+        self.assertFalse(self.hidden(panel, self.own.key))
+        self.assertFalse(self.title_hidden(panel))
+        self.assertEqual(panel.row_state(self.own.key), 'absent')
+        self.assertTrue(panel.button(self.own.key).isEnabled())
+        # the release's size is known (not the dash of an unknown one)
+        self.assertNotEqual(panel.table.cell(panel.row_of[self.own.key], 1).text(), '—')
+
+    def test_it_downloads_into_the_folder_of_its_key_and_is_checked_against_the_release(self):
+        self.publish()
+        _w, _setting, panel = self.shown()
+        panel.button(self.own.key).click()
+        self.assertTrue(pump(lambda: panel.row_state(self.own.key) == 'downloaded'))
+        folder = os.path.join(self.dir, ct2_models.SUBDIR, self.own.key)
+        self.assertEqual(self.installed, [folder])
+        with open(os.path.join(folder, 'model.bin'), 'rb') as f:
+            self.assertEqual(f.read(), self.own_files['model.bin'])
+        # a folder that is not the release's file is flagged, from SHA256SUMS.txt
+        self.put_model(self.own.key, b'Z' * 40000)
+        self.ctl.start_checks()
+        self.assertTrue(pump(lambda: panel.row_state(self.own.key) == 'mismatch'))
+
+    def test_a_local_copy_shows_the_row_whatever_the_release_says(self):
+        folder = self.put_model(self.own.key, b'mine')
+        _w, _setting, panel = self.shown()
+        self.assertFalse(self.hidden(panel, self.own.key))
+        self.assertTrue(pump(lambda: panel.row_state(self.own.key) == 'downloaded'))
+        self.assertEqual(ct2_models.local_folders(self.own), [folder])
+        self.assertFalse(self.title_hidden(panel))
+
+    def test_another_round_is_a_catalogue_edit_only(self):
+        r5 = ct2_models.Ct2Spec('whisper-turbo-zhtw-r5', 'zhtw r5', ct2_models.WHISPERNIB,
+                                'release', None, None, (), True, 'models-r5', 'ct2-r5-')
+        with mock.patch.object(ct2_models, '_OWN', r5):
+            self.own = r5
+            self.ctl = self.controller()
+            self.publish()
+            _w, _setting, panel = self.shown()
+            self.assertEqual(self.asked_tags, ['models-r5'])
+            self.assertEqual(panel.keys()[0], 'whisper-turbo-zhtw-r5')
+            self.assertFalse(self.hidden(panel, 'whisper-turbo-zhtw-r5'))
+            self.assertEqual(panel.table.cell(panel.row_of['whisper-turbo-zhtw-r5'], 0).text(),
+                             'zhtw r5')
 
 
 if __name__ == '__main__':
