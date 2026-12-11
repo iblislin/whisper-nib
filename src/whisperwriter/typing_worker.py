@@ -19,8 +19,12 @@ import traceback
 class OrderedWorker:
     """Runs `submit()`ted callables one after another on a single background thread."""
 
-    def __init__(self, name='worker'):
+    def __init__(self, name='worker', on_error=None):
+        """`on_error(exception)`, when given, is called on the worker's thread for every job that
+        raised, after the traceback went to stderr (0.3.0 #69: main.py reports a failed paste
+        to the error log with it). A handler that raises is reported and ignored."""
         self._name = name
+        self._on_error = on_error
         self._jobs = queue.SimpleQueue()
         self._idle = threading.Condition()
         self._pending = 0                 # submitted and not yet finished
@@ -52,6 +56,14 @@ class OrderedWorker:
         self._closed = True
         self._jobs.put(None)
 
+    def _report(self, error):
+        if self._on_error is None:
+            return
+        try:
+            self._on_error(error)
+        except Exception:
+            traceback.print_exc()
+
     def _run(self):
         while True:
             job = self._jobs.get()
@@ -61,8 +73,9 @@ class OrderedWorker:
             try:
                 if not self._closed:
                     work(*args, **kwargs)
-            except Exception:
+            except Exception as error:
                 traceback.print_exc()
+                self._report(error)
             finally:
                 with self._idle:
                     self._pending -= 1

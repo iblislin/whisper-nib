@@ -29,10 +29,17 @@ app = QApplication.instance() or QApplication([])
 from whisperwriter import transcribe_progress  # noqa: E402
 from whisperwriter.ui import rec_indicator  # noqa: E402
 from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
-from whisperwriter.ui.theme import LABEL_HOVER_OPACITY, LABEL_PADDING_EM, PRIMARY  # noqa: E402
+from whisperwriter import icons  # noqa: E402
+from whisperwriter.ui import tokens  # noqa: E402
+from whisperwriter.ui.theme import (  # noqa: E402
+    LABEL_HOVER_OPACITY, LABEL_PADDING_EM, PROGRESS_GROOVE_FLOOR, PROGRESS_GROOVE_RIM,
+    PROGRESS_GROOVE_TRACK_INK, PROGRESS_GROOVE_WALL,
+)
+from whisperwriter.ui.widgets import groove  # noqa: E402
 
 SCALES = (1.0, 1.5)
 FAR_AWAY = QPoint(-5000, -5000)
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 class Clock:
@@ -66,9 +73,10 @@ class Base(unittest.TestCase):
         return image
 
     @staticmethod
-    def blue_pixels(image):
-        """Device-pixel (x, y) of the bar: the PRIMARY blue, clearly bluer than red."""
-        target = QColor(PRIMARY)
+    def floor_pixels(image):
+        """Device-pixel (x, y) of the filled part's groove floor: the logo's floor colour
+        (#5C9AD1, tokens.PROGRESS_GROOVE_FLOOR), within a little of it."""
+        target = QColor(PROGRESS_GROOVE_FLOOR)
         found = []
         for y in range(image.height()):
             for x in range(image.width()):
@@ -109,10 +117,10 @@ class SameHeight(Base):
         """Control for the test above: it would pass vacuously if the bar were never painted."""
         for dpr in SCALES:
             badge = self.label(dpr)
-            self.assertEqual(self.blue_pixels(self.render(badge, dpr)), [], dpr)
+            self.assertEqual(self.floor_pixels(self.render(badge, dpr)), [], dpr)
             badge.set_progress(0.4)
             badge._progress_shown = 0.4
-            self.assertGreater(len(self.blue_pixels(self.render(badge, dpr))), 20, dpr)
+            self.assertGreater(len(self.floor_pixels(self.render(badge, dpr))), 20, dpr)
 
     def test_every_bar_pixel_lies_in_the_bottom_padding(self):
         for dpr in SCALES:
@@ -121,7 +129,7 @@ class SameHeight(Base):
             badge._progress_shown = 0.6
             image = self.render(badge, dpr)
             band_top = (badge.height() - self.pad_v(badge)) * dpr
-            ys = [y for _x, y in self.blue_pixels(image)]
+            ys = [y for _x, y in self.floor_pixels(image)]
             self.assertGreaterEqual(min(ys), band_top - 1, dpr)
             self.assertLessEqual(max(ys), image.height() - 1, dpr)
             track = badge.progress_rect()
@@ -291,7 +299,7 @@ class WithTheRestOfTheLabel(Base):
             badge._progress_shown = 0.5
             image = self.render(badge, 1.0)
             alphas[opacity] = (image.pixelColor(4, image.height() // 2).alpha(),
-                               max(image.pixelColor(x, y).alpha() for x, y in self.blue_pixels(image)))
+                               max(image.pixelColor(x, y).alpha() for x, y in self.floor_pixels(image)))
         self.assertLess(alphas[30][0], alphas[100][0], 'the label fill follows the setting')
         self.assertEqual(alphas[30][1], 255, 'the bar is not part of the fill: opaque at 30 %')
         self.assertEqual(alphas[100][1], 255)
@@ -301,12 +309,12 @@ class WithTheRestOfTheLabel(Base):
         badge.set_progress(0.5)
         badge._progress_shown = 0.5
         solid = max(self.render(badge, 1.0).pixelColor(x, y).alpha()
-                    for x, y in self.blue_pixels(self.render(badge, 1.0)))
+                    for x, y in self.floor_pixels(self.render(badge, 1.0)))
         badge._hover = 1.0
         faded_image = QImage(badge.size(), QImage.Format_ARGB32_Premultiplied)
         faded_image.fill(0)
         badge.render(faded_image)
-        faded = max(faded_image.pixelColor(x, y).alpha() for x, y in self.blue_pixels(faded_image))
+        faded = max(faded_image.pixelColor(x, y).alpha() for x, y in self.floor_pixels(faded_image))
         self.assertEqual(solid, 255)
         self.assertAlmostEqual(faded / 255, LABEL_HOVER_OPACITY, delta=0.05)
 
@@ -319,17 +327,203 @@ class Fill(Base):
                 badge.set_progress(value)
                 badge._progress_shown = value
                 image = self.render(badge, dpr)
-                xs = [x for x, _y in self.blue_pixels(image)]
+                xs = [x for x, _y in self.floor_pixels(image)]
                 track = badge.progress_rect()
                 width = (max(xs) - min(xs) + 1) / dpr
-                self.assertAlmostEqual(width, track.width() * value, delta=2.0 / dpr + 1, msg=(dpr, value))
+                # the rounded ends of a full groove trim the floor's extent by up to a radius
+                caps = 4.0 if value == 1.0 else 0.0
+                self.assertAlmostEqual(width, track.width() * value, delta=2.0 / dpr + 1 + caps,
+                                       msg=(dpr, value))
                 self.assertAlmostEqual(min(xs) / dpr, track.left(), delta=1.5, msg=(dpr, value))
 
     def test_an_empty_bar_draws_only_the_track(self):
         badge = self.label()
         badge.set_progress(0.0)
-        self.assertEqual(self.blue_pixels(self.render(badge, 1.0)), [])
+        self.assertEqual(self.floor_pixels(self.render(badge, 1.0)), [])
         self.assertIsNotNone(badge.progress_rect())
+
+
+SCALES_ALL = (1.0, 1.5, 2.0)
+
+
+def load_make_logo():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        'make_logo_for_progress', os.path.join(REPO, 'assets', 'logo', 'make_logo.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class Engraved(Base):
+    """0.3.0 #60: the bar is a groove carved into the label, lit from above, in the logo's colours.
+
+    A vertical line through the filled part reads wall (the groove's upper half), floor, and a
+    white rim below; the unfilled track is the same groove in the label's engraved grey, with the
+    rim and no wall; the offset is half the groove's height in DEVICE pixels, so every row is one
+    colour (no resampling) at 1.0, 1.5 and 2.0."""
+
+    def label(self, dpr=1.0, value=0.5, playful=False, **kwargs):
+        badge = RecIndicator(playful_source=lambda: playful, opacity_source=lambda: 80,
+                             cursor_source=lambda: FAR_AWAY, clock=kwargs.get('clock'))
+        self.addCleanup(badge.deleteLater)
+        self.addCleanup(badge.hide)
+        patch = mock.patch.object(RecIndicator, 'devicePixelRatioF', return_value=dpr)
+        patch.start()
+        self.addCleanup(patch.stop)
+        badge.updateStatus('transcribing')
+        if value is not None:
+            badge.set_progress(value)
+            badge._progress_shown = value
+        return badge
+
+    def geometry(self, badge, dpr):
+        """(x0, y0, width, height) of the groove in device pixels, from the widget's own rect."""
+        track = badge.progress_rect()
+        return (round(track.left() * dpr), round(track.top() * dpr),
+                round(track.width() * dpr), round(track.height() * dpr))
+
+    def colours(self, image, x, y0, count):
+        return [image.pixelColor(x, y0 + i).name().upper() for i in range(count)]
+
+    def ink(self, badge):
+        return rec_indicator._over(PROGRESS_GROOVE_TRACK_INK, badge.background_color()).name().upper()
+
+    def test_the_colours_are_the_logos_not_copies_of_it(self):
+        logo = load_make_logo()
+        self.assertEqual(PROGRESS_GROOVE_FLOOR, logo.FLOOR)
+        self.assertEqual(PROGRESS_GROOVE_WALL, logo.SHADOW)
+        self.assertEqual(PROGRESS_GROOVE_RIM, logo.HIGHLIGHT)
+        self.assertEqual((PROGRESS_GROOVE_FLOOR, PROGRESS_GROOVE_WALL, PROGRESS_GROOVE_RIM),
+                         (icons.LOGO_FLOOR, icons.LOGO_SHADOW, icons.LOGO_HIGHLIGHT))
+        self.assertEqual(PROGRESS_GROOVE_TRACK_INK, tokens.ENGRAVE_INK)
+
+    def test_no_hex_of_the_logo_is_typed_into_the_label_or_the_tokens(self):
+        for module in (rec_indicator, tokens, groove):
+            source = inspect.getsource(module).upper()
+            for hex_code in ('5C9AD1', '10304F', '4A8CC8', '24598C'):
+                # (assertNotIn would print the whole module when it fails)
+                self.assertFalse(hex_code in source, f'{module.__name__} types {hex_code}')
+
+    def test_the_label_no_longer_paints_fomantics_blue_bar(self):
+        source = inspect.getsource(rec_indicator)
+        for name in ('PROGRESS_BAR', 'PROGRESS_TRACK'):
+            self.assertIsNone(re.search(rf'\b{name}\b', source), name)
+
+    def test_the_filled_part_reads_wall_floor_rim_at_every_scale(self):
+        for dpr in SCALES_ALL:
+            badge = self.label(dpr, value=0.5)
+            x0, y0, width, height = self.geometry(badge, dpr)
+            depth = groove.depth_for(height)
+            image = self.render(badge, dpr)
+            x = x0 + width // 4                     # well inside the filled half
+            expected = ([PROGRESS_GROOVE_WALL] * depth + [PROGRESS_GROOVE_FLOOR] * (height - depth)
+                        + [PROGRESS_GROOVE_RIM] * depth)
+            self.assertEqual(self.colours(image, x, y0, height + depth), expected, dpr)
+
+    def test_the_offset_is_half_the_grooves_height(self):
+        for dpr in SCALES_ALL:
+            badge = self.label(dpr)
+            _x0, _y0, _w, height = self.geometry(badge, dpr)
+            self.assertEqual(groove.depth_for(height), max(1, (height + 1) // 2), dpr)
+            self.assertGreaterEqual(height, 6 * dpr / 2, dpr)      # a groove, not a hairline
+
+    def test_the_unfilled_track_is_the_labels_engraved_grey_over_its_rim(self):
+        for dpr in SCALES_ALL:
+            badge = self.label(dpr, value=0.25)
+            x0, y0, width, height = self.geometry(badge, dpr)
+            depth = groove.depth_for(height)
+            image = self.render(badge, dpr)
+            x = x0 + width * 3 // 4
+            self.assertEqual(self.colours(image, x, y0, height + depth),
+                             [self.ink(badge)] * height + [PROGRESS_GROOVE_RIM] * depth, dpr)
+
+    def test_the_groove_is_there_before_it_fills(self):
+        for dpr in SCALES_ALL:
+            badge = self.label(dpr, value=0.0)
+            x0, y0, width, height = self.geometry(badge, dpr)
+            image = self.render(badge, dpr)
+            column = self.colours(image, x0 + width // 2, y0, height + groove.depth_for(height))
+            self.assertEqual(set(column), {self.ink(badge), PROGRESS_GROOVE_RIM}, dpr)
+            self.assertEqual(self.floor_pixels(image), [], dpr)
+
+    def test_a_full_bar_is_all_groove(self):
+        for dpr in SCALES_ALL:
+            badge = self.label(dpr, value=1.0)
+            x0, y0, width, height = self.geometry(badge, dpr)
+            image = self.render(badge, dpr)
+            row = y0 + height - 1          # a floor row
+            colours = {image.pixelColor(x, row).name().upper() for x in range(x0 + 8, x0 + width - 8)}
+            self.assertEqual(colours, {PROGRESS_GROOVE_FLOOR}, dpr)
+
+    def test_the_fill_cut_is_on_a_device_pixel(self):
+        for dpr in SCALES_ALL:
+            badge = self.label(dpr, value=0.5)
+            x0, y0, width, height = self.geometry(badge, dpr)
+            image = self.render(badge, dpr)
+            row = y0 + height - 1
+            cut = next(x for x in range(x0, x0 + width)
+                       if image.pixelColor(x, row).name().upper() == self.ink(badge))
+            self.assertEqual(cut - x0, round(width * 0.5), dpr)
+            self.assertEqual(image.pixelColor(cut - 1, row).name().upper(), PROGRESS_GROOVE_FLOOR)
+
+    def test_nothing_in_the_middle_of_the_groove_is_blended_or_resampled(self):
+        for dpr in SCALES_ALL:
+            for playful in (False, True):
+                badge = self.label(dpr, value=0.5, playful=playful)
+                x0, y0, width, height = self.geometry(badge, dpr)
+                depth = groove.depth_for(height)
+                image = self.render(badge, dpr)
+                allowed = {PROGRESS_GROOVE_WALL, PROGRESS_GROOVE_FLOOR, PROGRESS_GROOVE_RIM,
+                           self.ink(badge)}
+                for y in range(y0, y0 + height + depth):
+                    for x in range(x0 + height, x0 + width - height):
+                        c = image.pixelColor(x, y)
+                        self.assertEqual(c.alpha(), 255, (dpr, playful, x, y))
+                        self.assertIn(c.name().upper(), allowed, (dpr, playful, x, y))
+
+    def test_the_whole_engraving_is_inside_the_bottom_padding_and_the_label_is_as_tall(self):
+        for dpr in SCALES_ALL:
+            for playful in (False, True):
+                bare = self.label(dpr, value=None, playful=playful)
+                badge = self.label(dpr, value=1.0, playful=playful)
+                self.assertEqual(badge.height(), bare.height(), (dpr, playful))
+                x0, y0, width, height = self.geometry(badge, dpr)
+                bottom = y0 + height + groove.depth_for(height)
+                band_top = (badge.height() - self.pad_v(badge)) * dpr
+                self.assertGreaterEqual(y0, band_top - 0.5, (dpr, playful))
+                self.assertLessEqual(bottom, badge.height() * dpr + 0.5, (dpr, playful))
+
+    def test_the_engraving_is_centred_in_the_padding(self):
+        for dpr in SCALES_ALL:
+            badge = self.label(dpr)
+            _x0, y0, _w, height = self.geometry(badge, dpr)
+            band_top = (badge.height() - self.pad_v(badge)) * dpr
+            above = y0 - band_top
+            below = badge.height() * dpr - (y0 + height + groove.depth_for(height))
+            self.assertLessEqual(abs(above - below), 1.0, dpr)
+
+    def test_the_morphing_label_keeps_the_groove_as_wide_as_its_inside(self):
+        badge = self.label(1.5)
+        for width in (badge.width(), badge.width() + 120):
+            badge._place(width)
+            x0, _y0, w, _h = self.geometry(badge, 1.5)
+            pad_h = round(LABEL_PADDING_EM[1] * QFontInfo(badge.font()).pixelSize())
+            self.assertEqual(x0, round(pad_h * 1.5))
+            self.assertEqual(w, round((width - 2 * pad_h) * 1.5))
+
+    def test_a_label_without_a_compositor_paints_the_same_groove(self):
+        # masked (X11 with no compositing manager): the fill is opaque and the window is cut to
+        # the label; the groove is part of the label, so it is in the picture all the same
+        badge = RecIndicator(platform_name='xcb', compositor_probe=lambda: False,
+                             playful_source=lambda: False, opacity_source=lambda: 80,
+                             cursor_source=lambda: FAR_AWAY)
+        self.addCleanup(badge.deleteLater)
+        self.addCleanup(badge.hide)
+        badge.updateStatus('transcribing')
+        badge.set_progress(0.5)
+        badge._progress_shown = 0.5
+        self.assertGreater(len(self.floor_pixels(self.render(badge, 1.0))), 20)
 
 
 if __name__ == '__main__':

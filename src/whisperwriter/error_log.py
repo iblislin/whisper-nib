@@ -1,0 +1,429 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+What went wrong, in words a user can act on (0.3.0 #69).
+
+Before this a failed transcription showed the bare word "error" on the floating label and a
+traceback on stderr nobody reads. The incident that started it (2026-12-11): a system upgrade put
+a newer NVIDIA user-space library next to an older kernel module, the running service raised
+`CUDA failed with error out of memory` and then, on every take, `parallel_for failed:
+cudaErrorInvalidDevice: invalid device ordinal`; the label said "error" until a reboot.
+
+This module is the one place that decides what a failure is called and remembers it:
+
+- `classify(exc, stage)` -> (category, code). The category is what the floating label, the toast
+  title and the diagnostics table say (GPU, model load, transcription, paste, network); the code
+  picks the plain-language sentences. The stage says what was being done ('recording',
+  'transcribe', 'model_load', 'paste'). A CUDA runtime failure is recognised by its message
+  (`is_cuda_error`), which is also what makes transcription.py retry the take on the CPU.
+- `ErrorLog` keeps the last 50 failures in one small JSON file in the per-user data dir
+  (`app_paths.error_log_path`), so they are still there after a restart: time, category, code,
+  the exception's type and message, its traceback, and `fallback` ('cpu' when the take was
+  retried there and succeeded). Only the language-neutral facts are stored; the sentences are
+  made when they are shown, in the interface language (`code_title`, `entry_hint` ...).
+- `report()` records one failure and tells the listeners (main.py's: the toast and the label's
+  reason). It never raises: a log that cannot be written must not turn one failure into two.
+- `ToastMerger` is the 60 s rule: the same category within a minute is one toast with a count.
+
+Nothing here imports Qt but QtCore's translator (through i18n), so it is cheap to import.
+Behaviour is pinned by tests/test_error_log.py.
+"""
+import datetime
+import json
+import os
+import re
+import socket
+import ssl
+import threading
+import time
+import traceback
+
+from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+
+LIMIT = 50                     # failures kept
+MERGE_WINDOW_S = 60            # the same category within this is one toast (x N)
+MESSAGE_LIMIT = 600            # characters of an exception message kept
+TRACEBACK_LIMIT = 12000        # characters of a traceback kept (its end, where the cause is)
+VERSION = 1
+
+GPU = 'gpu'
+MODEL_LOAD = 'model_load'
+TRANSCRIBE = 'transcribe'
+PASTE = 'paste'
+NETWORK = 'network'
+MICROPHONE = 'microphone'       # the input stream could not be opened or broke (stage 'recording')
+CATEGORIES = (GPU, MODEL_LOAD, TRANSCRIBE, PASTE, NETWORK, MICROPHONE)
+# Stages whose failure is not followed by the recorder's own 'error' status: main.py shows the
+# label's error itself for them.
+STANDALONE_STAGES = ('model_load', 'paste')
+
+CUDA_OOM = 'cuda-oom'
+CUDA_DEVICE = 'cuda-device'
+CUDA_OTHER = 'cuda-other'
+CPU_FAILED = 'cpu-failed'       # the CPU retry of a take failed too (transcription.CpuRetryFailed)
+CODES = (CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
+         'network', MICROPHONE)
+
+_CUDA = re.compile(r'cuda|cudnn|cublas|cufft|curand|cusparse|cusolver|nvrtc', re.I)
+_OUT_OF_MEMORY = re.compile(r'out of memory|alloc_failed|memory allocation', re.I)
+_NO_DEVICE = re.compile(r'invalid device|device ordinal|no cuda-capable|driver version|'
+                        r'insufficient driver|driver/library|system ?driver ?mismatch|'
+                        r'no device|forward compatibility', re.I)
+_NETWORK_NAMES = {'APIConnectionError', 'APITimeoutError', 'ConnectError', 'ConnectTimeout',
+                  'ReadTimeout', 'WriteTimeout', 'PoolTimeout', 'RemoteProtocolError',
+                  'ReadError', 'WriteError', 'Timeout', 'ConnectionError'}
+
+# -- the sentences (English sources; zh-TW is in translations/) -----------------------------
+
+# the floating label and the toast's title row: a few words
+_LABELS = {
+    GPU: QT_TRANSLATE_NOOP('error_log', 'GPU error'),
+    MODEL_LOAD: QT_TRANSLATE_NOOP('error_log', 'Model load failed'),
+    TRANSCRIBE: QT_TRANSLATE_NOOP('error_log', 'Transcription failed'),
+    PASTE: QT_TRANSLATE_NOOP('error_log', 'Paste failed'),
+    NETWORK: QT_TRANSLATE_NOOP('error_log', 'Network error'),
+    MICROPHONE: QT_TRANSLATE_NOOP('error_log', 'Microphone error'),
+}
+# the diagnostics table's category column
+_NAMES = {
+    GPU: QT_TRANSLATE_NOOP('error_log', 'GPU'),
+    MODEL_LOAD: QT_TRANSLATE_NOOP('error_log', 'Model load'),
+    TRANSCRIBE: QT_TRANSLATE_NOOP('error_log', 'Transcription'),
+    PASTE: QT_TRANSLATE_NOOP('error_log', 'Paste'),
+    NETWORK: QT_TRANSLATE_NOOP('error_log', 'Network'),
+    MICROPHONE: QT_TRANSLATE_NOOP('error_log', 'Microphone'),
+}
+# the toast's title
+_TITLES = {
+    CUDA_OOM: QT_TRANSLATE_NOOP('error_log', 'GPU memory is full'),
+    CUDA_DEVICE: QT_TRANSLATE_NOOP('error_log', 'GPU unavailable'),
+    CUDA_OTHER: QT_TRANSLATE_NOOP('error_log', 'The GPU failed'),
+    'model-load': QT_TRANSLATE_NOOP('error_log', 'The model did not load'),
+    'transcribe': QT_TRANSLATE_NOOP('error_log', 'Transcription failed'),
+    CPU_FAILED: QT_TRANSLATE_NOOP('error_log', 'The CPU failed too'),
+    'paste': QT_TRANSLATE_NOOP('error_log', 'The text was not pasted'),
+    'network': QT_TRANSLATE_NOOP('error_log', 'Server unreachable'),
+    MICROPHONE: QT_TRANSLATE_NOOP('error_log', 'Microphone unavailable'),
+}
+# one line for the table: what happened
+_SUMMARIES = {
+    CUDA_OOM: QT_TRANSLATE_NOOP('error_log', 'The GPU ran out of memory'),
+    CUDA_DEVICE: QT_TRANSLATE_NOOP(
+        'error_log', 'The GPU cannot be used: the driver does not match, or the card is gone'),
+    CUDA_OTHER: QT_TRANSLATE_NOOP('error_log', 'The GPU reported an error'),
+    'model-load': QT_TRANSLATE_NOOP('error_log', 'The model could not be loaded'),
+    'transcribe': QT_TRANSLATE_NOOP('error_log', 'The recording could not be transcribed'),
+    CPU_FAILED: QT_TRANSLATE_NOOP(
+        'error_log', 'The recording failed on the GPU and again on the CPU'),
+    'paste': QT_TRANSLATE_NOOP('error_log', 'The text could not be typed or pasted'),
+    'network': QT_TRANSLATE_NOOP('error_log', 'The server could not be reached'),
+    MICROPHONE: QT_TRANSLATE_NOOP('error_log', 'The microphone could not be opened'),
+}
+# what to do, in full (the table)
+_ADVICE = {
+    CUDA_OOM: QT_TRANSLATE_NOOP(
+        'error_log', 'Close other programs that use the GPU, or reload the model'),
+    CUDA_DEVICE: QT_TRANSLATE_NOOP('error_log', 'Restart the computer'),
+    CUDA_OTHER: QT_TRANSLATE_NOOP('error_log', 'Reload the model, or restart the computer'),
+    'model-load': QT_TRANSLATE_NOOP(
+        'error_log', 'Check the model in the settings, or download it again'),
+    'transcribe': QT_TRANSLATE_NOOP('error_log', 'Try again; the details are below'),
+    CPU_FAILED: QT_TRANSLATE_NOOP('error_log', 'Restart the computer, then try again'),
+    'paste': QT_TRANSLATE_NOOP('error_log', 'Check the input method in the settings'),
+    'network': QT_TRANSLATE_NOOP(
+        'error_log', 'Check the network and the server address in the settings'),
+    MICROPHONE: QT_TRANSLATE_NOOP(
+        'error_log', 'Check the input device in the settings, and that no other program has it'),
+}
+# what to do, short enough for one line of a toast
+_HINTS = {
+    CUDA_OOM: QT_TRANSLATE_NOOP('error_log', 'Close other GPU programs'),
+    CUDA_DEVICE: QT_TRANSLATE_NOOP('error_log', 'Please restart the computer'),
+    CUDA_OTHER: QT_TRANSLATE_NOOP('error_log', 'Reload the model'),
+    'model-load': QT_TRANSLATE_NOOP('error_log', 'Check the model in the settings'),
+    'transcribe': QT_TRANSLATE_NOOP('error_log', 'Please try again'),
+    CPU_FAILED: QT_TRANSLATE_NOOP('error_log', 'Please restart the computer'),
+    'paste': QT_TRANSLATE_NOOP('error_log', 'Check the input method'),
+    'network': QT_TRANSLATE_NOOP('error_log', 'Check the network'),
+    MICROPHONE: QT_TRANSLATE_NOOP('error_log', 'Check the input device'),
+}
+# the same, when the take was retried on the CPU and went through
+_FALLBACK_HINTS = {
+    CUDA_OOM: QT_TRANSLATE_NOOP('error_log', 'Switched to the CPU'),
+    CUDA_DEVICE: QT_TRANSLATE_NOOP('error_log', 'Switched to the CPU, restart soon'),
+    CUDA_OTHER: QT_TRANSLATE_NOOP('error_log', 'Switched to the CPU'),
+}
+FALLBACK_CPU = 'cpu'
+_FALLBACK_NOTE = QT_TRANSLATE_NOOP('error_log', 'This take was retried on the CPU and went through')
+DETAILS_LINK = QT_TRANSLATE_NOOP('error_log', '[Details]')
+
+
+def tr(text):
+    return translate('error_log', text)
+
+
+def category_label(category):
+    """The short reason the floating label shows ('GPU error'), in the interface language."""
+    return tr(_LABELS[category])
+
+
+def category_name(category):
+    """The diagnostics table's category column ('GPU')."""
+    return tr(_NAMES[category])
+
+
+def code_title(code):
+    return tr(_TITLES[code])
+
+
+def code_summary(code):
+    return tr(_SUMMARIES[code])
+
+
+def code_advice(code):
+    return tr(_ADVICE[code])
+
+
+def code_hint(code):
+    return tr(_HINTS[code])
+
+
+def entry_title(entry):
+    return code_title(entry['code'])
+
+
+def entry_summary(entry):
+    return code_summary(entry['code'])
+
+
+def entry_advice(entry):
+    return code_advice(entry['code'])
+
+
+def entry_hint(entry):
+    """The toast's one line: the retry on the CPU when there was one, else what to do."""
+    if entry.get('fallback') == FALLBACK_CPU and entry['code'] in _FALLBACK_HINTS:
+        return tr(_FALLBACK_HINTS[entry['code']])
+    return code_hint(entry['code'])
+
+
+def entry_fallback_note(entry):
+    """'' unless the take was retried on the CPU."""
+    return tr(_FALLBACK_NOTE) if entry.get('fallback') == FALLBACK_CPU else ''
+
+
+def details_link():
+    """The word at the end of a toast that leads to the diagnostics page."""
+    return tr(DETAILS_LINK)
+
+
+# -- classifying ------------------------------------------------------------------------------
+
+def _chain(exc):
+    """`exc` and everything it was raised from or while handling, without looping."""
+    seen, stack = [], [exc]
+    while stack:
+        error = stack.pop()
+        if error is None or any(error is other for other in seen):
+            continue
+        seen.append(error)
+        stack += [error.__cause__, error.__context__]
+    return seen
+
+
+def _is_network(error):
+    return (isinstance(error, (ConnectionError, TimeoutError, socket.gaierror, socket.timeout,
+                               ssl.SSLError))
+            or any(cls.__name__ in _NETWORK_NAMES for cls in type(error).__mro__))
+
+
+def classify(exc, stage=None):
+    """(category, code) of a failure. `stage` ('model_load', 'paste', 'transcribe' or None) is what
+    the caller was doing; a CUDA runtime failure and a connection failure are recognised by the
+    exception itself and win over it."""
+    chain = _chain(exc)
+    if any(getattr(error, 'cpu_retry_failed', False) for error in chain):
+        return TRANSCRIBE, CPU_FAILED       # the CUDA error in its chain is not the whole story
+    text = ' | '.join(str(error) for error in chain)
+    if _CUDA.search(text):
+        if _NO_DEVICE.search(text):
+            return GPU, CUDA_DEVICE
+        if _OUT_OF_MEMORY.search(text):
+            return GPU, CUDA_OOM
+        return GPU, CUDA_OTHER
+    if any(_is_network(error) for error in chain):
+        return NETWORK, 'network'
+    if stage == 'model_load':
+        return MODEL_LOAD, 'model-load'
+    if stage == 'paste':
+        return PASTE, 'paste'
+    if stage == 'recording':
+        return MICROPHONE, MICROPHONE
+    return TRANSCRIBE, 'transcribe'
+
+
+def is_cuda_error(exc):
+    """Whether `exc` is a CUDA runtime failure (out of memory, invalid device, driver mismatch,
+    ...): the case where the same take may well work on the CPU."""
+    return classify(exc)[0] == GPU
+
+
+# -- the persisted list -------------------------------------------------------------------------
+
+def _now():
+    return datetime.datetime.now().isoformat(timespec='seconds')
+
+
+def _cut(text, limit, keep_end=False):
+    text = str(text)
+    if len(text) <= limit:
+        return text
+    return text[-limit:] if keep_end else text[:limit]
+
+
+class ErrorLog:
+    """The last LIMIT failures, newest last in memory and in the file, newest first from
+    `entries()`. Thread-safe: reports come from the recorder's threads, the page reads on the
+    GUI thread."""
+
+    def __init__(self, path, limit=LIMIT, wall=_now):
+        self.path = path
+        self.limit = limit
+        self._wall = wall
+        self._lock = threading.RLock()
+        self._entries = None            # loaded on first use
+        self._listeners = []
+
+    # -- file ----------------------------------------------------------------------------------
+    def _load(self):
+        if self._entries is not None:
+            return
+        self._entries = []
+        try:
+            with open(self.path, encoding='utf-8') as f:
+                data = json.load(f)
+            entries = data['entries']
+            if not isinstance(entries, list):
+                raise ValueError('entries is not a list')
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError, KeyError, TypeError):
+            try:        # keep what might be recoverable, start again
+                os.replace(self.path, self.path + '.unreadable')
+            except OSError:
+                pass
+            return
+        self._entries = [e for e in entries if isinstance(e, dict) and 'code' in e][-self.limit:]
+
+    def _save(self):
+        try:
+            os.makedirs(os.path.dirname(self.path) or '.', exist_ok=True)
+            tmp = f'{self.path}.tmp'
+            with open(tmp, 'w', encoding='utf-8') as f:
+                json.dump({'version': VERSION, 'entries': self._entries}, f, indent=1,
+                          ensure_ascii=False)
+            os.replace(tmp, self.path)
+        except OSError:
+            pass            # the entry is still in memory and reaches the listeners
+
+    # -- reading ---------------------------------------------------------------------------------
+    def entries(self):
+        """A copy of the kept entries, newest first."""
+        with self._lock:
+            self._load()
+            return [dict(entry) for entry in reversed(self._entries)]
+
+    def clear(self):
+        with self._lock:
+            self._entries = []
+            self._save()
+
+    # -- listeners -------------------------------------------------------------------------------
+    def add_listener(self, listener):
+        """Call `listener(entry)` after every report, on the thread that reported."""
+        with self._lock:
+            self._listeners.append(listener)
+
+    def remove_listener(self, listener):
+        with self._lock:
+            if listener in self._listeners:
+                self._listeners.remove(listener)
+
+    # -- reporting -------------------------------------------------------------------------------
+    def make_entry(self, exc, stage=None, fallback=None):
+        category, code = classify(exc, stage)
+        formatted = ''.join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+        return {
+            'time': self._wall(), 'category': category, 'code': code, 'stage': stage,
+            'error_type': type(exc).__name__, 'message': _cut(exc, MESSAGE_LIMIT),
+            'traceback': _cut(formatted, TRACEBACK_LIMIT, keep_end=True),
+            'fallback': fallback,
+        }
+
+    def report(self, exc, stage=None, fallback=None):
+        """Record one failure and tell the listeners; returns the entry. Never raises."""
+        try:
+            entry = self.make_entry(exc, stage, fallback)
+        except Exception:
+            entry = {'time': self._wall(), 'category': TRANSCRIBE, 'code': 'transcribe',
+                     'stage': stage, 'error_type': type(exc).__name__, 'message': '', 'traceback': '',
+                     'fallback': fallback}
+        with self._lock:
+            self._load()
+            self._entries.append(entry)
+            del self._entries[:-self.limit]
+            self._save()
+            listeners = list(self._listeners)
+        for listener in listeners:
+            try:
+                listener(dict(entry))
+            except Exception:
+                traceback.print_exc()
+        return entry
+
+
+_default = None
+_default_lock = threading.Lock()
+
+
+def default():
+    """The app's one ErrorLog (the per-user data dir's file)."""
+    global _default
+    with _default_lock:
+        if _default is None:
+            from whisperwriter import app_paths
+            _default = ErrorLog(app_paths.error_log_path())
+        return _default
+
+
+def report(exc, stage=None, fallback=None):
+    """`default().report(...)`: the call the recorders, the typing worker and main.py make."""
+    return default().report(exc, stage, fallback)
+
+
+def add_listener(listener):
+    default().add_listener(listener)
+
+
+def remove_listener(listener):
+    default().remove_listener(listener)
+
+
+# -- the 60 s merge --------------------------------------------------------------------------------
+
+class ToastMerger:
+    """How many failures of one category the toast stands for: the same category again within
+    MERGE_WINDOW_S of the last one is the next number, anything later starts at 1. The window
+    follows the latest failure, so a steady stream stays one toast."""
+
+    def __init__(self, window_s=MERGE_WINDOW_S, clock=time.monotonic):
+        self.window_s = window_s
+        self._clock = clock
+        self._last = {}             # category -> (seconds of the last failure, its count)
+
+    def count(self, category):
+        now = self._clock()
+        last = self._last.get(category)
+        number = last[1] + 1 if last is not None and now - last[0] < self.window_s else 1
+        self._last[category] = (now, number)
+        return number

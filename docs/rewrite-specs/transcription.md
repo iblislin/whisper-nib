@@ -275,6 +275,9 @@ off when missing.
     (`model.model.device` / `.compute_type`, else the values passed), followed by
     ` (configured: device=… compute_type=…)` naming each configured value that differs.
   - log `Local model created.` and return the model.
+  - 0.3.0 (#69): `create_local_model()` first ends the CPU retry mode (`reset_cpu_fallback()`), see
+    `transcribe_local`; the CPU fallback above builds its engine with the same helper the retry
+    uses (`_build_cpu_whisper_model`, same arguments).
 
 `transcribe_local(audio_data, local_model=None) -> str`
 
@@ -290,6 +293,30 @@ off when missing.
   `bool(local.without_timestamps)`. The result is a pair whose first element iterates segments;
   return the concatenation of every segment's `.text` with no separator (leading spaces that the
   model emits are kept; post-processing strips them).
+- **The CPU retry (0.3.0, #69; tests/test_cpu_fallback.py).** A CUDA runtime failure
+  (`error_log.is_cuda_error`: the message names CUDA / cuBLAS / cuDNN, as `CUDA failed with error
+  out of memory` and `parallel_for failed: cudaErrorInvalidDevice: invalid device ordinal` did)
+  raised while decoding, at the call or while the segments are consumed, is not the end of the
+  take. The same audio is decoded again on a CPU engine: the configured model built with
+  `device='cpu'` (`_build_cpu_whisper_model`, the engine the failed-load fallback above builds
+  too; the retry's own `compute_type` is the CPU one), once, and kept. The take returns that text
+  and `error_log.report(error, stage='transcribe', fallback='cpu')` records it (the toast says
+  「已改用 CPU」). The next takes decode on that CPU engine without touching the card, until the
+  engine is replaced (`create_local_model()` resets the fallback; so does a different engine
+  object being passed) or the card answers again: every `GPU_RETRY_S` (300 s) one take is tried on
+  the card first; if it works the fallback ends, if it fails again that take goes to the CPU
+  engine at once and nothing new is reported. An engine that already reports `device == 'cpu'` is
+  retried as it is (the dev switch on a machine with no card). Any other exception propagates
+  unchanged and builds no CPU engine; the whisper.cpp backend and the API are not retried. If the
+  CPU decode (or building its engine) fails too, the exception is `CpuRetryFailed` (a
+  `RuntimeError` with `cpu_retry_failed = True`, `__cause__` the CPU error, its message naming both),
+  the CPU engine is dropped, and `error_log.classify` calls it a transcription failure
+  (`cpu-failed`), not a GPU one.
+- The dev switch (`simulate.py`, `--simulate-error`): `simulate.fire('cuda-oom', 'cuda-device')`
+  runs before the decode on the engine the configuration built (never on the retry's CPU engine),
+  `simulate.fire('model-load')` at the start of the faster-whisper load (outside the try that falls
+  back to the CPU) and `simulate.fire('network')` in `transcribe()` before the engine is chosen.
+  Nothing armed: nothing happens.
 
 ### 5.8 API engine: `transcribe_api(audio_data) -> str`
 

@@ -1875,6 +1875,209 @@ Takes effect after the program restarts.</source>
     </message>
 </context>
 <context>
+    <name>error_log</name>
+    <message>
+        <source>GPU error</source>
+        <translation>GPU 錯誤</translation>
+    </message>
+    <message>
+        <source>Model load failed</source>
+        <translation>模型載入失敗</translation>
+    </message>
+    <message>
+        <source>Transcription failed</source>
+        <translation>轉寫失敗</translation>
+    </message>
+    <message>
+        <source>Paste failed</source>
+        <translation>貼上失敗</translation>
+    </message>
+    <message>
+        <source>Network error</source>
+        <translation>網路錯誤</translation>
+    </message>
+    <message>
+        <source>Microphone error</source>
+        <translation>麥克風錯誤</translation>
+    </message>
+    <message>
+        <source>GPU</source>
+        <translation>GPU</translation>
+    </message>
+    <message>
+        <source>Model load</source>
+        <translation>模型載入</translation>
+    </message>
+    <message>
+        <source>Transcription</source>
+        <translation>轉寫</translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <translation>貼上</translation>
+    </message>
+    <message>
+        <source>Network</source>
+        <translation>網路</translation>
+    </message>
+    <message>
+        <source>Microphone</source>
+        <translation>麥克風</translation>
+    </message>
+    <message>
+        <source>GPU memory is full</source>
+        <translation>GPU 記憶體不足</translation>
+    </message>
+    <message>
+        <source>GPU unavailable</source>
+        <translation>GPU 無法使用</translation>
+    </message>
+    <message>
+        <source>The GPU failed</source>
+        <translation>GPU 發生錯誤</translation>
+    </message>
+    <message>
+        <source>The model did not load</source>
+        <translation>模型沒有載入</translation>
+    </message>
+    <message>
+        <source>The CPU failed too</source>
+        <translation>改用 CPU 也失敗</translation>
+    </message>
+    <message>
+        <source>The text was not pasted</source>
+        <translation>文字沒有貼上</translation>
+    </message>
+    <message>
+        <source>Server unreachable</source>
+        <translation>連不上伺服器</translation>
+    </message>
+    <message>
+        <source>Microphone unavailable</source>
+        <translation>麥克風無法使用</translation>
+    </message>
+    <message>
+        <source>The GPU ran out of memory</source>
+        <translation>GPU 記憶體不足</translation>
+    </message>
+    <message>
+        <source>The GPU cannot be used: the driver does not match, or the card is gone</source>
+        <translation>GPU 無法使用：驅動版本不一致，或顯示卡不見了</translation>
+    </message>
+    <message>
+        <source>The GPU reported an error</source>
+        <translation>GPU 回報了錯誤</translation>
+    </message>
+    <message>
+        <source>The model could not be loaded</source>
+        <translation>無法載入模型</translation>
+    </message>
+    <message>
+        <source>The recording could not be transcribed</source>
+        <translation>這段錄音無法轉寫</translation>
+    </message>
+    <message>
+        <source>The recording failed on the GPU and again on the CPU</source>
+        <translation>這段錄音在 GPU 上失敗，改用 CPU 也失敗</translation>
+    </message>
+    <message>
+        <source>The text could not be typed or pasted</source>
+        <translation>文字無法輸入或貼上</translation>
+    </message>
+    <message>
+        <source>The server could not be reached</source>
+        <translation>連不上伺服器</translation>
+    </message>
+    <message>
+        <source>The microphone could not be opened</source>
+        <translation>無法開啟麥克風</translation>
+    </message>
+    <message>
+        <source>Close other programs that use the GPU, or reload the model</source>
+        <translation>請關閉其他使用 GPU 的程式，或重新載入模型</translation>
+    </message>
+    <message>
+        <source>Restart the computer</source>
+        <translation>請重新開機</translation>
+    </message>
+    <message>
+        <source>Reload the model, or restart the computer</source>
+        <translation>請重新載入模型，或重新開機</translation>
+    </message>
+    <message>
+        <source>Check the model in the settings, or download it again</source>
+        <translation>請檢查設定中的模型，或重新下載</translation>
+    </message>
+    <message>
+        <source>Try again; the details are below</source>
+        <translation>請再試一次；詳細資料在下方</translation>
+    </message>
+    <message>
+        <source>Restart the computer, then try again</source>
+        <translation>請重新開機後再試一次</translation>
+    </message>
+    <message>
+        <source>Check the input method in the settings</source>
+        <translation>請檢查設定中的輸入方式</translation>
+    </message>
+    <message>
+        <source>Check the network and the server address in the settings</source>
+        <translation>請檢查網路與設定中的伺服器位址</translation>
+    </message>
+    <message>
+        <source>Check the input device in the settings, and that no other program has it</source>
+        <translation>請檢查設定中的輸入裝置，並確認沒有其他程式佔用</translation>
+    </message>
+    <message>
+        <source>Close other GPU programs</source>
+        <translation>請關閉其他 GPU 程式</translation>
+    </message>
+    <message>
+        <source>Please restart the computer</source>
+        <translation>請重新開機</translation>
+    </message>
+    <message>
+        <source>Reload the model</source>
+        <translation>請重新載入模型</translation>
+    </message>
+    <message>
+        <source>Check the model in the settings</source>
+        <translation>請檢查設定中的模型</translation>
+    </message>
+    <message>
+        <source>Please try again</source>
+        <translation>請再試一次</translation>
+    </message>
+    <message>
+        <source>Check the input method</source>
+        <translation>請檢查輸入方式</translation>
+    </message>
+    <message>
+        <source>Check the network</source>
+        <translation>請檢查網路連線</translation>
+    </message>
+    <message>
+        <source>Check the input device</source>
+        <translation>請檢查輸入裝置</translation>
+    </message>
+    <message>
+        <source>Switched to the CPU</source>
+        <translation>已改用 CPU</translation>
+    </message>
+    <message>
+        <source>Switched to the CPU, restart soon</source>
+        <translation>已改用 CPU，建議重新開機</translation>
+    </message>
+    <message>
+        <source>This take was retried on the CPU and went through</source>
+        <translation>這段錄音已改用 CPU 重試並完成</translation>
+    </message>
+    <message>
+        <source>[Details]</source>
+        <translation>［詳細］</translation>
+    </message>
+</context>
+<context>
     <name>key_capture</name>
     <message>
         <source>Left {key}</source>
@@ -2234,6 +2437,97 @@ Takes effect after the program restarts.</source>
     <message>
         <source>Error</source>
         <translation>錯誤</translation>
+    </message>
+</context>
+<context>
+    <name>recent_errors</name>
+    <message>
+        <source>Recent errors</source>
+        <translation>最近的錯誤</translation>
+    </message>
+    <message>
+        <source>No errors recorded</source>
+        <translation>沒有錯誤紀錄</translation>
+    </message>
+    <message>
+        <source>Time</source>
+        <translation>時間</translation>
+    </message>
+    <message>
+        <source>Category</source>
+        <translation>類別</translation>
+    </message>
+    <message>
+        <source>What happened</source>
+        <translation>發生了什麼</translation>
+    </message>
+    <message>
+        <source>Details</source>
+        <translation>詳細</translation>
+    </message>
+    <message>
+        <source>Collapse</source>
+        <translation>收合</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>複製</translation>
+    </message>
+    <message>
+        <source>Clear the list</source>
+        <translation>清除紀錄</translation>
+    </message>
+    <message>
+        <source>Trigger a test error</source>
+        <translation>觸發測試錯誤</translation>
+    </message>
+    <message>
+        <source>{summary} ({note})</source>
+        <translation>{summary}（{note}）</translation>
+    </message>
+    <message>
+        <source>What to do: {advice}</source>
+        <translation>建議：{advice}</translation>
+    </message>
+    <message>
+        <source>cuda-oom: the GPU runs out of memory</source>
+        <translation>cuda-oom：GPU 記憶體不足</translation>
+    </message>
+    <message>
+        <source>cuda-device: the GPU is not usable</source>
+        <translation>cuda-device：GPU 無法使用</translation>
+    </message>
+    <message>
+        <source>model-load: the model does not load</source>
+        <translation>model-load：模型載入失敗</translation>
+    </message>
+    <message>
+        <source>paste: the text cannot be pasted</source>
+        <translation>paste：文字無法貼上</translation>
+    </message>
+    <message>
+        <source>network: the connection is lost</source>
+        <translation>network：連線中斷</translation>
+    </message>
+    <message>
+        <source>The next transcription fails with a GPU out-of-memory error and is retried on the CPU.</source>
+        <translation>下一次轉寫會發生 GPU 記憶體不足，並改用 CPU 重試。</translation>
+    </message>
+    <message>
+        <source>The next transcription fails with an invalid device ordinal and is retried on the CPU.</source>
+        <translation>下一次轉寫會發生 GPU 裝置無效（invalid device ordinal），並改用 CPU 重試。</translation>
+    </message>
+    <message>
+        <source>The model is being reloaded now, and this load fails once.</source>
+        <translation>正在重新載入模型，這次載入會失敗一次。</translation>
+    </message>
+    <message>
+        <source>The next paste fails.</source>
+        <translation>下一次貼上會失敗。</translation>
+    </message>
+    <message>
+        <source>The next transcription fails as if the connection was lost.</source>
+        <translation>下一次轉寫會像斷線一樣失敗。</translation>
     </message>
 </context>
 <context>

@@ -93,6 +93,7 @@ class Wiring(unittest.TestCase):
         host.settings_window = window = mock.MagicMock()
         host.on_window_closed = host.restart_app = host.open_correction_popup_from_tray = mock.Mock()
         host.open_transcripts_window = mock.Mock()
+        host.on_simulate_error = mock.Mock()        # 0.3.0 #69: the dev menu's arming
         main.WhisperWriterApp.connect_window(host)
         connected = [c.args[0] for c in window.settings_applied.connect.call_args_list]
         self.assertEqual(connected, [host.on_settings_applied])
@@ -100,6 +101,8 @@ class Wiring(unittest.TestCase):
         self.assertEqual(restart, [host.restart_app])
         popup = [c.args[0] for c in window.correctionPopupRequested.connect.call_args_list]
         self.assertEqual(popup, [host.open_correction_popup_from_tray])
+        simulated = [c.args[0] for c in window.simulateErrorRequested.connect.call_args_list]
+        self.assertEqual(simulated, [host.on_simulate_error])
         # saving no longer restarts the program by itself
         self.assertEqual(window.settings_saved.connect.call_args_list, [])
 

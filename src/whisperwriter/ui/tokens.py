@@ -8,7 +8,11 @@ the component CSS file it comes from, and README.md maps components to their Sem
 counterparts. Lengths Semantic gives in em/rem are kept in those units here and converted
 against the application's base font pixel size by `px()`, so the proportions stay
 Semantic's at any font size.
+
+One group is not Semantic's: the floating label's progress bar takes the LOGO's colours
+(PROGRESS_GROOVE_*), imported from `whisperwriter.icons`, the module that draws the logo.
 """
+from whisperwriter import icons as _icons
 
 # Semantic UI sizes everything against html { font-size: 14px }; 1rem is 14 px there.
 SEMANTIC_REM_PX = 14
@@ -338,6 +342,16 @@ ABSOLUTE_RADIUS_PX = 4                   # site.variables @absoluteBorderRadius,
 BADGE_MARGIN_EM = 12 / 14                # below the screen's top edge; ours (the old 12 px)
 # Transcribing: the logo glyph engraved in Semantic's @lightTextColor (= LIGHT_TEXT)
 ENGRAVE_INK = LIGHT_TEXT
+# The floating label's progress bar is carved into the label like the logo (0.3.0 #60, user
+# 2026-12-10): a groove lit from above, its colours the LOGO's, not Fomantic's. They are the
+# logo's own constants (icons.LOGO_FLOOR / LOGO_SHADOW / LOGO_HIGHLIGHT, which
+# tests/test_logo_banner.py holds to assets/logo/make_logo.py), imported rather than copied, so a
+# new logo colour reaches the bar by itself. Windows keep Fomantic's `ui progress`
+# (PROGRESS_BAR, PROGRESS_TRACK above); only the floating label takes this.
+PROGRESS_GROOVE_FLOOR = _icons.LOGO_FLOOR            # the filled part's floor (colours "2c")
+PROGRESS_GROOVE_WALL = _icons.LOGO_SHADOW            # the groove's upper inner wall
+PROGRESS_GROOVE_RIM = _icons.LOGO_HIGHLIGHT          # the lit rim below it (white)
+PROGRESS_GROOVE_TRACK_INK = ENGRAVE_INK              # the unfilled track: the label's engraved grey
 # The big logo at the top of the 狀態 and 診斷 pages (rc.6 item 4): 96 logical px at the base font
 # of the reference screen, 13 pt = 17 px at 96 dpi, kept as em so it follows the font like every
 # length. WhisperWriter's own choice (Fomantic has no such thing).
@@ -363,6 +377,10 @@ DURATION_EXTRA_SLOW_MS = 2400
 EASE_IN_OUT = (0.42, 0.0, 0.58, 1.0)
 EASE = (0.25, 0.1, 0.25, 1.0)
 EASE_OUT = (0.0, 0.0, 0.58, 1.0)
+# How long a failure's toast stays up (#69, 0.3.0): WhisperNib's own. Fomantic's default
+# `displayTime` is 3000 ms, enough for a word and not for a reason and a link to read; hovering
+# the toast still pauses it (the module's `pauseOnHover`). 8 s, the time a sentence takes.
+TOAST_DISPLAY_MS = 8000
 # The status page logo's easter egg (#75): a click spins the pen nib one turn about the
 # vertical axis through its own centre. WhisperWriter's own, Fomantic has no such thing; one step of the duration scale.
 LOGO_SPIN_MS = DURATION_SLOW_MS

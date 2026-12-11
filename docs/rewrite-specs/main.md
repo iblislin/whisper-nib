@@ -365,7 +365,10 @@ is built last, on a worker thread (§9.1).
    its own on the recorder thread — round 2), `_engine_ready_callbacks = []`,
    `_engine_error = None`, `_engine_lock = threading.Lock()`, `_arriving_engine = None`.
 2. `resource_sampler = ResourceSampler(parent=self)`; `input_simulator = InputSimulator()`;
-   `typist = OrderedWorker('typing')` (typing runs off the GUI thread).
+   `typist = OrderedWorker('typing', on_error=...)` (typing runs off the GUI thread; 0.3.0 #69:
+   a job that raises is reported to `error_log` as a failed paste, stage `paste`, through
+   `on_error`; the error log's listener, registered right after, shows the toast and the label's
+   reason: see "Failures" below).
 3. **`result_thread = None`, `_last_activation = -inf` and `local_model = None` are set before
    the key listener is created**: the listener can deliver a chord from the moment it exists
    (an explicitly configured backend — both shipped templates say `input_backend: pynput` — is
@@ -949,7 +952,31 @@ the systemd units and the Windows MSI all start the main module directly (since 
 left the real application orphaned when the wrapper was signalled. Its three tests were removed
 together with this section.
 
-## 22. Not pinned (could not be, or would hang / touch a platform)
+## 22. Failures: the toast, the label's reason, the 診斷 page (0.3.0, #69)
+
+Tests: tests/test_error_wiring.py (this file), test_error_toast.py, test_recent_errors.py.
+
+- `initialize_components()` registers `_error_reported` on `error_log` (`_error_listener`; removed in
+  `cleanup()`). A report from any thread reaches `show_error(entry)` on the GUI thread through
+  `_run_on_gui`, in the order made.
+- `show_error(entry)` (GUI thread; nothing once `_shutting_down`): `ErrorToaster.notify(entry)`
+  (made on first use; its `detailsRequested` is `show_error_details`, which opens the 診斷 page,
+  `AppWindow.show_diagnostics()`); the open window re-reads its list (`refresh_recent_errors`);
+  then the REC label: nothing for an entry with a `fallback` (the take went through; the toast
+  says so); `set_error_reason(error_log.category_label(category))` for a failure the recorder
+  announces itself (the recorder's `'error'` status follows and uses the reason); for the stages
+  in `error_log.STANDALONE_STAGES` (`'model_load'`, `'paste'`), which have no such status, the
+  reason AND `updateStatus('error')`, except while a recording thread runs (the REC label is not
+  taken away; the toast says it).
+- Reports made by main.py: a failed first engine load and a failed rebuild (stage `'model_load'`,
+  beside the existing notice and tray state); the typing worker's `on_error` (stage `'paste'`).
+- `connect_window()` connects the window's `simulateErrorRequested` to `on_simulate_error(kind)`:
+  `'model-load'` rebuilds the engine now (`reload_backend()`), the other kinds wait for their take.
+- The `__main__` block calls `_arm_simulated_errors()` before the application is made:
+  `--simulate-error KIND` / WHISPERNIB_SIMULATE_ERROR arm one simulated failure; an unknown kind
+  prints the list of kinds to stderr and exits with status 2.
+
+## 23. Not pinned (could not be, or would hang / touch a platform)
 
 - Actual Windows behaviour of the `ctranslate2` pre-import and of the Win32 hotkey classes: only
   the call structure is tested, with fakes.

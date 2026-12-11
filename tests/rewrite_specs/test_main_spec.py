@@ -644,7 +644,12 @@ class InitializeSpec(Base):
         self.assertIs(host.key_listener, self.listener)
         self.assertIs(host.correction_popup, self.popup)
         self.assertIn(('ResourceSampler', (), {'parent': host}), self.calls)
-        self.assertIn(('OrderedWorker', ('typing',), {}), self.calls)
+        # 0.3.0 #69: a job of the typing worker that raises is reported to the error log (a paste
+        # failure), so the worker gets a handler; the name and the one positional are unchanged
+        made = [call for call in self.calls if call[0] == 'OrderedWorker']
+        self.assertEqual([(name, args, set(kwargs)) for name, args, kwargs in made],
+                         [('OrderedWorker', ('typing',), {'on_error'})])
+        self.assertTrue(callable(made[0][2]['on_error']))
 
     def test_activation_state_exists_before_the_listener_does(self):
         self.init()
