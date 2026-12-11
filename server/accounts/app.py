@@ -15,6 +15,13 @@ The account service's HTTP application (server plan Task 15; #20, server/DESIGN-
     POST /logout                    forget the session
     GET  /health                    liveness, no data
 
+    The desktop app's browser sign-in (#48, docs/superpowers/specs/2026-12-11-app-sign-in-design.md):
+    GET  /app/authorize             the app opens it in the browser: checks the request and keeps
+                                    it in the session cookie, then sign-in, then the consent page
+    GET  /app/consent               "allow this app on <device> to get a key?" (needs sign-in)
+    POST /app/authorize/confirm     Allow: issue a 60-second one-time code and send the browser
+                                    back to the app's loopback address with it; Cancel: say so
+
 Every POST carries the session's CSRF token. The session is a signed cookie (accounts/session.py):
 Secure, HttpOnly, SameSite=Lax. A key is returned by KeyStore.issue() once, written into the one
 response that creates it, and exists nowhere else: not in the session, the database, the audit log
@@ -28,16 +35,18 @@ import json
 import logging
 import math
 import os
+import re
 import secrets
 import string
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from accounts import app_codes as app_codes_mod
 from accounts import chart as chart_mod
 from accounts import config as config_mod
 from accounts import oidc as oidc_mod
@@ -182,6 +191,37 @@ def _signer(settings):
 # there, so no code path drops Secure.
 _public_url_allowed = publicurl_mod.public_url_allowed
 
+# ---- the app's browser sign-in: what a request may say ---------------------------------------
+
+# RFC 8252 section 7.3: the app listens on a loopback address it picks a port for, so the port
+# may be anything, and the rest must match exactly. 127.0.0.1 and [::1] only, never `localhost`
+# (a name can be made to resolve elsewhere), a fixed path, no query, no fragment, no user info.
+_LOOPBACK_CALLBACK = re.compile(r'http://(?:127\.0\.0\.1|\[::1\]):([1-9][0-9]{3,4})/callback')
+_CHALLENGE = re.compile(r'[A-Za-z0-9_-]{43}')       # an S256 challenge: 32 bytes, base64url
+_STATE = re.compile(r'[\x21-\x7e]{16,128}')         # printable ASCII, no space
+DEFAULT_DEVICE = 'unknown device'
+KEY_NAME_PREFIX = 'WhisperNib – '              # "WhisperNib – <device>"
+
+
+def loopback_redirect_ok(uri):
+    """True only for `http://127.0.0.1:<port>/callback` or `http://[::1]:<port>/callback` with a
+    port from 1024 to 65535 written without a sign or leading zeros, and nothing else."""
+    if not isinstance(uri, str):
+        return False
+    match = _LOOPBACK_CALLBACK.fullmatch(uri)
+    return match is not None and 1024 <= int(match.group(1)) <= 65535
+
+
+def _device_name(text):
+    """The device name as it will be kept (stripped), or None when it is not printable or is
+    longer than a key name may be. May be empty: the caller decides what that means."""
+    text = text.strip()
+    return text if len(text) <= MAX_NAME and text.isprintable() else None
+
+
+def _lifetime_text(days):
+    return '%d day%s' % (days, '' if days == 1 else 's')
+
 
 def create_app(settings, http_client=None, clock=None, providers=None):
     """The account service. `http_client` (an httpx.Client) and `clock` are for the tests;
@@ -201,6 +241,7 @@ def create_app(settings, http_client=None, clock=None, providers=None):
     store = keys_mod.KeyStore(settings.key_db, clock=clock)
     ledger = accounting_mod.Accounting.from_settings(settings, clock=clock)
     admins = Admins(settings.key_db, clock=clock)
+    codes = app_codes_mod.AppCodes(settings.key_db, clock=clock)
     client = oidc_mod.OidcClient(http_client, clock=clock)
     session_s = int(settings.session_hours * 3600)
     static = static_files()
@@ -296,6 +337,18 @@ def create_app(settings, http_client=None, clock=None, providers=None):
             return user['p'], user['s']
         return None
 
+    def app_txn(session):
+        """The app's sign-in this session is carrying (session['app']), or None when there is
+        none, it is older than LOGIN_TTL_S or it is not what /app/authorize stores."""
+        txn = session.get('app')
+        if isinstance(txn, dict) and isinstance(txn.get('exp'), (int, float)) \
+                and txn['exp'] > clock() \
+                and all(isinstance(txn.get(k), str)
+                        for k in ('redirect_uri', 'state', 'challenge', 'device')) \
+                and loopback_redirect_ok(txn['redirect_uri']):
+            return txn
+        return None
+
     def need_user(request):
         session = load_session(request)
         user = _user_of(session)
@@ -331,15 +384,17 @@ def create_app(settings, http_client=None, clock=None, providers=None):
         return FileResponse(entry[0], media_type=entry[1],
                             headers={'Cache-Control': STATIC_CACHE})
 
+    def provider_links():
+        return Raw(''.join(
+            '<p><a class="ui primary button" href="/login/%s">Sign in with %s</a></p>\n'
+            % (html.escape(pid, quote=True), html.escape(pid)) for pid in providers))
+
     @app.get('/')
     def landing(request: Request):
         session = load_session(request)
         if _user_of(session) is not None:
             return RedirectResponse('/keys', status_code=303)
-        links = Raw(''.join(
-            '<p><a class="ui primary button" href="/login/%s">Sign in with %s</a></p>\n'
-            % (html.escape(pid, quote=True), html.escape(pid)) for pid in providers))
-        return page('Sign in', render('landing.html', providers=links))
+        return page('Sign in', render('landing.html', providers=provider_links()))
 
     @app.get('/login/{provider_id}')
     def login(provider_id: str, request: Request):
@@ -402,6 +457,10 @@ def create_app(settings, http_client=None, clock=None, providers=None):
         log.info('sign-in provider=%s result=ok', provider.id)
         fresh = {'user': {'p': provider.id, 's': claims['sub']},
                  'csrf': secrets.token_urlsafe(32), 'exp': clock() + session_s}
+        pending = app_txn(session)      # the app's sign-in is waiting for this person: on to consent
+        if pending is not None:
+            fresh['app'] = pending
+            return send(RedirectResponse('/app/consent', status_code=303), fresh)
         return send(RedirectResponse('/keys', status_code=303), fresh)
 
     @app.post('/logout')
@@ -412,6 +471,86 @@ def create_app(settings, http_client=None, clock=None, providers=None):
         response.delete_cookie(SESSION_COOKIE, path='/', secure=True, httponly=True,
                                samesite='lax')
         return response
+
+    # ---- the app's browser sign-in ---------------------------------------------------------
+
+    @app.get('/app/authorize')
+    def app_authorize(request: Request):
+        """Start: check what the app asked for, keep it in the session cookie (never in a URL),
+        then either the consent page (already signed in) or the choice of identity provider."""
+        query = request.query_params
+
+        def one(name):
+            values = query.getlist(name)
+            return values[0] if len(values) == 1 else None      # missing or repeated: refused
+
+        redirect_uri, challenge, state = one('redirect_uri'), one('code_challenge'), one('state')
+        device = query.getlist('device_name')
+        if len(device) > 1:
+            raise HTTPException(status_code=400)
+        device = _device_name(device[0]) if device else ''
+        if not loopback_redirect_ok(redirect_uri) or one('code_challenge_method') != 'S256' \
+                or challenge is None or not _CHALLENGE.fullmatch(challenge) \
+                or state is None or not _STATE.fullmatch(state) or device is None:
+            raise HTTPException(status_code=400)
+        session = load_session(request) or {'exp': clock() + LOGIN_TTL_S}
+        session['app'] = {'redirect_uri': redirect_uri, 'state': state, 'challenge': challenge,
+                          'device': device or DEFAULT_DEVICE, 'exp': clock() + LOGIN_TTL_S}
+        if _user_of(session) is not None:
+            return send(RedirectResponse('/app/consent', status_code=303), session)
+        body = render('app_sign_in.html', device=session['app']['device'],
+                      providers=provider_links())
+        return send(page('Sign in', body), session)
+
+    def consent_page(session, user, txn, notice=Raw(''), status=200):
+        origin = txn['redirect_uri'][:-len('/callback')]
+        body = render('app_consent.html', device=txn['device'], identity=_label(*user),
+                      notice=notice, origin=origin, csrf=session['csrf'],
+                      lifetime=_lifetime_text(config_mod.app_key_lifetime_days(settings)))
+        response = page('Connect the WhisperNib app', body, session, status)
+        # The browser checks `form-action` against the redirect a form POST is answered with
+        # (Chromium does), and the answer is a redirect to the app's loopback address: allow
+        # exactly that origin on this page, and nothing else changes.
+        response.headers['Content-Security-Policy'] = SECURITY_HEADERS[
+            'Content-Security-Policy'].replace("form-action 'self';",
+                                               "form-action 'self' %s;" % origin)
+        return response
+
+    @app.get('/app/consent')
+    def app_consent(request: Request):
+        session, user = need_user(request)
+        txn = app_txn(session)
+        if txn is None:
+            return message(400, session)
+        return consent_page(session, user, txn)
+
+    def app_redirect(txn, **params):
+        """Back to the app's loopback address, `state` always with it."""
+        return RedirectResponse('%s?%s' % (txn['redirect_uri'],
+                                           urlencode({**params, 'state': txn['state']})),
+                                status_code=303)
+
+    @app.post('/app/authorize/confirm')
+    def app_confirm(request: Request, csrf: str = Form(''), decision: str = Form(''),
+                    device_name: str | None = Form(None)):
+        session, user = need_user(request)
+        need_csrf(session, csrf)
+        txn = app_txn(session)
+        if txn is None or decision not in ('allow', 'cancel'):
+            return message(400, session)
+        if decision == 'cancel':
+            session.pop('app')
+            return send(app_redirect(txn, error='access_denied'), session)
+        device = txn['device'] if device_name is None else _device_name(device_name)
+        if not device:
+            return consent_page(session, user, txn, error_notice(
+                'Give the key a name of 1 to %d printable characters.' % MAX_NAME), 400)
+        session.pop('app')                    # the transaction is good for one decision
+        code = codes.issue(user, txn['challenge'], txn['redirect_uri'], device)
+        port = urlsplit(txn['redirect_uri']).port
+        audit(_label(*user), 'app_code_issued', 'app', device=device, port=port)
+        log.info('app sign-in code issued')
+        return send(app_redirect(txn, code=code), session)
 
     # ---- self-service keys -----------------------------------------------------------------
 
