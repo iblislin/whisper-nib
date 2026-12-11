@@ -1,0 +1,205 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+Tests for notebooks/train_lora_colab.ipynb and docs/colab-training.md (#74).
+
+Run:  PYTHONDONTWRITEBYTECODE=1 ~/venv/whisper-nib-314/bin/python -m unittest tests.test_colab_notebook -v
+
+Standard library only (no nbformat in the application's venv): the JSON structure is checked by
+hand here, and the full nbformat validation plus a rehearsal that EXECUTES the cells against fakes
+is tools/gpu-train/test_notebook_rehearsal.py (needs numpy, soundfile, pyarrow).
+"""
+import ast
+import importlib.util
+import json
+import os
+import re
+import unittest
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TOOLS = os.path.join(REPO, 'tools', 'gpu-train')
+NOTEBOOK = os.path.join(REPO, 'notebooks', 'train_lora_colab.ipynb')
+GUIDE = os.path.join(REPO, 'docs', 'colab-training.md')
+LICENCES = os.path.join(REPO, 'docs', 'train-data-licences.md')
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(TOOLS, name + '.py'))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def read(path):
+    with open(path, encoding='utf-8') as f:
+        return f.read()
+
+
+def notebook():
+    return json.loads(read(NOTEBOOK))
+
+
+def source(cell):
+    return ''.join(cell['source'])
+
+
+# Glyphs that exist only in Simplified Chinese (a few that are also Traditional, such as 默 and 接,
+# are deliberately not in the list: see CLAUDE.md "checking a text for Simplified").
+SIMPLIFIED = '这说对个务设软载网络码错误连线储复终间确认为么开关过还进应许项点择现显须无帮阅释译构简类体级态览变称数据质'
+# Mainland vocabulary written in Traditional glyphs: Taiwan says 程式, 軟體, 網路, 預設, 品質, 介面, 資訊, 檔案
+MAINLAND_WORDS = ('程序', '軟件', '網絡', '默認', '質量', '接口', '信息', '文件夾', '硬盤', '內存', '視頻', '數據')
+
+
+class NotebookIsCurrent(unittest.TestCase):
+    def test_the_committed_notebook_is_what_the_generator_produces(self):
+        gen = load('build_colab_notebook')
+        self.assertEqual(read(NOTEBOOK), gen.render(),
+                         'regenerate: python3 tools/gpu-train/build_colab_notebook.py')
+
+
+class NotebookStructure(unittest.TestCase):
+    def setUp(self):
+        self.nb = notebook()
+        self.cells = self.nb['cells']
+
+    def test_it_is_an_nbformat_4_notebook_with_unique_ids_and_no_outputs(self):
+        self.assertEqual((self.nb['nbformat'], self.nb['nbformat_minor']), (4, 5))
+        ids = [c['id'] for c in self.cells]
+        self.assertEqual(len(ids), len(set(ids)))
+        for c in self.cells:
+            self.assertRegex(c['id'], r'^[A-Za-z0-9_-]{1,64}$')
+            self.assertIn(c['cell_type'], ('markdown', 'code'))
+            self.assertIsInstance(c['source'], list)
+            self.assertTrue(all(isinstance(s, str) for s in c['source']))
+            if c['cell_type'] == 'code':
+                self.assertEqual(c['outputs'], [], 'a committed notebook carries no outputs (no stale paths, no tokens)')
+                self.assertIsNone(c['execution_count'])
+            else:
+                self.assertNotIn('outputs', c)
+        self.assertEqual(self.nb['metadata']['accelerator'], 'GPU')
+        self.assertEqual(self.nb['metadata']['colab']['gpuType'], 'T4')
+
+    def test_every_code_cell_is_valid_python_and_uses_no_notebook_magic(self):
+        n = 0
+        for c in self.cells:
+            if c['cell_type'] == 'code':
+                n += 1
+                src = source(c)
+                ast.parse(src)
+                for line in src.splitlines():
+                    self.assertFalse(line.lstrip().startswith(('!', '%')), line)
+        self.assertGreaterEqual(n, 11)
+
+    def test_the_steps_are_in_order_one_to_eleven(self):
+        titles = [re.match(r'#@title (\d+)\.', source(c)) for c in self.cells if c['cell_type'] == 'code']
+        self.assertEqual([int(m.group(1)) for m in titles], list(range(1, 12)))
+        headings = re.findall(r'^## 第 (\d+) 步', '\n'.join(source(c) for c in self.cells if c['cell_type'] == 'markdown'),
+                              re.M)
+        self.assertEqual([int(h) for h in headings], list(range(1, 12)))
+
+    def test_the_open_in_colab_badge_points_at_main(self):
+        first = source(self.cells[0])
+        self.assertIn('https://colab.research.google.com/assets/colab-badge.svg', first)
+        self.assertIn('https://colab.research.google.com/github/iblislin/whisper-nib/blob/main/'
+                      'notebooks/train_lora_colab.ipynb', first)
+
+    def test_the_guide_has_the_same_badge(self):
+        self.assertIn('colab.research.google.com/github/iblislin/whisper-nib/blob/main/notebooks/train_lora_colab.ipynb',
+                      read(GUIDE))
+
+    def test_every_helper_the_code_uses_exists(self):
+        helpers = load('colab_helpers')
+        used = set()
+        for c in self.cells:
+            if c['cell_type'] == 'code':
+                for node in ast.walk(ast.parse(source(c))):
+                    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == 'ch':
+                        used.add(node.attr)
+        self.assertGreaterEqual(len(used), 20)
+        for name in used:
+            self.assertTrue(hasattr(helpers, name), f'colab_helpers.{name} does not exist')
+
+    def test_every_script_the_notebook_runs_is_in_the_repository(self):
+        text = '\n'.join(source(c) for c in self.cells if c['cell_type'] == 'code')
+        scripts = set(re.findall(r'"([a-z0-9_]+\.(?:py|sh))"', text))
+        self.assertTrue({'fetch_ntuml_subset.py', 'merge_and_convert.sh', 'clean_labels.py',
+                         'label_norm_r31.py'} <= scripts, scripts)
+        for s in scripts:
+            self.assertTrue(os.path.isfile(os.path.join(TOOLS, s)), s)
+
+    def test_nothing_is_uploaded_and_no_credential_is_asked_for(self):
+        text = '\n'.join(source(c) for c in self.cells if c['cell_type'] == 'code')
+        for banned in ('upload', 'push_to_hub', 'create_repo', 'login(', 'userdata', 'getpass', 'HF_TOKEN', 'password'):
+            self.assertNotIn(banned, text, banned)
+
+    def test_the_destructive_calls_are_confined_to_the_notebook_s_own_scratch_directories(self):
+        text = '\n'.join(source(c) for c in self.cells if c['cell_type'] == 'code')
+        calls = re.findall(r'shutil\.rmtree\(([^\n]*)\)', text)
+        self.assertTrue(calls)
+        for call in calls:
+            self.assertRegex(call, r'paths\.(work|merge_work)|ct2_final \+ "\.part"')
+        self.assertNotIn('os.remove', text)
+
+
+class AcceptanceList(unittest.TestCase):
+    """The first-time-user list of issue #74 (maintainer, 2026-12-12), item by item."""
+
+    def setUp(self):
+        self.nb_text = '\n'.join(source(c) for c in notebook()['cells'])
+        self.guide = read(GUIDE)
+
+    def test_each_item_is_explained_in_the_notebook(self):
+        expect = {
+            '1 what you need': ('Google 帳號', '免費版'),
+            '2 open it, save a copy': ('Open In Colab', '儲存副本'),
+            '3 switch to a GPU, check it, what if not': ('變更執行階段類型', 'T4 GPU', '沒拿到 GPU 怎麼辦'),
+            '4 mount Drive: pop-up, why': ('允許', '為什麼需要', 'Mounted at /content/drive'),
+            '5 data: public downloaded for you, own recordings, privacy': ('這一格直接下載', 'USER_RECORDINGS_DIR', '隱私',
+                                                                          'user_set.jsonl'),
+            '6 run: order, minutes per cell, progress': ('全部步驟與大約時間', '約多久', 'progress.json'),
+            '7 after a disconnect, with a sample screen': ('斷線之後', '全部執行', '示意', '在 Drive 找到上次的進度'),
+            '8 download CT2 and ggml, install the profile': ('CTranslate2', 'ggml', 'drive.google.com', '在 WhisperNib 裡'),
+            '9 FAQ: usage limit, cannot connect to GPU, Drive full': ('無法連線到 GPU 後端', 'GPU 用量上限', '雲端硬碟空間不足'),
+        }
+        for item, words in expect.items():
+            for w in words:
+                self.assertIn(w, self.nb_text, f'{item}: {w!r} missing from the notebook')
+
+    def test_each_item_is_in_the_guide_too(self):
+        for w in ('Google 帳號', 'T4 GPU', '雲端硬碟', '斷線', 'ggml', 'CTranslate2', '無法連線到 GPU 後端',
+                  'GPU 用量上限', '雲端硬碟空間不足', 'Kaggle', 'whisper-profile', '%LOCALAPPDATA%'):
+            self.assertIn(w, self.guide, w)
+
+    def test_chinese_first_and_english_second_in_every_explanatory_cell(self):
+        for c in notebook()['cells']:
+            if c['cell_type'] == 'markdown' and len(source(c)) > 200:
+                t = source(c)
+                cjk = re.search(r'[一-鿿]', t)
+                latin = re.search(r'(?:[A-Za-z]{2,}[ ,]+){5}[A-Za-z]{2,}', t)      # an English sentence, not just names
+                self.assertTrue(cjk and latin, f'not bilingual: {t[:60]!r}')
+                self.assertLess(cjk.start(), latin.start() + 400, f'Chinese must come first: {t[:60]!r}')
+
+
+class Language(unittest.TestCase):
+    def texts(self):
+        return {'notebook': ''.join(source(c) for c in notebook()['cells']), 'guide': read(GUIDE),
+                'licences': read(LICENCES)}
+
+    def test_no_simplified_glyphs(self):
+        for name, text in self.texts().items():
+            bad = sorted({ch for ch in text if ch in SIMPLIFIED})
+            self.assertEqual(bad, [], f'{name}: Simplified glyphs {bad}')
+
+    def test_taiwan_vocabulary_not_mainland(self):
+        for name, text in self.texts().items():
+            for word in MAINLAND_WORDS:
+                self.assertNotIn(word, text, f'{name}: {word}')
+
+    def test_the_simplified_check_can_fail(self):
+        self.assertIn('这', SIMPLIFIED)       # the control: the list would catch a Simplified text
+        self.assertTrue(any(ch in SIMPLIFIED for ch in '这个文件'))
+        self.assertFalse(any(ch in SIMPLIFIED for ch in '這個檔案'))
+
+
+if __name__ == '__main__':
+    unittest.main()

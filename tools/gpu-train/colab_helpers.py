@@ -1,0 +1,692 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""Helpers of notebooks/train_lora_colab.ipynb (#74): everything the notebook does that can be
+decided WITHOUT a GPU, so that it can be unit tested (tests/test_colab_helpers.py).
+
+Standard library only: the notebook imports this file straight after cloning the repository,
+before a single package is installed, and the tests run in the application's venv.
+
+What is here
+  * platform and paths: Colab (Google Drive), Kaggle (/kaggle/working) or a local machine;
+    which directory is on the fast local disk (the data) and which survives a disconnect (the
+    checkpoints, the mix, the results);
+  * the GPU check and its verdict;
+  * the exact command lines of the data mix and of train_lora_r32.py, so the recipe lives in one
+    place (it is the round 3.2 recipe of tools/gpu-train/pipeline_r4.sh, with an optional
+    user-recordings slot);
+  * resume status and progress.json formatting, and `run_and_watch`, which runs the trainer and
+    prints a progress line while it works;
+  * integrity checks (SHA256SUMS of the hosted dataset, the layout of a user's recordings folder,
+    whether the rebuilt mix equals the one the checkpoints were trained on);
+  * the text that tells the user how to install the finished model in WhisperNib.
+
+Nothing here prints a label or a transcript: counts and file names only.
+"""
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import time
+
+# ---------------------------------------------------------------------------------------------
+# What the recipe is (round 3.2, tools/gpu-train/pipeline_r4.sh) and what it is pinned to
+# ---------------------------------------------------------------------------------------------
+
+DEFAULT_BASE_MODEL = "openai/whisper-large-v3"
+DEFAULT_DATASET_REPO = "iblislin/whisper-turbo-zhtw-train-r32"
+DEFAULT_REPO_URL = "https://github.com/iblislin/whisper-nib"
+NTUML_REPO = "ky552/ML2021_ASR_ST"
+
+# The versions the r3.2 / r5t training image ran with (docs/PLAN-breeze-turbo-pilot.md, P2 row:
+# transformers 4.57.6, peft 0.21.0, ctranslate2 4.8.2) and the faster-whisper that
+# merge_and_convert.sh loads the result with. torch is deliberately NOT pinned: Colab and Kaggle
+# ship a build that matches their driver, and replacing it costs several GB and minutes.
+PINNED_PACKAGES = (
+    "transformers==4.57.6",
+    "peft==0.21.0",
+    "ctranslate2==4.8.2",
+    "faster-whisper==1.2.1",
+)
+OTHER_PACKAGES = ("soundfile", "librosa", "pyarrow", "huggingface_hub")
+
+WHISPER_CPP_TAG = "v1.9.6"  # the converter the shipped r3.2 ggml files were made with (96ec4d9)
+WHISPER_CPP_URL = "https://github.com/ggml-org/whisper.cpp"
+OPENAI_WHISPER_URL = "https://github.com/openai/whisper"  # only for assets/mel_filters.npz
+
+# A fingerprint field of resumable_train.COMPAT_KEYS: change any of these after the first start and
+# the trainer refuses to resume, so the notebook shows them once and then leaves them alone.
+RECIPE = {
+    "lr": "1e-4",
+    "warmup_steps": 200,
+    "lora_r": 32,
+    "lora_alpha": 64,
+    "lora_dropout": 0.05,
+    "seed": 0,
+    "timestamp_fraction": 0.5,
+    "prompt_fraction": 0.5,
+    "dev_loss_every": 250,
+    "max_steps": 1793,
+}
+# Round 3.2's effective batch is 32 sequences per optimizer step. 4 x 8 is the default that is
+# expected to fit a 15 GB T4 with the 32-layer large-v3 decoder; it is an estimate, not a
+# measurement on a T4 (the V100 runs used 16 x 2 on a different base).
+EFFECTIVE_BATCH = 32
+DEFAULT_BATCH_SIZE = 4
+DEFAULT_GRAD_ACCUM = 8
+
+MIN_GPU_MIB = 14000  # a 16 GB card reports 15360 (T4) or 16384 (P100); smaller will not fit
+
+
+# ---------------------------------------------------------------------------------------------
+# Platform and paths
+# ---------------------------------------------------------------------------------------------
+
+def detect_platform(environ=None, modules=None, isdir=os.path.isdir):
+    """'colab', 'kaggle' or 'local'."""
+    environ = os.environ if environ is None else environ
+    modules = sys.modules if modules is None else modules
+    if "google.colab" in modules or environ.get("COLAB_RELEASE_TAG") or environ.get("COLAB_GPU"):
+        return "colab"
+    if environ.get("KAGGLE_KERNEL_RUN_TYPE") or environ.get("KAGGLE_URL_BASE") \
+            or isdir("/kaggle/working"):
+        return "kaggle"
+    return "local"
+
+
+class Paths:
+    """Every directory the notebook uses.
+
+    `work` is the fast local disk of the runtime: the downloaded data and the multi-sentence clips.
+    It is empty again after a disconnect and is rebuilt (the mix is deterministic).
+    `persist` survives: Google Drive on Colab, /kaggle/working on Kaggle (until the session ends;
+    see docs/colab-training.md for resuming a Kaggle run in a new session).
+    """
+
+    def __init__(self, platform, run_name, work, persist):
+        self.platform = platform
+        self.run_name = run_name
+        self.work = work
+        self.persist = persist
+        self.data = os.path.join(work, "data")
+        self.mix_work = os.path.join(work, "mix")
+        self.multi_wav = os.path.join(work, "multi_wav")
+        self.merge_work = os.path.join(work, "merge")
+        self.checkpoint_dir = os.path.join(persist, "checkpoints")
+        self.models_dir = os.path.join(persist, "models")
+        self.logs_dir = os.path.join(persist, "logs")
+        self.mix_dir = os.path.join(persist, "mix")
+        self.vocab_dir = os.path.join(persist, "vocab")
+        self.cache_dir = os.path.join(persist, "cache")
+        self.outputs_dir = os.path.join(persist, "outputs")
+
+    @property
+    def progress_file(self):
+        return os.path.join(self.checkpoint_dir, "progress.json")
+
+    @property
+    def final_adapter(self):
+        return os.path.join(self.models_dir, self.run_name, "final")
+
+    @property
+    def hotwords_file(self):
+        return os.path.join(self.vocab_dir, "hotwords.txt")
+
+    @property
+    def terms_file(self):
+        return os.path.join(self.vocab_dir, "terms.txt")
+
+    def make_dirs(self):
+        for d in (self.work, self.data, self.mix_work, self.persist, self.checkpoint_dir,
+                  self.models_dir, self.logs_dir, self.mix_dir, self.vocab_dir, self.cache_dir,
+                  self.outputs_dir):
+            os.makedirs(d, exist_ok=True)
+
+
+def plan_paths(platform, run_name, home=None):
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", run_name or ""):
+        raise ValueError(f"RUN_NAME {run_name!r}: use letters, digits, '.', '_' and '-' only "
+                         "(1-64 characters, starting with a letter or digit)")
+    home = home or os.path.expanduser("~")
+    if platform == "colab":
+        return Paths(platform, run_name, "/content/work",
+                     f"/content/drive/MyDrive/whisper-nib-train/{run_name}")
+    if platform == "kaggle":
+        return Paths(platform, run_name, "/kaggle/temp/work",
+                     f"/kaggle/working/whisper-nib-train/{run_name}")
+    return Paths(platform, run_name, os.path.join(home, "whisper-nib-work"),
+                 os.path.join(home, "whisper-nib-train", run_name))
+
+
+def free_gb(path):
+    """Free space in GB of the filesystem holding `path` (or its nearest existing parent)."""
+    p = os.path.abspath(path)
+    while not os.path.exists(p) and os.path.dirname(p) != p:
+        p = os.path.dirname(p)
+    return shutil.disk_usage(p).free / 1e9
+
+
+def restore_previous_output(previous_dir, paths, log=print):
+    """Kaggle: a new session starts with an empty /kaggle/working. The previous session's saved
+    output (added to the notebook as an input) holds whisper-nib-train/<run>/; copy its
+    checkpoints, mix and vocabulary back so the trainer can resume. Does nothing when
+    `previous_dir` is empty or `paths.checkpoint_dir` already holds checkpoints.
+    Returns the number of checkpoints found afterwards."""
+    if previous_dir and not list_checkpoints(paths.checkpoint_dir):
+        src = os.path.join(previous_dir, "whisper-nib-train", paths.run_name)
+        if not os.path.isdir(src):
+            src = previous_dir
+        if os.path.isdir(os.path.join(src, "checkpoints")):
+            for sub in ("checkpoints", "models", "mix", "vocab", "cache"):
+                s = os.path.join(src, sub)
+                if os.path.isdir(s):
+                    shutil.copytree(s, os.path.join(paths.persist, sub), dirs_exist_ok=True)
+                    log(f"restored {sub}/ from {src}")
+        else:
+            log(f"{previous_dir}: no checkpoints/ folder found there; starting from step 0")
+    return len(list_checkpoints(paths.checkpoint_dir))
+
+
+# ---------------------------------------------------------------------------------------------
+# GPU
+# ---------------------------------------------------------------------------------------------
+
+def parse_nvidia_smi(csv_text):
+    """`nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits` -> [{name, mib}]."""
+    gpus = []
+    for line in (csv_text or "").splitlines():
+        parts = [p.strip() for p in line.rsplit(",", 1)]
+        if len(parts) == 2 and parts[1].isdigit():
+            gpus.append({"name": parts[0], "mib": int(parts[1])})
+    return gpus
+
+
+def query_gpus(run=subprocess.run):
+    try:
+        out = run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
+                  capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return parse_nvidia_smi(out.stdout) if out.returncode == 0 else []
+
+
+def judge_gpu(gpus, platform="colab"):
+    """-> (verdict, zh, en). verdict: 'ok' | 'low_memory' | 'none'."""
+    if not gpus:
+        if platform == "colab":
+            how_zh = ("請從上方選單：「執行階段 → 變更執行階段類型 → 硬體加速器 → T4 GPU」，按「儲存」，"
+                      "再從第一格重新執行。")
+            how_en = ("Menu: Runtime -> Change runtime type -> Hardware accelerator -> T4 GPU, "
+                      "Save, then run from the first cell again.")
+        elif platform == "kaggle":
+            how_zh = "請在右側 Settings 的 Accelerator 選 GPU T4 x2 或 GPU P100，再重新執行。"
+            how_en = "In the right-hand Settings pane choose Accelerator: GPU T4 x2 or GPU P100, then run again."
+        else:
+            how_zh = "這台電腦沒有可用的 NVIDIA GPU（nvidia-smi 沒有回應）。"
+            how_en = "This machine has no usable NVIDIA GPU (nvidia-smi did not answer)."
+        return ("none",
+                "沒有偵測到 GPU，這個 notebook 在 CPU 上跑不完。" + how_zh +
+                "若選單裡的 GPU 是灰色的，代表目前免費額度用完了：請等一天，或見 docs/colab-training.md 的「常見問題」。",
+                "No GPU detected; training cannot finish on a CPU. " + how_en +
+                " If the GPU options are greyed out, the free quota is used up for now: wait a day, "
+                "or see the FAQ in docs/colab-training.md.")
+    best = max(gpus, key=lambda g: g["mib"])
+    names = ", ".join(f"{g['name']} ({g['mib'] / 1024:.0f} GB)" for g in gpus)
+    if best["mib"] < MIN_GPU_MIB:
+        return ("low_memory",
+                f"偵測到 {names}，但記憶體不足（至少需要約 15 GB）：large-v3 放不下。請改用 T4 或更大的 GPU。",
+                f"Found {names}, but the memory is too small (about 15 GB needed): large-v3 will not fit. "
+                "Use a T4 or a larger GPU.")
+    return ("ok", f"已取得 GPU：{names}。可以繼續。", f"GPU found: {names}. You can continue.")
+
+
+# ---------------------------------------------------------------------------------------------
+# Commands
+# ---------------------------------------------------------------------------------------------
+
+def mix_command(repo_tools, paths, python="python3", user_manifest=None, user_audio_root=None,
+                user_copies=1, cap_total=None):
+    """build_train_mix_r4.py with the round 3.2 arguments of pipeline_r4.sh (no label is printed).
+
+    Without `user_manifest` this is round 3.2's mix exactly (build_train_mix_r4.py's own
+    docstring). The builder always wants an NTUML2021 manifest; a user who skips that download
+    gets an EMPTY manifest file (a valid input: the slice is then simply absent and the mix
+    differs from r3.2)."""
+    d = paths.data
+    cmd = [python, os.path.join(repo_tools, "build_train_mix_r4.py"),
+           "--synth-manifests-drop-source", os.path.join(d, "synth4", "manifest.jsonl"),
+           "--dedupe-synth-by-text", "--clean-cjk-labels", "--no-oversample",
+           "--ntuml-train-manifest", os.path.join(d, "ntuml2021", "train", "manifest.jsonl"),
+           "--ntuml-audio-root", os.path.join(d, "ntuml2021", "train"),
+           "--ntuml-sample-n", "3000",
+           "--extra-real-manifests-raw", os.path.join(d, "cv-zhtw", "train", "manifest.jsonl"),
+           "--dev-manifest-external", os.path.join(d, "cv-zhtw", "dev", "manifest.jsonl"),
+           "--dev-sample-n", "300", "--dev-holdout", "0", "--seed", "0",
+           "--normalise-labels",
+           "--multi-fraction", "0.3", "--multi-wav-dir", paths.multi_wav,
+           "--multi-max-seconds", "28", "--multi-gap-seconds", "0.3", "--multi-seed", "31",
+           "--out-mix", os.path.join(paths.mix_work, "train_mix.jsonl"),
+           "--out-dev", os.path.join(paths.mix_work, "dev.jsonl"),
+           "--out-summary", os.path.join(paths.mix_work, "mix_summary.json")]
+    if user_manifest:
+        cmd += ["--user-manifest", user_manifest, "--user-audio-root", user_audio_root,
+                "--user-copies", str(int(user_copies))]
+    if cap_total:
+        cmd += ["--cap-total", str(int(cap_total)), "--cap-seed", "0"]
+    return cmd
+
+
+def train_command(repo_tools, paths, *, base_model=DEFAULT_BASE_MODEL, max_steps=RECIPE["max_steps"],
+                  batch_size=DEFAULT_BATCH_SIZE, grad_accum=DEFAULT_GRAD_ACCUM,
+                  checkpoint_every=100, python="python3", warmup_steps=None):
+    """train_lora_r32.py, round 3.2's hyper-parameters, resumable (`--resume auto`)."""
+    if batch_size * grad_accum != EFFECTIVE_BATCH:
+        raise ValueError(f"BATCH_SIZE x GRAD_ACCUM must be {EFFECTIVE_BATCH} (round 3.2's effective "
+                         f"batch), got {batch_size} x {grad_accum} = {batch_size * grad_accum}")
+    if warmup_steps is None:
+        warmup_steps = RECIPE["warmup_steps"] if max_steps >= 400 else max(1, max_steps // 10)
+    return [python, os.path.join(repo_tools, "train_lora_r32.py"),
+            "--manifests", os.path.join(paths.mix_work, "train_mix.jsonl"),
+            "--dev-manifest", os.path.join(paths.mix_work, "dev.jsonl"),
+            "--base-model", base_model,
+            "--run-name", paths.run_name,
+            "--models-dir", paths.models_dir,
+            "--log-dir", paths.logs_dir,
+            "--checkpoint-dir", paths.checkpoint_dir,
+            "--resume", "auto",
+            "--keep-checkpoints", "2",
+            "--checkpoint-every", str(int(checkpoint_every)),
+            "--batch-size", str(batch_size), "--grad-accum", str(grad_accum),
+            "--lr", RECIPE["lr"],
+            "--warmup-steps", str(warmup_steps),
+            "--dev-loss-every", str(RECIPE["dev_loss_every"]),
+            "--max-steps", str(int(max_steps)),
+            "--lora-r", str(RECIPE["lora_r"]), "--lora-alpha", str(RECIPE["lora_alpha"]),
+            "--lora-dropout", str(RECIPE["lora_dropout"]),
+            "--gradient-checkpointing",
+            "--seed", str(RECIPE["seed"]),
+            "--timestamp-fraction", str(RECIPE["timestamp_fraction"]),
+            "--prompt-fraction", str(RECIPE["prompt_fraction"]),
+            "--hotwords-file", paths.hotwords_file,
+            "--terms-file", paths.terms_file]
+
+
+# ---------------------------------------------------------------------------------------------
+# Checkpoints, progress
+# ---------------------------------------------------------------------------------------------
+
+_CKPT_RE = re.compile(r"^ckpt-(\d+)$")
+
+
+def list_checkpoints(ckpt_dir):
+    """[(step, name, reason)] ascending, by the trainer's own rule of a COMPLETE checkpoint
+    (resumable_train.CheckpointManager.list_complete): a `ckpt-<step>` directory (no `.tmp`
+    suffix) with a readable meta.json and a trainer_state.pt."""
+    out = []
+    if not os.path.isdir(ckpt_dir):
+        return out
+    for name in os.listdir(ckpt_dir):
+        m = _CKPT_RE.match(name)
+        if not m:
+            continue
+        p = os.path.join(ckpt_dir, name)
+        try:
+            with open(os.path.join(p, "meta.json"), encoding="utf-8") as f:
+                meta = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if not os.path.isfile(os.path.join(p, "trainer_state.pt")):
+            continue
+        out.append((int(m.group(1)), name, meta.get("reason", "")))
+    return sorted(out)
+
+
+def read_progress(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def resume_status(paths):
+    """What starting the training cell now will do.
+    -> {'kind': 'fresh' | 'resume' | 'finished', 'step': int|None, 'zh': str, 'en': str}"""
+    cks = list_checkpoints(paths.checkpoint_dir)
+    prog = read_progress(paths.progress_file) or {}
+    if prog.get("state") == "finished" and os.path.isdir(paths.final_adapter):
+        return {"kind": "finished", "step": prog.get("step"),
+                "zh": f"訓練已經完成（第 {prog.get('step')} 步），不需要再訓練；請往下執行「合併與轉換」。",
+                "en": f"Training already finished (step {prog.get('step')}); skip to merge and convert."}
+    if cks:
+        step = cks[-1][0]
+        return {"kind": "resume", "step": step,
+                "zh": f"在 Drive 找到上次的進度：第 {step} 步的 checkpoint。訓練會從那裡接續，不是重頭開始。",
+                "en": f"Found progress from last time: the checkpoint at step {step}. "
+                      "Training will continue from there, not start over."}
+    return {"kind": "fresh", "step": None,
+            "zh": "沒有找到先前的 checkpoint：這是全新的一次訓練，從第 0 步開始。",
+            "en": "No earlier checkpoint found: a brand-new run, starting at step 0."}
+
+
+def format_duration(seconds):
+    if seconds is None:
+        return "?"
+    seconds = int(max(0, seconds))
+    h, rem = divmod(seconds, 3600)
+    m = rem // 60
+    return f"{h} 小時 {m} 分" if h else f"{m} 分"
+
+
+def format_progress(p):
+    """One readable line from a progress.json dict (see tools/gpu-train/README.md)."""
+    if not p:
+        return "（還沒有進度檔：訓練剛開始，載入模型與資料需要幾分鐘）"
+    step, total = p.get("step"), p.get("max_steps")
+    pct = f" ({100.0 * step / total:.1f}%)" if step is not None and total else ""
+    parts = [f"第 {step}/{total} 步{pct}"]
+    if p.get("loss") is not None:
+        parts.append(f"loss {p['loss']:.3f}")
+    if p.get("state") == "finished":
+        parts.append(f"已結束（{p.get('stop_reason', '?')}）")
+    elif p.get("eta_s") is not None:
+        parts.append(f"預計還要 {format_duration(p['eta_s'])}")
+    if p.get("resumed_from_step"):
+        parts.append(f"（從第 {p['resumed_from_step']} 步接續）")
+    last = p.get("last_checkpoint")
+    if last:
+        parts.append(f"最近的 checkpoint：第 {last.get('step')} 步")
+    return " | ".join(parts)
+
+
+def run_and_watch(cmd, log_path, progress_path, interval=30, out=print, sleep=time.sleep,
+                  popen=subprocess.Popen, env=None, clock=time.time):
+    """Run the trainer with its output going to `log_path` (appended), and every `interval`
+    seconds print the progress line (only when it changed). Returns the exit code. A
+    KeyboardInterrupt (the stop button) terminates the child and is re-raised."""
+    os.makedirs(os.path.dirname(os.path.abspath(log_path)), exist_ok=True)
+    last_line = None
+    with open(log_path, "ab") as log:
+        proc = popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env)
+        try:
+            while True:
+                code = proc.poll()
+                line = format_progress(read_progress(progress_path))
+                if line != last_line:
+                    out(time.strftime("%H:%M:%S", time.localtime(clock())) + "  " + line)
+                    last_line = line
+                if code is not None:
+                    return code
+                sleep(interval)
+        except KeyboardInterrupt:
+            proc.terminate()
+            try:
+                proc.wait(timeout=60)
+            except Exception:  # noqa: BLE001 - the child is being abandoned either way
+                proc.kill()
+            raise
+
+
+def run_logged(cmd, log_path, cwd=None, env=None, tail=20):
+    """Run a command with stdout and stderr appended to `log_path`. -> (exit code, last lines).
+    The notebook uses it for the steps that print a lot (merge, conversion, build) so the cell's
+    own output stays short; the full log is on Drive."""
+    os.makedirs(os.path.dirname(os.path.abspath(log_path)), exist_ok=True)
+    with open(log_path, "ab") as log:
+        log.write(("$ " + " ".join(cmd) + "\n").encode("utf-8"))
+        log.flush()
+        code = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, cwd=cwd, env=env).returncode
+    return code, log_tail(log_path, tail)
+
+
+def log_tail(path, n=25):
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            f.seek(max(0, size - 20000))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return []
+    return lines[-n:]
+
+
+# ---------------------------------------------------------------------------------------------
+# Integrity
+# ---------------------------------------------------------------------------------------------
+
+def file_sha256(path, chunk=1 << 20):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while True:
+            b = f.read(chunk)
+            if not b:
+                break
+            h.update(b)
+    return h.hexdigest()
+
+
+def verify_sha256sums(root, sums_name="SHA256SUMS"):
+    """Check `root/SHA256SUMS` ("<hex>  <relative path>" per line). -> (n_ok, [problems])."""
+    sums = os.path.join(root, sums_name)
+    if not os.path.isfile(sums):
+        return 0, [f"{sums_name} is missing in {root}"]
+    ok, problems = 0, []
+    with open(sums, encoding="utf-8") as f:
+        for line in f:
+            line = line.rstrip("\n")
+            if not line:
+                continue
+            m = re.fullmatch(r"([0-9a-f]{64})  (.+)", line)
+            if not m:
+                problems.append(f"unreadable line in {sums_name}: {line[:60]!r}")
+                continue
+            digest, rel = m.groups()
+            p = os.path.join(root, rel)
+            if not os.path.isfile(p):
+                problems.append(f"missing: {rel}")
+            elif file_sha256(p) != digest:
+                problems.append(f"checksum differs: {rel}")
+            else:
+                ok += 1
+    return ok, problems
+
+
+def check_user_set(folder, max_seconds=30.0):
+    """The optional folder of the user's OWN recordings (build_train_mix_r4.py's --user-manifest):
+    `user_set.jsonl` with one {"audio": "<bare wav name>", "text": ..., "duration": <s>} per
+    line and the wavs in `wav/`. -> (n_rows, [problems]). Counts only: never a label."""
+    manifest = os.path.join(folder, "user_set.jsonl")
+    wavs = os.path.join(folder, "wav")
+    if not os.path.isfile(manifest):
+        return 0, [f"user_set.jsonl not found in {folder}"]
+    if not os.path.isdir(wavs):
+        return 0, [f"the wav/ folder not found in {folder}"]
+    rows, bad, not_bare, missing, too_long = 0, 0, 0, 0, 0
+    with open(manifest, encoding="utf-8") as f:
+        for line in f:
+            if not line.strip():
+                continue
+            rows += 1
+            try:
+                r = json.loads(line)
+                audio, text, dur = r["audio"], r["text"], r["duration"]
+                if not isinstance(audio, str) or not isinstance(text, str) or not text.strip() \
+                        or not isinstance(dur, (int, float)) or dur <= 0:
+                    raise ValueError
+            except (ValueError, KeyError, TypeError):
+                bad += 1
+                continue
+            if os.path.basename(audio) != audio:
+                not_bare += 1
+            elif not os.path.isfile(os.path.join(wavs, audio)):
+                missing += 1
+            elif dur > max_seconds:
+                too_long += 1
+    problems = []
+    if rows == 0:
+        problems.append("user_set.jsonl has no rows")
+    for n, what in ((bad, "malformed rows (need audio, text, duration)"),
+                    (not_bare, "rows whose audio is not a bare file name"),
+                    (missing, "rows whose wav is missing from wav/"),
+                    (too_long, f"rows longer than {max_seconds:.0f} s")):
+        if n:
+            problems.append(f"{n} {what}")
+    return rows, problems
+
+
+def compare_mix(persisted_dir, rebuilt_dir):
+    """After a disconnect the mix is rebuilt on the fresh disk. The trainer refuses to resume when
+    its sha256 differs from the one the checkpoints were made with, so say so BEFORE two hours of
+    nothing. -> 'new' (nothing persisted yet) | 'same' | 'different'."""
+    a = os.path.join(persisted_dir, "train_mix.jsonl")
+    b = os.path.join(rebuilt_dir, "train_mix.jsonl")
+    if not os.path.isfile(a):
+        return "new"
+    return "same" if file_sha256(a) == file_sha256(b) else "different"
+
+
+def persist_mix(rebuilt_dir, persisted_dir):
+    os.makedirs(persisted_dir, exist_ok=True)
+    for name in ("train_mix.jsonl", "dev.jsonl", "mix_summary.json"):
+        src = os.path.join(rebuilt_dir, name)
+        if os.path.isfile(src):
+            shutil.copy2(src, os.path.join(persisted_dir, name))
+
+
+# ---------------------------------------------------------------------------------------------
+# Archives (the hosted dataset's shards, the cached NTUML slice)
+# ---------------------------------------------------------------------------------------------
+
+def safe_extract(tar_path, dest):
+    """Extract a tar after checking that no member escapes `dest` and that all are plain files or
+    directories (a downloaded archive is untrusted data)."""
+    with tarfile.open(tar_path) as t:
+        members = t.getmembers()
+        for m in members:
+            parts = m.name.replace("\\", "/").split("/")
+            if m.name.startswith("/") or ".." in parts or not (m.isfile() or m.isdir()):
+                raise ValueError(f"unsafe member {m.name!r} in {tar_path}")
+        try:
+            t.extractall(dest, members=members, filter="data")
+        except TypeError:   # Python without extraction filters: the members were checked above
+            t.extractall(dest, members=members)
+    return len(members)
+
+
+def extract_shards(folder):
+    """Extract every wav-*.tar of `folder` into `folder` once (a `.extracted` marker records it)."""
+    marker = os.path.join(folder, ".extracted")
+    if os.path.isfile(marker):
+        return 0
+    n = 0
+    for name in sorted(os.listdir(folder)):
+        if re.fullmatch(r"wav-\d{5}\.tar", name):
+            n += safe_extract(os.path.join(folder, name), folder)
+    with open(marker, "w", encoding="utf-8") as f:
+        f.write(f"{n} members\n")
+    return n
+
+
+def pack_dir(src_dir, tar_path):
+    """tar `src_dir` (members relative to it) to `tar_path`, atomically: a disconnect in the middle
+    leaves no half-written cache that a later run would trust."""
+    os.makedirs(os.path.dirname(os.path.abspath(tar_path)), exist_ok=True)
+    tmp = tar_path + ".part"
+    with tarfile.open(tmp, "w") as t:
+        t.add(src_dir, arcname=".")
+    os.replace(tmp, tar_path)
+
+
+def dir_size_gb(path):
+    total = 0
+    for root, _dirs, files in os.walk(path):
+        for name in files:
+            try:
+                total += os.path.getsize(os.path.join(root, name))
+            except OSError:
+                pass
+    return total / 1e9
+
+
+# ---------------------------------------------------------------------------------------------
+# After training: names and install instructions
+# ---------------------------------------------------------------------------------------------
+
+def find_final_adapter(paths):
+    """The adapter to merge: models/<run>/final, else the adapter inside a checkpoint whose reason
+    is "final" (the trainer writes both; a disconnect can interrupt the copy to models/)."""
+    if os.path.isfile(os.path.join(paths.final_adapter, "adapter_config.json")):
+        return paths.final_adapter
+    finals = [t for t in list_checkpoints(paths.checkpoint_dir) if t[2] == "final"]
+    if finals:
+        cand = os.path.join(paths.checkpoint_dir, finals[-1][1], "adapter")
+        if os.path.isfile(os.path.join(cand, "adapter_config.json")):
+            return cand
+    return None
+
+
+def model_slug(run_name):
+    return re.sub(r"[^a-z0-9]+", "-", run_name.lower()).strip("-") or "model"
+
+
+def output_names(run_name):
+    """File and folder names of the results in <persist>/outputs/."""
+    slug = model_slug(run_name)
+    return {"ct2": f"{slug}-ct2", "ggml_f16": f"ggml-{slug}-f16.bin", "ggml_q8": f"ggml-{slug}-q8_0.bin"}
+
+
+def profile_yaml(profile_name, ct2_path, base_model):
+    """The same shape as profiles/whisper-turbo-zhtw-r3.2.yaml."""
+    return (f"# {profile_name}: LoRA fine-tune of {base_model}, trained with notebooks/train_lora_colab.ipynb\n"
+            "model_options:\n"
+            "  local:\n"
+            f"    model_path: {ct2_path}\n"
+            "  common:\n"
+            "    initial_prompt: null\n")
+
+
+def install_text(paths, base_model, ct2_dir, ggml_files):
+    """Bilingual instructions printed at the end of the notebook (WhisperNib on Windows uses the
+    ggml file; WhisperNib on Linux uses the CTranslate2 folder through a profile)."""
+    slug = model_slug(paths.run_name)
+    lines = [
+        "=== 在 WhisperNib 裡使用這個模型 / Using the model in WhisperNib ===",
+        "",
+        "A. Windows（whisper.cpp 後端 / ggml 檔）",
+        "   1. 從 Google Drive 把下面其中一個 .bin 下載到你的電腦（q8_0 較小、較快，建議先用它）：",
+        "      Download one of these .bin files from Google Drive to your PC (q8_0 is smaller and faster):",
+    ]
+    lines += [f"        {f}" for f in ggml_files] or ["        （本次沒有產生 ggml 檔 / no ggml file was produced）"]
+    lines += [
+        "   2. 複製到 / Copy it into:   %LOCALAPPDATA%\\WhisperNib\\models\\",
+        "      （檔名要以 ggml- 開頭、副檔名 .bin；資料夾裡「最新的」ggml-*.bin 會被使用）",
+        "      (the name must start with ggml- and end with .bin; the NEWEST ggml-*.bin there is the one used)",
+        "   3. 重新啟動 WhisperNib；「狀態」頁會顯示目前使用的模型。",
+        "      Restart WhisperNib; the Status page shows which model is in use.",
+        "",
+        "B. Linux（CTranslate2 資料夾 + profile）",
+        f"   1. 把整個資料夾 / Copy the whole folder:  {ct2_dir}",
+        f"      到 WhisperNib 資料夾底下的 models/{slug}-ct2/ / into models/{slug}-ct2/ of your WhisperNib folder",
+        "   2. 建立 profile 檔 / Create the profile file ~/.config/whisperwriter/profiles/"
+        f"{slug}.yaml:",
+        "",
+    ]
+    lines += ["      " + ln for ln in profile_yaml(slug, f"models/{slug}-ct2", base_model).splitlines()]
+    lines += ["", f"   3. 執行 / Run:   whisper-profile {slug}", "",
+              "注意 / Note: 這是 large-v3（32 層 decoder），比 turbo 慢很多；沒有 GPU 的電腦會很慢。",
+              "This is large-v3 (a 32-layer decoder): much slower than turbo, and slow without a GPU."]
+    return "\n".join(lines)
+
+
+def default_vocab(repo_tools):
+    """(hotwords_text, terms_text) of the neutral example vocabulary shipped next to the scripts."""
+    out = []
+    for name in ("example_hotwords.txt", "example_terms.txt"):
+        with open(os.path.join(repo_tools, name), encoding="utf-8") as f:
+            out.append(f.read())
+    return tuple(out)

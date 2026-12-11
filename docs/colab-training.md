@@ -1,0 +1,190 @@
+<!-- Copyright 2026 Iblis Lin <iblis@apache.org> -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
+# 在 Colab（或 Kaggle）自己訓練模型 · Train your own model on Colab or Kaggle
+
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/iblislin/whisper-nib/blob/main/notebooks/train_lora_colab.ipynb)
+
+這份指南帶**從來沒用過 Colab** 的人，用免費的 Google Colab 訓練一個 WhisperNib 的 `whisper-large-v3` LoRA 模型（r3.2 配方：
+只有公開與合成資料、沒有任何人的聲音），再裝進 WhisperNib。notebook 本身每一格都有同樣的說明；這裡是整體的地圖與常見問題。
+相關：issue #74（這件事的來由）、[`train-data-licences.md`](train-data-licences.md)（資料的授權與託管）、
+[`model-lineage.md`](model-lineage.md)（這個模型在系譜裡的位置）、[`../tools/gpu-train/README.md`](../tools/gpu-train/README.md)（訓練腳本與續訓機制）。
+
+*A guide for someone who has never used Colab: train a WhisperNib `whisper-large-v3` LoRA model on free Google Colab with the r3.2
+recipe (public and synthetic data only, no one's voice), then install it in WhisperNib. Every notebook cell carries the same
+explanations; this page is the map and the FAQ.*
+
+## 誠實的前提 · What has and has not been checked
+
+* **還沒有人在真正的 Colab T4 上跑過。** notebook 的邏輯（每一格怎麼接、斷線後怎麼接續、各種錯誤訊息）已經用假的 GPU 與假的網路
+  在本機逐格執行驗證過（`tools/gpu-train/test_notebook_rehearsal.py`）；真正的套件安裝、T4 的記憶體是否夠用、
+  訓練速度，都**沒有量過**。文件裡的時間（每步 20 到 35 秒、全部 10 到 17 小時）是由 V100 的實測（每步約 11 秒）推估的。
+  由維護者以「第一次使用」的身分照著做一遍，才算驗收（見最後一節）。
+* **資料集還沒公開。** 第 5 步要下載的 Hugging Face 資料集在維護者核准之前不存在（打包腳本已備好，見
+  [`train-data-licences.md`](train-data-licences.md)）；在那之前第 5 步會明白說「下載失敗」。
+* *Nobody has run it on a real Colab T4 yet; the cell logic was rehearsed locally against fakes, but the package installation, the
+  T4 memory fit and the speed are unmeasured (times are estimates from the V100). The hosted dataset does not exist until the
+  maintainer approves publishing it.*
+
+## 你需要什麼 · What you need
+
+1. 一個 **Google 帳號**，免費版就夠，不需要另外申請或付費。
+2. 雲端硬碟約 **12 GB** 的空間（免費帳號有 15 GB；先到 <https://drive.google.com> 看用量）。
+3. **時間**：全部訓練約 10 到 17 小時（估計），免費版會被中斷、也有每日用量上限，所以要分成幾次；每次中斷後自動接續。
+4. 一台能開瀏覽器的電腦（建議 Chrome），訓練期間分頁不要關、電腦不要睡眠。
+
+## 全程地圖 · The whole path
+
+| 步驟 | 做什麼 | 約多久 | 你要做的 |
+|---|---|---|---|
+| 0 | 打開 notebook、**儲存副本到雲端硬碟** | 1 分鐘 | 按上面的徽章；選單「檔案 → 在雲端硬碟中儲存副本」 |
+| 1 | **切換到 GPU**、檢查真的拿到 | 1 分鐘 | 「執行階段 → 變更執行階段類型 → 硬體加速器 → T4 GPU → 儲存」，再按第 1 格的 ▶ |
+| 2 | **連接 Google 雲端硬碟** | 1 分鐘 | 跳出的視窗按「連線到 Google 雲端硬碟」→ 選帳號 → 「允許」 |
+| 3 | 設定、看有沒有上次的進度 | 幾秒 | 第一次不用改；想先試跑就勾 `SMOKE_TEST` |
+| 4 | 安裝套件 | 3 到 5 分鐘 | 等；若跳出「重新啟動執行階段」就按，然後從第 3 步繼續 |
+| 5 | 下載資料 | 5 到 15 分鐘 | 等 |
+| 6 | （選用）放你自己的錄音 | 幾秒 | 見下面 |
+| 7 | 詞彙檔與訓練資料 | 2 到 5 分鐘 | （選用）先改雲端硬碟上的 `vocab/*.txt` |
+| 8 | **訓練** | **10 到 17 小時（可分次）** | 等；斷線就照下面的「斷線之後」 |
+| 9 | 合併、轉成 CTranslate2 | 10 到 20 分鐘 | 等 |
+| 10 | 轉成 ggml | 10 到 15 分鐘 | 等（只用 Linux 可跳過） |
+| 11 | 取得成果、在 WhisperNib 裡安裝 | 幾分鐘 | 從雲端硬碟下載，照印出的步驟安裝 |
+
+**第一次建議先把 `SMOKE_TEST` 打勾跑一遍**（只訓練 20 步，整條路估計約 1 小時，大部分是下載與轉換）：確認每一步都通、也看過每一格的畫面，再取消勾選、換新的 `RUN_NAME` 做正式訓練。
+
+### 截圖 · Screenshots
+
+每一步的截圖在驗收時由維護者照著做一遍時補上，放在 `docs/images/colab/`（檔名如下）。補上之前，notebook 與這份指南用文字寫出選單路徑與預期的輸出。
+
+| 檔名 | 內容 |
+|---|---|
+| `01-open-in-colab.png` | 徽章與「儲存副本」選單 |
+| `02-runtime-type.png` | 「變更執行階段類型」視窗，選 T4 GPU |
+| `03-gpu-ok.png` | 第 1 格印出「已取得 GPU」 |
+| `04-drive-popup.png` | 連接雲端硬碟的授權視窗 |
+| `05-settings.png` | 第 3 格的設定表單 |
+| `06-training-progress.png` | 第 8 格的進度行 |
+| `07-after-disconnect.png` | 重新連線、「全部執行」後第 8 格印出「在 Drive 找到上次的進度」 |
+| `08-drive-outputs.png` | 雲端硬碟的 `outputs/` 資料夾 |
+
+## 放你自己的錄音（選用）· Your own recordings (optional)
+
+預設只用公開與合成資料；訓練出來的模型沒有任何人的聲音。想讓模型更習慣你的聲音與用詞：
+
+1. 在雲端硬碟建一個資料夾，裡面放 `wav/`（每段一個 **16 kHz 單聲道 wav**，**不超過 30 秒**）與 `user_set.jsonl`
+   （每行 `{"audio": "檔名.wav", "text": "這段說了什麼", "duration": 秒數}`，`audio` 只寫檔名）。
+2. 第 3 步把 `USER_RECORDINGS_DIR` 填成它在 Colab 裡的路徑（如 `/content/drive/MyDrive/my-recordings`），`USER_COPIES` 是重複幾次（預設 1）。
+3. 第 6 步只檢查格式、**只印筆數，不印文字**。
+
+**隱私：** 你的錄音只在你自己的雲端硬碟與那個 Colab 執行階段（Google 的機器）裡，不會上傳到別處。但訓練出來的模型可能記住你說過的句子，
+**不要公開發佈**這樣的模型。換了錄音就是換了資料，要用**新的 `RUN_NAME`** 重新訓練。
+
+## 斷線之後 · After a disconnect
+
+免費版會在你閒置太久、連續使用約 12 小時、或用量超過額度時把執行階段收回。收回之後電腦上暫存的檔案都不見，**但雲端硬碟上的進度還在**。
+
+1. 重新打開 notebook（你儲存的副本）。
+2. 選單 **「執行階段 → 全部執行」**（`Ctrl+F9`）。
+3. 第 2 步再按一次「允許」。
+4. 第 5 步會把資料再下載一次（NTUML 那一份從雲端硬碟的暫存還原，不必再抓 4 GB）；第 7 步重組訓練資料並**核對跟上次完全相同**；
+   第 8 步印出：
+
+```
+在 Drive 找到上次的進度：第 900 步的 checkpoint。訓練會從那裡接續，不是重頭開始。
+Found progress from last time: the checkpoint at step 900. Training will continue from there, not start over.
+```
+
+然後從第 900 步繼續。最多損失一個 checkpoint 間隔（預設 100 步，約 40 分鐘）。**請用同一個 `RUN_NAME` 與同樣的設定。**
+
+> 技術上：`train_lora_r32.py` 預設 `--resume auto`，從 `--checkpoint-dir`（雲端硬碟）最新的完整 checkpoint 接續，
+> 連 optimizer、學習率排程、隨機數與資料位置都一起還原，接續後的結果與沒中斷的一樣。細節與它拒絕接續的條件見 [`tools/gpu-train/README.md`](../tools/gpu-train/README.md)「Checkpoints and resuming」。
+
+## 完成之後：安裝到 WhisperNib · After training: install it
+
+第 11 步會印出完整步驟。摘要：
+
+* **Windows**（whisper.cpp 後端）：把 `outputs/` 裡的 `ggml-<名字>-q8_0.bin` 下載後複製到 `%LOCALAPPDATA%\WhisperNib\models\`，重新啟動 WhisperNib。
+  資料夾裡**最新的** `ggml-*.bin` 會被使用（見 [`models.md`](models.md)「Resolution order」）。
+* **Linux**（CTranslate2）：把 `outputs/<名字>-ct2/` 整個資料夾複製到 WhisperNib 資料夾底下的 `models/<名字>-ct2/`，建立
+  `~/.config/whisperwriter/profiles/<名字>.yaml`（第 11 步會印出內容，形狀與 [`profiles/whisper-turbo-zhtw-r3.2.yaml`](../profiles/whisper-turbo-zhtw-r3.2.yaml) 相同），再執行 `whisper-profile <名字>`。
+* large-v3 有 32 層 decoder，**比 turbo 慢很多**；沒有 GPU 的電腦會很慢。
+
+**下載檔案：** 打開 <https://drive.google.com> →「我的雲端硬碟 → whisper-nib-train → 你的 `RUN_NAME` → outputs」，右鍵 →「下載」
+（q8_0 約 1.6 GB、CTranslate2 資料夾約 3 GB 會被壓成 zip）。
+
+## 在 Kaggle 上做 · On Kaggle
+
+Kaggle 也有免費的 GPU（T4 或 P100），每週有固定的 GPU 時數（數字由 Kaggle 決定、會變動），免費帳號沒有雲端硬碟可掛載。這一節是依 Kaggle 的公開功能寫的，
+**沒有實測**，驗收時請一併試。
+
+1. 註冊 / 登入 <https://www.kaggle.com>，並完成手機驗證（開啟網路存取需要）。
+2. 「Create → New Notebook」→「File → Import Notebook」，貼上
+   `https://github.com/iblislin/whisper-nib/blob/main/notebooks/train_lora_colab.ipynb`。
+3. 右側 Settings：**Accelerator** 選 GPU T4 x2 或 GPU P100；**Internet** 開成 On。（notebook 只用一張 GPU。）
+4. 照 notebook 從上往下執行。進度與成果存在 `/kaggle/working/whisper-nib-train/<RUN_NAME>/`。
+5. **session 結束後**，`/kaggle/working` 會清空，除非你用「Save Version」把它存成這個 notebook 的輸出。下次開新 session 時：把上一個版本的輸出加為 Input
+   （右側「Add Input」→ 你的 notebook 的 Output），在第 3 步把 `KAGGLE_PREVIOUS_OUTPUT` 填成它的路徑（如 `/kaggle/input/<notebook 名稱>`），
+   第 3 步會把 checkpoint 複製回來，之後與 Colab 一樣自動接續。
+
+## 常見問題 · FAQ
+
+**「無法連線到 GPU 後端」（Cannot connect to GPU backend）。** 免費版的 GPU 不保證隨時有。等幾分鐘重試；還是不行就改天，並確認「變更執行階段類型」選的是 T4。
+長時間拿不到時，改用 Kaggle，或付費的 Colab Pro。
+
+**GPU 用量上限（usage limits）。** 免費版有每日與每週的 GPU 用量上限，用完會被收回、一段時間內不能再用；Google 不公佈確切數字，也會變動。
+所以訓練被設計成可斷可續：用完就停，隔天回來「全部執行」。
+
+**雲端硬碟空間不足（Drive is full）。** 免費帳號只有 15 GB（與 Gmail、相簿共用）。對策：先到 drive.google.com 看用量；清掉不要的檔案並**清空垃圾桶**
+（不清空不會釋出空間）；第 3 步把 `MAKE_GGML_F16` 取消勾選（f16 約 3 GB）；成果下載完、確認能用之後，刪掉 `checkpoints/` 資料夾（約 3 到 4.5 GB；刪了就不能再接續這次訓練）。
+checkpoint 寫不進去時，訓練不會停，但第 8 步的 log 會出現 `WARNING: checkpoint at step N FAILED`，之後斷線就沒有新的進度可接續。
+
+**第 8 步印出 `RESUME REFUSED`。** 你改了不能改的東西：`BASE_MODEL`、`BATCH_SIZE`、`GRAD_ACCUM`、詞彙檔、訓練資料（包括你的錄音）、學習率等。
+訓練器列出了差異；改回上次的值，或用新的 `RUN_NAME` 重新開始。
+
+**第 8 步說 out of memory。** T4 的記憶體小：把 `BATCH_SIZE` 改成 2、`GRAD_ACCUM` 改成 16（乘起來仍是 32），並用新的 `RUN_NAME`。
+
+**第 7 步說訓練資料和上次不一樣。** 資料集、NTUML 或你的錄音變了。有意更換資料就用新的 `RUN_NAME`；沒有的話確認第 3 步的設定與上次完全相同。
+
+**我關掉分頁了。** 執行階段會在幾分鐘到幾十分鐘後被收回，進度停在最近一次 checkpoint。重新打開、「全部執行」即可接續。
+
+**怎麼知道訓練得好不好？** notebook 不做評估。把模型裝進 WhisperNib 實際聽寫幾段，與原版 `whisper-large-v3` 比較。loss 應該從 1 以上慢慢降到 0.3 左右
+（這是 r3.2 在 turbo 上的經驗值，large-v3 沒有量過）。
+
+## 這個 notebook 用到什麼 · What is behind it
+
+| 檔案 | 作用 |
+|---|---|
+| `notebooks/train_lora_colab.ipynb` | notebook 本身；**是產生出來的檔案**，不要手改 |
+| `tools/gpu-train/build_colab_notebook.py` | 產生 notebook 的腳本（儲存格文字都在這裡）；`--check` 檢查已提交的 notebook 是否同步 |
+| `tools/gpu-train/colab_helpers.py` | 不需要 GPU 就能決定的邏輯（路徑、GPU 檢查、指令列、續訓狀態、進度、核對）；有單元測試 |
+| `tools/gpu-train/fetch_ntuml_subset.py` | 從原處下載 NTUML2021 的 3,000 段 |
+| `tools/gpu-train/package_dataset.py` | 把公開資料打包成 Hugging Face 資料集（維護者用，不上傳） |
+| `tools/gpu-train/example_hotwords.txt`、`example_terms.txt` | 中性的範例詞彙（r3.2 原本用維護者的個人詞彙，沒有放進 repo） |
+| `train_lora_r32.py`、`build_train_mix_r4.py`、`merge_and_convert.sh` | 訓練、組資料、合併轉換（r3.2 / r4 / r5t 用的同一組腳本） |
+
+**固定的版本：** `transformers==4.57.6`、`peft==0.21.0`、`ctranslate2==4.8.2`、`faster-whisper==1.2.1`（訓練 r3.2 的環境，見 PLAN P2 一列），
+ggml 轉換用 whisper.cpp `v1.9.6`（與 r3.2 發佈檔相同）。`torch` 不固定，用 Colab 內建的。
+
+**檢查它：**
+
+```
+# 不需要 GPU 或網路；第一行在應用程式的 venv，後兩行需要 numpy、soundfile、pyarrow、nbformat
+python -m unittest tests.test_colab_helpers tests.test_colab_notebook
+cd tools/gpu-train && python -m unittest test_data_scripts test_notebook_rehearsal
+python3 tools/gpu-train/build_colab_notebook.py --check
+```
+
+## 驗收清單（維護者）· Acceptance (maintainer)
+
+以「第一次使用 Colab」的身分，完全照這份指南與 notebook 做一遍，逐項打勾（issue #74 的清單）：
+
+- [ ] 1 只用一個免費 Google 帳號
+- [ ] 2 從徽章打開，並「儲存副本到雲端硬碟」
+- [ ] 3 切換到 T4 GPU，第 1 格印出「已取得 GPU」；故意不切換，確認訊息看得懂
+- [ ] 4 連接雲端硬碟，授權畫面與說明相符
+- [ ] 5 資料自動下載；放一個自己的小資料夾，確認只印筆數
+- [ ] 6 照順序執行，每格時間與說明相符，看得到進度
+- [ ] 7 中途關掉分頁或等它斷線，重新「全部執行」，確認從 checkpoint 接續（含截圖）
+- [ ] 8 下載 CTranslate2 與 ggml，在 WhisperNib 裡安裝並實際聽寫
+- [ ] 9 遇到（或模擬）GPU 用量上限、無法連線到 GPU 後端、雲端硬碟空間不足時，FAQ 的做法行得通
+- [ ] 補上 `docs/images/colab/` 的截圖，並把實測的每步秒數與 T4 的記憶體用量寫回這份文件

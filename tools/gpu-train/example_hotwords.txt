@@ -1,0 +1,1 @@
+Docker, Kubernetes, GitHub, Python, Linux, Windows, API, GPU, Wi-Fi, Excel

@@ -18,6 +18,12 @@ repository.
 | `clean_labels.py` | removes whitespace between two CJK characters in a label; `--selftest`, `--check-jsonl` |
 | `label_norm_r31.py` | label normalisation (`！` to `。`, U+FFFD removal, collapsing runs of marks) plus its gate; `--selftest`, `--check-jsonl` |
 | `deadline_util.py` | `parse_deadline()`: ISO-8601 deadline that must carry a UTC offset (a naive string is refused) |
+| `build_colab_notebook.py` | generates `notebooks/train_lora_colab.ipynb` (#74); the cell texts live in this file, `--check` fails when the committed notebook is stale. Guide: `docs/colab-training.md` |
+| `colab_helpers.py` | everything the notebook decides without a GPU: paths on Colab / Kaggle / local, GPU check, the trainer and mix command lines (the r3.2 recipe), resume status, progress, checksums, install text. Standard library only; tested by `tests/test_colab_helpers.py` |
+| `fetch_ntuml_subset.py` | downloads the 3,000 NTUML2021 clips of the r3.2 mix from their original location, one parquet shard at a time (the project does not redistribute NTUML2021) |
+| `package_dataset.py` | writes the PUBLIC part of the r3.2 data (synthetic speech, Common Voice zh-TW) as a Hugging Face dataset folder with card, checksums and counts; never uploads. Licences and hosting plan: `docs/train-data-licences.md` |
+| `example_hotwords.txt`, `example_terms.txt` | neutral placeholder vocabulary for the notebook (the vocabulary files section below) |
+| `test_data_scripts.py`, `test_notebook_rehearsal.py` | tests of the two scripts above, and a rehearsal that EXECUTES the notebook's cells against fakes (see "Checks") |
 
 The helpers are imported by file location (`sys.path` is set to the script's own directory), so
 keep them next to the scripts that use them.
@@ -170,6 +176,20 @@ RESUME_SMOKE_PROCESSOR=/path/to/dir-with-large-v3-tokenizer \
   directory holding them (`huggingface_hub.snapshot_download('openai/whisper-large-v3',
   allow_patterns=['*.json','*.txt'], ignore_patterns=['*.bin','*.safetensors*'])`), or to a model id
   already in the local cache. Without it the module is skipped, not failed.
+
+The Colab notebook (#74) has its own checks, none of which needs torch or a GPU:
+
+```
+python3 build_colab_notebook.py --check                      # the committed notebook is current
+python -m unittest tests.test_colab_helpers tests.test_colab_notebook      # from the repository root, stdlib only
+python -m unittest test_data_scripts test_notebook_rehearsal               # here; needs numpy, soundfile, pyarrow, nbformat
+```
+
+`test_data_scripts.py` packages a tiny synthetic data tree, fetches NTUML2021 from local parquet
+shards, and runs the real `build_train_mix_r4.py` with the notebook's command line over the result.
+`test_notebook_rehearsal.py` executes the notebook's code cells in order, against fakes for the Hugging
+Face Hub, the trainer, the merge/convert script and the whisper.cpp tools, including a simulated
+disconnect and resume. It cannot show that the packages install on Colab or that a T4 has enough memory.
 
 They are not part of the application's `tests/` suite (which has no torch). DDP training itself
 (more than one rank) is only exercised by the save protocol test, not by a training run.
