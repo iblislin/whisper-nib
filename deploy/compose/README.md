@@ -17,6 +17,8 @@ Read it top to bottom once; every step says whether it is optional.
 | `compose.accounts.yaml` | optional overlay: the account service (sign in with an OpenID Connect provider, issue your own keys) |
 | `compose.traefik.yaml` | optional overlay: Traefik Proxy in front of the gateway and the account service, HTTPS with Let's Encrypt |
 | `compose.traefik-certs.yaml` | optional overlay, with the one above: serve a certificate you already have instead |
+| `compose.otel.yaml` | optional overlay: the gateway's OpenTelemetry (traces, metrics, logs) and a Collector that forwards it ([Telemetry](#telemetry-optional)) |
+| `compose.aspire.yaml` | optional overlay, with the one above: the .NET Aspire Dashboard to look at it, in memory, on loopback |
 | `.env.example` | every parameter with its default; copy to `.env` |
 
 Parameter names are the ones of [`server/DESIGN-deploy.md`](../../server/DESIGN-deploy.md): `IMAGE_VARIANT`,
@@ -253,9 +255,15 @@ WhisperNib. The gate is checked at sign-in only; to cut someone off at once run
 `python -m gateway.keyctl revoke --owner PROVIDER:SUBJECT`. `ACCOUNTS_MAX_KEY_DAYS` (90) bounds how
 long any key lives otherwise.
 
-The service and the gateway open the **same SQLite file** (`keys.db` on the `keydb` volume):
-SQLite's file locking serialises them, and the gateway honours a key the page issued, or a
-revocation, within its 30 second lookup cache.
+The service and the gateway open the **same SQLite file** (`keys.db` on the `keydb` volume), in
+**WAL (write-ahead log) mode**: a reader never waits for a writer, only two writers exclude each
+other, and the second waits up to 5 seconds (the busy timeout) for the first's commit. Both
+services set the mode on every connection they open; it is stored in the file, so an existing
+`keys.db` is converted the first time the new version opens it. Beside `keys.db` SQLite then keeps
+`keys.db-wal` and `keys.db-shm` on the same volume: they are part of the database (never copy,
+move or delete `keys.db` alone while a service runs; see the restore steps below). WAL needs a
+local file system on one host, which a named Docker volume is; do not put `keydb` on NFS. The
+gateway honours a key the page issued, or a revocation, within its 30 second lookup cache.
 
 ## 6. Start
 
@@ -338,6 +346,64 @@ the container lists one GPU.
 not a Compose parameter in `.env.example` and no GPU overlay sets it: on a GPU host it would hide
 exactly the failure this section is about.
 
+## Telemetry (optional)
+
+OFF unless you add `compose.otel.yaml`: without it the gateway exports nothing and does not even
+load the OpenTelemetry libraries. With it, the gateway sends **traces, metrics and logs** (OTLP
+over HTTP) to an OpenTelemetry Collector in the project, and the Collector forwards them to the
+backend you name. The app sends a W3C `traceparent` with every dictation (WhisperNib 0.3.0), so
+one trace runs from the app's request through the gateway's queue, the decode and the
+post-processing, and the gateway passes the trace on to the backend: "where did the time go" is
+one trace, and the dictation's trace id is logged by the app (`recordings/decode.jsonl`, the
+console), so a slow one can be looked up.
+
+What is sent: counts, durations, sizes, the HTTP status, the model id and device, and the trace
+and span ids. **Never** audio, transcript text, prompts, hotwords, post-processing rules, file
+names, API keys or request headers; `tests/test_gateway_telemetry.py` runs a request full of
+sentinel text through the real exporters to a receiver and scans every byte they send, and the
+gateway refuses to attach an attribute that is not on a fixed list. The metrics carry **no
+per-user or per-key label** (cardinality and privacy): per user usage is on the account service's
+admin page, not here.
+
+```bash
+# .env: where the Collector sends it (the Aspire Dashboard below is the first thing to try)
+OTEL_COLLECTOR_EXPORT_ENDPOINT=http://aspire-dashboard:18890
+FILES="-f compose.yaml -f compose.cuda.yaml -f compose.otel.yaml -f compose.aspire.yaml"
+docker compose $FILES up -d
+docker compose $FILES logs aspire-dashboard | grep "Login"      # the login link, new at every start
+```
+
+**Looking at it: the Aspire Dashboard** (`compose.aspire.yaml`, MIT licence): one container, OTLP
+in, traces, structured logs and metrics out, **in memory only** (a restart forgets everything). Its
+UI is published on `127.0.0.1:18888` (`DASHBOARD_BIND_ADDRESS`, `DASHBOARD_PORT`) with its browser
+token login; to reach it from elsewhere, put it behind the Traefik overlay with authentication or
+reach it through a VPN or an SSH tunnel, never on a public address by itself. Its OTLP ports take
+data without authentication, so they are not published: only containers of this project can send
+to them. The image is pinned by version and digest. Measured (Aspire 13.6.5, Collector 0.167.0):
+the dashboard answers a gzip-compressed OTLP/HTTP request with HTTP 500, so the Collector sends
+uncompressed by default (`OTEL_EXPORTER_OTLP_COMPRESSION=none`).
+
+**Long-term storage: Grafana's stack.** Point the Collector at any OTLP/HTTP receiver:
+`OTEL_COLLECTOR_EXPORT_ENDPOINT=https://otel.example.org` (set `OTEL_EXPORTER_OTLP_COMPRESSION=gzip`
+for a remote one, and add the credentials it wants as `headers:` in `otel/collector.yaml`, never in
+the URL). The all-in-one Grafana LGTM stack (`grafana/otel-lgtm`) is a convenient target: it receives OTLP on 4318
+and keeps traces in Tempo, logs in Loki and metrics in Prometheus behind Grafana. **Grafana, Loki and
+Tempo are AGPL-3.0**: running them as a service for others, or modifying them, has licence
+obligations that the MIT and Apache-2.0 components of this project do not; read them before you
+make them part of a deployment. The Collector (Apache-2.0), the Aspire Dashboard (MIT) and the
+OpenTelemetry libraries in the gateway image (Apache-2.0; their dependencies protobuf is BSD-3-Clause,
+requests and googleapis-common-protos Apache-2.0, urllib3 and charset-normalizer MIT) are not.
+
+**Which settings.** The gateway reads the standard `OTEL_*` variables and nothing custom
+(`compose.otel.yaml` sets them): `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER` and
+`OTEL_LOGS_EXPORTER` (`otlp`, `console` or `none`; **unset means off**, unlike the standard's
+default of `otlp`), `OTEL_EXPORTER_OTLP_ENDPOINT` (and the per-signal ones), `OTEL_EXPORTER_OTLP_HEADERS`,
+`OTEL_TRACES_SAMPLER`, `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_SERVICE_NAME`. Two rules the gateway
+enforces and refuses to start over: the protocol is `http/protobuf` (no gRPC in the image), and a
+plaintext `http://` endpoint on another host needs `OTEL_EXPORTER_OTLP_INSECURE=true`, which
+`compose.otel.yaml` sets because that hop stays on the project's private network; `https://`,
+and `http://localhost`, need nothing.
+
 ## Upgrading
 
 Server first (`docs/api/compatibility.md`): set the new `WHISPERNIB_VERSION` in `.env`, then
@@ -387,7 +453,10 @@ docker compose $FILES stop gateway accounts
 chmod 0644 keys-2026-01-01.db            # UID 10001 must be able to read the copy
 docker compose $FILES run --rm --no-deps -T --label traefik.enable=false \
     -v "$PWD/keys-2026-01-01.db:/restore/keys.db:ro" gateway \
-    python -c "import shutil; shutil.copyfile('/restore/keys.db', '/var/lib/whisper-nib/keys.db')"
+    python -c "import os, shutil
+d = '/var/lib/whisper-nib/'
+[os.path.exists(d + 'keys.db' + s) and os.remove(d + 'keys.db' + s) for s in ('-wal', '-shm')]
+shutil.copyfile('/restore/keys.db', d + 'keys.db')"
 docker compose $FILES up -d
 ```
 

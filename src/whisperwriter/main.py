@@ -1107,6 +1107,7 @@ class WhisperWriterApp(QObject):
             'last_transcription_s': getattr(self, 'last_transcription_s', None),
             'last_audio_s': getattr(self, 'last_audio_s', None),
             'last_output_tokens': getattr(self, 'last_output_tokens', None),     # #26
+            'last_api_timing': getattr(self, 'last_api_timing', None),           # #47
             # The first load counts as reloading too, so the status page shows it (#50).
             'reloading': bool(getattr(self, '_backend_reloading', False)
                               or getattr(self, '_engine_loading', False)),
@@ -1145,6 +1146,9 @@ class WhisperWriterApp(QObject):
         self.last_transcription_s = timing.get('seconds')
         self.last_audio_s = timing.get('audio_s')
         self.last_output_tokens = timing.get('tokens')
+        # #47: the network / queue / decode split of an API take; None for any other take, so a
+        # local dictation never shows the split of an earlier API one
+        self.last_api_timing = timing.get('api')
         # #27: the chart's ring. A take with no token count is not a data point (the store
         # decides); the file is written on its worker, never here.
         rates = getattr(self, 'token_rates', None)

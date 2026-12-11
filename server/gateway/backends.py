@@ -23,6 +23,8 @@ from typing import Protocol
 
 import httpx
 
+from gateway import telemetry
+
 log = logging.getLogger('whispernib.gateway')
 
 READY_TIMEOUT_S = 2.0
@@ -150,7 +152,10 @@ class _HttpBackend:
             async with self._client() as client:
                 reply = await client.post(
                     '/v1/audio/transcriptions', data=form,
-                    files={'file': (filename or 'audio.wav', audio, 'application/octet-stream')})
+                    files={'file': (filename or 'audio.wav', audio, 'application/octet-stream')},
+                    # the decode span's `traceparent` when telemetry is on, so a backend that
+                    # traces joins this request's trace; nothing otherwise (#44)
+                    headers=telemetry.propagation_headers())
         except httpx.HTTPError as err:
             log.warning('%s upstream unreachable (%s)', self.name, type(err).__name__)
             raise BackendError('unavailable', processed=not isinstance(err, _NOT_SENT))

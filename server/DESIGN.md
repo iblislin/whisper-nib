@@ -65,7 +65,30 @@ OpenAPI spec + contract tests (they validate whichever server runs). Next-week s
 with the CT2 Breeze model and LocalAI-Vulkan with ggml q8_0, both through the contract tests and
 the eval set.
 
-## Observability: OpenTelemetry (planned for 0.3.x, #44; user 2026-12-05, rescheduled 2026-12-10)
+## Observability: OpenTelemetry (0.3.0, #44; user 2026-12-05, moved into 0.3.0 on 2026-12-10)
+
+**Implemented in 0.3.0 (#44), in the gateway** (`server/gateway/telemetry.py`; operation:
+`deploy/compose/README.md` "Telemetry"). Off unless an `OTEL_*_EXPORTER` names `otlp` (the
+standard's own default for an unset exporter is `otlp`; here it is `none`, so nothing is sent
+unless asked) and then free: with nothing configured the SDK and the exporters are not even
+imported. The gateway's request span is the child of the app's `traceparent` (only the ids of it:
+`tracestate` is free text from the client and is neither read nor passed on; the privacy test
+found exactly that leak), with child spans for the queue wait, the decode and the
+post-processing, and the decode span's `traceparent` goes to the backend, so a backend that
+traces joins the trace. Metrics: request count by outcome and status, request duration, queue
+wait, decode duration, real-time factor, audio seconds decoded, and queue depth and running
+decodes as gauges, **with no per-user or per-key label** (per-user usage is the accounting of
+#46). Logs: the `whispernib` loggers through the OTel logs pipeline, each record carrying the
+trace id of its request. OTLP over HTTP/protobuf only (no gRPC in the image); a plaintext
+`http://` endpoint on another host is refused unless `OTEL_EXPORTER_OTLP_INSECURE=true`. A fixed
+allow-list of attribute names is enforced where attributes are set, and
+`tests/test_gateway_telemetry.py` sends a request full of sentinel text through the real OTLP
+exporters and scans every byte on the wire. Deployment: `compose.otel.yaml` (gateway settings +
+an OpenTelemetry Collector) and, optional, `compose.aspire.yaml` (the standalone .NET Aspire
+Dashboard, MIT, in memory, loopback), both pinned by digest; Grafana LGTM (AGPL-3.0) is
+documented, not shipped. **Not yet**: the Helm chart's Collector (the chart is 0.3.x), and the
+app exporting its own spans through the gateway (0.3.x, opt-in, durations only). The app's side
+(#47) is in; what follows is the original design.
 
 Both chosen upstreams already speak OTLP, so this is mostly configuration plus a privacy audit:
 

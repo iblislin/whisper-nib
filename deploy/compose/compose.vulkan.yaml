@@ -20,6 +20,7 @@ services:
     environment:
       WHISPERNIB_BACKEND: localai
       WHISPERNIB_BACKEND_URL: http://backend:8080
+      WHISPERNIB_BACKEND_DEVICE: vulkan     # what the usage totals are recorded under (#46)
 
   backend:
     image: ${IMAGE_PREFIX:-}whisper-server:${WHISPERNIB_VERSION:?set WHISPERNIB_VERSION, see .env.example}-vulkan

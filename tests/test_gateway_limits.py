@@ -25,6 +25,7 @@ import struct
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import wave
 
@@ -42,6 +43,7 @@ try:
 
     from gateway import app as gateway_app
     from gateway import backends, config, keys, limits
+    from whisperwriter import api_timing
 except ImportError as _missing:
     if os.environ.get('REQUIRE_GATEWAY_DEPS') == '1':
         raise
@@ -603,6 +605,44 @@ class QueueEndpointTest(LimitsCase):
         second.join(WAIT)
         self.assertEqual((outcome['first'].status_code, outcome['second'].status_code), (200, 200))
         self.assertEqual(post(client).status_code, 200)     # drained: admitted again
+
+    def test_a_queued_request_reports_its_wait_and_a_held_one_its_decode(self):
+        # #47: Server-Timing splits the server's time into the wait for a slot and the decode
+        gate, started = threading.Event(), threading.Event()
+        backend = backends.FakeBackend(gate=gate, started=started)
+        client = self.client(backend, queue_max=2, queue_timeout_s=60)
+        self.hold(gate)
+        parked = self.parked(client)
+        outcome = {}
+        first = self.start(client, outcome, 'first')
+        self.assertTrue(started.wait(WAIT), 'the first decode never started')
+        second = self.start(client, outcome, 'second')
+        self.assertTrue(parked.wait(WAIT), 'the second request never queued')
+        time.sleep(0.3)             # both now take at least this long: one decoding, one waiting
+        gate.set()
+        first.join(WAIT)
+        second.join(WAIT)
+        timing = {name: api_timing.parse_server_timing(outcome[name].headers['server-timing'])
+                  for name in ('first', 'second')}
+        self.assertLess(timing['first']['queue'], 0.15, 'the first request did not wait')
+        self.assertGreaterEqual(timing['first']['decode'], 0.25)
+        self.assertGreaterEqual(timing['second']['queue'], 0.25)
+        self.assertLess(timing['second']['decode'], 0.25,
+                        'the wait must not be counted as decoding')
+
+    def test_a_refused_queue_reply_has_no_server_timing(self):
+        gate, started = threading.Event(), threading.Event()
+        backend = backends.FakeBackend(gate=gate, started=started)
+        client = self.client(backend, queue_max=0, queue_timeout_s=60)
+        self.hold(gate)
+        outcome = {}
+        first = self.start(client, outcome, 'first')
+        self.assertTrue(started.wait(WAIT))
+        reply = post(client)
+        self.assertEqual(reply.status_code, 503)
+        self.assertNotIn('server-timing', reply.headers)
+        gate.set()
+        first.join(WAIT)
 
     def test_queue_timeout_is_503(self):
         gate, started = threading.Event(), threading.Event()

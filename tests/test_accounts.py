@@ -836,6 +836,178 @@ class KeysTest(AccountsCase):
         self.assertEqual(len(self.audit('key_revoked')), 1)
 
 
+# ---- usage on the admin page and on the keys page (#46) ----------------------------------
+
+def table_rows(page, table_id):
+    """The cell texts of each body row of the table `table_id` on a page, [[str]]."""
+    table = re.search(r'<table[^>]* id="%s"[^>]*>(.*?)</table>' % table_id, page, re.S)
+    assert table, 'no table %s on the page' % table_id
+    body = re.search(r'<tbody>(.*?)</tbody>', table.group(1), re.S).group(1)
+    return [[re.sub(r'<[^>]+>', '', cell).strip() for cell in
+             re.findall(r'<t[dh][^>]*>(.*?)</t[dh]>', row, re.S)]
+            for row in re.findall(r'<tr>(.*?)</tr>', body, re.S)]
+
+
+class UsageViewTest(AccountsCase):
+    """The server-wide summary, the per-user ranking, the daily chart and the model/device table
+    on the admin page; a person's own totals on the keys page. Counts and durations only."""
+
+    def setUp(self):
+        super().setUp()
+        self.alice = self.sign_in('entra', 'alice')
+        self.bob = self.other_browser('entra', 'bob')
+        self.carol = self.other_browser('entra', 'carol')
+        admins_mod.Admins(self.db).grant('entra', 'alice')
+        self.bobs = self.store.lookup(KEY_RE.search(self.issue(self.bob, 'bobs-phone').text)
+                                      .group(0)).id
+        self.bobs_second = self.store.lookup(KEY_RE.search(self.issue(self.bob, 'bobs-pc').text)
+                                             .group(0)).id
+        self.carols = self.store.lookup(KEY_RE.search(self.issue(self.carol, 'c').text)
+                                        .group(0)).id
+        book = self.accounting
+        for _ in range(3):
+            book.record_usage(self.bobs, 10.0, 2.0, 200, outcome='ok', queue_s=0.5, tokens=100,
+                              model='turbo', device='cuda')
+        book.record_usage(self.bobs, 0.0, 0.0, 429, outcome='limited')
+        book.record_usage(self.bobs_second, 4.0, 1.0, 200, outcome='ok', tokens=40,
+                          model='turbo', device='cuda')
+        book.record_usage(self.carols, 5.0, 5.0, 200, outcome='ok', tokens=50, model='small',
+                          device='cpu')
+        book.record_usage(None, 0.0, 0.0, 401, outcome='refused')
+        self.clock.now = NOON - 8 * 86400          # older than the 7 days, inside the 30
+        book.record_usage(self.bobs, 20.0, 20.0, 200, outcome='ok', tokens=7,
+                          model='turbo', device='cuda')
+        self.clock.now = NOON - 40 * 86400         # outside every window
+        book.record_usage(self.carols, 99.0, 99.0, 200, outcome='ok')
+        self.clock.now = NOON
+
+    def admin_page(self):
+        response = self.alice.get('/admin')
+        self.assertEqual(response.status_code, 200)
+        return response.text
+
+    def test_the_summary_has_today_7_days_and_30_days(self):
+        rows = table_rows(self.admin_page(), 'usage-summary')
+        self.assertEqual([r[0] for r in rows], ['Today', 'Last 7 days', 'Last 30 days'])
+        # period, requests, ok, refused, over limit, busy, upstream, invalid, audio, processing,
+        # queue wait, tokens
+        self.assertEqual(rows[0][1:], ['7', '5', '1', '1', '0', '0', '0', '39.0', '12.0', '1.5',
+                                       '390'])
+        self.assertEqual(rows[1][1:], rows[0][1:])         # the 8-days-ago request is outside
+        self.assertEqual(rows[2][1:], ['8', '6', '1', '1', '0', '0', '0', '59.0', '32.0', '1.5',
+                                       '397'])
+
+    def test_the_summary_is_header_labelled_in_fomantic_classes(self):
+        page = self.admin_page()
+        self.assertIn('<table class="ui compact celled striped unstackable table" '
+                      'id="usage-summary">', page)
+        for label in ('Requests', 'Succeeded', 'Refused (401/403)', 'Over limit (429)',
+                      'Busy (503)', 'Upstream error', 'Invalid', 'Audio (s)',
+                      'Processing (s)', 'Queue wait (s)', 'Tokens (est.)'):
+            self.assertIn('<th class="right aligned">%s</th>' % label, page)
+
+    def test_users_are_ranked_by_processing_time_over_30_days(self):
+        rows = table_rows(self.admin_page(), 'usage-users')
+        # rank, owner, keys used, requests, failed, audio, processing, tokens
+        self.assertEqual([(r[0], r[1]) for r in rows], [('1', 'entra:bob'), ('2', 'entra:carol')])
+        self.assertEqual(rows[0][2:], ['2', '6', '1', '54.0', '27.0', '347'])     # both keys
+        self.assertEqual(rows[1][2:], ['1', '1', '0', '5.0', '5.0', '50'])        # no 40-d row
+
+    def test_a_user_who_was_not_active_is_not_ranked(self):
+        owners = [r[1] for r in table_rows(self.admin_page(), 'usage-users')]
+        self.assertNotIn('entra:alice', owners)
+
+    def test_the_ranking_is_bounded(self):
+        for i in range(60):
+            key = self.store.issue(('entra', 'bulk-%02d' % i), 'k', expires=NOON + 86400)
+            self.accounting.record_usage(self.store.lookup(key).id, 1.0, 100.0 + i, 200,
+                                         outcome='ok')
+        rows = table_rows(self.admin_page(), 'usage-users')
+        self.assertEqual(len(rows), 50)
+        self.assertEqual(rows[0][1], 'entra:bulk-59')                 # the most processing time
+        self.assertIn('Showing the top 50 of 62', self.admin_page())
+
+    def test_models_and_devices(self):
+        rows = table_rows(self.admin_page(), 'usage-models')
+        # model, device, requests, audio, processing, tokens (30 days); the labels of the rows
+        # that never reached a decoder are shown as "(none)"
+        self.assertEqual((rows[0][0], rows[0][1]), ('turbo', 'cuda'))   # most processing first
+        by_label = {(r[0], r[1]): r[2:] for r in rows}
+        self.assertEqual(by_label[('turbo', 'cuda')], ['5', '54.0', '27.0', '347'])
+        self.assertEqual(by_label[('small', 'cpu')], ['1', '5.0', '5.0', '50'])
+        self.assertEqual(by_label[('(none)', '(none)')], ['2', '0.0', '0.0', '0'])
+
+    def test_the_chart_is_a_server_rendered_svg_with_a_bar_per_day(self):
+        page = self.admin_page()
+        svg = re.search(r'<svg class="app-chart".*?</svg>', page, re.S).group(0)
+        self.assertIn('role="img"', svg)
+        self.assertEqual(svg.count('<g class="app-day">'), 30)
+        self.assertNotIn('style=', svg)
+        self.assertNotIn('xmlns', svg)          # inline in HTML: no outside URL anywhere
+        # today: 7 requests, 2 not ok (limited, refused); the bar says so in its tooltip
+        self.assertIn('<title>%s: 7 requests, 2 failed</title>'
+                      % time.strftime('%Y-%m-%d', time.gmtime(NOON)), svg)
+        # a day with nothing is a day with no height, not a gap in the row of bars
+        quiet = time.strftime('%Y-%m-%d', time.gmtime(NOON - 3 * 86400))
+        self.assertIn('<title>%s: 0 requests, 0 failed</title>' % quiet, svg)
+
+    def test_the_bar_heights_follow_the_counts(self):
+        svg = re.search(r'<svg class="app-chart".*?</svg>', self.admin_page(), re.S).group(0)
+        days = re.findall(r'<g class="app-day"><title>([^<]*)</title>(.*?)</g>', svg, re.S)
+        heights = {}
+        for title, bars in days:
+            ok = re.search(r'class="app-bar-ok"[^>]*height="([\d.]+)"', bars)
+            fail = re.search(r'class="app-bar-fail"[^>]*height="([\d.]+)"', bars)
+            heights[title.split(':')[0]] = (float(ok.group(1)) if ok else 0.0,
+                                            float(fail.group(1)) if fail else 0.0)
+        today = time.strftime('%Y-%m-%d', time.gmtime(NOON))
+        eight = time.strftime('%Y-%m-%d', time.gmtime(NOON - 8 * 86400))
+        ok_today, fail_today = heights[today]
+        ok_old, fail_old = heights[eight]
+        self.assertGreater(ok_today, ok_old)           # 5 ok against 1
+        self.assertGreater(ok_today / fail_today, 2)   # 5 ok against 2 failed: ratio 2.5
+        self.assertEqual(fail_old, 0.0)
+
+    def test_an_empty_database_still_renders_the_page(self):
+        with sqlite3.connect(self.db) as db:
+            db.execute('DELETE FROM usage_daily')
+            db.execute('DELETE FROM usage_server_daily')
+        page = self.admin_page()
+        self.assertEqual(table_rows(page, 'usage-users'), [])
+        self.assertEqual(table_rows(page, 'usage-summary')[0][1:3], ['0', '0'])
+        self.assertIn('<svg class="app-chart"', page)
+
+    def test_the_page_has_numbers_and_labels_never_a_key_or_text(self):
+        page = self.admin_page()
+        self.assertNotRegex(page, KEY_RE)
+        self.assertNotIn('style=', page)
+
+    def test_a_person_sees_their_own_totals_only(self):
+        page = self.bob.get('/keys').text
+        rows = table_rows(page, 'usage-mine')
+        self.assertEqual([r[0] for r in rows], ['Today', 'Last 7 days', 'Last 30 days'])
+        # period, requests, succeeded, failed, audio, processing, tokens
+        self.assertEqual(rows[0][1:], ['5', '4', '1', '34.0', '7.0', '340'])
+        self.assertEqual(rows[2][1:], ['6', '5', '1', '54.0', '27.0', '347'])
+        carols = table_rows(self.carol.get('/keys').text, 'usage-mine')
+        self.assertEqual(carols[0][1:], ['1', '1', '0', '5.0', '5.0', '50'])
+
+    def test_a_revoked_key_still_counts_in_the_totals_of_its_owner(self):
+        self.store.revoke(self.bobs)
+        rows = table_rows(self.bob.get('/keys').text, 'usage-mine')
+        self.assertEqual(rows[0][1], '5')
+
+    def test_the_keys_page_of_a_signed_in_user_with_no_usage_says_zero(self):
+        dave = self.other_browser('entra', 'dave')
+        rows = table_rows(dave.get('/keys').text, 'usage-mine')
+        self.assertEqual([r[1:] for r in rows], [['0', '0', '0', '0.0', '0.0', '0']] * 3)
+
+    def test_another_persons_numbers_are_not_on_the_page(self):
+        page = self.bob.get('/keys').text
+        self.assertNotIn('entra:carol', page)
+        self.assertNotIn('usage-users', page)
+
+
 # ---- administrators -----------------------------------------------------------------------
 
 class AdminTest(AccountsCase):
@@ -1430,10 +1602,12 @@ class FomanticPagesTest(AccountsCase):
                                                                    'message')), 1)
         self.assertEqual(Page(self.keys.text).with_classes('ui', 'negative', 'message'), [])
 
-    def test_admin_page_has_two_fomantic_tables(self):
+    def test_admin_page_has_only_fomantic_tables(self):
+        # the usage summary, the ranking and the models (#46), then the keys and the audit log
         tables = Page(self.admin.text).with_classes('ui', 'table', 'compact', 'celled',
                                                     'striped', tag='table')
-        self.assertEqual(len(tables), 2)
+        self.assertEqual(len(tables), 5)
+        self.assertEqual(self.admin.text.count('<table'), 5)
 
     def test_the_hand_written_style_block_is_gone(self):
         with open(os.path.join(REPO, 'server', 'accounts', 'templates', 'base.html'),

@@ -1,0 +1,42 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+#
+# A place to look at the telemetry (#44): the standalone .NET Aspire Dashboard (MIT licence), one
+# container that takes OTLP and shows traces, structured logs and metrics. It keeps everything in
+# memory only (a restart forgets it all) and is OFF unless this file is used, together with
+# compose.otel.yaml:
+#
+#   docker compose -f compose.yaml -f compose.cuda.yaml -f compose.otel.yaml -f compose.aspire.yaml up -d
+#
+# with OTEL_COLLECTOR_EXPORT_ENDPOINT=http://aspire-dashboard:18890 in .env (the Collector's
+# OTLP/HTTP address of this container). Open http://127.0.0.1:18888 and sign in with the login
+# link in `docker compose logs aspire-dashboard` (a random browser token, new at every start).
+#
+# The UI is published on loopback only (DASHBOARD_BIND_ADDRESS to change it, deliberately). To
+# reach it from elsewhere, put it behind the Traefik overlay's authentication or a VPN, never on
+# a public address by itself: the dashboard shows what the server did, request by request. The
+# OTLP ports (18889 gRPC, 18890 HTTP) are not published: they take data without authentication,
+# so only containers of this project (the Collector) can reach them.
+services:
+  aspire-dashboard:
+    image: ${ASPIRE_DASHBOARD_IMAGE:-mcr.microsoft.com/dotnet/aspire-dashboard:13.6.5@sha256:e2b7cf9a4ead932de46c6fa2a289c7d6159cfcf06a51aa65f38253a8fae75407}
+    restart: unless-stopped
+    ports:
+      - "${DASHBOARD_BIND_ADDRESS:-127.0.0.1}:${DASHBOARD_PORT:-18888}:18888"
+    environment:
+      # Telemetry arrives from the Collector on the project network: no API key on that port.
+      DASHBOARD__OTLP__AUTHMODE: Unsecured
+      DASHBOARD__OTLP__GRPC__ENDPOINTURL: http://+:18889
+      DASHBOARD__OTLP__HTTP__ENDPOINTURL: http://+:18890
+      # The UI keeps its browser-token login (no ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS).
+      ASPIRE_DASHBOARD_TELEMETRY_OPTOUT: "true"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+    networks:
+      - default
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true

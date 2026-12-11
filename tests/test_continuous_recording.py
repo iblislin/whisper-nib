@@ -37,6 +37,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from whisperwriter import api_timing  # noqa: E402
 from whisperwriter import result_thread as rt_mod  # noqa: E402
 from whisperwriter import transcription_timing  # noqa: E402
 from whisperwriter.result_thread import ContinuousRecorder  # noqa: E402
@@ -714,6 +715,28 @@ class K_Every_segment_reports_its_own_timing(Base):
         for timing in timings:
             self.assertIsInstance(timing['seconds'], float)
             self.assertGreaterEqual(timing['seconds'], 0.0)
+
+    def test_a_segment_reports_the_api_timing_its_own_transcription_noted(self):
+        # #47: the note is per thread; the worker that transcribed is the one that takes it
+        s = Stream()
+        seg1 = s.segment()
+        timings = []
+
+        def noting(audio, model, context=None, session=None):
+            api_timing.note(api_timing.split(1.0, {'queue': 0.1, 'decode': 0.4}, 'cd' * 16))
+            return self.transcriber(audio, model, context=context, session=session)
+        with mock.patch.object(rt_mod, 'transcribe', noting), \
+                mock.patch.object(transcription_timing, 'output_tokens', return_value=None):
+            recorder = self.start(seg1)
+            recorder.timingSignal.connect(timings.append)
+            wait_until(lambda: recorder.segments_cut == 1, 'one segment')
+            recorder.stop_recording()
+            self.finish(recorder)
+            transcription_timing.wait()
+        APP.processEvents()
+        self.assertEqual(len(timings), 1)
+        self.assertEqual(timings[0]['api']['trace_id'], 'cd' * 16)
+        self.assertAlmostEqual(timings[0]['api']['network_s'], 0.5)
 
     def test_a_segment_that_fails_reports_nothing(self):
         s = Stream()

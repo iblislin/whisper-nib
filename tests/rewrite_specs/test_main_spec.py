@@ -1434,9 +1434,10 @@ class StatusFactsSpec(Base):
         facts = host.status_facts()
         # load_stage_text / load_percent: where the first load is (#51); None unless loading.
         # path_problems: the Status page's whisper.cpp file hint (0.2.1 #59)
+        # last_api_timing: the network / queue / decode split of the last API take (#47)
         self.assertEqual(set(facts), {'activation_key', 'mode', 'model', 'model_missing', 'device',
                                       'last_transcription_s', 'last_audio_s',
-                                      'last_output_tokens', 'reloading',
+                                      'last_output_tokens', 'last_api_timing', 'reloading',
                                       'load_stage_text', 'load_percent', 'first_load',
                                       'engine_failure', 'path_problems'})
         self.assertEqual((facts['load_stage_text'], facts['load_percent']), (None, None))

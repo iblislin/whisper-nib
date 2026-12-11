@@ -19,6 +19,7 @@ import io
 import json
 import logging
 import os
+import shutil
 import socket
 import sqlite3
 import sys
@@ -308,13 +309,15 @@ class UsageEndpointTest(AccountingCase):
         self.assertEqual(self.book().usage_rows(), [])
 
     def test_the_static_key_file_and_an_open_server_record_nothing(self):
-        # No key id to book the usage under: nothing is written and nothing fails.
+        # No key id to book a per-key row under: none is written and nothing fails (#46: the
+        # request still counts in the server-wide totals).
         file_key = os.path.join(self.tmp, 'static')
         with open(file_key, 'w', encoding='utf-8') as f:
             f.write('static-key-0123456789\n')
         client = self.client(key_file=file_key)
         self.assertEqual(post(client, 'static-key-0123456789').status_code, 200)
         self.assertEqual(self.book().usage_rows(), [])
+        self.assertEqual(self.book().window(1).successes, 1)
 
     def test_usage_survives_a_gateway_restart(self):
         first = self.client()
@@ -433,6 +436,368 @@ class PrivacyTest(AccountingCase):
                 for row in db.execute('SELECT * FROM %s' % table):
                     for value in row[2:]:
                         self.assertIsInstance(value, (int, float))
+
+
+# ---- #46: counters per key and server-wide ---------------------------------------------------
+
+FAIL_COLUMNS = ('refused', 'limited', 'busy', 'upstream', 'invalid')
+
+
+def server_rows(book):
+    """The server-wide rows as {(day, model, device): Totals}."""
+    return {(r.day, r.model, r.device): r.totals for r in book.server_rows()}
+
+
+class CounterTest(AccountingCase):
+    """Every counter of #46, one test each; requests == successes + the failure classes."""
+
+    def one(self, **kw):
+        book = self.book()
+        book.record_usage(self.key_id, kw.pop('audio_s', 0.0), kw.pop('decode_s', 0.0),
+                          kw.pop('status', 200), **kw)
+        return book.usage_by_key(day_string(NOON))[self.key_id]
+
+    def test_a_success(self):
+        t = self.one(audio_s=2.0, decode_s=0.5, queue_s=0.25, tokens=7, outcome='ok',
+                     model='m', device='cuda')
+        self.assertEqual((t.requests, t.successes, t.failures), (1, 1, 0))
+        self.assertEqual((t.audio_s, t.processing_s, t.queue_s, t.tokens), (2.0, 0.5, 0.25, 7))
+
+    def test_each_failure_class_has_its_own_counter(self):
+        for outcome, status in (('refused', 403), ('limited', 429), ('busy', 503),
+                                ('upstream', 503), ('invalid', 422)):
+            with self.subTest(outcome):
+                book = accounting.Accounting(os.path.join(self.tmp, outcome + '.db'),
+                                             clock=self.clock)
+                book.record_usage(self.key_id, 0.0, 0.0, status, outcome=outcome)
+                t = book.usage_by_key(day_string(NOON))[self.key_id]
+                self.assertEqual((t.requests, t.successes, t.failures), (1, 0, 1))
+                self.assertEqual(getattr(t, outcome), 1)
+                self.assertEqual(sum(getattr(t, name) for name in FAIL_COLUMNS), 1)
+                with sqlite3.connect(book.path) as db:       # the old `errors` stays the sum
+                    self.assertEqual(db.execute('SELECT errors FROM usage_daily').fetchone()[0], 1)
+
+    def test_the_classes_add_up_to_the_requests(self):
+        book = self.book()
+        for outcome, status in (('ok', 200), ('ok', 200), ('refused', 401), ('limited', 429),
+                                ('busy', 503), ('upstream', 502), ('invalid', 400)):
+            book.record_usage(self.key_id, 0.0, 0.0, status, outcome=outcome)
+        t = book.totals_since(day_string(NOON))
+        self.assertEqual(t.requests, 7)
+        self.assertEqual(t.successes + sum(getattr(t, n) for n in FAIL_COLUMNS), t.requests)
+
+    def test_without_an_outcome_the_status_decides(self):
+        book = self.book()
+        for status in (200, 401, 403, 429, 503, 500, 502, 400, 413, 422):
+            book.record_usage(self.key_id, 0.0, 0.0, status)
+        t = book.totals_since(day_string(NOON))
+        self.assertEqual((t.successes, t.refused, t.limited, t.busy, t.upstream, t.invalid),
+                         (1, 2, 1, 1, 2, 3))
+
+    def test_an_unauthenticated_request_is_a_server_wide_row_only(self):
+        book = self.book()
+        book.record_usage(None, 0.0, 0.0, 401, outcome='refused')
+        self.assertEqual(book.usage_rows(), [])
+        self.assertEqual(book.totals_since(day_string(NOON)).refused, 1)
+
+    def test_server_rows_are_split_by_model_and_device(self):
+        book = self.book()
+        book.record_usage(self.key_id, 1.0, 0.5, 200, outcome='ok', model='turbo', device='cuda')
+        book.record_usage(self.key_id, 1.0, 0.5, 200, outcome='ok', model='turbo', device='cuda')
+        book.record_usage(self.key_id, 1.0, 0.5, 200, outcome='ok', model='small', device='cpu')
+        book.record_usage(self.key_id, 0.0, 0.0, 429, outcome='limited')
+        rows = server_rows(book)
+        day = day_string(NOON)
+        self.assertEqual(rows[(day, 'turbo', 'cuda')].requests, 2)
+        self.assertEqual(rows[(day, 'small', 'cpu')].requests, 1)
+        self.assertEqual(rows[(day, '', '')].limited, 1)
+        self.assertEqual(book.totals_since(day).requests, 4)
+        listed = {(m, d): t.requests for m, d, t in book.by_model_device(day)}
+        self.assertEqual(listed, {('turbo', 'cuda'): 2, ('small', 'cpu'): 1, ('', ''): 1})
+
+    def test_a_model_or_device_that_is_not_a_plain_label_is_other(self):
+        book = self.book()
+        for bad in ('has space', 'x' * 101, 'new\nline', 'ZZ=>text', '<b>', 5):
+            self.assertEqual(accounting.clean_label(bad), 'other', repr(bad))
+        for good in ('Systran/faster-whisper-tiny', 'whisper-turbo-zhtw-r32', 'cuda', 'a_b.c:d@1'):
+            self.assertEqual(accounting.clean_label(good), good)
+        self.assertEqual(accounting.clean_label(None), '')
+        book.record_usage(self.key_id, 0.0, 0.1, 200, outcome='ok', model='ZZ text', device='cuda')
+        self.assertIn(('other', 'cuda'), {(m, d) for m, d, _t in book.by_model_device(
+            day_string(NOON))})
+
+    def test_garbage_is_refused_not_stored(self):
+        book = self.book()
+        for kw in ({'outcome': 'maybe'}, {'queue_s': -1.0}, {'queue_s': float('nan')},
+                   {'tokens': -1}, {'tokens': 1.5}, {'tokens': True}):
+            with self.assertRaises(ValueError, msg=repr(kw)):
+                book.record_usage(self.key_id, 0.0, 0.0, 200, **kw)
+        self.assertEqual(book.usage_rows(), [])
+        self.assertEqual(book.server_rows(), [])
+
+
+class WindowTest(AccountingCase):
+    def test_today_7_days_and_30_days(self):
+        book = self.book()
+        for ago in (0, 0, 3, 6, 7, 29, 30, 45):
+            self.clock.now = NOON - ago * DAY
+            book.record_usage(self.key_id, 1.0, 0.5, 200, outcome='ok')
+        self.clock.now = NOON
+        self.assertEqual([book.totals_since(day_string(NOON - (n - 1) * DAY)).requests
+                          for n in (1, 7, 30)], [2, 4, 6])
+        self.assertEqual([book.window(n).requests for n in (1, 7, 30)], [2, 4, 6])
+        self.assertEqual(book.window(30).audio_s, 6.0)      # the 30 and 45 days ago are out
+
+    def test_daily_totals_fill_the_days_nothing_happened(self):
+        book = self.book()
+        self.clock.now = NOON - 2 * DAY
+        book.record_usage(self.key_id, 1.0, 0.5, 200, outcome='ok')
+        self.clock.now = NOON
+        book.record_usage(self.key_id, 1.0, 0.5, 500, outcome='upstream')
+        days = book.daily_totals(4)
+        self.assertEqual([d for d, _t in days],
+                         [day_string(NOON - n * DAY) for n in (3, 2, 1, 0)])
+        self.assertEqual([t.requests for _d, t in days], [0, 1, 0, 1])
+        self.assertEqual([t.successes for _d, t in days], [0, 1, 0, 0])
+
+    def test_usage_by_key_sums_a_window_and_can_be_limited_to_some_keys(self):
+        book = self.book()
+        book.record_usage(self.key_id, 2.0, 1.0, 200, outcome='ok', tokens=10)
+        book.record_usage(self.key_id + 1, 3.0, 2.0, 200, outcome='ok', tokens=20)
+        self.clock.now = NOON - 40 * DAY
+        book.record_usage(self.key_id, 100.0, 100.0, 200, outcome='ok')
+        self.clock.now = NOON
+        since = day_string(NOON - 29 * DAY)
+        everyone = book.usage_by_key(since)
+        self.assertEqual({k: (t.requests, t.audio_s, t.processing_s, t.tokens)
+                          for k, t in everyone.items()},
+                         {self.key_id: (1, 2.0, 1.0, 10), self.key_id + 1: (1, 3.0, 2.0, 20)})
+        self.assertEqual(list(book.usage_by_key(since, [self.key_id + 1])), [self.key_id + 1])
+        self.assertEqual(book.usage_by_key(since, []), {})
+        self.assertEqual(book.usage_for(since, [self.key_id, self.key_id + 1]).tokens, 30)
+        self.assertEqual(book.usage_for(since, []).requests, 0)
+
+
+class MigrationTest(AccountingCase):
+    """A usage table made by the version before #46 gains the new columns, keeps its rows, and
+    seeds the server-wide history from them."""
+
+    OLD = """CREATE TABLE usage_daily (key_id INTEGER NOT NULL, day TEXT NOT NULL,
+             requests INTEGER NOT NULL DEFAULT 0, audio_s REAL NOT NULL DEFAULT 0,
+             decode_s REAL NOT NULL DEFAULT 0, errors INTEGER NOT NULL DEFAULT 0,
+             PRIMARY KEY (key_id, day))"""
+
+    def old_database(self):
+        path = os.path.join(self.tmp, 'old.db')
+        with sqlite3.connect(path) as db:
+            db.execute(self.OLD)
+            db.executemany('INSERT INTO usage_daily VALUES (?, ?, ?, ?, ?, ?)', [
+                (1, day_string(NOON), 5, 50.0, 10.0, 2), (2, day_string(NOON), 1, 1.0, 1.0, 0),
+                (1, day_string(NOON - DAY), 3, 30.0, 6.0, 0)])
+        return path
+
+    def test_old_rows_are_kept_and_successes_are_backfilled(self):
+        book = accounting.Accounting(self.old_database(), clock=self.clock)
+        mine = {(r.key_id, r.day): r for r in book.usage_rows()}
+        self.assertEqual(mine[(1, day_string(NOON))].requests, 5)
+        t = book.usage_by_key(day_string(NOON - DAY))[1]
+        self.assertEqual((t.requests, t.successes, t.failures), (8, 6, 2))
+        self.assertEqual((t.audio_s, t.processing_s, t.queue_s, t.tokens), (80.0, 16.0, 0.0, 0))
+
+    def test_the_server_wide_history_is_seeded_once(self):
+        path = self.old_database()
+        for _ in range(2):          # a second open (another process, a restart) adds nothing
+            book = accounting.Accounting(path, clock=self.clock)
+        rows = server_rows(book)
+        self.assertEqual(rows[(day_string(NOON), '', '')].requests, 6)
+        self.assertEqual(rows[(day_string(NOON - DAY), '', '')].requests, 3)
+        self.assertEqual(book.window(30).requests, 9)
+
+    def test_new_requests_add_to_the_migrated_rows(self):
+        book = accounting.Accounting(self.old_database(), clock=self.clock)
+        book.record_usage(1, 1.0, 1.0, 200, outcome='ok', tokens=3)
+        self.assertEqual(book.usage_by_key(day_string(NOON))[1].requests, 6)
+
+    def test_two_openers_at_once_leave_one_consistent_schema(self):
+        # A fresh old-format file each round: the race (switching to WAL and migrating at the
+        # same moment) failed about 1 opener in 70 before connect() retried 'database is
+        # locked', so one round proved nothing; 40 rounds of 6 openers fail reliably without it.
+        source = self.old_database()
+        for round_number in range(40):
+            path = os.path.join(self.tmp, 'race-%d.db' % round_number)
+            shutil.copyfile(source, path)
+            errors = []
+
+            def open_it():
+                try:
+                    accounting.Accounting(path, clock=self.clock)
+                except Exception as err:     # noqa: BLE001
+                    errors.append(err)
+            threads = [threading.Thread(target=open_it) for _ in range(6)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(WAIT)
+            self.assertEqual(errors, [], 'round %d' % round_number)
+            book = accounting.Accounting(path, clock=self.clock)
+            self.assertEqual(book.window(30).requests, 9, 'round %d' % round_number)  # once
+
+    def test_a_fresh_database_has_the_same_columns_as_a_migrated_one(self):
+        fresh = accounting.Accounting(os.path.join(self.tmp, 'fresh.db'), clock=self.clock)
+        migrated = accounting.Accounting(self.old_database(), clock=self.clock)
+
+        def columns(book):
+            with sqlite3.connect(book.path) as db:
+                return {r[1] for r in db.execute('PRAGMA table_info(usage_daily)')}
+        self.assertEqual(columns(fresh), columns(migrated))
+
+
+class TokenEstimateTest(unittest.TestCase):
+    """The gateway sees no tokens (the backend answers plain text), so output tokens are an
+    estimate from the text, using what the model's own tokenizer measured on this project's
+    text on 2026-12-11: about 1.12 tokens per Han character and 4.7 letters per token of
+    English."""
+
+    @unittest.skipIf(MISSING, MISSING)
+    def test_estimates(self):
+        est = accounting.estimate_tokens
+        self.assertEqual(est(''), 0)
+        self.assertEqual(est('   '), 0)
+        self.assertEqual(est(None), 0)
+        self.assertEqual(est('你' * 100), 112)
+        self.assertEqual(est('a' * 47), 10)
+        self.assertGreaterEqual(est('a'), 1)          # any text is at least one token
+        mixed = est('你好 hello world')
+        self.assertTrue(3 <= mixed <= 8, mixed)
+
+    @unittest.skipIf(MISSING, MISSING)
+    def test_the_estimate_is_linear_in_length(self):
+        est = accounting.estimate_tokens
+        self.assertLessEqual(abs(est('你好' * 1000) - 10 * est('你好' * 100)), 10)
+
+
+@unittest.skipIf(MISSING, MISSING)
+class CounterEndpointTest(AccountingCase):
+    """The counters, end to end through the gateway: what each kind of request books."""
+
+    def totals(self):
+        return self.book().window(1)
+
+    def test_a_decoded_request_books_everything(self):
+        client = self.client(backend_device='cuda', default_model='fake-whisper')
+        reply = post(client, self.key, audio=tiny_wav(2.0))
+        self.assertEqual(reply.status_code, 200)
+        mine = self.book().usage_by_key(day_string(NOON))[self.key_id]
+        self.assertEqual((mine.requests, mine.successes, mine.failures), (1, 1, 0))
+        self.assertAlmostEqual(mine.audio_s, 2.0, places=2)
+        self.assertGreater(mine.processing_s, 0.0)
+        self.assertGreaterEqual(mine.queue_s, 0.0)
+        self.assertGreater(mine.tokens, 0)
+        rows = server_rows(self.book())
+        self.assertEqual(list(rows), [(day_string(NOON), 'fake-whisper', 'cuda')])
+        self.assertEqual(rows[(day_string(NOON), 'fake-whisper', 'cuda')].successes, 1)
+
+    def test_a_request_that_names_a_model_is_booked_under_it(self):
+        client = self.client(backend_device='cpu')
+        post(client, self.key, data={'model': 'fake-whisper'})
+        self.assertEqual([(m, d) for m, d, _t in self.book().by_model_device(
+            day_string(NOON))], [('fake-whisper', 'cpu')])
+
+    def test_the_device_defaults_to_unknown(self):
+        client = self.client()
+        post(client, self.key)
+        self.assertEqual([d for _m, d, _t in self.book().by_model_device(
+            day_string(NOON))], ['unknown'])
+
+    def test_a_bad_key_is_refused_and_counted_server_wide(self):
+        client = self.client()
+        self.assertEqual(post(client, 'wn_' + 'B' * 43).status_code, 401)
+        self.assertEqual((self.totals().requests, self.totals().refused), (1, 1))
+        self.assertEqual(self.book().usage_rows(), [])
+
+    def test_a_model_the_key_may_not_use_is_refused(self):
+        restricted = self.store.issue(OWNER, 'limited', allowed_models=['other-model'])
+        client = self.client()
+        self.assertEqual(post(client, restricted, data={'model': 'fake-whisper'}).status_code, 403)
+        self.assertEqual(self.totals().refused, 1)
+
+    def test_over_the_rate_limit_is_limited(self):
+        client = self.client(rate_limit_per_minute=1)
+        post(client, self.key)
+        self.assertEqual(post(client, self.key).status_code, 429)
+        t = self.totals()
+        self.assertEqual((t.requests, t.successes, t.limited), (2, 1, 1))
+
+    def test_over_the_daily_quota_is_limited(self):
+        client = self.client(daily_audio_seconds=3)
+        self.assertEqual(post(client, self.key, audio=tiny_wav(2.0)).status_code, 200)
+        self.assertEqual(post(client, self.key, audio=tiny_wav(2.0)).status_code, 429)
+        self.assertEqual(self.totals().limited, 1)
+
+    def test_a_full_queue_is_busy_and_books_no_decode_time(self):
+        gate, started = threading.Event(), threading.Event()
+        backend = backends.FakeBackend(gate=gate, started=started)
+        client = self.client(backend, queue_max=0)
+        outcome = {}
+        first = threading.Thread(target=lambda: outcome.__setitem__('first', post(client, self.key)),
+                                 daemon=True)
+        first.start()
+        self.assertTrue(started.wait(WAIT))
+        self.assertEqual(post(client, self.key).status_code, 503)
+        gate.set()
+        first.join(WAIT)
+        t = self.totals()
+        self.assertEqual((t.requests, t.successes, t.busy, t.upstream), (2, 1, 1, 0))
+
+    def test_a_backend_failure_is_upstream(self):
+        class Down(backends.FakeBackend):
+            async def transcribe(self, audio, filename, fields):
+                raise backends.BackendError('unavailable')
+        client = self.client(Down())
+        self.assertEqual(post(client, self.key).status_code, 503)
+        t = self.totals()
+        self.assertEqual((t.upstream, t.busy), (1, 0))
+        self.assertEqual([m for m, _d, _t in self.book().by_model_device(day_string(NOON))], [''])
+
+    def test_a_malformed_request_is_invalid(self):
+        client = self.client()
+        self.assertEqual(post(client, self.key, data={'vad_filter': 'maybe'}).status_code, 422)
+        self.assertEqual(self.totals().invalid, 1)
+
+    def test_queue_wait_is_booked(self):
+        gate, started = threading.Event(), threading.Event()
+        backend = backends.FakeBackend(gate=gate, started=started)
+        client = self.client(backend, queue_max=2)
+        outcome = {}
+        first = threading.Thread(target=lambda: outcome.__setitem__('first', post(client, self.key)),
+                                 daemon=True)
+        first.start()
+        self.assertTrue(started.wait(WAIT))
+        second = threading.Thread(target=lambda: outcome.__setitem__('second',
+                                                                      post(client, self.key)),
+                                  daemon=True)
+        second.start()
+        time.sleep(0.4)
+        gate.set()
+        first.join(WAIT)
+        second.join(WAIT)
+        self.assertGreaterEqual(self.totals().queue_s, 0.3)
+
+    def test_the_counters_hold_numbers_and_labels_only(self):
+        backend = backends.FakeBackend(text='ZZ-SENTINEL said this')
+        client = self.client(backend, backend_device='cuda')
+        post(client, self.key, data={'prompt': 'ZZ-SENTINEL-2', 'model': 'fake-whisper'})
+        with sqlite3.connect(self.db) as db:
+            for row in db.execute('SELECT * FROM usage_daily'):
+                for value in row:
+                    self.assertIsInstance(value, (int, float, str))
+            for row in db.execute('SELECT day, model, device FROM usage_server_daily'):
+                self.assertEqual(row[1:], ('fake-whisper', 'cuda'))
+            for row in db.execute('SELECT * FROM usage_server_daily'):
+                for value in row[3:]:
+                    self.assertIsInstance(value, (int, float))
+        with open(self.db, 'rb') as f:
+            self.assertNotIn(b'ZZ-SENTINEL', f.read())
 
 
 if __name__ == '__main__':

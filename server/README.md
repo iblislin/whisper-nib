@@ -67,13 +67,29 @@ cancelled while waiting, or the upstream failed in a way that shows nothing star
 never made, the gateway's key, the model or the upload size refused). A timeout, a dropped
 connection, a 5xx or a malformed reply stays charged, because the decode may have finished.
 
-**Gateway accounting (0.3.0).** For every request made with a key from the key store the gateway
-adds one row-increment to `usage_daily(key_id, day, requests, audio_s, decode_s, errors)` (UTC day;
-`errors` counts statuses of 400 and above, `audio_s` only audio that was decoded, `decode_s` the
-time the decoder spent). The write happens after the response is sent, so a slow database never
-slows a transcription; a write that fails is logged by exception class and lost. The table lives
-in the key database, or in `WHISPERNIB_ACCOUNTING_DB` (created `0600`); the static key file and an
-open server have no key id and are not recorded. This table is the durable record; the in-memory
+**Gateway accounting (0.3.0, per-user and server-wide totals #46).** Every transcription request
+adds one increment to `usage_daily` (one row per key per UTC day) and to `usage_server_daily`
+(one row per UTC day, model and device). The counters: `requests`; `successes`; the failures by
+class, `refused` (401 bad key, 403 model not allowed), `limited` (429 rate or daily quota), `busy`
+(503 queue full or timed out), `upstream` (the backend failed or rejected the request) and
+`invalid` (a malformed request), so requests = successes + the five classes; `audio_s` (only
+audio that was decoded); `decode_s`, the **processing time**: from forwarding the audio to the
+backend until its result returned, which with `max_concurrent=1` approximates the GPU (or CPU)
+time the request occupied; `queue_s`, the wait for a decode slot; `tokens`, the output tokens,
+**estimated** from the text (the backend answers plain text and the gateway has no tokenizer:
+1.12 tokens per Han character, 4.7 letters per token of English, measured with the model's own
+tokenizer). `errors` (statuses of 400 and above) is kept from before. The model is the one that
+decoded (a request that never reached the decoder has none) and the device is the operator's
+`WHISPERNIB_BACKEND_DEVICE` (`cuda`, `cpu`, `vulkan`; the Compose overlays set it; `unknown`
+otherwise): the gateway cannot see the backend's own device. A request with no key (a refused 401,
+the static key file, an open server) is booked in the server-wide table only. A database made
+before #46 is migrated when opened: the columns are added, `successes` is backfilled as
+requests - errors (the failure classes of old rows were never recorded and stay 0) and the
+server-wide table is seeded from the key rows once, without model or device. The write happens
+after the response is sent, so a slow database never slows a transcription; a write that fails is
+logged by exception class and lost. The tables live in the key database, or in
+`WHISPERNIB_ACCOUNTING_DB` (created `0600`). Counts and durations only: never text, audio, a
+prompt, a hotword or a key. These tables are the durable record; the in-memory
 quota above is what enforces the limit and still resets on restart. An `audit` table (`sign_in`,
 `key_issued`, `key_revoked`, `key_expired`, `limit_changed`, `admin_action`) is written by the
 account service and by `keyctl` (`key_issued` / `key_revoked`, actor `keyctl`, target `key:<id>`,
@@ -90,7 +106,10 @@ the provider's JWKS, issuer, audience, expiry) and then gated on their claims. A
 and revokes their own keys; the full key appears in the one response that creates it and never
 again (the database keeps its hash and the visible prefix). An admin (named with
 `python -m accounts.bootstrap_admin`; there is no default admin) also sees every key, per-key
-usage and the recent audit events, and can revoke any key. The session cookie is `Secure`,
+usage and the recent audit events, and can revoke any key, and sees the server's usage: a summary
+for today, 7 and 30 days, a daily chart (a server-rendered SVG, no script), the users ranked by
+processing time over 30 days and the models and devices. A user sees their own totals (all their
+keys, revoked ones included) on the keys page. The session cookie is `Secure`,
 `HttpOnly`, `SameSite=Lax`; every POST needs the session's CSRF token; TLS terminates at a reverse
 proxy in front of it. Its pages are Fomantic-UI 2.9.4 markup styled by CSS, fonts and icons the
 service serves itself (`accounts/static/`, nothing from a CDN, no JavaScript, a Content

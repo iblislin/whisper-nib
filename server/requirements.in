@@ -13,3 +13,9 @@ python-multipart
 pydantic-settings
 # The post-processing's OpenCC conversion, the same pin as the app's pyproject.toml.
 opencc==1.4.2
+# Observability (#44): OpenTelemetry traces, metrics and logs over OTLP/HTTP (protobuf). The
+# packages are installed but imported only when OTEL_* asks for an exporter (gateway/telemetry.py),
+# so a gateway with nothing configured loads none of them. The HTTP exporter, not gRPC: no
+# grpcio (a large native wheel) in the image; the Collector accepts both.
+opentelemetry-sdk
+opentelemetry-exporter-otlp-proto-http

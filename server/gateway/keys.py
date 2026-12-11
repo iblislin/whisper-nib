@@ -27,6 +27,7 @@ import hashlib
 import hmac
 import json
 import os
+import random
 import re
 import secrets
 import sqlite3
@@ -113,6 +114,43 @@ def _record(row):
                      allowed_models=models, role=row[9])
 
 
+BUSY_TIMEOUT_S = 5.0
+
+
+def connect(path):
+    """A connection to the shared SQLite file at `path` (key store, usage and audit tables,
+    administrators): write-ahead logging, and a busy timeout.
+
+    The file is written by the gateway, the account service and keyctl, separate processes (in
+    Compose, separate containers on one volume). In WAL mode a reader never waits for the writer
+    and the one writer never waits for readers; only two writers exclude each other, and the
+    second waits up to BUSY_TIMEOUT_S for the first's commit before failing ('database is
+    locked'). The mode is a property of the file and persists, so setting it on every open is
+    free once set, and a file made by an older version is converted the first time a current
+    process opens it (a brief exclusive lock, covered by the same timeout).
+
+    WAL needs the database's directory to be writable (it keeps `<file>-wal` and `<file>-shm`
+    beside it) and a local file system on one host (not NFS): both hold for the Compose `keydb`
+    volume. If the file system cannot do WAL, SQLite keeps the old journal mode and nothing here
+    fails.
+
+    Switching a file to WAL while another connection is switching it too can answer 'database is
+    locked' at once, without waiting for the busy timeout (measured: about 1 in 70 when six
+    processes open an old file together), so that one statement is retried until the same
+    deadline."""
+    db = sqlite3.connect(path, timeout=BUSY_TIMEOUT_S)
+    deadline = time.monotonic() + BUSY_TIMEOUT_S
+    while True:
+        try:
+            db.execute('PRAGMA journal_mode=WAL')
+            return db
+        except sqlite3.OperationalError as err:
+            if 'locked' not in str(err) or time.monotonic() >= deadline:
+                db.close()
+                raise
+            time.sleep(0.005 + random.random() * 0.02)
+
+
 def _create_private(path):
     """Create `path` empty with mode 0600 in one step (O_EXCL: never follows a symlink, never
     widens an existing file). Already there is fine."""
@@ -151,7 +189,7 @@ class KeyStore:
             raise KeyConfigError('refusing to start: %s is not a usable key database' % self.path)
 
     def _connect(self):
-        return sqlite3.connect(self.path, timeout=5)
+        return connect(self.path)
 
     # ---- writing ---------------------------------------------------------------------------
 
@@ -230,6 +268,26 @@ class KeyStore:
             row = db.execute('SELECT %s FROM keys WHERE id = ?' % _COLUMNS,
                              (key_id,)).fetchone()
         return None if row is None else _record(row)
+
+    def key_ids(self, owner):
+        """The ids of every key `owner` (provider, subject) ever had, revoked and expired
+        included: a person's usage is the usage of all of them."""
+        with closing(self._connect()) as db:
+            return [row[0] for row in db.execute(
+                'SELECT id FROM keys WHERE owner_provider = ? AND owner_subject = ? ORDER BY id',
+                tuple(owner))]
+
+    def owners(self, key_ids):
+        """{key id: (provider, subject)} for the ids that exist."""
+        key_ids = [int(k) for k in key_ids]
+        found = {}
+        with closing(self._connect()) as db:
+            for start in range(0, len(key_ids), 500):      # well under SQLite's variable limit
+                chunk = key_ids[start:start + 500]
+                for row in db.execute('SELECT id, owner_provider, owner_subject FROM keys '
+                                      'WHERE id IN (%s)' % ', '.join('?' * len(chunk)), chunk):
+                    found[row[0]] = (row[1], row[2])
+        return found
 
     def count(self):
         """How many keys there are, revoked and expired ones included."""

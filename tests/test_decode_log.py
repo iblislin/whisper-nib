@@ -88,10 +88,16 @@ def install_whispercpp(module):
 
 class FakeOpenAI:
     def __init__(self, **kwargs):
-        self.audio = SimpleNamespace(transcriptions=SimpleNamespace(create=self.create))
+        self.audio = SimpleNamespace(transcriptions=SimpleNamespace(
+            create=self.create, with_raw_response=SimpleNamespace(create=self.create_raw)))
 
     def create(self, **kwargs):
         return SimpleNamespace(text='api text')
+
+    def create_raw(self, **kwargs):       # a self-hosted server's reply is read with its headers
+        reply = self.create(**kwargs)
+        return SimpleNamespace(headers={'server-timing': 'queue;dur=100, decode;dur=900'},
+                               parse=lambda: reply)
 
 
 class Env(unittest.TestCase):
@@ -357,6 +363,30 @@ class Backends(Env):
         self.assertEqual(self.prompt_text(row['hotwords_sha']), HOTWORDS_TEXT)
         self.assertIs(row['condition_on_previous_text'], False)
         self.assertIs(row['vad'], True)
+
+    def test_a_self_hosted_api_row_names_the_trace_and_where_the_time_went(self):
+        # #47: so a slow dictation can be looked up in the server's traces
+        self.cm.config['model_options']['use_api'] = True
+        self.mo['api'].update(model='large', base_url='http://127.0.0.1:8080/v1')
+        with mock.patch.object(transcription, 'OpenAI', FakeOpenAI):
+            self.dictate()
+        row = self.jsonl('decode.jsonl')[0]
+        self.assertRegex(row['trace_id'], r'^[0-9a-f]{32}$')
+        self.assertEqual((row['queue_s'], row['decode_s']), (0.1, 0.9))
+        self.assertGreaterEqual(row['network_s'], 0.0)
+        self.assertGreaterEqual(row['total_s'], 0.0)
+
+    def test_openai_and_local_rows_have_no_trace(self):
+        self.cm.config['model_options']['use_api'] = True
+        self.mo['api'].update(model='whisper-1', base_url='')
+        with mock.patch.object(transcription, 'OpenAI', FakeOpenAI):
+            self.dictate()
+        self.cm.config['model_options']['use_api'] = False
+        self.dictate()                      # the local engine
+        rows = self.jsonl('decode.jsonl')
+        self.assertEqual([row['backend'] for row in rows], ['api', 'ctranslate2'])
+        for row in rows:
+            self.assertNotIn('trace_id', row)
 
 
 class PreviousContext(Env):

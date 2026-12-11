@@ -177,6 +177,24 @@ def _module_skip(seconds, reason):
             'skip_reason': reason or 'no reason given'}
 
 
+def reset_fomantic_config():
+    """Put fomantic-qt's process-wide root em and font family back to its defaults, unfrozen.
+
+    fomantic-qt freezes that configuration at the first widget and then refuses a different
+    `configure()`; the application theme configures it (the app font's size and family), so a
+    module that applies the theme failed with "must be called before the first widget" whenever
+    an earlier module in the same shard had built one, and a module that had applied the theme
+    left every later one at its root. Each module starts from the defaults, like it starts
+    from a fresh HOME. Only when the package was already imported (this runner imports nothing
+    else of the project), and only its own private state is touched.
+    """
+    config = sys.modules.get('fomantic_qt.config')
+    if config is not None:
+        config._em_px = config.FOMANTIC_EM_PX
+        config._family = None
+        config._frozen = False
+
+
 def run_worker(modules, result_path, tests_dir=TESTS_DIR):
     """Run `modules` one after another in this process and write the JSON result."""
     sys.path.insert(0, tests_dir)          # what discover does with its top-level dir
@@ -190,6 +208,7 @@ def run_worker(modules, result_path, tests_dir=TESTS_DIR):
     report = {'modules': {}}
     for index, name in enumerate(modules, 1):
         started = time.monotonic()
+        reset_fomantic_config()        # before the import: a module may apply the theme there
         try:
             suite = loader.loadTestsFromName(name)
         except unittest.SkipTest as skip:

@@ -17,6 +17,7 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
+from whisperwriter import api_timing as at  # noqa: E402
 from whisperwriter import prompt_budget  # noqa: E402
 from whisperwriter import transcription_timing as tt  # noqa: E402
 from whisperwriter import whispercpp_tokens  # noqa: E402
@@ -148,6 +149,23 @@ class ReportAsync(unittest.TestCase):
             tt.wait()
         count.assert_called_once_with('text', {'local': {}})
         self.assertEqual(got, [{'seconds': 1.5, 'audio_s': 7.5, 'tokens': 12}])
+
+    def test_an_api_timing_rides_along_as_plain_data(self):
+        # #47: the network / queue / decode split of an API take, for the status page
+        got = []
+        api = at.split(2.0, {'queue': 0.5, 'decode': 1.0}, trace_id='ab' * 16)
+        with mock.patch.object(tt, 'output_tokens', return_value=None):
+            tt.report_async(got.append, 2.0, 7.5, 'text', {'use_api': True}, api=api)
+            tt.wait()
+        self.assertEqual(got, [{'seconds': 2.0, 'audio_s': 7.5, 'tokens': None,
+                                'api': api.as_dict()}])
+
+    def test_no_api_timing_adds_no_key(self):
+        got = []
+        with mock.patch.object(tt, 'output_tokens', return_value=1):
+            tt.report_async(got.append, 2.0, 7.5, 'text', {}, api=None)
+            tt.wait()
+        self.assertNotIn('api', got[0])
 
     def test_the_count_runs_on_another_thread(self):
         threads = []

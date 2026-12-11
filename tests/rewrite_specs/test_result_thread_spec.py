@@ -40,6 +40,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from whisperwriter import api_timing  # noqa: E402
 from whisperwriter import result_thread as rt_mod  # noqa: E402
 from whisperwriter import transcription_timing  # noqa: E402
 from whisperwriter.result_thread import ResultThread  # noqa: E402
@@ -506,6 +507,23 @@ class TimingSpec(Base):
         self.assertEqual(timings, [{'seconds': 1.25, 'audio_s': 4 * FRAME / 16000, 'tokens': 9}])
         self.assertEqual(count.call_args.args[0], '你好 world')
         self.assertEqual(count.call_args.args[1], self.cm.config['model_options'])
+
+    def test_an_api_take_reports_where_its_time_went(self):
+        # #47: what transcribe_api() noted on this thread goes out with the timing
+        def note_the_api_timing():
+            api_timing.note(api_timing.split(1.0, {'queue': 0.1, 'decode': 0.4}, 'ab' * 16))
+            return 'TEXT'
+        self.transcribe_side_effect = note_the_api_timing
+        timings, _count = self.timings_of(4)
+        self.assertEqual(timings[0]['api'], {'trace_id': 'ab' * 16, 'total_s': 1.0,
+                                             'queue_s': 0.1, 'decode_s': 0.4, 'network_s': 0.5})
+        self.assertEqual(timings[0]['seconds'], 1.25)
+
+    def test_a_take_that_was_not_an_api_take_has_no_api_part(self):
+        api_timing.note(api_timing.split(9.0, {}))      # a stale note of an earlier take
+        api_timing.take()
+        timings, _count = self.timings_of(4)
+        self.assertNotIn('api', timings[0])
 
     def test_a_discarded_take_reports_nothing(self):
         timings, _count = self.timings_of(3)

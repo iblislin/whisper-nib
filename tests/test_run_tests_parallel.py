@@ -333,6 +333,42 @@ class ModuleImportTest(unittest.TestCase):
             self.assertEqual(modules['test_needs_dep']['skipped'], 1)
             self.assertEqual(modules['test_after']['run'], 1)
 
+    def test_one_modules_fomantic_configuration_does_not_leak_into_the_next(self):
+        # fomantic-qt freezes its root em and font family at the first widget; a later module
+        # that applies the theme (configure(em_px=...)) used to fail with "must be called before
+        # the first widget" when it ran after one that had built a widget at the defaults.
+        try:
+            import fomantic_qt  # noqa: F401
+        except ImportError:
+            self.skipTest('fomantic_qt is not installed in this interpreter')
+        with tempfile.TemporaryDirectory() as d:
+            # the bigger module runs first (longest first), so the freezer comes before the
+            # configurer
+            proc = self.run_tree(
+                d,
+                test_a_freezes='''
+                    import unittest
+                    import fomantic_qt.config as config
+
+                    class T(unittest.TestCase):
+                        def test_first_read_freezes(self):
+                            config.css_px(14)
+                            self.assertTrue(config._frozen)
+                ''' + '                    # padding\n' * 400,
+                test_b_configures='''
+                    import unittest
+                    import fomantic_qt
+
+                    class T(unittest.TestCase):
+                        def test_configure_is_allowed_again(self):
+                            fomantic_qt.configure(em_px=17.0, family='Lato')
+            ''')
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertIn('failures=0 errors=0', proc.stdout)
+            with open(os.path.join(d, 'logs', 'shard-01.json'), encoding='utf-8') as handle:
+                order = list(json.load(handle)['modules'])
+            self.assertLess(order.index('test_a_freezes'), order.index('test_b_configures'))
+
     def test_a_genuine_import_error_is_still_an_error(self):
         with tempfile.TemporaryDirectory() as d:
             proc = self.run_tree(d, test_broken='import no_such_module_for_issue_24\n')

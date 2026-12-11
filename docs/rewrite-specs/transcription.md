@@ -311,6 +311,21 @@ off when missing.
 4. Request: `client.audio.transcriptions.create(model=api.model, file=…, language=common.language,
    prompt=common.initial_prompt, temperature=common.temperature, extra_body=…)` — `temperature` is
    the scalar, not the ladder. Return `response.text`.
+5. **(0.3.0, #47) A self-hosted server also gets a trace and is timed.** When step 3 sent the
+   extension fields (`extra_body` is not None), the call is
+   `client.audio.transcriptions.with_raw_response.create(<the same arguments>,
+   extra_headers={'traceparent': '00-<32 hex trace id>-<16 hex span id>-01'})`, answered by
+   `.parse()` for the response and `.headers` for the reply's headers. The trace id is new for
+   every `transcribe_api` call (the SDK's retries resend the same header, so they share it). The
+   app's monotonic clock is read just before and just after that call; the reply's
+   `Server-Timing` (`queue;dur=<ms>, decode;dur=<ms>`) gives the server's own durations; the
+   split (`api_timing.split`: network = total − queue − decode, told only when both were
+   reported, never below 0) is noted on the calling thread (`api_timing.note`, taken by the
+   recorder with `api_timing.take`, emitted as the `api` key of the status timing), added to the
+   decode note (`trace_id`, `total_s`, `queue_s`, `decode_s`, `network_s`, so decode.jsonl rows
+   carry them) and printed as one console line `API timing, trace <id>: total …, network …`.
+   OpenAI itself (`extra_body=None`) is sent exactly the request of step 4: no header, no timing.
+   `transcribe()` clears the API note before the engine call, like the decode note.
 
 Errors from the SDK (network, HTTP status, timeout after retries) propagate to the caller.
 
@@ -372,7 +387,10 @@ sessions.tsv is a single take.
   sessions.tsv), `initial_prompt_sha`, `hotwords_sha` (null when the engine was given none;
   whisper.cpp has only the hotwords string as its prompt, OpenAI gets no hotwords), `profile`
   (`ConfigManager.active_profile`, null for none) and `app_version`. The shas are of the
-  configured text, not of text plus context.
+  configured text, not of text plus context. A row of a self-hosted API server also has
+  `trace_id` (the W3C trace id the request carried, to look the dictation up in the server's
+  traces, #47) and the durations `total_s`, `queue_s`, `decode_s`, `network_s` (seconds, null
+  where the server did not report them). Local and OpenAI rows have none of these keys.
 - `prompts.jsonl`: `{"sha", "text"}`, one line per distinct text. The sha is the first 16 hex digits
   of the SHA-256 of the UTF-8 text, or all 64 when a different text already holds that prefix.
 - The engines report what they pass through `decode_log.note_decode()` (a thread-local note, so

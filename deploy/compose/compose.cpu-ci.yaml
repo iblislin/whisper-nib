@@ -18,6 +18,8 @@ services:
       dockerfile: deploy/images/gateway/Dockerfile
       args:
         WHISPERNIB_VERSION: ${WHISPERNIB_VERSION:?set WHISPERNIB_VERSION, see .env.example}
+    environment:
+      WHISPERNIB_BACKEND_DEVICE: cpu        # what the usage totals are recorded under (#46)
 
   backend:
     build:

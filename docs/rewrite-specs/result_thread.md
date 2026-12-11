@@ -98,6 +98,10 @@ window, both call it. A stopped object is not reused.
     `timingSignal({'seconds', 'audio_s', 'tokens'})` is emitted. Counting never delays the
     result nor runs on the GUI thread. `ContinuousRecorder` does the same per segment, right
     after that segment's `transcribe()` returned, with the segment's own length.
+    (0.3.0, #47) Right after `transcribe()` returns, the recorder takes what `transcribe_api`
+    noted on its own thread (`api_timing.take()`) and passes it as `api=`; when there is one
+    (a self-hosted API server answered), the emitted dict also has `'api'`: `{'trace_id',
+    'total_s', 'queue_s', 'decode_s', 'network_s'}`; otherwise it has no `'api'` key.
 
 Errors: any exception raised in steps 2–9 (opening the stream, the audio code, `transcribe()`) is
 caught; its traceback is printed to stderr (`traceback.print_exc`), then `'error'` is emitted

@@ -238,6 +238,36 @@ class LastTranscriptionRate(unittest.TestCase):
         self.assertEqual(tip.splitlines(), ['處理時間 6.00 秒', '錄音長度 45.0 秒',
                                             '30 秒視窗 2 個', '輸出 token 90 個'])
 
+    API = {'trace_id': 'ab' * 16, 'total_s': 2.5, 'queue_s': 0.1, 'decode_s': 1.9,
+           'network_s': 0.5}
+
+    def test_an_api_take_splits_its_time_into_network_queue_and_decode(self):
+        # #47: durations only, from the app's own total and the server's Server-Timing
+        _text, tip = self.shown(last_transcription_s=2.6, last_audio_s=7.5,
+                                last_output_tokens=None, last_api_timing=self.API)
+        self.assertEqual(tip.splitlines(), [
+            '處理時間 2.60 秒', '錄音長度 7.5 秒', '30 秒視窗 1 個',
+            '輸出 token 數無法計算（沒有這個模型的 tokenizer）',
+            '請求總時間 2.50 秒', '網路與傳輸 0.50 秒', '伺服器排隊 0.10 秒',
+            '伺服器解碼 1.90 秒'])
+
+    def test_a_server_that_reported_no_timing_is_said_not_left_out(self):
+        api = dict(self.API, queue_s=None, decode_s=None, network_s=None)
+        _text, tip = self.shown(last_transcription_s=2.6, last_audio_s=7.5,
+                                last_output_tokens=None, last_api_timing=api)
+        self.assertEqual(tip.splitlines()[-2:], ['請求總時間 2.50 秒',
+                                                 '伺服器沒有回報時間，無法得知網路時間'])
+
+    def test_a_local_take_has_no_split_lines(self):
+        _text, tip = self.shown(last_transcription_s=2.6, last_audio_s=7.5,
+                                last_output_tokens=9, last_api_timing=None)
+        self.assertEqual(len(tip.splitlines()), 4)
+
+    def test_the_rates_text_is_unchanged_by_the_split(self):
+        text, _tip = self.shown(last_transcription_s=1.84, last_audio_s=7.5,
+                                last_output_tokens=77, last_api_timing=self.API)
+        self.assertEqual(text, '每視窗 1.8 秒 · 42 token/秒')
+
     def test_the_tooltip_says_what_is_unknown(self):
         _text, tip = self.shown(last_transcription_s=1.84, last_audio_s=None,
                                 last_output_tokens=None)
@@ -267,6 +297,13 @@ class LastTranscriptionRate(unittest.TestCase):
         self.assertEqual(sp.last_transcription_tooltip(1.84, None, None).splitlines(),
                          ['Processing time 1.84 s', 'Recording length unknown',
                           'Output tokens not counted (no tokenizer for this model)'])
+        self.assertEqual(sp.last_transcription_tooltip(
+            2.6, None, None, self.API).splitlines()[-4:],
+            ['Request total 2.50 s', 'Network and transfer 0.50 s', 'Server queue 0.10 s',
+             'Server decode 1.90 s'])
+        self.assertEqual(sp.last_transcription_tooltip(
+            2.6, None, None, dict(self.API, queue_s=None, network_s=None)).splitlines()[-2:],
+            ['Request total 2.50 s', 'The server reported no timing; network time unknown'])
 
 
 class Numbers(unittest.TestCase):

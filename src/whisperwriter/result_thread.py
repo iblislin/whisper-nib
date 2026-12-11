@@ -31,6 +31,7 @@ import sounddevice as sd
 import webrtcvad
 from PySide6.QtCore import QMutex, QThread, Signal
 
+from whisperwriter import api_timing
 from whisperwriter import audio_stats
 from whisperwriter import streaming_partials
 from whisperwriter import transcription_timing
@@ -143,6 +144,7 @@ class ResultThread(QThread):
             started = time.time()
             with Progress(self.audio_seconds, self.progressSignal.emit):
                 text = transcribe(audio, self.local_model)
+            api = api_timing.take()     # what transcribe_api noted on this thread (#47)
             elapsed = time.time() - started
             ConfigManager.console_print(
                 f'Transcription completed in {elapsed:.2f} seconds. Post-processed line: {text}')
@@ -156,7 +158,7 @@ class ResultThread(QThread):
             # is out) the output tokens, for the status page
             transcription_timing.report_async(
                 self.timingSignal.emit, elapsed, self.audio_seconds, text,
-                ConfigManager.get_config_section('model_options'))
+                ConfigManager.get_config_section('model_options'), api=api)
         except Exception:
             traceback.print_exc()
             self.statusSignal.emit('error')
@@ -510,6 +512,7 @@ class ContinuousRecorder(QThread):
                 text = transcribe(audio, self.local_model,
                                   context=previous if use_context else None,
                                   session=SessionSegment(self.session_id, sequence + 1))
+                api = api_timing.take()     # this worker's own note (#47)
                 elapsed = time.time() - started
                 ConfigManager.console_print(
                     f'Transcription completed in {elapsed:.2f} seconds. '
@@ -520,7 +523,7 @@ class ContinuousRecorder(QThread):
                 # the segments finish (the most recent one is the last transcription)
                 transcription_timing.report_async(
                     self.timingSignal.emit, elapsed, audio.size / self.sample_rate, text,
-                    ConfigManager.get_config_section('model_options'))
+                    ConfigManager.get_config_section('model_options'), api=api)
             except Exception:
                 traceback.print_exc()
                 self.statusSignal.emit('error')

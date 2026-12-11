@@ -93,8 +93,16 @@ class FakeOpenAI:
             outer.record['file'] = (name, fh.read(), mime)
             return SimpleNamespace(text=outer.text)
 
+        def create_raw(**req):
+            # the SDK's `with_raw_response.create`: the same call, answering the reply's
+            # headers and `parse()` (#47: a self-hosted server's reply is read this way)
+            response = create(**req)
+            return SimpleNamespace(headers=outer.record.get('reply_headers', {}),
+                                   parse=lambda: response)
+
         return SimpleNamespace(audio=SimpleNamespace(
-            transcriptions=SimpleNamespace(create=create)))
+            transcriptions=SimpleNamespace(
+                create=create, with_raw_response=SimpleNamespace(create=create_raw))))
 
 
 class FakeSegment:
@@ -719,6 +727,12 @@ class ApiSpec(Base):
             'vad_filter': 'true', 'condition_on_previous_text': 'false',
             'temperature_fallback': '0.6,0.8,1.0', 'hotwords': 'Kafka, Docker'})
         self.assertEqual(rec['request']['temperature'], 0.6)
+
+    def test_self_hosted_server_gets_a_traceparent_and_openai_does_not(self):
+        # #47: a W3C trace context for the server's traces; never sent to OpenAI
+        header = self.call('http://10.0.0.5:8000/v1')['request']['extra_headers']['traceparent']
+        self.assertRegex(header, r'^00-[0-9a-f]{32}-[0-9a-f]{16}-01$')
+        self.assertNotIn('extra_headers', self.call('https://api.openai.com/v1')['request'])
 
     def test_extension_without_hotwords(self):
         self.mo['local'].update(vad_filter=False, condition_on_previous_text=True)

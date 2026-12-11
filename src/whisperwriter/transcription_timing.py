@@ -99,21 +99,26 @@ def _worker():
         return _executor
 
 
-def report_async(emit, seconds, audio_s, text, model_options):
+def report_async(emit, seconds, audio_s, text, model_options, api=None):
     """Count the output tokens on this module's worker, then `emit` the timing of one
     transcription: {'seconds': processing time, 'audio_s': recording length or None,
-    'tokens': output token count or None}. The caller (the recorder that produced the text)
-    is not held up, and a receiver deleted meanwhile is not an error."""
-    _worker().submit(_report, emit, seconds, audio_s, text, model_options)
+    'tokens': output token count or None}, plus `'api'`: the plain-data split of an API-mode
+    take into total / network / queue / decode (api_timing.ApiTiming.as_dict, #47) when `api`
+    is one. The caller (the recorder that produced the text) is not held up, and a receiver
+    deleted meanwhile is not an error."""
+    _worker().submit(_report, emit, seconds, audio_s, text, model_options, api)
 
 
-def _report(emit, seconds, audio_s, text, model_options):
+def _report(emit, seconds, audio_s, text, model_options, api=None):
     try:
         tokens = output_tokens(text, model_options)
     except Exception:
         tokens = None
+    timing = {'seconds': seconds, 'audio_s': audio_s, 'tokens': tokens}
+    if api is not None:
+        timing['api'] = api.as_dict()
     try:
-        emit({'seconds': seconds, 'audio_s': audio_s, 'tokens': tokens})
+        emit(timing)
     except RuntimeError:
         pass        # the recorder object was deleted before its timing arrived
 

@@ -40,11 +40,13 @@ from public_safety_support import (  # noqa: E402
 COMPOSE = os.path.join(REPO, 'deploy', 'compose')
 WORKFLOW = os.path.join(REPO, '.github', 'workflows', 'server.yml')
 FILES = ('compose.yaml', 'compose.cuda.yaml', 'compose.vulkan.yaml', 'compose.cpu-ci.yaml',
-         'compose.accounts.yaml', 'compose.traefik.yaml', 'compose.traefik-certs.yaml')
-# The overlays an operator adds on purpose (#43), and the one service each of them publishes.
-OPTIONAL = ('compose.accounts.yaml', 'compose.traefik.yaml', 'compose.traefik-certs.yaml')
+         'compose.accounts.yaml', 'compose.traefik.yaml', 'compose.traefik-certs.yaml',
+         'compose.otel.yaml', 'compose.aspire.yaml')
+# The overlays an operator adds on purpose (#43, #44), and the one service each of them publishes.
+OPTIONAL = ('compose.accounts.yaml', 'compose.traefik.yaml', 'compose.traefik-certs.yaml',
+            'compose.otel.yaml', 'compose.aspire.yaml')
 PUBLISHERS = {('compose.yaml', 'gateway'), ('compose.accounts.yaml', 'accounts'),
-              ('compose.traefik.yaml', 'traefik')}
+              ('compose.traefik.yaml', 'traefik'), ('compose.aspire.yaml', 'aspire-dashboard')}
 
 # A key file inside the repository, or the host-driver workaround, never belongs in the project.
 FORBIDDEN = re.compile(r'nvlibs|\.api_key|id_rsa', re.I)
@@ -57,7 +59,7 @@ CREDENTIAL_NAME = re.compile(r'KEY|SECRET|TOKEN|PASSWORD|PASSPHRASE', re.I)
 # Names that count or limit keys, not hold one.
 CREDENTIAL_NAME_OK = re.compile(r'_(FILE|DB|PATH)$|_PER_MINUTE$|_KEYS_PER_USER$|_KEY_DAYS$')
 LOOPBACK_PUBLISH = re.compile(
-    r'^(127\.0\.0\.1|\$\{(BIND_ADDRESS|PROXY_BIND_ADDRESS):-127\.0\.0\.1\}):')
+    r'^(127\.0\.0\.1|\$\{(BIND_ADDRESS|PROXY_BIND_ADDRESS|DASHBOARD_BIND_ADDRESS):-127\.0\.0\.1\}):')
 
 
 def path(name):
@@ -65,7 +67,11 @@ def path(name):
 
 
 def load(name):
-    with open(path(name), encoding='utf-8') as f:
+    return load_path(path(name))
+
+
+def load_path(full):
+    with open(full, encoding='utf-8') as f:
         return yaml.safe_load(f)
 
 
@@ -143,8 +149,10 @@ class PublicSafetyTests(unittest.TestCase):
 
     def project_texts(self):
         out = {}
-        for fname in sorted(os.listdir(COMPOSE)):
-            out['deploy/compose/' + fname] = read(os.path.join(COMPOSE, fname))
+        for folder, _dirs, names in sorted(os.walk(COMPOSE)):     # the Collector's file is in otel/
+            for fname in sorted(names):
+                full = os.path.join(folder, fname)
+                out['deploy/compose/' + os.path.relpath(full, COMPOSE)] = read(full)
         job = yaml.safe_load(read(WORKFLOW))['jobs']['compose-smoke']
         out['server.yml compose-smoke'] = '\n'.join(
             [str(job.get('env', ''))] + [str(s.get('run', '')) for s in job['steps']])
@@ -236,9 +244,11 @@ class ImageTests(unittest.TestCase):
         """Our own images: the third-party one (the HTTPS proxy) has its own tests."""
         return [i for i in self.all_images() if i[2].startswith('${IMAGE_PREFIX:-}')]
 
-    def test_the_only_image_that_is_not_ours_is_the_proxy(self):
+    def test_the_only_images_that_are_not_ours_are_the_proxy_and_the_telemetry_pair(self):
         others = [(n, s) for n, s, i in self.all_images() if not i.startswith('${IMAGE_PREFIX:-}')]
-        self.assertEqual(others, [('compose.traefik.yaml', 'traefik')])
+        self.assertEqual(sorted(others), [('compose.aspire.yaml', 'aspire-dashboard'),
+                                          ('compose.otel.yaml', 'otel-collector'),
+                                          ('compose.traefik.yaml', 'traefik')])
 
     def test_the_account_service_image_is_one_of_ours_at_the_release_version(self):
         images = {s: i for _n, s, i in self.images()}
@@ -306,7 +316,8 @@ class NetworkTests(unittest.TestCase):
         for name, svc, port in self.published():
             by_service.setdefault(svc, set()).add(re.match(r'^\$\{([A-Z_]+):', port).group(1))
         self.assertEqual(by_service, {'gateway': {'BIND_ADDRESS'}, 'accounts': {'BIND_ADDRESS'},
-                                      'traefik': {'PROXY_BIND_ADDRESS'}})
+                                      'traefik': {'PROXY_BIND_ADDRESS'},
+                                      'aspire-dashboard': {'DASHBOARD_BIND_ADDRESS'}})
 
     def test_the_proxy_publishes_exactly_the_two_standard_ports(self):
         ports = [p for n, s, p in self.published() if s == 'traefik']
@@ -394,6 +405,16 @@ class SettingsTests(unittest.TestCase):
         self.assertGreaterEqual(len(given), 8)
         for key in given:
             self.assertIn(key[len('WHISPERNIB_'):].lower(), names, key)
+
+    def test_each_hardware_overlay_names_its_device_for_the_usage_totals(self):
+        # #46: the gateway cannot see the backend's device; the overlay that chose the hardware
+        # says it, and the value is one the setting accepts
+        for overlay, device in (('compose.cuda.yaml', 'cuda'), ('compose.vulkan.yaml', 'vulkan'),
+                                ('compose.cpu-ci.yaml', 'cpu')):
+            env = env_pairs(load(overlay)['services']['gateway'])
+            self.assertEqual(env.get('WHISPERNIB_BACKEND_DEVICE'), device, overlay)
+        self.assertNotIn('WHISPERNIB_BACKEND_DEVICE',
+                         env_pairs(load('compose.yaml')['services']['gateway']))
 
     def test_the_parameters_of_the_deployment_design_are_exposed_by_name(self):
         text = read(path('compose.yaml'))
@@ -603,6 +624,141 @@ class AccountsOverlayTests(unittest.TestCase):
         self.assertNotIn(':?', ' '.join(str(v) for v in labels.values()))
 
 
+class TelemetryOverlayTests(unittest.TestCase):
+    """compose.otel.yaml and compose.aspire.yaml (#44): the gateway's OpenTelemetry, a Collector
+    next to it and, optionally, the Aspire Dashboard to look at it. Off unless used."""
+
+    PINNED = (r'\$\{%s:-(%s@sha256:[0-9a-f]{64})\}')
+
+    def setUp(self):
+        self.otel = load('compose.otel.yaml')
+        self.aspire = load('compose.aspire.yaml')
+        self.collector = self.otel['services']['otel-collector']
+        self.dashboard = self.aspire['services']['aspire-dashboard']
+        self.gateway_env = env_pairs(self.otel['services']['gateway'])
+
+    def test_each_overlay_adds_what_it_says(self):
+        self.assertEqual(sorted(self.otel['services']), ['gateway', 'otel-collector'])
+        self.assertEqual(list(self.aspire['services']), ['aspire-dashboard'])
+
+    def test_nothing_else_of_the_project_turns_telemetry_on(self):
+        for name in FILES:
+            if name == 'compose.otel.yaml':
+                continue
+            for svc, body in (load(name).get('services') or {}).items():
+                names = [k for k in env_pairs(body) if k.startswith('OTEL_')]
+                self.assertEqual(names, [], f'{name} {svc}')
+
+    def test_the_gateway_exports_all_three_signals_over_http_to_the_collector(self):
+        env = self.gateway_env
+        for signal in ('TRACES', 'METRICS', 'LOGS'):
+            self.assertEqual(env['OTEL_%s_EXPORTER' % signal], 'otlp')
+        self.assertEqual(env['OTEL_EXPORTER_OTLP_PROTOCOL'], 'http/protobuf')
+        self.assertEqual(env['OTEL_EXPORTER_OTLP_ENDPOINT'], 'http://otel-collector:4318')
+
+    def test_plaintext_to_another_host_is_said_aloud_and_only_here(self):
+        # the gateway refuses http:// to a non-loopback host unless this standard variable says
+        # the network is private (gateway/telemetry.py)
+        self.assertEqual(self.gateway_env['OTEL_EXPORTER_OTLP_INSECURE'], 'true')
+        self.assertIn('private', read(path('compose.otel.yaml')))
+
+    def test_what_the_gateway_is_told_the_gateway_accepts(self):
+        sys.path.insert(0, os.path.join(REPO, 'server'))
+        try:
+            from gateway import telemetry
+        except ImportError:
+            self.skipTest('the gateway module is not importable here')
+        env = {k: v for k, v in self.gateway_env.items() if k.startswith('OTEL_')}
+        telemetry.validate(env)
+        self.assertTrue(telemetry.configured(env))
+
+    def test_the_collector_image_is_pinned_by_version_and_digest_and_can_be_replaced(self):
+        m = re.fullmatch(self.PINNED % ('OTEL_COLLECTOR_IMAGE',
+                                        r'docker\.io/otel/opentelemetry-collector:\d+\.\d+\.\d+'),
+                         self.collector['image'])
+        self.assertIsNotNone(m, self.collector['image'])
+        self.assertEqual(image_problems(self.collector['image']), [])
+
+    def test_the_dashboard_image_is_pinned_by_version_and_digest_and_can_be_replaced(self):
+        m = re.fullmatch(self.PINNED % ('ASPIRE_DASHBOARD_IMAGE',
+                                        r'mcr\.microsoft\.com/dotnet/aspire-dashboard:\d+\.\d+\.\d+'),
+                         self.dashboard['image'])
+        self.assertIsNotNone(m, self.dashboard['image'])
+        self.assertEqual(image_problems(self.dashboard['image']), [])
+
+    def test_the_collector_is_reached_only_from_inside_the_project(self):
+        self.assertNotIn('ports', self.collector)
+        self.assertEqual(self.collector['networks'], ['default'])
+
+    def test_the_collector_needs_to_be_told_where_to_send(self):
+        endpoint = env_pairs(self.collector)['OTEL_EXPORTER_OTLP_ENDPOINT']
+        self.assertTrue(endpoint.startswith('${OTEL_COLLECTOR_EXPORT_ENDPOINT:?'), endpoint)
+        self.assertRegex(read(path('.env.example')), r'(?m)^OTEL_COLLECTOR_EXPORT_ENDPOINT=')
+
+    def test_the_collector_config_is_a_read_only_relative_mount_that_exists(self):
+        mounts = self.collector['volumes']
+        self.assertEqual(mounts, ['./otel/collector.yaml:/etc/otelcol/collector.yaml:ro'])
+        self.assertTrue(os.path.isfile(path('otel/collector.yaml')))
+        self.assertEqual(mount_source_problems(mounts[0].split(':')[0]), [])
+        self.assertIn('--config=/etc/otelcol/collector.yaml', self.collector['command'])
+
+    def test_the_collector_config_takes_otlp_in_and_one_exporter_out_for_each_signal(self):
+        cfg = load_path(path('otel/collector.yaml'))
+        self.assertEqual(sorted(cfg['receivers']['otlp']['protocols']), ['grpc', 'http'])
+        self.assertEqual(list(cfg['exporters']), ['otlp_http'])
+        self.assertEqual(cfg['exporters']['otlp_http']['endpoint'],
+                         '${env:OTEL_EXPORTER_OTLP_ENDPOINT}')
+        self.assertEqual(sorted(cfg['service']['pipelines']), ['logs', 'metrics', 'traces'])
+        for name, pipeline in cfg['service']['pipelines'].items():
+            self.assertEqual(pipeline['receivers'], ['otlp'], name)
+            self.assertEqual(pipeline['exporters'], ['otlp_http'], name)
+            self.assertIn('memory_limiter', pipeline['processors'], name)
+
+    def test_the_collector_config_is_uncompressed_by_default_because_the_dashboard_needs_it(self):
+        cfg = load_path(path('otel/collector.yaml'))
+        self.assertEqual(cfg['exporters']['otlp_http']['compression'],
+                         '${env:OTEL_EXPORTER_OTLP_COMPRESSION:-none}')
+
+    def test_the_collector_config_names_no_credential_and_no_insecure_switch(self):
+        text = read(path('otel/collector.yaml'))
+        for line in text.splitlines():
+            if not line.lstrip().startswith('#'):
+                self.assertNotRegex(line, r'(?i)insecure|bearer|password|token')
+
+    def test_the_collector_and_the_dashboard_are_hardened(self):
+        for svc in (self.collector, self.dashboard):
+            self.assertTrue(svc['read_only'])
+            self.assertEqual(svc['cap_drop'], ['ALL'])
+            self.assertIn('no-new-privileges:true', svc['security_opt'])
+            self.assertNotIn('privileged', svc)
+
+    def test_the_dashboard_ui_is_on_loopback_and_its_otlp_ports_are_not_published(self):
+        ports = self.dashboard['ports']
+        self.assertEqual(ports, ['${DASHBOARD_BIND_ADDRESS:-127.0.0.1}:${DASHBOARD_PORT:-18888}:18888'])
+        self.assertRegex(read(path('.env.example')), r'(?m)^DASHBOARD_BIND_ADDRESS=127\.0\.0\.1$')
+        self.assertFalse([p for p in ports if '1888' in p.rsplit(':', 1)[1] and
+                          p.rsplit(':', 1)[1] != '18888'])
+
+    def test_the_dashboard_keeps_its_login_and_keeps_nothing_on_disk(self):
+        env = env_pairs(self.dashboard)
+        self.assertFalse([k for k in env if 'ALLOW_ANONYMOUS' in k], env)
+        self.assertNotIn('volumes', self.dashboard)          # in memory only: a restart forgets
+        self.assertEqual(self.dashboard['tmpfs'], ['/tmp'])
+        self.assertEqual(env['ASPIRE_DASHBOARD_TELEMETRY_OPTOUT'], 'true')
+
+    def test_the_collectors_endpoint_example_is_the_dashboards_otlp_http_port(self):
+        text = read(path('.env.example'))
+        self.assertRegex(text, r'(?m)^OTEL_COLLECTOR_EXPORT_ENDPOINT=http://aspire-dashboard:18890$')
+        self.assertEqual(env_pairs(self.dashboard)['DASHBOARD__OTLP__HTTP__ENDPOINTURL'],
+                         'http://+:18890')
+
+    def test_the_readme_documents_it(self):
+        text = read(path('README.md'))
+        for needle in ('compose.otel.yaml', 'compose.aspire.yaml', 'OTEL_COLLECTOR_EXPORT_ENDPOINT',
+                       'Grafana', 'AGPL', 'LGTM', 'OTEL_EXPORTER_OTLP_INSECURE', 'traceparent'):
+            self.assertIn(needle, text, needle)
+
+
 class TraefikTests(unittest.TestCase):
     """compose.traefik.yaml and compose.traefik-certs.yaml (#43): HTTPS in front of both."""
 
@@ -784,7 +940,8 @@ class TraefikTests(unittest.TestCase):
         names = set()
         for name in OPTIONAL:
             names |= set(re.findall(r'\$\{([A-Z_]+)(?::?[-?])', read(path(name))))
-        names -= {'COMPOSE_PROJECT_NAME', 'TRAEFIK_IMAGE', 'IMAGE_PREFIX', 'WHISPERNIB_VERSION'}
+        names -= {'COMPOSE_PROJECT_NAME', 'TRAEFIK_IMAGE', 'IMAGE_PREFIX', 'WHISPERNIB_VERSION',
+                  'OTEL_COLLECTOR_IMAGE', 'ASPIRE_DASHBOARD_IMAGE'}
         self.assertGreaterEqual(len(names), 12)           # the control: variables were read
         for name in sorted(names):
             self.assertRegex(text, r'(?m)^(# )?%s=' % name, name)
@@ -990,10 +1147,28 @@ class ComposeConfigTests(unittest.TestCase):
             self.skipTest('the docker compose plugin is not installed: config not run')
         combos = (['compose.accounts.yaml'], ['compose.traefik.yaml'],
                   ['compose.accounts.yaml', 'compose.traefik.yaml'],
-                  ['compose.accounts.yaml', 'compose.traefik.yaml', 'compose.traefik-certs.yaml'])
+                  ['compose.accounts.yaml', 'compose.traefik.yaml', 'compose.traefik-certs.yaml'],
+                  ['compose.otel.yaml'], ['compose.otel.yaml', 'compose.aspire.yaml'],
+                  ['compose.accounts.yaml', 'compose.traefik.yaml', 'compose.otel.yaml',
+                   'compose.aspire.yaml'])
         for combo in combos:
             done = self.run_config(['compose.yaml', 'compose.cuda.yaml'] + combo)
             self.assertEqual(done.returncode, 0, f'{combo}: {done.stderr}')
+        # the Collector has nowhere to send until the operator says where
+        env = {k: v for k, v in os.environ.items() if k != 'OTEL_COLLECTOR_EXPORT_ENDPOINT'}
+        env['BACKEND_KEY_FILE'] = '/dev/null'
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            empty_env = os.path.join(tmp, 'env')
+            with open(empty_env, 'w', encoding='utf-8') as f:
+                f.write('WHISPERNIB_VERSION=0.3.0\nMODEL_ID=example/model\n'
+                        'MODEL_REVISION=0123456789abcdef0123456789abcdef01234567\n')
+            done = subprocess.run(['docker', 'compose', '--env-file', empty_env,
+                                   '-f', path('compose.yaml'), '-f', path('compose.otel.yaml'),
+                                   'config', '-q'], capture_output=True, text=True, timeout=60,
+                                  env=env)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn('OTEL_COLLECTOR_EXPORT_ENDPOINT', done.stderr)
         # the proxy overlay needs the host name it routes; without it the project is refused
         env = dict(os.environ, BACKEND_KEY_FILE='/dev/null')
         env_file = os.path.join(os.path.dirname(path('.env.example')), '.env.example')

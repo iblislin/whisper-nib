@@ -1,0 +1,63 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+#
+# The OpenTelemetry Collector of compose.otel.yaml (#44): OTLP in from the gateway, OTLP/HTTP out
+# to whatever backend the site runs. The core distribution has only what is used here.
+#
+# The ONE thing to set is where the data goes, with the standard variable the overlay passes
+# through from OTEL_COLLECTOR_EXPORT_ENDPOINT in .env:
+#   OTEL_EXPORTER_OTLP_ENDPOINT   http://aspire-dashboard:18890   (compose.aspire.yaml)
+#                                 http://lgtm.example.org:4318     (a Grafana LGTM stack, README.md)
+#                                 https://collector.example.org    (anything that takes OTLP/HTTP)
+# A plaintext http:// endpoint is meant for the project's private network; use https:// for
+# anything that leaves it. Credentials the endpoint wants go in the exporter's `headers` below,
+# never in the URL.
+#
+# What the gateway sends is counts, durations and a few plain labels (server/DESIGN.md,
+# "Observability"; tests/test_gateway_telemetry.py scans the real wire for audio, text, prompts,
+# hotwords and keys). This file adds nothing of its own to it. To also scrub or drop attributes
+# on the way out, use the `contrib` distribution and its `attributes` / `filter` processors.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+      grpc:
+        endpoint: 0.0.0.0:4317
+
+processors:
+  # Refuse data rather than run out of memory when the backend is slow.
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 256
+    spike_limit_mib: 64
+
+exporters:
+  otlp_http:
+    endpoint: ${env:OTEL_EXPORTER_OTLP_ENDPOINT}
+    # Uncompressed by default: the Aspire Dashboard (compose.aspire.yaml) answers a gzip-compressed
+    # OTLP/HTTP request with HTTP 500 (measured, Aspire 13.6.5, Collector 0.167.0), and on the
+    # project's private network there is little to gain. A remote backend: gzip.
+    compression: ${env:OTEL_EXPORTER_OTLP_COMPRESSION:-none}
+    # headers:
+    #   authorization: "Bearer ..."     # if the backend wants one
+    sending_queue:
+      batch: {}
+
+service:
+  telemetry:
+    metrics:
+      level: none          # the Collector does not report on itself
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [otlp_http]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [otlp_http]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [otlp_http]
