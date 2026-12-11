@@ -20,6 +20,11 @@ What the popup is
   deactivation, or when the target is hidden. It fades and scales in and out as Fomantic's popup
   does (200 ms, the Popup's own animation).
 
+Structure (#55): a blank line is a paragraph break and a line that starts with '• ' is an item of a
+bulleted list. A tooltip with either is a `Popup` that holds a `TipBody` (ui/widgets/tip_body.py:
+paragraphs and fomantic-qt `List`s) in Fomantic's `wide` width; one paragraph is the library's
+text popup as before.
+
 What stays QToolTip (the same theme-styled `QToolTip` as before; `popup_text` still wraps it)
 - Rich text (`Qt.mightBeRichText`): the popup draws plain text only.
 - A target in a pop-up window (combo box list, menu): a child of such a window would be clipped

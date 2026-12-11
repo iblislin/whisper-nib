@@ -7,6 +7,8 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 
 ## 尚未發佈（Unreleased）
 
+- **提示框（tooltip）可以換行、分段、列出項目，有選項的設定會自動列出每個選項**（#55）：提示框文字仍是純文字，但空白行現在是分段、以「• 」開頭的行是項目（連續的項目是一份 Fomantic 的 `ui bulleted list`，用 fomantic-qt 0.3.0 的 `List` 畫，圓點、縮排與項目間距都是 list.css 的原值）；有清單或多個段落的提示框是 Fomantic 的寬版 popup（350 px，視窗窄於 768 px 時 Fomantic 自己縮成 250 px），段落之間空 1 em。宣告了 `option_help` 的設定（錄音模式、運算精度）會在描述的第一段後面自動列出每個選項：「選項名稱：說明」，一個選項一個項目，用介面語言，並跟著「運算裝置」即時改變；描述本身改成一句導言，不再用儲存的值（`continuous`、`voice_activity_detection`…）重複列出選項。順手稽核了每個設定的描述（英文與繁體中文）：連串的 `x: …, y: …` 改成項目、過長的段落（最長 563 字元）分段、有標籤的選項不再顯示儲存的值；自訂詞彙的說明也改成分後端說明——清單超過提示詞容量時，ctranslate2 保留開頭的詞，whispercpp 保留結尾的詞。相依：fomantic-qt 0.2.1 升到 0.3.0。
+
 - **whisper.cpp 的「可用的模型」清單在英文介面的最窄視窗也放得下**（#56 後續）：#56 的版面測試只量預設的 ctranslate2 後端，whisper.cpp 後端的「模型」頁在英文最窄視窗要求 623 px、可視範圍只有 537 px，右邊會被切掉。測試現在對 ctranslate2、whispercpp、API 三種模式各量每一頁，並重現了這個問題；清單改成跟 CT2 的一樣緊湊（狀態在空格換行、名稱在空格或連字號換行、「下載」只顯示圖示，文字是提示與無障礙名稱）。
 
 - **faster-whisper（ctranslate2）的模型改成清單，可直接下載**（#54）：「模型路徑」下面多了和 whisper.cpp 一樣的「可用的模型」清單（大小、狀態、下載／取消／使用），取代原本的「模型」下拉選單。分兩組標明來源：「WhisperNib」（我們自己的 whisper-turbo-zhtw）和「OpenAI 原版」（tiny 到 large-v3-turbo，共 12 種）。原版模型是 faster-whisper 自己會下載的 Hugging Face 轉換版，固定在某一個 commit，每個檔案的大小與 SHA-256 寫在 `ct2_catalogue.json`，下載時逐檔核對、整個資料夾完成才放進 `<模型資料夾>/ct2/`，失敗或取消不留殘檔；不需要 token。「使用」會把資料夾填進「模型路徑」（按「套用」才生效），自己的資料夾仍可瀏覽選擇。我們自己的模型從 GitHub release 下載，release 的 tag 與檔名前綴寫在 `ct2_catalogue.json` 的 `own` 裡（現在是 r4：`ct2-whisper-turbo-zhtw-r4-<檔名>`，檢查碼在該 release 的 `SHA256SUMS.txt`），換下一版只要改那一處；檔案上傳之前那一列（和「WhisperNib」標題）不顯示。舊設定照常讀取：`local.model` 仍會讀、會存，只是不再顯示，沒有模型路徑時「使用中」就是它指定的大小。清單在最窄的設定視窗兩種語言都放得下（狀態在空格換行、名稱在連字號換行、「下載」只顯示圖示）。

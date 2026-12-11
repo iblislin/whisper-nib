@@ -310,6 +310,14 @@ value is a token already recorded above; nothing new is added.
   the module itself (fomantic-qt's wrap breaks at spaces only and folds newlines): a break
   between CJK characters, none before a closing mark, a newline is a line break; the max width
   is the popup's 250 px at 14 px rem, scaled.
+  **Structure (#55, maintainer 2026-12-10)**: a blank line is a paragraph break and a line
+  that starts with `• ` is an item of a `ui bulleted list`. Such a tooltip is a `Popup` holding a
+  `TipBody` (`ui/widgets/tip_body.py`): paragraphs in the popup's own text metrics and
+  fomantic-qt `List`s (list.css's bullet, 17.5 px indent, item padding and 16 px item line
+  height, not ours), `1em` apart (site.css `p { margin: 0 0 1em }`, list.css `.ui.list { margin:
+  1rem 0 }`, first and last child without), in Fomantic's `wide` popup (350 px at 14 px,
+  scaled; popup.css makes it 250 px in a viewport of 767.98 px or less). A tooltip that is one
+  paragraph stays the plain text popup above.
 - **What keeps `QToolTip`**: a rich-text tooltip, a target in a pop-up window (combo list, menu),
   a tooltip no position fits, a QTabBar / QMenu action tooltip. For those `popup_text()` still
   puts long help in a fixed-width table cell (the popup's max-width), since Qt picks its own

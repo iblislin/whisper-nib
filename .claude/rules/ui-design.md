@@ -318,6 +318,26 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   rather than `QToolTip.showText`.
 - Help must be true for every mode the field is visible in (e.g. a CPU-thread setting explains
   what it still affects when the GPU is on).
+- **Formatting of tooltip text** (#55, maintainer 2026-12-10). The text is still plain; the popup
+  reads two bits of structure (`ui/widgets/tip_body.py`): **a blank line is a paragraph break**
+  and **a line that starts with `• ` is a bullet item** (consecutive ones are one Fomantic `ui
+  bulleted list`, drawn by fomantic-qt's `List`). Write a description accordingly, in English
+  source and zh-TW alike (`tests/test_description_format.py` checks the structure of both):
+  - **a paragraph is short** (English at most 260 characters, zh-TW 140), a longer text is split
+    at a blank line into paragraphs that each say one thing;
+  - **parallel items are bullets**, one per line ("x: …, y: …, z: …" run into a sentence is the
+    thing to avoid): the modes of a setting, the backends a statement differs for, the cases of
+    a limit;
+  - **an option is named by its label** (`option_labels`) where the setting has one, never by the
+    stored value (`continuous`); an option with no label reads as its stored value;
+  - **a setting with `option_help` gets its option list in the tooltip automatically**: one
+    bullet per option in view, `<option label>: <option help>` in the interface language, after
+    the description's first paragraph and following the options that follow another setting
+    (compute type follows Device). It is built from the metadata (`settings_window.
+    setting_tooltip`), never by a setting's name; the description therefore is one intro
+    sentence and does not repeat the options.
+  A statement that depends on the backend says so per backend (the hotwords' head is kept by
+  ctranslate2, its tail by whispercpp).
 
 ## Windows and layout
 

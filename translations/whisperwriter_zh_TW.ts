@@ -367,8 +367,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>快捷鍵</translation>
     </message>
     <message>
-        <source>The key combination that opens and closes the correction popup from anywhere. Press Record and then the keys: Ctrl, Alt, Shift or Win with one letter, digit or F1-F24, such as Win+Q or Ctrl+Alt+Q. If another program already holds it, Ctrl+Alt+Q is used and the message below says why.</source>
-        <translation>在任何地方開啟和關閉修正視窗的組合鍵。按「錄製」再按下按鍵：Ctrl、Alt、Shift 或 Win 加上一個字母、數字或 F1～F24，例如 Win+Q 或 Ctrl+Alt+Q。如果已被其他程式佔用，會改用 Ctrl+Alt+Q，並在下方說明原因。</translation>
+        <source>The key combination that opens and closes the correction popup from anywhere. Press Record and then the keys: Ctrl, Alt, Shift or Win with one letter, digit or F1-F24, such as Win+Q or Ctrl+Alt+Q.
+
+If another program already holds it, Ctrl+Alt+Q is used and the message below says why.</source>
+        <translation>在任何地方開啟和關閉修正視窗的組合鍵。按「錄製」再按下按鍵：Ctrl、Alt、Shift 或 Win 加上一個字母、數字或 F1～F24，例如 Win+Q 或 Ctrl+Alt+Q。
+
+如果已被其他程式佔用，會改用 Ctrl+Alt+Q，並在下方說明原因。</translation>
     </message>
 </context>
 <context>
@@ -422,8 +426,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>錄音資料夾</translation>
     </message>
     <message>
-        <source>Where saved recordings, index.tsv and the correction files go. Empty: the default folder shown. Recordings already saved stay in the old folder; move them yourself if you want them in the new one. The environment variable WHISPER_RECORDINGS_DIR, when set, takes precedence over this setting.</source>
-        <translation>存放錄音、index.tsv 和修正檔的地方。空白：顯示的預設資料夾。已經存下的錄音會留在舊資料夾，想放到新資料夾請自己搬。設定了環境變數 WHISPER_RECORDINGS_DIR 時，以它為準。</translation>
+        <source>Where saved recordings, index.tsv and the correction files go. Empty: the default folder shown. Recordings already saved stay in the old folder; move them yourself if you want them in the new one.
+
+The environment variable WHISPER_RECORDINGS_DIR, when set, takes precedence over this setting.</source>
+        <translation>存放錄音、index.tsv 和修正檔的地方。空白：顯示的預設資料夾。已經存下的錄音會留在舊資料夾，想放到新資料夾請自己搬。
+
+設定了環境變數 WHISPER_RECORDINGS_DIR 時，以它為準。</translation>
     </message>
 </context>
 <context>
@@ -433,8 +441,16 @@ The third-party components shipped with the program and the full texts of their 
         <translation>保留錄音數</translation>
     </message>
     <message>
-        <source>Keep this many of the latest recordings as WAV files in the recordings folder, listed with their text and timing in index.tsv, so a wrong or slow result can be played and transcribed again. 0 keeps none. Unlimited (-1 in the configuration file) keeps all and never deletes one; a recording takes about 32 KB per second of audio.</source>
-        <translation>在錄音資料夾裡以 WAV 檔保留最近這麼多筆錄音，並把文字和耗時列在 index.tsv，錯的或慢的結果就能重新播放、重新轉寫。0 表示都不保留。「不限」（設定檔裡寫成 -1）會全部保留、絕不刪除；每秒錄音約佔 32 KB。</translation>
+        <source>Keep this many of the latest recordings as WAV files in the recordings folder, listed with their text and timing in index.tsv, so a wrong or slow result can be played and transcribed again.
+• 0: keeps none.
+• Unlimited (-1 in the configuration file): keeps all and never deletes one.
+
+A recording takes about 32 KB per second of audio.</source>
+        <translation>在錄音資料夾裡以 WAV 檔保留最近這麼多筆錄音，並把文字和耗時列在 index.tsv，錯的或慢的結果就能重新播放、重新轉寫。
+• 0：都不保留。
+• 「不限」（設定檔裡寫成 -1）：全部保留，絕不刪除。
+
+每秒錄音約佔 32 KB。</translation>
     </message>
     <message>
         <source>Keep all</source>
@@ -448,8 +464,18 @@ The third-party components shipped with the program and the full texts of their 
         <translation>顯示狀態視窗</translation>
     </message>
     <message>
-        <source>Show a small floating label on the screen: Recording while you speak, Transcribing while the text is being made, Error when it failed. Mouse and keyboard pass through it, so it never takes the focus. The tray icon shows the same states either way.</source>
-        <translation>在螢幕上顯示一個小小的浮動標籤：說話時顯示「錄音中」（REC）、轉寫時顯示「轉寫中」、出錯時顯示「錯誤」。滑鼠和鍵盤會穿過它，所以它不會搶走焦點。不論開或關，系統匣圖示都會顯示同樣的狀態。位置在下面的「狀態視窗位置」設定。</translation>
+        <source>Show a small floating label on the screen:
+• Recording: while you speak.
+• Transcribing: while the text is being made.
+• Error: when it failed.
+
+Mouse and keyboard pass through it, so it never takes the focus. The tray icon shows the same states either way.</source>
+        <translation>在螢幕上顯示一個小小的浮動標籤：
+• 錄音中：你說話的時候。
+• 轉寫中：文字還在產生的時候。
+• 錯誤：失敗的時候。
+
+滑鼠和鍵盤會穿過它，所以它不會搶走焦點。不論開或關，系統匣圖示都會顯示同樣的狀態。</translation>
     </message>
 </context>
 <context>
@@ -486,8 +512,16 @@ The third-party components shipped with the program and the full texts of their 
         <translation>狀態視窗位置</translation>
     </message>
     <message>
-        <source>Which edge of the screen the status window sits at. Top and bottom: horizontally centred; left and right: vertically centred. It stays on the screen the pointer is on and never covers the taskbar. The next label shown uses the new place.</source>
-        <translation>狀態視窗放在螢幕的哪一邊。上方與下方：水平置中；左方與右方：垂直置中。它會出現在滑鼠所在的螢幕，而且不會蓋住工作列。下一次顯示的標籤就會用新的位置。</translation>
+        <source>Which edge of the screen the status window sits at.
+• Top and Bottom: horizontally centred.
+• Left and Right: vertically centred.
+
+It stays on the screen the pointer is on and never covers the taskbar. The next label shown uses the new place.</source>
+        <translation>狀態視窗放在螢幕的哪一邊。
+• 上方與下方：水平置中。
+• 左方與右方：垂直置中。
+
+它會出現在滑鼠所在的螢幕，而且不會蓋住工作列。下一次顯示的標籤就會用新的位置。</translation>
     </message>
 </context>
 <context>
@@ -497,8 +531,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>錄音時顯示文字</translation>
     </message>
     <message>
-        <source>While you speak, the status window shows in grey what a small streaming model has heard so far. It is only a preview: the text that is typed still comes from the full transcription when the recording ends. Runs on the processor. The next recording uses the new choice.</source>
-        <translation>說話時，狀態視窗會用灰字顯示一個小型串流模型目前聽到的內容。這只是預覽：打出來的文字仍然來自錄音結束後的完整轉寫。在處理器（CPU）上執行。下一次錄音就會採用新的選擇。</translation>
+        <source>While you speak, the status window shows in grey what a small streaming model has heard so far. It is only a preview: the text that is typed still comes from the full transcription when the recording ends.
+
+Runs on the processor. The next recording uses the new choice.</source>
+        <translation>說話時，狀態視窗會用灰字顯示一個小型串流模型目前聽到的內容。這只是預覽：打出來的文字仍然來自錄音結束後的完整轉寫。
+
+在處理器（CPU）上執行。下一次錄音就會採用新的選擇。</translation>
     </message>
 </context>
 <context>
@@ -508,8 +546,18 @@ The third-party components shipped with the program and the full texts of their 
         <translation>介面語言</translation>
     </message>
     <message>
-        <source>The language of the program&apos;s windows, menus and notifications. auto follows the system&apos;s display language: Traditional Chinese (Taiwan, Hong Kong) gives zh_TW, anything else English. Takes effect after the program restarts.</source>
-        <translation>程式的視窗、選單和通知使用的語言。auto 跟著系統的顯示語言：繁體中文（台灣、香港）用 zh_TW，其他語言用英文。程式重新啟動後生效。</translation>
+        <source>The language of the program&apos;s windows, menus and notifications.
+• auto: follows the system&apos;s display language: Traditional Chinese (Taiwan, Hong Kong) gives zh_TW, anything else English.
+• zh_TW: Traditional Chinese (Taiwan).
+• en: English.
+
+Takes effect after the program restarts.</source>
+        <translation>程式的視窗、選單和通知使用的語言。
+• auto：跟著系統的顯示語言：繁體中文（台灣、香港）用 zh_TW，其他語言用英文。
+• zh_TW：繁體中文（台灣）。
+• en：英文。
+
+程式重新啟動後生效。</translation>
     </message>
 </context>
 <context>
@@ -552,8 +600,20 @@ The third-party components shipped with the program and the full texts of their 
         <translation>自訂詞彙（hotwords）</translation>
     </message>
     <message>
-        <source>Words the model tends to mis-hear, given to it again for every 30-second window. Unlike the initial prompt, this list is never pushed out by text already transcribed. If the list is longer than the prompt can hold, the words at the start are kept, so put the important ones first. The local model always uses them; in API mode they are sent to any server except api.openai.com, whose API has no such field and does not receive them.</source>
-        <translation>模型容易聽錯的詞，每個 30 秒的片段都會重新提供給它。和初始提示詞不同，這份清單不會被已轉寫的文字擠掉。清單比提示詞容量長時，保留的是開頭的詞，所以重要的放前面。本機模型一律會用；API 模式下會送給 api.openai.com 以外的伺服器（OpenAI 的 API 沒有這個欄位，不會收到）。</translation>
+        <source>Words the model tends to mis-hear, given to it again for every 30-second window. Unlike the initial prompt, this list is never pushed out by text already transcribed.
+
+If the list is longer than the prompt can hold, which words are kept depends on the backend:
+• ctranslate2: the words at the start are kept, so put the important ones first.
+• whispercpp: the words at the end are kept, so put the important ones last.
+
+The local model always uses them; in API mode they are sent to any server except api.openai.com, whose API has no such field and does not receive them.</source>
+        <translation>模型容易聽錯的詞，每個 30 秒的片段都會重新提供給它。和初始提示詞不同，這份清單不會被已轉寫的文字擠掉。
+
+清單比提示詞的容量長時，保留哪些詞要看引擎：
+• ctranslate2：保留開頭的詞，所以重要的放前面。
+• whispercpp：保留結尾的詞，所以重要的放後面。
+
+本機模型一律會用；API 模式下會送給 api.openai.com 以外的伺服器（OpenAI 的 API 沒有這個欄位，不會收到）。</translation>
     </message>
 </context>
 <context>
@@ -574,8 +634,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>語言</translation>
     </message>
     <message>
-        <source>What the speech is in, as Whisper names languages (the ISO-639-1 code is stored). Auto-detect leaves the choice to Whisper for every recording. There is no separate Traditional Chinese entry: choose 中文（zh）; the zh-TW model and the OpenCC conversion on the Post processing tab then produce Traditional characters.</source>
-        <translation>說話的語言，用 Whisper 的語言名稱（存的是 ISO-639-1 代碼）。「自動偵測」讓 Whisper 每段錄音自己判斷。沒有另外的繁體中文選項：請選 中文（zh），zh-TW 模型和「後處理」分頁的 OpenCC 轉換會產生繁體字。</translation>
+        <source>What the speech is in, as Whisper names languages (the ISO-639-1 code is stored). Auto-detect leaves the choice to Whisper for every recording.
+
+There is no separate Traditional Chinese entry: choose 中文（zh）; the zh-TW model and the OpenCC conversion on the Post processing tab then produce Traditional characters.</source>
+        <translation>說話的語言，用 Whisper 的語言名稱（存的是 ISO-639-1 代碼）。「自動偵測」讓 Whisper 每段錄音自己判斷。
+
+沒有另外的繁體中文選項：請選 中文（zh），zh-TW 模型和「後處理」分頁的 OpenCC 轉換會產生繁體字。</translation>
     </message>
 </context>
 <context>
@@ -596,8 +660,16 @@ The third-party components shipped with the program and the full texts of their 
         <translation>後端</translation>
     </message>
     <message>
-        <source>The engine that runs the local model. ctranslate2 is faster-whisper inside this program (NVIDIA CUDA or the processor). whispercpp starts a whisper.cpp whisper-server that keeps the model loaded and can use any graphics card its build supports, such as Vulkan on AMD. The settings under the buttons are those of the backend selected.</source>
-        <translation>執行本機模型的引擎。ctranslate2 是在本程式內執行的 faster-whisper（NVIDIA CUDA 或處理器）。whispercpp 啟動 whisper.cpp 的 whisper-server，讓模型保持載入，可以使用它的版本支援的任何顯示卡（例如 AMD 上的 Vulkan）。按鈕下方是所選引擎的設定。</translation>
+        <source>The engine that runs the local model.
+• ctranslate2: faster-whisper inside this program (NVIDIA CUDA or the processor).
+• whispercpp: starts a whisper.cpp whisper-server that keeps the model loaded and can use any graphics card its build supports, such as Vulkan on AMD.
+
+The settings under the buttons are those of the backend selected.</source>
+        <translation>執行本機模型的引擎。
+• ctranslate2：在本程式內執行的 faster-whisper（NVIDIA CUDA 或處理器）。
+• whispercpp：啟動 whisper.cpp 的 whisper-server，讓模型保持載入，可以使用它的版本支援的任何顯示卡（例如 AMD 上的 Vulkan）。
+
+按鈕下方是所選引擎的設定。</translation>
     </message>
 </context>
 <context>
@@ -607,8 +679,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>運算精度</translation>
     </message>
     <message>
-        <source>Number format faster-whisper computes in. The options follow Device: on an NVIDIA card FP16 or INT8+FP16, on the processor INT8; FP32 everywhere is the slowest. Default keeps the format the model was saved in.</source>
-        <translation>faster-whisper 運算用的數字格式。選項依運算裝置而定：NVIDIA 顯示卡上是 FP16 或 INT8+FP16，處理器上是 INT8；FP32 在哪裡都最慢。「預設」沿用模型儲存時的格式。</translation>
+        <source>The number format faster-whisper computes in. The options offered follow Device: those for an NVIDIA card or those for the processor.</source>
+        <translation>faster-whisper 運算用的數字格式。提供哪些選項依運算裝置而定：NVIDIA 顯示卡用的，或處理器用的。</translation>
     </message>
     <message>
         <source>Default</source>
@@ -658,8 +730,16 @@ The third-party components shipped with the program and the full texts of their 
         <translation>以前文作為上下文（同一段錄音內）</translation>
     </message>
     <message>
-        <source>Within one recording, give the text of each 30-second window to the next one as context. Helps long dictations stay consistent; off stops a mistake from repeating into the following windows. With whispercpp the hotwords always come first and the previous text only fills the room they leave, so it never pushes them out; a hotword list near the limit leaves little or no room. The same idea from one segment to the next in continuous mode is &quot;Use previous text as context (previous segment)&quot; on the Recording options tab; the two work independently of each other.</source>
-        <translation>同一段錄音中，把每個 30 秒片段的文字當作下一段的上下文。長的口述比較一致；關閉可避免一個錯誤延續到後面的片段。使用 whispercpp 時，自訂詞彙一律放在最前面，前文只填入它們剩下的空間，所以永遠不會把自訂詞彙擠掉；自訂詞彙接近上限時，前文的空間就很少或沒有。連續模式下段與段之間的同一個概念，是「錄音」分頁的「以前文作為上下文（連續模式的前一段）」；兩個設定各自獨立運作。</translation>
+        <source>Within one recording, give the text of each 30-second window to the next one as context. Helps long dictations stay consistent; off stops a mistake from repeating into the following windows.
+
+With whispercpp the hotwords always come first and the previous text only fills the room they leave, so it never pushes them out; a hotword list near the limit leaves little or no room.
+
+The same idea from one segment to the next in continuous mode is &quot;Use previous text as context (previous segment)&quot; on the Recording options tab; the two work independently of each other.</source>
+        <translation>同一段錄音中，把每個 30 秒片段的文字當作下一段的上下文。長的口述比較一致；關閉可避免一個錯誤延續到後面的片段。
+
+使用 whispercpp 時，自訂詞彙一律放在最前面，前文只填入它們剩下的空間，所以永遠不會把自訂詞彙擠掉；自訂詞彙接近上限時，前文的空間就很少或沒有。
+
+連續模式下段與段之間的同一個概念，是「錄音」分頁的「以前文作為上下文（連續模式的前一段）」；兩個設定各自獨立運作。</translation>
     </message>
 </context>
 <context>
@@ -669,8 +749,14 @@ The third-party components shipped with the program and the full texts of their 
         <translation>運算裝置</translation>
     </message>
     <message>
-        <source>Where faster-whisper runs: cuda on an NVIDIA graphics card, cpu on the processor, auto to use the card when one is usable.</source>
-        <translation>faster-whisper 在哪裡執行：cuda 用 NVIDIA 顯示卡，cpu 用處理器，auto 在顯示卡可用時就用顯示卡。</translation>
+        <source>Where faster-whisper runs.
+• cuda: on an NVIDIA graphics card.
+• cpu: on the processor.
+• auto: on the card when one is usable, otherwise on the processor.</source>
+        <translation>faster-whisper 在哪裡執行。
+• cuda：用 NVIDIA 顯示卡。
+• cpu：用處理器。
+• auto：顯示卡可用時用顯示卡，否則用處理器。</translation>
     </message>
 </context>
 <context>
@@ -680,8 +766,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>模型路徑</translation>
     </message>
     <message>
-        <source>The folder of a faster-whisper (CTranslate2) model on this computer, the one that holds model.bin. Choose a model in the list below, or browse for your own folder. Empty: faster-whisper downloads the stock Whisper size named in the settings file (base unless changed) the first time it is used.</source>
-        <translation>這台電腦上 faster-whisper（CTranslate2）模型的資料夾，也就是放著 model.bin 的那個。可以從下方清單選一個模型，或瀏覽選擇你自己的資料夾。留空：第一次使用時，faster-whisper 會下載設定檔裡指定的標準 Whisper 大小（沒改過就是 base）。</translation>
+        <source>The folder of a faster-whisper (CTranslate2) model on this computer, the one that holds model.bin. Choose a model in the list below, or browse for your own folder.
+
+Empty: faster-whisper downloads the stock Whisper size named in the settings file (base unless changed) the first time it is used.</source>
+        <translation>這台電腦上 faster-whisper（CTranslate2）模型的資料夾，也就是放著 model.bin 的那個。可以從下方清單選一個模型，或瀏覽選擇你自己的資料夾。
+
+留空：第一次使用時，faster-whisper 會下載設定檔裡指定的標準 Whisper 大小（沒改過就是 base）。</translation>
     </message>
 </context>
 <context>
@@ -713,8 +803,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>辨識方式</translation>
     </message>
     <message>
-        <source>API: recordings are sent to a transcription API (OpenAI API or a compatible server). Local model: a Whisper model runs on this computer.</source>
-        <translation>API：錄音送到轉寫 API（OpenAI API 或相容的伺服器）。本機模型：在這台電腦上執行 Whisper 模型。</translation>
+        <source>Where the recordings are transcribed.
+• Local model: a Whisper model runs on this computer.
+• API: recordings are sent to a transcription API (OpenAI API or a compatible server).</source>
+        <translation>錄音在哪裡轉寫。
+• 本機模型：在這台電腦上執行 Whisper 模型。
+• API：錄音送到轉寫 API（OpenAI API 或相容的伺服器）。</translation>
     </message>
     <message>
         <source>Local model</source>
@@ -740,8 +834,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>運算裝置</translation>
     </message>
     <message>
-        <source>Where whisper-server runs the model. GPU: the graphics API it was built for (CUDA, Vulkan, Metal). CPU: everything runs on the processor (-ng).</source>
-        <translation>whisper-server 在哪裡執行模型。GPU：用編譯時支援的圖形 API（CUDA、Vulkan、Metal）。CPU：全部在處理器上執行（-ng）。</translation>
+        <source>Where whisper-server runs the model.
+• GPU: the graphics API it was built for (CUDA, Vulkan, Metal).
+• CPU: everything runs on the processor (-ng).</source>
+        <translation>whisper-server 在哪裡執行模型。
+• GPU：用編譯時支援的圖形 API（CUDA、Vulkan、Metal）。
+• CPU：全部在處理器上執行（-ng）。</translation>
     </message>
 </context>
 <context>
@@ -762,8 +860,18 @@ The third-party components shipped with the program and the full texts of their 
         <translation>Flash attention</translation>
     </message>
     <message>
-        <source>whisper-server&apos;s flash attention. auto switches it off on Intel graphics, where it was slower and went with vk::DeviceLostError crashes on Iris Xe, and keeps the server&apos;s default (on) on other cards. on passes -fa, off passes -nfa. Applying the settings restarts the server, which applies it.</source>
-        <translation>whisper-server 的 flash attention。auto 在 Intel 顯示晶片上關閉它（在 Iris Xe 上較慢，還伴隨 vk::DeviceLostError 當機），其他顯示卡維持伺服器的預設（開啟）。on 傳 -fa，off 傳 -nfa。套用設定會重新啟動伺服器，以套用這個設定。</translation>
+        <source>whisper-server&apos;s flash attention.
+• auto: off on Intel graphics, where it was slower and went with vk::DeviceLostError crashes on Iris Xe; the server&apos;s default (on) on other cards.
+• on: passes -fa.
+• off: passes -nfa.
+
+Applying the settings restarts the server, which applies it.</source>
+        <translation>whisper-server 的 flash attention。
+• auto：在 Intel 顯示晶片上關閉（在 Iris Xe 上較慢，還伴隨 vk::DeviceLostError 當機）；其他顯示卡維持伺服器的預設（開啟）。
+• on：傳 -fa。
+• off：傳 -nfa。
+
+套用設定會重新啟動伺服器，以套用這個設定。</translation>
     </message>
 </context>
 <context>
@@ -806,8 +914,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>執行緒數</translation>
     </message>
     <message>
-        <source>How many processor threads whisper-server uses (-t). While Device is GPU, the model itself runs on the graphics card and these threads do the work that stays on the processor: the voice activity detector (always on the processor in whisper.cpp v1.9.6) and preparing the audio (mel spectrogram). With Device CPU they run the whole model.</source>
-        <translation>whisper-server 使用的處理器執行緒數（-t）。「運算裝置」選 GPU 時，模型本身在顯示卡上執行，這些執行緒負責留在處理器上的工作：語音活動偵測（whisper.cpp v1.9.6 一律在處理器上）和音訊前處理（mel 頻譜）。選 CPU 時，整個模型都由它們執行。</translation>
+        <source>How many processor threads whisper-server uses (-t).
+• Device GPU: the model itself runs on the graphics card, and these threads do the work that stays on the processor: the voice activity detector (always on the processor in whisper.cpp v1.9.6) and preparing the audio (mel spectrogram).
+• Device CPU: they run the whole model.</source>
+        <translation>whisper-server 使用的處理器執行緒數（-t）。
+• 「運算裝置」選 GPU：模型本身在顯示卡上執行，這些執行緒負責留在處理器上的工作：語音活動偵測（whisper.cpp v1.9.6 一律在處理器上）和音訊前處理（mel 頻譜）。
+• 「運算裝置」選 CPU：整個模型都由它們執行。</translation>
     </message>
 </context>
 <context>
@@ -861,8 +973,14 @@ The third-party components shipped with the program and the full texts of their 
         <translation>驚嘆號改句號</translation>
     </message>
     <message>
-        <source>Turn exclamation marks into periods, for models that add ones nobody said. ！ becomes 。. A half-width ! becomes 。 when the character before it (not counting spaces) is Chinese or Japanese or a full-width punctuation mark, and . after anything else, such as Latin letters and digits. Other exclamation forms (﹗ ︕ ‼) are left alone. Exclamation marks that were meant are changed too.</source>
-        <translation>把驚嘆號換成句號，給會自己加上沒人說過的驚嘆號的模型用。「！」換成「。」；半形的「!」前面（不算空格）是中文、日文或全形標點時換成「。」，前面是其他字元（例如英文字母和數字）時換成「.」。其他的驚嘆號寫法（﹗ ︕ ‼）不會動。真的想講的驚嘆號也會一起被換掉。</translation>
+        <source>Turn exclamation marks into periods, for models that add ones nobody said. Exclamation marks that were meant are changed too.
+• ！ becomes 。
+• A half-width ! becomes 。 when the character before it (not counting spaces) is Chinese or Japanese or a full-width punctuation mark, and . after anything else, such as Latin letters and digits.
+• Other exclamation forms (﹗ ︕ ‼) are left alone.</source>
+        <translation>把驚嘆號換成句號，給會自己加上沒人說過的驚嘆號的模型用。真的想講的驚嘆號也會一起被換掉。
+• 「！」換成「。」
+• 半形的「!」前面（不算空格）是中文、日文或全形標點時換成「。」，前面是其他字元（例如英文字母和數字）時換成「.」。
+• 其他的驚嘆號寫法（﹗ ︕ ‼）不會動。</translation>
     </message>
 </context>
 <context>
@@ -872,8 +990,16 @@ The third-party components shipped with the program and the full texts of their 
         <translation>全形逗號</translation>
     </message>
     <message>
-        <source>Write a comma next to Chinese or Japanese text as ，: Docker, 然後 becomes Docker，然後 and 然後,Docker becomes 然後，Docker. A comma counts as next to such text when the character before it or the one after it (not counting spaces) is Chinese, Japanese or a full-width punctuation mark. Commas between Latin letters and digits stay (a, b and 1,000), also inside a Chinese sentence. The spaces around a changed comma are removed. For models that write ASCII commas in Chinese text.</source>
-        <translation>緊鄰中文或日文的逗號寫成「，」：Docker, 然後 會變成 Docker，然後；然後,Docker 會變成 然後，Docker。逗號前面或後面的字元（不算空格）是中文、日文或全形標點時，才算緊鄰。英文字母與數字之間的逗號不動（a, b 與 1,000），在中文句子裡也一樣。改過的逗號兩旁的空格會一併移除。給會在中文裡寫半形逗號的模型用。</translation>
+        <source>Write a comma next to Chinese or Japanese text as ，: Docker, 然後 becomes Docker，然後 and 然後,Docker becomes 然後，Docker. For models that write ASCII commas in Chinese text.
+
+A comma counts as next to such text when the character before it or the one after it (not counting spaces) is Chinese, Japanese or a full-width punctuation mark.
+
+Commas between Latin letters and digits stay (a, b and 1,000), also inside a Chinese sentence. The spaces around a changed comma are removed.</source>
+        <translation>緊鄰中文或日文的逗號寫成「，」：Docker, 然後 會變成 Docker，然後；然後,Docker 會變成 然後，Docker。給會在中文裡寫半形逗號的模型用。
+
+逗號前面或後面的字元（不算空格）是中文、日文或全形標點時，才算緊鄰。
+
+英文字母與數字之間的逗號不動（a, b 與 1,000），在中文句子裡也一樣。改過的逗號兩旁的空格會一併移除。</translation>
     </message>
 </context>
 <context>
@@ -883,8 +1009,14 @@ The third-party components shipped with the program and the full texts of their 
         <translation>輸入方式</translation>
     </message>
     <message>
-        <source>How the text gets into the other application. pynput types it key by key; ydotool and dotool (Linux) type it through the kernel and also work under Wayland; clipboard pastes it in one go.</source>
-        <translation>文字怎麼進到另一個程式。pynput 逐鍵打字；ydotool 和 dotool（Linux）透過核心打字，在 Wayland 下也能用；clipboard 一次貼上。</translation>
+        <source>How the text gets into the other application.
+• pynput: types it key by key.
+• ydotool and dotool (Linux): type it through the kernel and also work under Wayland.
+• clipboard: pastes it in one go.</source>
+        <translation>文字怎麼進到另一個程式。
+• pynput：逐鍵打字。
+• ydotool 和 dotool（Linux）：透過核心打字，在 Wayland 下也能用。
+• clipboard：一次貼上。</translation>
     </message>
 </context>
 <context>
@@ -894,8 +1026,16 @@ The third-party components shipped with the program and the full texts of their 
         <translation>OpenCC 轉換</translation>
     </message>
     <message>
-        <source>Convert the text between Simplified and Traditional Chinese with OpenCC. s2twp: to Traditional with Taiwan wording (程序 becomes 程式); s2tw: characters only; tw2sp / tw2s: the other way round; off: no conversion.</source>
-        <translation>用 OpenCC 在簡體和繁體中文之間轉換。s2twp：轉成繁體並換成台灣用語（程序 變成 程式）；s2tw：只轉字；tw2sp / tw2s：反方向；off：不轉換。</translation>
+        <source>Convert the text between Simplified and Traditional Chinese with OpenCC.
+• s2twp: to Traditional with Taiwan wording (程序 becomes 程式).
+• s2tw: to Traditional, characters only.
+• tw2sp / tw2s: the other way round.
+• off: no conversion.</source>
+        <translation>用 OpenCC 在簡體和繁體中文之間轉換。
+• s2twp：轉成繁體並換成台灣用語（程序 變成 程式）。
+• s2tw：轉成繁體，只轉字。
+• tw2sp / tw2s：反方向。
+• off：不轉換。</translation>
     </message>
 </context>
 <context>
@@ -905,8 +1045,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>OpenCC 保留詞</translation>
     </message>
     <message>
-        <source>Words OpenCC must not change, written in Traditional characters, for example 文件 and 參數, which s2twp would turn into 檔案 and 引數. Both the word and its Simplified spelling are protected, whichever script the model writes. A built-in list of words OpenCC is known to damage even when they are right (是只有 becomes 是隻有, 說明了 becomes 說明瞭, 別名表 becomes 別名錶) is always kept as well, together with this list: it ships with the program, is not shown or saved here, and grows with updates.</source>
-        <translation>OpenCC 不能改的詞，用繁體字寫，例如 文件 和 參數（s2twp 會把它們換成 檔案 和 引數）。不論模型寫出的是哪種字體，這個詞和它的簡體寫法都會受到保護。另外有一份內建的詞表，收錄 OpenCC 即使在原文正確時也會改壞的詞（是只有 會變成 是隻有、說明了 會變成 說明瞭、別名表 會變成 別名錶），會與這份清單一併保留：它隨程式發佈，不會顯示或存在這裡，並隨更新增加。</translation>
+        <source>Words OpenCC must not change, written in Traditional characters, for example 文件 and 參數, which s2twp would turn into 檔案 and 引數. Both the word and its Simplified spelling are protected, whichever script the model writes.
+
+A built-in list of words OpenCC is known to damage even when they are right (是只有 becomes 是隻有, 說明了 becomes 說明瞭, 別名表 becomes 別名錶) is always kept as well, together with this list: it ships with the program, is not shown or saved here, and grows with updates.</source>
+        <translation>OpenCC 不能改的詞，用繁體字寫，例如 文件 和 參數（s2twp 會把它們換成 檔案 和 引數）。不論模型寫出的是哪種字體，這個詞和它的簡體寫法都會受到保護。
+
+另外有一份內建的詞表，收錄 OpenCC 即使在原文正確時也會改壞的詞（是只有 會變成 是隻有、說明了 會變成 說明瞭、別名表 會變成 別名錶），會與這份清單一併保留：它隨程式發佈，不會顯示或存在這裡，並隨更新增加。</translation>
     </message>
 </context>
 <context>
@@ -938,8 +1082,16 @@ The third-party components shipped with the program and the full texts of their 
         <translation>固定替換</translation>
     </message>
     <message>
-        <source>Fixed corrections for words the model gets wrong the same way every time: each rule replaces the wrong form (left) with the right one. Add only forms you have actually seen in the log; a guessed rule also changes text that was right. Latin patterns match whole words, case and spacing exactly; with Loose match on for a rule, case is ignored and a space may be missing or doubled (for Latin letters and digits only, not for Chinese). The right side is inserted as written. All rules: docs/replacements-dsl.md.</source>
-        <translation>修正模型每次都以同樣方式聽錯的詞：每條規則把錯的寫法（左）換成正確的寫法。只加你在記錄裡真的看過的寫法；用猜的規則也會改到原本正確的文字。英數字的規則比對整個詞，大小寫和空格都要完全相同；某條規則打開「寬鬆比對」後，不分大小寫，空格少一個或多一個也可以（只限英文字母和數字，中文不能用）。右邊照寫的插入。完整規則：docs/replacements-dsl.md。</translation>
+        <source>Fixed corrections for words the model gets wrong the same way every time: each rule replaces the wrong form (left) with the right one. Add only forms you have actually seen in the log; a guessed rule also changes text that was right.
+
+Latin patterns match whole words, case and spacing exactly; with Loose match on for a rule, case is ignored and a space may be missing or doubled (for Latin letters and digits only, not for Chinese).
+
+The right side is inserted as written. All rules: docs/replacements-dsl.md.</source>
+        <translation>修正模型每次都以同樣方式聽錯的詞：每條規則把錯的寫法（左）換成正確的寫法。只加你在記錄裡真的看過的寫法；用猜的規則也會改到原本正確的文字。
+
+英數字的規則比對整個詞，大小寫和空格都要完全相同；某條規則打開「寬鬆比對」後，不分大小寫，空格少一個或多一個也可以（只限英文字母和數字，中文不能用）。
+
+右邊照寫的插入。完整規則：docs/replacements-dsl.md。</translation>
     </message>
 </context>
 <context>
@@ -971,8 +1123,14 @@ The third-party components shipped with the program and the full texts of their 
         <translation>鍵盤監聽方式</translation>
     </message>
     <message>
-        <source>How the program sees key presses. evdev reads the keyboard devices directly and works under Wayland too (the user needs read access to /dev/input); pynput goes through the X server. auto takes evdev when it can and pynput otherwise.</source>
-        <translation>程式怎麼偵測按鍵。evdev 直接讀取鍵盤裝置，在 Wayland 下也能用（使用者需要 /dev/input 的讀取權限）；pynput 透過 X server。auto 能用 evdev 時就用 evdev，否則用 pynput。</translation>
+        <source>How the program sees key presses.
+• evdev: reads the keyboard devices directly and works under Wayland too (the user needs read access to /dev/input).
+• pynput: goes through the X server.
+• auto: evdev when it can, pynput otherwise.</source>
+        <translation>程式怎麼偵測按鍵。
+• evdev：直接讀取鍵盤裝置，在 Wayland 下也能用（使用者需要 /dev/input 的讀取權限）。
+• pynput：透過 X server。
+• auto：能用 evdev 時就用 evdev，否則用 pynput。</translation>
     </message>
 </context>
 <context>
@@ -986,8 +1144,16 @@ The third-party components shipped with the program and the full texts of their 
         <translation>最長錄音長度</translation>
     </message>
     <message>
-        <source>The longest a recording may run. When it is reached, Toggle and Hold end the recording there and transcribe it, as if the key had been pressed or let go; Auto stop does the same; Continuous cuts the segment there, transcribes it and keeps recording. Unlimited (0 in the configuration file): no limit. Must be longer than Min duration.</source>
-        <translation>一次錄音最長能錄多久。到了這個長度時，「按一下切換」和「按住錄音」會在這裡結束錄音並轉寫，就像再按一次或放開快捷鍵；「語音偵測」也一樣；「連續」會在這裡切段、轉寫這一段，然後繼續錄音。「不限」（設定檔裡寫成 0）：不限制。必須比最短錄音長度長。</translation>
+        <source>The longest a recording may run. When it is reached:
+• Toggle, Hold and Auto stop: the recording ends there and is transcribed, as if the key had been pressed or let go.
+• Continuous: the segment is cut there and transcribed, and the recording goes on.
+
+Unlimited (0 in the configuration file): no limit. Must be longer than Min duration.</source>
+        <translation>一次錄音最長能錄多久。到了這個長度時：
+• 「按一下切換」、「按住錄音」和「語音偵測」：在這裡結束錄音並轉寫，就像再按一次或放開快捷鍵。
+• 「連續」：在這裡切段、轉寫這一段，然後繼續錄音。
+
+「不限」（設定檔裡寫成 0）：不限制。必須比最短錄音長度長。</translation>
     </message>
 </context>
 <context>
@@ -1008,8 +1174,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>錄音模式</translation>
     </message>
     <message>
-        <source>When a recording ends. continuous: at a pause in speech, after which a new recording starts by itself until the key is pressed again. voice_activity_detection: at a pause in speech. press_to_toggle: when the key is pressed a second time. hold_to_record: when the key is let go.</source>
-        <translation>錄音什麼時候結束。continuous：說話停頓時，之後自動開始新的錄音，直到再按一次快捷鍵。voice_activity_detection：說話停頓時。press_to_toggle：再按一次快捷鍵時。hold_to_record：放開快捷鍵時。</translation>
+        <source>How the activation key starts a recording and when the recording ends.</source>
+        <translation>快捷鍵怎麼開始錄音，以及錄音什麼時候結束。</translation>
     </message>
     <message>
         <source>Continuous</source>
@@ -1062,8 +1228,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>錄音裝置</translation>
     </message>
     <message>
-        <source>The microphone to record from; System default uses whatever the system&apos;s default input is at the moment. The name of the device is stored, so it is still found after USB devices come and go; a number stored by an older release is accepted too. If the device is missing when a recording starts, the system default is used.</source>
-        <translation>從哪個麥克風錄音；「系統預設」使用當下系統預設的輸入裝置。存的是裝置名稱，USB 裝置插拔後仍找得到；舊版存的編號也接受。開始錄音時找不到該裝置，就改用系統預設。</translation>
+        <source>The microphone to record from; System default uses whatever the system&apos;s default input is at the moment. If the device is missing when a recording starts, the system default is used.
+
+The name of the device is stored, so it is still found after USB devices come and go; a number stored by an older release is accepted too.</source>
+        <translation>從哪個麥克風錄音；「系統預設」使用當下系統預設的輸入裝置。開始錄音時找不到該裝置，就改用系統預設。
+
+存的是裝置名稱，USB 裝置插拔後仍找得到；舊版存的編號也接受。</translation>
     </message>
 </context>
 <context>
@@ -1073,8 +1243,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>以前文作為上下文（連續模式的前一段）</translation>
     </message>
     <message>
-        <source>In continuous mode, give the model the text of the segment before as a hint while it transcribes the next one. It may make the wording more consistent from one segment to the next, but it can also repeat an error the model made before. This covers the step from one segment to the next only; the same idea inside one recording (one take), from one 30-second window to the next, is &quot;Use previous text as context (in a take)&quot; on the Model options tab. The two work independently of each other.</source>
-        <translation>連續模式下，轉寫下一段時，把前一段的文字交給模型當提示。可能讓前後段的用字更一致，但前一段的錯誤也可能被沿用、重複出現。這個設定只管段與段之間；同一段錄音內、從一個 30 秒片段到下一個片段，則由「模型」分頁的「以前文作為上下文（同一段錄音內）」管。兩個設定各自獨立運作。</translation>
+        <source>In continuous mode, give the model the text of the segment before as a hint while it transcribes the next one. It may make the wording more consistent from one segment to the next, but it can also repeat an error the model made before.
+
+This covers the step from one segment to the next only; the same idea inside one recording (one take), from one 30-second window to the next, is &quot;Use previous text as context (in a take)&quot; on the Model options tab. The two work independently of each other.</source>
+        <translation>連續模式下，轉寫下一段時，把前一段的文字交給模型當提示。可能讓前後段的用字更一致，但前一段的錯誤也可能被沿用、重複出現。
+
+這個設定只管段與段之間；同一段錄音內、從一個 30 秒片段到下一個片段，則由「模型」分頁的「以前文作為上下文（同一段錄音內）」管。兩個設定各自獨立運作。</translation>
     </message>
 </context>
 <context>
@@ -1111,8 +1285,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>自動檢查更新</translation>
     </message>
     <message>
-        <source>Look for a new version soon after start and then once a day. A new version is only announced (a notification and a tray menu item); nothing is downloaded until you choose it and confirm. The tray item &apos;Check for updates&apos; checks at any time.</source>
-        <translation>啟動後不久檢查一次有沒有新版本，之後每天一次。有新版本時只會通知（一則通知和一個系統匣選單項目）；要等你選擇並確認後才會下載。系統匣的「檢查更新」隨時可以檢查。</translation>
+        <source>Look for a new version soon after start and then once a day.
+
+A new version is only announced (a notification and a tray menu item); nothing is downloaded until you choose it and confirm. The tray item &apos;Check for updates&apos; checks at any time.</source>
+        <translation>啟動後不久檢查一次有沒有新版本，之後每天一次。
+
+有新版本時只會通知（一則通知和一個系統匣選單項目）；要等你選擇並確認後才會下載。系統匣的「檢查更新」隨時可以檢查。</translation>
     </message>
 </context>
 <context>
@@ -1122,8 +1300,16 @@ The third-party components shipped with the program and the full texts of their 
         <translation>更新管道</translation>
     </message>
     <message>
-        <source>stable offers released versions only; beta also offers release candidates (-rc.N, e.g. 0.2.0-rc.1), and still the release that follows them. Takes effect after the program restarts.</source>
-        <translation>stable 只提供正式版本；beta 也提供候選版本（-rc.N，例如 0.2.0-rc.1），以及它們之後的正式版本。程式重新啟動後生效。</translation>
+        <source>Which versions are offered.
+• stable: released versions only.
+• beta: also release candidates (-rc.N, e.g. 0.2.0-rc.1), and still the release that follows them.
+
+Takes effect after the program restarts.</source>
+        <translation>提供哪些版本。
+• stable：只提供正式版本。
+• beta：也提供候選版本（-rc.N，例如 0.2.0-rc.1），以及它們之後的正式版本。
+
+程式重新啟動後生效。</translation>
     </message>
 </context>
 <context>
@@ -2537,6 +2723,10 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Cannot apply: the configuration file is newer than this program and is never overwritten.</source>
         <translation>無法套用：設定檔比本程式新，絕不會被覆寫。</translation>
+    </message>
+    <message>
+        <source>{label}: {help}</source>
+        <translation>{label}：{help}</translation>
     </message>
     <message>
         <source>Unlimited</source>
