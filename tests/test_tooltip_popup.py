@@ -257,11 +257,21 @@ class Text(Base):
             self.assertNotIn(line[0], '，。、；：？！）」', 'no punctuation at the head of a line')
 
     def test_newlines_are_kept_as_line_breaks(self):
-        button = self.button(tip='first line\n\nsecond paragraph')
+        button = self.button(tip='first line\nsecond line')
         self.show_window()
         hover(button)
         lines = shown(self.window)[0].layout().content_lines
-        self.assertEqual(lines, ['first line', '', 'second paragraph'])
+        self.assertEqual(lines, ['first line', 'second line'])
+
+    def test_a_blank_line_is_a_paragraph_break_not_an_empty_line(self):
+        # #55: two paragraphs are two blocks of a body, a gap of 1em apart (tests/
+        # test_tooltip_blocks.py); they are no longer one text with an empty line in it
+        button = self.button(tip='first paragraph\n\nsecond paragraph')
+        self.show_window()
+        hover(button)
+        popup = shown(self.window)[0]
+        self.assertEqual([b.text() for b in popup.widget().blocks()],
+                         ['first paragraph', 'second paragraph'])
 
     def test_latin_text_still_wraps_at_spaces(self):
         button = self.button(tip=LONG)

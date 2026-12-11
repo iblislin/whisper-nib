@@ -35,6 +35,7 @@ from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui import theme
 from whisperwriter.ui.settings_window import SettingsWindow, tab_icon
 from whisperwriter.ui.correction_panel import CorrectionPanel, CorrectionState
+from whisperwriter.ui.recent_errors import RecentErrorsBlock
 from whisperwriter.ui.status_page import StatusPage, TITLE as STATUS_TITLE
 from whisperwriter.utils import ConfigManager
 
@@ -342,7 +343,12 @@ class UpdatesBlock(QWidget):
 # -- 「診斷」 -----------------------------------------------------------------------------------
 
 class DiagnosticsPage(QWidget):
-    def __init__(self, parent=None):
+    # the dev-only 「觸發測試錯誤」 menu armed a simulated failure (0.3.0 #69, simulate.py)
+    simulateRequested = Signal(str)
+
+    def __init__(self, parent=None, error_log_source=None, dev_mode=None):
+        """error_log_source: a callable returning the ErrorLog behind 「最近的錯誤」 (default:
+        the app's); dev_mode: whether the test-error menu shows (default: simulate.dev_mode())."""
         super().__init__(parent)
         base = _base(self)
         self._runtime = lambda: {}
@@ -367,6 +373,11 @@ class DiagnosticsPage(QWidget):
         buttons.addWidget(logs)
         buttons.addStretch(1)
         layout.addLayout(buttons)
+        # 0.3.0 #69: the failures come first, they are what someone opening this page is after
+        self.errors = RecentErrorsBlock(
+            log=error_log_source() if error_log_source is not None else None, dev_mode=dev_mode)
+        self.errors.simulateRequested.connect(self.simulateRequested)
+        layout.addWidget(self.errors)
         self.body = QWidget()
         self.body_layout = QVBoxLayout(self.body)
         self.body_layout.setContentsMargins(0, 0, 0, 0)
@@ -381,6 +392,7 @@ class DiagnosticsPage(QWidget):
         self._open_logs = opener
 
     def refresh(self):
+        self.errors.refresh()
         self.sections = diagnostics.collect_current(ConfigManager.get_config_section(),
                                                     self._runtime() or {})
         while self.body_layout.count():
@@ -616,6 +628,9 @@ class AppWindow(SettingsWindow):
     redownloadModelRequested = Signal()
     # the 「逐字稿」 page's button: main.py builds (on first use) and opens the Transcripts window
     transcriptsRequested = Signal()
+    # the dev-only menu of the 「診斷」 page armed a simulated failure (0.3.0 #69): main.py reloads
+    # the engine for the `model-load` kind
+    simulateErrorRequested = Signal(str)
 
     def __init__(self, environment=None):
         super().__init__(environment)
@@ -649,6 +664,7 @@ class AppWindow(SettingsWindow):
         # as most programs have it, and the 「設定」 header comes after them.
         facts = app_info.current_facts(ConfigManager.get_config_section())
         self.diagnostics_page = DiagnosticsPage()
+        self.diagnostics_page.simulateRequested.connect(self.simulateErrorRequested)
         add_logo(self.diagnostics_page)
         self.diagnostics_index = self.tabs.insertTab(
             3, _scrolling(self.diagnostics_page), tr(DIAGNOSTICS_TAB), tab_icon('stethoscope', base))
@@ -759,6 +775,18 @@ class AppWindow(SettingsWindow):
     def show_updates(self):
         """Switch to the Updates tab (「關於」's button comes here)."""
         self.tabs.setCurrentIndex(self.tabs.indexOf(self.tab_pages['updates']))
+
+    def show_diagnostics(self):
+        """Bring the window up on the 「診斷」 page, at 「最近的錯誤」: the failure toast's 「詳細」
+        comes here (0.3.0 #69)."""
+        self.bring_to_front()
+        self.tabs.setCurrentIndex(self.diagnostics_index)
+        self.diagnostics_page.refresh()
+
+    def refresh_recent_errors(self):
+        """A failure was just logged: re-read the list when the page is showing it."""
+        if self.diagnostics_page.isVisible():
+            self.diagnostics_page.errors.refresh()
 
     def tab_has_extra(self, category):
         # the Updates tab always shows the version, even where the update settings are hidden

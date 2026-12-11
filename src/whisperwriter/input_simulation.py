@@ -29,6 +29,7 @@ from typing import Callable, NamedTuple, Optional
 import pyperclip
 from pynput.keyboard import Controller as PynputController, Key
 
+from whisperwriter import simulate
 from whisperwriter.last_paste import LastPaste
 from whisperwriter.utils import ConfigManager
 
@@ -289,6 +290,7 @@ class InputSimulator:
         if not text or not text.strip():
             ConfigManager.console_print('Nothing to insert; skipping.')
             return PasteResult(False, 0, None)
+        simulate.fire('paste')      # #69: the dev switch's failed paste (a no-op without it)
 
         delay = ConfigManager.get_config_value('post_processing', 'writing_key_press_delay')
         method = self.input_method

@@ -376,6 +376,8 @@ class Diagnostics(unittest.TestCase):
         from whisperwriter.semantic_qt import Table
         out = []
         for table in w.diagnostics_page.findChildren(Table):
+            if table is w.diagnostics_page.errors.table:
+                continue        # 0.3.0 #69: 「最近的錯誤」 is the page's own, not a section
             rows = []
             for r in range(table.row_count()):
                 rows.append(tuple(table.cell(r, c).toolTip() for c in range(table.column_count())))

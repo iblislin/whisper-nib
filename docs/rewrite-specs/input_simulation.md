@@ -182,6 +182,8 @@ value ignored) and `correction_paste.py` (uses the result and passes `ReplaceReq
 1. **Blank text.** If `text` is empty or whitespace only: print `Nothing to insert; skipping.` via
    `ConfigManager.console_print`, do nothing else (no clipboard change, no keystroke, no change to
    `last_paste`), and return `PasteResult(False, 0, None)`.
+1a. (0.3.0, #69) `simulate.fire('paste')`: the dev switch's failed paste (`--simulate-error paste`)
+   raises here, once, for a non-blank text; with nothing armed it does nothing.
 2. Read `post_processing.writing_key_press_delay` (seconds, float) — this read happens for every
    method, including `clipboard`, which ignores it.
 3. Dispatch on `input_method`:

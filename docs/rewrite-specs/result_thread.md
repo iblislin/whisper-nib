@@ -104,8 +104,15 @@ window, both call it. A stopped object is not reused.
     'total_s', 'queue_s', 'decode_s', 'network_s'}`; otherwise it has no `'api'` key.
 
 Errors: any exception raised in steps 2–9 (opening the stream, the audio code, `transcribe()`) is
-caught; its traceback is printed to stderr (`traceback.print_exc`), then `'error'` is emitted
-followed by `resultSignal('')`.
+caught; its traceback is printed to stderr (`traceback.print_exc`), then (0.3.0, #69) the failure
+is reported to `error_log` (`error_log.report(error, stage=...)`, `stage` `'recording'` until the
+take is kept and `'transcribe'` after: it is written to the persisted list of recent failures and
+its listeners show the toast and tell the REC label the short reason), then `'error'` is emitted
+followed by `resultSignal('')`. The report comes BEFORE `'error'`, so the label knows its reason
+when it is told to show the error; it is made also when `stop()` was called meanwhile (a card
+that is gone fails whoever pressed stop). The continuous recorder reports the same way: a
+segment whose `transcribe()` raises (stage `'transcribe'`) and a session that cannot open the
+microphone (stage `'recording'`).
 
 Always, on every exit path (including step 1): `is_recording` is set to `False` at the end
 (a `finally`).

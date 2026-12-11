@@ -43,6 +43,7 @@ from whisperwriter.semantic_qt import (  # noqa: E402
     number_with_unit,
 )
 from whisperwriter.ui.widgets.colour import qcolor  # noqa: E402
+from whisperwriter.ui.widgets.tip_body import BULLET  # noqa: E402
 from whisperwriter.semantic_qt.modal import REJECT  # noqa: E402
 from whisperwriter.ui.stylesheet import BASIC_VARIANT, PRIMARY_VARIANT, ROLE  # noqa: E402
 from whisperwriter.ui import setting_actions  # noqa: E402
@@ -252,6 +253,32 @@ def option_help(path, meta, option):
     return translate(f'config:{path}', text) if text else ''
 
 
+def option_list(path, meta, options):
+    """The option list of a setting's tooltip (#55): one bullet per option in `options` (the ones
+    in view, in order), '<label>: <help>' in the interface language, as the tooltip text the
+    popup draws as a list (ui/widgets/tip_body.py). '' when the setting has no `option_help`."""
+    if not meta.get('option_help') or not options:
+        return ''
+    lines = []
+    for option in options:
+        text = option_help(path, meta, option)
+        if text:        # a stored value that is no offered option (bfloat16) has no help
+            lines.append(BULLET + translate('settings_window', '{label}: {help}').format(
+                label=option_label(path, meta, option), help=text))
+    return '\n'.join(lines)
+
+
+def setting_tooltip(path, meta, options):
+    """A setting's tooltip: its description, with the option list of `option_list` after the
+    first paragraph (#55). The description alone when the setting has no option help."""
+    description = setting_text(path, meta.get('description') or '')
+    options = option_list(path, meta, options)
+    if not options:
+        return description
+    first, _, rest = description.partition('\n\n')
+    return '\n\n'.join(part for part in (first, options, rest) if part)
+
+
 def _arrange(entries, meta_of, names_of):
     """`entries` in display order: the members of one section gathered at its first member,
     then each `display_after` entry moved right behind its target. `names_of(entry)` are the
@@ -428,7 +455,7 @@ class Setting:
                 raise TypeError(f'{self.path}: a {self.kind} widget has no slot for prefix_icon')
             self.widget.set_prefix_icon(meta['prefix_icon'])
         self.field = Field(None if self.kind == 'toggle' else self.label, self.widget,
-                           setting_text(self.path, meta.get('description') or ''),
+                           setting_tooltip(self.path, meta, self.tip_options()),
                            min_control_height=theme.row_min_height(),
                            stretch_control=(self.kind not in NO_BUTTON_GROUP_KINDS
                                             or bool(meta.get('mode_switch'))))
@@ -642,11 +669,28 @@ class Setting:
         return [o for i, o in enumerate(self._widget_options())
                 if not self.widget.view().isRowHidden(i)]
 
+    def tip_options(self):
+        """The options the tooltip's list names (#55): those in view, not the stored value that
+        is no option (it has no help)."""
+        if self.kind not in ('button_group', 'dropdown'):
+            return []
+        return [o for o in self.shown_options() if o != self.extra_option]
+
+    def refresh_tooltip(self):
+        """The tooltip names the options in view now."""
+        field = getattr(self, 'field', None)
+        if field is not None and self.meta.get('option_help'):
+            field.set_description(setting_tooltip(self.path, self.meta, self.tip_options()))
+
     def refresh_options(self):
         """Offer the options of the controlling setting's current value; the option selected
         stays in view. A kept stored value follows to the option it runs as now."""
         if self.option_controller is None or self.kind not in ('button_group', 'dropdown'):
             return
+        self.offer_current_options()
+        self.refresh_tooltip()
+
+    def offer_current_options(self):
         values = self.window.shown_value
         current = self.widget.value()
         selected = current
