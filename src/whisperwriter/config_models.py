@@ -971,9 +971,10 @@ class Common(Section):
         json_schema_extra=ui(apply='live', portability=PORTABLE, options_from='whisper_languages'),
         description=(
             'What the speech is in, as Whisper names languages (the ISO-639-1 code is stored). '
-            'Auto-detect leaves the choice to Whisper for every recording. There is no separate '
-            'Traditional Chinese entry: choose 中文（zh）; the zh-TW model and the OpenCC '
-            'conversion on the Post processing tab then produce Traditional characters.'))
+            'Auto-detect leaves the choice to Whisper for every recording.\n\n'
+            'There is no separate Traditional Chinese entry: choose 中文（zh）; the zh-TW model '
+            'and the OpenCC conversion on the Post processing tab then produce Traditional '
+            'characters.'))
     temperature: float = Field(
         0.0, ge=0.0, le=1.0, title='Temperature',
         json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True, step=0.1,
@@ -997,10 +998,13 @@ class Common(Section):
         description=(
             'Words the model tends to mis-hear, given to it again for every 30-second window. '
             'Unlike the initial prompt, this list is never pushed out by text already '
-            'transcribed. If the list is longer than the prompt can hold, the words at the '
-            'start are kept, so put the important ones first. The local model always uses them; '
-            'in API mode they are sent to any server except api.openai.com, whose API has no '
-            'such field and does not receive them.'))
+            'transcribed.\n\n'
+            'If the list is longer than the prompt can hold, which words are kept depends on '
+            'the backend:\n'
+            '• ctranslate2: the words at the start are kept, so put the important ones first.\n'
+            '• whispercpp: the words at the end are kept, so put the important ones last.\n\n'
+            'The local model always uses them; in API mode they are sent to any server except '
+            'api.openai.com, whose API has no such field and does not receive them.'))
 
 
 class Api(Section):
@@ -1052,15 +1056,18 @@ class Local(Section):
         description=(
             'The folder of a faster-whisper (CTranslate2) model on this computer, the one '
             'that holds model.bin. Choose a model in the list below, or browse for your own '
-            'folder. Empty: faster-whisper downloads the stock Whisper size named in the '
-            'settings file (base unless changed) the first time it is used.'))
+            'folder.\n\n'
+            'Empty: faster-whisper downloads the stock Whisper size named in the settings '
+            'file (base unless changed) the first time it is used.'))
     device: Literal['auto', 'cuda', 'cpu'] = Field(
         'auto', title='Device',
         json_schema_extra=ui(apply='reload_backend', portability=MACHINE, section=LOCAL_RUN,
                              applies_when=[CTRANSLATE2_BACKEND]),
         description=(
-            'Where faster-whisper runs: cuda on an NVIDIA graphics card, cpu on the '
-            'processor, auto to use the card when one is usable.'))
+            'Where faster-whisper runs.\n'
+            '• cuda: on an NVIDIA graphics card.\n'
+            '• cpu: on the processor.\n'
+            '• auto: on the card when one is usable, otherwise on the processor.'))
     # #51 (maintainer, 2026-12-10): the options follow Device. Every compute type CTranslate2
     # 4.x accepts is a valid stored value (an older file keeps loading unchanged); only the
     # ones that suit the device are offered, and an old plain int8 on CUDA runs as
@@ -1106,9 +1113,8 @@ class Local(Section):
                     'config:model_options.local.compute_type',
                     '32-bit floating point: the most memory and the slowest.')}),
         description=(
-            'Number format faster-whisper computes in. The options follow Device: on an '
-            'NVIDIA card FP16 or INT8+FP16, on the processor INT8; FP32 everywhere is the '
-            'slowest. Default keeps the format the model was saved in.'))
+            'The number format faster-whisper computes in. The options offered follow Device: '
+            'those for an NVIDIA card or those for the processor.'))
     condition_on_previous_text: bool = Field(
         True, title='Use previous text as context (in a take)',
         # both backends (whisper.cpp: max_context 224 on, the hotwords' N + 1 off)
@@ -1117,12 +1123,13 @@ class Local(Section):
         description=(
             'Within one recording, give the text of each 30-second window to the next one as '
             'context. Helps long dictations stay consistent; off stops a mistake from '
-            'repeating into the following windows. With whispercpp the hotwords always come '
-            'first and the previous text only fills the room they leave, so it never pushes '
-            'them out; a hotword list near the limit leaves little or no room. The same idea '
-            'from one segment to the next in continuous mode is "Use previous text as context '
-            '(previous segment)" on the Recording options tab; the two work independently of '
-            'each other.'))
+            'repeating into the following windows.\n\n'
+            'With whispercpp the hotwords always come first and the previous text only fills '
+            'the room they leave, so it never pushes them out; a hotword list near the limit '
+            'leaves little or no room.\n\n'
+            'The same idea from one segment to the next in continuous mode is "Use previous '
+            'text as context (previous segment)" on the Recording options tab; the two work '
+            'independently of each other.'))
     vad_filter: bool = Field(
         False, title='VAD filter',
         # 0.2.1 #59: in both backends' segments, in the same section and position (#53)
@@ -1143,11 +1150,12 @@ class Local(Section):
     backend: Literal['ctranslate2', 'whispercpp'] = Field(
         'ctranslate2', title='Backend',
         description=(
-            'The engine that runs the local model. ctranslate2 is faster-whisper inside this '
-            'program (NVIDIA CUDA or the processor). whispercpp starts a whisper.cpp '
-            'whisper-server that keeps the model loaded and can use any graphics card its '
-            'build supports, such as Vulkan on AMD. The settings under the buttons are those '
-            'of the backend selected.'),
+            'The engine that runs the local model.\n'
+            '• ctranslate2: faster-whisper inside this program (NVIDIA CUDA or the '
+            'processor).\n'
+            '• whispercpp: starts a whisper.cpp whisper-server that keeps the model loaded and '
+            'can use any graphics card its build supports, such as Vulkan on AMD.\n\n'
+            'The settings under the buttons are those of the backend selected.'),
         json_schema_extra=ui(apply='reload_backend', portability=MACHINE, mode_switch=True,
                              option_requires={'ctranslate2': ['ctranslate2']}))
 
@@ -1188,27 +1196,31 @@ class WhisperCpp(Section):
             'gpu':QT_TRANSLATE_NOOP('config:model_options.whispercpp.device', 'GPU'),
             'cpu': QT_TRANSLATE_NOOP('config:model_options.whispercpp.device', 'CPU')}),
         description=(
-            'Where whisper-server runs the model. GPU: the graphics API it was built for (CUDA, '
-            'Vulkan, Metal). CPU: everything runs on the processor (-ng).'))
+            'Where whisper-server runs the model.\n'
+            '• GPU: the graphics API it was built for (CUDA, Vulkan, Metal).\n'
+            '• CPU: everything runs on the processor (-ng).'))
     flash_attn: Literal['auto', 'on', 'off'] = Field(
         'auto', title='Flash attention',
         json_schema_extra=ui(apply='reload_backend', portability=MACHINE, section=LOCAL_RUN,
                              applies_when=[USES_GPU]),
         description=(
-            "whisper-server's flash attention. auto switches it off on Intel graphics, where "
-            'it was slower and went with vk::DeviceLostError crashes on Iris Xe, and keeps '
-            "the server's default (on) on other cards. on passes -fa, off passes -nfa. Applying "
-            'the settings restarts the server, which applies it.'))
+            "whisper-server's flash attention.\n"
+            '• auto: off on Intel graphics, where it was slower and went with '
+            "vk::DeviceLostError crashes on Iris Xe; the server's default (on) on other "
+            'cards.\n'
+            '• on: passes -fa.\n'
+            '• off: passes -nfa.\n\n'
+            'Applying the settings restarts the server, which applies it.'))
     threads: int = Field(
         4, ge=1, le=64, title='Threads',
         json_schema_extra=ui(apply='reload_backend', portability=MACHINE, step=1,
                              section=LOCAL_RUN),
         description=(
-            "How many processor threads whisper-server uses (-t). While Device is GPU, the "
-            'model itself runs on the graphics card and these threads do the work that stays '
-            'on the processor: the voice activity detector (always on the processor in '
-            'whisper.cpp v1.9.6) and preparing the audio (mel spectrogram). With Device CPU '
-            'they run the whole model.'))
+            "How many processor threads whisper-server uses (-t).\n"
+            '• Device GPU: the model itself runs on the graphics card, and these threads do the '
+            'work that stays on the processor: the voice activity detector (always on the '
+            'processor in whisper.cpp v1.9.6) and preparing the audio (mel spectrogram).\n'
+            '• Device CPU: they run the whole model.'))
     suppress_nst: bool = Field(
         True, title='Suppress NST',
         json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True,
@@ -1245,8 +1257,10 @@ class ModelOptions(Section):
                                                           'Local model'),
                                  True: QT_TRANSLATE_NOOP('config:model_options.use_api', 'API')}),
         description=(
-            'API: recordings are sent to a transcription API (OpenAI API or a compatible '
-            'server). Local model: a Whisper model runs on this computer.'))
+            'Where the recordings are transcribed.\n'
+            '• Local model: a Whisper model runs on this computer.\n'
+            '• API: recordings are sent to a transcription API (OpenAI API or a compatible '
+            'server).'))
     # default_factory, not an instance: validating a default at import time would import the
     # key listener, which imports utils, which is still importing this module.
     common: Common = Field(default_factory=Common)
@@ -1266,9 +1280,11 @@ class RecordingOptions(Section):
     input_backend: Literal['auto', 'evdev', 'pynput'] = Field(
         'auto', title='Input backend', json_schema_extra=ui(apply='restart', portability=MACHINE, platforms=['linux']),
         description=(
-            'How the program sees key presses. evdev reads the keyboard devices directly and '
-            'works under Wayland too (the user needs read access to /dev/input); pynput goes '
-            'through the X server. auto takes evdev when it can and pynput otherwise.'))
+            'How the program sees key presses.\n'
+            '• evdev: reads the keyboard devices directly and works under Wayland too (the '
+            'user needs read access to /dev/input).\n'
+            '• pynput: goes through the X server.\n'
+            '• auto: evdev when it can, pynput otherwise.'))
     recording_mode: Literal['continuous', 'voice_activity_detection', 'press_to_toggle',
                             'hold_to_record'] = Field(
         'continuous', title='Recording mode', json_schema_extra=ui(apply='live',
@@ -1296,10 +1312,7 @@ class RecordingOptions(Section):
                     'config:recording_options.recording_mode',
                     'Records while the key is held down; letting go ends it.')}),
         description=(
-            'When a recording ends. continuous: at a pause in speech, after which a new '
-            'recording starts by itself until the key is pressed again. '
-            'voice_activity_detection: at a pause in speech. press_to_toggle: when the key is '
-            'pressed a second time. hold_to_record: when the key is let go.'))
+            'How the activation key starts a recording and when the recording ends.'))
     # A device name; an int is the numeric index older releases stored, still accepted.
     sound_device: Optional[Union[str, int]] = Field(
         None, title='Sound device',
@@ -1307,9 +1320,10 @@ class RecordingOptions(Section):
                              prefix_icon='microphone', display_after='input_backend'),
         description=(
             "The microphone to record from; System default uses whatever the system's default input "
-            'is at the moment. The name of the device is stored, so it is still found after '
-            'USB devices come and go; a number stored by an older release is accepted too. '
-            'If the device is missing when a recording starts, the system default is used.'))
+            'is at the moment. If the device is missing when a recording starts, the system '
+            'default is used.\n\n'
+            'The name of the device is stored, so it is still found after USB devices come and '
+            'go; a number stored by an older release is accepted too.'))
     # Not in the settings window since rc.4: recording always uses SAMPLE_RATE (16 kHz).
     sample_rate: int = Field(
         SAMPLE_RATE, ge=8000, le=48000, title='Sample rate',
@@ -1340,11 +1354,13 @@ class RecordingOptions(Section):
                              unlimited_text=QT_TRANSLATE_NOOP(
                                  'config:recording_options.max_duration', 'No limit')),
         description=(
-            'The longest a recording may run. When it is reached, Toggle and Hold end the '
-            'recording there and transcribe it, as if the key had been pressed or let go; '
-            'Auto stop does the same; Continuous cuts the segment there, transcribes it and '
-            'keeps recording. Unlimited (0 in the configuration file): no limit. Must be longer '
-            'than Min duration.'))
+            'The longest a recording may run. When it is reached:\n'
+            '• Toggle, Hold and Auto stop: the recording ends there and is transcribed, as if '
+            'the key had been pressed or let go.\n'
+            '• Continuous: the segment is cut there and transcribed, and the recording '
+            'goes on.\n\n'
+            'Unlimited (0 in the configuration file): no limit. Must be longer than Min '
+            'duration.'))
     # On by default (user, 2026-12-06): continuous mode then reads like one take recorded with
     # press_to_toggle / hold_to_record, where the model sees the whole utterance.
     use_previous_context: bool = Field(
@@ -1353,8 +1369,8 @@ class RecordingOptions(Section):
         description=(
             'In continuous mode, give the model the text of the segment before as a hint while '
             'it transcribes the next one. It may make the wording more consistent from one '
-            'segment to the next, but it can also repeat an error the model made before. This '
-            'covers the step from one segment to the next only; the same idea inside one '
+            'segment to the next, but it can also repeat an error the model made before.\n\n'
+            'This covers the step from one segment to the next only; the same idea inside one '
             'recording (one take), from one 30-second window to the next, is "Use previous text '
             'as context (in a take)" on the Model options tab. The two work independently of '
             'each other.'))
@@ -1369,9 +1385,11 @@ class PostProcessing(Section):
             option_platforms={'ydotool': ['linux'], 'dotool': ['linux']},
             option_requires={'ydotool': ['ydotool'], 'dotool': ['dotool']}),
         description=(
-            'How the text gets into the other application. pynput types it key by key; '
-            'ydotool and dotool (Linux) type it through the kernel and also work under '
-            'Wayland; clipboard pastes it in one go.'))
+            'How the text gets into the other application.\n'
+            '• pynput: types it key by key.\n'
+            '• ydotool and dotool (Linux): type it through the kernel and also work under '
+            'Wayland.\n'
+            '• clipboard: pastes it in one go.'))
     writing_key_press_delay: float = Field(
         0.005, ge=0.0, le=1.0, title='Writing key press delay', json_schema_extra=ui(apply='live', portability=PORTABLE,
             step=0.001, decimals=3, suffix=' s', applies_when=[TYPING_INPUT_METHODS]),
@@ -1398,21 +1416,24 @@ class PostProcessing(Section):
                              applies_when=[HAN_LANGUAGES]),
         description=(
             'Write a comma next to Chinese or Japanese text as ，: Docker, 然後 becomes '
-            'Docker，然後 and 然後,Docker becomes 然後，Docker. A comma counts as next to such '
-            'text when the character before it or the one after it (not counting spaces) is '
-            'Chinese, Japanese or a full-width punctuation mark. Commas between Latin letters '
-            'and digits stay (a, b and 1,000), also inside a Chinese sentence. The spaces '
-            'around a changed comma are removed. For models that write ASCII commas in '
-            'Chinese text.'))
+            'Docker，然後 and 然後,Docker becomes 然後，Docker. For models that write ASCII '
+            'commas in Chinese text.\n\n'
+            'A comma counts as next to such text when the character before it or the one '
+            'after it (not counting spaces) is Chinese, Japanese or a full-width punctuation '
+            'mark.\n\n'
+            'Commas between Latin letters and digits stay (a, b and 1,000), also inside a '
+            'Chinese sentence. The spaces around a changed comma are removed.'))
     exclamation_to_period: bool = Field(
         False, title='Exclamation to period',
         json_schema_extra=ui(apply='live', portability=PORTABLE, section=TEXT_ADJUSTMENTS),
         description=(
-            'Turn exclamation marks into periods, for models that add ones nobody said. ！ '
-            'becomes 。. A half-width ! becomes 。 when the character before it (not counting '
-            'spaces) is Chinese or Japanese or a full-width punctuation mark, and . after '
-            'anything else, such as Latin letters and digits. Other exclamation forms (﹗ ︕ ‼) '
-            'are left alone. Exclamation marks that were meant are changed too.'))
+            'Turn exclamation marks into periods, for models that add ones nobody said. '
+            'Exclamation marks that were meant are changed too.\n'
+            '• ！ becomes 。\n'
+            '• A half-width ! becomes 。 when the character before it (not counting spaces) is '
+            'Chinese or Japanese or a full-width punctuation mark, and . after anything else, '
+            'such as Latin letters and digits.\n'
+            '• Other exclamation forms (﹗ ︕ ‼) are left alone.'))
     cjk_latin_spacing: bool = Field(
         False, title='CJK–Latin spacing', json_schema_extra=ui(apply='live', portability=PORTABLE,
             section=TEXT_ADJUSTMENTS, applies_when=[HAN_LANGUAGES]),
@@ -1430,29 +1451,31 @@ class PostProcessing(Section):
         description=(
             'Fixed corrections for words the model gets wrong the same way every time: each '
             "rule replaces the wrong form (left) with the right one. Add only forms you have "
-            'actually seen in the log; a guessed rule also changes text that was right. Latin '
-            "patterns match whole words, case and spacing exactly; with Loose match on for a "
-            'rule, case is ignored and a space may be missing or doubled (for Latin letters '
-            'and digits only, not for Chinese). The right side is inserted as written. All '
-            'rules: docs/replacements-dsl.md.'))
+            'actually seen in the log; a guessed rule also changes text that was right.\n\n'
+            "Latin patterns match whole words, case and spacing exactly; with Loose match on "
+            'for a rule, case is ignored and a space may be missing or doubled (for Latin '
+            'letters and digits only, not for Chinese).\n\n'
+            'The right side is inserted as written. All rules: docs/replacements-dsl.md.'))
     opencc_keep: StringList = Field(
         [], title='OpenCC keep', json_schema_extra=ui(apply='live', portability=PORTABLE,
             list='set', section=OPENCC_SECTION, applies_when=[OPENCC_LANGUAGES]),
         description=(
             "Words OpenCC must not change, written in Traditional characters, for example 文件 "
             'and 參數, which s2twp would turn into 檔案 and 引數. Both the word and its '
-            'Simplified spelling are protected, whichever script the model writes. A built-in '
-            'list of words OpenCC is known to damage even when they are right (是只有 becomes '
-            '是隻有, 說明了 becomes 說明瞭, 別名表 becomes 別名錶) is always kept as well, '
-            'together with this list: it ships with the program, is not shown or saved here, '
-            'and grows with updates.'))
+            'Simplified spelling are protected, whichever script the model writes.\n\n'
+            'A built-in list of words OpenCC is known to damage even when they are right '
+            '(是只有 becomes 是隻有, 說明了 becomes 說明瞭, 別名表 becomes 別名錶) is always '
+            'kept as well, together with this list: it ships with the program, is not shown '
+            'or saved here, and grows with updates.'))
     opencc_config: Literal['off', 's2twp', 's2tw', 'tw2sp', 'tw2s'] = Field(
         'off', title='OpenCC config', json_schema_extra=ui(apply='live', portability=PORTABLE,
             section=OPENCC_SECTION, applies_when=[OPENCC_LANGUAGES]),
         description=(
-            'Convert the text between Simplified and Traditional Chinese with OpenCC. s2twp: '
-            'to Traditional with Taiwan wording (程序 becomes 程式); s2tw: characters only; '
-            'tw2sp / tw2s: the other way round; off: no conversion.'))
+            'Convert the text between Simplified and Traditional Chinese with OpenCC.\n'
+            '• s2twp: to Traditional with Taiwan wording (程序 becomes 程式).\n'
+            '• s2tw: to Traditional, characters only.\n'
+            '• tw2sp / tw2s: the other way round.\n'
+            '• off: no conversion.'))
 
 
 class Misc(Section):
@@ -1465,10 +1488,12 @@ class Misc(Section):
         json_schema_extra=ui(apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
                              display_after='misc.noise_on_completion'),
         description=(
-            'Show a small floating label on the screen: Recording while you speak, '
-            'Transcribing while the text is being made, Error when it failed. Mouse and '
-            'keyboard pass through it, so it never takes the focus. The tray icon shows the '
-            'same states either way.'))
+            'Show a small floating label on the screen:\n'
+            '• Recording: while you speak.\n'
+            '• Transcribing: while the text is being made.\n'
+            '• Error: when it failed.\n\n'
+            'Mouse and keyboard pass through it, so it never takes the focus. The tray icon '
+            'shows the same states either way.'))
     # rc.8 item 4. Four short labels: they fit one button row in both languages at the window's
     # minimum width (tests/test_status_position.py measures it), so the window shows a button group.
     status_position: Literal['top', 'bottom', 'left', 'right'] = Field(
@@ -1483,9 +1508,11 @@ class Misc(Section):
                 'left': QT_TRANSLATE_NOOP('config:misc.status_position', 'Left'),
                 'right': QT_TRANSLATE_NOOP('config:misc.status_position', 'Right')}),
         description=(
-            'Which edge of the screen the status window sits at. Top and bottom: horizontally '
-            'centred; left and right: vertically centred. It stays on the screen the pointer is '
-            'on and never covers the taskbar. The next label shown uses the new place.'))
+            'Which edge of the screen the status window sits at.\n'
+            '• Top and Bottom: horizontally centred.\n'
+            '• Left and Right: vertically centred.\n\n'
+            'It stays on the screen the pointer is on and never covers the taskbar. The next '
+            'label shown uses the new place.'))
     # 0.2.2 #70: a new key with a default needs no schema-version step (like status_position).
     playful_status_text: bool = Field(
         True, title='Playful status text',
@@ -1509,8 +1536,8 @@ class Misc(Section):
         description=(
             'While you speak, the status window shows in grey what a small streaming model has '
             'heard so far. It is only a preview: the text that is typed still comes from the '
-            'full transcription when the recording ends. Runs on the processor. The next '
-            'recording uses the new choice.'))
+            'full transcription when the recording ends.\n\n'
+            'Runs on the processor. The next recording uses the new choice.'))
     # 0.2.2 #10 (user 2026-12-09): the label's BACKGROUND opacity, which was the constant .8 until
     # now, so the default keeps the look. Never 0: an invisible label is no label, hence the
     # slider's hard bounds. A new key with a default needs no schema step (like status_position).
@@ -1539,9 +1566,10 @@ class Misc(Section):
         description=(
             'Keep this many of the latest recordings as WAV files in the recordings folder, '
             'listed with their text and timing in index.tsv, so a wrong or slow result can be '
-            'played and transcribed again. 0 keeps none. Unlimited (-1 in the configuration '
-            'file) keeps all and never deletes one; a recording takes about 32 KB per second '
-            'of audio.'))
+            'played and transcribed again.\n'
+            '• 0: keeps none.\n'
+            '• Unlimited (-1 in the configuration file): keeps all and never deletes one.\n\n'
+            'A recording takes about 32 KB per second of audio.'))
     recordings_dir: Optional[str] = Field(
         None, title='Recordings folder', json_schema_extra=ui(apply='restart', portability=MACHINE,
             path='directory', env='WHISPER_RECORDINGS_DIR', default_from='recordings_dir',
@@ -1549,8 +1577,9 @@ class Misc(Section):
         description=(
             'Where saved recordings, index.tsv and the correction files go. Empty: the '
             'default folder shown. Recordings already saved stay in the old folder; move them '
-            'yourself if you want them in the new one. The environment variable '
-            'WHISPER_RECORDINGS_DIR, when set, takes precedence over this setting.'))
+            'yourself if you want them in the new one.\n\n'
+            'The environment variable WHISPER_RECORDINGS_DIR, when set, takes precedence over '
+            'this setting.'))
     log_dir: Optional[str] = Field(
         None, title='Log folder',
         json_schema_extra=ui(apply='restart', portability=MACHINE, path='directory', default_from='log_dir'),
@@ -1562,10 +1591,12 @@ class Misc(Section):
         'auto', title='Interface language',
         json_schema_extra=ui(apply='restart', portability=PORTABLE),
         description=(
-            "The language of the program's windows, menus and notifications. auto follows "
-            "the system's display language: Traditional Chinese (Taiwan, Hong Kong) gives "
-            'zh_TW, anything else English. Takes effect after the '
-            'program restarts.'))
+            "The language of the program's windows, menus and notifications.\n"
+            "• auto: follows the system's display language: Traditional Chinese (Taiwan, Hong "
+            'Kong) gives zh_TW, anything else English.\n'
+            '• zh_TW: Traditional Chinese (Taiwan).\n'
+            '• en: English.\n\n'
+            'Takes effect after the program restarts.'))
 
 
 class CorrectionPopup(Section):
@@ -1575,8 +1606,9 @@ class CorrectionPopup(Section):
         description=(
             'The key combination that opens and closes the correction popup from anywhere. '
             'Press Record and then the keys: Ctrl, Alt, Shift or Win with one letter, digit or '
-            'F1-F24, such as Win+Q or Ctrl+Alt+Q. If another program already holds it, '
-            'Ctrl+Alt+Q is used and the message below says why.'))
+            'F1-F24, such as Win+Q or Ctrl+Alt+Q.\n\n'
+            'If another program already holds it, Ctrl+Alt+Q is used and the message below '
+            'says why.'))
     # rc.5 item 25: was the constant MAX_ENTRIES (100) in ui/correction_panel.py.
     history_length: int = Field(
         100, ge=10, le=1000, title='Entries in the list',
@@ -1592,17 +1624,19 @@ class Updates(Section):
         True, title='Auto check',
         json_schema_extra=ui(apply='restart', portability=PORTABLE, platforms=['win32'], requires=['updater']),
         description=(
-            'Look for a new version soon after start and then once a day. A new version is '
-            'only announced (a notification and a tray menu item); nothing is downloaded '
-            "until you choose it and confirm. The tray item 'Check for updates' checks at any "
-            'time.'))
+            'Look for a new version soon after start and then once a day.\n\n'
+            'A new version is only announced (a notification and a tray menu item); nothing is '
+            "downloaded until you choose it and confirm. The tray item 'Check for updates' "
+            'checks at any time.'))
     channel: Literal['stable', 'beta'] = Field(
         'stable', title='Channel',
         json_schema_extra=ui(apply='restart', portability=PORTABLE, platforms=['win32'], requires=['updater']),
         description=(
-            'stable offers released versions only; beta also offers release candidates '
-            '(-rc.N, e.g. 0.2.0-rc.1), and still the release that follows them. Takes effect '
-            'after the program restarts.'))
+            'Which versions are offered.\n'
+            '• stable: released versions only.\n'
+            '• beta: also release candidates (-rc.N, e.g. 0.2.0-rc.1), and still the release '
+            'that follows them.\n\n'
+            'Takes effect after the program restarts.'))
 
 
 class Config(Section):

@@ -20,6 +20,11 @@ What the popup is
   deactivation, or when the target is hidden. It fades and scales in and out as Fomantic's popup
   does (200 ms, the Popup's own animation).
 
+Structure (#55): a blank line is a paragraph break and a line that starts with '• ' is an item of a
+bulleted list. A tooltip with either is a `Popup` that holds a `TipBody` (ui/widgets/tip_body.py:
+paragraphs and fomantic-qt `List`s) in Fomantic's `wide` width; one paragraph is the library's
+text popup as before.
+
 What stays QToolTip (the same theme-styled `QToolTip` as before; `popup_text` still wraps it)
 - Rich text (`Qt.mightBeRichText`): the popup draws plain text only.
 - A target in a pop-up window (combo box list, menu): a child of such a window would be clipped
@@ -41,6 +46,7 @@ from PySide6.QtGui import Qt     # the QtGui flavour of Qt carries Qt.mightBeRic
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QToolTip, QWidget
 
 from .colour import popup_text
+from .tip_body import TipBody, break_word, is_structured, parse_tip
 
 # Events that dismiss a popup that is up (Qt's own QToolTip goes on the same ones).
 DISMISS = frozenset({
@@ -50,37 +56,6 @@ DISMISS = frozenset({
 # Qt hides a tooltip it shows itself after 10 s plus 40 ms a character; so does the popup.
 LIFETIME_BASE_MS = 10000
 LIFETIME_PER_CHAR_MS = 40
-
-
-# Where `fit_text` prefers to break a word wider than a line: after the last path separator, hyphen
-# or underscore that fits (a path's and a file name's own parts), and only when there is none, or
-# it would leave a stub, between any two characters.
-BREAK_AFTER = '/\\-_'
-
-
-def _longest_prefix(word, width, fits):
-    """The number of leading characters of `word` that `fits` in `width` (at least one)."""
-    low, high = 1, len(word)
-    while low < high:
-        mid = (low + high + 1) // 2
-        if fits(word[:mid], width):
-            low = mid
-        else:
-            high = mid - 1
-    return low
-
-
-def _break_word(word, width, fits):
-    """`word` as pieces that each fit `width` (a lone character wider than it stays whole)."""
-    pieces = []
-    while not fits(word, width):
-        count = _longest_prefix(word, width, fits)
-        cut = max(word.rfind(mark, 0, count) for mark in BREAK_AFTER) + 1
-        if cut * 3 < count:     # a separator so early that the piece would be a stub
-            cut = count
-        pieces.append(word[:cut])
-        word = word[cut:]
-    return pieces + [word]
 
 
 def fit_text(text):
@@ -106,7 +81,7 @@ def fit_text(text):
             lines.append(line)
             continue
         changed = True      # a line of more than one word fits, so this is one word
-        lines.extend(_break_word(line, width, fits))
+        lines.extend(break_word(line, width, fits))
     return '\n'.join(lines) if changed else text
 
 
@@ -115,7 +90,18 @@ class TipPopup(fomantic_popup.Popup):
     window and the screen, never focused."""
 
     def __init__(self, target, text, anchor=None):
-        super().__init__(target, fit_text(text), hover=False)
+        blocks = parse_tip(text)
+        if is_structured(blocks):
+            # a list or several paragraphs (#55): the popup holds a TipBody, in Fomantic's `wide`
+            # width (a list in 250 px wraps every item to two or three lines)
+            style = fomantic_popup.resolve()
+            box = style.box
+            column = fomantic_popup.max_width('wide', target.window().width()) - (
+                box.border_width[3] + box.padding[3] + box.padding[1] + box.border_width[1])
+            super().__init__(target, '', hover=False, width='wide',
+                             widget=TipBody(blocks, style, column), accessible_text=text)
+        else:
+            super().__init__(target, fit_text(text), hover=False)
         self._anchor = QRect(anchor) if anchor is not None else None
         self.setFocusPolicy(Qt.NoFocus)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)

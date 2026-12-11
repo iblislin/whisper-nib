@@ -155,7 +155,9 @@ class H2TooltipsFromDescriptions(unittest.TestCase):
                 continue    # another platform's setting (rc.4 wave D)
             self.assertTrue(field.control.isEnabled(), path)
             # the description in the field's own translation context (rc.4 wave F)
-            expected = sw.setting_text(path, w.settings[path].meta['description'])
+            # (#55: a setting with option_help also has its option list in the tooltip)
+            expected = sw.setting_tooltip(path, w.settings[path].meta,
+                                          w.settings[path].tip_options())
             self.assertNotEqual(sw.setting_text(path, w.settings[path].meta['description']),
                                 w.settings[path].meta['description'], path)   # translated
             self.assertEqual(field.control.toolTip(), expected, path)
