@@ -1443,7 +1443,8 @@ class SettingsWindow(Window):
         if key:
             base_url = ConfigManager.get_config_value('model_options', 'api', 'base_url')
             try:
-                credentials.store(base_url, key)            except credentials.CredentialError as error:
+                credentials.store(base_url, key)
+            except credentials.CredentialError as error:
                 ConfigManager.set_config_value(None, 'model_options', 'api', 'api_key')
                 Modal.message(self, translate('settings_window', KEY_STORE_FAILED_TITLE), str(error))
                 return None
