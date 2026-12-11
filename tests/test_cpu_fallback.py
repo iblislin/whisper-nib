@@ -84,6 +84,7 @@ class Base(unittest.TestCase):
         self.mo = cm.config['model_options']
         self.mo['local'].update(model='small', device='cuda', compute_type='float16',
                                 model_path='/models/small')
+        cm.config['misc']['save_recordings'] = 0         # nothing is written for these takes
         self.console = []
         self.record = {}
         self.clock = [1000.0]
@@ -229,6 +230,8 @@ class Recovery(Base):
     def test_reloading_the_engine_ends_the_fallback(self):
         self.fall_back()
         fresh = tr.create_local_model()
+        # at once, not when the first take finds out: the CPU engine is released with the reload
+        self.assertFalse(tr.cpu_fallback_active())
         self.assertEqual(tr.transcribe_local(AUDIO, fresh), ' cuda text')
 
     def test_a_different_engine_object_is_not_the_one_that_failed(self):
@@ -301,6 +304,33 @@ class Simulated(Base):
         simulate.arm('paste')
         self.assertEqual(tr.transcribe_local(AUDIO, self.card), ' cuda text')
         self.assertEqual(simulate.armed(), ['paste'])
+
+
+class OtherSites(Base):
+    """The dev switch's other kinds fire at their own place, once, and only when armed."""
+
+    def test_network_fires_where_the_engine_is_chosen_in_either_mode(self):
+        self.mo['use_api'] = False
+        simulate.arm('network')
+        with self.assertRaises(ConnectionError) as caught:
+            tr.transcribe(AUDIO, self.card)
+        self.assertTrue(caught.exception.simulated)
+        self.assertEqual(self.card.calls, 0)            # before any engine was used
+        self.assertEqual(tr.transcribe(AUDIO, self.card).strip(), 'cuda text')    # once
+
+    def test_paste_fires_for_a_text_and_not_for_a_blank_one(self):
+        from whisperwriter.input_simulation import InputSimulator
+        simulator = InputSimulator.__new__(InputSimulator)
+        simulate.arm('paste')
+        self.assertFalse(simulator._typewrite('   ', None).pasted)
+        self.assertEqual(simulate.armed(), ['paste'])   # a blank text is skipped before the site
+        with self.assertRaises(OSError) as caught:
+            simulator._typewrite('hello', None)
+        self.assertTrue(caught.exception.simulated)
+        self.assertEqual(simulate.armed(), [])
+
+    def test_nothing_armed_means_nothing_happens_at_any_site(self):
+        self.assertEqual(tr.transcribe(AUDIO, self.card).strip(), 'cuda text')
 
 
 class ModelLoad(Base):
