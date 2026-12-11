@@ -67,6 +67,7 @@ import shiboken6
 from whisperwriter import app_paths
 from whisperwriter import gui_thread
 from whisperwriter import icons
+from whisperwriter import streaming_partials
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import motion
 from whisperwriter.ui.tokens import DURATION_FAST_MS, EASE, EASE_IN_OUT, px, scaled
@@ -432,12 +433,14 @@ class RecIndicator(QWidget):
         PARTIAL_MAX_CHARS characters of what the recorder's `partialSignal` last said."""
         return self._partial
 
-    @Slot(str)
-    def set_partial(self, text):
+    @Slot(int, str)
+    def set_partial(self, take, text):
         """What the streaming model has heard so far (the recorder's `partialSignal`), drawn after
-        the waveform in the label's text colour at PARTIAL_TEXT_OPACITY. Ignored unless recording;
-        every new label (any status) starts without it. The label widens, never grows taller."""
-        if not self._wave:
+        the waveform in the label's text colour at PARTIAL_TEXT_OPACITY. Ignored unless recording,
+        and ignored when `take` is not the newest take's id (a late emit of an older take's
+        worker, queued before the next take began); every new label (any status) starts without
+        it. The label widens, never grows taller."""
+        if not self._wave or take != streaming_partials.current_take():
             return
         text = ' '.join((text or '').split())[-PARTIAL_MAX_CHARS:]
         if text == self._partial:

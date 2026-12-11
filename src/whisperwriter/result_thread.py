@@ -74,8 +74,9 @@ class ResultThread(QThread):
     resultSignal = Signal(str)
     levelSignal = Signal(float)      # peak of each 30 ms block, 0..1, for the REC label's waveform
     # #66 option B (M0): what the streaming model has heard so far, for the REC label's grey
-    # text; only with misc.streaming_partials on (streaming_partials.py), never typed
-    partialSignal = Signal(str)
+    # text; only with misc.streaming_partials on (streaming_partials.py), never typed. The int is
+    # the take's id (streaming_partials.begin_take): the label drops a partial of an older take
+    partialSignal = Signal(int, str)
     # How far a long transcription has got, a float 0..1, and None when the bar goes away; only a
     # take longer than one Whisper window emits it (0.3.0, transcribe_progress.py)
     progressSignal = Signal(object)
@@ -351,7 +352,7 @@ class ContinuousRecorder(QThread):
     resultSignal = Signal(str)
     levelSignal = Signal(float)      # peak of each 30 ms block, 0..1, for the REC label's waveform
     timingSignal = Signal(object)    # #26: one segment's timing, as ResultThread.timingSignal
-    partialSignal = Signal(str)      # #66 (M0): the segment being recorded so far, as ResultThread's
+    partialSignal = Signal(int, str)    # #66 (M0): (take id, the segment so far), as ResultThread's
 
     LISTEN_TIMEOUT_S = 0.25      # how often a silent device is checked for a stop request
     ERROR_SHOWN_S = 2.0          # a mid-session segment error is shown this long, then REC again

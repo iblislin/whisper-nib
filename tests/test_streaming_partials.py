@@ -91,6 +91,11 @@ def frame(value):
     return np.full(FRAME, value, dtype=np.int16)
 
 
+def fed_frames(rec):
+    """How many frames the fake recognizer's streams have accepted so far."""
+    return sum(s.size for st in list(rec.streams) for s in list(st.samples)) // FRAME
+
+
 def wait_for(predicate, timeout=WAIT):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
@@ -117,6 +122,7 @@ class Worker(unittest.TestCase):
         worker, emitted = self.make(rec)
         for v in (100, -100, 100):
             worker.feed(frame(v))
+        self.assertTrue(wait_for(lambda: fed_frames(rec) == 3))     # close() would cancel the rest
         worker.close(WAIT)
         self.assertFalse(worker.is_alive())
         audio = np.concatenate(rec.streams[0].samples)
@@ -127,10 +133,16 @@ class Worker(unittest.TestCase):
 
     def test_unchanged_text_is_not_emitted_again(self):
         rec = FakeRecognizer()
-        rec.get_result = lambda stream: 'same'
+        results = []
+
+        def same(stream):
+            results.append(1)
+            return 'same'
+        rec.get_result = same
         worker, emitted = self.make(rec)
-        for _ in range(5):
+        for n in range(1, 6):
             worker.feed(frame(1))
+            self.assertTrue(wait_for(lambda: len(results) == n))     # one decode per frame
         worker.close(WAIT)
         self.assertEqual(emitted, ['same'])
 
@@ -141,9 +153,9 @@ class Worker(unittest.TestCase):
         self.assertTrue(wait_for(lambda: emitted and emitted[-1] == 'a'))
         worker.reset()
         worker.feed(frame(-1))
+        self.assertTrue(wait_for(lambda: emitted == ['a', '', 'b']), emitted)
         worker.close(WAIT)
         self.assertEqual(len(rec.streams), 2)
-        self.assertEqual(emitted, ['a', '', 'b'])
 
     def test_frames_queued_behind_a_reset_stay_behind_it(self):
         # a batch drained from the queue must not swallow frames that came after a reset
@@ -165,6 +177,7 @@ class Worker(unittest.TestCase):
         worker2.reset()
         worker2.feed(frame(-1))
         gate.set()
+        self.assertTrue(wait_for(lambda: emitted == ['aa', '', 'b']), emitted)
         worker2.close(WAIT)
         self.assertEqual(len(rec.streams), 2)
         self.assertEqual(np.concatenate(rec.streams[0].samples).size, 2 * FRAME)
@@ -204,6 +217,59 @@ class Worker(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 0.5)
         block.set()
         worker.close(WAIT)
+
+    def test_close_drops_the_backlog_and_nothing_is_emitted_after_it(self):
+        # the worker is busy with the first frame while 100 more queue up behind it; closing
+        # must not make it catch up with them (it would compete with the final transcription)
+        rec = FakeRecognizer()
+        gate = threading.Event()
+        entered = threading.Event()
+        original = rec.get_result
+
+        def slow(stream):
+            entered.set()
+            gate.wait(WAIT)
+            return original(stream)
+        rec.get_result = slow
+        emitted = []
+        worker = sp.PartialsWorker(lambda: rec, emitted.append)
+        self.addCleanup(gate.set)
+        worker.feed(frame(1))
+        self.assertTrue(entered.wait(WAIT))
+        for _ in range(100):
+            worker.feed(frame(1))
+        worker.close()
+        gate.set()
+        self.assertTrue(wait_for(lambda: not worker.is_alive()))
+        self.assertEqual(fed_frames(rec), 1)        # not 101
+        self.assertEqual(emitted, [])               # the text it was computing is not emitted
+
+    def test_close_stops_a_decode_between_chunks(self):
+        # one batch can hold many chunks; a cancel is seen before the next chunk, not after all
+        rec = FakeRecognizer()
+        gate = threading.Event()
+        entered = threading.Event()
+        decoded = []
+        pending = {'n': 20}
+
+        def is_ready(stream):
+            return pending['n'] > 0
+
+        def decode(stream):
+            decoded.append(1)
+            pending['n'] -= 1
+            entered.set()
+            gate.wait(WAIT)
+        rec.is_ready = is_ready
+        rec.decode_stream = decode
+        worker = sp.PartialsWorker(lambda: rec, lambda text: None)
+        self.addCleanup(gate.set)
+        worker.feed(frame(1))
+        self.assertTrue(entered.wait(WAIT))
+        worker.close()
+        gate.set()
+        self.assertTrue(wait_for(lambda: not worker.is_alive()))
+        self.assertEqual(len(decoded), 1)           # not 20
 
 
 class ModelFolder(unittest.TestCase):
@@ -259,6 +325,24 @@ class StartForTake(ConfigBase):
         with mock.patch.object(sp, 'PartialsWorker') as worker:
             self.assertIsNone(sp.start_for_take(lambda t: None))
         worker.assert_not_called()
+
+    def test_every_take_has_a_newer_id_and_the_emit_carries_its_own(self):
+        # a late emit of take 1's worker keeps take 1's id, which the label then drops; the id
+        # changes with every take, the setting on or off
+        self.cm.config['misc']['streaming_partials'] = True
+        seen = []
+        with mock.patch.object(sp, 'PartialsWorker') as worker, \
+                mock.patch.object(sp, 'find_model', return_value={'tokens': 't'}), \
+                mock.patch.object(sp, 'sherpa_importable', return_value=True):
+            sp.start_for_take(lambda take, text: seen.append((take, text)))
+            first = sp.current_take()
+            first_emit = worker.call_args.args[1]
+            self.cm.config['misc']['streaming_partials'] = False
+            self.assertIsNone(sp.start_for_take(lambda take, text: None))
+            second = sp.current_take()
+            first_emit('late')
+        self.assertGreater(second, first)
+        self.assertEqual(seen, [(first, 'late')])
 
     def test_each_take_reads_the_setting_again(self):
         # misc.streaming_partials is `live`: a change is seen by the next take, nothing rebuilt
@@ -334,15 +418,30 @@ class RecorderTap(ConfigBase):
         rec = FakeRecognizer()
         recorder = cls('MODEL')
         partials = []
-        recorder.partialSignal.connect(partials.append)
+        recorder.partialSignal.connect(lambda take, text: partials.append((take, text)))
         workers = []
 
+        class HoldClose:
+            """The recorder's close() cancels; the test lets the worker catch up first."""
+            def __init__(self, worker):
+                self.worker = worker
+
+            def feed(self, frame_):
+                self.worker.feed(frame_)
+
+            def reset(self):
+                self.worker.reset()
+
+            def close(self):
+                pass
+
         def start(emit):
+            take = sp.begin_take()
             if not on:
                 return None
-            w = sp.PartialsWorker(lambda: rec, emit)
+            w = sp.PartialsWorker(lambda: rec, lambda text: emit(take, text))
             workers.append(w)
-            return w
+            return HoldClose(w)
         with mock.patch.object(rt_mod.streaming_partials, 'start_for_take', start):
             if cls is ResultThread:
                 # lock-step: one block per wake-up of the recording loop, so none is dropped
@@ -356,6 +455,15 @@ class RecorderTap(ConfigBase):
                 with mock.patch.object(rt_mod, 'sd', audio):
                     recorder.start()
                     self.assertTrue(recorder.wait(int(WAIT * 1000)))
+        if on:      # let the worker catch up with every frame, and its last text arrive, then end it
+            self.assertTrue(wait_for(lambda: fed_frames(rec) == len(self.VALUES)), fed_frames(rec))
+
+            def delivered():
+                APP.processEvents()
+                if cls is ResultThread:
+                    return bool(partials) and len(partials[-1][1]) == len(self.VALUES)
+                return any(text for _, text in partials)
+            self.assertTrue(wait_for(delivered), partials)
         for w in workers:
             w.close(WAIT)
         APP.processEvents()
@@ -368,7 +476,8 @@ class RecorderTap(ConfigBase):
         self.assertEqual(len(audio_on), 1)
         self.assertEqual(fed.size, audio_on[0].size)
         np.testing.assert_allclose(fed, audio_on[0].astype(np.float32) / 32768)
-        self.assertTrue(partials and partials[-1].startswith('abaab'), partials)
+        self.assertTrue(partials and partials[-1][1].startswith('abaab'), partials)
+        self.assertEqual({take for take, _ in partials}, {sp.current_take()})
         _, partials_off = self.record(False)
         self.assertEqual(len(self.transcribed), 1)
         np.testing.assert_array_equal(self.transcribed[0], audio_on[0])
@@ -420,11 +529,24 @@ class Indicator(unittest.TestCase):
         self.badge = RecIndicator(playful_source=lambda: False)
         self.addCleanup(self.badge.deleteLater)
         self.addCleanup(self.badge.hide)
+        self.take = sp.begin_take()         # the take whose partials the label shows
+
+    def test_a_partial_of_an_older_take_is_ignored(self):
+        # a late emit of the previous take's worker, queued before the next take began
+        self.badge.updateStatus('recording')
+        self.badge.set_partial(self.take, 'old')
+        self.assertEqual(self.badge.partial_text(), 'old')
+        newer = sp.begin_take()
+        self.badge.updateStatus('recording')
+        self.badge.set_partial(self.take, 'late')
+        self.assertEqual(self.badge.partial_text(), '')
+        self.badge.set_partial(newer, 'new')
+        self.assertEqual(self.badge.partial_text(), 'new')
 
     def test_partial_text_widens_the_recording_label_never_taller(self):
         self.badge.updateStatus('recording')
         width, height = self.badge.width(), self.badge.height()
-        self.badge.set_partial('今天天氣')
+        self.badge.set_partial(self.take, '今天天氣')
         self.assertEqual(self.badge.partial_text(), '今天天氣')
         self.assertGreater(self.badge.width(), width)
         self.assertEqual(self.badge.height(), height)
@@ -433,17 +555,17 @@ class Indicator(unittest.TestCase):
     def test_only_the_newest_characters_show(self):
         self.badge.updateStatus('recording')
         text = ''.join(chr(0x4E00 + i) for i in range(PARTIAL_MAX_CHARS + 5))
-        self.badge.set_partial(text)
+        self.badge.set_partial(self.take, text)
         self.assertEqual(self.badge.partial_text(), text[-PARTIAL_MAX_CHARS:])
 
     def test_ignored_unless_recording_and_cleared_by_any_new_status(self):
-        self.badge.set_partial('x')
+        self.badge.set_partial(self.take, 'x')
         self.assertEqual(self.badge.partial_text(), '')
         self.badge.updateStatus('recording')
-        self.badge.set_partial('好')
+        self.badge.set_partial(self.take, '好')
         self.badge.updateStatus('transcribing')
         self.assertEqual(self.badge.partial_text(), '')
-        self.badge.set_partial('好')
+        self.badge.set_partial(self.take, '好')
         self.assertEqual(self.badge.partial_text(), '')
         self.badge.updateStatus('recording')
         self.assertEqual(self.badge.partial_text(), '')
@@ -451,8 +573,8 @@ class Indicator(unittest.TestCase):
     def test_an_empty_partial_gives_the_plain_recording_width_back(self):
         self.badge.updateStatus('recording')
         width = self.badge.width()
-        self.badge.set_partial('好')
-        self.badge.set_partial('')
+        self.badge.set_partial(self.take, '好')
+        self.badge.set_partial(self.take, '')
         self.assertEqual(self.badge.width(), width)
 
 

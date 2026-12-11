@@ -824,7 +824,7 @@ the first engine is still loading (`_engine_loading`, default False; #50).
 - Connections, in this order, all to attributes looked up on `self` now: `statusSignal` →
   `update_tray_status`, then `note_status`; if `rec_indicator` is truthy: `statusSignal` →
   `rec_indicator.updateStatus`, `levelSignal` → `rec_indicator.push_level` and `partialSignal` →
-  `rec_indicator.set_partial` (#66 M0: the grey partial text; both recorders have the signal, it
+  `rec_indicator.set_partial` (#66 M0: the grey partial text, `(take id, text)`; both recorders have the signal, it
   emits only with `misc.streaming_partials` on); `resultSignal` →
   `on_transcription_complete`; `timingSignal` → `note_transcription_timing` (#26, both
   recorders, with or without the label); `finished` → `reload_backend_if_pending` (a rebuild asked for

@@ -111,6 +111,7 @@ class PartialsWorker:
         self._emit = emit
         self._sample_rate = sample_rate
         self._queue = queue.SimpleQueue()
+        self._cancelled = threading.Event()
         self._thread = threading.Thread(target=self._run, name='streaming-partials', daemon=True)
         self.failed = False
         self._thread.start()
@@ -126,9 +127,18 @@ class PartialsWorker:
         self._queue.put(_RESET)
 
     def close(self, wait_s=CLOSE_WAIT_S):
-        """End the take: the worker stops after what it is doing. Waits at most `wait_s`
-        (default: not at all, so the take's transcription never waits for the partials)."""
-        self._queue.put(_STOP)
+        """End the take by CANCELLING it: the queued backlog is dropped, the worker stops at the
+        next frame or chunk it would decode (not after catching up), and nothing is emitted from
+        now on. The preview is worthless once the take is over, and a worker still decoding would
+        compete with the final transcription for the processor. Waits at most `wait_s` (default:
+        not at all, so the take's transcription never waits for the partials)."""
+        self._cancelled.set()           # first: the worker looks at it before every step
+        try:
+            while True:                 # the backlog is dropped here, so its frames are freed
+                self._queue.get_nowait()
+        except queue.Empty:
+            pass
+        self._queue.put(_STOP)          # wakes a worker that waits on an empty queue
         if wait_s:
             self._thread.join(wait_s)
 
@@ -149,7 +159,7 @@ class PartialsWorker:
         last = ''
         while True:
             item = self._queue.get()
-            if item is _STOP:
+            if item is _STOP or self._cancelled.is_set():
                 return
             if self.failed:
                 continue
@@ -158,53 +168,87 @@ class PartialsWorker:
                     stream = recognizer.create_stream()
                     if last:
                         last = ''
-                        self._emit('')
+                        self._say('')
                     continue
-                frames, stop, reset = self._take_more(item)
+                frames, reset = self._take_more(item)
+                if self._cancelled.is_set():
+                    return
                 audio = np.concatenate(frames).astype(np.float32) / 32768.0
                 stream.accept_waveform(self._sample_rate, audio)
                 while recognizer.is_ready(stream):
+                    if self._cancelled.is_set():        # one chunk at a time, so a cancel is prompt
+                        return
                     recognizer.decode_stream(stream)
                 text = recognizer.get_result(stream)
                 if text != last:
                     last = text
-                    self._emit(text)
-                if stop:
-                    return
+                    self._say(text)
                 if reset:       # the reset came right after these frames: apply it now, in order
                     stream = recognizer.create_stream()
                     if last:
                         last = ''
-                        self._emit('')
+                        self._say('')
             except Exception:
                 log.exception('streaming partials: decoding failed; no partials for this take')
                 self.failed = True
 
+    def _say(self, text):
+        """Emit unless the take was cancelled meanwhile (a cancelled take never speaks again)."""
+        if not self._cancelled.is_set():
+            self._emit(text)
+
     def _take_more(self, first):
         """`first` plus the frames already waiting (up to MAX_FRAMES_PER_DECODE), so a worker
-        that fell behind catches up with one decode instead of one per frame. A control item
-        met on the way ends the batch: (frames, stop seen, reset seen)."""
+        that fell behind catches up with one decode instead of one per frame. A reset met on the
+        way ends the batch: (frames, reset seen). A cancel ends it at once (the caller checks)."""
         frames = [first]
         while len(frames) < MAX_FRAMES_PER_DECODE:
+            if self._cancelled.is_set():
+                break
             try:
                 item = self._queue.get_nowait()
             except queue.Empty:
                 break
             if item is _STOP:
-                return frames, True, False
+                break
             if item is _RESET:
-                return frames, False, True
+                return frames, True
             frames.append(item)
-        return frames, False, False
+        return frames, False
 
     def _drain_until_stop(self):
         while self._queue.get() is not _STOP:
             pass
 
 
+# -- the take id -----------------------------------------------------------------------------
+
+_take_lock = threading.Lock()
+_current_take = 0
+
+
+def begin_take():
+    """A new take starts: its id, which makes every earlier take's id stale."""
+    global _current_take
+    with _take_lock:
+        _current_take += 1
+        return _current_take
+
+
+def current_take():
+    """The id of the newest take. The label ignores a partial tagged with any other id, so a late
+    emit of an old worker (a signal already queued to the GUI thread when the next take began)
+    never shows up in the next take's label."""
+    return _current_take
+
+
 def start_for_take(emit):
     """A PartialsWorker for the take about to start, or None when the setting is off or the
-    capability is missing (then nothing is imported and no thread is started)."""
+    capability is missing (then nothing is imported and no thread is started).
+
+    Every call is a new take (`begin_take()`), with the setting on or off: `emit(take, text)`
+    gets the take's id with each partial, and the id is stale as soon as the next take starts."""
+    take = begin_take()
     try:
         if not setting_on():
             return None
@@ -214,4 +258,4 @@ def start_for_take(emit):
     except Exception:
         log.exception('streaming partials: could not check the setting / model')
         return None
-    return PartialsWorker(lambda: sherpa_recognizer(paths), emit)
+    return PartialsWorker(lambda: sherpa_recognizer(paths), lambda text: emit(take, text))
