@@ -9,6 +9,11 @@
 # every GPU of the host. Needs the NVIDIA Container Toolkit on the host. The old host-driver
 # workaround (`nvlibs/`) is never part of this project.
 services:
+  # The device the usage totals are recorded under (#46); the gateway cannot see the backend's.
+  gateway:
+    environment:
+      WHISPERNIB_BACKEND_DEVICE: cuda
+
   backend:
     deploy:
       resources:

@@ -255,6 +255,26 @@ class KeyStore:
                              (key_id,)).fetchone()
         return None if row is None else _record(row)
 
+    def key_ids(self, owner):
+        """The ids of every key `owner` (provider, subject) ever had, revoked and expired
+        included: a person's usage is the usage of all of them."""
+        with closing(self._connect()) as db:
+            return [row[0] for row in db.execute(
+                'SELECT id FROM keys WHERE owner_provider = ? AND owner_subject = ? ORDER BY id',
+                tuple(owner))]
+
+    def owners(self, key_ids):
+        """{key id: (provider, subject)} for the ids that exist."""
+        key_ids = [int(k) for k in key_ids]
+        found = {}
+        with closing(self._connect()) as db:
+            for start in range(0, len(key_ids), 500):      # well under SQLite's variable limit
+                chunk = key_ids[start:start + 500]
+                for row in db.execute('SELECT id, owner_provider, owner_subject FROM keys '
+                                      'WHERE id IN (%s)' % ', '.join('?' * len(chunk)), chunk):
+                    found[row[0]] = (row[1], row[2])
+        return found
+
     def count(self):
         """How many keys there are, revoked and expired ones included."""
         with closing(self._connect()) as db:

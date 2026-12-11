@@ -1,0 +1,34 @@
+<h2 class="ui header">Usage</h2>
+<p>Counts and durations only, by UTC day: never what anyone said. Processing time is the time from sending the audio to the backend until the text came back; with one decode at a time it approximates the GPU (or CPU) time the request occupied. Tokens are an estimate from the text.</p>
+<div class="app-scroll">
+<table class="ui compact celled striped unstackable table" id="usage-summary">
+<thead><tr><th>Period</th><th class="right aligned">Requests</th><th class="right aligned">Succeeded</th><th class="right aligned">Refused (401/403)</th><th class="right aligned">Over limit (429)</th><th class="right aligned">Busy (503)</th><th class="right aligned">Upstream error</th><th class="right aligned">Invalid</th><th class="right aligned">Audio (s)</th><th class="right aligned">Processing (s)</th><th class="right aligned">Queue wait (s)</th><th class="right aligned">Tokens (est.)</th></tr></thead>
+<tbody>
+$summary
+</tbody>
+</table>
+</div>
+<h3 class="ui header">Requests per day, last 30 days</h3>
+<div class="app-chart-box">
+$chart
+</div>
+<p class="app-legend"><span class="ui green empty circular label"></span> succeeded <span class="ui red empty circular label"></span> failed</p>
+<h3 class="ui header">Users by processing time, last 30 days</h3>
+<p>$users_note</p>
+<div class="app-scroll">
+<table class="ui compact celled striped unstackable table" id="usage-users">
+<thead><tr><th class="right aligned">#</th><th>Owner</th><th class="right aligned">Keys used</th><th class="right aligned">Requests</th><th class="right aligned">Failed</th><th class="right aligned">Audio (s)</th><th class="right aligned">Processing (s)</th><th class="right aligned">Tokens (est.)</th></tr></thead>
+<tbody>
+$users
+</tbody>
+</table>
+</div>
+<h3 class="ui header">Models and devices, last 30 days</h3>
+<div class="app-scroll">
+<table class="ui compact celled striped unstackable table" id="usage-models">
+<thead><tr><th>Model</th><th>Device</th><th class="right aligned">Requests</th><th class="right aligned">Audio (s)</th><th class="right aligned">Processing (s)</th><th class="right aligned">Tokens (est.)</th></tr></thead>
+<tbody>
+$models
+</tbody>
+</table>
+</div>

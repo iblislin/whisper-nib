@@ -6,10 +6,11 @@ The account service's HTTP application (server plan Task 15; #20, server/DESIGN-
     GET  /                          sign-in links (or on to /keys when signed in)
     GET  /login/{provider}          start the OpenID Connect flow
     GET  /callback/{provider}       finish it: state, token, signature, nonce, gate
-    GET  /keys                      your keys (prefixes, never the keys)
+    GET  /keys                      your keys (prefixes, never the keys) and your usage
     POST /keys                      issue a key; the page that answers shows it, once
     POST /keys/{id}/revoke          revoke one of YOUR keys
-    GET  /admin                     role admin: every key, usage, recent audit events
+    GET  /admin                     role admin: server usage (summary, chart, ranking), every
+                                    key, recent audit events
     POST /admin/keys/{id}/revoke    role admin: revoke anybody's key
     POST /logout                    forget the session
     GET  /health                    liveness, no data
@@ -37,6 +38,7 @@ from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from accounts import chart as chart_mod
 from accounts import config as config_mod
 from accounts import oidc as oidc_mod
 from accounts import session as session_mod
@@ -57,6 +59,9 @@ MAX_NAME = 100
 MAX_EXPIRY_DAYS = 3650
 AUDIT_ROWS_SHOWN = 50           # the admin page's recent events
 KEYS_SHOWN = 200                # the most keys either page lists (newest first)
+RANK_SHOWN = 50                 # the most users the admin page's usage ranking lists
+CHART_DAYS = 30                 # the daily chart, and the ranking and model tables' window
+PERIODS = (('Today', 1), ('Last 7 days', 7), ('Last 30 days', 30))
 COALESCE_S = 600                # a repeated refused sign-in is audited once per this long
 COALESCE_MAX = 4096             # and at most this many are remembered
 TEMPLATES = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'templates')
@@ -77,7 +82,7 @@ SECURITY_HEADERS = {
                                "img-src 'self'; form-action 'self'; frame-ancestors 'none'; "
                                "base-uri 'none'"}
 FOMANTIC_VERSION = '2.9.4'      # the vendored CSS; the link's ?v= changes with it (cache is safe)
-SHELL_VERSION = '2'           # static/app/app.css; bump it with every change (cache is immutable)
+SHELL_VERSION = '3'           # static/app/app.css; bump it with every change (cache is immutable)
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static')
 STATIC_TYPES = {'.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2',
                 '.svg': 'image/svg+xml', '.png': 'image/png',
@@ -123,6 +128,24 @@ _STATUS_COLOUR = {'active': 'green', 'revoked': 'red', 'expired': 'grey'}
 def _status_label(status):
     """A key's status as a Fomantic label (the colour comes from a fixed table, never input)."""
     return render('status_label.html', colour=_STATUS_COLOUR.get(status, 'grey'), status=status)
+
+
+def _seconds(value):
+    return '%.1f' % value
+
+
+def _row(left, values, rank=None):
+    """A table row: an optional right-aligned `rank` cell, then `left` cells (a list,
+    left-aligned), then `values` (right-aligned numbers). Everything is escaped; the strings are
+    ours (counts, durations, a label), never raw input."""
+    cells = '' if rank is None else '<td class="right aligned">%d</td>' % rank
+    cells += ''.join('<td>%s</td>' % html.escape(str(c)) for c in left)
+    cells += ''.join('<td class="right aligned">%s</td>' % html.escape(str(v)) for v in values)
+    return '<tr>%s</tr>' % cells
+
+
+def _label_or_none(text):
+    return text or '(none)'
 
 
 def _when(epoch):
@@ -398,6 +421,52 @@ def create_app(settings, http_client=None, clock=None, providers=None):
 
     # ---- self-service keys -----------------------------------------------------------------
 
+    def own_usage(user):
+        """A person's own totals over all their keys, revoked ones included: today, 7 and 30
+        days. Counts and durations only."""
+        ids = store.key_ids(user)
+        rows = []
+        for label, days in PERIODS:
+            t = ledger.usage_for(ledger.first_day(days), ids)
+            rows.append(_row([label], [t.requests, t.successes, t.failures, _seconds(t.audio_s),
+                                       _seconds(t.processing_s), t.tokens]))
+        return render('usage_mine.html', rows=Raw(''.join(rows)))
+
+    def admin_usage():
+        """The server-wide summary (today, 7 and 30 days), the daily chart, the users ranked by
+        processing time over 30 days, and the models and devices. Counts and durations only."""
+        summary = []
+        for label, days in PERIODS:
+            t = ledger.window(days)
+            summary.append(_row([label], [t.requests, t.successes, t.refused, t.limited, t.busy,
+                                          t.upstream, t.invalid, _seconds(t.audio_s),
+                                          _seconds(t.processing_s), _seconds(t.queue_s),
+                                          t.tokens]))
+        first = ledger.first_day(CHART_DAYS)
+        by_key = ledger.usage_by_key(first)
+        owners = store.owners(by_key)
+        people = {}
+        for key_id, totals in by_key.items():
+            if key_id in owners:          # the usage of a key that is gone has no owner to rank
+                keys_used, sums = people.get(owners[key_id], (0, accounting_mod.Totals()))
+                people[owners[key_id]] = (keys_used + 1, sums + totals)
+        ranked = sorted(people.items(), key=lambda item: (
+            -item[1][1].processing_s, -item[1][1].requests, _label(*item[0])))
+        users = []
+        for rank, (owner, (keys_used, t)) in enumerate(ranked[:RANK_SHOWN], 1):
+            users.append(_row([_label(*owner)], [keys_used, t.requests, t.failures,
+                                                 _seconds(t.audio_s), _seconds(t.processing_s),
+                                                 t.tokens], rank=rank))
+        note = 'Showing the top %d of %d users.' % (RANK_SHOWN, len(ranked)) \
+            if len(ranked) > RANK_SHOWN else ''
+        models = ''.join(_row([_label_or_none(model), _label_or_none(device)], [
+            t.requests, _seconds(t.audio_s), _seconds(t.processing_s), t.tokens])
+            for model, device, t in ledger.by_model_device(first))
+        chart = chart_mod.requests_per_day(
+            ledger.daily_totals(CHART_DAYS), 'Requests per day, last %d days (UTC)' % CHART_DAYS)
+        return render('usage_admin.html', summary=Raw(''.join(summary)), chart=Raw(chart),
+                      users=Raw(''.join(users)), users_note=note, models=Raw(models))
+
     def keys_page(session, user, notice=Raw(''), status=200):
         now = clock()
         rows = []
@@ -413,7 +482,7 @@ def create_app(settings, http_client=None, clock=None, providers=None):
         limit = min(MAX_EXPIRY_DAYS, cap) if cap else None
         # with a limit the server refuses an empty expiry (parse_expiry), so the field is required
         body = render('keys.html', identity=_label(*user), notice=notice, csrf=session['csrf'],
-                      rows=Raw(''.join(rows)),
+                      rows=Raw(''.join(rows)), usage=own_usage(user),
                       limit_note='Keys last at most %d days.' % cap if cap else '',
                       expiry_field='required field' if limit else 'field',
                       expiry_label='Expires after (days, 1–%d)' % limit if limit
@@ -517,7 +586,8 @@ def create_app(settings, http_client=None, clock=None, providers=None):
         note = 'Showing the newest %d of %d keys.' % (KEYS_SHOWN, total) \
             if total > KEYS_SHOWN else ''
         return page('Administration', render('admin.html', rows=Raw(''.join(rows)),
-                                             audit=Raw(trail), keys_note=note), session,
+                                             audit=Raw(trail), keys_note=note,
+                                             usage=admin_usage()), session,
                     active='admin')
 
     @app.post('/admin/keys/{key_id}/revoke')

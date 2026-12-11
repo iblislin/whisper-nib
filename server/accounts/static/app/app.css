@@ -166,6 +166,20 @@ body { background: #EFEFEF; }
 .app-scroll { overflow-x: auto; margin: 1em 0; }
 .app-scroll > .ui.table { margin: 0; }
 
+/* ---- the admin page's daily chart (#46) -------------------------------------------------
+   An inline SVG built by accounts/chart.py. Its coordinates are unitless numbers in its viewBox,
+   so it scales with its box; the only lengths here are rem. The two bar colours are Fomantic's
+   own green and red. */
+.app-chart-box { margin: 1em 0 0.5em; max-width: 46rem; }
+.app-chart { display: block; width: 100%; height: auto; }
+.app-chart .app-bar-ok { fill: #21BA45; }
+.app-chart .app-bar-fail { fill: #DB2828; }
+.app-chart .app-chart-axis { stroke: #D4D4D5; stroke-width: 1; }
+.app-chart .app-chart-label { fill: rgba(0, 0, 0, 0.6); }
+.app-legend { margin: 0 0 1em; }
+.app-legend .ui.label { margin: 0 0.25em 0 1em; }
+.app-legend .ui.label:first-child { margin-left: 0; }
+
 /* ---- narrow screens: the menu becomes a bar above the page ------------------------------- */
 @media (max-width: 767px) {
   .app-shell { flex-direction: column; padding: 0.5em; }

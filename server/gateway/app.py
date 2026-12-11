@@ -91,7 +91,20 @@ def error(status, message, type_='invalid_request_error', code=None, headers=Non
     body = {'error': {'message': message, 'type': type_}}
     if code:
         body['error']['code'] = code
-    return JSONResponse(body, status_code=status, headers=headers)
+    response = JSONResponse(body, status_code=status, headers=headers)
+    response.error_code = code      # which kind of refusal this is, for the accounting
+    return response
+
+
+# Which failure class (gateway/accounting.py OUTCOMES) an error body's `code` books under. A code
+# not listed here (and no code at all) is an invalid request; every error this gateway makes
+# names its code, so the table is the whole of the classification.
+FAILURE_CLASS = {
+    'invalid_api_key': 'refused', 'model_not_allowed': 'refused',
+    'rate_limited': 'limited', 'quota_exceeded': 'limited',
+    'queue_full': 'busy', 'queue_timeout': 'busy',
+    'backend_unavailable': 'upstream', 'backend_rejected': 'upstream',
+}
 
 
 def field_error(name):
@@ -217,6 +230,8 @@ class Usage:
     audio_s: float = 0.0     # the audio that was decoded (0 for a request that was not)
     decode_s: float = 0.0    # the time the decoder spent, including a decode that failed
     queue_s: float | None = None   # the wait for a decode slot; None until a slot was taken
+    tokens: int = 0          # the output tokens (an estimate from the text), 0 if none came out
+    model: str = ''          # the model that decoded, only once it did
 
 
 def server_timing_header(queue_s, decode_s):
@@ -303,15 +318,26 @@ def create_app(settings, backend, clock=None, accounting_obj=None):
             # and ignored until the tracing of #44 gives it a use.
             response.headers['Server-Timing'] = server_timing_header(usage.queue_s,
                                                                       usage.decode_s)
-        if accounting is not None and usage.key_id is not None:
+        if accounting is not None:
             # Booked after the response has been sent: a slow database never slows a request.
-            response.background = BackgroundTask(record_usage, usage.key_id, usage.audio_s,
-                                                 usage.decode_s, response.status_code)
+            # A request with no key (a refused 401, the static key file, an open server) is
+            # booked in the server-wide totals only.
+            response.background = BackgroundTask(
+                record_usage, usage.key_id, usage.audio_s, usage.decode_s,
+                response.status_code, outcome_of(response), usage.queue_s or 0.0, usage.tokens,
+                usage.model if response.status_code == 200 else '')
         return response
 
-    def record_usage(key_id, audio_s, decode_s, status):
+    def outcome_of(response):
+        if response.status_code == 200:
+            return 'ok'
+        return FAILURE_CLASS.get(getattr(response, 'error_code', None), 'invalid')
+
+    def record_usage(key_id, audio_s, decode_s, status, outcome, queue_s, tokens, model):
         try:
-            accounting.record_usage(key_id, audio_s, decode_s, status)
+            accounting.record_usage(key_id, audio_s, decode_s, status, outcome=outcome,
+                                    queue_s=queue_s, tokens=tokens, model=model,
+                                    device=settings.backend_device)
         except Exception as err:   # best effort: never fails the request, never logs a message
             log.warning('usage record failed: %s', type(err).__name__)
 
@@ -404,6 +430,9 @@ def create_app(settings, backend, clock=None, accounting_obj=None):
                 status = 503
                 return unavailable()
             usage.audio_s = limits.audio_seconds(audio)   # decoded: the clip counts
+            # What the decoder wrote, counted as tokens (an estimate; the text itself is not kept)
+            usage.tokens = accounting_mod.estimate_tokens(raw)
+            usage.model = fields.get('model') or settings.default_model or ''
             if options is None:
                 text, body = raw, {'text': raw}
             else:

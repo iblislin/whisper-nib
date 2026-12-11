@@ -395,6 +395,16 @@ class SettingsTests(unittest.TestCase):
         for key in given:
             self.assertIn(key[len('WHISPERNIB_'):].lower(), names, key)
 
+    def test_each_hardware_overlay_names_its_device_for_the_usage_totals(self):
+        # #46: the gateway cannot see the backend's device; the overlay that chose the hardware
+        # says it, and the value is one the setting accepts
+        for overlay, device in (('compose.cuda.yaml', 'cuda'), ('compose.vulkan.yaml', 'vulkan'),
+                                ('compose.cpu-ci.yaml', 'cpu')):
+            env = env_pairs(load(overlay)['services']['gateway'])
+            self.assertEqual(env.get('WHISPERNIB_BACKEND_DEVICE'), device, overlay)
+        self.assertNotIn('WHISPERNIB_BACKEND_DEVICE',
+                         env_pairs(load('compose.yaml')['services']['gateway']))
+
     def test_the_parameters_of_the_deployment_design_are_exposed_by_name(self):
         text = read(path('compose.yaml'))
         for param in ('MAX_CONCURRENT_DECODES', 'QUEUE_MAX', 'MAX_UPLOAD_BYTES', 'PORT',

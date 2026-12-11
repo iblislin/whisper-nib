@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     # Where per-key usage and the audit log are written (gateway/accounting.py). Unset: the key
     # database; with no key database either, nothing is recorded (a static key has no key id).
     accounting_db: str | None = None
+    # The device the backend decodes on, as the operator knows it (the Compose overlays set it):
+    # recorded with the usage totals (#46). The gateway cannot see the backend's own device;
+    # the CUDA image logs it at start (#30).
+    backend_device: Literal['cuda', 'cpu', 'vulkan', 'unknown'] = 'unknown'
     # Authentication off only for exactly "1" (the snapshot server's ALLOW_NO_AUTH, accepted
     # under both names); any other value, "true" included, keeps it on.
     allow_no_auth: str = Field('', validation_alias=AliasChoices(

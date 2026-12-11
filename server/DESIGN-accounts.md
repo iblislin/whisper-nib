@@ -46,8 +46,11 @@ see who uses how much, without ever seeing what anyone said.
 - Roles: `user` (own keys and usage), `admin` (all users, limits, revocation, audit view).
 
 **Accounting.** Worth doing because the GPU is shared; light, no billing.
-- Usage per key: requests, audio seconds, GPU seconds, errors — the basis for quotas and fair
-  share.
+- Usage per key per day, and server-wide per day, model and device (#46): requests, successes,
+  failures by class (refused, over limit, busy, upstream, invalid), audio seconds, processing
+  seconds (≈ GPU/CPU time with one decode at a time), queue wait seconds and output tokens
+  (estimated) — the basis for quotas and fair share, shown on the admin page (server summary,
+  ranking, daily chart) and, for their own keys, to each user. Counts and durations only.
 - Audit log: sign-ins, key issued / revoked / expired, limit changes, admin actions.
 - **Never** stored or logged: transcript text, audio, prompts, hotwords, the key itself.
 
