@@ -43,6 +43,7 @@ ADDED_AFTER_THE_GOLDEN_FILE = {'misc.status_position': 'top',      # rc.8 item 4
                                'misc.playful_status_text': True,   # 0.2.2 #70
                                'misc.status_opacity': 80,          # 0.2.2 #10
                                'post_processing.fullwidth_comma': True,   # postproc, 2026-12-10
+                               'misc.streaming_partials': False,   # #66 M0, 2026-12-11
                                'recording_options.max_duration': 300000}   # 0.2.1 #60
 
 # Issue #43: the two templates' vocabulary was made neutral after the golden file was generated.

@@ -491,6 +491,17 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
+    <name>config:misc.streaming_partials</name>
+    <message>
+        <source>Show text while recording</source>
+        <translation>錄音時顯示文字</translation>
+    </message>
+    <message>
+        <source>While you speak, the status window shows in grey what a small streaming model has heard so far. It is only a preview: the text that is typed still comes from the full transcription when the recording ends. Runs on the processor. The next recording uses the new choice.</source>
+        <translation>說話時，狀態視窗會用灰字顯示一個小型串流模型目前聽到的內容。這只是預覽：打出來的文字仍然來自錄音結束後的完整轉寫。在處理器（CPU）上執行。下一次錄音就會採用新的選擇。</translation>
+    </message>
+</context>
+<context>
     <name>config:misc.ui_language</name>
     <message>
         <source>Interface language</source>
@@ -1276,6 +1287,10 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>The dotool program was not found (install it first and make sure it is on PATH).</source>
         <translation>找不到 dotool 程式（請先安裝，並確認它在 PATH 裡）。</translation>
+    </message>
+    <message>
+        <source>Needs sherpa-onnx and a streaming model in the models folder.</source>
+        <translation>需要 sherpa-onnx，以及模型資料夾裡的串流模型。</translation>
     </message>
     <message>
         <source>Only has an effect on {platforms}.</source>

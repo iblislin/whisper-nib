@@ -133,7 +133,9 @@ class FitText(unittest.TestCase):
             self.assertEqual(self.fit(text), text)
 
     def test_a_long_path_breaks_after_a_slash(self):
-        path = '/home/user/.local/share/whisper-models/' + 'a-long-model-name-q8_0.bin'
+        # No '-' or '_' in the folders: a break is allowed after those too, and which separator
+        # is the last one that fits a line depends on the font's widths (Lato is narrower).
+        path = '/home/user/.local/share/whispermodels/' + 'alongmodelnameq8.bin'
         lines = self.fit(path + path).split('\n')
         self.assertGreater(len(lines), 1)
         self.assertEqual(''.join(lines), path + path)

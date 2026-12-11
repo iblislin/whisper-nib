@@ -384,6 +384,11 @@ LABEL_HOVER_OPACITY = 0.25
 REC_WAVE_BAR_EM = 0.05
 REC_WAVE_GAP_EM = 0.03
 REC_WAVE_INSET_EM = 0.25
+# The streaming partial text after the waveform (#66 option B, M0): the label's own text colour
+# at this opacity, so it reads as tentative ("grey") on any label colour. WhisperNib's own, like
+# PULSE_MIN_OPACITY; Fomantic has no such thing. At most PARTIAL_MAX_CHARS of the newest text show.
+PARTIAL_TEXT_OPACITY = 0.6
+PARTIAL_MAX_CHARS = 16
 
 # -- button.css: .ui.button:disabled { opacity: .45 } on a primary button ------------------------
 # Qt has no widget opacity in a stylesheet, so the look is precomputed: PRIMARY (#2185D0) at

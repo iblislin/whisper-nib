@@ -44,6 +44,22 @@ LABEL_FONT_PT = BASE_FONT_PT + 1
 # own 9 pt menu font, which the user found too small (2026-12-05).
 MENU_FONT_PT = BASE_FONT_PT
 
+# The application font's family stack (#50, maintainer 2026-12-10): Latin text and digits are
+# Lato, the face Fomantic and the account pages use (fomantic-qt's bundled LatoLatin, registered
+# by `fomantic_qt.load_fonts`, never a second copy of it here), and Chinese falls back through
+# these, in this order: Noto Sans CJK TC (Linux), Noto Sans TC, Microsoft JhengHei (Windows),
+# PingFang TC (macOS). The same order as the font stack of the account pages (#39,
+# server/accounts/static/app/app.css). The ONE place the names are written; a widget takes the
+# application font (or `ui.widgets.fonts.base_font()`), never a family name of its own.
+CJK_FALLBACK_FAMILIES = ('Noto Sans CJK TC', 'Noto Sans TC', 'Microsoft JhengHei', 'PingFang TC')
+
+
+def app_font_families():
+    """The application font's families, first to last: fomantic-qt's Lato, then the CJK
+    fallbacks. Registers Lato with Qt on the first call (needs a QGuiApplication)."""
+    from fomantic_qt import load_fonts
+    return [load_fonts(), *CJK_FALLBACK_FAMILIES]
+
 # rc.5 item 26, the correction list's continuous sessions (docs/ui-theme.md): the line on the
 # left of a session's rows is Semantic's coloured edge (`.ui.blue.segment` 2px solid #2185D0, at
 # the 14 px rem: scale it with `scaled()`), here in PRIMARY; the small header above the session
@@ -135,8 +151,10 @@ def configure_fomantic(app):
     """Give fomantic-qt the application's em size and font family (#16, Task A2).
 
     fomantic-qt resolves every em/rem length against one process-wide root (14 px by default)
-    and draws its text in its bundled Lato; the app's text is 13 pt (17 px at 96 dpi) and zh-TW,
-    so the root is the app font's pixel size and the family is the app font's. The call has to
+    and draws its text in one family (its bundled Lato by default); the app's text is 13 pt
+    (17 px at 96 dpi), so the root is the app font's pixel size and the family is the app font's
+    first one (Lato since #50, the same face; fomantic-qt takes a single family, so the CJK
+    fallback of `app_font_families` reaches its widgets through Qt's own glyph fallback). The call has to
     come before the first fomantic_qt widget exists (the configuration is frozen by it);
     apply_theme calls it right after the font is set, and no widget is built here.
     """
@@ -176,6 +194,7 @@ def apply_theme(app):
     palette.setColor(QPalette.ToolTipText, QColor(0, 0, 0, round(0.87 * 255)))
     app.setPalette(palette)
     font = app.font()
+    font.setFamilies(app_font_families())
     font.setPointSize(BASE_FONT_PT)
     app.setFont(font)
     base_px = QFontInfo(font).pixelSize()

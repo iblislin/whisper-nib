@@ -203,8 +203,9 @@ class Decode(FakeFfmpegCase):
         ffmpeg = self.fake(write_bytes=4)
         self.decode(ffmpeg, path='會議 錄影.mp4')
         self.assertEqual(self.argv(), [
-            '-nostdin', '-hide_banner', '-v', 'error', '-i', '會議 錄影.mp4', '-map', '0:a:0', '-vn',
-            '-ac', '1', '-ar', '16000', '-f', 's16le', '-progress', 'pipe:1', '-nostats', self.out])
+            '-nostdin', '-hide_banner', '-v', 'error', '-y', '-i', '會議 錄影.mp4', '-map', '0:a:0',
+            '-vn', '-ac', '1', '-ar', '16000', '-f', 's16le', '-progress', 'pipe:1', '-nostats',
+            self.out])
 
     def test_returns_the_sample_count(self):
         ffmpeg = self.fake(write_bytes=64000)
@@ -395,6 +396,19 @@ class RealFfmpeg(unittest.TestCase):
                 count, samples = self.decode(os.path.join(FIXTURES, name))
                 self.assertAlmostEqual(count / SAMPLE_RATE, 6.0, delta=0.05)
                 self.assertGreater(peak_dbfs(samples), -30)
+
+    def test_a_file_already_at_the_output_path_is_replaced(self):
+        # Without `-y`, FFmpeg refuses an existing output file: 9.0 printed "already exists.
+        # Exiting." and exited 0 (the stale bytes stayed, read as a fresh decode), 9.1 exits 239.
+        # Both must end with the new decode in the file.
+        out = os.path.join(self.dir, 'out.pcm')
+        with open(out, 'wb') as f:
+            f.write(b'\x01\x02' * 1000)
+        count = media.decode_to_pcm(os.path.join(FIXTURES, 'tones.wav'), self.ffmpeg, out,
+                                    lambda s: None, lambda: False)
+        self.assertAlmostEqual(count / SAMPLE_RATE, 6.0, delta=0.05)
+        self.assertEqual(os.path.getsize(out), count * 2)
+        self.assertGreater(peak_dbfs(pcm_file_samples(out)), -30)
 
     def test_the_tone_pattern_survives_the_decode(self):
         _, samples = self.decode(os.path.join(FIXTURES, 'tones.wav'))

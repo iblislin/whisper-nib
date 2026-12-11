@@ -166,10 +166,16 @@ def decode_to_pcm(path, ffmpeg, out_path, on_progress, cancelled):
     polled every POLL_S, also while FFmpeg is silent, and a True stops FFmpeg (killed after
     KILL_AFTER_S) and raises MediaError('cancelled'). Returns the number of samples written.
     On any failure the partial `out_path` is removed.
+
+    `-y`: without it FFmpeg refuses to touch a file that already exists at `out_path` ("already
+    exists. Exiting."; with `-nostdin` it cannot ask). 9.0 then exited 0 and left the old bytes,
+    which would read as a successful decode; 9.1 exits 239 ("Error opening output files: File
+    exists"). The app passes a fresh temp name, but the contract here is "the file holds this
+    decode", on every FFmpeg version.
     """
-    cmd = [ffmpeg, '-nostdin', '-hide_banner', '-v', 'error', '-i', path, '-map', '0:a:0', '-vn',
-           '-ac', '1', '-ar', str(SAMPLE_RATE), '-f', 's16le', '-progress', 'pipe:1', '-nostats',
-           out_path]
+    cmd = [ffmpeg, '-nostdin', '-hide_banner', '-v', 'error', '-y', '-i', path, '-map', '0:a:0',
+           '-vn', '-ac', '1', '-ar', str(SAMPLE_RATE), '-f', 's16le', '-progress', 'pipe:1',
+           '-nostats', out_path]
     proc = _spawn(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     progress = queue.Queue()
     stderr_lines = collections.deque(maxlen=STDERR_LINES)

@@ -357,6 +357,16 @@ def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo, f
               'DTTO, CMUH)',
               text('OFL.txt', os.path.join(repo, 'assets', 'fonts', 'OFL.txt')),
               'https://github.com/ButTaiwan/iansui'),
+        # #50: the desktop app's Latin font. The three LatoLatin faces come inside the fomantic-qt
+        # wheel (assets/fonts/lato/), whose own dist-info carries no Lato licence, so the generic
+        # package walk would not put the OFL into this file. The text is the repository's copy of
+        # the one that sits beside the font files (byte-identical, a test compares them).
+        Entry('Lato (LatoLatin faces bundled by fomantic-qt, the desktop app\'s Latin font)', '',
+              'OFL-1.1 (Copyright (c) 2010-2015 Łukasz Dziedzic, Reserved Font Name Lato)',
+              text('LICENSE-Lato-OFL.txt',
+                   os.path.join(repo, 'server', 'accounts', 'static', 'fomantic',
+                                'LICENSE-Lato-OFL.txt')),
+              'https://www.latofonts.com/'),
         Entry('Model: whisper-large-v3-turbo (base of the bundled fine-tuned model)', '',
               'MIT (Copyright (c) 2022 OpenAI; see ' + MODEL_CARD_PATH + ')', openai_mit,
               'https://huggingface.co/openai/whisper-large-v3-turbo'),
@@ -384,7 +394,7 @@ def hand_problems(entries):
                 'Semantic UI (semantic-ui-css)', 'Fomantic-UI (fomantic-ui-css)')
     # Every shipped model and the tokenizer vocabulary too: MIT needs its text with every copy;
     # the label font (#71): the OFL must travel with every copy of the font.
-    required_prefixes = ('Model: ', 'Whisper tokenizer', 'WhisperNib Label font')
+    required_prefixes = ('Model: ', 'Whisper tokenizer', 'WhisperNib Label font', 'Lato (')
     problems = [f'{e.name}: licence text not found' for e in entries
                 if (e.name in required or e.name.startswith(required_prefixes))
                 and not any(n.startswith(('LICENSE', 'OFL')) for n, _t in e.texts)]
