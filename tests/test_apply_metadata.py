@@ -257,9 +257,13 @@ class ApiRequest(Configured):
         from whisperwriter import transcription
         with mock.patch.object(transcription, 'OpenAI') as client_class, \
                 mock.patch.object(transcription, '_wav_bytes', return_value=b'wav'):
-            create = client_class.return_value.audio.transcriptions.create
-            create.return_value.text = 'ok'
+            transcriptions = client_class.return_value.audio.transcriptions
+            plain, raw = transcriptions.create, transcriptions.with_raw_response.create
+            plain.return_value.text = 'ok'              # OpenAI itself
+            raw.return_value.parse.return_value.text = 'ok'   # a self-hosted server (#47)
+            raw.return_value.headers = {}
             transcription.transcribe_api(AUDIO)
+        create = raw if raw.call_args else plain
         return client_class.call_args.kwargs, create.call_args.kwargs
 
     def seen(self):

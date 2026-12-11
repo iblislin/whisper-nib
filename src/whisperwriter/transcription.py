@@ -31,6 +31,7 @@ import numpy as np
 import soundfile as sf
 from openai import OpenAI
 
+from whisperwriter import api_timing
 from whisperwriter import config_models
 from whisperwriter import decode_log
 from whisperwriter import engine_gate
@@ -610,6 +611,41 @@ def _post_processing_part(section):
     }, ensure_ascii=False)
 
 
+def _timed_api_request(client, request):
+    """The transcription request to a self-hosted server, with a W3C `traceparent` (one trace
+    id for this dictation, noted for decode.jsonl) and its time split into network / queue /
+    decode from the reply's `Server-Timing` (api_timing, #47). Returns the parsed response; the
+    split is left for the recorder in api_timing.note().
+
+    The clock starts just before the request is sent and stops when the reply has arrived (the
+    SDK's retries are inside it, the upload and download are in it), on the monotonic clock: the
+    server's durations are its own, so no clock has to agree."""
+    header, trace_id = api_timing.make_traceparent()
+    decode_log.add_note(trace_id=trace_id)
+    started = time.monotonic()
+    raw = client.audio.transcriptions.with_raw_response.create(
+        **request, extra_headers={'traceparent': header})
+    total = time.monotonic() - started
+    timing = api_timing.split(
+        total, api_timing.parse_server_timing(raw.headers.get('server-timing')), trace_id)
+    if timing is not None:
+        api_timing.note(timing)
+        decode_log.add_note(**timing.as_dict())
+        _say(api_timing_line(timing))
+    return raw.parse()
+
+
+def api_timing_line(timing):
+    """The console line of one dictation's timing: the trace id to look it up by, and where the
+    time went (a part the server did not report is left out)."""
+    parts = [f'total {timing.total_s:.2f} s']
+    for label, seconds in (('network', timing.network_s), ('queue', timing.queue_s),
+                           ('decode', timing.decode_s)):
+        if seconds is not None:
+            parts.append(f'{label} {seconds:.2f} s')
+    return f'API timing, trace {timing.trace_id}: ' + ', '.join(parts)
+
+
 def transcribe_api(audio_data, context=None):
     """Text of int16 audio from an OpenAI-compatible transcription endpoint: raw, or a
     ServerProcessedText when the server ran the content steps.
@@ -650,7 +686,7 @@ def transcribe_api(audio_data, context=None):
     client = OpenAI(api_key=os.environ.get('OPENAI_API_KEY') or None,
                     base_url=base_url or OPENAI_DEFAULT_BASE_URL,
                     timeout=API_TIMEOUT_SECONDS, max_retries=API_MAX_RETRIES)
-    response = client.audio.transcriptions.create(
+    request = dict(
         model=api.get('model'),
         file=('audio.wav', _wav_bytes(audio_data), 'audio/wav'),
         language=common.get('language'),
@@ -658,6 +694,10 @@ def transcribe_api(audio_data, context=None):
         temperature=common.get('temperature'),
         extra_body=extension,
     )
+    if extension is None:       # OpenAI itself: no trace, no timing, the request as it always was
+        response = client.audio.transcriptions.create(**request)
+    else:
+        response = _timed_api_request(client, request)
     raw_text = getattr(response, 'raw_text', None)
     if ask_server and isinstance(raw_text, str):
         return ServerProcessedText(response.text, raw_text)
@@ -794,6 +834,7 @@ def transcribe(audio_data, local_model=None, context=None, session=None):
     started = time.monotonic()
     extra = {'context': context} if context else {}
     decode_log.take_note()          # drop a note a failed earlier call on this thread left
+    api_timing.take()               # likewise the API timing of a dictation nobody reported
     progress = transcribe_progress.current()
     # The whole engine call sits inside the gate: transcribe_local rewrites the shared
     # backend's options (hotwords, context) per call, so a transcript sentence must never

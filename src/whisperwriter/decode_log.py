@@ -47,6 +47,15 @@ def note_decode(**fields):
     _NOTE.fields = fields
 
 
+def add_note(**fields):
+    """Add fields to the note this thread's engine already made (what it learned after the
+    decode: an API reply's timing). Nothing is noted when the engine noted nothing, so an
+    engine that notes nothing still leaves no row."""
+    current = getattr(_NOTE, 'fields', None)
+    if current is not None:
+        current.update(fields)
+
+
 def take_note():
     """The fields the engine last noted on this thread (None if none), and forget them."""
     fields = getattr(_NOTE, 'fields', None)

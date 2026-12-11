@@ -659,7 +659,9 @@ The slot of both recorders' `timingSignal`: `timing` is `{'seconds', 'audio_s', 
 (`transcription_timing.report_async`, emitted after the result from that module's worker).
 Stores `last_transcription_s = timing.get('seconds')`, `last_audio_s = timing.get('audio_s')`,
 `last_output_tokens = timing.get('tokens')` — all three replaced together, a missing key read as
-none.
+none. (0.3.0, #47) Also `last_api_timing = timing.get('api')` (the network / queue / decode split
+of an API take, none for any other take so a local dictation never shows an earlier API split),
+offered to the status page as the fact `last_api_timing`.
 
 ## 13. Hotkeys: capture, suspension, the correction hotkey
 

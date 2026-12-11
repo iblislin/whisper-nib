@@ -18,6 +18,7 @@ import os
 import sys
 import threading
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 import httpx
@@ -28,6 +29,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+from whisperwriter import api_timing  # noqa: E402
+from whisperwriter import decode_log  # noqa: E402
 from whisperwriter import postprocess  # noqa: E402
 from whisperwriter import server_version as sv  # noqa: E402
 from whisperwriter import transcription as tr  # noqa: E402
@@ -359,9 +362,11 @@ class FakeServer:
     runs the real content steps over it, as the gateway does, and answers {text, raw_text}.
     """
 
-    def __init__(self, raw, honours=True):
+    def __init__(self, raw, honours=True, server_timing=None, status=200):
         self.raw = raw
         self.honours = honours
+        self.server_timing = server_timing    # the Server-Timing header of every reply, if any
+        self.status = status
         self.requests = []
         self.options = None         # the post_processing object of the last request
 
@@ -373,14 +378,20 @@ class FakeServer:
         return {part.get_param('name', header='content-disposition'):
                 part.get_payload(decode=True) for part in message.iter_parts()}
 
+    def reply(self, body):
+        headers = {'Server-Timing': self.server_timing} if self.server_timing else {}
+        if self.status != 200:
+            return httpx.Response(self.status, json={'error': {'message': 'x'}}, headers=headers)
+        return httpx.Response(200, json=body, headers=headers)
+
     def handler(self, request):
         self.requests.append(request)
         parts = self.parts(request)
         if 'post_processing' in parts and self.honours:
             self.options = json.loads(parts['post_processing'].decode('utf-8'))
-            return httpx.Response(200, json={'text': CONTENT_STEPS(self.raw, self.options),
-                                             'raw_text': self.raw})
-        return httpx.Response(200, json={'text': self.raw})
+            return self.reply({'text': CONTENT_STEPS(self.raw, self.options),
+                               'raw_text': self.raw})
+        return self.reply({'text': self.raw})
 
 
 class Dictation(Isolated):
@@ -409,8 +420,8 @@ class Dictation(Isolated):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def serve(self, raw, honours=True):
-        server = FakeServer(raw, honours)
+    def serve(self, raw, honours=True, **server_options):
+        server = FakeServer(raw, honours, **server_options)
 
         def factory(**kwargs):
             return openai.OpenAI(**kwargs, http_client=httpx.Client(
@@ -473,6 +484,110 @@ class SnapshotServer(Dictation):
         self.assertEqual(self.dictate(server, openai_url), 'ab')
         names = set(server.parts(server.requests[0]))
         self.assertFalse(names & {'post_processing', 'hotwords', 'vad_filter'}, names)
+
+
+class RequestTiming(Dictation):
+    """#47: a `traceparent` with each request to a self-hosted server, and the reply's
+    `Server-Timing` split against the app's own monotonic total."""
+
+    def setUp(self):
+        super().setUp()
+        api_timing.take()                       # nothing left by another test on this thread
+        self.addCleanup(api_timing.take)
+
+    def total_of(self, seconds):
+        """The app's monotonic clock: the request takes `seconds`."""
+        patch = mock.patch.object(tr, 'time', SimpleNamespace(
+            monotonic=iter([10.0, 10.0 + seconds]).__next__))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_self_hosted_server_gets_a_valid_traceparent_per_dictation(self):
+        server = self.serve('a')
+        self.dictate(server)
+        self.dictate(server)
+        sent = [request.headers.get('traceparent') for request in server.requests]
+        parsed = [api_timing.parse_traceparent(value) for value in sent]
+        self.assertTrue(all(parsed), sent)
+        self.assertNotEqual(parsed[0].trace_id, parsed[1].trace_id)
+
+    def test_the_retries_of_one_dictation_share_its_trace(self):
+        # the SDK resends the same headers: one trace id however many attempts it took
+        calls = []
+
+        def flaky(request):
+            calls.append(request.headers['traceparent'])
+            if len(calls) == 1:
+                return httpx.Response(503, json={'error': {'message': 'busy'}})
+            return httpx.Response(200, json={'text': 'a'})
+
+        patch = mock.patch.object(tr, 'OpenAI', lambda **kwargs: openai.OpenAI(
+            **kwargs, http_client=httpx.Client(transport=httpx.MockTransport(flaky))))
+        patch.start()
+        self.addCleanup(patch.stop)
+        with mock.patch('time.sleep'):
+            tr.transcribe_api(AUDIO)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0], calls[1])
+
+    def test_openai_itself_gets_no_traceparent(self):
+        server = self.serve('a', server_timing='queue;dur=1, decode;dur=2')
+        self.dictate(server, 'https://api.openai.com/v1')
+        self.assertNotIn('traceparent', server.requests[0].headers)
+        self.assertIsNone(api_timing.take(), 'OpenAI is not told about, or timed against, a trace')
+
+    def test_the_total_is_split_into_network_queue_and_decode(self):
+        server = self.serve('a', server_timing='queue;dur=100, decode;dur=1900')
+        self.total_of(2.5)
+        self.assertEqual(self.dictate_api(server), 'a')
+        timing = api_timing.take()
+        sent = api_timing.parse_traceparent(server.requests[0].headers['traceparent'])
+        self.assertEqual(timing.trace_id, sent.trace_id)
+        self.assertEqual(timing.total_s, 2.5)
+        self.assertAlmostEqual(timing.queue_s, 0.1)
+        self.assertAlmostEqual(timing.decode_s, 1.9)
+        self.assertAlmostEqual(timing.network_s, 0.5)
+
+    def test_the_decode_note_names_the_trace_and_the_split(self):
+        server = self.serve('a', server_timing='queue;dur=100, decode;dur=1900')
+        self.total_of(2.5)
+        self.dictate_api(server)
+        note = decode_log.take_note()
+        self.assertEqual(note['trace_id'], api_timing.take().trace_id)
+        self.assertEqual((note['total_s'], note['queue_s'], note['decode_s'], note['network_s']),
+                         (2.5, 0.1, 1.9, 0.5))
+        self.assertEqual(note['backend'], 'api', 'the note keeps what it had')
+
+    def test_the_console_line_gives_the_trace_id_for_a_dictation_nothing_was_saved_for(self):
+        server = self.serve('a', server_timing='queue;dur=100, decode;dur=1900')
+        self.total_of(2.5)
+        self.dictate_api(server)
+        line = [m for m in self.console if 'trace' in m.lower()]
+        self.assertEqual(len(line), 1, self.console)
+        self.assertIn(api_timing.take().trace_id, line[0])
+
+    def test_a_server_without_server_timing_still_gives_the_total_and_the_trace(self):
+        server = self.serve('a')
+        self.total_of(1.25)
+        self.dictate_api(server)
+        timing = api_timing.take()
+        self.assertEqual(timing.total_s, 1.25)
+        self.assertIsNone(timing.network_s)
+        self.assertIsNone(timing.queue_s)
+        self.assertIsNotNone(timing.trace_id)
+
+    def test_a_failed_request_leaves_no_timing_and_a_stale_one_is_dropped(self):
+        ok = self.serve('a', server_timing='queue;dur=1, decode;dur=2')
+        self.dictate_api(ok)                    # leaves a note
+        self.serve('a', status=500)
+        self.mo['api']['base_url'] = BASE
+        with mock.patch('time.sleep'), self.assertRaises(openai.APIStatusError):
+            tr.transcribe(AUDIO)
+        self.assertIsNone(api_timing.take())
+
+    def dictate_api(self, server):
+        self.mo['api']['base_url'] = BASE
+        return tr.transcribe_api(AUDIO)
 
 
 class ServerPostProcessing(Dictation):

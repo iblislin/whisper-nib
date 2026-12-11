@@ -135,6 +135,16 @@ class LastTranscription(unittest.TestCase):
         self.assertEqual((facts['last_transcription_s'], facts['last_audio_s'],
                           facts['last_output_tokens']), (1.84, 7.5, 42))
 
+    def test_the_api_split_reaches_the_facts_and_a_later_local_take_clears_it(self):
+        # #47: network / queue / decode of an API take; a take without one leaves no stale split
+        api = {'trace_id': 'ab' * 16, 'total_s': 2.5, 'queue_s': 0.1, 'decode_s': 1.9,
+               'network_s': 0.5}
+        self.host.note_transcription_timing({'seconds': 2.6, 'audio_s': 7.5, 'tokens': None,
+                                             'api': api})
+        self.assertEqual(self.host.status_facts()['last_api_timing'], api)
+        self.host.note_transcription_timing({'seconds': 1.0, 'audio_s': 7.5, 'tokens': 9})
+        self.assertIsNone(self.host.status_facts()['last_api_timing'])
+
     def test_the_text_arriving_keeps_the_figures_of_its_timing(self):
         self.host.note_transcription_timing({'seconds': 3.0, 'audio_s': 12.0, 'tokens': 30})
         self.host.on_transcription_complete('hello')

@@ -146,9 +146,11 @@ def last_transcription_text(seconds, audio_s, tokens=None):
     return RATE_SEPARATOR.join(parts) or DASH
 
 
-def last_transcription_tooltip(seconds, audio_s, tokens=None):
+def last_transcription_tooltip(seconds, audio_s, tokens=None, api=None):
     """The detail behind the rates (#26), one fact per line: processing time, recording length,
-    windows, output tokens; what is unknown is said, not left out."""
+    windows, output tokens; what is unknown is said, not left out. An API take (`api`:
+    api_timing.ApiTiming.as_dict, #47) adds where the time went: the request's total, and the
+    network, server queue and server decode parts of it."""
     if seconds is None:
         return DASH
     lines = [translate('status_page', 'Processing time {seconds:.2f} s').format(seconds=seconds)]
@@ -164,7 +166,29 @@ def last_transcription_tooltip(seconds, audio_s, tokens=None):
                                'Output tokens not counted (no tokenizer for this model)'))
     else:
         lines.append(translate('status_page', 'Output tokens: {tokens}').format(tokens=tokens))
+    lines.extend(_api_timing_lines(api))
     return '\n'.join(lines)
+
+
+def _api_timing_lines(api):
+    """The API split of the last transcription, one fact per line (none for a local take):
+    the request's total, then network, queue and decode when the server reported them."""
+    if not api or api.get('total_s') is None:
+        return []
+    lines = [translate('status_page', 'Request total {seconds:.2f} s').format(
+        seconds=api['total_s'])]
+    if api.get('network_s') is None:
+        lines.append(translate('status_page',
+                               'The server reported no timing; network time unknown'))
+        return lines
+    # (literal source texts: lupdate extracts them from the calls)
+    lines.append(translate('status_page', 'Network and transfer {seconds:.2f} s').format(
+        seconds=api['network_s']))
+    lines.append(translate('status_page', 'Server queue {seconds:.2f} s').format(
+        seconds=api['queue_s']))
+    lines.append(translate('status_page', 'Server decode {seconds:.2f} s').format(
+        seconds=api['decode_s']))
+    return lines
 
 
 def _base(widget):
@@ -601,7 +625,7 @@ class StatusPage(QWidget):
         self._set('device', facts.get('device') or DASH)
         timing = (facts.get('last_transcription_s'), facts.get('last_audio_s'),
                   facts.get('last_output_tokens'))
-        self._tips['last'] = last_transcription_tooltip(*timing)
+        self._tips['last'] = last_transcription_tooltip(*timing, api=facts.get('last_api_timing'))
         self._set('last', last_transcription_text(*timing))
         self.set_reloading(facts.get('reloading'), first=bool(facts.get('first_load')))
 

@@ -2659,6 +2659,26 @@ The third-party components shipped with the program and the full texts of their 
         <source>Output tokens: {tokens}</source>
         <translation>輸出 token {tokens} 個</translation>
     </message>
+    <message>
+        <source>Request total {seconds:.2f} s</source>
+        <translation>請求總時間 {seconds:.2f} 秒</translation>
+    </message>
+    <message>
+        <source>The server reported no timing; network time unknown</source>
+        <translation>伺服器沒有回報時間，無法得知網路時間</translation>
+    </message>
+    <message>
+        <source>Network and transfer {seconds:.2f} s</source>
+        <translation>網路與傳輸 {seconds:.2f} 秒</translation>
+    </message>
+    <message>
+        <source>Server queue {seconds:.2f} s</source>
+        <translation>伺服器排隊 {seconds:.2f} 秒</translation>
+    </message>
+    <message>
+        <source>Server decode {seconds:.2f} s</source>
+        <translation>伺服器解碼 {seconds:.2f} 秒</translation>
+    </message>
     <message numerus="yes">
         <source>%n recommended setting(s) for {model}</source>
         <translation>
