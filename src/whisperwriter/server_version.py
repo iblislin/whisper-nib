@@ -224,6 +224,24 @@ def capabilities(base_url):
     return frozenset(item for item in listed if isinstance(item, str))
 
 
+def accounts(base_url):
+    """The account service the server advertised (#48), from the cache only (never probes):
+    {'url': str, 'app_sign_in': bool}, or None when the server is unknown, unreachable, the OpenAI
+    API, says nothing about accounts, or sends something that is not that shape. Only those two
+    keys are passed on."""
+    if is_openai(base_url):
+        return None
+    with _lock:
+        known, health = _fresh(base_url)
+    advert = health.get('accounts') if known and health else None
+    if not isinstance(advert, dict):
+        return None
+    url, enabled = advert.get('url'), advert.get('app_sign_in')
+    if not isinstance(url, str) or not url.strip() or not isinstance(enabled, bool):
+        return None
+    return {'url': url.strip(), 'app_sign_in': enabled}
+
+
 def in_flight(base_url):
     with _lock:
         return base_url in _inflight

@@ -238,14 +238,21 @@ def _write_file(entries):
         except FileNotFoundError:
             pass
         return
-    folder = os.path.dirname(path)
-    os.makedirs(folder, mode=0o700, exist_ok=True)
+    write_private_json(path, {'version': 1, 'entries': entries})
+
+
+def write_private_json(path, data):
+    """Replace `path` with `data` as JSON: written to a temporary file created 0600 and
+    exclusively (O_EXCL), then renamed over `path`, so the content is never in a more readable
+    file, not even for a moment, and a crash leaves the old file whole. Also used for the
+    non-secret account details (app_sign_in), which have no reason to be world-readable either."""
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     tmp = f'{path}.{os.getpid()}.{threading.get_ident()}.tmp'
     flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, 'O_BINARY', 0)
     try:
         descriptor = os.open(tmp, flags, 0o600)
         with os.fdopen(descriptor, 'w', encoding='utf-8') as handle:
-            json.dump({'version': 1, 'entries': entries}, handle)
+            json.dump(data, handle)
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(tmp, path)

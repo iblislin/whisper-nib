@@ -3136,6 +3136,54 @@ Takes effect after the program restarts.</source>
         <source>Sign-in complete. You can close this tab.</source>
         <translation>登入完成，可以關閉這個分頁。</translation>
     </message>
+    <message>
+        <source>This server does not offer signing in from the app. Create a key on its web page and enter it by hand.</source>
+        <translation>這台伺服器不提供從 App 登入。請到網頁建立金鑰後手動輸入。</translation>
+    </message>
+    <message>
+        <source>Signing in from the app is turned off on this server. Create a key on its web page and enter it by hand.</source>
+        <translation>這台伺服器關閉了從 App 登入。請到網頁建立金鑰後手動輸入。</translation>
+    </message>
+    <message>
+        <source>This server&apos;s sign-in address is not on the same host as its API address, so for safety you cannot sign in from the app; create a key on the web page and enter it by hand.</source>
+        <translation>這台伺服器宣告的登入網址和 API 網址不在同一個主機，為了安全不能從 App 登入；請到網頁建立金鑰後手動輸入。</translation>
+    </message>
+    <message>
+        <source>This server&apos;s sign-in address is not secure (https is required), so you cannot sign in from the app; create a key on the web page and enter it by hand.</source>
+        <translation>這台伺服器的登入網址不安全（必須是 https），不能從 App 登入；請到網頁建立金鑰後手動輸入。</translation>
+    </message>
+    <message>
+        <source>Sign-in was not completed: the server refused the request. Press &apos;Sign in…&apos; again.</source>
+        <translation>登入沒有完成：伺服器拒絕了這次要求。請再按一次「登入…」。</translation>
+    </message>
+    <message>
+        <source>Sign-in was not allowed in the browser.</source>
+        <translation>在瀏覽器中沒有允許這次登入。</translation>
+    </message>
+    <message>
+        <source>No answer came from the browser within 5 minutes, so the sign-in was cancelled.</source>
+        <translation>5 分鐘內沒有收到瀏覽器的回應，已取消登入。</translation>
+    </message>
+    <message>
+        <source>Sign-in was cancelled.</source>
+        <translation>已取消登入。</translation>
+    </message>
+    <message>
+        <source>The server could not be reached. Check the connection and try again.</source>
+        <translation>連不上伺服器，請檢查網路後再試一次。</translation>
+    </message>
+    <message>
+        <source>The server&apos;s reply was not understood. Please try again.</source>
+        <translation>無法理解伺服器的回應，請再試一次。</translation>
+    </message>
+    <message>
+        <source>The key could not be saved in this computer&apos;s credential store, so the sign-in was undone.</source>
+        <translation>無法把金鑰存進這台電腦的認證儲存區，已取消這次登入。</translation>
+    </message>
+    <message>
+        <source>This computer</source>
+        <translation>這台電腦</translation>
+    </message>
 </context>
 <context>
     <name>status_page</name>
