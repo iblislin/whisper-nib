@@ -573,6 +573,18 @@ class AccountsOverlayTests(unittest.TestCase):
         for key in given:
             self.assertIn(key[len('WHISPERNIB_ACCOUNTS_'):].lower(), names, key)
 
+    def test_the_key_lifetime_settings_keep_unset_distinguishable_from_90(self):
+        # #48 decision 7: the service must be able to tell "the operator set MAX_KEY_DAYS" from
+        # "nobody did", so Compose passes an EMPTY value by default (not 90) and the example file
+        # leaves the line commented out; app keys get their own variable, 180 days by default.
+        env = env_pairs(self.svc)
+        self.assertEqual(env['WHISPERNIB_ACCOUNTS_MAX_KEY_DAYS'], '${ACCOUNTS_MAX_KEY_DAYS:-}')
+        self.assertEqual(env['WHISPERNIB_ACCOUNTS_APP_KEY_DAYS'], '${ACCOUNTS_APP_KEY_DAYS:-180}')
+        text = read(path('.env.example'))
+        self.assertNotRegex(text, r'(?m)^ACCOUNTS_MAX_KEY_DAYS=')
+        self.assertRegex(text, r'(?m)^# ACCOUNTS_MAX_KEY_DAYS=90\b')
+        self.assertRegex(text, r'(?m)^ACCOUNTS_APP_KEY_DAYS=180$')
+
     def test_the_public_address_comes_from_the_environment_and_is_required(self):
         value = env_pairs(self.svc)['WHISPERNIB_ACCOUNTS_PUBLIC_URL']
         self.assertTrue(value.startswith('${PUBLIC_URL:?'), value)

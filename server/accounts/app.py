@@ -201,7 +201,9 @@ def create_app(settings, http_client=None, clock=None, providers=None):
                              'a path (http only for a loopback host: localhost, 127.0.0.1 or '
                              '[::1]), for example https://accounts.<your-domain>')
     public = '%s://%s' % (parts.scheme, parts.netloc)
-    providers = providers if providers is not None else \
+    if settings.app_key_days < 1:
+        raise KeyConfigError('refusing to start: app_key_days must be at least 1')
+    providers =providers if providers is not None else \
         config_mod.load_providers(settings.providers_file)
     signer = _signer(settings)
     store = keys_mod.KeyStore(settings.key_db, clock=clock)
@@ -478,7 +480,7 @@ def create_app(settings, http_client=None, clock=None, providers=None):
             rows.append(render('key_row.html', name=record.name, prefix=record.display_prefix,
                                created=_when(record.created), expires=_when(record.expires),
                                status=_status_label(record.status(now)), action=action))
-        cap = settings.max_key_days
+        cap = config_mod.web_key_days(settings)
         limit = min(MAX_EXPIRY_DAYS, cap) if cap else None
         # with a limit the server refuses an empty expiry (parse_expiry), so the field is required
         body = render('keys.html', identity=_label(*user), notice=notice, csrf=session['csrf'],
@@ -496,7 +498,7 @@ def create_app(settings, http_client=None, clock=None, providers=None):
     def parse_expiry(text):
         """(expires, problem): the absolute expiry time or None for never, or a reason."""
         text = text.strip()
-        cap = settings.max_key_days
+        cap = config_mod.web_key_days(settings)
         if not text:
             return (None, None) if not cap else (None, 'This server limits keys to %d days.' % cap)
         try:
